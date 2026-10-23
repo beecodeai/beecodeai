@@ -95,6 +95,30 @@ describe('SessionManager', () => {
     ).resolves.toEqual({ status: 'already_exists', lastStatus: 'idle', disposition: 'started' })
   })
 
+  it('does not answer already_exists while the Runtime is closing', async () => {
+    let closing = false
+    const manager = new SessionManager({
+      prepare: async () => ({
+        workdir: '/tmp/workdir',
+        status: () => 'idle' as const,
+        isClosing: () => closing,
+        close: vi.fn(async () => undefined),
+      }),
+    })
+    const request = { sessionId: 335153, taskId: 1013, agentId: 603396 }
+    await manager.ensure(request)
+    await manager.waitForBackground(335153)
+
+    await expect(manager.ensure(request)).resolves.toMatchObject({ status: 'already_exists' })
+    closing = true
+    // 中断未收口后 Session 正在 close：此时到达的续跑消息不能投给即将结束的
+    // Runtime，必须让调用方按退避重试，等结束后重新 ensure。
+    await expect(manager.ensure(request)).rejects.toMatchObject({
+      code: 'SessionUnavailable',
+      message: '会话 335153 正在关闭',
+    })
+  })
+
   it('does not resolve a workdir until Session preparation has completed', async () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const resolveWorkdir = vi.fn(async () => '/tmp/prepared-workdir')

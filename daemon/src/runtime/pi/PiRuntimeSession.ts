@@ -2,6 +2,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type {
+  InterruptOutcome,
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
@@ -215,7 +216,7 @@ export class PiRuntimeSession implements IRuntimeSession {
 
   // ─── IRuntimeSession: interrupt() ───────────────────────────────
 
-  async interrupt(): Promise<void> {
+  async interrupt(): Promise<InterruptOutcome> {
     if (this._status === 'turn-running') this.interruptRequested = true
     try {
       await Promise.race([
@@ -225,6 +226,7 @@ export class PiRuntimeSession implements IRuntimeSession {
     } catch {
       // best-effort
     }
+    return { settled: true }
   }
 
   // ─── IRuntimeSession: getContextUsage() ─────────────────────────

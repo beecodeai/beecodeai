@@ -337,7 +337,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     })
 
     // 本轮已结束：没有 turn 终态可等，中断必须立即返回并发出 session/cancel。
-    await expect(f.session.interrupt()).resolves.toBeUndefined()
+    await expect(f.session.interrupt()).resolves.toEqual({ settled: true })
     expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
 
     // 取消不影响之后的子代理结束事实。
@@ -356,7 +356,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     const f = makeSession()
     const { done } = drain(f.session)
 
-    await expect(f.session.interrupt()).resolves.toBeUndefined()
+    await expect(f.session.interrupt()).resolves.toEqual({ settled: true })
     expect(f.request).not.toHaveBeenCalledWith('session/cancel', expect.anything())
 
     await f.session.close()
@@ -436,7 +436,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
     })
     f.closeWith(new Error('dsh died'))
-    await expect(interrupting).resolves.toBeUndefined()
+    await expect(interrupting).resolves.toEqual({ settled: true })
     await done
     expect(outputs.length).toBeGreaterThan(0)
   })
@@ -485,7 +485,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
       const interrupting = f.session.interrupt()
       await vi.advanceTimersByTimeAsync(4_000)
-      await expect(interrupting).resolves.toBeUndefined()
+      await expect(interrupting).resolves.toEqual({ settled: true })
       await Promise.resolve()
       expect(
         normalized(outputs).some((message) => message.terminal_reason === 'aborted_streaming'),

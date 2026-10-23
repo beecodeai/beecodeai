@@ -46,7 +46,9 @@ function handleSessionTerminated(
         : '运行实例异常终止'
       : data?.closeCause === 'idle_timeout'
         ? '运行实例因空闲已释放，后续消息会自动恢复'
-        : '运行实例已结束')
+        : data?.closeCause === 'interrupted'
+          ? '运行实例已释放，后续消息会自动恢复'
+          : '运行实例已结束')
   const seq = msg._seq as number | undefined
   session.blocks.push({
     type: 'system',

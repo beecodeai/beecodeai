@@ -126,6 +126,18 @@ export async function createRuntimeWorkerSession(
       }
       // lease 清理统一在 onScopeCleanup（cleanupScope）做，覆盖此路径。
     },
+    // 中断在适配器预算内没有收口：走既有 close 正常结束 Session（closed，不是 dead），
+    // 下一条消息由 Server re-ensure 后从 checkpoint 在新进程里恢复。
+    onInterruptUnsettled: () => {
+      void options.registry
+        .close(options.sessionId, { closeCause: 'interrupted' })
+        .catch((error) => {
+          console.error(
+            `[runtime-worker] failed to close interrupt-unsettled session ${options.sessionId}:`,
+            error,
+          )
+        })
+    },
     onAcceptanceTerminationStarted: () => {
       if (!options.registry.beginClose(options.sessionId)) {
         throw new RuntimeWorkerFaultInjectionUnavailableError(

@@ -531,7 +531,10 @@ describe('WorkerSession', () => {
       runtimeSessionId: 'opencode-1',
       messages,
       prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
-      interrupt: vi.fn(async () => releaseInterruptedTurn()),
+      interrupt: vi.fn(async () => {
+        releaseInterruptedTurn()
+        return { settled: true }
+      }),
     }
     const worker = new WorkerSession({
       session: session as never,
@@ -601,7 +604,7 @@ describe('WorkerSession', () => {
     await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(1))
 
     // 没有 turnTerminal 可等：必须立即返回并调用适配器中断。
-    await expect(worker.interrupt()).resolves.toBeUndefined()
+    await expect(worker.interrupt()).resolves.toEqual({ settled: true })
     expect(session.interrupt).toHaveBeenCalledOnce()
   })
 
@@ -623,7 +626,7 @@ describe('WorkerSession', () => {
     })
     worker.startOutputConsumer()
 
-    await expect(worker.interrupt()).resolves.toBeUndefined()
+    await expect(worker.interrupt()).resolves.toEqual({ settled: true })
     expect(session.interrupt).not.toHaveBeenCalled()
   })
 

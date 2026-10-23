@@ -21,6 +21,8 @@ import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 export type SessionCloseCause =
   | 'idle_timeout'
   | 'manual'
+  /** 中断在适配器预算内无法收口，Session 按正常 close 结束（下一条消息自动恢复）。 */
+  | 'interrupted'
   | 'task_lifecycle'
   | 'agent_paused'
   | 'resource_killed'

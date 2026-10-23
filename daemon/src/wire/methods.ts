@@ -69,6 +69,7 @@ export const Methods = {
     bootstrap: 'daemon/runtimeWorker/bootstrap',
     startupResult: 'daemon/runtimeWorker/startupResult',
     messageCommitted: 'daemon/runtimeWorker/messageCommitted',
+    interruptUnsettled: 'daemon/runtimeWorker/interruptUnsettled',
   },
   workfile: {
     validate: 'daemon/workfile/validate',

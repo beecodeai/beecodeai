@@ -37,6 +37,8 @@ export interface PreparedRuntime {
   getContextUsage?(): Promise<RuntimeContextUsageResult>
   getRuntimeInfo?(): Promise<SessionRuntimeInfo>
   status(): 'idle' | 'turn_running' | 'turn_error'
+  /** Runtime 已进入不可逆的关闭边界；此时 ensure 不能回答 already_exists。 */
+  isClosing?(): boolean
 }
 
 export interface EnsureSessionRequest {
@@ -194,12 +196,19 @@ export class SessionManager {
       this.assertSameRelationship(existing, request)
       if (existing.state === 'preparing')
         return { status: 'accepted', lastStatus: 'preparing', disposition: 'started' }
-      if (existing.state === 'active' && existing.runtime)
+      if (existing.state === 'active' && existing.runtime) {
+        // 关闭中的 Runtime 不能再接受 already_exists：此时投递的事件会落到一个
+        // 即将结束的 Session（例如中断未收口后立即到达的续跑消息）。让调用方按
+        // 既有重试退避，等 Session 真正结束后重新 ensure 并从 checkpoint 恢复。
+        if (existing.runtime.isClosing?.()) {
+          throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 正在关闭`)
+        }
         return {
           status: 'already_exists',
           lastStatus: existing.runtime.status(),
           disposition: 'started',
         }
+      }
       throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 无法就绪`)
     }
 

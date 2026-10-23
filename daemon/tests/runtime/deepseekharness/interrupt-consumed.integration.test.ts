@@ -215,7 +215,7 @@ describe('DeepSeek Harness input consumption', () => {
           },
           { timeout: 30_000 },
         )
-        await expect(session.interrupt()).resolves.toBeUndefined()
+        await expect(session.interrupt()).resolves.toEqual({ settled: true })
         expect(
           outputs
             .flatMap((output) => output.normalized)

@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import type {
+  InterruptOutcome,
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
@@ -153,13 +154,13 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     }
   }
 
-  async interrupt(): Promise<void> {
-    if (this.status === 'closing' || this.status === 'dead') return
+  async interrupt(): Promise<InterruptOutcome> {
+    if (this.status === 'closing' || this.status === 'dead') return { settled: true }
     const active = this.activeTurn
     if (active === null) {
       // 父 turn 已结束、后台子代理仍在跑：本轮没有终态可等，投递取消后立即返回；
       // 子代理结束后状态由 `subagent/end` 自然回落。
-      if (this.activeSubagents.size === 0) return
+      if (this.activeSubagents.size === 0) return { settled: true }
       try {
         await withDeepSeekHarnessTimeout(
           this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
@@ -168,9 +169,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       } catch (error) {
         return this.failInterrupt(error)
       }
-      return
+      return { settled: true }
     }
-    if (this.status !== 'turn-running') return
+    if (this.status !== 'turn-running') return { settled: true }
     try {
       await withDeepSeekHarnessTimeout(
         this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
@@ -187,7 +188,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       )
     } catch (error) {
       // Process death settles the turn through onProcessClosed; nothing to collect.
-      if (this.dead || this.activeTurn !== active) return
+      if (this.dead || this.activeTurn !== active) return { settled: true }
       // A non-timeout settle error is a real cancellation failure.
       if (!(error instanceof DeepSeekHarnessRequestTimeoutError)) return this.failInterrupt(error)
       // DSH acknowledged the cancel but skipped `turn/end` (observed when the
@@ -196,6 +197,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       // continuation instead of fail-closing it after the settle timeout.
       this.finalizeInterruptedTurn(active)
     }
+    return { settled: true }
   }
 
   private async failInterrupt(error: unknown): Promise<never> {
