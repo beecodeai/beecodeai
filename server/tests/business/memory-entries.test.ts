@@ -860,7 +860,24 @@ describe('memoryEntries restore', () => {
     ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
   })
 
-  it('恢复权限与删除一致，重复恢复幂等', async () => {
+  it('普通 Agent 可恢复容量淘汰的 quote', async () => {
+    await insertFilledQuote({
+      id: 901,
+      tokenCount: MEMORY_SCOPE_CAPACITY_TOKENS,
+      createdAt: 1000,
+      updatedAt: 1000,
+    })
+    await acceptQuote(1)
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: 901 })).entry.deletedReason).toBe(
+      'evicted',
+    )
+
+    await expect(
+      restoreMemoryEntry(orm(), { author: agent(10, 100), actor: ACTOR_OWNER, id: 901 }),
+    ).resolves.toMatchObject({ id: 901, kind: 'quote', status: 'unverified' })
+  })
+
+  it('人工删除的记忆仍需负责人 / 超级管理员，重复恢复幂等', async () => {
     const quote = await acceptQuote()
     await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
 
