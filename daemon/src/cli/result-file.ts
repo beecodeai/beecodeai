@@ -37,3 +37,15 @@ export async function writeCliResultFile(path: string, result: CliResultFile): P
     throw error
   }
 }
+
+/** 结果文件只用于桌面端读取错误；写失败不能改变安装命令本身的退出码。 */
+export async function writeResultFileBestEffort(
+  path: string,
+  result: CliResultFile,
+): Promise<void> {
+  try {
+    await writeCliResultFile(path, result)
+  } catch (error) {
+    console.error(`write result file failed: ${String(error)}`)
+  }
+}

@@ -151,6 +151,8 @@ Windows 桌面（Velopack）安装到 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>
 
 默认任务 `RunLevel=LeastPrivilege`、`IdleSettings.StopOnIdleEnd=false`。`%USERPROFILE%\.beecodeai-<代号>\host-settings.json` 保存 `keepAwake`（默认 true；Windows host 持 `ES_CONTINUOUS|ES_SYSTEM_REQUIRED`，屏幕照常熄灭，不需要 UAC，不分电池）与 `runAsAdmin`（默认 false；缺失时按当前任务 RunLevel 推导，读路径不写文件）。控制面打开「以管理员权限运行」时一次 UAC 把任务改 `HighestAvailable` 并重启为 High；关闭再一次 UAC 改回 Limited。已有 Highest 任务在迁移时保留，不会被升级降级。
 
+管理员模式要求当前 Windows 用户属于本机 **Administrators** 组；标准用户不能通过输入另一个管理员密码启用（提权后任务归那个管理员、数据根/任务用户错，`InteractiveToken` 也起不来）。控制面禁用标准用户的开关，后端 `set_run_as_admin`/`repair_daemon` 拒绝。标准用户需要时，先由运维加入 Administrators。
+
 **Windows 部署代号解析**：桌面与 native host 以编译期烧入的 `BEECODEAI_DEPLOYMENT` 为主要身份（Velopack 的 `current` 目录名不可推导），dev/test 可用 `--deployment <代号>` 覆盖；机器级 `BEECODEAI_ENV` 仅作兼容，与编译期不一致时明确报错、拒绝启动，绝不静默读错数据根。CLI `beecodeai daemon <子命令>` 保持 **`BEECODEAI_ENV` → 安装目录 `deployment` 标记 → 安装目录名 `BeeCodeAI-<代号>`**。`deployment` 标记由安装 hook 在复制 daemon seed 时写入 Daemon 目录（纯代号、无 BOM、无换行）；标记与目录名都能解析且不一致时明确报错，不猜测。安装时 `daemon install` 失败不中断安装，但会把子进程输出写入 `%LOCALAPPDATA%\BeeCodeAI-<代号>\logs\install-hook.log` 供诊断。
 
 重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install` 结果的 `taskRegistered` 为 false）。安装 hook 无配置时才 `daemon install --no-start`（默认 Limited）；有配置时只 `daemon stop`，避免旧 daemon 覆盖管理员模式/`StopOnIdleEnd`。`daemon inspect` 只读，从设置/当前任务 RunLevel 推导，不写 `host-settings.json`。

@@ -78,6 +78,7 @@ describe('ControlPanel 桌面更新与状态区刷新', () => {
       supported: false,
       keepAwake: true,
       runAsAdmin: false,
+      canRunAsAdmin: false,
     })
     mocks.setKeepAwake.mockResolvedValue(undefined)
     mocks.setRunAsAdmin.mockResolvedValue('ok')
@@ -157,7 +158,12 @@ describe('ControlPanel Windows 系统设置', () => {
     vi.clearAllMocks()
     mocks.status.mockResolvedValue({ ...connected, elevated: false })
     mocks.updateStatus.mockResolvedValue(feedReady)
-    mocks.hostSettings.mockResolvedValue({ supported: true, keepAwake: true, runAsAdmin: false })
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: false,
+      canRunAsAdmin: true,
+    })
     mocks.setKeepAwake.mockResolvedValue(undefined)
     mocks.setRunAsAdmin.mockResolvedValue('ok')
     mocks.repairDaemon.mockResolvedValue('ok')
@@ -175,8 +181,26 @@ describe('ControlPanel Windows 系统设置', () => {
     expect(mocks.restartDaemon).not.toHaveBeenCalled()
   })
 
+  it('标准用户禁用管理员开关并提示加入 Administrators', async () => {
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: false,
+      canRunAsAdmin: false,
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText(/当前 Windows 用户不是管理员组成员/)).toBeInTheDocument()
+    expect(screen.getAllByRole('switch')[1]).toBeDisabled()
+  })
+
   it('管理员模式开启但实际受限时显示告警并修复', async () => {
-    mocks.hostSettings.mockResolvedValue({ supported: true, keepAwake: true, runAsAdmin: true })
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: true,
+      canRunAsAdmin: true,
+    })
     render(<ControlPanel />)
 
     expect(await screen.findByText('受限')).toBeInTheDocument()

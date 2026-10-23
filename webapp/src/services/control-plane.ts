@@ -34,6 +34,7 @@ export interface HostSettings {
   supported: boolean
   keepAwake: boolean
   runAsAdmin: boolean
+  canRunAsAdmin: boolean
 }
 
 /** 控制面「本机」与 Tauri 命令的唯一封装；命令清单见 gui/mod.rs、gui/update.rs。 */

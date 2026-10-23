@@ -3,7 +3,7 @@
 /** Single-file CLI entry. Heavy business roles are loaded only after route selection. */
 
 import { resolveEntryRoute } from './entry-router'
-import { extractResultFile, writeCliResultFile } from './result-file'
+import { extractResultFile, writeResultFileBestEffort } from './result-file'
 import { runCli } from './run-cli'
 
 async function main(): Promise<void> {
@@ -34,16 +34,12 @@ async function main(): Promise<void> {
   })
   process.exitCode = result.exitCode
   if (extracted.path) {
-    try {
-      await writeCliResultFile(extracted.path, {
-        exitCode: result.exitCode,
-        stdout: result.stdout,
-        stderr: result.stderr,
-      })
-    } catch (error) {
-      console.error(`write result file failed: ${String(error)}`)
-      process.exitCode = 1
-    }
+    // 结果文件写失败不影响安装命令的退出码；桌面端会看到文件缺失并报错。
+    await writeResultFileBestEffort(extracted.path, {
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    })
   }
 }
 

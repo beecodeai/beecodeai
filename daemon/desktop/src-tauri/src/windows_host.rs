@@ -118,6 +118,22 @@ pub(crate) fn is_process_elevated() -> bool {
     }
 }
 
+/// whoami /groups 输出里是否包含 BUILTIN\Administrators 的 SID。
+/// split token（UAC 过滤）中该组以 deny-only 出现，但 SID 仍在；标准用户没有。
+pub(crate) fn groups_include_administrators(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("s-1-5-32-544")
+}
+
+/// 当前 Windows 用户是否属于本机 Administrators 组。只用于管理员模式的前置判断。
+pub(crate) fn current_user_is_admin() -> bool {
+    match hidden_command(OsStr::new("whoami")).arg("/groups").output() {
+        Ok(output) if output.status.success() => {
+            groups_include_administrators(&String::from_utf8_lossy(&output.stdout))
+        }
+        _ => false,
+    }
+}
+
 /// buildId 形如 `<14位时间>-<12位git sha>`；取 git 后缀做同版本判断。
 fn build_commit(build_id: &str) -> Option<&str> {
     let (_, suffix) = build_id.rsplit_once('-')?;
@@ -1509,7 +1525,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{power_flags, same_build_commit, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+    use super::{
+        groups_include_administrators, power_flags, same_build_commit, ES_CONTINUOUS,
+        ES_SYSTEM_REQUIRED,
+    };
 
     #[test]
     fn power_flags_hold_system_but_not_display() {
@@ -1520,6 +1539,16 @@ mod tests {
             0,
             "must not request display"
         );
+    }
+
+    #[test]
+    fn administrator_sid_is_detected_even_for_filtered_tokens() {
+        assert!(groups_include_administrators(
+            "BUILTIN\\Administrators  Alias  S-1-5-32-544  Group used for deny only"
+        ));
+        assert!(!groups_include_administrators(
+            "BUILTIN\\Users  Alias  S-1-5-32-545"
+        ));
     }
 
     #[test]

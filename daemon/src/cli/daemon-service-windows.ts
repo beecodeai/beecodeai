@@ -658,8 +658,10 @@ export class WindowsDaemonService {
     const task = await this.dependencies.readTask()
     const setting = (await this.dependencies.readRunAsAdmin?.()) ?? null
     const runAsAdmin = setting ?? task.definition?.runLevel.toLowerCase() === 'highest'
-    if (setting === null && this.dependencies.writeRunAsAdmin) {
-      await this.dependencies.writeRunAsAdmin(runAsAdmin)
+    // 迁移只写正向事实 true：缺设置 + 任务读不到时无法区分“没任务”和“读取失败”，
+    // 写 false 会把一次瞬时失败永久固化成 Limited，静默降级已有 Highest 任务。
+    if (setting === null && runAsAdmin && this.dependencies.writeRunAsAdmin) {
+      await this.dependencies.writeRunAsAdmin(true)
     }
     const taskOptions: WindowsTaskScriptOptions = {
       executablePath: this.dependencies.executablePath,

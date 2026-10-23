@@ -366,6 +366,8 @@ Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCod
 
 控制面「系统」：**保持系统唤醒**默认开，Windows host 持 `ES_CONTINUOUS|ES_SYSTEM_REQUIRED`（屏幕照常熄灭）；不需要 UAC，也不区分交流电/电池。**以管理员权限运行**默认关，打开/关闭各请求一次 UAC 并重启后台服务；任务 RunLevel 随之在 `LeastPrivilege` / `HighestAvailable` 间切换。
 
+管理员模式要求当前 Windows 用户属于本机 **Administrators** 组（split token 里该组以 deny-only 出现也算）。标准用户**不能**通过输入另一个管理员账号密码启用：提权后的进程是那个管理员，数据根和任务用户会错，`InteractiveToken` 任务也起不来。控制面会对标准用户禁用开关并提示加入 Administrators，后端 `set_run_as_admin`/`repair_daemon` 也会拒绝。标准用户需要管理员能力时，先由运维把该用户加入 Administrators。
+
 查看与手动操作（PowerShell）：
 
     Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>' | Select-Object TaskName,State

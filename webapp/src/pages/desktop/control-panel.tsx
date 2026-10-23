@@ -261,10 +261,16 @@ export function ControlPanel() {
                   用于需要管理员权限的 Agent 操作（UIA、装依赖、管理计划任务）。切换会请求 Windows
                   授权并重启后台服务；默认关闭。
                 </p>
+                {!hostSettings.canRunAsAdmin ? (
+                  <p className="mt-1 text-xs text-destructive">
+                    当前 Windows 用户不是管理员组成员；需先由运维加入
+                    Administrators，才能启用管理员模式。
+                  </p>
+                ) : null}
               </div>
               <Switch
                 checked={hostSettings.runAsAdmin}
-                disabled={busy !== null}
+                disabled={busy !== null || !hostSettings.canRunAsAdmin}
                 onCheckedChange={(checked) => {
                   void run(
                     '正在切换运行权限…',
@@ -293,7 +299,7 @@ export function ControlPanel() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={busy !== null}
+                    disabled={busy !== null || !hostSettings.canRunAsAdmin}
                     onClick={() => {
                       void run(
                         '正在修复管理员权限…',

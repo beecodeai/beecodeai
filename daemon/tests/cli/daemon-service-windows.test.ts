@@ -515,6 +515,30 @@ describe('Windows daemon scheduled task service', () => {
     expect(captured[0]).toContain('<StopOnIdleEnd>false</StopOnIdleEnd>')
   })
 
+  it('does not persist false when the task is absent during migration', async () => {
+    const captured: string[] = []
+    const writeRunAsAdmin = vi.fn(async () => undefined)
+    const { runCommand } = createRunner()
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => ABSENT_TASK,
+        readRunAsAdmin: async () => null,
+        writeRunAsAdmin,
+        writeTaskXmlFile: async (xml) => {
+          captured.push(xml)
+          return '/tmp/beecodeai-task.xml'
+        },
+        readHealth: async () => true,
+      }),
+    )
+
+    await service.install()
+
+    expect(writeRunAsAdmin).not.toHaveBeenCalled()
+    expect(captured[0]).toContain('<RunLevel>LeastPrivilege</RunLevel>')
+  })
+
   it('generates LeastPrivilege when admin mode setting is false', async () => {
     const captured: string[] = []
     const { runCommand } = createRunner()

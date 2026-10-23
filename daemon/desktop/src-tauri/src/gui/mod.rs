@@ -495,6 +495,9 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     let run_as_admin = resolved_run_as_admin()?;
     #[cfg(windows)]
     if run_as_admin {
+        if !crate::windows_host::current_user_is_admin() {
+            return Err(ADMIN_REQUIRED_MESSAGE.to_owned());
+        }
         ensure_daemon_build_matches()?;
     }
     #[cfg(windows)]
@@ -539,12 +542,16 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     Ok(result)
 }
 
+const ADMIN_REQUIRED_MESSAGE: &str =
+    "当前 Windows 用户不是管理员组成员，无法切换管理员模式；请先将该用户加入 Administrators，或保持标准权限。";
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct HostSettingsView {
     supported: bool,
     keep_awake: bool,
     run_as_admin: bool,
+    can_run_as_admin: bool,
 }
 
 /// 读路径：设置缺失时由当前任务 RunLevel 推导管理员模式，不写文件。
@@ -558,6 +565,7 @@ fn host_settings() -> Result<HostSettingsView, String> {
             supported: true,
             keep_awake: current.keep_awake,
             run_as_admin: resolved_run_as_admin()?,
+            can_run_as_admin: crate::windows_host::current_user_is_admin(),
         });
     }
     #[cfg(not(windows))]
@@ -566,6 +574,7 @@ fn host_settings() -> Result<HostSettingsView, String> {
             supported: false,
             keep_awake: true,
             run_as_admin: false,
+            can_run_as_admin: false,
         })
     }
 }
@@ -595,6 +604,9 @@ fn set_run_as_admin(enabled: bool) -> Result<String, String> {
         let _guard = lifecycle_lock()
             .lock()
             .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+        if !crate::windows_host::current_user_is_admin() {
+            return Err(ADMIN_REQUIRED_MESSAGE.to_owned());
+        }
         let root = current_data_root()?;
         let mut previous = settings::read(&root);
         previous.run_as_admin = resolved_run_as_admin()?;
@@ -640,6 +652,9 @@ fn repair_daemon() -> Result<String, String> {
         let _guard = lifecycle_lock()
             .lock()
             .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+        if !crate::windows_host::current_user_is_admin() {
+            return Err(ADMIN_REQUIRED_MESSAGE.to_owned());
+        }
         ensure_daemon_build_matches()?;
         let result = run_daemon_install_elevated(None)?;
         wait_for_health()?;

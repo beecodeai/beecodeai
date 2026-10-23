@@ -50,7 +50,7 @@ export function buildApp(deps: AppDeps): Hono {
   const { registry, router } = deps
   const app = new Hono()
   if (process.platform === 'win32' && process.env.BEECODEAI_HOST_ELEVATED === '0') {
-    console.warn('BeeCodeAI daemon: running with a restricted (Medium) token; admin mode is off')
+    console.info('BeeCodeAI daemon: running with a Medium token')
   }
   const corsMiddleware = cors({
     origin: '*',
