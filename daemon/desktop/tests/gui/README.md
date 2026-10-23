@@ -30,6 +30,11 @@ cd daemon/desktop && cargo build --release --features gui,devtools,tauri/custom-
 > 跑完 e2e 后必须重新带 `BEECODEAI_BUILD_ID` 构建 webapp，再 `cargo build`，否则桌面 About 页 buildId
 > 为空、复制按钮不渲染，剪贴板断言会失败（T5 实测踩过，且 `| tail` 会掩盖构建失败）。
 
+验收证据必须用交付 commit 的干净工作区构建：构建前 `git status` 干净，构建后核对版本行
+buildId 的 sha 后缀 = PR head；提交前的工作区补丁构建（POC）只作开发自查，不作验收证据。
+buildId 由构建脚本或一条命令生成，不手写：`date -u +%Y%m%d%H%M%S` 与
+`git rev-parse --short=12 HEAD` 拼接（`deploy/build-desktop.mjs` 打印的 buildId 同源）。
+
 ## 运行
 
 ```bash
