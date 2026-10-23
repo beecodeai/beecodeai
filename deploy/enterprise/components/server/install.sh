@@ -37,7 +37,7 @@ Options:
   --database-user <name>        built-in PG role (default: beecodeai)
   --meilisearch-endpoint-file   endpoint file written by the Meilisearch component
   --gitea-endpoint-file         endpoint file written by the Gitea component
-  --clear-gitea                 clear Server GITEA_* keys (explicit only)
+  --clear-gitea                 clear Server GITEA_* env keys (explicit only; App DB rows are not cleared)
 EOF
 }
 

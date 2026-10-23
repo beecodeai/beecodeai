@@ -417,6 +417,8 @@ do_uninstall() {
   docker rm -f "$RUNNER_CONTAINER" "$GITEA_CONTAINER" >/dev/null 2>&1 || true
   rm -f "$ENDPOINT_DIR/gitea.env"
   log "gitea containers removed; data preserved: $GITEA_DATA_DIR"
+  log "If the Server no longer uses this Gitea: deploy.sh server install --deployment $DEPLOYMENT --clear-gitea"
+  log "Also clear the App Git configuration page; DB rows take precedence over env."
 }
 
 case "$ACTION" in

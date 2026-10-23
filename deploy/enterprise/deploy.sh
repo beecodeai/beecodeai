@@ -661,7 +661,7 @@ case "$ACTION" in
       run_component "$COMPONENT" uninstall "${CHILD_ARGS[@]:1}"
       remove_component "$COMPONENT"
       if [[ "$COMPONENT" == "gitea" ]]; then
-        log "Next: deploy.sh server install --deployment $DEPLOYMENT --clear-gitea (only if this Server should forget Gitea)"
+        log "Next: deploy.sh server install --deployment $DEPLOYMENT --clear-gitea (env only; also clear the App Git configuration page, DB rows take precedence)"
       fi
       write_deployment_keys
       exit 0
