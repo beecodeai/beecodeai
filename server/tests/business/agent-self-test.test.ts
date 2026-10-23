@@ -45,6 +45,8 @@ async function setupTestDatabase(prefix: string) {
     rmSync(root, { recursive: true, force: true })
   })
   await target.client.query(`
+    INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
+    VALUES (1,'self-test@test','Self Test','active','x',true,1,1);
     INSERT INTO "computers"
       ("id", "ownerUserId", "name", "computerToken", "createdAt", "updatedAt")
     VALUES (1, 1, 'C', '1.${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);

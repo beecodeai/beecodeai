@@ -124,6 +124,10 @@ describe('resource routes on PostgreSQL', () => {
 it('resolves request authors and creates the singleton system-test repo with Drizzle', async () => {
   const { resolveRequestAuthor } = await import('../../src/request-author-context.js')
   const { ensureSystemTestRepo } = await import('../../src/system-test-repo.js')
+  const { sql } = await import('drizzle-orm')
+  await database.orm.execute(
+    sql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (9,'system-team@test','系统管理员','active','x',true,1,1) ON CONFLICT DO NOTHING`,
+  )
   const computer = await rpc('computer/create', { name: 'Author computer' })
   const agent = await rpc('agent/create', {
     name: 'Author agent',

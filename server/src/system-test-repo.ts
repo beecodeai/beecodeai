@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { repos, teams, users } from './db/schema.js'
 import { RpcError } from './rpc.js'
@@ -20,18 +20,10 @@ async function ensureSystemTeam(db: ServerOrm): Promise<number> {
     .where(and(eq(users.status, 'active'), eq(users.isSuperAdmin, true)))
     .orderBy(users.id)
     .limit(1)
-  // 自检不应依赖“恰好有超管”：production bootstrap 一定有，但空库/测试可能没有。
-  // system 团队对 ACL 不可见，owner 只是 NOT NULL 的占位；优先超管，其次第一个 active 用户。
-  const owner =
-    (admin
-      ? Number(admin.id)
-      : await db
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.status, 'active'))
-          .orderBy(users.id)
-          .limit(1)
-          .then((rows) => (rows[0] ? Number(rows[0].id) : null))) ?? 1
+  // 首个超管由 bootstrap 创建、必然早于任何自检；没有 active 超管时不能拿空 owner 兜底
+  if (!admin)
+    throw new RpcError('SystemTeamUnavailable', '系统自检团队不可用：没有可用的超级管理员')
+  const owner = Number(admin.id)
   const at = Date.now()
   await db
     .insert(teams)
