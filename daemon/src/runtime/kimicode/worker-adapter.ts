@@ -8,10 +8,37 @@ import {
 } from '../worker/worker-protocol'
 import { createKimiConnection, type KimiConnection } from './client-connection'
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
-import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
+import { KIMI_STARTUP_TIMEOUT_MS, terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
 export interface KimiWorkerStartConfig extends ResolvedWorkerConfig {
   providerEnv: Record<string, string>
+}
+
+/** Kimi 默认 max_tokens=262144，超过多数自配 Provider 的上限；与 goose 对齐取 65536。 */
+const KIMI_MAX_OUTPUT_TOKENS = 65_536
+
+function kimiModelEnv(modelRaw: string | undefined): {
+  name: string
+  contextSize?: number
+} {
+  const parsed = parseModelWithContextWindow(modelRaw)
+  return {
+    name: parsed?.clean ?? '',
+    ...(parsed?.contextWindow === undefined ? {} : { contextSize: parsed.contextWindow }),
+  }
+}
+
+function kimiBudgetEnv(
+  env: Record<string, string>,
+  model: ReturnType<typeof kimiModelEnv>,
+): Record<string, string> {
+  return {
+    KIMI_MODEL_NAME: model.name,
+    ...(model.contextSize === undefined
+      ? {}
+      : { KIMI_MODEL_MAX_CONTEXT_SIZE: String(model.contextSize) }),
+    KIMI_MODEL_MAX_OUTPUT_SIZE: env.KIMI_MODEL_MAX_OUTPUT_SIZE ?? String(KIMI_MAX_OUTPUT_TOKENS),
+  }
 }
 
 export async function createKimiWorkerSession(
@@ -61,22 +88,24 @@ export function mapKimiProviderEnv(env: Record<string, string>): Record<string, 
     if (!env.ANTHROPIC_BASE_URL?.trim()) {
       throw new Error('Kimi Code: ANTHROPIC_BASE_URL is required in provider env')
     }
+    const model = kimiModelEnv(env.ANTHROPIC_MODEL)
     return {
       KIMI_MODEL_PROVIDER_TYPE: 'anthropic',
       KIMI_MODEL_API_KEY: env.ANTHROPIC_AUTH_TOKEN,
       KIMI_MODEL_BASE_URL: env.ANTHROPIC_BASE_URL,
-      KIMI_MODEL_NAME: parseModelWithContextWindow(env.ANTHROPIC_MODEL)?.clean ?? '',
+      ...kimiBudgetEnv(env, model),
     }
   }
   if (env.OPENAI_API_KEY) {
     if (!env.OPENAI_BASE_URL?.trim()) {
       throw new Error('Kimi Code: OPENAI_BASE_URL is required in provider env')
     }
+    const model = kimiModelEnv(env.OPENAI_MODEL)
     return {
       KIMI_MODEL_PROVIDER_TYPE: 'openai',
       KIMI_MODEL_API_KEY: env.OPENAI_API_KEY,
       KIMI_MODEL_BASE_URL: env.OPENAI_BASE_URL,
-      KIMI_MODEL_NAME: parseModelWithContextWindow(env.OPENAI_MODEL)?.clean ?? '',
+      ...kimiBudgetEnv(env, model),
     }
   }
   if (env.KIMI_API_KEY) {
@@ -106,6 +135,7 @@ async function createOrResumeSession(
           mcpServers: [],
         }),
         'session/resume',
+        KIMI_STARTUP_TIMEOUT_MS,
       )
     } catch (error) {
       const reason = classifyKimiResumeFailure(error)
@@ -126,6 +156,7 @@ async function createOrResumeSession(
   const session = await withKimiTimeout(
     connection.conn.newSession({ cwd: config.workdir, mcpServers: [] }),
     'session/new',
+    KIMI_STARTUP_TIMEOUT_MS,
   )
   if (!session.sessionId) throw new Error('KimiRuntime: session/new returned no sessionId')
   return { nativeSessionId: session.sessionId, runtimeSessionId: session.sessionId }

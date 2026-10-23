@@ -1,8 +1,15 @@
 import { and, asc, eq, inArray, lt, lte, ne } from 'drizzle-orm'
+import { attachmentFilePath } from '../attachment-ref.js'
 import type { ServerOrm } from '../db/database.js'
-import { repos, searchOutbox, taskEvents, tasks } from '../db/schema.js'
+import { attachments, repos, searchOutbox, taskEvents, tasks } from '../db/schema.js'
+import { isIndexableAttachment, readAttachmentText } from './attachment-text.js'
 import { MeilisearchError } from './meilisearch-client.js'
-import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
+import {
+  attachmentSearchDocument,
+  eventSearchDocument,
+  type SearchDocument,
+  taskSearchDocument,
+} from './search-documents.js'
 
 export interface SearchWriter {
   /** 活跃索引名（与 client 同源），worker 不再自带硬编码。 */
@@ -19,21 +26,24 @@ export class SearchOutboxWorker {
   private readonly retryMaxMs: number
 
   private readonly indexName: string
+  private readonly attachmentDir: string
 
   constructor(
     private readonly db: ServerOrm,
     private readonly writer: SearchWriter,
     options: {
       indexName?: string
+      attachmentDir: string
       now?: () => number
       retryBaseMs?: number
       retryMaxMs?: number
-    } = {},
+    },
   ) {
     this.now = options.now ?? Date.now
     this.retryBaseMs = options.retryBaseMs ?? 1_000
     this.retryMaxMs = options.retryMaxMs ?? 60_000
     this.indexName = options.indexName ?? writer.indexName
+    this.attachmentDir = options.attachmentDir
   }
 
   async processOnce(): Promise<number> {
@@ -91,6 +101,9 @@ export class SearchOutboxWorker {
   private async prepare(work: Work[]): Promise<PreparedWork[]> {
     const taskIds = work.filter((item) => item.kind === 'task').map((item) => item.sourceId)
     const eventIds = work.filter((item) => item.kind === 'event').map((item) => item.sourceId)
+    const attachmentIds = work
+      .filter((item) => item.kind === 'attachment')
+      .map((item) => item.sourceId)
     const taskRows =
       taskIds.length === 0
         ? []
@@ -120,14 +133,52 @@ export class SearchOutboxWorker {
             .innerJoin(tasks, eq(tasks.id, taskEvents.taskId))
             .innerJoin(repos, eq(repos.id, tasks.repoId))
             .where(and(inArray(taskEvents.id, eventIds), ne(repos.repoType, 'systemTest')))
+    const attachmentRows =
+      attachmentIds.length === 0
+        ? []
+        : await this.db
+            .select({
+              id: attachments.id,
+              taskId: attachments.taskId,
+              filename: attachments.filename,
+              extension: attachments.extension,
+              createdAt: attachments.createdAt,
+              repoId: tasks.repoId,
+            })
+            .from(attachments)
+            .innerJoin(tasks, eq(tasks.id, attachments.taskId))
+            .innerJoin(repos, eq(repos.id, tasks.repoId))
+            .where(and(inArray(attachments.id, attachmentIds), ne(repos.repoType, 'systemTest')))
     const taskById = new Map(taskRows.map((row) => [row.id, taskSearchDocument(row)]))
     const eventById = new Map(eventRows.map((row) => [row.id, eventSearchDocument(row)]))
+    const attachmentById = new Map<number, SearchDocument>()
+    for (const row of attachmentRows) {
+      if (row.taskId === null || !isIndexableAttachment(row.filename)) continue
+      const content = await readAttachmentText(
+        row.filename,
+        attachmentFilePath(this.attachmentDir, row),
+        row.id,
+      )
+      if (!content) continue
+      attachmentById.set(
+        row.id,
+        attachmentSearchDocument({
+          id: row.id,
+          taskId: row.taskId,
+          repoId: row.repoId,
+          createdAt: row.createdAt,
+          content,
+        }),
+      )
+    }
     return work.map((item) => ({
       work: item,
       document:
         item.kind === 'task'
           ? (taskById.get(item.sourceId) ?? null)
-          : (eventById.get(item.sourceId) ?? null),
+          : item.kind === 'event'
+            ? (eventById.get(item.sourceId) ?? null)
+            : (attachmentById.get(item.sourceId) ?? null),
     }))
   }
 

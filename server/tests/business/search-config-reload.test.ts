@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http'
+import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { repos, searchOutbox, taskEvents, tasks } from '../../src/db/schema.js'
@@ -7,6 +8,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 
 const databases: OpenTestDatabase[] = []
 const servers: Server[] = []
+const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-config-attachments')
 
 afterEach(async () => {
   for (const database of databases.splice(0).reverse()) await database.cleanup()
@@ -69,6 +71,7 @@ function service(
   syncIntervalMs = 60_000,
 ) {
   return new SearchService(target.database.orm, {
+    attachmentDir,
     configSource: async () => settings,
     syncIntervalMs,
     requestTimeoutMs: 1_000,
@@ -201,6 +204,7 @@ describe('search runtime configuration reload', () => {
     const target = await openTestDatabase('search_reload_missing')
     databases.push(target)
     const search = new SearchService(target.database.orm, {
+      attachmentDir,
       configSource: async () => ({ url: '', apiKey: '', indexName: 'tasks' }),
       syncIntervalMs: 60_000,
       requestTimeoutMs: 1_000,

@@ -18,6 +18,8 @@ import {
   requireRepoReadActor,
 } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { isIndexableAttachment } from './search/attachment-text.js'
+import { enqueueSearchRefresh } from './search/search-outbox.js'
 
 async function publicAttachment(
   deps: ServerDependencies,
@@ -104,6 +106,8 @@ export async function commitAttachment(
       final = attachmentFilePath(deps.attachmentDir, inserted)
       await mkdir(dirname(final), { recursive: true })
       await rename(input.tempPath, final)
+      if (inserted.taskId !== null && isIndexableAttachment(inserted.filename))
+        await enqueueSearchRefresh(tx, 'attachment', inserted.id, createdAt)
       return inserted
     })
     return publicAttachment(deps, row)

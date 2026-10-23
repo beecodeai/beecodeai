@@ -6,7 +6,8 @@
  * 2. 从 node_modules/pdfjs-dist 拷入 legacy 核心 build/ 与 cmaps/、standard_fonts/；
  * 3. 校验 viewer 版本 == pdfjs-dist 版本。
  *
- * 幂等：public 侧有 .assembled.json 且 pdfjs-dist 版本与归档未变、关键文件齐全时跳过。
+ * 每次全量重建：先删除 public 侧目录再解压/拷贝，不保留 host 上的历史文件；
+ * 产物只由归档与 pdfjs-dist 决定，避免本地 Web/APK 构建带入旧版本残留。
  * 由 npm predev/prebuild 与 vite 的 configureServer/buildStart 调用，覆盖直接跑 vite 的入口。
  */
 import fs from 'node:fs'
@@ -23,7 +24,6 @@ import {
   VIEWER_OVERRIDE_CSS,
 } from './pdfjs-viewer-config.mjs'
 
-const MARKER_PATH = path.join(PUBLIC_VIEWER_DIR, '.assembled.json')
 const BUILD_DIR = path.join(PUBLIC_VIEWER_DIR, 'build')
 const WEB_DIR = path.join(PUBLIC_VIEWER_DIR, 'web')
 
@@ -33,25 +33,6 @@ function readJson(file) {
 
 function pdfjsDistVersion() {
   return readJson(path.join(PDFJS_DIST_DIR, 'package.json')).version
-}
-
-function requiredFilesExist() {
-  if (!fs.existsSync(path.join(WEB_DIR, 'viewer.html'))) return false
-  if (!CORE_BUILD_FILES.every((file) => fs.existsSync(path.join(BUILD_DIR, file)))) return false
-  return PDFJS_ASSET_DIRS.every((dir) => fs.existsSync(path.join(WEB_DIR, dir)))
-}
-
-function upToDate(pdfjsVersion) {
-  if (!fs.existsSync(MARKER_PATH) || !requiredFilesExist()) return false
-  try {
-    const marker = readJson(MARKER_PATH)
-    return (
-      marker.pdfjsVersion === pdfjsVersion &&
-      marker.archiveMtimeMs === fs.statSync(ARCHIVE_PATH).mtimeMs
-    )
-  } catch {
-    return false
-  }
 }
 
 /** 把我们的视觉 override 追加到官方 viewer.css 末尾（幂等），保证首帧不闪自带工具栏。 */
@@ -67,8 +48,8 @@ export async function assemblePdfjsViewer() {
     throw new Error(`缺少 vendored 归档：${path.relative(process.cwd(), ARCHIVE_PATH)}`)
   }
   const version = pdfjsDistVersion()
-  if (upToDate(version)) return
 
+  fs.rmSync(PUBLIC_VIEWER_DIR, { recursive: true, force: true })
   fs.mkdirSync(PUBLIC_VIEWER_DIR, { recursive: true })
   await tar.x({ file: ARCHIVE_PATH, cwd: PUBLIC_VIEWER_DIR })
 
@@ -88,15 +69,6 @@ export async function assemblePdfjsViewer() {
   for (const dir of PDFJS_ASSET_DIRS) {
     fs.cpSync(path.join(PDFJS_DIST_DIR, dir), path.join(WEB_DIR, dir), { recursive: true })
   }
-
-  fs.writeFileSync(
-    MARKER_PATH,
-    `${JSON.stringify(
-      { pdfjsVersion: version, archiveMtimeMs: fs.statSync(ARCHIVE_PATH).mtimeMs },
-      null,
-      2,
-    )}\n`,
-  )
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

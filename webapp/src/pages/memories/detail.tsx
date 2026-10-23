@@ -397,14 +397,18 @@ export function MemoryDetailPage() {
                 <DeletedNotice
                   title={
                     entry.deletedReason === 'evicted'
-                      ? '系统已自动淘汰这条记忆'
+                      ? entry.kind === 'reinforce'
+                        ? '系统已清理这条冗余强化'
+                        : '系统已自动淘汰这条记忆'
                       : entry.kind === 'reinforce'
                         ? '这条强化已被删除'
                         : '这条记忆已被删除'
                   }
                   description={
                     entry.deletedReason === 'evicted'
-                      ? '记忆容量满时，系统淘汰了零召回且最久未活动的一条。'
+                      ? entry.kind === 'reinforce'
+                        ? '记忆容量满时，系统优先清理了所属记忆仍有多条强化的冗余记录。'
+                        : '记忆容量满时，系统淘汰了零召回且最久未活动的一条。'
                       : '需要时可以恢复。'
                   }
                 />

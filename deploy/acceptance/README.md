@@ -74,6 +74,13 @@ Daemon data root、attachment root、fixture Repo 和三个 loopback 端口。Da
 HOME，使 Runtime 原生状态和宿主平台 CLI 登录态与正式运行环境一致。结束后回收本轮拥有的资源，
 报告保留在 `tmp/runtime-test/reports/<run-id>/`。
 
+源码模式在启动环境前解析 revision：工作区相对 HEAD 有任何非忽略改动（含未跟踪文件；`.gitignore`
+的构建产物除外）时，报告里的 `Verifier revision` 记为 `<sha>-dirty`，该报告不能作为该 commit 的
+干净证据引用，需在干净工作区重跑。
+
+全量矩阵必须串行：一个 runtime 跑完再跑下一个；不得与 L2 `verify-runtime` 或其它 verifier 并发，
+避免 CPU / Provider 竞争把慢回包污染成超时。
+
 需要让同一局域网内的 APP/浏览器连接本地环境时，可显式指定控制机 LAN 地址；Server 会绑定
 `0.0.0.0`，Daemon 仍只在 loopback 提供回连端口：
 
@@ -98,6 +105,10 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs environment start
 ```
 
 readiness 完成后会输出 Webapp、Server、Daemon、manifest 路径，以及一条带验收自动填充参数的 `Login:` 登录链接（打开即预填账号，点一次即可登录）；`Ctrl-C` 触发 teardown。停止环境请按输出里的 `Stop:` 行执行（`kill -INT <runner pid>`，manifest 的 `runnerPid` 同值），或向 `environment start` 进程发送 SIGINT/SIGTERM（`Ctrl-C`）；它会回收本轮 Server/Daemon/Webapp、端口与独立数据库，**不要按进程名批量 kill**（会误杀其它任务的 env）；SIGKILL 或按作业强制结束不会走清理。启动后该环境就是一个隔离的真实 Server + Daemon，也可供 `daemon/dist/cli` 等构建产物指向它做 CLI 验收。该入口与 `webapp npm run acceptance:local` 一样默认播种示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务），可用 `--no-seed` 关闭、用 `--acceptance-env-file` 传入真实密钥。机器驱动的 `--defer-computer` 模式（`run-real-environment-e2e.mjs` 使用）不输出 `Login:` 行，避免口令进入 `environment.log`。
+
+独立起第二个 daemon（例如给桌面 GUI harness 指定独立数据根）时，先显式清除继承的
+`BEECODEAI_DIR` / `BEECODEAI_SESSION_CONTEXT`（只设 `BEECODEAI_ENV`），启动后核对
+`daemon.runtime.json` 落在预期数据根；不要把测试 daemon 指到 `~/.beecodeai-<在用代号>`。
 
 需要真实密钥并额外输出 Claude Runtime availability 的人工验收入口（与上面共享同一播种实现）：
 

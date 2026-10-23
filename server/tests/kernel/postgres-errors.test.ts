@@ -19,6 +19,7 @@ describe('PostgreSQL error mapping', () => {
     ['23502', 'InvalidParams'],
     ['23514', 'InvalidParams'],
     ['55P03', 'ObjectInUse'],
+    ['40P01', 'ObjectInUse'],
   ])('maps SQLSTATE %s to stable RPC code %s', (sqlstate, rpcCode) => {
     const mapped = mapPostgresError(postgresError(sqlstate))
     expect(mapped).toBeInstanceOf(RpcError)

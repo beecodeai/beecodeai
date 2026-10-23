@@ -65,6 +65,22 @@ dsmodel=deepseek-model
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-model',
     },
   })
+  assert.deepEqual(await loadProviderConfig(envFile, 'kimicode'), {
+    profile: 'anthropic',
+    name: 'Runtime test kimicode provider',
+    apiKey: 'deepseek-secret',
+    anthropicUrl: 'https://deepseek.invalid/anthropic',
+    modelId: 'deepseek-model',
+    modelApi: 'anthropic.messages',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'deepseek-secret',
+      ANTHROPIC_BASE_URL: 'https://deepseek.invalid/anthropic',
+      ANTHROPIC_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-model',
+    },
+  })
   assert.deepEqual(await loadProviderConfig(envFile, 'deepseekharness'), {
     profile: 'deepseek',
     name: 'Runtime test deepseekharness provider',
@@ -79,6 +95,35 @@ dsmodel=deepseek-model
     },
   })
   assert.equal((await loadProviderConfig(envFile, 'codebuddy')).modelApi, 'openai.chat')
+  assert.deepEqual(await loadProviderConfig(envFile, 'opencode'), {
+    profile: 'deepseek',
+    name: 'Runtime test opencode provider',
+    apiKey: 'deepseek-secret',
+    openaiUrl: 'https://deepseek.invalid',
+    modelId: 'deepseek-model',
+    modelApi: 'openai.chat',
+    env: {
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
+    },
+  })
+  assert.deepEqual(await loadProviderConfig(envFile, 'qwencode'), {
+    profile: 'anthropic',
+    name: 'Runtime test qwencode provider',
+    apiKey: 'deepseek-secret',
+    anthropicUrl: 'https://deepseek.invalid/anthropic',
+    modelId: 'deepseek-model',
+    modelApi: 'anthropic.messages',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'deepseek-secret',
+      ANTHROPIC_BASE_URL: 'https://deepseek.invalid/anthropic',
+      ANTHROPIC_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-model',
+    },
+  })
   assert.deepEqual(await loadProviderConfig(envFile, 'goose'), {
     profile: 'openai',
     name: 'Runtime test goose provider',
@@ -96,13 +141,13 @@ dsmodel=deepseek-model
 
 test('requires selected provider fields and private file permissions', async () => {
   await writeEnv('ACCEPTANCE_OPENAI_API_KEY=secret\n', 0o600)
-  await assert.rejects(loadProviderConfig(envFile, 'opencode'), /Missing acceptance env key/)
+  await assert.rejects(loadProviderConfig(envFile, 'goose'), /Missing acceptance env key/)
 
   await writeEnv(
     'ACCEPTANCE_OPENAI_API_KEY=secret\nACCEPTANCE_OPENAI_BASE_URL=https://openai.invalid\nACCEPTANCE_OPENAI_MODEL=model\n',
     0o644,
   )
-  await assert.rejects(loadProviderConfig(envFile, 'opencode'), /permissions/)
+  await assert.rejects(loadProviderConfig(envFile, 'goose'), /permissions/)
 })
 
 test('loads explicit Human credentials from the private acceptance env file', async () => {
@@ -173,12 +218,12 @@ dsmodel=deepseek-model
   })
   assert.deepEqual(JSON.parse(await readFile(paths.opencode, 'utf8')), {
     label: 'acceptance-opencode',
-    model: 'openai-model',
+    model: 'deepseek-model',
     modelProviderId: 1,
     env: {
-      OPENAI_API_KEY: 'openai-secret',
-      OPENAI_BASE_URL: 'https://openai.invalid',
-      OPENAI_MODEL: 'openai-model',
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
     },
   })
   assert.deepEqual(JSON.parse(await readFile(paths.codebuddy, 'utf8')), {
@@ -207,6 +252,30 @@ dsmodel=deepseek-model
       OPENAI_API_KEY: 'deepseek-secret',
       OPENAI_BASE_URL: 'https://deepseek.invalid',
       OPENAI_MODEL: 'deepseek-model',
+    },
+  })
+  assert.deepEqual(JSON.parse(await readFile(paths.qwencode, 'utf8')), {
+    label: 'acceptance-qwencode',
+    model: 'deepseek-model',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'deepseek-secret',
+      ANTHROPIC_BASE_URL: 'https://deepseek.invalid/anthropic',
+      ANTHROPIC_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-model',
+    },
+  })
+  assert.deepEqual(JSON.parse(await readFile(paths.kimicode, 'utf8')), {
+    label: 'acceptance-kimicode',
+    model: 'deepseek-model',
+    env: {
+      ANTHROPIC_AUTH_TOKEN: 'deepseek-secret',
+      ANTHROPIC_BASE_URL: 'https://deepseek.invalid/anthropic',
+      ANTHROPIC_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-model',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-model',
     },
   })
   assert.equal(JSON.parse(await readFile(paths.pi, 'utf8')).modelProviderId, undefined)

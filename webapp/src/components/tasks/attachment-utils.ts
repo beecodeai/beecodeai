@@ -78,14 +78,15 @@ export function truncateName(name: string, maxLen = 6): string {
  *
  * Markdown 是 ASCII 格式——只有 ASCII 字符可能影响解析。
  * 非 ASCII（CJK / emoji / 全部 Unicode）天然安全，全部保留。
- * 下划线转连字符（不再删除），并去掉首尾符号（开头 . 保留，保住 .env 语义）。
+ * 下划线是文件名的一部分，按原文转义为 `\_`（渲染后仍是 `_`），不做规范化；
+ * 并去掉首尾符号（开头 . / _ 保留，保住 .env、__init__.py 的文件名语义）。
  */
 export function sanitizeLinkText(name: string): string {
   return name
-    .replace(/_/g, '-')
-    .replace(/[^\P{ASCII}a-zA-Z0-9.() -]/gu, '')
-    .replace(/^[^\p{L}\p{N}.]+/u, '')
-    .replace(/[^\p{L}\p{N}]+$/u, '')
+    .replace(/[^\P{ASCII}a-zA-Z0-9.() _-]/gu, '')
+    .replace(/^[^\p{L}\p{N}._]+/u, '')
+    .replace(/[^\p{L}\p{N}_]+$/u, '')
+    .replace(/_/g, '\\_')
 }
 
 /**

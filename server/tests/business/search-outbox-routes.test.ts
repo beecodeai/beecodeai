@@ -21,15 +21,13 @@ beforeEach(async () => {
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('search_outbox_routes')
   humanToken = await seedHumanSession(target.database, 'search-outbox-routes')
-  const app = buildApp({
-    deps: createServerDependencies(target.database, {
-      daemonTransport: createTestDaemonTransport(target.database),
-      publicUrl: 'https://center.example.test',
-      attachmentDir,
-    }),
-    router: createRouter(),
+  const deps = createServerDependencies(target.database, {
+    daemonTransport: createTestDaemonTransport(target.database),
+    publicUrl: 'https://center.example.test',
+    attachmentDir,
   })
-  server = createServer(toNodeHandler(app))
+  const app = buildApp({ deps, router: createRouter() })
+  server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
@@ -59,6 +57,39 @@ async function createRepo(name: string) {
   })
   expect(result.response.status).toBe(200)
   return Number(result.body.id)
+}
+
+function attachmentForm(filename: string, taskId?: number) {
+  const form = new FormData()
+  form.set('file', new File([new Uint8Array([1, 2, 3])], filename))
+  if (taskId !== undefined) form.set('taskId', String(taskId))
+  return form
+}
+
+async function uploadAttachment(filename: string, taskId?: number) {
+  const response = await fetch(`${base}/api/attachment/upload`, {
+    method: 'POST',
+    headers: humanHeaders(humanToken),
+    body: attachmentForm(filename, taskId),
+  })
+  expect(response.status).toBe(200)
+  return (await response.json()) as { id: string; attachmentRef: string }
+}
+
+async function createTask(repoId: number, description?: string) {
+  const result = await rpc('task/create', {
+    repoId,
+    title: '附件搜索任务',
+    ...(description ? { description } : {}),
+  })
+  expect(result.response.status).toBe(200)
+  return Number(result.body.id)
+}
+
+async function attachmentOutboxRows() {
+  return (await target.database.orm.select().from(searchOutbox)).filter(
+    (row) => row.kind === 'attachment',
+  )
 }
 
 describe('search outbox route integration', () => {
@@ -105,5 +136,48 @@ describe('search outbox route integration', () => {
     expect(
       rows.filter((row) => row.kind === 'event' && row.sourceId === indexedEvent?.sourceId),
     ).toHaveLength(2)
+  })
+  it('enqueues only Markdown attachments uploaded with a Task', async () => {
+    const repoId = await createRepo('attachment-search')
+    const taskId = await createTask(repoId)
+    const markdown = await uploadAttachment('note.md', taskId)
+    await uploadAttachment('shot.png', taskId)
+    await uploadAttachment('orphan.md')
+
+    expect(await attachmentOutboxRows()).toMatchObject([
+      { kind: 'attachment', sourceId: Number(markdown.id) },
+    ])
+  })
+
+  it('enqueues newly claimed orphan Markdown at Task creation, but not non-Markdown or cross-Task references', async () => {
+    const repoId = await createRepo('claim-search')
+    const markdown = await uploadAttachment('note.md')
+    const image = await uploadAttachment('shot.png')
+    expect(await attachmentOutboxRows()).toEqual([])
+
+    await createTask(
+      repoId,
+      `附件 [note](${markdown.attachmentRef}) 与 [shot](${image.attachmentRef})`,
+    )
+    expect(await attachmentOutboxRows()).toMatchObject([
+      { kind: 'attachment', sourceId: Number(markdown.id) },
+    ])
+
+    await createTask(repoId, `再次引用 [note](${markdown.attachmentRef})`)
+    expect(await attachmentOutboxRows()).toHaveLength(1)
+  })
+
+  it('re-enqueues Markdown attachments after a Repo change', async () => {
+    const sourceRepoId = await createRepo('repo-source')
+    const targetRepoId = await createRepo('repo-target')
+    const markdown = await uploadAttachment('note.md')
+    const taskId = await createTask(sourceRepoId, `附件 [note](${markdown.attachmentRef})`)
+    await target.database.orm.delete(searchOutbox)
+
+    const changed = await rpc('task/update', { id: taskId, repoId: targetRepoId })
+    expect(changed.response.status).toBe(200)
+    expect(await attachmentOutboxRows()).toMatchObject([
+      { kind: 'attachment', sourceId: Number(markdown.id) },
+    ])
   })
 })

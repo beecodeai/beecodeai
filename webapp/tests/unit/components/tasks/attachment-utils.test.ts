@@ -15,6 +15,7 @@ import {
   truncateName,
   type UploadedAttachment,
 } from '@/components/tasks/attachment-utils.js'
+import { withExtensionFallback } from '@/utils/file-resource-url'
 
 const IMG: UploadedAttachment = {
   contentRef: 'mention://attachment/img-1',
@@ -51,9 +52,9 @@ function extractLinkText(md: string): string | null {
   return null
 }
 
-/** round-trip 测试：原始文件名 → 白名单清理 → getAttachmentMarkdown → remark 解析 → 断言等于清理后文本 */
+/** round-trip 测试：原始文件名 → 白名单清理 → getAttachmentMarkdown → remark 解析 → 断言渲染后的文字等于清理结果（去掉转义） */
 function verifyRoundTrip(originalName: string, type: 'image' | 'file' = 'file') {
-  const safeName = sanitizeLinkText(originalName)
+  const safeName = sanitizeLinkText(originalName).replace(/\\_/g, '_')
   const markdown = getAttachmentMarkdown([
     { contentRef: 'mention://attachment/att-test', name: originalName, previewUrl: '', type },
   ])
@@ -125,11 +126,15 @@ describe('sanitizeLinkText', () => {
     expect(sanitizeLinkText('cost$50%=x^2.docx')).toBe('cost50x2.docx')
     expect(sanitizeLinkText('http://host/path')).toBe('httphostpath')
   })
-  it('移除 markdown 特殊字符（_ 转 -）：\\ [ ] * _ ` ~ < > ! &', () => {
-    expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j&k')).toBe('abcd-efghijk')
+  it('移除 markdown 特殊字符（_ 按下划线转义）：\\ [ ] * _ ` ~ < > ! &', () => {
+    expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j&k')).toBe('abcd\\_efghijk')
   })
-  it('_ 转 - 且去首尾符号（emphasis 边界）', () => {
-    expect(sanitizeLinkText('_report_.pdf')).toBe('report-.pdf')
+  it('下划线按下划线转义，不做规范化', () => {
+    expect(sanitizeLinkText('sshd_config')).toBe('sshd\\_config')
+    expect(sanitizeLinkText('.bash_profile')).toBe('.bash\\_profile')
+    expect(sanitizeLinkText('my_file_name.pdf')).toBe('my\\_file\\_name.pdf')
+    expect(sanitizeLinkText('__init__.py')).toBe('\\_\\_init\\_\\_.py')
+    expect(sanitizeLinkText('_report_.pdf')).toBe('\\_report\\_.pdf')
   })
   it('移除控制字符 \\n \\r', () => {
     expect(sanitizeLinkText('a\nb')).toBe('ab')
@@ -148,7 +153,7 @@ describe('getCredentialMarkdown', () => {
   })
   it('名字经 sanitizeLinkText 清理', () => {
     expect(getCredentialMarkdown([{ credentialId: 7, name: '_x_.env' }])).toBe(
-      '[🎫 x-.env](mention://credential/7)',
+      '[🎫 \\_x\\_.env](mention://credential/7)',
     )
   })
 })
@@ -162,6 +167,11 @@ describe('getAttachmentMarkdown', () => {
   })
   it('文件生成 [name](mention://attachment/<id>) 语法', () => {
     expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](mention://attachment/file-1)')
+  })
+  it('文件名下划线按下划线转义输出', () => {
+    expect(getAttachmentMarkdown([{ ...FILE, name: 'sshd_config' }])).toBe(
+      '[sshd\\_config](mention://attachment/file-1)',
+    )
   })
   it('混合附件分别生成对应语法', () => {
     const result = getAttachmentMarkdown([IMG, FILE])
@@ -181,6 +191,32 @@ describe('getAttachmentMarkdown', () => {
   })
 })
 
+describe('显示名/下载名保真', () => {
+  function displayName(name: string, ext: string) {
+    const ref = `mention://attachment/1.${ext}`
+    const markdown = getAttachmentMarkdown([
+      { contentRef: ref, name, previewUrl: '', type: 'file' },
+    ])
+    return withExtensionFallback(extractLinkText(markdown) ?? '', ref)
+  }
+
+  it('无扩展名文件（.bin 占位）', () => {
+    expect(displayName('sshd_config', 'bin')).toBe('sshd_config')
+    expect(displayName('.bash_profile', 'bin')).toBe('.bash_profile')
+    expect(displayName('__init__.py', 'bin')).toBe('__init__.py')
+  })
+  it('普通带下划线文件名', () => {
+    expect(displayName('my_file_name.pdf', 'pdf')).toBe('my_file_name.pdf')
+  })
+  it('图片 alt 同样保真', () => {
+    const ref = 'mention://attachment/1.png'
+    const markdown = getAttachmentMarkdown([
+      { contentRef: ref, name: 'my_pic.png', previewUrl: '', type: 'image' },
+    ])
+    expect(withExtensionFallback(extractLinkText(markdown) ?? '', ref)).toBe('my_pic.png')
+  })
+})
+
 describe('round-trip：remark-parse 解析验证', () => {
   it('普通文件名', () => verifyRoundTrip('report.pdf'))
   it('中文', () => verifyRoundTrip('最终版v2.docx'))
@@ -188,8 +224,12 @@ describe('round-trip：remark-parse 解析验证', () => {
   it('移除 ]', () => verifyRoundTrip('a]b.docx'))
   it('移除 *', () => verifyRoundTrip('a*b*c.docx'))
   it('移除反引号', () => verifyRoundTrip('a`code`.docx'))
-  it('移除 _ 预防 emphasis', () => verifyRoundTrip('_report_.pdf'))
-  it('移除 _ 边界（夹中文）', () => verifyRoundTrip('_a_b_c_.docx'))
+  it('保留下划线（首尾）', () => verifyRoundTrip('_report_.pdf'))
+  it('保留下划线（首尾，夹中文）', () => verifyRoundTrip('_a_b_c_.docx'))
+  it('保留下划线（词内）', () => verifyRoundTrip('sshd_config'))
+  it('保留下划线（点文件）', () => verifyRoundTrip('.bash_profile'))
+  it('保留下划线（普通文件）', () => verifyRoundTrip('my_file_name.pdf'))
+  it('保留下划线（双下划线）', () => verifyRoundTrip('__init__.py'))
   it('移除 !', () => verifyRoundTrip('!important.docx'))
   it('移除 \\', () => verifyRoundTrip('path\\to.docx'))
   it('移除注入字符 : /', () => verifyRoundTrip('doc](http://evil.com).pdf'))

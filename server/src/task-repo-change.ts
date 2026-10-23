@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm'
 import { objectNotFound } from './business-shared.js'
-import { repos, sessions, taskEvents, tasks } from './db/schema.js'
+import { attachments, repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { canUseRepo, isRepoOwnerCandidate, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
+import { isIndexableAttachment } from './search/attachment-text.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
 import type { LockedTask, TaskTransaction } from './task-events.js'
 
@@ -63,6 +64,10 @@ export async function applyRepoChange(
     .where(eq(taskEvents.taskId, task.id))
     .orderBy(taskEvents.id)
     .limit(1_000)
+  const eligibleAttachments = await tx
+    .select({ id: attachments.id, filename: attachments.filename })
+    .from(attachments)
+    .where(eq(attachments.taskId, task.id))
   await enqueueSearchRefreshes(
     tx,
     [
@@ -70,6 +75,9 @@ export async function applyRepoChange(
       ...eligibleEvents
         .filter((event) => event.content?.trim())
         .map((event) => ({ kind: 'event' as const, sourceId: event.id })),
+      ...eligibleAttachments
+        .filter((attachment) => isIndexableAttachment(attachment.filename))
+        .map((attachment) => ({ kind: 'attachment' as const, sourceId: attachment.id })),
     ],
     changed.updatedAt,
   )

@@ -10,8 +10,10 @@ import {
   ne,
   notInArray,
   or,
+  sql,
   sum,
 } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { objectNotFound } from '../business-shared.js'
 import type { ServerOrm } from '../db/database.js'
 import { memoryEntries, taskEvents, tasks } from '../db/schema.js'
@@ -279,6 +281,27 @@ async function hasEvictionTrace(db: MemoryDb, id: number): Promise<boolean> {
   return row !== undefined
 }
 
+/** 撤回容量淘汰留痕；quote 与 reinforce 恢复共用。只撤 content='' 的容量留痕，不碰人工遗忘。 */
+async function withdrawEvictionTrace(
+  tx: MemoryDb,
+  id: number,
+  actorUserId: number,
+  at: number,
+): Promise<void> {
+  await tx
+    .update(memoryEntries)
+    .set({ deletedAt: at, deletedByUserId: actorUserId, updatedAt: at })
+    .where(
+      and(
+        eq(memoryEntries.kind, 'forgot'),
+        eq(memoryEntries.parentId, id),
+        eq(memoryEntries.status, 'active'),
+        isNull(memoryEntries.deletedAt),
+        eq(memoryEntries.content, ''),
+      ),
+    )
+}
+
 /**
  * 删除原因只给能推出的事实：
  * - 强化的父条不可用优先（父条已遗忘 / 已删），不论强化自身是否已删；
@@ -297,7 +320,8 @@ async function deletedReasonOf(
     // 遗忘优先于删除：已遗忘的父条不能恢复，不能给「先恢复所属记忆」的误导。
     if (parentRow?.status === 'forgotten') return 'parent-forgotten'
     if (!parentRow || parentRow.deletedAt !== null) return 'parent-deleted'
-    return selfDeleted ? 'manual' : null
+    if (!selfDeleted) return null
+    return (await hasEvictionTrace(db, Number(entry.id))) ? 'evicted' : 'manual'
   }
   if (entry.kind === 'quote' && isEffectiveQuoteStatus(entry.status) && selfDeleted)
     return (await hasEvictionTrace(db, Number(entry.id))) ? 'evicted' : 'manual'
@@ -321,12 +345,76 @@ export interface EvictedMemory {
 }
 
 /**
- * 容量淘汰：accept 超容量时，在本 scope 的「零召回」quote 里淘汰最久没活动的一条。
- * 「最久没活动」用 updatedAt 升序近似（insert / accept / 状态回退 / 恢复都会刷新它）；
- * 注意它是通用行更新时间，不是真实使用时间：任何新增的 memoryEntries 写路径如果更新
- * updatedAt，都会隐式改变淘汰优先级。
- * 零召回 = firstRecalledAt IS NULL 且没有任何 active reinforce；reinforce 场景排除本次的父记忆。
- * 事务内 FOR UPDATE 锁候选行、每淘汰一条重算，避免同 scope 并发 accept 双淘汰。
+ * 找一条可清理的冗余强化：父条仍 verified，且当前 active、未挂 forget 的强化数 >= 2。
+ * 不加锁：候选查询与删除分离，删除用条件 UPDATE 抢占（见 makeRoomInScope）。
+ */
+async function findRedundantReinforceCandidate(
+  tx: Tx,
+  input: { scope: MemoryScope; scopeId: number; excludeParentId: number | null },
+): Promise<{ id: number; parentId: number; content: string } | undefined> {
+  const parent = alias(memoryEntries, 'parent')
+  const sibling = alias(memoryEntries, 'sibling')
+  const scopeCondition =
+    input.scope === 'repo'
+      ? eq(memoryEntries.repoId, input.scopeId)
+      : eq(memoryEntries.userId, input.scopeId)
+  const forgotTargets = tx
+    .select({ parentId: memoryEntries.parentId })
+    .from(memoryEntries)
+    .where(and(eq(memoryEntries.kind, 'forgot'), isNull(memoryEntries.deletedAt)))
+  // 已挂 forget 的强化不再算“稳定证据”，避免“我们删一条 + 另一条被 forget”把父条清空。
+  const siblingCount = tx
+    .select({ value: count() })
+    .from(sibling)
+    .where(
+      and(
+        eq(sibling.kind, 'reinforce'),
+        eq(sibling.status, 'active'),
+        isNull(sibling.deletedAt),
+        notInArray(sibling.id, forgotTargets),
+        eq(sibling.parentId, parent.id),
+      ),
+    )
+  const conditions = [
+    eq(memoryEntries.kind, 'reinforce'),
+    eq(memoryEntries.status, 'active'),
+    isNull(memoryEntries.deletedAt),
+    eq(memoryEntries.scope, input.scope),
+    scopeCondition,
+    eq(parent.kind, 'quote'),
+    eq(parent.status, 'verified'),
+    isNull(parent.deletedAt),
+    sql`${siblingCount} >= 2`,
+    notInArray(memoryEntries.id, forgotTargets),
+  ]
+  if (input.excludeParentId !== null)
+    conditions.push(ne(memoryEntries.parentId, input.excludeParentId))
+  const [candidate] = await tx
+    .select({
+      id: memoryEntries.id,
+      parentId: memoryEntries.parentId,
+      content: memoryEntries.content,
+    })
+    .from(memoryEntries)
+    .innerJoin(parent, eq(parent.id, memoryEntries.parentId))
+    .where(and(...conditions))
+    .orderBy(asc(memoryEntries.updatedAt), asc(memoryEntries.id))
+    .limit(1)
+  if (!candidate || candidate.parentId === null) return undefined
+  return {
+    id: Number(candidate.id),
+    parentId: Number(candidate.parentId),
+    content: candidate.content,
+  }
+}
+
+/**
+ * 容量淘汰：accept 超容量时，先清理冗余强化，再淘汰零召回 quote。
+ * 两段式：阶段 1 只清强化，阶段 2 只清 quote；删 quote 后不回头清强化，锁顺序固定 R→Q。
+ * 「最久没活动」用 updatedAt 升序近似（insert / accept / 状态回退 / 恢复都会刷新它）。
+ * 强化阶段不锁父条：父条锁会阻塞同一父条上更新父条的操作（清理 / 恢复 / 遗忘 / 父条 unverified
+ * 时的强化 accept）；verified 是派生状态，极端并发下降为 unverified 是正确状态，规则不丢。
+ * 条件 UPDATE 抢占避免重复写 forgot 留痕。quote 阶段保留现有 FOR UPDATE。
  * 没有候选（仍装不下）时返回 ok=false，由上层抛 MEMORY_SCOPE_FULL 交给 Agent 兜底 forget。
  */
 async function makeRoomInScope(
@@ -344,6 +432,55 @@ async function makeRoomInScope(
 ): Promise<{ evicted: EvictedMemory[]; ok: boolean }> {
   const evicted: EvictedMemory[] = []
   let used = await scopeUsedTokens(tx, input.scope, input.scopeId)
+
+  // 阶段 1：只清冗余强化，直到装得下或没有候选；锁顺序固定从强化开始。
+  while (used + input.needed > MEMORY_SCOPE_CAPACITY_TOKENS) {
+    const candidate = await findRedundantReinforceCandidate(tx, {
+      scope: input.scope,
+      scopeId: input.scopeId,
+      excludeParentId: input.excludeId,
+    })
+    if (!candidate) break
+    const at = Date.now()
+    // 条件 UPDATE 抢占：并发 accept 抢同一条时，只有一个能更新到行，另一个拿到 0 行后重选。
+    const [claimed] = await tx
+      .update(memoryEntries)
+      .set({ deletedAt: at, deletedByUserId: input.evictorUserId, updatedAt: at })
+      .where(
+        and(
+          eq(memoryEntries.id, candidate.id),
+          eq(memoryEntries.status, 'active'),
+          isNull(memoryEntries.deletedAt),
+        ),
+      )
+      .returning({ id: memoryEntries.id, content: memoryEntries.content })
+    if (!claimed) continue
+    await tx.insert(memoryEntries).values({
+      kind: 'forgot',
+      parentId: candidate.id,
+      status: 'active',
+      scope: input.scope,
+      repoId: input.scope === 'repo' ? input.scopeId : null,
+      userId: input.scope === 'user' ? input.scopeId : null,
+      content: '',
+      background: '',
+      exposition:
+        '容量淘汰：本 scope 记忆已满，accept 新记忆时程序自动清理了父条仍有多条强化的冗余强化。',
+      tokenCount: 0,
+      sourceEventId: input.source.eventId,
+      sourceTaskId: input.source.taskId,
+      sourceText: input.source.text,
+      sourceUserId: input.source.userId,
+      createdAt: at,
+      updatedAt: at,
+    })
+    // 并发下若父条被清空，这里把父条降为 unverified；正常路径是 no-op。
+    await recomputeParentStatus(tx, candidate.parentId)
+    evicted.push({ id: Number(claimed.id), content: claimed.content })
+    used = await scopeUsedTokens(tx, input.scope, input.scopeId)
+  }
+
+  // 阶段 2：只清 quote，不再回头清强化；这样不会出现 Q→R 的锁顺序反转。
   while (used + input.needed > MEMORY_SCOPE_CAPACITY_TOKENS) {
     const scopeCondition =
       input.scope === 'repo'
@@ -1149,7 +1286,7 @@ export interface RestoredMemory {
  * 恢复一条已生效的软删记忆：只清 deletedAt / deletedByUserId，不新建、不改来源。
  * - 强化先判父条可用（已删 / 已遗忘 → MEMORY_TARGET_GONE），再判幂等；
  * - 冲突预检查严格镜像部分唯一索引（quote_event / child_event / reinforce_task）；
- * - 恢复 quote 时撤回容量驱逐留痕（active、未删、正文为空的 forgot）；
+ * - 恢复 quote / reinforce 时撤回容量驱逐留痕（active、未删、正文为空的 forgot）；
  * - 普通 Agent 只能恢复 `evicted`，范围仍按任务负责人 / 代码库权限判定；
  * - 不做容量检查、不淘汰别的记忆；容量仍只在 accept 时执行。
  */
@@ -1204,18 +1341,7 @@ export async function restoreMemoryEntry(
         .set({ deletedAt: null, deletedByUserId: null, updatedAt: now })
         .where(eq(memoryEntries.id, entry.id))
       // 撤回容量驱逐留痕；留着会挡住以后正常的 forget，也会被当成「已在遗忘流程里」。
-      await tx
-        .update(memoryEntries)
-        .set({ deletedAt: now, deletedByUserId: input.actor.userId, updatedAt: now })
-        .where(
-          and(
-            eq(memoryEntries.kind, 'forgot'),
-            eq(memoryEntries.parentId, entry.id),
-            eq(memoryEntries.status, 'active'),
-            isNull(memoryEntries.deletedAt),
-            eq(memoryEntries.content, ''),
-          ),
-        )
+      await withdrawEvictionTrace(tx, Number(entry.id), input.actor.userId, now)
       return { id: Number(entry.id), kind, status: entry.status as MemoryStatus }
     }
     const parentId = Number(entry.parentId)
@@ -1256,6 +1382,8 @@ export async function restoreMemoryEntry(
       .update(memoryEntries)
       .set({ deletedAt: null, deletedByUserId: null, updatedAt: now })
       .where(eq(memoryEntries.id, entry.id))
+    // 恢复被容量淘汰的强化时也撤回留痕；否则会挡住以后正常的 forget。
+    await withdrawEvictionTrace(tx, Number(entry.id), input.actor.userId, now)
     if (parent?.status === 'unverified')
       await tx
         .update(memoryEntries)

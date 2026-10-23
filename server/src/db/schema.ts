@@ -534,7 +534,7 @@ export const searchOutbox = pgTable(
     createdAt: timestamp('createdAt').notNull(),
   },
   (table) => [
-    check('searchOutbox_kind', sql`${table.kind} IN ('task', 'event')`),
+    check('searchOutbox_kind', sql`${table.kind} IN ('task', 'event', 'attachment')`),
     check('searchOutbox_attempts', sql`${table.attempts} >= 0`),
     index('idx_searchOutbox_ready').on(table.availableAt, table.id),
     index('idx_searchOutbox_source').on(table.kind, table.sourceId, table.id),
@@ -608,16 +608,20 @@ export const sessions = pgTable(
   ],
 )
 
-export const attachments = pgTable('attachments', {
-  id: id(),
-  taskId: integer('taskId'),
-  // 上传者（Human=userId；Agent=其 Computer owner）；行级审计字段与 tasks.createdByUserId 同款。
-  createdByUserId: integer('createdByUserId'),
-  filename: text('filename').notNull(),
-  extension: text('extension').notNull(),
-  sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
-  createdAt: timestamp('createdAt').notNull(),
-})
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: id(),
+    taskId: integer('taskId'),
+    // 上传者（Human=userId；Agent=其 Computer owner）；行级审计字段与 tasks.createdByUserId 同款。
+    createdByUserId: integer('createdByUserId'),
+    filename: text('filename').notNull(),
+    extension: text('extension').notNull(),
+    sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+  },
+  (table) => [index('idx_attachments_taskId').on(table.taskId)],
+)
 
 export const workfiles = pgTable(
   'workfiles',

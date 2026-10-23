@@ -111,6 +111,10 @@ export function startPromptDriver(
           return
         }
 
+        // 批次已取走，说明即将开启新 turn：让在途的回复提醒判定作废。
+        // 必须在上下文重置门之后——重置门命中时 batch 不消费、driver 直接返回，不算新 turn。
+        registry.recordBatchDrained(sessionId)
+
         const settledBefore = registry.turnSettledCount(sessionId)
         // 只有新 turn 的首条输入更新 baseline；steer 型在 turn 运行中的后续注入不改变
         // settled 计数，因此 baseline 保持为本轮起始水位，readUnread 据此拦截中途他人事件。

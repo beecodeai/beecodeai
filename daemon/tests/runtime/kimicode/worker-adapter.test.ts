@@ -85,6 +85,8 @@ describe('createKimiWorkerSession', () => {
         KIMI_MODEL_API_KEY: 'secret',
         KIMI_MODEL_BASE_URL: 'https://provider.example/v1',
         KIMI_MODEL_NAME: 'model-a',
+        KIMI_MODEL_MAX_CONTEXT_SIZE: '128000',
+        KIMI_MODEL_MAX_OUTPUT_SIZE: '65536',
       },
       '/workspace/kimi',
       '/home/user/.kimi-code/bin/kimi',
@@ -99,6 +101,63 @@ describe('createKimiWorkerSession', () => {
       modeId: 'yolo',
     })
     expect(session.runtimeSessionId).toBe('kimi-native-id')
+  })
+
+  it('passes an explicit provider max output override through the worker config', async () => {
+    await createKimiWorkerSession({
+      ...config,
+      providerEnv: { ...config.providerEnv, KIMI_MODEL_MAX_OUTPUT_SIZE: '32768' },
+    })
+
+    expect(mockCreateKimiConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        KIMI_MODEL_MAX_CONTEXT_SIZE: '128000',
+        KIMI_MODEL_MAX_OUTPUT_SIZE: '32768',
+      }),
+      '/workspace/kimi',
+      '/home/user/.kimi-code/bin/kimi',
+    )
+  })
+
+  it('allows session/new to take longer than the 2s request budget but within 5s', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = connection()
+      fixture.conn.newSession.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve({ sessionId: 'slow-native-id' }), 3_000)
+          }),
+      )
+      mockCreateKimiConnection.mockResolvedValue(fixture)
+
+      const pending = createKimiWorkerSession(config)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      await expect(pending).resolves.toMatchObject({ runtimeSessionId: 'slow-native-id' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rejects session/new after the 5s startup budget', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = connection()
+      fixture.conn.newSession.mockImplementation(() => new Promise(() => {}))
+      mockCreateKimiConnection.mockResolvedValue(fixture)
+
+      const pending = createKimiWorkerSession(config)
+      const rejection = expect(pending).rejects.toThrow(
+        'Kimi ACP session/new timed out after 5000ms',
+      )
+      await vi.advanceTimersByTimeAsync(4_999)
+      await vi.advanceTimersByTimeAsync(1)
+      await rejection
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('resumes without replaying history and enables yolo mode', async () => {
@@ -156,12 +215,45 @@ describe('mapKimiProviderEnv', () => {
       KIMI_MODEL_API_KEY: 'anthropic-secret',
       KIMI_MODEL_BASE_URL: 'https://anthropic.example',
       KIMI_MODEL_NAME: 'claude-a',
+      KIMI_MODEL_MAX_CONTEXT_SIZE: '200000',
+      KIMI_MODEL_MAX_OUTPUT_SIZE: '65536',
     })
     expect(mapKimiProviderEnv({ KIMI_API_KEY: 'kimi-secret' })).toEqual({
       KIMI_MODEL_PROVIDER_TYPE: 'kimi',
       KIMI_MODEL_API_KEY: 'kimi-secret',
       KIMI_MODEL_BASE_URL: '',
       KIMI_MODEL_NAME: 'kimi-for-coding',
+    })
+  })
+
+  it('uses the default max output for models without a context suffix and honors an override', () => {
+    expect(
+      mapKimiProviderEnv({
+        ANTHROPIC_AUTH_TOKEN: 'secret',
+        ANTHROPIC_BASE_URL: 'https://anthropic.example',
+        ANTHROPIC_MODEL: 'claude-b',
+      }),
+    ).toEqual({
+      KIMI_MODEL_PROVIDER_TYPE: 'anthropic',
+      KIMI_MODEL_API_KEY: 'secret',
+      KIMI_MODEL_BASE_URL: 'https://anthropic.example',
+      KIMI_MODEL_NAME: 'claude-b',
+      KIMI_MODEL_MAX_OUTPUT_SIZE: '65536',
+    })
+    expect(
+      mapKimiProviderEnv({
+        ANTHROPIC_AUTH_TOKEN: 'secret',
+        ANTHROPIC_BASE_URL: 'https://anthropic.example',
+        ANTHROPIC_MODEL: 'claude-b[200k]',
+        KIMI_MODEL_MAX_OUTPUT_SIZE: '32768',
+      }),
+    ).toEqual({
+      KIMI_MODEL_PROVIDER_TYPE: 'anthropic',
+      KIMI_MODEL_API_KEY: 'secret',
+      KIMI_MODEL_BASE_URL: 'https://anthropic.example',
+      KIMI_MODEL_NAME: 'claude-b',
+      KIMI_MODEL_MAX_CONTEXT_SIZE: '200000',
+      KIMI_MODEL_MAX_OUTPUT_SIZE: '32768',
     })
   })
 

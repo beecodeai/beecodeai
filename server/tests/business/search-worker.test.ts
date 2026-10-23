@@ -1,14 +1,27 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { repos, searchOutbox, taskEvents, tasks } from '../../src/db/schema.js'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attachmentFilePath } from '../../src/attachment-ref.js'
+import { attachments, repos, searchOutbox, taskEvents, tasks } from '../../src/db/schema.js'
 import { MeilisearchError } from '../../src/search/meilisearch-client.js'
 import { SearchOutboxWorker, type SearchWriter } from '../../src/search/search-worker.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const databases: OpenTestDatabase[] = []
+let attachmentDir = ''
 
 afterEach(async () => {
+  vi.restoreAllMocks()
+  if (attachmentDir) rmSync(attachmentDir, { recursive: true, force: true })
+  attachmentDir = ''
   for (const database of databases.splice(0).reverse()) await database.cleanup()
 })
+
+function attachmentRoot(): string {
+  if (!attachmentDir) attachmentDir = mkdtempSync(join(tmpdir(), 'search-worker-attachments-'))
+  return attachmentDir
+}
 
 async function database() {
   const target = await openTestDatabase('search_worker')
@@ -66,7 +79,10 @@ describe('search outbox worker', () => {
       { kind: 'task', sourceId: 1, availableAt: 10_000, createdAt: 4 },
     ])
     const client = writer()
-    const worker = new SearchOutboxWorker(target.database.orm, client, { now: () => 100 })
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
 
     expect(await worker.processOnce()).toBe(3)
 
@@ -118,7 +134,10 @@ describe('search outbox worker', () => {
         throw new MeilisearchError('invalid_document', 'document failed', true)
       return 1
     })
-    const worker = new SearchOutboxWorker(target.database.orm, client, { now: () => 100 })
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
 
     expect(await worker.processOnce()).toBe(2)
 
@@ -143,7 +162,10 @@ describe('search outbox worker', () => {
     const client = writer(async () => {
       throw new MeilisearchError('unavailable', 'offline')
     })
-    const worker = new SearchOutboxWorker(target.database.orm, client, { now: () => 100 })
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
 
     expect(await worker.processOnce()).toBe(2)
 
@@ -173,7 +195,10 @@ describe('search outbox worker', () => {
       if (documents.length > 1) throw new MeilisearchError('invalid_document', 'batch failed', true)
       throw new MeilisearchError('unavailable', 'offline')
     })
-    const worker = new SearchOutboxWorker(target.database.orm, client, { now: () => 100 })
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
 
     expect(await worker.processOnce()).toBe(3)
 
@@ -183,5 +208,126 @@ describe('search outbox worker', () => {
       { attempts: 1, availableAt: 1_100, lastError: 'unavailable' },
       { attempts: 1, availableAt: 1_100, lastError: 'unavailable' },
     ])
+  })
+  it('indexes a readable Markdown attachment as its own document', async () => {
+    const target = await database()
+    const [attachment] = await target.database.orm
+      .insert(attachments)
+      .values({
+        taskId: 1,
+        createdByUserId: null,
+        filename: 'note.md',
+        extension: 'md',
+        sizeBytes: 10,
+        createdAt: 5,
+      })
+      .returning()
+    if (!attachment) throw new Error('attachment insert failed')
+    const filePath = attachmentFilePath(attachmentRoot(), attachment)
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(filePath, '# 标题\n\n附件正文')
+    await target.database.orm.insert(searchOutbox).values({
+      kind: 'attachment',
+      sourceId: attachment.id,
+      availableAt: 1,
+      createdAt: 1,
+    })
+    const client = writer()
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
+
+    expect(await worker.processOnce()).toBe(1)
+
+    expect(client.calls).toHaveLength(1)
+    expect(client.calls[0]).toMatchObject([
+      'tasks',
+      [
+        {
+          id: `attachment_${attachment.id}`,
+          taskId: 1,
+          repoId: 1,
+          createdAt: 5,
+          kind: 'attachment',
+          content: '# 标题\n\n附件正文',
+        },
+      ],
+    ])
+    expect(await target.database.orm.select().from(searchOutbox)).toEqual([])
+  })
+
+  it('skips non-Markdown attachments without writing a document', async () => {
+    const target = await database()
+    const [attachment] = await target.database.orm
+      .insert(attachments)
+      .values({
+        taskId: 1,
+        createdByUserId: null,
+        filename: 'shot.png',
+        extension: 'png',
+        sizeBytes: 3,
+        createdAt: 5,
+      })
+      .returning()
+    if (!attachment) throw new Error('attachment insert failed')
+    await target.database.orm.insert(searchOutbox).values({
+      kind: 'attachment',
+      sourceId: attachment.id,
+      availableAt: 1,
+      createdAt: 1,
+    })
+    const client = writer()
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
+
+    expect(await worker.processOnce()).toBe(1)
+    expect(client.calls).toEqual([])
+    expect(await target.database.orm.select().from(searchOutbox)).toEqual([])
+  })
+
+  it('skips an unreadable Markdown attachment without blocking healthy work in the same batch', async () => {
+    const target = await database()
+    const [attachment] = await target.database.orm
+      .insert(attachments)
+      .values({
+        taskId: 1,
+        createdByUserId: null,
+        filename: 'missing.md',
+        extension: 'md',
+        sizeBytes: 10,
+        createdAt: 5,
+      })
+      .returning()
+    if (!attachment) throw new Error('attachment insert failed')
+    await target.database.orm.insert(searchOutbox).values([
+      { kind: 'task', sourceId: 1, availableAt: 1, createdAt: 1 },
+      { kind: 'attachment', sourceId: attachment.id, availableAt: 1, createdAt: 2 },
+    ])
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const client = writer()
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
+
+    expect(await worker.processOnce()).toBe(2)
+
+    expect(client.calls).toHaveLength(1)
+    expect(client.calls[0]).toMatchObject([
+      'tasks',
+      [{ id: 'task_1', kind: 'task', title: 'Current title' }],
+    ])
+    expect(log).toHaveBeenCalledWith(
+      '[search] attachment text unreadable',
+      expect.objectContaining({
+        attachmentId: attachment.id,
+        filename: 'missing.md',
+        code: 'ENOENT',
+      }),
+    )
+    expect(await target.database.orm.select().from(searchOutbox)).toEqual([])
   })
 })

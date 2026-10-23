@@ -124,6 +124,38 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
     return this.running ?? Promise.resolve()
   }
 
+  /**
+   * 主动追平到通道跑空；用于 turn 终态后的回复提醒判定。
+   *
+   * 返回 'ok' 才算成功：截止前跑空、期间无错误、且没有新的唤醒被吞。
+   * 'timeout' / 'error' / 'closed' 都是放弃本次判定，不关闭 lane、不改重试行为。
+   */
+  async drainUntilIdle(deadlineMs: number): Promise<'ok' | 'closed' | 'error' | 'timeout'> {
+    const deadlineAt = this.now() + deadlineMs
+    while (!this.closed) {
+      this.wake()
+      const remaining = deadlineAt - this.now()
+      if (remaining <= 0) return 'timeout'
+      // 一次 run 可能排进 5 分钟重试窗口，必须在截止线上真竞速。
+      if (!(await this.raceWithTimeout(this.waitForIdle(), remaining))) return 'timeout'
+      if (this.closed) return 'closed'
+      if (this.lastError !== null) return 'error'
+      // wake() 落在 run 退出窗口时 dirty 会留下但没人跑：循环到真正空闲。
+      if (!this.running && !this.dirty) return 'ok'
+    }
+    return 'closed'
+  }
+
+  private raceWithTimeout(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs)
+    })
+    return Promise.race([promise.then(() => true), timeout]).finally(() => {
+      if (timer) clearTimeout(timer)
+    })
+  }
+
   private async run(): Promise<void> {
     while (!this.closed && this.dirty) {
       this.dirty = false

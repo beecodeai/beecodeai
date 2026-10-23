@@ -63,7 +63,8 @@ import {
 import { resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { enqueueSearchRefresh } from './search/search-outbox.js'
+import { isIndexableAttachment } from './search/attachment-text.js'
+import { enqueueSearchRefresh, enqueueSearchRefreshes } from './search/search-outbox.js'
 import {
   activeUserIdsInOrder,
   assertAllowedTaskAgentIds,
@@ -304,6 +305,12 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         .update(attachments)
         .set({ taskId: sql`COALESCE(${attachments.taskId}, ${created.id})` })
         .where(inArray(attachments.id, attachmentIds))
+    // 只入队本次真正从孤儿变成该任务附件的 Markdown；跨任务引用不动、不重复入队。
+    const newlyClaimed = claimed.filter((attachment) => attachment.taskId === null)
+    const claimedSearchSources = newlyClaimed
+      .filter((attachment) => isIndexableAttachment(attachment.filename))
+      .map((attachment) => ({ kind: 'attachment' as const, sourceId: attachment.id }))
+    if (claimedSearchSources.length > 0) await enqueueSearchRefreshes(tx, claimedSearchSources, at)
     const createdEventId = await recordTaskEvent(
       tx,
       { taskId: created.id, type: 'task_created', author, at },

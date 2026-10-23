@@ -1,15 +1,23 @@
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
+import { attachmentFilePath } from '../attachment-ref.js'
 import type { ServerOrm } from '../db/database.js'
-import { repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
+import { attachments, repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
+import { isIndexableAttachment, readAttachmentText } from './attachment-text.js'
 import { buildIndexName } from './index-name.js'
 import { MeilisearchError } from './meilisearch-client.js'
-import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
+import {
+  attachmentSearchDocument,
+  eventSearchDocument,
+  type SearchDocument,
+  taskSearchDocument,
+} from './search-documents.js'
 import type { SearchIndexClient } from './search-service.js'
 
 export async function runSearchRebuild(
   db: ServerOrm,
   client: SearchIndexClient,
   operation: typeof searchRebuilds.$inferSelect,
+  attachmentDir: string,
   now: () => number,
 ): Promise<void> {
   // 全程绑定**该次操作自己**的索引名（而不是当前配置）：队列里排队中的旧操作不能被
@@ -106,6 +114,37 @@ export async function runSearchRebuild(
         ORDER BY ranked."taskId", ranked.id
       `)
       const repoByTask = new Map(taskRows.map((task) => [task.id, task.repoId]))
+      const attachmentRows = await db
+        .select({
+          id: attachments.id,
+          taskId: attachments.taskId,
+          filename: attachments.filename,
+          extension: attachments.extension,
+          createdAt: attachments.createdAt,
+        })
+        .from(attachments)
+        .where(inArray(attachments.taskId, taskIds))
+      const attachmentDocuments: SearchDocument[] = []
+      for (const attachment of attachmentRows) {
+        if (attachment.taskId === null || !isIndexableAttachment(attachment.filename)) continue
+        const repoId = repoByTask.get(attachment.taskId)
+        if (repoId === undefined) continue
+        const content = await readAttachmentText(
+          attachment.filename,
+          attachmentFilePath(attachmentDir, attachment),
+          attachment.id,
+        )
+        if (!content) continue
+        attachmentDocuments.push(
+          attachmentSearchDocument({
+            id: attachment.id,
+            taskId: attachment.taskId,
+            repoId,
+            createdAt: attachment.createdAt,
+            content,
+          }),
+        )
+      }
       const documents: SearchDocument[] = [
         ...taskRows.map(taskSearchDocument),
         ...eventRows.rows.flatMap((event) => {
@@ -118,11 +157,10 @@ export async function runSearchRebuild(
           })
           return document ? [document] : []
         }),
+        ...attachmentDocuments,
       ]
-      for (let offset = 0; offset < documents.length; offset += 1_000)
-        indexingTaskUids.push(
-          await client.enqueueDocuments(buildIndex, documents.slice(offset, offset + 1_000)),
-        )
+      for (const chunk of chunkSearchDocuments(documents))
+        indexingTaskUids.push(await client.enqueueDocuments(buildIndex, chunk))
       cursor = taskRows.at(-1)?.id ?? maxTaskId
       processedTasks += taskRows.length
       indexedDocuments += documents.length
@@ -181,6 +219,43 @@ export async function runSearchRebuild(
       })
       .where(eq(searchRebuilds.id, operation.id))
   }
+}
+
+const MAX_REBUILD_BATCH_BYTES = 16 * 1024 * 1024
+const MAX_REBUILD_BATCH_DOCUMENTS = 1_000
+
+/**
+ * 重建写入分批：同时受文档数与内容字节约束，避免 1000 个大附件文档超过 Meilisearch
+ * 默认的 100 MB 请求体上限。单条文档超过上限时仍单独成批（由附件 256 KiB 上限兜住）。
+ */
+export function chunkSearchDocuments(
+  documents: SearchDocument[],
+  maxBytes = MAX_REBUILD_BATCH_BYTES,
+): SearchDocument[][] {
+  const chunks: SearchDocument[][] = []
+  let current: SearchDocument[] = []
+  let bytes = 0
+  for (const document of documents) {
+    const size = documentBytes(document)
+    if (
+      current.length > 0 &&
+      (current.length >= MAX_REBUILD_BATCH_DOCUMENTS || bytes + size > maxBytes)
+    ) {
+      chunks.push(current)
+      current = []
+      bytes = 0
+    }
+    current.push(document)
+    bytes += size
+  }
+  if (current.length > 0) chunks.push(current)
+  return chunks
+}
+
+function documentBytes(document: SearchDocument): number {
+  const title = 'title' in document ? document.title : ''
+  // 256 字节覆盖 id/kind/任务与仓库字段及 JSON 结构开销；内容按 UTF-8 字节计。
+  return Buffer.byteLength(title) + Buffer.byteLength(document.content ?? '') + 256
 }
 
 function rebuildErrorCode(error: unknown): string {
