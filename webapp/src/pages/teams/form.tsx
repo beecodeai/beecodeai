@@ -7,6 +7,7 @@ import { Button, FormCard, FormField, Input, Textarea } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useTeamStore } from '@/services/team-store'
+import { useUserStore } from '@/services/user-store'
 
 export function TeamForm() {
   const { id: idParam } = useParams<{ id: string }>()
@@ -16,6 +17,10 @@ export function TeamForm() {
   const updateTeam = useTeamStore((state) => state.updateTeam)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [ownerUserId, setOwnerUserId] = useState<number | undefined>(undefined)
+  const [canGovern, setCanGovern] = useState(false)
+  const users = useUserStore((state) => state.users)
+  const fetchUsers = useUserStore((state) => state.fetchUsers)
   const [loading, setLoading] = useState(id !== undefined)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -31,6 +36,8 @@ export function TeamForm() {
         if (cancelled) return
         setName(team.name)
         setDescription(team.description ?? '')
+        setOwnerUserId(team.ownerUserId)
+        setCanGovern(team.canGovern)
       })
       .catch((cause) => {
         if (!cancelled) setError(errorText(cause))
@@ -38,10 +45,11 @@ export function TeamForm() {
       .finally(() => {
         if (!cancelled) setLoading(false)
       })
+    void fetchUsers()
     return () => {
       cancelled = true
     }
-  }, [id])
+  }, [id, fetchUsers])
 
   async function submit() {
     const normalized = name.trim()
@@ -59,6 +67,7 @@ export function TeamForm() {
         await updateTeam(id, {
           name: normalized,
           description: description.trim() || null,
+          ...(ownerUserId !== undefined ? { ownerUserId } : {}),
         })
         navigate(`/teams/${id}`, { replace: true })
       }
@@ -94,6 +103,23 @@ export function TeamForm() {
                 autoHeight
               />
             </FormField>
+            {id !== undefined && canGovern ? (
+              <FormField label="负责人">
+                <select
+                  value={ownerUserId ?? ''}
+                  onChange={(event) => setOwnerUserId(Number(event.target.value))}
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+                >
+                  {users
+                    .filter((user) => user.status === 'active')
+                    .map((user) => (
+                      <option key={user.id} value={user.id}>
+                        {user.displayName}
+                      </option>
+                    ))}
+                </select>
+              </FormField>
+            ) : null}
             {error ? <p className="px-4 pb-2 text-sm text-destructive">{error}</p> : null}
             <div className="p-4">
               <Button

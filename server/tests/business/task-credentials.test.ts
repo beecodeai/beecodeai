@@ -47,13 +47,7 @@ beforeEach(async () => {
   )
   await target.client.query(
     `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$2,$5,1,1)`,
-    [
-      'Repo1',
-      'git',
-      'https://github.com/acme/r1.git',
-      'Repo2',
-      'https://github.com/acme/r2.git',
-    ],
+    ['Repo1', 'git', 'https://github.com/acme/r1.git', 'Repo2', 'https://github.com/acme/r2.git'],
   )
   await target.client.query(
     `INSERT INTO "repos" ("id","name","repoType","gitUrl","deletedAt","createdAt","updatedAt") VALUES (3,$1,$2,$3,1,1,1)`,

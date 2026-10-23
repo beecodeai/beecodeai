@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { assertUsableAgent } from './active-agents.js'
 import { type AuditFields, recordAudit, requireAuditActor } from './audit.js'
 import {
-  assertComputer,
   sql as db,
   IdSchema,
   stamp as now,
@@ -131,9 +130,8 @@ const teamCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ name: TeamNameSchema, description: TeamDescriptionSchema }), raw)
   const orm = db(ctx)
   const actor = await requireResourceActor(ctx)
-  const ownerUserId = ctx.agentPrincipal
-    ? Number((await assertComputer(orm, ctx.agentPrincipal.computerId)).ownerUserId)
-    : actor.userId
+  // 特权执行者的 actor 已镜像任务负责人；普通 Agent 的 actor 就是 computer owner。
+  const ownerUserId = actor.userId
   const auditActor = await requireAuditActor(ctx)
   const at = now()
   try {
@@ -230,6 +228,13 @@ const teamUpdate: RpcHandler = async (ctx, raw) => {
   const at = now()
   try {
     const updated = await orm.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(teams)
+        .where(eq(teams.id, p.id))
+        .for('update')
+        .limit(1)
+      if (!locked || locked.deletedAt !== null || locked.isSystem) objectNotFound('team', p.id)
       const [row] = await tx
         .update(teams)
         .set({
@@ -352,12 +357,30 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
   const auditActor = await requireAuditActor(ctx)
   const at = now()
   const role = p.role ?? 'member'
+  let resolvedRole: 'member' | 'maintainer' = role
   await orm.transaction(async (tx) => {
+    const [lockedTeam] = await tx
+      .select({
+        ownerUserId: teams.ownerUserId,
+        deletedAt: teams.deletedAt,
+        isSystem: teams.isSystem,
+      })
+      .from(teams)
+      .where(eq(teams.id, p.teamId))
+      .for('update')
+      .limit(1)
+    if (!lockedTeam || lockedTeam.deletedAt !== null || lockedTeam.isSystem)
+      objectNotFound('team', p.teamId)
+    if (Number(lockedTeam.ownerUserId) === p.userId)
+      throw new RpcError('InvalidParams', '该用户是团队负责人，无需加入成员')
     const [existing] = await tx
       .select({ id: teamMembers.id, role: teamMembers.role })
       .from(teamMembers)
       .where(and(eq(teamMembers.teamId, p.teamId), eq(teamMembers.userId, p.userId)))
       .limit(1)
+    resolvedRole = existing
+      ? (p.role ?? (existing.role === 'maintainer' ? 'maintainer' : 'member'))
+      : role
     if (existing) {
       if (p.role !== undefined && existing.role !== p.role)
         await tx
@@ -380,14 +403,17 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
       targetName: team.name,
       actor: auditActor,
       ...(existing
-        ? { before: { userId: p.userId, role: existing.role }, after: { userId: p.userId, role } }
-        : { after: { userId: p.userId, role } }),
+        ? {
+            before: { userId: p.userId, role: existing.role },
+            after: { userId: p.userId, role: resolvedRole },
+          }
+        : { after: { userId: p.userId, role: resolvedRole } }),
       sourceIp: ctx.sourceIp ?? null,
       requestId: ctx.requestId,
     })
   })
   clearRepoVisibilityCache(p.userId)
-  return { teamId: p.teamId, userId: p.userId, role }
+  return { teamId: p.teamId, userId: p.userId, role: resolvedRole }
 }
 
 const teamRemoveMember: RpcHandler = async (ctx, raw) => {

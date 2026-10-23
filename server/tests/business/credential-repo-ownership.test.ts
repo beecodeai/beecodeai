@@ -6,7 +6,11 @@ import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
-import { createTestDatabase, seedTestTeamDefaults, type TestDatabase } from '../fixtures/postgres.js'
+import {
+  createTestDatabase,
+  seedTestTeamDefaults,
+  type TestDatabase,
+} from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
 for (const register of [registerCredentialRoutes, registerRepoRoutes])
@@ -23,7 +27,7 @@ async function rpc(method: string, params: Record<string, unknown> = {}) {
 }
 
 async function createRepo(name: string) {
-  return rpc('repo/create', { name, repoType: 'git', gitUrl: `git@example/${name}.git` })
+  return rpc('repo/create', { teamId: 1, name, repoType: 'git', gitUrl: `git@example/${name}.git` })
 }
 
 async function failure(promise: Promise<unknown>) {

@@ -480,6 +480,18 @@ const taskLifecycle =
       ctx.deps.db.orm,
       async (tx, changes) => {
         const current = await requiredTask(tx, input.id)
+        if (kind === 'close') {
+          const [closingRepo] = await tx
+            .select({ deletedAt: repos.deletedAt })
+            .from(repos)
+            .where(eq(repos.id, current.repoId))
+            .limit(1)
+          if (!closingRepo || closingRepo.deletedAt !== null)
+            throw new RpcError('ObjectNotFound', '对象不存在', {
+              objectType: 'task',
+              objectId: String(input.id),
+            })
+        }
         // 软删当前库：仅「原 owner/成员或超管」保留既有 RepoDeleted；其余走原授权块 → 403
         if (kind === 'reopen') {
           const [repo] = await tx

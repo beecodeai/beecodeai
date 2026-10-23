@@ -141,9 +141,14 @@ async function createdByUserId(attachmentId: string) {
 }
 
 async function ensureRepo(token: string, name = 'Attachment repo') {
+  const teams = await rpc('team/list', {}, token)
+  const teamId = Number(
+    (teams.body.items as Array<{ id: number; canGovern: boolean }>).find((team) => team.canGovern)
+      ?.id ?? 1,
+  )
   const created = await rpc(
     'repo/create',
-    { name, repoType: 'git', gitUrl: 'git@example/a.git' },
+    { teamId, name, repoType: 'git', gitUrl: 'git@example/a.git' },
     token,
   )
   expect(created.response.status).toBe(200)
@@ -461,7 +466,7 @@ describe('attachment ownership', () => {
     writeFileSync(join(root, 'attachments', '20260101', `${id}.bin`), Buffer.from([1, 2, 3]))
 
     expect((await rpc('attachment/get', { id }, tokenA)).response.status).toBe(403)
-    expect((await rpc('attachment/get', { id }, superToken)).response.status).toBe(200)
+    expect((await rpc('attachment/get', { id }, superToken)).response.status).toBe(403)
   })
 
   it('advertises unreadable refs in projections and rejects them at fetch (not silent success)', async () => {

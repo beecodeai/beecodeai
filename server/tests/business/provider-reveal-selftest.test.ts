@@ -5,7 +5,11 @@ import { registerProviderRoutes } from '../../src/provider-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
 import { registerTransientRoutes } from '../../src/transient-routes.js'
-import { createTestDatabase, seedTestTeamDefaults, type TestDatabase } from '../fixtures/postgres.js'
+import {
+  createTestDatabase,
+  seedTestTeamDefaults,
+  type TestDatabase,
+} from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const handlers = new Map<string, RpcHandler>()

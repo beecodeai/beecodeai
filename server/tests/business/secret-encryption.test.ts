@@ -229,6 +229,7 @@ describe('SEC-01 secret encryption', () => {
 
   it('rejects git urls with embedded credentials', async () => {
     const rejected = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-cred',
       repoType: 'git',
       gitUrl: 'https://user:token@host/repo.git',
@@ -236,18 +237,21 @@ describe('SEC-01 secret encryption', () => {
     expect(rejected.response.status).toBe(400)
     expect(rejected.body.code).toBe('InvalidParams')
     const rejectedSsh = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-ssh-pass',
       repoType: 'git',
       gitUrl: 'ssh://user:pass@host/repo.git',
     })
     expect(rejectedSsh.response.status).toBe(400)
     const okSsh = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-ssh-ok',
       repoType: 'git',
       gitUrl: 'ssh://git@host/repo.git',
     })
     expect(okSsh.response.status).toBe(200)
     const okScp = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-scp-ok',
       repoType: 'git',
       gitUrl: 'git@host:repo.git',

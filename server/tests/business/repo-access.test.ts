@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
-import { repos, tasks } from '../../src/db/schema.js'
+import { sql } from 'drizzle-orm'
+import { repos, tasks, teams } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
@@ -91,11 +92,19 @@ beforeEach(async () => {
   B = await seedUser('member-b')
   C = await seedUser('stranger-c')
   S = await seedUser('superadmin-s', true)
-  // repo1 = owner A + member B；repo2 = owner A、B 非成员。
+  // team1 = A 负责 + B 成员，放 repo1；team2 = A 负责，放 repo2。
+  await db.orm.execute(sql`UPDATE "teams" SET "ownerUserId"=${A.id} WHERE "id"=1`)
+  await db.orm.insert(teams).values({
+    id: 100,
+    ownerUserId: A.id,
+    name: 'access-team-2',
+    createdAt: 1,
+    updatedAt: 1,
+  })
   await db.orm.insert(repos).values([
     {
       id: 1,
-      ownerUserId: A.id,
+      teamId: 1,
       name: 'Access repo 1',
       repoType: 'git',
       gitUrl: 'git@example/one.git',
@@ -104,7 +113,7 @@ beforeEach(async () => {
     },
     {
       id: 2,
-      ownerUserId: A.id,
+      teamId: 100,
       name: 'Access repo 2',
       repoType: 'git',
       gitUrl: 'git@example/two.git',
@@ -113,8 +122,8 @@ beforeEach(async () => {
     },
   ])
   await db.orm.insert(tasks).values([
-    { id: 1, repoId: 1, title: 'Task 1', status: 'open', createdAt: 1, updatedAt: 1 },
-    { id: 2, repoId: 2, title: 'Task 2', status: 'open', createdAt: 1, updatedAt: 1 },
+    { id: 1, repoId: 1, teamId: 1, title: 'Task 1', status: 'open', createdAt: 1, updatedAt: 1 },
+    { id: 2, repoId: 2, teamId: 100, title: 'Task 2', status: 'open', createdAt: 1, updatedAt: 1 },
   ])
   await target.syncIdentities()
   deps = createServerDependencies(db, {
@@ -158,16 +167,16 @@ describe('repo read access (member-only)', () => {
 
     searched = undefined
     expect(
-      (await rpc('task/search', { query: 'x', repoIds: [1, 2] }, B.token)).response.status,
+      (await rpc('task/search', { query: 'x', teamIds: [1, 100] }, B.token)).response.status,
     ).toBe(200)
-    expect(searched?.repoIds).toEqual([1])
+    expect(searched?.teamIds).toEqual([1])
     searched = undefined
-    expect((await rpc('task/search', { query: 'x', repoIds: [2] }, B.token)).response.status).toBe(
-      403,
-    )
+    expect(
+      (await rpc('task/search', { query: 'x', teamIds: [100] }, B.token)).response.status,
+    ).toBe(403)
     searched = undefined
     await rpc('task/search', { query: 'x' }, B.token)
-    expect(searched?.repoIds).toEqual([1])
+    expect(searched?.teamIds).toEqual([1, 3])
   })
 
   it('全部不可见：C 列表为空、指定集合 403、空页不调搜索', async () => {
@@ -179,17 +188,17 @@ describe('repo read access (member-only)', () => {
       (await rpc('task/list', { limit: 50 }, C.token)).body.items as Array<{ id: number }>
     ).map((row) => row.id)
     expect(taskIds).toEqual([])
-    expect((await rpc('task/search', { query: 'x', repoIds: [1] }, C.token)).response.status).toBe(
+    expect((await rpc('task/search', { query: 'x', teamIds: [1] }, C.token)).response.status).toBe(
       403,
     )
-    const missing = await rpc('task/search', { query: 'x', repoIds: [999] }, C.token)
+    const missing = await rpc('task/search', { query: 'x', teamIds: [999] }, C.token)
     expect(missing.response.status).toBe(400)
     expect(missing.body.code).toBe('InvalidParams')
     searched = undefined
     const empty = await rpc('task/search', { query: 'x' }, C.token)
     expect(empty.response.status).toBe(200)
     expect(empty.body).toEqual({ items: [], nextOffset: null })
-    expect(searched).toBeUndefined()
+    expect(searched?.teamIds).toEqual([4])
   })
 
   it('by-id 读门 5 入口：非成员 403', async () => {
@@ -222,7 +231,7 @@ describe('repo read access (member-only)', () => {
 })
 
 describe('repo per-user pinning', () => {
-  it('置顶 per-user：仅本人 list/get 带 pinnedAt，取消后为 null', async () => {
+  it('置顶为库级：所有可见成员 list/get 带同一 pinnedAt，取消后为 null', async () => {
     const pinned = await rpc('repo/setPinned', { id: 1, pinned: true }, A.token)
     expect(pinned.response.status).toBe(200)
     expect(typeof pinned.body.pinnedAt).toBe('number')
@@ -238,8 +247,8 @@ describe('repo per-user pinning', () => {
       id: number
       pinnedAt: number | null
     }>
-    expect(bList.find((row) => row.id === 1)?.pinnedAt).toBeNull()
-    expect((await rpc('repo/get', { id: 1 }, B.token)).body.pinnedAt).toBeNull()
+    expect(bList.find((row) => row.id === 1)?.pinnedAt).toBe(pinned.body.pinnedAt)
+    expect((await rpc('repo/get', { id: 1 }, B.token)).body.pinnedAt).toBe(pinned.body.pinnedAt)
 
     const unpinned = await rpc('repo/setPinned', { id: 1, pinned: false }, A.token)
     expect(unpinned.response.status).toBe(200)
@@ -253,8 +262,8 @@ describe('repo per-user pinning', () => {
     const second = await rpc('repo/setPinned', { id: 1, pinned: true }, A.token)
     expect(second.body.pinnedAt).toBe(at)
     const row = await target.one<{ pinnedAt: string }>(
-      'SELECT "pinnedAt" FROM "repoUserPrefs" WHERE "userId" = $1 AND "repoId" = $2',
-      [A.id, 1],
+      'SELECT "pinnedAt" FROM "repos" WHERE "id" = $1',
+      [1],
     )
     expect(Number(row?.pinnedAt)).toBe(at)
   })
@@ -262,7 +271,11 @@ describe('repo per-user pinning', () => {
 
 describe('repo canGovern projection', () => {
   it('owner/成员/陌生人/超管 矩阵 + create/update/get/list 一致', async () => {
-    const created = await rpc('repo/create', { name: 'can-govern', repoType: 'empty' }, A.token)
+    const created = await rpc(
+      'repo/create',
+      { teamId: 1, name: 'can-govern', repoType: 'empty' },
+      A.token,
+    )
     expect(created.response.status).toBe(200)
     expect(created.body.canGovern).toBe(true)
 
@@ -298,7 +311,11 @@ describe('repo canGovern projection', () => {
 
 describe('repo DTO shape', () => {
   it('get/list/create/update 响应不含 visibility 键', async () => {
-    const created = await rpc('repo/create', { name: 'dto-shape', repoType: 'empty' }, A.token)
+    const created = await rpc(
+      'repo/create',
+      { teamId: 1, name: 'dto-shape', repoType: 'empty' },
+      A.token,
+    )
     expect(created.response.status).toBe(200)
     expect('visibility' in created.body).toBe(false)
 

@@ -44,10 +44,16 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
     const [existingTeam] = existingRepo
       ? []
       : await database.orm.select({ id: teams.id }).from(teams).limit(1)
-    const team = existingTeam ?? (existingRepo ? null : (await database.orm
-      .insert(teams)
-      .values({ ownerUserId: 1, name: 'benchmark-team', createdAt: now, updatedAt: now })
-      .returning({ id: teams.id }))[0])
+    const team =
+      existingTeam ??
+      (existingRepo
+        ? null
+        : (
+            await database.orm
+              .insert(teams)
+              .values({ ownerUserId: 1, name: 'benchmark-team', createdAt: now, updatedAt: now })
+              .returning({ id: teams.id })
+          )[0])
     const [createdRepo] = existingRepo
       ? []
       : await database.orm

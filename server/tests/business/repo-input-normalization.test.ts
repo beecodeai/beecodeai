@@ -10,7 +10,11 @@ import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { TaskEventPublisher } from '../../src/task-event-publisher.js'
-import { createTestDatabase, seedTestTeamDefaults, type TestDatabase } from '../fixtures/postgres.js'
+import {
+  createTestDatabase,
+  seedTestTeamDefaults,
+  type TestDatabase,
+} from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
 registerRepoRoutes((method, handler) => handlers.set(method, handler))
@@ -82,6 +86,7 @@ function nextName(prefix: string): string {
 
 async function createGit(extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   return rpc('repo/create', {
+    teamId: 1,
     name: nextName('git'),
     repoType: 'git',
     gitUrl: 'git@example/repo.git',
@@ -91,6 +96,7 @@ async function createGit(extra: Record<string, unknown> = {}): Promise<Record<st
 
 async function createLocalPath(localPath: string): Promise<Record<string, unknown>> {
   return rpc('repo/create', {
+    teamId: 1,
     name: nextName('local'),
     repoType: 'local_path',
     computerId,

@@ -8,7 +8,11 @@ import { registerRepoRoutes } from '../../src/repo-routes.js'
 import { registerTeamRoutes } from '../../src/team-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
-import { createTestDatabase, seedTestTeamDefaults, type TestDatabase } from '../fixtures/postgres.js'
+import {
+  createTestDatabase,
+  seedTestTeamDefaults,
+  type TestDatabase,
+} from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
 for (const register of [

@@ -207,7 +207,7 @@ function repoView(
 const repoCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      teamId: IdSchema.optional(),
+      teamId: IdSchema,
       name: NameSchema,
       repoType: z.enum(['git', 'local_path', 'empty']).optional().default('git'),
       computerId: IdSchema.nullable().optional(),
@@ -225,27 +225,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  // 兼容旧调用：省略 teamId 时落到 actor 自己最早创建的团队；显式传 teamId 仍是正常路径。
-  const teamId =
-    p.teamId ??
-    (await (async () => {
-      const [owned] = await orm
-        .select({ id: teams.id })
-        .from(teams)
-        .where(
-          and(
-            eq(teams.ownerUserId, actor.userId),
-            eq(teams.isSystem, false),
-            isNull(teams.deletedAt),
-          ),
-        )
-        .orderBy(asc(teams.id))
-        .limit(1)
-      if (!owned)
-        throw new RpcError('InvalidParams', '请先创建团队，再创建代码库', { field: 'teamId' })
-      return Number(owned.id)
-    })())
-  if (!(await canGovernTeam(orm, actor, teamId))) teamPermissionDenied()
+  if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
   const input = normalizeRepoInput(p)
   if (p.repoType === 'git') {
     if (!input.gitUrl || input.localPath)
@@ -286,7 +266,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       const [row] = await tx
         .insert(repos)
         .values({
-          teamId,
+          teamId: p.teamId,
           name: p.name,
           repoType: p.repoType,
           computerId: p.repoType === 'git' ? null : (p.computerId ?? null),
@@ -316,7 +296,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       return row
     })
     clearRepoVisibilityCache()
-    const teamName = await teamNameOf(orm, teamId)
+    const teamName = await teamNameOf(orm, p.teamId)
     return repoView(created, teamName, [], { canManage: true, canGovern: true })
   } catch (error) {
     throw mapPostgresError(error)
@@ -394,6 +374,13 @@ const repoSetPinned: RpcHandler = async (ctx, raw) => {
   await assertRepo(orm, p.id)
   if (!(await canUseRepo(orm, actor, p.id)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  const [current] = await orm
+    .select({ pinnedAt: repos.pinnedAt })
+    .from(repos)
+    .where(eq(repos.id, p.id))
+    .limit(1)
+  if ((p.pinned && current?.pinnedAt != null) || (!p.pinned && current?.pinnedAt == null))
+    return { id: p.id, pinnedAt: current?.pinnedAt == null ? null : Number(current.pinnedAt) }
   const at = now()
   const [row] = await orm
     .update(repos)

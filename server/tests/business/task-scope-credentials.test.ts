@@ -67,7 +67,7 @@ async function rpc(method: string, params: unknown, token: string) {
 async function createRepo(token: string, name = 'Task credential repo') {
   const created = await rpc(
     'repo/create',
-    { name, repoType: 'git', gitUrl: 'git@example/taskcred.git' },
+    { teamId: 1, name, repoType: 'git', gitUrl: 'git@example/taskcred.git' },
     token,
   )
   expect(created.response.status).toBe(200)

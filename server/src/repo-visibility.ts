@@ -393,8 +393,8 @@ export async function teamMemberUserIds(
     .from(teams)
     .where(and(eq(teams.id, teamId), isNull(teams.deletedAt)))
     .limit(1)
-  const ids = new Set<number>()
-  if (team) ids.add(Number(team.ownerUserId))
+  if (!team) return new Set()
+  const ids = new Set<number>([Number(team.ownerUserId)])
   const members = await db
     .select({ userId: teamMembers.userId })
     .from(teamMembers)

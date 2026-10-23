@@ -51,6 +51,7 @@ async function rpc(method: string, params: unknown = {}) {
 
 async function createRepo(name: string) {
   const result = await rpc('repo/create', {
+    teamId: 1,
     name,
     repoType: 'git',
     gitUrl: `https://example.test/${name}.git`,

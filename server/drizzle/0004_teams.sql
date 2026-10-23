@@ -37,35 +37,35 @@ ALTER TABLE "tasks" ADD COLUMN "teamId" integer;
 -- 8 个业务团队：只建有库的团队；owner 取该团队未软删库的最早 owner，回落到 active 超管
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('winops','sample-team-14','claude-code-config-switcher') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'开源共享',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('winops','sample-team-14','claude-code-config-switcher'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('winops','sample-team-14','claude-code-config-switcher') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('beecodeai-internal','beecodeai-daemon','beecodeai-web','beecodeai-web','beecodeai','ubuntu-auto-installer') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'beecodeai',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('beecodeai-internal','beecodeai-daemon','beecodeai-web','beecodeai-web','beecodeai','ubuntu-auto-installer'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('beecodeai-internal','beecodeai-daemon','beecodeai-web','beecodeai-web','beecodeai','ubuntu-auto-installer') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('sample-team-3-sample-team-6-main','sample-team-3-sample-team-7-main','sample-team-3-sample-team-7-daemon','sample-team-3-sample-team-10-agent','sample-team-3-sample-team-16','sample-team-3-sample-team-2','sample-team-17','sample-team-3-sample-team-13','sample-team-3-sample-team-13-develop','sample-team-7-plugins','sample-team-3-sample-team-10','sample-team-10-cli-skill','sample-team-3-product-research','sample-team-3-sample-team-15','sample-team-3-sample-team-6-cli','sample-team-3-sample-team-2-docs') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'sample-team-3',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-3-sample-team-6-main','sample-team-3-sample-team-7-main','sample-team-3-sample-team-7-daemon','sample-team-3-sample-team-10-agent','sample-team-3-sample-team-16','sample-team-3-sample-team-2','sample-team-17','sample-team-3-sample-team-13','sample-team-3-sample-team-13-develop','sample-team-7-plugins','sample-team-3-sample-team-10','sample-team-10-cli-skill','sample-team-3-product-research','sample-team-3-sample-team-15','sample-team-3-sample-team-6-cli','sample-team-3-sample-team-2-docs'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-3-sample-team-6-main','sample-team-3-sample-team-7-main','sample-team-3-sample-team-7-daemon','sample-team-3-sample-team-10-agent','sample-team-3-sample-team-16','sample-team-3-sample-team-2','sample-team-17','sample-team-3-sample-team-13','sample-team-3-sample-team-13-develop','sample-team-7-plugins','sample-team-3-sample-team-10','sample-team-10-cli-skill','sample-team-3-product-research','sample-team-3-sample-team-15','sample-team-3-sample-team-6-cli','sample-team-3-sample-team-2-docs') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('sample-team-18','sample-team-18-web','hellorss') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'sample-team-18',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-18','sample-team-18-web','hellorss'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-18','sample-team-18-web','hellorss') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('sample-team-8','sample-team-8-web','sample-team-4-web','sample-team-12','sample-team-12-web') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'sample-team-8',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-8','sample-team-8-web','sample-team-4-web','sample-team-12','sample-team-12-web'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-8','sample-team-8-web','sample-team-4-web','sample-team-12','sample-team-12-web') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('sample-team-5','ezboti-gzh','sample-team-9','guyskk-github-io','sample-team-5-app','sample-team-5-zmt') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'自媒体',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-5','ezboti-gzh','sample-team-9','guyskk-github-io','sample-team-5-app','sample-team-5-zmt'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('sample-team-5','ezboti-gzh','sample-team-9','guyskk-github-io','sample-team-5-app','sample-team-5-zmt') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('公司办事') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'公司办事',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('公司办事'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('公司办事') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 INSERT INTO "teams" ("ownerUserId","name","description","agentIds","isSystem","createdAt","updatedAt")
 SELECT COALESCE((SELECT min(r."ownerUserId") FROM "repos" r WHERE r."name" IN ('买房和学区','tmp') AND r."deletedAt" IS NULL),(SELECT id FROM "users" WHERE "status"='active' AND "isSuperAdmin" ORDER BY "id" LIMIT 1)),'个人家庭',NULL,'[]'::jsonb,false,(extract(epoch from now())*1000)::bigint,(extract(epoch from now())*1000)::bigint
-WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('买房和学区','tmp'));
+WHERE EXISTS (SELECT 1 FROM "repos" r WHERE r."name" IN ('买房和学区','tmp') AND r."deletedAt" IS NULL);
 --> statement-breakpoint
 UPDATE "repos" SET "teamId"=(SELECT "id" FROM "teams" WHERE "name"='开源共享' AND "isSystem"=false ORDER BY "id" LIMIT 1) WHERE "name" IN ('winops','sample-team-14','claude-code-config-switcher') AND "teamId" IS NULL;
 --> statement-breakpoint
@@ -137,7 +137,7 @@ SELECT DISTINCT r."teamId",r."ownerUserId",'maintainer',(extract(epoch from now(
 FROM "repos" r JOIN "teams" t ON t."id"=r."teamId"
 WHERE r."ownerUserId" IS NOT NULL AND r."ownerUserId" <> t."ownerUserId"
   AND r."teamId" IS NOT NULL AND r."deletedAt" IS NULL
-ON CONFLICT ("teamId","userId") DO NOTHING;
+ON CONFLICT ("teamId","userId") DO UPDATE SET role='maintainer', "updatedAt"=excluded."updatedAt";
 --> statement-breakpoint
 UPDATE "teams" t SET "agentIds"=COALESCE((
   SELECT jsonb_agg(DISTINCT v.value::int ORDER BY v.value::int)

@@ -38,7 +38,9 @@ async function seed() {
       updatedAt: 1,
     })),
   )
-  await db.insert(teams).values({ id: 2, ownerUserId: 1, name: 'team-two', createdAt: 1, updatedAt: 1 })
+  await db
+    .insert(teams)
+    .values({ id: 2, ownerUserId: 1, name: 'team-two', createdAt: 1, updatedAt: 1 })
   await db.insert(repos).values([
     {
       id: 29,

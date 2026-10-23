@@ -80,6 +80,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     nameSeq += 1
     const name = `${prefix}-${nameSeq}`
     const response = await rpc('repo/create', {
+      teamId: 1,
       name,
       repoType: 'git',
       gitUrl: `git@example/${name}.git`,
@@ -160,7 +161,7 @@ describe.sequential('audit repo governance end-to-end', () => {
       expect(AUDITED_METHODS.get(method)?.targetIdParam, method).toBe('teamId')
   })
 
-  it('audits repo/create with after name/repoType/ownerUserId', async () => {
+  it('audits repo/create with after name/repoType/teamId', async () => {
     const repoId = await createRepo('create-case')
     const rows = await successRows('repo/create')
     expect(rows).toHaveLength(1)
@@ -174,7 +175,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     expect(rows[0]?.after).toMatchObject({
       name: expect.stringContaining('create-case-'),
       repoType: 'git',
-      ownerUserId: 1,
+      teamId: 1,
     })
   })
 
@@ -250,10 +251,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     expect(await successRows('team/removeMember')).toHaveLength(1)
   })
   it('audits team addAgent/removeAgent only when membership really changes', async () => {
-    const repo = await rpc('repo/create', {
-      name: 'agent-case',
-      repoType: 'empty',
-    })
+    const repo = await rpc('repo/create', { teamId: 1, name: 'agent-case', repoType: 'empty' })
     const teamId = Number(repo.body.teamId)
     await target.query('DELETE FROM "auditEvents"')
     const first = await rpc('team/addAgent', { teamId, agentId })
@@ -371,6 +369,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
     try {
       const response = await rpc('repo/create', {
+        teamId: 1,
         name: 'atomic-case',
         repoType: 'git',
         gitUrl: 'git@example/atomic.git',

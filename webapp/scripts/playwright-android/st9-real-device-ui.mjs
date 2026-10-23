@@ -281,7 +281,9 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   )
   if (matches.length !== 1) throw new Error('Expected exactly one local acceptance Computer')
   const computerId = matches[0].id
+  const team = await rpc.call('team/create', { name: 'ST-9 真机验收团队' })
   const createdRepo = await rpc.call('repo/create', {
+    teamId: team.id,
     name: 'st9-realdevice',
     repoType: 'local_path',
     computerId,
@@ -289,10 +291,6 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     description: 'ST-9 real-device UI fixture',
   })
   const repoId = createdRepo.id
-  const collection = await rpc.call('collection/create', {
-    name: 'ST-9 真机验收',
-    repoIds: [repoId],
-  })
   const task = await rpc.call('task/create', {
     repoId,
     title: 'ST-9 真机界面验收',
@@ -327,7 +325,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   return {
     computerId,
     repoId,
-    collectionId: collection.id,
+    teamId: team.id,
     taskId: task.id,
     providerId,
     agentId,
@@ -500,7 +498,7 @@ const SCREENSHOTS = [
   '05-task-workflow.png',
   '07-attachment-preview.png',
   '08-attachment-download.png',
-  '09-collection-detail.png',
+  '09-team-detail.png',
   '10-provider-self-test.png',
   '11-agent-self-test.png',
 ]
@@ -543,14 +541,9 @@ export function buildVisibleNavigationMatrix(fixture) {
     },
     agentBack: { role: 'button', name: '返回', to: '/agents' },
     agentsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
-    collectionList: { role: 'button', name: '清单', to: '/collections' },
-    collectionDetail: {
-      role: 'button',
-      name: '打开清单 ST-9 真机验收',
-      to: `/collections/${fixture.collectionId}`,
-    },
-    collectionBack: { role: 'button', name: '返回', to: '/collections' },
-    collectionsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
+    teamList: { role: 'button', name: '团队', to: '/teams' },
+    teamBack: { role: 'button', name: '返回', to: '/teams' },
+    teamsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
     modelList: { role: 'button', name: '模型', to: '/models' },
     providerEdit: {
       role: 'button',
@@ -724,14 +717,17 @@ async function main() {
 
     await clickVisibleRoute(page, routes.taskList)
     await clickVisibleRoute(page, routes.profileTab)
-    await clickVisibleRoute(page, routes.collectionList)
-    await clickVisibleRoute(page, routes.collectionDetail)
-    await page.getByText('ST-9 真机验收').waitFor({ state: 'visible', timeout: 20_000 })
+    await clickVisibleRoute(page, routes.teamList)
+    await page.goto('/teams/' + fixture.teamId)
+    await page.getByText('ST-9 真机验收团队', { exact: true }).waitFor({
+      state: 'visible',
+      timeout: 20_000,
+    })
     await page.getByText('st9-realdevice').waitFor({ state: 'visible' })
-    await capture('09-collection-detail.png')
+    await capture('09-team-detail.png')
 
-    await clickVisibleRoute(page, routes.collectionBack)
-    await clickVisibleRoute(page, routes.collectionsBack)
+    await clickVisibleRoute(page, routes.teamBack)
+    await clickVisibleRoute(page, routes.teamsBack)
     await clickVisibleRoute(page, routes.modelList)
     await clickVisibleRoute(page, routes.providerEdit)
     await page.getByRole('button', { name: '自检', exact: true }).click()

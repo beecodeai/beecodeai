@@ -304,14 +304,16 @@ describe('daemon ingress', () => {
   it('keeps a referenced repo after the subject loses membership', async () => {
     await fixture()
     await target.client.query(
-      `INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=2),1,'member',1,1)`,
+      `INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=2),1,'member',1,1) ON CONFLICT DO NOTHING`,
     )
     await target.client.query('UPDATE "tasks" SET "ownerUserId" = 1 WHERE "id" = 1')
     clearRepoVisibilityCache()
     const before = await rpc('daemon/executionContext/get', { sessionId: 1 })
     expect(before.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
 
-    await target.client.query('DELETE FROM "teamMembers" WHERE "teamId" = (SELECT "teamId" FROM "repos" WHERE "id"=2) AND "userId" = 1')
+    await target.client.query(
+      'DELETE FROM "teamMembers" WHERE "teamId" = (SELECT "teamId" FROM "repos" WHERE "id"=2) AND "userId" = 1',
+    )
     clearRepoVisibilityCache()
     const after = await rpc('daemon/executionContext/get', { sessionId: 1 })
     expect(after.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
@@ -514,7 +516,13 @@ describe('daemon ingress', () => {
 
   it('denies the 5 daemon data RPCs after the owner is removed from the repo, keeping control channel', async () => {
     await fixture()
-    await target.client.query(`DELETE FROM "teamMembers" WHERE "teamId" = (SELECT "teamId" FROM "repos" WHERE "id"=1) AND "userId"=1`)
+    await target.client.query(
+      `UPDATE "teams" SET "ownerUserId"=2 WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=1)`,
+    )
+    await target.client.query(
+      `DELETE FROM "teamMembers" WHERE "teamId" = (SELECT "teamId" FROM "repos" WHERE "id"=1) AND "userId"=1`,
+    )
+    clearRepoVisibilityCache()
     for (const [method, body] of DATA_RPCS) {
       const result = await rpc(method, body)
       expect(result.response.status, method).toBe(403)

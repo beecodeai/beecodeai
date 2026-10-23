@@ -28,6 +28,7 @@ async function database() {
   databases.push(target)
   await target.database.orm.insert(repos).values({
     id: 1,
+    teamId: 1,
     name: 'Repo',
     repoType: 'git',
     gitUrl: 'https://example.test/repo.git',
@@ -37,6 +38,7 @@ async function database() {
   await target.database.orm.insert(tasks).values({
     id: 1,
     repoId: 1,
+    teamId: 1,
     title: 'Current title',
     description: 'Current body',
     status: 'open',
@@ -93,7 +95,7 @@ describe('search outbox worker', () => {
         {
           id: 'task_1',
           taskId: 1,
-          repoId: 1,
+          teamId: 1,
           createdAt: 1,
           kind: 'task',
           title: 'Current title',
@@ -102,7 +104,7 @@ describe('search outbox worker', () => {
         {
           id: 'event_1',
           taskId: 1,
-          repoId: 1,
+          teamId: 1,
           createdAt: 1,
           kind: 'event',
           content: 'Event body',
@@ -119,6 +121,7 @@ describe('search outbox worker', () => {
     await target.database.orm.insert(tasks).values({
       id: 2,
       repoId: 1,
+      teamId: 1,
       title: 'Bad task',
       status: 'open',
       createdAt: 1,
@@ -181,6 +184,7 @@ describe('search outbox worker', () => {
     await target.database.orm.insert(tasks).values({
       id: 2,
       repoId: 1,
+      teamId: 1,
       title: 'Second task',
       status: 'open',
       createdAt: 1,
@@ -247,7 +251,7 @@ describe('search outbox worker', () => {
         {
           id: `attachment_${attachment.id}`,
           taskId: 1,
-          repoId: 1,
+          teamId: 1,
           createdAt: 5,
           kind: 'attachment',
           content: '# 标题\n\n附件正文',

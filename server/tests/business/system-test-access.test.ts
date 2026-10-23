@@ -47,12 +47,13 @@ beforeEach(async () => {
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt")
       VALUES (1,'Agent 1',1,'claude',1,1);
     INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (2,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING;
+    INSERT INTO "teams" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (100,999,'normal-team',1,1) ON CONFLICT DO NOTHING;
     INSERT INTO "repos" ("id","name","repoType","gitUrl","teamId","createdAt","updatedAt") VALUES
       (1,'BeeCodeAI 系统测试','systemTest',NULL,2,1,1),
-      (2,'Normal repo','git','https://github.com/acme/repo.git',1,1,1);
-    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","workflowStage","createdAt","updatedAt") VALUES
-      (1,1,'Self test','open','[1]'::jsonb,1,'developing',1,1),
-      (2,2,'Normal task','open','[1]'::jsonb,1,'developing',1,1);
+      (2,'Normal repo','git','https://github.com/acme/repo.git',100,1,1);
+    INSERT INTO "tasks" ("id","repoId","teamId","title","status","agentIds","executorAgentId","workflowStage","createdAt","updatedAt") VALUES
+      (1,1,2,'Self test','open','[1]'::jsonb,1,'developing',1,1),
+      (2,2,100,'Normal task','open','[1]'::jsonb,1,'developing',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt")
       VALUES (1,1,1,1,'active',1,1);
   `,

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createCommittedChangeSet } from '../../src/committed-changes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
-import { agents, computers, repos, sessions, tasks } from '../../src/db/schema.js'
+import { agents, computers, repos, sessions, tasks, teams } from '../../src/db/schema.js'
 import { planSessionTarget } from '../../src/session-planner.js'
 import { recordTaskEvent } from '../../src/task-events.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
@@ -28,8 +28,12 @@ beforeEach(async () => {
     createdAt: 1,
     updatedAt: 1,
   })
+  await db.orm
+    .insert(teams)
+    .values({ id: 1, ownerUserId: 1, name: 'planner-team', createdAt: 1, updatedAt: 1 })
   await db.orm.insert(repos).values({
     id: 1,
+    teamId: 1,
     name: 'repo',
     repoType: 'git',
     gitUrl: 'https://github.com/example/repo.git',
@@ -39,6 +43,7 @@ beforeEach(async () => {
   await db.orm.insert(tasks).values({
     id: 1,
     repoId: 1,
+    teamId: 1,
     title: 'task',
     status: 'open',
     agentIds: [1],

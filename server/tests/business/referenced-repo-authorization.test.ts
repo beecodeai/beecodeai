@@ -27,6 +27,7 @@ let server: Server
 let base = ''
 let A = { id: 0, token: '' }
 let B = { id: 0, token: '' }
+let C = { id: 0, token: '' }
 let S = { id: 0, token: '' }
 
 beforeEach(async () => {
@@ -45,6 +46,7 @@ beforeEach(async () => {
   base = 'http://127.0.0.1:' + address.port
   A = await seedUser('refauth-a')
   B = await seedUser('refauth-b')
+  C = await seedUser('refauth-c')
   S = await seedUser('refauth-super', true)
   clearRepoVisibilityCache()
 })
@@ -85,9 +87,14 @@ async function agentRpc(method: string, params: unknown, computerToken: string, 
 }
 
 async function createRepo(token: string, name: string) {
+  const teams = await rpc('team/list', {}, token)
+  const teamId = Number(
+    (teams.body.items as Array<{ id: number; canGovern: boolean }>).find((team) => team.canGovern)
+      ?.id ?? 1,
+  )
   const created = await rpc(
     'repo/create',
-    { name, repoType: 'git', gitUrl: 'git@example/' + name + '.git' },
+    { teamId, name, repoType: 'git', gitUrl: 'git@example/' + name + '.git' },
     token,
   )
   expect(created.response.status).toBe(200)
@@ -116,11 +123,9 @@ function repoMention(repoId: number) {
 describe('referenced repo write authorization', () => {
   it('rejects a comment referencing a repo the commenter cannot read', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
-    expect(
-      (const sharedRepo = await rpc('repo/get', { id: R }, A.token)
-    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)).response.status,
-    ).toBe(200)
+    const X = await createRepo(C.token, 'private-x')
+    const sharedRepo = await rpc('repo/get', { id: R }, A.token)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
 
@@ -132,7 +137,7 @@ describe('referenced repo write authorization', () => {
 
   it('accepts a comment referencing a repo the commenter can read', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const X = await createRepo(A.token, 'readable-x')
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
 
@@ -143,7 +148,7 @@ describe('referenced repo write authorization', () => {
 
   it('rejects task creation whose description references an unreadable repo', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const X = await createRepo(C.token, 'private-x')
     const sharedRepo = await rpc('repo/get', { id: R }, A.token)
     await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
 
@@ -154,7 +159,7 @@ describe('referenced repo write authorization', () => {
 
   it('accepts task creation whose description references a readable repo', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const X = await createRepo(A.token, 'readable-x')
     const created = await createTask(A.token, R, repoMention(X))
     expect(created.response.status).toBe(200)
     expect(created.body.referencedRepoIds).toEqual([X])
@@ -162,7 +167,7 @@ describe('referenced repo write authorization', () => {
 
   it('skips refs already on the task (restating by another member is not 403)', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const X = await createRepo(A.token, 'readable-x')
     const sharedRepo = await rpc('repo/get', { id: R }, A.token)
     await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R, repoMention(X))
@@ -176,7 +181,7 @@ describe('referenced repo write authorization', () => {
 
   it('rejects a workflow action body referencing an unreadable repo', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const X = await createRepo(C.token, 'private-x')
     const sharedRepo = await rpc('repo/get', { id: R }, A.token)
     await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
@@ -196,7 +201,7 @@ describe('referenced repo write authorization', () => {
 
   it('accepts a workflow action body referencing a readable repo', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const X = await createRepo(A.token, 'readable-x')
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
 
@@ -211,13 +216,18 @@ describe('referenced repo write authorization', () => {
 
   it('re-parses repo mentions on task/update description, union without delete', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const deniedRepo = await createRepo(C.token, 'private-x')
+    const X = await createRepo(A.token, 'readable-x')
     const sharedRepo = await rpc('repo/get', { id: R }, A.token)
     await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
 
-    const denied = await rpc('task/update', { id: taskId, description: repoMention(X) }, B.token)
+    const denied = await rpc(
+      'task/update',
+      { id: taskId, description: repoMention(deniedRepo) },
+      B.token,
+    )
     expect(denied.response.status).toBe(403)
     expect(await taskRefs(taskId, A.token)).toEqual([])
 
@@ -244,7 +254,8 @@ describe('referenced repo write authorization', () => {
     await encryptSeededSecrets(db.orm)
 
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const deniedRepo = await createRepo(C.token, 'private-x')
+    const X = await createRepo(A.token, 'readable-x')
     const sharedRepo = await rpc('repo/get', { id: R }, A.token)
     await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
@@ -260,7 +271,7 @@ describe('referenced repo write authorization', () => {
     // Agent B 的电脑 owner = B（读不到 X）→ 403。
     const denied = await agentRpc(
       'comment/create',
-      { taskId, content: repoMention(X) },
+      { taskId, content: repoMention(deniedRepo) },
       computerTokenB,
       2,
     )
@@ -280,7 +291,7 @@ describe('referenced repo write authorization', () => {
 
   it('allows a superadmin to reference any live repo', async () => {
     const R = await createRepo(A.token, 'main')
-    const X = await createRepo(A.token, 'private-x')
+    const X = await createRepo(C.token, 'private-x')
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
 

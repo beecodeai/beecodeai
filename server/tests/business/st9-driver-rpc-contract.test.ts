@@ -36,7 +36,7 @@ const execFileAsync = promisify(execFile)
 interface DriverFixture {
   computerId: number
   repoId: number
-  collectionId: number
+  teamId: number
   taskId: number
   providerId: number
   agentId: number
@@ -86,7 +86,7 @@ describe('ST-9 real-device driver RPC contract', () => {
 
     expect(fixture.computerId).toBeGreaterThan(0)
     expect(fixture.repoId).toBeGreaterThan(0)
-    expect(fixture.collectionId).toBeGreaterThan(0)
+    expect(fixture.teamId).toBeGreaterThan(0)
     expect(fixture.taskId).toBeGreaterThan(0)
     expect(fixture.providerId).toBeGreaterThan(0)
     expect(fixture.agentId).toBeGreaterThan(0)

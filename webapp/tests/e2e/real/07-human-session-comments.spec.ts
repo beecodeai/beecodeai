@@ -106,6 +106,7 @@ async function createTask(
       request,
       'repo/create',
       {
+        teamId: teamId,
         name: `${runPrefix}-${suffix}`,
         repoType: 'git',
         gitUrl: `https://example.test/${runPrefix}-${suffix}.git`,
@@ -114,11 +115,11 @@ async function createTask(
     ),
     'repo/create',
   )
-  // 任务访问判定按代码库成员：让成员先入库，才能评论/订阅该任务。
+  // 任务访问判定按团队成员：让成员先入团队，才能评论/订阅该任务。
   if (memberUserId !== undefined) {
     await ok(
-      await post(request, 'repo/addMember', { repoId: repo.id, userId: memberUserId }, token),
-      'repo/addMember',
+      await post(request, 'team/addMember', { teamId, userId: memberUserId }, token),
+      'team/addMember',
     )
   }
   return ok<{ id: number }>(
