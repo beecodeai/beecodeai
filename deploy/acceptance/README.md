@@ -78,6 +78,9 @@ HOME，使 Runtime 原生状态和宿主平台 CLI 登录态与正式运行环�
 的构建产物除外）时，报告里的 `Verifier revision` 记为 `<sha>-dirty`，该报告不能作为该 commit 的
 干净证据引用，需在干净工作区重跑。
 
+全量矩阵必须串行：一个 runtime 跑完再跑下一个；不得与 L2 `verify-runtime` 或其它 verifier 并发，
+避免 CPU / Provider 竞争把慢回包污染成超时。
+
 需要让同一局域网内的 APP/浏览器连接本地环境时，可显式指定控制机 LAN 地址；Server 会绑定
 `0.0.0.0`，Daemon 仍只在 loopback 提供回连端口：
 
