@@ -282,35 +282,48 @@ export function ControlPanel() {
             </div>
             {adminMode && elevated === false ? (
               <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-                <p className="text-sm text-destructive">
-                  管理员模式已开启，但后台服务当前不是管理员权限。请点「重启」应用权限；若任务定义本身不是管理员，点「修复管理员权限」。
-                </p>
-                <div className="mt-2 flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={busy !== null}
-                    onClick={() => {
-                      void run('正在重启…', () => controlPlane.restartDaemon(), 'Daemon 已重启。')
-                    }}
-                  >
-                    重启
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy !== null || !hostSettings.canRunAsAdmin}
-                    onClick={() => {
-                      void run(
-                        '正在修复管理员权限…',
-                        () => controlPlane.repairDaemon(),
-                        '已修复管理员权限。',
-                      )
-                    }}
-                  >
-                    修复管理员权限
-                  </Button>
-                </div>
+                {!hostSettings.canRunAsAdmin ? (
+                  <p className="text-sm text-destructive">
+                    后台服务要求管理员权限，但当前 Windows 用户不在 Administrators
+                    组；请运维把该用户加入 Administrators，或把计划任务改回标准权限。
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-sm text-destructive">
+                      管理员模式已开启，但后台服务当前不是管理员权限。请点「重启」应用权限；若任务定义本身不是管理员，点「修复管理员权限」。
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          void run(
+                            '正在重启…',
+                            () => controlPlane.restartDaemon(),
+                            'Daemon 已重启。',
+                          )
+                        }}
+                      >
+                        重启
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          void run(
+                            '正在修复管理员权限…',
+                            () => controlPlane.repairDaemon(),
+                            '已修复管理员权限。',
+                          )
+                        }}
+                      >
+                        修复管理员权限
+                      </Button>
+                    </div>
+                  </>
+                )}
               </div>
             ) : null}
           </Section>

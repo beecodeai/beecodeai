@@ -496,7 +496,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     #[cfg(windows)]
     if run_as_admin {
         if !crate::windows_host::current_user_is_admin() {
-            return Err(ADMIN_REQUIRED_MESSAGE.to_owned());
+            return Err(ADMIN_TASK_REQUIRES_ADMIN_MESSAGE.to_owned());
         }
         ensure_daemon_build_matches()?;
     }
@@ -544,6 +544,8 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
 
 const ADMIN_REQUIRED_MESSAGE: &str =
     "当前 Windows 用户不是管理员组成员，无法切换管理员模式；请先将该用户加入 Administrators，或保持标准权限。";
+const ADMIN_TASK_REQUIRES_ADMIN_MESSAGE: &str =
+    "计划任务当前要求管理员权限，但当前 Windows 用户不在 Administrators 组；请运维把该用户加入 Administrators，或把计划任务改回标准权限。";
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

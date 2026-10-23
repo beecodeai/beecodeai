@@ -194,6 +194,21 @@ describe('ControlPanel Windows 系统设置', () => {
     expect(screen.getAllByRole('switch')[1]).toBeDisabled()
   })
 
+  it('标准用户但任务要求管理员时只提示，不显示死按钮', async () => {
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: true,
+      canRunAsAdmin: false,
+    })
+    render(<ControlPanel />)
+
+    expect(
+      await screen.findByText(/后台服务要求管理员权限，但当前 Windows 用户不在 Administrators 组/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '修复管理员权限' })).not.toBeInTheDocument()
+  })
+
   it('管理员模式开启但实际受限时显示告警并修复', async () => {
     mocks.hostSettings.mockResolvedValue({
       supported: true,
