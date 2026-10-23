@@ -64,6 +64,7 @@ describe('file resource URLs', () => {
     expect(withExtensionFallback('Dockerfile', 'mention://attachment/2.BIN')).toBe('Dockerfile')
     expect(withExtensionFallback('Dockerfile', 'mention://workfile/12/345.bin')).toBe('Dockerfile')
     expect(withExtensionFallback('run.bat', 'mention://workfile/12/345.bat')).toBe('run.bat')
+    expect(withExtensionFallback('run.bat', 'mention://workfile/12/345.bin')).toBe('run.bat')
     expect(withExtensionFallback('报告.txt', 'mention://workfile/12/345.md')).toBe('报告.md')
     expect(withExtensionFallback('archive.tar.gz', 'mention://workfile/12/345.gz')).toBe(
       'archive.tar.gz',

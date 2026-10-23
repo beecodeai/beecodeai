@@ -22,6 +22,8 @@ describe('guessLangFromPath', () => {
     ['apache2.conf', 'apache'],
     ['sshd_config', 'ssh-config'],
     ['ssh_config', 'ssh-config'],
+    ['sshd-config', 'ssh-config'],
+    ['.bash-profile', 'bash'],
     ['app.conf', 'ini'],
     ['app.cfg', 'ini'],
     ['app.cnf', 'ini'],
