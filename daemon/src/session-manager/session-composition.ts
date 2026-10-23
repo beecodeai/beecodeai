@@ -864,6 +864,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     createReplyReminderCandidateHandler({
       registry: options.registry,
       catchUp: (sessionId, deadlineMs) => coordinator.catchUp(sessionId, deadlineMs),
+      // 生产 composition 不传 operationDeadlineMs（daemon.ts 未传），取 options 会得到
+      // undefined，setTimeout(undefined) 变成 0ms，追平永远超时；必须取 manager 的生效值。
       deadlineMs: manager.operationDeadlineMs,
     }),
   )
