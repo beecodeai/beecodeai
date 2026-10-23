@@ -98,6 +98,8 @@ export class SessionRegistry {
   private readonly turnSettledCounts = new Map<number, number>()
   /** 当前 turn 的起始水位：本轮首条输入对应的事件 id；turn 中途注入的事件都大于它。 */
   private readonly turnBaselines = new Map<number, number>()
+  /** 由 SessionComposition 注册；未注册时 reply-reminder 为 no-op。 */
+  private replyReminderCandidateHandler?: (sessionId: number) => void
   private readonly turnSettledWaiters = new Map<
     number,
     Set<{ observed: number; resolve: () => void }>
@@ -146,6 +148,17 @@ export class SessionRegistry {
    */
   compactionCount(sessionId: number): number {
     return this.entries.get(sessionId)?.compactionCount ?? 0
+  }
+
+  /** 记录 driver 已取走一批输入；让在途的回复提醒判定作废。已移除的 entry no-op。 */
+  recordBatchDrained(sessionId: number): void {
+    const entry = this.entries.get(sessionId)
+    if (entry) entry.batchesDrained += 1
+  }
+
+  /** 注册 turn 终态后的回复提醒候选处理；由 SessionComposition 在启动时设置。 */
+  setReplyReminderCandidateHandler(handler: (sessionId: number) => void): void {
+    this.replyReminderCandidateHandler = handler
   }
 
   /** 记录当前 turn 的起始水位（本轮首条输入的事件 id）。由 prompt driver 在新 turn 首条输入时调用。 */
@@ -321,6 +334,7 @@ export class SessionRegistry {
       lastActiveAt: this.now(),
       lastRuntimeOutputAt: 0,
       runtimeOutputCount: 0,
+      batchesDrained: 0,
     }
     this.entries.set(sessionId, entry)
     this.scheduleIdleCheck(sessionId)
@@ -420,6 +434,7 @@ export class SessionRegistry {
       lastActiveAt: this.now(),
       lastRuntimeOutputAt: 0,
       runtimeOutputCount: 0,
+      batchesDrained: 0,
     }
     this.entries.set(args.sessionId, entry)
     this.attachTurnQueue(args.sessionId)
@@ -1228,6 +1243,8 @@ export class SessionRegistry {
       onInputConsumed: (sessionId: number, inputId: string) =>
         this.recordInputConsumed(sessionId, inputId),
       onTurnEnded: (sessionId: number) => this.recordTurnSettled(sessionId),
+      onReplyReminderCandidate: (sessionId: number) =>
+        this.replyReminderCandidateHandler?.(sessionId),
       scheduleIdleTimer: (sessionId: number) => this.scheduleIdleCheck(sessionId),
       onProjectedLifecycle: (event: ProjectedSessionLifecycleEvent) => {
         for (const listener of this.projectedLifecycleListeners) {

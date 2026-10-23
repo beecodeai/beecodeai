@@ -19,6 +19,17 @@ function state(entry: SessionEntry): ReplyReminderState {
 export function updateReplyReminderMembers(entry: SessionEntry, agentIds: number[]): void {
   state(entry).agentIds = [...agentIds]
 }
+/** 只有这些事件预期要用一条评论回复；通知类事件不进入回复提醒计数。 */
+const REPLY_REQUIRED_EVENT_TYPES = new Set<TaskEvent['type']>([
+  'comment',
+  'workflow_action',
+  'auto_follow_up',
+])
+
+export function requiresCommentReply(event: TaskEvent): boolean {
+  return REPLY_REQUIRED_EVENT_TYPES.has(event.type)
+}
+
 export function observeReplyReminderEvents(entry: SessionEntry, events: TaskEvent[]): void {
   const current = state(entry)
   for (const event of events) {
@@ -39,6 +50,8 @@ export function observeReplyReminderEvents(entry: SessionEntry, events: TaskEven
       current.soft = 0
       continue
     }
+    // 只统计预期要用评论回复的事件；child_event、pull_request_merged 等通知不计。
+    if (!requiresCommentReply(event)) continue
     const strong =
       current.agentIds.length === 1 || extractMentionedAgentIds(content).includes(entry.agentId)
     if (strong) current.strong += 1

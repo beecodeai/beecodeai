@@ -73,6 +73,10 @@ export class TurnQueue<E> {
     return this.closed
   }
 
+  isEmpty(): boolean {
+    return this.queue.length === 0
+  }
+
   /**
    * 阻塞等待至少一条，然后取出所有事件（清空队列）。
    * 返回空数组表示队列已关闭。

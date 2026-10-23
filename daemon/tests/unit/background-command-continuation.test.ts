@@ -22,6 +22,7 @@ function makeEntry(): SessionEntry {
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,
     lastActiveAt: Date.now(),
+    batchesDrained: 0,
   }
 }
 
@@ -80,6 +81,7 @@ function makeCleanup() {
     onSessionDead: undefined,
     onTurnError: undefined,
     onStatusChange: undefined,
+    onReplyReminderCandidate: vi.fn(),
     scheduleIdleTimer: vi.fn(),
   }
 }
@@ -105,7 +107,8 @@ describe('background command continuation queue', () => {
     const store = makeStore()
     entry.messageWriter = store.writer as never
     entry.messageReader = store.reader as never
-    createBufferSink(entry, makeCleanup())
+    const cleanup = makeCleanup()
+    createBufferSink(entry, cleanup)
 
     const interrupted = store.writer.append(
       {
@@ -123,6 +126,7 @@ describe('background command continuation queue', () => {
     expect(entry.turnQueue).toMatchObject({ queue: [] })
     expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 1, soft: 0 })
     expect(entry.replyReminderSent).toBe(true)
+    expect(cleanup.onReplyReminderCandidate).not.toHaveBeenCalled()
   })
 
   it.each(['deepseekharness', 'claude', 'pi', 'codebuddy'] as const)(
@@ -228,13 +232,14 @@ describe('background command continuation queue', () => {
     expect(entry.turnQueue).toMatchObject({ queue: [] })
   })
 
-  it('keeps the existing immediate reminder behavior for a normal completed turn', async () => {
+  it('hands a normal completed turn to the reply reminder candidate handler', () => {
     const entry = makeEntry()
     entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
     const store = makeStore()
     entry.messageWriter = store.writer as never
     entry.messageReader = store.reader as never
-    createBufferSink(entry, makeCleanup())
+    const cleanup = makeCleanup()
+    createBufferSink(entry, cleanup)
 
     const completed = store.writer.append(
       {
@@ -248,20 +253,85 @@ describe('background command continuation queue', () => {
     )
     entry.projector!.projectThrough(completed.committedThrough)
 
-    await expect(entry.turnQueue.drainAll()).resolves.toEqual([
-      expect.objectContaining({ kind: 'synthetic-prompt', source: 'reply-reminder' }),
-    ])
+    expect(cleanup.onReplyReminderCandidate).toHaveBeenCalledWith(entry.sessionId)
+    expect(entry.turnQueue).toMatchObject({ queue: [] })
+    expect(entry.replyReminderSent).toBeUndefined()
   })
 
-  it('injects a reply reminder only into the target Session and suppresses the next turn-end loop', async () => {
+  it('does not ask for adjudication when the unread count is zero', () => {
+    const entry = makeEntry()
+    entry.replyReminder = { agentIds: [282554], strong: 0, soft: 0 }
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    const cleanup = makeCleanup()
+    createBufferSink(entry, cleanup)
+
+    const completed = store.writer.append(
+      {
+        runtimeType: 'codex',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
+      },
+      [],
+    )
+    entry.projector!.projectThrough(completed.committedThrough)
+
+    expect(cleanup.onReplyReminderCandidate).not.toHaveBeenCalled()
+    expect(entry.turnQueue).toMatchObject({ queue: [] })
+  })
+
+  it('does not ask for adjudication when the self comment was admitted before the turn ended', () => {
+    const entry = makeEntry()
+    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    observeReplyReminderEvents(entry, [
+      {
+        id: 2,
+        taskId: entry.taskId,
+        authorId: entry.agentId,
+        authorType: 'agent',
+        authorTaskId: entry.taskId,
+        createdAt: 2,
+        type: 'comment',
+        content: 'answered',
+      } as TaskEvent,
+    ])
+    const store = makeStore()
+    entry.messageWriter = store.writer as never
+    entry.messageReader = store.reader as never
+    const cleanup = makeCleanup()
+    createBufferSink(entry, cleanup)
+
+    const completed = store.writer.append(
+      {
+        runtimeType: 'codex',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnEnded', outcome: 'completed' }),
+      },
+      [],
+    )
+    entry.projector!.projectThrough(completed.committedThrough)
+
+    expect(cleanup.onReplyReminderCandidate).not.toHaveBeenCalled()
+    expect(entry.turnQueue).toMatchObject({ queue: [] })
+  })
+
+  it('only asks the target Session to adjudicate and honors the sent cooldown', async () => {
     const target = makeEntry()
     const other = makeEntry()
-    other.sessionId = 'session-2'
+    other.sessionId = 42
     target.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
     const targetStore = makeStore()
     target.messageWriter = targetStore.writer as never
     target.messageReader = targetStore.reader as never
-    const targetSink = createBufferSink(target, makeCleanup())
+    const targetCleanup = makeCleanup()
+    const otherCleanup = makeCleanup()
+    const targetSink = createBufferSink(target, targetCleanup)
+    createBufferSink(other, otherCleanup)
 
     targetSink.onRuntimeOutput({
       raw: { method: 'turn/completed' },
@@ -269,12 +339,12 @@ describe('background command continuation queue', () => {
       rawContentType: 'thread_item',
     })
     targetSink.onTerminal({ status: 'completed' })
-    const first = await target.turnQueue.drainAll()
-    expect(first).toEqual([
-      expect.objectContaining({ kind: 'synthetic-prompt', source: 'reply-reminder' }),
-    ])
-    expect(other.turnQueue).toMatchObject({ queue: [] })
+    expect(targetCleanup.onReplyReminderCandidate).toHaveBeenCalledWith(target.sessionId)
+    expect(otherCleanup.onReplyReminderCandidate).not.toHaveBeenCalled()
+    expect(target.turnQueue).toMatchObject({ queue: [] })
 
+    // handler 已推送提醒后的下一轮：只清安全阀，不重复触发
+    target.replyReminderSent = true
     target.status = 'turn-running'
     targetSink.onRuntimeOutput({
       raw: { method: 'turn/completed' },
@@ -282,8 +352,8 @@ describe('background command continuation queue', () => {
       rawContentType: 'thread_item',
     })
     targetSink.onTerminal({ status: 'completed' })
+    expect(targetCleanup.onReplyReminderCandidate).toHaveBeenCalledTimes(1)
     expect(target.replyReminderSent).toBe(false)
-    expect(target.turnQueue).toMatchObject({ queue: [] })
   })
 
   it('enqueues the continuation only after the completed turn reaches the sink', async () => {

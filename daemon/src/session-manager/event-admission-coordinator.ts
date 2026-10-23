@@ -40,6 +40,9 @@ export interface EventAdmissionCoordinatorOptions {
   ): void
 }
 
+/** 主动追平的结果；只有 'ok' 表示事件流已跑空且期间无错误。 */
+export type CatchUpOutcome = 'ok' | 'lane-unavailable' | 'closed' | 'error' | 'timeout'
+
 /** Owns exactly one catch-up/admission lane for each locally ensured Session. */
 export class EventAdmissionCoordinator {
   private readonly lanes = new Map<number, EventCatchUpLane<TaskEvent>>()
@@ -161,6 +164,17 @@ export class EventAdmissionCoordinator {
 
   waitForIdle(sessionId: number): Promise<void> {
     return this.lanes.get(sessionId)?.waitForIdle() ?? Promise.resolve()
+  }
+
+  /**
+   * 主动追平本会话事件流；用于 turn 终态后的回复提醒判定。
+   * lane 不存在时不新建——不能沿用 waitForIdle 的「无 lane 直接 resolved」语义，
+   * 否则会被当成追平成功。
+   */
+  async catchUp(sessionId: number, deadlineMs: number): Promise<CatchUpOutcome> {
+    const lane = this.lanes.get(sessionId)
+    if (!lane) return 'lane-unavailable'
+    return lane.drainUntilIdle(deadlineMs)
   }
 
   async close(sessionId: number): Promise<void> {

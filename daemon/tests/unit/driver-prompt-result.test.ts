@@ -54,6 +54,7 @@ function makeMockRegistry(overrides: Record<string, unknown> = {}) {
     compactionCount: vi.fn(() => 0),
     turnSettledCount: vi.fn(() => 0),
     recordTurnBaseline: vi.fn(),
+    recordBatchDrained: vi.fn(),
     turnBaseline: vi.fn(() => undefined),
     waitForInputConsumed: vi.fn(async () => 'consumed' as const),
     waitForTurnSettled: vi.fn(async () => {}),
@@ -155,6 +156,7 @@ describe('startPromptDriver (production)', () => {
 
     expect(registry.waitForInputConsumed).toHaveBeenCalledWith('s1', expect.stringMatching(/^evt:/))
     expect(advanceConsumedEventId).toHaveBeenCalled()
+    expect(registry.recordBatchDrained).toHaveBeenCalledWith('s1')
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
@@ -330,6 +332,7 @@ describe('startPromptDriver (production)', () => {
     expect(registry.writeUserPrompt).not.toHaveBeenCalled()
     expect(session.prompt).not.toHaveBeenCalled()
     expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.recordBatchDrained).not.toHaveBeenCalled()
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
