@@ -66,6 +66,10 @@ Daemon data root、attachment root、fixture Repo 和三个 loopback 端口。Da
 HOME，使 Runtime 原生状态和宿主平台 CLI 登录态与正式运行环境一致。结束后回收本轮拥有的资源，
 报告保留在 `tmp/runtime-test/reports/<run-id>/`。
 
+源码模式在启动环境前解析 revision：工作区相对 HEAD 有任何非忽略改动（含未跟踪文件；`.gitignore`
+的构建产物除外）时，报告里的 `Verifier revision` 记为 `<sha>-dirty`，该报告不能作为该 commit 的
+干净证据引用，需在干净工作区重跑。
+
 需要让同一局域网内的 APP/浏览器连接本地环境时，可显式指定控制机 LAN 地址；Server 会绑定
 `0.0.0.0`，Daemon 仍只在 loopback 提供回连端口：
 

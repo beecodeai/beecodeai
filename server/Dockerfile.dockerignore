@@ -12,3 +12,11 @@ webapp/tests
 webapp/scripts/playwright-android
 webapp/scripts/qa-tests
 server/tests
+# drizzle-kit 的 schema 快照只用于本地生成迁移 diff；运行期 migrator 只读
+# meta/_journal.json 与 journal 引用的 *.sql。
+server/drizzle/meta/*_snapshot.json
+# 由 scripts/assemble-pdfjs-viewer.mjs 在 host 生成的运行时资产（gitignore）。Dockerfile
+# 会 COPY webapp/public，而组装只解压覆盖、不清理旧文件，旧版本残留会进镜像；容器内会重建。
+webapp/public/pdfjs-viewer
+# 仓库约定的临时目录（.gitignore 同义），会不受控增长；不进入构建上下文。
+**/tmp

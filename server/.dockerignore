@@ -1,8 +1,0 @@
-node_modules
-dist
-data
-coverage
-tests
-*.db
-*.db-*
-.env

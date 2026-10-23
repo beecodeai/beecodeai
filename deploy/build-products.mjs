@@ -107,23 +107,26 @@ export function assertCleanReleaseBuild(statusOutput) {
 	const status = statusOutput.trim();
 	if (status) {
 		throw new Error(
-			`发布制品必须从干净的提交构建；检测到未提交的跟踪文件改动：\n${status}`,
+			`发布制品必须从干净的提交构建；检测到工作区未提交的改动：\n${status}`,
 		);
 	}
 }
 
-/** 读取跟踪文件的未提交改动；无 .git（源码 tarball 构建）时返回空串。 */
-function readTrackedWorkingTreeStatus() {
-	if (!existsSync(join(repoRoot, ".git"))) return "";
-	return execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], {
-		cwd: repoRoot,
+/**
+ * 工作区相对 HEAD 的非忽略改动（含未跟踪文件）；无 .git（源码 tarball 构建）时返回空串。
+ * 未跟踪文件也可能进入制品：例如 server/drizzle 下新增的迁移 SQL 会被 Docker 构建上下文打进镜像。
+ */
+export function readWorkingTreeStatus(repositoryRoot = repoRoot) {
+	if (!existsSync(join(repositoryRoot, ".git"))) return "";
+	return execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], {
+		cwd: repositoryRoot,
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "ignore"],
 	});
 }
 
 export function prepareBuild(options = {}) {
-	if (options.requireClean) assertCleanReleaseBuild(readTrackedWorkingTreeStatus());
+	if (options.requireClean) assertCleanReleaseBuild(readWorkingTreeStatus());
 	const gitSha = resolveGitSha();
 	if (!/^[0-9a-f]{40}$/.test(gitSha))
 		throw new Error(`Invalid Git commit ID: ${gitSha}`);
