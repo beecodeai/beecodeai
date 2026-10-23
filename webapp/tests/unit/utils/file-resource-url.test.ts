@@ -65,6 +65,13 @@ describe('file resource URLs', () => {
     expect(withExtensionFallback('Dockerfile', 'mention://workfile/12/345.bin')).toBe('Dockerfile')
     expect(withExtensionFallback('run.bat', 'mention://workfile/12/345.bat')).toBe('run.bat')
     expect(withExtensionFallback('run.bat', 'mention://workfile/12/345.bin')).toBe('run.bat')
+    expect(withExtensionFallback('sshd_config', 'mention://attachment/2.bin')).toBe('sshd_config')
+    expect(withExtensionFallback('.bash_profile', 'mention://workfile/12/345.bin')).toBe(
+      '.bash_profile',
+    )
+    expect(withExtensionFallback('my_file_name.pdf', 'mention://attachment/3.pdf')).toBe(
+      'my_file_name.pdf',
+    )
     expect(withExtensionFallback('报告.txt', 'mention://workfile/12/345.md')).toBe('报告.md')
     expect(withExtensionFallback('archive.tar.gz', 'mention://workfile/12/345.gz')).toBe(
       'archive.tar.gz',
