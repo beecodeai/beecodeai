@@ -727,7 +727,11 @@ async function main() {
         .getByText('Local runtime test computer')
         .waitFor({ state: 'visible', timeout: 20_000 })
     }
-    await page.getByText('运行正常', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
+    // 电脑在线即可；磁盘/内存高水位会显示「资源紧张」，不影响后续页面验收
+    await page
+      .getByText(/运行正常|资源紧张/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 20_000 })
     await waitFor(() => evidence.summary().wsOpened > 0, 'WebSocket open')
 
     provider = new ScriptedAnthropicServer()
