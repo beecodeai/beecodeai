@@ -74,6 +74,15 @@ describe('TeamDetail 删除入口', () => {
     expect(screen.getByText('仍有 4 个任务，不能删除')).toBeInTheDocument()
   })
 
+  it('无代码库时禁用新建任务并提示', async () => {
+    getMock.mockResolvedValue(team())
+    renderDetail()
+
+    const button = await screen.findByRole('button', { name: '新建任务' })
+    expect(button).toBeDisabled()
+    expect(screen.getByText('团队还没有代码库')).toBeInTheDocument()
+  })
+
   it('没有库和任务时可删除', async () => {
     getMock.mockResolvedValue(team())
     renderDetail()
