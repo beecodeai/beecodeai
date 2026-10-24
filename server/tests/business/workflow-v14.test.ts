@@ -230,3 +230,54 @@ describe('v14 阶段转移', () => {
     }
   })
 })
+
+describe('v15 审查门禁', () => {
+  it('讨论阶段发验收卡仍然 409', async () => {
+    await setStage('discussing')
+    const result = await agentRpc('comment/create', {
+      taskId: 1,
+      content: '验收正文',
+      workflowAction: 'acceptance',
+      attachmentRefs: ['mention://attachment/1.md'],
+    })
+    expect(result.response.status).toBe(409)
+    expect(result.body.code).toBe('InvalidWorkflowTransition')
+    expect(await stage()).toBe('discussing')
+  })
+
+  it('讨论阶段审旧验收卡：accept / reviewer reject 都 409，且不留审查事件', async () => {
+    await setStage('acceptance')
+    const card = await postCard('acceptance')
+    await setStage('discussing')
+
+    for (const review of [accept, reviewerReject]) {
+      const result = await review(card)
+      expect(result.response.status).toBe(409)
+      expect(result.body.code).toBe('InvalidWorkflowTransition')
+      expect(await stage()).toBe('discussing')
+    }
+
+    const row = await target.one(
+      'SELECT count(*)::int AS n FROM "taskEvents" WHERE "taskId"=1 AND "reactionToEventId"=$1',
+      [card],
+    )
+    expect(Number(row?.n)).toBe(0)
+  })
+
+  it('done 阶段审旧提案卡 / 旧验收卡：accept / reviewer reject 都 409', async () => {
+    await setStage('acceptance')
+    const acceptanceCard = await postCard('acceptance')
+    await setStage('discussing')
+    const proposalCard = await postCard('proposal')
+    await setStage('done')
+
+    for (const card of [acceptanceCard, proposalCard]) {
+      for (const review of [accept, reviewerReject]) {
+        const result = await review(card)
+        expect(result.response.status).toBe(409)
+        expect(result.body.code).toBe('InvalidWorkflowTransition')
+        expect(await stage()).toBe('done')
+      }
+    }
+  })
+})
