@@ -25,7 +25,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const registry = process.env.TCR_REGISTRY || "ccr.ccs.tencentyun.com";
 const namespace = process.env.TCR_NAMESPACE || "beecodeai";
 const serverRepo = `${registry}/${namespace}/beecodeai-server`;
-const upstream = [
+export const upstream = [
 	{ name: "postgres", tag: "17.11-bookworm", source: "docker.io/library/postgres:17.11-bookworm" },
 	{ name: "meilisearch", tag: "v1.53.1", source: "docker.io/getmeili/meilisearch:v1.53.1" },
 	{ name: "gitea", tag: "1.27.3", source: "docker.io/gitea/gitea:1.27.3" },
@@ -50,7 +50,7 @@ function capture(cmd, args) {
 	return result.stdout.trim();
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
 	let buildId = "";
 	for (let i = 0; i < argv.length; i++) {
 		if (argv[i] === "--build-id") buildId = argv[++i] ?? "";
