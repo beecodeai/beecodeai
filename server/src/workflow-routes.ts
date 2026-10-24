@@ -119,14 +119,17 @@ export async function applyWorkflow(
   const { action, author } = input
   const task = input.taskSnapshot ?? (await lockTaskRows(tx, [input.taskId]))[0]
   if (!task) objectNotFound('task', input.taskId)
+  // owner 动作只认任务负责人本人；创建人只是普通成员，不代行。
+  // 特权 executor 仍按 isPrivilegedExecutor 获得 boss-equivalent 权限。
+  const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
   const bossEquivalent =
-    author.type === 'user' || isPrivilegedExecutor(input.authorTaskSnapshot ?? task, author)
+    (author.type === 'user' && author.id !== null && author.id === ownerUserId) ||
+    isPrivilegedExecutor(input.authorTaskSnapshot ?? task, author)
   const parentDelegated = isParentExecutorOf(author, input.authorTaskSnapshot, task)
 
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     // 特权的权限来源是任务负责人；开启只允许负责人本人，禁止成员或 Agent 开启后把它控制的
     // Agent 转授成负责人权限。关闭仍允许负责人与 privileged executor。
-    const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
     const allowed =
       action === 'enter-privileged'
         ? author.type === 'user' && author.id !== null && author.id === ownerUserId

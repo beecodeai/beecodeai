@@ -18,12 +18,16 @@ let base: string
 let target: OpenTestDatabase
 let deps: ServerDependencies
 let humanToken: string
+let otherHumanToken: string
+let otherHumanId: number
 const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'workflow-child-event-'))
   target = await openTestDatabase('workflow_child_event')
   humanToken = await seedHumanSession(target.database, 'workflow-child-event')
+  otherHumanToken = await seedHumanSession(target.database, 'workflow-child-event-other')
+  otherHumanId = Number((await target.one('SELECT max("id")::int AS id FROM "users"')).id)
   await target.client.query(
     'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,1,1)',
     [computerToken],
@@ -54,6 +58,9 @@ beforeEach(async () => {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
   base = `http://127.0.0.1:${address.port}`
+  // 非 owner、但能访问任务库的 human：验证 owner 权限没有被放大成「任意 human」。
+  const added = await rpc('repo/addMember', { repoId: 1, userId: otherHumanId })
+  if (!added.response.ok) throw new Error(`failed to seed repo member: ${added.response.status}`)
 })
 
 afterEach(async () => {
@@ -68,6 +75,15 @@ async function rpc(method: string, params: unknown) {
   const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function rpcAs(method: string, params: unknown, token: string) {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...humanHeaders(token) },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
@@ -313,5 +329,72 @@ describe('child_event on parent task', () => {
     expect(await target.one('SELECT "autoFollowUpEnabled" FROM "tasks" WHERE "id"=1')).toEqual({
       autoFollowUpEnabled: true,
     })
+  })
+
+  it('denies owner actions to a non-owner human with repo access', async () => {
+    const result = await rpcAs(
+      'comment/create',
+      { taskId: 2, content: '我批准', workflowAction: 'confirm' },
+      otherHumanToken,
+    )
+    expect(result.response.status).toBe(403)
+    expect(result.body.code).toBe('PermissionDenied')
+    expect(
+      (await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).workflowStage,
+    ).toBe('discussing')
+  })
+
+  it('allows the task owner human to perform owner actions', async () => {
+    const result = await rpc('comment/create', {
+      taskId: 2,
+      content: '同意实施',
+      workflowAction: 'confirm',
+    })
+    expect(result.response.status).toBe(200)
+    expect(
+      (await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).workflowStage,
+    ).toBe('developing')
+  })
+
+  it('allows the parent executor to delegate owner actions on a direct child', async () => {
+    const result = await agentRpc('comment/create', {
+      taskId: 2,
+      content: '代行批准',
+      workflowAction: 'confirm',
+    })
+    expect(result.response.status).toBe(200)
+    expect(
+      (await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).workflowStage,
+    ).toBe('developing')
+  })
+
+  it('allows a privileged executor to perform owner actions on another task', async () => {
+    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
+    const result = await agentRpc('comment/create', {
+      taskId: 3,
+      content: '特权代行',
+      workflowAction: 'confirm',
+    })
+    expect(result.response.status).toBe(200)
+    expect(
+      (await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=3')).workflowStage,
+    ).toBe('developing')
+  })
+
+  it('does not fall back to the creator when the task has no owner', async () => {
+    // 创建者是操作人本人，但负责人为空：创建人只是普通成员，不能代行 owner 动作。
+    await target.client.query(
+      'UPDATE "tasks" SET "ownerUserId"=NULL,"createdByUserId"=1 WHERE "id"=2',
+    )
+    const result = await rpc('comment/create', {
+      taskId: 2,
+      content: '创建者批准',
+      workflowAction: 'confirm',
+    })
+    expect(result.response.status).toBe(403)
+    expect(result.body.code).toBe('PermissionDenied')
+    expect(
+      (await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).workflowStage,
+    ).toBe('discussing')
   })
 })
