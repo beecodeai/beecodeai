@@ -79,6 +79,7 @@ export function TaskDetailHeader({
             {/* 第二行：RepoName#TaskID + Workflow Badge + 特权/自动跟进标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
               <span className="text-[12px] text-slate-500 shrink-0">
+                {task.teamName ? `${task.teamName} · ` : ''}
                 {formatTaskReference(task.id, repoName)}
               </span>
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">

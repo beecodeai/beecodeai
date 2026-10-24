@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { memoryEntries, repoMembers, repos, taskEvents, tasks, users } from '../../src/db/schema.js'
+import { memoryEntries, repos, taskEvents, tasks, teamMembers, users } from '../../src/db/schema.js'
 import {
   deleteMemoryEntry,
   getMemoryEntry,
@@ -61,16 +61,14 @@ async function seed() {
   ])
   await orm.insert(repos).values({
     id: 29,
-    ownerUserId: 1,
     name: 'repo',
     repoType: 'empty',
-    agentIds: [],
     createdAt: 1,
     updatedAt: 1,
   })
   await orm
-    .insert(repoMembers)
-    .values({ id: 1, repoId: 29, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
+    .insert(teamMembers)
+    .values({ id: 1, teamId: 1, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
   const taskRows = []
   const eventRows = []
   for (let index = 0; index < 8; index += 1) {

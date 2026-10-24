@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { objectNotFound } from './business-shared.js'
 import { attachments, repos, sessions, taskEvents, tasks } from './db/schema.js'
-import { canUseRepo, isRepoOwnerCandidate, type RepoReadActor } from './repo-visibility.js'
+import { canReadTeam, isTaskOwnerCandidate, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import { isIndexableAttachment } from './search/attachment-text.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
@@ -22,16 +22,30 @@ export async function applyRepoChange(
   targetRepoId: number,
 ): Promise<void> {
   const [targetRepo] = await tx
-    .select({ id: repos.id, repoType: repos.repoType, deletedAt: repos.deletedAt })
+    .select({
+      id: repos.id,
+      repoType: repos.repoType,
+      teamId: repos.teamId,
+      deletedAt: repos.deletedAt,
+    })
     .from(repos)
     .where(eq(repos.id, targetRepoId))
     .limit(1)
     .for('update')
   if (!targetRepo || targetRepo.repoType === 'systemTest' || targetRepo.deletedAt !== null)
     objectNotFound('repo', targetRepoId)
-  if (!(await canUseRepo(tx, actor, Number(task.repoId))))
+  // 在锁定的 task 行上重读当前团队，避免与 repo 改归属并发时把任务换到别的团队。
+  const [currentTask] = await tx
+    .select({ teamId: tasks.teamId })
+    .from(tasks)
+    .where(eq(tasks.id, task.id))
+    .for('update')
+  const teamId = Number(currentTask?.teamId ?? task.teamId)
+  if (!(await canReadTeam(tx, actor, teamId)))
     throw new RpcError('PermissionDenied', '你没有权限更换该任务的代码库')
-  if (!(await canUseRepo(tx, actor, targetRepoId)))
+  if (Number(targetRepo.teamId) !== teamId)
+    throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
+  if (!(await canReadTeam(tx, actor, Number(targetRepo.teamId))))
     throw new RpcError('PermissionDenied', '你没有权限将任务移入该代码库')
   const currentSessions = await tx
     .select({ id: sessions.id })
@@ -42,8 +56,8 @@ export async function applyRepoChange(
   const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
   if (
     ownerUserId !== null &&
-    (!(await isRepoOwnerCandidate(tx, Number(task.repoId), ownerUserId)) ||
-      !(await isRepoOwnerCandidate(tx, targetRepoId, ownerUserId)))
+    (!(await isTaskOwnerCandidate(tx, teamId, ownerUserId)) ||
+      !(await isTaskOwnerCandidate(tx, Number(targetRepo.teamId), ownerUserId)))
   )
     throw new RpcError('InvalidParams', '任务负责人必须同时能访问变更前后的两个代码库')
   const [changed] = await tx

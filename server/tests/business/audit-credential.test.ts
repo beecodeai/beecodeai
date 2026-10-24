@@ -98,8 +98,7 @@ describe.sequential('audit credential & provider', () => {
     token = String(bootBody.token)
     ownerId = Number((bootBody.user as { id: number }).id)
     await target.query(
-      'INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","ownerUserId","createdAt","updatedAt") VALUES (1,\'Repo 1\',\'git\',NULL,\'git:x\',NULL,NULL,NULL,NULL,false,NULL,NULL,$1,1,1),(2,\'Repo 2\',\'git\',NULL,\'git:y\',NULL,NULL,NULL,NULL,false,NULL,NULL,$1,1,1)',
-      [ownerId],
+      'INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,\'Repo 1\',\'git\',NULL,\'git:x\',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1),(2,\'Repo 2\',\'git\',NULL,\'git:y\',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1)',
     )
   }, 120000)
 

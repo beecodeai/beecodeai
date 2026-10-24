@@ -67,7 +67,7 @@ async function rpc(method: string, params: unknown, token: string) {
 async function createRepo(token: string, name = 'Task credential repo') {
   const created = await rpc(
     'repo/create',
-    { name, repoType: 'git', gitUrl: 'git@example/taskcred.git' },
+    { teamId: 1, name, repoType: 'git', gitUrl: 'git@example/taskcred.git' },
     token,
   )
   expect(created.response.status).toBe(200)
@@ -165,7 +165,8 @@ describe('task-scoped credentials', () => {
     const created = await createTemporary(tokenA, taskId, 'secret.env', 'TOKEN=1')
     const credentialId = created.body.credentialId as number
 
-    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)
     expect((await rpc('credential/get', { id: credentialId }, tokenB)).response.status).toBe(200)
     expect(
       (await rpc('credential/reveal', { id: credentialId }, tokenB)).body.files[0].content,

@@ -9,7 +9,7 @@ import {
   isNull,
   lt,
   lte,
-  ne,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm'
@@ -38,6 +38,7 @@ import {
   taskEvents as taskEventsTable,
   tasks,
   taskUserStates,
+  teams,
   users,
 } from './db/schema.js'
 import { userDisplayNames } from './human-projection.js'
@@ -52,13 +53,13 @@ import {
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import {
-  canUseRepo,
-  isRepoOwnerCandidate,
+  canReadTeam,
+  isTaskOwnerCandidate,
   ownerAccessDeniedTaskIds,
   requireRepoReadActor,
   resolveReferencedRepoIds,
   resolveRepoReadActor,
-  visibleRepoIds,
+  visibleTeamIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
@@ -192,8 +193,9 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
       objectNotFound('repo', input.repoId)
     if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-    if (!(await canUseRepo(tx, actor, input.repoId)))
-      throw new RpcError('PermissionDenied', '你没有权限在该代码库创建任务')
+    const teamId = Number(repo.teamId)
+    if (!(await canReadTeam(tx, actor, teamId)))
+      throw new RpcError('PermissionDenied', '你没有权限在该团队创建任务')
     // Agent 建任务必须锚定触发它的事件；负责人 = 事件 @ 的在岗成员，没 @ 则当前在岗 executor。
     if (author.type === 'agent') {
       if (sourceEventId === null)
@@ -231,7 +233,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
       await assertAllowedTaskAgentIds(tx, {
         actor,
-        repoId: input.repoId,
+        teamId,
         memberIds: [],
         agentIds: input.recurringAgentIds ?? [],
       })
@@ -259,7 +261,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     // 负责人创建时留空：描述 @ 了本库成员才写该成员，否则等首次引入 Agent 时推断。
     const ownerUserId =
       firstMentionUserId !== undefined &&
-      (await isRepoOwnerCandidate(tx, input.repoId, firstMentionUserId))
+      (await isTaskOwnerCandidate(tx, teamId, firstMentionUserId))
         ? firstMentionUserId
         : null
     const createdByUserId = author.type === 'user' ? author.id : actorUserId
@@ -279,6 +281,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       .insert(tasks)
       .values({
         repoId: input.repoId,
+        teamId,
         ownerUserId,
         createdByUserId,
         title: input.title,
@@ -504,11 +507,49 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
   return { items }
 }
 
+async function taskNameMaps(
+  orm: Parameters<RpcHandler>[0]['deps']['db']['orm'],
+  rows: ReadonlyArray<{ teamId: number; repoId: number }>,
+): Promise<{ teamNameById: Map<number, string>; repoNameById: Map<number, string> }> {
+  const teamIds = [...new Set(rows.map((row) => Number(row.teamId)))]
+  const repoIds = [...new Set(rows.map((row) => Number(row.repoId)))]
+  const [teamRows, repoRows] = await Promise.all([
+    teamIds.length === 0
+      ? Promise.resolve([] as Array<{ id: number; name: string }>)
+      : orm
+          .select({ id: teams.id, name: teams.name })
+          .from(teams)
+          .where(inArray(teams.id, teamIds)),
+    repoIds.length === 0
+      ? Promise.resolve([] as Array<{ id: number; name: string }>)
+      : orm
+          .select({ id: repos.id, name: repos.name })
+          .from(repos)
+          .where(inArray(repos.id, repoIds)),
+  ])
+  return {
+    teamNameById: new Map(teamRows.map((row) => [Number(row.id), String(row.name)])),
+    repoNameById: new Map(repoRows.map((row) => [Number(row.id), String(row.name)])),
+  }
+}
+
+function withTaskNames(
+  row: typeof tasks.$inferSelect,
+  names: { teamNameById: Map<number, string>; repoNameById: Map<number, string> },
+) {
+  return {
+    ...row,
+    teamName: names.teamNameById.get(Number(row.teamId)) ?? null,
+    repoName: names.repoNameById.get(Number(row.repoId)) ?? null,
+  }
+}
+
 const taskList: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
       repoId: IdSchema.optional(),
       repoIds: z.array(IdSchema).max(1000).optional(),
+      teamId: IdSchema.optional(),
       status: z.enum(['open', 'closed']).optional(),
       isRecurring: z.boolean().optional(),
       // 我的任务 = 我创建 ∪ 我负责 ∪ 我关注（Human 语义）。
@@ -520,16 +561,17 @@ const taskList: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const actor = await requireRepoReadActor(ctx)
-  const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
+  const visible = [...(await visibleTeamIds(ctx.deps.db.orm, actor))]
   const conditions = [
-    exists(
+    // 查询期白名单下推：不可见团队的任务静默过滤（items 与 total 一致）。
+    visible.length === 0 ? sql`false` : inArray(tasks.teamId, visible),
+    // 软删库的历史任务与现状一致：不可见、详情 404。
+    notExists(
       ctx.deps.db.orm
         .select({ id: repos.id })
         .from(repos)
-        .where(and(eq(repos.id, tasks.repoId), ne(repos.repoType, 'systemTest'))),
+        .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
     ),
-    // 查询期白名单下推：不可见库的任务静默过滤（items 与 total 一致）。
-    visible.length === 0 ? sql`false` : inArray(tasks.repoId, visible),
   ]
   if (input.filter === 'mine') {
     conditions.push(
@@ -554,13 +596,17 @@ const taskList: RpcHandler = async (ctx, raw) => {
   if (input.repoId !== undefined && input.repoIds !== undefined)
     throw new RpcError('InvalidParams', 'repoId 与 repoIds 不能同时使用')
   if (input.repoId !== undefined) conditions.push(eq(tasks.repoId, input.repoId))
+  if (input.teamId !== undefined) conditions.push(eq(tasks.teamId, input.teamId))
   const repoIds = input.repoIds === undefined ? undefined : [...new Set(input.repoIds)].sort()
   if (repoIds !== undefined)
     conditions.push(repoIds.length === 0 ? sql`false` : inArray(tasks.repoId, repoIds))
   if (input.status !== undefined) conditions.push(eq(tasks.status, input.status))
   if (input.isRecurring !== undefined) conditions.push(eq(tasks.isRecurring, input.isRecurring))
   const paginated =
-    input.limit !== undefined || input.cursor !== undefined || input.repoIds !== undefined
+    input.limit !== undefined ||
+    input.cursor !== undefined ||
+    input.repoIds !== undefined ||
+    input.teamId !== undefined
   if (!paginated) {
     const rows = await ctx.deps.db.orm
       .select()
@@ -569,6 +615,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
       .orderBy(desc(tasks.createdAt))
     if (rows.length === 0) return { items: [] }
     const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, rows)
+    const names = await taskNameMaps(ctx.deps.db.orm, rows)
     const stateByTask = await loadTaskUserStates(
       ctx.deps.db.orm,
       ctx.humanPrincipal?.userId ?? null,
@@ -576,7 +623,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     )
     return {
       items: rows.map((row) => ({
-        ...taskListRow(row, deniedTaskIds.has(Number(row.id))),
+        ...taskListRow(withTaskNames(row, names), deniedTaskIds.has(Number(row.id))),
         ...userStateFields(stateByTask.get(Number(row.id))),
       })),
     }
@@ -585,6 +632,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
   const filter = JSON.stringify({
     repoId: input.repoId ?? null,
     repoIds: repoIds ?? null,
+    teamId: input.teamId ?? null,
     status: input.status ?? null,
     isRecurring: input.isRecurring ?? null,
     filter: input.filter ?? null,
@@ -612,6 +660,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     .from(tasks)
     .where(and(...totalConditions))
   const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, pageRows)
+  const names = await taskNameMaps(ctx.deps.db.orm, pageRows)
   const stateByTask = await loadTaskUserStates(
     ctx.deps.db.orm,
     ctx.humanPrincipal?.userId ?? null,
@@ -619,7 +668,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
   )
   return {
     items: pageRows.map((row) => ({
-      ...taskListRow(row, deniedTaskIds.has(Number(row.id))),
+      ...taskListRow(withTaskNames(row, names), deniedTaskIds.has(Number(row.id))),
       ...userStateFields(stateByTask.get(Number(row.id))),
     })),
     nextCursor:
@@ -758,7 +807,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
         .limit(1)
       if (!user) objectNotFound('user', ownerUserId)
       if (user.status !== 'active') throw new RpcError('InvalidParams', '负责人必须是 active 用户')
-      if (!(await isRepoOwnerCandidate(tx, Number(current.repoId), ownerUserId)))
+      if (!(await isTaskOwnerCandidate(tx, Number(current.teamId), ownerUserId)))
         throw new RpcError('InvalidParams', '负责人必须是可见该代码库的 active 用户')
     }
     const previousOwnerUserId = current.ownerUserId == null ? null : Number(current.ownerUserId)

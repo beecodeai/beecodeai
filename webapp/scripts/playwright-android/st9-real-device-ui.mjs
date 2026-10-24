@@ -70,7 +70,11 @@ export class DiagnosticSummary {
   #networkPaths = new Map()
 
   recordConsole(message) {
-    if (message.type() === 'error') this.#counts.console += 1
+    if (message.type() !== 'error') return
+    // Chromium 在布局观察器同帧回调时固定输出的浏览器告警，不是应用错误
+    if (message.text().includes('ResizeObserver loop completed with undelivered notifications.'))
+      return
+    this.#counts.console += 1
   }
 
   recordPageError() {
@@ -195,10 +199,13 @@ export class RpcClient {
   #serverUrl
   #fetch
 
-  constructor(serverUrl, fetchImpl = fetch) {
+  constructor(serverUrl, fetchImpl = fetch, token = process.env.ST9_HUMAN_TOKEN) {
     this.#serverUrl = new URL(serverUrl).origin
     this.#fetch = fetchImpl
+    this.#token = token
   }
+
+  #token
 
   async #response(method, init) {
     const response = await this.#fetch(`${this.#serverUrl}/api/${method}`, init)
@@ -218,7 +225,10 @@ export class RpcClient {
   call(method, params = {}) {
     return this.#response(method, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        ...(this.#token ? { authorization: `Bearer ${this.#token}` } : {}),
+      },
       body: JSON.stringify(params),
     })
   }
@@ -227,7 +237,11 @@ export class RpcClient {
     const form = new FormData()
     form.set('taskId', taskId)
     form.set('file', new Blob([bytes], { type: mediaType }), filename)
-    return this.#response('attachment/upload', { method: 'POST', body: form })
+    return this.#response('attachment/upload', {
+      method: 'POST',
+      headers: this.#token ? { authorization: `Bearer ${this.#token}` } : {},
+      body: form,
+    })
   }
 }
 
@@ -242,6 +256,19 @@ export class AdbClient {
 
   async #exec(args) {
     return this.#run('adb', ['-s', this.#serial, ...args], { shell: false })
+  }
+
+  async shellText(args) {
+    const result = await this.#exec(['shell', ...args])
+    return String(result.stdout).trim()
+  }
+
+  async forward(port, pid) {
+    await this.#exec(['forward', `tcp:${port}`, `localabstract:webview_devtools_remote_${pid}`])
+  }
+
+  async dismissNativeDialog() {
+    await this.#exec(['shell', 'input', 'keyevent', '4'])
   }
 
   async captureScreenshot() {
@@ -277,11 +304,16 @@ export class AdbClient {
 export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   const computers = await rpc.call('computer/list', {})
   const matches = computers.items.filter(
-    (item) => item.name === 'Local acceptance computer' && !item.deletedAt,
+    (item) =>
+      ['Local runtime test computer', 'Local acceptance computer'].includes(item.name) &&
+      !item.deletedAt,
   )
   if (matches.length !== 1) throw new Error('Expected exactly one local acceptance Computer')
   const computerId = matches[0].id
+  const computerName = String(matches[0].name)
+  const team = await rpc.call('team/create', { name: 'ST-9 真机验收团队' })
   const createdRepo = await rpc.call('repo/create', {
+    teamId: team.id,
     name: 'st9-realdevice',
     repoType: 'local_path',
     computerId,
@@ -289,10 +321,6 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     description: 'ST-9 real-device UI fixture',
   })
   const repoId = createdRepo.id
-  const collection = await rpc.call('collection/create', {
-    name: 'ST-9 真机验收',
-    repoIds: [repoId],
-  })
   const task = await rpc.call('task/create', {
     repoId,
     title: 'ST-9 真机界面验收',
@@ -326,11 +354,14 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   })
   return {
     computerId,
+    computerName,
     repoId,
-    collectionId: collection.id,
+    teamId: team.id,
     taskId: task.id,
     providerId,
+    providerName: 'ST-9 scripted provider',
     agentId,
+    agentName: 'ST-9 self-test Agent',
     attachmentRef: attachment.attachmentRef,
     attachmentHash: sha256Hex(attachmentBytes),
   }
@@ -500,7 +531,7 @@ const SCREENSHOTS = [
   '05-task-workflow.png',
   '07-attachment-preview.png',
   '08-attachment-download.png',
-  '09-collection-detail.png',
+  '09-team-detail.png',
   '10-provider-self-test.png',
   '11-agent-self-test.png',
 ]
@@ -522,11 +553,16 @@ export function buildVisibleNavigationMatrix(fixture) {
   return {
     computerDetail: {
       role: 'button',
-      name: '打开电脑 Local acceptance computer',
+      name: '打开电脑 Local runtime test computer',
       to: `/computers/${fixture.computerId}`,
     },
     computerList: { role: 'button', name: '返回', to: '/computers' },
-    homeFromComputers: { role: 'button', name: '进入首页', to: '/home' },
+    computerResources: {
+      role: 'button',
+      name: `资源监控 ${fixture.computerName}`,
+      to: `/resources/${fixture.computerId}`,
+    },
+    homeFromComputers: { role: 'button', name: '返回', to: '/home?tab=profile' },
     taskDetail: {
       role: 'button',
       name: '打开任务 ST-9 真机界面验收',
@@ -535,26 +571,21 @@ export function buildVisibleNavigationMatrix(fixture) {
     taskList: { role: 'button', name: '返回任务列表', to: '/home' },
     profileTab: { role: 'button', name: '我的', to: '/home?tab=profile' },
     tasksTab: { role: 'button', name: '任务', to: '/home' },
-    agentList: { role: 'button', name: 'Agent', to: '/agents' },
+    agentList: { role: 'button', name: '智能体', to: '/agents' },
     agentDetail: {
       role: 'button',
-      name: `打开 Agent ${fixture.agentId}`,
+      name: `打开智能体 ${fixture.agentName}`,
       to: `/agents/${fixture.agentId}`,
     },
     agentBack: { role: 'button', name: '返回', to: '/agents' },
     agentsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
-    collectionList: { role: 'button', name: '清单', to: '/collections' },
-    collectionDetail: {
-      role: 'button',
-      name: '打开清单 ST-9 真机验收',
-      to: `/collections/${fixture.collectionId}`,
-    },
-    collectionBack: { role: 'button', name: '返回', to: '/collections' },
-    collectionsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
+    teamList: { role: 'button', name: '团队', to: '/teams' },
+    teamBack: { role: 'button', name: '返回', to: '/teams' },
+    teamsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
     modelList: { role: 'button', name: '模型', to: '/models' },
     providerEdit: {
       role: 'button',
-      name: `打开模型 ${fixture.providerId}`,
+      name: `打开模型 ${fixture.providerName}`,
       to: `/models/${fixture.providerId}/edit`,
     },
     providerBack: { role: 'button', name: '返回', to: '/models' },
@@ -603,17 +634,36 @@ async function installWebSocketObserver(page, evidence, diagnostics) {
   })
 }
 
-async function attachWebView(serial) {
-  const { _android: android } = await import('playwright')
+async function attachWebView(serial, adb) {
+  const { _android: android, chromium } = await import('playwright')
   const devices = await android.devices()
   const device = devices.find((candidate) => candidate.serial() === serial)
   if (!device) throw new Error('Acquired Android device is not visible to Playwright')
-  const webview = await waitFor(async () => {
-    const matches = (await device.webViews()).filter((candidate) => candidate.pkg() === APP_PACKAGE)
-    if (matches.length > 1) throw new Error('Multiple dev WebViews found on acquired device')
-    return matches[0]
-  }, 'Dev WebView discovery')
-  return { device, page: await webview.page() }
+  try {
+    const webview = await waitFor(
+      async () => {
+        const matches = (await device.webViews()).filter(
+          (candidate) => candidate.pkg() === APP_PACKAGE,
+        )
+        if (matches.length > 1) throw new Error('Multiple dev WebViews found on acquired device')
+        return matches[0]
+      },
+      'Dev WebView discovery',
+      20_000,
+    )
+    return { device, page: await webview.page() }
+  } catch {
+    // MIUI/部分 ROM 上 Playwright 的 webViews 只枚举到系统 WebView；改用 CDP 直连。
+    const pid = await adb.shellText(['pidof', APP_PACKAGE])
+    if (!pid) throw new Error('Dev app is not running for CDP attach')
+    const port = 9339
+    await adb.forward(port, pid)
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
+    const pages = browser.contexts().flatMap((context) => context.pages())
+    const page = pages.find((item) => item.url().startsWith('http://localhost')) ?? pages[0]
+    if (!page) throw new Error('No WebView page found over CDP')
+    return { device, page, browser }
+  }
 }
 
 async function main() {
@@ -622,12 +672,14 @@ async function main() {
   await chmod(outputDir, 0o700)
   const adb = new AdbClient(serial)
   let androidDevice
+  let cdpBrowser
   let provider
   const diagnostics = new DiagnosticSummary()
   try {
     await adb.prepareAndLaunch(APP_PACKAGE)
-    const attached = await attachWebView(serial)
+    const attached = await attachWebView(serial, adb)
     androidDevice = attached.device
+    cdpBrowser = attached.browser
     const page = attached.page
     await page.addStyleTag({
       content: '*,*::before,*::after { transition: none !important; animation: none !important; }',
@@ -650,8 +702,28 @@ async function main() {
     await page.locator('#server-url').fill(serverUrl)
     await capture('01-setup-health.png')
     await page.getByRole('button', { name: '连接', exact: true }).click()
-    await page.getByText('Local acceptance computer').waitFor({ state: 'visible', timeout: 20_000 })
-    await page.getByText('在线', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
+    const loginEmail = process.env.ST9_LOGIN_EMAIL
+    const loginPassword = process.env.ST9_LOGIN_PASSWORD
+    if (loginEmail && loginPassword) {
+      const emailInput = page.getByPlaceholder('邮箱')
+      await emailInput.waitFor({ state: 'visible', timeout: 20_000 })
+      await emailInput.fill(loginEmail)
+      await page.getByPlaceholder('密码').fill(loginPassword)
+      await page.getByRole('button', { name: '登录艺爪编程', exact: true }).click()
+      await page.waitForTimeout(1_000)
+      await adb.dismissNativeDialog()
+      await page
+        .getByText('已连接', { exact: true })
+        .first()
+        .waitFor({ state: 'visible', timeout: 20_000 })
+      await page.getByRole('button', { name: '我的', exact: true }).click()
+      await page.getByRole('button', { name: '电脑', exact: true }).click()
+    } else {
+      await page
+        .getByText('Local runtime test computer')
+        .waitFor({ state: 'visible', timeout: 20_000 })
+    }
+    await page.getByText('运行正常', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
     await waitFor(() => evidence.summary().wsOpened > 0, 'WebSocket open')
 
     provider = new ScriptedAnthropicServer()
@@ -660,18 +732,33 @@ async function main() {
       providerBaseUrl: provider.baseUrl,
       attachmentBytes: ATTACHMENT_BYTES,
     })
+    // RPC 在 App 加载后创建了新的 Provider/团队/任务；重载一次让全局 store 重新拉取，
+    // 否则模型页读到的是登录时的旧缓存（真机验收必须看到刚创建的 fixture）。
+    await page.reload({ waitUntil: 'load' })
+    // 重载会恢复到上次路由（登录后停在电脑页）；等电脑列表就绪即可继续原流程
+    await page
+      .getByText(/台电脑|运行正常/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 20_000 })
     const routes = buildVisibleNavigationMatrix(fixture)
     await waitFor(() => evidence.summary().wsMessages > 0, 'WebSocket application frame')
     await capture('02-computers-online.png')
 
     await clickVisibleRoute(page, routes.computerDetail)
-    await page.getByText('在线', { exact: true }).waitFor({ state: 'visible', timeout: 20_000 })
-    await page.getByText('实时资源').waitFor({ state: 'visible' })
-    await page.getByText('实时资源').scrollIntoViewIfNeeded()
+    await page
+      .getByText(/在线|运行正常/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 20_000 })
+    // 运行观察信息在独立的资源监控页，不再嵌在电脑详情里
+    await clickVisibleRoute(page, routes.computerList)
+    await clickVisibleRoute(page, routes.computerResources)
+    await page.getByRole('button', { name: '刷新实时资源' }).waitFor({ state: 'visible' })
+    await page.getByText('内存').first().waitFor({ state: 'visible' })
     await capture('03-computer-resource.png')
 
     await clickVisibleRoute(page, routes.computerList)
     await clickVisibleRoute(page, routes.homeFromComputers)
+    await clickVisibleRoute(page, routes.tasksTab)
     await clickVisibleRoute(page, routes.taskDetail)
     await page.getByRole('heading', { name: 'ST-9 真机界面验收', exact: true }).waitFor({
       state: 'visible',
@@ -724,19 +811,35 @@ async function main() {
 
     await clickVisibleRoute(page, routes.taskList)
     await clickVisibleRoute(page, routes.profileTab)
-    await clickVisibleRoute(page, routes.collectionList)
-    await clickVisibleRoute(page, routes.collectionDetail)
-    await page.getByText('ST-9 真机验收').waitFor({ state: 'visible', timeout: 20_000 })
-    await page.getByText('st9-realdevice').waitFor({ state: 'visible' })
-    await capture('09-collection-detail.png')
+    await clickVisibleRoute(page, routes.teamList)
+    await page
+      .getByRole('button', { name: /^ST-9 真机验收团队/ })
+      .first()
+      .click()
+    await page.waitForURL((url) => /^\/teams\/\d+$/.test(url.pathname))
+    await page.getByRole('heading', { name: 'ST-9 真机验收团队' }).first().waitFor({
+      state: 'visible',
+      timeout: 20_000,
+    })
+    await page
+      .getByRole('button', { name: 'st9-realdevice local_path' })
+      .waitFor({ state: 'visible' })
+    await capture('09-team-detail.png')
 
-    await clickVisibleRoute(page, routes.collectionBack)
-    await clickVisibleRoute(page, routes.collectionsBack)
+    await clickVisibleRoute(page, routes.teamBack)
+    await clickVisibleRoute(page, routes.teamsBack)
     await clickVisibleRoute(page, routes.modelList)
     await clickVisibleRoute(page, routes.providerEdit)
     await page.getByRole('button', { name: '自检', exact: true }).click()
-    await page.getByText(/Anthropic 协议.*通过/).waitFor({ state: 'visible', timeout: 35_000 })
+    await page.getByText('Anthropic Messages', { exact: true }).waitFor({
+      state: 'visible',
+      timeout: 35_000,
+    })
+    await page.getByText('模型回复', { exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
     await capture('10-provider-self-test.png')
+    // 自检底部弹层会盖住标题栏；先关闭再返回
+    await adb.dismissNativeDialog()
+    await page.waitForTimeout(800)
 
     await clickVisibleRoute(page, routes.providerBack)
     await clickVisibleRoute(page, routes.modelsBack)
@@ -746,7 +849,7 @@ async function main() {
     await page
       .getByText('自检通过', { exact: true })
       .waitFor({ state: 'visible', timeout: 125_000 })
-    await page.getByText('Relay 已释放').waitFor({ state: 'visible' })
+    await page.getByText('中继已释放', { exact: true }).waitFor({ state: 'visible' })
     await capture('11-agent-self-test.png')
 
     evidence.assertComplete()
@@ -761,6 +864,7 @@ async function main() {
     )
   } finally {
     await provider?.close()
+    await cdpBrowser?.close()
     await closeAndroidDevice(androidDevice)
   }
 }

@@ -63,6 +63,7 @@ export function createInitialTaskConfig(): TaskConfig {
   return {
     id: 0,
     repoId: 0,
+    teamId: 0,
     title: '',
     description: '',
     status: 'open',

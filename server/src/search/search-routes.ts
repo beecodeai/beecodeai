@@ -3,8 +3,8 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAuditStandalone, requireAuditActor } from '../audit.js'
 import { IdSchema, parse, type Register } from '../business-shared.js'
-import { repos, tasks } from '../db/schema.js'
-import { repoPermissionDenied, requireRepoReadActor, visibleRepoIds } from '../repo-visibility.js'
+import { repos, tasks, teams } from '../db/schema.js'
+import { repoPermissionDenied, requireRepoReadActor, visibleTeamIds } from '../repo-visibility.js'
 import { resolveRequestAuthor } from '../request-author-context.js'
 import { RpcError, type RpcHandler } from '../rpc.js'
 import { selectSearchMatch } from './search-highlight.js'
@@ -15,7 +15,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     z
       .object({
         query: z.string().trim().min(1).max(100),
-        repoIds: z.array(IdSchema).min(1).optional(),
+        teamIds: z.array(IdSchema).min(1).optional(),
         offset: z.number().int().min(0).optional(),
         createdAtFrom: z.number().int().safe().min(0).optional(),
         createdAtTo: z.number().int().safe().min(0).optional(),
@@ -36,34 +36,32 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
       ),
     raw,
   )
-  const repoIds = input.repoIds ? [...new Set(input.repoIds)] : undefined
+  const teamIds = input.teamIds ? [...new Set(input.teamIds)] : undefined
   const actor = await requireRepoReadActor(ctx)
-  const visible = await visibleRepoIds(ctx.deps.db.orm, actor)
-  // 客户端 scope：先校验存在性（不存在/systemTest/软删 ⇒ InvalidParams，保持现状），
-  // 再与可见集合取交集；部分不可见静默剔出，全部不可见 ⇒ 403（不把无权伪装成没结果）。
-  let scopedRepoIds: number[] | undefined
-  if (repoIds) {
+  const visible = await visibleTeamIds(ctx.deps.db.orm, actor)
+  // 客户端 scope：先校验存在性（不存在/system/软删 ⇒ InvalidParams），再与可见集合取交集；
+  // 部分不可见静默剔出，全部不可见 ⇒ 403（不把无权伪装成没结果）。
+  let scopedTeamIds: number[] | undefined
+  if (teamIds) {
     const existing = await ctx.deps.db.orm
-      .select({ id: repos.id })
-      .from(repos)
-      .where(
-        and(inArray(repos.id, repoIds), ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)),
-      )
-    if (existing.length !== repoIds.length)
-      throw new RpcError('InvalidParams', '搜索的代码库范围无效')
-    scopedRepoIds = repoIds.filter((id) => visible.has(id))
-    if (scopedRepoIds.length === 0) repoPermissionDenied()
+      .select({ id: teams.id })
+      .from(teams)
+      .where(and(inArray(teams.id, teamIds), eq(teams.isSystem, false), isNull(teams.deletedAt)))
+    if (existing.length !== teamIds.length)
+      throw new RpcError('InvalidParams', '搜索的团队范围无效')
+    scopedTeamIds = teamIds.filter((id) => visible.has(id))
+    if (scopedTeamIds.length === 0) repoPermissionDenied()
   }
-  // 可见集为空 ⇒ 直接返回空页，不调 Meilisearch（也不发 repoId IN []）。
-  const effectiveRepoIds = scopedRepoIds ?? [...visible]
-  if (effectiveRepoIds.length === 0) return { items: [], nextOffset: null }
+  // 可见集为空 ⇒ 直接返回空页，不调 Meilisearch（也不发 teamId IN []）。
+  const effectiveTeamIds = scopedTeamIds ?? [...visible]
+  if (effectiveTeamIds.length === 0) return { items: [], nextOffset: null }
   const nonce = randomBytes(16).toString('hex')
   const highlightStart = `__BEECODEAI_${nonce}_START__`
   const highlightEnd = `__BEECODEAI_${nonce}_END__`
   const result = await ctx.deps.search
     .search({
       query: input.query,
-      repoIds: effectiveRepoIds,
+      teamIds: effectiveTeamIds,
       ...(input.createdAtFrom === undefined
         ? {}
         : { createdAtFrom: input.createdAtFrom, createdAtTo: input.createdAtTo as number }),
@@ -82,19 +80,23 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
           .select({
             id: tasks.id,
             title: tasks.title,
+            teamId: tasks.teamId,
+            teamName: teams.name,
             repoId: tasks.repoId,
             repoName: repos.name,
             status: tasks.status,
             updatedAt: tasks.updatedAt,
           })
           .from(tasks)
+          .innerJoin(teams, eq(teams.id, tasks.teamId))
           .innerJoin(repos, eq(repos.id, tasks.repoId))
           .where(
             and(
               inArray(tasks.id, taskIds),
-              ne(repos.repoType, 'systemTest'),
+              eq(teams.isSystem, false),
+              isNull(teams.deletedAt),
               isNull(repos.deletedAt),
-              inArray(tasks.repoId, effectiveRepoIds),
+              inArray(tasks.teamId, effectiveTeamIds),
             ),
           )
   const taskById = new Map(rows.map((row) => [row.id, row]))

@@ -64,8 +64,16 @@ test('repo member access: member 200, non-member 403, no visibility UI', async (
   expect(adminToken).toBeTruthy()
   const repoName = `${runPrefix} access`
 
+  const team = await expectOk<{ id: number }>(
+    await postRpc(request, 'team/create', { name: `${runPrefix} team` }),
+    'team/create',
+  )
   const created = await expectOk<{ id: number }>(
-    await postRpc(request, 'repo/create', { name: repoName, repoType: 'empty' }),
+    await postRpc(request, 'repo/create', {
+      teamId: team.id,
+      name: repoName,
+      repoType: 'empty',
+    }),
     'repo/create',
   )
   const repoId = created.id
@@ -73,8 +81,8 @@ test('repo member access: member 200, non-member 403, no visibility UI', async (
   const member = await createMember(request, 'member')
   const stranger = await createMember(request, 'stranger')
   await expectOk(
-    await postRpc(request, 'repo/addMember', { repoId, userId: member.user.id }),
-    'repo/addMember',
+    await postRpc(request, 'team/addMember', { teamId: team.id, userId: member.user.id }),
+    'team/addMember',
   )
 
   // 成员可读；非成员 by-id 403、列表不含

@@ -6,7 +6,7 @@ import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import {
-  isRepoOwnerCandidate,
+  isTaskOwnerCandidate,
   type RepoReadActor,
   resolveReferencedRepoIds,
 } from './repo-visibility.js'
@@ -247,14 +247,14 @@ export async function recordTaskEvent(
           change.action === 'assign_agent' || change.action === 'resume_agent',
       )
       if (firstAssigned) {
-        const repoId = Number(task.repoId)
+        const teamId = Number(task.teamId)
         // 负责人按顺序取第一个库候选：用户操作人 → Agent 跨任务继承来源任务负责人
         // → 入组 Agent 的电脑 owner。
         const operatorUserId =
           agentChangeAuthor !== null && agentChangeAuthor.type === 'user'
             ? agentChangeAuthor.id
             : null
-        if (operatorUserId !== null && (await isRepoOwnerCandidate(tx, repoId, operatorUserId))) {
+        if (operatorUserId !== null && (await isTaskOwnerCandidate(tx, teamId, operatorUserId))) {
           updates.ownerUserId = operatorUserId
         } else {
           let inheritedUserId: number | null = null
@@ -268,7 +268,7 @@ export async function recordTaskEvent(
           }
           if (
             inheritedUserId !== null &&
-            (await isRepoOwnerCandidate(tx, repoId, inheritedUserId))
+            (await isTaskOwnerCandidate(tx, teamId, inheritedUserId))
           ) {
             updates.ownerUserId = inheritedUserId
           } else {
@@ -281,7 +281,7 @@ export async function recordTaskEvent(
             const agentOwnerUserId = owner?.ownerUserId == null ? null : Number(owner.ownerUserId)
             if (
               agentOwnerUserId !== null &&
-              (await isRepoOwnerCandidate(tx, repoId, agentOwnerUserId))
+              (await isTaskOwnerCandidate(tx, teamId, agentOwnerUserId))
             )
               updates.ownerUserId = agentOwnerUserId
           }

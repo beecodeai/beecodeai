@@ -16,10 +16,9 @@ import {
   Pin,
   Save,
   Trash2,
-  Users,
 } from 'lucide-react'
 import { type ElementType, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
@@ -49,6 +48,7 @@ import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByRepo } from '@/services/deletion-impact'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { useTeamStore } from '@/services/team-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoSetupField } from './repo-setup-fields'
 import { useRepoOwnedCredentials } from './use-repo-credentials'
@@ -68,7 +68,12 @@ export function RepoForm() {
   const taskById = useTaskStore((state) => state.taskById)
   const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
   const repo = isEdit ? repos.find((r) => r.id === id) : undefined
+  const teams = useTeamStore((state) => state.teams)
+  const fetchTeams = useTeamStore((state) => state.fetchTeams)
+  const [searchParams] = useSearchParams()
+  const requestedTeamId = Number(searchParams.get('team') ?? 0)
 
+  const [teamId, setTeamId] = useState<number>(() => repo?.teamId ?? requestedTeamId ?? 0)
   const [repoType, setRepoType] = useState<RepoType>(() => repo?.repoType ?? 'git')
   const [name, setName] = useState(() => repo?.name ?? '')
   const [description, setDescription] = useState(() => repo?.description ?? '')
@@ -93,6 +98,8 @@ export function RepoForm() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [ownerConflict, setOwnerConflict] = useState<OwnerConflict | null>(null)
+  const [moveConfirmOpen, setMoveConfirmOpen] = useState(false)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
   const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
@@ -153,8 +160,17 @@ export function RepoForm() {
   }, [computers.length, fetchComputers])
 
   useEffect(() => {
+    if (teams.length === 0) void fetchTeams()
+  }, [teams.length, fetchTeams])
+
+  useEffect(() => {
+    if (teamId === 0 && teams.length > 0) setTeamId(requestedTeamId || teams[0]!.id)
+  }, [requestedTeamId, teamId, teams])
+
+  useEffect(() => {
     if (repo && hydratedRepoId.current !== repo.id) {
       hydratedRepoId.current = repo.id
+      setTeamId(repo.teamId)
       setRepoType(repo.repoType)
       setName(repo.name)
       setDescription(repo.description ?? '')
@@ -171,6 +187,7 @@ export function RepoForm() {
     }
   }, [repo])
 
+  const targetTeamName = teams.find((team) => team.id === teamId)?.name ?? '目标团队'
   const normalizedName = name.trim()
   const nameDuplicate = repos.some(
     (item) => item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
@@ -178,10 +195,9 @@ export function RepoForm() {
 
   const isLocalPath = repo?.repoType === 'local_path'
   const isGit = repo?.repoType === 'git'
-  const activeAgentCount = repo?.agents.filter((agent) => agent.status === 'active').length ?? 0
-
   const canSave =
     normalizedName &&
+    teamId > 0 &&
     !nameDuplicate &&
     !saving &&
     (repoType === 'empty' ||
@@ -192,6 +208,7 @@ export function RepoForm() {
     repo === undefined
       ? false
       : name.trim() !== repo.name ||
+        teamId !== repo.teamId ||
         description !== (repo.description ?? '') ||
         (isLocalPath
           ? computerId !== repo.computerId || localPath !== (repo.localPath ?? '')
@@ -254,6 +271,7 @@ export function RepoForm() {
       setSaving(true)
 
       const base = {
+        teamId,
         name: normalizedName,
         repoType,
         description: description.trim() || undefined,
@@ -297,6 +315,7 @@ export function RepoForm() {
   // 又避免冲掉另一个 Tab 未保存的编辑。
   function syncBasicFrom(next: RepoConfig | undefined) {
     if (!next) return
+    setTeamId(next.teamId)
     setName(next.name)
     setDescription(next.description ?? '')
     setGitUrl(next.gitUrl ?? '')
@@ -336,28 +355,57 @@ export function RepoForm() {
       setError('请输入 Git 仓库地址')
       return
     }
+    // 改归属是跨团队迁移：先确认影响，再提交
+    if (teamId !== repo.teamId) {
+      setMoveConfirmOpen(true)
+      return
+    }
+    void commitBasic(false)
+  }
+
+  async function commitBasic(movingTeam: boolean) {
+    if (!repo) return
     setSaving(true)
     setError('')
     // 清空 → null（描述落 NULL，分支回落 main）；首尾空白归一
-    const base = { name: name.trim(), description: description.trim() || null }
-    updateRepo(
-      repo.id,
-      isLocalPath
-        ? { ...base, computerId: computerId as number, localPath: localPath || null }
-        : isGit
-          ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
-          : base,
-    )
-      .then(() => {
-        syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
+    const base = {
+      name: name.trim(),
+      description: description.trim() || null,
+      // 只有改过归属才提交 teamId；未改动时保持「只提交本卡字段」的保存边界
+      ...(movingTeam ? { teamId } : {}),
+    }
+    try {
+      const response = await updateRepo(
+        repo.id,
+        isLocalPath
+          ? { ...base, computerId: computerId as number, localPath: localPath || null }
+          : isGit
+            ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
+            : base,
+      )
+      syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
+      if (movingTeam) {
+        // 归属变化会同时影响源/目标团队的计数
+        void fetchTeams()
+        const parts = [`已迁移到「${targetTeamName}」，含 ${response.movedTaskCount} 个任务`]
+        if (response.activeSessionCount > 0)
+          parts.push(`${response.activeSessionCount} 个运行中对话`)
+        if (response.detachedAgentCount > 0)
+          parts.push(`${response.detachedAgentCount} 位成员的智能体不在新团队`)
+        toast.success(parts.join('；'))
+      } else {
         toast.success('保存成功')
-      })
-      .catch((e) => {
-        setError(errorText(e))
-      })
-      .finally(() => {
-        setSaving(false)
-      })
+      }
+    } catch (e) {
+      const conflict = parseOwnerConflict(e)
+      if (conflict) {
+        setOwnerConflict(conflict)
+        return
+      }
+      setError(errorText(e))
+    } finally {
+      setSaving(false)
+    }
   }
 
   function submitWorkspace() {
@@ -473,6 +521,28 @@ export function RepoForm() {
                 </button>
               </div>
             </FormField>
+
+            <FormField label="归属团队" required>
+              <select
+                value={teamId}
+                onChange={(event) => setTeamId(Number(event.target.value))}
+                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+              >
+                {teams
+                  .filter((team) => team.canGovern)
+                  .map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name}
+                    </option>
+                  ))}
+              </select>
+              {isEdit && teamId !== repo?.teamId ? (
+                <p className="mt-2 text-[12px] text-amber-700">
+                  改归属会把该库全部任务（含已关闭）一起迁移；有开放任务负责人不在目标团队时会被拒绝。
+                </p>
+              ) : null}
+            </FormField>
+            <CardDivider />
 
             <FormField label="名称" required>
               <Input
@@ -795,6 +865,22 @@ export function RepoForm() {
         ) : (
           <>
             <FormCard className="mt-4">
+              <FormField label="归属团队" required>
+                <select
+                  value={teamId}
+                  onChange={(event) => setTeamId(Number(event.target.value))}
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+                >
+                  {teams
+                    .filter((team) => team.canGovern)
+                    .map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name}
+                      </option>
+                    ))}
+                </select>
+              </FormField>
+              <CardDivider />
               <FormField label="名称" required>
                 <Input value={name} onChange={(event) => setName(event.target.value)} />
               </FormField>
@@ -880,10 +966,10 @@ export function RepoForm() {
             <SectionLabel>关联</SectionLabel>
             <FormCard>
               <EntryRow
-                icon={Users}
-                label="成员"
-                value={`${repo.members.length} 位用户 · ${activeAgentCount} 个智能体`}
-                onClick={() => navigate(`/repos/${repo.id}/members`)}
+                icon={Lock}
+                label="归属团队"
+                value={repo.teamName ?? '—'}
+                onClick={() => navigate(`/teams/${repo.teamId}`)}
               />
               <CardDivider />
               <EntryRow
@@ -947,6 +1033,87 @@ export function RepoForm() {
         onClose={() => setShowComputerPicker(false)}
       />
 
+      <Drawer open={moveConfirmOpen} onOpenChange={setMoveConfirmOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>更改归属团队</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              会把「{repo.name}」和它全部任务（含已关闭）迁移到「{targetTeamName}」。
+              目标团队需重新添加智能体；已分配智能体若其负责人不在目标团队将失去访问。
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={saving}
+              onClick={() => {
+                setMoveConfirmOpen(false)
+                void commitBasic(true)
+              }}
+            >
+              {saving ? '迁移中…' : '确认迁移'}
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              disabled={saving}
+              onClick={() => setMoveConfirmOpen(false)}
+            >
+              取消
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
+      <Drawer
+        open={ownerConflict !== null}
+        onOpenChange={(open) => !open && setOwnerConflict(null)}
+      >
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>无法更改归属团队</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="max-h-[50vh] overflow-auto px-4">
+            {(ownerConflict?.tasks ?? []).map((task) => (
+              <div
+                key={task.id}
+                className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0"
+              >
+                <span className="min-w-0 flex-1 text-[14px] text-foreground">{task.title}</span>
+                <span className="shrink-0 text-[12px] text-muted-foreground">
+                  {task.ownerDisplayName}
+                </span>
+              </div>
+            ))}
+            {ownerConflict && ownerConflict.total > ownerConflict.tasks.length ? (
+              <p className="py-2 text-[12px] text-muted-foreground">
+                共 {ownerConflict.total} 个，仅列出前 {ownerConflict.tasks.length} 个
+              </p>
+            ) : null}
+          </div>
+          <DrawerFooter>
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={() => {
+                if (!ownerConflict) return
+                setOwnerConflict(null)
+                navigate(`/teams/${ownerConflict.teamId}/members`)
+              }}
+            >
+              去团队成员页
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setOwnerConflict(null)}>
+              取消
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
       <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
         <DrawerContent>
           <DrawerHeader className="text-left">
@@ -982,6 +1149,45 @@ export function RepoForm() {
       </Drawer>
     </PageLayout>
   )
+}
+
+type OwnerConflictTask = {
+  id: number
+  title: string
+  ownerUserId: number
+  ownerDisplayName: string
+}
+
+type OwnerConflict = { teamId: number; total: number; tasks: OwnerConflictTask[] }
+
+/** 服务端 TaskOwnerNotInTeam 的 details：目标团队 + 不在团队里的开放任务负责人。 */
+function parseOwnerConflict(error: unknown): OwnerConflict | null {
+  if (!isSdkError(error) || error.code !== 'TaskOwnerNotInTeam') return null
+  const data = error.data as
+    | { teamId?: unknown; total?: unknown; tasks?: unknown }
+    | null
+    | undefined
+  if (!data || typeof data.teamId !== 'number' || !Array.isArray(data.tasks)) return null
+  const tasks = data.tasks
+    .filter(
+      (task): task is OwnerConflictTask =>
+        Boolean(task) &&
+        typeof task === 'object' &&
+        typeof (task as OwnerConflictTask).id === 'number' &&
+        typeof (task as OwnerConflictTask).title === 'string' &&
+        typeof (task as OwnerConflictTask).ownerDisplayName === 'string',
+    )
+    .map((task) => ({
+      id: task.id,
+      title: task.title,
+      ownerUserId: Number(task.ownerUserId),
+      ownerDisplayName: task.ownerDisplayName,
+    }))
+  return {
+    teamId: data.teamId,
+    total: typeof data.total === 'number' ? data.total : tasks.length,
+    tasks,
+  }
 }
 
 function DetailTabBar({

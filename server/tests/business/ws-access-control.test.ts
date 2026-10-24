@@ -59,6 +59,10 @@ describe('WS subscription access control', () => {
       [user?.id, tokenHash, now],
     )
     if (!user || !authSession) throw new Error('failed to seed Human session')
+    await target.query(
+      'INSERT INTO "teams" ("ownerUserId","name","createdAt","updatedAt") VALUES ($1,$2,$3,$3)',
+      [user.id, `personal-${user.id}`, now],
+    )
     return { token, userId: user.id, authSessionId: authSession.id }
   }
 
@@ -114,11 +118,11 @@ describe('WS subscription access control', () => {
       ['Agent 2', 'claude'],
     )
     await target.query(
-      'INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$1,$2,$3,$4,1,1)',
+      'INSERT INTO "repos" ("id","name","repoType","gitUrl","teamId","createdAt","updatedAt") VALUES (1,$1,$2,$3,(SELECT "id" FROM "teams" WHERE "ownerUserId"=$4 AND "name" LIKE \'personal-%\' ORDER BY "id" LIMIT 1),1,1)',
       ['Repo 1', 'git', 'git@example.test:repo.git', repoOwner],
     )
     await target.query(
-      'INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt") VALUES (1,1,$1,$2,$3,1,1)',
+      'INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","createdAt","updatedAt") VALUES (1,1,(SELECT "teamId" FROM "repos" WHERE "id"=1),$1,$2,$3,1,1)',
       ['T', '', 'open'],
     )
     await target.query(
@@ -134,8 +138,15 @@ describe('WS subscription access control', () => {
     await seedWorld(endpoint, computerOwner, repoOwner)
   }
 
-  const addMember = (repoId: number, userId: number) =>
-    rpc('repo/addMember', { repoId, userId }, adminToken)
+  const addMember = async (repoId: number, userId: number) => {
+    const repo = await rpc('repo/get', { id: repoId }, adminToken)
+    return rpc('team/addMember', { teamId: repo.body.teamId, userId }, adminToken)
+  }
+
+  const removeMember = async (repoId: number, userId: number) => {
+    const repo = await rpc('repo/get', { id: repoId }, adminToken)
+    return rpc('team/removeMember', { teamId: repo.body.teamId, userId }, adminToken)
+  }
 
   const subscribeSession = (ws: WebSocket, requestId: string) =>
     ws.send(JSON.stringify({ type: 'subscribe', requestId, sessionId: 1, lastSeq: 0 }))
@@ -263,7 +274,7 @@ describe('WS subscription access control', () => {
       got.some((frame) => frame.type === 'subscribe-response' && frame.ok === true),
     )
     const closed = waitClose(ws)
-    const removed = await rpc('repo/removeMember', { repoId: 1, userId: member.userId }, adminToken)
+    const removed = await removeMember(1, member.userId)
     expect(removed.status).toBe(200)
     expect(await closed).toBe(4003)
   })
@@ -281,7 +292,7 @@ describe('WS subscription access control', () => {
       got.some((frame) => frame.type === 'subscribe-task-response' && frame.ok === true),
     )
     const closed = waitClose(ws)
-    const removed = await rpc('repo/removeMember', { repoId: 1, userId: member.userId }, adminToken)
+    const removed = await removeMember(1, member.userId)
     expect(removed.status).toBe(200)
     expect(await closed).toBe(4003)
   })
@@ -330,9 +341,10 @@ describe('WS subscription access control', () => {
       got.some((frame) => frame.type === 'subscribe-response' && frame.ok === true),
     )
     const closed = waitClose(ws)
+    const repoBefore = await rpc('repo/get', { id: 1 }, repoOwner.token)
     const updated = await rpc(
-      'repo/update',
-      { id: 1, ownerUserId: newOwner.userId },
+      'team/update',
+      { id: repoBefore.body.teamId, ownerUserId: newOwner.userId },
       repoOwner.token,
     )
     expect(updated.status).toBe(200)
@@ -355,28 +367,22 @@ describe('WS subscription access control', () => {
     const repoOwner = await seedHuman('repo-owner@example.test', 'Repo Owner', 0x11)
     const deviceOwner = await seedHuman('device-owner@example.test', 'Device Owner', 0x22)
     await setupWorld(deviceOwner.userId, repoOwner.userId)
-    await target.query(
-      'INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (1,$1,$2,1,1)',
-      [repoOwner.userId, 'maintainer'],
-    )
     const ws = await connect(repoOwner.token)
+    const repoBefore = await rpc('repo/get', { id: 1 }, repoOwner.token)
     const removed = await rpc(
-      'repo/removeMember',
-      { repoId: 1, userId: repoOwner.userId },
+      'team/removeMember',
+      { teamId: repoBefore.body.teamId, userId: repoOwner.userId },
       repoOwner.token,
     )
-    expect(removed.status).toBe(200)
+    expect(removed.status).toBe(400)
+    expect(removed.body.code).toBe('InvalidParams')
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(ws.readyState).toBe(WebSocket.OPEN)
-    const member = await target.one(
-      'SELECT "id" FROM "repoMembers" WHERE "repoId"=1 AND "userId"=$1',
-      [repoOwner.userId],
+    const team = await target.one<{ ownerUserId: number }>(
+      'SELECT "ownerUserId" FROM "teams" WHERE "id"=$1',
+      [repoBefore.body.teamId],
     )
-    expect(member).toBeUndefined()
-    const repo = await target.one<{ ownerUserId: number }>(
-      'SELECT "ownerUserId" FROM "repos" WHERE "id"=1',
-    )
-    expect(Number(repo?.ownerUserId)).toBe(repoOwner.userId)
+    expect(Number(team?.ownerUserId)).toBe(repoOwner.userId)
     ws.close()
   })
 
@@ -406,11 +412,7 @@ describe('WS subscription access control', () => {
       firstFrames.some((frame) => frame.type === 'subscribe-response' && frame.ok === true),
     )
     const closed = waitClose(first)
-    const removed = await rpc(
-      'repo/removeMember',
-      { repoId: 1, userId: deviceOwner.userId },
-      adminToken,
-    )
+    const removed = await removeMember(1, deviceOwner.userId)
     expect(removed.status).toBe(200)
     expect(await closed).toBe(4003)
     const second = await connect(deviceOwner.token)
@@ -464,7 +466,7 @@ describe('WS subscription access control', () => {
     subscribeSession(ws, 'race')
     await reached
     const closed = waitClose(ws)
-    const removed = await rpc('repo/removeMember', { repoId: 1, userId: member.userId }, adminToken)
+    const removed = await removeMember(1, member.userId)
     expect(removed.status).toBe(200)
     release()
     expect(await closed).toBe(4003)
@@ -503,7 +505,7 @@ describe('WS subscription access control', () => {
     subscribeTask(ws, 'race')
     await reached
     const closed = waitClose(ws)
-    const removed = await rpc('repo/removeMember', { repoId: 1, userId: member.userId }, adminToken)
+    const removed = await removeMember(1, member.userId)
     expect(removed.status).toBe(200)
     release()
     expect(await closed).toBe(4003)
@@ -524,9 +526,12 @@ describe('WS subscription access control', () => {
     await waitFor(() => got.some((frame) => frame.requestId === 'first' && frame.ok === true))
     // Simulate an uncovered revocation path (residual: task/update): delete the member row
     // without publish or close, then re-subscribe. The stale listener must be torn down.
-    await target.query('DELETE FROM "repoMembers" WHERE "repoId"=1 AND "userId"=$1', [
-      member.userId,
-    ])
+    await target.query(
+      'DELETE FROM "teamMembers" WHERE "teamId"=(SELECT "teamId" FROM "repos" WHERE "id"=1) AND "userId"=$1',
+      [member.userId],
+    )
+    // 直接删行是 out-of-band 撤销；可见集缓存 TTL 1s，等它失效后再复订阅。
+    await new Promise((resolve) => setTimeout(resolve, 1100))
     subscribeTask(ws, 'second')
     await waitFor(() => got.some((frame) => frame.requestId === 'second'))
     expect(got.find((frame) => frame.requestId === 'second')).toMatchObject({

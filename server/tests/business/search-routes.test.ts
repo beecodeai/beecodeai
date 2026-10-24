@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { agents, computers, repos, sessions, tasks } from '../../src/db/schema.js'
+import { agents, computers, repos, sessions, tasks, teams } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -100,21 +100,27 @@ beforeEach(async () => {
       name: 'Visible repo',
       repoType: 'git',
       gitUrl: 'https://example.test/visible.git',
-      ownerUserId: humanUserId,
+      teamId: 1,
       createdAt: 1,
       updatedAt: 1,
     },
     {
       id: 2,
       name: 'Hidden repo',
-      repoType: 'systemTest',
+      repoType: 'git',
+      gitUrl: 'https://example.test/hidden.git',
+      teamId: 100,
       createdAt: 1,
       updatedAt: 1,
     },
   ])
+  await target.database.orm
+    .insert(teams)
+    .values({ id: 100, ownerUserId: 999, name: 'hidden-team', createdAt: 1, updatedAt: 1 })
   await target.database.orm.insert(tasks).values({
     id: 1,
     repoId: 1,
+    teamId: 1,
     title: 'Current Task title',
     status: 'open',
     createdAt: 1,
@@ -163,7 +169,7 @@ describe('task/search', () => {
   it('hydrates current Task facts, keeps formatted stale text, and returns the next offset', async () => {
     const result = await rpc('task/search', {
       query: '  中文  ',
-      repoIds: [1, 1],
+      teamIds: [1, 1],
       offset: 10,
       createdAtFrom: 100,
       createdAtTo: 200,
@@ -172,7 +178,7 @@ describe('task/search', () => {
     expect(result.response.status).toBe(200)
     expect(searched).toMatchObject({
       query: '中文',
-      repoIds: [1],
+      teamIds: [1],
       offset: 10,
       createdAtFrom: 100,
       createdAtTo: 200,
@@ -185,6 +191,8 @@ describe('task/search', () => {
             title: 'Current Task title',
             repoId: 1,
             repoName: 'Visible repo',
+            teamId: 1,
+            teamName: 'test-default',
             status: 'open',
             updatedAt: 20,
           },
@@ -201,8 +209,8 @@ describe('task/search', () => {
     })
   })
 
-  it('rejects a hidden Repo rather than passing a raw filter to Meilisearch', async () => {
-    const result = await rpc('task/search', { query: '中文', repoIds: [2] })
+  it('rejects a hidden Team rather than passing a raw filter to Meilisearch', async () => {
+    const result = await rpc('task/search', { query: '中文', teamIds: [999] })
 
     expect(result.response.status).toBe(400)
     expect(result.body.code).toBe('InvalidParams')

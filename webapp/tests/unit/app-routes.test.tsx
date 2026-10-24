@@ -35,17 +35,17 @@ vi.mock('@/pages/memories/list', () => ({
 vi.mock('@/pages/memories/detail', () => ({
   MemoryDetailPage: () => <h1>Memory detail route</h1>,
 }))
-vi.mock('@/pages/repos/members', () => ({
-  RepoMembers: () => <h1>Repo members route</h1>,
+vi.mock('@/pages/teams/list', () => ({
+  TeamsList: () => <h1>Team list route</h1>,
 }))
-vi.mock('@/pages/collections/list', () => ({
-  CollectionsList: () => <h1>Collection list route</h1>,
+vi.mock('@/pages/teams/form', () => ({
+  TeamForm: () => <h1>Team form route</h1>,
 }))
-vi.mock('@/pages/collections/create', () => ({
-  CollectionCreate: () => <h1>Collection create route</h1>,
+vi.mock('@/pages/teams/detail', () => ({
+  TeamDetail: () => <h1>Team detail route</h1>,
 }))
-vi.mock('@/pages/collections/detail', () => ({
-  CollectionDetail: () => <h1>Collection detail route</h1>,
+vi.mock('@/pages/teams/members', () => ({
+  TeamMembers: () => <h1>Team members route</h1>,
 }))
 vi.mock('@/pages/admin', () => ({ AdminPage: () => <h1>Admin route</h1> }))
 vi.mock('@/pages/account-detail', () => ({
@@ -108,10 +108,11 @@ describe('central product route reachability', () => {
     ['/users/7/memories', 'User memories route'],
     ['/memories/9', 'Memory detail route'],
     ['/repos/7/memories', 'Repo Memory route'],
-    ['/repos/7/members', 'Repo members route'],
-    ['/collections', 'Collection list route'],
-    ['/collections/create', 'Collection create route'],
-    ['/collections/2', 'Collection detail route'],
+    ['/teams', 'Team list route'],
+    ['/teams/create', 'Team form route'],
+    ['/teams/2', 'Team detail route'],
+    ['/teams/2/edit', 'Team form route'],
+    ['/teams/2/members', 'Team members route'],
     ['/diagnostics', 'Diagnostic log route'],
     ['/usage', 'Performance route'],
     ['/performance', 'Performance route'],

@@ -57,7 +57,7 @@ beforeEach(async () => {
   target = await openTestDatabase('agent_self_test_http')
   db = target.database
   commentStatus = 0
-  ownerToken = await seedHumanSession(db, 'self-test-owner')
+  ownerToken = await seedHumanSession(db, 'self-test-owner', { isSuperAdmin: true })
   const owner = await target.one<{ id: number }>(
     'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" DESC LIMIT 1',
     ['self-test-owner-%'],

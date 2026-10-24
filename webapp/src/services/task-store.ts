@@ -17,11 +17,6 @@ import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import { executeCentralMutation } from '@/services/central-mutation.js'
 import {
-  DEFAULT_COLLECTION_ID,
-  MINE_COLLECTION_ID,
-  useCollectionStore,
-} from '@/services/collection-store.js'
-import {
   applyPullRequestState,
   collectPullRequestProjections,
   pullRequestProjectionKey,
@@ -38,6 +33,7 @@ import {
   type TaskActions,
   type TaskState,
 } from '@/services/task-store-types.js'
+import { DEFAULT_TEAM_ID, MINE_TEAM_ID } from '@/services/team-store.js'
 
 // ---------------------------------------------------------------------------
 // Store 实现
@@ -51,24 +47,22 @@ function sortTaskIds(ids: number[], taskById: Record<string, TaskConfig>): numbe
   })
 }
 
-function matchesClosedQuery(task: TaskConfig, repoIds: number[] | null): boolean {
-  return repoIds === null || repoIds.includes(task.repoId)
+function matchesClosedQuery(task: TaskConfig, teamId: number | null): boolean {
+  return teamId === null || task.teamId === teamId
 }
 
-/** 当前清单对应的 closed 查询范围；null = 全部可见 repo（默认清单/我的任务/空 repoIds 清单）。 */
-function closedScopeRepoIds(collectionId: number): number[] | null {
-  if (collectionId === DEFAULT_COLLECTION_ID) return null
-  const collection = useCollectionStore.getState().collections.find((c) => c.id === collectionId)
-  if (!collection || collection.repoIds.length === 0) return null
-  return [...new Set(collection.repoIds)].sort((left, right) => left - right)
+/** 当前团队对应的 closed 查询范围；null = 全部可见团队（全部任务/我的）。 */
+function closedScopeTeamId(teamId: number): number | null {
+  if (teamId === DEFAULT_TEAM_ID || teamId === MINE_TEAM_ID) return null
+  return teamId
 }
 
 /**
- * closed 是服务端分页懒加载，客户端无法可靠筛选「我的」；「我的任务」清单的 closed
+ * closed 是服务端分页懒加载，客户端无法可靠筛选「我的」；「我的」chip 的 closed
  * 查询继续带服务端 filter:'mine'。open 列表已全量加载，不需要该参数。
  */
-function closedScopeFilter(collectionId: number): 'mine' | null {
-  return collectionId === MINE_COLLECTION_ID ? 'mine' : null
+function closedScopeFilter(teamId: number): 'mine' | null {
+  return teamId === MINE_TEAM_ID ? 'mine' : null
 }
 
 function mergeTaskState(
@@ -90,8 +84,7 @@ function mergeTaskState(
     openTaskIds = state.openTaskIds.filter((id) => id !== config.id)
     // closed 尚未按当前清单加载时，无法判断该任务是否落在当前清单范围；只从 open 索引移除，
     // 等展开「已关闭」时由 loadClosedTasks 统一纳入，避免把别的 repo 混进当前清单。
-    const shouldBeClosed =
-      state.closedLoaded && matchesClosedQuery(config, state.closedQueryRepoIds)
+    const shouldBeClosed = state.closedLoaded && matchesClosedQuery(config, state.closedQueryTeamId)
     closedPageIds = shouldBeClosed
       ? sortTaskIds([...state.closedPageIds, config.id], taskById)
       : state.closedPageIds.filter((id) => id !== config.id)
@@ -141,9 +134,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   closedPageCursor: null,
   closedHasMore: false,
   closedTotal: 0,
-  closedQueryRepoIds: null,
   closedQueryFilter: null,
-  closedQueryCollectionId: null,
+  closedQueryTeamId: null,
   closedGeneration: 0,
   closedLoaded: false,
   closedLoading: false,
@@ -217,17 +209,17 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     }
   },
 
-  loadClosedTasks: async ({ collectionId }) => {
+  loadClosedTasks: async ({ teamId }) => {
     const client = getClient()
     if (!client) return
-    const repoIds = closedScopeRepoIds(collectionId)
-    const filter = closedScopeFilter(collectionId)
+    const scopeTeamId = closedScopeTeamId(teamId)
+    const filter = closedScopeFilter(teamId)
     const generation = get().closedGeneration
     set({ closedLoading: true, closedError: null })
     try {
       const page = await client.task.listPage({
         status: 'closed',
-        ...(repoIds ? { repoIds } : {}),
+        ...(scopeTeamId !== null ? { teamId: scopeTeamId } : {}),
         ...(filter ? { filter } : {}),
       })
       // 在途期间切换了清单（resetClosedTasks 递增代次）→ 丢弃旧清单的响应。
@@ -254,9 +246,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           closedPageCursor: page.nextCursor,
           closedHasMore: page.hasMore,
           closedTotal: page.total,
-          closedQueryRepoIds: repoIds,
+          closedQueryTeamId: scopeTeamId,
           closedQueryFilter: filter,
-          closedQueryCollectionId: collectionId,
           closedLoaded: true,
           closedLoading: false,
         }
@@ -274,9 +265,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       closedPageCursor: null,
       closedHasMore: false,
       closedTotal: 0,
-      closedQueryRepoIds: null,
+      closedQueryTeamId: null,
       closedQueryFilter: null,
-      closedQueryCollectionId: null,
       closedGeneration: state.closedGeneration + 1,
       closedLoaded: false,
       closedLoading: false,
@@ -293,14 +283,14 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     const cursor = get().closedPageCursor
     if (!client || !cursor || !get().closedHasMore) return
-    const repoIds = get().closedQueryRepoIds
+    const teamId = get().closedQueryTeamId
     const filter = get().closedQueryFilter
     const generation = get().closedGeneration
     set({ closedLoading: true, closedError: null })
     try {
       const page = await client.task.listPage({
         status: 'closed',
-        ...(repoIds ? { repoIds } : {}),
+        ...(teamId !== null ? { teamId } : {}),
         ...(filter ? { filter } : {}),
         cursor,
       })

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { repoMembers, repos, taskEvents, tasks, users } from '../../src/db/schema.js'
+import { repos, taskEvents, tasks, teamMembers, teams, users } from '../../src/db/schema.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 import {
   getMemoryEntry,
@@ -38,29 +38,30 @@ async function seed() {
       updatedAt: 1,
     })),
   )
+  await db
+    .insert(teams)
+    .values({ id: 2, ownerUserId: 1, name: 'team-two', createdAt: 1, updatedAt: 1 })
   await db.insert(repos).values([
     {
       id: 29,
-      ownerUserId: 1,
+      teamId: 1,
       name: 'repo-a',
       repoType: 'empty',
-      agentIds: [],
       createdAt: 1,
       updatedAt: 1,
     },
     {
       id: 30,
-      ownerUserId: 1,
+      teamId: 2,
       name: 'repo-b',
       repoType: 'empty',
-      agentIds: [],
       createdAt: 1,
       updatedAt: 1,
     },
   ])
   await db
-    .insert(repoMembers)
-    .values({ id: 1, repoId: 29, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
+    .insert(teamMembers)
+    .values({ id: 1, teamId: 1, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
   await db.insert(tasks).values([
     {
       id: 100,

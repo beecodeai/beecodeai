@@ -59,8 +59,8 @@ async function fixture() {
     INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,1,true,1,1),(2,2,true,1,1),(3,2,false,1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
     INSERT INTO "agents" ("id","computerId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,'Agent','Desc',1,'claude','','anthropic.messages',NULL,1,1);
-    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}',2,1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,2,1,1);
-    INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (1,1,'member',1,1);
+    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}',1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1);
+    INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES (1,1,'member',1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,'Task','Description','open','[1]'::jsonb,'[]'::jsonb,NULL,NULL,3,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[1]'::jsonb,'[2]'::jsonb,false,NULL),(2,1,'Other','','open','[]'::jsonb,'[]'::jsonb,NULL,NULL,2,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES (1,1,'comment',NULL,'user',NULL,1,'one'),(2,2,'comment',NULL,'user',NULL,2,'SECRET OTHER'),(3,1,'comment',NULL,'user',NULL,3,'two');
@@ -304,14 +304,16 @@ describe('daemon ingress', () => {
   it('keeps a referenced repo after the subject loses membership', async () => {
     await fixture()
     await target.client.query(
-      `INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (2,1,'member',1,1)`,
+      `INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=2),1,'member',1,1) ON CONFLICT DO NOTHING`,
     )
     await target.client.query('UPDATE "tasks" SET "ownerUserId" = 1 WHERE "id" = 1')
     clearRepoVisibilityCache()
     const before = await rpc('daemon/executionContext/get', { sessionId: 1 })
     expect(before.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
 
-    await target.client.query('DELETE FROM "repoMembers" WHERE "repoId" = 2 AND "userId" = 1')
+    await target.client.query(
+      'DELETE FROM "teamMembers" WHERE "teamId" = (SELECT "teamId" FROM "repos" WHERE "id"=2) AND "userId" = 1',
+    )
     clearRepoVisibilityCache()
     const after = await rpc('daemon/executionContext/get', { sessionId: 1 })
     expect(after.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
@@ -514,7 +516,13 @@ describe('daemon ingress', () => {
 
   it('denies the 5 daemon data RPCs after the owner is removed from the repo, keeping control channel', async () => {
     await fixture()
-    await target.client.query(`DELETE FROM "repoMembers" WHERE "repoId"=1 AND "userId"=1`)
+    await target.client.query(
+      `UPDATE "teams" SET "ownerUserId"=2 WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=1)`,
+    )
+    await target.client.query(
+      `DELETE FROM "teamMembers" WHERE "teamId" = (SELECT "teamId" FROM "repos" WHERE "id"=1) AND "userId"=1`,
+    )
+    clearRepoVisibilityCache()
     for (const [method, body] of DATA_RPCS) {
       const result = await rpc(method, body)
       expect(result.response.status, method).toBe(403)
@@ -533,7 +541,7 @@ describe('daemon ingress', () => {
   it('allows daemon data RPCs for a systemTest session with no owner/member', async () => {
     await fixture()
     await target.client.query(`
-      INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","ownerUserId","createdAt","updatedAt") VALUES (3,'System','systemTest',NULL,NULL,NULL,NULL,'Sys',NULL,false,NULL,NULL,NULL,1,1);
+      INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (2,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING; INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","teamId","createdAt","updatedAt") VALUES (3,'System','systemTest',NULL,NULL,NULL,NULL,'Sys',NULL,false,NULL,NULL,2,1,1);
       INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (3,3,'Self','','open','[1]'::jsonb,'[]'::jsonb,1,1,0,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'developing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
       INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (2,3,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     `)

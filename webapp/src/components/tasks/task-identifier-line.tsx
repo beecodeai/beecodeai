@@ -43,6 +43,7 @@ export function TaskIdentifierLine({
       </span>
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="min-w-0 truncate text-[13px] text-slate-500">
+          {task.teamName ? `${task.teamName} · ` : ''}
           {formatTaskReference(task.id, repoName)}
         </span>
         <button

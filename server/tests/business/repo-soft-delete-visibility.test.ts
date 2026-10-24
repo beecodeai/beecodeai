@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
-import { computers, repos, sessions, tasks } from '../../src/db/schema.js'
+import { computers, repos, sessions, tasks, teams } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { canUseRepo, clearRepoVisibilityCache } from '../../src/repo-visibility.js'
@@ -74,10 +75,18 @@ beforeEach(async () => {
     { id: 1, ownerUserId: A.id, name: 'A device', createdAt: 1, updatedAt: 1 },
     { id: 2, ownerUserId: D.id, name: 'D device', createdAt: 1, updatedAt: 1 },
   ])
+  await db.orm.execute(sql`UPDATE "teams" SET "ownerUserId"=${A.id} WHERE "id"=1`)
+  await db.orm.insert(teams).values({
+    id: 100,
+    ownerUserId: A.id,
+    name: 'soft-delete-team-2',
+    createdAt: 1,
+    updatedAt: 1,
+  })
   await db.orm.insert(repos).values([
     {
       id: 1,
-      ownerUserId: A.id,
+      teamId: 1,
       name: 'Repo one',
       repoType: 'git',
       gitUrl: 'git@example/one.git',
@@ -86,7 +95,7 @@ beforeEach(async () => {
     },
     {
       id: 2,
-      ownerUserId: A.id,
+      teamId: 100,
       name: 'Repo two',
       repoType: 'git',
       gitUrl: 'git@example/two.git',
@@ -95,8 +104,8 @@ beforeEach(async () => {
     },
   ])
   await db.orm.insert(tasks).values([
-    { id: 1, repoId: 1, title: 'Task 1', status: 'open', createdAt: 1, updatedAt: 1 },
-    { id: 2, repoId: 2, title: 'Task 2', status: 'open', createdAt: 1, updatedAt: 1 },
+    { id: 1, repoId: 1, teamId: 1, title: 'Task 1', status: 'open', createdAt: 1, updatedAt: 1 },
+    { id: 2, repoId: 2, teamId: 100, title: 'Task 2', status: 'open', createdAt: 1, updatedAt: 1 },
   ])
   await db.orm.insert(sessions).values([
     {
@@ -129,7 +138,7 @@ beforeEach(async () => {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
   base = `http://127.0.0.1:${address.port}`
-  await rpc('repo/addMember', { repoId: 1, userId: B.id }, A.token)
+  await rpc('team/addMember', { teamId: 1, userId: B.id }, A.token)
   clearRepoVisibilityCache()
 })
 
@@ -176,11 +185,11 @@ describe('repo soft delete = physical delete (read entries)', () => {
     }
   })
 
-  it('已删库：canUseRepo false、task/close 403、task/update 404', async () => {
+  it('已删库：canUseRepo false、task/close 404、task/update 404', async () => {
     await rpc('repo/delete', { id: 1 }, A.token)
     clearRepoVisibilityCache()
     expect(await canUseRepo(db.orm, { userId: A.id, isSuperAdmin: false }, 1)).toBe(false)
-    expect((await rpc('task/close', { id: 1 }, A.token)).response.status).toBe(403)
+    expect((await rpc('task/close', { id: 1 }, A.token)).response.status).toBe(404)
     expect((await rpc('task/update', { id: 1, repoId: 2 }, A.token)).response.status).toBe(404)
     expect(
       (await rpc('task/setParent', { id: 1, parentTaskId: null }, A.token)).response.status,

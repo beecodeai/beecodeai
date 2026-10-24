@@ -1,4 +1,4 @@
-import { Check, Search, X } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { type DateRange, DayPicker } from 'react-day-picker'
 import { zhCN } from 'react-day-picker/locale'
@@ -11,31 +11,22 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
-import { repoMatchesQuery, repoSourceLabel } from '@/lib/repo-source'
 import {
   ALL_TIME_FILTER,
   customTimeFilter,
   presetTimeFilter,
   type SearchTimeFilter,
 } from '@/lib/search-time-filter'
-import type { CollectionConfig } from '@/services/collection-store'
-import type { RepoConfig } from '@/services/repo-store'
+import type { TeamConfig } from '@/services/team-store'
 
 interface SearchScopeDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  collections: CollectionConfig[]
-  repos: RepoConfig[]
-  repoIds: number[]
+  teams: TeamConfig[]
+  teamIds: number[]
   scopeLabel: string
   timeFilter: SearchTimeFilter
-  onApply: (repoIds: number[], scopeLabel: string, timeFilter: SearchTimeFilter) => void
-}
-
-type ScopeMode = 'collection' | 'repositories'
-
-function collectionRepoIds(collection: CollectionConfig, allRepoIds: number[]): number[] {
-  return collection.repoIds.length === 0 ? allRepoIds : collection.repoIds
+  onApply: (teamIds: number[], scopeLabel: string, timeFilter: SearchTimeFilter) => void
 }
 
 function sameIds(first: number[], second: number[]): boolean {
@@ -47,46 +38,29 @@ function sameIds(first: number[], second: number[]): boolean {
 export function SearchScopeDrawer({
   open,
   onOpenChange,
-  collections,
-  repos,
-  repoIds,
-  scopeLabel,
+  teams,
+  teamIds,
   timeFilter,
   onApply,
 }: SearchScopeDrawerProps) {
-  const allRepoIds = useMemo(() => repos.map((repo) => repo.id), [repos])
-  const [scopeMode, setScopeMode] = useState<ScopeMode>('collection')
-  const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null)
-  const [selectedRepoIds, setSelectedRepoIds] = useState<number[]>(repoIds)
+  const [selectedTeamIds, setSelectedTeamIds] = useState<number[]>(teamIds)
   const [draftTimeKind, setDraftTimeKind] = useState<SearchTimeFilter['kind']>('all')
   const [customRange, setCustomRange] = useState<DateRange | undefined>()
-  const [query, setQuery] = useState('')
 
   useEffect(() => {
     if (!open) return
-    const collection = collections.find(
-      (item) => item.name === scopeLabel && sameIds(collectionRepoIds(item, allRepoIds), repoIds),
-    )
-    setScopeMode(collection ? 'collection' : 'repositories')
-    setSelectedCollectionId(collection?.id ?? null)
-    setSelectedRepoIds(repoIds)
+    setSelectedTeamIds(teamIds)
     setDraftTimeKind(timeFilter.kind)
-    setQuery('')
     setCustomRange(
       timeFilter.kind === 'custom'
         ? { from: new Date(timeFilter.createdAtFrom), to: new Date(timeFilter.createdAtTo) }
         : undefined,
     )
-  }, [allRepoIds, collections, open, repoIds, scopeLabel, timeFilter])
+  }, [open, teamIds, timeFilter])
 
-  function chooseCollection(collection: CollectionConfig) {
-    setSelectedCollectionId(collection.id)
-    setSelectedRepoIds(collectionRepoIds(collection, allRepoIds))
-  }
-
-  function toggleRepo(repoId: number) {
-    setSelectedRepoIds((current) =>
-      current.includes(repoId) ? current.filter((id) => id !== repoId) : [...current, repoId],
+  function toggleTeam(teamId: number) {
+    setSelectedTeamIds((current) =>
+      current.includes(teamId) ? current.filter((id) => id !== teamId) : [...current, teamId],
     )
   }
 
@@ -103,12 +77,17 @@ export function SearchScopeDrawer({
   }
 
   function apply() {
-    if (selectedRepoIds.length === 0) return
-    const collection = collections.find((item) => item.id === selectedCollectionId)
-    const label =
-      scopeMode === 'collection' && collection
-        ? collection.name
-        : `${selectedRepoIds.length} 个代码库`
+    if (selectedTeamIds.length === 0) return
+    const allSelected = sameIds(
+      selectedTeamIds,
+      teams.map((team) => team.id),
+    )
+    const single = teams.find((team) => team.id === selectedTeamIds[0])
+    const label = allSelected
+      ? '全部任务'
+      : selectedTeamIds.length === 1 && single
+        ? single.name
+        : `${selectedTeamIds.length} 个团队`
     let appliedTime = ALL_TIME_FILTER
     if (draftTimeKind === 'last7' || draftTimeKind === 'last30')
       appliedTime = presetTimeFilter(draftTimeKind)
@@ -116,111 +95,41 @@ export function SearchScopeDrawer({
       if (!customRange?.from || !customRange.to) return
       appliedTime = customTimeFilter(customRange.from, customRange.to)
     }
-    onApply(selectedRepoIds, label, appliedTime)
+    onApply(selectedTeamIds, label, appliedTime)
     onOpenChange(false)
   }
 
   const customIncomplete = draftTimeKind === 'custom' && (!customRange?.from || !customRange.to)
-
-  // 按代码库：全量 + 搜索；已选排在列表顶部
-  const visibleRepos = useMemo(() => {
-    const matched = repos.filter((repo) => repoMatchesQuery(repo, query))
-    const selected = new Set(selectedRepoIds)
-    const selectedItems = matched.filter((repo) => selected.has(repo.id))
-    const rest = matched.filter((repo) => !selected.has(repo.id))
-    return [...selectedItems, ...rest]
-  }, [repos, query, selectedRepoIds])
+  const selectedLabel = useMemo(() => {
+    if (selectedTeamIds.length === teams.length) return '全部团队'
+    return `已选 ${selectedTeamIds.length} 个团队`
+  }, [selectedTeamIds, teams.length])
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="pb-3 text-left">
           <DrawerTitle>筛选搜索</DrawerTitle>
-          <DrawerDescription className="sr-only">选择搜索范围和内容时间</DrawerDescription>
+          <DrawerDescription className="sr-only">选择搜索团队和内容时间</DrawerDescription>
         </DrawerHeader>
 
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-2">
           <section>
-            <h3 className="mb-2 text-sm font-medium text-muted-foreground">搜索范围</h3>
-            <div className="mb-3 grid grid-cols-2 rounded-lg bg-muted p-1">
-              {(['collection', 'repositories'] as const).map((mode) => (
-                <button
-                  type="button"
-                  key={mode}
-                  aria-pressed={scopeMode === mode}
-                  onClick={() => setScopeMode(mode)}
-                  className={`rounded-md py-2 text-sm font-medium ${
-                    scopeMode === mode
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground'
-                  }`}
-                >
-                  {mode === 'collection' ? '按清单' : '按代码库'}
-                </button>
-              ))}
-            </div>
-
-            {scopeMode === 'repositories' && (
-              <div className="relative mb-2">
-                <Search
-                  size={16}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索代码库"
-                  aria-label="搜索代码库"
-                  className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-9 text-[15px] outline-none focus:border-primary"
-                />
-                {query !== '' && (
-                  <button
-                    type="button"
-                    aria-label="清空搜索"
-                    onClick={() => setQuery('')}
-                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-muted"
-                  >
-                    <X size={15} />
-                  </button>
-                )}
-              </div>
-            )}
-
+            <h3 className="mb-2 text-sm font-medium text-muted-foreground">
+              搜索范围 · {selectedLabel}
+            </h3>
             <div className="max-h-[38vh] overflow-y-auto rounded-xl border border-border">
-              {scopeMode === 'collection' ? (
-                collections.map((collection, index) => {
-                  const selected = selectedCollectionId === collection.id
-                  return (
-                    <button
-                      type="button"
-                      key={collection.id}
-                      aria-pressed={selected}
-                      onClick={() => chooseCollection(collection)}
-                      className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
-                        index === 0 ? '' : 'border-t border-border'
-                      }`}
-                    >
-                      <span className="min-w-0 flex-1 text-scroll text-[15px]">
-                        {collection.name}
-                      </span>
-                      {selected && <Check size={18} className="shrink-0 text-primary" />}
-                    </button>
-                  )
-                })
-              ) : visibleRepos.length === 0 ? (
-                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-                  没有找到匹配的代码库
-                </p>
+              {teams.length === 0 ? (
+                <p className="px-3 py-8 text-center text-sm text-muted-foreground">还没有团队</p>
               ) : (
-                visibleRepos.map((repo, index) => {
-                  const selected = selectedRepoIds.includes(repo.id)
+                teams.map((team, index) => {
+                  const selected = selectedTeamIds.includes(team.id)
                   return (
                     <button
                       type="button"
-                      key={repo.id}
+                      key={team.id}
                       aria-pressed={selected}
-                      onClick={() => toggleRepo(repo.id)}
+                      onClick={() => toggleTeam(team.id)}
                       className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
                         index === 0 ? '' : 'border-t border-border'
                       }`}
@@ -234,9 +143,9 @@ export function SearchScopeDrawer({
                         {selected && <Check size={14} className="stroke-[3]" />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-scroll text-[15px]">{repo.name}</span>
+                        <span className="block text-scroll text-[15px]">{team.name}</span>
                         <span className="block truncate text-[13px] text-muted-foreground">
-                          {repoSourceLabel(repo)}
+                          {team.repoCount} 个代码库 · {team.openTaskCount} 个进行中
                         </span>
                       </span>
                     </button>
@@ -295,13 +204,13 @@ export function SearchScopeDrawer({
         </div>
 
         <DrawerFooter>
-          {selectedRepoIds.length === 0 && (
-            <p className="text-center text-sm text-destructive">至少选择一个代码库</p>
+          {selectedTeamIds.length === 0 && (
+            <p className="text-center text-sm text-destructive">至少选择一个团队</p>
           )}
           <Button
             size="lg"
             onClick={apply}
-            disabled={selectedRepoIds.length === 0 || customIncomplete}
+            disabled={selectedTeamIds.length === 0 || customIncomplete}
           >
             应用筛选
           </Button>

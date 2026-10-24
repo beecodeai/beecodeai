@@ -115,17 +115,21 @@ test('parseLocalAcceptanceReady and driver arguments consume the runner marker',
 test('visible navigation matrix covers every parent route through semantic controls', () => {
   const routes = buildVisibleNavigationMatrix({
     computerId: 'computer-1',
+    computerName: 'Local runtime test computer',
     taskId: 'task-1',
     agentId: 'agent-1',
-    collectionId: 41,
+    teamId: 41,
     providerId: 'provider-1',
+    providerName: 'Provider One',
+    agentName: 'Agent One',
   })
   assert.deepEqual(
     Object.fromEntries(Object.entries(routes).map(([key, step]) => [key, step.to])),
     {
       computerDetail: '/computers/computer-1',
       computerList: '/computers',
-      homeFromComputers: '/home',
+      computerResources: '/resources/computer-1',
+      homeFromComputers: '/home?tab=profile',
       taskDetail: '/home/tasks/task-1',
       taskList: '/home',
       profileTab: '/home?tab=profile',
@@ -134,10 +138,9 @@ test('visible navigation matrix covers every parent route through semantic contr
       agentDetail: '/agents/agent-1',
       agentBack: '/agents',
       agentsBack: '/home?tab=profile',
-      collectionList: '/collections',
-      collectionDetail: '/collections/41',
-      collectionBack: '/collections',
-      collectionsBack: '/home?tab=profile',
+      teamList: '/teams',
+      teamBack: '/teams',
+      teamsBack: '/home?tab=profile',
       modelList: '/models',
       providerEdit: '/models/provider-1/edit',
       providerBack: '/models',
@@ -161,8 +164,8 @@ test('real-device journey captures Setup input before connection and proves heal
   const fill = source.indexOf("locator('#server-url').fill(serverUrl)")
   const setupScreenshot = source.indexOf("capture('01-setup-health.png')", fill)
   const connect = source.indexOf("getByRole('button', { name: '连接', exact: true }).click()", fill)
-  const businessVisible = source.indexOf("getByText('Local acceptance computer').waitFor", connect)
-  const online = source.indexOf("getByText('在线', { exact: true }).waitFor", connect)
+  const businessVisible = source.indexOf("'Local runtime test computer'", connect)
+  const online = source.indexOf("'运行正常'", connect)
   const webSocketOpen = source.indexOf('evidence.summary().wsOpened > 0', connect)
   assert.ok(
     fill > 0 &&
@@ -269,8 +272,8 @@ test('createFixture builds isolated business data and preserves attachment bytes
         'computer/list': {
           items: [{ id: 'computer-1', name: 'Local acceptance computer' }],
         },
+        'team/create': { id: 41 },
         'repo/create': { id: 'st9-realdevice' },
-        'collection/create': { id: 41 },
         'task/create': { id: 'task-1' },
         'modelProvider/create': { id: 'st9-provider' },
         'agent/create': { id: 'st9-agent' },
@@ -290,11 +293,14 @@ test('createFixture builds isolated business data and preserves attachment bytes
   })
   assert.deepEqual(result, {
     computerId: 'computer-1',
+    computerName: 'Local acceptance computer',
     repoId: 'st9-realdevice',
-    collectionId: 41,
+    teamId: 41,
     taskId: 'task-1',
     providerId: 'st9-provider',
+    providerName: 'ST-9 scripted provider',
     agentId: 'st9-agent',
+    agentName: 'ST-9 self-test Agent',
     attachmentRef: 'mention://attachment/20260814/file.txt',
     attachmentHash: sha256Hex(bytes),
   })

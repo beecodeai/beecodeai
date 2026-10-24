@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   fetchComputers: vi.fn(),
   fetchAgents: vi.fn(),
   fetchRepos: vi.fn(),
-  fetchCollections: vi.fn(),
+  fetchTeams: vi.fn(),
   fetchProviders: vi.fn(),
   refreshTaskLists: vi.fn(),
   fetchLatestSessionSummaries: vi.fn(),
@@ -54,7 +54,7 @@ vi.mock('@/services/app-data', () => ({
       mocks.fetchComputers(),
       mocks.fetchAgents(),
       mocks.fetchRepos(),
-      mocks.fetchCollections(),
+      mocks.fetchTeams(),
       mocks.fetchProviders(),
     ])
     await mocks.refreshTaskLists()
@@ -78,12 +78,12 @@ vi.mock('@/services/agent-store', () => ({
 vi.mock('@/services/repo-store', () => ({
   useRepoStore: { getState: () => ({ fetchRepos: mocks.fetchRepos }) },
 }))
-vi.mock('@/services/collection-store', () => ({
-  useCollectionStore: {
+vi.mock('@/services/team-store', () => ({
+  useTeamStore: {
     getState: () => ({
-      fetchCollections: mocks.fetchCollections,
-      collections: [],
-      activeCollectionId: -1,
+      fetchTeams: mocks.fetchTeams,
+      teams: [],
+      activeTeamId: -1,
     }),
   },
 }))
@@ -162,7 +162,7 @@ describe('useAppState Server bootstrap', () => {
       mocks.fetchComputers,
       mocks.fetchAgents,
       mocks.fetchRepos,
-      mocks.fetchCollections,
+      mocks.fetchTeams,
       mocks.fetchProviders,
       mocks.refreshTaskLists,
       mocks.fetchLatestSessionSummaries,
@@ -181,7 +181,7 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.fetchComputers).toHaveBeenCalledOnce()
     expect(mocks.fetchAgents).toHaveBeenCalledOnce()
     expect(mocks.fetchRepos).toHaveBeenCalledOnce()
-    expect(mocks.fetchCollections).toHaveBeenCalledOnce()
+    expect(mocks.fetchTeams).toHaveBeenCalledOnce()
     expect(mocks.fetchProviders).toHaveBeenCalledOnce()
     expect(mocks.refreshTaskLists).toHaveBeenCalledOnce()
     expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith([101], { throwOnError: true })

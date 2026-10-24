@@ -5,7 +5,11 @@ import { registerProviderRoutes } from '../../src/provider-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
 import { registerTransientRoutes } from '../../src/transient-routes.js'
-import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
+import {
+  createTestDatabase,
+  seedTestTeamDefaults,
+  type TestDatabase,
+} from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const handlers = new Map<string, RpcHandler>()
@@ -40,6 +44,7 @@ async function failure(promise: Promise<unknown>) {
 beforeAll(async () => {
   target = await createTestDatabase('beecodeai_t43734_reveal')
   database = await openDatabase(target.appUrl)
+  await seedTestTeamDefaults(database)
   await database.orm.execute(
     rawSql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'owner@example.test','Owner','active','hash',false,1,1)`,
   )

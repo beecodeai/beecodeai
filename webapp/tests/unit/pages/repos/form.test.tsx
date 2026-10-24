@@ -10,9 +10,12 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk'
 import { RepoForm } from '@/pages/repos/form'
 import { useRepoStore } from '@/services/repo-store'
+import { useTeamStore } from '@/services/team-store'
 
 const { getMock, updateMock, createMock, listMemMock, listCompMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
@@ -28,6 +31,7 @@ vi.mock('@/services/agent-client', () => ({
     credential: { list: vi.fn().mockResolvedValue([]) },
     memory: { list: listMemMock },
     computer: { list: listCompMock },
+    team: { list: vi.fn().mockResolvedValue({ items: [] }), get: vi.fn() },
   }),
 }))
 
@@ -36,7 +40,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 function gitRepo(overrides: Record<string, unknown> = {}) {
   return {
     id: 1,
-    ownerUserId: 1,
+    teamId: 1,
+    teamName: '验收团队',
     name: 'Repo 1',
     repoType: 'git',
     computerId: null,
@@ -54,8 +59,6 @@ function gitRepo(overrides: Record<string, unknown> = {}) {
     canManage: true,
     canGovern: true,
     pinnedAt: null,
-    agents: [],
-    members: [],
     createdAt: 1,
     updatedAt: 1,
     deletedAt: null,
@@ -83,6 +86,24 @@ describe('RepoForm 清空与空白归一', () => {
     listMemMock.mockResolvedValue([])
     listCompMock.mockResolvedValue([])
     useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({
+      teams: [
+        {
+          id: 1,
+          name: '验收团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 0,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+      activeTeamId: 1,
+      loading: false,
+      error: null,
+    })
   })
 
   it('编辑清空描述与默认分支：提交 null，按钮收敛，回填为空与 main', async () => {
@@ -156,6 +177,7 @@ describe('RepoForm 清空与空白归一', () => {
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
     const params = createMock.mock.calls[0][0] as Record<string, unknown>
     expect(params.description).toBeUndefined()
+    expect(params.teamId).toBe(1)
     expect(params.branch).toBeUndefined()
   })
 
@@ -286,5 +308,104 @@ describe('RepoForm Git 双 Tab 保存边界', () => {
     renderForm('/repos/1', '/repos/:id')
     await screen.findByDisplayValue('旧描述')
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
+  })
+})
+describe('RepoForm 改归属团队', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listMemMock.mockResolvedValue([])
+    listCompMock.mockResolvedValue([])
+    useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({
+      teams: [
+        {
+          id: 1,
+          name: '验收团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 1,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+        {
+          id: 2,
+          name: '目标团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 0,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+      activeTeamId: 1,
+      loading: false,
+      error: null,
+    })
+  })
+
+  it('改归属先确认，确认后提交 teamId 并提示迁移计数', async () => {
+    getMock.mockResolvedValue(gitRepo())
+    updateMock.mockResolvedValue({
+      ...gitRepo({ teamId: 2, teamName: '目标团队' }),
+      movedTaskCount: 5,
+      activeSessionCount: 2,
+      detachedAgentCount: 1,
+    })
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2' } })
+    fireEvent.click(save())
+
+    expect(screen.getByText('更改归属团队')).toBeInTheDocument()
+    expect(updateMock).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '确认迁移' }))
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect((updateMock.mock.calls[0][0] as Record<string, unknown>).teamId).toBe(2)
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        '已迁移到「目标团队」，含 5 个任务；2 个运行中对话；1 位成员的智能体不在新团队',
+      ),
+    )
+  })
+
+  it('负责人不在目标团队时展示拒绝弹层与任务负责人', async () => {
+    getMock.mockResolvedValue(gitRepo())
+    const error = new SdkError('有开放任务的负责人不在目标团队', 409, 'TaskOwnerNotInTeam', {
+      teamId: 2,
+      total: 1,
+      tasks: [{ id: 9, title: '迁移前任务', ownerUserId: 7, ownerDisplayName: '外部负责人' }],
+    })
+    updateMock.mockRejectedValue(error)
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2' } })
+    fireEvent.click(save())
+    fireEvent.click(screen.getByRole('button', { name: '确认迁移' }))
+
+    expect(await screen.findByText('无法更改归属团队')).toBeInTheDocument()
+    expect(screen.getByText('迁移前任务')).toBeInTheDocument()
+    expect(screen.getByText('外部负责人')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '去团队成员页' })).toBeInTheDocument()
+  })
+
+  it('未改归属时保存不提交 teamId', async () => {
+    getMock.mockResolvedValue(gitRepo())
+    updateMock.mockResolvedValue(gitRepo({ description: '新描述' }))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    fireEvent.change(desc(), { target: { value: '新描述' } })
+    await waitFor(() => expect(save()).toBeEnabled())
+    fireEvent.click(save())
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect((updateMock.mock.calls[0][0] as Record<string, unknown>).teamId).toBeUndefined()
   })
 })

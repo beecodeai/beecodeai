@@ -275,12 +275,59 @@ export const agents = pgTable(
   ],
 )
 
+// 团队：业务与权限的唯一实体。owner 是唯一治理者；成员表只存非 owner 成员。
+export const teams = pgTable(
+  'teams',
+  {
+    id: id(),
+    ownerUserId: integer('ownerUserId').notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
+    // Agent 编制（正整数数组，应用层去重 + 确定性升序）
+    agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
+    // 每个部署最多一个隐藏自检团队；对任何 actor 不可见，自检按 id 直取
+    isSystem: boolean('isSystem').notNull().default(false),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+    deletedAt: timestamp('deletedAt'),
+  },
+  (table) => [
+    check('teams_name_length', sql`char_length(trim(${table.name})) BETWEEN 1 AND 80`),
+    check(
+      'teams_agentIds_shape',
+      sql`jsonb_typeof(${table.agentIds}) = 'array' AND NOT jsonb_path_exists(${table.agentIds}, '$[*] ? (@.type() != "number" || @ <= 0 || @ != @.floor())')`,
+    ),
+    // per-owner 唯一；同时覆盖按 owner 的可见集查询，不再单独建 owner 索引
+    uniqueIndex('idx_teams_owner_name')
+      .on(table.ownerUserId, sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
+    uniqueIndex('idx_teams_system').on(table.isSystem).where(sql`${table.isSystem}`),
+  ],
+)
+
+export const teamMembers = pgTable(
+  'teamMembers',
+  {
+    id: id(),
+    teamId: integer('teamId').notNull(),
+    userId: integer('userId').notNull(),
+    role: text('role').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    check('teamMembers_role', sql`${table.role} IN ('maintainer','member')`),
+    uniqueIndex('idx_teamMembers_team_user').on(table.teamId, table.userId),
+    index('idx_teamMembers_userId').on(table.userId),
+  ],
+)
+
 export const repos = pgTable(
   'repos',
   {
     id: id(),
-    // 可改的 owner 标记（只记录归属，不参与权限判定/执行/计数，也不自动成为成员）
-    ownerUserId: integer('ownerUserId'),
+    // 代码库必须属于一个团队；权限只按团队判定
+    teamId: integer('teamId').notNull(),
     name: text('name').notNull(),
     repoType: text('repoType').notNull(),
     computerId: integer('computerId'),
@@ -292,19 +339,16 @@ export const repos = pgTable(
     allowInitScript: boolean('allowInitScript').notNull().default(false),
     initSh: text('initSh'),
     workdirCacheJson: text('workdirCacheJson'),
-    // Agent 成员（正整数数组，应用层去重 + 确定性升序）；无 FK，读取时按 active 过滤
-    agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
+    // 全局置顶（团队共享，不再 per-user）；null = 未置顶
+    pinnedAt: timestamp('pinnedAt'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    check(
-      'repos_agentIds_shape',
-      sql`jsonb_typeof(${table.agentIds}) = 'array' AND NOT jsonb_path_exists(${table.agentIds}, '$[*] ? (@.type() != "number" || @ <= 0 || @ != @.floor())')`,
-    ),
     check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
+    index('idx_repos_teamId_deletedAt').on(table.teamId, table.deletedAt),
     uniqueIndex('idx_repos_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
@@ -312,38 +356,6 @@ export const repos = pgTable(
       .on(table.repoType)
       .where(sql`${table.repoType} = 'systemTest'`),
   ],
-)
-
-// Human 成员关系：单列 id 主键 + (repoId,userId) 唯一索引；移除 = 硬删除行。
-// owner 与成员解耦：ownerUserId 是 repos 上的标记，不在本表自动写行。
-export const repoMembers = pgTable(
-  'repoMembers',
-  {
-    id: id(),
-    repoId: integer('repoId').notNull(),
-    userId: integer('userId').notNull(),
-    role: text('role').notNull(),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    check('repoMembers_role', sql`${table.role} IN ('maintainer','member')`),
-    uniqueIndex('idx_repoMembers_repo_user').on(table.repoId, table.userId),
-  ],
-)
-
-// 每个用户对代码库的个人偏好（目前只有置顶）；与 taskUserStates 同构。
-// pinnedAt = 本用户置顶时间，null = 未置顶；repo 删除不清理此表（读时按可读库白名单过滤）。
-export const repoUserPrefs = pgTable(
-  'repoUserPrefs',
-  {
-    id: id(),
-    userId: integer('userId').notNull(),
-    repoId: integer('repoId').notNull(),
-    pinnedAt: timestamp('pinnedAt'),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [uniqueIndex('idx_repoUserPrefs_user_repo').on(table.userId, table.repoId)],
 )
 
 // 记忆机制（提案 v67）：一张表三种 kind，scope 两值，status 按 kind 取值。
@@ -434,6 +446,8 @@ export const tasks = pgTable(
   {
     id: id(),
     repoId: integer('repoId').notNull(),
+    // 任务必须属于一个团队；S1 里 repoId 仍非空，且 teamId == repo.teamId
+    teamId: integer('teamId').notNull(),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
     status: text('status').notNull(),
@@ -474,6 +488,12 @@ export const tasks = pgTable(
     index('idx_tasks_status_updated_id').on(table.status, table.updatedAt, table.id),
     index('idx_tasks_repo_status_updated_id').on(
       table.repoId,
+      table.status,
+      table.updatedAt,
+      table.id,
+    ),
+    index('idx_tasks_teamId_status_updated_id').on(
+      table.teamId,
       table.status,
       table.updatedAt,
       table.id,
@@ -639,23 +659,6 @@ export const workfiles = pgTable(
     index('idx_workfiles_computerId').on(table.computerId),
     index('idx_workfiles_sourceTaskId').on(table.sourceTaskId),
     index('idx_workfiles_sourceAgentId').on(table.sourceAgentId),
-  ],
-)
-
-export const collections = pgTable(
-  'collections',
-  {
-    id: id(),
-    ownerUserId: integer('ownerUserId').notNull(),
-    name: text('name').notNull(),
-    repoIds: jsonb('repoIds').$type<number[]>().notNull().default([]),
-    order: integer('order').notNull().default(0),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    check('collections_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_collections_owner_name').on(table.ownerUserId, sql`lower(${table.name})`),
   ],
 )
 

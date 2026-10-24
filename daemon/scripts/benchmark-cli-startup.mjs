@@ -17,7 +17,7 @@ const PUBLIC_COMMANDS = [
   'heavy',
   'model-provider',
   'memory',
-  'collection',
+  'team',
   'runtime',
   'usage',
 ]

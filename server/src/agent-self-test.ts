@@ -128,13 +128,14 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!computer?.computerToken) throw new RpcError('ComputerOffline', '电脑离线')
   const computerId = agent.computerId
-  const systemRepoId = await ensureSystemTestRepo(db)
+  const { repoId: systemRepoId, teamId: systemTeamId } = await ensureSystemTestRepo(db)
   const at = Date.now()
   const ids = await db.transaction(async (tx) => {
     const [task] = await tx
       .insert(tasks)
       .values({
         repoId: systemRepoId,
+        teamId: systemTeamId,
         title: 'Managed Agent self-test',
         description: '',
         status: 'open',

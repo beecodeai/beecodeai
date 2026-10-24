@@ -31,11 +31,11 @@ import { cn } from '@/lib/utils'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
 import { getClient, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { useCollectionStore } from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useCredentialStore } from '@/services/credential-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
 import { openGiteaSso } from '@/utils/open-gitea-sso'
 
@@ -47,7 +47,7 @@ export type ProfileKey =
   | 'repos'
   | 'credentials'
   | 'memory'
-  | 'collections'
+  | 'teams'
   | 'account'
   | 'performance'
   | 'admin'
@@ -68,7 +68,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
   }
   const agents = useAgentStore((s) => s.agents)
   const repos = useRepoStore((s) => s.repos)
-  const collections = useCollectionStore((s) => s.collections)
+  const teams = useTeamStore((s) => s.teams)
   const providers = useProviderStore((s) => s.providers)
   const computers = useComputerStore((s) => s.computers)
   const users = useUserStore((s) => s.users)
@@ -229,10 +229,10 @@ export function Profile({ active, activeKey }: ProfileProps) {
         />
         <ListItem
           icon={FolderOpen}
-          label="清单"
-          count={collections.length}
-          active={activeKey === 'collections'}
-          onClick={() => go('/collections')}
+          label="团队"
+          count={teams.length}
+          active={activeKey === 'teams'}
+          onClick={() => go('/teams')}
         />
         <ListItem
           icon={Users}

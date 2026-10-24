@@ -16,12 +16,18 @@ const S4_METHODS = [
   'repo/create',
   'repo/update',
   'repo/delete',
-  'repo/addMember',
-  'repo/removeMember',
-  'repo/addAgent',
-  'repo/removeAgent',
   'repo/removeCredentialShare',
   'repo/setCredentialAutoMaterialize',
+] as const
+
+const TEAM_AUDITED_METHODS = [
+  'team/create',
+  'team/update',
+  'team/delete',
+  'team/addMember',
+  'team/removeMember',
+  'team/addAgent',
+  'team/removeAgent',
 ] as const
 
 interface AuditRow {
@@ -74,6 +80,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     nameSeq += 1
     const name = `${prefix}-${nameSeq}`
     const response = await rpc('repo/create', {
+      teamId: 1,
       name,
       repoType: 'git',
       gitUrl: `git@example/${name}.git`,
@@ -134,23 +141,27 @@ describe.sequential('audit repo governance end-to-end', () => {
     clearRepoVisibilityCache()
   })
 
-  it('registers exactly the nine repo methods as audited', () => {
+  it('registers the remaining repo methods and team governance as audited', () => {
     for (const method of S4_METHODS) {
       expect(AUDITED_METHODS.get(method)?.targetType, method).toBe('repo')
       expect(AUDITED_METHODS.get(method)?.failureAudited, method).toBe(true)
     }
-    for (const method of [
-      'repo/addMember',
-      'repo/removeMember',
-      'repo/addAgent',
-      'repo/removeAgent',
-      'repo/removeCredentialShare',
-      'repo/setCredentialAutoMaterialize',
-    ])
+    for (const method of ['repo/removeCredentialShare', 'repo/setCredentialAutoMaterialize'])
       expect(AUDITED_METHODS.get(method)?.targetIdParam, method).toBe('repoId')
+    for (const method of TEAM_AUDITED_METHODS) {
+      expect(AUDITED_METHODS.get(method)?.targetType, method).toBe('team')
+      expect(AUDITED_METHODS.get(method)?.failureAudited, method).toBe(true)
+    }
+    for (const method of [
+      'team/addMember',
+      'team/removeMember',
+      'team/addAgent',
+      'team/removeAgent',
+    ])
+      expect(AUDITED_METHODS.get(method)?.targetIdParam, method).toBe('teamId')
   })
 
-  it('audits repo/create with after name/repoType/ownerUserId', async () => {
+  it('audits repo/create with after name/repoType/teamId', async () => {
     const repoId = await createRepo('create-case')
     const rows = await successRows('repo/create')
     expect(rows).toHaveLength(1)
@@ -164,7 +175,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     expect(rows[0]?.after).toMatchObject({
       name: expect.stringContaining('create-case-'),
       repoType: 'git',
-      ownerUserId: 1,
+      teamId: 1,
     })
   })
 
@@ -215,66 +226,57 @@ describe.sequential('audit repo governance end-to-end', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]?.before).toMatchObject({
       name: expect.stringContaining('delete-case-'),
-      ownerUserId: 1,
+      teamId: expect.any(Number),
     })
   })
 
-  it('audits addMember once and removeMember once, plus a failure row for duplicates', async () => {
-    const repoId = await createRepo('member-case')
+  it('audits team member add and remove', async () => {
+    const team = await rpc('team/create', { name: 'audit-member-team' })
+    const teamId = Number(team.body.id)
     await target.query('DELETE FROM "auditEvents"')
-    const add = await rpc('repo/addMember', {
-      repoId,
-      userId: secondUserId,
-      role: 'maintainer',
-    })
+    const add = await rpc('team/addMember', { teamId, userId: secondUserId, role: 'maintainer' })
     expect(add.status).toBe(200)
-    let rows = await successRows('repo/addMember')
+    let rows = await successRows('team/addMember')
     expect(rows).toHaveLength(1)
     expect(rows[0]?.after).toEqual({ userId: secondUserId, role: 'maintainer' })
 
-    const duplicate = await rpc('repo/addMember', { repoId, userId: secondUserId })
-    expect(duplicate.status).toBe(409)
-    expect(duplicate.body.code).toBe('ObjectAlreadyExists')
-    expect(await successRows('repo/addMember')).toHaveLength(1)
-    expect(await failureRows('repo/addMember')).toHaveLength(1)
-
-    const remove = await rpc('repo/removeMember', { repoId, userId: secondUserId })
+    const remove = await rpc('team/removeMember', { teamId, userId: secondUserId })
     expect(remove.status).toBe(200)
-    rows = await successRows('repo/removeMember')
+    rows = await successRows('team/removeMember')
     expect(rows).toHaveLength(1)
     expect(rows[0]?.before).toEqual({ userId: secondUserId, role: 'maintainer' })
 
-    const again = await rpc('repo/removeMember', { repoId, userId: secondUserId })
+    const again = await rpc('team/removeMember', { teamId, userId: secondUserId })
     expect(again.status).toBe(200)
-    expect(await successRows('repo/removeMember')).toHaveLength(1)
+    expect(await successRows('team/removeMember')).toHaveLength(1)
   })
-
-  it('audits addAgent/removeAgent only when membership really changes', async () => {
-    const repoId = await createRepo('agent-case')
+  it('audits team addAgent/removeAgent only when membership really changes', async () => {
+    const repo = await rpc('repo/create', { teamId: 1, name: 'agent-case', repoType: 'empty' })
+    const teamId = Number(repo.body.teamId)
     await target.query('DELETE FROM "auditEvents"')
-    const first = await rpc('repo/addAgent', { repoId, agentId })
+    const first = await rpc('team/addAgent', { teamId, agentId })
     expect(first.status).toBe(200)
     expect(first.body.added).toBe(true)
-    let rows = await successRows('repo/addAgent')
+    let rows = await successRows('team/addAgent')
     expect(rows).toHaveLength(1)
     expect(rows[0]?.after).toEqual({ agentId })
 
-    const second = await rpc('repo/addAgent', { repoId, agentId })
+    const second = await rpc('team/addAgent', { teamId, agentId })
     expect(second.status).toBe(200)
     expect(second.body.added).toBe(false)
-    expect(await successRows('repo/addAgent')).toHaveLength(1)
+    expect(await successRows('team/addAgent')).toHaveLength(1)
 
-    const remove = await rpc('repo/removeAgent', { repoId, agentId })
+    const remove = await rpc('team/removeAgent', { teamId, agentId })
     expect(remove.status).toBe(200)
     expect(remove.body.removed).toBe(true)
-    rows = await successRows('repo/removeAgent')
+    rows = await successRows('team/removeAgent')
     expect(rows).toHaveLength(1)
     expect(rows[0]?.before).toEqual({ agentId })
 
-    const again = await rpc('repo/removeAgent', { repoId, agentId })
+    const again = await rpc('team/removeAgent', { teamId, agentId })
     expect(again.status).toBe(200)
     expect(again.body.removed).toBe(false)
-    expect(await successRows('repo/removeAgent')).toHaveLength(1)
+    expect(await successRows('team/removeAgent')).toHaveLength(1)
   })
 
   it('audits credential share removal and autoMaterialize changes', async () => {
@@ -367,6 +369,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
     try {
       const response = await rpc('repo/create', {
+        teamId: 1,
         name: 'atomic-case',
         repoType: 'git',
         gitUrl: 'git@example/atomic.git',

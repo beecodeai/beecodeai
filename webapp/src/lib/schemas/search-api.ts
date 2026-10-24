@@ -9,7 +9,7 @@ export interface SearchText {
 
 export interface TaskSearchRequest {
   query: string
-  repoIds?: number[]
+  teamIds?: number[]
   createdAtFrom?: number
   createdAtTo?: number
   offset?: number
@@ -19,6 +19,8 @@ export interface TaskSearchItem {
   task: {
     id: number
     title: string
+    teamId: number
+    teamName: string
     repoId: number
     repoName: string
     status: 'open' | 'closed'

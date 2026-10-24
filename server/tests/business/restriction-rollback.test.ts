@@ -63,6 +63,7 @@ async function rpc(method: string, params: unknown = {}) {
 
 async function createRepoAndTask(repoName = 'Repo', title = 'Task') {
   const repo = await rpc('repo/create', {
+    teamId: 1,
     name: repoName,
     gitUrl: `https://example.test/${encodeURIComponent(repoName)}.git`,
   })
@@ -141,6 +142,7 @@ describe('bounded Task and Session pagination', () => {
   it('omits description from task/list rows but keeps it in task/get', async () => {
     const repo = (
       await rpc('repo/create', {
+        teamId: 1,
         name: 'List projection repo',
         gitUrl: 'https://example.test/list-projection.git',
       })
@@ -203,6 +205,7 @@ describe('bounded Task and Session pagination', () => {
 describe('legacy permissive inbound schemas', () => {
   it('strips unknown top-level fields from every inbound request', async () => {
     const created = await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo repo.with.dot',
 
       gitUrl: 'https://example.test/repo.git',
@@ -226,7 +229,6 @@ describe('legacy permissive inbound schemas', () => {
     const task = await createRepoAndTask()
     const listCalls: Array<[string, Record<string, unknown>]> = [
       ['agent/list', { extensionField: true }],
-      ['collection/list', { extensionField: true }],
       ['credential/list', { extensionField: true }],
       ['modelProvider/list', { extensionField: true }],
       ['repo/list', { extensionField: true }],
@@ -496,8 +498,8 @@ describe('legacy ordering', () => {
       [11, 'Newer', 200, 2],
     ] as const) {
       await target.client.query(
-        `INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES ($1,$2,'git',$3,$5,$4,$4)`,
-        [id, name, `https://example.test/${id}.git`, createdAt, humanUserId],
+        `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES ($1,$2,'git',$3,$4,$4)`,
+        [id, name, `https://example.test/${id}.git`, createdAt],
       )
       await target.client.query(
         `INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","relatedIds","recurringAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES ($1,$2,$3,'','open','[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,$4,$4)`,
@@ -511,23 +513,12 @@ describe('legacy ordering', () => {
       [2, 1],
     )
   })
-
-  it('orders collections by order then createdAt descending', async () => {
-    await target.client.query(`
-      INSERT INTO "collections" ("id","ownerUserId","name","repoIds","order","createdAt","updatedAt") VALUES
-        (1,(SELECT "id" FROM "users" LIMIT 1),'low','[]'::jsonb,1,300,300),
-        (2,(SELECT "id" FROM "users" LIMIT 1),'high-old','[]'::jsonb,2,100,100),
-        (3,(SELECT "id" FROM "users" LIMIT 1),'high-new','[]'::jsonb,2,200,200)
-    `)
-    expect(
-      ((await rpc('collection/list')).body.items as Array<{ name: string }>).map((x) => x.name),
-    ).toEqual(['high-new', 'high-old', 'low'])
-  })
 })
 
 describe('legacy repo mutation and slug behavior', () => {
   it('allocates numeric IDs and normalizes required case-insensitive unique names', async () => {
     const first = await rpc('repo/create', {
+      teamId: 1,
       name: '  Example Repo  ',
       gitUrl: 'https://example.test/a.git',
     })
@@ -538,18 +529,24 @@ describe('legacy repo mutation and slug behavior', () => {
       repoType: 'git',
     })
     expect(
-      (await rpc('repo/create', { name: 'example repo', gitUrl: 'https://example.test/b.git' }))
-        .response.status,
+      (
+        await rpc('repo/create', {
+          teamId: 1,
+          name: 'example repo',
+          gitUrl: 'https://example.test/b.git',
+        })
+      ).response.status,
     ).toBe(409)
     expect(
-      (await rpc('repo/create', { name: '   ', gitUrl: 'https://example.test/c.git' })).response
-        .status,
+      (await rpc('repo/create', { teamId: 1, name: '   ', gitUrl: 'https://example.test/c.git' }))
+        .response.status,
     ).toBe(400)
   })
 
   it('keeps repoType immutable while safely ignoring legacy Git host Computer input', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const created = await rpc('repo/create', {
+      teamId: 1,
       name: 'Repo 2',
       repoType: 'git',
       computerId: computer,

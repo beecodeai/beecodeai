@@ -102,6 +102,7 @@ export function RecurringTaskCard({
   const RuleIcon = ruleMeta.Icon
 
   const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
+  const teamName = task.teamName?.trim() || '未知团队'
   const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
   const isRunning = task.agentIds.length > 0
@@ -178,7 +179,9 @@ export function RecurringTaskCard({
         )}
       >
         <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
-          <span className="truncate">{repoName}</span>
+          <span className="truncate">
+            {teamName} · {repoName}
+          </span>
           <span className="shrink-0">#{task.id}</span>
         </span>
         <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />

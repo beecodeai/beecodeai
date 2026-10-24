@@ -108,6 +108,12 @@ export type TaskEvent =
 export interface TaskConfig {
   id: number
   repoId: number
+  teamId: number
+  teamName?: string
+  repoName?: string
+  /** 任务详情返回的团队成员快照（owner ∪ members），用于负责人候选人。 */
+  teamMemberIds?: number[]
+  teamAgentIds?: number[]
   title: string
   /** 仅 task/get（及 create/update 等详情返回）携带；task/list 列表投影不返回。 */
   description?: string

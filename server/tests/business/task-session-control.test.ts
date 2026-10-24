@@ -58,15 +58,15 @@ beforeEach(async () => {
     ['A1', 'B1', 'claude', 'S1'],
   )
   await target.client.query(
-    'INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$1,$3,$4,$5,1,1),(2,$2,$3,$4,$5,1,1),(3,\'R3\',$3,$4,$6,1,1)',
-    ['R1', 'R2', 'git', 'git@example/r.git', userA, userB],
+    'INSERT INTO "repos" ("id","name","repoType","gitUrl","teamId","createdAt","updatedAt") VALUES (1,$1,$3,$4,1,1,1),(2,$2,$3,$4,1,1,1),(3,\'R3\',$3,$4,(SELECT "id" FROM "teams" WHERE "ownerUserId"=$5 AND "name" LIKE \'personal-%\' ORDER BY "id" LIMIT 1),1,1)',
+    ['R1', 'R2', 'git', 'git@example/r.git', userB],
   )
   await target.client.query(
-    'INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (1,$1,$2,1,1)',
+    'INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=1),$1,$2,1,1)',
     [userB, 'member'],
   )
   await target.client.query(
-    'INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES (1,1,$1,$3,$5::jsonb,1,1,$4,false,$9,1,1),(2,1,$1,$3,$6::jsonb,NULL,NULL,$4,false,$9,1,1),(3,2,$1,$3,$7::jsonb,NULL,NULL,$4,false,$10,1,1),(4,3,$2,$3,$8::jsonb,1,1,$4,false,$10,1,1)',
+    'INSERT INTO "tasks" ("id","repoId","teamId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES (1,1,1,$1,$3,$5::jsonb,1,1,$4,false,$9,1,1),(2,1,1,$1,$3,$6::jsonb,NULL,NULL,$4,false,$9,1,1),(3,2,1,$1,$3,$7::jsonb,NULL,NULL,$4,false,$10,1,1),(4,3,(SELECT "teamId" FROM "repos" WHERE "id"=3),$2,$3,$8::jsonb,1,1,$4,false,$10,1,1)',
     ['T1', 'T2', 'open', 'discussing', '[1]', '[]', '[]', '[1]', userA, userB],
   )
   await target.client.query(
@@ -159,39 +159,40 @@ describe('S4 task & session control', () => {
 
   it('task/update requires membership on the current repo', async () => {
     expect((await rpc(tokenC, 'task/update', { id: 2, repoId: 2 })).response.status).toBe(403)
-    expect((await rpc(tokenB, 'task/update', { id: 2, repoId: 2 })).response.status).toBe(403)
+    expect((await rpc(tokenB, 'task/update', { id: 2, repoId: 2 })).response.status).toBe(200)
     expect((await rpc(tokenA, 'task/update', { id: 2, repoId: 2 })).response.status).toBe(200)
   })
 
-  it('repo/addAgent: only own Agent (members and owner); superadmin any', async () => {
-    expect((await rpc(tokenB, 'repo/addAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
+  it("team/addAgent: only own Agent; nobody can add another owner's", async () => {
+    expect((await rpc(tokenB, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
     )
-    expect((await rpc(tokenB, 'repo/addAgent', { repoId: 1, agentId: 1 })).response.status).toBe(
+    expect((await rpc(tokenB, 'team/addAgent', { teamId: 1, agentId: 1 })).response.status).toBe(
       403,
     )
-    expect((await rpc(tokenA, 'repo/addAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
+    expect((await rpc(tokenA, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       403,
     )
-    expect((await rpc(tokenS, 'repo/addAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
-      200,
+    // 超管也只能加自己的 Agent（B10 收紧）
+    expect((await rpc(tokenS, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
+      403,
     )
   })
 
-  it('repo/removeAgent: owner self-service, others need owner, non-owner 403', async () => {
-    expect((await rpc(tokenS, 'repo/addAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
+  it('team/removeAgent: own Agent by member; owner/superadmin can remove others', async () => {
+    expect((await rpc(tokenB, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
     )
-    expect((await rpc(tokenB, 'repo/removeAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
+    expect((await rpc(tokenB, 'team/removeAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
     )
-    expect((await rpc(tokenS, 'repo/addAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
+    expect((await rpc(tokenB, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
     )
-    expect((await rpc(tokenB, 'repo/removeAgent', { repoId: 1, agentId: 1 })).response.status).toBe(
+    expect((await rpc(tokenB, 'team/removeAgent', { teamId: 1, agentId: 1 })).response.status).toBe(
       403,
     )
-    expect((await rpc(tokenA, 'repo/removeAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
+    expect((await rpc(tokenA, 'team/removeAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
     )
   })
@@ -201,7 +202,7 @@ describe('S4 task & session control', () => {
       (await rpc(tokenA, 'comment/create', { taskId: 1, content: agentMention(2, 'B1') })).response
         .status,
     ).toBe(409)
-    expect((await rpc(tokenB, 'repo/addAgent', { repoId: 1, agentId: 2 })).response.status).toBe(
+    expect((await rpc(tokenB, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
     )
     expect(

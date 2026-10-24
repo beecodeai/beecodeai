@@ -202,69 +202,12 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     ]),
   )
 
-  await page.goto('/collections/create')
-  await page.getByPlaceholder('我的清单').fill(`${runPrefix} collection`)
-  await page.getByRole('button', { name: repoName }).click()
-  const collectionCreatePageListPromise = waitForPageRpc('collection/list')
-  const collectionCreateResponse = await expectMutation(page, 'collection/create', async () => {
-    await page.getByRole('button', { name: '创建', exact: true }).click()
-  })
-  expect(collectionCreateResponse.request().postDataJSON()).toEqual({
-    name: `${runPrefix} collection`,
-    repoIds: [repoId],
-  })
-  // 创建后落到新清单的编辑页
-  await expect(page).toHaveURL(/\/collections\/\d+$/)
-  const collectionCreatePageList = await collectionCreatePageListPromise
-  expect(collectionCreatePageList.status).toBe(200)
-  expect(collectionCreatePageList.body.items).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        name: `${runPrefix} collection`,
-        repoIds: [repoId],
-      }),
-    ]),
-  )
-  const createdCollection = collectionCreatePageList.body.items.find(
-    (item: { name?: string }) => item.name === `${runPrefix} collection`,
-  )
-  expect(createdCollection).toMatchObject({
-    name: `${runPrefix} collection`,
-    repoIds: [repoId],
-  })
-  const collectionId = createdCollection.id
-  await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}$`))
-  await expect(page.getByText(`${runPrefix} collection`, { exact: true })).toBeVisible()
-
-  await page.getByPlaceholder('清单名称').fill(`${runPrefix} collection updated`)
-  await page.getByRole('button', { name: repoName }).click()
-  const collectionUpdateResponse = await expectMutation(page, 'collection/update', async () => {
+  const teamName = `${runPrefix} team`
+  await page.goto('/teams/create')
+  await page.getByPlaceholder('例如：beecodeai').fill(teamName)
+  await expectMutation(page, 'team/create', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
-  expect(collectionUpdateResponse.request().postDataJSON()).toEqual({
-    id: collectionId,
-    name: `${runPrefix} collection updated`,
-    repoIds: [],
-  })
-  // 保存后留在清单编辑页
-  await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}$`))
-  await expect(page.getByPlaceholder('清单名称')).toHaveValue(`${runPrefix} collection updated`)
-
-  page.once('dialog', (dialog) => dialog.accept())
-  const deletedCollectionPageListPromise = waitForPageRpc('collection/list')
-  const collectionDeleteResponse = await expectMutation(page, 'collection/delete', async () => {
-    await page.getByRole('button', { name: '删除清单' }).click()
-  })
-  expect(collectionDeleteResponse.request().postDataJSON()).toEqual({
-    id: collectionId,
-  })
-  const deletedCollections = await deletedCollectionPageListPromise
-  expect(deletedCollections.status).toBe(200)
-  expect(deletedCollections.body.items).not.toEqual(
-    expect.arrayContaining([expect.objectContaining({ id: collectionId })]),
-  )
-  // 删除已生效：列表里不再有该清单（其余自定义清单是否存在取决于环境）
-  await expect(
-    page.getByRole('button', { name: `打开清单 ${runPrefix} collection updated`, exact: true }),
-  ).toHaveCount(0)
+  await expect(page).toHaveURL(/\/teams\/\d+$/)
+  await expect(page.getByText(teamName, { exact: true })).toBeVisible()
 })

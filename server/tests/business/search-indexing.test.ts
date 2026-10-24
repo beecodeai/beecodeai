@@ -43,7 +43,7 @@ describe('search documents', () => {
     expect(
       taskSearchDocument({
         id: 7,
-        repoId: 3,
+        teamId: 4,
         title: '标题',
         description: '  描述正文  ',
         createdAt: 123,
@@ -51,7 +51,7 @@ describe('search documents', () => {
     ).toEqual({
       id: 'task_7',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 123,
       kind: 'task',
       title: '标题',
@@ -60,7 +60,7 @@ describe('search documents', () => {
     expect(
       taskSearchDocument({
         id: 7,
-        repoId: 3,
+        teamId: 4,
         title: '标题',
         description: '  ',
         createdAt: 123,
@@ -68,7 +68,7 @@ describe('search documents', () => {
     ).toEqual({
       id: 'task_7',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 123,
       kind: 'task',
       title: '标题',
@@ -77,14 +77,14 @@ describe('search documents', () => {
       eventSearchDocument({
         id: 9,
         taskId: 7,
-        repoId: 3,
+        teamId: 4,
         content: '  Event 正文  ',
         createdAt: 456,
       }),
     ).toEqual({
       id: 'event_9',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 456,
       kind: 'event',
       content: 'Event 正文',
@@ -93,7 +93,7 @@ describe('search documents', () => {
       eventSearchDocument({
         id: 9,
         taskId: 7,
-        repoId: 3,
+        teamId: 4,
         content: '   ',
         createdAt: 456,
       }),
@@ -102,14 +102,14 @@ describe('search documents', () => {
       attachmentSearchDocument({
         id: 11,
         taskId: 7,
-        repoId: 3,
+        teamId: 4,
         createdAt: 789,
         content: '# 附件正文',
       }),
     ).toEqual({
       id: 'attachment_11',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 789,
       kind: 'attachment',
       content: '# 附件正文',

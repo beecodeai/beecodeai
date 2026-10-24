@@ -57,9 +57,10 @@ beforeEach(async () => {
       (3,'Agent member t1',1,'claude',1,1)
   `)
   await target.client.query(`
-    INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","agentIds","createdAt","updatedAt") VALUES
-      (1,'repo-one','git','https://github.com/acme/one.git',${u1},'[1,3]'::jsonb,1,1),
-      (2,'repo-two','git','https://github.com/acme/two.git',${u2},'[2]'::jsonb,1,1)
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES
+      (1,'repo-one','git','https://github.com/acme/one.git',1,1),
+      (2,'repo-two','git','https://github.com/acme/two.git',1,1);
+    UPDATE "teams" SET "agentIds"='[1,2,3]'::jsonb WHERE "id"=1
   `)
   await target.client.query(`
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES
@@ -284,8 +285,13 @@ describe('Agent 凭证权限（任务 43889）', () => {
   })
 
   it('owner 不可读任务所属库时，Agent 不能创建（任务作用域与库内两条路径）', async () => {
-    // 去掉 user1 对 repo1 的 owner 身份（无成员行）：任务所属库不可读。
-    await target.client.query('UPDATE "repos" SET "ownerUserId"=NULL WHERE "id"=1')
+    // 把 repo1 迁到一个 user1 不在的团队：任务所属库不可读。
+    await target.client.query(
+      `INSERT INTO "users" ("id","email","displayName","status","passwordHash","createdAt","updatedAt") VALUES (99,'outsider@test','Outsider','active','x',1,1) ON CONFLICT DO NOTHING;
+       INSERT INTO "teams" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (99,99,'outsider-team',1,1) ON CONFLICT DO NOTHING;
+       UPDATE "repos" SET "teamId"=99 WHERE "id"=1;
+       UPDATE "tasks" SET "teamId"=99 WHERE "repoId"=1;`,
+    )
 
     const taskScoped = await agentRpc('credential/create', { name: 'no-access' }, computerToken1, 3)
     expect(taskScoped.response.status).toBe(403)

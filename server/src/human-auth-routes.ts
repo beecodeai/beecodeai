@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { recordAudit, requireAuditActor } from './audit.js'
 import { IdSchema, parse, type Register } from './business-shared.js'
-import { repos } from './db/schema.js'
+import { teams } from './db/schema.js'
 import {
   ActionCodeSchema,
   type AuditRequestContext,
@@ -11,7 +11,7 @@ import {
   PasswordSchema,
 } from './human-auth.js'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './page-cursor.js'
-import { clearRepoVisibilityCache, manageableRepoIds } from './repo-visibility.js'
+import { clearRepoVisibilityCache, manageableTeamIds } from './repo-visibility.js'
 import { type HandlerCtx, type HumanPrincipal, RpcError, type RpcHandler } from './rpc.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
 
@@ -250,14 +250,14 @@ const setSuperAdmin: RpcHandler = async (ctx, raw) => {
       let revocation: { taskIds: number[]; sessionIds: number[] } = { taskIds: [], sessionIds: [] }
       // 只在真实发生 true→false 降级时级联；重复/无变更调用是 no-op，不得写数据。
       if (!p.isSuperAdmin && applied.changed) {
-        // 降级只清“仅超管可见库”（非 owner∪member）里的开放 Task 引用；成员库不动。
-        const accessible = await manageableRepoIds(tx, { userId: p.id, isSuperAdmin: false })
-        const all = await tx.select({ id: repos.id }).from(repos)
-        const revokedRepos = all.map((row) => Number(row.id)).filter((id) => !accessible.has(id))
+        // 降级只清“仅超管可见团队”里的开放 Task 引用；成员团队不动。
+        const accessible = await manageableTeamIds(tx, { userId: p.id, isSuperAdmin: false })
+        const all = await tx.select({ id: teams.id }).from(teams)
+        const revokedTeams = all.map((row) => Number(row.id)).filter((id) => !accessible.has(id))
         revocation = await revokeUserFromOpenTasks(tx, changes, {
           userId: p.id,
           at,
-          repoIds: revokedRepos,
+          teamIds: revokedTeams,
         })
       }
       return { user: applied.user, downgraded: !p.isSuperAdmin && applied.changed, ...revocation }

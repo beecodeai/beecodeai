@@ -1,9 +1,7 @@
 import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { assertUsableRepoAgent } from './active-agents.js'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
-  activeAgentIdSet,
   assertComputer,
   assertRepo,
   sql as db,
@@ -11,47 +9,44 @@ import {
   IdSchema,
   NameSchema,
   stamp as now,
-  numberArray,
   objectNotFound,
   parse,
   type Register,
-  repoAgentsByIds,
   repoCredentialIdsMap,
-  repoMembersByRepo,
-  repoPinnedAtMap,
   repoRow,
-  resolveRepoOwner,
 } from './business-shared.js'
 import {
   agents,
   computers,
   credentialRepos,
   credentials,
-  repoMembers,
   repos,
-  repoUserPrefs,
+  sessions,
   tasks,
+  teams,
   users,
 } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
   canGovernRepo,
+  canGovernTeam,
   canUseRepo,
   clearRepoVisibilityCache,
-  isRepoGovernor,
+  isTaskOwnerCandidate,
   manageableRepoIds,
-  repoMemberUserIds,
   requireRepoReadActor,
   resolveRepoReadActor,
+  teamMemberUserIds,
+  teamPermissionDenied,
   visibleRepoIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
-import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
+import { assertHumanOrPrivileged } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { enqueueRepoSearchRefresh } from './search/search-outbox.js'
 import { deleteTaskCredentials } from './task-credentials.js'
 import { lockTaskRows } from './task-events.js'
-import { revokeUserFromOpenTasks } from './user-revocation.js'
 
 function validateGitUrl(url: string): string | null {
   if (url.startsWith('-')) return `gitUrl 不能以 "-" 开头：${url}`
@@ -59,8 +54,6 @@ function validateGitUrl(url: string): string | null {
   const allowedSchemes = ['https://', 'http://', 'git@', 'ssh://', 'git://', 'file://']
   if (!allowedSchemes.some((scheme) => url.startsWith(scheme)))
     return `不支持的 gitUrl 格式，允许：${allowedSchemes.join(', ')}，或绝对路径`
-  // git url 明文入库（SEC-01 决策：gitUrl/initSh 不加密），因此入口必须拒绝内嵌凭据，
-  // 否则 DB/备份泄露会直接暴露 PAT。标准 SSH 用户名（ssh://git@host、git@host:path）放行。
   if (url.startsWith('git@')) {
     if (url.slice(0, url.indexOf('@')).includes(':')) return `gitUrl 不能内嵌凭据：${url}`
     return null
@@ -76,10 +69,6 @@ function validateGitUrl(url: string): string | null {
   return null
 }
 
-/**
- * repo create/update 的文本入参归一：去掉首尾空白；空串归 null；
- * undefined（未提供）保持 undefined——update 用它区分“保持原值”。
- */
 function normalizeRepoText(value: string | null | undefined): string | null | undefined {
   if (value === undefined) return undefined
   if (value === null) return null
@@ -89,10 +78,6 @@ function normalizeRepoText(value: string | null | undefined): string | null | un
 
 const INVALID_BRANCH_CHARS = '~^:?*[\\'
 
-/**
- * 分支名按 `git check-ref-format --branch` 规则校验（man git-check-ref-format）。
- * undefined 保持 undefined；null / 空 / 纯空白回落 'main'；非法抛 InvalidParams。
- */
 function normalizeBranch(value: string | null | undefined): string | null | undefined {
   if (value === undefined) return undefined
   const branch = (value ?? '').trim()
@@ -102,10 +87,9 @@ function normalizeBranch(value: string | null | undefined): string | null | unde
   return branch
 }
 
-/** 合法返回 null，非法返回可展示文案；规则逐例对齐 git check-ref-format --branch。 */
 function validateBranchName(branch: string): string | null {
   if (branch.startsWith('-')) return `分支名不能以 "-" 开头：${branch}`
-  if (branch === 'HEAD') return `分支名不能是 HEAD：${branch}`
+  if (branch === 'HEAD') return '分支名不能是 HEAD'
   for (const char of branch) {
     const code = char.codePointAt(0) ?? 0
     if (code <= 0x20 || code === 0x7f || INVALID_BRANCH_CHARS.includes(char))
@@ -123,7 +107,6 @@ function validateBranchName(branch: string): string | null {
   return null
 }
 
-/** create/update 共用：一次归一 gitUrl / localPath / branch。 */
 function normalizeRepoInput(p: {
   gitUrl?: string | null | undefined
   localPath?: string | null | undefined
@@ -138,11 +121,11 @@ function normalizeRepoInput(p: {
 
 const REPO_UPDATE_VALUE_FIELDS = [
   'name',
+  'teamId',
   'computerId',
   'localPath',
   'branch',
   'description',
-  'ownerUserId',
   'subdirectory',
   'allowInitScript',
   'gitUrl',
@@ -155,10 +138,6 @@ function auditScalar(value: unknown): AuditScalar {
   return String(value)
 }
 
-/**
- * repo/update 的变更字段：只收集白名单内真正变化的字段；initSh / workdirCacheJson
- * 只记 changed 布尔、值不落审计。无任何变更时返回 null（不写成功行）。
- */
 function repoUpdateChanges(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
@@ -181,26 +160,53 @@ function repoUpdateChanges(
 }
 
 async function requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
-  const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  if (!(await canUseRepo(orm, actor, repoId)))
+  if (!(await canUseRepo(db(ctx), actor, repoId)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   return actor
 }
 
 async function requireGovernRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
-  const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  if (!(await canGovernRepo(orm, actor, repoId)))
+  if (!(await canGovernRepo(db(ctx), actor, repoId)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   return actor
+}
+
+async function teamNameOf(
+  dbHandle: Parameters<RpcHandler>[0]['deps']['db']['orm'],
+  teamId: number,
+) {
+  const [row] = await dbHandle
+    .select({ name: teams.name })
+    .from(teams)
+    .where(eq(teams.id, teamId))
+    .limit(1)
+  return row?.name === undefined ? null : String(row.name)
+}
+
+function repoView(
+  row: Record<string, unknown>,
+  teamName: string | null,
+  credentialIds: number[],
+  flags: { canManage: boolean; canGovern: boolean },
+) {
+  return {
+    ...repoRow(row, credentialIds),
+    teamName,
+    canManage: flags.canManage,
+    canGovern: flags.canGovern,
+    initSource: row.initSh === null ? 'repo_file' : 'database',
+    workdirCacheSource: row.workdirCacheJson === null ? 'repo_file' : 'database',
+  }
 }
 
 const repoCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
+      teamId: IdSchema,
       name: NameSchema,
       repoType: z.enum(['git', 'local_path', 'empty']).optional().default('git'),
       computerId: IdSchema.nullable().optional(),
@@ -217,6 +223,8 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   )
   const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
   const input = normalizeRepoInput(p)
   if (p.repoType === 'git') {
     if (!input.gitUrl || input.localPath)
@@ -250,10 +258,6 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', '空代码库不能配置 Git、localPath、子目录和初始化脚本')
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   }
-  // owner 只从 principal 派生，不接受请求体自带：Human=自己；Agent=其所属 Computer 的 owner。
-  const ownerUserId = ctx.agentPrincipal
-    ? Number((await assertComputer(orm, ctx.agentPrincipal.computerId)).ownerUserId)
-    : (ctx.humanPrincipal?.userId ?? null)
   const auditActor = await requireAuditActor(ctx)
   const time = now()
   try {
@@ -261,7 +265,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       const [row] = await tx
         .insert(repos)
         .values({
-          ownerUserId,
+          teamId: p.teamId,
           name: p.name,
           repoType: p.repoType,
           computerId: p.repoType === 'git' ? null : (p.computerId ?? null),
@@ -284,69 +288,57 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         targetId: row.id,
         targetName: row.name,
         actor: auditActor,
-        after: { name: row.name, repoType: row.repoType, ownerUserId: row.ownerUserId },
+        after: { name: row.name, repoType: row.repoType, teamId: row.teamId },
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
       return row
     })
-    const owner = await resolveRepoOwner(orm, created.ownerUserId)
-    // 写后立即失效可见集缓存：新建库/改 owner/成员变化无需等 TTL，保持既有「立即可见」。
     clearRepoVisibilityCache()
-    return {
-      ...repoRow(created, []),
-      canGovern: isRepoGovernor(actor, created.ownerUserId),
-      owner,
-      members: [],
-      agents: [],
-    }
+    const teamName = await teamNameOf(orm, p.teamId)
+    return repoView(created, teamName, [], { canManage: true, canGovern: true })
   } catch (error) {
     throw mapPostgresError(error)
   }
 }
 
 const repoList: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}), raw)
+  const p = parse(z.object({ teamId: IdSchema.optional() }), raw)
   const orm = db(ctx)
   const actor = await requireRepoReadActor(ctx)
   const visible = [...(await visibleRepoIds(orm, actor))]
+  if (visible.length === 0) return { items: [] }
   const rows = await orm
-    .select()
+    .select({ repo: repos, teamName: teams.name, teamOwner: teams.ownerUserId })
     .from(repos)
+    .innerJoin(teams, eq(teams.id, repos.teamId))
     .where(
       and(
         ne(repos.repoType, 'systemTest'),
         isNull(repos.deletedAt),
-        visible.length === 0 ? sql`false` : inArray(repos.id, visible),
+        inArray(repos.id, visible),
+        eq(teams.isSystem, false),
+        p.teamId === undefined ? sql`true` : eq(repos.teamId, p.teamId),
       ),
     )
-    .orderBy(asc(sql`lower(${repos.name})`), asc(repos.id))
-  const repoIds = rows.map((row) => Number(row.id))
+    .orderBy(sql`${repos.pinnedAt} DESC NULLS LAST`, asc(sql`lower(${repos.name})`), asc(repos.id))
+  const repoIds = rows.map((row) => Number(row.repo.id))
   const credentialIdsByRepo = await repoCredentialIdsMap(orm, repoIds)
-  const userMemberCounts = new Map<number, number>()
-  if (repoIds.length > 0) {
-    const memberRows = await orm
-      .select({ repoId: repoMembers.repoId, count: sql<number>`count(*)::int` })
-      .from(repoMembers)
-      .where(inArray(repoMembers.repoId, repoIds))
-      .groupBy(repoMembers.repoId)
-    for (const row of memberRows) userMemberCounts.set(Number(row.repoId), Number(row.count))
-  }
-  const activeAgents = await activeAgentIdSet(orm)
   const managing = actor.isSuperAdmin ? null : await manageableRepoIds(orm, actor)
-  // pinnedAt 是 Human 个人偏好；Agent 调用（daemon CLI）无 humanPrincipal → null。
-  const pinnedByRepo = await repoPinnedAtMap(orm, ctx.humanPrincipal?.userId, repoIds)
   return {
-    items: rows.map((row) => ({
-      ...repoRow(row, credentialIdsByRepo.get(Number(row.id)) ?? []),
-      canManage: actor.isSuperAdmin || (managing?.has(Number(row.id)) ?? false),
-      canGovern: isRepoGovernor(actor, row.ownerUserId),
-      userMemberCount: userMemberCounts.get(Number(row.id)) ?? 0,
-      agentCount: numberArray(row.agentIds).filter((id) => activeAgents.has(id)).length,
-      pinnedAt: pinnedByRepo.get(Number(row.id)) ?? null,
-      initSource: row.initSh === null ? 'repo_file' : 'database',
-      workdirCacheSource: row.workdirCacheJson === null ? 'repo_file' : 'database',
-    })),
+    items: rows.map((row) => {
+      const id = Number(row.repo.id)
+      const canGovern = actor.isSuperAdmin || Number(row.teamOwner) === actor.userId
+      return repoView(
+        row.repo as unknown as Record<string, unknown>,
+        row.teamName === null ? null : String(row.teamName),
+        credentialIdsByRepo.get(id) ?? [],
+        {
+          canManage: actor.isSuperAdmin || (managing?.has(id) ?? false),
+          canGovern,
+        },
+      )
+    }),
   }
 }
 
@@ -356,54 +348,45 @@ const repoGet: RpcHandler = async (ctx, raw) => {
   const actor = await requireRepoReadActor(ctx)
   const row = await getRow(orm, 'repos', p.id)
   if (!row || row.repoType === 'systemTest' || row.deletedAt !== null) objectNotFound('repo', p.id)
-  const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
-    repoCredentialIdsMap(orm, [p.id]),
-    repoMembersByRepo(orm, [p.id]),
-    resolveRepoOwner(orm, row.ownerUserId),
-  ])
-  const agents = await repoAgentsByIds(orm, p.id, numberArray(row.agentIds))
-  const pinnedByRepo = await repoPinnedAtMap(orm, ctx.humanPrincipal?.userId, [p.id])
-  return {
-    ...repoRow(row, credentialIdsByRepo.get(p.id) ?? []),
-    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-    canGovern: isRepoGovernor(actor, row.ownerUserId),
-    pinnedAt: pinnedByRepo.get(p.id) ?? null,
-    owner,
-    members: memberMap.get(p.id) ?? [],
-    agents,
-  }
+  const [team] = await orm
+    .select({ name: teams.name, ownerUserId: teams.ownerUserId })
+    .from(teams)
+    .where(eq(teams.id, Number(row.teamId)))
+    .limit(1)
+  const credentialIds = await repoCredentialIdsMap(orm, [p.id])
+  return repoView(
+    row,
+    team?.name === undefined ? null : String(team.name),
+    credentialIds.get(p.id) ?? [],
+    {
+      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+      canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
+    },
+  )
 }
 
 const repoSetPinned: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, pinned: z.boolean() }), raw)
-  const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
+  const actor = await requireRepoReadActor(ctx)
+  if (!ctx.humanPrincipal) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const orm = db(ctx)
   await assertRepo(orm, p.id)
-  const at = now()
-  await orm.transaction(async (tx) => {
-    const [existing] = await tx
-      .select({ pinnedAt: repoUserPrefs.pinnedAt })
-      .from(repoUserPrefs)
-      .where(and(eq(repoUserPrefs.userId, userId), eq(repoUserPrefs.repoId, p.id)))
-      .limit(1)
-    const alreadyPinned = existing?.pinnedAt != null
-    // 与 task/setPinned 对齐：仅布尔状态变化时写入，同值重复置顶不刷新时间。
-    if (p.pinned === alreadyPinned) return
-    await tx
-      .insert(repoUserPrefs)
-      .values({ userId, repoId: p.id, pinnedAt: p.pinned ? at : null, updatedAt: at })
-      .onConflictDoUpdate({
-        target: [repoUserPrefs.userId, repoUserPrefs.repoId],
-        set: { pinnedAt: p.pinned ? at : null, updatedAt: at },
-      })
-  })
-  const [state] = await orm
-    .select({ pinnedAt: repoUserPrefs.pinnedAt })
-    .from(repoUserPrefs)
-    .where(and(eq(repoUserPrefs.userId, userId), eq(repoUserPrefs.repoId, p.id)))
+  if (!(await canUseRepo(orm, actor, p.id)))
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  const [current] = await orm
+    .select({ pinnedAt: repos.pinnedAt })
+    .from(repos)
+    .where(eq(repos.id, p.id))
     .limit(1)
-  return { id: p.id, pinnedAt: state?.pinnedAt == null ? null : Number(state.pinnedAt) }
+  if ((p.pinned && current?.pinnedAt != null) || (!p.pinned && current?.pinnedAt == null))
+    return { id: p.id, pinnedAt: current?.pinnedAt == null ? null : Number(current.pinnedAt) }
+  const at = now()
+  const [row] = await orm
+    .update(repos)
+    .set({ pinnedAt: p.pinned ? at : null, updatedAt: at })
+    .where(eq(repos.id, p.id))
+    .returning({ pinnedAt: repos.pinnedAt })
+  return { id: p.id, pinnedAt: row?.pinnedAt == null ? null : Number(row.pinnedAt) }
 }
 
 const repoUpdate: RpcHandler = async (ctx, raw) => {
@@ -411,13 +394,13 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     z.object({
       id: IdSchema,
       name: NameSchema.optional(),
+      teamId: IdSchema.optional(),
       repoType: z.enum(['git', 'local_path', 'empty']).optional(),
       computerId: IdSchema.nullable().optional(),
       localPath: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
       description: z.string().nullable().optional(),
-      ownerUserId: IdSchema.nullable().optional(),
       subdirectory: z.string().nullable().optional(),
       allowInitScript: z.boolean().optional(),
       initSh: z.string().nullable().optional(),
@@ -430,27 +413,28 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  const currentOwner = current.ownerUserId === null ? null : Number(current.ownerUserId)
-  const changesOwner = p.ownerUserId !== undefined && p.ownerUserId !== currentOwner
-  if (changesOwner) {
-    if (!(await canGovernRepo(orm, actor, p.id)))
-      throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-    await assertHumanOrPrivileged(ctx)
-  } else if (!(await canUseRepo(orm, actor, p.id))) {
+  // B4：代码库写权限 = 团队 owner/超管；成员只读（凭证/记忆另走 canManage）。
+  if (!(await canGovernRepo(orm, actor, p.id)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-  }
-  if (p.ownerUserId !== undefined && p.ownerUserId !== null) {
-    const [ownerUser] = await orm
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.id, p.ownerUserId))
-      .limit(1)
-    if (!ownerUser) objectNotFound('user', p.ownerUserId)
-  }
   if (p.repoType !== undefined && p.repoType !== current.repoType)
     throw new RpcError('ImmutableField', '代码库类型不能修改')
-  const targetType = String(current.repoType)
+  const currentTeamId = Number(current.teamId)
+  const nextTeamId = p.teamId ?? currentTeamId
+  const changesTeam = p.teamId !== undefined && p.teamId !== currentTeamId
+  let oldTeamMembers = new Set<number>()
+  if (changesTeam) {
+    await assertHumanOrPrivileged(ctx)
+    if (!(await canGovernTeam(orm, actor, nextTeamId))) teamPermissionDenied()
+    const [target] = await orm
+      .select({ id: teams.id, isSystem: teams.isSystem })
+      .from(teams)
+      .where(and(eq(teams.id, nextTeamId), isNull(teams.deletedAt)))
+      .limit(1)
+    if (!target || target.isSystem) teamPermissionDenied()
+    oldTeamMembers = await teamMemberUserIds(orm, currentTeamId)
+  }
   const input = normalizeRepoInput(p)
+  const targetType = String(current.repoType)
   const targetLocalPath =
     input.localPath === undefined ? (current.localPath as string | null) : input.localPath
   const targetGitUrl = input.gitUrl === undefined ? (current.gitUrl as string | null) : input.gitUrl
@@ -500,11 +484,91 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   }
   if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
   const auditActor = await requireAuditActor(ctx)
+  let movedTaskCount = 0
+  let activeSessionCount = 0
+  let detachedAgentCount = 0
+  let targetTeamName: string | null = null
   const updated = await orm.transaction(async (tx) => {
+    const [lockedRepo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
+    if (!lockedRepo || lockedRepo.deletedAt !== null) objectNotFound('repo', p.id)
+    if (changesTeam) {
+      const openTasks = await tx
+        .select({ id: tasks.id, title: tasks.title, ownerUserId: tasks.ownerUserId })
+        .from(tasks)
+        .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
+      // 迁移的是该库全部任务（含已关闭）；openTasks 只用于负责人前置校验
+      const [taskCountRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(tasks)
+        .where(eq(tasks.repoId, p.id))
+      const missing: Array<{
+        id: number
+        title: string
+        ownerUserId: number
+        ownerDisplayName: string
+      }> = []
+      for (const task of openTasks) {
+        const owner = task.ownerUserId === null ? null : Number(task.ownerUserId)
+        if (owner !== null && !(await isTaskOwnerCandidate(tx, nextTeamId, owner))) {
+          const [user] = await tx
+            .select({ displayName: users.displayName })
+            .from(users)
+            .where(eq(users.id, owner))
+            .limit(1)
+          missing.push({
+            id: Number(task.id),
+            title: String(task.title),
+            ownerUserId: owner,
+            ownerDisplayName:
+              user?.displayName === undefined ? '未知用户' : String(user.displayName),
+          })
+        }
+      }
+      if (missing.length > 0)
+        throw new RpcError('TaskOwnerNotInTeam', '有开放任务的负责人不在目标团队', {
+          teamId: nextTeamId,
+          total: missing.length,
+          tasks: missing.slice(0, 20),
+        })
+      const targetMembers = await teamMemberUserIds(tx, nextTeamId)
+      const assignedAgentIds = new Set<number>()
+      for (const task of openTasks) {
+        const [row] = await tx
+          .select({ agentIds: tasks.agentIds, pausedAgentIds: tasks.pausedAgentIds })
+          .from(tasks)
+          .where(eq(tasks.id, task.id))
+          .limit(1)
+        for (const id of [...(row?.agentIds ?? []), ...(row?.pausedAgentIds ?? [])])
+          assignedAgentIds.add(Number(id))
+      }
+      if (assignedAgentIds.size > 0) {
+        const agentRows = await tx
+          .select({ ownerUserId: computers.ownerUserId })
+          .from(agents)
+          .innerJoin(computers, eq(computers.id, agents.computerId))
+          .where(inArray(agents.id, [...assignedAgentIds]))
+        detachedAgentCount = new Set(
+          agentRows
+            .map((row) => Number(row.ownerUserId))
+            .filter((owner) => !targetMembers.has(owner)),
+        ).size
+      }
+      const [sessionRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(sessions)
+        .innerJoin(tasks, eq(tasks.id, sessions.taskId))
+        .where(and(eq(tasks.repoId, p.id), eq(sessions.desiredState, 'active')))
+      activeSessionCount = Number(sessionRow?.count ?? 0)
+      await tx.update(tasks).set({ teamId: nextTeamId }).where(eq(tasks.repoId, p.id))
+      movedTaskCount = Number(taskCountRow?.count ?? 0)
+      await enqueueRepoSearchRefresh(tx, p.id, now())
+      targetTeamName = await teamNameOf(orm, nextTeamId)
+    }
     const [row] = await tx
       .update(repos)
       .set({
         ...(p.name !== undefined ? { name: p.name } : {}),
+        ...(changesTeam ? { teamId: nextTeamId } : {}),
         ...(input.localPath !== undefined ? { localPath: input.localPath } : {}),
         ...(input.gitUrl !== undefined ? { gitUrl: input.gitUrl } : {}),
         ...(targetType === 'git'
@@ -516,7 +580,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
             : {}),
         ...(input.branch !== undefined ? { branch: input.branch } : {}),
         ...(p.description !== undefined ? { description: p.description } : {}),
-        ...(p.ownerUserId !== undefined ? { ownerUserId: p.ownerUserId } : {}),
         ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
         ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
         ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
@@ -541,244 +604,27 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       })
     return row
   })
-  // 写后立即失效可见集缓存：放在事务提交后、后续 await 之前，避免"库已提交、缓存未清"窗口。
   clearRepoVisibilityCache()
-  if (changesOwner && currentOwner !== null) ctx.deps.accessChanges.publish([currentOwner])
-  const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
-    repoCredentialIdsMap(orm, [p.id]),
-    repoMembersByRepo(orm, [p.id]),
-    resolveRepoOwner(orm, updated.ownerUserId),
-  ])
-  const agents = await repoAgentsByIds(orm, p.id, numberArray(updated.agentIds))
-  return {
-    ...repoRow(updated, credentialIdsByRepo.get(p.id) ?? []),
-    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-    canGovern: isRepoGovernor(actor, updated.ownerUserId),
-    owner,
-    members: memberMap.get(p.id) ?? [],
-    agents,
-  }
-}
-
-const repoAddMember: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({
-      repoId: IdSchema,
-      userId: IdSchema,
-      role: z.enum(['maintainer', 'member']).optional().default('member'),
-    }),
-    raw,
-  )
-  const orm = db(ctx)
-  const repo = await assertRepo(orm, p.repoId)
-  await requireUseRepo(ctx, p.repoId)
-  const [user] = await orm
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.id, p.userId))
+  if (changesTeam) ctx.deps.accessChanges.publish([...oldTeamMembers])
+  const [team] = await orm
+    .select({ name: teams.name, ownerUserId: teams.ownerUserId })
+    .from(teams)
+    .where(eq(teams.id, Number(updated.teamId)))
     .limit(1)
-  if (!user) objectNotFound('user', p.userId)
-  const auditActor = await requireAuditActor(ctx)
-  const at = now()
-  try {
-    await orm.transaction(async (tx) => {
-      await tx.insert(repoMembers).values({
-        repoId: p.repoId,
-        userId: p.userId,
-        role: p.role,
-        createdAt: at,
-        updatedAt: at,
-      })
-      await recordAudit(tx, {
-        action: 'repo/addMember',
-        targetType: 'repo',
-        targetId: p.repoId,
-        targetName: String(repo.name),
-        actor: auditActor,
-        after: { userId: p.userId, role: p.role },
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
-    })
-  } catch (error) {
-    throw mapPostgresError(error)
-  }
-  clearRepoVisibilityCache()
-  return { repoId: p.repoId, userId: p.userId, role: p.role }
-}
-
-const repoRemoveMember: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ repoId: IdSchema, userId: IdSchema }), raw)
-  const orm = db(ctx)
-  await assertRepo(orm, p.repoId)
-  const actor = await requireResourceActor(ctx)
-  const auditActor = await requireAuditActor(ctx)
-  if (p.userId === actor.userId) {
-    // 成员可自己退出（负责人自退只删成员行，repos.ownerUserId 不变）。
-    if (!(await canUseRepo(orm, actor, p.repoId)))
-      throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-  } else {
-    await requireGovernRepo(ctx, p.repoId)
-    await assertHumanOrPrivileged(ctx)
-  }
-  const result = await ctx.deps.committedChanges.transaction(orm, async (tx, changes) => {
-    // 锁 Repo 行，与 repo/addAgent|removeAgent 的 agentIds read-modify-write 串行，避免丢写。
-    const [locked] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
-    if (!locked || locked.repoType === 'systemTest' || locked.deletedAt !== null)
-      objectNotFound('repo', p.repoId)
-    const deleted = await tx
-      .delete(repoMembers)
-      .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
-      .returning({ id: repoMembers.id, role: repoMembers.role })
-    if (deleted.length > 0)
-      await recordAudit(tx, {
-        action: 'repo/removeMember',
-        targetType: 'repo',
-        targetId: p.repoId,
-        targetName: String(locked.name),
-        actor: auditActor,
-        before: { userId: p.userId, role: deleted[0]?.role ?? null },
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
-    // 成员被移除后，其名下 Agent 不再属于本库；负责人自退仍是成员（ownerUserId 不变），豁免。
-    const ownerSelfExit = Number(locked.ownerUserId) === p.userId
-    const removedMember = deleted.length > 0 && !ownerSelfExit
-    if (removedMember) {
-      const owned = await tx
-        .select({ id: agents.id })
-        .from(agents)
-        .innerJoin(computers, eq(computers.id, agents.computerId))
-        .where(eq(computers.ownerUserId, p.userId))
-      const ownedIds = new Set(owned.map((row) => Number(row.id)))
-      const current = numberArray(locked.agentIds)
-      const next = current.filter((id) => !ownedIds.has(id))
-      if (next.length !== current.length)
-        await tx
-          .update(repos)
-          .set({ agentIds: next, updatedAt: now() })
-          .where(eq(repos.id, p.repoId))
-    }
-    // 撤权级联：清该用户 Agent 在本库开放 Task 的引用并结束相关 Session（best-effort 停止在提交后）。
-    const revocation = removedMember
-      ? await revokeUserFromOpenTasks(tx, changes, {
-          userId: p.userId,
-          at: now(),
-          repoIds: [p.repoId],
-        })
-      : { taskIds: [], sessionIds: [] }
-    return {
-      removed: deleted.length > 0,
-      revokedUserId: removedMember ? p.userId : null,
-      ...revocation,
-    }
-  })
-  if (result.revokedUserId !== null) ctx.deps.accessChanges.publish([result.revokedUserId])
-  clearRepoVisibilityCache()
-  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
-  for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)
-  return { removed: result.removed }
-}
-
-const repoAddAgent: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
-  const orm = db(ctx)
-  const actor = await requireResourceActor(ctx)
-  const auditActor = await requireAuditActor(ctx)
-  try {
-    const added = await orm.transaction(async (tx) => {
-      // 锁定 Repo 行，串行化并发的 read-modify-write，避免丢写。
-      const [repo] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
-      if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
-        objectNotFound('repo', p.repoId)
-      // 成员级；只能加自己的 Agent（超管不受限）——Agent 是个人的资源。
-      if (!(await canUseRepo(tx, actor, p.repoId)))
-        throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-      await assertUsableRepoAgent(tx, p.agentId)
-      if (!actor.isSuperAdmin) {
-        const [owner] = await tx
-          .select({ ownerUserId: computers.ownerUserId })
-          .from(agents)
-          .innerJoin(computers, eq(computers.id, agents.computerId))
-          .where(eq(agents.id, p.agentId))
-          .limit(1)
-        if (!owner || Number(owner.ownerUserId) !== actor.userId)
-          throw new RpcError('PermissionDenied', '只能将自己的智能体加入代码库')
-      }
-      const current = numberArray(repo.agentIds)
-      const added = !current.includes(p.agentId)
-      const next = [...new Set([...current, p.agentId])].sort((a, b) => a - b)
-      const changed =
-        next.length !== current.length || next.some((value, index) => value !== current[index])
-      if (changed)
-        await tx
-          .update(repos)
-          .set({ agentIds: next, updatedAt: now() })
-          .where(eq(repos.id, p.repoId))
-      if (added)
-        await recordAudit(tx, {
-          action: 'repo/addAgent',
-          targetType: 'repo',
-          targetId: p.repoId,
-          targetName: String(repo.name),
-          actor: auditActor,
-          after: { agentId: p.agentId },
-          sourceIp: ctx.sourceIp ?? null,
-          requestId: ctx.requestId,
-        })
-      return added
-    })
-    return { repoId: p.repoId, agentId: p.agentId, added }
-  } catch (error) {
-    throw mapPostgresError(error)
-  }
-}
-
-const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
-  const orm = db(ctx)
-  const actor = await requireResourceActor(ctx)
-  const auditActor = await requireAuditActor(ctx)
-  try {
-    const removed = await orm.transaction(async (tx) => {
-      const [repo] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
-      if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
-        objectNotFound('repo', p.repoId)
-      // 移除自己的 Agent = 成员自助；移除他人 = 负责人治理（Agent 不替人拍板）。
-      const [owner] = await tx
-        .select({ ownerUserId: computers.ownerUserId })
-        .from(agents)
-        .innerJoin(computers, eq(computers.id, agents.computerId))
-        .where(eq(agents.id, p.agentId))
-        .limit(1)
-      const isOwn = owner !== undefined && Number(owner.ownerUserId) === actor.userId
-      if (isOwn) {
-        if (!(await canUseRepo(tx, actor, p.repoId)))
-          throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-      } else {
-        if (!(await canGovernRepo(orm, actor, p.repoId)))
-          throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-        await assertHumanOrPrivileged(ctx)
-      }
-      const current = numberArray(repo.agentIds)
-      if (!current.includes(p.agentId)) return false
-      const next = current.filter((id) => id !== p.agentId)
-      await tx.update(repos).set({ agentIds: next, updatedAt: now() }).where(eq(repos.id, p.repoId))
-      await recordAudit(tx, {
-        action: 'repo/removeAgent',
-        targetType: 'repo',
-        targetId: p.repoId,
-        targetName: String(repo.name),
-        actor: auditActor,
-        before: { agentId: p.agentId },
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
-      return true
-    })
-    return { repoId: p.repoId, agentId: p.agentId, removed }
-  } catch (error) {
-    throw mapPostgresError(error)
+  const credentialIds = await repoCredentialIdsMap(orm, [p.id])
+  return {
+    ...repoView(
+      updated,
+      team?.name === undefined ? targetTeamName : String(team.name),
+      credentialIds.get(p.id) ?? [],
+      {
+        canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+        canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
+      },
+    ),
+    movedTaskCount,
+    activeSessionCount,
+    detachedAgentCount,
   }
 }
 
@@ -879,17 +725,13 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   const auditActor = await requireAuditActor(ctx)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
-  let result: {
-    taskIds: number[]
-    affectedInTx: number[]
-  }
+  let result: { taskIds: number[]; affectedInTx: number[] }
   try {
     result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
       if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
         objectNotFound('repo', p.id)
-      // 事务内成员快照兜底（提交后成员不可再增，仍以提交后读为准）
-      const affectedInTx = [...(await repoMemberUserIds(tx, p.id))]
+      const affectedInTx = [...(await teamMemberUserIds(tx, Number(repo.teamId)))]
       const openTasks = await tx
         .select({ id: tasks.id })
         .from(tasks)
@@ -913,26 +755,25 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         targetId: repo.id,
         targetName: repo.name,
         actor: auditActor,
-        before: { name: repo.name, ownerUserId: repo.ownerUserId },
+        before: { name: repo.name, teamId: repo.teamId },
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
-      // 删库后其拥有/被共享的凭证都不再对该库可用；清掉指向它的访问行，冻结由 repos.deletedAt 派生。
       await tx.delete(credentialRepos).where(eq(credentialRepos.repoId, p.id))
-      return {
-        taskIds: openTasks.map((task) => task.id),
-        affectedInTx,
-      }
+      return { taskIds: openTasks.map((task) => task.id), affectedInTx }
     })
   } catch (error) {
     throw mapPostgresError(error)
   }
-  // 软删=失权：先失效可见集缓存（提交后、后续 await 前），避免清缓存前的 await 窗口读到旧权限。
   clearRepoVisibilityCache()
-  // 通知 WS 关闭受影响用户的连接（复用 AUTH-02 AccessChanges）
   let affectedPost: number[] = []
   try {
-    affectedPost = [...(await repoMemberUserIds(ctx.deps.db.orm, p.id))]
+    const [repo] = await ctx.deps.db.orm
+      .select({ teamId: repos.teamId })
+      .from(repos)
+      .where(eq(repos.id, p.id))
+      .limit(1)
+    if (repo) affectedPost = [...(await teamMemberUserIds(ctx.deps.db.orm, Number(repo.teamId)))]
   } catch (error) {
     console.error('[repo/delete] member read for access change failed', { repoId: p.id, error })
   }
@@ -948,10 +789,6 @@ export function registerRepoRoutes(register: Register) {
     'repo/get': repoGet,
     'repo/update': repoUpdate,
     'repo/delete': repoDelete,
-    'repo/addMember': repoAddMember,
-    'repo/removeMember': repoRemoveMember,
-    'repo/addAgent': repoAddAgent,
-    'repo/removeAgent': repoRemoveAgent,
     'repo/removeCredentialShare': repoRemoveCredentialShare,
     'repo/setCredentialAutoMaterialize': repoSetCredentialAutoMaterialize,
     'repo/setPinned': repoSetPinned,
