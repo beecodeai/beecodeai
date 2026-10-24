@@ -7,17 +7,28 @@ const repoResponse = {
   teamId: 3,
   teamName: 'beecodeai',
   name: 'scratch',
-  repoType: 'empty',
-  gitUrl: null,
+  repoType: 'git',
+  gitUrl: 'https://example.test/scratch.git',
   localPath: null,
   branch: null,
   subdirectory: null,
 }
 
 describe('repo CLI', () => {
-  it('creates an empty repository without Git or local path fields', async () => {
+  it('creates a git repository with its Git URL', async () => {
     const { result, requests } = await runWithJsonResponse(
-      ['repo', 'create', '--team-id', '3', '--name', 'scratch', '--repo-type', 'empty'],
+      [
+        'repo',
+        'create',
+        '--team-id',
+        '3',
+        '--name',
+        'scratch',
+        '--repo-type',
+        'git',
+        '--git-url',
+        'https://example.test/scratch.git',
+      ],
       repoResponse,
     )
 
@@ -27,7 +38,8 @@ describe('repo CLI', () => {
     expect(requests[0].body).toEqual({
       teamId: 3,
       name: 'scratch',
-      repoType: 'empty',
+      repoType: 'git',
+      gitUrl: 'https://example.test/scratch.git',
       branch: 'main',
     })
   })

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAuditStandalone, requireAuditActor } from '../audit.js'
 import { IdSchema, parse, type Register } from '../business-shared.js'
@@ -89,7 +89,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
           })
           .from(tasks)
           .innerJoin(teams, eq(teams.id, tasks.teamId))
-          .innerJoin(repos, eq(repos.id, tasks.repoId))
+          .leftJoin(repos, eq(repos.id, tasks.repoId))
           .where(
             and(
               inArray(tasks.id, taskIds),

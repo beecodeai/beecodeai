@@ -33,6 +33,21 @@ export function assertOrphanAttachmentReadable(
  * - 任务行缺失（dangling taskId）：超管外一律拒绝（fail-closed）。
  * system 团队是隐藏自检域，仅超管可读。
  */
+export async function assertTaskAttachmentReadable(
+  db: RepoPermissionDb,
+  taskId: number,
+  actor: RepoReadActor,
+): Promise<void> {
+  const target = await taskReadTarget(db, taskId)
+  if (!target || target.repoDeleted || target.teamDeleted) throw attachmentPermissionDenied()
+  if (target.teamIsSystem) {
+    if (actor.isSuperAdmin) return
+    throw attachmentPermissionDenied()
+  }
+  if (await canReadTeam(db, actor, target.teamId)) return
+  throw attachmentPermissionDenied()
+}
+
 export async function assertAttachmentReadable(
   db: RepoPermissionDb,
   row: { taskId: number | null; createdByUserId: number | null },
@@ -42,12 +57,5 @@ export async function assertAttachmentReadable(
     assertOrphanAttachmentReadable(row, actor)
     return
   }
-  const target = await taskReadTarget(db, row.taskId)
-  if (!target || target.repoDeleted || target.teamDeleted) throw attachmentPermissionDenied()
-  if (target.teamIsSystem) {
-    if (actor.isSuperAdmin) return
-    throw attachmentPermissionDenied()
-  }
-  if (await canReadTeam(db, actor, target.teamId)) return
-  throw attachmentPermissionDenied()
+  await assertTaskAttachmentReadable(db, row.taskId, actor)
 }

@@ -117,9 +117,9 @@ describe('resource routes on PostgreSQL', () => {
   })
 })
 
-it('resolves request authors and creates the singleton system-test repo with Drizzle', async () => {
+it('resolves request authors and creates the singleton system team with Drizzle', async () => {
   const { resolveRequestAuthor } = await import('../../src/request-author-context.js')
-  const { ensureSystemTestRepo } = await import('../../src/system-test-repo.js')
+  const { ensureSystemTeam } = await import('../../src/system-team.js')
   const { sql } = await import('drizzle-orm')
   await database.orm.execute(
     sql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (9,'system-team@test','系统管理员','active','x',true,1,1) ON CONFLICT DO NOTHING`,
@@ -130,13 +130,13 @@ it('resolves request authors and creates the singleton system-test repo with Dri
     computerId: computer.computerId,
     runtimeType: 'claude',
   })
-  const system = await ensureSystemTestRepo(database.orm)
-  expect(await ensureSystemTestRepo(database.orm)).toEqual(system)
-  const repoId = system.repoId
+  const systemTeamId = await ensureSystemTeam(database.orm)
+  expect(await ensureSystemTeam(database.orm)).toBe(systemTeamId)
   const [task] = await database.orm
     .insert((await import('../../src/db/schema.js')).tasks)
     .values({
-      repoId,
+      repoId: null,
+      teamId: systemTeamId,
       title: 'Author task',
       status: 'open',
       agentIds: [agent.id as number],

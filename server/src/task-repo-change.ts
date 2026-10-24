@@ -1,69 +1,116 @@
 import { eq } from 'drizzle-orm'
 import { objectNotFound } from './business-shared.js'
-import { attachments, repos, sessions, taskEvents, tasks } from './db/schema.js'
+import { attachments, repos, sessions, taskEvents, tasks, teams } from './db/schema.js'
 import { canReadTeam, isTaskOwnerCandidate, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import { isIndexableAttachment } from './search/attachment-text.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
 import type { LockedTask, TaskTransaction } from './task-events.js'
 
+export interface TaskPlacement {
+  teamId?: number
+  repoId?: number | null
+}
+
 /**
- * 任务换库的唯一实现（task/update 在事务内调用）。
+ * 任务归属（团队/代码库）变更的唯一实现。
  *
- * 只允许「未分配执行者且从未有过会话」的任务换库：一旦分配执行者或拥有过会话，
- * 执行环境（workdir/会话/凭证物化）已建立，禁止换库，要换只能新建任务。
- * 写入 repoId 时清掉执行态字段（特权 / 自动跟进），并对任务与全部事件重建搜索索引。
- * 调用方保证 targetRepoId 与 task.repoId 不同。
+ * 只允许「未分配执行者且从未有过会话」的任务变更：一旦分配执行者或拥有过会话，
+ * 执行环境（workdir/会话/凭证物化）已建立，禁止变更，要换只能新建任务。
+ * 清掉执行态字段（特权 / 自动跟进），并对任务与全部事件重建搜索索引。
+ *
+ * 不变量：
+ * - repoId 非空时必须属于目标团队（RepoNotInTeam）；
+ * - 调用者必须能读源团队和目标团队；
+ * - 任务负责人必须同时能访问源/目标团队（没有负责人时不约束）。
  */
-export async function applyRepoChange(
+async function applyTaskPlacement(
   tx: TaskTransaction,
   actor: RepoReadActor,
   task: LockedTask,
-  targetRepoId: number,
-): Promise<void> {
-  const [targetRepo] = await tx
+  target: TaskPlacement,
+): Promise<typeof tasks.$inferSelect> {
+  // 目标库先锁，和 task/create 的锁序一致，避免并发换库 / 建任务死锁。
+  if (target.repoId !== undefined && target.repoId !== null)
+    await tx
+      .select({ id: repos.id })
+      .from(repos)
+      .where(eq(repos.id, target.repoId))
+      .limit(1)
+      .for('update')
+
+  const [current] = await tx
     .select({
-      id: repos.id,
-      repoType: repos.repoType,
-      teamId: repos.teamId,
-      deletedAt: repos.deletedAt,
+      teamId: tasks.teamId,
+      repoId: tasks.repoId,
+      executorAgentId: tasks.executorAgentId,
     })
-    .from(repos)
-    .where(eq(repos.id, targetRepoId))
-    .limit(1)
-    .for('update')
-  if (!targetRepo || targetRepo.repoType === 'systemTest' || targetRepo.deletedAt !== null)
-    objectNotFound('repo', targetRepoId)
-  // 在锁定的 task 行上重读当前团队，避免与 repo 改归属并发时把任务换到别的团队。
-  const [currentTask] = await tx
-    .select({ teamId: tasks.teamId })
     .from(tasks)
     .where(eq(tasks.id, task.id))
     .for('update')
-  const teamId = Number(currentTask?.teamId ?? task.teamId)
-  if (!(await canReadTeam(tx, actor, teamId)))
-    throw new RpcError('PermissionDenied', '你没有权限更换该任务的代码库')
-  if (Number(targetRepo.teamId) !== teamId)
-    throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
-  if (!(await canReadTeam(tx, actor, Number(targetRepo.teamId))))
-    throw new RpcError('PermissionDenied', '你没有权限将任务移入该代码库')
-  const currentSessions = await tx
-    .select({ id: sessions.id })
-    .from(sessions)
-    .where(eq(sessions.taskId, task.id))
-  if (task.executorAgentId !== null || currentSessions.length > 0)
-    throw new RpcError('InvalidParams', '任务一旦分配执行者或拥有对话，就不能更换代码库')
+  if (!current) objectNotFound('task', task.id)
+
+  const currentTeamId = Number(current.teamId)
+  const currentRepoId = current.repoId === null ? null : Number(current.repoId)
+  const nextTeamId = target.teamId ?? currentTeamId
+  const nextRepoId = target.repoId === undefined ? currentRepoId : target.repoId
+
+  if (nextTeamId === currentTeamId && nextRepoId === currentRepoId) {
+    const [unchanged] = await tx.select().from(tasks).where(eq(tasks.id, task.id)).limit(1)
+    if (!unchanged) objectNotFound('task', task.id)
+    return unchanged
+  }
+
+  if (
+    current.executorAgentId !== null ||
+    (
+      await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.taskId, task.id))
+        .limit(1)
+    ).length > 0
+  )
+    throw new RpcError('TaskStarted', '任务已分配执行者或拥有会话，不能更换团队或代码库')
+
+  if (nextRepoId !== null) {
+    const [targetRepo] = await tx
+      .select({ id: repos.id, teamId: repos.teamId, deletedAt: repos.deletedAt })
+      .from(repos)
+      .where(eq(repos.id, nextRepoId))
+      .limit(1)
+      .for('update')
+    if (!targetRepo || targetRepo.deletedAt !== null) objectNotFound('repo', nextRepoId)
+    if (Number(targetRepo.teamId) !== nextTeamId)
+      throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
+  }
+
+  // 锁目标团队行：与 team/delete 的「锁团队 → 数任务」串行化，避免任务被移入正在删除的团队。
+  await tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.id, nextTeamId))
+    .limit(1)
+    .for('update')
+
+  if (!(await canReadTeam(tx, actor, currentTeamId)))
+    throw new RpcError('PermissionDenied', '你没有权限更换该任务的团队或代码库')
+  if (!(await canReadTeam(tx, actor, nextTeamId)))
+    throw new RpcError('PermissionDenied', '你没有权限将任务移入该团队')
+
   const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
   if (
     ownerUserId !== null &&
-    (!(await isTaskOwnerCandidate(tx, teamId, ownerUserId)) ||
-      !(await isTaskOwnerCandidate(tx, Number(targetRepo.teamId), ownerUserId)))
+    (!(await isTaskOwnerCandidate(tx, currentTeamId, ownerUserId)) ||
+      !(await isTaskOwnerCandidate(tx, nextTeamId, ownerUserId)))
   )
-    throw new RpcError('InvalidParams', '任务负责人必须同时能访问变更前后的两个代码库')
+    throw new RpcError('InvalidParams', '任务负责人必须同时能访问变更前后的两个团队')
+
   const [changed] = await tx
     .update(tasks)
     .set({
-      repoId: targetRepoId,
+      teamId: nextTeamId,
+      repoId: nextRepoId,
       privilegedMode: false,
       autoFollowUpEnabled: false,
       autoFollowUpLastActivityAt: null,
@@ -95,4 +142,29 @@ export async function applyRepoChange(
     ],
     changed.updatedAt,
   )
+  return changed
+}
+
+/** 任务换库（团队不变）。目标库必须属于任务当前团队。 */
+export async function applyRepoChange(
+  tx: TaskTransaction,
+  actor: RepoReadActor,
+  task: LockedTask,
+  targetRepoId: number,
+): Promise<void> {
+  await applyTaskPlacement(tx, actor, task, { repoId: targetRepoId })
+}
+
+/** 任务换团队；targetRepoId 省略时保留当前库（必须属于新团队），显式 null 表示清空为无库任务。 */
+export async function applyTeamChange(
+  tx: TaskTransaction,
+  actor: RepoReadActor,
+  task: LockedTask,
+  targetTeamId: number,
+  targetRepoId?: number | null,
+): Promise<void> {
+  await applyTaskPlacement(tx, actor, task, {
+    teamId: targetTeamId,
+    ...(targetRepoId === undefined ? {} : { repoId: targetRepoId }),
+  })
 }

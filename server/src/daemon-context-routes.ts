@@ -243,8 +243,9 @@ const context: RpcHandler = async (ctx, raw) => {
       createdAt: Number(authority.agent.createdAt),
       updatedAt: Number(authority.agent.updatedAt),
     },
-    task: { ...taskRow(authority.task), referencedRepoIds },
-    repo: repoRow(authority.repo),
+    // teamName 供 daemon 首提示的「团队」行；taskRow 已有可选 teamName 通道
+    task: { ...taskRow({ ...authority.task, teamName: authority.team.name }), referencedRepoIds },
+    repo: authority.repo === null ? null : repoRow(authority.repo),
     referencedRepos,
     agentMemory,
     credentialCatalog: await buildCredentialCatalog(db, ctx.deps.secretBox, {
@@ -311,7 +312,6 @@ const credential: RpcHandler = async (ctx, raw) => {
   await assertSessionComputer(ctx, p.sessionId)
   const authority = await sessionAuthority(db, p.sessionId)
   const taskId = Number(authority.task.id)
-  const taskRepoId = Number(authority.repo.id)
   const declaredIds = numberArray(authority.task.credentialIds)
   const [credential] = await db
     .select()

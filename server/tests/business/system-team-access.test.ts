@@ -16,13 +16,12 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 /**
- * systemTest 自检库是 Server 启动时创建的全局隐藏库，没有 owner/成员（system-test-repo.ts）。
- * 它豁免库成员判定覆盖三类入口，各有真实 RPC 用例：
+ * system 团队是自检的隐藏域：任务只有 teamId、没有 repoId（repoId=NULL）。
+ * 它豁免团队成员判定覆盖三类入口：
  * - 会话 RPC（allowSystemTest）：tests/daemon-ingress/daemon-ingress.test.ts；
  * - task 读（task/get、task/getEvents）：本文件；
  * - task 写（comment/create、task/setParent 等共用 assertTaskAccess 的入口）：本文件。
- * 否则全新 Server 上的智能体自检发不出评论（task 43944）。同时锁住豁免不外溢到普通库、
- * 也不影响列表隐藏口径。
+ * 同时锁住豁免不外溢到普通团队、也不影响列表隐藏口径。
  */
 let root: string
 let target: OpenTestDatabase
@@ -35,8 +34,8 @@ let superToken: string
 const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'system-test-access-'))
-  target = await openTestDatabase('system_test_access')
+  root = mkdtempSync(join(tmpdir(), 'system-team-access-'))
+  target = await openTestDatabase('system_team_access')
   db = target.database
   await target.client.query(
     `
@@ -49,10 +48,9 @@ beforeEach(async () => {
     INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (2,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING;
     INSERT INTO "teams" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (100,999,'normal-team',1,1) ON CONFLICT DO NOTHING;
     INSERT INTO "repos" ("id","name","repoType","gitUrl","teamId","createdAt","updatedAt") VALUES
-      (1,'BeeCodeAI 系统测试','systemTest',NULL,2,1,1),
       (2,'Normal repo','git','https://github.com/acme/repo.git',100,1,1);
     INSERT INTO "tasks" ("id","repoId","teamId","title","status","agentIds","executorAgentId","workflowStage","createdAt","updatedAt") VALUES
-      (1,1,2,'Self test','open','[1]'::jsonb,1,'developing',1,1),
+      (1,NULL,2,'Self test','open','[1]'::jsonb,1,'developing',1,1),
       (2,2,100,'Normal task','open','[1]'::jsonb,1,'developing',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt")
       VALUES (1,1,1,1,'active',1,1);
@@ -60,8 +58,8 @@ beforeEach(async () => {
   )
   setTestDaemonEndpoint(1, 'http://daemon')
   await target.syncIdentities()
-  humanToken = await seedHumanSession(db, 'system-test-human')
-  superToken = await seedHumanSession(db, 'system-test-super', { isSuperAdmin: true })
+  humanToken = await seedHumanSession(db, 'system-team-human')
+  superToken = await seedHumanSession(db, 'system-team-super', { isSuperAdmin: true })
   await encryptSeededSecrets(target.database.orm)
   deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
@@ -105,7 +103,7 @@ function humanRpc(token: string, method: string, params: unknown = {}) {
   return post(humanHeaders(token), method, params)
 }
 
-describe('systemTest repo task access (no owner/member)', () => {
+describe('system 团队无库任务访问（no owner/member）', () => {
   it('lets the self-test Agent write a comment through the real comment/create RPC', async () => {
     const created = await agentRpc('comment/create', { taskId: 1, content: '收到' })
     expect(created.status).toBe(200)
@@ -134,7 +132,6 @@ describe('systemTest repo task access (no owner/member)', () => {
   })
 
   it('authorDisplayName 只按 human 作者取名，agent/user id 撞号不串名', async () => {
-    // user 1 与 agent 1 的 id 相同；给 user 1 建一个会话 token
     const token = randomBytes(32).toString('base64url')
     await db.orm.insert(authSessions).values({
       userId: 1,
@@ -163,7 +160,6 @@ describe('systemTest repo task access (no owner/member)', () => {
   })
 
   it('opens the other entry that shares the same task write gate (task/setParent)', async () => {
-    // workflow 与 App 事件长连接也调用同一个 assertTaskAccess；setParent 是同一写门的独立入口。
     expect((await agentRpc('task/setParent', { id: 1, parentTaskId: null })).status).toBe(200)
   })
 
@@ -175,14 +171,14 @@ describe('systemTest repo task access (no owner/member)', () => {
     ).toBe(200)
   })
 
-  it('does not leak the exemption to a normal repo with no owner/member', async () => {
+  it('does not leak the exemption to a normal team with no owner/member', async () => {
     expect((await agentRpc('comment/create', { taskId: 2, content: 'x' })).status).toBe(403)
     expect((await agentRpc('task/getEvents', { taskId: 2 })).status).toBe(403)
     expect((await agentRpc('task/get', { id: 2 })).status).toBe(403)
     expect((await humanRpc(humanToken, 'task/getEvents', { taskId: 2 })).status).toBe(403)
   })
 
-  it('keeps the systemTest repo and its tasks hidden from lists', async () => {
+  it('keeps the system team and its tasks hidden from lists', async () => {
     const repoIds = (
       (await humanRpc(superToken, 'repo/list')).body.items as Array<{ id: number }>
     ).map((row) => Number(row.id))
@@ -196,10 +192,10 @@ describe('systemTest repo task access (no owner/member)', () => {
     expect(taskIds).not.toContain(1)
   })
 
-  it('still treats a soft-deleted systemTest repo as missing', async () => {
-    await target.client.query('UPDATE "repos" SET "deletedAt"=1 WHERE "id"=1')
-    expect((await agentRpc('comment/create', { taskId: 1, content: '收到' })).status).toBe(404)
-    expect((await agentRpc('task/get', { id: 1 })).status).toBe(404)
-    expect((await agentRpc('task/getEvents', { taskId: 1 })).status).toBe(404)
+  it('still treats a soft-deleted repo task as missing', async () => {
+    await target.client.query('UPDATE "repos" SET "deletedAt"=1 WHERE "id"=2')
+    expect((await agentRpc('comment/create', { taskId: 2, content: '收到' })).status).toBe(404)
+    expect((await agentRpc('task/get', { id: 2 })).status).toBe(404)
+    expect((await agentRpc('task/getEvents', { taskId: 2 })).status).toBe(404)
   })
 })

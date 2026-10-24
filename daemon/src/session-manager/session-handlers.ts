@@ -37,7 +37,7 @@ const repoUseSchema = z.object({
   sessionId: id,
   repoId: id,
   name: z.string(),
-  repoType: z.enum(['git', 'local_path', 'empty', 'systemTest']),
+  repoType: z.enum(['git', 'local_path']),
   gitUrl: z.string().nullable(),
   branch: z.string().nullable(),
   localPath: z.string().nullable(),

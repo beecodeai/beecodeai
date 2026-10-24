@@ -6,7 +6,7 @@ import type { PullRequestLink } from './task-events.js'
 
 export interface TaskResponse {
   id: number
-  repoId: number
+  repoId: number | null
   teamId: number
   teamName?: string
   repoName?: string
@@ -59,7 +59,8 @@ export interface TaskResponse {
 }
 
 export interface CreateTaskParams {
-  repoId: number
+  teamId: number
+  repoId?: number | null
   title: string
   description?: string
   /** 仅重复任务创建时显式传入；普通任务不传，由服务端播种本库自动授权。 */
@@ -72,7 +73,8 @@ export interface CreateTaskParams {
 
 export interface UpdateTaskParams {
   id: number
-  repoId?: number
+  teamId?: number
+  repoId?: number | null
   title?: string
   description?: string
   /** 凭证授权走 task/authorizeCredential / task/revokeCredential，task/update 不再接收。 */

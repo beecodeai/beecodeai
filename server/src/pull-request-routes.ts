@@ -37,7 +37,7 @@ type ExecutionComputer = {
 
 type OperationTarget = {
   task: typeof tasks.$inferSelect
-  repoId: number
+  repoId: number | null
   repoGitUrl: string | null
   computerId: number
   sessionId?: number
@@ -53,7 +53,7 @@ async function taskContext(ctx: Parameters<RpcHandler>[0], taskId: number) {
       repoDeletedAt: repos.deletedAt,
     })
     .from(tasks)
-    .innerJoin(repos, eq(repos.id, tasks.repoId))
+    .leftJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, taskId))
   if (!row)
     throw new RpcError('ObjectNotFound', '任务不存在', {
@@ -61,7 +61,11 @@ async function taskContext(ctx: Parameters<RpcHandler>[0], taskId: number) {
       objectId: String(taskId),
     })
   if (row.repoDeletedAt !== null) throw new RpcError('RepoDeleted', '代码库已删除')
-  return { task: row.task, repoId: row.repoId, repoGitUrl: row.repoGitUrl }
+  return {
+    task: row.task,
+    repoId: row.repoId === null ? null : Number(row.repoId),
+    repoGitUrl: row.repoGitUrl,
+  }
 }
 
 async function callerTarget(
@@ -574,6 +578,7 @@ const create: RpcHandler = async (ctx, raw) => {
   )
   if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
+  if (current.repoId === null) throw new RpcError('RepoRequired', '该任务没有代码库，无法创建变更')
   const created = await daemonCall(
     ctx,
     current,
@@ -627,6 +632,7 @@ const list: RpcHandler = async (ctx, raw) => {
   )
   if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
+  if (current.repoId === null) throw new RpcError('RepoRequired', '该任务没有代码库，无法查询变更')
   if (current.sessionId === undefined)
     throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const target = listTarget(p.repo, current.repoGitUrl)

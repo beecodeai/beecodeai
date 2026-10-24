@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest'
-import { AUDIT_METHODS, AUDITED_METHODS, listAuditMethodCatalog } from '../../src/audit.js'
+import {
+  AUDIT_METHODS,
+  AUDITED_METHODS,
+  listAuditMethodCatalog,
+  MANUAL_AUDIT_ACTIONS,
+} from '../../src/audit.js'
 import { SERVER_METHODS } from '../../src/methods.js'
 
 it('classifies every Server method as audited or excluded exactly once', () => {
@@ -32,12 +37,23 @@ it('classifies every Server method as audited or excluded exactly once', () => {
 
   expect(AUDITED_METHODS.get('auth/login')?.failureAudited).toBe(true)
   expect(AUDITED_METHODS.get('auth/logout')?.failureAudited).toBe(false)
+
+  // manual action 不是 RPC 方法：不能混进 SERVER_METHODS，也不能与 audited/excluded 重名。
+  const manualActions = MANUAL_AUDIT_ACTIONS.map((entry) => entry.action)
+  expect(new Set(manualActions).size).toBe(manualActions.length)
+  for (const entry of MANUAL_AUDIT_ACTIONS) {
+    expect(SERVER_METHODS, entry.action).not.toContain(entry.action)
+    expect(audited.has(entry.action)).toBe(false)
+    expect(excluded.has(entry.action)).toBe(false)
+    expect(entry.targetType.length).toBeGreaterThan(0)
+    expect(entry.reason.trim().length).toBeGreaterThan(0)
+  }
 })
 
 it('exposes the audited catalog in display order with sorted deduped target types', () => {
   const catalog = listAuditMethodCatalog()
-  // 与 audited 一一对应（不枚举精确集合，随分片增长）
-  expect(catalog.actions).toHaveLength(AUDIT_METHODS.audited.length)
+  // audited 方法 + manual action 都出现在目录里（不枚举精确集合，随分片增长）
+  expect(catalog.actions).toHaveLength(AUDIT_METHODS.audited.length + MANUAL_AUDIT_ACTIONS.length)
   // 域展示顺序固定；域内保持 AUDITED_METHODS 声明顺序
   expect([...new Set(catalog.actions.map((entry) => entry.domain))]).toEqual([
     'account',
@@ -47,10 +63,16 @@ it('exposes the audited catalog in display order with sorted deduped target type
     'system',
   ])
   const declaredOrder = AUDIT_METHODS.audited.map((entry) => entry.method)
-  const catalogOrder = catalog.actions.map((entry) => entry.method)
-  expect(catalogOrder).toEqual(declaredOrder)
+  const catalogAuditedOrder = catalog.actions
+    .filter((entry) => AUDITED_METHODS.has(entry.method))
+    .map((entry) => entry.method)
+  expect(catalogAuditedOrder).toEqual(declaredOrder)
+  for (const entry of MANUAL_AUDIT_ACTIONS)
+    expect(catalog.actions.map((action) => action.method)).toContain(entry.action)
   for (const entry of catalog.actions) {
-    expect(AUDITED_METHODS.get(entry.method)?.targetType, entry.method).toBe(entry.targetType)
+    const manual = MANUAL_AUDIT_ACTIONS.find((action) => action.action === entry.method)
+    const targetType = manual?.targetType ?? AUDITED_METHODS.get(entry.method)?.targetType
+    expect(targetType, entry.method).toBe(entry.targetType)
   }
   // targetTypes 去重且升序
   const expected = [...new Set(catalog.actions.map((entry) => entry.targetType))].sort(

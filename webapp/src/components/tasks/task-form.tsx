@@ -2,14 +2,14 @@
  * TaskForm — 任务创建表单
  *
  * 功能：
- * - 选择项目（平铺按钮组，单选）
+ * - 先选团队（默认第一项），再选该团队的代码库（可不选 = 临时工作区）
  * - 输入标题
  * - 描述区（MentionEditor + 附件上传 + 凭证引用，复用 TaskMessageEditor）
  * - 重复任务配置
  */
 
 import { X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PageFooter } from '@/components/page-footer'
 import { PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
@@ -23,26 +23,34 @@ import { RepoButtonGroup } from '@/components/tasks/repo-button-group.js'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { TitleField } from '@/components/tasks/title-field.js'
 import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
+import { TeamPicker } from '@/components/team-picker.js'
 import { Button } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
+import { sortReposByPinned } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
 import type { AgentConfig } from '@/services/agent-store'
 import type { RepoConfig } from '@/services/repo-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
+import type { TeamConfig } from '@/services/team-store.js'
+
+/** 表单内部选择：null = 尚未初始化；none = 明确无库。不要用 null 同时表达两件事。 */
+type RepoChoice = { kind: 'repo'; id: number } | { kind: 'none' } | null
 
 interface TaskFormProps {
-  /** 平铺的代码库（由父组件根据清单类型收窄） */
-  availableRepos: RepoConfig[]
-  /** 全量代码库（「更多…」候选）；缺省时等同 availableRepos */
-  allRepos?: RepoConfig[]
+  /** 全部可见代码库 */
+  repos: RepoConfig[]
+  teams: TeamConfig[]
+  /** 从团队详情/chip 进入时预选的团队 */
+  defaultTeamId?: number
   /** 可选 Agent 列表 */
   agents: AgentConfig[]
   /** 提交回调 */
   onSubmit: (data: {
+    teamId: number
+    repoId: number | null
     title: string
     description?: string
-    repoId: number
-    /** 仅重复任务携带；普通任务不传，由服务端播种本库自动授权。 */
+    /** 仅重复任务携带；普通任务不传，由服务端播种团队自动授权。 */
     credentialIds?: number[]
     isRecurring?: boolean
     recurrenceRule?: string | null
@@ -54,8 +62,9 @@ interface TaskFormProps {
 }
 
 export function TaskForm({
-  availableRepos,
-  allRepos = availableRepos,
+  repos,
+  teams,
+  defaultTeamId,
   agents,
   onSubmit,
   submitting = false,
@@ -63,7 +72,10 @@ export function TaskForm({
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
-  const [repoId, setRepoId] = useState<number | null>(null)
+  const [teamId, setTeamId] = useState<number | null>(defaultTeamId ?? null)
+  const [repoChoice, setRepoChoice] = useState<RepoChoice>(null)
+  const [repoTouched, setRepoTouched] = useState(false)
+  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
   const [credentialIds, setCredentialIds] = useState<number[]>([])
@@ -77,16 +89,44 @@ export function TaskForm({
     setIsUploading(v)
   }, [])
 
-  // 默认选中平铺列表的第一个（自定义清单的库 / 特殊清单的置顶库）
+  // 团队默认第一项；从团队详情/chip 进入时预选该团队。
   useEffect(() => {
-    if (availableRepos.length > 0 && repoId === null) {
-      setRepoId(availableRepos[0].id)
-    }
-  }, [availableRepos, repoId])
+    if (teamId !== null) return
+    const first = defaultTeamId ?? teams[0]?.id
+    if (first !== undefined) setTeamId(first)
+  }, [teamId, teams, defaultTeamId])
 
-  const credentialCandidates = useCredentialCandidates(repoId, recurringState.isRecurring)
+  const teamRepos = useMemo(
+    () => sortReposByPinned(repos.filter((repo) => repo.teamId === teamId)),
+    [repos, teamId],
+  )
+
+  // 默认选第一个库；用户点「无代码库」后不会被打回第一个。
+  // repos 晚于表单到达（冷启动/重连）时，未手动选过的「默认无库」要回选第一个。
+  useEffect(() => {
+    if (teamId === null) return
+    if (repoChoice === null) {
+      const first = teamRepos[0]
+      setRepoChoice(first ? { kind: 'repo', id: first.id } : { kind: 'none' })
+      return
+    }
+    if (!repoTouched && repoChoice.kind === 'none' && teamRepos.length > 0) {
+      setRepoChoice({ kind: 'repo', id: teamRepos[0]!.id })
+    }
+  }, [repoChoice, teamId, teamRepos, repoTouched])
+
+  const handleTeamChange = (nextTeamId: number) => {
+    if (nextTeamId === teamId) return
+    // 团队换了，旧库一定不再适用；清空后由默认逻辑选新团队第一个库（或明确无库）。
+    setRepoChoice(null)
+    setRepoTouched(false)
+    setTeamId(nextTeamId)
+  }
+
+  const selectedRepoId = repoChoice?.kind === 'repo' ? repoChoice.id : null
+  const credentialCandidates = useCredentialCandidates(teamId, recurringState.isRecurring)
   const credentialAutoIds = credentialCandidates.autoIds
-  // 重复任务打开时，默认选中本库「自动授权」集合；切换代码库时重置为新库的集合。
+  // 重复任务打开时，默认选中团队「自动授权」集合；切换团队时重置为新团队的集合。
   useEffect(() => {
     if (!recurringState.isRecurring || !credentialCandidates.loaded) return
     setCredentialIds(credentialAutoIds)
@@ -94,14 +134,13 @@ export function TaskForm({
   }, [recurringState.isRecurring, credentialCandidates.loaded, credentialAutoIds])
 
   const recurringError = validateRecurringState(recurringState)
-  const canSubmit = title.trim() && repoId !== null && !recurringError
+  const canSubmit = title.trim() && teamId !== null && repoChoice !== null && !recurringError
   const credentialChips = credentialIds.map((id) => {
     const item = credentialCandidates.items.find((candidate) => candidate.id === id)
     return { id, label: item?.label ?? `#${id}`, tag: item?.tag ?? '' }
   })
 
-  // 只有用户真的改过选择才显式传 credentialIds；未改则交给服务端按本库自动授权播种，
-  // 避免候选未加载/失败时把空集当成“显式空集”。
+  // 只有用户真的改过选择才显式传 credentialIds；未改则交给服务端按团队自动授权播种。
   const explicitCredentialIds = credentialTouched ? { credentialIds } : {}
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -109,7 +148,6 @@ export function TaskForm({
     if (!canSubmit || isUploadingRef.current || submitInFlightRef.current) return
     submitInFlightRef.current = true
     try {
-      // Build description with attachment markdown
       const attachmentMd = getAttachmentMarkdown(
         attachments
           .filter((att) => att.status === 'ready')
@@ -124,9 +162,10 @@ export function TaskForm({
         [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined
 
       const base = {
+        teamId: teamId as number,
+        repoId: repoChoice?.kind === 'repo' ? repoChoice.id : null,
         title: title.trim(),
         description: fullDescription,
-        repoId: repoId!,
       }
 
       if (!recurringState.isRecurring) {
@@ -148,7 +187,6 @@ export function TaskForm({
         return
       }
 
-      // scheduled: draft → RRULE 字符串 + dtstart
       const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
       await onSubmit({
         ...base,
@@ -163,26 +201,45 @@ export function TaskForm({
     }
   }
 
+  const teamName = teams.find((team) => team.id === teamId)?.name ?? '选择团队'
+
   return (
     <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
       <div className="flex-1 overflow-auto">
         <FormCard className="mt-4">
-          {/* 代码库选择 */}
+          <button
+            type="button"
+            onClick={() => setTeamPickerOpen(true)}
+            className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/40"
+          >
+            <span className="shrink-0 text-[15px] text-[#344054]">团队</span>
+            <span className="ml-auto truncate text-[15px] text-[#344054]">{teamName}</span>
+          </button>
+
+          <div className="h-px bg-border mx-4" />
+
           <RepoButtonGroup
-            repos={availableRepos}
-            allRepos={allRepos}
-            selectedId={repoId}
-            onSelect={setRepoId}
+            repos={teamRepos}
+            allRepos={repos}
+            selectedId={selectedRepoId}
+            onSelect={(id) => {
+              setRepoChoice({ kind: 'repo', id })
+              setRepoTouched(true)
+            }}
+            allowNone
+            noneSelected={repoChoice?.kind === 'none'}
+            onSelectNone={() => {
+              setRepoChoice({ kind: 'none' })
+              setRepoTouched(true)
+            }}
           />
 
           <div className="h-px bg-border mx-4" />
 
-          {/* 标题 */}
           <TitleField value={title} onChange={setTitle} />
 
           <div className="h-px bg-border mx-4" />
 
-          {/* 描述（可选） */}
           <div className="px-4 py-3.5">
             <div className="text-[13px] text-muted-foreground mb-1">描述（可选）</div>
             <TaskMessageEditor
@@ -193,7 +250,8 @@ export function TaskForm({
               onAttachmentsChange={setAttachments}
               disabled={submitting}
               allowedCategories={['repo']}
-              repoId={repoId ?? undefined}
+              repoId={selectedRepoId ?? undefined}
+              teamId={teamId ?? undefined}
               onUploadingChange={handleUploadingChange}
               blockOnFailedUpload
             />
@@ -201,12 +259,11 @@ export function TaskForm({
 
           <div className="h-px bg-border mx-4" />
 
-          {/* 重复设置 */}
           <RecurringSettings
             state={recurringState}
             onChange={setRecurringState}
             agents={agents}
-            repoId={repoId}
+            repoId={selectedRepoId}
           />
 
           {recurringState.isRecurring && (
@@ -253,25 +310,34 @@ export function TaskForm({
         </FormCard>
       </div>
 
-      {/* 校验错误提示 */}
       {recurringError && (
         <div className="px-4 py-2">
           <p className="text-[13px] text-destructive text-center">{recurringError}</p>
         </div>
       )}
 
-      {/* 底部提交按钮 */}
-      <PageFooter className="bg-transparent border-0 pb-6">
+      <PageFooter>
         <Button
           type="submit"
           variant="primary"
           size="lg"
-          className="w-full active:scale-[0.98] transition-transform"
+          className="w-full"
           disabled={!canSubmit || submitting || isUploading}
         >
-          {submitting ? '提交中...' : '创建任务'}
+          {submitting ? '创建中...' : '创建任务'}
         </Button>
       </PageFooter>
+
+      <TeamPicker
+        visible={teamPickerOpen}
+        teams={teams}
+        selectedId={teamId}
+        onSelect={(id) => {
+          handleTeamChange(id)
+          setTeamPickerOpen(false)
+        }}
+        onClose={() => setTeamPickerOpen(false)}
+      />
 
       <PickerModal
         visible={credentialPickerOpen}

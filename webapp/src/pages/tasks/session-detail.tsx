@@ -12,6 +12,7 @@ import { ChatMessageList } from '@/components/chat/chat-message-list'
 import { SessionInfoSheet } from '@/components/chat/session-info-sheet'
 import { PageLayout } from '@/components/page-layout'
 import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
+import { taskRepoLabel } from '@/lib/display-labels.js'
 import { errorText } from '@/lib/sdk'
 import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
@@ -68,7 +69,10 @@ export function SessionDetail() {
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
 
   const task = taskById[taskId ?? '']
-  const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
+  const repoName = useRepoStore((state) =>
+    task && task.repoId !== null ? state.getRepo(task.repoId)?.name : null,
+  )
+  const repoLabel = task ? taskRepoLabel(task, repoName) : undefined
   const session = sessionId === undefined ? undefined : sessionById[sessionId]
   const blocks = useMemo(
     () => (sessionId === undefined ? [] : (blocksMap[sessionId] ?? [])),
@@ -236,7 +240,7 @@ export function SessionDetail() {
         sessionId={sessionId}
         taskTitle={task?.title}
         taskId={taskId}
-        repoName={repoName}
+        repoName={repoLabel}
         agentId={session?.agentId}
         agentName={agentConfig?.name}
         desiredState={session?.desiredState}

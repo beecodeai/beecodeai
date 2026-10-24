@@ -214,7 +214,10 @@ export class SessionServerClient {
       context.agent.computerId !== this.computerId
     )
       return false
-    if (context.task.id !== context.session.taskId || context.task.repoId !== context.repo.id)
+    if (
+      context.task.id !== context.session.taskId ||
+      context.task.repoId !== (context.repo?.id ?? null)
+    )
       return false
     if (context.referencedRepos.length !== context.task.referencedRepoIds.length) return false
     if (
@@ -224,6 +227,7 @@ export class SessionServerClient {
     )
       return false
     const validRepoPlacement = (repo: typeof context.repo) => {
+      if (repo === null) return true
       if (repo.repoType === 'git') return Boolean(repo.gitUrl) && repo.localPath === null
       if (repo.repoType === 'local_path')
         return (
@@ -235,21 +239,7 @@ export class SessionServerClient {
           repo.initSh === null &&
           repo.workdirCacheJson === null
         )
-      if (repo.repoType === 'empty')
-        return (
-          repo.gitUrl === null &&
-          repo.localPath === null &&
-          repo.subdirectory === null &&
-          repo.allowInitScript === false &&
-          repo.initSh === null &&
-          repo.workdirCacheJson === null
-        )
-      return (
-        repo.computerId === null &&
-        repo.gitUrl === null &&
-        repo.localPath === null &&
-        repo.initSh === null
-      )
+      return false
     }
     return validRepoPlacement(context.repo) && context.referencedRepos.every(validRepoPlacement)
   }

@@ -60,11 +60,9 @@ async function setupTestDatabase(prefix: string) {
   return { target, database: target.database }
 }
 
-async function systemTestRepoId(target: OpenTestDatabase): Promise<number> {
-  const row = await target.one<{ id: number }>(
-    `SELECT "id" FROM "repos" WHERE "repoType" = 'systemTest'`,
-  )
-  if (!row) throw new Error('system test repo missing')
+async function systemTeamId(target: OpenTestDatabase): Promise<number> {
+  const row = await target.one<{ id: number }>(`SELECT "id" FROM "teams" WHERE "isSystem"`)
+  if (!row) throw new Error('system team missing')
   return row.id
 }
 
@@ -96,7 +94,8 @@ async function insertCommentOnCopiedTask(
   const [otherTask] = await target.database.orm
     .insert(tasks)
     .values({
-      repoId: await systemTestRepoId(target),
+      repoId: null,
+      teamId: await systemTeamId(target),
       title: 'Other self-test',
       description: '',
       status: 'open',
@@ -203,15 +202,15 @@ function contextFor(target: OpenTestDatabase, client: DaemonClientMock) {
 
 async function hiddenTaskCount(target: OpenTestDatabase) {
   return target.one<{ count: number }>(
-    `SELECT count(*)::int AS count FROM "tasks" WHERE "repoId" = $1`,
-    [await systemTestRepoId(target)],
+    `SELECT count(*)::int AS count FROM "tasks" WHERE "teamId" = $1 AND "repoId" IS NULL`,
+    [await systemTeamId(target)],
   )
 }
-/** The self-test Task rows retained in the systemTest Repo, oldest first. */
+/** The self-test Task rows retained in the system team, oldest first. */
 async function selfTestTasks(target: OpenTestDatabase) {
   return target.query<{ id: number; status: string; closedAt: string | null }>(
-    `SELECT "id", "status", "closedAt" FROM "tasks" WHERE "repoId" = $1 ORDER BY "id"`,
-    [await systemTestRepoId(target)],
+    `SELECT "id", "status", "closedAt" FROM "tasks" WHERE "teamId" = $1 AND "repoId" IS NULL ORDER BY "id"`,
+    [await systemTeamId(target)],
   )
 }
 
@@ -263,7 +262,7 @@ it('orchestrates a self-closed Runtime over normal EOF with an independent statu
     relayDrained: true,
   })
   expect(client.stop).toHaveBeenCalledTimes(1)
-  // The self-test Task row is retained (hidden from lists by the systemTest Repo) and closed.
+  // The self-test Task row is retained (hidden from lists by the system team) and closed.
   expect(client.transient).not.toHaveBeenCalled()
   expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
   await expectSelfTestTaskClosed(target)
@@ -634,8 +633,8 @@ it('keeps a failed self-test Task closed without blocking a later independent se
     `SELECT "tasks"."id" AS "taskId", "sessions"."id" AS "sessionId"
      FROM "tasks"
      JOIN "sessions" ON "sessions"."taskId" = "tasks"."id"
-     WHERE "tasks"."repoId" = $1`,
-    [await systemTestRepoId(target)],
+     WHERE "tasks"."teamId" = $1 AND "tasks"."repoId" IS NULL`,
+    [await systemTeamId(target)],
   )
   if (!retained) throw new Error('retained self-test records missing')
   await expectSelfTestTaskClosed(target)

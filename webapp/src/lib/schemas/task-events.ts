@@ -107,7 +107,7 @@ export type TaskEvent =
 
 export interface TaskConfig {
   id: number
-  repoId: number
+  repoId: number | null
   teamId: number
   teamName?: string
   repoName?: string

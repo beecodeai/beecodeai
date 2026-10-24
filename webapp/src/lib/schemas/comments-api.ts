@@ -4,7 +4,7 @@
 
 export interface CommentResponse {
   id: number
-  repoId: number
+  repoId: number | null
   taskId: number
   authorId: number | null
   authorType: 'agent' | 'user' | 'system'

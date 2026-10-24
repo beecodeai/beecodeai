@@ -1,11 +1,11 @@
 /**
  * task 子命令组 — 任务管理
  *
- * beecodeai task create --repo-id <repo> --title <title> [--parent-task-id <id>]
+ * beecodeai task create (--team-id <team> | --repo-id <repo>) --title <title> [--parent-task-id <id>]
  * beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>]
  * beecodeai task get --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
- * beecodeai task update --id <id> [--repo-id <repo>] [--title <title>]
+ * beecodeai task update --id <id> [--team-id <team>] [--repo-id <repo> | --clear-repo] [--title <title>]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
@@ -236,7 +236,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
   task
     .command('create')
     .description('创建任务')
-    .requiredOption('--repo-id <repo>', '项目 ID', parsePositiveId)
+    .option('--team-id <team>', '归属团队 ID；与 --repo-id 至少给一个', parsePositiveId)
+    .option('--repo-id <repo>', '项目 ID；省略则创建无库任务', parsePositiveId)
     .requiredOption('--title <title>', '任务标题')
     .option(
       '--description <description>',
@@ -265,7 +266,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
       withErrorHandling(
         async (
           opts: {
-            repoId: number
+            teamId?: number
+            repoId?: number
             title: string
             description?: string
             descriptionFile?: string
@@ -276,11 +278,15 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw invalidParams('不能同时指定 --description 和 --description-file')
           }
+          if (opts.teamId === undefined && opts.repoId === undefined) {
+            throw invalidParams('必须指定 --team-id 或 --repo-id')
+          }
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
           const params: Record<string, unknown> = {
-            repoId: opts.repoId,
+            ...(opts.teamId === undefined ? {} : { teamId: opts.teamId }),
+            ...(opts.repoId === undefined ? {} : { repoId: opts.repoId }),
             title: opts.title,
             ...currentAuthor(),
             ...recurringParams(opts),
@@ -385,7 +391,9 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .description('更新任务')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--title <title>', '新标题')
+    .option('--team-id <team>', '更换任务团队（仅未开始的任务）', parsePositiveId)
     .option('--repo-id <repo>', '更换任务代码库（仅未开始的任务）', parsePositiveId)
+    .option('--clear-repo', '清空任务代码库，变为无库任务（仅未开始的任务）')
     .option('--description <desc>', '任务描述（仅待办任务可修改）')
     .option('--description-file <path>', '从文件读取任务描述（仅待办任务可修改）')
     .option('--is-recurring', '设为重复任务')
@@ -410,7 +418,9 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         async (
           opts: {
             id: number
+            teamId?: number
             repoId?: number
+            clearRepo?: boolean
             title?: string
             description?: string
             descriptionFile?: string
@@ -418,6 +428,9 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         ) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw invalidParams('不能同时指定 --description 和 --description-file')
+          }
+          if (opts.clearRepo && opts.repoId !== undefined) {
+            throw invalidParams('不能同时指定 --clear-repo 和 --repo-id')
           }
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
@@ -428,7 +441,9 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             ...recurringParams(opts),
           }
           if (opts.title) params.title = opts.title
+          if (opts.teamId !== undefined) params.teamId = opts.teamId
           if (opts.repoId !== undefined) params.repoId = opts.repoId
+          if (opts.clearRepo) params.repoId = null
           if (description !== undefined) params.description = description
           const result = await serverApiCall('task/update', params)
           output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))

@@ -1074,3 +1074,24 @@ it('rejects malformed pullRequest/list requests', async () => {
   }
   expect(calls).toEqual([])
 })
+
+it('returns RepoRequired for create/list on a repo-less Task but keeps listComputers working', async () => {
+  await target.client.query(`
+    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","ownerUserId","createdAt","updatedAt")
+      VALUES (2,NULL,'No repo','open','[1]'::jsonb,1,(SELECT "id" FROM "users" LIMIT 1),1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt")
+      VALUES (2,2,1,1,'active',1,1);
+  `)
+
+  const created = await rpc('pullRequest/create', { title: 'x', draft: false }, 2)
+  expect(created.response.status).toBe(409)
+  expect(created.body.code).toBe('RepoRequired')
+
+  const listed = await rpc('pullRequest/list', {}, 2)
+  expect(listed.response.status).toBe(409)
+  expect(listed.body.code).toBe('RepoRequired')
+
+  const computers = await rpc('pullRequest/listComputers', { taskId: 2 })
+  expect(computers.response.status).toBe(200)
+  expect(Array.isArray(computers.body.items)).toBe(true)
+})

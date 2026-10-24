@@ -156,12 +156,12 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     executorAgentId: 1,
     reviewerAgentId: 2,
     repoId: 9,
-    repoIds: { main: 9, github: 9, gitee: 9, scp: 9, empty: 9 },
+    repoIds: { main: 9, github: 9, gitee: 9, scp: 9 },
     credentialId: 20,
     teamId: 30,
     teamIds: { main: 30, second: 31 },
     taskId: 12,
-    taskIds: { primary: 12, backlog: 12, pinned: 12, closed: 12 },
+    taskIds: { primary: 12, backlog: 12, pinned: 12, closed: 12, noRepo: 12 },
   })
 
   const methods = calls.map(([pathname]) => pathname.split('/api/')[1])
@@ -188,7 +188,6 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'repo/create',
     'repo/create',
     'repo/create',
-    'repo/create',
     'credential/create',
     'task/create',
     'comment/create',
@@ -201,6 +200,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'comment/create',
     'task/create',
     'task/close',
+    'task/create',
   ])
   const credentialCall = calls.find(([pathname]) => pathname.endsWith('/credential/create'))[1]
   assert.equal(credentialCall.scope, 'team')

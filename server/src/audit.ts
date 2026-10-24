@@ -69,9 +69,16 @@ export interface ExcludedMethod {
   method: string
   reason: string
 }
+/** 非 RPC 的治理动作：只写成功审计，不参与失败钩子。 */
+export interface ManualAuditAction {
+  action: string
+  targetType: string
+  reason: string
+}
 export interface AuditDomain {
   audited: readonly AuditMethod[]
   excluded: readonly ExcludedMethod[]
+  manual?: readonly ManualAuditAction[]
 }
 
 export type AuditDomainName = 'account' | 'device' | 'repo' | 'credential' | 'system'
@@ -95,6 +102,12 @@ export const AUDITED_METHODS: ReadonlyMap<string, AuditMethod> = new Map(
   AUDIT_METHODS.audited.map((entry) => [entry.method, entry]),
 )
 
+export const MANUAL_AUDIT_ACTIONS: readonly (ManualAuditAction & {
+  domain: AuditDomainName
+})[] = DOMAINS.flatMap(({ domain, methods }) =>
+  (methods.manual ?? []).map((entry) => ({ ...entry, domain })),
+)
+
 /** 审计筛选目录的一条动作：audit/methods 的唯一真源。 */
 export interface AuditMethodCatalogEntry {
   method: string
@@ -109,13 +122,18 @@ export interface AuditMethodCatalog {
 
 /** 仅暴露 audited 的 method/domain/targetType；域顺序 + 域内声明顺序，targetTypes 升序去重。 */
 export function listAuditMethodCatalog(): AuditMethodCatalog {
-  const actions = DOMAINS.flatMap(({ domain, methods }) =>
-    methods.audited.map((entry) => ({
+  const actions = DOMAINS.flatMap(({ domain, methods }) => [
+    ...methods.audited.map((entry) => ({
       method: entry.method,
       domain,
       targetType: entry.targetType,
     })),
-  )
+    ...(methods.manual ?? []).map((entry) => ({
+      method: entry.action,
+      domain,
+      targetType: entry.targetType,
+    })),
+  ])
   const targetTypes = [...new Set(actions.map((entry) => entry.targetType))].sort((left, right) =>
     left.localeCompare(right),
   )

@@ -614,11 +614,30 @@ describe('attachment ownership', () => {
     expect(memberDenied.status).toBe(403)
     expect(((await memberDenied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
 
-    // 超管 bypass：与读侧 assertAttachmentReadable 同口径
-    const superAllowed = await upload(
+    // 软删库对所有角色都不可读，上传与读侧同口径（超管也不能绕过）。
+    const superDenied = await upload(
       formFor('soft-super.png', [1], task.id),
       humanHeaders(superToken),
     )
-    expect(superAllowed.status).toBe(200)
+    expect(superDenied.status).toBe(403)
+    expect(((await superDenied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
   })
+})
+
+it('supports comment, attachment, close and reopen on a repo-less task', async () => {
+  const created = await rpc('task/create', { teamId: 1, title: '无库链路' }, tokenA)
+  expect(created.response.status).toBe(200)
+  const taskId = Number(created.body.id)
+  expect(created.body.repoId).toBeNull()
+
+  const comment = await rpc('comment/create', { taskId, content: '无库评论' }, tokenA)
+  expect(comment.response.status).toBe(200)
+
+  const uploaded = await upload(formFor('no-repo.png', [1, 2, 3], taskId), humanHeaders(tokenA))
+  expect(uploaded.status).toBe(200)
+
+  const closed = await rpc('task/close', { id: taskId }, tokenA)
+  expect(closed.response.status).toBe(200)
+  const reopened = await rpc('task/reopen', { id: taskId }, tokenA)
+  expect(reopened.response.status).toBe(200)
 })

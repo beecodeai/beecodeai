@@ -1,6 +1,6 @@
 import { and, eq, exists, inArray, isNull, or } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
-import { computers, repos, taskEvents, tasks, teamMembers, teams, users } from './db/schema.js'
+import { computers, repos, tasks, teamMembers, teams, users } from './db/schema.js'
 import { resolvePrivilegedExecutorState } from './privileged-executor.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
@@ -225,7 +225,7 @@ async function loadRepoTeamId(db: RepoPermissionDb, repoId: number): Promise<num
   return row === undefined ? undefined : Number(row.teamId)
 }
 
-/** 库读/日常使用 = 库所属团队的成员；systemTest 库（system 团队）与软删库一律 false。 */
+/** 库读/日常使用 = 库所属团队的成员；system 团队与软删库一律 false。 */
 export async function canReadRepo(
   db: RepoPermissionDb,
   actor: RepoReadActor | null,
@@ -485,15 +485,6 @@ export function teamPermissionDenied(): never {
   throw new RpcError('PermissionDenied', '团队不存在或你没有权限')
 }
 
-/**
- * systemTest 自检库是 Server 懒建的全局隐藏库，没有 owner/成员（system-test-repo.ts）。
- * 它对库成员判定的豁免是同一个规则：会话 RPC（allowSystemTest）、task 读门、task 写判定
- * 共用这一处定义，避免三处各写一份字符串判断而漂移。
- */
-export function isSystemTestRepoType(repoType: string | null | undefined): boolean {
-  return repoType === 'systemTest'
-}
-
 /** 库存在且未软删；软删库按不存在交给原 handler 返回 404（不泄漏存在性）。 */
 export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean> {
   const [row] = await db
@@ -507,11 +498,11 @@ export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean
 export interface TaskReadTarget {
   id: number
   teamId: number
-  /** system 团队：任务 ACL 的固定豁免（与旧 repoType='systemTest' 同一语义）。 */
+  /** system 团队：任务 ACL 的固定豁免（无库、无成员关系）。 */
   teamIsSystem: boolean
   teamDeleted: boolean
-  repoId: number
-  /** leftJoin 的库类型；仅在悬空 repoId 时为 null。 */
+  repoId: number | null
+  /** leftJoin 的库类型；无库或悬空 repoId 时为 null。 */
   repoType: string | null
   repoDeleted: boolean
 }
@@ -541,7 +532,7 @@ export async function taskReadTarget(
     teamId: Number(row.teamId),
     teamIsSystem: row.teamIsSystem === true,
     teamDeleted: row.teamDeletedAt !== null,
-    repoId: Number(row.repoId),
+    repoId: row.repoId === null ? null : Number(row.repoId),
     repoType: row.repoType,
     repoDeleted: row.repoDeletedAt !== null,
   }

@@ -63,7 +63,7 @@ export function credentialImpact(credentialId: number, tasks: TaskConfig[]) {
 
 export function tasksAffectedByRepo(repoId: number, tasks: TaskConfig[]) {
   return openTasks(tasks)
-    .filter((task) => task.repoId === repoId)
+    .filter((task) => task.repoId !== null && task.repoId === repoId)
     .map((task) => ({ id: task.id, name: task.title }))
 }
 
@@ -89,7 +89,7 @@ export function computerImpact(
     tasks: openTasks(tasks)
       .filter(
         (task) =>
-          repoIds.has(task.repoId) ||
+          (task.repoId !== null && repoIds.has(task.repoId)) ||
           [...agentIds].some((agentId) => taskReferencesAgent(task, agentId)),
       )
       .map((task) => ({

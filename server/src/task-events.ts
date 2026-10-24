@@ -3,7 +3,7 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import type { CommittedChangeSet } from './committed-changes.js'
 import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
+import { agents, computers, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import {
   isTaskOwnerCandidate,
@@ -196,15 +196,8 @@ export async function recordTaskEvent(
 
   // 轻回复不参与搜索索引；@ / 成员自动加入 / 自动跟进活动时间也一律不处理。
   if (input.type !== 'reaction' && event.content?.trim()) {
-    const [repo] = await tx
-      .select({ repoType: repos.repoType })
-      .from(repos)
-      .where(eq(repos.id, task.repoId))
-      .limit(1)
-    if (
-      repo?.repoType !== 'systemTest' &&
-      (await isEventWithinSearchLimit(tx, input.taskId, event.id))
-    )
+    // 无库任务也要索引；system 团队由搜索 worker 的 teams.isSystem=false 过滤。
+    if (await isEventWithinSearchLimit(tx, input.taskId, event.id))
       await enqueueSearchRefresh(tx, 'event', event.id, at)
   }
 

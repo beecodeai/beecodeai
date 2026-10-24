@@ -429,7 +429,7 @@ describe('Human transport authentication and projections', () => {
     setTestDaemonEndpoint(91, `http://127.0.0.1:${address.port}`)
     await encryptSeededSecrets(target.database.orm)
     await target.client.query(
-      `INSERT INTO "repos" ("id","teamId","name","repoType","createdAt","updatedAt") VALUES (91,1,'workfile-repo','empty',1,1)`,
+      `INSERT INTO "repos" ("id","teamId","name","repoType","createdAt","updatedAt") VALUES (91,1,'workfile-repo','git',1,1)`,
     )
     await target.client.query(
       `INSERT INTO "tasks" ("id","repoId","teamId","title","status","createdAt","updatedAt") VALUES (91,91,1,'workfile-task','open',1,1)`,

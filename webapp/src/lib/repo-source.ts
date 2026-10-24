@@ -1,14 +1,13 @@
 /**
  * 代码库行来源文案、搜索匹配与置顶排序（列表 / 选择器共用）。
  *
- * 行副行：git = 归一后的完整地址（host/组织/仓库）；local_path = 实际本地路径；
- * empty = 「临时目录」。归一规则：去协议/去 git@ 与 .git/去尾斜杠、scp 冒号转斜杠、
+ * 行副行：git = 归一后的完整地址（host/组织/仓库）；local_path = 实际本地路径。归一规则：去协议/去 git@ 与 .git/去尾斜杠、scp 冒号转斜杠、
  * host 小写（路径保留原样）。
  */
 
 export interface RepoSourceRepo {
   name?: string
-  repoType: 'git' | 'local_path' | 'empty'
+  repoType: 'git' | 'local_path'
   gitUrl: string | null
   localPath: string | null
 }
@@ -26,14 +25,11 @@ export interface RepoListItem extends RepoSortable {
 
 const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
 
-/** 取用于展示/搜索的代码库来源：完整 Git 地址 / 实际本地路径 / 临时目录。 */
+/** 取用于展示/搜索的代码库来源：完整 Git 地址 / 实际本地路径。 */
 export function repoSourceLabel(repo: RepoSourceRepo): string {
   if (repo.repoType === 'git') return normalizeGitUrl(repo.gitUrl) || '未配置 Git 地址'
-  if (repo.repoType === 'local_path') {
-    const path = repo.localPath?.trim()
-    return path ? path : '本地路径'
-  }
-  return '临时目录'
+  const path = repo.localPath?.trim()
+  return path ? path : '本地路径'
 }
 
 /** 归一 Git 地址：去协议/用户/.git/尾斜杠，scp 冒号转斜杠，host 小写。 */

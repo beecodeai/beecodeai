@@ -80,7 +80,10 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'task/setPinned', reason: '个人偏好：不记' },
   { method: 'task/setWatching', reason: '归属个人且不敏感：不记' },
   { method: 'task/trigger', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
-  { method: 'task/update', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
+  {
+    method: 'task/update',
+    reason: '任务内容/协作由 taskEvents 承接；团队变更另写 task/setTeam 治理审计',
+  },
   { method: 'usage/generate', reason: '纯读：不改变状态' },
   { method: 'usage/ccusageInstall', reason: '系统自动/设备内部：非人工治理' },
   { method: 'usage/ccusageStatus', reason: '纯读：不改变状态' },

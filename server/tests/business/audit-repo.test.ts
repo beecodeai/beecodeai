@@ -243,7 +243,12 @@ describe.sequential('audit repo governance end-to-end', () => {
     expect(await successRows('team/removeMember')).toHaveLength(1)
   })
   it('audits team addAgent/removeAgent only when membership really changes', async () => {
-    const repo = await rpc('repo/create', { teamId: 1, name: 'agent-case', repoType: 'empty' })
+    const repo = await rpc('repo/create', {
+      teamId: 1,
+      name: 'agent-case',
+      repoType: 'git',
+      gitUrl: 'https://example.test/agent-case.git',
+    })
     const teamId = Number(repo.body.teamId)
     await target.query('DELETE FROM "auditEvents"')
     const first = await rpc('team/addAgent', { teamId, agentId })
@@ -291,7 +296,12 @@ describe.sequential('audit repo governance end-to-end', () => {
   it('writes a failure row for a rejected repo/update', async () => {
     const repoId = await createRepo('update-immutable')
     await target.query('DELETE FROM "auditEvents"')
-    const response = await rpc('repo/update', { id: repoId, repoType: 'empty' })
+    const response = await rpc('repo/update', {
+      id: repoId,
+      repoType: 'local_path',
+      computerId: 1,
+      localPath: '/tmp/repo',
+    })
     expect(response.status).toBe(409)
     expect(response.body.code).toBe('ImmutableField')
     const rows = await failureRows('repo/update')

@@ -8,7 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -26,7 +26,7 @@ function computerToken(computerId: number, byte: number): string {
   return `${computerId}.${Buffer.alloc(32, byte).toString('base64url')}`
 }
 
-async function enrollComputer(computerId: number, byte: number): Promise<string> {
+async function _enrollComputer(computerId: number, byte: number): Promise<string> {
   const token = computerToken(computerId, byte)
   await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
     token,
@@ -42,7 +42,7 @@ function rawAttachmentRef(value: unknown): string {
   return ref.slice('mention://attachment/'.length)
 }
 
-function storedAttachmentPath(attachment: { attachmentRef: string; createdAt: number }): string {
+function _storedAttachmentPath(attachment: { attachmentRef: string; createdAt: number }): string {
   const relative = rawAttachmentRef(attachment.attachmentRef)
   const date = new Date(attachment.createdAt).toISOString().slice(0, 10).replaceAll('-', '')
   return `${date}/${relative}`
@@ -110,14 +110,14 @@ async function rpc(method: string, params: unknown = {}) {
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
-function uploadAttachment(form: FormData) {
+function _uploadAttachment(form: FormData) {
   return fetch(`${base}/api/attachment/upload`, {
     method: 'POST',
     headers: humanHeaders(humanToken),
     body: form,
   })
 }
-async function getAttachment(path: string, range?: string) {
+async function _getAttachment(path: string, range?: string) {
   await target.client.query(
     `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
      VALUES (2147483000,1,'Attachment reader',$1,1,1)
@@ -850,24 +850,26 @@ describe('central business HTTP API', () => {
     expect(updated.body.computerId).toBeNull()
   })
 
-  it('creates empty Repos and keeps repoType immutable', async () => {
+  it('creates git Repos and keeps repoType immutable', async () => {
     const created = await rpc('repo/create', {
       teamId: 1,
       name: 'Temporary workspace',
-      repoType: 'empty',
+      repoType: 'git',
+      gitUrl: 'https://example.test/workspace.git',
     })
     expect(created.response.status).toBe(200)
     expect(created.body).toMatchObject({
-      repoType: 'empty',
-      gitUrl: null,
+      repoType: 'git',
+      gitUrl: 'https://example.test/workspace.git',
       localPath: null,
       subdirectory: null,
     })
 
     const changed = await rpc('repo/update', {
       id: created.body.id,
-      repoType: 'git',
-      gitUrl: 'https://example.test/repo.git',
+      repoType: 'local_path',
+      computerId: 1,
+      localPath: '/tmp/workspace',
     })
     expect(changed.response.status).toBe(409)
     expect(changed.body.code).toBe('ImmutableField')

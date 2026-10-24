@@ -74,7 +74,7 @@ beforeAll(async () => {
     .values({
       ownerUserId: 1,
       name: 'Workfile repo',
-      repoType: 'test',
+      repoType: 'git',
       createdAt: now,
       updatedAt: now,
     })

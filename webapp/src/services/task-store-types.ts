@@ -109,7 +109,8 @@ export interface TaskActions {
   loadTask: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
-    repoId: number
+    teamId: number
+    repoId: number | null
     title: string
     description?: string
     credentialIds?: number[]
@@ -162,7 +163,8 @@ export interface TaskActions {
       recurrenceRule?: string | null
       dtstart?: number | null
       recurringAgentIds?: number[]
-      repoId?: number
+      teamId?: number
+      repoId?: number | null
     },
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>

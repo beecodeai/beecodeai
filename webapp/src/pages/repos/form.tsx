@@ -166,8 +166,7 @@ export function RepoForm() {
     teamId > 0 &&
     !nameDuplicate &&
     !saving &&
-    (repoType === 'empty' ||
-      (repoType === 'git' && Boolean(gitUrl.trim())) ||
+    ((repoType === 'git' && Boolean(gitUrl.trim())) ||
       (computerId !== null && !validateLocalPathFormat(localPath)))
 
   const basicDirty =
@@ -472,18 +471,6 @@ export function RepoForm() {
                 >
                   <FolderOpen size={15} />
                   本地路径
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTypeChange('empty')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
-                    repoType === 'empty'
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-muted-foreground border-border hover:bg-accent'
-                  }`}
-                >
-                  <FolderOpen size={15} />
-                  临时目录
                 </button>
               </div>
             </FormField>

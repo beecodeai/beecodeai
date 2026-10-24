@@ -21,8 +21,8 @@ export interface TaskSearchItem {
     title: string
     teamId: number
     teamName: string
-    repoId: number
-    repoName: string
+    repoId: number | null
+    repoName: string | null
     status: 'open' | 'closed'
     updatedAt: number
   }
