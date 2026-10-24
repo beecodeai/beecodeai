@@ -266,7 +266,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         : null
     const createdByUserId = author.type === 'user' ? author.id : actorUserId
     // 描述不声明凭证（Boss 218140/218141）：描述里出现的凭证 mention 一律忽略，当普通文本。
-    // 显式集合仅 user 可设（与「评论声明凭证」同规则）；未传 → 空集，不再按代码库自动播种。
+    // 显式集合仅 user 可设（与「评论声明凭证」同规则）；未传 → 仅按团队 autoMaterialize 播种，不再看代码库。
     if (input.credentialIds !== undefined && author.type !== 'user')
       throw new RpcError('PermissionDenied', '只有用户可以设置任务凭证')
     const explicitCredentialIds =

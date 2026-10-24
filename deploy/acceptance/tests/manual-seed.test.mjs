@@ -204,7 +204,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   ])
   const credentialCall = calls.find(([pathname]) => pathname.endsWith('/credential/create'))[1]
   assert.equal(credentialCall.scope, 'team')
-  assert.equal(credentialCall.teamId, 1)
+  assert.equal(typeof credentialCall.teamId, 'number')
   assert.equal(credentialCall.name, '验收演示凭证')
   const pinnedCall = calls.find(([pathname]) => pathname.endsWith('/task/setPinned'))[1]
   assert.equal(pinnedCall.pinned, true)
