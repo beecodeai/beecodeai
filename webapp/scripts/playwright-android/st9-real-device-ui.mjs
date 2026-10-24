@@ -569,8 +569,8 @@ export function buildVisibleNavigationMatrix(fixture) {
       to: `/home/tasks/${fixture.taskId}`,
     },
     taskList: { role: 'button', name: '返回任务列表', to: '/home' },
-    profileTab: { role: 'button', name: '我的', to: '/home?tab=profile' },
-    tasksTab: { role: 'button', name: '任务', to: '/home' },
+    profileTab: { role: 'button', name: '我的', to: '/home?tab=profile', testId: 'mobile-tab-bar' },
+    tasksTab: { role: 'button', name: '任务', to: '/home', testId: 'mobile-tab-bar' },
     agentList: { role: 'button', name: '智能体', to: '/agents' },
     agentDetail: {
       role: 'button',
@@ -594,7 +594,8 @@ export function buildVisibleNavigationMatrix(fixture) {
 }
 
 async function clickVisibleRoute(page, step) {
-  const control = page.getByRole(step.role, { name: step.name, exact: true })
+  const scope = step.testId ? page.getByTestId(step.testId) : page
+  const control = scope.getByRole(step.role, { name: step.name, exact: true })
   await control.waitFor({ state: 'visible', timeout: 20_000 })
   await control.click()
   await page.waitForURL((url) => `${url.pathname}${url.search}` === step.to, { timeout: 20_000 })
@@ -716,7 +717,10 @@ async function main() {
         .getByText('已连接', { exact: true })
         .first()
         .waitFor({ state: 'visible', timeout: 20_000 })
-      await page.getByRole('button', { name: '我的', exact: true }).click()
+      await page
+        .getByTestId('mobile-tab-bar')
+        .getByRole('button', { name: '我的', exact: true })
+        .click()
       await page.getByRole('button', { name: '电脑', exact: true }).click()
     } else {
       await page
