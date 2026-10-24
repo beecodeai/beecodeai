@@ -40,7 +40,7 @@ export function TaskFormPage() {
   const isEdit = taskId !== undefined
   const navigate = useNavigate()
 
-  const { repos, fetchRepos } = useRepoStore()
+  const { repos, fetchRepos, loading: reposLoading } = useRepoStore()
   const { teams, fetchTeams, loading: teamsLoading } = useTeamStore()
   const { agents, fetchAgents } = useAgentStore()
   const addTask = useTaskStore((state) => state.addTask)
@@ -226,6 +226,10 @@ export function TaskFormPage() {
           <Button variant="primary" size="sm" onClick={() => navigate('/teams/create')}>
             先创建团队
           </Button>
+        </div>
+      ) : teamsLoading || reposLoading ? (
+        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+          加载中…
         </div>
       ) : (
         <TaskForm

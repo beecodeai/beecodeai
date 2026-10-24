@@ -10,7 +10,6 @@
 
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
 import { PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
@@ -75,6 +74,7 @@ export function TaskForm({
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   const [teamId, setTeamId] = useState<number | null>(defaultTeamId ?? null)
   const [repoChoice, setRepoChoice] = useState<RepoChoice>(null)
+  const [repoTouched, setRepoTouched] = useState(false)
   const [teamPickerOpen, setTeamPickerOpen] = useState(false)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
@@ -101,20 +101,25 @@ export function TaskForm({
     [repos, teamId],
   )
 
-  // 只在「尚未初始化」时选默认库；用户点「无代码库」后不会被打回第一个。
+  // 默认选第一个库；用户点「无代码库」后不会被打回第一个。
+  // repos 晚于表单到达（冷启动/重连）时，未手动选过的「默认无库」要回选第一个。
   useEffect(() => {
-    if (repoChoice !== null || teamId === null) return
-    const first = teamRepos[0]
-    setRepoChoice(first ? { kind: 'repo', id: first.id } : { kind: 'none' })
-  }, [repoChoice, teamId, teamRepos])
+    if (teamId === null) return
+    if (repoChoice === null) {
+      const first = teamRepos[0]
+      setRepoChoice(first ? { kind: 'repo', id: first.id } : { kind: 'none' })
+      return
+    }
+    if (!repoTouched && repoChoice.kind === 'none' && teamRepos.length > 0) {
+      setRepoChoice({ kind: 'repo', id: teamRepos[0]!.id })
+    }
+  }, [repoChoice, teamId, teamRepos, repoTouched])
 
   const handleTeamChange = (nextTeamId: number) => {
     if (nextTeamId === teamId) return
-    const nextRepos = repos.filter((repo) => repo.teamId === nextTeamId)
-    if (repoChoice?.kind === 'repo' && !nextRepos.some((repo) => repo.id === repoChoice.id)) {
-      setRepoChoice(null)
-      if (nextRepos.length > 0) toast.info('已切换团队，请重新选择代码库')
-    }
+    // 团队换了，旧库一定不再适用；清空后由默认逻辑选新团队第一个库（或明确无库）。
+    setRepoChoice(null)
+    setRepoTouched(false)
     setTeamId(nextTeamId)
   }
 
@@ -217,10 +222,16 @@ export function TaskForm({
             repos={teamRepos}
             allRepos={repos}
             selectedId={selectedRepoId}
-            onSelect={(id) => setRepoChoice({ kind: 'repo', id })}
+            onSelect={(id) => {
+              setRepoChoice({ kind: 'repo', id })
+              setRepoTouched(true)
+            }}
             allowNone
             noneSelected={repoChoice?.kind === 'none'}
-            onSelectNone={() => setRepoChoice({ kind: 'none' })}
+            onSelectNone={() => {
+              setRepoChoice({ kind: 'none' })
+              setRepoTouched(true)
+            }}
           />
 
           <div className="h-px bg-border mx-4" />
