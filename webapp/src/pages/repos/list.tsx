@@ -130,35 +130,37 @@ export function ReposList() {
                     {group.name}
                   </span>
                 </div>
-                {group.items.map((repo) => (
-                  <button
-                    type="button"
-                    key={repo.id}
-                    onClick={() => navigate(`/repos/${repo.id}`)}
-                    className="flex w-full items-center gap-3 border-b border-border px-4 py-3 text-left transition-colors active:bg-muted/50"
-                  >
-                    <span className="shrink-0" style={{ color: TYPE_ICON_COLOR[repo.repoType] }}>
-                      <RepoTypeIcon type={repo.repoType} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="text-scroll text-[17px] font-medium text-foreground">
-                          {repo.name}
+                <div className="divide-y divide-border">
+                  {group.items.map((repo) => (
+                    <button
+                      type="button"
+                      key={repo.id}
+                      onClick={() => navigate(`/repos/${repo.id}`)}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
+                    >
+                      <span className="shrink-0" style={{ color: TYPE_ICON_COLOR[repo.repoType] }}>
+                        <RepoTypeIcon type={repo.repoType} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="text-scroll text-[17px] font-medium text-foreground">
+                            {repo.name}
+                          </span>
+                          {repo.pinnedAt !== null && (
+                            <Pin
+                              size={13}
+                              aria-label="已置顶"
+                              className="shrink-0 fill-current text-primary"
+                            />
+                          )}
                         </span>
-                        {repo.pinnedAt !== null && (
-                          <Pin
-                            size={13}
-                            aria-label="已置顶"
-                            className="shrink-0 fill-current text-primary"
-                          />
-                        )}
+                        <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
+                          {repoSourceLabel(repo)}
+                        </span>
                       </span>
-                      <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
-                        {repoSourceLabel(repo)}
-                      </span>
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  ))}
+                </div>
               </section>
             ))}
           </div>
