@@ -61,6 +61,14 @@ function scheduledTask(overrides: Partial<WindowsScheduledTask> = {}): WindowsSc
   return { exists: true, enabled: true, definition: registeredDefinition(), ...overrides }
 }
 
+function scheduledTaskWithRunLevel(level: 'Limited' | 'Highest'): WindowsScheduledTask {
+  const parsed = parseWindowsTaskXml(
+    generateWindowsTaskXml({ ...TASK_OPTIONS, runLevel: level }, 'winadmin'),
+  )
+  if (parsed === null) throw new Error('expected parsable task xml')
+  return { exists: true, enabled: true, definition: parsed.definition }
+}
+
 const ABSENT_TASK: WindowsScheduledTask = { exists: false, enabled: false, definition: null }
 
 /** 记录 argv 并可定制结果的命令执行器。 */
@@ -179,6 +187,8 @@ describe('Windows task XML generation', () => {
     expect(xml).toContain('<LogonTrigger>')
     expect(xml).toContain('<LogonType>InteractiveToken</LogonType>')
     expect(xml).toContain('<RunLevel>LeastPrivilege</RunLevel>')
+    expect(xml).toContain('<IdleSettings>')
+    expect(xml).toContain('<StopOnIdleEnd>false</StopOnIdleEnd>')
     expect(xml).toContain('<StartWhenAvailable>true</StartWhenAvailable>')
     expect(xml).toContain('<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>')
     expect(xml).toContain('<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>')
@@ -187,6 +197,14 @@ describe('Windows task XML generation', () => {
     expect(xml).toContain('<Count>3</Count>')
     expect(xml).toContain('<Description>BeeCodeAI user daemon</Description>')
     expect(xml).not.toContain('powershell')
+  })
+
+  it('generates HighestAvailable only when admin mode is requested', () => {
+    const xml = generateWindowsTaskXml({ ...TASK_OPTIONS, runLevel: 'Highest' }, 'winadmin')
+    expect(xml).toContain('<RunLevel>HighestAvailable</RunLevel>')
+    const parsed = parseWindowsTaskXml(xml)
+    expect(parsed?.definition.runLevel).toBe('Highest')
+    expect(parsed?.definition.stopOnIdleEnd).toBe(false)
   })
 
   it('round-trips through parseWindowsTaskXml into the structured definition', () => {
@@ -403,6 +421,30 @@ describe('Windows daemon scheduled task service', () => {
     expect(String(error)).toMatch(/拒绝访问/)
   })
 
+  it('explains admin permission when creating a Highest task without elevation', async () => {
+    const { runCommand } = createRunner((argv) =>
+      argv.includes('/Create') ? { exitCode: 1, stderr: '错误: 拒绝访问。' } : undefined,
+    )
+    const current = scheduledTaskWithRunLevel('Highest')
+    const drifted = {
+      ...current,
+      definition: { ...current.definition!, stopOnIdleEnd: true },
+    }
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => drifted,
+        readRunAsAdmin: async () => true,
+      }),
+    )
+
+    const error = await service.install({ start: false }).catch((value: unknown) => value)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(String(error)).toMatch(/创建管理员计划任务需要管理员权限/)
+    expect(String(error)).toMatch(/拒绝访问/)
+  })
+
   it('re-registers conservatively when the definition cannot be parsed', async () => {
     const { runCommand, calls } = createRunner()
     const service = new WindowsDaemonService(
@@ -449,6 +491,105 @@ describe('Windows daemon scheduled task service', () => {
     })
     expect(calls.some((argv) => argv.includes('/ENABLE'))).toBe(true)
     expect(calls.some((argv) => argv.includes('/DISABLE'))).toBe(false)
+  })
+
+  it('generates HighestAvailable when admin mode setting is true', async () => {
+    const captured: string[] = []
+    const { runCommand } = createRunner()
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => ABSENT_TASK,
+        readRunAsAdmin: async () => true,
+        writeTaskXmlFile: async (xml) => {
+          captured.push(xml)
+          return '/tmp/beecodeai-task.xml'
+        },
+        readHealth: async () => true,
+      }),
+    )
+
+    await service.install()
+
+    expect(captured[0]).toContain('<RunLevel>HighestAvailable</RunLevel>')
+    expect(captured[0]).toContain('<StopOnIdleEnd>false</StopOnIdleEnd>')
+  })
+
+  it('does not persist false when the task is absent during migration', async () => {
+    const captured: string[] = []
+    const writeRunAsAdmin = vi.fn(async () => undefined)
+    const { runCommand } = createRunner()
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => ABSENT_TASK,
+        readRunAsAdmin: async () => null,
+        writeRunAsAdmin,
+        writeTaskXmlFile: async (xml) => {
+          captured.push(xml)
+          return '/tmp/beecodeai-task.xml'
+        },
+        readHealth: async () => true,
+      }),
+    )
+
+    await service.install()
+
+    expect(writeRunAsAdmin).not.toHaveBeenCalled()
+    expect(captured[0]).toContain('<RunLevel>LeastPrivilege</RunLevel>')
+  })
+
+  it('generates LeastPrivilege when admin mode setting is false', async () => {
+    const captured: string[] = []
+    const { runCommand } = createRunner()
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => scheduledTaskWithRunLevel('Highest'),
+        readRunAsAdmin: async () => false,
+        writeTaskXmlFile: async (xml) => {
+          captured.push(xml)
+          return '/tmp/beecodeai-task.xml'
+        },
+        readHealth: async () => false,
+      }),
+    )
+
+    const result = await service.install({ start: false })
+
+    expect(result.taskRegistered).toBe(true)
+    expect(captured[0]).toContain('<RunLevel>LeastPrivilege</RunLevel>')
+  })
+
+  it('migrates a missing admin setting from an existing Highest task', async () => {
+    const captured: string[] = []
+    const writeRunAsAdmin = vi.fn(async () => undefined)
+    const { runCommand } = createRunner()
+    const current = scheduledTaskWithRunLevel('Highest')
+    const drifted = {
+      ...current,
+      definition: { ...current.definition!, stopOnIdleEnd: true },
+    }
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => drifted,
+        readRunAsAdmin: async () => null,
+        writeRunAsAdmin,
+        writeTaskXmlFile: async (xml) => {
+          captured.push(xml)
+          return '/tmp/beecodeai-task.xml'
+        },
+        readHealth: async () => false,
+      }),
+    )
+
+    const result = await service.install({ start: false })
+
+    expect(result.taskRegistered).toBe(true)
+    expect(writeRunAsAdmin).toHaveBeenCalledWith(true)
+    expect(captured[0]).toContain('<RunLevel>HighestAvailable</RunLevel>')
+    expect(captured[0]).toContain('<StopOnIdleEnd>false</StopOnIdleEnd>')
   })
 
   it('uninstalls with schtasks /Delete and clears the deployment marker', async () => {
@@ -579,6 +720,9 @@ describe('Windows daemon scheduled task service', () => {
       },
       (definition) => {
         definition.runLevel = 'Highest'
+      },
+      (definition) => {
+        definition.stopOnIdleEnd = true
       },
       (definition) => {
         definition.logonType = 'Password'

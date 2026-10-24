@@ -28,16 +28,20 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_FLAG_SECURE,
     WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
     TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows_sys::Win32::System::Power::SetThreadExecutionState;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
-    STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, ResumeThread,
+    TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const STILL_ACTIVE: u32 = 259;
@@ -48,6 +52,101 @@ const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
 const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
+
+const ES_CONTINUOUS: u32 = 0x8000_0000;
+const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+
+/// 只置 SYSTEM_REQUIRED，不置 DISPLAY_REQUIRED：屏幕照常熄灭，系统不进入空闲待机。
+fn power_flags(enabled: bool) -> u32 {
+    if enabled {
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    }
+}
+
+/// 线程级电源请求：必须在同一个线程置位/清除；由 `run_daemon_host` 主循环持有。
+struct PowerRequest {
+    active: bool,
+}
+
+impl Default for PowerRequest {
+    fn default() -> Self {
+        Self { active: false }
+    }
+}
+
+impl PowerRequest {
+    fn set(&mut self, enabled: bool) {
+        if self.active == enabled {
+            return;
+        }
+        // 首次调用成功时“前一个状态”可能就是 0，不能仅凭返回值判失败；
+        // 真正的判据是 powercfg /requests 里 [PROCESS] 条目的出现/消失。
+        unsafe { SetThreadExecutionState(power_flags(enabled)) };
+        self.active = enabled;
+    }
+}
+
+impl Drop for PowerRequest {
+    fn drop(&mut self) {
+        if self.active {
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+            self.active = false;
+        }
+    }
+}
+
+/// 当前进程令牌是否已提权（High）。只用于上报；不改变任何权限。
+pub(crate) fn is_process_elevated() -> bool {
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
+        let mut size = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            &mut elevation as *mut TOKEN_ELEVATION as *mut c_void,
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        );
+        CloseHandle(token);
+        ok != 0 && elevation.TokenIsElevated != 0
+    }
+}
+
+/// whoami /groups 输出里是否包含 BUILTIN\Administrators 的 SID。
+/// split token（UAC 过滤）中该组以 deny-only 出现，但 SID 仍在；标准用户没有。
+pub(crate) fn groups_include_administrators(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("s-1-5-32-544")
+}
+
+/// 当前 Windows 用户是否属于本机 Administrators 组。只用于管理员模式的前置判断。
+pub(crate) fn current_user_is_admin() -> bool {
+    match hidden_command(OsStr::new("whoami")).arg("/groups").output() {
+        Ok(output) if output.status.success() => {
+            groups_include_administrators(&String::from_utf8_lossy(&output.stdout))
+        }
+        _ => false,
+    }
+}
+
+/// buildId 形如 `<14位时间>-<12位git sha>`；取 git 后缀做同版本判断。
+fn build_commit(build_id: &str) -> Option<&str> {
+    let (_, suffix) = build_id.rsplit_once('-')?;
+    (suffix.len() == 12 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(suffix)
+}
+
+/// 开发构建/格式不认识时放行（由调用方决定是否执行）；两侧都有合法后缀时必须一致。
+pub(crate) fn same_build_commit(left: &str, right: &str) -> bool {
+    match (build_commit(left), build_commit(right)) {
+        (Some(left), Some(right)) => left == right,
+        _ => true,
+    }
+}
 
 struct Job(HANDLE);
 
@@ -129,7 +228,7 @@ fn command_line(executable: &Path, args: &[String]) -> Vec<u16> {
     wide(&values.join(" "))
 }
 
-pub(super) fn quote_arg(value: &str) -> String {
+pub(crate) fn quote_arg(value: &str) -> String {
     if !value.is_empty() && !value.chars().any(char::is_whitespace) && !value.contains('"') {
         return value.to_owned();
     }
@@ -161,7 +260,13 @@ fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
     let host_binary = std::env::current_exe()
         .ok()
         .map(|path| path.to_string_lossy().into_owned());
-    environment_block_from(owner_pid, &source, &code, host_binary.as_deref())
+    environment_block_from(
+        owner_pid,
+        &source,
+        &code,
+        host_binary.as_deref(),
+        Some(is_process_elevated()),
+    )
 }
 
 /// Daemon host mode arguments：不传端口，由 Daemon 自己随机绑定并发布。
@@ -909,6 +1014,15 @@ fn export_task_definition(task_name: &str) -> Result<Option<TaskDefinition>, Str
     }
 }
 
+/// 只读当前任务 RunLevel；GUI 的 host_settings 读路径用它推导管理员开关，不写设置。
+#[cfg(windows)]
+pub(crate) fn task_run_level(task_name: &str) -> Option<String> {
+    export_task_definition(task_name)
+        .ok()
+        .flatten()
+        .map(|definition| definition.run_level)
+}
+
 /// 把当前任务定义原样备份到文件（恢复时按 BOM 自适应解码）；任务不存在返回 false。
 fn export_task_xml(task_name: &str, path: &Path) -> Result<bool, String> {
     let Some(output) = query_task_xml(task_name)? else {
@@ -936,6 +1050,36 @@ fn restore_task_xml(task_name: &str, path: &Path) -> Result<(), String> {
         fs::read(path).map_err(|error| format!("read {} failed: {error}", path.display()))?;
     let content = decode_scheduled_task_output(&bytes);
     register_task(task_name, &content)
+}
+
+/// host 启动修复：用已安装 daemon 的 inspect 定义比较当前任务，不一致时重注册。
+/// 只改任务定义（IdleSettings/RunLevel 等），不写 host-settings.json；版本门保证
+/// 旧 daemon 不会把新定义写回旧值。
+fn repair_task_definition(paths: &HostPaths) -> Result<(), String> {
+    let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let inspect = inspect_candidate(
+        &paths.daemon_path,
+        &paths.data_root,
+        &paths.bin_dir,
+        &host_executable,
+    )?;
+    if !same_build_commit(&inspect.build_id, crate::host::BUILD_ID) {
+        return Ok(());
+    }
+    let Some(expected) = inspect.service.task_definition.as_ref() else {
+        return Ok(());
+    };
+    let Some(current) = export_task_definition(&inspect.service.name)? else {
+        return Ok(());
+    };
+    if expected.run_level.eq_ignore_ascii_case("Highest") && !is_process_elevated() {
+        return Ok(());
+    }
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    if same_task_definition(expected, &current, &user) {
+        return Ok(());
+    }
+    register_task(&inspect.service.name, &inspect.service.content)
 }
 
 fn register_task(task_name: &str, content: &str) -> Result<(), String> {
@@ -1328,11 +1472,19 @@ fn run_daemon_host() -> Result<(), String> {
         }
     };
     recover(&client, &paths, &mut supervisor, &connection);
+    if let Err(error) = repair_task_definition(&paths) {
+        eprintln!("BeeCodeAI host: task definition repair failed: {error}");
+    }
+    // 电源请求必须与 run_daemon_host 主循环同线程：只在这里 set/clear，GUI 不跨线程调 API。
+    let mut power = PowerRequest::default();
     loop {
         if std::fs::metadata(quit_marker_path()).is_ok() {
+            power.set(false);
             let _ = supervisor.stop();
             return Ok(());
         }
+        let keep_awake = crate::host::settings::read(&paths.data_root).keep_awake;
+        power.set(keep_awake);
         if !supervisor.is_running() {
             if let Err(error) = supervisor.spawn() {
                 eprintln!("BeeCodeAI host: failed to spawn daemon: {error}");
@@ -1369,4 +1521,47 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return run_worker_host(args);
     }
     run_daemon_host()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        groups_include_administrators, power_flags, same_build_commit, ES_CONTINUOUS,
+        ES_SYSTEM_REQUIRED,
+    };
+
+    #[test]
+    fn power_flags_hold_system_but_not_display() {
+        assert_eq!(power_flags(true), ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+        assert_eq!(power_flags(false), ES_CONTINUOUS);
+        assert_eq!(
+            power_flags(true) & 0x0000_0002,
+            0,
+            "must not request display"
+        );
+    }
+
+    #[test]
+    fn administrator_sid_is_detected_even_for_filtered_tokens() {
+        assert!(groups_include_administrators(
+            "BUILTIN\\Administrators  Alias  S-1-5-32-544  Group used for deny only"
+        ));
+        assert!(!groups_include_administrators(
+            "BUILTIN\\Users  Alias  S-1-5-32-545"
+        ));
+    }
+
+    #[test]
+    fn build_commit_compares_only_the_git_suffix() {
+        assert!(same_build_commit(
+            "20261024000000-abcdef123456",
+            "20261024999999-abcdef123456"
+        ));
+        assert!(!same_build_commit(
+            "20261024000000-abcdef123456",
+            "20261024999999-fedcba654321"
+        ));
+        // 开发构建/格式不认识时放行，由调用方决定是否执行。
+        assert!(same_build_commit("开发构建", "20261024000000-abcdef123456"));
+    }
 }
