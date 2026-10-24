@@ -552,8 +552,7 @@ function credentialSummary(
           ? false
           : teamId === null
             ? ownerUserId === actor.userId
-            : teamVisible &&
-              (team?.ownerUserId === actor.userId || Number(row.createdByUserId) === actor.userId)
+            : teamVisible
   const canReveal =
     ownerTaskId !== null
       ? true

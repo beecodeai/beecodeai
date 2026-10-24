@@ -505,6 +505,7 @@ describe('task-scoped credentials', () => {
     )
     expect(updated.response.status).toBe(200)
     expect(updated.body.name).toBe('member-renamed')
+    expect(updated.body.canManage).toBe(true)
   })
 
   it('purges a deleted credential and removes it from task declarations', async () => {
