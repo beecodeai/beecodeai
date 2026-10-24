@@ -25,6 +25,7 @@ import {
 import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
+import { taskRepoLabel } from '@/lib/display-labels.js'
 import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
@@ -101,7 +102,10 @@ export function RecurringTaskCard({
   const ruleMeta = RULE_PILL_META[kind]
   const RuleIcon = ruleMeta.Icon
 
-  const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
+  const repoName = useRepoStore((state) =>
+    task.repoId === null ? undefined : state.getRepo(task.repoId),
+  )?.name
+  const repoLabel = taskRepoLabel(task, repoName)
   const teamName = task.teamName?.trim() || '未知团队'
   const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
@@ -180,7 +184,7 @@ export function RecurringTaskCard({
       >
         <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
           <span className="truncate">
-            {teamName} · {repoName}
+            {teamName} · {repoLabel}
           </span>
           <span className="shrink-0">#{task.id}</span>
         </span>

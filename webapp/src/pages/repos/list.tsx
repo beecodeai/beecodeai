@@ -19,7 +19,6 @@ import { useTeamStore } from '@/services/team-store'
 const TYPE_ICON_COLOR: Record<RepoType, string> = {
   git: '#4DB6AC',
   local_path: '#FFB74D',
-  empty: '#7986CB',
 }
 
 function RepoTypeIcon({ type }: { type: RepoType }) {

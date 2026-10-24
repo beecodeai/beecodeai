@@ -22,7 +22,7 @@ import type { AttachmentPreviewRequestHandler } from '@/components/attachment-pr
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { formatTaskReference } from '@/lib/display-labels'
+import { formatTaskReference, formatTaskReferenceFor } from '@/lib/display-labels'
 import type {
   AppliedTaskAgentChange,
   CommentEvent,
@@ -192,16 +192,15 @@ export const CommentCard = memo(function CommentCard({
                 }}
                 className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
               >
-                via{' '}
-                {formatTaskReference(
-                  comment.authorTaskId!,
-                  (() => {
-                    const sourceTask = tasks[comment.authorTaskId!]
-                    return sourceTask
-                      ? repos.find((repo) => repo.id === sourceTask.repoId)?.name
-                      : null
-                  })(),
-                )}
+                via {(() => {
+                  const sourceTask = tasks[comment.authorTaskId!]
+                  if (!sourceTask) return formatTaskReference(comment.authorTaskId!, null)
+                  const repoName =
+                    sourceTask.repoId === null
+                      ? null
+                      : repos.find((repo) => repo.id === sourceTask.repoId)?.name
+                  return formatTaskReferenceFor(sourceTask, repoName)
+                })()}
               </button>
             )}
             <span className="text-[12px] text-slate-400">{formatDateTime(comment.createdAt)}</span>

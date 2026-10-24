@@ -72,7 +72,8 @@ test('repo member access: member 200, non-member 403, no visibility UI', async (
     await postRpc(request, 'repo/create', {
       teamId: team.id,
       name: repoName,
-      repoType: 'empty',
+      repoType: 'git',
+      gitUrl: `https://example.test/${repoName}.git`,
     }),
     'repo/create',
   )

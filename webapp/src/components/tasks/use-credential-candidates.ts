@@ -2,11 +2,10 @@ import { useEffect, useMemo } from 'react'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { PickerItem } from '@/components/picker-modal.js'
 import { useCredentialStore } from '@/services/credential-store'
-import { useRepoStore } from '@/services/repo-store'
 
 export interface CredentialCandidates {
   items: PickerItem[]
-  /** 该任务所属团队当前「自动带上」的凭证 id（新建任务默认集合）。 */
+  /** 该团队当前「自动带上」的凭证 id（新建任务默认集合）。 */
   autoIds: number[]
   loaded: boolean
 }
@@ -14,12 +13,12 @@ export interface CredentialCandidates {
 /**
  * 任务凭证候选（候选规则唯一实现）：本人个人凭证 + 所有可见团队凭证。
  *
- * 凭证不再归属代码库，候选与 repoId 无关；repoId 只用于推导「新建任务的默认自动集合」
- * （任务所属团队的 autoMaterialize 凭证）。task 作用域临时凭证不进候选，只从「临时」入口添加。
- * 创建页「任务凭证」、详情「授权凭证」与消息编辑器共用。
+ * 凭证不再归属代码库，候选与库无关；teamId 只用于推导「新建任务的默认自动集合」
+ * （任务所属团队的 autoMaterialize 凭证）。无库任务同样按团队取 autoIds。
+ * task 作用域临时凭证不进候选，只从「临时」入口添加。
  */
 export function useCredentialCandidates(
-  repoId: number | null | undefined,
+  teamId: number | null | undefined,
   enabled: boolean,
 ): CredentialCandidates {
   const runtime = useOptionalAppRuntime()
@@ -28,17 +27,11 @@ export function useCredentialCandidates(
   const credentials = useCredentialStore((state) => state.credentials)
   const globalLoaded = useCredentialStore((state) => state.loaded)
   const fetchCredentials = useCredentialStore((state) => state.fetchCredentials)
-  const repos = useRepoStore((state) => state.repos)
 
   useEffect(() => {
     if (!enabled) return
     void fetchCredentials()
   }, [enabled, fetchCredentials])
-
-  const repoTeamId =
-    repoId === undefined || repoId === null
-      ? null
-      : (repos.find((repo) => repo.id === repoId)?.teamId ?? null)
 
   const items = useMemo<PickerItem[]>(() => {
     const usable = credentials.filter((item) => !item.frozen && !item.deleted)
@@ -66,19 +59,19 @@ export function useCredentialCandidates(
 
   const autoIds = useMemo(
     () =>
-      repoTeamId === null
+      teamId === undefined || teamId === null
         ? []
         : credentials
             .filter(
               (item) =>
                 item.scope === 'team' &&
-                item.teamId === repoTeamId &&
+                item.teamId === teamId &&
                 item.autoMaterialize &&
                 !item.frozen &&
                 !item.deleted,
             )
             .map((item) => item.id),
-    [credentials, repoTeamId],
+    [credentials, teamId],
   )
 
   return { items, autoIds, loaded: globalLoaded }

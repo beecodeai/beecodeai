@@ -343,7 +343,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const config = fromApi(response)
       // 系统团队对任何人不可见；它的任务/仓库不能触发 repo/get（会 403 并留 console error）
       const teamVisible = useTeamStore.getState().teams.some((team) => team.id === config.teamId)
-      if (teamVisible && !useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
+      if (
+        config.repoId !== null &&
+        teamVisible &&
+        !useRepoStore.getState().repos.some((repo) => repo.id === config.repoId)
+      )
         await useRepoStore.getState().fetchRepo(config.repoId, options)
       if (options?.shouldCommit?.() === false) return
       set((state) => ({
@@ -374,7 +378,10 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const taskResponse = await client.task.get({ id: taskId })
       if (options?.shouldCommit?.() === false) return
       const config = fromApi(taskResponse)
-      if (!useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
+      if (
+        config.repoId !== null &&
+        !useRepoStore.getState().repos.some((repo) => repo.id === config.repoId)
+      )
         await useRepoStore.getState().fetchRepo(config.repoId, options)
       if (options?.shouldCommit?.() === false) return
       const events: TaskEvent[] = []
@@ -500,6 +507,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接服务器')
     const params: CreateTaskParams = {
+      teamId: data.teamId,
       repoId: data.repoId,
       title: data.title,
       description: data.description,
@@ -620,6 +628,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           recurrenceRule: updates.recurrenceRule,
           dtstart: updates.dtstart,
           recurringAgentIds: updates.recurringAgentIds,
+          teamId: updates.teamId,
           repoId: updates.repoId,
         }),
       reconcile: () => get().loadTask(id),

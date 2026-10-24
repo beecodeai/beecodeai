@@ -6,7 +6,7 @@
  */
 
 import { Cpu, Gauge, HardDrive, Layers, MemoryStick, Shield, Trash2, Users } from 'lucide-react'
-import { formatTaskReference } from '@/lib/display-labels'
+import { formatTaskReferenceFor } from '@/lib/display-labels'
 import type { ComputerResource } from '@/lib/schemas/computers-api'
 import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -126,14 +126,19 @@ export function ResourceSection({
         <div className="divide-y divide-border">
           {sessions.map((session) => {
             const task = tasks[session.taskId]
-            const repoName = task ? repos.find((repo) => repo.id === task.repoId)?.name : undefined
+            const repoName =
+              task && task.repoId !== null
+                ? repos.find((repo) => repo.id === task.repoId)?.name
+                : undefined
             const agentName = agents.find((agent) => agent.id === session.agentId)?.name
             return (
               <SessionResourceRow
                 key={session.sessionId}
                 session={session}
                 taskTitle={task?.title}
-                taskReference={formatTaskReference(session.taskId, repoName)}
+                taskReference={
+                  task ? formatTaskReferenceFor(task, repoName) : `未知代码库#${session.taskId}`
+                }
                 agentName={agentName}
                 closing={closingSessionId === session.sessionId}
                 onClick={() => onOpenSession(session.taskId, session.sessionId)}

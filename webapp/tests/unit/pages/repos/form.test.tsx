@@ -299,7 +299,9 @@ describe('RepoForm Git 双 Tab 保存边界', () => {
     expect(screen.queryAllByRole('tab')).toHaveLength(0)
     local.unmount()
 
-    getMock.mockResolvedValue(gitRepo({ repoType: 'empty', gitUrl: null }))
+    getMock.mockResolvedValue(
+      gitRepo({ repoType: 'local_path', gitUrl: null, computerId: 1, localPath: '/tmp/y' }),
+    )
     renderForm('/repos/1', '/repos/:id')
     await screen.findByDisplayValue('旧描述')
     expect(screen.queryAllByRole('tab')).toHaveLength(0)

@@ -90,6 +90,8 @@ export interface TaskMessageEditorProps {
   allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[]
   /** Current task's repo ID — used to gray out in picker */
   repoId?: number
+  /** Current task's team ID — derives default auto credentials */
+  teamId?: number
   /** Rendered on the right side of the action bar (e.g., Send button) */
   children?: React.ReactNode
   /** Called when user types @ in the editor (for Agent picker trigger) */
@@ -117,6 +119,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       disabled = false,
       allowedCategories,
       repoId,
+      teamId,
       children,
       onTriggerMention,
       onUploadingChange,
@@ -153,11 +156,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const [isDragging, setIsDragging] = useState(false)
     const dragCounterRef = useRef(0)
 
-    // 候选 = 本人个人凭证 + 所有可见团队凭证（未冻结、未删除）；repoId 只用于推导默认自动集合。
+    // 候选 = 本人个人凭证 + 所有可见团队凭证（未冻结、未删除）；teamId 只用于推导默认自动集合。
     // task 作用域临时凭证不进 picker，只从「临时」tab 添加。
     // 过滤/排序与取数统一在 useCredentialCandidates + credential-store（唯一实现）。
     const credentialCandidates = useCredentialCandidates(
-      repoId ?? null,
+      teamId ?? null,
       allowedCategories === undefined || allowedCategories.includes('credential'),
     )
 
@@ -511,7 +514,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // ── Repo Picker ──
 
     const handleRepoPick = useCallback(
-      (id: number) => {
+      (id: number | null) => {
+        if (id === null) return
         const repo = repos.find((item) => item.id === id)
         editorRef.current?.insertRepoMention(id, repo?.name ?? '')
       },

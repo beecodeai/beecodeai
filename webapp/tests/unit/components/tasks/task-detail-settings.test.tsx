@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { RepoConfig } from '@/services/repo-store.js'
+import type { TeamConfig } from '@/services/team-store.js'
 
 const mocks = vi.hoisted(() => {
   const repo = {
@@ -87,14 +88,16 @@ vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
 })
 
 const REPOS = [
-  { id: 1, name: '库一' },
-  { id: 2, name: '库二' },
+  { id: 1, name: '库一', teamId: 1 },
+  { id: 2, name: '库二', teamId: 1 },
 ] as unknown as RepoConfig[]
+const TEAMS = [{ id: 1, name: '团队一' }] as unknown as TeamConfig[]
 
 function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
   return {
     id: 5,
     repoId: 1,
+    teamId: 1,
     title: '任务标题',
     description: '任务描述',
     status: 'open',
@@ -134,6 +137,7 @@ function renderSettings(
         task={task(overrides)}
         repoName="库一"
         repos={REPOS}
+        teams={TEAMS}
         agents={[]}
         repoEditable={props.repoEditable ?? true}
         repoLoading={props.repoLoading ?? false}
@@ -215,7 +219,7 @@ describe('TaskDetailSettings', () => {
 
   it('代码库会话加载中：展示加载态', () => {
     renderSettings({}, { repoEditable: false, repoLoading: true })
-    expect(screen.getByText('加载中…')).toBeInTheDocument()
+    expect(screen.getAllByText('加载中…').length).toBeGreaterThanOrEqual(1)
   })
 
   it('进行中：标题编辑态保存只提交标题，描述只读', async () => {

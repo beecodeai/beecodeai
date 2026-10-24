@@ -137,50 +137,44 @@ describe('RepoPicker', () => {
 })
 
 describe('RepoButtonGroup', () => {
-  it('无收窄胶囊（含自定义清单为空）时给正常「选择代码库」按钮', () => {
+  it('无代码库且不允许无库时给空态文案', () => {
     render(<RepoButtonGroup repos={[]} allRepos={repos} selectedId={null} onSelect={vi.fn()} />)
-    expect(screen.getByRole('button', { name: '选择代码库' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '更多…' })).not.toBeInTheDocument()
+    expect(screen.getByText('暂无代码库，请先在设置中创建')).toBeInTheDocument()
   })
 
-  it('有胶囊时平铺并带「更多…」', () => {
+  it('默认平铺 4 个，其余「展开全部 N」就地展开/收起', () => {
+    const many = Array.from({ length: 6 }, (_, index) => repo(index + 1, `r${index + 1}`))
+    render(<RepoButtonGroup repos={many} allRepos={many} selectedId={1} onSelect={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'r5' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '展开全部 6' }))
+    expect(screen.getByRole('button', { name: 'r5' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'r6' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(screen.queryByRole('button', { name: 'r5' })).not.toBeInTheDocument()
+  })
+
+  it('选中库不在平铺前 4 个时补一个选中 chip', () => {
+    const many = Array.from({ length: 6 }, (_, index) => repo(index + 1, `r${index + 1}`))
+    render(<RepoButtonGroup repos={many} allRepos={many} selectedId={6} onSelect={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'r6' })).toHaveClass('bg-foreground')
+  })
+
+  it('allowNone 时末尾渲染无库胶囊，点击走 onSelectNone', () => {
+    const onSelectNone = vi.fn()
     render(
-      <RepoButtonGroup repos={[repos[0]]} allRepos={repos} selectedId={1} onSelect={vi.fn()} />,
+      <RepoButtonGroup
+        repos={[repos[0]]}
+        allRepos={repos}
+        selectedId={null}
+        onSelect={vi.fn()}
+        allowNone
+        noneSelected
+        onSelectNone={onSelectNone}
+      />,
     )
-    expect(screen.getAllByRole('button', { name: 'alpha' }).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: '更多…' })).toBeInTheDocument()
-  })
-
-  it('无平铺胶囊但已有选中库时，按钮显示该库名', () => {
-    // 弹层 portal 到 body，用 container 收窄到按钮组本身。
-    const { container } = render(
-      <RepoButtonGroup repos={[]} allRepos={repos} selectedId={2} onSelect={vi.fn()} />,
-    )
-    const group = within(container)
-    expect(group.getByRole('button', { name: 'beta' })).toBeInTheDocument()
-    expect(group.queryByRole('button', { name: '选择代码库' })).not.toBeInTheDocument()
-    expect(group.queryByRole('button', { name: '更多…' })).not.toBeInTheDocument()
-  })
-
-  it('选中库不在平铺列表时补一个选中 chip', () => {
-    const { container } = render(
-      <RepoButtonGroup repos={[repos[0]]} allRepos={repos} selectedId={2} onSelect={vi.fn()} />,
-    )
-    const group = within(container)
-    expect(group.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'alpha',
-      'beta',
-      '更多…',
-    ])
-    expect(group.getByRole('button', { name: 'beta' })).toHaveClass('bg-foreground')
-  })
-
-  it('平铺已覆盖全部候选库时不显示「更多…」', () => {
-    const { container } = render(
-      <RepoButtonGroup repos={repos} allRepos={repos} selectedId={1} onSelect={vi.fn()} />,
-    )
-    const group = within(container)
-    expect(group.queryByRole('button', { name: '更多…' })).not.toBeInTheDocument()
-    expect(group.getByRole('button', { name: 'beta' })).toBeInTheDocument()
+    const none = screen.getByRole('button', { name: '无代码库（临时工作区）' })
+    expect(none).toHaveClass('bg-foreground')
+    fireEvent.click(none)
+    expect(onSelectNone).toHaveBeenCalled()
   })
 })

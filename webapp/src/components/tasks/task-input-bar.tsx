@@ -167,13 +167,12 @@ export function TaskInputBar({
   const computers = useComputerStore((s) => s.computers)
   const users = useUserStore((s) => s.users)
   const getUser = useUserStore((s) => s.getUser)
-  const repo = useRepoStore((s) => (task ? s.getRepo(task.repoId) : undefined))
+
   // 可 @ 智能体 = 本任务已有 ∪ {owner 账号有效且 Computer 未删的：代码库的 ∪ 我自己拥有的}。
   const candidateAgents = useMemo(() => {
     if (!task) return agents
     const memberIds = new Set([...task.agentIds, ...task.pausedAgentIds])
-    const teamAgentIds = task.teamAgentIds ?? []
-    const repoAgentIds = new Set(teamAgentIds)
+    const teamAgentIds = new Set(task.teamAgentIds ?? [])
     const liveComputerIds = new Set(computers.map((computer) => computer.id))
     const ownedIds = new Set(
       agents
@@ -189,9 +188,9 @@ export function TaskInputBar({
       (agent) =>
         memberIds.has(agent.id) ||
         (isEligibleAgent(agent, liveComputerIds) &&
-          (repoAgentIds.has(agent.id) || ownedIds.has(agent.id))),
+          (teamAgentIds.has(agent.id) || ownedIds.has(agent.id))),
     )
-  }, [agents, task, repo, computers, currentUserId])
+  }, [agents, task, computers, currentUserId])
   const humanCandidates = useMemo(
     () => users.filter((user) => isTeamVisibleHuman(user, task?.teamMemberIds)),
     [users, task?.teamMemberIds],
@@ -385,7 +384,7 @@ export function TaskInputBar({
   const openMentionPicker = useCallback(() => {
     setMentionPickerOpen(true)
     // 代码库的智能体只在 repo/get 详情里；打开选择器时按需拉取。
-    if (task)
+    if (task && task.repoId !== null)
       void useRepoStore
         .getState()
         .fetchRepo(task.repoId)
@@ -457,6 +456,7 @@ export function TaskInputBar({
             disabled={sending || isSendingTemporaryCredentials}
             allowedCategories={['agent', 'credential', 'repo', 'user']}
             repoId={repoId}
+            teamId={task?.teamId}
             onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
             onSubmitShortcut={handleSubmitShortcut}

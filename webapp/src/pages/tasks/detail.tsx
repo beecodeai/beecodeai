@@ -83,7 +83,9 @@ export function TaskDetail() {
   const currentScrollVisitTaskIdRef = useRef(id)
 
   const task = taskById[id ?? '']
-  const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
+  const repoName = useRepoStore((state) =>
+    task && task.repoId !== null ? state.getRepo(task.repoId)?.name : null,
+  )
   const previewEntries = preview && preview.taskId === id ? preview.entries : []
   const activePreview = previewEntries.at(-1)?.target ?? null
   const popPreview = useCallback(() => {
@@ -356,7 +358,7 @@ export function TaskDetail() {
           agents={agents}
           currentWorkflowStage={task.workflowStage}
           privilegedMode={task.privilegedMode}
-          repoId={task?.repoId}
+          repoId={task?.repoId ?? undefined}
           task={task}
           autoFollowUpEnabled={task.autoFollowUpEnabled}
           autoFollowUpPending={autoFollowUpPending}

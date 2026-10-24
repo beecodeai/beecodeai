@@ -13,7 +13,7 @@ import type { AttachmentPreviewRequestHandler } from '@/components/attachment-pr
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { CommentCard } from '@/components/tasks/comment-card.js'
 import type { ReactionAlign } from '@/components/tasks/reaction-chips'
-import { formatTaskReference } from '@/lib/display-labels'
+import { formatTaskReference, formatTaskReferenceFor } from '@/lib/display-labels'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
   WORKFLOW_STAGE_LABELS,
@@ -120,10 +120,10 @@ export const SystemEventCard = memo(function SystemEventCard({
   const repos = useRepoStore((state) => state.repos)
   const getTaskReference = (taskId: number) => {
     const task = tasks[taskId]
-    return formatTaskReference(
-      taskId,
-      task ? repos.find((repo) => repo.id === task.repoId)?.name : null,
-    )
+    if (!task) return formatTaskReference(taskId, null)
+    const repoName =
+      task.repoId === null ? null : repos.find((repo) => repo.id === task.repoId)?.name
+    return formatTaskReferenceFor(task, repoName)
   }
 
   const text = formatEventText(event, getAgentName, getStageName, getTaskReference)

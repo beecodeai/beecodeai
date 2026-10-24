@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TaskForm } from '@/components/tasks/task-form.js'
 import type { RepoConfig } from '@/services/repo-store.js'
+import type { TeamConfig } from '@/services/team-store.js'
 
 vi.mock('@/components/tasks/task-message-editor.js', () => ({
   TaskMessageEditor: () => <div />,
@@ -21,7 +22,12 @@ describe('TaskForm submit', () => {
         }),
     )
     render(
-      <TaskForm availableRepos={[{ id: 'repo' } as RepoConfig]} agents={[]} onSubmit={onSubmit} />,
+      <TaskForm
+        repos={[{ id: 1, name: 'repo', teamId: 1 } as unknown as RepoConfig]}
+        teams={[{ id: 1, name: '团队一' } as unknown as TeamConfig]}
+        agents={[]}
+        onSubmit={onSubmit}
+      />,
     )
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
       target: { value: 'Task' },
