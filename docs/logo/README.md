@@ -18,7 +18,7 @@ beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录只�
 
 ### 底色与使用规则
 
-- **App 图标**：白底蓝标（默认，Android 自适应背景 `#FFFFFF` 不变）；另备蓝底白标。
+- **App 图标**：白底蓝标（默认，Android 自适应背景 `#FFFFFF` 不变）；另备蓝底白标。移动端源图保持直角，由 iOS / Android 系统遮罩裁切；Windows 桌面 ICO / PNG 额外烘 22% 圆角（角外 alpha 0）。
 - **favicon**：**白底 tile**（浅色 / 深色标签栏都可见）；另备透明底。
 - **Webapp 内 logo**：透明底 mark，用 `text-brand` 着色（浅色主题蓝标 / 深色主题白标）。
 
@@ -46,7 +46,7 @@ docs/logo/
 | Android legacy | `ic_launcher{,_round}.png` 48 / 72 / 96 / 144 / 192 |
 | Android 自适应前景 | `ic_launcher_foreground.png` 108dp：108 / 162 / 216 / 324 / 432；透明、居中，mark 占可见区 72dp 的 80% ≈ 画布 53% |
 | iOS | `AppIcon-512@2x.png` 1024×1024，纯白底、无 alpha |
-| Windows 桌面 | `icon.ico` 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256，逐尺寸渲染（256 为 PNG 帧，其余 BMP）；`icon.png` 512×512，纯白底、RGBA（alpha 全 255，无透明）。默认 mark 占画布 80%；若启用 16px 光学简化，仅 16px 帧用 92% 并去掉 1px 以下细节（触角末端圆点、眼睛高光） |
+| Windows 桌面 | `icon.ico` 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256，逐尺寸渲染（256 为 PNG 帧，其余 BMP）；`icon.png` 512×512，纯白底、RGBA、圆角半径 22%（角外 alpha 0）。默认 mark 占画布 80%；默认不启用 16px 光学简化，只有 16px 实机不可辨形时才启用：仅 16px 帧用 92% 并去掉 1px 以下细节（触角末端圆点、眼睛高光） |
 | favicon | `favicon-{white,transparent}-{48,32,16}.png`，mark 占画布 84% / 92% |
 | 透明 mark | `mark-{blue,white,black}-{1024,512,256}.png`，供 Webapp 透明底使用 |
 
@@ -71,7 +71,7 @@ docs/logo/
 | `webapp/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` | 同名替换 |
 | `daemon/desktop/src-tauri/icons/{icon.ico,icon.png}` | Windows 桌面 exe / 窗口 / 任务栏 / 托盘 / Setup / 快捷方式图标 |
 
-Android 自适应 `mipmap-anydpi-v26/ic_launcher{,_round}.xml` 与 `values/ic_launcher_background.xml`（`#FFFFFF`）不变。
+Android 自适应 `mipmap-anydpi-v26/ic_launcher{,_round}.xml` 与 `values/ic_launcher_background.xml`（`#FFFFFF`）不变。Windows 桌面图标额外烘 22% 圆角；移动端 iOS / Android 源图保持直角，由系统遮罩裁切，不在源图里烘圆角。
 
 ## 待办
 
