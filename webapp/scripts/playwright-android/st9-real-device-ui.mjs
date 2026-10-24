@@ -72,8 +72,7 @@ export class DiagnosticSummary {
   recordConsole(message) {
     if (message.type() !== 'error') return
     // Chromium 在布局观察器同帧回调时固定输出的浏览器告警，不是应用错误
-    if (message.text().includes('ResizeObserver loop completed with undelivered notifications.'))
-      return
+    if (/ResizeObserver loop/.test(message.text())) return
     this.#counts.console += 1
   }
 
@@ -764,7 +763,13 @@ async function main() {
     await page.getByText('内存').first().waitFor({ state: 'visible' })
     await capture('03-computer-resource.png')
 
-    await clickVisibleRoute(page, routes.computerList)
+    // 资源页返回可能落电脑详情或电脑列表；两种都收敛到电脑列表再回首页
+    await page.getByRole('button', { name: '返回', exact: true }).first().click()
+    await page.waitForURL((url) => /^\/computers(\/\d+)?$/.test(url.pathname))
+    if (new URL(page.url()).pathname !== '/computers') {
+      await page.getByRole('button', { name: '返回', exact: true }).first().click()
+      await page.waitForURL((url) => url.pathname === '/computers')
+    }
     await clickVisibleRoute(page, routes.homeFromComputers)
     await clickVisibleRoute(page, routes.tasksTab)
     await clickVisibleRoute(page, routes.taskDetail)

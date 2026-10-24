@@ -314,6 +314,23 @@ describe('列表合并保留详情字段', () => {
     expect(useTaskStore.getState().taskById[1]?.description).toBe('detail text')
   })
 
+  it('不可见团队的任务不拉 repo 元数据', async () => {
+    get.mockResolvedValueOnce(taskResponse({ id: 1, repoId: 99, teamId: 999 }))
+
+    await useTaskStore.getState().refreshTaskMetadata(1)
+
+    expect(fetchRepo).not.toHaveBeenCalled()
+  })
+
+  it('可见团队且本地无仓库时拉一次 repo 元数据', async () => {
+    get.mockResolvedValueOnce(taskResponse({ id: 1, repoId: 99, teamId: 10 }))
+
+    await useTaskStore.getState().refreshTaskMetadata(1)
+
+    expect(fetchRepo).toHaveBeenCalledTimes(1)
+    expect(fetchRepo).toHaveBeenCalledWith(99, undefined)
+  })
+
   it('keeps an explicit empty description returned by the detail endpoint', async () => {
     useTaskStore.setState({
       taskById: { 1: makeTask({ id: 1, description: 'old' }) },
