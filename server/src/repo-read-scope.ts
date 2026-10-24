@@ -89,7 +89,7 @@ export const REPO_READ_SCOPE = {
   'gitea/testConnection': { kind: 'none' },
   // ── 控制通道有意例外（合同）：enroll / 隧道注册 / heartbeat / hostSync / cleanupCandidates
   //    保持 none，不授予数据访问；仅用于 best-effort 下发停止、状态与本地清理。
-  // 5 个数据/执行 RPC 复用 session scope（Agent 语义 = canUseRepo）；systemTest 库豁免库成员判定。
+  // 5 个数据/执行 RPC 复用 session scope（Agent 语义 = canUseRepo）；system 团队任务走任务 ACL 豁免。
   'daemon/computer/enroll': { kind: 'none' },
   'daemon/computer/heartbeat': { kind: 'none' },
   'daemon/credential/materialize': { kind: 'session', param: 'sessionId', allowSystemTest: true },

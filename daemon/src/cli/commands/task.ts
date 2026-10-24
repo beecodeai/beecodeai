@@ -1,11 +1,11 @@
 /**
  * task 子命令组 — 任务管理
  *
- * beecodeai task create --repo-id <repo> --title <title> [--parent-task-id <id>]
+ * beecodeai task create (--team-id <team> | --repo-id <repo>) --title <title> [--parent-task-id <id>]
  * beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>]
  * beecodeai task get --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
- * beecodeai task update --id <id> [--repo-id <repo>] [--title <title>]
+ * beecodeai task update --id <id> [--team-id <team>] [--repo-id <repo> | --clear-repo] [--title <title>]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable

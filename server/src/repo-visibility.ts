@@ -225,7 +225,7 @@ async function loadRepoTeamId(db: RepoPermissionDb, repoId: number): Promise<num
   return row === undefined ? undefined : Number(row.teamId)
 }
 
-/** 库读/日常使用 = 库所属团队的成员；systemTest 库（system 团队）与软删库一律 false。 */
+/** 库读/日常使用 = 库所属团队的成员；system 团队与软删库一律 false。 */
 export async function canReadRepo(
   db: RepoPermissionDb,
   actor: RepoReadActor | null,
@@ -498,7 +498,7 @@ export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean
 export interface TaskReadTarget {
   id: number
   teamId: number
-  /** system 团队：任务 ACL 的固定豁免（与旧 repoType='systemTest' 同一语义）。 */
+  /** system 团队：任务 ACL 的固定豁免（无库、无成员关系）。 */
   teamIsSystem: boolean
   teamDeleted: boolean
   repoId: number | null
