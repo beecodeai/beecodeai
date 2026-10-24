@@ -72,6 +72,7 @@ let repos = acceptance
   ? [
       {
         id: 701,
+        teamId: 1,
         name: 'BPR 5 Repo',
         repoType: 'git',
         computerId: null,
@@ -1460,20 +1461,22 @@ const server = http
       user.status = params.disabled ? 'disabled' : 'active'
       return send(res, 200, user)
     }
-    if (acceptance && req.url === '/api/collection/list')
+    if (req.url === '/api/team/list')
       return send(res, 200, {
         items: [
           {
-            id: 101,
-            name: 'BPR 5 验收清单',
-            repoIds: [701],
-            order: 1,
+            id: 1,
+            name: '验收团队',
+            description: 'fake server team',
+            ownerUserId: 1,
             createdAt: 1,
             updatedAt: 1,
+            repoCount: 1,
+            openTaskCount: 1,
+            canGovern: true,
           },
         ],
       })
-    if (req.url === '/api/collection/list') return send(res, 200, { items: [] })
     if (req.url === '/api/memory/list') {
       if (!acceptance) return send(res, 200, { items: [] })
       return send(res, 200, {

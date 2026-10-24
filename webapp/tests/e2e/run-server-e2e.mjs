@@ -113,7 +113,7 @@ try {
 
   await page.waitForURL(`${base}/home`)
   await websocketPromise
-  await page.getByRole('heading', { name: '全部任务' }).waitFor()
+  await page.getByRole('heading', { name: '我的' }).waitFor()
 
   const expectedTitle = deployment === 'prod' ? '艺爪编程' : `艺爪编程${deployment.toUpperCase()}`
   assert.equal(await page.title(), expectedTitle)

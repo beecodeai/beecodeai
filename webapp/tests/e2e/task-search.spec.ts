@@ -15,7 +15,7 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await page.goto('/home')
   await page.getByRole('button', { name: '搜索任务' }).click()
   await expect(page).toHaveURL(/\/home\/search$/)
-  await expect(page.getByRole('button', { name: '我的任务 不限时间' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '全部任务 不限时间' })).toBeVisible()
   const results = page.getByTestId('task-search-results')
 
   await page.getByPlaceholder('搜索任务和事件').fill('中文')
@@ -36,7 +36,7 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
     requests.filter((entry: { path: string }) => entry.path === '/api/task/search').at(-1)?.body,
   ).toEqual({
     query: '中文',
-    repoIds: [71, 72],
+    teamIds: [1],
   })
 
   await page.getByRole('button', { name: '加载更多' }).click()
@@ -54,43 +54,40 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await expect(page).toHaveURL(/\/home\/search$/)
   await expect.poll(() => results.evaluate((element) => element.scrollTop)).toBeGreaterThan(300)
 
-  await page.getByRole('button', { name: '我的任务 不限时间' }).click()
+  await page.getByRole('button', { name: '全部任务 不限时间' }).click()
   await expect(page.getByRole('heading', { name: '筛选搜索' })).toBeVisible()
   await expect(page.locator('button button')).toHaveCount(0)
   await expect(page.getByPlaceholder('搜索代码库')).toHaveCount(0)
-  await page.getByRole('button', { name: '按代码库', exact: true }).click()
-  const beeCodeAiRepo = page.getByRole('button', { name: 'BeeCodeAI' })
-  await expect(beeCodeAiRepo).toHaveAttribute('aria-pressed', 'true')
-  await beeCodeAiRepo.click()
-  await expect(beeCodeAiRepo).toHaveAttribute('aria-pressed', 'false')
+  const teamScope = page.getByRole('button', { name: /验收团队/ })
+  await expect(teamScope).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: '近 7 天' }).click()
   await page.getByRole('button', { name: '应用筛选' }).click()
   await expect(
-    results.getByRole('button', { name: '打开任务 搜索结果任务 11', exact: true }),
+    results.getByRole('button', { name: '打开任务 搜索结果任务 1', exact: true }),
   ).toBeVisible()
-  await expect(page.getByRole('button', { name: /1 个代码库.*近 7 天/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /全部任务.*近 7 天/ })).toBeVisible()
   requests = await request.get(`${serverUrl}/__test/requests`).then((response) => response.json())
   const filteredRequest = requests
     .filter((entry: { path: string }) => entry.path === '/api/task/search')
     .at(-1)?.body
-  expect(filteredRequest.repoIds).toEqual([72])
+  expect(filteredRequest.teamIds).toEqual([1])
   expect(filteredRequest.createdAtFrom).toEqual(expect.any(Number))
   expect(filteredRequest.createdAtTo).toEqual(expect.any(Number))
   expect(filteredRequest.createdAtTo - filteredRequest.createdAtFrom).toBe(
     7 * 24 * 60 * 60 * 1000 - 1,
   )
 
-  await results.getByRole('button', { name: '打开任务 搜索结果任务 11', exact: true }).click()
-  await expect(page).toHaveURL(/\/home\/tasks\/7111$/)
+  await results.getByRole('button', { name: '打开任务 搜索结果任务 1', exact: true }).click()
+  await expect(page).toHaveURL(/\/home\/tasks\/7101$/)
   await page.getByRole('button', { name: '返回任务列表' }).click()
   await expect(page).toHaveURL(/\/home\/search$/)
   await expect(page.getByPlaceholder('搜索任务和事件')).toHaveValue('中文')
   await expect(
-    results.getByRole('button', { name: '打开任务 搜索结果任务 11', exact: true }),
+    results.getByRole('button', { name: '打开任务 搜索结果任务 1', exact: true }),
   ).toBeVisible()
 
   await page.getByRole('button', { name: '返回任务列表' }).click()
   await page.getByRole('button', { name: '搜索任务' }).click()
-  await expect(page.getByRole('button', { name: '我的任务 不限时间' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '全部任务 不限时间' })).toBeVisible()
   await expect(page.getByPlaceholder('搜索任务和事件')).toHaveValue('')
 })

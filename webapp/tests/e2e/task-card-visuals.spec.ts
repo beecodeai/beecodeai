@@ -249,7 +249,7 @@ test('shows workflow and privilege markers in the task detail title bar', async 
   await page.getByRole('button', { name: '打开任务 Session 状态视觉验收' }).click()
   const titleBar = page.getByRole('button', { name: '返回任务列表' }).locator('..')
 
-  await expect(titleBar.getByText('审查', { exact: true })).toBeVisible()
+  await expect(titleBar.getByText(/^审查/)).toBeVisible()
   await expect(titleBar.getByLabel('特权模式已开启')).toBeVisible()
 
   const screenshot = testInfo.outputPath('task-detail-title-workflow-markers-360.png')

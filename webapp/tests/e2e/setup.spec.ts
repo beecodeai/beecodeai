@@ -19,13 +19,13 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeVisible()
   await page.getByLabel('服务器地址').fill(serverUrl)
   await page.getByRole('button', { name: '连接' }).click()
-  await expect(page.getByRole('heading', { name: '我的任务' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '我的' })).toBeVisible()
   for (const path of [
     'server/health',
     'computer/list',
     'agent/list',
     'repo/list',
-    'collection/list',
+    'team/list',
     'modelProvider/list',
     'task/list',
   ]) {
@@ -36,7 +36,7 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
   const providerRequestsBeforeModels = apiRequests.filter((url) =>
     url.endsWith('/api/modelProvider/list'),
   ).length
-  await page.getByRole('button', { name: '我的', exact: true }).click()
+  await page.getByTestId('desktop-nav').getByRole('button', { name: '我的' }).click()
   await page.getByRole('button', { name: '模型', exact: true }).click()
   await expect(page.getByRole('heading', { name: '模型' })).toBeVisible()
   await expect

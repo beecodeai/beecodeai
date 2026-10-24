@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post(`${process.env.PLAYWRIGHT_SERVER_URL}/__test/session-visuals`)
 })
 
-test('open loads once, switching collections is request-free, closed loads on expand', async ({
+test('open loads once, switching teams is request-free, closed loads on expand', async ({
   page,
 }) => {
   const listRequests: string[] = []
@@ -24,8 +24,8 @@ test('open loads once, switching collections is request-free, closed loads on ex
 
   // 切换清单零网络请求。
   const beforeSwitch = listRequests.length
-  await page.getByRole('heading', { name: '我的任务' }).click()
-  await page.getByRole('button', { name: /全部任务/ }).click()
+  await page.getByRole('heading', { name: '我的' }).click()
+  await page.getByText('全部任务', { exact: true }).last().click()
   await page.waitForTimeout(400)
   expect(listRequests.length).toBe(beforeSwitch)
 
