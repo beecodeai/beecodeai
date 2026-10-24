@@ -48,7 +48,6 @@ const transportAllow = new Set([
   // ST-9 real-device runner talks to the explicit LAN Server and its loopback scripted provider.
   'scripts/playwright-android/st9-real-device-ui.mjs',
   'scripts/playwright-android/st9-real-device-ui.test.mjs',
-  'scripts/playwright-android/test-qa-acceptance.js',
   'tests/e2e/run-computer-e2e.mjs',
   // webapp 真实 E2E 的本地会话事件观察器（测试专用，镜像 deploy verifier 行为）。
   'tests/e2e/real/session-observer.mjs',

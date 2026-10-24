@@ -20,10 +20,7 @@ cp <凭证提供的 env 文件路径> scripts/playwright-android/.env
 
 ### 2. 运行测试
 
-```bash
-# 完整验收测试 — 8 步 QA 检查
-node scripts/playwright-android/test-qa-acceptance.js
-```
+真机 11 屏验收使用 `st9-real-device-ui.mjs`（设备、ready marker、输出目录通过参数传入）。
 
 ## 环境变量
 
