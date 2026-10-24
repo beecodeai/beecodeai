@@ -1,14 +1,4 @@
-import {
-  Brain,
-  ChevronRight,
-  FolderGit2,
-  Key,
-  Loader2,
-  LogOut,
-  Plus,
-  Trash2,
-  Users,
-} from 'lucide-react'
+import { Brain, ChevronRight, Key, Loader2, LogOut, Plus, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -16,6 +6,7 @@ import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
+import { RepoTypeIcon, TYPE_ICON_COLOR } from '@/components/repo-type-icon'
 import {
   Button,
   Drawer,
@@ -29,6 +20,7 @@ import {
   Input,
   Textarea,
 } from '@/components/ui'
+import { repoSourceLabel } from '@/lib/repo-source'
 import type { TeamResponse } from '@/lib/schemas/teams-api'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
@@ -317,13 +309,15 @@ export function TeamDetail() {
                     onClick={() => navigate('/repos/' + String(repo.id))}
                     className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
                   >
-                    <FolderGit2 size={18} className="shrink-0 text-muted-foreground" />
+                    <span className="shrink-0" style={{ color: TYPE_ICON_COLOR[repo.repoType] }}>
+                      <RepoTypeIcon type={repo.repoType} />
+                    </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[17px] leading-6 text-foreground">
                         {repo.name}
                       </span>
                       <span className="block truncate text-[13px] leading-[19px] text-muted-foreground">
-                        {repo.repoType === 'git' ? repo.branch : repo.repoType}
+                        {repoSourceLabel(repo)}
                       </span>
                     </span>
                     <ChevronRight size={18} className="shrink-0 text-muted-foreground/50" />

@@ -5,26 +5,16 @@
  * 点整行进详情。搜索就地过滤（不分组、不自动聚焦）。
  */
 
-import { Code, FolderOpen, GitBranch, Pin, Plus, Search, X } from 'lucide-react'
+import { Code, Pin, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { RepoTypeIcon, TYPE_ICON_COLOR } from '@/components/repo-type-icon'
 import { Button } from '@/components/ui'
 import { repoMatchesQuery, repoSourceLabel, sortReposByPinned } from '@/lib/repo-source'
-import type { RepoType } from '@/lib/schemas/repos-api'
 import { useRepoStore } from '@/services/repo-store'
 import { useTeamStore } from '@/services/team-store'
-
-const TYPE_ICON_COLOR: Record<RepoType, string> = {
-  git: '#4DB6AC',
-  local_path: '#FFB74D',
-}
-
-function RepoTypeIcon({ type }: { type: RepoType }) {
-  if (type === 'git') return <GitBranch size={17} />
-  return <FolderOpen size={17} />
-}
 
 export function ReposList() {
   const navigate = useNavigate()
@@ -78,7 +68,7 @@ export function ReposList() {
         }
       />
 
-      <div className="shrink-0 border-b border-border bg-background px-3 py-2">
+      <div className="shrink-0 bg-background px-3 py-2">
         <div className="relative">
           <Search
             size={16}
