@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { objectNotFound } from './business-shared.js'
-import { attachments, repos, sessions, taskEvents, tasks } from './db/schema.js'
+import { attachments, repos, sessions, taskEvents, tasks, teams } from './db/schema.js'
 import { canReadTeam, isTaskOwnerCandidate, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import { isIndexableAttachment } from './search/attachment-text.js'
@@ -84,6 +84,14 @@ async function applyTaskPlacement(
     if (Number(targetRepo.teamId) !== nextTeamId)
       throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
   }
+
+  // 锁目标团队行：与 team/delete 的「锁团队 → 数任务」串行化，避免任务被移入正在删除的团队。
+  await tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.id, nextTeamId))
+    .limit(1)
+    .for('update')
 
   if (!(await canReadTeam(tx, actor, currentTeamId)))
     throw new RpcError('PermissionDenied', '你没有权限更换该任务的团队或代码库')

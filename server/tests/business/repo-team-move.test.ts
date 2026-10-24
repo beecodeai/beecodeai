@@ -198,3 +198,65 @@ describe('repo/update 改归属团队', () => {
     expect(unchanged?.teamId).toBe(1)
   })
 })
+
+describe('task/create 与 task/update 的团队/库归属', () => {
+  it('task/create 只给 teamId 创建无库任务；缺团队缺库拒绝', async () => {
+    const created = await rpc('task/create', { teamId: 100, title: '无库任务' }, A.token)
+    expect(created.response.status).toBe(200)
+    expect(created.body).toMatchObject({ teamId: 100, repoId: null })
+
+    const missing = await rpc('task/create', { title: '两者都没有' }, A.token)
+    expect(missing.response.status).toBe(400)
+    expect(missing.body.code).toBe('InvalidParams')
+  })
+
+  it('task/create 的 teamId 与 repoId 不一致时 RepoNotInTeam', async () => {
+    await db.orm.insert(repos).values({
+      id: 3,
+      teamId: 100,
+      name: 'Target team repo',
+      repoType: 'git',
+      gitUrl: 'git@example/target.git',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const result = await rpc('task/create', { teamId: 1, repoId: 3, title: '错配' }, A.token)
+    expect(result.response.status).toBe(409)
+    expect(result.body.code).toBe('RepoNotInTeam')
+  })
+
+  it('task/update 换团队、写 task/setTeam 审计，且新团队有任务时不能删除', async () => {
+    const team = await rpc('team/create', { name: '空团队-搬入' }, A.token)
+    const teamId = Number(team.body.id)
+    const created = await rpc('task/create', { teamId, title: '待搬任务' }, A.token)
+    const taskId = Number(created.body.id)
+
+    const moved = await rpc('task/update', { id: taskId, teamId: 100 }, A.token)
+    expect(moved.response.status).toBe(200)
+    expect(moved.body).toMatchObject({ teamId: 100, repoId: null })
+
+    const audit = await target.one<{ count: number }>(
+      `SELECT count(*)::int AS count FROM "auditEvents" WHERE action='task/setTeam' AND "targetId"=$1 AND outcome='success'`,
+      [taskId],
+    )
+    expect(audit?.count).toBe(1)
+
+    const deleted = await rpc('team/delete', { id: teamId }, A.token)
+    expect(deleted.response.status).toBe(200)
+    const blocked = await rpc('team/delete', { id: 100 }, A.token)
+    expect(blocked.response.status).toBe(409)
+    expect(blocked.body.code).toBe('TeamHasTasks')
+  })
+
+  it('清空 repoId 变无库任务；已开始任务拒绝变更', async () => {
+    const created = await rpc('task/create', { repoId: 2, title: '清空库' }, A.token)
+    const taskId = Number(created.body.id)
+    const cleared = await rpc('task/update', { id: taskId, repoId: null }, A.token)
+    expect(cleared.response.status).toBe(200)
+    expect(cleared.body).toMatchObject({ repoId: null, teamId: 1 })
+
+    const started = await rpc('task/update', { id: 1, repoId: null }, A.token)
+    expect(started.response.status).toBe(409)
+    expect(started.body.code).toBe('TaskStarted')
+  })
+})
