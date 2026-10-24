@@ -1,9 +1,10 @@
 /**
  * CredentialsList 测试
  *
- * 覆盖：删除后列表立即移除（本次截图缺陷）；按 scope/归属分组。
+ * 覆盖：个人 / 团队两个 tab、当前 tab 内搜索、团队名 + N 个任务在用 + 自动标签 + 冻结 badge；
+ * 超管三段展示（含已删除）；删除后列表立即移除。
  */
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
@@ -12,10 +13,13 @@ const mocks = vi.hoisted(() => {
   const list = vi.fn()
   const remove = vi.fn()
   const client = { credential: { list, delete: remove } }
-  return { list, remove, client }
+  return { list, remove, client, user: { id: 1, isSuperAdmin: false } }
 })
 
 vi.mock('@/services/agent-client', () => ({ getClient: () => mocks.client }))
+vi.mock('@/app/app-controller', () => ({
+  useOptionalAppRuntime: () => ({ user: mocks.user }),
+}))
 
 import { CredentialsList } from '@/pages/credentials/list'
 import { useCredentialStore } from '@/services/credential-store'
@@ -27,18 +31,20 @@ function cred(
     description: '',
     instructions: '',
     envConfigured: false,
-    repoId: null,
-    ownerRepoId: null,
-    ownerRepoName: null,
-    ownerUserId: null,
-    ownerName: null,
     scope: 'personal',
+    teamId: null,
+    teamName: null,
+    ownerUserId: 1,
+    ownerName: null,
     taskId: null,
     taskTitle: null,
     autoMaterialize: false,
+    taskCount: 0,
     canManage: false,
+    canReveal: true,
     canDelete: true,
     frozen: false,
+    deleted: false,
     files: [],
     createdAt: 0,
     updatedAt: 0,
@@ -57,11 +63,81 @@ function renderPage() {
 describe('CredentialsList', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.user = { id: 1, isSuperAdmin: false }
     useCredentialStore.getState().reset()
   })
 
+  it('默认个人 tab：只列本人个人凭证，副标题显示任务数', async () => {
+    mocks.list.mockResolvedValue([
+      cred({ id: 1, name: '个人A', taskCount: 3 }),
+      cred({ id: 2, name: '别人的', ownerUserId: 2 }),
+      cred({ id: 3, name: '团队B', scope: 'team', teamId: 7, teamName: 'beecodeai' }),
+    ])
+    renderPage()
+    expect(await screen.findByText('个人A')).toBeInTheDocument()
+    expect(screen.getByText('3 个任务在用')).toBeInTheDocument()
+    expect(screen.queryByText('别人的')).toBeNull()
+    expect(screen.queryByText('团队B')).toBeNull()
+  })
+
+  it('团队 tab：团队名 + N 个任务在用 + 自动标签 + 已冻结 badge，搜索在当前 tab 内过滤', async () => {
+    mocks.list.mockResolvedValue([
+      cred({ id: 1, name: '个人A' }),
+      cred({
+        id: 3,
+        name: '团队B',
+        scope: 'team',
+        teamId: 7,
+        teamName: 'beecodeai',
+        taskCount: 2,
+        autoMaterialize: true,
+      }),
+      cred({
+        id: 4,
+        name: '冻结C',
+        scope: 'team',
+        teamId: 8,
+        teamName: 'old',
+        frozen: true,
+      }),
+    ])
+    renderPage()
+    await screen.findByText('个人A')
+    fireEvent.click(screen.getByRole('button', { name: '团队' }))
+
+    expect(await screen.findByText('团队B')).toBeInTheDocument()
+    expect(screen.getByText('beecodeai · 2 个任务在用 · 建任务时自动带上')).toBeInTheDocument()
+    expect(screen.getByText('自动')).toBeInTheDocument()
+    expect(screen.getByText('冻结C')).toBeInTheDocument()
+    expect(screen.getByText('已冻结')).toBeInTheDocument()
+    expect(screen.queryByText('个人A')).toBeNull()
+
+    fireEvent.change(screen.getByPlaceholderText('搜索凭证'), { target: { value: '冻结' } })
+    expect(screen.queryByText('团队B')).toBeNull()
+    expect(screen.getByText('冻结C')).toBeInTheDocument()
+  })
+
+  it('超管：不分 tab，按个人 / 团队 / 任务临时三段展示（含已删除）', async () => {
+    mocks.user = { id: 1, isSuperAdmin: true }
+    mocks.list.mockResolvedValue([
+      cred({ id: 1, name: '个人A', deleted: true }),
+      cred({ id: 3, name: '团队B', scope: 'team', teamId: 7, teamName: 'beecodeai' }),
+      cred({ id: 4, name: '任务C', scope: 'task', taskId: 9, taskTitle: '修复' }),
+    ])
+    renderPage()
+    expect(await screen.findByText('个人')).toBeInTheDocument()
+    expect(screen.getByText('团队')).toBeInTheDocument()
+    expect(screen.getByText('任务临时')).toBeInTheDocument()
+    expect(screen.getByText('个人A')).toBeInTheDocument()
+    expect(screen.getByText('已删除')).toBeInTheDocument()
+    expect(screen.getByText('修复')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '个人' })).toBeNull()
+  })
+
   it('删除后列表立即移除该行', async () => {
-    mocks.list.mockResolvedValue([cred({ id: 1, name: 'A' }), cred({ id: 2, name: 'B' })])
+    mocks.list
+      .mockResolvedValueOnce([cred({ id: 1, name: 'A' }), cred({ id: 2, name: 'B' })])
+      .mockResolvedValueOnce([cred({ id: 2, name: 'B' })])
     renderPage()
     expect(await screen.findByText('A')).toBeInTheDocument()
 
@@ -71,18 +147,5 @@ describe('CredentialsList', () => {
     })
     expect(screen.queryByText('A')).not.toBeInTheDocument()
     expect(screen.getByText('B')).toBeInTheDocument()
-  })
-
-  it('按 scope 与归属分组：个人 / 代码库 / 临时凭证', async () => {
-    mocks.list.mockResolvedValue([
-      cred({ id: 1, name: '个人A' }),
-      cred({ id: 2, name: '库B', scope: 'repo', ownerRepoId: 7, ownerRepoName: 'example' }),
-      cred({ id: 3, name: '任务C', scope: 'task', taskId: 9, taskTitle: '修复' }),
-    ])
-    renderPage()
-    expect(await screen.findByText('我的（个人）')).toBeInTheDocument()
-    expect(screen.getByText('临时凭证')).toBeInTheDocument()
-    expect(screen.getByText('example')).toBeInTheDocument()
-    expect(screen.getByText('修复')).toBeInTheDocument()
   })
 })

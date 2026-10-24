@@ -53,7 +53,6 @@ function gitRepo(overrides: Record<string, unknown> = {}) {
     workdirCacheJson: null,
     initSource: 'repo_file',
     workdirCacheSource: 'repo_file',
-    credentialIds: [],
     canManage: true,
     canGovern: true,
     pinnedAt: null,

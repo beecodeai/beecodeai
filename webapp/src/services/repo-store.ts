@@ -31,7 +31,6 @@ export interface RepoConfig {
   workdirCacheJson: string | null
   initSource: 'repo_file' | 'database'
   workdirCacheSource: 'repo_file' | 'database'
-  credentialIds: number[]
   canManage: boolean
   canGovern: boolean
   pinnedAt: number | null
@@ -123,7 +122,6 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
         ? 'repo_file'
         : 'database'
       : r.workdirCacheSource,
-    credentialIds: r.credentialIds ?? [],
     canManage: r.canManage === true,
     canGovern: r.canGovern === true,
     pinnedAt: typeof r.pinnedAt === 'number' ? r.pinnedAt : null,

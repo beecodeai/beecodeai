@@ -9,6 +9,7 @@ import { ENTITY_ID_STORAGE_VERSION } from '@/constants/config.js'
 import type { TeamListResponse } from '@/lib/schemas/teams-api.js'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
+import { useCredentialStore } from '@/services/credential-store.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 export interface TeamConfig {
@@ -184,6 +185,8 @@ export const useTeamStore = create<TeamState & TeamActions>((set, get) => ({
       teams: s.teams.filter((team) => team.id !== id),
       activeTeamId: s.activeTeamId === id ? DEFAULT_TEAM_ID : s.activeTeamId,
     }))
+    // 团队删除后其凭证冻结：列表的可见性、冻结 badge 与 taskCount 都会变。
+    void useCredentialStore.getState().refreshCredentials()
   },
 
   setActiveTeam: (id) => {

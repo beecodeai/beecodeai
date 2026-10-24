@@ -49,6 +49,8 @@ export interface TaskResponse {
   autoFollowUpLastActivityAt?: number | null
   /** 任务引用的 credential ID 列表（从 markdown mention 解析投影，去重） */
   credentialIds?: number[]
+  /** 人类且能编辑该任务（团队成员/超管）；仅 task/get 返回 */
+  canEditCredentials?: boolean
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
   referencedRepoIds?: number[]
   fileAccessPaths?: Record<string, string>
@@ -73,8 +75,7 @@ export interface UpdateTaskParams {
   repoId?: number
   title?: string
   description?: string
-  /** 传即覆盖整集；未传不动（换库时服务端重置为新库自动授权）。 */
-  credentialIds?: number[]
+  /** 凭证授权走 task/authorizeCredential / task/revokeCredential，task/update 不再接收。 */
   /** 以下 recurring 字段由 Server task/update 接口持久化 */
   isRecurring?: boolean
   recurrenceRule?: string | null

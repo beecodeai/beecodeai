@@ -214,7 +214,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         <ListItem
           icon={KeyRound}
           label="凭证"
-          count={credentials.length}
+          count={credentials.filter((item) => item.scope !== 'task' && !item.deleted).length}
           active={activeKey === 'credentials'}
           onClick={() => go('/credentials')}
         />

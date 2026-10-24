@@ -153,7 +153,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const [isDragging, setIsDragging] = useState(false)
     const dragCounterRef = useRef(0)
 
-    // 候选 = 代码库凭证（本库负责 + 其它库共享进来的，未冻结）+ 个人凭证（本人、未冻结）。
+    // 候选 = 本人个人凭证 + 所有可见团队凭证（未冻结、未删除）；repoId 只用于推导默认自动集合。
     // task 作用域临时凭证不进 picker，只从「临时」tab 添加。
     // 过滤/排序与取数统一在 useCredentialCandidates + credential-store（唯一实现）。
     const credentialCandidates = useCredentialCandidates(
@@ -501,7 +501,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     )
 
     // ── Credential Picker ──
-    // 候选（库凭证在前、个人在后，带归属标签）统一由 useCredentialCandidates 从 store 派生。
+    // 候选（团队凭证在前、个人在后，带归属标签）统一由 useCredentialCandidates 从 store 派生。
 
     const handleCredentialPick = useCallback((item: PickerItem) => {
       if (typeof item.id === 'number')

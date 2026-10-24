@@ -1,35 +1,52 @@
 /**
- * CredentialForm 保存逻辑测试
+ * CredentialForm 测试
  *
- * 覆盖：编辑页一次 credential/save（内容 + 可选归属/共享），未改动时保存禁用；
- * 创建页归属 Tab + 代码库选择。
+ * 覆盖：详情页定义卡内保存（credential/update + 乐观锁）、自动授权独立即时开关、
+ * 创建页归属默认不选中且未选归属时创建禁用、个人/团队创建参数、reveal 掩码语义。
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useRepoStore } from '@/services/repo-store'
 import { CredentialForm } from '../../../../src/pages/credentials/create'
 
-const { saveMock, getMock, listMock, createMock, listReposMock, revealMock } = vi.hoisted(() => ({
-  saveMock: vi.fn(),
-  getMock: vi.fn(),
-  revealMock: vi.fn(),
-  listMock: vi.fn(),
-  createMock: vi.fn(),
-  listReposMock: vi.fn(),
-}))
+const {
+  getMock,
+  revealMock,
+  createMock,
+  updateMock,
+  deleteMock,
+  usageMock,
+  fetchTeamsMock,
+  TEAMS,
+  mocks,
+} = vi.hoisted(() => {
+  const state = {
+    getMock: vi.fn(),
+    revealMock: vi.fn(),
+    createMock: vi.fn(),
+    updateMock: vi.fn(),
+    deleteMock: vi.fn(),
+    usageMock: vi.fn(),
+    fetchTeamsMock: vi.fn(),
+    user: { id: 1, isSuperAdmin: false },
+    TEAMS: [
+      { id: 1, name: '团队一' },
+      { id: 2, name: '团队二' },
+    ],
+  }
+  return { ...state, mocks: state }
+})
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     credential: {
-      list: listMock,
       get: getMock,
       reveal: revealMock,
       create: createMock,
-      save: saveMock,
-      delete: vi.fn(),
+      update: updateMock,
+      delete: deleteMock,
+      usage: usageMock,
     },
-    repo: { list: listReposMock },
   }),
 }))
 
@@ -37,29 +54,17 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-const repoConfig = (id: number, name: string) => ({
-  id,
-  name,
-  repoType: 'git' as const,
-  computerId: null,
-  gitUrl: 'git:x',
-  branch: 'main',
-  description: null,
-  subdirectory: null,
-  localPath: null,
-  allowInitScript: false,
-  initSh: null,
-  workdirCacheJson: null,
-  initSource: 'repo_file' as const,
-  workdirCacheSource: 'repo_file' as const,
-  credentialIds: [],
-  canManage: true,
-  createdAt: 1,
-  updatedAt: 1,
-  deletedAt: null,
+vi.mock('@/services/team-store', () => {
+  const state = { teams: TEAMS, fetchTeams: fetchTeamsMock }
+  const hook = (selector: (value: typeof state) => unknown) => selector(state)
+  return {
+    useTeamStore: Object.assign(hook, { getState: () => state }),
+  }
 })
 
-const repos = [repoConfig(7, 'Repo 7'), repoConfig(8, 'Repo 8')]
+vi.mock('@/app/app-controller', () => ({
+  useOptionalAppRuntime: () => ({ user: mocks.user }),
+}))
 
 const detail = (overrides: Record<string, unknown> = {}) => ({
   id: 1,
@@ -67,19 +72,20 @@ const detail = (overrides: Record<string, unknown> = {}) => ({
   description: '旧描述',
   instructions: '旧说明',
   envConfigured: true,
-  repoId: 7,
-  ownerRepoId: 7,
-  ownerRepoName: 'Repo 7',
+  scope: 'team' as const,
+  teamId: 1,
+  teamName: '团队一',
   ownerUserId: null,
   ownerName: null,
-  scope: 'repo' as const,
   taskId: null,
   taskTitle: null,
   autoMaterialize: false,
+  taskCount: 0,
   canManage: true,
+  canReveal: true,
   canDelete: true,
   frozen: false,
-  access: [{ repoId: 7, repoName: 'Repo 7', autoMaterialize: false, isResponsible: true }],
+  deleted: false,
   files: [],
   createdAt: 0,
   updatedAt: 100,
@@ -99,14 +105,12 @@ function renderAt(path: string, routePath: string) {
 describe('CredentialForm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    listMock.mockResolvedValue([])
-    listReposMock.mockResolvedValue(repos)
-    useRepoStore.setState({ repos, loading: false, error: null })
+    usageMock.mockResolvedValue({ items: [] })
   })
 
-  it('编辑页无改动时保存禁用；改动后一次 save 提交内容', async () => {
+  it('编辑页无改动时保存禁用；改动后一次 update 提交内容', async () => {
     getMock.mockResolvedValue(detail())
-    saveMock.mockResolvedValue(detail({ description: '改后' }))
+    updateMock.mockResolvedValue(detail({ description: '改后' }))
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
     await screen.findByDisplayValue('旧描述')
@@ -118,59 +122,39 @@ describe('CredentialForm', () => {
     await waitFor(() => expect(saveButton).toBeEnabled())
     fireEvent.click(saveButton)
 
-    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
-    const params = saveMock.mock.calls[0][0] as Record<string, unknown>
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    const params = updateMock.mock.calls[0][0] as Record<string, unknown>
     expect(params.id).toBe(1)
     expect(params.description).toBe('改后')
     expect(params.expectedUpdatedAt).toBe(100)
-    // 归属与共享未改动 → 不提交
-    expect(params.ownerRepoId).toBeUndefined()
-    expect(params.accessRepoIds).toBeUndefined()
+    // 归属创建后不可改，编辑不再提交归属字段
+    expect(params.teamId).toBeUndefined()
   })
 
-  it('更换归属只在本地暂存，保存时随 save 一起提交 ownerRepoId', async () => {
+  it('自动授权是独立立即开关，不随定义卡保存提交', async () => {
     getMock.mockResolvedValue(detail())
-    saveMock.mockResolvedValue(detail({ ownerRepoId: 8, ownerRepoName: 'Repo 8' }))
+    updateMock.mockResolvedValue(detail({ autoMaterialize: true }))
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
     await screen.findByDisplayValue('旧描述')
+    expect(screen.getByText('即时生效')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '更换归属' }))
-    // RepoPicker 并入 PickerModal 后行无 aria-label，无障碍名含副行与「当前」；限定在弹层内定位，避免命中页面其它「Repo 8」
-    const repoDialog = await screen.findByRole('dialog', { name: '选择归属代码库' })
-    fireEvent.click(within(repoDialog).getByText('Repo 8').closest('button') as HTMLButtonElement)
-    // 还没有任何请求发出
-    expect(saveMock).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
-    const params = saveMock.mock.calls[0][0] as Record<string, unknown>
-    expect(params.ownerRepoId).toBe(8)
-    // 原负责库降级为共享，因此共享集合含 repo 7
-    expect(params.accessRepoIds).toEqual(expect.arrayContaining([7]))
+    fireEvent.click(screen.getByRole('switch', { name: '自动授权' }))
+    await waitFor(() => expect(updateMock).toHaveBeenCalledWith({ id: 1, autoMaterialize: true }))
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   })
 
-  it('创建页预填代码库并以该 repoId 提交', async () => {
-    createMock.mockResolvedValue(detail({ id: 9, name: '新凭证' }))
-
-    renderAt('/credentials/create?repoId=7', '/credentials/create')
-
-    fireEvent.change(screen.getByPlaceholderText('例如 阿里云 OSS'), {
-      target: { value: '新凭证' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '创建' }))
-
-    await waitFor(() => expect(createMock).toHaveBeenCalled())
-    const params = createMock.mock.calls[0][0] as Record<string, unknown>
-    expect(params.repoId).toBe(7)
-    expect(params.name).toBe('新凭证')
+  it('创建页默认不选中归属，未选归属时创建禁用并提示', async () => {
+    renderAt('/credentials/create', '/credentials/create')
+    expect(screen.getByText('请选择归属')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '团队' })).toBeEnabled()
   })
 
-  it('创建页切到「仅自己」时不提交 repoId（个人凭证）', async () => {
-    createMock.mockResolvedValue(detail({ id: 10, name: '个人' }))
+  it('创建个人凭证：scope=personal，不传 teamId/taskId', async () => {
+    createMock.mockResolvedValue(detail({ id: 10, name: '个人', scope: 'personal' }))
 
     renderAt('/credentials/create', '/credentials/create')
-
     fireEvent.click(screen.getByRole('button', { name: '仅自己' }))
     fireEvent.change(screen.getByPlaceholderText('例如 阿里云 OSS'), {
       target: { value: '个人' },
@@ -179,13 +163,36 @@ describe('CredentialForm', () => {
 
     await waitFor(() => expect(createMock).toHaveBeenCalled())
     const params = createMock.mock.calls[0][0] as Record<string, unknown>
-    expect(params.repoId).toBeUndefined()
+    expect(params.scope).toBe('personal')
+    expect(params.teamId).toBeUndefined()
+    expect(params.taskId).toBeUndefined()
     expect(params.name).toBe('个人')
+  })
+
+  it('创建团队凭证：必须选团队，提交 scope=team + teamId', async () => {
+    createMock.mockResolvedValue(detail({ id: 11, name: '团队凭证', scope: 'team' }))
+
+    renderAt('/credentials/create', '/credentials/create')
+    fireEvent.click(screen.getByRole('button', { name: '团队' }))
+    fireEvent.change(screen.getByPlaceholderText('例如 阿里云 OSS'), {
+      target: { value: '团队凭证' },
+    })
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled()
+
+    fireEvent.click(screen.getByText('请选择团队'))
+    const dialog = await screen.findByRole('dialog', { name: '选择团队' })
+    fireEvent.click(within(dialog).getByText('团队二').closest('button') as HTMLButtonElement)
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalled())
+    const params = createMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params.scope).toBe('team')
+    expect(params.teamId).toBe(2)
   })
 
   it('REVEAL-01：默认掩码，未查看保存时省略 envText 与 files', async () => {
     getMock.mockResolvedValue(detail())
-    saveMock.mockResolvedValue(detail({ description: '改后' }))
+    updateMock.mockResolvedValue(detail({ description: '改后' }))
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
     await screen.findByDisplayValue('旧描述')
@@ -197,8 +204,8 @@ describe('CredentialForm', () => {
     fireEvent.change(screen.getByPlaceholderText('可选'), { target: { value: '改后' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
-    const params = saveMock.mock.calls[0][0] as Record<string, unknown>
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    const params = updateMock.mock.calls[0][0] as Record<string, unknown>
     expect(params).not.toHaveProperty('envText')
     expect(params).not.toHaveProperty('files')
   })
@@ -206,7 +213,7 @@ describe('CredentialForm', () => {
   it('REVEAL-01：查看后清空 envText 提交 null', async () => {
     getMock.mockResolvedValue(detail())
     revealMock.mockResolvedValue({ id: 1, envText: 'K=V', files: [], updatedAt: 100 })
-    saveMock.mockResolvedValue(detail())
+    updateMock.mockResolvedValue(detail())
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
     await screen.findByDisplayValue('旧描述')
@@ -217,13 +224,13 @@ describe('CredentialForm', () => {
     fireEvent.change(textarea, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
-    expect((saveMock.mock.calls[0][0] as Record<string, unknown>).envText).toBeNull()
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect((updateMock.mock.calls[0][0] as Record<string, unknown>).envText).toBeNull()
   })
 
   it('REVEAL-01：envConfigured=false 时直接编辑 envText 并提交', async () => {
     getMock.mockResolvedValue(detail({ envConfigured: false }))
-    saveMock.mockResolvedValue(detail({ envConfigured: true }))
+    updateMock.mockResolvedValue(detail({ envConfigured: true }))
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
     await screen.findByDisplayValue('旧描述')
@@ -233,7 +240,29 @@ describe('CredentialForm', () => {
     fireEvent.change(textarea, { target: { value: 'A=B' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
-    expect((saveMock.mock.calls[0][0] as Record<string, unknown>).envText).toBe('A=B')
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect((updateMock.mock.calls[0][0] as Record<string, unknown>).envText).toBe('A=B')
+  })
+
+  it('团队凭证非 owner：字段只读、无保存/删除/自动开关', async () => {
+    getMock.mockResolvedValue(detail({ canManage: false, canDelete: false }))
+
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByDisplayValue('旧描述')
+
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '删除凭证' })).toBeNull()
+    expect(screen.getByRole('switch', { name: '自动授权' })).toBeDisabled()
+    expect(screen.getByText('你没有管理该凭证的权限')).toBeInTheDocument()
+  })
+
+  it('已删除凭证：超管显示彻底删除入口', async () => {
+    mocks.user = { id: 1, isSuperAdmin: true }
+    getMock.mockResolvedValue(detail({ deleted: true, canManage: false, canDelete: false }))
+
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByText('该凭证已被删除，仅超级管理员可见；可彻底删除，不可恢复。')
+    expect(screen.getByRole('button', { name: '彻底删除' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除凭证' })).toBeNull()
   })
 })

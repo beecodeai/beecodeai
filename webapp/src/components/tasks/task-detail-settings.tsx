@@ -90,8 +90,6 @@ export function TaskDetailSettings({
   )
   const [isUploading, setIsUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  // 待办下任务凭证的本地草稿；随「保存」一起提交。
-  const [credentialDraft, setCredentialDraft] = useState<number[] | null>(null)
 
   const [titleDialogOpen, setTitleDialogOpen] = useState(false)
 
@@ -234,9 +232,7 @@ export function TaskDetailSettings({
       const fullDescription =
         [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined
       const repoPatch = repoId !== task.repoId ? { repoId } : {}
-      // 换库时服务端会重置为新库自动授权，客户端不覆盖。
-      const credentialPatch =
-        repoId === task.repoId && credentialDraft ? { credentialIds: credentialDraft } : {}
+      // 任务凭证卡即时生效，不再随定义卡保存；task/update 也不再接收 credentialIds。
       const base = { title: title.trim(), description: fullDescription }
       const recurringAgentIds = recurringState.recurringAgentId
         ? [recurringState.recurringAgentId]
@@ -246,7 +242,6 @@ export function TaskDetailSettings({
           ...base,
           isRecurring: false,
           ...repoPatch,
-          ...credentialPatch,
         })
       } else if (recurringState.triggerMode === 'manual') {
         await updateTask(task.id, {
@@ -256,7 +251,6 @@ export function TaskDetailSettings({
           dtstart: null,
           recurringAgentIds,
           ...repoPatch,
-          ...credentialPatch,
         })
       } else {
         const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
@@ -267,7 +261,6 @@ export function TaskDetailSettings({
           dtstart,
           recurringAgentIds,
           ...repoPatch,
-          ...credentialPatch,
         })
       }
       setAttachments([])
@@ -348,15 +341,6 @@ export function TaskDetailSettings({
                 ]}
                 repoId={repoId}
               />
-              <TaskCredentialCard
-                taskId={task.id}
-                repoId={task.repoId}
-                credentialIds={task.credentialIds ?? []}
-                isRecurring={task.isRecurring === true}
-                isPending={isPending}
-                canEdit={!isClosed}
-                onDraftChange={setCredentialDraft}
-              />
               <div className="px-4 pb-3.5">
                 <Button
                   type="button"
@@ -408,18 +392,16 @@ export function TaskDetailSettings({
                   <RecurringView task={task} agents={agents} />
                 </>
               )}
-              <TaskCredentialCard
-                taskId={task.id}
-                repoId={task.repoId}
-                credentialIds={task.credentialIds ?? []}
-                isRecurring={task.isRecurring === true}
-                isPending={isPending}
-                canEdit={!isClosed}
-                onDraftChange={setCredentialDraft}
-              />
             </>
           )}
         </FormCard>
+
+        {/* 任务凭证：独立卡片，卡内动作即时生效，位于定义卡与操作卡之间 */}
+        <TaskCredentialCard
+          taskId={task.id}
+          closed={isClosed}
+          canEdit={task.canEditCredentials ?? !isClosed}
+        />
 
         {/* 操作卡：负责人 → 关注动态 → 置顶 → 父任务 */}
         <FormCard className="mt-5">
