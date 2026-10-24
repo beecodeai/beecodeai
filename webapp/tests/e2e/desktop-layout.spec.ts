@@ -71,9 +71,9 @@ test.describe('desktop large-screen layout', () => {
     await expect(active()).toHaveCount(1)
     await expect(active()).toContainText('智能体')
 
-    // /memories 归「记忆」，/credentials/:id/detail 归「凭证」
-    await page.goto('/memories')
-    await expect(page).toHaveURL(/\/memories$/)
+    // /users/:id/memories 归「记忆」，/credentials/:id/detail 归「凭证」
+    await page.goto('/users/1/memories')
+    await expect(page).toHaveURL(/\/users\/1\/memories$/)
     await expect(active()).toHaveCount(1)
     await expect(active()).toContainText('记忆')
 

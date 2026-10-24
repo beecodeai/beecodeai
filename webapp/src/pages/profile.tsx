@@ -224,7 +224,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
           count={memoryCount}
           active={activeKey === 'memory'}
           onClick={() => {
-            if (currentUserId !== undefined) go('/memories')
+            if (currentUserId !== undefined) go(`/users/${currentUserId}/memories`)
           }}
         />
         <ListItem

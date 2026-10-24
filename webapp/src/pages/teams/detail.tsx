@@ -126,7 +126,7 @@ export function TeamDetail() {
 
             <button
               type="button"
-              onClick={() => navigate(`/memories?team=${id}`)}
+              onClick={() => navigate(`/teams/${id}/memories`)}
               className="flex w-full items-center gap-3 rounded-xl border border-border bg-background px-4 py-3 text-left"
             >
               <Brain size={18} className="text-muted-foreground" />

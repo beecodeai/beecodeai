@@ -43,7 +43,7 @@ function renderDetail() {
     <MemoryRouter initialEntries={['/teams/1']}>
       <Routes>
         <Route path="/teams/:id" element={<TeamDetail />} />
-        <Route path="/memories" element={<div>memories page</div>} />
+        <Route path="/teams/:id/memories" element={<div>memories page</div>} />
       </Routes>
     </MemoryRouter>,
   )

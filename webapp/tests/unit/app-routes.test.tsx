@@ -29,7 +29,7 @@ vi.mock('@/pages/setup', () => ({ SetupScreen: () => <h1>Setup route</h1> }))
 vi.mock('@/components/loading-screen', () => ({ LoadingScreen: () => <h1>Loading route</h1> }))
 vi.mock('@/components/error-screen', () => ({ ErrorScreen: () => <h1>Error route</h1> }))
 vi.mock('@/pages/memories/list', () => ({
-  MemoriesPage: () => <h1>Memories route</h1>,
+  TeamMemories: () => <h1>Team memories route</h1>,
   UserMemories: () => <h1>User memories route</h1>,
 }))
 vi.mock('@/pages/memories/detail', () => ({
@@ -106,11 +106,11 @@ describe('app route bootstrap gate', () => {
 describe('central product route reachability', () => {
   for (const [path, title] of [
     ['/users/7/memories', 'User memories route'],
-    ['/memories', 'Memories route'],
     ['/memories/9', 'Memory detail route'],
     ['/teams', 'Team list route'],
     ['/teams/create', 'Team form route'],
     ['/teams/2', 'Team detail route'],
+    ['/teams/2/memories', 'Team memories route'],
     ['/teams/2/edit', 'Team form route'],
     ['/teams/2/members', 'Team members route'],
     ['/diagnostics', 'Diagnostic log route'],
