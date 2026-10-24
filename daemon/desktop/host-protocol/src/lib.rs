@@ -542,6 +542,7 @@ pub struct TaskDefinition {
     pub arguments: String,
     pub working_directory: String,
     pub run_level: String,
+    pub stop_on_idle_end: bool,
     pub logon_type: String,
     pub trigger_at_logon: bool,
     pub start_when_available: bool,
@@ -651,6 +652,7 @@ pub fn parse_task_definition(body: &[u8]) -> Result<Option<TaskDefinition>, Prot
 /// 轻量解析 Task Scheduler XML（不引入 XML 依赖），镜像 TS `parseWindowsTaskXml`。
 fn parse_task_xml(xml: &str) -> TaskDefinition {
     let settings = xml_section(xml, "Settings");
+    let idle = xml_section(xml, "IdleSettings");
     let principal = xml_section(xml, "Principals");
     let logon_trigger = xml_section(xml, "LogonTrigger");
     let exec = xml_section(xml, "Exec");
@@ -662,6 +664,7 @@ fn parse_task_xml(xml: &str) -> TaskDefinition {
         arguments: xml_value(exec.as_deref(), "Arguments"),
         working_directory: xml_value(exec.as_deref(), "WorkingDirectory"),
         run_level: definition_run_level(&xml_value(principal.as_deref(), "RunLevel")),
+        stop_on_idle_end: parse_xml_boolean(&xml_value(idle.as_deref(), "StopOnIdleEnd"), true),
         logon_type: definition_logon_type(&xml_value(principal.as_deref(), "LogonType")),
         trigger_at_logon: logon_trigger.is_some(),
         start_when_available: parse_xml_boolean(
@@ -820,6 +823,7 @@ fn parse_definition_object(record: &serde_json::Map<String, serde_json::Value>) 
         arguments: text("arguments"),
         working_directory: text("workingDirectory"),
         run_level: text("runLevel"),
+        stop_on_idle_end: boolean("stopOnIdleEnd"),
         logon_type: text("logonType"),
         trigger_at_logon: boolean("triggerAtLogon"),
         start_when_available: boolean("startWhenAvailable"),
@@ -865,6 +869,7 @@ pub fn same_task_definition(
         && normalize_windows_path(&expected.working_directory)
             == normalize_windows_path(&current.working_directory)
         && expected.run_level.eq_ignore_ascii_case(&current.run_level)
+        && expected.stop_on_idle_end == current.stop_on_idle_end
         && expected
             .logon_type
             .eq_ignore_ascii_case(&current.logon_type)

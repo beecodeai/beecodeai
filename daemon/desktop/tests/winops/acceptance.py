@@ -1905,10 +1905,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--phase", choices=["dump", "t4", "t5", "all", "llm", "size"], default="dump")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--title-re", default="BeeCodeAI t4gui")
+    ap.add_argument("--title-re", default="艺爪编程T4GUI")
     ap.add_argument("--build-id", default=None)
     ap.add_argument("--app-exe", default=None)
     ap.add_argument("--deployment", default="t4gui")
+    # HKCU Run 值名是内部 ASCII 标识，不随产品显示名改。
     ap.add_argument("--run-entry", default="BeeCodeAI t4gui")
     ap.add_argument("--server-url", default=None)
     ap.add_argument("--email", default=None)

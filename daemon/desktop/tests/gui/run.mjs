@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, openSync } from 'node:fs'
+import { existsSync, openSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
@@ -8,6 +8,10 @@ import { createArtifacts } from './lib/artifacts.mjs'
 import { ensureWebdriverio, tauriCapabilities } from './lib/driver.mjs'
 
 const here = import.meta.dirname
+// 窗口标题 = Tauri productName；测试不再写第二份中文硬编码。
+const appTitle = JSON.parse(
+  readFileSync(join(here, '../../src-tauri/tauri.conf.json'), 'utf8'),
+).productName
 const app = process.env.BEECODEAI_GUI_APP
 if (!app) throw new Error('BEECODEAI_GUI_APP is required (path to beecodeai-desktop)')
 const tauriDriver = process.env.TAURI_DRIVER ?? join(process.env.HOME ?? '', '.cargo/bin/tauri-driver')
@@ -246,7 +250,7 @@ try {
   }
   const searchVisibleMain = async () => {
     try {
-      return (await sh('xdotool', ['search', '--onlyvisible', '--name', 'BeeCodeAI'])).trim()
+      return (await sh('xdotool', ['search', '--onlyvisible', '--name', appTitle])).trim()
     } catch {
       // xdotool search 无匹配时退出码为 1
       return ''

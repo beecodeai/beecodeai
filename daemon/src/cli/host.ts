@@ -247,6 +247,8 @@ export function buildServiceInspection(options: {
   installRoot?: string
   hostExecutable?: string
   account?: InspectAccount
+  /** Windows：管理员模式的有效 RunLevel；缺省 Limited。 */
+  runLevel?: 'Limited' | 'Highest'
 }): ServiceInspection {
   const { platform, deployment, dataRoot } = options
   if (platform === 'linux') {
@@ -306,6 +308,7 @@ export function buildServiceInspection(options: {
       workingDirectory: root,
       logPath: join(root, 'logs', 'daemon.log'),
       taskName: windowsTaskName(deployment),
+      runLevel: options.runLevel,
     }
     return {
       kind: 'windows',

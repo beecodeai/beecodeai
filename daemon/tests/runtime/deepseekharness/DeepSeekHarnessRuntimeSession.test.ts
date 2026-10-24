@@ -294,30 +294,23 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await done
   })
 
-  it('emits one subagent activity fact per 0 → >0 / >0 → 0 transition', async () => {
+  it('emits one fact per transition even when the first and last subagent ids differ', async () => {
     const f = makeSession()
     const { outputs, done } = drain(f.session)
 
-    f.emitSubagentActivity('child-a', true)
-    f.emitSubagentActivity('child-a', true)
-    f.emitSubagentActivity('child-b', true)
-    await vi.waitFor(() => {
-      expect(outputs.map((output) => output.raw)).toEqual([
-        { type: 'SubagentActivityChanged', active: true },
-      ])
-    })
-
-    f.emitSubagentActivity('child-a', false)
-    // 还有 child-b 在跑：不产回落事实。
-    expect(outputs).toHaveLength(1)
-
-    f.emitSubagentActivity('child-b', false)
+    // 插件只在跃迁时通知：true 带首个启动的子代理 id，false 带最后结束的子代理 id。
+    f.emitSubagentActivity('child-first', true)
+    f.emitSubagentActivity('child-first', true) // 重复 true 不重复产事实
+    f.emitSubagentActivity('child-last', false)
     await vi.waitFor(() => {
       expect(outputs.map((output) => output.raw)).toEqual([
         { type: 'SubagentActivityChanged', active: true },
         { type: 'SubagentActivityChanged', active: false },
       ])
     })
+
+    f.emitSubagentActivity('child-last', false) // 重复 false 不重复产事实
+    expect(outputs).toHaveLength(2)
 
     await f.session.close()
     await done

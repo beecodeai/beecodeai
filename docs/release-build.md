@@ -18,6 +18,8 @@ npm --prefix deploy/acceptance ci
 node deploy/build-all.mjs --deployment <代号>
 ```
 
+Windows 桌面打包用的 Velopack `vpk` 版本跟随 `daemon/desktop/src-tauri/Cargo.toml` 的 `velopack` 精确 pin，不另存一份版本号；构建时按 `BEECODEAI_VPK` → 仓库内 `daemon/desktop/.toolchain/vpk` → `PATH` 解析，都没找到就按该版本自动 `dotnet tool install` 到 `.toolchain/vpk`（需要 dotnet 与 NuGet 访问）。自动安装失败会明确报错并给出可复制命令，不会降级到其它版本。
+
 发布/验收入口 `build-all.mjs`、`build-desktop.mjs` 要求工作区干净（无未提交的跟踪文件改动），脏工作区直接失败并列出改动，避免制品 metadata 记录 base commit、验收证据无法对应最终提交；本地 POC 需带未提交改动时可加 `--allow-dirty`。`build-daemon.mjs`、`build-app.mjs`、`build-server.mjs` 不受此限制。
 
 演示等不需要 Windows 首次安装器的场景，构建与打包两步都加 `--skip-windows-desktop`：跳过 Windows 桌面安装器（Velopack Setup）与 `windows-x64-setup` target，保留 `windows-x64` 裸 daemon（已装 Windows 机器的 hostSync 就地升级不受影响）。不带参数时企业包行为不变。
@@ -108,7 +110,7 @@ Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配�
 
 ## Daemon 安装
 
-Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）与 Velopack vpk 1.3.39-g8d2844f（dotnet tool，安装到仓库内 .toolchain/vpk/，`BEECODEAI_VPK` 可覆盖）；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop audit（vpkVersion、stage、feed）。`vpk pack` 的 `--packVersion` 可用 `--pack-version <x.y.z>` 或 `BEECODEAI_PACK_VERSION` 覆盖（缺省由 buildId 单调映射），用于产出 A/B 两个 feed 做升级验收。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
+Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）与 Velopack vpk（dotnet tool；版本跟随 `src-tauri/Cargo.toml` 的 `velopack` 精确 pin，解析顺序 `BEECODEAI_VPK` → 仓库内 `.toolchain/vpk` → `PATH`，缺失时自动安装同一版本到 `.toolchain/vpk`）；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop audit（vpkVersion、stage、feed）。`vpk pack` 的 `--packVersion` 可用 `--pack-version <x.y.z>` 或 `BEECODEAI_PACK_VERSION` 覆盖（缺省由 buildId 单调映射），用于产出 A/B 两个 feed 做升级验收。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
 
 Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `beecodeai-windows-x64-setup.exe`（界面下载保存为 `艺爪编程安装程序-<buildId>.exe`），已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
 
@@ -137,23 +139,27 @@ Windows 无人值守安装：
 & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon start
 ```
 
-`--silent` 由 Velopack Setup 完成安装（不打开 Desktop；安装 hook 注册 Scheduled Task、写 HKCU Run 自启并把 daemon seed 复制到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`）；随后 `daemon install --config` 写入配置（enrollment + `daemon-config.json`），注册 Scheduled Task 但不启动服务，也不打开 Desktop 界面；紧接着 `daemon start` 启动并等待本机 health 与 Server register 收敛，脚本退出即在线。仅使用 `--silent` 时，已有有效配置保持字节不变，任务保持启用但未启动；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
+`--silent` 由 Velopack Setup 完成安装（不打开 Desktop；无配置时安装 hook 注册默认 Limited 的 Scheduled Task、写 HKCU Run 自启并把 daemon seed 复制到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`；已有配置时 hook 只 `daemon stop`，不用已安装的旧 daemon 重注册）；随后 `daemon install --config` 写入配置（enrollment + `daemon-config.json`），注册 Scheduled Task 但不启动服务，也不打开 Desktop 界面；紧接着 `daemon start` 启动并等待本机 health 与 Server register 收敛，脚本退出即在线。仅使用 `--silent` 时，已有有效配置保持字节不变，任务保持启用但未启动；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
 **Windows 交互式验收**：`install.ps1` / `--silent` 覆盖静默路径，交互式安装与「本机」粘贴配置要在真实图形会话验证。目标机若为 libvirt/QEMU 虚拟机，可用 QEMU VNC（`virsh vncdisplay` 得到如 `127.0.0.1:0`，`vncdo -s 127.0.0.1:0 capture shot.png`）；VNC 打字对 `_`、`:` 等符号不可靠时，改用会话内计划任务执行 `powershell -File` 配合 `Set-Clipboard` + `Ctrl+V` 粘贴长配置码。
 
-Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `beecodeai-windows-x64-setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
+Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `beecodeai-windows-x64-setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；默认任务 `LeastPrivilege`，开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时可在普通权限下自动重新注册。管理员模式任务为 `HighestAvailable`，host 本身以 High 运行，升级重注册仍可完成；切换/修复管理员模式由控制面显式触发一次 UAC，不属于零 UAC 安装路径。
 
 Windows Scheduled Task 归**创建它的 logon session** 所有：同一用户的不同会话也无权覆盖/删除对方创建的任务。典型触发是「SSH/RMM 在 session 0 静默安装（`--silent` + `daemon install --config`）后，用户又到桌面 session 1 粘贴配置码保存」——`schtasks /Create /F` 会返回「拒绝访问」，`daemon install` 据此给出带任务名的可操作错误。处置：在创建它的会话执行 `schtasks /Delete /TN "BeeCodeAI Daemon <代号>" /F` 后重试，或直接在目标会话重新安装。
 
 **Windows 安装器与 hostSync 升级都不管理防火墙**：Daemon 只绑 loopback、经反向隧道出站，不需要入站规则。`083d0f39` 之前的旧版 Setup 曾创建带 `LocalPort 9690` 的入站规则，属历史遗留，已不再由安装器创建或删除；有这些旧规则的机器由运维用管理员 PowerShell 清理。
 
-Windows 桌面（Velopack）安装到 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>`，包含 `current\`（应用文件）、`packages\`（已下载 nupkg）与 `Update.exe`，**没有 `BeeCodeAI.exe` stub**；Daemon 与 seed 在稳定目录 `%LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe`（首装从 `current\daemon\beecodeai.exe` 复制，已存在则保留），`logs\`、`.quit`、Scheduled Task XML 备份都写在 Daemon 目录内。由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后以 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host` 启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。安装全程在当前用户态完成、不触发 UAC（Velopack Setup 零提权）。更新只替换 `current\`（`Update.exe` 原子切换），**不触碰** `%LOCALAPPDATA%\BeeCodeAI-<代号>` 的 Daemon 目录，daemon 升级仍由 hostSync 单独负责。卸载经 Windows“应用和功能”或 Setup 卸载入口：删除 HKCU Run 自启、执行 `daemon uninstall`（失败回退 `schtasks /Delete /TN "BeeCodeAI Daemon <代号>" /F`），保留 `%USERPROFILE%\.beecodeai-<代号>` 数据目录。同机多部署各有独立的 `BeeCodeAI-Desktop-<代号>` 与 `BeeCodeAI-<代号>` 目录。Desktop「保存并重启」与 hostSync 升级都不修改防火墙。
+Windows 桌面（Velopack）安装到 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>`，包含 `current\`（应用文件）、`packages\`（已下载 nupkg）与 `Update.exe`，**没有 `BeeCodeAI.exe` stub**；Daemon 与 seed 在稳定目录 `%LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe`（首装从 `current\daemon\beecodeai.exe` 复制，已存在则保留），`logs\`、`.quit`、Scheduled Task XML 备份都写在 Daemon 目录内。由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后以 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host` 启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。安装全程在当前用户态完成、不触发 UAC（Velopack Setup 零提权）。更新只替换 `current\`（`Update.exe` 原子切换），**不触碰** `%LOCALAPPDATA%\BeeCodeAI-<代号>` 的 Daemon 目录，daemon 升级仍由 hostSync 单独负责。卸载经 Windows“应用和功能”或 Setup 卸载入口：删除 HKCU Run 自启、执行 `daemon uninstall`（失败回退 `schtasks /Delete /TN "BeeCodeAI Daemon <代号>" /F`），保留 `%USERPROFILE%\.beecodeai-<代号>` 数据目录。同机多部署各有独立的 `BeeCodeAI-Desktop-<代号>` 与 `BeeCodeAI-<代号>` 目录。Desktop「保存并重启」与 hostSync 升级都不修改防火墙。Desktop 的产品显示名按部署代号生成：`prod → 艺爪编程`、`dev → 艺爪编程开发版`、其他 `→ 艺爪编程<代号大写>`；同时写入 Tauri `productName`、Velopack `packTitle`、窗口标题和托盘 tooltip。内部 ASCII 标识（`packId`、安装目录、`identifier`、Scheduled Task、HKCU Run 值名、exe / 安装器文件名）保持不变。
+
+默认任务 `RunLevel=LeastPrivilege`、`IdleSettings.StopOnIdleEnd=false`。`%USERPROFILE%\.beecodeai-<代号>\host-settings.json` 保存 `keepAwake`（默认 true；Windows host 持 `ES_CONTINUOUS|ES_SYSTEM_REQUIRED`，屏幕照常熄灭，不需要 UAC，不分电池）与 `runAsAdmin`（默认 false；缺失时按当前任务 RunLevel 推导，读路径不写文件）。控制面打开「以管理员权限运行」时一次 UAC 把任务改 `HighestAvailable` 并重启为 High；关闭再一次 UAC 改回 Limited。已有 Highest 任务在迁移时保留，不会被升级降级。
+
+管理员模式要求当前 Windows 用户属于本机 **Administrators** 组；标准用户不能通过输入另一个管理员密码启用（提权后任务归那个管理员、数据根/任务用户错，`InteractiveToken` 也起不来）。控制面禁用标准用户的开关，后端 `set_run_as_admin`/`repair_daemon` 拒绝。标准用户需要时，先由运维加入 Administrators。
 
 **Windows 部署代号解析**：桌面与 native host 以编译期烧入的 `BEECODEAI_DEPLOYMENT` 为主要身份（Velopack 的 `current` 目录名不可推导），dev/test 可用 `--deployment <代号>` 覆盖；机器级 `BEECODEAI_ENV` 仅作兼容，与编译期不一致时明确报错、拒绝启动，绝不静默读错数据根。CLI `beecodeai daemon <子命令>` 保持 **`BEECODEAI_ENV` → 安装目录 `deployment` 标记 → 安装目录名 `BeeCodeAI-<代号>`**。`deployment` 标记由安装 hook 在复制 daemon seed 时写入 Daemon 目录（纯代号、无 BOM、无换行）；标记与目录名都能解析且不一致时明确报错，不猜测。安装时 `daemon install` 失败不中断安装，但会把子进程输出写入 `%LOCALAPPDATA%\BeeCodeAI-<代号>\logs\install-hook.log` 供诊断。
 
-重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install` 结果的 `taskRegistered` 为 false）。
+重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install` 结果的 `taskRegistered` 为 false）。安装 hook 无配置时才 `daemon install --no-start`（默认 Limited）；有配置时只 `daemon stop`，避免旧 daemon 覆盖管理员模式/`StopOnIdleEnd`。`daemon inspect` 只读，从设置/当前任务 RunLevel 推导，不写 `host-settings.json`。
 
-存量机器若 Scheduled Task 仍由旧版提权 Setup 创建（归管理员所有、普通用户改不了定义），由运维一次性处理：用管理员删除旧任务 → 运行新版 `beecodeai-windows-x64-setup.exe`（零提权）→ 确认新任务归当前用户所有；之后进入零提权升级路径。旧版 host 二进制含 PowerShell 5.1 的 `[TimeSpan]` 误判、且任务归管理员，不重装不会自动进入该路径。
+存量机器若 Scheduled Task 仍由旧版提权 Setup 创建（归管理员所有、普通用户改不了定义），由运维一次性处理：用管理员删除旧任务 → 运行新版 `beecodeai-windows-x64-setup.exe`（零提权）→ 确认新任务归当前用户所有；之后进入零提权升级路径，新任务默认 Limited。如果这台机器需要管理员模式，安装后到控制面显式打开「以管理员权限运行」（一次 UAC）。已有 Highest 任务（例如手工配置过）在迁移时保留，不会因为默认值被降回 Medium。旧版 host 二进制含 PowerShell 5.1 的 `[TimeSpan]` 误判、且任务归管理员，不重装不会自动进入该路径。
 
 ## Runtime 标准测试
 

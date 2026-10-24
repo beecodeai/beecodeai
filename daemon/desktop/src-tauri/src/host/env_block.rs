@@ -8,6 +8,7 @@ pub fn environment_block_from(
     source: &[(String, String)],
     deployment: &str,
     host_binary: Option<&str>,
+    host_elevated: Option<bool>,
 ) -> Vec<u16> {
     let mut values: Vec<String> = source
         .iter()
@@ -16,6 +17,7 @@ pub fn environment_block_from(
                 && !key.eq_ignore_ascii_case("PORT")
                 && !key.eq_ignore_ascii_case("BEECODEAI_PORT")
                 && !key.eq_ignore_ascii_case("BEECODEAI_WORKER_OWNER_PID")
+                && !key.eq_ignore_ascii_case("BEECODEAI_HOST_ELEVATED")
         })
         .map(|(key, value)| format!("{key}={value}"))
         .collect();
@@ -25,6 +27,12 @@ pub fn environment_block_from(
     }
     if let Some(pid) = owner_pid {
         values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));
+    }
+    if let Some(elevated) = host_elevated {
+        values.push(format!(
+            "BEECODEAI_HOST_ELEVATED={}",
+            if elevated { 1 } else { 0 }
+        ));
     }
     values
         .sort_unstable_by(|left, right| left.to_ascii_uppercase().cmp(&right.to_ascii_uppercase()));
@@ -51,12 +59,14 @@ mod tests {
             &source,
             "v6",
             Some("C:\\host\\beecodeai-desktop.exe"),
+            Some(true),
         );
         let text = String::from_utf16(&block).expect("environment block must be valid UTF-16");
         assert!(text.contains("PATH=/usr/bin"));
         assert!(text.contains("BEECODEAI_ENV=v6"));
         assert!(text.contains("BEECODEAI_HOST_BINARY=C:\\host\\beecodeai-desktop.exe"));
         assert!(text.contains("BEECODEAI_WORKER_OWNER_PID=123"));
+        assert!(text.contains("BEECODEAI_HOST_ELEVATED=1"));
         assert!(!text.contains("PORT="));
         assert!(!text.contains("BEECODEAI_PORT="));
         assert!(!text.contains("BEECODEAI_WORKER_OWNER_PID=999"));

@@ -70,6 +70,12 @@ async function createRepoAndTask(repoName = 'Repo', title = 'Task') {
   expect(repo.response.status).toBe(200)
   const task = await rpc('task/create', { repoId: repo.body.id, title })
   expect(task.response.status).toBe(200)
+  // owner 动作只认负责人：测试任务统一把创建者设为负责人（真实产品里由分配 Agent / 转交产生）。
+  const owner = await rpc('task/setOwner', {
+    id: task.body.id,
+    userId: task.body.createdByUserId,
+  })
+  expect(owner.response.status).toBe(200)
   return task.body
 }
 

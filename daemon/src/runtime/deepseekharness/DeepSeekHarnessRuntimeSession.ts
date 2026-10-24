@@ -69,8 +69,13 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
-  /** 本会话仍在运行的后台子代理（子会话 id）；驱动「运行中」状态与无 turn 中断。 */
-  private readonly activeSubagents = new Set<string>()
+  /**
+   * 是否有后台子代理在跑；驱动「运行中」状态与无 turn 中断。
+   *
+   * 插件只在 0 → >0 / >0 → 0 跃迁时上报一次，childId 只是触发这次跃迁的子代理：
+   * 首个启动和最后结束的往往不是同一个，按 childId 记账会漏掉归零，会话就永久「运行中」。
+   */
+  private subagentActive = false
   /** 已产过 `InputConsumed` 的 inputId，保证同一输入只落一条 durable 回执。 */
   private readonly consumedInputIds = new Set<string>()
   private agentRunning = false
@@ -160,7 +165,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (active === null) {
       // 父 turn 已结束、后台子代理仍在跑：本轮没有终态可等，投递取消后立即返回；
       // 子代理结束后状态由 `subagent/end` 自然回落。
-      if (this.activeSubagents.size === 0) return { settled: true }
+      if (!this.subagentActive) return { settled: true }
       try {
         await withDeepSeekHarnessTimeout(
           this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
@@ -379,18 +384,10 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   }
 
   private onSubagentActivity(params: Record<string, unknown>): void {
-    const childId = params.childId
-    if (typeof childId !== 'string' || childId.length === 0) return
-    if (params.active === true) {
-      if (this.activeSubagents.has(childId)) return
-      const wasEmpty = this.activeSubagents.size === 0
-      this.activeSubagents.add(childId)
-      // 只在 0 → >0 跃迁产事实；同一会话多个子代理并行时仍是一条「运行中」。
-      if (wasEmpty) this.push(subagentActivityOutput(true))
-      return
-    }
-    if (!this.activeSubagents.delete(childId)) return
-    if (this.activeSubagents.size === 0) this.push(subagentActivityOutput(false))
+    const active = params.active === true
+    if (active === this.subagentActive) return
+    this.subagentActive = active
+    this.push(subagentActivityOutput(active))
   }
 
   private onStatus(params: Record<string, unknown>): void {
@@ -520,7 +517,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
   private onProcessClosed(error: Error | undefined): void {
     this.dead = true
-    this.activeSubagents.clear()
+    this.subagentActive = false
     if (this.status !== 'closing') this.status = 'dead'
     if (error && !this.closeRequested && this.interruptFailure === undefined) {
       this.runtimeFailure = error

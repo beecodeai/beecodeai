@@ -27,14 +27,9 @@ const buildIdPattern = /^\d{14}-[0-9a-f]{12}$/;
 export const IMAGE_ARTIFACTS = Object.freeze([
 	{ file: "images/postgres17.docker", image: "postgres:17.11-bookworm" },
 	{ file: "images/meilisearch.docker", image: "getmeili/meilisearch:v1.53.1" },
-]);
-
-// Gitea + act_runner images bundled under git/; loaded by deploy.sh
-// --with-gitea or by the standalone git/install-git.sh. The build host must already have them.
-export const GIT_IMAGE_ARTIFACTS = Object.freeze([
-	{ file: "git/images/gitea-1.27.3.docker", image: "gitea/gitea:1.27.3" },
-	{ file: "git/images/act_runner-0.6.1.docker", image: "gitea/act_runner:0.6.1" },
-	{ file: "git/images/node-24-bookworm-slim.docker", image: "node:24-bookworm-slim" },
+	{ file: "images/gitea-1.27.3.docker", image: "gitea/gitea:1.27.3" },
+	{ file: "images/act_runner-0.6.1.docker", image: "gitea/act_runner:0.6.1" },
+	{ file: "images/node-24-bookworm-slim.docker", image: "node:24-bookworm-slim" },
 ]);
 
 // The enterprise bundle must ship every supported daemon target and both APKs.
@@ -158,7 +153,7 @@ export function releaseEnterprise({
 	cleanupScriptPath = join(root, "deploy", "cleanup-server-images.sh"),
 	installPs1Path = join(root, "deploy", "enterprise", "install.ps1"),
 	runbookPath = join(root, "docs", "enterprise-runbook.md"),
-	gitDir = join(root, "deploy", "enterprise", "git"),
+	componentsDir = join(root, "deploy", "enterprise", "components"),
 	backupDir = join(root, "deploy", "enterprise", "backup"),
 	requireWindowsSetup = true,
 	writeImage = defaultWriteImage,
@@ -183,12 +178,24 @@ export function releaseEnterprise({
 		[cleanupScriptPath, "deploy/cleanup-server-images.sh"],
 		[installPs1Path, "deploy/enterprise/install.ps1"],
 		[runbookPath, "docs/enterprise-runbook.md"],
-		[join(gitDir, "install-git.sh"), "deploy/enterprise/git/install-git.sh"],
-		[join(gitDir, "README.md"), "deploy/enterprise/git/README.md"],
 		[join(backupDir, "install.py"), "deploy/enterprise/backup/install.py"],
 		[join(backupDir, "bin", "beecodeai-backup"), "deploy/enterprise/backup/bin/beecodeai-backup"],
 	]) {
 		assertFile(path, label);
+	}
+	for (const rel of [
+		"lib/common.sh",
+		"postgres/compose.yaml",
+		"postgres/install.sh",
+		"meilisearch/compose.yaml",
+		"meilisearch/install.sh",
+		"server/compose.yaml",
+		"server/install.sh",
+		"gitea/compose.yaml",
+		"gitea/install.sh",
+		"gitea/README.md",
+	]) {
+		assertFile(join(componentsDir, rel), `deploy/enterprise/components/${rel}`);
 	}
 
 	const baseMetadata = readJson(metadataPath);
@@ -280,18 +287,10 @@ export function releaseEnterprise({
 		cpSync(cleanupScriptPath, join(stagingDir, "cleanup-server-images.sh"));
 		chmodSync(join(stagingDir, "cleanup-server-images.sh"), 0o755);
 		cpSync(serverDockerPath, join(stagingDir, "server.docker"));
+		cpSync(componentsDir, join(stagingDir, "components"), { recursive: true });
 		mkdirSync(join(stagingDir, "images"), { recursive: true });
 		for (const { file, image } of IMAGE_ARTIFACTS) {
-			writeImage(image, join(stagingDir, file));
-		}
-
-		const gitStageDir = join(stagingDir, "git");
-		mkdirSync(join(gitStageDir, "images"), { recursive: true });
-		cpSync(join(gitDir, "install-git.sh"), join(gitStageDir, "install-git.sh"));
-		chmodSync(join(gitStageDir, "install-git.sh"), 0o755);
-		cpSync(join(gitDir, "README.md"), join(gitStageDir, "README.md"));
-		for (const { image } of GIT_IMAGE_ARTIFACTS) assertImage(image);
-		for (const { file, image } of GIT_IMAGE_ARTIFACTS) {
+			assertImage(image);
 			writeImage(image, join(stagingDir, file));
 		}
 

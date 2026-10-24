@@ -49,6 +49,9 @@ export interface AppDeps {
 export function buildApp(deps: AppDeps): Hono {
   const { registry, router } = deps
   const app = new Hono()
+  if (process.platform === 'win32' && process.env.BEECODEAI_HOST_ELEVATED === '0') {
+    console.info('BeeCodeAI daemon: running with a Medium token')
+  }
   const corsMiddleware = cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'OPTIONS'],
@@ -74,6 +77,9 @@ export function buildApp(deps: AppDeps): Hono {
       env: getEnv(),
     }
     if (computerControl) body.computerControl = computerControl
+    if (process.platform === 'win32' && process.env.BEECODEAI_HOST_ELEVATED !== undefined) {
+      body.elevated = process.env.BEECODEAI_HOST_ELEVATED === '1'
+    }
     const health = deps.getResourceMonitorHealth?.()
     if (health) {
       body.resourceMonitor = { psi: health }

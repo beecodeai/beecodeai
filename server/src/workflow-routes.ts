@@ -115,14 +115,17 @@ export async function applyWorkflow(
   const { action, author } = input
   const task = input.taskSnapshot ?? (await lockTaskRows(tx, [input.taskId]))[0]
   if (!task) objectNotFound('task', input.taskId)
+  // owner 动作只认任务负责人本人；创建人只是普通成员，不代行。
+  // 特权 executor 仍按 isPrivilegedExecutor 获得 boss-equivalent 权限。
+  const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
   const bossEquivalent =
-    author.type === 'user' || isPrivilegedExecutor(input.authorTaskSnapshot ?? task, author)
+    (author.type === 'user' && author.id !== null && author.id === ownerUserId) ||
+    isPrivilegedExecutor(input.authorTaskSnapshot ?? task, author)
   const parentDelegated = isParentExecutorOf(author, input.authorTaskSnapshot, task)
 
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     // 特权的权限来源是任务负责人；开启只允许负责人本人，禁止成员或 Agent 开启后把它控制的
     // Agent 转授成负责人权限。关闭仍允许负责人与 privileged executor。
-    const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
     const allowed =
       action === 'enter-privileged'
         ? author.type === 'user' && author.id !== null && author.id === ownerUserId
@@ -216,6 +219,14 @@ export async function applyWorkflow(
       break
   }
 
+  // 审查动作（accept / 带卡指针的 reviewer reject）只能作用于当前阶段有效的卡：
+  // 提案卡：讨论 / 实施 / 验收；验收卡：实施 / 验收。owner reject 没有卡指针，不受影响。
+  if (
+    (targetAction === 'proposal' || targetAction === 'acceptance') &&
+    !isStageAllowed(targetAction, task.workflowStage)
+  )
+    throw new RpcError('InvalidWorkflowTransition', '被审卡不属于当前流程阶段')
+
   const toStage =
     transition({
       action,
@@ -241,14 +252,24 @@ export async function applyWorkflow(
   } as TaskEventInput
   const eventId = await recordTaskEvent(tx, eventInput, changes)
 
-  // child_event 只在阶段变化时写父任务流，且只作展示；child_event 绝不改父任务阶段。
+  // 阶段变化照常写父任务流；accept 提案卡 / 验收卡时（即使阶段不变）也写一条决策通知。
+  // 通知判据只回答“下一步是批准实施还是验收通过”，与上面的审查门禁职责不同。
+  // child_event 只作展示，绝不改父任务阶段。
+  const decisionAccepted =
+    action === 'accept' &&
+    ((targetAction === 'proposal' && toStage === 'discussing') ||
+      (targetAction === 'acceptance' && toStage === 'acceptance'))
   let childEventParentTaskId: number | null = null
-  if (toStage !== task.workflowStage) {
+  if (toStage !== task.workflowStage || decisionAccepted) {
     const parentTaskId = task.parentTaskId
     const isParentAuthor = author.type === 'agent' && author.taskId === parentTaskId
     if (parentTaskId !== null && !isParentAuthor) {
       // 写父任务事件前把父/子两行按 id 升序预锁，避免反向锁序死锁。
       await lockTaskRows(tx, [task.id, parentTaskId])
+      const content =
+        toStage !== task.workflowStage
+          ? `[子任务「${markdownLinkText(task.title)}」${workflowActionLabel(action, task.workflowStage)}：${workflowStageLabel(task.workflowStage)} → ${workflowStageLabel(toStage)}](mention://taskevent/${task.id}/${eventId})`
+          : `[子任务「${markdownLinkText(task.title)}」${targetAction === 'proposal' ? '提案已通过审查，待批准实施' : '验收已通过审查，待验收通过'}](mention://taskevent/${task.id}/${eventId})`
       await recordTaskEvent(
         tx,
         {
@@ -258,7 +279,7 @@ export async function applyWorkflow(
           workflowAction: action,
           oldStage: task.workflowStage,
           newStage: toStage,
-          content: `[子任务「${markdownLinkText(task.title)}」${workflowActionLabel(action, task.workflowStage)}：${workflowStageLabel(task.workflowStage)} → ${workflowStageLabel(toStage)}](mention://taskevent/${task.id}/${eventId})`,
+          content,
         },
         changes,
       )

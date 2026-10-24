@@ -23,7 +23,8 @@ set PDF_ARG=
 if not "%WINOP_PDF_MODE%"=="" set PDF_ARG=--pdf-mode %WINOP_PDF_MODE%
 if "%BEECODEAI_SERVER_URL%"=="" set BEECODEAI_SERVER_URL=http://127.0.0.1:39339
 if "%BEECODEAI_APP_EXE%"=="" set BEECODEAI_APP_EXE=%LOCALAPPDATA%\BeeCodeAI-t4gui\beecodeai-desktop.exe
-if "%WINOP_TITLE_RE%"=="" set WINOP_TITLE_RE=BeeCodeAI t4gui
+rem 艺爪编程T4GUI（\u 转义，避免 cmd 代码页把 UTF-8 中文读坏）
+if "%WINOP_TITLE_RE%"=="" set WINOP_TITLE_RE=\u827a\u722a\u7f16\u7a0bT4GUI
 powershell -NoProfile -Command "Get-Process beecodeai-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '%BEECODEAI_APP_EXE%' } | Stop-Process -Force" >nul 2>&1
 timeout /t 2 /nobreak >nul
 set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility

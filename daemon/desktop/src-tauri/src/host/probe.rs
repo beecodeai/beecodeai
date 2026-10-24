@@ -33,6 +33,8 @@ pub struct LocalDaemonStatus {
     pub register_state: Option<String>,
     pub instance_id: Option<String>,
     pub build_id: Option<String>,
+    /// Windows host 拉起时由 daemon status 上报；其它平台/直接 daemon run 为 None。
+    pub elevated: Option<bool>,
     pub message: String,
 }
 
@@ -112,6 +114,7 @@ pub fn local_status_from_body(
             .get("buildId")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned),
+        elevated: parsed.get("elevated").and_then(serde_json::Value::as_bool),
         message: body.to_owned(),
     }
 }

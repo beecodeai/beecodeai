@@ -182,8 +182,20 @@ function createEnterpriseSources(root) {
 	write(join(root, "deploy", "cleanup-server-images.sh"), "#!/usr/bin/env bash\necho cleanup\n");
 	write(join(root, "deploy", "enterprise", "install.ps1"), "Write-Host install\n");
 	write(join(root, "docs", "enterprise-runbook.md"), "# RUNBOOK\n");
-	write(join(root, "deploy", "enterprise", "git", "install-git.sh"), "#!/usr/bin/env bash\necho git-install\n");
-	write(join(root, "deploy", "enterprise", "git", "README.md"), "# GIT README\n");
+	for (const rel of [
+		"lib/common.sh",
+		"postgres/compose.yaml",
+		"postgres/install.sh",
+		"meilisearch/compose.yaml",
+		"meilisearch/install.sh",
+		"server/compose.yaml",
+		"server/install.sh",
+		"gitea/compose.yaml",
+		"gitea/install.sh",
+		"gitea/README.md",
+	]) {
+		write(join(root, "deploy", "enterprise", "components", rel), "# " + rel + "\n");
+	}
 	write(join(root, "deploy", "enterprise", "backup", "install.py"), "#!/usr/bin/env python3\nprint(\"backup-install\")\n");
 	write(join(root, "deploy", "enterprise", "backup", "bin", "beecodeai-backup"), "#!/usr/bin/env python3\nprint(\"backup\")\n");
 }
@@ -213,9 +225,9 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"SHA256SUMS",
 		"backup",
 		"cleanup-server-images.sh",
+		"components",
 		"deploy.sh",
 		"docker-install",
-		"git",
 		"images",
 		"server-artifacts",
 		"server.docker",
@@ -237,23 +249,23 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"docker-image:getmeili/meilisearch:v1.53.1\n",
 	);
 	assert.equal(
-		readFileSync(join(bundle, "git", "install-git.sh"), "utf8"),
-		readFileSync(join(testRoot, "deploy", "enterprise", "git", "install-git.sh"), "utf8"),
+		readFileSync(join(bundle, "components", "gitea", "install.sh"), "utf8"),
+		"# gitea/install.sh\n",
 	);
 	assert.equal(
-		readFileSync(join(bundle, "git", "README.md"), "utf8"),
-		"# GIT README\n",
+		readFileSync(join(bundle, "components", "gitea", "README.md"), "utf8"),
+		"# gitea/README.md\n",
 	);
 	assert.equal(
-		readFileSync(join(bundle, "git", "images", "gitea-1.27.3.docker"), "utf8"),
+		readFileSync(join(bundle, "images", "gitea-1.27.3.docker"), "utf8"),
 		"docker-image:gitea/gitea:1.27.3\n",
 	);
 	assert.equal(
-		readFileSync(join(bundle, "git", "images", "act_runner-0.6.1.docker"), "utf8"),
+		readFileSync(join(bundle, "images", "act_runner-0.6.1.docker"), "utf8"),
 		"docker-image:gitea/act_runner:0.6.1\n",
 	);
 	assert.equal(
-		readFileSync(join(bundle, "git", "images", "node-24-bookworm-slim.docker"), "utf8"),
+		readFileSync(join(bundle, "images", "node-24-bookworm-slim.docker"), "utf8"),
 		"docker-image:node:24-bookworm-slim\n",
 	);
 
@@ -443,16 +455,16 @@ test("rejects non-ASCII artifact file names", () => {
 	);
 });
 
-test("fails when the git installer source is missing", () => {
+test("fails when a component installer source is missing", () => {
 	prepare();
-	rmSync(join(testRoot, "deploy", "enterprise", "git", "install-git.sh"));
+	rmSync(join(testRoot, "deploy", "enterprise", "components", "gitea", "install.sh"));
 	assert.throws(
 		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
-		/deploy\/enterprise\/git\/install-git\.sh is required/,
+		/deploy\/enterprise\/components\/gitea\/install\.sh is required/,
 	);
 });
 
-test("fails when a required git image is absent on the build host", () => {
+test("fails when a required component image is absent on the build host", () => {
 	prepare();
 	assert.throws(
 		() =>
@@ -460,10 +472,10 @@ test("fails when a required git image is absent on the build host", () => {
 				root: testRoot,
 				writeImage: fakeWriteImage,
 				assertImage: (image) => {
-					throw new Error("missing git image: " + image);
+					if (image === "gitea/gitea:1.27.3") throw new Error("missing component image: " + image);
 				},
 			}),
-		/missing git image: gitea\/gitea:1\.27\.3/,
+		/missing component image: gitea\/gitea:1\.27\.3/,
 	);
 });
 

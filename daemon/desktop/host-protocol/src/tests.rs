@@ -217,6 +217,7 @@ fn sample_definition() -> TaskDefinition {
         arguments: "--daemon-host".into(),
         working_directory: "C:\\Users\\U\\AppData\\Local\\BeeCodeAI".into(),
         run_level: "Limited".into(),
+        stop_on_idle_end: false,
         logon_type: "Interactive".into(),
         trigger_at_logon: true,
         start_when_available: true,
@@ -246,9 +247,10 @@ fn task_definition_comparison_covers_generator_fields() {
     normalized.working_directory = "c:/users/u/appdata/local/beecodeai".into();
     assert!(same_task_definition(&expected, &normalized, "WINADMIN"));
 
-    let mutators: [fn(&mut TaskDefinition); 9] = [
+    let mutators: [fn(&mut TaskDefinition); 10] = [
         |d| d.arguments = "--other".into(),
         |d| d.run_level = "Highest".into(),
+        |d| d.stop_on_idle_end = true,
         |d| d.logon_type = "Password".into(),
         |d| d.trigger_at_logon = false,
         |d| d.restart_count = 0,
@@ -307,6 +309,7 @@ fn sample_task_xml() -> &'static str {
         "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
         "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
         "<StartWhenAvailable>true</StartWhenAvailable>",
+        "<IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd></IdleSettings>",
         "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
         "<RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure>",
         "</Settings>",
@@ -333,6 +336,7 @@ fn parse_task_definition_extracts_schtasks_xml_fields() {
         "C:\\Users\\U\\AppData\\Local\\BeeCodeAI"
     );
     assert_eq!(parsed.run_level, "Limited");
+    assert!(!parsed.stop_on_idle_end);
     assert_eq!(parsed.logon_type, "Interactive");
     assert!(parsed.trigger_at_logon);
     assert!(parsed.start_when_available);

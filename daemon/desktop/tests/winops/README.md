@@ -12,7 +12,7 @@
 - session 1 已激活（console winadmin 1；断开用 tscon 1 /dest:console），桌面 unlocked/awake。
 - app 可见启动（不要 --autostart，否则窗口在托盘、UIA 找不到）；启动前只结束被测部署的进程（按 %BEECODEAI_APP_EXE% 精确匹配 exe 路径），不要 taskkill /IM 全杀（会误杀 v6 等同镜像部署）。
 - 启动 env：WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility（现有 env→API fold，不改 app）。
-- 同一台机器可能有 v6 等其他部署在跑；--title-re 只匹配被测部署（默认 "BeeCodeAI t4gui"）。
+- 同一台机器可能有 v6 等其他部署在跑；--title-re 只匹配被测部署（默认 "艺爪编程T4GUI"）。
 
 ## 运行
 
@@ -33,7 +33,7 @@
 - t5/all 必须显式给 `WINOP_PDF_MODE`（entry|harness），否则 run.cmd 直接退出 2（不静默跳过 PDF 门禁）；t4 不需要。
 - Run A 启动前 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 必须为空；Run B 必须指向本轮 out（run.cmd 自动设成 `<WINOP_OUT>\pdf`）。
 - 也可直接用 acceptance.py，但必须保证 app 本轮启动时已带/不带 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR`。
-- T4 增加 --config-code；--app-exe 用于推导 .quit marker（app 安装目录）；--run-entry 默认 "BeeCodeAI t4gui"。
+- T4 增加 --config-code；--app-exe 用于推导 .quit marker（app 安装目录）；--run-entry 默认 "BeeCodeAI t4gui"（HKCU Run 值名保持内部 ASCII，不随显示名改）。
 - `size` 相位（`run.cmd size`）：只验窗口最小尺寸/最大化/还原 + `--autostart` 隐藏/第二实例恢复最大化；不需要 config code、不依赖 daemon。步骤 `t4-min-size` / `t4-autostart` 也串在完整 `t4` 里。产出 `run.json` + `provenance.json`：`harnessSha256`/`appBuildCommit`/`appBuildCommitIsAncestorOfHead`/`scheduledTaskActionRaw` 由 `WINOP_HARNESS_SHA256` / `WINOP_APP_BUILD_COMMIT` / `WINOP_APP_BUILD_COMMIT_IS_ANCESTOR` / `WINOP_SCHEDULED_TASK_ACTION_RAW` env 注入（同 llm 相位）。
 - `WINOP_BUILD_ID` 经 run.cmd 传给 `--build-id`，写进 run.json 的 `buildId`；出证据时设成被测 desktop 的 buildId，run.json 才能自证构建。
 - `--pdf-mode` 对 `--phase t5/all` 必填：`entry` 只拍打印预览（t5-export-dialog 为 required，t5-export-pdf skip）；`harness` 断言 `<out>/pdf/t5-export.pdf`（t5-export-pdf 为 required，t5-export-dialog skip）。
@@ -86,7 +86,8 @@
     rem session 1 计划任务 /IT；一次 run.cmd llm 顺序执行全部 step（不要按 step 多次调用）
     set BEECODEAI_SERVER_URL=http://198.51.100.10:19731
     set BEECODEAI_APP_EXE=%LOCALAPPDATA%\BeeCodeAI-t4llm\beecodeai-desktop.exe
-    set WINOP_TITLE_RE=BeeCodeAI t4llm
+    rem 艺爪编程T4LLM（用 \u 转义，避免 cmd 代码页）
+    set WINOP_TITLE_RE=\u827a\u722a\u7f16\u7a0bT4LLM
     set WINOP_OUT=<evidence>\llm
     set WINOP_BUILD_ID=<安装后读回的 buildId>
     set BEECODEAI_EMAIL=<验收账号>
