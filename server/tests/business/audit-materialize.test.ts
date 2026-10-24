@@ -85,10 +85,7 @@ describe.sequential('audit daemon materialize', () => {
       'INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,1,$$Provider 1$$,$$provider-canary$$,$$https://provider-1.test$$,$$[]$$::jsonb,NULL,1,1)',
     )
     await target.query(
-      'INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (1,$$Cred$$,$$$$,$$$$,$$TOKEN=credential-canary$$,1,1,1),(3,$$Unshared$$,$$$$,$$$$,$$TOKEN=unshared-canary$$,2,1,1)',
-    )
-    await target.query(
-      'INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,1,true,1,1),(3,2,false,1,1)',
+      'INSERT INTO "credentials" ("id","name","description","instructions","envText","teamId","autoMaterialize","createdAt","updatedAt") VALUES (1,$$Cred$$,$$$$,$$$$,$$TOKEN=credential-canary$$,1,true,1,1),(3,$$Unshared$$,$$$$,$$$$,$$TOKEN=unshared-canary$$,1,false,1,1)',
     )
     await target.query(
       'INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,$$key$$,$$file-canary$$,$$utf8$$,11,1,1)',

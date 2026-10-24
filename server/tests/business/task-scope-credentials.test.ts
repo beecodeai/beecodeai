@@ -434,4 +434,53 @@ describe('task-scoped credentials', () => {
     )
     expect(afterComment?.credentialIds).toContain(mentionTargetId)
   })
+
+  it('requires explicit ownership and supports personal/team/task scopes', async () => {
+    expect((await rpc('credential/create', { name: 'no-scope' }, tokenA)).response.status).toBe(400)
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const personal = await rpc('credential/create', { name: 'p', scope: 'personal' }, tokenA)
+    expect(personal.body).toMatchObject({ scope: 'personal', teamId: null, taskId: null })
+    const team = await rpc('credential/create', { name: 't', scope: 'team', teamId: 1 }, tokenA)
+    expect(team.body).toMatchObject({ scope: 'team', teamId: 1 })
+    const task = await createTemporary(tokenA, taskId, 'temp.env', 'A=1')
+    expect(task.body.credentialId).toBeGreaterThan(0)
+    const list = await rpc('credential/list', {}, tokenA)
+    const scopes = (list.body.items as Array<{ scope: string }>).map((item) => item.scope)
+    expect(scopes).toContain('personal')
+    expect(scopes).toContain('team')
+    expect(scopes).toContain('task')
+    expect((await rpc('credential/create', { name: 'x', scope: 'personal', teamId: 1 }, tokenA)).response.status).toBe(400)
+  })
+
+  it('authorizes and revokes a personal credential on a task', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const created = await rpc('credential/create', { name: 'auth', scope: 'personal' }, tokenA)
+    const credentialId = created.body.id as number
+    expect((await rpc('task/authorizeCredential', { taskId, credentialId }, tokenA)).response.status).toBe(200)
+    const items = (await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items as Array<{ id: number; source: string }>
+    expect(items).toEqual([expect.objectContaining({ id: credentialId, source: 'personal' })])
+    expect((await rpc('task/revokeCredential', { taskId, credentialId }, tokenA)).response.status).toBe(200)
+    expect((await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items).toEqual([])
+    expect((await rpc('credential/usage', { credentialId }, tokenA)).response.status).toBe(200)
+    expect((await rpc('credential/usage', { credentialId, taskId }, tokenA)).response.status).toBe(400)
+  })
+
+  it('purges a deleted credential and removes it from task declarations', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const created = await rpc('credential/create', { name: 'purge', scope: 'personal' }, tokenA)
+    const credentialId = created.body.id as number
+    await rpc('task/authorizeCredential', { taskId, credentialId }, tokenA)
+    await rpc('credential/delete', { id: credentialId }, tokenA)
+    const visible = (await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items as Array<{ id: number }>
+    expect(visible).toEqual([expect.objectContaining({ id: credentialId })])
+    const purged = await rpc('credential/delete', { id: credentialId, purgeDeleted: true }, superToken)
+    expect(purged.body).toMatchObject({ deleted: true, removedFromTasks: 1 })
+    const taskRow = await target.one<{ credentialIds: number[] }>('SELECT "credentialIds" FROM "tasks" WHERE "id"=$1', [taskId])
+    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    expect((await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items).toEqual([])
+  })
+
 })

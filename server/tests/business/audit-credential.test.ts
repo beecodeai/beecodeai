@@ -62,7 +62,7 @@ describe.sequential('audit credential & provider', () => {
   }
 
   async function createCredential(body: Record<string, unknown>): Promise<number> {
-    const res = await post('credential/create', body)
+    const res = await post('credential/create', { scope: 'personal', ...body })
     expect(res.status).toBe(200)
     return Number(res.body.id)
   }
@@ -110,7 +110,6 @@ describe.sequential('audit credential & provider', () => {
   beforeEach(async () => {
     await target.query('DELETE FROM "auditEvents"')
     await target.query('DELETE FROM "credentialFiles"')
-    await target.query('DELETE FROM "credentialRepos"')
     await target.query('DELETE FROM "credentials"')
     await target.query('DELETE FROM "modelProviders"')
   })
@@ -132,15 +131,8 @@ describe.sequential('audit credential & provider', () => {
       targetName: 'Cred A',
       outcome: 'success',
     })
-    expect(rows[0]?.after).toEqual({ name: 'Cred A', ownerUserId: ownerId, repoId: null })
+    expect(rows[0]?.after).toEqual({ name: 'Cred A', scope: 'personal', teamId: null, taskId: null })
     expect(JSON.stringify(rows[0])).not.toContain(ENV_CANARY)
-  })
-
-  it('credential/create records repoId for a repo-owned credential', async () => {
-    const id = await createCredential({ name: 'Repo Cred', repoId: 1, envText: ENV_CANARY })
-    const [row] = await auditRows('credential/create')
-    expect(row?.after).toEqual({ name: 'Repo Cred', ownerUserId: null, repoId: 1 })
-    expect(row?.targetId).toBe(String(id))
   })
 
   it('credential/update records envTextChanged and instructions value, never the plaintext', async () => {
@@ -190,28 +182,12 @@ describe.sequential('audit credential & provider', () => {
     expect(JSON.stringify(row)).not.toContain(FILE_CANARY)
   })
 
-  it('credential/save records owner and shared-set changes', async () => {
-    const id = await createCredential({ name: 'C', repoId: 1 })
-    const res = await post('credential/save', { id, ownerRepoId: 2 })
-    expect(res.status).toBe(200)
-    const [row] = await auditRows('credential/save')
-    expect(row?.before).toMatchObject({ ownerRepoId: 1, accessRepoIds: [] })
-    expect(row?.after).toMatchObject({ ownerRepoId: 2, accessRepoIds: [1] })
-  })
-
-  it('credential/save writes no success row when nothing changes', async () => {
-    const id = await createCredential({ name: 'C', repoId: 1 })
-    const res = await post('credential/save', { id, ownerRepoId: 1 })
-    expect(res.status).toBe(200)
-    expect(await auditRows('credential/save')).toHaveLength(0)
-  })
-
   it('credential/delete records the pre-delete ownership snapshot', async () => {
-    const id = await createCredential({ name: 'C', repoId: 1 })
+    const id = await createCredential({ name: 'C' })
     const res = await post('credential/delete', { id })
     expect(res.status).toBe(200)
     const [row] = await auditRows('credential/delete')
-    expect(row?.before).toEqual({ name: 'C', ownerUserId: null, repoId: 1 })
+    expect(row?.before).toEqual({ name: 'C', ownerUserId: ownerId, teamId: null })
     expect(row?.after).toBeNull()
   })
 

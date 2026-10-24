@@ -50,7 +50,7 @@ async function rpc(method: string, params: unknown = {}) {
 
 describe('SEC-01 secret encryption', () => {
   it('encrypts credential envText and files at rest while returning plaintext', async () => {
-    const created = await rpc('credential/create', {
+    const created = await rpc('credential/create', { scope: 'personal',
       name: 'sec01-cred',
       envText: 'TOKEN=super-secret',
       files: [{ name: 'key.pem', content: 'file-secret', contentEncoding: 'utf8' }],
@@ -81,7 +81,7 @@ describe('SEC-01 secret encryption', () => {
     const item = (list.body.items as Array<Record<string, unknown>>).find((x) => x.id === id)
     expect(item?.envConfigured).toBe(true)
 
-    const empty = await rpc('credential/create', { name: 'sec01-empty' })
+    const empty = await rpc('credential/create', { scope: 'personal', name: 'sec01-empty' })
     const emptyId = Number(empty.body.id)
     const list2 = await rpc('credential/list', {})
     expect(
@@ -174,7 +174,7 @@ describe('SEC-01 secret encryption', () => {
   })
 
   it('does not re-encrypt an unchanged value but keeps optimistic concurrency', async () => {
-    const created = await rpc('credential/create', { name: 'sec01-update', envText: 'SAME=1' })
+    const created = await rpc('credential/create', { scope: 'personal', name: 'sec01-update', envText: 'SAME=1' })
     const id = Number(created.body.id)
     const before = await target.one<{ envText: string; updatedAt: string }>(
       'SELECT "envText","updatedAt" FROM "credentials" WHERE "id"=$1',
@@ -199,13 +199,13 @@ describe('SEC-01 secret encryption', () => {
     // credential/save 同值重存：并发匹配成功，过期 expectedUpdatedAt 仍 409。
     const detail = await rpc('credential/get', { id })
     const currentUpdatedAt = Number(detail.body.updatedAt)
-    const okSave = await rpc('credential/save', {
+    const okSave = await rpc('credential/update', {
       id,
       envText: 'SAME=2',
       expectedUpdatedAt: currentUpdatedAt,
     })
     expect(okSave.response.status).toBe(200)
-    const staleSave = await rpc('credential/save', {
+    const staleSave = await rpc('credential/update', {
       id,
       envText: 'SAME=2',
       expectedUpdatedAt: currentUpdatedAt,
