@@ -52,13 +52,15 @@ function capture(cmd, args) {
 
 export function parseArgs(argv) {
 	let buildId = "";
+	let arm64Ref = "";
 	for (let i = 0; i < argv.length; i++) {
 		if (argv[i] === "--build-id") buildId = argv[++i] ?? "";
+		else if (argv[i] === "--arm64-ref") arm64Ref = argv[++i] ?? "";
 		else throw new Error(`unknown argument: ${argv[i]}`);
 	}
 	if (!buildId) buildId = JSON.parse(readFileSync(join(root, "dist/build-info.json"), "utf8")).buildId;
 	if (!/^\d{14}-[0-9a-f]{12}$/.test(buildId)) throw new Error(`invalid build id: ${buildId}`);
-	return buildId;
+	return { buildId, arm64Ref };
 }
 
 function manifestDigest(ref) {
@@ -86,7 +88,7 @@ function localDigest(ref) {
 }
 
 async function main() {
-	const buildId = parseArgs(process.argv.slice(2));
+	const { buildId, arm64Ref } = parseArgs(process.argv.slice(2));
 	const username = process.env.TCR_USERNAME;
 	const password = process.env.TCR_PASSWORD;
 	if (!username || !password) throw new Error("TCR_USERNAME / TCR_PASSWORD are required");
@@ -94,13 +96,13 @@ async function main() {
 	const authDir = mkdtempSync(join(tmpdir(), "tcr-auth-"));
 	process.env.DOCKER_CONFIG = authDir;
 	try {
-		await publish(buildId, username, password);
+		await publish(buildId, username, password, arm64Ref);
 	} finally {
 		rmSync(authDir, { recursive: true, force: true });
 	}
 }
 
-async function publish(buildId, username, password) {
+async function publish(buildId, username, password, arm64Ref) {
 	const bundleArtifacts = join(root, "dist", "enterprise", `beecodeai-enterprise-${buildId}`, "server-artifacts", buildId);
 	if (!existsSync(join(bundleArtifacts, "metadata.json"))) {
 		throw new Error(`missing ${bundleArtifacts}/metadata.json; run deploy/build-all.mjs and deploy/release.mjs first`);
@@ -119,19 +121,24 @@ async function publish(buildId, username, password) {
 
 	const serverRef = `${serverRepo}:${buildId}`;
 	const staged = join(root, "server-artifacts");
+	const buildCommon = [
+		"--target", "server-with-artifacts",
+		"--build-arg", `BEECODEAI_BUILD_ID=${buildId}`,
+		"-f", "server/Dockerfile",
+	];
 	try {
 		cpSync(bundleArtifacts, join(staged, buildId), { recursive: true });
-		console.log(`build+push ${serverRef} (linux/amd64, linux/arm64)`);
-		run("docker", [
-			"buildx", "build",
-			"--platform", "linux/amd64,linux/arm64",
-			"--target", "server-with-artifacts",
-			"--build-arg", `BEECODEAI_BUILD_ID=${buildId}`,
-			"-f", "server/Dockerfile",
-			"-t", serverRef,
-			"--push",
-			".",
-		]);
+		if (arm64Ref) {
+			// qemu 构建 arm64 可能卡死时的分平台路径：本机只构建 amd64，arm64 由原生 arm64 机器构建并推送。
+			const amd64Ref = `${serverRepo}:${buildId}-amd64`;
+			manifestDigest(arm64Ref);
+			console.log(`build+push ${amd64Ref} (linux/amd64); arm64 from ${arm64Ref}`);
+			run("docker", ["buildx", "build", "--platform", "linux/amd64", ...buildCommon, "-t", amd64Ref, "--push", "."]);
+			run("docker", ["buildx", "imagetools", "create", "--tag", serverRef, "--tag", `${serverRepo}:latest`, amd64Ref, arm64Ref]);
+		} else {
+			console.log(`build+push ${serverRef} (linux/amd64, linux/arm64)`);
+			run("docker", ["buildx", "build", "--platform", "linux/amd64,linux/arm64", ...buildCommon, "-t", serverRef, "--push", "."]);
+		}
 	} finally {
 		rmSync(staged, { recursive: true, force: true });
 	}
@@ -149,8 +156,10 @@ async function publish(buildId, username, password) {
 		console.log(`ok ${ref} ${expected} [${available.join(",")}]`);
 	}
 
-	console.log("promote latest");
-	run("docker", ["buildx", "imagetools", "create", "--tag", `${serverRepo}:latest`, serverRef]);
+	if (!arm64Ref) {
+		console.log("promote latest");
+		run("docker", ["buildx", "imagetools", "create", "--tag", `${serverRepo}:latest`, serverRef]);
+	}
 	const latest = manifestDigest(`${serverRepo}:latest`);
 	if (latest !== manifestDigest(serverRef)) throw new Error("latest digest mismatch");
 	anonymousPull(`${serverRepo}:latest`, "linux/amd64");

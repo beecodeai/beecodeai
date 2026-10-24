@@ -16,7 +16,17 @@ test("upstream pins exact tags in the public namespace", () => {
 });
 
 test("parses an explicit build id", () => {
-	assert.equal(parseArgs(["--build-id", "20261024014803-db6453857ab5"]), "20261024014803-db6453857ab5");
+	assert.deepEqual(parseArgs(["--build-id", "20261024014803-db6453857ab5"]), {
+		buildId: "20261024014803-db6453857ab5",
+		arm64Ref: "",
+	});
+});
+
+test("parses an externally built arm64 ref", () => {
+	assert.deepEqual(parseArgs(["--build-id", "20261024014803-db6453857ab5", "--arm64-ref", "repo:x-arm64"]), {
+		buildId: "20261024014803-db6453857ab5",
+		arm64Ref: "repo:x-arm64",
+	});
 });
 
 test("rejects unknown args and invalid build ids", () => {
