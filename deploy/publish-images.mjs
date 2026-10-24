@@ -90,7 +90,17 @@ async function main() {
 	const username = process.env.TCR_USERNAME;
 	const password = process.env.TCR_PASSWORD;
 	if (!username || !password) throw new Error("TCR_USERNAME / TCR_PASSWORD are required");
+	// 登录只写临时 DOCKER_CONFIG，不碰 ~/.docker/config.json，也不覆盖机器上已有的 registry 登录。
+	const authDir = mkdtempSync(join(tmpdir(), "tcr-auth-"));
+	process.env.DOCKER_CONFIG = authDir;
+	try {
+		await publish(buildId, username, password);
+	} finally {
+		rmSync(authDir, { recursive: true, force: true });
+	}
+}
 
+async function publish(buildId, username, password) {
 	const bundleArtifacts = join(root, "dist", "enterprise", `beecodeai-enterprise-${buildId}`, "server-artifacts", buildId);
 	if (!existsSync(join(bundleArtifacts, "metadata.json"))) {
 		throw new Error(`missing ${bundleArtifacts}/metadata.json; run deploy/build-all.mjs and deploy/release.mjs first`);
@@ -143,6 +153,8 @@ async function main() {
 	run("docker", ["buildx", "imagetools", "create", "--tag", `${serverRepo}:latest`, serverRef]);
 	const latest = manifestDigest(`${serverRepo}:latest`);
 	if (latest !== manifestDigest(serverRef)) throw new Error("latest digest mismatch");
+	anonymousPull(`${serverRepo}:latest`, "linux/amd64");
+	if (localDigest(`${serverRepo}:latest`) !== latest) throw new Error("latest anonymous digest mismatch");
 	console.log(`done: ${serverRepo}:latest -> ${latest}`);
 }
 
