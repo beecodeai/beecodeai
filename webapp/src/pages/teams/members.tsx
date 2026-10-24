@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -10,13 +10,11 @@ import type { TeamResponse } from '@/lib/schemas/teams-api'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
 
 export function TeamMembers() {
   const { id: idParam } = useParams<{ id: string }>()
   const id = Number(idParam)
-  const navigate = useNavigate()
   const runtime = useAppRuntime()
   const currentUserId = runtime.user?.id
   const [team, setTeam] = useState<TeamResponse | null>(null)
@@ -30,7 +28,6 @@ export function TeamMembers() {
   const overviews = useAgentStore((state) => state.overviews)
   const fetchAgents = useAgentStore((state) => state.fetchAgents)
   const fetchOverviews = useAgentStore((state) => state.fetchAgentOverviews)
-  const removeTeam = useTeamStore((state) => state.removeTeam)
 
   async function load() {
     const client = getClient()
@@ -84,15 +81,6 @@ export function TeamMembers() {
     )
   }
 
-  // 有库或任务时服务端会拒绝删除；入口直接禁用并说明原因
-  const deleteBlocked = team.repoCount > 0 || team.taskCount > 0
-  const deleteBlockedReason = [
-    team.repoCount > 0 ? `${team.repoCount} 个代码库` : '',
-    team.taskCount > 0 ? `${team.taskCount} 个任务` : '',
-  ]
-    .filter(Boolean)
-    .join('、')
-
   const memberIds = new Set([team.ownerUserId, ...team.members.map((member) => member.userId)])
   const memberCandidates: PickerItem[] = users
     .filter((user) => user.status === 'active' && !memberIds.has(user.id))
@@ -126,40 +114,38 @@ export function TeamMembers() {
           ) : undefined
         }
       />
-      <div className="px-4 py-3 space-y-4">
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-        <div className="overflow-hidden rounded-xl border border-border bg-background">
-          <div className="flex items-center justify-between px-4 py-3">
-            <span className="text-[15px] font-medium text-foreground">负责人</span>
-            <span className="text-[14px] text-muted-foreground">
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+        {error ? <p className="px-4 pt-3 text-sm text-destructive">{error}</p> : null}
+
+        <div className="px-4 pb-1 pt-4 text-xs font-medium text-muted-foreground">负责人</div>
+        <div className="divide-y divide-border border-y border-border">
+          <div className="flex items-center px-4 py-[15px]">
+            <span className="flex-1 text-[17px] font-semibold leading-6 text-foreground">
               {team.owner?.displayName ?? '未知用户'}
             </span>
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-border bg-background">
-          <div className="flex items-center justify-between px-4 py-3">
-            <span className="text-[15px] font-medium text-foreground">成员</span>
-            {team.canGovern ? (
-              <Button variant="ghost" size="sm" onClick={() => setMemberPickerOpen(true)}>
-                添加成员
-              </Button>
-            ) : null}
-          </div>
-          {team.members.length === 0 ? (
-            <p className="px-4 pb-4 text-sm text-muted-foreground">还没有成员</p>
-          ) : (
-            team.members.map((member) => (
-              <div
-                key={member.userId}
-                className="flex items-center gap-3 border-t border-border px-4 py-3"
-              >
+        <div className="flex items-center justify-between px-4 pb-1 pt-5">
+          <span className="text-xs font-medium text-muted-foreground">成员</span>
+          {team.canGovern ? (
+            <Button variant="ghost" size="sm" onClick={() => setMemberPickerOpen(true)}>
+              添加成员
+            </Button>
+          ) : null}
+        </div>
+        {team.members.length === 0 ? (
+          <p className="px-4 py-4 text-sm text-muted-foreground">还没有成员</p>
+        ) : (
+          <div className="divide-y divide-border border-y border-border">
+            {team.members.map((member) => (
+              <div key={member.userId} className="flex items-center gap-3 px-4 py-[15px]">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] text-foreground">
+                  <span className="block truncate text-[17px] font-semibold leading-6 text-foreground">
                     {member.displayName}
                     {member.userId === currentUserId ? '（我）' : ''}
                   </span>
-                  <span className="block truncate text-[12px] text-muted-foreground">
+                  <span className="mt-1 block truncate text-[13px] leading-[19px] text-muted-foreground">
                     {member.role === 'maintainer' ? '维护者' : '成员'} · {member.email}
                   </span>
                 </span>
@@ -202,34 +188,31 @@ export function TeamMembers() {
                   </>
                 ) : null}
               </div>
-            ))
-          )}
-        </div>
-
-        <div className="overflow-hidden rounded-xl border border-border bg-background">
-          <div className="flex items-center justify-between px-4 py-3">
-            <span className="text-[15px] font-medium text-foreground">智能体</span>
-            <Button variant="ghost" size="sm" onClick={() => setAgentPickerOpen(true)}>
-              添加我的智能体
-            </Button>
+            ))}
           </div>
-          {team.agents.length === 0 ? (
-            <p className="px-4 pb-4 text-sm text-muted-foreground">还没有智能体</p>
-          ) : (
-            team.agents.map((agent) => {
+        )}
+
+        <div className="flex items-center justify-between px-4 pb-1 pt-5">
+          <span className="text-xs font-medium text-muted-foreground">智能体</span>
+          <Button variant="ghost" size="sm" onClick={() => setAgentPickerOpen(true)}>
+            添加我的智能体
+          </Button>
+        </div>
+        {team.agents.length === 0 ? (
+          <p className="px-4 py-4 text-sm text-muted-foreground">还没有智能体</p>
+        ) : (
+          <div className="divide-y divide-border border-y border-border">
+            {team.agents.map((agent) => {
               const mine = agent.ownerUserId === currentUserId
               const canRemove = mine || team.canGovern
               return (
-                <div
-                  key={agent.agentId}
-                  className="flex items-center gap-3 border-t border-border px-4 py-3"
-                >
+                <div key={agent.agentId} className="flex items-center gap-3 px-4 py-[15px]">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] text-foreground">
+                    <span className="block truncate text-[17px] font-semibold leading-6 text-foreground">
                       {agent.name ?? `Agent #${agent.agentId}`}
                       {mine ? '（我的）' : ''}
                     </span>
-                    <span className="block truncate text-[12px] text-muted-foreground">
+                    <span className="mt-1 block truncate text-[13px] leading-[19px] text-muted-foreground">
                       {agent.status === 'unavailable' ? '不可用' : '可用'}
                       {agent.ownerStatus === 'disabled' ? ' · 所有者已停用' : ''}
                     </span>
@@ -253,33 +236,9 @@ export function TeamMembers() {
                   ) : null}
                 </div>
               )
-            })
-          )}
-        </div>
-
-        {team.canGovern ? (
-          <div className="space-y-2">
-            <Button
-              variant="outline"
-              className="w-full text-destructive"
-              disabled={pending || deleteBlocked}
-              onClick={() =>
-                void run(async () => {
-                  await removeTeam(id)
-                  navigate('/teams', { replace: true })
-                })
-              }
-            >
-              <Trash2 size={16} className="mr-2" />
-              删除团队
-            </Button>
-            {deleteBlocked ? (
-              <p className="text-center text-[12px] text-muted-foreground">
-                仍有 {deleteBlockedReason}，不能删除
-              </p>
-            ) : null}
+            })}
           </div>
-        ) : null}
+        )}
       </div>
 
       <PickerModal

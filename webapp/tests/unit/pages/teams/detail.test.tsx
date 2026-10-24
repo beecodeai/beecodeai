@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TeamDetail } from '@/pages/teams/detail'
@@ -58,6 +58,7 @@ describe('TeamDetail 删除入口', () => {
     getMock.mockResolvedValue(team({ repoCount: 4, taskCount: 4 }))
     renderDetail()
 
+    fireEvent.click(await screen.findByRole('button', { name: '团队操作' }))
     const button = await screen.findByRole('button', { name: '删除团队' })
     expect(button).toBeDisabled()
     expect(screen.getByText('仍有 4 个代码库、4 个任务，不能删除')).toBeInTheDocument()
@@ -67,6 +68,7 @@ describe('TeamDetail 删除入口', () => {
     getMock.mockResolvedValue(team({ taskCount: 4 }))
     renderDetail()
 
+    fireEvent.click(await screen.findByRole('button', { name: '团队操作' }))
     const button = await screen.findByRole('button', { name: '删除团队' })
     expect(button).toBeDisabled()
     expect(screen.getByText('仍有 4 个任务，不能删除')).toBeInTheDocument()
@@ -76,6 +78,7 @@ describe('TeamDetail 删除入口', () => {
     getMock.mockResolvedValue(team())
     renderDetail()
 
+    fireEvent.click(await screen.findByRole('button', { name: '团队操作' }))
     const button = await screen.findByRole('button', { name: '删除团队' })
     await waitFor(() => expect(button).toBeEnabled())
     expect(screen.queryByText(/不能删除/)).not.toBeInTheDocument()

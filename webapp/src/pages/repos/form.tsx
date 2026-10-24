@@ -526,7 +526,7 @@ export function RepoForm() {
               <select
                 value={teamId}
                 onChange={(event) => setTeamId(Number(event.target.value))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+                className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-base text-foreground outline-none focus:border-primary"
               >
                 {teams
                   .filter((team) => team.canGovern)
@@ -869,7 +869,7 @@ export function RepoForm() {
                 <select
                   value={teamId}
                   onChange={(event) => setTeamId(Number(event.target.value))}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+                  className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-base text-foreground outline-none focus:border-primary"
                 >
                   {teams
                     .filter((team) => team.canGovern)
