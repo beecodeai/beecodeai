@@ -16,6 +16,7 @@ import type { CreateTaskParams } from '@/lib/schemas/tasks-api.js'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import { executeCentralMutation } from '@/services/central-mutation.js'
+import { useCredentialStore } from '@/services/credential-store.js'
 import {
   applyPullRequestState,
   collectPullRequestProjections,
@@ -516,6 +517,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((state) => mergeTaskState(state, config))
+    // 新 open 任务可能带自动/显式授权：凭证列表的 taskCount 与可见性变了。
+    void useCredentialStore.getState().refreshCredentials()
     return config
   },
 
@@ -618,7 +621,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           dtstart: updates.dtstart,
           recurringAgentIds: updates.recurringAgentIds,
           repoId: updates.repoId,
-          credentialIds: updates.credentialIds,
         }),
       reconcile: () => get().loadTask(id),
     })
@@ -678,6 +680,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((state) => mergeTaskState(state, config))
+    // 重复任务触发新建 open 实例：taskCount +1。
+    void useCredentialStore.getState().refreshCredentials()
     return config
   },
 
@@ -689,6 +693,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       reconcile: () => get().loadTask(id),
     })
     set((state) => mergeTaskState(state, fromApi(res)))
+    // 关闭任务从 open taskCount 里移除。
+    void useCredentialStore.getState().refreshCredentials()
   },
 
   reopenTask: async (id) => {
@@ -699,6 +705,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       reconcile: () => get().loadTask(id),
     })
     set((state) => mergeTaskState(state, fromApi(res)))
+    // 重新打开任务回到 open taskCount。
+    void useCredentialStore.getState().refreshCredentials()
   },
 
   setParent: async (id, parentTaskId) => {

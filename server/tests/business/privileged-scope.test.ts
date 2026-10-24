@@ -144,9 +144,21 @@ async function privilegedModeOf(taskId: number): Promise<boolean | undefined> {
 
 describe('特权镜像任务负责人', () => {
   it('非超管负责人的特权 Agent 只到负责人范围，即使 Agent 电脑 owner 是超管', async () => {
-    const repoCred = await humanRpc('credential/create', { name: 'r1', repoId: 1 }, tokenU2)
-    const u2Personal = await humanRpc('credential/create', { name: 'u2-p' }, tokenU2)
-    const u3Personal = await humanRpc('credential/create', { name: 'u3-p' }, tokenU3)
+    const repoCred = await humanRpc(
+      'credential/create',
+      { name: 'r1', scope: 'team', teamId: 1 },
+      tokenU2,
+    )
+    const u2Personal = await humanRpc(
+      'credential/create',
+      { name: 'u2-p', scope: 'personal' },
+      tokenU2,
+    )
+    const u3Personal = await humanRpc(
+      'credential/create',
+      { name: 'u3-p', scope: 'personal' },
+      tokenU3,
+    )
     expect(repoCred.response.status).toBe(200)
 
     expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
@@ -227,7 +239,11 @@ describe('特权镜像任务负责人', () => {
   })
 
   it('超管负责人的特权 Agent 按超管范围工作', async () => {
-    const u3Personal = await humanRpc('credential/create', { name: 'u3-p' }, tokenU3)
+    const u3Personal = await humanRpc(
+      'credential/create',
+      { name: 'u3-p', scope: 'personal' },
+      tokenU3,
+    )
     expect((await enterPrivilege(tokenU1, 3)).response.status).toBe(200)
     expect((await agentRpc('repo/get', { id: 2 }, c1Token, 3)).response.status).toBe(200)
     expect((await agentRpc('audit/list', {}, c1Token, 3)).response.status).toBe(200)
@@ -237,17 +253,21 @@ describe('特权镜像任务负责人', () => {
   })
 
   it('非超管特权 Agent 的库治理/凭证管理不回归，但审计仍拒绝', async () => {
-    const repoCred = await humanRpc('credential/create', { name: 'r1', repoId: 1 }, tokenU2)
+    const repoCred = await humanRpc(
+      'credential/create',
+      { name: 'r1', scope: 'team', teamId: 1 },
+      tokenU2,
+    )
     expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
     const setAuto = await agentRpc(
-      'repo/setCredentialAutoMaterialize',
-      { repoId: 1, credentialId: repoCred.body.id, enabled: true },
+      'credential/update',
+      { id: repoCred.body.id, autoMaterialize: true },
       c1Token,
       1,
     )
     expect(setAuto.response.status).toBe(200)
     const saved = await agentRpc(
-      'credential/save',
+      'credential/update',
       { id: repoCred.body.id, name: 'r1-renamed' },
       c1Token,
       1,

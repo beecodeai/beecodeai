@@ -12,20 +12,9 @@ import {
   objectNotFound,
   parse,
   type Register,
-  repoCredentialIdsMap,
   repoRow,
 } from './business-shared.js'
-import {
-  agents,
-  computers,
-  credentialRepos,
-  credentials,
-  repos,
-  sessions,
-  tasks,
-  teams,
-  users,
-} from './db/schema.js'
+import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
@@ -190,11 +179,10 @@ async function teamNameOf(
 function repoView(
   row: Record<string, unknown>,
   teamName: string | null,
-  credentialIds: number[],
   flags: { canManage: boolean; canGovern: boolean },
 ) {
   return {
-    ...repoRow(row, credentialIds),
+    ...repoRow(row),
     teamName,
     canManage: flags.canManage,
     canGovern: flags.canGovern,
@@ -296,7 +284,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     })
     clearRepoVisibilityCache()
     const teamName = await teamNameOf(orm, p.teamId)
-    return repoView(created, teamName, [], { canManage: true, canGovern: true })
+    return repoView(created, teamName, { canManage: true, canGovern: true })
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -322,8 +310,6 @@ const repoList: RpcHandler = async (ctx, raw) => {
       ),
     )
     .orderBy(sql`${repos.pinnedAt} DESC NULLS LAST`, asc(sql`lower(${repos.name})`), asc(repos.id))
-  const repoIds = rows.map((row) => Number(row.repo.id))
-  const credentialIdsByRepo = await repoCredentialIdsMap(orm, repoIds)
   const managing = actor.isSuperAdmin ? null : await manageableRepoIds(orm, actor)
   return {
     items: rows.map((row) => {
@@ -332,7 +318,6 @@ const repoList: RpcHandler = async (ctx, raw) => {
       return repoView(
         row.repo as unknown as Record<string, unknown>,
         row.teamName === null ? null : String(row.teamName),
-        credentialIdsByRepo.get(id) ?? [],
         {
           canManage: actor.isSuperAdmin || (managing?.has(id) ?? false),
           canGovern,
@@ -353,16 +338,10 @@ const repoGet: RpcHandler = async (ctx, raw) => {
     .from(teams)
     .where(eq(teams.id, Number(row.teamId)))
     .limit(1)
-  const credentialIds = await repoCredentialIdsMap(orm, [p.id])
-  return repoView(
-    row,
-    team?.name === undefined ? null : String(team.name),
-    credentialIds.get(p.id) ?? [],
-    {
-      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-      canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
-    },
-  )
+  return repoView(row, team?.name === undefined ? null : String(team.name), {
+    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+    canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
+  })
 }
 
 const repoSetPinned: RpcHandler = async (ctx, raw) => {
@@ -611,111 +590,15 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     .from(teams)
     .where(eq(teams.id, Number(updated.teamId)))
     .limit(1)
-  const credentialIds = await repoCredentialIdsMap(orm, [p.id])
   return {
-    ...repoView(
-      updated,
-      team?.name === undefined ? targetTeamName : String(team.name),
-      credentialIds.get(p.id) ?? [],
-      {
-        canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-        canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
-      },
-    ),
+    ...repoView(updated, team?.name === undefined ? targetTeamName : String(team.name), {
+      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+      canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
+    }),
     movedTaskCount,
     activeSessionCount,
     detachedAgentCount,
   }
-}
-
-const repoSetCredentialAutoMaterialize: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema, enabled: z.boolean() }), raw)
-  const orm = db(ctx)
-  const repo = await assertRepo(orm, p.repoId)
-  await requireUseRepo(ctx, p.repoId)
-  await assertHumanOrPrivileged(ctx)
-  const [row] = await orm
-    .select({ id: credentialRepos.id, autoMaterialize: credentialRepos.autoMaterialize })
-    .from(credentialRepos)
-    .where(
-      and(eq(credentialRepos.repoId, p.repoId), eq(credentialRepos.credentialId, p.credentialId)),
-    )
-    .limit(1)
-  if (!row) throw new RpcError('InvalidParams', '该凭证没有用于此代码库')
-  if (p.enabled === true) {
-    const [credential] = await orm
-      .select({ repoId: credentials.repoId })
-      .from(credentials)
-      .where(eq(credentials.id, p.credentialId))
-      .limit(1)
-    if (credential && credential.repoId !== null) {
-      const [ownerRepo] = await orm
-        .select({ deletedAt: repos.deletedAt })
-        .from(repos)
-        .where(eq(repos.id, Number(credential.repoId)))
-        .limit(1)
-      if (!ownerRepo || ownerRepo.deletedAt !== null)
-        throw new RpcError('PermissionDenied', '该凭证已冻结，无法自动带上')
-    }
-  }
-  const auditActor = await requireAuditActor(ctx)
-  await orm.transaction(async (tx) => {
-    await tx
-      .update(credentialRepos)
-      .set({ autoMaterialize: p.enabled, updatedAt: now() })
-      .where(eq(credentialRepos.id, row.id))
-    if (row.autoMaterialize !== p.enabled)
-      await recordAudit(tx, {
-        action: 'repo/setCredentialAutoMaterialize',
-        targetType: 'repo',
-        targetId: p.repoId,
-        targetName: String(repo.name),
-        actor: auditActor,
-        before: { credentialId: p.credentialId, autoMaterialize: row.autoMaterialize },
-        after: { credentialId: p.credentialId, autoMaterialize: p.enabled },
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
-  })
-  return { repoId: p.repoId, credentialId: p.credentialId, enabled: p.enabled }
-}
-
-const repoRemoveCredentialShare: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema }), raw)
-  const orm = db(ctx)
-  const repo = await assertRepo(orm, p.repoId)
-  await requireUseRepo(ctx, p.repoId)
-  await assertHumanOrPrivileged(ctx)
-  const [credential] = await orm
-    .select({ repoId: credentials.repoId })
-    .from(credentials)
-    .where(eq(credentials.id, p.credentialId))
-    .limit(1)
-  if (!credential || credential.repoId === null) objectNotFound('credential', p.credentialId)
-  if (Number(credential.repoId) === p.repoId)
-    throw new RpcError('InvalidParams', '负责库不能移除自己；如需删除请删除凭证')
-  const auditActor = await requireAuditActor(ctx)
-  const removed = await orm.transaction(async (tx) => {
-    const deleted = await tx
-      .delete(credentialRepos)
-      .where(
-        and(eq(credentialRepos.credentialId, p.credentialId), eq(credentialRepos.repoId, p.repoId)),
-      )
-      .returning({ id: credentialRepos.id })
-    if (deleted.length > 0)
-      await recordAudit(tx, {
-        action: 'repo/removeCredentialShare',
-        targetType: 'repo',
-        targetId: p.repoId,
-        targetName: String(repo.name),
-        actor: auditActor,
-        before: { credentialId: p.credentialId },
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
-    return deleted
-  })
-  return { repoId: p.repoId, credentialId: p.credentialId, removed: removed.length > 0 }
 }
 
 const repoDelete: RpcHandler = async (ctx, raw) => {
@@ -759,7 +642,6 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
-      await tx.delete(credentialRepos).where(eq(credentialRepos.repoId, p.id))
       return { taskIds: openTasks.map((task) => task.id), affectedInTx }
     })
   } catch (error) {
@@ -789,8 +671,6 @@ export function registerRepoRoutes(register: Register) {
     'repo/get': repoGet,
     'repo/update': repoUpdate,
     'repo/delete': repoDelete,
-    'repo/removeCredentialShare': repoRemoveCredentialShare,
-    'repo/setCredentialAutoMaterialize': repoSetCredentialAutoMaterialize,
     'repo/setPinned': repoSetPinned,
   }))
     register(method, handler)

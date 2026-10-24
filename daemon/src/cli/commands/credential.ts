@@ -36,12 +36,17 @@ const CREDENTIAL_SUMMARY_FIELDS = [
   'scope',
   'ownerUserId',
   'ownerName',
-  'ownerRepoId',
-  'ownerRepoName',
-  'repoId',
+  'teamId',
+  'teamName',
+  'taskId',
+  'taskTitle',
   'autoMaterialize',
+  'taskCount',
   'canManage',
+  'canReveal',
+  'canDelete',
   'frozen',
+  'deleted',
   'envConfigured',
   'createdAt',
   'updatedAt',
@@ -55,12 +60,17 @@ const CREDENTIAL_DETAIL_FIELDS = [
   'scope',
   'ownerUserId',
   'ownerName',
-  'ownerRepoId',
-  'ownerRepoName',
-  'repoId',
+  'teamId',
+  'teamName',
+  'taskId',
+  'taskTitle',
   'autoMaterialize',
+  'taskCount',
   'canManage',
+  'canReveal',
+  'canDelete',
   'frozen',
+  'deleted',
   'createdAt',
   'updatedAt',
 ] as const
@@ -141,9 +151,11 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential create
   ds.command('create')
-    .description('创建 Credential；省略 --repo-id 归入当前任务，指定则为库内凭证')
+    .description('创建 Credential；必须显式指定 --personal / --team-id / --task-id 之一')
     .requiredOption('--name <name>', '名称')
-    .option('--repo-id <id>', '归属代码库 ID（须为当前任务所属库）', parsePositiveId)
+    .option('--personal', '归属个人（仅人类）')
+    .option('--team-id <id>', '归属团队 ID', parsePositiveId)
+    .option('--task-id <id>', '归属任务临时（Agent 只能是当前任务）', parsePositiveId)
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
     .option('--env-file <path>', '从文件读取环境变量文本（.env 格式，内容不进 argv）')
@@ -153,15 +165,32 @@ export function registerCredentialCommands(program: Command, services: CliComman
       withErrorHandling(
         async (opts: {
           name: string
-          repoId?: number
+          personal?: boolean
+          teamId?: number
+          taskId?: number
           description?: string
           instructions?: string
           envText?: string
           envFile?: string
           file?: string[]
         }) => {
+          const chosen = [
+            opts.personal === true,
+            opts.teamId !== undefined,
+            opts.taskId !== undefined,
+          ].filter(Boolean).length
+          if (chosen !== 1)
+            throw invalidParams('必须显式指定 --personal / --team-id / --task-id 之一')
           const params: Record<string, unknown> = { name: opts.name }
-          if (opts.repoId !== undefined) params.repoId = opts.repoId
+          if (opts.personal) params.scope = 'personal'
+          if (opts.teamId !== undefined) {
+            params.scope = 'team'
+            params.teamId = opts.teamId
+          }
+          if (opts.taskId !== undefined) {
+            params.scope = 'task'
+            params.taskId = opts.taskId
+          }
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
           if (opts.envFile !== undefined) params.envText = readFileSync(opts.envFile, 'utf8')
@@ -189,6 +218,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .option('--env-file <path>', '从文件读取环境变量文本（空文件报错，请用 --clear-env）')
     .option('--env-text <text>', '[兼容] 环境变量文本（空串报错，请用 --clear-env）')
     .option('--clear-env', '显式清空环境变量（唯一清空入口）')
+    .option('--auto-materialize <value>', '团队凭证：新建任务时自动带上 true|false')
     .option('--file <path>', '新增或替换文件（可重复，按规范化文件名 upsert）', collect, [])
     .option(
       '--delete-file <id>',
@@ -206,6 +236,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
           envText?: string
           envFile?: string
           clearEnv?: boolean
+          autoMaterialize?: string
           file?: string[]
           deleteFile?: string[]
         }) => {
@@ -213,6 +244,11 @@ export function registerCredentialCommands(program: Command, services: CliComman
           if (opts.name !== undefined) params.name = opts.name
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
+          if (opts.autoMaterialize !== undefined) {
+            if (opts.autoMaterialize !== 'true' && opts.autoMaterialize !== 'false')
+              throw invalidParams('--auto-materialize 只能是 true 或 false')
+            params.autoMaterialize = opts.autoMaterialize === 'true'
+          }
           // 只有 --clear-env 是显式清空；空串/空文件一律报错，避免脚本变量为空时静默清空
           if (opts.clearEnv) {
             if (opts.envText !== undefined || opts.envFile !== undefined)
@@ -250,56 +286,18 @@ export function registerCredentialCommands(program: Command, services: CliComman
       ),
     )
 
-  // credential change-owner：更换归属（人->库 / 库->库）
-  ds.command('change-owner')
-    .description('更换凭证归属（个人 -> 代码库、或库 -> 库）')
+  // credential delete
+  ds.command('delete')
+    .description('删除 Credential；超管可用 --purge-deleted 彻底删除已删除凭证')
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
-    .requiredOption('--repo-id <id>', '目标代码库 ID', parsePositiveId)
+    .option('--purge-deleted', '彻底删除（仅超管，已删除凭证）')
     .action(
-      withErrorHandling(async (opts: { id: number; repoId: number }) => {
-        const detail = (await serverApiCall('credential/get', { id: opts.id })) as {
-          access?: Array<{ repoId: number }>
-          updatedAt: number
-        }
-        const result = await serverApiCall('credential/save', {
+      withErrorHandling(async (opts: { id: number; purgeDeleted?: boolean }) => {
+        const result = await serverApiCall('credential/delete', {
           id: opts.id,
-          ownerRepoId: opts.repoId,
-          accessRepoIds: (detail.access ?? []).map((row) => row.repoId),
-          expectedUpdatedAt: detail.updatedAt,
+          ...(opts.purgeDeleted ? { purgeDeleted: true } : {}),
         })
-        output(result, (data) => projectCredentialDetail(data, CREDENTIAL_SUMMARY_FIELDS))
+        output(result, (data) => data as Record<string, unknown>)
       }),
-    )
-
-  // credential update-access：维护库内凭证的共享代码库
-  ds.command('update-access')
-    .description('维护库内凭证可用的代码库（加/减共享）')
-    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
-    .option('--add-repo-id <id>', '增加共享的代码库（可重复）', collect, [])
-    .option('--remove-repo-id <id>', '移除共享的代码库（可重复）', collect, [])
-    .action(
-      withErrorHandling(
-        async (opts: { id: number; addRepoId?: string[]; removeRepoId?: string[] }) => {
-          const detail = (await serverApiCall('credential/get', { id: opts.id })) as {
-            scope?: string
-            access?: Array<{ repoId: number; isResponsible: boolean }>
-            updatedAt: number
-          }
-          if (detail.scope === 'personal') throw invalidParams('个人凭证没有共享')
-          const final = new Set((detail.access ?? []).map((row) => row.repoId))
-          for (const value of opts.addRepoId ?? []) final.add(parsePositiveId(value))
-          for (const value of opts.removeRepoId ?? []) {
-            const repoId = parsePositiveId(value)
-            const row = (detail.access ?? []).find((item) => item.repoId === repoId)
-            if (!row?.isResponsible) final.delete(repoId)
-          }
-          const result = await serverApiCall('credential/save', {
-            id: opts.id,
-            accessRepoIds: [...final],
-            expectedUpdatedAt: detail.updatedAt,
-          })
-          output(result, (data) => data as Record<string, unknown>)
-        },
-      ),
     )
 }

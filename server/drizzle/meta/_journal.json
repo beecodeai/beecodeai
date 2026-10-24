@@ -43,6 +43,13 @@
       "when": 1792802375017,
       "tag": "0005_memory_team_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792819900000,
+      "tag": "0006_credentials_team_scope",
+      "breakpoints": true
     }
   ]
 }

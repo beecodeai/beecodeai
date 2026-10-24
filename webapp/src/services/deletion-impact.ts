@@ -52,15 +52,9 @@ export function agentsAffectedByRemovedModels(
     .map((agent) => ({ id: agent.id, name: agent.name, note: `将失效：${agent.modelId}` }))
 }
 
-export function credentialImpact(
-  credentialId: number,
-  ownerRepoId: number | null,
-  repos: RepoConfig[],
-  tasks: TaskConfig[],
-) {
-  const toItem = (repo: RepoConfig) => ({ id: repo.id, name: repo.name })
+/** 删除凭证影响：凭证不再归属代码库，只剩引用它的 open 任务。 */
+export function credentialImpact(credentialId: number, tasks: TaskConfig[]) {
   return {
-    owner: repos.filter((repo) => repo.deletedAt === null && repo.id === ownerRepoId).map(toItem),
     tasks: openTasks(tasks)
       .filter((task) => task.credentialIds?.includes(credentialId))
       .map((task) => ({ id: task.id, name: task.title })),

@@ -4,7 +4,6 @@ import type { ServerOrm } from './db/database.js'
 import {
   agents,
   computers,
-  credentialRepos,
   credentials,
   modelProviders,
   repos,
@@ -83,7 +82,7 @@ export function numberArray(value: unknown): number[] {
   return value
 }
 
-export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
+export function repoRow(row: Record<string, unknown>) {
   const workdirCacheJson = row.workdirCacheJson
   if (workdirCacheJson !== null && typeof workdirCacheJson !== 'string')
     throw new Error('InvalidCanonicalWorkdirCacheJson')
@@ -102,40 +101,10 @@ export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
     initSh: row.initSh === null ? null : String(row.initSh),
     workdirCacheJson,
     pinnedAt: row.pinnedAt == null ? null : Number(row.pinnedAt),
-    credentialIds,
     deletedAt: row.deletedAt === null ? null : Number(row.deletedAt),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
   }
-}
-
-/** 事务内外都能用的查询句柄（union 上的 select 可编译，见 repo-visibility.ts 同款）。 */
-type CredentialQueryDb = ServerOrm | Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
-
-export async function repoCredentialIdsMap(
-  db: CredentialQueryDb,
-  repoIds: number[],
-): Promise<Map<number, number[]>> {
-  const result = new Map<number, number[]>()
-  for (const repoId of repoIds) result.set(repoId, [])
-  if (repoIds.length === 0) return result
-  const rows = await db
-    .select({ id: credentials.id, repoId: credentialRepos.repoId })
-    .from(credentialRepos)
-    .innerJoin(credentials, eq(credentials.id, credentialRepos.credentialId))
-    .innerJoin(repos, eq(repos.id, credentials.repoId))
-    .where(
-      and(
-        inArray(credentialRepos.repoId, repoIds),
-        eq(credentialRepos.autoMaterialize, true),
-        isNull(credentials.deletedAt),
-        // owner 库已删 → 凭证冻结，不再自动带上。
-        isNull(repos.deletedAt),
-      ),
-    )
-    .orderBy(asc(credentials.id))
-  for (const row of rows) result.get(Number(row.repoId))?.push(Number(row.id))
-  return result
 }
 
 export function taskRow(row: Record<string, unknown>) {

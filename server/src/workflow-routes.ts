@@ -8,7 +8,6 @@ import {
   objectNotFound,
   parse,
   type Register,
-  repoCredentialIdsMap,
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, taskEvents, tasks } from './db/schema.js'
@@ -32,11 +31,7 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import { assertAllowedTaskAgentIds, taskUserSnapshot } from './task-collaboration.js'
-import {
-  clearRemovedTaskScopedCredentials,
-  deleteTaskCredentials,
-  resolveTaskCredentialIds,
-} from './task-credentials.js'
+import { deleteTaskCredentials } from './task-credentials.js'
 import {
   type Author,
   type LockedTask,
@@ -294,12 +289,16 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
       recurringAgentIds: z.array(IdSchema).optional(),
-      credentialIds: z.array(IdSchema).optional(),
+      credentialIds: z.unknown().optional(),
     }),
     raw,
   )
+  if (input.credentialIds !== undefined)
+    throw new RpcError(
+      'InvalidParams',
+      '任务凭证请使用 task/authorizeCredential / task/revokeCredential',
+    )
   const actor = await requireResourceActor(ctx)
-  const author = await Promise.resolve(resolveRequestAuthor(ctx))
   await assertTaskAccess(ctx.deps.db.orm, actor, input.id)
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
@@ -313,13 +312,6 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           .limit(1)
           .for('update')
       const current = await requiredTask(tx, input.id)
-      // 凭证是能力不是定义：开放任务（含进行中）可增删（仅 user），已关闭与其它定义一起锁。
-      if (input.credentialIds !== undefined) {
-        if (author.type !== 'user')
-          throw new RpcError('PermissionDenied', '只有用户可以修改任务凭证')
-        if (current.status !== 'open')
-          throw new RpcError('InvalidParams', '任务已关闭，任务凭证不可修改')
-      }
       // 换库与标题/描述/重复设置同事务：任一失败一起回滚。仅「从未开始」的任务可换库。
       if (input.repoId !== undefined && input.repoId !== current.repoId)
         await applyRepoChange(tx, actor, current, input.repoId)
@@ -388,19 +380,6 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           agentIds: recurring.recurringAgentIds,
         })
       }
-      const repoChanged = input.repoId !== undefined && input.repoId !== current.repoId
-      let nextCredentialIds: number[] | undefined
-      if (input.credentialIds !== undefined)
-        nextCredentialIds = await resolveTaskCredentialIds(tx, input.id, input.credentialIds)
-      else if (repoChanged && input.repoId !== undefined)
-        nextCredentialIds = (await repoCredentialIdsMap(tx, [input.repoId])).get(input.repoId) ?? []
-      if (nextCredentialIds !== undefined) {
-        // 只清「被移除的本任务临时凭证」；库 / 个人凭证 id 即使出现在差集里也不会命中。
-        const removed = numberArray(current.credentialIds).filter(
-          (id) => !nextCredentialIds!.includes(Number(id)),
-        )
-        await clearRemovedTaskScopedCredentials(tx, input.id, removed, Date.now())
-      }
       // 描述变化时重解析 repo mention：走与评论同一道写门（只校验新增差集），并入不删除。
       let nextReferencedRepoIds: number[] | undefined
       if (input.description !== undefined && input.description !== current.description) {
@@ -418,7 +397,6 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(recurring ?? {}),
-          ...(nextCredentialIds === undefined ? {} : { credentialIds: nextCredentialIds }),
           ...(nextReferencedRepoIds === undefined
             ? {}
             : { referencedRepoIds: nextReferencedRepoIds }),

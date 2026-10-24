@@ -166,7 +166,7 @@ export const modelProviders = pgTable(
   ],
 )
 
-// 凭证归属恰好一个：ownerUserId（个人）或 repoId（库内）。个人凭证不写 credentialRepos 行。
+// 凭证归属恰好一个：ownerUserId（个人）/ teamId（团队）/ taskId（任务临时）。
 export const credentials = pgTable(
   'credentials',
   {
@@ -176,8 +176,9 @@ export const credentials = pgTable(
     instructions: text('instructions').notNull().default(''),
     envText: text('envText').notNull().default(''),
     ownerUserId: integer('ownerUserId'),
-    repoId: integer('repoId'),
+    teamId: integer('teamId'),
     taskId: integer('taskId'),
+    autoMaterialize: boolean('autoMaterialize').notNull().default(false),
     createdByUserId: integer('createdByUserId'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
@@ -187,15 +188,19 @@ export const credentials = pgTable(
     check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check(
       'credentials_owner_exactly_one',
-      sql`(${table.ownerUserId} IS NOT NULL)::int + (${table.repoId} IS NOT NULL)::int + (${table.taskId} IS NOT NULL)::int = 1`,
+      sql`(${table.ownerUserId} IS NOT NULL)::int + (${table.teamId} IS NOT NULL)::int + (${table.taskId} IS NOT NULL)::int = 1`,
+    ),
+    check(
+      'credentials_auto_team',
+      sql`${table.autoMaterialize} = false OR ${table.teamId} IS NOT NULL`,
     ),
     uniqueIndex('idx_credentials_owner_name')
       .on(table.ownerUserId, sql`lower(${table.name})`)
       .where(sql`${table.ownerUserId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
-    uniqueIndex('idx_credentials_repo_name')
-      .on(table.repoId, sql`lower(${table.name})`)
-      .where(sql`${table.repoId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
-    index('idx_credentials_repoId').on(table.repoId),
+    uniqueIndex('idx_credentials_team_name')
+      .on(table.teamId, sql`lower(${table.name})`)
+      .where(sql`${table.teamId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
+    index('idx_credentials_teamId').on(table.teamId),
     index('idx_credentials_ownerUserId').on(table.ownerUserId),
     index('idx_credentials_createdByUserId').on(table.createdByUserId),
     index('idx_credentials_taskId').on(table.taskId),
@@ -217,25 +222,6 @@ export const credentialFiles = pgTable(
   (table) => [
     uniqueIndex('idx_credentialFiles_identity').on(table.credentialId, table.name),
     index('idx_credentialFiles_credentialId').on(table.credentialId),
-  ],
-)
-
-// 「库 ↔ 凭证」唯一访问表：一行 = 该库能用这把凭证；autoMaterialize = 该库任务是否自动带上。
-// 库内凭证的负责库始终有一行且不可删；其他行是共享库。个人凭证没有任何行。
-export const credentialRepos = pgTable(
-  'credentialRepos',
-  {
-    id: id(),
-    credentialId: integer('credentialId').notNull(),
-    repoId: integer('repoId').notNull(),
-    autoMaterialize: boolean('autoMaterialize').notNull().default(false),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    uniqueIndex('idx_credentialRepos_credential_repo').on(table.credentialId, table.repoId),
-    index('idx_credentialRepos_repoId').on(table.repoId),
-    index('idx_credentialRepos_credentialId').on(table.credentialId),
   ],
 )
 
@@ -737,6 +723,9 @@ export const auditEvents = pgTable(
       table.id,
     ),
     index('idx_auditEvents_action_createdAt_id').on(table.action, table.createdAt, table.id),
+    index('idx_auditEvents_credentialTask_createdAt_id')
+      .on(table.actorTaskId, table.createdAt, table.id)
+      .where(sql`${table.action} = 'daemon/credential/materialize'`),
     index('idx_auditEvents_requestId').on(table.requestId),
     uniqueIndex('idx_auditEvents_providerMaterialize_dedupe')
       .on(table.actorAgentId, table.targetType, table.targetId)

@@ -2,7 +2,8 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { assertAttachmentRefMatches } from './attachment-resolve.js'
-import { objectNotFound, parse, type Register } from './business-shared.js'
+import { recordAuditStandalone, requireAuditActor } from './audit.js'
+import { numberArray, objectNotFound, parse, type Register } from './business-shared.js'
 import { agents, attachments, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
@@ -25,6 +26,7 @@ import {
   assertAllowedTaskAgentIds,
   recordDirectMention,
 } from './task-collaboration.js'
+import { resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { cardMaxTokens, humanMentionGateEnabled } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
@@ -136,6 +138,46 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', `卡正文不能超过 ${maxTokens} tokens`)
   }
   const mentions = isPlainReaction ? extractMentions('') : extractMentions(input.content)
+  // A11：评论 mention 的授权校验放在写事务之前；失败用独立事务写 failure 审计，
+  // 避免审计跟随后续评论事务回滚。
+  if (author.type === 'user' && mentions.credentialIds.length > 0) {
+    const [currentTask] = await ctx.deps.db.orm
+      .select({ credentialIds: tasks.credentialIds })
+      .from(tasks)
+      .where(eq(tasks.id, input.taskId))
+      .limit(1)
+    const existing = new Set(numberArray(currentTask?.credentialIds ?? []))
+    const incoming = mentions.credentialIds.filter((id) => !existing.has(id))
+    if (incoming.length > 0) {
+      if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+      try {
+        await ctx.deps.db.orm.transaction((tx) =>
+          resolveAuthorizableCredentialIds(tx, {
+            taskId: input.taskId,
+            ids: incoming,
+            actor,
+          }),
+        )
+      } catch (error) {
+        if (error instanceof RpcError) {
+          const auditActor = await requireAuditActor(ctx)
+          await recordAuditStandalone(ctx.deps.db.orm, {
+            action: 'task/authorizeCredential',
+            targetType: 'credential',
+            targetId: incoming[0]!,
+            targetName: null,
+            actor: auditActor,
+            outcome: 'failure',
+            errorCode: error.code,
+            errorMessage: error.message.slice(0, 200),
+            sourceIp: ctx.sourceIp ?? null,
+            requestId: ctx.requestId,
+          })
+        }
+        throw error
+      }
+    }
+  }
   const requestedTaskIds = [
     ...new Set([
       input.taskId,

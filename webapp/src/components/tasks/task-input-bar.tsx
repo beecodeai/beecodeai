@@ -342,8 +342,12 @@ export function TaskInputBar({
       )
       setDraft(taskId, input, originalAttachments)
     }
-    // 临时凭证会改任务的 credentialIds；刷新任务行让「任务凭证」定义卡反映最新集合。
-    if (createdCredentials.length > 0) void useTaskStore.getState().loadTask(taskId)
+    // 临时凭证会改任务的 credentialIds；刷新任务行让「任务凭证」卡反映最新集合，
+    // 同时刷新凭证列表（taskCount / 可见性变化）。
+    if (createdCredentials.length > 0) {
+      void useTaskStore.getState().loadTask(taskId)
+      void useCredentialStore.getState().refreshCredentials()
+    }
     setIsSendingTemporaryCredentials(false)
   }, [
     taskId,

@@ -19,7 +19,6 @@ function repo(id: number, name: string, pinnedAt: number | null = null): RepoCon
     workdirCacheJson: null,
     initSource: 'repo_file',
     workdirCacheSource: 'repo_file',
-    credentialIds: [],
     canManage: false,
     canGovern: false,
     pinnedAt,

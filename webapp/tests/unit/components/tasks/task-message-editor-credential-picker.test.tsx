@@ -46,51 +46,60 @@ vi.mock('@/services/agent-client.js', () => ({
 function credential(patch: {
   id: number
   name: string
-  scope: 'personal' | 'repo'
+  scope: 'personal' | 'team' | 'task'
+  teamId?: number | null
+  teamName?: string | null
   ownerUserId?: number | null
-  ownerRepoId?: number | null
-  ownerRepoName?: string | null
   frozen?: boolean
+  deleted?: boolean
 }): CredentialSummary {
   return {
     description: '',
     instructions: '',
     envConfigured: false,
-    repoId: null,
-    ownerRepoId: null,
-    ownerRepoName: null,
+    scope: 'personal',
+    teamId: null,
+    teamName: null,
     ownerUserId: null,
     ownerName: null,
     taskId: null,
     taskTitle: null,
     autoMaterialize: false,
+    taskCount: 0,
     canManage: false,
+    canReveal: true,
     canDelete: false,
     frozen: false,
+    deleted: false,
     files: [],
     createdAt: 0,
     updatedAt: 0,
     ...patch,
-  } as CredentialSummary
+  }
 }
 
-const MINE: CredentialSummary[] = [
+const VISIBLE: CredentialSummary[] = [
   credential({ id: 12, name: 'Alpha 个人', scope: 'personal', ownerUserId: 1 }),
   credential({ id: 11, name: 'Zeta 个人', scope: 'personal', ownerUserId: 1 }),
   credential({ id: 13, name: '别人的个人', scope: 'personal', ownerUserId: 2 }),
-]
-
-const REPO: CredentialSummary[] = [
-  credential({ id: 21, name: 'B 凭证', scope: 'repo', ownerRepoId: 2, ownerRepoName: 'beta' }),
-  credential({ id: 22, name: 'A 凭证', scope: 'repo', ownerRepoId: 2, ownerRepoName: 'beta' }),
-  credential({ id: 23, name: 'C 凭证', scope: 'repo', ownerRepoId: 3, ownerRepoName: 'alpha' }),
+  credential({ id: 21, name: 'B 凭证', scope: 'team', teamId: 2, teamName: 'beta' }),
+  credential({ id: 22, name: 'A 凭证', scope: 'team', teamId: 2, teamName: 'beta' }),
+  credential({ id: 23, name: 'C 凭证', scope: 'team', teamId: 3, teamName: 'alpha' }),
   credential({
     id: 24,
     name: '冻结的',
-    scope: 'repo',
-    ownerRepoId: 2,
-    ownerRepoName: 'beta',
+    scope: 'team',
+    teamId: 2,
+    teamName: 'beta',
     frozen: true,
+  }),
+  credential({
+    id: 25,
+    name: '已删除的',
+    scope: 'team',
+    teamId: 2,
+    teamName: 'beta',
+    deleted: true,
   }),
 ]
 
@@ -113,14 +122,12 @@ describe('TaskMessageEditor credential picker candidates', () => {
   beforeEach(() => {
     mocks.pickerProps = null
     mocks.list.mockReset()
-    mocks.list.mockImplementation((params?: { repoId?: number }) =>
-      Promise.resolve(params?.repoId === undefined ? MINE : REPO),
-    )
+    mocks.list.mockResolvedValue(VISIBLE)
     // 每个用例从空 store 开始，避免用例间共享缓存。
     useCredentialStore.getState().reset()
   })
 
-  it('代码库凭证在前（按库名→凭证名），个人在后（按名称）', async () => {
+  it('团队凭证在前（按团队名→凭证名），个人在后（按名称）', async () => {
     render(<Harness repoId={2} />)
     await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
 
@@ -131,19 +138,21 @@ describe('TaskMessageEditor credential picker candidates', () => {
       'Alpha 个人',
       'Zeta 个人',
     ])
-    expect(mocks.list).toHaveBeenCalledWith({ repoId: 2 })
+    // 候选与代码库无关：只拉一次全局 credential/list。
+    expect(mocks.list).toHaveBeenCalledTimes(1)
     expect(mocks.list).toHaveBeenCalledWith()
   })
 
-  it('排除别人的个人凭证与冻结的库凭证', async () => {
+  it('排除别人的个人凭证、冻结与已删除凭证', async () => {
     render(<Harness repoId={2} />)
     await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
     const labels = mocks.pickerProps?.items?.map((item) => item.label) ?? []
     expect(labels).not.toContain('别人的个人')
     expect(labels).not.toContain('冻结的')
+    expect(labels).not.toContain('已删除的')
   })
 
-  it('每行带归属标签：库凭证用库名，个人用「个人」', async () => {
+  it('每行带归属标签：团队凭证用团队名，个人用「个人」', async () => {
     render(<Harness repoId={2} />)
     await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
     expect(mocks.pickerProps?.items?.map((item) => item.tag)).toEqual([
@@ -168,10 +177,15 @@ describe('TaskMessageEditor credential picker candidates', () => {
     expect(mocks.pickerProps?.secondaryTab).toBeUndefined()
   })
 
-  it('没有 repoId 时只取个人凭证', async () => {
+  it('没有 repoId 时同样列出全部可见团队凭证（候选与代码库无关）', async () => {
     render(<Harness />)
-    await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(2))
-    expect(mocks.pickerProps?.items?.map((item) => item.label)).toEqual(['Alpha 个人', 'Zeta 个人'])
-    expect(mocks.pickerProps?.items?.map((item) => item.tag)).toEqual(['个人', '个人'])
+    await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
+    expect(mocks.pickerProps?.items?.map((item) => item.label)).toEqual([
+      'C 凭证',
+      'A 凭证',
+      'B 凭证',
+      'Alpha 个人',
+      'Zeta 个人',
+    ])
   })
 })

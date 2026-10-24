@@ -16,7 +16,6 @@ export interface EventDeliveryContext {
   creatorUserId?: number | null
   credentials: ReadonlyMap<number, string>
   referencedRepos: ReadonlyMap<number, string>
-  repoCredentials?: ReadonlyMap<number, readonly number[]>
 }
 
 export function formatMentionedDeliveryContext(
@@ -26,11 +25,6 @@ export function formatMentionedDeliveryContext(
   if (!context) return ''
   const credentialIds = new Set(extractMentionedCredentialIds(content))
   const repoIds = extractMentionedRepoIds(content)
-  for (const repoId of repoIds) {
-    for (const credentialId of context.repoCredentials?.get(repoId) ?? []) {
-      credentialIds.add(credentialId)
-    }
-  }
   return [
     ...[...credentialIds]
       .map((credentialId) => context.credentials.get(credentialId))
@@ -60,7 +54,7 @@ function cdata(value: string): string {
 
 export interface CredentialCatalogMeta {
   credentialId: number
-  scope: 'repo' | 'personal' | 'task'
+  scope: 'team' | 'personal' | 'task'
   source: 'auto' | 'declared' | 'personal' | 'task-scoped'
   name: string
   description: string

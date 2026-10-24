@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { AUDITED_METHODS } from '../../src/audit.js'
-import { agents, computers, credentialRepos, credentials, users } from '../../src/db/schema.js'
+import { agents, computers, users } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -12,13 +12,7 @@ import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-const S4_METHODS = [
-  'repo/create',
-  'repo/update',
-  'repo/delete',
-  'repo/removeCredentialShare',
-  'repo/setCredentialAutoMaterialize',
-] as const
+const S4_METHODS = ['repo/create', 'repo/update', 'repo/delete'] as const
 
 const TEAM_AUDITED_METHODS = [
   'team/create',
@@ -146,8 +140,6 @@ describe.sequential('audit repo governance end-to-end', () => {
       expect(AUDITED_METHODS.get(method)?.targetType, method).toBe('repo')
       expect(AUDITED_METHODS.get(method)?.failureAudited, method).toBe(true)
     }
-    for (const method of ['repo/removeCredentialShare', 'repo/setCredentialAutoMaterialize'])
-      expect(AUDITED_METHODS.get(method)?.targetIdParam, method).toBe('repoId')
     for (const method of TEAM_AUDITED_METHODS) {
       expect(AUDITED_METHODS.get(method)?.targetType, method).toBe('team')
       expect(AUDITED_METHODS.get(method)?.failureAudited, method).toBe(true)
@@ -277,59 +269,6 @@ describe.sequential('audit repo governance end-to-end', () => {
     expect(again.status).toBe(200)
     expect(again.body.removed).toBe(false)
     expect(await successRows('team/removeAgent')).toHaveLength(1)
-  })
-
-  it('audits credential share removal and autoMaterialize changes', async () => {
-    const ownerRepoId = await createRepo('cred-owner')
-    const shareRepoId = await createRepo('cred-share')
-    const [credential] = await target.database.orm
-      .insert(credentials)
-      .values({ name: 'shared-cred', repoId: ownerRepoId, createdAt: 1, updatedAt: 1 })
-      .returning({ id: credentials.id })
-    const credentialId = credential?.id ?? 0
-    await target.database.orm.insert(credentialRepos).values({
-      credentialId,
-      repoId: shareRepoId,
-      autoMaterialize: false,
-      createdAt: 1,
-      updatedAt: 1,
-    })
-    await target.query('DELETE FROM "auditEvents"')
-
-    const enabled = await rpc('repo/setCredentialAutoMaterialize', {
-      repoId: shareRepoId,
-      credentialId,
-      enabled: true,
-    })
-    expect(enabled.status).toBe(200)
-    let rows = await successRows('repo/setCredentialAutoMaterialize')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.before).toEqual({ credentialId, autoMaterialize: false })
-    expect(rows[0]?.after).toEqual({ credentialId, autoMaterialize: true })
-
-    const same = await rpc('repo/setCredentialAutoMaterialize', {
-      repoId: shareRepoId,
-      credentialId,
-      enabled: true,
-    })
-    expect(same.status).toBe(200)
-    expect(await successRows('repo/setCredentialAutoMaterialize')).toHaveLength(1)
-
-    const removed = await rpc('repo/removeCredentialShare', {
-      repoId: shareRepoId,
-      credentialId,
-    })
-    expect(removed.status).toBe(200)
-    rows = await successRows('repo/removeCredentialShare')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.before).toEqual({ credentialId })
-
-    const again = await rpc('repo/removeCredentialShare', {
-      repoId: shareRepoId,
-      credentialId,
-    })
-    expect(again.status).toBe(200)
-    expect(await successRows('repo/removeCredentialShare')).toHaveLength(1)
   })
 
   it('rejects embedded git credentials without leaking them into audit', async () => {

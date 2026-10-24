@@ -17,9 +17,7 @@ interface RepoBase {
   subdirectory: string | null
   localPath: string | null
   allowInitScript: boolean
-  /** 该代码库的、任务启动时自动带上的凭证 ID（由归属 + 开关反投影） */
-  credentialIds: number[]
-  /** 成员级能力：凭证/记忆等日常协作 */
+  /** 成员级能力：记忆等日常协作 */
   canManage: boolean
   /** 团队 owner/超管：改配置/删除/改归属 */
   canGovern: boolean

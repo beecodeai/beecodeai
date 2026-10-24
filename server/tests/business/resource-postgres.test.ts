@@ -90,20 +90,16 @@ describe('resource routes on PostgreSQL', () => {
     expect(repo).toMatchObject({
       allowInitScript: true,
       workdirCacheJson: '{"version":1,"entries":[]}',
-      credentialIds: [],
     })
     const credential = await rpc('credential/create', {
       name: 'Resource credential',
-      repoId: repo.id,
+      scope: 'team',
+      teamId: team.id,
       files: [{ name: 'token.txt', content: 'abc', contentEncoding: 'utf8' }],
     })
-    expect(credential).toMatchObject({ repoId: repo.id, autoMaterialize: false })
-    await rpc('repo/setCredentialAutoMaterialize', {
-      repoId: repo.id,
-      credentialId: credential.id,
-      enabled: true,
-    })
-    expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([credential.id])
+    expect(credential).toMatchObject({ teamId: team.id, autoMaterialize: false })
+    await rpc('credential/update', { id: credential.id, autoMaterialize: true })
+    expect((await rpc('credential/get', { id: credential.id })).autoMaterialize).toBe(true)
 
     const agent = await rpc('agent/create', {
       name: 'Resource agent',

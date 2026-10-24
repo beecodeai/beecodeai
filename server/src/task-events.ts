@@ -10,11 +10,12 @@ import {
   type RepoReadActor,
   resolveReferencedRepoIds,
 } from './repo-visibility.js'
+import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { recordMemoryRecallIds } from './services/memory-recall.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
-import { mergeCredentialIds, resolveTaskCredentialIds } from './task-credentials.js'
+import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { readWorkflowAction } from './workflow-labels.js'
 
 export type Author =
@@ -372,12 +373,14 @@ export async function recordTaskEvent(
       now: at,
     })
     // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
-    if (input.author.type === 'user') {
-      const resolvedCredentialIds = await resolveTaskCredentialIds(
-        tx,
-        input.taskId,
-        mentions.credentialIds,
-      )
+    if (input.author.type === 'user' && mentions.credentialIds.length > 0) {
+      if (!input.referencedRepoActor)
+        throw new RpcError('PermissionDenied', '无法解析评论发起人身份')
+      const resolvedCredentialIds = await resolveAuthorizableCredentialIds(tx, {
+        taskId: input.taskId,
+        ids: mentions.credentialIds,
+        actor: input.referencedRepoActor,
+      })
       updates.credentialIds = mergeCredentialIds(task.credentialIds, resolvedCredentialIds)
     }
     // 写入门只校验"本次新增"的 id：存量 ref（含已软删的）跳过，安全性由读取侧过滤保证；

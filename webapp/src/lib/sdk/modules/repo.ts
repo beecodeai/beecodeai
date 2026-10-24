@@ -1,5 +1,7 @@
 /**
- * Repo 模块 — Repo 资源 CRUD、全局置顶与凭证共享
+ * Repo 模块 — Repo 资源 CRUD 与全局置顶
+ *
+ * 凭证不归属代码库：任务授权走 task/authorizeCredential，凭证管理走 credential/*。
  *
  * POST /api/repo/{action}
  */
@@ -47,20 +49,5 @@ export class RepoModule {
     pinnedAt: number | null
   }> {
     return this.#http.post('repo/setPinned', { ...params })
-  }
-
-  setCredentialAutoMaterialize(params: {
-    repoId: number
-    credentialId: number
-    enabled: boolean
-  }): Promise<{ repoId: number; credentialId: number; enabled: boolean }> {
-    return this.#http.post('repo/setCredentialAutoMaterialize', { ...params })
-  }
-
-  removeCredentialShare(params: {
-    repoId: number
-    credentialId: number
-  }): Promise<{ repoId: number; credentialId: number; removed: boolean }> {
-    return this.#http.post('repo/removeCredentialShare', { ...params })
   }
 }

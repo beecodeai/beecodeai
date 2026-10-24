@@ -112,6 +112,7 @@ export interface SessionManagerOptions {
   onPrepareFailed?(request: EnsureSessionRequest, error: unknown): void
   readUnread?(sessionId: number): Promise<SessionUnread>
   credentialUse?(sessionId: number, credentialId: number): Promise<CredentialUseResult>
+  credentialCleanup?(taskId: number, credentialId: number): Promise<number>
   repoUse?(sessionId: number, params: RepoUseParams): Promise<RepoUseResult>
   onSessionClosing?(sessionId: number): void
   resolveMessageStorePath?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
@@ -146,6 +147,7 @@ export class SessionManager {
   private readonly onPrepareFailed?: SessionManagerOptions['onPrepareFailed']
   private readonly readUnreadImpl?: SessionManagerOptions['readUnread']
   private readonly credentialUseImpl?: SessionManagerOptions['credentialUse']
+  private readonly credentialCleanupImpl?: SessionManagerOptions['credentialCleanup']
   private readonly repoUseImpl?: SessionManagerOptions['repoUse']
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
   private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
@@ -166,6 +168,7 @@ export class SessionManager {
     this.onPrepareFailed = options.onPrepareFailed
     this.readUnreadImpl = options.readUnread
     this.credentialUseImpl = options.credentialUse
+    this.credentialCleanupImpl = options.credentialCleanup
     this.repoUseImpl = options.repoUse
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
     this.resolveMessageStorePath = options.resolveMessageStorePath
@@ -695,6 +698,12 @@ export class SessionManager {
     if (!this.readUnreadImpl)
       throw new RpcError('Unavailable', 'Session unread read is unavailable')
     return await this.readUnreadImpl(sessionId)
+  }
+
+  async credentialCleanup(taskId: number, credentialId: number): Promise<number> {
+    if (!this.credentialCleanupImpl)
+      throw new RpcError('SessionUnavailable', 'Session credential cleanup is unavailable')
+    return this.credentialCleanupImpl(taskId, credentialId)
   }
 
   async credentialUse(sessionId: number, credentialId: number): Promise<CredentialUseResult> {

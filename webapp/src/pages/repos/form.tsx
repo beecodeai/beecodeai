@@ -5,17 +5,7 @@
  * 创建成功后会 replace 到新代码库的编辑页（同一组件），不跳列表；
  * 编辑保存后留在本页并重灌表单清除 dirty。
  */
-import {
-  ChevronRight,
-  FolderOpen,
-  GitBranch,
-  Key,
-  Loader2,
-  Lock,
-  Pin,
-  Save,
-  Trash2,
-} from 'lucide-react'
+import { ChevronRight, FolderOpen, GitBranch, Loader2, Lock, Pin, Save, Trash2 } from 'lucide-react'
 import { type ElementType, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -49,7 +39,6 @@ import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoSetupField } from './repo-setup-fields'
-import { useRepoOwnedCredentials } from './use-repo-credentials'
 
 function validateLocalPathFormat(value: string): string | null {
   return value.trim() ? null : '请输入本地路径'
@@ -108,9 +97,6 @@ export function RepoForm() {
   const hydratedRepoId = useRef<number | null>(null)
 
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
-
-  // 该代码库的凭证：归属本 Repo 的凭证 + 「任务启动时自动带上」开关（仅编辑态有 repo）
-  const ownedCredentials = useRepoOwnedCredentials(repo?.id)
 
   const loadRepo = useCallback(async () => {
     if (!id) {
@@ -951,25 +937,10 @@ export function RepoForm() {
                 value={repo.teamName ?? '—'}
                 onClick={() => navigate(`/teams/${repo.teamId}`)}
               />
-              <CardDivider />
-              <EntryRow
-                icon={Key}
-                label="凭证"
-                value={
-                  ownedCredentials.loading
-                    ? '加载中…'
-                    : ownedCredentials.owned.length +
-                      ' 个可用凭证' +
-                      (ownedCredentials.autoCount > 0
-                        ? ` · ${ownedCredentials.autoCount} 个自动授权（新任务）`
-                        : '')
-                }
-                onClick={() => navigate(`/repos/${repo.id}/credentials`)}
-              />
             </FormCard>
-            {ownedCredentials.error && (
-              <p className="px-4 pt-2 text-xs text-destructive">{ownedCredentials.error}</p>
-            )}
+            <p className="px-4 pt-2 text-xs text-muted-foreground">
+              凭证在「我的 → 凭证」管理，任务授权在任务详情操作。
+            </p>
 
             <SectionLabel>危险操作</SectionLabel>
             <div className="px-4 pb-6">

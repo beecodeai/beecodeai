@@ -32,7 +32,6 @@ import { PersonalSettings } from './pages/personal-settings'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
-import { RepoCredentialList } from './pages/repos/credentials/list'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
 import { SearchManagementPage } from './pages/search-management'
@@ -74,7 +73,6 @@ export function ProductRoutes() {
         <Route path="/repos" element={<ReposList />} />
         <Route path="/repos/create" element={<RepoCreate />} />
         <Route path="/repos/:id" element={<RepoDetail />} />
-        <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
         <Route path="/models" element={<Models />} />
         <Route path="/models/create" element={<ProviderCreate />} />
         <Route path="/models/:id/edit" element={<ProviderEdit />} />

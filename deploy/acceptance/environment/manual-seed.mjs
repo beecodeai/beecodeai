@@ -201,7 +201,8 @@ export async function seedManualAcceptance({
   }
   const credential = await client.createCredential({
     name: '验收演示凭证',
-    repoId: repo.id,
+    scope: 'team',
+    teamId: team.id,
     description: '本地验收用占位凭证，不含真实密钥',
     envText: 'DEMO_ACCEPTANCE_KEY=placeholder',
   })

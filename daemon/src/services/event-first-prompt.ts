@@ -63,7 +63,6 @@ export interface FirstPromptContext {
   /** 目标 C：本会话可用凭证（catalog 顺序）；渲染为单个 <credentials> 块。 */
   credentialIds?: number[]
   taskCredentialIds?: number[]
-  repoCredentialIds?: number[]
   referencedRepoIds?: number[]
 }
 
@@ -224,9 +223,7 @@ export function buildFirstPrompt(
       .map((credentialId) => ctx.deliveryContext?.credentials.get(credentialId))
       .filter((node): node is string => Boolean(node))
       .join('\n')
-  const credentials = formatCredentials(
-    ctx.credentialIds ?? [...(ctx.taskCredentialIds ?? []), ...(ctx.repoCredentialIds ?? [])],
-  )
+  const credentials = formatCredentials(ctx.credentialIds ?? ctx.taskCredentialIds ?? [])
   const referencedRepos = (ctx.referencedRepoIds ?? [])
     .map((repoId) => ctx.deliveryContext?.referencedRepos.get(repoId))
     .filter((node): node is string => Boolean(node))

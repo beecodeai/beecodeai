@@ -32,6 +32,7 @@ const messagesStreamSchema = z.object({
 })
 const localOperationSchema = z.object({ sessionId: id })
 const credentialUseSchema = z.object({ sessionId: id, credentialId: id })
+const credentialCleanupSchema = z.object({ taskId: id, credentialId: id })
 const repoUseSchema = z.object({
   sessionId: id,
   repoId: id,
@@ -67,6 +68,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   runtimeInfo: RpcHandler
   readUnread: RpcHandler
   credentialUse: RpcHandler
+  credentialCleanup: RpcHandler
   repoUse: RpcHandler
 } {
   return {
@@ -135,6 +137,10 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
       return SessionCredentialUseResponseSchema.parse(
         await manager.credentialUse(params.sessionId, params.credentialId),
       )
+    },
+    credentialCleanup: async (_ctx, raw) => {
+      const params = parseInbound('daemon/session/credentialCleanup', credentialCleanupSchema, raw)
+      return { cleaned: await manager.credentialCleanup(params.taskId, params.credentialId) }
     },
     repoUse: async (_ctx, raw) => {
       const params = parseInbound('daemon/session/repoUse', repoUseSchema, raw)

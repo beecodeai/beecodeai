@@ -64,6 +64,7 @@ const READ_ONLY_ALLOWED_METHODS = [
   'computer/skillRead',
   'credential/list',
   'credential/get',
+  'credential/usage',
   'usage/generate',
   'usage/ccusageStatus',
   'codebuddy/authStatus',

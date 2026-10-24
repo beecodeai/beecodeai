@@ -228,7 +228,8 @@ describe('S4 task & session control', () => {
   it('superadmin-owned Agent does not inherit superadmin: Agent gate 403', async () => {
     const created = await rpc(tokenA, 'credential/create', {
       name: 'Deploy S',
-      repoId: 1,
+      scope: 'team',
+      teamId: 1,
       envText: 'A=B',
     })
     expect(created.response.status).toBe(200)
@@ -241,7 +242,8 @@ describe('S4 task & session control', () => {
   it('credential management: ordinary Agent 403, human member 200, superadmin 200', async () => {
     const created = await rpc(tokenA, 'credential/create', {
       name: 'Deploy',
-      repoId: 1,
+      scope: 'team',
+      teamId: 1,
       envText: 'A=B',
     })
     expect(created.response.status).toBe(200)

@@ -1,19 +1,22 @@
 /**
- * Credential 模块 — Credential 资源 CRUD 与归属/共享
+ * Credential 模块 — 凭证资源 CRUD、归属、任务授权记录与使用记录
  *
  * POST /api/credential/{action}
  *
  * 安全契约：
- * - list / create / update / get / save 都只返回元数据（不含 envText 与文件 content）
+ * - list / create / update / get 都只返回元数据（不含 envText 与文件 content）
  * - reveal 是唯一明文入口，返回 envText 与文件 content（编辑页主动查看时调用）
  * - 写接口 files 只传 name/content/contentEncoding，不传 id/sizeBytes
  * - 编辑时用 upsertFiles（有 id 改、无 id 按规范化名 upsert）+ removeFiles（按 id）做增量
  * - 编辑时 envText：省略=不改、null=清空、非空=覆盖、''=报错
+ * - 归属（personal/team/task）创建后不可改；自动带上只属于团队凭证
  */
 
 import type { HttpClient } from '../http-transport.js'
 
-export type CredentialScope = 'personal' | 'repo' | 'task'
+export type CredentialScope = 'personal' | 'team' | 'task'
+
+export type CredentialUsageOutcome = 'success' | 'failure'
 
 export interface CredentialFileMeta {
   id: number
@@ -39,43 +42,50 @@ export interface CredentialReveal {
   updatedAt: number
 }
 
-export interface CredentialAccessRow {
-  repoId: number
-  repoName: string | null
-  autoMaterialize: boolean
-  isResponsible: boolean
-}
-
+/** credential/list、get、create、update 共用的元数据形状（不含秘密）。 */
 export interface CredentialSummary {
   id: number
   name: string
   description: string
   instructions: string
   envConfigured: boolean
-  repoId: number | null
-  ownerRepoId: number | null
-  ownerRepoName: string | null
+  scope: CredentialScope
+  teamId: number | null
+  teamName: string | null
   ownerUserId: number | null
   ownerName: string | null
-  scope: CredentialScope
   taskId: number | null
   taskTitle: string | null
   autoMaterialize: boolean
+  /** 所有 open 任务中引用该凭证的任务数（与 credential/usage 同口径）。 */
+  taskCount: number
   canManage: boolean
+  canReveal: boolean
   canDelete: boolean
+  /** 归属个人 owner 停用 / 团队已删；冻结凭证不可用。 */
   frozen: boolean
+  deleted: boolean
   files: CredentialFileMeta[]
   createdAt: number
   updatedAt: number
 }
 
-export interface CredentialDetail extends CredentialSummary {
-  access: CredentialAccessRow[]
-}
+export type CredentialDetail = CredentialSummary
 
-/** list({ repoId }) 的库维度结果：额外含 shared（是否从其它代码库共享进来）。 */
-export interface RepoCredentialSummary extends CredentialSummary {
-  shared: boolean
+export interface CredentialUsageItem {
+  id: number
+  createdAt: number
+  credentialId: number
+  credentialName: string | null
+  taskId: number | null
+  taskTitle: string | null
+  agentId: number | null
+  agentName: string | null
+  computerId: number | null
+  computerName: string | null
+  outcome: CredentialUsageOutcome
+  errorCode: string | null
+  errorMessage: string | null
 }
 
 export interface CredentialFileWrite {
@@ -92,26 +102,33 @@ export interface CredentialFileUpsert {
   contentEncoding?: 'utf8' | 'base64'
 }
 
+/**
+ * 创建凭证。scope 必填且无默认值：
+ * - personal 只能人类调用，owner=本人；
+ * - team 必须传 teamId（需可读该团队）；
+ * - task 必须传 taskId（Agent 只能传当前任务）。
+ */
 export interface CreateCredentialParams {
-  name?: string
+  scope: CredentialScope
+  teamId?: number
+  taskId?: number
+  name: string
   description?: string
   instructions?: string
   envText?: string
-  repoId?: number
-  autoMaterialize?: boolean
   /** undefined=无文件，[]=空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
 }
 
+/** credential/update 是唯一编辑入口（合并原 save 的乐观锁与文件增量能力）。 */
 export interface UpdateCredentialParams {
   id: number
   name?: string
   description?: string
   instructions?: string
-  /** 省略=不改；null=清空；非空=覆盖；''=忽略 */
+  /** 省略=不改；null=清空；非空=覆盖；''=报错 */
   envText?: string | null
-  /** 仅允许与当前归属相同；变更请用 save */
-  repoId?: number | null
+  /** 仅团队凭证可切换；其他归属传 true 报 InvalidParams */
   autoMaterialize?: boolean
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
@@ -119,26 +136,6 @@ export interface UpdateCredentialParams {
   upsertFiles?: CredentialFileUpsert[]
   /** 按 id 删除文件 */
   removeFiles?: Array<{ id: number }>
-}
-
-/** 编辑页「保存」：patch 语义，只有 id 必填，省略=不改。 */
-export interface SaveCredentialParams {
-  id: number
-  name?: string
-  description?: string
-  instructions?: string
-  /** 省略=不改；null=清空；非空=覆盖；''=忽略 */
-  envText?: string | null
-  /** undefined=文件不变，[]=清空，非空=完整文件快照 */
-  files?: CredentialFileWrite[]
-  /** 增量：有 id 改、无 id 按规范化名 upsert */
-  upsertFiles?: CredentialFileUpsert[]
-  /** 按 id 删除文件 */
-  removeFiles?: Array<{ id: number }>
-  /** 省略=不改归属；null=个人；number=库内负责库 */
-  ownerRepoId?: number | null
-  /** 省略=不改共享；提供=最终共享集合（不含负责库） */
-  accessRepoIds?: number[]
   /** 省略=不做乐观校验；提供则冲突返回 ObjectModified(409) */
   expectedUpdatedAt?: number
 }
@@ -150,6 +147,14 @@ export interface TemporaryCredentialResult {
   createdAt: number
 }
 
+export interface CredentialUsageParams {
+  /** 与 taskId 必须且只能传一个 */
+  credentialId?: number
+  taskId?: number
+  /** 默认 20，最大 100 */
+  limit?: number
+}
+
 export class CredentialModule {
   readonly #http: HttpClient
 
@@ -157,14 +162,10 @@ export class CredentialModule {
     this.#http = http
   }
 
-  list(params: { repoId: number }): Promise<RepoCredentialSummary[]>
-  list(params?: { repoId?: number }): Promise<CredentialSummary[]>
-  list(params: { repoId?: number } = {}): Promise<CredentialSummary[] | RepoCredentialSummary[]> {
+  list(): Promise<CredentialSummary[]> {
     return this.#http
-      .post('credential/list', { ...params })
-      .then(
-        (response) => (response as { items: CredentialSummary[] | RepoCredentialSummary[] }).items,
-      )
+      .post('credential/list')
+      .then((response) => (response as { items: CredentialSummary[] }).items)
   }
 
   get(params: { id: number }): Promise<CredentialDetail> {
@@ -194,11 +195,16 @@ export class CredentialModule {
     return this.#http.post('credential/update', { ...params })
   }
 
-  save(params: SaveCredentialParams): Promise<CredentialDetail> {
-    return this.#http.post('credential/save', { ...params })
+  /** purgeDeleted 仅超管、仅针对已删除凭证；会同时从所有任务移除。 */
+  delete(params: { id: number; purgeDeleted?: boolean }): Promise<{
+    deleted: true
+    removedFromTasks?: number
+  }> {
+    return this.#http.post('credential/delete', { ...params })
   }
 
-  delete(params: { id: number }): Promise<{ deleted: true }> {
-    return this.#http.post('credential/delete', { ...params })
+  /** materialize 使用记录（成功 + 失败）；只读。 */
+  usage(params: CredentialUsageParams): Promise<{ items: CredentialUsageItem[] }> {
+    return this.#http.post('credential/usage', { ...params })
   }
 }
