@@ -59,7 +59,6 @@ const validContext = {
     allowInitScript: false,
     initSh: null,
     workdirCacheJson: '{"version":1,"entries":[]}',
-    credentialIds: [],
     createdAt: 1,
     updatedAt: 2,
   },
@@ -227,7 +226,6 @@ describe('SessionServerClient', () => {
         gitUrl: null,
         branch: null,
         localPath: null,
-        credentialIds: [],
         initSh: null,
       },
     }

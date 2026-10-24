@@ -185,6 +185,18 @@ export class DaemonClient {
   abandon(computerId: number, s: number, r: string, signal?: AbortSignal) {
     return this.call(computerId, 'session/abandon', { sessionId: s }, objectResponse, r, signal)
   }
+  credentialCleanup(computerId: number, taskId: number, credentialId: number, requestId: string) {
+    return this.call(
+      computerId,
+      'session/credentialCleanup',
+      { taskId, credentialId },
+      z.object({ cleaned: z.number().int().nonnegative() }),
+      requestId,
+      undefined,
+      2_000,
+    )
+  }
+
   skillList(computerId: number, requestId: string) {
     return this.call(computerId, 'skill/list', {}, skillListResponse, requestId)
   }

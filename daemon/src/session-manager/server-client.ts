@@ -248,7 +248,6 @@ export class SessionServerClient {
         repo.computerId === null &&
         repo.gitUrl === null &&
         repo.localPath === null &&
-        repo.credentialIds.length === 0 &&
         repo.initSh === null
       )
     }

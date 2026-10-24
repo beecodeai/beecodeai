@@ -288,7 +288,6 @@ interface MutableDeliveryContext {
   creatorUserId: number | null
   credentials: Map<number, string>
   referencedRepos: Map<number, string>
-  repoCredentials: Map<number, readonly number[]>
 }
 
 interface ActiveDeliveryContext {
@@ -499,7 +498,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           active.resolvedRepoMentions.add(repoId)
           continue
         }
-        active.context.repoCredentials.set(repoId, repo.credentialIds)
         if (repo.id !== context.repo.id)
           active.context.referencedRepos.set(repoId, formatReferencedRepoNode(repo))
         active.resolvedRepoMentions.add(repoId)
@@ -620,6 +618,17 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }
   }
 
+  const credentialCleanup = async (taskId: number, credentialId: number): Promise<number> => {
+    let cleaned = 0
+    for (const sessionId of options.registry.listActiveIds()) {
+      const entry = options.registry.get(sessionId)
+      if (entry?.taskId !== taskId) continue
+      await options.cleanupCredential?.(sessionId, credentialId)
+      cleaned += 1
+    }
+    return cleaned
+  }
+
   // 引用库按需物化：每次调用都物化（同源已克隆则直接复用），不做回收。
   // 权限由 CLI 先行的 repo/get 判定；这里只负责本机执行。
   const repoUse = async (sessionId: number, params: RepoUseParams): Promise<RepoUseResult> => {
@@ -699,9 +708,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 ]),
               ),
               referencedRepos: referencedRepoNodes,
-              repoCredentials: new Map(
-                context.referencedRepos.map((repo) => [repo.id, repo.credentialIds]),
-              ),
             }
             deliveryContexts.set(sessionId, {
               request,
@@ -800,6 +806,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onEventsAvailable: (request) => coordinator.wake(request),
     readUnread,
     credentialUse,
+    credentialCleanup,
     repoUse,
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)

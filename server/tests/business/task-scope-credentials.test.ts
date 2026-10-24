@@ -103,15 +103,13 @@ describe('task-scoped credentials', () => {
     const row = await target.one<{
       taskId: number
       ownerUserId: number | null
-      repoId: number | null
       name: string
       envText: string
-    }>('SELECT "taskId","ownerUserId","repoId","name","envText" FROM "credentials" WHERE "id"=$1', [
+    }>('SELECT "taskId","ownerUserId","name","envText" FROM "credentials" WHERE "id"=$1', [
       credentialId,
     ])
     expect(Number(row?.taskId)).toBe(taskId)
     expect(row?.ownerUserId).toBeNull()
-    expect(row?.repoId).toBeNull()
     expect(row?.name).toBe('证书.pem')
     // envText 为空（任务凭证不带 env），空值不加密
     expect(row?.envText).toBe('')
@@ -153,9 +151,6 @@ describe('task-scoped credentials', () => {
     // 只读：save/update 对普通成员与超管都拒绝
     expect(
       (await rpc('credential/update', { id: credentialId, name: 'x' }, tokenA)).body.code,
-    ).toBe('InvalidParams')
-    expect(
-      (await rpc('credential/save', { id: credentialId, name: 'x' }, superToken)).body.code,
     ).toBe('InvalidParams')
   })
 
@@ -251,6 +246,7 @@ describe('task-scoped credentials', () => {
     const created = await rpc(
       'credential/create',
       {
+        scope: 'personal',
         name: 'Persistent',
         files: [{ name: 'id_rsa', content: 'key-v1', contentEncoding: 'utf8' }],
       },
@@ -288,7 +284,7 @@ describe('task-scoped credentials', () => {
 
     // save 新增（无 id 按规范化名 upsert）
     await rpc(
-      'credential/save',
+      'credential/update',
       {
         id: credentialId,
         upsertFiles: [{ name: 'config.json', content: '{}', contentEncoding: 'utf8' }],
@@ -379,7 +375,7 @@ describe('task-scoped credentials', () => {
     expect(cross.body.code).toBe('InvalidParams')
 
     // 已删持久凭证 mention → 整条评论失败
-    const persistent = await rpc('credential/create', { name: 'Deleted' }, tokenA)
+    const persistent = await rpc('credential/create', { scope: 'personal', name: 'Deleted' }, tokenA)
     const persistentId = persistent.body.id as number
     await rpc('credential/delete', { id: persistentId }, tokenA)
     const deletedMention = await rpc(
@@ -413,7 +409,7 @@ describe('task-scoped credentials', () => {
     expect(createdRow?.credentialIds).toEqual([])
 
     // 描述引用凭证 → 不声明；human 评论 @ 才声明
-    const mentionTarget = await rpc('credential/create', { name: 'Descriptor target' }, tokenA)
+    const mentionTarget = await rpc('credential/create', { scope: 'personal', name: 'Descriptor target' }, tokenA)
     const mentionTargetId = mentionTarget.body.id as number
     const updated = await rpc(
       'task/update',

@@ -5,18 +5,6 @@ const audited: readonly AuditMethod[] = [
   { method: 'repo/update', targetType: 'repo', failureAudited: true },
   { method: 'repo/delete', targetType: 'repo', failureAudited: true },
   { method: 'task/setOwner', targetType: 'task', failureAudited: true },
-  {
-    method: 'repo/removeCredentialShare',
-    targetType: 'repo',
-    targetIdParam: 'repoId',
-    failureAudited: true,
-  },
-  {
-    method: 'repo/setCredentialAutoMaterialize',
-    targetType: 'repo',
-    targetIdParam: 'repoId',
-    failureAudited: true,
-  },
   { method: 'team/create', targetType: 'team', failureAudited: true },
   { method: 'team/update', targetType: 'team', failureAudited: true },
   { method: 'team/delete', targetType: 'team', failureAudited: true },

@@ -79,13 +79,12 @@ const repoSchema = z.object({
   allowInitScript: z.boolean(),
   initSh: z.string().nullable(),
   workdirCacheJson: z.string().nullable(),
-  credentialIds: uniqueIds,
   createdAt: timestamp,
   updatedAt: timestamp,
 })
 export const credentialCatalogEntrySchema = z.object({
   credentialId: id,
-  scope: z.enum(['repo', 'personal', 'task']),
+  scope: z.enum(['team', 'personal', 'task']),
   source: z.enum(['auto', 'declared', 'personal', 'task-scoped']),
   name: z.string().max(10_000),
   description: z.string().max(1_000_000),
