@@ -165,7 +165,7 @@ test('real-device journey captures Setup input before connection and proves heal
   const setupScreenshot = source.indexOf("capture('01-setup-health.png')", fill)
   const connect = source.indexOf("getByRole('button', { name: '连接', exact: true }).click()", fill)
   const businessVisible = source.indexOf("'Local runtime test computer'", connect)
-  const online = source.indexOf("'运行正常'", connect)
+  const online = source.indexOf('运行正常|资源紧张', connect)
   const webSocketOpen = source.indexOf('evidence.summary().wsOpened > 0', connect)
   assert.ok(
     fill > 0 &&
