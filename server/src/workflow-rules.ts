@@ -52,7 +52,7 @@ export function transition({
 
 /**
  * 动作 × 阶段：只描述按钮矩阵里的阶段门槛，不编码角色。
- * reviewer 的 accept / 带目标 reject 全阶段允许，由 applyWorkflow 的角色 gate 处理。
+ * reviewer 的 accept / 带目标 reject 由 applyWorkflow 按被审卡类型校验阶段（本矩阵不感知卡类型）。
  */
 export function isStageAllowed(action: WorkflowAction, stage: string): boolean {
   switch (action) {
