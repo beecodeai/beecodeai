@@ -32,7 +32,6 @@ const repoConfig = (overrides: Record<string, unknown>) => ({
   allowInitScript: false,
   initSource: 'repo_file',
   workdirCacheSource: 'repo_file',
-  credentialIds: [],
   canManage: true,
   pinnedAt: null,
   createdAt: 1,

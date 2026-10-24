@@ -4,7 +4,7 @@ import type { ServerOrm } from './db/database.js'
 import { agents, computers, sessions, taskEvents, tasks } from './db/schema.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
-import { ensureSystemTestRepo } from './system-test-repo.js'
+import { ensureSystemTeam } from './system-team.js'
 import { recordTaskEvent } from './task-events.js'
 import { openRelay } from './ws-relay.js'
 
@@ -97,7 +97,7 @@ async function hasSelfTestComment(db: ServerOrm, taskId: number, agentId: number
 }
 
 /**
- * self-test 任务保留（systemTest Repo 已对列表/搜索/详情隐藏），结束时置 closed，
+ * self-test 任务保留（system 团队对列表/搜索/详情隐藏），结束时置 closed，
  * 其 daemon root 交给定时清理按 TTL 回收；不再硬删隐藏记录。
  */
 async function closeSelfTestTask(db: ServerOrm, taskId: number): Promise<void> {
@@ -128,13 +128,14 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!computer?.computerToken) throw new RpcError('ComputerOffline', '电脑离线')
   const computerId = agent.computerId
-  const systemRepoId = await ensureSystemTestRepo(db)
+  const systemTeamId = await ensureSystemTeam(db)
   const at = Date.now()
   const ids = await db.transaction(async (tx) => {
     const [task] = await tx
       .insert(tasks)
       .values({
-        repoId: systemRepoId,
+        repoId: null,
+        teamId: systemTeamId,
         title: 'Managed Agent self-test',
         description: '',
         status: 'open',

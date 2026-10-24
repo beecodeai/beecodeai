@@ -1,52 +1,102 @@
-import { Key, Loader2, Plus, Search } from 'lucide-react'
+import { Key, Loader2, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { useCredentialStore } from '@/services/credential-store'
+import { useTeamStore } from '@/services/team-store'
 
 type Group = { key: string; title: string; items: CredentialSummary[] }
 
-function buildGroups(items: CredentialSummary[]): Group[] {
-  const personal: CredentialSummary[] = []
-  const tasks: CredentialSummary[] = []
-  const byRepo = new Map<number, CredentialSummary[]>()
-  for (const item of items) {
-    // task 凭证 ownerRepoId 也是 null，必须先判 scope，否则会被并进「我的（个人）」。
-    if (item.scope === 'task') {
-      tasks.push(item)
-      continue
-    }
-    if (item.ownerRepoId === null) {
-      personal.push(item)
-      continue
-    }
-    const list = byRepo.get(item.ownerRepoId) ?? []
-    list.push(item)
-    byRepo.set(item.ownerRepoId, list)
+function byName(a: CredentialSummary, b: CredentialSummary) {
+  return a.name.localeCompare(b.name) || a.id - b.id
+}
+
+function byTaskThenName(a: CredentialSummary, b: CredentialSummary) {
+  return (a.taskTitle ?? '').localeCompare(b.taskTitle ?? '') || byName(a, b)
+}
+
+function groupsOf(
+  items: CredentialSummary[],
+  currentUserId: number | undefined,
+  isSuperAdmin: boolean,
+  teamFilter: number,
+): Group[] {
+  const visible = isSuperAdmin ? items : items.filter((item) => !item.deleted)
+  if (teamFilter > 0) {
+    const teamItems = visible
+      .filter((item) => item.scope === 'team' && item.teamId === teamFilter)
+      .sort(byName)
+    if (teamItems.length === 0) return []
+    return [
+      {
+        key: 'team:' + String(teamFilter),
+        title: teamItems[0]?.teamName ?? '团队',
+        items: teamItems,
+      },
+    ]
   }
+
   const groups: Group[] = []
-  if (personal.length > 0) groups.push({ key: 'personal', title: '我的（个人）', items: personal })
-  if (tasks.length > 0) groups.push({ key: 'task', title: '临时凭证', items: tasks })
-  for (const [repoId, list] of [...byRepo.entries()].sort((a, b) => a[0] - b[0])) {
+  const personal = visible
+    .filter(
+      (item) =>
+        item.scope === 'personal' &&
+        (isSuperAdmin || currentUserId === undefined || item.ownerUserId === currentUserId),
+    )
+    .sort(byName)
+  if (personal.length > 0) {
     groups.push({
-      key: 'repo-' + String(repoId),
-      title: list[0]?.ownerRepoName ?? '代码库 #' + String(repoId),
-      items: list,
+      key: 'personal',
+      title: isSuperAdmin ? '个人' : '我的（个人）',
+      items: personal,
+    })
+  }
+
+  const task = visible.filter((item) => item.scope === 'task').sort(byTaskThenName)
+  if (task.length > 0) groups.push({ key: 'task', title: '临时凭证', items: task })
+
+  const teams = new Map<number, { name: string; items: CredentialSummary[] }>()
+  for (const item of visible) {
+    if (item.scope !== 'team' || item.teamId === null) continue
+    const group = teams.get(item.teamId) ?? { name: item.teamName ?? '团队', items: [] }
+    group.items.push(item)
+    teams.set(item.teamId, group)
+  }
+  for (const [teamId, group] of [...teams.entries()].sort((a, b) =>
+    a[1].name.localeCompare(b[1].name),
+  )) {
+    groups.push({
+      key: 'team:' + String(teamId),
+      title: group.name,
+      items: group.items.sort(byName),
     })
   }
   return groups
 }
 
+function subtitleOf(item: CredentialSummary): string | null {
+  if (item.scope === 'task') return item.taskTitle ?? '任务临时凭证'
+  return null
+}
+
 export function CredentialsList() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const teamFilter = Number(searchParams.get('team') ?? 0)
+  const runtime = useOptionalAppRuntime()
+  const isSuperAdmin = runtime?.user?.isSuperAdmin === true
+  const currentUserId = runtime?.user?.id
   const items = useCredentialStore((state) => state.credentials)
   const loading = useCredentialStore((state) => state.loading)
   const error = useCredentialStore((state) => state.error)
   const loaded = useCredentialStore((state) => state.loaded)
   const fetchCredentials = useCredentialStore((state) => state.fetchCredentials)
+  const teams = useTeamStore((state) => state.teams)
+  const fetchTeams = useTeamStore((state) => state.fetchTeams)
   const [query, setQuery] = useState('')
 
   useEffect(() => {
@@ -54,12 +104,32 @@ export function CredentialsList() {
     if (!loaded) void fetchCredentials()
   }, [loaded, fetchCredentials])
 
-  const groups = useMemo(() => {
+  useEffect(() => {
+    if (teams.length === 0) void fetchTeams()
+  }, [teams.length, fetchTeams])
+
+  const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase()
-    const filtered =
-      keyword === '' ? items : items.filter((item) => item.name.toLowerCase().includes(keyword))
-    return buildGroups(filtered)
+    if (keyword === '') return items
+    return items.filter((item) => item.name.toLowerCase().includes(keyword))
   }, [items, query])
+
+  const groups = useMemo(
+    () => groupsOf(filtered, currentUserId, isSuperAdmin, teamFilter),
+    [filtered, currentUserId, isSuperAdmin, teamFilter],
+  )
+
+  const filterTeamName =
+    teams.find((team) => team.id === teamFilter)?.name ??
+    items.find((item) => item.teamId === teamFilter)?.teamName ??
+    '团队'
+  const createHref =
+    teamFilter > 0 ? '/credentials/create?team=' + String(teamFilter) : '/credentials/create'
+  const emptyText = query.trim()
+    ? '没有匹配的凭证'
+    : teamFilter > 0
+      ? '该团队还没有凭证'
+      : '还没有凭证'
 
   return (
     <PageLayout>
@@ -72,13 +142,27 @@ export function CredentialsList() {
             size="icon"
             className="rounded-full"
             aria-label="创建凭证"
-            onClick={() => navigate('/credentials/create')}
+            onClick={() => navigate(createHref)}
           >
             <Plus size={20} />
           </Button>
         }
       />
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+        {teamFilter > 0 && (
+          <div className="flex items-center gap-2 px-4 pt-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[13px] text-primary">
+              筛选：{filterTeamName}
+              <button
+                type="button"
+                aria-label="清除团队筛选"
+                onClick={() => navigate('/credentials', { replace: true })}
+              >
+                <X size={13} />
+              </button>
+            </span>
+          </div>
+        )}
         <div className="px-4 pt-3">
           <div className="relative">
             <Search
@@ -101,7 +185,11 @@ export function CredentialsList() {
         ) : error ? (
           <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 px-6 text-muted-foreground">
             <p className="text-sm">{error}</p>
-            <Button variant="outline" size="sm" onClick={() => void fetchCredentials()}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void fetchCredentials({ force: true })}
+            >
               重试
             </Button>
           </div>
@@ -110,13 +198,9 @@ export function CredentialsList() {
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
               <Key size={32} />
             </div>
-            <p className="text-sm">{query.trim() ? '没有匹配的凭证' : '还没有凭证'}</p>
+            <p className="text-sm">{emptyText}</p>
             {!query.trim() && (
-              <Button
-                variant="primary"
-                size="default"
-                onClick={() => navigate('/credentials/create')}
-              >
+              <Button variant="primary" size="default" onClick={() => navigate(createHref)}>
                 新建凭证
               </Button>
             )}
@@ -128,33 +212,41 @@ export function CredentialsList() {
                 <div className="px-4 pb-1 pt-4 text-xs font-medium text-muted-foreground">
                   {group.title}
                 </div>
-                {group.items.map((credential) => (
-                  <button
-                    type="button"
-                    key={credential.id}
-                    onClick={() => navigate('/credentials/' + String(credential.id) + '/detail')}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
-                  >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
-                      <Key size={18} className="text-accent-foreground" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-scroll text-[17px] font-medium text-foreground">
-                        {credential.name}
+                {group.items.map((credential) => {
+                  const subtitle = subtitleOf(credential)
+                  return (
+                    <button
+                      type="button"
+                      key={credential.id}
+                      onClick={() => navigate('/credentials/' + String(credential.id) + '/detail')}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
+                        <Key size={18} className="text-accent-foreground" />
                       </div>
-                      {credential.scope === 'task' && credential.taskTitle && (
-                        <div className="truncate text-xs text-muted-foreground">
-                          {credential.taskTitle}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-scroll text-[17px] font-medium text-foreground">
+                          {credential.name}
                         </div>
-                      )}
-                    </div>
-                    {credential.frozen && (
-                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                        已冻结
-                      </span>
-                    )}
-                  </button>
-                ))}
+                        {subtitle && (
+                          <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {credential.frozen && (
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                            已冻结
+                          </span>
+                        )}
+                        {credential.deleted && (
+                          <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] text-destructive">
+                            已删除
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  )
+                })}
               </div>
             ))}
           </div>

@@ -85,6 +85,7 @@ export interface SessionCompositionOptions {
   materialize: Parameters<typeof createSessionPrepare>[0]['materialize']
   rollback: Parameters<typeof createSessionPrepare>[0]['rollback']
   cleanupCredential?: Parameters<typeof createSessionPrepare>[0]['cleanupCredential']
+  pruneCredentials?: Parameters<typeof createSessionPrepare>[0]['pruneCredentials']
   credentialRoot: string
   createWorker?: typeof createRuntimeWorkerSession
   prepareWorkdir?: (
@@ -137,21 +138,23 @@ export async function prepareExecutionWorkdir(
   const expectedRoot = taskWorkdir(context.task.id, context.agent.id)
   const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
   if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
-  if (context.repo.repoType !== 'git') return { path: preparedRoot }
-  if (!context.repo.gitUrl || !context.repo.branch)
+  const repo = context.repo
+  if (repo === null) return { path: preparedRoot }
+  if (repo.repoType !== 'git') return { path: preparedRoot }
+  if (!repo.gitUrl || !repo.branch)
     return {
       path: preparedRoot,
       warning: '代码库配置无效，当前工作目录可能是已有旧内容或空白目录。',
     }
-  const gitUrl = context.repo.gitUrl
-  const branch = context.repo.branch
+  const gitUrl = repo.gitUrl
+  const branch = repo.branch
   const prepared = await materializeResource(async () => {
     const errors = await prepareRepository(preparedRoot, {
-      id: context.repo.id,
+      id: repo.id,
       gitUrl,
       branch,
-      allowInitScript: context.repo.allowInitScript,
-      workdirCacheJson: context.repo.workdirCacheJson,
+      allowInitScript: repo.allowInitScript,
+      workdirCacheJson: repo.workdirCacheJson,
     })
     if (errors.length > 0) throw new ResourceMaterializationError('network', true)
   })
@@ -208,14 +211,14 @@ function formatRepoNode(repo: ReferencedRepo, path: string): string {
  * 引用库节点 = 纯格式化，启动时不做任何物化。
  * - git：只给元数据与按需取用命令（beecodeai repo use --id N），需要时由 Agent 取用；
  * - local_path：本机路径可直接读，给 path；
- * - empty/systemTest：没有代码来源，仅作背景；
+ * - 主库为 null（无库任务）时没有可跳过的节点；
  * - 主库跳过，避免重复节点。
  * 投影不做权限过滤（负责人 236858）；权限在 Agent 取用时的 repo/get 判定。
  */
 function formatReferencedRepoNodes(context: ExecutionContext): Map<number, string> {
   const nodes = new Map<number, string>()
   for (const repo of context.referencedRepos) {
-    if (repo.id === context.repo.id) continue
+    if (repo.id === context.repo?.id) continue
     nodes.set(repo.id, formatReferencedRepoNode(repo))
   }
   return nodes
@@ -226,11 +229,6 @@ function formatReferencedRepoNode(repo: ReferencedRepo): string {
     if (!repo.localPath) return formatReferencedRepoError(repo.id, '代码库配置无效')
     return formatRepoNode(repo, repo.localPath)
   }
-  if (repo.repoType === 'empty' || repo.repoType === 'systemTest')
-    return formatReferencedRepoContext({
-      repo: { id: repo.id, gitUrl: null, branch: null, description: repo.description },
-      instructions: '此代码库没有可物化的代码来源，仅作为任务背景参考。',
-    })
   if (repo.repoType !== 'git' || !repo.gitUrl || !repo.branch)
     return formatReferencedRepoError(repo.id, '代码库配置无效')
   return formatReferencedRepoContext({
@@ -248,7 +246,7 @@ function formatReferencedRepoNode(repo: ReferencedRepo): string {
  * - git：clone 到任务级 `tasks/<taskId>/referenced-repos/<repoId>`，复用同源 clone 与 repo 锁；
  *   只读引用，显式 allowInitScript:false、workdirCacheJson:null（不执行 init.sh / Workdir Cache）。
  * - local_path：仅本机绑定的库，直接返回本机路径。
- * - empty/systemTest：没有可物化来源。
+ * - 只有 git/local_path 两种来源；无库任务不调用这里。
  * 元数据来自 CLI 先行的 repo/get（权限门在 Server）；Daemon 只做本机执行、不判权。
  */
 export async function materializeRepoUse(
@@ -256,8 +254,6 @@ export async function materializeRepoUse(
   params: RepoUseParams,
   computerId: number | null,
 ): Promise<RepoUseResult> {
-  if (params.repoType === 'empty' || params.repoType === 'systemTest')
-    throw new RpcError('InvalidParams', '该代码库没有可物化的代码来源')
   if (params.repoType === 'local_path') {
     if (!params.localPath) throw new RpcError('InvalidParams', '代码库配置无效')
     if (computerId === null || params.computerId !== computerId)
@@ -288,7 +284,6 @@ interface MutableDeliveryContext {
   creatorUserId: number | null
   credentials: Map<number, string>
   referencedRepos: Map<number, string>
-  repoCredentials: Map<number, readonly number[]>
 }
 
 interface ActiveDeliveryContext {
@@ -499,8 +494,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           active.resolvedRepoMentions.add(repoId)
           continue
         }
-        active.context.repoCredentials.set(repoId, repo.credentialIds)
-        if (repo.id !== context.repo.id)
+        if (repo.id !== context.repo?.id)
           active.context.referencedRepos.set(repoId, formatReferencedRepoNode(repo))
         active.resolvedRepoMentions.add(repoId)
       }
@@ -620,6 +614,17 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }
   }
 
+  const credentialCleanup = async (taskId: number, credentialId: number): Promise<number> => {
+    let cleaned = 0
+    for (const sessionId of options.registry.listActiveIds()) {
+      const entry = options.registry.get(sessionId)
+      if (entry?.taskId !== taskId) continue
+      await options.cleanupCredential?.(sessionId, credentialId)
+      cleaned += 1
+    }
+    return cleaned
+  }
+
   // 引用库按需物化：每次调用都物化（同源已克隆则直接复用），不做回收。
   // 权限由 CLI 先行的 repo/get 判定；这里只负责本机执行。
   const repoUse = async (sessionId: number, params: RepoUseParams): Promise<RepoUseResult> => {
@@ -657,6 +662,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       materialize: options.materialize,
       rollback: options.rollback,
       cleanupCredential: options.cleanupCredential,
+      pruneCredentials: options.pruneCredentials,
       openRuntime: async (request, materialization, signal, runtimeSessionId) => {
         assertSessionCheckpointOwnership(options.db, {
           ...request,
@@ -699,9 +705,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 ]),
               ),
               referencedRepos: referencedRepoNodes,
-              repoCredentials: new Map(
-                context.referencedRepos.map((repo) => [repo.id, repo.credentialIds]),
-              ),
             }
             deliveryContexts.set(sessionId, {
               request,
@@ -728,15 +731,19 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 name: context.agent.name,
                 description: context.agent.description,
               },
-              repo: {
-                id: context.repo.id,
-                repoType: context.repo.repoType,
-                gitUrl: context.repo.gitUrl,
-                branch: context.repo.branch ?? '',
-                description: context.repo.description,
-                subdirectory: context.repo.subdirectory,
-                localPath: context.repo.localPath,
-              },
+              repo:
+                context.repo === null
+                  ? null
+                  : {
+                      id: context.repo.id,
+                      repoType: context.repo.repoType,
+                      gitUrl: context.repo.gitUrl,
+                      branch: context.repo.branch ?? '',
+                      description: context.repo.description,
+                      subdirectory: context.repo.subdirectory,
+                      localPath: context.repo.localPath,
+                    },
+              teamName: context.task.teamName,
               agentMemory: context.agentMemory,
               repoPreparationWarning: materialization.repoPreparationWarning,
               isResume: runtimeSessionId !== null,
@@ -800,6 +807,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onEventsAvailable: (request) => coordinator.wake(request),
     readUnread,
     credentialUse,
+    credentialCleanup,
     repoUse,
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
@@ -835,6 +843,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           context.session.agentId !== activeRelationship.agentId)
       )
         throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      // 无库任务没有 Git 事实可读；返回稳定空态，不让 UI 显示「读取失败」。
+      if (context.repo === null) return { status: 'not_git' as const }
       const binding = resolveManagedWorkdirBinding(context.task.id, context.agent.id)
       if (!binding.managedRoot)
         throw new Error('Git status is only available for Daemon-managed workdirs')

@@ -30,13 +30,20 @@ describe('RepoModule Computer ownership contract', () => {
     })
   })
 
-  it('creates an empty Repo without a code source', async () => {
-    const post = vi.fn().mockResolvedValue({ id: 'empty-repo' })
+  it('creates a local_path Repo with its computer and path', async () => {
+    const post = vi.fn().mockResolvedValue({ id: 'local-repo-2' })
     const repo = new RepoModule({ post } as never)
-    await repo.create({ id: 'empty-repo', repoType: 'empty' })
+    await repo.create({
+      id: 'local-repo-2',
+      repoType: 'local_path',
+      computerId: 'computer-b',
+      localPath: '/srv/repo-2',
+    })
     expect(post).toHaveBeenCalledWith('repo/create', {
-      id: 'empty-repo',
-      repoType: 'empty',
+      id: 'local-repo-2',
+      repoType: 'local_path',
+      computerId: 'computer-b',
+      localPath: '/srv/repo-2',
     })
   })
 

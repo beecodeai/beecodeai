@@ -1,12 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  isRepoVisibleHuman,
+  isTeamVisibleHuman,
   selectOwnerCandidates,
   TaskOwnerSheet,
 } from '@/components/tasks/task-owner-sheet'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
-import type { RepoConfig } from '@/services/repo-store'
 
 function user(id: number, displayName: string): HumanUser {
   return {
@@ -22,36 +21,6 @@ function user(id: number, displayName: string): HumanUser {
 
 const alice = user(1, 'Alice')
 const bob = user(2, 'Bob')
-
-function repo(overrides: Partial<RepoConfig> = {}): RepoConfig {
-  return {
-    id: 1,
-    ownerUserId: null,
-    name: 'R',
-    repoType: 'git',
-    computerId: null,
-    gitUrl: null,
-    branch: 'main',
-    description: null,
-    subdirectory: null,
-    localPath: null,
-    allowInitScript: false,
-    initSh: null,
-    workdirCacheJson: null,
-    initSource: 'repo_file',
-    workdirCacheSource: 'repo_file',
-    credentialIds: [],
-    canManage: true,
-    canGovern: true,
-    pinnedAt: null,
-    agents: [],
-    members: [],
-    createdAt: 1,
-    updatedAt: 1,
-    deletedAt: null,
-    ...overrides,
-  }
-}
 
 function renderSheet(props: Partial<Parameters<typeof TaskOwnerSheet>[0]> = {}) {
   const handlers = {
@@ -107,31 +76,30 @@ describe('TaskOwnerSheet', () => {
 
   it('excludes the current owner from transfer candidates', () => {
     const users = [alice, bob]
-    const r = repo({
-      ownerUserId: alice.id,
-      members: [{ userId: bob.id, role: 'member', displayName: 'Bob', status: 'active' }],
-    })
+    const members = [alice.id, bob.id]
 
-    expect(selectOwnerCandidates(users, r, bob.id).map((item) => item.id)).toEqual([alice.id])
-    expect(selectOwnerCandidates(users, r, null).map((item) => item.id)).toEqual([alice.id, bob.id])
+    expect(selectOwnerCandidates(users, members, bob.id).map((item) => item.id)).toEqual([alice.id])
+    expect(selectOwnerCandidates(users, members, null).map((item) => item.id)).toEqual([
+      alice.id,
+      bob.id,
+    ])
   })
 
-  it('isRepoVisibleHuman 只放行 active 且可见该 Repo 的 Human', () => {
-    const r = repo({
-      ownerUserId: alice.id,
-      members: [{ userId: bob.id, role: 'member', displayName: 'Bob', status: 'active' }],
-    })
+  it('isTeamVisibleHuman 只放行 active 且属于团队的 Human', () => {
+    const members = [alice.id, bob.id]
     const carol = user(3, 'Carol')
     const root = { ...user(4, 'Root'), isSuperAdmin: true }
 
-    expect(isRepoVisibleHuman(alice, r)).toBe(true)
-    expect(isRepoVisibleHuman(bob, r)).toBe(true)
-    expect(isRepoVisibleHuman(carol, r)).toBe(false)
-    expect(isRepoVisibleHuman(root, r)).toBe(true)
-    expect(isRepoVisibleHuman({ ...carol, status: 'disabled' }, r)).toBe(false)
-    expect(isRepoVisibleHuman({ ...carol, status: 'disabled', isSuperAdmin: true }, r)).toBe(false)
-    expect(isRepoVisibleHuman(alice, undefined)).toBe(false)
-    expect(isRepoVisibleHuman(root, undefined)).toBe(true)
+    expect(isTeamVisibleHuman(alice, members)).toBe(true)
+    expect(isTeamVisibleHuman(bob, members)).toBe(true)
+    expect(isTeamVisibleHuman(carol, members)).toBe(false)
+    expect(isTeamVisibleHuman(root, members)).toBe(true)
+    expect(isTeamVisibleHuman({ ...carol, status: 'disabled' }, members)).toBe(false)
+    expect(isTeamVisibleHuman({ ...carol, status: 'disabled', isSuperAdmin: true }, members)).toBe(
+      false,
+    )
+    expect(isTeamVisibleHuman(alice, undefined)).toBe(false)
+    expect(isTeamVisibleHuman(root, undefined)).toBe(true)
   })
 
   it('marks the current user in both the owner and candidate rows', () => {

@@ -2,7 +2,7 @@ import { objectNotFound } from './business-shared.js'
 import type { SERVER_METHODS } from './methods.js'
 import {
   canReadRepo,
-  isSystemTestRepoType,
+  canReadTeam,
   repoExists,
   repoPermissionDenied,
   resolveRepoReadActor,
@@ -50,12 +50,16 @@ export const REPO_READ_SCOPE = {
   'codebuddy/authStart': { kind: 'none' },
   'codebuddy/authStatus': { kind: 'none' },
   'attachment/get': { kind: 'none' },
-  'collection/create': { kind: 'none' },
-  'collection/delete': { kind: 'none' },
-  'collection/get': { kind: 'none' },
-  'collection/list': { kind: 'none' },
-  'collection/update': { kind: 'none' },
   'comment/create': { kind: 'none' },
+  'team/create': { kind: 'none' },
+  'team/list': { kind: 'none' },
+  'team/get': { kind: 'none' },
+  'team/update': { kind: 'none' },
+  'team/delete': { kind: 'none' },
+  'team/addMember': { kind: 'none' },
+  'team/removeMember': { kind: 'none' },
+  'team/addAgent': { kind: 'none' },
+  'team/removeAgent': { kind: 'none' },
   'computer/create': { kind: 'none' },
   'computer/delete': { kind: 'none' },
   'computer/get': { kind: 'none' },
@@ -78,14 +82,14 @@ export const REPO_READ_SCOPE = {
   'credential/get': { kind: 'none' },
   'credential/list': { kind: 'none' },
   'credential/reveal': { kind: 'none' },
-  'credential/save': { kind: 'none' },
   'credential/update': { kind: 'none' },
+  'credential/usage': { kind: 'none' },
   'file/createAccessUrl': { kind: 'none' },
   'file/getMetadata': { kind: 'none' },
   'gitea/testConnection': { kind: 'none' },
   // ── 控制通道有意例外（合同）：enroll / 隧道注册 / heartbeat / hostSync / cleanupCandidates
   //    保持 none，不授予数据访问；仅用于 best-effort 下发停止、状态与本地清理。
-  // 5 个数据/执行 RPC 复用 session scope（Agent 语义 = canUseRepo）；systemTest 库豁免库成员判定。
+  // 5 个数据/执行 RPC 复用 session scope（Agent 语义 = canUseRepo）；system 团队任务走任务 ACL 豁免。
   'daemon/computer/enroll': { kind: 'none' },
   'daemon/computer/heartbeat': { kind: 'none' },
   'daemon/credential/materialize': { kind: 'session', param: 'sessionId', allowSystemTest: true },
@@ -122,16 +126,10 @@ export const REPO_READ_SCOPE = {
   'pullRequest/merge': { kind: 'none' },
   'pullRequest/resolveLinks': { kind: 'none' },
   'pullRequest/view': { kind: 'none' },
-  'repo/addAgent': { kind: 'none' },
-  'repo/addMember': { kind: 'none' },
   'repo/create': { kind: 'none' },
   'repo/delete': { kind: 'none' },
   'repo/get': { kind: 'repo', param: 'id' },
   'repo/list': { kind: 'query-filtered' },
-  'repo/removeAgent': { kind: 'none' },
-  'repo/removeCredentialShare': { kind: 'none' },
-  'repo/removeMember': { kind: 'none' },
-  'repo/setCredentialAutoMaterialize': { kind: 'none' },
   'repo/setPinned': { kind: 'repo', param: 'id' },
   'repo/update': { kind: 'none' },
   'search/rebuild': { kind: 'none' },
@@ -155,6 +153,8 @@ export const REPO_READ_SCOPE = {
   'task/get': { kind: 'task', param: 'id' },
   'task/getCredentials': { kind: 'task', param: 'id' },
   'task/getEvents': { kind: 'task', param: 'taskId' },
+  'task/authorizeCredential': { kind: 'task', param: 'taskId' },
+  'task/revokeCredential': { kind: 'task', param: 'taskId' },
   'task/list': { kind: 'query-filtered' },
   'task/markReadThrough': { kind: 'none' },
   'task/reopen': { kind: 'none' },
@@ -218,8 +218,8 @@ export async function assertRepoReadScope(
   if (taskId === undefined) return
   const target = await taskReadTarget(ctx.deps.db.orm, taskId)
   if (!target) return
-  if (target.repoDeleted) objectNotFound('task', taskId)
-  // systemTest 自检库没有 owner/成员（system-test-repo.ts），与会话 RPC 的 allowSystemTest 同一豁免。
-  if (isSystemTestRepoType(target.repoType)) return
-  if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
+  if (target.repoDeleted || target.teamDeleted) objectNotFound('task', taskId)
+  // system 团队是隐藏自检域：与会话 RPC 的 allowSystemTest 同一豁免。
+  if (target.teamIsSystem) return
+  if (!(await canReadTeam(ctx.deps.db.orm, actor, target.teamId))) repoPermissionDenied()
 }

@@ -6,37 +6,27 @@
  */
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
 import { TaskForm } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
-import { type RepoSortable, sortReposByPinned } from '@/lib/repo-source.js'
 import { errorText } from '@/lib/sdk'
 import { countTaskActivity, isTaskRunning, taskRepoLockReason } from '@/lib/task-state.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
-import { isVirtualCollectionId, useCollectionStore } from '@/services/collection-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
+import { useTeamStore } from '@/services/team-store.js'
 import { parseTaskIdParam } from '@/utils/task-id'
 
-/** 候选库不超过这个数时直接平铺，超过才用「选择代码库」弹层。 */
-export const MAX_TILED_REPOS = 4
-
-/** 平铺的代码库统一置顶优先：清单已收窄出候选时对候选排序；收窄为空且候选不多时平铺全部候选库。 */
-export function resolveTiledRepos<T extends RepoSortable>(narrowed: T[], all: T[]): T[] {
-  if (narrowed.length > 0) return sortReposByPinned(narrowed)
-  if (all.length === 0 || all.length > MAX_TILED_REPOS) return narrowed
-  return sortReposByPinned(all)
-}
-
 interface TaskFormData {
+  teamId: number
+  repoId: number | null
   title: string
   description?: string
-  repoId: number
   credentialIds?: number[]
   isRecurring?: boolean
   recurrenceRule?: string | null
@@ -50,7 +40,8 @@ export function TaskFormPage() {
   const isEdit = taskId !== undefined
   const navigate = useNavigate()
 
-  const { repos, fetchRepos } = useRepoStore()
+  const { repos, fetchRepos, loading: reposLoading } = useRepoStore()
+  const { teams, fetchTeams, loading: teamsLoading } = useTeamStore()
   const { agents, fetchAgents } = useAgentStore()
   const addTask = useTaskStore((state) => state.addTask)
   const loadTask = useTaskStore((state) => state.loadTask)
@@ -72,8 +63,8 @@ export function TaskFormPage() {
     isEdit && taskId !== undefined ? (state.sessionIdsByTask[taskId]?.length ?? 0) : 0,
   )
 
-  const activeCollectionId = useCollectionStore((state) => state.activeCollectionId)
-  const collections = useCollectionStore((state) => state.collections)
+  const [searchParams] = useSearchParams()
+  const requestedTeamId = Number(searchParams.get('team') ?? 0)
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -82,7 +73,8 @@ export function TaskFormPage() {
   useEffect(() => {
     fetchRepos()
     fetchAgents()
-  }, [fetchRepos, fetchAgents])
+    fetchTeams()
+  }, [fetchRepos, fetchAgents, fetchTeams])
 
   // 任务详情需要 description 与完整事件（评论 / 事件计数）；两者就绪前不显示假数据。
   const detailReady = task?.description !== undefined && eventsForTask !== undefined
@@ -110,11 +102,6 @@ export function TaskFormPage() {
     void fetchSessions(taskId)
   }, [isEdit, taskId, fetchSessions])
 
-  const activeCollection = useMemo(
-    () => collections.find((collection) => collection.id === activeCollectionId),
-    [collections, activeCollectionId],
-  )
-
   // 代码库：只有「从未开始」（开放、无 Agent、从未有过会话）可改；加载完成前不放开。
   const needsSessions = isEdit && !!task && task.status === 'open' && !isTaskRunning(task)
   const hasSessions = sessionsLoaded && sessionCount > 0
@@ -129,18 +116,9 @@ export function TaskFormPage() {
     return taskRepoLockReason(task, hasSessions) ?? undefined
   }, [isEdit, task, repoEditable, needsSessions, sessionsLoaded, sessionsError, hasSessions])
 
-  // 创建：按当前清单类型收窄可选库。
-  const availableRepos = useMemo(() => {
-    const narrowed = isVirtualCollectionId(activeCollectionId)
-      ? repos.filter((repo) => repo.pinnedAt != null)
-      : !activeCollection || activeCollection.repoIds.length === 0
-        ? []
-        : repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
-    // 平铺的库统一置顶优先；清单没收窄出候选库时，候选总数少就直接平铺
-    return resolveTiledRepos(narrowed, repos)
-  }, [repos, activeCollectionId, activeCollection])
-
-  const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
+  const repoName = useRepoStore((state) =>
+    task && task.repoId !== null ? state.getRepo(task.repoId)?.name : null,
+  )
   const activity = eventsForTask ? countTaskActivity(eventsForTask) : null
 
   const handleCreate = async (data: TaskFormData) => {
@@ -148,6 +126,7 @@ export function TaskFormPage() {
     setSubmitting(true)
     try {
       const created = await addTask({
+        teamId: data.teamId,
         repoId: data.repoId,
         title: data.title,
         description: data.description,
@@ -215,6 +194,7 @@ export function TaskFormPage() {
           task={task}
           repoName={repoName}
           repos={repos}
+          teams={teams}
           agents={agents}
           repoEditable={repoEditable}
           repoLoading={repoLoading}
@@ -240,13 +220,27 @@ export function TaskFormPage() {
           </button>
         </div>
       )}
-      <TaskForm
-        availableRepos={availableRepos}
-        allRepos={repos}
-        agents={agents}
-        onSubmit={handleCreate}
-        submitting={submitting}
-      />
+      {teams.length === 0 && !teamsLoading ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
+          <p className="text-sm text-muted-foreground">还没有团队，先创建团队再建任务</p>
+          <Button variant="primary" size="sm" onClick={() => navigate('/teams/create')}>
+            先创建团队
+          </Button>
+        </div>
+      ) : teamsLoading || reposLoading ? (
+        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+          加载中…
+        </div>
+      ) : (
+        <TaskForm
+          repos={repos}
+          teams={teams}
+          defaultTeamId={requestedTeamId > 0 ? requestedTeamId : undefined}
+          agents={agents}
+          onSubmit={handleCreate}
+          submitting={submitting}
+        />
+      )}
     </PageLayout>
   )
 }

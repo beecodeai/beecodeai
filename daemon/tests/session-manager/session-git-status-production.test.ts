@@ -45,6 +45,8 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
     task: {
       id: 1013,
       repoId: 323794,
+      teamId: 1,
+      teamName: '测试团队',
       title: 'Task',
       description: '',
       status: 'open',
@@ -180,6 +182,19 @@ describe('production daemon Session gitStatus', () => {
     const { port } = await start(root, context(root, 'local_path'))
     await expect(post(port)).resolves.toMatchObject({ status: 200, body: { status: 'not_git' } })
     await expect(readFile(join(external, 'src', 'canary'), 'utf8')).resolves.toBe('keep')
+  })
+
+  it('returns not_git for a repo-less task instead of a read failure', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'session-git-no-repo-'))
+    dirs.push(root)
+    const baseContext = context(root)
+    const noRepo = {
+      ...baseContext,
+      task: { ...baseContext.task, repoId: null },
+      repo: null,
+    }
+    const { port } = await start(root, noRepo)
+    await expect(post(port)).resolves.toMatchObject({ status: 200, body: { status: 'not_git' } })
   })
 
   it('maps execution-context timeout to OutcomeUnknown', async () => {

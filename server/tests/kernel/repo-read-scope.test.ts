@@ -24,6 +24,8 @@ const EXPECTED_NON_NONE = new Set([
   'task/get',
   'task/getCredentials',
   'task/getEvents',
+  'task/authorizeCredential',
+  'task/revokeCredential',
   'task/list',
   'task/search',
   'task/setOwner',

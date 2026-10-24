@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TaskForm } from '@/components/tasks/task-form.js'
 import type { RepoConfig } from '@/services/repo-store.js'
+import type { TeamConfig } from '@/services/team-store.js'
 
 const candidates = vi.hoisted(() => ({
   items: [{ id: 10, label: 'auto10', tag: '库一' }],
@@ -39,11 +40,12 @@ vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
   }
 })
 
-const REPOS = [{ id: 1, name: '库一' }] as unknown as RepoConfig[]
+const REPOS = [{ id: 1, name: '库一', teamId: 1 }] as unknown as RepoConfig[]
+const TEAMS = [{ id: 1, name: '团队一' }] as unknown as TeamConfig[]
 
 describe('TaskForm credential row', () => {
   it('shows the credential row only for recurring tasks, defaulting to the repo auto set', () => {
-    render(<TaskForm availableRepos={REPOS} agents={[]} onSubmit={vi.fn()} />)
+    render(<TaskForm repos={REPOS} teams={TEAMS} agents={[]} onSubmit={vi.fn()} />)
     expect(screen.queryByText('任务凭证')).toBeNull()
 
     fireEvent.click(screen.getByText('重复任务开关'))
@@ -56,7 +58,7 @@ describe('TaskForm credential row', () => {
 
   it('omits credentialIds unless the user changes the selection, otherwise sends the changed set', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
-    const first = render(<TaskForm availableRepos={REPOS} agents={[]} onSubmit={onSubmit} />)
+    const first = render(<TaskForm repos={REPOS} teams={TEAMS} agents={[]} onSubmit={onSubmit} />)
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), { target: { value: 'T1' } })
     fireEvent.click(screen.getByText('重复任务开关'))
     await screen.findByText('auto10')
@@ -66,7 +68,7 @@ describe('TaskForm credential row', () => {
     first.unmount()
 
     onSubmit.mockClear()
-    render(<TaskForm availableRepos={REPOS} agents={[]} onSubmit={onSubmit} />)
+    render(<TaskForm repos={REPOS} teams={TEAMS} agents={[]} onSubmit={onSubmit} />)
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), { target: { value: 'T2' } })
     fireEvent.click(screen.getByText('重复任务开关'))
     await screen.findByText('auto10')

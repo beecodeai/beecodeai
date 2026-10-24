@@ -9,8 +9,8 @@ function source(path: string): string {
 describe('APK core route parent contracts', () => {
   it('declares every verified product parent explicitly', () => {
     const contracts = new Map([
-      ['src/pages/collections/list.tsx', 'backButton="/home?tab=profile"'],
-      ['src/pages/collections/form.tsx', 'backButton="/collections"'],
+      ['src/pages/teams/list.tsx', 'backButton="/home?tab=profile"'],
+      ['src/pages/teams/form.tsx', 'backButton="/teams"'],
       ['src/pages/performance/index.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/admin.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/account-detail.tsx', 'backButton="/account"'],
@@ -36,7 +36,7 @@ describe('APK core route parent contracts', () => {
     expect(source('src/pages/about.tsx')).toContain('backButtonReplace')
   })
 
-  it('Collection mutations do not use history back', () => {
-    expect(source('src/pages/collections/form.tsx')).not.toContain('navigate(-1)')
+  it('Team mutations do not use history back', () => {
+    expect(source('src/pages/teams/form.tsx')).not.toContain('navigate(-1)')
   })
 })

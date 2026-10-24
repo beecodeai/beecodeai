@@ -69,7 +69,7 @@ describe('search store request ordering', () => {
     })
   })
 
-  it('restarts a submitted search when its repository scope changes', async () => {
+  it('restarts a submitted search when its team scope changes', async () => {
     searchTasks.mockResolvedValueOnce(response(1)).mockResolvedValueOnce(response(2))
     useSearchStore.getState().initializeScope([7], '当前清单')
     useSearchStore.getState().setDraftQuery('中文')
@@ -84,12 +84,12 @@ describe('search store request ordering', () => {
 
     expect(searchTasks).toHaveBeenLastCalledWith({
       query: '中文',
-      repoIds: [8, 9],
+      teamIds: [8, 9],
       createdAtFrom: 100,
       createdAtTo: 200,
     })
     expect(useSearchStore.getState()).toMatchObject({
-      repoIds: [8, 9],
+      teamIds: [8, 9],
       scopeLabel: '2 个代码库',
       timeFilter: { kind: 'custom', createdAtFrom: 100, createdAtTo: 200 },
       items: response(2).items,
@@ -105,7 +105,7 @@ describe('search store pagination', () => {
     await useSearchStore.getState().submit()
     await useSearchStore.getState().loadMore()
 
-    expect(searchTasks).toHaveBeenLastCalledWith({ query: '任务', repoIds: [7], offset: 10 })
+    expect(searchTasks).toHaveBeenLastCalledWith({ query: '任务', teamIds: [7], offset: 10 })
     expect(useSearchStore.getState().items.map((item) => item.task.id)).toEqual([1, 2])
 
     searchTasks.mockRejectedValueOnce(new Error('网络超时'))
@@ -135,7 +135,7 @@ describe('search store pagination', () => {
 
     expect(searchTasks).toHaveBeenLastCalledWith({
       query: '任务',
-      repoIds: [7],
+      teamIds: [7],
       createdAtFrom: 100,
       createdAtTo: 200,
       offset: 10,
@@ -163,7 +163,7 @@ describe('search store page preservation', () => {
 
     expect(useSearchStore.getState()).toMatchObject({
       initialized: true,
-      repoIds: [7, 8],
+      teamIds: [7, 8],
       scopeLabel: '当前清单',
       scrollTop: 432,
     })

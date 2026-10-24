@@ -1,15 +1,15 @@
 /**
  * memory 子命令组 — 维护长期记忆
  *
- * beecodeai memory record --event <id> --source-text <text> (--scope user|repo | --reinforce <id> | --forget <id>) --content <text> --background <text> --exposition <text>
+ * beecodeai memory record --event <id> --source-text <text> (--scope user|team | --reinforce <id> | --forget <id>) --content <text> --background <text> --exposition <text>
  * beecodeai memory review <entryId> --accept | --reject
- * beecodeai memory list [--user <userId> | --repo <repoId>] [--kind quote|reinforce|forgot|all] [--status <v>[,<v>...]|all] [--parent <entryId>] [--include-deleted]
+ * beecodeai memory list [--user <userId> | --team <teamId>] [--kind quote|reinforce|forgot|all] [--status <v>[,<v>...]|all] [--parent <entryId>] [--include-deleted]
  * beecodeai memory get <entryId>
  * beecodeai memory delete <entryId>
  * beecodeai memory restore <entryId>
  *
  * 所有命令统一走 services.output：默认 TOON，--json 输出全量原始结果。
- * 归属（user / repo）与权限由 Server 按当前任务派生，CLI 不传 owner id。
+ * 归属（user / team）与权限由 Server 按当前任务派生，CLI 不传 owner id。
  */
 
 import type { Command } from 'commander'
@@ -17,11 +17,11 @@ import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
 
-type MemoryScope = 'user' | 'repo'
+type MemoryScope = 'user' | 'team'
 type MemoryKind = 'quote' | 'reinforce' | 'forgot' | 'all'
 type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
 
-const MEMORY_SCOPE_VALUES: readonly MemoryScope[] = ['user', 'repo']
+const MEMORY_SCOPE_VALUES: readonly MemoryScope[] = ['user', 'team']
 const MEMORY_KIND_VALUES: readonly MemoryKind[] = ['quote', 'reinforce', 'forgot', 'all']
 const MEMORY_STATUS_VALUES: readonly MemoryStatus[] = [
   'draft',
@@ -54,7 +54,7 @@ const MEMORY_LIST_FIELDS = [
 
 function parseMemoryScope(value: string): MemoryScope {
   if (!MEMORY_SCOPE_VALUES.includes(value as MemoryScope))
-    throw invalidParams('--scope 必须是 user 或 repo')
+    throw invalidParams('--scope 必须是 user 或 team')
   return value as MemoryScope
 }
 
@@ -105,7 +105,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .description('记录一条记忆草稿（新建 / 强化 / 遗忘）')
     .requiredOption('--event <id>', '锚定的用户评论事件 ID', parsePositiveId)
     .requiredOption('--source-text <text>', '该评论里的逐字原话，≤40t')
-    .option('--scope <scope>', 'user 或 repo（仅新建时必填）', parseMemoryScope)
+    .option('--scope <scope>', 'user 或 team（仅新建时必填）', parseMemoryScope)
     .option('--reinforce <id>', '跨任务强化目标记忆 ID', parsePositiveId)
     .option('--forget <id>', '遗忘 / 撤回目标记忆 ID', parsePositiveId)
     .requiredOption('--content <text>', '一句话规则，≤40t')
@@ -167,8 +167,8 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
   memory
     .command('list')
     .description('查看记忆（默认当前任务会注入的 quote 集合）')
-    .option('--user <id>', '指定用户的用户级记忆（与 --repo 互斥）', parsePositiveId)
-    .option('--repo <id>', '指定代码库的代码库级记忆（与 --user 互斥）', parsePositiveId)
+    .option('--user <id>', '指定用户的用户级记忆（与 --team 互斥）', parsePositiveId)
+    .option('--team <id>', '指定团队的团队级记忆（与 --user 互斥）', parsePositiveId)
     .option('--kind <kind>', 'quote、reinforce、forgot 或 all', parseMemoryKind)
     .option('--status <status>', '状态，可重复或用逗号分隔，也可传 all', collect, [])
     .option('--parent <id>', '查看某条记忆的 reinforce / forgot 子条', parsePositiveId)
@@ -177,17 +177,17 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
       withErrorHandling(
         async (opts: {
           user?: number
-          repo?: number
+          team?: number
           kind?: MemoryKind
           status: string[]
           parent?: number
           includeDeleted?: boolean
         }) => {
-          if (opts.user !== undefined && opts.repo !== undefined)
-            throw invalidParams('--user 与 --repo 不能同时使用')
+          if (opts.user !== undefined && opts.team !== undefined)
+            throw invalidParams('--user 与 --team 不能同时使用')
           const params: Record<string, unknown> = {}
           if (opts.user !== undefined) params.userId = opts.user
-          if (opts.repo !== undefined) params.repoId = opts.repo
+          if (opts.team !== undefined) params.teamId = opts.team
           if (opts.kind !== undefined) params.kind = opts.kind
           const status = parseMemoryStatuses(opts.status)
           if (status !== undefined) params.status = status

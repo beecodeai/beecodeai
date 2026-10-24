@@ -1,7 +1,7 @@
 export type TaskSearchDocument = {
   id: string
   taskId: number
-  repoId: number
+  teamId: number
   createdAt: number
   kind: 'task'
   title: string
@@ -11,7 +11,7 @@ export type TaskSearchDocument = {
 export type EventSearchDocument = {
   id: string
   taskId: number
-  repoId: number
+  teamId: number
   createdAt: number
   kind: 'event'
   content: string
@@ -20,7 +20,7 @@ export type EventSearchDocument = {
 export type AttachmentSearchDocument = {
   id: string
   taskId: number
-  repoId: number
+  teamId: number
   createdAt: number
   kind: 'attachment'
   content: string
@@ -30,7 +30,7 @@ export type SearchDocument = TaskSearchDocument | EventSearchDocument | Attachme
 
 export function taskSearchDocument(input: {
   id: number
-  repoId: number
+  teamId: number
   title: string
   description: string
   createdAt: number
@@ -39,7 +39,7 @@ export function taskSearchDocument(input: {
   return {
     id: `task_${input.id}`,
     taskId: input.id,
-    repoId: input.repoId,
+    teamId: input.teamId,
     createdAt: input.createdAt,
     kind: 'task',
     title: input.title,
@@ -50,14 +50,14 @@ export function taskSearchDocument(input: {
 export function attachmentSearchDocument(input: {
   id: number
   taskId: number
-  repoId: number
+  teamId: number
   createdAt: number
   content: string
 }): AttachmentSearchDocument {
   return {
     id: `attachment_${input.id}`,
     taskId: input.taskId,
-    repoId: input.repoId,
+    teamId: input.teamId,
     createdAt: input.createdAt,
     kind: 'attachment',
     content: input.content,
@@ -67,7 +67,7 @@ export function attachmentSearchDocument(input: {
 export function eventSearchDocument(input: {
   id: number
   taskId: number
-  repoId: number
+  teamId: number
   content: string | null
   createdAt: number
 }): EventSearchDocument | null {
@@ -76,7 +76,7 @@ export function eventSearchDocument(input: {
   return {
     id: `event_${input.id}`,
     taskId: input.taskId,
-    repoId: input.repoId,
+    teamId: input.teamId,
     createdAt: input.createdAt,
     kind: 'event',
     content,

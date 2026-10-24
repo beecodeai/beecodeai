@@ -25,7 +25,7 @@ const endpoints: Endpoint[] = []
 
 const LIST_CASES: ListCase[] = [
   { name: 'agent list', args: ['agent', 'list'], path: '/api/agent/list', body: {} },
-  { name: 'collection list', args: ['collection', 'list'], path: '/api/collection/list', body: {} },
+  { name: 'team list', args: ['team', 'list'], path: '/api/team/list', body: {} },
   { name: 'credential list', args: ['credential', 'list'], path: '/api/credential/list', body: {} },
   {
     name: 'model-provider list',

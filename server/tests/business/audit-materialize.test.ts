@@ -85,10 +85,7 @@ describe.sequential('audit daemon materialize', () => {
       'INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,1,$$Provider 1$$,$$provider-canary$$,$$https://provider-1.test$$,$$[]$$::jsonb,NULL,1,1)',
     )
     await target.query(
-      'INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (1,$$Cred$$,$$$$,$$$$,$$TOKEN=credential-canary$$,1,1,1),(3,$$Unshared$$,$$$$,$$$$,$$TOKEN=unshared-canary$$,2,1,1)',
-    )
-    await target.query(
-      'INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,1,true,1,1),(3,2,false,1,1)',
+      'INSERT INTO "credentials" ("id","name","description","instructions","envText","teamId","autoMaterialize","createdAt","updatedAt") VALUES (1,$$Cred$$,$$$$,$$$$,$$TOKEN=credential-canary$$,1,true,1,1),(3,$$Unshared$$,$$$$,$$$$,$$TOKEN=unshared-canary$$,1,false,1,1)',
     )
     await target.query(
       'INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,$$key$$,$$file-canary$$,$$utf8$$,11,1,1)',
@@ -104,10 +101,10 @@ describe.sequential('audit daemon materialize', () => {
       'INSERT INTO "agents" ("id","computerId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,$$Agent$$,$$Desc$$,1,$$claude$$,$$$$,$$anthropic.messages$$,NULL,1,1)',
     )
     await target.query(
-      'INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","ownerUserId","createdAt","updatedAt") VALUES (1,$$Repo 1$$,$$local_path$$,1,NULL,NULL,$$/canonical/path$$,$$Repo$$,NULL,false,NULL,$$ {"version":1,"entries":[]} $$::jsonb,2,1,1),(2,$$Repo 2$$,$$git$$,NULL,$$git:x$$,NULL,NULL,NULL,NULL,false,NULL,NULL,2,1,1)',
+      'INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,$$Repo 1$$,$$local_path$$,1,NULL,NULL,$$/canonical/path$$,$$Repo$$,NULL,false,NULL,$$ {"version":1,"entries":[]} $$::jsonb,1,1),(2,$$Repo 2$$,$$git$$,NULL,$$git:x$$,NULL,NULL,NULL,NULL,false,NULL,NULL,1,1)',
     )
     await target.query(
-      'INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (1,1,$$member$$,1,1)',
+      'INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=1),1,$$member$$,1,1)',
     )
     await target.query(
       'INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,$$Task$$,$$Description$$,$$open$$,$$[1]$$::jsonb,$$[]$$::jsonb,NULL,NULL,3,$$[]$$::jsonb,1,1,NULL,false,NULL,NULL,NULL,$$[]$$::jsonb,NULL,$$discussing$$,false,$$[1,10]$$::jsonb,$$[2]$$::jsonb,false,NULL)',

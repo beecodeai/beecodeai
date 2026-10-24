@@ -62,12 +62,11 @@ export interface TaskState {
   closedPageCursor: string | null
   closedHasMore: boolean
   closedTotal: number
-  /** 当前 closed 列表所加载的 repo 范围；null = 全部可见 repo。仅 closedLoaded=true 时有意义。 */
-  closedQueryRepoIds: number[] | null
+  /** 当前 closed 列表所加载的 team 范围；null = 全部可见团队。仅 closedLoaded=true 时有意义。 */
+  closedQueryTeamId: number | null
   /** 当前 closed 列表使用的服务端筛选；closed 懒加载分页无法客户端筛选，故保留。 */
   closedQueryFilter: 'mine' | null
   /** 当前 closed 数据所属清单 id；仅 closedLoaded=true 时有意义。 */
-  closedQueryCollectionId: number | null
   /** closed 加载代次；resetClosedTasks 递增，用于丢弃跨清单/失效的在途响应。 */
   closedGeneration: number
   /** 当前清单的 closed 首页是否已拉取（懒加载）；切换清单会重置。 */
@@ -100,7 +99,7 @@ export interface TaskActions {
   /** 首屏/重连：分页拉取「全部可见 open」（不带清单、不带服务端过滤）。 */
   refreshTaskLists: (options?: StoreRefreshOptions) => Promise<void>
   /** 展开「已关闭」时按当前清单拉取首页（懒加载）。 */
-  loadClosedTasks: (scope: { collectionId: number }) => Promise<void>
+  loadClosedTasks: (scope: { teamId: number }) => Promise<void>
   /** 切换清单：清空 closed 缓存并使在途响应失效（零网络请求）。 */
   resetClosedTasks: () => void
   /** 记录当前打开的任务详情（打开/关闭时由 detail 页维护）。 */
@@ -110,7 +109,8 @@ export interface TaskActions {
   loadTask: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
-    repoId: number
+    teamId: number
+    repoId: number | null
     title: string
     description?: string
     credentialIds?: number[]
@@ -163,8 +163,8 @@ export interface TaskActions {
       recurrenceRule?: string | null
       dtstart?: number | null
       recurringAgentIds?: number[]
-      repoId?: number
-      credentialIds?: number[]
+      teamId?: number
+      repoId?: number | null
     },
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>
@@ -180,9 +180,9 @@ export interface TaskActions {
   isUnread: (taskId: number) => boolean
   isMentioned: (taskId: number) => boolean
   getGroupedTasks: (
-    collectionId?: number,
+    teamId?: number,
     tasksOverride?: Record<string, TaskConfig>,
-    collections?: import('./collection-store.js').CollectionConfig[],
+    teams?: import('./team-store.js').TeamConfig[],
     mineUserId?: number,
   ) => GroupedTasks
   getTask: (id: number) => TaskConfig | undefined
@@ -199,6 +199,11 @@ export function fromApi(r: TaskResponse): TaskConfig {
   return {
     id: r.id,
     repoId: r.repoId,
+    teamId: r.teamId,
+    teamName: r.teamName,
+    repoName: r.repoName,
+    teamMemberIds: r.teamMemberIds,
+    teamAgentIds: r.teamAgentIds,
     title: r.title,
     // task/list 不返回 description：保留 undefined，合并时用 preserveDetailFields 区分
     // 「本次没返回」与「显式空描述」。
@@ -230,6 +235,8 @@ export function fromApi(r: TaskResponse): TaskConfig {
     lastTriggeredAt: r.lastTriggeredAt ?? null,
     recurringAgentIds: r.recurringAgentIds ?? [],
     credentialIds: r.credentialIds ?? [],
+    // task/get 返回；task/list 不返回时分页缓存用 status 兜底（详情页是人工界面）。
+    canEditCredentials: r.canEditCredentials ?? r.status === 'open',
     autoFollowUpEnabled: r.autoFollowUpEnabled ?? false,
     autoFollowUpLastActivityAt: r.autoFollowUpLastActivityAt ?? null,
     pullRequestLinks: r.pullRequestLinks,

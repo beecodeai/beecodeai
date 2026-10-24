@@ -28,6 +28,7 @@ export interface SessionPrepareOptions<TPreflight = void> {
   >
   rollback(sessionId: number): Promise<void>
   cleanupCredential?(sessionId: number, credentialId: number): Promise<void>
+  pruneCredentials?(sessionId: number, declaredIds: readonly number[]): Promise<void>
   materialize(
     request: EnsureSessionRequest,
     credential: CredentialMaterialization,
@@ -80,6 +81,9 @@ export function createSessionPrepare<TPreflight = void>(
         signal,
       )
       throwIfAborted(signal)
+
+      // 上次准备时落盘的副本按当前 tasks.credentialIds 裁剪：撤回后即使 daemon 离线，下次准备也清掉。
+      await options.pruneCredentials?.(request.sessionId, context.task.credentialIds)
 
       // 目标 C：会话启动不预载任何凭证（库级/任务级都不预载）。
       // 凭证只在 Agent 执行 credential use 时按需物化；未使用不落盘。

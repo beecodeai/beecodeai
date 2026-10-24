@@ -88,15 +88,14 @@ describe('deletion impact projections', () => {
     const repos = [
       repo(),
       repo({ id: 31, name: 'Deleted', deletedAt: 2 }),
-      repo({ id: 32, name: 'Other', computerId: 11, credentialIds: [40] }),
+      repo({ id: 32, name: 'Other', computerId: 11 }),
     ]
 
     expect(tasksAffectedByAgent(1, tasks)).toEqual([
       { id: 50, name: 'Task 50', note: '删除后停止重复运行' },
     ])
     expect(agentsAffectedByProvider(20, agents)).toEqual([{ id: 1, name: 'Agent 1' }])
-    expect(credentialImpact(40, 30, repos, tasks)).toEqual({
-      owner: [{ id: 30, name: 'Repo 30' }],
+    expect(credentialImpact(40, tasks)).toEqual({
       tasks: [{ id: 50, name: 'Task 50' }],
     })
     expect(tasksAffectedByRepo(30, tasks)).toEqual([{ id: 50, name: 'Task 50' }])

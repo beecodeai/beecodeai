@@ -49,3 +49,26 @@ export async function isEventWithinSearchLimit(
   `)
   return result.rows[0]?.shouldIndex === true
 }
+/**
+ * 代码库改归属后，把该库全部 task/event/attachment 重新入队，保证搜索文档的 teamId 跟上。
+ * 一条 INSERT...SELECT 完成，避免逐行加载；空内容事件/不可索引附件由 worker 现有过滤丢弃。
+ */
+export async function enqueueRepoSearchRefresh(
+  tx: TaskTransaction,
+  repoId: number,
+  at: number,
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO "searchOutbox" ("kind","sourceId","availableAt","createdAt")
+    SELECT 'task', t."id", ${at}::bigint, ${at}::bigint
+    FROM "tasks" t WHERE t."repoId" = ${repoId}
+    UNION ALL
+    SELECT 'event', e."id", ${at}::bigint, ${at}::bigint
+    FROM "taskEvents" e JOIN "tasks" t ON t."id" = e."taskId"
+    WHERE t."repoId" = ${repoId} AND length(trim(coalesce(e."content", ''))) > 0
+    UNION ALL
+    SELECT 'attachment', a."id", ${at}::bigint, ${at}::bigint
+    FROM "attachments" a JOIN "tasks" t ON t."id" = a."taskId"
+    WHERE t."repoId" = ${repoId} AND a."taskId" IS NOT NULL
+  `)
+}

@@ -10,7 +10,7 @@ const repo = (
   id: number,
   name: string,
   overrides: Partial<{
-    repoType: 'git' | 'local_path' | 'empty'
+    repoType: 'git' | 'local_path'
     gitUrl: string | null
     localPath: string | null
     pinnedAt: number | null
@@ -39,12 +39,11 @@ describe('normalizeGitUrl', () => {
 })
 
 describe('repoSourceLabel', () => {
-  it('git=完整地址，local_path=实际路径，empty=临时目录', () => {
+  it('git=完整地址，local_path=实际路径', () => {
     expect(repoSourceLabel(repo(1, 'a'))).toBe('github.com/beecodeai/x')
     expect(
       repoSourceLabel(repo(2, 'b', { repoType: 'local_path', localPath: '~/dev/example' })),
     ).toBe('~/dev/example')
-    expect(repoSourceLabel(repo(3, 'c', { repoType: 'empty' }))).toBe('临时目录')
     expect(repoSourceLabel(repo(4, 'd', { gitUrl: null }))).toBe('未配置 Git 地址')
   })
 })

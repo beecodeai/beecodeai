@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildRepoContext, type FirstPromptRepo } from '../../src/services/event-first-prompt'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
 
+const TEAM = '测试团队'
 const baseRepo: FirstPromptRepo = {
   id: 323794,
   repoType: 'git',
@@ -44,13 +45,13 @@ describe('buildSystemPrompt', () => {
 
 describe('buildRepoContext', () => {
   it('puts repository preparation status in the repository context', () => {
-    const result = buildRepoContext(baseRepo, '代码库准备失败，当前目录可能不是最新内容。')
+    const result = buildRepoContext(baseRepo, TEAM, '代码库准备失败，当前目录可能不是最新内容。')
 
     expect(result).toContain('- **准备状态**: 代码库准备失败，当前目录可能不是最新内容。')
   })
 
   it('preparation failure does not claim the code is ready', () => {
-    const result = buildRepoContext(baseRepo, '代码库克隆失败。')
+    const result = buildRepoContext(baseRepo, TEAM, '代码库克隆失败。')
 
     expect(result).not.toContain('代码已准备在当前 Task/Agent 工作目录')
     expect(result).toContain(
@@ -59,7 +60,7 @@ describe('buildRepoContext', () => {
   })
 
   it('successful preparation still claims the code is ready', () => {
-    const result = buildRepoContext(baseRepo)
+    const result = buildRepoContext(baseRepo, TEAM)
 
     expect(result).toContain(
       '- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。',
@@ -68,12 +69,15 @@ describe('buildRepoContext', () => {
   })
 
   it('keeps local path as an instruction while Runtime starts from the Task/Agent workdir', () => {
-    const result = buildRepoContext({
-      ...baseRepo,
-      repoType: 'local_path',
-      gitUrl: null,
-      localPath: '/work/repo',
-    })
+    const result = buildRepoContext(
+      {
+        ...baseRepo,
+        repoType: 'local_path',
+        gitUrl: null,
+        localPath: '/work/repo',
+      },
+      TEAM,
+    )
     expect(result).toContain('代码来源**: 本地路径')
     expect(result).toContain('本地路径**: /work/repo')
     expect(result).toContain('Runtime 从当前 Task/Agent 工作目录启动')
@@ -82,17 +86,16 @@ describe('buildRepoContext', () => {
     expect(result).not.toContain('git@github.com:user/myrepo.git')
   })
 
-  it('renders empty and systemTest repositories identically without exposing self-test details', () => {
-    const emptyResult = buildRepoContext({ ...baseRepo, repoType: 'empty', gitUrl: null })
-    const systemTestResult = buildRepoContext({ ...baseRepo, repoType: 'systemTest', gitUrl: null })
-    expect(systemTestResult).toBe(emptyResult)
-    expect(systemTestResult).toContain('代码来源**: 无（临时目录）')
-    expect(systemTestResult).toContain('请直接在当前目录工作')
-    expect(systemTestResult).not.toContain('系统自检')
+  it('renders a no-repo Task as team + temporary workspace', () => {
+    const result = buildRepoContext(null, TEAM)
+    expect(result).toContain(`- **团队**: ${TEAM}`)
+    expect(result).toContain('代码来源**: 无（临时工作区）')
+    expect(result).toContain('请直接在当前目录工作')
+    expect(result).not.toContain('系统自检')
   })
 
   it('keeps Git URL and branch while subdirectory is only an instruction', () => {
-    const result = buildRepoContext({ ...baseRepo, subdirectory: 'daemon/' })
+    const result = buildRepoContext({ ...baseRepo, subdirectory: 'daemon/' }, TEAM)
     expect(result).toContain('代码来源**: Git 仓库')
     expect(result).toContain('Git URL**: git@github.com:user/myrepo.git')
     expect(result).toContain('默认分支**: main')

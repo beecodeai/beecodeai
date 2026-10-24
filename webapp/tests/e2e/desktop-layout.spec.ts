@@ -71,11 +71,11 @@ test.describe('desktop large-screen layout', () => {
     await expect(active()).toHaveCount(1)
     await expect(active()).toContainText('智能体')
 
-    // /repos/:id/memories 归「代码库」，/credentials/:id/detail 归「凭证」
-    await page.goto('/repos/91/memories')
-    await expect(page).toHaveURL(/\/repos\/91\/memories$/)
+    // /users/:id/memories 归「记忆」，/credentials/:id/detail 归「凭证」
+    await page.goto('/users/1/memories')
+    await expect(page).toHaveURL(/\/users\/1\/memories$/)
     await expect(active()).toHaveCount(1)
-    await expect(active()).toContainText('代码库')
+    await expect(active()).toContainText('记忆')
 
     await page.goto('/credentials/1/detail')
     await expect(page).toHaveURL(/\/credentials\/1\/detail$/)

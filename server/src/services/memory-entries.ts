@@ -18,12 +18,7 @@ import { objectNotFound } from '../business-shared.js'
 import type { ServerOrm } from '../db/database.js'
 import { memoryEntries, taskEvents, tasks } from '../db/schema.js'
 import { RpcError } from '../errors.js'
-import {
-  canReadRepo,
-  canUseRepo,
-  type RepoReadActor,
-  repoPermissionDenied,
-} from '../repo-visibility.js'
+import { canReadTeam, type RepoReadActor, teamPermissionDenied } from '../repo-visibility.js'
 import { isPrivilegedExecutor } from '../request-author-context.js'
 import { estimateTokens } from './token-estimator.js'
 
@@ -39,7 +34,7 @@ export const MEMORY_BACKGROUND_MAX_TOKENS = 100
 export const MEMORY_SIMILARITY_MIN = 0.67
 
 export type MemoryKind = 'quote' | 'reinforce' | 'forgot'
-export type MemoryScope = 'user' | 'repo'
+export type MemoryScope = 'user' | 'team'
 export type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
 export type MemoryDeletedReason = 'evicted' | 'manual' | 'parent-deleted' | 'parent-forgotten'
 export interface MemoryAuthor {
@@ -224,7 +219,7 @@ function isEffectiveTarget(kind: MemoryKind, status: string | null): boolean {
 
 async function scopeUsedTokens(db: MemoryDb, scope: MemoryScope, scopeId: number): Promise<number> {
   const scopeCondition =
-    scope === 'repo' ? eq(memoryEntries.repoId, scopeId) : eq(memoryEntries.userId, scopeId)
+    scope === 'team' ? eq(memoryEntries.teamId, scopeId) : eq(memoryEntries.userId, scopeId)
   const quoteWhere = and(
     eq(memoryEntries.kind, 'quote'),
     eq(memoryEntries.scope, scope),
@@ -249,6 +244,23 @@ async function scopeUsedTokens(db: MemoryDb, scope: MemoryScope, scopeId: number
       ),
     )
   return Number(quoteSum?.total ?? 0) + Number(reinforceSum?.total ?? 0)
+}
+
+/** 团队详情用：有效团队记忆条数（quote 的 unverified + verified，未删除）。 */
+export async function teamMemoryCount(db: ServerOrm, teamId: number): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(memoryEntries)
+    .where(
+      and(
+        eq(memoryEntries.kind, 'quote'),
+        eq(memoryEntries.scope, 'team'),
+        eq(memoryEntries.teamId, teamId),
+        inArray(memoryEntries.status, ['unverified', 'verified']),
+        isNull(memoryEntries.deletedAt),
+      ),
+    )
+  return Number(row?.value ?? 0)
 }
 async function activeReinforceCount(db: MemoryDb, parentId: number): Promise<number> {
   const [row] = await db
@@ -355,8 +367,8 @@ async function findRedundantReinforceCandidate(
   const parent = alias(memoryEntries, 'parent')
   const sibling = alias(memoryEntries, 'sibling')
   const scopeCondition =
-    input.scope === 'repo'
-      ? eq(memoryEntries.repoId, input.scopeId)
+    input.scope === 'team'
+      ? eq(memoryEntries.teamId, input.scopeId)
       : eq(memoryEntries.userId, input.scopeId)
   const forgotTargets = tx
     .select({ parentId: memoryEntries.parentId })
@@ -460,7 +472,7 @@ async function makeRoomInScope(
       parentId: candidate.id,
       status: 'active',
       scope: input.scope,
-      repoId: input.scope === 'repo' ? input.scopeId : null,
+      teamId: input.scope === 'team' ? input.scopeId : null,
       userId: input.scope === 'user' ? input.scopeId : null,
       content: '',
       background: '',
@@ -483,8 +495,8 @@ async function makeRoomInScope(
   // 阶段 2：只清 quote，不再回头清强化；这样不会出现 Q→R 的锁顺序反转。
   while (used + input.needed > MEMORY_SCOPE_CAPACITY_TOKENS) {
     const scopeCondition =
-      input.scope === 'repo'
-        ? eq(memoryEntries.repoId, input.scopeId)
+      input.scope === 'team'
+        ? eq(memoryEntries.teamId, input.scopeId)
         : eq(memoryEntries.userId, input.scopeId)
     // 有 active 强化 = 已有跨任务证据，不算零召回；已有未删除 forgot（草稿或生效）= 已在遗忘流程里。
     const reinforceParents = tx
@@ -531,7 +543,7 @@ async function makeRoomInScope(
       parentId: victim.id,
       status: 'active',
       scope: input.scope,
-      repoId: input.scope === 'repo' ? input.scopeId : null,
+      teamId: input.scope === 'team' ? input.scopeId : null,
       userId: input.scope === 'user' ? input.scopeId : null,
       content: '',
       background: '',
@@ -648,8 +660,8 @@ export async function recordMemoryEntry(
         .limit(1)
       if (sameTask)
         throw new RpcError('MEMORY_REINFORCE_DUPLICATE', '同一任务对同一条记忆只能强化一次')
-      if (target.scope === 'repo' && Number(target.repoId) !== Number(task.repoId))
-        throw new RpcError('PermissionDenied', '不能强化其他代码库的记忆')
+      if (target.scope === 'team' && Number(target.teamId) !== Number(task.teamId))
+        throw new RpcError('PermissionDenied', '不能强化其他团队的记忆')
       const [row] = await tx
         .insert(memoryEntries)
         .values({
@@ -657,7 +669,7 @@ export async function recordMemoryEntry(
           parentId: targetId,
           status: 'draft',
           scope: target.scope,
-          repoId: target.repoId,
+          teamId: target.teamId,
           userId: target.userId,
           content: input.content,
           background: input.background,
@@ -707,8 +719,8 @@ export async function recordMemoryEntry(
         )
         .limit(1)
       if (sameTarget) throw new RpcError('MEMORY_FORGET_DUPLICATE', '该目标已有遗忘记录')
-      if (target.scope === 'repo' && Number(target.repoId) !== Number(task.repoId))
-        throw new RpcError('PermissionDenied', '不能遗忘其他代码库的记忆')
+      if (target.scope === 'team' && Number(target.teamId) !== Number(task.teamId))
+        throw new RpcError('PermissionDenied', '不能遗忘其他团队的记忆')
       const [row] = await tx
         .insert(memoryEntries)
         .values({
@@ -716,7 +728,7 @@ export async function recordMemoryEntry(
           parentId: targetId,
           status: 'draft',
           scope: target.scope,
-          repoId: target.repoId,
+          teamId: target.teamId,
           userId: target.userId,
           content: input.content,
           background: input.background,
@@ -733,9 +745,9 @@ export async function recordMemoryEntry(
       return { id: Number(row?.id), kind: 'forgot', status: 'draft' }
     }
     const scope = input.scope
-    if (scope !== 'user' && scope !== 'repo')
-      throw new RpcError('InvalidParams', '新建记忆必须提供 --scope user|repo')
-    const repoId = scope === 'repo' ? Number(task.repoId) : null
+    if (scope !== 'user' && scope !== 'team')
+      throw new RpcError('InvalidParams', '新建记忆必须提供 --scope user|team')
+    const teamId = scope === 'team' ? Number(task.teamId) : null
     const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
     const userId = scope === 'user' ? ownerUserId : null
     if (scope === 'user' && userId === null)
@@ -759,7 +771,7 @@ export async function recordMemoryEntry(
         parentId: null,
         status: 'draft',
         scope,
-        repoId,
+        teamId,
         userId,
         content: input.content,
         background: input.background,
@@ -821,7 +833,7 @@ export async function reviewMemoryEntry(
     if (kind === 'quote') {
       const room = await makeRoomInScope(tx, {
         scope: entry.scope as MemoryScope,
-        scopeId: Number(entry.repoId ?? entry.userId),
+        scopeId: Number(entry.teamId ?? entry.userId),
         needed: Number(entry.tokenCount),
         excludeId: null,
         evictorUserId: input.actor.userId,
@@ -849,7 +861,7 @@ export async function reviewMemoryEntry(
         throw new RpcError('MEMORY_REINFORCE_LIMIT', '每条记忆最多 5 条强化')
       const room = await makeRoomInScope(tx, {
         scope: parent.scope as MemoryScope,
-        scopeId: Number(parent.repoId ?? parent.userId),
+        scopeId: Number(parent.teamId ?? parent.userId),
         needed: Number(entry.tokenCount),
         excludeId: Number(parent.id),
         evictorUserId: input.actor.userId,
@@ -899,7 +911,7 @@ export interface ListMemoryInput {
   author: MemoryAuthor
   actor: RepoReadActor
   userId?: number
-  repoId?: number
+  teamId?: number
   kind?: MemoryKind | 'all'
   status?: MemoryStatus[] | 'all'
   parentId?: number
@@ -911,25 +923,25 @@ async function resolveScopeTargets(
   input: ListMemoryInput,
   actor: RepoReadActor,
 ): Promise<ScopeTarget[]> {
-  if (input.userId !== undefined && input.repoId !== undefined)
-    throw new RpcError('InvalidParams', '--user 与 --repo 互斥')
-  if (input.repoId !== undefined) {
-    if (!(await canReadRepo(db, actor, input.repoId))) repoPermissionDenied()
-    return [{ scope: 'repo', scopeId: input.repoId }]
+  if (input.userId !== undefined && input.teamId !== undefined)
+    throw new RpcError('InvalidParams', '--user 与 --team 互斥')
+  if (input.teamId !== undefined) {
+    if (!(await canReadTeam(db, actor, input.teamId))) teamPermissionDenied()
+    return [{ scope: 'team', scopeId: input.teamId }]
   }
   if (input.userId !== undefined) return [{ scope: 'user', scopeId: input.userId }]
   const taskId = input.author.taskId
-  if (taskId === null) throw new RpcError('InvalidParams', '请指定 --user 或 --repo')
+  if (taskId === null) throw new RpcError('InvalidParams', '请指定 --user 或 --team')
   const task = await loadTaskRow(db, taskId)
   if (!task) throw new RpcError('InvalidParams', '当前任务不存在')
   const candidates: ScopeTarget[] = []
   if (task.ownerUserId !== null)
     candidates.push({ scope: 'user', scopeId: Number(task.ownerUserId) })
-  candidates.push({ scope: 'repo', scopeId: Number(task.repoId) })
-  // 个人池公开；当前任务 repo 池不可见则剔除（不因库失权挡住个人池）
+  candidates.push({ scope: 'team', scopeId: Number(task.teamId) })
+  // 个人池公开；当前任务 team 池不可见则剔除（不因团队失权挡住个人池）
   const targets: ScopeTarget[] = []
   for (const target of candidates) {
-    if (target.scope === 'user' || (await canReadRepo(db, actor, target.scopeId)))
+    if (target.scope === 'user' || (await canReadTeam(db, actor, target.scopeId)))
       targets.push(target)
   }
   return targets
@@ -938,8 +950,8 @@ function quoteScopeTargetCondition(targets: readonly ScopeTarget[]) {
   const parts = targets.map((target) =>
     and(
       eq(memoryEntries.scope, target.scope),
-      target.scope === 'repo'
-        ? eq(memoryEntries.repoId, target.scopeId)
+      target.scope === 'team'
+        ? eq(memoryEntries.teamId, target.scopeId)
         : eq(memoryEntries.userId, target.scopeId),
     ),
   )
@@ -1021,8 +1033,8 @@ export async function listMemoryEntries(
   if (input.parentId !== undefined) {
     const parent = await loadEntryRow(db, input.parentId)
     if (!parent || (!includeDeleted && parent.deletedAt !== null)) return []
-    if (parent.scope === 'repo' && !(await canReadRepo(db, input.actor, Number(parent.repoId))))
-      repoPermissionDenied()
+    if (parent.scope === 'team' && !(await canReadTeam(db, input.actor, Number(parent.teamId))))
+      teamPermissionDenied()
     const kinds: MemoryKind[] =
       input.kind === 'reinforce' || input.kind === 'forgot' ? [input.kind] : ['reinforce', 'forgot']
     const conditions = [
@@ -1093,8 +1105,8 @@ export async function getMemoryEntry(
   const entry = await loadEntryRow(db, input.id)
   if (!entry) notFound(input.id)
   // 归属就在本行（quote 与子条同值）；个人记忆公开
-  if (entry.scope === 'repo' && !(await canReadRepo(db, input.actor, Number(entry.repoId))))
-    repoPermissionDenied()
+  if (entry.scope === 'team' && !(await canReadTeam(db, input.actor, Number(entry.teamId))))
+    teamPermissionDenied()
   const [taskRow] = await db
     .select({ title: tasks.title })
     .from(tasks)
@@ -1246,7 +1258,7 @@ async function assertCanManageMemory(
     if (Number(source.userId) === actor.userId) return
     permissionDenied(messages.denied)
   }
-  if (await canUseRepo(db, actor, Number(source.repoId))) return
+  if (await canReadTeam(db, actor, Number(source.teamId))) return
   permissionDenied(messages.denied)
 }
 export async function deleteMemoryEntry(
@@ -1287,7 +1299,7 @@ export interface RestoredMemory {
  * - 强化先判父条可用（已删 / 已遗忘 → MEMORY_TARGET_GONE），再判幂等；
  * - 冲突预检查严格镜像部分唯一索引（quote_event / child_event / reinforce_task）；
  * - 恢复 quote / reinforce 时撤回容量驱逐留痕（active、未删、正文为空的 forgot）；
- * - 普通 Agent 只能恢复 `evicted`，范围仍按任务负责人 / 代码库权限判定；
+ * - 普通 Agent 只能恢复 `evicted`，范围仍按任务负责人 / 团队权限判定；
  * - 不做容量检查、不淘汰别的记忆；容量仍只在 accept 时执行。
  */
 export async function restoreMemoryEntry(
@@ -1395,16 +1407,16 @@ export async function restoreMemoryEntry(
 
 export async function listEffectiveMemories(
   db: ServerOrm,
-  input: { userId: number | null; repoId: number | null },
+  input: { userId: number | null; teamId: number | null },
 ): Promise<EffectiveMemoryGroup[]> {
   const targets: ScopeTarget[] = []
   if (input.userId !== null) targets.push({ scope: 'user', scopeId: input.userId })
-  if (input.repoId !== null) targets.push({ scope: 'repo', scopeId: input.repoId })
+  if (input.teamId !== null) targets.push({ scope: 'team', scopeId: input.teamId })
   const groups: EffectiveMemoryGroup[] = []
   for (const target of targets) {
     const scopeCondition =
-      target.scope === 'repo'
-        ? eq(memoryEntries.repoId, target.scopeId)
+      target.scope === 'team'
+        ? eq(memoryEntries.teamId, target.scopeId)
         : eq(memoryEntries.userId, target.scopeId)
     const quotes = await db
       .select()
@@ -1483,7 +1495,7 @@ export function renderEffectiveMemory(groups: readonly EffectiveMemoryGroup[]): 
 }
 export async function renderSessionMemory(
   db: ServerOrm,
-  input: { userId: number | null; repoId: number | null },
+  input: { userId: number | null; teamId: number | null },
 ): Promise<string> {
   return renderEffectiveMemory(await listEffectiveMemories(db, input))
 }

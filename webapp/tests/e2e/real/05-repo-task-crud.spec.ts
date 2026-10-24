@@ -200,7 +200,6 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     title: updatedTitle,
     description: updatedDescription,
     isRecurring: false,
-    credentialIds: [],
   })
   // 编辑保存后留在编辑页
   await expect(page).toHaveURL(new RegExp(`/home/tasks/${task.id}/edit$`))

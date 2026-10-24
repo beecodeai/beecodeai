@@ -85,8 +85,30 @@ async function userIdByLabel(prefix: string): Promise<number> {
 }
 
 async function createRepo(name: string): Promise<Record<string, unknown>> {
-  return (await rpc('repo/create', { name, repoType: 'git', gitUrl: `git@example/${name}.git` }))
-    .body
+  return (
+    await rpc('repo/create', {
+      teamId: 1,
+      name,
+      repoType: 'git',
+      gitUrl: `git@example/${name}.git`,
+    })
+  ).body
+}
+
+async function createRepoAs(token: string, name: string): Promise<Record<string, unknown>> {
+  const teams = await rpcAs(token, 'team/list', {})
+  const teamId = Number(
+    (teams.body.items as Array<{ id: number; canGovern: boolean }>).find((team) => team.canGovern)
+      ?.id ?? 1,
+  )
+  return (
+    await rpcAs(token, 'repo/create', {
+      teamId,
+      name,
+      repoType: 'git',
+      gitUrl: `git@example/${name}.git`,
+    })
+  ).body
 }
 
 async function createTask(
@@ -221,13 +243,9 @@ describe('task parent relationship', () => {
     })
     expect(ok.response.status).toBe(200)
 
-    const otherRepo = await rpcAs(otherToken, 'repo/create', {
-      name: 'agent-no-access',
-      repoType: 'git',
-      gitUrl: 'git@example/no-access.git',
-    })
+    const otherRepo = await createRepoAs(otherToken, 'agent-no-access')
     const otherTask = await rpcAs(otherToken, 'task/create', {
-      repoId: otherRepo.body.id,
+      repoId: otherRepo.id,
       title: 'Other',
     })
     const denied = await agentRpc(computerToken, session.id, 'task/setParent', {
@@ -240,14 +258,10 @@ describe('task parent relationship', () => {
   it('cross-repo setParent/create follow decision 7 (current repo member + title echo)', async () => {
     const otherToken = await seedHumanSession(target.database, 'task-parent-other')
     const repoA = await createRepo('cross-a')
-    const repoB = await rpcAs(otherToken, 'repo/create', {
-      name: 'cross-b',
-      repoType: 'git',
-      gitUrl: 'git@example/cross-b.git',
-    })
+    const repoB = await createRepoAs(otherToken, 'cross-b')
     const bInA = await createTask(repoA.id, 'B in A')
     const bTask = await rpcAs(otherToken, 'task/create', {
-      repoId: repoB.body.id,
+      repoId: repoB.id,
       title: 'B',
     })
 
@@ -268,13 +282,9 @@ describe('task parent relationship', () => {
     const otherToken = await seedHumanSession(db, 'task-parent-other')
     const humanId = await userIdByLabel('task-parent')
     const repoA = await createRepo('mention-a')
-    const repoB = await rpcAs(otherToken, 'repo/create', {
-      name: 'mention-b',
-      repoType: 'git',
-      gitUrl: 'git@example/mention-b.git',
-    })
+    const repoB = await createRepoAs(otherToken, 'mention-b')
     const aTask = await createTask(repoA.id, 'A')
-    const bTask = await rpcAs(otherToken, 'task/create', { repoId: repoB.body.id, title: 'B' })
+    const bTask = await rpcAs(otherToken, 'task/create', { repoId: repoB.id, title: 'B' })
 
     const mention = `[@B](mention://task/${String(bTask.body.id)})`
     const first = await rpc('comment/create', { taskId: aTask.id, content: mention })
@@ -286,7 +296,11 @@ describe('task parent relationship', () => {
     )
     expect(Number(noLinks.n)).toBe(0)
 
-    await rpcAs(otherToken, 'repo/addMember', { repoId: repoB.body.id, userId: humanId })
+    const sharedRepo = await rpcAs(otherToken, 'repo/get', { id: repoB.id })
+    await rpcAs(otherToken, 'team/addMember', {
+      teamId: sharedRepo.body.teamId,
+      userId: humanId,
+    })
     const second = await rpc('comment/create', { taskId: aTask.id, content: mention })
     expect(second.response.status).toBe(200)
     const related = (await rpc('task/get', { id: aTask.id })).body.relatedIds as number[]

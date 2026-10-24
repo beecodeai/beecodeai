@@ -23,7 +23,7 @@ export async function assertActiveAgentIds(
  * 与 repo/get 的 status='active' 口径一致；不复用只检查 agents 的 assertActiveAgentIds
  * （后者被 task/recurring 共用，避免越界改 Task 行为）。
  */
-export async function assertUsableRepoAgent(
+export async function assertUsableAgent(
   db: ServerOrm | TaskTransaction,
   agentId: number,
 ): Promise<void> {

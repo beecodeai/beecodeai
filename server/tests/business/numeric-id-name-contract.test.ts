@@ -72,6 +72,7 @@ it('creates named product objects with Server-generated numeric IDs', async () =
     models: [{ id: 'model-a' }],
   })
   const repo = await rpc('repo/create', {
+    teamId: 1,
     id: 'ignored',
     name: '代码库',
     repoType: 'git',
@@ -80,7 +81,8 @@ it('creates named product objects with Server-generated numeric IDs', async () =
   const credential = await rpc('credential/create', {
     id: 'ignored',
     name: '凭证',
-    repoId: repo.body.id,
+    scope: 'team',
+    teamId: 1,
   })
   const agent = await rpc('agent/create', {
     id: 'ignored',
@@ -92,15 +94,15 @@ it('creates named product objects with Server-generated numeric IDs', async () =
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
   })
-  const collection = await rpc('collection/create', { name: '清单', repoIds: [repo.body.id] })
+  const team = await rpc('team/create', { name: '团队' })
 
-  for (const result of [provider, credential, agent, repo, collection])
+  for (const result of [provider, credential, agent, repo, team])
     expect(result.response.status).toBe(200)
   expect(provider.body.id).toBe(1)
   expect(credential.body.id).toBe(1)
   expect(agent.body.id).toBe(1)
   expect(repo.body.id).toBe(1)
-  expect(collection.body.id).toBe(1)
+  expect(team.body.id).toBeGreaterThan(0)
   expect((await rpc('computer/get', { id: 1 })).body).toMatchObject({ id: 1, name: '开发电脑' })
   expect((await rpc('agent/get', { id: 1 })).body).toMatchObject({
     id: 1,
@@ -113,17 +115,19 @@ it('creates named product objects with Server-generated numeric IDs', async () =
 
 it('enforces trimmed non-empty names and same-table case-insensitive uniqueness', async () => {
   const repo = await rpc('repo/create', {
+    teamId: 1,
     name: 'Unique-name repo',
     repoType: 'git',
     gitUrl: 'git@example.com:unique-name.git',
   })
   expect(
-    (await rpc('credential/create', { name: '  Main  ', repoId: repo.body.id })).response.status,
+    (await rpc('credential/create', { name: '  Main  ', scope: 'team', teamId: 1 })).response
+      .status,
   ).toBe(200)
-  const duplicate = await rpc('credential/create', { name: 'main', repoId: repo.body.id })
+  const duplicate = await rpc('credential/create', { name: 'main', scope: 'team', teamId: 1 })
   expect(duplicate.response.status).toBe(409)
   expect(duplicate.body.code).toBe('ObjectAlreadyExists')
-  const blank = await rpc('credential/create', { name: ' \n\t ', repoId: repo.body.id })
+  const blank = await rpc('credential/create', { name: ' \n\t ', scope: 'team', teamId: 1 })
   expect(blank.response.status).toBe(400)
   expect(blank.body.code).toBe('InvalidParams')
   expect((await rpc('credential/get', { id: 1 })).body).toMatchObject({ name: 'Main' })

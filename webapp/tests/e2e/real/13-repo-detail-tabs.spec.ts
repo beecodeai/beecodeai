@@ -102,13 +102,15 @@ test('Non-git repo detail hides the tab bar', async ({ page, request }) => {
     localPath: `/tmp/${runPrefix}-local-tabs`,
     description: `${runPrefix} local description`,
   })
-  const emptyId = await createRepo(request, {
-    name: `${runPrefix} empty tabs`,
-    repoType: 'empty',
-    description: `${runPrefix} empty description`,
+  const secondLocalId = await createRepo(request, {
+    name: `${runPrefix} local tabs 2`,
+    repoType: 'local_path',
+    computerId: computer.id,
+    localPath: `/tmp/${runPrefix}-local-tabs-2`,
+    description: `${runPrefix} local description 2`,
   })
 
-  for (const repoId of [localPathId, emptyId]) {
+  for (const repoId of [localPathId, secondLocalId]) {
     await page.goto(`/repos/${repoId}`)
     await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(1)
     await expect(page.getByRole('tab')).toHaveCount(0)

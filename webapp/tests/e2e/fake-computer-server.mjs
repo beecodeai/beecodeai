@@ -72,6 +72,7 @@ let repos = acceptance
   ? [
       {
         id: 701,
+        teamId: 1,
         name: 'BPR 5 Repo',
         repoType: 'git',
         computerId: null,
@@ -82,7 +83,6 @@ let repos = acceptance
         allowInitScript: false,
         initSource: 'repo_file',
         workdirCacheSource: 'repo_file',
-        credentialIds: [],
         createdAt: 1,
         updatedAt: 1,
       },
@@ -806,7 +806,6 @@ function enableTaskSessionFixtures() {
       computerId: null,
       gitUrl: 'git@example/repo.git',
       branch: 'main',
-      credentialIds: [],
       createdAt: 1,
       updatedAt: 1,
     },
@@ -816,7 +815,6 @@ function enableTaskSessionFixtures() {
       repoType: 'local_path',
       computerId: 1,
       localPath: '/srv/repo',
-      credentialIds: [],
       createdAt: 1,
       updatedAt: 1,
     },
@@ -1033,7 +1031,6 @@ const server = http
           computerId: null,
           gitUrl: 'git@example/search.git',
           branch: 'main',
-          credentialIds: [],
           createdAt: 1,
           updatedAt: 1,
         },
@@ -1044,7 +1041,6 @@ const server = http
           computerId: null,
           gitUrl: 'git@example/docs.git',
           branch: 'main',
-          credentialIds: [],
           createdAt: 1,
           updatedAt: 1,
         },
@@ -1153,7 +1149,6 @@ const server = http
           computerId: null,
           gitUrl: 'git@example/visual.git',
           branch: 'feature/session-state-visual-layout',
-          credentialIds: [],
           createdAt: 1,
           updatedAt: 1,
         },
@@ -1187,7 +1182,6 @@ const server = http
           computerId: null,
           gitUrl: 'https://github.com/acme/app.git',
           branch: 'main',
-          credentialIds: [],
           createdAt: 1,
           updatedAt: 1,
         },
@@ -1460,20 +1454,22 @@ const server = http
       user.status = params.disabled ? 'disabled' : 'active'
       return send(res, 200, user)
     }
-    if (acceptance && req.url === '/api/collection/list')
+    if (req.url === '/api/team/list')
       return send(res, 200, {
         items: [
           {
-            id: 101,
-            name: 'BPR 5 验收清单',
-            repoIds: [701],
-            order: 1,
+            id: 1,
+            name: '验收团队',
+            description: 'fake server team',
+            ownerUserId: 1,
             createdAt: 1,
             updatedAt: 1,
+            repoCount: 1,
+            openTaskCount: 1,
+            canGovern: true,
           },
         ],
       })
-    if (req.url === '/api/collection/list') return send(res, 200, { items: [] })
     if (req.url === '/api/memory/list') {
       if (!acceptance) return send(res, 200, { items: [] })
       return send(res, 200, {
@@ -1483,6 +1479,7 @@ const server = http
             kind: 'quote',
             status: 'verified',
             parentId: null,
+            scope: 'team',
             content: '中心 Memory 验收数据',
             reinforceCount: 0,
             createdAt: 1,

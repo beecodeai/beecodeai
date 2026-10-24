@@ -7,7 +7,7 @@
  */
 import { Check, Copy } from 'lucide-react'
 import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
-import { formatTaskReference } from '@/lib/display-labels'
+import { formatTaskReferenceFor } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { isTaskRunning } from '@/lib/task-state.js'
 import { cn } from '@/lib/utils'
@@ -43,7 +43,8 @@ export function TaskIdentifierLine({
       </span>
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="min-w-0 truncate text-[13px] text-slate-500">
-          {formatTaskReference(task.id, repoName)}
+          {task.teamName ? `${task.teamName} · ` : ''}
+          {formatTaskReferenceFor(task, repoName)}
         </span>
         <button
           type="button"

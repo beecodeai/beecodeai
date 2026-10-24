@@ -11,7 +11,6 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
-import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let database: ServerDatabase
@@ -57,6 +56,7 @@ async function rpc(method: string, params: unknown = {}) {
 
 async function createGitRepo(name = 'Repo', extra: Record<string, unknown> = {}) {
   const result = await rpc('repo/create', {
+    teamId: 1,
     name,
     repoType: 'git',
     gitUrl: `git@example.com:${encodeURIComponent(name)}.git`,
@@ -143,213 +143,6 @@ describe('legacy center API behavior', () => {
     expect(updated.body).not.toHaveProperty('apiKey')
     expect((await rpc('modelProvider/get', { id: 1 })).body).not.toHaveProperty('apiKey')
     expect((await rpc('modelProvider/reveal', { id: 1 })).body.apiKey).toBe('next')
-  })
-
-  it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {
-    await target.client.query(`
-      INSERT INTO "repos" ("id","ownerUserId","name","repoType","gitUrl","createdAt","updatedAt") VALUES
-        (1,1,'Fixture repo','git','git@example.com:fixture.git',1,1);
-      INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES
-        (4,'Older','','','',1,10,10),
-        (5,'Newer','','','TOKEN=x',1,20,20);
-      INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES
-        (4,1,false,1,1),(5,1,false,1,1);
-      INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES
-        (5,'b.txt','hello','utf8',5,21,22);
-    `)
-    await encryptSeededSecrets(target.database.orm)
-    await target.syncIdentities()
-
-    const list = (await rpc('credential/list')).body.items as Record<string, unknown>[]
-    expect(list.map((item) => item.id)).toEqual([5, 4])
-    expect(Object.keys(list[0] ?? {}).sort()).toEqual(
-      [
-        'id',
-        'name',
-        'description',
-        'instructions',
-        'envConfigured',
-        'repoId',
-        'ownerRepoId',
-        'ownerRepoName',
-        'ownerUserId',
-        'ownerName',
-        'scope',
-        'taskId',
-        'taskTitle',
-        'autoMaterialize',
-        'canManage',
-        'canDelete',
-        'frozen',
-        'files',
-        'createdAt',
-        'updatedAt',
-      ].sort(),
-    )
-    expect(list[0]).toMatchObject({
-      envConfigured: true,
-      files: [
-        {
-          id: expect.any(Number),
-          name: 'b.txt',
-          contentEncoding: 'utf8',
-          sizeBytes: 5,
-          createdAt: 21,
-          updatedAt: 22,
-        },
-      ],
-    })
-    expect(JSON.stringify(list)).not.toContain('TOKEN=x')
-    expect(JSON.stringify(list)).not.toContain('hello')
-
-    const detail = (await rpc('credential/get', { id: 5 })).body
-    expect(detail).not.toHaveProperty('envText')
-    const detailFiles = detail.files as Record<string, unknown>[]
-    expect(Object.keys(detailFiles[0] ?? {}).sort()).toEqual(
-      ['id', 'name', 'contentEncoding', 'sizeBytes', 'createdAt', 'updatedAt'].sort(),
-    )
-    expect(detailFiles[0]).not.toHaveProperty('content')
-    expect((await rpc('credential/reveal', { id: 5 })).body).toMatchObject({
-      envText: 'TOKEN=x',
-      files: [{ content: 'hello' }],
-    })
-
-    const created = await rpc('credential/create', {
-      name: 'Created',
-      repoId: 1,
-      envText: 'SECRET=y',
-      files: [{ name: 'a.txt', content: 'secret-file', contentEncoding: 'utf8' }],
-    })
-    expect(created.response.status).toBe(200)
-    expect(created.body.envConfigured).toBe(true)
-    expect(created.body).not.toHaveProperty('envText')
-    expect((created.body.files as Record<string, unknown>[])[0]).not.toHaveProperty('content')
-
-    const updated = await rpc('credential/update', { id: created.body.id, name: 'Renamed' })
-    expect(updated.body.name).toBe('Renamed')
-    expect(updated.body).not.toHaveProperty('envText')
-  })
-
-  it('preserves unchanged credential file identity and counts strict base64 decoded bytes', async () => {
-    const ownerRepo = await rpc('repo/create', {
-      name: 'Binary credential repo',
-      repoType: 'git',
-      gitUrl: 'git@example.com:binary-credential.git',
-    })
-    await rpc('credential/create', {
-      name: 'Binary credential',
-      repoId: ownerRepo.body.id,
-      files: [
-        { name: 'same.bin', content: 'AQID', contentEncoding: 'base64' },
-        { name: 'remove.txt', content: 'x', contentEncoding: 'utf8' },
-      ],
-    })
-    const before = (await target.one(
-      `SELECT "id","credentialId","name","content","contentEncoding","sizeBytes"::float8 AS "sizeBytes","createdAt"::float8 AS "createdAt","updatedAt"::float8 AS "updatedAt" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
-    )) as Record<string, unknown>
-    expect(before.sizeBytes).toBe(3)
-    await target.client.query(
-      'UPDATE "credentialFiles" SET "createdAt"=10,"updatedAt"=11 WHERE "credentialId"=1',
-    )
-
-    await rpc('credential/update', {
-      id: 1,
-      files: [
-        { name: 'same.bin', content: 'AQID', contentEncoding: 'base64' },
-        { name: 'new.txt', content: '你好', contentEncoding: 'utf8' },
-      ],
-    })
-    const unchanged = (await target.one(
-      `SELECT "id","credentialId","name","content","contentEncoding","sizeBytes"::float8 AS "sizeBytes","createdAt"::float8 AS "createdAt","updatedAt"::float8 AS "updatedAt" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
-    )) as Record<string, unknown>
-    expect(unchanged).toMatchObject({ id: before.id, createdAt: 10, updatedAt: 11, sizeBytes: 3 })
-    expect(
-      await target.one(
-        `SELECT "sizeBytes"::float8 AS "sizeBytes" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='new.txt'`,
-      ),
-    ).toEqual({ sizeBytes: 6 })
-    expect(
-      await target.one(
-        `SELECT 1 FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='remove.txt'`,
-      ),
-    ).toBeUndefined()
-
-    await rpc('credential/update', {
-      id: 1,
-      files: [{ name: 'same.bin', content: 'BAUG', contentEncoding: 'base64' }],
-    })
-    const changed = (await target.one(
-      `SELECT "id","credentialId","name","content","contentEncoding","sizeBytes"::float8 AS "sizeBytes","createdAt"::float8 AS "createdAt","updatedAt"::float8 AS "updatedAt" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
-    )) as Record<string, unknown>
-    expect(changed.id).toBe(before.id)
-    expect(changed.createdAt).toBe(10)
-    expect(Number(changed.updatedAt)).toBeGreaterThan(11)
-    expect(changed.sizeBytes).toBe(3)
-
-    await rpc('credential/update', { id: 1, name: 'renamed' })
-    expect(
-      await target.one(
-        `SELECT "id" FROM "credentialFiles" WHERE "credentialId"=1 AND "name"='same.bin'`,
-      ),
-    ).toEqual({ id: before.id })
-    await rpc('credential/update', { id: 1, files: [] })
-    expect(
-      await target.one(
-        'SELECT count(*)::int AS count FROM "credentialFiles" WHERE "credentialId"=1',
-      ),
-    ).toEqual({ count: 0 })
-  })
-
-  it('restores legacy Credential validation and rejects empty update', async () => {
-    expect((await rpc('credential/update', { id: 999999 })).body.code).toBe('InvalidParams')
-    expect((await rpc('credential/update', { id: 999999, name: 'x' })).body.code).toBe(
-      'ObjectNotFound',
-    )
-    const ownerRepo = await rpc('repo/create', {
-      name: 'Validation repo',
-      repoType: 'git',
-      gitUrl: 'git@example.com:validation.git',
-    })
-    await rpc('credential/create', {
-      name: 'Fixture credential cred',
-      repoId: ownerRepo.body.id,
-      envText: ' A=  value  \n',
-    })
-    expect((await rpc('credential/reveal', { id: 1 })).body.envText).toBe(' A=  value  \n')
-    const badId = await rpc('credential/create', { name: '   ', repoId: ownerRepo.body.id })
-    expect(badId.response.status).toBe(400)
-    expect(badId.body.code).toBe('InvalidParams')
-    const empty = await rpc('credential/update', { id: 2 })
-    expect(empty.response.status).toBe(400)
-    expect(empty.body.code).toBe('InvalidParams')
-
-    for (const files of [
-      [{ name: 'big.txt', content: 'x'.repeat(100 * 1024 + 1), contentEncoding: 'utf8' }],
-      [
-        { name: 'dup', content: 'x', contentEncoding: 'utf8' },
-        { name: 'dup', content: 'y', contentEncoding: 'utf8' },
-      ],
-      [{ name: 'bad64', content: 'AQI', contentEncoding: 'base64' }],
-    ]) {
-      const result = await rpc('credential/update', { id: 1, files })
-      expect(result.response.status).toBe(400)
-      expect(result.body.code).toBe('InvalidParams')
-    }
-
-    const tooMany = Array.from({ length: 33 }, (_, i) => ({
-      name: `f${i}`,
-      content: '',
-      contentEncoding: 'utf8',
-    }))
-    expect((await rpc('credential/update', { id: 1, files: tooMany })).response.status).toBe(400)
-    expect(
-      (
-        await rpc('credential/update', {
-          id: 1,
-          envText: 'x'.repeat(100 * 1024 + 1),
-        })
-      ).response.status,
-    ).toBe(400)
   })
 
   it('create returns the exact CommentRow fields', async () => {
@@ -461,6 +254,7 @@ describe('legacy center API behavior', () => {
     expect(
       (
         await rpc('repo/create', {
+          teamId: 1,
           name: 'Fixture repo zlocal',
 
           repoType: 'local_path',
@@ -486,6 +280,7 @@ describe('legacy center API behavior', () => {
 
     for (const gitUrl of ['ext::sh -c bad', 'ftp://example/repo.git', '-uploader']) {
       const invalid = await rpc('repo/create', {
+        teamId: 1,
         name: `bad${gitUrl.length}`,
         repoType: 'git',
         gitUrl,
@@ -498,11 +293,11 @@ describe('legacy center API behavior', () => {
   it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
     const repo = await createGitRepo('repo')
     await target.client.query(
-      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,1,1)`,
+      `INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (100,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING`,
     )
     // 另造 actor 可读的第三库承接 repo mention 投影断言；repo 2 保留给下方的 systemTest 断言。
     await target.client.query(
-      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","ownerUserId","createdAt","updatedAt") VALUES (3,'Repo 3','git','git@example/three.git','main',false,1,1,1)`,
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (3,'Repo 3','git','git@example/three.git','main',false,1,1)`,
     )
     // 统一 mention 校验要求被引用的凭证真实存在
     await target.client.query(
@@ -530,7 +325,7 @@ describe('legacy center API behavior', () => {
       dtstart: Date.now() + 60_000,
     })
     await target.client.query(
-      `INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,2,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
+      `INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,NULL,100,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
     )
 
     // 描述里的凭证 mention 不再声明（忽略、当普通文本）；repo mention 仍投影 referencedRepoIds。

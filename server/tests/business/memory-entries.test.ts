@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { memoryEntries, repoMembers, repos, taskEvents, tasks, users } from '../../src/db/schema.js'
+import { memoryEntries, repos, taskEvents, tasks, teamMembers, users } from '../../src/db/schema.js'
 import {
   deleteMemoryEntry,
   getMemoryEntry,
@@ -61,16 +61,20 @@ async function seed() {
   ])
   await orm.insert(repos).values({
     id: 29,
-    ownerUserId: 1,
+    teamId: target.defaultTeamId,
     name: 'repo',
-    repoType: 'empty',
-    agentIds: [],
+    repoType: 'git',
     createdAt: 1,
     updatedAt: 1,
   })
-  await orm
-    .insert(repoMembers)
-    .values({ id: 1, repoId: 29, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
+  await orm.insert(teamMembers).values({
+    id: 1,
+    teamId: target.defaultTeamId,
+    userId: 2,
+    role: 'member',
+    createdAt: 1,
+    updatedAt: 1,
+  })
   const taskRows = []
   const eventRows = []
   for (let index = 0; index < 8; index += 1) {
@@ -80,6 +84,7 @@ async function seed() {
     taskRows.push({
       id: taskId,
       repoId: 29,
+      teamId: target.defaultTeamId,
       title: `task ${taskId}`,
       status: 'open',
       agentIds: [executor, reviewer],
@@ -141,7 +146,7 @@ describe('memoryEntries record/review', () => {
   it('新建落 draft、不注入；accept 后 unverified 才注入', async () => {
     const quote = await createQuote()
     expect(quote).toMatchObject({ kind: 'quote', status: 'draft' })
-    expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).toBe('')
+    expect(await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })).toBe('')
     const reviewed = await reviewMemoryEntry(orm(), {
       author: agent(11, 100),
       actor: ACTOR_OWNER,
@@ -149,7 +154,7 @@ describe('memoryEntries record/review', () => {
       action: 'accept',
     })
     expect(reviewed).toMatchObject({ kind: 'quote', status: 'unverified' })
-    const rendered = await renderSessionMemory(orm(), { userId: 1, repoId: 29 })
+    const rendered = await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })
     expect(rendered).toContain(QUOTE_CONTENT)
     expect(rendered).toContain('unverified')
     expect(rendered).toContain('memory_scope scope=')
@@ -171,7 +176,7 @@ describe('memoryEntries record/review', () => {
       id: quote.id,
       action: 'accept',
     })
-    const rendered = await renderSessionMemory(orm(), { userId: 1, repoId: 29 })
+    const rendered = await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })
     expect(rendered).toContain('做最小有效 & <注意>')
     expect(rendered).not.toContain('&amp;')
     expect(rendered).not.toContain('&lt;')
@@ -246,7 +251,7 @@ describe('memoryEntries record/review', () => {
     const entry = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
     expect(entry.entry.status).toBe('verified')
     expect(entry.entry.reinforceCount).toBe(1)
-    const rendered = await renderSessionMemory(orm(), { userId: 1, repoId: 29 })
+    const rendered = await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })
     expect(rendered).toContain('verified')
     expect(rendered).toContain('再次确认')
     await expect(
@@ -306,7 +311,7 @@ describe('memoryEntries record/review', () => {
     const after = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
     expect(after.entry.status).toBe('unverified')
     expect(after.entry.reinforceCount).toBe(0)
-    const rendered = await renderSessionMemory(orm(), { userId: 1, repoId: 29 })
+    const rendered = await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })
     expect(rendered).not.toContain('再次确认')
   })
   it('每条记忆最多 5 条强化，第 6 条 accept 拒绝', async () => {
@@ -433,7 +438,7 @@ describe('memoryEntries list/get/delete', () => {
     expect(children.map((item) => item.id)).toEqual([reinforce.id])
     const byRepo = await listMemoryEntries(orm(), {
       author: agent(10, 100),
-      repoId: 29,
+      teamId: target.defaultTeamId,
       actor: ACTOR_OWNER,
     })
     expect(byRepo).toHaveLength(0)
@@ -584,7 +589,7 @@ describe('memoryEntries restore', () => {
         parentId: null,
         status: 'unverified',
         scope: 'user',
-        repoId: null,
+        teamId: null,
         userId: 1,
         content: `填充条目 ${input.id}`,
         background: '',
@@ -605,7 +610,9 @@ describe('memoryEntries restore', () => {
     expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry).toMatchObject(
       { selfDeleted: true, deletedReason: 'manual' },
     )
-    expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).not.toContain(QUOTE_CONTENT)
+    expect(
+      await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId }),
+    ).not.toContain(QUOTE_CONTENT)
 
     await expect(
       restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
@@ -619,7 +626,9 @@ describe('memoryEntries restore', () => {
       sourceEventId: 1001,
       status: 'unverified',
     })
-    expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).toContain(QUOTE_CONTENT)
+    expect(await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })).toContain(
+      QUOTE_CONTENT,
+    )
   })
 
   it('恢复被容量淘汰的 quote：识别 evicted、撤回留痕、重新注入', async () => {
@@ -650,7 +659,9 @@ describe('memoryEntries restore', () => {
     })
     expect(traces).toHaveLength(1)
     expect(traces[0]?.deletedAt).not.toBeNull()
-    expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).toContain('填充条目 900')
+    expect(await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })).toContain(
+      '填充条目 900',
+    )
   })
 
   it('恢复强化：父 quote 从 unverified 回到 verified', async () => {
@@ -755,7 +766,7 @@ describe('memoryEntries restore', () => {
       parentId: quote.id,
       status: 'forgotten',
       scope: 'user',
-      repoId: null,
+      teamId: null,
       userId: 1,
       content: '已撤回强化',
       background: '',
@@ -911,5 +922,63 @@ describe('memoryEntries restore', () => {
       action: 'accept',
     })
     expect(reviewed.evicted.map((entry) => entry.id)).toEqual([910])
+  })
+})
+
+describe('team capacity', () => {
+  it('团队池跨库共享 16k：accept 触发淘汰，恢复后重新注入', async () => {
+    const [filled] = await orm()
+      .insert(memoryEntries)
+      .values({
+        kind: 'quote',
+        parentId: null,
+        status: 'unverified',
+        scope: 'team',
+        teamId: target.defaultTeamId,
+        userId: null,
+        content: '团队填充条目',
+        background: '',
+        exposition: '',
+        tokenCount: MEMORY_SCOPE_CAPACITY_TOKENS,
+        sourceEventId: 9901,
+        sourceTaskId: 100,
+        sourceText: COMMENT_2,
+        sourceUserId: 1,
+        createdAt: 1000,
+        updatedAt: 1000,
+      })
+      .returning({ id: memoryEntries.id })
+    if (!filled) throw new Error('missing filled memory')
+    const quote = await recordMemoryEntry(orm(), {
+      author: agent(12, 101),
+      actor: ACTOR_OWNER,
+      eventId: 1101,
+      content: QUOTE_CONTENT,
+      sourceText: COMMENT_1,
+      background: 'b',
+      exposition: 'r',
+      scope: 'team',
+    })
+    const reviewed = await reviewMemoryEntry(orm(), {
+      author: agent(13, 101),
+      actor: ACTOR_OWNER,
+      id: quote.id,
+      action: 'accept',
+    })
+    expect(reviewed.evicted.map((entry) => entry.id)).toContain(Number(filled.id))
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: Number(filled.id) })).entry,
+    ).toMatchObject({ deletedReason: 'evicted' })
+
+    await expect(
+      restoreMemoryEntry(orm(), {
+        author: { type: 'user', id: 1, taskId: null },
+        actor: ACTOR_OWNER,
+        id: Number(filled.id),
+      }),
+    ).resolves.toMatchObject({ kind: 'quote', status: 'unverified' })
+    expect(await renderSessionMemory(orm(), { userId: 1, teamId: target.defaultTeamId })).toContain(
+      '团队填充条目',
+    )
   })
 })

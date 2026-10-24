@@ -2,7 +2,7 @@
  * 本地验收环境的自动播种逻辑。
  *
  * 默认用占位 Provider 播种可视化业务数据（Provider、全部 Runtime Agent、Repo、
- * Credential、Collection 与多状态示例 Task），页面打开即可查看；提供验收 env 文件时
+ * Credential 与多状态示例 Task），页面打开即可查看；提供验收 env 文件时
  * 改用真实密钥播种可运行 Session 的 Provider。
  * Provider 值只从验收 env 读取并写入环境私有文件，不进日志或返回值。
  */
@@ -170,23 +170,28 @@ export async function seedManualAcceptance({
     createdAgents.push(agent)
   }
   const [executor, reviewer] = createdAgents
+  const team = await client.createTeam({ name: '验收团队', description: '本地验收可见的团队' })
+  const secondTeam = await client.createTeam({ name: '验收第二团队', description: '多团队分组示例' })
+  for (const agent of createdAgents)
+    await client.addTeamAgent({ teamId: team.id, agentId: agent.id })
   const repo = await client.createRepo({
+    teamId: team.id,
     name: '验收代码库',
     computerId,
     localPath: fixtureRepoRoot,
   })
   // 置顶示例库，覆盖列表「置顶项排最前」
   await client.setRepoPinned({ repoId: repo.id, pinned: true })
-  // 覆盖多 host / 单段 SCP / 空代码库等来源形态
+  // 覆盖多 host / 单段 SCP 等来源形态；无库任务单独播种。
   const extraRepos = []
   for (const definition of [
     { name: '验收 GitHub 库', gitUrl: 'https://github.com/beecodeai/beecodeai.git' },
     { name: '验收 Gitee 库', gitUrl: 'https://gitee.com/beecodeai/demo-app.git' },
     { name: '验收 SCP 库', gitUrl: 'git@git.example.com:standalone.git' },
-    { name: '验收空代码库', repoType: 'empty' },
   ]) {
     extraRepos.push(
       await client.createRepo({
+        teamId: team.id,
         name: definition.name,
         repoType: definition.repoType ?? 'git',
         gitUrl: definition.gitUrl,
@@ -195,18 +200,10 @@ export async function seedManualAcceptance({
   }
   const credential = await client.createCredential({
     name: '验收演示凭证',
-    repoId: repo.id,
+    scope: 'team',
+    teamId: team.id,
     description: '本地验收用占位凭证，不含真实密钥',
     envText: 'DEMO_ACCEPTANCE_KEY=placeholder',
-  })
-  const collection = await client.createCollection({
-    name: '验收示例清单',
-    repoIds: [repo.id],
-  })
-  // 大清单：覆盖「关联多个代码库」的内联全量勾选
-  const bigCollection = await client.createCollection({
-    name: '验收多库清单',
-    repoIds: [repo.id, ...extraRepos.map((item) => item.id)],
   })
   const task = await client.createTask({ repoId: repo.id, title: taskTitle })
   await client.createComment({
@@ -264,6 +261,11 @@ export async function seedManualAcceptance({
   }
   const closedTask = await client.createTask({ repoId: repo.id, title: '验收：已关闭的示例任务' })
   await client.closeTask({ taskId: closedTask.id })
+  // 无库任务：只给 teamId，不传 repoId；用于验收临时工作区链路。
+  const noRepoTask = await client.createTask({
+    teamId: secondTeam.id,
+    title: '验收：无代码库任务',
+  })
   return {
     providerIds: Object.fromEntries(
       [...providerBySelection].map(([selection, provider]) => [selection, provider.id]),
@@ -279,17 +281,17 @@ export async function seedManualAcceptance({
       github: extraRepos[0].id,
       gitee: extraRepos[1].id,
       scp: extraRepos[2].id,
-      empty: extraRepos[3].id,
     },
     credentialId: credential.id,
-    collectionId: collection.id,
-    bigCollectionId: bigCollection.id,
+    teamId: team.id,
+    teamIds: { main: team.id, second: secondTeam.id },
     taskId: task.id,
     taskIds: {
       primary: task.id,
       backlog: backlogTask.id,
       pinned: pinnedTask.id,
       closed: closedTask.id,
+      noRepo: noRepoTask.id,
     },
   }
 }

@@ -7,6 +7,7 @@
  * 规则：候选是全量代码库 → 搜索框常显；置顶优先 → 名称；点行即选并关闭；
  * showCurrent=true 时把当前项置灰并标「当前」，false 时只置灰（@代码库）。
  * 搜索匹配名称 / Git 地址 / 本地路径（通过 PickerItem.keywords）。
+ * allowNone=true 时末尾追加「无代码库（临时工作区）」，选择回调传 null。
  */
 
 import { useMemo } from 'react'
@@ -18,6 +19,8 @@ import {
   sortReposByPinned,
 } from '@/lib/repo-source.js'
 
+const NONE_ID = '__none__'
+
 interface RepoPickerProps {
   visible: boolean
   title: string
@@ -25,8 +28,10 @@ interface RepoPickerProps {
   /** 置灰项（通常是当前项）；showCurrent 决定是否标「当前」。 */
   disabledId?: number | null
   showCurrent?: boolean
-  onSelect: (repoId: number) => void
+  onSelect: (repoId: number | null) => void
   onClose: () => void
+  /** 列表末尾追加「无代码库（临时工作区）」；选择回调传 null。 */
+  allowNone?: boolean
   /** 副行内容：'source' = 完整地址（默认），'description' = 描述（@代码库沿用现状）。 */
   subtitle?: 'source' | 'description'
   /** 无匹配且搜索为空时的空态文案；默认「暂无代码库」。 */
@@ -41,22 +46,22 @@ export function RepoPicker({
   showCurrent = false,
   onSelect,
   onClose,
+  allowNone = false,
   subtitle = 'source',
   emptyText = '暂无代码库',
 }: RepoPickerProps) {
-  const items = useMemo<PickerItem[]>(
-    () =>
-      sortReposByPinned(repos).map((repo) => ({
-        id: repo.id,
-        label: repo.name,
-        subtitle:
-          subtitle === 'description' ? repo.description || '暂无描述' : repoSourceLabel(repo),
-        keywords: [normalizeGitUrl(repo.gitUrl), repo.localPath ?? ''],
-        disabled: repo.id === disabledId,
-        disabledDescription: showCurrent && repo.id === disabledId ? '当前' : '',
-      })),
-    [repos, disabledId, showCurrent, subtitle],
-  )
+  const items = useMemo<PickerItem[]>(() => {
+    const mapped: PickerItem[] = sortReposByPinned(repos).map((repo) => ({
+      id: repo.id,
+      label: repo.name,
+      subtitle: subtitle === 'description' ? repo.description || '暂无描述' : repoSourceLabel(repo),
+      keywords: [normalizeGitUrl(repo.gitUrl), repo.localPath ?? ''],
+      disabled: repo.id === disabledId,
+      disabledDescription: showCurrent && repo.id === disabledId ? '当前' : '',
+    }))
+    if (allowNone) mapped.push({ id: NONE_ID, label: '无代码库（临时工作区）' })
+    return mapped
+  }, [repos, disabledId, showCurrent, subtitle, allowNone])
 
   return (
     <PickerModal
@@ -67,7 +72,7 @@ export function RepoPicker({
       searchPlaceholder="搜索代码库"
       searchEmptyText="没有找到匹配的代码库"
       emptyText={emptyText}
-      onSelect={(item) => onSelect(Number(item.id))}
+      onSelect={(item) => onSelect(item.id === NONE_ID ? null : Number(item.id))}
       onClose={onClose}
     />
   )

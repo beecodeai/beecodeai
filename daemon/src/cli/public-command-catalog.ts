@@ -25,6 +25,11 @@ export const publicCommandCatalog: readonly PublicCommandCatalogEntry[] = [
     load: () => import('./commands/daemon').then((module) => module.registerDaemonCommands),
   },
   {
+    name: 'team',
+    description: getPublicCommandDefinition('team').description,
+    load: () => import('./commands/team').then((module) => module.registerTeamCommands),
+  },
+  {
     name: 'repo',
     description: getPublicCommandDefinition('repo').description,
     load: () => import('./commands/repo').then((module) => module.registerRepoCommands),
@@ -84,11 +89,6 @@ export const publicCommandCatalog: readonly PublicCommandCatalogEntry[] = [
     name: 'memory',
     description: getPublicCommandDefinition('memory').description,
     load: () => import('./commands/memory').then((module) => module.registerMemoryCommands),
-  },
-  {
-    name: 'collection',
-    description: getPublicCommandDefinition('collection').description,
-    load: () => import('./commands/collection').then((module) => module.registerCollectionCommands),
   },
   {
     name: 'runtime',

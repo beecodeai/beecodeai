@@ -104,7 +104,7 @@ describe('event delivery context', () => {
           authorTaskId: null,
           createdAt: 1,
           type: 'comment',
-          content: '[repo](mention://repo/23)',
+          content: '[repo](mention://repo/23) [cred](mention://credential/15)',
         },
       ],
       7,
@@ -112,7 +112,6 @@ describe('event delivery context', () => {
       {
         credentials: new Map([[15, credential]]),
         referencedRepos: new Map([[23, repo]]),
-        repoCredentials: new Map([[23, [15]]]),
       },
     )
 

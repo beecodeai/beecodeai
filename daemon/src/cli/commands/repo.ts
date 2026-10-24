@@ -1,7 +1,7 @@
 /**
  * repo 子命令组 — 项目管理
  *
- * beecodeai repo create --name <name> [--repo-type <type>] [--git-url <url>] [--local-path <path>]
+ * beecodeai repo create --team-id <id> --name <name> [--repo-type <type>] [--git-url <url>] [--local-path <path>]
  * beecodeai repo list
  * beecodeai repo get --id <id>
  * beecodeai repo update --id <id> [--git-url <url>] [--local-path <path>]
@@ -38,6 +38,9 @@ Workdir Cache JSON（v1）：
 
 const REPO_LIST_FIELDS = [
   'id',
+  'teamId',
+  'teamName',
+  'pinnedAt',
   'name',
   'repoType',
   'gitUrl',
@@ -45,15 +48,8 @@ const REPO_LIST_FIELDS = [
   'branch',
   'subdirectory',
   'description',
-  'ownerUserId',
-  'userMemberCount',
-  'agentCount',
   'updatedAt',
 ] as const
-
-const REPO_MEMBER_FIELDS = ['userId', 'displayName', 'role', 'status'] as const
-
-const REPO_AGENT_FIELDS = ['agentId', 'name', 'computerId', 'status'] as const
 
 const REPO_DETAIL_FIELDS = [
   'id',
@@ -64,22 +60,15 @@ const REPO_DETAIL_FIELDS = [
   'branch',
   'subdirectory',
   'description',
-  'ownerUserId',
-  'owner',
+  'teamId',
+  'teamName',
   'createdAt',
   'updatedAt',
 ] as const
 
-/** repo create/get/update 的详情：基础字段 + 成员 + Agent 成员，嵌套成一个对象。 */
+/** repo create/get/update 的详情：基础字段 + 归属团队。 */
 function projectRepoDetail(data: unknown): Record<string, unknown> {
-  const obj = data as Record<string, unknown>
-  const members = Array.isArray(obj.members) ? (obj.members as Record<string, unknown>[]) : []
-  const agents = Array.isArray(obj.agents) ? (obj.agents as Record<string, unknown>[]) : []
-  return {
-    ...pickFields(obj, REPO_DETAIL_FIELDS),
-    members: pickList(members, REPO_MEMBER_FIELDS),
-    agents: pickList(agents, REPO_AGENT_FIELDS),
-  }
+  return pickFields(data as Record<string, unknown>, REPO_DETAIL_FIELDS)
 }
 
 export function registerRepoCommands(program: Command, services: CliCommandServices): void {
@@ -91,8 +80,9 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .command('create')
     .description('创建项目')
     .addHelpText('after', REPO_SETUP_HELP)
+    .requiredOption('--team-id <id>', '归属团队 ID', parsePositiveId)
     .requiredOption('--name <name>', '项目名称')
-    .option('--repo-type <type>', '代码库类型（git | local_path | empty）', 'git')
+    .option('--repo-type <type>', '代码库类型（git | local_path）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
     .option('--local-path <path>', '本地路径（仅 local_path 类型）')
     .option('--branch <branch>', '默认分支', 'main')
@@ -107,6 +97,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(
         async (opts: {
+          teamId: number
           name: string
           repoType?: string
           gitUrl?: string
@@ -118,7 +109,11 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           initShFile?: string
           workdirCacheJsonFile?: string
         }) => {
+          if (opts.repoType !== undefined && !['git', 'local_path'].includes(opts.repoType)) {
+            throw invalidParams('--repo-type 只支持 git 或 local_path')
+          }
           const params: Record<string, unknown> = {
+            teamId: opts.teamId,
             name: opts.name,
             branch: opts.branch,
           }
@@ -207,8 +202,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     )
     .option('--init-sh-file <path>', '使用文件内容作为 Repo init.sh 配置')
     .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
-    .option('--owner-user-id <id>', '负责人用户 ID', parsePositiveId)
-    .option('--clear-owner', '清空负责人')
+    .option('--team-id <id>', '归属团队 ID', parsePositiveId)
     .option('--clear-init-sh', '切回仓库中的 .beecodeai/init.sh')
     .option('--clear-workdir-cache-json', '切回仓库中的 .beecodeai/workdir-cache.json')
     .action(
@@ -224,8 +218,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           allowInitScript?: boolean
           initShFile?: string
           workdirCacheJsonFile?: string
-          ownerUserId?: number
-          clearOwner?: boolean
+          teamId?: number
           clearInitSh?: boolean
           clearWorkdirCacheJson?: boolean
         }) => {
@@ -237,10 +230,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           if (opts.description) params.description = opts.description
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
           if (opts.allowInitScript !== undefined) params.allowInitScript = opts.allowInitScript
-          if (opts.ownerUserId !== undefined && opts.clearOwner)
-            throw invalidParams('--owner-user-id 与 --clear-owner 不能同时使用')
-          if (opts.ownerUserId !== undefined) params.ownerUserId = opts.ownerUserId
-          else if (opts.clearOwner) params.ownerUserId = null
+          if (opts.teamId !== undefined) params.teamId = opts.teamId
           if (opts.initShFile && opts.clearInitSh)
             throw invalidParams('--init-sh-file 与 --clear-init-sh 不能同时使用')
           if (opts.workdirCacheJsonFile && opts.clearWorkdirCacheJson)
@@ -256,78 +246,5 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           output(result, (data) => projectRepoDetail(data))
         },
       ),
-    )
-
-  const memberDetailFields = ['repoId', 'userId', 'role', 'removed'] as const
-  const agentDetailFields = ['repoId', 'agentId', 'added', 'removed'] as const
-
-  repo
-    .command('add-member')
-    .description('添加用户成员')
-    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
-    .requiredOption('--user-id <id>', '用户 ID', parsePositiveId)
-    .option('--role <role>', '角色（maintainer | member）', 'member')
-    .action(
-      withErrorHandling(async (opts: { repoId: number; userId: number; role: string }) => {
-        const result = await serverApiCall('repo/addMember', {
-          repoId: opts.repoId,
-          userId: opts.userId,
-          role: opts.role,
-        })
-        output(result, (data) => {
-          return pickFields(data as Record<string, unknown>, memberDetailFields)
-        })
-      }),
-    )
-
-  repo
-    .command('remove-member')
-    .description('移除用户成员')
-    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
-    .requiredOption('--user-id <id>', '用户 ID', parsePositiveId)
-    .action(
-      withErrorHandling(async (opts: { repoId: number; userId: number }) => {
-        const result = await serverApiCall('repo/removeMember', {
-          repoId: opts.repoId,
-          userId: opts.userId,
-        })
-        output(result, (data) => {
-          return pickFields(data as Record<string, unknown>, memberDetailFields)
-        })
-      }),
-    )
-
-  repo
-    .command('add-agent')
-    .description('添加 Agent 成员')
-    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
-    .requiredOption('--agent-id <id>', 'Agent ID', parsePositiveId)
-    .action(
-      withErrorHandling(async (opts: { repoId: number; agentId: number }) => {
-        const result = await serverApiCall('repo/addAgent', {
-          repoId: opts.repoId,
-          agentId: opts.agentId,
-        })
-        output(result, (data) => {
-          return pickFields(data as Record<string, unknown>, agentDetailFields)
-        })
-      }),
-    )
-
-  repo
-    .command('remove-agent')
-    .description('移除 Agent 成员')
-    .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
-    .requiredOption('--agent-id <id>', 'Agent ID', parsePositiveId)
-    .action(
-      withErrorHandling(async (opts: { repoId: number; agentId: number }) => {
-        const result = await serverApiCall('repo/removeAgent', {
-          repoId: opts.repoId,
-          agentId: opts.agentId,
-        })
-        output(result, (data) => {
-          return pickFields(data as Record<string, unknown>, agentDetailFields)
-        })
-      }),
     )
 }

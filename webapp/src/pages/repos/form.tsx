@@ -6,20 +6,17 @@
  * 编辑保存后留在本页并重灌表单清除 dirty。
  */
 import {
-  Brain,
-  ChevronRight,
+  ArrowLeftRight,
   FolderOpen,
   GitBranch,
-  Key,
   Loader2,
   Lock,
   Pin,
   Save,
   Trash2,
-  Users,
 } from 'lucide-react'
 import { type ElementType, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
@@ -43,15 +40,14 @@ import {
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
-import { getClient } from '@/services/agent-client'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByRepo } from '@/services/deletion-impact'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { useTeamStore } from '@/services/team-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoSetupField } from './repo-setup-fields'
-import { useRepoOwnedCredentials } from './use-repo-credentials'
 
 function validateLocalPathFormat(value: string): string | null {
   return value.trim() ? null : '请输入本地路径'
@@ -68,7 +64,12 @@ export function RepoForm() {
   const taskById = useTaskStore((state) => state.taskById)
   const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
   const repo = isEdit ? repos.find((r) => r.id === id) : undefined
+  const teams = useTeamStore((state) => state.teams)
+  const fetchTeams = useTeamStore((state) => state.fetchTeams)
+  const [searchParams] = useSearchParams()
+  const requestedTeamId = Number(searchParams.get('team') ?? 0)
 
+  const [teamId, setTeamId] = useState<number>(() => repo?.teamId ?? requestedTeamId ?? 0)
   const [repoType, setRepoType] = useState<RepoType>(() => repo?.repoType ?? 'git')
   const [name, setName] = useState(() => repo?.name ?? '')
   const [description, setDescription] = useState(() => repo?.description ?? '')
@@ -78,6 +79,7 @@ export function RepoForm() {
   const [localPath, setLocalPath] = useState(() => repo?.localPath ?? '')
   const [computerId, setComputerId] = useState<number | null>(() => repo?.computerId ?? null)
   const [showComputerPicker, setShowComputerPicker] = useState(false)
+  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
   const [allowInitScript, setAllowInitScript] = useState(() => repo?.allowInitScript ?? false)
   const [initSource, setInitSource] = useState<'repo_file' | 'database'>(
     () => repo?.initSource ?? 'repo_file',
@@ -93,37 +95,22 @@ export function RepoForm() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [ownerConflict, setOwnerConflict] = useState<OwnerConflict | null>(null)
+  const [moveConfirmOpen, setMoveConfirmOpen] = useState(false)
+  const [movePickerOpen, setMovePickerOpen] = useState(false)
+  const [moveTargetId, setMoveTargetId] = useState<number | null>(null)
+  const [moveError, setMoveError] = useState('')
+  const [moving, setMoving] = useState(false)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
-  const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'denied' | 'missing' | 'error'>(
     isEdit ? 'loading' : 'ready',
   )
   const [loadError, setLoadError] = useState('')
 
-  useEffect(() => {
-    if (repo?.id === undefined) return
-    const client = getClient()
-    if (!client) return
-    let cancelled = false
-    void client.memory
-      .list({ repoId: repo.id, kind: 'quote', status: ['unverified', 'verified'] })
-      .then((items) => {
-        if (!cancelled) setMemoryCount(items.length)
-      })
-      .catch(() => {
-        if (!cancelled) setMemoryCount(undefined)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [repo?.id])
   const hydratedRepoId = useRef<number | null>(null)
 
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
-
-  // 该代码库的凭证：归属本 Repo 的凭证 + 「任务启动时自动带上」开关（仅编辑态有 repo）
-  const ownedCredentials = useRepoOwnedCredentials(repo?.id)
 
   const loadRepo = useCallback(async () => {
     if (!id) {
@@ -153,8 +140,17 @@ export function RepoForm() {
   }, [computers.length, fetchComputers])
 
   useEffect(() => {
+    if (teams.length === 0) void fetchTeams()
+  }, [teams.length, fetchTeams])
+
+  useEffect(() => {
+    if (teamId === 0 && teams.length > 0) setTeamId(requestedTeamId || teams[0]!.id)
+  }, [requestedTeamId, teamId, teams])
+
+  useEffect(() => {
     if (repo && hydratedRepoId.current !== repo.id) {
       hydratedRepoId.current = repo.id
+      setTeamId(repo.teamId)
       setRepoType(repo.repoType)
       setName(repo.name)
       setDescription(repo.description ?? '')
@@ -171,21 +167,23 @@ export function RepoForm() {
     }
   }, [repo])
 
+  const moveTargetName = teams.find((team) => team.id === moveTargetId)?.name ?? '目标团队'
   const normalizedName = name.trim()
   const nameDuplicate = repos.some(
     (item) => item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
   )
 
+  const canEdit = !isEdit || repo?.canManage === true
+  const canGovern = repo?.canGovern === true
+  const readOnly = isEdit && repo !== undefined && !canEdit
   const isLocalPath = repo?.repoType === 'local_path'
   const isGit = repo?.repoType === 'git'
-  const activeAgentCount = repo?.agents.filter((agent) => agent.status === 'active').length ?? 0
-
   const canSave =
     normalizedName &&
+    teamId > 0 &&
     !nameDuplicate &&
     !saving &&
-    (repoType === 'empty' ||
-      (repoType === 'git' && Boolean(gitUrl.trim())) ||
+    ((repoType === 'git' && Boolean(gitUrl.trim())) ||
       (computerId !== null && !validateLocalPathFormat(localPath)))
 
   const basicDirty =
@@ -254,6 +252,7 @@ export function RepoForm() {
       setSaving(true)
 
       const base = {
+        teamId,
         name: normalizedName,
         repoType,
         description: description.trim() || undefined,
@@ -297,6 +296,7 @@ export function RepoForm() {
   // 又避免冲掉另一个 Tab 未保存的编辑。
   function syncBasicFrom(next: RepoConfig | undefined) {
     if (!next) return
+    setTeamId(next.teamId)
     setName(next.name)
     setDescription(next.description ?? '')
     setGitUrl(next.gitUrl ?? '')
@@ -336,28 +336,80 @@ export function RepoForm() {
       setError('请输入 Git 仓库地址')
       return
     }
+    void commitBasic()
+  }
+
+  async function commitBasic() {
+    if (!repo) return
     setSaving(true)
     setError('')
     // 清空 → null（描述落 NULL，分支回落 main）；首尾空白归一
-    const base = { name: name.trim(), description: description.trim() || null }
-    updateRepo(
-      repo.id,
-      isLocalPath
-        ? { ...base, computerId: computerId as number, localPath: localPath || null }
-        : isGit
-          ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
-          : base,
-    )
-      .then(() => {
-        syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
-        toast.success('保存成功')
-      })
-      .catch((e) => {
-        setError(errorText(e))
-      })
-      .finally(() => {
-        setSaving(false)
-      })
+    const base = {
+      name: name.trim(),
+      description: description.trim() || null,
+    }
+    try {
+      await updateRepo(
+        repo.id,
+        isLocalPath
+          ? { ...base, computerId: computerId as number, localPath: localPath || null }
+          : isGit
+            ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
+            : base,
+      )
+      syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
+      toast.success('保存成功')
+    } catch (e) {
+      const conflict = parseOwnerConflict(e)
+      if (conflict) {
+        setOwnerConflict(conflict)
+        return
+      }
+      setError(errorText(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function openMovePicker() {
+    if (!repo) return
+    if (basicDirty || workspaceDirty) {
+      toast.info('先保存当前修改，再更换归属团队')
+      return
+    }
+    setMoveError('')
+    setMoveTargetId(null)
+    setMovePickerOpen(true)
+  }
+
+  async function commitMove() {
+    if (!repo || moveTargetId === null) return
+    setMoving(true)
+    setMoveError('')
+    try {
+      const response = await updateRepo(repo.id, { teamId: moveTargetId })
+      syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
+      void fetchTeams()
+      const parts = [
+        '已迁移到「' + moveTargetName + '」，含 ' + response.movedTaskCount + ' 个任务',
+      ]
+      if (response.activeSessionCount > 0) parts.push(response.activeSessionCount + ' 个运行中对话')
+      if (response.detachedAgentCount > 0)
+        parts.push(response.detachedAgentCount + ' 位成员的智能体不在新团队')
+      toast.success(parts.join('；'))
+      setMoveConfirmOpen(false)
+      setMoveTargetId(null)
+    } catch (e) {
+      const conflict = parseOwnerConflict(e)
+      if (conflict) {
+        setMoveConfirmOpen(false)
+        setOwnerConflict(conflict)
+        return
+      }
+      setMoveError(errorText(e))
+    } finally {
+      setMoving(false)
+    }
   }
 
   function submitWorkspace() {
@@ -459,20 +511,24 @@ export function RepoForm() {
                   <FolderOpen size={15} />
                   本地路径
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleTypeChange('empty')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
-                    repoType === 'empty'
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-muted-foreground border-border hover:bg-accent'
-                  }`}
-                >
-                  <FolderOpen size={15} />
-                  临时目录
-                </button>
               </div>
             </FormField>
+
+            <FormField label="归属团队" required>
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input bg-background px-3 text-left text-base text-foreground"
+                onClick={() => setTeamPickerOpen(true)}
+                disabled={teams.length === 0}
+              >
+                <span className="truncate">
+                  {teams.find((team) => team.id === teamId)?.name ??
+                    (teams.length > 0 ? '选择团队' : '你还没有加入团队')}
+                </span>
+                <span className="text-muted-foreground">›</span>
+              </button>
+            </FormField>
+            <CardDivider />
 
             <FormField label="名称" required>
               <Input
@@ -733,13 +789,50 @@ export function RepoForm() {
         }
       />
 
-      {isGit && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
+      {isGit && !readOnly && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
 
       <div
         className="flex-1 overflow-auto bg-muted/30"
         style={{ paddingBottom: 'var(--safe-area-bottom)' }}
       >
-        {isGit && activeTab === 'workspace' ? (
+        {readOnly ? (
+          <>
+            <FormCard className="mt-4">
+              <InfoRow label="归属团队" value={repo.teamName ?? '—'} />
+              <CardDivider />
+              <InfoRow label="名称" value={repo.name} />
+              <CardDivider />
+              <InfoRow label="描述" value={repo.description || '—'} />
+              <CardDivider />
+              <InfoRow
+                label="类型"
+                value={isGit ? 'Git 仓库' : isLocalPath ? '本地路径' : '临时目录'}
+                valueIcon={isGit ? GitBranch : FolderOpen}
+              />
+              {isLocalPath ? (
+                <>
+                  <CardDivider />
+                  <InfoRow
+                    label="电脑"
+                    value={computerId ? getComputerLabel(computerId, computers) : '—'}
+                  />
+                  <CardDivider />
+                  <InfoRow label="本地路径" value={repo.localPath ?? '—'} />
+                </>
+              ) : (
+                <>
+                  <CardDivider />
+                  <InfoRow label="Git 仓库地址" value={repo.gitUrl ?? '—'} />
+                  <CardDivider />
+                  <InfoRow label="默认分支" value={repo.branch || 'main'} />
+                </>
+              )}
+            </FormCard>
+            <p className="px-4 pt-3 text-xs text-muted-foreground">
+              你不是该团队成员，只能查看这个代码库。
+            </p>
+          </>
+        ) : isGit && activeTab === 'workspace' ? (
           <FormCard className="mt-4">
             <FormField label="工作子目录">
               <div className="space-y-1">
@@ -795,6 +888,23 @@ export function RepoForm() {
         ) : (
           <>
             <FormCard className="mt-4">
+              <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
+                <span className="text-[15px] text-muted-foreground">归属团队</span>
+                <span className="ml-auto min-w-0 truncate text-[15px] text-foreground">
+                  {repo.teamName ?? '—'}
+                </span>
+                {canGovern && (
+                  <button
+                    type="button"
+                    onClick={openMovePicker}
+                    className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-primary"
+                  >
+                    <ArrowLeftRight size={14} />
+                    更换
+                  </button>
+                )}
+              </div>
+              <CardDivider />
               <FormField label="名称" required>
                 <Input value={name} onChange={(event) => setName(event.target.value)} />
               </FormField>
@@ -877,55 +987,24 @@ export function RepoForm() {
               />
             </FormCard>
 
-            <SectionLabel>关联</SectionLabel>
-            <FormCard>
-              <EntryRow
-                icon={Users}
-                label="成员"
-                value={`${repo.members.length} 位用户 · ${activeAgentCount} 个智能体`}
-                onClick={() => navigate(`/repos/${repo.id}/members`)}
-              />
-              <CardDivider />
-              <EntryRow
-                icon={Key}
-                label="凭证"
-                value={
-                  ownedCredentials.loading
-                    ? '加载中…'
-                    : ownedCredentials.owned.length +
-                      ' 个可用凭证' +
-                      (ownedCredentials.autoCount > 0
-                        ? ` · ${ownedCredentials.autoCount} 个自动授权（新任务）`
-                        : '')
-                }
-                onClick={() => navigate(`/repos/${repo.id}/credentials`)}
-              />
-              <CardDivider />
-              <EntryRow
-                icon={Brain}
-                label="记忆"
-                value={memoryCount !== undefined ? String(memoryCount) : ''}
-                onClick={() => navigate(`/repos/${repo.id}/memories`)}
-              />
-            </FormCard>
-            {ownedCredentials.error && (
-              <p className="px-4 pt-2 text-xs text-destructive">{ownedCredentials.error}</p>
+            {canGovern && (
+              <>
+                <SectionLabel>危险操作</SectionLabel>
+                <div className="px-4 pb-6">
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="w-full border-destructive/30 text-destructive"
+                    onClick={() => void openDeleteSheet()}
+                    disabled={deleting}
+                  >
+                    {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+                    <Trash2 size={16} className="mr-1.5" />
+                    删除代码库
+                  </Button>
+                </div>
+              </>
             )}
-
-            <SectionLabel>危险操作</SectionLabel>
-            <div className="px-4 pb-6">
-              <Button
-                variant="outline"
-                size="lg"
-                className="w-full border-destructive/30 text-destructive"
-                onClick={() => void openDeleteSheet()}
-                disabled={deleting}
-              >
-                {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-                <Trash2 size={16} className="mr-1.5" />
-                删除代码库
-              </Button>
-            </div>
 
             <p className="px-4 pb-6 pt-2 text-center text-[11px] text-muted-foreground">
               ID {repo.id}
@@ -933,6 +1012,18 @@ export function RepoForm() {
           </>
         )}
       </div>
+
+      <PickerModal
+        visible={teamPickerOpen}
+        title="选择归属团队"
+        items={teams.map((team) => ({ id: team.id, label: team.name }) satisfies PickerItem)}
+        selectedId={teamId}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') setTeamId(item.id)
+          setTeamPickerOpen(false)
+        }}
+        onClose={() => setTeamPickerOpen(false)}
+      />
 
       <PickerModal
         visible={isLocalPath && showComputerPicker}
@@ -946,6 +1037,102 @@ export function RepoForm() {
         }}
         onClose={() => setShowComputerPicker(false)}
       />
+
+      <PickerModal
+        visible={movePickerOpen}
+        title="更换归属团队"
+        items={teams
+          .filter((team) => team.id !== repo.teamId && team.canGovern)
+          .map((team) => ({ id: team.id, label: team.name }) satisfies PickerItem)}
+        emptyText="没有其他可管理的团队"
+        selectedId={moveTargetId}
+        onSelect={(item) => {
+          if (typeof item.id !== 'number') return
+          setMoveTargetId(item.id)
+          setMovePickerOpen(false)
+          setMoveError('')
+          setMoveConfirmOpen(true)
+        }}
+        onClose={() => setMovePickerOpen(false)}
+      />
+
+      <Drawer open={moveConfirmOpen} onOpenChange={setMoveConfirmOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>更换归属团队</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              会把「{repo.name}」和它全部任务（含已关闭）迁移到「{moveTargetName}」。
+              目标团队需重新添加智能体；已分配智能体若其负责人不在目标团队将失去访问。
+            </DrawerDescription>
+          </DrawerHeader>
+          {moveError ? (
+            <div className="mx-4 mb-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+              {moveError}
+            </div>
+          ) : null}
+          <DrawerFooter>
+            <Button variant="primary" size="lg" disabled={moving} onClick={() => void commitMove()}>
+              {moving ? '更换中…' : '确认更换'}
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              disabled={moving}
+              onClick={() => setMoveConfirmOpen(false)}
+            >
+              取消
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
+      <Drawer
+        open={ownerConflict !== null}
+        onOpenChange={(open) => !open && setOwnerConflict(null)}
+      >
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>无法更换归属团队</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="max-h-[50vh] overflow-auto px-4">
+            {(ownerConflict?.tasks ?? []).map((task) => (
+              <div
+                key={task.id}
+                className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0"
+              >
+                <span className="min-w-0 flex-1 text-[14px] text-foreground">{task.title}</span>
+                <span className="shrink-0 text-[12px] text-muted-foreground">
+                  {task.ownerDisplayName}
+                </span>
+              </div>
+            ))}
+            {ownerConflict && ownerConflict.total > ownerConflict.tasks.length ? (
+              <p className="py-2 text-[12px] text-muted-foreground">
+                共 {ownerConflict.total} 个，仅列出前 {ownerConflict.tasks.length} 个
+              </p>
+            ) : null}
+          </div>
+          <DrawerFooter>
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={() => {
+                if (!ownerConflict) return
+                setOwnerConflict(null)
+                navigate(`/teams/${ownerConflict.teamId}/members`)
+              }}
+            >
+              去团队成员页
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setOwnerConflict(null)}>
+              取消
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
 
       <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
         <DrawerContent>
@@ -982,6 +1169,45 @@ export function RepoForm() {
       </Drawer>
     </PageLayout>
   )
+}
+
+type OwnerConflictTask = {
+  id: number
+  title: string
+  ownerUserId: number
+  ownerDisplayName: string
+}
+
+type OwnerConflict = { teamId: number; total: number; tasks: OwnerConflictTask[] }
+
+/** 服务端 TaskOwnerNotInTeam 的 details：目标团队 + 不在团队里的开放任务负责人。 */
+function parseOwnerConflict(error: unknown): OwnerConflict | null {
+  if (!isSdkError(error) || error.code !== 'TaskOwnerNotInTeam') return null
+  const data = error.data as
+    | { teamId?: unknown; total?: unknown; tasks?: unknown }
+    | null
+    | undefined
+  if (!data || typeof data.teamId !== 'number' || !Array.isArray(data.tasks)) return null
+  const tasks = data.tasks
+    .filter(
+      (task): task is OwnerConflictTask =>
+        Boolean(task) &&
+        typeof task === 'object' &&
+        typeof (task as OwnerConflictTask).id === 'number' &&
+        typeof (task as OwnerConflictTask).title === 'string' &&
+        typeof (task as OwnerConflictTask).ownerDisplayName === 'string',
+    )
+    .map((task) => ({
+      id: task.id,
+      title: task.title,
+      ownerUserId: Number(task.ownerUserId),
+      ownerDisplayName: task.ownerDisplayName,
+    }))
+  return {
+    teamId: data.teamId,
+    total: typeof data.total === 'number' ? data.total : tasks.length,
+    tasks,
+  }
 }
 
 function DetailTabBar({
@@ -1039,31 +1265,6 @@ function SectionLabel({ children }: { children: ReactNode }) {
 
 function CardDivider() {
   return <div className="mx-4 h-px bg-border" />
-}
-
-function EntryRow({
-  icon: Icon,
-  label,
-  value,
-  onClick,
-}: {
-  icon: ElementType
-  label: string
-  value: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-muted/40"
-    >
-      <Icon size={18} className="shrink-0 text-muted-foreground" />
-      <span className="flex-1 text-[15px] text-foreground">{label}</span>
-      {value && <span className="min-w-0 truncate text-sm text-muted-foreground">{value}</span>}
-      <ChevronRight size={16} className="shrink-0 text-muted-foreground/50" />
-    </button>
-  )
 }
 
 function InfoRow({

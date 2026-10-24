@@ -102,7 +102,13 @@ async function agentRpc(computer: string, sessionId: number, method: string, par
 }
 
 async function createRepoAs(token: string, name: string): Promise<number> {
+  const teams = await rpcAs(token, 'team/list', {})
+  const teamId = Number(
+    (teams.body.items as Array<{ id: number; canGovern: boolean }>).find((team) => team.canGovern)
+      ?.id ?? 1,
+  )
   const created = await rpcAs(token, 'repo/create', {
+    teamId,
     name,
     repoType: 'git',
     gitUrl: `git@example/${name}.git`,
@@ -112,9 +118,13 @@ async function createRepoAs(token: string, name: string): Promise<number> {
 
 /** userB 需要读/操作 userA 的库时，先由负责人把 B 加为成员（43700 起非成员读被拒）。 */
 async function shareRepoWithB(repoId: number): Promise<void> {
-  const added = await rpcAs(userA.token, 'repo/addMember', { repoId, userId: userB.id })
+  const repo = await rpcAs(userA.token, 'repo/get', { id: repoId })
+  const teamId = Number(repo.body.teamId)
+  const added = await rpcAs(userA.token, 'team/addMember', { teamId, userId: userB.id })
   if (added.response.status !== 200)
-    throw new Error(`repo/addMember failed: ${added.response.status}`)
+    throw new Error(
+      `team/addMember failed: ${added.response.status} ${JSON.stringify(added.body)} teamId=${teamId}`,
+    )
 }
 
 async function createTaskAs(
@@ -221,10 +231,10 @@ describe('task collaboration (S1)', () => {
   it('enforces the agent mention candidate set', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-agents')
     await shareRepoWithB(repoId)
-    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
-      '[2]',
-      repoId,
-    ])
+    await target.client.query(
+      'UPDATE "teams" SET "agentIds"=$1::jsonb WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=$2)',
+      ['[2]', repoId],
+    )
     clearRepoVisibilityCache()
     const task = await createTaskAs(userA.token, repoId, 'Agents')
 
@@ -540,10 +550,10 @@ describe('task collaboration (S1)', () => {
   it('enforces recurringAgentIds candidates on task/update', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-recurring')
     await shareRepoWithB(repoId)
-    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
-      '[2]',
-      repoId,
-    ])
+    await target.client.query(
+      'UPDATE "teams" SET "agentIds"=$1::jsonb WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=$2)',
+      ['[2]', repoId],
+    )
     clearRepoVisibilityCache()
     const task = await createTaskAs(userA.token, repoId, 'Recurring')
 
@@ -602,10 +612,10 @@ describe('task collaboration (S1)', () => {
 
   it('locks recurring settings once running, keeps the open title editable, and locks both when closed', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-state-locks')
-    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
-      '[1]',
-      repoId,
-    ])
+    await target.client.query(
+      'UPDATE "teams" SET "agentIds"=$1::jsonb WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=$2)',
+      ['[1]', repoId],
+    )
     clearRepoVisibilityCache()
     const task = await createTaskAs(userA.token, repoId, 'Lock me')
 
@@ -656,10 +666,10 @@ describe('task collaboration (S1)', () => {
 
   it('rejects adding a repo member Agent whose Computer was deleted', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-computer-deleted')
-    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
-      '[1]',
-      repoId,
-    ])
+    await target.client.query(
+      'UPDATE "teams" SET "agentIds"=$1::jsonb WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=$2)',
+      ['[1]', repoId],
+    )
     clearRepoVisibilityCache()
 
     // positive control：Computer 未删时，repo 成员 Agent 可配为周期 Agent。
@@ -708,10 +718,10 @@ describe('task collaboration (S1)', () => {
   it('members can use another member repo agent (shared)', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-shared-agent')
     await shareRepoWithB(repoId)
-    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
-      '[1]',
-      repoId,
-    ])
+    await target.client.query(
+      'UPDATE "teams" SET "agentIds"=$1::jsonb WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=$2)',
+      ['[1]', repoId],
+    )
     clearRepoVisibilityCache()
     const task = await createTaskAs(userA.token, repoId, 'Shared agent')
     const used = await rpcAs(userB.token, 'comment/create', {
@@ -726,7 +736,11 @@ describe('task collaboration (S1)', () => {
   it('Agent 跨任务为子任务加入 Agent 时继承来源任务负责人', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-inherit')
     await shareRepoWithB(repoId)
-    const addAgentRes = await rpcAs(userB.token, 'repo/addAgent', { repoId, agentId: 2 })
+    const repoView = await rpcAs(userB.token, 'repo/get', { id: repoId })
+    const addAgentRes = await rpcAs(userB.token, 'team/addAgent', {
+      teamId: repoView.body.teamId,
+      agentId: 2,
+    })
     expect(addAgentRes.response.status).toBe(200)
 
     // 父任务：负责人 userA；agent 1（电脑 A）为执行者
@@ -891,12 +905,12 @@ describe('AUTH-04 owner repo visibility', () => {
 
   it('task/update 换库：负责人不可见目标库时拒绝且任务不变', async () => {
     const repoA = await createRepoAs(userA.token, 'auth04-cr2-a')
-    const repoC = await createRepoAs(userA.token, 'auth04-cr2-c')
+    const repoC = await createRepoAs(userB.token, 'auth04-cr2-c')
     await shareRepoWithB(repoA)
     const task = await createTaskAs(userA.token, repoA, 'T', mentionUser(userB.id, 'B'))
     const denied = await rpcAs(userA.token, 'task/update', { id: task.id, repoId: repoC })
-    expect(denied.response.status).toBe(400)
-    expect(denied.body.code).toBe('InvalidParams')
+    expect(denied.response.status).toBe(409)
+    expect(denied.body.code).toBe('RepoNotInTeam')
     const view = await rpcAs(userA.token, 'task/get', { id: task.id })
     expect(Number(view.body.repoId)).toBe(repoA)
     expect(Number(view.body.ownerUserId)).toBe(userB.id)
@@ -925,12 +939,32 @@ describe('AUTH-04 owner repo visibility', () => {
 
   it('task/update 换库：调用者不满足目标库准入时 403', async () => {
     const repoA = await createRepoAs(userA.token, 'auth04-cr5-a')
-    const repoB = await createRepoAs(userA.token, 'auth04-cr5-b')
+    const repoB = await createRepoAs(userB.token, 'auth04-cr5-b')
     await shareRepoWithB(repoA)
     const task = await createTaskAs(userA.token, repoA, 'T')
     const denied = await rpcAs(userB.token, 'task/update', { id: task.id, repoId: repoB })
-    expect(denied.response.status).toBe(403)
-    expect(denied.body.code).toBe('PermissionDenied')
+    expect(denied.response.status).toBe(409)
+    expect(denied.body.code).toBe('RepoNotInTeam')
+  })
+
+  it('成员可以退出团队，但不能移除其他成员', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-exit-self')
+    await shareRepoWithB(repoId)
+    const repo = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    const teamId = Number(repo.body.teamId)
+
+    const removeOther = await rpcAs(userB.token, 'team/removeMember', {
+      teamId,
+      userId: userA.id,
+    })
+    expect(removeOther.response.status).toBe(403)
+
+    const selfExit = await rpcAs(userB.token, 'team/removeMember', {
+      teamId,
+      userId: userB.id,
+    })
+    expect(selfExit.response.status).toBe(200)
+    expect(selfExit.body.removed).toBe(true)
   })
 
   it('reopen 负责人仍可见时保留', async () => {
@@ -948,7 +982,11 @@ describe('AUTH-04 owner repo visibility', () => {
     await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
     await rpcAs(userA.token, 'task/close', { id: task.id })
-    const removed = await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+    const repoForRemove = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    const removed = await rpcAs(userA.token, 'team/removeMember', {
+      teamId: repoForRemove.body.teamId,
+      userId: userB.id,
+    })
     expect(removed.response.status).toBe(200)
     const [before] = await target.query<{ ownerUserId: number | null }>(
       'SELECT "ownerUserId" FROM "tasks" WHERE "id"=$1',
@@ -1023,7 +1061,11 @@ describe('D1 owner access revoked', () => {
       if (event.type === 'task.updated') refreshed.push(event.taskId)
     })
     try {
-      const removed = await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+      const repoForRemove = await rpcAs(userA.token, 'repo/get', { id: repoId })
+      const removed = await rpcAs(userA.token, 'team/removeMember', {
+        teamId: repoForRemove.body.teamId,
+        userId: userB.id,
+      })
       expect(removed.response.status).toBe(200)
     } finally {
       unsubscribe()
@@ -1032,7 +1074,11 @@ describe('D1 owner access revoked', () => {
     expect(refreshed).toContain(taskId)
     expect(await ownerFlag(userA.token, taskId)).toBe(true)
 
-    const reAdded = await rpcAs(userA.token, 'repo/addMember', { repoId, userId: userB.id })
+    const reRepo = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    const reAdded = await rpcAs(userA.token, 'team/addMember', {
+      teamId: reRepo.body.teamId,
+      userId: userB.id,
+    })
     expect(reAdded.response.status).toBe(200)
     expect(await ownerFlag(userA.token, taskId)).toBe(false)
   })
@@ -1078,7 +1124,11 @@ describe('D1 owner access revoked', () => {
     const noOwnerGet = await rpcAs(userA.token, 'task/get', { id: Number(noOwner.id) })
     expect(noOwnerGet.body.ownerAccessDenied).toBe(false)
 
-    await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+    const repoForRemove = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    await rpcAs(userA.token, 'team/removeMember', {
+      teamId: repoForRemove.body.teamId,
+      userId: userB.id,
+    })
     expect(await ownerFlag(userA.token, taskId)).toBe(true)
 
     const transferred = await rpcAs(userA.token, 'task/setOwner', { id: taskId, userId: userA.id })

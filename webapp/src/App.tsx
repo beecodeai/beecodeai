@@ -13,9 +13,6 @@ import { AgentsList } from './pages/agents/list'
 import { AuditLogPage } from './pages/audit-log'
 import { BackupStatusPage } from './pages/backup-status'
 import { ChangePassword } from './pages/change-password'
-import { CollectionCreate } from './pages/collections/create'
-import { CollectionDetail } from './pages/collections/detail'
-import { CollectionsList } from './pages/collections/list'
 import { ComputerCreate } from './pages/computers/create'
 import { ComputerDetail } from './pages/computers/detail'
 import { ComputersList } from './pages/computers/list'
@@ -27,7 +24,7 @@ import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { GitConfigPage } from './pages/git-config'
 import { MemoryDetailPage } from './pages/memories/detail'
-import { RepoMemories, UserMemories } from './pages/memories/list'
+import { TeamMemories, UserMemories } from './pages/memories/list'
 import { Models } from './pages/models'
 import { PerformancePage } from './pages/performance'
 import { PerformanceModelDetail } from './pages/performance/model-detail'
@@ -35,10 +32,8 @@ import { PersonalSettings } from './pages/personal-settings'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
-import { RepoCredentialList } from './pages/repos/credentials/list'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
-import { RepoMembers } from './pages/repos/members'
 import { SearchManagementPage } from './pages/search-management'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
@@ -46,6 +41,10 @@ import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
 import { TaskSearch } from './pages/tasks/search'
 import { SessionDetail } from './pages/tasks/session-detail'
+import { TeamDetail } from './pages/teams/detail'
+import { TeamForm } from './pages/teams/form'
+import { TeamsList } from './pages/teams/list'
+import { TeamMembers } from './pages/teams/members'
 import { isTauri } from './utils/platform'
 
 export function ProductRoutes() {
@@ -74,18 +73,17 @@ export function ProductRoutes() {
         <Route path="/repos" element={<ReposList />} />
         <Route path="/repos/create" element={<RepoCreate />} />
         <Route path="/repos/:id" element={<RepoDetail />} />
-        <Route path="/repos/:id/members" element={<RepoMembers />} />
-        <Route path="/repos/:repoId/memories" element={<RepoMemories />} />
-        <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
         <Route path="/models" element={<Models />} />
         <Route path="/models/create" element={<ProviderCreate />} />
         <Route path="/models/:id/edit" element={<ProviderEdit />} />
         <Route path="/credentials" element={<CredentialsList />} />
         <Route path="/credentials/create" element={<CredentialForm />} />
         <Route path="/credentials/:id/detail" element={<CredentialForm />} />
-        <Route path="/collections" element={<CollectionsList />} />
-        <Route path="/collections/create" element={<CollectionCreate />} />
-        <Route path="/collections/:id" element={<CollectionDetail />} />
+        <Route path="/teams" element={<TeamsList />} />
+        <Route path="/teams/create" element={<TeamForm />} />
+        <Route path="/teams/:id" element={<TeamDetail />} />
+        <Route path="/teams/:id/members" element={<TeamMembers />} />
+        <Route path="/teams/:teamId/memories" element={<TeamMemories />} />
         <Route path="/usage" element={<Navigate to="/performance" replace />} />
         <Route path="/performance" element={<PerformancePage />} />
         <Route path="/performance/models/:modelKey" element={<PerformanceModelDetail />} />

@@ -8,7 +8,7 @@ interface SearchState {
   initialized: boolean
   draftQuery: string
   submittedQuery: string
-  repoIds: number[]
+  teamIds: number[]
   scopeLabel: string
   timeFilter: SearchTimeFilter
   items: TaskSearchItem[]
@@ -18,10 +18,10 @@ interface SearchState {
   error: string | null
   loadMoreError: string | null
   scrollTop: number
-  initializeScope: (repoIds: number[], scopeLabel: string) => void
+  initializeScope: (teamIds: number[], scopeLabel: string) => void
   setDraftQuery: (query: string) => void
   applyFilters: (
-    repoIds: number[],
+    teamIds: number[],
     scopeLabel: string,
     timeFilter: SearchTimeFilter,
   ) => Promise<void>
@@ -35,7 +35,7 @@ const initialState = {
   initialized: false,
   draftQuery: '',
   submittedQuery: '',
-  repoIds: [] as number[],
+  teamIds: [] as number[],
   scopeLabel: '',
   timeFilter: ALL_TIME_FILTER,
   items: [] as TaskSearchItem[],
@@ -47,8 +47,8 @@ const initialState = {
   scrollTop: 0,
 }
 
-function uniqueIds(repoIds: number[]): number[] {
-  return [...new Set(repoIds)]
+function uniqueIds(teamIds: number[]): number[] {
+  return [...new Set(teamIds)]
 }
 
 function appendUnique(current: TaskSearchItem[], incoming: TaskSearchItem[]): TaskSearchItem[] {
@@ -67,7 +67,7 @@ export const useSearchStore = create<SearchState>()((set, get) => {
 
   async function submitQuery(
     query: string,
-    repoIds: number[],
+    teamIds: number[],
     timeFilter: SearchTimeFilter,
   ): Promise<void> {
     const normalizedQuery = query.trim()
@@ -86,7 +86,7 @@ export const useSearchStore = create<SearchState>()((set, get) => {
     try {
       const result = await request({
         query: normalizedQuery,
-        repoIds,
+        teamIds,
         ...(timeFilter.kind === 'all'
           ? {}
           : {
@@ -104,27 +104,27 @@ export const useSearchStore = create<SearchState>()((set, get) => {
 
   return {
     ...initialState,
-    initializeScope: (repoIds, scopeLabel) => {
+    initializeScope: (teamIds, scopeLabel) => {
       if (get().initialized) return
-      set({ initialized: true, repoIds: uniqueIds(repoIds), scopeLabel })
+      set({ initialized: true, teamIds: uniqueIds(teamIds), scopeLabel })
     },
     setDraftQuery: (draftQuery) => set({ draftQuery }),
-    applyFilters: async (repoIds, scopeLabel, timeFilter) => {
-      const normalizedRepoIds = uniqueIds(repoIds)
-      set({ repoIds: normalizedRepoIds, scopeLabel, timeFilter })
+    applyFilters: async (teamIds, scopeLabel, timeFilter) => {
+      const normalizedRepoIds = uniqueIds(teamIds)
+      set({ teamIds: normalizedRepoIds, scopeLabel, timeFilter })
       const query = get().submittedQuery
       if (query) await submitQuery(query, normalizedRepoIds, timeFilter)
     },
-    submit: async () => submitQuery(get().draftQuery, get().repoIds, get().timeFilter),
+    submit: async () => submitQuery(get().draftQuery, get().teamIds, get().timeFilter),
     loadMore: async () => {
-      const { submittedQuery, repoIds, timeFilter, nextOffset, loadingMore } = get()
+      const { submittedQuery, teamIds, timeFilter, nextOffset, loadingMore } = get()
       if (!submittedQuery || nextOffset === null || loadingMore) return
       const requestId = ++latestRequestId
       set({ loadingMore: true, loadMoreError: null })
       try {
         const result = await request({
           query: submittedQuery,
-          repoIds,
+          teamIds,
           ...(timeFilter.kind === 'all'
             ? {}
             : {

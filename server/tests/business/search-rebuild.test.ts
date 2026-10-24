@@ -45,6 +45,7 @@ async function database() {
     {
       id: 1,
       repoId: 1,
+      teamId: 1,
       title: 'First',
       description: 'First body',
       status: 'open',
@@ -54,6 +55,7 @@ async function database() {
     {
       id: 2,
       repoId: 1,
+      teamId: 1,
       title: 'Second',
       status: 'closed',
       createdAt: 12,
@@ -476,7 +478,7 @@ describe('search index rebuild', () => {
     expect(documents).toContainEqual({
       id: `attachment_${note.id}`,
       taskId: 1,
-      repoId: 1,
+      teamId: 1,
       createdAt: 31,
       kind: 'attachment',
       content: '# 搜索标题\n\n附件正文',
@@ -496,7 +498,7 @@ describe('search index rebuild', () => {
     const documents: SearchDocument[] = Array.from({ length: 4 }, (_, index) => ({
       id: `attachment_${index}`,
       taskId: 1,
-      repoId: 1,
+      teamId: 1,
       createdAt: 1,
       kind: 'attachment',
       content: 'a'.repeat(100),

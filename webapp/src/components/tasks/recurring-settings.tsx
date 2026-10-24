@@ -44,6 +44,7 @@ interface RecurringSettingsProps {
   disabled?: boolean
   /** 本任务已有成员（agentIds ∪ pausedAgentIds ∪ recurringAgentIds），用于候选过滤 */
   taskMemberAgentIds?: number[]
+  teamAgentIds?: number[]
   /** 当前代码库，用于候选过滤（repos.agentIds） */
   repoId?: number | null
 }
@@ -92,6 +93,7 @@ export function RecurringSettings({
   agents,
   disabled = false,
   taskMemberAgentIds,
+  teamAgentIds,
   repoId,
 }: RecurringSettingsProps) {
   const [agentSheetOpen, setAgentSheetOpen] = useState(false)
@@ -116,8 +118,7 @@ export function RecurringSettings({
     const hasContext = taskMemberAgentIds !== undefined || repoId != null
     if (!hasContext) return getExecutableAgents(eligibleAgents)
     const allowed = new Set<number>(taskMemberAgentIds ?? [])
-    for (const agent of repo?.agents ?? [])
-      if (eligibleIds.has(agent.agentId)) allowed.add(agent.agentId)
+    for (const agentId of teamAgentIds ?? []) if (eligibleIds.has(agentId)) allowed.add(agentId)
     for (const agent of eligibleAgents) {
       const computer = computers.find((item) => item.id === agent.computerId)
       if (computer && computer.ownerUserId === currentUserId) allowed.add(agent.id)

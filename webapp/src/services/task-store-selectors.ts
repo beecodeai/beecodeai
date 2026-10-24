@@ -6,14 +6,10 @@
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { isTaskRunning } from '@/lib/task-state.js'
 import { getClient } from '@/services/agent-client.js'
-import type { CollectionConfig } from '@/services/collection-store.js'
-import {
-  DEFAULT_COLLECTION_ID,
-  MINE_COLLECTION_ID,
-  useCollectionStore,
-} from '@/services/collection-store.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
 import { mergeReadWatermark } from '@/services/task-store-types.js'
+import type { TeamConfig } from '@/services/team-store.js'
+import { DEFAULT_TEAM_ID, MINE_TEAM_ID } from '@/services/team-store.js'
 
 type SetFn = (
   partial: TaskState | Partial<TaskState> | ((state: TaskState) => TaskState | Partial<TaskState>),
@@ -64,9 +60,9 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
     },
 
     getGroupedTasks: (
-      collectionId?: number,
+      teamId?: number,
       tasksOverride?: Record<string, TaskConfig>,
-      collections?: CollectionConfig[],
+      teams?: TeamConfig[],
       mineUserId?: number,
     ): GroupedTasks => {
       const state = get()
@@ -87,7 +83,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
 
       // 「我的任务」= 我创建 ∪ 我负责 ∪ 我关注；纯客户端筛选，且不含置顶口径。
       // 未取得当前用户时视为空集，避免把全部任务误当成「我的」。
-      if (collectionId === MINE_COLLECTION_ID) {
+      if (teamId === MINE_TEAM_ID) {
         all = all.filter(
           (task) =>
             mineUserId !== undefined &&
@@ -95,13 +91,10 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
               task.ownerUserId === mineUserId ||
               task.watching === true),
         )
-      } else if (collectionId && collectionId !== DEFAULT_COLLECTION_ID) {
-        // 自定义清单按 repoIds 过滤；默认清单不过滤。
-        const list = collections ?? useCollectionStore.getState().collections
-        const collection = list.find((c) => c.id === collectionId)
-        if (collection && collection.repoIds.length > 0) {
-          all = all.filter((task) => collection.repoIds.includes(task.repoId))
-        }
+      } else if (teamId && teamId !== DEFAULT_TEAM_ID) {
+        // 团队 chip 按 teamId 过滤；全部任务不过滤。teams 仅为签名兼容保留。
+        void teams
+        all = all.filter((task) => task.teamId === teamId)
       }
 
       const pinned: TaskConfig[] = []

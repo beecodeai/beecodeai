@@ -43,7 +43,7 @@ describe('search documents', () => {
     expect(
       taskSearchDocument({
         id: 7,
-        repoId: 3,
+        teamId: 4,
         title: '标题',
         description: '  描述正文  ',
         createdAt: 123,
@@ -51,7 +51,7 @@ describe('search documents', () => {
     ).toEqual({
       id: 'task_7',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 123,
       kind: 'task',
       title: '标题',
@@ -60,7 +60,7 @@ describe('search documents', () => {
     expect(
       taskSearchDocument({
         id: 7,
-        repoId: 3,
+        teamId: 4,
         title: '标题',
         description: '  ',
         createdAt: 123,
@@ -68,7 +68,7 @@ describe('search documents', () => {
     ).toEqual({
       id: 'task_7',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 123,
       kind: 'task',
       title: '标题',
@@ -77,14 +77,14 @@ describe('search documents', () => {
       eventSearchDocument({
         id: 9,
         taskId: 7,
-        repoId: 3,
+        teamId: 4,
         content: '  Event 正文  ',
         createdAt: 456,
       }),
     ).toEqual({
       id: 'event_9',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 456,
       kind: 'event',
       content: 'Event 正文',
@@ -93,7 +93,7 @@ describe('search documents', () => {
       eventSearchDocument({
         id: 9,
         taskId: 7,
-        repoId: 3,
+        teamId: 4,
         content: '   ',
         createdAt: 456,
       }),
@@ -102,14 +102,14 @@ describe('search documents', () => {
       attachmentSearchDocument({
         id: 11,
         taskId: 7,
-        repoId: 3,
+        teamId: 4,
         createdAt: 789,
         content: '# 附件正文',
       }),
     ).toEqual({
       id: 'attachment_11',
       taskId: 7,
-      repoId: 3,
+      teamId: 4,
       createdAt: 789,
       kind: 'attachment',
       content: '# 附件正文',
@@ -186,35 +186,31 @@ describe('Event search outbox boundary', () => {
     expect(await orm.select().from(searchOutbox).where(eq(searchOutbox.kind, 'event'))).toEqual([])
   })
 
-  it('does not enqueue Events from the hidden systemTest Repo', async () => {
+  it('enqueues Events from a system-team Task without a repo; visibility is filtered at query time', async () => {
     const target = await database()
     const orm = target.database.orm
-    await orm.insert(repos).values({
-      id: 2,
-      name: 'System test',
-      repoType: 'systemTest',
-      createdAt: 1,
-      updatedAt: 1,
-    })
     await orm.insert(tasks).values({
       id: 2,
-      repoId: 2,
+      repoId: null,
+      teamId: target.defaultTeamId,
       title: 'Hidden',
       status: 'open',
       createdAt: 1,
       updatedAt: 1,
     })
 
-    await orm.transaction((tx) =>
+    const eventId = await orm.transaction((tx) =>
       recordTaskEvent(tx, {
         taskId: 2,
         type: 'comment',
         author: { type: 'user', id: null, taskId: null },
-        content: 'must stay hidden',
+        content: 'no repo event',
         at: 10,
       }),
     )
 
-    expect(await orm.select().from(searchOutbox).where(eq(searchOutbox.kind, 'event'))).toEqual([])
+    expect(
+      await orm.select().from(searchOutbox).where(eq(searchOutbox.kind, 'event')),
+    ).toMatchObject([{ sourceId: eventId }])
   })
 })

@@ -60,7 +60,11 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
   // 造审计数据：一条成功的 repo/create + 一条失败的 auth/login
   const repoName = `${runPrefix}-audit-ui-${Date.now()}`
   await expectOk(
-    await postRpc(request, 'repo/create', { name: repoName, repoType: 'empty' }),
+    await postRpc(request, 'repo/create', {
+      name: repoName,
+      repoType: 'git',
+      gitUrl: `https://example.test/${repoName}.git`,
+    }),
     'repo/create',
   )
   await request.post(`${serverUrl}/api/auth/login`, {

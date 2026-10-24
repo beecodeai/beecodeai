@@ -141,9 +141,14 @@ async function createdByUserId(attachmentId: string) {
 }
 
 async function ensureRepo(token: string, name = 'Attachment repo') {
+  const teams = await rpc('team/list', {}, token)
+  const teamId = Number(
+    (teams.body.items as Array<{ id: number; canGovern: boolean }>).find((team) => team.canGovern)
+      ?.id ?? 1,
+  )
   const created = await rpc(
     'repo/create',
-    { name, repoType: 'git', gitUrl: 'git@example/a.git' },
+    { teamId, name, repoType: 'git', gitUrl: 'git@example/a.git' },
     token,
   )
   expect(created.response.status).toBe(200)
@@ -264,7 +269,8 @@ describe('attachment ownership', () => {
 
   it('keeps first-wins and cross-task reference for attached attachments', async () => {
     const repoId = await ensureRepo(tokenA)
-    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)
     const first = (await rpc('task/create', { repoId, title: 'First' }, tokenA)).body
     const attached = await upload(
       formFor('owned.png', [4, 5, 6], first.id as number),
@@ -425,7 +431,8 @@ describe('attachment ownership', () => {
 
   it('rechecks attachment ownership when a ticket is used after the reader leaves the repo', async () => {
     const repoId = await ensureRepo(tokenA)
-    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)
     const task = (await rpc('task/create', { repoId, title: 'Revoke' }, tokenA)).body as {
       id: number
     }
@@ -438,7 +445,8 @@ describe('attachment ownership', () => {
       .accessPath as string
     expect((await fetch(base + path)).status).toBe(200)
 
-    await rpc('repo/removeMember', { repoId, userId: userB }, tokenA)
+    const removedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/removeMember', { teamId: removedRepo.body.teamId, userId: userB }, tokenA)
     clearRepoVisibilityCache(userB)
 
     // 创建者 B 被移出库后不可读（createdByUserId 不是独立读路径）；
@@ -458,7 +466,7 @@ describe('attachment ownership', () => {
     writeFileSync(join(root, 'attachments', '20260101', `${id}.bin`), Buffer.from([1, 2, 3]))
 
     expect((await rpc('attachment/get', { id }, tokenA)).response.status).toBe(403)
-    expect((await rpc('attachment/get', { id }, superToken)).response.status).toBe(200)
+    expect((await rpc('attachment/get', { id }, superToken)).response.status).toBe(403)
   })
 
   it('advertises unreadable refs in projections and rejects them at fetch (not silent success)', async () => {
@@ -581,7 +589,8 @@ describe('attachment ownership', () => {
     expect((await agentUpload(memberComputer, memberSession, task.id)).status).toBe(200)
 
     // 库成员（非 owner）可上传；非成员该任务不存在时仍 404
-    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)
     clearRepoVisibilityCache(userB)
     expect((await upload(formFor('member.png', [1], task.id), humanHeaders(tokenB))).status).toBe(
       200,
@@ -605,11 +614,30 @@ describe('attachment ownership', () => {
     expect(memberDenied.status).toBe(403)
     expect(((await memberDenied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
 
-    // 超管 bypass：与读侧 assertAttachmentReadable 同口径
-    const superAllowed = await upload(
+    // 软删库对所有角色都不可读，上传与读侧同口径（超管也不能绕过）。
+    const superDenied = await upload(
       formFor('soft-super.png', [1], task.id),
       humanHeaders(superToken),
     )
-    expect(superAllowed.status).toBe(200)
+    expect(superDenied.status).toBe(403)
+    expect(((await superDenied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
   })
+})
+
+it('supports comment, attachment, close and reopen on a repo-less task', async () => {
+  const created = await rpc('task/create', { teamId: 1, title: '无库链路' }, tokenA)
+  expect(created.response.status).toBe(200)
+  const taskId = Number(created.body.id)
+  expect(created.body.repoId).toBeNull()
+
+  const comment = await rpc('comment/create', { taskId, content: '无库评论' }, tokenA)
+  expect(comment.response.status).toBe(200)
+
+  const uploaded = await upload(formFor('no-repo.png', [1, 2, 3], taskId), humanHeaders(tokenA))
+  expect(uploaded.status).toBe(200)
+
+  const closed = await rpc('task/close', { id: taskId }, tokenA)
+  expect(closed.response.status).toBe(200)
+  const reopened = await rpc('task/reopen', { id: taskId }, tokenA)
+  expect(reopened.response.status).toBe(200)
 })

@@ -71,7 +71,7 @@ describe('openManagedRuntime', () => {
     personal &lt;rule&gt;
   </memory>
 </memory_scope>
-<memory_scope scope="repo">
+<memory_scope scope="team">
   <memory id="9">
     repo &amp; shared
   </memory>
@@ -114,7 +114,7 @@ describe('openManagedRuntime', () => {
     personal &lt;rule&gt;
   </memory>
 </memory_scope>
-<memory_scope scope="repo">
+<memory_scope scope="team">
   <memory id="9">
     repo &amp; shared
   </memory>

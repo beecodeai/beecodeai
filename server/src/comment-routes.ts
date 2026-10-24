@@ -2,12 +2,13 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { assertAttachmentRefMatches } from './attachment-resolve.js'
-import { objectNotFound, parse, type Register } from './business-shared.js'
+import { recordAuditStandalone, requireAuditActor } from './audit.js'
+import { numberArray, objectNotFound, parse, type Register } from './business-shared.js'
 import { agents, attachments, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { canUseRepo, isRepoOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
+import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -25,6 +26,7 @@ import {
   assertAllowedTaskAgentIds,
   recordDirectMention,
 } from './task-collaboration.js'
+import { resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { cardMaxTokens, humanMentionGateEnabled } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
@@ -136,6 +138,46 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', `卡正文不能超过 ${maxTokens} tokens`)
   }
   const mentions = isPlainReaction ? extractMentions('') : extractMentions(input.content)
+  // A11：评论 mention 的授权校验放在写事务之前；失败用独立事务写 failure 审计，
+  // 避免审计跟随后续评论事务回滚。
+  if (author.type === 'user' && mentions.credentialIds.length > 0) {
+    const [currentTask] = await ctx.deps.db.orm
+      .select({ credentialIds: tasks.credentialIds })
+      .from(tasks)
+      .where(eq(tasks.id, input.taskId))
+      .limit(1)
+    const existing = new Set(numberArray(currentTask?.credentialIds ?? []))
+    const incoming = mentions.credentialIds.filter((id) => !existing.has(id))
+    if (incoming.length > 0) {
+      if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+      try {
+        await ctx.deps.db.orm.transaction((tx) =>
+          resolveAuthorizableCredentialIds(tx, {
+            taskId: input.taskId,
+            ids: incoming,
+            actor,
+          }),
+        )
+      } catch (error) {
+        if (error instanceof RpcError) {
+          const auditActor = await requireAuditActor(ctx)
+          await recordAuditStandalone(ctx.deps.db.orm, {
+            action: 'task/authorizeCredential',
+            targetType: 'credential',
+            targetId: incoming[0]!,
+            targetName: null,
+            actor: auditActor,
+            outcome: 'failure',
+            errorCode: error.code,
+            errorMessage: error.message.slice(0, 200),
+            sourceIp: ctx.sourceIp ?? null,
+            requestId: ctx.requestId,
+          })
+        }
+        throw error
+      }
+    }
+  }
   const requestedTaskIds = [
     ...new Set([
       input.taskId,
@@ -210,8 +252,10 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       if (current.status === 'open' && mentions.agentIds.length > 0) {
-        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
-        if (!repo) objectNotFound('repo', current.repoId)
+        const [repo] =
+          current.repoId === null
+            ? []
+            : await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         const candidateAgentIds = mentions.agentIds.filter(
           (agentId) => !explicitMembershipAgentIds.has(agentId),
         )
@@ -230,7 +274,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
         await assertAllowedTaskAgentIds(tx, {
           actor: accessActor,
-          repoId: current.repoId,
+          teamId: current.teamId,
           memberIds: [...current.agentIds, ...current.pausedAgentIds],
           agentIds: mentionedAgents.map((agent) => agent.id),
         })
@@ -243,7 +287,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             throw new RpcError('ComputerDeleted', '电脑已删除', {
               computerId: agent.computerId,
             })
-          if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+          if (repo && repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
             throw new RpcError('RepoComputerMismatch', '智能体属于其他电脑', {
               repoId: repo.id,
               repoComputerId: repo.computerId,
@@ -258,8 +302,10 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
       // 显式指令中的新成员沿用成员变更的 Agent/Computer 合同校验
       if (requested.some((change) => change.action === 'assign_agent')) {
-        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
-        if (!repo) objectNotFound('repo', current.repoId)
+        const [repo] =
+          current.repoId === null
+            ? []
+            : await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         const assignIds = requested
           .filter((change) => change.action === 'assign_agent')
           .map((change) => change.agentId)
@@ -271,7 +317,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         const agentById = new Map(assignedAgents.map((agent) => [agent.id, agent]))
         await assertAllowedTaskAgentIds(tx, {
           actor: accessActor,
-          repoId: current.repoId,
+          teamId: current.teamId,
           memberIds: [...current.agentIds, ...current.pausedAgentIds],
           agentIds: assignedAgents.map((agent) => agent.id),
         })
@@ -283,7 +329,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             throw new RpcError('ComputerDeleted', '电脑已删除', {
               computerId: agent.computerId,
             })
-          if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+          if (repo && repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
             throw new RpcError('RepoComputerMismatch', '智能体属于其他电脑', {
               repoId: repo.id,
               repoComputerId: repo.computerId,
@@ -316,7 +362,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         current.status === 'open' &&
         current.ownerUserId === null &&
         ownerCandidateUserId !== undefined &&
-        (await isRepoOwnerCandidate(tx, Number(current.repoId), ownerCandidateUserId))
+        (await isTaskOwnerCandidate(tx, Number(current.teamId), ownerCandidateUserId))
       ) {
         await tx
           .update(tasks)
@@ -416,8 +462,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       if (childEventParentTaskId !== null) wakeTaskIds.add(childEventParentTaskId)
       for (const relatedTaskId of mentions.taskIds) {
         if (relatedTaskId === input.taskId || !taskById.has(relatedTaskId)) continue
-        // @任务：跨库只在自己也能访问的库写反链（决策 7 / Boss 211022）。
-        if (!(await canUseRepo(tx, accessActor, Number(taskById.get(relatedTaskId)!.repoId))))
+        // @任务：跨团队只在自己也能访问的团队写反链（决策 7 / Boss 211022）。
+        if (!(await canReadTeam(tx, accessActor, Number(taskById.get(relatedTaskId)!.teamId))))
           continue
         for (const [taskId, otherTaskId] of [
           [input.taskId, relatedTaskId],

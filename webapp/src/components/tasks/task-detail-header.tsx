@@ -10,7 +10,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
 import { WorkflowStageIcon } from '@/components/tasks/workflow-stage-icon.js'
-import { formatTaskReference } from '@/lib/display-labels'
+import { formatTaskReferenceFor } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils'
@@ -79,7 +79,8 @@ export function TaskDetailHeader({
             {/* 第二行：RepoName#TaskID + Workflow Badge + 特权/自动跟进标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
               <span className="text-[12px] text-slate-500 shrink-0">
-                {formatTaskReference(task.id, repoName)}
+                {task.teamName ? `${task.teamName} · ` : ''}
+                {formatTaskReferenceFor(task, repoName)}
               </span>
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
                 <WorkflowStageIcon stage={task.workflowStage} size={11} strokeWidth={2.4} />

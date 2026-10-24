@@ -34,15 +34,25 @@ export interface TaskEventPage {
   hasMore: boolean
 }
 
-export type TaskCredentialSource = 'auto' | 'repo' | 'personal' | 'task'
+export type TaskCredentialSource = 'auto' | 'team' | 'personal' | 'task'
+
+/** task/getCredentials 的不可用原因；null 表示可用。 */
+export type TaskCredentialUnavailableReason =
+  | 'not_authorized'
+  | 'task_closed'
+  | 'team_deleted'
+  | 'owner_disabled'
+  | 'task_mismatch'
+  | 'credential_deleted'
 
 /** 任务详情「任务凭证」的展示项（task/getCredentials）。 */
 export interface TaskCredentialSummary {
   id: number
   name: string
   source: TaskCredentialSource
-  ownerRepoName: string | null
+  teamName: string | null
   available: boolean
+  availableReason: TaskCredentialUnavailableReason | null
 }
 
 export class TaskModule {
@@ -87,6 +97,22 @@ export class TaskModule {
 
   getCredentials(params: { id: number }): Promise<{ items: TaskCredentialSummary[] }> {
     return this.#http.post('task/getCredentials', { ...params })
+  }
+
+  /** 人类显式授权（任务必须 open）；失败不落库、不乐观插入。 */
+  authorizeCredential(params: {
+    taskId: number
+    credentialId: number
+  }): Promise<{ taskId: number; credentialId: number; authorized: true }> {
+    return this.#http.post('task/authorizeCredential', { ...params })
+  }
+
+  /** 人类撤回；任务临时凭证不走这里（用 credential/delete）。 */
+  revokeCredential(params: {
+    taskId: number
+    credentialId: number
+  }): Promise<{ taskId: number; credentialId: number; revoked: true }> {
+    return this.#http.post('task/revokeCredential', { ...params })
   }
 
   create(params: CreateTaskParams): Promise<TaskResponse> {

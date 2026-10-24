@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { ne, sql } from 'drizzle-orm'
 import { buildApp } from '../src/app-builder.js'
 import { openDatabase } from '../src/db/database.js'
-import { repos, taskEvents, tasks } from '../src/db/schema.js'
+import { repos, taskEvents, tasks, teams } from '../src/db/schema.js'
 import { createServerDependencies } from '../src/dependencies.js'
 import { toNodeHandler } from '../src/http-bridge.js'
 import { createRouter } from '../src/router-setup.js'
@@ -37,15 +37,29 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
   if ((existing?.count ?? 0) === 0) {
     const now = Date.now()
     const [existingRepo] = await database.orm
-      .select({ id: repos.id })
+      .select({ id: repos.id, teamId: repos.teamId })
       .from(repos)
       .where(ne(repos.repoType, 'systemTest'))
       .limit(1)
+    const [existingTeam] = existingRepo
+      ? []
+      : await database.orm.select({ id: teams.id }).from(teams).limit(1)
+    const team =
+      existingTeam ??
+      (existingRepo
+        ? null
+        : (
+            await database.orm
+              .insert(teams)
+              .values({ ownerUserId: 1, name: 'benchmark-team', createdAt: now, updatedAt: now })
+              .returning({ id: teams.id })
+          )[0])
     const [createdRepo] = existingRepo
       ? []
       : await database.orm
           .insert(repos)
           .values({
+            teamId: Number(team?.id),
             name: 'Task Search Capacity',
             repoType: 'git',
             gitUrl: 'https://example.invalid/search-capacity.git',
@@ -53,16 +67,16 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
             createdAt: now,
             updatedAt: now,
           })
-          .returning({ id: repos.id })
+          .returning({ id: repos.id, teamId: repos.teamId })
     const repo = existingRepo ?? createdRepo
     if (!repo) throw new Error('Capacity Repo insert returned no row')
     await database.orm.execute(sql`
       INSERT INTO ${tasks} (
-        id, "repoId", title, description, status, "agentIds", "pausedAgentIds",
+        id, "repoId", "teamId", title, description, status, "agentIds", "pausedAgentIds",
         "relatedIds", "createdAt", "updatedAt", "recurringAgentIds", "workflowStage",
         "privilegedMode", "credentialIds", "referencedRepoIds", "autoFollowUpEnabled"
       )
-      SELECT value, ${repo.id}, '容量任务 ' || value,
+      SELECT value, ${repo.id}, ${repo.teamId}, '容量任务 ' || value,
         '中文搜索 Meilisearch capacity task ' || value, 'open', '[]'::jsonb, '[]'::jsonb,
         '[]'::jsonb, ${now}, ${now}, '[]'::jsonb, 'developing', false, '[]'::jsonb,
         '[]'::jsonb, false
@@ -75,7 +89,7 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
       FROM generate_series(1, ${CAPACITY_TASK_COUNT}) task_id
       CROSS JOIN generate_series(1, ${EVENTS_PER_TASK}) event_no
     `)
-    return repo.id
+    return repo.teamId
   }
   if (existing?.count !== CAPACITY_TASK_COUNT)
     throw new Error(`Capacity database must contain exactly ${CAPACITY_TASK_COUNT} Tasks`)
@@ -87,21 +101,21 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
       `Capacity database must contain exactly ${CAPACITY_TASK_COUNT * EVENTS_PER_TASK} Events`,
     )
   const [repo] = await database.orm
-    .select({ id: repos.id })
+    .select({ id: repos.id, teamId: repos.teamId })
     .from(repos)
     .where(ne(repos.repoType, 'systemTest'))
     .limit(1)
   if (!repo) throw new Error('Capacity database has no searchable Repo')
-  return repo.id
+  return repo.teamId
 }
 
-function documents(repoId: number, startTaskId: number, taskCount: number): SearchDocument[] {
+function documents(teamId: number, startTaskId: number, taskCount: number): SearchDocument[] {
   const result: SearchDocument[] = []
   for (let taskId = startTaskId; taskId < startTaskId + taskCount; taskId += 1) {
     result.push({
       id: `task_${taskId}`,
       taskId,
-      repoId,
+      teamId,
       createdAt: taskId,
       kind: 'task',
       title: `容量任务 ${taskId}`,
@@ -112,7 +126,7 @@ function documents(repoId: number, startTaskId: number, taskCount: number): Sear
       result.push({
         id: `event_${eventId}`,
         taskId,
-        repoId,
+        teamId,
         createdAt: eventId,
         kind: 'event',
         content: `中文搜索 人 Meilisearch capacity event ${eventNo} task ${taskId}`,
@@ -139,7 +153,7 @@ async function main(): Promise<void> {
   let search: SearchService | undefined
   let server: ReturnType<typeof createServer> | undefined
   try {
-    const repoId = await seedDatabase(database)
+    const teamId = await seedDatabase(database)
     if (await client.indexExists(INDEX_UID)) await client.deleteIndex(INDEX_UID)
     await client.createIndex(INDEX_UID)
     await client.updateSettings(INDEX_UID)
@@ -147,7 +161,7 @@ async function main(): Promise<void> {
     for (let start = 1; start <= taskCount; start += 1_000)
       await client.addDocuments(
         INDEX_UID,
-        documents(repoId, start, Math.min(1_000, taskCount - start + 1)),
+        documents(teamId, start, Math.min(1_000, taskCount - start + 1)),
       )
     const indexingMs = performance.now() - indexingStartedAt
     if (!(await client.indexExists('tasks'))) {
@@ -184,7 +198,7 @@ async function main(): Promise<void> {
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ query, repoIds: [repoId] }),
+          body: JSON.stringify({ query, teamIds: [teamId] }),
         })
         if (!response.ok) throw new Error(`Search HTTP failed (${response.status})`)
         const body = (await response.json()) as SearchResponse

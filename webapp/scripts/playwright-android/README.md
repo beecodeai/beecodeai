@@ -16,19 +16,18 @@
 
 ```bash
 cp <凭证提供的 env 文件路径> scripts/playwright-android/.env
+set -a; source scripts/playwright-android/.env; set +a
 ```
 
 ### 2. 运行测试
 
-```bash
-# 完整验收测试 — 8 步 QA 检查
-node scripts/playwright-android/test-qa-acceptance.js
-```
+真机 11 屏验收使用 `st9-real-device-ui.mjs`（设备、ready marker、输出目录通过参数传入）。
 
 ## 环境变量
 
-脚本通过 `config.js` 加载配置。支持的变量见凭证 `beecodeai-dev-devices`。
-参考 `.env.example` 了解所需变量。
+复制 `.env.example` 为 `.env` 填入后执行 `set -a; source .env; set +a`。
+
+ST-9 读取的变量：`ST9_SERVER_URL`、`ST9_HUMAN_TOKEN`、`ST9_LOGIN_EMAIL`、`ST9_LOGIN_PASSWORD`、`ST9_PROVIDER_BASE_URL`；参数：`--device`、`--ready-marker`、`--output-dir`。
 
 ## 核心 API
 
@@ -109,7 +108,7 @@ const link = page.locator('a:has-text("example")').first()
 
 ## 最终 SHA 验收清单
 
-运行脚本前必须安装由待验收远程 SHA clean checkout 构建的 APK，并设置 `QA_APP_PKG`（最终验收必须为 production 包名）、`QA_SERVER_URL`、`QA_COLLECTION_ID`、`QA_TASK_ID`。核心路径至少覆盖 Server Setup、Computer、Collection、Usage、Memory、Credential/Provider、Task/Session、中心附件；Network 与诊断日志中的业务 HTTP/WS host 必须等于该 Server URL。
+运行 `st9-real-device-ui.mjs` 前必须安装由待验收 SHA clean checkout 构建的 APK，并按 §环境变量设置 `ST9_*` 五项。脚本覆盖 01–11 屏：Server 健康、电脑在线/资源、任务评论/流程、附件预览/下载、团队详情、Provider 自检、Agent 自检；Network 与诊断日志中的业务 HTTP/WS host 必须等于 `ST9_SERVER_URL`。
 
 ## RPC 合同回归
 

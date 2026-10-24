@@ -25,6 +25,7 @@ import { TaskIdentifierLine } from '@/components/tasks/task-identifier-line.js'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { selectOwnerCandidates, TaskOwnerSheet } from '@/components/tasks/task-owner-sheet.js'
 import { TitleField } from '@/components/tasks/title-field.js'
+import { TeamPicker } from '@/components/team-picker.js'
 import { TextEditDialog } from '@/components/text-edit-dialog.js'
 import {
   Button,
@@ -37,7 +38,7 @@ import {
   FormCard,
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { formatTaskReference } from '@/lib/display-labels'
+import { formatTaskReferenceFor, taskRepoLabel } from '@/lib/display-labels'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
@@ -49,6 +50,7 @@ import { type RepoConfig, useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
 import type { TaskDraftAttachment } from '@/services/task-draft-store'
 import { useTaskStore } from '@/services/task-store'
+import type { TeamConfig } from '@/services/team-store.js'
 import { useUserStore } from '@/services/user-store'
 import { formatDateTime } from '@/utils/time-format'
 
@@ -56,6 +58,7 @@ interface TaskDetailSettingsProps {
   task: TaskConfig
   repoName?: string | null
   repos: RepoConfig[]
+  teams: TeamConfig[]
   agents: AgentConfig[]
   /** 代码库是否可更换（仅「从未开始」）；由页面按会话事实计算。 */
   repoEditable: boolean
@@ -71,6 +74,7 @@ export function TaskDetailSettings({
   task,
   repoName,
   repos,
+  teams,
   agents,
   repoEditable,
   repoLoading,
@@ -84,18 +88,18 @@ export function TaskDetailSettings({
   const [title, setTitle] = useState(task.title)
   const [description, setDescription] = useState(task.description ?? '')
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
+  const [teamId, setTeamId] = useState<number>(task.teamId)
   const [repoId, setRepoId] = useState<number | null>(task.repoId)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(() =>
     recurringStateFromData(task),
   )
   const [isUploading, setIsUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  // 待办下任务凭证的本地草稿；随「保存」一起提交。
-  const [credentialDraft, setCredentialDraft] = useState<number[] | null>(null)
 
   const [titleDialogOpen, setTitleDialogOpen] = useState(false)
 
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
+  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
   const [ownerPickerOpen, setOwnerPickerOpen] = useState(false)
   const [parentPickerOpen, setParentPickerOpen] = useState(false)
   const [moveConfirmOpen, setMoveConfirmOpen] = useState(false)
@@ -108,7 +112,6 @@ export function TaskDetailSettings({
 
   const users = useUserStore((state) => state.users)
   const getUser = useUserStore((state) => state.getUser)
-  const repo = useRepoStore((state) => state.getRepo(task.repoId))
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id
   const { copy, copied } = useClipboard()
@@ -121,7 +124,7 @@ export function TaskDetailSettings({
   const addComment = useTaskStore((state) => state.addComment)
   const fetchSessions = useSessionStore((state) => state.fetchSessions)
 
-  const ownerCandidates = selectOwnerCandidates(users, repo, task.ownerUserId ?? null)
+  const ownerCandidates = selectOwnerCandidates(users, task.teamMemberIds, task.ownerUserId ?? null)
   const owner = task.ownerUserId != null ? (getUser(task.ownerUserId) ?? null) : null
   const ownerName = owner
     ? owner.id === currentUserId
@@ -132,7 +135,10 @@ export function TaskDetailSettings({
   const ownerDisplay = ownerAccessDenied ? `${ownerName} · 已失权` : ownerName
   const parentName =
     task.parentTaskId === null ? '未设置' : (task.parentTitle ?? `#${task.parentTaskId}`)
-  const repoValue = repoName ?? repos.find((item) => item.id === task.repoId)?.name ?? '未知代码库'
+  const repoValue = taskRepoLabel(
+    task,
+    repoName ?? repos.find((item) => item.id === task.repoId)?.name,
+  )
   const activityText = activity
     ? `${activity.comments} 条评论 · ${activity.events} 个事件`
     : '— 条评论 · — 个事件'
@@ -140,7 +146,18 @@ export function TaskDetailSettings({
   const showDanger = !isClosed && (showMoveToPending || task.isRecurring)
 
   const handleCopy = () => {
-    void copy(`[${formatTaskReference(task.id, repoName)}](mention://task/${task.id})`)
+    void copy(`[${formatTaskReferenceFor(task, repoName)}](mention://task/${task.id})`)
+  }
+
+  const handleTeamChange = (nextTeamId: number) => {
+    setTeamId(nextTeamId)
+    if (
+      repoId !== null &&
+      !repos.some((repo) => repo.id === repoId && repo.teamId === nextTeamId)
+    ) {
+      setRepoId(null)
+      toast.info('已切换团队，请重新选择代码库')
+    }
   }
 
   const handleSetOwner = async (userId: number | null) => {
@@ -216,8 +233,8 @@ export function TaskDetailSettings({
   const handleSave = async () => {
     if (submitting || isUploading) return
     const recurringError = validateRecurringState(recurringState)
-    if (!title.trim() || repoId === null || recurringError) {
-      toast.error(recurringError ?? '请填写任务标题并选择代码库')
+    if (!title.trim() || recurringError) {
+      toast.error(recurringError ?? '请填写任务标题')
       return
     }
     setSubmitting(true)
@@ -234,10 +251,9 @@ export function TaskDetailSettings({
       )
       const fullDescription =
         [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined
+      const teamPatch = teamId !== task.teamId ? { teamId } : {}
       const repoPatch = repoId !== task.repoId ? { repoId } : {}
-      // 换库时服务端会重置为新库自动授权，客户端不覆盖。
-      const credentialPatch =
-        repoId === task.repoId && credentialDraft ? { credentialIds: credentialDraft } : {}
+      // 任务凭证卡即时生效，不再随定义卡保存；task/update 也不再接收 credentialIds。
       const base = { title: title.trim(), description: fullDescription }
       const recurringAgentIds = recurringState.recurringAgentId
         ? [recurringState.recurringAgentId]
@@ -246,8 +262,8 @@ export function TaskDetailSettings({
         await updateTask(task.id, {
           ...base,
           isRecurring: false,
+          ...teamPatch,
           ...repoPatch,
-          ...credentialPatch,
         })
       } else if (recurringState.triggerMode === 'manual') {
         await updateTask(task.id, {
@@ -256,8 +272,8 @@ export function TaskDetailSettings({
           recurrenceRule: null,
           dtstart: null,
           recurringAgentIds,
+          ...teamPatch,
           ...repoPatch,
-          ...credentialPatch,
         })
       } else {
         const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
@@ -267,8 +283,8 @@ export function TaskDetailSettings({
           recurrenceRule,
           dtstart,
           recurringAgentIds,
+          ...teamPatch,
           ...repoPatch,
-          ...credentialPatch,
         })
       }
       setAttachments([])
@@ -324,10 +340,19 @@ export function TaskDetailSettings({
                   disabled={submitting}
                   allowedCategories={['repo']}
                   repoId={repoId ?? undefined}
+                  teamId={teamId}
                   onUploadingChange={setIsUploading}
                   blockOnFailedUpload
                 />
               </div>
+              <Separator />
+              <TeamField
+                value={teams.find((team) => team.id === teamId)?.name ?? '未知团队'}
+                loading={repoLoading}
+                editable={repoEditable}
+                lockReason={repoLockReason}
+                onOpen={() => setTeamPickerOpen(true)}
+              />
               <Separator />
               <RepoField
                 value={repoValue}
@@ -341,21 +366,13 @@ export function TaskDetailSettings({
                 state={recurringState}
                 onChange={setRecurringState}
                 agents={agents}
+                teamAgentIds={task.teamAgentIds}
                 taskMemberAgentIds={[
                   ...task.agentIds,
                   ...task.pausedAgentIds,
                   ...task.recurringAgentIds,
                 ]}
                 repoId={repoId}
-              />
-              <TaskCredentialCard
-                taskId={task.id}
-                repoId={task.repoId}
-                credentialIds={task.credentialIds ?? []}
-                isRecurring={task.isRecurring === true}
-                isPending={isPending}
-                canEdit={!isClosed}
-                onDraftChange={setCredentialDraft}
               />
               <div className="px-4 pb-3.5">
                 <Button
@@ -408,18 +425,16 @@ export function TaskDetailSettings({
                   <RecurringView task={task} agents={agents} />
                 </>
               )}
-              <TaskCredentialCard
-                taskId={task.id}
-                repoId={task.repoId}
-                credentialIds={task.credentialIds ?? []}
-                isRecurring={task.isRecurring === true}
-                isPending={isPending}
-                canEdit={!isClosed}
-                onDraftChange={setCredentialDraft}
-              />
             </>
           )}
         </FormCard>
+
+        {/* 任务凭证：独立卡片，卡内动作即时生效，位于定义卡与操作卡之间 */}
+        <TaskCredentialCard
+          taskId={task.id}
+          closed={isClosed}
+          canEdit={task.canEditCredentials ?? !isClosed}
+        />
 
         {/* 操作卡：负责人 → 关注动态 → 置顶 → 父任务 */}
         <FormCard className="mt-5">
@@ -452,10 +467,11 @@ export function TaskDetailSettings({
                 value={ownerDisplay}
                 warn={ownerAccessDenied}
                 onClick={() => {
-                  void useRepoStore
-                    .getState()
-                    .fetchRepo(task.repoId)
-                    .catch(() => undefined)
+                  if (task.repoId !== null)
+                    void useRepoStore
+                      .getState()
+                      .fetchRepo(task.repoId)
+                      .catch(() => undefined)
                   setOwnerPickerOpen(true)
                 }}
               />
@@ -549,8 +565,20 @@ export function TaskDetailSettings({
         repos={repos}
         disabledId={repoId}
         showCurrent
+        allowNone
         onSelect={(id) => setRepoId(id)}
         onClose={() => setRepoPickerOpen(false)}
+      />
+
+      <TeamPicker
+        visible={teamPickerOpen}
+        teams={teams}
+        selectedId={teamId}
+        onSelect={(id) => {
+          handleTeamChange(id)
+          setTeamPickerOpen(false)
+        }}
+        onClose={() => setTeamPickerOpen(false)}
       />
 
       <Drawer
@@ -683,6 +711,41 @@ function InfoButton({ text, label }: { text: string; label: string }) {
     >
       <Info size={15} />
     </button>
+  )
+}
+
+function TeamField({
+  value,
+  loading,
+  editable,
+  lockReason,
+  onOpen,
+}: {
+  value: string
+  loading: boolean
+  editable: boolean
+  lockReason?: string
+  onOpen: () => void
+}) {
+  if (loading) {
+    return (
+      <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
+        <span className="shrink-0 text-[15px] text-[#344054]">团队</span>
+        <span className="ml-auto text-[15px] text-muted-foreground">加载中…</span>
+      </div>
+    )
+  }
+  if (editable) {
+    return <ActionRow label="团队" value={value} onClick={onOpen} />
+  }
+  return (
+    <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
+      <span className="shrink-0 text-[15px] text-[#344054]">团队</span>
+      <span className="ml-auto flex min-w-0 items-center gap-1">
+        <span className="text-scroll text-[15px] text-[#344054]">{value}</span>
+        {lockReason && <InfoButton text={lockReason} label="团队不可更换说明" />}
+      </span>
+    </div>
   )
 }
 

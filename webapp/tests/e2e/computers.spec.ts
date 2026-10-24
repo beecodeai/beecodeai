@@ -114,7 +114,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   const unmatched = businessRequests.filter(
     // Profile 列会拉取当前用户的记忆计数，memory/list 属于电脑页的预期请求
     (url) =>
-      !/\/api\/(server\/health|server\/backup\/status|auth\/me|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list|user\/list|memory\/list|credential\/list)$/.test(
+      !/\/api\/(server\/health|server\/backup\/status|auth\/me|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|team\/list|computer\/giteaStatus|modelProvider\/list|task\/list|session\/list|user\/list|memory\/list|credential\/list)$/.test(
         new URL(url).pathname,
       ),
   )

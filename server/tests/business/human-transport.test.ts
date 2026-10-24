@@ -429,8 +429,14 @@ describe('Human transport authentication and projections', () => {
     setTestDaemonEndpoint(91, `http://127.0.0.1:${address.port}`)
     await encryptSeededSecrets(target.database.orm)
     await target.client.query(
+      `INSERT INTO "repos" ("id","teamId","name","repoType","createdAt","updatedAt") VALUES (91,1,'workfile-repo','git',1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "tasks" ("id","repoId","teamId","title","status","createdAt","updatedAt") VALUES (91,91,1,'workfile-task','open',1,1)`,
+    )
+    await target.client.query(
       `INSERT INTO "workfiles" ("id","computerId","sourceTaskId","sourceAgentId","canonicalPath","filename","extension","createdAt")
-       VALUES (92,91,1,1,'/runtime/report.md','report.md','md',1)`,
+       VALUES (92,91,91,1,'/runtime/report.md','report.md','md',1)`,
     )
     const workfileRef = 'mention://workfile/91/92.md'
     const workfile = await rpc('file/createAccessUrl', { ref: workfileRef }, { token: ownerToken })
@@ -485,7 +491,7 @@ describe('Human transport authentication and projections', () => {
     const attachment = (await upload.json()) as { attachmentRef: string }
     const repo = await rpc(
       'repo/create',
-      { name: 'R', repoType: 'git', gitUrl: 'git@example.test:r.git' },
+      { teamId: 1, name: 'R', repoType: 'git', gitUrl: 'git@example.test:r.git' },
       { token: ownerToken },
     )
     const task = await rpc(
@@ -564,6 +570,7 @@ describe('Human transport authentication and projections', () => {
     const repo = await rpc(
       'repo/create',
       {
+        teamId: 1,
         name: 'Ordinary links',
         repoType: 'git',
         gitUrl: 'git@example.test:ordinary-links.git',
@@ -668,11 +675,7 @@ describe('Human transport authentication and projections', () => {
   it('keeps disabled Human names and legacy null Human authors in history', async () => {
     const repo = await rpc(
       'repo/create',
-      {
-        name: 'History',
-        repoType: 'git',
-        gitUrl: 'git@example.test:history.git',
-      },
+      { teamId: 1, name: 'History', repoType: 'git', gitUrl: 'git@example.test:history.git' },
       { token: ownerToken },
     )
     const task = await rpc(
@@ -692,8 +695,8 @@ describe('Human transport authentication and projections', () => {
     )
     const reader = await seedHuman('reader@example.test', 'Reader', 7)
     const addedReader = await rpc(
-      'repo/addMember',
-      { repoId: repo.body.id, userId: reader.userId },
+      'team/addMember',
+      { teamId: repo.body.teamId, userId: reader.userId },
       { token: ownerToken },
     )
     expect(addedReader.response.status, JSON.stringify(addedReader.body)).toBe(200)
@@ -797,6 +800,7 @@ describe('Human transport authentication and projections', () => {
     const repo = await rpc(
       'repo/create',
       {
+        teamId: 1,
         name: 'WS projection',
         repoType: 'git',
         gitUrl: 'git@example.test:ws-projection.git',
@@ -934,11 +938,7 @@ describe('Human transport authentication and projections', () => {
   it('queues Human WS live projection before sending so event IDs stay ordered', async () => {
     const repo = await rpc(
       'repo/create',
-      {
-        name: 'WS order',
-        repoType: 'git',
-        gitUrl: 'git@example.test:ws-order.git',
-      },
+      { teamId: 1, name: 'WS order', repoType: 'git', gitUrl: 'git@example.test:ws-order.git' },
       { token: ownerToken },
     )
     const task = await rpc(
@@ -1001,11 +1001,7 @@ describe('Human transport authentication and projections', () => {
     const attachment = (await upload.json()) as { attachmentRef: string }
     const repo = await rpc(
       'repo/create',
-      {
-        name: 'Projection race',
-        repoType: 'git',
-        gitUrl: 'git@example.test:race.git',
-      },
+      { teamId: 1, name: 'Projection race', repoType: 'git', gitUrl: 'git@example.test:race.git' },
       { token: ownerToken },
     )
     const task = await rpc(

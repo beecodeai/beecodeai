@@ -15,10 +15,10 @@ export interface WorkerInitialization {
 
 /** 由 Repo 配置构造 Worker 初始化参数；非 git 或未开启 Repo setup 时返回 undefined。 */
 export function buildWorkerInitialization(
-  repo: { repoType: string; allowInitScript: boolean; initSh: string | null },
+  repo: { repoType: string; allowInitScript: boolean; initSh: string | null } | null,
   cloneRoot: string,
 ): WorkerInitialization | undefined {
-  if (repo.repoType !== 'git' || !repo.allowInitScript) return undefined
+  if (repo === null || repo.repoType !== 'git' || !repo.allowInitScript) return undefined
   return {
     cloneRoot,
     allowInitScript: true,

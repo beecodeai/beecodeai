@@ -2,7 +2,7 @@ import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { assertAttachmentReadable } from './attachment-access.js'
+import { assertAttachmentReadable, assertTaskAttachmentReadable } from './attachment-access.js'
 import { attachmentReadError } from './attachment-binary.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
 import { attachmentExtension, attachmentFilePath, attachmentRef } from './attachment-ref.js'
@@ -11,12 +11,7 @@ import { parse, type Register, stamp } from './business-shared.js'
 import { attachments, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { resolveFileContentType } from './mime-resolver.js'
-import {
-  canReadRepo,
-  type RepoReadActor,
-  repoPermissionDenied,
-  requireRepoReadActor,
-} from './repo-visibility.js'
+import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { isIndexableAttachment } from './search/attachment-text.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
@@ -82,13 +77,13 @@ export async function commitAttachment(
     const row = await deps.db.orm.transaction(async (tx) => {
       if (input.taskId) {
         const [task] = await tx
-          .select({ id: tasks.id, repoId: tasks.repoId })
+          .select({ id: tasks.id })
           .from(tasks)
           .where(eq(tasks.id, input.taskId))
           .for('update')
         if (!task) notFound('task', input.taskId)
-        if (!input.actor.isSuperAdmin && !(await canReadRepo(tx, input.actor, Number(task.repoId))))
-          repoPermissionDenied()
+        // 上传与读侧共用同一判据（软删库/团队、system 团队、团队成员）。
+        await assertTaskAttachmentReadable(tx, input.taskId, input.actor)
       }
       // id 由数据库 identity 生成：先 insert 拿到 id，再按行拼 final 路径并落盘。
       const [inserted] = await tx

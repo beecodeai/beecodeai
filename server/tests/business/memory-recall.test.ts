@@ -6,10 +6,10 @@ import { attachmentDate, attachmentFilePath } from '../../src/attachment-ref.js'
 import {
   attachments,
   memoryEntries,
-  repoMembers,
   repos,
   taskEvents,
   tasks,
+  teamMembers,
   users,
 } from '../../src/db/schema.js'
 import {
@@ -54,16 +54,14 @@ async function seed() {
   })
   await db.insert(repos).values({
     id: 29,
-    ownerUserId: 1,
     name: 'repo',
-    repoType: 'empty',
-    agentIds: [],
+    repoType: 'git',
     createdAt: 1,
     updatedAt: 1,
   })
-  await db.insert(repoMembers).values({
+  await db.insert(teamMembers).values({
     id: 1,
-    repoId: 29,
+    teamId: 1,
     userId: 1,
     role: 'member',
     createdAt: 1,
@@ -161,7 +159,7 @@ async function insertFilledQuote(input: {
       parentId: null,
       status: 'unverified',
       scope: 'user',
-      repoId: null,
+      teamId: null,
       userId: 1,
       content: `填充条目 ${input.id}`,
       background: '',
@@ -196,7 +194,7 @@ async function insertQuote(input: {
       parentId: null,
       status: input.status,
       scope: 'user',
-      repoId: null,
+      teamId: null,
       userId: 1,
       content: `父条 ${input.id}`,
       background: '',
@@ -226,7 +224,7 @@ async function insertActiveReinforce(input: {
       parentId: input.parentId,
       status: 'active',
       scope: 'user',
-      repoId: null,
+      teamId: null,
       userId: 1,
       content: `强化条目 ${input.id}`,
       background: '',

@@ -67,7 +67,7 @@ describe('Meilisearch HTTP client', () => {
 
     const result = await client.search({
       query: '中文',
-      repoIds: [4, 8],
+      teamIds: [4, 8],
       createdAtFrom: 100,
       createdAtTo: 200,
       offset: 10,
@@ -80,11 +80,11 @@ describe('Meilisearch HTTP client', () => {
       connection: 'close',
       body: {
         q: '中文',
-        filter: 'repoId IN [4, 8] AND createdAt >= 100 AND createdAt <= 200',
+        filter: 'teamId IN [4, 8] AND createdAt >= 100 AND createdAt <= 200',
         offset: 10,
         limit: 10,
         matchingStrategy: 'all',
-        attributesToRetrieve: ['taskId', 'repoId', 'kind'],
+        attributesToRetrieve: ['taskId', 'teamId', 'kind'],
         attributesToCrop: ['title:30', 'content:5'],
         attributesToHighlight: ['title', 'content'],
         cropMarker: '…',

@@ -225,12 +225,12 @@ describe('memory CLI', () => {
     })
   })
 
-  it('forwards repo, parent, and status=all', async () => {
+  it('forwards team, parent, and status=all', async () => {
     const { requests } = await runWithJsonResponse(
-      ['memory', 'list', '--repo', '29', '--parent', '12', '--status', 'all'],
+      ['memory', 'list', '--team', '29', '--parent', '12', '--status', 'all'],
       { items: [] },
     )
-    expect(requests[0].body).toEqual({ repoId: 29, status: 'all', parentId: 12 })
+    expect(requests[0].body).toEqual({ teamId: 29, status: 'all', parentId: 12 })
   })
 
   it('renders list rows through the shared TOON output', async () => {
@@ -284,7 +284,7 @@ describe('memory CLI', () => {
   })
 
   it.each([
-    ['user and repo', ['memory', 'list', '--user', '75', '--repo', '29']],
+    ['user and team', ['memory', 'list', '--user', '75', '--team', '29']],
     ['unknown status', ['memory', 'list', '--status', 'bogus']],
     ['all mixed with a value', ['memory', 'list', '--status', 'all,draft']],
   ] as const)(

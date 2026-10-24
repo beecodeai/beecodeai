@@ -1,12 +1,12 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { taskRow } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repos, taskUserStates, users } from './db/schema.js'
+import { agents, computers, repos, taskUserStates, teams, users } from './db/schema.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import {
   ownerAccessDeniedTaskIds,
   type RepoReadActor,
-  repoMemberUserIds,
+  teamMemberUserIds,
 } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
@@ -41,7 +41,7 @@ export async function assertAllowedTaskAgentIds(
   db: TaskTransaction,
   params: {
     actor: RepoReadActor | null
-    repoId: number
+    teamId: number
     memberIds: number[]
     agentIds: number[]
   },
@@ -89,13 +89,13 @@ export async function assertAllowedTaskAgentIds(
       })
   }
   if (actor?.isSuperAdmin) return
-  const [repo] = await db
-    .select({ agentIds: repos.agentIds })
-    .from(repos)
-    .where(eq(repos.id, params.repoId))
+  const [team] = await db
+    .select({ agentIds: teams.agentIds })
+    .from(teams)
+    .where(eq(teams.id, params.teamId))
     .limit(1)
-  const memberUserIds = await repoMemberUserIds(db, params.repoId)
-  const repoAgentIds = new Set<number>((repo?.agentIds ?? []).map((id) => Number(id)))
+  const memberUserIds = await teamMemberUserIds(db, params.teamId)
+  const repoAgentIds = new Set<number>((team?.agentIds ?? []).map((id) => Number(id)))
   for (const id of requested) {
     if (inTask.has(id)) continue
     const owner = ownerById.get(id) ?? null
@@ -182,19 +182,45 @@ export async function taskUserSnapshot(
   userId: number | null,
   task: { id: number } & Record<string, unknown>,
 ) {
-  const [state, denied, [enriched]] = await Promise.all([
+  const [state, denied, [enriched], names, members] = await Promise.all([
     userId === null ? Promise.resolve(undefined) : loadTaskUserState(db, userId, task.id),
     ownerAccessDeniedTaskIds(db, [
       {
         id: Number(task.id),
-        repoId: Number(task.repoId),
+        teamId: Number(task.teamId),
         ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
       },
     ]),
     enrichPullRequestLinks(db, [task], 'description'),
+    Promise.all([
+      db
+        .select({ name: teams.name })
+        .from(teams)
+        .where(eq(teams.id, Number(task.teamId)))
+        .limit(1),
+      task.repoId === null
+        ? Promise.resolve([] as Array<{ name: string }>)
+        : db
+            .select({ name: repos.name })
+            .from(repos)
+            .where(eq(repos.id, Number(task.repoId)))
+            .limit(1),
+      db
+        .select({ agentIds: teams.agentIds })
+        .from(teams)
+        .where(eq(teams.id, Number(task.teamId)))
+        .limit(1),
+    ]),
+    teamMemberUserIds(db, Number(task.teamId)),
   ])
   return {
-    ...taskRow(task),
+    ...taskRow({
+      ...task,
+      teamName: names[0][0]?.name ?? null,
+      repoName: names[1][0]?.name ?? null,
+    }),
+    teamMemberIds: [...members].sort((a, b) => a - b),
+    teamAgentIds: names[2][0]?.agentIds ?? [],
     // 描述里的显式 Markdown 变更链接与评论同源：服务端抽取并带上最新快照状态。
     ...(enriched?.pullRequestLinks ? { pullRequestLinks: enriched.pullRequestLinks } : {}),
     ownerAccessDenied: denied.has(Number(task.id)),

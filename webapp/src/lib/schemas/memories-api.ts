@@ -6,7 +6,7 @@
  */
 
 export type MemoryKind = 'quote' | 'reinforce' | 'forgot'
-export type MemoryScope = 'user' | 'repo'
+export type MemoryScope = 'user' | 'team'
 export type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
 export type MemoryDeletedReason = 'evicted' | 'manual' | 'parent-deleted' | 'parent-forgotten'
 
@@ -89,7 +89,7 @@ export interface MemoryGetResult {
 
 export interface MemoryListParams {
   userId?: number
-  repoId?: number
+  teamId?: number
   kind?: MemoryKind | 'all'
   status?: MemoryStatus[] | 'all'
   parentId?: number

@@ -5,20 +5,20 @@ import { useCredentialStore } from '@/services/credential-store'
 
 export interface CredentialCandidates {
   items: PickerItem[]
-  /** 本库当前「自动授权」的凭证 id（新建任务默认带上）。 */
+  /** 该团队当前「自动带上」的凭证 id（新建任务默认集合）。 */
   autoIds: number[]
   loaded: boolean
 }
 
 /**
- * 任务凭证候选：本库共享的库凭证 + 本人个人凭证（候选规则唯一实现）。
+ * 任务凭证候选（候选规则唯一实现）：本人个人凭证 + 所有可见团队凭证。
  *
- * 数据来自 credential-store 的两个投影：全局（个人凭证）与库维度（库凭证）；
- * 取数与 loaded 计算见任务 43894 提案 §6.1.2。
- * 创建页「任务凭证」与详情「添加凭证」共用。
+ * 凭证不再归属代码库，候选与库无关；teamId 只用于推导「新建任务的默认自动集合」
+ * （任务所属团队的 autoMaterialize 凭证）。无库任务同样按团队取 autoIds。
+ * task 作用域临时凭证不进候选，只从「临时」入口添加。
  */
 export function useCredentialCandidates(
-  repoId: number | null | undefined,
+  teamId: number | null | undefined,
   enabled: boolean,
 ): CredentialCandidates {
   const runtime = useOptionalAppRuntime()
@@ -26,52 +26,53 @@ export function useCredentialCandidates(
 
   const credentials = useCredentialStore((state) => state.credentials)
   const globalLoaded = useCredentialStore((state) => state.loaded)
-  const repoEntry = useCredentialStore((state) =>
-    repoId === undefined || repoId === null ? undefined : state.repoCredentials[repoId],
-  )
   const fetchCredentials = useCredentialStore((state) => state.fetchCredentials)
-  const fetchRepoCredentials = useCredentialStore((state) => state.fetchRepoCredentials)
 
   useEffect(() => {
     if (!enabled) return
     void fetchCredentials()
-    if (repoId !== undefined && repoId !== null) void fetchRepoCredentials(repoId)
-  }, [enabled, repoId, fetchCredentials, fetchRepoCredentials])
+  }, [enabled, fetchCredentials])
 
   const items = useMemo<PickerItem[]>(() => {
-    const personal = credentials.filter(
-      (ds) =>
-        ds.scope === 'personal' &&
-        (currentUserId === undefined || ds.ownerUserId === currentUserId) &&
-        !ds.frozen,
+    const usable = credentials.filter((item) => !item.frozen && !item.deleted)
+    // 个人凭证只能授权本人 owner 的（超管也不能替别人授权）。
+    const personal = usable.filter(
+      (item) =>
+        item.scope === 'personal' &&
+        (currentUserId === undefined || item.ownerUserId === currentUserId),
     )
-    const repoUsable = (repoEntry?.items ?? []).filter((ds) => ds.scope === 'repo' && !ds.frozen)
-    // 代码库凭证在前（按归属库名、再按凭证名），个人凭证在后（按名称，再按 id）；
-    // 每行固定带归属标签：库凭证 → 归属库名，个人凭证 →「个人」。
-    const repoItems = [...repoUsable]
+    const team = usable.filter((item) => item.scope === 'team')
+    // 团队凭证在前（按团队名、再按凭证名），个人凭证在后。
+    const teamItems = [...team]
       .sort(
         (a, b) =>
-          (a.ownerRepoName ?? '').localeCompare(b.ownerRepoName ?? '') ||
+          (a.teamName ?? '').localeCompare(b.teamName ?? '') ||
           a.name.localeCompare(b.name) ||
           a.id - b.id,
       )
-      .map((ds) => ({ id: ds.id, label: ds.name, tag: ds.ownerRepoName ?? '库' }))
+      .map((item) => ({ id: item.id, label: item.name, tag: item.teamName ?? '团队' }))
     const personalItems = [...personal]
       .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
-      .map((ds) => ({ id: ds.id, label: ds.name, tag: '个人' }))
-    return [...repoItems, ...personalItems]
-  }, [credentials, repoEntry, currentUserId])
+      .map((item) => ({ id: item.id, label: item.name, tag: '个人' }))
+    return [...teamItems, ...personalItems]
+  }, [credentials, currentUserId])
 
   const autoIds = useMemo(
     () =>
-      (repoEntry?.items ?? [])
-        .filter((ds) => ds.scope === 'repo' && ds.autoMaterialize && !ds.frozen)
-        .map((ds) => ds.id),
-    [repoEntry],
+      teamId === undefined || teamId === null
+        ? []
+        : credentials
+            .filter(
+              (item) =>
+                item.scope === 'team' &&
+                item.teamId === teamId &&
+                item.autoMaterialize &&
+                !item.frozen &&
+                !item.deleted,
+            )
+            .map((item) => item.id),
+    [credentials, teamId],
   )
 
-  const loaded =
-    globalLoaded && (repoId === undefined || repoId === null || (repoEntry?.loaded ?? false))
-
-  return { items, autoIds, loaded }
+  return { items, autoIds, loaded: globalLoaded }
 }

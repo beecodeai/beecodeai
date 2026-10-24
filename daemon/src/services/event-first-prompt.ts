@@ -52,7 +52,9 @@ export interface FirstPromptContext {
     agentIds?: number[]
   }
   agent: FirstPromptAgent
-  repo: FirstPromptRepo
+  repo: FirstPromptRepo | null
+  /** 任务所属团队名；无库任务也必须让 Agent 知道自己在哪个团队。 */
+  teamName: string
   /** Agent Memory + Repo Memory 渲染后的 XML 块；为空时省略"## 你的记忆"节 */
   agentMemory?: string
   /** 代码库准备失败时的提示行 */
@@ -63,7 +65,6 @@ export interface FirstPromptContext {
   /** 目标 C：本会话可用凭证（catalog 顺序）；渲染为单个 <credentials> 块。 */
   credentialIds?: number[]
   taskCredentialIds?: number[]
-  repoCredentialIds?: number[]
   referencedRepoIds?: number[]
 }
 
@@ -131,20 +132,27 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
   }
 }
 
-export function buildRepoContext(repo: FirstPromptRepo, preparationWarning?: string): string {
-  const lines: string[] = [`- **Repo ID**: ${repo.id}`]
-  if (repo.repoType === 'local_path') {
+export function buildRepoContext(
+  repo: FirstPromptRepo | null,
+  teamName: string,
+  preparationWarning?: string,
+): string {
+  // 团队是任务归属与记忆注入的锚点；无库任务也必须知道自己在哪个团队。
+  const lines: string[] = [`- **团队**: ${teamName}`]
+  if (repo === null) {
+    lines.push('- **代码来源**: 无（临时工作区）')
+    lines.push(
+      '- **工作方式**: 当前 Task/Agent 工作目录是临时工作区，没有自动克隆的代码库；请直接在当前目录工作。',
+    )
+  } else if (repo.repoType === 'local_path') {
+    lines.push(`- **Repo ID**: ${repo.id}`)
     lines.push('- **代码来源**: 本地路径')
     lines.push(`- **本地路径**: ${repo.localPath || '(未配置)'}`)
     lines.push(
       '- **工作方式**: Runtime 从当前 Task/Agent 工作目录启动；需要操作上述代码时，请自行切换到该路径。该路径不由 BeeCodeAI 创建或清理。',
     )
-  } else if (repo.repoType === 'empty' || repo.repoType === 'systemTest') {
-    lines.push('- **代码来源**: 无（临时目录）')
-    lines.push(
-      '- **工作方式**: 当前 Task/Agent 工作目录是临时工作区，没有自动克隆的代码库；请直接在当前目录工作。',
-    )
   } else {
+    lines.push(`- **Repo ID**: ${repo.id}`)
     lines.push('- **代码来源**: Git 仓库')
     lines.push(`- **Git URL**: ${repo.gitUrl || '(未配置)'}`)
     lines.push(`- **默认分支**: ${repo.branch}`)
@@ -152,8 +160,8 @@ export function buildRepoContext(repo: FirstPromptRepo, preparationWarning?: str
       lines.push('- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。')
     }
   }
-  if (repo.description) lines.push(`- **描述**: ${repo.description}`)
-  if (repo.subdirectory) {
+  if (repo !== null && repo.description) lines.push(`- **描述**: ${repo.description}`)
+  if (repo !== null && repo.subdirectory) {
     lines.push(`- **建议工作子目录**: ${repo.subdirectory}`)
     lines.push('- **进入方式**: 如本次任务涉及该子目录，请自行进入。')
   }
@@ -224,9 +232,7 @@ export function buildFirstPrompt(
       .map((credentialId) => ctx.deliveryContext?.credentials.get(credentialId))
       .filter((node): node is string => Boolean(node))
       .join('\n')
-  const credentials = formatCredentials(
-    ctx.credentialIds ?? [...(ctx.taskCredentialIds ?? []), ...(ctx.repoCredentialIds ?? [])],
-  )
+  const credentials = formatCredentials(ctx.credentialIds ?? ctx.taskCredentialIds ?? [])
   const referencedRepos = (ctx.referencedRepoIds ?? [])
     .map((repoId) => ctx.deliveryContext?.referencedRepos.get(repoId))
     .filter((node): node is string => Boolean(node))
@@ -245,7 +251,7 @@ export function buildFirstPrompt(
   return Mustache.render(firstPromptTemplate, {
     AGENT_IDENTITY: agentIdentity,
     EFFECTIVE_MEMORY: ctx.agentMemory ?? '',
-    REPO_CONTEXT: buildRepoContext(repo, ctx.repoPreparationWarning),
+    REPO_CONTEXT: buildRepoContext(repo, ctx.teamName, ctx.repoPreparationWarning),
     TASK_HEADER: taskHeader,
     TASK_RESOURCES: sections.join('\n\n'),
     TASK_EVENTS: eventsText,

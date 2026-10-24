@@ -166,7 +166,7 @@ export const modelProviders = pgTable(
   ],
 )
 
-// 凭证归属恰好一个：ownerUserId（个人）或 repoId（库内）。个人凭证不写 credentialRepos 行。
+// 凭证归属恰好一个：ownerUserId（个人）/ teamId（团队）/ taskId（任务临时）。
 export const credentials = pgTable(
   'credentials',
   {
@@ -176,8 +176,9 @@ export const credentials = pgTable(
     instructions: text('instructions').notNull().default(''),
     envText: text('envText').notNull().default(''),
     ownerUserId: integer('ownerUserId'),
-    repoId: integer('repoId'),
+    teamId: integer('teamId'),
     taskId: integer('taskId'),
+    autoMaterialize: boolean('autoMaterialize').notNull().default(false),
     createdByUserId: integer('createdByUserId'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
@@ -187,15 +188,19 @@ export const credentials = pgTable(
     check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check(
       'credentials_owner_exactly_one',
-      sql`(${table.ownerUserId} IS NOT NULL)::int + (${table.repoId} IS NOT NULL)::int + (${table.taskId} IS NOT NULL)::int = 1`,
+      sql`(${table.ownerUserId} IS NOT NULL)::int + (${table.teamId} IS NOT NULL)::int + (${table.taskId} IS NOT NULL)::int = 1`,
+    ),
+    check(
+      'credentials_auto_team',
+      sql`${table.autoMaterialize} = false OR ${table.teamId} IS NOT NULL`,
     ),
     uniqueIndex('idx_credentials_owner_name')
       .on(table.ownerUserId, sql`lower(${table.name})`)
       .where(sql`${table.ownerUserId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
-    uniqueIndex('idx_credentials_repo_name')
-      .on(table.repoId, sql`lower(${table.name})`)
-      .where(sql`${table.repoId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
-    index('idx_credentials_repoId').on(table.repoId),
+    uniqueIndex('idx_credentials_team_name')
+      .on(table.teamId, sql`lower(${table.name})`)
+      .where(sql`${table.teamId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
+    index('idx_credentials_teamId').on(table.teamId),
     index('idx_credentials_ownerUserId').on(table.ownerUserId),
     index('idx_credentials_createdByUserId').on(table.createdByUserId),
     index('idx_credentials_taskId').on(table.taskId),
@@ -217,25 +222,6 @@ export const credentialFiles = pgTable(
   (table) => [
     uniqueIndex('idx_credentialFiles_identity').on(table.credentialId, table.name),
     index('idx_credentialFiles_credentialId').on(table.credentialId),
-  ],
-)
-
-// 「库 ↔ 凭证」唯一访问表：一行 = 该库能用这把凭证；autoMaterialize = 该库任务是否自动带上。
-// 库内凭证的负责库始终有一行且不可删；其他行是共享库。个人凭证没有任何行。
-export const credentialRepos = pgTable(
-  'credentialRepos',
-  {
-    id: id(),
-    credentialId: integer('credentialId').notNull(),
-    repoId: integer('repoId').notNull(),
-    autoMaterialize: boolean('autoMaterialize').notNull().default(false),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    uniqueIndex('idx_credentialRepos_credential_repo').on(table.credentialId, table.repoId),
-    index('idx_credentialRepos_repoId').on(table.repoId),
-    index('idx_credentialRepos_credentialId').on(table.credentialId),
   ],
 )
 
@@ -275,12 +261,59 @@ export const agents = pgTable(
   ],
 )
 
+// 团队：业务与权限的唯一实体。owner 是唯一治理者；成员表只存非 owner 成员。
+export const teams = pgTable(
+  'teams',
+  {
+    id: id(),
+    ownerUserId: integer('ownerUserId').notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
+    // Agent 编制（正整数数组，应用层去重 + 确定性升序）
+    agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
+    // 每个部署最多一个隐藏自检团队；对任何 actor 不可见，自检按 id 直取
+    isSystem: boolean('isSystem').notNull().default(false),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+    deletedAt: timestamp('deletedAt'),
+  },
+  (table) => [
+    check('teams_name_length', sql`char_length(trim(${table.name})) BETWEEN 1 AND 80`),
+    check(
+      'teams_agentIds_shape',
+      sql`jsonb_typeof(${table.agentIds}) = 'array' AND NOT jsonb_path_exists(${table.agentIds}, '$[*] ? (@.type() != "number" || @ <= 0 || @ != @.floor())')`,
+    ),
+    // per-owner 唯一；同时覆盖按 owner 的可见集查询，不再单独建 owner 索引
+    uniqueIndex('idx_teams_owner_name')
+      .on(table.ownerUserId, sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} IS NULL`),
+    uniqueIndex('idx_teams_system').on(table.isSystem).where(sql`${table.isSystem}`),
+  ],
+)
+
+export const teamMembers = pgTable(
+  'teamMembers',
+  {
+    id: id(),
+    teamId: integer('teamId').notNull(),
+    userId: integer('userId').notNull(),
+    role: text('role').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    check('teamMembers_role', sql`${table.role} IN ('maintainer','member')`),
+    uniqueIndex('idx_teamMembers_team_user').on(table.teamId, table.userId),
+    index('idx_teamMembers_userId').on(table.userId),
+  ],
+)
+
 export const repos = pgTable(
   'repos',
   {
     id: id(),
-    // 可改的 owner 标记（只记录归属，不参与权限判定/执行/计数，也不自动成为成员）
-    ownerUserId: integer('ownerUserId'),
+    // 代码库必须属于一个团队；权限只按团队判定
+    teamId: integer('teamId').notNull(),
     name: text('name').notNull(),
     repoType: text('repoType').notNull(),
     computerId: integer('computerId'),
@@ -292,61 +325,24 @@ export const repos = pgTable(
     allowInitScript: boolean('allowInitScript').notNull().default(false),
     initSh: text('initSh'),
     workdirCacheJson: text('workdirCacheJson'),
-    // Agent 成员（正整数数组，应用层去重 + 确定性升序）；无 FK，读取时按 active 过滤
-    agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
+    // 全局置顶（团队共享，不再 per-user）；null = 未置顶
+    pinnedAt: timestamp('pinnedAt'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    check(
-      'repos_agentIds_shape',
-      sql`jsonb_typeof(${table.agentIds}) = 'array' AND NOT jsonb_path_exists(${table.agentIds}, '$[*] ? (@.type() != "number" || @ <= 0 || @ != @.floor())')`,
-    ),
     check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
+    check('repos_repoType', sql`${table.repoType} IN ('git','local_path')`),
+    index('idx_repos_teamId_deletedAt').on(table.teamId, table.deletedAt),
     uniqueIndex('idx_repos_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
-    uniqueIndex('idx_repos_systemTest')
-      .on(table.repoType)
-      .where(sql`${table.repoType} = 'systemTest'`),
   ],
 )
 
-// Human 成员关系：单列 id 主键 + (repoId,userId) 唯一索引；移除 = 硬删除行。
-// owner 与成员解耦：ownerUserId 是 repos 上的标记，不在本表自动写行。
-export const repoMembers = pgTable(
-  'repoMembers',
-  {
-    id: id(),
-    repoId: integer('repoId').notNull(),
-    userId: integer('userId').notNull(),
-    role: text('role').notNull(),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    check('repoMembers_role', sql`${table.role} IN ('maintainer','member')`),
-    uniqueIndex('idx_repoMembers_repo_user').on(table.repoId, table.userId),
-  ],
-)
-
-// 每个用户对代码库的个人偏好（目前只有置顶）；与 taskUserStates 同构。
-// pinnedAt = 本用户置顶时间，null = 未置顶；repo 删除不清理此表（读时按可读库白名单过滤）。
-export const repoUserPrefs = pgTable(
-  'repoUserPrefs',
-  {
-    id: id(),
-    userId: integer('userId').notNull(),
-    repoId: integer('repoId').notNull(),
-    pinnedAt: timestamp('pinnedAt'),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [uniqueIndex('idx_repoUserPrefs_user_repo').on(table.userId, table.repoId)],
-)
-
-// 记忆机制（提案 v67）：一张表三种 kind，scope 两值，status 按 kind 取值。
+// 记忆机制：一张表三种 kind；scope 为负责人（user）/ 团队（team）两层，status 按 kind 取值。
 export const memoryEntries = pgTable(
   'memoryEntries',
   {
@@ -355,7 +351,7 @@ export const memoryEntries = pgTable(
     parentId: integer('parentId'),
     status: text('status'),
     scope: text('scope'),
-    repoId: integer('repoId'),
+    teamId: integer('teamId'),
     userId: integer('userId'),
     content: text('content').notNull(),
     background: text('background').notNull(),
@@ -381,21 +377,21 @@ export const memoryEntries = pgTable(
       'memoryEntries_status',
       sql`${table.status} IS NULL OR ${table.status} IN ('draft','unverified','verified','forgotten','active')`,
     ),
-    check('memoryEntries_scope', sql`${table.scope} IS NULL OR ${table.scope} IN ('repo','user')`),
+    check('memoryEntries_scope', sql`${table.scope} IS NULL OR ${table.scope} IN ('team','user')`),
     check(
       'memoryEntries_shape',
       sql`
         (${table.kind} = 'quote' AND ${table.parentId} IS NULL AND ${table.status} IS NOT NULL AND ${table.scope} IS NOT NULL
-          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
-            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
+          AND ((${table.scope} = 'team' AND ${table.teamId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.teamId} IS NULL)))
         OR (${table.kind} = 'reinforce' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active','forgotten')
           AND ${table.scope} IS NOT NULL
-          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
-            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
+          AND ((${table.scope} = 'team' AND ${table.teamId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.teamId} IS NULL)))
         OR (${table.kind} = 'forgot' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active')
           AND ${table.scope} IS NOT NULL
-          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
-            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
+          AND ((${table.scope} = 'team' AND ${table.teamId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.teamId} IS NULL)))
       `,
     ),
     check(
@@ -419,8 +415,8 @@ export const memoryEntries = pgTable(
     uniqueIndex('idx_memoryEntries_forgot_once')
       .on(table.parentId)
       .where(sql`${table.kind} = 'forgot' AND ${table.deletedAt} IS NULL`),
-    index('idx_memoryEntries_repo')
-      .on(table.scope, table.repoId, table.status)
+    index('idx_memoryEntries_team')
+      .on(table.scope, table.teamId, table.status)
       .where(sql`${table.deletedAt} IS NULL`),
     index('idx_memoryEntries_user')
       .on(table.scope, table.userId, table.status)
@@ -433,7 +429,9 @@ export const tasks = pgTable(
   'tasks',
   {
     id: id(),
-    repoId: integer('repoId').notNull(),
+    // 任务必须属于一个团队；repoId 可空 = 无库任务（临时工作区）
+    repoId: integer('repoId'),
+    teamId: integer('teamId').notNull(),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
     status: text('status').notNull(),
@@ -474,6 +472,12 @@ export const tasks = pgTable(
     index('idx_tasks_status_updated_id').on(table.status, table.updatedAt, table.id),
     index('idx_tasks_repo_status_updated_id').on(
       table.repoId,
+      table.status,
+      table.updatedAt,
+      table.id,
+    ),
+    index('idx_tasks_teamId_status_updated_id').on(
+      table.teamId,
       table.status,
       table.updatedAt,
       table.id,
@@ -642,23 +646,6 @@ export const workfiles = pgTable(
   ],
 )
 
-export const collections = pgTable(
-  'collections',
-  {
-    id: id(),
-    ownerUserId: integer('ownerUserId').notNull(),
-    name: text('name').notNull(),
-    repoIds: jsonb('repoIds').$type<number[]>().notNull().default([]),
-    order: integer('order').notNull().default(0),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    check('collections_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_collections_owner_name').on(table.ownerUserId, sql`lower(${table.name})`),
-  ],
-)
-
 export const pullRequests = pgTable('pullRequests', {
   id: id(),
   canonicalUrl: text('canonicalUrl').notNull().unique(),
@@ -734,6 +721,9 @@ export const auditEvents = pgTable(
       table.id,
     ),
     index('idx_auditEvents_action_createdAt_id').on(table.action, table.createdAt, table.id),
+    index('idx_auditEvents_credentialTask_createdAt_id')
+      .on(table.actorTaskId, table.createdAt, table.id)
+      .where(sql`${table.action} = 'daemon/credential/materialize'`),
     index('idx_auditEvents_requestId').on(table.requestId),
     uniqueIndex('idx_auditEvents_providerMaterialize_dedupe')
       .on(table.actorAgentId, table.targetType, table.targetId)

@@ -316,7 +316,7 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
       const providerNote = options.acceptanceEnvFile
         ? 'Provider=真实'
         : 'Provider=占位，Agent 不能运行'
-      console.log(`Seeded:  验收示例数据（${providerNote} / Agent / 代码库 / 凭证 / 清单 / 多状态任务）`)
+      console.log(`Seeded:  验收示例数据（${providerNote} / Agent / 团队 / 代码库 / 凭证 / 多状态任务）`)
       const routingEvidence = await runCliRoutingCheck({
         serverUrl: environment.network.serverUrl,
         daemonUrl: environment.network.daemonUrl,

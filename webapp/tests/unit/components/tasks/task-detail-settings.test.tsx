@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { RepoConfig } from '@/services/repo-store.js'
+import type { TeamConfig } from '@/services/team-store.js'
 
 const mocks = vi.hoisted(() => {
   const repo = {
@@ -12,6 +14,7 @@ const mocks = vi.hoisted(() => {
   return {
     repo,
     users: [] as Array<{ id: number; displayName: string }>,
+    repos: [] as RepoConfig[],
     updateTask: vi.fn().mockResolvedValue(undefined),
     setOwner: vi.fn().mockResolvedValue(undefined),
     setWatching: vi.fn().mockResolvedValue(undefined),
@@ -51,9 +54,10 @@ vi.mock('@/services/session-store', () => ({
     selector({ fetchSessions: mocks.fetchSessions }),
 }))
 vi.mock('@/services/repo-store', () => ({
-  useRepoStore: Object.assign((selector: (state: unknown) => unknown) => selector(mocks.repo), {
-    getState: () => mocks.repo,
-  }),
+  useRepoStore: Object.assign(
+    (selector: (state: unknown) => unknown) => selector({ ...mocks.repo, repos: mocks.repos }),
+    { getState: () => ({ ...mocks.repo, repos: mocks.repos }) },
+  ),
 }))
 vi.mock('@/services/user-store', () => ({
   useUserStore: (selector: (state: unknown) => unknown) =>
@@ -84,14 +88,16 @@ vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
 })
 
 const REPOS = [
-  { id: 1, name: '库一' },
-  { id: 2, name: '库二' },
+  { id: 1, name: '库一', teamId: 1 },
+  { id: 2, name: '库二', teamId: 1 },
 ] as unknown as RepoConfig[]
+const TEAMS = [{ id: 1, name: '团队一' }] as unknown as TeamConfig[]
 
 function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
   return {
     id: 5,
     repoId: 1,
+    teamId: 1,
     title: '任务标题',
     description: '任务描述',
     status: 'open',
@@ -126,16 +132,19 @@ function renderSettings(
   props: { repoEditable?: boolean; repoLoading?: boolean; repoLockReason?: string } = {},
 ) {
   return render(
-    <TaskDetailSettings
-      task={task(overrides)}
-      repoName="库一"
-      repos={REPOS}
-      agents={[]}
-      repoEditable={props.repoEditable ?? true}
-      repoLoading={props.repoLoading ?? false}
-      {...(props.repoLockReason ? { repoLockReason: props.repoLockReason } : {})}
-      activity={{ comments: 12, events: 48 }}
-    />,
+    <MemoryRouter>
+      <TaskDetailSettings
+        task={task(overrides)}
+        repoName="库一"
+        repos={REPOS}
+        teams={TEAMS}
+        agents={[]}
+        repoEditable={props.repoEditable ?? true}
+        repoLoading={props.repoLoading ?? false}
+        {...(props.repoLockReason ? { repoLockReason: props.repoLockReason } : {})}
+        activity={{ comments: 12, events: 48 }}
+      />
+    </MemoryRouter>,
   )
 }
 
@@ -161,22 +170,40 @@ describe('TaskDetailSettings', () => {
     )
   })
 
-  it('待办：任务凭证随卡内保存提交（本地草稿）', async () => {
-    mocks.getClientResult = { task: { getCredentials: mocks.getCredentials } }
+  it('待办：任务凭证卡独立展示，移除即时生效、不再随保存提交', async () => {
+    const revokeCredential = vi
+      .fn()
+      .mockResolvedValue({ taskId: 5, credentialId: 11, revoked: true })
+    mocks.getClientResult = {
+      task: {
+        getCredentials: mocks.getCredentials,
+        revokeCredential,
+      },
+    }
     mocks.getCredentials.mockResolvedValue({
-      items: [{ id: 11, name: '凭证A', source: 'personal', ownerRepoName: null, available: true }],
+      items: [
+        {
+          id: 11,
+          name: '凭证A',
+          source: 'personal',
+          teamName: null,
+          available: true,
+          availableReason: null,
+        },
+      ],
     })
     renderSettings()
     expect(await screen.findByText('凭证A')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '移除' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-
     await waitFor(() =>
-      expect(mocks.updateTask).toHaveBeenCalledWith(
-        5,
-        expect.objectContaining({ credentialIds: [] }),
-      ),
+      expect(revokeCredential).toHaveBeenCalledWith({ taskId: 5, credentialId: 11 }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
+    expect(mocks.updateTask).not.toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({ credentialIds: expect.anything() }),
     )
   })
 
@@ -192,7 +219,7 @@ describe('TaskDetailSettings', () => {
 
   it('代码库会话加载中：展示加载态', () => {
     renderSettings({}, { repoEditable: false, repoLoading: true })
-    expect(screen.getByText('加载中…')).toBeInTheDocument()
+    expect(screen.getAllByText('加载中…').length).toBeGreaterThanOrEqual(1)
   })
 
   it('进行中：标题编辑态保存只提交标题，描述只读', async () => {
@@ -215,7 +242,9 @@ describe('TaskDetailSettings', () => {
     expect(await screen.findByRole('dialog', { name: '编辑任务标题' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '编辑任务标题' })).not.toBeInTheDocument(),
+    )
     expect(mocks.updateTask).not.toHaveBeenCalled()
   })
 

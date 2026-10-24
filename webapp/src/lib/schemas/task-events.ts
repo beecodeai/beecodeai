@@ -107,7 +107,13 @@ export type TaskEvent =
 
 export interface TaskConfig {
   id: number
-  repoId: number
+  repoId: number | null
+  teamId: number
+  teamName?: string
+  repoName?: string
+  /** 任务详情返回的团队成员快照（owner ∪ members），用于负责人候选人。 */
+  teamMemberIds?: number[]
+  teamAgentIds?: number[]
   title: string
   /** 仅 task/get（及 create/update 等详情返回）携带；task/list 列表投影不返回。 */
   description?: string
@@ -143,6 +149,8 @@ export interface TaskConfig {
   lastTriggeredAt: number | null
   recurringAgentIds: number[]
   credentialIds?: number[]
+  /** task/get 返回：人类且能编辑该任务（可授权/撤回任务凭证）。 */
+  canEditCredentials?: boolean
   nextRunAt: number | null
   autoFollowUpEnabled: boolean
   autoFollowUpLastActivityAt: number | null

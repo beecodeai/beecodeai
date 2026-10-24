@@ -1,13 +1,8 @@
 import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repos, sessions, tasks } from './db/schema.js'
+import { agents, computers, repos, sessions, tasks, teams } from './db/schema.js'
 import { isPrivilegedExecutorByTask } from './privileged-executor.js'
-import {
-  canUseRepo,
-  isSystemTestRepoType,
-  type RepoReadActor,
-  resolveRepoReadActor,
-} from './repo-visibility.js'
+import { canReadTeam, type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 /**
@@ -79,8 +74,8 @@ export async function assertAgentControl(
 }
 
 /**
- * 任务访问判定（写操作 / 评论）：任务存在 -> canUseRepo(task.repoId) ∪ 超管。
- * 不存在 -> 404；存在但非成员 -> 403。父委派不在此判定内，调用点按「或」并上。
+ * 任务访问判定（写操作 / 评论）：任务存在 -> 团队成员 ∪ 超管。
+ * 不存在/库软删 -> 404；存在但非成员 -> 403。父委派不在此判定内，调用点按「或」并上。
  */
 export async function assertTaskAccess(
   db: ResourceDb,
@@ -88,26 +83,32 @@ export async function assertTaskAccess(
   taskId: number,
 ): Promise<typeof tasks.$inferSelect> {
   const [row] = await db
-    .select({ task: tasks, repoDeletedAt: repos.deletedAt, repoType: repos.repoType })
+    .select({
+      task: tasks,
+      teamIsSystem: teams.isSystem,
+      teamDeletedAt: teams.deletedAt,
+      repoDeletedAt: repos.deletedAt,
+    })
     .from(tasks)
+    .leftJoin(teams, eq(teams.id, tasks.teamId))
     .leftJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, taskId))
     .limit(1)
-  if (!row || row.repoDeletedAt !== null)
+  if (!row || row.repoDeletedAt !== null || row.teamDeletedAt !== null)
     throw new RpcError('ObjectNotFound', '对象不存在', {
       objectType: 'task',
       objectId: String(taskId),
     })
-  // systemTest 自检库没有 owner/成员（system-test-repo.ts），与会话 RPC 的 allowSystemTest 同一豁免。
-  if (isSystemTestRepoType(row.repoType)) return row.task
-  if (!(await canUseRepo(db, actor, Number(row.task.repoId))))
+  // system 团队是隐藏自检域：与会话 RPC 的 allowSystemTest 同一豁免（按团队而不是 repoType）。
+  if (row.teamIsSystem === true) return row.task
+  if (!(await canReadTeam(db, actor, Number(row.task.teamId))))
     throw new RpcError('PermissionDenied', '你没有权限操作该任务')
   return row.task
 }
 
 /**
- * 会话读+控制判定：Session 存在 -> canUseRepo(其任务库) ∪ (Human 且 actor == 设备 owner) ∪ 超管。
- * 不存在 -> 404；无权 -> 403。设备 owner 豁免仅 Human（Agent 走任务库成员）。
+ * 会话读+控制判定：Session 存在 -> 团队成员 ∪ (Human 且 actor == 设备 owner) ∪ 超管。
+ * 不存在 -> 404；无权 -> 403。设备 owner 豁免仅 Human（Agent 走团队成员）。
  */
 export async function assertSessionAccess(
   db: ResourceDb,
@@ -123,19 +124,25 @@ export async function assertSessionAccess(
     .limit(1)
   if (!row) throw new RpcError('SessionNotFound', '对话不存在', { sessionId })
   const [task] = await db
-    .select({ repoId: tasks.repoId, repoType: repos.repoType, repoDeletedAt: repos.deletedAt })
+    .select({
+      teamId: tasks.teamId,
+      teamIsSystem: teams.isSystem,
+      teamDeletedAt: teams.deletedAt,
+      repoDeletedAt: repos.deletedAt,
+    })
     .from(tasks)
+    .leftJoin(teams, eq(teams.id, tasks.teamId))
     .leftJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, row.session.taskId))
     .limit(1)
-  // 软删库的会话按不存在处理（先于超管/设备 owner/allowSystemTest）
-  if (task?.repoDeletedAt != null)
+  // 软删库/软删团队的会话按不存在处理（先于超管/设备 owner/allowSystemTest）
+  if (task?.repoDeletedAt != null || task?.teamDeletedAt != null)
     throw new RpcError('SessionNotFound', '对话不存在', { sessionId })
-  // 系统自检库无 owner/成员（system-test-repo.ts）；daemon 数据 RPC 对它豁免库成员判定，
-  // 仅保留 owner-active（actor 解析已判）+ handler 的 assertSessionComputer 同机约束。
-  if (opts.allowSystemTest && isSystemTestRepoType(task?.repoType)) return row.session
+  // system 团队是隐藏自检域；daemon 数据 RPC 对它豁免成员判定，仅保留 owner-active
+  //（actor 解析已判）+ handler 的 assertSessionComputer 同机约束。
+  if (opts.allowSystemTest && task?.teamIsSystem === true) return row.session
   if (actor.isSuperAdmin) return row.session
-  if (task && (await canUseRepo(db, actor, Number(task.repoId)))) return row.session
+  if (task && (await canReadTeam(db, actor, Number(task.teamId)))) return row.session
   if (opts.human && Number(row.ownerUserId) === actor.userId) return row.session
   throw new RpcError('PermissionDenied', '你没有权限访问该对话')
 }

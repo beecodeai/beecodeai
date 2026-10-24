@@ -1,5 +1,7 @@
 /**
- * Repo 模块 — Repo 资源 CRUD 与成员/Agent 归属
+ * Repo 模块 — Repo 资源 CRUD 与全局置顶
+ *
+ * 凭证不归属代码库：任务授权走 task/authorizeCredential，凭证管理走 credential/*。
  *
  * POST /api/repo/{action}
  */
@@ -7,22 +9,11 @@
 import type {
   CreateRepoParams,
   RepoListResponse,
-  RepoMemberRole,
   RepoResponse,
+  RepoUpdateResponse,
   UpdateRepoParams,
 } from '../../schemas/index.js'
 import type { HttpClient } from '../http-transport.js'
-
-export interface RepoMemberResult {
-  repoId: number
-  userId: number
-  role: RepoMemberRole
-}
-
-export interface RepoAgentMutationResult {
-  repoId: number
-  agentId: number
-}
 
 export class RepoModule {
   readonly #http: HttpClient
@@ -45,7 +36,7 @@ export class RepoModule {
     return this.#http.post('repo/create', { ...params })
   }
 
-  update(params: UpdateRepoParams): Promise<RepoResponse> {
+  update(params: UpdateRepoParams): Promise<RepoUpdateResponse> {
     return this.#http.post('repo/update', { ...params })
   }
 
@@ -53,55 +44,10 @@ export class RepoModule {
     return this.#http.post('repo/delete', { ...params })
   }
 
-  addMember(params: {
-    repoId: number
-    userId: number
-    role?: RepoMemberRole
-  }): Promise<RepoMemberResult> {
-    return this.#http.post<RepoMemberResult>('repo/addMember', { ...params })
-  }
-
-  removeMember(params: { repoId: number; userId: number }): Promise<{ removed: boolean }> {
-    return this.#http.post<{ removed: boolean }>('repo/removeMember', { ...params })
-  }
-
-  addAgent(params: {
-    repoId: number
-    agentId: number
-  }): Promise<RepoAgentMutationResult & { added: boolean }> {
-    return this.#http.post<RepoAgentMutationResult & { added: boolean }>('repo/addAgent', {
-      ...params,
-    })
-  }
-
-  removeAgent(params: {
-    repoId: number
-    agentId: number
-  }): Promise<RepoAgentMutationResult & { removed: boolean }> {
-    return this.#http.post<RepoAgentMutationResult & { removed: boolean }>('repo/removeAgent', {
-      ...params,
-    })
-  }
-
   setPinned(params: { id: number; pinned: boolean }): Promise<{
     id: number
     pinnedAt: number | null
   }> {
     return this.#http.post('repo/setPinned', { ...params })
-  }
-
-  setCredentialAutoMaterialize(params: {
-    repoId: number
-    credentialId: number
-    enabled: boolean
-  }): Promise<{ repoId: number; credentialId: number; enabled: boolean }> {
-    return this.#http.post('repo/setCredentialAutoMaterialize', { ...params })
-  }
-
-  removeCredentialShare(params: {
-    repoId: number
-    credentialId: number
-  }): Promise<{ repoId: number; credentialId: number; removed: boolean }> {
-    return this.#http.post('repo/removeCredentialShare', { ...params })
   }
 }

@@ -38,6 +38,8 @@ function validContext(dir: string) {
     task: {
       id: 1013,
       repoId: 323794,
+      teamId: 1,
+      teamName: '测试团队',
       title: 'Task',
       description: '',
       status: 'open',

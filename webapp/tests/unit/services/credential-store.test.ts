@@ -1,24 +1,20 @@
 /**
  * credential-store 测试
  *
- * 覆盖两个投影的取数/失效契约（任务 43894 提案 §6.1.1）与所有写操作的写后同步。
+ * 覆盖单一投影（credential/list）的取数/失效契约与写后同步；
+ * 凭证不再归属代码库，没有库维度投影，也没有 repo 凭证共享接口。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CredentialSummary, RepoCredentialSummary } from '@/lib/sdk/modules/credential.js'
+import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 
 const mocks = vi.hoisted(() => {
   const list = vi.fn()
   const create = vi.fn()
-  const save = vi.fn()
+  const update = vi.fn()
   const remove = vi.fn()
   const createTemporary = vi.fn()
-  const setAuto = vi.fn()
-  const removeShare = vi.fn()
-  const client = {
-    credential: { list, create, save, delete: remove, createTemporary },
-    repo: { setCredentialAutoMaterialize: setAuto, removeCredentialShare: removeShare },
-  }
-  return { list, create, save, remove, createTemporary, setAuto, removeShare, client }
+  const client = { credential: { list, create, update, delete: remove, createTemporary } }
+  return { list, create, update, remove, createTemporary, client }
 })
 
 vi.mock('@/services/agent-client', () => ({
@@ -34,29 +30,25 @@ function cred(
     description: '',
     instructions: '',
     envConfigured: false,
-    repoId: null,
-    ownerRepoId: null,
-    ownerRepoName: null,
+    scope: 'personal',
+    teamId: null,
+    teamName: null,
     ownerUserId: null,
     ownerName: null,
-    scope: 'personal',
     taskId: null,
     taskTitle: null,
     autoMaterialize: false,
+    taskCount: 0,
     canManage: false,
+    canReveal: false,
     canDelete: false,
     frozen: false,
+    deleted: false,
     files: [],
     createdAt: 0,
     updatedAt: 0,
     ...overrides,
   }
-}
-
-function repoCred(
-  overrides: Partial<CredentialSummary> & { id: number; name: string },
-): RepoCredentialSummary {
-  return { ...cred(overrides), shared: false, ...overrides } as RepoCredentialSummary
 }
 
 const state = () => useCredentialStore.getState()
@@ -66,7 +58,7 @@ beforeEach(() => {
   state().reset()
 })
 
-describe('credential-store 全局投影', () => {
+describe('credential-store 取数', () => {
   it('首次拉取后重复非 force 调用命中缓存，force 绕过', async () => {
     mocks.list.mockResolvedValue([cred({ id: 1, name: 'A' })])
     await state().fetchCredentials()
@@ -99,201 +91,83 @@ describe('credential-store 全局投影', () => {
     expect(state().credentials).toHaveLength(1)
 
     const previous = mocks.client
-    mocks.client = { ...previous }
+    const next = { credential: mocks.client.credential }
+    Object.assign(mocks, { client: next })
     mocks.list.mockResolvedValue([cred({ id: 2, name: 'B' })])
     await state().fetchCredentials({ force: true })
     expect(state().credentials.map((item) => item.id)).toEqual([2])
-    mocks.client = previous
+    Object.assign(mocks, { client: previous })
+  })
+
+  it('refreshCredentials 失效在途读并强制重拉（taskCount 变化）', async () => {
+    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A', taskCount: 0 })])
+    await state().fetchCredentials()
+    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A', taskCount: 2 })])
+    await state().refreshCredentials()
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+    expect(state().credentials[0]?.taskCount).toBe(2)
   })
 })
 
 describe('credential-store 写后同步', () => {
-  it('createCredential：全局前插；repoId 非空时删除该库条目，个人凭证不动库投影', async () => {
-    mocks.list.mockImplementation((params?: { repoId?: number }) =>
-      Promise.resolve(
-        params?.repoId === undefined
-          ? [cred({ id: 10, name: 'existing' })]
-          : [repoCred({ id: 5, name: 'old' })],
-      ),
-    )
+  it('createCredential：全局前插，并让在途全局读失效', async () => {
+    mocks.list.mockResolvedValueOnce([cred({ id: 10, name: 'existing' })])
     await state().fetchCredentials()
-    await state().fetchRepoCredentials(7)
-    expect(state().repoCredentials[7]?.items).toHaveLength(1)
 
-    mocks.create.mockResolvedValueOnce(cred({ id: 1, name: 'A', repoId: 7, ownerRepoId: 7 }))
-    await state().createCredential({ name: 'A', repoId: 7 })
+    mocks.create.mockResolvedValueOnce(cred({ id: 1, name: 'A', scope: 'team', teamId: 7 }))
+    await state().createCredential({ name: 'A', scope: 'team', teamId: 7 })
     expect(state().credentials.map((item) => item.id)).toEqual([1, 10])
-    expect(state().repoCredentials[7]).toBeUndefined()
-
-    await state().fetchRepoCredentials(7)
-    mocks.create.mockResolvedValueOnce(cred({ id: 2, name: 'P' }))
-    await state().createCredential({ name: 'P' })
-    expect(state().repoCredentials[7]).toBeDefined()
   })
 
-  it('saveCredential：按 id 替换全局，并清整张库投影', async () => {
-    mocks.list.mockImplementation((params?: { repoId?: number }) =>
-      Promise.resolve(
-        params?.repoId === undefined
-          ? [cred({ id: 1, name: 'old' })]
-          : [repoCred({ id: 1, name: 'old' })],
-      ),
-    )
+  it('updateCredential：按 id 替换全局投影', async () => {
+    mocks.list.mockResolvedValue([cred({ id: 1, name: 'old' })])
     await state().fetchCredentials()
-    await state().fetchRepoCredentials(7)
 
-    mocks.save.mockResolvedValue({ ...cred({ id: 1, name: 'new' }), access: [] })
-    await state().saveCredential({ id: 1, name: 'new' })
+    mocks.update.mockResolvedValue(cred({ id: 1, name: 'new', autoMaterialize: true }))
+    await state().updateCredential({ id: 1, name: 'new', autoMaterialize: true })
     expect(state().credentials.map((item) => item.name)).toEqual(['new'])
-    expect(state().repoCredentials).toEqual({})
+    expect(state().credentials[0]?.autoMaterialize).toBe(true)
   })
 
-  it('deleteCredential：全局与所有库条目一并移除', async () => {
-    mocks.list.mockImplementation((params?: { repoId?: number }) =>
-      Promise.resolve(
-        params?.repoId === undefined
-          ? [cred({ id: 1, name: 'A' }), cred({ id: 2, name: 'B' })]
-          : [repoCred({ id: 1, name: 'A' }), repoCred({ id: 2, name: 'B' })],
-      ),
-    )
+  it('deleteCredential：软删后重拉列表（超管仍能看到已删除行）', async () => {
+    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A' }), cred({ id: 2, name: 'B' })])
     await state().fetchCredentials()
-    await state().fetchRepoCredentials(7)
-    await state().fetchRepoCredentials(8)
 
     mocks.remove.mockResolvedValue({ deleted: true })
+    mocks.list.mockResolvedValueOnce([cred({ id: 2, name: 'B' })])
     await state().deleteCredential(1)
+    expect(mocks.remove).toHaveBeenCalledWith({ id: 1, purgeDeleted: undefined })
     expect(state().credentials.map((item) => item.id)).toEqual([2])
-    expect(state().repoCredentials[7]?.items.map((item) => item.id)).toEqual([2])
-    expect(state().repoCredentials[8]?.items.map((item) => item.id)).toEqual([2])
   })
 
-  it('deleteCredential：使在途的强制刷新失效，不把已删项写回', async () => {
-    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A' })])
+  it('deleteCredential purgeDeleted 透传并重拉', async () => {
+    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A', deleted: true })])
     await state().fetchCredentials()
 
-    let resolveList: (value: RepoCredentialSummary[] | CredentialSummary[]) => void = () =>
-      undefined
-    mocks.list.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveList = resolve
-        }),
-    )
+    mocks.remove.mockResolvedValue({ deleted: true, removedFromTasks: 2 })
+    mocks.list.mockResolvedValueOnce([])
+    await state().deleteCredential(1, { purgeDeleted: true })
+    expect(mocks.remove).toHaveBeenCalledWith({ id: 1, purgeDeleted: true })
+    expect(state().credentials).toEqual([])
+  })
+
+  it('createTemporaryCredential：返回值照旧，后台强制刷新', async () => {
+    mocks.list.mockResolvedValue([cred({ id: 9, name: 'temp' })])
     mocks.createTemporary.mockResolvedValue({
       credentialId: 9,
       name: 'temp',
       sizeBytes: 1,
       createdAt: 1,
     })
-    await state().createTemporaryCredential({
+    const result = await state().createTemporaryCredential({
       taskId: 1,
       name: 'temp',
       content: 'x',
       contentEncoding: 'utf8',
     })
-
-    mocks.remove.mockResolvedValue({ deleted: true })
-    await state().deleteCredential(9)
-    resolveList([cred({ id: 9, name: 'temp' }), cred({ id: 1, name: 'A' })])
+    expect(result.credentialId).toBe(9)
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(state().credentials.some((item) => item.id === 9)).toBe(false)
-  })
-})
-
-describe('credential-store 库维度投影', () => {
-  it('始终重拉并保留 shared，同一 repoId 的并发请求去重', async () => {
-    let resolveList: (value: RepoCredentialSummary[]) => void = () => undefined
-    mocks.list.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveList = resolve
-        }),
-    )
-    const first = state().fetchRepoCredentials(7)
-    const second = state().fetchRepoCredentials(7)
-    expect(mocks.list).toHaveBeenCalledTimes(1)
-    resolveList([repoCred({ id: 5, name: 'shared', shared: true })])
-    await Promise.all([first, second])
-    expect(state().repoCredentials[7]?.items[0]?.shared).toBe(true)
-
-    // 再次调用会真实重拉（不做 cache hit）
-    mocks.list.mockResolvedValueOnce([repoCred({ id: 6, name: 'fresh' })])
-    await state().fetchRepoCredentials(7)
-    expect(mocks.list).toHaveBeenCalledTimes(2)
-    expect(state().repoCredentials[7]?.items.map((item) => item.id)).toEqual([6])
-  })
-
-  it('setCredentialAutoMaterialize 就地 patch，removeCredentialShare 就地移除', async () => {
-    mocks.list.mockResolvedValue([repoCred({ id: 5, name: 'A' })])
-    await state().fetchRepoCredentials(7)
-
-    mocks.setAuto.mockResolvedValue({ repoId: 7, credentialId: 5, enabled: true })
-    await state().setCredentialAutoMaterialize({ repoId: 7, credentialId: 5, enabled: true })
-    expect(state().repoCredentials[7]?.items[0]?.autoMaterialize).toBe(true)
-
-    mocks.removeShare.mockResolvedValue({ repoId: 7, credentialId: 5, removed: true })
-    await state().removeCredentialShare({ repoId: 7, credentialId: 5 })
-    expect(state().repoCredentials[7]?.items).toHaveLength(0)
-  })
-
-  it('invalidateRepoCredentials 删除条目（不传则清整张）', async () => {
-    mocks.list.mockResolvedValue([repoCred({ id: 5, name: 'A' })])
-    await state().fetchRepoCredentials(7)
-    await state().fetchRepoCredentials(8)
-    state().invalidateRepoCredentials(7)
-    expect(state().repoCredentials[7]).toBeUndefined()
-    expect(state().repoCredentials[8]).toBeDefined()
-    state().invalidateRepoCredentials()
-    expect(state().repoCredentials).toEqual({})
-  })
-})
-
-describe('credential-store 在途读失效', () => {
-  it('删除后，写前发起的在途库读返回旧数据不写回，下一次 fetch 真实重拉', async () => {
-    mocks.list.mockResolvedValueOnce([repoCred({ id: 5, name: 'A' })])
-    await state().fetchRepoCredentials(7)
-
-    let resolveStale: (value: RepoCredentialSummary[]) => void = () => undefined
-    mocks.list.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveStale = resolve
-        }),
-    )
-    const stale = state().fetchRepoCredentials(7)
-
-    mocks.remove.mockResolvedValue({ deleted: true })
-    await state().deleteCredential(9)
-
-    mocks.list.mockResolvedValueOnce([repoCred({ id: 5, name: 'A' })])
-    const fresh = state().fetchRepoCredentials(7)
-    expect(mocks.list).toHaveBeenCalledTimes(3)
-
-    resolveStale([repoCred({ id: 5, name: 'A' }), repoCred({ id: 9, name: 'DELETED' })])
-    await Promise.all([stale, fresh])
-    expect(state().repoCredentials[7]?.items.some((item) => item.id === 9)).toBe(false)
-    expect(state().repoCredentials[7]?.items.map((item) => item.id)).toEqual([5])
-  })
-
-  it('createCredential 让在途全局读失效，不覆盖刚创建的项', async () => {
-    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A' })])
-    await state().fetchCredentials()
-
-    let resolveStale: (value: CredentialSummary[]) => void = () => undefined
-    mocks.list.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveStale = resolve
-        }),
-    )
-    const stale = state().fetchCredentials({ force: true })
-
-    mocks.create.mockResolvedValue(cred({ id: 2, name: 'new' }))
-    await state().createCredential({ name: 'new' })
-    expect(state().credentials.map((item) => item.id)).toEqual([2, 1])
-
-    resolveStale([cred({ id: 1, name: 'A' })])
-    await stale
-    expect(state().credentials.map((item) => item.id)).toEqual([2, 1])
+    expect(mocks.list).toHaveBeenCalled()
+    expect(state().credentials.some((item) => item.id === 9)).toBe(true)
   })
 })

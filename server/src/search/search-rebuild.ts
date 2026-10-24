@@ -1,7 +1,7 @@
-import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lte, ne, notExists, sql } from 'drizzle-orm'
 import { attachmentFilePath } from '../attachment-ref.js'
 import type { ServerOrm } from '../db/database.js'
-import { attachments, repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
+import { attachments, repos, searchRebuilds, taskEvents, tasks, teams } from '../db/schema.js'
 import { isIndexableAttachment, readAttachmentText } from './attachment-text.js'
 import { buildIndexName } from './index-name.js'
 import { MeilisearchError } from './meilisearch-client.js'
@@ -47,17 +47,27 @@ export async function runSearchRebuild(
       .update(searchRebuilds)
       .set({ status: 'running', phase: 'bulk', startedAt: now(), updatedAt: now() })
       .where(eq(searchRebuilds.id, operation.id))
+    const visibleTask = and(
+      eq(teams.isSystem, false),
+      isNull(teams.deletedAt),
+      notExists(
+        db
+          .select({ id: repos.id })
+          .from(repos)
+          .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
+      ),
+    )
     const [boundary] = await db
       .select({ maxTaskId: sql<number>`coalesce(max(${tasks.id}), 0)::integer` })
       .from(tasks)
-      .innerJoin(repos, eq(repos.id, tasks.repoId))
-      .where(ne(repos.repoType, 'systemTest'))
+      .innerJoin(teams, eq(teams.id, tasks.teamId))
+      .where(visibleTask)
     const maxTaskId = boundary?.maxTaskId ?? 0
     const [total] = await db
       .select({ count: sql<number>`count(*)::integer` })
       .from(tasks)
-      .innerJoin(repos, eq(repos.id, tasks.repoId))
-      .where(and(ne(repos.repoType, 'systemTest'), lte(tasks.id, maxTaskId)))
+      .innerJoin(teams, eq(teams.id, tasks.teamId))
+      .where(and(visibleTask, lte(tasks.id, maxTaskId)))
     await db
       .update(searchRebuilds)
       .set({ totalTasks: total?.count ?? 0, updatedAt: now() })
@@ -75,16 +85,14 @@ export async function runSearchRebuild(
       const taskRows = await db
         .select({
           id: tasks.id,
-          repoId: tasks.repoId,
+          teamId: tasks.teamId,
           title: tasks.title,
           description: tasks.description,
           createdAt: tasks.createdAt,
         })
         .from(tasks)
-        .innerJoin(repos, eq(repos.id, tasks.repoId))
-        .where(
-          and(gt(tasks.id, cursor), lte(tasks.id, maxTaskId), ne(repos.repoType, 'systemTest')),
-        )
+        .innerJoin(teams, eq(teams.id, tasks.teamId))
+        .where(and(visibleTask, gt(tasks.id, cursor), lte(tasks.id, maxTaskId)))
         .orderBy(asc(tasks.id))
         .limit(100)
       if (taskRows.length === 0) break
@@ -113,7 +121,7 @@ export async function runSearchRebuild(
           AND length(trim(ranked.content)) > 0
         ORDER BY ranked."taskId", ranked.id
       `)
-      const repoByTask = new Map(taskRows.map((task) => [task.id, task.repoId]))
+      const teamByTask = new Map(taskRows.map((task) => [task.id, task.teamId]))
       const attachmentRows = await db
         .select({
           id: attachments.id,
@@ -127,8 +135,8 @@ export async function runSearchRebuild(
       const attachmentDocuments: SearchDocument[] = []
       for (const attachment of attachmentRows) {
         if (attachment.taskId === null || !isIndexableAttachment(attachment.filename)) continue
-        const repoId = repoByTask.get(attachment.taskId)
-        if (repoId === undefined) continue
+        const teamId = teamByTask.get(attachment.taskId)
+        if (teamId === undefined) continue
         const content = await readAttachmentText(
           attachment.filename,
           attachmentFilePath(attachmentDir, attachment),
@@ -139,7 +147,7 @@ export async function runSearchRebuild(
           attachmentSearchDocument({
             id: attachment.id,
             taskId: attachment.taskId,
-            repoId,
+            teamId,
             createdAt: attachment.createdAt,
             content,
           }),
@@ -148,11 +156,11 @@ export async function runSearchRebuild(
       const documents: SearchDocument[] = [
         ...taskRows.map(taskSearchDocument),
         ...eventRows.rows.flatMap((event) => {
-          const repoId = repoByTask.get(event.taskId)
-          if (repoId === undefined) return []
+          const teamId = teamByTask.get(event.taskId)
+          if (teamId === undefined) return []
           const document = eventSearchDocument({
             ...event,
-            repoId,
+            teamId,
             createdAt: Number(event.createdAt),
           })
           return document ? [document] : []

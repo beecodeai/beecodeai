@@ -55,7 +55,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai agent list|get|create|update|self-test` — Agent 管理
 - `beecodeai credential list|get|create|update` — Credential 管理
 - `beecodeai model-provider list|get|create|update` — 模型供应商管理
-- `beecodeai collection list|get|create|update` — 清单管理
+- `beecodeai team list|get|create|update|delete|add-member|remove-member|add-agent|remove-agent` — 团队与成员/Agent 编制
 - `beecodeai usage --days <7|14|30>` — 查看 Runtime 用量统计
 - `beecodeai daemon status|resource [--json]` — 查看 daemon 状态/资源
 
@@ -409,7 +409,9 @@ Agent @ 用户的消息，会先由 reviewer 审查；通过后用户才会收�
 
 ## Memory机制
 
-Memory 是长期维护的认知集合，来自用户曾说过的话。注入 = 当前任务负责人的用户级记忆 ∪ 本代码库的代码库级记忆。
+Memory 是长期维护的认知集合，来自用户曾说过的话。注入 = 当前任务负责人的用户级记忆 ∪ 当前任务所属团队的团队级记忆。
+
+写记忆前按顺序判断：换个团队仍然成立 → user（负责人对 Agent 的通用规范、偏好）；只跟某个代码库的实现有关 → 写进那个库的代码注释或 README，不写记忆；其余 → team（这个团队的设计决策、不变量、约束、界面与交互、文案与视觉、数据模型与接口、工程约定、产品决策）。
 
 注入的每条记忆带 **status**：
 

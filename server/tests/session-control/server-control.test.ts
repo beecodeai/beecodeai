@@ -161,6 +161,7 @@ describe('server session control', () => {
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo r1',
       repoType: 'git',
       gitUrl: 'git@example.com:r1.git',
@@ -187,6 +188,7 @@ describe('server session control', () => {
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo r1',
       repoType: 'git',
       gitUrl: 'git@example.com:r1.git',
@@ -260,6 +262,7 @@ describe('server session control', () => {
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo r1',
       repoType: 'git',
       gitUrl: 'git@example.com:r1.git',
@@ -290,6 +293,7 @@ describe('server session control', () => {
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo r1',
       repoType: 'git',
       gitUrl: 'git@example.com:r1.git',
@@ -326,6 +330,7 @@ describe('server session control', () => {
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo r1',
       repoType: 'git',
       gitUrl: 'git@example.com:r1.git',
@@ -414,6 +419,7 @@ describe('server session control', () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo r1',
       repoType: 'git',
       gitUrl: 'git@example.com:r1.git',
@@ -454,6 +460,7 @@ describe('server session control', () => {
     })
     await rpc('agent/create', { name: 'Fixture agent a1', computerId: c, runtimeType: 'claude' })
     await rpc('repo/create', {
+      teamId: 1,
       name: 'Fixture repo r1',
       repoType: 'git',
       gitUrl: 'git@example.com:r1.git',

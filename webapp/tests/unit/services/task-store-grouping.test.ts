@@ -103,19 +103,29 @@ describe('getGroupedTasks: recurring 回归状态分组', () => {
   })
 })
 
-describe('getGroupedTasks: collection 过滤', () => {
-  it('置顶分组仍受当前 collection 的 repoIds 约束', () => {
-    const collections = [
-      { id: 10, name: '前端', repoIds: [1], order: 1, createdAt: 0, updatedAt: 0 },
+describe('getGroupedTasks: team 过滤', () => {
+  it('置顶分组仍受当前 team 的 teamId 约束', () => {
+    const teams = [
+      {
+        id: 10,
+        name: '前端',
+        description: null,
+        ownerUserId: 1,
+        repoCount: 1,
+        openTaskCount: 1,
+        canGovern: true,
+        createdAt: 0,
+        updatedAt: 0,
+      },
     ]
     useTaskStore.setState({
       taskById: {
-        1: makeTask({ id: 1, repoId: 1, pinnedAt: 2000 }),
-        2: makeTask({ id: 2, repoId: 2, pinnedAt: 1000 }),
+        1: makeTask({ id: 1, repoId: 1, teamId: 10, pinnedAt: 2000 }),
+        2: makeTask({ id: 2, repoId: 2, teamId: 20, pinnedAt: 1000 }),
       },
     })
 
-    const result = useTaskStore.getState().getGroupedTasks(10, undefined, collections)
+    const result = useTaskStore.getState().getGroupedTasks(10, undefined, teams)
     expect(result.pinned.map((task) => task.id)).toEqual([1])
   })
 

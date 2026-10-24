@@ -9,7 +9,7 @@ import {
   isNull,
   lt,
   lte,
-  ne,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm'
@@ -25,19 +25,20 @@ import {
   objectNotFound,
   parse,
   type Register,
-  repoCredentialIdsMap,
+  stamp,
   taskListRow,
 } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
 import { judgeCredentialAccess } from './credential-access.js'
 import {
   attachments,
-  credentialRepos,
   credentials,
   repos,
+  sessions,
   taskEvents as taskEventsTable,
   tasks,
   taskUserStates,
+  teams,
   users,
 } from './db/schema.js'
 import { userDisplayNames } from './human-projection.js'
@@ -52,13 +53,13 @@ import {
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import {
-  canUseRepo,
-  isRepoOwnerCandidate,
+  canReadTeam,
+  isTaskOwnerCandidate,
   ownerAccessDeniedTaskIds,
   requireRepoReadActor,
   resolveReferencedRepoIds,
   resolveRepoReadActor,
-  visibleRepoIds,
+  visibleTeamIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
@@ -73,7 +74,7 @@ import {
   upsertTaskUserState,
   userStateFields,
 } from './task-collaboration.js'
-import { resolveTaskCredentialIds } from './task-credentials.js'
+import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
 
 type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
@@ -151,10 +152,52 @@ async function assertValidParentLink(
   }
 }
 
+/**
+ * 任务归属解析（创建）：teamId 与 repoId 至少给一个。
+ * repoId 存在时 teamId 可省略、由库推导；显式 teamId 与库不一致 -> RepoNotInTeam；
+ * 无库任务必须显式给 teamId。校验只在这里做一次。
+ */
+async function resolveCreatePlacement(
+  tx: TaskTransaction,
+  actor: Awaited<ReturnType<typeof resolveRepoReadActor>>,
+  input: { teamId?: number | undefined; repoId?: number | null | undefined },
+): Promise<{ teamId: number; repoId: number | null }> {
+  const hasRepo = input.repoId !== undefined && input.repoId !== null
+  if (input.teamId === undefined && !hasRepo)
+    throw new RpcError('InvalidParams', '必须提供 teamId 或 repoId')
+  let repo: typeof repos.$inferSelect | undefined
+  if (hasRepo) {
+    ;[repo] = await tx
+      .select()
+      .from(repos)
+      .where(eq(repos.id, input.repoId as number))
+      .limit(1)
+      .for('update')
+    if (!repo || repo.deletedAt !== null) objectNotFound('repo', input.repoId as number)
+  }
+  const teamId = input.teamId ?? (repo ? Number(repo.teamId) : undefined)
+  if (teamId === undefined) throw new RpcError('InvalidParams', '无库任务必须提供 teamId')
+  if (repo && Number(repo.teamId) !== teamId)
+    throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  const [team] = await tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.id, teamId))
+    .limit(1)
+    .for('update')
+  if (!team) throw new RpcError('InvalidParams', '团队不存在')
+  if (!(await canReadTeam(tx, actor, teamId)))
+    throw new RpcError('PermissionDenied', '你没有权限在该团队创建任务')
+  return { teamId, repoId: repo ? Number(repo.id) : null }
+}
+
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
-      repoId: IdSchema,
+      // teamId 与 repoId 至少给一个；给 repoId 时 teamId 可省略（由库推导）
+      teamId: IdSchema.optional(),
+      repoId: IdSchema.nullable().optional(),
       title: z.string().trim().min(1),
       description: z.string().optional(),
       // 仅重复任务创建时由客户端显式传入；普通任务不传，由服务端播种本库自动授权。
@@ -183,17 +226,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
   const sourceEventId = input.sourceEventId ?? null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
-    const [repo] = await tx
-      .select()
-      .from(repos)
-      .where(eq(repos.id, input.repoId))
-      .limit(1)
-      .for('update')
-    if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
-      objectNotFound('repo', input.repoId)
-    if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-    if (!(await canUseRepo(tx, actor, input.repoId)))
-      throw new RpcError('PermissionDenied', '你没有权限在该代码库创建任务')
+    const placement = await resolveCreatePlacement(tx, actor, input)
+    const teamId = placement.teamId
     // Agent 建任务必须锚定触发它的事件；负责人 = 事件 @ 的在岗成员，没 @ 则当前在岗 executor。
     if (author.type === 'agent') {
       if (sourceEventId === null)
@@ -231,7 +265,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
       await assertAllowedTaskAgentIds(tx, {
         actor,
-        repoId: input.repoId,
+        teamId,
         memberIds: [],
         agentIds: input.recurringAgentIds ?? [],
       })
@@ -259,26 +293,43 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     // 负责人创建时留空：描述 @ 了本库成员才写该成员，否则等首次引入 Agent 时推断。
     const ownerUserId =
       firstMentionUserId !== undefined &&
-      (await isRepoOwnerCandidate(tx, input.repoId, firstMentionUserId))
+      (await isTaskOwnerCandidate(tx, teamId, firstMentionUserId))
         ? firstMentionUserId
         : null
     const createdByUserId = author.type === 'user' ? author.id : actorUserId
     // 描述不声明凭证（Boss 218140/218141）：描述里出现的凭证 mention 一律忽略，当普通文本。
-    // 显式集合仅 user 可设（与「评论声明凭证」同规则）；未传 → 播种本库自动授权。
+    // 显式集合仅 user 可设（与「评论声明凭证」同规则）；未传 → 仅按团队 autoMaterialize 播种，不再看代码库。
     if (input.credentialIds !== undefined && author.type !== 'user')
       throw new RpcError('PermissionDenied', '只有用户可以设置任务凭证')
     const explicitCredentialIds =
       input.credentialIds === undefined
         ? null
-        : await resolveTaskCredentialIds(tx, null, input.credentialIds)
-    const credentialIds =
-      explicitCredentialIds ??
-      (await repoCredentialIdsMap(tx, [input.repoId])).get(input.repoId) ??
-      []
+        : await resolveAuthorizableCredentialIds(tx, {
+            taskId: null,
+            ids: input.credentialIds,
+            actor,
+          })
+    const autoCredentialIds =
+      explicitCredentialIds === null
+        ? (
+            await tx
+              .select({ id: credentials.id })
+              .from(credentials)
+              .where(
+                and(
+                  eq(credentials.teamId, teamId),
+                  eq(credentials.autoMaterialize, true),
+                  isNull(credentials.deletedAt),
+                ),
+              )
+          ).map((row) => Number(row.id))
+        : []
+    const credentialIds = explicitCredentialIds ?? autoCredentialIds
     const [created] = await tx
       .insert(tasks)
       .values({
-        repoId: input.repoId,
+        repoId: placement.repoId,
+        teamId,
         ownerUserId,
         createdByUserId,
         title: input.title,
@@ -374,9 +425,15 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
           .where(eq(tasks.id, task.parentTaskId))
           .limit(1)
   const snapshot = await taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
+  const actor = await resolveRepoReadActor(ctx)
+  const canEditCredentials =
+    task.status === 'open' && ctx.humanPrincipal !== null && actor !== null
+      ? await canReadTeam(ctx.deps.db.orm, actor, Number(task.teamId))
+      : false
   const names = await userDisplayNames(ctx.deps, [task.ownerUserId, task.createdByUserId])
   return {
     ...snapshot,
+    canEditCredentials,
     parentTitle: parent?.title ?? null,
     ownerDisplayName:
       task.ownerUserId === null ? null : (names.get(Number(task.ownerUserId)) ?? null),
@@ -385,39 +442,26 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
   }
 }
 
-type TaskCredentialSource = 'auto' | 'repo' | 'personal' | 'task'
+type TaskCredentialSource = 'auto' | 'team' | 'personal' | 'task'
 
 /**
- * 任务详情「任务凭证」的展示数据。
- *
- * 只返回 tasks.credentialIds 中仍存在且未删的凭证；归属/可用判定复用 judgeCredentialAccess
- * （展示口径：个人凭证只校验 owner active，不校验执行电脑）。available=false 表示对任务已失效
- * （owner 库已删 / 共享已移除 / 个人 owner 停用），界面标「已失效」但仍可移除。
+ * 任务凭证卡：返回 tasks.credentialIds 中的凭证（包括已删除的 id，用于「已删除」可移除），
+ * 归属/可用判定复用 judgeCredentialAccess。available=false 时 availableReason 给出原因。
  */
 const taskGetCredentials: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive() }), raw)
   const db = ctx.deps.db.orm
-  const [task] = await db
-    .select({ repoId: tasks.repoId, credentialIds: tasks.credentialIds })
-    .from(tasks)
-    .where(eq(tasks.id, input.id))
-    .limit(1)
-  if (!task) objectNotFound('task', input.id)
+  const actor = await requireResourceActor(ctx)
+  const task = await assertTaskAccess(db, actor, input.id)
   const ids = [...new Set(numberArray(task.credentialIds))]
   if (ids.length === 0) return { items: [] }
-  const taskRepoId = Number(task.repoId)
-  const autoSet = new Set((await repoCredentialIdsMap(db, [taskRepoId])).get(taskRepoId) ?? [])
-  const rows = await db
-    .select()
-    .from(credentials)
-    .where(and(inArray(credentials.id, ids), isNull(credentials.deletedAt)))
+  const rows = await db.select().from(credentials).where(inArray(credentials.id, ids))
   if (rows.length === 0) return { items: [] }
   const rowsById = new Map(rows.map((row) => [Number(row.id), row]))
-  const rowIds = rows.map((row) => Number(row.id))
-  const ownerRepoIds = [
+  const teamIds = [
     ...new Set(
       rows
-        .map((row) => (row.repoId === null ? null : Number(row.repoId)))
+        .map((row) => (row.teamId === null ? null : Number(row.teamId)))
         .filter((id): id is number => id !== null),
     ),
   ]
@@ -426,7 +470,7 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
       rows
         .filter(
           (row) =>
-            row.repoId === null &&
+            row.teamId === null &&
             row.taskId === null &&
             row.ownerUserId !== null &&
             row.ownerUserId !== undefined,
@@ -434,18 +478,12 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
         .map((row) => Number(row.ownerUserId)),
     ),
   ]
-  const [sharedRows, repoRows, activeOwnerRows] = await Promise.all([
-    db
-      .select({ credentialId: credentialRepos.credentialId })
-      .from(credentialRepos)
-      .where(
-        and(inArray(credentialRepos.credentialId, rowIds), eq(credentialRepos.repoId, taskRepoId)),
-      ),
-    ownerRepoIds.length
+  const [teamRows, activeOwnerRows] = await Promise.all([
+    teamIds.length
       ? db
-          .select({ id: repos.id, name: repos.name, deletedAt: repos.deletedAt })
-          .from(repos)
-          .where(inArray(repos.id, ownerRepoIds))
+          .select({ id: teams.id, name: teams.name, deletedAt: teams.deletedAt })
+          .from(teams)
+          .where(inArray(teams.id, teamIds))
       : Promise.resolve([] as Array<{ id: unknown; name: unknown; deletedAt: unknown }>),
     personalOwnerIds.length
       ? db
@@ -454,54 +492,97 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
           .where(and(inArray(users.id, personalOwnerIds), eq(users.status, 'active')))
       : Promise.resolve([] as Array<{ id: unknown }>),
   ])
-  const shared = new Set(sharedRows.map((row) => Number(row.credentialId)))
-  const liveRepos = new Set(
-    repoRows.filter((row) => row.deletedAt === null).map((row) => Number(row.id)),
+  const liveTeams = new Set(
+    teamRows.filter((row) => row.deletedAt === null).map((row) => Number(row.id)),
   )
-  const repoNameById = new Map(
-    repoRows.map((row) => [Number(row.id), row.name === null ? null : String(row.name)]),
-  )
+  const teamNameById = new Map(teamRows.map((row) => [Number(row.id), String(row.name)]))
   const activeOwners = new Set(activeOwnerRows.map((row) => Number(row.id)))
   const items: Array<{
     id: number
     name: string
     source: TaskCredentialSource
-    ownerRepoName: string | null
+    teamName: string | null
     available: boolean
+    availableReason: string | null
   }> = []
   for (const id of ids) {
     const row = rowsById.get(id)
     if (!row) continue
-    const ownerRepoId = row.repoId === null ? null : Number(row.repoId)
+    const deleted = row.deletedAt !== null && row.deletedAt !== undefined
     const verdict = judgeCredentialAccess(row, {
       declared: true,
       taskId: input.id,
-      taskRepoId,
-      personalOwner: { kind: 'display' },
-      ownerRepoLive: ownerRepoId !== null && liveRepos.has(ownerRepoId),
-      sharedToTaskRepo: shared.has(id),
+      taskOpen: task.status === 'open',
+      teamDeleted:
+        row.teamId !== null && row.teamId !== undefined && !liveTeams.has(Number(row.teamId)),
       ownerUserActive: activeOwners.has(Number(row.ownerUserId)),
+      deleted,
     })
     const source: TaskCredentialSource =
       verdict.kind === 'task'
         ? 'task'
         : verdict.kind === 'personal'
           ? 'personal'
-          : autoSet.has(id)
+          : row.autoMaterialize
             ? 'auto'
-            : 'repo'
+            : 'team'
     items.push({
       id,
       name: String(row.name),
       source,
-      ownerRepoName:
-        verdict.kind === 'repo' && ownerRepoId !== null
-          ? (repoNameById.get(ownerRepoId) ?? null)
-          : null,
+      teamName:
+        row.teamId === null || row.teamId === undefined
+          ? null
+          : (teamNameById.get(Number(row.teamId)) ?? null),
       available: verdict.usable,
+      availableReason: verdict.reason,
     })
   }
   return { items }
+}
+
+async function taskNameMaps(
+  orm: Parameters<RpcHandler>[0]['deps']['db']['orm'],
+  rows: ReadonlyArray<{ teamId: number; repoId: number | null }>,
+): Promise<{ teamNameById: Map<number, string>; repoNameById: Map<number, string> }> {
+  const teamIds = [...new Set(rows.map((row) => Number(row.teamId)))]
+  const repoIds = [
+    ...new Set(
+      rows
+        .map((row) => row.repoId)
+        .filter((repoId): repoId is number => repoId !== null)
+        .map((repoId) => Number(repoId)),
+    ),
+  ]
+  const [teamRows, repoRows] = await Promise.all([
+    teamIds.length === 0
+      ? Promise.resolve([] as Array<{ id: number; name: string }>)
+      : orm
+          .select({ id: teams.id, name: teams.name })
+          .from(teams)
+          .where(inArray(teams.id, teamIds)),
+    repoIds.length === 0
+      ? Promise.resolve([] as Array<{ id: number; name: string }>)
+      : orm
+          .select({ id: repos.id, name: repos.name })
+          .from(repos)
+          .where(inArray(repos.id, repoIds)),
+  ])
+  return {
+    teamNameById: new Map(teamRows.map((row) => [Number(row.id), String(row.name)])),
+    repoNameById: new Map(repoRows.map((row) => [Number(row.id), String(row.name)])),
+  }
+}
+
+function withTaskNames(
+  row: typeof tasks.$inferSelect,
+  names: { teamNameById: Map<number, string>; repoNameById: Map<number, string> },
+) {
+  return {
+    ...row,
+    teamName: names.teamNameById.get(Number(row.teamId)) ?? null,
+    repoName: row.repoId === null ? null : (names.repoNameById.get(Number(row.repoId)) ?? null),
+  }
 }
 
 const taskList: RpcHandler = async (ctx, raw) => {
@@ -509,6 +590,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     z.object({
       repoId: IdSchema.optional(),
       repoIds: z.array(IdSchema).max(1000).optional(),
+      teamId: IdSchema.optional(),
       status: z.enum(['open', 'closed']).optional(),
       isRecurring: z.boolean().optional(),
       // 我的任务 = 我创建 ∪ 我负责 ∪ 我关注（Human 语义）。
@@ -520,16 +602,17 @@ const taskList: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const actor = await requireRepoReadActor(ctx)
-  const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
+  const visible = [...(await visibleTeamIds(ctx.deps.db.orm, actor))]
   const conditions = [
-    exists(
+    // 查询期白名单下推：不可见团队的任务静默过滤（items 与 total 一致）。
+    visible.length === 0 ? sql`false` : inArray(tasks.teamId, visible),
+    // 软删库的历史任务与现状一致：不可见、详情 404。
+    notExists(
       ctx.deps.db.orm
         .select({ id: repos.id })
         .from(repos)
-        .where(and(eq(repos.id, tasks.repoId), ne(repos.repoType, 'systemTest'))),
+        .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
     ),
-    // 查询期白名单下推：不可见库的任务静默过滤（items 与 total 一致）。
-    visible.length === 0 ? sql`false` : inArray(tasks.repoId, visible),
   ]
   if (input.filter === 'mine') {
     conditions.push(
@@ -554,13 +637,17 @@ const taskList: RpcHandler = async (ctx, raw) => {
   if (input.repoId !== undefined && input.repoIds !== undefined)
     throw new RpcError('InvalidParams', 'repoId 与 repoIds 不能同时使用')
   if (input.repoId !== undefined) conditions.push(eq(tasks.repoId, input.repoId))
+  if (input.teamId !== undefined) conditions.push(eq(tasks.teamId, input.teamId))
   const repoIds = input.repoIds === undefined ? undefined : [...new Set(input.repoIds)].sort()
   if (repoIds !== undefined)
     conditions.push(repoIds.length === 0 ? sql`false` : inArray(tasks.repoId, repoIds))
   if (input.status !== undefined) conditions.push(eq(tasks.status, input.status))
   if (input.isRecurring !== undefined) conditions.push(eq(tasks.isRecurring, input.isRecurring))
   const paginated =
-    input.limit !== undefined || input.cursor !== undefined || input.repoIds !== undefined
+    input.limit !== undefined ||
+    input.cursor !== undefined ||
+    input.repoIds !== undefined ||
+    input.teamId !== undefined
   if (!paginated) {
     const rows = await ctx.deps.db.orm
       .select()
@@ -569,6 +656,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
       .orderBy(desc(tasks.createdAt))
     if (rows.length === 0) return { items: [] }
     const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, rows)
+    const names = await taskNameMaps(ctx.deps.db.orm, rows)
     const stateByTask = await loadTaskUserStates(
       ctx.deps.db.orm,
       ctx.humanPrincipal?.userId ?? null,
@@ -576,7 +664,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     )
     return {
       items: rows.map((row) => ({
-        ...taskListRow(row, deniedTaskIds.has(Number(row.id))),
+        ...taskListRow(withTaskNames(row, names), deniedTaskIds.has(Number(row.id))),
         ...userStateFields(stateByTask.get(Number(row.id))),
       })),
     }
@@ -585,6 +673,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
   const filter = JSON.stringify({
     repoId: input.repoId ?? null,
     repoIds: repoIds ?? null,
+    teamId: input.teamId ?? null,
     status: input.status ?? null,
     isRecurring: input.isRecurring ?? null,
     filter: input.filter ?? null,
@@ -612,6 +701,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     .from(tasks)
     .where(and(...totalConditions))
   const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, pageRows)
+  const names = await taskNameMaps(ctx.deps.db.orm, pageRows)
   const stateByTask = await loadTaskUserStates(
     ctx.deps.db.orm,
     ctx.humanPrincipal?.userId ?? null,
@@ -619,7 +709,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
   )
   return {
     items: pageRows.map((row) => ({
-      ...taskListRow(row, deniedTaskIds.has(Number(row.id))),
+      ...taskListRow(withTaskNames(row, names), deniedTaskIds.has(Number(row.id))),
       ...userStateFields(stateByTask.get(Number(row.id))),
     })),
     nextCursor:
@@ -758,7 +848,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
         .limit(1)
       if (!user) objectNotFound('user', ownerUserId)
       if (user.status !== 'active') throw new RpcError('InvalidParams', '负责人必须是 active 用户')
-      if (!(await isRepoOwnerCandidate(tx, Number(current.repoId), ownerUserId)))
+      if (!(await isTaskOwnerCandidate(tx, Number(current.teamId), ownerUserId)))
         throw new RpcError('InvalidParams', '负责人必须是可见该代码库的 active 用户')
     }
     const previousOwnerUserId = current.ownerUserId == null ? null : Number(current.ownerUserId)
@@ -792,10 +882,118 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
   return taskUserSnapshot(ctx.deps.db.orm, actor?.userId ?? null, task)
 }
 
+const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
+  if (!ctx.humanPrincipal) throw new RpcError('PermissionDenied', '只有人可以授权任务凭证')
+  const input = parse(z.object({ taskId: IdSchema, credentialId: IdSchema }), raw)
+  const orm = ctx.deps.db.orm
+  const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
+  await orm.transaction(async (tx) => {
+    const task = await assertTaskAccess(tx, actor, input.taskId)
+    if (task.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭，不能授权凭证')
+    const [credential] = await tx
+      .select({ id: credentials.id, taskId: credentials.taskId })
+      .from(credentials)
+      .where(eq(credentials.id, input.credentialId))
+      .limit(1)
+    if (!credential) objectNotFound('credential', input.credentialId)
+    if (credential.taskId !== null)
+      throw new RpcError('InvalidParams', '任务临时凭证创建即授权，不能再次授权')
+    await resolveAuthorizableCredentialIds(tx, {
+      taskId: input.taskId,
+      ids: [input.credentialId],
+      actor,
+    })
+    const [locked] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId)).for('update')
+    if (!locked) objectNotFound('task', input.taskId)
+    if (locked.credentialIds.includes(input.credentialId)) return
+    const next = mergeCredentialIds(locked.credentialIds, [input.credentialId])
+    await tx
+      .update(tasks)
+      .set({ credentialIds: next, updatedAt: stamp() })
+      .where(eq(tasks.id, input.taskId))
+    await recordAudit(tx, {
+      action: 'task/authorizeCredential',
+      targetType: 'credential',
+      targetId: input.credentialId,
+      targetName: null,
+      actor: auditActor,
+      before: { credentialIds: locked.credentialIds },
+      after: { credentialIds: next },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
+  })
+  return { taskId: input.taskId, credentialId: input.credentialId, authorized: true }
+}
+
+const taskRevokeCredential: RpcHandler = async (ctx, raw) => {
+  if (!ctx.humanPrincipal) throw new RpcError('PermissionDenied', '只有人可以撤回任务凭证')
+  const input = parse(z.object({ taskId: IdSchema, credentialId: IdSchema }), raw)
+  const orm = ctx.deps.db.orm
+  const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
+  await orm.transaction(async (tx) => {
+    const task = await assertTaskAccess(tx, actor, input.taskId)
+    if (task.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭，不能撤回凭证')
+    const [credential] = await tx
+      .select({ id: credentials.id, taskId: credentials.taskId })
+      .from(credentials)
+      .where(eq(credentials.id, input.credentialId))
+      .limit(1)
+    if (credential && credential.taskId !== null)
+      throw new RpcError('InvalidParams', '任务临时凭证请使用 credential/delete 删除')
+    const [locked] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId)).for('update')
+    if (!locked) objectNotFound('task', input.taskId)
+    if (!locked.credentialIds.includes(input.credentialId)) return
+    const next = locked.credentialIds.filter((id) => Number(id) !== input.credentialId)
+    await tx
+      .update(tasks)
+      .set({ credentialIds: next, updatedAt: stamp() })
+      .where(eq(tasks.id, input.taskId))
+    await recordAudit(tx, {
+      action: 'task/revokeCredential',
+      targetType: 'credential',
+      targetId: input.credentialId,
+      targetName: null,
+      actor: auditActor,
+      before: { credentialIds: locked.credentialIds },
+      after: { credentialIds: next },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
+  })
+  const computers = [
+    ...new Set(
+      (
+        await orm
+          .select({ computerId: sessions.computerId })
+          .from(sessions)
+          .where(eq(sessions.taskId, input.taskId))
+      ).map((row) => Number(row.computerId)),
+    ),
+  ]
+  for (const computerId of computers) {
+    void ctx.deps.daemonClient
+      .credentialCleanup(computerId, input.taskId, input.credentialId, ctx.requestId)
+      .catch((error) => {
+        console.error('[task/revokeCredential] daemon cleanup failed', {
+          computerId,
+          taskId: input.taskId,
+          credentialId: input.credentialId,
+          error: String(error),
+        })
+      })
+  }
+  return { taskId: input.taskId, credentialId: input.credentialId, revoked: true }
+}
+
 export function registerTaskRoutes(register: Register) {
   register('task/create', taskCreate)
   register('task/get', taskGet)
   register('task/getCredentials', taskGetCredentials)
+  register('task/authorizeCredential', taskAuthorizeCredential)
+  register('task/revokeCredential', taskRevokeCredential)
   register('task/markReadThrough', taskMarkReadThrough)
   register('task/list', taskList)
   register('task/getEvents', taskEvents)

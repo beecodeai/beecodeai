@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { numberArray } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
 import { credentialFiles, credentials, tasks } from './db/schema.js'
+import { canReadTeam, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 
 // 事务句柄类型直接用 ServerOrm 的 transaction 参数，不要 import task-events 的 TaskTransaction，
@@ -13,32 +14,47 @@ export function mergeCredentialIds(existing: number[], incoming: number[]): numb
 }
 
 /**
- * 统一校验凭证 mention：逐 id 要求存在且未删；task 作用域要求 taskId 相等
- * （taskId=null 时一律拒绝 task 凭证）。返回去重后的合法 id。
+ * 新增任务凭证授权的单一校验函数。task/create、评论 mention、task/authorizeCredential 共用：
+ * - 个人：owner 必须是当前 actor；
+ * - 团队：actor 必须能读该团队（团队凭证可跨团队授权到 actor 能读的任务）；
+ * - 任务临时：只能在本任务，taskId 必须相等；
+ * - 不存在/已删 -> InvalidParams。
  *
- * 四个入口共用（task/create、task/update、recordTaskEvent、createTemporary）：
- * 写入源头拒绝跨任务/已删引用，避免 daemon 物化时才失败。
+ * 只校验本次新增 id；已有 id 不重复校验。任一失败抛错，由调用方决定整条拒绝/审计。
  */
-export async function resolveTaskCredentialIds(
+export async function resolveAuthorizableCredentialIds(
   tx: CredentialTx,
-  taskId: number | null,
-  ids: number[],
+  params: {
+    taskId: number | null
+    ids: number[]
+    actor: RepoReadActor
+  },
 ): Promise<number[]> {
-  const unique = [...new Set(ids)]
+  const unique = [...new Set(params.ids.map((id) => Number(id)))]
   if (unique.length === 0) return []
   const rows = await tx
-    .select({ id: credentials.id, taskId: credentials.taskId })
+    .select({
+      id: credentials.id,
+      ownerUserId: credentials.ownerUserId,
+      teamId: credentials.teamId,
+      taskId: credentials.taskId,
+    })
     .from(credentials)
     .where(and(inArray(credentials.id, unique), isNull(credentials.deletedAt)))
-  const ownerTask = new Map(
-    rows.map((row) => [Number(row.id), row.taskId === null ? null : Number(row.taskId)]),
-  )
+  const byId = new Map(rows.map((row) => [Number(row.id), row]))
   const result: number[] = []
   for (const id of unique) {
-    if (!ownerTask.has(id)) throw new RpcError('InvalidParams', `凭证 ${id} 不存在或已删除`)
-    const owner = ownerTask.get(id)!
-    if (owner !== null && (taskId === null || owner !== taskId))
-      throw new RpcError('InvalidParams', `凭证 ${id} 属于其他任务`)
+    const row = byId.get(id)
+    if (!row) throw new RpcError('InvalidParams', `凭证 ${id} 不存在或已删除`)
+    if (row.taskId !== null && row.taskId !== undefined) {
+      if (params.taskId === null || Number(row.taskId) !== params.taskId)
+        throw new RpcError('InvalidParams', `凭证 ${id} 属于其他任务`)
+    } else if (row.teamId !== null && row.teamId !== undefined) {
+      if (!(await canReadTeam(tx, params.actor, Number(row.teamId))))
+        throw new RpcError('PermissionDenied', `你没有凭证 ${id} 所属团队的权限`)
+    } else if (Number(row.ownerUserId) !== params.actor.userId) {
+      throw new RpcError('PermissionDenied', `你没有凭证 ${id} 的权限`)
+    }
     result.push(id)
   }
   return result
@@ -64,37 +80,8 @@ async function clearCredentialSecrets(
 }
 
 /**
- * task/update 移除凭证时用：只处理 candidateIds 里属于本任务（credentials.taskId == taskId）
- * 且未删的行。候选里即使混入库 / 个人凭证 id 也不会命中，绝不误删。
- */
-export async function clearRemovedTaskScopedCredentials(
-  tx: CredentialTx,
-  taskId: number,
-  candidateIds: number[],
-  at: number,
-): Promise<number[]> {
-  const unique = [...new Set(candidateIds.map((id) => Number(id)))]
-  if (unique.length === 0) return []
-  const rows = await tx
-    .select({ id: credentials.id })
-    .from(credentials)
-    .where(
-      and(
-        inArray(credentials.id, unique),
-        eq(credentials.taskId, taskId),
-        isNull(credentials.deletedAt),
-      ),
-    )
-  return clearCredentialSecrets(
-    tx,
-    rows.map((row) => Number(row.id)),
-    at,
-  )
-}
-
-/**
- * 任务关闭 / 仓库删除时清空任务作用域凭证：清 envText、文件 content、sizeBytes=0、软删，
- * 并从 tasks.credentialIds 摘除这批 id。无文件 IO（替换旧的附件字节删除）。
+ * 任务关闭时清空任务作用域凭证：清 envText、文件 content、sizeBytes=0、软删，
+ * 并从 tasks.credentialIds 摘除这批 id。无文件 IO。
  */
 export async function deleteTaskCredentials(
   tx: CredentialTx,

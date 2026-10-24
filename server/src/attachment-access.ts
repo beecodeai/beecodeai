@@ -1,7 +1,10 @@
-import { eq } from 'drizzle-orm'
-import { tasks } from './db/schema.js'
 import { RpcError } from './errors.js'
-import { canReadRepo, type RepoPermissionDb, type RepoReadActor } from './repo-visibility.js'
+import {
+  canReadTeam,
+  type RepoPermissionDb,
+  type RepoReadActor,
+  taskReadTarget,
+} from './repo-visibility.js'
 
 function attachmentPermissionDenied(): RpcError {
   return new RpcError('PermissionDenied', '你没有访问该附件的权限', undefined, 403)
@@ -26,9 +29,25 @@ export function assertOrphanAttachmentReadable(
 /**
  * 附件读归属（读侧闭环）。
  * - 孤儿（taskId IS NULL）：创建者或超管。
- * - 已挂任务（taskId 非空）：任务所属库成员/owner 或超管；createdByUserId 不是独立读路径。
+ * - 已挂任务：先拒软删库/软删团队（B3：软删库不可见），再按任务团队判成员/超管。
  * - 任务行缺失（dangling taskId）：超管外一律拒绝（fail-closed）。
+ * system 团队是隐藏自检域，仅超管可读。
  */
+export async function assertTaskAttachmentReadable(
+  db: RepoPermissionDb,
+  taskId: number,
+  actor: RepoReadActor,
+): Promise<void> {
+  const target = await taskReadTarget(db, taskId)
+  if (!target || target.repoDeleted || target.teamDeleted) throw attachmentPermissionDenied()
+  if (target.teamIsSystem) {
+    if (actor.isSuperAdmin) return
+    throw attachmentPermissionDenied()
+  }
+  if (await canReadTeam(db, actor, target.teamId)) return
+  throw attachmentPermissionDenied()
+}
+
 export async function assertAttachmentReadable(
   db: RepoPermissionDb,
   row: { taskId: number | null; createdByUserId: number | null },
@@ -38,12 +57,5 @@ export async function assertAttachmentReadable(
     assertOrphanAttachmentReadable(row, actor)
     return
   }
-  if (actor.isSuperAdmin) return
-  const [task] = await db
-    .select({ repoId: tasks.repoId })
-    .from(tasks)
-    .where(eq(tasks.id, row.taskId))
-    .limit(1)
-  if (task && (await canReadRepo(db, actor, Number(task.repoId)))) return
-  throw attachmentPermissionDenied()
+  await assertTaskAttachmentReadable(db, row.taskId, actor)
 }

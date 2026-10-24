@@ -40,7 +40,9 @@ const agentSchema = z.object({
 })
 const taskSchema = z.object({
   id: taskId,
-  repoId: id,
+  repoId: nullableId,
+  teamId: id,
+  teamName: z.string().max(1_000),
   title: z.string().max(100_000),
   description: z.string().max(1_000_000),
   status: z.enum(['open', 'closed']),
@@ -69,7 +71,7 @@ const taskSchema = z.object({
 const repoSchema = z.object({
   id,
   name: z.string().max(10_000),
-  repoType: z.enum(['git', 'local_path', 'empty', 'systemTest']),
+  repoType: z.enum(['git', 'local_path']),
   computerId: nullableId,
   gitUrl: z.string().nullable(),
   branch: z.string().nullable(),
@@ -79,13 +81,12 @@ const repoSchema = z.object({
   allowInitScript: z.boolean(),
   initSh: z.string().nullable(),
   workdirCacheJson: z.string().nullable(),
-  credentialIds: uniqueIds,
   createdAt: timestamp,
   updatedAt: timestamp,
 })
 export const credentialCatalogEntrySchema = z.object({
   credentialId: id,
-  scope: z.enum(['repo', 'personal', 'task']),
+  scope: z.enum(['team', 'personal', 'task']),
   source: z.enum(['auto', 'declared', 'personal', 'task-scoped']),
   name: z.string().max(10_000),
   description: z.string().max(1_000_000),
@@ -99,7 +100,7 @@ export const executionContextSchema = z.object({
   session: sessionSchema,
   agent: agentSchema,
   task: taskSchema,
-  repo: repoSchema,
+  repo: repoSchema.nullable(),
   referencedRepos: z.array(repoSchema),
   agentMemory: z.string().max(2_000_000),
   /** 本会话可用凭证的元数据目录（无 envText/文件正文）；缺省时按旧版预载行为回退。 */

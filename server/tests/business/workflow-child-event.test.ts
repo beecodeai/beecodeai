@@ -38,7 +38,7 @@ beforeEach(async () => {
     'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$$Parent Agent$$,1,$$claude$$,1,1),(2,$$Child Agent$$,1,$$claude$$,1,1)',
   )
   await target.client.query(
-    'INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$$Repo 1$$,$$git$$,$$https://github.com/acme/repo.git$$,1,1,1)',
+    'INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,$$Repo 1$$,$$git$$,$$https://github.com/acme/repo.git$$,1,1)',
   )
   await target.client.query(
     'INSERT INTO "tasks" ("id","repoId","title","status","parentTaskId","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES (1,1,$$Parent$$,$$open$$,NULL,$$[1]$$::jsonb,1,1,$$developing$$,false,1,1,1), (2,1,$$Child$$,$$open$$,1,$$[2]$$::jsonb,2,2,$$discussing$$,false,1,1,1), (3,1,$$Top$$,$$open$$,NULL,$$[]$$::jsonb,NULL,NULL,$$discussing$$,false,1,1,1)',
@@ -58,9 +58,9 @@ beforeEach(async () => {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
   base = `http://127.0.0.1:${address.port}`
-  // 非 owner、但能访问任务库的 human：验证 owner 权限没有被放大成「任意 human」。
-  const added = await rpc('repo/addMember', { repoId: 1, userId: otherHumanId })
-  if (!added.response.ok) throw new Error(`failed to seed repo member: ${added.response.status}`)
+  // 非 owner、但能访问任务所属团队的 human：验证 owner 权限没有被放大成「任意 human」。
+  const added = await rpc('team/addMember', { teamId: 1, userId: otherHumanId })
+  if (!added.response.ok) throw new Error(`failed to seed team member: ${added.response.status}`)
 })
 
 afterEach(async () => {
@@ -331,7 +331,7 @@ describe('child_event on parent task', () => {
     })
   })
 
-  it('denies owner actions to a non-owner human with repo access', async () => {
+  it('denies owner actions to a non-owner human with team access', async () => {
     const result = await rpcAs(
       'comment/create',
       { taskId: 2, content: '我批准', workflowAction: 'confirm' },

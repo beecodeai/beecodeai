@@ -35,7 +35,18 @@ const audited: readonly AuditMethod[] = [
   { method: 'credential/create', targetType: 'credential', failureAudited: true },
   { method: 'credential/createTemporary', targetType: 'credential', failureAudited: true },
   { method: 'credential/update', targetType: 'credential', failureAudited: true },
-  { method: 'credential/save', targetType: 'credential', failureAudited: true },
+  {
+    method: 'task/authorizeCredential',
+    targetType: 'credential',
+    targetIdParam: 'credentialId',
+    failureAudited: true,
+  },
+  {
+    method: 'task/revokeCredential',
+    targetType: 'credential',
+    targetIdParam: 'credentialId',
+    failureAudited: true,
+  },
   { method: 'credential/delete', targetType: 'credential', failureAudited: true },
   { method: 'credential/reveal', targetType: 'credential', failureAudited: true },
   {
@@ -61,6 +72,7 @@ const audited: readonly AuditMethod[] = [
 const excluded: readonly ExcludedMethod[] = [
   { method: 'credential/get', reason: '纯读元数据；明文读取走对应的 reveal 方法' },
   { method: 'credential/list', reason: '纯读：不改变状态' },
+  { method: 'credential/usage', reason: '纯读：审计使用记录' },
   { method: 'modelProvider/get', reason: '纯读元数据；明文读取走对应的 reveal 方法' },
   { method: 'modelProvider/list', reason: '纯读：不改变状态' },
   { method: 'modelProvider/selfTest', reason: '诊断/计算：无状态变更' },

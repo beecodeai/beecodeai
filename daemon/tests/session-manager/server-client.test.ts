@@ -21,6 +21,8 @@ const validContext = {
   task: {
     id: 1013,
     repoId: 323794,
+    teamId: 1,
+    teamName: '测试团队',
     title: 'Task',
     description: '',
     status: 'open',
@@ -59,7 +61,6 @@ const validContext = {
     allowInitScript: false,
     initSh: null,
     workdirCacheJson: '{"version":1,"entries":[]}',
-    credentialIds: [],
     createdAt: 1,
     updatedAt: 2,
   },
@@ -215,25 +216,15 @@ describe('SessionServerClient', () => {
     ).resolves.toEqual(validContext)
   })
 
-  it('accepts canonical systemTest placement without user-owned assets', async () => {
-    const systemTestContext = {
+  it('accepts a no-repo Task context with repo:null', async () => {
+    const noRepoContext = {
       ...validContext,
-      task: { ...validContext.task, repoId: 876010, credentialIds: [] },
-      repo: {
-        ...validContext.repo,
-        id: 876010,
-        repoType: 'systemTest',
-        computerId: null,
-        gitUrl: null,
-        branch: null,
-        localPath: null,
-        credentialIds: [],
-        initSh: null,
-      },
+      task: { ...validContext.task, repoId: null, credentialIds: [] },
+      repo: null,
     }
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json(systemTestContext)),
+      vi.fn(async () => json(noRepoContext)),
     )
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',
@@ -243,7 +234,7 @@ describe('SessionServerClient', () => {
 
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
-    ).resolves.toEqual(systemTestContext)
+    ).resolves.toEqual(noRepoContext)
   })
 
   it.each([

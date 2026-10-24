@@ -1,29 +1,23 @@
 /**
  * Repo Store — API-backed 内存缓存
  *
- * Repo 数据由 Server 中心持有，本 store 作为前端缓存。
- * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
+ * 代码库归属团队；列表顺序由服务端契约决定：置顶优先 → 名称 → id。
  */
 import { create } from 'zustand'
 import type {
-  RepoAgent,
   RepoListResponse,
-  RepoMember,
   RepoResponse,
   RepoType,
+  RepoUpdateResponse,
 } from '@/lib/schemas/repos-api.js'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
-// ---------------------------------------------------------------------------
-// 类型定义
-// ---------------------------------------------------------------------------
-
 export interface RepoConfig {
   id: number
-  /** 库负责人 userId（repo/list 与 repo/get 都返回） */
-  ownerUserId: number | null
+  teamId: number
+  teamName: string | null
   name: string
   repoType: RepoType
   computerId: number | null
@@ -37,18 +31,9 @@ export interface RepoConfig {
   workdirCacheJson: string | null
   initSource: 'repo_file' | 'database'
   workdirCacheSource: 'repo_file' | 'database'
-  /** 该代码库的、任务启动时自动带上的凭证 ID（由归属 + 开关反投影） */
-  credentialIds: number[]
-  /** 当前用户是否可管理该代码库（负责人/成员/超管） */
   canManage: boolean
-  /** 当前用户是否可治理该代码库（负责人/超管） */
   canGovern: boolean
-  /** 当前用户是否置顶；null = 未置顶（仅 repo/list、repo/get 带） */
   pinnedAt: number | null
-  /** 代码库的智能体（仅 repo/get 详情带；list 为空数组） */
-  agents: RepoAgent[]
-  /** 代码库的用户成员（仅 repo/get 详情带；list 为空数组） */
-  members: RepoMember[]
   createdAt: number
   updatedAt: number
   deletedAt: number | null
@@ -63,6 +48,7 @@ interface RepoState {
 interface RepoActions {
   fetchRepos: (options?: StoreRefreshOptions) => Promise<void>
   addRepo: (data: {
+    teamId: number
     name: string
     repoType: RepoType
     computerId?: number | null
@@ -78,6 +64,7 @@ interface RepoActions {
   updateRepo: (
     id: number,
     updates: {
+      teamId?: number
       computerId?: number | null
       name?: string
       gitUrl?: string
@@ -89,9 +76,9 @@ interface RepoActions {
       initSh?: string | null
       workdirCacheJson?: string | null
     },
-  ) => Promise<void>
+  ) => Promise<RepoUpdateResponse>
   fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
-  /** 置顶/取消置顶（per-user，立即更新内存，返回最新 pinnedAt）。 */
+  /** 全局置顶（团队共享，立即更新内存；返回最新 pinnedAt）。 */
   setPinned: (id: number, pinned: boolean) => Promise<number | null>
   removeRepo: (id: number) => Promise<void>
   getRepo: (id: number) => RepoConfig | undefined
@@ -100,20 +87,24 @@ interface RepoActions {
 
 const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
 
-/** 按名称稳定排序；比较相同时用 ID 保证结果与输入顺序无关。 */
-export function sortReposByName(repos: RepoConfig[]): RepoConfig[] {
-  return [...repos].sort((a, b) => repoNameCollator.compare(a.name, b.name) || a.id - b.id)
+/** 服务端契约同款：置顶时间倒序（null 最后）→ 名称大小写不敏感 → id。 */
+export function sortRepos(repos: RepoConfig[]): RepoConfig[] {
+  return [...repos].sort((a, b) => {
+    const pinnedA = a.pinnedAt
+    const pinnedB = b.pinnedAt
+    if (pinnedA !== null && pinnedB === null) return -1
+    if (pinnedA === null && pinnedB !== null) return 1
+    if (pinnedA !== null && pinnedB !== null && pinnedA !== pinnedB) return pinnedB - pinnedA
+    return repoNameCollator.compare(a.name, b.name) || a.id - b.id
+  })
 }
-
-// ---------------------------------------------------------------------------
-// 字段映射
-// ---------------------------------------------------------------------------
 
 function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
   const detail = 'initSh' in r
   return {
     id: r.id,
-    ownerUserId: r.ownerUserId ?? null,
+    teamId: r.teamId,
+    teamName: r.teamName ?? null,
     name: r.name,
     repoType: r.repoType as RepoType,
     computerId: r.computerId,
@@ -131,21 +122,14 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
         ? 'repo_file'
         : 'database'
       : r.workdirCacheSource,
-    credentialIds: r.credentialIds ?? [],
     canManage: r.canManage === true,
     canGovern: r.canGovern === true,
     pinnedAt: typeof r.pinnedAt === 'number' ? r.pinnedAt : null,
-    agents: Array.isArray((r as RepoResponse).agents) ? (r as RepoResponse).agents : [],
-    members: Array.isArray((r as RepoResponse).members) ? (r as RepoResponse).members : [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     deletedAt: r.deletedAt ?? null,
   }
 }
-
-// ---------------------------------------------------------------------------
-// Store 实现
-// ---------------------------------------------------------------------------
 
 export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
   repos: [],
@@ -161,22 +145,8 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.repo.list()
-      if (options?.shouldCommit?.() !== false) {
-        const existing = get()
-        set({
-          repos: sortReposByName(
-            list.map((item) => {
-              const mapped = fromApi(item)
-              const loaded = existing.getRepo(mapped.id)
-              // 列表行不带 agents/members；保留已从 repo/get 加载的详情，避免整表替换清空。
-              return loaded && (loaded.agents.length > 0 || loaded.members.length > 0)
-                ? { ...mapped, agents: loaded.agents, members: loaded.members }
-                : mapped
-            }),
-          ),
-          loading: false,
-        })
-      }
+      if (options?.shouldCommit?.() !== false)
+        set({ repos: sortRepos(list.map(fromApi)), loading: false })
     } catch (e: unknown) {
       if (options?.shouldCommit?.() !== false) set({ error: errorText(e), loading: false })
       if (options?.throwOnError) throw e
@@ -187,6 +157,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     const client = getClient()
     if (!client) throw new Error('未连接服务器')
     const res = await client.repo.create({
+      teamId: data.teamId,
       name: data.name,
       repoType: data.repoType,
       computerId: data.computerId,
@@ -200,7 +171,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       workdirCacheJson: data.workdirCacheJson,
     })
     const config = fromApi(res)
-    set((s) => ({ repos: sortReposByName([...s.repos, config]) }))
+    set((s) => ({ repos: sortRepos([...s.repos, config]) }))
     return config
   },
 
@@ -209,6 +180,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接服务器')
     const res = await client.repo.update({
       id,
+      teamId: updates.teamId,
       computerId: updates.computerId,
       name: updates.name,
       gitUrl: updates.gitUrl,
@@ -221,12 +193,8 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       workdirCacheJson: updates.workdirCacheJson,
     })
     const mapped = fromApi(res)
-    set((s) => ({
-      // repo/update 不返回 per-user pinnedAt，保留 store 中的当前值
-      repos: sortReposByName(
-        s.repos.map((r) => (r.id === id ? { ...mapped, pinnedAt: r.pinnedAt } : r)),
-      ),
-    }))
+    set((s) => ({ repos: sortRepos(s.repos.map((r) => (r.id === id ? mapped : r))) }))
+    return res
   },
 
   fetchRepo: async (id, options) => {
@@ -235,7 +203,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     const config = fromApi(await client.repo.get({ id }))
     if (options?.shouldCommit?.() !== false)
       set((s) => ({
-        repos: sortReposByName(
+        repos: sortRepos(
           s.repos.some((repo) => repo.id === id)
             ? s.repos.map((repo) => (repo.id === id ? config : repo))
             : [...s.repos, config],
@@ -249,8 +217,8 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接服务器')
     const result = await client.repo.setPinned({ id, pinned })
     set((s) => ({
-      repos: s.repos.map((repo) =>
-        repo.id === id ? { ...repo, pinnedAt: result.pinnedAt } : repo,
+      repos: sortRepos(
+        s.repos.map((repo) => (repo.id === id ? { ...repo, pinnedAt: result.pinnedAt } : repo)),
       ),
     }))
     return result.pinnedAt

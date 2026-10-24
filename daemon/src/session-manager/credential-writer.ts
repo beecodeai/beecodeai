@@ -7,6 +7,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -90,6 +91,17 @@ export class SessionCredentialWriter {
   async rollback(sessionId: number): Promise<void> {
     ensureDirectory(this.root, true)
     rmSync(join(this.root, safeComponent(String(sessionId))), { recursive: true, force: true })
+  }
+
+  async prune(sessionId: number, declaredIds: readonly number[]): Promise<void> {
+    ensureDirectory(this.root, true)
+    const sessionRoot = join(this.root, safeComponent(String(sessionId)))
+    if (!existsSync(sessionRoot)) return
+    const keep = new Set(declaredIds.map((id) => String(id)))
+    for (const name of readdirSync(sessionRoot)) {
+      if (!keep.has(name))
+        rmSync(join(sessionRoot, safeComponent(name)), { recursive: true, force: true })
+    }
   }
 
   async cleanupCredential(sessionId: number, credentialId: number): Promise<void> {

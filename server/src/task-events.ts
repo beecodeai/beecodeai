@@ -3,18 +3,19 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import type { CommittedChangeSet } from './committed-changes.js'
 import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
+import { agents, computers, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import {
-  isRepoOwnerCandidate,
+  isTaskOwnerCandidate,
   type RepoReadActor,
   resolveReferencedRepoIds,
 } from './repo-visibility.js'
+import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { recordMemoryRecallIds } from './services/memory-recall.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
-import { mergeCredentialIds, resolveTaskCredentialIds } from './task-credentials.js'
+import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { readWorkflowAction } from './workflow-labels.js'
 
 export type Author =
@@ -195,15 +196,8 @@ export async function recordTaskEvent(
 
   // 轻回复不参与搜索索引；@ / 成员自动加入 / 自动跟进活动时间也一律不处理。
   if (input.type !== 'reaction' && event.content?.trim()) {
-    const [repo] = await tx
-      .select({ repoType: repos.repoType })
-      .from(repos)
-      .where(eq(repos.id, task.repoId))
-      .limit(1)
-    if (
-      repo?.repoType !== 'systemTest' &&
-      (await isEventWithinSearchLimit(tx, input.taskId, event.id))
-    )
+    // 无库任务也要索引；system 团队由搜索 worker 的 teams.isSystem=false 过滤。
+    if (await isEventWithinSearchLimit(tx, input.taskId, event.id))
       await enqueueSearchRefresh(tx, 'event', event.id, at)
   }
 
@@ -247,14 +241,14 @@ export async function recordTaskEvent(
           change.action === 'assign_agent' || change.action === 'resume_agent',
       )
       if (firstAssigned) {
-        const repoId = Number(task.repoId)
+        const teamId = Number(task.teamId)
         // 负责人按顺序取第一个库候选：用户操作人 → Agent 跨任务继承来源任务负责人
         // → 入组 Agent 的电脑 owner。
         const operatorUserId =
           agentChangeAuthor !== null && agentChangeAuthor.type === 'user'
             ? agentChangeAuthor.id
             : null
-        if (operatorUserId !== null && (await isRepoOwnerCandidate(tx, repoId, operatorUserId))) {
+        if (operatorUserId !== null && (await isTaskOwnerCandidate(tx, teamId, operatorUserId))) {
           updates.ownerUserId = operatorUserId
         } else {
           let inheritedUserId: number | null = null
@@ -268,7 +262,7 @@ export async function recordTaskEvent(
           }
           if (
             inheritedUserId !== null &&
-            (await isRepoOwnerCandidate(tx, repoId, inheritedUserId))
+            (await isTaskOwnerCandidate(tx, teamId, inheritedUserId))
           ) {
             updates.ownerUserId = inheritedUserId
           } else {
@@ -281,7 +275,7 @@ export async function recordTaskEvent(
             const agentOwnerUserId = owner?.ownerUserId == null ? null : Number(owner.ownerUserId)
             if (
               agentOwnerUserId !== null &&
-              (await isRepoOwnerCandidate(tx, repoId, agentOwnerUserId))
+              (await isTaskOwnerCandidate(tx, teamId, agentOwnerUserId))
             )
               updates.ownerUserId = agentOwnerUserId
           }
@@ -372,12 +366,14 @@ export async function recordTaskEvent(
       now: at,
     })
     // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
-    if (input.author.type === 'user') {
-      const resolvedCredentialIds = await resolveTaskCredentialIds(
-        tx,
-        input.taskId,
-        mentions.credentialIds,
-      )
+    if (input.author.type === 'user' && mentions.credentialIds.length > 0) {
+      if (!input.referencedRepoActor)
+        throw new RpcError('PermissionDenied', '无法解析评论发起人身份')
+      const resolvedCredentialIds = await resolveAuthorizableCredentialIds(tx, {
+        taskId: input.taskId,
+        ids: mentions.credentialIds,
+        actor: input.referencedRepoActor,
+      })
       updates.credentialIds = mergeCredentialIds(task.credentialIds, resolvedCredentialIds)
     }
     // 写入门只校验"本次新增"的 id：存量 ref（含已软删的）跳过，安全性由读取侧过滤保证；

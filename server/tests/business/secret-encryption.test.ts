@@ -51,6 +51,7 @@ async function rpc(method: string, params: unknown = {}) {
 describe('SEC-01 secret encryption', () => {
   it('encrypts credential envText and files at rest while returning plaintext', async () => {
     const created = await rpc('credential/create', {
+      scope: 'personal',
       name: 'sec01-cred',
       envText: 'TOKEN=super-secret',
       files: [{ name: 'key.pem', content: 'file-secret', contentEncoding: 'utf8' }],
@@ -81,7 +82,7 @@ describe('SEC-01 secret encryption', () => {
     const item = (list.body.items as Array<Record<string, unknown>>).find((x) => x.id === id)
     expect(item?.envConfigured).toBe(true)
 
-    const empty = await rpc('credential/create', { name: 'sec01-empty' })
+    const empty = await rpc('credential/create', { scope: 'personal', name: 'sec01-empty' })
     const emptyId = Number(empty.body.id)
     const list2 = await rpc('credential/list', {})
     expect(
@@ -174,7 +175,11 @@ describe('SEC-01 secret encryption', () => {
   })
 
   it('does not re-encrypt an unchanged value but keeps optimistic concurrency', async () => {
-    const created = await rpc('credential/create', { name: 'sec01-update', envText: 'SAME=1' })
+    const created = await rpc('credential/create', {
+      scope: 'personal',
+      name: 'sec01-update',
+      envText: 'SAME=1',
+    })
     const id = Number(created.body.id)
     const before = await target.one<{ envText: string; updatedAt: string }>(
       'SELECT "envText","updatedAt" FROM "credentials" WHERE "id"=$1',
@@ -199,13 +204,13 @@ describe('SEC-01 secret encryption', () => {
     // credential/save 同值重存：并发匹配成功，过期 expectedUpdatedAt 仍 409。
     const detail = await rpc('credential/get', { id })
     const currentUpdatedAt = Number(detail.body.updatedAt)
-    const okSave = await rpc('credential/save', {
+    const okSave = await rpc('credential/update', {
       id,
       envText: 'SAME=2',
       expectedUpdatedAt: currentUpdatedAt,
     })
     expect(okSave.response.status).toBe(200)
-    const staleSave = await rpc('credential/save', {
+    const staleSave = await rpc('credential/update', {
       id,
       envText: 'SAME=2',
       expectedUpdatedAt: currentUpdatedAt,
@@ -229,6 +234,7 @@ describe('SEC-01 secret encryption', () => {
 
   it('rejects git urls with embedded credentials', async () => {
     const rejected = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-cred',
       repoType: 'git',
       gitUrl: 'https://user:token@host/repo.git',
@@ -236,18 +242,21 @@ describe('SEC-01 secret encryption', () => {
     expect(rejected.response.status).toBe(400)
     expect(rejected.body.code).toBe('InvalidParams')
     const rejectedSsh = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-ssh-pass',
       repoType: 'git',
       gitUrl: 'ssh://user:pass@host/repo.git',
     })
     expect(rejectedSsh.response.status).toBe(400)
     const okSsh = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-ssh-ok',
       repoType: 'git',
       gitUrl: 'ssh://git@host/repo.git',
     })
     expect(okSsh.response.status).toBe(200)
     const okScp = await rpc('repo/create', {
+      teamId: 1,
       name: 'sec01-git-scp-ok',
       repoType: 'git',
       gitUrl: 'git@host:repo.git',

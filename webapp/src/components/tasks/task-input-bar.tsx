@@ -31,7 +31,7 @@ import {
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
-import { isRepoVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
+import { isTeamVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
@@ -167,12 +167,12 @@ export function TaskInputBar({
   const computers = useComputerStore((s) => s.computers)
   const users = useUserStore((s) => s.users)
   const getUser = useUserStore((s) => s.getUser)
-  const repo = useRepoStore((s) => (task ? s.getRepo(task.repoId) : undefined))
+
   // 可 @ 智能体 = 本任务已有 ∪ {owner 账号有效且 Computer 未删的：代码库的 ∪ 我自己拥有的}。
   const candidateAgents = useMemo(() => {
     if (!task) return agents
     const memberIds = new Set([...task.agentIds, ...task.pausedAgentIds])
-    const repoAgentIds = new Set(repo?.agents.map((agent) => agent.agentId) ?? [])
+    const teamAgentIds = new Set(task.teamAgentIds ?? [])
     const liveComputerIds = new Set(computers.map((computer) => computer.id))
     const ownedIds = new Set(
       agents
@@ -188,12 +188,12 @@ export function TaskInputBar({
       (agent) =>
         memberIds.has(agent.id) ||
         (isEligibleAgent(agent, liveComputerIds) &&
-          (repoAgentIds.has(agent.id) || ownedIds.has(agent.id))),
+          (teamAgentIds.has(agent.id) || ownedIds.has(agent.id))),
     )
-  }, [agents, task, repo, computers, currentUserId])
+  }, [agents, task, computers, currentUserId])
   const humanCandidates = useMemo(
-    () => users.filter((user) => isRepoVisibleHuman(user, repo)),
-    [users, repo],
+    () => users.filter((user) => isTeamVisibleHuman(user, task?.teamMemberIds)),
+    [users, task?.teamMemberIds],
   )
   const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
 
@@ -341,8 +341,12 @@ export function TaskInputBar({
       )
       setDraft(taskId, input, originalAttachments)
     }
-    // 临时凭证会改任务的 credentialIds；刷新任务行让「任务凭证」定义卡反映最新集合。
-    if (createdCredentials.length > 0) void useTaskStore.getState().loadTask(taskId)
+    // 临时凭证会改任务的 credentialIds；刷新任务行让「任务凭证」卡反映最新集合，
+    // 同时刷新凭证列表（taskCount / 可见性变化）。
+    if (createdCredentials.length > 0) {
+      void useTaskStore.getState().loadTask(taskId)
+      void useCredentialStore.getState().refreshCredentials()
+    }
     setIsSendingTemporaryCredentials(false)
   }, [
     taskId,
@@ -380,7 +384,7 @@ export function TaskInputBar({
   const openMentionPicker = useCallback(() => {
     setMentionPickerOpen(true)
     // 代码库的智能体只在 repo/get 详情里；打开选择器时按需拉取。
-    if (task)
+    if (task && task.repoId !== null)
       void useRepoStore
         .getState()
         .fetchRepo(task.repoId)
@@ -452,6 +456,7 @@ export function TaskInputBar({
             disabled={sending || isSendingTemporaryCredentials}
             allowedCategories={['agent', 'credential', 'repo', 'user']}
             repoId={repoId}
+            teamId={task?.teamId}
             onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
             onSubmitShortcut={handleSubmitShortcut}

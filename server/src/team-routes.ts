@@ -1,0 +1,561 @@
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import { assertUsableAgent } from './active-agents.js'
+import { type AuditFields, recordAudit, requireAuditActor } from './audit.js'
+import {
+  sql as db,
+  IdSchema,
+  stamp as now,
+  numberArray,
+  objectNotFound,
+  parse,
+  type Register,
+  resolveTeamOwner,
+  teamAgentsByIds,
+  teamMembersByTeam,
+} from './business-shared.js'
+import { agents, computers, repos, tasks, teamMembers, teams, users } from './db/schema.js'
+import { mapPostgresError } from './postgres-errors.js'
+import {
+  canGovernTeam,
+  canReadTeam,
+  clearRepoVisibilityCache,
+  isRepoGovernor,
+  requireRepoReadActor,
+  teamPermissionDenied,
+  visibleTeamIds,
+} from './repo-visibility.js'
+import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
+import { RpcError, type RpcHandler } from './rpc.js'
+import { teamMemoryCount } from './services/memory-entries.js'
+import { revokeUserFromOpenTasks } from './user-revocation.js'
+
+const TeamNameSchema = z
+  .string()
+  .trim()
+  .min(1, '团队名称不能为空')
+  .max(80, '团队名称不能超过 80 个字符')
+const TeamDescriptionSchema = z.string().nullable().optional()
+
+function teamRow(row: typeof teams.$inferSelect) {
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    description: row.description === null ? null : String(row.description),
+    ownerUserId: Number(row.ownerUserId),
+    createdAt: Number(row.createdAt),
+    updatedAt: Number(row.updatedAt),
+  }
+}
+
+async function teamCounts(
+  orm: Parameters<RpcHandler>[0]['deps']['db']['orm'],
+  teamIds: number[],
+): Promise<{
+  repoCounts: Map<number, number>
+  openTaskCounts: Map<number, number>
+}> {
+  const repoCounts = new Map<number, number>()
+  const openTaskCounts = new Map<number, number>()
+  if (teamIds.length === 0) return { repoCounts, openTaskCounts }
+  const [repoRows, taskRows] = await Promise.all([
+    orm
+      .select({ teamId: repos.teamId, count: sql<number>`count(*)::int` })
+      .from(repos)
+      .where(and(inArray(repos.teamId, teamIds), isNull(repos.deletedAt)))
+      .groupBy(repos.teamId),
+    orm
+      .select({ teamId: tasks.teamId, count: sql<number>`count(*)::int` })
+      .from(tasks)
+      .where(and(inArray(tasks.teamId, teamIds), eq(tasks.status, 'open')))
+      .groupBy(tasks.teamId),
+  ])
+  for (const row of repoRows) repoCounts.set(Number(row.teamId), Number(row.count))
+  for (const row of taskRows) openTaskCounts.set(Number(row.teamId), Number(row.count))
+  return { repoCounts, openTaskCounts }
+}
+
+async function teamDetail(
+  orm: Parameters<RpcHandler>[0]['deps']['db']['orm'],
+  teamId: number,
+  actor: { userId: number; isSuperAdmin: boolean },
+) {
+  const row = await orm.select().from(teams).where(eq(teams.id, teamId)).limit(1)
+  const team = row[0]
+  if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', teamId)
+  const [owner, membersMap, repoRows, openTaskRows, taskRows, memberRows, memoryCount, canGovern] =
+    await Promise.all([
+      resolveTeamOwner(orm, team.ownerUserId),
+      teamMembersByTeam(orm, [teamId]),
+      orm
+        .select({ count: sql<number>`count(*)::int` })
+        .from(repos)
+        .where(and(eq(repos.teamId, teamId), isNull(repos.deletedAt))),
+      orm
+        .select({ count: sql<number>`count(*)::int` })
+        .from(tasks)
+        .where(and(eq(tasks.teamId, teamId), eq(tasks.status, 'open'))),
+      orm.select({ count: sql<number>`count(*)::int` }).from(tasks).where(eq(tasks.teamId, teamId)),
+      orm
+        .select({ userId: teamMembers.userId })
+        .from(teamMembers)
+        .where(eq(teamMembers.teamId, teamId)),
+      teamMemoryCount(orm, teamId),
+      canGovernTeam(orm, actor, teamId),
+    ])
+  const memberUserIds = new Set<number>([Number(team.ownerUserId)])
+  for (const member of memberRows) memberUserIds.add(Number(member.userId))
+  const agents = await teamAgentsByIds(orm, teamId, numberArray(team.agentIds))
+  return {
+    ...teamRow(team),
+    repoCount: Number(repoRows[0]?.count ?? 0),
+    openTaskCount: Number(openTaskRows[0]?.count ?? 0),
+    taskCount: Number(taskRows[0]?.count ?? 0),
+    memberCount: memberUserIds.size,
+    memoryCount,
+    canGovern,
+    owner,
+    members: membersMap.get(teamId) ?? [],
+    agents,
+  }
+}
+
+function teamNameConflict(error: unknown, name: string): never {
+  const mapped = mapPostgresError(error)
+  if (mapped instanceof RpcError && mapped.code === 'ObjectAlreadyExists')
+    throw new RpcError('TeamNameExists', '团队名称已存在', { name }, 409)
+  throw mapped
+}
+
+const teamCreate: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ name: TeamNameSchema, description: TeamDescriptionSchema }), raw)
+  const orm = db(ctx)
+  const actor = await requireResourceActor(ctx)
+  // 特权执行者的 actor 已镜像任务负责人；普通 Agent 的 actor 就是 computer owner。
+  const ownerUserId = actor.userId
+  const auditActor = await requireAuditActor(ctx)
+  const at = now()
+  try {
+    const created = await orm.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(teams)
+        .values({
+          ownerUserId,
+          name: p.name,
+          description: p.description ?? null,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .returning()
+      if (!row) throw new Error('Team insert returned no row')
+      await recordAudit(tx, {
+        action: 'team/create',
+        targetType: 'team',
+        targetId: row.id,
+        targetName: row.name,
+        actor: auditActor,
+        after: { name: row.name, ownerUserId: row.ownerUserId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+      return row
+    })
+    clearRepoVisibilityCache()
+    return await teamDetail(orm, Number(created.id), actor)
+  } catch (error) {
+    teamNameConflict(error, p.name)
+  }
+}
+
+const teamList: RpcHandler = async (ctx, raw) => {
+  parse(z.object({}), raw)
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  const visible = [...(await visibleTeamIds(orm, actor))]
+  if (visible.length === 0) return { items: [] }
+  const rows = await orm
+    .select()
+    .from(teams)
+    .where(and(inArray(teams.id, visible), isNull(teams.deletedAt), eq(teams.isSystem, false)))
+    .orderBy(asc(teams.id))
+  const { repoCounts, openTaskCounts } = await teamCounts(orm, visible)
+  return {
+    items: rows.map((row) => ({
+      ...teamRow(row),
+      repoCount: repoCounts.get(Number(row.id)) ?? 0,
+      openTaskCount: openTaskCounts.get(Number(row.id)) ?? 0,
+      canGovern: isRepoGovernor(actor, row.ownerUserId),
+    })),
+  }
+}
+
+const teamGet: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  const [team] = await orm.select().from(teams).where(eq(teams.id, p.id)).limit(1)
+  if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.id)
+  if (!(await canReadTeam(orm, actor, p.id))) teamPermissionDenied()
+  return teamDetail(orm, p.id, actor)
+}
+
+const teamUpdate: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      id: IdSchema,
+      name: TeamNameSchema.optional(),
+      description: z.string().nullable().optional(),
+      ownerUserId: IdSchema.optional(),
+    }),
+    raw,
+  )
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  if (!(await canGovernTeam(orm, actor, p.id))) teamPermissionDenied()
+  await assertHumanOrPrivileged(ctx)
+  const [current] = await orm.select().from(teams).where(eq(teams.id, p.id)).limit(1)
+  if (!current || current.deletedAt !== null || current.isSystem) objectNotFound('team', p.id)
+  const changesOwner = p.ownerUserId !== undefined && p.ownerUserId !== Number(current.ownerUserId)
+  if (changesOwner && p.ownerUserId !== undefined) {
+    const [user] = await orm
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, p.ownerUserId))
+      .limit(1)
+    if (!user) objectNotFound('user', p.ownerUserId)
+  }
+  const auditActor = await requireAuditActor(ctx)
+  const at = now()
+  try {
+    const updated = await orm.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(teams)
+        .where(eq(teams.id, p.id))
+        .for('update')
+        .limit(1)
+      if (!locked || locked.deletedAt !== null || locked.isSystem) objectNotFound('team', p.id)
+      const [row] = await tx
+        .update(teams)
+        .set({
+          ...(p.name !== undefined ? { name: p.name } : {}),
+          ...(p.description !== undefined ? { description: p.description } : {}),
+          ...(p.ownerUserId !== undefined ? { ownerUserId: p.ownerUserId } : {}),
+          updatedAt: at,
+        })
+        .where(and(eq(teams.id, p.id), isNull(teams.deletedAt)))
+        .returning()
+      if (!row) objectNotFound('team', p.id)
+      if (changesOwner && p.ownerUserId !== undefined) {
+        // owner 不进成员表：转移时删掉新 owner 的历史成员行。
+        await tx
+          .delete(teamMembers)
+          .where(and(eq(teamMembers.teamId, p.id), eq(teamMembers.userId, p.ownerUserId)))
+      }
+      const before: AuditFields = {}
+      const after: AuditFields = {}
+      if (p.name !== undefined && row.name !== current.name) {
+        before.name = current.name
+        after.name = row.name
+      }
+      if (p.description !== undefined && row.description !== current.description) {
+        before.description = current.description
+        after.description = row.description
+      }
+      if (changesOwner) {
+        before.ownerUserId = current.ownerUserId
+        after.ownerUserId = row.ownerUserId
+      }
+      if (Object.keys(after).length > 0)
+        await recordAudit(tx, {
+          action: 'team/update',
+          targetType: 'team',
+          targetId: row.id,
+          targetName: row.name,
+          actor: auditActor,
+          before,
+          after,
+          sourceIp: ctx.sourceIp ?? null,
+          requestId: ctx.requestId,
+        })
+      return row
+    })
+    clearRepoVisibilityCache()
+    if (changesOwner) ctx.deps.accessChanges.publish([Number(current.ownerUserId)])
+    return await teamDetail(orm, Number(updated.id), actor)
+  } catch (error) {
+    teamNameConflict(error, p.name ?? String(current.name))
+  }
+}
+
+const teamDelete: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  if (!(await canGovernTeam(orm, actor, p.id))) teamPermissionDenied()
+  await assertHumanOrPrivileged(ctx)
+  const auditActor = await requireAuditActor(ctx)
+  const at = now()
+  await orm.transaction(async (tx) => {
+    const [team] = await tx.select().from(teams).where(eq(teams.id, p.id)).for('update')
+    if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.id)
+    const [repoRow] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(repos)
+      .where(and(eq(repos.teamId, p.id), isNull(repos.deletedAt)))
+    const [taskRow] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(tasks)
+      .where(eq(tasks.teamId, p.id))
+    const repoCount = Number(repoRow?.count ?? 0)
+    const taskCount = Number(taskRow?.count ?? 0)
+    if (repoCount > 0)
+      throw new RpcError('TeamHasRepos', '团队下仍有代码库，不能删除', { repoCount })
+    if (taskCount > 0)
+      throw new RpcError('TeamHasTasks', '团队下仍有任务（含已关闭），不能删除', { taskCount })
+    await tx.update(teams).set({ deletedAt: at, updatedAt: at }).where(eq(teams.id, p.id))
+    await recordAudit(tx, {
+      action: 'team/delete',
+      targetType: 'team',
+      targetId: p.id,
+      targetName: team.name,
+      actor: auditActor,
+      before: { name: team.name, ownerUserId: team.ownerUserId },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
+  })
+  clearRepoVisibilityCache()
+  return { deleted: true }
+}
+
+const teamAddMember: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      teamId: IdSchema,
+      userId: IdSchema,
+      role: z.enum(['maintainer', 'member']).optional(),
+    }),
+    raw,
+  )
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  await assertHumanOrPrivileged(ctx)
+  const [team] = await orm.select().from(teams).where(eq(teams.id, p.teamId)).limit(1)
+  if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
+  if (p.userId === Number(team.ownerUserId))
+    throw new RpcError('InvalidParams', '该用户是团队负责人，无需加入成员')
+  const [user] = await orm
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, p.userId))
+    .limit(1)
+  if (!user) objectNotFound('user', p.userId)
+  const auditActor = await requireAuditActor(ctx)
+  const at = now()
+  const role = p.role ?? 'member'
+  let resolvedRole: 'member' | 'maintainer' = role
+  await orm.transaction(async (tx) => {
+    const [lockedTeam] = await tx
+      .select({
+        ownerUserId: teams.ownerUserId,
+        deletedAt: teams.deletedAt,
+        isSystem: teams.isSystem,
+      })
+      .from(teams)
+      .where(eq(teams.id, p.teamId))
+      .for('update')
+      .limit(1)
+    if (!lockedTeam || lockedTeam.deletedAt !== null || lockedTeam.isSystem)
+      objectNotFound('team', p.teamId)
+    if (Number(lockedTeam.ownerUserId) === p.userId)
+      throw new RpcError('InvalidParams', '该用户是团队负责人，无需加入成员')
+    const [existing] = await tx
+      .select({ id: teamMembers.id, role: teamMembers.role })
+      .from(teamMembers)
+      .where(and(eq(teamMembers.teamId, p.teamId), eq(teamMembers.userId, p.userId)))
+      .limit(1)
+    resolvedRole = existing
+      ? (p.role ?? (existing.role === 'maintainer' ? 'maintainer' : 'member'))
+      : role
+    if (existing) {
+      if (p.role !== undefined && existing.role !== p.role)
+        await tx
+          .update(teamMembers)
+          .set({ role: p.role, updatedAt: at })
+          .where(eq(teamMembers.id, existing.id))
+    } else {
+      await tx.insert(teamMembers).values({
+        teamId: p.teamId,
+        userId: p.userId,
+        role,
+        createdAt: at,
+        updatedAt: at,
+      })
+    }
+    await recordAudit(tx, {
+      action: 'team/addMember',
+      targetType: 'team',
+      targetId: p.teamId,
+      targetName: team.name,
+      actor: auditActor,
+      ...(existing
+        ? {
+            before: { userId: p.userId, role: existing.role },
+            after: { userId: p.userId, role: resolvedRole },
+          }
+        : { after: { userId: p.userId, role: resolvedRole } }),
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
+  })
+  clearRepoVisibilityCache(p.userId)
+  return { teamId: p.teamId, userId: p.userId, role: resolvedRole }
+}
+
+const teamRemoveMember: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ teamId: IdSchema, userId: IdSchema }), raw)
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  if (p.userId === actor.userId) {
+    // 成员可以自己退出团队；移除他人仍要求负责人。
+    if (!(await canReadTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  } else {
+    if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  }
+  await assertHumanOrPrivileged(ctx)
+  const auditActor = await requireAuditActor(ctx)
+  const result = await ctx.deps.committedChanges.transaction(orm, async (tx, changes) => {
+    const [team] = await tx.select().from(teams).where(eq(teams.id, p.teamId)).for('update')
+    if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
+    if (p.userId === Number(team.ownerUserId))
+      throw new RpcError('InvalidParams', '不能移除团队负责人；请先转移负责人')
+    const deleted = await tx
+      .delete(teamMembers)
+      .where(and(eq(teamMembers.teamId, p.teamId), eq(teamMembers.userId, p.userId)))
+      .returning({ id: teamMembers.id, role: teamMembers.role })
+    if (deleted.length > 0)
+      await recordAudit(tx, {
+        action: 'team/removeMember',
+        targetType: 'team',
+        targetId: p.teamId,
+        targetName: team.name,
+        actor: auditActor,
+        before: { userId: p.userId, role: deleted[0]?.role ?? null },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+    const revoked =
+      deleted.length > 0
+        ? await revokeUserFromOpenTasks(tx, changes, {
+            userId: p.userId,
+            at: now(),
+            teamIds: [p.teamId],
+          })
+        : { taskIds: [], sessionIds: [] }
+    return { removed: deleted.length > 0, ...revoked }
+  })
+  if (result.removed) ctx.deps.accessChanges.publish([p.userId])
+  clearRepoVisibilityCache(p.userId)
+  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
+  for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)
+  return { removed: result.removed }
+}
+
+const teamAddAgent: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ teamId: IdSchema, agentId: IdSchema }), raw)
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  if (!(await canReadTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  const auditActor = await requireAuditActor(ctx)
+  const added = await orm.transaction(async (tx) => {
+    const [team] = await tx.select().from(teams).where(eq(teams.id, p.teamId)).for('update')
+    if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
+    await assertUsableAgent(tx, p.agentId)
+    const [owner] = await tx
+      .select({ ownerUserId: computers.ownerUserId })
+      .from(agents)
+      .innerJoin(computers, eq(computers.id, agents.computerId))
+      .where(eq(agents.id, p.agentId))
+      .limit(1)
+    if (!owner || Number(owner.ownerUserId) !== actor.userId)
+      throw new RpcError('PermissionDenied', '只能将自己的智能体加入团队')
+    const current = numberArray(team.agentIds)
+    if (current.includes(p.agentId)) return false
+    const next = [...new Set([...current, p.agentId])].sort((a, b) => a - b)
+    await tx.update(teams).set({ agentIds: next, updatedAt: now() }).where(eq(teams.id, p.teamId))
+    await recordAudit(tx, {
+      action: 'team/addAgent',
+      targetType: 'team',
+      targetId: p.teamId,
+      targetName: team.name,
+      actor: auditActor,
+      after: { agentId: p.agentId },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
+    return true
+  })
+  return { teamId: p.teamId, agentId: p.agentId, added }
+}
+
+const teamRemoveAgent: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ teamId: IdSchema, agentId: IdSchema }), raw)
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  if (!(await canReadTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  const [agentOwner] = await orm
+    .select({ ownerUserId: computers.ownerUserId })
+    .from(agents)
+    .innerJoin(computers, eq(computers.id, agents.computerId))
+    .where(eq(agents.id, p.agentId))
+    .limit(1)
+  if (!agentOwner) objectNotFound('agent', p.agentId)
+  if (Number(agentOwner.ownerUserId) !== actor.userId) {
+    if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
+    await assertHumanOrPrivileged(ctx)
+  }
+  const auditActor = await requireAuditActor(ctx)
+  const removed = await orm.transaction(async (tx) => {
+    const [team] = await tx.select().from(teams).where(eq(teams.id, p.teamId)).for('update')
+    if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
+    const current = numberArray(team.agentIds)
+    if (!current.includes(p.agentId)) return false
+    const next = current.filter((id) => id !== p.agentId)
+    await tx.update(teams).set({ agentIds: next, updatedAt: now() }).where(eq(teams.id, p.teamId))
+    await recordAudit(tx, {
+      action: 'team/removeAgent',
+      targetType: 'team',
+      targetId: p.teamId,
+      targetName: team.name,
+      actor: auditActor,
+      before: { agentId: p.agentId },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
+    return true
+  })
+  return { teamId: p.teamId, agentId: p.agentId, removed }
+}
+
+export function registerTeamRoutes(register: Register) {
+  for (const [method, handler] of Object.entries({
+    'team/create': teamCreate,
+    'team/list': teamList,
+    'team/get': teamGet,
+    'team/update': teamUpdate,
+    'team/delete': teamDelete,
+    'team/addMember': teamAddMember,
+    'team/removeMember': teamRemoveMember,
+    'team/addAgent': teamAddAgent,
+    'team/removeAgent': teamRemoveAgent,
+  }))
+    register(method, handler)
+}

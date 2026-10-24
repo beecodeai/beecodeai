@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   listAgents: vi.fn(),
   listRepos: vi.fn(),
-  listCollections: vi.fn(),
+  listTeams: vi.fn(),
   listUsers: vi.fn(),
   listMemories: vi.fn(),
   listTasks: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     agent: { list: mocks.listAgents },
     repo: { list: mocks.listRepos },
-    collection: { list: mocks.listCollections },
+    team: { list: mocks.listTeams },
     user: { list: mocks.listUsers },
     memory: { list: mocks.listMemories },
     task: { list: mocks.listTasks },
@@ -71,17 +71,17 @@ vi.mock('@/services/computer-store', () => ({
 import { Profile } from '@/pages/profile'
 import { TaskList } from '@/pages/tasks/list'
 import { useAgentStore } from '@/services/agent-store'
-import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { MINE_TEAM_ID, useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.listAgents.mockResolvedValue([])
   mocks.listRepos.mockResolvedValue([])
-  mocks.listCollections.mockResolvedValue([])
+  mocks.listTeams.mockResolvedValue({ items: [] })
   mocks.listUsers.mockResolvedValue([])
   mocks.listMemories.mockResolvedValue([])
   mocks.listTasks.mockResolvedValue([])
@@ -128,7 +128,7 @@ beforeEach(() => {
     error: null,
     errorDetail: null,
   })
-  useCollectionStore.setState({ collections: [], loading: false, error: null })
+  useTeamStore.setState({ teams: [], loading: false, error: null })
   useProviderStore.setState({ providers: [], loading: false, error: null })
   useUserStore.setState({ users: [], loading: false, error: null })
 })
@@ -157,7 +157,7 @@ describe('Home pages consume App-owned global data', () => {
 
     expect(mocks.listAgents).not.toHaveBeenCalled()
     expect(mocks.listRepos).not.toHaveBeenCalled()
-    expect(mocks.listCollections).not.toHaveBeenCalled()
+    expect(mocks.listTeams).not.toHaveBeenCalled()
     expect(mocks.listUsers).not.toHaveBeenCalled()
     expect(mocks.listMemories).not.toHaveBeenCalled()
   })
@@ -217,7 +217,7 @@ describe('Home pages consume App-owned global data', () => {
       '代码库',
       '凭证',
       '记忆',
-      '清单',
+      '团队',
       '用户',
       'Gitea',
       '用量统计',
@@ -268,7 +268,7 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listTasks).not.toHaveBeenCalled()
   })
 
-  // 回归 #43869 B1：closed 缓存必须在 activeCollectionId 变化时失效，
+  // 回归 #43869 B1：closed 缓存必须在 activeTeamId 变化时失效，
   // 覆盖 collection-store 自身切换（不经 handleSelectCollection）的路径。
   it('invalidates the closed-task cache when the active collection changes', () => {
     render(
@@ -280,7 +280,7 @@ describe('Home pages consume App-owned global data', () => {
       useTaskStore.setState({ closedPageIds: [1, 2], closedTotal: 2, closedLoaded: true })
     })
     act(() => {
-      useCollectionStore.getState().setActiveCollection(424242)
+      useTeamStore.getState().setActiveTeam(424242)
     })
 
     expect(useTaskStore.getState().closedPageIds).toEqual([])
@@ -529,11 +529,30 @@ describe('Home pages consume App-owned global data', () => {
       error: null,
     }
     // 首页已有可见任务；个人资源（项目/自己电脑上的 Agent）都未就绪
+    useTeamStore.setState({
+      teams: [
+        {
+          id: 1,
+          name: 'Team',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 0,
+          openTaskCount: 1,
+          canGovern: true,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      activeTeamId: 1,
+      loading: false,
+      error: null,
+    })
     useTaskStore.setState({
       taskById: {
         1: {
           id: 1,
           repoId: 1,
+          teamId: 1,
           title: 'Shared task',
           status: 'open',
           agentIds: [],
@@ -590,9 +609,9 @@ describe('Home pages consume App-owned global data', () => {
       loading: false,
       error: null,
     })
-    useCollectionStore.setState({
-      collections: [],
-      activeCollectionId: -2,
+    useTeamStore.setState({
+      teams: [],
+      activeTeamId: MINE_TEAM_ID,
       loading: false,
       error: null,
     })
