@@ -85,6 +85,7 @@ export interface SessionCompositionOptions {
   materialize: Parameters<typeof createSessionPrepare>[0]['materialize']
   rollback: Parameters<typeof createSessionPrepare>[0]['rollback']
   cleanupCredential?: Parameters<typeof createSessionPrepare>[0]['cleanupCredential']
+  pruneCredentials?: Parameters<typeof createSessionPrepare>[0]['pruneCredentials']
   credentialRoot: string
   createWorker?: typeof createRuntimeWorkerSession
   prepareWorkdir?: (
@@ -666,6 +667,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       materialize: options.materialize,
       rollback: options.rollback,
       cleanupCredential: options.cleanupCredential,
+      pruneCredentials: options.pruneCredentials,
       openRuntime: async (request, materialization, signal, runtimeSessionId) => {
         assertSessionCheckpointOwnership(options.db, {
           ...request,

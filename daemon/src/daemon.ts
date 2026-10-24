@@ -232,6 +232,7 @@ export class Daemon {
       rollback: (sessionId) => credentials.rollback(sessionId),
       cleanupCredential: (sessionId, credentialId) =>
         credentials.cleanupCredential(sessionId, credentialId),
+      pruneCredentials: (sessionId, declaredIds) => credentials.prune(sessionId, declaredIds),
       credentialRoot,
       onStatusChanged: () => statusReporter.changed(),
     }).manager

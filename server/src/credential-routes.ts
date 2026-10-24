@@ -29,6 +29,7 @@ import {
   computers,
   credentialFiles,
   credentials,
+  sessions,
   tasks,
   teams,
   users,
@@ -1070,6 +1071,27 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
         requestId: ctx.requestId,
       })
     })
+    const computers = [
+      ...new Set(
+        (
+          await orm
+            .select({ computerId: sessions.computerId })
+            .from(sessions)
+            .where(eq(sessions.taskId, Number(current.taskId)))
+        ).map((row) => Number(row.computerId)),
+      ),
+    ]
+    for (const computerId of computers) {
+      void ctx.deps.daemonClient
+        .credentialCleanup(computerId, Number(current.taskId), p.id, ctx.requestId)
+        .catch((error) => {
+          console.error('[credential/delete] daemon cleanup failed', {
+            computerId,
+            credentialId: p.id,
+            error: String(error),
+          })
+        })
+    }
     return { deleted: true }
   }
   await assertCanManage(orm, actor, current)
