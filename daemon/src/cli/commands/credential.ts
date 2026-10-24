@@ -174,8 +174,13 @@ export function registerCredentialCommands(program: Command, services: CliComman
           envFile?: string
           file?: string[]
         }) => {
-          const chosen = [opts.personal === true, opts.teamId !== undefined, opts.taskId !== undefined].filter(Boolean).length
-          if (chosen !== 1) throw invalidParams('必须显式指定 --personal / --team-id / --task-id 之一')
+          const chosen = [
+            opts.personal === true,
+            opts.teamId !== undefined,
+            opts.taskId !== undefined,
+          ].filter(Boolean).length
+          if (chosen !== 1)
+            throw invalidParams('必须显式指定 --personal / --team-id / --task-id 之一')
           const params: Record<string, unknown> = { name: opts.name }
           if (opts.personal) params.scope = 'personal'
           if (opts.teamId !== undefined) {
