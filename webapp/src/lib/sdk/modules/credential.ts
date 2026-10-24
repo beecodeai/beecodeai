@@ -9,7 +9,8 @@
  * - 写接口 files 只传 name/content/contentEncoding，不传 id/sizeBytes
  * - 编辑时用 upsertFiles（有 id 改、无 id 按规范化名 upsert）+ removeFiles（按 id）做增量
  * - 编辑时 envText：省略=不改、null=清空、非空=覆盖、''=报错
- * - 归属（personal/team/task）创建后不可改；自动带上只属于团队凭证
+ * - 归属创建时为 personal/team；之后可改为团队（个人→团队、团队→团队），不支持团队→个人；task 只读
+ * - 自动带上只属于团队凭证
  */
 
 import type { HttpClient } from '../http-transport.js'
@@ -123,6 +124,8 @@ export interface CreateCredentialParams {
 /** credential/update 是唯一编辑入口（合并原 save 的乐观锁与文件增量能力）。 */
 export interface UpdateCredentialParams {
   id: number
+  /** 改归属：目标团队必须可读；只支持个人→团队、团队→团队 */
+  teamId?: number
   name?: string
   description?: string
   instructions?: string

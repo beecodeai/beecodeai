@@ -20,6 +20,7 @@ import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
   canGovernRepo,
   canGovernTeam,
+  canReadTeam,
   canUseRepo,
   clearRepoVisibilityCache,
   isTaskOwnerCandidate,
@@ -212,7 +213,8 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  // 代码库是团队资源：团队成员即可创建，只有团队治理动作才要求负责人。
+  if (!(await canReadTeam(orm, actor, p.teamId))) teamPermissionDenied()
   const input = normalizeRepoInput(p)
   if (p.repoType === 'git') {
     if (!input.gitUrl || input.localPath)
@@ -391,9 +393,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  // B4：代码库写权限 = 团队 owner/超管；成员只读（凭证/记忆另走 canManage）。
-  if (!(await canGovernRepo(orm, actor, p.id)))
-    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   if (p.repoType !== undefined && p.repoType !== current.repoType)
     throw new RpcError('ImmutableField', '代码库类型不能修改')
   const currentTeamId = Number(current.teamId)
@@ -401,6 +400,9 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   const changesTeam = p.teamId !== undefined && p.teamId !== currentTeamId
   let oldTeamMembers = new Set<number>()
   if (changesTeam) {
+    // 迁移代码库是治理动作：当前团队负责人 + 目标团队负责人。
+    if (!(await canGovernRepo(orm, actor, p.id)))
+      throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
     await assertHumanOrPrivileged(ctx)
     if (!(await canGovernTeam(orm, actor, nextTeamId))) teamPermissionDenied()
     const [target] = await orm
@@ -410,6 +412,9 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (!target || target.isSystem) teamPermissionDenied()
     oldTeamMembers = await teamMemberUserIds(orm, currentTeamId)
+  } else if (!(await canUseRepo(orm, actor, p.id))) {
+    // 普通编辑（名称/描述/Git/本地路径/初始化）团队成员即可。
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   }
   const input = normalizeRepoInput(p)
   const targetType = String(current.repoType)

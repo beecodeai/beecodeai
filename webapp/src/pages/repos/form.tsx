@@ -5,7 +5,16 @@
  * 创建成功后会 replace 到新代码库的编辑页（同一组件），不跳列表；
  * 编辑保存后留在本页并重灌表单清除 dirty。
  */
-import { ChevronRight, FolderOpen, GitBranch, Loader2, Lock, Pin, Save, Trash2 } from 'lucide-react'
+import {
+  ArrowLeftRight,
+  FolderOpen,
+  GitBranch,
+  Loader2,
+  Lock,
+  Pin,
+  Save,
+  Trash2,
+} from 'lucide-react'
 import { type ElementType, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -70,6 +79,7 @@ export function RepoForm() {
   const [localPath, setLocalPath] = useState(() => repo?.localPath ?? '')
   const [computerId, setComputerId] = useState<number | null>(() => repo?.computerId ?? null)
   const [showComputerPicker, setShowComputerPicker] = useState(false)
+  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
   const [allowInitScript, setAllowInitScript] = useState(() => repo?.allowInitScript ?? false)
   const [initSource, setInitSource] = useState<'repo_file' | 'database'>(
     () => repo?.initSource ?? 'repo_file',
@@ -87,6 +97,10 @@ export function RepoForm() {
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
   const [ownerConflict, setOwnerConflict] = useState<OwnerConflict | null>(null)
   const [moveConfirmOpen, setMoveConfirmOpen] = useState(false)
+  const [movePickerOpen, setMovePickerOpen] = useState(false)
+  const [moveTargetId, setMoveTargetId] = useState<number | null>(null)
+  const [moveError, setMoveError] = useState('')
+  const [moving, setMoving] = useState(false)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'denied' | 'missing' | 'error'>(
@@ -153,12 +167,15 @@ export function RepoForm() {
     }
   }, [repo])
 
-  const targetTeamName = teams.find((team) => team.id === teamId)?.name ?? '目标团队'
+  const moveTargetName = teams.find((team) => team.id === moveTargetId)?.name ?? '目标团队'
   const normalizedName = name.trim()
   const nameDuplicate = repos.some(
     (item) => item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
   )
 
+  const canEdit = !isEdit || repo?.canManage === true
+  const canGovern = repo?.canGovern === true
+  const readOnly = isEdit && repo !== undefined && !canEdit
   const isLocalPath = repo?.repoType === 'local_path'
   const isGit = repo?.repoType === 'git'
   const canSave =
@@ -173,7 +190,6 @@ export function RepoForm() {
     repo === undefined
       ? false
       : name.trim() !== repo.name ||
-        teamId !== repo.teamId ||
         description !== (repo.description ?? '') ||
         (isLocalPath
           ? computerId !== repo.computerId || localPath !== (repo.localPath ?? '')
@@ -320,15 +336,10 @@ export function RepoForm() {
       setError('请输入 Git 仓库地址')
       return
     }
-    // 改归属是跨团队迁移：先确认影响，再提交
-    if (teamId !== repo.teamId) {
-      setMoveConfirmOpen(true)
-      return
-    }
-    void commitBasic(false)
+    void commitBasic()
   }
 
-  async function commitBasic(movingTeam: boolean) {
+  async function commitBasic() {
     if (!repo) return
     setSaving(true)
     setError('')
@@ -336,11 +347,9 @@ export function RepoForm() {
     const base = {
       name: name.trim(),
       description: description.trim() || null,
-      // 只有改过归属才提交 teamId；未改动时保持「只提交本卡字段」的保存边界
-      ...(movingTeam ? { teamId } : {}),
     }
     try {
-      const response = await updateRepo(
+      await updateRepo(
         repo.id,
         isLocalPath
           ? { ...base, computerId: computerId as number, localPath: localPath || null }
@@ -349,18 +358,7 @@ export function RepoForm() {
             : base,
       )
       syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
-      if (movingTeam) {
-        // 归属变化会同时影响源/目标团队的计数
-        void fetchTeams()
-        const parts = [`已迁移到「${targetTeamName}」，含 ${response.movedTaskCount} 个任务`]
-        if (response.activeSessionCount > 0)
-          parts.push(`${response.activeSessionCount} 个运行中对话`)
-        if (response.detachedAgentCount > 0)
-          parts.push(`${response.detachedAgentCount} 位成员的智能体不在新团队`)
-        toast.success(parts.join('；'))
-      } else {
-        toast.success('保存成功')
-      }
+      toast.success('保存成功')
     } catch (e) {
       const conflict = parseOwnerConflict(e)
       if (conflict) {
@@ -370,6 +368,47 @@ export function RepoForm() {
       setError(errorText(e))
     } finally {
       setSaving(false)
+    }
+  }
+
+  function openMovePicker() {
+    if (!repo) return
+    if (basicDirty || workspaceDirty) {
+      toast.info('先保存当前修改，再更换归属团队')
+      return
+    }
+    setMoveError('')
+    setMoveTargetId(null)
+    setMovePickerOpen(true)
+  }
+
+  async function commitMove() {
+    if (!repo || moveTargetId === null) return
+    setMoving(true)
+    setMoveError('')
+    try {
+      const response = await updateRepo(repo.id, { teamId: moveTargetId })
+      syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
+      void fetchTeams()
+      const parts = [
+        '已迁移到「' + moveTargetName + '」，含 ' + response.movedTaskCount + ' 个任务',
+      ]
+      if (response.activeSessionCount > 0) parts.push(response.activeSessionCount + ' 个运行中对话')
+      if (response.detachedAgentCount > 0)
+        parts.push(response.detachedAgentCount + ' 位成员的智能体不在新团队')
+      toast.success(parts.join('；'))
+      setMoveConfirmOpen(false)
+      setMoveTargetId(null)
+    } catch (e) {
+      const conflict = parseOwnerConflict(e)
+      if (conflict) {
+        setMoveConfirmOpen(false)
+        setOwnerConflict(conflict)
+        return
+      }
+      setMoveError(errorText(e))
+    } finally {
+      setMoving(false)
     }
   }
 
@@ -476,24 +515,18 @@ export function RepoForm() {
             </FormField>
 
             <FormField label="归属团队" required>
-              <select
-                value={teamId}
-                onChange={(event) => setTeamId(Number(event.target.value))}
-                className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-base text-foreground outline-none focus:border-primary"
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input bg-background px-3 text-left text-base text-foreground"
+                onClick={() => setTeamPickerOpen(true)}
+                disabled={teams.length === 0}
               >
-                {teams
-                  .filter((team) => team.canGovern)
-                  .map((team) => (
-                    <option key={team.id} value={team.id}>
-                      {team.name}
-                    </option>
-                  ))}
-              </select>
-              {isEdit && teamId !== repo?.teamId ? (
-                <p className="mt-2 text-[12px] text-amber-700">
-                  改归属会把该库全部任务（含已关闭）一起迁移；有开放任务负责人不在目标团队时会被拒绝。
-                </p>
-              ) : null}
+                <span className="truncate">
+                  {teams.find((team) => team.id === teamId)?.name ??
+                    (teams.length > 0 ? '选择团队' : '你还没有加入团队')}
+                </span>
+                <span className="text-muted-foreground">›</span>
+              </button>
             </FormField>
             <CardDivider />
 
@@ -756,13 +789,50 @@ export function RepoForm() {
         }
       />
 
-      {isGit && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
+      {isGit && !readOnly && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
 
       <div
         className="flex-1 overflow-auto bg-muted/30"
         style={{ paddingBottom: 'var(--safe-area-bottom)' }}
       >
-        {isGit && activeTab === 'workspace' ? (
+        {readOnly ? (
+          <>
+            <FormCard className="mt-4">
+              <InfoRow label="归属团队" value={repo.teamName ?? '—'} />
+              <CardDivider />
+              <InfoRow label="名称" value={repo.name} />
+              <CardDivider />
+              <InfoRow label="描述" value={repo.description || '—'} />
+              <CardDivider />
+              <InfoRow
+                label="类型"
+                value={isGit ? 'Git 仓库' : isLocalPath ? '本地路径' : '临时目录'}
+                valueIcon={isGit ? GitBranch : FolderOpen}
+              />
+              {isLocalPath ? (
+                <>
+                  <CardDivider />
+                  <InfoRow
+                    label="电脑"
+                    value={computerId ? getComputerLabel(computerId, computers) : '—'}
+                  />
+                  <CardDivider />
+                  <InfoRow label="本地路径" value={repo.localPath ?? '—'} />
+                </>
+              ) : (
+                <>
+                  <CardDivider />
+                  <InfoRow label="Git 仓库地址" value={repo.gitUrl ?? '—'} />
+                  <CardDivider />
+                  <InfoRow label="默认分支" value={repo.branch || 'main'} />
+                </>
+              )}
+            </FormCard>
+            <p className="px-4 pt-3 text-xs text-muted-foreground">
+              你不是该团队成员，只能查看这个代码库。
+            </p>
+          </>
+        ) : isGit && activeTab === 'workspace' ? (
           <FormCard className="mt-4">
             <FormField label="工作子目录">
               <div className="space-y-1">
@@ -818,21 +888,22 @@ export function RepoForm() {
         ) : (
           <>
             <FormCard className="mt-4">
-              <FormField label="归属团队" required>
-                <select
-                  value={teamId}
-                  onChange={(event) => setTeamId(Number(event.target.value))}
-                  className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-base text-foreground outline-none focus:border-primary"
-                >
-                  {teams
-                    .filter((team) => team.canGovern)
-                    .map((team) => (
-                      <option key={team.id} value={team.id}>
-                        {team.name}
-                      </option>
-                    ))}
-                </select>
-              </FormField>
+              <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
+                <span className="text-[15px] text-muted-foreground">归属团队</span>
+                <span className="ml-auto min-w-0 truncate text-[15px] text-foreground">
+                  {repo.teamName ?? '—'}
+                </span>
+                {canGovern && (
+                  <button
+                    type="button"
+                    onClick={openMovePicker}
+                    className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-primary"
+                  >
+                    <ArrowLeftRight size={14} />
+                    更换
+                  </button>
+                )}
+              </div>
               <CardDivider />
               <FormField label="名称" required>
                 <Input value={name} onChange={(event) => setName(event.target.value)} />
@@ -916,33 +987,24 @@ export function RepoForm() {
               />
             </FormCard>
 
-            <SectionLabel>关联</SectionLabel>
-            <FormCard>
-              <EntryRow
-                icon={Lock}
-                label="归属团队"
-                value={repo.teamName ?? '—'}
-                onClick={() => navigate(`/teams/${repo.teamId}`)}
-              />
-            </FormCard>
-            <p className="px-4 pt-2 text-xs text-muted-foreground">
-              凭证在「我的 → 凭证」管理，任务授权在任务详情操作。
-            </p>
-
-            <SectionLabel>危险操作</SectionLabel>
-            <div className="px-4 pb-6">
-              <Button
-                variant="outline"
-                size="lg"
-                className="w-full border-destructive/30 text-destructive"
-                onClick={() => void openDeleteSheet()}
-                disabled={deleting}
-              >
-                {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-                <Trash2 size={16} className="mr-1.5" />
-                删除代码库
-              </Button>
-            </div>
+            {canGovern && (
+              <>
+                <SectionLabel>危险操作</SectionLabel>
+                <div className="px-4 pb-6">
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="w-full border-destructive/30 text-destructive"
+                    onClick={() => void openDeleteSheet()}
+                    disabled={deleting}
+                  >
+                    {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+                    <Trash2 size={16} className="mr-1.5" />
+                    删除代码库
+                  </Button>
+                </div>
+              </>
+            )}
 
             <p className="px-4 pb-6 pt-2 text-center text-[11px] text-muted-foreground">
               ID {repo.id}
@@ -950,6 +1012,18 @@ export function RepoForm() {
           </>
         )}
       </div>
+
+      <PickerModal
+        visible={teamPickerOpen}
+        title="选择归属团队"
+        items={teams.map((team) => ({ id: team.id, label: team.name }) satisfies PickerItem)}
+        selectedId={teamId}
+        onSelect={(item) => {
+          if (typeof item.id === 'number') setTeamId(item.id)
+          setTeamPickerOpen(false)
+        }}
+        onClose={() => setTeamPickerOpen(false)}
+      />
 
       <PickerModal
         visible={isLocalPath && showComputerPicker}
@@ -964,31 +1038,46 @@ export function RepoForm() {
         onClose={() => setShowComputerPicker(false)}
       />
 
+      <PickerModal
+        visible={movePickerOpen}
+        title="更换归属团队"
+        items={teams
+          .filter((team) => team.id !== repo.teamId && team.canGovern)
+          .map((team) => ({ id: team.id, label: team.name }) satisfies PickerItem)}
+        emptyText="没有其他可管理的团队"
+        selectedId={moveTargetId}
+        onSelect={(item) => {
+          if (typeof item.id !== 'number') return
+          setMoveTargetId(item.id)
+          setMovePickerOpen(false)
+          setMoveError('')
+          setMoveConfirmOpen(true)
+        }}
+        onClose={() => setMovePickerOpen(false)}
+      />
+
       <Drawer open={moveConfirmOpen} onOpenChange={setMoveConfirmOpen}>
         <DrawerContent>
           <DrawerHeader className="text-left">
-            <DrawerTitle>更改归属团队</DrawerTitle>
+            <DrawerTitle>更换归属团队</DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
-              会把「{repo.name}」和它全部任务（含已关闭）迁移到「{targetTeamName}」。
+              会把「{repo.name}」和它全部任务（含已关闭）迁移到「{moveTargetName}」。
               目标团队需重新添加智能体；已分配智能体若其负责人不在目标团队将失去访问。
             </DrawerDescription>
           </DrawerHeader>
+          {moveError ? (
+            <div className="mx-4 mb-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+              {moveError}
+            </div>
+          ) : null}
           <DrawerFooter>
-            <Button
-              variant="primary"
-              size="lg"
-              disabled={saving}
-              onClick={() => {
-                setMoveConfirmOpen(false)
-                void commitBasic(true)
-              }}
-            >
-              {saving ? '迁移中…' : '确认迁移'}
+            <Button variant="primary" size="lg" disabled={moving} onClick={() => void commitMove()}>
+              {moving ? '更换中…' : '确认更换'}
             </Button>
             <Button
               variant="outline"
               size="lg"
-              disabled={saving}
+              disabled={moving}
               onClick={() => setMoveConfirmOpen(false)}
             >
               取消
@@ -1003,7 +1092,7 @@ export function RepoForm() {
       >
         <DrawerContent>
           <DrawerHeader className="text-left">
-            <DrawerTitle>无法更改归属团队</DrawerTitle>
+            <DrawerTitle>无法更换归属团队</DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
               以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。
             </DrawerDescription>
@@ -1176,31 +1265,6 @@ function SectionLabel({ children }: { children: ReactNode }) {
 
 function CardDivider() {
   return <div className="mx-4 h-px bg-border" />
-}
-
-function EntryRow({
-  icon: Icon,
-  label,
-  value,
-  onClick,
-}: {
-  icon: ElementType
-  label: string
-  value: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-muted/40"
-    >
-      <Icon size={18} className="shrink-0 text-muted-foreground" />
-      <span className="flex-1 text-[15px] text-foreground">{label}</span>
-      {value && <span className="min-w-0 truncate text-sm text-muted-foreground">{value}</span>}
-      <ChevronRight size={16} className="shrink-0 text-muted-foreground/50" />
-    </button>
-  )
 }
 
 function InfoRow({

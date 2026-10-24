@@ -422,7 +422,12 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const actor = await requireRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  if (p.userId === actor.userId) {
+    // 成员可以自己退出团队；移除他人仍要求负责人。
+    if (!(await canReadTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  } else {
+    if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  }
   await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(orm, async (tx, changes) => {

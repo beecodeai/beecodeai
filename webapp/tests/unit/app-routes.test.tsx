@@ -111,7 +111,6 @@ describe('central product route reachability', () => {
     ['/teams/create', 'Team form route'],
     ['/teams/2', 'Team detail route'],
     ['/teams/2/memories', 'Team memories route'],
-    ['/teams/2/edit', 'Team form route'],
     ['/teams/2/members', 'Team members route'],
     ['/diagnostics', 'Diagnostic log route'],
     ['/usage', 'Performance route'],

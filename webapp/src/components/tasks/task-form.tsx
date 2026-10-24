@@ -21,9 +21,9 @@ import {
 } from '@/components/tasks/recurring-settings.js'
 import { RepoButtonGroup } from '@/components/tasks/repo-button-group.js'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
+import { TeamButtonGroup } from '@/components/tasks/team-button-group.js'
 import { TitleField } from '@/components/tasks/title-field.js'
 import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
-import { TeamPicker } from '@/components/team-picker.js'
 import { Button } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
 import { sortReposByPinned } from '@/lib/repo-source.js'
@@ -75,7 +75,6 @@ export function TaskForm({
   const [teamId, setTeamId] = useState<number | null>(defaultTeamId ?? null)
   const [repoChoice, setRepoChoice] = useState<RepoChoice>(null)
   const [repoTouched, setRepoTouched] = useState(false)
-  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
   const [credentialIds, setCredentialIds] = useState<number[]>([])
@@ -201,20 +200,11 @@ export function TaskForm({
     }
   }
 
-  const teamName = teams.find((team) => team.id === teamId)?.name ?? '选择团队'
-
   return (
     <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
       <div className="flex-1 overflow-auto">
         <FormCard className="mt-4">
-          <button
-            type="button"
-            onClick={() => setTeamPickerOpen(true)}
-            className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/40"
-          >
-            <span className="shrink-0 text-[15px] text-[#344054]">团队</span>
-            <span className="ml-auto truncate text-[15px] text-[#344054]">{teamName}</span>
-          </button>
+          <TeamButtonGroup teams={teams} selectedId={teamId} onSelect={handleTeamChange} />
 
           <div className="h-px bg-border mx-4" />
 
@@ -327,17 +317,6 @@ export function TaskForm({
           {submitting ? '创建中...' : '创建任务'}
         </Button>
       </PageFooter>
-
-      <TeamPicker
-        visible={teamPickerOpen}
-        teams={teams}
-        selectedId={teamId}
-        onSelect={(id) => {
-          handleTeamChange(id)
-          setTeamPickerOpen(false)
-        }}
-        onClose={() => setTeamPickerOpen(false)}
-      />
 
       <PickerModal
         visible={credentialPickerOpen}

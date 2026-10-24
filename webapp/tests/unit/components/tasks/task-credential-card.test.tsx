@@ -5,9 +5,7 @@ import { TaskCredentialCard } from '@/components/tasks/task-credential-card.js'
 
 const mocks = vi.hoisted(() => ({
   getCredentials: vi.fn(),
-  authorizeCredential: vi.fn(),
   revokeCredential: vi.fn(),
-  usage: vi.fn(),
   deleteCredential: vi.fn(),
   refreshCredentials: vi.fn(),
 }))
@@ -16,10 +14,8 @@ vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
     task: {
       getCredentials: mocks.getCredentials,
-      authorizeCredential: mocks.authorizeCredential,
       revokeCredential: mocks.revokeCredential,
     },
-    credential: { usage: mocks.usage },
   }),
 }))
 vi.mock('@/services/credential-store.js', () => ({
@@ -89,7 +85,6 @@ const ITEMS = [
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.getCredentials.mockResolvedValue({ items: ITEMS })
-  mocks.usage.mockResolvedValue({ items: [] })
 })
 
 function renderCard(props: Partial<{ closed: boolean; canEdit: boolean }> = {}) {
@@ -114,15 +109,15 @@ describe('TaskCredentialCard', () => {
     expect(screen.getAllByText('删除')).toHaveLength(2)
   })
 
-  it('可编辑时显示「＋ 授权凭证」；关闭态与无权限态只读', async () => {
+  it('不再有授权入口；关闭态与无权限态只读', async () => {
     const view = renderCard()
     await screen.findByText('部署上传凭证')
-    expect(screen.getByText('＋ 授权凭证')).toBeInTheDocument()
+    expect(screen.queryByText('＋ 授权凭证')).toBeNull()
+    expect(screen.queryByText('最近使用')).toBeNull()
     view.unmount()
 
     const closed = renderCard({ closed: true })
     await screen.findByText('部署上传凭证')
-    expect(screen.queryByText('＋ 授权凭证')).toBeNull()
     expect(screen.queryAllByText('移除')).toHaveLength(0)
     expect(screen.getByText('任务已关闭，任务凭证只读。')).toBeInTheDocument()
     closed.unmount()
@@ -171,13 +166,14 @@ describe('TaskCredentialCard', () => {
     mocks.getCredentials.mockResolvedValue({ items: ITEMS })
     fireEvent.click(screen.getByText('重试'))
     await screen.findByText('部署上传凭证')
-    await waitFor(() => expect(screen.getByText('＋ 授权凭证')).toBeTruthy())
+    expect(screen.queryByText('＋ 授权凭证')).toBeNull()
   })
 
-  it('空态显示「暂无生效凭证」', async () => {
+  it('空态显示「暂无生效凭证」和对话引用提示', async () => {
     mocks.getCredentials.mockResolvedValue({ items: [] })
     renderCard()
     expect(await screen.findByText('暂无生效凭证')).toBeInTheDocument()
-    expect(screen.getByText('暂无使用记录')).toBeInTheDocument()
+    expect(screen.getByText('在对话中引用凭证即可授权')).toBeInTheDocument()
+    expect(screen.queryByText('暂无使用记录')).toBeNull()
   })
 })

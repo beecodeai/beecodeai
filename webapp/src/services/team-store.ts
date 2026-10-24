@@ -63,7 +63,7 @@ interface TeamActions {
 export const DEFAULT_TEAM_ID = -1
 export const DEFAULT_TEAM_NAME = '全部任务'
 export const MINE_TEAM_ID = -2
-export const MINE_TEAM_NAME = '我的'
+export const MINE_TEAM_NAME = '我的任务'
 
 export function isVirtualTeamId(id: number): boolean {
   return id === MINE_TEAM_ID || id === DEFAULT_TEAM_ID

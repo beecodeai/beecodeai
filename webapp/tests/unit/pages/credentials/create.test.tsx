@@ -127,8 +127,26 @@ describe('CredentialForm', () => {
     expect(params.id).toBe(1)
     expect(params.description).toBe('改后')
     expect(params.expectedUpdatedAt).toBe(100)
-    // 归属创建后不可改，编辑不再提交归属字段
+    // 未改归属时不提交 teamId
     expect(params.teamId).toBeUndefined()
+  })
+
+  it('更换归属：选择团队后保存提交 teamId；不再请求使用记录', async () => {
+    getMock.mockResolvedValue(detail())
+    updateMock.mockResolvedValue(detail({ teamId: 2, teamName: '团队二' }))
+
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByDisplayValue('旧描述')
+    expect(usageMock).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '更换归属' }))
+    const targets = await screen.findAllByRole('button', { name: '团队二' })
+    fireEvent.click(targets[targets.length - 1]!)
+    expect(screen.getByText(/保存后生效/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect((updateMock.mock.calls[0][0] as Record<string, unknown>).teamId).toBe(2)
   })
 
   it('自动授权是独立立即开关，不随定义卡保存提交', async () => {

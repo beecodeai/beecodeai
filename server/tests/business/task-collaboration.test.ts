@@ -947,6 +947,26 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(denied.body.code).toBe('RepoNotInTeam')
   })
 
+  it('成员可以退出团队，但不能移除其他成员', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-exit-self')
+    await shareRepoWithB(repoId)
+    const repo = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    const teamId = Number(repo.body.teamId)
+
+    const removeOther = await rpcAs(userB.token, 'team/removeMember', {
+      teamId,
+      userId: userA.id,
+    })
+    expect(removeOther.response.status).toBe(403)
+
+    const selfExit = await rpcAs(userB.token, 'team/removeMember', {
+      teamId,
+      userId: userB.id,
+    })
+    expect(selfExit.response.status).toBe(200)
+    expect(selfExit.body.removed).toBe(true)
+  })
+
   it('reopen 负责人仍可见时保留', async () => {
     const repoId = await createRepoAs(userA.token, 'auth04-ro-keep')
     await shareRepoWithB(repoId)

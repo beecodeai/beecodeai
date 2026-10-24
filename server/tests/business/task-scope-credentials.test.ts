@@ -487,6 +487,26 @@ describe('task-scoped credentials', () => {
     )
   })
 
+  it('team member can manage a team credential (not only creator/owner)', async () => {
+    await target.client.query(
+      'INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES (1,$1,\'member\',1,1) ON CONFLICT DO NOTHING',
+      [userB],
+    )
+    const created = await rpc(
+      'credential/create',
+      { name: 'member-managed', scope: 'team', teamId: 1 },
+      tokenA,
+    )
+    expect(created.response.status).toBe(200)
+    const updated = await rpc(
+      'credential/update',
+      { id: created.body.id, name: 'member-renamed' },
+      tokenB,
+    )
+    expect(updated.response.status).toBe(200)
+    expect(updated.body.name).toBe('member-renamed')
+  })
+
   it('purges a deleted credential and removes it from task declarations', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)

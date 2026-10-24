@@ -124,25 +124,21 @@ export function ReposList() {
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-background">
               <Code size={32} />
             </div>
-            <p className="text-sm">
-              {query.trim() ? '没有找到匹配的代码库' : '还没有代码库，点击右上角创建'}
-            </p>
+            <p className="text-sm">{query.trim() ? '没有找到匹配的代码库' : '还没有代码库'}</p>
+            {!query.trim() && (
+              <Button variant="primary" size="sm" onClick={() => navigate('/repos/create')}>
+                创建代码库
+              </Button>
+            )}
           </div>
         ) : (
           <div className="animate-page-enter">
             {groups.map((group) => (
               <section key={group.id}>
-                <div className="flex items-center justify-between bg-muted/40 px-4 py-1.5">
+                <div className="px-4 pb-1.5 pt-3">
                   <span className="text-[12px] font-medium text-muted-foreground">
-                    {group.name} · {group.items.length}
+                    {group.name}
                   </span>
-                  <button
-                    type="button"
-                    className="text-[12px] text-primary"
-                    onClick={() => navigate(`/repos/create?team=${group.id}`)}
-                  >
-                    添加
-                  </button>
                 </div>
                 {group.items.map((repo) => (
                   <button

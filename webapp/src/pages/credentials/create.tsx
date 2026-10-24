@@ -4,13 +4,13 @@
  * 归属只有个人 / 团队两种（任务临时从任务入口创建）：
  * - 创建：归属默认不选中，未选归属时创建按钮禁用；团队凭证默认 autoMaterialize=false。
  * - 详情：定义卡内的「保存」提交名称/描述/访问说明/环境变量/文件（credential/update，单事务）；
- *   自动授权是独立卡片、即时生效；使用记录只读；删除沿用 destructive outline 按钮，位于定义卡之外。
+ *   自动授权是独立卡片、即时生效；删除沿用 destructive outline 按钮，位于定义卡之外。
  * 秘密默认掩码：只有主动点「查看密钥」才调 credential/reveal；未查看且未修改的秘密字段保存时省略。
  * 有改动才可保存；未保存离开（返回 / 手势 / 路由）统一确认；删除独立确认。
  */
 import { ChevronDown, Key, Loader2, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { CredentialFilesEditor } from '@/components/credentials/credential-files-editor'
@@ -37,7 +37,6 @@ import { isSdkError } from '@/lib/sdk/errors'
 import type {
   CreateCredentialParams,
   CredentialDetail,
-  CredentialUsageItem,
   UpdateCredentialParams,
 } from '@/lib/sdk/modules/credential.js'
 import { useUnsavedChanges } from '@/navigation/unsaved-guard'
@@ -46,7 +45,6 @@ import { useCredentialStore } from '@/services/credential-store'
 import { useTeamStore } from '@/services/team-store'
 import { buildFilesPayload } from '@/utils/credential-files'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { formatDateTime } from '@/utils/time-format'
 import { useCredentialFiles } from './use-credential-files'
 
 const ENV_TEXT_MAX_BYTES = 100 * 1024
@@ -61,15 +59,13 @@ type Snapshot = {
   instructions: string
 }
 
-function usageLine(row: CredentialUsageItem): string {
-  return [row.agentName, row.computerName].filter(Boolean).join(' · ') || '—'
-}
-
 export function CredentialForm() {
   const { id: idParam } = useParams<{ id?: string }>()
   const id = parsePositiveIdParam(idParam)
   const isDetail = !!id
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedTeamId = Number(searchParams.get('team') ?? 0)
   const runtime = useOptionalAppRuntime()
   const isSuperAdmin = runtime?.user?.isSuperAdmin === true
   const teams = useTeamStore((state) => state.teams)
@@ -97,10 +93,6 @@ export function CredentialForm() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [purgeOpen, setPurgeOpen] = useState(false)
   const [pendingAuto, setPendingAuto] = useState(false)
-  const [usage, setUsage] = useState<CredentialUsageItem[]>([])
-  const [usageFailed, setUsageFailed] = useState(false)
-  const [usageLoading, setUsageLoading] = useState(false)
-  const [usageKey, setUsageKey] = useState(0)
   const {
     files,
     setFiles,
@@ -112,13 +104,23 @@ export function CredentialForm() {
   } = useCredentialFiles()
 
   useEffect(() => {
-    if (!isDetail) void fetchTeams()
-  }, [isDetail, fetchTeams])
+    if (teams.length === 0) void fetchTeams()
+  }, [teams.length, fetchTeams])
+
+  // 从团队详情「凭证」进入创建页时预选团队；只选中可读团队。
+  useEffect(() => {
+    if (isDetail || requestedTeamId <= 0) return
+    if (!teams.some((team) => team.id === requestedTeamId)) return
+    setOwnership('team')
+    setTeamId(requestedTeamId)
+  }, [isDetail, requestedTeamId, teams])
 
   /** get 只回元数据：加载并回到「未查看」掩码态。 */
   const applyDetail = useCallback(
     (data: CredentialDetail) => {
       setDetail(data)
+      setTeamId(data.teamId)
+      setOwnership(data.scope === 'team' ? 'team' : data.scope === 'personal' ? 'personal' : null)
       setName(data.name)
       setDescription(data.description || '')
       setInstructions(data.instructions || '')
@@ -139,6 +141,8 @@ export function CredentialForm() {
   /** 保存成功后元数据回填；已查看的秘密保留，并把 baseline 置为当前值。 */
   function applySaved(saved: CredentialDetail) {
     setDetail(saved)
+    setTeamId(saved.teamId)
+    setOwnership(saved.scope === 'team' ? 'team' : saved.scope === 'personal' ? 'personal' : null)
     setName(saved.name)
     setDescription(saved.description || '')
     setInstructions(saved.instructions || '')
@@ -182,30 +186,6 @@ export function CredentialForm() {
       .finally(() => setLoading(false))
   }, [isDetail, id, applyDetail])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: usageKey 是重试触发器
-  useEffect(() => {
-    if (!isDetail || !id) return
-    const client = getClient()
-    if (!client) return
-    let cancelled = false
-    setUsageLoading(true)
-    setUsageFailed(false)
-    void client.credential
-      .usage({ credentialId: id, limit: 20 })
-      .then((res) => {
-        if (!cancelled) setUsage(res.items)
-      })
-      .catch(() => {
-        if (!cancelled) setUsageFailed(true)
-      })
-      .finally(() => {
-        if (!cancelled) setUsageLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [isDetail, id, usageKey])
-
   /** 唯一明文入口：主动「查看密钥」时才调 reveal，同时取回 envText 与文件正文。 */
   async function revealSecrets() {
     const client = getClient()
@@ -245,7 +225,13 @@ export function CredentialForm() {
   }
 
   const backToList = () => navigate('/credentials', { replace: true })
-  const teamName = detail?.teamName ?? teams.find((team) => team.id === teamId)?.name ?? ''
+  const teamName = teams.find((team) => team.id === teamId)?.name ?? detail?.teamName ?? ''
+  const ownershipDirty =
+    isDetail &&
+    detail !== null &&
+    detail.scope !== 'task' &&
+    teamId !== null &&
+    teamId !== detail.teamId
 
   const editable = isDetail && detail?.canManage === true && !detail.frozen && !detail.deleted
   const frozen = detail?.frozen === true
@@ -265,7 +251,8 @@ export function CredentialForm() {
   const envDirty = envWritable && isDetail && envText !== envBaseline
   const filesWritable = !isDetail || (detail?.files.length ?? 0) === 0 || secretsRevealed
   const filesDirty = filesWritable && isDetail && filesKey !== filesBaseline
-  const dirty = isDetail && snapshot !== null && (metadataDirty || envDirty || filesDirty)
+  const dirty =
+    isDetail && snapshot !== null && (metadataDirty || envDirty || filesDirty || ownershipDirty)
 
   const { confirmOpen, confirmLeave, cancelLeave, requestLeave } = useUnsavedChanges(
     isDetail && dirty,
@@ -306,6 +293,7 @@ export function CredentialForm() {
           payload.upsertFiles = ops.upsertFiles
           payload.removeFiles = ops.removeFiles
         }
+        if (ownershipDirty) payload.teamId = teamId
         applySaved(await useCredentialStore.getState().updateCredential(payload))
         toast.success('已保存')
         return
@@ -437,13 +425,32 @@ export function CredentialForm() {
         <FormCard className="mt-4">
           {isDetail && detail && (
             <FormField label="归属">
-              <span className="text-[15px] text-foreground">
-                {detail.scope === 'task'
-                  ? '任务 · ' + (detail.taskTitle ?? '')
-                  : detail.scope === 'personal'
-                    ? '个人 · ' + (detail.ownerName ?? '我')
-                    : '团队 · ' + (detail.teamName ?? '')}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 truncate text-[15px] text-foreground">
+                  {detail.scope === 'task'
+                    ? '任务 · ' + (detail.taskTitle ?? '')
+                    : detail.scope === 'personal' && !ownershipDirty
+                      ? '个人 · ' + (detail.ownerName ?? '我')
+                      : '团队 · ' + (teamName || (detail.teamName ?? ''))}
+                </span>
+                {detail.scope !== 'task' &&
+                  editable &&
+                  teams.some((team) => team.id !== detail.teamId) && (
+                    <button
+                      type="button"
+                      className="ml-auto shrink-0 text-[13px] font-medium text-primary disabled:opacity-50"
+                      disabled={saving}
+                      onClick={() => setTeamPickerOpen(true)}
+                    >
+                      更换归属
+                    </button>
+                  )}
+              </div>
+              {ownershipDirty && (
+                <p className="mt-2 text-[12px] text-amber-700">
+                  保存后生效；原归属方（含你自己）可能失去管理权，已授权该凭证的任务保留授权。
+                </p>
+              )}
             </FormField>
           )}
           {!isDetail && (
@@ -586,7 +593,11 @@ export function CredentialForm() {
                 </p>
               </div>
             ) : (
-              <CredentialFilesEditor files={files} onChange={setFiles} readOnly={!editable} />
+              <CredentialFilesEditor
+                files={files}
+                onChange={setFiles}
+                readOnly={isDetail ? !editable : false}
+              />
             )}
           </FormField>
 
@@ -643,55 +654,6 @@ export function CredentialForm() {
           </FormCard>
         )}
 
-        {/* 使用记录：只读，在保存区之外 */}
-        {isDetail && (
-          <FormCard className="mt-5">
-            <div className="px-4 py-3.5">
-              <div className="text-[13px] text-muted-foreground">使用记录</div>
-              {usageLoading ? (
-                <div className="mt-2 text-[15px] text-muted-foreground">加载中…</div>
-              ) : usageFailed ? (
-                <div className="mt-2 flex items-center gap-2">
-                  <span className="text-[15px] text-destructive">使用记录加载失败</span>
-                  <button
-                    type="button"
-                    onClick={() => setUsageKey((value) => value + 1)}
-                    className="text-[14px] font-medium text-primary"
-                  >
-                    重试
-                  </button>
-                </div>
-              ) : usage.length === 0 ? (
-                <div className="mt-2 text-[15px] text-muted-foreground">暂无使用记录</div>
-              ) : (
-                <div className="mt-1 divide-y divide-border">
-                  {usage.map((row) => (
-                    <div key={row.id} className="flex items-center gap-2 py-2 text-[14px]">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-scroll text-[#101828]">
-                          {row.taskTitle ?? '任务 #' + String(row.taskId ?? '')}
-                        </div>
-                        <div className="truncate text-[12px] text-muted-foreground">
-                          {usageLine(row)} · {formatDateTime(row.createdAt)}
-                        </div>
-                      </div>
-                      <span
-                        className={
-                          row.outcome === 'success'
-                            ? 'shrink-0 text-[12px] text-emerald-600'
-                            : 'shrink-0 text-[12px] text-destructive'
-                        }
-                      >
-                        {row.outcome === 'success' ? '成功' : '失败'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </FormCard>
-        )}
-
         {/* 危险区：定义卡之外，沿用 destructive outline 按钮 */}
         {isDetail && detail?.canDelete === true && !deleted && (
           <div className="mt-5 px-4">
@@ -733,11 +695,14 @@ export function CredentialForm() {
 
       <PickerModal
         visible={teamPickerOpen}
-        title="选择团队"
+        title={isDetail ? '更换归属团队' : '选择团队'}
         items={teams.map<PickerItem>((team) => ({ id: team.id, label: team.name }))}
         selectedId={teamId}
         onSelect={(item) => {
-          if (typeof item.id === 'number') setTeamId(item.id)
+          if (typeof item.id === 'number') {
+            setTeamId(item.id)
+            if (!isDetail) setOwnership('team')
+          }
           setTeamPickerOpen(false)
         }}
         onClose={() => setTeamPickerOpen(false)}

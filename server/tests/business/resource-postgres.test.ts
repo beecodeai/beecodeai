@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { registerAgentRoutes } from '../../src/agent-routes.js'
 import { registerComputerRoutes } from '../../src/computer-routes.js'
@@ -114,6 +115,29 @@ describe('resource routes on PostgreSQL', () => {
       providerId: provider.id,
       runtimeType: 'claude',
     })
+  })
+})
+
+it('credential/update moves personal→team and team→team, never team→personal', async () => {
+  await database.orm.execute(
+    sql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'credential-move@test','Credential Move','active','x',false,1,1) ON CONFLICT DO NOTHING`,
+  )
+  const team = await rpc('team/create', { name: 'Credential move team A' })
+  const team2 = await rpc('team/create', { name: 'Credential move team B' })
+  const personal = await rpc('credential/create', {
+    name: 'Credential move personal',
+    scope: 'personal',
+  })
+
+  const movedToTeam = await rpc('credential/update', { id: personal.id, teamId: team.id })
+  expect(movedToTeam.teamId).toBe(team.id)
+  expect(movedToTeam.ownerUserId).toBeNull()
+
+  const movedToTeam2 = await rpc('credential/update', { id: personal.id, teamId: team2.id })
+  expect(movedToTeam2.teamId).toBe(team2.id)
+
+  await expect(rpc('credential/update', { id: personal.id, teamId: null })).rejects.toMatchObject({
+    code: 'InvalidParams',
   })
 })
 

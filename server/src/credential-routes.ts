@@ -36,12 +36,7 @@ import {
 } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import type { RepoReadActor } from './repo-visibility.js'
-import {
-  canGovernTeam,
-  canReadTeam,
-  resolveRepoReadActor,
-  visibleTeamIds,
-} from './repo-visibility.js'
+import { canReadTeam, resolveRepoReadActor, visibleTeamIds } from './repo-visibility.js'
 import {
   assertHumanOrPrivileged,
   assertHumanOrPrivilegedOrDeclared,
@@ -404,10 +399,8 @@ async function canManageCredential(
   if (scopeOf(credential) === 'task') return false
   if (actor.isSuperAdmin) return true
   if (scopeOf(credential) === 'personal') return Number(credential.ownerUserId) === actor.userId
-  const teamId = Number(credential.teamId)
-  if (!(await canReadTeam(orm, actor, teamId))) return false
-  if (Number(credential.createdByUserId) === actor.userId) return true
-  return canGovernTeam(orm, actor, teamId)
+  // 团队凭证是团队资源：团队成员即可管理（与旧版库成员 canUseRepo 一致）。
+  return canReadTeam(orm, actor, Number(credential.teamId))
 }
 
 async function assertCanManage(
@@ -896,6 +889,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     z.object({
       id: IdSchema,
       ...credentialWriteSchema,
+      teamId: IdSchema.optional(),
       autoMaterialize: z.boolean().optional(),
       expectedUpdatedAt: z.number().int().nonnegative().optional(),
     }),
@@ -912,6 +906,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     p.files === undefined &&
     p.upsertFiles === undefined &&
     p.removeFiles === undefined &&
+    p.teamId === undefined &&
     p.autoMaterialize === undefined
   )
     throw new RpcError('InvalidParams', '请求内容为空')
@@ -926,6 +921,14 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   await assertNotFrozen(orm, actor, current)
   if (p.autoMaterialize !== undefined && scopeOf(current) !== 'team')
     throw new RpcError('InvalidParams', '只有团队凭证可以切换自动带上')
+  const currentTeamId =
+    current.teamId === null || current.teamId === undefined ? null : Number(current.teamId)
+  const changesTeam = p.teamId !== undefined && p.teamId !== currentTeamId
+  if (changesTeam) {
+    // 归属只允许个人 → 团队、团队 → 团队；与旧版一致，不支持团队 → 个人。
+    if (!(await canReadTeam(orm, actor, p.teamId!)))
+      throw new RpcError('PermissionDenied', '你没有目标团队的权限')
+  }
   const sealedEnvText =
     nextEnvPlain !== undefined &&
     box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), nextEnvPlain)
@@ -949,7 +952,11 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
           ...(p.description !== undefined ? { description: p.description } : {}),
           ...(p.instructions !== undefined ? { instructions: p.instructions } : {}),
           ...(sealedEnvText === undefined ? {} : { envText: sealedEnvText }),
-          ...(p.autoMaterialize === undefined ? {} : { autoMaterialize: p.autoMaterialize }),
+          ...(changesTeam
+            ? { teamId: p.teamId, ownerUserId: null, autoMaterialize: false }
+            : p.autoMaterialize === undefined
+              ? {}
+              : { autoMaterialize: p.autoMaterialize }),
           updatedAt: time,
         })
         .where(condition)
@@ -970,13 +977,22 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
       }
       if (sealedEnvText !== undefined) after.envTextChanged = true
       if (filesChanged) after.filesChanged = true
-      putChanged(
-        before,
-        after,
-        'autoMaterialize',
-        current.autoMaterialize === true,
-        p.autoMaterialize,
-      )
+      if (changesTeam) {
+        before.teamId = currentTeamId
+        after.teamId = p.teamId ?? null
+        if (current.autoMaterialize === true) {
+          before.autoMaterialize = true
+          after.autoMaterialize = false
+        }
+      } else {
+        putChanged(
+          before,
+          after,
+          'autoMaterialize',
+          current.autoMaterialize === true,
+          p.autoMaterialize,
+        )
+      }
       if (Object.keys(before).length === 0 && Object.keys(after).length === 0) return
       await recordAudit(tx, {
         action: 'credential/update',

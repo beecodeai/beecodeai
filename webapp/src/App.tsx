@@ -82,7 +82,6 @@ export function ProductRoutes() {
         <Route path="/teams" element={<TeamsList />} />
         <Route path="/teams/create" element={<TeamForm />} />
         <Route path="/teams/:id" element={<TeamDetail />} />
-        <Route path="/teams/:id/edit" element={<TeamForm />} />
         <Route path="/teams/:id/members" element={<TeamMembers />} />
         <Route path="/teams/:teamId/memories" element={<TeamMemories />} />
         <Route path="/usage" element={<Navigate to="/performance" replace />} />

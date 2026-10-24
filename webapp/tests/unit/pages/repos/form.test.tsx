@@ -33,7 +33,7 @@ vi.mock('@/services/agent-client', () => ({
   }),
 }))
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
 function gitRepo(overrides: Record<string, unknown> = {}) {
   return {
@@ -354,13 +354,15 @@ describe('RepoForm 改归属团队', () => {
 
     renderForm('/repos/1', '/repos/:id')
     await screen.findByDisplayValue('旧描述')
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2' } })
-    fireEvent.click(save())
+    fireEvent.click(screen.getByRole('button', { name: '更换' }))
+    expect(screen.getByText('更换归属团队')).toBeInTheDocument()
+    const target = await screen.findAllByRole('button', { name: '目标团队' })
+    fireEvent.click(target[target.length - 1]!)
 
-    expect(screen.getByText('更改归属团队')).toBeInTheDocument()
+    expect(screen.getAllByText('更换归属团队').length).toBeGreaterThan(0)
     expect(updateMock).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: '确认迁移' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认更换' }))
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
     expect((updateMock.mock.calls[0][0] as Record<string, unknown>).teamId).toBe(2)
     await waitFor(() =>
@@ -381,14 +383,32 @@ describe('RepoForm 改归属团队', () => {
 
     renderForm('/repos/1', '/repos/:id')
     await screen.findByDisplayValue('旧描述')
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2' } })
-    fireEvent.click(save())
-    fireEvent.click(screen.getByRole('button', { name: '确认迁移' }))
+    fireEvent.click(screen.getByRole('button', { name: '更换' }))
+    expect(screen.getByText('更换归属团队')).toBeInTheDocument()
+    const target = await screen.findAllByRole('button', { name: '目标团队' })
+    fireEvent.click(target[target.length - 1]!)
+    fireEvent.click(screen.getByRole('button', { name: '确认更换' }))
 
-    expect(await screen.findByText('无法更改归属团队')).toBeInTheDocument()
+    expect(await screen.findByText('无法更换归属团队')).toBeInTheDocument()
     expect(screen.getByText('迁移前任务')).toBeInTheDocument()
     expect(screen.getByText('外部负责人')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '去团队成员页' })).toBeInTheDocument()
+  })
+
+  it('团队成员可编辑普通字段，但没有更换归属和删除', async () => {
+    getMock.mockResolvedValue(gitRepo({ canGovern: false }))
+    updateMock.mockResolvedValue(gitRepo({ description: '成员改' }))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    expect(screen.queryByRole('button', { name: '更换' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '删除代码库' })).toBeNull()
+
+    fireEvent.change(desc(), { target: { value: '成员改' } })
+    await waitFor(() => expect(save()).toBeEnabled())
+    fireEvent.click(save())
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect((updateMock.mock.calls[0][0] as Record<string, unknown>).teamId).toBeUndefined()
   })
 
   it('未改归属时保存不提交 teamId', async () => {

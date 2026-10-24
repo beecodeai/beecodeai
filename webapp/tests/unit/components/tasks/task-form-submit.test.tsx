@@ -79,14 +79,28 @@ describe('TaskForm repo choice', () => {
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
       target: { value: '换团队' },
     })
-    fireEvent.click(screen.getByText('团队一').closest('button')!)
-    fireEvent.click(screen.getByRole('button', { name: '切到团队二' }))
+    fireEvent.click(screen.getByRole('button', { name: '团队二' }))
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '库二' })).toHaveClass('bg-foreground'),
     )
     fireEvent.click(screen.getByRole('button', { name: '创建任务' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ teamId: 2, repoId: 2 })
+  })
+
+  it('team chips expand/collapse when there are more than four teams', async () => {
+    const manyTeams = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      name: '团队' + String(index + 1),
+    })) as unknown as TeamConfig[]
+    render(<TaskForm repos={repos} teams={manyTeams} agents={[]} onSubmit={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: '展开全部 6' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '团队5' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '展开全部 6' }))
+    expect(screen.getByRole('button', { name: '团队5' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(screen.queryByRole('button', { name: '团队5' })).toBeNull()
   })
 
   it('selects the first repo when repos arrive after the form', async () => {

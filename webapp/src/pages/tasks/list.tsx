@@ -51,7 +51,7 @@ import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
 import { useTaskStore } from '@/services/task-store'
-import { DEFAULT_TEAM_ID, MINE_TEAM_ID, useTeamStore } from '@/services/team-store'
+import { DEFAULT_TEAM_ID, MINE_TEAM_ID, MINE_TEAM_NAME, useTeamStore } from '@/services/team-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
 
@@ -228,7 +228,7 @@ export function TaskList() {
   const showInitialLoading = taskLoading && !hasLoadedTasks
   const activeTeamName =
     activeTeamId === MINE_TEAM_ID
-      ? '我的'
+      ? MINE_TEAM_NAME
       : activeTeamId === DEFAULT_TEAM_ID
         ? '全部任务'
         : (activeTeam?.name ?? '全部任务')
@@ -322,7 +322,7 @@ ${errorDetail || '无详细信息'}`
                 <DrawerDescription className="sr-only">选择一个团队查看对应任务</DrawerDescription>
                 <div className="min-h-0 flex-1 overflow-auto">
                   {[
-                    { id: MINE_TEAM_ID, name: '我的' },
+                    { id: MINE_TEAM_ID, name: MINE_TEAM_NAME },
                     { id: DEFAULT_TEAM_ID, name: '全部任务' },
                     ...teams,
                   ].map((team) => {

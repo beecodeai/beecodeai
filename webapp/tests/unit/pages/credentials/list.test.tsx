@@ -12,7 +12,10 @@ import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 const mocks = vi.hoisted(() => {
   const list = vi.fn()
   const remove = vi.fn()
-  const client = { credential: { list, delete: remove } }
+  const client = {
+    credential: { list, delete: remove },
+    team: { list: vi.fn().mockResolvedValue([]) },
+  }
   return { list, remove, client, user: { id: 1, isSuperAdmin: false } }
 })
 
@@ -67,7 +70,7 @@ describe('CredentialsList', () => {
     useCredentialStore.getState().reset()
   })
 
-  it('默认个人 tab：只列本人个人凭证，副标题显示任务数', async () => {
+  it('默认分组：我的个人 / 临时凭证 / 团队同页，别人的个人凭证不显示', async () => {
     mocks.list.mockResolvedValue([
       cred({ id: 1, name: '个人A', taskCount: 3 }),
       cred({ id: 2, name: '别人的', ownerUserId: 2 }),
@@ -75,12 +78,14 @@ describe('CredentialsList', () => {
     ])
     renderPage()
     expect(await screen.findByText('个人A')).toBeInTheDocument()
-    expect(screen.getByText('3 个任务在用')).toBeInTheDocument()
+    expect(screen.getByText('我的（个人）')).toBeInTheDocument()
+    expect(screen.getByText('beecodeai')).toBeInTheDocument()
+    expect(screen.getByText('团队B')).toBeInTheDocument()
     expect(screen.queryByText('别人的')).toBeNull()
-    expect(screen.queryByText('团队B')).toBeNull()
+    expect(screen.queryByText('3 个任务在用')).toBeNull()
   })
 
-  it('团队 tab：团队名 + N 个任务在用 + 自动标签 + 已冻结 badge，搜索在当前 tab 内过滤', async () => {
+  it('团队分组按团队名展示；不显示任务数/自动标签，保留冻结 badge；搜索跨组过滤', async () => {
     mocks.list.mockResolvedValue([
       cred({ id: 1, name: '个人A' }),
       cred({
@@ -102,22 +107,19 @@ describe('CredentialsList', () => {
       }),
     ])
     renderPage()
-    await screen.findByText('个人A')
-    fireEvent.click(screen.getByRole('button', { name: '团队' }))
-
     expect(await screen.findByText('团队B')).toBeInTheDocument()
-    expect(screen.getByText('beecodeai · 2 个任务在用 · 建任务时自动带上')).toBeInTheDocument()
-    expect(screen.getByText('自动')).toBeInTheDocument()
+    expect(screen.getByText('beecodeai')).toBeInTheDocument()
     expect(screen.getByText('冻结C')).toBeInTheDocument()
     expect(screen.getByText('已冻结')).toBeInTheDocument()
-    expect(screen.queryByText('个人A')).toBeNull()
+    expect(screen.queryByText('自动')).toBeNull()
+    expect(screen.queryByText('2 个任务在用')).toBeNull()
 
     fireEvent.change(screen.getByPlaceholderText('搜索凭证'), { target: { value: '冻结' } })
     expect(screen.queryByText('团队B')).toBeNull()
     expect(screen.getByText('冻结C')).toBeInTheDocument()
   })
 
-  it('超管：不分 tab，按个人 / 团队 / 任务临时三段展示（含已删除）', async () => {
+  it('超管：个人 / 团队名 / 临时凭证三组展示（含已删除）', async () => {
     mocks.user = { id: 1, isSuperAdmin: true }
     mocks.list.mockResolvedValue([
       cred({ id: 1, name: '个人A', deleted: true }),
@@ -126,8 +128,8 @@ describe('CredentialsList', () => {
     ])
     renderPage()
     expect(await screen.findByText('个人')).toBeInTheDocument()
-    expect(screen.getByText('团队')).toBeInTheDocument()
-    expect(screen.getByText('任务临时')).toBeInTheDocument()
+    expect(screen.getByText('beecodeai')).toBeInTheDocument()
+    expect(screen.getByText('临时凭证')).toBeInTheDocument()
     expect(screen.getByText('个人A')).toBeInTheDocument()
     expect(screen.getByText('已删除')).toBeInTheDocument()
     expect(screen.getByText('修复')).toBeInTheDocument()

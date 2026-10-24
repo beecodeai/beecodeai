@@ -299,6 +299,22 @@ describe('repo canGovern projection', () => {
     expect(bDetail.body.canGovern).toBe(false)
     expect((await rpc('repo/get', { id: 2 }, B.token)).response.status).toBe(403)
 
+    // 成员可以编辑/创建团队代码库；改归属仍是负责人治理动作。
+    const bUpdate = await rpc('repo/update', { id: 1, description: 'member edit' }, B.token)
+    expect(bUpdate.response.status).toBe(200)
+    const bCreate = await rpc(
+      'repo/create',
+      {
+        teamId: 1,
+        name: 'member-created',
+        repoType: 'git',
+        gitUrl: 'https://example.test/member-created.git',
+      },
+      B.token,
+    )
+    expect(bCreate.response.status).toBe(200)
+    expect((await rpc('repo/update', { id: 1, teamId: 100 }, B.token)).response.status).toBe(403)
+
     // 陌生人 C 不可读
     expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(403)
 
