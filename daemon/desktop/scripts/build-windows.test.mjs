@@ -3,10 +3,104 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { inflateSync } from 'node:zlib'
 
 import { readVpkVersion, packVersionFromBuildId } from './velopack-version.mjs'
+import { deploymentDisplayName } from './display-name.mjs'
 
 const script = await readFile(new URL('./build-windows.mjs', import.meta.url), 'utf8')
+
+/** 解码 8-bit RGBA PNG；仅用于检查图标的 alpha 角点。 */
+function decodePngRgba(png) {
+  assert.equal(png.subarray(1, 4).toString(), 'PNG')
+  let offset = 8
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  let interlace = 0
+  const idat = []
+  while (offset < png.length) {
+    const length = png.readUInt32BE(offset)
+    const type = png.subarray(offset + 4, offset + 8).toString()
+    const data = png.subarray(offset + 8, offset + 8 + length)
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0)
+      height = data.readUInt32BE(4)
+      bitDepth = data[8]
+      colorType = data[9]
+      interlace = data[12]
+    } else if (type === 'IDAT') {
+      idat.push(data)
+    } else if (type === 'IEND') {
+      break
+    }
+    offset += length + 12
+  }
+  assert.equal(bitDepth, 8)
+  assert.equal(colorType, 6)
+  assert.equal(interlace, 0)
+  const raw = inflateSync(Buffer.concat(idat))
+  const bpp = 4
+  const stride = width * 4
+  const pixels = Buffer.alloc(height * stride)
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)]
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1))
+    const prior = y > 0 ? pixels.subarray((y - 1) * stride, y * stride) : null
+    const dst = pixels.subarray(y * stride, (y + 1) * stride)
+    for (let x = 0; x < stride; x += 1) {
+      const left = x >= bpp ? dst[x - bpp] : 0
+      const up = prior ? prior[x] : 0
+      const upLeft = prior && x >= bpp ? prior[x - bpp] : 0
+      let value = row[x]
+      if (filter === 1) value += left
+      else if (filter === 2) value += up
+      else if (filter === 3) value += Math.floor((left + up) / 2)
+      else if (filter === 4) {
+        const p = left + up - upLeft
+        const pa = Math.abs(p - left)
+        const pb = Math.abs(p - up)
+        const pc = Math.abs(p - upLeft)
+        value += pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft
+      } else assert.equal(filter, 0)
+      dst[x] = value & 0xff
+    }
+  }
+  return { width, height, pixels }
+}
+
+function pngAlphaAt(png, x, y) {
+  return png.pixels[(y * png.width + x) * 4 + 3]
+}
+
+function icoFrame(ico, size) {
+  const count = ico.readUInt16LE(4)
+  for (let i = 0; i < count; i += 1) {
+    const offset = 6 + i * 16
+    const width = ico[offset] === 0 ? 256 : ico[offset]
+    if (width !== size) continue
+    const bytes = ico.readUInt32LE(offset + 8)
+    const start = ico.readUInt32LE(offset + 12)
+    const data = ico.subarray(start, start + bytes)
+    if (data[0] === 0x89 && data.subarray(1, 4).toString() === 'PNG') {
+      return { kind: 'png', data }
+    }
+    assert.equal(data.readUInt32LE(0), 40)
+    const frameWidth = data.readInt32LE(4)
+    const frameHeight = Math.abs(data.readInt32LE(8)) / 2
+    assert.equal(frameWidth, size)
+    assert.equal(frameHeight, size)
+    return { kind: 'bmp', data, width: frameWidth, height: frameHeight }
+  }
+  throw new Error('missing icon frame ' + size)
+}
+
+function icoAlphaAt(frame, x, y) {
+  if (frame.kind === 'png') return pngAlphaAt(decodePngRgba(frame.data), x, y)
+  const row = frame.height - 1 - y
+  return frame.data[40 + (row * frame.width + x) * 4 + 3]
+}
 
 describe('Velopack vpk version', () => {
   test('follows the exact velopack dependency pin in Cargo.toml instead of a duplicate constant', async () => {
@@ -25,6 +119,59 @@ describe('Velopack vpk version', () => {
     } finally {
       await rm(file, { force: true })
     }
+  })
+})
+
+describe('desktop display name', () => {
+  test('matches the Web/mobile product name rule', () => {
+    assert.equal(deploymentDisplayName(null), '艺爪编程')
+    assert.equal(deploymentDisplayName('prod'), '艺爪编程')
+    assert.equal(deploymentDisplayName('dev'), '艺爪编程开发版')
+    assert.equal(deploymentDisplayName('v6'), '艺爪编程V6')
+    assert.equal(deploymentDisplayName('t4llm'), '艺爪编程T4LLM')
+  })
+})
+
+describe('Windows desktop icon assets', () => {
+  test('icon.ico contains all DPI frames', async () => {
+    const ico = await readFile(new URL('../src-tauri/icons/icon.ico', import.meta.url))
+    assert.equal(ico.readUInt16LE(0), 0)
+    assert.equal(ico.readUInt16LE(2), 1)
+    const count = ico.readUInt16LE(4)
+    const sizes = []
+    for (let i = 0; i < count; i += 1) {
+      const offset = 6 + i * 16
+      const width = ico[offset] === 0 ? 256 : ico[offset]
+      const height = ico[offset + 1] === 0 ? 256 : ico[offset + 1]
+      assert.equal(width, height)
+      sizes.push(width)
+    }
+    assert.deepEqual(sizes, [16, 20, 24, 32, 40, 48, 64, 128, 256])
+  })
+
+  test('icon.ico has 2px@48 rounded corners', async () => {
+    const ico = await readFile(new URL('../src-tauri/icons/icon.ico', import.meta.url))
+    // 2px@48 在 16px 只有 0.67px，抗锯齿后角点不是全透明；256px 的 10.67px 圆角则应完全透明。
+    const small = icoFrame(ico, 16)
+    assert.ok(icoAlphaAt(small, 0, 0) < 255, '16px corner must be antialiased')
+    assert.equal(icoAlphaAt(small, 8, 8), 255)
+    const large = icoFrame(ico, 256)
+    assert.ok(icoAlphaAt(large, 0, 0) <= 8, '256px corner must be transparent')
+    assert.equal(icoAlphaAt(large, 128, 128), 255)
+  })
+
+  test('icon.png is a 512 RGBA rounded png', async () => {
+    const png = await readFile(new URL('../src-tauri/icons/icon.png', import.meta.url))
+    assert.equal(png.subarray(1, 4).toString(), 'PNG')
+    assert.equal(png.readUInt32BE(16), 512)
+    assert.equal(png.readUInt32BE(20), 512)
+    // Tauri generate_context 要求 RGBA；四角透明，中心不透明。
+    assert.equal(png[25], 6)
+    const decoded = decodePngRgba(png)
+    for (const [x, y] of [[0, 0], [511, 0], [0, 511], [511, 511]]) {
+      assert.ok(pngAlphaAt(decoded, x, y) <= 8, 'corner must be transparent')
+    }
+    assert.equal(pngAlphaAt(decoded, 256, 256), 255)
   })
 })
 
@@ -119,7 +266,10 @@ describe('Windows desktop build (Velopack)', () => {
   })
 
   test('bakes the deployment into the Tauri identity and build env', () => {
-    assert.ok(script.includes("productName: 'BeeCodeAI ' + deployment"))
+    assert.ok(script.includes('productName: displayName'))
+    assert.ok(script.includes("'--packTitle',"))
+    assert.ok(script.includes('displayName,'))
+    assert.ok(script.includes('packTitle: displayName'))
     assert.ok(script.includes("identifier: 'com.beecodeai.desktop.' + deployment"))
     assert.ok(script.includes('BEECODEAI_DEPLOYMENT: deployment'))
     assert.ok(script.includes('process.env.BEECODEAI_DEPLOYMENT = deployment'))
