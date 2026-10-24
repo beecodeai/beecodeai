@@ -6,7 +6,7 @@
 
 | 用户 | 当前方式 |
 |---|---|
-| 免费开源用户 | **正式安装待发布**：公共镜像与公开仓库里的 Server 代码就绪后，这里给出一行安装命令。当前不要照搬仓库根 `compose.yaml` 上线（它是本地试用）。 |
+| 免费开源用户 | 一行命令（见「在线安装」）。公共镜像已发布到 `ccr.ccs.tencentyun.com/beecodeai`，匿名可拉；不要照搬仓库根 `compose.yaml` 上线（它是本地试用）。 |
 | 企业私有化 | 离线包 `sudo ./deploy.sh`（Ubuntu 上自动装 Docker，见下） |
 | 内部/开发（有源码访问权） | 源码构建预览（见文末；不是免费用户的正式安装） |
 
@@ -90,6 +90,17 @@ docker compose up -d --build
 cd beecodeai && git pull && docker compose up -d --build
 ```
 
-## 在线安装（公共镜像，待发布）
+## 在线安装（公共镜像）
 
-公共镜像发布后，这里会给出网页一行安装命令；当前免费用户的正式安装待发布，请使用企业离线包或上面的内部/开发预览。
+镜像已发布到 `ccr.ccs.tencentyun.com/beecodeai`（6 个公共仓库，匿名可拉）。一行安装：
+
+```bash
+curl -fsSL https://code.ezboti.com/install.sh | sh
+```
+
+- 默认装 Server + PostgreSQL + Meilisearch + Gitea + act_runner；用 `--no-gitea` 精简、`--no-runner` 只关 CI；
+- macOS（OrbStack）默认不含 Gitea；Gitea 仅 Linux；
+- `--deployment <代号>` 支持同一主机多部署；`--version <buildId>` 固定版本、`--latest` 回最新；
+- 升级 = 重跑同一行命令。
+
+`install.sh` 随官网部署上线；未上线前请使用企业离线包或上面的内部/开发预览。
