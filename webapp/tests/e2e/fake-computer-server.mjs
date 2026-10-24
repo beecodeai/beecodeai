@@ -1483,6 +1483,7 @@ const server = http
             kind: 'quote',
             status: 'verified',
             parentId: null,
+            scope: 'team',
             content: '中心 Memory 验收数据',
             reinforceCount: 0,
             createdAt: 1,

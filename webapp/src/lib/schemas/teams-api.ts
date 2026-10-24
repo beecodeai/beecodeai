@@ -50,6 +50,7 @@ export interface TeamResponse extends TeamBase {
   openTaskCount: number
   taskCount: number
   memberCount: number
+  memoryCount: number
   canGovern: boolean
   owner: TeamOwner | null
   members: TeamMember[]

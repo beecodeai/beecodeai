@@ -17,11 +17,10 @@ import { RepoForm } from '@/pages/repos/form'
 import { useRepoStore } from '@/services/repo-store'
 import { useTeamStore } from '@/services/team-store'
 
-const { getMock, updateMock, createMock, listMemMock, listCompMock } = vi.hoisted(() => ({
+const { getMock, updateMock, createMock, listCompMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   updateMock: vi.fn(),
   createMock: vi.fn(),
-  listMemMock: vi.fn(),
   listCompMock: vi.fn(),
 }))
 
@@ -29,7 +28,6 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     repo: { get: getMock, update: updateMock, create: createMock, list: vi.fn() },
     credential: { list: vi.fn().mockResolvedValue([]) },
-    memory: { list: listMemMock },
     computer: { list: listCompMock },
     team: { list: vi.fn().mockResolvedValue({ items: [] }), get: vi.fn() },
   }),
@@ -83,7 +81,6 @@ const save = () => screen.getByRole('button', { name: '保存' })
 describe('RepoForm 清空与空白归一', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    listMemMock.mockResolvedValue([])
     listCompMock.mockResolvedValue([])
     useRepoStore.setState({ repos: [], loading: false, error: null })
     useTeamStore.setState({
@@ -193,7 +190,6 @@ describe('RepoForm 清空与空白归一', () => {
 describe('RepoForm Git 双 Tab 保存边界', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    listMemMock.mockResolvedValue([])
     listCompMock.mockResolvedValue([])
     useRepoStore.setState({ repos: [], loading: false, error: null })
   })
@@ -313,7 +309,6 @@ describe('RepoForm Git 双 Tab 保存边界', () => {
 describe('RepoForm 改归属团队', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    listMemMock.mockResolvedValue([])
     listCompMock.mockResolvedValue([])
     useRepoStore.setState({ repos: [], loading: false, error: null })
     useTeamStore.setState({

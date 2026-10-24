@@ -341,20 +341,20 @@ describe('daemon ingress', () => {
       status: string,
       scope: string | null,
       userId: number | null,
-      repoId: number | null,
+      teamId: number | null,
       parentId: number | null,
       content: string,
       exposition: string,
       at: number,
     ) => {
       const row = await target.one<{ id: number }>(
-        'INSERT INTO "memoryEntries" ("kind","parentId","status","scope","repoId","userId","content","background","exposition","tokenCount","sourceEventId","sourceTaskId","sourceText","sourceUserId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,1,$7,1,$11,$11) RETURNING "id"',
+        'INSERT INTO "memoryEntries" ("kind","parentId","status","scope","teamId","userId","content","background","exposition","tokenCount","sourceEventId","sourceTaskId","sourceText","sourceUserId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,1,$7,1,$11,$11) RETURNING "id"',
         [
           kind,
           parentId,
           status,
           scope,
-          repoId,
+          teamId,
           userId,
           content,
           'bg',
@@ -382,9 +382,9 @@ describe('daemon ingress', () => {
     const repoQuote = await insertEntry(
       'quote',
       'verified',
-      'repo',
+      'team',
       null,
-      1,
+      target.defaultTeamId,
       null,
       'repo active',
       '因为 R',
@@ -393,9 +393,9 @@ describe('daemon ingress', () => {
     await insertEntry(
       'reinforce',
       'active',
-      'repo',
+      'team',
       null,
-      1,
+      target.defaultTeamId,
       repoQuote,
       'repo reinforce',
       '因为 RR',
@@ -411,6 +411,7 @@ describe('daemon ingress', () => {
     expect(context.body.agent).not.toHaveProperty('memoryPoolId')
     const agentMemory = context.body.agentMemory as string
     expect(agentMemory).toContain('scope="user"')
+    expect(agentMemory).toContain('scope="team"')
     expect(agentMemory).toContain('user active & <x>')
     expect(agentMemory).not.toContain('draft content')
     expect(agentMemory).toContain('repo active')

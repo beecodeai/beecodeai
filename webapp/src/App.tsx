@@ -24,7 +24,7 @@ import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { GitConfigPage } from './pages/git-config'
 import { MemoryDetailPage } from './pages/memories/detail'
-import { RepoMemories, UserMemories } from './pages/memories/list'
+import { MemoriesPage, UserMemories } from './pages/memories/list'
 import { Models } from './pages/models'
 import { PerformancePage } from './pages/performance'
 import { PerformanceModelDetail } from './pages/performance/model-detail'
@@ -70,11 +70,11 @@ export function ProductRoutes() {
         <Route path="/agents/create" element={<AgentCreate />} />
         <Route path="/agents/:id" element={<AgentDetail />} />
         <Route path="/users/:userId/memories" element={<UserMemories />} />
+        <Route path="/memories" element={<MemoriesPage />} />
         <Route path="/memories/:id" element={<MemoryDetailPage />} />
         <Route path="/repos" element={<ReposList />} />
         <Route path="/repos/create" element={<RepoCreate />} />
         <Route path="/repos/:id" element={<RepoDetail />} />
-        <Route path="/repos/:repoId/memories" element={<RepoMemories />} />
         <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
         <Route path="/models" element={<Models />} />
         <Route path="/models/create" element={<ProviderCreate />} />

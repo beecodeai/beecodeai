@@ -1,4 +1,4 @@
-import { ChevronRight, FolderGit2, Loader2, Settings, Trash2, Users } from 'lucide-react'
+import { Brain, ChevronRight, FolderGit2, Loader2, Settings, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header'
@@ -121,6 +121,17 @@ export function TeamDetail() {
             >
               <Users size={18} className="text-muted-foreground" />
               <span className="flex-1 text-[15px] text-foreground">团队成员与智能体</span>
+              <ChevronRight size={18} className="text-muted-foreground" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate(`/memories?team=${id}`)}
+              className="flex w-full items-center gap-3 rounded-xl border border-border bg-background px-4 py-3 text-left"
+            >
+              <Brain size={18} className="text-muted-foreground" />
+              <span className="flex-1 text-[15px] text-foreground">团队记忆</span>
+              <span className="text-sm tabular-nums text-muted-foreground">{team.memoryCount}</span>
               <ChevronRight size={18} className="text-muted-foreground" />
             </button>
 

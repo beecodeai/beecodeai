@@ -21,7 +21,7 @@ describe('MemoryModule', () => {
     await expect(memory.list({ userId: 12, kind: 'quote', status: 'all' })).resolves.toEqual([
       { id: 1 },
     ])
-    await memory.list({ repoId: 7 })
+    await memory.list({ teamId: 7 })
     await memory.get(2)
     await memory.delete(2)
     await expect(memory.restore(2)).resolves.toEqual({
@@ -32,7 +32,7 @@ describe('MemoryModule', () => {
 
     expect(post.mock.calls).toEqual([
       ['memory/list', { userId: 12, kind: 'quote', status: 'all' }],
-      ['memory/list', { repoId: 7 }],
+      ['memory/list', { teamId: 7 }],
       ['memory/get', { id: 2 }],
       ['memory/delete', { id: 2 }],
       ['memory/restore', { id: 2 }],

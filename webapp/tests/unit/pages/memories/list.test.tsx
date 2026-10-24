@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,9 +17,23 @@ vi.mock('@/app/app-controller', async (importOriginal) => {
 })
 
 import type { MemoryEntryLite } from '@/lib/schemas/memories-api'
-import { RepoMemories, UserMemories } from '@/pages/memories/list'
-import { useRepoStore } from '@/services/repo-store'
+import { MemoriesPage, UserMemories } from '@/pages/memories/list'
+import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
+
+function team(id: number, name: string) {
+  return {
+    id,
+    name,
+    description: null,
+    ownerUserId: 1,
+    repoCount: 0,
+    openTaskCount: 0,
+    canGovern: true,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+}
 
 function entry(overrides: Partial<MemoryEntryLite>): MemoryEntryLite {
   return {
@@ -44,35 +58,32 @@ function StateProbe() {
   return <div>canManage:{String(state?.canManage)}</div>
 }
 
-function renderUser(userId = 1) {
+function renderMemories(path = '/memories') {
   return render(
-    <MemoryRouter initialEntries={[`/users/${userId}/memories`]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/users/:userId/memories" element={<UserMemories />} />
+        <Route path="/memories" element={<MemoriesPage />} />
         <Route path="/memories/:id" element={<StateProbe />} />
+        <Route path="/users/:userId/memories" element={<UserMemories />} />
+        <Route path="/teams" element={<div>teams page</div>} />
       </Routes>
     </MemoryRouter>,
   )
 }
 
-function renderRepo(repoId = 7) {
-  return render(
-    <MemoryRouter initialEntries={[`/repos/${repoId}/memories`]}>
-      <Routes>
-        <Route path="/repos/:repoId/memories" element={<RepoMemories />} />
-      </Routes>
-    </MemoryRouter>,
-  )
-}
-
-describe('MemoryList', () => {
+describe('MemoriesPage', () => {
   beforeEach(() => {
     mocks.list.mockReset()
     useUserStore.setState({ users: [], loading: false, error: null })
-    useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({
+      teams: [team(7, 'beecodeai')],
+      activeTeamId: -2,
+      loading: false,
+      error: null,
+    })
   })
 
-  it('groups quotes by status, expands verified/unverified, and folds deleted by default', async () => {
+  it('默认「我的」tab：按状态分组，只把 item 状态映射进分组', async () => {
     mocks.list.mockResolvedValue([
       entry({ id: 1, status: 'verified', content: '已验证规则' }),
       entry({ id: 2, status: 'unverified', content: '未验证规则' }),
@@ -86,14 +97,13 @@ describe('MemoryList', () => {
       }),
       entry({ id: 6, status: 'draft', content: '已删草稿', deletedAt: Date.now() }),
     ])
-    renderUser()
+    renderMemories()
 
     expect(await screen.findByText('已验证规则')).toBeInTheDocument()
     expect(screen.getByText('未验证规则')).toBeInTheDocument()
     expect(screen.queryByText('草稿规则')).not.toBeInTheDocument()
     expect(screen.queryByText('已遗忘规则')).not.toBeInTheDocument()
     expect(screen.queryByText('已删除规则')).not.toBeInTheDocument()
-    expect(screen.queryByText('已删草稿')).not.toBeInTheDocument()
     expect(mocks.list).toHaveBeenCalledWith({
       userId: 1,
       kind: 'quote',
@@ -110,15 +120,65 @@ describe('MemoryList', () => {
     expect(screen.queryByText('已删草稿')).not.toBeInTheDocument()
   })
 
-  it('shows the empty state without rendering empty groups', async () => {
+  it('我的空态、tab 切换和团队空态', async () => {
     mocks.list.mockResolvedValue([])
-    renderUser()
-
+    renderMemories()
     expect(await screen.findByText('还没有记忆')).toBeInTheDocument()
-    expect(screen.queryByText('已验证')).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '我的' })).toHaveAttribute('aria-selected', 'true')
+
+    useTeamStore.setState({
+      teams: [],
+      activeTeamId: -2,
+      loading: false,
+      error: null,
+    })
+    fireEvent.click(screen.getByRole('tab', { name: /团队/ }))
+    expect(await screen.findByText('还没有团队，团队记忆需要先创建团队')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '去团队' })).toBeInTheDocument()
   })
 
-  it('titles another user’s list, skips deleted, and passes read-only context to the detail', async () => {
+  it('?team 默认打开团队 tab，并用 teamId 拉团队记忆', async () => {
+    mocks.list.mockResolvedValue([
+      entry({ id: 9, status: 'unverified', content: '团队规则', scope: 'team' }),
+    ])
+    renderMemories('/memories?team=7')
+
+    expect(await screen.findByText('团队规则')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /团队：beecodeai/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(mocks.list).toHaveBeenCalledWith({
+      teamId: 7,
+      kind: 'quote',
+      status: 'all',
+      includeDeleted: true,
+    })
+  })
+
+  it('团队 tab 多团队时打开选择层，选中后切换到对应 teamId', async () => {
+    useTeamStore.setState({
+      teams: [team(7, 'beecodeai'), team(8, 'sample-team-3')],
+      activeTeamId: -2,
+      loading: false,
+      error: null,
+    })
+    mocks.list.mockResolvedValue([])
+    renderMemories()
+
+    fireEvent.click(screen.getByRole('tab', { name: /团队：beecodeai/ }))
+    const other = await screen.findByRole('button', { name: 'sample-team-3' })
+    fireEvent.click(other)
+
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ teamId: 8, kind: 'quote', status: 'all', includeDeleted: true }),
+      ),
+    )
+    expect(screen.getByText('团队：sample-team-3')).toBeInTheDocument()
+  })
+
+  it('他人个人记忆：标题只读、不显示团队 tab', async () => {
     useUserStore.setState({
       users: [
         {
@@ -135,40 +195,20 @@ describe('MemoryList', () => {
       error: null,
     })
     mocks.list.mockResolvedValue([entry({ id: 5, status: 'verified', content: '他人规则' })])
-    renderUser(2)
+    renderMemories('/users/2/memories')
 
     expect(await screen.findByRole('heading', { name: '张三的记忆' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     expect(mocks.list).toHaveBeenCalledWith({ userId: 2, kind: 'quote', status: 'all' })
     fireEvent.click(screen.getByText('他人规则'))
     expect(screen.getByText('canManage:false')).toBeInTheDocument()
   })
 
-  it('renders repo memories with deleted included and passes manage context', async () => {
-    useRepoStore.setState({
-      repos: [{ id: 7, name: 'beecodeai' }] as never,
-      loading: false,
-      error: null,
-    })
-    mocks.list.mockResolvedValue([
-      entry({ id: 9, status: 'unverified', content: '库规则', scope: 'repo' }),
-    ])
-    renderRepo(7)
-
-    expect(await screen.findByRole('heading', { name: 'beecodeai的记忆' })).toBeInTheDocument()
-    expect(screen.getByText('库规则')).toBeInTheDocument()
-    expect(mocks.list).toHaveBeenCalledWith({
-      repoId: 7,
-      kind: 'quote',
-      status: 'all',
-      includeDeleted: true,
-    })
-  })
-
-  it('renders row metadata with the active reinforce count and relative time', async () => {
+  it('渲染行元信息：active 强化数与相对时间', async () => {
     mocks.list.mockResolvedValue([
       entry({ id: 1, status: 'verified', content: '规则', reinforceCount: 3 }),
     ])
-    renderUser()
+    renderMemories()
 
     expect(await screen.findByText(/强化 3 ·/)).toBeInTheDocument()
   })

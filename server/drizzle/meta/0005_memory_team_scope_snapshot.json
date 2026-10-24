@@ -1498,8 +1498,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "repoId": {
-          "name": "repoId",
+        "teamId": {
+          "name": "teamId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -1684,8 +1684,8 @@
           "method": "btree",
           "with": {}
         },
-        "idx_memoryEntries_repo": {
-          "name": "idx_memoryEntries_repo",
+        "idx_memoryEntries_team": {
+          "name": "idx_memoryEntries_team",
           "columns": [
             {
               "expression": "scope",
@@ -1694,7 +1694,7 @@
               "nulls": "last"
             },
             {
-              "expression": "repoId",
+              "expression": "teamId",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1771,11 +1771,11 @@
         },
         "memoryEntries_scope": {
           "name": "memoryEntries_scope",
-          "value": "\"memoryEntries\".\"scope\" IS NULL OR \"memoryEntries\".\"scope\" IN ('repo','user')"
+          "value": "\"memoryEntries\".\"scope\" IS NULL OR \"memoryEntries\".\"scope\" IN ('team','user')"
         },
         "memoryEntries_shape": {
           "name": "memoryEntries_shape",
-          "value": "\n        (\"memoryEntries\".\"kind\" = 'quote' AND \"memoryEntries\".\"parentId\" IS NULL AND \"memoryEntries\".\"status\" IS NOT NULL AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'reinforce' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active','forgotten')\n          AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'forgot' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active')\n          AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n      "
+          "value": "\n        (\"memoryEntries\".\"kind\" = 'quote' AND \"memoryEntries\".\"parentId\" IS NULL AND \"memoryEntries\".\"status\" IS NOT NULL AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'team' AND \"memoryEntries\".\"teamId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"teamId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'reinforce' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active','forgotten')\n          AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'team' AND \"memoryEntries\".\"teamId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"teamId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'forgot' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active')\n          AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'team' AND \"memoryEntries\".\"teamId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"teamId\" IS NULL)))\n      "
         },
         "memoryEntries_deleted": {
           "name": "memoryEntries_deleted",
@@ -3758,6 +3758,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "b4e2b212-10b2-4e3a-a16b-f8de88e9035d",
-  "prevId": "b1d7311d-148c-4a08-a5b0-9b1ca3b868a5"
+  "id": "ae92712b-66cb-4b99-a6cd-685955106e06",
+  "prevId": "b4e2b212-10b2-4e3a-a16b-f8de88e9035d"
 }

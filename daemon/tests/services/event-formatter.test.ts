@@ -981,7 +981,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       agent: { id: 529838, name: 'example', description: '专精 TypeScript 的执行 Agent' },
       repo,
       agentMemory:
-        '<memory_scope scope="user"><memory id="1" status="unverified"><content>A</content></memory></memory_scope>\n<memory_scope scope="repo">B</memory_scope>',
+        '<memory_scope scope="user"><memory id="1" status="unverified"><content>A</content></memory></memory_scope>\n<memory_scope scope="team">B</memory_scope>',
     })
 
     expect(
