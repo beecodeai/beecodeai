@@ -33,7 +33,7 @@ import {
   type TaskActions,
   type TaskState,
 } from '@/services/task-store-types.js'
-import { DEFAULT_TEAM_ID, MINE_TEAM_ID } from '@/services/team-store.js'
+import { DEFAULT_TEAM_ID, MINE_TEAM_ID, useTeamStore } from '@/services/team-store.js'
 
 // ---------------------------------------------------------------------------
 // Store 实现
@@ -340,7 +340,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const response = await client.task.get({ id: taskId })
       if (options?.shouldCommit?.() === false) return
       const config = fromApi(response)
-      if (!useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
+      // 系统团队对任何人不可见；它的任务/仓库不能触发 repo/get（会 403 并留 console error）
+      const teamVisible = useTeamStore.getState().teams.some((team) => team.id === config.teamId)
+      if (teamVisible && !useRepoStore.getState().repos.some((repo) => repo.id === config.repoId))
         await useRepoStore.getState().fetchRepo(config.repoId, options)
       if (options?.shouldCommit?.() === false) return
       set((state) => ({
