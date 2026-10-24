@@ -121,7 +121,8 @@ it('enforces trimmed non-empty names and same-table case-insensitive uniqueness'
     gitUrl: 'git@example.com:unique-name.git',
   })
   expect(
-    (await rpc('credential/create', { name: '  Main  ', scope: 'team', teamId: 1 })).response.status,
+    (await rpc('credential/create', { name: '  Main  ', scope: 'team', teamId: 1 })).response
+      .status,
   ).toBe(200)
   const duplicate = await rpc('credential/create', { name: 'main', scope: 'team', teamId: 1 })
   expect(duplicate.response.status).toBe(409)

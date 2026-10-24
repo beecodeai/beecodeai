@@ -14,15 +14,7 @@ import {
   type Register,
   repoRow,
 } from './business-shared.js'
-import {
-  agents,
-  computers,
-  repos,
-  sessions,
-  tasks,
-  teams,
-  users,
-} from './db/schema.js'
+import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
@@ -346,14 +338,10 @@ const repoGet: RpcHandler = async (ctx, raw) => {
     .from(teams)
     .where(eq(teams.id, Number(row.teamId)))
     .limit(1)
-  return repoView(
-    row,
-    team?.name === undefined ? null : String(team.name),
-    {
-      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-      canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
-    },
-  )
+  return repoView(row, team?.name === undefined ? null : String(team.name), {
+    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+    canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
+  })
 }
 
 const repoSetPinned: RpcHandler = async (ctx, raw) => {
@@ -603,14 +591,10 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     .where(eq(teams.id, Number(updated.teamId)))
     .limit(1)
   return {
-    ...repoView(
-      updated,
-      team?.name === undefined ? targetTeamName : String(team.name),
-      {
-        canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-        canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
-      },
-    ),
+    ...repoView(updated, team?.name === undefined ? targetTeamName : String(team.name), {
+      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+      canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
+    }),
     movedTaskCount,
     activeSessionCount,
     detachedAgentCount,

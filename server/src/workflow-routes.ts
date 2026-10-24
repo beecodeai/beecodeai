@@ -294,9 +294,11 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   if (input.credentialIds !== undefined)
-    throw new RpcError('InvalidParams', '任务凭证请使用 task/authorizeCredential / task/revokeCredential')
+    throw new RpcError(
+      'InvalidParams',
+      '任务凭证请使用 task/authorizeCredential / task/revokeCredential',
+    )
   const actor = await requireResourceActor(ctx)
-  const author = await Promise.resolve(resolveRequestAuthor(ctx))
   await assertTaskAccess(ctx.deps.db.orm, actor, input.id)
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
@@ -378,7 +380,6 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           agentIds: recurring.recurringAgentIds,
         })
       }
-      const repoChanged = input.repoId !== undefined && input.repoId !== current.repoId
       // 描述变化时重解析 repo mention：走与评论同一道写门（只校验新增差集），并入不删除。
       let nextReferencedRepoIds: number[] | undefined
       if (input.description !== undefined && input.description !== current.description) {

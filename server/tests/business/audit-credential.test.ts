@@ -131,7 +131,12 @@ describe.sequential('audit credential & provider', () => {
       targetName: 'Cred A',
       outcome: 'success',
     })
-    expect(rows[0]?.after).toEqual({ name: 'Cred A', scope: 'personal', teamId: null, taskId: null })
+    expect(rows[0]?.after).toEqual({
+      name: 'Cred A',
+      scope: 'personal',
+      teamId: null,
+      taskId: null,
+    })
     expect(JSON.stringify(rows[0])).not.toContain(ENV_CANARY)
   })
 

@@ -50,7 +50,8 @@ async function rpc(method: string, params: unknown = {}) {
 
 describe('SEC-01 secret encryption', () => {
   it('encrypts credential envText and files at rest while returning plaintext', async () => {
-    const created = await rpc('credential/create', { scope: 'personal',
+    const created = await rpc('credential/create', {
+      scope: 'personal',
       name: 'sec01-cred',
       envText: 'TOKEN=super-secret',
       files: [{ name: 'key.pem', content: 'file-secret', contentEncoding: 'utf8' }],
@@ -174,7 +175,11 @@ describe('SEC-01 secret encryption', () => {
   })
 
   it('does not re-encrypt an unchanged value but keeps optimistic concurrency', async () => {
-    const created = await rpc('credential/create', { scope: 'personal', name: 'sec01-update', envText: 'SAME=1' })
+    const created = await rpc('credential/create', {
+      scope: 'personal',
+      name: 'sec01-update',
+      envText: 'SAME=1',
+    })
     const id = Number(created.body.id)
     const before = await target.one<{ envText: string; updatedAt: string }>(
       'SELECT "envText","updatedAt" FROM "credentials" WHERE "id"=$1',

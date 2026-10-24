@@ -277,7 +277,22 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
             ids: input.credentialIds,
             actor,
           })
-    const credentialIds = explicitCredentialIds ?? []
+    const autoCredentialIds =
+      explicitCredentialIds === null
+        ? (
+            await tx
+              .select({ id: credentials.id })
+              .from(credentials)
+              .where(
+                and(
+                  eq(credentials.teamId, teamId),
+                  eq(credentials.autoMaterialize, true),
+                  isNull(credentials.deletedAt),
+                ),
+              )
+          ).map((row) => Number(row.id))
+        : []
+    const credentialIds = explicitCredentialIds ?? autoCredentialIds
     const [created] = await tx
       .insert(tasks)
       .values({
@@ -378,9 +393,15 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
           .where(eq(tasks.id, task.parentTaskId))
           .limit(1)
   const snapshot = await taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
+  const actor = await resolveRepoReadActor(ctx)
+  const canEditCredentials =
+    task.status === 'open' && ctx.humanPrincipal !== null && actor !== null
+      ? await canReadTeam(ctx.deps.db.orm, actor, Number(task.teamId))
+      : false
   const names = await userDisplayNames(ctx.deps, [task.ownerUserId, task.createdByUserId])
   return {
     ...snapshot,
+    canEditCredentials,
     parentTitle: parent?.title ?? null,
     ownerDisplayName:
       task.ownerUserId === null ? null : (names.get(Number(task.ownerUserId)) ?? null),

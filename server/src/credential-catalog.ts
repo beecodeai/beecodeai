@@ -117,7 +117,8 @@ export async function buildCredentialCatalog(
       declared: true,
       taskId,
       taskOpen,
-      teamDeleted: row.teamId !== null && row.teamId !== undefined && !liveTeams.has(Number(row.teamId)),
+      teamDeleted:
+        row.teamId !== null && row.teamId !== undefined && !liveTeams.has(Number(row.teamId)),
       ownerUserActive: activeOwners.has(Number(row.ownerUserId)),
       deleted: false,
     })

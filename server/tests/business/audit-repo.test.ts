@@ -12,11 +12,7 @@ import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
-const S4_METHODS = [
-  'repo/create',
-  'repo/update',
-  'repo/delete',
-] as const
+const S4_METHODS = ['repo/create', 'repo/update', 'repo/delete'] as const
 
 const TEAM_AUDITED_METHODS = [
   'team/create',

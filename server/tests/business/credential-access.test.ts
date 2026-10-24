@@ -31,9 +31,11 @@ describe('judgeCredentialAccess', () => {
       usable: false,
       reason: 'task_closed',
     })
-    expect(
-      judgeCredentialAccess({ taskId: 2, teamId: null, ownerUserId: null }, facts()),
-    ).toEqual({ kind: 'task', usable: false, reason: 'task_mismatch' })
+    expect(judgeCredentialAccess({ taskId: 2, teamId: null, ownerUserId: null }, facts())).toEqual({
+      kind: 'task',
+      usable: false,
+      reason: 'task_mismatch',
+    })
   })
 
   it('personal credential requires declaration and active owner; no machine condition', () => {

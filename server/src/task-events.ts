@@ -10,11 +10,11 @@ import {
   type RepoReadActor,
   resolveReferencedRepoIds,
 } from './repo-visibility.js'
+import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { recordMemoryRecallIds } from './services/memory-recall.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
-import { RpcError } from './rpc.js'
 import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { readWorkflowAction } from './workflow-labels.js'
 
@@ -373,7 +373,7 @@ export async function recordTaskEvent(
       now: at,
     })
     // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
-    if (input.author.type === 'user') {
+    if (input.author.type === 'user' && mentions.credentialIds.length > 0) {
       if (!input.referencedRepoActor)
         throw new RpcError('PermissionDenied', '无法解析评论发起人身份')
       const resolvedCredentialIds = await resolveAuthorizableCredentialIds(tx, {

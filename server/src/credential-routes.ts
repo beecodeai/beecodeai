@@ -618,10 +618,7 @@ async function summariesFor(
       .from(credentialFiles)
       .where(inArray(credentialFiles.credentialId, ids))
       .orderBy(asc(credentialFiles.name)),
-    orm
-      .select({ credentialIds: tasks.credentialIds })
-      .from(tasks)
-      .where(eq(tasks.status, 'open')),
+    orm.select({ credentialIds: tasks.credentialIds }).from(tasks).where(eq(tasks.status, 'open')),
   ])
   const filesById = new Map<number, Array<Record<string, unknown>>>()
   for (const file of fileRows) {
@@ -973,7 +970,13 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
       }
       if (sealedEnvText !== undefined) after.envTextChanged = true
       if (filesChanged) after.filesChanged = true
-      putChanged(before, after, 'autoMaterialize', current.autoMaterialize === true, p.autoMaterialize)
+      putChanged(
+        before,
+        after,
+        'autoMaterialize',
+        current.autoMaterialize === true,
+        p.autoMaterialize,
+      )
       if (Object.keys(before).length === 0 && Object.keys(after).length === 0) return
       await recordAudit(tx, {
         action: 'credential/update',
@@ -1247,7 +1250,10 @@ const credentialUsage: RpcHandler = async (ctx, raw) => {
   const agentIds = [...new Set(rows.map((row) => Number(row.actorAgentId)).filter((id) => id > 0))]
   const [taskRows, agentRows] = await Promise.all([
     taskIds.length
-      ? orm.select({ id: tasks.id, title: tasks.title }).from(tasks).where(inArray(tasks.id, taskIds))
+      ? orm
+          .select({ id: tasks.id, title: tasks.title })
+          .from(tasks)
+          .where(inArray(tasks.id, taskIds))
       : Promise.resolve([]),
     agentIds.length
       ? orm

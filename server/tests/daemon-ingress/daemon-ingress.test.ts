@@ -185,9 +185,7 @@ describe('daemon ingress', () => {
       workdirCacheJson: '{"version":1,"entries":[]}',
     })
     // 被引用库不再隐式带入凭证。
-    expect(context.body.referencedRepos).toEqual([
-      expect.objectContaining({ id: 2 }),
-    ])
+    expect(context.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
     // 契约：referencedRepos 与返回的 task.referencedRepoIds 等长逐位。
     expect(context.body.task.referencedRepoIds).toEqual([2])
     expect(context.body.referencedRepos.map((repo: { id: number }) => repo.id)).toEqual(
