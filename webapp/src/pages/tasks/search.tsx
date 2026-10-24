@@ -5,7 +5,7 @@ import { SearchResultCard } from '@/components/tasks/search-result-card'
 import { SearchScopeDrawer } from '@/components/tasks/search-scope-drawer'
 import { Button, Input } from '@/components/ui'
 import { useSearchStore } from '@/services/search-store'
-import { DEFAULT_TEAM_ID, useTeamStore } from '@/services/team-store'
+import { DEFAULT_TEAM_ID, MINE_TEAM_ID, useTeamStore } from '@/services/team-store'
 
 export function TaskSearch() {
   const navigate = useNavigate()
@@ -21,7 +21,12 @@ export function TaskSearch() {
     const allTeamIds = teams.map((item) => item.id)
     return {
       teamIds: !team || team.id === DEFAULT_TEAM_ID ? allTeamIds : [team.id],
-      label: team?.name ?? '全部任务',
+      label:
+        activeTeamId === MINE_TEAM_ID
+          ? '我的'
+          : activeTeamId === DEFAULT_TEAM_ID
+            ? '全部任务'
+            : (team?.name ?? '全部任务'),
     }
   }, [activeTeamId, teams])
 
