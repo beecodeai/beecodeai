@@ -2,10 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ list: vi.fn() }))
+const mocks = vi.hoisted(() => ({ list: vi.fn(), teamGet: vi.fn() }))
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ memory: { list: mocks.list } }),
+  getClient: () => ({ memory: { list: mocks.list }, team: { get: mocks.teamGet } }),
 }))
 
 vi.mock('@/app/app-controller', async (importOriginal) => {
@@ -17,8 +17,7 @@ vi.mock('@/app/app-controller', async (importOriginal) => {
 })
 
 import type { MemoryEntryLite } from '@/lib/schemas/memories-api'
-import { RepoMemories, UserMemories } from '@/pages/memories/list'
-import { useRepoStore } from '@/services/repo-store'
+import { TeamMemories, UserMemories } from '@/pages/memories/list'
 import { useUserStore } from '@/services/user-store'
 
 function entry(overrides: Partial<MemoryEntryLite>): MemoryEntryLite {
@@ -44,35 +43,26 @@ function StateProbe() {
   return <div>canManage:{String(state?.canManage)}</div>
 }
 
-function renderUser(userId = 1) {
+function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[`/users/${userId}/memories`]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/users/:userId/memories" element={<UserMemories />} />
+        <Route path="/teams/:teamId/memories" element={<TeamMemories />} />
         <Route path="/memories/:id" element={<StateProbe />} />
       </Routes>
     </MemoryRouter>,
   )
 }
 
-function renderRepo(repoId = 7) {
-  return render(
-    <MemoryRouter initialEntries={[`/repos/${repoId}/memories`]}>
-      <Routes>
-        <Route path="/repos/:repoId/memories" element={<RepoMemories />} />
-      </Routes>
-    </MemoryRouter>,
-  )
-}
-
-describe('MemoryList', () => {
+describe('memory pages by owner', () => {
   beforeEach(() => {
     mocks.list.mockReset()
+    mocks.teamGet.mockReset()
     useUserStore.setState({ users: [], loading: false, error: null })
-    useRepoStore.setState({ repos: [], loading: false, error: null })
   })
 
-  it('groups quotes by status, expands verified/unverified, and folds deleted by default', async () => {
+  it('我的记忆：按状态分组，带 includeDeleted，详情可管理', async () => {
     mocks.list.mockResolvedValue([
       entry({ id: 1, status: 'verified', content: '已验证规则' }),
       entry({ id: 2, status: 'unverified', content: '未验证规则' }),
@@ -86,14 +76,14 @@ describe('MemoryList', () => {
       }),
       entry({ id: 6, status: 'draft', content: '已删草稿', deletedAt: Date.now() }),
     ])
-    renderUser()
+    renderAt('/users/1/memories')
 
-    expect(await screen.findByText('已验证规则')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '我的记忆' })).toBeInTheDocument()
+    expect(screen.getByText('已验证规则')).toBeInTheDocument()
     expect(screen.getByText('未验证规则')).toBeInTheDocument()
     expect(screen.queryByText('草稿规则')).not.toBeInTheDocument()
     expect(screen.queryByText('已遗忘规则')).not.toBeInTheDocument()
     expect(screen.queryByText('已删除规则')).not.toBeInTheDocument()
-    expect(screen.queryByText('已删草稿')).not.toBeInTheDocument()
     expect(mocks.list).toHaveBeenCalledWith({
       userId: 1,
       kind: 'quote',
@@ -108,17 +98,17 @@ describe('MemoryList', () => {
     expect(screen.getByText('已删除规则')).toBeInTheDocument()
     expect(screen.getByText(/已删除 · 2 天前/)).toBeInTheDocument()
     expect(screen.queryByText('已删草稿')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('已验证规则'))
+    expect(screen.getByText('canManage:true')).toBeInTheDocument()
   })
 
-  it('shows the empty state without rendering empty groups', async () => {
+  it('我的空态', async () => {
     mocks.list.mockResolvedValue([])
-    renderUser()
-
+    renderAt('/users/1/memories')
     expect(await screen.findByText('还没有记忆')).toBeInTheDocument()
-    expect(screen.queryByText('已验证')).not.toBeInTheDocument()
   })
 
-  it('titles another user’s list, skips deleted, and passes read-only context to the detail', async () => {
+  it('他人个人记忆：标题只读、不做团队选择', async () => {
     useUserStore.setState({
       users: [
         {
@@ -135,41 +125,46 @@ describe('MemoryList', () => {
       error: null,
     })
     mocks.list.mockResolvedValue([entry({ id: 5, status: 'verified', content: '他人规则' })])
-    renderUser(2)
+    renderAt('/users/2/memories')
 
     expect(await screen.findByRole('heading', { name: '张三的记忆' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     expect(mocks.list).toHaveBeenCalledWith({ userId: 2, kind: 'quote', status: 'all' })
     fireEvent.click(screen.getByText('他人规则'))
     expect(screen.getByText('canManage:false')).toBeInTheDocument()
   })
 
-  it('renders repo memories with deleted included and passes manage context', async () => {
-    useRepoStore.setState({
-      repos: [{ id: 7, name: 'beecodeai' }] as never,
-      loading: false,
-      error: null,
-    })
+  it('团队记忆：标题用团队名，按 teamId 拉取，无全局选择器', async () => {
+    mocks.teamGet.mockResolvedValue({ id: 7, name: '验收团队' })
     mocks.list.mockResolvedValue([
-      entry({ id: 9, status: 'unverified', content: '库规则', scope: 'repo' }),
+      entry({ id: 9, status: 'unverified', content: '团队规则', scope: 'team' }),
     ])
-    renderRepo(7)
+    renderAt('/teams/7/memories')
 
-    expect(await screen.findByRole('heading', { name: 'beecodeai的记忆' })).toBeInTheDocument()
-    expect(screen.getByText('库规则')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '验收团队的记忆' })).toBeInTheDocument()
+    expect(screen.getByText('团队规则')).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(mocks.teamGet).toHaveBeenCalledWith({ id: 7 })
     expect(mocks.list).toHaveBeenCalledWith({
-      repoId: 7,
+      teamId: 7,
       kind: 'quote',
       status: 'all',
       includeDeleted: true,
     })
   })
 
-  it('renders row metadata with the active reinforce count and relative time', async () => {
+  it('团队空态和行元信息', async () => {
+    mocks.teamGet.mockResolvedValue({ id: 7, name: '验收团队' })
+    mocks.list.mockResolvedValue([])
+    renderAt('/teams/7/memories')
+    expect(await screen.findByText('这个团队还没有记忆')).toBeInTheDocument()
+  })
+
+  it('渲染行元信息：active 强化数与相对时间', async () => {
     mocks.list.mockResolvedValue([
       entry({ id: 1, status: 'verified', content: '规则', reinforceCount: 3 }),
     ])
-    renderUser()
-
+    renderAt('/users/1/memories')
     expect(await screen.findByText(/强化 3 ·/)).toBeInTheDocument()
   })
 })

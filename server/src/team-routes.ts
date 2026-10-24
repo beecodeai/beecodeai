@@ -22,13 +22,12 @@ import {
   clearRepoVisibilityCache,
   isRepoGovernor,
   requireRepoReadActor,
-  resolveRepoReadActor,
-  teamMemberUserIds,
   teamPermissionDenied,
   visibleTeamIds,
 } from './repo-visibility.js'
 import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { teamMemoryCount } from './services/memory-entries.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
 
 const TeamNameSchema = z
@@ -84,7 +83,7 @@ async function teamDetail(
   const row = await orm.select().from(teams).where(eq(teams.id, teamId)).limit(1)
   const team = row[0]
   if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', teamId)
-  const [owner, membersMap, repoRows, openTaskRows, taskRows, memberRows, canGovern] =
+  const [owner, membersMap, repoRows, openTaskRows, taskRows, memberRows, memoryCount, canGovern] =
     await Promise.all([
       resolveTeamOwner(orm, team.ownerUserId),
       teamMembersByTeam(orm, [teamId]),
@@ -101,6 +100,7 @@ async function teamDetail(
         .select({ userId: teamMembers.userId })
         .from(teamMembers)
         .where(eq(teamMembers.teamId, teamId)),
+      teamMemoryCount(orm, teamId),
       canGovernTeam(orm, actor, teamId),
     ])
   const memberUserIds = new Set<number>([Number(team.ownerUserId)])
@@ -112,6 +112,7 @@ async function teamDetail(
     openTaskCount: Number(openTaskRows[0]?.count ?? 0),
     taskCount: Number(taskRows[0]?.count ?? 0),
     memberCount: memberUserIds.size,
+    memoryCount,
     canGovern,
     owner,
     members: membersMap.get(teamId) ?? [],

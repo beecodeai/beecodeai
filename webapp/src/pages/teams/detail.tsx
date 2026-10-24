@@ -1,4 +1,5 @@
 import {
+  Brain,
   ChevronRight,
   FolderGit2,
   Loader2,
@@ -135,6 +136,20 @@ export function TeamDetail() {
                 </span>
                 <span className="shrink-0 text-[13px] text-muted-foreground">
                   {team.memberCount} 位成员 · {team.agents.length} 个智能体
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-muted-foreground/50" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(`/teams/${id}/memories`)}
+                className="flex w-full items-center gap-3 px-4 py-[15px] text-left transition-colors active:bg-muted/50"
+              >
+                <Brain size={20} className="shrink-0 text-muted-foreground" />
+                <span className="flex-1 text-[17px] font-semibold leading-6 text-foreground">
+                  团队记忆
+                </span>
+                <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">
+                  {team.memoryCount} 条记忆
                 </span>
                 <ChevronRight size={18} className="shrink-0 text-muted-foreground/50" />
               </button>

@@ -358,7 +358,7 @@ export const repos = pgTable(
   ],
 )
 
-// 记忆机制（提案 v67）：一张表三种 kind，scope 两值，status 按 kind 取值。
+// 记忆机制：一张表三种 kind；scope 为负责人（user）/ 团队（team）两层，status 按 kind 取值。
 export const memoryEntries = pgTable(
   'memoryEntries',
   {
@@ -367,7 +367,7 @@ export const memoryEntries = pgTable(
     parentId: integer('parentId'),
     status: text('status'),
     scope: text('scope'),
-    repoId: integer('repoId'),
+    teamId: integer('teamId'),
     userId: integer('userId'),
     content: text('content').notNull(),
     background: text('background').notNull(),
@@ -393,21 +393,21 @@ export const memoryEntries = pgTable(
       'memoryEntries_status',
       sql`${table.status} IS NULL OR ${table.status} IN ('draft','unverified','verified','forgotten','active')`,
     ),
-    check('memoryEntries_scope', sql`${table.scope} IS NULL OR ${table.scope} IN ('repo','user')`),
+    check('memoryEntries_scope', sql`${table.scope} IS NULL OR ${table.scope} IN ('team','user')`),
     check(
       'memoryEntries_shape',
       sql`
         (${table.kind} = 'quote' AND ${table.parentId} IS NULL AND ${table.status} IS NOT NULL AND ${table.scope} IS NOT NULL
-          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
-            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
+          AND ((${table.scope} = 'team' AND ${table.teamId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.teamId} IS NULL)))
         OR (${table.kind} = 'reinforce' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active','forgotten')
           AND ${table.scope} IS NOT NULL
-          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
-            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
+          AND ((${table.scope} = 'team' AND ${table.teamId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.teamId} IS NULL)))
         OR (${table.kind} = 'forgot' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active')
           AND ${table.scope} IS NOT NULL
-          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
-            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
+          AND ((${table.scope} = 'team' AND ${table.teamId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.teamId} IS NULL)))
       `,
     ),
     check(
@@ -431,8 +431,8 @@ export const memoryEntries = pgTable(
     uniqueIndex('idx_memoryEntries_forgot_once')
       .on(table.parentId)
       .where(sql`${table.kind} = 'forgot' AND ${table.deletedAt} IS NULL`),
-    index('idx_memoryEntries_repo')
-      .on(table.scope, table.repoId, table.status)
+    index('idx_memoryEntries_team')
+      .on(table.scope, table.teamId, table.status)
       .where(sql`${table.deletedAt} IS NULL`),
     index('idx_memoryEntries_user')
       .on(table.scope, table.userId, table.status)

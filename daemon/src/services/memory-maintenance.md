@@ -26,16 +26,17 @@
 
 记忆是给以后的任务用的：一条记忆 = 一句从用户原话提炼的语录 + 它的历史背景 + 理论内涵。宁缺毋滥，错的记忆比没有记忆更有害。写入（新建 / 强化 / 遗忘）由 executor 统一执行，其他 Agent 在复盘/互评评论里提出；reviewer 审批；单 Agent 任务自写自审。
 
-1. **先看现状**：executor 运行 `beecodeai memory list --kind all --status draft` 处理本次待审草稿；再运行 `beecodeai memory list` 查看当前会注入的记忆（用户级 + 本库代码库级）。
+1. **先看现状**：executor 运行 `beecodeai memory list --kind all --status draft` 处理本次待审草稿；再运行 `beecodeai memory list` 查看当前会注入的记忆（用户级 + 当前团队的团队级）。
 2. **准入标准**（必须满足其一，纠正优先）：
    - (a) 对 Agent 的明确纠正；
    - (b) 明确、已定、可长期适用的一般规范。
    以下不记：探索性/不确定的想法、提问、一次性任务指令、事实汇报、私事、已被后续讨论推翻的结论。
 3. **选 scope**（仅新建时必填，写入前先判）：
-   - 换一个无关代码库仍然成立 → `user`（用户对 Agent 的通用规范、偏好）；
-   - 只在本代码库成立 → `repo`（设计决策、不变量、约束、界面与交互、文案与视觉、数据模型与接口、本库工程约定、产品决策）。
+   - 换个团队仍然成立 → `user`（负责人对 Agent 的通用规范、偏好）；
+   - 只跟某个代码库的实现有关 → 写进那个库的代码注释或 README，不写记忆；
+   - 其余 → `team`（这个团队的设计决策、不变量、约束、界面与交互、文案与视觉、数据模型与接口、工程约定、产品决策）。
    强化 / 遗忘不传 scope，等于目标记忆的 scope。
-4. **写一条记忆**：`beecodeai memory record --event <用户评论事件ID> --source-text "<该评论里的逐字原话>"（--scope user|repo / --reinforce <id> / --forget <id>，三选一）--content ... --background ... --exposition ...`
+4. **写一条记忆**：`beecodeai memory record --event <用户评论事件ID> --source-text "<该评论里的逐字原话>"（--scope user|team / --reinforce <id> / --forget <id>，三选一）--content ... --background ... --exposition ...`
    - `--content`（注入）：语录——从用户原话提炼的一句话，完整、容易看懂；贴紧原话、只做小幅规范（去口语、改明显错别字和多余词、补成完整句），保留原话的精炼表达；一条只写一个规则，不扩写、不解释。≤40 token。
    - `--background`（不注入）：把这条语录产生时的现场写成一段自包含的事实叙事：当时在做什么、碰到什么具体问题或分歧、谁怎么判断的、结果如何。读者没有前置知识也能读懂——出现任务编号、文件名或内部术语时，换成白话或就地解释；不写时间。≤100 token。
    - `--exposition`（注入）：阐述这条语录的理论内涵——它强调什么原则、纠正或反对什么错误认识或做法、支撑什么更一般的判断。≤60 token。

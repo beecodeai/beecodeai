@@ -820,7 +820,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('--source-text')
       expect(out).toContain('beecodeai memory review <id> --accept')
       expect(out).toContain('3. **选 scope**')
-      expect(out).toContain('只在本代码库成立')
+      expect(out).toContain('只跟某个代码库的实现有关')
       expect(out).toContain('界面与交互')
       expect(out).toContain('diff 格式')
     })
@@ -981,7 +981,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       agent: { id: 529838, name: 'example', description: '专精 TypeScript 的执行 Agent' },
       repo,
       agentMemory:
-        '<memory_scope scope="user"><memory id="1" status="unverified"><content>A</content></memory></memory_scope>\n<memory_scope scope="repo">B</memory_scope>',
+        '<memory_scope scope="user"><memory id="1" status="unverified"><content>A</content></memory></memory_scope>\n<memory_scope scope="team">B</memory_scope>',
     })
 
     expect(

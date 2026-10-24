@@ -24,7 +24,7 @@ import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { GitConfigPage } from './pages/git-config'
 import { MemoryDetailPage } from './pages/memories/detail'
-import { RepoMemories, UserMemories } from './pages/memories/list'
+import { TeamMemories, UserMemories } from './pages/memories/list'
 import { Models } from './pages/models'
 import { PerformancePage } from './pages/performance'
 import { PerformanceModelDetail } from './pages/performance/model-detail'
@@ -74,7 +74,6 @@ export function ProductRoutes() {
         <Route path="/repos" element={<ReposList />} />
         <Route path="/repos/create" element={<RepoCreate />} />
         <Route path="/repos/:id" element={<RepoDetail />} />
-        <Route path="/repos/:repoId/memories" element={<RepoMemories />} />
         <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
         <Route path="/models" element={<Models />} />
         <Route path="/models/create" element={<ProviderCreate />} />
@@ -87,6 +86,7 @@ export function ProductRoutes() {
         <Route path="/teams/:id" element={<TeamDetail />} />
         <Route path="/teams/:id/edit" element={<TeamForm />} />
         <Route path="/teams/:id/members" element={<TeamMembers />} />
+        <Route path="/teams/:teamId/memories" element={<TeamMemories />} />
         <Route path="/usage" element={<Navigate to="/performance" replace />} />
         <Route path="/performance" element={<PerformancePage />} />
         <Route path="/performance/models/:modelKey" element={<PerformanceModelDetail />} />

@@ -233,7 +233,7 @@ describe('legacy permissive inbound schemas', () => {
       ['modelProvider/list', { extensionField: true }],
       ['repo/list', { extensionField: true }],
       ['task/list', { extensionField: true }],
-      ['memory/list', { repoId: task.repoId, extensionField: true }],
+      ['memory/list', { teamId: task.teamId, extensionField: true }],
     ]
     for (const [method, params] of listCalls) {
       const result = await rpc(method, params)

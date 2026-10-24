@@ -26,6 +26,7 @@ function orm() {
 
 async function seed() {
   const db = orm()
+  const teamId = target.defaultTeamId
   await db.insert(users).values(
     [1, 2, 3, 4].map((id) => ({
       id,
@@ -38,34 +39,26 @@ async function seed() {
       updatedAt: 1,
     })),
   )
-  await db
-    .insert(teams)
-    .values({ id: 2, ownerUserId: 1, name: 'team-two', createdAt: 1, updatedAt: 1 })
+  await db.insert(teams).values({
+    id: 2,
+    ownerUserId: 4,
+    name: 'team-two',
+    createdAt: 1,
+    updatedAt: 1,
+  })
   await db.insert(repos).values([
-    {
-      id: 29,
-      teamId: 1,
-      name: 'repo-a',
-      repoType: 'empty',
-      createdAt: 1,
-      updatedAt: 1,
-    },
-    {
-      id: 30,
-      teamId: 2,
-      name: 'repo-b',
-      repoType: 'empty',
-      createdAt: 1,
-      updatedAt: 1,
-    },
+    { id: 29, teamId, name: 'repo-a', repoType: 'empty', createdAt: 1, updatedAt: 1 },
+    { id: 31, teamId, name: 'repo-a2', repoType: 'empty', createdAt: 1, updatedAt: 1 },
+    { id: 30, teamId: 2, name: 'repo-b', repoType: 'empty', createdAt: 1, updatedAt: 1 },
   ])
   await db
     .insert(teamMembers)
-    .values({ id: 1, teamId: 1, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
+    .values({ id: 1, teamId, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
   await db.insert(tasks).values([
     {
       id: 100,
       repoId: 29,
+      teamId,
       title: 't100',
       status: 'open',
       agentIds: [10, 11],
@@ -77,7 +70,8 @@ async function seed() {
     },
     {
       id: 101,
-      repoId: 29,
+      repoId: 31,
+      teamId,
       title: 't101',
       status: 'open',
       agentIds: [12, 13],
@@ -90,6 +84,7 @@ async function seed() {
     {
       id: 200,
       repoId: 30,
+      teamId: 2,
       title: 't200',
       status: 'open',
       agentIds: [20, 21],
@@ -141,7 +136,7 @@ async function seed() {
   await target.syncIdentities()
 }
 
-async function repoQuote() {
+async function teamQuote() {
   const quote = await recordMemoryEntry(orm(), {
     author: agent(10, 100),
     actor: OWNER,
@@ -150,7 +145,7 @@ async function repoQuote() {
     sourceText: COMMENT_1,
     background: 'b',
     exposition: 'r',
-    scope: 'repo',
+    scope: 'team',
   })
   await reviewMemoryEntry(orm(), {
     author: agent(11, 100),
@@ -162,7 +157,7 @@ async function repoQuote() {
 }
 
 beforeEach(async () => {
-  target = await openTestDatabase('memory_repo_visibility')
+  target = await openTestDatabase('memory_team_visibility')
   clearRepoVisibilityCache()
   await seed()
 })
@@ -170,16 +165,20 @@ afterEach(async () => {
   await target.cleanup()
 })
 
-describe('memory repo scope visibility', () => {
-  it('repo 记忆：owner/member 可读，陌生人 403；user 记忆公开', async () => {
-    const quote = await repoQuote()
-    expect((await getMemoryEntry(orm(), { id: quote.id, actor: OWNER })).entry.scope).toBe('repo')
-    expect((await getMemoryEntry(orm(), { id: quote.id, actor: MEMBER })).entry.scope).toBe('repo')
+describe('memory team scope visibility', () => {
+  it('team 记忆：owner/member 可读，陌生人 403；user 记忆公开', async () => {
+    const quote = await teamQuote()
+    expect((await getMemoryEntry(orm(), { id: quote.id, actor: OWNER })).entry.scope).toBe('team')
+    expect((await getMemoryEntry(orm(), { id: quote.id, actor: MEMBER })).entry.scope).toBe('team')
     await expect(getMemoryEntry(orm(), { id: quote.id, actor: STRANGER })).rejects.toMatchObject({
       code: 'PermissionDenied',
     })
     await expect(
-      listMemoryEntries(orm(), { author: agent(10, 100), actor: STRANGER, repoId: 29 }),
+      listMemoryEntries(orm(), {
+        author: agent(10, 100),
+        actor: STRANGER,
+        teamId: target.defaultTeamId,
+      }),
     ).rejects.toMatchObject({ code: 'PermissionDenied' })
 
     const userQuote = await recordMemoryEntry(orm(), {
@@ -192,14 +191,16 @@ describe('memory repo scope visibility', () => {
       exposition: 'r',
       scope: 'user',
     })
-    // 个人记忆公开：超管/陌生人均可读
     expect((await getMemoryEntry(orm(), { id: userQuote.id, actor: SUPER })).entry.scope).toBe(
+      'user',
+    )
+    expect((await getMemoryEntry(orm(), { id: userQuote.id, actor: STRANGER })).entry.scope).toBe(
       'user',
     )
   })
 
-  it('库软删后 repo 记忆不可读；子条继承 repoId 并被同样判定', async () => {
-    const quote = await repoQuote()
+  it('团队软删后 team 记忆不可读；子条继承 teamId 并被同样判定', async () => {
+    const quote = await teamQuote()
     const reinforce = await recordMemoryEntry(orm(), {
       author: agent(12, 101),
       actor: OWNER,
@@ -212,22 +213,29 @@ describe('memory repo scope visibility', () => {
     })
     const child = await getMemoryEntry(orm(), { id: reinforce.id, actor: STRANGER }).catch((e) => e)
     expect((await getMemoryEntry(orm(), { id: reinforce.id, actor: OWNER })).entry.scope).toBe(
-      'repo',
+      'team',
     )
     expect(child.code).toBe('PermissionDenied')
 
-    await orm().update(repos).set({ deletedAt: Date.now() }).where(eq(repos.id, 29))
+    await orm()
+      .update(teams)
+      .set({ deletedAt: Date.now(), updatedAt: Date.now() })
+      .where(eq(teams.id, target.defaultTeamId))
     clearRepoVisibilityCache()
     await expect(getMemoryEntry(orm(), { id: quote.id, actor: OWNER })).rejects.toMatchObject({
       code: 'PermissionDenied',
     })
     await expect(
-      listMemoryEntries(orm(), { author: agent(10, 100), actor: OWNER, repoId: 29 }),
+      listMemoryEntries(orm(), {
+        author: agent(10, 100),
+        actor: OWNER,
+        teamId: target.defaultTeamId,
+      }),
     ).rejects.toMatchObject({ code: 'PermissionDenied' })
   })
 
-  it('跨库 reinforce/forget 被拒；同库正常；user 目标不受限', async () => {
-    const quote = await repoQuote()
+  it('跨团队 reinforce/forget 被拒；同团队跨库正常；user 目标不受团队边界限制', async () => {
+    const quote = await teamQuote()
     await expect(
       recordMemoryEntry(orm(), {
         author: agent(20, 200),
@@ -254,7 +262,7 @@ describe('memory repo scope visibility', () => {
       }),
     ).rejects.toMatchObject({ code: 'PermissionDenied' })
 
-    const sameRepo = await recordMemoryEntry(orm(), {
+    const sameTeamOtherRepo = await recordMemoryEntry(orm(), {
       author: agent(12, 101),
       actor: OWNER,
       eventId: 1002,
@@ -264,6 +272,34 @@ describe('memory repo scope visibility', () => {
       exposition: 'r',
       reinforceId: quote.id,
     })
-    expect(sameRepo.kind).toBe('reinforce')
+    expect(sameTeamOtherRepo.kind).toBe('reinforce')
+
+    const userQuote = await recordMemoryEntry(orm(), {
+      author: agent(10, 100),
+      actor: OWNER,
+      eventId: 1003,
+      content: QUOTE_CONTENT,
+      sourceText: COMMENT_1,
+      background: 'b',
+      exposition: 'r',
+      scope: 'user',
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: OWNER,
+      id: userQuote.id,
+      action: 'accept',
+    })
+    const crossTeamUserReinforce = await recordMemoryEntry(orm(), {
+      author: agent(20, 200),
+      actor: OWNER,
+      eventId: 2001,
+      content: QUOTE_CONTENT,
+      sourceText: COMMENT_1,
+      background: 'b',
+      exposition: 'r',
+      reinforceId: userQuote.id,
+    })
+    expect(crossTeamUserReinforce.kind).toBe('reinforce')
   })
 })

@@ -220,7 +220,7 @@ const context: RpcHandler = async (ctx, raw) => {
   const referencedRepoIds = referencedRepos.map((repo) => Number(repo.id))
   const agentMemory = await renderSessionMemory(db, {
     userId: ownerUserId,
-    repoId: Number(authority.repo.id),
+    teamId: Number(authority.task.teamId),
   })
   return {
     session: {

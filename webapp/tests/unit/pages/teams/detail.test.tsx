@@ -27,6 +27,7 @@ function team(overrides: Record<string, unknown> = {}) {
     openTaskCount: 0,
     taskCount: 0,
     memberCount: 1,
+    memoryCount: 7,
     canGovern: true,
     owner: { userId: 1, displayName: '负责人', email: null, status: 'active' },
     members: [],
@@ -42,6 +43,7 @@ function renderDetail() {
     <MemoryRouter initialEntries={['/teams/1']}>
       <Routes>
         <Route path="/teams/:id" element={<TeamDetail />} />
+        <Route path="/teams/:id/memories" element={<div>memories page</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -91,5 +93,15 @@ describe('TeamDetail 删除入口', () => {
     const button = await screen.findByRole('button', { name: '删除团队' })
     await waitFor(() => expect(button).toBeEnabled())
     expect(screen.queryByText(/不能删除/)).not.toBeInTheDocument()
+  })
+
+  it('团队记忆入口显示计数并进入记忆页', async () => {
+    getMock.mockResolvedValue(team({ memoryCount: 17 }))
+    renderDetail()
+
+    const entry = await screen.findByRole('button', { name: /团队记忆/ })
+    expect(entry).toHaveTextContent('17')
+    fireEvent.click(entry)
+    expect(await screen.findByText('memories page')).toBeInTheDocument()
   })
 })

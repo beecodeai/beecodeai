@@ -36,6 +36,13 @@
       "when": 1792784193489,
       "tag": "0004_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792802375017,
+      "tag": "0005_memory_team_scope",
+      "breakpoints": true
     }
   ]
 }

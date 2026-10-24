@@ -25,7 +25,7 @@ const memoryRecord: RpcHandler = async (ctx, raw) => {
       sourceText: z.string(),
       background: z.string(),
       exposition: z.string(),
-      scope: z.enum(['user', 'repo']).optional(),
+      scope: z.enum(['user', 'team']).optional(),
       reinforceId: IdSchema.optional(),
       forgetId: IdSchema.optional(),
     }),
@@ -58,7 +58,7 @@ const memoryList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       userId: IdSchema.optional(),
-      repoId: IdSchema.optional(),
+      teamId: IdSchema.optional(),
       kind: kindSchema.optional(),
       status: z.union([z.array(statusSchema).min(1), z.literal('all')]).optional(),
       parentId: IdSchema.optional(),
@@ -72,7 +72,7 @@ const memoryList: RpcHandler = async (ctx, raw) => {
     author,
     actor,
     ...(p.userId === undefined ? {} : { userId: p.userId }),
-    ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
+    ...(p.teamId === undefined ? {} : { teamId: p.teamId }),
     ...(p.kind === undefined ? {} : { kind: p.kind as MemoryKind | 'all' }),
     ...(p.status === undefined ? {} : { status: p.status as MemoryStatus[] | 'all' }),
     ...(p.parentId === undefined ? {} : { parentId: p.parentId }),
