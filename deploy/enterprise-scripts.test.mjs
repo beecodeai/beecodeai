@@ -3,14 +3,15 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const deploySh = readFileSync(new URL('./enterprise/deploy.sh', import.meta.url), 'utf8')
+const commonSh = readFileSync(new URL('./enterprise/components/lib/common.sh', import.meta.url), 'utf8')
 const installPs1 = readFileSync(new URL('./enterprise/install.ps1', import.meta.url), 'utf8')
 const dockerInstall = readFileSync(new URL('./enterprise/docker-install', import.meta.url), 'utf8')
 
 test('deploy.sh publishes the stable desktop feed directory', () => {
   assert.ok(deploySh.includes('server-artifacts'))
-  assert.ok(deploySh.includes('$src_root/desktop'))
-  assert.ok(deploySh.includes('$ARTIFACTS_DIR/desktop'))
-  assert.ok(deploySh.includes('desktop update feed') || deploySh.includes('Published desktop'))
+  assert.ok(commonSh.includes('$src_root/desktop'))
+  assert.ok(commonSh.includes('$ARTIFACTS_DIR/desktop'))
+  assert.ok(commonSh.includes('desktop update feed') || commonSh.includes('Published desktop'))
 })
 
 test('enterprise install.ps1 uses the Velopack silent + daemon install chain', () => {
@@ -31,9 +32,9 @@ test('enterprise install.ps1 uses the Velopack silent + daemon install chain', (
   assert.equal(installPs1.charCodeAt(0), 0xfeff)
 })
 
-test('deploy.sh installs Docker via the bundled docker-install command', () => {
-	assert.ok(deploySh.includes('docker_ready'))
-	assert.ok(deploySh.includes('"$SCRIPT_DIR/docker-install"'))
+test('the component library installs Docker via the bundled docker-install command', () => {
+	assert.ok(commonSh.includes('docker_ready'))
+	assert.ok(commonSh.includes('"$PACKAGE_DIR/docker-install"'))
 	assert.ok(dockerInstall.includes('mirrors.aliyun.com/docker-ce'))
 	assert.ok(dockerInstall.includes('docker-compose-plugin'))
 })

@@ -51,17 +51,15 @@ sudo ./deploy.sh
 ```
 
 - 默认部署 `default`；自定义代号加 `--deployment <代号>`。
-- 只重建 Server 容器，数据卷不动；migration 随 Server 启动自动执行（单向，必须先备份）。
+- 按 `COMPONENTS` 升级各组件（默认 PostgreSQL / Meilisearch / Server / Gitea）；每个组件只重建自己的容器，数据卷不动。migration 随 Server 启动自动执行（单向，必须先备份）。
 
 ## 状态与回滚
 
-- `status` 的 `Server version` 是**最后一次成功升级**的版本，不是当前运行的镜像。
-- health 失败时状态仍是旧版本，但 compose 可能已指向新镜像、容器可能已经是新镜像（unhealthy）；先看 `status` 的 health / `docker ps`，再决定重跑或回滚。
-- 推荐回滚：用旧离线包重跑 `sudo ./deploy.sh`（会重写 compose/状态）；或改 compose 的 image tag 后重建：
+- `status` 的 `Server version` 是**最后一次成功升级**的版本；health 失败时不会推进版本。
+- 推荐回滚：用旧离线包重跑 `sudo ./deploy.sh`；只回滚 Server 时用旧 buildId：
 
 ```bash
-# 默认数据目录：~/deploy/beecodeai-<代号>（以 deploy.env 的 DATA_DIR 为准）
-sudo docker compose -f ~/deploy/beecodeai-<代号>/docker-compose.yaml up -d
+sudo ./deploy.sh server upgrade --deployment <代号> --image beecodeai-server:<旧buildId>
 ```
 
 回滚不回滚数据库 migration；需要数据回退时按备份恢复。

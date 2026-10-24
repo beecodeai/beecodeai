@@ -1,0 +1,27 @@
+# PostgreSQL component. Shared network is created by the installer.
+services:
+  postgres:
+    image: postgres:17.11-bookworm
+    container_name: beecodeai-postgres-${DEPLOYMENT}
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      POSTGRES_USER: beecodeai
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: beecodeai
+    volumes:
+      - "postgres-data:/var/lib/postgresql/data"
+    networks:
+      - deployment
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U beecodeai -d beecodeai"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+networks:
+  deployment:
+    external: true
+    name: ${NETWORK}
+volumes:
+  postgres-data:
+    name: beecodeai-${DEPLOYMENT}_postgres-data

@@ -38,10 +38,10 @@
 - **一个仓、一个口令、一套保留策略**：Server 数据、`deploy.env` 与 Gitea 数据在同一次 restic 快照里，恢复只需一个仓。
 - **仓内含密钥**：`deploy.env`、Gitea `app.ini`、Gitea DB dump（含 OIDC `ClientSecret`）都在仓里；restic 口令是唯一秘密（保护边界见下）。
 - **不备**：Gitea 的 attachments / packages / LFS（艺爪编程不把它们作为子系统数据使用）、`runner/`（CI 不在范围，恢复后重新注册）、indexers / sessions / queues / log（可重建），以及 `git/.ssh/authorized_keys`（恢复后 `gitea admin regenerate keys` 重建）。
-- Gitea 只支持集成部署（`deploy.sh --with-gitea`，内置 PostgreSQL）；独立 `git/install-git.sh` 的外置 PG 不在本组件范围。
+- Gitea 只支持「本部署的 PostgreSQL 组件 + Gitea 组件」一起备份（`COMPONENTS` 同时含 `postgres` 与 `gitea`，且 `WITH_GITEA=1`）；Gitea 使用外部 PostgreSQL 时，其数据库由客户 DBA 备份，不在本组件范围。
 - **暂存目录 0700；DB dump / deploy.env / 附件 / 实例文件 0600；Gitea 仓库用 `cp -a` 保留原权限位**（`umask 077` + 显式 chmod）；每次运行结束（无论成败）删除暂存与源附件清单，避免明文数据常驻。
 - **MANIFEST 记录每表行数**：演练用「恢复结果 ↔ MANIFEST」比对，**不与 live 库比对**（每日 02:00 备份到周日 04:00 演练最长隔 24h，期间任何写入都会让 live 比对误报 audit_failed）。备份时在 dump 前后各取一次行数，若变化则重试，保证 MANIFEST 与 dump 同一快照。
-- **`docker-compose.yaml` 不进仓**：它由 `deploy.sh` 从 `deploy.env` 重生成且内联密钥。
+- **`deploy.env` 不进仓**：它内联 DB / Meilisearch / 凭据加密密钥；`components/*/compose.yaml` 是静态文件，不含密钥。
 - 仓库用 restic 加密：**AES-256-CTR + Poly1305-AES**（口令经 scrypt 派生）。
 
 ## 备份密钥管理与合规边界
