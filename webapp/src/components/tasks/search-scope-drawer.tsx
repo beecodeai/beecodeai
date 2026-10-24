@@ -101,7 +101,7 @@ export function SearchScopeDrawer({
 
   const customIncomplete = draftTimeKind === 'custom' && (!customRange?.from || !customRange.to)
   const selectedLabel = useMemo(() => {
-    if (selectedTeamIds.length === teams.length) return '全部团队'
+    if (selectedTeamIds.length === teams.length) return '全部任务'
     return `已选 ${selectedTeamIds.length} 个团队`
   }, [selectedTeamIds, teams.length])
 

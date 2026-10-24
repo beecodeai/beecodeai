@@ -58,8 +58,8 @@ describe('production acceptance fake Server', () => {
       return await response.json()
     }
 
-    expect(await post('collection/list')).toEqual({
-      items: [expect.objectContaining({ id: 101, name: 'BPR 5 验收清单' })],
+    expect(await post('team/list')).toEqual({
+      items: [expect.objectContaining({ id: 1, name: '验收团队', repoCount: 1 })],
     })
     expect(await post('memory/list', { userId: 801, kind: 'quote', status: 'all' })).toEqual({
       items: [

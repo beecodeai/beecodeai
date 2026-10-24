@@ -131,7 +131,7 @@ export function TaskSearch() {
             <p className="text-sm text-muted-foreground">没有找到相关任务</p>
             {search.teamIds.length < teams.length && (
               <Button variant="outline" size="sm" onClick={searchAllTeams}>
-                在全部团队中搜索
+                搜索全部任务
               </Button>
             )}
           </div>

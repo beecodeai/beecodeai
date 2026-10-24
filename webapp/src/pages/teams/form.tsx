@@ -108,7 +108,7 @@ export function TeamForm() {
                 <select
                   value={ownerUserId ?? ''}
                   onChange={(event) => setOwnerUserId(Number(event.target.value))}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+                  className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-base text-foreground outline-none focus:border-primary"
                 >
                   {users
                     .filter((user) => user.status === 'active')

@@ -226,7 +226,12 @@ export function TaskList() {
   const activeTeam = teams.find((c) => c.id === activeTeamId)
   // 首屏加载中：显示加载态，不把「加载中」渲染成「我的任务为空」。
   const showInitialLoading = taskLoading && !hasLoadedTasks
-  const activeTeamName = activeTeam?.name ?? '全部任务'
+  const activeTeamName =
+    activeTeamId === MINE_TEAM_ID
+      ? '我的'
+      : activeTeamId === DEFAULT_TEAM_ID
+        ? '全部任务'
+        : (activeTeam?.name ?? '全部任务')
 
   // The entity/index subscriptions above make this recompute only when the visible Task set changes.
   const grouped = getGroupedTasks(activeTeamId, undefined, teams, currentUserId)
@@ -239,9 +244,9 @@ export function TaskList() {
     closedTotal > 0
   // 不能创建任务时由 SetupGuide 承担空态；能创建时列表自己显示「暂无任务」，避免两层叠加。
 
-  // 激活清单变化即失效 closed 缓存：覆盖 handleSelectTeam，也覆盖 team-store
-  // 自身自动切换 activeTeamId（删除/重拉清单）而不经过本函数的情况。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeTeamId 只作失效触发器，effect 内不直接消费；删掉会丢「切换清单后已关闭任务仍是旧缓存」的失效路径。
+  // 激活团队变化即失效 closed 缓存：覆盖 handleSelectTeam，也覆盖 team-store
+  // 自身自动切换 activeTeamId（删除/重拉团队）而不经过本函数的情况。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeTeamId 只作失效触发器，effect 内不直接消费；删掉会丢「切换团队后已关闭任务仍是旧缓存」的失效路径。
   useEffect(() => {
     resetClosedTasks()
   }, [activeTeamId, resetClosedTasks])
@@ -250,7 +255,7 @@ export function TaskList() {
     (id: number) => {
       setDrawerOpen(false)
       if (id === activeTeamId) return
-      // 切换清单 = 纯客户端：只切激活清单、重置 closed 缓存，重新分组渲染；不发网络请求。
+      // 切换团队 = 纯客户端：只切激活团队、重置 closed 缓存，重新分组渲染；不发网络请求。
       setActiveTeam(id)
       resetClosedTasks()
     },
@@ -313,10 +318,14 @@ ${errorDetail || '无详细信息'}`
                 </button>
               </DrawerTrigger>
               <DrawerContent>
-                <DrawerTitle className="sr-only">切换清单</DrawerTitle>
-                <DrawerDescription className="sr-only">选择一个清单查看对应任务</DrawerDescription>
+                <DrawerTitle className="sr-only">切换团队</DrawerTitle>
+                <DrawerDescription className="sr-only">选择一个团队查看对应任务</DrawerDescription>
                 <div className="min-h-0 flex-1 overflow-auto">
-                  {teams.map((team) => {
+                  {[
+                    { id: MINE_TEAM_ID, name: '我的' },
+                    { id: DEFAULT_TEAM_ID, name: '全部任务' },
+                    ...teams,
+                  ].map((team) => {
                     const count = getTeamTaskCount(team.id, taskById, currentUserId)
                     const isActive = team.id === activeTeamId
                     return (
@@ -355,7 +364,7 @@ ${errorDetail || '无详细信息'}`
                     }}
                   >
                     <Plus size={16} className="mr-2" />
-                    创建清单
+                    创建团队
                   </Button>
                 </DrawerFooter>
               </DrawerContent>
@@ -414,44 +423,6 @@ ${errorDetail || '无详细信息'}`
             )}
           </div>
         </div>
-      </div>
-
-      {/* 团队 chip：横滑，只算未关闭；＋ 新建团队 */}
-      <div className="sticky top-[57px] z-10 flex gap-2 overflow-x-auto border-b border-border bg-background px-4 py-2">
-        {[
-          { id: MINE_TEAM_ID, name: '我的' },
-          { id: DEFAULT_TEAM_ID, name: '全部任务' },
-          ...teams,
-        ].map((chip) => {
-          const isActive = chip.id === activeTeamId
-          const count = getTeamTaskCount(chip.id, taskById, currentUserId)
-          return (
-            <button
-              type="button"
-              key={chip.id}
-              aria-pressed={isActive}
-              onClick={() => handleSelectTeam(chip.id)}
-              className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[13px] ${
-                isActive
-                  ? 'bg-primary font-medium text-primary-foreground'
-                  : 'bg-muted text-foreground'
-              }`}
-            >
-              <span>{chip.name}</span>
-              <span className={isActive ? 'text-primary-foreground/80' : 'text-muted-foreground'}>
-                {count}
-              </span>
-            </button>
-          )
-        })}
-        <button
-          type="button"
-          aria-label="创建团队"
-          onClick={() => navigate('/teams/create')}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
-        >
-          <Plus size={16} />
-        </button>
       </div>
 
       {/* 内容区 */}

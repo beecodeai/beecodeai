@@ -123,7 +123,11 @@ export const useTeamStore = create<TeamState & TeamActions>((set, get) => ({
       const teams = items.map(fromApi)
       if (options?.shouldCommit?.() === false) return
       const active = get().activeTeamId
-      const hasActive = teams.some((team) => team.id === active)
+      // 「我的 / 全部任务」是虚拟团队，不属于服务端返回列表，不能被重置成默认
+      const hasActive =
+        active === MINE_TEAM_ID ||
+        active === DEFAULT_TEAM_ID ||
+        teams.some((team) => team.id === active)
       set({
         teams,
         activeTeamId: hasActive ? active : DEFAULT_TEAM_ID,

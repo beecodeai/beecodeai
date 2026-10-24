@@ -130,12 +130,12 @@ describe('TeamMembers 治理入口', () => {
     expect(screen.queryByRole('button', { name: '添加成员' })).not.toBeInTheDocument()
   })
 
-  it('有库或任务时禁用删除并说明原因', async () => {
+  it('成员页不再有删除团队入口', async () => {
     getMock.mockResolvedValue(team({ repoCount: 2, taskCount: 3 }))
     renderMembers()
 
-    const button = await screen.findByRole('button', { name: '删除团队' })
-    expect(button).toBeDisabled()
-    expect(screen.getByText('仍有 2 个代码库、3 个任务，不能删除')).toBeInTheDocument()
+    await screen.findByText('成员甲')
+    expect(screen.queryByRole('button', { name: '删除团队' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/不能删除/)).not.toBeInTheDocument()
   })
 })
