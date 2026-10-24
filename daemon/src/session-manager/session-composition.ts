@@ -843,14 +843,14 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           context.session.agentId !== activeRelationship.agentId)
       )
         throw new Error(`execution context relationship mismatch for session ${sessionId}`)
+      // 无库任务没有 Git 事实可读；返回稳定空态，不让 UI 显示「读取失败」。
+      if (context.repo === null) return { status: 'not_git' as const }
       const binding = resolveManagedWorkdirBinding(context.task.id, context.agent.id)
       if (!binding.managedRoot)
         throw new Error('Git status is only available for Daemon-managed workdirs')
       const rel = relative(resolve(binding.managedRoot), resolve(binding.referencePath))
       if (rel.startsWith('..') || isAbsolute(rel))
         throw new Error('Git status workdir escapes managed root')
-      if (context.repo === null)
-        throw new Error('Git status is only available for tasks with a repository')
       const result = await getGitStatus(binding.referencePath, binding.managedRoot, {
         repoId: context.repo.id,
       })
