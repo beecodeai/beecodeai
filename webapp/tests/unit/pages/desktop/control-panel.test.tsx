@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ControlPanel } from '@/pages/desktop/control-panel'
 import type { ControlPlaneStatus, UpdateStatus } from '@/services/control-plane'
@@ -7,6 +7,11 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   updateStatus: vi.fn(),
   saveConfig: vi.fn(),
+  hostSettings: vi.fn(),
+  setKeepAwake: vi.fn(),
+  setRunAsAdmin: vi.fn(),
+  repairDaemon: vi.fn(),
+  restartDaemon: vi.fn(),
 }))
 
 vi.mock('@/services/control-plane', () => ({
@@ -16,8 +21,12 @@ vi.mock('@/services/control-plane', () => ({
     saveConfig: mocks.saveConfig,
     startDaemon: vi.fn(),
     stopDaemon: vi.fn(),
-    restartDaemon: vi.fn(),
+    restartDaemon: mocks.restartDaemon,
     quitDaemon: vi.fn(),
+    hostSettings: mocks.hostSettings,
+    setKeepAwake: mocks.setKeepAwake,
+    setRunAsAdmin: mocks.setRunAsAdmin,
+    repairDaemon: mocks.repairDaemon,
     checkUpdate: vi.fn(),
     downloadUpdate: vi.fn(),
     applyUpdate: vi.fn(),
@@ -31,6 +40,7 @@ const unconfigured: ControlPlaneStatus = {
   output: '',
   register_state: null,
   startup_error: null,
+  elevated: null,
 }
 
 const connected: ControlPlaneStatus = {
@@ -40,6 +50,7 @@ const connected: ControlPlaneStatus = {
   output: JSON.stringify({ health: true, taskState: 'Running', buildId: 'daemon-1' }),
   register_state: 'registered',
   startup_error: null,
+  elevated: null,
 }
 
 const feedMissing: UpdateStatus = {
@@ -63,6 +74,16 @@ describe('ControlPanel 桌面更新与状态区刷新', () => {
     mocks.status.mockResolvedValue(unconfigured)
     mocks.updateStatus.mockResolvedValue(feedMissing)
     mocks.saveConfig.mockResolvedValue('ok')
+    mocks.hostSettings.mockResolvedValue({
+      supported: false,
+      keepAwake: true,
+      runAsAdmin: false,
+      canRunAsAdmin: false,
+    })
+    mocks.setKeepAwake.mockResolvedValue(undefined)
+    mocks.setRunAsAdmin.mockResolvedValue('ok')
+    mocks.repairDaemon.mockResolvedValue('ok')
+    mocks.restartDaemon.mockResolvedValue('ok')
   })
 
   it('页面打开后配置出现：下一次轮询时桌面更新随状态区刷新', async () => {
@@ -129,5 +150,78 @@ describe('ControlPanel 桌面更新与状态区刷新', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('ControlPanel Windows 系统设置', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.status.mockResolvedValue({ ...connected, elevated: false })
+    mocks.updateStatus.mockResolvedValue(feedReady)
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: false,
+      canRunAsAdmin: true,
+    })
+    mocks.setKeepAwake.mockResolvedValue(undefined)
+    mocks.setRunAsAdmin.mockResolvedValue('ok')
+    mocks.repairDaemon.mockResolvedValue('ok')
+    mocks.restartDaemon.mockResolvedValue('ok')
+  })
+
+  it('默认显示标准权限；关闭保持唤醒只写设置、不重启', async () => {
+    render(<ControlPanel />)
+    expect(await screen.findByText('标准')).toBeInTheDocument()
+    expect(screen.getAllByRole('switch')).toHaveLength(2)
+
+    fireEvent.click(screen.getAllByRole('switch')[0])
+
+    await waitFor(() => expect(mocks.setKeepAwake).toHaveBeenCalledWith(false))
+    expect(mocks.restartDaemon).not.toHaveBeenCalled()
+  })
+
+  it('标准用户禁用管理员开关并提示加入 Administrators', async () => {
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: false,
+      canRunAsAdmin: false,
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText(/当前 Windows 用户不是管理员组成员/)).toBeInTheDocument()
+    expect(screen.getAllByRole('switch')[1]).toBeDisabled()
+  })
+
+  it('标准用户但任务要求管理员时只提示，不显示死按钮', async () => {
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: true,
+      canRunAsAdmin: false,
+    })
+    render(<ControlPanel />)
+
+    expect(
+      await screen.findByText(/后台服务要求管理员权限，但当前 Windows 用户不在 Administrators 组/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '修复管理员权限' })).not.toBeInTheDocument()
+  })
+
+  it('管理员模式开启但实际受限时显示告警并修复', async () => {
+    mocks.hostSettings.mockResolvedValue({
+      supported: true,
+      keepAwake: true,
+      runAsAdmin: true,
+      canRunAsAdmin: true,
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('受限')).toBeInTheDocument()
+    expect(screen.getByText(/管理员模式已开启，但后台服务当前不是管理员权限/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '修复管理员权限' }))
+    await waitFor(() => expect(mocks.repairDaemon).toHaveBeenCalled())
   })
 })

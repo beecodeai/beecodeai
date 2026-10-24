@@ -67,7 +67,11 @@ import {
   removeMacOSQuarantine,
   resolveMacOSInstallTarget,
 } from '../daemon-service-macos'
-import { createWindowsDaemonService } from '../daemon-service-windows'
+import {
+  createWindowsDaemonService,
+  readWindowsTaskDefinition,
+  windowsTaskName,
+} from '../daemon-service-windows'
 import {
   buildServiceInspection,
   hostBinaryPath,
@@ -89,6 +93,11 @@ import { addPublicCommand } from '../public-command-metadata'
 import { runRootTick } from '../root-tick'
 import { type CliCommandServices, invalidParams, operationFailed } from '../runtime-services'
 import { probeDaemonStatus, readDeploymentRuntimeState } from '../shared'
+import {
+  readWindowsHostSettings,
+  resolveWindowsRunAsAdmin,
+  windowsHostSettingsPath,
+} from '../windows-host-settings'
 import { registerDaemonResourceCommand } from './daemon-resource'
 import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
@@ -341,6 +350,18 @@ export function humanizeWindowsDaemonStatus(data: Record<string, unknown>): stri
   lines.push(`构建: ${typeof data.buildId === 'string' && data.buildId ? data.buildId : '未知'}`)
   if (data.registered !== undefined) lines.push(`注册: ${data.registered ? '已注册' : '未注册'}`)
   if (data.health !== undefined) lines.push(`健康: ${data.health ? '正常' : '不可用'}`)
+  if (typeof data.elevated === 'boolean') {
+    lines.push(
+      data.elevated
+        ? '权限: 管理员'
+        : data.runAsAdmin === true
+          ? '权限: 受限（需要管理员权限）'
+          : '权限: 标准（Medium）',
+    )
+  }
+  if (typeof data.runAsAdmin === 'boolean') {
+    lines.push(`管理员模式: ${data.runAsAdmin ? '开' : '关'}`)
+  }
   if (data.configured === false) lines.push('配置: 未配置')
   else if (typeof data.serverUrl === 'string') lines.push(`Server: ${data.serverUrl}`)
   if (data.port !== undefined) lines.push(`端口: ${data.port}`)
@@ -810,6 +831,12 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           shell: record.shell,
         }
       }
+      let runLevel: 'Limited' | 'Highest' | undefined
+      if (runtime.platform === 'win32') {
+        const settings = await readWindowsHostSettings(windowsHostSettingsPath(paths.dataRoot))
+        const task = await readWindowsTaskDefinition(windowsTaskName(paths.deployment))
+        runLevel = resolveWindowsRunAsAdmin(settings, task) ? 'Highest' : 'Limited'
+      }
       const service = buildServiceInspection({
         platform: runtime.platform,
         deployment: paths.deployment,
@@ -817,6 +844,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         installRoot: opts.installRoot ?? dirname(process.execPath),
         hostExecutable: opts.hostExecutable,
         account,
+        runLevel,
       })
       const result = { buildId: buildId ?? '', service }
       output(result, (value) => {
@@ -1259,6 +1287,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           statusData,
           config,
         )
+        const settings = await readWindowsHostSettings(
+          windowsHostSettingsPath(getDeploymentDir(deployment, homedir())),
+        )
+        const task = await readWindowsTaskDefinition(windowsTaskName(deployment))
+        enrichedStatus.runAsAdmin = resolveWindowsRunAsAdmin(settings, task)
         const localStatus = statusData.localStatus
         if (localStatus.body) Object.assign(enrichedStatus, localStatus.body)
         // body 合并可能覆盖派生字段，显式补回，保证 CLI --json 的现有消费者不变。

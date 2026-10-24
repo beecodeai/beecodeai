@@ -3,10 +3,12 @@
 /** Single-file CLI entry. Heavy business roles are loaded only after route selection. */
 
 import { resolveEntryRoute } from './entry-router'
+import { extractResultFile, writeResultFileBestEffort } from './result-file'
 import { runCli } from './run-cli'
 
 async function main(): Promise<void> {
-  const argv = process.argv.slice(2)
+  const extracted = extractResultFile(process.argv.slice(2))
+  const argv = extracted.argv
   const route = resolveEntryRoute(argv)
   if (route.kind === 'guard') {
     const { runGuardEntry } = await import('./guard-entry')
@@ -31,6 +33,14 @@ async function main(): Promise<void> {
     stderr: process.stderr,
   })
   process.exitCode = result.exitCode
+  if (extracted.path) {
+    // 结果文件写失败不影响安装命令的退出码；桌面端会看到文件缺失并报错。
+    await writeResultFileBestEffort(extracted.path, {
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    })
+  }
 }
 
 main().catch((error: unknown) => {
