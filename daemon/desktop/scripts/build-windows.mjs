@@ -5,6 +5,7 @@ import { delimiter, join, resolve } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 
 import { packVersionFromBuildId, readVpkVersion } from './velopack-version.mjs'
+import { deploymentDisplayName } from './display-name.mjs'
 
 const buildId = process.argv[4]
 if (!process.argv[2] || !process.argv[3] || !buildId) {
@@ -24,6 +25,7 @@ function deploymentArg(argv) {
 }
 
 const deployment = deploymentArg(process.argv.slice(5))
+const displayName = deploymentDisplayName(deployment)
 
 /** 可选 --pack-version/BEECODEAI_PACK_VERSION；验收可用它产出 A/B 两个 feed（缺省从 buildId 单调映射）。 */
 function packVersionArg(argv) {
@@ -168,14 +170,14 @@ const originalTauriConf = await readFile(tauriConfPath, 'utf8')
 const deploymentTauriConf = JSON.stringify(
   {
     ...JSON.parse(originalTauriConf),
-    productName: 'BeeCodeAI ' + deployment,
+    productName: displayName,
     identifier: 'com.beecodeai.desktop.' + deployment,
   },
   null,
   2,
 )
 const tauriConfig = JSON.stringify({
-  productName: 'BeeCodeAI ' + deployment,
+  productName: displayName,
   identifier: 'com.beecodeai.desktop.' + deployment,
 })
 const buildEnv = {
@@ -277,7 +279,7 @@ await run(vpk, [
   '--packVersion',
   packVersion,
   '--packTitle',
-  '艺爪编程 ' + deployment,
+  displayName,
   '--packAuthors',
   'BeeCodeAI',
   '--runtime',
@@ -367,6 +369,7 @@ const audit = {
   buildId,
   deployment,
   packId,
+  packTitle: displayName,
   packVersion,
   vpkVersion,
   mainExe: 'beecodeai-desktop.exe',

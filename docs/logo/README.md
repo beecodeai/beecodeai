@@ -1,6 +1,6 @@
 # beecodeai Logo（艺爪编程）
 
-beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录只保存**设计原稿**（矢量源）；各平台所需的位图从原稿导出后直接放入对应工程目录，不在此重复保存。品牌资产已接入 Webapp / Android / iOS。
+beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录只保存**设计原稿**（矢量源）；各平台所需的位图从原稿导出后直接放入对应工程目录，不在此重复保存。品牌资产已接入 Webapp / Android / iOS / Windows 桌面。
 
 ## 品牌规格
 
@@ -46,6 +46,7 @@ docs/logo/
 | Android legacy | `ic_launcher{,_round}.png` 48 / 72 / 96 / 144 / 192 |
 | Android 自适应前景 | `ic_launcher_foreground.png` 108dp：108 / 162 / 216 / 324 / 432；透明、居中，mark 占可见区 72dp 的 80% ≈ 画布 53% |
 | iOS | `AppIcon-512@2x.png` 1024×1024，纯白底、无 alpha |
+| Windows 桌面 | `icon.ico` 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256，逐尺寸渲染（256 为 PNG 帧，其余 BMP）；`icon.png` 512×512，纯白底、RGBA（alpha 全 255，无透明）。默认 mark 占画布 80%；若启用 16px 光学简化，仅 16px 帧用 92% 并去掉 1px 以下细节（触角末端圆点、眼睛高光） |
 | favicon | `favicon-{white,transparent}-{48,32,16}.png`，mark 占画布 84% / 92% |
 | 透明 mark | `mark-{blue,white,black}-{1024,512,256}.png`，供 Webapp 透明底使用 |
 
@@ -68,6 +69,7 @@ docs/logo/
 | `webapp/public/favicon.svg` | 同 `source/favicon-white.svg` |
 | `webapp/android/app/src/main/res/mipmap-*/` | `ic_launcher{,_round,_foreground}.png` 同名替换 |
 | `webapp/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` | 同名替换 |
+| `daemon/desktop/src-tauri/icons/{icon.ico,icon.png}` | Windows 桌面 exe / 窗口 / 任务栏 / 托盘 / Setup / 快捷方式图标 |
 
 Android 自适应 `mipmap-anydpi-v26/ic_launcher{,_round}.xml` 与 `values/ic_launcher_background.xml`（`#FFFFFF`）不变。
 

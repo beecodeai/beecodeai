@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
 import { readVpkVersion, packVersionFromBuildId } from './velopack-version.mjs'
+import { deploymentDisplayName } from './display-name.mjs'
 
 const script = await readFile(new URL('./build-windows.mjs', import.meta.url), 'utf8')
 
@@ -25,6 +26,43 @@ describe('Velopack vpk version', () => {
     } finally {
       await rm(file, { force: true })
     }
+  })
+})
+
+describe('desktop display name', () => {
+  test('matches the Web/mobile product name rule', () => {
+    assert.equal(deploymentDisplayName(null), '艺爪编程')
+    assert.equal(deploymentDisplayName('prod'), '艺爪编程')
+    assert.equal(deploymentDisplayName('dev'), '艺爪编程开发版')
+    assert.equal(deploymentDisplayName('v6'), '艺爪编程V6')
+    assert.equal(deploymentDisplayName('t4llm'), '艺爪编程T4LLM')
+  })
+})
+
+describe('Windows desktop icon assets', () => {
+  test('icon.ico contains all DPI frames', async () => {
+    const ico = await readFile(new URL('../src-tauri/icons/icon.ico', import.meta.url))
+    assert.equal(ico.readUInt16LE(0), 0)
+    assert.equal(ico.readUInt16LE(2), 1)
+    const count = ico.readUInt16LE(4)
+    const sizes = []
+    for (let i = 0; i < count; i += 1) {
+      const offset = 6 + i * 16
+      const width = ico[offset] === 0 ? 256 : ico[offset]
+      const height = ico[offset + 1] === 0 ? 256 : ico[offset + 1]
+      assert.equal(width, height)
+      sizes.push(width)
+    }
+    assert.deepEqual(sizes, [16, 20, 24, 32, 40, 48, 64, 128, 256])
+  })
+
+  test('icon.png is a 512 RGBA png (opaque)', async () => {
+    const png = await readFile(new URL('../src-tauri/icons/icon.png', import.meta.url))
+    assert.equal(png.subarray(1, 4).toString(), 'PNG')
+    assert.equal(png.readUInt32BE(16), 512)
+    assert.equal(png.readUInt32BE(20), 512)
+    // Tauri generate_context 要求 RGBA；alpha 全 255，视觉上没有透明背景。
+    assert.equal(png[25], 6)
   })
 })
 
@@ -119,7 +157,10 @@ describe('Windows desktop build (Velopack)', () => {
   })
 
   test('bakes the deployment into the Tauri identity and build env', () => {
-    assert.ok(script.includes("productName: 'BeeCodeAI ' + deployment"))
+    assert.ok(script.includes('productName: displayName'))
+    assert.ok(script.includes("'--packTitle',"))
+    assert.ok(script.includes('displayName,'))
+    assert.ok(script.includes('packTitle: displayName'))
     assert.ok(script.includes("identifier: 'com.beecodeai.desktop.' + deployment"))
     assert.ok(script.includes('BEECODEAI_DEPLOYMENT: deployment'))
     assert.ok(script.includes('process.env.BEECODEAI_DEPLOYMENT = deployment'))

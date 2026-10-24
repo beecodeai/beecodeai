@@ -1323,10 +1323,11 @@ pub fn run(start_hidden: bool) {
             // 窗口在 Rust 侧创建（config windows 为空）。WebView2 要求共享同一 data directory
             // 的实例使用相同浏览器参数，所以 main/link/print 统一经 additional_browser_args()
             // 应用 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS；生产不设该 env，行为与默认一致。
+            let app_name = app.package_info().name.clone();
             #[allow(unused_mut)]
             let mut window_builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
-                    .title("BeeCodeAI")
+                    .title(&app_name)
                     .inner_size(1280.0, 800.0)
                     .min_inner_size(MIN_INNER_WIDTH, MIN_INNER_HEIGHT)
                     .resizable(true)
@@ -1352,11 +1353,6 @@ pub fn run(start_hidden: bool) {
             if let Some(window) = app.get_webview_window("main") {
                 clamp_window_to_work_area(&window, !start_hidden);
             }
-            if let Ok(deployment) = deployment() {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.set_title(&format!("BeeCodeAI {deployment}"));
-                }
-            }
             if !start_hidden {
                 std::thread::spawn(|| {
                     #[cfg(windows)]
@@ -1375,7 +1371,9 @@ pub fn run(start_hidden: bool) {
             }
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&open])?;
-            let mut tray = tauri::tray::TrayIconBuilder::new().menu(&menu);
+            let mut tray = tauri::tray::TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip(&app_name);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
