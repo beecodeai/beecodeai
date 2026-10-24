@@ -149,14 +149,15 @@ describe('Windows desktop icon assets', () => {
     assert.deepEqual(sizes, [16, 20, 24, 32, 40, 48, 64, 128, 256])
   })
 
-  test('icon.ico has transparent rounded corners', async () => {
+  test('icon.ico has 2px@48 rounded corners', async () => {
     const ico = await readFile(new URL('../src-tauri/icons/icon.ico', import.meta.url))
-    for (const size of [16, 256]) {
-      const frame = icoFrame(ico, size)
-      assert.ok(icoAlphaAt(frame, 0, 0) <= 8, 'top-left corner must be transparent at ' + size)
-      assert.ok(icoAlphaAt(frame, size - 1, 0) <= 8, 'top-right corner must be transparent at ' + size)
-      assert.equal(icoAlphaAt(frame, size >> 1, size >> 1), 255)
-    }
+    // 2px@48 在 16px 只有 0.67px，抗锯齿后角点不是全透明；256px 的 10.67px 圆角则应完全透明。
+    const small = icoFrame(ico, 16)
+    assert.ok(icoAlphaAt(small, 0, 0) < 255, '16px corner must be antialiased')
+    assert.equal(icoAlphaAt(small, 8, 8), 255)
+    const large = icoFrame(ico, 256)
+    assert.ok(icoAlphaAt(large, 0, 0) <= 8, '256px corner must be transparent')
+    assert.equal(icoAlphaAt(large, 128, 128), 255)
   })
 
   test('icon.png is a 512 RGBA rounded png', async () => {
