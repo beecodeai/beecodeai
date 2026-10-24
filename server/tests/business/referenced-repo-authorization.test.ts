@@ -177,6 +177,10 @@ describe('referenced repo write authorization', () => {
     await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
+    // owner 动作只认负责人：先转交给 B，403 才只会来自 repo 引用写入门。
+    expect(
+      (await rpc('task/setOwner', { id: taskId, userId: B.id }, A.token)).response.status,
+    ).toBe(200)
 
     const denied = await rpc(
       'comment/create',
@@ -195,6 +199,9 @@ describe('referenced repo write authorization', () => {
     const X = await createRepo(A.token, 'private-x')
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
+    expect(
+      (await rpc('task/setOwner', { id: taskId, userId: A.id }, A.token)).response.status,
+    ).toBe(200)
 
     const ok = await rpc(
       'comment/create',

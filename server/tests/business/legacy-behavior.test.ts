@@ -356,6 +356,11 @@ describe('legacy center API behavior', () => {
     const repo = await createGitRepo()
     const task = (await rpc('task/create', { repoId: repo.id, title: 'Task' })).body
     const taskId = Number(task.id)
+    // owner 动作只认负责人：显式把创建者设为负责人（真实产品里由分配 Agent / 转交产生）。
+    expect(
+      (await rpc('task/setOwner', { id: taskId, userId: Number(task.createdByUserId) })).response
+        .status,
+    ).toBe(200)
 
     const created = await rpc('comment/create', { taskId, content: 'created' })
     expect(created.response.status).toBe(200)
