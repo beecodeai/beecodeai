@@ -1,4 +1,4 @@
-import { and, asc, sql as drizzleSql, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, sql as drizzleSql, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import type { ServerOrm } from './db/database.js'
 import {
@@ -110,7 +110,7 @@ export function repoRow(row: Record<string, unknown>) {
 export function taskRow(row: Record<string, unknown>) {
   return {
     id: Number(row.id),
-    repoId: Number(row.repoId),
+    repoId: row.repoId == null ? null : Number(row.repoId),
     teamId: Number(row.teamId),
     ...(row.teamName == null ? {} : { teamName: String(row.teamName) }),
     ...(row.repoName == null ? {} : { repoName: String(row.repoName) }),
@@ -171,8 +171,7 @@ export async function assertComputer(db: ServerOrm, computerId: number) {
 
 export async function assertRepo(db: ServerOrm, repoId: number) {
   const repo = await getRow(db, 'repos', repoId)
-  if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
-    objectNotFound('repo', repoId)
+  if (!repo || repo.deletedAt !== null) objectNotFound('repo', repoId)
   return repo
 }
 

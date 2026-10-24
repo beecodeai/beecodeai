@@ -252,8 +252,10 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       if (current.status === 'open' && mentions.agentIds.length > 0) {
-        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
-        if (!repo) objectNotFound('repo', current.repoId)
+        const [repo] =
+          current.repoId === null
+            ? []
+            : await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         const candidateAgentIds = mentions.agentIds.filter(
           (agentId) => !explicitMembershipAgentIds.has(agentId),
         )
@@ -285,7 +287,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             throw new RpcError('ComputerDeleted', '电脑已删除', {
               computerId: agent.computerId,
             })
-          if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+          if (repo && repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
             throw new RpcError('RepoComputerMismatch', '智能体属于其他电脑', {
               repoId: repo.id,
               repoComputerId: repo.computerId,
@@ -300,8 +302,10 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
       // 显式指令中的新成员沿用成员变更的 Agent/Computer 合同校验
       if (requested.some((change) => change.action === 'assign_agent')) {
-        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
-        if (!repo) objectNotFound('repo', current.repoId)
+        const [repo] =
+          current.repoId === null
+            ? []
+            : await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         const assignIds = requested
           .filter((change) => change.action === 'assign_agent')
           .map((change) => change.agentId)
@@ -325,7 +329,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             throw new RpcError('ComputerDeleted', '电脑已删除', {
               computerId: agent.computerId,
             })
-          if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
+          if (repo && repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
             throw new RpcError('RepoComputerMismatch', '智能体属于其他电脑', {
               repoId: repo.id,
               repoComputerId: repo.computerId,

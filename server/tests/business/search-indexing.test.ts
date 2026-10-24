@@ -186,35 +186,31 @@ describe('Event search outbox boundary', () => {
     expect(await orm.select().from(searchOutbox).where(eq(searchOutbox.kind, 'event'))).toEqual([])
   })
 
-  it('does not enqueue Events from the hidden systemTest Repo', async () => {
+  it('enqueues Events from a system-team Task without a repo; visibility is filtered at query time', async () => {
     const target = await database()
     const orm = target.database.orm
-    await orm.insert(repos).values({
-      id: 2,
-      name: 'System test',
-      repoType: 'systemTest',
-      createdAt: 1,
-      updatedAt: 1,
-    })
     await orm.insert(tasks).values({
       id: 2,
-      repoId: 2,
+      repoId: null,
+      teamId: target.defaultTeamId,
       title: 'Hidden',
       status: 'open',
       createdAt: 1,
       updatedAt: 1,
     })
 
-    await orm.transaction((tx) =>
+    const eventId = await orm.transaction((tx) =>
       recordTaskEvent(tx, {
         taskId: 2,
         type: 'comment',
         author: { type: 'user', id: null, taskId: null },
-        content: 'must stay hidden',
+        content: 'no repo event',
         at: 10,
       }),
     )
 
-    expect(await orm.select().from(searchOutbox).where(eq(searchOutbox.kind, 'event'))).toEqual([])
+    expect(
+      await orm.select().from(searchOutbox).where(eq(searchOutbox.kind, 'event')),
+    ).toMatchObject([{ sourceId: eventId }])
   })
 })

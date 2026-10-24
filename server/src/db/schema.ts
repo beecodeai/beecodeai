@@ -334,13 +334,11 @@ export const repos = pgTable(
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
+    check('repos_repoType', sql`${table.repoType} IN ('git','local_path')`),
     index('idx_repos_teamId_deletedAt').on(table.teamId, table.deletedAt),
     uniqueIndex('idx_repos_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
-    uniqueIndex('idx_repos_systemTest')
-      .on(table.repoType)
-      .where(sql`${table.repoType} = 'systemTest'`),
   ],
 )
 
@@ -431,8 +429,8 @@ export const tasks = pgTable(
   'tasks',
   {
     id: id(),
-    repoId: integer('repoId').notNull(),
-    // 任务必须属于一个团队；S1 里 repoId 仍非空，且 teamId == repo.teamId
+    // 任务必须属于一个团队；repoId 可空 = 无库任务（临时工作区）
+    repoId: integer('repoId'),
     teamId: integer('teamId').notNull(),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),

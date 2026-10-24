@@ -182,17 +182,16 @@ export async function seedManualAcceptance({
   })
   // 置顶示例库，覆盖列表「置顶项排最前」
   await client.setRepoPinned({ repoId: repo.id, pinned: true })
-  // 覆盖多 host / 单段 SCP / 空代码库等来源形态
+  // 覆盖多 host / 单段 SCP 等来源形态；无库任务单独播种。
   const extraRepos = []
   for (const definition of [
     { name: '验收 GitHub 库', gitUrl: 'https://github.com/beecodeai/beecodeai.git' },
     { name: '验收 Gitee 库', gitUrl: 'https://gitee.com/beecodeai/demo-app.git' },
     { name: '验收 SCP 库', gitUrl: 'git@git.example.com:standalone.git' },
-    { name: '验收空代码库', repoType: 'empty' },
   ]) {
     extraRepos.push(
       await client.createRepo({
-        teamId: definition.name === '验收空代码库' ? secondTeam.id : team.id,
+        teamId: team.id,
         name: definition.name,
         repoType: definition.repoType ?? 'git',
         gitUrl: definition.gitUrl,
@@ -262,6 +261,11 @@ export async function seedManualAcceptance({
   }
   const closedTask = await client.createTask({ repoId: repo.id, title: '验收：已关闭的示例任务' })
   await client.closeTask({ taskId: closedTask.id })
+  // 无库任务：只给 teamId，不传 repoId；用于验收临时工作区链路。
+  const noRepoTask = await client.createTask({
+    teamId: secondTeam.id,
+    title: '验收：无代码库任务',
+  })
   return {
     providerIds: Object.fromEntries(
       [...providerBySelection].map(([selection, provider]) => [selection, provider.id]),
@@ -277,7 +281,6 @@ export async function seedManualAcceptance({
       github: extraRepos[0].id,
       gitee: extraRepos[1].id,
       scp: extraRepos[2].id,
-      empty: extraRepos[3].id,
     },
     credentialId: credential.id,
     teamId: team.id,
@@ -288,6 +291,7 @@ export async function seedManualAcceptance({
       backlog: backlogTask.id,
       pinned: pinnedTask.id,
       closed: closedTask.id,
+      noRepo: noRepoTask.id,
     },
   }
 }

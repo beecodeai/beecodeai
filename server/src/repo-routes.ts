@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
@@ -148,7 +148,7 @@ function repoUpdateChanges(
   return { before: beforeFields, after: afterFields }
 }
 
-async function requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
+async function _requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (!(await canUseRepo(db(ctx), actor, repoId)))
@@ -196,7 +196,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     z.object({
       teamId: IdSchema,
       name: NameSchema,
-      repoType: z.enum(['git', 'local_path', 'empty']).optional().default('git'),
+      repoType: z.enum(['git', 'local_path']).optional().default('git'),
       computerId: IdSchema.nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
@@ -302,7 +302,6 @@ const repoList: RpcHandler = async (ctx, raw) => {
     .innerJoin(teams, eq(teams.id, repos.teamId))
     .where(
       and(
-        ne(repos.repoType, 'systemTest'),
         isNull(repos.deletedAt),
         inArray(repos.id, visible),
         eq(teams.isSystem, false),
@@ -332,7 +331,7 @@ const repoGet: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const actor = await requireRepoReadActor(ctx)
   const row = await getRow(orm, 'repos', p.id)
-  if (!row || row.repoType === 'systemTest' || row.deletedAt !== null) objectNotFound('repo', p.id)
+  if (!row || row.deletedAt !== null) objectNotFound('repo', p.id)
   const [team] = await orm
     .select({ name: teams.name, ownerUserId: teams.ownerUserId })
     .from(teams)
@@ -374,7 +373,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       id: IdSchema,
       name: NameSchema.optional(),
       teamId: IdSchema.optional(),
-      repoType: z.enum(['git', 'local_path', 'empty']).optional(),
+      repoType: z.enum(['git', 'local_path']).optional(),
       computerId: IdSchema.nullable().optional(),
       localPath: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
@@ -612,8 +611,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   try {
     result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
-      if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
-        objectNotFound('repo', p.id)
+      if (!repo || repo.deletedAt !== null) objectNotFound('repo', p.id)
       const affectedInTx = [...(await teamMemberUserIds(tx, Number(repo.teamId)))]
       const openTasks = await tx
         .select({ id: tasks.id })

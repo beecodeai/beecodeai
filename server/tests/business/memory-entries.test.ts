@@ -63,7 +63,7 @@ async function seed() {
     id: 29,
     teamId: target.defaultTeamId,
     name: 'repo',
-    repoType: 'empty',
+    repoType: 'git',
     createdAt: 1,
     updatedAt: 1,
   })

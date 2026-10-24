@@ -11,7 +11,6 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
-import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let database: ServerDatabase
@@ -289,7 +288,7 @@ describe('legacy center API behavior', () => {
   it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
     const repo = await createGitRepo('repo')
     await target.client.query(
-      `INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (100,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING; INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","teamId","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,100,1,1)`,
+      `INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (100,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING`,
     )
     // 另造 actor 可读的第三库承接 repo mention 投影断言；repo 2 保留给下方的 systemTest 断言。
     await target.client.query(
@@ -321,7 +320,7 @@ describe('legacy center API behavior', () => {
       dtstart: Date.now() + 60_000,
     })
     await target.client.query(
-      `INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,2,100,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
+      `INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,NULL,100,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
     )
 
     // 描述里的凭证 mention 不再声明（忽略、当普通文本）；repo mention 仍投影 referencedRepoIds。

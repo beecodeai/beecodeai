@@ -1,4 +1,6 @@
 {
+  "id": "36f3d209-4129-4b51-a8c6-b955be9856a2",
+  "prevId": "7587c15f-ab9d-4836-87f6-f15d8f921ceb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2136,22 +2138,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "idx_repos_systemTest": {
-          "name": "idx_repos_systemTest",
-          "columns": [
-            {
-              "expression": "repoType",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"repos\".\"repoType\" = 'systemTest'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {},
@@ -2166,6 +2152,10 @@
         "repos_git_no_computer": {
           "name": "repos_git_no_computer",
           "value": "\"repos\".\"repoType\" <> 'git' OR \"repos\".\"computerId\" IS NULL"
+        },
+        "repos_repoType": {
+          "name": "repos_repoType",
+          "value": "\"repos\".\"repoType\" IN ('git','local_path')"
         }
       },
       "isRLSEnabled": false
@@ -2900,7 +2890,7 @@
           "name": "repoId",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "teamId": {
           "name": "teamId",
@@ -3680,10 +3670,8 @@
   "policies": {},
   "views": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
-  },
-  "id": "7587c15f-ab9d-4836-87f6-f15d8f921ceb",
-  "prevId": "00000000-0000-0000-0000-000000000000"
+    "tables": {}
+  }
 }

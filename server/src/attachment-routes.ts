@@ -8,11 +8,11 @@ import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-li
 import { attachmentExtension, attachmentFilePath, attachmentRef } from './attachment-ref.js'
 import { loadAttachmentById } from './attachment-resolve.js'
 import { parse, type Register, stamp } from './business-shared.js'
-import { attachments, tasks } from './db/schema.js'
+import { attachments, repos, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { resolveFileContentType } from './mime-resolver.js'
 import {
-  canReadRepo,
+  canReadTeam,
   type RepoReadActor,
   repoPermissionDenied,
   requireRepoReadActor,
@@ -82,12 +82,23 @@ export async function commitAttachment(
     const row = await deps.db.orm.transaction(async (tx) => {
       if (input.taskId) {
         const [task] = await tx
-          .select({ id: tasks.id, repoId: tasks.repoId })
+          .select({ id: tasks.id, teamId: tasks.teamId, repoId: tasks.repoId })
           .from(tasks)
           .where(eq(tasks.id, input.taskId))
           .for('update')
         if (!task) notFound('task', input.taskId)
-        if (!input.actor.isSuperAdmin && !(await canReadRepo(tx, input.actor, Number(task.repoId))))
+        // 软删库的存量任务与读侧一致按不存在处理；无库任务不适用。
+        if (task.repoId !== null) {
+          const [repo] = await tx
+            .select({ deletedAt: repos.deletedAt })
+            .from(repos)
+            .where(eq(repos.id, task.repoId))
+            .limit(1)
+          if ((!repo || repo.deletedAt !== null) && !input.actor.isSuperAdmin)
+            repoPermissionDenied()
+        }
+        // 上传与读侧同一判据：任务所属团队的成员/超管；无库任务也不例外。
+        if (!input.actor.isSuperAdmin && !(await canReadTeam(tx, input.actor, Number(task.teamId))))
           repoPermissionDenied()
       }
       // id 由数据库 identity 生成：先 insert 拿到 id，再按行拼 final 路径并落盘。

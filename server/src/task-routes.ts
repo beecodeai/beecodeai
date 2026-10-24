@@ -152,10 +152,52 @@ async function assertValidParentLink(
   }
 }
 
+/**
+ * 任务归属解析（创建）：teamId 与 repoId 至少给一个。
+ * repoId 存在时 teamId 可省略、由库推导；显式 teamId 与库不一致 -> RepoNotInTeam；
+ * 无库任务必须显式给 teamId。校验只在这里做一次。
+ */
+async function resolveCreatePlacement(
+  tx: TaskTransaction,
+  actor: Awaited<ReturnType<typeof resolveRepoReadActor>>,
+  input: { teamId?: number | undefined; repoId?: number | null | undefined },
+): Promise<{ teamId: number; repoId: number | null }> {
+  const hasRepo = input.repoId !== undefined && input.repoId !== null
+  if (input.teamId === undefined && !hasRepo)
+    throw new RpcError('InvalidParams', '必须提供 teamId 或 repoId')
+  let repo: typeof repos.$inferSelect | undefined
+  if (hasRepo) {
+    ;[repo] = await tx
+      .select()
+      .from(repos)
+      .where(eq(repos.id, input.repoId as number))
+      .limit(1)
+      .for('update')
+    if (!repo || repo.deletedAt !== null) objectNotFound('repo', input.repoId as number)
+  }
+  const teamId = input.teamId ?? (repo ? Number(repo.teamId) : undefined)
+  if (teamId === undefined) throw new RpcError('InvalidParams', '无库任务必须提供 teamId')
+  if (repo && Number(repo.teamId) !== teamId)
+    throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  const [team] = await tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.id, teamId))
+    .limit(1)
+    .for('update')
+  if (!team) throw new RpcError('InvalidParams', '团队不存在')
+  if (!(await canReadTeam(tx, actor, teamId)))
+    throw new RpcError('PermissionDenied', '你没有权限在该团队创建任务')
+  return { teamId, repoId: repo ? Number(repo.id) : null }
+}
+
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
-      repoId: IdSchema,
+      // teamId 与 repoId 至少给一个；给 repoId 时 teamId 可省略（由库推导）
+      teamId: IdSchema.optional(),
+      repoId: IdSchema.nullable().optional(),
       title: z.string().trim().min(1),
       description: z.string().optional(),
       // 仅重复任务创建时由客户端显式传入；普通任务不传，由服务端播种本库自动授权。
@@ -184,18 +226,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
   const sourceEventId = input.sourceEventId ?? null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
-    const [repo] = await tx
-      .select()
-      .from(repos)
-      .where(eq(repos.id, input.repoId))
-      .limit(1)
-      .for('update')
-    if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
-      objectNotFound('repo', input.repoId)
-    if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-    const teamId = Number(repo.teamId)
-    if (!(await canReadTeam(tx, actor, teamId)))
-      throw new RpcError('PermissionDenied', '你没有权限在该团队创建任务')
+    const placement = await resolveCreatePlacement(tx, actor, input)
+    const teamId = placement.teamId
     // Agent 建任务必须锚定触发它的事件；负责人 = 事件 @ 的在岗成员，没 @ 则当前在岗 executor。
     if (author.type === 'agent') {
       if (sourceEventId === null)
@@ -296,7 +328,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     const [created] = await tx
       .insert(tasks)
       .values({
-        repoId: input.repoId,
+        repoId: placement.repoId,
         teamId,
         ownerUserId,
         createdByUserId,
@@ -511,10 +543,17 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
 
 async function taskNameMaps(
   orm: Parameters<RpcHandler>[0]['deps']['db']['orm'],
-  rows: ReadonlyArray<{ teamId: number; repoId: number }>,
+  rows: ReadonlyArray<{ teamId: number; repoId: number | null }>,
 ): Promise<{ teamNameById: Map<number, string>; repoNameById: Map<number, string> }> {
   const teamIds = [...new Set(rows.map((row) => Number(row.teamId)))]
-  const repoIds = [...new Set(rows.map((row) => Number(row.repoId)))]
+  const repoIds = [
+    ...new Set(
+      rows
+        .map((row) => row.repoId)
+        .filter((repoId): repoId is number => repoId !== null)
+        .map((repoId) => Number(repoId)),
+    ),
+  ]
   const [teamRows, repoRows] = await Promise.all([
     teamIds.length === 0
       ? Promise.resolve([] as Array<{ id: number; name: string }>)
@@ -542,7 +581,7 @@ function withTaskNames(
   return {
     ...row,
     teamName: names.teamNameById.get(Number(row.teamId)) ?? null,
-    repoName: names.repoNameById.get(Number(row.repoId)) ?? null,
+    repoName: row.repoId === null ? null : (names.repoNameById.get(Number(row.repoId)) ?? null),
   }
 }
 

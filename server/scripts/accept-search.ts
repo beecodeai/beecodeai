@@ -282,7 +282,7 @@ async function main(): Promise<void> {
       now: () => now,
     }).processOnce()
     if (
-      !(await request(replacementToken, [source.repoId])).items.some(
+      !(await request(replacementToken, source.repoId === null ? [] : [source.repoId])).items.some(
         (item) => item.task.id === source.id,
       )
     )
@@ -299,7 +299,7 @@ async function main(): Promise<void> {
       now: () => now,
     }).processOnce()
     if (
-      (await request(replacementToken, [source.repoId])).items.some(
+      (await request(replacementToken, source.repoId === null ? [] : [source.repoId])).items.some(
         (item) => item.task.id === source.id,
       )
     )

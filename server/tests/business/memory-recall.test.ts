@@ -55,7 +55,7 @@ async function seed() {
   await db.insert(repos).values({
     id: 29,
     name: 'repo',
-    repoType: 'empty',
+    repoType: 'git',
     createdAt: 1,
     updatedAt: 1,
   })

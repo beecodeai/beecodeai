@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
+import { recordAudit, requireAuditActor } from './audit.js'
 import {
   IdSchema,
   markdownLinkText,
@@ -40,7 +41,7 @@ import {
   type TaskEventInput,
   type TaskTransaction,
 } from './task-events.js'
-import { applyRepoChange } from './task-repo-change.js'
+import { applyRepoChange, applyTeamChange } from './task-repo-change.js'
 import {
   WORKFLOW_EVENT_TYPE,
   type WorkflowAction,
@@ -273,6 +274,17 @@ async function requiredTask(tx: TaskTransaction, taskId: number): Promise<Locked
   return task
 }
 
+/** 任务库已软删（或行缺失）；无库任务不适用，返回 false。 */
+async function taskRepoDeleted(tx: TaskTransaction, repoId: number | null): Promise<boolean> {
+  if (repoId === null) return false
+  const [repo] = await tx
+    .select({ deletedAt: repos.deletedAt })
+    .from(repos)
+    .where(eq(repos.id, repoId))
+    .limit(1)
+  return !repo || repo.deletedAt !== null
+}
+
 /** 描述与重复设置只在「待办」时可改：任务开放且没有任何 Agent（含已暂停）。 */
 function isDescriptionEditable(task: LockedTask): boolean {
   return task.status === 'open' && task.agentIds.length === 0 && task.pausedAgentIds.length === 0
@@ -282,7 +294,8 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
       id: z.number().int().positive(),
-      repoId: IdSchema.optional(),
+      teamId: IdSchema.optional(),
+      repoId: IdSchema.nullable().optional(),
       title: z.string().min(1).optional(),
       description: z.string().optional(),
       isRecurring: z.boolean().optional(),
@@ -300,11 +313,12 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     )
   const actor = await requireResourceActor(ctx)
   await assertTaskAccess(ctx.deps.db.orm, actor, input.id)
+  const auditActor = await requireAuditActor(ctx)
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
       // 目标库先于任务行加锁，与 task/create 的锁序一致，避免并发换库 / 建任务死锁。
-      if (input.repoId !== undefined)
+      if (input.repoId !== undefined && input.repoId !== null)
         await tx
           .select({ id: repos.id })
           .from(repos)
@@ -312,9 +326,30 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           .limit(1)
           .for('update')
       const current = await requiredTask(tx, input.id)
-      // 换库与标题/描述/重复设置同事务：任一失败一起回滚。仅「从未开始」的任务可换库。
-      if (input.repoId !== undefined && input.repoId !== current.repoId)
+      const currentTeamId = Number(current.teamId)
+      const nextTeamId = input.teamId ?? currentTeamId
+      const teamChanged = nextTeamId !== currentTeamId
+      const repoChanged = input.repoId !== undefined && input.repoId !== current.repoId
+      // 归属变更与标题/描述/重复设置同事务：任一失败一起回滚。仅「从未开始」的任务可变更。
+      if (teamChanged || input.repoId === null)
+        await applyTeamChange(tx, actor, current, nextTeamId, input.repoId)
+      else if (repoChanged && input.repoId !== undefined && input.repoId !== null)
         await applyRepoChange(tx, actor, current, input.repoId)
+      if (teamChanged)
+        await recordAudit(tx, {
+          action: 'task/setTeam',
+          targetType: 'task',
+          targetId: current.id,
+          targetName: current.title,
+          actor: auditActor,
+          before: { teamId: currentTeamId, repoId: current.repoId },
+          after: {
+            teamId: nextTeamId,
+            repoId: input.repoId === undefined ? current.repoId : input.repoId,
+          },
+          sourceIp: ctx.sourceIp ?? null,
+          requestId: ctx.requestId,
+        })
       // 描述确有变化且任务不是「待办」时拒绝：运行中（有 Agent）或已关闭都锁定。
       if (
         input.description !== undefined &&
@@ -372,8 +407,8 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         await assertActiveAgentIds(tx, recurring.recurringAgentIds)
         await assertAllowedTaskAgentIds(tx, {
           actor,
-          // repo 在同一次保存内变更时，候选按变更后的库判定（v2 §6）。
-          teamId: current.teamId,
+          // 团队/库在同一次保存内变更时，候选按变更后的团队判定。
+          teamId: nextTeamId,
           // 存量 recurringAgentIds 允许保留（不因历史值不再属于候选而挡住周期编辑），
           // 新增值仍受候选集限制。
           memberIds: [...current.agentIds, ...current.pausedAgentIds, ...current.recurringAgentIds],
@@ -458,30 +493,16 @@ const taskLifecycle =
       ctx.deps.db.orm,
       async (tx, changes) => {
         const current = await requiredTask(tx, input.id)
-        if (kind === 'close') {
-          const [closingRepo] = await tx
-            .select({ deletedAt: repos.deletedAt })
-            .from(repos)
-            .where(eq(repos.id, current.repoId))
-            .limit(1)
-          if (!closingRepo || closingRepo.deletedAt !== null)
-            throw new RpcError('ObjectNotFound', '对象不存在', {
-              objectType: 'task',
-              objectId: String(input.id),
-            })
-        }
+        if (kind === 'close' && (await taskRepoDeleted(tx, current.repoId)))
+          throw new RpcError('ObjectNotFound', '对象不存在', {
+            objectType: 'task',
+            objectId: String(input.id),
+          })
         // 软删当前库：仅「原 owner/成员或超管」保留既有 RepoDeleted；其余走原授权块 → 403
-        if (kind === 'reopen') {
-          const [repo] = await tx
-            .select({ deletedAt: repos.deletedAt })
-            .from(repos)
-            .where(eq(repos.id, current.repoId))
-            .limit(1)
-          if (!repo || repo.deletedAt !== null) {
-            const memberIds = await teamMemberUserIds(tx, Number(current.teamId))
-            if (actor.isSuperAdmin || (author.type === 'user' && memberIds.has(actor.userId)))
-              throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
-          }
+        if (kind === 'reopen' && (await taskRepoDeleted(tx, current.repoId))) {
+          const memberIds = await teamMemberUserIds(tx, Number(current.teamId))
+          if (actor.isSuperAdmin || (author.type === 'user' && memberIds.has(actor.userId)))
+            throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
         }
         // 关闭/重开：用户成员 / 父 executor（不受成员限制）/ 特权 executor（受 owner 上限）/ 超管。
         if (!actor.isSuperAdmin) {
@@ -500,15 +521,8 @@ const taskLifecycle =
           }
           if (!allowed) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
         }
-        if (kind === 'reopen') {
-          const [repo] = await tx
-            .select({ deletedAt: repos.deletedAt })
-            .from(repos)
-            .where(eq(repos.id, current.repoId))
-            .limit(1)
-          if (!repo || repo.deletedAt !== null)
-            throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
-        }
+        if (kind === 'reopen' && (await taskRepoDeleted(tx, current.repoId)))
+          throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
         const at = Date.now()
         if (kind === 'close') {
           await deleteTaskCredentials(tx, input.id, at)

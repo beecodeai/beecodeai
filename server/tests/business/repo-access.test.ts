@@ -273,7 +273,12 @@ describe('repo canGovern projection', () => {
   it('owner/成员/陌生人/超管 矩阵 + create/update/get/list 一致', async () => {
     const created = await rpc(
       'repo/create',
-      { teamId: 1, name: 'can-govern', repoType: 'empty' },
+      {
+        teamId: 1,
+        name: 'can-govern',
+        repoType: 'git',
+        gitUrl: 'https://example.test/can-govern.git',
+      },
       A.token,
     )
     expect(created.response.status).toBe(200)
@@ -313,7 +318,12 @@ describe('repo DTO shape', () => {
   it('get/list/create/update 响应不含 visibility 键', async () => {
     const created = await rpc(
       'repo/create',
-      { teamId: 1, name: 'dto-shape', repoType: 'empty' },
+      {
+        teamId: 1,
+        name: 'dto-shape',
+        repoType: 'git',
+        gitUrl: 'https://example.test/dto-shape.git',
+      },
       A.token,
     )
     expect(created.response.status).toBe(200)

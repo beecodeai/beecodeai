@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repos, sessions, tasks } from './db/schema.js'
+import { agents, computers, repos, sessions, tasks, teams } from './db/schema.js'
 import { RpcError } from './rpc.js'
 
 export type SessionAuthority = {
@@ -8,20 +8,29 @@ export type SessionAuthority = {
   computer: Record<string, unknown>
   task: Record<string, unknown>
   agent: Record<string, unknown>
-  repo: Record<string, unknown>
+  repo: Record<string, unknown> | null
+  team: Record<string, unknown>
 }
 
 export async function sessionAuthority(db: ServerOrm, id: number): Promise<SessionAuthority> {
   const [row] = await db
-    .select({ session: sessions, computer: computers, task: tasks, agent: agents, repo: repos })
+    .select({
+      session: sessions,
+      computer: computers,
+      task: tasks,
+      agent: agents,
+      repo: repos,
+      team: teams,
+    })
     .from(sessions)
     .leftJoin(computers, eq(computers.id, sessions.computerId))
     .leftJoin(tasks, eq(tasks.id, sessions.taskId))
     .leftJoin(agents, eq(agents.id, sessions.agentId))
     .leftJoin(repos, eq(repos.id, tasks.repoId))
+    .leftJoin(teams, eq(teams.id, tasks.teamId))
     .where(eq(sessions.id, id))
   if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: id })
-  if (!row.computer || !row.task || !row.agent || !row.repo)
+  if (!row.computer || !row.task || !row.agent || !row.team)
     throw new RpcError('InternalError', 'Canonical session relationship is broken')
   if (row.agent.deletedAt !== null)
     throw new RpcError('ObjectNotFound', 'Agent not found', {
