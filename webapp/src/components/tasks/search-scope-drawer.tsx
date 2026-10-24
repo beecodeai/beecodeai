@@ -84,7 +84,7 @@ export function SearchScopeDrawer({
     )
     const single = teams.find((team) => team.id === selectedTeamIds[0])
     const label = allSelected
-      ? '全部任务'
+      ? '全部团队'
       : selectedTeamIds.length === 1 && single
         ? single.name
         : `${selectedTeamIds.length} 个团队`

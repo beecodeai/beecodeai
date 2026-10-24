@@ -5,7 +5,7 @@ import { SearchResultCard } from '@/components/tasks/search-result-card'
 import { SearchScopeDrawer } from '@/components/tasks/search-scope-drawer'
 import { Button, Input } from '@/components/ui'
 import { useSearchStore } from '@/services/search-store'
-import { DEFAULT_TEAM_ID, MINE_TEAM_ID, useTeamStore } from '@/services/team-store'
+import { useTeamStore } from '@/services/team-store'
 
 export function TaskSearch() {
   const navigate = useNavigate()
@@ -13,22 +13,12 @@ export function TaskSearch() {
   const restoredScrollTopRef = useRef(useSearchStore.getState().scrollTop)
   const [scopeOpen, setScopeOpen] = useState(false)
   const teams = useTeamStore((state) => state.teams)
-  const activeTeamId = useTeamStore((state) => state.activeTeamId)
   const search = useSearchStore()
 
   const initialScope = useMemo(() => {
-    const team = teams.find((item) => item.id === activeTeamId)
-    const allTeamIds = teams.map((item) => item.id)
-    return {
-      teamIds: !team || team.id === DEFAULT_TEAM_ID ? allTeamIds : [team.id],
-      label:
-        activeTeamId === MINE_TEAM_ID
-          ? '我的'
-          : activeTeamId === DEFAULT_TEAM_ID
-            ? '全部任务'
-            : (team?.name ?? '全部任务'),
-    }
-  }, [activeTeamId, teams])
+    // 搜索范围只有团队；默认全部团队，不从当前激活团队收窄
+    return { teamIds: teams.map((item) => item.id), label: '全部团队' }
+  }, [teams])
 
   useEffect(() => {
     if (teams.length === 0) return
@@ -47,7 +37,7 @@ export function TaskSearch() {
 
   function searchAllTeams() {
     const allTeamIds = teams.map((team) => team.id)
-    void search.applyFilters(allTeamIds, '全部任务', search.timeFilter)
+    void search.applyFilters(allTeamIds, '全部团队', search.timeFilter)
   }
 
   return (

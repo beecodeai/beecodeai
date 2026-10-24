@@ -72,6 +72,7 @@ let repos = acceptance
   ? [
       {
         id: 701,
+        teamId: 1,
         name: 'BPR 5 Repo',
         repoType: 'git',
         computerId: null,
