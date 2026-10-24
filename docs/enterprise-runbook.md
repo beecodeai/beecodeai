@@ -167,6 +167,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
     sudo ./deploy.sh --deployment <代号> --external-env-file /secure/beecodeai-server.env
 
 - upgrade 只重建 Server；status 增加 `Dependencies:` 行（external / bundled）；uninstall 只删除本部署 Server 容器与网络，保留附件卷、制品目录、状态文件和外部依赖数据。
+- external 模式下 Server 的 Gitea / OIDC 三项（`BEECODEAI_SERVER_GITEA_URL`、`BEECODEAI_SERVER_GITEA_SERVICE_TOKEN`、`BEECODEAI_SERVER_OIDC_CLIENT_SECRET`）在 `deploy.env` 中为空时会从 `external.env` 导入并写回（老部署的一次性迁移）；迁移后以 `deploy.env` 为准。要从新的 `external.env` 重新导入，先 `server install --clear-gitea` 再重跑；要长期停用 Gitea 集成，还需让 `external.env` 不再提供对应值。
 
 ### 2.6 排障
 

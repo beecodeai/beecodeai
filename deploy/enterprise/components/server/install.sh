@@ -239,6 +239,17 @@ resolve_gitea() {
   GITEA_URL=$(env_get "$MANIFEST" GITEA_URL)
   GITEA_SERVICE_TOKEN=$(env_get "$MANIFEST" GITEA_SERVICE_TOKEN)
   OIDC_CLIENT_SECRET=$(env_get "$MANIFEST" OIDC_CLIENT_SECRET)
+  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+    # External deployments kept Gitea/OIDC only in external.env, and old
+    # deploy.env files may carry empty GITEA_* lines. Import the empty ones so
+    # compose's explicit environment no longer pins "" over the env_file.
+    [[ -n "$GITEA_URL" ]] ||
+      GITEA_URL=$(env_get "$EXTERNAL_ENV_FILE" BEECODEAI_SERVER_GITEA_URL)
+    [[ -n "$GITEA_SERVICE_TOKEN" ]] ||
+      GITEA_SERVICE_TOKEN=$(env_get "$EXTERNAL_ENV_FILE" BEECODEAI_SERVER_GITEA_SERVICE_TOKEN)
+    [[ -n "$OIDC_CLIENT_SECRET" ]] ||
+      OIDC_CLIENT_SECRET=$(env_get "$EXTERNAL_ENV_FILE" BEECODEAI_SERVER_OIDC_CLIENT_SECRET)
+  fi
 }
 
 ensure_secrets() {

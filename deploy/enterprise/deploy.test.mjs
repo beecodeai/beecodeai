@@ -541,6 +541,32 @@ test('external mode installs only Server and filters external.env', () => {
   rmSync(root, { recursive: true, force: true })
 })
 
+test('external mode imports Gitea/OIDC config from external.env', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-extgit-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  const url = 'http://gitea.example.test:13300'
+  const token = 'g'.repeat(40)
+  const secret = 's'.repeat(64)
+  const external = join(root, 'external-source.env')
+  writeFileSync(external, [
+    'BEECODEAI_SERVER_DATABASE_URL=postgresql://u:p@db.example:5432/beecodeai',
+    'BEECODEAI_SERVER_GITEA_URL=' + url,
+    'BEECODEAI_SERVER_GITEA_SERVICE_TOKEN=' + token,
+    'BEECODEAI_SERVER_OIDC_CLIENT_SECRET=' + secret,
+  ].join('\n') + '\n')
+  const common = ['--deployment', 'extg', '--data-dir', join(root, 'data'), '--public-url', 'http://127.0.0.1:19943', '--port', '19943']
+  assertOk(run(pkg, ['install', ...common, '--external-env-file', external], envFor(rt)), 'external install')
+  assert.equal(readEnv(manifest(root), 'GITEA_URL'), url)
+  assert.equal(readEnv(manifest(root), 'GITEA_SERVICE_TOKEN'), token)
+  assert.equal(readEnv(manifest(root), 'OIDC_CLIENT_SECRET'), secret)
+  assertOk(run(pkg, ['upgrade', ...common], envFor(rt)), 'external upgrade')
+  assert.equal(readEnv(manifest(root), 'GITEA_URL'), url)
+  assert.equal(readEnv(manifest(root), 'GITEA_SERVICE_TOKEN'), token)
+  assert.equal(readEnv(manifest(root), 'OIDC_CLIENT_SECRET'), secret)
+  rmSync(root, { recursive: true, force: true })
+})
+
 test('gitea uses explicit PostgreSQL networking and does not create the database', () => {
   const root = mkdtempSync(join(tmpdir(), 'beecodeai-gext-'))
   const rt = makeRuntime(root)
