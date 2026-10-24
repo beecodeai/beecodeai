@@ -45,6 +45,8 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
     task: {
       id: 1013,
       repoId: 323794,
+      teamId: 1,
+      teamName: '测试团队',
       title: 'Task',
       description: '',
       status: 'open',

@@ -44,14 +44,6 @@ describe('materializeRepoUse — 无克隆分支', () => {
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
 
-  it('empty / systemTest 没有可物化来源', async () => {
-    for (const repoType of ['empty', 'systemTest'] as const) {
-      await expect(
-        materializeRepoUse(9, { ...localPathParams, repoType, localPath: null }, 42),
-      ).rejects.toMatchObject({ code: 'InvalidParams' })
-    }
-  })
-
   it('git 缺少 url 或 branch 时在克隆前拒绝', async () => {
     await expect(materializeRepoUse(9, gitParams({ gitUrl: null }), 42)).rejects.toMatchObject({
       code: 'InvalidParams',

@@ -16,7 +16,7 @@ export interface AgentContext {
     description: string | null
     subdirectory: string | null
     localPath: string | null
-  }
+  } | null
   taskId: number
   agentMemory?: string
   repoPreparationWarning?: string
