@@ -58,9 +58,9 @@ beforeEach(async () => {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
   base = `http://127.0.0.1:${address.port}`
-  // 非 owner、但能访问任务库的 human：验证 owner 权限没有被放大成「任意 human」。
-  const added = await rpc('repo/addMember', { repoId: 1, userId: otherHumanId })
-  if (!added.response.ok) throw new Error(`failed to seed repo member: ${added.response.status}`)
+  // 非 owner、但能访问任务所属团队的 human：验证 owner 权限没有被放大成「任意 human」。
+  const added = await rpc('team/addMember', { teamId: 1, userId: otherHumanId })
+  if (!added.response.ok) throw new Error(`failed to seed team member: ${added.response.status}`)
 })
 
 afterEach(async () => {
@@ -331,7 +331,7 @@ describe('child_event on parent task', () => {
     })
   })
 
-  it('denies owner actions to a non-owner human with repo access', async () => {
+  it('denies owner actions to a non-owner human with team access', async () => {
     const result = await rpcAs(
       'comment/create',
       { taskId: 2, content: '我批准', workflowAction: 'confirm' },
