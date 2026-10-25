@@ -80,6 +80,10 @@ export async function runAuthRecovery(
   }
 }
 
+/**
+ * 交互读取隐藏口令：需要 TTY。自动化喂入时每个提示要分次写入（两个提示之间留间隔），
+ * 同一 chunk 里换行之后的字符会被丢弃，下一个提示会一直等。
+ */
 async function readHiddenPassword(prompt: string): Promise<string> {
   if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stdin.setRawMode)
     throw new Error('A TTY is required')
