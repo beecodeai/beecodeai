@@ -115,8 +115,10 @@ resolve_gitea() {
     GITEA_URL=$(env_get "$GITEA_ENDPOINT_FILE" GITEA_URL)
     GITEA_SERVICE_TOKEN=$(env_get "$GITEA_ENDPOINT_FILE" GITEA_SERVICE_TOKEN)
     OIDC_CLIENT_SECRET=$(env_get "$GITEA_ENDPOINT_FILE" GITEA_OIDC_CLIENT_SECRET)
-    [[ -n "$GITEA_URL" && -n "$GITEA_SERVICE_TOKEN" ]] ||
-      fail "components/gitea/gitea.env endpoint is missing GITEA_URL or GITEA_SERVICE_TOKEN: $GITEA_ENDPOINT_FILE"
+    # GITEA_URL alone is enough to enable the OIDC provider; the service token
+    # is filled by Gitea's install and is only needed for Git API calls.
+    [[ -n "$GITEA_URL" ]] ||
+      fail "Gitea endpoint is missing GITEA_URL: $GITEA_ENDPOINT_FILE"
     [[ -n "$OIDC_CLIENT_SECRET" ]] || OIDC_CLIENT_SECRET=$(env_get "$MANIFEST" OIDC_CLIENT_SECRET)
     return
   fi

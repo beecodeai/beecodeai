@@ -34,14 +34,39 @@ install_component() {
   "$PACKAGE_DIR/components/$component/install.sh"
 }
 
-# Gitea starts once: it writes its endpoint/service token and the OIDC login
-# source (the source is a DB row; Gitea only fetches discovery when a user
-# clicks login). Server then starts with that endpoint and its OIDC provider
-# active. The final check fails loud if Server discovery is not reachable.
+# Seed the endpoint with only the public Gitea URL before Server starts. Server
+# needs the URL to enable its OIDC provider; the service token is created later
+# by Gitea and is not required for OIDC. Gitea overwrites this file with the
+# real service token on its (single) install pass.
+seed_gitea_endpoint() {
+  local file="$DATA_DIR/endpoints/gitea.env" gitea_env="$PACKAGE_DIR/components/gitea/gitea.env"
+  local root_url http_port
+  [[ -f "$file" ]] && return 0
+  root_url=$(env_get "$gitea_env" GITEA_ROOT_URL)
+  if [[ -z "$root_url" ]]; then
+    http_port=$(env_get "$gitea_env" GITEA_HTTP_PORT); [[ -n "$http_port" ]] || http_port=13300
+    root_url="http://$PUBLIC_HOST:$http_port"
+  fi
+  mkdir -p "$DATA_DIR/endpoints"
+  chmod 700 "$DATA_DIR/endpoints" 2>/dev/null || true
+  cat >"$file" <<EOF
+GITEA_URL=$root_url
+GITEA_SERVICE_TOKEN=
+GITEA_SSO_SOURCE_NAME=beecodeai
+GITEA_OIDC_CLIENT_ID=beecodeai
+GITEA_OIDC_CLIENT_SECRET=$GITEA_OIDC_SECRET
+EOF
+  chmod 600 "$file"
+}
+
+# v30 order: Server starts first with the seeded URL (OIDC provider ready),
+# Gitea installs last (writes the real token/endpoint and the login source),
+# then deploy.sh verifies discovery. Gitea is installed exactly once.
 install_component postgres
 install_component meilisearch
-install_component gitea
+seed_gitea_endpoint
 install_component server
+install_component gitea
 
 wait_server_oidc() {
   local deadline

@@ -26,7 +26,7 @@ sudo ./deploy.sh
 
 - 没装 Docker 时自动调用包内 `docker-install`（阿里云 Docker CE 镜像）；
 - **离线镜像**：包内 `server.docker` 与 `images/*.docker` 由 `deploy.sh` 自动 `docker load`；Compose 使用 `pull_policy: never`，**不会联网拉镜像**。只有 Docker Engine 或 Compose v2 未装时，才需要访问 `mirrors.aliyun.com`。
-- 自动生成数据库口令、主密钥与 bootstrap code，按 postgres → meilisearch → gitea → server 的顺序起四个组件（Gitea 只安装一次，先写 endpoint/OIDC 登录源，Server 再带 endpoint 启动），并执行 migration；
+- 自动生成数据库口令、主密钥与 bootstrap code，按 postgres → meilisearch → server → gitea 的顺序起四个组件（Server 先用预置 Gitea URL 启动，Gitea 最后安装一次并写 endpoint/token/OIDC 登录源），并执行 migration；
 - 结束会打印：
   - `Server`（优先 Tailscale MagicDNS 名称）
   - `Gitea` 地址与 `data/endpoints/gitea.env`

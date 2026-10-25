@@ -304,7 +304,7 @@ test('full install runs postgres, meilisearch, server, gitea and only announces 
   const env = { ...fake.env, ORDER_LOG: order }
   let result = run(pkg, join(pkg, 'deploy.sh'), env)
   assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(readFileSync(order, 'utf8').trim().split('\n'), ['postgres', 'meilisearch', 'gitea', 'server'])
+  assert.deepEqual(readFileSync(order, 'utf8').trim().split('\n'), ['postgres', 'meilisearch', 'server', 'gitea'])
   assert.match(result.stdout, /First install: open the Server App Git page/)
 
   result = run(pkg, join(pkg, 'deploy.sh'), env)
