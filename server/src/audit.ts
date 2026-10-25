@@ -69,7 +69,10 @@ export interface ExcludedMethod {
   method: string
   reason: string
 }
-/** 非 RPC 的治理动作：只写成功审计，不参与失败钩子。 */
+/**
+ * 非 RPC 的治理动作：只写成功审计，不参与失败钩子。
+ * 登记后才会进入 audit/methods 筛选目录；不登记则审计页无法按该动作筛选。
+ */
 export interface ManualAuditAction {
   action: string
   targetType: string
