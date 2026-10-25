@@ -866,14 +866,14 @@ it('preserves the two installer concurrency and platform errors', async () => {
   }
 })
 
-it('rewrites Daemon InvalidDaemonResponse to one actionable copy at the HTTP egress', async () => {
+it('passes through the Daemon InvalidDaemonResponse message unchanged', async () => {
   daemonHandler = (path) => {
     if (path === '/api/daemon/runtime/resource')
       return {
         status: 502,
         body: {
           code: 'InvalidDaemonResponse',
-          message: 'Daemon returned an invalid success response',
+          message: '电脑端返回的数据异常：资源快照校验失败，请升级电脑端后重试',
         },
       }
     return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
@@ -884,7 +884,7 @@ it('rewrites Daemon InvalidDaemonResponse to one actionable copy at the HTTP egr
   expect(result.response.status).toBe(502)
   expect(result.body).toEqual({
     code: 'InvalidDaemonResponse',
-    message: '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员',
+    message: '电脑端返回的数据异常：资源快照校验失败，请升级电脑端后重试',
   })
 })
 
