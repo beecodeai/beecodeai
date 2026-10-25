@@ -160,6 +160,7 @@ env_load() {
     [[ "$line" == *=* ]] || continue
     key=${line%%=*}
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    [[ -n "${line#*=}" ]] || continue
     export "$key=${line#*=}"
   done <"$file"
 }
@@ -314,7 +315,12 @@ render_component_env() {
   mkdir -p "$COMPONENT_DIR"
   tmp=$(mktemp "$COMPONENT_DIR/.env.XXXXXX")
   chmod 600 "$tmp"
-  [[ -f "$MANIFEST" ]] && cat "$MANIFEST" >>"$tmp"
+  if [[ -f "$MANIFEST" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ "$COMPONENT" == "gitea" && "$line" == GITEA_DB_HOST=* ]]; then continue; fi
+      printf '%s\n' "$line" >>"$tmp"
+    done <"$MANIFEST"
+  fi
   [[ -f "$COMPONENT_ENV" ]] && cat "$COMPONENT_ENV" >>"$tmp"
   {
     printf 'COMPOSE_PROJECT_NAME=%s\n' "$PROJECT"
@@ -350,7 +356,9 @@ render_component_env() {
     printf 'JOB_IMAGE=%s\n' "$img_job"
     printf 'SERVER_IMAGE_REPO=%s\n' "$SERVER_IMAGE_REPO"
   } >>"$tmp"
-  local sso
+  local sso server_build
+  server_build=$(printenv SERVER_BUILD_ID 2>/dev/null || true)
+  [[ -n "$server_build" ]] && printf 'SERVER_BUILD_ID=%s\n' "$server_build" >>"$tmp"
   sso=$(env_get "$MANIFEST" GITEA_SSO_SOURCE_NAME)
   [[ -n "$sso" ]] || sso=beecodeai
   printf 'GITEA_SSO_SOURCE_NAME=%s\n' "$sso" >>"$tmp"
@@ -444,7 +452,7 @@ ensure_network() {
 compose() {
   # compose <compose-file> [docker compose args...]
   local file="$1"; shift
-  COMPOSE_IGNORE_ORPHANS=1 docker compose \
+  docker compose \
     --env-file "$COMPOSE_ENV" \
     -p "$PROJECT" \
     -f "$file" "$@"
@@ -455,7 +463,7 @@ compose_with_overrides() {
   local file="$1" override="$2"; shift 2
   local -a files=(-f "$file")
   [[ -n "$override" && -f "$override" ]] && files+=(-f "$override")
-  COMPOSE_IGNORE_ORPHANS=1 docker compose \
+  docker compose \
     --env-file "$COMPOSE_ENV" \
     -p "$PROJECT" \
     "${files[@]}" "$@"
