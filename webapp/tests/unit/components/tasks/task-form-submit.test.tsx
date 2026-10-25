@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskForm } from '@/components/tasks/task-form.js'
+import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { RepoConfig } from '@/services/repo-store.js'
+import { useTaskStore } from '@/services/task-store.js'
 import type { TeamConfig } from '@/services/team-store.js'
 
 vi.mock('@/components/tasks/task-message-editor.js', () => ({
@@ -74,6 +76,30 @@ describe('TaskForm repo choice', () => {
     { id: 2, name: '库二', teamId: 2 },
   ] as unknown as RepoConfig[]
 
+  beforeEach(() => {
+    useTaskStore.setState({ taskById: {} })
+  })
+
+  it('没有团队上下文时默认选中计数第一项', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    useTaskStore.setState({
+      taskById: {
+        1: { id: 1, teamId: 2, status: 'open' } as unknown as TaskConfig,
+        2: { id: 2, teamId: 2, status: 'open' } as unknown as TaskConfig,
+      },
+    })
+    render(<TaskForm repos={repos} teams={teams} agents={[]} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '团队二' })).toHaveClass('bg-foreground')
+    expect(screen.getByRole('button', { name: '库二' })).toHaveClass('bg-foreground')
+
+    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
+      target: { value: '默认团队' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ teamId: 2, repoId: 2 })
+  })
+
   it('submits the default repoId', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     render(
@@ -96,6 +122,10 @@ describe('TaskForm repo choice', () => {
       target: { value: '换团队' },
     })
     fireEvent.click(screen.getByRole('button', { name: '团队二' }))
+    // 点选只切选中态，不把团队二换到第一。
+    expect(
+      screen.getAllByRole('button', { name: /^团队[一二]$/ }).map((button) => button.textContent),
+    ).toEqual(['团队一', '团队二'])
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '库二' })).toHaveClass('bg-foreground'),
     )
@@ -126,6 +156,9 @@ describe('TaskForm repo choice', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '团队5' })).toHaveClass('bg-foreground'),
     )
+    expect(
+      screen.getAllByRole('button', { name: /^团队\d$/ }).map((button) => button.textContent),
+    ).toEqual(['团队1', '团队2', '团队3', '团队4', '团队5'])
     expect(screen.queryByRole('button', { name: '团队6' })).toBeNull()
   })
 

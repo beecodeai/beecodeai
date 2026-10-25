@@ -134,6 +134,8 @@ function renderSettings(
     repoLoading?: boolean
     reposLoading?: boolean
     repoLockReason?: string
+    teams?: TeamConfig[]
+    repos?: RepoConfig[]
   } = {},
 ) {
   return render(
@@ -141,8 +143,8 @@ function renderSettings(
       <TaskDetailSettings
         task={task(overrides)}
         repoName="库一"
-        repos={REPOS}
-        teams={TEAMS}
+        repos={props.repos ?? REPOS}
+        teams={props.teams ?? TEAMS}
         agents={[]}
         repoEditable={props.repoEditable ?? true}
         repoLoading={props.repoLoading ?? false}
@@ -175,6 +177,32 @@ describe('TaskDetailSettings', () => {
       5,
       expect.objectContaining({ repoId: 2, title: '任务标题' }),
     )
+  })
+
+  it('待办：换团队只改表单，不发请求、不弹提示；代码库未选择且保存禁用', () => {
+    renderSettings(
+      {},
+      {
+        teams: [...TEAMS, { id: 2, name: '团队二' } as unknown as TeamConfig],
+        repos: [...REPOS, { id: 3, name: '库三', teamId: 2 } as unknown as RepoConfig],
+      },
+    )
+
+    fireEvent.click(screen.getByText('团队').closest('button')!)
+    fireEvent.click(screen.getByText('团队二').closest('button')!)
+
+    expect(
+      screen
+        .getAllByRole('button')
+        .find(
+          (button) =>
+            button.textContent?.includes('团队') && button.textContent?.includes('团队二'),
+        ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('未选择', { exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(mocks.updateTask).not.toHaveBeenCalled()
+    expect(mocks.toast.info).not.toHaveBeenCalledWith('已切换团队，请重新选择代码库')
   })
 
   it('0 库团队加载中显示加载态，不提前显示空态', () => {
