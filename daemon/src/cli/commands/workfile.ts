@@ -5,6 +5,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
 import { workfileDownloadPath } from '../../utils/workfile-ref'
+import { withMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
 import {
   type AttachmentFetchResponse,
@@ -101,7 +102,7 @@ export function registerWorkfileCommands(program: Command, services: CliCommandS
           sessionId: services.requireSessionId(),
           candidatePath: resolve(services.runtime.cwd, options.file),
         })
-        services.output(result)
+        services.output(withMarkdownReference(result as Record<string, unknown>, 'workfileRef'))
       }),
     )
   workfile
