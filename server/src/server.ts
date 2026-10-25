@@ -111,9 +111,9 @@ export class BeeCodeAIServer {
       searchSyncIntervalMs:
         this.config.searchSyncIntervalMs ??
         integerEnv('BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS', 500),
-      searchRequestTimeoutMs:
-        this.config.searchRequestTimeoutMs ??
-        integerEnv('BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS', 5000),
+      ...(this.config.searchRequestTimeoutMs === undefined
+        ? {}
+        : { searchRequestTimeoutMs: this.config.searchRequestTimeoutMs }),
       searchTaskTimeoutMs: this.config.searchTaskTimeoutMs ?? SEARCH_TASK_TIMEOUT_MS,
       ...(buildId ? { buildId } : {}),
       secretBox,

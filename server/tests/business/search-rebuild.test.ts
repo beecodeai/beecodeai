@@ -16,7 +16,7 @@ import {
   type MeilisearchSearchResult,
 } from '../../src/search/meilisearch-client.js'
 import type { SearchDocument } from '../../src/search/search-documents.js'
-import { chunkSearchDocuments } from '../../src/search/search-rebuild.js'
+import { chunkSearchDocuments, indexRebuildDocuments } from '../../src/search/search-rebuild.js'
 import { type SearchIndexClient, SearchService } from '../../src/search/search-service.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -507,5 +507,44 @@ describe('search index rebuild', () => {
     expect(chunkSearchDocuments(documents, 1_000).map((chunk) => chunk.length)).toEqual([2, 2])
     expect(chunkSearchDocuments(documents, 10_000).map((chunk) => chunk.length)).toEqual([4])
     expect(chunkSearchDocuments([], 1_000)).toEqual([])
+  })
+
+  it('limits in-flight rebuild batches so Meilisearch cannot merge all documents into one batch', async () => {
+    const calls: string[] = []
+    let nextUid = 0
+    const client = {
+      async enqueueDocuments(_indexUid: string, _documents: SearchDocument[]) {
+        const uid = ++nextUid
+        calls.push(`enqueue:${uid}`)
+        return uid
+      },
+      async waitTasks(taskUids: number[]) {
+        calls.push(`wait:${taskUids.join(',')}`)
+      },
+    }
+    const chunks: SearchDocument[][] = Array.from({ length: 5 }, (_, index) => [
+      {
+        id: `task_${index}`,
+        taskId: index,
+        teamId: 1,
+        repoId: 1,
+        createdAt: index,
+        kind: 'task',
+        title: `title-${index}`,
+      },
+    ])
+    await indexRebuildDocuments(client, 'tasks_build', chunks, 2)
+    expect(calls).toEqual([
+      'enqueue:1',
+      'enqueue:2',
+      'wait:1',
+      'enqueue:3',
+      'wait:2',
+      'enqueue:4',
+      'wait:3',
+      'enqueue:5',
+      'wait:4',
+      'wait:5',
+    ])
   })
 })

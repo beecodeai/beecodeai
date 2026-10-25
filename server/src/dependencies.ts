@@ -21,8 +21,11 @@ import { StatusProjector } from './status-projector.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
 
-/** 一次全量重建等待 Meilisearch bulk 索引任务的固定上限（10 小时）；足够长，正常重建不会触发。 */
+/** 单次等待 Meilisearch bulk 索引任务的固定上限（10 小时）；足够长，正常重建不会触发。 */
 export const SEARCH_TASK_TIMEOUT_MS = 10 * 60 * 60 * 1000
+
+/** 单次 Meilisearch HTTP 请求的固定超时。索引期间 /tasks 轮询会明显变慢，5 秒会误报 request_timeout。 */
+export const SEARCH_REQUEST_TIMEOUT_MS = 30_000
 
 export interface ServerDependencyOptions {
   publicUrl?: string
@@ -171,7 +174,7 @@ export function createServerDependencies(
         }
       },
       syncIntervalMs: options.searchSyncIntervalMs ?? 500,
-      requestTimeoutMs: options.searchRequestTimeoutMs ?? 5_000,
+      requestTimeoutMs: options.searchRequestTimeoutMs ?? SEARCH_REQUEST_TIMEOUT_MS,
       taskTimeoutMs: options.searchTaskTimeoutMs ?? SEARCH_TASK_TIMEOUT_MS,
     })
   return {
