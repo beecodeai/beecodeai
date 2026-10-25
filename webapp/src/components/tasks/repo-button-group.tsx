@@ -2,7 +2,7 @@
  * RepoButtonGroup — 建任务 / 编辑任务选库
  *
  * 平铺当前团队的代码库胶囊：默认 4 个，其余「展开全部 N」就地展开/收起，不弹层。
- * 末尾可选「无代码库（临时工作区）」。没有代码库时也给正常的选择入口。
+ * 没有代码库时显示提示；任务必须有库才能提交。
  */
 
 import { useState } from 'react'
@@ -20,12 +20,6 @@ interface RepoButtonGroupProps {
   selectedId?: number | null
   /** 选中回调 */
   onSelect: (id: number) => void
-  /** 是否允许「无代码库（临时工作区）」 */
-  allowNone?: boolean
-  /** 当前是否明确选了「无代码库」 */
-  noneSelected?: boolean
-  /** 选择「无代码库」 */
-  onSelectNone?: () => void
   /** 是否只读（编辑模式且不可更换） */
   disabled?: boolean
   /** 只读原因；仅只读时展示 */
@@ -39,9 +33,6 @@ export function RepoButtonGroup({
   allRepos,
   selectedId,
   onSelect,
-  allowNone = false,
-  noneSelected = false,
-  onSelectNone,
   disabled = false,
   disabledReason,
   loading = false,
@@ -53,11 +44,7 @@ export function RepoButtonGroup({
       <div className="px-4 py-3.5">
         <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
         <div className="text-[15px] text-foreground">
-          {loading
-            ? '加载中…'
-            : noneSelected
-              ? '无代码库（临时工作区）'
-              : (allRepos.find((repo) => repo.id === selectedId)?.name ?? '—')}
+          {loading ? '加载中…' : (allRepos.find((repo) => repo.id === selectedId)?.name ?? '—')}
         </div>
         {!loading && disabledReason && (
           <p className="mt-1.5 text-[12px] leading-5 text-amber-600">{disabledReason}</p>
@@ -77,12 +64,14 @@ export function RepoButtonGroup({
   return (
     <div className="px-4 py-3.5">
       <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
-      {repos.length === 0 && !allowNone ? (
-        <div className="text-[15px] text-muted-foreground">暂无代码库，请先在设置中创建</div>
+      {repos.length === 0 ? (
+        <div className="text-[15px] text-muted-foreground">
+          这个团队还没有代码库。请先到代码库页创建「临时目录」库，再回来建任务。
+        </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           {chips.map((repo) => {
-            const isSelected = repo.id === selectedId && !noneSelected
+            const isSelected = repo.id === selectedId
             return (
               <button
                 key={repo.id}
@@ -115,20 +104,6 @@ export function RepoButtonGroup({
               className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-muted-foreground active:bg-muted/50"
             >
               收起
-            </button>
-          )}
-          {allowNone && (
-            <button
-              type="button"
-              onClick={() => onSelectNone?.()}
-              className={cn(
-                'shrink-0 rounded-full px-3.5 py-1.5 text-[14px] transition-colors',
-                noneSelected
-                  ? 'bg-foreground text-background'
-                  : 'border border-border text-foreground active:bg-muted/50',
-              )}
-            >
-              无代码库（临时工作区）
             </button>
           )}
         </div>

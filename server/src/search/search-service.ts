@@ -348,7 +348,7 @@ export class SearchService implements SearchSystem {
         return
       }
       const doc = await this.client.sampleDocument()
-      if (doc && !('teamId' in doc)) await this.requestRebuild()
+      if (doc && (!('teamId' in doc) || !('repoId' in doc))) await this.requestRebuild()
       this.schemaError = false
       this.schemaChecked = true
       this.schemaRetryAt = null

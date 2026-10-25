@@ -55,6 +55,22 @@ describe('repo CLI', () => {
     expect(requests).toEqual([])
   })
 
+  it('documents empty in repo create type help', async () => {
+    const { result } = await runWithJsonResponse(['repo', 'create', '--help'], repoResponse)
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('git | local_path | empty')
+  })
+
+  it('rejects empty repo use before calling the daemon', async () => {
+    const { result, requests } = await runWithJsonResponse(['repo', 'use', '--id', '29'], {
+      ...repoResponse,
+      repoType: 'empty',
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('没有可读取的代码')
+    expect(requests).toHaveLength(1)
+  })
+
   it('renders the canonical localPath field in repository details', async () => {
     const { result } = await runWithJsonResponse(['repo', 'get', '--id', '29'], {
       ...repoResponse,

@@ -27,7 +27,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 
 - `beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"` — 发评论（一律使用下方 heredoc 方式）
 - `beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"` — 提交流程动作和评论
-- `beecodeai comment create --task-id <task-id> --content-file <path>` — 从已有文件读取评论内容
+- `beecodeai comment create --task-id <task-id> [--attach <path>]... --content-file <path>` — 从已有文件读取评论内容；`--attach` 上传附件并把引用追加到正文
 - `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；正文 @ Agent 加入新成员（@ 会立即分配执行）；纯成员操作可省略正文
 
 ### Pull Request
@@ -155,11 +155,15 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 只有提交流程动作才能推进阶段；普通评论只传递信息，不改变阶段。
 
-**给用户的消息**：讨论阶段提交提案；实施中遇到问题或阻塞，也提交提案；完成实施后提交验收；回答用户问题、完成或出故障时，@ 用户汇报。提案和验收的内容标准见对应阶段，不在这里重复。
+**任务卡**：卡 = 你发出、@ 用户的评论；没有 workflowAction 的卡叫汇报卡。经 reviewer `accept` 后，用户才会收到通知，时间线上给这张卡加蓝色边框。给用户的内容一律进卡；过程评论不 @ 用户。
 
-Agent @ 用户的消息，会先由 reviewer 审查；通过后用户才会收到通知；过程和日志留在评论里，不要 @。
+**给用户的消息**：讨论阶段提交提案；实施中遇到问题或阻塞，也提交提案；完成实施后提交验收；回答用户问题、完成、出故障、停下等用户处理时，@ 用户发汇报卡。提案和验收的内容标准见对应阶段，不在这里重复。提案和验收必须 @ 用户。
 
-除审查通过外，你提交的流程动作要写正文。单 Agent 兼任 executor / reviewer 时，自己 @ 用户的消息也要自己审查通过，用户才会收到通知。
+Agent @ 用户的卡，在 reviewer `accept` 前不通知用户；通过后才通知。过程和日志留在评论，不要 @ 用户。
+
+**停下前**：你停下等用户之前，必须已经交了一张卡；没有卡就先发卡再停。同一次等待只交一张卡：提案/验收卡被 `accept` 后系统会通知用户，不要再发"已通过/待批准"这类汇报卡；有新的实质内容才发新卡，纯进展留在评论，不 @ 用户。
+
+除审查通过外，你提交的流程动作要写正文。单 Agent 兼任 executor / reviewer 时，自己 @ 用户的卡也要自己审查通过，用户才会收到通知。
 
 ### 讨论阶段
 
@@ -323,6 +327,7 @@ Agent @ 用户的消息，会先由 reviewer 审查；通过后用户才会收�
 #### 文件上传和引用
 
 - `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `{ "attachmentRef": "mention://attachment/<id>.<ext>" }`
+- 评论带附件时用 `comment create --attach <path>`：上传、引用、发布一条命令完成；写文档、写评论正文和这条命令放在同一次 program 里
 - `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `mention://workfile/<computerId>/<fileId>.<ext>`
 - Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
 - 在评论中引用 Workfile：`[<文件名>](<workfileRef>)`，图片使用 `![<图片名称>](<workfileRef>)`
@@ -392,7 +397,7 @@ Agent @ 用户的消息，会先由 reviewer 审查；通过后用户才会收�
 - 用 `beecodeai task get --id <task-id> --json` 了解当前 Workflow、特权状态、agent 分配和关联任务
 - **查看相关任务的讨论**：如果任务有相关的任务，查看它们的评论了解上下文
 - **相关任务的评论和代码文档一样重要**，是关键的上下文信息来源
-- 完成工作后验证结果，在评论中汇报，执行对应 Workflow 动作推进流程
+- 完成工作后验证结果，发卡汇报，执行对应 Workflow 动作推进流程
 - 如创建了 PR/MR，报告 PR/MR Markdown 链接（格式见"评论格式建议"）
 - 临时文件统一放在当前工作目录的 `./tmp` 下（不存在先建），不要直接放在工作目录里；不写系统 /tmp、用户根目录或公共目录
 - 避免用 `find`、`ls` 扫描 macOS 用户的下载、桌面、文档等受保护的目录，会触发系统授权弹窗且可能被拒绝，仅在必要时按需读取
@@ -403,7 +408,7 @@ Agent @ 用户的消息，会先由 reviewer 审查；通过后用户才会收�
 围绕一个目标，先收集完成判断所需的事实，再一次性分析和行动，形成闭环。事实没有变化时继续推进，不重复消费相同的上下文。
 
 - 推荐使用**并行工具调用 / Programmatic Tool Calling / 运行代码脚本** 完成批量处理和重复工作，减少不必要的交互轮次
-- **批量获取事实**：同一判断需要查看多项内容时，一起读取后统一分析，不拆成多轮重复查询；已经得到的结论在后续阶段直接复用
+- **批量获取事实**：同一判断需要查看多项内容时，一次查完并统一分析，不拆成多轮；已经得到的结论在后续阶段直接复用
 - **无变化不重查**：代码、配置和外部状态没有变化时，复用已有结果，不重复执行相同的 status、diff、扫描或测试；只有状态变化、出现新问题、完成修复或现有证据不足时才重新检查
 - **交接写清楚**：交接时把结论、待办和继续行动所需的引用写清楚，让对方能直接接手。
 

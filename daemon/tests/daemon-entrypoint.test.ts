@@ -27,16 +27,13 @@ describe('daemon composition entrypoint', () => {
     const entrypoint = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
     const composition = readFileSync(new URL('../src/daemon.ts', import.meta.url), 'utf8')
     const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
-    const claude = readFileSync(new URL('../CLAUDE.md', import.meta.url), 'utf8')
     expect(entrypoint).toContain("import { Daemon } from './daemon'")
     expect(entrypoint).toContain('new Daemon({')
     expect(entrypoint).toContain('runtimeStatePath: daemonRuntimeStatePath(getBeecodeaiDir())')
     expect(entrypoint).not.toContain('AgentServer')
     expect(composition).not.toContain('AgentServer')
-    for (const document of [readme, claude]) {
-      expect(document).not.toContain('AgentServer')
-      expect(document).not.toContain('├── server.ts')
-    }
+    expect(readme).not.toContain('AgentServer')
+    expect(readme).not.toContain('├── server.ts')
   })
 
   it('keeps deleted server.ts owner references out of production sources', () => {

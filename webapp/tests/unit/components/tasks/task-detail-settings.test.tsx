@@ -129,7 +129,12 @@ function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
 
 function renderSettings(
   overrides: Partial<TaskConfig> = {},
-  props: { repoEditable?: boolean; repoLoading?: boolean; repoLockReason?: string } = {},
+  props: {
+    repoEditable?: boolean
+    repoLoading?: boolean
+    reposLoading?: boolean
+    repoLockReason?: string
+  } = {},
 ) {
   return render(
     <MemoryRouter>
@@ -141,6 +146,7 @@ function renderSettings(
         agents={[]}
         repoEditable={props.repoEditable ?? true}
         repoLoading={props.repoLoading ?? false}
+        reposLoading={props.reposLoading ?? false}
         {...(props.repoLockReason ? { repoLockReason: props.repoLockReason } : {})}
         activity={{ comments: 12, events: 48 }}
       />
@@ -161,6 +167,7 @@ describe('TaskDetailSettings', () => {
 
     fireEvent.click(screen.getByText('代码库').closest('button')!)
     fireEvent.click(screen.getByRole('button', { name: '选择库二' }))
+    expect(screen.getByText('库二', { exact: true })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
@@ -168,6 +175,19 @@ describe('TaskDetailSettings', () => {
       5,
       expect.objectContaining({ repoId: 2, title: '任务标题' }),
     )
+  })
+
+  it('0 库团队加载中显示加载态，不提前显示空态', () => {
+    renderSettings({ teamId: 2, repoId: null }, { reposLoading: true })
+    expect(screen.getByText('加载中…')).toBeInTheDocument()
+    expect(screen.queryByText(/该团队还没有代码库/)).not.toBeInTheDocument()
+  })
+
+  it('0 库团队加载完成显示说明文字并禁用保存', () => {
+    renderSettings({ teamId: 2, repoId: null }, { reposLoading: false })
+    expect(screen.getByText(/该团队还没有代码库/)).toBeInTheDocument()
+    expect(screen.queryByText('代码库', { exact: true })?.closest('button')).toBeNull()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   })
 
   it('待办：任务凭证卡独立展示，移除即时生效、不再随保存提交', async () => {

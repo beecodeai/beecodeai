@@ -110,7 +110,7 @@ export interface TaskActions {
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
     teamId: number
-    repoId: number | null
+    repoId: number
     title: string
     description?: string
     credentialIds?: number[]
@@ -164,7 +164,7 @@ export interface TaskActions {
       dtstart?: number | null
       recurringAgentIds?: number[]
       teamId?: number
-      repoId?: number | null
+      repoId?: number
     },
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>

@@ -46,17 +46,6 @@ export function applyEvent(event: TaskEvent, task: TaskConfig): TaskConfig {
 }
 
 /**
- * 从事件重建状态
- */
-export function buildTaskFromEvents(events: TaskEvent[]): TaskConfig {
-  let task = createInitialTaskConfig()
-  for (const event of events) {
-    task = applyEvent(event, task)
-  }
-  return task
-}
-
-/**
  * 创建初始 Task 配置
  */
 export function createInitialTaskConfig(): TaskConfig {

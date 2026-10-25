@@ -177,6 +177,48 @@ describe('RepoForm 清空与空白归一', () => {
     expect(params.branch).toBeUndefined()
   })
 
+  it('同名只按当前团队判重：其他团队同名不阻塞创建', async () => {
+    useRepoStore.setState({
+      repos: [
+        gitRepo({ id: 2, teamId: 2, name: 'New Repo' }),
+        gitRepo({ id: 3, teamId: 1, name: 'Other Repo' }),
+      ],
+      loading: false,
+      error: null,
+    })
+    createMock.mockResolvedValue(gitRepo({ id: 4 }))
+
+    renderForm('/repos/create', '/repos/create')
+    fireEvent.change(screen.getByPlaceholderText('例如：官方网站'), {
+      target: { value: 'New Repo' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('https://github.com/user/repo.git'), {
+      target: { value: 'https://github.com/example/new.git' },
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '创建', exact: true })).toBeEnabled(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '创建', exact: true }))
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock.mock.calls[0]?.[0]).toMatchObject({ teamId: 1, name: 'New Repo' })
+  })
+
+  it('编辑自己且不改名：不把自己判成重名，可保存', async () => {
+    useRepoStore.setState({ repos: [gitRepo()], loading: false, error: null })
+    getMock.mockResolvedValue(gitRepo())
+    updateMock.mockResolvedValue(gitRepo({ description: '新描述' }))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    expect(save()).toBeDisabled()
+    fireEvent.change(desc(), { target: { value: '新描述' } })
+    await waitFor(() => expect(save()).toBeEnabled())
+    fireEvent.click(save())
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(updateMock.mock.calls[0]?.[0]).toMatchObject({ id: 1, name: 'Repo 1' })
+  })
+
   it('编辑未改动：保存禁用', async () => {
     getMock.mockResolvedValue(gitRepo())
 

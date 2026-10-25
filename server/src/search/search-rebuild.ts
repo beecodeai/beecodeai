@@ -86,6 +86,7 @@ export async function runSearchRebuild(
         .select({
           id: tasks.id,
           teamId: tasks.teamId,
+          repoId: tasks.repoId,
           title: tasks.title,
           description: tasks.description,
           createdAt: tasks.createdAt,
@@ -100,6 +101,7 @@ export async function runSearchRebuild(
       const eventRows = await db.execute<{
         id: number
         taskId: number
+        repoId: number
         content: string
         createdAt: number
       }>(sql`
@@ -108,6 +110,7 @@ export async function runSearchRebuild(
           SELECT
             ${taskEvents.id} AS id,
             ${taskEvents.taskId} AS "taskId",
+            ${tasks.repoId} AS "repoId",
             ${taskEvents.content} AS content,
             ${taskEvents.createdAt} AS "createdAt",
             row_number() OVER (
@@ -115,6 +118,7 @@ export async function runSearchRebuild(
               ORDER BY ${taskEvents.id}
             ) AS ordinal
           FROM ${taskEvents}
+          INNER JOIN ${tasks} ON ${tasks.id} = ${taskEvents.taskId}
           WHERE ${inArray(taskEvents.taskId, taskIds)}
         ) AS ranked
         WHERE ranked.ordinal <= 1000
@@ -122,6 +126,7 @@ export async function runSearchRebuild(
         ORDER BY ranked."taskId", ranked.id
       `)
       const teamByTask = new Map(taskRows.map((task) => [task.id, task.teamId]))
+      const repoByTask = new Map(taskRows.map((task) => [task.id, task.repoId]))
       const attachmentRows = await db
         .select({
           id: attachments.id,
@@ -136,7 +141,8 @@ export async function runSearchRebuild(
       for (const attachment of attachmentRows) {
         if (attachment.taskId === null || !isIndexableAttachment(attachment.filename)) continue
         const teamId = teamByTask.get(attachment.taskId)
-        if (teamId === undefined) continue
+        const repoId = repoByTask.get(attachment.taskId)
+        if (teamId === undefined || repoId === undefined) continue
         const content = await readAttachmentText(
           attachment.filename,
           attachmentFilePath(attachmentDir, attachment),
@@ -148,6 +154,7 @@ export async function runSearchRebuild(
             id: attachment.id,
             taskId: attachment.taskId,
             teamId,
+            repoId,
             createdAt: attachment.createdAt,
             content,
           }),
@@ -157,10 +164,12 @@ export async function runSearchRebuild(
         ...taskRows.map(taskSearchDocument),
         ...eventRows.rows.flatMap((event) => {
           const teamId = teamByTask.get(event.taskId)
-          if (teamId === undefined) return []
+          const repoId = repoByTask.get(event.taskId)
+          if (teamId === undefined || repoId === undefined) return []
           const document = eventSearchDocument({
             ...event,
             teamId,
+            repoId,
             createdAt: Number(event.createdAt),
           })
           return document ? [document] : []

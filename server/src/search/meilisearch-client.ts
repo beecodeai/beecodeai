@@ -50,6 +50,7 @@ function bulkStepLabel(progress: BatchProgress | null | undefined): string | nul
 export type MeilisearchHit = {
   taskId: number
   teamId: number
+  repoId: number
   kind: 'task' | 'event' | 'attachment'
   _formatted: { title?: string; content?: string }
 }
@@ -97,6 +98,7 @@ export class MeilisearchClient {
   async search(input: {
     query: string
     teamIds?: number[]
+    repoIds?: number[]
     createdAtFrom?: number
     createdAtTo?: number
     offset: number
@@ -105,6 +107,7 @@ export class MeilisearchClient {
   }): Promise<MeilisearchSearchResult> {
     const filters = [
       ...(input.teamIds ? [`teamId IN [${input.teamIds.join(', ')}]`] : []),
+      ...(input.repoIds ? [`repoId IN [${input.repoIds.join(', ')}]`] : []),
       ...(input.createdAtFrom === undefined
         ? []
         : [`createdAt >= ${input.createdAtFrom}`, `createdAt <= ${input.createdAtTo}`]),
@@ -115,7 +118,7 @@ export class MeilisearchClient {
       offset: input.offset,
       limit: 10,
       matchingStrategy: 'all',
-      attributesToRetrieve: ['taskId', 'teamId', 'kind'],
+      attributesToRetrieve: ['taskId', 'teamId', 'repoId', 'kind'],
       attributesToCrop: ['title:30', 'content:5'],
       attributesToHighlight: ['title', 'content'],
       cropMarker: '…',
@@ -257,7 +260,7 @@ export class MeilisearchClient {
       method: 'PATCH',
       body: JSON.stringify({
         searchableAttributes: ['title', 'content'],
-        filterableAttributes: ['teamId', 'createdAt'],
+        filterableAttributes: ['teamId', 'repoId', 'createdAt'],
         distinctAttribute: 'taskId',
         pagination: { maxTotalHits: 5_000 },
         typoTolerance: { disableOnNumbers: true },

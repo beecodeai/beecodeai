@@ -8,25 +8,44 @@
  */
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 import type { Command } from 'commander'
+import { uploadAttachment } from '../attachment-transfer'
 import { pickFields } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, invalidParams, parseTaskId } from '../runtime-services'
+import { type CliCommandServices, cliError, invalidParams, parseTaskId } from '../runtime-services'
 
+// 投影字段：作者恒为执行本命令的 Agent（authorId/authorType 零信息），createdAt 对下一步无用。
 export const COMMENT_CREATE_FIELDS = [
   'id',
   'taskId',
-  'authorId',
-  'authorType',
-  'createdAt',
   'workflowAction',
   'oldStage',
   'newStage',
   'agentChanges',
   'reactionToEventId',
 ] as const
+
+/** 原来拼在输出末尾的提示；逐字保留（去掉字段化后重复的"提示："前缀）。 */
+export const COMMENT_CREATE_REMINDER =
+  '评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。'
+
+/** 提交卡告诉 Agent 在等 review；accept 告诉它会通知用户；其余动作只回原句。 */
+function commentScenarioHint(result: Record<string, unknown>): string {
+  const action = result.workflowAction
+  if (action === 'proposal' || action === 'acceptance')
+    return '卡已提交；等待 reviewer accept（没有独立 reviewer 时自己 accept）后才会通知用户。不要重复发卡。'
+  if (action === 'accept') return '审查已通过；被 @ 的用户会收到通知。'
+  return ''
+}
+
+/** comment create 的统一输出：裁剪后的字段 + hint；TOON 与 --json 同一对象。 */
+export function commentCreateView(result: Record<string, unknown>): Record<string, unknown> {
+  const view = pickFields(result, COMMENT_CREATE_FIELDS)
+  view.hint = `${commentScenarioHint(result)}${COMMENT_CREATE_REMINDER}`
+  return view
+}
 
 type CommentAgentChange =
   | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: number }
@@ -78,6 +97,23 @@ function buildCommentAgentChanges(opts: {
   return [...roles, ...membership]
 }
 
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value]
+}
+
+/** 与 APP 的附件引用约定一致：图片用 ![名](ref)，其他用 [名](ref)。 */
+function attachmentReference(filename: string, ref: string, mediaType: string): string {
+  const label = filename.replace(/([\\[\]])/g, '\\$1')
+  return `${mediaType.startsWith('image/') ? '!' : ''}[${label}](${ref})`
+}
+
+/** 正文末尾追加附件引用；每个附件一行，正文与引用块之间空一行。 */
+function appendAttachmentReferences(content: string, references: string[]): string {
+  if (references.length === 0) return content
+  const body = content.trimEnd()
+  return body.length === 0 ? references.join('\n') : `${body}\n\n${references.join('\n')}`
+}
+
 /** 回复屏障命中时暂存草稿的路径；tmp/ 在任意层级被 .gitignore 忽略。 */
 function heldReplyDraftPath(cwd: string, taskId: number): string {
   return join(cwd, 'tmp', `held-reply-${taskId}.md`)
@@ -92,7 +128,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     serverApiCall,
     daemonApiCall,
     withErrorHandling,
-    write,
   } = services
   const comment = addPublicCommand(program, 'comment')
 
@@ -103,13 +138,14 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .option('--task-id <id>', 'Task ID（默认当前任务）', parseTaskId)
     .option('--content <content>', '评论内容（短内容）')
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
+    .option('--attach <path>', '上传附件并把引用追加到评论正文（可重复）', collect, [])
     .option(
       '--reaction-to <eventId>',
       '轻回复某条任务事件（推荐 emoji，最多 8 字节；不能回复轻回复或任务创建事件；长度与目标类型由 server 校验）',
     )
     .option(
       '--workflow-action <action>',
-      '提交流程动作：proposal/acceptance（executor 卡，必带附件）；accept（reviewer 空内容轻回复，配 --reaction-to）；reject（reviewer 配 --reaction-to + 原因；负责人/父任务任务级）；confirm/rediscuss（任务级）',
+      '提交流程动作：proposal/acceptance（executor 卡，必带附件且 @ 用户）；accept（reviewer 空内容轻回复，配 --reaction-to）；reject（reviewer 配 --reaction-to + 原因；负责人/父任务任务级）；confirm/rediscuss（任务级）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')
@@ -124,6 +160,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         '  - 成员/职责指令与评论在同一事务生效；纯成员操作可省略正文。',
         '  - 正文 @ Agent 加入新成员（@ 会立即分配执行）；加成员请在评论里 @。',
         '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅负责人、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
+        '  - 提案/验收卡必须 @ 用户，卡在 reviewer accept 后才通知用户。',
       ].join('\n'),
     )
     .action(
@@ -132,6 +169,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           taskId?: number
           content?: string
           contentFile?: string
+          attach?: string[]
           workflowAction?: string
           executor?: string
           reviewer?: string
@@ -149,6 +187,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             opts.contentFile === undefined
               ? (opts.content ?? '')
               : readFileSync(opts.contentFile, 'utf8')
+          const attachments = opts.attach ?? []
           const params: Record<string, unknown> = {
             taskId,
             content,
@@ -170,7 +209,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           }
 
           // 回复读取屏障：只拦「纯评论回复」——非 reaction、无 workflow action / 成员变更副作用、
-          // 有正文、目标为本任务。带副作用的发布不是「重复回复」，若被草稿机制拦下会静默丢掉阶段
+          // 有正文或附件、目标为本任务。带副作用的发布不是「重复回复」，若被草稿机制拦下会静默丢掉阶段
           // 推进/成员变更，因此照常发布。命中时 daemon 已把他人未读事件投递给本次 CLI 结果
           //（steer 只提示、queue 带正文），CLI 落草稿不发布。
           const isReaction = opts.reactionTo !== undefined
@@ -178,7 +217,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           if (
             !isReaction &&
             !hasPublishSideEffect &&
-            content.trim().length > 0 &&
+            (content.trim().length > 0 || attachments.length > 0) &&
             taskId === requireTaskId()
           ) {
             const sessionId = requireSessionId()
@@ -191,8 +230,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             const count = typeof unread.count === 'number' ? unread.count : 0
             if (count > 0) {
               const text = typeof unread.text === 'string' ? unread.text : ''
-              const injectedCount =
-                typeof unread.injectedCount === 'number' ? unread.injectedCount : 0
               const throughEventId =
                 typeof unread.throughEventId === 'number' ? unread.throughEventId : 0
               const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
@@ -212,26 +249,41 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                 detail = `你的评论未发布：有 ${count} 条更新（最新 #${throughEventId}），可能已经在你的上下文里。`
                 instruction = `内容已存为草稿 ${draftPath}。看到这些更新后，${judge}`
               }
-              if (services.runtime.json) {
-                write(
-                  JSON.stringify(
-                    { status: 'held', count, injectedCount, throughEventId, draftPath, text },
-                    null,
-                    2,
-                  ),
-                )
-              } else {
-                write(`${detail}${instruction}`)
-                if (text) write(text)
-              }
+              // 只换输出形式：hint = 原来的 `${detail}${instruction}`，正文单独给。
+              const pending =
+                attachments.length > 0
+                  ? `\n待上传附件：${attachments.join('、')}（重发时带上同样的 --attach）\n`
+                  : ''
+              output({
+                status: 'held',
+                hint: `${detail}${pending}${instruction}`,
+                ...(text ? { text } : {}),
+                ...(attachments.length > 0 ? { attachmentPaths: attachments } : {}),
+              })
               return
             }
           }
 
+          if (attachments.length > 0) {
+            const references: string[] = []
+            for (const filePath of attachments) {
+              const uploaded = await uploadAttachment(filePath, services, taskId)
+              const attachmentRef =
+                typeof uploaded.attachmentRef === 'string' ? uploaded.attachmentRef : ''
+              if (attachmentRef.length === 0)
+                throw cliError('InvalidEndpointResponse', `附件上传响应缺少引用：${filePath}`)
+              const filename =
+                typeof uploaded.filename === 'string' && uploaded.filename.length > 0
+                  ? uploaded.filename
+                  : basename(filePath)
+              const mediaType = typeof uploaded.mediaType === 'string' ? uploaded.mediaType : ''
+              references.push(attachmentReference(filename, attachmentRef, mediaType))
+            }
+            params.content = appendAttachmentReferences(content, references)
+          }
+
           const result = await serverApiCall('comment/create', params)
-          output(result, (data) =>
-            pickFields(data as Record<string, unknown>, COMMENT_CREATE_FIELDS),
-          )
+          output(commentCreateView(result as Record<string, unknown>))
           if (opts.contentFile) {
             const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
             if (resolve(opts.contentFile) === resolve(draftPath)) {
@@ -241,11 +293,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                 // 草稿是临时件；清理失败不影响已发布结果。
               }
             }
-          }
-          if (!services.runtime.json) {
-            write(
-              '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
-            )
           }
         },
       ),

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { buildApp } from '../src/app-builder.js'
 import { attachmentFilePath } from '../src/attachment-ref.js'
 import { openDatabase } from '../src/db/database.js'
@@ -12,6 +12,7 @@ import {
   searchOutbox,
   taskEvents,
   tasks,
+  teams,
   users,
 } from '../src/db/schema.js'
 import { createServerDependencies } from '../src/dependencies.js'
@@ -100,10 +101,11 @@ async function main(): Promise<void> {
         FROM ${taskEvents}
         INNER JOIN ${tasks} ON ${tasks.id} = ${taskEvents.taskId}
         INNER JOIN "repos" ON "repos".id = ${tasks.repoId}
-        WHERE "repos"."repoType" <> 'systemTest'
+        INNER JOIN "teams" ON "teams"."id" = ${tasks.teamId}
+        WHERE "teams"."isSystem" = false
       )
       SELECT (
-        (SELECT count(*) FROM ${tasks} INNER JOIN "repos" ON "repos".id = ${tasks.repoId} WHERE "repos"."repoType" <> 'systemTest')
+        (SELECT count(*) FROM ${tasks} INNER JOIN "repos" ON "repos".id = ${tasks.repoId} INNER JOIN "teams" ON "teams"."id" = ${tasks.teamId} WHERE "teams"."isSystem" = false)
         + (SELECT count(*) FROM eligible_events WHERE ordinal <= 1000 AND length(trim(content)) > 0)
       )::integer count
     `)
@@ -117,7 +119,8 @@ async function main(): Promise<void> {
       .from(attachments)
       .innerJoin(tasks, eq(tasks.id, attachments.taskId))
       .innerJoin(repos, eq(repos.id, tasks.repoId))
-      .where(ne(repos.repoType, 'systemTest'))
+      .innerJoin(teams, eq(teams.id, tasks.teamId))
+      .where(eq(teams.isSystem, false))
     let candidateAttachments = 0
     let expectedAttachments = 0
     for (const attachment of attachmentRows) {
@@ -220,7 +223,8 @@ async function main(): Promise<void> {
       .select({ id: tasks.id, repoId: tasks.repoId })
       .from(tasks)
       .innerJoin(repos, eq(repos.id, tasks.repoId))
-      .where(ne(repos.repoType, 'systemTest'))
+      .innerJoin(teams, eq(teams.id, tasks.teamId))
+      .where(eq(teams.isSystem, false))
       .limit(1)
     if (!source) throw new Error('Production backup has no Task')
     const now = Date.now()

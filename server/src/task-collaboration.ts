@@ -198,13 +198,11 @@ export async function taskUserSnapshot(
         .from(teams)
         .where(eq(teams.id, Number(task.teamId)))
         .limit(1),
-      task.repoId === null
-        ? Promise.resolve([] as Array<{ name: string }>)
-        : db
-            .select({ name: repos.name })
-            .from(repos)
-            .where(eq(repos.id, Number(task.repoId)))
-            .limit(1),
+      db
+        .select({ name: repos.name })
+        .from(repos)
+        .where(eq(repos.id, Number(task.repoId)))
+        .limit(1),
       db
         .select({ agentIds: teams.agentIds })
         .from(teams)

@@ -479,6 +479,7 @@ describe('search index rebuild', () => {
       id: `attachment_${note.id}`,
       taskId: 1,
       teamId: 1,
+      repoId: 1,
       createdAt: 31,
       kind: 'attachment',
       content: '# 搜索标题\n\n附件正文',

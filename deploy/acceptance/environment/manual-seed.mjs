@@ -182,7 +182,7 @@ export async function seedManualAcceptance({
   })
   // 置顶示例库，覆盖列表「置顶项排最前」
   await client.setRepoPinned({ repoId: repo.id, pinned: true })
-  // 覆盖多 host / 单段 SCP 等来源形态；无库任务单独播种。
+  // 覆盖多 host / 单段 SCP 等来源形态；第二团队建 empty 库承接临时目录任务。
   const extraRepos = []
   for (const definition of [
     { name: '验收 GitHub 库', gitUrl: 'https://github.com/beecodeai/beecodeai.git' },
@@ -198,6 +198,11 @@ export async function seedManualAcceptance({
       }),
     )
   }
+  const emptyRepo = await client.createRepo({
+    teamId: secondTeam.id,
+    name: '临时目录',
+    repoType: 'empty',
+  })
   const credential = await client.createCredential({
     name: '验收演示凭证',
     scope: 'team',
@@ -261,10 +266,10 @@ export async function seedManualAcceptance({
   }
   const closedTask = await client.createTask({ repoId: repo.id, title: '验收：已关闭的示例任务' })
   await client.closeTask({ taskId: closedTask.id })
-  // 无库任务：只给 teamId，不传 repoId；用于验收临时工作区链路。
+  // 临时目录任务：挂第二团队的 empty 库。
   const noRepoTask = await client.createTask({
-    teamId: secondTeam.id,
-    title: '验收：无代码库任务',
+    repoId: emptyRepo.id,
+    title: '验收：临时目录任务',
   })
   return {
     providerIds: Object.fromEntries(
@@ -281,6 +286,7 @@ export async function seedManualAcceptance({
       github: extraRepos[0].id,
       gitee: extraRepos[1].id,
       scp: extraRepos[2].id,
+      empty: emptyRepo.id,
     },
     credentialId: credential.id,
     teamId: team.id,

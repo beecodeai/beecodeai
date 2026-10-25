@@ -159,7 +159,7 @@ it('resolves request authors and creates the singleton system team with Drizzle'
   const [task] = await database.orm
     .insert((await import('../../src/db/schema.js')).tasks)
     .values({
-      repoId: null,
+      repoId: 1,
       teamId: systemTeamId,
       title: 'Author task',
       status: 'open',

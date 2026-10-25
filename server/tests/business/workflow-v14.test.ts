@@ -18,12 +18,14 @@ let base: string
 let target: OpenTestDatabase
 let deps: ServerDependencies
 let humanToken: string
+let humanId: number
 const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'workflow-v14-'))
   target = await openTestDatabase('workflow_v14')
   humanToken = await seedHumanSession(target.database, 'workflow-v14')
+  humanId = Number((await target.one('SELECT "id" FROM "users" ORDER BY "id" LIMIT 1'))?.id)
   await target.client.query(
     'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,1,1)',
     [computerToken],
@@ -95,11 +97,15 @@ async function stage(): Promise<string> {
   return String(row.workflowStage)
 }
 
+function mentionUser(id: number): string {
+  return `[@User](mention://user/${id})`
+}
+
 /** 发卡；用 attachmentRefs 越过卡附件机械校验（本测试只关心状态机）。 */
 async function postCard(action: 'proposal' | 'acceptance'): Promise<number> {
   const result = await agentRpc('comment/create', {
     taskId: 1,
-    content: action === 'proposal' ? '提案正文' : '验收正文',
+    content: `${action === 'proposal' ? '提案正文' : '验收正文'} ${mentionUser(humanId)}`,
     workflowAction: action,
     attachmentRefs: ['mention://attachment/1.md'],
   })
@@ -236,7 +242,7 @@ describe('v15 审查门禁', () => {
     await setStage('discussing')
     const result = await agentRpc('comment/create', {
       taskId: 1,
-      content: '验收正文',
+      content: `验收正文 ${mentionUser(humanId)}`,
       workflowAction: 'acceptance',
       attachmentRefs: ['mention://attachment/1.md'],
     })
@@ -279,5 +285,25 @@ describe('v15 审查门禁', () => {
         expect(await stage()).toBe('done')
       }
     }
+  })
+})
+
+describe('任务卡收件人校验', () => {
+  it('提案卡 / 验收卡不 @ 用户 → 400', async () => {
+    for (const action of ['proposal', 'acceptance'] as const) {
+      const result = await agentRpc('comment/create', {
+        taskId: 1,
+        content: `${action === 'proposal' ? '提案' : '验收'}正文`,
+        workflowAction: action,
+        attachmentRefs: ['mention://attachment/1.md'],
+      })
+      expect(result.response.status).toBe(400)
+      expect(result.body.message).toBe('提案/验收卡必须 @ 用户')
+    }
+  })
+
+  it('普通汇报卡不强制 @ 用户', async () => {
+    const result = await agentRpc('comment/create', { taskId: 1, content: '汇报' })
+    expect(result.response.status).toBe(200)
   })
 })

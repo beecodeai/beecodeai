@@ -139,7 +139,9 @@ describe('RepoPicker', () => {
 describe('RepoButtonGroup', () => {
   it('无代码库且不允许无库时给空态文案', () => {
     render(<RepoButtonGroup repos={[]} allRepos={repos} selectedId={null} onSelect={vi.fn()} />)
-    expect(screen.getByText('暂无代码库，请先在设置中创建')).toBeInTheDocument()
+    expect(
+      screen.getByText('这个团队还没有代码库。请先到代码库页创建「临时目录」库，再回来建任务。'),
+    ).toBeInTheDocument()
   })
 
   it('默认平铺 4 个，其余「展开全部 N」就地展开/收起', () => {
@@ -159,22 +161,10 @@ describe('RepoButtonGroup', () => {
     expect(screen.getByRole('button', { name: 'r6' })).toHaveClass('bg-foreground')
   })
 
-  it('allowNone 时末尾渲染无库胶囊，点击走 onSelectNone', () => {
-    const onSelectNone = vi.fn()
+  it('不再渲染无库选项', () => {
     render(
-      <RepoButtonGroup
-        repos={[repos[0]]}
-        allRepos={repos}
-        selectedId={null}
-        onSelect={vi.fn()}
-        allowNone
-        noneSelected
-        onSelectNone={onSelectNone}
-      />,
+      <RepoButtonGroup repos={[repos[0]]} allRepos={repos} selectedId={null} onSelect={vi.fn()} />,
     )
-    const none = screen.getByRole('button', { name: '无代码库（临时工作区）' })
-    expect(none).toHaveClass('bg-foreground')
-    fireEvent.click(none)
-    expect(onSelectNone).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '无代码库（临时工作区）' })).not.toBeInTheDocument()
   })
 })

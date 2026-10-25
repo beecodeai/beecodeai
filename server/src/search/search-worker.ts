@@ -111,6 +111,7 @@ export class SearchOutboxWorker {
             .select({
               id: tasks.id,
               teamId: tasks.teamId,
+              repoId: tasks.repoId,
               title: tasks.title,
               description: tasks.description,
               createdAt: tasks.createdAt,
@@ -138,6 +139,7 @@ export class SearchOutboxWorker {
               id: taskEvents.id,
               taskId: taskEvents.taskId,
               teamId: tasks.teamId,
+              repoId: tasks.repoId,
               content: taskEvents.content,
               createdAt: taskEvents.createdAt,
             })
@@ -168,6 +170,7 @@ export class SearchOutboxWorker {
               extension: attachments.extension,
               createdAt: attachments.createdAt,
               teamId: tasks.teamId,
+              repoId: tasks.repoId,
             })
             .from(attachments)
             .innerJoin(tasks, eq(tasks.id, attachments.taskId))
@@ -202,6 +205,7 @@ export class SearchOutboxWorker {
           id: row.id,
           taskId: row.taskId,
           teamId: row.teamId,
+          repoId: row.repoId,
           createdAt: row.createdAt,
           content,
         }),

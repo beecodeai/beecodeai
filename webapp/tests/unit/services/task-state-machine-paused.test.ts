@@ -9,11 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '@/lib/schemas/task-events'
-import {
-  applyEvent,
-  buildTaskFromEvents,
-  createInitialTaskConfig,
-} from '@/services/task-state-machine'
+import { applyEvent, createInitialTaskConfig } from '@/services/task-state-machine'
 
 describe('task-state-machine: agents_updated 互斥双写', () => {
   const baseEvent = {
@@ -172,7 +168,10 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
         ],
       },
     ]
-    const task = buildTaskFromEvents(events)
+    const task = events.reduce(
+      (current, event) => applyEvent(event, current),
+      createInitialTaskConfig(),
+    )
     expect(task.agentIds).toEqual(['a1'])
     expect(task.pausedAgentIds).toEqual([])
     expect(task.lastEventId).toBe(4)
@@ -200,7 +199,10 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
         ],
       },
     ]
-    const task = buildTaskFromEvents(events)
+    const task = events.reduce(
+      (current, event) => applyEvent(event, current),
+      createInitialTaskConfig(),
+    )
     expect(task.agentIds).toEqual([])
     expect(task.pausedAgentIds).toEqual(['a1'])
   })
@@ -229,7 +231,10 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
         ],
       },
     ]
-    const task = buildTaskFromEvents(events)
+    const task = events.reduce(
+      (current, event) => applyEvent(event, current),
+      createInitialTaskConfig(),
+    )
     expect(task.agentIds).toEqual([])
     expect(task.pausedAgentIds).toEqual([])
   })

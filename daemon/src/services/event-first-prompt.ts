@@ -52,7 +52,7 @@ export interface FirstPromptContext {
     agentIds?: number[]
   }
   agent: FirstPromptAgent
-  repo: FirstPromptRepo | null
+  repo: FirstPromptRepo
   /** 任务所属团队名；无库任务也必须让 Agent 知道自己在哪个团队。 */
   teamName: string
   /** Agent Memory + Repo Memory 渲染后的 XML 块；为空时省略"## 你的记忆"节 */
@@ -133,14 +133,14 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
 }
 
 export function buildRepoContext(
-  repo: FirstPromptRepo | null,
+  repo: FirstPromptRepo,
   teamName: string,
   preparationWarning?: string,
 ): string {
   // 团队是任务归属与记忆注入的锚点；无库任务也必须知道自己在哪个团队。
   const lines: string[] = [`- **团队**: ${teamName}`]
-  if (repo === null) {
-    lines.push('- **代码来源**: 无（临时工作区）')
+  if (repo.repoType === 'empty') {
+    lines.push('- **代码来源**: 无（临时目录）')
     lines.push(
       '- **工作方式**: 当前 Task/Agent 工作目录是临时工作区，没有自动克隆的代码库；请直接在当前目录工作。',
     )
@@ -160,8 +160,8 @@ export function buildRepoContext(
       lines.push('- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。')
     }
   }
-  if (repo !== null && repo.description) lines.push(`- **描述**: ${repo.description}`)
-  if (repo !== null && repo.subdirectory) {
+  if (repo.description) lines.push(`- **描述**: ${repo.description}`)
+  if (repo.subdirectory) {
     lines.push(`- **建议工作子目录**: ${repo.subdirectory}`)
     lines.push('- **进入方式**: 如本次任务涉及该子目录，请自行进入。')
   }

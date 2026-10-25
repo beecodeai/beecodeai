@@ -624,11 +624,17 @@ describe('attachment ownership', () => {
   })
 })
 
-it('supports comment, attachment, close and reopen on a repo-less task', async () => {
-  const created = await rpc('task/create', { teamId: 1, title: '无库链路' }, tokenA)
+it('supports comment, attachment, close and reopen on an empty-repo task', async () => {
+  const repo = await rpc('repo/create', { teamId: 1, name: '无库链路', repoType: 'empty' }, tokenA)
+  expect(repo.response.status).toBe(200)
+  const created = await rpc(
+    'task/create',
+    { repoId: Number(repo.body.id), title: '无库链路' },
+    tokenA,
+  )
   expect(created.response.status).toBe(200)
   const taskId = Number(created.body.id)
-  expect(created.body.repoId).toBeNull()
+  expect(created.body.repoId).toBe(Number(repo.body.id))
 
   const comment = await rpc('comment/create', { taskId, content: '无库评论' }, tokenA)
   expect(comment.response.status).toBe(200)
