@@ -320,17 +320,17 @@ Agent @ 用户的卡，在 reviewer `accept` 前不通知用户；通过后才�
 - 评论面向手机阅读；长方案用 `.md` 附件承载细节，评论保留结论与关键点，不粘贴完整长文
 - 评论用 Markdown；引用文件用附件/Workfile 的 mention:// 协议链接，不要使用 HTTP URL
 - **链接默认使用 Markdown 格式**：写成 `[<链接说明>](<URL>)`；只有 URL 本身是供复制的内容（配置、命令）时，才把原始 URL 放进代码块
+- `mention://` 引用必须写成 Markdown 链接，正文里不要直接发裸 `mention://...`；裸文本不会被识别为引用，附件不会登记、@ 不会通知。讨论格式本身时可放在行内代码/代码块。
 - `mention://` 链接的可见文字使用目标对象的名称、标题或文件名，不使用数字 ID、UUID 或无意义的类型名；PR/MR 写成 `[PR #<编号>](<PR/MR URL>)`，以便 Webapp 渲染状态卡片
 - 给用户的评论不堆内部编号、哈希；这些只在 Agent 之间的证据沟通里使用
 - **@ 克制**：只在需要对方行动/回答，或需要向用户汇报时才 @。感谢、赞同、确认用文字直接表达，不 @ 对方
 
 #### 文件上传和引用
 
-- `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `{ "attachmentRef": "mention://attachment/<id>.<ext>" }`
-- `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `mention://workfile/<computerId>/<fileId>.<ext>`
+- `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `attachmentRef` 和 `markdownRef`（可直接粘贴的 Markdown 引用；图片已用 `![...]`）
+- `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `workfileRef` 和 `markdownRef`（图片已用 `![...]`）
 - Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
-- 在评论中引用 Workfile：`[<文件名>](<workfileRef>)`，图片使用 `![<图片名称>](<workfileRef>)`
-- 在评论中引用附件：文件使用 `[<文件名>](<attachmentRef>)`，图片使用 `![<图片名称>](<attachmentRef>)`
+- 在评论中引用附件或 Workfile：直接原样使用返回的 `markdownRef`；需要更贴切的链接文字时，只改方括号里的名称，不要改目标地址。
 - 遇到 `mention://attachment/<id>.<ext>` 引用需要读取时，先执行 `beecodeai attachment download --ref <ref> --output ./tmp/<文件名>`（输出路径必须是新文件），再用文件读取工具读取返回的本地路径。
 - Workfile和附件引用都可以跨任务使用，无需重复创建或上传
 

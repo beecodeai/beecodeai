@@ -19,7 +19,11 @@ describe('workfile CLI', () => {
       cwd: tempDir,
       fetch: async (input, init) => {
         body = await new Request(input, init).json()
-        return Response.json({ workfileRef: 'mention://workfile/12/345.md' })
+        return Response.json({
+          workfileRef: 'mention://workfile/12/345.md',
+          filename: 'latest.md',
+          mediaType: 'text/markdown; charset=utf-8',
+        })
       },
     })
 
@@ -27,6 +31,40 @@ describe('workfile CLI', () => {
     expect(body).toEqual({ sessionId: 305925, candidatePath: join(tempDir, 'reports/latest.md') })
     expect(JSON.parse(result.stdout)).toMatchObject({
       workfileRef: 'mention://workfile/12/345.md',
+      markdownRef: '[latest.md](mention://workfile/12/345.md)',
+    })
+  })
+
+  it('uses an image reference for image Workfiles and a plain link without mediaType', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    writeFileSync(join(tempDir, 'shot.png'), 'png')
+    const image = await runCli({
+      argv: ['--json', 'workfile', 'create', '--file', 'shot.png'],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: tempDir,
+      fetch: async () =>
+        Response.json({
+          workfileRef: 'mention://workfile/12/346.png',
+          filename: 'shot.png',
+          mediaType: 'image/png',
+        }),
+    })
+    expect(image.exitCode).toBe(0)
+    expect(JSON.parse(image.stdout)).toMatchObject({
+      markdownRef: '![shot.png](mention://workfile/12/346.png)',
+    })
+
+    // 旧 Server 没有 mediaType：按普通链接处理，不猜扩展名。
+    const legacy = await runCli({
+      argv: ['--json', 'workfile', 'create', '--file', 'shot.png'],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: tempDir,
+      fetch: async () =>
+        Response.json({ workfileRef: 'mention://workfile/12/347.png', filename: 'shot.png' }),
+    })
+    expect(legacy.exitCode).toBe(0)
+    expect(JSON.parse(legacy.stdout)).toMatchObject({
+      markdownRef: '[shot.png](mention://workfile/12/347.png)',
     })
   })
 

@@ -19,11 +19,16 @@ describe('attachment CLI', () => {
       env: { BEECODEAI_SESSION_CONTEXT: testContext },
       attachmentFetch: async (input, init) => {
         request = { url: input, init }
-        return Response.json({ attachmentRef: 'mention://attachment/20260813/note.txt' })
+        return Response.json({
+          attachmentRef: 'mention://attachment/20260813/note.txt',
+          filename: 'note.txt',
+          mediaType: 'text/plain; charset=utf-8',
+        })
       },
     })
 
     expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('markdownRef')
     expect(request?.url).toBe('https://server.example.test/control/api/attachment/upload')
     expect(new Headers(request?.init?.headers).get('authorization')).toBe(
       'Computer 1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
@@ -34,6 +39,46 @@ describe('attachment CLI', () => {
     const form = request!.init?.body as unknown as FormData
     expect(form.get('taskId')).toBe('1019')
     expect(await (form.get('file') as File).text()).toBe('hello')
+  })
+
+  it('returns a paste-ready image reference for uploads', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'shot.png')
+    writeFileSync(path, 'png')
+    const result = await runCli({
+      argv: ['--json', 'attachment', 'upload', '--file', path],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () =>
+        Response.json({
+          attachmentRef: 'mention://attachment/20260813/shot.png',
+          filename: 'shot.png',
+          mediaType: 'image/png',
+        }),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      markdownRef: '![shot.png](mention://attachment/20260813/shot.png)',
+    })
+  })
+
+  it('returns a paste-ready markdown reference from attachment metadata', async () => {
+    const result = await runCli({
+      argv: ['--json', 'attachment', 'get', '--id', '42'],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      fetch: async () =>
+        Response.json({
+          id: '42',
+          attachmentRef: 'mention://attachment/20260813/report.md',
+          filename: '报告.md',
+          mediaType: 'text/markdown; charset=utf-8',
+        }),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      markdownRef: '[报告.md](mention://attachment/20260813/report.md)',
+    })
   })
 
   it('fails upload before HTTP without context', async () => {

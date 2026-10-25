@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../../attachment-limits.js'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
+import { withMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
 import {
   type AttachmentFetchResponse,
@@ -50,7 +51,7 @@ async function doUpload(filePath: string, services: CliCommandServices): Promise
       return response.json()
     },
   )
-  services.output(result)
+  services.output(withMarkdownReference(result as Record<string, unknown>, 'attachmentRef'))
 }
 
 function attachmentContext(services: CliCommandServices): { sessionId: number; taskId: number } {
@@ -175,7 +176,7 @@ export function registerAttachmentCommands(program: Command, services: CliComman
           ...attachmentContext(services),
           id: opts.id,
         })
-        output(result)
+        output(withMarkdownReference(result as Record<string, unknown>, 'attachmentRef'))
       }),
     )
 
