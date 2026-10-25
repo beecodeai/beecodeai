@@ -28,7 +28,7 @@ import {
 } from './task-collaboration.js'
 import { resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
-import { cardMaxTokens, humanMentionGateEnabled } from './workflow-config.js'
+import { cardMaxTokens } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
 
@@ -357,6 +357,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
+      // 提案 / 验收卡必须 @ 至少一个 active user；汇报卡不强制（由提示词约束）。
+      if (
+        (input.workflowAction === 'proposal' || input.workflowAction === 'acceptance') &&
+        mentionedUserIds.length === 0
+      )
+        throw new RpcError('InvalidParams', '提案/验收卡必须 @ 用户')
       const ownerCandidateUserId = mentionedUserIds[0]
       if (
         current.status === 'open' &&
@@ -428,22 +434,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         )
       }
 
-      // @human 门禁：Agent 发出的 comment 事件（含提案 / 验收 / 汇报卡）先审后通知；
-      // reviewer accept 时再通知被审评论 @ 的所有 human。开关默认关（见 workflow-config）。
-      const gateEnabled = humanMentionGateEnabled()
-      if (eventId !== undefined) {
-        const suppressMentions = gateEnabled && author.type === 'agent' && eventType === 'comment'
-        if (!suppressMentions) {
-          for (const userId of mentionedUserIds) {
-            await recordDirectMention(tx, userId, input.taskId, eventId)
-          }
+      // Agent 的 comment（含提案 / 验收 / 汇报卡）先审后通知：评论本身不写 @ 提醒，
+      // reviewer accept 时再通知被审评论 @ 的所有 user。
+      if (eventId !== undefined && !(author.type === 'agent' && eventType === 'comment')) {
+        for (const userId of mentionedUserIds) {
+          await recordDirectMention(tx, userId, input.taskId, eventId)
         }
       }
-      if (
-        gateEnabled &&
-        input.workflowAction === 'accept' &&
-        input.reactionToEventId !== undefined
-      ) {
+      if (input.workflowAction === 'accept' && input.reactionToEventId !== undefined) {
         const [targetEvent] = await tx
           .select({ content: taskEvents.content })
           .from(taskEvents)

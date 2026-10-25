@@ -15,18 +15,36 @@ import { pickFields } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, invalidParams, parseTaskId } from '../runtime-services'
 
+// 投影字段：作者恒为执行本命令的 Agent（authorId/authorType 零信息），createdAt 对下一步无用。
 export const COMMENT_CREATE_FIELDS = [
   'id',
   'taskId',
-  'authorId',
-  'authorType',
-  'createdAt',
   'workflowAction',
   'oldStage',
   'newStage',
   'agentChanges',
   'reactionToEventId',
 ] as const
+
+/** 原来拼在输出末尾的提示；逐字保留（去掉字段化后重复的"提示："前缀）。 */
+export const COMMENT_CREATE_REMINDER =
+  '评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。'
+
+/** 提交卡告诉 Agent 在等 review；accept 告诉它会通知用户；其余动作只回原句。 */
+function commentScenarioHint(result: Record<string, unknown>): string {
+  const action = result.workflowAction
+  if (action === 'proposal' || action === 'acceptance')
+    return '卡已提交；等待 reviewer accept（没有独立 reviewer 时自己 accept）后才会通知用户。不要重复发卡。'
+  if (action === 'accept') return '审查已通过；被 @ 的用户会收到通知。'
+  return ''
+}
+
+/** comment create 的统一输出：裁剪后的字段 + hint；TOON 与 --json 同一对象。 */
+export function commentCreateView(result: Record<string, unknown>): Record<string, unknown> {
+  const view = pickFields(result, COMMENT_CREATE_FIELDS)
+  view.hint = `${commentScenarioHint(result)}${COMMENT_CREATE_REMINDER}`
+  return view
+}
 
 type CommentAgentChange =
   | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: number }
@@ -92,7 +110,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     serverApiCall,
     daemonApiCall,
     withErrorHandling,
-    write,
   } = services
   const comment = addPublicCommand(program, 'comment')
 
@@ -109,7 +126,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--workflow-action <action>',
-      '提交流程动作：proposal/acceptance（executor 卡，必带附件）；accept（reviewer 空内容轻回复，配 --reaction-to）；reject（reviewer 配 --reaction-to + 原因；负责人/父任务任务级）；confirm/rediscuss（任务级）',
+      '提交流程动作：proposal/acceptance（executor 卡，必带附件且 @ 用户）；accept（reviewer 空内容轻回复，配 --reaction-to）；reject（reviewer 配 --reaction-to + 原因；负责人/父任务任务级）；confirm/rediscuss（任务级）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')
@@ -124,6 +141,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         '  - 成员/职责指令与评论在同一事务生效；纯成员操作可省略正文。',
         '  - 正文 @ Agent 加入新成员（@ 会立即分配执行）；加成员请在评论里 @。',
         '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅负责人、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
+        '  - 提案/验收卡必须 @ 用户，卡在 reviewer accept 后才通知用户。',
       ].join('\n'),
     )
     .action(
@@ -191,8 +209,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             const count = typeof unread.count === 'number' ? unread.count : 0
             if (count > 0) {
               const text = typeof unread.text === 'string' ? unread.text : ''
-              const injectedCount =
-                typeof unread.injectedCount === 'number' ? unread.injectedCount : 0
               const throughEventId =
                 typeof unread.throughEventId === 'number' ? unread.throughEventId : 0
               const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
@@ -212,26 +228,18 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                 detail = `你的评论未发布：有 ${count} 条更新（最新 #${throughEventId}），可能已经在你的上下文里。`
                 instruction = `内容已存为草稿 ${draftPath}。看到这些更新后，${judge}`
               }
-              if (services.runtime.json) {
-                write(
-                  JSON.stringify(
-                    { status: 'held', count, injectedCount, throughEventId, draftPath, text },
-                    null,
-                    2,
-                  ),
-                )
-              } else {
-                write(`${detail}${instruction}`)
-                if (text) write(text)
-              }
+              // 只换输出形式：hint = 原来的 `${detail}${instruction}`，正文单独给。
+              output({
+                status: 'held',
+                hint: `${detail}${instruction}`,
+                ...(text ? { text } : {}),
+              })
               return
             }
           }
 
           const result = await serverApiCall('comment/create', params)
-          output(result, (data) =>
-            pickFields(data as Record<string, unknown>, COMMENT_CREATE_FIELDS),
-          )
+          output(commentCreateView(result as Record<string, unknown>))
           if (opts.contentFile) {
             const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
             if (resolve(opts.contentFile) === resolve(draftPath)) {
@@ -241,11 +249,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                 // 草稿是临时件；清理失败不影响已发布结果。
               }
             }
-          }
-          if (!services.runtime.json) {
-            write(
-              '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
-            )
           }
         },
       ),
