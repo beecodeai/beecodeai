@@ -42,6 +42,15 @@ export async function openDatabase(
   options: { migrate?: boolean } = {},
 ): Promise<ServerDatabase> {
   const pool = new Pool(databasePoolConfig(connectionString))
+  // 数据库端会主动断开空闲连接（PG 重启、维护、踢连接、网络抖动）时，pg 在 Pool 上抛 'error' 事件。
+  // 没有监听器就是一个未捕获的 error 事件，Node 会直接终止进程——一次 PG 重启就能打挂整个 Server。
+  // 坏连接由 pg 自己从池里摘掉，下一次查询重新建连即可恢复。
+  //
+  // 只记录 message 和 code：pg-pool 会把整个 client 挂在 error 上（err.client），它的
+  // connectionParameters 带明文口令。直接打印 error，等于每次 PG 重启都往日志写一份口令。
+  pool.on('error', (error: Error & { code?: string }) => {
+    console.error('[db] idle client error', { message: error.message, code: error.code })
+  })
   try {
     const client = await pool.connect()
     try {

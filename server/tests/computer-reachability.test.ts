@@ -51,13 +51,10 @@ describe('Computer reachability', () => {
     service.notePersistedEvidence(1, at)
     tunnelReachable = false
     service.notePersistedEvidence(1, at)
-    await service.tick()
-
     expect(published).toEqual([
       { type: 'computer.updated', computerId: 1 },
       { type: 'computer.updated', computerId: 1 },
     ])
-    await service.stop()
   })
 
   it('publishes when a newly created Computer first becomes online', async () => {
@@ -79,6 +76,28 @@ describe('Computer reachability', () => {
     service.notePersistedEvidence(2, 50_000)
 
     expect(published).toEqual([{ type: 'computer.updated', computerId: 2 }])
-    await service.stop()
+  })
+
+  it('does not need a timer to publish transitions', async () => {
+    // 可达性只由事件推动：没有任何定时器，状态变化也必须立即发布。
+    // 定时轮询是「lastSeenAt 超时算 offline」时代留下的，判定改成隧道后就是多余的。
+    const published: unknown[] = []
+    let tunnelReachable = false
+    const service = new ComputerReachabilityService(target.database.orm, {
+      now: () => 10_000,
+      publish: (event) => published.push(event),
+      isTunnelReachable: () => tunnelReachable,
+    })
+    await service.start()
+
+    tunnelReachable = true
+    service.notePersistedEvidence(1, 10_000)
+    tunnelReachable = false
+    service.notePersistedEvidence(1, 10_000)
+
+    expect(published).toEqual([
+      { type: 'computer.updated', computerId: 1 },
+      { type: 'computer.updated', computerId: 1 },
+    ])
   })
 })
