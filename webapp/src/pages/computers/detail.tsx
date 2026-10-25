@@ -6,7 +6,7 @@
  * 一律在资源监控页，两页互不嵌套。返回键固定回电脑列表。
  *
  * 未安装（presence === 'uninstalled'）时以安装为主：只保留状态卡、常驻展开的
- * 安装卡与删除入口，隐藏版本/技能/编程引擎。
+ * 安装卡与删除入口，隐藏版本/技能/编程引擎；只读账号不渲染安装卡。
  */
 
 import { ChevronDown, Download, Loader2, Pencil, Sparkles } from 'lucide-react'
@@ -99,6 +99,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const appRuntime = useOptionalAppRuntime()
   const myUserId = appRuntime?.user?.id ?? null
   const isSuperAdmin = appRuntime?.user?.isSuperAdmin === true
+  const isReadOnly = appRuntime?.user?.isReadOnly === true
   // 控制类操作 = owner + 超管；非 owner 只看身份事实，不出现管理入口
   const canManage =
     isSuperAdmin || (data.computer.ownerUserId !== null && data.computer.ownerUserId === myUserId)
@@ -241,7 +242,10 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             </section>
           )}
 
-          {canManage && (
+          {/* 未安装态的面板挂载即请求 installConfig（签发/续期注册码），只读账号不能走这条
+              写路径，入口一并隐藏；已安装态的「重新安装」点击后才请求，保留入口交给全局
+              只读弹窗提示。 */}
+          {canManage && (!uninstalled || !isReadOnly) && (
             <section className="rounded-2xl bg-background shadow-sm">
               {uninstalled ? (
                 <div className="flex items-center gap-3 px-4 pt-3.5">

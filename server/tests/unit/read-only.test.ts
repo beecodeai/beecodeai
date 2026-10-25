@@ -38,6 +38,7 @@ describe('assertHumanWritable', () => {
       'comment/create',
       'user/setReadOnly',
       'attachment/upload',
+      'computer/installConfig',
     ]) {
       try {
         assertHumanWritable(ctx(true), method)
