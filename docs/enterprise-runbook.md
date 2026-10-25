@@ -396,7 +396,7 @@ Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是�
 
 Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive。`RunLevel` 默认 `LeastPrivilege`（新装零 UAC），管理员模式为 `HighestAvailable`；`IdleSettings.StopOnIdleEnd` 显式 false。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
 
-重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install` 的 JSON 结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。安装 hook 在已有 `daemon-config.json` 时只 `daemon stop`，不用已安装的（可能是旧版本的）daemon 重注册任务；无配置时才 `daemon install --no-start`（默认 Limited，不弹 UAC）。控制面「保存并重启」在管理员模式下会请求 UAC；普通模式不弹。
+重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install --json` 的结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。安装 hook 在已有 `daemon-config.json` 时只 `daemon stop`，不用已安装的（可能是旧版本的）daemon 重注册任务；无配置时才 `daemon install --no-start`（默认 Limited，不弹 UAC）。控制面「保存并重启」在管理员模式下会请求 UAC；普通模式不弹。
 
 控制面「系统」：**保持系统唤醒**默认开，Windows host 持 `ES_CONTINUOUS|ES_SYSTEM_REQUIRED`（屏幕照常熄灭）；不需要 UAC，也不区分交流电/电池。**以管理员权限运行**默认关，打开/关闭各请求一次 UAC 并重启后台服务；任务 RunLevel 随之在 `LeastPrivilege` / `HighestAvailable` 间切换。
 

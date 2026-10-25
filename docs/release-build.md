@@ -157,7 +157,7 @@ Windows 桌面（Velopack）安装到 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>
 
 **Windows 部署代号解析**：桌面与 native host 以编译期烧入的 `BEECODEAI_DEPLOYMENT` 为主要身份（Velopack 的 `current` 目录名不可推导），dev/test 可用 `--deployment <代号>` 覆盖；机器级 `BEECODEAI_ENV` 仅作兼容，与编译期不一致时明确报错、拒绝启动，绝不静默读错数据根。CLI `beecodeai daemon <子命令>` 保持 **`BEECODEAI_ENV` → 安装目录 `deployment` 标记 → 安装目录名 `BeeCodeAI-<代号>`**。`deployment` 标记由安装 hook 在复制 daemon seed 时写入 Daemon 目录（纯代号、无 BOM、无换行）；标记与目录名都能解析且不一致时明确报错，不猜测。安装时 `daemon install` 失败不中断安装，但会把子进程输出写入 `%LOCALAPPDATA%\BeeCodeAI-<代号>\logs\install-hook.log` 供诊断。
 
-重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install` 结果的 `taskRegistered` 为 false）。安装 hook 无配置时才 `daemon install --no-start`（默认 Limited）；有配置时只 `daemon stop`，避免旧 daemon 覆盖管理员模式/`StopOnIdleEnd`。`daemon inspect` 只读，从设置/当前任务 RunLevel 推导，不写 `host-settings.json`。
+重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install --json` 结果的 `taskRegistered` 为 false）。安装 hook 无配置时才 `daemon install --no-start`（默认 Limited）；有配置时只 `daemon stop`，避免旧 daemon 覆盖管理员模式/`StopOnIdleEnd`。`daemon inspect` 只读，从设置/当前任务 RunLevel 推导，不写 `host-settings.json`。
 
 存量机器若 Scheduled Task 仍由旧版提权 Setup 创建（归管理员所有、普通用户改不了定义），由运维一次性处理：用管理员删除旧任务 → 运行新版 `beecodeai-windows-x64-setup.exe`（零提权）→ 确认新任务归当前用户所有；之后进入零提权升级路径，新任务默认 Limited。如果这台机器需要管理员模式，安装后到控制面显式打开「以管理员权限运行」（一次 UAC）。已有 Highest 任务（例如手工配置过）在迁移时保留，不会因为默认值被降回 Medium。旧版 host 二进制含 PowerShell 5.1 的 `[TimeSpan]` 误判、且任务归管理员，不重装不会自动进入该路径。
 
