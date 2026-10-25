@@ -190,6 +190,7 @@ it('resolves request authors and creates the singleton system team with Drizzle'
       agentPrincipal: {
         audience: 'computer',
         computerId: computer.computerId as number,
+        ownerIsReadOnly: false,
         sessionId: session!.id,
         agentId: agent.id as number,
         taskId: task!.id,

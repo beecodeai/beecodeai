@@ -288,6 +288,7 @@ describe.sequential('audit auth end-to-end', () => {
         agentPrincipal: {
           audience: 'computer',
           computerId: 9001,
+          ownerIsReadOnly: false,
           sessionId: 1,
           taskId: 77,
           agentId: 9001,

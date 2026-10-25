@@ -27,6 +27,8 @@ export interface HumanPrincipal {
 export interface ComputerPrincipal {
   readonly audience: 'computer'
   readonly computerId: number
+  /** 电脑 owner 当前是否只读；每次请求现查，不缓存。 */
+  readonly ownerIsReadOnly: boolean
 }
 export interface AgentSessionPrincipal extends ComputerPrincipal {
   readonly sessionId: number

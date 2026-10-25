@@ -364,6 +364,7 @@ describe.sequential('audit credential & provider', () => {
         agentPrincipal: {
           audience: 'computer',
           computerId: 1,
+          ownerIsReadOnly: false,
           sessionId: 1,
           taskId: 1,
           agentId: 999999,
