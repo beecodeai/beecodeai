@@ -27,7 +27,7 @@ function ctx(ttlSeconds: number, computerPrincipal = true): HandlerCtx {
   return {
     requestId: 'r',
     deps: { db: target.database, taskCleanupTtlSeconds: ttlSeconds },
-    ...(computerPrincipal ? { computerPrincipal: { computerId: 1, computerToken: '1.x' } } : {}),
+    ...(computerPrincipal ? { computerPrincipal: { computerId: 1, ownerIsReadOnly: false } } : {}),
   } as unknown as HandlerCtx
 }
 

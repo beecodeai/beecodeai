@@ -9,6 +9,7 @@ import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const BOOTSTRAP_CODE = 'TESTCODE'
 const PASSWORD = 'password'
@@ -32,6 +33,36 @@ describe.sequential('read-only demo account', () => {
     const response = await fetch(`${base}/api/${method}`, {
       method: 'POST',
       headers,
+      body: JSON.stringify(body),
+    })
+    return { response, body: (await response.json()) as Record<string, unknown> }
+  }
+
+  async function agentRpc(
+    computerToken: string,
+    sessionId: number,
+    method: string,
+    body: unknown = {},
+  ) {
+    const response = await fetch(`${base}/api/${method}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Computer ${computerToken}`,
+        'x-beecodeai-caller-session-id': String(sessionId),
+      },
+      body: JSON.stringify(body),
+    })
+    return { response, body: (await response.json()) as Record<string, unknown> }
+  }
+
+  async function computerRpc(computerToken: string, method: string, body: unknown = {}) {
+    const response = await fetch(`${base}/api/${method}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Computer ${computerToken}`,
+      },
       body: JSON.stringify(body),
     })
     return { response, body: (await response.json()) as Record<string, unknown> }
@@ -190,5 +221,159 @@ describe.sequential('read-only demo account', () => {
     await rpc('user/setReadOnly', { id: readerId, isReadOnly: false }, ownerToken)
     const allowed = await rpc('computer/installConfig', { id: computerId }, readerToken)
     expect(allowed.response.status).toBe(200)
+  })
+
+  it('只读 owner 的 Agent/Computer 业务 RPC 全拒，状态接口保留，普通账号不受影响', async () => {
+    const readerComputerToken = `9001.${Buffer.alloc(32, 0x91).toString('base64url')}`
+    const ownerComputerToken = `9002.${Buffer.alloc(32, 0x92).toString('base64url')}`
+
+    await target.client.query(
+      `INSERT INTO "computers" ("id","ownerUserId","name","instanceId","computerToken","createdAt","updatedAt")
+       VALUES (9001,$1,'Reader PC','reader-inst',$2,1,1),(9002,$3,'Owner PC','owner-inst',$4,1,1)`,
+      [readerId, readerComputerToken, ownerId, ownerComputerToken],
+    )
+    await target.client.query(
+      `INSERT INTO "agents" ("id","computerId","name","runtimeType","createdAt","updatedAt")
+       VALUES (9001,9001,'Reader Agent','claude',1,1),(9002,9002,'Owner Agent','claude',1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt")
+       VALUES (9001,1,9001,9001,'active',1,1),(9002,1,9002,9002,'active',1,1)`,
+    )
+    await encryptSeededSecrets(target.database.orm)
+
+    // 只读前的基线：Agent 可读，Computer 状态接口 200。
+    expect((await agentRpc(readerComputerToken, 9001, 'task/list')).response.status).toBe(200)
+    expect(
+      (
+        await computerRpc(readerComputerToken, 'daemon/computer/heartbeat', {
+          computerId: 9001,
+          instanceId: 'reader-inst',
+          reportSeq: 1,
+          sessions: [],
+        })
+      ).response.status,
+    ).toBe(200)
+
+    const issued = await rpc('computer/installConfig', { id: 9001 }, readerToken)
+    expect(issued.response.status).toBe(200)
+    const enrollmentCode = JSON.parse(
+      Buffer.from(
+        String(issued.body.daemonInstallConfig).slice('beecodeai_'.length),
+        'base64url',
+      ).toString('utf8'),
+    ).enrollmentCode as string
+
+    await rpc('user/setReadOnly', { id: readerId, isReadOnly: true }, ownerToken)
+
+    // Agent：读也拒、写也拒。
+    for (const method of ['task/list', 'comment/create', 'credential/list', 'workfile/create']) {
+      const result = await agentRpc(readerComputerToken, 9001, method)
+      expect(result.response.status, method).toBe(403)
+      expect(result.body.code, method).toBe('ReadOnlyAccount')
+    }
+
+    // Computer：三个状态接口保留。
+    expect(
+      (
+        await computerRpc(readerComputerToken, 'daemon/computer/heartbeat', {
+          computerId: 9001,
+          instanceId: 'reader-inst',
+          reportSeq: 2,
+          sessions: [],
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await computerRpc(readerComputerToken, 'daemon/hostSync', {
+          installedBuildId: null,
+          status: 'ok',
+        })
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await computerRpc(readerComputerToken, 'daemon/task/cleanupCandidates', {
+          taskIds: [1],
+        })
+      ).response.status,
+    ).toBe(200)
+
+    // Computer：6 个业务接口 403。
+    for (const method of [
+      'daemon/credential/materialize',
+      'daemon/provider/materialize',
+      'daemon/executionContext/get',
+      'daemon/session/binding/get',
+      'daemon/session/contextReset',
+      'daemon/session/taskEventsCatchUp',
+    ]) {
+      const result = await computerRpc(readerComputerToken, method)
+      expect(result.response.status, method).toBe(403)
+      expect(result.body.code, method).toBe('ReadOnlyAccount')
+    }
+
+    // 二进制读取旁路：Computer 令牌 403；人类 accessToken 不受影响。
+    const attachment = await fetch(`${base}/api/attachment/1`, {
+      headers: { authorization: `Computer ${readerComputerToken}` },
+    })
+    expect(attachment.status).toBe(403)
+    expect(((await attachment.json()) as { code: string }).code).toBe('ReadOnlyAccount')
+    const workfile = await fetch(`${base}/api/workfile/9001/1.md`, {
+      headers: { authorization: `Computer ${readerComputerToken}` },
+    })
+    expect(workfile.status).toBe(403)
+    expect(((await workfile.json()) as { code: string }).code).toBe('ReadOnlyAccount')
+
+    // 附件上传旁路：Agent 令牌 403。
+    const form = new FormData()
+    form.append('taskId', '1')
+    form.append('file', new Blob(['x']), 'x.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: {
+        authorization: `Computer ${readerComputerToken}`,
+        'x-beecodeai-caller-session-id': '9001',
+      },
+      body: form,
+    })
+    expect(upload.status).toBe(403)
+    expect(((await upload.json()) as { code: string }).code).toBe('ReadOnlyAccount')
+
+    // enroll：注册码在只读前签发，只读后拒绝。
+    const enrolled = await fetch(`${base}/api/daemon/computer/enroll`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${enrollmentCode}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ computerId: 9001 }),
+    })
+    expect(enrolled.status).toBe(403)
+    expect(((await enrolled.json()) as { code: string }).code).toBe('ReadOnlyAccount')
+
+    // 普通账号的 Agent/Computer 不受影响。
+    expect((await agentRpc(ownerComputerToken, 9002, 'task/list')).response.status).toBe(200)
+    expect(
+      (
+        await computerRpc(ownerComputerToken, 'daemon/computer/heartbeat', {
+          computerId: 9002,
+          instanceId: 'owner-inst',
+          reportSeq: 1,
+          sessions: [],
+        })
+      ).response.status,
+    ).toBe(200)
+
+    // 恢复只读：不再返回 ReadOnlyAccount。
+    await rpc('user/setReadOnly', { id: readerId, isReadOnly: false }, ownerToken)
+    const restoredAgent = await agentRpc(readerComputerToken, 9001, 'task/list')
+    expect(restoredAgent.response.status).toBe(200)
+    expect(restoredAgent.body.code).not.toBe('ReadOnlyAccount')
+    const restoredComputer = await computerRpc(readerComputerToken, 'daemon/computer/heartbeat', {
+      computerId: 9001,
+      instanceId: 'reader-inst',
+      reportSeq: 3,
+      sessions: [],
+    })
+    expect(restoredComputer.response.status).toBe(200)
   })
 })

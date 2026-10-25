@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { computers, sessions } from './db/schema.js'
+import { computers, sessions, users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { humanFileSigner } from './human-file-access.js'
 import type { RouteAudience } from './route-audience.js'
@@ -62,8 +62,10 @@ export async function authenticateComputerToken(
       id: computers.id,
       computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
+      ownerIsReadOnly: users.isReadOnly,
     })
     .from(computers)
+    .innerJoin(users, eq(users.id, computers.ownerUserId))
     .where(eq(computers.id, token.computerId))
     .limit(1)
   if (!computer) throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
@@ -77,7 +79,11 @@ export async function authenticateComputerToken(
     )
   )
     throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
-  return { audience: 'computer', computerId: computer.id }
+  return {
+    audience: 'computer',
+    computerId: computer.id,
+    ownerIsReadOnly: computer.ownerIsReadOnly,
+  }
 }
 
 function parseComputerCredential(authorization: string | undefined): {
@@ -148,6 +154,7 @@ async function agentAuth(
       taskId: session.taskId,
       agentId: session.agentId,
       computerId: session.computerId,
+      ownerIsReadOnly: computerPrincipal.ownerIsReadOnly,
     },
   }
 }

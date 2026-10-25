@@ -843,7 +843,11 @@ describe('Workfile byte ranges', () => {
   it('serves Workfile metadata over file/getMetadata with the full field set', async () => {
     const row = await reportRow()
     Object.assign(ctx, {
-      computerPrincipal: { audience: 'computer' as const, computerId: row.computerId },
+      computerPrincipal: {
+        audience: 'computer' as const,
+        computerId: row.computerId,
+        ownerIsReadOnly: false,
+      },
     })
     stream.mockResolvedValueOnce(oneByteProbe())
     const result = await rpc('file/getMetadata', {
@@ -859,7 +863,11 @@ describe('Workfile byte ranges', () => {
   it('reports ComputerOffline over file/getMetadata when the Workfile computer is offline', async () => {
     const row = await reportRow()
     Object.assign(ctx, {
-      computerPrincipal: { audience: 'computer' as const, computerId: row.computerId },
+      computerPrincipal: {
+        audience: 'computer' as const,
+        computerId: row.computerId,
+        ownerIsReadOnly: false,
+      },
     })
     const [before] = await target.database.orm
       .select({ token: computers.computerToken })

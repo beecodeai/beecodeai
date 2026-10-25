@@ -72,22 +72,43 @@ const READ_ONLY_ALLOWED_METHODS = [
   'codebuddy/authStatus',
 ] as const satisfies readonly ServerMethod[]
 
-const ALLOWED: ReadonlySet<string> = new Set(READ_ONLY_ALLOWED_METHODS)
+const HUMAN_ALLOWED: ReadonlySet<string> = new Set(READ_ONLY_ALLOWED_METHODS)
 
 /**
- * 只读演示账号的唯一写判定点。
+ * 只读账号名下电脑仍可调用的状态接口。其余 Agent/Computer 业务 RPC 一律拒绝。
  *
- * 放在 Router.dispatch（所有人类 RPC 的唯一入口）和附件上传旁路（http-bridge，绕过
- * Router 的那一条）两处调用；不散落到各 handler。只读身份由 authenticateHumanToken
- * 每请求从 DB 读取，改属性立即生效。
+ * 这是电脑/Agent 侧的 fail-closed：新增接口默认落拒绝，只有显式列在这里的状态上报
+ * 才放行。心跳与版本上报用于维持在线状态，cleanupCandidates 只回传已关闭 taskId。
  */
-export function assertHumanWritable(ctx: HandlerCtx, method: string): void {
-  if (!ctx.humanPrincipal?.isReadOnly) return
-  if (ALLOWED.has(method)) return
-  throw new RpcError(
-    'ReadOnlyAccount',
-    '只读演示账号，不能修改',
-    ctx.deps.readOnlyQrUrl ? { qrImageUrl: ctx.deps.readOnlyQrUrl } : undefined,
-    403,
-  )
+const COMPUTER_ALLOWED: ReadonlySet<string> = new Set([
+  'daemon/computer/heartbeat',
+  'daemon/hostSync',
+  'daemon/task/cleanupCandidates',
+])
+
+/**
+ * 人类只读账号与只读 owner 名下 Agent/Computer 的唯一判定点。
+ *
+ * 放在 Router.dispatch（所有 RPC 的唯一入口）、附件上传旁路（http-bridge）和两个二进制
+ * 读取旁路（app-builder，Computer 令牌分支）调用；不散落到各 handler。只读身份由
+ * authenticateHumanToken / authenticateComputerToken 每请求从 DB 读取，改属性立即生效。
+ */
+export function assertActorNotReadOnly(ctx: HandlerCtx, method: string): void {
+  // 两个 principal 理论上不会同时出现；分别判定，避免新增路径时漏掉任一侧。
+  if (ctx.humanPrincipal?.isReadOnly && !HUMAN_ALLOWED.has(method)) {
+    throw new RpcError(
+      'ReadOnlyAccount',
+      '只读演示账号，不能修改',
+      ctx.deps.readOnlyQrUrl ? { qrImageUrl: ctx.deps.readOnlyQrUrl } : undefined,
+      403,
+    )
+  }
+  if (ctx.computerPrincipal?.ownerIsReadOnly && !COMPUTER_ALLOWED.has(method)) {
+    throw new RpcError(
+      'ReadOnlyAccount',
+      '只读账号名下的智能体和电脑不能执行此操作',
+      undefined,
+      403,
+    )
+  }
 }

@@ -15,7 +15,7 @@ import { errorCodeToHttpStatus } from './errors.js'
 import { publicRpcError } from './http-observability.js'
 import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
-import { assertHumanWritable } from './read-only.js'
+import { assertActorNotReadOnly } from './read-only.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import { REQUEST_ORIGIN_HEADER, resolveRequestOrigin } from './request-origin.js'
@@ -68,7 +68,7 @@ export function toNodeHandler(
           })
           // 附件上传绕过 Router.dispatch，只读判定要在这里补一次（同一条规则）。
           const uploadCtx = makeHandlerCtx(deps, requestId, auth)
-          assertHumanWritable(uploadCtx, 'attachment/upload')
+          assertActorNotReadOnly(uploadCtx, 'attachment/upload')
           actor = await requireRepoReadActor(uploadCtx)
         } catch (error) {
           req.resume()

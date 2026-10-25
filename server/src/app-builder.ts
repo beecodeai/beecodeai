@@ -33,6 +33,7 @@ import {
 import { authorizeFileAccess } from './human-file-access.js'
 import { projectHumanRpcResult } from './human-projection.js'
 import { authenticateComputerToken, authenticateRpcRequest } from './human-request-auth.js'
+import { assertActorNotReadOnly } from './read-only.js'
 import { type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import { REQUEST_ORIGIN_HEADER } from './request-origin.js'
@@ -155,16 +156,15 @@ export function buildApp({
         )
       else {
         computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
-        actor =
-          (await resolveRepoReadActor(
-            makeHandlerCtx(
-              deps,
-              requestId,
-              { computerPrincipal },
-              ctx.req.header(CLIENT_IP_HEADER),
-              ctx.req.header(REQUEST_ORIGIN_HEADER),
-            ),
-          )) ?? undefined
+        const computerCtx = makeHandlerCtx(
+          deps,
+          requestId,
+          { computerPrincipal },
+          ctx.req.header(CLIENT_IP_HEADER),
+          ctx.req.header(REQUEST_ORIGIN_HEADER),
+        )
+        assertActorNotReadOnly(computerCtx, 'attachment/get')
+        actor = (await resolveRepoReadActor(computerCtx)) ?? undefined
       }
       if (!actor)
         throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
@@ -229,16 +229,15 @@ export function buildApp({
         )
       else {
         computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
-        actor =
-          (await resolveRepoReadActor(
-            makeHandlerCtx(
-              deps,
-              requestId,
-              { computerPrincipal },
-              ctx.req.header(CLIENT_IP_HEADER),
-              ctx.req.header(REQUEST_ORIGIN_HEADER),
-            ),
-          )) ?? undefined
+        const computerCtx = makeHandlerCtx(
+          deps,
+          requestId,
+          { computerPrincipal },
+          ctx.req.header(CLIENT_IP_HEADER),
+          ctx.req.header(REQUEST_ORIGIN_HEADER),
+        )
+        assertActorNotReadOnly(computerCtx, 'workfile/read')
+        actor = (await resolveRepoReadActor(computerCtx)) ?? undefined
       }
       if (!actor)
         throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)

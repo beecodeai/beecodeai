@@ -245,6 +245,13 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
       throw new RpcError('EnrollmentCodeInvalid', '注册码无效', undefined, 401)
     if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
       throw new RpcError('EnrollmentCodeExpired', '注册码已过期')
+    const [ownerState] = await tx
+      .select({ isReadOnly: users.isReadOnly })
+      .from(users)
+      .where(eq(users.id, computer.ownerUserId))
+      .limit(1)
+    if (ownerState?.isReadOnly)
+      throw new RpcError('ReadOnlyAccount', '只读账号名下的电脑不能注册', undefined, 403)
     const existingToken =
       computer.computerToken === null
         ? null

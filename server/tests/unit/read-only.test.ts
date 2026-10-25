@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { assertHumanWritable } from '../../src/read-only.js'
+import { assertActorNotReadOnly } from '../../src/read-only.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 
-function ctx(readOnly: boolean, qr = 'https://demo.test/qr.png'): HandlerCtx {
+function humanCtx(readOnly: boolean, qr = 'https://demo.test/qr.png'): HandlerCtx {
   return {
     deps: { readOnlyQrUrl: qr } as HandlerCtx['deps'],
     requestId: 'test',
@@ -20,8 +20,20 @@ function ctx(readOnly: boolean, qr = 'https://demo.test/qr.png'): HandlerCtx {
   }
 }
 
-describe('assertHumanWritable', () => {
-  it('放行浏览方法，拒绝写方法', () => {
+function computerCtx(ownerIsReadOnly: boolean): HandlerCtx {
+  return {
+    deps: {} as HandlerCtx['deps'],
+    requestId: 'test',
+    computerPrincipal: {
+      audience: 'computer' as const,
+      computerId: 1,
+      ownerIsReadOnly,
+    },
+  }
+}
+
+describe('assertActorNotReadOnly', () => {
+  it('人类只读账号放行浏览方法，拒绝写方法', () => {
     for (const method of [
       'task/list',
       'task/get',
@@ -31,7 +43,7 @@ describe('assertHumanWritable', () => {
       'usage/generate',
       'user/listAccountActions',
     ])
-      expect(() => assertHumanWritable(ctx(true), method), method).not.toThrow()
+      expect(() => assertActorNotReadOnly(humanCtx(true), method), method).not.toThrow()
 
     for (const method of [
       'task/create',
@@ -41,7 +53,7 @@ describe('assertHumanWritable', () => {
       'computer/installConfig',
     ]) {
       try {
-        assertHumanWritable(ctx(true), method)
+        assertActorNotReadOnly(humanCtx(true), method)
         throw new Error(`expected ${method} to be rejected`)
       } catch (error) {
         expect((error as { code?: string }).code, method).toBe('ReadOnlyAccount')
@@ -52,15 +64,48 @@ describe('assertHumanWritable', () => {
     }
   })
 
-  it('普通账号不受影响', () => {
-    expect(() => assertHumanWritable(ctx(false), 'task/create')).not.toThrow()
+  it('普通人类账号不受影响', () => {
+    expect(() => assertActorNotReadOnly(humanCtx(false), 'task/create')).not.toThrow()
   })
 
   it('未配置二维码时不带 data', () => {
     try {
-      assertHumanWritable(ctx(true, ''), 'task/create')
+      assertActorNotReadOnly(humanCtx(true, ''), 'task/create')
     } catch (error) {
       expect((error as { data?: unknown }).data).toBeUndefined()
     }
+  })
+
+  it('只读 owner 的电脑只放行三个状态接口', () => {
+    for (const method of [
+      'daemon/computer/heartbeat',
+      'daemon/hostSync',
+      'daemon/task/cleanupCandidates',
+    ])
+      expect(() => assertActorNotReadOnly(computerCtx(true), method), method).not.toThrow()
+
+    for (const method of [
+      'task/list',
+      'daemon/credential/materialize',
+      'daemon/provider/materialize',
+      'daemon/executionContext/get',
+      'daemon/session/binding/get',
+      'daemon/session/contextReset',
+      'daemon/session/taskEventsCatchUp',
+    ]) {
+      try {
+        assertActorNotReadOnly(computerCtx(true), method)
+        throw new Error(`expected ${method} to be rejected`)
+      } catch (error) {
+        expect((error as { code?: string }).code, method).toBe('ReadOnlyAccount')
+        expect((error as { data?: unknown }).data, method).toBeUndefined()
+      }
+    }
+  })
+
+  it('普通电脑不受影响', () => {
+    expect(() =>
+      assertActorNotReadOnly(computerCtx(false), 'daemon/credential/materialize'),
+    ).not.toThrow()
   })
 })
