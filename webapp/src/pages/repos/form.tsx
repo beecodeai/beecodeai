@@ -481,6 +481,22 @@ export function RepoForm() {
     }
   }
 
+  // 创建与编辑共用同一个归属团队选择器：创建分支提前 return，
+  // 弹层只写在编辑分支里会让创建页点了没反应（task 44323）。
+  const teamPicker = (
+    <PickerModal
+      visible={teamPickerOpen}
+      title="选择归属团队"
+      items={teams.map((team) => ({ id: team.id, label: team.name }) satisfies PickerItem)}
+      selectedId={teamId}
+      onSelect={(item) => {
+        if (typeof item.id === 'number') setTeamId(item.id)
+        setTeamPickerOpen(false)
+      }}
+      onClose={() => setTeamPickerOpen(false)}
+    />
+  )
+
   if (!isEdit) {
     return (
       <PageLayout>
@@ -705,6 +721,8 @@ export function RepoForm() {
           }}
           onClose={() => setShowComputerPicker(false)}
         />
+
+        {teamPicker}
 
         <PageFooter>
           {error && (
@@ -1030,17 +1048,7 @@ export function RepoForm() {
         )}
       </div>
 
-      <PickerModal
-        visible={teamPickerOpen}
-        title="选择归属团队"
-        items={teams.map((team) => ({ id: team.id, label: team.name }) satisfies PickerItem)}
-        selectedId={teamId}
-        onSelect={(item) => {
-          if (typeof item.id === 'number') setTeamId(item.id)
-          setTeamPickerOpen(false)
-        }}
-        onClose={() => setTeamPickerOpen(false)}
-      />
+      {teamPicker}
 
       <PickerModal
         visible={isLocalPath && showComputerPicker}

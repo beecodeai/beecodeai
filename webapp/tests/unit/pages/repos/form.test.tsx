@@ -467,3 +467,60 @@ describe('RepoForm 改归属团队', () => {
     expect((updateMock.mock.calls[0][0] as Record<string, unknown>).teamId).toBeUndefined()
   })
 })
+
+describe('RepoForm 创建页归属团队', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listCompMock.mockResolvedValue([])
+    useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({
+      teams: [
+        {
+          id: 1,
+          name: '验收团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 0,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+        {
+          id: 2,
+          name: '目标团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 0,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+      activeTeamId: 1,
+      loading: false,
+      error: null,
+    })
+  })
+
+  it('创建页点归属团队打开选择器，切换后按所选团队创建', async () => {
+    createMock.mockResolvedValue(gitRepo({ id: 2, teamId: 2, teamName: '目标团队' }))
+    renderForm('/repos/create', '/repos/create')
+
+    // 回归：创建页只渲染按钮、不渲染弹层时，这里取不到 dialog，点击也没反应。
+    expect(screen.getByRole('dialog', { name: '选择归属团队' })).toHaveClass('invisible')
+    fireEvent.click(screen.getAllByRole('button', { name: /验收团队/ })[0]!)
+    expect(screen.getByRole('dialog', { name: '选择归属团队' })).not.toHaveClass('invisible')
+
+    fireEvent.click(screen.getByRole('button', { name: '目标团队' }))
+    fireEvent.change(screen.getByPlaceholderText('例如：官方网站'), { target: { value: '新库' } })
+    fireEvent.change(screen.getByPlaceholderText('https://github.com/user/repo.git'), {
+      target: { value: 'https://github.com/example/new.git' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建', exact: true }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock.mock.calls[0]?.[0]).toMatchObject({ teamId: 2, name: '新库' })
+  })
+})
