@@ -6,7 +6,7 @@ import {
 } from 'argon2'
 import { and, desc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { type AuditActor, recordAudit } from './audit.js'
+import { type AuditActor, type AuditFields, putChanged, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
 import { accountActions, authSessions, users } from './db/schema.js'
 import { sha256 } from './hash.js'
@@ -1043,6 +1043,10 @@ export class HumanAuthService {
         .for('update')
         .limit(1)
       if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
+      // 离线恢复无登录身份：按既有 anonymous actor 记录；before/after 只留状态变化。
+      const before: AuditFields = {}
+      const after: AuditFields = {}
+      putChanged(before, after, 'status', user.status, 'active')
       await tx
         .update(users)
         .set({ status: 'active', passwordHash, updatedAt: now })
@@ -1065,6 +1069,16 @@ export class HumanAuthService {
         .where(and(eq(authSessions.userId, user.id), isNull(authSessions.revokedAt)))
         .returning({ id: authSessions.id })
       revokedSessionIds = revoked.map((row) => row.id)
+      // 审计与口令重置同事务：审计写失败则整体回滚（fail-closed）。
+      await recordAudit(tx, {
+        action: 'auth/recoverAccount',
+        targetType: 'user',
+        targetId: user.id,
+        targetName: user.displayName,
+        actor: { type: 'anonymous' },
+        before,
+        after,
+      })
     })
     this.options.sessionRevocations.publish(revokedSessionIds)
   }
