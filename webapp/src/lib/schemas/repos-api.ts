@@ -2,7 +2,12 @@
  * Repo 类型 — 任务驱动 APP 的 Repo RPC API
  */
 
-export type RepoType = 'git' | 'local_path' | 'empty'
+export type RepoType = 'git' | 'builtin_gitea' | 'local_path' | 'empty'
+
+/** git 语义：外部 Git / 内置 Git；与 daemon 的 isGitLike 同义。 */
+export function isGitLike(repoType: RepoType): boolean {
+  return repoType === 'git' || repoType === 'builtin_gitea'
+}
 
 interface RepoBase {
   id: number
@@ -13,6 +18,10 @@ interface RepoBase {
   computerId: number | null
   gitUrl: string | null
   branch: string
+  /** Gitea 仓库真实名；null = 还没同步出仓库 */
+  giteaRepoName?: string | null
+  /** 最近一次 Gitea 同步失败（脱敏）；null = 无失败 */
+  giteaSyncError?: string | null
   description: string | null
   subdirectory: string | null
   localPath: string | null

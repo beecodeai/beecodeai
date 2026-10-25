@@ -9,6 +9,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
+import { REPO_TYPES, type RepoType } from '../../utils/repo-type'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
@@ -109,11 +110,8 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           initShFile?: string
           workdirCacheJsonFile?: string
         }) => {
-          if (
-            opts.repoType !== undefined &&
-            !['git', 'local_path', 'empty'].includes(opts.repoType)
-          ) {
-            throw invalidParams('--repo-type 只支持 git、local_path 或 empty')
+          if (opts.repoType !== undefined && !REPO_TYPES.includes(opts.repoType as RepoType)) {
+            throw invalidParams('--repo-type 只支持 git、builtin_gitea、local_path 或 empty')
           }
           const params: Record<string, unknown> = {
             teamId: opts.teamId,

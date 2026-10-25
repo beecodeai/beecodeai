@@ -1,4 +1,5 @@
 import { RpcError } from '../errors'
+import { isGitLike } from '../utils/repo-type'
 import {
   type ContextResetRequest,
   type ContextResetResponse,
@@ -228,7 +229,7 @@ export class SessionServerClient {
       return false
     const validRepoPlacement = (repo: typeof context.repo) => {
       if (repo === null) return true
-      if (repo.repoType === 'git') return Boolean(repo.gitUrl) && repo.localPath === null
+      if (isGitLike(repo.repoType)) return Boolean(repo.gitUrl) && repo.localPath === null
       if (repo.repoType === 'empty') return true
       if (repo.repoType === 'local_path')
         return (

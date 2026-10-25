@@ -94,6 +94,22 @@ describe('buildRepoContext', () => {
     expect(result).not.toContain('系统自检')
   })
 
+  it('treats builtin_gitea as a Git repository, not a local path', () => {
+    const result = buildRepoContext(
+      {
+        ...baseRepo,
+        repoType: 'builtin_gitea',
+        gitUrl: 'https://gitea.test/beecodeai/repo-323794.git',
+      },
+      TEAM,
+    )
+    expect(result).toContain('代码来源**: Git 仓库')
+    expect(result).toContain('Git URL**: https://gitea.test/beecodeai/repo-323794.git')
+    expect(result).toContain('默认分支**: main')
+    expect(result).toContain('Runtime 从仓库根目录启动')
+    expect(result).not.toContain('代码来源**: 本地路径')
+  })
+
   it('keeps Git URL and branch while subdirectory is only an instruction', () => {
     const result = buildRepoContext({ ...baseRepo, subdirectory: 'daemon/' }, TEAM)
     expect(result).toContain('代码来源**: Git 仓库')

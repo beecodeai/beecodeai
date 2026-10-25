@@ -52,4 +52,13 @@ describe('materializeRepoUse — 无克隆分支', () => {
       code: 'InvalidParams',
     })
   })
+
+  it('builtin_gitea 按 git 语义：缺 url 或 branch 时在克隆前拒绝', async () => {
+    await expect(
+      materializeRepoUse(9, gitParams({ repoType: 'builtin_gitea', gitUrl: null }), 42),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+    await expect(
+      materializeRepoUse(9, gitParams({ repoType: 'builtin_gitea', branch: null }), 42),
+    ).rejects.toMatchObject({ code: 'InvalidParams' })
+  })
 })
