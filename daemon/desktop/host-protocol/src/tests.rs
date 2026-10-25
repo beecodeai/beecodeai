@@ -125,6 +125,7 @@ fn installed_build_id_requires_all_conditions() {
     let runtime = RuntimeState {
         port: 5000,
         instance_id: "inst".into(),
+        pid: Some(42),
     };
     let good = LocalDaemonStatus {
         status: "ok".into(),
@@ -390,4 +391,64 @@ fn parse_task_definition_decodes_xml_entities() {
         .unwrap()
         .expect("definition");
     assert_eq!(parsed.host_executable_path, "C:\\A&B\\x<y>.exe");
+}
+
+#[test]
+fn package_daemon_refresh_follows_package_build_even_on_downgrade() {
+    let newer = "20261025093751-60f0ce039c17";
+    let older = "20261017161938-d1b0a657fefd";
+    // 包内更新：替换
+    assert_eq!(
+        decide_package_daemon_refresh(Some(newer), Some(older)),
+        PackageDaemonDecision::Refresh
+    );
+    // 包内更旧（装旧版 APP）：同样替换，允许降级
+    assert_eq!(
+        decide_package_daemon_refresh(Some(older), Some(newer)),
+        PackageDaemonDecision::Refresh
+    );
+    // 相同：不动
+    assert_eq!(
+        decide_package_daemon_refresh(Some(newer), Some(newer)),
+        PackageDaemonDecision::Aligned
+    );
+    // 同 commit 重建（只差时间戳）：仍按包内为准
+    assert_eq!(
+        decide_package_daemon_refresh(
+            Some("20261026000000-60f0ce039c17"),
+            Some("20261025093751-60f0ce039c17")
+        ),
+        PackageDaemonDecision::Refresh
+    );
+    // 任一侧读不出/开发构建/格式不认识：不动
+    assert_eq!(
+        decide_package_daemon_refresh(None, Some(newer)),
+        PackageDaemonDecision::Unreadable
+    );
+    assert_eq!(
+        decide_package_daemon_refresh(Some(newer), None),
+        PackageDaemonDecision::Unreadable
+    );
+    assert_eq!(
+        decide_package_daemon_refresh(Some("开发构建"), Some(newer)),
+        PackageDaemonDecision::Unreadable
+    );
+    assert_eq!(
+        decide_package_daemon_refresh(Some(newer), Some("开发构建")),
+        PackageDaemonDecision::Unreadable
+    );
+    assert_eq!(
+        decide_package_daemon_refresh(Some("2026102509375-x"), Some(newer)),
+        PackageDaemonDecision::Unreadable
+    );
+}
+
+#[test]
+fn runtime_state_keeps_pid_when_present() {
+    let state = parse_runtime_state(r#"{"port":5000,"instanceId":"i","pid":1234,"buildId":"b"}"#)
+        .expect("valid runtime state");
+    assert_eq!(state.pid, Some(1234));
+    let legacy =
+        parse_runtime_state(r#"{"port":5000,"instanceId":"i"}"#).expect("legacy runtime state");
+    assert_eq!(legacy.pid, None);
 }

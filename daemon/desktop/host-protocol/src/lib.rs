@@ -378,6 +378,8 @@ fn non_empty(
 pub struct RuntimeState {
     pub port: u16,
     pub instance_id: String,
+    /// daemon 进程 pid；旧版本运行时文件可能没有，缺失时为 None。
+    pub pid: Option<u32>,
 }
 
 pub fn parse_runtime_state(text: &str) -> Result<RuntimeState, ProtocolError> {
@@ -400,9 +402,15 @@ pub fn parse_runtime_state(text: &str) -> Result<RuntimeState, ProtocolError> {
         .ok_or_else(|| {
             ProtocolError::new("InvalidRuntimeState", "runtime state has no instanceId")
         })?;
+    let pid = record
+        .get("pid")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|pid| *pid > 0 && *pid <= u32::MAX as u64)
+        .map(|pid| pid as u32);
     Ok(RuntimeState {
         port: port as u16,
         instance_id: instance_id.to_owned(),
+        pid,
     })
 }
 
@@ -531,6 +539,54 @@ pub fn decide_recovery(backup_present: bool, healthy: bool) -> RecoveryDecision 
 /// 启动时需清理的崩溃残留：`.beecodeai-upgrade-*` 下载/解压临时项。
 pub fn is_stale_upgrade_entry(name: &str) -> bool {
     name.starts_with(".beecodeai-upgrade-")
+}
+
+// ─── 包内 daemon 自愈判定（Host 启动时用包内版本对齐稳定目录） ────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageDaemonDecision {
+    /// 包内 buildId 与稳定目录不同：替换成包内版本（升级、降级都覆盖）。
+    Refresh,
+    /// 两侧 buildId 相同。
+    Aligned,
+    /// 任一侧缺失或不是 release buildId（开发构建/损坏）：不动。
+    Unreadable,
+}
+
+impl PackageDaemonDecision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PackageDaemonDecision::Refresh => "refresh",
+            PackageDaemonDecision::Aligned => "aligned",
+            PackageDaemonDecision::Unreadable => "unreadable",
+        }
+    }
+}
+
+/// 包内 daemon 是默认真源：与稳定目录 buildId 不同就对齐（升级、降级都覆盖）。
+/// 已对齐或任一侧读不出 release buildId 时不动。
+pub fn decide_package_daemon_refresh(
+    package_build_id: Option<&str>,
+    installed_build_id: Option<&str>,
+) -> PackageDaemonDecision {
+    if let (Some(package), Some(installed)) = (package_build_id, installed_build_id) {
+        if package == installed {
+            return PackageDaemonDecision::Aligned;
+        }
+        if is_release_build_id(package) && is_release_build_id(installed) {
+            return PackageDaemonDecision::Refresh;
+        }
+    }
+    PackageDaemonDecision::Unreadable
+}
+
+/// release buildId 形如 `<14 位时间>-<12 位 hex>`；开发构建/格式不认识返回 false。
+fn is_release_build_id(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 27
+        && bytes[14] == b'-'
+        && bytes[..14].iter().all(u8::is_ascii_digit)
+        && bytes[15..].iter().all(u8::is_ascii_hexdigit)
 }
 
 // ─── daemon inspect 服务定义 ─────────────────────────────────────────────

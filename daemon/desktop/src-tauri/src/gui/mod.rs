@@ -83,10 +83,6 @@ fn daemon_task_state() -> Option<String> {
         .map(str::to_owned)
 }
 
-/// install hook 在 Velopack 的 30s fast callback 窗口内，必须留余量（父提案 §5.3）。
-#[cfg(all(windows, feature = "gui"))]
-const INSTALL_HOOK_TIMEOUT: Duration = Duration::from_secs(25);
-
 /// daemon CLI 的工作目录：Windows 用稳定 daemon 目录（Velopack current 不可推导），
 /// 其他平台保持发布布局（app_root）——windows_daemon_dir 在非 Windows 会拼出不存在的路径。
 fn daemon_cli_working_directory() -> std::path::PathBuf {
@@ -372,7 +368,7 @@ fn hook_log(message: &str) {
     eprintln!("BeeCodeAI desktop hook: {message}");
 }
 
-/// --veloapp-install：种子 + marker + HKCU Run + daemon install --no-start（无配置）。
+/// --veloapp-install：种子 + marker + HKCU Run + 计划任务指回当前 Host。
 #[cfg(all(windows, feature = "gui"))]
 pub fn install_hook() {
     let mut ok = true;
@@ -381,42 +377,10 @@ pub fn install_hook() {
         ok = false;
     }
     write_autostart_registry();
-    let self_executable = std::env::current_exe()
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    match deployment() {
-        Ok(code) => {
-            let configured = data_root_for(&code)
-                .map(|root| root.join("daemon-config.json").is_file())
-                .unwrap_or(false);
-            if configured {
-                // 已有配置：只停止，不用已安装的（可能是旧版本）daemon 重注册任务。
-                if let Err(error) =
-                    run_daemon_cli_with_timeout(&["daemon", "stop"], INSTALL_HOOK_TIMEOUT)
-                {
-                    hook_log(&format!("daemon stop (existing config) failed: {error}"));
-                }
-            } else {
-                let result = run_daemon_cli_with_timeout(
-                    &[
-                        "daemon",
-                        "install",
-                        "--deployment",
-                        code.as_str(),
-                        "--host-executable",
-                        self_executable.as_str(),
-                        "--no-start",
-                    ],
-                    INSTALL_HOOK_TIMEOUT,
-                );
-                if let Err(error) = result {
-                    hook_log(&format!("daemon install --no-start failed: {error}"));
-                    ok = false;
-                }
-            }
-        }
+    match crate::windows_host::align_host_task() {
+        Ok(summary) => hook_log(&summary),
         Err(error) => {
-            hook_log(&format!("deployment unavailable: {error}"));
+            hook_log(&format!("align host task failed: {error}"));
             ok = false;
         }
     }
@@ -426,6 +390,16 @@ pub fn install_hook() {
     } else {
         "install hook finished with errors"
     });
+}
+
+/// --veloapp-updated：更新后同样把计划任务指回当前 Host 并重启；
+/// daemon 二进制与包内版本的对齐由新 Host 启动自愈完成（带 .bak + 健康门 + 回滚）。
+#[cfg(all(windows, feature = "gui"))]
+pub fn update_hook() {
+    match crate::windows_host::align_host_task() {
+        Ok(summary) => hook_log(&summary),
+        Err(error) => hook_log(&format!("align host task failed: {error}")),
+    }
 }
 
 /// --veloapp-uninstall：删 HKCU Run → daemon uninstall（缺失 fallback schtasks），保留数据目录。
@@ -1439,11 +1413,5 @@ mod tests {
     #[test]
     fn daemon_cli_working_directory_exists() {
         assert!(super::daemon_cli_working_directory().is_dir());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn install_hook_timeout_is_within_velopack_window() {
-        assert!(super::INSTALL_HOOK_TIMEOUT < std::time::Duration::from_secs(30));
     }
 }

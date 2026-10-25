@@ -67,7 +67,7 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 
 仅 `--silent` 是 Windows 的保配置重装入口（升级走控制面「检查更新」或重跑 Setup）：已有有效配置时不改写配置，只安装、不启动；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。Windows 安装/卸载的 daemon 侧动作统一委托 `beecodeai.exe daemon install|uninstall`；安装器不再创建任何程序级入站防火墙规则（Daemon 只绑 loopback，局域网不可达，无需放行）。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置，并由 `daemon start` 启动并等待 ready。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
 
-不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows hostSync 原地升级（Rust native host）只替换 Daemon 二进制。
+不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows hostSync 原地升级（Rust native host）只替换 Daemon 二进制；另外 Host 每次启动会用包内 `current\daemon\beecodeai.exe` 对齐稳定目录 daemon（buildId 不同就换，升级/降级都覆盖，`.bak` + 健康门 + 失败回滚），这是发布包行为，不是手工覆盖。装/更新后 daemon 不会自动启动（与 `--no-start` 一致），打开 APP 或下次登录时启动并对齐。
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复；`invalid signature` 后出现 `replacing existing signature` 且最终 `valid on disk` 属于预期输出，不代表 Developer ID 公证。
 

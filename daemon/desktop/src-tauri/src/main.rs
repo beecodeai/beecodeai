@@ -82,12 +82,13 @@ fn run_internal_status() {
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    // Velopack 必须最先运行：处理 --veloapp-install/--veloapp-uninstall 等 hook 并可能 exit。
+    // Velopack 必须最先运行：处理 --veloapp-install/--veloapp-updated/--veloapp-uninstall 等 hook 并可能 exit。
     // auto-apply 显式关闭（A5：桌面不做自动升级；--daemon-host 也不会自动应用已下载更新）。
     #[cfg(all(windows, feature = "gui"))]
     velopack::VelopackApp::build()
         .set_auto_apply_on_startup(false)
         .on_after_install_fast_callback(|_version| gui::install_hook())
+        .on_after_update_fast_callback(|_version| gui::update_hook())
         .on_before_uninstall_fast_callback(|_version| gui::uninstall_hook())
         .run();
 
