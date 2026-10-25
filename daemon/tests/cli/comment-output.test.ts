@@ -2,15 +2,18 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { COMMENT_CREATE_FIELDS } from '../../src/cli/commands/comment.js'
+import { COMMENT_CREATE_FIELDS, COMMENT_CREATE_REMINDER } from '../../src/cli/commands/comment.js'
 import { runWithJsonResponse, runWithRoutedResponses } from './run-cli-test-helpers'
 
 describe('comment create CLI output', () => {
-  it('投影字段集不含 content，不回显刚写的正文', () => {
+  it('投影字段集不含 content 与作者字段', () => {
     expect(COMMENT_CREATE_FIELDS).not.toContain('content')
+    expect(COMMENT_CREATE_FIELDS).not.toContain('authorId')
+    expect(COMMENT_CREATE_FIELDS).not.toContain('authorType')
+    expect(COMMENT_CREATE_FIELDS).not.toContain('createdAt')
   })
 
-  it('默认输出不含评论正文，且带 turn 提醒尾行', async () => {
+  it('默认输出不含评论正文与作者字段，带 turn 提醒', async () => {
     const content = `首行 ${'a'.repeat(100)}\n中间正文\n尾行`
     const { result } = await runWithJsonResponse(
       ['comment', 'create', '--task-id', '1019', '--content', 'hello'],
@@ -29,7 +32,8 @@ describe('comment create CLI output', () => {
     expect(result.stdout).toContain('taskId: 1019')
     expect(result.stdout).not.toContain('中间正文')
     expect(result.stdout).not.toContain('a'.repeat(100))
-    expect(result.stdout).toMatch(/评论已发出.*不代表turn结束.*不要停下来等回复.*立即继续执行/)
+    expect(result.stdout).not.toContain('authorId')
+    expect(result.stdout).toContain(COMMENT_CREATE_REMINDER)
   })
 
   it('展示随评论生效的阶段变化与成员变更', async () => {
@@ -53,14 +57,14 @@ describe('comment create CLI output', () => {
     expect(result.stdout).toContain('pause_agent')
   })
 
-  it('--json 保留完整正文', async () => {
+  it('--json 与 TOON 输出同一个 view，不含正文与作者字段', async () => {
     const content = '完整正文'
     const { result } = await runWithJsonResponse(
       ['--json', 'comment', 'create', '--task-id', '1019', '--content', 'hello'],
-      { id: 12, content },
+      { id: 12, content, authorId: 7, createdAt: 1756512345678 },
     )
 
-    expect(JSON.parse(result.stdout)).toEqual({ id: 12, content })
+    expect(JSON.parse(result.stdout)).toEqual({ id: 12, hint: COMMENT_CREATE_REMINDER })
   })
 
   it('--reaction-to 透传 reactionToEventId，长度由 server 校验', async () => {
@@ -172,7 +176,7 @@ describe('comment create CLI output', () => {
       )
       expect(result.stdout).toContain('3. 仍然成立但没有增量：用 --reaction-to 轻回复。')
       expect(result.stdout).not.toContain('请先读完这些更新')
-      expect(result.stdout).toContain(text)
+      expect(result.stdout).toContain('peer')
       expect(result.stdout).toContain('held-reply-1019.md')
       expect(readFileSync(join(cwd, 'tmp', 'held-reply-1019.md'), 'utf8')).toBe('我的回复')
       expect(requests.some((item) => item.request.url.includes('/api/comment/create'))).toBe(false)
@@ -196,14 +200,11 @@ describe('comment create CLI output', () => {
 
       expect(result.exitCode).toBe(0)
       const parsed = JSON.parse(result.stdout)
-      expect(parsed).toMatchObject({
-        status: 'held',
-        count: 2,
-        injectedCount: 1,
-        throughEventId: 14,
-        text: '',
-      })
-      expect(parsed.draftPath).toContain('held-reply-1019.md')
+      expect(parsed.status).toBe('held')
+      expect(parsed.hint).toContain('有 2 条更新（最新 #14），可能已经在你的上下文里。')
+      expect(parsed.hint).toContain('看到这些更新后，判断这条评论是否仍然成立')
+      expect(parsed.hint).toContain('held-reply-1019.md')
+      expect(parsed.text).toBeUndefined()
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
@@ -265,6 +266,79 @@ describe('comment create CLI output', () => {
       rmSync(cwd, { recursive: true, force: true })
     }
   })
+
+  it('普通评论的 hint 就是原句', async () => {
+    const { result } = await runWithJsonResponse(
+      ['--json', 'comment', 'create', '--task-id', '1019', '--content', 'hi'],
+      { id: 12 },
+    )
+
+    expect(JSON.parse(result.stdout).hint).toBe(COMMENT_CREATE_REMINDER)
+  })
+
+  it('提案卡 hint = 场景信息 + 原句', async () => {
+    const { result } = await runWithJsonResponse(
+      [
+        '--json',
+        'comment',
+        'create',
+        '--task-id',
+        '1019',
+        '--content',
+        '提案',
+        '--workflow-action',
+        'proposal',
+      ],
+      { id: 12, workflowAction: 'proposal' },
+    )
+
+    const hint = JSON.parse(result.stdout).hint as string
+    expect(hint.startsWith('卡已提交；等待 reviewer accept')).toBe(true)
+    expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
+  })
+
+  it('accept 的 hint 说明会通知用户', async () => {
+    const { result } = await runWithJsonResponse(
+      [
+        '--json',
+        'comment',
+        'create',
+        '--task-id',
+        '1019',
+        '--workflow-action',
+        'accept',
+        '--reaction-to',
+        '5',
+      ],
+      { id: 12, workflowAction: 'accept', reactionToEventId: 5 },
+    )
+
+    const hint = JSON.parse(result.stdout).hint as string
+    expect(hint.startsWith('审查已通过；被 @ 的用户会收到通知。')).toBe(true)
+    expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
+  })
+
+  it.each(['reject', 'confirm', 'rediscuss', 'end'])(
+    '%s 的 hint 只有原句（防止阶段话术回加）',
+    async (action) => {
+      const { result } = await runWithJsonResponse(
+        [
+          '--json',
+          'comment',
+          'create',
+          '--task-id',
+          '1019',
+          '--workflow-action',
+          action,
+          '--reaction-to',
+          '5',
+        ],
+        { id: 12, workflowAction: action, reactionToEventId: 5 },
+      )
+
+      expect(JSON.parse(result.stdout).hint).toBe(COMMENT_CREATE_REMINDER)
+    },
+  )
 
   it('用草稿成功发布后删除草稿', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))

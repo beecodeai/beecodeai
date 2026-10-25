@@ -240,7 +240,7 @@ describe('parent executor delegation', () => {
       'comment/create',
       {
         taskId: 2,
-        content: 'x',
+        content: 'x [@U1](mention://user/1)',
         workflowAction: 'proposal',
         attachmentRefs: ['mention://attachment/1.md'],
       },
