@@ -7,10 +7,9 @@ those repositories. A backup therefore stops the instance, dumps the gitea
 database and copies the data files, then starts it again and waits for
 `/api/healthz`.
 
-Only a deployment whose PostgreSQL and Gitea are both managed by this package
-(`COMPONENTS` contains postgres and gitea, `WITH_GITEA=1`) is supported. Gitea
-backed by an external PostgreSQL is out of scope: its database is the
-customer's DBA responsibility.
+Gitea is selected by the package-local data/endpoints/gitea.env (or an
+explicit container override). Gitea backed by an external PostgreSQL is out
+of scope for its database: that dump is the customer's DBA responsibility.
 """
 from __future__ import annotations
 
@@ -60,13 +59,15 @@ class Plan:
 
 
 def select_container(cfg: Config, deployment: str) -> str:
-    """Explicit override first, then deploy.env WITH_GITEA=1, else no Gitea."""
+    """Explicit override first, then package-local Gitea endpoint, else no Gitea."""
     explicit = cfg.get("BEECODEAI_BACKUP_GITEA_CONTAINER")
     if explicit:
         return explicit
-    values = _deploy_env(cfg)
-    if values.get("WITH_GITEA") == "1" and deployment:
-        return f"beecodeai-gitea-{deployment}"
+    env_path = cfg.get("BEECODEAI_BACKUP_DEPLOY_ENV")
+    if env_path and deployment:
+        endpoint = os.path.join(os.path.dirname(env_path), "data", "endpoints", "gitea.env")
+        if os.path.isfile(endpoint):
+            return f"beecodeai-gitea-{deployment}"
     return ""
 
 

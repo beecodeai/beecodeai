@@ -131,6 +131,7 @@ describe('Workfile routes', () => {
       workfileRef: expect.stringMatching(/^mention:\/\/workfile\/\d+\/\d+\.md$/),
       filename: 'report.md',
       extension: 'md',
+      mediaType: 'text/markdown; charset=utf-8',
     })
     expect(created).not.toHaveProperty('canonicalPath')
     const [stored] = await target.database.orm.select().from(workfiles)
@@ -141,6 +142,31 @@ describe('Workfile routes', () => {
       filename: 'report.md',
       extension: 'md',
     })
+  })
+
+  it('derives mediaType from the filename with a single Daemon call', async () => {
+    const sessionId = (await target.database.orm.select().from(sessions))[0]!.id
+    const callsBefore = transient.mock.calls.length
+    transient.mockResolvedValueOnce({ canonicalPath: '/work/task/shot.png', filename: 'shot.png' })
+    const image = await rpc('workfile/create', {
+      sessionId,
+      candidatePath: '/work/task/shot.png',
+    })
+    expect(image).toMatchObject({ mediaType: 'image/png' })
+
+    transient.mockResolvedValueOnce({
+      canonicalPath: '/work/task/inventory_unknown',
+      filename: 'inventory_unknown',
+    })
+    const unknown = await rpc('workfile/create', {
+      sessionId,
+      candidatePath: '/work/task/inventory_unknown',
+    })
+    expect(unknown).toMatchObject({ mediaType: 'application/octet-stream' })
+
+    // transient API 只允许一次 direct Daemon 调用：create 不再读 workfile/read。
+    expect(transient.mock.calls.length - callsBefore).toBe(2)
+    expect(stream).not.toHaveBeenCalled()
   })
 
   it.each([

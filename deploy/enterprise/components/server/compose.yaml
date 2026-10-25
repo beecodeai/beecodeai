@@ -1,7 +1,7 @@
 # Server component. env_file carries external-mode overrides; explicit environment wins.
 services:
   server:
-    image: beecodeai-server:${SERVER_BUILD_ID:-}
+    image: ${SERVER_IMAGE_REPO}:${SERVER_BUILD_ID}
     container_name: beecodeai-server-${DEPLOYMENT}
     restart: unless-stopped
     pull_policy: never
@@ -30,7 +30,6 @@ services:
       BEECODEAI_SERVER_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
       BEECODEAI_SERVER_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
     env_file:
-      - ${EXTERNAL_ENV_FILE}
       - ${DATA_DIR}/server-runtime.env
     volumes:
       - "attachments:/var/lib/beecodeai-server/attachments"
@@ -41,7 +40,7 @@ services:
 networks:
   deployment:
     external: true
-    name: ${SERVER_NETWORK}
+    name: ${NETWORK}
 volumes:
   attachments:
     external: true

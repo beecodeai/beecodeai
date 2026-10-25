@@ -13,6 +13,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { Command } from 'commander'
 import { uploadAttachment } from '../attachment-transfer'
 import { pickFields } from '../formatter'
+import { buildMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, cliError, invalidParams, parseTaskId } from '../runtime-services'
 
@@ -99,12 +100,6 @@ function buildCommentAgentChanges(opts: {
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value]
-}
-
-/** 与 APP 的附件引用约定一致：图片用 ![名](ref)，其他用 [名](ref)。 */
-function attachmentReference(filename: string, ref: string, mediaType: string): string {
-  const label = filename.replace(/([\\[\]])/g, '\\$1')
-  return `${mediaType.startsWith('image/') ? '!' : ''}[${label}](${ref})`
 }
 
 /** 正文末尾追加附件引用；每个附件一行，正文与引用块之间空一行。 */
@@ -277,7 +272,9 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                   ? uploaded.filename
                   : basename(filePath)
               const mediaType = typeof uploaded.mediaType === 'string' ? uploaded.mediaType : ''
-              references.push(attachmentReference(filename, attachmentRef, mediaType))
+              references.push(
+                buildMarkdownReference(attachmentRef, filename, mediaType || undefined),
+              )
             }
             params.content = appendAttachmentReferences(content, references)
           }

@@ -13,13 +13,14 @@ import type { Command } from 'commander'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../../attachment-limits.js'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
 import { parseAttachmentError, uploadAttachment } from '../attachment-transfer'
+import { withMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, cliError } from '../runtime-services'
 
 /** 上传文件的通用实现 */
 async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
   const result = await uploadAttachment(filePath, services, services.requireTaskId())
-  services.output(result)
+  services.output(withMarkdownReference(result, 'attachmentRef'))
 }
 
 function attachmentContext(services: CliCommandServices): { sessionId: number; taskId: number } {
@@ -121,7 +122,7 @@ export function registerAttachmentCommands(program: Command, services: CliComman
           ...attachmentContext(services),
           id: opts.id,
         })
-        output(result)
+        output(withMarkdownReference(result as Record<string, unknown>, 'attachmentRef'))
       }),
     )
 

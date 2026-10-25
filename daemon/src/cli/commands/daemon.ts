@@ -1128,7 +1128,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
               : undefined,
           )
         }
-        output(result ?? { ok: true }, (value) => write(JSON.stringify(value, null, 2)))
+        output(result ?? { ok: true })
       },
     )
 
@@ -1138,38 +1138,41 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('卸载 daemon 系统服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(
-          windowsDeployment(runtime.env),
-          undefined,
-          runtime.fetch,
-        ).uninstall()
-        write(JSON.stringify(result, null, 2))
+        output(
+          await windowsDaemonService(
+            windowsDeployment(runtime.env),
+            undefined,
+            runtime.fetch,
+          ).uninstall(),
+        )
         return
       }
       const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
         // 先卸 host，再卸 daemon：host 是独立于 daemon 的定时进程。
         await macOSHostService(deployment, runtime.uid === 0).uninstall()
-        // 幂等：服务/owner 标记已不存在时跳过 daemon 卸载，不报错。
-        if (readMacOSInstallOwner(deployment)) {
-          await macOSInstallService(
-            installedMacOSTarget(deployment),
-            deployment,
-            runtime.uid === 0,
-            fetchImpl,
-          ).uninstall()
-        }
-        write('服务已卸载')
+        // 幂等：服务/owner 标记已不存在时跳过 daemon 卸载；两种模式都输出卸载后的服务状态。
+        output(
+          readMacOSInstallOwner(deployment)
+            ? await macOSInstallService(
+                installedMacOSTarget(deployment),
+                deployment,
+                runtime.uid === 0,
+                fetchImpl,
+              ).uninstall()
+            : { service: macosServiceLabel(deployment), active: false },
+        )
         return
       }
       // 先停掉 host，再卸载 daemon：host 是独立于 daemon 的定时进程。
       await linuxHostService(deployment).uninstall()
-      await linuxDaemonService(
-        resolveSelfInvocation().executable,
-        undefined,
-        deployment,
-      ).uninstall()
-      write('服务已卸载')
+      output(
+        await linuxDaemonService(
+          resolveSelfInvocation().executable,
+          undefined,
+          deployment,
+        ).uninstall(),
+      )
     })
 
   // daemon start
@@ -1178,17 +1181,18 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('启动 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(
-          windowsDeployment(runtime.env),
-          undefined,
-          runtime.fetch,
-        ).start()
-        write(JSON.stringify(result, null, 2))
+        output(
+          await windowsDaemonService(
+            windowsDeployment(runtime.env),
+            undefined,
+            runtime.fetch,
+          ).start(),
+        )
         return
       }
       const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(
+        const result = await macOSInstallService(
           installedMacOSTarget(deployment),
           deployment,
           runtime.uid === 0,
@@ -1197,12 +1201,16 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         await ensureHostLaunchDaemonActive(deployment, runtime.uid === 0, (message) =>
           runtime.stderr.write(`${message}\n`),
         )
-        write('服务已启动')
+        output(result)
         return
       }
-      await linuxDaemonService(resolveSelfInvocation().executable, undefined, deployment).start()
+      const result = await linuxDaemonService(
+        resolveSelfInvocation().executable,
+        undefined,
+        deployment,
+      ).start()
       ensureHostTimerActive(deployment, { warn: (message) => runtime.stderr.write(`${message}\n`) })
-      write('服务已启动')
+      output(result)
     })
 
   // daemon stop
@@ -1211,27 +1219,29 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('停止 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(
-          windowsDeployment(runtime.env),
-          undefined,
-          runtime.fetch,
-        ).stop()
-        write(JSON.stringify(result, null, 2))
+        output(
+          await windowsDaemonService(
+            windowsDeployment(runtime.env),
+            undefined,
+            runtime.fetch,
+          ).stop(),
+        )
         return
       }
       const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(
+        const result = await macOSInstallService(
           installedMacOSTarget(deployment),
           deployment,
           runtime.uid === 0,
           fetchImpl,
         ).stop()
-        write('服务已停止')
+        output(result)
         return
       }
-      await linuxDaemonService(resolveSelfInvocation().executable, undefined, deployment).stop()
-      write('服务已停止')
+      output(
+        await linuxDaemonService(resolveSelfInvocation().executable, undefined, deployment).stop(),
+      )
     })
 
   // daemon restart
@@ -1240,17 +1250,18 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('重启 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(
-          windowsDeployment(runtime.env),
-          undefined,
-          runtime.fetch,
-        ).restart()
-        write(JSON.stringify(result, null, 2))
+        output(
+          await windowsDaemonService(
+            windowsDeployment(runtime.env),
+            undefined,
+            runtime.fetch,
+          ).restart(),
+        )
         return
       }
       const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
-        await macOSInstallService(
+        const result = await macOSInstallService(
           installedMacOSTarget(deployment),
           deployment,
           runtime.uid === 0,
@@ -1259,12 +1270,16 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         await ensureHostLaunchDaemonActive(deployment, runtime.uid === 0, (message) =>
           runtime.stderr.write(`${message}\n`),
         )
-        write('服务已重启')
+        output(result)
         return
       }
-      await linuxDaemonService(resolveSelfInvocation().executable, undefined, deployment).restart()
+      const result = await linuxDaemonService(
+        resolveSelfInvocation().executable,
+        undefined,
+        deployment,
+      ).restart()
       ensureHostTimerActive(deployment, { warn: (message) => runtime.stderr.write(`${message}\n`) })
-      write('服务已重启')
+      output(result)
     })
 
   // daemon status

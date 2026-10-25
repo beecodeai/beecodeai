@@ -5,6 +5,7 @@ import { sessionAuthority } from './daemon-authority.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { workfiles } from './db/schema.js'
+import { resolveKnownContentType } from './mime-resolver.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { createWorkfileRef, workfileExtension } from './workfile-ref.js'
 
@@ -13,7 +14,7 @@ const validatedWorkfile = z.object({
   filename: z.string().min(1),
 })
 
-function publicWorkfile(row: typeof workfiles.$inferSelect) {
+function publicWorkfile(row: typeof workfiles.$inferSelect, mediaType: string) {
   return {
     id: row.id,
     computerId: row.computerId,
@@ -23,6 +24,7 @@ function publicWorkfile(row: typeof workfiles.$inferSelect) {
     extension: row.extension,
     createdAt: row.createdAt,
     workfileRef: createWorkfileRef(row),
+    mediaType,
   }
 }
 
@@ -61,6 +63,9 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
   }
 
   const extension = workfileExtension(validated.filename)
+  // mediaType 只按扩展名解析：未知/无扩展名给通用二进制类型。读时（file/getMetadata）仍按内容探测，
+  // 这里不额外调用 Daemon——transient API 只允许一次 direct Daemon 调用（workfile/validate）。
+  const mediaType = resolveKnownContentType(validated.filename) ?? 'application/octet-stream'
   const [row] = await ctx.deps.db.orm
     .insert(workfiles)
     .values({
@@ -74,7 +79,7 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
     })
     .returning()
   if (!row) throw new RpcError('InternalError', '工作区文件创建失败')
-  return publicWorkfile(row)
+  return publicWorkfile(row, mediaType)
 }
 
 export function registerWorkfileRoutes(register: Register) {

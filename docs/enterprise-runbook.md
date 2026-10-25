@@ -5,14 +5,6 @@
 > 一条链：交付离线包 → 客户 Server（Docker，静态托管 /dl）→ 客户端电脑一行命令装 daemon → 之后界面点「升级」（root host 每 10s sync，失败自动回滚）。
 > 命令均可直接复制；<...> 为占位符。遇到问题请联系交付对接人。
 
-## 0. 前提与角色
-
-- 交付/运维工程师：部署 Server、升级与排障、按需首装 daemon。
-- 企业管理员：浏览器建 Computer、复制一行安装命令、在电脑详情点「升级」。
-- 网络前提：**客户端设备（浏览器/App）能访问 Server；Daemon 能出站访问 Server。** Daemon 只绑 loopback、主动出站，无需在客户网络开放任何入站端口。**Tailscale 可选**：客户内网走局域网地址即可，Tailscale 只用于远程运维。
-- 分发通道：离线交付（U 盘 / 预装物理机）；无 CDN / 对象存储 / 制品鉴权 / 防下载。
-- Server 平台：仅 Linux + Docker（含 compose v2）；客户端：Linux / macOS / Windows。
-
 ## 1. 离线包内容与校验
 
 ### 1.1 包内文件清单
@@ -20,15 +12,18 @@
 交付的离线包目录 `beecodeai-enterprise-<buildId>/` 包含：
 
 ```text
-deploy.sh                    部署入口（一键 install/upgrade/status/uninstall；也支持单组件）
+deploy.sh                    部署入口（无参；重跑 = 升级/收敛）
+deploy.env.example           可选配置模板（默认零配置，不需要预建 deploy.env）
 components/                  组件目录：lib/ + postgres/ + meilisearch/ + server/ + gitea/
-  */compose.yaml             静态 compose 文件（共享网络、卷名、健康检查）
-  */install.sh               组件安装器（install / upgrade / status / uninstall）
+  <c>/install.sh             组件安装器（无参；重跑 = 升级/收敛）
+  <c>/compose.yaml           静态 compose 文件（网络、卷、健康检查）
+  <c>/<c>.env.example        组件配置模板（端口/镜像/外部依赖）
 docker-install               Ubuntu 上自动安装 Docker Engine + Compose v2（阿里云镜像）
 server.docker                Server 镜像（gzip 归档，docker load 可加载）
 images/                      依赖镜像：PostgreSQL 17 / Meilisearch / Gitea / act_runner / job 镜像
 server-artifacts/<buildId>/  客户端 daemon / APP 制品目录，Server 静态托管在 /dl
 backup/                      可选企业自动备份组件
+cleanup-server-images.sh     手工清理旧 Server 镜像
 SHA256SUMS                   全包校验清单
 RUNBOOK.md                   本手册
 ```
@@ -42,184 +37,142 @@ RUNBOOK.md                   本手册
 
 把整个目录拷到 U 盘 / 预装物理机，现场解压。没有 CDN / 对象存储 / 自定义下载 API；已预装 Docker Engine + Compose v2 时断网可安装（依赖镜像已内置）；未装 Docker Engine / Compose v2 时 `docker-install` 需要访问 mirrors.aliyun.com。
 
-## 2. Server 部署与升级
+## 2. 企业版部署与运维
 
-### 2.1 前提
-
-- Linux 宿主机（Ubuntu），数据目录所在分区剩余不少于 2 GiB。Docker Engine + Compose v2 未安装时，`deploy.sh` 会自动调用包内 `docker-install`（阿里云 Docker CE 镜像，需要能访问 mirrors.aliyun.com）；完全离线的主机请先预装 Docker Engine + Compose v2。
-- 客户端设备能访问 Server；Daemon 能出站访问 Server（同一局域网、同一 Tailscale / VPN 或公网均可，见 §0）。
-- 端口（默认 9630）空闲。
-- 复用已有 PostgreSQL 17 / Meilisearch 时用 external 模式（见 2.5），不在本机启动依赖容器。
-- 默认数据目录 `~/deploy/beecodeai-<代号>`（`--data-dir` 可覆盖），目录内文件不带代号。
-
-### 2.2 首装
-
-    cd beecodeai-enterprise-<buildId>
-    sudo ./deploy.sh
-
-完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --no-gitea / --gitea-http-port / --gitea-ssh-port / --gitea-root-url / --external-env-file / --external-network / --attachment-volume）。
-
-默认安装 PostgreSQL + Meilisearch + Server + Gitea（`COMPONENTS=postgres,meilisearch,server,gitea`）。Gitea 不需要时首装加 `--no-gitea`；已有部署始终按 `COMPONENTS` 执行，后续不能用 `--no-gitea` 删除 Gitea。单组件操作：
-
-    sudo ./deploy.sh postgres install|status|uninstall
-    sudo ./deploy.sh postgres create-db --deployment <代号> --database <db> --user <role> [--password-env <name>|--password-file <path>] [--reset-password]
-    sudo ./deploy.sh meilisearch install|upgrade|status|uninstall
-    sudo ./deploy.sh server install|upgrade|status|uninstall [--image <buildId>] [--clear-gitea]
-    sudo ./deploy.sh gitea install|upgrade|status|uninstall|configure-oidc [--database-*] [--root-url <url>]
-
-组件共用同一份 `<data-dir>/deploy.env`、同一个网络和同一组卷；组件命令只动自己那一份 compose，不会顺带重建其它组件。
-
-- 不传 `--public-url` 时自动探测：**优先 Tailscale MagicDNS 名称**（`tailscale status --json` 的 `Self.DNSName`），没有 Tailscale 时用默认路由地址（通常局域网 IP）。`PUBLIC_URL` 只影响生成的邀请/重置/OIDC 链接；Server **监听 0.0.0.0（所有网卡）**，不会因为地址变化或客户端走另一个网络而连不上。需要固定地址/域名时再传 `--public-url`。
-- 首装结束会**先打印 `Access URL`（通常是 MagicDNS 地址）**；如果还有另一个可达地址，会再打印 `Tailscale URL` 或 `LAN URL`，打开能通的那个即可。只有一个地址时就是它。默认部署 `default`、端口 `9630`；需要自定义时再加 `--deployment` / `--port` / `--public-url`。
-- 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key、凭据加密主密钥（`SECRET_KEY`）与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。升级时为空才生成、已有值（含运维手填）原样保留。
-- 只 docker load 包内镜像，Compose 用 pull_policy: never；已预装 Docker Engine + Compose v2 时断网可装（未装 Docker Engine / Compose v2 时 `docker-install` 需要访问 mirrors.aliyun.com）。
-- 把包内 server-artifacts/<buildId>/ 以「先写 <buildId>.staging 再原子 rename」复制到 <data-dir>/server-artifacts/，容器只读挂载并由 Server 静态托管在 /dl。
-
-验收：
-
-    curl -sS -X POST -H 'content-type: application/json' -d '{}' http://<host>:9630/api/server/health
-    curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' http://<host>:9630/dl/<buildId>/metadata.json
-    # 期望 200 且 content-type 非 text/html
-
-浏览器打开输出的 `Access URL`（或追加的 Tailscale/LAN URL），用 bootstrap code 创建首位管理员。
-
-### 2.2.1 交付预置：DeepSeek Harness + DeepSeek + 智能体
-
-产品**没有自动默认引擎**：新建智能体时引擎初始为空，必须按该电脑已装引擎手选。因此对外说的「默认 DeepSeek Harness + 官方 DeepSeek」由**交付预置**保证。首装 Server、装好 daemon 后：
-
-1. 在「电脑」页给目标电脑安装 **DeepSeek Harness** 引擎。引擎装在 daemon 用户的 `~/.local/bin`，daemon 主机需要能访问镜像源（见 §3.7）。
-2. 在「模型」页新建供应商 **官方 DeepSeek**：填客户自备的 API Key；Anthropic 兼容地址填 `https://api.deepseek.com/anthropic`，OpenAI 兼容地址填 `https://api.deepseek.com/v1`；保存后**跑一次真实调用**确认可用。
-3. 在「智能体」页新建一个使用 **DeepSeek Harness + DeepSeek 模型**的智能体（例如「程序员」）。
-
-> 这是交付预置动作，不是产品自动默认。完全离线（装不上引擎、连不上模型 API）时，需先解决网络或预装引擎。
-
-### 2.3 升级
-
-带新离线包到现场，解压后按部署代号重跑；未显式给出的参数从已存的 deploy.env / external.env 复用：
-
-    sudo ./deploy.sh
-    # 自定义部署代号：sudo ./deploy.sh --deployment <代号>
-
-- 按 `COMPONENTS` 顺序升级各组件：PostgreSQL、Meilisearch、Server、Gitea；每个组件只重建自己的容器，数据卷和共享网络不动。external 模式只跑 Server，如需刷新外部配置，重跑时加 `--external-env-file`。
-- Server 新 build 先以 compose override 启动，health 通过后才把 `SERVER_BUILD_ID` 写进 deploy.env；health 失败时 deploy.env 仍记旧版本，可直接重跑。
-- Gitea 升级复用现有数据、管理员和 service token；`act_runner` 重新注册但保留 `/data`。
-- **附件卷**：默认固定为 `beecodeai-<代号>-server-attachments`。升级时复用已存在的卷，不存在才创建；不做卷数据迁移。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
-- 迁移清单 / 语义随版本演进，以该版本 Server 镜像内置的 migration 为准；本手册不逐条列举。
-- 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
-
-
-### 2.4 回滚 / 状态 / 卸载
-
-    # 回滚 Server：旧镜像仍在本机，把 image 指回旧 buildId（会同步 deploy.env 的 SERVER_BUILD_ID）
-    sudo ./deploy.sh server upgrade --deployment <代号> --image beecodeai-server:<旧buildId>
-    # 其它组件同理：postgres/meilisearch/gitea upgrade --image <旧镜像>（只对本次调用生效）
-
-    sudo ./deploy.sh status                 # 逐组件状态 + COMPONENTS/WITH_GITEA 一致性
-    sudo ./deploy.sh postgres status
-    sudo ./deploy.sh gitea status
-    sudo ./deploy.sh uninstall              # 只删容器/网络，保留数据卷、制品目录、状态文件
-
-- `postgres create-db` 默认只建角色/库，不改已存在角色的口令；带 `--reset-password` 才 `ALTER ROLE`。重置后安装器会把口令写回 `DB_PASSWORD` / `GITEA_DB_PASSWORD`，并用**当前正在运行的镜像**重建对应消费者（Server 或 Gitea），不会把回滚过的镜像换回包内默认版本。
-- `server install` 未显式传 `--meilisearch-endpoint-file` 时，默认读取 `<data-dir>/endpoints/meilisearch.env`；先 `meilisearch install` 再 `server install` 即可，不需要手工拼参数。
-- `status` 的 `Server version` 是**最后一次成功升级**的版本；health 失败时不会推进版本。
-- `status` 会显示 `WITH_GITEA` 与 `COMPONENTS` 是否一致；Server 有 `GITEA_URL` 但本部署没有 gitea 时只提示，不自动清。
-- 顶层 `uninstall` 会逐个把组件从 `COMPONENTS` 去掉（最终为空），并置 `WITH_GITEA=0`；卸载后重新 `install` 会按默认栈重装，可用 `--no-gitea` / `--skip-meilisearch` 跳过。
-- 推荐回滚：用旧离线包重跑 `sudo ./deploy.sh`；只回滚某个组件时用上面的 `--image`。
-- 回滚 Server 不回滚数据库 migration；需要数据回退时按备份恢复。
-
-升级会保留旧 Server 镜像供回滚使用，**不会自动删除**。升级并确认无需回滚后，在 Server 宿主机手工执行包内的清理脚本：
-
-    sudo KEEP_IMAGES=3 ./cleanup-server-images.sh
-
-脚本按创建时间保留最近 `KEEP_IMAGES` 个 `beecodeai-server:*` 镜像（默认 3），删除其余未被容器引用的旧镜像；仍被容器引用的会跳过。该步骤是升级后的手工运维动作，`deploy.sh` 不会自动调用。
-
-### 2.5 复用外部 PostgreSQL / Meilisearch（external 模式）
-
-企业已有 PostgreSQL 17 / Meilisearch 时，用 `--external-env-file` 复用；脚本只创建/管理本部署的 Server 容器与附件卷，不创建、不启动、不删除、不升级外部依赖。该模式在首装时选定，之后不可切换。
-
-外部 env 文件里除下列保护键外的 `BEECODEAI_SERVER_*` 都会透传到 Server 容器（同键后写覆盖前写）；非该前缀的键忽略。可用它设置 `BEECODEAI_SERVER_DATABASE_POOL_MAX`、`BEECODEAI_SERVER_TASK_TTL` 等运行参数，升级不丢。
-
-    BEECODEAI_SERVER_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
-    # 以下三项可选；缺省时搜索降级，之后可在 App 内配置。
-    BEECODEAI_SERVER_MEILISEARCH_URL=http://<host>:7700
-    BEECODEAI_SERVER_MEILISEARCH_API_KEY=<key>
-    BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks
-    # 任意其它 Server 运行参数，例如：
-    BEECODEAI_SERVER_DATABASE_POOL_MAX=20
-    BEECODEAI_SERVER_TASK_TTL=0
-
-保护键（由 deploy.sh 拥有，写了会被忽略并在 stderr 告警）：`BEECODEAI_SERVER_PUBLIC_URL`、`BEECODEAI_SERVER_INTERNAL_URL`、`BEECODEAI_SERVER_HOST`、`BEECODEAI_SERVER_PORT`、`BEECODEAI_SERVER_ATTACHMENT_DIR`、`BEECODEAI_SERVER_ARTIFACTS_DIR`、`BEECODEAI_SERVER_BACKUP_STATUS_DIR`、`BEECODEAI_SERVER_DEPLOYMENT`、`BEECODEAI_SERVER_BOOTSTRAP_CODE`、`BEECODEAI_SERVER_SECRET_KEY`、`BEECODEAI_SERVER_ENV`、`BEECODEAI_SERVER_WEB_ROOT`。`BEECODEAI_SERVER_DATABASE_URL` 与 `BEECODEAI_SERVER_MEILISEARCH_*` 不是保护键：它们就是 external 模式的输入。
-
-Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境变量 > 默认值」：在 App 里保存过 Meili 配置后，文件里的值不再生效；清除 App 配置后回落到文件值。
-
-    sudo ./deploy.sh install --deployment default --port 9630 \
-      --public-url http://<可达地址>:9630 \
-      --external-env-file /secure/beecodeai-server.env \
-      --external-network shared
-
-- `--external-env-file`：脚本校验 DB URL 为 postgres(ql)://、Meili URL 为 http(s)://，只把 `BEECODEAI_SERVER_*` 键写到 <data-dir>/external.env（0600），非该前缀忽略；运行期只读该副本。连接串与 key 不打印。
-- `--external-network`：可选的已有 Docker 网络名；不传则创建/使用本部署网络 `beecodeai-<代号>`。外部 PG/Meili 必须能被 Server 按 env 中的 hostname 访问。
-- compose 只含 Server 服务：无 postgres/meilisearch service、无依赖卷、无 depends_on；只 docker load server.docker。外部值中的 `$` 与单引号按 Compose 规则转义。
-
-升级（按部署代号重跑；external 模式如需刷新外部配置，再加 `--external-env-file`）：
-
-    sudo ./deploy.sh --deployment <代号>
-    sudo ./deploy.sh --deployment <代号> --external-env-file /secure/beecodeai-server.env
-
-- upgrade 只重建 Server；status 增加 `Dependencies:` 行（external / bundled）；uninstall 只删除本部署 Server 容器与网络，保留附件卷、制品目录、状态文件和外部依赖数据。
-- external 模式下 Server 的 Gitea / OIDC 三项（`BEECODEAI_SERVER_GITEA_URL`、`BEECODEAI_SERVER_GITEA_SERVICE_TOKEN`、`BEECODEAI_SERVER_OIDC_CLIENT_SECRET`）在 `deploy.env` 中为空时会从 `external.env` 导入并写回（老部署的一次性迁移）；迁移后以 `deploy.env` 为准。要从新的 `external.env` 重新导入，先 `server install --clear-gitea` 再重跑；要长期停用 Gitea 集成，还需让 `external.env` 不再提供对应值。
-
-### 2.6 排障
-
-- 端口被占用：改用其他 --port，或先停冲突服务。
-- 磁盘不足：清理 <data-dir> 或数据卷后重试。
-- Server 不健康：docker ps 看 beecodeai-server-<deployment>，docker logs 看原因。
-- Docker 装不上：`docker-install` 只支持 Ubuntu，且需要能访问 mirrors.aliyun.com；完全离线的主机请先预装 Docker Engine + Compose v2。
-- 地址打不开：首装先打印 `Access URL`；有另一个可达地址时才追加 `Tailscale URL` 或 `LAN URL`，打开能通的那个；Server 监听 0.0.0.0。
-- /dl 返回 404：确认 <data-dir>/server-artifacts/<buildId>/metadata.json 存在，且 metadata.buildId 等于目录名；非规范或不匹配的目录会被跳过。新增 daemon 版本后无需重启 Server（每次扫描制品目录）。
-- 索引重建报 `task_timeout`：该等待上限固定为 10 小时，正常重建不会触发；一旦触发说明 Meilisearch 索引任务卡住，需排查 Meilisearch（而不是调参）。
-
-### 2.7 数据目录、迁移与安全边界
-
-默认数据目录 `~/deploy/beecodeai-<代号>`（`--data-dir` 可覆盖），目录内文件不带部署代号：
-
-```text
-~/deploy/beecodeai-<代号>/
-├── deploy.env              # 0600，共享配置；含 DB 密码 / Meili key / 凭据加密主密钥 / bootstrap code
-├── external.env            # 0600，external 模式的外部 Server 配置；bundled 模式为空文件
-├── server-runtime.env      # 0600，Server 运行期 DB URL（bundled）或空（external）；不备份，可重建
-├── endpoints/              # 0600，组件交接文件：meilisearch.env / gitea.env
-├── server-artifacts/<buildId>/
-└── gitea/                  # Gitea 数据（管理密码、仓库、runner 配置）
+### 2.1 一句话
+```bash
+cd /opt/beecodeai/beecodeai-enterprise-<buildId>
+sudo ./deploy.sh
 ```
 
-配置键按组件分组，统一在 `deploy.env`（0600）：
+- 默认零配置：不预建 `deploy.env`、不建组件 env、不复制 `deploy.env.example`。
+- `deploy.sh` 不接受任何参数/子命令；传参报错。
+- 重复执行 = 升级/收敛；`./deploy.sh` 内部顺序：postgres → meilisearch → server（先用预置 Gitea URL 启动，OIDC 就绪）→ gitea（写 endpoint/token 和登录源），最后校验 discovery。
+- 组件脚本也无参：`sudo ./components/postgres/install.sh`。
 
-| 归属 | 键 |
+### 2.2 目录
+源码仓：`deploy/enterprise/` 下有 `deploy.sh`、`deploy.env.example`、`components/{lib,postgres,meilisearch,server,gitea}`。
+
+离线包根：`deploy.sh`、`deploy.env.example`、`docker-install`、`cleanup-server-images.sh`、`RUNBOOK.md`、`SHA256SUMS`、`components/`、`images/*.docker`、`server.docker`、`server-artifacts/<buildId>/`、`backup/`。
+
+运行时：
+
+```text
+beecodeai-enterprise-<buildId>/
+  deploy.env                 # 0600，共享配置/状态（含密码）
+  components/<c>/.env        # 0600，生成给 compose；不要手改
+  components/<c>/<c>.env     # 0600，可选组件覆盖
+  data/                      # 0700
+    deployment               # 0600，DEPLOYMENT 标记
+    endpoints/               # 0600，meilisearch.env / gitea.env
+    gitea/ runner/ artifacts/ backup-status/
+```
+
+### 2.3 配置
+默认：`DEPLOYMENT=default`、`PORT=9630`、`PUBLIC_URL` 自动探测、Gitea 13300/13322、全量本机四件套。
+
+| 需求 | 改哪里 |
 |---|---|
-| 部署级 | `DEPLOYMENT` `DATA_DIR` `COMPONENTS` `PUBLIC_URL` `PUBLIC_HOST` `PORT` `ATTACHMENT_VOLUME` `DB_PASSWORD` `GITEA_DB_PASSWORD` `GITEA_SSO_SOURCE_NAME` `OIDC_CLIENT_ID` `SKIP_MEILISEARCH` `EXTERNAL_DEPS` `EXTERNAL_ENV_FILE` `EXTERNAL_NETWORK` `INSTALL_USER` `NETWORK` `SERVER_NETWORK` |
-| PostgreSQL | `POSTGRES_PUBLISH` |
-| Meilisearch | `MEILI_MASTER_KEY` `MEILISEARCH_PUBLISH` |
-| Server | `SERVER_BUILD_ID` `SECRET_KEY` `BOOTSTRAP_CODE` `MEILISEARCH_URL` `MEILISEARCH_API_KEY` `MEILISEARCH_INDEX` `GITEA_URL` `GITEA_SERVICE_TOKEN` `OIDC_CLIENT_SECRET` |
-| Gitea | `WITH_GITEA` `GITEA_HTTP_PORT` `GITEA_SSH_PORT` `GITEA_DB_HOST/PORT/NAME/USER` `GITEA_DB_SSL_MODE` `GITEA_DB_NETWORK` `GITEA_ADMIN_USER/PASSWORD` `GITEA_OIDC_SECRET` `GITEA_RUNNER_TOKEN` `GITEA_RUNNER_ENABLED` `GITEA_ROOT_URL` `GITEA_DATA_DIR` |
+| 端口/公网地址 | `deploy.env` 的 `PORT`/`PUBLIC_URL`/`BIND_IP` |
+| 多部署 | 复制整个包根，副本 `deploy.env` 改 `DEPLOYMENT`，并在 `components/gitea/gitea.env` 错开 Gitea 端口 |
+| Gitea 端口/地址/runner | `components/gitea/gitea.env` 的 `GITEA_HTTP_PORT`/`GITEA_SSH_PORT`/`GITEA_ROOT_URL`/`GITEA_RUNNER_ENABLED` |
+| 发布 PostgreSQL/Meilisearch 端口 | `components/postgres/postgres.env` 的 `POSTGRES_PUBLISH`、`components/meilisearch/meilisearch.env` 的 `MEILISEARCH_PUBLISH`（`[bind:]port`，空=不发布） |
+| 外部 PostgreSQL | 只装 Server：`components/server/server.env` 写 `SERVER_DATABASE_URL`，不装 postgres |
+| 外部 Meilisearch | 只装 Server：`components/server/server.env` 写 `MEILISEARCH_URL/API_KEY/INDEX`，不装 meili |
+| 外部 Gitea DB | `components/gitea/gitea.env` 写 `GITEA_DB_HOST` 等；`deploy.env` 先预写 `GITEA_DB_PASSWORD` |
+| 外部依赖的额外网络 | `components/server/server.env` 的 `SERVER_EXTRA_NETWORK`、`components/gitea/gitea.env` 的 `GITEA_DB_NETWORK` |
+| 自定义镜像 | 对应组件 `<c>.env` 的 `*_IMAGE` |
 
-镜像版本是离线包常量，不写进 `deploy.env`；`DATABASE_URL` 也不再落盘：bundled 由 `DB_PASSWORD` + 默认 PG 容器/显式 `--database-host` 生成到 `server-runtime.env`，external 只读 `external.env`。`GITEA_RUNNER_ENABLED=0/1` 由 `--no-runner` / `--runner` 双向控制。
+- `DEPLOYMENT` 只来自包根 `deploy.env`；首次运行写 `data/deployment`。改值后再次运行会报错，必须改回或彻底清理 `data/` 和旧卷。
+- 密码都在 `deploy.env`（0600），没有 `data/secrets`；外部 Gitea DB 口令第一次 install 前必须预写。
+- `components/<c>/.env` 是生成的，不要手改；改配置后重跑 `deploy.sh`。
+- **未知键直接报错**：旧版 `COMPONENTS`/`WITH_GITEA`/`NETWORK`/`SERVER_NETWORK` 和把组件键写进 `deploy.env` 都会被拒绝，错误信息会指出该写到哪个文件。
 
-- Docker 资源名固定：compose project `beecodeai-<代号>`；共享网络 `beecodeai-<代号>`（external）；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`；容器 `beecodeai-postgres-<代号>`、`beecodeai-meilisearch-<代号>`、`beecodeai-server-<代号>`、`beecodeai-gitea-<代号>`、`beecodeai-runner-<代号>`。附件卷不自动删除，`uninstall` 只列不删。旧版本的 `_default` 网络会在首次升级成功后清理（无容器时）。
-- **跨机导入 / 恢复数据库时，附件卷必须一起迁移**：附件字节在附件卷里、不在数据库里，只恢复 DB 会出现"任务里能看到附件、打开却提示不存在"。迁移后核对「`attachments` 行数 ↔ 附件卷文件数」与「`sizeBytes` 合计 ↔ 附件卷总字节」一致，才算迁移完成。
-- 一个数据目录只放一个部署；脚本按当前命名读取部署文件，不猜测其它命名。
-- 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`、`external.env`、`server-runtime.env`、`endpoints/*.env` 含数据库 / Meilisearch / Gitea 密钥，权限 0600，不得外传。`server-runtime.env` 由 Server 安装器从 `DB_PASSWORD` 或显式 URL 重建，不进备份仓。
-- 来源 IP：默认 `BEECODEAI_SERVER_CLIENT_IP_MODE=direct`（只取 TCP 对端，`x-forwarded-for` 客户端可伪造、默认忽略）。若 Server 置于反向代理之后，设 `internal-proxy`（随外部环境变量文件传入，非保护键），并要求代理**覆盖**而非追加 `X-Forwarded-For`，否则最左值可被客户端伪造；直连部署保持 `direct`。
+### 2.3.1 校验
 
-**凭据静态加密与主密钥**
+- `DEPLOYMENT`：小写字母/数字/短横线，最长 31。
+- `PORT`/`GITEA_HTTP_PORT`/`GITEA_SSH_PORT`/`*_PUBLISH`：1–65535；Gitea 两个端口必须不同且不能等于 `PORT`。
+- `PUBLIC_URL`/`GITEA_ROOT_URL`/`GITEA_SERVER_PUBLIC_URL`：必须 `http(s)://<host>`。
+- 外部 Gitea DB：`GITEA_DB_HOST` 非空才外部，`PORT/NAME/USER` 必填；本机只接受空/`disable` 的 `GITEA_DB_SSL_MODE`，`PORT/NAME/USER/NETWORK` 必须为空。
+- 外部 Server DB：`SERVER_DATABASE_URL` 必须是 `postgres(ql)://`。
 
-- `SECRET_KEY` 写在 `deploy.env`（0600），compose 以 `BEECODEAI_SERVER_SECRET_KEY` 注入 Server；`external.env` 里再放同名键会被忽略并告警，请统一改 `deploy.env`。应用（Server）全程只读该键，不写部署文件。
-- `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密（`enc:aes:` 信封）。Server 启动、开始监听前做**只读 canary**（每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy）；读取侧只接受密文，不做明文兼容。**恢复数据库备份时必须使用与该库对应的 `SECRET_KEY`**。
-- 备份里是密文，主密钥不在备份内。**主密钥丢失 = 密文不可恢复**，请与数据库备份分开保管并做副本。
-- 无在线轮换：主密钥泄露时停服后对库做一次离线重加密（旧钥解密、新钥重写）再起服；已导出的旧备份仍可被旧钥解开，换钥不等于止血。
-- daemon materialize 会把明文凭据经 Server→Daemon 通道下发；生产必须使用 TLS 反代或 Tailscale/WireGuard，禁止裸 `http://` 局域网明文通道承载凭据。
+### 2.4 安装顺序
+```text
+postgres -> meilisearch -> server (seeded Gitea URL, OIDC ready) -> gitea (endpoint/token + login source)
+```
 
-### 2.8 closed Task 物化清理（Daemon 扫描）
+- `ensure_deploy_env` 先生成 `GITEA_OIDC_SECRET`=`OIDC_CLIENT_SECRET`；deploy.sh 先用 `components/gitea/gitea.env` 的公网 URL 预置 `data/endpoints/gitea.env`（token 为空），Server 带着这个 URL 启动，OIDC provider 就绪；Gitea 最后安装一次，写入真实 token/endpoint 和登录源（登录源只是 Gitea DB 的一行，不需要 Server 先存在）。
+- Server 启动后 deploy.sh 校验 `$PUBLIC_URL/.well-known/openid-configuration`，最多重试 60s；仍不可达直接 fail loud。loopback 跳过（浏览器无法用回环地址完成登录）。
+- **首次 App Git 配置手工一次**：打开 Server App Git 页，用 `data/endpoints/gitea.env` 配置 Gitea。安装结束时只在第一次安装提示，重跑不再提示。
+- `data/endpoints/gitea.env` 在 Server 启动前是**引导用的部分 endpoint**（URL + OIDC 密钥，token 为空），Gitea 安装完成后被真实 token/endpoint 覆盖；若 Gitea 安装失败，seed 文件会留下，但 `data/install-complete` 不会写，下一次仍按首次安装提示处理。
+- 升级时 endpoint 已存在，Server install 自动写入，不再手工。
+
+### 2.5 日常操作
+```bash
+cd components/postgres
+sudo docker compose ps
+sudo docker compose logs -f
+sudo docker compose down          # 保留卷；down -v 才删卷
+
+cd ../server
+sudo docker compose ps
+sudo docker compose down
+```
+
+- 每组件独立 Compose project `beecodeai-<deployment>-<component>`，`--remove-orphans` 只影响本组件。
+- 移除组件：进组件目录 `sudo docker compose down`；卷/`data/` 手工清理。
+- 升级：替换包内容，重跑 `sudo ./deploy.sh`。
+- 状态/日志：`sudo docker compose ps` / `sudo docker compose logs`。
+
+### 2.6 手动逐组件 / 外部依赖
+```bash
+cd <包根>
+sudo ./components/postgres/install.sh
+sudo ./components/meilisearch/install.sh
+sudo ./components/server/install.sh
+sudo ./components/gitea/install.sh
+```
+
+- 顶层 `deploy.sh` 总是全量本机；外部/子集只走手动组件，顺序同上。
+- 外部 PostgreSQL：只装 Server，`server.env` 写 `SERVER_DATABASE_URL`；需要额外网络时写 `SERVER_EXTRA_NETWORK`。
+- 外部 Meilisearch：只装 Server，`server.env` 写 `MEILISEARCH_URL/API_KEY/INDEX`（`data/endpoints/meilisearch.env` 不存在时使用）。
+- 外部 Gitea DB：只装 Gitea，`gitea.env` 写 `GITEA_DB_HOST`/`PORT`/`NAME`/`USER`/`SSL_MODE`/`NETWORK`；`deploy.env` 预写 `GITEA_DB_PASSWORD`。
+- 跨机 Gitea：Gitea 机设 `GITEA_SERVER_PUBLIC_URL` 后 install；把 `data/endpoints/gitea.env` 拷到 Server 包；首次 App Git 页手工配置。
+- Gitea 后装：先 `postgres install`（建 gitea 库）→ `gitea install`；Server 已装则在 App Git 页配置 endpoint。
+
+### 2.7 重置与断开
+```bash
+cd components/postgres
+sudo docker compose exec -u postgres postgres psql -U beecodeai -d postgres \
+  -c "ALTER ROLE beecodeai LOGIN PASSWORD '<new-password>';"
+```
+
+改完同步 `deploy.env` 的 `DB_PASSWORD`，重跑 `sudo ./deploy.sh`；Gitea 的库同理把角色换成 `gitea` 并同步 `GITEA_DB_PASSWORD`。
+
+- 断开 Gitea：删除 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App Git 页清配置行。
+- 卸载：各组件目录 `sudo docker compose down`；卷和 `data/` 默认保留。
+
+### 2.8 镜像
+| 用途 | 镜像 | 离线文件 |
+|---|---|---|
+| Server | `beecodeai-server:<buildId>` | `server.docker` |
+| PostgreSQL | `postgres:17.11-bookworm` | `images/postgres17.docker` |
+| Meilisearch | `getmeili/meilisearch:v1.53.1` | `images/meilisearch.docker` |
+| Gitea | `gitea/gitea:1.27.3` | `images/gitea-1.27.3.docker` |
+| runner | `gitea/act_runner:0.6.1` | `images/act_runner-0.6.1.docker` |
+| job | `node:24-bookworm-slim` | `images/node-24-bookworm-slim.docker` |
+
+默认本地没有镜像就 `docker load` 包内 tar，不联网 pull；自定义 `*_IMAGE` 需自行预加载/registry。
+
+### 2.9 排障
+- 端口占用：错误给出 key（`PORT`/`GITEA_HTTP_PORT`/`GITEA_SSH_PORT`/`*_PUBLISH`）。
+- `PUBLIC_URL` 探测不到：在 `deploy.env` 写 `PUBLIC_URL=http://<可达地址>:9630`，重跑。
+- 改 `DEPLOYMENT` 报错：改回原值，或彻底清理 `data/` 和旧卷。
+- 未知键/组件键位置错误：按错误里的文件名移动配置。
+- Gitea 登录/OIDC 失败：确认 Server 先起且 `PUBLIC_URL` 从 Gitea 容器可达（`docker exec beecodeai-gitea-<代号> curl -fsS <PUBLIC_URL>/.well-known/openid-configuration`）；确认两个 secret 相同，重跑 `gitea install`。
+- 旧命令报 `unknown argument`：没有 `install` 子命令，直接 `sudo ./deploy.sh`。
+
+### 2.10 closed Task 物化清理（Daemon 扫描）
 
 Daemon 周期枚举本机 `tasks/*`，把 taskId 批量交给 Server 的 `daemon/task/cleanupCandidates` 判定；Server 只回答"该任务是否已关闭且超过 TTL"，Daemon 只删除 Server 明确返回的集合，再本地删除整个 `tasks/<taskId>`（含 `workdirs/`）。磁盘由 Daemon 自主回收，孤儿任务根与长期离线 Computer 恢复后都能被清理。
 
@@ -228,9 +181,9 @@ Daemon 周期枚举本机 `tasks/*`，把 taskId 批量交给 Server 的 `daemon
 - Daemon 每轮重新枚举本机根，天然幂等，失败只重试不推进状态。
 - Btrfs Task 工作区内存在嵌套子卷时，Daemon 会在首次顶层删除失败后按最深优先顺序删除内部子卷，再重试顶层删除。
 - 相关 Computer 离线不阻塞其它机器；该机恢复后自行扫描回收。
-- 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；扫描周期是 Daemon 内部常量（5 分钟），不是用户配置面。企业部署的配置方式见 §2.5。
+- 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；扫描周期是 Daemon 内部常量（5 分钟），不是用户配置面。企业部署的配置方式见 §2.6。
 
-### 2.9 审计日志查询（auditEvents）
+### 2.11 审计日志查询（auditEvents）
 
 审计是 append-only 的运维日志，记录关键治理动作（`action` = RPC method、actor、target、`outcome`、来源 IP、requestId）；保留 **365 天**，由 Server 的独立保留 loop 按 `createdAt` 分批清理。直接查库（只读）：
 
@@ -261,16 +214,57 @@ COPY (SELECT * FROM "auditEvents" WHERE "createdAt" >= $1 AND "createdAt" < $2 O
 - **回滚注意**：审计表 `auditEvents` 不是普通可回滚变更；回滚 = DROP 表 = 丢全部审计历史，上线后按运维变更流程处理。
 - **可用性耦合**：审计与业务同库；B 类动作（凭证 / 模型 reveal 与物化、`audit/list`、`computer/runtimeInstall`）审计写失败即 fail-closed 报错，不会返回成功。
 
-### 2.10 自动备份组件（宿主，按部署）
+### 2.12 自动备份组件（宿主，按部署）
 
 宿主自动备份组件（`deploy/enterprise/backup/`）与 Server 分开安装，每个部署一套。Server 容器只读挂载该部署的状态目录：
 
-- 宿主状态目录：`/var/lib/beecodeai-backup/status/<部署>`；`deploy.sh` 按 `--deployment` 创建该目录（0755）并只读挂载到容器 `/var/lib/beecodeai-backup/status:ro`。
-- 备份组件安装：`cd deploy/enterprise/backup && sudo ./install.py --deployment <部署>`；一台宿主可装多个部署，互不影响。
+- 宿主状态目录：`<包根>/data/backup-status`；Server 容器只读挂载到 `/var/lib/beecodeai-backup/status:ro`。
+- 备份组件安装：`cd <包根>/backup && sudo ./install.py --deployment <部署>`；一台宿主可装多个部署，互不影响。
 - 备份卷：交付装机 U 盘的 ③ 分区（ext4，卷标 `beecodeai-backup`，带哨兵 `.beecodeai-backup-volume`）；组件按 `/dev/disk/by-label/beecodeai-backup` 识别，插盘即可用。插盘后 `sudo ./install.py --init-repos --deployment <部署>` 会自动挂载、校验哨兵、初始化 restic 仓并卸载。
-- 备份范围（一个 restic 仓）：Server DB、附件、`deploy.env` 与 Gitea（`WITH_GITEA=1` 时：git 仓库、Gitea DB dump、`app.ini`/jwt/ssh/admin-password）。每日 02:00 备份时 Gitea 有短暂停机窗口（停 → dump + 复制 → 起并做健康校验）。Gitea 单独卸载后 `WITH_GITEA=0`，备份自动跳过它。
-- 状态契约（JSONL 事件、字段、错误码、进行中判定、多部署共享 USB 盘的串行规则）见 `deploy/enterprise/backup/README.md §状态目录契约`。
-- 排障：`deploy/enterprise/deploy.sh status --deployment <部署>` 会打印备份状态目录、是否启用与最近一次运行文件。
+- 备份范围（一个 restic 仓）：Server DB、附件、`deploy.env`、`components/*/*.env`、`data/endpoints/*`、`data/deployment` 与 Gitea（`data/endpoints/gitea.env` 存在时：git 仓库、Gitea DB dump、`app.ini`/jwt/ssh/admin-password）。每日 02:00 备份时 Gitea 有短暂停机窗口（停 → dump + 复制 → 起并做健康校验）。没有 endpoint 时 MANIFEST 记 `present=false`，不报错。
+- 状态契约（JSONL 事件、字段、错误码、进行中判定、多部署共享 USB 盘的串行规则）见 `backup/README.md §状态目录契约`。
+- 排障：查看 `<包根>/data/backup-status/` 下最近一次运行文件；备份组件状态与日志见 `backup/README.md`。
+
+### 2.13 数据目录与安全边界
+
+运行时固定放在包根，**替换/升级离线包时保留这些文件**：
+
+```text
+beecodeai-enterprise-<buildId>/
+├── deploy.env              # 0600，共享配置/运行态；含 DB 密码 / Meili key / SECRET_KEY / bootstrap code
+├── components/<c>/<c>.env  # 0600，可选组件覆盖（端口/镜像/外部依赖）
+├── components/<c>/.env     # 0600，生成给 compose；不要手改
+├── data/                   # 0700
+│   ├── deployment          # 0600，DEPLOYMENT 标记
+│   ├── endpoints/          # 0600，meilisearch.env / gitea.env
+│   ├── gitea/ runner/ artifacts/ backup-status/
+│   └── server-runtime.env  # 0600，Server 运行期 DB URL；可重建，不进备份
+└── server-artifacts/<buildId>/
+```
+
+- Docker 资源名：compose project `beecodeai-<代号>-<组件>`；共享网络 `beecodeai-<代号>`；附件卷 `beecodeai-<代号>-server-attachments`；PostgreSQL 卷 `beecodeai-<代号>_postgres-data`；Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`；容器 `beecodeai-postgres-<代号>` / `beecodeai-meilisearch-<代号>` / `beecodeai-server-<代号>` / `beecodeai-gitea-<代号>` / `beecodeai-runner-<代号>`。
+- **跨机导入 / 恢复数据库时，附件卷必须一起迁移**：附件字节在附件卷里、不在数据库里，只恢复 DB 会出现「任务里能看到附件、打开却提示不存在」。迁移后核对「`attachments` 行数 ↔ 附件卷文件数」与「`sizeBytes` 合计 ↔ 附件卷总字节」一致。
+- 一个包根只放一个部署；多部署复制整个包根，在副本 `deploy.env` 改 `DEPLOYMENT`，并在 `components/gitea/gitea.env` 错开端口；目录名不参与身份判断。
+- 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`、`components/*/*.env`、`data/endpoints/*.env` 含数据库 / Meilisearch / Gitea 密钥，权限 0600，不得外传。
+- 来源 IP：默认 `BEECODEAI_SERVER_CLIENT_IP_MODE=direct`（只取 TCP 对端，`x-forwarded-for` 客户端可伪造、默认忽略）。若 Server 置于反向代理之后，设 `internal-proxy`（通过 `components/server/server.env` 的 `SERVER_*` 透传），并要求代理**覆盖**而非追加 `X-Forwarded-For`，否则最左值可被客户端伪造；直连部署保持 `direct`。
+
+### 2.14 凭据静态加密与主密钥
+
+- `SECRET_KEY` 写在 `deploy.env`（0600），compose 以 `BEECODEAI_SERVER_SECRET_KEY` 注入 Server；应用（Server）全程只读该键，不写部署文件。
+- `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密（`enc:aes:` 信封）。Server 启动、开始监听前做**只读 canary**（每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy）；读取侧只接受密文，不做明文兼容。**恢复数据库备份时必须使用与该库对应的 `SECRET_KEY`**。
+- 备份里是密文，主密钥不在备份内。**主密钥丢失 = 密文不可恢复**，请与数据库备份分开保管并做副本。
+- 无在线轮换：主密钥泄露时停服后对库做一次离线重加密（旧钥解密、新钥重写）再起服；已导出的旧备份仍可被旧钥解开，换钥不等于止血。
+- daemon materialize 会把明文凭据经 Server→Daemon 通道下发；生产必须使用 TLS 反代或 Tailscale/WireGuard，禁止裸 `http://` 局域网明文通道承载凭据。
+
+### 2.15 交付预置：DeepSeek Harness + DeepSeek + 智能体
+
+产品**没有自动默认引擎**：新建智能体时引擎初始为空，必须按该电脑已装引擎手选。因此对外说的「默认 DeepSeek Harness + 官方 DeepSeek」由**交付预置**保证。首装 Server、装好 daemon 后：
+
+1. 在「电脑」页给目标电脑安装 **DeepSeek Harness** 引擎。引擎装在 daemon 用户的 `~/.local/bin`，daemon 主机需要能访问镜像源（见 §3.7）。
+2. 在「模型」页新建供应商 **官方 DeepSeek**：填客户自备的 API Key；Anthropic 兼容地址填 `https://api.deepseek.com/anthropic`，OpenAI 兼容地址填 `https://api.deepseek.com/v1`；保存后**跑一次真实调用**确认可用。
+3. 在「智能体」页新建一个使用 **DeepSeek Harness + DeepSeek 模型**的智能体（例如「程序员」）。
+
+> 这是交付预置动作，不是产品自动默认。完全离线（装不上引擎、连不上模型 API）时，需先解决网络或预装引擎。
 
 ## 3. daemon 安装与升级
 
@@ -396,7 +390,7 @@ Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是�
 
 Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive。`RunLevel` 默认 `LeastPrivilege`（新装零 UAC），管理员模式为 `HighestAvailable`；`IdleSettings.StopOnIdleEnd` 显式 false。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
 
-重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install` 的 JSON 结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。安装 hook 在已有 `daemon-config.json` 时只 `daemon stop`，不用已安装的（可能是旧版本的）daemon 重注册任务；无配置时才 `daemon install --no-start`（默认 Limited，不弹 UAC）。控制面「保存并重启」在管理员模式下会请求 UAC；普通模式不弹。
+重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install --json` 的结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。安装 hook 在已有 `daemon-config.json` 时只 `daemon stop`，不用已安装的（可能是旧版本的）daemon 重注册任务；无配置时才 `daemon install --no-start`（默认 Limited，不弹 UAC）。控制面「保存并重启」在管理员模式下会请求 UAC；普通模式不弹。
 
 控制面「系统」：**保持系统唤醒**默认开，Windows host 持 `ES_CONTINUOUS|ES_SYSTEM_REQUIRED`（屏幕照常熄灭）；不需要 UAC，也不区分交流电/电池。**以管理员权限运行**默认关，打开/关闭各请求一次 UAC 并重启后台服务；任务 RunLevel 随之在 `LeastPrivilege` / `HighestAvailable` 间切换。
 
@@ -515,47 +509,39 @@ Windows 客户端：
 
 ## 6. 内网 Gitea（默认包含）
 
-适用场景：客户没有内网 Git，或需要交钥匙。默认一键全量包含 Gitea；客户已有 GitLab / Gitee 私有化 / 其他 Git 时，首装加 `--no-gitea` 只装 Server 栈，或走 external 模式。Gitea 与 PostgreSQL / Meilisearch / Server 是同一套部署里的独立组件：共用 `deploy.env`、网络和卷，但可单独安装、升级、卸载。
+适用场景：客户没有内网 Git，或需要交钥匙。默认一键全量包含 Gitea；客户已有 GitLab / Gitee 私有化 / 其他 Git 时，只手动安装 Server 栈，不装 Gitea。Gitea 与 PostgreSQL / Meilisearch / Server 是同一套部署里的独立组件：共用 `deploy.env`、网络和卷，但可单独安装、升级、卸载。
 
 ### 6.1 前提
 
-- 宿主机有 Docker；一个可达的 PostgreSQL 17（Gitea 不再支持 SQLite）。数据目录里已有 SQLite 的 `app.ini` 或 `gitea.db` 时安装器直接报错，不迁移、不删除。
-- HTTP / SSH 端口空闲（默认 13300 / 13322，可 `--gitea-http-port` / `--gitea-ssh-port` 覆盖，且不能与 Server 端口相同）。
-- Runner 执行 CI job 需要挂载 docker.sock；生产使用前评估权限影响。`--no-runner` / `--runner` 是双向开关，持久化为 `GITEA_RUNNER_ENABLED=0/1`。
+- 本机 PostgreSQL：`components/postgres/install.sh` 会建/验 `beecodeai`、`gitea` 两个库，并生成 `GITEA_DB_PASSWORD`。
+- 外部 PostgreSQL：`components/gitea/gitea.env` 写 `GITEA_DB_HOST`/`PORT`/`NAME`/`USER`/`SSL_MODE`/`NETWORK`；`deploy.env` 必须先预写 `GITEA_DB_PASSWORD`。库/角色由客户 DBA 预创建，安装器只验证连接，不建库。
+- HTTP / SSH 端口在 `components/gitea/gitea.env` 配置（默认 13300 / 13322，不能相同，也不能等于 Server 的 `PORT`）。
+- Runner 执行 CI job 需要挂载 docker.sock；生产使用前评估权限影响。`GITEA_RUNNER_ENABLED=0/1` 控制是否安装 runner。
 
-### 6.2 一键全量
+### 6.2 一键全量（单条命令）
 
-    sudo ./deploy.sh install --public-url http://<可达地址>:9630
+    sudo ./deploy.sh
 
-默认 `COMPONENTS=postgres,meilisearch,server,gitea`。Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时用 `--gitea-root-url https://git.example.com`（不再拒绝 https；证书链要能被 Gitea 容器信任）。`127.0.0.1` 时安装器会跳过 OIDC 登录源自动配置。一键安装会先用 `--skip-oidc` 装 Gitea，等 Server OIDC 就绪后再执行 `gitea configure-oidc`；跨机/跨部署时也可单独运行 `sudo ./deploy.sh gitea configure-oidc --deployment <代号> --server-public-url <Server URL>`。
+同一条命令内部：Server 先用预置的 Gitea URL 启动（token 为空，OIDC provider 就绪），Gitea 最后安装一次，写入真实 endpoint/token 和 `beecodeai` OIDC 登录源；deploy.sh 最后校验 discovery（最多 60s），不可达直接失败。
 
-`configure-oidc` 在同名登录源已存在时直接跳过；不存在时才创建并重启 Gitea 加载。跨机 Server 需要在该机器重跑 `server install --gitea-endpoint-file <data-dir>/endpoints/gitea.env`。旧版部署升级时 `GITEA_DB_HOST/PORT/NAME/USER` 会按内置 PostgreSQL 自动推导并写回，不需要手工改 `deploy.env`。
+**首次 App Git 配置仍需手工一次**：打开 Server「App Git」页，用该 endpoint 配置 Gitea；这与 OIDC 登录源是两件事，不影响 Gitea 登录按钮。
 
-Gitea 安装成功后写 `WITH_GITEA=1`；备份组件据此决定是否把 Gitea 纳入 restic 仓。组件参数与单独安装细节见 [components/gitea/README.md](components/gitea/README.md)。
+Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时在 `components/gitea/gitea.env` 写 `GITEA_ROOT_URL=https://git.example.com`（证书链要能被 Gitea 容器信任）。
 
-### 6.3 单独安装（共享 / 外部 PG）
+### 6.3 单独安装 / 跨机
 
-    umask 077; printf '%s' '<password>' > /root/gitea-db.pw
-    sudo ./deploy.sh postgres install
-    sudo ./deploy.sh postgres create-db --deployment <代号> --database gitea --user gitea --password-file /root/gitea-db.pw
+    sudo ./components/postgres/install.sh
+    sudo ./components/gitea/install.sh
+    # Server 侧（本机或跨机）
+    sudo ./components/server/install.sh
 
-    sudo ./deploy.sh gitea install \
-      --database-host <pg-host> --database-port 5432 \
-      --database-name gitea --database-user gitea \
-      --database-password-file /root/gitea-db.pw \
-      --database-network <docker-network> \
-      --root-url http://<可达地址>:13300 \
-      --server-public-url http://<可达地址>:9630
-    rm -f /root/gitea-db.pw
-
-    # Server 已安装时，把 Gitea 端点交给 Server
-    sudo ./deploy.sh server install --gitea-endpoint-file <data-dir>/endpoints/gitea.env
-
-外部 PG 的 database/role 需客户 DBA 预创建；安装器只验证连接，不建库。密码用 `--database-password-file` / `--database-password-env` 交给 deploy.sh，写入 `deploy.env` 的 `GITEA_DB_PASSWORD`。`--database-network` 不传时用本部署网络；PG 在别的 Docker 网络时显式指定。
+- 跨机 Gitea：Gitea 机设 `GITEA_SERVER_PUBLIC_URL=http://<server-host>:9630` 后 install；把 Gitea 机 `data/endpoints/gitea.env` 拷到 Server 包同路径；首次 App Git 页手工配置。
+- 外部 Gitea DB：只装 Gitea，按 6.1 配 `gitea.env` 与 `deploy.env` 口令；`GITEA_DB_HOST` 为空才是本机 PG。
+- 每组件装完可直接 `cd components/<c> && sudo docker compose ps|logs|down`；`down` 保留卷，`down -v` 才删卷。
 
 ### 6.4 使用
 
-1. 浏览器打开 `GITEA_ROOT_URL`，用 `admin` 和 `<data-dir>/gitea/admin-password`（0600）登录。
+1. 浏览器打开 `GITEA_ROOT_URL`，用 `admin` 和 `<包根>/data/gitea/admin-password`（0600）登录。
 2. 建仓库；HTTPS 推送用 Web 生成的 access token，SSH 推送先上传公钥。
 3. CI：仓库放 `.gitea/workflows/ci.yml`，push 触发；Runner 已注册为 online。
 
@@ -570,12 +556,12 @@ Gitea 安装成功后写 `WITH_GITEA=1`；备份组件据此决定是否把 Gite
 
 ### 6.6 运维边界
 
-- Gitea 数据由 `deploy/enterprise/backup` 在 `WITH_GITEA=1` 时一并备份；Gitea 使用外部 PostgreSQL 时 `WITH_GITEA=0`，其数据库由客户 DBA 备份。PostgreSQL 的备份/HA 归 PG 组件。
-- `gitea uninstall` 只删容器，保留 `<data-dir>/gitea`、卷和共享网络；**不会**自动清 Server 的 `GITEA_*`。确认 Server 不再使用该 Gitea 后执行 `sudo ./deploy.sh server install --clear-gitea`；App 数据库里已保存的 Gitea 配置行需要在管理界面手动清理。
+- 备份组件按 `data/endpoints/gitea.env` 判断是否备份 Gitea；Gitea 使用外部 PostgreSQL 时其数据库由客户 DBA 备份。PostgreSQL 的备份/HA 归 PG 组件。
+- 断开 Gitea：删除 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App「Git 配置」页清数据库行。
+- 卸载：`cd components/gitea && sudo docker compose down`；`<包根>/data/gitea` 与卷默认保留，按需手工清理。
 - Runner 挂载 docker.sock（CI job 可起容器）；生产按需改用 rootless / dind / 宿主机执行等模式。
 
 艺爪编程支持 GitHub / GitLab / Gitee / Gitea 的 PR/MR 查看与合并；使用内网 Gitea 时同样可用。
-
 ### 6.7 客户端安装 / 配置 tea CLI（可选）
 
 Gitea 官方 CLI 为 tea；在 daemon 主机（Agent 运行处）安装并登录后，可用它创建 / 查看 / 合并 PR。以 0.15.0 为例（各平台二进制与 sha256 见 https://gitea.com/gitea/tea/releases ）：

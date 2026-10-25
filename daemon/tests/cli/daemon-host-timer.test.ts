@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { decode } from '@toon-format/toon'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ensureHostTimerActive } from '../../src/cli/commands/daemon'
 import { runWithJsonResponse } from './run-cli-test-helpers'
@@ -89,6 +90,10 @@ describe('daemon start/restart host timer lifecycle', () => {
     expect(result.exitCode).toBe(0)
     expect(systemctlEnableCalls()).toEqual([['enable', '--now', 'beecodeai-host-v6.timer']])
     expect(result.stderr).not.toContain('host 未安装')
+    expect(decode(result.stdout.trim())).toEqual({
+      service: 'beecodeai-daemon-v6',
+      active: true,
+    })
   })
 
   it('starts the host timer after daemon restart when the unit is installed', async () => {

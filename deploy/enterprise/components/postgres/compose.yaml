@@ -1,7 +1,7 @@
 # PostgreSQL component. Shared network is created by the installer.
 services:
   postgres:
-    image: postgres:17.11-bookworm
+    image: ${POSTGRES_IMAGE}
     container_name: beecodeai-postgres-${DEPLOYMENT}
     restart: unless-stopped
     pull_policy: never
