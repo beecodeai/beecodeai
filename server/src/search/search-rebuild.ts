@@ -80,7 +80,6 @@ export async function runSearchRebuild(
     let cursor = 0
     let processedTasks = 0
     let indexedDocuments = 0
-    const indexingTaskUids: number[] = []
     while (cursor < maxTaskId) {
       const taskRows = await db
         .select({
@@ -176,8 +175,7 @@ export async function runSearchRebuild(
         }),
         ...attachmentDocuments,
       ]
-      for (const chunk of chunkSearchDocuments(documents))
-        indexingTaskUids.push(await client.enqueueDocuments(buildIndex, chunk))
+      await indexRebuildDocuments(client, buildIndex, chunkSearchDocuments(documents))
       cursor = taskRows.at(-1)?.id ?? maxTaskId
       processedTasks += taskRows.length
       indexedDocuments += documents.length
@@ -187,7 +185,6 @@ export async function runSearchRebuild(
         .where(eq(searchRebuilds.id, operation.id))
     }
 
-    await client.waitTasks(indexingTaskUids)
     await db
       .update(searchRebuilds)
       .set({ indexedDocuments, updatedAt: now() })
@@ -240,6 +237,31 @@ export async function runSearchRebuild(
 
 const MAX_REBUILD_BATCH_BYTES = 16 * 1024 * 1024
 const MAX_REBUILD_BATCH_DOCUMENTS = 1_000
+
+/**
+ * 同时在途的重建批次数。Meilisearch 会把连续的同索引任务合并成一个 batch；一次入队全部批次
+ * 会让单个 batch 覆盖全部文档，索引内存随文档总量增长（实测 9.3 万文档峰值 3.3 GiB，1 GiB 容器 OOM）。
+ * 限制在途批次，让 batch 大小有上界，内存不再随总文档数增长。
+ */
+const MAX_REBUILD_INFLIGHT_TASKS = 2
+
+/** 逐批入队并按上限等待，避免 Meilisearch 把全部重建批次合并成一个超大 batch。 */
+export async function indexRebuildDocuments(
+  client: Pick<SearchIndexClient, 'enqueueDocuments' | 'waitTasks'>,
+  buildIndex: string,
+  chunks: SearchDocument[][],
+  maxInFlight = MAX_REBUILD_INFLIGHT_TASKS,
+): Promise<void> {
+  const inFlight: number[] = []
+  for (const chunk of chunks) {
+    inFlight.push(await client.enqueueDocuments(buildIndex, chunk))
+    if (inFlight.length >= maxInFlight) {
+      const oldest = inFlight.shift()
+      if (oldest !== undefined) await client.waitTasks([oldest])
+    }
+  }
+  if (inFlight.length > 0) await client.waitTasks(inFlight)
+}
 
 /**
  * 重建写入分批：同时受文档数与内容字节约束，避免 1000 个大附件文档超过 Meilisearch
