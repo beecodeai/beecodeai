@@ -84,7 +84,7 @@ describe('Meilisearch HTTP client', () => {
         offset: 10,
         limit: 10,
         matchingStrategy: 'all',
-        attributesToRetrieve: ['taskId', 'teamId', 'kind'],
+        attributesToRetrieve: ['taskId', 'teamId', 'repoId', 'kind'],
         attributesToCrop: ['title:30', 'content:5'],
         attributesToHighlight: ['title', 'content'],
         cropMarker: '…',

@@ -11,6 +11,27 @@ function sqlState(error: unknown): string {
   return ''
 }
 
+function errorField(error: unknown, key: string): string {
+  let current = error
+  const seen = new Set<unknown>()
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if (key in current) {
+      const value = (current as Record<string, unknown>)[key]
+      if (typeof value === 'string') return value
+    }
+    current = 'cause' in current ? current.cause : undefined
+  }
+  return ''
+}
+
+export function mapRepoNameConflict(error: unknown): Error {
+  if (error instanceof RpcError) return error
+  if (sqlState(error) === '23505' && errorField(error, 'constraint') === 'idx_repos_active_name')
+    return new RpcError('ObjectAlreadyExists', '该团队下已有同名代码库，请先改名')
+  return mapPostgresError(error)
+}
+
 export function mapPostgresError(error: unknown): Error {
   if (error instanceof RpcError) return error
   switch (sqlState(error)) {

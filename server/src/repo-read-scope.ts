@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm'
 import { objectNotFound } from './business-shared.js'
+import { repos, teams } from './db/schema.js'
 import type { SERVER_METHODS } from './methods.js'
 import {
   canReadRepo,
@@ -202,6 +204,14 @@ export async function assertRepoReadScope(
     if (repoId === undefined) return
     // 先判存在：不存在时交给原 handler 返回 404，不能误判成 403。
     if (!(await repoExists(ctx.deps.db.orm, repoId))) return
+    const [repo] = await ctx.deps.db.orm
+      .select({ system: teams.isSystem })
+      .from(repos)
+      .innerJoin(teams, eq(teams.id, repos.teamId))
+      .where(eq(repos.id, repoId))
+      .limit(1)
+    // system 团队/库对用户隐藏：交给 handler 统一 404，不能先返回 403。
+    if (repo?.system === true) return
     if (!(await canReadRepo(ctx.deps.db.orm, actor, repoId))) repoPermissionDenied()
     return
   }

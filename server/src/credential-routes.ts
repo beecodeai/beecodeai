@@ -9,7 +9,6 @@ import {
 } from './audit.js'
 import {
   assertComputer,
-  assertRepo,
   getRow,
   IdSchema,
   NameSchema,
@@ -105,15 +104,6 @@ const upsertFileSchema = z
   })
 const upsertFilesSchema = z.array(upsertFileSchema).optional()
 const removeFilesSchema = z.array(z.object({ id: IdSchema })).optional()
-
-/** 创建：新凭证，envText 为普通字符串（空串即空值，无歧义）。 */
-const credentialSchema = {
-  name: NameSchema.optional(),
-  description: z.string().optional(),
-  instructions: z.string().optional(),
-  envText: z.string().optional(),
-  files: credentialFilesSchema,
-}
 
 /**
  * 编辑（save/update）：envText 只表达「改 / 不改」。

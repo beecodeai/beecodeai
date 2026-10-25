@@ -216,7 +216,7 @@ describe('SessionServerClient', () => {
     ).resolves.toEqual(validContext)
   })
 
-  it('accepts a no-repo Task context with repo:null', async () => {
+  it('rejects a null-repo Task context', async () => {
     const noRepoContext = {
       ...validContext,
       task: { ...validContext.task, repoId: null, credentialIds: [] },
@@ -234,7 +234,7 @@ describe('SessionServerClient', () => {
 
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
-    ).resolves.toEqual(noRepoContext)
+    ).rejects.toThrow('Invalid execution context')
   })
 
   it.each([

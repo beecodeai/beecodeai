@@ -2,7 +2,7 @@
  * TaskForm — 任务创建表单
  *
  * 功能：
- * - 先选团队（默认第一项），再选该团队的代码库（可不选 = 临时工作区）
+ * - 先选团队（默认第一项），再选该团队的代码库；必须有库才能提交
  * - 输入标题
  * - 描述区（MentionEditor + 附件上传 + 凭证引用，复用 TaskMessageEditor）
  * - 重复任务配置
@@ -33,9 +33,6 @@ import type { RepoConfig } from '@/services/repo-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 import type { TeamConfig } from '@/services/team-store.js'
 
-/** 表单内部选择：null = 尚未初始化；none = 明确无库。不要用 null 同时表达两件事。 */
-type RepoChoice = { kind: 'repo'; id: number } | { kind: 'none' } | null
-
 interface TaskFormProps {
   /** 全部可见代码库 */
   repos: RepoConfig[]
@@ -47,7 +44,7 @@ interface TaskFormProps {
   /** 提交回调 */
   onSubmit: (data: {
     teamId: number
-    repoId: number | null
+    repoId: number
     title: string
     description?: string
     /** 仅重复任务携带；普通任务不传，由服务端播种团队自动授权。 */
@@ -73,8 +70,7 @@ export function TaskForm({
   const [description, setDescription] = useState('')
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   const [teamId, setTeamId] = useState<number | null>(defaultTeamId ?? null)
-  const [repoChoice, setRepoChoice] = useState<RepoChoice>(null)
-  const [repoTouched, setRepoTouched] = useState(false)
+  const [repoId, setRepoId] = useState<number | null>(null)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
   const [credentialIds, setCredentialIds] = useState<number[]>([])
@@ -100,29 +96,21 @@ export function TaskForm({
     [repos, teamId],
   )
 
-  // 默认选第一个库；用户点「无代码库」后不会被打回第一个。
-  // repos 晚于表单到达（冷启动/重连）时，未手动选过的「默认无库」要回选第一个。
+  // 默认选第一个库；团队/库列表变化时，失效的选中回退到当前团队第一个库。
   useEffect(() => {
     if (teamId === null) return
-    if (repoChoice === null) {
-      const first = teamRepos[0]
-      setRepoChoice(first ? { kind: 'repo', id: first.id } : { kind: 'none' })
-      return
-    }
-    if (!repoTouched && repoChoice.kind === 'none' && teamRepos.length > 0) {
-      setRepoChoice({ kind: 'repo', id: teamRepos[0]!.id })
-    }
-  }, [repoChoice, teamId, teamRepos, repoTouched])
+    if (repoId !== null && teamRepos.some((repo) => repo.id === repoId)) return
+    setRepoId(teamRepos[0]?.id ?? null)
+  }, [teamId, teamRepos, repoId])
 
   const handleTeamChange = (nextTeamId: number) => {
     if (nextTeamId === teamId) return
-    // 团队换了，旧库一定不再适用；清空后由默认逻辑选新团队第一个库（或明确无库）。
-    setRepoChoice(null)
-    setRepoTouched(false)
+    // 团队换了，旧库一定不再适用；清空后由默认逻辑选新团队第一个库。
+    setRepoId(null)
     setTeamId(nextTeamId)
   }
 
-  const selectedRepoId = repoChoice?.kind === 'repo' ? repoChoice.id : null
+  const selectedRepoId = repoId
   const credentialCandidates = useCredentialCandidates(teamId, recurringState.isRecurring)
   const credentialAutoIds = credentialCandidates.autoIds
   // 重复任务打开时，默认选中团队「自动授权」集合；切换团队时重置为新团队的集合。
@@ -133,7 +121,7 @@ export function TaskForm({
   }, [recurringState.isRecurring, credentialCandidates.loaded, credentialAutoIds])
 
   const recurringError = validateRecurringState(recurringState)
-  const canSubmit = title.trim() && teamId !== null && repoChoice !== null && !recurringError
+  const canSubmit = title.trim() && teamId !== null && repoId !== null && !recurringError
   const credentialChips = credentialIds.map((id) => {
     const item = credentialCandidates.items.find((candidate) => candidate.id === id)
     return { id, label: item?.label ?? `#${id}`, tag: item?.tag ?? '' }
@@ -162,7 +150,7 @@ export function TaskForm({
 
       const base = {
         teamId: teamId as number,
-        repoId: repoChoice?.kind === 'repo' ? repoChoice.id : null,
+        repoId: repoId as number,
         title: title.trim(),
         description: fullDescription,
       }
@@ -212,16 +200,7 @@ export function TaskForm({
             repos={teamRepos}
             allRepos={repos}
             selectedId={selectedRepoId}
-            onSelect={(id) => {
-              setRepoChoice({ kind: 'repo', id })
-              setRepoTouched(true)
-            }}
-            allowNone
-            noneSelected={repoChoice?.kind === 'none'}
-            onSelectNone={() => {
-              setRepoChoice({ kind: 'none' })
-              setRepoTouched(true)
-            }}
+            onSelect={setRepoId}
           />
 
           <div className="h-px bg-border mx-4" />

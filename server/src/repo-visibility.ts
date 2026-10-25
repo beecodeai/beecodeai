@@ -532,7 +532,7 @@ export async function taskReadTarget(
     teamId: Number(row.teamId),
     teamIsSystem: row.teamIsSystem === true,
     teamDeleted: row.teamDeletedAt !== null,
-    repoId: row.repoId === null ? null : Number(row.repoId),
+    repoId: Number(row.repoId),
     repoType: row.repoType,
     repoDeleted: row.repoDeletedAt !== null,
   }

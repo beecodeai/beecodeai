@@ -540,7 +540,8 @@ describe('daemon ingress', () => {
     await fixture()
     await target.client.query(`
       INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (2,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING;
-      INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (3,NULL,2,'Self','','open','[1]'::jsonb,'[]'::jsonb,1,1,0,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'developing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
+      INSERT INTO "repos" ("id","name","repoType","teamId","createdAt","updatedAt") VALUES (900,'Self repo','empty',2,1,1) ON CONFLICT DO NOTHING;
+      INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (3,900,2,'Self','','open','[1]'::jsonb,'[]'::jsonb,1,1,0,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'developing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
       INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (2,3,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     `)
     const binding = await rpc('daemon/session/binding/get', { sessionId: 2 })

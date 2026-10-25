@@ -4,11 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '@/lib/schemas/task-events'
-import {
-  applyEvent,
-  buildTaskFromEvents,
-  createInitialTaskConfig,
-} from '@/services/task-state-machine'
+import { applyEvent, createInitialTaskConfig } from '@/services/task-state-machine'
 
 describe('task-state-machine: recurring 字段默认值', () => {
   it('createInitialTaskConfig 应包含所有 recurring 字段默认值', () => {
@@ -190,7 +186,7 @@ describe('task-state-machine: workflow_action 事件', () => {
   })
 })
 
-describe('task-state-machine: buildTaskFromEvents 含 task_triggered', () => {
+describe('task-state-machine: task_triggered 事件', () => {
   const baseEvent = {
     id: 1,
     taskId: 'task-1',
@@ -205,7 +201,10 @@ describe('task-state-machine: buildTaskFromEvents 含 task_triggered', () => {
       { ...baseEvent, id: 2, type: 'task_triggered', authorType: 'system', createdAt: 2000 },
       { ...baseEvent, id: 3, type: 'task_triggered', authorType: 'system', createdAt: 3000 },
     ]
-    const task = buildTaskFromEvents(events)
+    const task = events.reduce(
+      (current, event) => applyEvent(event, current),
+      createInitialTaskConfig(),
+    )
     expect(task.id).toBe('task-1')
     expect(task.title).toBe('')
     expect(task.lastTriggeredAt).toBe(3000)

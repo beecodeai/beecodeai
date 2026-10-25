@@ -186,12 +186,12 @@ describe('Event search outbox boundary', () => {
     expect(await orm.select().from(searchOutbox).where(eq(searchOutbox.kind, 'event'))).toEqual([])
   })
 
-  it('enqueues Events from a system-team Task without a repo; visibility is filtered at query time', async () => {
+  it('enqueues Events from a system-team Task with its empty repo; visibility is filtered at query time', async () => {
     const target = await database()
     const orm = target.database.orm
     await orm.insert(tasks).values({
       id: 2,
-      repoId: null,
+      repoId: 1,
       teamId: target.defaultTeamId,
       title: 'Hidden',
       status: 'open',

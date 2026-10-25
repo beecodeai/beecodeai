@@ -7,6 +7,7 @@ import { DaemonClientError } from '../../src/daemon-client.js'
 import { tasks } from '../../src/db/schema.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
+import { ensureSystemTestRepo } from '../../src/system-test-repo.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
@@ -91,10 +92,11 @@ async function insertCommentOnCopiedTask(
   agentId = 1,
   content = SELF_TEST_REPLY,
 ) {
+  const { repoId } = await ensureSystemTestRepo(target.database.orm)
   const [otherTask] = await target.database.orm
     .insert(tasks)
     .values({
-      repoId: null,
+      repoId,
       teamId: await systemTeamId(target),
       title: 'Other self-test',
       description: '',
@@ -202,14 +204,14 @@ function contextFor(target: OpenTestDatabase, client: DaemonClientMock) {
 
 async function hiddenTaskCount(target: OpenTestDatabase) {
   return target.one<{ count: number }>(
-    `SELECT count(*)::int AS count FROM "tasks" WHERE "teamId" = $1 AND "repoId" IS NULL`,
+    `SELECT count(*)::int AS count FROM "tasks" WHERE "teamId" = $1`,
     [await systemTeamId(target)],
   )
 }
 /** The self-test Task rows retained in the system team, oldest first. */
 async function selfTestTasks(target: OpenTestDatabase) {
   return target.query<{ id: number; status: string; closedAt: string | null }>(
-    `SELECT "id", "status", "closedAt" FROM "tasks" WHERE "teamId" = $1 AND "repoId" IS NULL ORDER BY "id"`,
+    `SELECT "id", "status", "closedAt" FROM "tasks" WHERE "teamId" = $1 ORDER BY "id"`,
     [await systemTeamId(target)],
   )
 }
@@ -633,7 +635,7 @@ it('keeps a failed self-test Task closed without blocking a later independent se
     `SELECT "tasks"."id" AS "taskId", "sessions"."id" AS "sessionId"
      FROM "tasks"
      JOIN "sessions" ON "sessions"."taskId" = "tasks"."id"
-     WHERE "tasks"."teamId" = $1 AND "tasks"."repoId" IS NULL`,
+     WHERE "tasks"."teamId" = $1`,
     [await systemTeamId(target)],
   )
   if (!retained) throw new Error('retained self-test records missing')

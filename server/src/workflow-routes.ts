@@ -295,9 +295,8 @@ async function requiredTask(tx: TaskTransaction, taskId: number): Promise<Locked
   return task
 }
 
-/** 任务库已软删（或行缺失）；无库任务不适用，返回 false。 */
-async function taskRepoDeleted(tx: TaskTransaction, repoId: number | null): Promise<boolean> {
-  if (repoId === null) return false
+/** 任务库已软删（或行缺失）。 */
+async function taskRepoDeleted(tx: TaskTransaction, repoId: number): Promise<boolean> {
   const [repo] = await tx
     .select({ deletedAt: repos.deletedAt })
     .from(repos)
@@ -316,7 +315,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     z.object({
       id: z.number().int().positive(),
       teamId: IdSchema.optional(),
-      repoId: IdSchema.nullable().optional(),
+      repoId: IdSchema.optional(),
       title: z.string().min(1).optional(),
       description: z.string().optional(),
       isRecurring: z.boolean().optional(),
@@ -339,7 +338,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     ctx.deps.db.orm,
     async (tx, changes) => {
       // 目标库先于任务行加锁，与 task/create 的锁序一致，避免并发换库 / 建任务死锁。
-      if (input.repoId !== undefined && input.repoId !== null)
+      if (input.repoId !== undefined)
         await tx
           .select({ id: repos.id })
           .from(repos)
@@ -352,9 +351,8 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       const teamChanged = nextTeamId !== currentTeamId
       const repoChanged = input.repoId !== undefined && input.repoId !== current.repoId
       // 归属变更与标题/描述/重复设置同事务：任一失败一起回滚。仅「从未开始」的任务可变更。
-      if (teamChanged || input.repoId === null)
-        await applyTeamChange(tx, actor, current, nextTeamId, input.repoId)
-      else if (repoChanged && input.repoId !== undefined && input.repoId !== null)
+      if (teamChanged) await applyTeamChange(tx, actor, current, nextTeamId, input.repoId)
+      else if (repoChanged && input.repoId !== undefined)
         await applyRepoChange(tx, actor, current, input.repoId)
       if (teamChanged)
         await recordAudit(tx, {
@@ -366,7 +364,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           before: { teamId: currentTeamId, repoId: current.repoId },
           after: {
             teamId: nextTeamId,
-            repoId: input.repoId === undefined ? current.repoId : input.repoId,
+            repoId: input.repoId ?? current.repoId,
           },
           sourceIp: ctx.sourceIp ?? null,
           requestId: ctx.requestId,

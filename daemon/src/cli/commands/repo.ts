@@ -82,7 +82,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .addHelpText('after', REPO_SETUP_HELP)
     .requiredOption('--team-id <id>', '归属团队 ID', parsePositiveId)
     .requiredOption('--name <name>', '项目名称')
-    .option('--repo-type <type>', '代码库类型（git | local_path）', 'git')
+    .option('--repo-type <type>', '代码库类型（git | local_path | empty）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
     .option('--local-path <path>', '本地路径（仅 local_path 类型）')
     .option('--branch <branch>', '默认分支', 'main')
@@ -109,8 +109,11 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           initShFile?: string
           workdirCacheJsonFile?: string
         }) => {
-          if (opts.repoType !== undefined && !['git', 'local_path'].includes(opts.repoType)) {
-            throw invalidParams('--repo-type 只支持 git 或 local_path')
+          if (
+            opts.repoType !== undefined &&
+            !['git', 'local_path', 'empty'].includes(opts.repoType)
+          ) {
+            throw invalidParams('--repo-type 只支持 git、local_path 或 empty')
           }
           const params: Record<string, unknown> = {
             teamId: opts.teamId,
@@ -167,6 +170,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
       withErrorHandling(async (opts: { id: number }) => {
         // repo/get 是唯一的读权限门；拿到元数据后再交给本机 Daemon 物化。
         const meta = (await serverApiCall('repo/get', { id: opts.id })) as Record<string, unknown>
+        if (meta.repoType === 'empty') throw invalidParams('没有可读取的代码')
         const result = await services.daemonApiCall('daemon/session/repoUse', {
           sessionId: services.requireSessionId(),
           repoId: meta.id,

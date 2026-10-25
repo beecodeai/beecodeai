@@ -139,7 +139,6 @@ export async function prepareExecutionWorkdir(
   const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
   if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
   const repo = context.repo
-  if (repo === null) return { path: preparedRoot }
   if (repo.repoType !== 'git') return { path: preparedRoot }
   if (!repo.gitUrl || !repo.branch)
     return {
@@ -225,6 +224,7 @@ function formatReferencedRepoNodes(context: ExecutionContext): Map<number, strin
 }
 
 function formatReferencedRepoNode(repo: ReferencedRepo): string {
+  if (repo.repoType === 'empty') return formatReferencedRepoError(repo.id, '没有可读取的代码')
   if (repo.repoType === 'local_path') {
     if (!repo.localPath) return formatReferencedRepoError(repo.id, '代码库配置无效')
     return formatRepoNode(repo, repo.localPath)
@@ -246,7 +246,7 @@ function formatReferencedRepoNode(repo: ReferencedRepo): string {
  * - git：clone 到任务级 `tasks/<taskId>/referenced-repos/<repoId>`，复用同源 clone 与 repo 锁；
  *   只读引用，显式 allowInitScript:false、workdirCacheJson:null（不执行 init.sh / Workdir Cache）。
  * - local_path：仅本机绑定的库，直接返回本机路径。
- * - 只有 git/local_path 两种来源；无库任务不调用这里。
+ * - 只有 git/local_path/empty 三种来源；empty 没有可读取的代码，不物化。
  * 元数据来自 CLI 先行的 repo/get（权限门在 Server）；Daemon 只做本机执行、不判权。
  */
 export async function materializeRepoUse(
@@ -254,6 +254,7 @@ export async function materializeRepoUse(
   params: RepoUseParams,
   computerId: number | null,
 ): Promise<RepoUseResult> {
+  if (params.repoType === 'empty') throw new RpcError('InvalidParams', '没有可读取的代码')
   if (params.repoType === 'local_path') {
     if (!params.localPath) throw new RpcError('InvalidParams', '代码库配置无效')
     if (computerId === null || params.computerId !== computerId)
@@ -731,18 +732,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 name: context.agent.name,
                 description: context.agent.description,
               },
-              repo:
-                context.repo === null
-                  ? null
-                  : {
-                      id: context.repo.id,
-                      repoType: context.repo.repoType,
-                      gitUrl: context.repo.gitUrl,
-                      branch: context.repo.branch ?? '',
-                      description: context.repo.description,
-                      subdirectory: context.repo.subdirectory,
-                      localPath: context.repo.localPath,
-                    },
+              repo: {
+                id: context.repo.id,
+                repoType: context.repo.repoType,
+                gitUrl: context.repo.gitUrl,
+                branch: context.repo.branch ?? '',
+                description: context.repo.description,
+                subdirectory: context.repo.subdirectory,
+                localPath: context.repo.localPath,
+              },
               teamName: context.task.teamName,
               agentMemory: context.agentMemory,
               repoPreparationWarning: materialization.repoPreparationWarning,
@@ -843,8 +841,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           context.session.agentId !== activeRelationship.agentId)
       )
         throw new Error(`execution context relationship mismatch for session ${sessionId}`)
-      // 无库任务没有 Git 事实可读；返回稳定空态，不让 UI 显示「读取失败」。
-      if (context.repo === null) return { status: 'not_git' as const }
+      // 没有 Git 事实可读（empty 等）；返回稳定空态，不让 UI 显示「读取失败」。
       const binding = resolveManagedWorkdirBinding(context.task.id, context.agent.id)
       if (!binding.managedRoot)
         throw new Error('Git status is only available for Daemon-managed workdirs')

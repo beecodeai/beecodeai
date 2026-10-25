@@ -7,7 +7,7 @@ export const SYSTEM_TEST_TEAM_NAME = 'systemtest'
 
 /**
  * 懒建隐藏 system 团队：owner 取第一个 active 超管；并发用 ON CONFLICT 后回查。
- * 自检任务只挂团队、不挂库（repoId=null），所以不再需要 systemTest 库。
+ * 自检任务挂在 system 团队下的 empty 自检库（system-test-repo.ts）。
  */
 export async function ensureSystemTeam(db: ServerOrm): Promise<number> {
   const [existing] = await db

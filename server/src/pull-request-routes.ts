@@ -63,7 +63,7 @@ async function taskContext(ctx: Parameters<RpcHandler>[0], taskId: number) {
   if (row.repoDeletedAt !== null) throw new RpcError('RepoDeleted', '代码库已删除')
   return {
     task: row.task,
-    repoId: row.repoId === null ? null : Number(row.repoId),
+    repoId: Number(row.repoId),
     repoGitUrl: row.repoGitUrl,
   }
 }
@@ -578,7 +578,6 @@ const create: RpcHandler = async (ctx, raw) => {
   )
   if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
-  if (current.repoId === null) throw new RpcError('RepoRequired', '该任务没有代码库，无法创建变更')
   const created = await daemonCall(
     ctx,
     current,
@@ -632,7 +631,6 @@ const list: RpcHandler = async (ctx, raw) => {
   )
   if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
-  if (current.repoId === null) throw new RpcError('RepoRequired', '该任务没有代码库，无法查询变更')
   if (current.sessionId === undefined)
     throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const target = listTarget(p.repo, current.repoGitUrl)
