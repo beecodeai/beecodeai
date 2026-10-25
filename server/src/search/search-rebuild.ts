@@ -240,8 +240,8 @@ const MAX_REBUILD_BATCH_DOCUMENTS = 1_000
 
 /**
  * 同时在途的重建批次数。Meilisearch 会把连续的同索引任务合并成一个 batch；一次入队全部批次
- * 会让单个 batch 覆盖全部文档，索引内存随文档总量增长（实测 9.3 万文档峰值 3.3 GiB，1 GiB 容器 OOM）。
- * 限制在途批次，让 batch 大小有上界，内存不再随总文档数增长。
+ * 会让单个 batch 覆盖全部文档，单批文档负载随总量放大（实测 9.3 万文档峰值 3.3 GiB，1 GiB 容器 OOM）。
+ * 限制在途批次让单批文档负载有上界；索引侧的内存主要由索引线程数与索引规模决定。
  */
 const MAX_REBUILD_INFLIGHT_TASKS = 2
 
