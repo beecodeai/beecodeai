@@ -99,7 +99,8 @@ ALLOW_ONLY_INTERNAL_REGISTRATION = false
 说明：
 
 - 自动建号写 `login_name = sub`（= BeeCodeAI `users.id`），`username = preferred_username`；`sub` 不可变，是身份锚点。
-- IdP 会话是 HMAC 签名 Cookie（HttpOnly / SameSite=Lax / 8 小时），不落库；用户停用后下一次校验即失效。
+- IdP 会话是 HMAC 签名 Cookie（HttpOnly / SameSite=Lax / 8 小时），载荷绑定 `authSessionId` + 签发时间，不落库；每次 `/oauth/authorize`、`/oauth/interaction` 都校验对应登录会话未撤销、未过 90 天绝对有效期且用户 active。登出、改密（其它设备）、管理员撤销会话、停用账号后，对应旧 Cookie 立即无法换取 Gitea 登录；未被撤销的其它设备不受影响。
+- 撤销 IdP 会话不会立即踢掉已登录的 Gitea 浏览器会话：Gitea 使用自己的会话 Cookie，残留时长取决于 Gitea 自身会话策略（1.27 默认 `[session] SESSION_LIFE_TIME=86400` 秒，本部署未覆盖该键）。OAuth 登录走 `regenerateSession`，不设 remember-me；`LOGIN_REMEMBER_DAYS`（默认 31）只影响密码登录。需要立即踢出时，在 Gitea 停用该用户或清理其会话。
 - 凭据变更后 Server 自动重建 provider，无需重启；签名密钥 SecretBox 加密持久化，`/oauth/jwks` 重启不变。
 - Server 内存 adapter 重启会丢 in-flight 授权码，用户重新登录即可。
 

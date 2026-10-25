@@ -47,7 +47,7 @@ async function humanAuth(
   const humanPrincipal = await deps.humanAuth.authenticateHumanToken(parsed.value)
   return {
     humanPrincipal,
-    humanFileSigner: humanFileSigner(humanPrincipal, parsed.value),
+    humanFileSigner: humanFileSigner(humanPrincipal),
     rawHumanToken: parsed.value,
   }
 }

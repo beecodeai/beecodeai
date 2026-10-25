@@ -4,7 +4,7 @@ import {
   hash as hashPasswordWithArgon2,
   verify as verifyPasswordWithArgon2,
 } from 'argon2'
-import { and, desc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { type AuditActor, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
@@ -145,6 +145,32 @@ export async function verifyHumanPassword(hash: string, password: string): Promi
 
 function sessionInvalid(): never {
   throw new RpcError('HumanSessionInvalid', '登录状态已失效，请重新登录', undefined, 401)
+}
+
+/** authSessions 行级有效性：未撤销 + 未过 90 天绝对有效期；用户 active 另判。 */
+export function authSessionValidCondition(now: number = Date.now()) {
+  return and(isNull(authSessions.revokedAt), gte(authSessions.createdAt, now - SESSION_TTL_MS))
+}
+
+/** 按 authSessionId 取仍可用的登录会话；IdP 与文件访问共用这一判据。 */
+export async function getActiveHumanSession(
+  orm: ServerOrm,
+  authSessionId: number,
+  now: number = Date.now(),
+): Promise<{ id: number; userId: number; isSuperAdmin: boolean } | null> {
+  const [row] = await orm
+    .select({
+      id: authSessions.id,
+      userId: authSessions.userId,
+      userStatus: users.status,
+      isSuperAdmin: users.isSuperAdmin,
+    })
+    .from(authSessions)
+    .innerJoin(users, eq(users.id, authSessions.userId))
+    .where(and(eq(authSessions.id, authSessionId), authSessionValidCondition(now)))
+    .limit(1)
+  if (row?.userStatus !== 'active') return null
+  return { id: row.id, userId: row.userId, isSuperAdmin: row.isSuperAdmin === true }
 }
 
 function accountDisabled(status = 409): never {
@@ -330,10 +356,9 @@ export class HumanAuthService {
       .select({ session: authSessions, user: users })
       .from(authSessions)
       .innerJoin(users, eq(users.id, authSessions.userId))
-      .where(eq(authSessions.tokenHash, sha256(rawToken)))
+      .where(and(eq(authSessions.tokenHash, sha256(rawToken)), authSessionValidCondition()))
       .limit(1)
-    if (!row || row.session.revokedAt !== null) sessionInvalid()
-    if (Date.now() - row.session.createdAt > SESSION_TTL_MS) sessionInvalid()
+    if (!row) sessionInvalid()
     if (row.user.status === 'disabled') accountDisabled(401)
     return {
       audience: 'human',

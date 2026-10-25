@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import Provider from 'oidc-provider'
 import type { ServerOrm } from '../db/database.js'
 import { users } from '../db/schema.js'
+import { getActiveHumanSession } from '../human-auth.js'
 import type { SecretBox } from '../secret-box.js'
 import { preferredUsername } from './oidc-claims.js'
 import {
@@ -68,8 +69,8 @@ export class OidcService {
     this.#publicUrl = options.publicUrl
   }
 
-  createTicket(userId: number, redirect: string): string {
-    return this.#tickets.create(userId, redirect)
+  createTicket(authSessionId: number, redirect: string): string {
+    return this.#tickets.create(authSessionId, redirect)
   }
 
   /** 配置变更后作废缓存的 provider；下一次 /oauth 请求重建。 */
@@ -87,8 +88,9 @@ export class OidcService {
       // §4.9：authorize（含 resume）必须有有效 IdP 会话。provider 自带会话默认 14 天，
       // 若只依赖 interaction 的校验，删掉/过期 IdP Cookie 后仍会被 provider 会话放行。
       if (pathname === '/oauth/authorize' || pathname.startsWith('/oauth/authorize/')) {
-        const session = verifyIdpSession(readCookie(req.headers.cookie, IDP_SESSION_COOKIE))
-        if (!session || !(await this.#isActiveUser(session.userId)))
+        if (
+          !(await this.#authenticateIdpSession(readCookie(req.headers.cookie, IDP_SESSION_COOKIE)))
+        )
           return writeHtml(res, 200, MESSAGE_NO_SESSION)
       }
       await this.#getProvider()
@@ -104,9 +106,10 @@ export class OidcService {
 
   async handleInteraction(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
-      const session = verifyIdpSession(readCookie(req.headers.cookie, IDP_SESSION_COOKIE))
-      if (!session || !(await this.#isActiveUser(session.userId)))
-        return writeHtml(res, 200, MESSAGE_NO_SESSION)
+      const session = await this.#authenticateIdpSession(
+        readCookie(req.headers.cookie, IDP_SESSION_COOKIE),
+      )
+      if (!session) return writeHtml(res, 200, MESSAGE_NO_SESSION)
       const provider = await this.#getProvider()
       const details = await provider.interactionDetails(req, res)
       if (details.prompt.name !== 'login') {
@@ -135,13 +138,15 @@ export class OidcService {
       if (!ticket) return writeHtml(res, 400, MESSAGE_INVALID_TICKET)
       const config = await readOidcRuntimeConfig(this.#orm, this.#secretBox, this.#publicUrl)
       if (!config) return writeHtml(res, 503, MESSAGE_NOT_CONFIGURED)
-      if (!isAllowedRedirect(config, ticket.redirect) || !(await this.#isActiveUser(ticket.userId)))
+      if (!isAllowedRedirect(config, ticket.redirect))
         return writeHtml(res, 400, MESSAGE_INVALID_TICKET)
+      const active = await getActiveHumanSession(this.#orm, ticket.authSessionId)
+      if (!active) return writeHtml(res, 400, MESSAGE_INVALID_TICKET)
       const secure = this.#publicUrl.startsWith('https://')
       res.writeHead(302, {
-        // 同时清掉 provider 自带会话：否则换用户后 authorize 会复用旧账号会话，ticket 绑 userId 失效。
+        // 同时清掉 provider 自带会话：否则换用户后 authorize 会复用旧账号会话，ticket 绑 authSessionId 失效。
         'set-cookie': [
-          idpSessionCookie(signIdpSession(ticket.userId), secure),
+          idpSessionCookie(signIdpSession(ticket.authSessionId), secure),
           expiredCookie(PROVIDER_SESSION_COOKIE),
           expiredCookie(`${PROVIDER_SESSION_COOKIE}.sig`),
         ],
@@ -155,13 +160,15 @@ export class OidcService {
     }
   }
 
-  async #isActiveUser(userId: number): Promise<boolean> {
-    const [user] = await this.#orm
-      .select({ status: users.status })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1)
-    return user?.status === 'active'
+  /** 纯验签 + 8h 之后按 authSessionId 查会话；返回 userId 供 interaction 使用。 */
+  async #authenticateIdpSession(
+    value: string | undefined,
+  ): Promise<{ authSessionId: number; userId: number } | null> {
+    const session = verifyIdpSession(value)
+    if (!session) return null
+    const active = await getActiveHumanSession(this.#orm, session.authSessionId)
+    if (!active) return null
+    return { authSessionId: active.id, userId: active.userId }
   }
 
   #signingKey(): Promise<string> {

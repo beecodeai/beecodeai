@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { connect } from 'node:net'
@@ -7,14 +8,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import { hashHumanPassword, SESSION_TTL_MS } from '../../src/human-auth.js'
 import { preferredUsername } from '../../src/oidc/oidc-claims.js'
 import { createHttpDispatcher } from '../../src/oidc/oidc-dispatch.js'
 import {
+  deriveOidcKey,
   IDP_SESSION_COOKIE,
   IDP_SESSION_TTL_MS,
   signIdpSession,
 } from '../../src/oidc/oidc-session.js'
 import { createRouter } from '../../src/router-setup.js'
+import { tokenSignature } from '../../src/token.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -107,6 +111,24 @@ async function exchangeCode(
 function decodeIdToken(idToken: string): Record<string, unknown> {
   const segment = idToken.split('.')[1] ?? ''
   return JSON.parse(Buffer.from(segment, 'base64url').toString('utf8')) as Record<string, unknown>
+}
+
+async function rpcHuman(method: string, token: string, body: unknown = {}): Promise<Response> {
+  return fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: { ...humanHeaders(token), 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+async function sessionForToken(token: string): Promise<{ id: number; userId: number }> {
+  const tokenHash = createHash('sha256').update(token, 'utf8').digest()
+  const row = await target.one<{ id: number; userId: number }>(
+    'SELECT "id","userId" FROM "authSessions" WHERE "tokenHash"=$1',
+    [tokenHash],
+  )
+  if (!row) throw new Error('seeded session missing')
+  return row
 }
 
 /** 经 SSO 交接把有效 IdP 会话写进 jar；authorize 现在必须携带它。 */
@@ -224,6 +246,147 @@ describe('authorize without a valid IdP session', () => {
     const result = await follow(authorizeUrl(), jar)
     expect(result.status).toBe(200)
     expect(result.body).not.toContain('code=')
+  })
+})
+
+describe('IdP session lifecycle', () => {
+  it('rejects the SSO handoff when its auth session was revoked', async () => {
+    const ticketResponse = await fetch(`${base}/api/oidc/ssoTicket`, {
+      method: 'POST',
+      headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
+      body: '{}',
+    })
+    const { url } = (await ticketResponse.json()) as { url: string }
+    const logout = await fetch(`${base}/api/auth/logout`, {
+      method: 'POST',
+      headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
+      body: '{}',
+    })
+    expect(logout.status).toBe(200)
+    const handoff = await fetch(url, { redirect: 'manual' })
+    expect(handoff.status).toBe(400)
+    expect(
+      handoff.headers.getSetCookie().some((cookie) => cookie.startsWith(`${IDP_SESSION_COOKIE}=`)),
+    ).toBe(false)
+  })
+
+  it('rejects a legacy userId-first cookie that points at another user session', async () => {
+    const tokenB = await seedHumanSession(target.database, 'legacy-b', { isSuperAdmin: false })
+    const tokenHash = createHash('sha256').update(tokenB, 'utf8').digest()
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "authSessions" WHERE "tokenHash"=$1',
+      [tokenHash],
+    )
+    if (!session) throw new Error('seeded session missing')
+    const issuedAt = Math.floor(Date.now() / 1000)
+    const legacy = `${session.id}.${issuedAt}.${tokenSignature(
+      deriveOidcKey('idp-session'),
+      `${session.id}.${issuedAt}`,
+    )}`
+    const response = await fetch(authorizeUrl(), {
+      redirect: 'manual',
+      headers: { cookie: `${IDP_SESSION_COOKIE}=${legacy}` },
+    })
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect(body).toContain('艺爪编程')
+    expect(body).not.toContain('code=')
+    expect(
+      response.headers.getSetCookie().some((cookie) => cookie.startsWith(`${IDP_SESSION_COOKIE}=`)),
+    ).toBe(false)
+  })
+
+  it('invalidates the current IdP cookie after logout', async () => {
+    const jar: CookieJar = new Map()
+    await establishIdpSession(jar, humanToken)
+    const before = await follow(authorizeUrl(), jar)
+    expect(new URL(before.url).searchParams.get('code')).toBeTruthy()
+    expect((await rpcHuman('auth/logout', humanToken)).status).toBe(200)
+    const after = await follow(authorizeUrl(), jar)
+    expect(after.status).toBe(200)
+    expect(after.body).toContain('艺爪编程')
+    expect(new URL(after.url).searchParams.get('code')).toBeNull()
+  })
+
+  it('invalidates other sessions but keeps the current one after password change', async () => {
+    const a = await sessionForToken(humanToken)
+    const tokenB = randomBytes(32).toString('base64url')
+    const tokenHashB = createHash('sha256').update(tokenB, 'utf8').digest()
+    const b = await target.one<{ id: number }>(
+      'INSERT INTO "authSessions" ("userId","tokenHash","createdAt") VALUES ($1,$2,$3) RETURNING "id"',
+      [a.userId, tokenHashB, Date.now()],
+    )
+    if (!b) throw new Error('second session missing')
+    await target.client.query('UPDATE "users" SET "passwordHash"=$1 WHERE "id"=$2', [
+      await hashHumanPassword('old-password-1'),
+      a.userId,
+    ])
+    const jarA: CookieJar = new Map()
+    const jarB: CookieJar = new Map()
+    await establishIdpSession(jarA, humanToken)
+    await establishIdpSession(jarB, tokenB)
+    expect(new URL((await follow(authorizeUrl(), jarB)).url).searchParams.get('code')).toBeTruthy()
+    expect(new URL((await follow(authorizeUrl(), jarA)).url).searchParams.get('code')).toBeTruthy()
+    expect(
+      (
+        await rpcHuman('auth/changePassword', humanToken, {
+          currentPassword: 'old-password-1',
+          newPassword: 'new-password-2',
+        })
+      ).status,
+    ).toBe(200)
+    const stale = await follow(authorizeUrl(), jarB)
+    expect(stale.body).toContain('艺爪编程')
+    expect(new URL(stale.url).searchParams.get('code')).toBeNull()
+    const current = await follow(authorizeUrl(), jarA)
+    expect(new URL(current.url).searchParams.get('code')).toBeTruthy()
+  })
+
+  it('invalidates the target IdP cookie after admin revoke while another session stays valid', async () => {
+    const tokenB = await seedHumanSession(target.database, 'revoke-b', { isSuperAdmin: false })
+    const b = await sessionForToken(tokenB)
+    const jarA: CookieJar = new Map()
+    const jarB: CookieJar = new Map()
+    await establishIdpSession(jarA, humanToken)
+    await establishIdpSession(jarB, tokenB)
+    expect(new URL((await follow(authorizeUrl(), jarB)).url).searchParams.get('code')).toBeTruthy()
+    expect((await rpcHuman('user/revokeSessions', humanToken, { userId: b.userId })).status).toBe(
+      200,
+    )
+    const stale = await follow(authorizeUrl(), jarB)
+    expect(stale.body).toContain('艺爪编程')
+    expect(new URL(stale.url).searchParams.get('code')).toBeNull()
+    expect(new URL((await follow(authorizeUrl(), jarA)).url).searchParams.get('code')).toBeTruthy()
+  })
+
+  it('invalidates the target IdP cookie after disable while another session stays valid', async () => {
+    const tokenB = await seedHumanSession(target.database, 'disable-b', { isSuperAdmin: false })
+    const b = await sessionForToken(tokenB)
+    const jarA: CookieJar = new Map()
+    const jarB: CookieJar = new Map()
+    await establishIdpSession(jarA, humanToken)
+    await establishIdpSession(jarB, tokenB)
+    expect(new URL((await follow(authorizeUrl(), jarB)).url).searchParams.get('code')).toBeTruthy()
+    expect(
+      (await rpcHuman('user/disable', humanToken, { id: b.userId, disabled: true })).status,
+    ).toBe(200)
+    const stale = await follow(authorizeUrl(), jarB)
+    expect(stale.body).toContain('艺爪编程')
+    expect(new URL(stale.url).searchParams.get('code')).toBeNull()
+    expect(new URL((await follow(authorizeUrl(), jarA)).url).searchParams.get('code')).toBeTruthy()
+  })
+
+  it('invalidates an IdP cookie whose auth session is past the 90-day absolute TTL', async () => {
+    const session = await sessionForToken(humanToken)
+    const value = signIdpSession(session.id)
+    await target.client.query('UPDATE "authSessions" SET "createdAt"=$1 WHERE "id"=$2', [
+      Date.now() - SESSION_TTL_MS - 1_000,
+      session.id,
+    ])
+    const result = await follow(authorizeUrl(), new Map([[IDP_SESSION_COOKIE, value]]))
+    expect(result.status).toBe(200)
+    expect(result.body).toContain('艺爪编程')
+    expect(new URL(result.url).searchParams.get('code')).toBeNull()
   })
 })
 
