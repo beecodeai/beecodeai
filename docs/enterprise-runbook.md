@@ -377,10 +377,12 @@ Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是�
     %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe  # native host（Velopack current，随桌面更新替换）
     %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\packages\                     # 已下载 nupkg
     %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\Update.exe                    # Velopack 更新器
-    %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\daemon\beecodeai.exe  # daemon seed（首装复制来源）
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe                         # daemon 二进制（hostSync 只替换它）
+    %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\daemon\beecodeai.exe  # daemon seed（首装复制来源，也是包内版本）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe                         # daemon 二进制（Host 启动自愈 / hostSync 替换）
     %LOCALAPPDATA%\BeeCodeAI-<代号>\deployment                            # 部署代号标记（无 BOM/换行）
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\logs\daemon.log                       # daemon 与 host 共用日志（排障入口）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\logs\daemon.log                       # daemon 日志
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\logs\host.log                         # Host 日志：包内对齐决定/结果、hostSync 下发、任务修复
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\logs\install-hook.log                 # 安装/更新 hook 日志
     %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe.bak                     # 升级中未提交二进制（成功/回滚后删除）
     %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai-task.xml.bak                # 升级前旧 Task 定义（仅按需重注册时存在）
     %LOCALAPPDATA%\BeeCodeAI-<代号>\.beecodeai-upgrade-*                  # 升级临时目录（每次收尾清理）
@@ -412,6 +414,7 @@ Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCod
 - 失败/坏包：还原 .bak + 旧 Task XML + 重启，二次 sync 报 failed，界面保留到用户重试。
 - 升级全程不替换 beecodeai-desktop.exe、不跑 Setup。默认 Medium 路径不需要管理员、不弹 UAC（安装用的 Setup 同样在当前用户态运行，不需要管理员）；管理员模式的任务以 High 运行，切换/修复管理员模式或修复 Highest 任务时才由用户显式触发一次 UAC。
 - 开机自启任务归当前用户所有：默认 Limited 任务被删或定义漂移时，可在普通权限下重新注册修复；管理员模式 Highest 任务需要 High host 或控制面「修复管理员权限」的一次 UAC。若删任务后又重启、没有进程触发修复，则用界面「保存并重启」或 `daemon install` 修复。
+- **装/更新桌面 APP 的本地对齐**：Host 每次启动先用包内 `current\daemon\beecodeai.exe` 对齐稳定目录 daemon（buildId 不同就换，升级/降级都覆盖；替换前 `.bak`、替换后 5s/20s 健康门，失败回滚旧 daemon），然后才处理 Server 下发的升级。安装/更新 hook 会把计划任务指回当前 Host 并停掉旧实例，**但不在安装期间启动 Host**（安装器退出会杀掉应用进程，与 `--no-start` 一致）；Host 在打开 APP 或下一次登录时启动，启动时完成对齐。过程见 `logs\host.log`。
 
 ### 3.7 编程引擎（Runtime）安装 / 升级的网络前提
 
@@ -438,6 +441,7 @@ daemon 按用户在 APP「电脑」页触发的安装/升级，把编程引擎�
 - 替换前把当前二进制复制为 <dataRoot>/bin/beecodeai.bak（原子写）。**.bak 存在 = 有一次未提交的升级。**
 - 后健康门禁要求 /api/daemon/status 可达、buildId == 目标、注册收敛，并稳定约 30s；失败则还原 .bak + 旧服务定义 + reload + restart，删除 .bak，二次 sync 上报 status=failed + lastError。
 - host 在升级中途崩溃：下一次 run 启动自愈——有 .bak 时先跑健康门禁约 30s，不过则回滚并报 failed；通过则删除 .bak 视为上次已完成。
+- **Windows 包内对齐**：每次 Host 启动在 `logs\host.log` 记 `package-refresh ... decision=refresh|aligned|unreadable` 与 `install result=ok|rollback origin=package`。对齐后健康门失败会回滚原 daemon、服务保持可用；若计划任务仍指向旧布局 `BeeCodeAI-<代号>\beecodeai-desktop.exe`，装一次含本修复的新包（install/update hook 会重注册任务），或由管理员执行 `daemon install --host-executable <current host>` 修复。
 - 界面只显示「升级失败，请重试」；重试会重新置位目标。
 
 ### 4.2 排障动作

@@ -5,22 +5,25 @@ use crate::host::paths::{
 use crate::host::{child_exit_result, should_restart_daemon_host};
 use crate::platform::hidden_command;
 use beecodeai_host_protocol::{
-    decide_recovery, decode_scheduled_task_output, healthy_build_id, is_stale_upgrade_entry,
-    parse_computer_config, parse_inspect, parse_local_status, parse_runtime_state,
-    parse_sync_response, parse_task_definition, same_task_definition, sync_endpoint, HealthGate,
-    HostConnection, HostSyncRequest, InspectResult, RuntimeState, StableHealth, SyncOutcome,
-    SyncStatus, TaskDefinition, HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS,
+    decide_package_daemon_refresh, decide_recovery, decode_scheduled_task_output, healthy_build_id,
+    is_stale_upgrade_entry, parse_computer_config, parse_inspect, parse_local_status,
+    parse_runtime_state, parse_sync_response, parse_task_definition, same_task_definition,
+    sync_endpoint, HealthGate, HostConnection, HostSyncRequest, InspectResult,
+    PackageDaemonDecision, RuntimeState, StableHealth, SyncOutcome, SyncStatus, TaskDefinition,
+    HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS,
 };
 use sha2::{Digest, Sha256};
 use std::ffi::{c_void, OsStr};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
+    CloseHandle, GetLastError, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, SYSTEMTIME,
+    WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
@@ -38,20 +41,46 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Power::SetThreadExecutionState;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, ResumeThread,
-    TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-    CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken,
+    ResumeThread, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const STILL_ACTIVE: u32 = 259;
 const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
+const INSPECT_TIMEOUT_HOOK: Duration = Duration::from_secs(4);
+/// 安装/更新 hook：/End 后等旧 daemon 退出（不 /Run，由 APP/登录拉起 Host）。
+const HOOK_STOP_WAIT: Duration = Duration::from_secs(2);
 const SYNC_WAIT_MS: u32 = 10_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
 const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
+
+/// 健康门窗口（StableHealth：连续稳定 stable_ms，硬超时 timeout_ms）。
+#[derive(Clone, Copy)]
+struct HealthWindow {
+    stable_ms: u64,
+    timeout_ms: u64,
+}
+
+/// 包内 daemon 与 Host 是同一份构建产物，可信度高于下载候选：稳定 5s / 超时 20s。
+const PACKAGE_HEALTH: HealthWindow = HealthWindow {
+    stable_ms: 5_000,
+    timeout_ms: 20_000,
+};
+
+/// Server 下发的下载候选沿用既有口径。
+const UPGRADE_HEALTH: HealthWindow = HealthWindow {
+    stable_ms: HEALTH_STABLE_MS,
+    timeout_ms: HEALTH_TIMEOUT_MS,
+};
 
 const ES_CONTINUOUS: u32 = 0x8000_0000;
 const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
@@ -976,8 +1005,9 @@ fn monitor_health(
     client: &WinHttpClient,
     data_root: &Path,
     expected_build_id: Option<&str>,
+    window: HealthWindow,
 ) -> bool {
-    let mut gate = StableHealth::new(0, HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS);
+    let mut gate = StableHealth::new(0, window.stable_ms, window.timeout_ms);
     let started = Instant::now();
     loop {
         let now = started.elapsed().as_millis() as u64;
@@ -1062,6 +1092,7 @@ fn repair_task_definition(paths: &HostPaths) -> Result<(), String> {
         &paths.data_root,
         &paths.bin_dir,
         &host_executable,
+        INSPECT_TIMEOUT,
     )?;
     if !same_build_commit(&inspect.build_id, crate::host::BUILD_ID) {
         return Ok(());
@@ -1118,11 +1149,82 @@ fn register_task(task_name: &str, content: &str) -> Result<(), String> {
 
 // 候选二进制检查
 
-fn run_version(program: &Path) -> Result<String, String> {
-    let output = hidden_command(program.as_os_str())
-        .arg("--version")
-        .output()
-        .map_err(|error| format!("run {} --version failed: {error}", program.display()))?;
+/// 包内 daemon（Velopack current\daemon\beecodeai.exe），与安装 hook 的 seed 同源。
+fn package_daemon_path() -> PathBuf {
+    app_root().join("daemon").join("beecodeai.exe")
+}
+
+/// 运行子进程并等待，超时 kill；坏文件/挂起的候选不能把 Host 卡死。
+/// stdout/stderr 由独立线程持续读取，避免 `daemon inspect --json` 这类输出（任务 XML +
+/// taskDefinition，>4KB）填满匿名管道缓冲，让子进程写阻塞、父进程等不到退出。
+fn run_program(program: &Path, args: &[&str], timeout: Duration) -> Result<Output, String> {
+    let mut child = hidden_command(program.as_os_str())
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("run {} failed: {error}", program.display()))?;
+    let drain = |pipe: Option<Box<dyn Read + Send>>| -> Option<std::thread::JoinHandle<Vec<u8>>> {
+        pipe.map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut buffer = Vec::new();
+                let _ = pipe.read_to_end(&mut buffer);
+                buffer
+            })
+        })
+    };
+    let mut stdout_handle = drain(
+        child
+            .stdout
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
+    );
+    let mut stderr_handle = drain(
+        child
+            .stderr
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
+    );
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(handle) = stdout_handle.take() {
+                    let _ = handle.join();
+                }
+                if let Some(handle) = stderr_handle.take() {
+                    let _ = handle.join();
+                }
+                return Err(format!("{} timed out after {timeout:?}", program.display()));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("wait {} failed: {error}", program.display()));
+            }
+        }
+    };
+    let stdout = stdout_handle
+        .take()
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_handle
+        .take()
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn run_version(program: &Path, timeout: Duration) -> Result<String, String> {
+    let output = run_program(program, &["--version"], timeout)?;
     if !output.status.success() {
         return Err(format!(
             "{} --version exited {}",
@@ -1136,22 +1238,236 @@ fn run_version(program: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+fn probe_build_id(program: &Path) -> Result<String, String> {
+    run_version(program, VERSION_PROBE_TIMEOUT)
+}
+
+/// 当前用户本地时间，用于 host.log 行首。
+fn local_timestamp() -> String {
+    let mut time: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut time) };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
+    )
+}
+
+/// Host 自己的日志：计划任务里没人收 stderr，host.log 是唯一落点。
+fn host_log(paths: &HostPaths, message: &str) {
+    let path = paths.bin_dir.join("logs").join("host.log");
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(metadata) = fs::metadata(&path) {
+        if metadata.len() >= MAX_LOG_BYTES {
+            let backup = path.with_extension("log.1");
+            // Windows 的 rename 在目标已存在时失败，先删掉上一份备份。
+            let _ = fs::remove_file(&backup);
+            let _ = fs::rename(&path, &backup);
+        }
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "{} {message}", local_timestamp());
+    }
+    eprintln!("BeeCodeAI host: {message}");
+}
+
+/// 进程是否仍存活；只用于等旧 daemon 退出（不做权限判断以外的动作）。
+fn process_alive(pid: u32) -> bool {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(handle, &mut code);
+        CloseHandle(handle);
+        ok != 0 && code == STILL_ACTIVE
+    }
+}
+
+fn schtasks(args: &[&str]) -> bool {
+    hidden_command(OsStr::new("schtasks"))
+        .args(args)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+/// 结束旧实例并等旧 daemon 退出（≤2s），给下一次由 APP/登录启动的 Host 留干净状态。
+/// 这里**不 /Run**：Velopack 安装器退出时会杀掉应用进程（实测），hook 期间起的 Host 活不到对齐完成。
+fn stop_task(task: &str, data_root: &Path) {
+    let previous = read_runtime_state(data_root).ok().flatten();
+    let _ = schtasks(&["/End", "/TN", task]);
+    if let Some(pid) = previous.and_then(|state| state.pid) {
+        let deadline = Instant::now() + HOOK_STOP_WAIT;
+        while process_alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+/// 安装/更新 hook：用包内 daemon 生成的任务定义把计划任务指回当前 Host，并停掉旧实例。
+/// **不 /Run**：Velopack 安装器退出时会杀掉应用进程（实测），hook 期间起的 Host 活不到对齐完成；
+/// 与 `--no-start` 语义一致，Host 由打开 APP（GUI daemon start）或下次登录启动，self-heal 在启动时对齐。
+/// 预算（update hook 硬限 15s）：inspect ≤4s + 重注册 ~0.5s + /End ~0.1s + 等旧 daemon ≤2s ≈ 6.7s。
+pub(crate) fn align_host_task() -> Result<String, String> {
+    let paths = HostPaths::discover()?;
+    let package = package_daemon_path();
+    if !package.is_file() {
+        return Err(format!("package daemon is missing: {}", package.display()));
+    }
+    let host = std::env::current_exe().map_err(|error| error.to_string())?;
+    let inspect = inspect_candidate(
+        &package,
+        &paths.data_root,
+        &paths.bin_dir,
+        &host,
+        INSPECT_TIMEOUT_HOOK,
+    )?;
+    let task = inspect.service.name.clone();
+    let expected = inspect.service.task_definition.as_ref();
+    let current = export_task_definition(&task).ok().flatten();
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let matches = matches!(
+        (expected, &current),
+        (Some(expected), Some(current)) if same_task_definition(expected, current, &user)
+    );
+    let highest = expected
+        .map(|definition| definition.run_level.eq_ignore_ascii_case("Highest"))
+        .unwrap_or(false);
+    // Highest 任务由 High Host 注册/重启；Medium 上下文既不重注册，也不去停它
+    // （停掉后 /Run 起不来会直接中断服务）。
+    if highest && !is_process_elevated() {
+        let summary = format!("align task={task} skipped reason=highest-task-needs-elevation");
+        host_log(&paths, &summary);
+        return Ok(summary);
+    }
+    // 先重注册：对 Running 任务覆盖定义是允许的、运行实例不受影响；失败则原样返回、服务不中断。
+    // 注册在停止之前，即使后面被 hook 超时杀掉，任务定义也已是 current，下次登录/打开 APP 能拉起。
+    let registered = if matches {
+        false
+    } else {
+        register_task(&task, &inspect.service.content)?;
+        true
+    };
+    if !paths.config_path.is_file() {
+        schtasks(&["/Change", "/TN", &task, "/DISABLE"]);
+        let summary = format!("align task={task} configured=false registered={registered}");
+        host_log(&paths, &summary);
+        return Ok(summary);
+    }
+    if quit_marker_path().is_file() {
+        let summary =
+            format!("align task={task} registered={registered} started=false reason=quit");
+        host_log(&paths, &summary);
+        return Ok(summary);
+    }
+    stop_task(&task, &paths.data_root);
+    let summary =
+        format!("align task={task} registered={registered} started=false reason=await-app");
+    host_log(&paths, &summary);
+    Ok(summary)
+}
+
+/// Host 启动自愈：包内 daemon 是默认真源，buildId 与稳定目录不同就对齐（升级、降级都覆盖）。
+fn self_heal_daemon_from_package(
+    client: &WinHttpClient,
+    paths: &HostPaths,
+    supervisor: &mut DaemonSupervisor,
+    connection: &HostConnection,
+) {
+    if paths.backup_path.exists() {
+        host_log(paths, "package-refresh skipped reason=pending-backup");
+        return;
+    }
+    if supervisor.is_running() {
+        host_log(paths, "package-refresh skipped reason=daemon-running");
+        return;
+    }
+    let package = package_daemon_path();
+    let package_build = probe_build_id(&package);
+    let installed_build = probe_build_id(&paths.daemon_path);
+    if let Err(error) = &package_build {
+        host_log(
+            paths,
+            &format!("package-refresh probe=package error={error}"),
+        );
+    }
+    if let Err(error) = &installed_build {
+        host_log(
+            paths,
+            &format!("package-refresh probe=installed error={error}"),
+        );
+    }
+    let decision = decide_package_daemon_refresh(
+        package_build.as_ref().ok().map(String::as_str),
+        installed_build.as_ref().ok().map(String::as_str),
+    );
+    host_log(
+        paths,
+        &format!(
+            "package-refresh package={} installed={} decision={}",
+            package_build.as_deref().unwrap_or("unreadable"),
+            installed_build.as_deref().unwrap_or("unreadable"),
+            decision.as_str()
+        ),
+    );
+    if decision != PackageDaemonDecision::Refresh {
+        return;
+    }
+    let Ok(build_id) = package_build else {
+        return;
+    };
+    let staging = paths
+        .bin_dir
+        .join(format!(".beecodeai-upgrade-package-{}", unique_suffix()));
+    if let Err(error) = copy_atomic(&package, &staging) {
+        host_log(paths, &format!("package-refresh stage failed: {error}"));
+        return;
+    }
+    // 成功/失败都不上报 Server（避免 failed 清掉 daemonTargetBuildId）；结果行由 swap 统一写。
+    let _ = swap_daemon_candidate(
+        client,
+        paths,
+        supervisor,
+        connection,
+        &staging,
+        &build_id,
+        PACKAGE_HEALTH,
+        "package",
+        None,
+        false,
+    );
+    let _ = fs::remove_file(&staging);
+}
+
 fn inspect_candidate(
     program: &Path,
     data_root: &Path,
     install_root: &Path,
     host_executable: &Path,
+    timeout: Duration,
 ) -> Result<InspectResult, String> {
-    let output = hidden_command(program.as_os_str())
-        .args(["daemon", "inspect", "--data-root"])
-        .arg(data_root)
-        .arg("--install-root")
-        .arg(install_root)
-        .arg("--host-executable")
-        .arg(host_executable)
-        .arg("--json")
-        .output()
-        .map_err(|error| format!("run {} daemon inspect failed: {error}", program.display()))?;
+    let host_executable_text = host_executable.to_string_lossy().into_owned();
+    let data_root_text = data_root.to_string_lossy().into_owned();
+    let install_root_text = install_root.to_string_lossy().into_owned();
+    let output = run_program(
+        program,
+        &[
+            "daemon",
+            "inspect",
+            "--data-root",
+            &data_root_text,
+            "--install-root",
+            &install_root_text,
+            "--host-executable",
+            &host_executable_text,
+            "--json",
+        ],
+        timeout,
+    )
+    .map_err(|error| format!("run {} daemon inspect failed: {error}", program.display()))?;
     if !output.status.success() {
         return Err(format!(
             "{} daemon inspect exited {}",
@@ -1216,6 +1532,12 @@ fn perform_upgrade(
     result
 }
 
+struct TaskSync<'a> {
+    name: &'a str,
+    content: &'a str,
+    expected: &'a TaskDefinition,
+}
+
 fn perform_upgrade_inner(
     client: &WinHttpClient,
     paths: &HostPaths,
@@ -1233,7 +1555,7 @@ fn perform_upgrade_inner(
                 plan.sha256
             ));
         }
-        let version = run_version(candidate)?;
+        let version = run_version(candidate, VERSION_PROBE_TIMEOUT)?;
         if version != plan.build_id {
             return Err(format!(
                 "candidate --version {version} does not match target {}",
@@ -1247,6 +1569,7 @@ fn perform_upgrade_inner(
             &paths.data_root,
             &paths.bin_dir,
             &host_executable,
+            INSPECT_TIMEOUT,
         )?;
         if inspect.build_id != plan.build_id {
             return Err(format!(
@@ -1260,52 +1583,93 @@ fn perform_upgrade_inner(
         Ok(inspect) => inspect,
         Err(message) => return report_failure(client, connection, paths, message),
     };
+    let task = inspect
+        .service
+        .task_definition
+        .as_ref()
+        .map(|expected| TaskSync {
+            name: inspect.service.name.as_str(),
+            content: inspect.service.content.as_str(),
+            expected,
+        });
+    swap_daemon_candidate(
+        client,
+        paths,
+        supervisor,
+        connection,
+        candidate,
+        &plan.build_id,
+        UPGRADE_HEALTH,
+        "hostSync",
+        task,
+        true,
+    )
+}
+
+/// 替换稳定目录 daemon 的共用事务（Server 升级与包内自愈共用）：
+/// 停 daemon → .bak → 按需备份/重注册任务 → 原子替换 → 起 daemon → 健康门 →
+/// 成功删 .bak（report 时上报 ok）/ 失败回滚（report 时上报 failed）。
+fn swap_daemon_candidate(
+    client: &WinHttpClient,
+    paths: &HostPaths,
+    supervisor: &mut DaemonSupervisor,
+    connection: &HostConnection,
+    candidate: &Path,
+    build_id: &str,
+    window: HealthWindow,
+    origin: &str,
+    task: Option<TaskSync<'_>>,
+    report: bool,
+) -> Result<(), String> {
     if let Err(error) = supervisor.stop() {
-        return report_failure(
+        return abort_install(
             client,
             connection,
             paths,
+            origin,
+            build_id,
             format!("stop daemon failed: {error}"),
+            report,
         );
     }
     if let Err(error) = copy_atomic(&paths.daemon_path, &paths.backup_path) {
-        return report_failure(
+        return abort_install(
             client,
             connection,
             paths,
+            origin,
+            build_id,
             format!("create .bak failed: {error}"),
+            report,
         );
     }
-    let task_name = inspect.service.name.clone();
-    // 覆盖生成器全部字段比较；任务缺失/导出失败/字段不可读一律保守重注册。
-    let current_user = std::env::var("USERNAME").unwrap_or_default();
-    let changed = match inspect.service.task_definition.as_ref() {
-        Some(expected) => match export_task_definition(&task_name).ok().flatten() {
-            Some(current) => !same_task_definition(expected, &current, &current_user),
+    let mut task_name: Option<String> = None;
+    if let Some(sync) = task {
+        task_name = Some(sync.name.to_owned());
+        // 覆盖生成器全部字段比较；任务缺失/导出失败/字段不可读一律保守重注册。
+        let current_user = std::env::var("USERNAME").unwrap_or_default();
+        let changed = match export_task_definition(sync.name).ok().flatten() {
+            Some(current) => !same_task_definition(sync.expected, &current, &current_user),
             None => true,
-        },
-        None => false,
-    };
-    if changed {
-        // 旧定义备份 best-effort，仅用于失败回滚；失败不阻止重注册。
-        if let Err(error) = export_task_xml(&task_name, &paths.task_xml_backup) {
-            eprintln!("host: task xml backup failed: {error}");
-        }
-    }
-    let outcome: Result<(), String> = (|| {
+        };
         if changed {
+            // 旧定义备份 best-effort，仅用于失败回滚；失败不阻止重注册。
+            if let Err(error) = export_task_xml(sync.name, &paths.task_xml_backup) {
+                eprintln!("host: task xml backup failed: {error}");
+            }
             // Task 定义同步只决定 desktop host 的启动方式，与本次 daemon 二进制升级无关。
             // host 可能在 Task 自身的非提权上下文运行，schtasks /Create 会被系统拒绝；
-            // 因此这里 best-effort：失败只告警，不阻断 daemon 替换与健康门禁，
-            // 由下次安装（持有足够权限的上下文）重新同步 Task 定义。
-            if let Err(error) = register_task(&task_name, &inspect.service.content) {
+            // 因此这里 best-effort：失败只告警，不阻断 daemon 替换与健康门禁。
+            if let Err(error) = register_task(sync.name, sync.content) {
                 eprintln!("host: task re-registration failed, continuing daemon upgrade: {error}");
             }
         }
+    }
+    let outcome: Result<(), String> = (|| {
         replace_file_with_retry(candidate, &paths.daemon_path)?;
         supervisor.spawn()?;
-        if !monitor_health(client, &paths.data_root, Some(&plan.build_id)) {
-            return Err(format!("health gate failed for buildId {}", plan.build_id));
+        if !monitor_health(client, &paths.data_root, Some(build_id), window) {
+            return Err(format!("health gate failed for buildId {build_id}"));
         }
         Ok(())
     })();
@@ -1313,20 +1677,69 @@ fn perform_upgrade_inner(
         Ok(()) => {
             let _ = fs::remove_file(&paths.backup_path);
             let _ = fs::remove_file(&paths.task_xml_backup);
-            report_sync(
-                client,
-                connection,
-                Some(plan.build_id.clone()),
-                SyncStatus::Ok,
-                None,
+            host_log(
+                paths,
+                &format!("install result=ok origin={origin} build={build_id}"),
             );
+            if report {
+                report_sync(
+                    client,
+                    connection,
+                    Some(build_id.to_owned()),
+                    SyncStatus::Ok,
+                    None,
+                );
+            }
             Ok(())
         }
         Err(message) => {
-            rollback(client, paths, supervisor, connection, &task_name, &message);
+            host_log(
+                paths,
+                &format!(
+                    "install result=rollback origin={origin} build={build_id} error={message}"
+                ),
+            );
+            rollback(
+                client,
+                paths,
+                supervisor,
+                connection,
+                task_name.as_deref(),
+                &message,
+                report,
+            );
             Err(message)
         }
     }
+}
+
+/// 替换前的失败（未动二进制）：记一行结果；report 时按 failed 上报。
+fn abort_install(
+    client: &WinHttpClient,
+    connection: &HostConnection,
+    paths: &HostPaths,
+    origin: &str,
+    build_id: &str,
+    message: String,
+    report: bool,
+) -> Result<(), String> {
+    host_log(
+        paths,
+        &format!("install result=rollback origin={origin} build={build_id} error={message}"),
+    );
+    if report {
+        let installed = probe_healthy_build_id(client, &paths.data_root)
+            .ok()
+            .flatten();
+        report_sync(
+            client,
+            connection,
+            installed,
+            SyncStatus::Failed,
+            Some(message.clone()),
+        );
+    }
+    Err(message)
 }
 
 fn rollback(
@@ -1334,27 +1747,34 @@ fn rollback(
     paths: &HostPaths,
     supervisor: &mut DaemonSupervisor,
     connection: &HostConnection,
-    task_name: &str,
+    task_name: Option<&str>,
     message: &str,
+    report: bool,
 ) {
     let _ = supervisor.stop();
-    let _ = copy_atomic(&paths.backup_path, &paths.daemon_path);
-    if paths.task_xml_backup.exists() {
-        let _ = restore_task_xml(task_name, &paths.task_xml_backup);
+    // 还原失败时保留 .bak（含任务 XML 备份），交给下一次启动的 recover() 继续处理。
+    if copy_atomic(&paths.backup_path, &paths.daemon_path).is_ok() {
+        if let Some(name) = task_name {
+            if paths.task_xml_backup.exists() {
+                let _ = restore_task_xml(name, &paths.task_xml_backup);
+            }
+        }
+        let _ = fs::remove_file(&paths.backup_path);
+        let _ = fs::remove_file(&paths.task_xml_backup);
     }
     let _ = supervisor.spawn();
-    let _ = fs::remove_file(&paths.backup_path);
-    let _ = fs::remove_file(&paths.task_xml_backup);
-    let installed = probe_healthy_build_id(client, &paths.data_root)
-        .ok()
-        .flatten();
-    report_sync(
-        client,
-        connection,
-        installed,
-        SyncStatus::Failed,
-        Some(message.to_owned()),
-    );
+    if report {
+        let installed = probe_healthy_build_id(client, &paths.data_root)
+            .ok()
+            .flatten();
+        report_sync(
+            client,
+            connection,
+            installed,
+            SyncStatus::Failed,
+            Some(message.to_owned()),
+        );
+    }
 }
 
 /// 启动自愈：存在未提交 .bak 时，先健康检查当前二进制；健康则提交，否则回滚。
@@ -1368,7 +1788,8 @@ fn recover(
     if !paths.backup_path.exists() {
         return;
     }
-    let healthy = supervisor.spawn().is_ok() && monitor_health(client, &paths.data_root, None);
+    let healthy = supervisor.spawn().is_ok()
+        && monitor_health(client, &paths.data_root, None, UPGRADE_HEALTH);
     match decide_recovery(true, healthy) {
         beecodeai_host_protocol::RecoveryDecision::CommitStaleBackup => {
             let _ = fs::remove_file(&paths.backup_path);
@@ -1383,6 +1804,7 @@ fn recover(
                 &paths.data_root,
                 &paths.bin_dir,
                 &host_executable,
+                INSPECT_TIMEOUT,
             )
             .ok()
             .map(|inspect| inspect.service.name);
@@ -1420,10 +1842,20 @@ fn sync_cycle(
     connection: &HostConnection,
 ) -> Result<(), String> {
     let installed = probe_healthy_build_id(client, &paths.data_root)?;
-    let outcome = post_host_sync(client, connection, installed, SyncStatus::Ok, None)?;
+    let outcome = post_host_sync(client, connection, installed.clone(), SyncStatus::Ok, None)?;
     match outcome {
         SyncOutcome::None => Ok(()),
-        SyncOutcome::Install(plan) => perform_upgrade(client, paths, supervisor, connection, plan),
+        SyncOutcome::Install(plan) => {
+            host_log(
+                paths,
+                &format!(
+                    "host-sync action=install target={} installed={}",
+                    plan.build_id,
+                    installed.as_deref().unwrap_or("unknown")
+                ),
+            );
+            perform_upgrade(client, paths, supervisor, connection, plan)
+        }
     }
 }
 
@@ -1467,13 +1899,15 @@ fn run_daemon_host() -> Result<(), String> {
     let connection = match load_connection(&paths) {
         Ok(connection) => connection,
         Err(error) => {
-            eprintln!("BeeCodeAI host: connection config unavailable: {error}");
+            host_log(&paths, &format!("connection config unavailable: {error}"));
             return Ok(());
         }
     };
     recover(&client, &paths, &mut supervisor, &connection);
+    // 本地先处理完：包内 daemon 对齐（含降级），再修任务定义、再上报与处理 Server 下发。
+    self_heal_daemon_from_package(&client, &paths, &mut supervisor, &connection);
     if let Err(error) = repair_task_definition(&paths) {
-        eprintln!("BeeCodeAI host: task definition repair failed: {error}");
+        host_log(&paths, &format!("task definition repair failed: {error}"));
     }
     // 电源请求必须与 run_daemon_host 主循环同线程：只在这里 set/clear，GUI 不跨线程调 API。
     let mut power = PowerRequest::default();
@@ -1527,8 +1961,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::{
         groups_include_administrators, power_flags, same_build_commit, ES_CONTINUOUS,
-        ES_SYSTEM_REQUIRED,
+        ES_SYSTEM_REQUIRED, HOOK_STOP_WAIT, INSPECT_TIMEOUT_HOOK,
     };
+    use std::time::Duration;
+
+    /// Velopack update hook 15s 硬限：留 ≥2s 余量给进程启动、schtasks 与日志。
+    #[test]
+    fn host_task_align_budget_fits_velopack_window() {
+        // Velopack update hook 硬限 15s：inspect + register_task ~0.5s + /End ~0.1s（按 0.7s 计）
+        // + 等旧 daemon ≤2s ≈ 6.7s；不 /Run，留 ≥8s 余量。
+        let task_io = Duration::from_millis(700);
+        let worst = INSPECT_TIMEOUT_HOOK + task_io + HOOK_STOP_WAIT;
+        assert!(
+            worst < Duration::from_secs(10),
+            "align hook worst case {worst:?}"
+        );
+    }
 
     #[test]
     fn power_flags_hold_system_but_not_display() {
