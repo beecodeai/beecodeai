@@ -8,6 +8,7 @@ import {
   normalizeGiteaBaseUrl,
   readGiteaConfig,
   readGiteaDeviceConnectionConfig,
+  readGiteaOrgConfig,
   validateGiteaBaseUrl,
 } from './gitea-config.js'
 import { GiteaProbeError, testGiteaConnection } from './gitea-connection.js'
@@ -21,6 +22,7 @@ import {
   giteaDeviceTokenName,
   listGiteaTokens,
 } from './gitea-device.js'
+import { ensureGiteaOrg, GiteaOrgError, probeGiteaOrg } from './gitea-org.js'
 import {
   assertComputerControl,
   assertHumanOrPrivileged,
@@ -267,6 +269,33 @@ const testConnection: RpcHandler = async (ctx) => {
   }
 }
 
+/**
+ * 组织检查：只读。失败不抛业务错误，返回状态让页面渲染「未配置 / 无法连接 / 令牌无效」。
+ * 超管鉴权由 route-audience 的 superadmin 档完成。
+ */
+const orgStatus: RpcHandler = async (ctx) => {
+  const config = await readGiteaOrgConfig(ctx.deps.db.orm, ctx.deps.secretBox)
+  return probeGiteaOrg(config)
+}
+
+/** 组织初始化：动作接口，失败抛稳定错误码；成功返回与 orgStatus 同形的状态 + created。 */
+const ensureOrg: RpcHandler = async (ctx) => {
+  const config = await readGiteaOrgConfig(ctx.deps.db.orm, ctx.deps.secretBox)
+  try {
+    const result = await ensureGiteaOrg(config)
+    // RPC 合同：与 orgStatus 同形 + created（不嵌套 snapshot）。
+    return { ...result.snapshot, created: result.created }
+  } catch (error) {
+    if (error instanceof GiteaOrgError) {
+      // 诊断详情只进日志，不进 RPC message（界面主文案不说 HTTP / required scope）。
+      if (error.detail)
+        console.warn('[gitea] 组织初始化失败', { code: error.code, detail: error.detail })
+      throw new RpcError(error.code, error.message)
+    }
+    throw error
+  }
+}
+
 const giteaConfigure: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
   const computer = await giteaTarget(ctx, p.computerId)
@@ -474,6 +503,8 @@ const giteaClear: RpcHandler = async (ctx, raw) => {
 export function registerGiteaRoutes(register: Register): void {
   for (const [method, handler] of Object.entries({
     'gitea/testConnection': testConnection,
+    'gitea/orgStatus': orgStatus,
+    'gitea/ensureOrg': ensureOrg,
     'computer/giteaConfigure': giteaConfigure,
     'computer/giteaStatus': giteaStatus,
     'computer/giteaClear': giteaClear,

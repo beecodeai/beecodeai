@@ -81,6 +81,7 @@ beecodeai-enterprise-<buildId>/
 | 外部 Meilisearch | 只装 Server：`components/server/server.env` 写 `MEILISEARCH_URL/API_KEY/INDEX`，不装 meili |
 | 外部 Gitea DB | `components/gitea/gitea.env` 写 `GITEA_DB_HOST` 等；`deploy.env` 先预写 `GITEA_DB_PASSWORD` |
 | 外部依赖的额外网络 | `components/server/server.env` 的 `SERVER_EXTRA_NETWORK`、`components/gitea/gitea.env` 的 `GITEA_DB_NETWORK` |
+| 内置 Git 归属组织 | `components/server/server.env` 写 `BEECODEAI_SERVER_GITEA_ORG=<组织名>`，重跑 `components/server/install.sh`；未配置时不能创建内置代码库 |
 | 自定义镜像 | 对应组件 `<c>.env` 的 `*_IMAGE` |
 
 - `DEPLOYMENT` 只来自包根 `deploy.env`；首次运行写 `data/deployment`。改值后再次运行会报错，必须改回或彻底清理 `data/` 和旧卷。

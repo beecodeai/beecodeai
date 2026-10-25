@@ -58,6 +58,8 @@ const searchStub = {
 } as unknown as SearchSystem
 
 const SUPERADMIN_METHODS = [
+  'gitea/ensureOrg',
+  'gitea/orgStatus',
   'serverConfig/list',
   'serverConfig/update',
   'gitea/testConnection',
@@ -70,7 +72,7 @@ const SUPERADMIN_METHODS = [
   'server/backup/status',
 ]
 
-it('classifies exactly the ten superadmin methods and leaves the rest open', () => {
+it('classifies exactly the twelve superadmin methods and leaves the rest open', () => {
   expect([...SUPERADMIN].sort()).toEqual([...SUPERADMIN_METHODS].sort())
   const entries = new Map(serverAudienceEntries())
   for (const method of SUPERADMIN_METHODS) expect(entries.get(method)).toBe('superadmin')
@@ -174,6 +176,8 @@ describe.sequential('superadmin / member authorization', () => {
       ['user/createPasswordReset', { userId: thirdId }],
       ['user/setSuperAdmin', { id: memberId, isSuperAdmin: true }],
       ['serverConfig/list', {}],
+      ['gitea/orgStatus', {}],
+      ['gitea/ensureOrg', {}],
       [
         'serverConfig/update',
         { entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_member_attempt' }] },

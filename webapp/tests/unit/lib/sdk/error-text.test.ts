@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { errorText, SdkError } from '@/lib/sdk'
+import { errorSummary, errorText, SdkError } from '@/lib/sdk'
 
 /**
  * errorText 是 AUTH-05 用户可见错误文案的唯一定位机制（提案 §3.1）：
@@ -84,5 +84,22 @@ describe('errorText', () => {
     expect(errorSpy).toHaveBeenCalledWith(null, '[errorText]', '')
     errorText(undefined)
     expect(errorSpy).toHaveBeenCalledWith(undefined, '[errorText]', '')
+  })
+})
+describe('errorSummary', () => {
+  it('只取可读正文，不附错误码', () => {
+    expect(errorSummary(new SdkError('服务令牌无效', 401, 'gitea_service_token_invalid'))).toBe(
+      '服务令牌无效',
+    )
+  })
+
+  it('普通 Error 与 { message } 对象都能取到正文', () => {
+    expect(errorSummary(new Error('网络错误'))).toBe('网络错误')
+    expect(errorSummary({ message: '只有消息' })).toBe('只有消息')
+  })
+
+  it('没有可读正文时用兜底文案', () => {
+    expect(errorSummary({ code: 'Timeout' }, '请求超时')).toBe('请求超时')
+    expect(errorSummary(null, '请求超时')).toBe('请求超时')
   })
 })

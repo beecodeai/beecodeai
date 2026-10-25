@@ -1,6 +1,7 @@
 import { create } from 'zustand'
+import type { GiteaOrgStatus } from '@/lib/schemas/gitea-api'
 import type { ServerConfigListResponse, ServerConfigUpdateEntry } from '@/lib/schemas/search-api'
-import { errorText } from '@/lib/sdk'
+import { errorSummary, errorText, formatErrorDetail } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 
 interface GitConfigState {
@@ -16,9 +17,22 @@ interface GitConfigState {
   testError: string | null
   /** 连接测试成功时 Gitea 返回的版本；测试前/失败/保存后为 null。 */
   testVersion: string | null
+  /** 内置仓库：组织检查结果；检查请求本身失败时为 null 并置 orgError。 */
+  org: GiteaOrgStatus | null
+  orgLoading: boolean
+  /** 检查请求失败（网络 / 服务端 500），不是组织状态本身。 */
+  orgError: string | null
+  orgErrorDetail: string | null
+  orgEnsuring: boolean
+  /** 初始化失败的可读原因；保存成功 / 重新检查时清空。 */
+  orgEnsureError: string | null
+  orgEnsureDetail: string | null
   loadConfig: () => Promise<void>
   saveConfig: (entries: ServerConfigUpdateEntry[]) => Promise<boolean>
   testConnection: () => Promise<void>
+  loadOrgStatus: () => Promise<void>
+  /** 返回 created；失败返回 null（错误已写进 orgEnsureError）。 */
+  ensureOrg: () => Promise<boolean | null>
   reset: () => void
 }
 
@@ -32,8 +46,22 @@ const initialState = {
   testing: false,
   testError: null as string | null,
   testVersion: null as string | null,
+  org: null as GiteaOrgStatus | null,
+  orgLoading: false,
+  orgError: null as string | null,
+  orgErrorDetail: null as string | null,
+  orgEnsuring: false,
+  orgEnsureError: null as string | null,
+  orgEnsureDetail: null as string | null,
 }
 
+/**
+ * 内置仓库卡的状态与动作。
+ *
+ * 与连接测试的关键差别：组织检查的失败是"状态"而不是错误页，服务端不抛业务错误；
+ * 这里只兜住传输 / 服务端异常。orgEnsureError 是动作失败，保存或重新检查时必须清掉，
+ * 否则旧失败块会和新状态并存。
+ */
 export const useGitConfigStore = create<GitConfigState>()((set) => {
   let configRequestId = 0
 
@@ -49,6 +77,28 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
     } catch (error) {
       if (requestId !== configRequestId) return
       set({ configLoading: false, configError: errorText(error) })
+    }
+  }
+
+  async function loadOrgStatus(): Promise<void> {
+    set({
+      orgLoading: true,
+      orgError: null,
+      orgErrorDetail: null,
+      orgEnsureError: null,
+      orgEnsureDetail: null,
+    })
+    try {
+      const client = getClient()
+      if (!client) throw new Error('未连接服务器')
+      const org = await client.gitea.orgStatus()
+      set({ org, orgLoading: false })
+    } catch (error) {
+      set({
+        orgLoading: false,
+        orgError: errorSummary(error, '读取组织状态失败，请检查网络后重试'),
+        orgErrorDetail: formatErrorDetail(error),
+      })
     }
   }
 
@@ -73,6 +123,8 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
           saveNotice: clearedNothing ? '部分项本来就没有自定义值，无需清除。' : null,
           testError: null,
           testVersion: null,
+          orgEnsureError: null,
+          orgEnsureDetail: null,
         })
         return true
       } catch (error) {
@@ -89,6 +141,25 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
         set({ testing: false, testVersion: result.version, testError: null })
       } catch (error) {
         set({ testing: false, testError: errorText(error), testVersion: null })
+      }
+    },
+    loadOrgStatus,
+    ensureOrg: async () => {
+      set({ orgEnsuring: true, orgEnsureError: null, orgEnsureDetail: null })
+      try {
+        const client = getClient()
+        if (!client) throw new Error('未连接服务器')
+        const result = await client.gitea.ensureOrg()
+        const { created, ...org } = result
+        set({ org, orgEnsuring: false })
+        return created
+      } catch (error) {
+        set({
+          orgEnsuring: false,
+          orgEnsureError: errorSummary(error, '组织初始化失败，请稍后重试'),
+          orgEnsureDetail: formatErrorDetail(error),
+        })
+        return null
       }
     },
     reset: () => {
