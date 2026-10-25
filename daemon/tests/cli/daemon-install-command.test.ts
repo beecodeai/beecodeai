@@ -1,15 +1,26 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { decode } from '@toon-format/toon'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
 
 const mocks = vi.hoisted(() => ({
   install: vi.fn(async () => ({ service: 'BeeCodeAI Daemon v6', active: true })),
+  start: vi.fn(async () => ({ service: 'BeeCodeAI Daemon v6', active: true })),
+  stop: vi.fn(async () => ({ service: 'BeeCodeAI Daemon v6', active: false })),
+  restart: vi.fn(async () => ({ service: 'BeeCodeAI Daemon v6', active: true })),
+  uninstall: vi.fn(async () => ({ service: 'BeeCodeAI Daemon v6', active: false })),
 }))
 
 vi.mock('../../src/cli/daemon-service-windows', () => ({
-  createWindowsDaemonService: () => ({ install: mocks.install }),
+  createWindowsDaemonService: () => ({
+    install: mocks.install,
+    start: mocks.start,
+    stop: mocks.stop,
+    restart: mocks.restart,
+    uninstall: mocks.uninstall,
+  }),
 }))
 
 const temporaryDirectories: string[] = []
@@ -311,5 +322,57 @@ describe('daemon install command', () => {
       waitForHealth: false,
       enable: false,
     })
+  })
+
+  it('默认输出 TOON，--json 输出同一个对象的 JSON', async () => {
+    const plainRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    const jsonRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(plainRoot, jsonRoot)
+
+    const plain = await runCli({
+      argv: ['daemon', 'install', '--deployment', 'v6'],
+      env: { BEECODEAI_DIR: plainRoot },
+      platform: 'win32',
+    })
+    const json = await runCli({
+      argv: ['--json', 'daemon', 'install', '--deployment', 'v6'],
+      env: { BEECODEAI_DIR: jsonRoot },
+      platform: 'win32',
+    })
+
+    expect(plain.exitCode).toBe(0)
+    expect(json.exitCode).toBe(0)
+    const expected = { service: 'BeeCodeAI Daemon v6', active: true }
+    expect(plain.stdout.trim().startsWith('{')).toBe(false)
+    expect(decode(plain.stdout.trim())).toEqual(expected)
+    expect(JSON.parse(json.stdout)).toEqual(expected)
+  })
+
+  it('动作命令默认输出 TOON，--json 输出同一个对象的 JSON', async () => {
+    const commands = [
+      ['start', { service: 'BeeCodeAI Daemon v6', active: true }],
+      ['stop', { service: 'BeeCodeAI Daemon v6', active: false }],
+      ['restart', { service: 'BeeCodeAI Daemon v6', active: true }],
+      ['uninstall', { service: 'BeeCodeAI Daemon v6', active: false }],
+    ] as const
+
+    for (const [command, expected] of commands) {
+      const plain = await runCli({
+        argv: ['daemon', command],
+        env: { BEECODEAI_ENV: 'v6' },
+        platform: 'win32',
+      })
+      const json = await runCli({
+        argv: ['--json', 'daemon', command],
+        env: { BEECODEAI_ENV: 'v6' },
+        platform: 'win32',
+      })
+
+      expect(plain.exitCode).toBe(0)
+      expect(json.exitCode).toBe(0)
+      expect(plain.stdout.trim().startsWith('{')).toBe(false)
+      expect(decode(plain.stdout.trim())).toEqual(expected)
+      expect(JSON.parse(json.stdout)).toEqual(expected)
+    }
   })
 })

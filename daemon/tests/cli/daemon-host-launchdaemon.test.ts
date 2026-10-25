@@ -1,3 +1,4 @@
+import { decode } from '@toon-format/toon'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
 
@@ -35,6 +36,7 @@ vi.mock('../../src/services/self-invocation', () => ({
 
 const daemonMock = vi.hoisted(() => ({
   start: vi.fn(async () => ({ service: 'com.beecodeai.daemon.v6', active: true })),
+  stop: vi.fn(async () => ({ service: 'com.beecodeai.daemon.v6', active: false })),
   restart: vi.fn(async () => ({ service: 'com.beecodeai.daemon.v6', active: true })),
   uninstall: vi.fn(async () => ({ service: 'com.beecodeai.daemon.v6', active: false })),
 }))
@@ -53,6 +55,7 @@ vi.mock('../../src/cli/daemon-service-macos', async (importOriginal) => {
     }),
     MacOSDaemonService: class {
       start = daemonMock.start
+      stop = daemonMock.stop
       restart = daemonMock.restart
       uninstall = daemonMock.uninstall
     },
@@ -93,6 +96,7 @@ beforeEach(() => {
   hostMock.ensureActive.mockResolvedValue(true)
   hostMock.uninstall.mockClear()
   daemonMock.start.mockClear()
+  daemonMock.stop.mockClear()
   daemonMock.restart.mockClear()
   daemonMock.uninstall.mockClear()
 })
@@ -108,7 +112,10 @@ describe('macOS daemon host lifecycle (CLI)', () => {
     expect(result.exitCode).toBe(0)
     expect(result.stderr).toContain('host LaunchDaemon 启动失败')
     expect(result.stderr).toContain('Bootstrap failed: 5')
-    expect(result.stdout).toContain('服务已启动')
+    expect(decode(result.stdout.trim())).toEqual({
+      service: 'com.beecodeai.daemon.v6',
+      active: true,
+    })
     expect(daemonMock.start).toHaveBeenCalledOnce()
   })
 
@@ -122,6 +129,10 @@ describe('macOS daemon host lifecycle (CLI)', () => {
     expect(hostMock.uninstall).toHaveBeenCalledOnce()
     // owner 缺失时从 plist UserName 兜底 → 仍执行 daemon 定义卸载。
     expect(daemonMock.uninstall).toHaveBeenCalledOnce()
+    expect(decode(result.stdout.trim())).toEqual({
+      service: 'com.beecodeai.daemon.v6',
+      active: false,
+    })
   })
 
   it('daemon uninstall skips daemon teardown when owner marker and daemon plist are both missing', async () => {
@@ -133,5 +144,33 @@ describe('macOS daemon host lifecycle (CLI)', () => {
     expect(result.exitCode).toBe(0)
     expect(hostMock.uninstall).toHaveBeenCalledOnce()
     expect(daemonMock.uninstall).not.toHaveBeenCalled()
+    expect(decode(result.stdout.trim())).toEqual({
+      service: 'com.beecodeai.daemon.v6',
+      active: false,
+    })
+  })
+
+  it('daemon stop 默认输出 TOON，--json 输出同一个对象的 JSON', async () => {
+    const plain = await runDarwin(['daemon', 'stop'])
+    const json = await runDarwin(['--json', 'daemon', 'stop'])
+
+    expect(plain.exitCode).toBe(0)
+    expect(json.exitCode).toBe(0)
+    const expected = { service: 'com.beecodeai.daemon.v6', active: false }
+    expect(plain.stdout.trim().startsWith('{')).toBe(false)
+    expect(decode(plain.stdout.trim())).toEqual(expected)
+    expect(JSON.parse(json.stdout)).toEqual(expected)
+  })
+
+  it('daemon restart 默认输出 TOON，--json 输出同一个对象的 JSON', async () => {
+    const plain = await runDarwin(['daemon', 'restart'])
+    const json = await runDarwin(['--json', 'daemon', 'restart'])
+
+    expect(plain.exitCode).toBe(0)
+    expect(json.exitCode).toBe(0)
+    const expected = { service: 'com.beecodeai.daemon.v6', active: true }
+    expect(plain.stdout.trim().startsWith('{')).toBe(false)
+    expect(decode(plain.stdout.trim())).toEqual(expected)
+    expect(JSON.parse(json.stdout)).toEqual(expected)
   })
 })
