@@ -313,15 +313,20 @@ describe('gitea/ensureOrg', () => {
   })
 
   it('maps POST 403 to gitea_org_no_permission', async () => {
-    const gitea = await startFakeGitea((request) =>
-      request.path === '/api/v1/user' ? { body: userBody() } : { status: 403 },
-    )
+    const gitea = await startFakeGitea((request) => {
+      if (request.path === '/api/v1/user') return { body: userBody() }
+      if (request.method === 'POST') return { status: 403 }
+      return { status: 404 }
+    })
     setConfigEnv({ url: gitea.url })
 
     const { response, body } = await rpc('gitea/ensureOrg')
 
     expect(response.status).toBe(403)
     expect(body.code).toBe('gitea_org_no_permission')
+    const posts = gitea.requests.filter((request) => request.method === 'POST')
+    expect(posts).toHaveLength(1)
+    expect(posts[0]?.path).toBe('/api/v1/orgs')
   })
 
   it('maps 422 with a confirmed 404 to gitea_org_name_taken', async () => {

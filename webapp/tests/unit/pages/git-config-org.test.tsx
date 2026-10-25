@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GiteaOrgReason, GiteaOrgState, GiteaOrgStatus } from '@/lib/schemas/gitea-api'
@@ -219,6 +219,41 @@ describe('org card states', () => {
     ensureOrg.mockResolvedValueOnce({ ...org(), created: true })
     fireEvent.click(screen.getByRole('button', { name: '初始化' }))
     await waitFor(() => expect(screen.queryByText(failure)).not.toBeInTheDocument())
+    await waitForStatusLabel('正常 · 管理员令牌')
+  })
+
+  it('shows 检查失败 with a fixed hint when the first check fails and retries', async () => {
+    orgStatus.mockRejectedValueOnce(new Error('fetch failed'))
+    renderPage()
+
+    await waitForStatusLabel('检查失败')
+    const hint = screen.getByText('读取组织状态失败，请检查网络后重试。')
+    expect(hint.textContent).not.toContain('fetch failed')
+    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitForStatusLabel('正常 · 管理员令牌')
+  })
+
+  it('turns 初始化 into 重试 when a later check fails, then recovers', async () => {
+    orgStatus.mockResolvedValue(
+      org({ state: 'org-missing', reason: null, code: null, detail: null }),
+    )
+    renderPage()
+
+    await waitForStatusLabel('组织不存在')
+    expect(screen.getByRole('button', { name: '初始化' })).toBeInTheDocument()
+
+    orgStatus.mockRejectedValueOnce(new Error('fetch failed'))
+    await act(() => useGitConfigStore.getState().loadOrgStatus())
+
+    await waitForStatusLabel('检查失败')
+    expect(screen.getByText('读取组织状态失败，请检查网络后重试。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '初始化' })).not.toBeInTheDocument()
+
+    orgStatus.mockResolvedValueOnce(org())
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
     await waitForStatusLabel('正常 · 管理员令牌')
   })
 

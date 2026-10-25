@@ -64,6 +64,7 @@ const initialState = {
  */
 export const useGitConfigStore = create<GitConfigState>()((set) => {
   let configRequestId = 0
+  let orgRequestId = 0
 
   async function loadConfig(): Promise<void> {
     const requestId = ++configRequestId
@@ -81,8 +82,10 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
   }
 
   async function loadOrgStatus(): Promise<void> {
+    const requestId = ++orgRequestId
     set({
       orgLoading: true,
+      orgEnsuring: false,
       orgError: null,
       orgErrorDetail: null,
       orgEnsureError: null,
@@ -92,11 +95,15 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
       const client = getClient()
       if (!client) throw new Error('未连接服务器')
       const org = await client.gitea.orgStatus()
+      if (requestId !== orgRequestId) return
       set({ org, orgLoading: false })
     } catch (error) {
+      if (requestId !== orgRequestId) return
+      // 主文案是固定句；原始 message / 堆栈只进「查看详情」，避免 "fetch failed" 直出。
+      console.error(error, '[git-config] orgStatus')
       set({
         orgLoading: false,
-        orgError: errorSummary(error, '读取组织状态失败，请检查网络后重试'),
+        orgError: '读取组织状态失败，请检查网络后重试。',
         orgErrorDetail: formatErrorDetail(error),
       })
     }
@@ -145,15 +152,25 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
     },
     loadOrgStatus,
     ensureOrg: async () => {
-      set({ orgEnsuring: true, orgEnsureError: null, orgEnsureDetail: null })
+      const requestId = ++orgRequestId
+      set({
+        orgEnsuring: true,
+        orgLoading: false,
+        orgError: null,
+        orgErrorDetail: null,
+        orgEnsureError: null,
+        orgEnsureDetail: null,
+      })
       try {
         const client = getClient()
         if (!client) throw new Error('未连接服务器')
         const result = await client.gitea.ensureOrg()
+        if (requestId !== orgRequestId) return null
         const { created, ...org } = result
         set({ org, orgEnsuring: false })
         return created
       } catch (error) {
+        if (requestId !== orgRequestId) return null
         set({
           orgEnsuring: false,
           orgEnsureError: errorSummary(error, '组织初始化失败，请稍后重试'),
@@ -164,6 +181,7 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
     },
     reset: () => {
       configRequestId += 1
+      orgRequestId += 1
       set(initialState)
     },
   }

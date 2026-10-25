@@ -111,8 +111,11 @@ export function GitConfigOrgCard({ dirty }: { dirty: boolean }) {
 
   let buttonLabel: string | null = null
   let primary = false
-  if (org === null) {
-    buttonLabel = error ? '重试' : '检查'
+  if (error) {
+    // 检查请求本身失败：与旧 state 无关，一律给重试入口（not-configured / config-invalid 也不例外）。
+    buttonLabel = '重试'
+  } else if (org === null) {
+    buttonLabel = '检查'
   } else if (state === 'org-missing') {
     buttonLabel = ensuring ? '正在初始化' : '初始化'
     primary = true
@@ -124,6 +127,10 @@ export function GitConfigOrgCard({ dirty }: { dirty: boolean }) {
   const showFooter = buttonLabel !== null || ensureError !== null || dirty
 
   function handleAction(): void {
+    if (error) {
+      void loadOrgStatus()
+      return
+    }
     if (org?.state === 'org-missing') {
       void (async () => {
         const created = await ensureOrg()
