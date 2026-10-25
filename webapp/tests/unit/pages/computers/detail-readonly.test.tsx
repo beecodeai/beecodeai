@@ -173,5 +173,7 @@ describe('电脑详情页安装区与只读账号', () => {
 
     expect(await screen.findByText('在电脑上安装')).toBeInTheDocument()
     await waitFor(() => expect(api.installConfig).toHaveBeenCalledWith({ id: 1 }))
+    // 普通账号仍能渲染安装命令（本次只加只读门禁，不改安装面板）
+    expect(await screen.findByText('posix-command')).toBeInTheDocument()
   })
 })
