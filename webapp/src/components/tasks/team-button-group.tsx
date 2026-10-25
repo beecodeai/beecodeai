@@ -1,10 +1,14 @@
 /**
  * TeamButtonGroup — 建任务选团队
  *
- * 与代码库胶囊同一交互：默认 4 个，其余「展开全部 N」就地展开/收起，不弹层。
+ * 一套平铺胶囊：当前选中团队固定第一，其余按未关闭任务数降序 → 名称补满前 4 个；
+ * 多于 4 个时末尾「更多…」打开 TeamPicker。没有「展开全部 / 收起」中间态。
  */
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { TeamPicker } from '@/components/team-picker.js'
+import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts.js'
+import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import { cn } from '@/lib/utils'
 import type { TeamConfig } from '@/services/team-store.js'
 
@@ -17,7 +21,13 @@ interface TeamButtonGroupProps {
 }
 
 export function TeamButtonGroup({ teams, selectedId, onSelect }: TeamButtonGroupProps) {
-  const [expanded, setExpanded] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const counts = useTeamOpenTaskCounts()
+  const orderedTeams = useMemo(() => {
+    const sorted = sortTeamsByOpenTaskCount(teams, counts)
+    const selected = selectedId == null ? undefined : teams.find((team) => team.id === selectedId)
+    return selected ? [selected, ...sorted.filter((team) => team.id !== selected.id)] : sorted
+  }, [teams, selectedId, counts])
 
   if (teams.length === 0) {
     return (
@@ -28,19 +38,14 @@ export function TeamButtonGroup({ teams, selectedId, onSelect }: TeamButtonGroup
     )
   }
 
-  const tiled = expanded ? teams : teams.slice(0, DEFAULT_TILE_COUNT)
+  const tiled = orderedTeams.slice(0, DEFAULT_TILE_COUNT)
   const hiddenCount = Math.max(0, teams.length - tiled.length)
-  const selectedOutsideList =
-    selectedId !== null && !tiled.some((team) => team.id === selectedId)
-      ? teams.find((team) => team.id === selectedId)
-      : undefined
-  const chips = selectedOutsideList ? [...tiled, selectedOutsideList] : tiled
 
   return (
     <div className="px-4 py-3.5">
       <div className="mb-2 text-[13px] text-muted-foreground">团队</div>
       <div className="flex flex-wrap items-center gap-2">
-        {chips.map((team) => {
+        {tiled.map((team) => {
           const isSelected = team.id === selectedId
           return (
             <button
@@ -61,22 +66,23 @@ export function TeamButtonGroup({ teams, selectedId, onSelect }: TeamButtonGroup
         {hiddenCount > 0 && (
           <button
             type="button"
-            onClick={() => setExpanded(true)}
+            onClick={() => setPickerOpen(true)}
             className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-foreground active:bg-muted/50"
           >
-            展开全部 {teams.length}
-          </button>
-        )}
-        {expanded && teams.length > DEFAULT_TILE_COUNT && (
-          <button
-            type="button"
-            onClick={() => setExpanded(false)}
-            className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-muted-foreground active:bg-muted/50"
-          >
-            收起
+            更多…
           </button>
         )}
       </div>
+      <TeamPicker
+        visible={pickerOpen}
+        teams={teams}
+        selectedId={selectedId}
+        onSelect={(id) => {
+          onSelect(id)
+          setPickerOpen(false)
+        }}
+        onClose={() => setPickerOpen(false)}
+      />
     </div>
   )
 }

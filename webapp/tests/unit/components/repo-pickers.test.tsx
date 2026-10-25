@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { RepoCheckList } from '@/components/repo-check-list'
 import { RepoPicker } from '@/components/repo-picker'
@@ -96,6 +96,43 @@ describe('RepoPicker', () => {
     expect(screen.queryByText('beta')).not.toBeInTheDocument()
   })
 
+  it('默认不把 disabled 行置顶、不画选中圆点', () => {
+    const list = [repo(1, 'alpha'), repo(2, 'beta'), repo(3, 'gamma')]
+    render(
+      <RepoPicker
+        visible
+        title="引用代码库"
+        repos={list}
+        disabledId={2}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    const text = document.body.textContent ?? ''
+    expect(text.indexOf('alpha')).toBeLessThan(text.indexOf('beta'))
+    expect(text.indexOf('beta')).toBeLessThan(text.indexOf('gamma'))
+    expect(document.querySelectorAll('div.bg-primary')).toHaveLength(0)
+  })
+
+  it('currentFirst 时当前项置顶并显示选中圆点', () => {
+    const list = [repo(1, 'alpha'), repo(2, 'beta'), repo(3, 'gamma')]
+    render(
+      <RepoPicker
+        visible
+        title="选择代码库"
+        repos={list}
+        disabledId={2}
+        showCurrent
+        currentFirst
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    const text = document.body.textContent ?? ''
+    expect(text.indexOf('beta')).toBeLessThan(text.indexOf('alpha'))
+    expect(document.querySelectorAll('div.bg-primary')).toHaveLength(1)
+  })
+
   it('搜索命中 Git 地址 / 本地路径', () => {
     render(
       <RepoPicker visible title="选择代码库" repos={repos} onSelect={vi.fn()} onClose={vi.fn()} />,
@@ -144,15 +181,29 @@ describe('RepoButtonGroup', () => {
     ).toBeInTheDocument()
   })
 
-  it('默认平铺 4 个，其余「展开全部 N」就地展开/收起', () => {
+  it('默认平铺 4 个，其余从「更多…」弹层选择', () => {
     const many = Array.from({ length: 6 }, (_, index) => repo(index + 1, `r${index + 1}`))
-    render(<RepoButtonGroup repos={many} allRepos={many} selectedId={1} onSelect={vi.fn()} />)
-    expect(screen.queryByRole('button', { name: 'r5' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '展开全部 6' }))
-    expect(screen.getByRole('button', { name: 'r5' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'r6' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '收起' }))
-    expect(screen.queryByRole('button', { name: 'r5' })).not.toBeInTheDocument()
+    const onSelect = vi.fn()
+    render(<RepoButtonGroup repos={many} allRepos={many} selectedId={1} onSelect={onSelect} />)
+    fireEvent.click(screen.getByRole('button', { name: '更多…' }))
+    fireEvent.click(screen.getByText('r5').closest('button') as HTMLButtonElement)
+    expect(onSelect).toHaveBeenCalledWith(5)
+  })
+
+  it('弹层只列出当前团队的库', () => {
+    const teamRepos = Array.from({ length: 5 }, (_, index) => repo(index + 1, `r${index + 1}`))
+    const otherTeamRepo = repo(99, 'other-team')
+    render(
+      <RepoButtonGroup
+        repos={teamRepos}
+        allRepos={[...teamRepos, otherTeamRepo]}
+        selectedId={1}
+        onSelect={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '更多…' }))
+    expect(screen.getByText('r5')).toBeInTheDocument()
+    expect(screen.queryByText('other-team')).not.toBeInTheDocument()
   })
 
   it('选中库不在平铺前 4 个时补一个选中 chip', () => {
