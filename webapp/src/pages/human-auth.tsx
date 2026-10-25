@@ -159,7 +159,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   }
 
   const titles: Record<AuthScreenMode, string> = {
-    bootstrap: '创建首位账号',
+    bootstrap: '创建超级管理员账号',
     login: '登录艺爪编程',
     invite: '注册账号',
     reset: '重置密码',

@@ -26,12 +26,12 @@ sudo ./deploy.sh
 
 - 没装 Docker 时自动调用包内 `docker-install`（阿里云 Docker CE 镜像）；
 - **离线镜像**：包内 `server.docker` 与 `images/*.docker` 由 `deploy.sh` 自动 `docker load`；Compose 使用 `pull_policy: never`，**不会联网拉镜像**。只有 Docker Engine 或 Compose v2 未装时，才需要访问 `mirrors.aliyun.com`。
-- 自动生成数据库口令、主密钥与 bootstrap code，按 postgres → meilisearch → server → gitea 的顺序起四个组件（Server 先用预置 Gitea URL 启动，Gitea 最后安装一次并写 endpoint/token/OIDC 登录源），并执行 migration；
+- 自动生成数据库口令、主密钥与 bootstrap code，按 postgres → meilisearch → gitea → server 的顺序起四个组件（Gitea 先安装一次并写 endpoint/token/OIDC 登录源，Server 最后读 endpoint 启动），并执行 migration；
 - 结束会打印：
   - `Server`（优先 Tailscale MagicDNS 名称）
   - `Gitea` 地址与 `data/endpoints/gitea.env`
   - `Admin`（`data/gitea/admin-password`）
-  - 首次安装会提示到 App Git 页用 endpoint 配置 Gitea；重跑不再提示
+  - Git 配置由部署自动写入，App Git 页只查看/覆盖；首装不再要求手工填 token
 - 打开打印的 `Server` 地址，用 bootstrap code 创建管理员。
 
 验收：
@@ -52,7 +52,7 @@ sudo ./deploy.sh
 ```
 
 - 默认部署 `default`；自定义代号改包根 `deploy.env` 的 `DEPLOYMENT`，并在 `components/gitea/gitea.env` 错开 Gitea 端口（多部署复制整个包）。
-- 重跑无参 `sudo ./deploy.sh` 按 postgres → meilisearch → server → gitea 收敛；每个组件只重建自己的容器，数据卷不动。migration 随 Server 启动自动执行（单向，必须先备份）。
+- 重跑无参 `sudo ./deploy.sh` 按 postgres → meilisearch → gitea → server 收敛；每个组件只重建自己的容器，数据卷不动。migration 随 Server 启动自动执行（单向，必须先备份）。
 
 ## 状态与回滚
 

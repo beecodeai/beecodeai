@@ -1,6 +1,6 @@
 # Gitea 组件（内网 Git + Actions Runner）
 
-Gitea 是包内独立组件；`./deploy.sh` 内部顺序是 **postgres → meilisearch → server（先用预置 Gitea URL 启动）→ gitea（写 endpoint/token + 登录源）**，同一条命令完成；Gitea 只安装一次。
+Gitea 是包内独立组件；`./deploy.sh` 内部顺序是 **postgres → meilisearch → gitea（写 endpoint/token + 登录源）→ server（读 endpoint 启动）**，同一条命令完成；Gitea 只安装一次。
 
 ## 安装
 
@@ -28,10 +28,10 @@ sudo ./components/gitea/install.sh
 
 ## OIDC
 
-- Gitea 最后安装，写入真实 endpoint/token 和 `beecodeai` 登录源；登录源只是 Gitea DB 的一行，Gitea 只在用户点登录时才拉 Server discovery。Server 已用预置 URL 先启动，OIDC 就绪；deploy.sh 最后校验 discovery（最多 60s），不可达直接失败。loopback 跳过。
+- Gitea 先安装，写入真实 endpoint/token 和 `beecodeai` 登录源；登录源只是 Gitea DB 的一行，Gitea 只在用户点登录时才拉 Server discovery，所以不需要 Server 提前存在。Server 随后读 endpoint 启动，OIDC provider 就绪；deploy.sh 最后校验 discovery（最多 60s），不可达直接失败。loopback 跳过。
 - OIDC secret 由 `ensure_deploy_env` 在 Server 之前生成：`GITEA_OIDC_SECRET`=`OIDC_CLIENT_SECRET`；Gitea install 不重新生成。
-- 跨机：Gitea 机设 `GITEA_SERVER_PUBLIC_URL=http://<server-host>:9630` 后重跑 install；endpoint 拷到 Server 包，首次在 Server App Git 页配置 Gitea。
-- 解绑：删 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`（Server install 清 Gitea 集成键），再到 App Git 页清行。
+- 跨机：Gitea 机设 `GITEA_SERVER_PUBLIC_URL=http://<server-host>:9630` 后重跑 install；endpoint 拷到 Server 包，重跑 `components/server/install.sh`，App Git 页只查看/覆盖。
+- 解绑：删 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`（Server install 清 Gitea 集成键），再到 App Git 页查看/清除数据库行。
 
 ## 运维
 

@@ -70,7 +70,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     deployment: null,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
-  await expect(page.getByRole('heading', { name: '创建首位账号' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '创建超级管理员账号' })).toBeVisible()
   await page.getByPlaceholder('8位部署引导码').fill(bootstrapCode)
   await page.getByPlaceholder('邮箱').fill(humanEmail)
   await page.getByPlaceholder('显示名称').fill('ST5 Admin')
@@ -83,7 +83,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
       socketUrl.pathname === sameOriginWebSocketUrl.pathname
     )
   })
-  await page.getByRole('button', { name: '创建首位账号' }).click()
+  await page.getByRole('button', { name: '创建超级管理员账号' }).click()
   await sameOriginWebSocketPromise
   await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()
   expect(
