@@ -33,7 +33,10 @@ interface ManagedWorker {
 }
 
 interface ManagedRuntimeRegistry {
-  registerPlaceholder(sessionId: number): unknown
+  registerPlaceholder(
+    sessionId: number,
+    identity: { taskId: number; agentId: number; runtimeType: string },
+  ): unknown
   attachTurnQueue(sessionId: number): unknown
   openWorkerSession(args: {
     sessionId: number
@@ -137,7 +140,11 @@ export async function openManagedRuntime(
   const sessionId = options.request.sessionId
   const registry = options.registry as ManagedRuntimeRegistry
   throwIfAborted(options.signal)
-  registry.registerPlaceholder(sessionId)
+  registry.registerPlaceholder(sessionId, {
+    taskId: options.request.taskId,
+    agentId: options.request.agentId,
+    runtimeType: options.materialization.context.agent.runtimeType,
+  })
   registry.attachTurnQueue(sessionId)
 
   let worker: ManagedWorker | undefined

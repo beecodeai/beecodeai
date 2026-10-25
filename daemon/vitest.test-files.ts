@@ -14,6 +14,7 @@ export const integrationTestFiles = [
   'tests/cli/generate-service-file.test.ts',
   'tests/db/ownership-schema.test.ts',
   'tests/handlers/daemon-resource-strict.test.ts',
+  'tests/handlers/daemon-resource-session-identity.test.ts',
   'tests/handlers/runtime.test.ts',
   'tests/resources/cgroup-scope.test.ts',
   'tests/resources/resource-guard.test.ts',

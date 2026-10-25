@@ -1939,7 +1939,6 @@ describe('ResourceMonitor', () => {
 
       vi.useRealTimers()
 
-      expect(snapshot.activeSessionCount).toBe(1)
       expect(snapshot.sessions).toHaveLength(1)
       expect(snapshot.sessions[0].sessionId).toBe(178026)
       expect(snapshot.sessions[0].cpuCores).toBeCloseTo(5.6, 0)

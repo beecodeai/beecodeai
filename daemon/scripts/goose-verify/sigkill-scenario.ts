@@ -86,7 +86,11 @@ export async function runGooseSigkillScenario(
   assert.equal(guard.fallbackReason, 'cgroup-ready')
   const cgroupPath = join(cgroupRoot, 'sessions', String(sessionId))
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-  registry.registerPlaceholder(sessionId)
+  registry.registerPlaceholder(sessionId, {
+    taskId: sessionId,
+    agentId: scenarioNumber,
+    runtimeType: 'goose',
+  })
   registry.attachTurnQueue(sessionId)
   let messageStorePath: string | undefined
   let primaryError: unknown

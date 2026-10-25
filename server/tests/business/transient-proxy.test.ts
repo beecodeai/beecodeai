@@ -767,7 +767,10 @@ it('maps malformed daemon success to 502 and timeout to OutcomeUnknown without r
     runtimeType: 'claude',
   })
   expect(malformed.response.status).toBe(502)
-  expect(malformed.body.code).toBe('InvalidDaemonResponse')
+  expect(malformed.body).toEqual({
+    code: 'InvalidDaemonResponse',
+    message: '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员',
+  })
   expect(calls).toHaveLength(1)
 
   daemonHandler = () => {
@@ -861,6 +864,28 @@ it('preserves the two installer concurrency and platform errors', async () => {
     })
     expect(result.body.code).toBe(code)
   }
+})
+
+it('rewrites Daemon InvalidDaemonResponse to one actionable copy at the HTTP egress', async () => {
+  daemonHandler = (path) => {
+    if (path === '/api/daemon/runtime/resource')
+      return {
+        status: 502,
+        body: {
+          code: 'InvalidDaemonResponse',
+          message: 'Daemon returned an invalid success response',
+        },
+      }
+    return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
+  }
+
+  const result = await rpc('computer/resource', { id: 1 })
+
+  expect(result.response.status).toBe(502)
+  expect(result.body).toEqual({
+    code: 'InvalidDaemonResponse',
+    message: '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员',
+  })
 })
 
 it('proxies camelCase resource and runtimeInfo responses without schema rejection', async () => {

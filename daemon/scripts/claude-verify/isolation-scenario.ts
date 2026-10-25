@@ -325,7 +325,11 @@ async function openClaudeWorker(options: {
   const { workdir, marker } = prepareWorkdir(options.tempRoot, options.label)
   const cgroupPath = join(options.cgroupRoot, 'sessions', modules.safeSessionId(options.sessionId))
   assert(!existsSync(cgroupPath), `refusing to reuse existing cgroup ${cgroupPath}`)
-  options.registry.registerPlaceholder(options.sessionId)
+  options.registry.registerPlaceholder(options.sessionId, {
+    taskId: options.taskId,
+    agentId: options.agentId,
+    runtimeType: 'claude',
+  })
   options.registry.attachTurnQueue(options.sessionId)
   const scope = await options.guard.createScope(options.sessionId)
   assert.equal(

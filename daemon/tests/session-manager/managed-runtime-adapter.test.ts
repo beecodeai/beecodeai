@@ -94,7 +94,11 @@ describe('openManagedRuntime', () => {
       runtimeSessionId: 'runtime-1',
       signal: new AbortController().signal,
     })
-    expect(reg.registerPlaceholder).toHaveBeenCalledWith(335153)
+    expect(reg.registerPlaceholder).toHaveBeenCalledWith(335153, {
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+    })
     expect(reg.attachTurnQueue).toHaveBeenCalledWith(335153)
     expect(bindCheckpoint).toHaveBeenCalledWith({
       sessionId: 335153,

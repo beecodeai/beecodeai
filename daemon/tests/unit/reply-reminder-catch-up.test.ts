@@ -202,9 +202,11 @@ describe('reply reminder candidate adjudication', () => {
 
   it('wires the production composition to the SessionManager effective deadline', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    const entry = registry.registerPlaceholder(434159)
-    entry.agentId = AGENT_ID
-    entry.taskId = TASK_ID
+    const entry = registry.registerPlaceholder(434159, {
+      taskId: TASK_ID,
+      agentId: AGENT_ID,
+      runtimeType: 'claude',
+    })
     entry.replyReminder = { agentIds: [AGENT_ID], strong: 1, soft: 0 }
     registry.attachTurnQueue(entry.sessionId)
 
