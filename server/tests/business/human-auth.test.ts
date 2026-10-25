@@ -537,6 +537,24 @@ describe.sequential('offline Human account recovery', () => {
       })
       expect(row).toBeDefined()
       expect(await verifyHumanPassword(row?.passwordHash ?? '', 'recovered password')).toBe(true)
+      const auditRows = await verifiedDatabase.orm.query.auditEvents.findMany({
+        where: (auditEvents, { eq }) => eq(auditEvents.action, 'auth/recoverAccount'),
+      })
+      expect(auditRows).toHaveLength(1)
+      expect(auditRows[0]).toMatchObject({
+        actorType: 'anonymous',
+        actorUserId: null,
+        actorAgentId: null,
+        actorName: null,
+        action: 'auth/recoverAccount',
+        targetType: 'user',
+        targetId: String(account.user.id),
+        targetName: 'Recover',
+        outcome: 'success',
+        before: { status: 'disabled' },
+        after: { status: 'active' },
+      })
+      expect(JSON.stringify(auditRows)).not.toContain('recovered password')
     } finally {
       await verifiedDatabase.close()
     }
@@ -594,5 +612,61 @@ describe.sequential('offline Human account recovery', () => {
         'Account not found',
       ]),
     )
+  })
+
+  it('rolls back the password and session changes when the audit insert fails', async () => {
+    const target = await openTestDatabase('beecodeai_human_recovery_audit')
+    try {
+      const service = new HumanAuthService(target.database.orm, {
+        publicUrl: 'https://center.test',
+        bootstrapCode: BOOTSTRAP_CODE,
+        sessionRevocations: new HumanSessionRevocations(),
+      })
+      const account = await service.bootstrap({
+        bootstrapCode: BOOTSTRAP_CODE,
+        email: 'recover@example.test',
+        displayName: 'Recover',
+        password: PASSWORD,
+      })
+
+      const output: string[] = []
+      await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
+      let exitCode: number
+      try {
+        exitCode = await runAuthRecovery(['--email', 'recover@example.test'], {
+          openDatabase: () => openDatabase(target.appUrl),
+          io: {
+            readPassword: async () => 'recovered password',
+            write: (message) => output.push(message),
+            writeError: (message) => output.push(message),
+          },
+        })
+      } finally {
+        await target.query('ALTER TABLE "auditEvents_tmp" RENAME TO "auditEvents"')
+      }
+
+      expect(exitCode).toBe(1)
+      expect(output.join('\n')).toContain(
+        'Account recovery failed because the database operation failed',
+      )
+      // 会话未被撤销：原 token 仍然可用。
+      await expect(service.authenticateHumanToken(account.token)).resolves.toMatchObject({
+        userId: account.user.id,
+      })
+      const [row] = await target.query<{ status: string; passwordHash: string }>(
+        'SELECT "status", "passwordHash" FROM users WHERE id = $1',
+        [account.user.id],
+      )
+      expect(row?.status).toBe('active')
+      expect(await verifyHumanPassword(row?.passwordHash ?? '', PASSWORD)).toBe(true)
+      expect(await verifyHumanPassword(row?.passwordHash ?? '', 'recovered password')).toBe(false)
+      const audits = await target.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM "auditEvents" WHERE action = $1',
+        ['auth/recoverAccount'],
+      )
+      expect(audits[0]?.count).toBe(0)
+    } finally {
+      await target.cleanup()
+    }
   })
 })

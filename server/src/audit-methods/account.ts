@@ -1,5 +1,11 @@
 import { eq } from 'drizzle-orm'
-import type { AuditDomain, AuditFailureInfo, AuditMethod, ExcludedMethod } from '../audit.js'
+import type {
+  AuditDomain,
+  AuditFailureInfo,
+  AuditMethod,
+  ExcludedMethod,
+  ManualAuditAction,
+} from '../audit.js'
 import { accountActions, users } from '../db/schema.js'
 import { sha256 } from '../hash.js'
 import type { HandlerCtx } from '../rpc.js'
@@ -111,4 +117,12 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'user/listAccountActions', reason: '纯读：不改变状态' },
 ]
 
-export const account: AuditDomain = { audited, excluded }
+const manual: readonly ManualAuditAction[] = [
+  {
+    action: 'auth/recoverAccount',
+    targetType: 'user',
+    reason: '离线口令恢复：命令行治理动作，无登录身份，由 recoverAccount 在事务内写成功审计',
+  },
+]
+
+export const account: AuditDomain = { audited, excluded, manual }
