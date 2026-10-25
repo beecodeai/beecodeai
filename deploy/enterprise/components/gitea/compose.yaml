@@ -1,7 +1,7 @@
 # Gitea + act_runner. Attached to the deployment network and the database network.
 services:
   gitea:
-    image: gitea/gitea:1.27.3
+    image: ${GITEA_IMAGE}
     container_name: beecodeai-gitea-${DEPLOYMENT}
     restart: unless-stopped
     pull_policy: never
@@ -35,7 +35,7 @@ services:
       timeout: 5s
       retries: 24
   runner:
-    image: gitea/act_runner:0.6.1
+    image: ${RUNNER_IMAGE}
     container_name: beecodeai-runner-${DEPLOYMENT}
     restart: unless-stopped
     pull_policy: never
@@ -51,9 +51,9 @@ services:
       NO_PROXY: "server,gitea,postgres,meilisearch,localhost,127.0.0.1"
       no_proxy: "server,gitea,postgres,meilisearch,localhost,127.0.0.1"
     volumes:
-      - "${GITEA_DATA_DIR}/runner:/data"
+      - "${RUNNER_DATA_DIR}:/data"
       - /var/run/docker.sock:/var/run/docker.sock
-      - "${GITEA_DATA_DIR}/runner/config.yaml:/config.yaml:ro"
+      - "${RUNNER_DATA_DIR}/config.yaml:/config.yaml:ro"
     networks:
       - deployment
 networks:

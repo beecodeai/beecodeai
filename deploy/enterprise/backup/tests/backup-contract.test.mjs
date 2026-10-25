@@ -499,12 +499,15 @@ test('installer fails loud when systemctl enable/daemon-reload fails', () => {
 	assert.match(r.stdout, /daemon_reload=InstallError/)
 })
 
-test('gitea container comes from the explicit override or deploy.env WITH_GITEA', () => {
+test('gitea container comes from the explicit override or package Gitea endpoint', () => {
 	const dir = tempDir('bcai-gitea-select-')
 	const giteaEnv = join(dir, 'deploy.env')
-	writeFileSync(giteaEnv, 'WITH_GITEA=1\n')
-	const plainEnv = join(dir, 'plain.env')
-	writeFileSync(plainEnv, 'WITH_GITEA=0\n')
+	writeFileSync(giteaEnv, 'DEPLOYMENT=prod\n')
+	mkdirSync(join(dir, 'data', 'endpoints'), { recursive: true })
+	writeFileSync(join(dir, 'data', 'endpoints', 'gitea.env'), 'GITEA_URL=http://gitea\n')
+	const plainDir = tempDir('bcai-gitea-plain-')
+	const plainEnv = join(plainDir, 'deploy.env')
+	writeFileSync(plainEnv, 'DEPLOYMENT=prod\n')
 	const r = runPython(
 		[
 			'import sys, json',

@@ -8,7 +8,8 @@ const installPs1 = readFileSync(new URL('./enterprise/install.ps1', import.meta.
 const dockerInstall = readFileSync(new URL('./enterprise/docker-install', import.meta.url), 'utf8')
 
 test('deploy.sh publishes the stable desktop feed directory', () => {
-  assert.ok(deploySh.includes('server-artifacts'))
+  assert.ok(deploySh.includes('components/lib/common.sh'))
+  assert.ok(commonSh.includes('server-artifacts'))
   assert.ok(commonSh.includes('$src_root/desktop'))
   assert.ok(commonSh.includes('$ARTIFACTS_DIR/desktop'))
   assert.ok(commonSh.includes('desktop update feed') || commonSh.includes('Published desktop'))

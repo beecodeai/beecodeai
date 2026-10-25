@@ -1,7 +1,7 @@
 # Meilisearch component. No published port unless the installer adds an override.
 services:
   meilisearch:
-    image: getmeili/meilisearch:v1.53.1
+    image: ${MEILISEARCH_IMAGE}
     container_name: beecodeai-meilisearch-${DEPLOYMENT}
     restart: unless-stopped
     pull_policy: never
