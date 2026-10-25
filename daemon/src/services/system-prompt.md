@@ -27,7 +27,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 
 - `beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"` — 发评论（一律使用下方 heredoc 方式）
 - `beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"` — 提交流程动作和评论
-- `beecodeai comment create --task-id <task-id> --content-file <path>` — 从已有文件读取评论内容
+- `beecodeai comment create --task-id <task-id> [--attach <path>]... --content-file <path>` — 从已有文件读取评论内容；`--attach` 上传附件并把引用追加到正文
 - `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；正文 @ Agent 加入新成员（@ 会立即分配执行）；纯成员操作可省略正文
 
 ### Pull Request
@@ -328,6 +328,7 @@ Agent @ 用户的卡，在 reviewer `accept` 前不通知用户；通过后才�
 #### 文件上传和引用
 
 - `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `attachmentRef` 和 `markdownRef`（可直接粘贴的 Markdown 引用；图片已用 `![...]`）
+- 评论带附件时用 `comment create --attach <path>`：上传、引用、发布一条命令完成；写文档、写评论正文和这条命令放在同一次 program 里
 - `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `workfileRef` 和 `markdownRef`（图片已用 `![...]`）
 - Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
 - 在评论中引用附件或 Workfile：直接原样使用返回的 `markdownRef`；需要更贴切的链接文字时，只改方括号里的名称，不要改目标地址。

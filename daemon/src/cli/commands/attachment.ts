@@ -4,81 +4,27 @@
  * beecodeai upload --file <path>
  */
 
-import { createWriteStream, openAsBlob } from 'node:fs'
-import { link, mkdir, open, stat, unlink } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
+import { link, mkdir, open, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../../attachment-limits.js'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
+import { parseAttachmentError, uploadAttachment } from '../attachment-transfer'
 import { withMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
-import {
-  type AttachmentFetchResponse,
-  type CliCommandServices,
-  cliError,
-  invalidParams,
-} from '../runtime-services'
-
-class UploadCommandError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-    readonly status: number,
-    readonly maxBytes?: number,
-    readonly data?: unknown,
-  ) {
-    super(message)
-  }
-}
+import { type CliCommandServices, cliError } from '../runtime-services'
 
 /** 上传文件的通用实现 */
 async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
-  const fileName = basename(filePath)
-  const fileStat = await stat(filePath)
-  if (!fileStat.isFile()) throw invalidParams('附件必须是常规文件')
-  if (fileStat.size > ATTACHMENT_MAX_BYTES)
-    throw cliError('PayloadTooLarge', attachmentTooLargeMessage())
-  const form = new FormData()
-  form.set('taskId', String(services.requireTaskId()))
-  form.set('file', await openAsBlob(filePath), fileName)
-  const result = await services.withServerBinaryFetch(
-    '/api/attachment/upload',
-    { method: 'POST', body: form as unknown as BodyInit },
-    async (response) => {
-      if (!response.ok) throw await parseAttachmentError(response)
-      return response.json()
-    },
-  )
-  services.output(withMarkdownReference(result as Record<string, unknown>, 'attachmentRef'))
+  const result = await uploadAttachment(filePath, services, services.requireTaskId())
+  services.output(withMarkdownReference(result, 'attachmentRef'))
 }
 
 function attachmentContext(services: CliCommandServices): { sessionId: number; taskId: number } {
   return { sessionId: services.requireSessionId(), taskId: services.requireTaskId() }
-}
-
-async function parseAttachmentError(
-  response: AttachmentFetchResponse,
-): Promise<UploadCommandError> {
-  const fallback = `HTTP ${response.status}`
-  const value = await response.json().catch(() => null)
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return new UploadCommandError(fallback, 'HttpError', response.status)
-  }
-  const detail = value as Record<string, unknown>
-  const code = typeof detail.code === 'string' ? detail.code : 'HttpError'
-  return new UploadCommandError(
-    code === 'PayloadTooLarge'
-      ? attachmentTooLargeMessage()
-      : typeof detail.message === 'string'
-        ? detail.message
-        : fallback,
-    code,
-    response.status,
-    typeof detail.maxBytes === 'number' ? detail.maxBytes : undefined,
-    detail.data,
-  )
 }
 
 async function downloadAttachment(

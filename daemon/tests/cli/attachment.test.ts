@@ -38,6 +38,7 @@ describe('attachment CLI', () => {
     expect(request).toBeDefined()
     const form = request!.init?.body as unknown as FormData
     expect(form.get('taskId')).toBe('1019')
+    expect((form.get('file') as File).name).toBe('note.txt')
     expect(await (form.get('file') as File).text()).toBe('hello')
   })
 
