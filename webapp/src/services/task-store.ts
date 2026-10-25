@@ -12,7 +12,7 @@
  */
 import { create } from 'zustand'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
-import type { CreateTaskParams } from '@/lib/schemas/tasks-api.js'
+import type { CreateTaskParams, TaskUserPreferenceResponse } from '@/lib/schemas/tasks-api.js'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import { executeCentralMutation } from '@/services/central-mutation.js'
@@ -105,6 +105,31 @@ function mergeTaskState(
   )
     return state
   return { taskById, openTaskIds, closedPageIds, closedTotal }
+}
+
+/**
+ * 置顶/关注接口只返回任务标识 + 本人状态，不能当完整任务合并：
+ * mergeTaskState 会因缺少 lastEventId 整段丢弃，fromApi 又会把缺失字段兜成默认值。
+ * 这里只替换服务端权威的 pinnedAt/watching，其余缓存字段原样保留。
+ */
+function patchTaskUserPreference(
+  state: TaskState,
+  preference: TaskUserPreferenceResponse,
+): Partial<TaskState> | TaskState {
+  const current = state.taskById[preference.id]
+  if (!current) return state
+  if (current.pinnedAt === preference.pinnedAt && current.watching === preference.watching)
+    return state
+  return {
+    taskById: {
+      ...state.taskById,
+      [preference.id]: {
+        ...current,
+        pinnedAt: preference.pinnedAt,
+        watching: preference.watching,
+      },
+    },
+  }
 }
 
 function mergeTaskEvents(current: TaskEvent[], incoming: TaskEvent[]): TaskEvent[] {
@@ -657,7 +682,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () => client.task.setPinned({ id, pinned }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => mergeTaskState(state, fromApi(res)))
+    set((state) => patchTaskUserPreference(state, res))
   },
 
   setWatching: async (id, watching) => {
@@ -667,7 +692,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       mutate: () => client.task.setWatching({ id, watching }),
       reconcile: () => get().loadTask(id),
     })
-    set((state) => mergeTaskState(state, fromApi(res)))
+    set((state) => patchTaskUserPreference(state, res))
   },
 
   setOwner: async (id, userId) => {

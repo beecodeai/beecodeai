@@ -99,8 +99,6 @@ export async function projectHumanRpcResult(
     method === 'task/get' ||
     method === 'task/create' ||
     method === 'task/update' ||
-    method === 'task/setPinned' ||
-    method === 'task/setWatching' ||
     method === 'task/setOwner'
   )
     return projectHumanTask(signer, result)

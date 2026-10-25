@@ -4,6 +4,7 @@ const createTask = vi.fn()
 const updateTaskApi = vi.fn()
 const getTask = vi.fn()
 const setPinned = vi.fn()
+const setWatching = vi.fn()
 const getEventsPage = vi.fn()
 const listTaskPage = vi.fn()
 const markReadThrough = vi.fn()
@@ -15,6 +16,7 @@ vi.mock('@/services/agent-client.js', () => ({
       update: updateTaskApi,
       get: getTask,
       setPinned,
+      setWatching,
       getEventsPage,
       listPage: listTaskPage,
       markReadThrough,
@@ -49,6 +51,7 @@ afterEach(() => {
   updateTaskApi.mockReset()
   getTask.mockReset()
   setPinned.mockReset()
+  setWatching.mockReset()
   getEventsPage.mockReset().mockResolvedValue({ items: [], nextAfterEventId: 0, hasMore: false })
   listTaskPage.mockReset()
   markReadThrough.mockReset()
@@ -130,13 +133,58 @@ describe('Task central mutation wiring', () => {
     expect(useTaskStore.getState().lastReadEventId[101]).toBe(12)
   })
 
-  it('stores the pinned Task snapshot returned by the central mutation', async () => {
-    setPinned.mockResolvedValue({ ...taskResponse(101), pinnedAt: 123 })
+  it('patches only the user preference from the minimal pin response', async () => {
+    const cached = {
+      ...taskResponse(101),
+      lastEventId: 7,
+      description: '详情描述',
+      credentialIds: [9],
+      pinnedAt: null,
+      watching: false,
+    }
+    useTaskStore.setState({ taskById: { 101: cached } })
+    setPinned.mockResolvedValue({
+      id: 101,
+      title: '101',
+      repoId: 201,
+      repoName: 'repo',
+      ownerUserId: null,
+      pinnedAt: 123,
+      watching: true,
+    })
 
     await useTaskStore.getState().setPinned(101, true)
 
     expect(setPinned).toHaveBeenCalledWith({ id: 101, pinned: true })
-    expect(useTaskStore.getState().taskById[101]?.pinnedAt).toBe(123)
+    const stored = useTaskStore.getState().taskById[101]
+    expect(stored?.pinnedAt).toBe(123)
+    expect(stored?.watching).toBe(true)
+    // 最小投影不能覆盖缓存里已有的详情字段。
+    expect(stored?.title).toBe('101')
+    expect(stored?.description).toBe('详情描述')
+    expect(stored?.credentialIds).toEqual([9])
+    expect(stored?.lastEventId).toBe(7)
+  })
+
+  it('patches watching from the minimal watch response', async () => {
+    useTaskStore.setState({
+      taskById: { 101: { ...taskResponse(101), lastEventId: 7, pinnedAt: 1, watching: false } },
+    })
+    setWatching.mockResolvedValue({
+      id: 101,
+      title: '101',
+      repoId: 201,
+      repoName: 'repo',
+      ownerUserId: null,
+      pinnedAt: 1,
+      watching: true,
+    })
+
+    await useTaskStore.getState().setWatching(101, true)
+
+    expect(setWatching).toHaveBeenCalledWith({ id: 101, watching: true })
+    expect(useTaskStore.getState().taskById[101]?.watching).toBe(true)
+    expect(useTaskStore.getState().taskById[101]?.pinnedAt).toBe(1)
   })
 
   it('creates once and reconciles the Task list without replaying an unknown outcome', async () => {
