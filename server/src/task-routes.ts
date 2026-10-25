@@ -1,18 +1,4 @@
-import {
-  and,
-  count,
-  desc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNull,
-  lt,
-  lte,
-  notExists,
-  or,
-  sql,
-} from 'drizzle-orm'
+import { and, count, desc, eq, exists, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { assertOrphanAttachmentReadable } from './attachment-access.js'
@@ -76,6 +62,7 @@ import {
 } from './task-collaboration.js'
 import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
+import { taskRepoNotDeleted } from './task-visibility.js'
 
 type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
 
@@ -592,12 +579,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     // 查询期白名单下推：不可见团队的任务静默过滤（items 与 total 一致）。
     visible.length === 0 ? sql`false` : inArray(tasks.teamId, visible),
     // 软删库的历史任务与现状一致：不可见、详情 404。
-    notExists(
-      ctx.deps.db.orm
-        .select({ id: repos.id })
-        .from(repos)
-        .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
-    ),
+    taskRepoNotDeleted(ctx.deps.db.orm),
   ]
   if (input.filter === 'mine') {
     conditions.push(

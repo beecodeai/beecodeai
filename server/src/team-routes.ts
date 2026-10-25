@@ -28,6 +28,7 @@ import {
 import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { teamMemoryCount } from './services/memory-entries.js'
+import { taskRepoNotDeleted } from './task-visibility.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
 
 const TeamNameSchema = z
@@ -67,7 +68,7 @@ async function teamCounts(
     orm
       .select({ teamId: tasks.teamId, count: sql<number>`count(*)::int` })
       .from(tasks)
-      .where(and(inArray(tasks.teamId, teamIds), eq(tasks.status, 'open')))
+      .where(and(inArray(tasks.teamId, teamIds), eq(tasks.status, 'open'), taskRepoNotDeleted(orm)))
       .groupBy(tasks.teamId),
   ])
   for (const row of repoRows) repoCounts.set(Number(row.teamId), Number(row.count))
@@ -94,8 +95,11 @@ async function teamDetail(
       orm
         .select({ count: sql<number>`count(*)::int` })
         .from(tasks)
-        .where(and(eq(tasks.teamId, teamId), eq(tasks.status, 'open'))),
-      orm.select({ count: sql<number>`count(*)::int` }).from(tasks).where(eq(tasks.teamId, teamId)),
+        .where(and(eq(tasks.teamId, teamId), eq(tasks.status, 'open'), taskRepoNotDeleted(orm))),
+      orm
+        .select({ count: sql<number>`count(*)::int` })
+        .from(tasks)
+        .where(and(eq(tasks.teamId, teamId), taskRepoNotDeleted(orm))),
       orm
         .select({ userId: teamMembers.userId })
         .from(teamMembers)
@@ -305,16 +309,9 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
       .select({ count: sql<number>`count(*)::int` })
       .from(repos)
       .where(and(eq(repos.teamId, p.id), isNull(repos.deletedAt)))
-    const [taskRow] = await tx
-      .select({ count: sql<number>`count(*)::int` })
-      .from(tasks)
-      .where(eq(tasks.teamId, p.id))
     const repoCount = Number(repoRow?.count ?? 0)
-    const taskCount = Number(taskRow?.count ?? 0)
     if (repoCount > 0)
       throw new RpcError('TeamHasRepos', '团队下仍有代码库，不能删除', { repoCount })
-    if (taskCount > 0)
-      throw new RpcError('TeamHasTasks', '团队下仍有任务（含已关闭），不能删除', { taskCount })
     await tx.update(teams).set({ deletedAt: at, updatedAt: at }).where(eq(teams.id, p.id))
     await recordAudit(tx, {
       action: 'team/delete',

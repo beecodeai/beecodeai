@@ -1,7 +1,8 @@
-import { and, asc, eq, gt, inArray, isNull, lte, ne, notExists, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lte, ne, sql } from 'drizzle-orm'
 import { attachmentFilePath } from '../attachment-ref.js'
 import type { ServerOrm } from '../db/database.js'
-import { attachments, repos, searchRebuilds, taskEvents, tasks, teams } from '../db/schema.js'
+import { attachments, searchRebuilds, taskEvents, tasks, teams } from '../db/schema.js'
+import { taskRepoNotDeleted } from '../task-visibility.js'
 import { isIndexableAttachment, readAttachmentText } from './attachment-text.js'
 import { buildIndexName } from './index-name.js'
 import { MeilisearchError } from './meilisearch-client.js'
@@ -50,12 +51,7 @@ export async function runSearchRebuild(
     const visibleTask = and(
       eq(teams.isSystem, false),
       isNull(teams.deletedAt),
-      notExists(
-        db
-          .select({ id: repos.id })
-          .from(repos)
-          .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
-      ),
+      taskRepoNotDeleted(db),
     )
     const [boundary] = await db
       .select({ maxTaskId: sql<number>`coalesce(max(${tasks.id}), 0)::integer` })

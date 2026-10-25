@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, isNull, lt, lte, notExists, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, lt, lte } from 'drizzle-orm'
 import { attachmentFilePath } from '../attachment-ref.js'
 import type { ServerOrm } from '../db/database.js'
-import { attachments, repos, searchOutbox, taskEvents, tasks, teams } from '../db/schema.js'
+import { attachments, searchOutbox, taskEvents, tasks, teams } from '../db/schema.js'
+import { taskRepoNotDeleted } from '../task-visibility.js'
 import { isIndexableAttachment, readAttachmentText } from './attachment-text.js'
 import { MeilisearchError } from './meilisearch-client.js'
 import {
@@ -123,12 +124,7 @@ export class SearchOutboxWorker {
                 inArray(tasks.id, taskIds),
                 eq(teams.isSystem, false),
                 isNull(teams.deletedAt),
-                notExists(
-                  this.db
-                    .select({ id: repos.id })
-                    .from(repos)
-                    .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
-                ),
+                taskRepoNotDeleted(this.db),
               ),
             )
     const eventRows =
@@ -151,12 +147,7 @@ export class SearchOutboxWorker {
                 inArray(taskEvents.id, eventIds),
                 eq(teams.isSystem, false),
                 isNull(teams.deletedAt),
-                notExists(
-                  this.db
-                    .select({ id: repos.id })
-                    .from(repos)
-                    .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
-                ),
+                taskRepoNotDeleted(this.db),
               ),
             )
     const attachmentRows =
@@ -180,12 +171,7 @@ export class SearchOutboxWorker {
                 inArray(attachments.id, attachmentIds),
                 eq(teams.isSystem, false),
                 isNull(teams.deletedAt),
-                notExists(
-                  this.db
-                    .select({ id: repos.id })
-                    .from(repos)
-                    .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
-                ),
+                taskRepoNotDeleted(this.db),
               ),
             )
     const taskById = new Map(taskRows.map((row) => [row.id, taskSearchDocument(row)]))
