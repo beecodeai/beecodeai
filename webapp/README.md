@@ -32,21 +32,6 @@ BeeCodeAI Server
 
 Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。
 
-
-## 技术栈总览
-
-层面	技术	版本
-框架	React	19
-构建	Vite	8
-语言	TypeScript	~6.0
-路由	React Router	v7
-UI 组件	shadcn/ui (Radix)	latest
-样式	Tailwind CSS	v4
-图标	lucide-react	latest
-状态	Zustand	v5
-Markdown	react-markdown + remark-gfm	latest
-代码高亮	shiki	latest
-
 ## APK 打包
 
 项目使用 Gradle Product Flavors 区分正式包和测试包，可同时安装在同一台设备上互不冲突。
@@ -284,7 +269,7 @@ npm run test:acceptance:local
 
 Webapp 只连接一个完整 Server URL。首次打开在 Setup 输入地址，或在测试启动前写入当前环境的 `SERVER_URL` storage key。Server 健康检查固定为 `POST /api/server/health`，Computer 业务固定为 `POST /api/computer/{action}`；不存在 Daemon URL 或失败 fallback。
 
-真实三模块的七个浏览器用户场景由 `tests/e2e/run-real-environment-e2e.mjs` 编排：
+真实三模块的浏览器用户场景由 `tests/e2e/run-real-environment-e2e.mjs` 编排：
 
 ```bash
 npm run acceptance:webapp-e2e
