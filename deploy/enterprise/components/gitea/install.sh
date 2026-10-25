@@ -135,24 +135,17 @@ gitea_db_run() {
   return "$rc"
 }
 
-# Only use PUBLIC_URL as the OIDC issuer when this package has a healthy local
-# Server; cross-host setups must set GITEA_SERVER_PUBLIC_URL explicitly.
+# The OIDC issuer is the Server URL. For a local deployment this is
+# PUBLIC_URL; cross-host setups set GITEA_SERVER_PUBLIC_URL explicitly.
+# Creating the login source does not contact Server: Gitea only fetches the
+# discovery document when a user clicks the login button.
 resolve_oidc_server_url() {
   if [[ -n "$SERVER_PUBLIC_URL" ]]; then
     printf '%s' "${SERVER_PUBLIC_URL%/}"
     return 0
   fi
-  if [[ "$(container_health "$SERVER_CONTAINER")" == "healthy" ]]; then
-    printf '%s' "${PUBLIC_URL%/}"
-    return 0
-  fi
-  return 1
-}
-
-oidc_discovery_reachable() {
-  local url="$1"
-  docker exec "$GITEA_CONTAINER" curl -fsS --max-time 5 \
-    "$url/.well-known/openid-configuration" >/dev/null 2>&1
+  printf '%s' "${PUBLIC_URL%/}"
+  return 0
 }
 
 # Gitea's admin CLI only accepts the OAuth2 client secret as an argv flag, which
@@ -161,17 +154,10 @@ oidc_discovery_reachable() {
 # left untouched, matching the documented "same name means skip" contract.
 ensure_oidc_source() {
   local password="$1" secret="$2" discovery host exists sql server_url
-  server_url=$(resolve_oidc_server_url) || {
-    log "  [gitea] OIDC skipped: no GITEA_SERVER_PUBLIC_URL and no healthy local Server"
-    return 0
-  }
+  server_url=$(resolve_oidc_server_url)
   host=$(host_from_url "$server_url")
   if [[ "$host" == "127.0.0.1" || "$host" == "localhost" ]]; then
     log "  [gitea] OIDC skipped: Server URL is loopback"
-    return 0
-  fi
-  if ! oidc_discovery_reachable "$server_url"; then
-    warn "OIDC skipped: $server_url/.well-known/openid-configuration is not reachable from $GITEA_CONTAINER"
     return 0
   fi
   discovery="$server_url/.well-known/openid-configuration"

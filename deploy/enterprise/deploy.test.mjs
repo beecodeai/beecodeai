@@ -50,6 +50,7 @@ const fakeDockerLines = [
   '    esac ;;',
   '  image) exit 0 ;;',
   '  inspect)',
+  '    if [[ "$*" == *"beecodeai-server"* && -f "$FAKE_DOCKER_STATE/server-missing" ]]; then exit 1; fi',
   '    fmt="${2:-}"',
   '    case "$fmt" in',
   '      *State.Health*) echo healthy ;;',
@@ -303,7 +304,7 @@ test('full install runs postgres, meilisearch, server, gitea and only announces 
   const env = { ...fake.env, ORDER_LOG: order }
   let result = run(pkg, join(pkg, 'deploy.sh'), env)
   assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(readFileSync(order, 'utf8').trim().split('\n'), ['postgres', 'meilisearch', 'server', 'gitea'])
+  assert.deepEqual(readFileSync(order, 'utf8').trim().split('\n'), ['postgres', 'meilisearch', 'gitea', 'server'])
   assert.match(result.stdout, /First install: open the Server App Git page/)
 
   result = run(pkg, join(pkg, 'deploy.sh'), env)
@@ -376,7 +377,7 @@ test('server installer uses external Meili/DB, supports an extra network and cle
   assert.match(env, /^GITEA_SERVICE_TOKEN=new-token$/m)
 })
 
-test('gitea installer configures OIDC only when Server discovery is reachable', () => {
+test('gitea installer writes the OIDC source even before Server starts', () => {
   const pkg = packageCopy()
   writeDeployEnv(pkg)
   artifact(pkg)
@@ -394,12 +395,17 @@ test('gitea installer configures OIDC only when Server discovery is reachable', 
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /OIDC skipped: Server URL is loopback/)
 
-  writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace('PUBLIC_URL=http://127.0.0.1:19630', 'PUBLIC_URL=http://10.1.2.3:19630'))
-  writeFileSync(join(fake.state, 'discovery-down'), '')
-  writeFileSync(join(pkg, 'fake.log'), '')
-  result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+})
+
+test('gitea installer creates the login source from a fresh package without Server', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(fake.state, 'server-missing'), '')
+  const result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stderr, /OIDC skipped: .*not reachable/)
+  assert.match(readFileSync(join(pkg, 'fake.log'), 'utf8'), /INSERT INTO login_source/)
+  assert.match(readFileSync(join(pkg, 'data/endpoints/gitea.env'), 'utf8'), /^GITEA_URL=http:\/\/10\.1\.2\.3:13300$/m)
 })
 
 test('documentation and scripts no longer contain old commands or removed flags', () => {

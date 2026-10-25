@@ -34,10 +34,28 @@ install_component() {
   "$PACKAGE_DIR/components/$component/install.sh"
 }
 
+# Gitea starts once: it writes its endpoint/service token and the OIDC login
+# source (the source is a DB row; Gitea only fetches discovery when a user
+# clicks login). Server then starts with that endpoint and its OIDC provider
+# active. The final check fails loud if Server discovery is not reachable.
 install_component postgres
 install_component meilisearch
-install_component server
 install_component gitea
+install_component server
+
+wait_server_oidc() {
+  local deadline
+  deadline=$(($(date +%s) + 60))
+  while [[ "$(date +%s)" -lt "$deadline" ]]; do
+    if curl -fsS --max-time 5 "$PUBLIC_URL/.well-known/openid-configuration" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  fail "Server OIDC discovery is not reachable: $PUBLIC_URL/.well-known/openid-configuration"
+}
+
+wait_server_oidc
 
 log ""
 gitea_url=$(env_get "$DATA_DIR/endpoints/gitea.env" GITEA_URL)

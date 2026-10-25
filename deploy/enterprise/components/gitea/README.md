@@ -1,6 +1,6 @@
 # Gitea 组件（内网 Git + Actions Runner）
 
-Gitea 是包内独立组件；默认部署顺序是 **postgres → meilisearch → server → gitea**，Server 先起，Gitea 最后配置 OIDC。
+Gitea 是包内独立组件；`./deploy.sh` 内部顺序是 **postgres → meilisearch → gitea（起容器、写 endpoint、建 OIDC 登录源）→ server（带 endpoint 启动）**，同一条命令完成；Gitea 只安装一次。
 
 ## 安装
 
@@ -28,7 +28,7 @@ sudo ./components/gitea/install.sh
 
 ## OIDC
 
-- Gitea 最后安装时，只有本机 Server 容器 healthy（或 `GITEA_SERVER_PUBLIC_URL` 非空）**且** discovery 从 Gitea 容器可达，才会创建/跳过 `beecodeai` 登录源；loopback 或 discovery 不通会跳过并打印 warning。
+- Gitea 在 Server 启动前就写入 `beecodeai` 登录源：登录源只是 Gitea DB 的一行，Gitea 只在用户点登录时才拉 Server discovery，所以不需要 Server 先起。Server 启动后 deploy.sh 校验 discovery（最多 60s），不可达直接失败。loopback 跳过。
 - OIDC secret 由 `ensure_deploy_env` 在 Server 之前生成：`GITEA_OIDC_SECRET`=`OIDC_CLIENT_SECRET`；Gitea install 不重新生成。
 - 跨机：Gitea 机设 `GITEA_SERVER_PUBLIC_URL=http://<server-host>:9630` 后重跑 install；endpoint 拷到 Server 包，首次在 Server App Git 页配置 Gitea。
 - 解绑：删 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`（Server install 清 Gitea 集成键），再到 App Git 页清行。
