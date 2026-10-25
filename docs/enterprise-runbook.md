@@ -47,7 +47,7 @@ sudo ./deploy.sh
 
 - 默认零配置：不预建 `deploy.env`、不建组件 env、不复制 `deploy.env.example`。
 - `deploy.sh` 不接受任何参数/子命令；传参报错。
-- 重复执行 = 升级/收敛；`./deploy.sh` 内部顺序：postgres → meilisearch → server（先用预置 Gitea URL 启动，OIDC 就绪）→ gitea（写 endpoint/token 和登录源），最后校验 discovery。
+- 重复执行 = 升级/收敛；`./deploy.sh` 内部顺序：postgres → meilisearch → gitea（写 endpoint/token 和登录源）→ server（读 endpoint 启动），最后校验 discovery。
 - 组件脚本也无参：`sudo ./components/postgres/install.sh`。
 
 ### 2.2 目录
@@ -98,14 +98,14 @@ beecodeai-enterprise-<buildId>/
 
 ### 2.4 安装顺序
 ```text
-postgres -> meilisearch -> server (seeded Gitea URL, OIDC ready) -> gitea (endpoint/token + login source)
+postgres -> meilisearch -> gitea (endpoint/token + login source) -> server (reads endpoint, OIDC ready)
 ```
 
-- `ensure_deploy_env` 先生成 `GITEA_OIDC_SECRET`=`OIDC_CLIENT_SECRET`；deploy.sh 先用 `components/gitea/gitea.env` 的公网 URL 预置 `data/endpoints/gitea.env`（token 为空），Server 带着这个 URL 启动，OIDC provider 就绪；Gitea 最后安装一次，写入真实 token/endpoint 和登录源（登录源只是 Gitea DB 的一行，不需要 Server 先存在）。
+- `ensure_deploy_env` 先生成 `GITEA_OIDC_SECRET`=`OIDC_CLIENT_SECRET`；Gitea 先安装一次，写入真实 `data/endpoints/gitea.env`（URL + service token）和 `beecodeai` 登录源（登录源只是 Gitea DB 的一行，不需要 Server 先存在）；Server 最后读 endpoint 启动，OIDC provider 就绪。
 - Server 启动后 deploy.sh 校验 `$PUBLIC_URL/.well-known/openid-configuration`，最多重试 60s；仍不可达直接 fail loud。loopback 跳过（浏览器无法用回环地址完成登录）。
-- **首次 App Git 配置手工一次**：打开 Server App Git 页，用 `data/endpoints/gitea.env` 配置 Gitea。安装结束时只在第一次安装提示，重跑不再提示。
-- `data/endpoints/gitea.env` 在 Server 启动前是**引导用的部分 endpoint**（URL + OIDC 密钥，token 为空），Gitea 安装完成后被真实 token/endpoint 覆盖；若 Gitea 安装失败，seed 文件会留下，但 `data/install-complete` 不会写，下一次仍按首次安装提示处理。
-- 升级时 endpoint 已存在，Server install 自动写入，不再手工。
+- Git 配置由部署自动写入（Gitea URL、service token、登录源名、OIDC client id/secret），App Git 页只用于查看/覆盖，不需要手工填 token。
+- 若 Gitea 安装失败，endpoint 不会写，`data/install-complete` 也不会写，下一次仍按首次安装提示处理。
+- 升级时 endpoint 已存在，Gitea 复用/更新 token，Server install 直接读取，不再手工。
 
 ### 2.5 日常操作
 ```bash
@@ -129,16 +129,16 @@ sudo docker compose down
 cd <包根>
 sudo ./components/postgres/install.sh
 sudo ./components/meilisearch/install.sh
-sudo ./components/server/install.sh
 sudo ./components/gitea/install.sh
+sudo ./components/server/install.sh
 ```
 
 - 顶层 `deploy.sh` 总是全量本机；外部/子集只走手动组件，顺序同上。
 - 外部 PostgreSQL：只装 Server，`server.env` 写 `SERVER_DATABASE_URL`；需要额外网络时写 `SERVER_EXTRA_NETWORK`。
 - 外部 Meilisearch：只装 Server，`server.env` 写 `MEILISEARCH_URL/API_KEY/INDEX`（`data/endpoints/meilisearch.env` 不存在时使用）。
 - 外部 Gitea DB：只装 Gitea，`gitea.env` 写 `GITEA_DB_HOST`/`PORT`/`NAME`/`USER`/`SSL_MODE`/`NETWORK`；`deploy.env` 预写 `GITEA_DB_PASSWORD`。
-- 跨机 Gitea：Gitea 机设 `GITEA_SERVER_PUBLIC_URL` 后 install；把 `data/endpoints/gitea.env` 拷到 Server 包；首次 App Git 页手工配置。
-- Gitea 后装：先 `postgres install`（建 gitea 库）→ `gitea install`；Server 已装则在 App Git 页配置 endpoint。
+- 跨机 Gitea：Gitea 机设 `GITEA_SERVER_PUBLIC_URL` 后 install；把 `data/endpoints/gitea.env` 拷到 Server 包；重跑 `components/server/install.sh`，App Git 页只查看/覆盖。
+- Gitea 后装：先 `postgres install`（建 gitea 库）→ `gitea install`；Server 已装则重跑 `components/server/install.sh` 读取新 endpoint，App Git 页只查看/覆盖。
 
 ### 2.7 重置与断开
 ```bash
@@ -149,7 +149,7 @@ sudo docker compose exec -u postgres postgres psql -U beecodeai -d postgres \
 
 改完同步 `deploy.env` 的 `DB_PASSWORD`，重跑 `sudo ./deploy.sh`；Gitea 的库同理把角色换成 `gitea` 并同步 `GITEA_DB_PASSWORD`。
 
-- 断开 Gitea：删除 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App Git 页清配置行。
+- 断开 Gitea：删除 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App Git 页查看/清除数据库行。
 - 卸载：各组件目录 `sudo docker compose down`；卷和 `data/` 默认保留。
 
 ### 2.8 镜像
@@ -169,7 +169,7 @@ sudo docker compose exec -u postgres postgres psql -U beecodeai -d postgres \
 - `PUBLIC_URL` 探测不到：在 `deploy.env` 写 `PUBLIC_URL=http://<可达地址>:9630`，重跑。
 - 改 `DEPLOYMENT` 报错：改回原值，或彻底清理 `data/` 和旧卷。
 - 未知键/组件键位置错误：按错误里的文件名移动配置。
-- Gitea 登录/OIDC 失败：确认 Server 先起且 `PUBLIC_URL` 从 Gitea 容器可达（`docker exec beecodeai-gitea-<代号> curl -fsS <PUBLIC_URL>/.well-known/openid-configuration`）；确认两个 secret 相同，重跑 `gitea install`。
+- Gitea 登录/OIDC 失败：确认 Server 已启动且 `PUBLIC_URL` 从 Gitea 容器可达（`docker exec beecodeai-gitea-<代号> curl -fsS <PUBLIC_URL>/.well-known/openid-configuration`）；确认两个 secret 相同，重跑 `gitea install`。
 - 旧命令报 `unknown argument`：没有 `install` 子命令，直接 `sudo ./deploy.sh`。
 
 ### 2.10 closed Task 物化清理（Daemon 扫描）
@@ -522,9 +522,9 @@ Windows 客户端：
 
     sudo ./deploy.sh
 
-同一条命令内部：Server 先用预置的 Gitea URL 启动（token 为空，OIDC provider 就绪），Gitea 最后安装一次，写入真实 endpoint/token 和 `beecodeai` OIDC 登录源；deploy.sh 最后校验 discovery（最多 60s），不可达直接失败。
+同一条命令内部：Gitea 先安装一次，写入真实 endpoint/token 和 `beecodeai` OIDC 登录源；Server 最后读 endpoint 启动，OIDC provider 就绪；deploy.sh 最后校验 discovery（最多 60s），不可达直接失败。
 
-**首次 App Git 配置仍需手工一次**：打开 Server「App Git」页，用该 endpoint 配置 Gitea；这与 OIDC 登录源是两件事，不影响 Gitea 登录按钮。
+Git 配置由部署自动写入，App Git 页只查看/覆盖；这与 OIDC 登录源是两件事，不影响 Gitea 登录按钮。
 
 Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时在 `components/gitea/gitea.env` 写 `GITEA_ROOT_URL=https://git.example.com`（证书链要能被 Gitea 容器信任）。
 
@@ -535,7 +535,7 @@ Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时在 `co
     # Server 侧（本机或跨机）
     sudo ./components/server/install.sh
 
-- 跨机 Gitea：Gitea 机设 `GITEA_SERVER_PUBLIC_URL=http://<server-host>:9630` 后 install；把 Gitea 机 `data/endpoints/gitea.env` 拷到 Server 包同路径；首次 App Git 页手工配置。
+- 跨机 Gitea：Gitea 机设 `GITEA_SERVER_PUBLIC_URL=http://<server-host>:9630` 后 install；把 Gitea 机 `data/endpoints/gitea.env` 拷到 Server 包同路径；重跑 `components/server/install.sh`，App Git 页只查看/覆盖。
 - 外部 Gitea DB：只装 Gitea，按 6.1 配 `gitea.env` 与 `deploy.env` 口令；`GITEA_DB_HOST` 为空才是本机 PG。
 - 每组件装完可直接 `cd components/<c> && sudo docker compose ps|logs|down`；`down` 保留卷，`down -v` 才删卷。
 

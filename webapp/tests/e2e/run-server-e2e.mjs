@@ -96,13 +96,13 @@ try {
   assert.equal(health.deployment, deployment)
 
   if (health.initialized === false) {
-    await page.getByRole('heading', { name: '创建首位账号' }).waitFor()
+    await page.getByRole('heading', { name: '创建超级管理员账号' }).waitFor()
     await page.getByPlaceholder('8位部署引导码').fill(bootstrapCode)
     await page.getByPlaceholder('邮箱').fill(humanEmail)
     await page.getByPlaceholder('显示名称').fill('Server Admin')
     await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
     await page.getByPlaceholder('再次输入新密码', { exact: true }).fill(humanPassword)
-    await page.getByRole('button', { name: '创建首位账号' }).click()
+    await page.getByRole('button', { name: '创建超级管理员账号' }).click()
   } else {
     assert.equal(health.initialized, true)
     await page.getByRole('heading', { name: '登录艺爪编程' }).waitFor()

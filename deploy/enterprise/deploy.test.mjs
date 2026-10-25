@@ -283,12 +283,12 @@ test('render_component_env gives each component its own compose project and loca
   assert.doesNotMatch(env, /^SERVER_NETWORK=/m)
 })
 
-test('full install runs postgres, meilisearch, server, gitea and only announces first install once', () => {
+test('full install runs postgres, meilisearch, gitea, server and only announces first install once', () => {
   const pkg = packageCopy()
   writeDeployEnv(pkg)
   const fake = fakeTools(pkg)
   const order = join(pkg, 'order.log')
-  for (const component of ['postgres', 'meilisearch', 'server', 'gitea']) {
+  for (const component of ['postgres', 'meilisearch', 'gitea', 'server']) {
     const file = join(pkg, 'components', component, 'install.sh')
     writeFileSync(file, [
       '#!/usr/bin/env bash',
@@ -304,12 +304,12 @@ test('full install runs postgres, meilisearch, server, gitea and only announces 
   const env = { ...fake.env, ORDER_LOG: order }
   let result = run(pkg, join(pkg, 'deploy.sh'), env)
   assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(readFileSync(order, 'utf8').trim().split('\n'), ['postgres', 'meilisearch', 'server', 'gitea'])
-  assert.match(result.stdout, /First install: open the Server App Git page/)
+  assert.deepEqual(readFileSync(order, 'utf8').trim().split('\n'), ['postgres', 'meilisearch', 'gitea', 'server'])
+  assert.match(result.stdout, /First install: Git 配置已自动写入/)
 
   result = run(pkg, join(pkg, 'deploy.sh'), env)
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /Existing deployment: Server picked up the Gitea endpoint/)
+  assert.match(result.stdout, /Existing deployment: Git 配置已收敛/)
   assert.doesNotMatch(result.stdout, /First install:/)
 })
 
@@ -375,6 +375,12 @@ test('server installer uses external Meili/DB, supports an extra network and cle
   env = readFileSync(join(pkg, 'deploy.env'), 'utf8')
   assert.match(env, /^GITEA_URL=http:\/\/gitea$/m)
   assert.match(env, /^GITEA_SERVICE_TOKEN=new-token$/m)
+  const rendered = readFileSync(join(pkg, 'components/server/.env'), 'utf8')
+  assert.match(rendered, /^GITEA_URL=http:\/\/gitea$/m)
+  assert.match(rendered, /^GITEA_SERVICE_TOKEN=new-token$/m)
+  assert.match(rendered, /^GITEA_SSO_SOURCE_NAME=beecodeai$/m)
+  assert.match(rendered, /^OIDC_CLIENT_ID=beecodeai$/m)
+  assert.match(rendered, /^OIDC_CLIENT_SECRET=oidc-secret$/m)
 })
 
 test('gitea installer writes the OIDC source even before Server starts', () => {
@@ -431,6 +437,7 @@ test('documentation and scripts no longer contain old commands or removed flags'
     assert.doesNotMatch(text, /--reset-password\b/, file)
     assert.doesNotMatch(text, /--clear-gitea\b/, file)
     assert.doesNotMatch(text, /--database-host\b/, file)
+    assert.doesNotMatch(text, /预置 Gitea URL|seeded|App Git 页配置|App Git 页手工|Server 先起/, file)
   }
 })
 

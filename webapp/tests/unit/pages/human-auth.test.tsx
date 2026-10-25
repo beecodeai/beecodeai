@@ -144,7 +144,7 @@ describe('Human auth forms', () => {
       target: { value: 'password1' },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '创建首位账号' }))
+    fireEvent.click(screen.getByRole('button', { name: '创建超级管理员账号' }))
 
     await waitFor(() => expect(app.retry).toHaveBeenCalledOnce())
   })
@@ -180,7 +180,7 @@ describe('Human auth forms', () => {
       '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
     render(<HumanAuthScreen runtime={runtime('bootstrap')} />)
 
-    expect(screen.getByRole('heading', { name: '创建首位账号' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '创建超级管理员账号' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText('邮箱')).toHaveValue('')
     expect(screen.getByPlaceholderText('新密码')).toHaveValue('')
   })
