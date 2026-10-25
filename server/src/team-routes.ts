@@ -305,6 +305,7 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
   await orm.transaction(async (tx) => {
     const [team] = await tx.select().from(teams).where(eq(teams.id, p.id)).for('update')
     if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.id)
+    // 只按未软删代码库拦截：任务团队随代码库同步，无活库即任务全在软删库下，视为已删除。
     const [repoRow] = await tx
       .select({ count: sql<number>`count(*)::int` })
       .from(repos)

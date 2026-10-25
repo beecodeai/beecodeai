@@ -1022,6 +1022,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
       const allTasks = await tx
         .select({ id: tasks.id, credentialIds: tasks.credentialIds })
         .from(tasks)
+      // 操作结果数：真实更新了多少任务行，包含软删库下的任务，不能按任务可见性过滤。
       const rows = allTasks.filter((task) => numberArray(task.credentialIds).includes(p.id))
       const time = stamp()
       for (const task of rows) {
