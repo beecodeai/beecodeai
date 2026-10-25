@@ -124,15 +124,8 @@ export function TeamDetail() {
   const credentialCount = credentials.filter(
     (item) => item.scope === 'team' && item.teamId === id && !item.deleted && !item.frozen,
   ).length
-  const deleteBlocked = team !== null && (team.repoCount > 0 || team.taskCount > 0)
-  const deleteBlockedReason = team
-    ? [
-        team.repoCount > 0 ? String(team.repoCount) + ' 个代码库' : '',
-        team.taskCount > 0 ? String(team.taskCount) + ' 个任务' : '',
-      ]
-        .filter(Boolean)
-        .join('、')
-    : ''
+  const deleteBlocked = team !== null && team.repoCount > 0
+  const deleteBlockedReason = team ? String(team.repoCount) + ' 个代码库' : ''
   const ownerName = team?.owner?.displayName ?? team?.owner?.email ?? (team ? '未知用户' : '—')
   const selectedOwnerName = users.find((user) => user.id === ownerUserId)?.displayName ?? ownerName
   const canGovern = team?.canGovern === true
@@ -379,7 +372,7 @@ export function TeamDetail() {
           <DrawerHeader className="text-left">
             <DrawerTitle>删除团队「{team?.name ?? ''}」</DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复。团队下有代码库或任务时不能删除。
+              删除后无法恢复。团队下有代码库时不能删除。
             </DrawerDescription>
           </DrawerHeader>
           {deleteBlocked ? (

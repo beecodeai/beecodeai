@@ -83,7 +83,9 @@ async function applyTaskPlacement(
   if (Number(targetRepo.teamId) !== nextTeamId)
     throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
 
-  // 锁目标团队行：与 team/delete 的「锁团队 → 数任务」串行化，避免任务被移入正在删除的团队。
+  // 锁目标团队行：与 team/delete 的「锁团队 → 数活库」串行化。上方已校验目标库未软删且属于
+  // 该团队，而有活库的团队删不掉，因此任务不会被移入正在删除的团队；团队行锁同时串行化
+  // 团队归属变更与删除。
   await tx
     .select({ id: teams.id })
     .from(teams)

@@ -45,6 +45,7 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { mergeCredentialIds } from './task-credentials.js'
+import { taskRepoNotDeleted } from './task-visibility.js'
 
 const MAX_FILES = 32
 const MAX_FILE_BYTES = 100 * 1024
@@ -600,7 +601,10 @@ async function summariesFor(
       .from(credentialFiles)
       .where(inArray(credentialFiles.credentialId, ids))
       .orderBy(asc(credentialFiles.name)),
-    orm.select({ credentialIds: tasks.credentialIds }).from(tasks).where(eq(tasks.status, 'open')),
+    orm
+      .select({ credentialIds: tasks.credentialIds })
+      .from(tasks)
+      .where(and(eq(tasks.status, 'open'), taskRepoNotDeleted(orm))),
   ])
   const filesById = new Map<number, Array<Record<string, unknown>>>()
   for (const file of fileRows) {
