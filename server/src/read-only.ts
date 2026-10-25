@@ -14,6 +14,9 @@ type ServerMethod = (typeof SERVER_METHODS)[number]
  * - task/markReadThrough：打开任务自动标已读，只改自己的阅读标记；
  * - usage/generate：打开性能页自动生成用量报告，不落业务状态。
  * 不放行它们会让正常浏览就弹窗，违背「界面与普通账号一致」。
+ *
+ * 不要放行 computer/installConfig：它会签发/续期注册码，安装命令内嵌的注册码
+ * 可以换回既有 computerToken（daemon/computer/enroll），等于发放电脑控制凭证。
  */
 const READ_ONLY_ALLOWED_METHODS = [
   'auth/me',
@@ -59,7 +62,6 @@ const READ_ONLY_ALLOWED_METHODS = [
   'computer/status',
   'computer/resource',
   'computer/runtimeInfo',
-  'computer/installConfig',
   'computer/skillList',
   'computer/skillRead',
   'credential/list',

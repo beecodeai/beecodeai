@@ -143,4 +143,52 @@ describe.sequential('read-only demo account', () => {
     const result = await rpc('task/create', {}, readerToken)
     expect(result.body.code).not.toBe('ReadOnlyAccount')
   })
+
+  it('只读账号名下有已注册电脑也拿不到安装配置', async () => {
+    // 只读账号 + 名下有电脑：修复前这条路径会签发注册码，再经 enroll 换回 computerToken。
+    const created = await rpc('computer/create', { name: 'Reader laptop' }, readerToken)
+    expect(created.response.status).toBe(200)
+    const computerId = created.body.computerId as number
+
+    // 先以可写身份完成一次签发 + 注册：证明 owner 校验本来会放行，且电脑已持有 computerToken。
+    const issued = await rpc('computer/installConfig', { id: computerId }, readerToken)
+    expect(issued.response.status).toBe(200)
+    const code = JSON.parse(
+      Buffer.from(
+        String(issued.body.daemonInstallConfig).slice('beecodeai_'.length),
+        'base64url',
+      ).toString('utf8'),
+    ).enrollmentCode as string
+    const enrolled = await fetch(`${base}/api/daemon/computer/enroll`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${code}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ computerId }),
+    })
+    expect(enrolled.status).toBe(200)
+    const before = await target.one<{ enrollmentCode: string; enrollmentExpiresAt: Date }>(
+      'SELECT "enrollmentCode", "enrollmentExpiresAt" FROM computers WHERE id = $1',
+      [computerId],
+    )
+
+    await rpc('user/setReadOnly', { id: readerId, isReadOnly: true }, ownerToken)
+
+    const denied = await rpc('computer/installConfig', { id: computerId }, readerToken)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('ReadOnlyAccount')
+    expect(denied.body.data).toEqual({ qrImageUrl: QR })
+
+    // 拒绝发生在 handler 之前：注册码没有重签、也没有续期。
+    // 密文含随机 IV，任何一次 installConfig（即使只复用注册码）都会重写密文与过期时间。
+    const after = await target.one<{ enrollmentCode: string; enrollmentExpiresAt: Date }>(
+      'SELECT "enrollmentCode", "enrollmentExpiresAt" FROM computers WHERE id = $1',
+      [computerId],
+    )
+    expect(after?.enrollmentCode).toBe(before?.enrollmentCode)
+    expect(after?.enrollmentExpiresAt).toEqual(before?.enrollmentExpiresAt)
+
+    // 阴性对照：同一台电脑、同一个 owner，取消只读后仍能正常拿到安装配置。
+    await rpc('user/setReadOnly', { id: readerId, isReadOnly: false }, ownerToken)
+    const allowed = await rpc('computer/installConfig', { id: computerId }, readerToken)
+    expect(allowed.response.status).toBe(200)
+  })
 })
