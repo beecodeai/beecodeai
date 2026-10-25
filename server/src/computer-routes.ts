@@ -88,12 +88,13 @@ const computerCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const computerList: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ includeDeleted: z.boolean().optional() }), raw)
+  parse(z.object({}), raw)
+  // 软删=删除：列表始终排除已删电脑，不提供 includeDeleted 旁路。
   const rows = await db(ctx)
     .select({ computer: computers, ownerDisplayName: users.displayName })
     .from(computers)
     .leftJoin(users, eq(users.id, computers.ownerUserId))
-    .where(p.includeDeleted ? undefined : isNull(computers.deletedAt))
+    .where(isNull(computers.deletedAt))
     .orderBy(asc(computers.createdAt), asc(computers.id))
   const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
   return {
@@ -114,7 +115,7 @@ const computerGet: RpcHandler = async (ctx, raw) => {
     .select({ computer: computers, ownerDisplayName: users.displayName })
     .from(computers)
     .leftJoin(users, eq(users.id, computers.ownerUserId))
-    .where(eq(computers.id, p.id))
+    .where(and(eq(computers.id, p.id), isNull(computers.deletedAt)))
   if (!row) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
   const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
   return computerResponse(

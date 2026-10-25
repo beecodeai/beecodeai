@@ -64,6 +64,28 @@ function invalidateComputerStatus(computerId: number): void {
   statusVersions.set(computerId, (statusVersions.get(computerId) ?? 0) + 1)
   statusInFlight.delete(computerId)
 }
+
+type ComputerSetState = (
+  partial: Partial<ComputerState> | ((state: ComputerState) => Partial<ComputerState>),
+) => void
+
+/** 已删除（或确认已删）的电脑从列表与健康/状态缓存一并移除。 */
+function removeComputerState(set: ComputerSetState, computerId: number): void {
+  invalidateComputerHealth(computerId)
+  invalidateComputerStatus(computerId)
+  set((state) => {
+    const healthByComputerId = { ...state.healthByComputerId }
+    delete healthByComputerId[computerId]
+    const statusByComputerId = { ...state.statusByComputerId }
+    delete statusByComputerId[computerId]
+    return {
+      computers: state.computers.filter((computer) => computer.id !== computerId),
+      healthByComputerId,
+      statusByComputerId,
+    }
+  })
+}
+
 function isComputerOffline(error: unknown): boolean {
   return isSdkError(error) && error.code === 'ComputerOffline'
 }
@@ -103,10 +125,16 @@ export const useComputerStore = create<ComputerState>()((set) => ({
   async refreshComputer(computerId) {
     const client = getClient()
     if (!client) throw new Error('未连接服务器')
-    const refreshed = await client.computer.get({ id: computerId })
+    let refreshed: Computer
+    try {
+      refreshed = await client.computer.get({ id: computerId })
+    } catch (error) {
+      // 软删=删除：get 对已删电脑返回 404，这一提示与列表刷新同口径，从本机移除。
+      if (!isSdkError(error) || error.code !== 'ComputerNotFound') throw error
+      removeComputerState(set, computerId)
+      return
+    }
     set((state) => {
-      const remaining = state.computers.filter((computer) => computer.id !== computerId)
-      if (refreshed.deletedAt !== null) return { computers: remaining }
       const existingIndex = state.computers.findIndex((computer) => computer.id === computerId)
       if (existingIndex < 0) return { computers: [...state.computers, refreshed] }
       const computers = [...state.computers]
@@ -139,10 +167,17 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       }))
     } catch (error) {
       if (isOutcomeUnknown(error)) {
-        const actual = await client.computer.get({ id })
-        set((state) => ({
-          computers: state.computers.map((computer) => (computer.id === id ? actual : computer)),
-        }))
+        try {
+          const actual = await client.computer.get({ id })
+          set((state) => ({
+            computers: state.computers.map((computer) => (computer.id === id ? actual : computer)),
+          }))
+        } catch (reconcileError) {
+          // 软删=删除：回读 404 说明电脑已被删除，按删除处理。
+          if (!isSdkError(reconcileError) || reconcileError.code !== 'ComputerNotFound')
+            throw reconcileError
+          removeComputerState(set, id)
+        }
       }
       throw error
     }
@@ -152,63 +187,20 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     if (!client) throw new Error('未连接服务器')
     try {
       await client.computer.delete({ id })
-      invalidateComputerHealth(id)
-      invalidateComputerStatus(id)
-      set((state) => {
-        const healthByComputerId = { ...state.healthByComputerId }
-        delete healthByComputerId[id]
-        const statusByComputerId = { ...state.statusByComputerId }
-        delete statusByComputerId[id]
-        return {
-          computers: state.computers.filter((computer) => computer.id !== id),
-          healthByComputerId,
-          statusByComputerId,
-        }
-      })
+      removeComputerState(set, id)
     } catch (error) {
       if (isOutcomeUnknown(error)) {
         try {
           const actual = await client.computer.get({ id })
-          if (actual.deletedAt !== null) {
-            invalidateComputerHealth(id)
-            invalidateComputerStatus(id)
-          }
-          set((state) => {
-            if (actual.deletedAt === null) {
-              return {
-                computers: state.computers.map((computer) =>
-                  computer.id === id ? actual : computer,
-                ),
-              }
-            }
-            const healthByComputerId = { ...state.healthByComputerId }
-            delete healthByComputerId[id]
-            const statusByComputerId = { ...state.statusByComputerId }
-            delete statusByComputerId[id]
-            return {
-              computers: state.computers.filter((computer) => computer.id !== id),
-              healthByComputerId,
-              statusByComputerId,
-            }
-          })
+          // get 只会返回未删除的电脑：回读成功说明删除未提交，保留本机条目。
+          set((state) => ({
+            computers: state.computers.map((computer) => (computer.id === id ? actual : computer)),
+          }))
         } catch (reconcileError) {
-          if (isSdkError(reconcileError) && reconcileError.code === 'ComputerNotFound') {
-            invalidateComputerHealth(id)
-            invalidateComputerStatus(id)
-            set((state) => {
-              const healthByComputerId = { ...state.healthByComputerId }
-              delete healthByComputerId[id]
-              const statusByComputerId = { ...state.statusByComputerId }
-              delete statusByComputerId[id]
-              return {
-                computers: state.computers.filter((computer) => computer.id !== id),
-                healthByComputerId,
-                statusByComputerId,
-              }
-            })
-          } else {
+          // 软删=删除：回读 404 即删除已提交。
+          if (!isSdkError(reconcileError) || reconcileError.code !== 'ComputerNotFound')
             throw reconcileError
-          }
+          removeComputerState(set, id)
         }
       }
       throw error

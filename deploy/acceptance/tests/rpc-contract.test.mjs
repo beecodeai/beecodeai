@@ -214,15 +214,16 @@ test('derivation enumerates 16 methods and fails loud on unparseable shapes', ()
       ),
     /spread/,
   )
-  assert.throws(
-    () =>
-      parseHandlerInput(
-        'const computerBaz: RpcHandler = async (ctx, raw) => {\n  const p = parse(z.object({}), raw)\n}',
-        'computerBaz',
-      ),
-    /zero keys/,
-  )
   assert.throws(() => parseHandlerInput('const other: RpcHandler = async () => {}', 'computerNope'), /not found/)
+})
+
+test('derivation parses a zero-input handler to empty key sets', () => {
+  const zero = 'const computerBaz: RpcHandler = async (ctx, raw) => {\n  const p = parse(z.object({}), raw)\n}'
+  assert.deepEqual(parseHandlerInput(zero, 'computerBaz'), {
+    strict: false,
+    required: [],
+    optional: [],
+  })
 })
 
 test('derivation parses inline strict schemas and optional keys', () => {
@@ -243,7 +244,7 @@ test('derivation parses inline strict schemas and optional keys', () => {
     '  const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)',
     '}',
     'const computerList: RpcHandler = async (ctx, raw) => {',
-    '  const p = parse(z.object({ includeDeleted: z.boolean().optional() }), raw)',
+    '  const p = parse(z.object({ cursor: z.string().optional() }), raw)',
     '}',
   ].join('\n')
   assert.deepEqual(parseHandlerInput(optional, 'computerUpgradeDaemon'), {
@@ -254,7 +255,7 @@ test('derivation parses inline strict schemas and optional keys', () => {
   assert.deepEqual(parseHandlerInput(optional, 'computerList'), {
     strict: false,
     required: [],
-    optional: ['includeDeleted'],
+    optional: ['cursor'],
   })
 })
 

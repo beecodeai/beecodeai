@@ -52,7 +52,13 @@ describe('human-side computer/* RPC input contract', () => {
     expect(humanComputerMethods).toHaveLength(16)
     expect(contract.methods.map((entry) => entry.method)).toEqual([...humanComputerMethods].sort())
     for (const entry of contract.methods) {
-      expect(entry.required.length + entry.optional.length).toBeGreaterThan(0)
+      // computer/list 无入参，契约显式为空的 required/optional；其余方法都必须声明入参。
+      if (entry.method === 'computer/list') {
+        expect(entry.required).toEqual([])
+        expect(entry.optional).toEqual([])
+      } else {
+        expect(entry.required.length + entry.optional.length).toBeGreaterThan(0)
+      }
     }
   })
 

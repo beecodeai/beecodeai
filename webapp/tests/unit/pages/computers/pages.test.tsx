@@ -185,13 +185,15 @@ describe('Computer pages', () => {
     expect(await screen.findByText('Create destination')).toBeInTheDocument()
   })
 
-  it('does not request Computer capabilities for a deleted Computer', async () => {
-    api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
+  it('shows computer not found for a deleted Computer and does not request capabilities', async () => {
+    // 软删=删除：Server 对已删电脑的 computer/get 返回 404，不再返回带 deletedAt 的实体。
+    api.get.mockRejectedValue(new SdkError('电脑不存在', 404, 'ComputerNotFound'))
     useComputerStore.setState({ computers: [] })
     renderAt('/computers/1')
-    expect(await screen.findByText('已删除')).toBeInTheDocument()
+    expect(await screen.findByText('电脑不存在')).toBeInTheDocument()
     expect(api.resource).not.toHaveBeenCalled()
     expect(api.runtimeInfo).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '重新安装' })).not.toBeInTheDocument()
   })
 
   it('shows management sections on the detail page and monitoring on the resources page', async () => {
@@ -235,13 +237,13 @@ describe('Computer pages', () => {
   it('returns to the list after an unknown deletion outcome is confirmed by re-reading the central fact', async () => {
     api.delete.mockRejectedValueOnce(new SdkError('outcome unknown', 0, 'OutcomeUnknown'))
     api.get.mockResolvedValueOnce(computer) // 首次加载：正常电脑
-    api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // store 层未知结果回读
-    api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // 数据层确认回读
+    api.get.mockRejectedValueOnce(new SdkError('电脑不存在', 404, 'ComputerNotFound')) // store 层未知结果回读
+    api.get.mockRejectedValueOnce(new SdkError('电脑不存在', 404, 'ComputerNotFound')) // 数据层确认回读
     renderAt('/computers/1')
     await screen.findByText('重新安装')
     const { submit } = await openComputerDeleteSheet()
     fireEvent.click(submit)
-    // 回读中心事实确认 deletedAt !== null 后走同一 committed 跳转
+    // 回读 404 确认已删除后走同一 committed 跳转
     await screen.findByText('Computers list destination')
   })
 
