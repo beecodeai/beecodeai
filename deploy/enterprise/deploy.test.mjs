@@ -15,18 +15,157 @@ function packageCopy() {
   return root
 }
 
-function bash(root, script, env = {}) {
-  return spawnSync('bash', ['-c', script], {
-    cwd: root,
+function writeDeployEnv(pkg, lines = []) {
+  const base = [
+    'DEPLOYMENT=smoke',
+    'PORT=19630',
+    'PUBLIC_URL=http://10.1.2.3:19630',
+    'DB_PASSWORD=db-password',
+    'SECRET_KEY=secret-key',
+    'BOOTSTRAP_CODE=bootstrap',
+    'OIDC_CLIENT_ID=beecodeai',
+    'GITEA_OIDC_SECRET=oidc-secret',
+    'OIDC_CLIENT_SECRET=oidc-secret',
+  ]
+  writeFileSync(join(pkg, 'deploy.env'), base.concat(lines).join('\n') + '\n')
+}
+
+const fakeDockerLines = [
+  '#!/usr/bin/env bash',
+  'set -u',
+  'log="${FAKE_DOCKER_LOG:?}"',
+  'echo "$*" >>"$log"',
+  'stdin=""',
+  'if [[ ! -t 0 ]]; then stdin=$(cat || true); fi',
+  'if [[ -n "$stdin" ]]; then echo "STDIN:$stdin" >>"$log"; fi',
+  'cmd="${1:-}"',
+  'if [[ $# -gt 0 ]]; then shift; fi',
+  'case "$cmd" in',
+  '  info|version|load|rm|restart|tag) exit 0 ;;',
+  '  network) exit 0 ;;',
+  '  volume)',
+  '    case "${1:-}" in',
+  '      inspect) if [[ -f "$FAKE_DOCKER_STATE/volume-exists" ]]; then exit 0; else exit 1; fi ;;',
+  '      *) exit 0 ;;',
+  '    esac ;;',
+  '  image) exit 0 ;;',
+  '  inspect)',
+  '    fmt="${2:-}"',
+  '    case "$fmt" in',
+  '      *State.Health*) echo healthy ;;',
+  '      *State.Status*) echo running ;;',
+  '      *Config.Image*) echo "fake/image:tag" ;;',
+  '      *Mounts*) echo "true|/tmp" ;;',
+  '      *) echo "" ;;',
+  '    esac ;;',
+  '  compose)',
+  '    prev=""',
+  '    for a in "$@"; do',
+  '      if [[ "$prev" == "-f" && -f "$a" ]]; then',
+  '        echo "FILE:$a" >>"$FAKE_DOCKER_FILES"',
+  '        cat "$a" >>"$FAKE_DOCKER_FILES"',
+  '        echo "---" >>"$FAKE_DOCKER_FILES"',
+  '      fi',
+  '      prev="$a"',
+  '    done ;;',
+  '  exec)',
+  '    all="$* $stdin"',
+  '    if [[ "$all" == *"gitea admin user list"* ]]; then',
+  '      if [[ -f "$FAKE_DOCKER_STATE/admin-exists" ]]; then echo "1 admin admin@localhost"; fi',
+  '      exit 0',
+  '    fi',
+  '    if [[ "$all" == *"gitea admin user create"* ]]; then',
+  '      touch "$FAKE_DOCKER_STATE/admin-exists"',
+  '      echo "generated random password is \'fakepassword\'"',
+  '      exit 0',
+  '    fi',
+  '    if [[ "$all" == *"hostname -i"* ]]; then echo "172.18.0.2"; exit 0; fi',
+  '    if [[ "$all" == *"curl"* ]]; then',
+  '      if [[ -f "$FAKE_DOCKER_STATE/discovery-down" ]]; then exit 7; fi',
+  '      exit 0',
+  '    fi',
+  '    if [[ "$all" == *"psql"* ]]; then',
+  '      if [[ "$all" == *"pg_get_userbyid"* ]]; then',
+  '        if [[ "$all" == *"gitea"* ]]; then echo gitea; else echo beecodeai; fi',
+  '        exit 0',
+  '      fi',
+  '      if [[ "$all" == *"pg_roles"* ]]; then',
+  '        if [[ -f "$FAKE_DOCKER_STATE/role-missing" ]]; then exit 0; else echo 1; fi',
+  '        exit 0',
+  '      fi',
+  '      if [[ "$all" == *"pg_database"* ]]; then echo 1; exit 0; fi',
+  '      echo 1',
+  '      exit 0',
+  '    fi',
+  '    exit 0 ;;',
+  '  run)',
+  '    if [[ "$stdin" == *"from login_source"* ]]; then exit 0; fi',
+  '    echo 1 ;;',
+  '  *) exit 0 ;;',
+  'esac',
+]
+
+const fakeCurlLines = [
+  '#!/usr/bin/env bash',
+  'echo "CURL:$*" >>"${FAKE_DOCKER_LOG:?}"',
+  'url=""',
+  'for a in "$@"; do if [[ "$a" == http* ]]; then url="$a"; fi; done',
+  'case "$url" in',
+  '  *.well-known/openid-configuration) echo "{\\"issuer\\":\\"http://x\\"}" ;;',
+  '  */api/v1/user) exit 0 ;;',
+  '  */tokens) echo "{\\"sha1\\":\\"faketoken\\"}" ;;',
+  '  */registration-token) echo "{\\"token\\":\\"fakerunner\\"}" ;;',
+  '  *) exit 0 ;;',
+  'esac',
+]
+
+function fakeTools(pkg) {
+  const bin = join(pkg, 'fakebin')
+  const state = join(pkg, 'fakestate')
+  mkdirSync(bin, { recursive: true })
+  mkdirSync(state, { recursive: true })
+  writeFileSync(join(bin, 'docker'), fakeDockerLines.join('\n') + '\n', { mode: 0o755 })
+  writeFileSync(join(bin, 'curl'), fakeCurlLines.join('\n') + '\n', { mode: 0o755 })
+  return {
+    bin,
+    state,
+    env: {
+      PATH: bin + ':' + process.env.PATH,
+      BEECODEAI_DEPLOY_TEST_ROOT: '1',
+      FAKE_DOCKER_LOG: join(pkg, 'fake.log'),
+      FAKE_DOCKER_FILES: join(pkg, 'fake.files'),
+      FAKE_DOCKER_STATE: state,
+    },
+  }
+}
+
+function run(pkg, script, env = {}, args = []) {
+  return spawnSync(script, args, {
+    cwd: pkg,
     encoding: 'utf8',
     env: { ...process.env, BEECODEAI_DEPLOY_TEST_ROOT: '1', ...env },
   })
 }
 
+function bash(pkg, script, env = {}) {
+  return spawnSync('bash', ['-c', script], {
+    cwd: pkg,
+    encoding: 'utf8',
+    env: { ...process.env, BEECODEAI_DEPLOY_TEST_ROOT: '1', ...env },
+  })
+}
+
+function artifact(pkg, buildId = '20250101000000-abcdefabcdef') {
+  const dir = join(pkg, 'server-artifacts', buildId)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ buildId }))
+  return buildId
+}
+
 test('deploy.sh rejects arguments, including the old install action', () => {
   const pkg = packageCopy()
   for (const arg of ['install', 'upgrade', 'status', '--help']) {
-    const result = spawnSync(join(pkg, 'deploy.sh'), [arg], { encoding: 'utf8' })
+    const result = run(pkg, join(pkg, 'deploy.sh'), {}, [arg])
     assert.notEqual(result.status, 0)
     assert.match(result.stderr, /unknown argument/)
   }
@@ -35,7 +174,7 @@ test('deploy.sh rejects arguments, including the old install action', () => {
 test('component installers reject arguments', () => {
   const pkg = packageCopy()
   for (const component of ['postgres', 'meilisearch', 'server', 'gitea']) {
-    const result = spawnSync(join(pkg, 'components', component, 'install.sh'), ['install'], { encoding: 'utf8' })
+    const result = run(pkg, join(pkg, 'components', component, 'install.sh'), {}, ['install'])
     assert.notEqual(result.status, 0)
     assert.match(result.stderr, /unknown argument/)
   }
@@ -43,23 +182,24 @@ test('component installers reject arguments', () => {
 
 test('ensure_deploy_env creates package-local config and identity marker', () => {
   const pkg = packageCopy()
-  const run = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; echo "$DEPLOYMENT|$PORT|$GITEA_OIDC_SECRET|$OIDC_CLIENT_SECRET"')
-  assert.equal(run.status, 0, run.stderr)
-  const [deployment, port, oidc, client] = run.stdout.trim().split('|')
-  assert.equal(deployment, 'default')
-  assert.equal(port, '9630')
+  writeDeployEnv(pkg)
+  const result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; echo "$DEPLOYMENT|$PORT|$GITEA_OIDC_SECRET|$OIDC_CLIENT_SECRET"')
+  assert.equal(result.status, 0, result.stderr)
+  const [deployment, port, oidc, client] = result.stdout.trim().split('|')
+  assert.equal(deployment, 'smoke')
+  assert.equal(port, '19630')
   assert.equal(oidc, client)
-  assert.equal(readFileSync(join(pkg, 'data/deployment'), 'utf8').trim(), 'default')
+  assert.equal(readFileSync(join(pkg, 'data/deployment'), 'utf8').trim(), 'smoke')
   assert.equal(statSync(join(pkg, 'deploy.env')).mode & 0o777, 0o600)
-  assert.equal(statSync(join(pkg, 'data/deployment')).mode & 0o777, 0o600)
   const env = readFileSync(join(pkg, 'deploy.env'), 'utf8')
-  assert.match(env, /^DEPLOYMENT=default$/m)
-  assert.match(env, /^GITEA_OIDC_SECRET=\w+$/m)
+  assert.match(env, /^DEPLOYMENT=smoke$/m)
   assert.doesNotMatch(env, /^GITEA_DB_PASSWORD=/m)
+  assert.doesNotMatch(env, /^COMPONENTS=/m)
 })
 
-test('ensure_deploy_env is idempotent and refuses a changed deployment after uninstall', () => {
+test('ensure_deploy_env is idempotent and refuses a changed deployment', () => {
   const pkg = packageCopy()
+  writeDeployEnv(pkg)
   assert.equal(bash(pkg, '. components/lib/common.sh; ensure_deploy_env').status, 0)
   const first = readFileSync(join(pkg, 'deploy.env'), 'utf8')
   assert.equal(bash(pkg, '. components/lib/common.sh; ensure_deploy_env').status, 0)
@@ -68,47 +208,223 @@ test('ensure_deploy_env is idempotent and refuses a changed deployment after uni
   assert.equal(key(first, 'GITEA_OIDC_SECRET'), key(second, 'GITEA_OIDC_SECRET'))
   assert.equal(key(first, 'DB_PASSWORD'), key(second, 'DB_PASSWORD'))
 
-  const changed = first.replace(/^DEPLOYMENT=.*$/m, 'DEPLOYMENT=erp')
-  writeFileSync(join(pkg, 'deploy.env'), changed)
-  const run = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
-  assert.notEqual(run.status, 0)
-  assert.match(run.stderr, /does not match data\/deployment/)
+  writeFileSync(join(pkg, 'deploy.env'), second.replace(/^DEPLOYMENT=.*$/m, 'DEPLOYMENT=erp'))
+  const changed = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
+  assert.notEqual(changed.status, 0)
+  assert.match(changed.stderr, /does not match data\/deployment/)
+})
+
+test('deploy.env rejects removed keys and invalid values', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg, ['COMPONENTS=postgres,server'])
+  let result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /unsupported key COMPONENTS/)
+
+  writeDeployEnv(pkg, ['GITEA_HTTP_PORT=13300'])
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /belongs in components\/gitea\/gitea.env/)
+
+  writeDeployEnv(pkg)
+  writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace('PORT=19630', 'PORT=70000'))
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /invalid PORT/)
+
+  writeDeployEnv(pkg)
+  writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace('PUBLIC_URL=http://10.1.2.3:19630', 'PUBLIC_URL=ftp://x'))
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /invalid PUBLIC_URL/)
+})
+
+test('component env rejects shared/unknown keys and invalid gitea settings', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  writeFileSync(join(pkg, 'components/gitea/gitea.env'), 'GITEA_DB_PASSWORD=secret\n')
+  let result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; init_component_paths gitea')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /shared key; put it in deploy.env/)
+
+  writeFileSync(join(pkg, 'components/gitea/gitea.env'), 'COMPONENTS=postgres\n')
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; init_component_paths gitea')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /unknown key COMPONENTS/)
+
+  writeFileSync(join(pkg, 'components/gitea/gitea.env'), 'GITEA_HTTP_PORT=13300\nGITEA_SSH_PORT=13300\n')
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; init_component_paths gitea')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /must differ/)
+
+  writeFileSync(join(pkg, 'components/gitea/gitea.env'), 'GITEA_DB_HOST=pg.internal\n')
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; init_component_paths gitea')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /GITEA_DB_PORT is required/)
+
+  writeFileSync(join(pkg, 'components/gitea/gitea.env'), 'GITEA_DB_SSL_MODE=require\n')
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; init_component_paths gitea')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /must be empty or disable/)
 })
 
 test('render_component_env gives each component its own compose project and local Gitea DB host', () => {
   const pkg = packageCopy()
-  const run = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; init_component_paths gitea; render_component_env; echo "$PROJECT|$NETWORK"')
-  assert.equal(run.status, 0, run.stderr)
-  assert.equal(run.stdout.trim(), 'beecodeai-default-gitea|beecodeai-default')
+  writeDeployEnv(pkg)
+  const result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env; init_component_paths gitea; render_component_env; echo "$PROJECT|$NETWORK|$GITEA_HTTP_PORT_VALUE"')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout.trim(), 'beecodeai-smoke-gitea|beecodeai-smoke|13300')
   const env = readFileSync(join(pkg, 'components/gitea/.env'), 'utf8')
-  assert.match(env, /^COMPOSE_PROJECT_NAME=beecodeai-default-gitea$/m)
-  assert.match(env, /^NETWORK=beecodeai-default$/m)
-  assert.match(env, /^GITEA_DB_HOST=beecodeai-postgres-default$/m)
-  assert.match(env, /^SERVER_NETWORK=beecodeai-default$/m)
+  assert.match(env, /^COMPOSE_PROJECT_NAME=beecodeai-smoke-gitea$/m)
+  assert.match(env, /^NETWORK=beecodeai-smoke$/m)
+  assert.match(env, /^GITEA_DB_HOST=beecodeai-postgres-smoke$/m)
+  assert.match(env, /^GITEA_ROOT_URL=http:\/\/10.1.2.3:13300$/m)
+  assert.doesNotMatch(env, /^SERVER_NETWORK=/m)
 })
 
-test('manual component install works from a fresh package', () => {
+test('full install runs postgres, meilisearch, server, gitea and only announces first install once', () => {
   const pkg = packageCopy()
-  const result = bash(pkg, './components/postgres/install.sh', { PATH: process.env.PATH })
-  // The test environment may lack Docker; the important part is that the
-  // config initializer runs before Docker and no "run deploy.sh first" gate exists.
-  assert.doesNotMatch(result.stderr, /run deploy\.sh first|deploy\.env is missing/)
-  assert.equal(existsSync(join(pkg, 'deploy.env')), true)
-  assert.equal(existsSync(join(pkg, 'data/deployment')), true)
+  writeDeployEnv(pkg)
+  const fake = fakeTools(pkg)
+  const order = join(pkg, 'order.log')
+  for (const component of ['postgres', 'meilisearch', 'server', 'gitea']) {
+    const file = join(pkg, 'components', component, 'install.sh')
+    writeFileSync(file, [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'name=$(basename "$(dirname "$0")")',
+      'echo "$name" >> "$ORDER_LOG"',
+      'if [[ "$name" == "gitea" && ! -f "$(cd "$(dirname "$0")/../.." && pwd)/data/endpoints/gitea.env" ]]; then',
+      '  mkdir -p "$(cd "$(dirname "$0")/../.." && pwd)/data/endpoints"',
+      '  echo "GITEA_URL=http://gitea" > "$(cd "$(dirname "$0")/../.." && pwd)/data/endpoints/gitea.env"',
+      'fi',
+    ].join('\n') + '\n', { mode: 0o755 })
+  }
+  const env = { ...fake.env, ORDER_LOG: order }
+  let result = run(pkg, join(pkg, 'deploy.sh'), env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(readFileSync(order, 'utf8').trim().split('\n'), ['postgres', 'meilisearch', 'server', 'gitea'])
+  assert.match(result.stdout, /First install: open the Server App Git page/)
+
+  result = run(pkg, join(pkg, 'deploy.sh'), env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /Existing deployment: Server picked up the Gitea endpoint/)
+  assert.doesNotMatch(result.stdout, /First install:/)
 })
 
-test('documentation and scripts no longer contain old install subcommands', () => {
+test('postgres installer publishes POSTGRES_PUBLISH and skips the local gitea database for an external Gitea DB', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(pkg, 'components/postgres/postgres.env'), 'POSTGRES_PUBLISH=127.0.0.1:25432\n')
+  let result = run(pkg, join(pkg, 'components/postgres/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(readFileSync(join(pkg, 'fake.files'), 'utf8'), /127\.0\.0\.1:25432:5432/)
+
+  writeFileSync(join(pkg, 'components/gitea/gitea.env'), 'GITEA_DB_HOST=pg.internal\nGITEA_DB_PORT=5432\nGITEA_DB_NAME=gitea\nGITEA_DB_USER=gitea\n')
+  writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace(/^GITEA_DB_PASSWORD=.*\n/m, '').replace(/^GITEA_DB_PASSWORD=.*$/m, ''))
+  writeFileSync(join(pkg, 'fake.log'), '')
+  result = run(pkg, join(pkg, 'components/postgres/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /Gitea uses an external database/)
+  assert.doesNotMatch(readFileSync(join(pkg, 'fake.log'), 'utf8'), /CREATE ROLE "gitea"/)
+  assert.doesNotMatch(readFileSync(join(pkg, 'deploy.env'), 'utf8'), /^GITEA_DB_PASSWORD=/m)
+})
+
+test('meilisearch installer publishes and writes its endpoint', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(pkg, 'components/meilisearch/meilisearch.env'), 'MEILISEARCH_PUBLISH=127.0.0.1:27700\n')
+  const result = run(pkg, join(pkg, 'components/meilisearch/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(readFileSync(join(pkg, 'fake.files'), 'utf8'), /127\.0\.0\.1:27700:7700/)
+  const endpoint = readFileSync(join(pkg, 'data/endpoints/meilisearch.env'), 'utf8')
+  assert.match(endpoint, /^MEILISEARCH_URL=http:\/\/beecodeai-meilisearch-smoke:7700$/m)
+  assert.match(endpoint, /^MEILISEARCH_INDEX=tasks$/m)
+})
+
+test('server installer uses external Meili/DB, supports an extra network and clears Gitea keys without an endpoint', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg, ['GITEA_URL=http://old', 'GITEA_SERVICE_TOKEN=old-token'])
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(pkg, 'components/server/server.env'), [
+    'SERVER_DATABASE_URL=postgresql://user:TEST_ONLY_FAKE_pw@db.internal:5432/beecodeai',
+    'SERVER_EXTRA_NETWORK=shared-db',
+    'MEILISEARCH_URL=http://meili.internal:7700',
+    'MEILISEARCH_API_KEY=external-key',
+    'MEILISEARCH_INDEX=tasks',
+  ].join('\n') + '\n')
+  let result = run(pkg, join(pkg, 'components/server/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  let env = readFileSync(join(pkg, 'deploy.env'), 'utf8')
+  assert.match(env, /^GITEA_URL=$/m)
+  assert.match(env, /^GITEA_SERVICE_TOKEN=$/m)
+  assert.match(env, /^MEILISEARCH_URL=http:\/\/meili.internal:7700$/m)
+  assert.match(readFileSync(join(pkg, 'data/server-runtime.env'), 'utf8'), /db\.internal:5432\/beecodeai/)
+  const files = readFileSync(join(pkg, 'fake.files'), 'utf8')
+  assert.match(files, /name: shared-db/)
+  assert.match(files, /- extra/)
+
+  mkdirSync(join(pkg, 'data/endpoints'), { recursive: true })
+  writeFileSync(join(pkg, 'data/endpoints/gitea.env'), 'GITEA_URL=http://gitea\nGITEA_SERVICE_TOKEN=new-token\nGITEA_OIDC_CLIENT_SECRET=oidc-secret\n')
+  result = run(pkg, join(pkg, 'components/server/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  env = readFileSync(join(pkg, 'deploy.env'), 'utf8')
+  assert.match(env, /^GITEA_URL=http:\/\/gitea$/m)
+  assert.match(env, /^GITEA_SERVICE_TOKEN=new-token$/m)
+})
+
+test('gitea installer configures OIDC only when Server discovery is reachable', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  let result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(readFileSync(join(pkg, 'fake.log'), 'utf8'), /INSERT INTO login_source/)
+  const endpoint = readFileSync(join(pkg, 'data/endpoints/gitea.env'), 'utf8')
+  assert.match(endpoint, /^GITEA_URL=http:\/\/10\.1\.2\.3:13300$/m)
+  assert.match(endpoint, /^GITEA_SERVICE_TOKEN=faketoken$/m)
+
+  writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace('PUBLIC_URL=http://10.1.2.3:19630', 'PUBLIC_URL=http://127.0.0.1:19630'))
+  writeFileSync(join(pkg, 'fake.log'), '')
+  result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /OIDC skipped: Server URL is loopback/)
+
+  writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace('PUBLIC_URL=http://127.0.0.1:19630', 'PUBLIC_URL=http://10.1.2.3:19630'))
+  writeFileSync(join(fake.state, 'discovery-down'), '')
+  writeFileSync(join(pkg, 'fake.log'), '')
+  result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /OIDC skipped: .*not reachable/)
+})
+
+test('documentation and scripts no longer contain old commands or removed flags', () => {
   const files = [
     'deploy/enterprise/deploy.sh',
+    'deploy/enterprise/components/lib/common.sh',
+    'deploy/enterprise/components/postgres/install.sh',
+    'deploy/enterprise/components/meilisearch/install.sh',
+    'deploy/enterprise/components/server/install.sh',
+    'deploy/enterprise/components/gitea/install.sh',
+    'deploy/enterprise/components/gitea/README.md',
+    'deploy/enterprise/deploy.env.example',
     'deploy/release.mjs',
     'docs/enterprise-runbook.md',
-    'deploy/enterprise/components/gitea/README.md',
+    'docs/server-install.md',
     'deploy/provision/modules/60-enterprise.sh',
   ]
   for (const file of files) {
     const text = readFileSync(join(repo, file), 'utf8')
     assert.doesNotMatch(text, /\.\/deploy\.sh install\b/, file)
     assert.doesNotMatch(text, /components\/[a-z]+\/install\.sh install\b/, file)
+    assert.doesNotMatch(text, /--with-gitea\b/, file)
+    assert.doesNotMatch(text, /--reset-password\b/, file)
+    assert.doesNotMatch(text, /--clear-gitea\b/, file)
+    assert.doesNotMatch(text, /--database-host\b/, file)
   }
 })
 

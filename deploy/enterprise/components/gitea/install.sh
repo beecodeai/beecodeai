@@ -10,23 +10,6 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../lib/common.sh
 . "$SCRIPT_DIR/../lib/common.sh"
 
-IMAGE="$GITEA_IMAGE"
-HTTP_PORT=""
-SSH_PORT=""
-DB_HOST=""
-DB_PORT=""
-DB_NAME=""
-DB_USER=""
-DB_SSL_MODE=""
-DB_NETWORK=""
-ADMIN_USER=""
-ROOT_URL=""
-SERVER_PUBLIC_URL=""
-RUNNER_ENABLED=""
-SKIP_OIDC=0
-DB_PASSWORD_FILE=""
-DB_PASSWORD_ENV=""
-
 if [[ $# -ne 0 ]]; then
   fail "unknown argument: $1; run: sudo ./components/gitea/install.sh"
 fi
@@ -38,40 +21,23 @@ IMAGE=$(env_get "$COMPONENT_ENV" GITEA_IMAGE)
 [[ -n "$IMAGE" ]] || IMAGE="$GITEA_IMAGE"
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR" 2>/dev/null || true
-[[ -n "$PUBLIC_HOST" ]] || PUBLIC_HOST=$(env_get "$MANIFEST" PUBLIC_HOST)
-[[ -n "$PUBLIC_HOST" ]] || PUBLIC_HOST=$(detect_public_host)
-[[ -n "$PUBLIC_HOST" ]] || fail "PUBLIC_HOST is missing; set PUBLIC_URL in deploy.env"
+
 PUBLIC_URL=$(env_get "$MANIFEST" PUBLIC_URL)
-SERVER_PORT=$(env_get "$MANIFEST" PORT); [[ -n "$SERVER_PORT" ]] || SERVER_PORT=9630
-HTTP_PORT=$(env_get "$COMPONENT_ENV" GITEA_HTTP_PORT)
-[[ -n "$HTTP_PORT" ]] || HTTP_PORT=$(env_get "$MANIFEST" GITEA_HTTP_PORT)
-[[ -n "$HTTP_PORT" ]] || HTTP_PORT=13300
-SSH_PORT=$(env_get "$COMPONENT_ENV" GITEA_SSH_PORT)
-[[ -n "$SSH_PORT" ]] || SSH_PORT=$(env_get "$MANIFEST" GITEA_SSH_PORT)
-[[ -n "$SSH_PORT" ]] || SSH_PORT=13322
-DB_HOST=$(env_get "$COMPONENT_ENV" GITEA_DB_HOST)
-GITEA_DB_HOST_CONFIG="$DB_HOST"
-[[ -n "$DB_HOST" ]] || DB_HOST="$POSTGRES_CONTAINER"
-DB_PORT=$(env_get "$COMPONENT_ENV" GITEA_DB_PORT); [[ -n "$DB_PORT" ]] || DB_PORT=5432
-DB_NAME=$(env_get "$COMPONENT_ENV" GITEA_DB_NAME); [[ -n "$DB_NAME" ]] || DB_NAME=gitea
-DB_USER=$(env_get "$COMPONENT_ENV" GITEA_DB_USER); [[ -n "$DB_USER" ]] || DB_USER=gitea
-DB_SSL_MODE=$(env_get "$COMPONENT_ENV" GITEA_DB_SSL_MODE); [[ -n "$DB_SSL_MODE" ]] || DB_SSL_MODE=disable
-DB_NETWORK=$(env_get "$COMPONENT_ENV" GITEA_DB_NETWORK); [[ -n "$DB_NETWORK" ]] || DB_NETWORK="$NETWORK"
-ADMIN_USER=$(env_get "$COMPONENT_ENV" GITEA_ADMIN_USER); [[ -n "$ADMIN_USER" ]] || ADMIN_USER="admin"
-ROOT_URL=$(env_get "$COMPONENT_ENV" GITEA_ROOT_URL)
-[[ -n "$ROOT_URL" ]] || ROOT_URL=$(env_get "$MANIFEST" GITEA_ROOT_URL)
+[[ -n "$PUBLIC_URL" ]] || fail "PUBLIC_URL is missing; set PUBLIC_URL in deploy.env (e.g. PUBLIC_URL=http://<host>:9630)"
+HTTP_PORT="$GITEA_HTTP_PORT_VALUE"
+SSH_PORT="$GITEA_SSH_PORT_VALUE"
+ROOT_URL="$GITEA_ROOT_URL_VALUE"
 [[ -n "$ROOT_URL" ]] || ROOT_URL="http://$PUBLIC_HOST:$HTTP_PORT"
-[[ "$ROOT_URL" == http://* || "$ROOT_URL" == https://* ]] || fail "invalid GITEA_ROOT_URL '$ROOT_URL'"
 ROOT_URL=$(printf '%s' "$ROOT_URL" | sed 's:/$::')
-SERVER_PUBLIC_URL=$(env_get "$COMPONENT_ENV" GITEA_SERVER_PUBLIC_URL)
-[[ -n "$SERVER_PUBLIC_URL" ]] || SERVER_PUBLIC_URL="$PUBLIC_URL"
-[[ "$HTTP_PORT" =~ ^[0-9]+$ ]] || fail "invalid GITEA_HTTP_PORT '$HTTP_PORT'"
-[[ "$SSH_PORT" =~ ^[0-9]+$ ]] || fail "invalid GITEA_SSH_PORT '$SSH_PORT'"
-[[ "$HTTP_PORT" != "$SSH_PORT" ]] || fail "GITEA_HTTP_PORT and GITEA_SSH_PORT must differ"
-[[ "$HTTP_PORT" != "$SERVER_PORT" && "$SSH_PORT" != "$SERVER_PORT" ]] || fail "Gitea ports must differ from the Server port"
-RUNNER_ENABLED=$(env_get "$COMPONENT_ENV" GITEA_RUNNER_ENABLED)
-[[ -n "$RUNNER_ENABLED" ]] || RUNNER_ENABLED=$(env_get "$MANIFEST" GITEA_RUNNER_ENABLED)
-[[ -n "$RUNNER_ENABLED" ]] || RUNNER_ENABLED=1
+validate_http_url GITEA_ROOT_URL "$ROOT_URL"
+RUNNER_ENABLED="$GITEA_RUNNER_ENABLED_VALUE"
+DB_HOST="$GITEA_DB_HOST_VALUE"
+DB_PORT="$GITEA_DB_PORT_VALUE"
+DB_NAME="$GITEA_DB_NAME_VALUE"
+DB_USER="$GITEA_DB_USER_VALUE"
+DB_NETWORK="$GITEA_DB_NETWORK_VALUE"
+SERVER_PUBLIC_URL="$GITEA_SERVER_PUBLIC_URL_VALUE"
+ADMIN_USER="admin"
 
 ensure_gitea_image() {
   if [[ "$IMAGE" == "$GITEA_IMAGE" ]]; then
@@ -107,7 +73,7 @@ check_database() {
       rm -f /tmp/.pgpass
       exit $rc
     ' sh "$DB_HOST" "$DB_PORT" "$DB_USER" "$DB_NAME" >/dev/null 2>&1 ||
-    fail "cannot connect to PostgreSQL; create database/role $DB_NAME/$DB_USER and check --database-*"
+    fail "cannot connect to PostgreSQL; create database/role $DB_NAME/$DB_USER and check components/gitea/gitea.env"
 }
 
 wait_gitea() {
@@ -169,19 +135,46 @@ gitea_db_run() {
   return "$rc"
 }
 
+# Only use PUBLIC_URL as the OIDC issuer when this package has a healthy local
+# Server; cross-host setups must set GITEA_SERVER_PUBLIC_URL explicitly.
+resolve_oidc_server_url() {
+  if [[ -n "$SERVER_PUBLIC_URL" ]]; then
+    printf '%s' "${SERVER_PUBLIC_URL%/}"
+    return 0
+  fi
+  if [[ "$(container_health "$SERVER_CONTAINER")" == "healthy" ]]; then
+    printf '%s' "${PUBLIC_URL%/}"
+    return 0
+  fi
+  return 1
+}
+
+oidc_discovery_reachable() {
+  local url="$1"
+  docker exec "$GITEA_CONTAINER" curl -fsS --max-time 5 \
+    "$url/.well-known/openid-configuration" >/dev/null 2>&1
+}
+
 # Gitea's admin CLI only accepts the OAuth2 client secret as an argv flag, which
 # would expose it in the process list. The login-source row is plain JSON in
 # login_source, so insert it directly (secret on stdin). An existing source is
 # left untouched, matching the documented "same name means skip" contract.
 ensure_oidc_source() {
-  local password="$1" secret="$2" discovery host exists sql
-  [[ -n "$SERVER_PUBLIC_URL" ]] || { log "  [gitea] OIDC skipped: no Server public URL"; return 0; }
-  host=$(host_from_url "$SERVER_PUBLIC_URL")
+  local password="$1" secret="$2" discovery host exists sql server_url
+  server_url=$(resolve_oidc_server_url) || {
+    log "  [gitea] OIDC skipped: no GITEA_SERVER_PUBLIC_URL and no healthy local Server"
+    return 0
+  }
+  host=$(host_from_url "$server_url")
   if [[ "$host" == "127.0.0.1" || "$host" == "localhost" ]]; then
-    log "  [gitea] OIDC auto-config skipped: Server URL is loopback"
+    log "  [gitea] OIDC skipped: Server URL is loopback"
     return 0
   fi
-  discovery="$SERVER_PUBLIC_URL/.well-known/openid-configuration"
+  if ! oidc_discovery_reachable "$server_url"; then
+    warn "OIDC skipped: $server_url/.well-known/openid-configuration is not reachable from $GITEA_CONTAINER"
+    return 0
+  fi
+  discovery="$server_url/.well-known/openid-configuration"
   ensure_client_image
   exists=$(gitea_db_run "$password" "$OIDC_SOURCE_EXISTS_SQL" || true)
   if [[ -n "$exists" ]]; then
@@ -296,20 +289,9 @@ EOF
   chmod 600 "$file"
 }
 
-check_legacy_sqlite() {
-  local app_ini="$GITEA_DATA_DIR/gitea/conf/app.ini" db="$GITEA_DATA_DIR/gitea/gitea.db"
-  if [[ -f "$app_ini" ]] && grep -Eq '^[[:space:]]*DB_TYPE[[:space:]]*=[[:space:]]*sqlite3' "$app_ini"; then
-    fail "existing SQLite Gitea data found at $app_ini; this deployment uses PostgreSQL and will not migrate or delete it; move or clear $GITEA_DATA_DIR"
-  fi
-  if [[ -f "$db" ]]; then
-    fail "existing SQLite Gitea database found at $db; this deployment uses PostgreSQL and will not migrate or delete it; move or clear $GITEA_DATA_DIR"
-  fi
-}
-
 do_install() {
   ensure_docker
   ensure_disk
-  check_legacy_sqlite
   if ! docker inspect "$GITEA_CONTAINER" >/dev/null 2>&1; then
     if port_in_use "$HTTP_PORT"; then
       fail "Gitea HTTP port $HTTP_PORT is already in use"
@@ -326,14 +308,15 @@ do_install() {
 
   local db_password
   db_password=$(env_get "$MANIFEST" GITEA_DB_PASSWORD)
-  if [[ -z "$db_password" && -n "$DB_PASSWORD_FILE" ]]; then
-    db_password=$(tr -d '\r\n' <"$DB_PASSWORD_FILE")
+  if [[ -z "$db_password" ]]; then
+    if [[ "$GITEA_DB_EXTERNAL" == "1" ]]; then
+      fail "GITEA_DB_PASSWORD is missing; prewrite it in deploy.env before installing an external Gitea database"
+    fi
+    db_password=$(random_hex 24)
+    env_set "$MANIFEST" "GITEA_DB_PASSWORD=$db_password"
   fi
-  if [[ -z "$db_password" && -n "$DB_PASSWORD_ENV" ]]; then
-    db_password=$(printenv "$DB_PASSWORD_ENV" 2>/dev/null || true)
-  fi
-  [[ -n "$db_password" ]] ||
-    fail "GITEA_DB_PASSWORD is missing; prewrite it in deploy.env before installing an external Gitea database"
+  GITEA_DB_PASSWORD_VALUE="$db_password"
+  export GITEA_DB_PASSWORD_VALUE
   check_database "$db_password"
 
   GITEA_ADMIN_PASSWORD=$(env_get "$MANIFEST" GITEA_ADMIN_PASSWORD)
@@ -348,20 +331,9 @@ do_install() {
   chown 1000:1000 "$GITEA_DATA_DIR" "$RUNNER_DATA_DIR" 2>/dev/null || true
 
   env_set "$MANIFEST" \
-    "GITEA_HTTP_PORT=$HTTP_PORT" \
-    "GITEA_SSH_PORT=$SSH_PORT" \
-    "GITEA_DB_HOST=$GITEA_DB_HOST_CONFIG" \
-    "GITEA_DB_PORT=$DB_PORT" \
-    "GITEA_DB_NAME=$DB_NAME" \
-    "GITEA_DB_USER=$DB_USER" \
-    "GITEA_DB_SSL_MODE=$DB_SSL_MODE" \
-    "GITEA_DB_NETWORK=$DB_NETWORK" \
-    "GITEA_ADMIN_USER=$ADMIN_USER" \
+    "GITEA_SSO_SOURCE_NAME=beecodeai" \
     "GITEA_ADMIN_PASSWORD=$GITEA_ADMIN_PASSWORD" \
-    "GITEA_OIDC_SECRET=$GITEA_OIDC_SECRET" \
-    "GITEA_ROOT_URL=$ROOT_URL" \
-    "GITEA_DATA_DIR=$GITEA_DATA_DIR" \
-    "GITEA_RUNNER_ENABLED=$RUNNER_ENABLED"
+    "GITEA_OIDC_SECRET=$GITEA_OIDC_SECRET"
 
   local runtime="$DATA_DIR/gitea-runtime.yaml"
   printf 'services:\n  gitea:\n    image: %s\n' "$IMAGE" >"$runtime"
@@ -373,11 +345,7 @@ do_install() {
     fail "docker compose up gitea failed"
   wait_gitea
   ensure_admin
-  if [[ "$SKIP_OIDC" == "1" ]]; then
-    log "  [gitea] OIDC source deferred until the Server is configured"
-  else
-    ensure_oidc_source "$db_password" "$GITEA_OIDC_SECRET"
-  fi
+  ensure_oidc_source "$db_password" "$GITEA_OIDC_SECRET"
   create_service_token
   write_endpoint
   render_component_env
@@ -395,61 +363,13 @@ do_install() {
       fail "Runner container did not start: $RUNNER_CONTAINER"
   else
     docker rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
-    log "  [runner] skipped (--no-runner)"
+    log "  [runner] disabled (GITEA_RUNNER_ENABLED=0)"
   fi
   rm -f "$runtime"
   log "Gitea is ready: $ROOT_URL"
-  if docker inspect "$SERVER_CONTAINER" >/dev/null 2>&1; then
-    log "Server endpoint: $ENDPOINT_DIR/gitea.env"
-    log "First install: configure Gitea in the Server App Git page with this endpoint."
-  fi
+  log "Server endpoint: $ENDPOINT_DIR/gitea.env"
 }
 
-do_status() {
-  local state health runner running_image
-  state=$(container_state "$GITEA_CONTAINER")
-  health=$(container_health "$GITEA_CONTAINER")
-  runner=$(container_state "$RUNNER_CONTAINER")
-  running_image=$(docker inspect --format '{{.Config.Image}}' "$GITEA_CONTAINER" 2>/dev/null || true)
-  log "Component:      gitea"
-  log "Container:      $GITEA_CONTAINER"
-  log "State:          ${state:-not installed}"
-  log "Health:         ${health:-unknown}"
-  log "Version:        ${running_image:-$IMAGE}"
-  log "URL:            $(env_get "$MANIFEST" GITEA_ROOT_URL)"
-  log "Database:       $(env_get "$MANIFEST" GITEA_DB_HOST):$(env_get "$MANIFEST" GITEA_DB_PORT)/$(env_get "$MANIFEST" GITEA_DB_NAME)"
-  log "Runner:         ${runner:-not installed}"
-  log "Admin password: $GITEA_DATA_DIR/admin-password"
-}
-
-do_configure_oidc() {
-  ensure_docker
-  [[ "$(container_state "$GITEA_CONTAINER")" == "running" ]] ||
-    fail "Gitea container is not running: $GITEA_CONTAINER"
-  local db_password
-  db_password=$(env_get "$MANIFEST" GITEA_DB_PASSWORD)
-  [[ -n "$db_password" ]] ||
-    fail "GITEA_DB_PASSWORD is missing from deploy.env"
-  GITEA_OIDC_SECRET=$(env_get "$MANIFEST" GITEA_OIDC_SECRET)
-  [[ -n "$GITEA_OIDC_SECRET" ]] ||
-    fail "GITEA_OIDC_SECRET is missing from deploy.env"
-  GITEA_SERVICE_TOKEN=$(env_get "$MANIFEST" GITEA_SERVICE_TOKEN)
-  ensure_oidc_source "$db_password" "$GITEA_OIDC_SECRET"
-  if [[ -n "$GITEA_SERVICE_TOKEN" ]]; then
-    write_endpoint
-  fi
-  log "Gitea OIDC source beecodeai is configured"
-}
-
-do_uninstall() {
-  if [[ -f "$SCRIPT_DIR/compose.yaml" ]]; then
-    compose "$SCRIPT_DIR/compose.yaml" --profile runner down >/dev/null 2>&1 || true
-  fi
-  docker rm -f "$RUNNER_CONTAINER" "$GITEA_CONTAINER" >/dev/null 2>&1 || true
-  rm -f "$ENDPOINT_DIR/gitea.env" "$DATA_DIR/gitea-runtime.yaml"
-  log "gitea containers removed; data preserved: $GITEA_DATA_DIR"
-  log "If the Server no longer uses this Gitea: delete $ENDPOINT_DIR/gitea.env and rerun the installer."
-  log "Also clear the App Git configuration page; DB rows take precedence over env."
-}
-
-do_install
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  do_install
+fi

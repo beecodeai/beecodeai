@@ -1,23 +1,13 @@
 #!/usr/bin/env bash
 # PostgreSQL component: one container + one named volume + database provisioning.
 #
-# Install/upgrade/uninstall are component-scoped: they never touch the other
-# components' containers or the shared network. create-db is the only place
-# that creates roles/databases; it never changes an existing role's password
-# unless the operator passes --reset-password.
+# The installer creates the beecodeai database and, unless Gitea is configured
+# with an external PostgreSQL, the gitea database. Roles/databases are
+# idempotent; an existing role's password is never changed here.
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../lib/common.sh
 . "$SCRIPT_DIR/../lib/common.sh"
-
-IMAGE="$POSTGRES_IMAGE"
-PUBLISH_PORT=""
-PUBLISH_BIND="127.0.0.1"
-DB_NAME=""
-DB_USER=""
-PASSWORD_ENV=""
-PASSWORD_FILE=""
-RESET_PASSWORD=0
 
 if [[ $# -ne 0 ]]; then
   fail "unknown argument: $1; run: sudo ./components/postgres/install.sh"
@@ -28,12 +18,12 @@ ensure_deploy_env
 init_component_paths postgres
 IMAGE=$(env_get "$COMPONENT_ENV" POSTGRES_IMAGE)
 [[ -n "$IMAGE" ]] || IMAGE="$POSTGRES_IMAGE"
+parse_publish POSTGRES_PUBLISH "$(env_get "$COMPONENT_ENV" POSTGRES_PUBLISH)"
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR" 2>/dev/null || true
 
 runtime_override() {
   local file="$DATA_DIR/postgres-runtime.yaml"
-  rm -f "$DATA_DIR/postgres-publish.yaml"
   {
     printf 'services:\n  postgres:\n    image: %s\n' "$IMAGE"
     if [[ -n "$PUBLISH_PORT" ]]; then
@@ -66,67 +56,10 @@ ensure_postgres_image() {
   fi
 }
 
-do_install() {
-  ensure_docker
-  ensure_disk
-  ensure_network
-  if [[ -n "$PUBLISH_PORT" ]]; then
-    env_set "$MANIFEST" "POSTGRES_PUBLISH=$PUBLISH_BIND:$PUBLISH_PORT"
-  fi
-  ensure_postgres_image
-  runtime_override
-  render_component_env
-  log "Starting PostgreSQL ($IMAGE)"
-  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/postgres-runtime.yaml" up -d --remove-orphans ||
-    fail "docker compose up postgres failed"
-  wait_for_query 120 || fail "PostgreSQL did not accept queries"
-  rm -f "$DATA_DIR/postgres-runtime.yaml"
-  DB_NAME=beecodeai DB_USER=beecodeai PASSWORD_ENV=DB_PASSWORD do_create_db
-  if [[ -z "$(env_get "$MANIFEST" GITEA_DB_PASSWORD)" ]]; then
-    env_set "$MANIFEST" "GITEA_DB_PASSWORD=$(random_hex 24)"
-  fi
-  DB_NAME=gitea DB_USER=gitea PASSWORD_ENV=GITEA_DB_PASSWORD do_create_db
-  render_component_env
-  log "PostgreSQL is ready: $POSTGRES_CONTAINER ($POSTGRES_VOLUME)"
-}
-
-do_status() {
-  local state health published volume running_image
-  state=$(container_state "$POSTGRES_CONTAINER")
-  health=$(container_health "$POSTGRES_CONTAINER")
-  published=$(env_get "$MANIFEST" POSTGRES_PUBLISH)
-  running_image=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES_CONTAINER" 2>/dev/null || true)
-  volume="$POSTGRES_VOLUME"
-  log "Component:      postgres"
-  log "Container:      $POSTGRES_CONTAINER"
-  log "State:          ${state:-not installed}"
-  log "Health:         ${health:-unknown}"
-  log "Image:          ${running_image:-$IMAGE}"
-  log "Volume:         $volume"
-  log "Published:      ${published:-no}"
-  if [[ "$state" == "running" ]] && wait_for_query 5 >/dev/null 2>&1; then
-    log "Query:          ok"
-  fi
-}
-
-do_uninstall() {
-  if [[ -f "$SCRIPT_DIR/compose.yaml" ]]; then
-    compose "$SCRIPT_DIR/compose.yaml" down >/dev/null 2>&1 || true
-  fi
-  docker rm -f "$POSTGRES_CONTAINER" >/dev/null 2>&1 || true
-  log "postgres containers removed; data volume preserved: $POSTGRES_VOLUME"
-}
-
 read_password() {
-  local value=""
-  if [[ -n "$PASSWORD_FILE" ]]; then
-    [[ -r "$PASSWORD_FILE" ]] || fail "password file is not readable: $PASSWORD_FILE"
-    value=$(tr -d '\r\n' <"$PASSWORD_FILE")
-  elif [[ -n "$PASSWORD_ENV" ]]; then
-    value=$(printenv "$PASSWORD_ENV" 2>/dev/null || true)
-    [[ -n "$value" ]] || value=$(env_get "$MANIFEST" "$PASSWORD_ENV")
-  fi
-  [[ -n "$value" ]] || fail "a password is required (--password-file or --password-env)"
+  local value
+  value=$(env_get "$MANIFEST" "$PASSWORD_ENV")
+  [[ -n "$value" ]] || fail "deploy.env is missing $PASSWORD_ENV"
   printf '%s' "$value"
 }
 
@@ -179,26 +112,21 @@ run_role_sql() {
 }
 
 do_create_db() {
-  [[ -n "$DB_NAME" && -n "$DB_USER" ]] || fail "create-db requires --database and --user"
+  [[ -n "$DB_NAME" && -n "$DB_USER" ]] || fail "internal error: database name/user is empty"
   [[ "$DB_NAME" =~ ^[a-z_][a-z0-9_]*$ ]] || fail "invalid database name '$DB_NAME'"
   [[ "$DB_USER" =~ ^[a-z_][a-z0-9_]*$ ]] || fail "invalid user name '$DB_USER'"
   ensure_docker
   [[ "$(container_state "$POSTGRES_CONTAINER")" == "running" ]] ||
     fail "PostgreSQL container is not running: $POSTGRES_CONTAINER"
-  env_require "$MANIFEST" DB_PASSWORD >/dev/null
   local password
   password=$(read_password)
 
   if ! role_exists; then
     log "Creating role $DB_USER"
-    run_role_sql "CREATE ROLE \"$DB_USER\" LOGIN PASSWORD '$(sql_password_literal "$password")';"
+    run_role_sql "CREATE ROLE \"$DB_USER\" LOGIN PASSWORD '$(sql_password_literal "$password")';" ||
+      fail "cannot create role $DB_USER"
   elif ! role_login_ok "$password"; then
-    if [[ "$RESET_PASSWORD" == "1" ]]; then
-      log "Resetting password for existing role $DB_USER (explicit --reset-password)"
-      run_role_sql "ALTER ROLE \"$DB_USER\" LOGIN PASSWORD '$(sql_password_literal "$password")';"
-    else
-      fail "role $DB_USER exists but the configured password does not work; confirm and re-run with --reset-password"
-    fi
+    fail "role $DB_USER exists but the configured password does not work; reset it with psql (docs/enterprise-runbook.md) or restore the matching $PASSWORD_ENV"
   fi
 
   local exists owner
@@ -208,7 +136,8 @@ do_create_db() {
     log "Creating database $DB_NAME owned by $DB_USER"
     docker exec -u postgres "$POSTGRES_CONTAINER" \
       psql -U beecodeai -d postgres -v ON_ERROR_STOP=1 \
-      -c "CREATE DATABASE \"$DB_NAME\" OWNER \"$DB_USER\"" >/dev/null
+      -c "CREATE DATABASE \"$DB_NAME\" OWNER \"$DB_USER\"" >/dev/null ||
+      fail "cannot create database $DB_NAME"
   else
     owner=$(docker exec -u postgres "$POSTGRES_CONTAINER" \
       psql -U beecodeai -d postgres -Atc "select pg_get_userbyid(datdba) from pg_database where datname = '$DB_NAME'")
@@ -218,6 +147,36 @@ do_create_db() {
 
   db_login_ok "$password" || fail "role $DB_USER cannot log in to database $DB_NAME"
   log "Database ready: $DB_NAME (owner $DB_USER)"
+}
+
+do_install() {
+  ensure_docker
+  ensure_disk
+  ensure_network
+  ensure_postgres_image
+  runtime_override
+  render_component_env
+  log "Starting PostgreSQL ($IMAGE)"
+  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/postgres-runtime.yaml" up -d --remove-orphans ||
+    fail "docker compose up postgres failed"
+  wait_for_query 120 || fail "PostgreSQL did not accept queries"
+  rm -f "$DATA_DIR/postgres-runtime.yaml"
+
+  DB_NAME=beecodeai DB_USER=beecodeai PASSWORD_ENV=DB_PASSWORD do_create_db
+
+  local gitea_db_host
+  gitea_db_host=$(env_get "$PACKAGE_DIR/components/gitea/gitea.env" GITEA_DB_HOST)
+  if [[ -n "$gitea_db_host" ]]; then
+    log "Gitea uses an external database ($gitea_db_host); skipping the local gitea database"
+  else
+    if [[ -z "$(env_get "$MANIFEST" GITEA_DB_PASSWORD)" ]]; then
+      env_set "$MANIFEST" "GITEA_DB_PASSWORD=$(random_hex 24)"
+    fi
+    DB_NAME=gitea DB_USER=gitea PASSWORD_ENV=GITEA_DB_PASSWORD do_create_db
+  fi
+
+  render_component_env
+  log "PostgreSQL is ready: $POSTGRES_CONTAINER ($POSTGRES_VOLUME)"
 }
 
 do_install

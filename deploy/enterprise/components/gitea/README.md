@@ -16,7 +16,7 @@ sudo ./components/gitea/install.sh
 - 本机 PostgreSQL：postgres install 会建/验 `beecodeai`、`gitea` 两个库，并生成 `GITEA_DB_PASSWORD`。
 - 外部 Gitea DB：`components/gitea/gitea.env` 写非空 `GITEA_DB_HOST` + `PORT/NAME/USER`；`deploy.env` 必须先预写 `GITEA_DB_PASSWORD`，否则 install 直接报错。
 - 外部 PG 的 database/role 由客户 DBA 预创建；安装器只验证连接，不建库。
-- 已有 SQLite 数据（`app.ini` 的 sqlite3 或 `gitea.db`）直接报错，不迁移、不删除。
+- 已有 SQLite 数据不再自动识别；本组件只支持 PostgreSQL，请先自行迁移或清理。
 
 ## 默认值
 
@@ -28,7 +28,7 @@ sudo ./components/gitea/install.sh
 
 ## OIDC
 
-- Gitea 最后安装时，若本机 Server 容器 healthy，或 `GITEA_SERVER_PUBLIC_URL` 非空，install 会自动创建/更新 `beecodeai` OIDC source。
+- Gitea 最后安装时，只有本机 Server 容器 healthy（或 `GITEA_SERVER_PUBLIC_URL` 非空）**且** discovery 从 Gitea 容器可达，才会创建/跳过 `beecodeai` 登录源；loopback 或 discovery 不通会跳过并打印 warning。
 - OIDC secret 由 `ensure_deploy_env` 在 Server 之前生成：`GITEA_OIDC_SECRET`=`OIDC_CLIENT_SECRET`；Gitea install 不重新生成。
 - 跨机：Gitea 机设 `GITEA_SERVER_PUBLIC_URL=http://<server-host>:9630` 后重跑 install；endpoint 拷到 Server 包，首次在 Server App Git 页配置 Gitea。
 - 解绑：删 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`（Server install 清 Gitea 集成键），再到 App Git 页清行。
@@ -37,13 +37,13 @@ sudo ./components/gitea/install.sh
 
 ```bash
 cd components/gitea
-docker compose ps
-docker compose logs -f
-docker compose down          # 保留 data/ 和卷
+sudo docker compose ps
+sudo docker compose logs -f
+sudo docker compose down          # 保留 data/ 和卷
 ```
 
 - 升级：替换包内容，重跑 `sudo ./deploy.sh`（或单独重跑 `components/gitea/install.sh`）。
-- 移除：`docker compose down`；`data/gitea` 按需手工删。
+- 移除：`sudo docker compose down`；`data/gitea` 按需手工删。
 - 重置管理员：用 Gitea 容器内 `gitea admin user change-password`，或删除 `data/gitea` 重建（会丢数据，确认后操作）。
 
 ## 使用

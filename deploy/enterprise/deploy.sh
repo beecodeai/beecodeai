@@ -24,6 +24,9 @@ ensure_docker
 ensure_disk
 ensure_network
 
+had_gitea_endpoint=0
+[[ -f "$DATA_DIR/endpoints/gitea.env" ]] && had_gitea_endpoint=1
+
 install_component() {
   local component="$1"
   log ""
@@ -37,11 +40,18 @@ install_component server
 install_component gitea
 
 log ""
+gitea_url=$(env_get "$DATA_DIR/endpoints/gitea.env" GITEA_URL)
+[[ -n "$gitea_url" ]] || gitea_url="not configured"
 log "BeeCodeAI enterprise is ready."
 log "  Server:      $PUBLIC_URL"
-log "  Gitea:       http://$PUBLIC_HOST:$GITEA_HTTP_PORT"
+log "  Gitea:       $gitea_url"
 log "  Endpoint:    $DATA_DIR/endpoints/gitea.env"
+log "  Admin:       $DATA_DIR/gitea/admin-password"
 log ""
-log "First install: open the Server App Git page and configure Gitea with the endpoint above."
-log "Upgrade:       replace the package contents, then run sudo ./deploy.sh again."
+if [[ "$had_gitea_endpoint" == "0" ]]; then
+  log "First install: open the Server App Git page and configure Gitea with the endpoint above."
+else
+  log "Existing deployment: Server picked up the Gitea endpoint on this run."
+fi
+log "Upgrade: replace the package contents, then run sudo ./deploy.sh again."
 log "Component ops: cd components/<name> && docker compose ps|logs|down"
