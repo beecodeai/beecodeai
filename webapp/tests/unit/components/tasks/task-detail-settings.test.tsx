@@ -72,9 +72,14 @@ vi.mock('@/components/tasks/task-message-editor.js', () => ({
 vi.mock('@/components/repo-picker.js', () => ({
   RepoPicker: ({ visible, onSelect }: { visible: boolean; onSelect: (id: number) => void }) =>
     visible ? (
-      <button type="button" onClick={() => onSelect(2)}>
-        选择库二
-      </button>
+      <div>
+        <button type="button" onClick={() => onSelect(2)}>
+          选择库二
+        </button>
+        <button type="button" onClick={() => onSelect(3)}>
+          选择库三
+        </button>
+      </div>
     ) : null,
 }))
 vi.mock('@/components/tasks/set-parent-picker.js', () => ({ SetParentPicker: () => null }))
@@ -134,6 +139,8 @@ function renderSettings(
     repoLoading?: boolean
     reposLoading?: boolean
     repoLockReason?: string
+    teams?: TeamConfig[]
+    repos?: RepoConfig[]
   } = {},
 ) {
   return render(
@@ -141,8 +148,8 @@ function renderSettings(
       <TaskDetailSettings
         task={task(overrides)}
         repoName="库一"
-        repos={REPOS}
-        teams={TEAMS}
+        repos={props.repos ?? REPOS}
+        teams={props.teams ?? TEAMS}
         agents={[]}
         repoEditable={props.repoEditable ?? true}
         repoLoading={props.repoLoading ?? false}
@@ -174,6 +181,54 @@ describe('TaskDetailSettings', () => {
     expect(mocks.updateTask).toHaveBeenCalledWith(
       5,
       expect.objectContaining({ repoId: 2, title: '任务标题' }),
+    )
+  })
+
+  it('待办：换团队只改表单，不发请求、不弹提示；代码库未选择且保存禁用', () => {
+    renderSettings(
+      {},
+      {
+        teams: [...TEAMS, { id: 2, name: '团队二' } as unknown as TeamConfig],
+        repos: [...REPOS, { id: 3, name: '库三', teamId: 2 } as unknown as RepoConfig],
+      },
+    )
+
+    fireEvent.click(screen.getByText('团队').closest('button')!)
+    fireEvent.click(screen.getByText('团队二').closest('button')!)
+
+    expect(
+      screen
+        .getAllByRole('button')
+        .find(
+          (button) =>
+            button.textContent?.includes('团队') && button.textContent?.includes('团队二'),
+        ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('未选择', { exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(mocks.updateTask).not.toHaveBeenCalled()
+    expect(mocks.toast.info).not.toHaveBeenCalledWith('已切换团队，请重新选择代码库')
+  })
+
+  it('待办：换团队后选库保存，只发一次请求且同时带团队和库', async () => {
+    renderSettings(
+      {},
+      {
+        teams: [...TEAMS, { id: 2, name: '团队二' } as unknown as TeamConfig],
+        repos: [...REPOS, { id: 3, name: '库三', teamId: 2 } as unknown as RepoConfig],
+      },
+    )
+
+    fireEvent.click(screen.getByText('团队').closest('button')!)
+    fireEvent.click(screen.getByText('团队二').closest('button')!)
+    fireEvent.click(screen.getByText('代码库').closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: '选择库三' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
+    expect(mocks.updateTask).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({ teamId: 2, repoId: 3 }),
     )
   })
 

@@ -1,11 +1,13 @@
 /**
  * RepoButtonGroup — 建任务 / 编辑任务选库
  *
- * 平铺当前团队的代码库胶囊：默认 4 个，其余「展开全部 N」就地展开/收起，不弹层。
+ * 平铺当前团队的代码库胶囊：默认 4 个，第 5 个起「更多…」打开 RepoPicker 单选弹层。
+ * 选中项不在前 4 个时，行末补一个胶囊，保证当前选择始终可见。
  * 没有代码库时显示提示；任务必须有库才能提交。
  */
 
 import { useState } from 'react'
+import { RepoPicker } from '@/components/repo-picker.js'
 import { cn } from '@/lib/utils'
 import type { RepoConfig } from '@/services/repo-store.js'
 
@@ -14,7 +16,7 @@ const DEFAULT_TILE_COUNT = 4
 interface RepoButtonGroupProps {
   /** 当前团队的代码库（置顶优先 → 名称） */
   repos: RepoConfig[]
-  /** 全量代码库；仅用于「展开全部 N」计数兜底 */
+  /** 全量代码库；只读模式下用于显示当前库名称 */
   allRepos: RepoConfig[]
   /** 当前选中的真实库；null 表示未选或无库 */
   selectedId?: number | null
@@ -37,7 +39,7 @@ export function RepoButtonGroup({
   disabledReason,
   loading = false,
 }: RepoButtonGroupProps) {
-  const [expanded, setExpanded] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   if (disabled || loading) {
     return (
@@ -53,13 +55,13 @@ export function RepoButtonGroup({
     )
   }
 
-  const tiled = expanded ? repos : repos.slice(0, DEFAULT_TILE_COUNT)
-  const hiddenCount = Math.max(0, repos.length - tiled.length)
+  const tiled = repos.slice(0, DEFAULT_TILE_COUNT)
   const selectedOutsideList =
     selectedId != null && !tiled.some((repo) => repo.id === selectedId)
       ? repos.find((repo) => repo.id === selectedId)
       : undefined
   const chips = selectedOutsideList ? [...tiled, selectedOutsideList] : tiled
+  const hiddenCount = Math.max(0, repos.length - chips.length)
 
   return (
     <div className="px-4 py-3.5">
@@ -91,23 +93,27 @@ export function RepoButtonGroup({
           {hiddenCount > 0 && (
             <button
               type="button"
-              onClick={() => setExpanded(true)}
+              onClick={() => setPickerOpen(true)}
               className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-foreground active:bg-muted/50"
             >
-              展开全部 {repos.length}
-            </button>
-          )}
-          {expanded && repos.length > DEFAULT_TILE_COUNT && (
-            <button
-              type="button"
-              onClick={() => setExpanded(false)}
-              className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-muted-foreground active:bg-muted/50"
-            >
-              收起
+              更多…
             </button>
           )}
         </div>
       )}
+      <RepoPicker
+        visible={pickerOpen}
+        title="选择代码库"
+        repos={repos}
+        disabledId={selectedId}
+        showCurrent
+        currentFirst
+        onSelect={(id) => {
+          onSelect(id)
+          setPickerOpen(false)
+        }}
+        onClose={() => setPickerOpen(false)}
+      />
     </div>
   )
 }

@@ -41,8 +41,10 @@ import {
 } from '@/components/ui/drawer'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useMyComputers } from '@/hooks/use-my-computers'
+import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
+import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
@@ -174,6 +176,19 @@ export function TaskList() {
   const activeTeamId = useTeamStore((s) => s.activeTeamId)
   const setActiveTeam = useTeamStore((s) => s.setActiveTeam)
   const getTeamTaskCount = useTeamStore((s) => s.getTeamTaskCount)
+  const teamCounts = useTeamOpenTaskCounts()
+  const sortedTeams = useMemo(
+    () => sortTeamsByOpenTaskCount(teams, teamCounts),
+    [teams, teamCounts],
+  )
+  const switchableTeams = useMemo(
+    () => [
+      { id: MINE_TEAM_ID, name: MINE_TEAM_NAME },
+      { id: DEFAULT_TEAM_ID, name: '全部任务' },
+      ...sortedTeams,
+    ],
+    [sortedTeams],
+  )
   const runtime = useAppRuntime()
   const currentUserId = runtime.user?.id
   const { copy, copied } = useClipboard()
@@ -321,12 +336,11 @@ ${errorDetail || '无详细信息'}`
                 <DrawerTitle className="sr-only">切换团队</DrawerTitle>
                 <DrawerDescription className="sr-only">选择一个团队查看对应任务</DrawerDescription>
                 <div className="min-h-0 flex-1 overflow-auto">
-                  {[
-                    { id: MINE_TEAM_ID, name: MINE_TEAM_NAME },
-                    { id: DEFAULT_TEAM_ID, name: '全部任务' },
-                    ...teams,
-                  ].map((team) => {
-                    const count = getTeamTaskCount(team.id, taskById, currentUserId)
+                  {switchableTeams.map((team) => {
+                    const count =
+                      team.id < 0
+                        ? getTeamTaskCount(team.id, taskById, currentUserId)
+                        : (teamCounts.get(team.id) ?? 0)
                     const isActive = team.id === activeTeamId
                     return (
                       <button

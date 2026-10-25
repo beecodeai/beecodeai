@@ -2,7 +2,7 @@
  * TaskForm — 任务创建表单
  *
  * 功能：
- * - 先选团队（默认第一项），再选该团队的代码库；必须有库才能提交
+ * - 先选团队（有首页上下文用当前团队，否则默认排序第一项），再选该团队的代码库；必须有库才能提交
  * - 输入标题
  * - 描述区（MentionEditor + 附件上传 + 凭证引用，复用 TaskMessageEditor）
  * - 重复任务配置
@@ -26,8 +26,10 @@ import { TitleField } from '@/components/tasks/title-field.js'
 import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
 import { Button } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
+import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts.js'
 import { sortReposByPinned } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
+import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import type { AgentConfig } from '@/services/agent-store'
 import type { RepoConfig } from '@/services/repo-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
@@ -37,7 +39,7 @@ interface TaskFormProps {
   /** 全部可见代码库 */
   repos: RepoConfig[]
   teams: TeamConfig[]
-  /** 从团队详情/chip 进入时预选的团队 */
+  /** 首页当前团队；缺省时取未关闭任务数排序后的第一个 */
   defaultTeamId?: number
   /** 可选 Agent 列表 */
   agents: AgentConfig[]
@@ -69,7 +71,9 @@ export function TaskForm({
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
-  const [teamId, setTeamId] = useState<number | null>(defaultTeamId ?? null)
+  const counts = useTeamOpenTaskCounts()
+  const sortedTeams = useMemo(() => sortTeamsByOpenTaskCount(teams, counts), [teams, counts])
+  const [teamId, setTeamId] = useState<number | null>(defaultTeamId ?? sortedTeams[0]?.id ?? null)
   const [repoId, setRepoId] = useState<number | null>(null)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
@@ -84,12 +88,12 @@ export function TaskForm({
     setIsUploading(v)
   }, [])
 
-  // 团队默认第一项；从团队详情/chip 进入时预选该团队。
+  // 团队默认：首页当前团队优先，否则排序第一项；团队列表异步到达时补上。
   useEffect(() => {
     if (teamId !== null) return
-    const first = defaultTeamId ?? teams[0]?.id
+    const first = defaultTeamId ?? sortedTeams[0]?.id
     if (first !== undefined) setTeamId(first)
-  }, [teamId, teams, defaultTeamId])
+  }, [teamId, defaultTeamId, sortedTeams])
 
   const teamRepos = useMemo(
     () => sortReposByPinned(repos.filter((repo) => repo.teamId === teamId)),

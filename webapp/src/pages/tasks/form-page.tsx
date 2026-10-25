@@ -6,7 +6,7 @@
  */
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
@@ -41,7 +41,7 @@ export function TaskFormPage() {
   const navigate = useNavigate()
 
   const { repos, fetchRepos, loading: reposLoading } = useRepoStore()
-  const { teams, fetchTeams, loading: teamsLoading } = useTeamStore()
+  const { teams, fetchTeams, loading: teamsLoading, activeTeamId } = useTeamStore()
   const { agents, fetchAgents } = useAgentStore()
   const addTask = useTaskStore((state) => state.addTask)
   const loadTask = useTaskStore((state) => state.loadTask)
@@ -63,8 +63,8 @@ export function TaskFormPage() {
     isEdit && taskId !== undefined ? (state.sessionIdsByTask[taskId]?.length ?? 0) : 0,
   )
 
-  const [searchParams] = useSearchParams()
-  const requestedTeamId = Number(searchParams.get('team') ?? 0)
+  // 只在首页当前团队仍是真实团队时预选；虚拟团队（全部/我的）交给表单默认排序第一项。
+  const defaultTeamId = teams.find((team) => team.id === activeTeamId)?.id
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -236,7 +236,7 @@ export function TaskFormPage() {
         <TaskForm
           repos={repos}
           teams={teams}
-          defaultTeamId={requestedTeamId > 0 ? requestedTeamId : undefined}
+          defaultTeamId={defaultTeamId}
           agents={agents}
           onSubmit={handleCreate}
           submitting={submitting}

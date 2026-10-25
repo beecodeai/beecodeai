@@ -159,7 +159,6 @@ export function TaskDetailSettings({
       !repos.some((repo) => repo.id === repoId && repo.teamId === nextTeamId)
     ) {
       setRepoId(null)
-      toast.info('已切换团队，请重新选择代码库')
     }
   }
 

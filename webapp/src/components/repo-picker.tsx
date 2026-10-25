@@ -25,6 +25,8 @@ interface RepoPickerProps {
   /** 置灰项（通常是当前项）；showCurrent 决定是否标「当前」。 */
   disabledId?: number | null
   showCurrent?: boolean
+  /** 是否把当前项置顶并显示选中圆点；默认 false，保持既有调用方行为。 */
+  currentFirst?: boolean
   onSelect: (repoId: number) => void
   onClose: () => void
   /** 副行内容：'source' = 完整地址（默认），'description' = 描述（@代码库沿用现状）。 */
@@ -39,6 +41,7 @@ export function RepoPicker({
   repos,
   disabledId,
   showCurrent = false,
+  currentFirst = false,
   onSelect,
   onClose,
   subtitle = 'source',
@@ -61,6 +64,7 @@ export function RepoPicker({
       visible={visible}
       title={title}
       items={items}
+      selectedId={currentFirst ? disabledId : undefined}
       searchable
       searchPlaceholder="搜索代码库"
       searchEmptyText="没有找到匹配的代码库"

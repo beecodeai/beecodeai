@@ -1,18 +1,32 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskForm } from '@/components/tasks/task-form.js'
+import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { RepoConfig } from '@/services/repo-store.js'
+import { useTaskStore } from '@/services/task-store.js'
 import type { TeamConfig } from '@/services/team-store.js'
 
 vi.mock('@/components/tasks/task-message-editor.js', () => ({
   TaskMessageEditor: () => <div />,
 }))
 vi.mock('@/components/team-picker.js', () => ({
-  TeamPicker: ({ visible, onSelect }: { visible: boolean; onSelect: (id: number) => void }) =>
+  TeamPicker: ({
+    visible,
+    teams,
+    onSelect,
+  }: {
+    visible: boolean
+    teams: { id: number; name: string }[]
+    onSelect: (id: number) => void
+  }) =>
     visible ? (
-      <button type="button" onClick={() => onSelect(2)}>
-        切到团队二
-      </button>
+      <div>
+        {teams.map((team) => (
+          <button key={team.id} type="button" onClick={() => onSelect(team.id)}>
+            {team.name}
+          </button>
+        ))}
+      </div>
     ) : null,
 }))
 vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
@@ -33,6 +47,7 @@ describe('TaskForm submit', () => {
       <TaskForm
         repos={[{ id: 1, name: 'repo', teamId: 1 } as unknown as RepoConfig]}
         teams={[{ id: 1, name: '团队一' } as unknown as TeamConfig]}
+        defaultTeamId={1}
         agents={[]}
         onSubmit={onSubmit}
       />,
@@ -61,9 +76,35 @@ describe('TaskForm repo choice', () => {
     { id: 2, name: '库二', teamId: 2 },
   ] as unknown as RepoConfig[]
 
+  beforeEach(() => {
+    useTaskStore.setState({ taskById: {} })
+  })
+
+  it('没有团队上下文时默认选中计数第一项', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    useTaskStore.setState({
+      taskById: {
+        1: { id: 1, teamId: 2, status: 'open' } as unknown as TaskConfig,
+        2: { id: 2, teamId: 2, status: 'open' } as unknown as TaskConfig,
+      },
+    })
+    render(<TaskForm repos={repos} teams={teams} agents={[]} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '团队二' })).toHaveClass('bg-foreground')
+    expect(screen.getByRole('button', { name: '库二' })).toHaveClass('bg-foreground')
+
+    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
+      target: { value: '默认团队' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ teamId: 2, repoId: 2 })
+  })
+
   it('submits the default repoId', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
-    render(<TaskForm repos={repos} teams={teams} agents={[]} onSubmit={onSubmit} />)
+    render(
+      <TaskForm repos={repos} teams={teams} defaultTeamId={1} agents={[]} onSubmit={onSubmit} />,
+    )
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
       target: { value: '有库任务' },
     })
@@ -74,11 +115,17 @@ describe('TaskForm repo choice', () => {
 
   it('switches team and replaces the repo with one from the new team', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
-    render(<TaskForm repos={repos} teams={teams} agents={[]} onSubmit={onSubmit} />)
+    render(
+      <TaskForm repos={repos} teams={teams} defaultTeamId={1} agents={[]} onSubmit={onSubmit} />,
+    )
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
       target: { value: '换团队' },
     })
     fireEvent.click(screen.getByRole('button', { name: '团队二' }))
+    // 点选只切选中态，不把团队二换到第一。
+    expect(
+      screen.getAllByRole('button', { name: /^团队[一二]$/ }).map((button) => button.textContent),
+    ).toEqual(['团队一', '团队二'])
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '库二' })).toHaveClass('bg-foreground'),
     )
@@ -87,30 +134,45 @@ describe('TaskForm repo choice', () => {
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ teamId: 2, repoId: 2 })
   })
 
-  it('team chips expand/collapse when there are more than four teams', async () => {
+  it('opens the team picker from 更多… when there are more than four teams', async () => {
     const manyTeams = Array.from({ length: 6 }, (_, index) => ({
       id: index + 1,
-      name: '团队' + String(index + 1),
+      name: `团队${String(index + 1)}`,
     })) as unknown as TeamConfig[]
-    render(<TaskForm repos={repos} teams={manyTeams} agents={[]} onSubmit={vi.fn()} />)
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(
+      <TaskForm
+        repos={repos}
+        teams={manyTeams}
+        defaultTeamId={1}
+        agents={[]}
+        onSubmit={onSubmit}
+      />,
+    )
 
-    expect(screen.getByRole('button', { name: '展开全部 6' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '团队5' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '展开全部 6' }))
-    expect(screen.getByRole('button', { name: '团队5' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '收起' }))
-    expect(screen.queryByRole('button', { name: '团队5' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '更多…' }))
+    fireEvent.click(screen.getByRole('button', { name: '团队5' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '团队5' })).toHaveClass('bg-foreground'),
+    )
+    expect(
+      screen.getAllByRole('button', { name: /^团队\d$/ }).map((button) => button.textContent),
+    ).toEqual(['团队1', '团队2', '团队3', '团队4', '团队5'])
+    expect(screen.queryByRole('button', { name: '团队6' })).toBeNull()
   })
 
   it('selects the first repo when repos arrive after the form', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     const { rerender } = render(
-      <TaskForm repos={[]} teams={teams} agents={[]} onSubmit={onSubmit} />,
+      <TaskForm repos={[]} teams={teams} defaultTeamId={1} agents={[]} onSubmit={onSubmit} />,
     )
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
       target: { value: '晚到库' },
     })
-    rerender(<TaskForm repos={repos} teams={teams} agents={[]} onSubmit={onSubmit} />)
+    rerender(
+      <TaskForm repos={repos} teams={teams} defaultTeamId={1} agents={[]} onSubmit={onSubmit} />,
+    )
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '库一' })).toHaveClass('bg-foreground'),
     )
