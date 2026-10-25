@@ -87,7 +87,7 @@ export interface CredentialUseResult {
 export interface RepoUseParams {
   repoId: number
   name: string
-  repoType: 'git' | 'local_path'
+  repoType: 'git' | 'local_path' | 'empty'
   gitUrl: string | null
   branch: string | null
   localPath: string | null

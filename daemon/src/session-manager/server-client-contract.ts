@@ -71,7 +71,7 @@ const taskSchema = z.object({
 const repoSchema = z.object({
   id,
   name: z.string().max(10_000),
-  repoType: z.enum(['git', 'local_path']),
+  repoType: z.enum(['git', 'local_path', 'empty']),
   computerId: nullableId,
   gitUrl: z.string().nullable(),
   branch: z.string().nullable(),
@@ -100,7 +100,7 @@ export const executionContextSchema = z.object({
   session: sessionSchema,
   agent: agentSchema,
   task: taskSchema,
-  repo: repoSchema.nullable(),
+  repo: repoSchema,
   referencedRepos: z.array(repoSchema),
   agentMemory: z.string().max(2_000_000),
   /** 本会话可用凭证的元数据目录（无 envText/文件正文）；缺省时按旧版预载行为回退。 */

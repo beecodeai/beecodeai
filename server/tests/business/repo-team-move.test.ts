@@ -9,6 +9,7 @@ import { toNodeHandler } from '../../src/http-bridge.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 import { createRouter } from '../../src/router-setup.js'
 import type { SearchSystem } from '../../src/search/search-service.js'
+import { ensureSystemTestRepo } from '../../src/system-test-repo.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -87,6 +88,14 @@ beforeEach(async () => {
       name: 'Owner blocked repo',
       repoType: 'git',
       gitUrl: 'git@example/blocked.git',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 3,
+      teamId: 100,
+      name: 'Target empty repo',
+      repoType: 'empty',
       createdAt: 1,
       updatedAt: 1,
     },
@@ -180,6 +189,29 @@ describe('repo/update 改归属团队', () => {
     ])
   })
 
+  it('目标团队有同名库时返回可读错误并整事务回滚', async () => {
+    await db.orm.insert(repos).values({
+      id: 4,
+      teamId: 100,
+      name: 'Move repo',
+      repoType: 'empty',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const result = await rpc('repo/update', { id: 1, teamId: 100 }, A.token)
+    expect(result.response.status).toBe(409)
+    expect(result.body.code).toBe('ObjectAlreadyExists')
+    expect(result.body.message).toBe('该团队下已有同名代码库，请先改名')
+    const repo = await target.one<{ teamId: number }>(
+      'SELECT "teamId"::int AS "teamId" FROM repos WHERE id=1',
+    )
+    expect(repo?.teamId).toBe(1)
+    const tasks = await target.query<{ teamId: number }>(
+      'SELECT "teamId"::int AS "teamId" FROM tasks WHERE "repoId"=1 ORDER BY id',
+    )
+    expect(tasks.map((row) => row.teamId)).toEqual([1, 1])
+  })
+
   it('开放任务负责人不在目标团队时拒绝并列出任务', async () => {
     const { response, body } = await rpc('repo/update', { id: 2, teamId: 100 }, A.token)
     expect(response.status).toBe(409)
@@ -199,63 +231,76 @@ describe('repo/update 改归属团队', () => {
   })
 })
 
-describe('task/create 与 task/update 的团队/库归属', () => {
-  it('task/create 只给 teamId 创建无库任务；缺团队缺库拒绝', async () => {
-    const created = await rpc('task/create', { teamId: 100, title: '无库任务' }, A.token)
-    expect(created.response.status).toBe(200)
-    expect(created.body).toMatchObject({ teamId: 100, repoId: null })
+describe('system 团队库 by-id 404', () => {
+  it('get/update/delete 在权限之前返回 404', async () => {
+    const { repoId, teamId } = await ensureSystemTestRepo(db.orm)
+    expect(teamId).toBeGreaterThan(0)
+    for (const [method, params] of [
+      ['repo/get', { id: repoId }],
+      ['repo/update', { id: repoId, name: 'x' }],
+      ['repo/delete', { id: repoId }],
+    ] as const) {
+      const result = await rpc(method, params, A.token)
+      expect(result.response.status, method).toBe(404)
+      expect(result.body.code, method).toBe('ObjectNotFound')
+    }
+  })
+})
 
-    const missing = await rpc('task/create', { title: '两者都没有' }, A.token)
+describe('task/create 与 task/update 的团队/库归属', () => {
+  it('task/get 与 task/list 的 teamId/repoId 始终是 number', async () => {
+    const created = await rpc('task/create', { repoId: 1, title: '契约' }, A.token)
+    const taskId = Number(created.body.id)
+    const got = await rpc('task/get', { id: taskId }, A.token)
+    expect(got.response.status).toBe(200)
+    expect(typeof got.body.teamId).toBe('number')
+    expect(typeof got.body.repoId).toBe('number')
+    expect(got.body.repoId).toBe(1)
+
+    const listed = await rpc('task/list', { limit: 50 }, A.token)
+    expect(listed.response.status).toBe(200)
+    const item = (listed.body.items as Array<Record<string, unknown>>).find(
+      (row) => Number(row.id) === taskId,
+    )
+    expect(item).toBeDefined()
+    expect(typeof item?.teamId).toBe('number')
+    expect(typeof item?.repoId).toBe('number')
+  })
+
+  it('task/create 必须给 repoId；只给 teamId 拒绝', async () => {
+    const missing = await rpc('task/create', { teamId: 100, title: '缺库' }, A.token)
     expect(missing.response.status).toBe(400)
     expect(missing.body.code).toBe('InvalidParams')
   })
 
   it('task/create 的 teamId 与 repoId 不一致时 RepoNotInTeam', async () => {
-    await db.orm.insert(repos).values({
-      id: 3,
-      teamId: 100,
-      name: 'Target team repo',
-      repoType: 'git',
-      gitUrl: 'git@example/target.git',
-      createdAt: 1,
-      updatedAt: 1,
-    })
     const result = await rpc('task/create', { teamId: 1, repoId: 3, title: '错配' }, A.token)
     expect(result.response.status).toBe(409)
     expect(result.body.code).toBe('RepoNotInTeam')
   })
 
-  it('task/update 换团队、写 task/setTeam 审计，且新团队有任务时不能删除', async () => {
-    const team = await rpc('team/create', { name: '空团队-搬入' }, A.token)
-    const teamId = Number(team.body.id)
-    const created = await rpc('task/create', { teamId, title: '待搬任务' }, A.token)
+  it('task/update 同时换团队和库，写 task/setTeam 审计', async () => {
+    const created = await rpc('task/create', { repoId: 1, title: '待搬任务' }, A.token)
     const taskId = Number(created.body.id)
 
-    const moved = await rpc('task/update', { id: taskId, teamId: 100 }, A.token)
+    const moved = await rpc('task/update', { id: taskId, teamId: 100, repoId: 3 }, A.token)
     expect(moved.response.status).toBe(200)
-    expect(moved.body).toMatchObject({ teamId: 100, repoId: null })
+    expect(moved.body).toMatchObject({ teamId: 100, repoId: 3 })
 
     const audit = await target.one<{ count: number }>(
       `SELECT count(*)::int AS count FROM "auditEvents" WHERE action='task/setTeam' AND "targetId"=$1 AND outcome='success'`,
       [taskId],
     )
     expect(audit?.count).toBe(1)
-
-    const deleted = await rpc('team/delete', { id: teamId }, A.token)
-    expect(deleted.response.status).toBe(200)
-    const blocked = await rpc('team/delete', { id: 100 }, A.token)
-    expect(blocked.response.status).toBe(409)
-    expect(blocked.body.code).toBe('TeamHasTasks')
   })
 
-  it('清空 repoId 变无库任务；已开始任务拒绝变更', async () => {
-    const created = await rpc('task/create', { repoId: 2, title: '清空库' }, A.token)
+  it('repoId=null 被 schema 拒绝；已开始任务拒绝换库', async () => {
+    const created = await rpc('task/create', { repoId: 2, title: '换库任务' }, A.token)
     const taskId = Number(created.body.id)
     const cleared = await rpc('task/update', { id: taskId, repoId: null }, A.token)
-    expect(cleared.response.status).toBe(200)
-    expect(cleared.body).toMatchObject({ repoId: null, teamId: 1 })
+    expect(cleared.response.status).toBe(400)
 
-    const started = await rpc('task/update', { id: 1, repoId: null }, A.token)
+    const started = await rpc('task/update', { id: 1, repoId: 2 }, A.token)
     expect(started.response.status).toBe(409)
     expect(started.body.code).toBe('TaskStarted')
   })

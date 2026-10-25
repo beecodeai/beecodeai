@@ -4,7 +4,12 @@ import { z } from 'zod'
 import { recordAuditStandalone, requireAuditActor } from '../audit.js'
 import { IdSchema, parse, type Register } from '../business-shared.js'
 import { repos, tasks, teams } from '../db/schema.js'
-import { repoPermissionDenied, requireRepoReadActor, visibleTeamIds } from '../repo-visibility.js'
+import {
+  repoPermissionDenied,
+  requireRepoReadActor,
+  visibleRepoIds,
+  visibleTeamIds,
+} from '../repo-visibility.js'
 import { resolveRequestAuthor } from '../request-author-context.js'
 import { RpcError, type RpcHandler } from '../rpc.js'
 import { selectSearchMatch } from './search-highlight.js'
@@ -16,6 +21,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
       .object({
         query: z.string().trim().min(1).max(100),
         teamIds: z.array(IdSchema).min(1).optional(),
+        repoIds: z.array(IdSchema).min(1).optional(),
         offset: z.number().int().min(0).optional(),
         createdAtFrom: z.number().int().safe().min(0).optional(),
         createdAtTo: z.number().int().safe().min(0).optional(),
@@ -37,8 +43,10 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const teamIds = input.teamIds ? [...new Set(input.teamIds)] : undefined
+  const repoIds = input.repoIds ? [...new Set(input.repoIds)] : undefined
   const actor = await requireRepoReadActor(ctx)
   const visible = await visibleTeamIds(ctx.deps.db.orm, actor)
+  const visibleRepos = await visibleRepoIds(ctx.deps.db.orm, actor)
   // 客户端 scope：先校验存在性（不存在/system/软删 ⇒ InvalidParams），再与可见集合取交集；
   // 部分不可见静默剔出，全部不可见 ⇒ 403（不把无权伪装成没结果）。
   let scopedTeamIds: number[] | undefined
@@ -52,6 +60,25 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     scopedTeamIds = teamIds.filter((id) => visible.has(id))
     if (scopedTeamIds.length === 0) repoPermissionDenied()
   }
+  let scopedRepoIds: number[] | undefined
+  if (repoIds) {
+    const existingRepos = await ctx.deps.db.orm
+      .select({ id: repos.id })
+      .from(repos)
+      .innerJoin(teams, eq(teams.id, repos.teamId))
+      .where(
+        and(
+          inArray(repos.id, repoIds),
+          isNull(repos.deletedAt),
+          eq(teams.isSystem, false),
+          isNull(teams.deletedAt),
+        ),
+      )
+    if (existingRepos.length !== repoIds.length)
+      throw new RpcError('InvalidParams', '搜索的代码库范围无效')
+    scopedRepoIds = repoIds.filter((id) => visibleRepos.has(id))
+    if (scopedRepoIds.length === 0) repoPermissionDenied()
+  }
   // 可见集为空 ⇒ 直接返回空页，不调 Meilisearch（也不发 teamId IN []）。
   const effectiveTeamIds = scopedTeamIds ?? [...visible]
   if (effectiveTeamIds.length === 0) return { items: [], nextOffset: null }
@@ -62,6 +89,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     .search({
       query: input.query,
       teamIds: effectiveTeamIds,
+      ...(scopedRepoIds ? { repoIds: scopedRepoIds } : {}),
       ...(input.createdAtFrom === undefined
         ? {}
         : { createdAtFrom: input.createdAtFrom, createdAtTo: input.createdAtTo as number }),

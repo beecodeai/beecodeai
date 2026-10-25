@@ -170,20 +170,25 @@ export function RepoForm() {
   const moveTargetName = teams.find((team) => team.id === moveTargetId)?.name ?? '目标团队'
   const normalizedName = name.trim()
   const nameDuplicate = repos.some(
-    (item) => item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+    (item) =>
+      item.teamId === teamId &&
+      item.id !== repo?.id &&
+      item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
   )
 
   const canEdit = !isEdit || repo?.canManage === true
   const canGovern = repo?.canGovern === true
   const readOnly = isEdit && repo !== undefined && !canEdit
-  const isLocalPath = repo?.repoType === 'local_path'
-  const isGit = repo?.repoType === 'git'
+  const isLocalPath = repoType === 'local_path'
+  const isGit = repoType === 'git'
+  const isEmpty = repoType === 'empty'
   const canSave =
     normalizedName &&
     teamId > 0 &&
     !nameDuplicate &&
     !saving &&
-    ((repoType === 'git' && Boolean(gitUrl.trim())) ||
+    (repoType === 'empty' ||
+      (repoType === 'git' && Boolean(gitUrl.trim())) ||
       (computerId !== null && !validateLocalPathFormat(localPath)))
 
   const basicDirty =
@@ -511,6 +516,18 @@ export function RepoForm() {
                   <FolderOpen size={15} />
                   本地路径
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleTypeChange('empty')}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
+                    repoType === 'empty'
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-card text-muted-foreground border-border hover:bg-accent'
+                  }`}
+                >
+                  <FolderOpen size={15} />
+                  临时目录
+                </button>
               </div>
             </FormField>
 
@@ -809,7 +826,7 @@ export function RepoForm() {
                 value={isGit ? 'Git 仓库' : isLocalPath ? '本地路径' : '临时目录'}
                 valueIcon={isGit ? GitBranch : FolderOpen}
               />
-              {isLocalPath ? (
+              {isEmpty ? null : isLocalPath ? (
                 <>
                   <CardDivider />
                   <InfoRow

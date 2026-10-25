@@ -184,16 +184,15 @@ describe('production daemon Session gitStatus', () => {
     await expect(readFile(join(external, 'src', 'canary'), 'utf8')).resolves.toBe('keep')
   })
 
-  it('returns not_git for a repo-less task instead of a read failure', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'session-git-no-repo-'))
+  it('returns not_git for an empty repo instead of a read failure', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'session-git-empty-repo-'))
     dirs.push(root)
     const baseContext = context(root)
-    const noRepo = {
+    const empty = {
       ...baseContext,
-      task: { ...baseContext.task, repoId: null },
-      repo: null,
+      repo: { ...baseContext.repo, repoType: 'empty', gitUrl: null, localPath: null },
     }
-    const { port } = await start(root, noRepo)
+    const { port } = await start(root, empty)
     await expect(post(port)).resolves.toMatchObject({ status: 200, body: { status: 'not_git' } })
   })
 

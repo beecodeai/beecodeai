@@ -5,7 +5,6 @@ import {
   assertComputer,
   assertRepo,
   sql as db,
-  getRow,
   IdSchema,
   NameSchema,
   stamp as now,
@@ -15,7 +14,7 @@ import {
   repoRow,
 } from './business-shared.js'
 import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
-import { mapPostgresError } from './postgres-errors.js'
+import { mapPostgresError, mapRepoNameConflict } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
   canGovernRepo,
@@ -157,14 +156,6 @@ async function _requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
   return actor
 }
 
-async function requireGovernRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
-  const actor = await resolveRepoReadActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  if (!(await canGovernRepo(db(ctx), actor, repoId)))
-    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-  return actor
-}
-
 async function teamNameOf(
   dbHandle: Parameters<RpcHandler>[0]['deps']['db']['orm'],
   teamId: number,
@@ -192,12 +183,30 @@ function repoView(
   }
 }
 
+async function visibleRepoRow(orm: ReturnType<typeof db>, id: number) {
+  const [row] = await orm
+    .select({
+      repo: repos,
+      teamName: teams.name,
+      teamOwnerUserId: teams.ownerUserId,
+      teamDeletedAt: teams.deletedAt,
+      teamIsSystem: teams.isSystem,
+    })
+    .from(repos)
+    .innerJoin(teams, eq(teams.id, repos.teamId))
+    .where(eq(repos.id, id))
+    .limit(1)
+  if (!row || row.repo.deletedAt !== null || row.teamDeletedAt !== null || row.teamIsSystem)
+    objectNotFound('repo', id)
+  return row
+}
+
 const repoCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       teamId: IdSchema,
       name: NameSchema,
-      repoType: z.enum(['git', 'local_path']).optional().default('git'),
+      repoType: z.enum(['git', 'local_path', 'empty']).optional().default('git'),
       computerId: IdSchema.nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
@@ -288,7 +297,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     const teamName = await teamNameOf(orm, p.teamId)
     return repoView(created, teamName, { canManage: true, canGovern: true })
   } catch (error) {
-    throw mapPostgresError(error)
+    throw mapRepoNameConflict(error)
   }
 }
 
@@ -332,16 +341,10 @@ const repoGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = db(ctx)
   const actor = await requireRepoReadActor(ctx)
-  const row = await getRow(orm, 'repos', p.id)
-  if (!row || row.deletedAt !== null) objectNotFound('repo', p.id)
-  const [team] = await orm
-    .select({ name: teams.name, ownerUserId: teams.ownerUserId })
-    .from(teams)
-    .where(eq(teams.id, Number(row.teamId)))
-    .limit(1)
-  return repoView(row, team?.name === undefined ? null : String(team.name), {
+  const row = await visibleRepoRow(orm, p.id)
+  return repoView(row.repo, String(row.teamName), {
     canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-    canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
+    canGovern: actor.isSuperAdmin || Number(row.teamOwnerUserId) === actor.userId,
   })
 }
 
@@ -375,7 +378,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       id: IdSchema,
       name: NameSchema.optional(),
       teamId: IdSchema.optional(),
-      repoType: z.enum(['git', 'local_path']).optional(),
+      repoType: z.enum(['git', 'local_path', 'empty']).optional(),
       computerId: IdSchema.nullable().optional(),
       localPath: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
@@ -389,8 +392,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const orm = db(ctx)
-  const current = await getRow(orm, 'repos', p.id)
-  if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
+  const current = (await visibleRepoRow(orm, p.id)).repo
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (p.repoType !== undefined && p.repoType !== current.repoType)
@@ -471,122 +473,126 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   let activeSessionCount = 0
   let detachedAgentCount = 0
   let targetTeamName: string | null = null
-  const updated = await orm.transaction(async (tx) => {
-    const [lockedRepo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
-    if (!lockedRepo || lockedRepo.deletedAt !== null) objectNotFound('repo', p.id)
-    if (changesTeam) {
-      const openTasks = await tx
-        .select({ id: tasks.id, title: tasks.title, ownerUserId: tasks.ownerUserId })
-        .from(tasks)
-        .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
-      // 迁移的是该库全部任务（含已关闭）；openTasks 只用于负责人前置校验
-      const [taskCountRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(tasks)
-        .where(eq(tasks.repoId, p.id))
-      const missing: Array<{
-        id: number
-        title: string
-        ownerUserId: number
-        ownerDisplayName: string
-      }> = []
-      for (const task of openTasks) {
-        const owner = task.ownerUserId === null ? null : Number(task.ownerUserId)
-        if (owner !== null && !(await isTaskOwnerCandidate(tx, nextTeamId, owner))) {
-          const [user] = await tx
-            .select({ displayName: users.displayName })
-            .from(users)
-            .where(eq(users.id, owner))
-            .limit(1)
-          missing.push({
-            id: Number(task.id),
-            title: String(task.title),
-            ownerUserId: owner,
-            ownerDisplayName:
-              user?.displayName === undefined ? '未知用户' : String(user.displayName),
-          })
-        }
-      }
-      if (missing.length > 0)
-        throw new RpcError('TaskOwnerNotInTeam', '有开放任务的负责人不在目标团队', {
-          teamId: nextTeamId,
-          total: missing.length,
-          tasks: missing.slice(0, 20),
-        })
-      const targetMembers = await teamMemberUserIds(tx, nextTeamId)
-      const assignedAgentIds = new Set<number>()
-      for (const task of openTasks) {
-        const [row] = await tx
-          .select({ agentIds: tasks.agentIds, pausedAgentIds: tasks.pausedAgentIds })
+  const updated = await orm
+    .transaction(async (tx) => {
+      const [lockedRepo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
+      if (!lockedRepo || lockedRepo.deletedAt !== null) objectNotFound('repo', p.id)
+      if (changesTeam) {
+        const openTasks = await tx
+          .select({ id: tasks.id, title: tasks.title, ownerUserId: tasks.ownerUserId })
           .from(tasks)
-          .where(eq(tasks.id, task.id))
-          .limit(1)
-        for (const id of [...(row?.agentIds ?? []), ...(row?.pausedAgentIds ?? [])])
-          assignedAgentIds.add(Number(id))
+          .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
+        // 迁移的是该库全部任务（含已关闭）；openTasks 只用于负责人前置校验
+        const [taskCountRow] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(tasks)
+          .where(eq(tasks.repoId, p.id))
+        const missing: Array<{
+          id: number
+          title: string
+          ownerUserId: number
+          ownerDisplayName: string
+        }> = []
+        for (const task of openTasks) {
+          const owner = task.ownerUserId === null ? null : Number(task.ownerUserId)
+          if (owner !== null && !(await isTaskOwnerCandidate(tx, nextTeamId, owner))) {
+            const [user] = await tx
+              .select({ displayName: users.displayName })
+              .from(users)
+              .where(eq(users.id, owner))
+              .limit(1)
+            missing.push({
+              id: Number(task.id),
+              title: String(task.title),
+              ownerUserId: owner,
+              ownerDisplayName:
+                user?.displayName === undefined ? '未知用户' : String(user.displayName),
+            })
+          }
+        }
+        if (missing.length > 0)
+          throw new RpcError('TaskOwnerNotInTeam', '有开放任务的负责人不在目标团队', {
+            teamId: nextTeamId,
+            total: missing.length,
+            tasks: missing.slice(0, 20),
+          })
+        const targetMembers = await teamMemberUserIds(tx, nextTeamId)
+        const assignedAgentIds = new Set<number>()
+        for (const task of openTasks) {
+          const [row] = await tx
+            .select({ agentIds: tasks.agentIds, pausedAgentIds: tasks.pausedAgentIds })
+            .from(tasks)
+            .where(eq(tasks.id, task.id))
+            .limit(1)
+          for (const id of [...(row?.agentIds ?? []), ...(row?.pausedAgentIds ?? [])])
+            assignedAgentIds.add(Number(id))
+        }
+        if (assignedAgentIds.size > 0) {
+          const agentRows = await tx
+            .select({ ownerUserId: computers.ownerUserId })
+            .from(agents)
+            .innerJoin(computers, eq(computers.id, agents.computerId))
+            .where(inArray(agents.id, [...assignedAgentIds]))
+          detachedAgentCount = new Set(
+            agentRows
+              .map((row) => Number(row.ownerUserId))
+              .filter((owner) => !targetMembers.has(owner)),
+          ).size
+        }
+        const [sessionRow] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(sessions)
+          .innerJoin(tasks, eq(tasks.id, sessions.taskId))
+          .where(and(eq(tasks.repoId, p.id), eq(sessions.desiredState, 'active')))
+        activeSessionCount = Number(sessionRow?.count ?? 0)
+        await tx.update(tasks).set({ teamId: nextTeamId }).where(eq(tasks.repoId, p.id))
+        movedTaskCount = Number(taskCountRow?.count ?? 0)
+        await enqueueRepoSearchRefresh(tx, p.id, now())
+        targetTeamName = await teamNameOf(orm, nextTeamId)
       }
-      if (assignedAgentIds.size > 0) {
-        const agentRows = await tx
-          .select({ ownerUserId: computers.ownerUserId })
-          .from(agents)
-          .innerJoin(computers, eq(computers.id, agents.computerId))
-          .where(inArray(agents.id, [...assignedAgentIds]))
-        detachedAgentCount = new Set(
-          agentRows
-            .map((row) => Number(row.ownerUserId))
-            .filter((owner) => !targetMembers.has(owner)),
-        ).size
-      }
-      const [sessionRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(sessions)
-        .innerJoin(tasks, eq(tasks.id, sessions.taskId))
-        .where(and(eq(tasks.repoId, p.id), eq(sessions.desiredState, 'active')))
-      activeSessionCount = Number(sessionRow?.count ?? 0)
-      await tx.update(tasks).set({ teamId: nextTeamId }).where(eq(tasks.repoId, p.id))
-      movedTaskCount = Number(taskCountRow?.count ?? 0)
-      await enqueueRepoSearchRefresh(tx, p.id, now())
-      targetTeamName = await teamNameOf(orm, nextTeamId)
-    }
-    const [row] = await tx
-      .update(repos)
-      .set({
-        ...(p.name !== undefined ? { name: p.name } : {}),
-        ...(changesTeam ? { teamId: nextTeamId } : {}),
-        ...(input.localPath !== undefined ? { localPath: input.localPath } : {}),
-        ...(input.gitUrl !== undefined ? { gitUrl: input.gitUrl } : {}),
-        ...(targetType === 'git'
-          ? current.computerId === null && p.computerId === undefined
-            ? {}
-            : { computerId: null }
-          : p.computerId !== undefined
-            ? { computerId: p.computerId }
-            : {}),
-        ...(input.branch !== undefined ? { branch: input.branch } : {}),
-        ...(p.description !== undefined ? { description: p.description } : {}),
-        ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
-        ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
-        ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
-        ...(p.workdirCacheJson !== undefined ? { workdirCacheJson: p.workdirCacheJson } : {}),
-        updatedAt: now(),
-      })
-      .where(eq(repos.id, p.id))
-      .returning()
-    if (!row) objectNotFound('repo', p.id)
-    const changed = repoUpdateChanges(current, row)
-    if (changed)
-      await recordAudit(tx, {
-        action: 'repo/update',
-        targetType: 'repo',
-        targetId: row.id,
-        targetName: row.name,
-        actor: auditActor,
-        before: changed.before,
-        after: changed.after,
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
-    return row
-  })
+      const [row] = await tx
+        .update(repos)
+        .set({
+          ...(p.name !== undefined ? { name: p.name } : {}),
+          ...(changesTeam ? { teamId: nextTeamId } : {}),
+          ...(input.localPath !== undefined ? { localPath: input.localPath } : {}),
+          ...(input.gitUrl !== undefined ? { gitUrl: input.gitUrl } : {}),
+          ...(targetType === 'git'
+            ? current.computerId === null && p.computerId === undefined
+              ? {}
+              : { computerId: null }
+            : p.computerId !== undefined
+              ? { computerId: p.computerId }
+              : {}),
+          ...(input.branch !== undefined ? { branch: input.branch } : {}),
+          ...(p.description !== undefined ? { description: p.description } : {}),
+          ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
+          ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
+          ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
+          ...(p.workdirCacheJson !== undefined ? { workdirCacheJson: p.workdirCacheJson } : {}),
+          updatedAt: now(),
+        })
+        .where(eq(repos.id, p.id))
+        .returning()
+      if (!row) objectNotFound('repo', p.id)
+      const changed = repoUpdateChanges(current, row)
+      if (changed)
+        await recordAudit(tx, {
+          action: 'repo/update',
+          targetType: 'repo',
+          targetId: row.id,
+          targetName: row.name,
+          actor: auditActor,
+          before: changed.before,
+          after: changed.after,
+          sourceIp: ctx.sourceIp ?? null,
+          requestId: ctx.requestId,
+        })
+      return row
+    })
+    .catch((error: unknown) => {
+      throw mapRepoNameConflict(error)
+    })
   clearRepoVisibilityCache()
   if (changesTeam) ctx.deps.accessChanges.publish([...oldTeamMembers])
   const [team] = await orm
@@ -607,7 +613,11 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
 
 const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  await requireGovernRepo(ctx, p.id)
+  const actor = await requireRepoReadActor(ctx)
+  const orm = db(ctx)
+  await visibleRepoRow(orm, p.id)
+  if (!(await canGovernRepo(orm, actor, p.id)))
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))

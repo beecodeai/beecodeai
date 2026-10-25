@@ -61,16 +61,15 @@ describe('TaskForm repo choice', () => {
     { id: 2, name: '库二', teamId: 2 },
   ] as unknown as RepoConfig[]
 
-  it('submits repoId:null after choosing 无代码库', async () => {
+  it('submits the default repoId', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     render(<TaskForm repos={repos} teams={teams} agents={[]} onSubmit={onSubmit} />)
     fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
-      target: { value: '无库任务' },
+      target: { value: '有库任务' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '无代码库（临时工作区）' }))
     fireEvent.click(screen.getByRole('button', { name: '创建任务' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
-    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ teamId: 1, repoId: null })
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ teamId: 1, repoId: 1 })
   })
 
   it('switches team and replaces the repo with one from the new team', async () => {

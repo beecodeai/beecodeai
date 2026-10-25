@@ -16,7 +16,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 /**
- * system 团队是自检的隐藏域：任务只有 teamId、没有 repoId（repoId=NULL）。
+ * system 团队是自检的隐藏域：任务挂 system 团队下的 empty 自检库。
  * 它豁免团队成员判定覆盖三类入口：
  * - 会话 RPC（allowSystemTest）：tests/daemon-ingress/daemon-ingress.test.ts；
  * - task 读（task/get、task/getEvents）：本文件；
@@ -48,9 +48,10 @@ beforeEach(async () => {
     INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (2,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING;
     INSERT INTO "teams" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (100,999,'normal-team',1,1) ON CONFLICT DO NOTHING;
     INSERT INTO "repos" ("id","name","repoType","gitUrl","teamId","createdAt","updatedAt") VALUES
+      (1,'System test repo','empty',NULL,2,1,1),
       (2,'Normal repo','git','https://github.com/acme/repo.git',100,1,1);
     INSERT INTO "tasks" ("id","repoId","teamId","title","status","agentIds","executorAgentId","workflowStage","createdAt","updatedAt") VALUES
-      (1,NULL,2,'Self test','open','[1]'::jsonb,1,'developing',1,1),
+      (1,1,2,'Self test','open','[1]'::jsonb,1,'developing',1,1),
       (2,2,100,'Normal task','open','[1]'::jsonb,1,'developing',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt")
       VALUES (1,1,1,1,'active',1,1);

@@ -295,9 +295,12 @@ describe('legacy center API behavior', () => {
     await target.client.query(
       `INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (100,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING`,
     )
-    // 另造 actor 可读的第三库承接 repo mention 投影断言；repo 2 保留给下方的 systemTest 断言。
+    // 另造 actor 可读的第三库承接 repo mention 投影断言；system 团队下建 empty 自检库。
     await target.client.query(
       `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (3,'Repo 3','git','git@example/three.git','main',false,1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "repos" ("id","name","repoType","teamId","createdAt","updatedAt") VALUES (100,'System test','empty',100,1,1)`,
     )
     // 统一 mention 校验要求被引用的凭证真实存在
     await target.client.query(
@@ -325,7 +328,7 @@ describe('legacy center API behavior', () => {
       dtstart: Date.now() + 60_000,
     })
     await target.client.query(
-      `INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,NULL,100,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
+      `INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,100,100,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
     )
 
     // 描述里的凭证 mention 不再声明（忽略、当普通文本）；repo mention 仍投影 referencedRepoIds。

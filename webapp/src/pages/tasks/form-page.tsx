@@ -24,7 +24,7 @@ import { parseTaskIdParam } from '@/utils/task-id'
 
 interface TaskFormData {
   teamId: number
-  repoId: number | null
+  repoId: number
   title: string
   description?: string
   credentialIds?: number[]
@@ -198,6 +198,7 @@ export function TaskFormPage() {
           agents={agents}
           repoEditable={repoEditable}
           repoLoading={repoLoading}
+          reposLoading={reposLoading}
           {...(repoLockReason ? { repoLockReason } : {})}
           activity={activity}
         />

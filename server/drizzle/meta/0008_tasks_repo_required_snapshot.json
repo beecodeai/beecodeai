@@ -1,6 +1,6 @@
 {
-  "id": "36f3d209-4129-4b51-a8c6-b955be9856a2",
-  "prevId": "7587c15f-ab9d-4836-87f6-f15d8f921ceb",
+  "id": "5d31ed82-6005-4c6d-93bf-837135dcf7f5",
+  "prevId": "36f3d209-4129-4b51-a8c6-b955be9856a2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2127,6 +2127,12 @@
           "name": "idx_repos_active_name",
           "columns": [
             {
+              "expression": "teamId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "lower(\"name\")",
               "asc": true,
               "isExpression": true,
@@ -2155,7 +2161,7 @@
         },
         "repos_repoType": {
           "name": "repos_repoType",
-          "value": "\"repos\".\"repoType\" IN ('git','local_path')"
+          "value": "\"repos\".\"repoType\" IN ('git','local_path','empty')"
         }
       },
       "isRLSEnabled": false
@@ -2890,7 +2896,7 @@
           "name": "repoId",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "teamId": {
           "name": "teamId",

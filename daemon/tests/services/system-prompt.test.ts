@@ -86,10 +86,10 @@ describe('buildRepoContext', () => {
     expect(result).not.toContain('git@github.com:user/myrepo.git')
   })
 
-  it('renders a no-repo Task as team + temporary workspace', () => {
-    const result = buildRepoContext(null, TEAM)
+  it('renders an empty Task as team + temporary workspace', () => {
+    const result = buildRepoContext({ ...baseRepo, repoType: 'empty' }, TEAM)
     expect(result).toContain(`- **团队**: ${TEAM}`)
-    expect(result).toContain('代码来源**: 无（临时工作区）')
+    expect(result).toContain('代码来源**: 无（临时目录）')
     expect(result).toContain('请直接在当前目录工作')
     expect(result).not.toContain('系统自检')
   })

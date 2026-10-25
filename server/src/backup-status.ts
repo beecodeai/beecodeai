@@ -433,8 +433,7 @@ export function readBackupStatus(
     } else if (latestBackup !== null && latestBackup.result === 'failure') {
       alert.active = true
       alert.reason = 'failure'
-      alert.text =
-        '备份失败：' + (latestBackup.errorMessage || latestBackup.errorCode || '未知原因')
+      alert.text = `备份失败：${latestBackup.errorMessage || latestBackup.errorCode || '未知原因'}`
       alert.happenedAt = latestBackup.finishedAt || null
     } else {
       const successAt = latestSuccess !== null ? parseIso(latestSuccess.finishedAt) : null

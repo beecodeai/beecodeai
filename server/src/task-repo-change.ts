@@ -9,7 +9,7 @@ import type { LockedTask, TaskTransaction } from './task-events.js'
 
 export interface TaskPlacement {
   teamId?: number
-  repoId?: number | null
+  repoId?: number
 }
 
 /**
@@ -31,7 +31,7 @@ async function applyTaskPlacement(
   target: TaskPlacement,
 ): Promise<typeof tasks.$inferSelect> {
   // 目标库先锁，和 task/create 的锁序一致，避免并发换库 / 建任务死锁。
-  if (target.repoId !== undefined && target.repoId !== null)
+  if (target.repoId !== undefined)
     await tx
       .select({ id: repos.id })
       .from(repos)
@@ -51,9 +51,9 @@ async function applyTaskPlacement(
   if (!current) objectNotFound('task', task.id)
 
   const currentTeamId = Number(current.teamId)
-  const currentRepoId = current.repoId === null ? null : Number(current.repoId)
+  const currentRepoId = Number(current.repoId)
   const nextTeamId = target.teamId ?? currentTeamId
-  const nextRepoId = target.repoId === undefined ? currentRepoId : target.repoId
+  const nextRepoId = target.repoId ?? currentRepoId
 
   if (nextTeamId === currentTeamId && nextRepoId === currentRepoId) {
     const [unchanged] = await tx.select().from(tasks).where(eq(tasks.id, task.id)).limit(1)
@@ -73,17 +73,15 @@ async function applyTaskPlacement(
   )
     throw new RpcError('TaskStarted', '任务已分配执行者或拥有会话，不能更换团队或代码库')
 
-  if (nextRepoId !== null) {
-    const [targetRepo] = await tx
-      .select({ id: repos.id, teamId: repos.teamId, deletedAt: repos.deletedAt })
-      .from(repos)
-      .where(eq(repos.id, nextRepoId))
-      .limit(1)
-      .for('update')
-    if (!targetRepo || targetRepo.deletedAt !== null) objectNotFound('repo', nextRepoId)
-    if (Number(targetRepo.teamId) !== nextTeamId)
-      throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
-  }
+  const [targetRepo] = await tx
+    .select({ id: repos.id, teamId: repos.teamId, deletedAt: repos.deletedAt })
+    .from(repos)
+    .where(eq(repos.id, nextRepoId))
+    .limit(1)
+    .for('update')
+  if (!targetRepo || targetRepo.deletedAt !== null) objectNotFound('repo', nextRepoId)
+  if (Number(targetRepo.teamId) !== nextTeamId)
+    throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
 
   // 锁目标团队行：与 team/delete 的「锁团队 → 数任务」串行化，避免任务被移入正在删除的团队。
   await tx
@@ -155,13 +153,13 @@ export async function applyRepoChange(
   await applyTaskPlacement(tx, actor, task, { repoId: targetRepoId })
 }
 
-/** 任务换团队；targetRepoId 省略时保留当前库（必须属于新团队），显式 null 表示清空为无库任务。 */
+/** 任务换团队；targetRepoId 省略时保留当前库（必须属于新团队）。 */
 export async function applyTeamChange(
   tx: TaskTransaction,
   actor: RepoReadActor,
   task: LockedTask,
   targetTeamId: number,
-  targetRepoId?: number | null,
+  targetRepoId?: number,
 ): Promise<void> {
   await applyTaskPlacement(tx, actor, task, {
     teamId: targetTeamId,

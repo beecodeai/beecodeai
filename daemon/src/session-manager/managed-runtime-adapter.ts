@@ -116,18 +116,15 @@ function toAgentContext(materialization: SessionMaterialization): AgentContext {
       name: context.agent.name,
       description: context.agent.description,
     },
-    repo:
-      context.repo === null
-        ? null
-        : {
-            id: context.repo.id,
-            repoType: context.repo.repoType,
-            gitUrl: context.repo.gitUrl,
-            branch: context.repo.branch ?? '',
-            description: context.repo.description,
-            subdirectory: context.repo.subdirectory,
-            localPath: context.repo.localPath,
-          },
+    repo: {
+      id: context.repo.id,
+      repoType: context.repo.repoType,
+      gitUrl: context.repo.gitUrl,
+      branch: context.repo.branch ?? '',
+      description: context.repo.description,
+      subdirectory: context.repo.subdirectory,
+      localPath: context.repo.localPath,
+    },
     taskId: context.task.id,
     agentMemory: context.agentMemory,
     repoPreparationWarning: materialization.repoPreparationWarning,

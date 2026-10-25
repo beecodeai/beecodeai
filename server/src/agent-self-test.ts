@@ -4,7 +4,7 @@ import type { ServerOrm } from './db/database.js'
 import { agents, computers, sessions, taskEvents, tasks } from './db/schema.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
-import { ensureSystemTeam } from './system-team.js'
+import { ensureSystemTestRepo } from './system-test-repo.js'
 import { recordTaskEvent } from './task-events.js'
 import { openRelay } from './ws-relay.js'
 
@@ -128,13 +128,13 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!computer?.computerToken) throw new RpcError('ComputerOffline', '电脑离线')
   const computerId = agent.computerId
-  const systemTeamId = await ensureSystemTeam(db)
+  const { repoId: systemRepoId, teamId: systemTeamId } = await ensureSystemTestRepo(db)
   const at = Date.now()
   const ids = await db.transaction(async (tx) => {
     const [task] = await tx
       .insert(tasks)
       .values({
-        repoId: null,
+        repoId: systemRepoId,
         teamId: systemTeamId,
         title: 'Managed Agent self-test',
         description: '',

@@ -245,7 +245,11 @@ const context: RpcHandler = async (ctx, raw) => {
     },
     // teamName 供 daemon 首提示的「团队」行；taskRow 已有可选 teamName 通道
     task: { ...taskRow({ ...authority.task, teamName: authority.team.name }), referencedRepoIds },
-    repo: authority.repo === null ? null : repoRow(authority.repo),
+    repo: (() => {
+      if (!authority.repo || authority.repo.deletedAt !== null)
+        throw new RpcError('RepoDeleted', '代码库已删除')
+      return repoRow(authority.repo)
+    })(),
     referencedRepos,
     agentMemory,
     credentialCatalog: await buildCredentialCatalog(db, ctx.deps.secretBox, {
@@ -481,7 +485,8 @@ const contextReset: RpcHandler = async (ctx, raw) => {
 
     const [task] = await tx.select().from(tasks).where(eq(tasks.id, p.taskId)).for('update')
     // 判定顺序（task/agent 必须先于 reset）：已关闭任务 / 已停用（不在 agentIds）Agent 不复用、不新建。
-    if (!task || task.status !== 'open' || !task.agentIds.includes(p.agentId)) {
+    if (!task) return { status: 'not_applicable' as const }
+    if (task.status !== 'open' || !task.agentIds.includes(p.agentId)) {
       return { status: 'not_applicable' as const }
     }
 

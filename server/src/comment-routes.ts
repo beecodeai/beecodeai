@@ -252,10 +252,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       if (current.status === 'open' && mentions.agentIds.length > 0) {
-        const [repo] =
-          current.repoId === null
-            ? []
-            : await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
+        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         const candidateAgentIds = mentions.agentIds.filter(
           (agentId) => !explicitMembershipAgentIds.has(agentId),
         )
@@ -302,10 +299,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
       // 显式指令中的新成员沿用成员变更的 Agent/Computer 合同校验
       if (requested.some((change) => change.action === 'assign_agent')) {
-        const [repo] =
-          current.repoId === null
-            ? []
-            : await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
+        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         const assignIds = requested
           .filter((change) => change.action === 'assign_agent')
           .map((change) => change.agentId)

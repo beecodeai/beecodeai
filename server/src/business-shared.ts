@@ -110,7 +110,7 @@ export function repoRow(row: Record<string, unknown>) {
 export function taskRow(row: Record<string, unknown>) {
   return {
     id: Number(row.id),
-    repoId: row.repoId == null ? null : Number(row.repoId),
+    repoId: Number(row.repoId),
     teamId: Number(row.teamId),
     ...(row.teamName == null ? {} : { teamName: String(row.teamName) }),
     ...(row.repoName == null ? {} : { repoName: String(row.repoName) }),

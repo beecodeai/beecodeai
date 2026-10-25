@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { ne, sql } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import { buildApp } from '../src/app-builder.js'
 import { openDatabase } from '../src/db/database.js'
 import { repos, taskEvents, tasks, teams } from '../src/db/schema.js'
@@ -30,7 +30,9 @@ function percentile(values: number[], fraction: number): number {
   return sorted[Math.ceil(sorted.length * fraction) - 1] ?? 0
 }
 
-async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>): Promise<number> {
+async function seedDatabase(
+  database: Awaited<ReturnType<typeof openDatabase>>,
+): Promise<{ teamId: number; repoId: number }> {
   const [existing] = await database.orm
     .select({ count: sql<number>`count(*)::integer` })
     .from(tasks)
@@ -39,7 +41,6 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
     const [existingRepo] = await database.orm
       .select({ id: repos.id, teamId: repos.teamId })
       .from(repos)
-      .where(ne(repos.repoType, 'systemTest'))
       .limit(1)
     const [existingTeam] = existingRepo
       ? []
@@ -89,7 +90,7 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
       FROM generate_series(1, ${CAPACITY_TASK_COUNT}) task_id
       CROSS JOIN generate_series(1, ${EVENTS_PER_TASK}) event_no
     `)
-    return repo.teamId
+    return { teamId: repo.teamId, repoId: repo.id }
   }
   if (existing?.count !== CAPACITY_TASK_COUNT)
     throw new Error(`Capacity database must contain exactly ${CAPACITY_TASK_COUNT} Tasks`)
@@ -103,19 +104,24 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
   const [repo] = await database.orm
     .select({ id: repos.id, teamId: repos.teamId })
     .from(repos)
-    .where(ne(repos.repoType, 'systemTest'))
     .limit(1)
   if (!repo) throw new Error('Capacity database has no searchable Repo')
-  return repo.teamId
+  return { teamId: repo.teamId, repoId: repo.id }
 }
 
-function documents(teamId: number, startTaskId: number, taskCount: number): SearchDocument[] {
+function documents(
+  teamId: number,
+  repoId: number,
+  startTaskId: number,
+  taskCount: number,
+): SearchDocument[] {
   const result: SearchDocument[] = []
   for (let taskId = startTaskId; taskId < startTaskId + taskCount; taskId += 1) {
     result.push({
       id: `task_${taskId}`,
       taskId,
       teamId,
+      repoId,
       createdAt: taskId,
       kind: 'task',
       title: `容量任务 ${taskId}`,
@@ -127,6 +133,7 @@ function documents(teamId: number, startTaskId: number, taskCount: number): Sear
         id: `event_${eventId}`,
         taskId,
         teamId,
+        repoId,
         createdAt: eventId,
         kind: 'event',
         content: `中文搜索 人 Meilisearch capacity event ${eventNo} task ${taskId}`,
@@ -153,7 +160,7 @@ async function main(): Promise<void> {
   let search: SearchService | undefined
   let server: ReturnType<typeof createServer> | undefined
   try {
-    const teamId = await seedDatabase(database)
+    const { teamId, repoId } = await seedDatabase(database)
     if (await client.indexExists(INDEX_UID)) await client.deleteIndex(INDEX_UID)
     await client.createIndex(INDEX_UID)
     await client.updateSettings(INDEX_UID)
@@ -161,7 +168,7 @@ async function main(): Promise<void> {
     for (let start = 1; start <= taskCount; start += 1_000)
       await client.addDocuments(
         INDEX_UID,
-        documents(teamId, start, Math.min(1_000, taskCount - start + 1)),
+        documents(teamId, repoId, start, Math.min(1_000, taskCount - start + 1)),
       )
     const indexingMs = performance.now() - indexingStartedAt
     if (!(await client.indexExists('tasks'))) {

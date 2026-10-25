@@ -38,7 +38,7 @@ import {
   FormCard,
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { formatTaskReferenceFor, taskRepoLabel } from '@/lib/display-labels'
+import { formatTaskReferenceFor } from '@/lib/display-labels'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
@@ -64,6 +64,8 @@ interface TaskDetailSettingsProps {
   repoEditable: boolean
   /** 会话状态加载中，代码库行不可点。 */
   repoLoading: boolean
+  /** 代码库列表加载中；未加载完不能把 0 库当空态。 */
+  reposLoading: boolean
   /** 代码库只读原因；展示为 ⓘ，点击 toast。 */
   repoLockReason?: string
   /** 评论 / 事件计数；事件未加载完成时为 null。 */
@@ -78,6 +80,7 @@ export function TaskDetailSettings({
   agents,
   repoEditable,
   repoLoading,
+  reposLoading,
   repoLockReason,
   activity,
 }: TaskDetailSettingsProps) {
@@ -135,10 +138,10 @@ export function TaskDetailSettings({
   const ownerDisplay = ownerAccessDenied ? `${ownerName} · 已失权` : ownerName
   const parentName =
     task.parentTaskId === null ? '未设置' : (task.parentTitle ?? `#${task.parentTaskId}`)
-  const repoValue = taskRepoLabel(
-    task,
-    repoName ?? repos.find((item) => item.id === task.repoId)?.name,
-  )
+  const teamRepos = repos.filter((repo) => repo.teamId === teamId)
+  const selectedRepoName =
+    repos.find((item) => item.id === repoId)?.name ?? (repoId === task.repoId ? repoName : null)
+  const repoValue = repoId === null ? '未选择' : selectedRepoName?.trim() || '未知代码库'
   const activityText = activity
     ? `${activity.comments} 条评论 · ${activity.events} 个事件`
     : '— 条评论 · — 个事件'
@@ -232,6 +235,10 @@ export function TaskDetailSettings({
 
   const handleSave = async () => {
     if (submitting || isUploading) return
+    if (repoId === null || teamRepos.length === 0 || reposLoading) {
+      toast.error('请选择代码库')
+      return
+    }
     const recurringError = validateRecurringState(recurringState)
     if (!title.trim() || recurringError) {
       toast.error(recurringError ?? '请填写任务标题')
@@ -354,13 +361,27 @@ export function TaskDetailSettings({
                 onOpen={() => setTeamPickerOpen(true)}
               />
               <Separator />
-              <RepoField
-                value={repoValue}
-                loading={repoLoading}
-                editable={repoEditable}
-                lockReason={repoLockReason}
-                onOpen={() => setRepoPickerOpen(true)}
-              />
+              {reposLoading ? (
+                <div className="px-4 py-3.5">
+                  <div className="mb-1 text-[13px] text-muted-foreground">代码库</div>
+                  <div className="text-[14px] leading-6 text-muted-foreground">加载中…</div>
+                </div>
+              ) : teamRepos.length === 0 ? (
+                <div className="px-4 py-3.5">
+                  <div className="mb-1 text-[13px] text-muted-foreground">代码库</div>
+                  <div className="text-[14px] leading-6 text-muted-foreground">
+                    该团队还没有代码库。请先在代码库页创建，再回来选择。
+                  </div>
+                </div>
+              ) : (
+                <RepoField
+                  value={repoValue}
+                  loading={repoLoading}
+                  editable={repoEditable}
+                  lockReason={repoLockReason}
+                  onOpen={() => setRepoPickerOpen(true)}
+                />
+              )}
               <Separator />
               <RecurringSettings
                 state={recurringState}
@@ -381,7 +402,13 @@ export function TaskDetailSettings({
                   size="lg"
                   className="w-full"
                   onClick={() => void handleSave()}
-                  disabled={submitting || isUploading}
+                  disabled={
+                    submitting ||
+                    isUploading ||
+                    repoId === null ||
+                    teamRepos.length === 0 ||
+                    reposLoading
+                  }
                 >
                   {submitting ? '保存中...' : '保存'}
                 </Button>
@@ -562,10 +589,9 @@ export function TaskDetailSettings({
       <RepoPicker
         visible={repoPickerOpen}
         title="选择代码库"
-        repos={repos}
+        repos={teamRepos}
         disabledId={repoId}
         showCurrent
-        allowNone
         onSelect={(id) => setRepoId(id)}
         onClose={() => setRepoPickerOpen(false)}
       />
