@@ -85,7 +85,7 @@ describe('TeamDetail', () => {
     expect(await screen.findByText('memories page')).toBeInTheDocument()
   })
 
-  it('有代码库时禁用删除并说明原因', async () => {
+  it('有代码库时禁用删除并只说明代码库数量', async () => {
     getMock.mockResolvedValue(team({ repoCount: 4, taskCount: 4 }))
     renderDetail()
 
@@ -93,21 +93,22 @@ describe('TeamDetail', () => {
     const buttons = await screen.findAllByRole('button', { name: '删除团队' })
     const button = buttons[buttons.length - 1]!
     expect(button).toBeDisabled()
-    expect(screen.getByText(/仍有 4 个代码库、4 个任务，不能删除/)).toBeInTheDocument()
+    expect(screen.getByText(/仍有 4 个代码库，不能删除/)).toBeInTheDocument()
+    expect(screen.queryByText(/个任务/)).not.toBeInTheDocument()
   })
 
-  it('只有任务时禁用删除并说明任务数', async () => {
-    getMock.mockResolvedValue(team({ taskCount: 4 }))
+  it('只剩软删库遗留任务时可删除', async () => {
+    getMock.mockResolvedValue(team({ repoCount: 0, taskCount: 4 }))
     renderDetail()
 
     fireEvent.click(await screen.findByRole('button', { name: '删除团队' }))
     const buttons = await screen.findAllByRole('button', { name: '删除团队' })
     const button = buttons[buttons.length - 1]!
-    expect(button).toBeDisabled()
-    expect(screen.getByText(/仍有 4 个任务，不能删除/)).toBeInTheDocument()
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(screen.queryByText(/仍有 .*不能删除/)).not.toBeInTheDocument()
   })
 
-  it('没有库和任务时可删除', async () => {
+  it('没有代码库时可删除', async () => {
     getMock.mockResolvedValue(team())
     renderDetail()
 
