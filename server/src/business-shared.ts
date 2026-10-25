@@ -158,12 +158,9 @@ export function taskListRow(row: Record<string, unknown>, ownerAccessDenied: boo
 
 export async function assertComputer(db: ServerOrm, computerId: number) {
   const computer = await getRow(db, 'computers', computerId)
-  if (!computer)
+  // 软删=删除：与 assertComputerControl 同口径，已删对象按不存在处理，不泄漏存在性。
+  if (!computer || computer.deletedAt !== null)
     throw new RpcError('ComputerNotFound', '电脑不存在', {
-      computerId,
-    })
-  if (computer.deletedAt !== null)
-    throw new RpcError('ComputerDeleted', '电脑已被删除', {
       computerId,
     })
   return computer

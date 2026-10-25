@@ -540,6 +540,15 @@ it('strips unknown session input while rejecting missing relations and offline c
   ])
 })
 
+it('rejects status for a soft-deleted computer without probing the daemon', async () => {
+  await target.client.query('UPDATE "computers" SET "deletedAt"=1 WHERE "id"=1')
+  calls.length = 0
+  const result = await rpc('computer/status', { id: 1 })
+  expect(result.response.status).toBe(404)
+  expect(result.body).toMatchObject({ code: 'ComputerNotFound', data: { computerId: 1 } })
+  expect(calls).toEqual([])
+})
+
 it('accepts only the two product login sites and routes by the selected computer', async () => {
   calls.length = 0
   const international = await rpc('codebuddy/authStart', {

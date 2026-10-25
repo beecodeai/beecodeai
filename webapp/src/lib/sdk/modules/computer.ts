@@ -32,7 +32,7 @@ export class ComputerModule {
   async installConfig(params: { id: number }): Promise<InstallConfigResult> {
     return InstallConfigResultSchema.parse(await this.http.post('computer/installConfig', params))
   }
-  async list(_params: Record<string, never> = {}): Promise<Computer[]> {
+  async list(): Promise<Computer[]> {
     return z.object({ items: ComputerSchema.array() }).parse(await this.http.post('computer/list'))
       .items
   }

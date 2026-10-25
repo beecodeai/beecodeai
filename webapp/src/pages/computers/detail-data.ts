@@ -264,17 +264,21 @@ export function useComputerDetailData(computerId: number | undefined) {
     } catch (error) {
       setMutationError(errorMessage(error))
       if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
-        const actual = await loadCentral()
-        // 必须拿到"已删除"的中心事实证明才允许 committed；回读无结果
-        // （null）或实体未删除都留在详情页，不能把无法确认当成成功
-        if (actual !== null && actual.deletedAt !== null) {
-          toast.success('删除已提交')
-          return true
+        const client = getClient()
+        try {
+          // 回读成功说明电脑仍在，删除未提交，留在详情页。
+          await client?.computer.get({ id: requestedComputerId })
+        } catch (reconcileError) {
+          // 软删=删除：get 404 即中心已确认删除，才允许 committed。
+          if (isSdkError(reconcileError) && reconcileError.code === 'ComputerNotFound') {
+            toast.success('删除已提交')
+            return true
+          }
         }
       }
       return false
     }
-  }, [computerId, loadCentral])
+  }, [computerId])
 
   const closeSession = useCallback(
     async (sessionId: number) => {

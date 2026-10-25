@@ -88,6 +88,42 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
     expect(deleted.body).toMatchObject({ code: 'ComputerNotFound' })
   })
 
+  it('已软删电脑对 member 不可读：get/status 404，list 始终排除（含旧 includeDeleted 参数）', async () => {
+    const deletedId = await createOwnedComputer('Deleted laptop')
+    const activeId = await createOwnedComputer('Active laptop')
+    expect((await rpc('computer/delete', { id: deletedId }, ownerToken)).response.status).toBe(200)
+
+    for (const method of ['computer/get', 'computer/status'] as const) {
+      const result = await rpc(method, { id: deletedId }, memberToken)
+      expect(result.response.status, method).toBe(404)
+      expect(result.body, method).toMatchObject({
+        code: 'ComputerNotFound',
+        data: { computerId: deletedId },
+      })
+    }
+
+    const ids = (body: Record<string, unknown>) =>
+      (body.items as Array<{ id: number }>).map((item) => item.id)
+    const list = await rpc('computer/list', {}, memberToken)
+    expect(list.response.status).toBe(200)
+    expect(ids(list.body)).toEqual([activeId])
+
+    // 旧客户端仍可能传 includeDeleted；schema 已移除该键，zod strip 后仍始终排除软删。
+    const legacy = await rpc('computer/list', { includeDeleted: true }, memberToken)
+    expect(legacy.response.status).toBe(200)
+    expect(ids(legacy.body)).toEqual([activeId])
+
+    // 正常电脑的详情/状态/列表不回归。
+    expect((await rpc('computer/get', { id: activeId }, memberToken)).body).toMatchObject({
+      id: activeId,
+    })
+    expect((await rpc('computer/status', { id: activeId }, memberToken)).body).toMatchObject({
+      ok: true,
+      computerId: activeId,
+      online: false,
+    })
+  })
+
   it('runtimeInfo / resource / modelOptions / selfTest：member 403，且先判权后判可达', async () => {
     const computerId = await createOwnedComputer('Offline laptop')
     // 未 enroll => 离线；非 owner 仍是 403，不是 ComputerOffline(503)

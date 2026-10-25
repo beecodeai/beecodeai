@@ -130,7 +130,10 @@ describe('Computer store', () => {
     await useComputerStore.getState().refreshComputer(31)
     expect(useComputerStore.getState().computers).toEqual([computer])
 
-    api.get.mockResolvedValueOnce({ ...computer, deletedAt: 30 })
+    // 软删=删除：get 对已删电脑返回 404，而不是带 deletedAt 的实体。
+    api.get.mockRejectedValueOnce(
+      Object.assign(new Error('not found'), { code: 'ComputerNotFound' }),
+    )
     await useComputerStore.getState().refreshComputer(31)
     expect(useComputerStore.getState().computers).toEqual([])
   })
@@ -314,6 +317,16 @@ describe('Computer store', () => {
     expect(useComputerStore.getState().computers[0].name).toBe('Renamed')
   })
 
+  it('removes the Computer when an unknown rename reconciliation reads 404', async () => {
+    useComputerStore.setState({ computers: [computer] })
+    api.rename.mockRejectedValue(Object.assign(new Error('unknown'), { code: 'OutcomeUnknown' }))
+    api.get.mockRejectedValue(Object.assign(new Error('not found'), { code: 'ComputerNotFound' }))
+    await expect(useComputerStore.getState().renameComputer(31, 'Renamed')).rejects.toMatchObject({
+      code: 'OutcomeUnknown',
+    })
+    expect(useComputerStore.getState().computers).toEqual([])
+  })
+
   it('reconciles the list after an OutcomeUnknown create without replaying it', async () => {
     api.create.mockRejectedValue(Object.assign(new Error('unknown'), { code: 'OutcomeUnknown' }))
     api.list.mockResolvedValue([computer])
@@ -340,7 +353,7 @@ describe('Computer store', () => {
       },
     })
     api.delete.mockRejectedValue(Object.assign(new Error('unknown'), { code: 'OutcomeUnknown' }))
-    api.get.mockResolvedValue({ ...computer, deletedAt: 100 })
+    api.get.mockRejectedValue(Object.assign(new Error('not found'), { code: 'ComputerNotFound' }))
     await expect(useComputerStore.getState().deleteComputer(31)).rejects.toMatchObject({
       code: 'OutcomeUnknown',
     })

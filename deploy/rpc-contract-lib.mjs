@@ -216,7 +216,8 @@ export function parseHandlerInput(text, handler) {
     if (/\.optional\(\)|\.default\(/.test(entry.rawValue)) optional.push(entry.key)
     else required.push(entry.key)
   }
-  if (required.length + optional.length === 0) throw new Error('input schema parsed to zero keys in handler ' + handler)
+  // 零入参 handler（parse(z.object({}), raw)）是合法形态，解析为空 required/optional；
+  // 缺 parse()、缺 z.object()、spread 仍在上方 fail-loud。
   return { strict, required, optional }
 }
 
