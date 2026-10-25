@@ -17,8 +17,8 @@ ADMIN_EMAIL="$(cfg ENTERPRISE_ADMIN_EMAIL)"
 ADMIN_NAME="$(cfg ENTERPRISE_ADMIN_DISPLAY_NAME)"
 API_KEY_ENV="$(cfg ENTERPRISE_PROVIDER_API_KEY_ENV)"
 ADMIN_PW_FILE_CFG="$(cfg ENTERPRISE_ADMIN_PASSWORD_FILE)"
-DATA_DIR="/home/ubuntu/deploy/beecodeai-$DEPLOYMENT"
-DEPLOY_ENV="$DATA_DIR/deploy.env"
+DATA_DIR="$PKG_DIR/data"
+DEPLOY_ENV="$PKG_DIR/deploy.env"
 
 [[ -n "$PKG_DIR" && -d "$PKG_DIR" ]] || die "enterprise.package_dir 不存在: ${PKG_DIR:-未设置}"
 [[ -x "$PKG_DIR/deploy.sh" ]] || die "$PKG_DIR/deploy.sh 不存在或不可执行"
@@ -36,16 +36,18 @@ else
 fi
 
 if ! sudo test -f "$DEPLOY_ENV"; then
-  log "部署企业版 Server: $PKG_DIR/deploy.sh install"
+  log "初始化 $DEPLOY_ENV 并部署企业版 Server"
   if is_dry; then
-    printf 'DRY-RUN: deploy.sh install --deployment %s --port %s --public-url %s\n' "$DEPLOYMENT" "$PORT" "$PUBLIC_URL" >&2
+    printf 'DRY-RUN: write %s (DEPLOYMENT=%s PORT=%s PUBLIC_URL=%s); deploy.sh\n' "$DEPLOY_ENV" "$DEPLOYMENT" "$PORT" "$PUBLIC_URL" >&2
   else
-    ( cd "$PKG_DIR" && sudo ./deploy.sh install --deployment "$DEPLOYMENT" --port "$PORT" --public-url "$PUBLIC_URL" )
+    printf 'DEPLOYMENT=%s\nPORT=%s\nPUBLIC_URL=%s\n' "$DEPLOYMENT" "$PORT" "$PUBLIC_URL" | sudo tee "$DEPLOY_ENV" >/dev/null
+    sudo chmod 600 "$DEPLOY_ENV"
+    ( cd "$PKG_DIR" && sudo ./deploy.sh )
   fi
 else
-  log "Server 已部署，执行 deploy.sh 幂等升级"
+  log "Server 已部署，执行无参 deploy.sh 幂等升级"
   if ! is_dry; then
-    ( cd "$PKG_DIR" && sudo ./deploy.sh --deployment "$DEPLOYMENT" )
+    ( cd "$PKG_DIR" && sudo ./deploy.sh )
   fi
 fi
 

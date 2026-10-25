@@ -178,6 +178,7 @@ function dropWindowsSetup(distDir) {
 function createEnterpriseSources(root) {
 	write(join(root, "deploy", "enterprise", "deploy.sh"), "#!/usr/bin/env bash\necho deploy\n");
 	write(join(root, "deploy", "enterprise", "install.sh"), "#!/usr/bin/env bash\necho install\n");
+	write(join(root, "deploy", "enterprise", "deploy.env.example"), "DEPLOYMENT=default\n");
 	write(join(root, "deploy", "enterprise", "docker-install"), "#!/usr/bin/env bash\necho docker-install\n");
 	write(join(root, "deploy", "cleanup-server-images.sh"), "#!/usr/bin/env bash\necho cleanup\n");
 	write(join(root, "deploy", "enterprise", "install.ps1"), "Write-Host install\n");
@@ -226,6 +227,7 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"backup",
 		"cleanup-server-images.sh",
 		"components",
+		"deploy.env.example",
 		"deploy.sh",
 		"docker-install",
 		"images",

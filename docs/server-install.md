@@ -50,16 +50,17 @@ cd beecodeai-enterprise-<newBuildId>
 sudo ./deploy.sh
 ```
 
-- 默认部署 `default`；自定义代号加 `--deployment <代号>`。
-- 按 `COMPONENTS` 升级各组件（默认 PostgreSQL / Meilisearch / Server / Gitea）；每个组件只重建自己的容器，数据卷不动。migration 随 Server 启动自动执行（单向，必须先备份）。
+- 默认部署 `default`；自定义代号改包根 `deploy.env` 的 `DEPLOYMENT`（多部署复制整个包）。
+- 重跑无参 `sudo ./deploy.sh` 按 postgres → meilisearch → server → gitea 收敛；每个组件只重建自己的容器，数据卷不动。migration 随 Server 启动自动执行（单向，必须先备份）。
 
 ## 状态与回滚
 
-- `status` 的 `Server version` 是**最后一次成功升级**的版本；health 失败时不会推进版本。
+- `deploy.env` 的 `SERVER_BUILD_ID` / `components/server/.env` 是最后一次成功升级的版本；health 失败不会推进。日常状态用 `cd components/server && docker compose ps`。
 - 推荐回滚：用旧离线包重跑 `sudo ./deploy.sh`；只回滚 Server 时用旧 buildId：
 
 ```bash
-sudo ./deploy.sh server upgrade --deployment <代号> --image beecodeai-server:<旧buildId>
+# 只回滚 Server：写 components/server/server.env 的 SERVER_IMAGE=beecodeai-server:<旧buildId>
+sudo ./components/server/install.sh
 ```
 
 回滚不回滚数据库 migration；需要数据回退时按备份恢复。
@@ -70,8 +71,8 @@ sudo ./deploy.sh server upgrade --deployment <代号> --image beecodeai-server:<
 |---|---|
 | Docker 装不上 | `docker-install` 只支持 Ubuntu，且要能访问 `mirrors.aliyun.com`；完全离线请先预装 Docker Engine + Compose v2 |
 | 地址打不开 | 首装先打印 `Access URL`；有另一个可达地址时才追加 `Tailscale URL` 或 `LAN URL`，试能通的那个；Server 监听 0.0.0.0 |
-| 端口占用 | 换端口：`sudo ./deploy.sh --port 9631`（首次）；或释放 9630 |
-| 装错地址 | `sudo ./deploy.sh --public-url http://<正确地址>:9630` 重跑升级 |
+| 端口占用 | 改包根 `deploy.env` 的 `PORT=9631`，重跑 `sudo ./deploy.sh`；或释放 9630 |
+| 装错地址 | 改 `deploy.env` 的 `PUBLIC_URL=http://<正确地址>:9630`，重跑 `sudo ./deploy.sh` |
 | 防火墙 | 放行 9630；对外生产用 TLS 反代或 Tailscale/WireGuard |
 | 首装失败 | 重跑同一条命令；数据目录脏了按报错提示清理 |
 

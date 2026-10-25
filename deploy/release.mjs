@@ -148,6 +148,7 @@ export function releaseEnterprise({
 	root = repoRoot,
 	distDir = join(root, "dist"),
 	deployScriptPath = join(root, "deploy", "enterprise", "deploy.sh"),
+	deployEnvExamplePath = join(root, "deploy", "enterprise", "deploy.env.example"),
 	installScriptPath = join(root, "deploy", "enterprise", "install.sh"),
 	dockerInstallPath = join(root, "deploy", "enterprise", "docker-install"),
 	cleanupScriptPath = join(root, "deploy", "cleanup-server-images.sh"),
@@ -173,6 +174,7 @@ export function releaseEnterprise({
 	assertFile(serverDockerPath, "dist/server.docker");
 	for (const [path, label] of [
 		[deployScriptPath, "deploy/enterprise/deploy.sh"],
+		[deployEnvExamplePath, "deploy/enterprise/deploy.env.example"],
 		[installScriptPath, "deploy/enterprise/install.sh"],
 		[dockerInstallPath, "deploy/enterprise/docker-install"],
 		[cleanupScriptPath, "deploy/cleanup-server-images.sh"],
@@ -282,6 +284,8 @@ export function releaseEnterprise({
 	try {
 		cpSync(deployScriptPath, join(stagingDir, "deploy.sh"));
 		chmodSync(join(stagingDir, "deploy.sh"), 0o755);
+		cpSync(deployEnvExamplePath, join(stagingDir, "deploy.env.example"));
+		chmodSync(join(stagingDir, "deploy.env.example"), 0o644);
 		cpSync(dockerInstallPath, join(stagingDir, "docker-install"));
 		chmodSync(join(stagingDir, "docker-install"), 0o755);
 		cpSync(cleanupScriptPath, join(stagingDir, "cleanup-server-images.sh"));
@@ -406,7 +410,7 @@ function printInstructions(result) {
 		"  1. Copy the whole bundle directory to the target machine (USB drive or preinstalled image).",
 	);
 	console.log(
-		"  2. On that machine run ./deploy.sh install from the copied directory (see RUNBOOK.md).",
+		"  2. On that machine run ./deploy.sh from the copied directory (see RUNBOOK.md).",
 	);
 	console.log(
 		"No upload happens here: the bundle is only written under dist/enterprise/.",

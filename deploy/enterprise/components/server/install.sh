@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # Server component: build artifacts, runtime config, container lifecycle.
 #
-# Reads deployment-level values (PUBLIC_URL, PORT, EXTERNAL_*, ...) from
-# deploy.env and writes only its own keys. The top-level deploy.sh prepares the
-# external env file and the shared network before dispatching this script.
+# Reads package-local deploy.env/component env; Server starts before Gitea and
+# reads data/endpoints/gitea.env only when a previous Gitea install exists.
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../lib/common.sh
 . "$SCRIPT_DIR/../lib/common.sh"
 
-ACTION=""
-DEPLOYMENT="default"
-DATA_DIR=""
 IMAGE_ARG=""
 DATABASE_URL_FILE=""
 DB_HOST=""
@@ -22,76 +18,29 @@ MEILI_ENDPOINT_FILE=""
 GITEA_ENDPOINT_FILE=""
 CLEAR_GITEA=0
 
-usage() {
-  cat <<'EOF'
-Usage: deploy.sh server install|upgrade|status|uninstall [options]
+if [[ $# -ne 0 ]]; then
+  fail "unknown argument: $1; run: sudo ./components/server/install.sh"
+fi
 
-Options:
-  --deployment <name>            deployment name (default: default)
-  --data-dir <path>             deployment data dir
-  --image <tag|buildId>         server image (rollback: beecodeai-server:<old>)
-  --database-url-file <path>    file containing DATABASE_URL=<postgres url>
-  --database-host <host>        built-in PG host (with --database-name/user)
-  --database-port <port>        built-in PG port (default: 5432)
-  --database-name <name>        built-in PG database (default: beecodeai)
-  --database-user <name>        built-in PG role (default: beecodeai)
-  --meilisearch-endpoint-file   endpoint file written by the Meilisearch component
-  --gitea-endpoint-file         endpoint file written by the Gitea component
-  --clear-gitea                 clear Server GITEA_* env keys (explicit only; App DB rows are not cleared)
-EOF
-}
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    install|upgrade|status|uninstall)
-      [[ -z "$ACTION" ]] || fail "multiple actions: $ACTION and $1"
-      ACTION="$1"; shift ;;
-    --deployment) [[ $# -ge 2 ]] || fail "--deployment needs a value"; DEPLOYMENT="$2"; shift 2 ;;
-    --deployment=*) DEPLOYMENT=${1#*=}; shift ;;
-    --data-dir) [[ $# -ge 2 ]] || fail "--data-dir needs a value"; DATA_DIR="$2"; shift 2 ;;
-    --data-dir=*) DATA_DIR=${1#*=}; shift ;;
-    --image) [[ $# -ge 2 ]] || fail "--image needs a value"; IMAGE_ARG="$2"; shift 2 ;;
-    --image=*) IMAGE_ARG=${1#*=}; shift ;;
-    --database-url-file) [[ $# -ge 2 ]] || fail "--database-url-file needs a value"; DATABASE_URL_FILE="$2"; shift 2 ;;
-    --database-url-file=*) DATABASE_URL_FILE=${1#*=}; shift ;;
-    --database-host) [[ $# -ge 2 ]] || fail "--database-host needs a value"; DB_HOST="$2"; shift 2 ;;
-    --database-host=*) DB_HOST=${1#*=}; shift ;;
-    --database-port) [[ $# -ge 2 ]] || fail "--database-port needs a value"; DB_PORT="$2"; shift 2 ;;
-    --database-port=*) DB_PORT=${1#*=}; shift ;;
-    --database-name) [[ $# -ge 2 ]] || fail "--database-name needs a value"; DB_NAME="$2"; shift 2 ;;
-    --database-name=*) DB_NAME=${1#*=}; shift ;;
-    --database-user) [[ $# -ge 2 ]] || fail "--database-user needs a value"; DB_USER="$2"; shift 2 ;;
-    --database-user=*) DB_USER=${1#*=}; shift ;;
-    --meilisearch-endpoint-file) [[ $# -ge 2 ]] || fail "--meilisearch-endpoint-file needs a value"; MEILI_ENDPOINT_FILE="$2"; shift 2 ;;
-    --meilisearch-endpoint-file=*) MEILI_ENDPOINT_FILE=${1#*=}; shift ;;
-    --gitea-endpoint-file) [[ $# -ge 2 ]] || fail "--gitea-endpoint-file needs a value"; GITEA_ENDPOINT_FILE="$2"; shift 2 ;;
-    --gitea-endpoint-file=*) GITEA_ENDPOINT_FILE=${1#*=}; shift ;;
-    --clear-gitea) CLEAR_GITEA=1; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) fail "unknown argument: $1" ;;
-  esac
-done
-
-[[ -n "$ACTION" ]] || { usage >&2; exit 2; }
-[[ "$DEPLOYMENT" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || fail "invalid --deployment '$DEPLOYMENT'"
-[[ -n "$DATA_DIR" ]] || DATA_DIR=$(default_data_dir "$DEPLOYMENT")
-init_component_paths "$DEPLOYMENT" "$DATA_DIR"
 require_root
+ensure_deploy_env
+init_component_paths server
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR" 2>/dev/null || true
-
-EXTERNAL_DEPS=$(env_get "$MANIFEST" EXTERNAL_DEPS)
-EXTERNAL_ENV_FILE=$(env_get "$MANIFEST" EXTERNAL_ENV_FILE)
-[[ -n "$EXTERNAL_ENV_FILE" ]] || EXTERNAL_ENV_FILE="$DATA_DIR/external.env"
-SKIP_MEILISEARCH=$(env_get "$MANIFEST" SKIP_MEILISEARCH)
-PORT=$(env_get "$MANIFEST" PORT)
-[[ -n "$PORT" ]] || PORT=9630
+EXTERNAL_DEPS=0
+SKIP_MEILISEARCH=0
+SERVER_NETWORK="$NETWORK"
+PORT=$(env_get "$MANIFEST" PORT); [[ -n "$PORT" ]] || PORT=9630
 PUBLIC_URL=$(env_get "$MANIFEST" PUBLIC_URL)
-[[ -n "$PUBLIC_URL" ]] || fail "PUBLIC_URL is missing from deploy.env; run ./deploy.sh install first"
-ATTACHMENT_VOLUME=$(env_get "$MANIFEST" ATTACHMENT_VOLUME)
-[[ -n "$ATTACHMENT_VOLUME" ]] || ATTACHMENT_VOLUME="$DEFAULT_ATTACHMENT_VOLUME"
-SERVER_NETWORK=$(env_get "$MANIFEST" SERVER_NETWORK)
-[[ -n "$SERVER_NETWORK" ]] || SERVER_NETWORK="$NETWORK"
+[[ -n "$PUBLIC_URL" ]] || fail "PUBLIC_URL is missing; set PUBLIC_URL in deploy.env (e.g. PUBLIC_URL=http://<host>:$PORT)"
+IMAGE_ARG=$(env_get "$COMPONENT_ENV" SERVER_IMAGE)
+[[ -f "$ENDPOINT_DIR/meilisearch.env" ]] && MEILI_ENDPOINT_FILE="$ENDPOINT_DIR/meilisearch.env"
+[[ -f "$ENDPOINT_DIR/gitea.env" ]] && GITEA_ENDPOINT_FILE="$ENDPOINT_DIR/gitea.env"
+if [[ -n "$(env_get "$COMPONENT_ENV" SERVER_DATABASE_URL)" ]]; then
+  DATABASE_URL_FILE="$DATA_DIR/server-database-url.env"
+  printf 'DATABASE_URL=%s\n' "$(env_get "$COMPONENT_ENV" SERVER_DATABASE_URL)" >"$DATABASE_URL_FILE"
+  chmod 600 "$DATABASE_URL_FILE"
+fi
 
 normalize_image() {
   local raw="$1"
@@ -204,6 +153,9 @@ resolve_meilisearch() {
     url=$(env_get "$MANIFEST" MEILISEARCH_URL)
     key=$(env_get "$MANIFEST" MEILISEARCH_API_KEY)
     index=$(env_get "$MANIFEST" MEILISEARCH_INDEX)
+    [[ -n "$url" ]] || url=$(env_get "$COMPONENT_ENV" MEILISEARCH_URL)
+    [[ -n "$key" ]] || key=$(env_get "$COMPONENT_ENV" MEILISEARCH_API_KEY)
+    [[ -n "$index" ]] || index=$(env_get "$COMPONENT_ENV" MEILISEARCH_INDEX)
     # The Meilisearch component publishes endpoints/meilisearch.env; a plain
     # "server install" after "meilisearch install" uses it without extra flags.
     if [[ -z "$url" && -f "$ENDPOINT_DIR/meilisearch.env" ]]; then
@@ -212,7 +164,7 @@ resolve_meilisearch() {
       index=$(env_get "$ENDPOINT_DIR/meilisearch.env" MEILISEARCH_INDEX)
     fi
     if [[ -z "$url" ]]; then
-      fail "Meilisearch is enabled but no endpoint was provided; run 'deploy.sh meilisearch install' and retry, or deploy a fresh Server with --skip-meilisearch"
+      fail "Meilisearch is enabled but no endpoint was provided; install the meilisearch component or set MEILISEARCH_* in components/server/server.env"
     fi
   fi
   [[ -n "$index" ]] || index=tasks
@@ -294,16 +246,18 @@ do_install() {
   # The target image is supplied as a compose override; SERVER_BUILD_ID in
   # deploy.env is only advanced after the new container is healthy, so a failed
   # upgrade keeps the previous version recorded.
+  render_component_env
   local image_override="$DATA_DIR/server-image.yaml"
   printf 'services:\n  server:\n    image: %s\n' "$IMAGE" >"$image_override"
   chmod 600 "$image_override"
 
   log "Starting Server $SERVER_BUILD_ID"
-  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$image_override" up -d server ||
+  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$image_override" up -d --remove-orphans server ||
     fail "docker compose up server failed"
   wait_container_health "$SERVER_CONTAINER" 240 healthy || fail "Server did not become healthy"
   rm -f "$image_override"
   env_set "$MANIFEST" "SERVER_BUILD_ID=$SERVER_BUILD_ID"
+  render_component_env
   log "Server is ready: $SERVER_BUILD_ID"
 }
 
@@ -345,9 +299,4 @@ do_uninstall() {
   log "server container removed; artifacts and volumes preserved"
 }
 
-case "$ACTION" in
-  install|upgrade) do_install ;;
-  status) do_status ;;
-  uninstall) do_uninstall ;;
-  *) fail "unknown action: $ACTION" ;;
-esac
+do_install

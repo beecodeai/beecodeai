@@ -10,9 +10,6 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../lib/common.sh
 . "$SCRIPT_DIR/../lib/common.sh"
 
-ACTION=""
-DEPLOYMENT="default"
-DATA_DIR=""
 IMAGE="$POSTGRES_IMAGE"
 PUBLISH_PORT=""
 PUBLISH_BIND="127.0.0.1"
@@ -22,74 +19,17 @@ PASSWORD_ENV=""
 PASSWORD_FILE=""
 RESET_PASSWORD=0
 
-usage() {
-  cat <<'EOF'
-Usage: deploy.sh postgres install|upgrade|status|uninstall [options]
-       deploy.sh postgres create-db --database <name> --user <name> [options]
+if [[ $# -ne 0 ]]; then
+  fail "unknown argument: $1; run: sudo ./components/postgres/install.sh"
+fi
 
-Options:
-  --deployment <name>        deployment name (default: default)
-  --data-dir <path>         deployment data dir (default: <home>/deploy/beecodeai-<name>)
-  --image <tag>             PostgreSQL image (default: postgres:17.11-bookworm)
-  --publish-port <port>     publish 5432 on 127.0.0.1:<port> (default: not published)
-  --publish-bind <addr>     bind address for --publish-port (default: 127.0.0.1)
-
-create-db:
-  --database <name>         database to create/verify
-  --user <name>             role to create/verify
-  --password-env <name>     read password from this env var, then deploy.env
-  --password-file <path>    read password from this file (0600)
-  --reset-password          ALTER ROLE to the supplied password (explicit only)
-EOF
-}
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    install|upgrade|status|uninstall|create-db)
-      [[ -z "$ACTION" ]] || fail "multiple actions: $ACTION and $1"
-      ACTION="$1"; shift ;;
-    --deployment) [[ $# -ge 2 ]] || fail "--deployment needs a value"; DEPLOYMENT="$2"; shift 2 ;;
-    --deployment=*) DEPLOYMENT=${1#*=}; shift ;;
-    --data-dir) [[ $# -ge 2 ]] || fail "--data-dir needs a value"; DATA_DIR="$2"; shift 2 ;;
-    --data-dir=*) DATA_DIR=${1#*=}; shift ;;
-    --image) [[ $# -ge 2 ]] || fail "--image needs a value"; IMAGE="$2"; shift 2 ;;
-    --image=*) IMAGE=${1#*=}; shift ;;
-    --publish-port) [[ $# -ge 2 ]] || fail "--publish-port needs a value"; PUBLISH_PORT="$2"; shift 2 ;;
-    --publish-port=*) PUBLISH_PORT=${1#*=}; shift ;;
-    --publish-bind) [[ $# -ge 2 ]] || fail "--publish-bind needs a value"; PUBLISH_BIND="$2"; shift 2 ;;
-    --publish-bind=*) PUBLISH_BIND=${1#*=}; shift ;;
-    --database) [[ $# -ge 2 ]] || fail "--database needs a value"; DB_NAME="$2"; shift 2 ;;
-    --database=*) DB_NAME=${1#*=}; shift ;;
-    --user) [[ $# -ge 2 ]] || fail "--user needs a value"; DB_USER="$2"; shift 2 ;;
-    --user=*) DB_USER=${1#*=}; shift ;;
-    --password-env) [[ $# -ge 2 ]] || fail "--password-env needs a value"; PASSWORD_ENV="$2"; shift 2 ;;
-    --password-env=*) PASSWORD_ENV=${1#*=}; shift ;;
-    --password-file) [[ $# -ge 2 ]] || fail "--password-file needs a value"; PASSWORD_FILE="$2"; shift 2 ;;
-    --password-file=*) PASSWORD_FILE=${1#*=}; shift ;;
-    --reset-password) RESET_PASSWORD=1; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) fail "unknown argument: $1" ;;
-  esac
-done
-
-[[ -n "$ACTION" ]] || { usage >&2; exit 2; }
-[[ "$DEPLOYMENT" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || fail "invalid --deployment '$DEPLOYMENT'"
-[[ -n "$DATA_DIR" ]] || DATA_DIR=$(default_data_dir "$DEPLOYMENT")
-init_component_paths "$DEPLOYMENT" "$DATA_DIR"
 require_root
+ensure_deploy_env
+init_component_paths postgres
+IMAGE=$(env_get "$COMPONENT_ENV" POSTGRES_IMAGE)
+[[ -n "$IMAGE" ]] || IMAGE="$POSTGRES_IMAGE"
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR" 2>/dev/null || true
-
-if [[ -z "$PUBLISH_PORT" ]]; then
-  stored_publish=$(env_get "$MANIFEST" POSTGRES_PUBLISH)
-  if [[ -n "$stored_publish" ]]; then
-    PUBLISH_BIND=${stored_publish%:*}
-    PUBLISH_PORT=${stored_publish##*:}
-  fi
-fi
-if [[ -n "$PUBLISH_PORT" ]]; then
-  [[ "$PUBLISH_PORT" =~ ^[0-9]+$ ]] || fail "invalid --publish-port '$PUBLISH_PORT'"
-fi
 
 runtime_override() {
   local file="$DATA_DIR/postgres-runtime.yaml"
@@ -135,21 +75,18 @@ do_install() {
   fi
   ensure_postgres_image
   runtime_override
+  render_component_env
   log "Starting PostgreSQL ($IMAGE)"
-  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/postgres-runtime.yaml" up -d ||
+  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/postgres-runtime.yaml" up -d --remove-orphans ||
     fail "docker compose up postgres failed"
   wait_for_query 120 || fail "PostgreSQL did not accept queries"
   rm -f "$DATA_DIR/postgres-runtime.yaml"
-  if [[ "$ACTION" == "upgrade" ]]; then
-    local db_password db_exists
-    db_password=$(env_get "$MANIFEST" DB_PASSWORD)
-    db_exists=$(docker exec -u postgres "$POSTGRES_CONTAINER" \
-      psql -U beecodeai -d postgres -Atc "select 1 from pg_database where datname = 'beecodeai'" 2>/dev/null || true)
-    if [[ -n "$db_password" && "$db_exists" == "1" ]] &&
-      ! pgpass_login beecodeai beecodeai "$db_password"; then
-      fail "role beecodeai cannot log in with DB_PASSWORD; run 'deploy.sh postgres create-db --database beecodeai --user beecodeai --password-file <new> --reset-password'"
-    fi
+  DB_NAME=beecodeai DB_USER=beecodeai PASSWORD_ENV=DB_PASSWORD do_create_db
+  if [[ -z "$(env_get "$MANIFEST" GITEA_DB_PASSWORD)" ]]; then
+    env_set "$MANIFEST" "GITEA_DB_PASSWORD=$(random_hex 24)"
   fi
+  DB_NAME=gitea DB_USER=gitea PASSWORD_ENV=GITEA_DB_PASSWORD do_create_db
+  render_component_env
   log "PostgreSQL is ready: $POSTGRES_CONTAINER ($POSTGRES_VOLUME)"
 }
 
@@ -283,10 +220,4 @@ do_create_db() {
   log "Database ready: $DB_NAME (owner $DB_USER)"
 }
 
-case "$ACTION" in
-  install|upgrade) do_install ;;
-  status) do_status ;;
-  uninstall) do_uninstall ;;
-  create-db) do_create_db ;;
-  *) fail "unknown action: $ACTION" ;;
-esac
+do_install

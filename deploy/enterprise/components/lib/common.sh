@@ -17,6 +17,10 @@ COMPONENT_LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 PACKAGE_DIR=$(cd -- "$COMPONENT_LIB_DIR/../.." && pwd -P)
 readonly COMPONENT_LIB_DIR PACKAGE_DIR
 
+CONFIG_FILE="$PACKAGE_DIR/deploy.env"
+DATA_DIR="$PACKAGE_DIR/data"
+readonly CONFIG_FILE DATA_DIR
+
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:17.11-bookworm}"
 MEILISEARCH_IMAGE="${MEILISEARCH_IMAGE:-getmeili/meilisearch:v1.53.1}"
 GITEA_IMAGE="${GITEA_IMAGE:-gitea/gitea:1.27.3}"
@@ -34,7 +38,7 @@ fail() {
 }
 
 require_root() {
-  [[ "$(printenv BEECODEAI_DEPLOY_SKIP_ELEVATION)" == "1" ]] && return 0
+  [[ "$(printenv BEECODEAI_DEPLOY_TEST_ROOT 2>/dev/null || true)" == "1" ]] && return 0
   [[ "${EUID:-$(id -u)}" -eq 0 ]] || fail "root is required; run via sudo ./deploy.sh"
 }
 
@@ -147,28 +151,215 @@ env_require() {
   printf '%s' "$value"
 }
 
-# 组件按部署定位：容器、卷、网络、数据目录全部来自这里的命名契约。
-# shellcheck disable=SC2034
-init_component_paths() {
-  local deployment="$1" data_dir="$2"
+env_load() {
+  local file="$1" line key
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line%$'\r'}
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key=${line%%=*}
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    export "$key=${line#*=}"
+  done <"$file"
+}
+
+ensure_deploy_env() {
+  mkdir -p "$DATA_DIR"
+  chmod 700 "$DATA_DIR" 2>/dev/null || true
+  [[ -f "$CONFIG_FILE" ]] || { : >"$CONFIG_FILE"; chmod 600 "$CONFIG_FILE"; }
+
+  local deployment marker port bind_ip public_url oidc_client oidc_secret server_secret
+  local db_password secret_key bootstrap_code gitea_http gitea_ssh
+  deployment=$(env_get "$CONFIG_FILE" DEPLOYMENT)
+  [[ -n "$deployment" ]] || deployment=default
+  [[ "$deployment" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] ||
+    fail "invalid DEPLOYMENT '$deployment' (lowercase letters/digits/hyphen, max 31)"
+
+  marker="$DATA_DIR/deployment"
+  if [[ -f "$marker" ]]; then
+    [[ "$(tr -d '\r\n' <"$marker")" == "$deployment" ]] ||
+      fail "DEPLOYMENT=$deployment does not match data/deployment ($(tr -d '\r\n' <"$marker")); restore the original value or clean data/ and old volumes first"
+  else
+    printf '%s\n' "$deployment" >"$marker"
+    chmod 600 "$marker"
+  fi
+
+  port=$(env_get "$CONFIG_FILE" PORT); [[ -n "$port" ]] || port=9630
+  [[ "$port" =~ ^[0-9]+$ ]] || fail "invalid PORT '$port'"
+  bind_ip=$(env_get "$CONFIG_FILE" BIND_IP); [[ -n "$bind_ip" ]] || bind_ip=0.0.0.0
+  gitea_http=$(env_get "$CONFIG_FILE" GITEA_HTTP_PORT); [[ -n "$gitea_http" ]] || gitea_http=13300
+  gitea_ssh=$(env_get "$CONFIG_FILE" GITEA_SSH_PORT); [[ -n "$gitea_ssh" ]] || gitea_ssh=13322
+  public_url=$(env_get "$CONFIG_FILE" PUBLIC_URL)
+  if [[ -z "$public_url" ]]; then
+    local detected
+    detected=$(detect_public_host)
+    [[ -n "$detected" ]] && public_url="http://$detected:$port"
+  fi
+  oidc_client=$(env_get "$CONFIG_FILE" OIDC_CLIENT_ID); [[ -n "$oidc_client" ]] || oidc_client=beecodeai
+  oidc_secret=$(env_get "$CONFIG_FILE" GITEA_OIDC_SECRET)
+  server_secret=$(env_get "$CONFIG_FILE" OIDC_CLIENT_SECRET)
+  if [[ -n "$oidc_secret" && -n "$server_secret" && "$oidc_secret" != "$server_secret" ]]; then
+    fail "GITEA_OIDC_SECRET and OIDC_CLIENT_SECRET differ; they must be the same value"
+  fi
+  [[ -n "$oidc_secret" ]] || oidc_secret="$server_secret"
+  [[ -n "$oidc_secret" ]] || oidc_secret=$(random_hex 24)
+  db_password=$(env_get "$CONFIG_FILE" DB_PASSWORD); [[ -n "$db_password" ]] || db_password=$(random_hex 24)
+  secret_key=$(env_get "$CONFIG_FILE" SECRET_KEY); [[ -n "$secret_key" ]] || secret_key=$(random_hex 32)
+  bootstrap_code=$(env_get "$CONFIG_FILE" BOOTSTRAP_CODE); [[ -n "$bootstrap_code" ]] || bootstrap_code=$(random_code)
+
+  env_set "$CONFIG_FILE" \
+    "DEPLOYMENT=$deployment" \
+    "PORT=$port" \
+    "BIND_IP=$bind_ip" \
+    "PUBLIC_URL=$public_url" \
+    "GITEA_HTTP_PORT=$gitea_http" \
+    "GITEA_SSH_PORT=$gitea_ssh" \
+    "DB_PASSWORD=$db_password" \
+    "SECRET_KEY=$secret_key" \
+    "BOOTSTRAP_CODE=$bootstrap_code" \
+    "OIDC_CLIENT_ID=$oidc_client" \
+    "GITEA_OIDC_SECRET=$oidc_secret" \
+    "OIDC_CLIENT_SECRET=$oidc_secret"
+
   DEPLOYMENT="$deployment"
-  DATA_DIR="$data_dir"
-  PROJECT="beecodeai-$DEPLOYMENT"
+  NETWORK="beecodeai-$deployment"
+  PORT="$port"
+  BIND_IP="$bind_ip"
+  PUBLIC_URL="$public_url"
+  GITEA_HTTP_PORT="$gitea_http"
+  GITEA_SSH_PORT="$gitea_ssh"
+  export DEPLOYMENT NETWORK DATA_DIR CONFIG_FILE
+  export PORT BIND_IP PUBLIC_URL GITEA_HTTP_PORT GITEA_SSH_PORT
+  DB_PASSWORD="$db_password"
+  SECRET_KEY="$secret_key"
+  BOOTSTRAP_CODE="$bootstrap_code"
+  OIDC_CLIENT_ID="$oidc_client"
+  OIDC_CLIENT_SECRET="$oidc_secret"
+  GITEA_OIDC_SECRET="$oidc_secret"
+  export DB_PASSWORD SECRET_KEY BOOTSTRAP_CODE
+  export OIDC_CLIENT_ID OIDC_CLIENT_SECRET GITEA_OIDC_SECRET
+  if [[ -n "$public_url" ]]; then
+    PUBLIC_HOST=$(host_from_url "$public_url")
+  else
+    PUBLIC_HOST=$(detect_public_host)
+  fi
+  export PUBLIC_HOST
+}
+
+# Component-local paths. PROJECT includes the component so compose
+# --remove-orphans can never remove another component's containers.
+init_component_paths() {
+  local component="$1" configured_host
+  COMPONENT="$component"
+  DEPLOYMENT=$(env_get "$CONFIG_FILE" DEPLOYMENT); [[ -n "$DEPLOYMENT" ]] || DEPLOYMENT=default
+  MANIFEST="$CONFIG_FILE"
   NETWORK="beecodeai-$DEPLOYMENT"
-  MANIFEST="$DATA_DIR/deploy.env"
+  PROJECT="beecodeai-$DEPLOYMENT-$COMPONENT"
+  COMPONENT_DIR="$PACKAGE_DIR/components/$component"
+  COMPONENT_ENV="$COMPONENT_DIR/$component.env"
+  COMPOSE_ENV="$COMPONENT_DIR/.env"
+  env_load "$MANIFEST"
+  [[ -f "$COMPONENT_ENV" ]] && env_load "$COMPONENT_ENV"
+  # Component env must not override deployment identity/paths.
+  COMPONENT="$component"
+  MANIFEST="$CONFIG_FILE"
+  DEPLOYMENT=$(env_get "$MANIFEST" DEPLOYMENT); [[ -n "$DEPLOYMENT" ]] || DEPLOYMENT=default
+  NETWORK="beecodeai-$DEPLOYMENT"
+  PROJECT="beecodeai-$DEPLOYMENT-$COMPONENT"
   POSTGRES_CONTAINER="beecodeai-postgres-$DEPLOYMENT"
   MEILISEARCH_CONTAINER="beecodeai-meilisearch-$DEPLOYMENT"
   SERVER_CONTAINER="beecodeai-server-$DEPLOYMENT"
   GITEA_CONTAINER="beecodeai-gitea-$DEPLOYMENT"
   RUNNER_CONTAINER="beecodeai-runner-$DEPLOYMENT"
-  POSTGRES_VOLUME="${PROJECT}_postgres-data"
-  MEILISEARCH_VOLUME="${PROJECT}_meilisearch-data"
-  DEFAULT_ATTACHMENT_VOLUME="${PROJECT}-server-attachments"
-  ARTIFACTS_DIR="$DATA_DIR/server-artifacts"
+  POSTGRES_VOLUME="beecodeai-${DEPLOYMENT}_postgres-data"
+  MEILISEARCH_VOLUME="beecodeai-${DEPLOYMENT}_meilisearch-data"
+  ATTACHMENT_VOLUME="beecodeai-$DEPLOYMENT-server-attachments"
+  DEFAULT_ATTACHMENT_VOLUME="$ATTACHMENT_VOLUME"
+  ARTIFACTS_DIR="$DATA_DIR/artifacts"
   GITEA_DATA_DIR="$DATA_DIR/gitea"
+  RUNNER_DATA_DIR="$DATA_DIR/runner"
   ENDPOINT_DIR="$DATA_DIR/endpoints"
   EXTERNAL_ENV_FILE="$DATA_DIR/external.env"
-  BACKUP_STATUS_DIR="${BEECODEAI_DEPLOY_BACKUP_STATUS_DIR:-/var/lib/beecodeai-backup/status/$DEPLOYMENT}"
+  BACKUP_STATUS_DIR="$DATA_DIR/backup-status"
+  SERVER_NETWORK="$NETWORK"
+  PORT=$(env_get "$MANIFEST" PORT); [[ -n "$PORT" ]] || PORT=9630
+  BIND_IP=$(env_get "$MANIFEST" BIND_IP); [[ -n "$BIND_IP" ]] || BIND_IP=0.0.0.0
+  PUBLIC_URL=$(env_get "$MANIFEST" PUBLIC_URL)
+  PUBLIC_HOST=$(env_get "$MANIFEST" PUBLIC_HOST)
+  [[ -n "$PUBLIC_HOST" ]] || PUBLIC_HOST=$(host_from_url "$PUBLIC_URL")
+  [[ -n "$PUBLIC_HOST" ]] || PUBLIC_HOST=$(detect_public_host)
+  DB_PASSWORD=$(env_get "$MANIFEST" DB_PASSWORD)
+  GITEA_DB_PASSWORD=$(env_get "$MANIFEST" GITEA_DB_PASSWORD)
+  SECRET_KEY=$(env_get "$MANIFEST" SECRET_KEY)
+  BOOTSTRAP_CODE=$(env_get "$MANIFEST" BOOTSTRAP_CODE)
+  OIDC_CLIENT_ID=$(env_get "$MANIFEST" OIDC_CLIENT_ID); [[ -n "$OIDC_CLIENT_ID" ]] || OIDC_CLIENT_ID=beecodeai
+  OIDC_CLIENT_SECRET=$(env_get "$MANIFEST" OIDC_CLIENT_SECRET)
+  GITEA_OIDC_SECRET=$(env_get "$MANIFEST" GITEA_OIDC_SECRET)
+  configured_host=$(env_get "$COMPONENT_ENV" GITEA_DB_HOST)
+  GITEA_DB_HOST_CONFIG="$configured_host"
+  export COMPONENT DEPLOYMENT MANIFEST NETWORK PROJECT COMPONENT_DIR COMPONENT_ENV COMPOSE_ENV
+  export POSTGRES_CONTAINER MEILISEARCH_CONTAINER SERVER_CONTAINER GITEA_CONTAINER RUNNER_CONTAINER
+  export POSTGRES_VOLUME MEILISEARCH_VOLUME ATTACHMENT_VOLUME DEFAULT_ATTACHMENT_VOLUME
+  export ARTIFACTS_DIR GITEA_DATA_DIR RUNNER_DATA_DIR ENDPOINT_DIR EXTERNAL_ENV_FILE BACKUP_STATUS_DIR SERVER_NETWORK
+  export PORT BIND_IP PUBLIC_URL PUBLIC_HOST DB_PASSWORD GITEA_DB_PASSWORD
+  export SECRET_KEY BOOTSTRAP_CODE OIDC_CLIENT_ID OIDC_CLIENT_SECRET GITEA_OIDC_SECRET GITEA_DB_HOST_CONFIG
+  export DATA_DIR
+}
+
+# Generated compose .env: shared config + component overrides + resolved names.
+# Never edit .env directly; edit deploy.env or <component>.env and re-run.
+render_component_env() {
+  local tmp configured_host img_postgres img_meili img_gitea img_runner img_job
+  mkdir -p "$COMPONENT_DIR"
+  tmp=$(mktemp "$COMPONENT_DIR/.env.XXXXXX")
+  chmod 600 "$tmp"
+  [[ -f "$MANIFEST" ]] && cat "$MANIFEST" >>"$tmp"
+  [[ -f "$COMPONENT_ENV" ]] && cat "$COMPONENT_ENV" >>"$tmp"
+  {
+    printf 'COMPOSE_PROJECT_NAME=%s\n' "$PROJECT"
+    printf 'DEPLOYMENT=%s\n' "$DEPLOYMENT"
+    printf 'NETWORK=%s\n' "$NETWORK"
+    printf 'PROJECT=%s\n' "$PROJECT"
+    printf 'DATA_DIR=%s\n' "$DATA_DIR"
+    printf 'PUBLIC_HOST=%s\n' "$PUBLIC_HOST"
+    printf 'SERVER_PORT=%s\n' "$PORT"
+    printf 'POSTGRES_CONTAINER=%s\n' "$POSTGRES_CONTAINER"
+    printf 'MEILISEARCH_CONTAINER=%s\n' "$MEILISEARCH_CONTAINER"
+    printf 'SERVER_CONTAINER=%s\n' "$SERVER_CONTAINER"
+    printf 'GITEA_CONTAINER=%s\n' "$GITEA_CONTAINER"
+    printf 'RUNNER_CONTAINER=%s\n' "$RUNNER_CONTAINER"
+    printf 'POSTGRES_VOLUME=%s\n' "$POSTGRES_VOLUME"
+    printf 'MEILISEARCH_VOLUME=%s\n' "$MEILISEARCH_VOLUME"
+    printf 'ATTACHMENT_VOLUME=%s\n' "$ATTACHMENT_VOLUME"
+    printf 'ARTIFACTS_DIR=%s\n' "$ARTIFACTS_DIR"
+    printf 'GITEA_DATA_DIR=%s\n' "$GITEA_DATA_DIR"
+    printf 'RUNNER_DATA_DIR=%s\n' "$RUNNER_DATA_DIR"
+    printf 'ENDPOINT_DIR=%s\n' "$ENDPOINT_DIR"
+    printf 'BACKUP_STATUS_DIR=%s\n' "$BACKUP_STATUS_DIR"
+    printf 'SERVER_NETWORK=%s\n' "$NETWORK"
+    img_postgres=$(env_get "$COMPONENT_ENV" POSTGRES_IMAGE); [[ -n "$img_postgres" ]] || img_postgres="$POSTGRES_IMAGE"
+    img_meili=$(env_get "$COMPONENT_ENV" MEILISEARCH_IMAGE); [[ -n "$img_meili" ]] || img_meili="$MEILISEARCH_IMAGE"
+    img_gitea=$(env_get "$COMPONENT_ENV" GITEA_IMAGE); [[ -n "$img_gitea" ]] || img_gitea="$GITEA_IMAGE"
+    img_runner=$(env_get "$COMPONENT_ENV" RUNNER_IMAGE); [[ -n "$img_runner" ]] || img_runner="$RUNNER_IMAGE"
+    img_job=$(env_get "$COMPONENT_ENV" JOB_IMAGE); [[ -n "$img_job" ]] || img_job="$JOB_IMAGE"
+    printf 'POSTGRES_IMAGE=%s\n' "$img_postgres"
+    printf 'MEILISEARCH_IMAGE=%s\n' "$img_meili"
+    printf 'GITEA_IMAGE=%s\n' "$img_gitea"
+    printf 'RUNNER_IMAGE=%s\n' "$img_runner"
+    printf 'JOB_IMAGE=%s\n' "$img_job"
+    printf 'SERVER_IMAGE_REPO=%s\n' "$SERVER_IMAGE_REPO"
+  } >>"$tmp"
+  local sso
+  sso=$(env_get "$MANIFEST" GITEA_SSO_SOURCE_NAME)
+  [[ -n "$sso" ]] || sso=beecodeai
+  printf 'GITEA_SSO_SOURCE_NAME=%s\n' "$sso" >>"$tmp"
+  configured_host=$(env_get "$COMPONENT_ENV" GITEA_DB_HOST)
+  if [[ "$COMPONENT" == "gitea" && -z "$configured_host" ]]; then
+    printf 'GITEA_DB_HOST=%s\n' "$POSTGRES_CONTAINER" >>"$tmp"
+  fi
+  mv -f "$tmp" "$COMPOSE_ENV"
+  chmod 600 "$COMPOSE_ENV"
 }
 
 docker_ready() {
@@ -254,7 +445,7 @@ compose() {
   # compose <compose-file> [docker compose args...]
   local file="$1"; shift
   COMPOSE_IGNORE_ORPHANS=1 docker compose \
-    --env-file "$MANIFEST" \
+    --env-file "$COMPOSE_ENV" \
     -p "$PROJECT" \
     -f "$file" "$@"
 }
@@ -265,7 +456,7 @@ compose_with_overrides() {
   local -a files=(-f "$file")
   [[ -n "$override" && -f "$override" ]] && files+=(-f "$override")
   COMPOSE_IGNORE_ORPHANS=1 docker compose \
-    --env-file "$MANIFEST" \
+    --env-file "$COMPOSE_ENV" \
     -p "$PROJECT" \
     "${files[@]}" "$@"
 }
@@ -401,7 +592,7 @@ copy_artifacts() {
 }
 
 ensure_backup_status_dir() {
-  install -d -m 0755 "$BACKUP_STATUS_DIR"
+  install -d -m 0700 "$BACKUP_STATUS_DIR"
 }
 
 ensure_attachment_volume() {
