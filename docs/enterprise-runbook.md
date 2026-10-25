@@ -104,6 +104,7 @@ postgres -> meilisearch -> server (seeded Gitea URL, OIDC ready) -> gitea (endpo
 - `ensure_deploy_env` 先生成 `GITEA_OIDC_SECRET`=`OIDC_CLIENT_SECRET`；deploy.sh 先用 `components/gitea/gitea.env` 的公网 URL 预置 `data/endpoints/gitea.env`（token 为空），Server 带着这个 URL 启动，OIDC provider 就绪；Gitea 最后安装一次，写入真实 token/endpoint 和登录源（登录源只是 Gitea DB 的一行，不需要 Server 先存在）。
 - Server 启动后 deploy.sh 校验 `$PUBLIC_URL/.well-known/openid-configuration`，最多重试 60s；仍不可达直接 fail loud。loopback 跳过（浏览器无法用回环地址完成登录）。
 - **首次 App Git 配置手工一次**：打开 Server App Git 页，用 `data/endpoints/gitea.env` 配置 Gitea。安装结束时只在第一次安装提示，重跑不再提示。
+- `data/endpoints/gitea.env` 在 Server 启动前是**引导用的部分 endpoint**（URL + OIDC 密钥，token 为空），Gitea 安装完成后被真实 token/endpoint 覆盖；若 Gitea 安装失败，seed 文件会留下，但 `data/install-complete` 不会写，下一次仍按首次安装提示处理。
 - 升级时 endpoint 已存在，Server install 自动写入，不再手工。
 
 ### 2.5 日常操作
