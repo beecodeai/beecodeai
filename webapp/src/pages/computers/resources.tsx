@@ -73,15 +73,16 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
     <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
       {!data.deleted && <StatusBanner summary={summary} lastKnown={data.lastKnown} />}
 
+      {/* 失败文案必须在无 resource 的冷打开路径也可见：请求失败时 store 不保留 resource。 */}
+      {!data.deleted && data.health?.error && (
+        <p className="text-scroll px-4 pt-2 pb-2 text-sm text-destructive">{data.health.error}</p>
+      )}
       {resource && !data.deleted && (
         <>
           {data.health?.fetchedAt != null && (
             <p className="px-4 pt-2 text-xs text-muted-foreground">
               更新于 {formatAgo(Date.now() - data.health.fetchedAt)}
             </p>
-          )}
-          {data.health?.error && (
-            <p className="text-scroll px-4 pb-2 text-sm text-destructive">{data.health.error}</p>
           )}
           <ResourceSection
             resource={resource}
@@ -93,7 +94,7 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
           />
         </>
       )}
-      {!resource && !data.deleted && (
+      {!resource && !data.deleted && !data.health?.error && (
         <p className="px-4 py-6 text-center text-sm text-muted-foreground">
           {data.health?.loading ? '正在刷新…' : '暂无资源数据'}
         </p>
