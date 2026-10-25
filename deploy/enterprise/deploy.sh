@@ -24,8 +24,8 @@ ensure_docker
 ensure_disk
 ensure_network
 
-had_gitea_endpoint=0
-[[ -f "$DATA_DIR/endpoints/gitea.env" ]] && had_gitea_endpoint=1
+had_completed=0
+[[ -f "$DATA_DIR/install-complete" ]] && had_completed=1
 
 install_component() {
   local component="$1"
@@ -81,6 +81,8 @@ wait_server_oidc() {
 }
 
 wait_server_oidc
+: >"$DATA_DIR/install-complete"
+chmod 600 "$DATA_DIR/install-complete"
 
 log ""
 gitea_url=$(env_get "$DATA_DIR/endpoints/gitea.env" GITEA_URL)
@@ -91,7 +93,7 @@ log "  Gitea:       $gitea_url"
 log "  Endpoint:    $DATA_DIR/endpoints/gitea.env"
 log "  Admin:       $DATA_DIR/gitea/admin-password"
 log ""
-if [[ "$had_gitea_endpoint" == "0" ]]; then
+if [[ "$had_completed" == "0" ]]; then
   log "First install: open the Server App Git page and configure Gitea with the endpoint above."
 else
   log "Existing deployment: Server picked up the Gitea endpoint on this run."
