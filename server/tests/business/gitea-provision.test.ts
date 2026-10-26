@@ -1,0 +1,743 @@
+import { mkdirSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import { repos, teamMembers, teams } from '../../src/db/schema.js'
+import { createServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { createRouter } from '../../src/router-setup.js'
+import { giteaRepoName, giteaTeamName } from '../../src/slug-name.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { FakeGitea } from '../fixtures/fake-gitea.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+const KEYS = {
+  url: 'BEECODEAI_SERVER_GITEA_URL',
+  token: 'BEECODEAI_SERVER_GITEA_SERVICE_TOKEN',
+  org: 'BEECODEAI_SERVER_GITEA_ORG',
+} as const
+const SERVICE_TOKEN = 'gitea-service-token-provision'
+
+type FakeServer = { url: string; close: () => Promise<void> }
+
+let center: Server
+let base: string
+let target: OpenTestDatabase
+let ownerToken: string
+let peerToken: string
+let strangerToken: string
+let ownerId: number
+let peerId: number
+let pendingId: number
+let teamId: number
+let fake: FakeGitea
+let gitea: FakeServer
+const savedEnv = new Map<string, string | undefined>()
+const attachmentDir = join(process.cwd(), '..', 'tmp', 'gitea-provision-attachments')
+
+function setConfigEnv(
+  overrides: Partial<Record<keyof typeof KEYS, string | undefined>> = {},
+): void {
+  const values: Record<keyof typeof KEYS, string | undefined> = {
+    url: gitea?.url ?? 'http://127.0.0.1:1',
+    token: SERVICE_TOKEN,
+    org: 'beecodeai',
+    ...overrides,
+  }
+  for (const key of Object.keys(KEYS) as Array<keyof typeof KEYS>) {
+    const envKey = KEYS[key]
+    const value = values[key]
+    if (value === undefined) delete process.env[envKey]
+    else process.env[envKey] = value
+  }
+}
+
+async function startFakeServer(): Promise<FakeServer> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(chunk as Buffer)
+    const response = await fake.fetch(new URL(req.url ?? '/', 'http://127.0.0.1'), {
+      method: req.method,
+      body: Buffer.concat(chunks).toString('utf8'),
+    })
+    res.statusCode = response.status
+    res.setHeader('content-type', response.headers.get('content-type') ?? 'application/json')
+    const location = response.headers.get('location')
+    if (location) res.setHeader('location', location)
+    res.end(await response.text())
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing fake gitea address')
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: async () => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+async function rpc(
+  method: string,
+  params: unknown = {},
+  headers: Record<string, string> = humanHeaders(ownerToken),
+): Promise<{ response: Response; body: Record<string, unknown> }> {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function userIdOf(token: string): Promise<number> {
+  const { body } = await rpc('auth/me', {}, humanHeaders(token))
+  return Number((body.user as { id: number }).id)
+}
+
+async function seedRepoRow(values: {
+  name: string
+  gitUrl?: string | null
+  branch?: string
+  giteaRepoId?: number | null
+  giteaRepoName?: string | null
+  giteaSyncError?: string | null
+  repoType?: 'builtin_gitea' | 'git'
+}): Promise<number> {
+  const now = Date.now()
+  const [row] = await target.database.orm
+    .insert(repos)
+    .values({
+      teamId,
+      name: values.name,
+      repoType: values.repoType ?? 'builtin_gitea',
+      computerId: null,
+      gitUrl: values.gitUrl ?? null,
+      branch: values.branch ?? 'main',
+      giteaRepoId: values.giteaRepoId ?? null,
+      giteaRepoName: values.giteaRepoName ?? null,
+      giteaSyncError: values.giteaSyncError ?? null,
+      localPath: null,
+      description: null,
+      subdirectory: null,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ id: repos.id })
+  if (!row) throw new Error('repo insert failed')
+  return Number(row.id)
+}
+
+async function repoRow(id: number) {
+  const { body } = await rpc('repo/get', { id })
+  return body
+}
+
+async function createBuiltinRepo(name = '官网'): Promise<Record<string, unknown>> {
+  const { response, body } = await rpc('repo/create', {
+    teamId,
+    name,
+    repoType: 'builtin_gitea',
+  })
+  expect(response.status).toBe(200)
+  return body
+}
+
+async function auditRows(action: string) {
+  return target.query<{ outcome: string }>(
+    'SELECT outcome FROM "auditEvents" WHERE action = $1 ORDER BY id',
+    [action],
+  )
+}
+
+beforeEach(async () => {
+  mkdirSync(attachmentDir, { recursive: true })
+  fake = new FakeGitea()
+  gitea = await startFakeServer()
+  target = await openTestDatabase('gitea_provision')
+  ownerToken = await seedHumanSession(target.database, 'builtin-owner')
+  peerToken = await seedHumanSession(target.database, 'builtin-peer')
+  strangerToken = await seedHumanSession(target.database, 'builtin-stranger')
+  const pendingToken = await seedHumanSession(target.database, 'builtin-pending')
+  const deps = createServerDependencies(target.database, {
+    daemonTransport: createTestDaemonTransport(target.database),
+    publicUrl: 'https://center.example.test',
+    attachmentDir,
+  })
+  const app = buildApp({ deps, router: createRouter() })
+  center = createServer(toNodeHandler(app, deps))
+  await new Promise<void>((resolve) => center.listen(0, '127.0.0.1', resolve))
+  const address = center.address()
+  if (!address || typeof address === 'string') throw new Error('missing center address')
+  base = `http://127.0.0.1:${address.port}`
+  ownerId = await userIdOf(ownerToken)
+  peerId = await userIdOf(peerToken)
+  pendingId = await userIdOf(pendingToken)
+  const now = Date.now()
+  const [team] = await target.database.orm
+    .insert(teams)
+    .values({
+      ownerUserId: ownerId,
+      name: '产品团队',
+      description: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ id: teams.id })
+  if (!team) throw new Error('team insert failed')
+  teamId = Number(team.id)
+  await target.database.orm.insert(teamMembers).values([
+    { teamId, userId: peerId, role: 'member', createdAt: now, updatedAt: now },
+    { teamId, userId: pendingId, role: 'member', createdAt: now, updatedAt: now },
+  ])
+  fake.addUser(String(ownerId), 'owner-gitea')
+  fake.addUser(String(peerId), 'peer-gitea')
+  for (const key of Object.values(KEYS)) savedEnv.set(key, process.env[key])
+  setConfigEnv()
+})
+
+afterEach(async () => {
+  if (center) await new Promise<void>((resolve) => center.close(() => resolve()))
+  if (gitea) await gitea.close()
+  if (target) await target.cleanup()
+  rmSync(attachmentDir, { recursive: true, force: true })
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  savedEnv.clear()
+})
+
+describe('repo/create builtin_gitea', () => {
+  it('creates the repo, team, owner and reports pending members', async () => {
+    const body = await createBuiltinRepo()
+    const id = Number(body.id)
+    const expectedName = giteaRepoName('官网', id)
+    expect(body).toMatchObject({
+      repoType: 'builtin_gitea',
+      branch: 'main',
+      giteaRepoName: expectedName,
+      giteaSyncError: null,
+    })
+    expect(String(body.gitUrl)).toBe(`${gitea.url}/beecodeai/${expectedName}.git`)
+    expect(body.giteaPendingUserIds).toEqual([pendingId])
+
+    const row = await repoRow(id)
+    expect(row.gitUrl).toBe(body.gitUrl)
+    expect(row.giteaRepoName).toBe(expectedName)
+
+    const teamPost = fake.requestsMatching('POST', '/orgs/beecodeai/teams')[0]
+    expect(teamPost?.body).toContain('"permission":"write"')
+    expect(teamPost?.body).toContain('"repo.code"')
+    const repoPost = fake.requestsMatching('POST', '/orgs/beecodeai/repos')[0]
+    expect(repoPost?.body).toContain('"private":true')
+    expect(repoPost?.body).toContain('"auto_init":true')
+    expect(repoPost?.body).toContain('"default_branch":"main"')
+    expect(fake.requestsMatching('PUT', '/teams/').length).toBeGreaterThan(0)
+    expect(fake.requestsMatching('PUT', '/members/owner-gitea').length).toBe(1)
+    expect(fake.requestsMatching('PUT', '/members/peer-gitea').length).toBe(1)
+    expect([...fake.teamMembers.values()].flatMap((set) => [...set])).toEqual(
+      expect.arrayContaining(['owner-gitea', 'peer-gitea']),
+    )
+  })
+
+  it('rejects builtin with gitUrl or branch, even when null or empty', async () => {
+    for (const extra of [{ gitUrl: null }, { gitUrl: '' }, { branch: null }, { branch: '' }]) {
+      const { response, body } = await rpc('repo/create', {
+        teamId,
+        name: '官网',
+        repoType: 'builtin_gitea',
+        ...extra,
+      })
+      expect(response.status).toBe(400)
+      expect(body.code).toBe('InvalidParams')
+    }
+    expect(await target.query('SELECT id FROM repos')).toEqual([])
+  })
+
+  it('does not insert a row when the org is not configured', async () => {
+    setConfigEnv({ org: undefined })
+    const { response, body } = await rpc('repo/create', {
+      teamId,
+      name: '官网',
+      repoType: 'builtin_gitea',
+    })
+    expect(response.status).not.toBe(200)
+    expect(body.code).toBe('gitea_not_configured')
+    expect(await target.query('SELECT id FROM repos')).toEqual([])
+  })
+
+  it('does not insert a row when the token is not an admin', async () => {
+    fake.userIsAdmin = false
+    const { body } = await rpc('repo/create', {
+      teamId,
+      name: '官网',
+      repoType: 'builtin_gitea',
+    })
+    expect(body.code).toBe('gitea_service_token_invalid')
+    expect(await target.query('SELECT id FROM repos')).toEqual([])
+  })
+
+  it('keeps a retryable row when Gitea is unreachable', async () => {
+    setConfigEnv({ url: 'http://127.0.0.1:1' })
+    const body = await createBuiltinRepo()
+    expect(body.gitUrl).toBeNull()
+    expect(String(body.giteaSyncError)).toContain('连接 Gitea 失败')
+
+    const row = await repoRow(Number(body.id))
+    expect(row.gitUrl).toBeNull()
+    expect(String(row.giteaSyncError)).toContain('连接 Gitea 失败')
+  })
+
+  it('reports name conflict without creating or renaming', async () => {
+    setConfigEnv({ url: 'http://127.0.0.1:1' })
+    const first = await createBuiltinRepo()
+    const id = Number(first.id)
+    const occupied = fake.createRepo(giteaRepoName('官网', id))
+    fake.collaborators.set(occupied.id, [{ login: 'someone' }])
+    setConfigEnv()
+    const { body } = await rpc('repo/provision', { id })
+    expect(body.giteaErrorCode).toBe('gitea_name_conflict')
+    expect(fake.requestsMatching('POST', '/orgs/beecodeai/repos')).toHaveLength(0)
+    expect(fake.requestsMatching('PATCH', '/repos/beecodeai/')).toHaveLength(0)
+  })
+
+  it('reports team conflict without taking over the team', async () => {
+    const targetName = giteaTeamName('产品团队', teamId)
+    fake.createTeam(targetName)
+    const body = await createBuiltinRepo()
+    expect(body.gitUrl).toBeNull()
+    expect(String(body.giteaSyncError)).toContain('同名团队')
+    expect(fake.requestsMatching('PATCH', '/teams/')).toHaveLength(0)
+  })
+
+  it('returns within the 20s budget when Gitea hangs', async () => {
+    const hanging = createServer(() => {})
+    await new Promise<void>((resolve) => hanging.listen(0, '127.0.0.1', resolve))
+    const address = hanging.address()
+    if (!address || typeof address === 'string') throw new Error('missing hanging address')
+    setConfigEnv({ url: `http://127.0.0.1:${address.port}` })
+    const started = Date.now()
+    const body = await createBuiltinRepo()
+    const elapsed = Date.now() - started
+    hanging.closeAllConnections()
+    await new Promise<void>((resolve) => hanging.close(() => resolve()))
+    expect(elapsed).toBeLessThan(21_000)
+    expect(body.gitUrl).toBeNull()
+    expect(String(body.giteaSyncError)).toContain('连接 Gitea')
+  }, 30_000)
+})
+
+describe('repo/provision', () => {
+  it('rejects non-builtin repos and non-members', async () => {
+    const gitRepoId = await seedRepoRow({
+      name: 'git-repo',
+      repoType: 'git',
+      gitUrl: 'https://example.test/git.git',
+      branch: 'main',
+    })
+    const nonBuiltin = await rpc('repo/provision', { id: gitRepoId })
+    expect(nonBuiltin.response.status).toBe(400)
+    expect(nonBuiltin.body.code).toBe('InvalidParams')
+
+    const builtin = await createBuiltinRepo('官网')
+    const denied = await rpc(
+      'repo/provision',
+      { id: Number(builtin.id) },
+      humanHeaders(strangerToken),
+    )
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+    const audits = await auditRows('repo/provision')
+    expect(audits.filter((row) => row.outcome === 'failure')).toHaveLength(1)
+  })
+
+  it('fails fast when the mapped repo left the configured org', async () => {
+    const repo = fake.createRepo('moved-repo')
+    repo.ownerLogin = 'other-org'
+    const id = await seedRepoRow({
+      name: 'moved',
+      giteaRepoId: repo.id,
+      giteaRepoName: 'moved-repo',
+      gitUrl: `${gitea.url}/beecodeai/moved-repo.git`,
+    })
+    const { body } = await rpc('repo/provision', { id })
+    expect(body.giteaErrorCode).toBe('gitea_repo_state_invalid')
+    // 不可用：清 gitUrl，保留映射，任务选择 / task/create 立即挡住。
+    expect(body.gitUrl).toBeNull()
+    expect(body.giteaRepoName).toBe('moved-repo')
+    expect(fake.requestsMatching('PATCH', '/repos/')).toHaveLength(0)
+    expect(fake.requestsMatching('PUT', '/repos/')).toHaveLength(0)
+    expect(fake.requestsMatching('POST', '/repos')).toHaveLength(0)
+
+    // 转移回来：按 id 恢复并重新写回地址。
+    repo.ownerLogin = 'beecodeai'
+    const recovered = await rpc('repo/provision', { id })
+    expect(recovered.body.giteaErrorCode).toBeNull()
+    expect(String(recovered.body.gitUrl)).toContain('/beecodeai/')
+  })
+
+  it('does not recreate a missing repo unless recreateMissing is true', async () => {
+    const id = await seedRepoRow({
+      name: 'gone',
+      giteaRepoId: 999,
+      giteaRepoName: 'gone-999',
+      gitUrl: `${gitea.url}/beecodeai/gone-999.git`,
+    })
+    const missing = await rpc('repo/provision', { id })
+    expect(missing.body.giteaErrorCode).toBe('gitea_repo_missing')
+    expect(missing.body.gitUrl).toBeNull()
+    expect(missing.body.giteaRepoName).toBe('gone-999')
+    expect(fake.requestsMatching('POST', '/orgs/beecodeai/repos')).toHaveLength(0)
+
+    const blocked = await rpc('task/create', { repoId: id, title: '不应该创建' })
+    expect(blocked.response.status).toBe(400)
+    expect(blocked.body).toMatchObject({
+      code: 'InvalidParams',
+      message: '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理',
+    })
+
+    const recreated = await rpc('repo/provision', { id, recreateMissing: true })
+    expect(recreated.body.giteaErrorCode).toBeNull()
+    expect(String(recreated.body.gitUrl)).toContain('/beecodeai/')
+    const rows = await target.query<{ giteaRepoId: number }>(
+      'SELECT "giteaRepoId" FROM repos WHERE id = $1',
+      [id],
+    )
+    expect(rows[0]?.giteaRepoId).not.toBe(999)
+    const audits = await auditRows('repo/provision')
+    expect(audits.filter((row) => row.outcome === 'success')).toHaveLength(1)
+  })
+
+  it('reuses an empty leftover repo and initializes its own default branch', async () => {
+    const id = await seedRepoRow({ name: '空库' })
+    const name = giteaRepoName('空库', id)
+    fake.createRepo(name, { empty: true, defaultBranch: 'master' })
+    const { body } = await rpc('repo/provision', { id })
+    expect(body.giteaErrorCode).toBeNull()
+    expect(body.branch).toBe('master')
+    const readme = fake.requestsMatching('POST', '/contents/README.md')[0]
+    expect(readme?.body).toContain('"branch":"master"')
+    expect(fake.requestsMatching('POST', '/orgs/beecodeai/repos')).toHaveLength(0)
+  })
+
+  it('syncs the owner before writing gitUrl and clears the error', async () => {
+    const id = await seedRepoRow({ name: '官网', giteaSyncError: '旧错误' })
+    const name = giteaRepoName('官网', id)
+    fake.createRepo(name)
+    const { body } = await rpc('repo/provision', { id })
+    expect(body.giteaErrorCode).toBeNull()
+    expect(body.giteaSyncError).toBeNull()
+    expect(body.gitUrl).toContain(`/beecodeai/${name}.git`)
+    expect(fake.requestsMatching('PUT', '/members/owner-gitea')).toHaveLength(1)
+  })
+
+  it('does not write gitUrl when the owner cannot be added', async () => {
+    const id = await seedRepoRow({ name: '官网' })
+    fake.createRepo(giteaRepoName('官网', id))
+    fake.memberAddStatus = 500
+    const { body } = await rpc('repo/provision', { id })
+    expect(body.giteaErrorCode).toBe('gitea_provision_failed')
+    expect(body.gitUrl).toBeNull()
+    const rows = await target.query<{ gitUrl: string | null }>(
+      'SELECT "gitUrl" FROM repos WHERE id = $1',
+      [id],
+    )
+    expect(rows[0]?.gitUrl).toBeNull()
+  })
+})
+
+describe('repo/update builtin_gitea', () => {
+  it('rejects gitUrl by field presence, including null and empty', async () => {
+    const body = await createBuiltinRepo()
+    for (const value of [null, '', String(body.gitUrl)]) {
+      const { response, body: error } = await rpc('repo/update', { id: body.id, gitUrl: value })
+      expect(response.status).toBe(400)
+      expect(error.code).toBe('InvalidParams')
+    }
+  })
+
+  it('renames the Gitea repo and moves the address with it', async () => {
+    const body = await createBuiltinRepo('官网')
+    const id = Number(body.id)
+    const updated = await rpc('repo/update', { id, name: '新官网' })
+    expect(updated.response.status).toBe(200)
+    const expected = giteaRepoName('新官网', id)
+    expect(updated.body.giteaRepoName).toBe(expected)
+    expect(String(updated.body.gitUrl)).toContain(`/beecodeai/${expected}.git`)
+    expect(fake.requestsMatching('PATCH', '/repos/beecodeai/').length).toBe(1)
+  })
+
+  it('attaches the new team before detaching the old one', async () => {
+    const created = await createBuiltinRepo('官网')
+    const id = Number(created.id)
+    const now = Date.now()
+    const [nextTeam] = await target.database.orm
+      .insert(teams)
+      .values({
+        ownerUserId: ownerId,
+        name: '新团队',
+        description: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: teams.id })
+    if (!nextTeam) throw new Error('team insert failed')
+    const nextTeamId = Number(nextTeam.id)
+    const moved = await rpc('repo/update', { id, teamId: nextTeamId })
+    expect(moved.response.status).toBe(200)
+    expect(moved.body.giteaSyncError).toBeNull()
+    const attach = fake
+      .requestsMatching('PUT', '/repos/')
+      .filter((request) => request.path.startsWith('/api/v1/teams/'))
+    const detach = fake
+      .requestsMatching('DELETE', '/repos/')
+      .filter((request) => request.path.startsWith('/api/v1/teams/'))
+    expect(attach.length).toBeGreaterThan(0)
+    expect(detach.length).toBeGreaterThan(0)
+    expect(attach.at(-1)?.path).toContain('/repos/beecodeai/')
+    expect(detach.at(-1)?.path).toContain('/repos/beecodeai/')
+    expect(fake.requests.indexOf(attach.at(-1)!)).toBeLessThan(
+      fake.requests.indexOf(detach.at(-1)!),
+    )
+    const row = await repoRow(id)
+    expect(row.teamId).toBe(nextTeamId)
+  })
+})
+
+describe('task/create availability', () => {
+  it('rejects a builtin repo whose gitUrl is still null', async () => {
+    const id = await seedRepoRow({ name: '创建中', giteaSyncError: '连接失败' })
+    const { response, body } = await rpc('task/create', { repoId: id, title: '不应该创建' })
+    expect(response.status).toBe(400)
+    expect(body).toMatchObject({
+      code: 'InvalidParams',
+      message: '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理',
+    })
+  })
+})
+
+describe('builtin_gitea regressions', () => {
+  it('rejects a 409-conflict repo that has a collaborator', async () => {
+    const name = giteaRepoName('官网', 1)
+    const existing = fake.createRepo(name)
+    fake.collaborators.set(existing.id, [{ login: 'outsider' }])
+    fake.nameGetMisses = 1
+    fake.createRepoStatus = 409
+    const body = await createBuiltinRepo()
+    expect(body.gitUrl).toBeNull()
+    expect(String(body.giteaSyncError)).toContain('同名')
+    expect(fake.requestsMatching('PUT', '/repos/')).toHaveLength(0)
+    expect(fake.requestsMatching('PATCH', '/repos/')).toHaveLength(0)
+  })
+
+  it('rejects a 409-conflict repo owned by another DB row', async () => {
+    const otherId = await seedRepoRow({ name: 'other' })
+    const name = giteaRepoName('官网', 2)
+    const existing = fake.createRepo(name)
+    await target.query('UPDATE repos SET "giteaRepoId" = $1, "giteaRepoName" = $2 WHERE id = $3', [
+      existing.id,
+      name,
+      otherId,
+    ])
+    fake.nameGetMisses = 1
+    fake.createRepoStatus = 409
+    const body = await createBuiltinRepo()
+    expect(body.gitUrl).toBeNull()
+    expect(String(body.giteaSyncError)).toContain('已被另一个代码库')
+  })
+
+  it('turns a 409 + 404 into a name conflict, not a provision failure', async () => {
+    fake.nameGetMisses = 2
+    fake.createRepoStatus = 409
+    const body = await createBuiltinRepo()
+    expect(body.gitUrl).toBeNull()
+    expect(String(body.giteaSyncError)).toContain('同名')
+    expect(fake.repos.size).toBe(0)
+  })
+
+  it('renames a 301-redirected repo back to the target name', async () => {
+    const name = giteaRepoName('官网', 1)
+    const old = fake.createRepo('old-name')
+    fake.nameRedirects.set(name, old.name)
+    const body = await createBuiltinRepo()
+    expect(body.giteaRepoName).toBe(name)
+    expect(body.gitUrl).toBe(`${gitea.url}/beecodeai/${name}.git`)
+    expect(fake.repos.get(old.id)?.name).toBe(name)
+    const patches = fake.requestsMatching('PATCH', '/repos/')
+    expect(patches).toHaveLength(1)
+    expect(JSON.parse(patches[0]!.body)).toEqual({ name })
+  })
+
+  it('returns canGovern false to an ordinary team member', async () => {
+    const { body } = await rpc(
+      'repo/create',
+      { teamId, name: '成员库', repoType: 'builtin_gitea' },
+      humanHeaders(peerToken),
+    )
+    expect(body.canManage).toBe(true)
+    expect(body.canGovern).toBe(false)
+  })
+
+  it('detaches other mapped teams on provision and team change', async () => {
+    const created = await createBuiltinRepo()
+    const repoId = Number(created.id)
+    const repoName = String(created.giteaRepoName)
+    const giteaRepo = [...fake.repos.values()].find((entry) => entry.name === repoName)
+    if (!giteaRepo) throw new Error('gitea repo missing')
+    const now = Date.now()
+    const [teamA] = await target.database.orm
+      .select({ id: teams.giteaTeamId })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+    const teamB = fake.createTeam('team-b')
+    await target.database.orm.insert(teams).values({
+      ownerUserId: ownerId,
+      name: '团队B',
+      description: null,
+      giteaTeamId: teamB.id,
+      giteaTeamName: teamB.name,
+      createdAt: now,
+      updatedAt: now,
+    })
+    fake.attachTeam(giteaRepo, teamB.id)
+
+    // 详情页重试也必须收敛残留团队，不能只挂当前团队就清 error。
+    const provision = await rpc('repo/provision', { id: repoId })
+    expect(provision.body.giteaErrorCode).toBeNull()
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(teamB.id)).toBe(false)
+    expect(
+      fake
+        .requestsMatching('DELETE', '/teams/')
+        .some((request) => request.path.includes(`/teams/${teamB.id}/repos/`)),
+    ).toBe(true)
+
+    const [dbC] = await target.database.orm
+      .insert(teams)
+      .values({
+        ownerUserId: ownerId,
+        name: '团队C',
+        description: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: teams.id })
+    const updated = await rpc('repo/update', { id: repoId, teamId: Number(dbC!.id) })
+    expect(updated.body.giteaSyncError).toBeNull()
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(Number(teamA?.id))).toBe(false)
+    expect(
+      fake
+        .requestsMatching('DELETE', '/teams/')
+        .some((request) => request.path.includes(`/teams/${String(teamA?.id)}/repos/`)),
+    ).toBe(true)
+
+    // 只改名也必须收敛上次失败留下的旧团队，不能只在换团队时 detach。
+    const teamD = fake.createTeam('team-d')
+    await target.database.orm.insert(teams).values({
+      ownerUserId: ownerId,
+      name: '团队D',
+      description: null,
+      giteaTeamId: teamD.id,
+      giteaTeamName: teamD.name,
+      createdAt: now,
+      updatedAt: now,
+    })
+    fake.attachTeam(giteaRepo, teamD.id)
+    const renamed = await rpc('repo/update', { id: repoId, name: '改名后的库' })
+    expect(renamed.body.giteaSyncError).toBeNull()
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(teamD.id)).toBe(false)
+    expect(
+      fake
+        .requestsMatching('DELETE', '/teams/')
+        .some((request) => request.path.includes(`/teams/${teamD.id}/repos/`)),
+    ).toBe(true)
+  })
+
+  it('records before and after in the provision success audit', async () => {
+    const id = await seedRepoRow({ name: '审计库', giteaSyncError: '旧错误' })
+    const name = giteaRepoName('审计库', id)
+    fake.createRepo(name)
+    const { body } = await rpc('repo/provision', { id })
+    expect(body.giteaErrorCode).toBeNull()
+    const rows = await target.query<{
+      outcome: string
+      before: Record<string, unknown> | null
+      after: Record<string, unknown> | null
+    }>('SELECT outcome, before, after FROM "auditEvents" WHERE action = $1 ORDER BY id', [
+      'repo/provision',
+    ])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.before).toMatchObject({
+      giteaRepoName: null,
+      gitUrl: null,
+      hasSyncError: true,
+    })
+    expect(rows[0]!.after).toMatchObject({
+      giteaRepoName: name,
+      gitUrl: String(body.gitUrl),
+      recreated: false,
+      pendingCount: 1,
+    })
+  })
+})
+
+describe('builtin_gitea team access', () => {
+  it('adds an owner who logs into Gitea after creation on provision', async () => {
+    fake.users.delete(String(ownerId))
+    const created = await createBuiltinRepo()
+    expect(created.giteaPendingUserIds).toContain(ownerId)
+    const id = Number(created.id)
+    fake.addUser(String(ownerId), 'owner-gitea')
+    const provision = await rpc('repo/provision', { id })
+    expect(provision.body.giteaErrorCode).toBeNull()
+    expect(provision.body.giteaPendingUserIds).toEqual([pendingId])
+    const team = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    expect(team).toBeDefined()
+    expect(fake.teamMembers.get(team!.id)).toContain('owner-gitea')
+  })
+
+  it('converges units on an existing team', async () => {
+    const created = await createBuiltinRepo()
+    const id = Number(created.id)
+    const team = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    if (!team) throw new Error('team missing')
+    team.units = ['repo.code']
+    const provision = await rpc('repo/provision', { id })
+    expect(provision.body.giteaErrorCode).toBeNull()
+    const patches = fake.requestsMatching('PATCH', '/teams/')
+    expect(patches).toHaveLength(1)
+    const patch = JSON.parse(patches[0]!.body) as { permission: string; units: string[] }
+    expect(patch.permission).toBe('write')
+    expect(patch.units).toHaveLength(8)
+    expect(fake.teams.get(team.id)?.units).toHaveLength(8)
+  })
+})
+
+describe('builtin_gitea units failure mapping', () => {
+  it('maps a units PATCH 422 to provision_failed, not name conflict', async () => {
+    const created = await createBuiltinRepo()
+    const id = Number(created.id)
+    const team = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    if (!team) throw new Error('team missing')
+    team.units = ['repo.code']
+    fake.teamPatchStatus = 422
+    const provision = await rpc('repo/provision', { id })
+    expect(provision.body.giteaErrorCode).toBe('gitea_provision_failed')
+    expect(String(provision.body.giteaSyncError)).not.toContain('同名团队')
+    const row = await repoRow(id)
+    expect(row.gitUrl).toBe(created.gitUrl)
+  })
+})

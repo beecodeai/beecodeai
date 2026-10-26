@@ -35,7 +35,7 @@ afterAll(() => {
   }
 })
 
-describe('materializeRepoUse — git 按需物化', () => {
+describe('materializeRepoUse — git / builtin_gitea 按需物化', () => {
   const taskId = 4242
   let tempBase: string
   let originRepo: string
@@ -90,6 +90,14 @@ describe('materializeRepoUse — git 按需物化', () => {
 
   it('只读引用不执行 init.sh', async () => {
     const result = await materializeRepoUse(taskId, params(), 42)
+    expect(existsSync(join(result.path, 'INIT_RAN'))).toBe(false)
+  })
+
+  it('builtin_gitea 与 git 一样克隆，且不执行 init.sh', async () => {
+    const result = await materializeRepoUse(taskId, { ...params(), repoType: 'builtin_gitea' }, 42)
+    expect(result.path.endsWith(join('referenced-repos', String(repoId)))).toBe(true)
+    expect(existsSync(join(result.path, '.git'))).toBe(true)
+    expect(readFileSync(join(result.path, 'app.txt'), 'utf8')).toBe('v1')
     expect(existsSync(join(result.path, 'INIT_RAN'))).toBe(false)
   })
 })

@@ -9,6 +9,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
+import { REPO_TYPES, type RepoType } from '../../utils/repo-type'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
@@ -44,6 +45,7 @@ const REPO_LIST_FIELDS = [
   'name',
   'repoType',
   'gitUrl',
+  'giteaSyncError',
   'localPath',
   'branch',
   'subdirectory',
@@ -56,6 +58,7 @@ const REPO_DETAIL_FIELDS = [
   'name',
   'repoType',
   'gitUrl',
+  'giteaSyncError',
   'localPath',
   'branch',
   'subdirectory',
@@ -82,10 +85,10 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .addHelpText('after', REPO_SETUP_HELP)
     .requiredOption('--team-id <id>', '归属团队 ID', parsePositiveId)
     .requiredOption('--name <name>', '项目名称')
-    .option('--repo-type <type>', '代码库类型（git | local_path | empty）', 'git')
+    .option('--repo-type <type>', '代码库类型（git | builtin_gitea | local_path | empty）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
     .option('--local-path <path>', '本地路径（仅 local_path 类型）')
-    .option('--branch <branch>', '默认分支', 'main')
+    .option('--branch <branch>', '默认分支（内置 Git 由 Gitea 仓库决定，创建时不能指定）')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
     .option(
@@ -109,17 +112,20 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           initShFile?: string
           workdirCacheJsonFile?: string
         }) => {
-          if (
-            opts.repoType !== undefined &&
-            !['git', 'local_path', 'empty'].includes(opts.repoType)
-          ) {
-            throw invalidParams('--repo-type 只支持 git、local_path 或 empty')
+          if (opts.repoType !== undefined && !REPO_TYPES.includes(opts.repoType as RepoType)) {
+            throw invalidParams('--repo-type 只支持 git、builtin_gitea、local_path 或 empty')
+          }
+          if (opts.repoType === 'builtin_gitea' && opts.branch !== undefined) {
+            throw invalidParams(
+              '内置 Git 的分支由 Gitea 仓库决定，创建后可用 repo update --branch 修改',
+            )
           }
           const params: Record<string, unknown> = {
             teamId: opts.teamId,
             name: opts.name,
-            branch: opts.branch,
           }
+          if (opts.repoType !== 'builtin_gitea' && opts.branch !== undefined)
+            params.branch = opts.branch
           if (opts.repoType) params.repoType = opts.repoType
           if (opts.gitUrl) params.gitUrl = opts.gitUrl
           if (opts.localPath) params.localPath = opts.localPath

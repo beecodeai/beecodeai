@@ -40,8 +40,29 @@ describe('repo CLI', () => {
       name: 'scratch',
       repoType: 'git',
       gitUrl: 'https://example.test/scratch.git',
-      branch: 'main',
     })
+  })
+
+  it('passes an explicit branch for external git', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'repo',
+        'create',
+        '--team-id',
+        '3',
+        '--name',
+        'scratch',
+        '--repo-type',
+        'git',
+        '--git-url',
+        'https://example.test/scratch.git',
+        '--branch',
+        'develop',
+      ],
+      repoResponse,
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests[0].body).toMatchObject({ branch: 'develop' })
   })
 
   it('does not expose repository type changes on update', async () => {
@@ -58,7 +79,55 @@ describe('repo CLI', () => {
   it('documents empty in repo create type help', async () => {
     const { result } = await runWithJsonResponse(['repo', 'create', '--help'], repoResponse)
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('git | local_path | empty')
+    // Commander 会按终端宽度折行：分别断言类型串与 empty，避免依赖换行位置。
+    expect(result.stdout).toContain('git | builtin_gitea | local_path |')
+    expect(result.stdout).toContain('empty')
+  })
+
+  it('passes builtin_gitea through the repo type whitelist', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['repo', 'create', '--team-id', '3', '--name', 'scratch', '--repo-type', 'builtin_gitea'],
+      { ...repoResponse, repoType: 'builtin_gitea' },
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({
+      teamId: 3,
+      name: 'scratch',
+      repoType: 'builtin_gitea',
+    })
+    expect(requests[0].body).not.toHaveProperty('branch')
+  })
+
+  it('rejects an explicit branch for builtin_gitea', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'repo',
+        'create',
+        '--team-id',
+        '3',
+        '--name',
+        'scratch',
+        '--repo-type',
+        'builtin_gitea',
+        '--branch',
+        'main',
+      ],
+      repoResponse,
+    )
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('内置 Git 的分支由 Gitea 仓库决定')
+    expect(requests).toEqual([])
+  })
+
+  it('names builtin_gitea in the invalid repo type error', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['repo', 'create', '--team-id', '3', '--name', 'scratch', '--repo-type', 'bogus'],
+      repoResponse,
+    )
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('builtin_gitea')
+    expect(requests).toEqual([])
   })
 
   it('rejects empty repo use before calling the daemon', async () => {

@@ -1,6 +1,6 @@
 {
-  "id": "5d31ed82-6005-4c6d-93bf-837135dcf7f5",
-  "prevId": "36f3d209-4129-4b51-a8c6-b955be9856a2",
+  "id": "b662dc6e-15be-4d4e-b1dd-219a4d0753a9",
+  "prevId": "5d31ed82-6005-4c6d-93bf-837135dcf7f5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2039,6 +2039,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "giteaRepoId": {
+          "name": "giteaRepoId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "giteaRepoName": {
+          "name": "giteaRepoName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "giteaSyncError": {
+          "name": "giteaSyncError",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "localPath": {
           "name": "localPath",
           "type": "text",
@@ -2144,6 +2162,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_repos_giteaRepoId": {
+          "name": "idx_repos_giteaRepoId",
+          "columns": [
+            {
+              "expression": "giteaRepoId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"repos\".\"giteaRepoId\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -2157,11 +2191,23 @@
         },
         "repos_git_no_computer": {
           "name": "repos_git_no_computer",
-          "value": "\"repos\".\"repoType\" <> 'git' OR \"repos\".\"computerId\" IS NULL"
+          "value": "\"repos\".\"repoType\" NOT IN ('git','builtin_gitea') OR \"repos\".\"computerId\" IS NULL"
         },
         "repos_repoType": {
           "name": "repos_repoType",
-          "value": "\"repos\".\"repoType\" IN ('git','local_path','empty')"
+          "value": "\"repos\".\"repoType\" IN ('git','builtin_gitea','local_path','empty')"
+        },
+        "repos_gitea_pair": {
+          "name": "repos_gitea_pair",
+          "value": "(\"repos\".\"giteaRepoId\" IS NULL) = (\"repos\".\"giteaRepoName\" IS NULL)"
+        },
+        "repos_builtin_giturl_fields": {
+          "name": "repos_builtin_giturl_fields",
+          "value": "\"repos\".\"repoType\" <> 'builtin_gitea' OR \"repos\".\"gitUrl\" IS NULL OR (\"repos\".\"giteaRepoId\" IS NOT NULL AND \"repos\".\"giteaRepoName\" IS NOT NULL AND \"repos\".\"branch\" IS NOT NULL)"
+        },
+        "repos_gitea_sync_error": {
+          "name": "repos_gitea_sync_error",
+          "value": "\"repos\".\"repoType\" = 'builtin_gitea' OR \"repos\".\"giteaSyncError\" IS NULL"
         }
       },
       "isRLSEnabled": false
@@ -3349,6 +3395,24 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "giteaTeamId": {
+          "name": "giteaTeamId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "giteaTeamName": {
+          "name": "giteaTeamName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "giteaSyncError": {
+          "name": "giteaSyncError",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "isSystem": {
           "name": "isSystem",
           "type": "boolean",
@@ -3413,6 +3477,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_teams_giteaTeamId": {
+          "name": "idx_teams_giteaTeamId",
+          "columns": [
+            {
+              "expression": "giteaTeamId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"teams\".\"giteaTeamId\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -3427,6 +3507,10 @@
         "teams_agentIds_shape": {
           "name": "teams_agentIds_shape",
           "value": "jsonb_typeof(\"teams\".\"agentIds\") = 'array' AND NOT jsonb_path_exists(\"teams\".\"agentIds\", '$[*] ? (@.type() != \"number\" || @ <= 0 || @ != @.floor())')"
+        },
+        "teams_gitea_pair": {
+          "name": "teams_gitea_pair",
+          "value": "(\"teams\".\"giteaTeamId\" IS NULL) = (\"teams\".\"giteaTeamName\" IS NULL)"
         }
       },
       "isRLSEnabled": false

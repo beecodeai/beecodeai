@@ -162,7 +162,13 @@ export function TeamDetail() {
     setDeleting(true)
     setError('')
     try {
-      await removeTeam(team.id)
+      const result = await removeTeam(team.id)
+      if (result.giteaSyncError) {
+        const next = runtime?.user?.isSuperAdmin
+          ? '可在 Git 配置 → 同步失败中重试。'
+          : '请联系管理员在 Git 配置 → 同步失败中处理。'
+        toast.error('团队已删除，但 Gitea 同步未完成；' + next)
+      }
       navigate('/teams', { replace: true })
     } catch (cause) {
       setError(errorText(cause))

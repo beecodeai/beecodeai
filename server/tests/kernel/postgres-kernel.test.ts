@@ -1,5 +1,10 @@
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { format } from 'node:util'
 import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { Client } from 'pg'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -68,6 +73,10 @@ describe('PostgreSQL database kernel', () => {
       expect(schema.columns.users).toContain('lastPullRequestComputerId')
       expect(schema.columns.taskEvents).toContain('taskId')
       expect(schema.columns.repos).toContain('localPath')
+      expect(schema.columns.repos).toContain('giteaRepoName')
+      expect(schema.columns.repos).toContain('giteaSyncError')
+      expect(schema.columns.teams).toContain('giteaTeamId')
+      expect(schema.columns.teams).toContain('giteaTeamName')
       // 旧记忆机制已随 0052 删除（负向断言即 drop 的验收证据）。
       expect(schema.tables).not.toContain('memories')
       expect(schema.tables).not.toContain('memoryPools')
@@ -103,7 +112,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 9 }])
+      expect(migrations.rows).toEqual([{ count: 10 }])
     } finally {
       await reopened.close()
     }
@@ -125,9 +134,126 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await migrated.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 9 }])
+      expect(migrations.rows).toEqual([{ count: 10 }])
     } finally {
       await migrated.close()
+    }
+  })
+
+  it('upgrades a database that already has git/local_path/empty repos', async () => {
+    const target = await isolatedDatabase()
+    const migrationsFolder = new URL('../../drizzle', import.meta.url).pathname
+    const journal = JSON.parse(
+      readFileSync(join(migrationsFolder, 'meta/_journal.json'), 'utf8'),
+    ) as { entries: Array<{ tag: string }> }
+    const previousEntries = journal.entries.slice(0, -1)
+    const temp = mkdtempSync(join(tmpdir(), 'drizzle-upgrade-'))
+    try {
+      mkdirSync(join(temp, 'meta'), { recursive: true })
+      for (const entry of previousEntries)
+        copyFileSync(join(migrationsFolder, `${entry.tag}.sql`), join(temp, `${entry.tag}.sql`))
+      writeFileSync(
+        join(temp, 'meta/_journal.json'),
+        JSON.stringify({ ...journal, entries: previousEntries }),
+      )
+
+      const client = new Client({ connectionString: target.appUrl })
+      await client.connect()
+      try {
+        await migrate(drizzle(client), {
+          migrationsFolder: temp,
+          migrationsSchema: 'public',
+          migrationsTable: '__drizzle_migrations',
+        })
+        const now = Date.now()
+        const team = await client.query<{ id: number }>(
+          `INSERT INTO "teams" ("ownerUserId","name","agentIds","isSystem","createdAt","updatedAt")
+           VALUES (1,'upgrade-team','[]'::jsonb,false,$1,$1) RETURNING "id"`,
+          [now],
+        )
+        const teamId = team.rows[0]?.id
+        if (!teamId) throw new Error('team insert failed')
+        await client.query(
+          `INSERT INTO "repos" ("teamId","name","repoType","computerId","gitUrl","branch","createdAt","updatedAt") VALUES
+           ($1,'upgrade-git','git',NULL,'https://example.test/git.git','main',$2,$2),
+           ($1,'upgrade-local','local_path',42,NULL,NULL,$2,$2),
+           ($1,'upgrade-empty','empty',NULL,NULL,NULL,$2,$2)`,
+          [teamId, now],
+        )
+      } finally {
+        await client.end()
+      }
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
+
+    const migrated = await openDatabase(target.appUrl)
+    await migrated.close()
+
+    const verify = new Client({ connectionString: target.appUrl })
+    await verify.connect()
+    try {
+      const columns = await verify.query<{ tableName: string; columnName: string }>(
+        `SELECT table_name AS "tableName", column_name AS "columnName"
+         FROM information_schema.columns
+         WHERE table_schema='public' AND table_name IN ('repos','teams')
+           AND column_name LIKE 'gitea%'
+         ORDER BY table_name, column_name`,
+      )
+      expect(columns.rows).toEqual([
+        { tableName: 'repos', columnName: 'giteaRepoId' },
+        { tableName: 'repos', columnName: 'giteaRepoName' },
+        { tableName: 'repos', columnName: 'giteaSyncError' },
+        { tableName: 'teams', columnName: 'giteaSyncError' },
+        { tableName: 'teams', columnName: 'giteaTeamId' },
+        { tableName: 'teams', columnName: 'giteaTeamName' },
+      ])
+
+      const kept = await verify.query<{ name: string; repoType: string }>(
+        `SELECT "name","repoType" FROM "repos" WHERE "name" LIKE 'upgrade-%' ORDER BY "name"`,
+      )
+      expect(kept.rows).toEqual([
+        { name: 'upgrade-empty', repoType: 'empty' },
+        { name: 'upgrade-git', repoType: 'git' },
+        { name: 'upgrade-local', repoType: 'local_path' },
+      ])
+
+      const team = await verify.query<{ id: number }>(
+        `SELECT "id" FROM "teams" WHERE "name"='upgrade-team'`,
+      )
+      const teamId = team.rows[0]?.id
+      if (!teamId) throw new Error('upgrade team missing')
+
+      await verify.query(
+        `INSERT INTO "repos" ("teamId","name","repoType","gitUrl","branch","createdAt","updatedAt")
+         VALUES ($1,'upgrade-builtin-creating','builtin_gitea',NULL,'main',$2,$2)`,
+        [teamId, Date.now()],
+      )
+      await verify.query(
+        `INSERT INTO "repos" ("teamId","name","repoType","gitUrl","branch","giteaRepoId","giteaRepoName","createdAt","updatedAt")
+         VALUES ($1,'upgrade-builtin-ready','builtin_gitea','https://gitea.test/org/upgrade-builtin-ready-9.git','main',9,'upgrade-builtin-ready-9',$2,$2)`,
+        [teamId, Date.now()],
+      )
+
+      await expect(
+        verify.query(
+          `INSERT INTO "repos" ("teamId","name","repoType","gitUrl","branch","createdAt","updatedAt")
+           VALUES ($1,'upgrade-bad-giturl','builtin_gitea','https://gitea.test/org/x.git','main',$2,$2)`,
+          [teamId, Date.now()],
+        ),
+      ).rejects.toMatchObject({ code: '23514' })
+      await expect(
+        verify.query(`UPDATE "repos" SET "giteaSyncError"='boom' WHERE "name"='upgrade-git'`),
+      ).rejects.toMatchObject({ code: '23514' })
+      await expect(
+        verify.query(
+          `INSERT INTO "repos" ("teamId","name","repoType","gitUrl","branch","giteaRepoId","giteaRepoName","createdAt","updatedAt")
+           VALUES ($1,'upgrade-dup','builtin_gitea','https://gitea.test/org/dup.git','main',9,'dup',$2,$2)`,
+          [teamId, Date.now()],
+        ),
+      ).rejects.toMatchObject({ code: '23505' })
+    } finally {
+      await verify.end()
     }
   })
 

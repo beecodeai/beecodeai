@@ -24,6 +24,7 @@ import {
 } from './oidc-session.js'
 import { loadOrCreateSigningKeyPem, signingKeyPemToJwk } from './oidc-signing-key.js'
 import { SsoTicketStore } from './oidc-ticket-store.js'
+import { onUserinfoResponse } from './userinfo-hook.js'
 
 const MESSAGE_NO_SESSION = '请通过艺爪编程 App 打开 Gitea（当前浏览器没有艺爪编程会话）。'
 const MESSAGE_INVALID_TICKET = '登录链接已失效，请在艺爪编程 App 中重新打开 Gitea。'
@@ -82,7 +83,11 @@ export class OidcService {
     this.#buildingSignature = null
   }
 
-  async handleProvider(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async handleProvider(
+    req: IncomingMessage,
+    res: ServerResponse,
+    options?: { onUserinfo?: (userId: number) => void },
+  ): Promise<void> {
     try {
       const pathname = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
       // §4.9：authorize（含 resume）必须有有效 IdP 会话。provider 自带会话默认 14 天，
@@ -95,6 +100,8 @@ export class OidcService {
       }
       await this.#getProvider()
       if (!this.#callback) throw new Error('OIDC callback not initialized')
+      if (pathname === '/oauth/userinfo' && req.method === 'GET' && options?.onUserinfo)
+        onUserinfoResponse(res, options.onUserinfo)
       this.#callback(req, res)
     } catch (error) {
       if (error instanceof OidcNotConfiguredError)

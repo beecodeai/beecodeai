@@ -39,6 +39,7 @@ import {
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
+import { isRepoSelectable } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
@@ -138,7 +139,11 @@ export function TaskDetailSettings({
   const ownerDisplay = ownerAccessDenied ? `${ownerName} · 已失权` : ownerName
   const parentName =
     task.parentTaskId === null ? '未设置' : (task.parentTitle ?? `#${task.parentTaskId}`)
-  const teamRepos = repos.filter((repo) => repo.teamId === teamId)
+  const teamRepos = repos.filter((repo) => repo.teamId === teamId && isRepoSelectable(repo))
+  const noSelectableRepoText =
+    repos.some((repo) => repo.teamId === teamId) && teamRepos.length === 0
+      ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理。'
+      : '该团队还没有代码库。请先在代码库页创建，再回来选择。'
   const selectedRepoName =
     repos.find((item) => item.id === repoId)?.name ?? (repoId === task.repoId ? repoName : null)
   const repoValue = repoId === null ? '未选择' : selectedRepoName?.trim() || '未知代码库'
@@ -369,7 +374,7 @@ export function TaskDetailSettings({
                 <div className="px-4 py-3.5">
                   <div className="mb-1 text-[13px] text-muted-foreground">代码库</div>
                   <div className="text-[14px] leading-6 text-muted-foreground">
-                    该团队还没有代码库。请先在代码库页创建，再回来选择。
+                    {noSelectableRepoText}
                   </div>
                 </div>
               ) : (

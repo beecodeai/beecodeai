@@ -271,6 +271,11 @@ export const teams = pgTable(
     description: text('description'),
     // Agent 编制（正整数数组，应用层去重 + 确定性升序）
     agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
+    // 团队 ↔ Gitea 团队映射：giteaTeamId 是唯一锚点，name 是 Gitea 当前真实名
+    giteaTeamId: integer('giteaTeamId'),
+    giteaTeamName: text('giteaTeamName'),
+    // 最近一次 Gitea 同步失败（脱敏）；null = 无失败
+    giteaSyncError: text('giteaSyncError'),
     // 每个部署最多一个隐藏自检团队；对任何 actor 不可见，自检按 id 直取
     isSystem: boolean('isSystem').notNull().default(false),
     createdAt: timestamp('createdAt').notNull(),
@@ -288,6 +293,13 @@ export const teams = pgTable(
       .on(table.ownerUserId, sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
     uniqueIndex('idx_teams_system').on(table.isSystem).where(sql`${table.isSystem}`),
+    uniqueIndex('idx_teams_giteaTeamId')
+      .on(table.giteaTeamId)
+      .where(sql`${table.giteaTeamId} IS NOT NULL`),
+    check(
+      'teams_gitea_pair',
+      sql`(${table.giteaTeamId} IS NULL) = (${table.giteaTeamName} IS NULL)`,
+    ),
   ],
 )
 
@@ -319,6 +331,10 @@ export const repos = pgTable(
     computerId: integer('computerId'),
     gitUrl: text('gitUrl'),
     branch: text('branch'),
+    // 内置 Git（Gitea）映射：giteaRepoId/Name 成对；gitUrl 由 name 派生
+    giteaRepoId: integer('giteaRepoId'),
+    giteaRepoName: text('giteaRepoName'),
+    giteaSyncError: text('giteaSyncError'),
     localPath: text('localPath'),
     description: text('description'),
     subdirectory: text('subdirectory'),
@@ -333,12 +349,32 @@ export const repos = pgTable(
   },
   (table) => [
     check('repos_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
-    check('repos_repoType', sql`${table.repoType} IN ('git','local_path','empty')`),
+    check(
+      'repos_git_no_computer',
+      sql`${table.repoType} NOT IN ('git','builtin_gitea') OR ${table.computerId} IS NULL`,
+    ),
+    check('repos_repoType', sql`${table.repoType} IN ('git','builtin_gitea','local_path','empty')`),
+    check(
+      'repos_gitea_pair',
+      sql`(${table.giteaRepoId} IS NULL) = (${table.giteaRepoName} IS NULL)`,
+    ),
+    // 可用性只看 gitUrl：非空时必须已锚定到真实 Gitea 仓库和分支
+    check(
+      'repos_builtin_giturl_fields',
+      sql`${table.repoType} <> 'builtin_gitea' OR ${table.gitUrl} IS NULL OR (${table.giteaRepoId} IS NOT NULL AND ${table.giteaRepoName} IS NOT NULL AND ${table.branch} IS NOT NULL)`,
+    ),
+    // 同步错误只属于 builtin_gitea；其他类型不得携带
+    check(
+      'repos_gitea_sync_error',
+      sql`${table.repoType} = 'builtin_gitea' OR ${table.giteaSyncError} IS NULL`,
+    ),
     index('idx_repos_teamId_deletedAt').on(table.teamId, table.deletedAt),
     uniqueIndex('idx_repos_active_name')
       .on(table.teamId, sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
+    uniqueIndex('idx_repos_giteaRepoId')
+      .on(table.giteaRepoId)
+      .where(sql`${table.giteaRepoId} IS NOT NULL`),
   ],
 )
 

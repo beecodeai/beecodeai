@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
 import type { TaskEvent } from '../schemas/task-events'
 import { WORKFLOW_ACTIONS, WORKFLOW_STAGE_VALUES } from '../services/task-workflow'
+import { REPO_TYPES } from '../utils/repo-type'
 
 const id = z.number().int().positive().safe()
 const nullableId = id.nullable()
@@ -72,7 +73,7 @@ const taskSchema = z.object({
 const repoSchema = z.object({
   id,
   name: z.string().max(10_000),
-  repoType: z.enum(['git', 'local_path', 'empty']),
+  repoType: z.enum(REPO_TYPES),
   computerId: nullableId,
   gitUrl: z.string().nullable(),
   branch: z.string().nullable(),

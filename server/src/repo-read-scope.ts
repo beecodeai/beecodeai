@@ -60,6 +60,8 @@ export const REPO_READ_SCOPE = {
   'team/delete': { kind: 'none' },
   'team/addMember': { kind: 'none' },
   'team/removeMember': { kind: 'none' },
+  'team/giteaAccess': { kind: 'none' },
+  'team/syncGiteaAccess': { kind: 'none' },
   'team/addAgent': { kind: 'none' },
   'team/removeAgent': { kind: 'none' },
   'computer/create': { kind: 'none' },
@@ -88,6 +90,11 @@ export const REPO_READ_SCOPE = {
   'credential/usage': { kind: 'none' },
   'file/createAccessUrl': { kind: 'none' },
   'file/getMetadata': { kind: 'none' },
+  'gitea/ensureOrg': { kind: 'none' },
+  'gitea/orgStatus': { kind: 'none' },
+  'gitea/retrySync': { kind: 'none' },
+  'gitea/syncFailures': { kind: 'none' },
+  'gitea/syncSelf': { kind: 'none' },
   'gitea/testConnection': { kind: 'none' },
   // ── 控制通道有意例外（合同）：enroll / 隧道注册 / heartbeat / hostSync / cleanupCandidates
   //    保持 none，不授予数据访问；仅用于 best-effort 下发停止、状态与本地清理。
@@ -132,6 +139,7 @@ export const REPO_READ_SCOPE = {
   'repo/delete': { kind: 'none' },
   'repo/get': { kind: 'repo', param: 'id' },
   'repo/list': { kind: 'query-filtered' },
+  'repo/provision': { kind: 'repo', param: 'id' },
   'repo/setPinned': { kind: 'repo', param: 'id' },
   'repo/update': { kind: 'none' },
   'search/rebuild': { kind: 'none' },

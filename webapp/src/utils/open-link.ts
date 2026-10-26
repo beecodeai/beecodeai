@@ -17,7 +17,7 @@ import { isCapacitor, isTauri } from './platform'
 /** 缓存一次构造的 WebViewOptions（openInWebView 用） */
 let _cachedWebViewOptions: WebViewOptions | null = null
 
-async function getWebViewOptions(): Promise<WebViewOptions> {
+export async function getWebViewOptions(): Promise<WebViewOptions> {
   if (_cachedWebViewOptions) return _cachedWebViewOptions
   const { DefaultWebViewOptions } = await import('@capacitor/inappbrowser')
   _cachedWebViewOptions = {

@@ -1,13 +1,14 @@
-import { eq } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAuditStandalone, requireAuditActor } from './audit.js'
-import { IdSchema, parse, type Register, sql } from './business-shared.js'
+import { IdSchema, objectNotFound, parse, type Register, sql } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { type computers, users } from './db/schema.js'
+import { type computers, repos, teams, users } from './db/schema.js'
 import {
   normalizeGiteaBaseUrl,
   readGiteaConfig,
   readGiteaDeviceConnectionConfig,
+  readGiteaOrgConfig,
   validateGiteaBaseUrl,
 } from './gitea-config.js'
 import { GiteaProbeError, testGiteaConnection } from './gitea-connection.js'
@@ -21,6 +22,10 @@ import {
   giteaDeviceTokenName,
   listGiteaTokens,
 } from './gitea-device.js'
+import { ensureGiteaOrg, GiteaOrgError, probeGiteaOrg } from './gitea-org.js'
+import { GITEA_SYNC_BUDGET_MS } from './gitea-repo.js'
+import { syncRepo } from './gitea-sync.js'
+import { syncSelf as runSyncSelf, syncTeamAccessNow } from './gitea-team-sync.js'
 import {
   assertComputerControl,
   assertHumanOrPrivileged,
@@ -267,6 +272,33 @@ const testConnection: RpcHandler = async (ctx) => {
   }
 }
 
+/**
+ * 组织检查：只读。失败不抛业务错误，返回状态让页面渲染「未配置 / 无法连接 / 令牌无效」。
+ * 超管鉴权由 route-audience 的 superadmin 档完成。
+ */
+const orgStatus: RpcHandler = async (ctx) => {
+  const config = await readGiteaOrgConfig(ctx.deps.db.orm, ctx.deps.secretBox)
+  return probeGiteaOrg(config)
+}
+
+/** 组织初始化：动作接口，失败抛稳定错误码；成功返回与 orgStatus 同形的状态 + created。 */
+const ensureOrg: RpcHandler = async (ctx) => {
+  const config = await readGiteaOrgConfig(ctx.deps.db.orm, ctx.deps.secretBox)
+  try {
+    const result = await ensureGiteaOrg(config)
+    // RPC 合同：与 orgStatus 同形 + created（不嵌套 snapshot）。
+    return { ...result.snapshot, created: result.created }
+  } catch (error) {
+    if (error instanceof GiteaOrgError) {
+      // 诊断详情只进日志，不进 RPC message（界面主文案不说 HTTP / required scope）。
+      if (error.detail)
+        console.warn('[gitea] 组织初始化失败', { code: error.code, detail: error.detail })
+      throw new RpcError(error.code, error.message)
+    }
+    throw error
+  }
+}
+
 const giteaConfigure: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
   const computer = await giteaTarget(ctx, p.computerId)
@@ -471,9 +503,128 @@ const giteaClear: RpcHandler = async (ctx, raw) => {
   return result
 }
 
+const syncSelf: RpcHandler = async (ctx, raw) => {
+  parse(z.object({}), raw)
+  const principal = ctx.humanPrincipal
+  if (!principal) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
+  return await runSyncSelf(ctx.deps.db.orm, ctx.deps.secretBox, principal.userId, {
+    deadline: Date.now() + 20_000,
+  })
+}
+
+/** 超管：只读两张表，不调 Gitea；列表口径见设计 §八 / §九。 */
+const syncFailures: RpcHandler = async (ctx) => {
+  const orm = sql(ctx)
+  const repoRows = await orm
+    .select({
+      id: repos.id,
+      name: repos.name,
+      teamName: teams.name,
+      gitUrl: repos.gitUrl,
+      giteaRepoName: repos.giteaRepoName,
+      error: repos.giteaSyncError,
+    })
+    .from(repos)
+    .innerJoin(teams, eq(teams.id, repos.teamId))
+    .where(
+      and(
+        eq(repos.repoType, 'builtin_gitea'),
+        isNull(repos.deletedAt),
+        isNotNull(repos.giteaSyncError),
+      ),
+    )
+    .orderBy(asc(repos.id))
+  const teamRows = await orm
+    .select({
+      id: teams.id,
+      name: teams.name,
+      deletedAt: teams.deletedAt,
+      error: teams.giteaSyncError,
+    })
+    .from(teams)
+    .where(
+      or(
+        isNotNull(teams.giteaSyncError),
+        and(isNotNull(teams.deletedAt), isNotNull(teams.giteaTeamId)),
+      ),
+    )
+    .orderBy(asc(teams.id))
+  return {
+    repos: repoRows.map((row) => ({
+      kind: 'repo' as const,
+      id: Number(row.id),
+      name: String(row.name),
+      teamName: String(row.teamName),
+      gitUrl: row.gitUrl === null ? null : String(row.gitUrl),
+      giteaRepoName: row.giteaRepoName === null ? null : String(row.giteaRepoName),
+      error: row.error ?? '',
+    })),
+    teams: teamRows.map((row) => ({
+      kind: 'team' as const,
+      id: Number(row.id),
+      name: String(row.name),
+      deleted: row.deletedAt !== null,
+      error: row.error === null ? null : String(row.error),
+    })),
+  }
+}
+
+/** 超管：按单项重跑 syncRepo / syncTeam；失败是业务结果，用 200 + ok:false 返回。 */
+const retrySync: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ kind: z.enum(['repo', 'team']), id: IdSchema }), raw)
+  const orm = sql(ctx)
+  if (p.kind === 'repo') {
+    const [row] = await orm
+      .select({ id: repos.id, repoType: repos.repoType })
+      .from(repos)
+      .where(eq(repos.id, p.id))
+      .limit(1)
+    if (!row) objectNotFound('repo', p.id)
+    if (row.repoType !== 'builtin_gitea')
+      throw new RpcError('InvalidParams', '只有内置 Git 代码库可以重试')
+    const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
+      deadline: Date.now() + GITEA_SYNC_BUDGET_MS,
+      detachOtherTeams: true,
+    })
+    const [fresh] = await orm
+      .select({ error: repos.giteaSyncError })
+      .from(repos)
+      .where(eq(repos.id, p.id))
+      .limit(1)
+    return {
+      kind: 'repo' as const,
+      id: p.id,
+      ok: result.errorCode === null,
+      errorCode: result.errorCode,
+      error: fresh?.error ?? null,
+    }
+  }
+
+  const [team] = await orm.select({ id: teams.id }).from(teams).where(eq(teams.id, p.id)).limit(1)
+  if (!team) objectNotFound('team', p.id)
+  const result = await syncTeamAccessNow(orm, ctx.deps.secretBox, p.id)
+  const [fresh] = await orm
+    .select({ error: teams.giteaSyncError })
+    .from(teams)
+    .where(eq(teams.id, p.id))
+    .limit(1)
+  return {
+    kind: 'team' as const,
+    id: p.id,
+    ok: result.error === null,
+    errorCode: result.error?.code ?? null,
+    error: fresh?.error ?? null,
+  }
+}
+
 export function registerGiteaRoutes(register: Register): void {
   for (const [method, handler] of Object.entries({
     'gitea/testConnection': testConnection,
+    'gitea/orgStatus': orgStatus,
+    'gitea/ensureOrg': ensureOrg,
+    'gitea/syncFailures': syncFailures,
+    'gitea/retrySync': retrySync,
+    'gitea/syncSelf': syncSelf,
     'computer/giteaConfigure': giteaConfigure,
     'computer/giteaStatus': giteaStatus,
     'computer/giteaClear': giteaClear,

@@ -181,3 +181,54 @@ describe('TaskForm repo choice', () => {
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ teamId: 1, repoId: 1 })
   })
 })
+
+describe('TaskForm repo availability', () => {
+  it('hides builtin repos without gitUrl and explains the empty state', () => {
+    const repos = [
+      {
+        id: 1,
+        name: '创建中',
+        teamId: 1,
+        repoType: 'builtin_gitea',
+        gitUrl: null,
+        localPath: null,
+        pinnedAt: null,
+      },
+      {
+        id: 2,
+        name: '可用库',
+        teamId: 1,
+        repoType: 'builtin_gitea',
+        gitUrl: 'http://gitea.test/o/r.git',
+        localPath: null,
+        pinnedAt: null,
+      },
+    ] as unknown as RepoConfig[]
+
+    const { rerender } = render(
+      <TaskForm
+        repos={[repos[0]!]}
+        teams={[{ id: 1, name: '团队一' } as unknown as TeamConfig]}
+        defaultTeamId={1}
+        agents={[]}
+        onSubmit={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText('创建中')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理'),
+    ).toBeInTheDocument()
+
+    rerender(
+      <TaskForm
+        repos={repos}
+        teams={[{ id: 1, name: '团队一' } as unknown as TeamConfig]}
+        defaultTeamId={1}
+        agents={[]}
+        onSubmit={vi.fn()}
+      />,
+    )
+    expect(screen.getAllByText('可用库').length).toBeGreaterThan(0)
+    expect(screen.queryByText('创建中')).not.toBeInTheDocument()
+  })
+})

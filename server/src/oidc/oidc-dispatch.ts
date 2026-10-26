@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ServerDependencies } from '../dependencies.js'
+import { scheduleSyncSelfAfterLogin } from '../gitea-team-sync.js'
 
 /**
  * HTTP 总入口：OIDC 路径在现有 toNodeHandler 之前分流。
@@ -35,7 +36,9 @@ export function createHttpDispatcher(
         return await deps.oidc.handleInteraction(req, res)
       if (pathname === '/oauth/sso') return await deps.oidc.handleSso(req, res)
       if (pathname === '/.well-known/openid-configuration' || pathname.startsWith('/oauth/'))
-        return await deps.oidc.handleProvider(req, res)
+        return await deps.oidc.handleProvider(req, res, {
+          onUserinfo: (userId) => scheduleSyncSelfAfterLogin(deps.db.orm, deps.secretBox, userId),
+        })
       return await honoHandler(req, res)
     } catch (error) {
       console.error('[http] dispatcher failed', {

@@ -226,7 +226,7 @@ unsupported_key_hint() {
     COMPONENTS) printf '%s' "removed; top-level install always installs all four components; use the component installers for subsets" ;;
     WITH_GITEA) printf '%s' "removed; Gitea is detected from data/endpoints/gitea.env" ;;
     NETWORK|SERVER_NETWORK) printf '%s' "removed; the network is fixed to beecodeai-<DEPLOYMENT>" ;;
-    SERVER_EXTRA_NETWORK|SERVER_DATABASE_URL|SERVER_IMAGE) printf '%s' "belongs in components/server/server.env" ;;
+    SERVER_EXTRA_NETWORK|SERVER_DATABASE_URL|SERVER_IMAGE|BEECODEAI_SERVER_GITEA_ORG) printf '%s' "belongs in components/server/server.env" ;;
     POSTGRES_IMAGE|POSTGRES_PUBLISH) printf '%s' "belongs in components/postgres/postgres.env" ;;
     MEILISEARCH_IMAGE|MEILISEARCH_PUBLISH) printf '%s' "belongs in components/meilisearch/meilisearch.env" ;;
     GITEA_IMAGE|GITEA_HTTP_PORT|GITEA_SSH_PORT|GITEA_ROOT_URL|GITEA_RUNNER_ENABLED|GITEA_DB_HOST|GITEA_DB_PORT|GITEA_DB_NAME|GITEA_DB_USER|GITEA_DB_SSL_MODE|GITEA_DB_NETWORK|GITEA_SERVER_PUBLIC_URL|GITEA_ADMIN_USER)
@@ -259,7 +259,7 @@ component_env_keys() {
   case "$1" in
     postgres) printf '%s' "POSTGRES_IMAGE POSTGRES_PUBLISH" ;;
     meilisearch) printf '%s' "MEILISEARCH_IMAGE MEILISEARCH_PUBLISH" ;;
-    server) printf '%s' "SERVER_IMAGE SERVER_DATABASE_URL SERVER_EXTRA_NETWORK MEILISEARCH_URL MEILISEARCH_API_KEY MEILISEARCH_INDEX" ;;
+    server) printf '%s' "SERVER_IMAGE SERVER_DATABASE_URL SERVER_EXTRA_NETWORK MEILISEARCH_URL MEILISEARCH_API_KEY MEILISEARCH_INDEX BEECODEAI_SERVER_GITEA_ORG" ;;
     gitea) printf '%s' "GITEA_IMAGE GITEA_HTTP_PORT GITEA_SSH_PORT GITEA_ROOT_URL GITEA_RUNNER_ENABLED GITEA_DB_HOST GITEA_DB_PORT GITEA_DB_NAME GITEA_DB_USER GITEA_DB_SSL_MODE GITEA_DB_NETWORK GITEA_SERVER_PUBLIC_URL" ;;
     *) fail "unknown component: $1" ;;
   esac

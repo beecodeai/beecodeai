@@ -27,7 +27,7 @@ import { useCredentialCandidates } from '@/components/tasks/use-credential-candi
 import { Button } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts.js'
-import { sortReposByPinned } from '@/lib/repo-source.js'
+import { isRepoSelectable, sortReposByPinned } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import type { AgentConfig } from '@/services/agent-store'
@@ -96,9 +96,15 @@ export function TaskForm({
   }, [teamId, defaultTeamId, sortedTeams])
 
   const teamRepos = useMemo(
-    () => sortReposByPinned(repos.filter((repo) => repo.teamId === teamId)),
+    () =>
+      sortReposByPinned(repos.filter((repo) => repo.teamId === teamId && isRepoSelectable(repo))),
     [repos, teamId],
   )
+  /** 团队里有库但全不可用（创建中 / 创建失败）：给出与「没有库」不同的空态。 */
+  const noSelectableRepoText =
+    repos.some((repo) => repo.teamId === teamId) && teamRepos.length === 0
+      ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理'
+      : undefined
 
   // 默认选第一个库；团队/库列表变化时，失效的选中回退到当前团队第一个库。
   useEffect(() => {
@@ -203,6 +209,7 @@ export function TaskForm({
           <RepoButtonGroup
             repos={teamRepos}
             allRepos={repos}
+            emptyText={noSelectableRepoText}
             selectedId={selectedRepoId}
             onSelect={setRepoId}
           />

@@ -112,8 +112,17 @@ describe('buildWorkerInitialization', () => {
     })
   })
 
+  it('treats builtin_gitea as git', () => {
+    expect(buildWorkerInitialization({ ...base, repoType: 'builtin_gitea' }, '/w')).toEqual({
+      cloneRoot: '/w',
+      allowInitScript: true,
+      dbCommand: 'echo hi',
+    })
+  })
+
   it('returns undefined for non-git or not-allowed repos', () => {
     expect(buildWorkerInitialization({ ...base, repoType: 'local_path' }, '/w')).toBeUndefined()
+    expect(buildWorkerInitialization({ ...base, repoType: 'empty' }, '/w')).toBeUndefined()
     expect(buildWorkerInitialization({ ...base, allowInitScript: false }, '/w')).toBeUndefined()
   })
 })

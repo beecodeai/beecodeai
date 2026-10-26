@@ -68,6 +68,20 @@ describe('RepoCheckList', () => {
   })
 })
 
+describe('RepoButtonGroup empty state', () => {
+  it('uses the provided empty text when the team only has unavailable repos', () => {
+    render(
+      <RepoButtonGroup
+        repos={[]}
+        allRepos={[]}
+        onSelect={vi.fn()}
+        emptyText="代码库创建中或创建失败，暂不可用"
+      />,
+    )
+    expect(screen.getByText('代码库创建中或创建失败，暂不可用')).toBeInTheDocument()
+  })
+})
+
 describe('RepoPicker', () => {
   it('点行即选并关闭；当前项置灰标「当前」；搜索过滤', () => {
     const onSelect = vi.fn()

@@ -14,6 +14,9 @@ import {
   repoRow,
 } from './business-shared.js'
 import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
+import { GiteaOrgError } from './gitea-org.js'
+import { GITEA_SYNC_BUDGET_MS, GiteaRepoError } from './gitea-repo.js'
+import { preflightBuiltinGitea, syncRepo } from './gitea-sync.js'
 import { mapPostgresError, mapRepoNameConflict } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
@@ -56,6 +59,12 @@ function validateGitUrl(url: string): string | null {
   if (parsed.password !== '') return `gitUrl 不能内嵌凭据：${url}`
   if (parsed.protocol !== 'ssh:' && parsed.username !== '') return `gitUrl 不能内嵌凭据：${url}`
   return null
+}
+
+function throwGiteaError(error: unknown): never {
+  if (error instanceof GiteaOrgError || error instanceof GiteaRepoError)
+    throw new RpcError(error.code, error.message)
+  throw error
 }
 
 function normalizeRepoText(value: string | null | undefined): string | null | undefined {
@@ -206,7 +215,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     z.object({
       teamId: IdSchema,
       name: NameSchema,
-      repoType: z.enum(['git', 'local_path', 'empty']).optional().default('git'),
+      repoType: z.enum(['git', 'builtin_gitea', 'local_path', 'empty']).optional().default('git'),
       computerId: IdSchema.nullable().optional(),
       gitUrl: z.string().nullable().optional(),
       branch: z.string().nullable().optional(),
@@ -245,6 +254,17 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         'localPath 代码库需要 computerId 和 localPath，且不能配置 Git 和初始化脚本',
       )
     await assertComputer(orm, p.computerId)
+  } else if (p.repoType === 'builtin_gitea') {
+    if (p.gitUrl !== undefined)
+      throw new RpcError('InvalidParams', '内置 Git 的仓库地址由系统生成，创建时不需要填写 gitUrl')
+    if (p.branch !== undefined)
+      throw new RpcError(
+        'InvalidParams',
+        '内置 Git 的分支以 Gitea 仓库默认分支为准，创建时不需要填写 branch',
+      )
+    if (input.localPath) throw new RpcError('InvalidParams', '内置 Git 代码库不使用本地路径')
+    if (p.computerId !== undefined && p.computerId !== null)
+      throw new RpcError('InvalidParams', '内置 Git 代码库不使用电脑')
   } else {
     if (
       input.gitUrl ||
@@ -257,6 +277,16 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', '空代码库不能配置 Git、localPath、子目录和初始化脚本')
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   }
+  const isBuiltin = p.repoType === 'builtin_gitea'
+  // 20s 预算从预检第一个 Gitea 请求开始；预检失败（配置 / 令牌）不落库。
+  const deadline = Date.now() + GITEA_SYNC_BUDGET_MS
+  if (isBuiltin) {
+    try {
+      await preflightBuiltinGitea(orm, ctx.deps.secretBox, deadline)
+    } catch (error) {
+      throwGiteaError(error)
+    }
+  }
   const auditActor = await requireAuditActor(ctx)
   const time = now()
   try {
@@ -267,9 +297,9 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
           teamId: p.teamId,
           name: p.name,
           repoType: p.repoType,
-          computerId: p.repoType === 'git' ? null : (p.computerId ?? null),
-          gitUrl: input.gitUrl ?? null,
-          branch: input.branch ?? 'main',
+          computerId: p.repoType === 'git' || isBuiltin ? null : (p.computerId ?? null),
+          gitUrl: isBuiltin ? null : (input.gitUrl ?? null),
+          branch: isBuiltin ? 'main' : (input.branch ?? 'main'),
           localPath: input.localPath ?? null,
           description: p.description ?? null,
           subdirectory: p.subdirectory ?? null,
@@ -294,8 +324,20 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       return row
     })
     clearRepoVisibilityCache()
+    let finalRow = created
+    let pendingUserIds: number[] = []
+    if (isBuiltin) {
+      const result = await syncRepo(orm, ctx.deps.secretBox, created.id, { deadline })
+      pendingUserIds = result.pendingUserIds
+      const [fresh] = await orm.select().from(repos).where(eq(repos.id, created.id)).limit(1)
+      if (fresh) finalRow = fresh
+    }
     const teamName = await teamNameOf(orm, p.teamId)
-    return repoView(created, teamName, { canManage: true, canGovern: true })
+    const canGovern = await canGovernTeam(orm, actor, p.teamId)
+    return {
+      ...repoView(finalRow, teamName, { canManage: true, canGovern }),
+      ...(isBuiltin ? { giteaPendingUserIds: pendingUserIds } : {}),
+    }
   } catch (error) {
     throw mapRepoNameConflict(error)
   }
@@ -378,7 +420,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       id: IdSchema,
       name: NameSchema.optional(),
       teamId: IdSchema.optional(),
-      repoType: z.enum(['git', 'local_path', 'empty']).optional(),
+      repoType: z.enum(['git', 'builtin_gitea', 'local_path', 'empty']).optional(),
       computerId: IdSchema.nullable().optional(),
       localPath: z.string().nullable().optional(),
       gitUrl: z.string().nullable().optional(),
@@ -438,6 +480,16 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     p.workdirCacheJson === undefined
       ? (current.workdirCacheJson as string | null)
       : p.workdirCacheJson
+  const isBuiltin = targetType === 'builtin_gitea'
+  if (isBuiltin) {
+    // 按「字段存在」拒绝：gitUrl 即使是 null / '' 也会把可用库写成不可用状态。
+    if (p.gitUrl !== undefined)
+      throw new RpcError('InvalidParams', '内置 Git 的仓库地址由系统生成，不能修改')
+    if (p.localPath !== undefined && p.localPath !== null && p.localPath.trim() !== '')
+      throw new RpcError('InvalidParams', '内置 Git 代码库不使用本地路径')
+    if (p.computerId !== undefined && p.computerId !== null)
+      throw new RpcError('InvalidParams', '内置 Git 代码库不使用电脑')
+  }
   if (targetType === 'local_path') {
     if (
       !targetComputerId ||
@@ -457,6 +509,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', 'Git 代码库需要填写 gitUrl，且不能填写 localPath')
     const urlError = validateGitUrl(targetGitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
+  } else if (isBuiltin) {
+    if (targetLocalPath) throw new RpcError('InvalidParams', '内置 Git 代码库不使用本地路径')
   } else if (
     targetGitUrl ||
     targetLocalPath ||
@@ -595,19 +649,71 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     })
   clearRepoVisibilityCache()
   if (changesTeam) ctx.deps.accessChanges.publish([...oldTeamMembers])
+  const nameChanged = p.name !== undefined && p.name !== current.name
+  let final = updated
+  let pendingUserIds: number[] = []
+  let syncRan = false
+  if (targetType === 'builtin_gitea' && (nameChanged || changesTeam)) {
+    // 改名 / 换团队：DB 已提交，再按 id 收敛 Gitea；失败只写 giteaSyncError，不回滚。
+    syncRan = true
+    const deadline = Date.now() + GITEA_SYNC_BUDGET_MS
+    const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
+      deadline,
+      // 只改名时也要清掉上次换团队残留：任何成功的同步都必须保证仓库只挂当前团队。
+      detachOtherTeams: true,
+    })
+    pendingUserIds = result.pendingUserIds
+    const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
+    if (fresh) final = fresh
+  }
   const [team] = await orm
     .select({ name: teams.name, ownerUserId: teams.ownerUserId })
     .from(teams)
-    .where(eq(teams.id, Number(updated.teamId)))
+    .where(eq(teams.id, Number(final.teamId)))
     .limit(1)
   return {
-    ...repoView(updated, team?.name === undefined ? targetTeamName : String(team.name), {
+    ...repoView(final, team?.name === undefined ? targetTeamName : String(team.name), {
       canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
       canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
     }),
     movedTaskCount,
     activeSessionCount,
     detachedAgentCount,
+    ...(syncRan ? { giteaPendingUserIds: pendingUserIds } : {}),
+  }
+}
+
+const repoProvision: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({ id: IdSchema, recreateMissing: z.boolean().optional().default(false) }),
+    raw,
+  )
+  const orm = db(ctx)
+  const actor = await resolveRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  const row = await visibleRepoRow(orm, p.id)
+  if (row.repo.repoType !== 'builtin_gitea')
+    throw new RpcError('InvalidParams', '只有内置 Git 代码库可以重试创建')
+  if (!(await canUseRepo(orm, actor, p.id)))
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  const auditActor = await requireAuditActor(ctx)
+  const deadline = Date.now() + GITEA_SYNC_BUDGET_MS
+  const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
+    deadline,
+    recreateMissing: p.recreateMissing,
+    // 详情页重试也要收敛旧团队，否则换团队失败后重试会假成功。
+    detachOtherTeams: true,
+    audit: { actor: auditActor, ctx },
+  })
+  const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
+  const final = fresh ?? row.repo
+  return {
+    ...repoView(final, String(row.teamName), {
+      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+      canGovern: actor.isSuperAdmin || Number(row.teamOwnerUserId) === actor.userId,
+    }),
+    giteaErrorCode: result.errorCode,
+    giteaPendingUserIds: result.pendingUserIds,
   }
 }
 
@@ -684,6 +790,7 @@ export function registerRepoRoutes(register: Register) {
     'repo/get': repoGet,
     'repo/update': repoUpdate,
     'repo/delete': repoDelete,
+    'repo/provision': repoProvision,
     'repo/setPinned': repoSetPinned,
   }))
     register(method, handler)

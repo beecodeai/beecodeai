@@ -16,6 +16,7 @@ import { ControlFactSchema } from '../session/message-projector'
 import { SessionMessageReader } from '../session/message-store/sqlite-store'
 import type { NormalizedSessionMessage } from '../session/message-store/types'
 import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
+import type { RepoType } from '../utils/repo-type'
 import { ManagedRuntimeTerminatedError } from './managed-runtime-adapter'
 
 export type PublicSessionStatus =
@@ -87,7 +88,7 @@ export interface CredentialUseResult {
 export interface RepoUseParams {
   repoId: number
   name: string
-  repoType: 'git' | 'local_path' | 'empty'
+  repoType: RepoType
   gitUrl: string | null
   branch: string | null
   localPath: string | null

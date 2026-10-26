@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isRepoSelectable,
   normalizeGitUrl,
   repoMatchesQuery,
   repoSourceLabel,
@@ -10,9 +11,11 @@ const repo = (
   id: number,
   name: string,
   overrides: Partial<{
-    repoType: 'git' | 'local_path'
+    repoType: 'git' | 'builtin_gitea' | 'local_path'
     gitUrl: string | null
     localPath: string | null
+    giteaRepoName: string | null
+    giteaSyncError: string | null
     pinnedAt: number | null
   }> = {},
 ) => ({
@@ -21,6 +24,8 @@ const repo = (
   repoType: overrides.repoType ?? ('git' as const),
   gitUrl: 'gitUrl' in overrides ? (overrides.gitUrl ?? null) : 'git@github.com:beecodeai/x.git',
   localPath: overrides.localPath ?? null,
+  giteaRepoName: overrides.giteaRepoName ?? null,
+  giteaSyncError: overrides.giteaSyncError ?? null,
   pinnedAt: overrides.pinnedAt ?? null,
 })
 
@@ -45,6 +50,51 @@ describe('repoSourceLabel', () => {
       repoSourceLabel(repo(2, 'b', { repoType: 'local_path', localPath: '~/dev/example' })),
     ).toBe('~/dev/example')
     expect(repoSourceLabel(repo(4, 'd', { gitUrl: null }))).toBe('未配置 Git 地址')
+  })
+
+  it('builtin_gitea 按 gitUrl 显示，不落到本地路径', () => {
+    expect(
+      repoSourceLabel(
+        repo(5, 'e', {
+          repoType: 'builtin_gitea',
+          gitUrl: 'https://gitea.test/beecodeai/e-5.git',
+        }),
+      ),
+    ).toBe('gitea.test/beecodeai/e-5')
+  })
+
+  it('builtin_gitea 未建出仓库时显示创建中 / 创建失败', () => {
+    expect(repoSourceLabel(repo(6, 'f', { repoType: 'builtin_gitea', gitUrl: null }))).toBe(
+      '创建中',
+    )
+    expect(
+      repoSourceLabel(
+        repo(7, 'g', { repoType: 'builtin_gitea', gitUrl: null, giteaSyncError: '连接失败' }),
+      ),
+    ).toBe('创建失败')
+  })
+
+  it('builtin_gitea 建过但仓库不可用时显示「Gitea 仓库不可用」', () => {
+    expect(
+      repoSourceLabel(
+        repo(8, 'h', {
+          repoType: 'builtin_gitea',
+          gitUrl: null,
+          giteaRepoName: 'h-8',
+          giteaSyncError: 'Gitea 仓库已被删除',
+        }),
+      ),
+    ).toBe('Gitea 仓库不可用')
+  })
+
+  it('isRepoSelectable 只排除 gitUrl 为空的内置库', () => {
+    expect(isRepoSelectable({ repoType: 'builtin_gitea', gitUrl: null })).toBe(false)
+    expect(
+      isRepoSelectable({ repoType: 'builtin_gitea', gitUrl: 'https://gitea.test/o/r.git' }),
+    ).toBe(true)
+    expect(isRepoSelectable({ repoType: 'git', gitUrl: null })).toBe(true)
+    expect(isRepoSelectable({ repoType: 'local_path', gitUrl: null })).toBe(true)
+    expect(isRepoSelectable({ repoType: 'empty', gitUrl: null })).toBe(true)
   })
 })
 

@@ -20,6 +20,19 @@ describe('validateTaskAgentComputerConstraint', () => {
     ).toBeNull()
   })
 
+  it('allows a builtin_gitea Task to use Agents from multiple Computers', () => {
+    expect(
+      validateTaskAgentComputerConstraint({
+        repo: { repoType: 'builtin_gitea', computerId: null },
+        agents,
+        activeAgentIds: ['agent-a'],
+        pausedAgentIds: ['agent-b'],
+        executorAgentId: 'agent-a',
+        reviewerAgentId: 'agent-b',
+      }),
+    ).toBeNull()
+  })
+
   it('rejects any active, paused, or role Agent outside a localPath Repo Computer', () => {
     const base = {
       repo: { repoType: 'local_path' as const, computerId: 'computer-a' },
