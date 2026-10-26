@@ -55,6 +55,8 @@ export class FakeGitea {
   readonly nameRedirects = new Map<string, string>()
   /** 让指定方法/路径返回指定状态（不再走默认逻辑）。 */
   readonly overrides: Array<{ method: string; path: string; status: number; body?: unknown }> = []
+  /** 测试交错：让 PUT 团队成员延迟 N ms。 */
+  memberAddDelayMs = 0
   private nextTeamId = 100
   private nextRepoId = 1000
 
@@ -189,14 +191,28 @@ export class FakeGitea {
       }
       if (parts[5] === 'members' && parts.length === 6 && method === 'GET') {
         const logins = [...(this.teamMembers.get(teamId) ?? [])]
+        const page = Math.max(1, Number(url.searchParams.get('page') ?? '1'))
+        const limit = Math.max(1, Number(url.searchParams.get('limit') ?? '30'))
+        const start = (page - 1) * limit
         return json(
           200,
-          logins.map((login) => ({ login })),
+          logins.slice(start, start + limit).map((login) => {
+            const loginName = [...this.users.entries()].find(([, name]) => name === login)?.[0]
+            return loginName === undefined
+              ? { login, login_name: '', source_id: 0 }
+              : { login, login_name: loginName, source_id: 1 }
+          }),
         )
       }
       if (parts[5] === 'members' && parts.length === 7 && method === 'PUT') {
         if (this.memberAddStatus !== null) return json(this.memberAddStatus, {})
+        if (this.memberAddDelayMs > 0)
+          await new Promise((resolve) => setTimeout(resolve, this.memberAddDelayMs))
         this.teamMembers.get(teamId)?.add(decodeURIComponent(parts[6] ?? ''))
+        return json(204, {})
+      }
+      if (parts[5] === 'members' && parts.length === 7 && method === 'DELETE') {
+        this.teamMembers.get(teamId)?.delete(decodeURIComponent(parts[6] ?? ''))
         return json(204, {})
       }
     }

@@ -47,6 +47,8 @@ export const SUPERADMIN = new Set<string>([
   'server/backup/status',
 ])
 
+// 新增的 gitea/syncSelf、team/giteaAccess、team/syncGiteaAccess 走默认 human；
+// 业务 handler 仍会显式拒绝 Agent 凭证，单元测试锁定 audience。
 // 本表只表达「凭证面」：这条 RPC 接受 Human Bearer 还是 Agent(Computer) 凭证。
 // 业务授权（负责人/成员/超管等）由各 handler 承担，不在此表表达。
 // 注意 SUPERADMIN 是唯一例外：它同时编码了「人类凭证 + 超管授权」，不是纯凭证档。

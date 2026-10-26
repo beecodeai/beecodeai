@@ -297,8 +297,8 @@ export async function updateTeam(
   })
   if (response.status === 409 || response.status === 422) {
     if (options.name !== undefined)
-      throw nameConflict(options.name, 'team', 'PATCH 团队返回 HTTP ' + String(response.status))
-    throw provisionFailed('PATCH 团队 units 返回 HTTP ' + String(response.status))
+      throw nameConflict(options.name, 'team', `PATCH 团队返回 HTTP ${String(response.status)}`)
+    throw provisionFailed(`PATCH 团队 units 返回 HTTP ${String(response.status)}`)
   }
   if (response.status === 404) throw provisionFailed(`PATCH ${path} 返回 404`)
   if (!response.ok) throw unreachable(`PATCH ${path} 返回 HTTP ${String(response.status)}`)
@@ -521,21 +521,77 @@ export async function isReusableLeftoverRepo(
   return noCollaborators && noHooks && noKeys
 }
 
+export type GiteaTeamMember = {
+  login: string
+  /** OIDC sub；本地账号可能为空串或非数字。 */
+  loginName: string | null
+  /** 0 = Gitea 本地账号；非 0 = 来自登录源（OIDC）。 */
+  sourceId: number
+}
+
+/** 任务口径 30/页；Gitea 默认 30、最大 50（modules/setting/api.go DefaultPagingNum）。 */
+const TEAM_MEMBER_PAGE_LIMIT = 30
+/** 防御性上限：6000 人（200 页 * 30）；超过说明数据异常，不无限翻页。 */
+const TEAM_MEMBER_MAX_PAGES = 200
+
+function toTeamMember(value: unknown): GiteaTeamMember | null {
+  if (!isRecord(value) || typeof value.login !== 'string' || value.login === '') return null
+  return {
+    login: value.login,
+    loginName:
+      typeof value.login_name === 'string' && value.login_name !== '' ? value.login_name : null,
+    sourceId: typeof value.source_id === 'number' ? value.source_id : 0,
+  }
+}
+
+/** 翻页拉完整团队成员列表；login_name 是 OIDC sub，用来做稳定身份 diff。 */
+export async function listTeamMembers(
+  ctx: GiteaCallContext,
+  teamId: number,
+): Promise<GiteaTeamMember[]> {
+  const all: GiteaTeamMember[] = []
+  for (let page = 1; page <= TEAM_MEMBER_MAX_PAGES; page += 1) {
+    const response = await request(
+      ctx,
+      `/api/v1/teams/${teamId}/members?page=${page}&limit=${TEAM_MEMBER_PAGE_LIMIT}`,
+    )
+    if (response.status === 404) throw provisionFailed(`GET /teams/${teamId}/members 返回 404`)
+    if (!response.ok) throw unreachable(`GET /teams/${teamId}/members 返回 HTTP ${response.status}`)
+    const body = await jsonOf(response)
+    if (!Array.isArray(body)) throw provisionFailed('团队成员响应格式不符合预期')
+    for (const entry of body) {
+      const member = toTeamMember(entry)
+      if (member) all.push(member)
+    }
+    // 读到空页才停：即使部署把单页上限压到 30，也不会因为返回 30 < 50 提前结束。
+    if (body.length === 0) return all
+  }
+  throw provisionFailed('团队成员超过 6000 人，无法完整同步')
+}
+
+/** 兼容 B3 的调用方：只关心 login 集合。 */
 export async function listTeamMemberLogins(
   ctx: GiteaCallContext,
   teamId: number,
 ): Promise<Set<string>> {
-  const response = await request(ctx, `/api/v1/teams/${teamId}/members`)
-  if (response.status === 404) throw provisionFailed(`GET /teams/${teamId}/members 返回 404`)
-  if (!response.ok) throw unreachable(`GET /teams/${teamId}/members 返回 HTTP ${response.status}`)
-  const body = await jsonOf(response)
-  if (!Array.isArray(body)) throw provisionFailed('团队成员响应格式不符合预期')
-  const logins = new Set<string>()
-  for (const entry of body) {
-    if (!isRecord(entry) || typeof entry.login !== 'string') continue
-    logins.add(entry.login.toLowerCase())
-  }
-  return logins
+  const members = await listTeamMembers(ctx, teamId)
+  return new Set(members.map((member) => member.login.toLowerCase()))
+}
+
+/** 撤销团队成员；404 = 已不是成员，按已达成处理。 */
+export async function removeTeamMember(
+  ctx: GiteaCallContext,
+  teamId: number,
+  username: string,
+): Promise<void> {
+  const response = await request(
+    ctx,
+    `/api/v1/teams/${teamId}/members/${encodeURIComponent(username)}`,
+    { method: 'DELETE' },
+  )
+  if (response.status === 200 || response.status === 204 || response.status === 404) return
+  if (response.status === 422) return
+  throw provisionFailed(`移除团队成员返回 HTTP ${response.status}`)
 }
 
 export async function addTeamMember(

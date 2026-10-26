@@ -2,6 +2,7 @@ import type {
   GiteaEnsureOrgResult,
   GiteaOrgStatus,
   GiteaSsoTicket,
+  GiteaSyncSelfResult,
   GiteaTestConnectionResponse,
 } from '../../schemas/gitea-api'
 import type {
@@ -44,5 +45,10 @@ export class GiteaModule {
   /** 取一次性 SSO 交接 URL；App 不接触 GITEA_URL / 登录源名。 */
   ssoTicket(): Promise<GiteaSsoTicket> {
     return this.#http.post('oidc/ssoTicket')
+  }
+
+  /** App 关闭 Gitea WebView 后的兜底：把自己加入已映射团队。 */
+  syncSelf(): Promise<GiteaSyncSelfResult> {
+    return this.#http.post('gitea/syncSelf')
   }
 }

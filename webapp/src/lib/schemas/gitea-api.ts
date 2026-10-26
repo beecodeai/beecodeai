@@ -8,6 +8,14 @@ export interface GiteaSsoTicket {
   url: string
 }
 
+/** gitea/syncSelf：App 关闭 Gitea WebView 后的兜底同步结果。 */
+export interface GiteaSyncSelfResult {
+  teams: number
+  joined: number
+  pending: boolean
+  error: { code: string; message: string } | null
+}
+
 /** 配置任务阶段；仅 status=configuring 时有值。 */
 export type GiteaStep = 'queued' | 'netrc' | 'git-identity' | 'tea-install' | 'tea-login'
 

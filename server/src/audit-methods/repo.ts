@@ -32,6 +32,11 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'repo/get', reason: '纯读：不改变状态' },
   { method: 'repo/list', reason: '纯读：不改变状态' },
   { method: 'repo/setPinned', reason: '个人偏好：不记' },
+  { method: 'team/giteaAccess', reason: '纯读：实时读取 Gitea 访问状态，不改变状态' },
+  {
+    method: 'team/syncGiteaAccess',
+    reason: '幂等投影：访问权由 DB 与已审计的成员 / 负责人变更决定，同步本身不产生新的授权决策',
+  },
 ]
 
 export const repo: AuditDomain = { audited, excluded, manual }
