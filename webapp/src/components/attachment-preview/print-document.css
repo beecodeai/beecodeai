@@ -52,3 +52,30 @@ img {
   max-width: 100%;
   height: auto;
 }
+
+/* diff 行是 div（不是 pre），且 buildBoundedContent 的测量 iframe 是屏幕媒体：
+   这些规则必须放在顶层，测量和打印才会用同一套折行布局；print-document.css
+   只注入导出 iframe/打印 HTML，不影响 App 屏幕。
+   用 .markdown-body / .diff-view 提高特异性，避免 !important。 */
+.markdown-body .diff-scroll {
+  overflow: visible;
+}
+
+.diff-view,
+.diff-view .diff-inner,
+.diff-view .diff-row {
+  width: auto;
+  min-width: 0;
+}
+
+.diff-view .diff-code,
+.diff-view .diff-hunk,
+.diff-view .diff-meta,
+.diff-view .diff-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-view .diff-row {
+  break-inside: avoid;
+}

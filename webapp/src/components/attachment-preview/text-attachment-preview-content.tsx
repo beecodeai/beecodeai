@@ -10,16 +10,18 @@ import {
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { DiffView } from '@/components/diff-view'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { clampJsonForRender, formatJsonForPreview, MAX_JSON_RENDER_LENGTH } from '@/lib/json-format'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
-import { guessPreviewLang, highlightCode } from '@/lib/shiki'
+import { guessPreviewLang, highlightCode, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { useTaskStore } from '@/services/task-store'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
 import { openLink } from '@/utils/open-link'
+import { parseUnifiedDiff } from '@/utils/unified-diff'
 import { fileActionSheetActions, useActionSheetStore } from './action-sheet-store'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
@@ -60,10 +62,21 @@ function formatSize(bytes: number): string {
 function HighlightedCode({ code, lang }: { code: string; lang: string }) {
   const [html, setHtml] = useState('')
   const mountedRef = useRef(true)
+  const isDiff = lang === 'diff'
+  const diffLines = useMemo(
+    () => (isDiff && code.length <= SHIKI_MAX_INPUT_LENGTH ? parseUnifiedDiff(code) : null),
+    [isDiff, code],
+  )
 
   useEffect(() => {
     mountedRef.current = true
-    // 超长内容不做高亮：highlightCode 返回 null，由下面的纯文本分支渲染。
+    // diff 走 DiffView；超长内容不做高亮，由下面的纯文本分支渲染。
+    if (isDiff) {
+      setHtml('')
+      return () => {
+        mountedRef.current = false
+      }
+    }
     highlightCode(code, lang)
       .then((result) => {
         if (mountedRef.current) setHtml(result ?? '')
@@ -74,7 +87,15 @@ function HighlightedCode({ code, lang }: { code: string; lang: string }) {
     return () => {
       mountedRef.current = false
     }
-  }, [code, lang])
+  }, [code, lang, isDiff])
+
+  if (diffLines) {
+    return (
+      <div className="diff-scroll flex-1 min-h-0 overflow-auto bg-background">
+        <DiffView lines={diffLines} />
+      </div>
+    )
+  }
 
   if (!html) {
     return (
