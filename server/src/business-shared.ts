@@ -94,6 +94,8 @@ export function repoRow(row: Record<string, unknown>) {
     computerId: row.computerId === null ? null : Number(row.computerId),
     gitUrl: row.gitUrl === null ? null : String(row.gitUrl),
     branch: row.branch === null ? 'main' : String(row.branch),
+    giteaRepoName: row.giteaRepoName == null ? null : String(row.giteaRepoName),
+    giteaSyncError: row.giteaSyncError == null ? null : String(row.giteaSyncError),
     localPath: row.localPath === null ? null : String(row.localPath),
     description: row.description === null ? null : String(row.description),
     subdirectory: row.subdirectory === null ? null : String(row.subdirectory),

@@ -1,3 +1,5 @@
+import { isGitLike, type RepoType } from './schemas/repos-api'
+
 /**
  * 代码库行来源文案、搜索匹配与置顶排序（列表 / 选择器共用）。
  *
@@ -7,7 +9,7 @@
 
 export interface RepoSourceRepo {
   name?: string
-  repoType: 'git' | 'local_path' | 'empty'
+  repoType: RepoType
   gitUrl: string | null
   localPath: string | null
 }
@@ -28,7 +30,7 @@ const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
 /** 取用于展示/搜索的代码库来源：完整 Git 地址 / 实际本地路径。 */
 export function repoSourceLabel(repo: RepoSourceRepo): string {
   if (repo.repoType === 'empty') return '无代码来源'
-  if (repo.repoType === 'git') return normalizeGitUrl(repo.gitUrl) || '未配置 Git 地址'
+  if (isGitLike(repo.repoType)) return normalizeGitUrl(repo.gitUrl) || '未配置 Git 地址'
   const path = repo.localPath?.trim()
   return path ? path : '本地路径'
 }

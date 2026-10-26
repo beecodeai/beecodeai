@@ -216,6 +216,50 @@ describe('SessionServerClient', () => {
     ).resolves.toEqual(validContext)
   })
 
+  it('accepts a builtin_gitea repo with a Git URL as a git placement', async () => {
+    const builtinContext = {
+      ...validContext,
+      repo: {
+        ...validContext.repo,
+        repoType: 'builtin_gitea',
+        gitUrl: 'https://gitea.test/beecodeai/repo-323794.git',
+      },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(builtinContext)),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    })
+
+    await expect(
+      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
+    ).resolves.toEqual(builtinContext)
+  })
+
+  it('rejects a builtin_gitea repo that has no Git URL yet', async () => {
+    const creatingContext = {
+      ...validContext,
+      repo: { ...validContext.repo, repoType: 'builtin_gitea', gitUrl: null },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(creatingContext)),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    })
+
+    await expect(
+      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
+    ).rejects.toThrow('Invalid execution context')
+  })
+
   it('rejects a null-repo Task context', async () => {
     const noRepoContext = {
       ...validContext,

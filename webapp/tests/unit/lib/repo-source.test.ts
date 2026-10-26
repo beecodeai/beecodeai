@@ -10,7 +10,7 @@ const repo = (
   id: number,
   name: string,
   overrides: Partial<{
-    repoType: 'git' | 'local_path'
+    repoType: 'git' | 'builtin_gitea' | 'local_path'
     gitUrl: string | null
     localPath: string | null
     pinnedAt: number | null
@@ -45,6 +45,20 @@ describe('repoSourceLabel', () => {
       repoSourceLabel(repo(2, 'b', { repoType: 'local_path', localPath: '~/dev/example' })),
     ).toBe('~/dev/example')
     expect(repoSourceLabel(repo(4, 'd', { gitUrl: null }))).toBe('未配置 Git 地址')
+  })
+
+  it('builtin_gitea 按 gitUrl 显示，不落到本地路径', () => {
+    expect(
+      repoSourceLabel(
+        repo(5, 'e', {
+          repoType: 'builtin_gitea',
+          gitUrl: 'https://gitea.test/beecodeai/e-5.git',
+        }),
+      ),
+    ).toBe('gitea.test/beecodeai/e-5')
+    expect(repoSourceLabel(repo(6, 'f', { repoType: 'builtin_gitea', gitUrl: null }))).toBe(
+      '未配置 Git 地址',
+    )
   })
 })
 

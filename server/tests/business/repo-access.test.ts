@@ -359,3 +359,42 @@ describe('repo DTO shape', () => {
     }
   })
 })
+
+describe('repo gitea fields', () => {
+  it('returns giteaRepoName / giteaSyncError and keeps builtin rows readable', async () => {
+    await db.orm.insert(repos).values({
+      id: 300,
+      teamId: 1,
+      name: 'Builtin row',
+      repoType: 'builtin_gitea',
+      gitUrl: 'https://gitea.test/beecodeai/builtin-row-300.git',
+      branch: 'main',
+      giteaRepoId: 300,
+      giteaRepoName: 'builtin-row-300',
+      giteaSyncError: '改名失败',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    clearRepoVisibilityCache()
+
+    const detail = await rpc('repo/get', { id: 300 }, A.token)
+    expect(detail.response.status).toBe(200)
+    expect(detail.body).toMatchObject({
+      repoType: 'builtin_gitea',
+      giteaRepoName: 'builtin-row-300',
+      giteaSyncError: '改名失败',
+    })
+
+    const list = await rpc('repo/list', {}, A.token)
+    expect(
+      (list.body.items as Array<Record<string, unknown>>).find((item) => item.id === 300),
+    ).toMatchObject({
+      repoType: 'builtin_gitea',
+      giteaRepoName: 'builtin-row-300',
+      giteaSyncError: '改名失败',
+    })
+
+    const git = await rpc('repo/get', { id: 1 }, A.token)
+    expect(git.body).toMatchObject({ giteaRepoName: null, giteaSyncError: null })
+  })
+})

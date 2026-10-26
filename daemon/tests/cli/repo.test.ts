@@ -61,6 +61,31 @@ describe('repo CLI', () => {
     expect(result.stdout).toContain('git | local_path | empty')
   })
 
+  it('passes builtin_gitea through the repo type whitelist', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['repo', 'create', '--team-id', '3', '--name', 'scratch', '--repo-type', 'builtin_gitea'],
+      { ...repoResponse, repoType: 'builtin_gitea' },
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({
+      teamId: 3,
+      name: 'scratch',
+      repoType: 'builtin_gitea',
+      branch: 'main',
+    })
+  })
+
+  it('names builtin_gitea in the invalid repo type error', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['repo', 'create', '--team-id', '3', '--name', 'scratch', '--repo-type', 'bogus'],
+      repoResponse,
+    )
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('builtin_gitea')
+    expect(requests).toEqual([])
+  })
+
   it('rejects empty repo use before calling the daemon', async () => {
     const { result, requests } = await runWithJsonResponse(['repo', 'use', '--id', '29'], {
       ...repoResponse,

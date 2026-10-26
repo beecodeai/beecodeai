@@ -102,6 +102,14 @@ describe('RepoForm 清空与空白归一', () => {
     })
   })
 
+  it('创建页仍只有 3 个类型按钮，不暴露内置 Git', () => {
+    renderForm('/repos/create', '/repos/create')
+    expect(screen.getByRole('button', { name: 'Git 仓库' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '本地路径' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '临时目录' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '内置 Git' })).not.toBeInTheDocument()
+  })
+
   it('编辑清空描述与默认分支：提交 null，按钮收敛，回填为空与 main', async () => {
     getMock.mockResolvedValue(gitRepo())
     updateMock.mockResolvedValue(gitRepo({ branch: 'main', description: null }))

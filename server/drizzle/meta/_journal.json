@@ -64,6 +64,13 @@
       "when": 1792903231686,
       "tag": "0008_tasks_repo_required",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1792946467509,
+      "tag": "0009_builtin_gitea_types",
+      "breakpoints": true
     }
   ]
 }

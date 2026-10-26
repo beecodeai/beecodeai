@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { isGitLike } from '../utils/repo-type'
 import { resolveLoginShellExecutable } from './login-shell'
 
 const execFileAsync = promisify(execFile)
@@ -18,7 +19,7 @@ export function buildWorkerInitialization(
   repo: { repoType: string; allowInitScript: boolean; initSh: string | null } | null,
   cloneRoot: string,
 ): WorkerInitialization | undefined {
-  if (repo === null || repo.repoType !== 'git' || !repo.allowInitScript) return undefined
+  if (repo === null || !isGitLike(repo.repoType) || !repo.allowInitScript) return undefined
   return {
     cloneRoot,
     allowInitScript: true,

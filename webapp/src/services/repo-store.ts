@@ -23,6 +23,8 @@ export interface RepoConfig {
   computerId: number | null
   gitUrl: string | null
   branch: string
+  giteaRepoName?: string | null
+  giteaSyncError?: string | null
   description: string | null
   subdirectory: string | null
   localPath: string | null
@@ -110,6 +112,8 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
     computerId: r.computerId,
     gitUrl: r.gitUrl,
     branch: r.branch,
+    giteaRepoName: r.giteaRepoName ?? null,
+    giteaSyncError: r.giteaSyncError ?? null,
     description: r.description,
     subdirectory: r.subdirectory,
     localPath: r.localPath,

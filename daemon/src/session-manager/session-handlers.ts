@@ -15,6 +15,7 @@ import {
   SessionUnreadResponseSchema,
   StopSessionResponseSchema,
 } from '../schemas/wire-outbound/sessions'
+import { REPO_TYPES } from '../utils/repo-type'
 import type { SessionManager } from './session-manager'
 
 const id = z.number().int().positive().safe()
@@ -37,7 +38,7 @@ const repoUseSchema = z.object({
   sessionId: id,
   repoId: id,
   name: z.string(),
-  repoType: z.enum(['git', 'local_path', 'empty']),
+  repoType: z.enum(REPO_TYPES),
   gitUrl: z.string().nullable(),
   branch: z.string().nullable(),
   localPath: z.string().nullable(),

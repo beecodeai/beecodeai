@@ -45,6 +45,7 @@ import {
   shouldContinueFromFacts,
 } from '../session/restart-continuation'
 import { extractMentionedRepoIds } from '../utils/markdown-mentions'
+import { isGitLike } from '../utils/repo-type'
 import { requestContextReset } from './context-reset-request'
 import { type CatchUpOutcome, EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
@@ -139,7 +140,7 @@ export async function prepareExecutionWorkdir(
   const preparedRoot = await prepareManagedRoot(context.agent.id, context.task.id)
   if (preparedRoot !== expectedRoot) throw new Error('Managed workdir root mismatch')
   const repo = context.repo
-  if (repo.repoType !== 'git') return { path: preparedRoot }
+  if (!isGitLike(repo.repoType)) return { path: preparedRoot }
   if (!repo.gitUrl || !repo.branch)
     return {
       path: preparedRoot,
@@ -229,7 +230,7 @@ function formatReferencedRepoNode(repo: ReferencedRepo): string {
     if (!repo.localPath) return formatReferencedRepoError(repo.id, '代码库配置无效')
     return formatRepoNode(repo, repo.localPath)
   }
-  if (repo.repoType !== 'git' || !repo.gitUrl || !repo.branch)
+  if (!isGitLike(repo.repoType) || !repo.gitUrl || !repo.branch)
     return formatReferencedRepoError(repo.id, '代码库配置无效')
   return formatReferencedRepoContext({
     repo: {
@@ -261,7 +262,7 @@ export async function materializeRepoUse(
       throw new RpcError('PermissionDenied', '该代码库绑定在其他电脑上，不能在本机取用')
     return { repoId: params.repoId, name: params.name, path: params.localPath }
   }
-  if (params.repoType !== 'git' || !params.gitUrl || !params.branch)
+  if (!isGitLike(params.repoType) || !params.gitUrl || !params.branch)
     throw new RpcError('InvalidParams', '代码库配置无效')
   const target = taskReferencedRepoDir(taskId, params.repoId)
   mkdirSync(taskReferencedReposDir(taskId), { recursive: true })
