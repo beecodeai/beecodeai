@@ -148,19 +148,51 @@ afterEach(async () => {
 })
 
 describe('gitea/orgStatus', () => {
-  it('reports not-configured without calling Gitea when the org is not set', async () => {
-    setConfigEnv({ org: undefined })
+  it('uses the default org when BEECODEAI_SERVER_GITEA_ORG is not set', async () => {
+    const gitea = await startFakeGitea(giteaResponder('exists'))
+    setConfigEnv({ url: gitea.url, org: undefined })
+
+    const { response, body } = await rpc('gitea/orgStatus')
+
+    expect(response.status).toBe(200)
+    expect(body).toMatchObject({
+      orgName: 'beecodeai',
+      state: 'ready',
+      reason: null,
+      code: null,
+    })
+    expect(gitea.requests.map((request) => request.path)).toEqual([
+      '/api/v1/user',
+      '/api/v1/orgs/beecodeai',
+    ])
+  })
+
+  it('uses BEECODEAI_SERVER_GITEA_ORG when it is set', async () => {
+    const gitea = await startFakeGitea(giteaResponder('exists'))
+    setConfigEnv({ url: gitea.url, org: 'acceptance-org' })
+
+    const { body } = await rpc('gitea/orgStatus')
+
+    expect(body).toMatchObject({ orgName: 'acceptance-org', state: 'ready' })
+    expect(gitea.requests.map((request) => request.path)).toEqual([
+      '/api/v1/user',
+      '/api/v1/orgs/acceptance-org',
+    ])
+  })
+
+  it('reports not-configured without calling Gitea when the Gitea URL is missing', async () => {
+    setConfigEnv({ url: undefined })
     const gitea = await startFakeGitea(giteaResponder())
 
     const { response, body } = await rpc('gitea/orgStatus')
 
     expect(response.status).toBe(200)
     expect(body).toMatchObject({
-      orgName: null,
+      orgName: 'beecodeai',
       state: 'not-configured',
       reason: 'missing-config',
       code: 'gitea_not_configured',
-      missing: ['归属组织'],
+      missing: ['Gitea 地址'],
     })
     expect(gitea.requests).toEqual([])
   })

@@ -123,16 +123,18 @@ export async function readGiteaDeviceConnectionConfig(
   }
 }
 
-/** 归属组织：部署级只读配置，只从环境变量读，不进 server-config 表单。 */
+/**
+ * 归属组织：部署级只读配置，只从环境变量读，不进 server-config 表单。
+ * 未设置时用默认组织，零配置部署也能直接建内置代码库。
+ */
 export const GITEA_ORG_KEY = 'BEECODEAI_SERVER_GITEA_ORG'
-const ORG_LABEL = '归属组织'
+export const DEFAULT_GITEA_ORG = 'beecodeai'
 
 export type GiteaOrgConfigRead = {
-  /** 空串 = 未配置。 */
   orgName: string
   giteaUrl: string
   serviceToken: string
-  /** 面向用户的缺项 label，顺序：归属组织 / Gitea 地址 / 服务令牌。 */
+  /** 面向用户的缺项 label，顺序：Gitea 地址 / 服务令牌。 */
   missing: string[]
 }
 
@@ -141,17 +143,17 @@ export type GiteaOrgConfigRead = {
  *
  * 地址与令牌仍走注册表（数据库 > 环境变量 > 默认），与连接测试同一真源；
  * 组织名故意绕过注册表：它不允许在界面改，改了会让已有代码库的 Gitea 路径全部对不上。
+ * 未配置环境变量时取默认值，不要求部署手工填写。
  */
 export function readGiteaOrgConfigFromRows(
   rows: ServerConfigRows,
   env: NodeJS.ProcessEnv,
 ): GiteaOrgConfigRead {
   const read = (key: string) => resolveServerConfigValue(key, rows, env).value.trim()
-  const orgName = (env[GITEA_ORG_KEY] ?? '').trim()
+  const orgName = (env[GITEA_ORG_KEY] ?? '').trim() || DEFAULT_GITEA_ORG
   const giteaUrl = read(GITEA_URL_KEY)
   const serviceToken = read(GITEA_SERVICE_TOKEN_KEY)
   const missing: string[] = []
-  if (orgName === '') missing.push(ORG_LABEL)
   if (giteaUrl === '') missing.push(LABEL_BY_KEY.get(GITEA_URL_KEY) ?? GITEA_URL_KEY)
   if (serviceToken === '')
     missing.push(LABEL_BY_KEY.get(GITEA_SERVICE_TOKEN_KEY) ?? GITEA_SERVICE_TOKEN_KEY)
