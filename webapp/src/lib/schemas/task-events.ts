@@ -109,7 +109,6 @@ export interface TaskConfig {
   id: number
   repoId: number | null
   teamId: number
-  teamName?: string
   repoName?: string
   /** 任务详情返回的团队成员快照（owner ∪ members），用于负责人候选人。 */
   teamMemberIds?: number[]
