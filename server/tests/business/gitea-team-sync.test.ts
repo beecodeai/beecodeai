@@ -275,7 +275,10 @@ describe('团队 Gitea 访问同步', () => {
     fake.addUser(String(outsiderId), 'outsider-gitea')
     await rpc('team/addMember', { teamId, userId: outsiderId })
     await awaitTeamSyncs()
+    // DB 仍是成员，但 Gitea 团队里先移除，确保 syncSelf 这次是真正新增。
+    fake.teamMembers.get(await currentGiteaTeamId())?.delete('outsider-gitea')
     fake.memberAddDelayMs = 300
+    fake.requests.length = 0
 
     const selfPromise = rpc('gitea/syncSelf', {}, humanHeaders(outsiderToken))
     await waitFor(() =>
@@ -283,7 +286,10 @@ describe('团队 Gitea 访问同步', () => {
         (request) => request.method === 'PUT' && request.path.includes('/members/outsider-gitea'),
       ),
     )
-    // syncSelf 已经读到成员、正在 PUT；此时移除提交，移除同步排在其后。
+    // 新 PUT 还在 delay 中，尚未真正加入；此时移除提交，移除同步排在其后。
+    expect(fake.teamMembers.get(await currentGiteaTeamId()) ?? new Set()).not.toContain(
+      'outsider-gitea',
+    )
     await rpc('team/removeMember', { teamId, userId: outsiderId })
     await selfPromise
     await awaitTeamSyncs()

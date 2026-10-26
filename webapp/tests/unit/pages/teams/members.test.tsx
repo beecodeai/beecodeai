@@ -191,9 +191,12 @@ describe('TeamMembers 治理入口', () => {
 
     const button = await screen.findByRole('button', { name: '设为维护者 成员甲' })
     fireEvent.click(button)
-    await waitFor(() =>
-      expect(addMemberMock).toHaveBeenCalledWith({ teamId: 1, userId: 3, role: 'maintainer' }),
-    )
+    await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThanOrEqual(2))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // Gitea 读仍 pending；第二次操作不能被 pending 吞掉。
+    fireEvent.click(button)
+    await waitFor(() => expect(addMemberMock).toHaveBeenCalledTimes(2))
   })
 
   it('Gitea 未开通、未配置、不可达三种状态', async () => {
