@@ -562,6 +562,23 @@ describe('task-scoped credentials', () => {
     expect(usage.body.code).toBe('ObjectNotFound')
   })
 
+  it('rejects authorizing an already deleted credential', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const created = await rpc('credential/create', { name: 'gone', scope: 'personal' }, tokenA)
+    const credentialId = Number(created.body.id)
+    await rpc('credential/delete', { id: credentialId }, tokenA)
+
+    const authorized = await rpc('task/authorizeCredential', { taskId, credentialId }, tokenA)
+    expect(authorized.response.status).toBe(404)
+    expect(authorized.body.code).toBe('ObjectNotFound')
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskId],
+    )
+    expect(taskRow?.credentialIds).not.toContain(credentialId)
+  })
+
   it('deletes a credential and removes it from task declarations', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)

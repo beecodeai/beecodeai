@@ -238,31 +238,42 @@ describe('team delete ignores tasks in soft-deleted repos', () => {
     expect((await rpc('task/get', { id: 20 }, A.token)).response.status).toBe(404)
   })
 
-  it('删除团队时级联软删团队凭证并摘除任务授权', async () => {
-    const created = await rpc(
-      'credential/create',
-      { scope: 'team', teamId: 100, name: 'team-cred' },
-      A.token,
-    )
-    expect(created.response.status).toBe(200)
-    const credentialId = Number(created.body.id)
-    const authorized = await rpc('task/authorizeCredential', { taskId: 22, credentialId }, A.token)
-    expect(authorized.response.status).toBe(200)
+  it('删除团队时级联软删多个团队凭证并摘除任务授权', async () => {
+    const credentialIds: number[] = []
+    for (const name of ['team-cred-a', 'team-cred-b']) {
+      const created = await rpc('credential/create', { scope: 'team', teamId: 100, name }, A.token)
+      expect(created.response.status).toBe(200)
+      const credentialId = Number(created.body.id)
+      credentialIds.push(credentialId)
+      const authorized = await rpc(
+        'task/authorizeCredential',
+        { taskId: 22, credentialId },
+        A.token,
+      )
+      expect(authorized.response.status).toBe(200)
+    }
 
     const deleted = await rpc('team/delete', { id: 100 }, A.token)
     expect(deleted.response.status).toBe(200)
 
-    const credentialRow = await target.one<{ deletedAt: number | null; envText: string }>(
-      'SELECT "deletedAt","envText" FROM "credentials" WHERE "id"=$1',
-      [credentialId],
-    )
-    expect(Number(credentialRow?.deletedAt)).toBeGreaterThan(0)
-    expect(credentialRow?.envText).toBe('')
+    const credentialRows = await target.query<{
+      id: number
+      deletedAt: number | null
+      envText: string
+    }>('SELECT "id","deletedAt","envText" FROM "credentials" WHERE "id" = ANY($1::int[])', [
+      credentialIds,
+    ])
+    expect(credentialRows).toHaveLength(2)
+    for (const row of credentialRows) {
+      expect(Number(row.deletedAt)).toBeGreaterThan(0)
+      expect(row.envText).toBe('')
+    }
     const taskRow = await target.one<{ credentialIds: number[] }>(
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=22',
     )
-    expect(taskRow?.credentialIds).not.toContain(credentialId)
-    expect((await rpc('credential/get', { id: credentialId }, A.token)).response.status).toBe(404)
+    expect(taskRow?.credentialIds).toEqual([])
+    for (const credentialId of credentialIds)
+      expect((await rpc('credential/get', { id: credentialId }, A.token)).response.status).toBe(404)
     expect((await rpc('task/getCredentials', { id: 22 }, A.token)).body.items).toEqual([])
   })
 

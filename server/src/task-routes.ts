@@ -834,6 +834,11 @@ const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
   await orm.transaction(async (tx) => {
     const task = await assertTaskAccess(tx, actor, input.taskId)
     if (task.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭，不能授权凭证')
+    // 行锁只为本任务 credentialIds 的读改写；拿到锁后再确认凭证仍存活，
+    // 与 credential/delete 的“先落 deletedAt、再原子摘任务引用”配合，避免把已删凭证写回数组。
+    const [locked] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId)).for('update')
+    if (!locked) objectNotFound('task', input.taskId)
+    if (locked.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭，不能授权凭证')
     const [credential] = await tx
       .select({ id: credentials.id, taskId: credentials.taskId })
       .from(credentials)
@@ -847,8 +852,6 @@ const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
       ids: [input.credentialId],
       actor,
     })
-    const [locked] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId)).for('update')
-    if (!locked) objectNotFound('task', input.taskId)
     if (locked.credentialIds.includes(input.credentialId)) return
     const next = mergeCredentialIds(locked.credentialIds, [input.credentialId])
     await tx

@@ -1,4 +1,4 @@
-import { and, arrayContains, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, arrayContains, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { agents, sessions, tasks, teams } from './db/schema.js'
 import type { EndReason } from './session-planner.js'
@@ -30,18 +30,26 @@ export async function softDeleteAgents(
   if (activeAgents.length === 0) return { agentIds: [], sessionIds: [], taskIds: [] }
 
   const deletedIds = new Set(activeAgents.map((agent) => agent.id))
-  // 团队编制同步摘除：已删智能体不再作为团队 Agent 展示/计数。
-  const teamRows = await tx
-    .select()
-    .from(teams)
-    .where(or(...[...deletedIds].map((id) => arrayContains(teams.agentIds, [id]))))
-    .orderBy(teams.id)
-    .for('update')
-  for (const team of teamRows) {
-    const next = team.agentIds.filter((id) => !deletedIds.has(id))
-    if (next.length === team.agentIds.length) continue
-    await tx.update(teams).set({ agentIds: next, updatedAt: at }).where(eq(teams.id, team.id))
-  }
+  // 团队编制同步摘除：一条 UPDATE 原子过滤数组，不做读改写，也不需要 teams 行锁。
+  const idList = sql.join(
+    [...deletedIds].map((id) => sql`${id}`),
+    sql`, `,
+  )
+  const contains = sql.join(
+    [...deletedIds].map((id) => sql`${teams.agentIds} @> ${JSON.stringify([id])}::jsonb`),
+    sql` OR `,
+  )
+  await tx
+    .update(teams)
+    .set({
+      agentIds: sql`COALESCE((
+        SELECT jsonb_agg(value ORDER BY ordinality)
+        FROM jsonb_array_elements(${teams.agentIds}) WITH ORDINALITY AS t(value, ordinality)
+        WHERE (value #>> '{}')::int NOT IN (${idList})
+      ), '[]'::jsonb)`,
+      updatedAt: at,
+    })
+    .where(sql`(${contains})`)
 
   const references = activeAgents.flatMap((agent) => [
     arrayContains(tasks.agentIds, [agent.id]),
