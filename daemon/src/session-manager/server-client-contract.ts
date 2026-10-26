@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
+import type { TaskEvent } from '../schemas/task-events'
 import { WORKFLOW_ACTIONS, WORKFLOW_STAGE_VALUES } from '../services/task-workflow'
 import { REPO_TYPES } from '../utils/repo-type'
 
@@ -239,7 +240,26 @@ const appliedAgentChangeSchema = z.discriminatedUnion('action', [
     toAgentId: nullableId,
   }),
 ])
-const taskEventSchema = z
+type TaskEventCommon = z.infer<typeof taskEventBaseSchema>
+function validateTaskEventAuthor(value: TaskEventCommon, ctx: z.RefinementCtx): void {
+  if (value.authorType === 'agent') {
+    if (value.authorId === null || value.authorTaskId === null)
+      ctx.addIssue({ code: 'custom', message: 'agent author requires authorId and authorTaskId' })
+    return
+  }
+  if (value.authorType === 'user') {
+    if (value.authorTaskId !== null)
+      ctx.addIssue({ code: 'custom', message: 'user author cannot identify an Agent Task' })
+    return
+  }
+  if (value.authorId !== null || value.authorTaskId !== null)
+    ctx.addIssue({
+      code: 'custom',
+      message: 'system author cannot identify an Agent',
+    })
+}
+
+const knownTaskEventSchema = z
   .union([
     taskEventBaseSchema.extend({ type: z.literal('task_created') }),
     taskEventBaseSchema.extend({
@@ -294,26 +314,30 @@ const taskEventSchema = z
       reactionToEventId: id,
       // accept 是压在被审评论上的轻信号。
       workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
+      oldStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
+      newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
     }),
     taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
   ])
-  .superRefine((value, ctx) => {
-    if (value.authorType === 'agent') {
-      if (value.authorId === null || value.authorTaskId === null)
-        ctx.addIssue({ code: 'custom', message: 'agent author requires authorId and authorTaskId' })
-      return
-    }
-    if (value.authorType === 'user') {
-      if (value.authorTaskId !== null)
-        ctx.addIssue({ code: 'custom', message: 'user author cannot identify an Agent Task' })
-      return
-    }
-    if (value.authorId !== null || value.authorTaskId !== null)
-      ctx.addIssue({
-        code: 'custom',
-        message: 'system author cannot identify an Agent',
-      })
-  })
+  .superRefine(validateTaskEventAuthor)
+
+/**
+ * 宽进严出：已知类型优先走上面的严格 schema；任何 known schema 解析不了的事件
+ * （未来新增的类型、字段值，或多/少字段）都落到这里兜底——只要求 base 字段与 author 一致，
+ * 其余字段 passthrough、content 原样保留。Server 先升级时旧 daemon 不会整页 catch-up 失败；
+ * formatter 用 <unknown-event> 明示「这条没按已知类型解析」，不冒充已知类型。
+ * content 只接受 unknown：未知类型的正文形态不可预知，不能因为它不是字符串就让整页失败；
+ * formatter 只在 content 是字符串时渲染。
+ */
+const fallbackTaskEventSchema = taskEventBaseSchema
+  .extend({ type: z.string().min(1), content: z.unknown().optional() })
+  .passthrough()
+  .superRefine(validateTaskEventAuthor)
+
+const taskEventSchema = z.union([
+  knownTaskEventSchema,
+  fallbackTaskEventSchema,
+]) as unknown as z.ZodType<TaskEvent>
 export const catchUpPageSchema = z.object({
   agentIds: z.array(id),
   agentIdentities: z.array(identitySchema).optional().default([]),

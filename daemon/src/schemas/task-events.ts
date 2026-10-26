@@ -60,5 +60,7 @@ export type TaskEvent =
       reactionToEventId: number
       /** accept 是压在被审评论上的轻信号。 */
       workflowAction?: WorkflowAction
+      oldStage?: AnyWorkflowStage
+      newStage?: AnyWorkflowStage
     })
   | (BaseEvent & { type: 'task_triggered' })
