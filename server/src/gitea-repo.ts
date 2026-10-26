@@ -531,8 +531,8 @@ export type GiteaTeamMember = {
 
 /** 任务口径 30/页；Gitea 默认 30、最大 50（modules/setting/api.go DefaultPagingNum）。 */
 const TEAM_MEMBER_PAGE_LIMIT = 30
-/** 防御性上限：6000 人（200 页 * 30）；超过说明数据异常，不无限翻页。 */
-const TEAM_MEMBER_MAX_PAGES = 200
+/** 防御性上限：6000 人（200 页 * 30）+ 1 页空页确认结束；超过说明数据异常。 */
+const TEAM_MEMBER_MAX_PAGES = 201
 
 function toTeamMember(value: unknown): GiteaTeamMember | null {
   if (!isRecord(value) || typeof value.login !== 'string' || value.login === '') return null
@@ -563,7 +563,7 @@ export async function listTeamMembers(
       const member = toTeamMember(entry)
       if (member) all.push(member)
     }
-    // 读到空页才停：即使部署把单页上限压到 30，也不会因为返回 30 < 50 提前结束。
+    // 读到空页才停；不靠「本页返回数 < 请求 limit」判断结束。
     if (body.length === 0) return all
   }
   throw provisionFailed('团队成员超过 6000 人，无法完整同步')
