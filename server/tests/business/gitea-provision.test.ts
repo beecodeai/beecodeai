@@ -637,6 +637,27 @@ describe('builtin_gitea regressions', () => {
         .requestsMatching('DELETE', '/teams/')
         .some((request) => request.path.includes(`/teams/${String(teamA?.id)}/repos/`)),
     ).toBe(true)
+
+    // 只改名也必须收敛上次失败留下的旧团队，不能只在换团队时 detach。
+    const teamD = fake.createTeam('team-d')
+    await target.database.orm.insert(teams).values({
+      ownerUserId: ownerId,
+      name: '团队D',
+      description: null,
+      giteaTeamId: teamD.id,
+      giteaTeamName: teamD.name,
+      createdAt: now,
+      updatedAt: now,
+    })
+    fake.attachTeam(giteaRepo, teamD.id)
+    const renamed = await rpc('repo/update', { id: repoId, name: '改名后的库' })
+    expect(renamed.body.giteaSyncError).toBeNull()
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(teamD.id)).toBe(false)
+    expect(
+      fake
+        .requestsMatching('DELETE', '/teams/')
+        .some((request) => request.path.includes(`/teams/${teamD.id}/repos/`)),
+    ).toBe(true)
   })
 
   it('records before and after in the provision success audit', async () => {
