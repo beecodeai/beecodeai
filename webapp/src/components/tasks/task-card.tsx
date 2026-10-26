@@ -25,7 +25,6 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
     task.repoId === null ? undefined : state.getRepo(task.repoId),
   )?.name
   const repoLabel = taskRepoLabel(task, repoName)
-  const teamName = task.teamName?.trim() || '未知团队'
   const getUser = useUserStore((state) => state.getUser)
   const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
@@ -86,9 +85,7 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
 
         <div className="task-card-metadata-row flex min-w-0 items-center gap-2 text-[12px] text-slate-400">
           <span className="flex min-w-0 flex-1 items-center font-medium tabular-nums">
-            <span className="truncate">
-              {teamName} · {repoLabel}
-            </span>
+            <span className="truncate">{repoLabel}</span>
             <span className="shrink-0">#{task.id}</span>
           </span>
           <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
