@@ -63,7 +63,7 @@ interface RepoActions {
     allowInitScript?: boolean
     initSh?: string | null
     workdirCacheJson?: string | null
-  }) => Promise<{ repo: RepoConfig; pendingUserIds: number[] }>
+  }) => Promise<RepoConfig>
   updateRepo: (
     id: number,
     updates: {
@@ -181,7 +181,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((s) => ({ repos: sortRepos([...s.repos, config]) }))
-    return { repo: config, pendingUserIds: res.giteaPendingUserIds ?? [] }
+    return config
   },
 
   updateRepo: async (id, updates) => {

@@ -324,7 +324,7 @@ export function RepoForm() {
                 }
               : base,
       )
-        .then(({ repo: created }) => {
+        .then((created) => {
           if (created.giteaSyncError) {
             toast.error('代码库已创建，但 Gitea 同步失败；详情里可重试')
           } else {
@@ -1241,7 +1241,7 @@ export function RepoForm() {
                         ) : undefined
                       }
                     >
-                      <p className="select-text break-all text-[14px] leading-6 text-foreground">
+                      <p className="select-text break-all font-mono text-[14px] leading-6 text-foreground">
                         {repo.gitUrl ??
                           (repo.giteaRepoName ? 'Gitea 仓库不可用' : '创建后自动生成')}
                       </p>

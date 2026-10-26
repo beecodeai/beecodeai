@@ -15,6 +15,8 @@ import { useUserStore } from '@/services/user-store'
 
 type GiteaIssue = { message: string; retry: 'sync' | 'reload' | null }
 
+const GITEA_GENERIC_ERROR = '暂时无法读取 Gitea 状态。'
+
 /** 团队页只展示「访问异常」：文案取服务端 message / syncError，客户端只决定重试动作。 */
 function giteaIssue(access: TeamGiteaAccess): GiteaIssue | null {
   if (access.state === 'no-builtin-repos') return null
@@ -22,12 +24,12 @@ function giteaIssue(access: TeamGiteaAccess): GiteaIssue | null {
     return access.syncError ? { message: access.syncError, retry: 'sync' } : null
   }
   if (access.state === 'not-configured') {
-    return { message: access.message ?? '内置 Git 还没有配置完成，请联系管理员。', retry: null }
+    return { message: access.message ?? GITEA_GENERIC_ERROR, retry: null }
   }
   if (access.state === 'not-enabled') {
-    return { message: access.message ?? 'Gitea 访问尚未开通。', retry: 'sync' }
+    return { message: access.message ?? GITEA_GENERIC_ERROR, retry: 'sync' }
   }
-  return { message: access.message ?? '暂时无法读取 Gitea 状态。', retry: 'reload' }
+  return { message: access.message ?? GITEA_GENERIC_ERROR, retry: 'reload' }
 }
 
 export function TeamMembers() {
@@ -182,6 +184,8 @@ export function TeamMembers() {
     subtitle: agent.modelName ?? undefined,
   }))
   const issue = giteaAccess ? giteaIssue(giteaAccess) : null
+  const giteaFailure = giteaError || issue?.message || null
+  const giteaRetry = giteaError ? 'reload' : (issue?.retry ?? null)
 
   return (
     <PageLayout>
@@ -327,14 +331,14 @@ export function TeamMembers() {
           </div>
         )}
 
-        {issue ? (
+        {giteaFailure ? (
           <>
             <div className="flex items-center justify-between px-4 pb-1 pt-5">
               <span className="text-xs font-medium text-muted-foreground">Gitea 访问</span>
             </div>
             <div className="border-y border-border">
-              <p className="px-4 py-3 text-[13px] leading-5 text-destructive">{issue.message}</p>
-              {issue.retry && team.canGovern ? (
+              <p className="px-4 py-3 text-[13px] leading-5 text-destructive">{giteaFailure}</p>
+              {giteaRetry && team.canGovern ? (
                 <div className="px-4 pb-4">
                   <Button
                     variant="outline"
@@ -342,7 +346,7 @@ export function TeamMembers() {
                     className="w-full"
                     disabled={giteaSyncing}
                     onClick={() =>
-                      issue.retry === 'sync' ? void syncGitea() : void loadGiteaAccess()
+                      giteaRetry === 'sync' ? void syncGitea() : void loadGiteaAccess()
                     }
                   >
                     {giteaSyncing ? '重试中…' : '重试'}
@@ -351,8 +355,6 @@ export function TeamMembers() {
               ) : null}
             </div>
           </>
-        ) : giteaAccess === null && giteaError ? (
-          <p className="px-4 py-3 text-sm text-destructive">{giteaError}</p>
         ) : null}
       </div>
 

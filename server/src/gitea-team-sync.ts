@@ -566,7 +566,7 @@ export async function syncTeam(
   }
 }
 
-/** 团队页「更新访问权限」：预算从 RPC 开始算，排队等待计入。 */
+/** 团队页失败时的「重试」与超管重试：预算从 RPC 开始算，排队等待计入。 */
 export function syncTeamAccessNow(
   orm: ServerOrm,
   box: SecretBox,
