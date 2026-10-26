@@ -566,7 +566,7 @@ export async function syncTeam(
   }
 }
 
-/** 团队页「更新访问权限」：预算从 RPC 开始算，排队等待计入。 */
+/** 团队页失败时的「重试」与超管重试：预算从 RPC 开始算，排队等待计入。 */
 export function syncTeamAccessNow(
   orm: ServerOrm,
   box: SecretBox,
@@ -787,7 +787,7 @@ export async function readTeamGiteaAccess(
         pendingLogins: [],
         unsyncedCount: 0,
         syncError,
-        message: '还没有开通 Gitea 访问，请更新访问权限。',
+        message: 'Gitea 访问尚未开通。',
       }
     }
     const ctx = makeContext(config, options.deadline, options.fetchImpl)
@@ -799,7 +799,7 @@ export async function readTeamGiteaAccess(
         pendingLogins: [],
         unsyncedCount: 0,
         syncError,
-        message: 'Gitea 团队不存在，请更新访问权限后重试。',
+        message: 'Gitea 团队不存在，重试会重新创建。',
       }
     }
     const desired = await loadDesiredMembers(orm, teamId)

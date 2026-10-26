@@ -249,7 +249,7 @@ test('Repo edit clears description and resets branch to main', async ({ page, re
   await expect(page.getByPlaceholder('代码库描述（可选）')).toHaveValue(gitDescription)
   await expect(page.getByPlaceholder('main')).toHaveValue('develop')
 
-  // 清空描述与默认分支 → 提交 null
+  // 清空描述与分支 → 提交 null
   await page.getByPlaceholder('代码库描述（可选）').fill('')
   await page.getByPlaceholder('main').fill('')
   const cleared = await expectMutation(page, 'repo/update', async () => {

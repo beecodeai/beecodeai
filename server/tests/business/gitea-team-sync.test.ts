@@ -241,7 +241,7 @@ describe('团队 Gitea 访问同步', () => {
     expect(access.body.pendingLogins).toEqual([{ userId: pendingId, name: expect.any(String) }])
   })
 
-  it('自动触发在未映射团队上 no-op；只有更新访问权限才懒创建', async () => {
+  it('自动触发在未映射团队上 no-op；只有重试同步才懒创建', async () => {
     await rpc('team/addMember', { teamId, userId: outsiderId })
     await awaitTeamSyncs()
     expect(fake.requestsMatching('POST', '/orgs/beecodeai/teams')).toHaveLength(0)
