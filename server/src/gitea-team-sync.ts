@@ -475,8 +475,10 @@ async function resolveUsernameWithRetries(
 ): Promise<string | null> {
   for (const delay of delays) {
     if (delay > 0) {
-      if (gitea.remainingMs(ctx.deadline) <= 0) throw syncTimeout()
-      await sleep(delay)
+      const remaining = gitea.remainingMs(ctx.deadline)
+      if (remaining <= 0) throw syncTimeout()
+      // 不要把 1s / 3s 的重试睡眠睡过 20s 预算。
+      await sleep(Math.min(delay, remaining))
     }
     if (gitea.remainingMs(ctx.deadline) <= 0) throw syncTimeout()
     const username = await gitea.resolveGiteaUsername(ctx, userId)
@@ -611,16 +613,6 @@ export async function readTeamGiteaAccess(
       message: null,
     }
   }
-  if (team.giteaTeamId === null) {
-    return {
-      state: 'not-enabled',
-      enabledCount: 0,
-      pendingLogins: [],
-      unsyncedCount: 0,
-      syncError,
-      message: '还没有开通 Gitea 访问，请更新访问权限。',
-    }
-  }
   if (gitea.remainingMs(options.deadline) <= 0) {
     return {
       state: 'unavailable',
@@ -633,7 +625,19 @@ export async function readTeamGiteaAccess(
   }
 
   try {
+    // 先校验配置：有内置库、未建 Gitea 团队、配置缺失时也要返回 not-configured，
+    // 不能落到 not-enabled 让负责人点一个永远失败的按钮。
     const config = await loadConfig(orm, box)
+    if (team.giteaTeamId === null) {
+      return {
+        state: 'not-enabled',
+        enabledCount: 0,
+        pendingLogins: [],
+        unsyncedCount: 0,
+        syncError,
+        message: '还没有开通 Gitea 访问，请更新访问权限。',
+      }
+    }
     const ctx = makeContext(config, options.deadline, options.fetchImpl)
     const currentTeam = await gitea.getTeam(ctx, Number(team.giteaTeamId))
     if (!currentTeam) {

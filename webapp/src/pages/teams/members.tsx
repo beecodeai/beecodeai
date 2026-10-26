@@ -28,6 +28,9 @@ export function TeamMembers() {
   const [giteaError, setGiteaError] = useState('')
   const [giteaSyncing, setGiteaSyncing] = useState(false)
   const giteaRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 多次读并发时只让最后一次响应写 state，避免慢请求覆盖新状态。
+  const teamRequestSeq = useRef(0)
+  const giteaRequestSeq = useRef(0)
   const users = useUserStore((state) => state.users)
   const agents = useAgentStore((state) => state.agents)
   const overviews = useAgentStore((state) => state.overviews)
@@ -37,24 +40,32 @@ export function TeamMembers() {
   async function load() {
     const client = getClient()
     if (!client) return
+    const seq = ++teamRequestSeq.current
     setLoading(true)
     try {
-      setTeam(await client.team.get({ id }))
+      const next = await client.team.get({ id })
+      if (seq !== teamRequestSeq.current) return
+      setTeam(next)
       setError('')
     } catch (cause) {
+      if (seq !== teamRequestSeq.current) return
       setError(errorText(cause))
     } finally {
-      setLoading(false)
+      if (seq === teamRequestSeq.current) setLoading(false)
     }
   }
 
   async function loadGiteaAccess() {
     const client = getClient()
     if (!client) return
+    const seq = ++giteaRequestSeq.current
     try {
-      setGiteaAccess(await client.team.giteaAccess({ teamId: id }))
+      const next = await client.team.giteaAccess({ teamId: id })
+      if (seq !== giteaRequestSeq.current) return
+      setGiteaAccess(next)
       setGiteaError('')
     } catch (cause) {
+      if (seq !== giteaRequestSeq.current) return
       setGiteaError(errorText(cause))
     }
   }
@@ -74,6 +85,8 @@ export function TeamMembers() {
     void fetchOverviews()
     return () => {
       if (giteaRefreshTimer.current) clearTimeout(giteaRefreshTimer.current)
+      teamRequestSeq.current += 1
+      giteaRequestSeq.current += 1
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
@@ -85,7 +98,8 @@ export function TeamMembers() {
     try {
       await action()
       await load()
-      await loadGiteaAccess()
+      // Gitea 段独立刷新：不 await，避免 5s 读取阻塞成员 / 智能体操作。
+      void loadGiteaAccess()
       refreshGiteaAccessSoon()
     } catch (cause) {
       setError(errorText(cause))

@@ -16,6 +16,7 @@ import { isCapacitor } from '@/utils/platform'
 
 export type OpenGiteaSsoResult = 'opened' | 'not-configured' | 'failed'
 
+// App 一次只开一个 Gitea WebView；重开时替换旧监听，避免叠加。
 let closeHandle: PluginListenerHandle | null = null
 
 /** 打开 App 内 WebView；关闭时回调一次。打开失败移除监听，不残留。 */

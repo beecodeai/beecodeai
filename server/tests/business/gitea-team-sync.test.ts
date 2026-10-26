@@ -96,6 +96,14 @@ async function rpc(
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 
+async function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
+  const start = Date.now()
+  while (!check()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitFor timeout')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
 async function userIdOf(token: string): Promise<number> {
   const { body } = await rpc('auth/me', {}, humanHeaders(token))
   return Number((body.user as { id: number }).id)
@@ -262,6 +270,28 @@ describe('团队 Gitea 访问同步', () => {
     expect(fake.teamMembers.get(giteaTeamId) ?? new Set()).not.toContain('outsider-gitea')
   })
 
+  it('syncSelf 读完成员后移除提交，最终仍没有该成员', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    fake.addUser(String(outsiderId), 'outsider-gitea')
+    await rpc('team/addMember', { teamId, userId: outsiderId })
+    await awaitTeamSyncs()
+    fake.memberAddDelayMs = 300
+
+    const selfPromise = rpc('gitea/syncSelf', {}, humanHeaders(outsiderToken))
+    await waitFor(() =>
+      fake.requests.some(
+        (request) => request.method === 'PUT' && request.path.includes('/members/outsider-gitea'),
+      ),
+    )
+    // syncSelf 已经读到成员、正在 PUT；此时移除提交，移除同步排在其后。
+    await rpc('team/removeMember', { teamId, userId: outsiderId })
+    await selfPromise
+    await awaitTeamSyncs()
+
+    const giteaTeamId = await currentGiteaTeamId()
+    expect(fake.teamMembers.get(giteaTeamId) ?? new Set()).not.toContain('outsider-gitea')
+  })
+
   it('已映射团队 404 时重建；skipped 不写 / 不清 giteaSyncError', async () => {
     await rpc('team/syncGiteaAccess', { teamId })
     const oldTeamId = await currentGiteaTeamId()
@@ -307,6 +337,14 @@ describe('团队 Gitea 访问同步', () => {
     const giteaTeamId = await currentGiteaTeamId()
     expect(fake.teamMembers.get(giteaTeamId)?.size ?? 0).toBeGreaterThan(30)
     expect(fake.teamMembers.get(giteaTeamId)).toContain(lastUsername)
+    expect(
+      fake.requests.some(
+        (request) =>
+          request.path.includes('/members') &&
+          request.query.get('page') === '2' &&
+          request.query.get('limit') === '30',
+      ),
+    ).toBe(true)
 
     await rpc('team/removeMember', { teamId, userId: lastUserId })
     await awaitTeamSyncs()
@@ -339,6 +377,79 @@ describe('团队 Gitea 访问同步', () => {
     await rpc('team/syncGiteaAccess', { teamId })
     expect(fake.repoTeams.get(repo.id) ?? new Set()).not.toContain(999)
     expect(fake.repoTeams.get(repo.id) ?? new Set()).toContain(1)
+  })
+
+  it('no-team / team-deleted skipped 不写 error 且不发 Gitea 请求', async () => {
+    await target.database.orm.update(teams).set({ giteaSyncError: '旧错误' }).where(eqTeam())
+    fake.requests.length = 0
+    const noTeam = await syncTeam(target.database.orm, deps.secretBox, teamId, {
+      deadline: Date.now() + 20_000,
+      createTeam: false,
+    })
+    expect(noTeam.skipped).toBe('no-team')
+    expect(fake.requests).toHaveLength(0)
+
+    await target.database.orm.update(teams).set({ deletedAt: Date.now() }).where(eqTeam())
+    const deleted = await syncTeam(target.database.orm, deps.secretBox, teamId, {
+      deadline: Date.now() + 20_000,
+      createTeam: false,
+    })
+    expect(deleted.skipped).toBe('team-deleted')
+    expect(fake.requests).toHaveLength(0)
+    const [row] = await target.database.orm
+      .select({ error: teams.giteaSyncError })
+      .from(teams)
+      .where(eqTeam())
+    expect(row?.error).toBe('旧错误')
+  })
+
+  it('自动触发遇到已映射团队 404 也会重建；POST 失败保留旧映射', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const oldId = await currentGiteaTeamId()
+    fake.teams.delete(oldId)
+    fake.teamMembers.delete(oldId)
+    await rpc('team/addMember', { teamId, userId: memberId })
+    await awaitTeamSyncs()
+    const rebuiltId = await currentGiteaTeamId()
+    expect(rebuiltId).not.toBe(oldId)
+
+    fake.teams.delete(rebuiltId)
+    fake.teamMembers.delete(rebuiltId)
+    fake.overrides.push({
+      method: 'POST',
+      path: '/api/v1/orgs/beecodeai/teams',
+      status: 500,
+    })
+    await rpc('team/addMember', { teamId, userId: memberId })
+    await awaitTeamSyncs()
+    const [row] = await target.database.orm
+      .select({ id: teams.giteaTeamId, error: teams.giteaSyncError })
+      .from(teams)
+      .where(eqTeam())
+    expect(Number(row?.id)).toBe(rebuiltId)
+    expect(row?.error).toBeTruthy()
+  })
+
+  it('deadline 已过期时 syncTeam 不发 Gitea 请求', async () => {
+    fake.requests.length = 0
+    const result = await syncTeam(target.database.orm, deps.secretBox, teamId, {
+      deadline: Date.now() - 1,
+      createTeam: false,
+    })
+    expect(result.error?.code).toBe('gitea_unreachable')
+    expect(fake.requests).toHaveLength(0)
+  })
+
+  it('有内置库但未建团队：配置正常 not-enabled，配置缺失 not-configured', async () => {
+    const normal = await rpc('team/giteaAccess', { teamId })
+    expect(normal.body.state).toBe('not-enabled')
+
+    delete process.env[KEYS.url]
+    delete process.env[KEYS.token]
+    delete process.env[KEYS.org]
+    const missing = await rpc('team/giteaAccess', { teamId })
+    expect(missing.body.state).toBe('not-configured')
+    expect(String(missing.body.message)).toContain('内置 Git')
   })
 
   it('giteaAccess 只按 desired ∩ 成员计数；5s deadline 返回 unavailable', async () => {

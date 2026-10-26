@@ -28,7 +28,9 @@ export function onUserinfoResponse(res: ServerResponse, onSub: (userId: number) 
   }) as typeof res.write
 
   res.end = ((chunk?: unknown, encoding?: unknown, callback?: unknown) => {
-    push(chunk, typeof encoding === 'string' ? (encoding as BufferEncoding) : undefined)
+    const chunkValue = typeof chunk === 'function' ? undefined : chunk
+    const chunkCallback = typeof chunk === 'function' ? (chunk as () => void) : undefined
+    push(chunkValue, typeof encoding === 'string' ? (encoding as BufferEncoding) : undefined)
     const body = Buffer.concat(chunks)
     const sub = res.statusCode === 200 ? parseSub(body) : null
     const encodingValue = typeof encoding === 'string' ? (encoding as BufferEncoding) : undefined
@@ -37,7 +39,7 @@ export function onUserinfoResponse(res: ServerResponse, onSub: (userId: number) 
         ? (encoding as () => void)
         : typeof callback === 'function'
           ? (callback as () => void)
-          : undefined
+          : chunkCallback
     const result =
       encodingValue !== undefined
         ? originalEnd(body, encodingValue, callbackValue)

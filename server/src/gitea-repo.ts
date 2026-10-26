@@ -529,10 +529,10 @@ export type GiteaTeamMember = {
   sourceId: number
 }
 
-/** Gitea 列表接口默认 30、最大 50（modules/setting/api.go DefaultPagingNum）。 */
-const TEAM_MEMBER_PAGE_LIMIT = 50
-/** 防御性上限：5000 人；超过说明数据异常，不无限翻页。 */
-const TEAM_MEMBER_MAX_PAGES = 100
+/** 任务口径 30/页；Gitea 默认 30、最大 50（modules/setting/api.go DefaultPagingNum）。 */
+const TEAM_MEMBER_PAGE_LIMIT = 30
+/** 防御性上限：6000 人（200 页 * 30）；超过说明数据异常，不无限翻页。 */
+const TEAM_MEMBER_MAX_PAGES = 200
 
 function toTeamMember(value: unknown): GiteaTeamMember | null {
   if (!isRecord(value) || typeof value.login !== 'string' || value.login === '') return null
@@ -563,9 +563,10 @@ export async function listTeamMembers(
       const member = toTeamMember(entry)
       if (member) all.push(member)
     }
-    if (body.length < TEAM_MEMBER_PAGE_LIMIT) return all
+    // 读到空页才停：即使部署把单页上限压到 30，也不会因为返回 30 < 50 提前结束。
+    if (body.length === 0) return all
   }
-  throw provisionFailed('团队成员超过 5000 人，无法完整同步')
+  throw provisionFailed('团队成员超过 6000 人，无法完整同步')
 }
 
 /** 兼容 B3 的调用方：只关心 login 集合。 */

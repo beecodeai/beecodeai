@@ -55,6 +55,8 @@ export class FakeGitea {
   readonly nameRedirects = new Map<string, string>()
   /** 让指定方法/路径返回指定状态（不再走默认逻辑）。 */
   readonly overrides: Array<{ method: string; path: string; status: number; body?: unknown }> = []
+  /** 测试交错：让 PUT 团队成员延迟 N ms。 */
+  memberAddDelayMs = 0
   private nextTeamId = 100
   private nextRepoId = 1000
 
@@ -204,6 +206,8 @@ export class FakeGitea {
       }
       if (parts[5] === 'members' && parts.length === 7 && method === 'PUT') {
         if (this.memberAddStatus !== null) return json(this.memberAddStatus, {})
+        if (this.memberAddDelayMs > 0)
+          await new Promise((resolve) => setTimeout(resolve, this.memberAddDelayMs))
         this.teamMembers.get(teamId)?.add(decodeURIComponent(parts[6] ?? ''))
         return json(204, {})
       }
