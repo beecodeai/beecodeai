@@ -41,10 +41,8 @@ export type TaskCredentialSource = 'auto' | 'team' | 'personal' | 'task'
 export type TaskCredentialUnavailableReason =
   | 'not_authorized'
   | 'task_closed'
-  | 'team_deleted'
   | 'owner_disabled'
   | 'task_mismatch'
-  | 'credential_deleted'
 
 /** 任务详情「任务凭证」的展示项（task/getCredentials）。 */
 export interface TaskCredentialSummary {

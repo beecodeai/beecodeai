@@ -23,6 +23,7 @@ import {
 } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
+import { taskRepoNotDeleted } from './task-visibility.js'
 import {
   agentModelOptionsResponse,
   agentSelfTestResponse,
@@ -402,11 +403,11 @@ const usage: RpcHandler = async (ctx, raw) => {
     sql(ctx)
       .select({ id: tasks.id, title: tasks.title })
       .from(tasks)
-      .where(inArray(tasks.id, taskIds)),
+      .where(and(inArray(tasks.id, taskIds), taskRepoNotDeleted(sql(ctx)))),
     sql(ctx)
       .select({ id: agents.id, name: agents.name })
       .from(agents)
-      .where(inArray(agents.id, agentIds)),
+      .where(and(inArray(agents.id, agentIds), isNull(agents.deletedAt))),
   ])
   const taskTitles = new Map(taskRows.map((row) => [row.id, row.title]))
   const agentNames = new Map(agentRows.map((row) => [row.id, row.name]))

@@ -1182,4 +1182,40 @@ describe('D1 owner access revoked', () => {
     expect(Number(rows[0]?.before.ownerUserId)).toBe(userB.id)
     expect(Number(rows[0]?.after.ownerUserId)).toBe(userA.id)
   })
+
+  it('preference writes on a task in a deleted repo return 404', async () => {
+    const repoId = await createRepoAs(userA.token, 'preference-deleted-repo')
+    const task = await createTaskAs(userA.token, repoId, 'preference task')
+    const taskId = Number(task.id)
+    expect((await rpcAs(userA.token, 'repo/delete', { id: repoId })).response.status).toBe(200)
+
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['task/setPinned', { id: taskId, pinned: true }],
+      ['task/setWatching', { id: taskId, watching: true }],
+      ['task/markReadThrough', { taskId, eventId: 1 }],
+    ]
+    for (const [method, params] of cases) {
+      const result = await rpcAs(userA.token, method, params)
+      expect(result.response.status, method).toBe(404)
+      expect(result.body.code, method).toBe('ObjectNotFound')
+    }
+  })
+
+  it('deleting an agent removes it from team rosters', async () => {
+    const created = await rpcAs(userA.token, 'team/create', { name: 'roster-team' })
+    expect(created.response.status).toBe(200)
+    const teamId = Number(created.body.id)
+    const added = await rpcAs(userA.token, 'team/addAgent', { teamId, agentId: 1 })
+    expect(added.response.status).toBe(200)
+
+    const deleted = await rpcAs(userA.token, 'agent/delete', { id: 1 })
+    expect(deleted.response.status).toBe(200)
+    const detail = await rpcAs(userA.token, 'team/get', { id: teamId })
+    expect(detail.body.agents).toEqual([])
+    const row = await target.one<{ agentIds: number[] }>(
+      'SELECT "agentIds" FROM "teams" WHERE "id"=$1',
+      [teamId],
+    )
+    expect(row?.agentIds).not.toContain(1)
+  })
 })

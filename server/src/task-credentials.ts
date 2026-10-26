@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, arrayContains, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { numberArray } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
 import { credentialFiles, credentials, tasks } from './db/schema.js'
@@ -60,23 +60,73 @@ export async function resolveAuthorizableCredentialIds(
   return result
 }
 
-/** 纯清正文 + 软删给定行；调用方保证 id 已按需过滤（本任务 / 未删）。 */
-async function clearCredentialSecrets(
+/**
+ * 软删凭证的唯一实现：清空秘密、释放名称、置 deletedAt，并从所有任务摘除授权。
+ *
+ * 锁序固定为「任务（按 id 升序）→ 凭证」：任务关闭/凭证删除/团队删除都走这里，
+ * 与任务行先锁的既有事务顺序一致，避免并发死锁。
+ * 已删行不参与改名（任务临时凭证本来就不改名）；返回实际软删的 id。
+ */
+export async function softDeleteCredentials(
   tx: CredentialTx,
   ids: number[],
   at: number,
+  scopeTaskId?: number,
 ): Promise<number[]> {
   const unique = [...new Set(ids.map((id) => Number(id)))]
   if (unique.length === 0) return []
-  await tx
-    .update(credentials)
-    .set({ envText: '', deletedAt: at, updatedAt: at })
-    .where(inArray(credentials.id, unique))
+
+  const referenced = or(...unique.map((id) => arrayContains(tasks.credentialIds, [id])))
+  const taskRows = await tx
+    .select({ id: tasks.id, credentialIds: tasks.credentialIds })
+    .from(tasks)
+    .where(scopeTaskId === undefined ? referenced : and(eq(tasks.id, scopeTaskId), referenced))
+    .orderBy(tasks.id)
+    .for('update')
+
+  const rows = await tx
+    .select({ id: credentials.id, taskId: credentials.taskId })
+    .from(credentials)
+    .where(and(inArray(credentials.id, unique), isNull(credentials.deletedAt)))
+    .for('update')
+  // 无论凭证行是否已被并发删除，都先把这些 id 从任务声明里摘掉（幂等清理）。
+  const target = new Set(unique)
+  for (const task of taskRows) {
+    const current = numberArray(task.credentialIds)
+    const next = current.filter((id) => !target.has(id))
+    if (next.length === current.length) continue
+    await tx.update(tasks).set({ credentialIds: next, updatedAt: at }).where(eq(tasks.id, task.id))
+  }
+
+  const liveIds = rows.map((row) => Number(row.id))
+  if (liveIds.length === 0) return []
+
   await tx
     .update(credentialFiles)
     .set({ content: '', sizeBytes: 0, updatedAt: at })
-    .where(inArray(credentialFiles.credentialId, unique))
-  return unique
+    .where(inArray(credentialFiles.credentialId, liveIds))
+
+  const taskScopedIds = rows
+    .filter((row) => row.taskId !== null && row.taskId !== undefined)
+    .map((row) => Number(row.id))
+  const taskScoped = new Set(taskScopedIds)
+  const namedIds = liveIds.filter((id) => !taskScoped.has(id))
+  if (taskScopedIds.length > 0)
+    await tx
+      .update(credentials)
+      .set({ envText: '', deletedAt: at, updatedAt: at })
+      .where(and(inArray(credentials.id, taskScopedIds), isNull(credentials.deletedAt)))
+  if (namedIds.length > 0)
+    await tx
+      .update(credentials)
+      .set({
+        name: sql`${credentials.name} || ' #' || ${credentials.id}::text`,
+        envText: '',
+        deletedAt: at,
+        updatedAt: at,
+      })
+      .where(and(inArray(credentials.id, namedIds), isNull(credentials.deletedAt)))
+  return liveIds
 }
 
 /**
@@ -92,20 +142,10 @@ export async function deleteTaskCredentials(
     .select({ id: credentials.id })
     .from(credentials)
     .where(and(eq(credentials.taskId, taskId), isNull(credentials.deletedAt)))
-  const ids = rows.map((row) => Number(row.id))
-  if (ids.length === 0) return
-  const cleared = await clearCredentialSecrets(tx, ids, at)
-  const [task] = await tx
-    .select({ credentialIds: tasks.credentialIds })
-    .from(tasks)
-    .where(eq(tasks.id, taskId))
-    .limit(1)
-  if (!task) return
-  await tx
-    .update(tasks)
-    .set({
-      credentialIds: numberArray(task.credentialIds).filter((id) => !cleared.includes(Number(id))),
-      updatedAt: at,
-    })
-    .where(eq(tasks.id, taskId))
+  await softDeleteCredentials(
+    tx,
+    rows.map((row) => Number(row.id)),
+    at,
+    taskId,
+  )
 }

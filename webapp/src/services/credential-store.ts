@@ -40,7 +40,7 @@ interface CredentialActions {
 
   createCredential: (params: CreateCredentialParams) => Promise<CredentialSummary>
   updateCredential: (params: UpdateCredentialParams) => Promise<CredentialSummary>
-  deleteCredential: (id: number, options?: { purgeDeleted?: boolean }) => Promise<void>
+  deleteCredential: (id: number) => Promise<void>
   createTemporaryCredential: (params: {
     taskId: number
     name: string
@@ -190,12 +190,11 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       return updated
     },
 
-    deleteCredential: async (id, options) => {
+    deleteCredential: async (id) => {
       const client = syncClient()
       if (!client) throw new Error('未连接服务器')
-      await client.credential.delete({ id, purgeDeleted: options?.purgeDeleted })
-      // 普通删除只是软删（超管列表仍显示「已删除」），彻底删除会硬删；
-      // 不本地猜结果，失效在途读后重拉列表，避免数字/行状态与服务器不一致。
+      await client.credential.delete({ id })
+      // 软删后服务器会从任务摘除授权；不本地猜结果，失效在途读后重拉列表。
       invalidateGlobalReads()
       await get()
         .fetchCredentials({ force: true })

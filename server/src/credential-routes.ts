@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   type AuditFields,
@@ -44,7 +44,7 @@ import {
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
-import { mergeCredentialIds } from './task-credentials.js'
+import { mergeCredentialIds, softDeleteCredentials } from './task-credentials.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 
 const MAX_FILES = 32
@@ -365,15 +365,30 @@ async function actorUserId(ctx: HandlerCtx, orm: ServerOrm): Promise<number | nu
   return null
 }
 
-async function activeCredential(orm: ServerOrm, id: number): Promise<CredentialRow> {
-  const credential = await getRow(orm, 'credentials', id)
-  if (!credential || credential.deletedAt !== null) objectNotFound('credential', id)
-  return credential
-}
-
 function scopeOf(credential: CredentialRow): 'personal' | 'team' | 'task' {
   if (credential.taskId !== null && credential.taskId !== undefined) return 'task'
   return credential.teamId === null || credential.teamId === undefined ? 'personal' : 'team'
+}
+
+/**
+ * 已删判据（含父对象）：凭证自身已删，或团队凭证的团队已删/不存在。
+ * 团队删除后凭证即视为已删，读/写入口统一 404，超管也没有旁路。
+ */
+async function effectiveDeleted(orm: ServerOrm, credential: CredentialRow): Promise<boolean> {
+  if (credential.deletedAt !== null && credential.deletedAt !== undefined) return true
+  if (scopeOf(credential) !== 'team') return false
+  const [team] = await orm
+    .select({ deletedAt: teams.deletedAt })
+    .from(teams)
+    .where(eq(teams.id, Number(credential.teamId)))
+    .limit(1)
+  return team === undefined || team.deletedAt !== null
+}
+
+async function activeCredential(orm: ServerOrm, id: number): Promise<CredentialRow> {
+  const credential = await getRow(orm, 'credentials', id)
+  if (!credential || (await effectiveDeleted(orm, credential))) objectNotFound('credential', id)
+  return credential
 }
 
 /** task 凭证只读：save/update 在任何权限/超管判定之前显式拒绝（含超管）。 */
@@ -526,7 +541,6 @@ function credentialSummary(
   const ownerTaskId = row.taskId === null || row.taskId === undefined ? null : Number(row.taskId)
   const ownerUser = ownerUserId === null ? undefined : maps.usersById.get(ownerUserId)
   const team = teamId === null ? undefined : maps.teamsById.get(teamId)
-  const deleted = row.deletedAt !== null && row.deletedAt !== undefined
   const frozen =
     ownerTaskId !== null
       ? false
@@ -571,7 +585,6 @@ function credentialSummary(
     canReveal,
     canDelete: ownerTaskId !== null ? true : canManage,
     frozen,
-    deleted,
     files,
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
@@ -654,11 +667,11 @@ async function detailResponse(
   return summary
 }
 
-/** credential/get / credential/reveal 共用的读取权限与冻结判定。 */
+/** credential/get / credential/reveal 共用的读取权限判定。 */
 async function assertCanReadCredential(orm: ServerOrm, actor: RepoReadActor, row: CredentialRow) {
   const id = Number(row.id)
-  if (row.deletedAt !== null && row.deletedAt !== undefined && !actor.isSuperAdmin)
-    objectNotFound('credential', id)
+  // 软删=删除：已删凭证/已删团队的凭证对所有人（含超管）都按不存在处理。
+  if (await effectiveDeleted(orm, row)) objectNotFound('credential', id)
   if (actor.isSuperAdmin) return
   const scope = scopeOf(row)
   if (scope === 'task') {
@@ -672,7 +685,6 @@ async function assertCanReadCredential(orm: ServerOrm, actor: RepoReadActor, row
   }
   if (!(await canReadTeam(orm, actor, Number(row.teamId))))
     throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
-  if (await frozenState(orm, row)) throw new RpcError('PermissionDenied', '该凭证已冻结')
 }
 
 const credentialGet: RpcHandler = async (ctx, raw) => {
@@ -736,33 +748,38 @@ const credentialList: RpcHandler = async (ctx, raw) => {
   void p
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
-  const rows = actor.isSuperAdmin
-    ? await orm.select().from(credentials).orderBy(asc(credentials.name), asc(credentials.id))
-    : await (async () => {
-        const teamIds = [...(await visibleTeamIds(orm, actor))]
-        const taskRows = teamIds.length
-          ? await orm.select({ id: tasks.id }).from(tasks).where(inArray(tasks.teamId, teamIds))
-          : []
-        const taskIds = taskRows.map((row) => Number(row.id))
-        const conditions = [isNull(credentials.deletedAt)]
-        const scope = or(
-          eq(credentials.ownerUserId, actor.userId),
-          teamIds.length ? inArray(credentials.teamId, teamIds) : undefined,
-          taskIds.length
-            ? and(
-                isNotNull(credentials.taskId),
-                eq(credentials.createdByUserId, actor.userId),
-                inArray(credentials.taskId, taskIds),
-              )
-            : undefined,
-        )
-        if (scope) conditions.push(scope)
-        return orm
-          .select()
-          .from(credentials)
-          .where(and(...conditions))
-          .orderBy(asc(credentials.name), asc(credentials.id))
-      })()
+  // 软删=删除：列表只读未删凭证；超管也只多"看所有人的个人凭证"，不再有含已删行的分支。
+  const teamIds = [...(await visibleTeamIds(orm, actor))]
+  // 任务凭证用相关子查询判任务是否仍在未删库里，避免把全量任务 id 拉进内存。
+  const taskVisible = teamIds.length
+    ? exists(
+        orm
+          .select({ id: tasks.id })
+          .from(tasks)
+          .where(
+            and(
+              eq(tasks.id, credentials.taskId),
+              inArray(tasks.teamId, teamIds),
+              taskRepoNotDeleted(orm),
+              actor.isSuperAdmin ? undefined : eq(credentials.createdByUserId, actor.userId),
+            ),
+          ),
+      )
+    : undefined
+  const conditions = [isNull(credentials.deletedAt)]
+  const scope = or(
+    actor.isSuperAdmin
+      ? isNotNull(credentials.ownerUserId)
+      : eq(credentials.ownerUserId, actor.userId),
+    teamIds.length ? inArray(credentials.teamId, teamIds) : undefined,
+    taskVisible,
+  )
+  if (scope) conditions.push(scope)
+  const rows = await orm
+    .select()
+    .from(credentials)
+    .where(and(...conditions))
+    .orderBy(asc(credentials.name), asc(credentials.id))
   const items = await summariesFor(orm, actor, rows, ctx.deps.secretBox)
   return { items }
 }
@@ -1007,96 +1024,63 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
   await assertHumanOrPrivileged(ctx)
-  const p = parse(z.object({ id: IdSchema, purgeDeleted: z.boolean().optional() }), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const auditActor = await requireAuditActor(ctx)
-  const current = await getRow(orm, 'credentials', p.id)
-  if (!current) objectNotFound('credential', p.id)
-
-  if (p.purgeDeleted === true) {
-    if (!actor.isSuperAdmin) throw new RpcError('PermissionDenied', '只有超级管理员可以彻底删除')
-    if (current.deletedAt === null || current.deletedAt === undefined)
-      throw new RpcError('InvalidParams', '只能彻底删除已删除的凭证')
-    const removed = await orm.transaction(async (tx) => {
-      const allTasks = await tx
-        .select({ id: tasks.id, credentialIds: tasks.credentialIds })
-        .from(tasks)
-      // 操作结果数：真实更新了多少任务行，包含软删库下的任务，不能按任务可见性过滤。
-      const rows = allTasks.filter((task) => numberArray(task.credentialIds).includes(p.id))
-      const time = stamp()
-      for (const task of rows) {
-        await tx
-          .update(tasks)
-          .set({
-            credentialIds: numberArray(task.credentialIds).filter((id) => Number(id) !== p.id),
-            updatedAt: time,
-          })
-          .where(eq(tasks.id, task.id))
-      }
-      await tx.delete(credentialFiles).where(eq(credentialFiles.credentialId, p.id))
-      await tx.delete(credentials).where(eq(credentials.id, p.id))
-      await recordAudit(tx, {
-        action: 'credential/delete',
-        targetType: 'credential',
-        targetId: p.id,
-        targetName: String(current.name),
-        actor: auditActor,
-        after: { purgeDeleted: true, removedFromTasks: rows.length },
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
-      return rows.length
-    })
-    return { deleted: true, removedFromTasks: removed }
-  }
-
+  const current = await activeCredential(orm, p.id)
   const scope = scopeOf(current)
-  if (scope === 'task') {
-    const task = await assertTaskAccess(orm, actor, Number(current.taskId))
-    const time = stamp()
-    await orm.transaction(async (tx) => {
-      const [locked] = await tx.select().from(tasks).where(eq(tasks.id, task.id)).for('update')
-      if (!locked) objectNotFound('task', task.id)
-      await tx
-        .update(tasks)
-        .set({
-          credentialIds: locked.credentialIds.filter((id) => Number(id) !== p.id),
-          updatedAt: time,
-        })
-        .where(eq(tasks.id, task.id))
-      await tx
-        .update(credentials)
-        .set({ envText: '', deletedAt: time, updatedAt: time })
-        .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
-      await tx
-        .update(credentialFiles)
-        .set({ content: '', sizeBytes: 0, updatedAt: time })
-        .where(eq(credentialFiles.credentialId, p.id))
-      await recordAudit(tx, {
-        action: 'credential/delete',
-        targetType: 'credential',
-        targetId: p.id,
-        targetName: String(current.name),
-        actor: auditActor,
-        before: { name: String(current.name), taskId: Number(current.taskId) },
-        sourceIp: ctx.sourceIp ?? null,
-        requestId: ctx.requestId,
-      })
+  const ownerTaskId = scope === 'task' ? Number(current.taskId) : null
+  if (ownerTaskId !== null) {
+    await assertTaskAccess(orm, actor, ownerTaskId)
+  } else {
+    await assertCanManage(orm, actor, current)
+    await assertNotFrozen(orm, actor, current)
+  }
+  const time = stamp()
+  const deleted = await orm.transaction(async (tx) => {
+    const ids = await softDeleteCredentials(tx, [p.id], time, ownerTaskId ?? undefined)
+    if (ids.length === 0) return false
+    await recordAudit(tx, {
+      action: 'credential/delete',
+      targetType: 'credential',
+      targetId: p.id,
+      targetName: String(current.name),
+      actor: auditActor,
+      before:
+        ownerTaskId !== null
+          ? { name: String(current.name), taskId: ownerTaskId }
+          : {
+              name: String(current.name),
+              ownerUserId:
+                current.ownerUserId === null || current.ownerUserId === undefined
+                  ? null
+                  : Number(current.ownerUserId),
+              teamId:
+                current.teamId === null || current.teamId === undefined
+                  ? null
+                  : Number(current.teamId),
+            },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
     })
+    return true
+  })
+  if (!deleted) objectNotFound('credential', p.id)
+  if (ownerTaskId !== null) {
     const computers = [
       ...new Set(
         (
           await orm
             .select({ computerId: sessions.computerId })
             .from(sessions)
-            .where(eq(sessions.taskId, Number(current.taskId)))
+            .where(eq(sessions.taskId, ownerTaskId))
         ).map((row) => Number(row.computerId)),
       ),
     ]
     for (const computerId of computers) {
       void ctx.deps.daemonClient
-        .credentialCleanup(computerId, Number(current.taskId), p.id, ctx.requestId)
+        .credentialCleanup(computerId, ownerTaskId, p.id, ctx.requestId)
         .catch((error) => {
           console.error('[credential/delete] daemon cleanup failed', {
             computerId,
@@ -1105,40 +1089,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
           })
         })
     }
-    return { deleted: true }
   }
-  await assertCanManage(orm, actor, current)
-  await assertNotFrozen(orm, actor, current)
-  const time = stamp()
-  const deletedName = `${String(current.name)} #${String(current.id)}`
-  const deleted = await orm.transaction(async (tx) => {
-    const [row] = await tx
-      .update(credentials)
-      .set({ name: deletedName, envText: '', deletedAt: time, updatedAt: time })
-      .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
-      .returning({ id: credentials.id })
-    if (!row) return false
-    await tx
-      .update(credentialFiles)
-      .set({ content: '', sizeBytes: 0, updatedAt: time })
-      .where(eq(credentialFiles.credentialId, p.id))
-    await recordAudit(tx, {
-      action: 'credential/delete',
-      targetType: 'credential',
-      targetId: p.id,
-      targetName: String(current.name),
-      actor: auditActor,
-      before: {
-        name: String(current.name),
-        ownerUserId: current.ownerUserId === null ? null : Number(current.ownerUserId),
-        teamId: current.teamId === null ? null : Number(current.teamId),
-      },
-      sourceIp: ctx.sourceIp ?? null,
-      requestId: ctx.requestId,
-    })
-    return true
-  })
-  if (!deleted) objectNotFound('credential', p.id)
   return { deleted: true }
 }
 
@@ -1263,13 +1214,13 @@ const credentialUsage: RpcHandler = async (ctx, raw) => {
       ? orm
           .select({ id: tasks.id, title: tasks.title })
           .from(tasks)
-          .where(inArray(tasks.id, taskIds))
+          .where(and(inArray(tasks.id, taskIds), taskRepoNotDeleted(orm)))
       : Promise.resolve([]),
     agentIds.length
       ? orm
           .select({ id: agents.id, name: agents.name, computerId: agents.computerId })
           .from(agents)
-          .where(inArray(agents.id, agentIds))
+          .where(and(inArray(agents.id, agentIds), isNull(agents.deletedAt)))
       : Promise.resolve([]),
   ])
   const taskTitleById = new Map(taskRows.map((row) => [Number(row.id), String(row.title)]))
@@ -1281,7 +1232,7 @@ const credentialUsage: RpcHandler = async (ctx, raw) => {
     ? await orm
         .select({ id: computers.id, name: computers.name })
         .from(computers)
-        .where(inArray(computers.id, computerIds))
+        .where(and(inArray(computers.id, computerIds), isNull(computers.deletedAt)))
     : []
   const computerNameById = new Map(computerRows.map((row) => [Number(row.id), String(row.name)]))
   return {
@@ -1307,7 +1258,12 @@ const credentialUsage: RpcHandler = async (ctx, raw) => {
         taskTitle:
           row.actorTaskId === null ? null : (taskTitleById.get(Number(row.actorTaskId)) ?? null),
         agentId,
-        agentName: agent === undefined ? null : String(agent.name),
+        agentName:
+          agent === undefined
+            ? row.actorName === null
+              ? null
+              : String(row.actorName)
+            : String(agent.name),
         computerId: Number.isInteger(computerId) ? computerId : null,
         computerName:
           Number.isInteger(computerId) && computerId !== null

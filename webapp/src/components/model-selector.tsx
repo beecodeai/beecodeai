@@ -128,7 +128,7 @@ export function ModelSelectField({
       : provider && value.modelId && provider.models.some((model) => model.id === value.modelId)
         ? `${provider.name} · ${value.modelId}`
         : value.providerId
-          ? `自配模型配置不可用 · 配置 #${value.providerId} · ${value.modelId ?? '未指定模型 ID'}`
+          ? `自配模型配置不可用（请重新选择） · ${value.modelId ?? '未指定模型 ID'}`
           : ''
 
   useEffect(() => {

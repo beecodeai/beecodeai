@@ -34,7 +34,7 @@ export function useCredentialCandidates(
   }, [enabled, fetchCredentials])
 
   const items = useMemo<PickerItem[]>(() => {
-    const usable = credentials.filter((item) => !item.frozen && !item.deleted)
+    const usable = credentials.filter((item) => !item.frozen)
     // 个人凭证只能授权本人 owner 的（超管也不能替别人授权）。
     const personal = usable.filter(
       (item) =>
@@ -67,8 +67,7 @@ export function useCredentialCandidates(
                 item.scope === 'team' &&
                 item.teamId === teamId &&
                 item.autoMaterialize &&
-                !item.frozen &&
-                !item.deleted,
+                !item.frozen,
             )
             .map((item) => item.id),
     [credentials, teamId],

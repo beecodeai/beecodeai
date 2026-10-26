@@ -25,7 +25,8 @@ function groupsOf(
   isSuperAdmin: boolean,
   teamFilter: number,
 ): Group[] {
-  const visible = isSuperAdmin ? items : items.filter((item) => !item.deleted)
+  // 服务端已按「软删=删除」过滤；这里只做分组。
+  const visible = items
   if (teamFilter > 0) {
     const teamItems = visible
       .filter((item) => item.scope === 'team' && item.teamId === teamFilter)
@@ -236,11 +237,6 @@ export function CredentialsList() {
                         {credential.frozen && (
                           <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                             已冻结
-                          </span>
-                        )}
-                        {credential.deleted && (
-                          <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] text-destructive">
-                            已删除
                           </span>
                         )}
                       </div>

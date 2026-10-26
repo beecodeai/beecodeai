@@ -122,7 +122,7 @@ export function TeamDetail() {
 
   const teamRepos = repos.filter((repo) => repo.teamId === id)
   const credentialCount = credentials.filter(
-    (item) => item.scope === 'team' && item.teamId === id && !item.deleted && !item.frozen,
+    (item) => item.scope === 'team' && item.teamId === id && !item.frozen,
   ).length
   const deleteBlocked = team !== null && team.repoCount > 0
   const deleteBlockedReason = team ? String(team.repoCount) + ' 个代码库' : ''

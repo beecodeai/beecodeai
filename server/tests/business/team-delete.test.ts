@@ -238,6 +238,34 @@ describe('team delete ignores tasks in soft-deleted repos', () => {
     expect((await rpc('task/get', { id: 20 }, A.token)).response.status).toBe(404)
   })
 
+  it('删除团队时级联软删团队凭证并摘除任务授权', async () => {
+    const created = await rpc(
+      'credential/create',
+      { scope: 'team', teamId: 100, name: 'team-cred' },
+      A.token,
+    )
+    expect(created.response.status).toBe(200)
+    const credentialId = Number(created.body.id)
+    const authorized = await rpc('task/authorizeCredential', { taskId: 22, credentialId }, A.token)
+    expect(authorized.response.status).toBe(200)
+
+    const deleted = await rpc('team/delete', { id: 100 }, A.token)
+    expect(deleted.response.status).toBe(200)
+
+    const credentialRow = await target.one<{ deletedAt: number | null; envText: string }>(
+      'SELECT "deletedAt","envText" FROM "credentials" WHERE "id"=$1',
+      [credentialId],
+    )
+    expect(Number(credentialRow?.deletedAt)).toBeGreaterThan(0)
+    expect(credentialRow?.envText).toBe('')
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=22',
+    )
+    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    expect((await rpc('credential/get', { id: credentialId }, A.token)).response.status).toBe(404)
+    expect((await rpc('task/getCredentials', { id: 22 }, A.token)).body.items).toEqual([])
+  })
+
   it('有活库：仍然返回 TeamHasRepos', async () => {
     const res = await rpc('team/delete', { id: 101 }, A.token)
     expect(res.response.status).toBe(409)

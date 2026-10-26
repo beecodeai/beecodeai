@@ -223,4 +223,61 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
       type: 'claude',
     })
   })
+
+  it('agent list/get hides an agent whose computer was soft-deleted', async () => {
+    const computerId = await createOwnedComputer('Dirty computer')
+    const created = await rpc(
+      'agent/create',
+      { name: 'dirty-agent', computerId, runtimeType: 'claude' },
+      ownerToken,
+    )
+    expect(created.response.status).toBe(200)
+    const agentId = Number(created.body.id)
+    await target.client.query('UPDATE "computers" SET "deletedAt"=1 WHERE "id"=$1', [computerId])
+
+    const list = await rpc('agent/list', { view: 'overview' }, ownerToken)
+    const ids = (list.body.items as Array<{ id: number }>).map((item) => item.id)
+    expect(ids).not.toContain(agentId)
+    expect((await rpc('agent/get', { id: agentId }, ownerToken)).response.status).toBe(404)
+  })
+
+  it('agent list does not expose a deleted provider name', async () => {
+    const computerId = await createOwnedComputer('Provider computer')
+    const provider = await rpc(
+      'modelProvider/create',
+      {
+        name: 'gone-provider',
+        apiKey: 'test-key',
+        anthropicUrl: 'https://api.example.test',
+        models: [{ id: 'gone-model' }],
+      },
+      ownerToken,
+    )
+    expect(provider.response.status).toBe(200)
+    const providerId = Number(provider.body.id)
+    const created = await rpc(
+      'agent/create',
+      {
+        name: 'provider-agent',
+        computerId,
+        runtimeType: 'claude',
+        providerId,
+        modelId: 'gone-model',
+        modelApi: 'anthropic.messages',
+      },
+      ownerToken,
+    )
+    expect(created.response.status).toBe(200)
+    const agentId = Number(created.body.id)
+    expect(
+      (await rpc('modelProvider/delete', { id: providerId }, ownerToken)).response.status,
+    ).toBe(200)
+
+    const list = await rpc('agent/list', { view: 'overview' }, ownerToken)
+    const item = (list.body.items as Array<Record<string, unknown>>).find(
+      (row) => Number(row.id) === agentId,
+    )
+    expect(item).toMatchObject({ providerId, modelProviderName: null })
+    expect(item?.modelName).toBe('gone-model')
+  })
 })

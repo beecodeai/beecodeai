@@ -57,20 +57,12 @@ const ITEMS = [
     availableReason: null,
   },
   {
-    id: 4,
-    name: '旧密钥',
-    source: 'team',
-    teamName: 'old',
-    available: false,
-    availableReason: 'team_deleted',
-  },
-  {
     id: 5,
     name: '临时令牌',
     source: 'task',
     teamName: null,
     available: false,
-    availableReason: 'credential_deleted',
+    availableReason: 'task_closed',
   },
   {
     id: 6,
@@ -96,16 +88,16 @@ function renderCard(props: Partial<{ closed: boolean; canEdit: boolean }> = {}) 
 }
 
 describe('TaskCredentialCard', () => {
-  it('渲染名称、来源徽标、不可用原因与已删除标记', async () => {
+  it('渲染名称、来源徽标与不可用原因，不出现已删除标记', async () => {
     renderCard()
     expect(await screen.findByText('部署上传凭证')).toBeTruthy()
     expect(screen.getByText('个人')).toBeTruthy()
     expect(screen.getByText('beecodeai')).toBeTruthy()
     expect(screen.getByText('beecodeai · 自动')).toBeTruthy()
-    expect(screen.getByText('任务临时')).toBeTruthy()
-    expect(screen.getByText('团队已删除')).toBeTruthy()
-    expect(screen.getByText('已删除')).toBeTruthy()
-    expect(screen.getAllByText('移除')).toHaveLength(4)
+    expect(screen.getAllByText('任务临时')).toHaveLength(2)
+    expect(screen.getByText('任务已关闭')).toBeTruthy()
+    expect(screen.queryByText('已删除')).toBeNull()
+    expect(screen.getAllByText('移除')).toHaveLength(3)
     expect(screen.getAllByText('删除')).toHaveLength(2)
   })
 

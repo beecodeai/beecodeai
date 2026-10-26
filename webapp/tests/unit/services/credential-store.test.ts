@@ -43,7 +43,6 @@ function cred(
     canReveal: false,
     canDelete: false,
     frozen: false,
-    deleted: false,
     files: [],
     createdAt: 0,
     updatedAt: 0,
@@ -129,26 +128,15 @@ describe('credential-store 写后同步', () => {
     expect(state().credentials[0]?.autoMaterialize).toBe(true)
   })
 
-  it('deleteCredential：软删后重拉列表（超管仍能看到已删除行）', async () => {
+  it('deleteCredential：软删后重拉列表', async () => {
     mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A' }), cred({ id: 2, name: 'B' })])
     await state().fetchCredentials()
 
     mocks.remove.mockResolvedValue({ deleted: true })
     mocks.list.mockResolvedValueOnce([cred({ id: 2, name: 'B' })])
     await state().deleteCredential(1)
-    expect(mocks.remove).toHaveBeenCalledWith({ id: 1, purgeDeleted: undefined })
+    expect(mocks.remove).toHaveBeenCalledWith({ id: 1 })
     expect(state().credentials.map((item) => item.id)).toEqual([2])
-  })
-
-  it('deleteCredential purgeDeleted 透传并重拉', async () => {
-    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A', deleted: true })])
-    await state().fetchCredentials()
-
-    mocks.remove.mockResolvedValue({ deleted: true, removedFromTasks: 2 })
-    mocks.list.mockResolvedValueOnce([])
-    await state().deleteCredential(1, { purgeDeleted: true })
-    expect(mocks.remove).toHaveBeenCalledWith({ id: 1, purgeDeleted: true })
-    expect(state().credentials).toEqual([])
   })
 
   it('createTemporaryCredential：返回值照旧，后台强制刷新', async () => {

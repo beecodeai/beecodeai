@@ -1,6 +1,6 @@
 import { and, arrayContains, eq, inArray, isNull, or } from 'drizzle-orm'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { agents, sessions, tasks } from './db/schema.js'
+import { agents, sessions, tasks, teams } from './db/schema.js'
 import type { EndReason } from './session-planner.js'
 import type { AppliedTaskAgentChange } from './task-agent-changes.js'
 import { recordTaskEvent, type TaskTransaction } from './task-events.js'
@@ -30,6 +30,19 @@ export async function softDeleteAgents(
   if (activeAgents.length === 0) return { agentIds: [], sessionIds: [], taskIds: [] }
 
   const deletedIds = new Set(activeAgents.map((agent) => agent.id))
+  // 团队编制同步摘除：已删智能体不再作为团队 Agent 展示/计数。
+  const teamRows = await tx
+    .select()
+    .from(teams)
+    .where(or(...[...deletedIds].map((id) => arrayContains(teams.agentIds, [id]))))
+    .orderBy(teams.id)
+    .for('update')
+  for (const team of teamRows) {
+    const next = team.agentIds.filter((id) => !deletedIds.has(id))
+    if (next.length === team.agentIds.length) continue
+    await tx.update(teams).set({ agentIds: next, updatedAt: at }).where(eq(teams.id, team.id))
+  }
+
   const references = activeAgents.flatMap((agent) => [
     arrayContains(tasks.agentIds, [agent.id]),
     arrayContains(tasks.pausedAgentIds, [agent.id]),

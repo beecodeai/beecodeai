@@ -383,5 +383,5 @@ it('keeps a broken Provider reference visible instead of falling back', () => {
     </MemoryRouter>,
   )
 
-  expect(screen.getByText('自配模型配置不可用 · 配置 #99 · missing-model')).toBeInTheDocument()
+  expect(screen.getByText('自配模型配置不可用（请重新选择） · missing-model')).toBeInTheDocument()
 })

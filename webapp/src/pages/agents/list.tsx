@@ -11,9 +11,9 @@ import { sortAgentsByOrderAndName } from '@/services/computer-ownership'
 
 function modelSegments(agent: AgentOverview): string[] {
   if (agent.modelKind === 'builtin') return ['内置模型', agent.modelName ?? '默认']
-  return [agent.modelProviderName, agent.modelName].filter((value): value is string =>
-    Boolean(value),
-  )
+  // Provider 已删时服务端只返回 null 名称；不回显已删行的 name #id。
+  const provider = agent.modelProviderName ?? (agent.providerId === null ? null : '模型配置已删除')
+  return [provider, agent.modelName].filter((value): value is string => Boolean(value))
 }
 
 export function AgentsList() {

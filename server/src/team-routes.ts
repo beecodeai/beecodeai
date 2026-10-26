@@ -14,7 +14,16 @@ import {
   teamAgentsByIds,
   teamMembersByTeam,
 } from './business-shared.js'
-import { agents, computers, repos, tasks, teamMembers, teams, users } from './db/schema.js'
+import {
+  agents,
+  computers,
+  credentials,
+  repos,
+  tasks,
+  teamMembers,
+  teams,
+  users,
+} from './db/schema.js'
 import {
   enqueueTeamSync,
   GITEA_TEAM_ACCESS_BUDGET_MS,
@@ -38,6 +47,7 @@ import {
 import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { teamMemoryCount } from './services/memory-entries.js'
+import { softDeleteCredentials } from './task-credentials.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
 
@@ -328,6 +338,17 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
     const repoCount = Number(repoRow?.count ?? 0)
     if (repoCount > 0)
       throw new RpcError('TeamHasRepos', '团队下仍有代码库，不能删除', { repoCount })
+    // 团队软删 = 删除：团队凭证一并软删并清空秘密，从所有任务摘除授权。
+    const teamCredentialRows = await tx
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(and(eq(credentials.teamId, p.id), isNull(credentials.deletedAt)))
+    if (teamCredentialRows.length > 0)
+      await softDeleteCredentials(
+        tx,
+        teamCredentialRows.map((row) => Number(row.id)),
+        at,
+      )
     await tx.update(teams).set({ deletedAt: at, updatedAt: at }).where(eq(teams.id, p.id))
     await recordAudit(tx, {
       action: 'team/delete',

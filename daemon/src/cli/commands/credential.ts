@@ -46,7 +46,6 @@ const CREDENTIAL_SUMMARY_FIELDS = [
   'canReveal',
   'canDelete',
   'frozen',
-  'deleted',
   'envConfigured',
   'createdAt',
   'updatedAt',
@@ -70,7 +69,6 @@ const CREDENTIAL_DETAIL_FIELDS = [
   'canReveal',
   'canDelete',
   'frozen',
-  'deleted',
   'createdAt',
   'updatedAt',
 ] as const
@@ -288,15 +286,11 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential delete
   ds.command('delete')
-    .description('删除 Credential；超管可用 --purge-deleted 彻底删除已删除凭证')
+    .description('删除 Credential（软删并同时从所有任务移除）')
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
-    .option('--purge-deleted', '彻底删除（仅超管，已删除凭证）')
     .action(
-      withErrorHandling(async (opts: { id: number; purgeDeleted?: boolean }) => {
-        const result = await serverApiCall('credential/delete', {
-          id: opts.id,
-          ...(opts.purgeDeleted ? { purgeDeleted: true } : {}),
-        })
+      withErrorHandling(async (opts: { id: number }) => {
+        const result = await serverApiCall('credential/delete', { id: opts.id })
         output(result, (data) => data as Record<string, unknown>)
       }),
     )

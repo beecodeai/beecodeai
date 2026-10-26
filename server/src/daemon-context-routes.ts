@@ -34,6 +34,7 @@ import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import { taskEventRow } from './task-events.js'
+import { taskRepoNotDeleted } from './task-visibility.js'
 
 function agentAuditActor(authority: SessionAuthority): AuditActor {
   return {
@@ -115,7 +116,14 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         : await tx
             .select({ id: agents.id, name: agents.name })
             .from(agents)
-            .where(inArray(agents.id, [...agentIds]))
+            .innerJoin(computers, eq(computers.id, agents.computerId))
+            .where(
+              and(
+                inArray(agents.id, [...agentIds]),
+                isNull(agents.deletedAt),
+                isNull(computers.deletedAt),
+              ),
+            )
     // 本批 user 作者名：author 标记需要按 authorId 取名；owner/creator 只返回 ID 供标记判定
     const humanAuthorIds = new Set(
       items
@@ -166,7 +174,7 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         : await tx
             .select({ id: tasks.id, title: tasks.title })
             .from(tasks)
-            .where(inArray(tasks.id, [...referencedTaskIds]))
+            .where(and(inArray(tasks.id, [...referencedTaskIds]), taskRepoNotDeleted(tx)))
     return {
       items,
       agentIds: task.agentIds,

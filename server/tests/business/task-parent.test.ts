@@ -140,6 +140,18 @@ describe('task parent relationship', () => {
     expect(list.items.find((task) => task.id === child.id)?.parentTaskId).toBe(parent.id)
   })
 
+  it('hides parentTitle when the parent task repo is soft-deleted', async () => {
+    const parentRepo = await createRepo('parent-gone')
+    const childRepo = await createRepo('child-live')
+    const parent = await createTask(parentRepo.id, 'Gone parent')
+    const child = await createTask(childRepo.id, 'Child', Number(parent.id))
+    expect((await rpc('repo/delete', { id: parentRepo.id })).response.status).toBe(200)
+
+    const got = (await rpc('task/get', { id: child.id })).body
+    expect(got.parentTaskId).toBe(parent.id)
+    expect(got.parentTitle).toBeNull()
+  })
+
   it('defaults parentTaskId to null and reports no parentTitle', async () => {
     const repo = await createRepo('no-parent')
     const task = await createTask(repo.id, 'Top level')

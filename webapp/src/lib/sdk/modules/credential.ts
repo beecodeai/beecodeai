@@ -63,9 +63,8 @@ export interface CredentialSummary {
   canManage: boolean
   canReveal: boolean
   canDelete: boolean
-  /** 归属个人 owner 停用 / 团队已删；冻结凭证不可用。 */
+  /** 归属个人 owner 停用；冻结凭证不可用。团队已删的凭证按不存在处理，不会返回。 */
   frozen: boolean
-  deleted: boolean
   files: CredentialFileMeta[]
   createdAt: number
   updatedAt: number
@@ -198,11 +197,8 @@ export class CredentialModule {
     return this.#http.post('credential/update', { ...params })
   }
 
-  /** purgeDeleted 仅超管、仅针对已删除凭证；会同时从所有任务移除。 */
-  delete(params: { id: number; purgeDeleted?: boolean }): Promise<{
-    deleted: true
-    removedFromTasks?: number
-  }> {
+  /** 软删凭证；同时从所有任务摘除授权，不可恢复。 */
+  delete(params: { id: number }): Promise<{ deleted: true }> {
     return this.#http.post('credential/delete', { ...params })
   }
 
