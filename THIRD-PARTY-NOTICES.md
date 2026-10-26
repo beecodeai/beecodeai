@@ -15,10 +15,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 同名同版本的组件只列一次。
 
-## npm 依赖（676 个）
+## npm 依赖（677 个）
 
 
-### MIT（565）
+### MIT（566）
 
 - `@antfu/install-pkg@1.1.0`
 - `@anthropic-ai/sdk@0.112.5`
@@ -449,6 +449,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `pg-types@2.2.0`
 - `pg@8.23.0`
 - `pgpass@1.0.5`
+- `pinyin-pro@3.29.5`
 - `pkce-challenge@5.0.1`
 - `plist@3.1.1`
 - `points-on-curve@0.2.0`

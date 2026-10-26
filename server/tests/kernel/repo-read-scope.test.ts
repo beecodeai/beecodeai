@@ -32,6 +32,7 @@ const EXPECTED_NON_NONE = new Set([
   'workfile/create',
   'repo/get',
   'repo/list',
+  'repo/provision',
   'repo/setPinned',
 ])
 

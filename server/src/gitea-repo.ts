@@ -1,0 +1,517 @@
+import type { GiteaOrgConfigRead } from './gitea-config.js'
+import { findGiteaUser, GiteaDeviceError } from './gitea-device.js'
+import { GiteaOrgError, type GiteaOrgErrorCode } from './gitea-org.js'
+
+/**
+ * 内置 Git 的 Gitea API 客户端（组织 / 团队 / 仓库 / 成员）。
+ *
+ * 口径（设计 v8 + 实测 1.27.3，改这里先改提案）：
+ * - 所有请求共用调用方传进来的 deadline；单次请求 min(8s, 剩余)，剩余 <=0 直接按超时失败。
+ * - 401 一律 gitea_service_token_invalid；403 在普通仓库/团队端点也按令牌权限不足处理
+ *   （组织 scope 的 403 由 ensureGiteaOrg 单独映射成 gitea_org_no_permission）。
+ * - 「404 = 已达成」只用于撤销类操作（移团队）；仓库查询 404 是 gitea_repo_missing。
+ * - 团队同名不按名复用：POST 409/422 -> gitea_name_conflict（名字可预测，按名接管会把别人的成员带进来）。
+ * - 仓库复用只认「我们自己遗留的未关联仓库」：未归档、非拉取镜像、团队只有 Owners 或当前团队、
+ *   无 collaborator / hook / deploy key；其余一律 gitea_name_conflict。
+ */
+
+export const GITEA_SYNC_BUDGET_MS = 20_000
+export const GITEA_REQUEST_TIMEOUT_MS = 8_000
+
+export const GITEA_TEAM_UNITS = [
+  'repo.code',
+  'repo.issues',
+  'repo.pulls',
+  'repo.releases',
+  'repo.wiki',
+  'repo.projects',
+  'repo.packages',
+  'repo.actions',
+] as const
+
+export type GiteaRepoErrorCode =
+  | GiteaOrgErrorCode
+  | 'gitea_name_conflict'
+  | 'gitea_repo_state_invalid'
+  | 'gitea_repo_missing'
+  | 'gitea_provision_failed'
+
+export class GiteaRepoError extends Error {
+  constructor(
+    readonly code: GiteaRepoErrorCode,
+    message: string,
+    readonly detail?: string,
+  ) {
+    super(message)
+    this.name = 'GiteaRepoError'
+  }
+}
+
+export const GITEA_REPO_MESSAGES = {
+  unreachable: '连接 Gitea 失败，请检查 Gitea 地址与网络后重试。',
+  timeout: '连接 Gitea 超时（20s），请稍后重试。',
+  serviceTokenInvalid: '服务令牌无效或权限不足，请换成 Gitea 管理员令牌后保存。',
+  nameConflict: (name: string, kind: 'repo' | 'team') =>
+    'Gitea 中已存在同名' +
+    (kind === 'team' ? '团队' : '仓库') +
+    '「' +
+    name +
+    '」，系统不会覆盖。请先在 Gitea 中删除或改名它，再回来重试。',
+  repoStateInvalid: (reason: string) =>
+    `Gitea 仓库状态不符合预期：${reason}。请检查该仓库的归属组织、归档 / 镜像状态后重试。`,
+  repoMissing:
+    'Gitea 仓库已被删除，普通重试不会重建。可在本页重试时选择重新创建（新建空仓库，历史提交不会恢复）。',
+  repoOwnedByOther: (name: string) =>
+    'Gitea 仓库「' +
+    name +
+    '」已被另一个代码库记录占用，系统不会认领。请先在 Gitea 处理该仓库再重试。',
+  provisionFailed: '创建内置 Git 仓库失败，请稍后重试；如持续失败请联系管理员。',
+} as const
+
+export type GiteaRepo = {
+  id: number
+  name: string
+  ownerLogin: string
+  defaultBranch: string
+  empty: boolean
+  mirror: boolean
+  archived: boolean
+}
+
+export type GiteaTeam = {
+  id: number
+  name: string
+  includesAllRepositories: boolean
+}
+
+export type GiteaCallContext = {
+  baseUrl: string
+  token: string
+  org: string
+  deadline: number
+  fetchImpl: typeof fetch
+}
+
+export function remainingMs(deadline: number): number {
+  return Math.max(0, deadline - Date.now())
+}
+
+/** 单次外部调用预算：min(8s, 20s 剩余)。 */
+export function callTimeoutMs(deadline: number): number {
+  return Math.min(GITEA_REQUEST_TIMEOUT_MS, remainingMs(deadline))
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function toRepo(body: unknown): GiteaRepo | null {
+  if (!isRecord(body) || typeof body.id !== 'number' || typeof body.name !== 'string') return null
+  const owner = isRecord(body.owner) ? body.owner : null
+  if (!owner || typeof owner.login !== 'string') return null
+  return {
+    id: Number(body.id),
+    name: String(body.name),
+    ownerLogin: String(owner.login),
+    defaultBranch: typeof body.default_branch === 'string' ? body.default_branch : '',
+    empty: body.empty === true,
+    mirror: body.mirror === true,
+    archived: body.archived === true,
+  }
+}
+
+function toTeam(body: unknown): GiteaTeam | null {
+  if (!isRecord(body) || typeof body.id !== 'number' || typeof body.name !== 'string') return null
+  return {
+    id: Number(body.id),
+    name: String(body.name),
+    includesAllRepositories: body.includes_all_repositories === true,
+  }
+}
+
+function unreachable(detail?: string): GiteaRepoError {
+  return new GiteaRepoError('gitea_unreachable', GITEA_REPO_MESSAGES.unreachable, detail)
+}
+
+function timeoutError(detail?: string): GiteaRepoError {
+  return new GiteaRepoError('gitea_unreachable', GITEA_REPO_MESSAGES.timeout, detail)
+}
+
+function serviceTokenInvalid(detail?: string): GiteaRepoError {
+  return new GiteaRepoError(
+    'gitea_service_token_invalid',
+    GITEA_REPO_MESSAGES.serviceTokenInvalid,
+    detail,
+  )
+}
+
+function provisionFailed(detail?: string): GiteaRepoError {
+  return new GiteaRepoError('gitea_provision_failed', GITEA_REPO_MESSAGES.provisionFailed, detail)
+}
+
+function stateInvalid(reason: string, detail?: string): GiteaRepoError {
+  return new GiteaRepoError(
+    'gitea_repo_state_invalid',
+    GITEA_REPO_MESSAGES.repoStateInvalid(reason),
+    detail,
+  )
+}
+
+function nameConflict(name: string, kind: 'repo' | 'team', detail?: string): GiteaRepoError {
+  return new GiteaRepoError(
+    'gitea_name_conflict',
+    GITEA_REPO_MESSAGES.nameConflict(name, kind),
+    detail,
+  )
+}
+
+/** 发一次请求；401/403 统一归令牌，网络/超时统一归不可达。 */
+async function request(
+  ctx: GiteaCallContext,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const timeout = callTimeoutMs(ctx.deadline)
+  if (timeout <= 0) throw timeoutError(path)
+  let response: Response
+  try {
+    response = await ctx.fetchImpl(ctx.baseUrl + path, {
+      ...init,
+      headers: {
+        authorization: `token ${ctx.token}`,
+        accept: 'application/json',
+        'content-type': 'application/json',
+        ...(init.headers ?? {}),
+      },
+      signal: AbortSignal.timeout(Math.max(1, timeout)),
+    })
+  } catch {
+    throw remainingMs(ctx.deadline) <= 0 ? timeoutError(path) : unreachable(path)
+  }
+  if (response.status === 401 || response.status === 403)
+    throw serviceTokenInvalid(`${path} 返回 HTTP ${response.status}`)
+  return response
+}
+
+async function jsonOf(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    return null
+  }
+}
+
+/** 用服务令牌解析某个本地用户的当前 Gitea username；没登录过返回 null。 */
+export async function resolveGiteaUsername(
+  ctx: GiteaCallContext,
+  userId: number,
+): Promise<string | null> {
+  try {
+    const found = await findGiteaUser(ctx.baseUrl, ctx.token, String(userId), {
+      stage: 'configure',
+      timeoutMs: Math.max(1, callTimeoutMs(ctx.deadline)),
+      fetchImpl: ctx.fetchImpl,
+    })
+    return found?.username ?? null
+  } catch (error) {
+    if (error instanceof GiteaDeviceError) {
+      if (error.code === 'gitea_unreachable') throw unreachable('findGiteaUser')
+      if (error.code === 'gitea_service_token_invalid') throw serviceTokenInvalid('findGiteaUser')
+      throw provisionFailed(error.message)
+    }
+    throw error
+  }
+}
+
+/** 组织初始化：不存在则建 private；错误沿用 gitea-org 的映射。 */
+export async function ensureRepoOrg(
+  ctx: GiteaCallContext,
+  config: GiteaOrgConfigRead,
+): Promise<void> {
+  const { ensureGiteaOrg } = await import('./gitea-org.js')
+  await ensureGiteaOrg(config, {
+    timeoutMs: Math.max(1, callTimeoutMs(ctx.deadline)),
+    fetchImpl: ctx.fetchImpl,
+  })
+}
+
+export async function getTeam(ctx: GiteaCallContext, teamId: number): Promise<GiteaTeam | null> {
+  const response = await request(ctx, `/api/v1/teams/${teamId}`)
+  if (response.status === 404) return null
+  if (!response.ok) throw unreachable(`GET /teams/${teamId} 返回 HTTP ${response.status}`)
+  const team = toTeam(await jsonOf(response))
+  if (!team) throw provisionFailed('团队响应格式不符合预期')
+  return team
+}
+
+export async function createTeam(ctx: GiteaCallContext, name: string): Promise<GiteaTeam> {
+  const response = await request(ctx, `/api/v1/orgs/${encodeURIComponent(ctx.org)}/teams`, {
+    method: 'POST',
+    body: JSON.stringify({ name, permission: 'write', units: [...GITEA_TEAM_UNITS] }),
+  })
+  if (response.status === 409 || response.status === 422)
+    throw nameConflict(name, 'team', `POST /orgs/${ctx.org}/teams 返回 HTTP ${response.status}`)
+  if (!response.ok) throw unreachable(`POST /orgs/${ctx.org}/teams 返回 HTTP ${response.status}`)
+  const team = toTeam(await jsonOf(response))
+  if (!team) throw provisionFailed('建团队响应格式不符合预期')
+  return team
+}
+
+export async function renameTeam(
+  ctx: GiteaCallContext,
+  teamId: number,
+  name: string,
+): Promise<GiteaTeam> {
+  const response = await request(ctx, `/api/v1/teams/${teamId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  })
+  if (response.status === 409 || response.status === 422)
+    throw nameConflict(name, 'team', `PATCH /teams/${teamId} 返回 HTTP ${response.status}`)
+  if (response.status === 404) throw provisionFailed(`PATCH /teams/${teamId} 返回 404`)
+  if (!response.ok) throw unreachable(`PATCH /teams/${teamId} 返回 HTTP ${response.status}`)
+  const team = toTeam(await jsonOf(response))
+  if (!team) throw provisionFailed('团队改名响应格式不符合预期')
+  return team
+}
+
+export async function getRepoById(
+  ctx: GiteaCallContext,
+  repoId: number,
+): Promise<GiteaRepo | null> {
+  const response = await request(ctx, `/api/v1/repositories/${repoId}`)
+  if (response.status === 404) return null
+  if (!response.ok) throw unreachable(`GET /repositories/${repoId} 返回 HTTP ${response.status}`)
+  const repo = toRepo(await jsonOf(response))
+  if (!repo) throw provisionFailed('仓库响应格式不符合预期')
+  return repo
+}
+
+export async function getRepoByName(
+  ctx: GiteaCallContext,
+  name: string,
+): Promise<GiteaRepo | null> {
+  const response = await request(
+    ctx,
+    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(name)}`,
+  )
+  if (response.status === 404) return null
+  if (!response.ok) throw unreachable(`GET /repos/${ctx.org}/${name} 返回 HTTP ${response.status}`)
+  const repo = toRepo(await jsonOf(response))
+  if (!repo) throw provisionFailed('仓库响应格式不符合预期')
+  return repo
+}
+
+/** 首次建仓：private + auto_init + main；409 表示并发建仓，调用方重查后复用。 */
+export async function createRepo(
+  ctx: GiteaCallContext,
+  name: string,
+): Promise<GiteaRepo | 'conflict'> {
+  const response = await request(ctx, `/api/v1/orgs/${encodeURIComponent(ctx.org)}/repos`, {
+    method: 'POST',
+    body: JSON.stringify({ name, private: true, auto_init: true, default_branch: 'main' }),
+  })
+  if (response.status === 409) return 'conflict'
+  if (response.status === 422) throw nameConflict(name, 'repo', '建仓返回 HTTP 422')
+  if (!response.ok) throw unreachable(`POST /orgs/${ctx.org}/repos 返回 HTTP ${response.status}`)
+  const repo = toRepo(await jsonOf(response))
+  if (!repo) throw provisionFailed('建仓响应格式不符合预期')
+  return repo
+}
+
+export async function renameRepo(
+  ctx: GiteaCallContext,
+  currentName: string,
+  name: string,
+): Promise<GiteaRepo> {
+  const response = await request(
+    ctx,
+    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(currentName)}`,
+    { method: 'PATCH', body: JSON.stringify({ name }) },
+  )
+  if (response.status === 409 || response.status === 422)
+    throw nameConflict(
+      name,
+      'repo',
+      `PATCH /repos/${ctx.org}/${currentName} 返回 HTTP ${response.status}`,
+    )
+  if (response.status === 404)
+    throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing, '改名返回 404')
+  if (!response.ok)
+    throw unreachable(`PATCH /repos/${ctx.org}/${currentName} 返回 HTTP ${response.status}`)
+  const repo = toRepo(await jsonOf(response))
+  if (!repo) throw provisionFailed('仓库改名响应格式不符合预期')
+  return repo
+}
+
+/** 复用空仓：用 README 初始化一次；branch 必须是仓库自己的默认分支。 */
+export async function initRepoReadme(
+  ctx: GiteaCallContext,
+  name: string,
+  branch: string,
+  displayName: string,
+): Promise<void> {
+  const response = await request(
+    ctx,
+    '/api/v1/repos/' +
+      encodeURIComponent(ctx.org) +
+      '/' +
+      encodeURIComponent(name) +
+      '/contents/README.md',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        content: Buffer.from(`# ${displayName}\n`).toString('base64'),
+        branch,
+        message: '初始化 README',
+      }),
+    },
+  )
+  if (response.ok) return
+  throw stateInvalid(
+    `无法初始化空仓库（HTTP ${response.status}）`,
+    `POST contents/README.md 返回 HTTP ${response.status}`,
+  )
+}
+
+export async function attachRepoToTeam(
+  ctx: GiteaCallContext,
+  teamId: number,
+  repoName: string,
+): Promise<void> {
+  const response = await request(
+    ctx,
+    '/api/v1/teams/' +
+      teamId +
+      '/repos/' +
+      encodeURIComponent(ctx.org) +
+      '/' +
+      encodeURIComponent(repoName),
+    { method: 'PUT' },
+  )
+  if (response.status === 200 || response.status === 201 || response.status === 204) return
+  if (response.status === 422) return // already added
+  throw provisionFailed(`挂团队返回 HTTP ${response.status}`)
+}
+
+export async function detachRepoFromTeam(
+  ctx: GiteaCallContext,
+  teamId: number,
+  repoName: string,
+): Promise<void> {
+  const response = await request(
+    ctx,
+    '/api/v1/teams/' +
+      teamId +
+      '/repos/' +
+      encodeURIComponent(ctx.org) +
+      '/' +
+      encodeURIComponent(repoName),
+    { method: 'DELETE' },
+  )
+  if (response.status === 200 || response.status === 204 || response.status === 404) return
+  if (response.status === 422) return
+  throw provisionFailed(`移团队返回 HTTP ${response.status}`)
+}
+
+export async function listRepoTeams(ctx: GiteaCallContext, repoName: string): Promise<GiteaTeam[]> {
+  const response = await request(
+    ctx,
+    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(repoName)}/teams`,
+  )
+  if (response.status === 404)
+    throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing)
+  if (!response.ok) throw unreachable(`GET repo teams 返回 HTTP ${response.status}`)
+  const body = await jsonOf(response)
+  if (!Array.isArray(body)) throw provisionFailed('仓库团队列表响应格式不符合预期')
+  return body.map(toTeam).filter((team): team is GiteaTeam => team !== null)
+}
+
+async function listEmptyCollection(
+  ctx: GiteaCallContext,
+  repoName: string,
+  suffix: 'collaborators' | 'hooks' | 'keys',
+): Promise<boolean> {
+  const response = await request(
+    ctx,
+    '/api/v1/repos/' +
+      encodeURIComponent(ctx.org) +
+      '/' +
+      encodeURIComponent(repoName) +
+      '/' +
+      suffix,
+  )
+  if (response.status === 404)
+    throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing)
+  if (!response.ok) throw provisionFailed(`读取 ${suffix} 返回 HTTP ${response.status}`)
+  const body = await jsonOf(response)
+  if (!Array.isArray(body)) throw provisionFailed(`${suffix} 响应格式不符合预期`)
+  return body.length === 0
+}
+
+/**
+ * 是否是可复用的「我们自己遗留的未关联仓库」。
+ * 任何一项查不清都 fail closed（不认领）。
+ */
+export async function isReusableLeftoverRepo(
+  ctx: GiteaCallContext,
+  repoName: string,
+  currentTeamId: number,
+): Promise<boolean> {
+  const teams = await listRepoTeams(ctx, repoName)
+  const onlyOwnersOrCurrent = teams.every(
+    (team) => team.includesAllRepositories || team.id === currentTeamId,
+  )
+  if (!onlyOwnersOrCurrent) return false
+  const [noCollaborators, noHooks, noKeys] = await Promise.all([
+    listEmptyCollection(ctx, repoName, 'collaborators'),
+    listEmptyCollection(ctx, repoName, 'hooks'),
+    listEmptyCollection(ctx, repoName, 'keys'),
+  ])
+  return noCollaborators && noHooks && noKeys
+}
+
+export async function listTeamMemberLogins(
+  ctx: GiteaCallContext,
+  teamId: number,
+): Promise<Set<string>> {
+  const response = await request(ctx, `/api/v1/teams/${teamId}/members`)
+  if (response.status === 404) throw provisionFailed(`GET /teams/${teamId}/members 返回 404`)
+  if (!response.ok) throw unreachable(`GET /teams/${teamId}/members 返回 HTTP ${response.status}`)
+  const body = await jsonOf(response)
+  if (!Array.isArray(body)) throw provisionFailed('团队成员响应格式不符合预期')
+  const logins = new Set<string>()
+  for (const entry of body) {
+    if (!isRecord(entry) || typeof entry.login !== 'string') continue
+    logins.add(entry.login.toLowerCase())
+  }
+  return logins
+}
+
+export async function addTeamMember(
+  ctx: GiteaCallContext,
+  teamId: number,
+  username: string,
+): Promise<void> {
+  const response = await request(
+    ctx,
+    `/api/v1/teams/${teamId}/members/${encodeURIComponent(username)}`,
+    { method: 'PUT' },
+  )
+  if (response.status === 200 || response.status === 201 || response.status === 204) return
+  if (response.status === 422) return // already member
+  throw provisionFailed(`加入团队成员返回 HTTP ${response.status}`)
+}
+
+/** GiteaOrgError / GiteaDeviceError 收敛到统一的 repo 错误。 */
+export function toGiteaRepoError(error: unknown): GiteaRepoError {
+  if (error instanceof GiteaRepoError) return error
+  if (error instanceof GiteaOrgError)
+    return new GiteaRepoError(error.code, error.message, error.detail)
+  if (error instanceof GiteaDeviceError) {
+    if (error.code === 'gitea_unreachable') return unreachable(error.message)
+    if (error.code === 'gitea_service_token_invalid') return serviceTokenInvalid(error.message)
+    return provisionFailed(error.message)
+  }
+  return provisionFailed(error instanceof Error ? error.message : String(error))
+}

@@ -17,16 +17,23 @@ import { RepoForm } from '@/pages/repos/form'
 import { useRepoStore } from '@/services/repo-store'
 import { useTeamStore } from '@/services/team-store'
 
-const { getMock, updateMock, createMock, listCompMock } = vi.hoisted(() => ({
+const { getMock, updateMock, createMock, provisionMock, listCompMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   updateMock: vi.fn(),
   createMock: vi.fn(),
+  provisionMock: vi.fn(),
   listCompMock: vi.fn(),
 }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    repo: { get: getMock, update: updateMock, create: createMock, list: vi.fn() },
+    repo: {
+      get: getMock,
+      update: updateMock,
+      create: createMock,
+      provision: provisionMock,
+      list: vi.fn(),
+    },
     credential: { list: vi.fn().mockResolvedValue([]) },
     computer: { list: listCompMock },
     team: { list: vi.fn().mockResolvedValue({ items: [] }), get: vi.fn() },
@@ -102,12 +109,81 @@ describe('RepoForm 清空与空白归一', () => {
     })
   })
 
-  it('创建页仍只有 3 个类型按钮，不暴露内置 Git', () => {
+  it('创建页暴露 4 个类型按钮（含内置 Git）', () => {
     renderForm('/repos/create', '/repos/create')
     expect(screen.getByRole('button', { name: 'Git 仓库' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '本地路径' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '临时目录' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '内置 Git' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '内置 Git' })).toBeInTheDocument()
+  })
+
+  it('内置 Git 创建：地址自动生成，不提交 gitUrl / branch', async () => {
+    createMock.mockResolvedValue(
+      gitRepo({
+        id: 9,
+        repoType: 'builtin_gitea',
+        gitUrl: null,
+        giteaRepoName: null,
+        giteaSyncError: null,
+        giteaPendingUserIds: [],
+      }),
+    )
+    renderForm('/repos/create', '/repos/create')
+    fireEvent.click(screen.getByRole('button', { name: '内置 Git' }))
+    expect(screen.getByText('创建后自动生成')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('例如：官方网站'), {
+      target: { value: '官网' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建', exact: true }))
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    const params = createMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params.repoType).toBe('builtin_gitea')
+    expect(params.gitUrl).toBeUndefined()
+    expect(params.branch).toBeUndefined()
+  })
+
+  it('内置 Git 创建失败：展示原因并可重试；普通成员看不到删除', async () => {
+    const failedRepo = gitRepo({
+      id: 11,
+      repoType: 'builtin_gitea',
+      gitUrl: null,
+      giteaRepoName: null,
+      giteaSyncError: '连接 Gitea 失败，请检查 Gitea 地址与网络后重试。',
+      canGovern: false,
+    })
+    getMock.mockResolvedValue(failedRepo)
+    provisionMock.mockResolvedValue({
+      ...failedRepo,
+      gitUrl: 'http://gitea.test/beecodeai/guan-wang-11.git',
+      giteaRepoName: 'guan-wang-11',
+      giteaSyncError: null,
+      giteaErrorCode: null,
+      giteaPendingUserIds: [],
+    })
+    renderForm('/repos/11', '/repos/:id')
+    await screen.findByText('创建未完成')
+    expect(screen.getByText('连接 Gitea 失败，请检查 Gitea 地址与网络后重试。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除代码库' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() =>
+      expect(provisionMock).toHaveBeenCalledWith({ id: 11, recreateMissing: false }),
+    )
+  })
+
+  it('内置 Git 正常态：完整地址单行展示并可复制', async () => {
+    const repo = gitRepo({
+      id: 12,
+      repoType: 'builtin_gitea',
+      gitUrl: 'http://gitea.test/beecodeai/guan-wang-12.git',
+      giteaRepoName: 'guan-wang-12',
+      giteaSyncError: null,
+    })
+    getMock.mockResolvedValue(repo)
+    renderForm('/repos/12', '/repos/:id')
+    const address = await screen.findByText('http://gitea.test/beecodeai/guan-wang-12.git')
+    expect(address.className).toContain('text-scroll')
+    expect(screen.getByRole('button', { name: '复制地址' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
   })
 
   it('编辑清空描述与默认分支：提交 null，按钮收敛，回填为空与 main', async () => {

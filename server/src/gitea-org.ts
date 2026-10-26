@@ -217,7 +217,7 @@ function readyStatus(config: GiteaOrgConfigRead): GiteaOrgStatus {
   }
 }
 
-function errorForStatus(status: GiteaOrgStatus): GiteaOrgError {
+export function giteaOrgErrorFor(status: GiteaOrgStatus): GiteaOrgError {
   const detail = status.detail ?? undefined
   switch (status.reason) {
     case 'missing-config':
@@ -396,7 +396,7 @@ export async function ensureGiteaOrg(
   const fetchImpl = options.fetchImpl ?? fetch
   const snapshot = await probeWithin(config, deadline, fetchImpl)
   if (snapshot.state === 'ready') return { snapshot, created: false }
-  if (snapshot.state !== 'org-missing') throw errorForStatus(snapshot)
+  if (snapshot.state !== 'org-missing') throw giteaOrgErrorFor(snapshot)
 
   const baseUrl = normalizeGiteaBaseUrl(config.giteaUrl)
   const headers = {

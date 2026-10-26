@@ -4,6 +4,7 @@ const audited: readonly AuditMethod[] = [
   { method: 'repo/create', targetType: 'repo', failureAudited: true },
   { method: 'repo/update', targetType: 'repo', failureAudited: true },
   { method: 'repo/delete', targetType: 'repo', failureAudited: true },
+  { method: 'repo/provision', targetType: 'repo', failureAudited: true },
   { method: 'task/setOwner', targetType: 'task', failureAudited: true },
   { method: 'team/create', targetType: 'team', failureAudited: true },
   { method: 'team/update', targetType: 'team', failureAudited: true },

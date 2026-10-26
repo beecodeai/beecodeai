@@ -57,6 +57,28 @@ export interface RepoUpdateResponse extends RepoResponse {
   detachedAgentCount: number
 }
 
+export interface CreateRepoResult extends RepoResponse {
+  /** 本次创建时还没登录 Gitea 的成员（本地 users.id）。 */
+  giteaPendingUserIds?: number[]
+}
+
+export interface UpdateRepoResult extends RepoUpdateResponse {
+  /** 本次同步触发时还没登录 Gitea 的成员（本地 users.id）。 */
+  giteaPendingUserIds?: number[]
+}
+
+export interface ProvisionRepoParams {
+  id: number
+  /** true 时只在按 id 查仓库 404 后清空映射并重建；默认 false。 */
+  recreateMissing?: boolean
+}
+
+export interface ProvisionRepoResult extends RepoResponse {
+  /** 本次同步的稳定错误码（成功为 null）；仅用于界面分支，不落库。 */
+  giteaErrorCode: string | null
+  giteaPendingUserIds: number[]
+}
+
 export interface CreateRepoParams {
   teamId: number
   name: string

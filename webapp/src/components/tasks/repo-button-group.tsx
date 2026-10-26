@@ -28,6 +28,8 @@ interface RepoButtonGroupProps {
   disabledReason?: string
   /** 会话状态加载中；加载完成前不可选 */
   loading?: boolean
+  /** 无候选时的提示；默认引导去创建临时目录库。 */
+  emptyText?: string
 }
 
 export function RepoButtonGroup({
@@ -38,6 +40,7 @@ export function RepoButtonGroup({
   disabled = false,
   disabledReason,
   loading = false,
+  emptyText,
 }: RepoButtonGroupProps) {
   const [pickerOpen, setPickerOpen] = useState(false)
 
@@ -68,7 +71,7 @@ export function RepoButtonGroup({
       <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
       {repos.length === 0 ? (
         <div className="text-[15px] text-muted-foreground">
-          这个团队还没有代码库。请先到代码库页创建「临时目录」库，再回来建任务。
+          {emptyText ?? '这个团队还没有代码库。请先到代码库页创建「临时目录」库，再回来建任务。'}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">

@@ -156,6 +156,8 @@ async function resolveCreatePlacement(
     .limit(1)
     .for('update')
   if (!repo || repo.deletedAt !== null) objectNotFound('repo', input.repoId)
+  if (repo.repoType === 'builtin_gitea' && repo.gitUrl === null)
+    throw new RpcError('InvalidParams', '代码库创建中或创建失败，暂不可用')
   const teamId = input.teamId ?? Number(repo.teamId)
   if (Number(repo.teamId) !== teamId)
     throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
