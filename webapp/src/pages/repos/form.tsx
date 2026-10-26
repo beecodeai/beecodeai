@@ -522,8 +522,15 @@ export function RepoForm() {
         setRecreateConfirmOpen(true)
         return
       }
-      if (result.giteaSyncError) toast.error('同步失败：' + result.giteaSyncError)
-      else toast.success('已同步')
+      if (result.giteaSyncError) {
+        toast.error('同步失败：' + result.giteaSyncError)
+      } else {
+        toast.success('已同步')
+        if (result.giteaPendingUserIds.length > 0)
+          toast.info(
+            String(result.giteaPendingUserIds.length) + ' 位成员还没登录过 Gitea，登录后可访问',
+          )
+      }
     } catch (e) {
       setError(errorText(e))
     } finally {
