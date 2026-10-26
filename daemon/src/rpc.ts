@@ -10,7 +10,7 @@
 
 import type { SessionRegistry } from './session/registry'
 
-export { errorCodeToHttpStatus, RpcError } from './errors'
+export { classifyHandlerError, errorCodeToHttpStatus, RpcError } from './errors'
 
 /**
  * 所有 RPC handler 共享的运行时上下文。

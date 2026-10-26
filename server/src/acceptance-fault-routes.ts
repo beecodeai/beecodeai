@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { assertComputer, IdSchema, parse, type Register, sql } from './business-shared.js'
-import { DaemonClientError } from './daemon-client.js'
+import { DaemonClientError, INVALID_DAEMON_RESPONSE_MESSAGE } from './daemon-client.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const daemonInstanceIdSchema = z.string().min(1)
@@ -49,7 +49,7 @@ async function call<T>(
         throw new RpcError('DaemonIdentityChanged', error.message, data.data)
       if (data?.code === 'SessionNotFound')
         throw new RpcError('SessionNotFound', error.message, data.data)
-      throw new RpcError('InvalidDaemonResponse', 'Daemon returned an unknown error code')
+      throw new RpcError('InvalidDaemonResponse', INVALID_DAEMON_RESPONSE_MESSAGE)
     }
     throw new RpcError('OutcomeUnknown', 'Daemon fault injection outcome is unknown')
   }

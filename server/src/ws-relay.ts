@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
+import { INVALID_DAEMON_RESPONSE_MESSAGE } from './daemon-client.js'
 import { sessions } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 
@@ -176,7 +177,7 @@ export async function openRelay(
         'subscribe-response',
         requestId,
         parsed.success ? parsed.data.code : 'InvalidDaemonResponse',
-        parsed.success ? parsed.data.message : 'Daemon returned an invalid error',
+        parsed.success ? parsed.data.message : INVALID_DAEMON_RESPONSE_MESSAGE,
       ),
     )
     return { lastSeq, subscribed: false, terminal: false }
@@ -191,7 +192,7 @@ export async function openRelay(
         'subscribe-response',
         requestId,
         'InvalidDaemonResponse',
-        'Daemon returned an invalid SSE response',
+        INVALID_DAEMON_RESPONSE_MESSAGE,
       ),
     )
     return { lastSeq, subscribed: false, terminal: false }

@@ -838,7 +838,7 @@ describe('managed Runtime Worker HTTP server', () => {
       registry.projectWorkerMessages(335153, result.committedThrough)
       return null
     })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, { taskId: 1013, agentId: 603396, runtimeType: 'pi' })
     registry.attachTurnQueue(335153)
     registry.openWorkerSession({
       sessionId: 335153,
@@ -918,7 +918,7 @@ describe('managed Runtime Worker HTTP server', () => {
     const handle = new WorkerRuntimeSessionHandle(runtime.runtimeSessionId, (path, body) =>
       client.request(path, body),
     )
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, { taskId: 1013, agentId: 603396, runtimeType: 'pi' })
     registry.attachTurnQueue(335153)
     registry.openWorkerSession({
       sessionId: 335153,

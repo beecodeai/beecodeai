@@ -507,6 +507,25 @@ describe('Computer health pages', () => {
     await waitFor(() => expect(api.resource).toHaveBeenCalledTimes(2))
   })
 
+  it('shows the resource error on a cold open instead of 暂无资源数据', async () => {
+    // 回归（task 44326）：请求失败时 store 不保留 resource，错误文案不能只挂在 resource 块里。
+    api.resource.mockRejectedValue(
+      new SdkError(
+        '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员',
+        502,
+        'InvalidDaemonResponse',
+      ),
+    )
+    renderComputerPage('/resources/1')
+
+    expect(
+      await screen.findByText(
+        '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员（错误码：InvalidDaemonResponse）',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('暂无资源数据')).not.toBeInTheDocument()
+  })
+
   it('keeps the last resource snapshot visible when manual refresh fails', async () => {
     renderComputerPage('/resources/1')
     await screen.findByText('运行中 · 3 秒')

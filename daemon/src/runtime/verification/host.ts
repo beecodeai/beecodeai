@@ -27,7 +27,10 @@ import type { RuntimeVerificationProviderConfig } from './provider-config'
 import type { RuntimeVerificationScenarioName } from './report'
 
 interface RegistryPort {
-  registerOpening(sessionId: number): void
+  registerOpening(
+    sessionId: number,
+    identity: { taskId: number; agentId: number; runtimeType: string },
+  ): void
   publishWorker(options: {
     sessionId: number
     taskId: number
@@ -242,7 +245,11 @@ export class RuntimeVerificationHost {
     agentId: number,
     runtimeSessionId?: string,
   ): Promise<RuntimeVerificationOpenAttempt> {
-    this.options.registry.registerOpening(sessionId)
+    this.options.registry.registerOpening(sessionId, {
+      taskId: workspace.taskId,
+      agentId,
+      runtimeType: this.options.runtimeType,
+    })
     let scope: RuntimeResourceScope | undefined
     let worker: CreatedWorker | undefined
     let gatewayToken: string | null = null
@@ -462,8 +469,8 @@ export async function startRuntimeVerificationHost(options: {
     providerConfig: options.providerConfig,
     allocateId,
     registry: {
-      registerOpening: (sessionId) => {
-        registry.registerPlaceholder(sessionId)
+      registerOpening: (sessionId, identity) => {
+        registry.registerPlaceholder(sessionId, identity)
         registry.attachTurnQueue(sessionId)
       },
       publishWorker: ({ handle, ...session }) => {

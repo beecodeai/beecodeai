@@ -11,7 +11,7 @@ const ctx: HandlerCtx = { registry: {} as SessionRegistry, requestId: 'resource-
 function fakeMonitor(psiHealth: { memory: string; io: string }) {
   return {
     getPsiHealth: () => ({ ...psiHealth, path: '/fake/sessions' }),
-    freezeSnapshot: async () => ({ activeSessionCount: 0, sessions: [] }),
+    freezeSnapshot: async () => ({ sessions: [] }),
   }
 }
 

@@ -314,17 +314,25 @@ export class SessionRegistry {
     return result
   }
 
-  /** 注册占位 entry（只创建 buffer，不创建 TurnQueue 和 RuntimeSessionHandle）。 */
-  registerPlaceholder(sessionId: number): SessionEntry {
+  /**
+   * 注册占位 entry（只创建 buffer，不创建 TurnQueue 和 RuntimeSessionHandle）。
+   *
+   * 身份必须在占位时就写入：worker 启动期间 scope 已存在，资源快照会读到这条 entry；
+   * 若此时 task/agent 仍是 0，daemon/runtime/resource 的出站 schema 校验会失败。
+   */
+  registerPlaceholder(
+    sessionId: number,
+    identity: { taskId: number; agentId: number; runtimeType: string },
+  ): SessionEntry {
     if (this.entries.has(sessionId)) {
       throw new RpcError('InvalidParams', `会话 ${sessionId} 已存在`)
     }
     const buffer = this.buffers.create(sessionId)
     const entry: SessionEntry = {
       sessionId,
-      agentId: 0,
-      taskId: 0,
-      runtimeType: '',
+      agentId: identity.agentId,
+      taskId: identity.taskId,
+      runtimeType: identity.runtimeType,
       session: null as never,
       turnQueue: null as never,
       buffer,

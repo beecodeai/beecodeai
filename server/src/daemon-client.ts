@@ -7,6 +7,31 @@ export type DaemonClientErrorCode =
   | 'InvalidDaemonResponse'
   | 'DaemonRpcError'
 export const DEFAULT_DAEMON_TIMEOUT_MS = 30_000
+
+/**
+ * 电脑端响应异常的唯一安全文案。
+ *
+ * 原则：错误在源头安全化一次，其余层只透传、不二次过滤。
+ * Server 自己检测到 Daemon 响应异常时，在产生 DaemonClientError 的地方就给这句
+ * 用户可执行的话；Daemon 自己产生的 message 已经安全，出口原样透传。
+ */
+export const INVALID_DAEMON_RESPONSE_MESSAGE =
+  '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员'
+
+/**
+ * 电脑端响应异常：在源头给安全文案，并记录可定位上下文。
+ * 只记 computerId/action/异常类别，不记原始 body，避免把敏感内容写进日志。
+ */
+function invalidDaemonResponse(
+  computerId: number,
+  action: string,
+  detail: 'invalid JSON' | 'invalid error body' | 'invalid success response',
+): DaemonClientError {
+  console.error(
+    `[daemon-client] invalid daemon response computerId=${computerId} action=${action} detail=${detail}`,
+  )
+  return new DaemonClientError('InvalidDaemonResponse', INVALID_DAEMON_RESPONSE_MESSAGE)
+}
 export class DaemonClientError extends Error {
   constructor(
     public readonly code: DaemonClientErrorCode,
@@ -94,7 +119,7 @@ export class DaemonClient {
     try {
       json = await response.json()
     } catch {
-      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
+      throw invalidDaemonResponse(computerId, 'status', 'invalid JSON')
     }
     if (!response.ok) {
       const daemonError = errorResponse.safeParse(json)
@@ -103,10 +128,10 @@ export class DaemonClient {
           status: response.status,
           ...daemonError.data,
         })
-      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
+      throw invalidDaemonResponse(computerId, 'status', 'invalid error body')
     }
     if (typeof json !== 'object' || json === null || Array.isArray(json))
-      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
+      throw invalidDaemonResponse(computerId, 'status', 'invalid JSON')
     return json as Record<string, unknown>
   }
   recordSuccess(computerId: number): void {
@@ -258,11 +283,10 @@ export class DaemonClient {
       try {
         json = await response.json()
       } catch {
-        throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
+        throw invalidDaemonResponse(computerId, action, 'invalid JSON')
       }
       const parsed = errorResponse.safeParse(json)
-      if (!parsed.success)
-        throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
+      if (!parsed.success) throw invalidDaemonResponse(computerId, action, 'invalid error body')
       throw new DaemonClientError('DaemonRpcError', parsed.data.message, {
         status: response.status,
         ...parsed.data,
@@ -310,7 +334,7 @@ export class DaemonClient {
     try {
       json = await response.json()
     } catch {
-      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned invalid JSON')
+      throw invalidDaemonResponse(computerId, action, 'invalid JSON')
     }
     if (!response.ok) {
       const daemonError = errorResponse.safeParse(json)
@@ -319,14 +343,10 @@ export class DaemonClient {
           status: response.status,
           ...daemonError.data,
         })
-      throw new DaemonClientError('InvalidDaemonResponse', 'Daemon returned an invalid error')
+      throw invalidDaemonResponse(computerId, action, 'invalid error body')
     }
     const p = schema.safeParse(json)
-    if (!p.success)
-      throw new DaemonClientError(
-        'InvalidDaemonResponse',
-        'Daemon returned an invalid success response',
-      )
+    if (!p.success) throw invalidDaemonResponse(computerId, action, 'invalid success response')
     if (recordEvidence) this.recordSuccess(computerId)
     return p.data
   }

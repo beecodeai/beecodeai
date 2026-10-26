@@ -123,7 +123,6 @@ export interface SessionResourceSnapshot {
 
 /** 全局资源快照 (只读，供 daemon/resource API 使用) */
 export interface ResourceSnapshot {
-  activeSessionCount: number
   sessions: SessionResourceSnapshot[]
 }
 
@@ -584,10 +583,7 @@ export class ResourceMonitor {
       }
     }
 
-    return {
-      activeSessionCount: scopes.length,
-      sessions,
-    }
+    return { sessions }
   }
 
   /** 读 sessions 聚合压力（优先用注入回调，fallback 到 cgroup 文件） */
