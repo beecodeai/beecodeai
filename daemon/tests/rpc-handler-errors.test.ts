@@ -37,11 +37,7 @@ describe('daemon RPC handler error classification', () => {
       message: '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员',
     })
     // 转成 RpcError 前已把 issues（含字段路径）写进日志，管理员仍可定位。
-    const logged = vi
-      .mocked(console.error)
-      .mock.calls.flat()
-      .map(String)
-      .join('\n')
+    const logged = vi.mocked(console.error).mock.calls.flat().map(String).join('\n')
     expect(logged).toContain('taskId')
     expect(logged).toContain('too_small')
   })
