@@ -14,7 +14,7 @@ import {
 } from '../../src/gitea-team-sync.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { giteaRepoName } from '../../src/slug-name.js'
+import { giteaRepoName, giteaTeamName } from '../../src/slug-name.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { FakeGitea } from '../fixtures/fake-gitea.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
@@ -37,6 +37,7 @@ let ownerToken: string
 let memberToken: string
 let pendingToken: string
 let outsiderToken: string
+let superToken: string
 let ownerId: number
 let memberId: number
 let pendingId: number
@@ -113,7 +114,7 @@ async function seedRepo(): Promise<void> {
   const now = Date.now()
   const name = '内置库'
   const giteaName = giteaRepoName(name, 1)
-  fake.createRepo(giteaName)
+  const fakeRepo = fake.createRepo(giteaName)
   const [row] = await target.database.orm
     .insert(repos)
     .values({
@@ -123,7 +124,7 @@ async function seedRepo(): Promise<void> {
       computerId: null,
       gitUrl: `${gitea.url}/beecodeai/${giteaName}.git`,
       branch: 'main',
-      giteaRepoId: 1,
+      giteaRepoId: fakeRepo.id,
       giteaRepoName: giteaName,
       giteaSyncError: null,
       localPath: null,
@@ -149,6 +150,7 @@ beforeEach(async () => {
   memberToken = await seedHumanSession(target.database, 'team-member')
   pendingToken = await seedHumanSession(target.database, 'team-pending')
   outsiderToken = await seedHumanSession(target.database, 'team-outsider')
+  superToken = await seedHumanSession(target.database, 'team-super', { isSuperAdmin: true })
   deps = createServerDependencies(target.database, {
     daemonTransport: createTestDaemonTransport(target.database),
     publicUrl: 'https://center.example.test',
@@ -298,7 +300,7 @@ describe('团队 Gitea 访问同步', () => {
     expect(fake.teamMembers.get(giteaTeamId) ?? new Set()).not.toContain('outsider-gitea')
   })
 
-  it('已映射团队 404 时重建；skipped 不写 / 不清 giteaSyncError', async () => {
+  it('已映射团队 404 时重建；无 live 库时收敛并清 giteaSyncError', async () => {
     await rpc('team/syncGiteaAccess', { teamId })
     const oldTeamId = await currentGiteaTeamId()
     fake.teams.delete(oldTeamId)
@@ -321,7 +323,8 @@ describe('团队 Gitea 访问同步', () => {
       .select({ error: teams.giteaSyncError })
       .from(teams)
       .where(eqTeam())
-    expect(row?.error).toBe('旧错误')
+    // 有映射但无 live 库：改名 / units 已收敛，旧 error 必须清掉。
+    expect(row?.error).toBeNull()
   })
 
   it('成员超过 30 人时，移除第 2 页成员也能生效', async () => {
@@ -385,7 +388,7 @@ describe('团队 Gitea 访问同步', () => {
     expect(fake.repoTeams.get(repo.id) ?? new Set()).toContain(1)
   })
 
-  it('no-team / team-deleted skipped 不写 error 且不发 Gitea 请求', async () => {
+  it('no-team no-op；已删团队无映射清 error 且不发 Gitea 请求', async () => {
     await target.database.orm.update(teams).set({ giteaSyncError: '旧错误' }).where(eqTeam())
     fake.requests.length = 0
     const noTeam = await syncTeam(target.database.orm, deps.secretBox, teamId, {
@@ -406,7 +409,8 @@ describe('团队 Gitea 访问同步', () => {
       .select({ error: teams.giteaSyncError })
       .from(teams)
       .where(eqTeam())
-    expect(row?.error).toBe('旧错误')
+    // 无 giteaTeamId = 没有可撤销的 Gitea 对象，清掉旧 error 即可，不能读配置。
+    expect(row?.error).toBeNull()
   })
 
   it('自动触发遇到已映射团队 404 也会重建；POST 失败保留旧映射', async () => {
@@ -437,6 +441,8 @@ describe('团队 Gitea 访问同步', () => {
   })
 
   it('deadline 已过期时 syncTeam 不发 Gitea 请求', async () => {
+    // 先让团队有映射：未映射 + createTeam:false 是 no-op，本来就不该发请求。
+    await rpc('team/syncGiteaAccess', { teamId })
     fake.requests.length = 0
     const result = await syncTeam(target.database.orm, deps.secretBox, teamId, {
       deadline: Date.now() - 1,
@@ -493,6 +499,285 @@ describe('团队 Gitea 访问同步', () => {
     })
     expect(missing.joined).toBe(0)
     expect(fake.requestsMatching('POST', '/orgs/beecodeai/teams')).toHaveLength(1)
+  })
+
+  it('删团队收敛：外部改名后仍按 id 撤访问、清成员、墓碑、清映射', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const giteaTeamId = await currentGiteaTeamId()
+    const [repo] = await target.database.orm.select().from(repos).where(eqRepo())
+    const giteaRepo = [...fake.repos.values()].find(
+      (entry) => entry.id === Number(repo?.giteaRepoId),
+    )
+    if (!giteaRepo) throw new Error('gitea repo missing')
+    // 模拟 Gitea 侧外部改名：DB 里还是旧名，撤访问必须按 id 取当前名。
+    giteaRepo.name = giteaRepo.name + '-renamed-externally'
+    await target.database.orm.update(repos).set({ deletedAt: Date.now() }).where(eqRepo())
+
+    const { body } = await rpc('team/delete', { id: teamId })
+    expect(body).toMatchObject({ deleted: true, giteaSyncError: null })
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(giteaTeamId)).toBe(false)
+    expect(fake.teamMembers.get(giteaTeamId)?.size ?? 0).toBe(0)
+    expect(fake.teams.get(giteaTeamId)?.name).toBe('deleted-' + String(teamId))
+    expect(fake.teams.has(giteaTeamId)).toBe(true)
+
+    const [row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.giteaTeamId).toBeNull()
+    expect(row?.giteaTeamName).toBeNull()
+    expect(row?.giteaSyncError).toBeNull()
+  })
+
+  it('删团队墓碑 PATCH 失败保留映射，重试只补墓碑且不复活权限', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const giteaTeamId = await currentGiteaTeamId()
+    await target.database.orm.update(repos).set({ deletedAt: Date.now() }).where(eqRepo())
+    fake.overrides.push({
+      method: 'PATCH',
+      path: '/api/v1/teams/' + String(giteaTeamId),
+      status: 500,
+    })
+
+    const failed = await rpc('team/delete', { id: teamId })
+    expect(String(failed.body.giteaSyncError)).toBeTruthy()
+    expect(fake.teamMembers.get(giteaTeamId)?.size ?? 0).toBe(0)
+    expect(fake.teams.get(giteaTeamId)?.name).not.toBe('deleted-' + String(teamId))
+    let [row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(Number(row?.giteaTeamId)).toBe(giteaTeamId)
+    expect(row?.giteaSyncError).toBeTruthy()
+
+    fake.overrides.length = 0
+    fake.requests.length = 0
+    const retry = await rpc(
+      'gitea/retrySync',
+      { kind: 'team', id: teamId },
+      humanHeaders(superToken),
+    )
+    expect(retry.body.ok).toBe(true)
+    expect(fake.teams.get(giteaTeamId)?.name).toBe('deleted-' + String(teamId))
+    ;[row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.giteaTeamId).toBeNull()
+    expect(row?.giteaSyncError).toBeNull()
+    expect(fake.requestsMatching('PUT', '/teams/')).toHaveLength(0)
+  })
+
+  it('删团队撤成员失败时不立墓碑；重试不把成员加回', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const giteaTeamId = await currentGiteaTeamId()
+    await target.database.orm.update(repos).set({ deletedAt: Date.now() }).where(eqRepo())
+    fake.overrides.push({
+      method: 'DELETE',
+      path: '/api/v1/teams/' + String(giteaTeamId) + '/members/member-gitea',
+      status: 500,
+    })
+
+    const failed = await rpc('team/delete', { id: teamId })
+    expect(String(failed.body.giteaSyncError)).toBeTruthy()
+    expect(fake.teams.get(giteaTeamId)?.name).not.toBe('deleted-' + String(teamId))
+    expect(fake.teamMembers.get(giteaTeamId)?.has('member-gitea')).toBe(true)
+
+    fake.overrides.length = 0
+    fake.requests.length = 0
+    const retry = await rpc(
+      'gitea/retrySync',
+      { kind: 'team', id: teamId },
+      humanHeaders(superToken),
+    )
+    expect(retry.body.ok).toBe(true)
+    expect(fake.teams.get(giteaTeamId)?.name).toBe('deleted-' + String(teamId))
+    expect(fake.teamMembers.get(giteaTeamId)?.size ?? 0).toBe(0)
+    expect(fake.requestsMatching('PUT', '/teams/')).toHaveLength(0)
+  })
+
+  it('已删团队无映射 + Gitea 未配置：删除 no-op，不写假 error', async () => {
+    await target.database.orm.update(repos).set({ deletedAt: Date.now() }).where(eqRepo())
+    delete process.env[KEYS.url]
+    delete process.env[KEYS.token]
+    delete process.env[KEYS.org]
+    fake.requests.length = 0
+
+    const { body } = await rpc('team/delete', { id: teamId })
+    expect(body).toMatchObject({ deleted: true, giteaSyncError: null })
+    expect(fake.requests).toHaveLength(0)
+    const [row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.giteaSyncError).toBeNull()
+  })
+
+  it('团队改名：PATCH 成功更新 giteaTeamName；冲突保留旧名 + error', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const giteaTeamId = await currentGiteaTeamId()
+    const renamed = giteaTeamName('新名字', teamId)
+    await rpc('team/update', { id: teamId, name: '新名字' })
+    await awaitTeamSyncs()
+    expect(fake.teams.get(giteaTeamId)?.name).toBe(renamed)
+    let [row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.giteaTeamName).toBe(renamed)
+
+    const conflict = giteaTeamName('冲突名字', teamId)
+    fake.createTeam(conflict)
+    await rpc('team/update', { id: teamId, name: '冲突名字' })
+    await awaitTeamSyncs()
+    ;[row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.name).toBe('冲突名字')
+    expect(row?.giteaTeamName).toBe(renamed)
+    expect(row?.giteaSyncError).toBeTruthy()
+  })
+
+  it('仓库全软删后团队改名仍收敛并清 error', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const giteaTeamId = await currentGiteaTeamId()
+    await target.database.orm.update(repos).set({ deletedAt: Date.now() }).where(eqRepo())
+    await target.database.orm.update(teams).set({ giteaSyncError: '旧错误' }).where(eqTeam())
+    const renamed = giteaTeamName('软删后改名', teamId)
+    await rpc('team/update', { id: teamId, name: '软删后改名' })
+    await awaitTeamSyncs()
+
+    expect(fake.teams.get(giteaTeamId)?.name).toBe(renamed)
+    const [row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.giteaTeamName).toBe(renamed)
+    expect(row?.giteaSyncError).toBeNull()
+  })
+
+  it('删团队移仓库 500 时保留映射与旧挂载，重试收敛', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const giteaTeamId = await currentGiteaTeamId()
+    const [repo] = await target.database.orm.select().from(repos).where(eqRepo())
+    if (!repo?.giteaRepoName) throw new Error('gitea repo name missing')
+    await target.database.orm.update(repos).set({ deletedAt: Date.now() }).where(eqRepo())
+    fake.overrides.push({
+      method: 'DELETE',
+      path:
+        '/api/v1/teams/' + String(giteaTeamId) + '/repos/beecodeai/' + String(repo.giteaRepoName),
+      status: 500,
+    })
+
+    const failed = await rpc('team/delete', { id: teamId })
+    expect(String(failed.body.giteaSyncError)).toBeTruthy()
+    expect(fake.teams.get(giteaTeamId)?.name).not.toBe('deleted-' + String(teamId))
+    expect(fake.repoTeams.get(Number(repo.giteaRepoId))?.has(giteaTeamId)).toBe(true)
+    let [row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(Number(row?.giteaTeamId)).toBe(giteaTeamId)
+    expect(row?.giteaSyncError).toBeTruthy()
+
+    fake.overrides.length = 0
+    fake.requests.length = 0
+    const retry = await rpc(
+      'gitea/retrySync',
+      { kind: 'team', id: teamId },
+      humanHeaders(superToken),
+    )
+    expect(retry.body.ok).toBe(true)
+    expect(fake.repoTeams.get(Number(repo.giteaRepoId))?.has(giteaTeamId)).toBe(false)
+    expect(fake.teams.get(giteaTeamId)?.name).toBe('deleted-' + String(teamId))
+    ;[row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.giteaTeamId).toBeNull()
+    expect(row?.giteaSyncError).toBeNull()
+    expect(fake.requestsMatching('PUT', '/teams/')).toHaveLength(0)
+  })
+
+  it('删团队时 Gitea 团队已不存在：清映射即完成，不报永久失败', async () => {
+    await rpc('team/syncGiteaAccess', { teamId })
+    const giteaTeamId = await currentGiteaTeamId()
+    await target.database.orm.update(repos).set({ deletedAt: Date.now() }).where(eqRepo())
+    fake.teams.delete(giteaTeamId)
+    fake.teamMembers.delete(giteaTeamId)
+
+    const { body } = await rpc('team/delete', { id: teamId })
+    expect(body).toMatchObject({ deleted: true, giteaSyncError: null })
+    const [row] = await target.database.orm.select().from(teams).where(eqTeam())
+    expect(row?.giteaTeamId).toBeNull()
+    expect(row?.giteaTeamName).toBeNull()
+    expect(row?.giteaSyncError).toBeNull()
+  })
+
+  it('syncFailures 只读；含失败库与已删团队，排除软删库', async () => {
+    const now = Date.now()
+    await target.database.orm.update(repos).set({ giteaSyncError: '仓库同步失败' }).where(eqRepo())
+    await target.database.orm.update(teams).set({ giteaSyncError: '团队同步失败' }).where(eqTeam())
+    const [deletedTeam] = await target.database.orm
+      .insert(teams)
+      .values({
+        ownerUserId: ownerId,
+        name: '已删团队',
+        description: null,
+        giteaTeamId: 777,
+        giteaTeamName: 'deleted-777',
+        deletedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: teams.id })
+    const [deletedRepo] = await target.database.orm
+      .insert(repos)
+      .values({
+        teamId,
+        name: '软删库',
+        repoType: 'builtin_gitea',
+        computerId: null,
+        gitUrl: gitea.url + '/beecodeai/soft-deleted.git',
+        branch: 'main',
+        giteaRepoId: 55,
+        giteaRepoName: 'soft-deleted',
+        giteaSyncError: '软删错误',
+        deletedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: repos.id })
+    fake.requests.length = 0
+
+    const { body } = await rpc('gitea/syncFailures', {}, humanHeaders(superToken))
+    expect(fake.requests).toHaveLength(0)
+    expect(body.repos).toEqual([
+      {
+        kind: 'repo',
+        id: repoId,
+        name: '内置库',
+        teamName: '产品团队',
+        gitUrl: expect.any(String),
+        giteaRepoName: expect.any(String),
+        error: '仓库同步失败',
+      },
+    ])
+    expect(body.repos.some((item: { id: number }) => item.id === Number(deletedRepo?.id))).toBe(
+      false,
+    )
+    expect(body.teams).toEqual(
+      expect.arrayContaining([
+        { kind: 'team', id: teamId, name: '产品团队', deleted: false, error: '团队同步失败' },
+        {
+          kind: 'team',
+          id: Number(deletedTeam?.id),
+          name: '已删团队',
+          deleted: true,
+          error: null,
+        },
+      ]),
+    )
+  })
+
+  it('retrySync：非超管拒绝、项不存在 NotFound、repo 重试成功', async () => {
+    const denied = await rpc('gitea/syncFailures', {}, humanHeaders(ownerToken))
+    expect(denied.response.status).toBe(403)
+
+    const missing = await rpc(
+      'gitea/retrySync',
+      { kind: 'repo', id: 999999 },
+      humanHeaders(superToken),
+    )
+    expect(missing.response.status).toBe(404)
+
+    await target.database.orm.update(repos).set({ giteaSyncError: '旧错误' }).where(eqRepo())
+    const retry = await rpc(
+      'gitea/retrySync',
+      { kind: 'repo', id: repoId },
+      humanHeaders(superToken),
+    )
+    expect(retry.body.ok).toBe(true)
+    expect(retry.body.error).toBeNull()
+    const [row] = await target.database.orm
+      .select({ error: repos.giteaSyncError })
+      .from(repos)
+      .where(eqRepo())
+    expect(row?.error).toBeNull()
   })
 })
 

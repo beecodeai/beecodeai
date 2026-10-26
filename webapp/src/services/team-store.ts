@@ -38,7 +38,7 @@ interface TeamActions {
     id: number,
     updates: { name?: string; description?: string | null; ownerUserId?: number },
   ) => Promise<void>
-  removeTeam: (id: number) => Promise<void>
+  removeTeam: (id: number) => Promise<{ giteaSyncError: string | null }>
   setActiveTeam: (id: number) => void
   resetSelection: () => void
   getActiveTeam: () => TeamConfig | undefined
@@ -180,13 +180,14 @@ export const useTeamStore = create<TeamState & TeamActions>((set, get) => ({
   removeTeam: async (id) => {
     const client = getClient()
     if (!client) throw new Error('未连接服务器')
-    await client.team.delete({ id })
+    const result = await client.team.delete({ id })
     set((s) => ({
       teams: s.teams.filter((team) => team.id !== id),
       activeTeamId: s.activeTeamId === id ? DEFAULT_TEAM_ID : s.activeTeamId,
     }))
     // 团队删除后其凭证冻结：列表的可见性、冻结 badge 与 taskCount 都会变。
     void useCredentialStore.getState().refreshCredentials()
+    return { giteaSyncError: result.giteaSyncError ?? null }
   },
 
   setActiveTeam: (id) => {

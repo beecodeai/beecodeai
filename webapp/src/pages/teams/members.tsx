@@ -328,6 +328,30 @@ export function TeamMembers() {
               <p className="px-4 pb-4 text-[13px] leading-5 text-muted-foreground">
                 添加一个「内置 Git」代码库后，这里会显示成员的访问状态。
               </p>
+              {giteaAccess.syncError ? (
+                <p className="px-4 pb-3 text-[13px] leading-5 text-destructive">
+                  上次同步失败：{giteaAccess.syncError}
+                </p>
+              ) : null}
+              {giteaAccess.syncError ? (
+                team.canGovern ? (
+                  <div className="px-4 pb-4">
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      className="w-full"
+                      disabled={giteaSyncing}
+                      onClick={() => void syncGitea()}
+                    >
+                      {giteaSyncing ? '更新中…' : '重试'}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="px-4 pb-4 text-[13px] leading-5 text-muted-foreground">
+                    联系团队负责人重试。
+                  </p>
+                )
+              ) : null}
             </>
           ) : giteaAccess.state === 'unavailable' ? (
             <>

@@ -41,6 +41,8 @@ export const SUPERADMIN = new Set<string>([
   'serverConfig/update',
   'gitea/ensureOrg',
   'gitea/orgStatus',
+  'gitea/retrySync',
+  'gitea/syncFailures',
   'gitea/testConnection',
   'search/rebuild',
   'search/status',

@@ -60,6 +60,8 @@ const searchStub = {
 const SUPERADMIN_METHODS = [
   'gitea/ensureOrg',
   'gitea/orgStatus',
+  'gitea/retrySync',
+  'gitea/syncFailures',
   'serverConfig/list',
   'serverConfig/update',
   'gitea/testConnection',
@@ -72,7 +74,7 @@ const SUPERADMIN_METHODS = [
   'server/backup/status',
 ]
 
-it('classifies exactly the twelve superadmin methods and leaves the rest open', () => {
+it('classifies exactly the fourteen superadmin methods and leaves the rest open', () => {
   expect([...SUPERADMIN].sort()).toEqual([...SUPERADMIN_METHODS].sort())
   const entries = new Map(serverAudienceEntries())
   for (const method of SUPERADMIN_METHODS) expect(entries.get(method)).toBe('superadmin')

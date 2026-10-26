@@ -14,6 +14,7 @@ const repo = (
     repoType: 'git' | 'builtin_gitea' | 'local_path'
     gitUrl: string | null
     localPath: string | null
+    giteaRepoName: string | null
     giteaSyncError: string | null
     pinnedAt: number | null
   }> = {},
@@ -23,6 +24,7 @@ const repo = (
   repoType: overrides.repoType ?? ('git' as const),
   gitUrl: 'gitUrl' in overrides ? (overrides.gitUrl ?? null) : 'git@github.com:beecodeai/x.git',
   localPath: overrides.localPath ?? null,
+  giteaRepoName: overrides.giteaRepoName ?? null,
   giteaSyncError: overrides.giteaSyncError ?? null,
   pinnedAt: overrides.pinnedAt ?? null,
 })
@@ -70,6 +72,19 @@ describe('repoSourceLabel', () => {
         repo(7, 'g', { repoType: 'builtin_gitea', gitUrl: null, giteaSyncError: '连接失败' }),
       ),
     ).toBe('创建失败')
+  })
+
+  it('builtin_gitea 建过但仓库不可用时显示「Gitea 仓库不可用」', () => {
+    expect(
+      repoSourceLabel(
+        repo(8, 'h', {
+          repoType: 'builtin_gitea',
+          gitUrl: null,
+          giteaRepoName: 'h-8',
+          giteaSyncError: 'Gitea 仓库已被删除',
+        }),
+      ),
+    ).toBe('Gitea 仓库不可用')
   })
 
   it('isRepoSelectable 只排除 gitUrl 为空的内置库', () => {

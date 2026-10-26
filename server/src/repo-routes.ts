@@ -659,7 +659,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     const deadline = Date.now() + GITEA_SYNC_BUDGET_MS
     const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
       deadline,
-      detachOtherTeams: changesTeam,
+      // 只改名时也要清掉上次换团队残留：任何成功的同步都必须保证仓库只挂当前团队。
+      detachOtherTeams: true,
     })
     pendingUserIds = result.pendingUserIds
     const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
@@ -700,6 +701,8 @@ const repoProvision: RpcHandler = async (ctx, raw) => {
   const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
     deadline,
     recreateMissing: p.recreateMissing,
+    // 详情页重试也要收敛旧团队，否则换团队失败后重试会假成功。
+    detachOtherTeams: true,
     audit: { actor: auditActor, ctx },
   })
   const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)

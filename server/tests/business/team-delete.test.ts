@@ -213,7 +213,7 @@ describe('team delete ignores tasks in soft-deleted repos', () => {
   it('只有软删库：团队可删，任务/事件/附件保留', async () => {
     const res = await rpc('team/delete', { id: 100 }, A.token)
     expect(res.response.status).toBe(200)
-    expect(res.body).toEqual({ deleted: true })
+    expect(res.body).toEqual({ deleted: true, giteaSyncError: null })
 
     const teamRow = await target.one<{ deletedAt: string | null }>(
       'SELECT "deletedAt" FROM teams WHERE id = 100',

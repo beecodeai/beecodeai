@@ -40,7 +40,7 @@ export class TeamModule {
     return this.#http.post('team/update', { ...params })
   }
 
-  delete(params: { id: number }): Promise<{ deleted: boolean }> {
+  delete(params: { id: number }): Promise<{ deleted: boolean; giteaSyncError: string | null }> {
     return this.#http.post('team/delete', { ...params })
   }
 

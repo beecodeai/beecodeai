@@ -1,7 +1,10 @@
 import type {
   GiteaEnsureOrgResult,
   GiteaOrgStatus,
+  GiteaRetrySyncParams,
+  GiteaRetrySyncResult,
   GiteaSsoTicket,
+  GiteaSyncFailures,
   GiteaSyncSelfResult,
   GiteaTestConnectionResponse,
 } from '../../schemas/gitea-api'
@@ -50,5 +53,15 @@ export class GiteaModule {
   /** App 关闭 Gitea WebView 后的兜底：把自己加入已映射团队。 */
   syncSelf(): Promise<GiteaSyncSelfResult> {
     return this.#http.post('gitea/syncSelf')
+  }
+
+  /** 超管：同步失败列表（只读，不触发 Gitea 请求）。 */
+  syncFailures(): Promise<GiteaSyncFailures> {
+    return this.#http.post('gitea/syncFailures')
+  }
+
+  /** 超管：按单项重跑 syncRepo / syncTeam。 */
+  retrySync(params: GiteaRetrySyncParams): Promise<GiteaRetrySyncResult> {
+    return this.#http.post('gitea/retrySync', { ...params })
   }
 }

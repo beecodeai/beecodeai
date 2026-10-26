@@ -16,10 +16,13 @@ import {
 } from './business-shared.js'
 import { agents, computers, repos, tasks, teamMembers, teams, users } from './db/schema.js'
 import {
+  enqueueTeamSync,
   GITEA_TEAM_ACCESS_BUDGET_MS,
+  GITEA_TEAM_SYNC_BUDGET_MS,
   logTeamSyncError,
   readTeamGiteaAccess,
   scheduleTeamSync,
+  syncTeam,
   syncTeamAccessNow,
 } from './gitea-team-sync.js'
 import { mapPostgresError } from './postgres-errors.js'
@@ -293,8 +296,12 @@ const teamUpdate: RpcHandler = async (ctx, raw) => {
       return row
     })
     clearRepoVisibilityCache()
+    const nameChanged = updated.name !== current.name
     if (changesOwner) ctx.deps.accessChanges.publish([Number(current.ownerUserId)])
-    if (changesOwner) void scheduleTeamSync(orm, ctx.deps.secretBox, p.id).catch(logTeamSyncError)
+    // 改名只改投影，负责人变化会改成员集合；描述变化不触发 Gitea 同步。
+    // createTeam:false：不能因为改名给从未开通过的团队凭空建 Gitea 团队。
+    if (changesOwner || nameChanged)
+      void scheduleTeamSync(orm, ctx.deps.secretBox, p.id).catch(logTeamSyncError)
     return await teamDetail(orm, Number(updated.id), actor)
   } catch (error) {
     teamNameConflict(error, p.name ?? String(current.name))
@@ -334,7 +341,20 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
     })
   })
   clearRepoVisibilityCache()
-  return { deleted: true }
+  // 删除已完成 DB 软删；Gitea 收敛失败不阻断删除，失败项保留映射与 error，
+  // 由 Git 配置的「同步失败」重试。预算从进队列前开始算，排队计入。
+  let giteaSyncError: string | null = null
+  try {
+    const deadline = Date.now() + GITEA_TEAM_SYNC_BUDGET_MS
+    const result = await enqueueTeamSync(p.id, () =>
+      syncTeam(orm, ctx.deps.secretBox, p.id, { deadline, createTeam: false }),
+    )
+    giteaSyncError = result.error?.message ?? null
+  } catch (error) {
+    console.error('[gitea] 删除团队后同步异常', { teamId: p.id, error })
+    giteaSyncError = 'Gitea 同步未完成，请稍后重试'
+  }
+  return { deleted: true, giteaSyncError }
 }
 
 const teamAddMember: RpcHandler = async (ctx, raw) => {

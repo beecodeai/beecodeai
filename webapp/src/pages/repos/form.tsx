@@ -201,9 +201,11 @@ export function RepoForm() {
   const builtinState =
     isBuiltin && repo
       ? repo.gitUrl === null
-        ? repo.giteaSyncError
-          ? 'failed'
-          : 'creating'
+        ? repo.giteaRepoName
+          ? 'unavailable'
+          : repo.giteaSyncError
+            ? 'failed'
+            : 'creating'
         : repo.giteaSyncError
           ? 'sync-error'
           : 'ok'
@@ -684,9 +686,14 @@ export function RepoForm() {
                       <div className="flex items-start gap-2">
                         <GitBranch size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
                         <div>
-                          <p className="text-sm">创建后自动生成</p>
+                          <p className="text-sm">
+                            {repo?.gitUrl ??
+                              (repo?.giteaRepoName ? 'Gitea 仓库不可用' : '创建后自动生成')}
+                          </p>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            创建后会自动生成 Gitea 仓库地址，详情里可以查看。
+                            {repo && !repo.gitUrl && repo.giteaRepoName
+                              ? 'Gitea 仓库当前不可用，请在上方重试或重新创建。'
+                              : '创建后会自动生成 Gitea 仓库地址，详情里可以查看。'}
                           </p>
                         </div>
                       </div>
@@ -956,6 +963,26 @@ export function RepoForm() {
           )}
         </div>
       )
+    if (builtinState === 'unavailable')
+      return (
+        <div className="mx-4 mt-4 rounded-xl bg-destructive/10 px-3.5 py-3 text-sm">
+          <p className="font-medium text-destructive">Gitea 仓库不可用</p>
+          <p className="mt-1 leading-5 text-destructive">
+            {repo.giteaSyncError ?? 'Gitea 仓库当前不可用，请重试。'}
+          </p>
+          <p className="mt-1 leading-5 text-muted-foreground">
+            代码库暂时不可用。修复 Gitea 后可在本页重试；若仓库已被删除，重试时会提示重新创建。
+          </p>
+          {interactive && (
+            <div className="mt-3">
+              <Button size="sm" onClick={() => void handleProvision()} disabled={provisioning}>
+                {provisioning && <Loader2 size={14} className="mr-1 animate-spin" />}
+                重试
+              </Button>
+            </div>
+          )}
+        </div>
+      )
     return (
       <div className="mx-4 mt-4 rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-700">
         <p className="font-medium">代码库可用；Gitea 同步失败</p>
@@ -1032,7 +1059,7 @@ export function RepoForm() {
                   <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
                     <span className="shrink-0 text-[15px] text-muted-foreground">Gitea 仓库</span>
                     <div className="min-w-0 flex-1 text-scroll text-[15px] text-foreground">
-                      {repo.gitUrl ?? '创建后自动生成'}
+                      {repo.gitUrl ?? (repo.giteaRepoName ? 'Gitea 仓库不可用' : '创建后自动生成')}
                     </div>
                     {repo.gitUrl && (
                       <button
@@ -1215,7 +1242,8 @@ export function RepoForm() {
                     <FormField label="Gitea 仓库">
                       <div className="flex items-center gap-2">
                         <div className="min-w-0 flex-1 text-scroll text-sm">
-                          {repo.gitUrl ?? '创建后自动生成'}
+                          {repo.gitUrl ??
+                            (repo.giteaRepoName ? 'Gitea 仓库不可用' : '创建后自动生成')}
                         </div>
                         {repo.gitUrl && (
                           <button

@@ -215,7 +215,9 @@ describe('TaskForm repo availability', () => {
       />,
     )
     expect(screen.queryByText('创建中')).not.toBeInTheDocument()
-    expect(screen.getByText('代码库创建中或创建失败，暂不可用')).toBeInTheDocument()
+    expect(
+      screen.getByText('代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理'),
+    ).toBeInTheDocument()
 
     rerender(
       <TaskForm

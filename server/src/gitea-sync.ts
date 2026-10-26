@@ -55,11 +55,22 @@ function branchOf(value: unknown): string {
   return typeof value === 'string' && value.trim() !== '' ? value : 'main'
 }
 
-async function writeSyncError(orm: ServerOrm, repoId: number, message: string): Promise<void> {
+async function writeSyncError(
+  orm: ServerOrm,
+  repoId: number,
+  message: string,
+  clearGitUrl = false,
+): Promise<void> {
   try {
     await orm
       .update(repos)
-      .set({ giteaSyncError: message, updatedAt: nowMs() })
+      .set({
+        giteaSyncError: message,
+        // 仓库丢失 / 归属或状态不符时，旧地址不再保证可用；清空后任务选择器与
+        // task/create 会立即挡住，保留 giteaRepoId / giteaRepoName 作为重试锚点。
+        ...(clearGitUrl ? { gitUrl: null } : {}),
+        updatedAt: nowMs(),
+      })
       .where(eq(repos.id, repoId))
   } catch (error) {
     console.error('[gitea] 写同步错误失败', { repoId, error })
@@ -330,7 +341,9 @@ export async function syncRepo(
     return { errorCode: null, pendingUserIds: [...pending] }
   } catch (error) {
     const repoError = gitea.toGiteaRepoError(error)
-    await writeSyncError(orm, repoId, repoError.message)
+    const clearGitUrl =
+      repoError.code === 'gitea_repo_missing' || repoError.code === 'gitea_repo_state_invalid'
+    await writeSyncError(orm, repoId, repoError.message, clearGitUrl)
     console.warn('[gitea] 仓库同步失败', {
       repoId,
       code: repoError.code,

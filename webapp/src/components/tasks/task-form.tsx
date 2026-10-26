@@ -103,7 +103,7 @@ export function TaskForm({
   /** 团队里有库但全不可用（创建中 / 创建失败）：给出与「没有库」不同的空态。 */
   const noSelectableRepoText =
     repos.some((repo) => repo.teamId === teamId) && teamRepos.length === 0
-      ? '代码库创建中或创建失败，暂不可用'
+      ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理'
       : undefined
 
   // 默认选第一个库；团队/库列表变化时，失效的选中回退到当前团队第一个库。
