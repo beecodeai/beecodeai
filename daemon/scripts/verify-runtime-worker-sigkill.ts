@@ -454,7 +454,7 @@ async function scenarioStartSigkill(): Promise<void> {
 
   console.log(`\n[scenario 1: start-phase SIGKILL] session=${sessionId}`)
   const { scope, cgroupPath } = await setupScope(sessionId)
-  registry.registerPlaceholder(sessionId)
+  registry.registerPlaceholder(sessionId, { taskId, agentId: 1, runtimeType })
   registry.attachTurnQueue(sessionId)
 
   const messageStorePath = join(
@@ -542,7 +542,7 @@ async function scenarioRunningSigkill(): Promise<void> {
 
   console.log(`\n[scenario 2: running-phase SIGKILL] session=${sessionId}`)
   const { scope, cgroupPath } = await setupScope(sessionId)
-  registry.registerPlaceholder(sessionId)
+  registry.registerPlaceholder(sessionId, { taskId, agentId: 1, runtimeType })
   registry.attachTurnQueue(sessionId)
 
   try {
@@ -657,7 +657,7 @@ async function scenarioClosingSigkill(): Promise<void> {
 
   console.log(`\n[scenario 3: closing-phase SIGKILL] session=${sessionId}`)
   const { scope, cgroupPath } = await setupScope(sessionId)
-  registry.registerPlaceholder(sessionId)
+  registry.registerPlaceholder(sessionId, { taskId, agentId: 1, runtimeType })
   registry.attachTurnQueue(sessionId)
 
   try {

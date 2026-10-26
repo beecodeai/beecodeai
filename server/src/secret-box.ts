@@ -171,6 +171,23 @@ export function deriveSecretKey(secret: string, schemeId: string = DEFAULT_SCHEM
   )
 }
 
+/** 从主密钥派生用途隔离的 32 字节 HMAC key；salt / info 由调用方给出，不落库。 */
+export function deriveServerKey(
+  salt: string,
+  info: string,
+  secret: string = resolveServerSecret(),
+): Buffer {
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      Buffer.from(secret, 'utf8'),
+      Buffer.from(salt, 'utf8'),
+      Buffer.from(info, 'utf8'),
+      32,
+    ),
+  )
+}
+
 export function createSecretBox(secret: string = resolveServerSecret()): SecretBox {
   const derivedKeys = new Map<string, Buffer>()
 

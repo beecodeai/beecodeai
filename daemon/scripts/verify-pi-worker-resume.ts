@@ -153,7 +153,7 @@ function findPiSessionFilePath(beecodeaiDir: string, runtimeSessionId: string): 
 }
 
 async function openWorker(sessionId: number, runtimeSessionId?: string) {
-  registry.registerPlaceholder(sessionId)
+  registry.registerPlaceholder(sessionId, { taskId, agentId, runtimeType: 'pi' })
   registry.attachTurnQueue(sessionId)
   const scope = await guard.createScope(sessionId)
   try {

@@ -26,7 +26,7 @@ import { logHttpIn, logHttpOut, logHttpStreamOut } from './request-logger'
 import type { PsiHealth } from './resources/resource-monitor'
 import { countResponseBody } from './response-byte-counter'
 import type { Router } from './router'
-import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
+import { classifyHandlerError, errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import { buildErrorBody, dispatchRpc, getClientIp, requestBodyBytes } from './rpc-http-handler'
 import type { SessionRegistry } from './session/registry'
 import type { SessionManager } from './session-manager/session-manager'
@@ -113,8 +113,7 @@ export function buildApp(deps: AppDeps): Hono {
     } catch (error) {
       if (error instanceof BadRequestError) reqBytes = error.bodyBytes
       if (!inboundLogged) logHttpIn(requestId, method, path, reqBytes, getClientIp(c.req.raw))
-      const rpcError =
-        error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
+      const rpcError = error instanceof RpcError ? error : classifyHandlerError(error)
       const internal = rpcError.code === 'InternalError'
       const status = errorCodeToHttpStatus(rpcError.code)
       const body = buildErrorBody(
@@ -131,7 +130,7 @@ export function buildApp(deps: AppDeps): Hono {
         Date.now() - start,
         serialized.bytes,
         serialized.text,
-        internal && error instanceof Error ? error : undefined,
+        error instanceof Error && (internal || !(error instanceof RpcError)) ? error : undefined,
       )
       return jsonResponse(serialized, {
         status,

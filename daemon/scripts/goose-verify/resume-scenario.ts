@@ -66,7 +66,11 @@ export async function runGooseResumeScenario(options: ResumeScenarioOptions): Pr
     {
       const scope = await guard.createScope(options.sessionId)
       const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-      registry.registerPlaceholder(options.sessionId)
+      registry.registerPlaceholder(options.sessionId, {
+        taskId: options.taskId,
+        agentId: options.taskId,
+        runtimeType: 'goose',
+      })
       registry.attachTurnQueue(options.sessionId)
       try {
         const worker = await createRuntimeWorkerSession({
@@ -120,7 +124,11 @@ export async function runGooseResumeScenario(options: ResumeScenarioOptions): Pr
     {
       const scope = await guard.createScope(options.sessionId)
       const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-      registry.registerPlaceholder(options.sessionId)
+      registry.registerPlaceholder(options.sessionId, {
+        taskId: options.taskId,
+        agentId: options.taskId,
+        runtimeType: 'goose',
+      })
       registry.attachTurnQueue(options.sessionId)
       try {
         const worker = await createRuntimeWorkerSession({

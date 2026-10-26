@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { preferredUsername } from '../../src/oidc/oidc-claims.js'
 import { isAllowedRedirect, type OidcRuntimeConfig } from '../../src/oidc/oidc-config.js'
 import {
+  deriveOidcKey,
   IDP_SESSION_TTL_MS,
   idpSessionCookie,
   readCookie,
@@ -9,6 +10,7 @@ import {
   verifyIdpSession,
 } from '../../src/oidc/oidc-session.js'
 import { SSO_TICKET_TTL_MS, SsoTicketStore } from '../../src/oidc/oidc-ticket-store.js'
+import { tokenSignature } from '../../src/token.js'
 
 const SECRET = 'unit-test-secret'
 
@@ -44,7 +46,7 @@ describe('IdP session cookie', () => {
   it('round-trips a signed session carrying its issue time in seconds', () => {
     const value = signIdpSession(42, 1_000, SECRET)
     expect(value).toMatch(/^42\.1\.[A-Za-z0-9_-]{22}$/)
-    expect(verifyIdpSession(value, 1_001, SECRET)).toEqual({ userId: 42, createdAt: 1 })
+    expect(verifyIdpSession(value, 1_001, SECRET)).toEqual({ authSessionId: 42, createdAt: 1 })
   })
 
   it('rejects tampered and wrong-secret values', () => {
@@ -54,15 +56,26 @@ describe('IdP session cookie', () => {
     expect(verifyIdpSession('not-a-session', 1_001, SECRET)).toBeNull()
   })
 
-  it('rejects a session whose issue time was rewritten while keeping the signature', () => {
+  it('rejects a session whose session id or issue time was rewritten while keeping the signature', () => {
     const [, createdAt, signature] = signIdpSession(42, 1_000, SECRET).split('.')
+    expect(verifyIdpSession(`43.${createdAt}.${signature}`, 1_001, SECRET)).toBeNull()
     expect(verifyIdpSession(`42.${Number(createdAt) + 1}.${signature}`, 1_001, SECRET)).toBeNull()
+  })
+
+  it('rejects a legacy userId-first cookie signed with the old idp-session key', () => {
+    const legacy = `42.1.${tokenSignature(deriveOidcKey('idp-session', SECRET), '42.1')}`
+    expect(verifyIdpSession(legacy, 1_001, SECRET)).toBeNull()
+  })
+
+  it('rejects a token that omits the idp domain from the signed message', () => {
+    const noDomain = `42.1.${tokenSignature(deriveOidcKey('idp-session-v2', SECRET), '42.1')}`
+    expect(verifyIdpSession(noDomain, 1_001, SECRET)).toBeNull()
   })
 
   it('rejects a session at the end of its absolute TTL', () => {
     const value = signIdpSession(42, 1_000, SECRET)
     expect(verifyIdpSession(value, 1_000 + IDP_SESSION_TTL_MS - 1, SECRET)).toEqual({
-      userId: 42,
+      authSessionId: 42,
       createdAt: 1,
     })
     expect(verifyIdpSession(value, 1_000 + IDP_SESSION_TTL_MS, SECRET)).toBeNull()
@@ -88,7 +101,7 @@ describe('SSO ticket store', () => {
     const store = new SsoTicketStore()
     const token = store.create(1, 'http://gitea.test/user/oauth2/beecodeai', 1_000)
     expect(store.consume(token, 1_001)).toEqual({
-      userId: 1,
+      authSessionId: 1,
       redirect: 'http://gitea.test/user/oauth2/beecodeai',
       expiresAt: 1_000 + SSO_TICKET_TTL_MS,
     })

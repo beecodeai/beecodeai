@@ -227,7 +227,7 @@ export function createStreamUpgradeHandler(
           socket.destroy()
           return
         }
-        const signer = humanFileSigner(principal, rawToken)
+        const signer = humanFileSigner(principal)
         wss.handleUpgrade(req, socket, head, (ws) => {
           connections.set(ws, { principal, signer, requestId, clientIp, connectedAt: Date.now() })
           logWsHandshakeOut(requestId, 101, Date.now() - startedAt)

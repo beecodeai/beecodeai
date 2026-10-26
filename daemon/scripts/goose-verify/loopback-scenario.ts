@@ -115,7 +115,7 @@ export async function runGooseLoopbackScenario(options: LoopbackScenarioOptions)
   assert.equal(guard.fallbackReason, 'cgroup-ready', `cgroup unavailable: ${guard.fallbackReason}`)
   const cgroupPath = join(options.cgroupRoot, 'sessions', String(sessionId))
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-  registry.registerPlaceholder(sessionId)
+  registry.registerPlaceholder(sessionId, { taskId: sessionId, agentId: 1, runtimeType: 'goose' })
   registry.attachTurnQueue(sessionId)
   let messageStorePath: string | undefined
   let processTree: ProcessSnapshot[] = []

@@ -33,6 +33,9 @@ import {
 } from '../../src/session/message-store/sqlite-store'
 import { SessionRegistry } from '../../src/session/registry'
 
+/** 占位会话的身份：worker 启动期间资源快照必须能拿到真实 task/agent。 */
+const placeholderIdentity = { taskId: 1013, agentId: 603396, runtimeType: 'claude' }
+
 /** 创建 mock runtimeSession */
 function makeMockRuntimeSession(opts?: {
   messages?: () => AsyncGenerator<import('../../src/runtime/interface').RuntimeOutput>
@@ -695,9 +698,13 @@ describe('SessionRegistry (Route S)', () => {
 
   it('registerPlaceholder creates entry with preparing status', () => {
     const registry = new SessionRegistry()
-    const entry = registry.registerPlaceholder(335153)
+    const entry = registry.registerPlaceholder(335153, placeholderIdentity)
     expect(entry.sessionId).toBe(335153)
     expect(entry.status).toBe('preparing')
+    // 占位期间资源快照会读到这条 entry：身份必须在此时就是真实的 task/agent。
+    expect(entry.taskId).toBe(placeholderIdentity.taskId)
+    expect(entry.agentId).toBe(placeholderIdentity.agentId)
+    expect(entry.runtimeType).toBe(placeholderIdentity.runtimeType)
     expect(entry.session).toBeNull()
     expect(entry.turnQueue).toBeNull()
     expect(entry.buffer).toBeDefined()
@@ -707,7 +714,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('does not run the idle TTL while a session is preparing', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 50 })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
 
     await new Promise((resolve) => setTimeout(resolve, 80))
 
@@ -717,8 +724,10 @@ describe('SessionRegistry (Route S)', () => {
 
   it('registerPlaceholder throws if sessionId already exists', () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder(335153)
-    expect(() => registry.registerPlaceholder(335153)).toThrow('会话 335153 已存在')
+    registry.registerPlaceholder(335153, placeholderIdentity)
+    expect(() => registry.registerPlaceholder(335153, placeholderIdentity)).toThrow(
+      '会话 335153 已存在',
+    )
   })
 
   it('registerPlaceholder throws if session already opened', () => {
@@ -727,12 +736,14 @@ describe('SessionRegistry (Route S)', () => {
       sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
-    expect(() => registry.registerPlaceholder(335153)).toThrow('会话 335153 已存在')
+    expect(() => registry.registerPlaceholder(335153, placeholderIdentity)).toThrow(
+      '会话 335153 已存在',
+    )
   })
 
   it('close works on preparing entry', async () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     await registry.close(335153)
     expect(registry.get(335153)).toBeUndefined()
     expect(registry.activeCount).toBe(0)
@@ -740,7 +751,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('interrupt throws SessionNotReady on preparing entry', async () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     await expect(registry.interrupt(335153)).rejects.toThrow('会话 335153 仍处于准备中状态')
   })
 
@@ -748,7 +759,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('enqueueSessionNotice pushes a session-notice synthetic prompt', async () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     const turnQueue = registry.attachTurnQueue(335153)
     registry.enqueueSessionNotice(335153, 'notice-text')
     await expect(turnQueue.drainAll()).resolves.toEqual([
@@ -763,7 +774,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('lastTerminalNotice returns the most recent terminal notice', () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     registry.get(335153)!.messageReader = {
       maxSeq: () => 30,
       listNormalizedPage: () => ({
@@ -781,7 +792,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('lastTerminalNotice does not fall back to a stale older notice', () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     registry.get(335153)!.messageReader = {
       maxSeq: () => 30,
       listNormalizedPage: () => ({
@@ -798,7 +809,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('lastTerminalNotice returns null without a reader', () => {
     const registry = new SessionRegistry()
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     expect(registry.lastTerminalNotice(335153)).toBeNull()
   })
 
@@ -810,7 +821,7 @@ describe('SessionRegistry (Route S)', () => {
       seed.close()
 
       const registry = new SessionRegistry()
-      const entry = registry.registerPlaceholder(308836)
+      const entry = registry.registerPlaceholder(308836, placeholderIdentity)
       entry.runtimeType = 'claude'
       entry.messageStorePath = storePath
       entry.projector = { projectThrough: vi.fn() } as never
@@ -840,7 +851,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('openSession reuses preparing entry', () => {
     const registry = new SessionRegistry()
-    const placeholder = registry.registerPlaceholder(335153)
+    const placeholder = registry.registerPlaceholder(335153, placeholderIdentity)
     registry.attachTurnQueue(335153)
     const entry = registry.openSession({
       sessionId: 335153,
@@ -858,7 +869,7 @@ describe('SessionRegistry (Route S)', () => {
 
   it('openSession with preparing entry does not create new buffer', () => {
     const registry = new SessionRegistry()
-    const placeholder = registry.registerPlaceholder(335153)
+    const placeholder = registry.registerPlaceholder(335153, placeholderIdentity)
     registry.attachTurnQueue(335153)
     const bufferBefore = placeholder.buffer
     const entry = registry.openSession({
@@ -872,7 +883,7 @@ describe('SessionRegistry (Route S)', () => {
 describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
   it('创建并挂载空 turnQueue；Task Event 只能由 catch-up admission pushBatch', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     const q = registry.attachTurnQueue(335153)
     expect(q).toBeDefined()
     expect(registry.get(335153)!.turnQueue).toBe(q)
@@ -887,14 +898,14 @@ describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
 
   it('turnQueue 已挂载时抛错（防重复挂载）', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     registry.attachTurnQueue(335153)
     expect(() => registry.attachTurnQueue(335153)).toThrow(/已挂载/)
   })
 
   it('挂载后 entry 仍为 preparing 状态（attach 不改变 status）', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     registry.attachTurnQueue(335153)
     expect(registry.get(335153)!.status).toBe('preparing')
   })
@@ -903,7 +914,7 @@ describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
 describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
   it('复用 preparing entry 但未 attach turnQueue → 抛错', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     expect(() =>
       registry.openSession({
         sessionId: 335153,
@@ -914,7 +925,7 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
 
   it('复用 preparing entry 且已 attach turnQueue → 正常 openSession', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, placeholderIdentity)
     registry.attachTurnQueue(335153)
     const entry = registry.openSession({
       sessionId: 335153,
@@ -939,7 +950,7 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
 describe('discardOpeningSession', () => {
   it('removes a failed pre-runtime placeholder so resume replacement can create a fresh session', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    registry.registerPlaceholder('stale')
+    registry.registerPlaceholder('stale', placeholderIdentity)
     registry.attachTurnQueue('stale')
 
     registry.discardOpeningSession('stale')

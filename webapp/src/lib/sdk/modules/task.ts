@@ -9,6 +9,7 @@ import type {
   TaskResponse,
   TaskSearchRequest,
   TaskSearchResponse,
+  TaskUserPreferenceResponse,
   UpdateTaskParams,
 } from '../../schemas/index.js'
 import type { TaskEvent } from '../../schemas/task-events.js'
@@ -131,11 +132,11 @@ export class TaskModule {
     return this.#http.post('task/setAutoFollowUp', { ...params })
   }
 
-  setPinned(params: { id: number; pinned: boolean }): Promise<TaskResponse> {
+  setPinned(params: { id: number; pinned: boolean }): Promise<TaskUserPreferenceResponse> {
     return this.#http.post('task/setPinned', { ...params })
   }
 
-  setWatching(params: { id: number; watching: boolean }): Promise<TaskResponse> {
+  setWatching(params: { id: number; watching: boolean }): Promise<TaskUserPreferenceResponse> {
     return this.#http.post('task/setWatching', { ...params })
   }
 

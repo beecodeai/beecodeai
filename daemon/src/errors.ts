@@ -7,6 +7,8 @@
  * HTTP/SSE transport maps these stable RPC codes to status-specific responses.
  */
 
+import { ZodError } from 'zod'
+
 /** 通用错误 */
 export const ErrorCode = {
   // 通用
@@ -17,6 +19,8 @@ export const ErrorCode = {
   MethodNotAllowed: 'MethodNotAllowed',
   PayloadTooLarge: 'PayloadTooLarge',
   InternalError: 'InternalError',
+  /** 出站数据不符合 wire 协议（电脑端产出的数据异常，不是 Server 故障） */
+  InvalidDaemonResponse: 'InvalidDaemonResponse',
   MessageProjectionFailed: 'MessageProjectionFailed',
 
   // 资源/执行态
@@ -74,6 +78,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   MethodNotAllowed: 405,
   PayloadTooLarge: 413,
   InternalError: 500,
+  InvalidDaemonResponse: 502,
   MessageProjectionFailed: 500,
   SessionNotFound: 404,
   MessageStoreNotFound: 404,
@@ -104,4 +109,22 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
 
 export function errorCodeToHttpStatus(code: string): number {
   return ERROR_CODE_TO_HTTP_STATUS[code as ErrorCodeValue] ?? 500
+}
+
+/**
+ * handler 抛出非 RpcError 时的唯一归类入口。
+ *
+ * 出站 schema 校验失败说明电脑端产出的数据与协议不符：这是电脑端数据异常，
+ * 不是 Server 故障，也不该让用户按"服务器内部错误"重试；给稳定的
+ * InvalidDaemonResponse(502)，让界面提示升级电脑端、让管理员拿到可定位的码。
+ * 其余异常才是真正未预期，保持 InternalError(500)。
+ */
+export function classifyHandlerError(error: unknown): RpcError {
+  if (error instanceof ZodError) {
+    return new RpcError(
+      'InvalidDaemonResponse',
+      '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员',
+    )
+  }
+  return new RpcError('InternalError', 'Internal error')
 }

@@ -4,6 +4,7 @@ import {
   createSecretBox,
   DEFAULT_DEV_SECRET,
   deriveSecretKey,
+  deriveServerKey,
   resolveServerSecret,
 } from '../../src/secret-box.js'
 
@@ -59,6 +60,18 @@ describe('secret-box', () => {
     expect(deriveSecretKey(DEFAULT_DEV_SECRET, 'aes').toString('hex')).toBe(
       '849e2e588dc4406a276f9658a723d721a752c233fba0237fc0b97e13cd394c13',
     )
+  })
+
+  it('derives domain-separated HMAC keys', () => {
+    const idp = deriveServerKey('beecodeai-oidc', 'idp-session-v2', 'test-secret')
+    const file = deriveServerKey('beecodeai-file-access', 'file-access-v1', 'test-secret')
+    const otherInfo = deriveServerKey('beecodeai-oidc', 'other', 'test-secret')
+    const otherSalt = deriveServerKey('other', 'idp-session-v2', 'test-secret')
+    expect(idp).toHaveLength(32)
+    expect(idp).not.toEqual(file)
+    expect(idp).not.toEqual(otherInfo)
+    expect(idp).not.toEqual(otherSalt)
+    expect(deriveServerKey('beecodeai-oidc', 'idp-session-v2', 'test-secret')).toEqual(idp)
   })
 
   it('resolves the dev default outside production and fails loud in production', () => {

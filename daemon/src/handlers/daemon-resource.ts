@@ -102,19 +102,21 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   const sessionMemMaxPercent = (daemonMemMax * SESSION_MEMORY_MAX_PERCENT) / 100
   const sessionMemMaxBytes = Math.floor(sysInfo.memTotalBytes * (sessionMemMaxPercent / 100))
 
-  const snapshots = resourceMonitor
-    ? await resourceMonitor.freezeSnapshot()
-    : { activeSessionCount: 0, sessions: [] }
+  const snapshots = resourceMonitor ? await resourceMonitor.freezeSnapshot() : { sessions: [] }
 
   const now = Date.now()
   const idleTimeoutMs = getIdleTimeoutMs()
-  const sessions = snapshots.sessions.map((s) => {
+  const sessions: DaemonResourceOut['sessions'] = []
+  for (const s of snapshots.sessions) {
     const entry = ctx.registry.get(s.sessionId)
     if (!entry) {
-      throw new Error(`resource snapshot references unknown session ${s.sessionId}`)
+      // scope 已建、registry entry 已被关闭流程移除：这条没有身份，跳过它，
+      // 不能让一条竞态数据打穿整份共享响应。
+      console.warn(`[daemon-resource] skip session ${s.sessionId}: registry entry missing`)
+      continue
     }
 
-    return {
+    sessions.push({
       sessionId: s.sessionId,
       taskId: entry.taskId,
       agentId: entry.agentId,
@@ -147,15 +149,14 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
         since: s.breaker.since ?? null,
       },
       activity: {
-        status: entry?.status ?? null,
-        runtimeOutputAgeMs:
-          entry && entry.lastRuntimeOutputAt > 0 ? now - entry.lastRuntimeOutputAt : null,
-        turnAgeMs: entry?.lastTurnAt ? now - entry.lastTurnAt : null,
+        status: entry.status,
+        runtimeOutputAgeMs: entry.lastRuntimeOutputAt > 0 ? now - entry.lastRuntimeOutputAt : null,
+        turnAgeMs: entry.lastTurnAt ? now - entry.lastTurnAt : null,
         idleDeadlineMs:
-          entry?.status === 'idle' && idleTimeoutMs > 0 ? entry.lastActiveAt + idleTimeoutMs : null,
+          entry.status === 'idle' && idleTimeoutMs > 0 ? entry.lastActiveAt + idleTimeoutMs : null,
       },
-    }
-  })
+    })
+  }
 
   // 读取 heavy workload 状态（cgroup 隔离生效时）
   const heavyWorkloads: HeavyWorkloadOut[] = []
@@ -210,7 +211,8 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     disk,
     btrfs,
     thermal,
-    activeSessionCount: snapshots.activeSessionCount,
+    // 与 sessions 行同源：跳过的 scope（entry 已移除 / 快照读取失败）不能只算计数。
+    activeSessionCount: sessions.length,
     sessions,
     heavyWorkloads: heavyWorkloads,
     ...(taskCleanup ? { taskCleanup } : {}),

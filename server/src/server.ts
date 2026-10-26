@@ -124,7 +124,6 @@ export class BeeCodeAIServer {
       await dependencies.computerReachability.start()
     } catch (error) {
       this.dependencies = null
-      await dependencies.computerReachability.stop()
       await this.database.close()
       this.database = null
       throw error
@@ -169,7 +168,6 @@ export class BeeCodeAIServer {
       this.closeWebSocket = null
       this.httpServer = null
       this.dependencies = null
-      await dependencies.computerReachability.stop()
       await dependencies.search.stop()
       await dependencies.auditRetention.stop()
       await this.database?.close()
@@ -198,7 +196,6 @@ export class BeeCodeAIServer {
     const server = this.httpServer
     this.httpServer = null
     await this.dependencies?.scheduler.stop()
-    await this.dependencies?.computerReachability.stop()
     await this.dependencies?.search.stop()
     await this.dependencies?.auditRetention.stop()
     await this.closeWebSocket?.()

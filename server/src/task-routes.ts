@@ -56,6 +56,7 @@ import {
   activeUserIdsInOrder,
   assertAllowedTaskAgentIds,
   type TaskUserStateRow,
+  taskUserPreferenceSnapshot,
   taskUserSnapshot,
   upsertTaskUserState,
   userStateFields,
@@ -781,7 +782,7 @@ const taskPinned: RpcHandler = async (ctx, raw) => {
     }
     return current
   })
-  return taskUserSnapshot(ctx.deps.db.orm, userId, task)
+  return taskUserPreferenceSnapshot(ctx.deps.db.orm, userId, task)
 }
 
 const taskWatching: RpcHandler = async (ctx, raw) => {
@@ -793,7 +794,7 @@ const taskWatching: RpcHandler = async (ctx, raw) => {
     await upsertTaskUserState(tx, userId, input.id, { watching: input.watching })
     return current
   })
-  return taskUserSnapshot(ctx.deps.db.orm, userId, task)
+  return taskUserPreferenceSnapshot(ctx.deps.db.orm, userId, task)
 }
 
 const taskSetOwner: RpcHandler = async (ctx, raw) => {

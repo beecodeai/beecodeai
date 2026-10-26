@@ -34,7 +34,7 @@ function setup(
   dirs.push(dir)
   const storePath = join(dir, 'session.sqlite')
   const writer = new SessionMessageWriter(335153, storePath)
-  registry.registerPlaceholder(335153)
+  registry.registerPlaceholder(335153, { taskId: 1013, agentId: 603396, runtimeType: 'pi' })
   registry.attachTurnQueue(335153)
   const entry = registry.openWorkerSession({
     sessionId: 335153,
@@ -171,7 +171,7 @@ describe('Pi Worker committed message projection', () => {
     const storePath = join(dir, 'session.sqlite')
     const writer = new SessionMessageWriter(335153, storePath)
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, { taskId: 1013, agentId: 603396, runtimeType: 'pi' })
     registry.attachTurnQueue(335153)
     registry.openWorkerSession({
       sessionId: 335153,
@@ -229,7 +229,7 @@ describe('Pi Worker committed message projection', () => {
     dirs.push(dir)
     const storePath = join(dir, 'session.sqlite')
     const writer = new SessionMessageWriter(335153, storePath)
-    registry.registerPlaceholder(335153)
+    registry.registerPlaceholder(335153, { taskId: 1013, agentId: 603396, runtimeType: 'kimicode' })
     registry.attachTurnQueue(335153)
     const handle = makeHandle()
     handle.close = vi.fn(async () => {

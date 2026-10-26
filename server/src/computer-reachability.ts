@@ -22,36 +22,37 @@ interface Options {
   /** 当前执行隧道是否已注册（Server 能反向调用该电脑）。 */
   isTunnelReachable(computerId: number): boolean
   now?: () => number
-  intervalMs?: number
 }
 
 export class ComputerReachabilityService {
   private readonly states = new Map<number, ComputerReachability>()
   private readonly now: () => number
-  private readonly intervalMs: number
-  private timer: ReturnType<typeof setInterval> | null = null
 
   constructor(
     private readonly db: ServerOrm,
     private readonly options: Options,
   ) {
     this.now = options.now ?? Date.now
-    this.intervalMs = options.intervalMs ?? 30_000
   }
 
+  /**
+   * 启动时把库里已有的电脑装进状态表，避免首个事件被当成 unknown→X 的假变更。
+   *
+   * 之后不轮询：所有变更都有事件推动（隧道注册/断开、成功请求、心跳落库、删除电脑），
+   * 读可达性时也是按隧道状态实时推导，不依赖这张表，定时器没有正确性职责。
+   * 定时器是「lastSeenAt 超过 90s 算 offline」时代留下的，判定改成隧道之后就该删。
+   */
   async start(): Promise<void> {
-    if (this.timer) return
-    await this.load(false)
-    this.timer = setInterval(() => void this.tick(), this.intervalMs)
-  }
-
-  async stop(): Promise<void> {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
-  }
-
-  async tick(): Promise<void> {
-    await this.load(true)
+    const rows = await this.db
+      .select({ id: computers.id, lastSeenAt: computers.lastSeenAt })
+      .from(computers)
+      .where(isNull(computers.deletedAt))
+    for (const row of rows) {
+      this.states.set(
+        row.id,
+        deriveComputerReachability(row.lastSeenAt, this.options.isTunnelReachable(row.id)),
+      )
+    }
   }
 
   /**
@@ -63,23 +64,6 @@ export class ComputerReachabilityService {
       computerId,
       deriveComputerReachability(lastSeenAt, this.options.isTunnelReachable(computerId)),
     )
-  }
-
-  private async load(publish: boolean): Promise<void> {
-    const rows = await this.db
-      .select({ id: computers.id, lastSeenAt: computers.lastSeenAt })
-      .from(computers)
-      .where(isNull(computers.deletedAt))
-    const found = new Set(rows.map((row) => row.id))
-    for (const id of this.states.keys()) if (!found.has(id)) this.states.delete(id)
-    for (const row of rows) {
-      const reachability = deriveComputerReachability(
-        row.lastSeenAt,
-        this.options.isTunnelReachable(row.id),
-      )
-      if (publish) this.record(row.id, reachability)
-      else this.states.set(row.id, reachability)
-    }
   }
 
   private record(computerId: number, reachability: ComputerReachability): void {

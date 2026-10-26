@@ -36,7 +36,7 @@ export class Router {
    * 分发请求到对应 handler；返回 handler 的结果。
    * - 未找到 method → 抛 RpcError('MethodNotFound')
    * - handler 抛 RpcError → 透传
-   * - handler 抛其他 → 由调用方包装为 'InternalError'
+   * - handler 抛其他 → 由调用方按 classifyHandlerError 归类（出站校验失败 → InvalidDaemonResponse）
    */
   async dispatch(
     ctx: HandlerCtx,

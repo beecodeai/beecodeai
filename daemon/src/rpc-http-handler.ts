@@ -7,7 +7,7 @@ import { logHttpIn, logHttpOut } from './request-logger'
 import { ResponseLifecycle } from './response-lifecycle'
 import { daemonMethodRequiresComputer } from './route-audience'
 import type { Router } from './router'
-import { errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
+import { classifyHandlerError, errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import type { SessionRegistry } from './session/registry'
 
 export function buildErrorBody(code: string, message: string, data?: unknown): unknown {
@@ -117,39 +117,31 @@ export async function dispatchRpc(
       jsonResponse(serialized, { status: 200, headers: { 'X-Request-Id': requestId } }),
     )
   } catch (error) {
-    if (error instanceof RpcError) {
-      const status = errorCodeToHttpStatus(error.code)
-      const internal = error.code === 'InternalError'
-      const responseBody = buildErrorBody(
-        error.code,
-        internal ? 'Internal error' : error.message,
-        error.data,
-      )
-      const serialized = serializeJson(responseBody)
-      logHttpOut(
-        requestId,
-        httpMethod,
-        path,
-        status,
-        Date.now() - start,
-        serialized.bytes,
-        serialized.text,
-        internal ? error : undefined,
-      )
-      return jsonResponse(serialized, { status, headers: { 'X-Request-Id': requestId } })
-    }
-    console.error(`[rpc] handler error: method=${rpcMethod} rid=${requestId}: ${String(error)}`)
-    const serialized = serializeJson(buildErrorBody('InternalError', 'Internal error'))
+    if (!(error instanceof RpcError))
+      console.error(`[rpc] handler error: method=${rpcMethod} rid=${requestId}: ${String(error)}`)
+    // 非 RpcError 走统一归类：出站校验失败是电脑端数据异常（502），其余才是真的 500。
+    const rpcError = error instanceof RpcError ? error : classifyHandlerError(error)
+    const status = errorCodeToHttpStatus(rpcError.code)
+    const internal = rpcError.code === 'InternalError'
+    const responseBody = buildErrorBody(
+      rpcError.code,
+      internal ? 'Internal error' : rpcError.message,
+      rpcError.data,
+    )
+    const serialized = serializeJson(responseBody)
+    // 内部错误与归类前的原始异常都留完整堆栈；业务错误只留一行 out 日志。
+    const logError =
+      error instanceof Error && (internal || !(error instanceof RpcError)) ? error : undefined
     logHttpOut(
       requestId,
       httpMethod,
       path,
-      500,
+      status,
       Date.now() - start,
       serialized.bytes,
       serialized.text,
-      error instanceof Error ? error : undefined,
+      logError,
     )
-    return jsonResponse(serialized, { status: 500, headers: { 'X-Request-Id': requestId } })
+    return jsonResponse(serialized, { status, headers: { 'X-Request-Id': requestId } })
   }
 }
