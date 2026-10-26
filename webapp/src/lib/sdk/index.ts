@@ -6,7 +6,7 @@ export type { SelfTestResult } from './modules/agent.js'
 
 // ─── 错误类型 ──────────────────────────────────────────────────────────
 
-export { errorText, formatErrorDetail } from './error-text.js'
+export { errorSummary, errorText, formatErrorDetail } from './error-text.js'
 export {
   isSdkError,
   SdkError,

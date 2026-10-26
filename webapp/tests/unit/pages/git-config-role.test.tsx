@@ -6,11 +6,13 @@ import type { HumanUser } from '@/lib/sdk/modules/auth'
 const config = vi.fn()
 const updateConfig = vi.fn()
 const testConnection = vi.fn()
+const orgStatus = vi.fn()
+const ensureOrg = vi.fn()
 const runtime = { user: null as HumanUser | null }
 
 vi.mock('@/app/app-controller', () => ({ useAppRuntime: () => runtime }))
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ gitea: { config, updateConfig, testConnection } }),
+  getClient: () => ({ gitea: { config, updateConfig, testConnection, orgStatus, ensureOrg } }),
 }))
 
 import { GitConfigPage } from '@/pages/git-config'
@@ -31,6 +33,15 @@ beforeEach(() => {
   config.mockReset().mockResolvedValue({ items: [] })
   updateConfig.mockReset()
   testConnection.mockReset()
+  orgStatus.mockReset().mockResolvedValue({
+    orgName: 'beecodeai',
+    state: 'ready',
+    reason: null,
+    code: null,
+    detail: null,
+    missing: [],
+  })
+  ensureOrg.mockReset()
   useGitConfigStore.getState().reset()
 })
 

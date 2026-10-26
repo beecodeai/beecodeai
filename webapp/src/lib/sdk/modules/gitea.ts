@@ -1,4 +1,9 @@
-import type { GiteaSsoTicket, GiteaTestConnectionResponse } from '../../schemas/gitea-api'
+import type {
+  GiteaEnsureOrgResult,
+  GiteaOrgStatus,
+  GiteaSsoTicket,
+  GiteaTestConnectionResponse,
+} from '../../schemas/gitea-api'
 import type {
   ServerConfigListResponse,
   ServerConfigUpdateEntry,
@@ -24,6 +29,16 @@ export class GiteaModule {
 
   testConnection(): Promise<GiteaTestConnectionResponse> {
     return this.#http.post('gitea/testConnection')
+  }
+
+  /** 内置仓库卡：组织检查（只读）。失败也是状态，不抛业务错误。 */
+  orgStatus(): Promise<GiteaOrgStatus> {
+    return this.#http.post('gitea/orgStatus')
+  }
+
+  /** 内置仓库卡：组织初始化（不存在则建 private 组织）。 */
+  ensureOrg(): Promise<GiteaEnsureOrgResult> {
+    return this.#http.post('gitea/ensureOrg')
   }
 
   /** 取一次性 SSO 交接 URL；App 不接触 GITEA_URL / 登录源名。 */

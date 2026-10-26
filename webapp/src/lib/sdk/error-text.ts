@@ -1,5 +1,6 @@
 /**
- * errorText — 用户可见错误文案的唯一定位机制（不含任何业务码 / 文案）。
+ * errorText — 用户可见错误文案的默认定位机制（不含任何业务码 / 文案）。
+ * errorSummary — 只取可读正文（不含错误码），仅供产品要求「主文案不带码、原始码只进查看详情」的表面。
  * formatErrorDetail — 原始错误详情（code/stack/message）的唯一提取点，供诊断详情展示与用户截图。
  *
  * AUTH-05 契约（提案终稿 §3.1）：
@@ -19,6 +20,15 @@ function toErrorInfo(error: unknown): ErrorInfo {
     if (code !== undefined || message !== undefined) return { code, message }
   }
   return {}
+}
+
+/**
+ * 可读正文（不含错误码）。除 errorText 外的第二个出口故意收窄：
+ * 调用方必须同时把原始错误放进「查看详情」（formatErrorDetail），否则错误码就丢了。
+ */
+export function errorSummary(error: unknown, fallback = ''): string {
+  const body = toErrorInfo(error).message?.trim() ?? ''
+  return body || fallback
 }
 
 export function errorText(error: unknown, text?: string): string {

@@ -8,6 +8,7 @@ import { PermissionDeniedPage } from '@/components/permission-denied-page'
 import { ServerConfigForm } from '@/components/server-config-form'
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/utils'
+import { GitConfigOrgCard } from '@/pages/git-config-org-card'
 import { useGitConfigStore } from '@/services/git-config-store'
 
 const GITEA_URL_KEY = 'BEECODEAI_SERVER_GITEA_URL'
@@ -76,12 +77,14 @@ export function GitConfigPage() {
   const loadConfig = useGitConfigStore((state) => state.loadConfig)
   const saveConfig = useGitConfigStore((state) => state.saveConfig)
   const testConnection = useGitConfigStore((state) => state.testConnection)
+  const loadOrgStatus = useGitConfigStore((state) => state.loadOrgStatus)
   const [dirty, setDirty] = useState(false)
 
   useEffect(() => {
     if (!isSuperAdmin) return
     void loadConfig()
-  }, [isSuperAdmin, loadConfig])
+    void loadOrgStatus()
+  }, [isSuperAdmin, loadConfig, loadOrgStatus])
 
   if (!isSuperAdmin)
     return <PermissionDeniedPage title="Git 配置" hint="Git 配置仅超级管理员可查看" />
@@ -120,7 +123,11 @@ export function GitConfigPage() {
             notice={saveNotice}
             onSave={async (entries) => {
               const ok = await saveConfig(entries)
-              if (ok) toast.success('已保存')
+              if (ok) {
+                toast.success('已保存')
+                // 地址 / 令牌可能刚改：保存成功后立刻重查组织，避免旧状态误导。
+                void loadOrgStatus()
+              }
               return ok
             }}
             onReload={loadConfig}
@@ -168,6 +175,8 @@ export function GitConfigPage() {
               )}
             </div>
           </section>
+
+          <GitConfigOrgCard dirty={dirty} />
         </div>
       </div>
     </PageLayout>

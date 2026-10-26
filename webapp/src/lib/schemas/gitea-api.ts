@@ -33,3 +33,37 @@ export interface GiteaStatus {
   messages: GiteaMessage[]
   step?: GiteaStep
 }
+
+/** 内置仓库卡：组织检查状态（server gitea/orgStatus）。 */
+export type GiteaOrgState =
+  | 'not-configured'
+  | 'config-invalid'
+  | 'org-missing'
+  | 'ready'
+  | 'no-permission'
+  | 'unreachable'
+
+/** 面向用户的原因枚举；客户端按它取固定文案，不解析 detail。 */
+export type GiteaOrgReason =
+  | 'missing-config'
+  | 'invalid-url'
+  | 'unreachable'
+  | 'not-gitea'
+  | 'http-error'
+  | 'token-rejected'
+  | 'not-admin'
+  | 'org-scope'
+
+export interface GiteaOrgStatus {
+  orgName: string | null
+  state: GiteaOrgState
+  reason: GiteaOrgReason | null
+  code: string | null
+  /** 诊断详情（可能含 HTTP 状态 / required scope），只进「查看详情」。 */
+  detail: string | null
+  missing: string[]
+}
+
+export interface GiteaEnsureOrgResult extends GiteaOrgStatus {
+  created: boolean
+}

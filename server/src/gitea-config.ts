@@ -122,3 +122,46 @@ export async function readGiteaDeviceConnectionConfig(
     ),
   }
 }
+
+/** 归属组织：部署级只读配置，只从环境变量读，不进 server-config 表单。 */
+export const GITEA_ORG_KEY = 'BEECODEAI_SERVER_GITEA_ORG'
+const ORG_LABEL = '归属组织'
+
+export type GiteaOrgConfigRead = {
+  /** 空串 = 未配置。 */
+  orgName: string
+  giteaUrl: string
+  serviceToken: string
+  /** 面向用户的缺项 label，顺序：归属组织 / Gitea 地址 / 服务令牌。 */
+  missing: string[]
+}
+
+/**
+ * 组织配置读取（纯函数，便于断言"组织只认环境变量"）。
+ *
+ * 地址与令牌仍走注册表（数据库 > 环境变量 > 默认），与连接测试同一真源；
+ * 组织名故意绕过注册表：它不允许在界面改，改了会让已有代码库的 Gitea 路径全部对不上。
+ */
+export function readGiteaOrgConfigFromRows(
+  rows: ServerConfigRows,
+  env: NodeJS.ProcessEnv,
+): GiteaOrgConfigRead {
+  const read = (key: string) => resolveServerConfigValue(key, rows, env).value.trim()
+  const orgName = (env[GITEA_ORG_KEY] ?? '').trim()
+  const giteaUrl = read(GITEA_URL_KEY)
+  const serviceToken = read(GITEA_SERVICE_TOKEN_KEY)
+  const missing: string[] = []
+  if (orgName === '') missing.push(ORG_LABEL)
+  if (giteaUrl === '') missing.push(LABEL_BY_KEY.get(GITEA_URL_KEY) ?? GITEA_URL_KEY)
+  if (serviceToken === '')
+    missing.push(LABEL_BY_KEY.get(GITEA_SERVICE_TOKEN_KEY) ?? GITEA_SERVICE_TOKEN_KEY)
+  return { orgName, giteaUrl, serviceToken, missing }
+}
+
+export async function readGiteaOrgConfig(
+  orm: ServerOrm,
+  box: SecretBox,
+): Promise<GiteaOrgConfigRead> {
+  const rows = await readServerConfigRows(orm, box)
+  return readGiteaOrgConfigFromRows(rows, process.env)
+}
