@@ -9,6 +9,7 @@ describe('task human output', () => {
       id: 9,
       repoId: 2,
       title: '测试任务',
+      parentTaskId: 5,
       agentIds: [11],
       pausedAgentIds: [12],
       executorAgentId: 11,
@@ -21,6 +22,7 @@ describe('task human output', () => {
       id: 9,
       repoId: 2,
       title: '测试任务',
+      parentTaskId: 5,
       agentIds: [11],
       pausedAgentIds: [12],
       executorAgentId: 11,
@@ -73,6 +75,43 @@ describe('task human output', () => {
 
     expect(result.exitCode).toBe(0)
     expect(requests[0]?.body).toMatchObject({ id: 9, repoId: 2 })
+  })
+
+  it('task update --clear-parent sends parentTaskId null and projects it', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--clear-parent'],
+      { id: 9, parentTaskId: null },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toMatchObject({ id: 9, parentTaskId: null })
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.parentTaskId).toBeNull()
+  })
+
+  it('task update combines --title and --parent-task-id in one task/update request', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--title', 'T', '--parent-task-id', '5'],
+      { id: 9, title: 'T', parentTaskId: 5 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toMatchObject({ id: 9, title: 'T', parentTaskId: 5 })
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.parentTaskId).toBe(5)
+  })
+
+  it('rejects both parent flags before HTTP', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--parent-task-id', '5', '--clear-parent'],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('--parent-task-id 与 --clear-parent 不能同时使用')
+    expect(requests).toEqual([])
   })
 
   it('requests an inclusive event ID range without the legacy cursor option', async () => {

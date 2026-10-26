@@ -63,6 +63,7 @@ import {
 } from './task-collaboration.js'
 import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
+import { assertValidParentLink } from './task-parent.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 
 type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
@@ -92,52 +93,6 @@ async function requiredTask(tx: TaskTransaction, taskId: number) {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).limit(1)
   if (!task) objectNotFound('task', taskId)
   return task
-}
-
-async function assertValidParentLink(
-  tx: TaskTransaction,
-  taskId: number,
-  parentTaskId: number | null,
-): Promise<void> {
-  if (parentTaskId === null) {
-    const [target] = await lockTaskRows(tx, [taskId])
-    if (!target) objectNotFound('task', taskId)
-    return
-  }
-  if (parentTaskId === taskId) throw new RpcError('InvalidParams', '任务不能作为自己的父任务')
-  const chain: number[] = []
-  const seen = new Set<number>([taskId])
-  let cursor: number | null = parentTaskId
-  while (cursor !== null) {
-    if (seen.has(cursor)) throw new RpcError('InvalidParams', '父任务关系会形成循环')
-    if (chain.length >= 1000) throw new RpcError('InvalidParams', '父任务层级过深')
-    seen.add(cursor)
-    chain.push(cursor)
-    const [row] = await tx
-      .select({ parentTaskId: tasks.parentTaskId })
-      .from(tasks)
-      .where(eq(tasks.id, cursor))
-      .limit(1)
-    if (!row) throw new RpcError('InvalidParams', '父任务不存在')
-    cursor = row.parentTaskId
-  }
-  const locked = await lockTaskRows(tx, [taskId, ...chain])
-  const byId = new Map(locked.map((task) => [task.id, task]))
-  if (!byId.has(taskId)) objectNotFound('task', taskId)
-  const parent = byId.get(parentTaskId)
-  if (!parent) throw new RpcError('InvalidParams', '父任务不存在')
-  if (parent.status !== 'open') throw new RpcError('InvalidParams', '父任务已关闭')
-  const recheck = new Set<number>([taskId])
-  let node = parent
-  while (true) {
-    if (recheck.has(node.id)) throw new RpcError('InvalidParams', '父任务关系会形成循环')
-    recheck.add(node.id)
-    if (node.parentTaskId === null) break
-    if (node.parentTaskId === taskId) throw new RpcError('InvalidParams', '父任务关系会形成循环')
-    const next = byId.get(node.parentTaskId)
-    if (!next) throw new RpcError('InvalidParams', '父任务关系已被并发修改')
-    node = next
-  }
 }
 
 /**
@@ -329,7 +284,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       })
       .returning()
     if (!created) throw new Error('Task insert returned no row')
-    await assertValidParentLink(tx, created.id, input.parentTaskId ?? null)
+    await assertValidParentLink(tx, actor, created.id, input.parentTaskId ?? null)
     await enqueueSearchRefresh(tx, 'task', created.id, at)
     if (attachmentIds.length > 0)
       await tx
@@ -750,8 +705,9 @@ const taskSetParent: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
-    await assertTaskAccess(tx, await requireResourceActor(ctx), input.id)
-    await assertValidParentLink(tx, input.id, input.parentTaskId)
+    const actor = await requireResourceActor(ctx)
+    await assertTaskAccess(tx, actor, input.id)
+    await assertValidParentLink(tx, actor, input.id, input.parentTaskId)
     const [updated] = await tx
       .update(tasks)
       .set({ parentTaskId: input.parentTaskId })

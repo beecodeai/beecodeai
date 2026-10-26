@@ -41,6 +41,7 @@ import {
   type TaskEventInput,
   type TaskTransaction,
 } from './task-events.js'
+import { assertValidParentLink } from './task-parent.js'
 import { applyRepoChange, applyTeamChange } from './task-repo-change.js'
 import {
   WORKFLOW_EVENT_TYPE,
@@ -318,6 +319,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       repoId: IdSchema.optional(),
       title: z.string().min(1).optional(),
       description: z.string().optional(),
+      parentTaskId: z.number().int().positive().nullable().optional(),
       isRecurring: z.boolean().optional(),
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
@@ -445,11 +447,16 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         const resolvedRepoIds = await resolveReferencedRepoIds(tx, actor, incomingRepoIds)
         nextReferencedRepoIds = [...new Set([...current.referencedRepoIds, ...resolvedRepoIds])]
       }
+      const parentChanged =
+        input.parentTaskId !== undefined && input.parentTaskId !== current.parentTaskId
+      if (input.parentTaskId !== undefined)
+        await assertValidParentLink(tx, actor, input.id, input.parentTaskId)
       const [task] = await tx
         .update(tasks)
         .set({
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.description === undefined ? {} : { description: input.description }),
+          ...(parentChanged ? { parentTaskId: input.parentTaskId } : {}),
           ...(recurring ?? {}),
           ...(nextReferencedRepoIds === undefined
             ? {}

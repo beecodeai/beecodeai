@@ -207,6 +207,69 @@ describe('task parent relationship', () => {
     expect(missingTarget.body.code).toBe('ObjectNotFound')
   })
 
+  it('sets, clears and combines parent changes through task/update', async () => {
+    const repo = await createRepo('task-update-parent')
+    const a = await createTask(repo.id, 'A')
+    const b = await createTask(repo.id, 'B')
+    const c = await createTask(repo.id, 'C')
+    const d = await createTask(repo.id, 'D')
+
+    const set = await rpc('task/update', { id: b.id, parentTaskId: a.id })
+    expect(set.response.ok).toBe(true)
+    expect(set.body.parentTaskId).toBe(a.id)
+    expect((await rpc('task/get', { id: b.id })).body.parentTaskId).toBe(a.id)
+
+    const omitted = await rpc('task/update', { id: b.id, title: 'B renamed' })
+    expect(omitted.body.parentTaskId).toBe(a.id)
+    expect(omitted.body.title).toBe('B renamed')
+
+    const combined = await rpc('task/update', {
+      id: b.id,
+      title: 'B final',
+      parentTaskId: null,
+    })
+    expect(combined.body.parentTaskId).toBeNull()
+    expect(combined.body.title).toBe('B final')
+
+    const before = await rpc('task/get', { id: b.id })
+    const invalid = await rpc('task/update', {
+      id: b.id,
+      title: 'should rollback',
+      parentTaskId: 999999999,
+    })
+    expect(invalid.body.code).toBe('InvalidParams')
+    const after = await rpc('task/get', { id: b.id })
+    expect(after.body.title).toBe('B final')
+    expect(after.body.parentTaskId).toBeNull()
+    expect(after.body.updatedAt).toBe(before.body.updatedAt)
+
+    const self = await rpc('task/update', { id: c.id, parentTaskId: c.id })
+    expect(self.body.code).toBe('InvalidParams')
+
+    await rpc('task/update', { id: b.id, parentTaskId: a.id })
+    const cycle = await rpc('task/update', { id: a.id, parentTaskId: b.id })
+    expect(cycle.body.code).toBe('InvalidParams')
+
+    await rpc('task/close', { id: a.id })
+    const closedParent = await rpc('task/update', { id: c.id, parentTaskId: a.id })
+    expect(closedParent.body.code).toBe('InvalidParams')
+
+    await rpc('task/close', { id: c.id })
+    const closedChildSet = await rpc('task/update', { id: c.id, parentTaskId: d.id })
+    expect(closedChildSet.response.ok).toBe(true)
+    const closedChildClear = await rpc('task/update', { id: c.id, parentTaskId: null })
+    expect(closedChildClear.response.ok).toBe(true)
+
+    const otherToken = await seedHumanSession(target.database, 'task-update-no-access')
+    const otherRepo = await createRepoAs(otherToken, 'task-update-no-access')
+    const otherTask = await rpcAs(otherToken, 'task/create', {
+      repoId: otherRepo.id,
+      title: 'Other',
+    })
+    const denied = await rpc('task/update', { id: otherTask.body.id, parentTaskId: null })
+    expect(denied.response.status).toBe(403)
+  })
+
   it('lets a member-owner Agent setParent, rejects an Agent without task access', async () => {
     const db = target.database
     const otherToken = await seedHumanSession(db, 'task-parent-other')
@@ -255,14 +318,43 @@ describe('task parent relationship', () => {
     expect(denied.response.status).toBe(403)
   })
 
-  it('cross-repo setParent/create follow decision 7 (current repo member + title echo)', async () => {
+  it('cross-repo setParent/create require parent readable; title echo stays', async () => {
     const otherToken = await seedHumanSession(target.database, 'task-parent-other')
+    const humanId = await userIdByLabel('task-parent')
     const repoA = await createRepo('cross-a')
     const repoB = await createRepoAs(otherToken, 'cross-b')
     const bInA = await createTask(repoA.id, 'B in A')
     const bTask = await rpcAs(otherToken, 'task/create', {
       repoId: repoB.id,
       title: 'B',
+    })
+
+    const setDenied = await rpc('task/setParent', { id: bInA.id, parentTaskId: bTask.body.id })
+    expect(setDenied.response.status).toBe(403)
+    expect(setDenied.body.code).toBe('PermissionDenied')
+    expect((await rpc('task/get', { id: bInA.id })).body.parentTaskId).toBeNull()
+
+    const updateDenied = await rpc('task/update', {
+      id: bInA.id,
+      parentTaskId: bTask.body.id,
+    })
+    expect(updateDenied.response.status).toBe(403)
+    expect((await rpc('task/get', { id: bInA.id })).body.parentTaskId).toBeNull()
+
+    const beforeCreate = await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "tasks"')
+    const createDenied = await rpc('task/create', {
+      repoId: repoA.id,
+      title: 'child cross denied',
+      parentTaskId: bTask.body.id,
+    })
+    expect(createDenied.response.status).toBe(403)
+    const afterCreate = await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "tasks"')
+    expect(afterCreate?.n).toBe(beforeCreate?.n)
+
+    const sharedRepo = await rpcAs(otherToken, 'repo/get', { id: repoB.id })
+    await rpcAs(otherToken, 'team/addMember', {
+      teamId: sharedRepo.body.teamId,
+      userId: humanId,
     })
 
     const set = await rpc('task/setParent', { id: bInA.id, parentTaskId: bTask.body.id })
@@ -275,6 +367,19 @@ describe('task parent relationship', () => {
       parentTaskId: bTask.body.id,
     })
     expect(created.response.status).toBe(200)
+
+    // 读侧标题回显保留：viewer 只在子任务团队，不在父任务团队。
+    const viewerToken = await seedHumanSession(target.database, 'task-parent-viewer')
+    const viewerId = await userIdByLabel('task-parent-viewer')
+    await rpc('team/addMember', { teamId: 1, userId: viewerId })
+    const viewed = await rpcAs(viewerToken, 'task/get', { id: bInA.id })
+    expect(viewed.body.parentTaskId).toBe(bTask.body.id)
+    expect(viewed.body.parentTitle).toBe('B')
+    const viewerSet = await rpcAs(viewerToken, 'task/update', {
+      id: bInA.id,
+      parentTaskId: bTask.body.id,
+    })
+    expect(viewerSet.response.status).toBe(403)
   })
 
   it('@task cross-repo writes a backlink only when both repos are accessible', async () => {
