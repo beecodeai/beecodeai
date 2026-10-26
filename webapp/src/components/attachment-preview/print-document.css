@@ -79,3 +79,9 @@ img {
 .diff-view .diff-row {
   break-inside: avoid;
 }
+
+/* 导出 HTML 里的按钮（如代码块复制）不应出现在 PDF 中；
+   比 Tailwind 的 .flex 更具体，避免只靠 button 元素选择器。 */
+.markdown-body button {
+  display: none;
+}
