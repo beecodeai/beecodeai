@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isRepoSelectable,
   normalizeGitUrl,
   repoMatchesQuery,
   repoSourceLabel,
@@ -13,6 +14,7 @@ const repo = (
     repoType: 'git' | 'builtin_gitea' | 'local_path'
     gitUrl: string | null
     localPath: string | null
+    giteaSyncError: string | null
     pinnedAt: number | null
   }> = {},
 ) => ({
@@ -21,6 +23,7 @@ const repo = (
   repoType: overrides.repoType ?? ('git' as const),
   gitUrl: 'gitUrl' in overrides ? (overrides.gitUrl ?? null) : 'git@github.com:beecodeai/x.git',
   localPath: overrides.localPath ?? null,
+  giteaSyncError: overrides.giteaSyncError ?? null,
   pinnedAt: overrides.pinnedAt ?? null,
 })
 
@@ -56,9 +59,27 @@ describe('repoSourceLabel', () => {
         }),
       ),
     ).toBe('gitea.test/beecodeai/e-5')
+  })
+
+  it('builtin_gitea 未建出仓库时显示创建中 / 创建失败', () => {
     expect(repoSourceLabel(repo(6, 'f', { repoType: 'builtin_gitea', gitUrl: null }))).toBe(
-      '未配置 Git 地址',
+      '创建中',
     )
+    expect(
+      repoSourceLabel(
+        repo(7, 'g', { repoType: 'builtin_gitea', gitUrl: null, giteaSyncError: '连接失败' }),
+      ),
+    ).toBe('创建失败')
+  })
+
+  it('isRepoSelectable 只排除 gitUrl 为空的内置库', () => {
+    expect(isRepoSelectable({ repoType: 'builtin_gitea', gitUrl: null })).toBe(false)
+    expect(
+      isRepoSelectable({ repoType: 'builtin_gitea', gitUrl: 'https://gitea.test/o/r.git' }),
+    ).toBe(true)
+    expect(isRepoSelectable({ repoType: 'git', gitUrl: null })).toBe(true)
+    expect(isRepoSelectable({ repoType: 'local_path', gitUrl: null })).toBe(true)
+    expect(isRepoSelectable({ repoType: 'empty', gitUrl: null })).toBe(true)
   })
 })
 

@@ -26,10 +26,14 @@ export type {
 } from './comments-api'
 export type {
   CreateRepoParams,
+  CreateRepoResult,
+  ProvisionRepoParams,
+  ProvisionRepoResult,
   RepoListResponse,
   RepoResponse,
   RepoUpdateResponse,
   UpdateRepoParams,
+  UpdateRepoResult,
 } from './repos-api'
 export type { AgentModelOptions } from './runtime-api'
 export type {

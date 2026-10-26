@@ -8,6 +8,9 @@
 
 import type {
   CreateRepoParams,
+  CreateRepoResult,
+  ProvisionRepoParams,
+  ProvisionRepoResult,
   RepoListResponse,
   RepoResponse,
   RepoUpdateResponse,
@@ -32,12 +35,16 @@ export class RepoModule {
     return this.#http.post('repo/get', { ...params })
   }
 
-  create(params: CreateRepoParams): Promise<RepoResponse> {
+  create(params: CreateRepoParams): Promise<CreateRepoResult> {
     return this.#http.post('repo/create', { ...params })
   }
 
   update(params: UpdateRepoParams): Promise<RepoUpdateResponse> {
     return this.#http.post('repo/update', { ...params })
+  }
+
+  provision(params: ProvisionRepoParams): Promise<ProvisionRepoResult> {
+    return this.#http.post('repo/provision', { ...params })
   }
 
   delete(params: { id: number }): Promise<{ ok: true }> {

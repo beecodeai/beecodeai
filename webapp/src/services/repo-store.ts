@@ -5,10 +5,11 @@
  */
 import { create } from 'zustand'
 import type {
+  ProvisionRepoResult,
   RepoListResponse,
   RepoResponse,
   RepoType,
-  RepoUpdateResponse,
+  UpdateRepoResult,
 } from '@/lib/schemas/repos-api.js'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
@@ -62,7 +63,7 @@ interface RepoActions {
     allowInitScript?: boolean
     initSh?: string | null
     workdirCacheJson?: string | null
-  }) => Promise<RepoConfig>
+  }) => Promise<{ repo: RepoConfig; pendingUserIds: number[] }>
   updateRepo: (
     id: number,
     updates: {
@@ -78,7 +79,11 @@ interface RepoActions {
       initSh?: string | null
       workdirCacheJson?: string | null
     },
-  ) => Promise<RepoUpdateResponse>
+  ) => Promise<UpdateRepoResult>
+  provisionRepo: (
+    id: number,
+    options?: { recreateMissing?: boolean },
+  ) => Promise<ProvisionRepoResult>
   fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
   /** 全局置顶（团队共享，立即更新内存；返回最新 pinnedAt）。 */
   setPinned: (id: number, pinned: boolean) => Promise<number | null>
@@ -176,7 +181,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     })
     const config = fromApi(res)
     set((s) => ({ repos: sortRepos([...s.repos, config]) }))
-    return config
+    return { repo: config, pendingUserIds: res.giteaPendingUserIds ?? [] }
   },
 
   updateRepo: async (id, updates) => {
@@ -196,6 +201,15 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       initSh: updates.initSh,
       workdirCacheJson: updates.workdirCacheJson,
     })
+    const mapped = fromApi(res)
+    set((s) => ({ repos: sortRepos(s.repos.map((r) => (r.id === id ? mapped : r))) }))
+    return res
+  },
+
+  provisionRepo: async (id, options) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接服务器')
+    const res = await client.repo.provision({ id, recreateMissing: options?.recreateMissing })
     const mapped = fromApi(res)
     set((s) => ({ repos: sortRepos(s.repos.map((r) => (r.id === id ? mapped : r))) }))
     return res

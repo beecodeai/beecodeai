@@ -12,6 +12,8 @@ export interface RepoSourceRepo {
   repoType: RepoType
   gitUrl: string | null
   localPath: string | null
+  /** 内置 Git：最近一次 Gitea 同步失败；null/缺省 = 无失败。 */
+  giteaSyncError?: string | null
 }
 
 export interface RepoSortable extends RepoSourceRepo {
@@ -27,9 +29,16 @@ export interface RepoListItem extends RepoSortable {
 
 const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
 
+/** 任务选库可用性：内置 Git 只有 gitUrl 非空（已建出 Gitea 仓库）才可选。 */
+export function isRepoSelectable(repo: Pick<RepoSourceRepo, 'repoType' | 'gitUrl'>): boolean {
+  return !(repo.repoType === 'builtin_gitea' && repo.gitUrl === null)
+}
+
 /** 取用于展示/搜索的代码库来源：完整 Git 地址 / 实际本地路径。 */
 export function repoSourceLabel(repo: RepoSourceRepo): string {
   if (repo.repoType === 'empty') return '无代码来源'
+  if (repo.repoType === 'builtin_gitea' && repo.gitUrl === null)
+    return repo.giteaSyncError ? '创建失败' : '创建中'
   if (isGitLike(repo.repoType)) return normalizeGitUrl(repo.gitUrl) || '未配置 Git 地址'
   const path = repo.localPath?.trim()
   return path ? path : '本地路径'

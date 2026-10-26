@@ -7,6 +7,8 @@
  */
 import {
   ArrowLeftRight,
+  Check,
+  Copy,
   FolderOpen,
   GitBranch,
   Loader2,
@@ -37,6 +39,7 @@ import {
   Switch,
   Textarea,
 } from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -58,7 +61,8 @@ export function RepoForm() {
   const isEdit = idParam !== undefined
   const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
-  const { repos, addRepo, updateRepo, removeRepo, fetchRepo, setPinned } = useRepoStore()
+  const { repos, addRepo, updateRepo, removeRepo, fetchRepo, setPinned, provisionRepo } =
+    useRepoStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const taskById = useTaskStore((state) => state.taskById)
@@ -103,6 +107,9 @@ export function RepoForm() {
   const [moving, setMoving] = useState(false)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
+  const [provisioning, setProvisioning] = useState(false)
+  const [recreateConfirmOpen, setRecreateConfirmOpen] = useState(false)
+  const { copy, copied } = useClipboard()
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'denied' | 'missing' | 'error'>(
     isEdit ? 'loading' : 'ready',
   )
@@ -181,13 +188,33 @@ export function RepoForm() {
   const readOnly = isEdit && repo !== undefined && !canEdit
   const isLocalPath = repoType === 'local_path'
   const isGit = repoType === 'git'
+  const isBuiltin = repoType === 'builtin_gitea'
+  const isGitLike = isGit || isBuiltin
   const isEmpty = repoType === 'empty'
+  const typeLabel = isBuiltin
+    ? '内置 Git'
+    : isGit
+      ? 'Git 仓库'
+      : isLocalPath
+        ? '本地路径'
+        : '临时目录'
+  const builtinState =
+    isBuiltin && repo
+      ? repo.gitUrl === null
+        ? repo.giteaSyncError
+          ? 'failed'
+          : 'creating'
+        : repo.giteaSyncError
+          ? 'sync-error'
+          : 'ok'
+      : null
   const canSave =
     normalizedName &&
     teamId > 0 &&
     !nameDuplicate &&
     !saving &&
     (repoType === 'empty' ||
+      isBuiltin ||
       (repoType === 'git' && Boolean(gitUrl.trim())) ||
       (computerId !== null && !validateLocalPathFormat(localPath)))
 
@@ -198,13 +225,15 @@ export function RepoForm() {
         description !== (repo.description ?? '') ||
         (isLocalPath
           ? computerId !== repo.computerId || localPath !== (repo.localPath ?? '')
-          : isGit
-            ? gitUrl !== (repo.gitUrl ?? '') || branch !== repo.branch
-            : false)
+          : isBuiltin
+            ? branch !== repo.branch
+            : isGit
+              ? gitUrl !== (repo.gitUrl ?? '') || branch !== repo.branch
+              : false)
 
   const workspaceDirty =
     repo !== undefined &&
-    isGit &&
+    isGitLike &&
     (subdirectory !== (repo.subdirectory ?? '') ||
       allowInitScript !== (repo.allowInitScript ?? false) ||
       initSource !== repo.initSource ||
@@ -216,6 +245,9 @@ export function RepoForm() {
     setError('')
     setRepoType(type)
     if (type === 'git') {
+      setLocalPath('')
+    } else if (type === 'builtin_gitea') {
+      setGitUrl('')
       setLocalPath('')
     } else if (type === 'local_path') {
       setGitUrl('')
@@ -274,17 +306,31 @@ export function RepoForm() {
               initSh: initSource === 'database' ? initSh : null,
               workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
             }
-          : repoType === 'local_path'
+          : repoType === 'builtin_gitea'
             ? {
                 ...base,
-                computerId: computerId as number,
-                localPath: localPath.trim(),
+                subdirectory: subdirectory || null,
+                allowInitScript,
+                initSh: initSource === 'database' ? initSh : null,
+                workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
               }
-            : base,
+            : repoType === 'local_path'
+              ? {
+                  ...base,
+                  computerId: computerId as number,
+                  localPath: localPath.trim(),
+                }
+              : base,
       )
-        .then((created) => {
-          toast.success('代码库已创建')
-          navigate(`/repos/${created.id}`, { replace: true })
+        .then(({ repo: created, pendingUserIds }) => {
+          if (created.giteaSyncError) {
+            toast.error('代码库已创建，但 Gitea 同步失败；详情里可重试')
+          } else {
+            toast.success('代码库已创建')
+            if (pendingUserIds.length > 0)
+              toast.info(String(pendingUserIds.length) + ' 位成员还没登录过 Gitea，登录后可访问')
+          }
+          navigate('/repos/' + created.id, { replace: true })
         })
         .catch((e) => {
           setError(errorText(e))
@@ -354,16 +400,24 @@ export function RepoForm() {
       description: description.trim() || null,
     }
     try {
-      await updateRepo(
+      const response = await updateRepo(
         repo.id,
         isLocalPath
           ? { ...base, computerId: computerId as number, localPath: localPath || null }
-          : isGit
-            ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
-            : base,
+          : isBuiltin
+            ? { ...base, branch: branch.trim() || null }
+            : isGit
+              ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
+              : base,
       )
       syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
-      toast.success('保存成功')
+      if (response.giteaSyncError) {
+        toast.error('已保存，但 Gitea 同步失败；详情里可重试')
+      } else {
+        toast.success('保存成功')
+        const pending = response.giteaPendingUserIds?.length ?? 0
+        if (pending > 0) toast.info(String(pending) + ' 位成员还没登录过 Gitea，登录后可访问')
+      }
     } catch (e) {
       const conflict = parseOwnerConflict(e)
       if (conflict) {
@@ -395,6 +449,12 @@ export function RepoForm() {
       const response = await updateRepo(repo.id, { teamId: moveTargetId })
       syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
       void fetchTeams()
+      if (response.giteaSyncError) {
+        toast.error('已迁移，但 Gitea 同步失败；详情里可重试')
+        setMoveConfirmOpen(false)
+        setMoveTargetId(null)
+        return
+      }
       const parts = [
         '已迁移到「' + moveTargetName + '」，含 ' + response.movedTaskCount + ' 个任务',
       ]
@@ -449,6 +509,39 @@ export function RepoForm() {
     } finally {
       setPinning(false)
     }
+  }
+
+  async function handleProvision(recreateMissing = false, allowRecreate = true) {
+    if (!repo) return
+    setProvisioning(true)
+    setError('')
+    try {
+      const result = await provisionRepo(repo.id, { recreateMissing })
+      syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
+      if (result.giteaErrorCode === 'gitea_repo_missing' && !recreateMissing) {
+        if (allowRecreate) setRecreateConfirmOpen(true)
+        else toast.error('Gitea 仓库已被删除，请用重试入口重新创建')
+        return
+      }
+      if (result.giteaSyncError) {
+        toast.error('同步失败：' + result.giteaSyncError)
+      } else {
+        toast.success('已同步')
+        if (result.giteaPendingUserIds.length > 0)
+          toast.info(
+            String(result.giteaPendingUserIds.length) + ' 位成员还没登录过 Gitea，登录后可访问',
+          )
+      }
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setProvisioning(false)
+    }
+  }
+
+  function confirmRecreate() {
+    setRecreateConfirmOpen(false)
+    void handleProvision(true)
   }
 
   function handleDelete() {
@@ -507,43 +600,30 @@ export function RepoForm() {
           <div className="mt-2 divide-y divide-border">
             {/* 类型选择 */}
             <FormField label="代码库类型">
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleTypeChange('git')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
-                    repoType === 'git'
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-muted-foreground border-border hover:bg-accent'
-                  }`}
-                >
-                  <GitBranch size={15} />
-                  Git 仓库
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTypeChange('local_path')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
-                    repoType === 'local_path'
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-muted-foreground border-border hover:bg-accent'
-                  }`}
-                >
-                  <FolderOpen size={15} />
-                  本地路径
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTypeChange('empty')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors border ${
-                    repoType === 'empty'
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-muted-foreground border-border hover:bg-accent'
-                  }`}
-                >
-                  <FolderOpen size={15} />
-                  临时目录
-                </button>
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    { type: 'git', label: 'Git 仓库', Icon: GitBranch },
+                    { type: 'local_path', label: '本地路径', Icon: FolderOpen },
+                    { type: 'empty', label: '临时目录', Icon: FolderOpen },
+                    { type: 'builtin_gitea', label: '内置 Git', Icon: GitBranch },
+                  ] as const
+                ).map(({ type, label, Icon }) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => handleTypeChange(type)}
+                    className={cn(
+                      'flex-1 flex items-center justify-center gap-1 rounded-lg border px-1 py-2.5 text-xs font-medium transition-colors',
+                      repoType === type
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-card text-muted-foreground border-border hover:bg-accent',
+                    )}
+                  >
+                    <Icon size={14} />
+                    {label}
+                  </button>
+                ))}
               </div>
             </FormField>
 
@@ -596,29 +676,54 @@ export function RepoForm() {
               </FormField>
             )}
 
-            {repoType === 'git' ? (
+            {isGitLike ? (
               <>
-                <FormField label="Git 仓库地址">
-                  <div className="flex items-center gap-2">
-                    <GitBranch size={16} className="text-muted-foreground shrink-0" />
-                    <Input
-                      type="text"
-                      value={gitUrl}
-                      onChange={(e) => setGitUrl(e.target.value)}
-                      placeholder="https://github.com/user/repo.git"
-                      className="flex-1"
-                    />
-                  </div>
-                </FormField>
+                {isBuiltin ? (
+                  <>
+                    <FormField label="Gitea 仓库">
+                      <div className="flex items-start gap-2">
+                        <GitBranch size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
+                        <div>
+                          <p className="text-sm">创建后自动生成</p>
+                          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                            创建后会自动生成 Gitea 仓库地址，详情里可以查看。
+                          </p>
+                        </div>
+                      </div>
+                    </FormField>
 
-                <FormField label="默认分支">
-                  <Input
-                    type="text"
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                    placeholder="main"
-                  />
-                </FormField>
+                    <FormField label="默认分支">
+                      <p className="text-sm">自动</p>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                        以 Gitea 仓库的默认分支为准，创建后可在详情里修改。
+                      </p>
+                    </FormField>
+                  </>
+                ) : (
+                  <>
+                    <FormField label="Git 仓库地址">
+                      <div className="flex items-center gap-2">
+                        <GitBranch size={16} className="text-muted-foreground shrink-0" />
+                        <Input
+                          type="text"
+                          value={gitUrl}
+                          onChange={(e) => setGitUrl(e.target.value)}
+                          placeholder="https://github.com/user/repo.git"
+                          className="flex-1"
+                        />
+                      </div>
+                    </FormField>
+
+                    <FormField label="默认分支">
+                      <Input
+                        type="text"
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        placeholder="main"
+                      />
+                    </FormField>
+                  </>
+                )}
 
                 <FormField label="工作子目录">
                   <div className="space-y-1">
@@ -801,6 +906,72 @@ export function RepoForm() {
     )
   }
 
+  function builtinStatusBanner(interactive: boolean) {
+    if (!isBuiltin || !repo || builtinState === null || builtinState === 'ok') return null
+    if (builtinState === 'creating')
+      return (
+        <div className="mx-4 mt-4 rounded-xl bg-muted px-3.5 py-3 text-sm">
+          <p className="font-medium text-foreground">正在创建 Gitea 仓库…</p>
+          <p className="mt-1 leading-5 text-muted-foreground">
+            通常几秒内完成；完成后刷新本页即可看到仓库地址。
+          </p>
+          {interactive && canGovern && (
+            <div className="mt-3">
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-destructive/30 text-destructive"
+                onClick={() => void openDeleteSheet()}
+                disabled={deleting}
+              >
+                删除代码库
+              </Button>
+            </div>
+          )}
+        </div>
+      )
+    if (builtinState === 'failed')
+      return (
+        <div className="mx-4 mt-4 rounded-xl bg-destructive/10 px-3.5 py-3 text-sm">
+          <p className="font-medium text-destructive">创建未完成</p>
+          <p className="mt-1 leading-5 text-destructive">{repo.giteaSyncError}</p>
+          {interactive && (
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" onClick={() => void handleProvision()} disabled={provisioning}>
+                {provisioning && <Loader2 size={14} className="mr-1 animate-spin" />}
+                重试
+              </Button>
+              {canGovern && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-destructive/30 text-destructive"
+                  onClick={() => void openDeleteSheet()}
+                  disabled={deleting}
+                >
+                  删除代码库
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )
+    return (
+      <div className="mx-4 mt-4 rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-700">
+        <p className="font-medium">代码库可用；Gitea 同步失败</p>
+        <p className="mt-1 leading-5">{repo.giteaSyncError}</p>
+        {interactive && (
+          <div className="mt-3">
+            <Button size="sm" onClick={() => void handleProvision()} disabled={provisioning}>
+              {provisioning && <Loader2 size={14} className="mr-1 animate-spin" />}
+              重试
+            </Button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <PageLayout>
       <PageHeader
@@ -824,7 +995,7 @@ export function RepoForm() {
         }
       />
 
-      {isGit && !readOnly && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
+      {isGitLike && !readOnly && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
 
       <div
         className="flex-1 overflow-auto bg-muted/30"
@@ -832,6 +1003,7 @@ export function RepoForm() {
       >
         {readOnly ? (
           <>
+            {builtinStatusBanner(false)}
             <FormCard className="mt-4">
               <InfoRow label="归属团队" value={repo.teamName ?? '—'} />
               <CardDivider />
@@ -841,8 +1013,8 @@ export function RepoForm() {
               <CardDivider />
               <InfoRow
                 label="类型"
-                value={isGit ? 'Git 仓库' : isLocalPath ? '本地路径' : '临时目录'}
-                valueIcon={isGit ? GitBranch : FolderOpen}
+                value={typeLabel}
+                valueIcon={isGitLike ? GitBranch : FolderOpen}
               />
               {isEmpty ? null : isLocalPath ? (
                 <>
@@ -853,6 +1025,28 @@ export function RepoForm() {
                   />
                   <CardDivider />
                   <InfoRow label="本地路径" value={repo.localPath ?? '—'} />
+                </>
+              ) : isBuiltin ? (
+                <>
+                  <CardDivider />
+                  <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
+                    <span className="shrink-0 text-[15px] text-muted-foreground">Gitea 仓库</span>
+                    <div className="min-w-0 flex-1 text-scroll text-[15px] text-foreground">
+                      {repo.gitUrl ?? '创建后自动生成'}
+                    </div>
+                    {repo.gitUrl && (
+                      <button
+                        type="button"
+                        onClick={() => void copy(repo.gitUrl ?? '')}
+                        className="inline-flex shrink-0 items-center gap-1 text-xs text-primary"
+                      >
+                        {copied ? <Check size={12} /> : <Copy size={12} />}
+                        {copied ? '已复制' : '复制地址'}
+                      </button>
+                    )}
+                  </div>
+                  <CardDivider />
+                  <InfoRow label="默认分支" value={repo.branch || 'main'} />
                 </>
               ) : (
                 <>
@@ -867,7 +1061,7 @@ export function RepoForm() {
               你不是该团队成员，只能查看这个代码库。
             </p>
           </>
-        ) : isGit && activeTab === 'workspace' ? (
+        ) : isGitLike && activeTab === 'workspace' ? (
           <FormCard className="mt-4">
             <FormField label="工作子目录">
               <div className="space-y-1">
@@ -920,8 +1114,34 @@ export function RepoForm() {
               onClick={submitWorkspace}
             />
           </FormCard>
+        ) : isBuiltin && (builtinState === 'creating' || builtinState === 'failed') ? (
+          <>
+            {builtinStatusBanner(true)}
+            <FormCard className="mt-4">
+              <InfoRow label="类型" value={typeLabel} valueIcon={GitBranch} />
+              <CardDivider />
+              <InfoRow label="Gitea 仓库" value="创建后自动生成" />
+              <CardDivider />
+              <InfoRow label="归属团队" value={repo.teamName ?? '—'} />
+              <CardDivider />
+              <InfoRow label="状态" value={builtinState === 'creating' ? '创建中' : '创建失败'} />
+            </FormCard>
+            <p className="px-4 pt-3 text-xs leading-5 text-muted-foreground">
+              {builtinState === 'creating'
+                ? canGovern
+                  ? '如长时间没有变化，可删除后重新创建。'
+                  : '如长时间没有变化，请联系团队负责人删除后重建。'
+                : canGovern
+                  ? '重试不会重复创建仓库；上次已建好的部分会被复用。'
+                  : '重试不会重复创建仓库；如需放弃，请联系团队负责人删除。'}
+            </p>
+            <p className="px-4 pb-6 pt-2 text-center text-[11px] text-muted-foreground">
+              ID {repo.id}
+            </p>
+          </>
         ) : (
           <>
+            {builtinStatusBanner(true)}
             <FormCard className="mt-4">
               <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
                 <span className="text-[15px] text-muted-foreground">归属团队</span>
@@ -955,8 +1175,8 @@ export function RepoForm() {
               <CardDivider />
               <InfoRow
                 label="类型"
-                value={isGit ? 'Git 仓库' : isLocalPath ? '本地路径' : '临时目录'}
-                valueIcon={isGit ? GitBranch : FolderOpen}
+                value={typeLabel}
+                valueIcon={isGitLike ? GitBranch : FolderOpen}
               />
               {isLocalPath && (
                 <>
@@ -988,21 +1208,58 @@ export function RepoForm() {
                   </FormField>
                 </>
               )}
-              {isGit && (
+              {isGitLike && (
                 <>
                   <CardDivider />
-                  <FormField label="Git 仓库地址">
-                    <div className="flex items-center gap-2">
-                      <GitBranch size={16} className="shrink-0 text-muted-foreground" />
-                      <Input
-                        type="text"
-                        value={gitUrl}
-                        onChange={(e) => setGitUrl(e.target.value)}
-                        placeholder="https://github.com/user/repo.git"
-                        className="flex-1"
-                      />
-                    </div>
-                  </FormField>
+                  {isBuiltin ? (
+                    <FormField label="Gitea 仓库">
+                      <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1 text-scroll text-sm">
+                          {repo.gitUrl ?? '创建后自动生成'}
+                        </div>
+                        {repo.gitUrl && (
+                          <button
+                            type="button"
+                            onClick={() => void copy(repo.gitUrl ?? '')}
+                            className="inline-flex shrink-0 items-center gap-1 text-xs text-primary"
+                          >
+                            {copied ? <Check size={12} /> : <Copy size={12} />}
+                            {copied ? '已复制' : '复制地址'}
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+                        由系统生成，不可修改。首次使用前需要先在 Gitea 登录一次。
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          成员登录 Gitea 后，点此同步成员。
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleProvision(false, false)}
+                          disabled={provisioning}
+                          className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary disabled:opacity-50"
+                        >
+                          {provisioning && <Loader2 size={12} className="animate-spin" />}
+                          同步 Gitea 成员
+                        </button>
+                      </div>
+                    </FormField>
+                  ) : (
+                    <FormField label="Git 仓库地址">
+                      <div className="flex items-center gap-2">
+                        <GitBranch size={16} className="shrink-0 text-muted-foreground" />
+                        <Input
+                          type="text"
+                          value={gitUrl}
+                          onChange={(e) => setGitUrl(e.target.value)}
+                          placeholder="https://github.com/user/repo.git"
+                          className="flex-1"
+                        />
+                      </div>
+                    </FormField>
+                  )}
                   <CardDivider />
                   <FormField label="默认分支">
                     <Input
@@ -1011,6 +1268,11 @@ export function RepoForm() {
                       onChange={(e) => setBranch(e.target.value)}
                       placeholder="main"
                     />
+                    {isBuiltin && (
+                      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+                        修改后只影响之后启动的任务，不会修改 Gitea 仓库的默认分支。
+                      </p>
+                    )}
                   </FormField>
                 </>
               )}
@@ -1153,6 +1415,26 @@ export function RepoForm() {
               去团队成员页
             </Button>
             <Button variant="outline" size="lg" onClick={() => setOwnerConflict(null)}>
+              取消
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
+      <Drawer open={recreateConfirmOpen} onOpenChange={setRecreateConfirmOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>重新创建 Gitea 仓库</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              Gitea 仓库已被删除。重新创建会新建一个空仓库，原有提交无法恢复。
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button variant="primary" size="lg" onClick={confirmRecreate} disabled={provisioning}>
+              {provisioning && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              重新创建
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setRecreateConfirmOpen(false)}>
               取消
             </Button>
           </DrawerFooter>

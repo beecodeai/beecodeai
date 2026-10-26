@@ -85,6 +85,7 @@ export const SERVER_METHODS = [
   'repo/delete',
   'repo/get',
   'repo/list',
+  'repo/provision',
   'repo/setPinned',
   'repo/update',
   'search/rebuild',
