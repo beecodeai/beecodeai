@@ -511,7 +511,7 @@ export function RepoForm() {
     }
   }
 
-  async function handleProvision(recreateMissing = false) {
+  async function handleProvision(recreateMissing = false, allowRecreate = true) {
     if (!repo) return
     setProvisioning(true)
     setError('')
@@ -519,7 +519,8 @@ export function RepoForm() {
       const result = await provisionRepo(repo.id, { recreateMissing })
       syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
       if (result.giteaErrorCode === 'gitea_repo_missing' && !recreateMissing) {
-        setRecreateConfirmOpen(true)
+        if (allowRecreate) setRecreateConfirmOpen(true)
+        else toast.error('Gitea 仓库已被删除，请用重试入口重新创建')
         return
       }
       if (result.giteaSyncError) {
@@ -1236,7 +1237,7 @@ export function RepoForm() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => void handleProvision()}
+                          onClick={() => void handleProvision(false, false)}
                           disabled={provisioning}
                           className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary disabled:opacity-50"
                         >

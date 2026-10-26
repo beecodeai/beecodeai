@@ -674,3 +674,21 @@ describe('builtin_gitea team access', () => {
     expect(fake.teams.get(team.id)?.units).toHaveLength(8)
   })
 })
+
+describe('builtin_gitea units failure mapping', () => {
+  it('maps a units PATCH 422 to provision_failed, not name conflict', async () => {
+    const created = await createBuiltinRepo()
+    const id = Number(created.id)
+    const team = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    if (!team) throw new Error('team missing')
+    team.units = ['repo.code']
+    fake.teamPatchStatus = 422
+    const provision = await rpc('repo/provision', { id })
+    expect(provision.body.giteaErrorCode).toBe('gitea_provision_failed')
+    expect(String(provision.body.giteaSyncError)).not.toContain('同名团队')
+    const row = await repoRow(id)
+    expect(row.gitUrl).toBe(created.gitUrl)
+  })
+})

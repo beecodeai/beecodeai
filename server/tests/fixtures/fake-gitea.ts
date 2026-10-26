@@ -46,6 +46,7 @@ export class FakeGitea {
   userIsAdmin = true
   orgStatus = 200
   memberAddStatus: number | null = null
+  teamPatchStatus: number | null = null
   /** 模拟并发建仓：POST /orgs/{org}/repos 直接 409（不落仓库）。 */
   createRepoStatus: number | null = null
   /** 让按名 GET 前 N 次返回 404（模拟 409 前的「查不到」）。 */
@@ -173,6 +174,7 @@ export class FakeGitea {
       if (!team) return json(404, {})
       if (parts.length === 5 && method === 'GET') return json(200, this.teamBody(team))
       if (parts.length === 5 && method === 'PATCH') {
+        if (this.teamPatchStatus !== null) return json(this.teamPatchStatus, {})
         const name = readString(body, 'name')
         if (name !== null) {
           if ([...this.teams.values()].some((entry) => entry.id !== teamId && entry.name === name))

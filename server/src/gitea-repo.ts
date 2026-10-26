@@ -295,8 +295,11 @@ export async function updateTeam(
     method: 'PATCH',
     body: JSON.stringify(body),
   })
-  if (response.status === 409 || response.status === 422)
-    throw nameConflict(options.name ?? String(teamId), 'team', `PATCH ${path} 返回 422`)
+  if (response.status === 409 || response.status === 422) {
+    if (options.name !== undefined)
+      throw nameConflict(options.name, 'team', 'PATCH 团队返回 HTTP ' + String(response.status))
+    throw provisionFailed('PATCH 团队 units 返回 HTTP ' + String(response.status))
+  }
   if (response.status === 404) throw provisionFailed(`PATCH ${path} 返回 404`)
   if (!response.ok) throw unreachable(`PATCH ${path} 返回 HTTP ${String(response.status)}`)
   const team = toTeam(await jsonOf(response))

@@ -170,6 +170,30 @@ describe('RepoForm 清空与空白归一', () => {
     )
   })
 
+  it('同步 Gitea 成员遇到仓库删除时不弹重建确认', async () => {
+    const repo = gitRepo({
+      id: 14,
+      repoType: 'builtin_gitea',
+      gitUrl: 'http://gitea.test/beecodeai/guan-wang-14.git',
+      giteaRepoName: 'guan-wang-14',
+      giteaSyncError: null,
+    })
+    getMock.mockResolvedValue(repo)
+    provisionMock.mockResolvedValue({
+      ...repo,
+      giteaErrorCode: 'gitea_repo_missing',
+      giteaSyncError: 'Gitea 仓库已被删除，普通重试不会重建。',
+      giteaPendingUserIds: [],
+    })
+    renderForm('/repos/14', '/repos/:id')
+    await screen.findByText('http://gitea.test/beecodeai/guan-wang-14.git')
+    fireEvent.click(screen.getByRole('button', { name: '同步 Gitea 成员' }))
+    await waitFor(() =>
+      expect(provisionMock).toHaveBeenCalledWith({ id: 14, recreateMissing: false }),
+    )
+    expect(screen.queryByText('重新创建 Gitea 仓库')).not.toBeInTheDocument()
+  })
+
   it('内置 Git 非成员只读：地址单行可滚动并可复制', async () => {
     getMock.mockResolvedValue(
       gitRepo({
