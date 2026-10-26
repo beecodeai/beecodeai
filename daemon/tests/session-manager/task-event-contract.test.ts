@@ -29,9 +29,54 @@ describe('catchUpPageSchema child_event', () => {
     expect(catchUpPageSchema.safeParse(page({ ...baseEvent, authorId: 3 })).success).toBe(false)
   })
 
-  it('rejects an unknown workflow action', () => {
+  it('未知 workflow action 落到兜底，不整页拒绝', () => {
+    // 宽进：Server 先加新动作时，旧 daemon 不能因为枚举不认识就丢掉整页事件。
+    const parsed = catchUpPageSchema.safeParse(page({ ...baseEvent, workflowAction: 'nope' }))
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.items[0]).toMatchObject({ content: baseEvent.content })
+  })
+})
+
+describe('catchUpPageSchema 宽进边界', () => {
+  const comment = {
+    id: 10,
+    taskId: 1,
+    authorId: 3,
+    authorType: 'agent',
+    authorTaskId: 1,
+    createdAt: 1,
+    type: 'comment',
+    content: '提案正文',
+  }
+
+  it('已知事件带额外字段不拒绝，仍按已知类型解析', () => {
+    const parsed = catchUpPageSchema.safeParse(
+      page({ ...comment, futureField: { nested: true }, futureFlag: 'x' }),
+    )
+    expect(parsed.success).toBe(true)
+    if (parsed.success)
+      expect(parsed.data.items[0]).toMatchObject({ type: 'comment', content: '提案正文' })
+  })
+
+  it('已知事件缺必填字段不整页拒绝（落到兜底，不冒充已知类型）', () => {
+    const { content: _content, ...withoutContent } = comment
+    const parsed = catchUpPageSchema.safeParse(
+      page({ ...withoutContent, content: undefined, futureField: 1 }),
+    )
+    expect(parsed.success).toBe(true)
+  })
+
+  it('未知事件的 content 形态不可预知，也不整页拒绝', () => {
+    const parsed = catchUpPageSchema.safeParse(
+      page({ ...baseEvent, type: 'future_event', content: { nested: true } }),
+    )
+    expect(parsed.success).toBe(true)
+  })
+
+  it('author 一致性对兜底事件同样生效', () => {
     expect(
-      catchUpPageSchema.safeParse(page({ ...baseEvent, workflowAction: 'nope' })).success,
+      catchUpPageSchema.safeParse(page({ ...baseEvent, type: 'future_event', authorId: 3 }))
+        .success,
     ).toBe(false)
   })
 })
@@ -70,8 +115,28 @@ describe('catchUpPageSchema reaction', () => {
     expect(catchUpPageSchema.safeParse(page(reaction)).success).toBe(true)
   })
 
-  it('rejects a reaction without its target event id', () => {
+  it('reaction 缺目标事件时落到兜底，不整页拒绝', () => {
     const { reactionToEventId: _ignored, ...incomplete } = reaction
-    expect(catchUpPageSchema.safeParse(page(incomplete)).success).toBe(false)
+    const parsed = catchUpPageSchema.safeParse(page(incomplete))
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.items[0]).toMatchObject({ content: '👍' })
+  })
+
+  it('accept 保留阶段字段，渲染侧才能给出 stage', () => {
+    const parsed = catchUpPageSchema.safeParse(
+      page({
+        ...reaction,
+        workflowAction: 'accept',
+        oldStage: 'developing',
+        newStage: 'acceptance',
+      }),
+    )
+    expect(parsed.success).toBe(true)
+    if (parsed.success)
+      expect(parsed.data.items[0]).toMatchObject({
+        workflowAction: 'accept',
+        oldStage: 'developing',
+        newStage: 'acceptance',
+      })
   })
 })

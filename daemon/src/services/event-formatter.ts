@@ -23,8 +23,8 @@ import type { TaskEvent } from '../schemas/task-events'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 import type { OpeningHistoryOmission } from './opening-history-selector'
+import { requiresCommentReply } from './reply-reminder'
 import type { AppliedTaskAgentChange } from './task-agent-changes'
-import { workflowActionLabel } from './task-workflow'
 
 const memoryMaintenancePrompt =
   typeof Bun === 'undefined'
@@ -178,6 +178,18 @@ function formatInlineAgentChanges(
 }
 
 /**
+ * 流程阶段属性：阶段未变时只写当前阶段，发生迁移时写成 `旧 → 新`。
+ *
+ * 替代原来的 old / new 两个属性：Agent 一眼能看出这一步有没有换阶段。
+ */
+function formatWorkflowStageAttr(oldStage?: string | null, newStage?: string | null): string[] {
+  if (!oldStage && !newStage) return []
+  if (!oldStage || !newStage || oldStage === newStage)
+    return [`stage="${escapeAttr(oldStage ?? newStage ?? '')}"`]
+  return [`stage="${escapeAttr(`${oldStage} → ${newStage}`)}"`]
+}
+
+/**
  * CDATA 包裹：内部内容不需 escape。
  * 内容含 ]]> 时拆成两段 CDATA（XML 标准做法），避免提前结束。
  */
@@ -185,33 +197,36 @@ export function cdata(s: string): string {
   return `<![CDATA[${s.replace(/]]>/g, ']]]]><![CDATA[>')}]]>`
 }
 
+/** 正文为空时不产 `<content>` 节点：空节点没有信息，只会占提示词空间。 */
+function formatContentNode(content: string): string {
+  return content ? `<content>${cdata(content)}</content>` : ''
+}
+
 /**
- * 构建 mention-targets 节点：列出这条评论/阶段评论明确 @ 的 agent。
+ * 构建 mention-targets 节点：列出这条评论/流程动作明确 @ 的 agent。
  *
  * CDATA 原文不动，@ 关系作为独立 sibling 节点给出（派生信息走 sibling 节点，元数据走属性）。
  * 沿用 formatAgentIds 的 `(你)` 后缀
  * 标记当前 agent——agent 扫一眼列表就知道"@ 的是不是我"。
  *
- * 四态：
- *  - @ 了当前 agent：列表含 `(你)` → 必须回复/行动
- *  - @ 了别人没 @ 当前：列表无 `(你)` → 不抢对方分工，涉及自己可澄清
- *  - 没 @ 任何 agent + 单 Agent 任务：渲染为 `{selfAgentId}(你)` → 隐式 @ 唯一 agent，
- *    与 reply-reminder STRONG 分类一致，消除信号矛盾
- *  - 没 @ 任何 agent + 多 Agent 任务：`未 @ 任何人` → 按分工/上下文/SOFT 提醒判断
+ * 显式 @ 优先；没有显式 @ 时：
+ *  - 空正文：不产节点（纯成员指令没有可回应的内容）
+ *  - 单 Agent 任务 + 预期回复 + 作者不是自己：隐式 `(你)`，与 reply-reminder STRONG 一致
+ *  - 其余：`未 @ 任何人`，按分工/上下文/SOFT 提醒判断
  *
- * 设计：只给事实（@ 了谁），但"单 Agent 时用户没 @ 任何人是因为没必要"这个
- * 关系事实也需要正确传递——否则 Agent 看到"未 @ 任何人" + 提示词说"按上下文判断"
- * 会得出"可以不回复"的错误结论，与 reply-reminder 的 STRONG 提醒矛盾。
+ * 作者是自己时不隐式 @ 自己：reply-reminder 对本人事件清零，两边信号必须一致。
  */
 function buildMentionTargetsNode(
   content: string,
   selfAgentId: number,
   isSoleAgent = false,
   agentNames?: ReadonlyMap<number, string>,
+  implicitSelf = true,
 ): string {
   const ids = extractMentionedAgentIds(content)
   if (ids.length === 0) {
-    if (isSoleAgent) {
+    if (content.trim().length === 0) return ''
+    if (isSoleAgent && implicitSelf) {
       return `\n<mention-targets>${escapeAttr(formatIdentity('agent', selfAgentId, selfAgentId, agentNames, true))}</mention-targets>`
     }
     return '\n<mention-targets>未 @ 任何人</mention-targets>'
@@ -233,16 +248,45 @@ function formatAuthorTaskAttr(
   return ''
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/**
+ * 入站兜底事件可能带着与已知类型不匹配的字段值（如 content 是数字/对象）。
+ * 渲染前统一归一，避免任何一条坏事件在 cdata/escape 处抛错、拖垮整批投递。
+ * 只校正 formatter 会读取的字段；其余字段原样保留。
+ */
+function normalizeTaskEvent(raw: TaskEvent): TaskEvent {
+  const event = { ...(raw as unknown as Record<string, unknown>) }
+  if ('content' in event) event.content = typeof event.content === 'string' ? event.content : ''
+  for (const key of ['workflowAction', 'oldStage', 'newStage']) {
+    if (key in event && typeof event[key] !== 'string') delete event[key]
+  }
+  for (const key of ['relatedTaskId', 'reactionToEventId']) {
+    if (key in event && !Number.isSafeInteger(event[key])) delete event[key]
+  }
+  if ('agentChanges' in event) {
+    event.agentChanges = Array.isArray(event.agentChanges)
+      ? event.agentChanges.filter(isRecord)
+      : undefined
+  }
+  if ('changes' in event) {
+    event.changes = Array.isArray(event.changes) ? event.changes.filter(isRecord) : []
+  }
+  return event as unknown as TaskEvent
+}
+
 /**
  * 格式化单个 TaskEvent 为 XML 提示词文本。
  *
- * @param event 业务事件
+ * @param rawEvent 业务事件
  * @param selfAgentId 当前 session 的 agentId；author 属性与 agent id 数组中
  *                    等于此值时追加 "(你)" 后缀以强化自身识别
  * @param userContext 投递上下文；提供 agent/user 名称、任务标题与当前负责人/创建者 id
  */
 export function formatTaskEvent(
-  event: TaskEvent,
+  rawEvent: TaskEvent,
   selfAgentId: number,
   isSoleAgent = false,
   userContext?: Pick<
@@ -250,78 +294,107 @@ export function formatTaskEvent(
     'agentNames' | 'userNames' | 'taskTitles' | 'ownerUserId' | 'creatorUserId'
   >,
 ): string {
+  const event = normalizeTaskEvent(rawEvent)
   const time = formatTime(event.createdAt)
-  const author = formatAuthor(event, selfAgentId, userContext)
+  // system 没有可标识的身份：标签/事件类型已经表达来源，author="system" 只是噪音。
+  const authorValue =
+    event.authorType === 'system' ? '' : `author="${formatAuthor(event, selfAgentId, userContext)}"`
+  const authorPart = authorValue ? ` ${authorValue}` : ''
   const id = escapeAttr(String(event.id))
+  const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
+  const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
+  // 只有预期要回复的事件才在单 Agent 任务里隐式 @ 自己；作者是自己时不 @ 自己（reply-reminder 同样跳过）。
+  const implicitSelf =
+    !(event.authorType === 'agent' && event.authorId === selfAgentId) && requiresCommentReply(event)
+  // 不预期回复的事件（如合并通知）不产 mention-targets，避免出现「未 @ 任何人」这种无意义节点。
+  const mentionTargets = (content: string) =>
+    requiresCommentReply(event)
+      ? buildMentionTargetsNode(
+          content,
+          selfAgentId,
+          isSoleAgent,
+          userContext?.agentNames,
+          implicitSelf,
+        )
+      : ''
 
   switch (event.type) {
-    case 'task_created': {
-      return `<task-created id="${id}" author="${author}" time="${escapeAttr(time)}" />`
-    }
+    case 'task_created':
+      return `<task-created id="${id}"${authorPart} time="${escapeAttr(time)}"${authorTaskAttrPart} />`
 
     case 'agents_updated': {
       const attrs: string[] = [
         `id="${id}"`,
-        `author="${author}"`,
+        ...(authorValue ? [authorValue] : []),
         ...formatAgentChangeAttrs(event.changes, selfAgentId, userContext?.agentNames),
       ]
       attrs.push(`time="${escapeAttr(time)}"`)
+      if (authorTaskAttr) attrs.push(authorTaskAttr)
       return `<agents-updated ${attrs.join(' ')} />`
     }
 
     case 'task_closed':
-      return `<task-closed id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-closed id="${id}"${authorPart} time="${escapeAttr(time)}"${authorTaskAttrPart} />`
 
     case 'task_reopened':
-      return `<task-reopened id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-reopened id="${id}"${authorPart} time="${escapeAttr(time)}"${authorTaskAttrPart} />`
 
     case 'comment': {
       const content = event.content || ''
-      const mentionTargetsNode = buildMentionTargetsNode(
-        content,
-        selfAgentId,
-        isSoleAgent,
-        userContext?.agentNames,
-      )
-      const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
-      const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
-      const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
       const tag =
         event.authorType === 'user'
           ? 'user-comment'
           : event.authorType === 'system'
             ? 'system-notification'
             : 'agent-comment'
-      return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${body}</${tag}>${mentionTargetsNode}`
+      const attrs = [
+        `id="${id}"`,
+        ...(authorValue ? [authorValue] : []),
+        ...(event.reactionToEventId === undefined
+          ? []
+          : [`event-id="${escapeAttr(String(event.reactionToEventId))}"`]),
+        ...(event.workflowAction
+          ? [
+              `action="${escapeAttr(event.workflowAction)}"`,
+              ...formatWorkflowStageAttr(event.oldStage, event.newStage),
+            ]
+          : []),
+        `time="${escapeAttr(time)}"`,
+        ...(authorTaskAttr ? [authorTaskAttr] : []),
+      ]
+      const body = `${formatContentNode(content)}${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
+      const open = `<${tag} ${attrs.join(' ')}`
+      return `${body ? `${open}>${body}</${tag}>` : `${open} />`}${mentionTargets(content)}`
     }
 
+    // 自动跟进与合并通知都是系统给 Agent 的通知：正文已说明是什么事，
+    // 单独拆标签没有额外信息，反而与历史上同类 system comment 的渲染不一致。
     case 'auto_follow_up':
     case 'pull_request_merged': {
       const content = event.content || ''
-      const mentionTargetsNode = buildMentionTargetsNode(
-        content,
-        selfAgentId,
-        isSoleAgent,
-        userContext?.agentNames,
-      )
-      const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
-      // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
-      const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
-      if (event.authorType === 'user') {
-        return `<user-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</user-comment>${mentionTargetsNode}`
-      }
-      if (event.authorType === 'system') {
-        return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${mentionTargetsNode}`
-      }
-      // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
-      return `<agent-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${mentionTargetsNode}`
+      const tag =
+        event.authorType === 'user'
+          ? 'user-comment'
+          : event.authorType === 'system'
+            ? 'system-notification'
+            : 'agent-comment'
+      const attrs = [
+        `id="${id}"`,
+        ...(authorValue ? [authorValue] : []),
+        `time="${escapeAttr(time)}"`,
+        ...(authorTaskAttr ? [authorTaskAttr] : []),
+      ]
+      // 正文格式沿用原系统通知的裸 CDATA，不额外引入 <content> 包装。
+      const body = content ? cdata(content) : ''
+      const open = `<${tag} ${attrs.join(' ')}`
+      return `${body ? `${open}>${body}</${tag}>` : `${open} />`}${mentionTargets(content)}`
     }
 
     case 'tasks_linked':
-      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(formatTaskReference(event.relatedTaskId, userContext?.taskTitles))}" time="${escapeAttr(time)}" />`
+      // related 已经是被关联任务；作者来源不再重复给 from-task（真实数据 28 条里 26 条二者相同）。
+      return `<tasks-linked id="${id}"${authorPart} related="${escapeAttr(formatTaskReference(event.relatedTaskId, userContext?.taskTitles))}" time="${escapeAttr(time)}" />`
 
     case 'workflow_action': {
-      const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
       // 旧模型事件读取时动作置空：有正文按汇报卡展示，无正文折叠。
       if (!event.workflowAction) {
         if (!event.content) return ''
@@ -331,26 +404,27 @@ export function formatTaskEvent(
             : event.authorType === 'system'
               ? 'system-notification'
               : 'agent-comment'
-        const attrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
-        return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${attrPart}><content>${cdata(event.content)}</content></${tag}>${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, userContext?.agentNames)}`
+        const attrs = [
+          `id="${id}"`,
+          ...(authorValue ? [authorValue] : []),
+          `time="${escapeAttr(time)}"`,
+          ...(authorTaskAttr ? [authorTaskAttr] : []),
+        ]
+        return `<${tag} ${attrs.join(' ')}>${formatContentNode(event.content)}</${tag}>${mentionTargets(event.content)}`
       }
       const attrs = [
         `id="${id}"`,
-        `author="${author}"`,
-        ...(event.workflowAction ? [`action="${escapeAttr(event.workflowAction)}"`] : []),
-        ...(event.workflowAction
-          ? [`label="${escapeAttr(workflowActionLabel(event.workflowAction, event.oldStage))}"`]
-          : []),
-        ...(event.oldStage ? [`old="${escapeAttr(event.oldStage)}"`] : []),
-        ...(event.newStage ? [`new="${escapeAttr(event.newStage)}"`] : []),
+        ...(authorValue ? [authorValue] : []),
+        `action="${escapeAttr(event.workflowAction)}"`,
+        ...formatWorkflowStageAttr(event.oldStage, event.newStage),
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-      const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
-      const formatted =
-        event.content || event.agentChanges?.length
-          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, userContext?.agentNames)}`
-          : `<workflow-action ${attrs.join(' ')} />`
+      const body = `${formatContentNode(event.content)}${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
+      const open = `<workflow-action ${attrs.join(' ')}`
+      const formatted = body
+        ? `${open}>${body}</workflow-action>${mentionTargets(event.content)}`
+        : `${open} />`
       if (event.newStage !== 'done') return formatted
       return `${formatted}\n<memory-maintenance>${cdata(memoryMaintenancePrompt)}</memory-maintenance>`
     }
@@ -358,29 +432,56 @@ export function formatTaskEvent(
     case 'child_event': {
       const attrs = [
         `id="${id}"`,
-        `author="${author}"`,
+        ...(authorValue ? [authorValue] : []),
         `related="${escapeAttr(formatTaskReference(event.relatedTaskId, userContext?.taskTitles))}"`,
         ...(event.workflowAction ? [`action="${escapeAttr(event.workflowAction)}"`] : []),
-        ...(event.oldStage ? [`old="${escapeAttr(event.oldStage)}"`] : []),
-        ...(event.newStage ? [`new="${escapeAttr(event.newStage)}"`] : []),
+        ...formatWorkflowStageAttr(event.oldStage, event.newStage),
         `time="${escapeAttr(time)}"`,
       ]
+      const body = event.content ? cdata(event.content) : ''
+      const open = `<child-event ${attrs.join(' ')}`
       // content 里只有 task 引用、无 agent @，不拼 mention-targets，避免被渲染成「未 @ 任何人」
-      return `<child-event ${attrs.join(' ')}>${cdata(event.content)}</child-event>`
+      return body ? `${open}>${body}</child-event>` : `${open} />`
     }
 
     case 'reaction': {
       // 轻回复不产 mention-targets：它是挂在被回复事件上的轻量标记，不构成回复义务。
       const body = event.content || (event.workflowAction === 'accept' ? '✅' : '')
-      const actionAttr = event.workflowAction ? ` action="${escapeAttr(event.workflowAction)}"` : ''
-      return `<reaction id="${id}" author="${author}" event-id="${escapeAttr(String(event.reactionToEventId))}"${actionAttr} time="${escapeAttr(time)}">${cdata(body)}</reaction>`
+      const attrs = [
+        `id="${id}"`,
+        ...(authorValue ? [authorValue] : []),
+        `event-id="${escapeAttr(String(event.reactionToEventId))}"`,
+        ...(event.workflowAction
+          ? [
+              `action="${escapeAttr(event.workflowAction)}"`,
+              ...formatWorkflowStageAttr(event.oldStage, event.newStage),
+            ]
+          : []),
+        `time="${escapeAttr(time)}"`,
+        ...(authorTaskAttr ? [authorTaskAttr] : []),
+      ]
+      const open = `<reaction ${attrs.join(' ')}`
+      return body ? `${open}>${cdata(body)}</reaction>` : `${open} />`
     }
 
     case 'task_triggered':
-      return `<task-triggered id="${id}" author="${author}" time="${escapeAttr(time)}" />`
+      return `<task-triggered id="${id}"${authorPart} time="${escapeAttr(time)}"${authorTaskAttrPart} />`
 
-    default:
-      throw new Error(`Unsupported Task Event type: ${(event as { type: string }).type}`)
+    default: {
+      // 宽进：Server 先升级、daemon 还不认识的新类型不能让整页/整个 session 失败。
+      // 严出：已知类型走各自的严格格式；无法识别的类型给通用标签，正文照常可见。
+      const unknownEvent = event as { type: string; content?: unknown }
+      const content = typeof unknownEvent.content === 'string' ? unknownEvent.content : ''
+      const attrs = [
+        `id="${id}"`,
+        ...(authorValue ? [authorValue] : []),
+        `type="${escapeAttr(unknownEvent.type)}"`,
+        `time="${escapeAttr(time)}"`,
+      ]
+      const body = formatContentNode(content)
+      const open = `<unknown-event ${attrs.join(' ')}`
+      return body ? `${open}>${body}</unknown-event>` : `${open} />`
+    }
   }
 }
 
@@ -407,7 +508,9 @@ export function formatBatch(
     }
     {
       const rendered = formatTaskEvent(event, selfAgentId, isSoleAgent, deliveryContext)
-      const content = 'content' in event ? event.content : ''
+      // 兜底事件的 content 形态不可预知：只有字符串才参与引用解析。
+      const rawContent = 'content' in event ? event.content : ''
+      const content = typeof rawContent === 'string' ? rawContent : ''
       const extra = formatMentionedDeliveryContext(content, deliveryContext)
       formatted.push(extra ? `${rendered}\n${extra}` : rendered)
     }
