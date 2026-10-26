@@ -92,6 +92,8 @@ export const REPO_READ_SCOPE = {
   'file/getMetadata': { kind: 'none' },
   'gitea/ensureOrg': { kind: 'none' },
   'gitea/orgStatus': { kind: 'none' },
+  'gitea/retrySync': { kind: 'none' },
+  'gitea/syncFailures': { kind: 'none' },
   'gitea/syncSelf': { kind: 'none' },
   'gitea/testConnection': { kind: 'none' },
   // ── 控制通道有意例外（合同）：enroll / 隧道注册 / heartbeat / hostSync / cleanupCandidates

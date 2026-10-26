@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { repos, teamMembers, teams } from '../../src/db/schema.js'
@@ -369,9 +370,18 @@ describe('repo/provision', () => {
     })
     const { body } = await rpc('repo/provision', { id })
     expect(body.giteaErrorCode).toBe('gitea_repo_state_invalid')
+    // 不可用：清 gitUrl，保留映射，任务选择 / task/create 立即挡住。
+    expect(body.gitUrl).toBeNull()
+    expect(body.giteaRepoName).toBe('moved-repo')
     expect(fake.requestsMatching('PATCH', '/repos/')).toHaveLength(0)
     expect(fake.requestsMatching('PUT', '/repos/')).toHaveLength(0)
     expect(fake.requestsMatching('POST', '/repos')).toHaveLength(0)
+
+    // 转移回来：按 id 恢复并重新写回地址。
+    repo.ownerLogin = 'beecodeai'
+    const recovered = await rpc('repo/provision', { id })
+    expect(recovered.body.giteaErrorCode).toBeNull()
+    expect(String(recovered.body.gitUrl)).toContain('/beecodeai/')
   })
 
   it('does not recreate a missing repo unless recreateMissing is true', async () => {
@@ -383,7 +393,16 @@ describe('repo/provision', () => {
     })
     const missing = await rpc('repo/provision', { id })
     expect(missing.body.giteaErrorCode).toBe('gitea_repo_missing')
+    expect(missing.body.gitUrl).toBeNull()
+    expect(missing.body.giteaRepoName).toBe('gone-999')
     expect(fake.requestsMatching('POST', '/orgs/beecodeai/repos')).toHaveLength(0)
+
+    const blocked = await rpc('task/create', { repoId: id, title: '不应该创建' })
+    expect(blocked.response.status).toBe(400)
+    expect(blocked.body).toMatchObject({
+      code: 'InvalidParams',
+      message: '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理',
+    })
 
     const recreated = await rpc('repo/provision', { id, recreateMissing: true })
     expect(recreated.body.giteaErrorCode).toBeNull()
@@ -500,7 +519,7 @@ describe('task/create availability', () => {
     expect(response.status).toBe(400)
     expect(body).toMatchObject({
       code: 'InvalidParams',
-      message: '代码库创建中或创建失败，暂不可用',
+      message: '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理',
     })
   })
 })
@@ -567,31 +586,38 @@ describe('builtin_gitea regressions', () => {
     expect(body.canGovern).toBe(false)
   })
 
-  it('does not detach other mapped teams on provision, only on team change', async () => {
+  it('detaches other mapped teams on provision and team change', async () => {
     const created = await createBuiltinRepo()
     const repoId = Number(created.id)
     const repoName = String(created.giteaRepoName)
     const giteaRepo = [...fake.repos.values()].find((entry) => entry.name === repoName)
     if (!giteaRepo) throw new Error('gitea repo missing')
     const now = Date.now()
+    const [teamA] = await target.database.orm
+      .select({ id: teams.giteaTeamId })
+      .from(teams)
+      .where(eq(teams.id, teamId))
     const teamB = fake.createTeam('team-b')
-    const [dbB] = await target.database.orm
-      .insert(teams)
-      .values({
-        ownerUserId: ownerId,
-        name: '团队B',
-        description: null,
-        giteaTeamId: teamB.id,
-        giteaTeamName: teamB.name,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning({ id: teams.id })
+    await target.database.orm.insert(teams).values({
+      ownerUserId: ownerId,
+      name: '团队B',
+      description: null,
+      giteaTeamId: teamB.id,
+      giteaTeamName: teamB.name,
+      createdAt: now,
+      updatedAt: now,
+    })
     fake.attachTeam(giteaRepo, teamB.id)
+
+    // 详情页重试也必须收敛残留团队，不能只挂当前团队就清 error。
     const provision = await rpc('repo/provision', { id: repoId })
     expect(provision.body.giteaErrorCode).toBeNull()
-    expect(fake.requestsMatching('DELETE', '/teams/')).toHaveLength(0)
-    expect(fake.repoTeams.get(giteaRepo.id)?.has(teamB.id)).toBe(true)
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(teamB.id)).toBe(false)
+    expect(
+      fake
+        .requestsMatching('DELETE', '/teams/')
+        .some((request) => request.path.includes(`/teams/${teamB.id}/repos/`)),
+    ).toBe(true)
 
     const [dbC] = await target.database.orm
       .insert(teams)
@@ -605,10 +631,12 @@ describe('builtin_gitea regressions', () => {
       .returning({ id: teams.id })
     const updated = await rpc('repo/update', { id: repoId, teamId: Number(dbC!.id) })
     expect(updated.body.giteaSyncError).toBeNull()
-    expect(dbB?.id).toBeGreaterThan(0)
-    const deletes = fake.requestsMatching('DELETE', '/teams/')
-    expect(deletes.length).toBeGreaterThanOrEqual(2)
-    expect(deletes.some((request) => request.path.includes(`/teams/${teamB.id}/repos/`))).toBe(true)
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(Number(teamA?.id))).toBe(false)
+    expect(
+      fake
+        .requestsMatching('DELETE', '/teams/')
+        .some((request) => request.path.includes(`/teams/${String(teamA?.id)}/repos/`)),
+    ).toBe(true)
   })
 
   it('records before and after in the provision success audit', async () => {

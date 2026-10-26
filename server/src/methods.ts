@@ -48,6 +48,8 @@ export const SERVER_METHODS = [
   'file/getMetadata',
   'gitea/ensureOrg',
   'gitea/orgStatus',
+  'gitea/retrySync',
+  'gitea/syncFailures',
   'gitea/syncSelf',
   'gitea/testConnection',
   'daemon/computer/enroll',

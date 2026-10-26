@@ -9,6 +9,7 @@ import { ServerConfigForm } from '@/components/server-config-form'
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { GitConfigOrgCard } from '@/pages/git-config-org-card'
+import { GitConfigSyncFailuresCard } from '@/pages/git-config-sync-failures-card'
 import { useGitConfigStore } from '@/services/git-config-store'
 
 const GITEA_URL_KEY = 'BEECODEAI_SERVER_GITEA_URL'
@@ -78,13 +79,15 @@ export function GitConfigPage() {
   const saveConfig = useGitConfigStore((state) => state.saveConfig)
   const testConnection = useGitConfigStore((state) => state.testConnection)
   const loadOrgStatus = useGitConfigStore((state) => state.loadOrgStatus)
+  const loadFailures = useGitConfigStore((state) => state.loadFailures)
   const [dirty, setDirty] = useState(false)
 
   useEffect(() => {
     if (!isSuperAdmin) return
     void loadConfig()
     void loadOrgStatus()
-  }, [isSuperAdmin, loadConfig, loadOrgStatus])
+    void loadFailures()
+  }, [isSuperAdmin, loadConfig, loadOrgStatus, loadFailures])
 
   if (!isSuperAdmin)
     return <PermissionDeniedPage title="Git 配置" hint="Git 配置仅超级管理员可查看" />
@@ -177,6 +180,8 @@ export function GitConfigPage() {
           </section>
 
           <GitConfigOrgCard dirty={dirty} />
+
+          <GitConfigSyncFailuresCard />
         </div>
       </div>
     </PageLayout>

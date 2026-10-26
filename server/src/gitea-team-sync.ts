@@ -210,6 +210,37 @@ async function loadLiveBuiltinRepos(orm: ServerOrm, teamId: number) {
     )
 }
 
+/** 删除收敛要动的仓库包含已软删库（软删不动 Gitea，团队访问可能还在）。 */
+async function loadAllBuiltinRepos(orm: ServerOrm, teamId: number) {
+  return await orm
+    .select({
+      id: repos.id,
+      giteaRepoId: repos.giteaRepoId,
+      giteaRepoName: repos.giteaRepoName,
+    })
+    .from(repos)
+    .where(
+      and(
+        eq(repos.teamId, teamId),
+        eq(repos.repoType, 'builtin_gitea'),
+        isNotNull(repos.giteaRepoId),
+      ),
+    )
+}
+
+/** 删除收敛成功：映射与 error 一起清，保证「已删团队仍保留映射」= 没收敛完。 */
+async function clearTeamMapping(orm: ServerOrm, teamId: number): Promise<void> {
+  await orm
+    .update(teams)
+    .set({
+      giteaTeamId: null,
+      giteaTeamName: null,
+      giteaSyncError: null,
+      updatedAt: Date.now(),
+    })
+    .where(eq(teams.id, teamId))
+}
+
 async function loadDesiredMembers(orm: ServerOrm, teamId: number): Promise<DesiredMembers> {
   const ids = [...(await teamMemberUserIds(orm, teamId))]
   const names = new Map<number, string>()
@@ -342,6 +373,92 @@ async function syncTeamRepos(
   }
 }
 
+/**
+ * 已删团队的收敛：只撤销，不写回成员 / 权限。
+ *
+ * 顺序：定位团队 -> 撤仓库访问（按 id 解析当前名）-> 清空 Gitea 当前成员 ->
+ * 撤干净后才改名墓碑 -> 清映射。任何撤销失败都保留映射与 error，且不改墓碑名；
+ * 重试从步骤 1 重新走，全部操作幂等。团队对象保留，不 DELETE。
+ */
+async function convergeDeletedTeam(
+  orm: ServerOrm,
+  box: SecretBox,
+  team: TeamRow,
+  options: SyncTeamOptions,
+  result: SyncTeamResult,
+): Promise<SyncTeamResult> {
+  result.skipped = 'team-deleted'
+  const teamId = Number(team.id)
+  // 绝大多数团队从未开通过内置库：没有映射就没有可撤销的 Gitea 对象。
+  // 这里必须 no-op，不能读配置 / 发请求，否则未配置 Gitea 的部署会报假失败。
+  if (team.giteaTeamId === null) {
+    await writeTeamSyncError(orm, teamId, null)
+    return result
+  }
+
+  const config = await loadConfig(orm, box)
+  const ctx = makeContext(config, options.deadline, options.fetchImpl)
+  const giteaTeamId = Number(team.giteaTeamId)
+  const current = await gitea.getTeam(ctx, giteaTeamId)
+  if (!current) {
+    // 团队已被外部删除：访问不可能还存在，清映射即完成。
+    await clearTeamMapping(orm, teamId)
+    return result
+  }
+
+  const failures: gitea.GiteaRepoError[] = []
+  const repoRows = await loadAllBuiltinRepos(orm, teamId)
+  for (const repo of repoRows) {
+    try {
+      ensureBudget(ctx)
+      const repoNow = await gitea.getRepoById(ctx, Number(repo.giteaRepoId))
+      // 仓库已删除 / 已转移出配置组织：当前团队不可能再持有它的访问。
+      if (!repoNow || repoNow.ownerLogin !== ctx.org) continue
+      await gitea.detachRepoFromTeam(ctx, giteaTeamId, repoNow.name)
+      result.staleReposRemoved += 1
+    } catch (error) {
+      recordFailure(failures, error)
+    }
+  }
+
+  let members: gitea.GiteaTeamMember[]
+  try {
+    ensureBudget(ctx)
+    members = await gitea.listTeamMembers(ctx, giteaTeamId)
+  } catch (error) {
+    // 团队在定位后被手工删除：确认一下，确认不存在就清映射完成，不报永久失败。
+    if ((await gitea.getTeam(ctx, giteaTeamId)) === null) {
+      await clearTeamMapping(orm, teamId)
+      return result
+    }
+    throw error
+  }
+  for (const member of members) {
+    try {
+      ensureBudget(ctx)
+      await gitea.removeTeamMember(ctx, giteaTeamId, member.login)
+      result.membersRemoved += 1
+    } catch (error) {
+      recordFailure(failures, error)
+    }
+  }
+
+  if (failures.length > 0) {
+    const first = failures[0] as gitea.GiteaRepoError
+    const message = teamSyncMessage(first)
+    await writeTeamSyncError(orm, teamId, message)
+    result.error = { code: first.code, message }
+    return result
+  }
+
+  // 撤销全部成功后才立墓碑；同名不 PATCH（重试幂等）。
+  const tombstone = `deleted-${String(teamId)}`
+  if (current.name !== tombstone) await gitea.renameTeam(ctx, giteaTeamId, tombstone)
+
+  await clearTeamMapping(orm, teamId)
+  return result
+}
+
 export async function syncTeam(
   orm: ServerOrm,
   box: SecretBox,
@@ -351,39 +468,74 @@ export async function syncTeam(
   const result = emptyResult()
   try {
     const team = await loadTeam(orm, teamId)
-    if (!team || team.deletedAt !== null) {
-      result.skipped = 'team-deleted'
+    if (!team) {
+      result.skipped = 'no-team'
       return result
     }
+    if (team.deletedAt !== null) return await convergeDeletedTeam(orm, box, team, options, result)
+
     const repoRows = await loadLiveBuiltinRepos(orm, teamId)
-    if (repoRows.length === 0) {
+    // 没有映射且没有 live 库：没有可同步的 Gitea 对象；不读配置、不建空团队。
+    if (team.giteaTeamId === null && repoRows.length === 0) {
+      await writeTeamSyncError(orm, teamId, null)
       result.skipped = 'no-builtin-repos'
       return result
     }
-    if (gitea.remainingMs(options.deadline) <= 0) throw syncTimeout()
     // 自动触发（createTeam=false）在未映射团队上必须 no-op：不读配置、不建团队。
     if (team.giteaTeamId === null && !options.createTeam) {
       result.skipped = 'no-team'
       return result
     }
+    if (gitea.remainingMs(options.deadline) <= 0) throw syncTimeout()
 
     const config = await loadConfig(orm, box)
     const ctx = makeContext(config, options.deadline, options.fetchImpl)
 
-    let giteaTeamId: number | null = team.giteaTeamId === null ? null : Number(team.giteaTeamId)
-    if (giteaTeamId !== null) {
-      const current = await gitea.getTeam(ctx, giteaTeamId)
-      if (current) await gitea.ensureTeamAccess(ctx, current)
-      else {
-        // 已映射但 Gitea 团队丢失：团队是投影，有 live 库就重建；失败保留旧映射 + error。
+    let giteaTeamId: number
+    if (team.giteaTeamId !== null) {
+      const current = await gitea.getTeam(ctx, Number(team.giteaTeamId))
+      if (!current) {
+        // 已映射但 Gitea 团队丢失：没有 live 库就没有可挂载对象，清映射即可；
+        // 有 live 库才重建（团队是投影）。
+        if (repoRows.length === 0) {
+          await clearTeamMapping(orm, teamId)
+          result.skipped = 'no-builtin-repos'
+          return result
+        }
         const created = await createTeamForSync(orm, ctx, config, team)
         giteaTeamId = created.id
         result.teamCreated = true
+      } else {
+        const targetName = giteaTeamName(team.name, Number(team.id))
+        let next = current
+        if (next.name !== targetName) {
+          next = await gitea.renameTeam(ctx, Number(team.giteaTeamId), targetName)
+          // PATCH 成功立即落库；之后 units 失败也不影响「Gitea 已是新名」这个事实。
+          await orm
+            .update(teams)
+            .set({ giteaTeamName: next.name, updatedAt: Date.now() })
+            .where(eq(teams.id, teamId))
+        } else if (team.giteaTeamName !== next.name) {
+          // PATCH 过但落库失败 / 外部改名后回写：当前 Gitea 名就是目标名。
+          await orm
+            .update(teams)
+            .set({ giteaTeamName: next.name, updatedAt: Date.now() })
+            .where(eq(teams.id, teamId))
+        }
+        next = await gitea.ensureTeamAccess(ctx, next)
+        giteaTeamId = next.id
       }
     } else {
       const created = await createTeamForSync(orm, ctx, config, team)
       giteaTeamId = created.id
       result.teamCreated = true
+    }
+
+    // 有映射但名下没有 live 库：改名 / units 已收敛，清 error 后返回。
+    if (repoRows.length === 0) {
+      await writeTeamSyncError(orm, teamId, null)
+      result.skipped = 'no-builtin-repos'
+      return result
     }
 
     const desired = await loadDesiredMembers(orm, teamId)

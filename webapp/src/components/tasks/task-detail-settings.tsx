@@ -142,7 +142,7 @@ export function TaskDetailSettings({
   const teamRepos = repos.filter((repo) => repo.teamId === teamId && isRepoSelectable(repo))
   const noSelectableRepoText =
     repos.some((repo) => repo.teamId === teamId) && teamRepos.length === 0
-      ? '代码库创建中或创建失败，暂不可用。'
+      ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理。'
       : '该团队还没有代码库。请先在代码库页创建，再回来选择。'
   const selectedRepoName =
     repos.find((item) => item.id === repoId)?.name ?? (repoId === task.repoId ? repoName : null)

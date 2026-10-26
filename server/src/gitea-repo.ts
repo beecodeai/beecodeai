@@ -60,7 +60,7 @@ export const GITEA_REPO_MESSAGES = {
   repoStateInvalid: (reason: string) =>
     `Gitea 仓库状态不符合预期：${reason}。请检查该仓库的归属组织、归档 / 镜像状态后重试。`,
   repoMissing:
-    'Gitea 仓库已被删除，普通重试不会重建。可在本页重试时选择重新创建（新建空仓库，历史提交不会恢复）。',
+    'Gitea 仓库已被删除，普通重试不会重建。可在代码库详情页重试时选择重新创建（新建空仓库，历史提交不会恢复）。',
   repoOwnedByOther: (name: string) =>
     'Gitea 仓库「' +
     name +
