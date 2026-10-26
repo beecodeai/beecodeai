@@ -628,7 +628,7 @@ export class DaemonTunnelRegistry {
     this.entries.set(auth.computerId, entry)
     // entry 已就位，此刻 isTunnelReachable=true；立即把可达性刷成 online 并在变更时 publish。
     // 否则 persistRegistration/removeEntry 先发的 offline 会停在内网态，订阅方要等下一次
-    // 心跳/tick（≤30s）才看到恢复——正是休眠→唤醒重连最需要即时反馈的场景。
+    // 心跳（≤30s）才看到恢复——正是休眠→唤醒重连最需要即时反馈的场景。
     this.deps.computerReachability.notePersistedEvidence(auth.computerId, this.now())
     this.startHeartbeat(entry)
     ws.on('close', () => this.removeEntry(auth.computerId, entry))

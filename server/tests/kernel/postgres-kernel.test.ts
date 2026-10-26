@@ -1,5 +1,7 @@
+import { format } from 'node:util'
 import { sql } from 'drizzle-orm'
-import { afterEach, describe, expect, it } from 'vitest'
+import { Client } from 'pg'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   databasePoolConfig,
   openDatabase,
@@ -126,6 +128,51 @@ describe('PostgreSQL database kernel', () => {
       expect(migrations.rows).toEqual([{ count: 9 }])
     } finally {
       await migrated.close()
+    }
+  })
+
+  it('survives PostgreSQL terminating idle connections', async () => {
+    // pg 在空闲连接被服务端断开时会在 Pool 上抛 'error' 事件；没有监听器就是进程退出。
+    // 数据库重启、维护、踢连接都是日常事件，Server 必须活下来并靠下一次查询自愈。
+    const target = await isolatedDatabase()
+    const opened = await openDatabase(target.appUrl)
+    // 没有 Pool 'error' 监听器时，这个事件会变成 uncaughtException 并终止进程。
+    // 测试里先接住它，把「会不会打挂进程」变成一个明确断言。
+    const uncaught: unknown[] = []
+    const onUncaught = (error: unknown) => {
+      uncaught.push(error)
+    }
+    process.on('uncaughtException', onUncaught)
+    // pg-pool 把整个 client 挂在 error 上，它的 connectionParameters 带明文口令。
+    // 记日志时必须只取安全字段，否则每次 PG 重启都会把口令写进生产日志。
+    const logged: string[] = []
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation((...args: unknown[]) => void logged.push(format(...args)))
+    try {
+      await opened.orm.execute(sql`SELECT 1`)
+      const admin = new Client({ connectionString: process.env.PG17_DATABASE_URL })
+      await admin.connect()
+      try {
+        await admin.query(
+          'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+          [target.databaseName],
+        )
+      } finally {
+        await admin.end()
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(uncaught).toEqual([])
+      expect(logged.length).toBeGreaterThan(0)
+      // 用布尔断言：断言失败时不要把口令本身打进测试输出。
+      const secret = decodeURIComponent(new URL(process.env.PG17_APP_DATABASE_URL ?? '').password)
+      if (secret) expect(logged.join('\n').includes(secret)).toBe(false)
+      // 池子自愈：下一次查询重新建连接，Server 继续可用。
+      await expect(opened.orm.execute(sql`SELECT 1`)).resolves.toBeDefined()
+    } finally {
+      process.off('uncaughtException', onUncaught)
+      errorSpy.mockRestore()
+      await opened.close()
     }
   })
 })
