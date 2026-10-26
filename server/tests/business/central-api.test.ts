@@ -328,20 +328,22 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/pin.git',
     })
     const created = (await rpc('task/create', { repoId: 1, title: 'Pinned Task' })).body
+    const businessUpdatedAt = (await rpc('task/get', { id: created.id })).body.updatedAt
 
     const pinned = await rpc('task/setPinned', { id: created.id, pinned: true })
     expect(pinned.response.status).toBe(200)
     expect(typeof pinned.body.pinnedAt).toBe('number')
-    expect(pinned.body.updatedAt).toBe(created.updatedAt)
+    // 最小投影不含 updatedAt：用 task/get 断言置顶没有改业务 updatedAt。
+    expect((await rpc('task/get', { id: created.id })).body.updatedAt).toBe(businessUpdatedAt)
     const pinnedAt = pinned.body.pinnedAt
     const repeated = await rpc('task/setPinned', { id: created.id, pinned: true })
     expect(repeated.response.status).toBe(200)
     expect(repeated.body.pinnedAt).toBe(pinnedAt)
-    expect(repeated.body.updatedAt).toBe(created.updatedAt)
+    expect((await rpc('task/get', { id: created.id })).body.updatedAt).toBe(businessUpdatedAt)
 
     const unpinned = await rpc('task/setPinned', { id: created.id, pinned: false })
     expect(unpinned.body.pinnedAt).toBeNull()
-    expect(unpinned.body.updatedAt).toBe(created.updatedAt)
+    expect((await rpc('task/get', { id: created.id })).body.updatedAt).toBe(businessUpdatedAt)
 
     await rpc('task/setPinned', { id: created.id, pinned: true })
     const closed = await rpc('task/close', { id: created.id })

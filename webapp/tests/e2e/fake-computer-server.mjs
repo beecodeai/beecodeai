@@ -2054,7 +2054,15 @@ const server = http
               : params.id === 85
                 ? regularClosedTask()
                 : visualTask()
-      return send(res, 200, task)
+      return send(res, 200, {
+        id: task.id,
+        title: task.title,
+        repoId: task.repoId,
+        repoName: task.repoName ?? null,
+        ownerUserId: task.ownerUserId ?? null,
+        pinnedAt: task.pinnedAt ?? null,
+        watching: task.watching === true,
+      })
     }
     if (acceptance && req.url === '/api/session/list')
       return send(res, 200, sessionListPage([], params))

@@ -226,6 +226,35 @@ export async function taskUserSnapshot(
   }
 }
 
+/**
+ * 置顶/关注接口的最小投影：任务标识 + 本人 per-user 状态。
+ *
+ * 这两个接口的读门是 none（任何登录用户都能按任务 id 写自己的偏好），
+ * 所以不能返回 description 等任务内容；描述走 task/get 的团队读门。
+ * title/repoName/ownerUserId 按负责人 2026-10-18 口径允许返回。
+ *
+ * 必须在事务提交后调用：读的是连接池的连接，读不到本事务尚未提交的 pin/watch。
+ */
+export async function taskUserPreferenceSnapshot(
+  db: ServerOrm,
+  userId: number,
+  task: { id: number; title: string; repoId: number; ownerUserId: number | null },
+) {
+  const [state, [repo]] = await Promise.all([
+    loadTaskUserState(db, userId, task.id),
+    db.select({ name: repos.name }).from(repos).where(eq(repos.id, task.repoId)).limit(1),
+  ])
+  return {
+    id: Number(task.id),
+    title: task.title,
+    repoId: Number(task.repoId),
+    repoName: repo?.name ?? null,
+    ownerUserId: task.ownerUserId === null ? null : Number(task.ownerUserId),
+    pinnedAt: state?.pinnedAt ?? null,
+    watching: state?.watching ?? false,
+  }
+}
+
 /** @ 水位只增不减：取 old 与 eventId 的较大者。 */
 export async function recordDirectMention(
   db: TaskTransaction,

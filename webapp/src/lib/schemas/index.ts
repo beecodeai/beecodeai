@@ -39,6 +39,7 @@ export type {
 export type {
   CreateTaskParams,
   TaskResponse,
+  TaskUserPreferenceResponse,
   UpdateTaskParams,
 } from './tasks-api'
 export type {

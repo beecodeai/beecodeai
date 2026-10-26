@@ -318,12 +318,48 @@ describe('task collaboration (S1)', () => {
     const pinned = await rpcAs(userA.token, 'task/setPinned', { id: task.id, pinned: true })
     const pinnedAt = pinned.body.pinnedAt
     expect(typeof pinnedAt).toBe('number')
+    expect(Object.keys(pinned.body).sort()).toEqual([
+      'id',
+      'ownerUserId',
+      'pinnedAt',
+      'repoId',
+      'repoName',
+      'title',
+      'watching',
+    ])
     expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.pinnedAt).toBeNull()
     expect((await rpcAs(userA.token, 'task/get', { id: task.id })).body.pinnedAt).toBe(pinnedAt)
 
     await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
     expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.watching).toBe(true)
     expect((await rpcAs(userA.token, 'task/get', { id: task.id })).body.watching).toBe(true)
+  })
+
+  it('returns only the minimal projection from pin and watch on unreadable tasks', async () => {
+    const privateRepo = await createRepoAs(userB.token, 'collab-pin-private')
+    const task = await createTaskAs(userB.token, privateRepo, 'Private Pin', '客户机密描述')
+    expect((await rpcAs(userA.token, 'task/get', { id: task.id })).response.status).toBe(403)
+
+    const pinned = await rpcAs(userA.token, 'task/setPinned', { id: task.id, pinned: true })
+    expect(pinned.response.status).toBe(200)
+    expect(pinned.body).toEqual({
+      id: task.id,
+      title: 'Private Pin',
+      repoId: privateRepo,
+      repoName: 'collab-pin-private',
+      ownerUserId: task.ownerUserId,
+      pinnedAt: expect.any(Number),
+      watching: false,
+    })
+
+    const watched = await rpcAs(userA.token, 'task/setWatching', { id: task.id, watching: true })
+    expect(watched.response.status).toBe(200)
+    expect(watched.body).toEqual({ ...pinned.body, watching: true })
+
+    // 写自己的偏好不授予任务读权限；成员仍能通过 task/get 读描述。
+    expect((await rpcAs(userA.token, 'task/get', { id: task.id })).response.status).toBe(403)
+    const ownerView = await rpcAs(userB.token, 'task/get', { id: task.id })
+    expect(ownerView.body.description).toBe('客户机密描述')
   })
 
   it('clears every user pin when the task is closed while keeping watching', async () => {

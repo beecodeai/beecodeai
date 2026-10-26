@@ -58,6 +58,20 @@ export interface TaskResponse {
   pullRequestLinks?: PullRequestLink[]
 }
 
+/**
+ * task/setPinned、task/setWatching 的返回：任务标识 + 本人置顶/关注状态。
+ * 这两个接口的读门是 none，不返回 description 等任务内容；描述走 task/get。
+ */
+export interface TaskUserPreferenceResponse {
+  id: number
+  title: string
+  repoId: number
+  repoName: string | null
+  ownerUserId: number | null
+  pinnedAt: number | null
+  watching: boolean
+}
+
 export interface CreateTaskParams {
   teamId?: number
   repoId: number
