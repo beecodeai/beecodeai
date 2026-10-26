@@ -73,6 +73,7 @@ import { TaskList } from '@/pages/tasks/list'
 import { useAgentStore } from '@/services/agent-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTaskStore } from '@/services/task-store'
 import { MINE_TEAM_ID, useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
@@ -116,6 +117,8 @@ beforeEach(() => {
   }
   mocks.statusCallback = null
   useAgentStore.setState({ agents: [], loaded: true, loading: false, error: null })
+  // 已批准的管理入口顺序包含 Gitea；未配置场景由 profile 用例单独覆盖。
+  useServerFeaturesStore.setState({ giteaEnabled: true })
   useRepoStore.setState({ repos: [], loading: false, error: null })
   useTaskStore.setState({
     tasks: {},

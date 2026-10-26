@@ -60,6 +60,7 @@ describe('Computer SDK HTTP contract', () => {
       ready: true,
       initialized: true,
       buildId: '20260816051456-6a335a4155d9',
+      giteaEnabled: true,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     })
     expect(fetchMock).toHaveBeenCalledWith(
@@ -73,10 +74,12 @@ describe('Computer SDK HTTP contract', () => {
       jsonResponse({ service: 'beecodeai-server', ready: true, initialized: true }),
     )
     const client = createClient({ url: 'http://server.test:9630' })
+    // 旧 Server 不带 giteaEnabled：默认按已启用，避免升级顺序把入口藏掉。
     await expect(client.server.health()).resolves.toEqual({
       service: 'beecodeai-server',
       ready: true,
       initialized: true,
+      giteaEnabled: true,
     })
   })
 
@@ -100,6 +103,7 @@ describe('Computer SDK HTTP contract', () => {
       service: 'beecodeai-server',
       ready: true,
       initialized: true,
+      giteaEnabled: true,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     })
   })

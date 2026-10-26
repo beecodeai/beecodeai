@@ -19,6 +19,7 @@ import { initGlobalEvents } from '@/services/global-events.js'
 import { humanSessionStore } from '@/services/human-session.js'
 import { useReadOnlyNoticeStore } from '@/services/read-only-notice-store'
 import { initReconnectHandler } from '@/services/reconnect-handler.js'
+import { refreshServerFeatures } from '@/services/server-features-store'
 import { initSessionEvents } from '@/services/session-events.js'
 
 // ---------------------------------------------------------------------------
@@ -95,6 +96,10 @@ function ensureLifecycleInitialized(): void {
       })
       // 回前台刷新备份角标；store 的 enabled 门禁保证非超管不请求。
       void useBackupStatusStore.getState().refresh()
+      // 部署能力可能在其他设备 / 运维操作后变化：回前台重读一次，失败保留旧值。
+      void refreshServerFeatures(_client).catch((error) => {
+        console.warn('[AgentClient] foreground features refresh failed:', error)
+      })
     },
     onNetworkAvailable: () => {
       // Android 会对同一网络重复回调 connected:true；默认不落盘，真实恢复由

@@ -165,6 +165,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       deployment: 'v7',
       ready: true,
       initialized: false,
+      giteaEnabled: false,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     }),
     {
@@ -173,6 +174,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       deployment: 'v7',
       ready: true,
       initialized: false,
+      giteaEnabled: false,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     },
   )
@@ -182,6 +184,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       deployment: null,
       ready: true,
       initialized: true,
+      giteaEnabled: true,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
     }).initialized,
     true,
@@ -193,6 +196,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
         deployment: null,
         ready: true,
         initialized: true,
+        giteaEnabled: false,
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
         extra: 1,
       }),

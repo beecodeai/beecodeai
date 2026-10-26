@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp, contentDisposition } from '../../src/app-builder.js'
 import { openDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
@@ -88,6 +88,16 @@ async function startHttp(
 }
 
 describe('minimal HTTP kernel', () => {
+  let previousGiteaUrl: string | undefined
+  beforeEach(() => {
+    previousGiteaUrl = process.env.BEECODEAI_SERVER_GITEA_URL
+    delete process.env.BEECODEAI_SERVER_GITEA_URL
+  })
+  afterEach(() => {
+    if (previousGiteaUrl === undefined) delete process.env.BEECODEAI_SERVER_GITEA_URL
+    else process.env.BEECODEAI_SERVER_GITEA_URL = previousGiteaUrl
+  })
+
   it('only exposes flat POST server/health', async () => {
     const base = await startHttp()
     const health = await fetch(`${base}/api/server/health`, {
@@ -104,6 +114,7 @@ describe('minimal HTTP kernel', () => {
       deployment: null,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       initialized: false,
+      giteaEnabled: false,
     })
     for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
@@ -133,7 +144,22 @@ describe('minimal HTTP kernel', () => {
       deployment: null,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       initialized: false,
+      giteaEnabled: false,
     })
+  })
+
+  it('reports giteaEnabled from the effective Gitea URL', async () => {
+    const base = await startHttp()
+    const readHealth = async () =>
+      (await (await fetch(`${base}/api/server/health`, { method: 'POST', body: '{}' })).json()) as {
+        giteaEnabled?: boolean
+      }
+
+    expect((await readHealth()).giteaEnabled).toBe(false)
+    process.env.BEECODEAI_SERVER_GITEA_URL = 'http://gitea.test:3000'
+    expect((await readHealth()).giteaEnabled).toBe(true)
+    delete process.env.BEECODEAI_SERVER_GITEA_URL
+    expect((await readHealth()).giteaEnabled).toBe(false)
   })
 
   it('allows Webapp cross-origin POST requests and their preflight', async () => {

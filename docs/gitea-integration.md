@@ -65,7 +65,7 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 BeeCodeAI Server 是唯一身份源，Gitea 作为 OIDC RP。部署顺序是硬前置：
 
 1. **先上线 Server，并确定 `BEECODEAI_SERVER_PUBLIC_URL`**：它是 Server 唯一对外 origin，也是 OIDC issuer；必须被「实际使用 SSO 的一方」（同机浏览器或手机 App）与 Gitea 服务端都可达——Gitea 的 `add-oauth` 会立即请求 discovery，token / userinfo 也由 Gitea 服务端发起。`localhost` / `127.0.0.1` / `::1` 在「同机浏览器 + 同机 Gitea」下可用，但手机 App 可能打不开；Server 不因此阻断 OIDC，只在 Git 配置页给出中性提示。
-2. 在「系统管理 → Git 配置」填 Gitea 地址、服务令牌、登录源名（默认 `beecodeai`）、OIDC 客户端 ID / 密钥；**OIDC 客户端 ID 默认 `beecodeai`，必须与下面 `add-oauth --key` 的值逐字一致；客户端密钥必填（可用 `openssl rand -hex 32` 生成随机值填入，`add-oauth --secret` 要用同一个值），未填前 OIDC 视为未配置**；保存后立即生效，无需重启 Server。Gitea 地址只填到域名和端口（不支持子路径）；服务令牌是 Gitea 管理员账号的访问令牌（建议 all scope），页面上的「连接测试」会用它请求 `GET /api/v1/version` 与 `GET /api/v1/user` 校验 `is_admin`。
+2. 在「系统管理 → Git 配置」填 Gitea 地址、服务令牌、登录源名（默认 `beecodeai`）、OIDC 客户端 ID / 密钥；**OIDC 客户端 ID 默认 `beecodeai`，必须与下面 `add-oauth --key` 的值逐字一致；客户端密钥必填（可用 `openssl rand -hex 32` 生成随机值填入，`add-oauth --secret` 要用同一个值），未填前 OIDC 视为未配置**；保存后立即生效，无需重启 Server。Gitea 地址只填到域名和端口（不支持子路径）；服务令牌是 Gitea 管理员账号的访问令牌（建议 all scope），页面上的「连接测试」会用它请求 `GET /api/v1/version` 与 `GET /api/v1/user` 校验 `is_admin`。Gitea 地址为空的部署，App 不展示「我的 → Gitea」与「内置 Git」代码库类型；保存配置后立即恢复。
 3. 在 Gitea 配登录源（无 REST API，只能 CLI 或管理后台）：
 
 ```bash

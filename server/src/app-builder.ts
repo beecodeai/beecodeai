@@ -23,6 +23,7 @@ import {
   contentSecurityPolicyForMediaType,
   fileResponseSecurityHeaders,
 } from './file-response-security.js'
+import { readGiteaConfig } from './gitea-config.js'
 import {
   JsonRequestParseError,
   jsonResult,
@@ -398,6 +399,9 @@ export function buildApp({
           deployment: deployment ?? null,
           search: deps.search.health(),
           initialized: await deps.humanAuth.isInitialized(),
+          // 部署是否启用 Gitea：只认生效的 Gitea 地址（数据库 > 环境变量）。
+          // 与 gitea-config 的唯一读取点共用判据，避免第二套「是否配置」。
+          giteaEnabled: (await readGiteaConfig(deps.db.orm, deps.secretBox)).values.giteaUrl !== '',
         }
       if (isBinaryResult(result)) {
         logHttpOut(

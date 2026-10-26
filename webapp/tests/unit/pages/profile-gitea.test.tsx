@@ -20,6 +20,7 @@ vi.mock('@/services/agent-client', () => ({
 vi.mock('@/utils/open-gitea-sso', () => ({ openGiteaSso: mocks.openGiteaSso }))
 
 import { Profile } from '@/pages/profile'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 
 function renderProfile() {
   return render(
@@ -35,9 +36,17 @@ function renderProfile() {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.isSuperAdmin = true
+  useServerFeaturesStore.setState({ giteaEnabled: true })
 })
 
 describe('Profile Gitea entry', () => {
+  it('hides the entry when the deployment has no Gitea', () => {
+    useServerFeaturesStore.setState({ giteaEnabled: false })
+    renderProfile()
+
+    expect(screen.queryByRole('button', { name: 'Gitea' })).not.toBeInTheDocument()
+  })
+
   it('opens Gitea SSO when clicked', async () => {
     mocks.openGiteaSso.mockResolvedValue('opened')
     renderProfile()

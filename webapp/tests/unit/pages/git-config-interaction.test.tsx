@@ -10,15 +10,20 @@ const updateConfig = vi.fn()
 const testConnection = vi.fn()
 const orgStatus = vi.fn()
 const ensureOrg = vi.fn()
+const health = vi.fn()
 const runtime = { user: null as HumanUser | null }
 
 vi.mock('@/app/app-controller', () => ({ useAppRuntime: () => runtime }))
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ gitea: { config, updateConfig, testConnection, orgStatus, ensureOrg } }),
+  getClient: () => ({
+    gitea: { config, updateConfig, testConnection, orgStatus, ensureOrg },
+    server: { health },
+  }),
 }))
 
 import { GitConfigPage } from '@/pages/git-config'
 import { useGitConfigStore } from '@/services/git-config-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 
 const SUPER: HumanUser = {
   id: 1,
@@ -55,8 +60,10 @@ beforeEach(() => {
     missing: [],
   })
   ensureOrg.mockReset()
+  health.mockReset().mockResolvedValue({ giteaEnabled: true })
   runtime.user = SUPER
   useGitConfigStore.getState().reset()
+  useServerFeaturesStore.setState({ giteaEnabled: false })
 })
 
 afterEach(() => {
@@ -180,5 +187,7 @@ describe('Git config page states', () => {
 
     await waitFor(() => expect(testButton).toBeEnabled())
     expect(screen.queryByText('有未保存的修改，请先保存再测试')).not.toBeInTheDocument()
+    expect(health).toHaveBeenCalledOnce()
+    await waitFor(() => expect(useServerFeaturesStore.getState().giteaEnabled).toBe(true))
   })
 })

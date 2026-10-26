@@ -47,6 +47,7 @@ import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByRepo } from '@/services/deletion-impact'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
@@ -110,6 +111,7 @@ export function RepoForm() {
   const [provisioning, setProvisioning] = useState(false)
   const [recreateConfirmOpen, setRecreateConfirmOpen] = useState(false)
   const { copy, copied } = useClipboard()
+  const giteaEnabled = useServerFeaturesStore((state) => state.giteaEnabled)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'denied' | 'missing' | 'error'>(
     isEdit ? 'loading' : 'ready',
   )
@@ -118,6 +120,14 @@ export function RepoForm() {
   const hydratedRepoId = useRef<number | null>(null)
 
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
+  const repoTypeOptions: { type: RepoType; label: string; Icon: ElementType }[] = [
+    { type: 'git', label: 'Git 仓库', Icon: GitBranch },
+    { type: 'local_path', label: '本地路径', Icon: FolderOpen },
+    { type: 'empty', label: '临时目录', Icon: FolderOpen },
+    ...(giteaEnabled
+      ? [{ type: 'builtin_gitea' as const, label: '内置 Git', Icon: GitBranch }]
+      : []),
+  ]
 
   const loadRepo = useCallback(async () => {
     if (!id) {
@@ -594,14 +604,7 @@ export function RepoForm() {
             {/* 类型选择 */}
             <FormField label="代码库类型">
               <div className="flex gap-1.5">
-                {(
-                  [
-                    { type: 'git', label: 'Git 仓库', Icon: GitBranch },
-                    { type: 'local_path', label: '本地路径', Icon: FolderOpen },
-                    { type: 'empty', label: '临时目录', Icon: FolderOpen },
-                    { type: 'builtin_gitea', label: '内置 Git', Icon: GitBranch },
-                  ] as const
-                ).map(({ type, label, Icon }) => (
+                {repoTypeOptions.map(({ type, label, Icon }) => (
                   <button
                     key={type}
                     type="button"

@@ -68,6 +68,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     ready: true,
     initialized: false,
     deployment: null,
+    giteaEnabled: false,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
   await expect(page.getByRole('heading', { name: '创建超级管理员账号' })).toBeVisible()
@@ -106,6 +107,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     ready: true,
     initialized: true,
     deployment: null,
+    giteaEnabled: false,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
   await expect(page.getByRole('heading', { name: '登录艺爪编程' })).toBeVisible()
