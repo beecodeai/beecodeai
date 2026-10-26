@@ -8,6 +8,8 @@ const ServerHealthSchema = z.object({
   initialized: z.boolean(),
   buildId: BuildIdSchema.optional(),
   deployment: z.string().nullable().optional(),
+  // 旧 Server 不带该字段：默认按已启用，保持旧行为（Server 先升级、App 后升级）。
+  giteaEnabled: z.boolean().default(true),
   search: z
     .object({
       state: z.enum(['normal', 'degraded', 'rebuilding', 'unavailable']),

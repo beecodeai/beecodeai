@@ -12,6 +12,7 @@ import {
 import { clearAppData, refreshAppData } from '@/services/app-data'
 import { useBackupStatusStore } from '@/services/backup-status-store'
 import { humanSessionStore } from '@/services/human-session'
+import { applyServerHealth } from '@/services/server-features-store'
 import { getServerUrl, setServerUrl } from '@/services/server-url'
 
 export type AppStatus = 'init' | 'loading' | 'setup' | 'bootstrap' | 'login' | 'ready' | 'error'
@@ -93,6 +94,7 @@ export function useAppState(): AppState {
         try {
           const health = await client.server.health()
           if (generationRef.current === expectedGeneration) {
+            applyServerHealth(health)
             setServerBuild({
               state: 'ready',
               ...(health.buildId ? { buildId: health.buildId } : {}),

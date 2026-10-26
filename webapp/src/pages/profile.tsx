@@ -35,6 +35,7 @@ import { useComputerStore } from '@/services/computer-store'
 import { useCredentialStore } from '@/services/credential-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
 import { openGiteaSso } from '@/utils/open-gitea-sso'
@@ -80,6 +81,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
   const [openingGitea, setOpeningGitea] = useState(false)
   const currentUserId = runtime.user?.id
   const isSuperAdmin = runtime.user?.isSuperAdmin === true
+  const giteaEnabled = useServerFeaturesStore((state) => state.giteaEnabled)
 
   const modelCount = providers.length
 
@@ -241,12 +243,14 @@ export function Profile({ active, activeKey }: ProfileProps) {
           active={activeKey === 'account'}
           onClick={() => go('/account')}
         />
-        <ListItem
-          icon={GitFork}
-          label="Gitea"
-          busy={openingGitea}
-          onClick={() => void openGitea()}
-        />
+        {giteaEnabled && (
+          <ListItem
+            icon={GitFork}
+            label="Gitea"
+            busy={openingGitea}
+            onClick={() => void openGitea()}
+          />
+        )}
         <ListItem
           icon={BarChart3}
           label="用量统计"

@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk'
 import { RepoForm } from '@/pages/repos/form'
 import { useRepoStore } from '@/services/repo-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTeamStore } from '@/services/team-store'
 
 const { getMock, updateMock, createMock, provisionMock, listCompMock } = vi.hoisted(() => ({
@@ -84,6 +85,11 @@ const desc = () => screen.getByPlaceholderText('代码库描述（可选）')
 const branch = () => screen.getByPlaceholderText('main')
 const save = () => screen.getByRole('button', { name: '保存' })
 
+beforeEach(() => {
+  // 默认按已配置 Gitea 的部署跑既有用例；未配置场景在用例内单独置为 false。
+  useServerFeaturesStore.setState({ giteaEnabled: true })
+})
+
 describe('RepoForm 清空与空白归一', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -115,6 +121,16 @@ describe('RepoForm 清空与空白归一', () => {
     expect(screen.getByRole('button', { name: '本地路径' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '临时目录' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '内置 Git' })).toBeInTheDocument()
+  })
+
+  it('未配置 Gitea 时创建页只有 3 个类型，没有内置 Git', () => {
+    useServerFeaturesStore.setState({ giteaEnabled: false })
+    renderForm('/repos/create', '/repos/create')
+
+    expect(screen.getByRole('button', { name: 'Git 仓库' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '本地路径' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '临时目录' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '内置 Git' })).not.toBeInTheDocument()
   })
 
   it('内置 Git 创建：地址自动生成，不提交 gitUrl / branch', async () => {

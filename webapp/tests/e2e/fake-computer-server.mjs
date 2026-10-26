@@ -1289,6 +1289,7 @@ const server = http
         service: 'beecodeai-server',
         ready: true,
         initialized: humanInitialized,
+        giteaEnabled: true,
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
       })
     }

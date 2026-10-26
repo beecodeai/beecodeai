@@ -4,6 +4,7 @@ import type { AppState } from '@/hooks/use-app-state'
 import { useAppState } from '@/hooks/use-app-state'
 import { SdkError } from '@/lib/sdk/errors'
 import { HumanAuthScreen } from '@/pages/human-auth'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 
 const mocks = vi.hoisted(() => ({
   getServerUrl: vi.fn(),
@@ -109,6 +110,7 @@ vi.mock('@/services/session-store', () => ({
 describe('useAppState Server bootstrap', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useServerFeaturesStore.setState({ giteaEnabled: false })
     mocks.openTaskIds = [101]
     mocks.getServerUrl.mockReturnValue('http://server.test')
     mocks.setServerUrl.mockImplementation((url: string) => {
@@ -209,6 +211,19 @@ describe('useAppState Server bootstrap', () => {
       buildId: 'server-build-1',
       deployment: 'prod',
     })
+  })
+
+  it('stores giteaEnabled from Server health', async () => {
+    mocks.health.mockResolvedValue({
+      ok: true,
+      initialized: true,
+      buildId: 'server-build-1',
+      giteaEnabled: false,
+    })
+    const { result } = renderHook(() => useAppState())
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(useServerFeaturesStore.getState().giteaEnabled).toBe(false)
   })
 
   it('does not leave initialization loading or clear the saved session on a non-session 401', async () => {

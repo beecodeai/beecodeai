@@ -10,7 +10,9 @@ import { Button } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { GitConfigOrgCard } from '@/pages/git-config-org-card'
 import { GitConfigSyncFailuresCard } from '@/pages/git-config-sync-failures-card'
+import { getClient } from '@/services/agent-client'
 import { useGitConfigStore } from '@/services/git-config-store'
+import { refreshServerFeatures } from '@/services/server-features-store'
 
 const GITEA_URL_KEY = 'BEECODEAI_SERVER_GITEA_URL'
 
@@ -130,6 +132,13 @@ export function GitConfigPage() {
                 toast.success('已保存')
                 // 地址 / 令牌可能刚改：保存成功后立刻重查组织，避免旧状态误导。
                 void loadOrgStatus()
+                const client = getClient()
+                if (client) {
+                  // 入口开关随配置即时生效，不让用户重启 App 才能看到 Gitea / 内置 Git。
+                  void refreshServerFeatures(client).catch((error) => {
+                    console.warn('[git-config] feature refresh failed:', error)
+                  })
+                }
               }
               return ok
             }}
