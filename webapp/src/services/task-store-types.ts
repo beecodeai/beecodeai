@@ -200,7 +200,6 @@ export function fromApi(r: TaskResponse): TaskConfig {
     id: r.id,
     repoId: r.repoId,
     teamId: r.teamId,
-    teamName: r.teamName,
     repoName: r.repoName,
     teamMemberIds: r.teamMemberIds,
     teamAgentIds: r.teamAgentIds,

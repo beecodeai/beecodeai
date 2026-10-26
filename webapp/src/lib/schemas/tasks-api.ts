@@ -8,7 +8,6 @@ export interface TaskResponse {
   id: number
   repoId: number
   teamId: number
-  teamName?: string
   repoName?: string
   teamMemberIds?: number[]
   teamAgentIds?: number[]
