@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 export const SSO_TICKET_TTL_MS = 60_000
 
 export interface SsoTicket {
-  userId: number
+  authSessionId: number
   redirect: string
   expiresAt: number
 }
@@ -16,10 +16,10 @@ export interface SsoTicket {
 export class SsoTicketStore {
   readonly #tickets = new Map<string, SsoTicket>()
 
-  create(userId: number, redirect: string, now: number = Date.now()): string {
+  create(authSessionId: number, redirect: string, now: number = Date.now()): string {
     this.#removeExpired(now)
     const token = randomBytes(32).toString('base64url')
-    this.#tickets.set(token, { userId, redirect, expiresAt: now + SSO_TICKET_TTL_MS })
+    this.#tickets.set(token, { authSessionId, redirect, expiresAt: now + SSO_TICKET_TTL_MS })
     return token
   }
 

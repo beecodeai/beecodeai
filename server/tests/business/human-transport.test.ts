@@ -10,8 +10,9 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { SESSION_TTL_MS } from '../../src/human-auth.js'
-import type { HumanFileSigner } from '../../src/human-file-access.js'
+import { deriveFileAccessKey, type HumanFileSigner } from '../../src/human-file-access.js'
 import { projectHumanEvents, projectHumanRpcResult } from '../../src/human-projection.js'
+import { deriveOidcKey } from '../../src/oidc/oidc-session.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
 import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
@@ -234,17 +235,12 @@ describe('Human transport authentication and projections', () => {
     )
     const canonicalRef = attachment.attachmentRef
     const authSessionId = Number(created.body.accessPath.match(/accessToken=(\d+)\./)?.[1])
-    const tokenHash = createHash('sha256').update(ownerToken, 'utf8').digest()
-    const stored = await target.one<{ tokenHash: Buffer }>(
-      `SELECT "tokenHash" FROM "authSessions" WHERE "id"=$1`,
-      [authSessionId],
-    )
-    expect(stored?.tokenHash).toEqual(tokenHash)
     const accessToken = new URL(`${base}${created.body.accessPath}`).searchParams.get('accessToken')
     const issuedAt = Number(accessToken?.split('.')[1])
+    const key = deriveFileAccessKey()
     expect(accessToken).toBe(
-      `${authSessionId}.${issuedAt}.${createHmac('sha256', tokenHash)
-        .update(`${authSessionId}.${issuedAt}\n${canonicalRef}`)
+      `${authSessionId}.${issuedAt}.${createHmac('sha256', key)
+        .update(`file\n${authSessionId}.${issuedAt}\n${canonicalRef}`)
         .digest()
         .subarray(0, 16)
         .toString('base64url')}`,
@@ -381,11 +377,11 @@ describe('Human transport authentication and projections', () => {
     )
     const canonicalRef = attachment.attachmentRef
     const authSessionId = Number(created.body.accessPath.match(/accessToken=(\d+)\./)?.[1])
-    const tokenHash = createHash('sha256').update(ownerToken, 'utf8').digest()
+    const key = deriveFileAccessKey()
     const path = created.body.accessPath.split('?')[0] as string
     const sign = (iat: number) =>
-      createHmac('sha256', tokenHash)
-        .update(`${authSessionId}.${iat}\n${canonicalRef}`)
+      createHmac('sha256', key)
+        .update(`file\n${authSessionId}.${iat}\n${canonicalRef}`)
         .digest()
         .subarray(0, 16)
         .toString('base64url')
@@ -406,6 +402,47 @@ describe('Human transport authentication and projections', () => {
     const fresh = await read(current, validSignature)
     expect(fresh.status).toBe(200)
     expect(await fresh.text()).toBe('hello')
+  })
+
+  it('rejects legacy tokenHash and IdP-key signatures on file links', async () => {
+    const form = new FormData()
+    form.set('file', new Blob(['hello']), '报告.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: form,
+    })
+    const attachment = (await upload.json()) as { attachmentRef: string }
+    const created = await rpc(
+      'file/createAccessUrl',
+      { ref: attachment.attachmentRef },
+      { token: ownerToken },
+    )
+    const canonicalRef = attachment.attachmentRef
+    const authSessionId = Number(created.body.accessPath.match(/accessToken=(\d+)\./)?.[1])
+    const path = created.body.accessPath.split('?')[0] as string
+    const accessToken = new URL(`${base}${created.body.accessPath}`).searchParams.get('accessToken')
+    const issuedAt = Number(accessToken?.split('.')[1])
+    const tokenHash = createHash('sha256').update(ownerToken, 'utf8').digest()
+    const legacySignature = createHmac('sha256', tokenHash)
+      .update(`${authSessionId}.${issuedAt}\n${canonicalRef}`)
+      .digest()
+      .subarray(0, 16)
+      .toString('base64url')
+    expect(
+      (await fetch(`${base}${path}?accessToken=${authSessionId}.${issuedAt}.${legacySignature}`))
+        .status,
+    ).toBe(401)
+
+    const idpSignature = createHmac('sha256', deriveOidcKey('idp-session-v2'))
+      .update(`file\n${authSessionId}.${issuedAt}\n${canonicalRef}`)
+      .digest()
+      .subarray(0, 16)
+      .toString('base64url')
+    expect(
+      (await fetch(`${base}${path}?accessToken=${authSessionId}.${issuedAt}.${idpSignature}`))
+        .status,
+    ).toBe(401)
   })
 
   it('serves Workfiles through the same ref-bound token without cross-resource reuse', async () => {
@@ -787,6 +824,44 @@ describe('Human transport authentication and projections', () => {
       expect((await fetch(`${base}${access.body.accessPath}`)).status).toBe(401)
     },
   )
+
+  it('keeps the current session file link after password change and invalidates other sessions', async () => {
+    const second = await rpc('auth/login', {
+      email: 'owner@example.test',
+      password: 'password',
+    })
+    const form = new FormData()
+    form.set('file', new Blob(['password-change']), 'password-change.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: form,
+    })
+    const attachment = (await upload.json()) as { attachmentRef: string }
+    const current = await rpc(
+      'file/createAccessUrl',
+      { ref: attachment.attachmentRef },
+      { token: ownerToken },
+    )
+    const other = await rpc(
+      'file/createAccessUrl',
+      { ref: attachment.attachmentRef },
+      { token: second.body.token },
+    )
+    expect(current.response.status).toBe(200)
+    expect(other.response.status).toBe(200)
+    expect(
+      (
+        await rpc(
+          'auth/changePassword',
+          { currentPassword: 'password', newPassword: 'new-password' },
+          { token: ownerToken },
+        )
+      ).response.status,
+    ).toBe(200)
+    expect((await fetch(`${base}${current.body.accessPath}`)).status).toBe(200)
+    expect((await fetch(`${base}${other.body.accessPath}`)).status).toBe(401)
+  })
 
   it('projects one live event independently for each Human WS connection', async () => {
     const form = new FormData()

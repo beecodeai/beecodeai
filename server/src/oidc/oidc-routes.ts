@@ -25,7 +25,7 @@ export function registerOidcRoutes(register: Register): void {
     const redirect = input.redirect ?? oidcRedirectUris(config).entry
     if (!isAllowedRedirect(config, redirect))
       throw new RpcError('InvalidParams', 'redirect 不在白名单', { redirect })
-    const ticket = ctx.deps.oidc.createTicket(principal.userId, redirect)
+    const ticket = ctx.deps.oidc.createTicket(principal.authSessionId, redirect)
     return { url: `${ctx.deps.publicUrl}/oauth/sso?ticket=${encodeURIComponent(ticket)}` }
   })
 }
