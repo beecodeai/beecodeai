@@ -681,17 +681,20 @@ export async function readTeamGiteaAccess(
         pendingLogins: [],
         unsyncedCount: 0,
         syncError,
-        message: repoError.message,
+        message: '内置 Git 还没有配置完成，请联系管理员。',
       }
     }
+    const baseMessage =
+      gitea.remainingMs(options.deadline) <= 0 ? accessTimeout().message : repoError.message
     return {
       state: 'unavailable',
       enabledCount: 0,
       pendingLogins: [],
       unsyncedCount: 0,
       syncError,
-      message:
-        gitea.remainingMs(options.deadline) <= 0 ? accessTimeout().message : repoError.message,
+      message: baseMessage.endsWith('。')
+        ? `${baseMessage}其他内容不受影响。`
+        : `${baseMessage}。其他内容不受影响。`,
     }
   }
 }
