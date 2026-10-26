@@ -333,8 +333,9 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       if (fresh) finalRow = fresh
     }
     const teamName = await teamNameOf(orm, p.teamId)
+    const canGovern = await canGovernTeam(orm, actor, p.teamId)
     return {
-      ...repoView(finalRow, teamName, { canManage: true, canGovern: true }),
+      ...repoView(finalRow, teamName, { canManage: true, canGovern }),
       ...(isBuiltin ? { giteaPendingUserIds: pendingUserIds } : {}),
     }
   } catch (error) {
@@ -656,7 +657,10 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     // 改名 / 换团队：DB 已提交，再按 id 收敛 Gitea；失败只写 giteaSyncError，不回滚。
     syncRan = true
     const deadline = Date.now() + GITEA_SYNC_BUDGET_MS
-    const result = await syncRepo(orm, ctx.deps.secretBox, p.id, { deadline })
+    const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
+      deadline,
+      detachOtherTeams: changesTeam,
+    })
     pendingUserIds = result.pendingUserIds
     const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
     if (fresh) final = fresh

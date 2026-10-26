@@ -170,6 +170,25 @@ describe('RepoForm 清空与空白归一', () => {
     )
   })
 
+  it('内置 Git 非成员只读：地址单行可滚动并可复制', async () => {
+    getMock.mockResolvedValue(
+      gitRepo({
+        id: 13,
+        repoType: 'builtin_gitea',
+        gitUrl: 'http://gitea.test/beecodeai/guan-wang-13.git',
+        giteaRepoName: 'guan-wang-13',
+        giteaSyncError: null,
+        canManage: false,
+        canGovern: false,
+      }),
+    )
+    renderForm('/repos/13', '/repos/:id')
+    const address = await screen.findByText('http://gitea.test/beecodeai/guan-wang-13.git')
+    expect(address.className).toContain('text-scroll')
+    expect(screen.getByRole('button', { name: '复制地址' })).toBeInTheDocument()
+    expect(screen.getByText('你不是该团队成员，只能查看这个代码库。')).toBeInTheDocument()
+  })
+
   it('内置 Git 正常态：完整地址单行展示并可复制', async () => {
     const repo = gitRepo({
       id: 12,

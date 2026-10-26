@@ -35,6 +35,8 @@ import { giteaRepoName, giteaTeamName } from './slug-name.js'
 export type SyncRepoOptions = {
   deadline: number
   recreateMissing?: boolean
+  /** 只有 repo/update 换团队时传：先挂新团队，再移掉其它 DB 已映射团队（B5 才清残留）。 */
+  detachOtherTeams?: boolean
   fetchImpl?: typeof fetch
   /** 只有 repo/provision 传：成功时与最终状态落库同事务写一条审计。 */
   audit?: { actor: AuditActor; ctx: HandlerCtx }
@@ -64,6 +66,39 @@ async function writeSyncError(orm: ServerOrm, repoId: number, message: string): 
   }
 }
 
+/**
+ * 按名 GET / 409 重查到的仓库必须走与首次 GET 200 完全相同的接管校验：
+ * 归属组织 / 归档 / 镜像、是否被另一 DB 行占用、是否是可复用的遗留空仓；
+ * 名字被 301 改过则 PATCH 回目标名。任何一项不满足都报 name_conflict / state_invalid。
+ */
+async function adoptExistingRepo(
+  orm: ServerOrm,
+  ctx: gitea.GiteaCallContext,
+  found: gitea.GiteaRepo,
+  repoId: number,
+  targetTeamId: number,
+  targetRepoName: string,
+): Promise<gitea.GiteaRepo> {
+  assertRepoState(found, ctx.org)
+  const [other] = await orm
+    .select({ id: repos.id })
+    .from(repos)
+    .where(and(eq(repos.giteaRepoId, found.id), ne(repos.id, repoId)))
+    .limit(1)
+  if (other)
+    throw new gitea.GiteaRepoError(
+      'gitea_name_conflict',
+      gitea.GITEA_REPO_MESSAGES.repoOwnedByOther(found.name),
+    )
+  if (!(await gitea.isReusableLeftoverRepo(ctx, found.name, targetTeamId)))
+    throw new gitea.GiteaRepoError(
+      'gitea_name_conflict',
+      gitea.GITEA_REPO_MESSAGES.nameConflict(found.name, 'repo'),
+    )
+  if (found.name !== targetRepoName) return await gitea.renameRepo(ctx, found.name, targetRepoName)
+  return found
+}
+
 export async function syncRepo(
   orm: ServerOrm,
   box: SecretBox,
@@ -85,6 +120,12 @@ export async function syncRepo(
     if (row.team.deletedAt !== null)
       throw new gitea.GiteaRepoError('gitea_provision_failed', '归属团队已删除')
 
+    const before = {
+      giteaRepoName: row.repo.giteaRepoName,
+      gitUrl: row.repo.gitUrl,
+      branch: row.repo.branch,
+      hasSyncError: row.repo.giteaSyncError !== null,
+    }
     const config = await readGiteaOrgConfig(orm, box)
     if (config.missing.length > 0) throw giteaOrgConfigError(config, { kind: 'config-missing' })
     const urlIssue = validateGiteaBaseUrl(config.giteaUrl)
@@ -172,31 +213,20 @@ export async function syncRepo(
       let found = await gitea.getRepoByName(ctx, targetRepoName)
       if (!found) {
         const created = await gitea.createRepo(ctx, targetRepoName)
-        found = created === 'conflict' ? await gitea.getRepoByName(ctx, targetRepoName) : created
-        if (!found)
-          throw new gitea.GiteaRepoError(
-            'gitea_provision_failed',
-            gitea.GITEA_REPO_MESSAGES.provisionFailed,
-            '建仓后立即查询不到仓库',
-          )
-      } else {
-        assertRepoState(found, config.orgName)
-        const [other] = await orm
-          .select({ id: repos.id })
-          .from(repos)
-          .where(and(eq(repos.giteaRepoId, found.id), ne(repos.id, repoId)))
-          .limit(1)
-        if (other)
-          throw new gitea.GiteaRepoError(
-            'gitea_name_conflict',
-            gitea.GITEA_REPO_MESSAGES.repoOwnedByOther(found.name),
-          )
-        if (!(await gitea.isReusableLeftoverRepo(ctx, found.name, giteaTeamId)))
-          throw new gitea.GiteaRepoError(
-            'gitea_name_conflict',
-            gitea.GITEA_REPO_MESSAGES.nameConflict(found.name, 'repo'),
-          )
+        if (created === 'conflict') {
+          // 并发建仓 / 名字被非仓库对象占用：重查后仍不存在就是名字冲突，
+          // 不能再报 provision_failed（否则界面会引导用户重试一个永远失败的动作）。
+          found = await gitea.getRepoByName(ctx, targetRepoName)
+          if (!found)
+            throw new gitea.GiteaRepoError(
+              'gitea_name_conflict',
+              gitea.GITEA_REPO_MESSAGES.nameConflict(targetRepoName, 'repo'),
+            )
+        } else {
+          found = created
+        }
       }
+      found = await adoptExistingRepo(orm, ctx, found, repoId, giteaTeamId, targetRepoName)
       repoName = found.name
       repoDefaultBranch = found.defaultBranch
       repoEmpty = found.empty
@@ -212,7 +242,7 @@ export async function syncRepo(
 
     // ── 4. 挂当前团队；换团队时先挂新、再移旧 ──
     await gitea.attachRepoToTeam(ctx, giteaTeamId, repoName)
-    await detachOtherMappedTeams(orm, ctx, repoName, giteaTeamId)
+    if (options.detachOtherTeams) await detachOtherMappedTeams(orm, ctx, repoName, giteaTeamId)
 
     // ── 5. 负责人先于 gitUrl，避免「页面正常但负责人进不去」 ──
     const ownerUserId = Number(row.team.ownerUserId)
@@ -263,10 +293,19 @@ export async function syncRepo(
     if (options.audit) {
       const actor = options.audit.actor
       const auditCtx = options.audit.ctx
+      // 最终状态（映射 + gitUrl + 清 error）与成功审计同事务；成员已在上一步同步完，
+      // 不放进事务，避免把网络调用包进 DB 事务。
       await orm.transaction(async (tx) => {
         await tx
           .update(repos)
-          .set({ giteaSyncError: null, updatedAt: nowMs() })
+          .set({
+            giteaRepoId,
+            giteaRepoName: repoName,
+            branch: branchToWrite,
+            gitUrl,
+            giteaSyncError: null,
+            updatedAt: nowMs(),
+          })
           .where(eq(repos.id, repoId))
         await recordAudit(tx, {
           action: 'repo/provision',
@@ -274,6 +313,7 @@ export async function syncRepo(
           targetId: repoId,
           targetName: row.repo.name,
           actor,
+          before,
           after: {
             giteaRepoName: repoName,
             gitUrl,

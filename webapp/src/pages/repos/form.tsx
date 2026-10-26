@@ -1021,7 +1021,22 @@ export function RepoForm() {
               ) : isBuiltin ? (
                 <>
                   <CardDivider />
-                  <InfoRow label="Gitea 仓库" value={repo.gitUrl ?? '创建后自动生成'} />
+                  <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
+                    <span className="shrink-0 text-[15px] text-muted-foreground">Gitea 仓库</span>
+                    <div className="min-w-0 flex-1 text-scroll text-[15px] text-foreground">
+                      {repo.gitUrl ?? '创建后自动生成'}
+                    </div>
+                    {repo.gitUrl && (
+                      <button
+                        type="button"
+                        onClick={() => void copy(repo.gitUrl ?? '')}
+                        className="inline-flex shrink-0 items-center gap-1 text-xs text-primary"
+                      >
+                        {copied ? <Check size={12} /> : <Copy size={12} />}
+                        {copied ? '已复制' : '复制地址'}
+                      </button>
+                    )}
+                  </div>
                   <CardDivider />
                   <InfoRow label="默认分支" value={repo.branch || 'main'} />
                 </>

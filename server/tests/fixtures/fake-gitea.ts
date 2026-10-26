@@ -44,6 +44,12 @@ export class FakeGitea {
   userIsAdmin = true
   orgStatus = 200
   memberAddStatus: number | null = null
+  /** 模拟并发建仓：POST /orgs/{org}/repos 直接 409（不落仓库）。 */
+  createRepoStatus: number | null = null
+  /** 让按名 GET 前 N 次返回 404（模拟 409 前的「查不到」）。 */
+  nameGetMisses = 0
+  /** 模拟改名后的 301：请求名 -> 实际仓库名。 */
+  readonly nameRedirects = new Map<string, string>()
   /** 让指定方法/路径返回指定状态（不再走默认逻辑）。 */
   readonly overrides: Array<{ method: string; path: string; status: number; body?: unknown }> = []
   private nextTeamId = 100
@@ -160,6 +166,7 @@ export class FakeGitea {
     if (url.pathname === `/api/v1/orgs/${this.org}/repos` && method === 'POST') {
       const name = readString(body, 'name')
       if (name === null) return json(422, {})
+      if (this.createRepoStatus !== null) return json(this.createRepoStatus, {})
       if ([...this.repos.values()].some((repo) => repo.name === name))
         return json(409, { message: 'The repository with the same name already exists.' })
       const repo = this.createRepo(name)
@@ -172,9 +179,20 @@ export class FakeGitea {
     }
     if (url.pathname.startsWith('/api/v1/repos/')) {
       const parts = url.pathname.split('/')
-      const repo = [...this.repos.values()].find(
-        (entry) => entry.name === decodeURIComponent(parts[5] ?? ''),
-      )
+      const requested = decodeURIComponent(parts[5] ?? '')
+      if (parts.length === 6 && method === 'GET' && this.nameGetMisses > 0) {
+        this.nameGetMisses -= 1
+        return json(404, {})
+      }
+      if (parts.length === 6 && method === 'GET') {
+        const redirect = this.nameRedirects.get(requested)
+        if (redirect)
+          return new Response(null, {
+            status: 301,
+            headers: { location: `/api/v1/repos/${parts[4]}/${redirect}` },
+          })
+      }
+      const repo = [...this.repos.values()].find((entry) => entry.name === requested)
       if (!repo) return json(404, {})
       if (parts.length === 6 && method === 'GET') return json(200, this.repoBody(repo))
       if (parts.length === 6 && method === 'PATCH') {
