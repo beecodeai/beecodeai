@@ -558,6 +558,69 @@ describe('SessionServerClient task event catch-up', () => {
     )
   })
 
+  it('accepts unknown event types for forward compatibility', async () => {
+    const future = { ...event, type: 'future_event', futureExtension: { nested: true } }
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: async () =>
+        json({
+          agentIds: [603396],
+          items: [future],
+          readThroughEventId: 7,
+          hasMore: false,
+        }),
+    })
+
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toMatchObject({
+      items: [future],
+      readThroughEventId: 7,
+    })
+  })
+
+  it('accepts a known event with a future optional value instead of failing the page', async () => {
+    const futureAction = { ...event, workflowAction: 'future_action', content: '未来动作' }
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: async () =>
+        json({
+          agentIds: [603396],
+          items: [futureAction],
+          readThroughEventId: 7,
+          hasMore: false,
+        }),
+    })
+
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toMatchObject({
+      items: [{ type: 'comment', content: '未来动作' }],
+      readThroughEventId: 7,
+    })
+  })
+
+  it('accepts a known event missing its required field instead of failing the page', async () => {
+    const { content: _content, ...base } = event
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: async () =>
+        json({
+          agentIds: [603396],
+          items: [{ ...base, type: 'comment' }],
+          readThroughEventId: 7,
+          hasMore: false,
+        }),
+    })
+
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toMatchObject({
+      items: [{ type: 'comment' }],
+      readThroughEventId: 7,
+    })
+  })
+
   it('accepts current Human user IDs and historical null Human authors', async () => {
     const currentHuman = { ...event, authorId: 4017 }
     const historicalHuman = { ...event, id: 8 }
@@ -679,24 +742,6 @@ describe('SessionServerClient task event catch-up', () => {
       },
     ],
     [
-      'unknown event type',
-      {
-        agentIds: [603396],
-        items: [{ ...event, type: 'future' }],
-        readThroughEventId: 7,
-        hasMore: false,
-      },
-    ],
-    [
-      'malformed nested pull request link',
-      {
-        agentIds: [603396],
-        items: [{ ...event, pullRequestLinks: [{ href: 42 }] }],
-        readThroughEventId: 7,
-        hasMore: false,
-      },
-    ],
-    [
       'unsafe read-through',
       {
         agentIds: [603396],
@@ -715,6 +760,27 @@ describe('SessionServerClient task event catch-up', () => {
     await expect(client.catchUpTaskEvents(335153, 0, 100)).rejects.toThrow(
       'Invalid task event catch-up response',
     )
+  })
+
+  it('accepts a malformed nested pull request link, keeping the comment body', async () => {
+    const malformed = { ...event, pullRequestLinks: [{ href: 42 }] }
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: async () =>
+        json({
+          agentIds: [603396],
+          items: [malformed],
+          readThroughEventId: 7,
+          hasMore: false,
+        }),
+    })
+
+    await expect(client.catchUpTaskEvents(335153, 0, 100)).resolves.toMatchObject({
+      items: [{ type: 'comment', content: 'hello' }],
+      readThroughEventId: 7,
+    })
   })
 
   it.each([

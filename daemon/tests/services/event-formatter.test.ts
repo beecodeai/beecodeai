@@ -128,6 +128,10 @@ describe('formatTaskEvent — XML 格式化', () => {
         tag: 'reaction',
       },
       { event: makeEvent({ type: 'task_triggered' }), tag: 'task-triggered' },
+      {
+        event: makeEvent({ type: 'unknown_type' as TaskEvent['type'] }),
+        tag: 'unknown-event',
+      },
     ]
 
     events.forEach(({ event, tag }, index) => {
@@ -152,8 +156,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('<child-event id="1"')
       expect(out).toContain('related="[未知任务](mention://task/2)"')
       expect(out).toContain('action="request-review"')
-      expect(out).toContain('old="developing"')
-      expect(out).toContain('new="reviewing"')
+      expect(out).toContain('stage="developing → reviewing"')
       expect(out).toContain('mention://taskevent/2/9')
       expect(out).not.toContain('mention-targets')
 
@@ -161,6 +164,22 @@ describe('formatTaskEvent — XML 格式化', () => {
         taskTitles: new Map([[2, '子任务标题']]),
       })
       expect(titled).toContain('related="[子任务标题](mention://task/2)"')
+    })
+
+    it('legacy 无 action 时仍保留阶段迁移', () => {
+      const event = makeEvent({
+        type: 'child_event',
+        authorType: 'system',
+        relatedTaskId: 2,
+        oldStage: 'reviewing',
+        newStage: 'acceptance',
+        content: '子任务进入验收',
+      })
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('stage="reviewing → acceptance"')
+      expect(out).not.toContain('action="')
+      expect(out).not.toContain('old="')
+      expect(out).not.toContain('new="')
     })
   })
 
@@ -178,6 +197,22 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('event-id="203580"')
       expect(out).toContain('<![CDATA[👍]]>')
       expect(out).not.toContain('mention-targets')
+    })
+
+    it('accept 渲染 action、阶段迁移与被审事件 id', () => {
+      const event = makeEvent({
+        type: 'reaction',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '',
+        reactionToEventId: 248777,
+        workflowAction: 'accept',
+        oldStage: 'developing',
+        newStage: 'acceptance',
+      })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<reaction id="1" author="[未知 Agent](mention://agent/346360)" event-id="248777" action="accept" stage="developing → acceptance" time="${BASE_TIME_STR}"><![CDATA[✅]]></reaction>`,
+      )
     })
   })
 
@@ -288,7 +323,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         taskTitles: new Map([[1006, '被关联的任务']]),
       })
       expect(out).toBe(
-        `<tasks-linked id="1" author="system" related="[被关联的任务](mention://task/1006)" time="${BASE_TIME_STR}" />`,
+        `<tasks-linked id="1" related="[被关联的任务](mention://task/1006)" time="${BASE_TIME_STR}" />`,
       )
     })
 
@@ -300,9 +335,54 @@ describe('formatTaskEvent — XML 格式化', () => {
         relatedTaskId: 1006,
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<tasks-linked id="1" author="system" related="[未知任务](mention://task/1006)" time="${BASE_TIME_STR}" />`,
+        `<tasks-linked id="1" related="[未知任务](mention://task/1006)" time="${BASE_TIME_STR}" />`,
       )
     })
+  })
+
+  it('所有 agent 作者的跨任务事件都带 from-task', () => {
+    const context = { taskTitles: new Map([[1012, '来源任务']]) }
+    const events: TaskEvent[] = [
+      makeEvent({ type: 'task_created', authorType: 'agent', authorId: 75, authorTaskId: 1012 }),
+      makeEvent({
+        type: 'agents_updated',
+        authorType: 'agent',
+        authorId: 75,
+        authorTaskId: 1012,
+        changes: [{ action: 'assign_agent', agentId: 346360 }],
+      }),
+      makeEvent({ type: 'task_closed', authorType: 'agent', authorId: 75, authorTaskId: 1012 }),
+      makeEvent({ type: 'task_reopened', authorType: 'agent', authorId: 75, authorTaskId: 1012 }),
+      makeEvent({
+        type: 'reaction',
+        authorType: 'agent',
+        authorId: 75,
+        authorTaskId: 1012,
+        content: '👍',
+        reactionToEventId: 9,
+      }),
+      makeEvent({ type: 'task_triggered', authorType: 'agent', authorId: 75, authorTaskId: 1012 }),
+    ]
+    for (const event of events) {
+      expect(formatTaskEvent(event, 75, false, context)).toContain(
+        'from-task="[来源任务](mention://task/1012)"',
+      )
+    }
+  })
+
+  it('tasks_linked 的 related 已是目标，不重复 from-task', () => {
+    const event = makeEvent({
+      type: 'tasks_linked',
+      authorType: 'agent',
+      authorId: 75,
+      authorTaskId: 1012,
+      relatedTaskId: 1012,
+    })
+    const out = formatTaskEvent(event, 75, false, {
+      taskTitles: new Map([[1012, '来源任务']]),
+    })
+    expect(out).toContain('related="[来源任务](mention://task/1012)"')
+    expect(out).not.toContain('from-task=')
   })
 
   describe('comment', () => {
@@ -402,7 +482,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(after).not.toContain('(负责人)')
     })
 
-    it('system author → <system-notification> 标签 + author 属性 + CDATA', () => {
+    it('system author → <system-notification> 标签，不渲染无意义的 author="system"', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
@@ -411,7 +491,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<system-notification id="1" author="system" time="${BASE_TIME_STR}"><content><![CDATA[系统通知内容]]></content></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<system-notification id="1" time="${BASE_TIME_STR}"><content><![CDATA[系统通知内容]]></content></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -494,7 +574,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('<![CDATA[前]]]]><![CDATA[>后]]>')
     })
 
-    it('content 为空 → CDATA 内部为空', () => {
+    it('content 为空 → 不产 <content> 空节点', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
@@ -502,7 +582,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '',
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('<![CDATA[]]>')
+      expect(out).toBe(`<user-comment id="1" author="未知用户" time="${BASE_TIME_STR}" />`)
+      expect(out).not.toContain('<content>')
+      expect(out).not.toContain('CDATA')
     })
 
     it('内联成员变化与正文保持在同一个 comment 节点', () => {
@@ -585,14 +667,112 @@ describe('formatTaskEvent — XML 格式化', () => {
       authorType: 'system',
     })
     const out = formatTaskEvent(event, 529838)
-    expect(out).toBe(`<task-triggered id="1" author="system" time="${BASE_TIME_STR}" />`)
+    expect(out).toBe(`<task-triggered id="1" time="${BASE_TIME_STR}" />`)
   })
 
-  it('未知事件类型 fail closed', () => {
+  it('未知事件类型 → <unknown-event>，不 fail closed', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
-    expect(() => formatTaskEvent(event, 529838)).toThrow(
-      'Unsupported Task Event type: unknown_type',
+    expect(formatTaskEvent(event, 529838)).toBe(
+      `<unknown-event id="1" author="未知用户" type="unknown_type" time="${BASE_TIME_STR}" />`,
     )
+  })
+
+  it('未知事件类型带正文 → 渲染内容，不丢信息', () => {
+    const event = makeEvent({
+      type: 'unknown_type' as TaskEvent['type'],
+      content: '未来事件的正文',
+    })
+    expect(formatTaskEvent(event, 529838)).toBe(
+      `<unknown-event id="1" author="未知用户" type="unknown_type" time="${BASE_TIME_STR}"><content><![CDATA[未来事件的正文]]></content></unknown-event>`,
+    )
+  })
+
+  it.each([
+    ['comment 数字正文', { type: 'comment', content: 123 as unknown as string }],
+    ['comment 对象正文', { type: 'comment', content: { nested: true } as unknown as string }],
+    ['comment 数字动作', { type: 'comment', content: 'x', workflowAction: 123 as never }],
+    [
+      'workflow_action 畸形字段',
+      {
+        type: 'workflow_action',
+        content: { nested: true } as unknown as string,
+        workflowAction: 123 as never,
+        oldStage: {} as never,
+      },
+    ],
+    [
+      'child_event 畸形字段',
+      {
+        type: 'child_event',
+        content: 123 as unknown as string,
+        relatedTaskId: {} as never,
+      },
+    ],
+    [
+      'reaction 畸形字段',
+      {
+        type: 'reaction',
+        content: {} as unknown as string,
+        reactionToEventId: {} as never,
+      },
+    ],
+    [
+      'auto_follow_up 对象正文',
+      {
+        type: 'auto_follow_up',
+        authorType: 'system',
+        content: {} as unknown as string,
+      },
+    ],
+    [
+      'pull_request_merged 数字正文',
+      {
+        type: 'pull_request_merged',
+        authorType: 'system',
+        content: 123 as unknown as string,
+      },
+    ],
+    [
+      'agents_updated 非数组 changes',
+      {
+        type: 'agents_updated',
+        changes: {} as never,
+      },
+    ],
+    [
+      'tasks_linked 畸形 relatedTaskId',
+      {
+        type: 'tasks_linked',
+        relatedTaskId: {} as never,
+      },
+    ],
+  ])('已知类型落兜底后的畸形字段不抛错：%s', (_name, overrides) => {
+    const event = makeEvent(overrides as Partial<TaskEvent> & { type: TaskEvent['type'] })
+    expect(() => formatBatch([event], 529838)).not.toThrow()
+  })
+
+  describe('auto_follow_up / pull_request_merged', () => {
+    it('自动跟进是系统通知；单 Agent 任务隐式 @ 自己', () => {
+      const event = makeEvent({ type: 'auto_follow_up', authorType: 'system', content: '跟进' })
+      expect(
+        formatTaskEvent(event, 529838, true, {
+          agentNames: new Map([[529838, 'Agent']]),
+        }),
+      ).toBe(
+        `<system-notification id="1" time="${BASE_TIME_STR}"><![CDATA[跟进]]></system-notification>\n<mention-targets>[@Agent](mention://agent/529838)(你)</mention-targets>`,
+      )
+    })
+
+    it('合并通知是系统通知；不产 mention-targets', () => {
+      const event = makeEvent({
+        type: 'pull_request_merged',
+        authorType: 'system',
+        content: 'merged',
+      })
+      expect(formatTaskEvent(event, 529838, true)).toBe(
+        `<system-notification id="1" time="${BASE_TIME_STR}"><![CDATA[merged]]></system-notification>`,
+      )
+    })
   })
 
   describe('mention-targets 节点（@ 关系事实，CDATA 原文不动）', () => {
@@ -649,6 +829,44 @@ describe('formatTaskEvent — XML 格式化', () => {
         '<mention-targets>[@未知 Agent](mention://agent/529838)(你)</mention-targets>',
       )
       expect(out).not.toContain('未 @ 任何人')
+    })
+
+    it('单 Agent 任务里自己发的评论不隐式 @ 自己', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 529838,
+        content: '我来处理',
+      })
+      const out = formatTaskEvent(event, 529838, true)
+      expect(out).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+      expect(out).not.toContain(
+        '<mention-targets>[@未知 Agent](mention://agent/529838)(你)</mention-targets>',
+      )
+    })
+
+    it('空正文的纯成员指令不产 mention-targets', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorId: null,
+        content: '',
+        agentChanges: [{ action: 'assign_agent', agentId: 346360 }],
+      })
+      expect(formatTaskEvent(event, 529838, true)).not.toContain('<mention-targets>')
+    })
+
+    it('空正文的 workflow_action 纯成员指令不产 mention-targets', () => {
+      const event = makeEvent({
+        type: 'workflow_action',
+        authorId: 529838,
+        authorType: 'agent',
+        workflowAction: 'confirm',
+        oldStage: 'discussing',
+        newStage: 'developing',
+        content: '',
+        agentChanges: [{ action: 'assign_agent', agentId: 346360 }],
+      })
+      expect(formatTaskEvent(event, 529838, true)).not.toContain('<mention-targets>')
     })
 
     it('单 Agent + 显式 @ 了别的真实 agent → 按原逻辑显示被 @ 者，不覆盖', () => {
@@ -742,6 +960,56 @@ describe('formatTaskEvent — XML 格式化', () => {
     })
   })
 
+  describe('comment 卡携带流程动作', () => {
+    it('提案卡渲染 action 与所处阶段', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '[@boss](mention://user/1) 提案正文',
+        workflowAction: 'proposal',
+        oldStage: 'discussing',
+        newStage: 'discussing',
+      })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="proposal" stage="discussing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 提案正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      )
+    })
+
+    it('验收卡渲染 action 与所处阶段', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '[@boss](mention://user/1) 验收正文',
+        workflowAction: 'acceptance',
+        oldStage: 'developing',
+        newStage: 'developing',
+      })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="acceptance" stage="developing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 验收正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      )
+    })
+
+    it('reviewer 退回评论渲染 action 与阶段迁移', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '验收未通过：缺真实环境截图',
+        workflowAction: 'reject',
+        oldStage: 'acceptance',
+        newStage: 'developing',
+        reactionToEventId: 248777,
+      })
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('event-id="248777"')
+      expect(out).toContain('action="reject"')
+      expect(out).toContain('stage="acceptance → developing"')
+      expect(out).not.toContain('label="')
+    })
+  })
+
   describe('workflow_action', () => {
     it('formats an empty workflow action as a standalone event', () => {
       const event = makeEvent({
@@ -754,7 +1022,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '',
       })
       expect(formatTaskEvent(event, 346360)).toBe(
-        `<workflow-action id="1" author="未知用户" action="confirm" label="批准实施" old="discussing" new="developing" time="${BASE_TIME_STR}" />`,
+        `<workflow-action id="1" author="未知用户" action="confirm" stage="discussing → developing" time="${BASE_TIME_STR}" />`,
       )
     })
 
@@ -774,11 +1042,11 @@ describe('formatTaskEvent — XML 格式化', () => {
           taskTitles: new Map([[1012, '来源任务标题']]),
         }),
       ).toBe(
-        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="confirm" label="批准实施" old="discussing" new="developing" time="${BASE_TIME_STR}" from-task="[来源任务标题](mention://task/1012)"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="confirm" stage="discussing → developing" time="${BASE_TIME_STR}" from-task="[来源任务标题](mention://task/1012)"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
-    it('workflow action 内联成员变化且保留既有 action/old/new 属性', () => {
+    it('workflow action 内联成员变化且保留 action/stage 属性', () => {
       const event = makeEvent({
         type: 'workflow_action',
         workflowAction: 'confirm',
@@ -790,7 +1058,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         ],
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<workflow-action id="1" author="未知用户" action="confirm" label="批准实施" old="discussing" new="developing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="[未知 Agent](mention://agent/529838)(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="未知用户" action="confirm" stage="discussing → developing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="[未知 Agent](mention://agent/529838)(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
@@ -837,6 +1105,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toContain('action="end"')
+      expect(out).toContain('stage="discussing → done"')
       expect(out).toContain('<memory-maintenance>')
     })
 
@@ -906,6 +1175,16 @@ describe('formatBatch', () => {
   it('空数组 → 空字符串', () => {
     const out = formatBatch([], 529838)
     expect(out).toBe('')
+  })
+
+  it('未知事件的 content 不是字符串时，不抛错也不渲染空节点', () => {
+    const event = makeEvent({
+      type: 'unknown_type' as TaskEvent['type'],
+      content: { nested: true } as unknown as string,
+    })
+    const out = formatBatch([event], 529838)
+    expect(out).toContain('<unknown-event id="1"')
+    expect(out).not.toContain('<content>')
   })
 
   it('uses Agent names from the delivery context', () => {
