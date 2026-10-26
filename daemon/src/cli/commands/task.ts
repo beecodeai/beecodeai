@@ -6,6 +6,7 @@
  * beecodeai task get --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
  * beecodeai task update --id <id> [--team-id <team>] [--repo-id <repo>] [--title <title>]
+ *   [--parent-task-id <parent> | --clear-parent]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
@@ -93,6 +94,7 @@ const TASK_DETAIL_FIELDS = [
   'id',
   'repoId',
   'title',
+  'parentTaskId',
   'description',
   'status',
   'workflowStage',
@@ -390,6 +392,12 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .option('--title <title>', '新标题')
     .option('--team-id <team>', '更换任务团队（仅未开始的任务）', parsePositiveId)
     .option('--repo-id <repo>', '更换任务代码库（仅未开始的任务）', parsePositiveId)
+    .option(
+      '--parent-task-id <id>',
+      '父任务 ID；与 --clear-parent 互斥，可和标题等一起改',
+      parsePositiveId,
+    )
+    .option('--clear-parent', '清除父任务，变成独立任务；与 --parent-task-id 互斥')
     .option('--description <desc>', '任务描述（仅待办任务可修改）')
     .option('--description-file <path>', '从文件读取任务描述（仅待办任务可修改）')
     .option('--is-recurring', '设为重复任务')
@@ -419,8 +427,12 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             title?: string
             description?: string
             descriptionFile?: string
+            parentTaskId?: number
+            clearParent?: boolean
           } & RecurringCliOptions,
         ) => {
+          if (opts.parentTaskId !== undefined && opts.clearParent)
+            throw invalidParams('--parent-task-id 与 --clear-parent 不能同时使用')
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw invalidParams('不能同时指定 --description 和 --description-file')
           }
@@ -435,6 +447,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           if (opts.title) params.title = opts.title
           if (opts.teamId !== undefined) params.teamId = opts.teamId
           if (opts.repoId !== undefined) params.repoId = opts.repoId
+          if (opts.clearParent) params.parentTaskId = null
+          else if (opts.parentTaskId !== undefined) params.parentTaskId = opts.parentTaskId
           if (description !== undefined) params.description = description
           const result = await serverApiCall('task/update', params)
           output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
