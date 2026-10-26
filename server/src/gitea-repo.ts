@@ -82,6 +82,10 @@ export type GiteaTeam = {
   id: number
   name: string
   includesAllRepositories: boolean
+  /** Gitea 1.27 对自定义 units 的团队返回 none；实际权限看 unitsMap。 */
+  permission: string
+  units: string[]
+  unitsMap: Record<string, string>
 }
 
 export type GiteaCallContext = {
@@ -122,10 +126,20 @@ function toRepo(body: unknown): GiteaRepo | null {
 
 function toTeam(body: unknown): GiteaTeam | null {
   if (!isRecord(body) || typeof body.id !== 'number' || typeof body.name !== 'string') return null
+  const unitsMap =
+    isRecord(body.units_map) &&
+    Object.values(body.units_map).every((value) => typeof value === 'string')
+      ? (body.units_map as Record<string, string>)
+      : {}
   return {
     id: Number(body.id),
     name: String(body.name),
     includesAllRepositories: body.includes_all_repositories === true,
+    permission: typeof body.permission === 'string' ? body.permission : 'none',
+    units: Array.isArray(body.units)
+      ? body.units.filter((unit): unit is string => typeof unit === 'string')
+      : Object.keys(unitsMap),
+    unitsMap,
   }
 }
 
@@ -254,6 +268,39 @@ export async function createTeam(ctx: GiteaCallContext, name: string): Promise<G
   if (!response.ok) throw unreachable(`POST /orgs/${ctx.org}/teams 返回 HTTP ${response.status}`)
   const team = toTeam(await jsonOf(response))
   if (!team) throw provisionFailed('建团队响应格式不符合预期')
+  return team
+}
+
+/**
+ * 收敛已有团队的 units：Gitea 1.27 对带自定义 units 的团队把 permission 报成 none，
+ * 实际访问由 units_map 决定；只缺 unit 时才 PATCH，避免每次同步都写。
+ */
+export async function ensureTeamAccess(ctx: GiteaCallContext, team: GiteaTeam): Promise<GiteaTeam> {
+  const missing = GITEA_TEAM_UNITS.some((unit) => team.unitsMap[unit] !== 'write')
+  if (!missing) return team
+  return await updateTeam(ctx, team.id, { permission: 'write', units: [...GITEA_TEAM_UNITS] })
+}
+
+export async function updateTeam(
+  ctx: GiteaCallContext,
+  teamId: number,
+  options: { name?: string; permission?: string; units?: readonly string[] },
+): Promise<GiteaTeam> {
+  const body: Record<string, unknown> = {}
+  if (options.name !== undefined) body.name = options.name
+  if (options.permission !== undefined) body.permission = options.permission
+  if (options.units !== undefined) body.units = [...options.units]
+  const path = `/api/v1/teams/${String(teamId)}`
+  const response = await request(ctx, path, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+  if (response.status === 409 || response.status === 422)
+    throw nameConflict(options.name ?? String(teamId), 'team', `PATCH ${path} 返回 422`)
+  if (response.status === 404) throw provisionFailed(`PATCH ${path} 返回 404`)
+  if (!response.ok) throw unreachable(`PATCH ${path} 返回 HTTP ${String(response.status)}`)
+  const team = toTeam(await jsonOf(response))
+  if (!team) throw provisionFailed('团队响应格式不符合预期')
   return team
 }
 

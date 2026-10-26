@@ -1228,9 +1228,22 @@ export function RepoForm() {
                         )}
                       </div>
                       <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                        由系统生成，不可修改。首次使用前需要先在 Gitea
-                        登录一次；未登录的成员登录后才能访问。
+                        由系统生成，不可修改。首次使用前需要先在 Gitea 登录一次。
                       </p>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          成员登录 Gitea 后，点此同步成员。
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleProvision()}
+                          disabled={provisioning}
+                          className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary disabled:opacity-50"
+                        >
+                          {provisioning && <Loader2 size={12} className="animate-spin" />}
+                          同步 Gitea 成员
+                        </button>
+                      </div>
                     </FormField>
                   ) : (
                     <FormField label="Git 仓库地址">

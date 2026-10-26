@@ -174,14 +174,14 @@ export async function syncRepo(
     let giteaTeamId = row.team.giteaTeamId === null ? null : Number(row.team.giteaTeamId)
     let giteaTeamNameValue = row.team.giteaTeamName
     if (giteaTeamId !== null) {
-      const currentTeam = await gitea.getTeam(ctx, giteaTeamId)
+      let currentTeam = await gitea.getTeam(ctx, giteaTeamId)
       if (!currentTeam) {
         giteaTeamId = null
         giteaTeamNameValue = null
-      } else if (currentTeam.name !== targetTeamName) {
-        const renamed = await gitea.renameTeam(ctx, giteaTeamId, targetTeamName)
-        giteaTeamNameValue = renamed.name
       } else {
+        if (currentTeam.name !== targetTeamName)
+          currentTeam = await gitea.renameTeam(ctx, giteaTeamId, targetTeamName)
+        currentTeam = await gitea.ensureTeamAccess(ctx, currentTeam)
         giteaTeamNameValue = currentTeam.name
       }
     }

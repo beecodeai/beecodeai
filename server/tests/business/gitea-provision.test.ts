@@ -638,3 +638,39 @@ describe('builtin_gitea regressions', () => {
     })
   })
 })
+
+describe('builtin_gitea team access', () => {
+  it('adds an owner who logs into Gitea after creation on provision', async () => {
+    fake.users.delete(String(ownerId))
+    const created = await createBuiltinRepo()
+    expect(created.giteaPendingUserIds).toContain(ownerId)
+    const id = Number(created.id)
+    fake.addUser(String(ownerId), 'owner-gitea')
+    const provision = await rpc('repo/provision', { id })
+    expect(provision.body.giteaErrorCode).toBeNull()
+    expect(provision.body.giteaPendingUserIds).toEqual([pendingId])
+    const team = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    expect(team).toBeDefined()
+    expect(fake.teamMembers.get(team!.id)).toContain('owner-gitea')
+  })
+
+  it('converges units on an existing team', async () => {
+    const created = await createBuiltinRepo()
+    const id = Number(created.id)
+    const team = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    if (!team) throw new Error('team missing')
+    team.units = ['repo.code']
+    const provision = await rpc('repo/provision', { id })
+    expect(provision.body.giteaErrorCode).toBeNull()
+    const patches = fake.requestsMatching('PATCH', '/teams/')
+    expect(patches).toHaveLength(1)
+    const patch = JSON.parse(patches[0]!.body) as { permission: string; units: string[] }
+    expect(patch.permission).toBe('write')
+    expect(patch.units).toHaveLength(8)
+    expect(fake.teams.get(team.id)?.units).toHaveLength(8)
+  })
+})

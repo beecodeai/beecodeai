@@ -23,6 +23,8 @@ type FakeTeam = {
   id: number
   name: string
   includesAllRepositories: boolean
+  permission: string
+  units: string[]
 }
 
 type FakeRequest = { method: string; path: string; query: URLSearchParams; body: string }
@@ -56,7 +58,22 @@ export class FakeGitea {
   private nextRepoId = 1000
 
   constructor() {
-    this.teams.set(1, { id: 1, name: 'Owners', includesAllRepositories: true })
+    this.teams.set(1, {
+      id: 1,
+      name: 'Owners',
+      includesAllRepositories: true,
+      permission: 'owner',
+      units: [
+        'repo.code',
+        'repo.issues',
+        'repo.pulls',
+        'repo.releases',
+        'repo.wiki',
+        'repo.projects',
+        'repo.packages',
+        'repo.actions',
+      ],
+    })
     this.teamMembers.set(1, new Set())
   }
 
@@ -64,9 +81,27 @@ export class FakeGitea {
     this.users.set(loginName, username)
   }
 
-  createTeam(name: string, options: { includesAllRepositories?: boolean } = {}): FakeTeam {
+  createTeam(
+    name: string,
+    options: { includesAllRepositories?: boolean; units?: string[] } = {},
+  ): FakeTeam {
     const id = this.nextTeamId++
-    const team = { id, name, includesAllRepositories: options.includesAllRepositories ?? false }
+    const team = {
+      id,
+      name,
+      includesAllRepositories: options.includesAllRepositories ?? false,
+      permission: 'write',
+      units: options.units ?? [
+        'repo.code',
+        'repo.issues',
+        'repo.pulls',
+        'repo.releases',
+        'repo.wiki',
+        'repo.projects',
+        'repo.packages',
+        'repo.actions',
+      ],
+    }
     this.teams.set(id, team)
     this.teamMembers.set(id, new Set())
     return team
@@ -139,10 +174,15 @@ export class FakeGitea {
       if (parts.length === 5 && method === 'GET') return json(200, this.teamBody(team))
       if (parts.length === 5 && method === 'PATCH') {
         const name = readString(body, 'name')
-        if (name === null) return json(422, {})
-        if ([...this.teams.values()].some((entry) => entry.id !== teamId && entry.name === name))
-          return json(422, { message: 'team already exists' })
-        team.name = name
+        if (name !== null) {
+          if ([...this.teams.values()].some((entry) => entry.id !== teamId && entry.name === name))
+            return json(422, { message: 'team already exists' })
+          team.name = name
+        }
+        const parsed = JSON.parse(body) as { units?: unknown; permission?: unknown }
+        if (Array.isArray(parsed.units))
+          team.units = parsed.units.filter((unit): unit is string => typeof unit === 'string')
+        if (typeof parsed.permission === 'string') team.permission = parsed.permission
         return json(200, this.teamBody(team))
       }
       if (parts[5] === 'members' && parts.length === 6 && method === 'GET') {
@@ -248,6 +288,9 @@ export class FakeGitea {
       id: team.id,
       name: team.name,
       includes_all_repositories: team.includesAllRepositories,
+      permission: team.permission,
+      units: team.units,
+      units_map: Object.fromEntries(team.units.map((unit) => [unit, 'write'])),
     }
   }
 

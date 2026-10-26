@@ -203,6 +203,15 @@ describe('RepoForm 清空与空白归一', () => {
     expect(address.className).toContain('text-scroll')
     expect(screen.getByRole('button', { name: '复制地址' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
+    provisionMock.mockResolvedValue({
+      ...repo,
+      giteaErrorCode: null,
+      giteaPendingUserIds: [],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '同步 Gitea 成员' }))
+    await waitFor(() =>
+      expect(provisionMock).toHaveBeenCalledWith({ id: 12, recreateMissing: false }),
+    )
   })
 
   it('编辑清空描述与默认分支：提交 null，按钮收敛，回填为空与 main', async () => {
