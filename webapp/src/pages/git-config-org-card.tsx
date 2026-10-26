@@ -30,15 +30,7 @@ export function orgReasonText(status: GiteaOrgStatus): string | null {
   switch (status.reason) {
     case 'missing-config': {
       const labels = status.missing.map((label) => `「${label}」`).join('')
-      const parts = [`缺少${labels}。`]
-      if (status.missing.includes('归属组织'))
-        parts.push(
-          '归属组织在部署配置中设置（BEECODEAI_SERVER_GITEA_ORG），重跑 Server 安装后生效。',
-        )
-      const others = status.missing.filter((label) => label !== '归属组织')
-      if (others.length > 0)
-        parts.push(`${others.map((label) => `「${label}」`).join('')}在上方 Git 配置中填写保存。`)
-      return parts.join('')
+      return `缺少${labels}，请在上方 Git 配置中填写保存。`
     }
     case 'invalid-url':
       return 'Gitea 地址格式不正确，请在上方 Git 配置中修正后保存。'
@@ -66,7 +58,7 @@ export function orgReasonText(status: GiteaOrgStatus): string | null {
 /**
  * 「Git 配置」页的「内置仓库」卡。
  *
- * - 组织名与来源来自服务端状态，只读展示；
+ * - 组织名来自服务端状态，只读展示；
  * - 状态文案只由 state / reason 决定（不解析 detail）；
  * - dirty 时禁用检查 / 初始化，避免用旧令牌检查、或在旧令牌身份下初始化；
  * - 保存成功后由页面触发重新检查，store 会清掉上一次的初始化失败。
@@ -153,12 +145,7 @@ export function GitConfigOrgCard({ dirty }: { dirty: boolean }) {
       </p>
 
       <div className="border-t border-border px-4 py-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-sm font-medium">Gitea 组织</span>
-          {org?.orgName ? (
-            <span className="text-xs text-muted-foreground">来自部署配置</span>
-          ) : null}
-        </div>
+        <span className="text-sm font-medium">Gitea 组织</span>
         <p className="mt-1 break-all text-sm">{org?.orgName ?? '—'}</p>
       </div>
 

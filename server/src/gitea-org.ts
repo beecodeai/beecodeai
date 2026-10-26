@@ -45,8 +45,8 @@ export type GiteaOrgReason =
   | 'org-scope'
 
 export type GiteaOrgStatus = {
-  /** 部署配置里的组织名；未配置时 null。 */
-  orgName: string | null
+  /** 生效的组织名；默认 beecodeai，环境变量可覆盖。 */
+  orgName: string
   state: GiteaOrgState
   /** ready / org-missing 为 null。 */
   reason: GiteaOrgReason | null
@@ -97,10 +97,9 @@ export type GiteaOrgProbeOptions = {
 
 const MESSAGES = {
   notConfigured: (missing: string[]) =>
-    `内置 Git 还没有配置完成：缺少${missing.map((label) => `「${label}」`).join('')}。归属组织在部署配置中设置；地址与令牌在 Git 配置页填写保存。`,
+    `内置 Git 还没有配置完成：缺少${missing.map((label) => `「${label}」`).join('')}。请在 Git 配置页补齐后保存。`,
   invalidUrl: (issue: string) => `Gitea 地址格式不正确：${issue}。请在上方 Git 配置中修正后保存。`,
-  notConfiguredAction:
-    '内置 Git 还没有配置完成，请先在部署配置与 Git 配置页补齐组织、地址与服务令牌。',
+  notConfiguredAction: '内置 Git 还没有配置完成，请先在 Git 配置页补齐 Gitea 地址与服务令牌。',
   unreachable: '连接 Gitea 失败，请检查 Gitea 地址与网络后重试。',
   notGitea: '该地址不是 Gitea 服务，请检查 Gitea 地址。',
   httpError: 'Gitea 返回异常响应，请检查 Gitea 地址与网络后重试。',
@@ -149,7 +148,7 @@ function detailOf(probe: GiteaOrgProbe, orgName: string): string | null {
 
 /** 纯映射：检查结果 → 状态 + reason + 错误码 + 诊断详情。单测覆盖每一行。 */
 export function mapGiteaOrgProbe(config: GiteaOrgConfigRead, probe: GiteaOrgProbe): GiteaOrgStatus {
-  const orgName = config.orgName === '' ? null : config.orgName
+  const orgName = config.orgName
   const detail = detailOf(probe, config.orgName)
   const base = { orgName, detail, missing: [] as string[] }
   switch (probe.kind) {

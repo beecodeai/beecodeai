@@ -66,22 +66,24 @@ describe('readGiteaOrgConfigFromRows', () => {
     BEECODEAI_SERVER_GITEA_SERVICE_TOKEN: 'token',
   })
 
-  it('reads the org only from the environment, never from server_configs', () => {
+  it('falls back to the default org when the env is missing or blank, and never reads server_configs', () => {
     const withDbRow = rowsOf({
       BEECODEAI_SERVER_GITEA_URL: 'http://gitea.test:13300',
       BEECODEAI_SERVER_GITEA_SERVICE_TOKEN: 'token',
       BEECODEAI_SERVER_GITEA_ORG: 'from-db',
     })
-    const read = readGiteaOrgConfigFromRows(withDbRow, {})
-    expect(read.orgName).toBe('')
-    expect(read.missing).toEqual(['归属组织'])
+    expect(readGiteaOrgConfigFromRows(withDbRow, {}).orgName).toBe('beecodeai')
+    expect(
+      readGiteaOrgConfigFromRows(withDbRow, { BEECODEAI_SERVER_GITEA_ORG: '   ' }).orgName,
+    ).toBe('beecodeai')
+    expect(readGiteaOrgConfigFromRows(withDbRow, {}).missing).toEqual([])
   })
 
-  it('trims the env value and reports no missing items when all three are present', () => {
+  it('trims the env value, uses it over the default, and reports no missing items', () => {
     const read = readGiteaOrgConfigFromRows(baseRows, {
-      BEECODEAI_SERVER_GITEA_ORG: '  beecodeai ',
+      BEECODEAI_SERVER_GITEA_ORG: '  acceptance-org ',
     })
-    expect(read.orgName).toBe('beecodeai')
+    expect(read.orgName).toBe('acceptance-org')
     expect(read.giteaUrl).toBe('http://gitea.test:13300')
     expect(read.serviceToken).toBe('token')
     expect(read.missing).toEqual([])
@@ -89,6 +91,6 @@ describe('readGiteaOrgConfigFromRows', () => {
 
   it('lists missing labels in page order', () => {
     const read = readGiteaOrgConfigFromRows(new Map(), {})
-    expect(read.missing).toEqual(['归属组织', 'Gitea 地址', '服务令牌'])
+    expect(read.missing).toEqual(['Gitea 地址', '服务令牌'])
   })
 })

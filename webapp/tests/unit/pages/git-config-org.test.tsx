@@ -92,27 +92,30 @@ async function waitForStatusLabel(text: string): Promise<void> {
 }
 
 describe('org card states', () => {
-  it('shows 未配置 with the missing items and no action button', async () => {
+  it('shows 未配置 with only the missing Gitea fields and no action button', async () => {
     orgStatus.mockResolvedValue(
       org({
-        orgName: null,
         state: 'not-configured',
         reason: 'missing-config',
         code: 'gitea_not_configured',
-        detail: '缺少「归属组织」「服务令牌」',
-        missing: ['归属组织', '服务令牌'],
+        detail: '缺少「Gitea 地址」「服务令牌」',
+        missing: ['Gitea 地址', '服务令牌'],
       }),
     )
     renderPage()
 
     await waitForStatusLabel('未配置')
-    expect(screen.getByText(/归属组织在部署配置中设置/)).toBeInTheDocument()
+    expect(screen.getByText('beecodeai')).toBeInTheDocument()
+    expect(
+      screen.getByText(/「Gitea 地址」「服务令牌」.*在上方 Git 配置中填写保存/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/归属组织在部署配置中设置/)).not.toBeInTheDocument()
+    expect(screen.queryByText('来自部署配置')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '初始化' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument()
-    expect(screen.getByText('—')).toBeInTheDocument()
   })
 
-  it('keeps the org name and source when only the token is missing', async () => {
+  it('keeps the org name when only the token is missing', async () => {
     orgStatus.mockResolvedValue(
       org({
         state: 'not-configured',
@@ -126,8 +129,8 @@ describe('org card states', () => {
 
     await waitForStatusLabel('未配置')
     expect(screen.getByText('beecodeai')).toBeInTheDocument()
-    expect(screen.getByText('来自部署配置')).toBeInTheDocument()
-    expect(screen.getByText(/「服务令牌」在上方 Git 配置中填写保存/)).toBeInTheDocument()
+    expect(screen.queryByText('来自部署配置')).not.toBeInTheDocument()
+    expect(screen.getByText(/「服务令牌」.*在上方 Git 配置中填写保存/)).toBeInTheDocument()
   })
 
   it('shows 配置有误 for an invalid URL without any action button', async () => {
@@ -282,7 +285,7 @@ describe('org card states', () => {
 describe('org card copy', () => {
   const cases: Array<{ state: GiteaOrgState; reason: GiteaOrgReason | null; missing?: string[] }> =
     [
-      { state: 'not-configured', reason: 'missing-config', missing: ['归属组织', '服务令牌'] },
+      { state: 'not-configured', reason: 'missing-config', missing: ['Gitea 地址', '服务令牌'] },
       { state: 'config-invalid', reason: 'invalid-url' },
       { state: 'org-missing', reason: null },
       { state: 'ready', reason: null },

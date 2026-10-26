@@ -68,12 +68,12 @@ describe('mapGiteaOrgProbe', () => {
   }> = [
     {
       probe: { kind: 'config-missing' },
-      config: { missing: ['归属组织'] },
+      config: { missing: ['Gitea 地址'] },
       expect: {
         state: 'not-configured',
         reason: 'missing-config',
         code: 'gitea_not_configured',
-        missing: ['归属组织'],
+        missing: ['Gitea 地址'],
       },
     },
     {
@@ -148,19 +148,12 @@ describe('mapGiteaOrgProbe', () => {
     expect(status.missing).toEqual(['服务令牌'])
     expect(status.detail).toBe('缺少「服务令牌」')
   })
-
-  it('returns null org name when the org itself is not configured', () => {
-    const status = mapGiteaOrgProbe(config({ orgName: '', missing: ['归属组织'] }), {
-      kind: 'config-missing',
-    })
-    expect(status.orgName).toBeNull()
-  })
 })
 
 describe('probeGiteaOrg', () => {
   it('does not call Gitea when config is missing', async () => {
     const { fetchImpl, calls } = queueFetch([])
-    const status = await probeGiteaOrg(config({ orgName: '', missing: ['归属组织'] }), {
+    const status = await probeGiteaOrg(config({ giteaUrl: '', missing: ['Gitea 地址'] }), {
       fetchImpl,
     })
     expect(status.state).toBe('not-configured')
@@ -290,7 +283,7 @@ describe('ensureGiteaOrg', () => {
 
   it('throws gitea_not_configured without any request when config is missing', async () => {
     const { fetchImpl, calls } = queueFetch([])
-    const error = await ensureGiteaOrg(config({ orgName: '', missing: ['归属组织'] }), {
+    const error = await ensureGiteaOrg(config({ serviceToken: '', missing: ['服务令牌'] }), {
       fetchImpl,
     }).catch((value: unknown) => value)
     expect(error).toBeInstanceOf(GiteaOrgError)

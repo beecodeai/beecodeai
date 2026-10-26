@@ -262,8 +262,8 @@ describe('repo/create builtin_gitea', () => {
     expect(await target.query('SELECT id FROM repos')).toEqual([])
   })
 
-  it('does not insert a row when the org is not configured', async () => {
-    setConfigEnv({ org: undefined })
+  it('does not insert a row when Gitea is not configured', async () => {
+    setConfigEnv({ url: undefined })
     const { response, body } = await rpc('repo/create', {
       teamId,
       name: '官网',

@@ -101,7 +101,7 @@ export type GiteaOrgReason =
   | 'org-scope'
 
 export interface GiteaOrgStatus {
-  orgName: string | null
+  orgName: string
   state: GiteaOrgState
   reason: GiteaOrgReason | null
   code: string | null
