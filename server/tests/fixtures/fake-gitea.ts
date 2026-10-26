@@ -189,14 +189,26 @@ export class FakeGitea {
       }
       if (parts[5] === 'members' && parts.length === 6 && method === 'GET') {
         const logins = [...(this.teamMembers.get(teamId) ?? [])]
+        const page = Math.max(1, Number(url.searchParams.get('page') ?? '1'))
+        const limit = Math.max(1, Number(url.searchParams.get('limit') ?? '30'))
+        const start = (page - 1) * limit
         return json(
           200,
-          logins.map((login) => ({ login })),
+          logins.slice(start, start + limit).map((login) => {
+            const loginName = [...this.users.entries()].find(([, name]) => name === login)?.[0]
+            return loginName === undefined
+              ? { login, login_name: '', source_id: 0 }
+              : { login, login_name: loginName, source_id: 1 }
+          }),
         )
       }
       if (parts[5] === 'members' && parts.length === 7 && method === 'PUT') {
         if (this.memberAddStatus !== null) return json(this.memberAddStatus, {})
         this.teamMembers.get(teamId)?.add(decodeURIComponent(parts[6] ?? ''))
+        return json(204, {})
+      }
+      if (parts[5] === 'members' && parts.length === 7 && method === 'DELETE') {
+        this.teamMembers.get(teamId)?.delete(decodeURIComponent(parts[6] ?? ''))
         return json(204, {})
       }
     }

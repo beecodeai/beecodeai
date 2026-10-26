@@ -33,6 +33,11 @@ const excluded: readonly ExcludedMethod[] = [
     reason:
       '部署级一次性幂等引导（创建空的 private 组织），不改变任何访问权、不产生业务内容；重复执行不改变状态，建仓/团队/成员等真正改权限的动作在后续子任务各自审计',
   },
+  {
+    method: 'gitea/syncSelf',
+    reason:
+      '登录时自助幂等同步：只把当前用户加入其已映射团队，不产生授权决策；每次登录都触发，记审计只会刷屏',
+  },
   { method: 'daemon/computer/heartbeat', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/executionContext/get', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/hostSync', reason: '系统自动/设备内部：非人工治理' },

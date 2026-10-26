@@ -15,6 +15,13 @@ import {
   teamMembersByTeam,
 } from './business-shared.js'
 import { agents, computers, repos, tasks, teamMembers, teams, users } from './db/schema.js'
+import {
+  GITEA_TEAM_ACCESS_BUDGET_MS,
+  logTeamSyncError,
+  readTeamGiteaAccess,
+  scheduleTeamSync,
+  syncTeamAccessNow,
+} from './gitea-team-sync.js'
 import { mapPostgresError } from './postgres-errors.js'
 import {
   canGovernTeam,
@@ -287,6 +294,7 @@ const teamUpdate: RpcHandler = async (ctx, raw) => {
     })
     clearRepoVisibilityCache()
     if (changesOwner) ctx.deps.accessChanges.publish([Number(current.ownerUserId)])
+    if (changesOwner) void scheduleTeamSync(orm, ctx.deps.secretBox, p.id).catch(logTeamSyncError)
     return await teamDetail(orm, Number(updated.id), actor)
   } catch (error) {
     teamNameConflict(error, p.name ?? String(current.name))
@@ -412,6 +420,7 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
     })
   })
   clearRepoVisibilityCache(p.userId)
+  void scheduleTeamSync(orm, ctx.deps.secretBox, p.teamId).catch(logTeamSyncError)
   return { teamId: p.teamId, userId: p.userId, role: resolvedRole }
 }
 
@@ -459,10 +468,46 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
     return { removed: deleted.length > 0, ...revoked }
   })
   if (result.removed) ctx.deps.accessChanges.publish([p.userId])
+  if (result.removed)
+    void scheduleTeamSync(orm, ctx.deps.secretBox, p.teamId).catch(logTeamSyncError)
   clearRepoVisibilityCache(p.userId)
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)
   return { removed: result.removed }
+}
+
+const teamGiteaAccess: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ teamId: IdSchema }), raw)
+  if (!ctx.humanPrincipal) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!(await canReadTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  const [team] = await orm.select().from(teams).where(eq(teams.id, p.teamId)).limit(1)
+  if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
+  return await readTeamGiteaAccess(orm, ctx.deps.secretBox, p.teamId, {
+    deadline: Date.now() + GITEA_TEAM_ACCESS_BUDGET_MS,
+  })
+}
+
+const teamSyncGiteaAccess: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ teamId: IdSchema }), raw)
+  if (!ctx.humanPrincipal) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
+  const [team] = await orm.select().from(teams).where(eq(teams.id, p.teamId)).limit(1)
+  if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
+  const result = await syncTeamAccessNow(orm, ctx.deps.secretBox, p.teamId)
+  return {
+    ok: result.error === null,
+    teamCreated: result.teamCreated,
+    membersAdded: result.membersAdded,
+    membersRemoved: result.membersRemoved,
+    reposAttached: result.reposAttached,
+    staleReposRemoved: result.staleReposRemoved,
+    pendingLogins: result.pendingLogins,
+    error: result.error,
+  }
 }
 
 const teamAddAgent: RpcHandler = async (ctx, raw) => {
@@ -552,6 +597,8 @@ export function registerTeamRoutes(register: Register) {
     'team/delete': teamDelete,
     'team/addMember': teamAddMember,
     'team/removeMember': teamRemoveMember,
+    'team/giteaAccess': teamGiteaAccess,
+    'team/syncGiteaAccess': teamSyncGiteaAccess,
     'team/addAgent': teamAddAgent,
     'team/removeAgent': teamRemoveAgent,
   }))

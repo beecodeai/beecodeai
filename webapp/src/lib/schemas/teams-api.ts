@@ -89,3 +89,37 @@ export interface RemoveTeamAgentParams {
   teamId: number
   agentId: number
 }
+
+export type TeamGiteaAccessState =
+  | 'no-builtin-repos'
+  | 'not-configured'
+  | 'not-enabled'
+  | 'enabled'
+  | 'unavailable'
+
+export interface TeamGiteaPendingLogin {
+  userId: number
+  name: string
+}
+
+/** team/giteaAccess：团队成员可见的实时访问状态。 */
+export interface TeamGiteaAccess {
+  state: TeamGiteaAccessState
+  enabledCount: number
+  pendingLogins: TeamGiteaPendingLogin[]
+  unsyncedCount: number
+  syncError: string | null
+  message: string | null
+}
+
+/** team/syncGiteaAccess：负责人手动收敛的结果。 */
+export interface SyncTeamGiteaAccessResult {
+  ok: boolean
+  teamCreated: boolean
+  membersAdded: number
+  membersRemoved: number
+  reposAttached: number
+  staleReposRemoved: number
+  pendingLogins: TeamGiteaPendingLogin[]
+  error: { code: string; message: string } | null
+}

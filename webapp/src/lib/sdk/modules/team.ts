@@ -9,6 +9,8 @@ import type {
   CreateTeamParams,
   RemoveTeamAgentParams,
   RemoveTeamMemberParams,
+  SyncTeamGiteaAccessResult,
+  TeamGiteaAccess,
   TeamListResponse,
   TeamResponse,
   UpdateTeamParams,
@@ -62,5 +64,15 @@ export class TeamModule {
     params: RemoveTeamAgentParams,
   ): Promise<{ teamId: number; agentId: number; removed: boolean }> {
     return this.#http.post('team/removeAgent', { ...params })
+  }
+
+  /** 实时读取团队 Gitea 访问状态；5s 内 Server 会降级为 unavailable。 */
+  giteaAccess(params: { teamId: number }): Promise<TeamGiteaAccess> {
+    return this.#http.post('team/giteaAccess', { ...params })
+  }
+
+  /** 负责人手动收敛成员 / 仓库访问；返回变更计数与 pending。 */
+  syncGiteaAccess(params: { teamId: number }): Promise<SyncTeamGiteaAccessResult> {
+    return this.#http.post('team/syncGiteaAccess', { ...params })
   }
 }

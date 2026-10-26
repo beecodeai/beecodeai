@@ -394,12 +394,12 @@ function assertRepoState(repo: gitea.GiteaRepo, orgName: string): void {
  * 换团队：先挂新（已在上一步），再把「仓库团队列表里、非 Owners、且命中我们 DB 映射、
  * 且不是当前团队」的旧团队移掉。只在存在其它映射团队时才查列表，避免每次同步多一次请求。
  */
-async function detachOtherMappedTeams(
+export async function detachOtherMappedTeams(
   orm: ServerOrm,
   ctx: gitea.GiteaCallContext,
   repoName: string,
   currentTeamId: number,
-): Promise<void> {
+): Promise<number> {
   const mapped = await orm
     .select({ id: teams.giteaTeamId })
     .from(teams)
@@ -407,12 +407,15 @@ async function detachOtherMappedTeams(
   const mappedIds = new Set(
     mapped.map((row) => Number(row.id)).filter((id) => id !== currentTeamId),
   )
-  if (mappedIds.size === 0) return
+  if (mappedIds.size === 0) return 0
   const repoTeams = await gitea.listRepoTeams(ctx, repoName)
+  let detached = 0
   for (const team of repoTeams) {
     if (team.includesAllRepositories) continue
     if (team.id === currentTeamId) continue
     if (!mappedIds.has(team.id)) continue
     await gitea.detachRepoFromTeam(ctx, team.id, repoName)
+    detached += 1
   }
+  return detached
 }

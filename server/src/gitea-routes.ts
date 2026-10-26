@@ -23,6 +23,7 @@ import {
   listGiteaTokens,
 } from './gitea-device.js'
 import { ensureGiteaOrg, GiteaOrgError, probeGiteaOrg } from './gitea-org.js'
+import { syncSelf as runSyncSelf } from './gitea-team-sync.js'
 import {
   assertComputerControl,
   assertHumanOrPrivileged,
@@ -500,11 +501,21 @@ const giteaClear: RpcHandler = async (ctx, raw) => {
   return result
 }
 
+const syncSelf: RpcHandler = async (ctx, raw) => {
+  parse(z.object({}), raw)
+  const principal = ctx.humanPrincipal
+  if (!principal) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
+  return await runSyncSelf(ctx.deps.db.orm, ctx.deps.secretBox, principal.userId, {
+    deadline: Date.now() + 20_000,
+  })
+}
+
 export function registerGiteaRoutes(register: Register): void {
   for (const [method, handler] of Object.entries({
     'gitea/testConnection': testConnection,
     'gitea/orgStatus': orgStatus,
     'gitea/ensureOrg': ensureOrg,
+    'gitea/syncSelf': syncSelf,
     'computer/giteaConfigure': giteaConfigure,
     'computer/giteaStatus': giteaStatus,
     'computer/giteaClear': giteaClear,
