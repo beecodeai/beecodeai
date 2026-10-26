@@ -324,13 +324,11 @@ export function RepoForm() {
                 }
               : base,
       )
-        .then(({ repo: created, pendingUserIds }) => {
+        .then(({ repo: created }) => {
           if (created.giteaSyncError) {
             toast.error('代码库已创建，但 Gitea 同步失败；详情里可重试')
           } else {
             toast.success('代码库已创建')
-            if (pendingUserIds.length > 0)
-              toast.info(String(pendingUserIds.length) + ' 位成员还没登录过 Gitea，登录后可访问')
           }
           navigate('/repos/' + created.id, { replace: true })
         })
@@ -417,8 +415,6 @@ export function RepoForm() {
         toast.error('已保存，但 Gitea 同步失败；详情里可重试')
       } else {
         toast.success('保存成功')
-        const pending = response.giteaPendingUserIds?.length ?? 0
-        if (pending > 0) toast.info(String(pending) + ' 位成员还没登录过 Gitea，登录后可访问')
       }
     } catch (e) {
       const conflict = parseOwnerConflict(e)
@@ -513,7 +509,7 @@ export function RepoForm() {
     }
   }
 
-  async function handleProvision(recreateMissing = false, allowRecreate = true) {
+  async function handleProvision(recreateMissing = false) {
     if (!repo) return
     setProvisioning(true)
     setError('')
@@ -521,18 +517,13 @@ export function RepoForm() {
       const result = await provisionRepo(repo.id, { recreateMissing })
       syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
       if (result.giteaErrorCode === 'gitea_repo_missing' && !recreateMissing) {
-        if (allowRecreate) setRecreateConfirmOpen(true)
-        else toast.error('Gitea 仓库已被删除，请用重试入口重新创建')
+        setRecreateConfirmOpen(true)
         return
       }
       if (result.giteaSyncError) {
         toast.error('同步失败：' + result.giteaSyncError)
       } else {
         toast.success('已同步')
-        if (result.giteaPendingUserIds.length > 0)
-          toast.info(
-            String(result.giteaPendingUserIds.length) + ' 位成员还没登录过 Gitea，登录后可访问',
-          )
       }
     } catch (e) {
       setError(errorText(e))
@@ -693,16 +684,16 @@ export function RepoForm() {
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
                             {repo && !repo.gitUrl && repo.giteaRepoName
                               ? 'Gitea 仓库当前不可用，请在上方重试或重新创建。'
-                              : '创建后会自动生成 Gitea 仓库地址，详情里可以查看。'}
+                              : '可在详情查看。'}
                           </p>
                         </div>
                       </div>
                     </FormField>
 
-                    <FormField label="默认分支">
+                    <FormField label="分支">
                       <p className="text-sm">自动</p>
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                        以 Gitea 仓库的默认分支为准，创建后可在详情里修改。
+                        创建后在详情里修改。
                       </p>
                     </FormField>
                   </>
@@ -721,7 +712,7 @@ export function RepoForm() {
                       </div>
                     </FormField>
 
-                    <FormField label="默认分支">
+                    <FormField label="分支">
                       <Input
                         type="text"
                         value={branch}
@@ -922,19 +913,6 @@ export function RepoForm() {
           <p className="mt-1 leading-5 text-muted-foreground">
             通常几秒内完成；完成后刷新本页即可看到仓库地址。
           </p>
-          {interactive && canGovern && (
-            <div className="mt-3">
-              <Button
-                size="sm"
-                variant="outline"
-                className="border-destructive/30 text-destructive"
-                onClick={() => void openDeleteSheet()}
-                disabled={deleting}
-              >
-                删除代码库
-              </Button>
-            </div>
-          )}
         </div>
       )
     if (builtinState === 'failed')
@@ -943,22 +921,11 @@ export function RepoForm() {
           <p className="font-medium text-destructive">创建未完成</p>
           <p className="mt-1 leading-5 text-destructive">{repo.giteaSyncError}</p>
           {interactive && (
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3">
               <Button size="sm" onClick={() => void handleProvision()} disabled={provisioning}>
                 {provisioning && <Loader2 size={14} className="mr-1 animate-spin" />}
                 重试
               </Button>
-              {canGovern && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="border-destructive/30 text-destructive"
-                  onClick={() => void openDeleteSheet()}
-                  disabled={deleting}
-                >
-                  删除代码库
-                </Button>
-              )}
             </div>
           )}
         </div>
@@ -998,6 +965,25 @@ export function RepoForm() {
       </div>
     )
   }
+
+  const deleteSection = canGovern ? (
+    <>
+      <SectionLabel>危险操作</SectionLabel>
+      <div className="px-4 pb-6">
+        <Button
+          variant="outline"
+          size="lg"
+          className="w-full border-destructive/30 text-destructive"
+          onClick={() => void openDeleteSheet()}
+          disabled={deleting}
+        >
+          {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+          <Trash2 size={16} className="mr-1.5" />
+          删除代码库
+        </Button>
+      </div>
+    </>
+  ) : null
 
   return (
     <PageLayout>
@@ -1073,14 +1059,14 @@ export function RepoForm() {
                     )}
                   </div>
                   <CardDivider />
-                  <InfoRow label="默认分支" value={repo.branch || 'main'} />
+                  <InfoRow label="分支" value={repo.branch || 'main'} />
                 </>
               ) : (
                 <>
                   <CardDivider />
                   <InfoRow label="Git 仓库地址" value={repo.gitUrl ?? '—'} />
                   <CardDivider />
-                  <InfoRow label="默认分支" value={repo.branch || 'main'} />
+                  <InfoRow label="分支" value={repo.branch || 'main'} />
                 </>
               )}
             </FormCard>
@@ -1162,6 +1148,7 @@ export function RepoForm() {
                   ? '重试不会重复创建仓库；上次已建好的部分会被复用。'
                   : '重试不会重复创建仓库；如需放弃，请联系团队负责人删除。'}
             </p>
+            {deleteSection}
             <p className="px-4 pb-6 pt-2 text-center text-[11px] text-muted-foreground">
               ID {repo.id}
             </p>
@@ -1239,40 +1226,25 @@ export function RepoForm() {
                 <>
                   <CardDivider />
                   {isBuiltin ? (
-                    <FormField label="Gitea 仓库">
-                      <div className="flex items-center gap-2">
-                        <div className="min-w-0 flex-1 text-scroll text-sm">
-                          {repo.gitUrl ??
-                            (repo.giteaRepoName ? 'Gitea 仓库不可用' : '创建后自动生成')}
-                        </div>
-                        {repo.gitUrl && (
+                    <FormField
+                      label="Gitea 仓库"
+                      action={
+                        repo.gitUrl ? (
                           <button
                             type="button"
                             onClick={() => void copy(repo.gitUrl ?? '')}
-                            className="inline-flex shrink-0 items-center gap-1 text-xs text-primary"
+                            className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-primary"
                           >
-                            {copied ? <Check size={12} /> : <Copy size={12} />}
-                            {copied ? '已复制' : '复制地址'}
+                            {copied ? <Check size={13} /> : <Copy size={13} />}
+                            {copied ? '已复制' : '复制'}
                           </button>
-                        )}
-                      </div>
-                      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                        由系统生成，不可修改。首次使用前需要先在 Gitea 登录一次。
+                        ) : undefined
+                      }
+                    >
+                      <p className="select-text break-all text-[14px] leading-6 text-foreground">
+                        {repo.gitUrl ??
+                          (repo.giteaRepoName ? 'Gitea 仓库不可用' : '创建后自动生成')}
                       </p>
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <p className="text-xs leading-5 text-muted-foreground">
-                          成员登录 Gitea 后，点此同步成员。
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => void handleProvision(false, false)}
-                          disabled={provisioning}
-                          className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary disabled:opacity-50"
-                        >
-                          {provisioning && <Loader2 size={12} className="animate-spin" />}
-                          同步 Gitea 成员
-                        </button>
-                      </div>
                     </FormField>
                   ) : (
                     <FormField label="Git 仓库地址">
@@ -1289,7 +1261,7 @@ export function RepoForm() {
                     </FormField>
                   )}
                   <CardDivider />
-                  <FormField label="默认分支">
+                  <FormField label="分支">
                     <Input
                       type="text"
                       value={branch}
@@ -1298,7 +1270,7 @@ export function RepoForm() {
                     />
                     {isBuiltin && (
                       <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                        修改后只影响之后启动的任务，不会修改 Gitea 仓库的默认分支。
+                        只影响之后启动的任务，不会改变 Gitea 仓库的默认分支。
                       </p>
                     )}
                   </FormField>
@@ -1312,24 +1284,7 @@ export function RepoForm() {
               />
             </FormCard>
 
-            {canGovern && (
-              <>
-                <SectionLabel>危险操作</SectionLabel>
-                <div className="px-4 pb-6">
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="w-full border-destructive/30 text-destructive"
-                    onClick={() => void openDeleteSheet()}
-                    disabled={deleting}
-                  >
-                    {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-                    <Trash2 size={16} className="mr-1.5" />
-                    删除代码库
-                  </Button>
-                </div>
-              </>
-            )}
+            {deleteSection}
 
             <p className="px-4 pb-6 pt-2 text-center text-[11px] text-muted-foreground">
               ID {repo.id}

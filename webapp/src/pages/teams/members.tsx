@@ -1,4 +1,4 @@
-import { Loader2, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -12,6 +12,23 @@ import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useUserStore } from '@/services/user-store'
+
+type GiteaIssue = { message: string; retry: 'sync' | 'reload' | null }
+
+/** 团队页只展示「访问异常」：文案取服务端 message / syncError，客户端只决定重试动作。 */
+function giteaIssue(access: TeamGiteaAccess): GiteaIssue | null {
+  if (access.state === 'no-builtin-repos') return null
+  if (access.state === 'enabled') {
+    return access.syncError ? { message: access.syncError, retry: 'sync' } : null
+  }
+  if (access.state === 'not-configured') {
+    return { message: access.message ?? '内置 Git 还没有配置完成，请联系管理员。', retry: null }
+  }
+  if (access.state === 'not-enabled') {
+    return { message: access.message ?? 'Gitea 访问尚未开通。', retry: 'sync' }
+  }
+  return { message: access.message ?? '暂时无法读取 Gitea 状态。', retry: 'reload' }
+}
 
 export function TeamMembers() {
   const { id: idParam } = useParams<{ id: string }>()
@@ -120,8 +137,6 @@ export function TeamMembers() {
         const message = errorText(result.error)
         setGiteaError(message)
         toast.error(message)
-      } else if (result.pendingLogins.length > 0) {
-        toast('已更新；' + String(result.pendingLogins.length) + ' 位成员待首次打开')
       } else {
         toast('已更新')
       }
@@ -166,6 +181,7 @@ export function TeamMembers() {
     label: agent.name,
     subtitle: agent.modelName ?? undefined,
   }))
+  const issue = giteaAccess ? giteaIssue(giteaAccess) : null
 
   return (
     <PageLayout>
@@ -311,173 +327,33 @@ export function TeamMembers() {
           </div>
         )}
 
-        <div className="flex items-center justify-between px-4 pb-1 pt-5">
-          <span className="text-xs font-medium text-muted-foreground">Gitea 访问</span>
-        </div>
-        <div className="border-y border-border">
-          {giteaAccess === null && giteaError ? (
-            <p className="px-4 py-4 text-sm text-destructive">{giteaError}</p>
-          ) : giteaAccess === null ? (
-            <div className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
-              <Loader2 size={14} className="animate-spin" />
-              正在读取…
+        {issue ? (
+          <>
+            <div className="flex items-center justify-between px-4 pb-1 pt-5">
+              <span className="text-xs font-medium text-muted-foreground">Gitea 访问</span>
             </div>
-          ) : giteaAccess.state === 'no-builtin-repos' ? (
-            <>
-              <p className="px-4 py-4 text-sm text-muted-foreground">还没有内置代码库</p>
-              <p className="px-4 pb-4 text-[13px] leading-5 text-muted-foreground">
-                添加一个「内置 Git」代码库后，这里会显示成员的访问状态。
-              </p>
-              {giteaAccess.syncError ? (
-                <p className="px-4 pb-3 text-[13px] leading-5 text-destructive">
-                  上次同步失败：{giteaAccess.syncError}
-                </p>
-              ) : null}
-              {giteaAccess.syncError ? (
-                team.canGovern ? (
-                  <div className="px-4 pb-4">
-                    <Button
-                      variant="outline"
-                      size="lg"
-                      className="w-full"
-                      disabled={giteaSyncing}
-                      onClick={() => void syncGitea()}
-                    >
-                      {giteaSyncing ? '更新中…' : '重试'}
-                    </Button>
-                  </div>
-                ) : (
-                  <p className="px-4 pb-4 text-[13px] leading-5 text-muted-foreground">
-                    联系团队负责人重试。
-                  </p>
-                )
-              ) : null}
-            </>
-          ) : giteaAccess.state === 'unavailable' ? (
-            <>
-              <div className="flex items-center px-4 py-[15px] text-[16px]">
-                <span className="flex-1">暂时无法读取</span>
-              </div>
-              <p className="px-4 pb-3 text-[13px] leading-5 text-muted-foreground">
-                {giteaAccess.message ??
-                  '连接 Gitea 失败，请检查地址与网络后重试。其他内容不受影响。'}
-              </p>
-              {giteaAccess.syncError ? (
-                <p className="px-4 pb-3 text-[13px] leading-5 text-destructive">
-                  上次同步失败：{giteaAccess.syncError}
-                </p>
-              ) : null}
-              <div className="px-4 pb-4">
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => void loadGiteaAccess()}
-                >
-                  重试
-                </Button>
-              </div>
-            </>
-          ) : giteaAccess.state === 'not-configured' ? (
-            <>
-              <div className="flex items-center px-4 py-[15px] text-[16px]">
-                <span className="flex-1">暂未开通</span>
-              </div>
-              <p className="px-4 pb-4 text-[13px] leading-5 text-muted-foreground">
-                {giteaAccess.message ?? '内置 Git 还没有配置完成，请联系管理员。'}
-              </p>
-            </>
-          ) : giteaAccess.state === 'not-enabled' ? (
-            <>
-              <div className="flex items-center px-4 py-[15px] text-[16px]">
-                <span className="flex-1">暂未开通</span>
-              </div>
-              <p className="px-4 pb-3 text-[13px] leading-5 text-muted-foreground">
-                更新访问权限后，团队成员可以访问这个团队的内置 Git 代码库。
-              </p>
-              {giteaAccess.syncError ? (
-                <p className="px-4 pb-3 text-[13px] leading-5 text-destructive">
-                  上次同步失败：{giteaAccess.syncError}
-                </p>
-              ) : null}
-              {team.canGovern ? (
+            <div className="border-y border-border">
+              <p className="px-4 py-3 text-[13px] leading-5 text-destructive">{issue.message}</p>
+              {issue.retry && team.canGovern ? (
                 <div className="px-4 pb-4">
                   <Button
-                    variant="primary"
+                    variant="outline"
                     size="lg"
                     className="w-full"
                     disabled={giteaSyncing}
-                    onClick={() => void syncGitea()}
+                    onClick={() =>
+                      issue.retry === 'sync' ? void syncGitea() : void loadGiteaAccess()
+                    }
                   >
-                    {giteaSyncing ? '更新中…' : '更新访问权限'}
+                    {giteaSyncing ? '重试中…' : '重试'}
                   </Button>
                 </div>
-              ) : (
-                <p className="px-4 pb-4 text-[13px] leading-5 text-muted-foreground">
-                  联系团队负责人更新访问权限。
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="flex items-center px-4 py-[15px] text-[16px]">
-                <span className="flex-1">已开通</span>
-                <span className="text-[15px] font-semibold">
-                  {giteaAccess.enabledCount} 人 · 可读写
-                </span>
-              </div>
-              <div className="flex items-center px-4 py-[15px] text-[16px]">
-                <span className="flex-1">待首次打开</span>
-                <span className="text-[15px] font-semibold">
-                  {giteaAccess.pendingLogins.length} 人
-                </span>
-              </div>
-              {giteaAccess.pendingLogins.length > 0 ? (
-                <p className="px-4 pb-3 text-[13px] leading-5 text-foreground">
-                  {giteaAccess.pendingLogins.map((item) => item.name).join('、')}
-                </p>
               ) : null}
-              {giteaAccess.unsyncedCount > 0 ? (
-                <div className="flex items-center px-4 py-[15px] text-[16px]">
-                  <span className="flex-1">待同步</span>
-                  <span className="text-[15px] font-semibold">{giteaAccess.unsyncedCount} 人</span>
-                </div>
-              ) : null}
-              <p className="px-4 pb-2 text-[13px] leading-5 text-muted-foreground">
-                打开 Gitea
-                并完成首次注册/登录后会自动加入；若首次打开停在注册页，完成注册后再关闭页面。团队负责人也可以手动更新。
-              </p>
-              <p className="px-4 pb-3 text-[13px] leading-5 text-muted-foreground">
-                从电脑浏览器首次打开时可能不会自动加入，第二次打开或点「更新访问权限」后生效。
-              </p>
-              {giteaAccess.syncError ? (
-                <p className="px-4 pb-3 text-[13px] leading-5 text-destructive">
-                  上次同步失败：{giteaAccess.syncError}
-                </p>
-              ) : null}
-              {team.canGovern ? (
-                <div className="px-4 pb-4">
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="w-full"
-                    disabled={giteaSyncing}
-                    onClick={() => void syncGitea()}
-                  >
-                    {giteaSyncing ? '更新中…' : '更新访问权限'}
-                  </Button>
-                </div>
-              ) : (
-                <p className="px-4 pb-4 text-[13px] leading-5 text-muted-foreground">
-                  联系团队负责人更新访问权限。
-                </p>
-              )}
-            </>
-          )}
-          {giteaAccess !== null && giteaError ? (
-            <p className="px-4 pb-4 pt-3 text-[13px] leading-5 text-destructive">{giteaError}</p>
-          ) : null}
-        </div>
+            </div>
+          </>
+        ) : giteaAccess === null && giteaError ? (
+          <p className="px-4 py-3 text-sm text-destructive">{giteaError}</p>
+        ) : null}
       </div>
 
       <PickerModal

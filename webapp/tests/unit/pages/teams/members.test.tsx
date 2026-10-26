@@ -167,7 +167,7 @@ describe('TeamMembers 治理入口', () => {
     expect(screen.queryByText(/不能删除/)).not.toBeInTheDocument()
   })
 
-  it('显示 Gitea 已开通与待首次打开名单', async () => {
+  it('Gitea 正常时不显示同步状态', async () => {
     getMock.mockResolvedValue(team())
     giteaAccessMock.mockResolvedValue({
       state: 'enabled',
@@ -179,27 +179,35 @@ describe('TeamMembers 治理入口', () => {
     })
     renderMembers()
 
-    await screen.findByText('已开通')
-    expect(screen.getByText('1 人 · 可读写')).toBeInTheDocument()
-    expect(screen.getByText('成员乙')).toBeInTheDocument()
+    await screen.findByText('成员甲')
+    await waitFor(() => expect(giteaAccessMock).toHaveBeenCalled())
+    expect(screen.queryByText('Gitea 访问')).not.toBeInTheDocument()
+    expect(screen.queryByText('已开通')).not.toBeInTheDocument()
   })
 
-  it('Gitea 读取 pending 时成员操作仍可执行', async () => {
+  it('Gitea 同步失败对所有成员可见，重试仅负责人', async () => {
+    getMock.mockResolvedValue(team({ canGovern: false }))
+    giteaAccessMock.mockResolvedValue({
+      state: 'enabled',
+      enabledCount: 1,
+      pendingLogins: [],
+      unsyncedCount: 0,
+      syncError: '连接 Gitea 失败，请检查地址与网络后重试。',
+      message: null,
+    })
+    const first = renderMembers()
+    expect(await screen.findByText('连接 Gitea 失败，请检查地址与网络后重试。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
+    first.unmount()
+
     getMock.mockResolvedValue(team())
-    giteaAccessMock.mockImplementation(() => new Promise(() => {}))
     renderMembers()
-
-    const button = await screen.findByRole('button', { name: '设为维护者 成员甲' })
-    fireEvent.click(button)
-    await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThanOrEqual(2))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-
-    // Gitea 读仍 pending；第二次操作不能被 pending 吞掉。
-    fireEvent.click(button)
-    await waitFor(() => expect(addMemberMock).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('连接 Gitea 失败，请检查地址与网络后重试。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(syncGiteaAccessMock).toHaveBeenCalledWith({ teamId: 1 }))
   })
 
-  it('Gitea 未开通、未配置、不可达三种状态', async () => {
+  it('Gitea 未开通、未配置、不可达时显示服务端原因', async () => {
     getMock.mockResolvedValue(team())
     giteaAccessMock.mockResolvedValueOnce({
       state: 'not-enabled',
@@ -210,8 +218,8 @@ describe('TeamMembers 治理入口', () => {
       message: null,
     })
     const first = renderMembers()
-    expect(await screen.findByText('暂未开通')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '更新访问权限' })).toBeInTheDocument()
+    expect(await screen.findByText('Gitea 访问尚未开通。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
     first.unmount()
 
     giteaAccessMock.mockResolvedValueOnce({
@@ -224,6 +232,7 @@ describe('TeamMembers 治理入口', () => {
     })
     const second = renderMembers()
     expect(await screen.findByText('内置 Git 还没有配置完成，请联系管理员。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
     second.unmount()
 
     giteaAccessMock.mockResolvedValueOnce({
@@ -231,12 +240,13 @@ describe('TeamMembers 治理入口', () => {
       enabledCount: 0,
       pendingLogins: [],
       unsyncedCount: 0,
-      syncError: '连接 Gitea 超时（20s），请稍后重试。',
+      syncError: null,
       message: '连接 Gitea 失败，请检查地址与网络后重试。其他内容不受影响。',
     })
     renderMembers()
-    expect(await screen.findByText('暂时无法读取')).toBeInTheDocument()
-    expect(screen.getByText(/上次同步失败/)).toBeInTheDocument()
+    expect(
+      await screen.findByText('连接 Gitea 失败，请检查地址与网络后重试。其他内容不受影响。'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
   })
 
@@ -251,25 +261,25 @@ describe('TeamMembers 治理入口', () => {
       enabledCount: 2,
       pendingLogins: [],
       unsyncedCount: 0,
-      syncError: null,
+      syncError: '新失败',
       message: null,
     })
     renderMembers()
 
     fireEvent.click(await screen.findByRole('button', { name: '设为维护者 成员甲' }))
     await waitFor(() => expect(giteaAccessMock.mock.calls.length).toBeGreaterThanOrEqual(2))
-    expect(await screen.findByText('2 人 · 可读写')).toBeInTheDocument()
+    expect(await screen.findByText('新失败')).toBeInTheDocument()
 
     resolveFirst({
       state: 'enabled',
       enabledCount: 1,
       pendingLogins: [],
       unsyncedCount: 0,
-      syncError: null,
+      syncError: '旧失败',
       message: null,
     })
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(screen.getByText('2 人 · 可读写')).toBeInTheDocument()
+    expect(screen.getByText('新失败')).toBeInTheDocument()
   })
 
   it('成员治理后立即刷新 Gitea 段', async () => {
@@ -280,7 +290,7 @@ describe('TeamMembers 治理入口', () => {
         enabledCount: 1,
         pendingLogins: [],
         unsyncedCount: 0,
-        syncError: null,
+        syncError: '第一次失败',
         message: null,
       })
       .mockResolvedValueOnce({
@@ -288,14 +298,14 @@ describe('TeamMembers 治理入口', () => {
         enabledCount: 2,
         pendingLogins: [],
         unsyncedCount: 0,
-        syncError: null,
+        syncError: '第二次失败',
         message: null,
       })
     renderMembers()
 
-    await screen.findByText('1 人 · 可读写')
+    await screen.findByText('第一次失败')
     fireEvent.click(await screen.findByRole('button', { name: '设为维护者 成员甲' }))
     await waitFor(() => expect(giteaAccessMock.mock.calls.length).toBeGreaterThanOrEqual(2))
-    expect(await screen.findByText('2 人 · 可读写')).toBeInTheDocument()
+    expect(await screen.findByText('第二次失败')).toBeInTheDocument()
   })
 })

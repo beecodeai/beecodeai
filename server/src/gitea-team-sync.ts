@@ -787,7 +787,7 @@ export async function readTeamGiteaAccess(
         pendingLogins: [],
         unsyncedCount: 0,
         syncError,
-        message: '还没有开通 Gitea 访问，请更新访问权限。',
+        message: 'Gitea 访问尚未开通。',
       }
     }
     const ctx = makeContext(config, options.deadline, options.fetchImpl)
@@ -799,7 +799,7 @@ export async function readTeamGiteaAccess(
         pendingLogins: [],
         unsyncedCount: 0,
         syncError,
-        message: 'Gitea 团队不存在，请更新访问权限后重试。',
+        message: 'Gitea 团队不存在，重试会重新创建。',
       }
     }
     const desired = await loadDesiredMembers(orm, teamId)

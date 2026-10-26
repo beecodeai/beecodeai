@@ -2,7 +2,7 @@
  * RepoForm 清空 / 首尾空白归一保存测试
  *
  * 覆盖提案 v4 §五：
- * 1) 编辑清空描述+默认分支 → 提交 null，按钮收敛，字段回填为空/main；
+ * 1) 编辑清空描述+分支 → 提交 null，按钮收敛，字段回填为空/main；
  * 2) 编辑纯空白 → 同样落 null；
  * 3) 编辑非空带首尾空白分支 → trim 后提交；
  * 4) 创建纯空白描述+分支 → 提交 undefined（后端落 NULL / 默认 main）；
@@ -170,28 +170,20 @@ describe('RepoForm 清空与空白归一', () => {
     )
   })
 
-  it('同步 Gitea 成员遇到仓库删除时不弹重建确认', async () => {
-    const repo = gitRepo({
-      id: 14,
-      repoType: 'builtin_gitea',
-      gitUrl: 'http://gitea.test/beecodeai/guan-wang-14.git',
-      giteaRepoName: 'guan-wang-14',
-      giteaSyncError: null,
-    })
-    getMock.mockResolvedValue(repo)
-    provisionMock.mockResolvedValue({
-      ...repo,
-      giteaErrorCode: 'gitea_repo_missing',
-      giteaSyncError: 'Gitea 仓库已被删除，普通重试不会重建。',
-      giteaPendingUserIds: [],
-    })
-    renderForm('/repos/14', '/repos/:id')
-    await screen.findByText('http://gitea.test/beecodeai/guan-wang-14.git')
-    fireEvent.click(screen.getByRole('button', { name: '同步 Gitea 成员' }))
-    await waitFor(() =>
-      expect(provisionMock).toHaveBeenCalledWith({ id: 14, recreateMissing: false }),
+  it('内置 Git 创建中：删除按钮只在页面底部出现一次', async () => {
+    getMock.mockResolvedValue(
+      gitRepo({
+        id: 15,
+        repoType: 'builtin_gitea',
+        gitUrl: null,
+        giteaRepoName: null,
+        giteaSyncError: null,
+      }),
     )
-    expect(screen.queryByText('重新创建 Gitea 仓库')).not.toBeInTheDocument()
+    renderForm('/repos/15', '/repos/:id')
+    await screen.findByText('创建中')
+    expect(screen.getByText('危险操作')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '删除代码库' })).toHaveLength(1)
   })
 
   it('内置 Git 非成员只读：地址单行可滚动并可复制', async () => {
@@ -213,32 +205,27 @@ describe('RepoForm 清空与空白归一', () => {
     expect(screen.getByText('你不是该团队成员，只能查看这个代码库。')).toBeInTheDocument()
   })
 
-  it('内置 Git 正常态：完整地址单行展示并可复制', async () => {
-    const repo = gitRepo({
-      id: 12,
-      repoType: 'builtin_gitea',
-      gitUrl: 'http://gitea.test/beecodeai/guan-wang-12.git',
-      giteaRepoName: 'guan-wang-12',
-      giteaSyncError: null,
-    })
-    getMock.mockResolvedValue(repo)
+  it('内置 Git 正常态：编辑页地址折行完整，复制在标题行右侧', async () => {
+    getMock.mockResolvedValue(
+      gitRepo({
+        id: 12,
+        repoType: 'builtin_gitea',
+        gitUrl: 'http://gitea.test/beecodeai/guan-wang-12.git',
+        giteaRepoName: 'guan-wang-12',
+        giteaSyncError: null,
+      }),
+    )
     renderForm('/repos/12', '/repos/:id')
     const address = await screen.findByText('http://gitea.test/beecodeai/guan-wang-12.git')
-    expect(address.className).toContain('text-scroll')
-    expect(screen.getByRole('button', { name: '复制地址' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
-    provisionMock.mockResolvedValue({
-      ...repo,
-      giteaErrorCode: null,
-      giteaPendingUserIds: [],
-    })
-    fireEvent.click(screen.getByRole('button', { name: '同步 Gitea 成员' }))
-    await waitFor(() =>
-      expect(provisionMock).toHaveBeenCalledWith({ id: 12, recreateMissing: false }),
-    )
+    expect(address.className).toContain('break-all')
+    expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '同步 Gitea 成员' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('由系统生成，不可修改。首次使用前需要先在 Gitea 登录一次。'),
+    ).not.toBeInTheDocument()
   })
 
-  it('编辑清空描述与默认分支：提交 null，按钮收敛，回填为空与 main', async () => {
+  it('编辑清空描述与分支：提交 null，按钮收敛，回填为空与 main', async () => {
     getMock.mockResolvedValue(gitRepo())
     updateMock.mockResolvedValue(gitRepo({ branch: 'main', description: null }))
 

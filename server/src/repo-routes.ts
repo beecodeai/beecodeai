@@ -260,7 +260,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     if (p.branch !== undefined)
       throw new RpcError(
         'InvalidParams',
-        '内置 Git 的分支以 Gitea 仓库默认分支为准，创建时不需要填写 branch',
+        '内置 Git 的分支由 Gitea 仓库决定，创建时不需要填写 branch',
       )
     if (input.localPath) throw new RpcError('InvalidParams', '内置 Git 代码库不使用本地路径')
     if (p.computerId !== undefined && p.computerId !== null)
