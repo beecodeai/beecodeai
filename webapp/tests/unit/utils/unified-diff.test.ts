@@ -405,6 +405,12 @@ describe('parseUnifiedDiff 场景数据集', () => {
       types: ['text', 'text', 'text'],
     },
     {
+      name: 'tab/零宽/emoji 不丢字符',
+      input: ['-\t旧\u200b😀', '+\t新\u200b😀'].join('\n'),
+      types: ['removed', 'added'],
+      texts: ['\t旧\u200b😀', '\t新\u200b😀'],
+    },
+    {
       name: '只有删除时不配对',
       input: ['-a', '-b'].join('\n'),
       types: ['removed', 'removed'],
@@ -423,6 +429,17 @@ describe('parseUnifiedDiff 场景数据集', () => {
       if (item.texts) expect(lines.map((line) => line.text)).toEqual(item.texts)
     })
   }
+
+  it('URL/反引号/emoji 片段能拼回原文，只标变化的字符', () => {
+    const lines = parseUnifiedDiff(
+      '-链接 https://example.com/a?b=1 `code` 😀\n+链接 https://example.com/a?b=2 `code` 😀',
+    )
+    segmentsReconstruct(lines)
+    const added = lines.find((line) => line.type === 'added')
+    expect(
+      added?.segments?.filter((segment) => segment.changed).map((segment) => segment.text),
+    ).toEqual(['2'])
+  })
 
   it('text 行隔断配对：前一组只配前 N 对，后一组重新配对', () => {
     const lines = parseUnifiedDiff(['-a', '-b', '+c', '# note', '-d', '+e'].join('\n'))

@@ -103,3 +103,17 @@ it('前导空格的 # 和空 # 灰化，普通 text 不灰', () => {
   expect(comments.map((node) => node.textContent)).toEqual(['  # 缩进注释', '#'])
   expect(container.querySelectorAll('.diff-text')).toHaveLength(4)
 })
+
+it('diff 内容按文本渲染，不执行 HTML', () => {
+  const { container } = render(
+    <DiffView
+      lines={[
+        { type: 'text', text: '<script>alert(1)</script>' },
+        { type: 'removed', text: '<img src=x onerror=alert(1)>' },
+      ]}
+    />,
+  )
+  expect(container.querySelector('script')).toBeNull()
+  expect(container.querySelector('img')).toBeNull()
+  expect(container.textContent).toContain('<script>alert(1)</script>')
+})
