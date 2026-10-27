@@ -1091,6 +1091,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('只跟某个代码库的实现有关')
       expect(out).toContain('界面与交互')
       expect(out).toContain('diff 格式')
+      expect(out).toContain('少了这条记忆，会有什么损失')
     })
 
     it('end 进入 done 时即使 Boss 未填写评论也附加复盘指令', () => {
