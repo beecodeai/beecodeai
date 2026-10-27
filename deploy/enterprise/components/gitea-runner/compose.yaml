@@ -1,0 +1,22 @@
+# Gitea Runner (act_runner) on a dedicated VM. Jobs are siblings of this
+# container and share the VM's Docker socket; only the Gitea URL is reachable.
+services:
+  gitea-runner:
+    image: ${GITEA_RUNNER_IMAGE}
+    container_name: beecodeai-gitea-runner-${GITEA_RUNNER_DEPLOYMENT}
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      CONFIG_FILE: /config.yaml
+      GITEA_INSTANCE_URL: ${GITEA_INSTANCE_URL}
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${GITEA_RUNNER_REGISTRATION_TOKEN}
+      GITEA_RUNNER_NAME: ${GITEA_RUNNER_NAME}
+    volumes:
+      - "${GITEA_RUNNER_DATA_DIR}:/data"
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "${GITEA_RUNNER_DATA_DIR}/config.yaml:/config.yaml:ro"
+    networks: [runner]
+networks:
+  runner:
+    name: beecodeai-gitea-runner-${GITEA_RUNNER_DEPLOYMENT}
+    driver: bridge

@@ -66,7 +66,22 @@ log "  Server:      $PUBLIC_URL"
 log "  Gitea:       $gitea_url"
 log "  Endpoint:    $DATA_DIR/endpoints/gitea.env"
 log "  Admin:       $DATA_DIR/gitea/admin-password"
+gitea_form=$(env_get "$PACKAGE_DIR/components/gitea/.env" GITEA_PASSWORD_SIGNIN_ENABLED)
+gitea_actions=$(env_get "$DATA_DIR/endpoints/gitea.env" GITEA_ACTIONS_ENABLED)
 log ""
+if [[ "$had_completed" == "0" && "$gitea_form" == "true" ]]; then
+  log "Gitea admin bootstrap (temporary password window is open):"
+  log "  1) Complete the Server admin signup in the App first."
+  log "  2) Sign in to Gitea as admin with $DATA_DIR/gitea/admin-password, then open"
+  log "     <Gitea>/user/oauth2/beecodeai to link your SSO account."
+  log "  3) Set GITEA_PASSWORD_SIGNIN_ENABLED=0 in components/gitea/gitea.env and rerun sudo ./deploy.sh."
+  log ""
+fi
+if [[ "$gitea_actions" == "1" ]]; then
+  log "Runner: copy data/endpoints/gitea-runner-registration.env to the VM, then run"
+  log "  sudo ./components/gitea-runner/install.sh there."
+  log ""
+fi
 if [[ "$had_completed" == "0" ]]; then
   log "First install: Git 配置已自动写入（来自部署配置）；可在 App Git 页查看或覆盖。"
 else

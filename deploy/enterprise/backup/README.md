@@ -37,7 +37,7 @@
 
 - **一个仓、一个口令、一套保留策略**：Server 数据、`deploy.env` 与 Gitea 数据在同一次 restic 快照里，恢复只需一个仓。
 - **仓内含密钥**：`deploy.env`、Gitea `app.ini`、Gitea DB dump（含 OIDC `ClientSecret`）都在仓里；restic 口令是唯一秘密（保护边界见下）。
-- **不备**：Gitea 的 attachments / packages / LFS（艺爪编程不把它们作为子系统数据使用）、`runner/`（CI 不在范围，恢复后重新注册）、indexers / sessions / queues / log（可重建），以及 `git/.ssh/authorized_keys`（恢复后 `gitea admin regenerate keys` 重建）。
+- **不备**：Gitea 的 attachments / packages / LFS（艺爪编程不把它们作为子系统数据使用）、`data/endpoints/`（Gitea 服务令牌与 runner 注册令牌；恢复后重跑 `deploy.sh` 重建）、indexers / sessions / queues / log（可重建），以及 `git/.ssh/authorized_keys`（恢复后 `gitea admin regenerate keys` 重建）。VM 上的 runner 数据（`data/gitea-runner-<DEPLOYMENT>`）不在 Server 备份里，重装后重新注册。
 - Gitea 只备份本部署的 Gitea 数据；Gitea 使用外部 PostgreSQL 时，其数据库由客户 DBA 备份，不在本组件范围。
 - **暂存目录 0700；DB dump / deploy.env / 附件 / 实例文件 0600；Gitea 仓库用 `cp -a` 保留原权限位**（`umask 077` + 显式 chmod）；每次运行结束（无论成败）删除暂存与源附件清单，避免明文数据常驻。
 - **MANIFEST 记录每表行数**：演练用「恢复结果 ↔ MANIFEST」比对，**不与 live 库比对**（每日 02:00 备份到周日 04:00 演练最长隔 24h，期间任何写入都会让 live 比对误报 audit_failed）。备份时在 dump 前后各取一次行数，若变化则重试，保证 MANIFEST 与 dump 同一快照。

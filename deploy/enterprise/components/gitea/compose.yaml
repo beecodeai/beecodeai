@@ -1,4 +1,4 @@
-# Gitea + act_runner. Attached to the deployment network and the database network.
+# Gitea (Git only). Attached to the deployment network and the database network.
 services:
   gitea:
     image: ${GITEA_IMAGE}
@@ -14,8 +14,15 @@ services:
       GITEA__server__SSH_DOMAIN: ${PUBLIC_HOST}
       GITEA__server__SSH_PORT: "${GITEA_SSH_PORT}"
       GITEA__server__SSH_LISTEN_PORT: "22"
-      GITEA__actions__ENABLED: "true"
+      GITEA__actions__ENABLED: "${GITEA_ACTIONS_ENABLED}"
       GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__service__ENABLE_PASSWORD_SIGNIN_FORM: "${GITEA_PASSWORD_SIGNIN_ENABLED}"
+      GITEA__service__ENABLE_BASIC_AUTHENTICATION: "${GITEA_BASIC_AUTH_ENABLED}"
+      GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
+      GITEA__oauth2_client__USERNAME: "preferred_username"
+      GITEA__oauth2_client__REGISTER_EMAIL_CONFIRM: "false"
+      GITEA__oauth2_client__ACCOUNT_LINKING: "login"
       GITEA__database__DB_TYPE: postgres
       GITEA__database__HOST: "${GITEA_DB_HOST}:${GITEA_DB_PORT}"
       GITEA__database__NAME: ${GITEA_DB_NAME}
@@ -34,28 +41,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 24
-  runner:
-    image: ${RUNNER_IMAGE}
-    container_name: beecodeai-runner-${DEPLOYMENT}
-    restart: unless-stopped
-    pull_policy: never
-    profiles: ["runner"]
-    depends_on:
-      gitea:
-        condition: service_healthy
-    environment:
-      CONFIG_FILE: /config.yaml
-      GITEA_INSTANCE_URL: "http://beecodeai-gitea-${DEPLOYMENT}:3000"
-      GITEA_RUNNER_REGISTRATION_TOKEN: ${GITEA_RUNNER_TOKEN:-}
-      GITEA_RUNNER_NAME: "beecodeai-${DEPLOYMENT}-runner"
-      NO_PROXY: "server,gitea,postgres,meilisearch,localhost,127.0.0.1"
-      no_proxy: "server,gitea,postgres,meilisearch,localhost,127.0.0.1"
-    volumes:
-      - "${RUNNER_DATA_DIR}:/data"
-      - /var/run/docker.sock:/var/run/docker.sock
-      - "${RUNNER_DATA_DIR}/config.yaml:/config.yaml:ro"
-    networks:
-      - deployment
 networks:
   deployment:
     external: true

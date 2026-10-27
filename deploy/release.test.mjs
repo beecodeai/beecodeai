@@ -194,6 +194,10 @@ function createEnterpriseSources(root) {
 		"gitea/compose.yaml",
 		"gitea/install.sh",
 		"gitea/README.md",
+		"gitea-runner/compose.yaml",
+		"gitea-runner/install.sh",
+		"gitea-runner/gitea-runner.env.example",
+		"gitea-runner/README.md",
 	]) {
 		write(join(root, "deploy", "enterprise", "components", rel), "# " + rel + "\n");
 	}

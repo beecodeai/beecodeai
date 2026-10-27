@@ -87,12 +87,16 @@ gitea admin auth add-oauth \
 ENABLE_AUTO_REGISTRATION = true
 USERNAME = preferred_username
 REGISTER_EMAIL_CONFIRM = false
-ACCOUNT_LINKING = disabled
+ACCOUNT_LINKING = login
 
 [service]
 DISABLE_REGISTRATION = true
 ALLOW_ONLY_INTERNAL_REGISTRATION = false
+ENABLE_PASSWORD_SIGNIN_FORM = false
+ENABLE_BASIC_AUTHENTICATION = false
 ```
+
+`ENABLE_PASSWORD_SIGNIN_FORM=false` 会连 linking 页的密码输入一起隐藏：已有本地用户的升级先临时设 `true`（组件里是 `GITEA_PASSWORD_SIGNIN_ENABLED=1`，安装器检测到旧用户会自动开窗口），绑定完成后改回 `false`。首次安装的空库也要用一次窗口把 admin 绑到 SSO。
 
 回调地址固定为 `{GITEA_URL}/user/oauth2/{源名}/callback`，Server 据此计算 OIDC `redirect_uri` 白名单；App 内 WebView 的登录入口 `{GITEA_URL}/user/oauth2/{源名}` 也已在交接白名单内。App 通过 `oidc/ssoTicket` 拿一次性交接 URL，URL 的 origin 固定为 issuer（`PUBLIC_URL`）。
 

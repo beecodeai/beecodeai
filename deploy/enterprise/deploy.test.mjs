@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -80,6 +80,10 @@ const fakeDockerLines = [
   '      echo "generated random password is \'fakepassword\'"',
   '      exit 0',
   '    fi',
+  '    if [[ "$all" == *"gitea admin user generate-access-token"* ]]; then',
+  '      echo "faketoken"',
+  '      exit 0',
+  '    fi',
   '    if [[ "$all" == *"hostname -i"* ]]; then echo "172.18.0.2"; exit 0; fi',
   '    if [[ "$all" == *"curl"* ]]; then',
   '      if [[ -f "$FAKE_DOCKER_STATE/discovery-down" ]]; then exit 7; fi',
@@ -100,7 +104,20 @@ const fakeDockerLines = [
   '    fi',
   '    exit 0 ;;',
   '  run)',
+  '    if [[ "$*" == *"gitea-runner-token.js"* ]]; then echo "RUNNER_TOKEN_RUN" >>"$FAKE_DOCKER_LOG"; exit 0; fi',
+  '    if [[ -f "$FAKE_DOCKER_STATE/window-fail" && "$stdin" == *"to_regclass"* ]]; then exit 1; fi',
+  '    if [[ -f "$FAKE_DOCKER_STATE/count-fail" && "$stdin" == *"action_runner_token"* && "$stdin" == *"count(*)"* ]]; then exit 1; fi',
   '    if [[ "$stdin" == *"from login_source"* ]]; then exit 0; fi',
+  '    if [[ "$stdin" == *"to_regclass"* ]]; then',
+  '      if [[ -f "$FAKE_DOCKER_STATE/upgrade" ]]; then echo t; else echo f; fi',
+  '      exit 0',
+  '    fi',
+  "    if [[ \"$stdin\" == *'from \"user\"'* ]]; then",
+  '      if [[ -f "$FAKE_DOCKER_STATE/upgrade" ]]; then echo 1; else echo 0; fi',
+  '      exit 0',
+  '    fi',
+  '    if [[ "$stdin" == *"external_login_user"* ]]; then echo 0; exit 0; fi',
+  '    if [[ "$stdin" == *"action_runner"* ]]; then echo 0; exit 0; fi',
   '    echo 1 ;;',
   '  *) exit 0 ;;',
   'esac',
@@ -226,6 +243,11 @@ test('deploy.env rejects removed keys and invalid values', () => {
   result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /belongs in components\/gitea\/gitea.env/)
+
+  writeDeployEnv(pkg, ['GITEA_RUNNER_TOKEN=old'])
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /removed; the built-in runner/)
 
   writeDeployEnv(pkg)
   writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace('PORT=19630', 'PORT=70000'))
@@ -412,6 +434,113 @@ test('gitea installer creates the login source from a fresh package without Serv
   assert.equal(result.status, 0, result.stderr)
   assert.match(readFileSync(join(pkg, 'fake.log'), 'utf8'), /INSERT INTO login_source/)
   assert.match(readFileSync(join(pkg, 'data/endpoints/gitea.env'), 'utf8'), /^GITEA_URL=http:\/\/10\.1\.2\.3:13300$/m)
+})
+
+test('gitea installer opens the first-install window and records Actions off', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  const result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /password window=1 reason=first-install/)
+  assert.match(readFileSync(join(pkg, 'components/gitea/.env'), 'utf8'), /^GITEA_PASSWORD_SIGNIN_ENABLED=true$/m)
+  assert.match(readFileSync(join(pkg, 'data/endpoints/gitea.env'), 'utf8'), /^GITEA_ACTIONS_ENABLED=0$/m)
+})
+
+test('gitea installer opens the migration window for local users and respects explicit 0', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(fake.state, 'upgrade'), '')
+  let result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /password window=1 reason=local-users/)
+
+  writeFileSync(join(pkg, 'components/gitea/gitea.env'), 'GITEA_PASSWORD_SIGNIN_ENABLED=0\n')
+  result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /password window=0 reason=explicit/)
+  assert.match(result.stderr, /GITEA_PASSWORD_SIGNIN_ENABLED=0 with local-users/)
+})
+
+test('gitea installer fails when the window query fails', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(fake.state, 'window-fail'), '')
+  const result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /cannot query the Gitea database for the password window/)
+})
+
+test('gitea installer deactivates instance tokens even when the count query fails', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(fake.state, 'count-fail'), '')
+  const result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  const log = readFileSync(join(pkg, 'fake.log'), 'utf8')
+  assert.match(log, /UPDATE action_runner_token SET is_active = false/)
+  assert.match(log, /DELETE FROM action_runner/)
+})
+
+test('gitea-runner refuses to install when the VM boundary cannot be verified', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  const fake = fakeTools(pkg)
+  for (const tool of ['bash', 'dirname', 'mkdir', 'chmod', 'cat', 'sed', 'tr', 'head', 'seq', 'sleep', 'basename', 'printenv']) {
+    const resolved = spawnSync('bash', ['-lc', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim()
+    if (resolved) symlinkSync(resolved, join(fake.bin, tool))
+  }
+  writeFileSync(
+    join(fake.bin, 'id'),
+    '#!/usr/bin/env bash\nif [ "${1:-}" = "-u" ]; then echo 0; else exec /usr/bin/id "$@"; fi\n',
+    { mode: 0o755 },
+  )
+  const env = { ...fake.env, PATH: fake.bin }
+  let result = run(pkg, join(pkg, 'components/gitea-runner/install.sh'), env)
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /systemd-detect-virt is required/)
+
+  result = run(pkg, join(pkg, 'components/gitea-runner/install.sh'), { ...env, GITEA_RUNNER_ALLOW_NON_VM: '1' })
+  assert.match(result.stderr, /the VM boundary is not verified/)
+})
+
+test('server installer generates the runner token only when Actions is on and keeps manual files', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(pkg, 'components/server/server.env'), [
+    'SERVER_DATABASE_URL=postgresql://user:TEST_ONLY_FAKE_pw@db.internal:5432/beecodeai',
+    'MEILISEARCH_URL=http://meili.internal:7700',
+    'MEILISEARCH_API_KEY=external-key',
+    'MEILISEARCH_INDEX=tasks',
+  ].join('\n') + '\n')
+  mkdirSync(join(pkg, 'data/endpoints'), { recursive: true })
+  const endpoint = join(pkg, 'data/endpoints/gitea.env')
+  writeFileSync(endpoint, 'GITEA_URL=http://gitea\nGITEA_SERVICE_TOKEN=svc\nGITEA_ACTIONS_ENABLED=1\n')
+  let result = run(pkg, join(pkg, 'components/server/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(readFileSync(join(pkg, 'fake.log'), 'utf8'), /RUNNER_TOKEN_RUN/)
+
+  writeFileSync(endpoint, 'GITEA_URL=http://gitea\nGITEA_SERVICE_TOKEN=svc\nGITEA_ACTIONS_ENABLED=0\n')
+  const generated = join(pkg, 'data/endpoints/gitea-runner-registration.env')
+  writeFileSync(generated, '# generated by beecodeai-server-install\nGITEA_RUNNER_ORG=beecodeai\n')
+  result = run(pkg, join(pkg, 'components/server/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(existsSync(generated), false)
+
+  writeFileSync(generated, 'GITEA_RUNNER_REGISTRATION_TOKEN=manual\n')
+  result = run(pkg, join(pkg, 'components/server/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(existsSync(generated), true)
+  assert.match(result.stderr, /left .* untouched/)
 })
 
 test('documentation and scripts no longer contain old commands or removed flags', () => {
