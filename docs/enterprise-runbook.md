@@ -20,7 +20,7 @@ components/                  组件目录：lib/ + postgres/ + meilisearch/ + se
   <c>/<c>.env.example        组件配置模板（端口/镜像/外部依赖）
 docker-install               Ubuntu 上自动安装 Docker Engine + Compose v2（阿里云镜像）
 server.docker                Server 镜像（gzip 归档，docker load 可加载）
-images/                      依赖镜像：PostgreSQL 17 / Meilisearch / Gitea / act_runner / job 镜像
+images/                      依赖镜像：PostgreSQL 17 / Meilisearch / Gitea，以及独立 Runner 组件的 act_runner / job 镜像
 server-artifacts/<buildId>/  客户端 daemon / APP 制品目录，Server 静态托管在 /dl
 backup/                      可选企业自动备份组件
 cleanup-server-images.sh     手工清理旧 Server 镜像
@@ -51,7 +51,7 @@ sudo ./deploy.sh
 - 组件脚本也无参：`sudo ./components/postgres/install.sh`。
 
 ### 2.2 目录
-源码仓：`deploy/enterprise/` 下有 `deploy.sh`、`deploy.env.example`、`components/{lib,postgres,meilisearch,server,gitea}`。
+源码仓：`deploy/enterprise/` 下有 `deploy.sh`、`deploy.env.example`、`components/{lib,postgres,meilisearch,server,gitea,gitea-runner}`。
 
 离线包根：`deploy.sh`、`deploy.env.example`、`docker-install`、`cleanup-server-images.sh`、`RUNBOOK.md`、`SHA256SUMS`、`components/`、`images/*.docker`、`server.docker`、`server-artifacts/<buildId>/`、`backup/`。
 
@@ -64,8 +64,8 @@ beecodeai-enterprise-<buildId>/
   components/<c>/<c>.env     # 0600，可选组件覆盖
   data/                      # 0700
     deployment               # 0600，DEPLOYMENT 标记
-    endpoints/               # 0600，meilisearch.env / gitea.env
-    gitea/ runner/ artifacts/ backup-status/
+    endpoints/               # 0600，meilisearch.env / gitea.env / gitea-runner-registration.env
+    gitea/ artifacts/ backup-status/   # runner 数据在独立 VM 的 data/gitea-runner-<代号>/
 ```
 
 ### 2.3 配置
@@ -75,7 +75,7 @@ beecodeai-enterprise-<buildId>/
 |---|---|
 | 端口/公网地址 | `deploy.env` 的 `PORT`/`PUBLIC_URL`/`BIND_IP` |
 | 多部署 | 复制整个包根，副本 `deploy.env` 改 `DEPLOYMENT`，并在 `components/gitea/gitea.env` 错开 Gitea 端口 |
-| Gitea 端口/地址/runner | `components/gitea/gitea.env` 的 `GITEA_HTTP_PORT`/`GITEA_SSH_PORT`/`GITEA_ROOT_URL`/`GITEA_RUNNER_ENABLED` |
+| Gitea 端口/地址/Actions/SSO | `components/gitea/gitea.env` 的 `GITEA_HTTP_PORT`/`GITEA_SSH_PORT`/`GITEA_ROOT_URL`/`GITEA_ACTIONS_ENABLED`/`GITEA_PASSWORD_SIGNIN_ENABLED`/`GITEA_BASIC_AUTH_ENABLED` |
 | 发布 PostgreSQL/Meilisearch 端口 | `components/postgres/postgres.env` 的 `POSTGRES_PUBLISH`、`components/meilisearch/meilisearch.env` 的 `MEILISEARCH_PUBLISH`（`[bind:]port`，空=不发布） |
 | 外部 PostgreSQL | 只装 Server：`components/server/server.env` 写 `SERVER_DATABASE_URL`，不装 postgres |
 | 外部 Meilisearch | 只装 Server：`components/server/server.env` 写 `MEILISEARCH_URL/API_KEY/INDEX`，不装 meili |
@@ -93,6 +93,7 @@ beecodeai-enterprise-<buildId>/
 
 - `DEPLOYMENT`：小写字母/数字/短横线，最长 31。
 - `PORT`/`GITEA_HTTP_PORT`/`GITEA_SSH_PORT`/`*_PUBLISH`：1–65535；Gitea 两个端口必须不同且不能等于 `PORT`。
+- `GITEA_ACTIONS_ENABLED`/`GITEA_PASSWORD_SIGNIN_ENABLED`/`GITEA_BASIC_AUTH_ENABLED`：0/1，默认 0。
 - `PUBLIC_URL`/`GITEA_ROOT_URL`/`GITEA_SERVER_PUBLIC_URL`：必须 `http(s)://<host>`。
 - 外部 Gitea DB：`GITEA_DB_HOST` 非空才外部，`PORT/NAME/USER` 必填；本机只接受空/`disable` 的 `GITEA_DB_SSL_MODE`，`PORT/NAME/USER/NETWORK` 必须为空。
 - 外部 Server DB：`SERVER_DATABASE_URL` 必须是 `postgres(ql)://`。
@@ -150,7 +151,7 @@ sudo docker compose exec -u postgres postgres psql -U beecodeai -d postgres \
 
 改完同步 `deploy.env` 的 `DB_PASSWORD`，重跑 `sudo ./deploy.sh`；Gitea 的库同理把角色换成 `gitea` 并同步 `GITEA_DB_PASSWORD`。
 
-- 断开 Gitea：删除 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App Git 页查看/清除数据库行。
+- 断开 Gitea：删除 `data/endpoints/gitea.env` 与 `data/endpoints/gitea-runner-registration.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App Git 页查看/清除数据库行。若已装 Runner，先在 VM 上 `docker compose down` 并删 `.runner`。
 - 卸载：各组件目录 `sudo docker compose down`；卷和 `data/` 默认保留。
 
 ### 2.8 镜像
@@ -160,7 +161,7 @@ sudo docker compose exec -u postgres postgres psql -U beecodeai -d postgres \
 | PostgreSQL | `postgres:17.11-bookworm` | `images/postgres17.docker` |
 | Meilisearch | `getmeili/meilisearch:v1.53.1` | `images/meilisearch.docker` |
 | Gitea | `gitea/gitea:1.27.3` | `images/gitea-1.27.3.docker` |
-| runner | `gitea/act_runner:0.6.1` | `images/act_runner-0.6.1.docker` |
+| runner（独立组件，VM） | `gitea/act_runner:0.6.1` | `images/act_runner-0.6.1.docker` |
 | job | `node:24-bookworm-slim` | `images/node-24-bookworm-slim.docker` |
 
 默认本地没有镜像就 `docker load` 包内 tar，不联网 pull；自定义 `*_IMAGE` 需自行预加载/registry。
@@ -222,7 +223,7 @@ COPY (SELECT * FROM "auditEvents" WHERE "createdAt" >= $1 AND "createdAt" < $2 O
 - 宿主状态目录：`<包根>/data/backup-status`；Server 容器只读挂载到 `/var/lib/beecodeai-backup/status:ro`。
 - 备份组件安装：`cd <包根>/backup && sudo ./install.py --deployment <部署>`；一台宿主可装多个部署，互不影响。
 - 备份卷：交付装机 U 盘的 ③ 分区（ext4，卷标 `beecodeai-backup`，带哨兵 `.beecodeai-backup-volume`）；组件按 `/dev/disk/by-label/beecodeai-backup` 识别，插盘即可用。插盘后 `sudo ./install.py --init-repos --deployment <部署>` 会自动挂载、校验哨兵、初始化 restic 仓并卸载。
-- 备份范围（一个 restic 仓）：Server DB、附件、`deploy.env`、`components/*/*.env`、`data/endpoints/*`、`data/deployment` 与 Gitea（`data/endpoints/gitea.env` 存在时：git 仓库、Gitea DB dump、`app.ini`/jwt/ssh/admin-password）。每日 02:00 备份时 Gitea 有短暂停机窗口（停 → dump + 复制 → 起并做健康校验）。没有 endpoint 时 MANIFEST 记 `present=false`，不报错。
+- 备份范围（一个 restic 仓）：Server DB、附件、`deploy.env`、`components/*/*.env`、`data/deployment` 与 Gitea（`data/endpoints/gitea.env` 存在时：git 仓库、Gitea DB dump、`app.ini`/jwt/ssh/admin-password）。`data/endpoints/*` 不备份（含服务令牌/注册令牌）；恢复后重跑 `deploy.sh` 重建。每日 02:00 备份时 Gitea 有短暂停机窗口（停 → dump + 复制 → 起并做健康校验）。没有 endpoint 时 MANIFEST 记 `present=false`，不报错。
 - 状态契约（JSONL 事件、字段、错误码、进行中判定、多部署共享 USB 盘的串行规则）见 `backup/README.md §状态目录契约`。
 - 排障：查看 `<包根>/data/backup-status/` 下最近一次运行文件；备份组件状态与日志见 `backup/README.md`。
 
@@ -237,13 +238,13 @@ beecodeai-enterprise-<buildId>/
 ├── components/<c>/.env     # 0600，生成给 compose；不要手改
 ├── data/                   # 0700
 │   ├── deployment          # 0600，DEPLOYMENT 标记
-│   ├── endpoints/          # 0600，meilisearch.env / gitea.env
-│   ├── gitea/ runner/ artifacts/ backup-status/
+│   ├── endpoints/          # 0600，meilisearch.env / gitea.env / gitea-runner-registration.env
+│   ├── gitea/ artifacts/ backup-status/   # runner 数据在独立 VM
 │   └── server-runtime.env  # 0600，Server 运行期 DB URL；可重建，不进备份
 └── server-artifacts/<buildId>/
 ```
 
-- Docker 资源名：compose project `beecodeai-<代号>-<组件>`；共享网络 `beecodeai-<代号>`；附件卷 `beecodeai-<代号>-server-attachments`；PostgreSQL 卷 `beecodeai-<代号>_postgres-data`；Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`；容器 `beecodeai-postgres-<代号>` / `beecodeai-meilisearch-<代号>` / `beecodeai-server-<代号>` / `beecodeai-gitea-<代号>` / `beecodeai-runner-<代号>`。
+- Docker 资源名：compose project `beecodeai-<代号>-<组件>`；共享网络 `beecodeai-<代号>`；附件卷 `beecodeai-<代号>-server-attachments`；PostgreSQL 卷 `beecodeai-<代号>_postgres-data`；Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`；容器 `beecodeai-postgres-<代号>` / `beecodeai-meilisearch-<代号>` / `beecodeai-server-<代号>` / `beecodeai-gitea-<代号>`；Runner 在独立 VM，容器与网络为 `beecodeai-gitea-runner-<代号>`。
 - **跨机导入 / 恢复数据库时，附件卷必须一起迁移**：附件字节在附件卷里、不在数据库里，只恢复 DB 会出现「任务里能看到附件、打开却提示不存在」。迁移后核对「`attachments` 行数 ↔ 附件卷文件数」与「`sizeBytes` 合计 ↔ 附件卷总字节」一致。
 - 一个包根只放一个部署；多部署复制整个包根，在副本 `deploy.env` 改 `DEPLOYMENT`，并在 `components/gitea/gitea.env` 错开端口；目录名不参与身份判断。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`、`components/*/*.env`、`data/endpoints/*.env` 含数据库 / Meilisearch / Gitea 密钥，权限 0600，不得外传。
@@ -521,7 +522,7 @@ Windows 客户端：
 - 本机 PostgreSQL：`components/postgres/install.sh` 会建/验 `beecodeai`、`gitea` 两个库，并生成 `GITEA_DB_PASSWORD`。
 - 外部 PostgreSQL：`components/gitea/gitea.env` 写 `GITEA_DB_HOST`/`PORT`/`NAME`/`USER`/`SSL_MODE`/`NETWORK`；`deploy.env` 必须先预写 `GITEA_DB_PASSWORD`。库/角色由客户 DBA 预创建，安装器只验证连接，不建库。
 - HTTP / SSH 端口在 `components/gitea/gitea.env` 配置（默认 13300 / 13322，不能相同，也不能等于 Server 的 `PORT`）。
-- Runner 执行 CI job 需要挂载 docker.sock；生产使用前评估权限影响。`GITEA_RUNNER_ENABLED=0/1` 控制是否安装 runner。
+- Gitea 只做 Git；Actions 默认关。CI Runner 是独立组件，装在专用 VM（见 6.8），不在本机挂 docker.sock。
 
 ### 6.2 一键全量（单条命令）
 
@@ -532,6 +533,8 @@ Windows 客户端：
 Git 配置由部署自动写入，App Git 页只查看/覆盖；这与 OIDC 登录源是两件事，不影响 Gitea 登录按钮。
 
 Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时在 `components/gitea/gitea.env` 写 `GITEA_ROOT_URL=https://git.example.com`（证书链要能被 Gitea 容器信任）。
+
+SSO 默认：`DISABLE_REGISTRATION=true`、`ACCOUNT_LINKING=login`、`USERNAME=preferred_username`、`GITEA_PASSWORD_SIGNIN_ENABLED=0`、`GITEA_BASIC_AUTH_ENABLED=0`。首次安装安装器自动开一次性密码窗口（日志 `password window=1 reason=first-install`），按 6.4 绑定 admin 后显式设 0；升级时若有本地用户或未绑 SSO 的 admin，会自动开窗口（`reason=local-users` / `admin-not-linked`），不会锁死。
 
 ### 6.3 单独安装 / 跨机
 
@@ -546,9 +549,10 @@ Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时在 `co
 
 ### 6.4 使用
 
-1. 浏览器打开 `GITEA_ROOT_URL`，用 `admin` 和 `<包根>/data/gitea/admin-password`（0600）登录。
-2. 建仓库；HTTPS 推送用 Web 生成的 access token，SSH 推送先上传公钥。
-3. CI：仓库放 `.gitea/workflows/ci.yml`，push 触发；Runner 已注册为 online。
+1. **首次安装**：先在 App 完成 Server 管理员初始化；浏览器打开 `GITEA_ROOT_URL`，用 `admin` 和 `<包根>/data/gitea/admin-password`（0600）登录；登录状态下打开 `/user/oauth2/beecodeai` 绑定 SSO。之后在 `components/gitea/gitea.env` 设 `GITEA_PASSWORD_SIGNIN_ENABLED=0` 并重跑 `sudo ./deploy.sh`，密码登录关闭。
+2. 日常用 SSO 登录；新用户按 `preferred_username` 自动建号，本地注册关闭。旧用户升级时按安装器日志的窗口提示绑定一次。
+3. 建仓库；HTTPS 推送用 Web 生成的 access token，SSH 推送先上传公钥。
+4. CI：`GITEA_ACTIONS_ENABLED=1` 后重跑 `components/gitea/install.sh`；Server install 生成 `data/endpoints/gitea-runner-registration.env`；按 6.8 在 VM 安装 Runner；仓库放 `.gitea/workflows/ci.yml`，push 触发。
 
 ### 6.5 运行期网络前提
 
@@ -561,10 +565,10 @@ Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时在 `co
 
 ### 6.6 运维边界
 
-- 备份组件按 `data/endpoints/gitea.env` 判断是否备份 Gitea；Gitea 使用外部 PostgreSQL 时其数据库由客户 DBA 备份。PostgreSQL 的备份/HA 归 PG 组件。
-- 断开 Gitea：删除 `data/endpoints/gitea.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App「Git 配置」页清数据库行。
+- 备份组件按 `data/endpoints/gitea.env` 判断是否备份 Gitea；Gitea 使用外部 PostgreSQL 时其数据库由客户 DBA 备份。PostgreSQL 的备份/HA 归 PG 组件。`data/endpoints/*` 不进备份，恢复后重跑 `deploy.sh` 重建。
+- 断开 Gitea：删除 `data/endpoints/gitea.env` 与 `data/endpoints/gitea-runner-registration.env`，重跑 `sudo ./deploy.sh`；Server install 清 Gitea 集成键，再到 App「Git 配置」页清数据库行。已装 Runner 时先在 VM 上 `docker compose down` 并删 `.runner`。
 - 卸载：`cd components/gitea && sudo docker compose down`；`<包根>/data/gitea` 与卷默认保留，按需手工清理。
-- Runner 挂载 docker.sock（CI job 可起容器）；生产按需改用 rootless / dind / 宿主机执行等模式。
+- Runner 只挂 VM 自己的 docker.sock；job 的 root 是 VM root。不要把 Server 放在同一 VM，也不要把 docker.sock 挂到 Server 主机。
 
 艺爪编程支持 GitHub / GitLab / Gitee / Gitea 的 PR/MR 查看与合并；使用内网 Gitea 时同样可用。
 ### 6.7 客户端安装 / 配置 tea CLI（可选）
@@ -582,3 +586,41 @@ Gitea 官方 CLI 为 tea；在 daemon 主机（Agent 运行处）安装并登录
 
 - 登录时 --git-credentials 会注册 git credential helper，git HTTPS clone / push 免密。
 - token 经环境变量 GITEA_SERVER_TOKEN 传入，避免进 argv；卸载用 tea logins delete gitea 再删二进制。
+### 6.8 Gitea Runner（独立组件，VM）
+
+Runner 不在 Server 主机上。它在专用 VM 里跑 act_runner，job 容器是它的兄弟容器，用 VM 自己的 docker.sock；VM 只放行到 Gitea，不放 Server / PostgreSQL / Meilisearch 凭据。job 的 root 是 VM root，所以 VM 必须是可丢弃的。
+
+前提：
+
+- 专用 VM（systemd-detect-virt --vm 通过；非 VM 拒绝安装，测试可设 GITEA_RUNNER_ALLOW_NON_VM=1），Docker Engine + Compose v2。
+- VM 能访问 GITEA_INSTANCE_URL；不能访问 Server / PostgreSQL / Meilisearch。
+- Gitea 侧 GITEA_ACTIONS_ENABLED=1，Server install 已生成 data/endpoints/gitea-runner-registration.env。
+
+开启与安装：
+
+1. components/gitea/gitea.env 设 GITEA_ACTIONS_ENABLED=1，重跑 sudo ./components/gitea/install.sh（或 sudo ./deploy.sh）。
+2. 重跑 sudo ./components/server/install.sh：启动 Server 前用一次性容器确保 org、生成 org 级注册令牌，写 0600 的 data/endpoints/gitea-runner-registration.env（首行是生成标记）。
+3. 把该文件放到 VM 包根的 data/endpoints/；把 components/gitea-runner/ 与 images/act_runner-0.6.1.docker、images/node-24-bookworm-slim.docker 带到 VM。
+4. VM 上 sudo ./components/gitea-runner/install.sh。读取顺序：gitea-runner.env > 端点文件 > 默认值；照抄 example 只填 token 时 URL / 部署名来自端点文件。
+5. 验证：docker ps 有 beecodeai-gitea-runner-<代号>；Gitea 组织 Settings → Actions → Runners 显示 online；跑一个不含 uses: 的 workflow。
+
+关闭：
+
+- components/gitea/gitea.env 设 GITEA_ACTIONS_ENABLED=0，重跑 gitea / server install。Server install 只删除首行带生成标记的注册文件；手工文件保留并警告。
+- VM 上 docker compose --env-file data/gitea-runner-<代号>/.env -f components/gitea-runner/compose.yaml down；删 data/gitea-runner-<代号>；组织设置删离线 Runner 记录。
+
+升级 / 换令牌：
+
+- 升级：替换组件目录和两个镜像，重跑 install；已有 .runner 复用。
+- 换令牌：先 down，删 data/gitea-runner-<代号>/.runner，再重跑 install。
+
+离线：
+
+- 默认 job 镜像 node:24-bookworm-slim。actions/checkout 走 Gitea REST 归档，不需要 git；submodules / LFS / 稀疏 checkout 需要 git，自带含 git 的 job 镜像并设 GITEA_RUNNER_JOB_IMAGE。
+- action 代码默认从 github.com clone；VM 不通外网时，不含 uses: 的 workflow 可跑，含 uses: 明确失败。离线 action 源不在默认范围。
+
+安全：
+
+- Runner VM 不存 Server 凭据；注册令牌只用于注册 runner，不能读数据。
+- 不要把 Runner 装回 Server 主机；非 VM 的 override 只用于测试。
+

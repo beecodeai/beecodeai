@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Gitea component: Gitea + act_runner, explicit PostgreSQL endpoint only.
+# Gitea component: Git only, explicit PostgreSQL endpoint only.
 #
 # The database and role are pre-created by the PostgreSQL component or the
 # customer DBA. This installer only checks connectivity, creates the admin,
 # OIDC source and service token, then writes endpoints/gitea.env for the Server.
+# Actions (CI) is off by default; the runner is a separate component on a VM.
 # It never execs another component's container.
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -30,7 +31,7 @@ ROOT_URL="$GITEA_ROOT_URL_VALUE"
 [[ -n "$ROOT_URL" ]] || ROOT_URL="http://$PUBLIC_HOST:$HTTP_PORT"
 ROOT_URL=$(printf '%s' "$ROOT_URL" | sed 's:/$::')
 validate_http_url GITEA_ROOT_URL "$ROOT_URL"
-RUNNER_ENABLED="$GITEA_RUNNER_ENABLED_VALUE"
+ACTIONS_ENABLED="$GITEA_ACTIONS_ENABLED_VALUE"
 DB_HOST="$GITEA_DB_HOST_VALUE"
 DB_PORT="$GITEA_DB_PORT_VALUE"
 DB_NAME="$GITEA_DB_NAME_VALUE"
@@ -45,11 +46,6 @@ ensure_gitea_image() {
   else
     ensure_images_present "$IMAGE"
   fi
-}
-
-ensure_runner_images() {
-  ensure_image "$RUNNER_IMAGE" "$PACKAGE_DIR/images/act_runner-0.6.1.docker" "act_runner"
-  ensure_image "$JOB_IMAGE" "$PACKAGE_DIR/images/node-24-bookworm-slim.docker" "job image"
 }
 
 ensure_client_image() {
@@ -86,7 +82,7 @@ gitea_user_exists() {
 }
 
 ensure_admin() {
-  local netrc="$GITEA_DATA_DIR/admin.netrc" output
+  local output
   log "  [gitea] ensuring admin user $ADMIN_USER"
   if gitea_user_exists; then
     if [[ -s "$GITEA_DATA_DIR/admin-password" ]]; then
@@ -109,9 +105,6 @@ ensure_admin() {
   fi
   chmod 600 "$GITEA_DATA_DIR/admin-password"
   env_set "$MANIFEST" "GITEA_ADMIN_PASSWORD=$GITEA_ADMIN_PASSWORD"
-  printf 'machine %s login %s password %s\n' \
-    "$(host_from_url "$ROOT_URL")" "$ADMIN_USER" "$GITEA_ADMIN_PASSWORD" >"$netrc"
-  chmod 600 "$netrc"
 }
 
 OIDC_SOURCE_EXISTS_SQL="select 1 from login_source where name='beecodeai'"
@@ -198,66 +191,93 @@ token_ok() {
 }
 
 create_service_token() {
-  local existing token name response
+  local existing token name
   existing=$(env_get "$MANIFEST" GITEA_SERVICE_TOKEN)
   if token_ok "$existing"; then
     GITEA_SERVICE_TOKEN="$existing"
-    rm -f "$GITEA_DATA_DIR/admin.netrc"
     log "  [gitea] reusing existing service token"
     return
   fi
-  log "  [gitea] creating service token"
+  log "  [gitea] creating service token via gitea admin"
   name="server-$(random_hex 4)"
-  response="$GITEA_DATA_DIR/token-response.json"
-  cat >"$GITEA_DATA_DIR/token-request.json" <<EOF
-{"name":"$name","scopes":["all"]}
-EOF
-  curl -fsS --netrc-file "$GITEA_DATA_DIR/admin.netrc" -X POST \
-    "$ROOT_URL/api/v1/users/$ADMIN_USER/tokens" -H "Content-Type: application/json" \
-    -d @"$GITEA_DATA_DIR/token-request.json" >"$response" ||
+  token=$(docker exec -u git "$GITEA_CONTAINER" gitea admin user generate-access-token \
+    --username "$ADMIN_USER" --token-name "$name" --scopes all --raw) ||
     fail "Gitea service token creation failed"
-  token=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$response" sha1)
   [[ -n "$token" ]] || fail "could not parse Gitea service token"
   GITEA_SERVICE_TOKEN="$token"
   env_set "$MANIFEST" "GITEA_SERVICE_TOKEN=$token"
-  rm -f "$response" "$GITEA_DATA_DIR/token-request.json" "$GITEA_DATA_DIR/admin.netrc"
 }
 
-fetch_runner_token() {
-  local response="$GITEA_DATA_DIR/runner-response.json" token cfg
-  cfg=$(curl_auth_config "$GITEA_SERVICE_TOKEN")
-  if ! curl -fsS -K "$cfg" -X POST \
-    "$ROOT_URL/api/v1/admin/actions/runners/registration-token" >"$response"; then
-    rm -f "$cfg"
-    fail "Gitea runner token failed"
+# Pick the password-signin window for this install. A fresh database has no
+# "user" table until Gitea's first migration, so querying it would abort the
+# install; to_regclass tells us whether the table exists yet.
+detect_password_window() {
+  local password="$1" table_exists total local_users admins unlinked_admin configured reason
+  table_exists=$(gitea_db_run "$password" "SELECT to_regclass('public.user') IS NOT NULL;" 2>/dev/null | tr -d '[:space:]') || table_exists=""
+  if [[ "$table_exists" != "t" ]]; then
+    reason="first-install"
+    total=0
+    local_users=0
+  else
+    total=$(gitea_db_run "$password" 'SELECT count(*) FROM "user";' 2>/dev/null | tr -d '[:space:]') || total=0
+    local_users=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = false AND login_type = 0 AND type = 0 AND is_active = true;' 2>/dev/null | tr -d '[:space:]') || local_users=0
+    case "$total" in ''|*[!0-9]*) total=0 ;; esac
+    case "$local_users" in ''|*[!0-9]*) local_users=0 ;; esac
+    if [[ "$total" -eq 0 ]]; then
+      reason="first-install"
+    elif [[ "$local_users" -gt 0 ]]; then
+      reason="local-users"
+    else
+      admins=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = true AND is_active = true;' 2>/dev/null | tr -d '[:space:]') || admins=0
+      case "$admins" in ''|*[!0-9]*) admins=0 ;; esac
+      if [[ "$admins" -eq 0 ]]; then
+        reason="admin-missing"
+      else
+        unlinked_admin=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" u WHERE u.is_admin = true AND u.is_active = true AND NOT EXISTS (SELECT 1 FROM external_login_user e WHERE e.user_id = u.id);' 2>/dev/null | tr -d '[:space:]') || unlinked_admin=0
+        case "$unlinked_admin" in ''|*[!0-9]*) unlinked_admin=0 ;; esac
+        if [[ "$unlinked_admin" -gt 0 ]]; then
+          reason="admin-not-linked"
+        else
+          reason="none"
+        fi
+      fi
+    fi
   fi
-  rm -f "$cfg"
-  token=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$response" token)
-  [[ -n "$token" ]] || fail "could not parse Gitea runner token"
-  env_set "$MANIFEST" "GITEA_RUNNER_TOKEN=$token"
-  rm -f "$response"
+  configured=$(env_get "$COMPONENT_ENV" GITEA_PASSWORD_SIGNIN_ENABLED)
+  if [[ -n "$configured" ]]; then
+    GITEA_PASSWORD_SIGNIN_ENABLED_VALUE="$configured"
+    log "  [sso] password window=$configured reason=explicit"
+    if [[ "$configured" == "0" && "$reason" != "none" ]]; then
+      warn "GITEA_PASSWORD_SIGNIN_ENABLED=0 with $reason: admin/local users have no Web password login"
+    fi
+  elif [[ "$reason" != "none" ]]; then
+    GITEA_PASSWORD_SIGNIN_ENABLED_VALUE=1
+    log "  [sso] password window=1 reason=$reason"
+  else
+    GITEA_PASSWORD_SIGNIN_ENABLED_VALUE=0
+    log "  [sso] password window=0 reason=none"
+  fi
 }
 
-write_runner_config() {
-  mkdir -p "$RUNNER_DATA_DIR"
-  cat >"$RUNNER_DATA_DIR/config.yaml" <<EOF
-log:
-  level: info
-runner:
-  file: /data/.runner
-  capacity: 1
-  timeout: 1h
-  labels:
-    - "ubuntu-latest:docker://$JOB_IMAGE"
-container:
-  network: $NETWORK
-cache:
-  enabled: true
-  dir: /data/cache
-host:
-  workdir_parent: /data/work
-EOF
-  chmod 600 "$RUNNER_DATA_DIR/config.yaml"
+# The built-in runner is gone, but old deployments may still carry its record
+# and an instance-level registration token that can register a repo-wide
+# runner. Deactivate those tokens even when the record was deleted by hand.
+cleanup_legacy_runner() {
+  local password="$1" count
+  count=$(gitea_db_run "$password" 'SELECT count(*) FROM action_runner_token WHERE owner_id = 0 AND is_active = true;' 2>/dev/null | tr -d '[:space:]') || count=0
+  case "$count" in ''|*[!0-9]*) count=0 ;; esac
+  if [[ "$count" -gt 0 ]]; then
+    gitea_db_run "$password" 'UPDATE action_runner_token SET is_active = false WHERE owner_id = 0;' >/dev/null ||
+      fail "failed to deactivate instance-level runner tokens"
+    log "  [runner] deactivated $count instance-level registration token(s); instance-level runners are not supported"
+  fi
+  count=$(gitea_db_run "$password" "SELECT count(*) FROM action_runner WHERE name = 'beecodeai-$DEPLOYMENT-runner';" 2>/dev/null | tr -d '[:space:]') || count=0
+  case "$count" in ''|*[!0-9]*) count=0 ;; esac
+  if [[ "$count" -gt 0 ]]; then
+    gitea_db_run "$password" "DELETE FROM action_runner WHERE name = 'beecodeai-$DEPLOYMENT-runner';" >/dev/null ||
+      fail "failed to delete the legacy built-in runner record"
+    log "  [runner] removed legacy built-in runner record (beecodeai-$DEPLOYMENT-runner)"
+  fi
 }
 
 write_endpoint() {
@@ -268,6 +288,7 @@ write_endpoint() {
 GITEA_URL=$ROOT_URL
 GITEA_SSH=ssh://git@$PUBLIC_HOST:$SSH_PORT
 GITEA_SERVICE_TOKEN=$GITEA_SERVICE_TOKEN
+GITEA_ACTIONS_ENABLED=$ACTIONS_ENABLED
 GITEA_SSO_SOURCE_NAME=beecodeai
 GITEA_OIDC_CLIENT_ID=beecodeai
 GITEA_OIDC_CLIENT_SECRET=$GITEA_OIDC_SECRET
@@ -290,7 +311,6 @@ do_install() {
   docker network inspect "$DB_NETWORK" >/dev/null 2>&1 ||
     fail "database network does not exist: $DB_NETWORK"
   ensure_gitea_image
-  [[ "$RUNNER_ENABLED" == "1" ]] && ensure_runner_images
 
   local db_password
   db_password=$(env_get "$MANIFEST" GITEA_DB_PASSWORD)
@@ -304,6 +324,10 @@ do_install() {
   GITEA_DB_PASSWORD_VALUE="$db_password"
   export GITEA_DB_PASSWORD_VALUE
   check_database "$db_password"
+  mkdir -p "$GITEA_DATA_DIR"
+  chown 1000:1000 "$GITEA_DATA_DIR" 2>/dev/null || true
+  detect_password_window "$db_password"
+  export GITEA_PASSWORD_SIGNIN_ENABLED_VALUE
 
   GITEA_ADMIN_PASSWORD=$(env_get "$MANIFEST" GITEA_ADMIN_PASSWORD)
   if [[ -z "$GITEA_ADMIN_PASSWORD" && -s "$GITEA_DATA_DIR/admin-password" ]]; then
@@ -312,9 +336,6 @@ do_install() {
   GITEA_OIDC_SECRET=$(env_get "$MANIFEST" GITEA_OIDC_SECRET)
   [[ -n "$GITEA_OIDC_SECRET" ]] || fail "GITEA_OIDC_SECRET is missing; ensure_deploy_env must run first"
   GITEA_SERVICE_TOKEN=$(env_get "$MANIFEST" GITEA_SERVICE_TOKEN)
-
-  mkdir -p "$GITEA_DATA_DIR" "$RUNNER_DATA_DIR"
-  chown 1000:1000 "$GITEA_DATA_DIR" "$RUNNER_DATA_DIR" 2>/dev/null || true
 
   env_set "$MANIFEST" \
     "GITEA_SSO_SOURCE_NAME=beecodeai" \
@@ -330,27 +351,15 @@ do_install() {
   compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$runtime" up -d --remove-orphans gitea ||
     fail "docker compose up gitea failed"
   wait_gitea
+  cleanup_legacy_runner "$db_password"
   ensure_admin
   ensure_oidc_source "$db_password" "$GITEA_OIDC_SECRET"
   create_service_token
   write_endpoint
   render_component_env
 
-  if [[ "$RUNNER_ENABLED" == "1" ]]; then
-    fetch_runner_token
-    write_runner_config
-    render_component_env
-    docker rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
-    log "  [runner] starting $RUNNER_IMAGE (job image $JOB_IMAGE)"
-    compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$runtime" --profile runner up -d ||
-      fail "docker compose up runner failed"
-    sleep 3
-    [[ "$(container_state "$RUNNER_CONTAINER")" == "running" ]] ||
-      fail "Runner container did not start: $RUNNER_CONTAINER"
-  else
-    docker rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
-    log "  [runner] disabled (GITEA_RUNNER_ENABLED=0)"
-  fi
+  # The old built-in runner container is an orphan of this compose project;
+  # the up -d --remove-orphans above removed it.
   rm -f "$runtime"
   log "Gitea is ready: $ROOT_URL"
   log "Server endpoint: $ENDPOINT_DIR/gitea.env"
