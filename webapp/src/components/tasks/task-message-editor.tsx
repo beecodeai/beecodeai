@@ -622,7 +622,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                       return <Icon size={22} className="text-[#999]" />
                     })()}
                     <span className="text-[10px] text-[#666] leading-tight px-1 text-center truncate w-full">
-                      {truncateName(att.name)}
+                      {truncateName(
+                        att.name,
+                        att.status === 'staged-temporary-credential' ? 10 : 6,
+                      )}
                     </span>
                     {att.size !== undefined && (
                       <span className="text-[9px] text-[#888]">{formatUploadBytes(att.size)}</span>

@@ -272,6 +272,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
         }),
       ]),
     )
+    expect(screen.getByText('临时凭证.txt')).toBeInTheDocument()
   })
 
   it('disables paste confirm when content is empty or whitespace', async () => {
