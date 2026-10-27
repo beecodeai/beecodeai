@@ -339,7 +339,7 @@ Agent @ 用户的卡，在 reviewer `accept` 前不通知用户；通过后才�
 #### 文件上传和引用
 
 - `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `attachmentRef` 和 `markdownRef`（可直接粘贴的 Markdown 引用；图片已用 `![...]`）
-- 评论带附件时用 `comment create --attach <path>`：上传、引用、发布一条命令完成；写文档、写评论正文和这条命令放在同一次 program 里
+- 评论带附件时用 `comment create --attach <path>[=<链接文字>]`：上传、引用、发布一条命令完成；`<链接文字>` 用读者看得懂的名称（如 `./tmp/proposal.md=完整提案`），不写时用文件名；写文档、写评论正文和这条命令放在同一次 program 里
 - `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `workfileRef` 和 `markdownRef`（图片已用 `![...]`）
 - Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
 - 在评论中引用附件或 Workfile：直接原样使用返回的 `markdownRef`；需要更贴切的链接文字时，只改方括号里的名称，不要改目标地址。

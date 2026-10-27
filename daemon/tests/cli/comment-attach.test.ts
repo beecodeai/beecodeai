@@ -246,7 +246,7 @@ describe('comment create --attach', () => {
     expect(uploads).toHaveLength(0)
     const held = JSON.parse(result.stdout) as Record<string, unknown>
     expect(held.status).toBe('held')
-    expect(held.attachmentPaths).toEqual([path])
+    expect(held.attachmentArgs).toEqual([path])
     expect(String(held.hint)).toContain('重发时带上同样的 --attach')
     expect(readFileSync(resolve(tempDir, 'tmp', 'held-reply-1019.md'), 'utf8')).toBe('正文')
   })
@@ -271,6 +271,195 @@ describe('comment create --attach', () => {
     const body = bodyOf(requests)
     expect(body.workflowAction).toBe('proposal')
     expect(body.content).toBe('提案 @boss\n\n[report.md](mention://attachment/101.md)')
+  })
+
+  it('uses the label after = as link text and keeps the upload filename', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'report.md')
+    writeFileSync(path, 'doc')
+    const { uploads, requests } = await runCommentAttach([
+      'comment',
+      'create',
+      '--task-id',
+      '1019',
+      '--content',
+      'TL;DR',
+      '--attach',
+      `${path}=验收文档`,
+    ])
+
+    const firstUpload = uploads[0]
+    if (!firstUpload) throw new Error('upload request missing')
+    expect((firstUpload.get('file') as File).name).toBe('report.md')
+    expect(bodyOf(requests).content).toBe('TL;DR\n\n[验收文档](mention://attachment/101.md)')
+  })
+
+  it('uses the label for image alt text', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'shot.png')
+    writeFileSync(path, 'png')
+    const { requests } = await runCommentAttach(
+      ['comment', 'create', '--task-id', '1019', '--content', '截图', '--attach', `${path}=登录页`],
+      {
+        upload: () => ({
+          attachmentRef: 'mention://attachment/102.png',
+          filename: 'shot.png',
+          mediaType: 'image/png',
+        }),
+      },
+    )
+
+    expect(bodyOf(requests).content).toBe('截图\n\n![登录页](mention://attachment/102.png)')
+  })
+
+  it('only splits at the first = so the label may contain =', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'report.md')
+    writeFileSync(path, 'doc')
+    const { requests } = await runCommentAttach([
+      'comment',
+      'create',
+      '--task-id',
+      '1019',
+      '--attach',
+      `${path}=v=2`,
+    ])
+
+    expect(bodyOf(requests).content).toBe('[v=2](mention://attachment/101.md)')
+  })
+
+  it('escapes brackets in the label', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'report.md')
+    writeFileSync(path, 'doc')
+    const { requests } = await runCommentAttach([
+      'comment',
+      'create',
+      '--task-id',
+      '1019',
+      '--attach',
+      `${path}=验收[1]`,
+    ])
+
+    expect(bodyOf(requests).content).toBe('[验收\\[1\\]](mention://attachment/101.md)')
+  })
+
+  it('falls back to the filename for an empty label', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'report.md')
+    writeFileSync(path, 'doc')
+    const { requests } = await runCommentAttach([
+      'comment',
+      'create',
+      '--task-id',
+      '1019',
+      '--attach',
+      `${path}=`,
+    ])
+
+    expect(bodyOf(requests).content).toBe('[report.md](mention://attachment/101.md)')
+  })
+
+  it('rejects an empty path before uploading or creating the comment', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const { result, uploads, requests } = await runCommentAttach([
+      'comment',
+      'create',
+      '--task-id',
+      '1019',
+      '--content',
+      'x',
+      '--attach',
+      '=完整提案',
+    ])
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('--attach 缺少文件路径')
+    expect(uploads).toHaveLength(0)
+    expect(requests.some((request) => request.url.includes('comment/create'))).toBe(false)
+  })
+
+  it('rejects an empty path before the reply barrier reads unread events', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const { result, uploads, requests } = await runCommentAttach(
+      ['comment', 'create', '--task-id', '1019', '--content', 'x', '--attach', '=完整提案'],
+      { unread: { count: 1, text: '你有一条更新', throughEventId: 123 } },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('--attach 缺少文件路径')
+    expect(uploads).toHaveLength(0)
+    expect(requests.some((request) => request.url.includes('readUnread'))).toBe(false)
+    expect(requests.some((request) => request.url.includes('comment/create'))).toBe(false)
+  })
+
+  it('keeps the raw --attach values in held output', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'report.md')
+    writeFileSync(path, 'doc')
+    const { result, uploads } = await runCommentAttach(
+      [
+        '--json',
+        'comment',
+        'create',
+        '--task-id',
+        '1019',
+        '--content',
+        '正文',
+        '--attach',
+        `${path}=完整提案`,
+      ],
+      { unread: { count: 1, text: '你有一条更新', throughEventId: 123 } },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(uploads).toHaveLength(0)
+    const held = JSON.parse(result.stdout) as Record<string, unknown>
+    expect(held.status).toBe('held')
+    expect(held.attachmentArgs).toEqual([`${path}=完整提案`])
+    expect(String(held.hint)).toContain('=完整提案')
+  })
+
+  it('keeps each label with its own attachment', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const first = join(tempDir, 'proposal.md')
+    const second = join(tempDir, 'shot.png')
+    writeFileSync(first, 'a')
+    writeFileSync(second, 'b')
+    const { requests } = await runCommentAttach(
+      [
+        'comment',
+        'create',
+        '--task-id',
+        '1019',
+        '--content',
+        'TL;DR',
+        '--attach',
+        `${first}=完整提案`,
+        '--attach',
+        `${second}=登录页`,
+      ],
+      {
+        upload: (form) => {
+          const name = (form.get('file') as File).name
+          return name === 'shot.png'
+            ? {
+                attachmentRef: 'mention://attachment/104.png',
+                filename: name,
+                mediaType: 'image/png',
+              }
+            : {
+                attachmentRef: 'mention://attachment/103.md',
+                filename: name,
+                mediaType: 'text/markdown',
+              }
+        },
+      },
+    )
+
+    expect(bodyOf(requests).content).toBe(
+      'TL;DR\n\n[完整提案](mention://attachment/103.md)\n![登录页](mention://attachment/104.png)',
+    )
   })
 
   it('uploads to the target task and skips the current-task reply barrier', async () => {
