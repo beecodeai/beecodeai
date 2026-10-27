@@ -9,7 +9,15 @@
  */
 
 import { X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { PageFooter } from '@/components/page-footer'
 import { PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
@@ -24,13 +32,27 @@ import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { TeamButtonGroup } from '@/components/tasks/team-button-group.js'
 import { TitleField } from '@/components/tasks/title-field.js'
 import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
-import { Button } from '@/components/ui'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts.js'
 import { isRepoSelectable, sortReposByPinned } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
+import { useUnsavedChanges } from '@/navigation/unsaved-guard.js'
 import type { AgentConfig } from '@/services/agent-store'
+import {
+  type CreateTaskDraftSnapshot,
+  type CreateTaskDraftStore,
+  clearCreateTaskDraft,
+} from '@/services/create-task-draft-store.js'
 import type { RepoConfig } from '@/services/repo-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 import type { TeamConfig } from '@/services/team-store.js'
@@ -58,6 +80,18 @@ interface TaskFormProps {
   }) => Promise<void>
   /** 提交中 */
   submitting?: boolean
+  /** 草稿快照（创建页在 store 同步恢复后传入；不传视为空草稿） */
+  initialDraft?: CreateTaskDraftSnapshot
+  /** 草稿 store；不传（单测/独立使用）时不持久化 */
+  draftStore?: CreateTaskDraftStore
+  /** 确认离开后怎么走（通常是 navigate(-1)）；不传时由调用方处理 */
+  onLeave?: () => void
+  /** 供页面返回按钮调用：有内容时弹「保留此次编辑？」 */
+  ref?: Ref<TaskFormHandle>
+}
+
+export interface TaskFormHandle {
+  requestLeave: () => void
 }
 
 export function TaskForm({
@@ -67,14 +101,54 @@ export function TaskForm({
   agents,
   onSubmit,
   submitting = false,
+  initialDraft,
+  draftStore,
+  onLeave,
+  ref,
 }: TaskFormProps) {
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   const counts = useTeamOpenTaskCounts()
   const sortedTeams = useMemo(() => sortTeamsByOpenTaskCount(teams, counts), [teams, counts])
-  const [teamId, setTeamId] = useState<number | null>(defaultTeamId ?? sortedTeams[0]?.id ?? null)
-  const [repoId, setRepoId] = useState<number | null>(null)
+  const [title, setTitle] = useState(initialDraft?.title ?? '')
+  const [description, setDescription] = useState(initialDraft?.description ?? '')
+  const [attachments, setAttachments] = useState<TaskDraftAttachment[]>(() =>
+    (initialDraft?.attachments ?? []).map((att) => ({ ...att, previewData: '' })),
+  )
+  // 首屏生效的团队/库：恢复值可用就用，否则用默认；只在挂载时算一次
+  const [initialSelection] = useState(() => {
+    const savedTeamId = initialDraft?.teamId ?? null
+    const restoredTeamVisible = savedTeamId != null && teams.some((team) => team.id === savedTeamId)
+    const effectiveTeamId = restoredTeamVisible
+      ? savedTeamId
+      : (defaultTeamId ?? sortedTeams[0]?.id ?? null)
+    const savedRepoId = initialDraft?.repoId ?? null
+    const effectiveRepoId =
+      savedRepoId != null &&
+      repos.some(
+        (repo) =>
+          repo.id === savedRepoId && repo.teamId === effectiveTeamId && isRepoSelectable(repo),
+      )
+        ? savedRepoId
+        : null
+    return {
+      teamId: effectiveTeamId,
+      repoId: effectiveRepoId,
+      restoredTeamVisible,
+      savedTeamId,
+      savedRepoId,
+    }
+  })
+  const [teamId, setTeamId] = useState<number | null>(initialSelection.teamId)
+  const [repoId, setRepoId] = useState<number | null>(initialSelection.repoId)
+  // 草稿要记住的「最近一次有效选择」：显示值回退时不覆盖它
+  const draftSelectionRef = useRef<{ teamId: number | null; repoId: number | null }>({
+    teamId: initialSelection.restoredTeamVisible
+      ? (initialSelection.savedTeamId ?? initialSelection.teamId)
+      : initialSelection.teamId,
+    repoId:
+      initialSelection.restoredTeamVisible && initialSelection.savedRepoId != null
+        ? initialSelection.savedRepoId
+        : initialSelection.repoId,
+  })
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
   const [credentialIds, setCredentialIds] = useState<number[]>([])
@@ -106,19 +180,67 @@ export function TaskForm({
       ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理'
       : undefined
 
-  // 默认选第一个库；团队/库列表变化时，失效的选中回退到当前团队第一个库。
+  // 默认选第一个库；团队/库列表变化时，失效的选中优先回到草稿里记住的库，其次第一个可用库。
   useEffect(() => {
     if (teamId === null) return
     if (repoId !== null && teamRepos.some((repo) => repo.id === repoId)) return
-    setRepoId(teamRepos[0]?.id ?? null)
+    const preferred = draftSelectionRef.current.repoId
+    setRepoId(teamRepos.find((repo) => repo.id === preferred)?.id ?? teamRepos[0]?.id ?? null)
   }, [teamId, teamRepos, repoId])
 
   const handleTeamChange = (nextTeamId: number) => {
     if (nextTeamId === teamId) return
-    // 团队换了，旧库一定不再适用；清空后由默认逻辑选新团队第一个库。
+    // 团队换了，旧库一定不再适用；记住的选择先清空，等新团队第一个库自动选中后再同步。
+    draftSelectionRef.current = { teamId: nextTeamId, repoId: null }
     setRepoId(null)
     setTeamId(nextTeamId)
   }
+
+  const handleRepoSelect = (nextRepoId: number) => {
+    draftSelectionRef.current = { ...draftSelectionRef.current, teamId, repoId: nextRepoId }
+    setRepoId(nextRepoId)
+  }
+
+  const hasContent = Boolean(title.trim() || description.trim() || attachments.length > 0)
+
+  // 每次变化写一份最新整份快照；persist 在同一个 set 内同步写 localStorage。
+  // 团队/库变化也要重写：草稿记住的是「最近一次有效选择」，显示值回退不覆盖。
+  useEffect(() => {
+    if (teamId !== null) draftSelectionRef.current.teamId = teamId
+    if (repoId !== null) draftSelectionRef.current.repoId = repoId
+    if (!draftStore || !hasContent) return
+    draftStore.getState().setDraft({
+      title,
+      description,
+      attachments: attachments
+        .filter(
+          (att): att is Extract<TaskDraftAttachment, { status: 'ready' }> => att.status === 'ready',
+        )
+        .map((att) => ({
+          id: att.id,
+          contentRef: att.contentRef,
+          name: att.name,
+          size: att.size,
+          type: att.type,
+          status: 'ready' as const,
+        })),
+      teamId: draftSelectionRef.current.teamId,
+      repoId: draftSelectionRef.current.repoId,
+    })
+  }, [draftStore, hasContent, title, description, attachments, teamId, repoId])
+
+  // 内容清空：草稿键一并删除
+  useEffect(() => {
+    if (!draftStore || hasContent) return
+    clearCreateTaskDraft(draftStore)
+  }, [draftStore, hasContent])
+
+  // 返回提示：页面返回、Android 硬件返回/手势、浏览器后退、切 Tab 都走同一个守卫
+  const { confirmOpen, confirmLeave, cancelLeave, requestLeave } = useUnsavedChanges(
+    hasContent,
+    () => onLeave?.(),
+  )
+  useImperativeHandle(ref, () => ({ requestLeave }), [requestLeave])
 
   const selectedRepoId = repoId
   const credentialCandidates = useCredentialCandidates(teamId, recurringState.isRecurring)
@@ -211,7 +333,7 @@ export function TaskForm({
             allRepos={repos}
             emptyText={noSelectableRepoText}
             selectedId={selectedRepoId}
-            onSelect={setRepoId}
+            onSelect={handleRepoSelect}
           />
 
           <div className="h-px bg-border mx-4" />
@@ -329,6 +451,40 @@ export function TaskForm({
         searchEmptyText="没有找到匹配的凭证"
         emptyText="暂无可用凭证"
       />
+
+      <Drawer
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!open) cancelLeave()
+        }}
+      >
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>保留此次编辑？</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              保留后，下次进入创建任务页会自动恢复；不保留会删除已输入的草稿。
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button variant="primary" size="lg" onClick={confirmLeave}>
+              保留
+            </Button>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={() => {
+                if (draftStore) clearCreateTaskDraft(draftStore)
+                confirmLeave()
+              }}
+            >
+              不保留
+            </Button>
+            <Button variant="outline" size="lg" onClick={cancelLeave}>
+              继续编辑
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </form>
   )
 }

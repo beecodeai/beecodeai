@@ -5,18 +5,24 @@
  * /home/tasks/:id/edit 渲染任务详情（TaskDetailSettings，按态自适应）。
  */
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
-import { TaskForm } from '@/components/tasks/task-form.js'
+import { TaskForm, type TaskFormHandle } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
 import { errorText } from '@/lib/sdk'
 import { countTaskActivity, isTaskRunning, taskRepoLockReason } from '@/lib/task-state.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
+import {
+  clearCreateTaskDraft,
+  getCreateTaskDraftStore,
+} from '@/services/create-task-draft-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
+import { getServerUrl } from '@/services/server-url.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 import { useTeamStore } from '@/services/team-store.js'
@@ -39,6 +45,18 @@ export function TaskFormPage() {
   const taskId = parseTaskIdParam(idParam)
   const isEdit = taskId !== undefined
   const navigate = useNavigate()
+  const runtime = useOptionalAppRuntime()
+  const currentUserId = runtime?.user?.id ?? null
+  // 草稿按「Server + 账号」分键；store 创建时同步从 localStorage 恢复
+  const draftScope =
+    isEdit || currentUserId === null
+      ? null
+      : `${getServerUrl() ?? window.location.origin}:${currentUserId}`
+  const draftStore = useMemo(
+    () => (draftScope ? getCreateTaskDraftStore(draftScope) : null),
+    [draftScope],
+  )
+  const formRef = useRef<TaskFormHandle>(null)
 
   const { repos, fetchRepos, loading: reposLoading } = useRepoStore()
   const { teams, fetchTeams, loading: teamsLoading, activeTeamId } = useTeamStore()
@@ -136,6 +154,8 @@ export function TaskFormPage() {
         dtstart: data.dtstart,
         recurringAgentIds: data.recurringAgentIds,
       })
+      // 草稿先清再跳：不能等卸载后再删，否则可能被在途写入复活
+      if (draftStore) clearCreateTaskDraft(draftStore)
       navigate(`/home/tasks/${created.id}`, { replace: true })
     } catch (e) {
       console.error('[TaskFormPage] create failed:', e)
@@ -208,7 +228,16 @@ export function TaskFormPage() {
 
   return (
     <PageLayout>
-      <PageHeader title="创建任务" backButton />
+      <PageHeader
+        title="创建任务"
+        backButton
+        beforeBack={async () => {
+          // 表单还没渲染（加载中/无团队）时不要拦住返回
+          if (!formRef.current) return true
+          formRef.current.requestLeave()
+          return false
+        }}
+      />
       {error && (
         <div className="mx-4 mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md">
           <p className="text-sm text-destructive">{error}</p>
@@ -234,12 +263,16 @@ export function TaskFormPage() {
         </div>
       ) : (
         <TaskForm
+          ref={formRef}
           repos={repos}
           teams={teams}
           defaultTeamId={defaultTeamId}
           agents={agents}
           onSubmit={handleCreate}
           submitting={submitting}
+          initialDraft={draftStore?.getState()}
+          onLeave={() => navigate(-1)}
+          {...(draftStore ? { draftStore } : {})}
         />
       )}
     </PageLayout>

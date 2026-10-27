@@ -588,7 +588,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         {hasAttachments && (
           <div className="flex items-center gap-2 px-1 pt-2 pb-1 overflow-x-auto">
             {attachments.map((att) =>
-              att.type === 'image' ? (
+              att.type === 'image' && att.previewData ? (
                 <div key={att.id} className="relative shrink-0 group">
                   <img
                     src={att.previewData}
