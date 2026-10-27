@@ -149,4 +149,61 @@ describe('CredentialsList', () => {
     expect(screen.queryByText('A')).not.toBeInTheDocument()
     expect(screen.getByText('B')).toBeInTheDocument()
   })
+
+  it('刷新中保留已加载的列表，不整屏闪加载态', async () => {
+    mocks.list.mockResolvedValue([cred({ id: 1, name: '个人A' })])
+    renderPage()
+    await screen.findByText('个人A')
+
+    act(() => {
+      useCredentialStore.setState({ loading: true })
+    })
+    expect(screen.getByText('个人A')).toBeInTheDocument()
+
+    act(() => {
+      useCredentialStore.setState({ loading: false })
+    })
+  })
+
+  it('刷新失败时保留已加载的列表，并在顶部提示错误', async () => {
+    mocks.list.mockResolvedValue([cred({ id: 1, name: '个人A' })])
+    renderPage()
+    await screen.findByText('个人A')
+
+    act(() => {
+      useCredentialStore.setState({ error: '网络连接失败，请检查网络后重试' })
+    })
+    expect(screen.getByText('个人A')).toBeInTheDocument()
+    expect(screen.getByText('网络连接失败，请检查网络后重试')).toBeInTheDocument()
+  })
+
+  it('首屏加载失败仍然显示整屏错误和重试', async () => {
+    mocks.list.mockRejectedValue(new Error('boom'))
+    renderPage()
+    expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+
+  it('首屏失败后点重试显示加载态，成功后渲染列表', async () => {
+    mocks.list.mockRejectedValueOnce(new Error('boom'))
+    renderPage()
+    const retry = await screen.findByRole('button', { name: '重试' })
+
+    let resolve: (value: unknown) => void = () => undefined
+    mocks.list.mockImplementation(
+      () =>
+        new Promise((r) => {
+          resolve = r
+        }),
+    )
+    fireEvent.click(retry)
+
+    expect(screen.queryByText('还没有凭证')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expect(document.querySelector('.animate-spin')).not.toBeNull()
+
+    await act(async () => {
+      resolve([cred({ id: 1, name: '个人A' })])
+    })
+    expect(await screen.findByText('个人A')).toBeInTheDocument()
+  })
 })

@@ -77,4 +77,24 @@ describe('TaskForm credential row', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(onSubmit.mock.calls[0]?.[0]?.credentialIds).toEqual([])
   })
+
+  it('keeps a user-edited credential selection when the credential list refreshes', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    candidates.autoIds = [10]
+    const view = render(<TaskForm repos={REPOS} teams={TEAMS} agents={[]} onSubmit={onSubmit} />)
+    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), { target: { value: 'T3' } })
+    fireEvent.click(screen.getByText('重复任务开关'))
+    await screen.findByText('auto10')
+    fireEvent.click(screen.getByRole('button', { name: '移除 auto10' }))
+    expect(screen.queryByText('auto10')).toBeNull()
+
+    // 回前台/重连走 refreshAppData()：凭证被强制重拉，内容相同但数组是新的。
+    candidates.autoIds = [10]
+    view.rerender(<TaskForm repos={REPOS} teams={TEAMS} agents={[]} onSubmit={onSubmit} />)
+
+    expect(screen.queryByText('auto10')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0]?.[0]?.credentialIds).toEqual([])
+  })
 })

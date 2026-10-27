@@ -179,11 +179,15 @@ export function CredentialsList() {
           </div>
         </div>
 
-        {loading ? (
+        {/* 没有数据时整屏加载/报错（首屏与重试都覆盖）；已有数据时刷新保留列表，失败只在顶部提示。 */}
+        {error !== null && items.length > 0 ? (
+          <p className="px-4 pt-3 text-sm text-destructive">{error}</p>
+        ) : null}
+        {loading && items.length === 0 ? (
           <div className="flex min-h-[50vh] items-center justify-center text-muted-foreground">
             <Loader2 size={20} className="animate-spin" />
           </div>
-        ) : error ? (
+        ) : error !== null && items.length === 0 ? (
           <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 px-6 text-muted-foreground">
             <p className="text-sm">{error}</p>
             <Button

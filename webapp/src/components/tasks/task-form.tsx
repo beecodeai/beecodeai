@@ -245,12 +245,25 @@ export function TaskForm({
   const selectedRepoId = repoId
   const credentialCandidates = useCredentialCandidates(teamId, recurringState.isRecurring)
   const credentialAutoIds = credentialCandidates.autoIds
-  // 重复任务打开时，默认选中团队「自动授权」集合；切换团队时重置为新团队的集合。
+  /**
+   * 已播种过「自动授权」集合的团队；undefined 表示还没播种。
+   *
+   * 只在重复任务开启 / 切换团队时播种。凭证列表会被回前台、断线重连强制刷新，
+   * 每次都用新数组重播，会把用户已改选或移除的凭证静默恢复成团队自动集合，
+   * 提交时又因为「未改过」不带 credentialIds，服务端按自动授权重新播种。
+   */
+  const seededCredentialTeamRef = useRef<number | null | undefined>(undefined)
   useEffect(() => {
-    if (!recurringState.isRecurring || !credentialCandidates.loaded) return
+    if (!recurringState.isRecurring) {
+      seededCredentialTeamRef.current = undefined
+      return
+    }
+    if (!credentialCandidates.loaded) return
+    if (seededCredentialTeamRef.current === teamId) return
+    seededCredentialTeamRef.current = teamId
     setCredentialIds(credentialAutoIds)
     setCredentialTouched(false)
-  }, [recurringState.isRecurring, credentialCandidates.loaded, credentialAutoIds])
+  }, [recurringState.isRecurring, credentialCandidates.loaded, credentialAutoIds, teamId])
 
   const recurringError = validateRecurringState(recurringState)
   const canSubmit = title.trim() && teamId !== null && repoId !== null && !recurringError
