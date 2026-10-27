@@ -2,6 +2,7 @@
  * comment 子命令组 — 评论管理
  *
  * beecodeai comment create [--task-id <id>] --content <text>
+ * beecodeai comment create --attach <path>[=<链接文字>]
  *
  * authorId / authorTaskId 通过 requireAgentId/requireTaskId 注入
  * （优先环境变量，未设置时从 CWD workdir 路径推断）。
@@ -102,6 +103,20 @@ function collect(value: string, previous: string[]): string[] {
   return [...previous, value]
 }
 
+/**
+ * `--attach` 的值：本地路径 + 可选的链接文字。
+ *
+ * 按第一个 `=` 切分：前段是路径，后段是评论里显示的文字。不用 `;` / `:` / `,`
+ * 当分隔符：它们在 shell、Windows 盘符或文件名里会带来更大的歧义。
+ */
+function parseAttachmentArg(value: string): { path: string; label?: string } {
+  const separator = value.indexOf('=')
+  if (separator < 0) return { path: value }
+  const path = value.slice(0, separator)
+  const label = value.slice(separator + 1).trim()
+  return label.length > 0 ? { path, label } : { path }
+}
+
 /** 正文末尾追加附件引用；每个附件一行，正文与引用块之间空一行。 */
 function appendAttachmentReferences(content: string, references: string[]): string {
   if (references.length === 0) return content
@@ -133,7 +148,12 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .option('--task-id <id>', 'Task ID（默认当前任务）', parseTaskId)
     .option('--content <content>', '评论内容（短内容）')
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
-    .option('--attach <path>', '上传附件并把引用追加到评论正文（可重复）', collect, [])
+    .option(
+      '--attach <path>',
+      '上传附件并把引用追加到评论正文（可重复；path=链接文字 可指定显示名称）',
+      collect,
+      [],
+    )
     .option(
       '--reaction-to <eventId>',
       '轻回复某条任务事件（推荐 emoji，最多 8 字节；不能回复轻回复或任务创建事件；长度与目标类型由 server 校验）',
@@ -182,7 +202,8 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             opts.contentFile === undefined
               ? (opts.content ?? '')
               : readFileSync(opts.contentFile, 'utf8')
-          const attachments = opts.attach ?? []
+          const attachmentArgs = opts.attach ?? []
+          const attachments = attachmentArgs.map(parseAttachmentArg)
           const params: Record<string, unknown> = {
             taskId,
             content,
@@ -246,31 +267,36 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
               }
               // 只换输出形式：hint = 原来的 `${detail}${instruction}`，正文单独给。
               const pending =
-                attachments.length > 0
-                  ? `\n待上传附件：${attachments.join('、')}（重发时带上同样的 --attach）\n`
+                attachmentArgs.length > 0
+                  ? `\n待上传附件：${attachmentArgs.join('、')}（重发时带上同样的 --attach）\n`
                   : ''
               output({
                 status: 'held',
                 hint: `${detail}${pending}${instruction}`,
                 ...(text ? { text } : {}),
-                ...(attachments.length > 0 ? { attachmentPaths: attachments } : {}),
+                ...(attachmentArgs.length > 0 ? { attachmentArgs } : {}),
               })
               return
             }
           }
 
           if (attachments.length > 0) {
+            for (const { path: filePath } of attachments) {
+              if (filePath.length === 0)
+                throw invalidParams('--attach 缺少文件路径（写法：<path>=<链接文字>）')
+            }
             const references: string[] = []
-            for (const filePath of attachments) {
+            for (const { path: filePath, label } of attachments) {
               const uploaded = await uploadAttachment(filePath, services, taskId)
               const attachmentRef =
                 typeof uploaded.attachmentRef === 'string' ? uploaded.attachmentRef : ''
               if (attachmentRef.length === 0)
                 throw cliError('InvalidEndpointResponse', `附件上传响应缺少引用：${filePath}`)
               const filename =
-                typeof uploaded.filename === 'string' && uploaded.filename.length > 0
+                label ??
+                (typeof uploaded.filename === 'string' && uploaded.filename.length > 0
                   ? uploaded.filename
-                  : basename(filePath)
+                  : basename(filePath))
               const mediaType = typeof uploaded.mediaType === 'string' ? uploaded.mediaType : ''
               references.push(
                 buildMarkdownReference(attachmentRef, filename, mediaType || undefined),
