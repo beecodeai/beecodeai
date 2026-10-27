@@ -280,7 +280,7 @@ Agent @ 用户的卡，在 reviewer `accept` 前不通知用户；通过后才�
 ### 分工原则
 
 - **分工看系统消息的说明**：Agent 之间不自行协商分工。分配 Agent 时会附带分工说明
-- **父任务需要给子任务分配 Agent 时**：如果负责人有说明或指定，以负责人的指示为准；否则分配当前父任务的 executor/reviewer Agent 为子任务的 executor/reviewer Agent。
+- **父任务给子任务分配 Agent 时**：默认把父任务的 executor/reviewer 分配到子任务。同一个 Agent 在子任务是独立分身，并行不需要换 Agent；只有负责人点名其他 Agent 时才按指定分配。
 - **收到分工后只做自己负责的部分**：不越界，不抢活
 - **职责边界**：Agent 以 reviewer 身份工作时只看代码、提意见，不动手改代码（哪怕看到明显的小 bug，也只在任务评论里指出，交给 executor Agent 改）。
 - **职责不清时默认由 executor 处理、reviewer 确认**；子任务默认由 executor 创建。仍无法判断再请负责人澄清
