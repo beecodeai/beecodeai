@@ -621,6 +621,6 @@ Runner 不在 Server 主机上。它在专用 VM 里跑 act_runner，job 容器�
 
 安全：
 
-- Runner VM 不存 Server 凭据；注册令牌只用于注册 runner，不能读数据。
+- Runner VM 不存 Server 凭据；注册令牌本身不能读仓库，runner 跑 job 时按 Gitea 授权读仓库。
 - 不要把 Runner 装回 Server 主机；非 VM 的 override 只用于测试。
 
