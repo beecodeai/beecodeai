@@ -15,7 +15,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 同名同版本的组件只列一次。
 
-## npm 依赖（677 个）
+## npm 依赖（678 个）
 
 
 ### MIT（566）
@@ -685,13 +685,14 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `tar@7.5.22`
 - `yallist@5.0.0`
 
-### BSD-3-Clause（10）
+### BSD-3-Clause（11）
 
 - `d3-array@2.12.1`
 - `d3-ease@3.0.1`
 - `d3-path@1.0.9`
 - `d3-sankey@0.12.3`
 - `d3-shape@1.3.7`
+- `diff@9.0.0`
 - `fast-uri@3.1.2`
 - `ieee754@1.2.1`
 - `qs@6.15.2`

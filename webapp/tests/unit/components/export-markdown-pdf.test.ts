@@ -21,7 +21,10 @@ vi.mock('@capgo/capacitor-device-info', () => ({
   DeviceInfo: { getInfo: mocks.getInfo },
 }))
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
+  buildBoundedContent,
   derivePdfFilename,
   exportPageBudget,
   exportTimeoutMs,
@@ -286,5 +289,33 @@ describe('selectKeptBlocks（累计位置取最大可行前缀）', () => {
 
   it('空内容返回 0', () => {
     expect(selectKeptBlocks([], 300)).toBe(0)
+  })
+})
+
+describe('diff 打印布局（测量 iframe 与打印同一套 CSS）', () => {
+  it('printCss 的 diff 折行规则在顶层，不受 @media print 限制', () => {
+    const printCss = readFileSync(
+      resolve(process.cwd(), 'src/components/attachment-preview/print-document.css'),
+      'utf8',
+    )
+    expect(printCss).toContain('.diff-scroll')
+    expect(printCss).toContain('.diff-code')
+    const printBlocks = printCss.match(/@media print\s*\{[^}]*\}/g) ?? []
+    expect(printBlocks.join('\n')).not.toContain('.diff-scroll')
+  })
+
+  it('buildBoundedContent 实际测量时保留 diff 块', async () => {
+    const container = document.createElement('div')
+    container.innerHTML = [
+      '<div class="markdown-body">',
+      '<div class="diff-scroll"><div class="diff-view">',
+      `<div class="diff-row"><code class="diff-code">${'x'.repeat(200)}</code></div>`,
+      '</div></div>',
+      '<p>after</p>',
+      '</div>',
+    ].join('')
+    const result = await buildBoundedContent(container, 2, '')
+    expect(result.html).toContain('diff-view')
+    expect(result.exportedPages).toBeGreaterThanOrEqual(1)
   })
 })
