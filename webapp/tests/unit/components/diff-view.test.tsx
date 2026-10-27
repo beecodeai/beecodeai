@@ -32,6 +32,7 @@ describe('DiffView', () => {
     expect(container.querySelectorAll('.diff-hunk')).toHaveLength(1)
     expect(container.querySelectorAll('.diff-meta')).toHaveLength(1)
     expect(container.querySelectorAll('.diff-text')).toHaveLength(1)
+    expect(container.querySelectorAll('.diff-comment')).toHaveLength(1)
     expect(container.querySelectorAll('.diff-row')).toHaveLength(3)
     expect(container.textContent).toContain('@@ -1,2 +1,2 @@')
     expect(container.textContent).toContain('# 说明')
@@ -69,4 +70,20 @@ describe('DiffView', () => {
     expect(container.querySelector('.diff-code')?.textContent).toBe('')
     expect(container.querySelector('.diff-text')?.textContent).toBe(' ')
   })
+})
+
+it('只把 hunk 外的 # 文本灰化，hunk 内 # 内容仍是上下文', () => {
+  const { container } = render(
+    <DiffView
+      lines={[
+        { type: 'text', text: '# 注释' },
+        { type: 'context', text: '# 上下文' },
+      ]}
+    />,
+  )
+  const comment = container.querySelector('.diff-comment')
+  expect(comment?.textContent).toBe('# 注释')
+  expect(comment?.classList.contains('bg-[#f6f8fa]')).toBe(true)
+  expect(container.querySelectorAll('.diff-comment')).toHaveLength(1)
+  expect(container.querySelector('.diff-code')?.textContent).toBe('# 上下文')
 })

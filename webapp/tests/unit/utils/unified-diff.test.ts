@@ -65,11 +65,59 @@ describe('parseUnifiedDiff 行分类', () => {
     expect(lines[4]?.text).toBe('++ new')
   })
 
-  it('没有 @@ 的短 diff 不把 --- / +++ 当文件头', () => {
+  it('短 diff 段首的 --- / +++ 是标题/文件头', () => {
     const lines = parseUnifiedDiff('--- old\n+++ new\n context')
-    expect(lines.map((line) => line.type)).toEqual(['removed', 'added', 'context'])
-    expect(lines[0]?.text).toBe('-- old')
-    expect(lines[1]?.text).toBe('++ new')
+    expect(lines.map((line) => line.type)).toEqual(['meta', 'meta', 'context'])
+    expect(lines[0]?.text).toBe('--- old')
+    expect(lines[1]?.text).toBe('+++ new')
+  })
+
+  it('短 diff 出现内容行后，--- / +++ 仍按内容行处理', () => {
+    const lines = parseUnifiedDiff(' context\n--- old\n+++ new')
+    expect(lines.map((line) => line.type)).toEqual(['context', 'removed', 'added'])
+    expect(lines[1]?.text).toBe('-- old')
+    expect(lines[2]?.text).toBe('++ new')
+  })
+
+  it('负责人文档的 held 输出：标题是 meta，配对不错位', () => {
+    const lines = parseUnifiedDiff(
+      [
+        '--- comment create（status=held）',
+        "-hint: '…待上传附件：a.md、b.png（重发时带上同样的 --attach）…'",
+        "-attachmentPaths: ['a.md', 'b.png']",
+        "+hint: '…待上传附件：a.md=完整提案、b.png（重发时带上同样的 --attach）…'",
+        "+attachmentArgs: ['a.md=完整提案', 'b.png']",
+      ].join('\n'),
+    )
+    expect(lines.map((line) => line.type)).toEqual(['meta', 'removed', 'removed', 'added', 'added'])
+    const [title, removedHint, removedPaths, addedHint, addedArgs] = lines
+    expect(title?.segments).toBeUndefined()
+    expect(removedHint?.segments?.some((segment) => segment.changed)).toBe(false)
+    expect(
+      addedHint?.segments?.filter((segment) => segment.changed).map((segment) => segment.text),
+    ).toContain('=完整提案')
+    expect(
+      removedPaths?.segments?.filter((segment) => segment.changed).map((segment) => segment.text),
+    ).toContain('attachmentPaths')
+    expect(
+      addedArgs?.segments?.filter((segment) => segment.changed).map((segment) => segment.text),
+    ).toContain('attachmentArgs')
+  })
+
+  it('负责人文档的提示词块：文件头是 meta，评论行正常配对', () => {
+    const lines = parseUnifiedDiff(
+      [
+        '--- daemon/src/services/system-prompt.md:342',
+        '-- 评论带附件时用 `comment create --attach <path>`：上传、引用、发布一条命令完成；写文档、写评论正文和这条命令放在同一次 program 里',
+        '+- 评论带附件时用 `comment create --attach <path>[=<链接文字>]`：上传、引用、发布一条命令完成；`<链接文字>` 用读者看得懂的名称，不写时用文件名',
+      ].join('\n'),
+    )
+    expect(lines.map((line) => line.type)).toEqual(['meta', 'removed', 'added'])
+    expect(lines[0]?.text).toBe('--- daemon/src/services/system-prompt.md:342')
+    expect(lines[0]?.segments).toBeUndefined()
+    expect(
+      lines[2]?.segments?.filter((segment) => segment.changed).map((segment) => segment.text),
+    ).toContain('[=<链接文字>]')
   })
 
   it('多文件 diff 在 hunk 行数用完后识别下一个文件头', () => {

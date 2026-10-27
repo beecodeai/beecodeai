@@ -175,6 +175,7 @@ export function parseUnifiedDiff(source: string): UnifiedDiffLine[] {
   const rawLines = source.split(/\r?\n/)
   if (rawLines[rawLines.length - 1] === '') rawLines.pop()
   const hasHunks = rawLines.some((line) => HUNK_RE.test(line))
+  let shortContentStarted = false
 
   const lines: UnifiedDiffLine[] = []
   let oldRemaining = 0
@@ -239,10 +240,16 @@ export function parseUnifiedDiff(source: string): UnifiedDiffLine[] {
       continue
     }
 
-    // 没有 @@ 的短 diff：不把 --- / +++ 当文件头（它们可能是 -- old / ++ new 内容）。
+    // 短 diff 的文件段开头：--- / +++ 是标题/文件头；出现内容行之后才按内容行处理。
+    if (!hasHunks && !shortContentStarted && (raw.startsWith('--- ') || raw.startsWith('+++ '))) {
+      lines.push({ type: 'meta', text: raw })
+      continue
+    }
+
     const type = lineTypeForMarker(raw[0] ?? '')
     if (!hasHunks && type) {
       pushContentLine(lines, type, raw.slice(1))
+      shortContentStarted = true
     } else if (isFileHeader(raw)) {
       lines.push({ type: 'meta', text: raw })
     } else {
