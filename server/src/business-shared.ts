@@ -1,4 +1,4 @@
-import { and, asc, sql as drizzleSql, eq, inArray } from 'drizzle-orm'
+import { and, asc, sql as drizzleSql, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import type { ServerOrm } from './db/database.js'
 import {
@@ -265,7 +265,7 @@ export interface TeamAgentOut {
 }
 
 /**
- * 只返回「owner 仍是当前团队成员」的 Agent（读侧过滤历史脏数据）；保留 active/unavailable。
+ * 只返回「owner 仍是当前团队成员」且 Agent/Computer 未软删的 Agent（读侧过滤历史脏数据）。
  * 成员集合 = teams.ownerUserId ∪ teamMembers.userId，与 assertAllowedTaskAgentIds 同口径。
  * fail-closed：agent 行不存在（dangling）或 Computer 行缺失导致 owner 不可判 → 不返回。
  */
@@ -283,15 +283,15 @@ export async function teamAgentsByIds(
         id: agents.id,
         name: agents.name,
         computerId: agents.computerId,
-        deletedAt: agents.deletedAt,
-        computerDeletedAt: computers.deletedAt,
         ownerUserId: computers.ownerUserId,
         ownerStatus: users.status,
       })
       .from(agents)
       .innerJoin(computers, eq(computers.id, agents.computerId))
       .leftJoin(users, eq(users.id, computers.ownerUserId))
-      .where(inArray(agents.id, unique)),
+      .where(
+        and(inArray(agents.id, unique), isNull(agents.deletedAt), isNull(computers.deletedAt)),
+      ),
   ])
   const rowsById = new Map(rows.map((row) => [Number(row.id), row]))
   const result: TeamAgentOut[] = []
@@ -299,13 +299,12 @@ export async function teamAgentsByIds(
     const row = rowsById.get(agentId)
     if (!row) continue
     if (!memberUserIds.has(Number(row.ownerUserId))) continue
-    const available = row.deletedAt === null && row.computerDeletedAt === null
     result.push({
       agentId,
       name: String(row.name),
       computerId: Number(row.computerId),
       ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
-      status: available ? ('active' as const) : ('unavailable' as const),
+      status: 'active',
       ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
     })
   }

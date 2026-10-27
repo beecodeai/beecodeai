@@ -45,6 +45,7 @@ import {
   requireRepoReadActor,
   resolveReferencedRepoIds,
   resolveRepoReadActor,
+  taskReadTarget,
   visibleTeamIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -87,6 +88,12 @@ async function loadTaskUserStates(
     .where(and(eq(taskUserStates.userId, userId), inArray(taskUserStates.taskId, taskIds)))
   for (const row of rows) result.set(Number(row.taskId), row)
   return result
+}
+
+/** 偏好类写接口只写 per-user 状态，但软删库/团队的任务仍按「不存在」处理，与 task/get 一致。 */
+async function assertTaskPreferenceTarget(db: ServerDb, taskId: number): Promise<void> {
+  const target = await taskReadTarget(db, taskId)
+  if (!target || target.repoDeleted || target.teamDeleted) objectNotFound('task', taskId)
 }
 
 async function requiredTask(tx: TaskTransaction, taskId: number) {
@@ -325,6 +332,7 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ taskId: IdSchema, eventId: z.number().int().positive() }), raw)
   const userId = ctx.humanPrincipal?.userId
   if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
+  await assertTaskPreferenceTarget(ctx.deps.db.orm, input.taskId)
   const [task] = await ctx.deps.db.orm
     .select({ lastEventId: tasks.lastEventId })
     .from(tasks)
@@ -362,7 +370,7 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
       : await ctx.deps.db.orm
           .select({ title: tasks.title })
           .from(tasks)
-          .where(eq(tasks.id, task.parentTaskId))
+          .where(and(eq(tasks.id, task.parentTaskId), taskRepoNotDeleted(ctx.deps.db.orm)))
           .limit(1)
   const snapshot = await taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
   const actor = await resolveRepoReadActor(ctx)
@@ -385,8 +393,8 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
 type TaskCredentialSource = 'auto' | 'team' | 'personal' | 'task'
 
 /**
- * 任务凭证卡：返回 tasks.credentialIds 中的凭证（包括已删除的 id，用于「已删除」可移除），
- * 归属/可用判定复用 judgeCredentialAccess。available=false 时 availableReason 给出原因。
+ * 任务凭证卡：只返回 tasks.credentialIds 中未删、且团队未删的凭证。
+ * 归属/可用判定复用 judgeCredentialAccess；available=false 时 availableReason 给出原因。
  */
 const taskGetCredentials: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive() }), raw)
@@ -395,7 +403,10 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
   const task = await assertTaskAccess(db, actor, input.id)
   const ids = [...new Set(numberArray(task.credentialIds))]
   if (ids.length === 0) return { items: [] }
-  const rows = await db.select().from(credentials).where(inArray(credentials.id, ids))
+  const rows = await db
+    .select()
+    .from(credentials)
+    .where(and(inArray(credentials.id, ids), isNull(credentials.deletedAt)))
   if (rows.length === 0) return { items: [] }
   const rowsById = new Map(rows.map((row) => [Number(row.id), row]))
   const teamIds = [
@@ -448,15 +459,16 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
   for (const id of ids) {
     const row = rowsById.get(id)
     if (!row) continue
-    const deleted = row.deletedAt !== null && row.deletedAt !== undefined
+    // 团队已删 = 凭证已删：不返回条目（不再用 team_deleted 徽标展示）。
+    if (row.teamId !== null && row.teamId !== undefined && !liveTeams.has(Number(row.teamId)))
+      continue
     const verdict = judgeCredentialAccess(row, {
       declared: true,
       taskId: input.id,
       taskOpen: task.status === 'open',
-      teamDeleted:
-        row.teamId !== null && row.teamId !== undefined && !liveTeams.has(Number(row.teamId)),
+      teamDeleted: false,
       ownerUserActive: activeOwners.has(Number(row.ownerUserId)),
-      deleted,
+      deleted: false,
     })
     const source: TaskCredentialSource =
       verdict.kind === 'task'
@@ -729,6 +741,7 @@ const taskPinned: RpcHandler = async (ctx, raw) => {
   const userId = ctx.humanPrincipal?.userId
   if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
+    await assertTaskPreferenceTarget(tx, input.id)
     const current = await requiredTask(tx, input.id)
     const [existing] = await tx
       .select({ pinnedAt: taskUserStates.pinnedAt })
@@ -751,6 +764,7 @@ const taskWatching: RpcHandler = async (ctx, raw) => {
   const userId = ctx.humanPrincipal?.userId
   if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
+    await assertTaskPreferenceTarget(tx, input.id)
     const current = await requiredTask(tx, input.id)
     await upsertTaskUserState(tx, userId, input.id, { watching: input.watching })
     return current
@@ -823,7 +837,7 @@ const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
     const [credential] = await tx
       .select({ id: credentials.id, taskId: credentials.taskId })
       .from(credentials)
-      .where(eq(credentials.id, input.credentialId))
+      .where(and(eq(credentials.id, input.credentialId), isNull(credentials.deletedAt)))
       .limit(1)
     if (!credential) objectNotFound('credential', input.credentialId)
     if (credential.taskId !== null)
@@ -833,6 +847,7 @@ const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
       ids: [input.credentialId],
       actor,
     })
+    // 行锁只为本任务 credentialIds 的读改写；删除凭证不回写数组，并发最多留下悬空 id，读侧会过滤。
     const [locked] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId)).for('update')
     if (!locked) objectNotFound('task', input.taskId)
     if (locked.credentialIds.includes(input.credentialId)) return
@@ -868,7 +883,7 @@ const taskRevokeCredential: RpcHandler = async (ctx, raw) => {
     const [credential] = await tx
       .select({ id: credentials.id, taskId: credentials.taskId })
       .from(credentials)
-      .where(eq(credentials.id, input.credentialId))
+      .where(and(eq(credentials.id, input.credentialId), isNull(credentials.deletedAt)))
       .limit(1)
     if (credential && credential.taskId !== null)
       throw new RpcError('InvalidParams', '任务临时凭证请使用 credential/delete 删除')

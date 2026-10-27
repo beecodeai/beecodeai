@@ -7,6 +7,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk/errors'
 import { CredentialForm } from '../../../../src/pages/credentials/create'
 
 const {
@@ -85,7 +86,6 @@ const detail = (overrides: Record<string, unknown> = {}) => ({
   canReveal: true,
   canDelete: true,
   frozen: false,
-  deleted: false,
   files: [],
   createdAt: 0,
   updatedAt: 100,
@@ -274,13 +274,13 @@ describe('CredentialForm', () => {
     expect(screen.getByText('你没有管理该凭证的权限')).toBeInTheDocument()
   })
 
-  it('已删除凭证：超管显示彻底删除入口', async () => {
+  it('已删除凭证：服务端 404，详情按不存在处理', async () => {
     mocks.user = { id: 1, isSuperAdmin: true }
-    getMock.mockResolvedValue(detail({ deleted: true, canManage: false, canDelete: false }))
+    getMock.mockRejectedValue(new SdkError('凭证不存在', 404, 'ObjectNotFound'))
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
-    await screen.findByText('该凭证已被删除，仅超级管理员可见；可彻底删除，不可恢复。')
-    expect(screen.getByRole('button', { name: '彻底删除' })).toBeInTheDocument()
+    await screen.findByText('该凭证不存在或已被删除')
+    expect(screen.queryByRole('button', { name: '彻底删除' })).toBeNull()
     expect(screen.queryByRole('button', { name: '删除凭证' })).toBeNull()
   })
 })

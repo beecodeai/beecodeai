@@ -129,6 +129,25 @@ describe('daemon ingress', () => {
     expect(second.body).toMatchObject({ readThroughEventId: 3 })
   })
 
+  it('does not expose a deleted agent name in identity maps', async () => {
+    await fixture()
+    await target.client.query(
+      `INSERT INTO "agents" ("id","computerId","name","description","runtimeType","builtinModel","createdAt","updatedAt","deletedAt") VALUES (99,1,'Ghost #99','', 'claude','',1,1,1)`,
+    )
+    await target.client.query(
+      `INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES (7,1,'comment',1,'agent',1,7,'[Ghost](mention://agent/99)'); UPDATE "tasks" SET "lastEventId"=7 WHERE "id"=1;`,
+    )
+    const result = await rpc('daemon/session/taskEventsCatchUp', {
+      sessionId: 1,
+      afterEventId: 0,
+      limit: 10,
+    })
+    expect(result.response.status).toBe(200)
+    const ids = (result.body.agentIdentities as Array<{ id: number }>).map((item) => item.id)
+    expect(ids).not.toContain(99)
+    expect(JSON.stringify(result.body)).not.toContain('Ghost #99')
+  })
+
   it('returns referenced Task titles for linked tasks and cross-task authors', async () => {
     await fixture()
     await target.client.query(`
@@ -188,6 +207,8 @@ describe('daemon ingress', () => {
     expect(context.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
     // 契约：referencedRepos 与返回的 task.referencedRepoIds 等长逐位。
     expect(context.body.task.referencedRepoIds).toEqual([2])
+    // daemon 用 task.credentialIds 裁剪物化目录；这里只下发 catalog 中存活的 id。
+    expect(context.body.task.credentialIds).toEqual([1])
     expect(context.body.referencedRepos.map((repo: { id: number }) => repo.id)).toEqual(
       context.body.task.referencedRepoIds,
     )
@@ -212,6 +233,13 @@ describe('daemon ingress', () => {
         })
       ).body,
     ).toMatchObject({ code: 'ObjectNotFound' })
+    const afterDelete = await rpc('daemon/executionContext/get', {
+      sessionId: 1,
+      taskId: 1,
+      agentId: 1,
+    })
+    expect(afterDelete.body.task.credentialIds).toEqual([])
+    expect(afterDelete.body.credentialCatalog).toEqual([])
     expect(
       (
         await rpc('daemon/provider/materialize', {

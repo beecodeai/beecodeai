@@ -126,4 +126,22 @@ describe('AgentsList', () => {
     expect(subtitle).not.toHaveClass('flex-wrap')
     expect(screen.getByText(longProvider)).toBeInTheDocument()
   })
+
+  it('shows a neutral label when the provider was deleted', () => {
+    useAgentStore.setState({
+      overviews: [
+        {
+          ...overview,
+          providerId: 7,
+          modelKind: 'provider',
+          modelProviderName: null,
+          modelName: 'gone-model',
+        },
+      ],
+    })
+    renderList()
+
+    expect(screen.getByText('模型配置已删除')).toBeInTheDocument()
+    expect(screen.getByText('gone-model')).toBeInTheDocument()
+  })
 })

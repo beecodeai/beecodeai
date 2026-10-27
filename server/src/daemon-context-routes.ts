@@ -34,6 +34,7 @@ import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import { taskEventRow } from './task-events.js'
+import { taskRepoNotDeleted } from './task-visibility.js'
 
 function agentAuditActor(authority: SessionAuthority): AuditActor {
   return {
@@ -115,7 +116,14 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         : await tx
             .select({ id: agents.id, name: agents.name })
             .from(agents)
-            .where(inArray(agents.id, [...agentIds]))
+            .innerJoin(computers, eq(computers.id, agents.computerId))
+            .where(
+              and(
+                inArray(agents.id, [...agentIds]),
+                isNull(agents.deletedAt),
+                isNull(computers.deletedAt),
+              ),
+            )
     // 本批 user 作者名：author 标记需要按 authorId 取名；owner/creator 只返回 ID 供标记判定
     const humanAuthorIds = new Set(
       items
@@ -166,7 +174,7 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         : await tx
             .select({ id: tasks.id, title: tasks.title })
             .from(tasks)
-            .where(inArray(tasks.id, [...referencedTaskIds]))
+            .where(and(inArray(tasks.id, [...referencedTaskIds]), taskRepoNotDeleted(tx)))
     return {
       items,
       agentIds: task.agentIds,
@@ -219,6 +227,11 @@ const context: RpcHandler = async (ctx, raw) => {
     userId: ownerUserId,
     teamId: Number(authority.task.teamId),
   })
+  const credentialCatalog = await buildCredentialCatalog(db, ctx.deps.secretBox, {
+    taskId: Number(authority.task.id),
+    taskOpen: authority.task.status === 'open',
+    declaredIds: numberArray(authority.task.credentialIds),
+  })
   return {
     session: {
       id: Number(authority.session.id),
@@ -243,8 +256,14 @@ const context: RpcHandler = async (ctx, raw) => {
       createdAt: Number(authority.agent.createdAt),
       updatedAt: Number(authority.agent.updatedAt),
     },
-    // teamName 供 daemon 首提示的「团队」行；taskRow 已有可选 teamName 通道
-    task: { ...taskRow({ ...authority.task, teamName: authority.team.name }), referencedRepoIds },
+    // teamName 供 daemon 首提示的「团队」行；taskRow 已有可选 teamName 通道。
+    // credentialIds 只下发 catalog 中存活可用的 id：daemon 按它裁剪上次物化的秘密文件，
+    // 不能用 tasks 原始数组，否则已删凭证的旧文件在 resume 时不会被清掉。
+    task: {
+      ...taskRow({ ...authority.task, teamName: authority.team.name }),
+      credentialIds: credentialCatalog.map((entry) => entry.credentialId),
+      referencedRepoIds,
+    },
     repo: (() => {
       if (!authority.repo || authority.repo.deletedAt !== null)
         throw new RpcError('RepoDeleted', '代码库已删除')
@@ -252,11 +271,7 @@ const context: RpcHandler = async (ctx, raw) => {
     })(),
     referencedRepos,
     agentMemory,
-    credentialCatalog: await buildCredentialCatalog(db, ctx.deps.secretBox, {
-      taskId: Number(authority.task.id),
-      taskOpen: authority.task.status === 'open',
-      declaredIds: numberArray(authority.task.credentialIds),
-    }),
+    credentialCatalog,
   }
 }
 

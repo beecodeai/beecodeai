@@ -92,11 +92,12 @@ async function validateModelSelection(
 
 async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   const [row] = await orm
-    .select()
+    .select({ agent: agents })
     .from(agents)
-    .where(and(eq(agents.id, id), isNull(agents.deletedAt)))
+    .innerJoin(computers, eq(computers.id, agents.computerId))
+    .where(and(eq(agents.id, id), isNull(agents.deletedAt), isNull(computers.deletedAt)))
     .limit(1)
-  return row
+  return row?.agent
 }
 
 /** agent/* 响应的显式投影：只暴露客户端契约字段，不随 DB 加列漂移。 */
@@ -230,12 +231,15 @@ const agentList: RpcHandler = async (ctx, raw) => {
       .from(agents)
       .innerJoin(computers, eq(computers.id, agents.computerId))
       .leftJoin(users, eq(users.id, computers.ownerUserId))
-      .leftJoin(modelProviders, eq(modelProviders.id, agents.providerId))
+      .leftJoin(
+        modelProviders,
+        and(eq(modelProviders.id, agents.providerId), isNull(modelProviders.deletedAt)),
+      )
       .where(
         and(
           isNull(agents.deletedAt),
+          isNull(computers.deletedAt),
           p.availableOnly ? eq(users.status, 'active') : undefined,
-          p.availableOnly ? isNull(computers.deletedAt) : undefined,
         ),
       )
       .orderBy(...orderBy)
@@ -260,12 +264,15 @@ const agentList: RpcHandler = async (ctx, raw) => {
     .from(agents)
     .innerJoin(computers, eq(computers.id, agents.computerId))
     .leftJoin(users, eq(users.id, computers.ownerUserId))
-    .leftJoin(modelProviders, eq(modelProviders.id, agents.providerId))
+    .leftJoin(
+      modelProviders,
+      and(eq(modelProviders.id, agents.providerId), isNull(modelProviders.deletedAt)),
+    )
     .where(
       and(
         isNull(agents.deletedAt),
+        isNull(computers.deletedAt),
         p.availableOnly ? eq(users.status, 'active') : undefined,
-        p.availableOnly ? isNull(computers.deletedAt) : undefined,
       ),
     )
     .orderBy(...orderBy)

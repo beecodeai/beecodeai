@@ -12,7 +12,6 @@ import { ChevronDown, Key, Loader2, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { useOptionalAppRuntime } from '@/app/app-controller'
 import { CredentialFilesEditor } from '@/components/credentials/credential-files-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
@@ -66,8 +65,6 @@ export function CredentialForm() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const requestedTeamId = Number(searchParams.get('team') ?? 0)
-  const runtime = useOptionalAppRuntime()
-  const isSuperAdmin = runtime?.user?.isSuperAdmin === true
   const teams = useTeamStore((state) => state.teams)
   const fetchTeams = useTeamStore((state) => state.fetchTeams)
 
@@ -91,7 +88,6 @@ export function CredentialForm() {
   const [error, setError] = useState('')
   const [loadFailure, setLoadFailure] = useState<'notFound' | 'forbidden' | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [purgeOpen, setPurgeOpen] = useState(false)
   const [pendingAuto, setPendingAuto] = useState(false)
   const {
     files,
@@ -233,12 +229,10 @@ export function CredentialForm() {
     teamId !== null &&
     teamId !== detail.teamId
 
-  const editable = isDetail && detail?.canManage === true && !detail.frozen && !detail.deleted
+  const editable = isDetail && detail?.canManage === true && !detail.frozen
   const frozen = detail?.frozen === true
-  const deleted = detail?.deleted === true
   // 可读不可管理的读者（如团队成员 / 超管）也要能点「查看密钥」reveal 文件正文。
-  const filesMasked =
-    isDetail && (detail?.files.length ?? 0) > 0 && !secretsRevealed && !frozen && !deleted
+  const filesMasked = isDetail && (detail?.files.length ?? 0) > 0 && !secretsRevealed && !frozen
 
   const filesKey = JSON.stringify(toSubmit())
   const metadataDirty =
@@ -343,22 +337,6 @@ export function CredentialForm() {
     }
   }
 
-  async function handlePurge() {
-    if (!id) return
-    if (!getClient()) return
-    setDeleting(true)
-    try {
-      const result = await getClient()!.credential.delete({ id, purgeDeleted: true })
-      const removed = result.removedFromTasks ?? 0
-      toast.success(removed > 0 ? `已彻底删除，并从 ${String(removed)} 个任务移除` : '已彻底删除')
-      setPurgeOpen(false)
-      backToList()
-    } catch (e) {
-      setError(errorText(e))
-      setDeleting(false)
-    }
-  }
-
   const canSave = isDetail
     ? dirty && !saving && !!name.trim() && editable
     : !!name.trim() &&
@@ -415,12 +393,6 @@ export function CredentialForm() {
             该凭证已冻结，暂不可用；请联系管理员处理归属或删除。
           </div>
         )}
-        {deleted && (
-          <div className="mx-4 mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            该凭证已被删除，仅超级管理员可见；可彻底删除，不可恢复。
-          </div>
-        )}
-
         {/* 定义卡：字段 + 保存（保存按钮在卡内、字段之后） */}
         <FormCard className="mt-4">
           {isDetail && detail && (
@@ -622,7 +594,7 @@ export function CredentialForm() {
               </Button>
             </div>
           )}
-          {isDetail && !editable && !frozen && !deleted && (
+          {isDetail && !editable && !frozen && (
             <p className="px-4 pb-4 text-center text-xs text-muted-foreground">
               你没有管理该凭证的权限
             </p>
@@ -655,7 +627,7 @@ export function CredentialForm() {
         )}
 
         {/* 危险区：定义卡之外，沿用 destructive outline 按钮 */}
-        {isDetail && detail?.canDelete === true && !deleted && (
+        {isDetail && detail?.canDelete === true && (
           <div className="mt-5 px-4">
             <Button
               variant="outline"
@@ -670,24 +642,6 @@ export function CredentialForm() {
                 <Trash2 size={16} className="mr-1.5" />
               )}
               删除凭证
-            </Button>
-          </div>
-        )}
-        {isDetail && deleted && isSuperAdmin && (
-          <div className="mt-5 px-4">
-            <Button
-              variant="outline"
-              size="lg"
-              className="w-full border-destructive/30 text-destructive"
-              onClick={() => setPurgeOpen(true)}
-              disabled={deleting}
-            >
-              {deleting ? (
-                <Loader2 size={16} className="mr-1.5 animate-spin" />
-              ) : (
-                <Trash2 size={16} className="mr-1.5" />
-              )}
-              彻底删除
             </Button>
           </div>
         )}
@@ -753,28 +707,6 @@ export function CredentialForm() {
             >
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
-
-      <Drawer open={purgeOpen} onOpenChange={setPurgeOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>彻底删除「{name || '凭证'}」</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              会同时从所有任务移除该凭证，不可恢复。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
-            <Button
-              variant="destructive"
-              size="lg"
-              onClick={() => void handlePurge()}
-              disabled={deleting}
-            >
-              {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-              {deleting ? '删除中…' : '彻底删除'}
             </Button>
           </DrawerFooter>
         </DrawerContent>

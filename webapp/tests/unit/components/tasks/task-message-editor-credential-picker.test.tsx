@@ -51,7 +51,6 @@ function credential(patch: {
   teamName?: string | null
   ownerUserId?: number | null
   frozen?: boolean
-  deleted?: boolean
 }): CredentialSummary {
   return {
     description: '',
@@ -70,7 +69,6 @@ function credential(patch: {
     canReveal: true,
     canDelete: false,
     frozen: false,
-    deleted: false,
     files: [],
     createdAt: 0,
     updatedAt: 0,
@@ -92,14 +90,6 @@ const VISIBLE: CredentialSummary[] = [
     teamId: 2,
     teamName: 'beta',
     frozen: true,
-  }),
-  credential({
-    id: 25,
-    name: '已删除的',
-    scope: 'team',
-    teamId: 2,
-    teamName: 'beta',
-    deleted: true,
   }),
 ]
 
@@ -143,13 +133,12 @@ describe('TaskMessageEditor credential picker candidates', () => {
     expect(mocks.list).toHaveBeenCalledWith()
   })
 
-  it('排除别人的个人凭证、冻结与已删除凭证', async () => {
+  it('排除别人的个人凭证与冻结凭证', async () => {
     render(<Harness repoId={2} />)
     await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
     const labels = mocks.pickerProps?.items?.map((item) => item.label) ?? []
     expect(labels).not.toContain('别人的个人')
     expect(labels).not.toContain('冻结的')
-    expect(labels).not.toContain('已删除的')
   })
 
   it('每行带归属标签：团队凭证用团队名，个人用「个人」', async () => {

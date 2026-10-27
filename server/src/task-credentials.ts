@@ -1,7 +1,6 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
-import { numberArray } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { credentialFiles, credentials, tasks } from './db/schema.js'
+import { credentialFiles, credentials } from './db/schema.js'
 import { canReadTeam, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 
@@ -60,28 +59,39 @@ export async function resolveAuthorizableCredentialIds(
   return result
 }
 
-/** 纯清正文 + 软删给定行；调用方保证 id 已按需过滤（本任务 / 未删）。 */
-async function clearCredentialSecrets(
+/**
+ * 软删凭证的唯一实现：清空秘密、置 deletedAt。
+ *
+ * 不回写 tasks.credentialIds：任务卡、daemon 上下文、重复任务复制都按 deletedAt 读侧过滤。
+ * 删除只改凭证自身，避免跨表写，也就不需要任务行锁。条件 UPDATE 本身是并发安全的：
+ * 只有一个事务能命中未删行。返回本次实际软删的 id。
+ */
+export async function softDeleteCredentials(
   tx: CredentialTx,
   ids: number[],
   at: number,
 ): Promise<number[]> {
   const unique = [...new Set(ids.map((id) => Number(id)))]
   if (unique.length === 0) return []
-  await tx
+
+  // 条件 UPDATE 即删除：并发删除只有一个事务能命中未删行；返回实际命中的 id。
+  const rows = await tx
     .update(credentials)
     .set({ envText: '', deletedAt: at, updatedAt: at })
-    .where(inArray(credentials.id, unique))
+    .where(and(inArray(credentials.id, unique), isNull(credentials.deletedAt)))
+    .returning({ id: credentials.id })
+
   await tx
     .update(credentialFiles)
     .set({ content: '', sizeBytes: 0, updatedAt: at })
     .where(inArray(credentialFiles.credentialId, unique))
-  return unique
+
+  return rows.map((row) => Number(row.id))
 }
 
 /**
- * 任务关闭时清空任务作用域凭证：清 envText、文件 content、sizeBytes=0、软删，
- * 并从 tasks.credentialIds 摘除这批 id。无文件 IO。
+ * 任务关闭时清空任务作用域凭证：清 envText、文件 content、sizeBytes=0、软删。
+ * 不回写 tasks.credentialIds（读侧按 deletedAt 过滤）。无文件 IO。
  */
 export async function deleteTaskCredentials(
   tx: CredentialTx,
@@ -92,20 +102,9 @@ export async function deleteTaskCredentials(
     .select({ id: credentials.id })
     .from(credentials)
     .where(and(eq(credentials.taskId, taskId), isNull(credentials.deletedAt)))
-  const ids = rows.map((row) => Number(row.id))
-  if (ids.length === 0) return
-  const cleared = await clearCredentialSecrets(tx, ids, at)
-  const [task] = await tx
-    .select({ credentialIds: tasks.credentialIds })
-    .from(tasks)
-    .where(eq(tasks.id, taskId))
-    .limit(1)
-  if (!task) return
-  await tx
-    .update(tasks)
-    .set({
-      credentialIds: numberArray(task.credentialIds).filter((id) => !cleared.includes(Number(id))),
-      updatedAt: at,
-    })
-    .where(eq(tasks.id, taskId))
+  await softDeleteCredentials(
+    tx,
+    rows.map((row) => Number(row.id)),
+    at,
+  )
 }

@@ -304,8 +304,7 @@ export function TeamMembers() {
                       {mine ? '（我的）' : ''}
                     </span>
                     <span className="mt-1 block truncate text-[13px] leading-[19px] text-muted-foreground">
-                      {agent.status === 'unavailable' ? '不可用' : '可用'}
-                      {agent.ownerStatus === 'disabled' ? ' · 所有者已停用' : ''}
+                      {agent.ownerStatus === 'disabled' ? '所有者已停用' : '可用'}
                     </span>
                   </span>
                   {canRemove ? (

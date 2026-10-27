@@ -2,7 +2,7 @@
  * CredentialsList 测试
  *
  * 覆盖：个人 / 团队两个 tab、当前 tab 内搜索、团队名 + N 个任务在用 + 自动标签 + 冻结 badge；
- * 超管三段展示（含已删除）；删除后列表立即移除。
+ * 超管三段展示（不再有已删除行/徽标）；删除后列表立即移除。
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -47,7 +47,6 @@ function cred(
     canReveal: true,
     canDelete: true,
     frozen: false,
-    deleted: false,
     files: [],
     createdAt: 0,
     updatedAt: 0,
@@ -119,10 +118,10 @@ describe('CredentialsList', () => {
     expect(screen.getByText('冻结C')).toBeInTheDocument()
   })
 
-  it('超管：个人 / 团队名 / 临时凭证三组展示（含已删除）', async () => {
+  it('超管：个人 / 团队名 / 临时凭证三组展示，不出现已删除行或徽标', async () => {
     mocks.user = { id: 1, isSuperAdmin: true }
     mocks.list.mockResolvedValue([
-      cred({ id: 1, name: '个人A', deleted: true }),
+      cred({ id: 1, name: '个人A' }),
       cred({ id: 3, name: '团队B', scope: 'team', teamId: 7, teamName: 'beecodeai' }),
       cred({ id: 4, name: '任务C', scope: 'task', taskId: 9, taskTitle: '修复' }),
     ])
@@ -131,7 +130,7 @@ describe('CredentialsList', () => {
     expect(screen.getByText('beecodeai')).toBeInTheDocument()
     expect(screen.getByText('临时凭证')).toBeInTheDocument()
     expect(screen.getByText('个人A')).toBeInTheDocument()
-    expect(screen.getByText('已删除')).toBeInTheDocument()
+    expect(screen.queryByText('已删除')).toBeNull()
     expect(screen.getByText('修复')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '个人' })).toBeNull()
   })

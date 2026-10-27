@@ -586,7 +586,13 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
             .select({ ownerUserId: computers.ownerUserId })
             .from(agents)
             .innerJoin(computers, eq(computers.id, agents.computerId))
-            .where(inArray(agents.id, [...assignedAgentIds]))
+            .where(
+              and(
+                inArray(agents.id, [...assignedAgentIds]),
+                isNull(agents.deletedAt),
+                isNull(computers.deletedAt),
+              ),
+            )
           detachedAgentCount = new Set(
             agentRows
               .map((row) => Number(row.ownerUserId))

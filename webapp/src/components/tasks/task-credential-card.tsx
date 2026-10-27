@@ -19,10 +19,8 @@ interface TaskCredentialCardProps {
 const UNAVAILABLE_TEXT: Record<TaskCredentialUnavailableReason, string> = {
   not_authorized: '未授权',
   task_closed: '任务已关闭',
-  team_deleted: '团队已删除',
   owner_disabled: '负责人已停用',
   task_mismatch: '不属于本任务',
-  credential_deleted: '已删除',
 }
 
 function sourceTag(item: TaskCredentialSummary): string {
@@ -127,32 +125,22 @@ export function TaskCredentialCard({ taskId, closed, canEdit }: TaskCredentialCa
             {items.map((item) => {
               const reason = item.available ? null : item.availableReason
               const temporary = item.source === 'task'
-              const itemDeleted = item.availableReason === 'credential_deleted'
               return (
                 <div key={item.id} className="flex min-h-[44px] items-center gap-2">
                   <button
                     type="button"
-                    disabled={itemDeleted}
                     onClick={() => navigate('/credentials/' + String(item.id) + '/detail')}
-                    className="min-w-0 flex-1 truncate text-left text-scroll text-[15px] text-[#101828] disabled:text-muted-foreground"
+                    className="min-w-0 flex-1 truncate text-left text-scroll text-[15px] text-[#101828]"
                   >
                     {item.name}
                   </button>
-                  {!itemDeleted && (
-                    <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                      {sourceTag(item)}
-                    </span>
-                  )}
-                  {itemDeleted ? (
+                  <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                    {sourceTag(item)}
+                  </span>
+                  {reason && (
                     <span className="shrink-0 rounded-md bg-destructive/10 px-1.5 py-0.5 text-[11px] text-destructive">
-                      已删除
+                      {UNAVAILABLE_TEXT[reason]}
                     </span>
-                  ) : (
-                    reason && (
-                      <span className="shrink-0 rounded-md bg-destructive/10 px-1.5 py-0.5 text-[11px] text-destructive">
-                        {UNAVAILABLE_TEXT[reason]}
-                      </span>
-                    )
                   )}
                   {editable && (
                     <button

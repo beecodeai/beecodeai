@@ -30,6 +30,7 @@ export async function softDeleteAgents(
   if (activeAgents.length === 0) return { agentIds: [], sessionIds: [], taskIds: [] }
 
   const deletedIds = new Set(activeAgents.map((agent) => agent.id))
+  // 不回写 teams.agentIds：团队编制/计数由 teamAgentsByIds 读侧过滤已删 Agent/电脑。
   const references = activeAgents.flatMap((agent) => [
     arrayContains(tasks.agentIds, [agent.id]),
     arrayContains(tasks.pausedAgentIds, [agent.id]),
@@ -134,7 +135,7 @@ export async function softDeleteAgents(
   for (const agent of activeAgents)
     await tx
       .update(agents)
-      .set({ name: `${agent.name} #${agent.id}`, deletedAt: at, updatedAt: at })
+      .set({ deletedAt: at, updatedAt: at })
       .where(and(eq(agents.id, agent.id), isNull(agents.deletedAt)))
 
   return {

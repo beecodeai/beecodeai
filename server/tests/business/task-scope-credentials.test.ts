@@ -154,7 +154,7 @@ describe('task-scoped credentials', () => {
     ).toBe('InvalidParams')
   })
 
-  it('lets repo members read but not manage, and deletes by canReadRepo removing credentialIds', async () => {
+  it('lets repo members read but not manage, and delete hides the credential from the task card', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)
     const created = await createTemporary(tokenA, taskId, 'secret.env', 'TOKEN=1')
@@ -186,11 +186,13 @@ describe('task-scoped credentials', () => {
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
       [taskId],
     )
-    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    // 故意不回写：任务卡按读侧过滤，存储层保留 id。
+    expect(taskRow?.credentialIds).toContain(credentialId)
+    expect((await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items).toEqual([])
     expect((await rpc('credential/get', { id: credentialId }, tokenA)).response.status).toBe(404)
   })
 
-  it('cleans task credential content and credentialIds on task close', async () => {
+  it('cleans task credential content and hides it on task close', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)
     const created = await createTemporary(tokenA, taskId, 'account.env', 'A=1')
@@ -214,7 +216,7 @@ describe('task-scoped credentials', () => {
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
       [taskId],
     )
-    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    expect(taskRow?.credentialIds).toContain(credentialId)
     expect((await rpc('credential/get', { id: credentialId }, tokenA)).response.status).toBe(404)
   })
 
@@ -508,28 +510,104 @@ describe('task-scoped credentials', () => {
     expect(updated.body.canManage).toBe(true)
   })
 
-  it('purges a deleted credential and removes it from task declarations', async () => {
+  it('credential usage falls back to snapshots for a deleted agent/computer', async () => {
+    const created = await rpc('credential/create', { name: 'usage', scope: 'personal' }, tokenA)
+    const credentialId = Number(created.body.id)
+    const computer = await rpc('computer/create', { name: 'usage computer' }, tokenA)
+    const computerId = Number(computer.body.computerId)
+    const agent = await rpc(
+      'agent/create',
+      { name: 'snapshot-agent', computerId, runtimeType: 'claude' },
+      tokenA,
+    )
+    const agentId = Number(agent.body.id)
+    await target.client.query('UPDATE "agents" SET "name"=$1, "deletedAt"=1 WHERE "id"=$2', [
+      'snapshot-agent #' + agentId,
+      agentId,
+    ])
+    await target.client.query('UPDATE "computers" SET "name"=$1, "deletedAt"=1 WHERE "id"=$2', [
+      'usage computer #' + computerId,
+      computerId,
+    ])
+    await target.client.query(
+      `INSERT INTO "auditEvents" ("action","targetType","targetId","targetName","actorType","actorUserId","actorAgentId","actorTaskId","actorName","outcome","after","createdAt")
+       VALUES ('daemon/credential/materialize','credential',$1,'usage','agent',1,$2,1,'Snapshot Agent','success',$3,1)`,
+      [String(credentialId), agentId, JSON.stringify({ computerId })],
+    )
+
+    const usage = await rpc('credential/usage', { credentialId }, tokenA)
+    expect(usage.body.items[0]).toMatchObject({
+      agentId,
+      agentName: 'Snapshot Agent',
+      computerId,
+      computerName: null,
+    })
+  })
+
+  it('superadmin can no longer list/read a deleted credential', async () => {
+    const created = await rpc('credential/create', { name: 'gone', scope: 'personal' }, tokenA)
+    const credentialId = created.body.id as number
+    await rpc('credential/delete', { id: credentialId }, tokenA)
+
+    const list = await rpc('credential/list', {}, superToken)
+    const ids = (list.body.items as Array<Record<string, unknown>>).map((item) => Number(item.id))
+    expect(ids).not.toContain(credentialId)
+    for (const item of list.body.items as Array<Record<string, unknown>>)
+      expect(item).not.toHaveProperty('deleted')
+    for (const method of ['credential/get', 'credential/reveal']) {
+      const res = await rpc(method, { id: credentialId }, superToken)
+      expect(res.response.status).toBe(404)
+      expect(res.body.code).toBe('ObjectNotFound')
+    }
+    const usage = await rpc('credential/usage', { credentialId }, superToken)
+    expect(usage.response.status).toBe(404)
+    expect(usage.body.code).toBe('ObjectNotFound')
+  })
+
+  it('rejects authorizing an already deleted credential', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)
-    const created = await rpc('credential/create', { name: 'purge', scope: 'personal' }, tokenA)
-    const credentialId = created.body.id as number
-    await rpc('task/authorizeCredential', { taskId, credentialId }, tokenA)
+    const created = await rpc('credential/create', { name: 'gone', scope: 'personal' }, tokenA)
+    const credentialId = Number(created.body.id)
     await rpc('credential/delete', { id: credentialId }, tokenA)
-    const visible = (await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items as Array<{
-      id: number
-    }>
-    expect(visible).toEqual([expect.objectContaining({ id: credentialId })])
-    const purged = await rpc(
-      'credential/delete',
-      { id: credentialId, purgeDeleted: true },
-      superToken,
-    )
-    expect(purged.body).toMatchObject({ deleted: true, removedFromTasks: 1 })
+
+    const authorized = await rpc('task/authorizeCredential', { taskId, credentialId }, tokenA)
+    expect(authorized.response.status).toBe(404)
+    expect(authorized.body.code).toBe('ObjectNotFound')
     const taskRow = await target.one<{ credentialIds: number[] }>(
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
       [taskId],
     )
     expect(taskRow?.credentialIds).not.toContain(credentialId)
-    expect((await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items).toEqual([])
+  })
+
+  it('deletes a credential and hides it from task declarations', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const created = await rpc('credential/create', { name: 'delete-me', scope: 'personal' }, tokenA)
+    const credentialId = created.body.id as number
+    await rpc('task/authorizeCredential', { taskId, credentialId }, tokenA)
+    await rpc('credential/delete', { id: credentialId }, tokenA)
+
+    const visible = (await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items as Array<{
+      id: number
+    }>
+    expect(visible).toEqual([])
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskId],
+    )
+    expect(taskRow?.credentialIds).toContain(credentialId)
+    const credentialRow = await target.one<{ deletedAt: number | null; envText: string }>(
+      'SELECT "deletedAt","envText" FROM "credentials" WHERE "id"=$1',
+      [credentialId],
+    )
+    expect(Number(credentialRow?.deletedAt)).toBeGreaterThan(0)
+    expect(credentialRow?.envText).toBe('')
+    const nameRow = await target.one<{ name: string }>(
+      'SELECT "name" FROM "credentials" WHERE "id"=$1',
+      [credentialId],
+    )
+    expect(nameRow?.name).toBe('delete-me')
   })
 })

@@ -523,6 +523,45 @@ it('normalizes legacy ccusage source ids from an older Daemon in both usage retu
   expect(result.body.taskUsage).toHaveLength(1)
 })
 
+it('usage keeps the report snapshot when the agent row is deleted', async () => {
+  const base = daemonHandler
+  daemonHandler = (path, body) => {
+    const response = base(path, body)
+    if (path !== '/api/daemon/runtime/usage') return response
+    if (response instanceof Promise) throw new Error('unexpected async base handler')
+    const payload = response.body as Record<string, unknown>
+    return {
+      ...response,
+      body: {
+        ...payload,
+        taskUsage: [
+          {
+            taskId: 1,
+            taskTitle: 'snapshot task',
+            agentId: 1,
+            agentName: 'Historical Agent',
+            runtimeType: 'claude',
+            sessionCount: 1,
+            inputTokens: 1,
+            outputTokens: 1,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
+            totalTokens: 2,
+            cacheHitRate: 0.5,
+          },
+        ],
+      },
+    }
+  }
+  await target.client.query('UPDATE "agents" SET "name"=$1, "deletedAt"=1 WHERE "id"=1', [
+    'Agent 1 #1',
+  ])
+  const result = await rpc('usage/generate', { computerId: 1, days: 7 })
+  expect(result.response.status).toBe(200)
+  const taskUsage = result.body.taskUsage as Array<{ agentName: string }>
+  expect(taskUsage[0]?.agentName).toBe('Historical Agent')
+})
+
 it('strips unknown session input while rejecting missing relations and offline computers before calls', async () => {
   expect((await rpc('session/gitStatus', { sessionId: 999 })).body.code).toBe('SessionNotFound')
   expect(
