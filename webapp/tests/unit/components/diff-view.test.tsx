@@ -87,3 +87,19 @@ it('只把 hunk 外的 # 文本灰化，hunk 内 # 内容仍是上下文', () =>
   expect(container.querySelectorAll('.diff-comment')).toHaveLength(1)
   expect(container.querySelector('.diff-code')?.textContent).toBe('# 上下文')
 })
+
+it('前导空格的 # 和空 # 灰化，普通 text 不灰', () => {
+  const { container } = render(
+    <DiffView
+      lines={[
+        { type: 'text', text: '  # 缩进注释' },
+        { type: 'text', text: '#' },
+        { type: 'text', text: '普通说明' },
+        { type: 'text', text: '   ' },
+      ]}
+    />,
+  )
+  const comments = [...container.querySelectorAll('.diff-comment')]
+  expect(comments.map((node) => node.textContent)).toEqual(['  # 缩进注释', '#'])
+  expect(container.querySelectorAll('.diff-text')).toHaveLength(4)
+})
