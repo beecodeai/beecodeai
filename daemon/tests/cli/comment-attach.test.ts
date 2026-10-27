@@ -379,6 +379,20 @@ describe('comment create --attach', () => {
     expect(requests.some((request) => request.url.includes('comment/create'))).toBe(false)
   })
 
+  it('rejects an empty path before the reply barrier reads unread events', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const { result, uploads, requests } = await runCommentAttach(
+      ['comment', 'create', '--task-id', '1019', '--content', 'x', '--attach', '=完整提案'],
+      { unread: { count: 1, text: '你有一条更新', throughEventId: 123 } },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('--attach 缺少文件路径')
+    expect(uploads).toHaveLength(0)
+    expect(requests.some((request) => request.url.includes('readUnread'))).toBe(false)
+    expect(requests.some((request) => request.url.includes('comment/create'))).toBe(false)
+  })
+
   it('keeps the raw --attach values in held output', async () => {
     mkdirSync(tempDir, { recursive: true })
     const path = join(tempDir, 'report.md')

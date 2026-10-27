@@ -204,6 +204,10 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
               : readFileSync(opts.contentFile, 'utf8')
           const attachmentArgs = opts.attach ?? []
           const attachments = attachmentArgs.map(parseAttachmentArg)
+          for (const { path: filePath } of attachments) {
+            if (filePath.length === 0)
+              throw invalidParams('--attach 缺少文件路径（写法：<path>=<链接文字>）')
+          }
           const params: Record<string, unknown> = {
             taskId,
             content,
@@ -281,10 +285,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           }
 
           if (attachments.length > 0) {
-            for (const { path: filePath } of attachments) {
-              if (filePath.length === 0)
-                throw invalidParams('--attach 缺少文件路径（写法：<path>=<链接文字>）')
-            }
             const references: string[] = []
             for (const { path: filePath, label } of attachments) {
               const uploaded = await uploadAttachment(filePath, services, taskId)
