@@ -534,7 +534,7 @@ Git 配置由部署自动写入，App Git 页只查看/覆盖；这与 OIDC 登�
 
 Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时在 `components/gitea/gitea.env` 写 `GITEA_ROOT_URL=https://git.example.com`（证书链要能被 Gitea 容器信任）。
 
-SSO 默认：`DISABLE_REGISTRATION=true`、`ACCOUNT_LINKING=login`、`USERNAME=preferred_username`、`GITEA_PASSWORD_SIGNIN_ENABLED=0`、`GITEA_BASIC_AUTH_ENABLED=0`。首次安装安装器自动开一次性密码窗口（日志 `password window=1 reason=first-install`），按 6.4 绑定 admin 后显式设 0；升级时若有本地用户或未绑 SSO 的 admin，会自动开窗口（`reason=local-users` / `admin-not-linked`），不会锁死。
+SSO 默认：`DISABLE_REGISTRATION=true`、`ACCOUNT_LINKING=login`、`USERNAME=preferred_username`、`GITEA_PASSWORD_SIGNIN_ENABLED=0`、`GITEA_BASIC_AUTH_ENABLED=0`。首次安装安装器自动开一次性密码窗口（日志 `password window=1 reason=first-install`），按 6.4 绑定 admin 后显式设 0；升级时若有本地用户、未绑 SSO 的 admin、或没有 admin（`reason=local-users` / `admin-not-linked` / `admin-missing`），会自动开窗口，不会锁死。
 
 ### 6.3 单独安装 / 跨机
 

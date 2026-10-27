@@ -31,7 +31,7 @@ sudo ./components/gitea/install.sh
 Gitea 启动参数：`ENABLE_AUTO_REGISTRATION=true`、`USERNAME=preferred_username`、`ACCOUNT_LINKING=login`。
 
 - **首次安装**：安装器检测到空库，自动开一次性密码窗口（日志 `password window=1 reason=first-install`）。先在 App 完成 Server 管理员初始化，然后用 `data/gitea/admin-password` 登录 Gitea，登录状态下打开 `/user/oauth2/beecodeai` 绑定 SSO；之后在 `gitea.env` 设 `GITEA_PASSWORD_SIGNIN_ENABLED=0` 并重跑 install（日志 `window=0 reason=explicit`）。
-- **升级**：有本地非 admin 用户、或本地 admin 未绑 SSO 时，安装器自动开窗口（`reason=local-users` / `admin-not-linked`），不会把旧用户锁在门外；全部绑定后显式设 0。
+- **升级**：有本地非 admin 用户、本地 admin 未绑 SSO、或 admin 缺失时，安装器自动开窗口（`reason=local-users` / `admin-not-linked` / `admin-missing`），不会把旧用户锁在门外；全部绑定后显式设 0。
 - 窗口只恢复 Web 密码表单；`GITEA_BASIC_AUTH_ENABLED=0` 时旧用户原来的 Git HTTPS 密码推送仍不可用，绑定后用 access token。
 - loopback 部署（`PUBLIC_URL` 是 127.0.0.1）跳过登录源：Gitea 容器访问不到宿主回环；要 SSO 必须把 `PUBLIC_URL` 或 `GITEA_SERVER_PUBLIC_URL` 设成容器可达地址。
 

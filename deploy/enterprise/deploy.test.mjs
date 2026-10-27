@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -105,6 +105,8 @@ const fakeDockerLines = [
   '    exit 0 ;;',
   '  run)',
   '    if [[ "$*" == *"gitea-runner-token.js"* ]]; then echo "RUNNER_TOKEN_RUN" >>"$FAKE_DOCKER_LOG"; exit 0; fi',
+  '    if [[ -f "$FAKE_DOCKER_STATE/window-fail" && "$stdin" == *"to_regclass"* ]]; then exit 1; fi',
+  '    if [[ -f "$FAKE_DOCKER_STATE/count-fail" && "$stdin" == *"action_runner_token"* && "$stdin" == *"count(*)"* ]]; then exit 1; fi',
   '    if [[ "$stdin" == *"from login_source"* ]]; then exit 0; fi',
   '    if [[ "$stdin" == *"to_regclass"* ]]; then',
   '      if [[ -f "$FAKE_DOCKER_STATE/upgrade" ]]; then echo t; else echo f; fi',
@@ -241,6 +243,11 @@ test('deploy.env rejects removed keys and invalid values', () => {
   result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /belongs in components\/gitea\/gitea.env/)
+
+  writeDeployEnv(pkg, ['GITEA_RUNNER_TOKEN=old'])
+  result = bash(pkg, '. components/lib/common.sh; ensure_deploy_env')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /removed; the built-in runner/)
 
   writeDeployEnv(pkg)
   writeFileSync(join(pkg, 'deploy.env'), readFileSync(join(pkg, 'deploy.env'), 'utf8').replace('PORT=19630', 'PORT=70000'))
@@ -456,6 +463,52 @@ test('gitea installer opens the migration window for local users and respects ex
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /password window=0 reason=explicit/)
   assert.match(result.stderr, /GITEA_PASSWORD_SIGNIN_ENABLED=0 with local-users/)
+})
+
+test('gitea installer fails when the window query fails', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(fake.state, 'window-fail'), '')
+  const result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /cannot query the Gitea database for the password window/)
+})
+
+test('gitea installer deactivates instance tokens even when the count query fails', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  artifact(pkg)
+  const fake = fakeTools(pkg)
+  writeFileSync(join(fake.state, 'count-fail'), '')
+  const result = run(pkg, join(pkg, 'components/gitea/install.sh'), fake.env)
+  assert.equal(result.status, 0, result.stderr)
+  const log = readFileSync(join(pkg, 'fake.log'), 'utf8')
+  assert.match(log, /UPDATE action_runner_token SET is_active = false/)
+  assert.match(log, /DELETE FROM action_runner/)
+})
+
+test('gitea-runner refuses to install when the VM boundary cannot be verified', () => {
+  const pkg = packageCopy()
+  writeDeployEnv(pkg)
+  const fake = fakeTools(pkg)
+  for (const tool of ['bash', 'dirname', 'mkdir', 'chmod', 'cat', 'sed', 'tr', 'head', 'seq', 'sleep', 'basename', 'printenv']) {
+    const resolved = spawnSync('bash', ['-lc', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim()
+    if (resolved) symlinkSync(resolved, join(fake.bin, tool))
+  }
+  writeFileSync(
+    join(fake.bin, 'id'),
+    '#!/usr/bin/env bash\nif [ "${1:-}" = "-u" ]; then echo 0; else exec /usr/bin/id "$@"; fi\n',
+    { mode: 0o755 },
+  )
+  const env = { ...fake.env, PATH: fake.bin }
+  let result = run(pkg, join(pkg, 'components/gitea-runner/install.sh'), env)
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /systemd-detect-virt is required/)
+
+  result = run(pkg, join(pkg, 'components/gitea-runner/install.sh'), { ...env, GITEA_RUNNER_ALLOW_NON_VM: '1' })
+  assert.match(result.stderr, /the VM boundary is not verified/)
 })
 
 test('server installer generates the runner token only when Actions is on and keeps manual files', () => {

@@ -42,9 +42,14 @@ docker compose version >/dev/null 2>&1 || fail "docker compose v2 is required"
 
 ALLOW_NON_VM=$(printenv GITEA_RUNNER_ALLOW_NON_VM 2>/dev/null || true)
 [ -n "$ALLOW_NON_VM" ] || ALLOW_NON_VM=0
-if command -v systemd-detect-virt >/dev/null 2>&1 && ! systemd-detect-virt --vm >/dev/null 2>&1; then
+if ! command -v systemd-detect-virt >/dev/null 2>&1; then
   if [ "$ALLOW_NON_VM" != "1" ]; then
-    fail "not a VM ($(systemd-detect-virt 2>/dev/null || true)); run the Gitea Runner in a dedicated VM, or set GITEA_RUNNER_ALLOW_NON_VM=1 only for a test"
+    fail "systemd-detect-virt is required to verify the VM boundary; install it, or set GITEA_RUNNER_ALLOW_NON_VM=1 only for a test"
+  fi
+  warn "GITEA_RUNNER_ALLOW_NON_VM=1: systemd-detect-virt is missing; the VM boundary is not verified"
+elif ! systemd-detect-virt --vm >/dev/null 2>&1; then
+  if [ "$ALLOW_NON_VM" != "1" ]; then
+    fail "not a VM (systemd-detect-virt: $(systemd-detect-virt 2>/dev/null || true)); run the Gitea Runner in a dedicated VM, or set GITEA_RUNNER_ALLOW_NON_VM=1 only for a test"
   fi
   warn "GITEA_RUNNER_ALLOW_NON_VM=1: the VM boundary is not verified"
 fi

@@ -232,6 +232,7 @@ unsupported_key_hint() {
     GITEA_IMAGE|GITEA_HTTP_PORT|GITEA_SSH_PORT|GITEA_ROOT_URL|GITEA_DB_HOST|GITEA_DB_PORT|GITEA_DB_NAME|GITEA_DB_USER|GITEA_DB_SSL_MODE|GITEA_DB_NETWORK|GITEA_SERVER_PUBLIC_URL|GITEA_ADMIN_USER|GITEA_ACTIONS_ENABLED|GITEA_PASSWORD_SIGNIN_ENABLED|GITEA_BASIC_AUTH_ENABLED)
       printf '%s' "belongs in components/gitea/gitea.env" ;;
     GITEA_RUNNER_ENABLED) printf '%s' "removed; use GITEA_ACTIONS_ENABLED in components/gitea/gitea.env and install components/gitea-runner on a VM" ;;
+    GITEA_RUNNER_TOKEN) printf '%s' "removed; the built-in runner is gone; install components/gitea-runner on a VM and use data/endpoints/gitea-runner-registration.env" ;;
     EXTERNAL_DEPS|EXTERNAL_ENV_FILE|SKIP_MEILISEARCH|SKIP_OIDC)
       printf '%s' "removed; install the component explicitly instead of skipping it" ;;
     DATABASE_URL) printf '%s' "removed; set SERVER_DATABASE_URL in components/server/server.env" ;;

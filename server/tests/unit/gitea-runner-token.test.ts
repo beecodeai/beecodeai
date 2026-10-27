@@ -145,4 +145,24 @@ describe('generateRunnerRegistration', () => {
       }),
     ).rejects.toThrow(/missing GITEA_URL or GITEA_SERVICE_TOKEN/)
   })
+
+  it('fails when the existing registration file cannot be read', async () => {
+    const dir = tempDir()
+    const endpointFile = path.join(dir, 'gitea.env')
+    const outputFile = path.join(dir, 'out.env')
+    fs.writeFileSync(
+      endpointFile,
+      'GITEA_URL=http://gitea.local:3000\nGITEA_SERVICE_TOKEN=svc-token\n',
+    )
+    fs.mkdirSync(outputFile)
+    await expect(
+      generateRunnerRegistration({
+        endpointFile,
+        outputFile,
+        deployment: 'default',
+        orgName: 'beecodeai',
+        fetchImpl: (async () => json({})) as typeof fetch,
+      }),
+    ).rejects.toThrow(/cannot read Gitea endpoint/)
+  })
 })

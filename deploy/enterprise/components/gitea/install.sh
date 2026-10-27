@@ -213,28 +213,43 @@ create_service_token() {
 # install; to_regclass tells us whether the table exists yet.
 detect_password_window() {
   local password="$1" table_exists total local_users admins unlinked_admin configured reason
-  table_exists=$(gitea_db_run "$password" "SELECT to_regclass('public.user') IS NOT NULL;" 2>/dev/null | tr -d '[:space:]') || table_exists=""
+  if ! table_exists=$(gitea_db_run "$password" "SELECT to_regclass('public.user') IS NOT NULL;"); then
+    fail "cannot query the Gitea database for the password window"
+  fi
+  table_exists=$(printf '%s' "$table_exists" | tr -d '[:space:]')
   if [[ "$table_exists" != "t" ]]; then
     reason="first-install"
     total=0
     local_users=0
   else
-    total=$(gitea_db_run "$password" 'SELECT count(*) FROM "user";' 2>/dev/null | tr -d '[:space:]') || total=0
-    local_users=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = false AND login_type = 0 AND type = 0 AND is_active = true;' 2>/dev/null | tr -d '[:space:]') || local_users=0
-    case "$total" in ''|*[!0-9]*) total=0 ;; esac
-    case "$local_users" in ''|*[!0-9]*) local_users=0 ;; esac
+    if ! total=$(gitea_db_run "$password" 'SELECT count(*) FROM "user";'); then
+      fail "cannot count Gitea users for the password window"
+    fi
+    if ! local_users=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = false AND login_type = 0 AND type = 0 AND is_active = true;'); then
+      fail "cannot count local Gitea users for the password window"
+    fi
+    total=$(printf '%s' "$total" | tr -d '[:space:]')
+    local_users=$(printf '%s' "$local_users" | tr -d '[:space:]')
+    case "$total" in ''|*[!0-9]*) fail "unexpected Gitea user count: $total" ;; esac
+    case "$local_users" in ''|*[!0-9]*) fail "unexpected local Gitea user count: $local_users" ;; esac
     if [[ "$total" -eq 0 ]]; then
       reason="first-install"
     elif [[ "$local_users" -gt 0 ]]; then
       reason="local-users"
     else
-      admins=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = true AND is_active = true;' 2>/dev/null | tr -d '[:space:]') || admins=0
-      case "$admins" in ''|*[!0-9]*) admins=0 ;; esac
+      if ! admins=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = true AND is_active = true;'); then
+        fail "cannot count Gitea admins for the password window"
+      fi
+      admins=$(printf '%s' "$admins" | tr -d '[:space:]')
+      case "$admins" in ''|*[!0-9]*) fail "unexpected Gitea admin count: $admins" ;; esac
       if [[ "$admins" -eq 0 ]]; then
         reason="admin-missing"
       else
-        unlinked_admin=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" u WHERE u.is_admin = true AND u.is_active = true AND NOT EXISTS (SELECT 1 FROM external_login_user e WHERE e.user_id = u.id);' 2>/dev/null | tr -d '[:space:]') || unlinked_admin=0
-        case "$unlinked_admin" in ''|*[!0-9]*) unlinked_admin=0 ;; esac
+        if ! unlinked_admin=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" u WHERE u.is_admin = true AND u.is_active = true AND NOT EXISTS (SELECT 1 FROM external_login_user e WHERE e.user_id = u.id);'); then
+          fail "cannot check SSO-linked Gitea admins for the password window"
+        fi
+        unlinked_admin=$(printf '%s' "$unlinked_admin" | tr -d '[:space:]')
+        case "$unlinked_admin" in ''|*[!0-9]*) fail "unexpected unlinked Gitea admin count: $unlinked_admin" ;; esac
         if [[ "$unlinked_admin" -gt 0 ]]; then
           reason="admin-not-linked"
         else
@@ -261,21 +276,20 @@ detect_password_window() {
 
 # The built-in runner is gone, but old deployments may still carry its record
 # and an instance-level registration token that can register a repo-wide
-# runner. Deactivate those tokens even when the record was deleted by hand.
+# runner. The UPDATE/DELETE run unconditionally; the counts are only for logs,
+# so a count query failure cannot leave a token active.
 cleanup_legacy_runner() {
   local password="$1" count
-  count=$(gitea_db_run "$password" 'SELECT count(*) FROM action_runner_token WHERE owner_id = 0 AND is_active = true;' 2>/dev/null | tr -d '[:space:]') || count=0
-  case "$count" in ''|*[!0-9]*) count=0 ;; esac
-  if [[ "$count" -gt 0 ]]; then
-    gitea_db_run "$password" 'UPDATE action_runner_token SET is_active = false WHERE owner_id = 0;' >/dev/null ||
-      fail "failed to deactivate instance-level runner tokens"
+  count=$(gitea_db_run "$password" 'SELECT count(*) FROM action_runner_token WHERE owner_id = 0 AND is_active = true;' 2>/dev/null) || count=""
+  gitea_db_run "$password" 'UPDATE action_runner_token SET is_active = false WHERE owner_id = 0;' >/dev/null ||
+    fail "failed to deactivate instance-level runner tokens"
+  if [[ "$count" =~ ^[0-9]+$ ]] && [[ "$count" -gt 0 ]]; then
     log "  [runner] deactivated $count instance-level registration token(s); instance-level runners are not supported"
   fi
-  count=$(gitea_db_run "$password" "SELECT count(*) FROM action_runner WHERE name = 'beecodeai-$DEPLOYMENT-runner';" 2>/dev/null | tr -d '[:space:]') || count=0
-  case "$count" in ''|*[!0-9]*) count=0 ;; esac
-  if [[ "$count" -gt 0 ]]; then
-    gitea_db_run "$password" "DELETE FROM action_runner WHERE name = 'beecodeai-$DEPLOYMENT-runner';" >/dev/null ||
-      fail "failed to delete the legacy built-in runner record"
+  count=$(gitea_db_run "$password" "SELECT count(*) FROM action_runner WHERE name = 'beecodeai-$DEPLOYMENT-runner';" 2>/dev/null) || count=""
+  gitea_db_run "$password" "DELETE FROM action_runner WHERE name = 'beecodeai-$DEPLOYMENT-runner';" >/dev/null ||
+    fail "failed to delete the legacy built-in runner record"
+  if [[ "$count" =~ ^[0-9]+$ ]] && [[ "$count" -gt 0 ]]; then
     log "  [runner] removed legacy built-in runner record (beecodeai-$DEPLOYMENT-runner)"
   fi
 }

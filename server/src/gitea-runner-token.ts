@@ -38,11 +38,8 @@ function readEnvFile(file: string): Map<string, string> {
 }
 
 function existingOrg(file: string): string {
-  try {
-    return (readEnvFile(file).get('GITEA_RUNNER_ORG') ?? '').trim()
-  } catch {
-    return ''
-  }
+  if (!fs.existsSync(file)) return ''
+  return (readEnvFile(file).get('GITEA_RUNNER_ORG') ?? '').trim()
 }
 
 async function requestRegistrationToken(
