@@ -194,7 +194,7 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       const client = syncClient()
       if (!client) throw new Error('未连接服务器')
       await client.credential.delete({ id })
-      // 软删后服务器会从任务摘除授权；不本地猜结果，失效在途读后重拉列表。
+      // 软删后服务端读侧过滤；不本地猜结果，失效在途读后重拉列表。
       invalidateGlobalReads()
       await get()
         .fetchCredentials({ force: true })

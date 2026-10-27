@@ -338,7 +338,7 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
     const repoCount = Number(repoRow?.count ?? 0)
     if (repoCount > 0)
       throw new RpcError('TeamHasRepos', '团队下仍有代码库，不能删除', { repoCount })
-    // 团队软删 = 删除：团队凭证一并软删并清空秘密，从所有任务摘除授权。
+    // 团队软删 = 删除：团队凭证一并软删并清空秘密；任务读侧过滤，不回写 tasks.credentialIds。
     const teamCredentialRows = await tx
       .select({ id: credentials.id })
       .from(credentials)

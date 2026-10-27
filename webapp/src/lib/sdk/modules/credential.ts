@@ -197,7 +197,7 @@ export class CredentialModule {
     return this.#http.post('credential/update', { ...params })
   }
 
-  /** 软删凭证；同时从所有任务摘除授权，不可恢复。 */
+  /** 软删凭证；任务凭证卡/daemon 上下文读侧过滤，不可恢复。 */
   delete(params: { id: number }): Promise<{ deleted: true }> {
     return this.#http.post('credential/delete', { ...params })
   }

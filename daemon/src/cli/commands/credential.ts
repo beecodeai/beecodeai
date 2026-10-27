@@ -286,7 +286,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential delete
   ds.command('delete')
-    .description('删除 Credential（软删并同时从所有任务移除）')
+    .description('删除 Credential（软删；任务中不再展示/可用）')
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
