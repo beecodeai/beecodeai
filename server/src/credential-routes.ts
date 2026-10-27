@@ -20,7 +20,11 @@ import {
   stamp,
 } from './business-shared.js'
 import { isEnvTextLine } from './credential-catalog.js'
-import { normalizeDisplayName, normalizeFileName } from './credential-file-name.js'
+import {
+  normalizeDisplayName,
+  normalizeFileName,
+  temporaryCredentialFileName,
+} from './credential-file-name.js'
 import type { ServerOrm } from './db/database.js'
 import {
   agents,
@@ -1157,7 +1161,7 @@ const credentialCreateTemporary: RpcHandler = async (ctx, raw) => {
   const sizeBytes = validateFileContent(p.content, p.contentEncoding)
   if (sizeBytes === 0) throw new RpcError('InvalidParams', '凭证文件不能为空')
   const displayName = normalizeDisplayName(p.name)
-  const fileName = normalizeFileName(p.name)
+  const fileName = temporaryCredentialFileName(displayName)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox

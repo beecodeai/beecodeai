@@ -117,7 +117,7 @@ describe('task-scoped credentials', () => {
       'SELECT "name","content","sizeBytes" FROM "credentialFiles" WHERE "credentialId"=$1',
       [credentialId],
     )
-    expect(file?.name).toBe('证书.pem')
+    expect(file?.name).toBe('tmp-credential.pem')
     expect(file?.content.startsWith('enc:')).toBe(true)
     expect(Number(file?.sizeBytes)).toBe(Buffer.byteLength('certificate-bytes', 'utf8'))
     const taskRow = await target.one<{ credentialIds: number[] }>(
@@ -136,7 +136,7 @@ describe('task-scoped credentials', () => {
     })
     const revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
     expect(revealed.body.files[0]).toMatchObject({
-      name: '证书.pem',
+      name: 'tmp-credential.pem',
       content,
       contentEncoding: 'base64',
     })
@@ -159,6 +159,11 @@ describe('task-scoped credentials', () => {
     const taskId = await createTask(tokenA, repoId)
     const created = await createTemporary(tokenA, taskId, 'secret.env', 'TOKEN=1')
     const credentialId = created.body.credentialId as number
+    const sourceFile = await target.one<{ name: string }>(
+      'SELECT "name" FROM "credentialFiles" WHERE "credentialId"=$1',
+      [credentialId],
+    )
+    expect(sourceFile?.name).toBe('tmp-credential.env')
 
     const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
     await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)

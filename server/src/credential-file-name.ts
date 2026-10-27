@@ -4,6 +4,8 @@
  * 两个名字职责分开（Boss 214809/214815/214820）：
  * - credentials.name（凭证展示名）用 normalizeDisplayName：只喂 Markdown 标签/UI，不进任何路径。
  * - credentialFiles.name（文件名）用 normalizeFileName：严格规范化后直接落盘 = prompt path = UI 名。
+ * - 任务临时凭证（createTemporary）的落盘名用 temporaryCredentialFileName：
+ *   主体固定 tmp-credential，只保留展示名里的后缀，展示名的主体不进路径。
  *
  * 规范源只有本模块一处；daemon 只做安全校验（isSafeFileName），客户端不做规范化。
  */
@@ -83,4 +85,29 @@ export function normalizeFileName(raw: string): string {
     name = dotPrefix + capUtf8Bytes(stem, maxStem).replace(/-+$/, '') + ext
   }
   return name
+}
+
+/**
+ * 任务临时凭证的落盘文件名（Boss 251301）：
+ * 展示名 → normalizeFileName → 取后缀（dotfile 整个作为后缀；复合后缀保留；后缀主体限长 32 字节）
+ * → `tmp-credential` + 后缀；无后缀就是 `tmp-credential`。
+ *
+ * 主体固定英文、带 tmp 标识，避免原文件名的中文/长度/特殊字符进入路径；
+ * 原文件名主体保留在凭证展示名里（Agent 在 credential name 与 credential use 输出中可见）。
+ * 同一凭证只有一个临时文件，固定主体不会撞名。
+ */
+export function temporaryCredentialFileName(displayName: string): string {
+  const suffix = temporaryFileSuffix(normalizeFileName(displayName))
+  return suffix ? `tmp-credential${suffix}` : 'tmp-credential'
+}
+
+/** 从已规范化的文件名取后缀；dotfile 整个作为后缀；含点超过 33 字节则不取后缀（与 normalizeFileName 的 32 字节后缀主体一致）。 */
+function temporaryFileSuffix(normalizedName: string): string {
+  const firstDot = normalizedName.indexOf('.')
+  if (firstDot === -1) return ''
+  const suffix =
+    firstDot === 0 && !normalizedName.slice(1).includes('.')
+      ? normalizedName
+      : normalizedName.slice(firstDot)
+  return Buffer.byteLength(suffix, 'utf8') <= 33 ? suffix : ''
 }

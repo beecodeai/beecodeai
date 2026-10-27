@@ -604,8 +604,13 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     <X size={10} />
                   </button>
                   {att.status === 'staged-temporary-credential' && (
-                    <span className="absolute bottom-0 left-0 rounded-tr bg-white/90 px-1 text-xs">
-                      🎫
+                    <span className="absolute bottom-0 left-0 flex items-center rounded-tr bg-white/90 px-1">
+                      <KeyRound
+                        size={12}
+                        role="img"
+                        aria-label="临时凭证"
+                        className="text-[#666]"
+                      />
                     </span>
                   )}
                 </div>
@@ -623,7 +628,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                       <span className="text-[9px] text-[#888]">{formatUploadBytes(att.size)}</span>
                     )}
                     {att.status === 'staged-temporary-credential' && (
-                      <span className="text-xs">🎫</span>
+                      <KeyRound
+                        size={12}
+                        role="img"
+                        aria-label="临时凭证"
+                        className="text-[#666]"
+                      />
                     )}
                   </div>
                   <button

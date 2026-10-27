@@ -2,7 +2,8 @@
  * TemporaryCredentialForm — 添加临时凭证表单
  *
  * 单屏：上传文件（选中即暂存草稿）+ 粘贴文本（确认后暂存草稿）。
- * 粘贴无文件名输入，固定 Credential.txt；内容原样保留不 trim，trim 只用于判空禁用。
+ * 粘贴无文件名输入，固定展示名 临时凭证.txt；Agent 落盘名由 Server 统一生成（tmp-credential.<后缀>）。
+ * 内容原样保留不 trim，trim 只用于判空禁用。
  */
 
 import { FileUp } from 'lucide-react'
@@ -10,7 +11,7 @@ import { useCallback, useState } from 'react'
 import { Button } from '@/components/ui'
 import { MAX_CREDENTIAL_FILE_BYTES } from '@/utils/credential-files'
 
-export const PASTE_CREDENTIAL_NAME = 'Credential.txt'
+export const PASTE_CREDENTIAL_NAME = '临时凭证.txt'
 
 interface TemporaryCredentialFormProps {
   /** 选择文件：拉起系统文件选择（选中即暂存，无二次确认） */

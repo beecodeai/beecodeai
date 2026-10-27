@@ -320,7 +320,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
       ),
     )
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith('请排查\n\n[🎫 account.env](mention://credential/42)'),
+      expect(onSend).toHaveBeenCalledWith('请排查\n\n[🔑 account.env](mention://credential/42)'),
     )
     await waitFor(() => expect(mockCredentialDelete).toHaveBeenCalledWith({ id: 42 }))
     expect(useTaskDraftStore.getState().getDraft(1).attachments[0]).toMatchObject({
@@ -333,7 +333,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     const onSend = vi.fn().mockResolvedValue(true)
     mockCreateTemporary.mockResolvedValue({
       credentialId: 43,
-      name: 'Credential.txt',
+      name: '临时凭证.txt',
       sizeBytes: 10,
       createdAt: 1,
     })
@@ -341,7 +341,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
       useTaskDraftStore.getState().setDraft(1, '请使用', [
         {
           id: 'pasted-credential',
-          name: 'Credential.txt',
+          name: '临时凭证.txt',
           previewData: '',
           type: 'file',
           size: 10,
@@ -357,13 +357,13 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     await waitFor(() =>
       expect(mockCreateTemporary).toHaveBeenCalledWith({
         taskId: 1,
-        name: 'Credential.txt',
+        name: '临时凭证.txt',
         content: '  ghp_xxx\n',
         contentEncoding: 'utf8',
       }),
     )
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith('请使用\n\n[🎫 Credential.txt](mention://credential/43)'),
+      expect(onSend).toHaveBeenCalledWith('请使用\n\n[🔑 临时凭证.txt](mention://credential/43)'),
     )
   })
 

@@ -106,11 +106,11 @@ export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string
     .join('\n')
 }
 
-/** 生成临时凭证引用 Markdown：[`🎫 name`](mention://credential/<id>)。 */
+/** 生成临时凭证引用 Markdown：[`🔑 name`](mention://credential/<id>)。 */
 export function getCredentialMarkdown(
   items: Array<{ credentialId: number; name: string }>,
 ): string {
   return items
-    .map((item) => `[🎫 ${sanitizeLinkText(item.name)}](mention://credential/${item.credentialId})`)
+    .map((item) => `[🔑 ${sanitizeLinkText(item.name)}](mention://credential/${item.credentialId})`)
     .join('\n')
 }
