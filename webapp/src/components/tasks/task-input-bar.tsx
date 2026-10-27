@@ -32,6 +32,7 @@ import {
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
 import { isTeamVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
+import { PASTE_CREDENTIAL_NAME } from '@/components/tasks/temporary-credential-form.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
@@ -280,7 +281,7 @@ export function TaskInputBar({
             'text' in attachment
               ? await useCredentialStore.getState().createTemporaryCredential({
                   taskId,
-                  name: 'Credential.txt',
+                  name: PASTE_CREDENTIAL_NAME,
                   content: attachment.text,
                   contentEncoding: 'utf8',
                 })

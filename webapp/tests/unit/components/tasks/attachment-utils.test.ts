@@ -146,14 +146,14 @@ describe('sanitizeLinkText', () => {
 })
 
 describe('getCredentialMarkdown', () => {
-  it('生成 [🎫 name](mention://credential/<id>)', () => {
+  it('生成 [🔑 name](mention://credential/<id>)', () => {
     expect(getCredentialMarkdown([{ credentialId: 42, name: 'secret.env' }])).toBe(
-      '[🎫 secret.env](mention://credential/42)',
+      '[🔑 secret.env](mention://credential/42)',
     )
   })
   it('名字经 sanitizeLinkText 清理', () => {
     expect(getCredentialMarkdown([{ credentialId: 7, name: '_x_.env' }])).toBe(
-      '[🎫 \\_x\\_.env](mention://credential/7)',
+      '[🔑 \\_x\\_.env](mention://credential/7)',
     )
   })
 })

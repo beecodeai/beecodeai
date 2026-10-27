@@ -250,7 +250,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
         }),
       ]),
     )
-    expect(screen.getByText('🎫')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '临时凭证' })).toBeInTheDocument()
   })
 
   it('stages a pasted temporary credential with fixed name and raw text', async () => {
@@ -266,12 +266,13 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     await waitFor(() =>
       expect(attachmentsChanged).toHaveBeenCalledWith([
         expect.objectContaining({
-          name: 'Credential.txt',
+          name: '临时凭证.txt',
           status: 'staged-temporary-credential',
           text: '  ghp_xxx\n',
         }),
       ]),
     )
+    expect(screen.getByText('临时凭证.txt')).toBeInTheDocument()
   })
 
   it('disables paste confirm when content is empty or whitespace', async () => {
