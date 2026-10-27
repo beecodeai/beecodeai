@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import rrule from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
@@ -53,14 +53,20 @@ export async function closeTaskAndChainRecurring(
     return null
   }
 
-  // 继任实例不继承任务作用域凭证（原任务凭证随原任务关闭被清理；跨实例引用会让 daemon 物化报错）。
-  const taskScopedCredentialIds = task.credentialIds.length
+  // 继任实例只继承存活、非任务作用域的凭证：已删凭证不复制，任务临时凭证随原任务关闭清理。
+  const liveCredentialIds = task.credentialIds.length
     ? new Set(
         (
           await tx
             .select({ id: credentials.id })
             .from(credentials)
-            .where(and(inArray(credentials.id, task.credentialIds), isNotNull(credentials.taskId)))
+            .where(
+              and(
+                inArray(credentials.id, task.credentialIds),
+                isNull(credentials.deletedAt),
+                isNull(credentials.taskId),
+              ),
+            )
         ).map((row) => Number(row.id)),
       )
     : new Set<number>()
@@ -84,7 +90,7 @@ export async function closeTaskAndChainRecurring(
       dtstart: task.dtstart,
       recurringAgentIds: task.recurringAgentIds,
       nextRunAt: task.nextRunAt,
-      credentialIds: task.credentialIds.filter((id) => !taskScopedCredentialIds.has(Number(id))),
+      credentialIds: task.credentialIds.filter((id) => liveCredentialIds.has(Number(id))),
       referencedRepoIds: task.referencedRepoIds,
     })
     .returning()

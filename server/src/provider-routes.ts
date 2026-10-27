@@ -1,4 +1,4 @@
-import { and, asc, sql as dbSql, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   type AuditFields,
@@ -330,7 +330,6 @@ const providerDelete: RpcHandler = async (ctx, raw) => {
     const [row] = await tx
       .update(modelProviders)
       .set({
-        name: dbSql`${modelProviders.name} || ' #' || ${modelProviders.id}::text`,
         apiKey: '',
         deletedAt: time,
         updatedAt: time,

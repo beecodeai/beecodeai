@@ -154,7 +154,7 @@ describe('task-scoped credentials', () => {
     ).toBe('InvalidParams')
   })
 
-  it('lets repo members read but not manage, and deletes by canReadRepo removing credentialIds', async () => {
+  it('lets repo members read but not manage, and delete hides the credential from the task card', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)
     const created = await createTemporary(tokenA, taskId, 'secret.env', 'TOKEN=1')
@@ -186,11 +186,13 @@ describe('task-scoped credentials', () => {
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
       [taskId],
     )
-    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    // 故意不回写：任务卡按读侧过滤，存储层保留 id。
+    expect(taskRow?.credentialIds).toContain(credentialId)
+    expect((await rpc('task/getCredentials', { id: taskId }, tokenA)).body.items).toEqual([])
     expect((await rpc('credential/get', { id: credentialId }, tokenA)).response.status).toBe(404)
   })
 
-  it('cleans task credential content and credentialIds on task close', async () => {
+  it('cleans task credential content and hides it on task close', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)
     const created = await createTemporary(tokenA, taskId, 'account.env', 'A=1')
@@ -214,7 +216,7 @@ describe('task-scoped credentials', () => {
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
       [taskId],
     )
-    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    expect(taskRow?.credentialIds).toContain(credentialId)
     expect((await rpc('credential/get', { id: credentialId }, tokenA)).response.status).toBe(404)
   })
 
@@ -579,7 +581,7 @@ describe('task-scoped credentials', () => {
     expect(taskRow?.credentialIds).not.toContain(credentialId)
   })
 
-  it('deletes a credential and removes it from task declarations', async () => {
+  it('deletes a credential and hides it from task declarations', async () => {
     const repoId = await createRepo(tokenA)
     const taskId = await createTask(tokenA, repoId)
     const created = await rpc('credential/create', { name: 'delete-me', scope: 'personal' }, tokenA)
@@ -595,12 +597,17 @@ describe('task-scoped credentials', () => {
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
       [taskId],
     )
-    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    expect(taskRow?.credentialIds).toContain(credentialId)
     const credentialRow = await target.one<{ deletedAt: number | null; envText: string }>(
       'SELECT "deletedAt","envText" FROM "credentials" WHERE "id"=$1',
       [credentialId],
     )
     expect(Number(credentialRow?.deletedAt)).toBeGreaterThan(0)
     expect(credentialRow?.envText).toBe('')
+    const nameRow = await target.one<{ name: string }>(
+      'SELECT "name" FROM "credentials" WHERE "id"=$1',
+      [credentialId],
+    )
+    expect(nameRow?.name).toBe('delete-me')
   })
 })

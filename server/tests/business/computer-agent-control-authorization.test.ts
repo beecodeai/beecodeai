@@ -279,5 +279,10 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
     )
     expect(item).toMatchObject({ providerId, modelProviderName: null })
     expect(item?.modelName).toBe('gone-model')
+    const providerRow = await target.one<{ name: string }>(
+      'SELECT "name" FROM "modelProviders" WHERE "id"=$1',
+      [providerId],
+    )
+    expect(providerRow?.name).toBe('gone-provider')
   })
 })

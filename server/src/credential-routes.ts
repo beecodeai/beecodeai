@@ -1039,7 +1039,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
   }
   const time = stamp()
   const deleted = await orm.transaction(async (tx) => {
-    const ids = await softDeleteCredentials(tx, [p.id], time, ownerTaskId ?? undefined)
+    const ids = await softDeleteCredentials(tx, [p.id], time)
     if (ids.length === 0) return false
     await recordAudit(tx, {
       action: 'credential/delete',

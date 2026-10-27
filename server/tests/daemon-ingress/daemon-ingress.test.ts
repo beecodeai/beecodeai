@@ -207,6 +207,8 @@ describe('daemon ingress', () => {
     expect(context.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
     // 契约：referencedRepos 与返回的 task.referencedRepoIds 等长逐位。
     expect(context.body.task.referencedRepoIds).toEqual([2])
+    // daemon 用 task.credentialIds 裁剪物化目录；这里只下发 catalog 中存活的 id。
+    expect(context.body.task.credentialIds).toEqual([1])
     expect(context.body.referencedRepos.map((repo: { id: number }) => repo.id)).toEqual(
       context.body.task.referencedRepoIds,
     )
@@ -231,6 +233,13 @@ describe('daemon ingress', () => {
         })
       ).body,
     ).toMatchObject({ code: 'ObjectNotFound' })
+    const afterDelete = await rpc('daemon/executionContext/get', {
+      sessionId: 1,
+      taskId: 1,
+      agentId: 1,
+    })
+    expect(afterDelete.body.task.credentialIds).toEqual([])
+    expect(afterDelete.body.credentialCatalog).toEqual([])
     expect(
       (
         await rpc('daemon/provider/materialize', {

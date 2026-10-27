@@ -227,6 +227,11 @@ const context: RpcHandler = async (ctx, raw) => {
     userId: ownerUserId,
     teamId: Number(authority.task.teamId),
   })
+  const credentialCatalog = await buildCredentialCatalog(db, ctx.deps.secretBox, {
+    taskId: Number(authority.task.id),
+    taskOpen: authority.task.status === 'open',
+    declaredIds: numberArray(authority.task.credentialIds),
+  })
   return {
     session: {
       id: Number(authority.session.id),
@@ -251,8 +256,14 @@ const context: RpcHandler = async (ctx, raw) => {
       createdAt: Number(authority.agent.createdAt),
       updatedAt: Number(authority.agent.updatedAt),
     },
-    // teamName 供 daemon 首提示的「团队」行；taskRow 已有可选 teamName 通道
-    task: { ...taskRow({ ...authority.task, teamName: authority.team.name }), referencedRepoIds },
+    // teamName 供 daemon 首提示的「团队」行；taskRow 已有可选 teamName 通道。
+    // credentialIds 只下发 catalog 中存活可用的 id：daemon 按它裁剪上次物化的秘密文件，
+    // 不能用 tasks 原始数组，否则已删凭证的旧文件在 resume 时不会被清掉。
+    task: {
+      ...taskRow({ ...authority.task, teamName: authority.team.name }),
+      credentialIds: credentialCatalog.map((entry) => entry.credentialId),
+      referencedRepoIds,
+    },
     repo: (() => {
       if (!authority.repo || authority.repo.deletedAt !== null)
         throw new RpcError('RepoDeleted', '代码库已删除')
@@ -260,11 +271,7 @@ const context: RpcHandler = async (ctx, raw) => {
     })(),
     referencedRepos,
     agentMemory,
-    credentialCatalog: await buildCredentialCatalog(db, ctx.deps.secretBox, {
-      taskId: Number(authority.task.id),
-      taskOpen: authority.task.status === 'open',
-      declaredIds: numberArray(authority.task.credentialIds),
-    }),
+    credentialCatalog,
   }
 }
 

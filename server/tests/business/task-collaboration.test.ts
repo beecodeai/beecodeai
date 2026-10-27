@@ -1201,7 +1201,7 @@ describe('D1 owner access revoked', () => {
     }
   })
 
-  it('deleting an agent removes it from team rosters', async () => {
+  it('deleting an agent hides it from team rosters without rewriting teams.agentIds', async () => {
     const created = await rpcAs(userA.token, 'team/create', { name: 'roster-team' })
     expect(created.response.status).toBe(200)
     const teamId = Number(created.body.id)
@@ -1216,6 +1216,55 @@ describe('D1 owner access revoked', () => {
       'SELECT "agentIds" FROM "teams" WHERE "id"=$1',
       [teamId],
     )
-    expect(row?.agentIds).not.toContain(1)
+    // 故意不回写：团队页/计数按读侧过滤，存储层保留 id。
+    expect(row?.agentIds).toContain(1)
+    const agentRow = await target.one<{ name: string }>('SELECT "name" FROM "agents" WHERE "id"=1')
+    expect(agentRow?.name).toBe('Agent A')
+  })
+
+  it('copies only live non-task-scoped credentials to the next recurring instance', async () => {
+    const repoId = await createRepoAs(userA.token, 'recurring-credentials')
+    const live = await rpcAs(userA.token, 'credential/create', {
+      name: 'recurring-live',
+      scope: 'personal',
+    })
+    const gone = await rpcAs(userA.token, 'credential/create', {
+      name: 'recurring-gone',
+      scope: 'personal',
+    })
+    const liveId = Number(live.body.id)
+    const goneId = Number(gone.body.id)
+    const created = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Recurring credentials',
+      isRecurring: true,
+      recurringAgentIds: [1],
+      credentialIds: [liveId, goneId],
+    })
+    expect(created.response.status).toBe(200)
+    const taskId = Number(created.body.id)
+    const temporary = await rpcAs(userA.token, 'credential/createTemporary', {
+      taskId,
+      name: 'temp.env',
+      content: 'A=1',
+      contentEncoding: 'utf8',
+    })
+    expect(temporary.response.status).toBe(200)
+    const temporaryId = Number(temporary.body.credentialId)
+    expect((await rpcAs(userA.token, 'credential/delete', { id: goneId })).response.status).toBe(
+      200,
+    )
+
+    const closed = await rpcAs(userA.token, 'task/close', { id: taskId })
+    expect(closed.response.status).toBe(200)
+    const nextRows = await target.query<{ id: number; credentialIds: number[] }>(
+      'SELECT "id","credentialIds" FROM "tasks" WHERE "id" <> $1 AND "relatedIds" @> $2::jsonb',
+      [taskId, JSON.stringify([taskId])],
+    )
+    expect(nextRows).toHaveLength(1)
+    const nextCredentials = nextRows[0]?.credentialIds ?? []
+    expect(nextCredentials).toContain(liveId)
+    expect(nextCredentials).not.toContain(goneId)
+    expect(nextCredentials).not.toContain(temporaryId)
   })
 })

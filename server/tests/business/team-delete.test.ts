@@ -238,7 +238,7 @@ describe('team delete ignores tasks in soft-deleted repos', () => {
     expect((await rpc('task/get', { id: 20 }, A.token)).response.status).toBe(404)
   })
 
-  it('删除团队时级联软删多个团队凭证并摘除任务授权', async () => {
+  it('删除团队时级联软删多个团队凭证，读侧不再展示', async () => {
     const credentialIds: number[] = []
     for (const name of ['team-cred-a', 'team-cred-b']) {
       const created = await rpc('credential/create', { scope: 'team', teamId: 100, name }, A.token)
@@ -271,7 +271,8 @@ describe('team delete ignores tasks in soft-deleted repos', () => {
     const taskRow = await target.one<{ credentialIds: number[] }>(
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=22',
     )
-    expect(taskRow?.credentialIds).toEqual([])
+    // 故意不回写：任务卡/daemon 按读侧过滤，存储层保留 id。
+    expect(taskRow?.credentialIds).toEqual(expect.arrayContaining(credentialIds))
     for (const credentialId of credentialIds)
       expect((await rpc('credential/get', { id: credentialId }, A.token)).response.status).toBe(404)
     expect((await rpc('task/getCredentials', { id: 22 }, A.token)).body.items).toEqual([])
