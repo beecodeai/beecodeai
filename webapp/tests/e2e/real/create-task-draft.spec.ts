@@ -1,6 +1,11 @@
 import { expect, test } from './fixtures'
 
-test('创建任务草稿：刷新恢复，返回可保留/不保留/继续编辑', async ({ page }) => {
+// 草稿与返回提示是手机端主场景，按 390×844 截证据
+test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+
+test('创建任务草稿：刷新恢复，返回可保留/不保留/继续编辑，创建成功清草稿', async ({
+  page,
+}, testInfo) => {
   await page.goto('/home/tasks/create')
   const titleInput = page.getByPlaceholder('输入任务标题...')
   await expect(titleInput).toBeVisible({ timeout: 30_000 })
@@ -15,10 +20,13 @@ test('创建任务草稿：刷新恢复，返回可保留/不保留/继续编辑
   await page.reload()
   await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue('草稿标题')
   await expect(page.locator('[contenteditable="true"]').first()).toContainText('草稿描述')
+  await page.screenshot({ path: testInfo.outputPath('draft-restored.png') })
 
   // 返回 → 继续编辑：留下，内容还在
   await page.getByRole('button', { name: '返回' }).click()
   await expect(page.getByText('保留此次编辑？')).toBeVisible()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: testInfo.outputPath('draft-leave-prompt.png') })
   await page.getByRole('button', { name: '继续编辑', exact: true }).click()
   await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue('草稿标题')
 
@@ -43,4 +51,10 @@ test('创建任务草稿：刷新恢复，返回可保留/不保留/继续编辑
   await page.getByRole('button', { name: '保留', exact: true }).click()
   await page.goto('/home/tasks/create')
   await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue('保留的标题')
+
+  // 创建成功：草稿先清再跳，重进为空
+  await page.getByRole('button', { name: '创建任务', exact: true }).click()
+  await page.waitForURL(/\/home\/tasks\/\d+$/)
+  await page.goto('/home/tasks/create')
+  await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue('')
 })
