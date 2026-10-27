@@ -50,8 +50,16 @@ export function DiffView({ lines }: DiffViewProps) {
             )
           }
           if (line.type === 'text') {
+            const isComment = line.text.trimStart().startsWith('#')
             return (
-              <div key={index} className="diff-text whitespace-pre py-0 pr-3 pl-6 text-foreground">
+              <div
+                key={index}
+                className={
+                  isComment
+                    ? 'diff-text diff-comment whitespace-pre bg-[#f6f8fa] py-0 pr-3 pl-6 text-[#59636e]'
+                    : 'diff-text whitespace-pre py-0 pr-3 pl-6 text-foreground'
+                }
+              >
                 {line.text || ' '}
               </div>
             )

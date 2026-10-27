@@ -89,17 +89,22 @@ function pushContentLine(lines: UnifiedDiffLine[], type: UnifiedDiffLineType, te
 /**
  * 把一行拆成词片段；优先 Segmenter + diffArrays，老环境回退 diffWordsWithSpace。
  * 返回 null 表示预算内没算完（调用方停止后续配对）。
+ *
+ * 分词是同步的、diffArrays 的 timeout 管不到；所以分词后要重新算剩余预算，
+ * 不能用进入函数前的 timeout，否则 50KB 单行会变成 tokenize + 完整 timeout。
  */
 function diffLine(
   oldText: string,
   newText: string,
-  timeout: number,
+  deadline: number,
 ): { old: DiffSegment[]; new: DiffSegment[] } | null {
   const oldTokens = tokenize(oldText)
   const newTokens = tokenize(newText)
+  const remaining = Math.ceil(deadline - performance.now())
+  if (remaining <= 0) return null
 
   if (oldTokens && newTokens) {
-    const parts = diffArrays(oldTokens, newTokens, { timeout })
+    const parts = diffArrays(oldTokens, newTokens, { timeout: remaining })
     if (!parts) return null
     const oldSegments: DiffSegment[] = []
     const newSegments: DiffSegment[] = []
@@ -111,7 +116,7 @@ function diffLine(
     return { old: oldSegments, new: newSegments }
   }
 
-  const parts = diffWordsWithSpace(oldText, newText, { timeout })
+  const parts = diffWordsWithSpace(oldText, newText, { timeout: remaining })
   if (!parts) return null
   return {
     old: parts
@@ -155,11 +160,7 @@ function markIntraLineDiffs(lines: UnifiedDiffLine[]): void {
       const removedLine = removed[pair]
       const addedLine = added[pair]
       if (!removedLine || !addedLine) continue
-      const segments = diffLine(
-        removedLine.text,
-        addedLine.text,
-        Math.max(1, Math.ceil(deadline - now)),
-      )
+      const segments = diffLine(removedLine.text, addedLine.text, deadline)
       if (!segments) return
       if (segments.old.length > 0) removedLine.segments = segments.old
       if (segments.new.length > 0) addedLine.segments = segments.new
@@ -175,11 +176,14 @@ export function parseUnifiedDiff(source: string): UnifiedDiffLine[] {
   const rawLines = source.split(/\r?\n/)
   if (rawLines[rawLines.length - 1] === '') rawLines.pop()
   const hasHunks = rawLines.some((line) => HUNK_RE.test(line))
+  let shortContentStarted = false
 
   const lines: UnifiedDiffLine[] = []
   let oldRemaining = 0
   let newRemaining = 0
   let inHunk = false
+  // combined diff（diff --cc / @@@）行首是多列标记，不能按普通 -/+ 配对。
+  let combined = false
 
   for (const raw of rawLines) {
     const hunk = HUNK_RE.exec(raw)
@@ -197,6 +201,37 @@ export function parseUnifiedDiff(source: string): UnifiedDiffLine[] {
       inHunk = false
       oldRemaining = 0
       newRemaining = 0
+      // 这是新文件段：后面的 --- / +++ 又是段首头，不是内容行。
+      shortContentStarted = false
+      combined = false
+      continue
+    }
+
+    // combined diff 从 diff --cc 一直到下一个 diff --git：多列语义，整段降级为文本。
+    if (raw.startsWith('diff --cc ') || raw.startsWith('diff --combined ')) {
+      lines.push({ type: 'meta', text: raw })
+      combined = true
+      inHunk = false
+      oldRemaining = 0
+      newRemaining = 0
+      shortContentStarted = false
+      continue
+    }
+
+    if (combined) {
+      lines.push(
+        raw.startsWith('--- ') || raw.startsWith('+++ ')
+          ? { type: 'meta', text: raw }
+          : { type: 'text', text: raw },
+      )
+      continue
+    }
+
+    // 片段从 @@@ 开始时同样无法按单列语义配对，从这里起按文本显示。
+    if (raw.startsWith('@@@')) {
+      lines.push({ type: 'text', text: raw })
+      combined = true
+      inHunk = false
       continue
     }
 
@@ -233,16 +268,29 @@ export function parseUnifiedDiff(source: string): UnifiedDiffLine[] {
       continue
     }
 
+    // hunk 外的 # 行是注释（允许前导空格）；不能落到短 diff 的 context 分支，
+    // 否则 `  # 说明` 会被当成内容行、把后面的 --- 头也带成内容。
+    if (raw.trimStart().startsWith('#')) {
+      lines.push({ type: 'text', text: raw })
+      continue
+    }
+
     // hunk 外：完整 diff 的 --- / +++ 等才当文件头。
     if (hasHunks && isFileHeader(raw)) {
       lines.push({ type: 'meta', text: raw })
       continue
     }
 
-    // 没有 @@ 的短 diff：不把 --- / +++ 当文件头（它们可能是 -- old / ++ new 内容）。
+    // 短 diff 的文件段开头：--- / +++ 是标题/文件头；出现内容行之后才按内容行处理。
+    if (!hasHunks && !shortContentStarted && (raw.startsWith('--- ') || raw.startsWith('+++ '))) {
+      lines.push({ type: 'meta', text: raw })
+      continue
+    }
+
     const type = lineTypeForMarker(raw[0] ?? '')
     if (!hasHunks && type) {
       pushContentLine(lines, type, raw.slice(1))
+      shortContentStarted = true
     } else if (isFileHeader(raw)) {
       lines.push({ type: 'meta', text: raw })
     } else {
