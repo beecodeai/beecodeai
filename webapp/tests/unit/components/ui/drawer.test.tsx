@@ -50,6 +50,33 @@ describe('DrawerContent', () => {
   })
 })
 
+describe('Drawer overlay class', () => {
+  it('overlayClassName 透传；不传时仍是默认 50%', () => {
+    const { unmount } = render(
+      <Drawer open>
+        <DrawerContent
+          data-testid="drawer"
+          aria-describedby={undefined}
+          overlayClassName="bg-black/35"
+        >
+          <DrawerTitle>测试</DrawerTitle>
+        </DrawerContent>
+      </Drawer>,
+    )
+    expect(document.querySelector('.fixed.inset-0.z-50')?.className).toContain('bg-black/35')
+    unmount()
+
+    render(
+      <Drawer open>
+        <DrawerContent data-testid="drawer" aria-describedby={undefined}>
+          <DrawerTitle>测试</DrawerTitle>
+        </DrawerContent>
+      </Drawer>,
+    )
+    expect(document.querySelector('.fixed.inset-0.z-50')?.className).toContain('bg-black/50')
+  })
+})
+
 describe('Drawer overlay back', () => {
   it('consumes the system back and closes the open drawer', () => {
     const onOpenChange = vi.fn()

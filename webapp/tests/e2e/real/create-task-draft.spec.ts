@@ -3,7 +3,7 @@ import { expect, test } from './fixtures'
 // 草稿与返回提示是手机端主场景，按 390×844 截证据
 test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
 
-test('创建任务草稿：刷新恢复，返回可保留/不保留/继续编辑，创建成功清草稿', async ({
+test('创建任务草稿：刷新恢复，返回可保留/不保留/遮罩取消，创建成功清草稿', async ({
   page,
 }, testInfo) => {
   await page.goto('/home/tasks/create')
@@ -22,12 +22,13 @@ test('创建任务草稿：刷新恢复，返回可保留/不保留/继续编辑
   await expect(page.locator('[contenteditable="true"]').first()).toContainText('草稿描述')
   await page.screenshot({ path: testInfo.outputPath('draft-restored.png') })
 
-  // 返回 → 继续编辑：留下，内容还在
+  // 返回 → 遮罩取消：留下，内容还在
   await page.getByRole('button', { name: '返回' }).click()
-  await expect(page.getByText('保留此次编辑？')).toBeVisible()
+  await expect(page.getByText('保留当前内容？')).toBeVisible()
   await page.waitForTimeout(400)
   await page.screenshot({ path: testInfo.outputPath('draft-leave-prompt.png') })
-  await page.getByRole('button', { name: '继续编辑', exact: true }).click()
+  await page.mouse.click(195, 120)
+  await expect(page.getByText('保留当前内容？')).toBeHidden()
   await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue('草稿标题')
 
   // 返回 → 不保留：草稿键删除

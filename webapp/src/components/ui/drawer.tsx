@@ -43,12 +43,17 @@ const DrawerOverlay = React.forwardRef<
 ))
 DrawerOverlay.displayName = 'DrawerOverlay'
 
+type DrawerContentProps = React.ComponentPropsWithoutRef<typeof VaulDrawer.Content> & {
+  /** 覆盖遮罩样式（默认 bg-black/50）；只给需要更浅遮罩的个别弹层用 */
+  overlayClassName?: string
+}
+
 const DrawerContent = React.forwardRef<
   React.ElementRef<typeof VaulDrawer.Content>,
-  React.ComponentPropsWithoutRef<typeof VaulDrawer.Content>
->(({ className, children, style, ...props }, ref) => (
+  DrawerContentProps
+>(({ className, children, style, overlayClassName, ...props }, ref) => (
   <DrawerPortal>
-    <DrawerOverlay />
+    <DrawerOverlay className={overlayClassName} />
     <VaulDrawer.Content
       ref={ref}
       className={cn(

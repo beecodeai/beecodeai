@@ -3,6 +3,7 @@ import { createRef, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskForm, type TaskFormHandle } from '@/components/tasks/task-form.js'
+import { consumeOverlayBack } from '@/navigation/overlay-back'
 import {
   getCreateTaskDraftStore,
   resetCreateTaskDraftStoresForTest,
@@ -161,7 +162,7 @@ describe('TaskForm 草稿', () => {
     await act(async () => {
       ref.current?.requestLeave()
     })
-    expect(await screen.findByText('保留此次编辑？')).toBeTruthy()
+    expect(await screen.findByText('保留当前内容？')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '保留' }))
 
     await waitFor(() => expect(localStorage.getItem(key)).not.toBeNull())
@@ -199,7 +200,7 @@ describe('TaskForm 草稿', () => {
     expect(store.getState().title).toBe('')
   })
 
-  it('有内容返回：继续编辑留下', async () => {
+  it('有内容返回：Android 返回取消，留在本页', async () => {
     const store = getCreateTaskDraftStore(scope)
     store.getState().setDraft({
       title: '未提交的标题',
@@ -224,7 +225,9 @@ describe('TaskForm 草稿', () => {
     await act(async () => {
       ref.current?.requestLeave()
     })
-    fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }))
+    act(() => {
+      expect(consumeOverlayBack()).toBe(true)
+    })
 
     await waitFor(() => expect(localStorage.getItem(key)).not.toBeNull())
     expect(store.getState().title).toBe('未提交的标题')
