@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -60,6 +61,7 @@ struct UiStatus {
     register_state: Option<String>,
     startup_error: Option<String>,
     elevated: Option<bool>,
+    daemon_build_id: Option<String>,
 }
 
 fn current_probe() -> LocalDaemonStatus {
@@ -130,7 +132,7 @@ fn resolved_run_as_admin() -> Result<bool, String> {
 fn ensure_daemon_build_matches() -> Result<(), String> {
     let version = run_daemon_cli_with_timeout(&["--version"], Duration::from_secs(10))?;
     if !crate::windows_host::same_build_commit(version.trim(), crate::host::BUILD_ID) {
-        return Err("后台服务正在升级，完成后重试".to_owned());
+        return Err("守护进程正在升级，请稍后再试".to_owned());
     }
     Ok(())
 }
@@ -431,9 +433,35 @@ pub fn uninstall_hook() {
     }
 }
 
+/// 已安装守护进程二进制的构建号；按路径 + mtime 缓存，避免每次状态轮询都起子进程。
+fn installed_daemon_build_id() -> Option<String> {
+    type Cached = (PathBuf, Option<std::time::SystemTime>, Option<String>);
+    static CACHE: OnceLock<Mutex<Option<Cached>>> = OnceLock::new();
+    let path = adjacent_daemon();
+    let mtime = fs::metadata(&path).ok().and_then(|meta| meta.modified().ok());
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((cached_path, cached_mtime, value)) = guard.as_ref() {
+            if *cached_path == path && *cached_mtime == mtime {
+                return value.clone();
+            }
+        }
+    }
+    let value = run_daemon_cli_with_timeout(&["--version"], Duration::from_secs(10))
+        .ok()
+        .map(|output| output.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((path, mtime, value.clone()));
+    }
+    value
+}
+
 #[tauri::command(async)]
 fn status() -> Result<UiStatus, String> {
     let probe = current_probe();
+    // 运行中的守护进程上报优先；未运行时读已安装二进制的版本，未配置态也能显示。
+    let daemon_build_id = probe.build_id.clone().or_else(installed_daemon_build_id);
     let output = serde_json::json!({
         "health": probe.healthy,
         "taskState": if probe.healthy || probe.runtime_present { "Running" } else { "Ready" },
@@ -449,6 +477,7 @@ fn status() -> Result<UiStatus, String> {
         register_state: probe.register_state,
         startup_error: startup_error().lock().ok().and_then(|value| value.clone()),
         elevated: probe.elevated,
+        daemon_build_id,
     })
 }
 
@@ -459,7 +488,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     let daemon_install_config = daemon_install_config.trim();
     if daemon_install_config.is_empty() {
-        return Err("安装配置不能为空".to_owned());
+        return Err("配置码不能为空".to_owned());
     }
     // 非 win32 的 daemon install 必须显式 --deployment（否则 invalidParams）；
     // --host-executable 显式指定 host 来源，避免无 Velopack current 时取不到/装错（父提案 §5.5）。
@@ -517,9 +546,9 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
 }
 
 const ADMIN_REQUIRED_MESSAGE: &str =
-    "当前 Windows 用户不是管理员组成员，无法切换管理员模式；请先将该用户加入 Administrators，或保持标准权限。";
+    "这个 Windows 账号不是管理员，无法切换管理员模式。请让管理员把这个账号加入管理员组。";
 const ADMIN_TASK_REQUIRES_ADMIN_MESSAGE: &str =
-    "计划任务当前要求管理员权限，但当前 Windows 用户不在 Administrators 组；请运维把该用户加入 Administrators，或把计划任务改回标准权限。";
+    "守护进程需要管理员权限，但这个 Windows 账号不是管理员。请让管理员把这个账号加入管理员组。";
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -618,30 +647,6 @@ fn set_run_as_admin(enabled: bool) -> Result<String, String> {
     {
         let _ = enabled;
         Err("仅 Windows 支持管理员模式".to_owned())
-    }
-}
-
-#[tauri::command(async)]
-fn repair_daemon() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        let _guard = lifecycle_lock()
-            .lock()
-            .map_err(|_| "lifecycle lock poisoned".to_owned())?;
-        if !crate::windows_host::current_user_is_admin() {
-            return Err(ADMIN_REQUIRED_MESSAGE.to_owned());
-        }
-        ensure_daemon_build_matches()?;
-        let result = run_daemon_install_elevated(None)?;
-        wait_for_health()?;
-        if let Ok(mut error) = startup_error().lock() {
-            *error = None;
-        }
-        Ok(result)
-    }
-    #[cfg(not(windows))]
-    {
-        Err("仅 Windows 支持修复管理员权限".to_owned())
     }
 }
 
@@ -1001,6 +1006,92 @@ fn additional_browser_args() -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+/// 单个日志文件最多导出尾部 2MB；已知文件按固定顺序，其余 .log 按文件名追加。
+const LOG_TAIL_CAP_BYTES: u64 = 2 * 1024 * 1024;
+const LOG_FILE_ORDER: [&str; 3] = ["daemon.log", "host.log", "install-hook.log"];
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogFileView {
+    name: String,
+    size: u64,
+    truncated: bool,
+    text: String,
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogExportView {
+    dir: String,
+    files: Vec<LogFileView>,
+}
+
+fn read_log_export(logs_dir: &Path) -> LogExportView {
+    let mut names: Vec<String> = LOG_FILE_ORDER
+        .iter()
+        .filter(|name| logs_dir.join(name).is_file())
+        .map(|name| (*name).to_owned())
+        .collect();
+    if let Ok(entries) = fs::read_dir(logs_dir) {
+        let mut extra: Vec<String> = entries
+            .filter_map(|entry| entry.ok())
+            .filter_map(|entry| {
+                let path = entry.path();
+                if !path.is_file() || path.extension().and_then(|value| value.to_str()) != Some("log") {
+                    return None;
+                }
+                entry.file_name().to_str().map(str::to_owned)
+            })
+            .filter(|name| !LOG_FILE_ORDER.contains(&name.as_str()))
+            .collect();
+        extra.sort();
+        names.extend(extra);
+    }
+    let mut files = Vec::new();
+    for name in names {
+        let path = logs_dir.join(&name);
+        let Ok(metadata) = fs::metadata(&path) else { continue };
+        let size = metadata.len();
+        let Ok(text) = read_log_tail(&path, size) else { continue };
+        files.push(LogFileView {
+            name,
+            size,
+            truncated: size > LOG_TAIL_CAP_BYTES,
+            text,
+        });
+    }
+    LogExportView {
+        dir: logs_dir.to_string_lossy().into_owned(),
+        files,
+    }
+}
+
+fn read_log_tail(path: &Path, size: u64) -> std::io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let truncated = size > LOG_TAIL_CAP_BYTES;
+    if truncated {
+        file.seek(SeekFrom::Start(size - LOG_TAIL_CAP_BYTES))?;
+    }
+    let mut buffer = Vec::new();
+    file.read_to_end(&mut buffer)?;
+    let text = String::from_utf8_lossy(&buffer).into_owned();
+    if !truncated {
+        return Ok(text);
+    }
+    // 从字节中间切开时丢掉第一行残余，保证导出内容按行完整。
+    Ok(match text.find('\n') {
+        Some(index) => text[index + 1..].to_owned(),
+        None => text,
+    })
+}
+
+#[tauri::command(async)]
+fn read_logs() -> Result<LogExportView, String> {
+    let code = deployment()?;
+    let root = data_root_for(&code).ok_or_else(|| format!("找不到部署 {code} 的数据目录"))?;
+    Ok(read_log_export(&root.join("logs")))
 }
 
 #[tauri::command(async)]
@@ -1388,7 +1479,6 @@ pub fn run(start_hidden: bool) {
             host_settings,
             set_keep_awake,
             set_run_as_admin,
-            repair_daemon,
             start_daemon,
             stop_daemon,
             restart_daemon,
@@ -1397,6 +1487,7 @@ pub fn run(start_hidden: bool) {
             update::update_check,
             update::update_download,
             update::update_apply,
+            read_logs,
             save_file,
             download_file,
             open_webview,
@@ -1410,8 +1501,60 @@ pub fn run(start_hidden: bool) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
     #[test]
     fn daemon_cli_working_directory_exists() {
         assert!(super::daemon_cli_working_directory().is_dir());
+    }
+
+    fn temp_log_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "beecodeai-log-export-{}-{tag}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp log dir");
+        dir
+    }
+
+    #[test]
+    fn log_export_keeps_known_order_and_appends_extra() {
+        let dir = temp_log_dir("order");
+        fs::write(dir.join("install-hook.log"), "hook").unwrap();
+        fs::write(dir.join("daemon.log"), "daemon").unwrap();
+        fs::write(dir.join("extra.log"), "extra").unwrap();
+        let view = super::read_log_export(&dir);
+        let names: Vec<&str> = view.files.iter().map(|file| file.name.as_str()).collect();
+        assert_eq!(names, vec!["daemon.log", "install-hook.log", "extra.log"]);
+        assert_eq!(view.files[0].text, "daemon");
+        assert!(!view.files[0].truncated);
+        assert!(!view.dir.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn log_export_truncates_to_last_two_megabytes_on_line_boundary() {
+        let dir = temp_log_dir("truncate");
+        let line = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\n";
+        let lines = (super::LOG_TAIL_CAP_BYTES as usize / line.len()) + 100;
+        fs::write(dir.join("daemon.log"), line.repeat(lines)).unwrap();
+        let view = super::read_log_export(&dir);
+        let file = &view.files[0];
+        assert!(file.truncated);
+        assert!(file.size > super::LOG_TAIL_CAP_BYTES);
+        assert!(file.text.len() <= super::LOG_TAIL_CAP_BYTES as usize);
+        assert!(file.text.starts_with(line));
+        assert!(file.text.ends_with('\n'));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn log_export_skips_missing_files() {
+        let dir = temp_log_dir("missing");
+        let view = super::read_log_export(&dir);
+        assert!(view.files.is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

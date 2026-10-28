@@ -886,7 +886,7 @@ def run_t4(r, args):
 
     def control_panel():
         r.invoke("本机", expect=None, timeout=20)
-        state = r.wait_any_text(["需要配置", "运行中", "已停止", "未安装", "已连接"], timeout=60)
+        state = r.wait_any_text(["配置码", "运行中", "已停止", "已连接"], timeout=60)
         r.shot("t4-control-panel")
         if state is None:
             names = []
