@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 
 export type ReactionAlign = 'start' | 'end' | 'center'
 
-/** 流程动作的 emoji 信号（accept / reject 共用）；accept 评论正常展示，chip 只显示 ✅，不重复正文。 */
+/** 流程动作的 emoji 信号（accept / reject 共用）；长 accept 评论正常展示，chip 只显示 ✅；短 accept reaction 在 chip 显示正文。 */
 export const WORKFLOW_ACTION_EMOJI: Partial<Record<string, string>> = {
   accept: '✅',
   reject: '❌',
