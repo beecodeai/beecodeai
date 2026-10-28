@@ -359,6 +359,29 @@ describe('呈报审查门禁', () => {
     expect(Number(row?.reactionToEventId)).toBe(Number(report.body.id))
   })
 
+  it('accept 短正文按轻回复落成 reaction，保留正文', async () => {
+    const report = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `汇报 ${mentionUser(humanId)}`,
+    })
+    expect(report.response.status).toBe(200)
+
+    const result = await agentRpc('comment/create', {
+      taskId: 1,
+      content: '👍🏻',
+      workflowAction: 'accept',
+      reactionToEventId: Number(report.body.id),
+    })
+    expect(result.response.status).toBe(200)
+
+    const row = await target.one(
+      'SELECT "type", "content", "reactionToEventId" FROM "taskEvents" ORDER BY "id" DESC LIMIT 1',
+    )
+    expect(row?.type).toBe('reaction')
+    expect(String(row?.content)).toBe('👍🏻')
+    expect(Number(row?.reactionToEventId)).toBe(Number(report.body.id))
+  })
+
   it('多 Agent 任务 reviewer 直接回答用户并自审 → 200', async () => {
     await target.client.query(
       'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,$$Agent 2$$,1,$$claude$$,1,1)',

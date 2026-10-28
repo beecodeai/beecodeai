@@ -196,6 +196,18 @@ describe('buildTaskDisplayItems reactions', () => {
     expect(items[0]?.reactions).toEqual([{ content: '✅', agentIds: [8] }])
   })
 
+  it('renders short accept text as the chip content', () => {
+    const accepted: ReactionEvent = {
+      ...reaction(2, 1, '收到', 8),
+      workflowAction: 'accept',
+    }
+
+    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+
+    expect(items).toHaveLength(1)
+    expect(items[0]?.reactions).toEqual([{ content: '收到', agentIds: [8] }])
+  })
+
   it('shows an accept comment with review content as a normal timeline item', () => {
     const accepted: TaskEvent = {
       ...comment(2),
