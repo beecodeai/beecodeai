@@ -112,8 +112,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', '轻回复内容必须为 1-8 个 UTF-8 字节')
   }
   if (isAccept) {
-    if (input.content.trim().length > 0)
-      throw new RpcError('InvalidParams', '审查通过不能填写评论内容')
+    // accept 可以带审查范围/保留意见/后续要求：有正文时存进 comment 事件，无正文时仍是 reaction；正文正常展示。
     if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
       throw new RpcError('InvalidParams', '审查通过不能与智能体变更或附件同时提交')
   }
@@ -128,14 +127,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
   const refs = isPlainReaction ? new Set<string>() : extractAttachmentRefs(input.content)
   const attachmentRefs = [...refs].map((ref) => ({ ref, ...parseAttachmentRef(ref) }))
-  // proposal / acceptance 卡必须带附件且正文不超 token 上限；其余动作与普通评论不校验。
+  // proposal / acceptance 呈报必须带附件且正文不超 token 上限；其余动作与普通评论不校验。
   if (input.workflowAction === 'proposal' || input.workflowAction === 'acceptance') {
     const cardAttachmentRefs = new Set([...refs, ...(input.attachmentRefs ?? [])])
     if (cardAttachmentRefs.size === 0)
-      throw new RpcError('InvalidParams', '提案/验收卡必须带至少一个附件')
+      throw new RpcError('InvalidParams', '提案/验收必须带至少一个附件')
     const maxTokens = cardMaxTokens()
     if (estimateTokens(input.content) > maxTokens)
-      throw new RpcError('InvalidParams', `卡正文不能超过 ${maxTokens} tokens`)
+      throw new RpcError('InvalidParams', `呈报正文不能超过 ${maxTokens} tokens`)
   }
   const mentions = isPlainReaction ? extractMentions('') : extractMentions(input.content)
   // A11：评论 mention 的授权校验放在写事务之前；失败用独立事务写 failure 审计，
@@ -351,12 +350,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
-      // 提案 / 验收卡必须 @ 至少一个 active user；汇报卡不强制（由提示词约束）。
+      // 提案 / 验收必须 @ 至少一个 active user；汇报不强制（由提示词约束）。
       if (
         (input.workflowAction === 'proposal' || input.workflowAction === 'acceptance') &&
         mentionedUserIds.length === 0
       )
-        throw new RpcError('InvalidParams', '提案/验收卡必须 @ 用户')
+        throw new RpcError('InvalidParams', '提案/验收必须 @ 用户')
       const ownerCandidateUserId = mentionedUserIds[0]
       if (
         current.status === 'open' &&
@@ -396,9 +395,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         })
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
+        // 与 applyWorkflow 的 accept 事件类型规则保持一致：有正文写 comment，无正文写 reaction。
         eventType =
           input.workflowAction === 'accept'
-            ? 'reaction'
+            ? input.content.trim()
+              ? 'comment'
+              : 'reaction'
             : input.workflowAction === 'proposal' ||
                 input.workflowAction === 'acceptance' ||
                 (input.workflowAction === 'reject' && input.reactionToEventId !== undefined)
@@ -428,7 +430,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         )
       }
 
-      // Agent 的 comment（含提案 / 验收 / 汇报卡）先审后通知：评论本身不写 @ 提醒，
+      // Agent 的 comment（含提案 / 验收 / 汇报）先审后通知：评论本身不写 @ 提醒，
       // reviewer accept 时再通知被审评论 @ 的所有 user。
       if (eventId !== undefined && !(author.type === 'agent' && eventType === 'comment')) {
         for (const userId of mentionedUserIds) {

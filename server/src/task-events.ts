@@ -151,7 +151,8 @@ export async function recordTaskEvent(
         : systemAuthor
   const at = input.at ?? Date.now()
   // 按列限定写入：workflowAction / oldStage / newStage 允许 comment / reaction /
-  // workflow_action / child_event；reactionToEventId 只允许 reaction 或 reviewer 的 reject comment。
+  // workflow_action / child_event；reactionToEventId 只允许 reaction、reviewer 的 reject
+  // comment，或带正文的 accept comment。
   const workflowFields = input as {
     workflowAction?: string
     oldStage?: string
@@ -187,7 +188,8 @@ export async function recordTaskEvent(
       reactionToEventId:
         input.type === 'reaction'
           ? input.reactionToEventId
-          : input.type === 'comment' && input.workflowAction === 'reject'
+          : input.type === 'comment' &&
+              (input.workflowAction === 'reject' || input.workflowAction === 'accept')
             ? (workflowFields.reactionToEventId ?? null)
             : null,
     })

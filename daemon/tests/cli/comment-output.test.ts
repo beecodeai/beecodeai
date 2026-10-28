@@ -276,7 +276,7 @@ describe('comment create CLI output', () => {
     expect(JSON.parse(result.stdout).hint).toBe(COMMENT_CREATE_REMINDER)
   })
 
-  it('提案卡 hint = 场景信息 + 原句', async () => {
+  it('提案 hint = 场景信息 + 原句', async () => {
     const { result } = await runWithJsonResponse(
       [
         '--json',
@@ -293,7 +293,30 @@ describe('comment create CLI output', () => {
     )
 
     const hint = JSON.parse(result.stdout).hint as string
-    expect(hint.startsWith('卡已提交；等待 reviewer accept')).toBe(true)
+    expect(hint.startsWith('已呈报；等待 reviewer accept')).toBe(true)
+    expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
+  })
+
+  it('普通评论 @ 用户的 hint 说明这是一条呈报', async () => {
+    const { result } = await runWithJsonResponse(
+      [
+        '--json',
+        'comment',
+        'create',
+        '--task-id',
+        '1019',
+        '--content',
+        '汇报 [@Boss](mention://user/1)',
+      ],
+      { id: 12 },
+    )
+
+    const hint = JSON.parse(result.stdout).hint as string
+    expect(
+      hint.startsWith(
+        '这是一条呈报；reviewer accept 后才会通知用户；没有独立 reviewer 时自己 accept。',
+      ),
+    ).toBe(true)
     expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
   })
 
@@ -314,7 +337,7 @@ describe('comment create CLI output', () => {
     )
 
     const hint = JSON.parse(result.stdout).hint as string
-    expect(hint.startsWith('审查已通过；被 @ 的用户会收到通知。')).toBe(true)
+    expect(hint.startsWith('审查已通过；被审呈报 @ 的用户会收到通知。')).toBe(true)
     expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
   })
 

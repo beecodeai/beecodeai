@@ -71,10 +71,15 @@ function collectReactionChips(
     if (event.authorType !== 'agent' || event.authorId === null) continue
     const target = event.reactionToEventId
     if (target === undefined) continue
-    // 审查信号（accept / reject 评论）用 workflowAction emoji，不用 reject 原因正文；
-    // 普通 reaction 用正文，accept 空内容回退 emoji。
+    // 审查信号（accept / reject 评论）用 workflowAction emoji，不用正文做 chip；
+    // accept 正文在时间线正常展示，chip 只标 ✅，不重复正文；普通 reaction 才用正文。
     const emoji = workflowActionEmoji(event.workflowAction)
-    const content = event.type === 'comment' ? (emoji ?? '') : event.content || emoji || ''
+    const content =
+      event.type === 'comment'
+        ? (emoji ?? '')
+        : event.workflowAction
+          ? (emoji ?? '')
+          : event.content || ''
     if (!content) continue
     // 每条信号独立一个 chip；精确重复（同目标、同 content、同作者）展示层去重。
     const key = `${target}:${content}:${event.authorId}`
@@ -111,7 +116,7 @@ function collectAcceptedEventIds(events: TaskEvent[]): Set<number> {
   const ids = new Set<number>()
   for (const event of events) {
     if (
-      event.type === 'reaction' &&
+      (event.type === 'reaction' || event.type === 'comment') &&
       event.workflowAction === 'accept' &&
       event.reactionToEventId !== undefined &&
       !('optimisticStatus' in event)
@@ -145,6 +150,7 @@ export function buildTaskDisplayItems(
         (event.workflowAction === 'accept' || event.workflowAction === 'reject') &&
         event.reactionToEventId !== undefined),
   )
+  // 空 accept 是 reaction，不占时间线；带正文的 accept 是 comment，正常展示审查意见。
   const mainEvents = visibleEvents.filter((event) => event.type !== 'reaction')
   const chipsByTarget = collectReactionChips(chipEvents)
   const acceptedEventIds = collectAcceptedEventIds(visibleEvents)

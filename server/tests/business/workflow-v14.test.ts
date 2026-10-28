@@ -75,17 +75,21 @@ async function rpc(method: string, params: unknown) {
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 
-async function agentRpc(method: string, params: unknown) {
+async function agentRpcAs(sessionId: number, method: string, params: unknown) {
   const response = await fetch(base + '/api/' + method, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       authorization: 'Computer ' + computerToken,
-      'x-beecodeai-caller-session-id': '1',
+      'x-beecodeai-caller-session-id': String(sessionId),
     },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+function agentRpc(method: string, params: unknown) {
+  return agentRpcAs(1, method, params)
 }
 
 async function setStage(stage: string) {
@@ -113,13 +117,17 @@ async function postCard(action: 'proposal' | 'acceptance'): Promise<number> {
   return Number(result.body.id)
 }
 
-function accept(targetId: number) {
-  return agentRpc('comment/create', {
+function acceptAs(sessionId: number, targetId: number) {
+  return agentRpcAs(sessionId, 'comment/create', {
     taskId: 1,
     content: '',
     workflowAction: 'accept',
     reactionToEventId: targetId,
   })
+}
+
+function accept(targetId: number) {
+  return acceptAs(1, targetId)
 }
 
 function reviewerReject(targetId: number) {
@@ -288,8 +296,8 @@ describe('v15 审查门禁', () => {
   })
 })
 
-describe('任务卡收件人校验', () => {
-  it('提案卡 / 验收卡不 @ 用户 → 400', async () => {
+describe('呈报收件人校验', () => {
+  it('提案 / 验收不 @ 用户 → 400', async () => {
     for (const action of ['proposal', 'acceptance'] as const) {
       const result = await agentRpc('comment/create', {
         taskId: 1,
@@ -298,12 +306,78 @@ describe('任务卡收件人校验', () => {
         attachmentRefs: ['mention://attachment/1.md'],
       })
       expect(result.response.status).toBe(400)
-      expect(result.body.message).toBe('提案/验收卡必须 @ 用户')
+      expect(result.body.message).toBe('提案/验收必须 @ 用户')
     }
   })
 
-  it('普通汇报卡不强制 @ 用户', async () => {
+  it('普通汇报不强制 @ 用户', async () => {
     const result = await agentRpc('comment/create', { taskId: 1, content: '汇报' })
+    expect(result.response.status).toBe(200)
+  })
+})
+
+describe('呈报审查门禁', () => {
+  it('accept 普通评论 → 400', async () => {
+    const plain = await agentRpc('comment/create', { taskId: 1, content: '普通评论' })
+    expect(plain.response.status).toBe(200)
+
+    const result = await accept(Number(plain.body.id))
+    expect(result.response.status).toBe(400)
+    expect(result.body.message).toBe('审查对象必须是呈报：提案、验收或 @ 用户的汇报')
+  })
+
+  it('accept @ 用户的汇报 → 200', async () => {
+    const report = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `汇报 ${mentionUser(humanId)}`,
+    })
+    expect(report.response.status).toBe(200)
+
+    expect((await accept(Number(report.body.id))).response.status).toBe(200)
+  })
+
+  it('accept 可以带审查意见，带正文时写成 comment 事件', async () => {
+    const report = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `汇报 ${mentionUser(humanId)}`,
+    })
+    expect(report.response.status).toBe(200)
+
+    const result = await agentRpc('comment/create', {
+      taskId: 1,
+      content: '复核：136/136 测试通过；无 blocking。',
+      workflowAction: 'accept',
+      reactionToEventId: Number(report.body.id),
+    })
+    expect(result.response.status).toBe(200)
+
+    const row = await target.one(
+      'SELECT "type", "content", "reactionToEventId" FROM "taskEvents" ORDER BY "id" DESC LIMIT 1',
+    )
+    expect(row?.type).toBe('comment')
+    expect(String(row?.content)).toContain('136/136')
+    expect(Number(row?.reactionToEventId)).toBe(Number(report.body.id))
+  })
+
+  it('多 Agent 任务 reviewer 直接回答用户并自审 → 200', async () => {
+    await target.client.query(
+      'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,$$Agent 2$$,1,$$claude$$,1,1)',
+    )
+    await target.client.query(
+      'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,1,2,1,$$active$$,1,1)',
+    )
+    await target.client.query(
+      'UPDATE "tasks" SET "reviewerAgentId"=2, "agentIds"=$$[1,2]$$::jsonb WHERE "id"=1',
+    )
+    await target.syncIdentities()
+
+    const report = await agentRpcAs(2, 'comment/create', {
+      taskId: 1,
+      content: `汇报 ${mentionUser(humanId)}`,
+    })
+    expect(report.response.status).toBe(200)
+
+    const result = await acceptAs(2, Number(report.body.id))
     expect(result.response.status).toBe(200)
   })
 })

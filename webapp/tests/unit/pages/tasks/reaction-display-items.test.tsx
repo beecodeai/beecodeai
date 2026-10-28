@@ -196,6 +196,25 @@ describe('buildTaskDisplayItems reactions', () => {
     expect(items[0]?.reactions).toEqual([{ content: '✅', agentIds: [8] }])
   })
 
+  it('shows an accept comment with review content as a normal timeline item', () => {
+    const accepted: TaskEvent = {
+      ...comment(2),
+      authorId: 8,
+      content: '复核：136/136 测试通过；无 blocking。',
+      workflowAction: 'accept',
+      reactionToEventId: 1,
+    }
+
+    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+
+    expect(items).toHaveLength(2)
+    expect(items[0]).toMatchObject({ id: 1, reviewed: true })
+    expect(items[0]?.reactions).toEqual([{ content: '✅', agentIds: [8] }])
+
+    const rendered = renderItem(items[1] as TaskDisplayItem)
+    expect(rendered.getByText(/136\/136/)).toBeTruthy()
+  })
+
   it('derives reviewed from an accept reaction in the event stream', () => {
     const accepted: ReactionEvent = {
       ...reaction(2, 1, '', 8),

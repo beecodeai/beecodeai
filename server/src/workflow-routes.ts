@@ -158,20 +158,35 @@ export async function applyWorkflow(
   }
 
   // 目标事件（accept / reviewer reject）：必须存在且属于本任务。
-  let target: { id: number; type: string; workflowAction: string | null } | undefined
+  let target:
+    | {
+        id: number
+        type: string
+        workflowAction: string | null
+        content: string | null
+      }
+    | undefined
   if (input.reactionToEventId !== undefined) {
     ;[target] = await tx
       .select({
         id: taskEvents.id,
         type: taskEvents.type,
         workflowAction: taskEvents.workflowAction,
+        content: taskEvents.content,
       })
       .from(taskEvents)
       .where(and(eq(taskEvents.id, input.reactionToEventId), eq(taskEvents.taskId, task.id)))
       .limit(1)
     if (!target) throw new RpcError('InvalidParams', '目标事件不存在或不属于本任务')
-    // 被审对象必须是评论卡（proposal / acceptance / 汇报卡）；其余事件不能作为审查目标。
-    if (target.type !== 'comment') throw new RpcError('InvalidParams', '被审对象必须是一条评论')
+    // 审查对象必须是呈报（proposal / acceptance / 汇报）；其余事件不能作为审查目标。
+    if (target.type !== 'comment') throw new RpcError('InvalidParams', '审查对象必须是一条评论')
+    // 普通评论不是呈报：审查只针对提案、验收或 @ 用户的汇报，避免在评论上完成审批。
+    const targetIsUserReport =
+      target.workflowAction === 'proposal' ||
+      target.workflowAction === 'acceptance' ||
+      extractMentions(target.content ?? '').userIds.length > 0
+    if (!targetIsUserReport)
+      throw new RpcError('InvalidParams', '审查对象必须是呈报：提案、验收或 @ 用户的汇报')
   }
 
   const reviewerActor = isReviewerActor(task, author)
@@ -190,8 +205,8 @@ export async function applyWorkflow(
       break
     case 'accept':
       if (!reviewerActor) throw new RpcError('PermissionDenied', reviewerDenied(action))
-      if (!target) throw new RpcError('InvalidParams', '审查通过必须指向被审评论')
-      eventType = WORKFLOW_EVENT_TYPE.accept
+      if (!target) throw new RpcError('InvalidParams', '审查通过必须指向呈报')
+      eventType = input.content.trim() ? 'comment' : WORKFLOW_EVENT_TYPE.accept
       targetAction = target.workflowAction
       break
     case 'reject':
@@ -200,7 +215,7 @@ export async function applyWorkflow(
         eventType = 'comment'
         targetAction = target?.workflowAction ?? null
       } else if (reviewerActor && !ownerForm) {
-        throw new RpcError('InvalidParams', '审查退回必须指向被审评论')
+        throw new RpcError('InvalidParams', '审查退回必须指向呈报')
       } else if (ownerForm) {
         // owner / 父任务退回 = 任务级 workflow_action，无指针；按钮矩阵只在验收阶段。
         if (!isStageAllowed('reject', task.workflowStage))
@@ -220,13 +235,13 @@ export async function applyWorkflow(
       break
   }
 
-  // 审查动作（accept / 带卡指针的 reviewer reject）只能作用于当前阶段有效的卡：
-  // 提案卡：讨论 / 实施 / 验收；验收卡：实施 / 验收。owner reject 没有卡指针，不受影响。
+  // 审查动作（accept / 带呈报指针的 reviewer reject）只能作用于当前阶段有效的呈报：
+  // 提案：讨论 / 实施 / 验收；验收：实施 / 验收。owner reject 没有呈报指针，不受影响。
   if (
     (targetAction === 'proposal' || targetAction === 'acceptance') &&
     !isStageAllowed(targetAction, task.workflowStage)
   )
-    throw new RpcError('InvalidWorkflowTransition', '被审卡不属于当前流程阶段')
+    throw new RpcError('InvalidWorkflowTransition', '被审呈报不属于当前流程阶段')
 
   const toStage =
     transition({
@@ -245,7 +260,7 @@ export async function applyWorkflow(
     content: input.content,
     author,
     referencedRepoActor: input.repoReadActor ?? null,
-    // accept(reaction) / reviewer reject(comment) 带指针；proposal / acceptance / owner 动作无指针。
+    // accept(reaction/comment) / reviewer reject(comment) 带指针；proposal / acceptance / owner 动作无指针。
     ...(eventType !== 'workflow_action' && input.reactionToEventId !== undefined
       ? { reactionToEventId: input.reactionToEventId }
       : {}),
@@ -253,7 +268,7 @@ export async function applyWorkflow(
   } as TaskEventInput
   const eventId = await recordTaskEvent(tx, eventInput, changes)
 
-  // 阶段变化照常写父任务流；accept 提案卡 / 验收卡时（即使阶段不变）也写一条决策通知。
+  // 阶段变化照常写父任务流；accept 提案 / 验收时（即使阶段不变）也写一条决策通知。
   // 通知判据只回答“下一步是批准实施还是验收通过”，与上面的审查门禁职责不同。
   // child_event 只作展示，绝不改父任务阶段。
   const decisionAccepted =

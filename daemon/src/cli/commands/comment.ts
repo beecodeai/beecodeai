@@ -33,19 +33,25 @@ export const COMMENT_CREATE_FIELDS = [
 export const COMMENT_CREATE_REMINDER =
   '评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。'
 
-/** 提交卡告诉 Agent 在等 review；accept 告诉它会通知用户；其余动作只回原句。 */
-function commentScenarioHint(result: Record<string, unknown>): string {
+/** 提交呈报时告诉 Agent 在等 review；accept 告诉它会通知用户；@ 用户的呈报告诉它还没通知用户。 */
+function commentScenarioHint(result: Record<string, unknown>, hasUserMention: boolean): string {
   const action = result.workflowAction
   if (action === 'proposal' || action === 'acceptance')
-    return '卡已提交；等待 reviewer accept（没有独立 reviewer 时自己 accept）后才会通知用户。不要重复发卡。'
-  if (action === 'accept') return '审查已通过；被 @ 的用户会收到通知。'
+    return '已呈报；等待 reviewer accept（没有独立 reviewer 时自己 accept）后才会通知用户。呈报的内容有变化就重新发一条，不要只在普通评论里补充。'
+  if (action === 'accept') return '审查已通过；被审呈报 @ 的用户会收到通知。'
+  if (!action && hasUserMention)
+    return '这是一条呈报；reviewer accept 后才会通知用户；没有独立 reviewer 时自己 accept。'
   return ''
 }
 
 /** comment create 的统一输出：裁剪后的字段 + hint；TOON 与 --json 同一对象。 */
-export function commentCreateView(result: Record<string, unknown>): Record<string, unknown> {
+export function commentCreateView(
+  result: Record<string, unknown>,
+  content = '',
+): Record<string, unknown> {
   const view = pickFields(result, COMMENT_CREATE_FIELDS)
-  view.hint = `${commentScenarioHint(result)}${COMMENT_CREATE_REMINDER}`
+  const hasUserMention = /mention:\/\/user\/\d+/.test(content)
+  view.hint = `${commentScenarioHint(result, hasUserMention)}${COMMENT_CREATE_REMINDER}`
   return view
 }
 
@@ -156,11 +162,11 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--reaction-to <eventId>',
-      '轻回复某条任务事件（推荐 emoji，最多 8 字节；不能回复轻回复或任务创建事件；长度与目标类型由 server 校验）',
+      '回复某条任务事件：轻回复用 emoji（最多 8 字节）；accept/reject 时回复呈报。不能回复轻回复或任务创建事件；长度与目标类型由 server 校验',
     )
     .option(
       '--workflow-action <action>',
-      '提交流程动作：proposal/acceptance（executor 卡，必带附件且 @ 用户）；accept（reviewer 空内容轻回复，配 --reaction-to）；reject（reviewer 配 --reaction-to + 原因；负责人/父任务任务级）；confirm/rediscuss（任务级）',
+      '提交流程动作：proposal/acceptance（executor 呈报，必带附件且 @ 用户）；accept（reviewer 审查通过：正文可写审查范围/保留意见/后续要求，配 --reaction-to 回复呈报）；reject（reviewer 配 --reaction-to + 原因，回复呈报；负责人/父任务任务级）；confirm/rediscuss（任务级）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')
@@ -175,7 +181,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         '  - 成员/职责指令与评论在同一事务生效；纯成员操作可省略正文。',
         '  - 正文 @ Agent 加入新成员（@ 会立即分配执行）；加成员请在评论里 @。',
         '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅负责人、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
-        '  - 提案/验收卡必须 @ 用户，卡在 reviewer accept 后才通知用户。',
+        '  - 提案/验收必须 @ 用户，reviewer accept 后才通知用户（没有独立 reviewer 时自己 accept）。',
       ].join('\n'),
     )
     .action(
@@ -306,7 +312,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           }
 
           const result = await serverApiCall('comment/create', params)
-          output(commentCreateView(result as Record<string, unknown>))
+          output(commentCreateView(result as Record<string, unknown>, content))
           if (opts.contentFile) {
             const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
             if (resolve(opts.contentFile) === resolve(draftPath)) {
