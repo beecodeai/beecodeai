@@ -44,6 +44,7 @@ function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContex
     agent: { id: 529838, name: 'example', description: '' },
     repo: {
       id: 323794,
+      name: 'example-repo',
       repoType: 'git',
       gitUrl: null,
       branch: 'main',
@@ -51,6 +52,7 @@ function makeCtx(overrides: Partial<FirstPromptContext> = {}): FirstPromptContex
       subdirectory: null,
       localPath: null,
     },
+    team: { id: 1, name: 'example-team', description: null },
     isResume: false,
     ...overrides,
   }

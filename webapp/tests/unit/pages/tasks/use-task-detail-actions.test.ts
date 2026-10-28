@@ -227,4 +227,14 @@ describe('useTaskDetailActions comment payloads', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/memories/88')
   })
+
+  it('团队 mention 导航到团队详情页', () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    act(() => {
+      result.current.handleMentionClick({ type: 'team', id: '2' })
+    })
+
+    expect(mockNavigate).toHaveBeenCalledWith('/teams/2')
+  })
 })

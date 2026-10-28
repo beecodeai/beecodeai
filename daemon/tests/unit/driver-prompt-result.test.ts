@@ -29,6 +29,7 @@ const NOW = Date.now()
 const DRIVER_AGENT = { id: 529838, name: 'example', description: '' }
 const DRIVER_REPO = {
   id: 323794,
+  name: 'example-repo',
   repoType: 'git',
   gitUrl: null,
   branch: 'main',
@@ -36,6 +37,7 @@ const DRIVER_REPO = {
   subdirectory: null,
   localPath: null,
 }
+const DRIVER_TEAM = { id: 1, name: 'example-team', description: null }
 
 function makeMockRegistry(overrides: Record<string, unknown> = {}) {
   const calls: { failed: string[] } = { failed: [] }
@@ -104,7 +106,12 @@ function makeEventStream(text: string) {
     sessionId: 335153,
     agentId: 603396,
     turnQueue: tq,
-    firstPromptContext: { task: { id: 1013, title: 'T' }, agent: DRIVER_AGENT, repo: DRIVER_REPO },
+    firstPromptContext: {
+      task: { id: 1013, title: 'T' },
+      agent: DRIVER_AGENT,
+      repo: DRIVER_REPO,
+      team: DRIVER_TEAM,
+    },
   })
 }
 
@@ -114,7 +121,12 @@ function makeEventQueueStream() {
     sessionId: 335153,
     agentId: 603396,
     turnQueue: tq,
-    firstPromptContext: { task: { id: 1013, title: 'T' }, agent: DRIVER_AGENT, repo: DRIVER_REPO },
+    firstPromptContext: {
+      task: { id: 1013, title: 'T' },
+      agent: DRIVER_AGENT,
+      repo: DRIVER_REPO,
+      team: DRIVER_TEAM,
+    },
   })
   const close = () => tq.close()
   const push = (id: number, content: string) =>

@@ -705,6 +705,22 @@ describe('MarkdownRenderer', () => {
     })
   })
 
+  describe('mention://team/ 协议', () => {
+    it('解析团队引用为可点的 team 载荷', () => {
+      const onMentionClick = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="[beecodeai](mention://team/2)"
+          onMentionClick={onMentionClick}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('link', { name: 'beecodeai' }))
+
+      expect(onMentionClick).toHaveBeenCalledWith({ type: 'team', id: '2' })
+    })
+  })
+
   describe('mention://memory/ 协议', () => {
     it('解析记忆引用为可点的 memory 载荷', () => {
       const onMentionClick = vi.fn()

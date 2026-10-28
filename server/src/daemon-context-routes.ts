@@ -232,6 +232,23 @@ const context: RpcHandler = async (ctx, raw) => {
     taskOpen: authority.task.status === 'open',
     declaredIds: numberArray(authority.task.credentialIds),
   })
+  // 父子关系进首提示：父任务标题用于子任务判断描述是委派还是自己的任务；
+  // 子任务只给直属、open、代码库未删的，关闭后不再是可代管对象。
+  const taskId = Number(authority.task.id)
+  const parentTaskId = authority.task.parentTaskId
+  const [parentTask] =
+    parentTaskId == null
+      ? []
+      : await db
+          .select({ title: tasks.title })
+          .from(tasks)
+          .where(and(eq(tasks.id, Number(parentTaskId)), taskRepoNotDeleted(db)))
+          .limit(1)
+  const childTaskRows = await db
+    .select({ id: tasks.id, title: tasks.title })
+    .from(tasks)
+    .where(and(eq(tasks.parentTaskId, taskId), eq(tasks.status, 'open'), taskRepoNotDeleted(db)))
+    .orderBy(asc(tasks.createdAt), asc(tasks.id))
   return {
     session: {
       id: Number(authority.session.id),
@@ -256,11 +273,18 @@ const context: RpcHandler = async (ctx, raw) => {
       createdAt: Number(authority.agent.createdAt),
       updatedAt: Number(authority.agent.updatedAt),
     },
-    // teamName 供 daemon 首提示的「团队」行；taskRow 已有可选 teamName 通道。
+    // teamName/teamDescription 供 daemon 首提示的「团队」行与描述块；taskRow 已有可选 teamName 通道。
     // credentialIds 只下发 catalog 中存活可用的 id：daemon 按它裁剪上次物化的秘密文件，
     // 不能用 tasks 原始数组，否则已删凭证的旧文件在 resume 时不会被清掉。
     task: {
       ...taskRow({ ...authority.task, teamName: authority.team.name }),
+      teamDescription:
+        authority.team.description == null ? null : String(authority.team.description),
+      parentTitle: parentTask?.title ?? null,
+      childTasks: childTaskRows.map((child) => ({
+        id: Number(child.id),
+        title: String(child.title),
+      })),
       credentialIds: credentialCatalog.map((entry) => entry.credentialId),
       referencedRepoIds,
     },

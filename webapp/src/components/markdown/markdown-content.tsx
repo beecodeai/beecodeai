@@ -40,7 +40,7 @@ import { remarkRawSvgToCode } from './remark-raw-svg-to-code'
 import { SvgBlock } from './svg-block'
 
 export type MentionInfo =
-  | { type: 'agent' | 'user' | 'task' | 'credential' | 'repo' | 'memory'; id: string }
+  | { type: 'agent' | 'user' | 'task' | 'credential' | 'repo' | 'team' | 'memory'; id: string }
   | { type: 'taskevent'; taskId: number; eventId: number }
 
 /** mention://taskevent/<taskId>/<eventId>：两段都必须是正整数，否则按未知 mention 处理。 */
@@ -336,7 +336,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       }
 
       const mentionMatch = href.match(
-        /^mention:\/\/(agent|user|task|credential|repo|memory|taskevent)\/(.+)$/i,
+        /^mention:\/\/(agent|user|task|credential|repo|team|memory|taskevent)\/(.+)$/i,
       )
       if (mentionMatch) {
         const mentionType = mentionMatch[1].toLowerCase()
@@ -344,7 +344,14 @@ export const MarkdownContent = memo(function MarkdownContent({
           mentionType === 'taskevent'
             ? parseTaskEventMention(decodeURIComponent(mentionMatch[2]))
             : {
-                type: mentionType as 'agent' | 'user' | 'task' | 'credential' | 'repo' | 'memory',
+                type: mentionType as
+                  | 'agent'
+                  | 'user'
+                  | 'task'
+                  | 'credential'
+                  | 'repo'
+                  | 'team'
+                  | 'memory',
                 id: decodeURIComponent(mentionMatch[2]),
               }
         if (mention) {

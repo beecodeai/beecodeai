@@ -1216,6 +1216,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 346360, {
       agent,
       repo,
+      team,
       task: {
         id: 'task-1',
         title: 'Role-aware task',
@@ -1233,14 +1234,16 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     })
 
     expect(out).toContain(
-      '**当前任务职责**：executor=[Executor](mention://agent/529838)；reviewer=[Reviewer](mention://agent/346360)。',
+      '**当前任务职责**：\n  - executor：[Executor](mention://agent/529838)\n  - reviewer：[Reviewer](mention://agent/346360)',
     )
     expect(out).toContain('**你当前担任**：审查者。')
   })
 
   const agent = { id: 529838, name: 'example', description: '' }
+  const team = { id: 1, name: 'example-team', description: null }
   const repo = {
     id: 323794,
+    name: 'myrepo',
     repoType: 'git',
     gitUrl: 'git@github.com:user/myrepo.git',
     branch: 'main',
@@ -1253,6 +1256,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     task: { id: 'repo1_1', title: 'T' },
     agent,
     repo,
+    team,
   }
 
   it('渲染身份句、记忆、代码库、当前任务的完整工作简报', () => {
@@ -1260,13 +1264,14 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       task: { id: 'repo1_1', title: 'T' },
       agent: { id: 529838, name: 'example', description: '专精 TypeScript 的执行 Agent' },
       repo,
+      team,
       agentMemory:
         '<memory_scope scope="user"><memory id="1" status="unverified"><content>A</content></memory></memory_scope>\n<memory_scope scope="team">B</memory_scope>',
     })
 
     expect(
       out.startsWith(
-        '你的名字是 [example](mention://agent/529838)，当前任务里的 Agent 分身。\n专精 TypeScript 的执行 Agent\n',
+        '你的名字是 [example](mention://agent/529838)，当前任务里的 Agent 分身。\n\n<agent-description>\n<![CDATA[专精 TypeScript 的执行 Agent]]>\n</agent-description>\n',
       ),
     ).toBe(true)
     // 顺序：身份 → 记忆 → 代码库 → 当前任务
@@ -1288,6 +1293,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       task: { id: 'repo1_1', title: 'T' },
       agent,
       repo,
+      team,
       agentMemory: '',
     })
 
@@ -1298,6 +1304,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       task: { id: 'repo1_1', title: 'T' },
       agent: { id: 529838, name: 'Agent <admin>', description: '' },
       repo,
+      team,
       agentMemory: '<memory>{{EXAMPLE}}</memory>',
     })
     expect(withSpecial).toContain('你的名字是 [Agent <admin>](mention://agent/529838)')
@@ -1369,6 +1376,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 529838, {
       agent,
       repo,
+      team,
       task: {
         id: 'repo1_1',
         title: 'T',
@@ -1400,6 +1408,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 529838, {
       agent,
       repo,
+      team,
       task: {
         id: 'repo1_1',
         title: 'T',
@@ -1423,6 +1432,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 529838, {
       agent,
       repo,
+      team,
       task: {
         id: 'repo1_2',
         title: '每日巡检',
@@ -1443,6 +1453,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 529838, {
       agent,
       repo,
+      team,
       task: {
         id: 'repo1_3',
         title: '手动巡检',
@@ -1460,6 +1471,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 529838, {
       agent,
       repo,
+      team,
       task: {
         id: 'repo1_4',
         title: '重复任务但先讨论',
@@ -1478,6 +1490,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 529838, {
       agent,
       repo,
+      team,
       task: {
         id: 'repo1_5',
         title: 'Review',
@@ -1501,6 +1514,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       buildFirstPrompt([], 529838, {
         agent,
         repo,
+        team,
         task: {
           id: 'repo1_6',
           title: '旧提案阶段',
@@ -1509,5 +1523,80 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
         },
       }),
     ).toThrow('未知 Workflow 阶段')
+  })
+
+  it('描述进独立 CDATA 块，多行 Markdown 不打断任务字段', () => {
+    const out = buildFirstPrompt([], 75, {
+      task: {
+        id: 1,
+        title: 'T',
+        description: '## 背景\n\n- 一\n\n## 参考\n- 二',
+      },
+      agent: { id: 75, name: 'Agent', description: '## 身份\n多行' },
+      repo: { ...repo, name: 'repo', description: '## 代码库\n- daemon' },
+      team: { id: 2, name: 'team', description: '## 团队\n说明' },
+    })
+
+    expect(out).toContain('<agent-description>\n<![CDATA[## 身份\n多行]]>\n</agent-description>')
+    expect(out).toContain('<team-description>\n<![CDATA[## 团队\n说明]]>\n</team-description>')
+    expect(out).toContain(
+      '<repo-description>\n<![CDATA[## 代码库\n- daemon]]>\n</repo-description>',
+    )
+    expect(out).toContain(
+      '<task-description>\n<![CDATA[## 背景\n\n- 一\n\n## 参考\n- 二]]>\n</task-description>',
+    )
+    // 阶段等字段在描述块之前，不会被描述里的 ## 吞掉。
+    expect(out.indexOf('- **流程阶段**')).toBeLessThan(out.indexOf('<task-description>'))
+    expect(out.indexOf('- **当前任务职责**')).toBeLessThan(out.indexOf('<task-description>'))
+  })
+
+  it('描述含 ]]> 时拆成两段 CDATA', () => {
+    const out = buildFirstPrompt([], 75, {
+      task: { id: 1, title: 'T', description: 'a]]>b' },
+      agent,
+      repo,
+      team,
+    })
+
+    expect(out).toContain('<![CDATA[a]]]]><![CDATA[>b]]>')
+  })
+
+  it('父任务/子任务用名称链接，多项一项一行', () => {
+    const out = buildFirstPrompt([], 75, {
+      task: {
+        id: 1,
+        title: 'T',
+        parentTaskId: 9,
+        parentTitle: '父[任务]',
+        childTasks: [
+          { id: 10, title: '子任务 A' },
+          { id: 11, title: '子任务 B' },
+        ],
+      },
+      agent,
+      repo,
+      team,
+    })
+
+    expect(out).toContain('- **父任务**: [父\\[任务\\]](mention://task/9)')
+    expect(out).toContain(
+      '- **子任务**:\n  - [子任务 A](mention://task/10)\n  - [子任务 B](mention://task/11)',
+    )
+  })
+
+  it('团队/代码库用名称链接，不再输出 Repo ID', () => {
+    const out = buildFirstPrompt([], 75, { task: { id: 1, title: 'T' }, agent, repo, team })
+
+    expect(out).toContain('- **团队**: [example-team](mention://team/1)')
+    expect(out).toContain('- **代码库**: [myrepo](mention://repo/323794)')
+    expect(out).not.toContain('Repo ID')
+  })
+
+  it('无描述不输出空块', () => {
+    const out = buildFirstPrompt([], 75, { task: { id: 1, title: 'T' }, agent, repo, team })
+
+    expect(out).not.toContain('<task-description>')
+    expect(out).not.toContain('<team-description>')
+    expect(out).not.toContain('<repo-description>')
   })
 })

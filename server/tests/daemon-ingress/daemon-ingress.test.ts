@@ -294,6 +294,23 @@ describe('daemon ingress', () => {
     ).toMatchObject({ code: 'PermissionDenied' })
   })
 
+  it('projects team description, parent title and open child tasks into execution context', async () => {
+    await fixture()
+    await target.client.query(`
+      UPDATE "teams" SET "description" = 'Team description' WHERE "id" = 1;
+      UPDATE "tasks" SET "parentTaskId" = 2 WHERE "id" = 1;
+      INSERT INTO "tasks" ("id","repoId","title","status","parentTaskId","createdAt","updatedAt")
+      VALUES (3,1,'Child','open',1,2,2),(4,1,'Closed child','closed',1,3,3);
+    `)
+
+    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
+
+    expect(context.response.status).toBe(200)
+    expect(context.body.task.teamDescription).toBe('Team description')
+    expect(context.body.task.parentTitle).toBe('Other')
+    expect(context.body.task.childTasks).toEqual([{ id: 3, title: 'Child' }])
+  })
+
   it('keeps referenced repos the task subject cannot read', async () => {
     await fixture()
     // 投递不做权限过滤：主体是 user 1（读不到 repo 2）时引用库仍原样下发（负责人 236858）。

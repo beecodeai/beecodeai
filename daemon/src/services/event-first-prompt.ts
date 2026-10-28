@@ -12,8 +12,9 @@
 import { readFileSync } from 'node:fs'
 import Mustache from 'mustache'
 import type { TaskEvent } from '../schemas/task-events'
+import { formatMentionLink } from '../utils/markdown-link'
 import type { EventDeliveryContext } from './event-delivery-context'
-import { formatBatch } from './event-formatter'
+import { cdata, formatBatch } from './event-formatter'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 import { getEffectiveWorkflowStage } from './task-workflow'
 
@@ -30,6 +31,7 @@ export interface FirstPromptAgent {
 
 export interface FirstPromptRepo {
   id: number
+  name: string
   repoType: string
   gitUrl: string | null
   branch: string
@@ -50,11 +52,14 @@ export interface FirstPromptContext {
     executorAgentId?: number | null
     reviewerAgentId?: number | null
     agentIds?: number[]
+    parentTaskId?: number | null
+    parentTitle?: string | null
+    childTasks?: { id: number; title: string }[]
   }
   agent: FirstPromptAgent
   repo: FirstPromptRepo
-  /** 任务所属团队名；无库任务也必须让 Agent 知道自己在哪个团队。 */
-  teamName: string
+  /** 任务所属团队；无库任务也必须让 Agent 知道自己在哪个团队。 */
+  team: { id: number; name: string; description: string | null }
   /** Agent Memory + Repo Memory 渲染后的 XML 块；为空时省略"## 你的记忆"节 */
   agentMemory?: string
   /** 代码库准备失败时的提示行 */
@@ -87,7 +92,7 @@ function formatAgentIdentity(
   agentNames?: ReadonlyMap<number, string>,
 ): string {
   if (agentId === null || agentId === undefined) return '未分配'
-  return `[${agentNames?.get(agentId) ?? '未知 Agent'}](mention://agent/${agentId})`
+  return formatMentionLink(agentNames?.get(agentId) ?? '未知 Agent', 'agent', agentId)
 }
 
 interface StageHint {
@@ -134,25 +139,25 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
 
 export function buildRepoContext(
   repo: FirstPromptRepo,
-  teamName: string,
+  team: { id: number; name: string; description: string | null },
   preparationWarning?: string,
 ): string {
   // 团队是任务归属与记忆注入的锚点；无库任务也必须知道自己在哪个团队。
-  const lines: string[] = [`- **团队**: ${teamName}`]
+  const lines: string[] = [`- **团队**: ${formatMentionLink(team.name, 'team', team.id)}`]
   if (repo.repoType === 'empty') {
     lines.push('- **代码来源**: 无（临时目录）')
     lines.push(
       '- **工作方式**: 当前 Task/Agent 工作目录是临时工作区，没有自动克隆的代码库；请直接在当前目录工作。',
     )
   } else if (repo.repoType === 'local_path') {
-    lines.push(`- **Repo ID**: ${repo.id}`)
+    lines.push(`- **代码库**: ${formatMentionLink(repo.name, 'repo', repo.id)}`)
     lines.push('- **代码来源**: 本地路径')
     lines.push(`- **本地路径**: ${repo.localPath || '(未配置)'}`)
     lines.push(
       '- **工作方式**: Runtime 从当前 Task/Agent 工作目录启动；需要操作上述代码时，请自行切换到该路径。该路径不由 BeeCodeAI 创建或清理。',
     )
   } else {
-    lines.push(`- **Repo ID**: ${repo.id}`)
+    lines.push(`- **代码库**: ${formatMentionLink(repo.name, 'repo', repo.id)}`)
     lines.push('- **代码来源**: Git 仓库')
     lines.push(`- **Git URL**: ${repo.gitUrl || '(未配置)'}`)
     lines.push(`- **默认分支**: ${repo.branch}`)
@@ -160,7 +165,6 @@ export function buildRepoContext(
       lines.push('- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。')
     }
   }
-  if (repo.description) lines.push(`- **描述**: ${repo.description}`)
   if (repo.subdirectory) {
     lines.push(`- **建议工作子目录**: ${repo.subdirectory}`)
     lines.push('- **进入方式**: 如本次任务涉及该子目录，请自行进入。')
@@ -169,14 +173,19 @@ export function buildRepoContext(
     lines.push(`- **准备状态**: ${preparationWarning}`)
     lines.push('- **工作方式**: 代码库未就绪，当前工作目录可能是空目录或旧内容；请先确认再操作。')
   }
-  return lines.join('\n')
+  // 描述是自由文本：放在字段列表之后，用 CDATA 保住原文的 Markdown 标题和列表。
+  const blocks = [
+    team.description ? `<team-description>\n${cdata(team.description)}\n</team-description>` : '',
+    repo.description ? `<repo-description>\n${cdata(repo.description)}\n</repo-description>` : '',
+  ].filter(Boolean)
+  return [lines.join('\n'), ...blocks].join('\n\n')
 }
 
 /**
  * 构建 session 的第一批事件提示词：渲染 first-prompt.md 模板。
  *
- * 六个插槽：AGENT_IDENTITY（身份句+描述行）、EFFECTIVE_MEMORY（memory_scope XML 块）、
- * REPO_CONTEXT（代码库事实列表）、TASK_HEADER（"## 当前任务"字段列表）、
+ * 六个插槽：AGENT_IDENTITY（身份句 + 描述块）、EFFECTIVE_MEMORY（memory_scope XML 块）、
+ * REPO_CONTEXT（代码库事实列表 + 团队/代码库描述块）、TASK_HEADER（"## 当前任务"字段列表 + 任务描述块）、
  * TASK_RESOURCES（凭证 XML）、TASK_EVENTS（formatBatch 事件 XML）。
  *
  * 头部（## 标题）保留 Markdown 风格，便于人类阅读。
@@ -192,15 +201,24 @@ export function buildFirstPrompt(
   const { task, agent, repo } = ctx
   const stageHint = resolveStageHint(task)
 
-  const identityLines = [
-    `你的名字是 [${agent.name}](mention://agent/${agent.id})，当前任务里的 Agent 分身。`,
+  const agentIdentity = [
+    `你的名字是 ${formatMentionLink(agent.name, 'agent', agent.id)}，当前任务里的 Agent 分身。`,
+    agent.description
+      ? `<agent-description>\n${cdata(agent.description)}\n</agent-description>`
+      : '',
   ]
-  if (agent.description) identityLines.push(agent.description)
-  const agentIdentity = identityLines.join('\n')
+    .filter(Boolean)
+    .join('\n\n')
 
   const lines = [`- **任务 ID**: ${task.id}`, `- **标题**: ${task.title}`]
-  if (task.description) {
-    lines.push(`- **描述**: ${task.description}`)
+  if (task.parentTaskId != null && task.parentTitle) {
+    lines.push(`- **父任务**: ${formatMentionLink(task.parentTitle, 'task', task.parentTaskId)}`)
+  }
+  if (task.childTasks && task.childTasks.length > 0) {
+    lines.push('- **子任务**:')
+    for (const child of task.childTasks) {
+      lines.push(`  - ${formatMentionLink(child.title, 'task', child.id)}`)
+    }
   }
   if (stageHint.taskType) {
     lines.push(`- **任务类型**: ${stageHint.taskType}`)
@@ -211,8 +229,12 @@ export function buildFirstPrompt(
     lines.push(`- **阶段规则**: ${stageHint.stageRuleText}`)
   }
   if (task.executorAgentId || task.reviewerAgentId) {
+    lines.push('- **当前任务职责**：')
     lines.push(
-      `- **当前任务职责**：executor=${formatAgentIdentity(task.executorAgentId, ctx.deliveryContext?.agentNames)}；reviewer=${formatAgentIdentity(task.reviewerAgentId, ctx.deliveryContext?.agentNames)}。`,
+      `  - executor：${formatAgentIdentity(task.executorAgentId, ctx.deliveryContext?.agentNames)}`,
+    )
+    lines.push(
+      `  - reviewer：${formatAgentIdentity(task.reviewerAgentId, ctx.deliveryContext?.agentNames)}`,
     )
     const roles = [
       task.executorAgentId === selfAgentId ? '执行者' : null,
@@ -224,6 +246,10 @@ export function buildFirstPrompt(
         '- **当前权限**：你因担任 executor 获得特权权限；职责换人或负责人转交后特权自动关闭，需负责人重新开启。',
       )
     }
+  }
+  // 描述是自由文本：放在字段列表之后，内容原样保留在 CDATA 里，不参与字段缩进。
+  if (task.description) {
+    lines.push('', '<task-description>', cdata(task.description), '</task-description>')
   }
   const taskHeader = lines.join('\n')
 
@@ -251,7 +277,7 @@ export function buildFirstPrompt(
   return Mustache.render(firstPromptTemplate, {
     AGENT_IDENTITY: agentIdentity,
     EFFECTIVE_MEMORY: ctx.agentMemory ?? '',
-    REPO_CONTEXT: buildRepoContext(repo, ctx.teamName, ctx.repoPreparationWarning),
+    REPO_CONTEXT: buildRepoContext(repo, ctx.team, ctx.repoPreparationWarning),
     TASK_HEADER: taskHeader,
     TASK_RESOURCES: sections.join('\n\n'),
     TASK_EVENTS: eventsText,

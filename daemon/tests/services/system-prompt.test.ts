@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { buildRepoContext, type FirstPromptRepo } from '../../src/services/event-first-prompt'
 import { buildSystemPrompt } from '../../src/services/system-prompt'
 
-const TEAM = '测试团队'
+const TEAM = { id: 1, name: '测试团队', description: null }
 const baseRepo: FirstPromptRepo = {
   id: 323794,
+  name: 'myrepo',
   repoType: 'git',
   gitUrl: 'git@github.com:user/myrepo.git',
   branch: 'main',
@@ -88,7 +89,7 @@ describe('buildRepoContext', () => {
 
   it('renders an empty Task as team + temporary workspace', () => {
     const result = buildRepoContext({ ...baseRepo, repoType: 'empty' }, TEAM)
-    expect(result).toContain(`- **团队**: ${TEAM}`)
+    expect(result).toContain('- **团队**: [测试团队](mention://team/1)')
     expect(result).toContain('代码来源**: 无（临时目录）')
     expect(result).toContain('请直接在当前目录工作')
     expect(result).not.toContain('系统自检')
