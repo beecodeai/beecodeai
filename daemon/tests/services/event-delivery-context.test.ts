@@ -140,6 +140,7 @@ describe('event delivery context', () => {
       agent: { id: 7, name: 'example', description: '' },
       repo: {
         id: 3,
+        name: 'example-repo',
         repoType: 'git',
         gitUrl: null,
         branch: 'main',
@@ -147,6 +148,7 @@ describe('event delivery context', () => {
         subdirectory: null,
         localPath: null,
       },
+      team: { id: 1, name: 'example-team', description: null },
       credentialIds: [14, 15],
       deliveryContext: {
         credentials: new Map([

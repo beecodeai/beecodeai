@@ -6,12 +6,11 @@
  * 生成完整引用，让 Agent 原样粘贴即可。
  */
 
+import { escapeMarkdownLinkText } from '../utils/markdown-link.js'
+
 export type MarkdownReferenceField = 'attachmentRef' | 'workfileRef'
 
-/** 链接文字里只转义会破坏方括号语法的字符，其余原样保留。 */
-export function escapeMarkdownLinkText(text: string): string {
-  return text.replace(/([\\[\]])/g, '\\$1')
-}
+export { escapeMarkdownLinkText }
 
 export function buildMarkdownReference(
   ref: string,

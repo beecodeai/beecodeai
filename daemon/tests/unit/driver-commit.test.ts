@@ -26,6 +26,7 @@ const NOW = Date.now()
 const DRIVER_AGENT = { id: 529838, name: 'example', description: '' }
 const DRIVER_REPO = {
   id: 323794,
+  name: 'example-repo',
   repoType: 'git',
   gitUrl: null,
   branch: 'main',
@@ -33,6 +34,7 @@ const DRIVER_REPO = {
   subdirectory: null,
   localPath: null,
 }
+const DRIVER_TEAM = { id: 1, name: 'example-team', description: null }
 
 function makeEvent(id: number, content: string): TaskEvent {
   return {
@@ -68,6 +70,7 @@ describe('prompt driver commit semantics', () => {
         task: { id: 'repo1_1', title: 'T' },
         agent: DRIVER_AGENT,
         repo: DRIVER_REPO,
+        team: DRIVER_TEAM,
       },
     })
 
@@ -96,6 +99,7 @@ describe('prompt driver commit semantics', () => {
         task: { id: 'repo1_1', title: 'T' },
         agent: DRIVER_AGENT,
         repo: DRIVER_REPO,
+        team: DRIVER_TEAM,
       },
       onCommitted,
     })
@@ -125,6 +129,7 @@ describe('prompt driver commit semantics', () => {
         task: { id: 'repo1_1', title: 'T' },
         agent: DRIVER_AGENT,
         repo: DRIVER_REPO,
+        team: DRIVER_TEAM,
       },
     })
 
@@ -150,6 +155,7 @@ describe('prompt driver commit semantics', () => {
         task: { id: 'repo1_1', title: 'T' },
         agent: DRIVER_AGENT,
         repo: DRIVER_REPO,
+        team: DRIVER_TEAM,
       },
     })
 

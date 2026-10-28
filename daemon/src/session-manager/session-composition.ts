@@ -729,6 +729,9 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 executorAgentId: context.task.executorAgentId,
                 reviewerAgentId: context.task.reviewerAgentId,
                 agentIds: context.task.agentIds,
+                parentTaskId: context.task.parentTaskId,
+                parentTitle: context.task.parentTitle,
+                childTasks: context.task.childTasks,
               },
               agent: {
                 id: context.agent.id,
@@ -737,6 +740,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               },
               repo: {
                 id: context.repo.id,
+                name: context.repo.name,
                 repoType: context.repo.repoType,
                 gitUrl: context.repo.gitUrl,
                 branch: context.repo.branch ?? '',
@@ -744,7 +748,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 subdirectory: context.repo.subdirectory,
                 localPath: context.repo.localPath,
               },
-              teamName: context.task.teamName,
+              team: {
+                id: context.task.teamId,
+                name: context.task.teamName,
+                description: context.task.teamDescription ?? null,
+              },
               agentMemory: context.agentMemory,
               repoPreparationWarning: materialization.repoPreparationWarning,
               isResume: runtimeSessionId !== null,

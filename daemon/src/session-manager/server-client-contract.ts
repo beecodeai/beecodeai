@@ -45,7 +45,13 @@ const taskSchema = z.object({
   repoId: nullableId,
   teamId: id,
   teamName: z.string().max(1_000),
+  // additive：老 Server 不投影时缺省，first prompt 不输出团队描述块。
+  teamDescription: z.string().max(1_000_000).nullable().optional(),
   title: z.string().max(100_000),
+  // 父任务关系：id 是既有字段，标题与子任务为 additive 投影。
+  parentTaskId: nullableId.optional(),
+  parentTitle: z.string().max(100_000).nullable().optional(),
+  childTasks: z.array(z.object({ id: taskId, title: z.string().max(100_000) })).optional(),
   description: z.string().max(1_000_000),
   status: z.enum(['open', 'closed']),
   agentIds: uniqueIds,

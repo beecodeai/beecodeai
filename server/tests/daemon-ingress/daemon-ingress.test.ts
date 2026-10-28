@@ -294,6 +294,39 @@ describe('daemon ingress', () => {
     ).toMatchObject({ code: 'PermissionDenied' })
   })
 
+  it('projects team description, parent/child tasks, and hides soft-deleted repos', async () => {
+    await fixture()
+    await target.client.query(`
+      UPDATE "teams" SET "description" = 'Team description' WHERE "id" = 1;
+      INSERT INTO "tasks" ("id","repoId","title","status","parentTaskId","createdAt","updatedAt")
+      VALUES
+        (3,2,'Parent in repo 2','open',NULL,1,1),
+        (4,2,'Child in repo 2','open',1,2,2),
+        (5,1,'Closed child','closed',1,3,3),
+        (6,1,'Open child','open',1,4,4);
+      UPDATE "tasks" SET "parentTaskId" = 3 WHERE "id" = 1;
+    `)
+
+    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
+
+    expect(context.response.status).toBe(200)
+    expect(context.body.task.teamDescription).toBe('Team description')
+    expect(context.body.task.parentTitle).toBe('Parent in repo 2')
+    // 直属、open：repo 2 的 4 与本库的 6；关闭的 5 不列。
+    expect(context.body.task.childTasks).toEqual([
+      { id: 4, title: 'Child in repo 2' },
+      { id: 6, title: 'Open child' },
+    ])
+
+    // 父任务库、子任务库软删后都按不可见处理：父任务标题为 null，子任务不列。
+    await target.client.query('UPDATE "repos" SET "deletedAt" = 5 WHERE "id" = 2')
+    const afterDelete = await rpc('daemon/executionContext/get', { sessionId: 1 })
+
+    expect(afterDelete.response.status).toBe(200)
+    expect(afterDelete.body.task.parentTitle).toBeNull()
+    expect(afterDelete.body.task.childTasks).toEqual([{ id: 6, title: 'Open child' }])
+  })
+
   it('keeps referenced repos the task subject cannot read', async () => {
     await fixture()
     // 投递不做权限过滤：主体是 user 1（读不到 repo 2）时引用库仍原样下发（负责人 236858）。
