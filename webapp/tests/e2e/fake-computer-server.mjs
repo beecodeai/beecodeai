@@ -1834,6 +1834,8 @@ const server = http
       )
     }
     if (req.url === '/api/task/list') return send(res, 200, taskListPage([], params))
+    // 评论写入只验证草稿清理，不产生 canonical 事件（空响应是客户端的 no-op 合同）。
+    if (req.url === '/api/comment/create') return send(res, 200, {})
     if (taskSearch && req.url === '/api/task/search') {
       const allowedRepoIds = Array.isArray(params.repoIds) ? params.repoIds : [71, 72]
       const page =

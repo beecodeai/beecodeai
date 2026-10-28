@@ -9,8 +9,9 @@
  * - 坏 JSON / 未知 version：删键并按空草稿处理。
  */
 
-import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import { createStore } from 'zustand/vanilla'
+import { createDraftStorage } from './draft-storage.js'
 
 export const DRAFT_VERSION = 1
 
@@ -44,47 +45,6 @@ const EMPTY_SNAPSHOT: CreateTaskDraftSnapshot = {
   teamId: null,
   repoId: null,
   attachments: [],
-}
-
-/** 写失败可能每个字符都发生：按「失败周期」记录，避免日志刷屏 */
-let failedWrites = 0
-
-/**
- * localStorage 在配额满/隐私模式下会抛错：这里统一捕获。
- * 写失败不向外抛、不降级到别的存储；同一失败周期只记第一条，恢复时补一条带次数的日志。
- */
-const safeStorage: StateStorage = {
-  getItem: (name) => {
-    try {
-      return localStorage.getItem(name)
-    } catch (error) {
-      console.warn('[create-task-draft] 读取失败', error)
-      return null
-    }
-  },
-  setItem: (name, value) => {
-    try {
-      localStorage.setItem(name, value)
-      if (failedWrites > 0) {
-        console.info(`[create-task-draft] 草稿写入恢复，期间失败 ${failedWrites} 次`)
-        failedWrites = 0
-      }
-    } catch (error) {
-      if (failedWrites > 0) {
-        failedWrites += 1
-        return
-      }
-      failedWrites = 1
-      console.warn('[create-task-draft] 草稿写入失败；本轮只记这一条，之后静默计数', error)
-    }
-  },
-  removeItem: (name) => {
-    try {
-      localStorage.removeItem(name)
-    } catch (error) {
-      console.warn('[create-task-draft] 删除失败', error)
-    }
-  },
 }
 
 function normalizeAttachments(value: unknown): CreateTaskDraftAttachment[] {
@@ -128,6 +88,7 @@ function normalizeSnapshot(value: unknown): CreateTaskDraftSnapshot {
 
 function createDraftStore(scope: string) {
   const key = `beecodeai:createTaskDraft:${scope}`
+  const safeStorage = createDraftStorage('create-task-draft')
   /** 未知 version 时，等持久化回调里删键 */
   let dropStoredValue = false
 
@@ -201,8 +162,7 @@ export function clearCreateTaskDraft(store: CreateTaskDraftStore): void {
   store.persist.clearStorage()
 }
 
-/** 仅测试用：清掉 store 缓存与失败计数，模拟重新打开页面（重新从 localStorage 恢复） */
+/** 仅测试用：清掉 store 缓存，模拟重新打开页面（重新从 localStorage 恢复） */
 export function resetCreateTaskDraftStoresForTest(): void {
   stores.clear()
-  failedWrites = 0
 }
