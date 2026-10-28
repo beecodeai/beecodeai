@@ -220,7 +220,7 @@ describe('comment create --attach', () => {
       {
         comment: () =>
           new Response(
-            JSON.stringify({ code: 'InvalidParams', message: '提案/验收卡必须带至少一个附件' }),
+            JSON.stringify({ code: 'InvalidParams', message: '提案/验收必须带至少一个附件' }),
             {
               status: 400,
             },
@@ -229,7 +229,7 @@ describe('comment create --attach', () => {
     )
 
     expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('提案/验收卡必须带至少一个附件')
+    expect(result.stderr).toContain('提案/验收必须带至少一个附件')
     expect(uploads).toHaveLength(1)
   })
 

@@ -22,7 +22,7 @@ export const LEGACY_WORKFLOW_STAGES = ['reviewing'] as const
 export type LegacyWorkflowStage = (typeof LEGACY_WORKFLOW_STAGES)[number]
 export type AnyWorkflowStage = WorkflowStage | LegacyWorkflowStage
 
-/** 卡动作：executor 提交的、带正文的给 human 的卡。 */
+/** 呈报动作：executor 提交的、带正文的给用户的呈报。 */
 export const CARD_ACTIONS = ['proposal', 'acceptance'] as const
 export type CardAction = (typeof CARD_ACTIONS)[number]
 

@@ -27,6 +27,8 @@ const REPLY_REQUIRED_EVENT_TYPES = new Set<TaskEvent['type']>([
 ])
 
 export function requiresCommentReply(event: TaskEvent): boolean {
+  // accept 是审查意见，不是要求对方回复的评论；reject 仍需要处理。
+  if ('workflowAction' in event && event.workflowAction === 'accept') return false
   return REPLY_REQUIRED_EVENT_TYPES.has(event.type)
 }
 

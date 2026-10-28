@@ -136,6 +136,24 @@ describe('Session reply reminder tracker', () => {
     expect(buildReplyReminder(second)).toBeNull()
   })
 
+  it('does not count an accept comment as an unreplied comment', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838, 603396])
+    observeReplyReminderEvents(session, [
+      event({
+        id: 1,
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 603396,
+        authorTaskId: 1017,
+        content: '复核：136/136 通过，无 blocking',
+        workflowAction: 'accept',
+      }),
+    ])
+
+    expect(buildReplyReminder(session)).toBeNull()
+  })
+
   it('does not count reactions as unreplied comments', () => {
     const session = entry()
     updateReplyReminderMembers(session, [529838, 603396])

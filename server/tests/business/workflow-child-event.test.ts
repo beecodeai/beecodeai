@@ -240,7 +240,7 @@ describe('child_event on parent task', () => {
     ).toBe('acceptance')
   })
 
-  it('does not write a decision child_event when accepting a plain comment', async () => {
+  it('rejects accepting a plain comment without writing a decision child_event', async () => {
     const before = await countChildEvents(1)
     const card = await insertCard(2, null, '普通评论')
     const accepted = await agentRpc(
@@ -248,7 +248,8 @@ describe('child_event on parent task', () => {
       { taskId: 2, content: '', workflowAction: 'accept', reactionToEventId: card },
       2,
     )
-    expect(accepted.response.status).toBe(200)
+    expect(accepted.response.status).toBe(400)
+    expect(accepted.body.code).toBe('InvalidParams')
     expect(await countChildEvents(1)).toBe(before)
   })
 
