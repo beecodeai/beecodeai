@@ -28,6 +28,8 @@ interface TeamState {
   teams: TeamConfig[]
   activeTeamId: number
   loading: boolean
+  /** 是否完成过至少一次拉取（成功或失败都算）；用于区分「首屏还没数据」和「后台刷新」。 */
+  loaded: boolean
   error: string | null
 }
 
@@ -110,6 +112,7 @@ export const useTeamStore = create<TeamState & TeamActions>((set, get) => ({
   teams: [],
   activeTeamId: loadActiveTeamId(),
   loading: false,
+  loaded: false,
   error: null,
 
   fetchTeams: async (options) => {
@@ -133,9 +136,11 @@ export const useTeamStore = create<TeamState & TeamActions>((set, get) => ({
         teams,
         activeTeamId: hasActive ? active : DEFAULT_TEAM_ID,
         loading: false,
+        loaded: true,
       })
     } catch (e: unknown) {
-      if (options?.shouldCommit?.() !== false) set({ error: errorText(e), loading: false })
+      if (options?.shouldCommit?.() !== false)
+        set({ error: errorText(e), loading: false, loaded: true })
       if (options?.throwOnError) throw e
     }
   },

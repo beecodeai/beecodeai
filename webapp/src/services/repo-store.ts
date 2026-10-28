@@ -45,6 +45,8 @@ export interface RepoConfig {
 interface RepoState {
   repos: RepoConfig[]
   loading: boolean
+  /** 是否完成过至少一次拉取（成功或失败都算）；用于区分「首屏还没数据」和「后台刷新」。 */
+  loaded: boolean
   error: string | null
 }
 
@@ -143,6 +145,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
 export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
   repos: [],
   loading: false,
+  loaded: false,
   error: null,
 
   fetchRepos: async (options) => {
@@ -155,9 +158,10 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     try {
       const list = await client.repo.list()
       if (options?.shouldCommit?.() !== false)
-        set({ repos: sortRepos(list.map(fromApi)), loading: false })
+        set({ repos: sortRepos(list.map(fromApi)), loading: false, loaded: true })
     } catch (e: unknown) {
-      if (options?.shouldCommit?.() !== false) set({ error: errorText(e), loading: false })
+      if (options?.shouldCommit?.() !== false)
+        set({ error: errorText(e), loading: false, loaded: true })
       if (options?.throwOnError) throw e
     }
   },

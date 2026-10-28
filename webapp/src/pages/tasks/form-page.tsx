@@ -58,8 +58,8 @@ export function TaskFormPage() {
   )
   const formRef = useRef<TaskFormHandle>(null)
 
-  const { repos, fetchRepos, loading: reposLoading } = useRepoStore()
-  const { teams, fetchTeams, loading: teamsLoading, activeTeamId } = useTeamStore()
+  const { repos, fetchRepos, loading: reposLoading, loaded: reposLoaded } = useRepoStore()
+  const { teams, fetchTeams, loaded: teamsLoaded, activeTeamId } = useTeamStore()
   const { agents, fetchAgents } = useAgentStore()
   const addTask = useTaskStore((state) => state.addTask)
   const loadTask = useTaskStore((state) => state.loadTask)
@@ -250,14 +250,14 @@ export function TaskFormPage() {
           </button>
         </div>
       )}
-      {teams.length === 0 && !teamsLoading ? (
+      {teams.length === 0 && teamsLoaded ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
           <p className="text-sm text-muted-foreground">还没有团队，先创建团队再建任务</p>
           <Button variant="primary" size="sm" onClick={() => navigate('/teams/create')}>
             先创建团队
           </Button>
         </div>
-      ) : teamsLoading || reposLoading ? (
+      ) : !teamsLoaded || !reposLoaded ? (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
           加载中…
         </div>
