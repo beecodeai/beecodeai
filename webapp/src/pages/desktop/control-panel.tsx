@@ -556,7 +556,9 @@ export function ControlPanel() {
               <p className="text-sm text-muted-foreground">当前是开发构建，不能自动更新。</p>
             ) : !update.feedConfigured ? (
               <p className="text-sm text-muted-foreground">
-                没有读到服务器地址，暂时无法检查更新。
+                {update.feedErrorKind === 'invalid'
+                  ? '更新源地址无效，无法检查更新。'
+                  : '没有读到服务器地址，暂时无法检查更新。'}
               </p>
             ) : downloadedVersion ? (
               <>

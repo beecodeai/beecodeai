@@ -21,6 +21,8 @@ export interface UpdateStatus {
   reason: string | null
   feedConfigured: boolean
   feedReason: string | null
+  /** 更新源不可用原因：missing（没配 Server）/ invalid（地址不合法）。 */
+  feedErrorKind: string | null
 }
 
 export interface UpdateCheckResult {

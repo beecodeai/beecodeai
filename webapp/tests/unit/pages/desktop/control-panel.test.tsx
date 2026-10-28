@@ -97,6 +97,7 @@ const feedReady: UpdateStatus = {
   reason: null,
   feedConfigured: true,
   feedReason: null,
+  feedErrorKind: null,
 }
 
 beforeEach(() => {
@@ -279,11 +280,25 @@ describe('ControlPanel 版本更新文案', () => {
     expect(screen.queryByText(/Daemon/)).not.toBeInTheDocument()
   })
 
+  it('更新源地址无效：显示「更新源地址无效」，不显示“没读到服务器地址”', async () => {
+    mocks.updateStatus.mockResolvedValue({
+      ...feedReady,
+      feedConfigured: false,
+      feedReason: '更新源地址无效，无法检查更新',
+      feedErrorKind: 'invalid',
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('更新源地址无效，无法检查更新。')).toBeInTheDocument()
+    expect(screen.queryByText('没有读到服务器地址，暂时无法检查更新。')).not.toBeInTheDocument()
+  })
+
   it('未配置更新源：显示中文说明，不渲染 Rust 原文', async () => {
     mocks.updateStatus.mockResolvedValue({
       ...feedReady,
       feedConfigured: false,
       feedReason: '未配置 Server，无法检查更新',
+      feedErrorKind: 'missing',
     })
     render(<ControlPanel />)
 
