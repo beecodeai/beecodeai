@@ -128,6 +128,18 @@ describe('TaskInputBar 草稿持久化', () => {
     )
   })
 
+  it('发送失败保留草稿', async () => {
+    PROPS.onSend.mockResolvedValue(false)
+    render(<TaskInputBar {...PROPS} />)
+    fireEvent.change(screen.getByTestId('task-draft-editor'), {
+      target: { value: '发送失败不丢' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
+    await waitFor(() => expect(PROPS.onSend).toHaveBeenCalled())
+    expect(storedDraft(1)).toMatchObject({ text: '发送失败不丢' })
+    expect(screen.getByTestId('task-draft-editor')).toHaveValue('发送失败不丢')
+  })
+
   it('发送成功后清空本地草稿', async () => {
     render(<TaskInputBar {...PROPS} />)
     fireEvent.change(screen.getByTestId('task-draft-editor'), {
