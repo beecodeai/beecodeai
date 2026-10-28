@@ -86,7 +86,7 @@ interface TaskFormProps {
   draftStore?: CreateTaskDraftStore
   /** 确认离开后怎么走（通常是 navigate(-1)）；不传时由调用方处理 */
   onLeave?: () => void
-  /** 供页面返回按钮调用：有内容时弹「保留此次编辑？」 */
+  /** 供页面返回按钮调用：有内容时弹「保留当前内容？」 */
   ref?: Ref<TaskFormHandle>
 }
 
@@ -241,6 +241,11 @@ export function TaskForm({
     () => onLeave?.(),
   )
   useImperativeHandle(ref, () => ({ requestLeave }), [requestLeave])
+
+  const discardAndLeave = () => {
+    if (draftStore) clearCreateTaskDraft(draftStore)
+    confirmLeave()
+  }
 
   const selectedRepoId = repoId
   const credentialCandidates = useCredentialCandidates(teamId, recurringState.isRecurring)
@@ -471,29 +476,24 @@ export function TaskForm({
           if (!open) cancelLeave()
         }}
       >
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>保留此次编辑？</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              保留后，下次进入创建任务页会自动恢复；不保留会删除已输入的草稿。
+        <DrawerContent overlayClassName="bg-black/35">
+          <DrawerHeader className="px-5 pt-5 pb-4 text-left">
+            <DrawerTitle>保留当前内容？</DrawerTitle>
+            <DrawerDescription className="mt-1.5 leading-5">
+              下次进入创建任务页会自动恢复
             </DrawerDescription>
           </DrawerHeader>
-          <DrawerFooter>
-            <Button variant="primary" size="lg" onClick={confirmLeave}>
+          <DrawerFooter className="px-5 pb-5 pt-0">
+            <Button variant="primary" size="lg" className="w-full" onClick={confirmLeave}>
               保留
             </Button>
             <Button
-              variant="destructive"
+              variant="outline"
               size="lg"
-              onClick={() => {
-                if (draftStore) clearCreateTaskDraft(draftStore)
-                confirmLeave()
-              }}
+              className="w-full border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={discardAndLeave}
             >
               不保留
-            </Button>
-            <Button variant="outline" size="lg" onClick={cancelLeave}>
-              继续编辑
             </Button>
           </DrawerFooter>
         </DrawerContent>
