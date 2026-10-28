@@ -46,6 +46,15 @@ import {
 } from './readiness.mjs'
 import { runCliRoutingCheck } from '../verifier/cli-routing-check.mjs'
 
+/** 失败路径的 cleanup：cleanup 抛错只记日志，不能覆盖原始失败原因。 */
+export async function cleanupPreservingError(cleanup, error) {
+  try {
+    await cleanup()
+  } catch (cleanupError) {
+    console.error('[acceptance] cleanup failed while handling an error:', cleanupError)
+  }
+  throw error
+}
 /** 本地验收登录链接：hash 携带仅验收使用的自动填充参数。 */
 export function buildAcceptanceLoginUrl(webappUrl, { email, password }) {
   const params = new URLSearchParams({
@@ -260,8 +269,7 @@ export async function startLocalAcceptanceEnvironment(
       unexpectedExit,
     }
   } catch (error) {
-    await cleanup()
-    throw error
+    await cleanupPreservingError(cleanup, error)
   }
 }
 
@@ -344,8 +352,7 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
     )
     await environment.unexpectedExit
   } catch (error) {
-    await cleanup()
-    throw error
+    await cleanupPreservingError(cleanup, error)
   }
 }
 

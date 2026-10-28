@@ -15,6 +15,7 @@ import {
   waitForWebSocketReady,
 } from '../environment/public.mjs'
 import { buildDatabaseName } from '../environment/database.mjs'
+import { cleanupPreservingError } from '../environment/local-environment.mjs'
 
 const servers = []
 afterEach(async () => {
@@ -266,4 +267,22 @@ test('buildProducts does not inject a Web-only asset base', async () => {
   assert.equal(buildProductEnvironment('server').BEECODEAI_WEB_BASE, undefined)
   assert.equal(buildProductEnvironment('daemon').BEECODEAI_WEB_BASE, undefined)
   assert.equal(buildProductEnvironment('webapp').BEECODEAI_WEB_BASE, undefined)
+})
+
+test('cleanupPreservingError 保留原始错误，cleanup 异常只记日志', async () => {
+  const logged = []
+  const originalError = new Error('EADDRNOTAVAIL')
+  const originalConsoleError = console.error
+  console.error = (...args) => logged.push(args)
+  try {
+    await assert.rejects(
+      cleanupPreservingError(async () => {
+        throw new Error('cleanup boom')
+      }, originalError),
+      (error) => error === originalError,
+    )
+  } finally {
+    console.error = originalConsoleError
+  }
+  assert.equal(logged.length, 1)
 })
