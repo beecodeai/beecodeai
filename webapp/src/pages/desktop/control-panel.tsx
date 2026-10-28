@@ -553,12 +553,10 @@ export function ControlPanel() {
                 读取中…
               </p>
             ) : !update.supported ? (
-              <p className="text-sm text-muted-foreground">
-                {update.reason ?? '当前是开发构建，不能自动更新。'}
-              </p>
+              <p className="text-sm text-muted-foreground">当前是开发构建，不能自动更新。</p>
             ) : !update.feedConfigured ? (
               <p className="text-sm text-muted-foreground">
-                {update.feedReason ?? '没有读到服务器地址，暂时无法检查更新。'}
+                没有读到服务器地址，暂时无法检查更新。
               </p>
             ) : downloadedVersion ? (
               <>

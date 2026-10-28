@@ -44,7 +44,7 @@ fn validate_feed_url(url: &str) -> Result<(), String> {
     if lowered.starts_with("http://") || lowered.starts_with("https://") {
         Ok(())
     } else {
-        Err("更新源仅支持 http/https".to_owned())
+        Err("更新源地址无效，无法检查更新".to_owned())
     }
 }
 
@@ -65,11 +65,11 @@ fn resolve_feed_url(
     let server = server_url
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "未配置 Server，无法检查更新".to_owned())?;
+        .ok_or_else(|| "没有读到服务器地址，暂时无法检查更新".to_owned())?;
     let build_id = build_id
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "未获取 Server buildId，无法检查更新".to_owned())?;
+        .ok_or_else(|| "没有读到服务器版本信息，暂时无法检查更新".to_owned())?;
     let url = compose_feed_url(server, build_id);
     validate_feed_url(&url)?;
     Ok(url)
@@ -107,11 +107,11 @@ pub async fn update_status() -> Result<UpdateStatus, String> {
                 feed_reason: feed.err(),
             })
         }
-        Err(error) => Ok(UpdateStatus {
+        Err(_error) => Ok(UpdateStatus {
             current_version: String::new(),
             pending_version: None,
             supported: false,
-            reason: Some(format!("当前为开发构建，不支持检查更新（{error}）")),
+            reason: Some("当前是开发构建，不能自动更新".to_owned()),
             feed_configured: false,
             feed_reason: None,
         }),
@@ -168,7 +168,7 @@ pub async fn update_apply() -> Result<(), String> {
         let manager = open_local_manager()?;
         let asset = manager
             .get_update_pending_restart()
-            .ok_or_else(|| "没有已下载的更新，请先下载更新".to_owned())?;
+            .ok_or_else(|| "还没有下载更新，请先下载".to_owned())?;
         // 持 lifecycle_lock 覆盖 stop→确认→apply，避免另一个 start 插进来。
         let _guard = super::lifecycle_lock()
             .lock()
@@ -188,7 +188,7 @@ pub async fn update_apply() -> Result<(), String> {
                     break;
                 }
                 if Instant::now() >= deadline {
-                    return Err("Daemon 未在 15 秒内停止，已取消安装".to_owned());
+                    return Err("守护进程没有在 15 秒内停止，安装已取消".to_owned());
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }

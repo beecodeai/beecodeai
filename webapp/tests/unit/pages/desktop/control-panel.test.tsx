@@ -263,6 +263,35 @@ describe('ControlPanel 提示就近', () => {
   })
 })
 
+describe('ControlPanel 版本更新文案', () => {
+  it('开发构建：显示中文说明，不出现英文技术错误', async () => {
+    mocks.updateStatus.mockResolvedValue({
+      ...feedReady,
+      supported: false,
+      reason: '当前为开发构建，不支持检查更新（This application is not properly installed）',
+      feedConfigured: false,
+      feedReason: null,
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('当前是开发构建，不能自动更新。')).toBeInTheDocument()
+    expect(screen.queryByText(/This application is not properly installed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Daemon/)).not.toBeInTheDocument()
+  })
+
+  it('未配置更新源：显示中文说明，不渲染 Rust 原文', async () => {
+    mocks.updateStatus.mockResolvedValue({
+      ...feedReady,
+      feedConfigured: false,
+      feedReason: '未配置 Server，无法检查更新',
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('没有读到服务器地址，暂时无法检查更新。')).toBeInTheDocument()
+    expect(screen.queryByText(/未配置 Server/)).not.toBeInTheDocument()
+  })
+})
+
 describe('ControlPanel 管理员告警', () => {
   it('运行中且未提权：提示点重启', async () => {
     mocks.status.mockResolvedValue({ ...running, elevated: false })
