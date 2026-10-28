@@ -102,8 +102,7 @@ describe('background command continuation queue', () => {
   it('skips reply reminders for an interrupted turn without consuming reminder state', () => {
     const entry = makeEntry()
     entry.runtimeType = 'pi'
-    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
-    entry.replyReminderSent = true
+    entry.replyReminder = { agentIds: [282554], pending: [{ id: 1, strong: true }] }
     const store = makeStore()
     entry.messageWriter = store.writer as never
     entry.messageReader = store.reader as never
@@ -124,8 +123,7 @@ describe('background command continuation queue', () => {
 
     expect(entry.status).toBe('idle')
     expect(entry.turnQueue).toMatchObject({ queue: [] })
-    expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 1, soft: 0 })
-    expect(entry.replyReminderSent).toBe(true)
+    expect(entry.replyReminder).toEqual({ agentIds: [282554], pending: [{ id: 1, strong: true }] })
     expect(cleanup.onReplyReminderCandidate).not.toHaveBeenCalled()
   })
 
@@ -134,7 +132,7 @@ describe('background command continuation queue', () => {
     async (runtimeType) => {
       const entry = makeEntry()
       entry.runtimeType = runtimeType
-      entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+      entry.replyReminder = { agentIds: [282554], pending: [{ id: 1, strong: true }] }
       const store = makeStore()
       entry.messageWriter = store.writer as never
       entry.messageReader = store.reader as never
@@ -167,14 +165,17 @@ describe('background command continuation queue', () => {
 
       expect(entry.status).toBe('idle')
       expect(entry.turnQueue).toMatchObject({ queue: [] })
-      expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 1, soft: 0 })
+      expect(entry.replyReminder).toEqual({
+        agentIds: [282554],
+        pending: [{ id: 1, strong: true }],
+      })
     },
   )
 
   it('does not issue a duplicate reminder after a continuation receives a real Agent reply', () => {
     const entry = makeEntry()
     entry.runtimeType = 'pi'
-    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    entry.replyReminder = { agentIds: [282554], pending: [{ id: 1, strong: true }] }
     const store = makeStore()
     entry.messageWriter = store.writer as never
     entry.messageReader = store.reader as never
@@ -214,7 +215,7 @@ describe('background command continuation queue', () => {
         content: '5540',
       } as TaskEvent,
     ])
-    expect(entry.replyReminder).toEqual({ agentIds: [282554], strong: 0, soft: 0 })
+    expect(entry.replyReminder).toEqual({ agentIds: [282554], pending: [] })
 
     entry.status = 'turn-running'
     const continued = store.writer.append(
@@ -234,7 +235,7 @@ describe('background command continuation queue', () => {
 
   it('hands a normal completed turn to the reply reminder candidate handler', () => {
     const entry = makeEntry()
-    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    entry.replyReminder = { agentIds: [282554], pending: [{ id: 1, strong: true }] }
     const store = makeStore()
     entry.messageWriter = store.writer as never
     entry.messageReader = store.reader as never
@@ -255,12 +256,11 @@ describe('background command continuation queue', () => {
 
     expect(cleanup.onReplyReminderCandidate).toHaveBeenCalledWith(entry.sessionId)
     expect(entry.turnQueue).toMatchObject({ queue: [] })
-    expect(entry.replyReminderSent).toBeUndefined()
   })
 
   it('does not ask for adjudication when the unread count is zero', () => {
     const entry = makeEntry()
-    entry.replyReminder = { agentIds: [282554], strong: 0, soft: 0 }
+    entry.replyReminder = { agentIds: [282554], pending: [] }
     const store = makeStore()
     entry.messageWriter = store.writer as never
     entry.messageReader = store.reader as never
@@ -285,7 +285,7 @@ describe('background command continuation queue', () => {
 
   it('does not ask for adjudication when the self comment was admitted before the turn ended', () => {
     const entry = makeEntry()
-    entry.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    entry.replyReminder = { agentIds: [282554], pending: [{ id: 1, strong: true }] }
     observeReplyReminderEvents(entry, [
       {
         id: 2,
@@ -320,11 +320,11 @@ describe('background command continuation queue', () => {
     expect(entry.turnQueue).toMatchObject({ queue: [] })
   })
 
-  it('only asks the target Session to adjudicate and honors the sent cooldown', async () => {
+  it('only asks the target Session to adjudicate', async () => {
     const target = makeEntry()
     const other = makeEntry()
     other.sessionId = 42
-    target.replyReminder = { agentIds: [282554], strong: 1, soft: 0 }
+    target.replyReminder = { agentIds: [282554], pending: [{ id: 1, strong: true }] }
     const targetStore = makeStore()
     target.messageWriter = targetStore.writer as never
     target.messageReader = targetStore.reader as never
@@ -342,18 +342,6 @@ describe('background command continuation queue', () => {
     expect(targetCleanup.onReplyReminderCandidate).toHaveBeenCalledWith(target.sessionId)
     expect(otherCleanup.onReplyReminderCandidate).not.toHaveBeenCalled()
     expect(target.turnQueue).toMatchObject({ queue: [] })
-
-    // handler 已推送提醒后的下一轮：只清安全阀，不重复触发
-    target.replyReminderSent = true
-    target.status = 'turn-running'
-    targetSink.onRuntimeOutput({
-      raw: { method: 'turn/completed' },
-      normalized: [],
-      rawContentType: 'thread_item',
-    })
-    targetSink.onTerminal({ status: 'completed' })
-    expect(targetCleanup.onReplyReminderCandidate).toHaveBeenCalledTimes(1)
-    expect(target.replyReminderSent).toBe(false)
   })
 
   it('enqueues the continuation only after the completed turn reaches the sink', async () => {

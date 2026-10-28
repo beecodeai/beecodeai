@@ -126,8 +126,6 @@ export interface SessionEntry {
   lastActiveAt: number
   /** 本会话已取走的输入批次数；turn 结束后用来判断期间是否已开新 turn。 */
   batchesDrained: number
-  /** reply-reminder 安全阀：已推送过提醒 → 下次 turn 完成时跳过检查（等价 stop_hook_active） */
-  replyReminderSent?: boolean
   replyReminder?: ReplyReminderState
 }
 

@@ -24,6 +24,7 @@ import {
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import {
   buildReplyReminder,
+  clearReplyReminderPending,
   observeReplyReminderEvents,
   updateReplyReminderMembers,
 } from '../services/reply-reminder'
@@ -405,13 +406,14 @@ export function createReplyReminderCandidateHandler(options: {
         if (entry.batchesDrained !== batchesDrained) return
         const reminder = buildReplyReminder(entry)
         if (!reminder) return
-        entry.replyReminderSent = true
         try {
           entry.turnQueue.push({
             kind: 'synthetic-prompt',
             text: reminder,
             source: 'reply-reminder',
           })
+          // 这一批已经提醒过；之后新到的事件才形成下一次提醒。
+          clearReplyReminderPending(entry)
         } catch {
           // turnQueue 与 close 竞争；提醒是 best-effort。
         }
