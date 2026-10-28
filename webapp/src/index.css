@@ -141,6 +141,24 @@
   white-space: nowrap;
 }
 
+/*
+ * 桌面（鼠标 / 触控板）不显示横向滚动条。
+ *
+ * Windows 的系统滚动条常显、约 15px 高且带箭头，单行文字一溢出就会在文字下面
+ * 出现一条很显眼的灰条，还会把列表卡片撑高。滚动本身仍可用（Shift+滚轮 /
+ * 触控板横向滑动）；触摸设备保持浏览器默认的悬浮滚动条，手机端行为不变。
+ * 规则来源：任务 #44407 Boss 评论 252518「不需要显示滚动条，细条也不需要」。
+ */
+@media (hover: hover) and (pointer: fine) {
+  .text-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .text-scroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Shared Markdown typography theme. Keep product colors independent of prose defaults. */
 .markdown-body.prose {
   --tw-prose-body: var(--foreground);
