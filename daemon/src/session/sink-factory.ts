@@ -161,9 +161,7 @@ function applyTurnEnded(
 
     if (fact.interrupted === true) return
 
-    if (entry.replyReminderSent) {
-      entry.replyReminderSent = false
-    } else if (!entry.turnQueue.isClosed() && buildReplyReminder(entry)) {
+    if (!entry.turnQueue.isClosed() && buildReplyReminder(entry)) {
       // 只置「待判」并唤醒事件通道；是否真的提醒要等事件流追平后再定，绝不在这里等。
       try {
         cleanup.onReplyReminderCandidate?.(entry.sessionId)

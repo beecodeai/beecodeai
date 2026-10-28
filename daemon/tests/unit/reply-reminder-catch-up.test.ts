@@ -35,7 +35,7 @@ function makeEntry(): SessionEntry {
     turnActive: false,
     subagentActive: false,
     batchesDrained: 0,
-    replyReminder: { agentIds: [AGENT_ID], strong: 1, soft: 0 },
+    replyReminder: { agentIds: [AGENT_ID], pending: [{ id: 1, strong: true }] },
   }
 }
 
@@ -98,7 +98,7 @@ describe('reply reminder candidate adjudication', () => {
     await flush()
 
     expect(entry.turnQueue).toMatchObject({ queue: [] })
-    expect(entry.replyReminderSent).toBeUndefined()
+    expect(entry.replyReminder).toMatchObject({ pending: [] })
   })
 
   it('reminds when the Agent really did not reply', async () => {
@@ -110,7 +110,22 @@ describe('reply reminder candidate adjudication', () => {
     expect(queued).toEqual([
       expect.objectContaining({ kind: 'synthetic-prompt', source: 'reply-reminder' }),
     ])
-    expect(entry.replyReminderSent).toBe(true)
+    expect(entry.replyReminder).toMatchObject({ pending: [] })
+  })
+
+  it('does not remind the same batch twice', async () => {
+    const entry = makeEntry()
+    handlerFor(entry, async () => 'ok')(entry.sessionId)
+    await flush()
+
+    const first = await entry.turnQueue.drainAll()
+    expect(first).toHaveLength(1)
+    expect(entry.replyReminder).toMatchObject({ pending: [] })
+
+    handlerFor(entry, async () => 'ok')(entry.sessionId)
+    await flush()
+
+    expect(entry.turnQueue).toMatchObject({ queue: [] })
   })
 
   it.each(['timeout', 'error', 'closed', 'lane-unavailable'] as const)(
@@ -122,7 +137,7 @@ describe('reply reminder candidate adjudication', () => {
       await flush()
 
       expect(entry.turnQueue).toMatchObject({ queue: [] })
-      expect(entry.replyReminderSent).toBeUndefined()
+      expect(entry.replyReminder).toMatchObject({ pending: [{ id: 1, strong: true }] })
       expect(info).toHaveBeenCalledWith(expect.stringContaining(`"reason":"${outcome}"`))
       info.mockRestore()
     },
@@ -138,7 +153,7 @@ describe('reply reminder candidate adjudication', () => {
     await flush()
 
     expect(entry.turnQueue).toMatchObject({ queue: [] })
-    expect(entry.replyReminderSent).toBeUndefined()
+    expect(entry.replyReminder).toMatchObject({ pending: [{ id: 1, strong: true }] })
   })
 
   it('skips when a new event is queued during catch-up', async () => {
@@ -153,17 +168,17 @@ describe('reply reminder candidate adjudication', () => {
     const queued = await entry.turnQueue.drainAll()
     expect(queued).toHaveLength(1)
     expect(queued[0]).toMatchObject({ source: 'session-notice' })
-    expect(entry.replyReminderSent).toBeUndefined()
+    expect(entry.replyReminder).toMatchObject({ pending: [{ id: 1, strong: true }] })
   })
 
   it('does not remind when the count was cleared before adjudication', async () => {
     const entry = makeEntry()
-    entry.replyReminder = { agentIds: [AGENT_ID], strong: 0, soft: 0 }
+    entry.replyReminder = { agentIds: [AGENT_ID], pending: [] }
     handlerFor(entry, async () => 'ok')(entry.sessionId)
     await flush()
 
     expect(entry.turnQueue).toMatchObject({ queue: [] })
-    expect(entry.replyReminderSent).toBeUndefined()
+    expect(entry.replyReminder).toMatchObject({ pending: [] })
   })
 
   it('does not start catch-up for a closed queue', async () => {
@@ -207,7 +222,7 @@ describe('reply reminder candidate adjudication', () => {
       agentId: AGENT_ID,
       runtimeType: 'claude',
     })
-    entry.replyReminder = { agentIds: [AGENT_ID], strong: 1, soft: 0 }
+    entry.replyReminder = { agentIds: [AGENT_ID], pending: [{ id: 1, strong: true }] }
     registry.attachTurnQueue(entry.sessionId)
 
     createSessionComposition({

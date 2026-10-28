@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import {
   buildReplyReminder,
+  clearReplyReminderPending,
   observeReplyReminderEvents,
+  SOFT_REMINDER,
   STRONG_REMINDER,
   updateReplyReminderMembers,
 } from '../../src/services/reply-reminder'
@@ -25,16 +27,18 @@ function event(overrides: Partial<TaskEvent> & Pick<TaskEvent, 'type'>): TaskEve
   } as TaskEvent
 }
 
+function render(template: string, count: number, ids: string): string {
+  return template.replace('{count}', String(count)).replace('{eventIds}', ids)
+}
+
 describe('Session reply reminder tracker', () => {
   it('classifies a comment as strong for a single-Agent Task', () => {
     const session = entry()
     updateReplyReminderMembers(session, [529838])
     observeReplyReminderEvents(session, [event({ type: 'comment' })])
 
-    expect(session.replyReminder).toMatchObject({ strong: 1, soft: 0 })
-    expect(buildReplyReminder(session)).toBe(
-      STRONG_REMINDER.replace('{taskId}', '1017').replace('{count}', '1'),
-    )
+    expect(session.replyReminder).toMatchObject({ pending: [{ id: 1, strong: true }] })
+    expect(buildReplyReminder(session)).toBe(render(STRONG_REMINDER, 1, '1'))
   })
 
   it('uses explicit mentions as strong and unmentioned content as soft for multiple Agents', () => {
@@ -42,15 +46,16 @@ describe('Session reply reminder tracker', () => {
     updateReplyReminderMembers(session, [529838, 603396])
     observeReplyReminderEvents(session, [
       event({ id: 1, type: 'comment', content: 'general update' }),
-      event({
-        id: 2,
-        type: 'comment',
-        content: 'please act [@agent-a](mention://agent/529838)',
-      }),
+      event({ id: 2, type: 'comment', content: 'please act [@agent-a](mention://agent/529838)' }),
     ])
 
-    expect(session.replyReminder).toMatchObject({ strong: 1, soft: 1 })
-    expect(buildReplyReminder(session)).toContain('本任务（#1017）有 2 条评论未回复')
+    expect(session.replyReminder).toMatchObject({
+      pending: [
+        { id: 1, strong: false },
+        { id: 2, strong: true },
+      ],
+    })
+    expect(buildReplyReminder(session)).toBe(render(STRONG_REMINDER, 2, '1、2'))
   })
 
   it('counts auto_follow_up as a reply-required event', () => {
@@ -60,7 +65,7 @@ describe('Session reply reminder tracker', () => {
       event({ id: 1, type: 'auto_follow_up', authorType: 'system' }),
     ])
 
-    expect(session.replyReminder).toMatchObject({ strong: 1, soft: 0 })
+    expect(session.replyReminder).toMatchObject({ pending: [{ id: 1, strong: true }] })
   })
 
   it('counts workflow_action as a reply-required event', () => {
@@ -77,7 +82,7 @@ describe('Session reply reminder tracker', () => {
       }),
     ])
 
-    expect(session.replyReminder).toMatchObject({ strong: 1, soft: 0 })
+    expect(session.replyReminder).toMatchObject({ pending: [{ id: 1, strong: true }] })
   })
 
   it('does not count child_event or pull_request_merged notifications', () => {
@@ -88,6 +93,7 @@ describe('Session reply reminder tracker', () => {
       event({ id: 2, type: 'pull_request_merged', authorType: 'system' }),
     ])
 
+    expect(session.replyReminder).toMatchObject({ pending: [] })
     expect(buildReplyReminder(session)).toBeNull()
   })
 
@@ -98,7 +104,7 @@ describe('Session reply reminder tracker', () => {
       event({ id: 1, type: 'auto_follow_up', authorType: 'system' }),
       event({ id: 2, type: 'comment', authorType: 'system' }),
     ])
-    expect(session.replyReminder).toMatchObject({ strong: 2, soft: 0 })
+    expect(session.replyReminder).toMatchObject({ pending: [{ id: 1 }, { id: 2 }] })
 
     observeReplyReminderEvents(session, [
       event({
@@ -110,15 +116,18 @@ describe('Session reply reminder tracker', () => {
         content: 'handled',
       }),
     ])
+    expect(session.replyReminder).toMatchObject({ pending: [] })
     expect(buildReplyReminder(session)).toBeNull()
   })
 
-  it('names the session task in the reminder', () => {
+  it('lists event ids and does not repeat the task id', () => {
     const session = entry(529838, 43406)
     updateReplyReminderMembers(session, [529838])
-    observeReplyReminderEvents(session, [event({ type: 'comment' })])
+    observeReplyReminderEvents(session, [event({ id: 250237, type: 'comment' })])
 
-    expect(buildReplyReminder(session)).toContain('#43406')
+    const reminder = buildReplyReminder(session)
+    expect(reminder).toContain('事件：250237')
+    expect(reminder).not.toContain('#43406')
   })
 
   it('keeps each task session reminder scoped to its own task', () => {
@@ -131,8 +140,8 @@ describe('Session reply reminder tracker', () => {
       event({ id: 1, taskId: 43406, type: 'comment', content: 'please respond' }),
     ])
 
-    expect(buildReplyReminder(first)).toContain('#43406')
-    expect(second.replyReminder).toMatchObject({ strong: 0, soft: 0 })
+    expect(buildReplyReminder(first)).toContain('事件：1')
+    expect(second.replyReminder).toMatchObject({ pending: [] })
     expect(buildReplyReminder(second)).toBeNull()
   })
 
@@ -142,7 +151,7 @@ describe('Session reply reminder tracker', () => {
     observeReplyReminderEvents(session, [
       event({ id: 1, type: 'comment', content: 'general update' }),
     ])
-    expect(session.replyReminder).toMatchObject({ strong: 0, soft: 1 })
+    expect(session.replyReminder).toMatchObject({ pending: [{ id: 1, strong: false }] })
 
     observeReplyReminderEvents(session, [
       event({
@@ -155,8 +164,8 @@ describe('Session reply reminder tracker', () => {
         reactionToEventId: 1,
       }),
     ])
-    expect(session.replyReminder).toMatchObject({ strong: 0, soft: 1 })
-    expect(buildReplyReminder(session)).toContain('1 条评论未 @ 你')
+    expect(session.replyReminder).toMatchObject({ pending: [{ id: 1, strong: false }] })
+    expect(buildReplyReminder(session)).toBe(render(SOFT_REMINDER, 1, '1'))
   })
 
   it('clears the reminder when the current Agent reacts', () => {
@@ -178,7 +187,28 @@ describe('Session reply reminder tracker', () => {
         reactionToEventId: 1,
       }),
     ])
-    expect(session.replyReminder).toMatchObject({ strong: 0, soft: 0 })
+    expect(session.replyReminder).toMatchObject({ pending: [] })
+    expect(buildReplyReminder(session)).toBeNull()
+  })
+
+  it('does not list the same event twice', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838])
+    observeReplyReminderEvents(session, [event({ id: 1, type: 'comment' })])
+    observeReplyReminderEvents(session, [event({ id: 1, type: 'comment' })])
+
+    expect(session.replyReminder).toMatchObject({ pending: [{ id: 1, strong: true }] })
+  })
+
+  it('clears the current batch after the reminder is enqueued', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838])
+    observeReplyReminderEvents(session, [event({ id: 1, type: 'comment' })])
+    expect(buildReplyReminder(session)).not.toBeNull()
+
+    clearReplyReminderPending(session)
+
+    expect(session.replyReminder).toMatchObject({ pending: [] })
     expect(buildReplyReminder(session)).toBeNull()
   })
 })
