@@ -33,6 +33,7 @@ data/
 
 /artifacts/
 proposals/
+server-artifacts/
 
 # Playwright CLI session
 .playwright-cli/

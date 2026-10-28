@@ -26,7 +26,7 @@ RUN npm run build:production -- --output /build/server-dist \
   && npm prune --omit=dev --omit=optional \
   && npm pkg delete devDependencies
 
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim AS runtime
 ARG BEECODEAI_BUILD_ID
 ENV NODE_ENV=production \
     BEECODEAI_SERVER_ENV=prod \
@@ -49,3 +49,12 @@ VOLUME ["/var/lib/beecodeai-server/attachments"]
 HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=3 \
   CMD ["node", "dist/container-healthcheck.js"]
 CMD ["node", "dist/index.js"]
+
+# 公开镜像 target：把 daemon/APK/Windows setup/tea 制品打进镜像，/dl 开箱可用。
+# 默认 target 仍是 server（企业包继续挂载自己的 server-artifacts）。
+FROM runtime AS server-with-artifacts
+COPY server-artifacts/ /app/server-artifacts/
+ENV BEECODEAI_SERVER_ARTIFACTS_DIR=/app/server-artifacts
+
+# 默认 target，放在最后；内容与改动前的最终镜像一致。
+FROM runtime AS server
