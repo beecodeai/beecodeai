@@ -15,6 +15,7 @@ import { TaskForm, type TaskFormHandle } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
 import { errorText } from '@/lib/sdk'
 import { countTaskActivity, isTaskRunning, taskRepoLockReason } from '@/lib/task-state.js'
+import { getAccountScope } from '@/services/account-scope.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
 import {
@@ -22,7 +23,6 @@ import {
   getCreateTaskDraftStore,
 } from '@/services/create-task-draft-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
-import { getServerUrl } from '@/services/server-url.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 import { useTeamStore } from '@/services/team-store.js'
@@ -48,10 +48,7 @@ export function TaskFormPage() {
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id ?? null
   // 草稿按「Server + 账号」分键；store 创建时同步从 localStorage 恢复
-  const draftScope =
-    isEdit || currentUserId === null
-      ? null
-      : `${getServerUrl() ?? window.location.origin}:${currentUserId}`
+  const draftScope = isEdit || currentUserId === null ? null : getAccountScope(currentUserId)
   const draftStore = useMemo(
     () => (draftScope ? getCreateTaskDraftStore(draftScope) : null),
     [draftScope],

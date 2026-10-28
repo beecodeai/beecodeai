@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { useStore } from 'zustand'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import {
   getAttachmentMarkdown,
   getCredentialMarkdown,
@@ -48,12 +50,18 @@ import {
   isHumanWorkflowContentOptional,
   type WorkflowAction,
 } from '@/lib/task-workflow.js'
+import { getAccountScope } from '@/services/account-scope.js'
 import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useCredentialStore } from '@/services/credential-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
-import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
+import {
+  getTaskDraftStore,
+  type TaskDraftAttachment,
+  type TaskDraftStore,
+  useTaskDraftStore,
+} from '@/services/task-draft-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 import { useUserStore } from '@/services/user-store.js'
 import { bytesToBase64 } from '@/utils/credential-files'
@@ -142,6 +150,7 @@ export function TaskInputBar({
   onToggleAutoFollowUp,
   currentUserId,
 }: TaskInputBarProps) {
+  const runtime = useOptionalAppRuntime()
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [workflowSheetOpen, setWorkflowSheetOpen] = useState(false)
@@ -157,14 +166,19 @@ export function TaskInputBar({
 
   const [selectedWorkflowAction, setSelectedWorkflowAction] = useState<WorkflowAction | null>(null)
 
-  // 草稿 store
-  const draftData = useTaskDraftStore((s) => s.drafts[taskId])
+  // 草稿 store：真实 App 按「Server + 账号」建持久化 store；单测/独立预览没有 runtime 时退回内存 store
+  const draftScope = runtime?.user ? getAccountScope(runtime.user.id) : null
+  const draftStore: TaskDraftStore = useMemo(
+    () => (draftScope ? getTaskDraftStore(draftScope) : useTaskDraftStore),
+    [draftScope],
+  )
+  const draftData = useStore(draftStore, (s) => s.drafts[taskId])
   const input = draftData?.text ?? ''
   const attachments = draftData?.attachments ?? []
   const agentChanges = draftData?.agentChanges ?? []
-  const setDraft = useTaskDraftStore((s) => s.setDraft)
-  const setDraftAgentChanges = useTaskDraftStore((s) => s.setDraftAgentChanges)
-  const clearDraft = useTaskDraftStore((s) => s.clearDraft)
+  const setDraft = useStore(draftStore, (s) => s.setDraft)
+  const setDraftAgentChanges = useStore(draftStore, (s) => s.setDraftAgentChanges)
+  const clearDraft = useStore(draftStore, (s) => s.clearDraft)
   const computers = useComputerStore((s) => s.computers)
   const users = useUserStore((s) => s.users)
   const getUser = useUserStore((s) => s.getUser)
@@ -210,7 +224,7 @@ export function TaskInputBar({
       if (!task) return
       const mentioned = new Set(extractMentionedAgentIds(value))
       const members = new Set([...task.agentIds, ...task.pausedAgentIds])
-      const current = useTaskDraftStore.getState().drafts[taskId]?.agentChanges ?? []
+      const current = draftStore.getState().drafts[taskId]?.agentChanges ?? []
       const next = current.filter(
         (change) =>
           change.action !== 'assign_role' ||
@@ -219,7 +233,7 @@ export function TaskInputBar({
       )
       if (next.length !== current.length) setDraftAgentChanges(taskId, next)
     },
-    [taskId, task, setDraft, setDraftAgentChanges],
+    [taskId, task, draftStore, setDraft, setDraftAgentChanges],
   )
 
   const handleAttachmentsChange = useCallback(
@@ -235,21 +249,21 @@ export function TaskInputBar({
    */
   const handleToggleAgentChange = useCallback(
     (change: TaskAgentChange) => {
-      const current = useTaskDraftStore.getState().drafts[taskId]?.agentChanges ?? []
+      const current = draftStore.getState().drafts[taskId]?.agentChanges ?? []
       const next = current.some((item) => agentChangesEqual(item, change))
         ? current.filter((item) => !agentChangesEqual(item, change))
         : [...current.filter((item) => !agentChangeConflictsWith(item, change)), change]
       setDraftAgentChanges(taskId, next)
     },
-    [taskId, setDraftAgentChanges],
+    [taskId, draftStore, setDraftAgentChanges],
   )
 
   const handleToggleMentionedRole = useCallback(
     (agentId: number, role: 'executor' | 'reviewer') => {
-      const current = useTaskDraftStore.getState().drafts[taskId]?.agentChanges ?? []
+      const current = draftStore.getState().drafts[taskId]?.agentChanges ?? []
       setDraftAgentChanges(taskId, toggleMentionedAgentRole(current, agentId, role))
     },
-    [taskId, setDraftAgentChanges],
+    [taskId, draftStore, setDraftAgentChanges],
   )
 
   const workflowContentOptional =
