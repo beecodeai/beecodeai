@@ -37,7 +37,7 @@ export const WORKFLOW_ACTION_FORMS: Record<WorkflowAction, WorkflowActionForm> =
   'exit-privileged': 'task',
 }
 
-/** accept 必须为空内容；其余动作正文对 human 可选、对 Agent 必填。 */
+/** accept 必须写正文；其余动作正文对 human 可选、对 Agent 必填。 */
 export function isHumanWorkflowContentOptional(action: WorkflowAction): boolean {
   return action !== 'accept' && WORKFLOW_ACTIONS.includes(action)
 }

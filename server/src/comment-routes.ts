@@ -32,7 +32,7 @@ import { cardMaxTokens, LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
 
-/** human 的流程动作正文可选；accept 例外（必须为空内容）。 */
+/** accept 返回 false（前端要求正文必填）；其余 human 流程动作正文可选。 */
 export function isHumanWorkflowContentOptional(action: string): boolean {
   return action !== 'accept'
 }
