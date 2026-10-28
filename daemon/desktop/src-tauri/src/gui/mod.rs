@@ -1090,8 +1090,15 @@ fn read_log_tail(path: &Path, size: u64) -> std::io::Result<String> {
 #[tauri::command(async)]
 fn read_logs() -> Result<LogExportView, String> {
     let code = deployment()?;
-    let root = data_root_for(&code).ok_or_else(|| format!("找不到部署 {code} 的数据目录"))?;
-    Ok(read_log_export(&root.join("logs")))
+    // Windows 下 daemon.log / install-hook.log 落在「二进制目录/logs」（与 hook_log 同源），
+    // 不在数据根；Linux/macOS 的守护进程日志走 journald/launchd，这里通常为空。
+    #[cfg(windows)]
+    let logs_dir = windows_daemon_dir(&code).join("logs");
+    #[cfg(not(windows))]
+    let logs_dir = data_root_for(&code)
+        .ok_or_else(|| format!("找不到部署 {code} 的数据目录"))?
+        .join("logs");
+    Ok(read_log_export(&logs_dir))
 }
 
 #[tauri::command(async)]
