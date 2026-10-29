@@ -112,7 +112,8 @@ ONLINE=0
 if [[ -f "$PACKAGE_IMAGES_DIR/beecodeai-server.docker" ]]; then
   ONLINE=0
 elif [[ -f "$CONFIG_FILE" ]]; then
-  [[ -n "$(env_get "$CONFIG_FILE" IMAGE_REGISTRY)" ]] && ONLINE=1
+  EXISTING_REGISTRY=$(sed -n 's/^IMAGE_REGISTRY=//p' "$CONFIG_FILE" | tail -n 1)
+  [[ -n "$EXISTING_REGISTRY" ]] && ONLINE=1
 else
   ONLINE=1
 fi

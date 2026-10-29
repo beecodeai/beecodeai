@@ -14,6 +14,9 @@ set -euo pipefail
 # 这个文件由安装器 source；变量在调用方使用，shellcheck 在单文件模式下会误报。
 # shellcheck disable=SC2034
 
+if [[ -z "${DEPLOY_ROOT:-}" ]]; then
+  DEPLOY_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)
+fi
 : "${DEPLOY_ROOT:?DEPLOY_ROOT is required}"
 PACKAGE_DIR="$DEPLOY_ROOT/release"
 CONFIG_DIR="$DEPLOY_ROOT/config"

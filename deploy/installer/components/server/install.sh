@@ -24,8 +24,8 @@ PORT=$(env_get "$MANIFEST" PORT); [[ -n "$PORT" ]] || PORT=9630
 PUBLIC_URL=$(env_get "$MANIFEST" PUBLIC_URL)
 [[ -n "$PUBLIC_URL" ]] || fail "PUBLIC_URL is missing; set PUBLIC_URL in deploy.env (e.g. PUBLIC_URL=http://<host>:$PORT)"
 SERVER_DATABASE_URL=$(env_get "$COMPONENT_ENV" SERVER_DATABASE_URL)
-MEILI_ENDPOINT_FILE="$ENDPOINT_DIR/meilisearch.output.env"
-GITEA_ENDPOINT_FILE="$ENDPOINT_DIR/gitea.output.env"
+MEILI_ENDPOINT_FILE="$CONFIG_DIR/components/meilisearch/meilisearch.output.env"
+GITEA_ENDPOINT_FILE="$CONFIG_DIR/components/gitea/gitea.output.env"
 
 resolve_server_image() {
   SERVER_BUILD_ID="${SERVER_BUILD_ID:-$(env_get "$MANIFEST" SERVER_BUILD_ID)}"
