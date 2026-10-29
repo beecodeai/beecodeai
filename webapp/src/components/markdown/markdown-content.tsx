@@ -34,8 +34,10 @@ import {
 } from '@/utils/file-resource-url'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
+import { transformMarkdownUrl } from './markdown-url'
 import { MermaidBlock } from './mermaid-block'
 import { remarkGfmWithoutAutolinks } from './remark-gfm-without-autolinks'
+import { MARKDOWN_RAW_HTML_TAGS, remarkHtmlTagPolicy } from './remark-html-tag-policy'
 import { remarkRawSvgToCode } from './remark-raw-svg-to-code'
 import { SvgBlock } from './svg-block'
 
@@ -220,12 +222,7 @@ function repairMarkdown(markdown: string): string {
   return fenceCount % 2 === 0 ? markdown : `${markdown}\n\`\`\``
 }
 
-/** Allow only protocols explicitly supported by the application. */
-export function transformMarkdownUrl(url: string): string {
-  if (/^(?:https?|mailto|tel):/i.test(url)) return url
-  if (/^(?:mention|attachment):\/\//i.test(url)) return url
-  return ''
-}
+export { transformMarkdownUrl } from './markdown-url'
 
 /** 普通外链按协议给出 Sheet 动作。 */
 function linkActions(href: string): ActionSheetAction[] {
@@ -235,16 +232,21 @@ function linkActions(href: string): ActionSheetAction[] {
 }
 
 /**
- * 正文里的内联 HTML 按安全子集渲染。默认 schema 与 GitHub 风格同源，
- * 但比 GitHub 现行白名单略窄（如 mark/u/small/figure/time 不支持）：
- * 危险标签、on* 与 style 等属性、不安全 URL 都会被过滤。
+ * 正文 raw HTML 的产品契约（v10）：只认 MARKDOWN_RAW_HTML_TAGS 里的 21 个标签，
+ * 非 void 必须配对，br/hr 单个生效，img 必须有允许协议的 src；其余一律文字。
+ * 这里只负责安全过滤；哪些标签允许渲染由 remarkHtmlTagPolicy 判断。
  *
+ * 默认 schema 与 GitHub 风格同源；mark/u/small 不在默认 tagNames 里，需要补。
+ * strip 置空：不删 script/style 内容，插件已把它们转成文字；注释/doctype 显式隐藏。
  * 应用自身的 mention://（含附件、workfile）、attachment:// 与 tel: 不在默认协议
- * 白名单里，必须补进来；否则引用会被 sanitize 去掉 href/src，变成不可点、图片不显示。
- * 与 transformMarkdownUrl 允许的协议保持一致，新增协议时两处一起改。
+ * 白名单里，必须补进来；与 markdown-url 的 transformMarkdownUrl 保持一致。
  */
-const markdownSanitizeSchema = {
+export const markdownSanitizeSchema = {
   ...defaultSchema,
+  tagNames: [...new Set([...(defaultSchema.tagNames ?? []), ...MARKDOWN_RAW_HTML_TAGS])],
+  strip: [],
+  allowComments: false,
+  allowDoctypes: false,
   protocols: {
     ...defaultSchema.protocols,
     href: [...(defaultSchema.protocols?.href ?? []), 'mention', 'attachment', 'tel'],
@@ -584,6 +586,8 @@ export const MarkdownContent = memo(function MarkdownContent({
           [remarkMath, { singleDollarTextMath: false }],
           remarkBreaks,
           remarkRawSvgToCode,
+          // raw HTML 的产品白名单/配对判断（sanitize 只负责安全过滤）。
+          remarkHtmlTagPolicy,
         ]}
         rehypePlugins={[
           // 顺序敏感：raw 先把 HTML 解析成节点，sanitize 做安全过滤，最后才跑 katex。
