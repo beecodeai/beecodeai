@@ -78,7 +78,11 @@ function createRunner(
   const calls: string[][] = []
   const runCommand = vi.fn(async (argv: string[]): Promise<WindowsCommandResult> => {
     calls.push(argv)
-    const result = respond(argv) ?? {}
+    // 默认把 /Query /XML 当成「能读出当前任务定义」，让删除重建路径有备份可用。
+    const fallback = argv[0] === 'schtasks' && argv.includes('/Query')
+      ? { stdout: utf16Xml(generateWindowsTaskXml(TASK_OPTIONS, 'winadmin')) }
+      : undefined
+    const result = respond(argv) ?? fallback ?? {}
     return {
       exitCode: result.exitCode ?? 0,
       stdout: result.stdout ?? Buffer.alloc(0),
@@ -102,6 +106,113 @@ function baseDependencies(
     ...overrides,
   }
 }
+
+describe('Windows daemon scheduled task service：已存在任务时删除重建', () => {
+  function serviceWith(
+    task: WindowsScheduledTask,
+    respond: (argv: string[]) => Partial<WindowsCommandResult> | undefined,
+  ) {
+    const { runCommand, calls } = createRunner(respond)
+    let written = 0
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => task,
+        writeTaskXmlFile: async () => {
+          written += 1
+          return `/tmp/beecodeai-task-${written}.xml`
+        },
+      }),
+    )
+    return { service, calls }
+  }
+
+  it('没有已存在任务时直接 /Create，不 /Query 也不 /Delete', async () => {
+    const { service, calls } = serviceWith(ABSENT_TASK, () => undefined)
+
+    await service.install({ start: false })
+
+    expect(calls[0]?.includes('/Create')).toBe(true)
+    expect(calls.some((argv) => argv.includes('/Query'))).toBe(false)
+    expect(calls.some((argv) => argv.includes('/Delete'))).toBe(false)
+  })
+
+  it('任务定义漂移时按 /Query → /Delete → /Create 顺序重建', async () => {
+    const drifted = scheduledTask({
+      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+    })
+    const { service, calls } = serviceWith(drifted, () => undefined)
+
+    await service.install({ start: false })
+
+    const deleteIndex = calls.findIndex((argv) => argv.includes('/Delete'))
+    const queryIndex = calls.findIndex((argv) => argv.includes('/Query'))
+    expect(queryIndex).toBeGreaterThanOrEqual(0)
+    expect(deleteIndex).toBeGreaterThan(queryIndex)
+    expect(calls[deleteIndex + 1]?.includes('/Create')).toBe(true)
+  })
+
+  it('/Delete 失败时不 /Create，并保留原始 stderr', async () => {
+    const drifted = scheduledTask({
+      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+    })
+    const { service, calls } = serviceWith(drifted, (argv) =>
+      argv.includes('/Delete') ? { exitCode: 1, stderr: 'Access is denied.' } : undefined,
+    )
+
+    await expect(service.install({ start: false })).rejects.toThrow(/Access is denied/)
+    const creates = calls.filter((argv) => argv.includes('/Create'))
+    expect(creates).toHaveLength(0)
+  })
+
+  it('/Create 失败后回滚成功：用备份 XML 恢复并保留原始错误', async () => {
+    const drifted = scheduledTask({
+      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+    })
+    let creates = 0
+    const { service, calls } = serviceWith(drifted, (argv) => {
+      if (!argv.includes('/Create')) return undefined
+      creates += 1
+      return creates === 1
+        ? { exitCode: 1, stderr: 'ERROR: Access is denied.' }
+        : undefined
+    })
+
+    const error = await service.install({ start: false }).then(
+      () => null,
+      (reason: Error) => reason,
+    )
+
+    expect(error?.message).toMatch(/Access is denied/)
+    expect(error?.message).toMatch(/已回滚/)
+    const createCalls = calls.filter((argv) => argv.includes('/Create'))
+    expect(createCalls).toHaveLength(2)
+    expect(createCalls[1]?.[5]).toBe('/tmp/beecodeai-task-2.xml')
+  })
+
+  it('/Create 失败且回滚失败：错误写明需要重新安装', async () => {
+    const drifted = scheduledTask({
+      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+    })
+    const { service } = serviceWith(drifted, (argv) =>
+      argv.includes('/Create') ? { exitCode: 1, stderr: 'ERROR: Access is denied.' } : undefined,
+    )
+
+    await expect(service.install({ start: false })).rejects.toThrow(/需要重新安装/)
+  })
+
+  it('/Query 导出失败时不删除旧任务', async () => {
+    const drifted = scheduledTask({
+      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+    })
+    const { service, calls } = serviceWith(drifted, (argv) =>
+      argv.includes('/Query') ? { exitCode: 1, stderr: 'Access is denied.' } : undefined,
+    )
+
+    await expect(service.install({ start: false })).rejects.toThrow(/导出已存在任务定义失败/)
+    expect(calls.some((argv) => argv.includes('/Delete'))).toBe(false)
+  })
+})
 
 describe('currentWindowsUser', () => {
   afterEach(() => {

@@ -470,6 +470,10 @@ function defaultCommandRunner(): WindowsCommandRunner {
 }
 
 /** 把 Task XML 写成 UTF-16LE（带 BOM）临时文件，schtasks /Create /XML 依赖此编码。 */
+function describeOperationError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 async function writeTaskXmlFileDefault(xml: string): Promise<string> {
   const path = join(tmpdir(), `beecodeai-task-${randomUUID()}.xml`)
   await writeFile(path, Buffer.from(`\uFEFF${xml}`, 'utf16le'))
@@ -892,6 +896,17 @@ export class WindowsDaemonService {
     const xml = generateWindowsTaskXml(options)
     const writeTaskXml = this.dependencies.writeTaskXmlFile ?? writeTaskXmlFileDefault
     const path = await writeTaskXml(xml)
+    // Windows 只允许创建该任务的 logon session 修改它：任务已存在时 /Create /F 会被拒绝。
+    // 先导出旧定义 → 删除 → 重建；重建失败按旧定义回滚，回滚也失败则明确告知需要重装。
+    let backupPath: string | null = null
+    if (taskExisted) {
+      try {
+        backupPath = await this.exportTaskXml(taskName, writeTaskXml)
+      } catch (error) {
+        await rm(path, { force: true }).catch(() => undefined)
+        throw error
+      }
+    }
     const failureMessage =
       options.runLevel === 'Highest'
         ? `创建管理员计划任务需要管理员权限；请在控制面打开「以管理员权限运行」重试，或以管理员身份重新运行安装${taskExisted ? `；若任务已存在，跨登录会话覆盖也会被拒绝，可执行 schtasks /Delete /TN "${taskName}" /F 后重试` : ''}`
@@ -899,13 +914,67 @@ export class WindowsDaemonService {
           ? `schtasks /Create failed：计划任务“${taskName}”已存在，跨登录会话覆盖会被拒绝访问；请执行 schtasks /Delete /TN "${taskName}" /F 后重试，或在该任务所属会话重新安装`
           : 'schtasks /Create failed'
     try {
-      await this.runOrFail(
-        ['schtasks', '/Create', '/TN', taskName, '/XML', path, '/F'],
-        failureMessage,
-      )
+      if (taskExisted) {
+        await this.runOrFail(
+          ['schtasks', '/Delete', '/TN', taskName, '/F'],
+          `schtasks /Delete failed：无法删除已存在的计划任务“${taskName}”，请以管理员身份或在该任务所属会话重试`,
+        )
+      }
+      try {
+        await this.runOrFail(
+          ['schtasks', '/Create', '/TN', taskName, '/XML', path, '/F'],
+          failureMessage,
+        )
+      } catch (createError) {
+        if (backupPath === null) throw createError
+        const original = describeOperationError(createError)
+        let restored = false
+        try {
+          await this.runOrFail(
+            ['schtasks', '/Create', '/TN', taskName, '/XML', backupPath, '/F'],
+            'schtasks /Create rollback failed',
+          )
+          restored = true
+        } catch {
+          restored = false
+        }
+        throw operationFailed(
+          restored
+            ? `${original}；已回滚到原来的任务定义`
+            : `${original}；旧任务定义已被删除且回滚失败，需要重新安装`,
+        )
+      }
     } finally {
       await rm(path, { force: true }).catch(() => undefined)
+      if (backupPath !== null) await rm(backupPath, { force: true }).catch(() => undefined)
     }
+  }
+
+  /** 导出已存在任务的完整 XML（备份用）：/Query /XML 的字节能被 decodeScheduledTaskOutput 正确解码。 */
+  private async exportTaskXml(
+    taskName: string,
+    writeTaskXml: (xml: string) => Promise<string>,
+  ): Promise<string> {
+    const result = await this.dependencies.runCommand([
+      'schtasks',
+      '/Query',
+      '/TN',
+      taskName,
+      '/XML',
+    ])
+    if (result.exitCode !== 0) {
+      const detail = result.stderr.trim()
+      throw operationFailed(
+        detail
+          ? `schtasks /Query failed：导出已存在任务定义失败: ${detail}`
+          : 'schtasks /Query failed：导出已存在任务定义失败',
+      )
+    }
+    const xml = decodeScheduledTaskOutput(result.stdout)
+    if (xml.trim().length === 0) {
+      throw operationFailed('schtasks /Query failed：已存在任务的定义为空')
+    }
+    return writeTaskXml(xml)
   }
 
   /** 按 runtime 文件的 pid 杀进程树；缺失/失败都不抛错。 */
