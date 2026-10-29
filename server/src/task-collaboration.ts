@@ -10,6 +10,13 @@ import {
 } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
+import {
+  agentTaskViews,
+  credentialTaskView,
+  referencedRepoTaskView,
+  relatedTaskView,
+  sourceTaskIdOfEvent,
+} from './task-reference-views.js'
 
 /**
  * 任务协作（S1）共享判定与状态写入。
@@ -182,7 +189,18 @@ export async function taskUserSnapshot(
   userId: number | null,
   task: { id: number } & Record<string, unknown>,
 ) {
-  const [state, denied, [enriched], names, members] = await Promise.all([
+  const [
+    state,
+    denied,
+    [enriched],
+    names,
+    members,
+    sourceTaskId,
+    agentViews,
+    credentials,
+    referencedRepos,
+    relatedTasks,
+  ] = await Promise.all([
     userId === null ? Promise.resolve(undefined) : loadTaskUserState(db, userId, task.id),
     ownerAccessDeniedTaskIds(db, [
       {
@@ -210,6 +228,11 @@ export async function taskUserSnapshot(
         .limit(1),
     ]),
     teamMemberUserIds(db, Number(task.teamId)),
+    sourceTaskIdOfEvent(db, task.sourceEventId == null ? null : Number(task.sourceEventId)),
+    agentTaskViews(db, task),
+    credentialTaskView(db, task.credentialIds),
+    referencedRepoTaskView(db, task.referencedRepoIds),
+    relatedTaskView(db, task.relatedIds),
   ])
   return {
     ...taskRow({
@@ -217,6 +240,12 @@ export async function taskUserSnapshot(
       teamName: names[0][0]?.name ?? null,
       repoName: names[1][0]?.name ?? null,
     }),
+    sourceTaskId,
+    agents: agentViews.agents,
+    recurringAgents: agentViews.recurringAgents,
+    credentials,
+    referencedRepos,
+    relatedTasks,
     teamMemberIds: [...members].sort((a, b) => a - b),
     teamAgentIds: names[2][0]?.agentIds ?? [],
     // 描述里的显式 Markdown 变更链接与评论同源：服务端抽取并带上最新快照状态。

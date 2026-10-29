@@ -34,6 +34,7 @@ import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import { taskEventRow } from './task-events.js'
+import { openChildTasks } from './task-parent.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 
 function agentAuditActor(authority: SessionAuthority): AuditActor {
@@ -244,11 +245,7 @@ const context: RpcHandler = async (ctx, raw) => {
           .from(tasks)
           .where(and(eq(tasks.id, Number(parentTaskId)), taskRepoNotDeleted(db)))
           .limit(1)
-  const childTaskRows = await db
-    .select({ id: tasks.id, title: tasks.title })
-    .from(tasks)
-    .where(and(eq(tasks.parentTaskId, taskId), eq(tasks.status, 'open'), taskRepoNotDeleted(db)))
-    .orderBy(asc(tasks.createdAt), asc(tasks.id))
+  const childTasks = await openChildTasks(db, taskId)
   return {
     session: {
       id: Number(authority.session.id),
@@ -281,10 +278,7 @@ const context: RpcHandler = async (ctx, raw) => {
       teamDescription:
         authority.team.description == null ? null : String(authority.team.description),
       parentTitle: parentTask?.title ?? null,
-      childTasks: childTaskRows.map((child) => ({
-        id: Number(child.id),
-        title: String(child.title),
-      })),
+      childTasks,
       credentialIds: credentialCatalog.map((entry) => entry.credentialId),
       referencedRepoIds,
     },

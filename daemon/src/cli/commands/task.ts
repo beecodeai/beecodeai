@@ -90,35 +90,45 @@ function projectTaskList(data: unknown): Record<string, unknown> {
   }
 }
 
-const TASK_DETAIL_FIELDS = [
+const TASK_VIEW_FIELDS = [
   'id',
-  'repoId',
   'title',
-  'parentTaskId',
-  'description',
   'status',
   'workflowStage',
-  'privilegedMode',
-  'autoFollowUpEnabled',
-  'lastEventId',
-  'agentIds',
-  'pausedAgentIds',
-  'executorAgentId',
-  'reviewerAgentId',
+  'description',
+  'repoId',
+  'repoName',
+  'teamId',
+  'teamName',
+  'parentTaskId',
+  'parentTitle',
+  'childTasks',
+  'relatedTasks',
+  'sourceTaskId',
   'sourceEventId',
-  'createdAt',
-  'updatedAt',
-  'closedAt',
   'ownerUserId',
   'ownerDisplayName',
   'createdByUserId',
   'creatorDisplayName',
+  'agents',
+  'privilegedMode',
+  'autoFollowUpEnabled',
+  'credentials',
+  'referencedRepos',
   'isRecurring',
   'recurrenceRule',
   'dtstart',
-  'recurringAgentIds',
+  'recurringAgents',
   'nextRunAt',
+  'createdAt',
+  'updatedAt',
+  'closedAt',
+  'lastEventId',
 ] as const
+
+function taskView(data: unknown): Record<string, unknown> {
+  return pickFields(data as Record<string, unknown>, TASK_VIEW_FIELDS)
+}
 
 function collect(value: string, previous: string[] = []): string[] {
   return previous.concat(value)
@@ -298,7 +308,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           }
           params.sourceEventId = opts.sourceEvent
           const result = await serverApiCall('task/create', params)
-          output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+          output(taskView(result))
         },
       ),
     )
@@ -347,8 +357,12 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/get', { id: opts.id })
-        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+        output(taskView(result))
       }),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：lastEventId 是任务最新事件 ID（快照水位），不是已读位置；取新事件用 task events --from-id <lastEventId+1>。',
     )
 
   // task search
@@ -380,7 +394,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           params.permanent = true
         }
         const result = await serverApiCall('task/close', params)
-        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+        output(taskView(result))
       }),
     )
 
@@ -451,7 +465,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           else if (opts.parentTaskId !== undefined) params.parentTaskId = opts.parentTaskId
           if (description !== undefined) params.description = description
           const result = await serverApiCall('task/update', params)
-          output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+          output(taskView(result))
         },
       ),
     )
@@ -464,7 +478,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/reopen', { id: opts.id, ...currentAuthor() })
-        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+        output(taskView(result))
       }),
     )
 
@@ -481,7 +495,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           enabled: false,
           ...currentAuthor(),
         })
-        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+        output(taskView(result))
       }),
     )
 
@@ -502,7 +516,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           userId: opts.clear ? null : opts.userId,
           ...currentAuthor(),
         })
-        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+        output(taskView(result))
       }),
     )
 
@@ -600,7 +614,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/trigger', { id: opts.id, ...currentAuthor() })
-        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+        output(taskView(result))
       }),
     )
 }
