@@ -67,6 +67,28 @@ export function useUnsavedChanges(dirty: boolean, leave: () => void) {
     if (await ask()) finishLeave()
   }, [ask, finishLeave])
 
+  /**
+   * 保存成功后的主动离开：守卫压过同 URL 哨兵项时先退掉它，
+   * 等回到表单页自身的历史项再执行 go。否则 go 里的 replace 只会替换哨兵，
+   * 表单页留在下面——例如创建任务成功后，系统返回又回到创建页。
+   */
+  const leaveAfterSave = useCallback((go: () => void) => {
+    if (!window.history.state?.__unsavedGuard) {
+      go()
+      return
+    }
+    bypassRef.current = true
+    window.addEventListener(
+      'popstate',
+      () => {
+        go()
+        bypassRef.current = false
+      },
+      { once: true },
+    )
+    window.history.back()
+  }, [])
+
   useEffect(() => registerUnsavedGuard({ isDirty: () => dirtyRef.current }, ask), [ask])
 
   useEffect(() => {
@@ -107,5 +129,6 @@ export function useUnsavedChanges(dirty: boolean, leave: () => void) {
     confirmLeave: () => resolve(true),
     cancelLeave: () => resolve(false),
     requestLeave,
+    leaveAfterSave,
   }
 }

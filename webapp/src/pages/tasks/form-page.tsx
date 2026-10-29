@@ -153,7 +153,10 @@ export function TaskFormPage() {
       })
       // 草稿先清再跳：不能等卸载后再删，否则可能被在途写入复活
       if (draftStore) clearCreateTaskDraft(draftStore)
-      navigate(`/home/tasks/${created.id}`, { replace: true })
+      const go = () => navigate(`/home/tasks/${created.id}`, { replace: true })
+      // 先撤掉守卫压入的同 URL 哨兵项，replace 才会替换创建页本身；否则返回会回到创建页
+      if (formRef.current) formRef.current.leaveAfterSave(go)
+      else go()
     } catch (e) {
       console.error('[TaskFormPage] create failed:', e)
       const message = isOutcomeUnknown(e)

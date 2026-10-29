@@ -59,3 +59,22 @@ test('创建任务草稿：刷新恢复，返回可保留/不保留/遮罩取消
   await page.goto('/home/tasks/create')
   await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue('')
 })
+
+test('创建成功后系统返回落到首页，不回到创建页', async ({ page }, testInfo) => {
+  // 从首页真实入口进入创建页：直接 goto 创建页会多出历史项，掩盖返回路径
+  await page.goto('/home')
+  await page.getByRole('button', { name: '创建任务' }).first().click()
+  await expect(page).toHaveURL(/\/home\/tasks\/create$/)
+  const titleInput = page.getByPlaceholder('输入任务标题...')
+  await expect(titleInput).toBeVisible({ timeout: 30_000 })
+  await titleInput.fill('返回路径任务')
+
+  await page.getByRole('button', { name: '创建任务', exact: true }).click()
+  await page.waitForURL(/\/home\/tasks\/\d+$/)
+
+  // 系统返回（与 Android 硬件返回同一条 history.back 路径）应回到首页而不是创建页
+  await page.goBack()
+  await expect(page).toHaveURL(/\/home$/)
+  await expect(page.getByPlaceholder('输入任务标题...')).toBeHidden()
+  await page.screenshot({ path: testInfo.outputPath('created-back-home.png') })
+})
