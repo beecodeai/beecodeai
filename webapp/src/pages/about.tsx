@@ -25,10 +25,10 @@ export function AboutPage() {
   const apkFilename = artifactBuildId ? `艺爪编程-正式版-${artifactBuildId}.apk` : undefined
   const setupFilename = artifactBuildId ? `艺爪编程安装程序-${artifactBuildId}.exe` : undefined
   const apkUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-android-prod.apk`
+    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-app-android.apk`
     : null
   const setupExeUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-windows-x64-setup.exe`
+    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-setup-windows-x64.exe`
     : null
 
   return (

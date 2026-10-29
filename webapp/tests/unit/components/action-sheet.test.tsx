@@ -110,7 +110,7 @@ describe('ActionSheet', () => {
 
   it('下载链接给出下载与复制链接，点下载走 enqueueDownload', async () => {
     render(<ActionSheet />)
-    const href = 'https://server.test/dl/build/beecodeai-windows-x64-setup.exe'
+    const href = 'https://server.test/dl/build/beecodeai-setup-windows-x64.exe'
     act(() => {
       useActionSheetStore.getState().request({
         kind: 'link',

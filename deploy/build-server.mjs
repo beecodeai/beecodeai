@@ -1,5 +1,5 @@
-import { buildServer, prepareBuild } from "./build-products.mjs";
+import { buildBaseServerImage, prepareBuild } from "./build-products.mjs";
 
 const context = prepareBuild();
-await buildServer(context);
-console.log(`Server build completed: ${context.buildId}`);
+await buildBaseServerImage(context);
+console.log(`Server base image build completed: ${context.buildId}`);

@@ -165,6 +165,7 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 
 ```bash
 ./bin/generate-target-manifest.mjs --dist=/controller/dist \
+  --server-artifacts=/controller/build/server-artifacts/<buildId> \
   --target-id=macbook-1 --server-url=https://server.example \
   --report-root=/controller/reports/run-1 \
   --fixture-repo-root=/Users/tester/fixture/run-1 \

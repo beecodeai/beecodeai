@@ -420,7 +420,7 @@ describe('central business HTTP API', () => {
     mkdirSync(join(artifactRoot, buildId), { recursive: true })
     writeFileSync(
       join(artifactRoot, buildId, 'metadata.json'),
-      `${JSON.stringify({ schemaVersion: 1, buildId, gitSha: 'a'.repeat(40), createdAt: 1, targets: [] })}\n`,
+      `${JSON.stringify({ schemaVersion: 2, buildId, gitSha: 'a'.repeat(40), createdAt: 1, files: [] })}\n`,
     )
     vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_DIR', artifactRoot)
     vi.stubEnv('BEECODEAI_SERVER_DEPLOYMENT', 'v7')

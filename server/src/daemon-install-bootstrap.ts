@@ -1,29 +1,22 @@
 import type { DaemonArtifactMetadata } from './daemon-artifacts.js'
+import { findArtifactFile } from './daemon-artifacts.js'
 
 /**
  * Server 生成的 daemon 安装引导脚本（GET /install.sh、GET /install.ps1）。
  *
- * 引导只做「CLI 落盘之前无法做的事」：认平台 → 下载平台包 → 校验 sha256 → 整包解压
- * （beecodeai；Linux/macOS 包同时含 host `beecodeai-desktop`，与 daemon 同目录，校验其存在）→ 交给
- * `daemon install`。serverUrl/buildId/deployment 与各 target 的
- * file+sha256 在请求时由 Server 用 TS 从最新 metadata 解析后烧进脚本，脚本不解析 JSON、
- * 不额外下载 sha 文件。旧命令形状（--server/--build/--deployment、/dl/<buildId>/install.sh
- * 作为用户入口）不再生成。
+ * 引导只做「CLI 落盘之前无法做的事」：认平台/架构 → 下载裸 daemon + 裸 desktop →
+ * 校验 sha256 → 交给 daemon install。serverUrl/buildId/deployment 与文件身份在请求时
+ * 由 Server 从当前 metadata 解析后烧进脚本；脚本不解析 JSON。
  */
 
-/** 部署代号与 daemon 的 validateDeploymentCode 同口径：小写字母数字与连字符，不以连字符开头。 */
 export const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 
-/** POSIX 引导支持的目标：canonical target 名 → uname 分支与解包格式。 */
 const POSIX_TARGETS = [
-  { target: 'linux-x64', key: 'linux-x64', format: 'tar' },
-  { target: 'linux-arm64', key: 'linux-arm64', format: 'tar' },
-  { target: 'macos-x64', key: 'macos-x64', format: 'zip' },
-  { target: 'macos-arm64', key: 'macos-arm64', format: 'zip' },
+  { platform: 'linux', arch: 'x64', key: 'linux-x64' },
+  { platform: 'linux', arch: 'arm64', key: 'linux-arm64' },
+  { platform: 'macos', arch: 'x64', key: 'macos-x64' },
+  { platform: 'macos', arch: 'arm64', key: 'macos-arm64' },
 ] as const
-
-/** Windows 首次安装用 Velopack Setup；裸 daemon exe 归 hostSync 原地升级。 */
-const WINDOWS_SETUP_TARGET = 'windows-x64-setup'
 
 /** POSIX shell 单引号字面量，内部单引号转义为 '\''。 */
 export function shellQuote(value: string): string {
@@ -42,19 +35,17 @@ export interface DaemonInstallBootstrapInput {
   metadata: DaemonArtifactMetadata
 }
 
-/**
- * 生成 POSIX 最小引导脚本。metadata 不含任何 POSIX target 时返回 null（调用方按无制品处理）。
- */
+/** 生成 POSIX 最小引导脚本。没有可用的 daemon/desktop 组合时返回 null。 */
 export function buildPosixInstallBootstrap(
   input: DaemonInstallBootstrapInput & { deployment: string },
 ): string | null {
-  const byTarget = new Map(input.metadata.targets.map((target) => [target.target, target]))
   const cases: string[] = []
   for (const spec of POSIX_TARGETS) {
-    const target = byTarget.get(spec.target)
-    if (!target) continue
+    const daemon = findArtifactFile(input.metadata, 'daemon', spec.platform, spec.arch)
+    const desktop = findArtifactFile(input.metadata, 'desktop', spec.platform, spec.arch)
+    if (!daemon || !desktop) continue
     cases.push(
-      `  ${spec.key}) FILE=${shellQuote(target.file)}; SHA=${shellQuote(target.sha256)}; FMT=${spec.format} ;;`,
+      `  ${spec.key}) DAEMON_FILE=${shellQuote(daemon.file)}; DAEMON_SHA=${shellQuote(daemon.sha256)}; DESKTOP_FILE=${shellQuote(desktop.file)}; DESKTOP_SHA=${shellQuote(desktop.sha256)} ;;`,
     )
   }
   if (cases.length === 0) return null
@@ -81,44 +72,32 @@ export function buildPosixInstallBootstrap(
     'command -v curl >/dev/null 2>&1 || { echo "艺爪编程 install failed: curl is required" >&2; exit 1; }',
     'TMP=$(mktemp -d)',
     'trap \'rm -rf "$TMP"\' EXIT',
-    'curl -fsSL "$SERVER/dl/$BUILD/$FILE" -o "$TMP/pkg"',
+    'curl -fsSL "$SERVER/dl/$BUILD/$DAEMON_FILE" -o "$TMP/beecodeai"',
+    'curl -fsSL "$SERVER/dl/$BUILD/$DESKTOP_FILE" -o "$TMP/beecodeai-desktop"',
     'if command -v sha256sum >/dev/null 2>&1; then',
-    '  ACTUAL=$(sha256sum "$TMP/pkg" | awk \'{print $1}\')',
+    '  DAEMON_ACTUAL=$(sha256sum "$TMP/beecodeai" | awk \'{print $1}\')',
+    '  DESKTOP_ACTUAL=$(sha256sum "$TMP/beecodeai-desktop" | awk \'{print $1}\')',
     'elif command -v shasum >/dev/null 2>&1; then',
-    '  ACTUAL=$(shasum -a 256 "$TMP/pkg" | awk \'{print $1}\')',
+    '  DAEMON_ACTUAL=$(shasum -a 256 "$TMP/beecodeai" | awk \'{print $1}\')',
+    '  DESKTOP_ACTUAL=$(shasum -a 256 "$TMP/beecodeai-desktop" | awk \'{print $1}\')',
     'else',
     '  echo "艺爪编程 install failed: sha256sum or shasum is required" >&2; exit 1',
     'fi',
-    '[ "$ACTUAL" = "$SHA" ] || { echo "艺爪编程 install failed: $FILE sha256 校验失败" >&2; exit 1; }',
-    'if [ "$FMT" = tar ]; then',
-    '  tar -xzf "$TMP/pkg" -C "$TMP"',
-    'else',
-    '  command -v unzip >/dev/null 2>&1 || { echo "艺爪编程 install failed: unzip is required" >&2; exit 1; }',
-    '  unzip -o -q "$TMP/pkg" -d "$TMP"',
-    'fi',
-    'case "$OS" in',
-    '  linux|macos)',
-    '    [ -f "$TMP/beecodeai-desktop" ] || { echo "艺爪编程 install failed: $OS 包缺少 host: beecodeai-desktop" >&2; exit 1; } ;;',
-    'esac',
-    'chmod +x "$TMP/beecodeai"',
-    '"$TMP/beecodeai" daemon install --deployment "$DEPLOYMENT" "$@"',
+    '[ "$DAEMON_ACTUAL" = "$DAEMON_SHA" ] || { echo "艺爪编程 install failed: $DAEMON_FILE sha256 校验失败" >&2; exit 1; }',
+    '[ "$DESKTOP_ACTUAL" = "$DESKTOP_SHA" ] || { echo "艺爪编程 install failed: $DESKTOP_FILE sha256 校验失败" >&2; exit 1; }',
+    'chmod +x "$TMP/beecodeai" "$TMP/beecodeai-desktop"',
+    '"$TMP/beecodeai" daemon install --deployment "$DEPLOYMENT" --host-executable "$TMP/beecodeai-desktop" "$@"',
     '',
   ].join('\n')
 }
 
-/**
- * 生成 Windows 自动化安装引导脚本（GET /install.ps1）。metadata 不含 windows-x64-setup 时
- * 返回 null（调用方按无制品处理）。部署代号由 Setup 打包期烧入，这里只做提示与自描述。
- */
+/** 生成 Windows 自动化安装引导脚本（GET /install.ps1）。没有 setup 时返回 null。 */
 export function buildWindowsInstallBootstrap(
   input: DaemonInstallBootstrapInput & { deployment: string },
 ): string | null {
-  const target = input.metadata.targets.find(
-    (candidate) => candidate.target === WINDOWS_SETUP_TARGET,
-  )
-  if (!target) return null
-  // 磁盘文件名由打包侧断言为纯 ASCII，URL 直接拼接即可，不做编码。
-  const url = `${input.serverUrl}/dl/${input.buildId}/${target.file}`
+  const setup = findArtifactFile(input.metadata, 'setup', 'windows', 'x64')
+  if (!setup) return null
+  const url = `${input.serverUrl}/dl/${input.buildId}/${setup.file}`
   return (
     '\uFEFF' +
     [
@@ -131,13 +110,13 @@ export function buildWindowsInstallBootstrap(
       "if (-not $Config) { Fail '必须提供 -Config <配置码>' }",
       "$desktopDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-Desktop-' + $Deployment)",
       "$daemonDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-' + $Deployment)",
-      `$setup = Join-Path $env:TEMP ${powershellQuote(target.file)}`,
+      `$setup = Join-Path $env:TEMP ${powershellQuote(setup.file)}`,
       'try {',
       `  Invoke-WebRequest -Uri ${powershellQuote(url)} -OutFile $setup -UseBasicParsing`,
       '  $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()',
-      `  if ($actual -ne ${powershellQuote(target.sha256)}) { Fail ${powershellQuote(`${target.file} sha256 校验失败`)} }`,
+      `  if ($actual -ne ${powershellQuote(setup.sha256)}) { Fail ${powershellQuote(`${setup.file} sha256 校验失败`)} }`,
       "  $process = Start-Process -FilePath $setup -ArgumentList @('--silent') -Wait -PassThru",
-      `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${target.file} 退出码 `)} + $process.ExitCode) }`,
+      `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${setup.file} 退出码 `)} + $process.ExitCode) }`,
       "  if (-not (Test-Path (Join-Path $daemonDir 'beecodeai.exe'))) {",
       '    New-Item -ItemType Directory -Force -Path $daemonDir | Out-Null',
       "    Copy-Item (Join-Path $desktopDir 'current\\daemon\\beecodeai.exe') (Join-Path $daemonDir 'beecodeai.exe')",

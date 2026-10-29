@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { globSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { delimiter, join, resolve } from 'node:path'
@@ -285,7 +285,7 @@ await run(vpk, [
   '--runtime',
   'win-x64',
   '--channel',
-  'win',
+  'windows',
   '--mainExe',
   'beecodeai-desktop.exe',
   '--packDir',
@@ -301,13 +301,19 @@ await run(vpk, [
   velopackOut,
 ])
 
-const nupkgName = packId + '-' + packVersion + '-full.nupkg'
+const generatedNupkgName = packId + '-' + packVersion + '-windows-full.nupkg'
+const generatedNupkgPath = join(velopackOut, generatedNupkgName)
+const nupkgName = 'beecodeai-desktop-windows-x64-' + buildId + '-full.nupkg'
 const nupkgPath = join(velopackOut, nupkgName)
-const releasesPath = join(velopackOut, 'releases.win.json')
-const velopackSetupPath = join(velopackOut, packId + '-win-Setup.exe')
-for (const required of [nupkgPath, releasesPath, velopackSetupPath]) {
+const releasesPath = join(velopackOut, 'releases.windows.json')
+const velopackSetupPath = join(velopackOut, packId + '-windows-Setup.exe')
+for (const required of [generatedNupkgPath, releasesPath, velopackSetupPath]) {
   await stat(required)
 }
+await rename(generatedNupkgPath, nupkgPath)
+const releases = JSON.parse(await readFile(releasesPath, 'utf8'))
+releases.FileName = nupkgName
+await writeFile(releasesPath, JSON.stringify(releases, null, 2) + '\n')
 const members = execFileSync('unzip', ['-Z1', nupkgPath], { encoding: 'utf8' })
   .split('\n')
   .map((line) => line.trim())
@@ -338,13 +344,19 @@ for (const fragment of [
   }
 }
 
-const setupOut = join(output, 'beecodeai-windows-x64-setup.exe')
+const setupName = deployment === 'dev' ? 'beecodeai-setup-windows-x64-dev.exe' : 'beecodeai-setup-windows-x64.exe'
+const setupOut = join(output, setupName)
 await cp(velopackSetupPath, setupOut)
-const feedDir = join(output, 'desktop-feed')
-await rm(feedDir, { recursive: true, force: true })
-await mkdir(feedDir, { recursive: true })
-await cp(releasesPath, join(feedDir, 'releases.win.json'))
-await cp(nupkgPath, join(feedDir, nupkgName))
+let feedDir = join(output, 'desktop-feed')
+if (deployment === 'dev' || process.argv.includes('--setup-only')) {
+  await rm(nupkgPath, { force: true })
+  await rm(releasesPath, { force: true })
+} else {
+  await rm(feedDir, { recursive: true, force: true })
+  await mkdir(feedDir, { recursive: true })
+  await cp(releasesPath, join(feedDir, 'releases.windows.json'))
+  await cp(nupkgPath, join(feedDir, nupkgName))
+}
 
 const daemonStats = await stat(daemon)
 const setupStats = await stat(setupOut)
@@ -386,25 +398,28 @@ const audit = {
   desktop: desktopStage,
   webView2Loader: loaderStage,
   setup: {
-    file: 'beecodeai-windows-x64-setup.exe',
+    file: setupName,
     sha256: sha256(setupOut),
     fileSize: setupStats.size,
   },
-  feed: {
-    channel: 'win',
-    files: [
-      {
-        file: 'releases.win.json',
-        sha256: sha256(join(feedDir, 'releases.win.json')),
-        size: (await stat(join(feedDir, 'releases.win.json'))).size,
-      },
-      {
-        file: nupkgName,
-        sha256: sha256(join(feedDir, nupkgName)),
-        size: (await stat(join(feedDir, nupkgName))).size,
-      },
-    ],
-  },
+  feed:
+    deployment === 'dev'
+      ? undefined
+      : {
+          channel: 'windows',
+          files: [
+            {
+              file: 'releases.windows.json',
+              sha256: sha256(join(feedDir, 'releases.windows.json')),
+              size: (await stat(join(feedDir, 'releases.windows.json'))).size,
+            },
+            {
+              file: nupkgName,
+              sha256: sha256(join(feedDir, nupkgName)),
+              size: (await stat(join(feedDir, nupkgName))).size,
+            },
+          ],
+        },
   toolchain,
 }
 await writeFile(
