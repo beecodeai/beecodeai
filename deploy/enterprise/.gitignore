@@ -1,4 +1,0 @@
-deploy.env
-data/
-components/*/*.env
-components/*/.env

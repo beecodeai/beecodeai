@@ -4,9 +4,9 @@ import { z } from 'zod'
 import { isCanonicalBuildId } from './build-id-format.js'
 import type { CanonicalComputerPlatform } from './computer-platform.js'
 
-/** 宿主制品目录默认值；Server 部署脚本把 /dl 静态托管指向它（§4.1）。 */
+/** 镜像内制品目录；镜像 ENV 指向 /app/server-artifacts。 */
 export const DEFAULT_SERVER_ARTIFACTS_DIR = '/var/lib/beecodeai-server/artifacts'
-/** computer/status 与选择版本列表只保留最近 N 个（§4.1）。 */
+/** computer/status 的版本列表上限；镜像只带当前 build。 */
 export const MAX_DAEMON_VERSIONS = 10
 
 export function resolveServerArtifactsDir(): string {
@@ -14,39 +14,33 @@ export function resolveServerArtifactsDir(): string {
   return value ? value : DEFAULT_SERVER_ARTIFACTS_DIR
 }
 
-/** Linux 平台包内 Rust host（beecodeai-desktop）的构建审计（additive）。 */
-const desktopAuditSchema = z.object({
-  file: z.string(),
-  sha256: z.string(),
-  size: z.number(),
-  buildId: z.string(),
-  arch: z.string(),
-})
+export const ARTIFACT_KINDS = [
+  'daemon',
+  'desktop',
+  'setup',
+  'app',
+  'feed',
+  'update',
+] as const
 
-const artifactTargetSchema = z.object({
-  target: z.string(),
+const artifactFileSchema = z.object({
+  file: z.string().min(1),
+  kind: z.enum(ARTIFACT_KINDS),
   platform: z.string(),
   arch: z.string(),
-  file: z.string(),
-  displayName: z.string().optional(),
   format: z.string(),
   sha256: z.string(),
   size: z.number(),
-  desktop: desktopAuditSchema.optional(),
-})
-
-const artifactAppSchema = z.object({
-  file: z.string(),
   displayName: z.string().optional(),
+  channel: z.string().optional(),
 })
 
 export const daemonArtifactMetadataSchema = z.object({
-  schemaVersion: z.number(),
+  schemaVersion: z.literal(2),
   buildId: z.string(),
   gitSha: z.string(),
   createdAt: z.number(),
-  targets: z.array(artifactTargetSchema),
-  apps: z.array(artifactAppSchema).optional(),
+  files: z.array(artifactFileSchema),
 })
 
 export type DaemonArtifactMetadata = z.infer<typeof daemonArtifactMetadataSchema>
@@ -85,8 +79,8 @@ export function readDaemonArtifactMetadata(
 }
 
 /**
- * 按 `/dl/<buildId>/<file>` 请求路径解析下载响应使用的中文文件名（metadata displayName）。
- * 旧构建没有 displayName 时返回 undefined，调用方保持原始文件名。
+ * 按 /dl/<buildId>/<file> 解析下载响应的中文文件名（metadata.displayName）。
+ * 没有 displayName 时返回 undefined，调用方保持原始文件名。
  */
 export function resolveArtifactDisplayName(root: string, path: string): string | undefined {
   const match = /^\/dl\/([^/]+)\/([^/]+)$/.exec(path)
@@ -95,9 +89,7 @@ export function resolveArtifactDisplayName(root: string, path: string): string |
   if (!buildId || !file) return undefined
   const metadata = readDaemonArtifactMetadata(root, buildId)
   if (!metadata) return undefined
-  const target = metadata.targets.find((candidate) => candidate.file === file)
-  if (target?.displayName) return target.displayName
-  return metadata.apps?.find((candidate) => candidate.file === file)?.displayName
+  return metadata.files.find((candidate) => candidate.file === file)?.displayName
 }
 
 /** 扫描制品目录得到可用 buildId，新→旧，最多 MAX_DAEMON_VERSIONS 个。目录缺失返回空数组。 */
@@ -114,7 +106,7 @@ export function listDaemonBuildIds(root: string): string[] {
   }
 }
 
-/** 按 canonical target 名（如 windows-x64）把目标 build 解析成 host 可下载的相对路径与 sha256（§4.4）。 */
+/** 按 kind=daemon + platform/arch 解析 host 可下载的相对路径与 sha256。 */
 export function resolveDaemonInstallPlan(
   root: string,
   buildId: string,
@@ -123,17 +115,30 @@ export function resolveDaemonInstallPlan(
 ): DaemonInstallPlan | null {
   const metadata = readDaemonArtifactMetadata(root, buildId)
   if (!metadata || platform === null || arch === null) return null
-  // Match the daemon artifact by canonical target name (e.g. windows-x64),
-  // never by platform+arch: Windows publishes both a raw daemon target and a
-  // `-setup` installer target that share platform/arch.
-  const target = metadata.targets.find((candidate) => candidate.target === `${platform}-${arch}`)
-  if (!target) return null
-  // Windows 只接受裸 daemon exe；pre-T8 构建的 windows-x64 是 NSIS Setup，
-  // 不能作为 host 就地替换来源（也不允许执行它）。此处干净失败，由上层报 failed。
-  if (platform === 'windows' && target.format !== 'raw') return null
+  const file = metadata.files.find(
+    (candidate) =>
+      candidate.kind === 'daemon' &&
+      candidate.platform === platform &&
+      candidate.arch === arch &&
+      candidate.format === 'raw',
+  )
+  if (!file) return null
   return {
     buildId,
-    path: `/dl/${buildId}/${target.file}`,
-    sha256: target.sha256,
+    path: `/dl/${buildId}/${file.file}`,
+    sha256: file.sha256,
   }
+}
+
+/** 按 kind + platform + arch 找一个文件，供 /install.sh / /install.ps1 生成时使用。 */
+export function findArtifactFile(
+  metadata: DaemonArtifactMetadata,
+  kind: string,
+  platform: string,
+  arch: string,
+) {
+  return metadata.files.find(
+    (candidate) =>
+      candidate.kind === kind && candidate.platform === platform && candidate.arch === arch,
+  )
 }

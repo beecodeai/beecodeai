@@ -51,7 +51,7 @@ network:
 
 enterprise:
   enabled: true
-  # 离线包目录（含 deploy.sh 与 SHA256SUMS），由 node deploy/build-all.mjs + release.mjs 生成
+  # 离线包目录（含 install.sh 与 SHA256SUMS），由 node deploy/build-all.mjs + release.mjs 生成
   package_dir: /home/ubuntu/beecodeai-enterprise-20261008054445-ab728016a410
   deployment: default
   port: 9630

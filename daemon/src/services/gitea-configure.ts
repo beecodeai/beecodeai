@@ -5,7 +5,6 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
-import { buildId as embeddedBuildId } from '../build-metadata'
 import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { getLoginEnvironment, productBinDir } from './login-shell'
@@ -36,7 +35,19 @@ const TEA_DOWNLOAD_TIMEOUT_MS = 90_000
 /** 单次 configure 的总期限（覆盖各步超时之和并留余量）。 */
 export const GITEA_CONFIGURE_TOTAL_TIMEOUT_MS = 240_000
 const TEA_MAX_BYTES = 64 * 1024 * 1024
-const METADATA_MAX_BYTES = 4 * 1024 * 1024
+const TEA_VERSION = '0.16.0'
+const TEA_ASSETS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  linux: { x64: 'linux-amd64', arm64: 'linux-arm64' },
+  darwin: { x64: 'darwin-amd64', arm64: 'darwin-arm64' },
+  win32: { x64: 'windows-amd64.exe' },
+}
+const TEA_SHA256: Readonly<Record<string, string>> = {
+  'linux-amd64': '9c142c8a0b31485eea2387031c1c404f12b7141075eb4ffbd7ced49441590636',
+  'linux-arm64': '0e14a036322eeb1fc55e266acafeb8490e523ed99f9232034ae74861e2339879',
+  'darwin-amd64': '792fd7866a79ebb74d6cdbc01af0d8263e1814a0354911cf1e210fbec16f5bfb',
+  'darwin-arm64': 'f7f70f57dac1616d17edc0d010469648222642bf3462e09c05bca26b38f3dfdb',
+  'windows-amd64.exe': '3f42442c77ed8fee218186376cb2bfdfc52a4d2d5ecbf08c5552a290d3d08fdd',
+}
 const COMMAND_TIMEOUT_MS = 20_000
 const TEA_LOGIN_TIMEOUT_MS = 30_000
 
@@ -506,54 +517,23 @@ async function ensureTea(
   const unusableWarning = pathTea ? 'PATH 中的 tea 无法执行，已尝试重新安装。' : ''
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
-  const serverUrl = options.serverUrl ?? null
-  const buildId = options.buildId !== undefined ? options.buildId : (embeddedBuildId ?? null)
-  if (!serverUrl || !buildId)
+  const asset = TEA_ASSETS[platform]?.[arch]
+  const expectedSha256 = asset ? TEA_SHA256[asset] : undefined
+  if (!asset || !expectedSha256)
     return {
       teaBin: null,
-      warning: unusableWarning + '当前电脑端构建未包含 tea 程序，请升级 Daemon 后重试',
+      warning: unusableWarning + '当前平台暂不支持自动安装 tea，请手动安装后重试',
     }
   try {
-    const buildIssue = validateBuildId(buildId)
-    if (buildIssue) throw new Error(buildIssue)
     const fetchImpl = options.fetchImpl ?? fetch
-    const metadataUrl = new URL(`/dl/${buildId}/metadata.json`, serverUrl).toString()
-    const metadataBytes = await fetchBytes(
-      fetchImpl,
-      metadataUrl,
-      clampStepTimeoutMs(20_000, remainingMs()),
-      METADATA_MAX_BYTES,
-    )
-    let metadata: unknown
-    try {
-      metadata = JSON.parse(Buffer.from(metadataBytes).toString('utf8'))
-    } catch {
-      throw new Error('metadata.json 不是合法 JSON')
-    }
-    if (
-      !metadata ||
-      typeof metadata !== 'object' ||
-      (metadata as { buildId?: unknown }).buildId !== buildId
-    )
-      throw new Error('metadata.json 与本机构建不一致')
-    const tool = selectTeaTool(
-      (metadata as { tools?: unknown }).tools,
-      canonicalTeaPlatform(platform),
-      arch,
-    )
-    if (!tool)
-      return {
-        teaBin: null,
-        warning: unusableWarning + '当前电脑端构建未包含 tea 程序，请升级 Daemon 后重试',
-      }
-    const fileUrl = resolveTeaDownloadUrl(serverUrl, buildId, tool.file)
+    const fileUrl = `https://dl.gitea.com/tea/${TEA_VERSION}/${asset}`
     const bytes = await fetchBytes(
       fetchImpl,
       fileUrl,
       clampStepTimeoutMs(TEA_DOWNLOAD_TIMEOUT_MS, remainingMs()),
       TEA_MAX_BYTES,
     )
-    if (sha256Hex(bytes) !== tool.sha256)
+    if (sha256Hex(bytes) !== expectedSha256)
       return {
         teaBin: null,
         warning: unusableWarning + 'tea 下载校验失败，请重试或升级 Daemon',

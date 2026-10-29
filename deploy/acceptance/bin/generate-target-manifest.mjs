@@ -8,11 +8,12 @@ for (const arg of process.argv.slice(2)) {
   if (!match || Object.hasOwn(values, match[1]) || !match[2]) throw new Error(`Invalid option: ${arg}`)
   values[match[1]] = match[2]
 }
-for (const name of ['dist', 'target-id', 'server-url', 'report-root', 'fixture-repo-root', 'computer-id', 'platform', 'architecture', 'output']) {
+for (const name of ['dist', 'server-artifacts', 'target-id', 'server-url', 'report-root', 'fixture-repo-root', 'computer-id', 'platform', 'architecture', 'output']) {
   if (!values[name]) throw new Error(`--${name} is required`)
 }
 const manifest = await generateFormalTargetManifest({
   distRoot: values.dist,
+  serverArtifactsDir: values['server-artifacts'],
   targetId: values['target-id'],
   serverUrl: values['server-url'],
   reportRoot: values['report-root'],

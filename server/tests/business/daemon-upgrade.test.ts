@@ -42,17 +42,17 @@ function writeMetadata(buildId: string): void {
   writeFileSync(
     join(dir, 'metadata.json'),
     JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       buildId,
       gitSha: 'f'.repeat(40),
       createdAt: 1,
-      targets: [
+      files: [
         {
-          target: 'linux-x64',
+          kind: 'daemon',
           platform: 'linux',
           arch: 'x64',
-          file: 'beecodeai-linux-x64.tar.gz',
-          format: 'tar.gz',
+          file: 'beecodeai-linux-x64',
+          format: 'raw',
           sha256: SHA256,
           size: 1,
         },
@@ -156,7 +156,7 @@ it('returns the install plan and marks installing when a target is pending', asy
   expect(result.body).toEqual({
     action: 'install',
     buildId: TARGET,
-    path: `/dl/${TARGET}/beecodeai-linux-x64.tar.gz`,
+    path: `/dl/${TARGET}/beecodeai-linux-x64`,
     sha256: SHA256,
   })
   const state = await computerState()
@@ -403,11 +403,11 @@ it('ignores artifact directories with invalid or mismatched metadata', async () 
   writeFileSync(
     join(artifacts, INSTALLED, 'metadata.json'),
     JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       buildId: MISSING,
       gitSha: 'f'.repeat(40),
       createdAt: 1,
-      targets: [],
+      files: [],
     }),
   )
   mkdirSync(join(artifacts, MISSING), { recursive: true })

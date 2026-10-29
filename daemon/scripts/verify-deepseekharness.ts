@@ -31,9 +31,8 @@ const [
 ])
 
 const product = await resolveDeepSeekHarnessProduct()
-assert(product, 'dsh is unavailable')
-const dshExecutable = product.executable
-const dshNodeExecutable = product.nodeExecutable
+if (!product) throw new Error('dsh is unavailable')
+const launchProduct: NonNullable<typeof product> = product
 const provider = resolveDeepSeekHarnessProvider(modelApi, providerEnv)
 const memoryMarker = `DSH_MEMORY_${randomUUID()}`
 const systemMarker = `DSH_SYSTEM_${randomUUID()}`
@@ -163,8 +162,7 @@ async function openConnection(label: string, sessionNumber: number) {
   const connection = await createDeepSeekHarnessConnection({
     env: process.env as Record<string, string>,
     workdir: process.cwd(),
-    executable: dshExecutable,
-    nodeExecutable: dshNodeExecutable,
+    product: launchProduct,
     patchPath: launch.patchPath,
     apiKey: provider.apiKey,
   })

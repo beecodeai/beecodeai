@@ -55,17 +55,17 @@ describe.sequential('audit device & agent end-to-end', () => {
     writeFileSync(
       join(dir, 'metadata.json'),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         buildId,
         gitSha: 'f'.repeat(40),
         createdAt: 1,
-        targets: [
+        files: [
           {
-            target: 'linux-x64',
+            kind: 'daemon',
             platform: 'linux',
             arch: 'x64',
-            file: 'beecodeai-linux-x64.tar.gz',
-            format: 'tar.gz',
+            file: 'beecodeai-linux-x64',
+            format: 'raw',
             sha256: SHA256,
             size: 1,
           },

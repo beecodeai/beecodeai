@@ -69,8 +69,7 @@ describe('DeepSeek Harness input consumption', () => {
       const connection = await createDeepSeekHarnessConnection({
         env: await getLoginEnvironment(workdir),
         workdir,
-        executable: product!.executable,
-        nodeExecutable: product!.nodeExecutable,
+        product: product!,
         patchPath: (
           await materializeDeepSeekHarnessLaunch({
             taskId: 43462,
@@ -150,8 +149,7 @@ describe('DeepSeek Harness input consumption', () => {
       const connection = await createDeepSeekHarnessConnection({
         env: await getLoginEnvironment(workdir),
         workdir,
-        executable: product!.executable,
-        nodeExecutable: product!.nodeExecutable,
+        product: product!,
         patchPath: (
           await materializeDeepSeekHarnessLaunch({
             taskId: 43462,
@@ -247,8 +245,7 @@ describe('DeepSeek Harness input consumption', () => {
       const connection = await createDeepSeekHarnessConnection({
         env: await getLoginEnvironment(workdir),
         workdir,
-        executable: product!.executable,
-        nodeExecutable: product!.nodeExecutable,
+        product: product!,
         patchPath: (
           await materializeDeepSeekHarnessLaunch({
             taskId: 43585,

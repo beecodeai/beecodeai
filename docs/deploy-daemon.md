@@ -60,7 +60,7 @@ Linux/macOS 解压发布包后执行：
 Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
 
 ```powershell
-.\beecodeai-windows-x64-setup.exe --silent
+.\beecodeai-setup-windows-x64.exe --silent
 & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon install --deployment <代号> --no-start --config 'beecodeai_<Server 生成的配置码>' --host-executable "$env:LOCALAPPDATA\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe"
 & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon start
 ```

@@ -28,11 +28,11 @@ import {
 } from './task-collaboration.js'
 import { resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
-import { cardMaxTokens } from './workflow-config.js'
+import { cardMaxTokens, LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
 
-/** human 的流程动作正文可选；accept 例外（必须为空内容）。 */
+/** accept 返回 false（前端要求正文必填）；其余 human 流程动作正文可选。 */
 export function isHumanWorkflowContentOptional(action: string): boolean {
   return action !== 'accept'
 }
@@ -108,11 +108,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   if (isPlainReaction) {
     if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
       throw new RpcError('InvalidParams', '轻回复不能与智能体变更或附件同时提交')
-    if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 8)
-      throw new RpcError('InvalidParams', '轻回复内容必须为 1-8 个 UTF-8 字节')
+    if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > LIGHT_REPLY_MAX_BYTES)
+      throw new RpcError(
+        'InvalidParams',
+        `轻回复内容必须为 1-${LIGHT_REPLY_MAX_BYTES} 个 UTF-8 字节`,
+      )
   }
   if (isAccept) {
-    // accept 可以带审查范围/保留意见/后续要求：有正文时存进 comment 事件，无正文时仍是 reaction；正文正常展示。
+    // accept 正文按轻回复上限分类：≤8 字节落 reaction，较长落 comment；正文正常展示。
     if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
       throw new RpcError('InvalidParams', '审查通过不能与智能体变更或附件同时提交')
   }
@@ -395,17 +398,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         })
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
-        // 与 applyWorkflow 的 accept 事件类型规则保持一致：有正文写 comment，无正文写 reaction。
-        eventType =
-          input.workflowAction === 'accept'
-            ? input.content.trim()
-              ? 'comment'
-              : 'reaction'
-            : input.workflowAction === 'proposal' ||
-                input.workflowAction === 'acceptance' ||
-                (input.workflowAction === 'reject' && input.reactionToEventId !== undefined)
-              ? 'comment'
-              : 'workflow_action'
+        eventType = applied.eventType
       } else if (!(pureAgentOps && !agentUpdate)) {
         eventType = isPlainReaction ? 'reaction' : 'comment'
         eventId = await recordTaskEvent(

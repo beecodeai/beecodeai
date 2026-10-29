@@ -198,7 +198,7 @@ export function InstallPanel({
   const posixCommand = result.installCommand.posix
   const windowsCommand = result.installCommand.windows
   const configCode = result.daemonInstallConfig
-  const setupExeUrl = `${downloadBase}/dl/${buildId}/beecodeai-windows-x64-setup.exe`
+  const setupExeUrl = `${downloadBase}/dl/${buildId}/beecodeai-setup-windows-x64.exe`
 
   return (
     <div className="space-y-4 px-4 pb-4 pt-1">

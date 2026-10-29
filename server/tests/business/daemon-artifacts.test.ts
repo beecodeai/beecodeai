@@ -13,28 +13,24 @@ const OTHER_BUILD_ID = '20260917000002-bbbbbbbbbbbb'
 
 let root: string
 
-function writeMetadata(
-  buildId: string,
-  targets: Array<Record<string, unknown>>,
-  apps: Array<Record<string, unknown>> = [],
-): void {
+function writeMetadata(buildId: string, files: Array<Record<string, unknown>>): void {
   const dir = join(root, buildId)
   mkdirSync(dir, { recursive: true })
   writeFileSync(
     join(dir, 'metadata.json'),
     JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       buildId,
       gitSha: 'f'.repeat(40),
       createdAt: 1,
-      targets,
-      apps,
+      files,
     }),
   )
 }
 
-function metadataTarget(overrides: Record<string, unknown>): Record<string, unknown> {
+function fileEntry(overrides: Record<string, unknown>): Record<string, unknown> {
   return {
+    kind: 'daemon',
     platform: 'windows',
     arch: 'x64',
     format: 'raw',
@@ -53,18 +49,14 @@ afterEach(() => {
 })
 
 describe('resolveDaemonInstallPlan', () => {
-  it('selects the daemon target by exact target name, not the Windows Setup entry', () => {
+  it('selects kind=daemon, not the Windows Setup entry', () => {
     writeMetadata(BUILD_ID, [
-      // The installer entry shares platform/arch and is listed first on purpose:
-      // selection must not depend on metadata.targets order.
-      metadataTarget({
-        target: 'windows-x64-setup',
-        file: 'beecodeai-windows-x64-setup.exe',
+      fileEntry({
+        kind: 'setup',
+        file: 'beecodeai-setup-windows-x64.exe',
         format: 'exe',
-        sha256: 'b'.repeat(64),
       }),
-      metadataTarget({
-        target: 'windows-x64',
+      fileEntry({
         file: 'beecodeai-windows-x64.exe',
         sha256: 'c'.repeat(64),
       }),
@@ -76,57 +68,41 @@ describe('resolveDaemonInstallPlan', () => {
     })
   })
 
-  it('resolves canonical linux and macOS target names', () => {
+  it('resolves raw linux and macOS daemons', () => {
     writeMetadata(BUILD_ID, [
-      metadataTarget({
-        target: 'linux-x64',
+      fileEntry({
         platform: 'linux',
-        file: 'beecodeai-linux-x64.tar.gz',
-        format: 'tar.gz',
+        file: 'beecodeai-linux-x64',
         sha256: '1'.repeat(64),
       }),
-      metadataTarget({
-        target: 'macos-arm64',
+      fileEntry({
         platform: 'macos',
         arch: 'arm64',
-        file: 'beecodeai-macos-arm64.zip',
-        format: 'zip',
+        file: 'beecodeai-macos-arm64',
         sha256: '2'.repeat(64),
       }),
     ])
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'linux', 'x64')?.path).toBe(
-      `/dl/${BUILD_ID}/beecodeai-linux-x64.tar.gz`,
+      `/dl/${BUILD_ID}/beecodeai-linux-x64`,
     )
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'macos', 'arm64')?.path).toBe(
-      `/dl/${BUILD_ID}/beecodeai-macos-arm64.zip`,
+      `/dl/${BUILD_ID}/beecodeai-macos-arm64`,
     )
   })
 
-  it('rejects a pre-T8 Windows target that is not a raw daemon artifact', () => {
+  it('rejects a setup entry posing as the Windows daemon', () => {
     writeMetadata(BUILD_ID, [
-      metadataTarget({
-        target: 'windows-x64',
-        file: 'beecodeai-windows-x64-setup.exe',
+      fileEntry({
+        kind: 'setup',
+        file: 'beecodeai-setup-windows-x64.exe',
         format: 'exe',
       }),
     ])
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'windows', 'x64')).toBeNull()
   })
 
-  it('returns null when the exact target name is absent', () => {
-    writeMetadata(BUILD_ID, [
-      metadataTarget({
-        target: 'windows-x64-setup',
-        file: 'beecodeai-windows-x64-setup.exe',
-        format: 'exe',
-      }),
-      metadataTarget({
-        target: 'linux-x64',
-        platform: 'linux',
-        file: 'beecodeai-linux-x64.tar.gz',
-        format: 'tar.gz',
-      }),
-    ])
+  it('returns null when platform or arch is absent', () => {
+    writeMetadata(BUILD_ID, [fileEntry({ platform: 'linux', file: 'beecodeai-linux-x64' })])
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'windows', 'x64')).toBeNull()
     expect(resolveDaemonInstallPlan(root, BUILD_ID, null, 'x64')).toBeNull()
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'linux', null)).toBeNull()
@@ -134,45 +110,35 @@ describe('resolveDaemonInstallPlan', () => {
 })
 
 describe('resolveArtifactDisplayName', () => {
-  it('resolves the target displayName by exact file name', () => {
+  it('resolves setup and app displayName by exact file name', () => {
     writeMetadata(BUILD_ID, [
-      metadataTarget({
-        target: 'windows-x64-setup',
-        file: 'beecodeai-windows-x64-setup.exe',
+      fileEntry({
+        kind: 'setup',
+        file: 'beecodeai-setup-windows-x64.exe',
         format: 'exe',
         displayName: `艺爪编程安装程序-${BUILD_ID}.exe`,
       }),
+      fileEntry({
+        kind: 'app',
+        platform: 'android',
+        arch: 'universal',
+        format: 'apk',
+        file: 'beecodeai-app-android.apk',
+        displayName: `艺爪编程-正式版-${BUILD_ID}.apk`,
+      }),
     ])
     expect(
-      resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-windows-x64-setup.exe`),
+      resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-setup-windows-x64.exe`),
     ).toBe(`艺爪编程安装程序-${BUILD_ID}.exe`)
-  })
-
-  it('resolves an app displayName and returns undefined without a match', () => {
-    writeMetadata(
-      BUILD_ID,
-      [],
-      [
-        {
-          name: 'prod',
-          file: 'beecodeai-android-prod.apk',
-          displayName: `艺爪编程-正式版-${BUILD_ID}.apk`,
-          sha256: 'a'.repeat(64),
-          size: 1,
-        },
-      ],
-    )
-    expect(resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-android-prod.apk`)).toBe(
-      `艺爪编程-正式版-${BUILD_ID}.apk`,
-    )
+    expect(
+      resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-app-android.apk`),
+    ).toBe(`艺爪编程-正式版-${BUILD_ID}.apk`)
     expect(resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/unknown.bin`)).toBeUndefined()
     expect(resolveArtifactDisplayName(root, '/dl/not-a-build/x')).toBeUndefined()
   })
 
   it('returns undefined for artifacts without displayName', () => {
-    writeMetadata(BUILD_ID, [
-      metadataTarget({ target: 'windows-x64', file: 'beecodeai-windows-x64.exe' }),
-    ])
+    writeMetadata(BUILD_ID, [fileEntry({ file: 'beecodeai-windows-x64.exe' })])
     expect(
       resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-windows-x64.exe`),
     ).toBeUndefined()
@@ -186,11 +152,11 @@ describe('readDaemonArtifactMetadata', () => {
     writeFileSync(
       join(root, OTHER_BUILD_ID, 'metadata.json'),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         buildId: BUILD_ID,
         gitSha: 'f'.repeat(40),
         createdAt: 1,
-        targets: [],
+        files: [],
       }),
     )
     expect(readDaemonArtifactMetadata(root, OTHER_BUILD_ID)).toBeNull()

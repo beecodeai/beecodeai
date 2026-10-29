@@ -36,7 +36,7 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_MEILISEARCH_INDEX` | `tasks` | Meilisearch index name; also changeable at runtime from the App |
 | `BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS` | `500` | outbox worker polling interval |
 | `BEECODEAI_SERVER_ATTACHMENT_DIR` | `data/attachments` | center attachment bytes |
-| `BEECODEAI_SERVER_BACKUP_STATUS_DIR` | none | read-only host backup status dir (bind-mounted by `deploy/enterprise/deploy.sh`); when unset the backup status is reported unavailable |
+| `BEECODEAI_SERVER_BACKUP_STATUS_DIR` | none | read-only backup status dir (mounted by the server compose component); when unset the backup status is reported unavailable |
 | `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS` | `30000` | single direct Daemon request deadline |
 | `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |
 | `BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS` | `900000` | inactivity window |
@@ -73,4 +73,4 @@ docker build --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
   -f server/Dockerfile -t "beecodeai-server:$BUILD_ID" .
 ```
 
-Deploy through the enterprise package script [`deploy/enterprise/deploy.sh`](../deploy/enterprise/deploy.sh): by default it starts bundled PostgreSQL 17 / Meilisearch, and `--external-env-file` reuses existing ones. See [`docs/enterprise-runbook.md`](../docs/enterprise-runbook.md) §2.
+Deploy through the generated package installer [`deploy/installer/install.sh`](../deploy/installer/install.sh): it starts PostgreSQL 17, Meilisearch and Server by default. For local-only work use the default Dockerfile target (`server`, no `/dl`); the deployable image uses target `server-with-artifacts`. See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.

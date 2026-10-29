@@ -48,19 +48,15 @@ fn validate_feed_url(url: &str) -> Result<(), String> {
     }
 }
 
-fn compose_feed_url(server_url: &str, deployment: &str) -> String {
-    format!(
-        "{}/dl/desktop/{}",
-        server_url.trim_end_matches('/'),
-        deployment
-    )
+fn compose_feed_url(server_url: &str, build_id: &str) -> String {
+    format!("{}/dl/{}", server_url.trim_end_matches('/'), build_id)
 }
 
 /// 纯解析：env 覆盖 → Server URL + 稳定目录；缺 Server 明确失败（UI 据此不渲染按钮）。
 fn resolve_feed_url(
     env_value: Option<&str>,
     server_url: Option<&str>,
-    deployment: &str,
+    build_id: Option<&str>,
 ) -> Result<String, String> {
     if let Some(value) = env_value.map(str::trim).filter(|value| !value.is_empty()) {
         validate_feed_url(value)?;
@@ -70,7 +66,11 @@ fn resolve_feed_url(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "未配置 Server，无法检查更新".to_owned())?;
-    let url = compose_feed_url(server, deployment);
+    let build_id = build_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "未获取 Server buildId，无法检查更新".to_owned())?;
+    let url = compose_feed_url(server, build_id);
     validate_feed_url(&url)?;
     Ok(url)
 }
@@ -78,12 +78,8 @@ fn resolve_feed_url(
 fn feed_url() -> Result<String, String> {
     let env_value = std::env::var("BEECODEAI_DESKTOP_UPDATE_URL").ok();
     let server_url = super::current_probe().server_url;
-    let deployment_code = deployment()?;
-    resolve_feed_url(
-        env_value.as_deref(),
-        server_url.as_deref(),
-        &deployment_code,
-    )
+    let build_id = super::current_probe().build_id;
+    resolve_feed_url(env_value.as_deref(), server_url.as_deref(), build_id.as_deref())
 }
 
 fn feed_status() -> Result<(), String> {
@@ -215,8 +211,8 @@ mod tests {
     #[test]
     fn feed_url_prefers_env_and_trims_slash() {
         assert_eq!(
-            resolve_feed_url(Some("http://h/dl/desktop/v6/"), None, "v6").unwrap(),
-            "http://h/dl/desktop/v6"
+            resolve_feed_url(Some("http://h/dl/v6/"), None, None).unwrap(),
+            "http://h/dl/v6"
         );
     }
 
@@ -224,18 +220,18 @@ mod tests {
     fn feed_url_composes_from_server() {
         assert_eq!(
             compose_feed_url("http://h:9630/", "v6"),
-            "http://h:9630/dl/desktop/v6"
+            "http://h:9630/dl/v6"
         );
         assert_eq!(
-            resolve_feed_url(None, Some("http://h:9630/"), "v6").unwrap(),
-            "http://h:9630/dl/desktop/v6"
+            resolve_feed_url(None, Some("http://h:9630/"), Some("v6")).unwrap(),
+            "http://h:9630/dl/v6"
         );
     }
 
     #[test]
     fn feed_url_requires_server() {
-        assert!(resolve_feed_url(None, None, "v6").is_err());
-        assert!(resolve_feed_url(Some("  "), Some("  "), "v6").is_err());
+        assert!(resolve_feed_url(None, None, Some("v6")).is_err());
+        assert!(resolve_feed_url(Some("  "), Some("  "), Some("v6")).is_err());
     }
 
     #[test]

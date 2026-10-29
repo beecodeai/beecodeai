@@ -43,6 +43,7 @@ import {
 } from './task-events.js'
 import { assertValidParentLink } from './task-parent.js'
 import { applyRepoChange, applyTeamChange } from './task-repo-change.js'
+import { LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
 import {
   WORKFLOW_EVENT_TYPE,
   type WorkflowAction,
@@ -100,6 +101,8 @@ export interface ApplyWorkflowInput {
 
 export interface AppliedWorkflow {
   eventId: number
+  /** 实际落库的事件类型；调用方用它做通知判定，不再复刻分类规则。 */
+  eventType: 'comment' | 'reaction' | 'workflow_action'
   /** 本次实际写入 child_event 的父任务 id；父 executor 自执 / 特权动作 / 无父任务时为 null。 */
   childEventParentTaskId: number | null
 }
@@ -154,7 +157,7 @@ export async function applyWorkflow(
       },
       changes,
     )
-    return { eventId, childEventParentTaskId: null }
+    return { eventId, childEventParentTaskId: null, eventType: 'workflow_action' }
   }
 
   // 目标事件（accept / reviewer reject）：必须存在且属于本任务。
@@ -206,7 +209,11 @@ export async function applyWorkflow(
     case 'accept':
       if (!reviewerActor) throw new RpcError('PermissionDenied', reviewerDenied(action))
       if (!target) throw new RpcError('InvalidParams', '审查通过必须指向呈报')
-      eventType = input.content.trim() ? 'comment' : WORKFLOW_EVENT_TYPE.accept
+      // accept 复用轻回复的 8 字节定义：短正文落 reaction，长正文落 comment。
+      eventType =
+        input.content.trim() && Buffer.byteLength(input.content, 'utf8') > LIGHT_REPLY_MAX_BYTES
+          ? 'comment'
+          : WORKFLOW_EVENT_TYPE.accept
       targetAction = target.workflowAction
       break
     case 'reject':
@@ -302,7 +309,7 @@ export async function applyWorkflow(
       childEventParentTaskId = parentTaskId
     }
   }
-  return { eventId, childEventParentTaskId }
+  return { eventId, childEventParentTaskId, eventType }
 }
 
 async function requiredTask(tx: TaskTransaction, taskId: number): Promise<LockedTask> {

@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { LoginShellCommandError } from '../../src/services/login-shell'
@@ -11,6 +13,19 @@ import {
 } from '../../src/services/tool-installer'
 
 const daemonRoot = fileURLToPath(new URL('../..', import.meta.url))
+
+function makeDesktopFixture(version = '0.2.1-rc.3'): string {
+  const localAppData = mkdtempSync(join(tmpdir(), 'dsh-desktop-'))
+  const dir = join(localAppData, 'Programs', 'DeepSeek Harness')
+  mkdirSync(join(dir, 'resources', 'runtime', 'primary-runtime'), { recursive: true })
+  writeFileSync(join(dir, 'resources', 'app.asar'), '')
+  writeFileSync(join(dir, 'DeepSeek Harness.exe'), '')
+  writeFileSync(
+    join(dir, 'resources', 'runtime', 'primary-runtime', 'runtime.json'),
+    JSON.stringify({ desktopVersion: version }),
+  )
+  return localAppData
+}
 
 function createDependencies(
   overrides: Partial<ToolInstallerDependencies> = {},
@@ -383,15 +398,120 @@ describe('ToolInstaller', () => {
     const dependencies = createDependencies({ platform: 'win32' })
     const installer = new ToolInstaller(dependencies)
 
+    installer.install('claude')
+    await waitForInstall(installer, 'claude')
+
+    expect(dependencies.run).toHaveBeenCalledWith(
+      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --force @anthropic-ai/claude-code@latest',
+      expect.any(Object),
+      'claude install',
+      expect.any(Function),
+    )
+  })
+
+  it('installs the official desktop app on Windows without npm or Node', async () => {
+    const localAppData = makeDesktopFixture()
+    vi.stubEnv('LOCALAPPDATA', localAppData)
+    try {
+      const dependencies = createDependencies({ platform: 'win32', arch: 'x64' })
+      const installer = new ToolInstaller(dependencies)
+
+      installer.install('deepseekharness')
+      await waitForInstall(installer, 'deepseekharness')
+
+      expect(dependencies.run).toHaveBeenCalledTimes(2)
+      expect(dependencies.run).toHaveBeenNthCalledWith(
+        1,
+        expect.stringContaining('dsh-latest-windows-x64.exe'),
+        expect.any(Object),
+        'deepseekharness desktop download',
+        expect.any(Function),
+      )
+      expect(dependencies.run).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('Start-Process'),
+        expect.any(Object),
+        'deepseekharness desktop install',
+        expect.any(Function),
+      )
+      expect(
+        dependencies.run.mock.calls.some(([command]) => String(command).startsWith('npm ')),
+      ).toBe(false)
+      expect(dependencies.resolveVersion).not.toHaveBeenCalledWith('node', expect.anything())
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(localAppData, { recursive: true, force: true })
+    }
+  })
+
+  it('reads Windows DSH status and latest version from runtime.json', async () => {
+    const localAppData = makeDesktopFixture('0.2.1-rc.3')
+    vi.stubEnv('LOCALAPPDATA', localAppData)
+    try {
+      const dependencies = createDependencies({ platform: 'win32', arch: 'x64' })
+      const installer = new ToolInstaller(dependencies)
+
+      await expect(installer.status('deepseekharness')).resolves.toMatchObject({
+        available: true,
+        version: '0.2.1-rc.3',
+      })
+      await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.3')
+      expect(dependencies.resolveVersion).not.toHaveBeenCalledWith('dsh', expect.anything())
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(localAppData, { recursive: true, force: true })
+    }
+  })
+
+  it('does not treat a leftover npm dsh as available on Windows', async () => {
+    const dependencies = createDependencies({
+      platform: 'win32',
+      arch: 'x64',
+      resolveVersion: vi.fn(async (command) => (command === 'dsh' ? '0.2.1-rc.4' : undefined)),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    await expect(installer.status('deepseekharness')).resolves.toMatchObject({
+      available: false,
+    })
+    expect(dependencies.resolveVersion).not.toHaveBeenCalledWith('dsh', expect.anything())
+  })
+
+  it('reports ARM64 x64 emulation as unsupported even with an x64 desktop fixture', async () => {
+    const localAppData = makeDesktopFixture()
+    vi.stubEnv('LOCALAPPDATA', localAppData)
+    vi.stubEnv('PROCESSOR_ARCHITEW6432', 'ARM64')
+    try {
+      const dependencies = createDependencies({ platform: 'win32', arch: 'x64' })
+      const installer = new ToolInstaller(dependencies)
+
+      expect(installer.isSupported('deepseekharness')).toBe(false)
+      await expect(installer.status('deepseekharness')).resolves.toMatchObject({
+        available: false,
+      })
+      await expect(installer.latestVersion('deepseekharness')).resolves.toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(localAppData, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a desktop install failure without falling back to npm', async () => {
+    const dependencies = createDependencies({
+      platform: 'win32',
+      arch: 'x64',
+      run: vi.fn(async () => {
+        throw new Error('boom')
+      }),
+    })
+    const installer = new ToolInstaller(dependencies)
+
     installer.install('deepseekharness')
     await waitForInstall(installer, 'deepseekharness')
 
-    expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@next',
-      expect.any(Object),
-      'deepseekharness install',
-      expect.any(Function),
-    )
+    expect(installer.getState('deepseekharness').error).toContain('桌面版安装失败')
+    expect(dependencies.run).toHaveBeenCalledTimes(1)
+    expect(dependencies.run.mock.calls[0]?.[0]).toContain('Invoke-WebRequest')
   })
 
   it('installs the pinned Node before DeepSeek Harness when the existing Node is unsupported', async () => {

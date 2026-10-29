@@ -1,0 +1,74 @@
+import { spawnSync } from "node:child_process";
+import {
+	chmodSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { IMAGES, NAMESPACE, REGISTRY, localImageRef } from "./images.mjs";
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+
+function runTar(assetsDir, output) {
+	const result = spawnSync(
+		"tar",
+		["-czf", output, "-C", assetsDir, "."],
+		{ encoding: null, maxBuffer: 64 * 1024 * 1024 },
+	);
+	if (result.error) throw result.error;
+	if (result.status !== 0)
+		throw new Error("tar failed: " + String(result.stderr || "").trim());
+}
+
+/** 生成包内 install.sh：模板 + 归一化资产 + base64 tar payload。 */
+export function buildInstallScript(context) {
+	const source = join(repoRoot, "deploy", "installer");
+	const assetsDir = join(context.buildDir, "deploy-assets");
+	const output = join(context.buildDir, "install.sh");
+	rmSync(assetsDir, { recursive: true, force: true });
+	mkdirSync(assetsDir, { recursive: true });
+
+	for (const name of ["README.md", "docker-install.sh", "cleanup-server-images.sh", "components", "backup"]) {
+		const from = join(source, name);
+		if (!existsSync(from)) throw new Error("installer asset is missing: " + from);
+		cpSync(from, join(assetsDir, name), { recursive: true });
+	}
+	chmodSync(join(assetsDir, "docker-install.sh"), 0o755);
+	chmodSync(join(assetsDir, "cleanup-server-images.sh"), 0o755);
+
+	const images = IMAGES.map(
+		(spec) => localImageRef(spec, context.buildId) + "|" + spec.archive,
+	).join("\n");
+	const imagesEnv = IMAGES.map((spec) => {
+		const key = spec.key.toUpperCase().replaceAll("-", "_") + "_IMAGE";
+		return key + "=" + localImageRef(spec, context.buildId);
+	}).join("\n");
+	const imagesPath = join(assetsDir, "components", "lib", "images.env");
+	mkdirSync(dirname(imagesPath), { recursive: true });
+	writeFileSync(imagesPath, imagesEnv + "\n");
+
+	const tarPath = join(context.buildDir, ".install-payload.tar.gz");
+	runTar(assetsDir, tarPath);
+	const payload = readFileSync(tarPath).toString("base64");
+	rmSync(tarPath, { force: true });
+
+	const template = readFileSync(join(source, "install.sh"), "utf8");
+	if (!template.includes("__PAYLOAD__")) throw new Error("install.sh template has no __PAYLOAD__");
+	const registry = REGISTRY + "/" + NAMESPACE;
+	const rendered = template
+		.replaceAll("__BUILD_ID__", context.buildId)
+		.replaceAll("__BUILT_DEPLOYMENT__", context.deployment)
+		.replaceAll("__IMAGE_REGISTRY__", registry)
+		.replaceAll("__IMAGES__", images)
+		.replaceAll("__PAYLOAD__", payload);
+	if (rendered.includes("__BUILD_ID__") || rendered.includes("__PAYLOAD__"))
+		throw new Error("install.sh template placeholder was not replaced");
+	writeFileSync(output, rendered);
+	chmodSync(output, 0o755);
+	return output;
+}

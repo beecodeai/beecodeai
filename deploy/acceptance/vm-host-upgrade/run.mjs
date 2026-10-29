@@ -132,7 +132,7 @@ async function main() {
     const configCode = installConfig.daemonInstallConfig
 
     mkdirSync(join(artifactsRoot, newBuildId), { recursive: true })
-    copyFileSync(join(args.newPackageDir, 'beecodeai-linux-x64.tar.gz'), join(artifactsRoot, newBuildId, 'beecodeai-linux-x64.tar.gz'))
+    copyFileSync(join(args.newPackageDir, 'beecodeai-linux-x64'), join(artifactsRoot, newBuildId, 'beecodeai-linux-x64'))
     copyFileSync(join(args.newPackageDir, 'metadata.json'), join(artifactsRoot, newBuildId, 'metadata.json'))
     const dlStatus = await fetch(serverUrl + '/dl/' + newBuildId + '/metadata.json').then((response) => response.status)
     if (dlStatus !== 200) throw new Error('/dl preflight failed with ' + dlStatus)
@@ -221,11 +221,11 @@ async function main() {
     log('C four-interface OK (incl. in-script C4 diff)')
 
     // ---- D installer path ----
-    scpTo(ip1, join(args.newPackageDir, 'beecodeai-linux-x64.tar.gz'), '/home/ubuntu/newpkg.tar.gz')
+    scpTo(ip1, join(args.newPackageDir, 'beecodeai-linux-x64'), '/home/ubuntu/newpkg')
     const beforeD = ssh(ip1, 'echo M SHA; sudo sha256sum /usr/local/libexec/' + hostUnit + '/beecodeai; echo M CONFIG; sha256sum ' + dataRoot + '/daemon-config.json; echo M END')
     const dLibexecBefore = between(beforeD, 'M SHA', 'M CONFIG').trim().split(/\s+/)[0]
     const dConfigBefore = between(beforeD, 'M CONFIG', 'M END').trim().split(/\s+/)[0]
-    ssh(ip1, 'rm -rf ~/newpkg && mkdir -p ~/newpkg && tar -xzf /home/ubuntu/newpkg.tar.gz -C ~/newpkg && sudo ~/newpkg/beecodeai daemon install --deployment ' + vm1.dep)
+    ssh(ip1, 'rm -f ~/newpkg && cp /home/ubuntu/newpkg ~/newpkg && chmod +x ~/newpkg && sudo ~/newpkg daemon install --deployment ' + vm1.dep)
     const afterD = ssh(ip1, 'echo M SHA; sudo sha256sum /usr/local/libexec/' + hostUnit + '/beecodeai; echo M BUILDID; sudo /usr/local/libexec/' + hostUnit + '/beecodeai --build-id; echo M CONFIG; sha256sum ' + dataRoot + '/daemon-config.json; echo M UNIT; systemctl cat ' + hostUnit + '.service; echo M TIMER; systemctl is-active ' + hostUnit + '.timer; echo M END')
     record('D-installer.txt', 'BEFORE\n' + beforeD + '\nAFTER\n' + afterD)
     const dLibexecAfter = between(afterD, 'M SHA', 'M BUILDID').trim().split(/\s+/)[0]

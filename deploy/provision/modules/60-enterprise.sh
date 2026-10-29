@@ -17,11 +17,14 @@ ADMIN_EMAIL="$(cfg ENTERPRISE_ADMIN_EMAIL)"
 ADMIN_NAME="$(cfg ENTERPRISE_ADMIN_DISPLAY_NAME)"
 API_KEY_ENV="$(cfg ENTERPRISE_PROVIDER_API_KEY_ENV)"
 ADMIN_PW_FILE_CFG="$(cfg ENTERPRISE_ADMIN_PASSWORD_FILE)"
-DATA_DIR="$PKG_DIR/data"
-DEPLOY_ENV="$PKG_DIR/deploy.env"
+INSTALL_USER="${SUDO_USER:-$(logname 2>/dev/null || true)}"
+[[ -n "$INSTALL_USER" && "$INSTALL_USER" != "root" ]] || die "无法确定安装用户（SUDO_USER/logname 为空）"
+DEPLOY_ROOT="/home/$INSTALL_USER/deploy/beecodeai-$DEPLOYMENT"
+DATA_DIR="$DEPLOY_ROOT/config"
+DEPLOY_ENV="$DEPLOY_ROOT/config/deploy.env"
 
 [[ -n "$PKG_DIR" && -d "$PKG_DIR" ]] || die "enterprise.package_dir 不存在: ${PKG_DIR:-未设置}"
-[[ -x "$PKG_DIR/deploy.sh" ]] || die "$PKG_DIR/deploy.sh 不存在或不可执行"
+[[ -x "$PKG_DIR/install.sh" ]] || die "$PKG_DIR/install.sh 不存在或不可执行"
 [[ -n "$PUBLIC_URL" ]] || die "enterprise.public_url 必填"
 [[ -n "$ADMIN_EMAIL" ]] || die "enterprise.admin_email 必填"
 
@@ -38,16 +41,14 @@ fi
 if ! sudo test -f "$DEPLOY_ENV"; then
   log "初始化 $DEPLOY_ENV 并部署企业版 Server"
   if is_dry; then
-    printf 'DRY-RUN: write %s (DEPLOYMENT=%s PORT=%s PUBLIC_URL=%s); deploy.sh\n' "$DEPLOY_ENV" "$DEPLOYMENT" "$PORT" "$PUBLIC_URL" >&2
+    printf 'DRY-RUN: write %s (DEPLOYMENT=%s PORT=%s PUBLIC_URL=%s); install.sh\n' "$DEPLOY_ENV" "$DEPLOYMENT" "$PORT" "$PUBLIC_URL" >&2
   else
-    printf 'DEPLOYMENT=%s\nPORT=%s\nPUBLIC_URL=%s\n' "$DEPLOYMENT" "$PORT" "$PUBLIC_URL" | sudo tee "$DEPLOY_ENV" >/dev/null
-    sudo chmod 600 "$DEPLOY_ENV"
-    ( cd "$PKG_DIR" && sudo ./deploy.sh )
+    ( cd "$PKG_DIR" && sudo ./install.sh --deployment "$DEPLOYMENT" --port "$PORT" --public-url "$PUBLIC_URL" )
   fi
 else
-  log "Server 已部署，执行无参 deploy.sh 幂等升级"
+  log "Server 已部署，执行无参 install.sh 幂等升级"
   if ! is_dry; then
-    ( cd "$PKG_DIR" && sudo ./deploy.sh )
+    ( cd "$PKG_DIR" && sudo ./install.sh --deployment "$DEPLOYMENT" )
   fi
 fi
 
@@ -88,7 +89,7 @@ fi
 export PROVISION_ADMIN_PW="$ADMIN_PW"
 export PROVISION_BOOTSTRAP_CODE="$BOOTSTRAP"
 
-# 用 PUBLIC_URL 而不是 127.0.0.1：public_url=auto 解析为局域网 IPv4 时，deploy.sh 只绑该 IP
+# 用 PUBLIC_URL 而不是 127.0.0.1：public_url=auto 解析为局域网 IPv4 时，install.sh 只绑该 IP
 # （实测 docker-proxy 监听 192.0.2.10:9630，127.0.0.1 不通，预设会一直等 health 超时）
 python3 "$PROVISION_SCRIPT_DIR/lib/enterprise_preset.py" \
   --base "$PUBLIC_URL" \

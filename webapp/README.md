@@ -48,17 +48,19 @@ Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。
 正式全量构建在仓库根目录执行；只构建 APP 可使用 `node deploy/build-app.mjs --deployment <代号>`：
 
 ```bash
-node deploy/build-all.mjs --deployment <代号>
+node deploy/build-all.mjs
 ```
 
-该命令为全部产品生成同一个 Build ID，正式输出包括内含 Web 的压缩 Server 镜像、当前阶段性 Daemon 产物和两个 Android debug APK：
+该命令为全部产品生成同一个 Build ID，输出包括双架构 Server 镜像、当前 Daemon/Desktop 制品和两个 Android APK：
 
 ```text
-dist/server.docker
-dist/daemon/
-dist/app/prod.apk
-dist/app/dev.apk
+build/server-artifacts/<buildId>/
+build/beecodeai-server-amd64.docker
+build/beecodeai-server-arm64.docker
+build/app/beecodeai-app-android.apk
+build/app/beecodeai-app-android-dev.apk
 dist/build-info.json
+dist/release/
 ```
 
 Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出。两个 APK 内的版本页显示同一个 Build ID。Gradle `versionCode` / `versionName` 仅是 Android 技术字段，不是 BeeCodeAI 产品版本。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
