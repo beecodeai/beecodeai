@@ -174,12 +174,13 @@ do_install() {
 
   ensure_attachment_volume "$ATTACHMENT_VOLUME"
   ensure_backup_status_dir
-  # 目标 tag 通过环境变量传给 compose；deploy.env 的 SERVER_BUILD_ID
-  # 只在健康检查通过后推进，失败时仍记录上一个可用版本。
+  # 目标 tag/额外网络通过 runtime override 传给 compose；deploy.env 的
+  # SERVER_BUILD_ID 只在健康检查通过后推进，失败时仍记录上一个可用版本。
+  write_runtime_override "$COMPONENT_DIR/server-runtime.yaml"
   render_component_env
 
   log "Starting Server $SERVER_BUILD_ID"
-  compose "$COMPOSE_FILE" up -d --remove-orphans server ||
+  compose_with_overrides "$COMPOSE_FILE" "$COMPONENT_DIR/server-runtime.yaml" up -d --remove-orphans server ||
     fail "docker compose up server failed"
   wait_container_health "$SERVER_CONTAINER" 240 healthy || fail "Server did not become healthy"
   env_set "$MANIFEST" "SERVER_BUILD_ID=$SERVER_BUILD_ID"

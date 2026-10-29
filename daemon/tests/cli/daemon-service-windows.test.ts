@@ -79,9 +79,10 @@ function createRunner(
   const runCommand = vi.fn(async (argv: string[]): Promise<WindowsCommandResult> => {
     calls.push(argv)
     // 默认把 /Query /XML 当成「能读出当前任务定义」，让删除重建路径有备份可用。
-    const fallback = argv[0] === 'schtasks' && argv.includes('/Query')
-      ? { stdout: utf16Xml(generateWindowsTaskXml(TASK_OPTIONS, 'winadmin')) }
-      : undefined
+    const fallback =
+      argv[0] === 'schtasks' && argv.includes('/Query')
+        ? { stdout: utf16Xml(generateWindowsTaskXml(TASK_OPTIONS, 'winadmin')) }
+        : undefined
     const result = respond(argv) ?? fallback ?? {}
     return {
       exitCode: result.exitCode ?? 0,
@@ -139,7 +140,10 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
 
   it('任务定义漂移时按 /Query → /Delete → /Create 顺序重建', async () => {
     const drifted = scheduledTask({
-      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+      definition: {
+        ...registeredDefinition(),
+        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+      },
     })
     const { service, calls } = serviceWith(drifted, () => undefined)
 
@@ -154,7 +158,10 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
 
   it('/Delete 失败时不 /Create，并保留原始 stderr', async () => {
     const drifted = scheduledTask({
-      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+      definition: {
+        ...registeredDefinition(),
+        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+      },
     })
     const { service, calls } = serviceWith(drifted, (argv) =>
       argv.includes('/Delete') ? { exitCode: 1, stderr: 'Access is denied.' } : undefined,
@@ -167,15 +174,16 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
 
   it('/Create 失败后回滚成功：用备份 XML 恢复并保留原始错误', async () => {
     const drifted = scheduledTask({
-      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+      definition: {
+        ...registeredDefinition(),
+        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+      },
     })
     let creates = 0
     const { service, calls } = serviceWith(drifted, (argv) => {
       if (!argv.includes('/Create')) return undefined
       creates += 1
-      return creates === 1
-        ? { exitCode: 1, stderr: 'ERROR: Access is denied.' }
-        : undefined
+      return creates === 1 ? { exitCode: 1, stderr: 'ERROR: Access is denied.' } : undefined
     })
 
     const error = await service.install({ start: false }).then(
@@ -192,7 +200,10 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
 
   it('/Create 失败且回滚失败：错误写明需要重新安装', async () => {
     const drifted = scheduledTask({
-      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+      definition: {
+        ...registeredDefinition(),
+        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+      },
     })
     const { service } = serviceWith(drifted, (argv) =>
       argv.includes('/Create') ? { exitCode: 1, stderr: 'ERROR: Access is denied.' } : undefined,
@@ -203,7 +214,10 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
 
   it('/Query 导出失败时不删除旧任务', async () => {
     const drifted = scheduledTask({
-      definition: { ...registeredDefinition(), hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' },
+      definition: {
+        ...registeredDefinition(),
+        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+      },
     })
     const { service, calls } = serviceWith(drifted, (argv) =>
       argv.includes('/Query') ? { exitCode: 1, stderr: 'Access is denied.' } : undefined,

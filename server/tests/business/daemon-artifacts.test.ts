@@ -130,9 +130,9 @@ describe('resolveArtifactDisplayName', () => {
     expect(
       resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-setup-windows-x64.exe`),
     ).toBe(`艺爪编程安装程序-${BUILD_ID}.exe`)
-    expect(
-      resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-app-android.apk`),
-    ).toBe(`艺爪编程-正式版-${BUILD_ID}.apk`)
+    expect(resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-app-android.apk`)).toBe(
+      `艺爪编程-正式版-${BUILD_ID}.apk`,
+    )
     expect(resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/unknown.bin`)).toBeUndefined()
     expect(resolveArtifactDisplayName(root, '/dl/not-a-build/x')).toBeUndefined()
   })

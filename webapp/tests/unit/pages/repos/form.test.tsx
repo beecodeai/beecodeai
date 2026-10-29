@@ -663,3 +663,71 @@ describe('RepoForm 创建页归属团队', () => {
     expect(createMock.mock.calls[0]?.[0]).toMatchObject({ teamId: 2, name: '新库' })
   })
 })
+
+describe('RepoForm 创建页不配置工作区', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listCompMock.mockResolvedValue([])
+    useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({
+      teams: [
+        {
+          id: 1,
+          name: '验收团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 0,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+      activeTeamId: 1,
+      loading: false,
+      error: null,
+    })
+  })
+
+  function expectNoWorkspaceFields() {
+    expect(screen.queryByText('工作子目录')).not.toBeInTheDocument()
+    expect(screen.queryByText('初始化脚本')).not.toBeInTheDocument()
+    expect(screen.queryByText('init.sh 来源')).not.toBeInTheDocument()
+    expect(screen.queryByText('工作目录缓存来源')).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('留空表示仓库根目录')).not.toBeInTheDocument()
+  }
+
+  it('Git 创建页不出现工作区四项，创建请求不带工作区字段', async () => {
+    createMock.mockResolvedValue(gitRepo({ id: 2 }))
+    renderForm('/repos/create', '/repos/create')
+    expectNoWorkspaceFields()
+
+    fireEvent.change(screen.getByPlaceholderText('例如：官方网站'), {
+      target: { value: 'New Repo' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('https://github.com/user/repo.git'), {
+      target: { value: 'https://github.com/example/new.git' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建', exact: true }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock.mock.calls[0]?.[0]).toEqual({
+      teamId: 1,
+      name: 'New Repo',
+      repoType: 'git',
+      gitUrl: 'https://github.com/example/new.git',
+      branch: 'main',
+    })
+  })
+
+  it('内置 Git 创建页不出现工作区四项，也不再提示去详情查看/修改', () => {
+    renderForm('/repos/create', '/repos/create')
+    fireEvent.click(screen.getByRole('button', { name: '内置 Git' }))
+
+    expectNoWorkspaceFields()
+    expect(screen.getByText('创建后自动生成')).toBeInTheDocument()
+    expect(screen.getByText('自动')).toBeInTheDocument()
+    expect(screen.queryByText('可在详情查看。')).not.toBeInTheDocument()
+    expect(screen.queryByText('创建后在详情里修改。')).not.toBeInTheDocument()
+  })
+})
