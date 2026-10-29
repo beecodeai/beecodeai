@@ -293,7 +293,7 @@ describe('comment create CLI output', () => {
     )
 
     const hint = JSON.parse(result.stdout).hint as string
-    expect(hint.startsWith('已呈报；等待 reviewer accept')).toBe(true)
+    expect(hint.startsWith('已呈报；reviewer accept')).toBe(true)
     expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
   })
 
@@ -314,13 +314,13 @@ describe('comment create CLI output', () => {
     const hint = JSON.parse(result.stdout).hint as string
     expect(
       hint.startsWith(
-        '这是一条呈报；reviewer accept 后才会通知用户；没有独立 reviewer 时自己 accept。',
+        '这是一条呈报；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。',
       ),
     ).toBe(true)
     expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
   })
 
-  it('accept 的 hint 说明会通知用户', async () => {
+  it('accept 提案的 hint 提示等负责人确认后由 executor 实施', async () => {
     const { result } = await runWithJsonResponse(
       [
         '--json',
@@ -333,13 +333,47 @@ describe('comment create CLI output', () => {
         '--reaction-to',
         '5',
       ],
-      { id: 12, workflowAction: 'accept', reactionToEventId: 5 },
+      {
+        id: 12,
+        workflowAction: 'accept',
+        reactionToEventId: 5,
+        reactionToWorkflowAction: 'proposal',
+      },
     )
 
     const hint = JSON.parse(result.stdout).hint as string
-    expect(hint.startsWith('审查已通过；被审呈报 @ 的用户会收到通知。')).toBe(true)
+    expect(hint.startsWith('审查已通过，等负责人确认后 executor 实施。')).toBe(true)
     expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
   })
+
+  it.each(['acceptance', undefined])(
+    'accept 非提案（%s）的 hint 只说明审查通过',
+    async (reactionToWorkflowAction) => {
+      const { result } = await runWithJsonResponse(
+        [
+          '--json',
+          'comment',
+          'create',
+          '--task-id',
+          '1019',
+          '--workflow-action',
+          'accept',
+          '--reaction-to',
+          '5',
+        ],
+        {
+          id: 12,
+          workflowAction: 'accept',
+          reactionToEventId: 5,
+          ...(reactionToWorkflowAction === undefined ? {} : { reactionToWorkflowAction }),
+        },
+      )
+
+      const hint = JSON.parse(result.stdout).hint as string
+      expect(hint.startsWith('审查已通过。')).toBe(true)
+      expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
+    },
+  )
 
   it.each(['reject', 'confirm', 'rediscuss', 'end'])(
     '%s 的 hint 只有原句（防止阶段话术回加）',

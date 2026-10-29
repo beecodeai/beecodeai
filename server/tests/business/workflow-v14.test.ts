@@ -159,6 +159,7 @@ describe('v14 阶段转移', () => {
     const accepted = await accept(id)
     expect(accepted.response.status).toBe(200)
     expect(accepted.body.reactionToEventId).toBe(id)
+    expect(accepted.body.reactionToWorkflowAction).toBe('proposal')
     expect(accepted.body).not.toHaveProperty('reviewedEventId')
 
     const events = await agentRpc('task/getEvents', { taskId: 1 })
