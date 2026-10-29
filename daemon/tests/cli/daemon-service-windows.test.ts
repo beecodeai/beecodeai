@@ -510,7 +510,7 @@ describe('Windows daemon scheduled task service', () => {
     expect(createIndex).toBeGreaterThan(endIndex)
   })
 
-  it('explains cross-session access denied when overwriting an existing task', async () => {
+  it('创建失败文案不再提示「任务已存在」，保留原始 stderr 与回滚结果', async () => {
     const { runCommand } = createRunner((argv) =>
       argv.includes('/Create') ? { exitCode: 1, stderr: '错误: 拒绝访问。' } : undefined,
     )
@@ -527,8 +527,8 @@ describe('Windows daemon scheduled task service', () => {
     const error = await service.install({ start: false }).catch((value: unknown) => value)
 
     expect(error).toBeInstanceOf(Error)
-    expect(String(error)).toMatch(/跨登录会话覆盖会被拒绝访问/)
-    expect(String(error)).toMatch(/schtasks \/Delete \/TN "BeeCodeAI Daemon v6" \/F/)
+    expect(String(error)).toMatch(/创建计划任务失败/)
+    expect(String(error)).not.toMatch(/计划任务已存在/)
     expect(String(error)).toMatch(/拒绝访问/)
   })
 

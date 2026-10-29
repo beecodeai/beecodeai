@@ -470,6 +470,20 @@ function defaultCommandRunner(): WindowsCommandRunner {
 }
 
 /** 把 Task XML 写成 UTF-16LE（带 BOM）临时文件，schtasks /Create /XML 依赖此编码。 */
+/**
+ * 删除临时文件：Windows 上守护子进程可能继承句柄导致删除失败，
+ * 此时把路径写到 stderr（可观测），不静默吞掉。
+ */
+async function removeTempFile(path: string): Promise<void> {
+  try {
+    await rm(path, { force: true })
+  } catch (error) {
+    process.stderr.write(
+      `[daemon] 临时任务定义未能删除，可手动清理：${path}（${error instanceof Error ? error.message : String(error)}）\n`,
+    )
+  }
+}
+
 function describeOperationError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -903,15 +917,17 @@ export class WindowsDaemonService {
       try {
         backupPath = await this.exportTaskXml(taskName, writeTaskXml)
       } catch (error) {
-        await rm(path, { force: true }).catch(() => undefined)
+        await removeTempFile(path)
         throw error
       }
     }
+    // 已存在任务时先 /Delete 再 /Create，所以这里失败只可能是「删除后重建失败」，
+    // 不能再提示「任务已存在，请先 /Delete」。
     const failureMessage =
       options.runLevel === 'Highest'
-        ? `创建管理员计划任务需要管理员权限；请在控制面打开「以管理员权限运行」重试，或以管理员身份重新运行安装${taskExisted ? `；若任务已存在，跨登录会话覆盖也会被拒绝，可执行 schtasks /Delete /TN "${taskName}" /F 后重试` : ''}`
+        ? '创建管理员计划任务需要管理员权限；请在控制面打开「以管理员权限运行」重试，或以管理员身份重新运行安装'
         : taskExisted
-          ? `schtasks /Create failed：计划任务“${taskName}”已存在，跨登录会话覆盖会被拒绝访问；请执行 schtasks /Delete /TN "${taskName}" /F 后重试，或在该任务所属会话重新安装`
+          ? `创建计划任务失败：已删除旧任务后无法重建“${taskName}”`
           : 'schtasks /Create failed'
     try {
       if (taskExisted) {
@@ -945,8 +961,8 @@ export class WindowsDaemonService {
         )
       }
     } finally {
-      await rm(path, { force: true }).catch(() => undefined)
-      if (backupPath !== null) await rm(backupPath, { force: true }).catch(() => undefined)
+      await removeTempFile(path)
+      if (backupPath !== null) await removeTempFile(backupPath)
     }
   }
 
