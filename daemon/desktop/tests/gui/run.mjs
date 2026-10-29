@@ -865,6 +865,8 @@ try {
 
       await browser.refresh()
       await waitClickable("//h1[contains(., '本机')]", 15000)
+      // 读取中态只渲染运行状态卡，等配置码卡出现再断言（四态渲染后的首屏时序）。
+      await waitText('配置码', 15000)
       check('/desktop 刷新恢复原路由', await browser.execute(() => document.body.innerText.includes('本机') && document.body.innerText.includes('配置码')))
       await art.screenshot(browser, '05-reload')
 
@@ -876,6 +878,10 @@ try {
         await waitText('保存配置失败', 150000)
         await sleep(500)
         await art.screenshot(browser, '06-error')
+        // 失败弹窗是模态的：关掉再继续，否则后面的按钮全被 actionsDisabled 挡住。
+        const closeError = await browser.$("//button[normalize-space()='关闭']")
+        if (await closeError.isExisting()) await closeError.click()
+        await sleep(600)
       }
 
       // ==== T5 生命周期：关闭窗口 = 最小化到托盘（xdotool 真实关窗）====
