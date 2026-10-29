@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { BuildIdSchema } from './build-id'
-import { DaemonResourceSchema, RuntimeInfoSchema } from './computer-capabilities'
+import {
+  DaemonResourceSchema,
+  RuntimeInfoSchema,
+  SystemDependencyInfoSchema,
+} from './computer-capabilities'
 
 /** daemon 升级态：ok 最近一次成功；installing 已置目标等待 host；failed 最近一次失败。 */
 export const DaemonSyncStatusSchema = z.enum(['ok', 'installing', 'failed'])
@@ -76,5 +80,8 @@ export type UpgradeDaemonResult = z.infer<typeof UpgradeDaemonResultSchema>
 export const ComputerResourceSchema = DaemonResourceSchema
 export type ComputerResource = z.infer<typeof ComputerResourceSchema>
 
-export const ComputerRuntimeInfoSchema = z.object({ items: z.array(RuntimeInfoSchema) })
+export const ComputerRuntimeInfoSchema = z.object({
+  items: z.array(RuntimeInfoSchema),
+  dependencies: z.array(SystemDependencyInfoSchema).optional(),
+})
 export type ComputerRuntimeInfo = z.infer<typeof ComputerRuntimeInfoSchema>

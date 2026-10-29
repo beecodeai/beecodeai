@@ -6,6 +6,7 @@ const audited: readonly AuditMethod[] = [
   { method: 'computer/installConfig', targetType: 'computer', failureAudited: true },
   { method: 'computer/upgradeDaemon', targetType: 'computer', failureAudited: true },
   { method: 'computer/runtimeInstall', targetType: 'computer', failureAudited: true },
+  { method: 'computer/dependencyInstall', targetType: 'computer', failureAudited: true },
   { method: 'computer/giteaConfigure', targetType: 'computer', failureAudited: true },
   { method: 'computer/giteaClear', targetType: 'computer', failureAudited: true },
   {

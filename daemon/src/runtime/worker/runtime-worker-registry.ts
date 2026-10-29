@@ -47,6 +47,11 @@ export class RuntimeWorkerRegistry {
     return true
   }
 
+  /** Any managed engine Worker is running; used before replacing shared Git files. */
+  hasActive(): boolean {
+    return this.workers.size > 0
+  }
+
   ownership(sessionId: number): RuntimeWorkerOwnership | undefined {
     const entry = this.workers.get(sessionId)
     return entry && { sessionId, instanceId: entry.instanceId }

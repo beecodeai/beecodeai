@@ -6,8 +6,12 @@
 
 import { cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { installPhaseText, runtimeAvailabilityText } from '@/lib/runtime-availability'
-import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
+import {
+  dependencyAvailabilityText,
+  installPhaseText,
+  runtimeAvailabilityText,
+} from '@/lib/runtime-availability'
+import type { RuntimeInfo, SystemDependencyInfo } from '@/lib/schemas/computer-capabilities'
 
 const clipboardCopy = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/use-clipboard', () => ({
@@ -26,6 +30,15 @@ function makeRuntimeInfo(over: Partial<RuntimeInfo> = {}): RuntimeInfo {
     installing: false,
     version: null,
     unavailableReason: null,
+    ...over,
+  }
+}
+
+function makeDependency(over: Partial<SystemDependencyInfo> = {}): SystemDependencyInfo {
+  return {
+    id: 'git-for-windows',
+    status: 'missing',
+    installable: true,
     ...over,
   }
 }
@@ -80,6 +93,31 @@ describe('runtimeAvailabilityText', () => {
     ).toBe('暂不可用')
   })
 
+  it('缺 Git Bash 的引擎显示依赖原因，优先于 available', () => {
+    expect(
+      runtimeAvailabilityText(
+        makeRuntimeInfo({ blockedByDependency: 'git-for-windows', version: '1.4.0' }),
+      ),
+    ).toBe('需要 Git for Windows')
+  })
+
+  it('Git 依赖状态文案复用引擎句式和版本口径', () => {
+    expect(dependencyAvailabilityText(makeDependency())).toBe('未安装 · 拉取代码、执行命令需要它')
+    expect(
+      dependencyAvailabilityText(makeDependency({ status: 'ready', version: '2.56.0.windows.4' })),
+    ).toBe('v2.56.0.windows.4')
+    expect(
+      dependencyAvailabilityText(
+        makeDependency({
+          status: 'ready',
+          version: '2.56.0.windows.3',
+          latestVersion: '2.56.0.windows.4',
+          updateAvailable: true,
+        }),
+      ),
+    ).toBe('当前 v2.56.0.windows.3 · 可升级到 v2.56.0.windows.4')
+  })
+
   it('安装阶段文案不含时长（时长只在会轮询的详情页拼接）', () => {
     expect(installPhaseText('queued')).toBe('排队中')
     expect(installPhaseText('preparing')).toBe('正在准备运行环境')
@@ -106,17 +144,17 @@ describe('RuntimeSection 渲染状态机', () => {
       <RuntimeSection
         runtimeInfos={[]}
         loading={false}
-        error="电脑离线，暂时无法查看编程工具"
+        error="电脑离线，暂时无法查看编程软件"
         onRetry={() => {}}
         onInstall={() => {}}
       />,
     )
 
-    expect(screen.getByText('电脑离线，暂时无法查看编程工具')).toBeInTheDocument()
-    expect(screen.queryByText('暂无可用的编程工具')).not.toBeInTheDocument()
+    expect(screen.getByText('电脑离线，暂时无法查看编程软件')).toBeInTheDocument()
+    expect(screen.queryByText('暂无可用的编程软件')).not.toBeInTheDocument()
   })
 
-  it('请求成功且无数据时才显示「暂无可用的编程工具」', async () => {
+  it('请求成功且无数据时才显示「暂无可用的编程软件」', async () => {
     const { render } = await import('@testing-library/react')
     const { screen } = await import('@testing-library/react')
     const { RuntimeSection } = await import('@/pages/computers/runtime-section')
@@ -131,7 +169,7 @@ describe('RuntimeSection 渲染状态机', () => {
       />,
     )
 
-    expect(screen.getByText('暂无可用的编程工具')).toBeInTheDocument()
+    expect(screen.getByText('暂无可用的编程软件')).toBeInTheDocument()
   })
 
   it('有数据时逐项显示名称与状态，不显示错误或空态', async () => {
@@ -151,7 +189,7 @@ describe('RuntimeSection 渲染状态机', () => {
 
     expect(screen.getByText('Claude Code')).toBeInTheDocument()
     expect(screen.getByText('v1.0.0')).toBeInTheDocument()
-    expect(screen.queryByText('暂无可用的编程工具')).not.toBeInTheDocument()
+    expect(screen.queryByText('暂无可用的编程软件')).not.toBeInTheDocument()
     expect(screen.queryByText('首次安装或升级需 2~5 分钟')).not.toBeInTheDocument()
   })
 
@@ -227,11 +265,81 @@ describe('RuntimeSection 渲染状态机', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: '复制详情' }))
     await waitFor(() => expect(clipboardCopy).toHaveBeenCalledTimes(1))
     const copied = clipboardCopy.mock.calls[0]?.[0] as string
-    expect(copied).toContain('Runtime: Claude Code (claude)')
+    expect(copied).toContain('软件: Claude Code (claude)')
     expect(copied).toContain('当前版本: 未安装')
     expect(copied).toContain('目标版本: 最新版本')
     expect(copied).toContain('原因: 网络不可达，请检查电脑网络后重试')
     expect(copied).toContain('npm ERR! code ENOTFOUND')
+  })
+
+  it('Git 行在引擎前，缺依赖时 PI 只显示原因、不显示引擎安装按钮', async () => {
+    const { render, screen, fireEvent } = await import('@testing-library/react')
+    const { RuntimeSection } = await import('@/pages/computers/runtime-section')
+    const onInstallDependency = vi.fn()
+
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({
+            type: 'pi',
+            availability: 'unavailable',
+            version: '1.4.0',
+            blockedByDependency: 'git-for-windows',
+          }),
+        ]}
+        dependencies={[makeDependency()]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+        onInstallDependency={onInstallDependency}
+      />,
+    )
+
+    expect(screen.getByText('Git for Windows')).toBeInTheDocument()
+    expect(screen.getByText('未安装 · 拉取代码、执行命令需要它')).toBeInTheDocument()
+    expect(screen.getByText('需要 Git for Windows')).toBeInTheDocument()
+    const installButtons = screen.getAllByRole('button', { name: '安装' })
+    expect(installButtons).toHaveLength(1)
+    fireEvent.click(installButtons[0])
+    expect(onInstallDependency).toHaveBeenCalledWith('git-for-windows')
+  })
+
+  it('Git 安装失败可打开同一个详情抽屉并复制依赖上下文', async () => {
+    const { render, screen, fireEvent, within, waitFor } = await import('@testing-library/react')
+    const { RuntimeSection } = await import('@/pages/computers/runtime-section')
+    clipboardCopy.mockClear()
+
+    render(
+      <RuntimeSection
+        runtimeInfos={[]}
+        dependencies={[
+          makeDependency({
+            status: 'error',
+            error: '安装包校验失败，请重试',
+            errorCode: 'package_invalid',
+            errorDetail: 'Authenticode 签名不是 Valid',
+          }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+        onInstallDependency={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('安装包校验失败，请重试', { exact: false })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByText('安装失败详情')).toBeInTheDocument()
+    expect(within(sheet).getByText(/Authenticode 签名不是 Valid/)).toBeInTheDocument()
+
+    fireEvent.click(within(sheet).getByRole('button', { name: '复制详情' }))
+    await waitFor(() => expect(clipboardCopy).toHaveBeenCalledTimes(1))
+    const copied = clipboardCopy.mock.calls[0]?.[0] as string
+    expect(copied).toContain('软件: Git for Windows (git-for-windows)')
+    expect(copied).toContain('原因: 安装包校验失败，请重试')
   })
 
   it('按钮：可更新显示升级、已装无更新显示重装、未装显示安装', async () => {

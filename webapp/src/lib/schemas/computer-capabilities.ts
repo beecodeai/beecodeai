@@ -18,8 +18,24 @@ export const RuntimeInfoSchema = z.object({
   version: z.string().optional(),
   latestVersion: z.string().optional(),
   updateAvailable: z.boolean().optional(),
+  blockedByDependency: z.literal('git-for-windows').optional(),
 })
 export type RuntimeInfo = z.infer<typeof RuntimeInfoSchema>
+
+export const SystemDependencyInfoSchema = z.object({
+  id: z.literal('git-for-windows'),
+  status: z.enum(['ready', 'missing', 'installing', 'error']),
+  installable: z.boolean(),
+  version: z.string().optional(),
+  latestVersion: z.string().optional(),
+  updateAvailable: z.boolean().optional(),
+  installPhase: z.enum(['queued', 'preparing', 'installing', 'verifying']).optional(),
+  installElapsedMs: z.number().int().nonnegative().optional(),
+  error: z.string().optional(),
+  errorCode: z.string().optional(),
+  errorDetail: z.string().optional(),
+})
+export type SystemDependencyInfo = z.infer<typeof SystemDependencyInfoSchema>
 
 // ── daemon/resource ─────────────────────────────────────────────────
 // cgroup 资源管控快照：全局隔离状态 + daemon 级压力/配额 + 各活跃会话资源。

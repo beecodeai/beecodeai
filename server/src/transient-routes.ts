@@ -32,6 +32,8 @@ import {
   codeBuddyAuthStartResponse,
   codeBuddyAuthStatusResponse,
   contextUsageResponse,
+  dependencyInstallParams,
+  dependencyInstallResponse,
   gitStatusResponse,
   interruptResponse,
   performanceListResponse,
@@ -257,6 +259,29 @@ const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
     targetName: target.name ?? null,
     actor,
     after: { runtimeType: p.runtimeType, installing: result.installing },
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+  })
+  return result
+}
+const computerDependencyInstall: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, dependencyId: z.literal('git-for-windows') }), raw)
+  const actor = await requireAuditActor(ctx)
+  const target = await controlComputerTarget(ctx, p.id)
+  const result = await call(
+    ctx,
+    target,
+    'dependency/install',
+    dependencyInstallParams.parse({ dependencyId: p.dependencyId }),
+    dependencyInstallResponse,
+  )
+  await recordAuditStandalone(sql(ctx), {
+    action: 'computer/dependencyInstall',
+    targetType: 'computer',
+    targetId: p.id,
+    targetName: target.name ?? null,
+    actor,
+    after: { dependencyId: p.dependencyId, installing: result.installing },
     sourceIp: ctx.sourceIp ?? null,
     requestId: ctx.requestId,
   })
@@ -567,6 +592,7 @@ export function registerTransientRoutes(register: Register) {
     'computer/resource': computerResource,
     'computer/runtimeInfo': computerRuntimeInfo,
     'computer/runtimeInstall': computerRuntimeInstall,
+    'computer/dependencyInstall': computerDependencyInstall,
     'session/status': sessionStatus,
     'session/messages': sessionMessages,
     'session/interrupt': sessionRoute('session/interrupt', interruptResponse),

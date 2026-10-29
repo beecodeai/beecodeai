@@ -16,11 +16,12 @@ import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
 import { isNewerVersion } from '../runtime/version-utils'
 import {
   AgentModelOptionsParamsSchema,
+  DependencyInstallParamsSchema,
   ProviderSelfTestParamsSchema,
   RuntimeInfoParamsSchema,
   RuntimeInstallParamsSchema,
 } from '../schemas/wire-inbound/runtime'
-import { RuntimeInfoSchema } from '../schemas/wire-outbound/daemon'
+import { RuntimeInfoSchema, SystemDependencySchema } from '../schemas/wire-outbound/daemon'
 import type {
   AgentModelOptionsResponse,
   BuiltinModels,
@@ -31,6 +32,7 @@ import {
   AgentModelOptionsResponseSchema,
   ProviderSelfTestResponseSchema,
 } from '../schemas/wire-outbound/runtime'
+import { getGitDependency, isGitBashRequiredRuntime } from '../services/git-dependency'
 import { selfTestModelProvider } from '../services/model-provider-self-test'
 import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-installer'
 
@@ -238,6 +240,11 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
 ) => {
   parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
   const installer = getToolInstaller()
+  const dependency =
+    process.platform === 'win32'
+      ? await getGitDependency().getInfo({ checkLatest: true, latestTimeoutMs: 2_000 })
+      : undefined
+  const dependencyBlocksEngines = dependency !== undefined && dependency.status !== 'ready'
   const items = await Promise.all(
     (await getRuntimeManager().listRuntimeInfos()).map(async (info) => {
       if (!isInstallableRuntimeType(info.type)) {
@@ -258,10 +265,16 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         ...(latestVersion && info.version && isNewerVersion(latestVersion, info.version)
           ? { updateAvailable: true }
           : {}),
+        ...(dependencyBlocksEngines && isGitBashRequiredRuntime(info.type)
+          ? { blockedByDependency: 'git-for-windows' as const }
+          : {}),
       }
     }),
   )
-  return { items: RuntimeInfoSchema.array().parse(items) }
+  return {
+    items: RuntimeInfoSchema.array().parse(items),
+    ...(dependency ? { dependencies: [SystemDependencySchema.parse(dependency)] } : {}),
+  }
 }
 
 export const handleRuntimeInstall: RpcHandler<
@@ -274,6 +287,14 @@ export const handleRuntimeInstall: RpcHandler<
   }
   // 线上合同只回 installing；阶段与失败详情由 runtimeInfo 轮询下发。
   return { installing: getToolInstaller().install(params.runtimeType).installing }
+}
+
+export const handleDependencyInstall: RpcHandler<
+  Record<string, unknown>,
+  ToolInstallResponse
+> = async (_ctx, rawParams) => {
+  parseInbound('daemon/dependency/install', DependencyInstallParamsSchema, rawParams)
+  return { installing: (await getGitDependency().install()).installing }
 }
 
 /**

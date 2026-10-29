@@ -29,7 +29,13 @@ export function mergeProductPath(
   const separator = platform === 'win32' ? ';' : ':'
   const existing = (env.PATH ?? '').split(separator).filter(Boolean)
   const fallback = platform === 'win32' ? [] : SYSTEM_LOGIN_PATH.split(':')
-  env.PATH = [...new Set([productBinDir(platform), ...existing, ...fallback])].join(separator)
+  const gitDirs =
+    platform === 'win32'
+      ? [join(homedir(), '.local', 'git', 'cmd'), join(homedir(), '.local', 'git', 'bin')]
+      : []
+  env.PATH = [...new Set([productBinDir(platform), ...gitDirs, ...existing, ...fallback])].join(
+    separator,
+  )
   return env
 }
 

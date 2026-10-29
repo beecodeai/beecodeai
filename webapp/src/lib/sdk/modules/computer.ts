@@ -74,6 +74,14 @@ export class ComputerModule {
       .object({ installing: z.boolean() })
       .parse(await this.http.post('computer/runtimeInstall', params))
   }
+  async dependencyInstall(params: {
+    id: number
+    dependencyId: 'git-for-windows'
+  }): Promise<{ installing: boolean }> {
+    return z
+      .object({ installing: z.boolean() })
+      .parse(await this.http.post('computer/dependencyInstall', params))
+  }
   // gitea* 三个 RPC 的入参是 { computerId }，不是本模块惯用的 { id }（服务端合同如此）。
   // 三个接口都返回同一个 GiteaStatus（T1 合同）。
   async giteaStatus(params: { computerId: number }): Promise<GiteaStatus> {

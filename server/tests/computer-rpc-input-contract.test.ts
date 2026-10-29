@@ -47,9 +47,9 @@ describe('human-side computer/* RPC input contract', () => {
     expect(runContractCheck().fixtureMatchesDerived).toBe(true)
   })
 
-  it('enumerates every human-side computer/* method (16) with a non-empty key set', () => {
+  it('enumerates every human-side computer/* method (17) with a non-empty key set', () => {
     const { contract } = runContractCheck()
-    expect(humanComputerMethods).toHaveLength(16)
+    expect(humanComputerMethods).toHaveLength(17)
     expect(contract.methods.map((entry) => entry.method)).toEqual([...humanComputerMethods].sort())
     for (const entry of contract.methods) {
       // computer/list 无入参，契约显式为空的 required/optional；其余方法都必须声明入参。
@@ -82,6 +82,12 @@ describe('human-side computer/* RPC input contract', () => {
       method: 'computer/runtimeInstall',
       strict: false,
       required: ['id', 'runtimeType'],
+      optional: [],
+    })
+    expect(byMethod.get('computer/dependencyInstall')).toEqual({
+      method: 'computer/dependencyInstall',
+      strict: false,
+      required: ['id', 'dependencyId'],
       optional: [],
     })
     expect(byMethod.get('computer/upgradeDaemon')).toEqual({

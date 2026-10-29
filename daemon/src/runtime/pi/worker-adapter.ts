@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { v7 } from 'uuid'
+import { ensurePiShellPath } from '../../services/git-dependency'
 import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import {
@@ -62,6 +63,7 @@ export async function createPiWorkerSession(
         config.contextWindow,
       )
       args.push('--provider', provider, '--model', modelId)
+      await ensurePiShellPath(config.piAgentDir)
       env = { ...config.runtimeEnv, ...config.providerEnv, PI_CODING_AGENT_DIR: config.piAgentDir }
     } else {
       // Builtin mode: reuse the user's own pi config/login (default agent dir),

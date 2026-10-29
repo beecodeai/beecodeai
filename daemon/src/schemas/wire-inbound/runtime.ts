@@ -20,6 +20,9 @@ export const RuntimeInfoParamsSchema = z.object({})
 export const RuntimeInstallParamsSchema = z.object({
   runtimeType: z.enum(RUNTIME_TYPES),
 })
+export const DependencyInstallParamsSchema = z.object({
+  dependencyId: z.literal('git-for-windows'),
+})
 
 export const CodeBuddyAuthStartParamsSchema = z.object({
   attemptId: z.string().uuid(),

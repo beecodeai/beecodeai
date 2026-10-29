@@ -76,6 +76,7 @@ export const REPO_READ_SCOPE = {
   'computer/resource': { kind: 'none' },
   'computer/runtimeInfo': { kind: 'none' },
   'computer/runtimeInstall': { kind: 'none' },
+  'computer/dependencyInstall': { kind: 'none' },
   'computer/skillList': { kind: 'none' },
   'computer/skillRead': { kind: 'none' },
   'computer/status': { kind: 'none' },
