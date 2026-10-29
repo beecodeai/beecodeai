@@ -41,8 +41,7 @@ describe('DeepSeek Harness spawn contract', () => {
     const result = buildDeepSeekHarnessSpawnOptions({
       env: { HOME: '/home/user', PATH: '/usr/bin' },
       workdir: '/workspace',
-      executable: '/usr/bin/dsh',
-      nodeExecutable: '/usr/bin/node',
+      product: { kind: 'npm', executable: '/usr/bin/dsh', nodeExecutable: '/usr/bin/node' },
       patchPath: '/private/launch.yml',
       apiKey: secret,
     })
@@ -73,8 +72,7 @@ describe('DeepSeek Harness spawn contract', () => {
       const result = buildDeepSeekHarnessSpawnOptions({
         env: { HOME: '/home/user', PATH: '/usr/bin' },
         workdir: '/workspace',
-        executable: shim,
-        nodeExecutable: '/usr/bin/node',
+        product: { kind: 'npm', executable: shim, nodeExecutable: '/usr/bin/node' },
         patchPath: '/private/launch.yml',
       })
 
@@ -91,8 +89,11 @@ describe('DeepSeek Harness spawn contract', () => {
       const result = buildDeepSeekHarnessSpawnOptions({
         env: { PATH: 'C:\\Program Files\\nodejs' },
         workdir: 'C:\\workspace',
-        executable: `C:\\Users\\tester\\AppData\\Roaming\\npm\\${shim}`,
-        nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
+        product: {
+          kind: 'npm',
+          executable: `C:\\Users\\tester\\AppData\\Roaming\\npm\\${shim}`,
+          nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
+        },
         patchPath: 'C:\\private\\launch.yml',
         apiKey: 'secret-canary',
       })
@@ -108,6 +109,37 @@ describe('DeepSeek Harness spawn contract', () => {
       expect(result.args.join(' ')).not.toContain('secret-canary')
     },
   )
+
+  it('spawns the official desktop app as Node and hides the console window', () => {
+    const entry =
+      'C:\\Users\\tester\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js'
+    const result = buildDeepSeekHarnessSpawnOptions({
+      env: { HOME: 'C:\\Users\\tester' },
+      workdir: 'C:\\workspace',
+      product: {
+        kind: 'desktop',
+        executable:
+          'C:\\Users\\tester\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe',
+        entry,
+        env: { ELECTRON_RUN_AS_NODE: '1' },
+      },
+      patchPath: 'C:\\private\\launch.yml',
+      apiKey: 'secret-canary',
+    })
+
+    expect(result.executable).toContain('DeepSeek Harness.exe')
+    expect(result.args).toEqual([
+      '--expose-internals',
+      entry,
+      '--profile',
+      'acp',
+      '--patch',
+      'C:\\private\\launch.yml',
+    ])
+    expect(result.windowsHide).toBe(true)
+    expect(result.env.ELECTRON_RUN_AS_NODE).toBe('1')
+    expect(result.args.join(' ')).not.toContain('secret-canary')
+  })
 })
 
 describe('DeepSeekHarnessClient', () => {

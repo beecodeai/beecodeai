@@ -64,6 +64,7 @@ describe('DeepSeek Harness Worker adapter', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resolveProduct.mockResolvedValue({
+      kind: 'npm',
       executable: '/usr/bin/dsh',
       nodeExecutable: '/usr/bin/node',
       version: '0.1.5-rc.1',
@@ -82,8 +83,12 @@ describe('DeepSeek Harness Worker adapter', () => {
       expect.objectContaining({
         env: { HOME: '/home/user', PATH: '/usr/bin' },
         workdir: '/work',
-        executable: '/usr/bin/dsh',
-        nodeExecutable: '/usr/bin/node',
+        product: {
+          kind: 'npm',
+          executable: '/usr/bin/dsh',
+          nodeExecutable: '/usr/bin/node',
+          version: '0.1.5-rc.1',
+        },
         patchPath: '/private/dsh/launch.yml',
         apiKey: 'secret-canary',
         initialize: { provider: 'beecodeai-runtime', model: 'model-a', cwd: '/work' },
