@@ -263,11 +263,9 @@ export function RepoForm() {
       setLocalPath('')
     } else if (type === 'local_path') {
       setGitUrl('')
-      setSubdirectory('')
     } else {
       setGitUrl('')
       setLocalPath('')
-      setSubdirectory('')
     }
   }
 
@@ -307,25 +305,16 @@ export function RepoForm() {
         description: description.trim() || undefined,
       }
 
+      // 工作区配置（工作子目录 / 初始化脚本 / 缓存）不在创建页配置，统一在详情页「工作区」Tab 处理
       addRepo(
         repoType === 'git'
           ? {
               ...base,
               gitUrl: gitUrl || undefined,
               branch: branch.trim() || undefined,
-              subdirectory: subdirectory || null,
-              allowInitScript,
-              initSh: initSource === 'database' ? initSh : null,
-              workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
             }
           : repoType === 'builtin_gitea'
-            ? {
-                ...base,
-                subdirectory: subdirectory || null,
-                allowInitScript,
-                initSh: initSource === 'database' ? initSh : null,
-                workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
-              }
+            ? base
             : repoType === 'local_path'
               ? {
                   ...base,
@@ -673,118 +662,44 @@ export function RepoForm() {
             )}
 
             {isGitLike ? (
-              <>
-                {isBuiltin ? (
-                  <>
-                    <FormField label="Gitea 仓库">
-                      <div className="flex items-start gap-2">
-                        <GitBranch size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
-                        <div>
-                          <p className="text-sm">
-                            {repo?.gitUrl ??
-                              (repo?.giteaRepoName ? 'Gitea 仓库不可用' : '创建后自动生成')}
-                          </p>
-                          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            {repo && !repo.gitUrl && repo.giteaRepoName
-                              ? 'Gitea 仓库当前不可用，请在上方重试或重新创建。'
-                              : '可在详情查看。'}
-                          </p>
-                        </div>
-                      </div>
-                    </FormField>
+              isBuiltin ? (
+                <>
+                  <FormField label="Gitea 仓库">
+                    <div className="flex items-center gap-2">
+                      <GitBranch size={16} className="shrink-0 text-muted-foreground" />
+                      <p className="text-sm">创建后自动生成</p>
+                    </div>
+                  </FormField>
 
-                    <FormField label="分支">
-                      <p className="text-sm">自动</p>
-                      <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                        创建后在详情里修改。
-                      </p>
-                    </FormField>
-                  </>
-                ) : (
-                  <>
-                    <FormField label="Git 仓库地址">
-                      <div className="flex items-center gap-2">
-                        <GitBranch size={16} className="text-muted-foreground shrink-0" />
-                        <Input
-                          type="text"
-                          value={gitUrl}
-                          onChange={(e) => setGitUrl(e.target.value)}
-                          placeholder="https://github.com/user/repo.git"
-                          className="flex-1"
-                        />
-                      </div>
-                    </FormField>
-
-                    <FormField label="分支">
+                  <FormField label="分支">
+                    <p className="text-sm">自动</p>
+                  </FormField>
+                </>
+              ) : (
+                <>
+                  <FormField label="Git 仓库地址">
+                    <div className="flex items-center gap-2">
+                      <GitBranch size={16} className="text-muted-foreground shrink-0" />
                       <Input
                         type="text"
-                        value={branch}
-                        onChange={(e) => setBranch(e.target.value)}
-                        placeholder="main"
+                        value={gitUrl}
+                        onChange={(e) => setGitUrl(e.target.value)}
+                        placeholder="https://github.com/user/repo.git"
+                        className="flex-1"
                       />
-                    </FormField>
-                  </>
-                )}
+                    </div>
+                  </FormField>
 
-                <FormField label="工作子目录">
-                  <div className="space-y-1">
+                  <FormField label="分支">
                     <Input
                       type="text"
-                      value={subdirectory}
-                      onChange={(e) => setSubdirectory(e.target.value)}
-                      placeholder="留空表示仓库根目录"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      placeholder="main"
                     />
-                    <p className="text-xs text-muted-foreground">
-                      作为智能体的建议工作范围；编程引擎仍从仓库根目录启动。
-                    </p>
-                  </div>
-                </FormField>
-
-                <FormField label="初始化脚本">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm">允许执行代码库初始化（init/cache）</p>
-                      <p className="text-xs text-muted-foreground">
-                        开启后会执行所选来源的初始化脚本和工作目录缓存命令：Linux 与 macOS
-                        执行，Windows 只拉取源码
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={allowInitScript}
-                      onClick={() => setAllowInitScript(!allowInitScript)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                        allowInitScript ? 'bg-primary' : 'bg-input'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          allowInitScript ? 'translate-x-6' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </FormField>
-                <RepoSetupField
-                  kind="init"
-                  label="init.sh 来源"
-                  filePath=".beecodeai/init.sh"
-                  source={initSource}
-                  value={initSh}
-                  onSourceChange={setInitSource}
-                  onValueChange={setInitSh}
-                />
-                <RepoSetupField
-                  kind="workdir-cache"
-                  label="工作目录缓存来源"
-                  filePath=".beecodeai/workdir-cache.json"
-                  source={workdirCacheSource}
-                  value={workdirCacheJson}
-                  onSourceChange={setWorkdirCacheSource}
-                  onValueChange={setWorkdirCacheJson}
-                />
-              </>
+                  </FormField>
+                </>
+              )
             ) : repoType === 'local_path' ? (
               <FormField label="本地路径" required>
                 <div className="flex items-center gap-2">
