@@ -306,7 +306,7 @@ const generatedNupkgPath = join(velopackOut, generatedNupkgName)
 const nupkgName = 'beecodeai-desktop-windows-x64-' + buildId + '-full.nupkg'
 const nupkgPath = join(velopackOut, nupkgName)
 const releasesPath = join(velopackOut, 'releases.windows.json')
-const velopackSetupPath = join(velopackOut, packId + '-win-Setup.exe')
+const velopackSetupPath = join(velopackOut, packId + '-windows-Setup.exe')
 for (const required of [generatedNupkgPath, releasesPath, velopackSetupPath]) {
   await stat(required)
 }
