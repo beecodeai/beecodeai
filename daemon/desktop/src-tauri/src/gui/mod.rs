@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -262,8 +262,14 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_nanos())
         .unwrap_or_default();
-    let stdout_path = std::env::temp_dir().join(format!("beecodeai-daemon-{}-{stamp}.out", std::process::id()));
-    let stderr_path = std::env::temp_dir().join(format!("beecodeai-daemon-{}-{stamp}.err", std::process::id()));
+    let stdout_path = std::env::temp_dir().join(format!(
+        "beecodeai-daemon-{}-{stamp}.out",
+        std::process::id()
+    ));
+    let stderr_path = std::env::temp_dir().join(format!(
+        "beecodeai-daemon-{}-{stamp}.err",
+        std::process::id()
+    ));
     let cleanup = |paths: [&PathBuf; 2]| {
         for path in paths {
             let _ = fs::remove_file(path);
@@ -280,7 +286,9 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
             return Err(error.to_string());
         }
     };
-    command.stdout(Stdio::from(stdout_file)).stderr(Stdio::from(stderr_file));
+    command
+        .stdout(Stdio::from(stdout_file))
+        .stderr(Stdio::from(stderr_file));
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -310,12 +318,15 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
     let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
     cleanup([&stdout_path, &stderr_path]);
     match status {
-        None => Err(if stderr.is_empty() { "daemon command timed out".to_owned() } else { format!("daemon command timed out: {}", stderr.trim()) }),
+        None => Err(if stderr.is_empty() {
+            "daemon command timed out".to_owned()
+        } else {
+            format!("daemon command timed out: {}", stderr.trim())
+        }),
         Some(status) if status.success() => Ok(stdout),
         Some(_) => Err(if stderr.is_empty() { stdout } else { stderr }),
     }
 }
-
 
 /// 首装把 current\daemon\beecodeai.exe 复制到稳定 daemon 目录（仅缺失时），并写 deployment 标记。
 /// 已存在则保留：hostSync 独占 daemon 升级，桌面升级不得降级 daemon（父提案 §4.5/R5）。
@@ -450,7 +461,9 @@ fn installed_daemon_build_id() -> Option<String> {
     type Cached = (PathBuf, Option<std::time::SystemTime>, Option<String>);
     static CACHE: OnceLock<Mutex<Option<Cached>>> = OnceLock::new();
     let path = adjacent_daemon();
-    let mtime = fs::metadata(&path).ok().and_then(|meta| meta.modified().ok());
+    let mtime = fs::metadata(&path)
+        .ok()
+        .and_then(|meta| meta.modified().ok());
     let cache = CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some((cached_path, cached_mtime, value)) = guard.as_ref() {
@@ -1051,7 +1064,9 @@ fn read_log_export(logs_dir: &Path) -> LogExportView {
             .filter_map(|entry| entry.ok())
             .filter_map(|entry| {
                 let path = entry.path();
-                if !path.is_file() || path.extension().and_then(|value| value.to_str()) != Some("log") {
+                if !path.is_file()
+                    || path.extension().and_then(|value| value.to_str()) != Some("log")
+                {
                     return None;
                 }
                 entry.file_name().to_str().map(str::to_owned)
@@ -1064,9 +1079,13 @@ fn read_log_export(logs_dir: &Path) -> LogExportView {
     let mut files = Vec::new();
     for name in names {
         let path = logs_dir.join(&name);
-        let Ok(metadata) = fs::metadata(&path) else { continue };
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
         let size = metadata.len();
-        let Ok(text) = read_log_tail(&path, size) else { continue };
+        let Ok(text) = read_log_tail(&path, size) else {
+            continue;
+        };
         files.push(LogFileView {
             name,
             size,
@@ -1529,10 +1548,8 @@ mod tests {
     }
 
     fn temp_log_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "beecodeai-log-export-{}-{tag}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("beecodeai-log-export-{}-{tag}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp log dir");
         dir

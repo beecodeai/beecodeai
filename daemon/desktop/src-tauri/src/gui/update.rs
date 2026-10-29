@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use velopack::{sources, UpdateCheck, UpdateManager};
 
-
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStatus {
@@ -103,7 +102,11 @@ fn feed_url() -> Result<String, FeedError> {
     let env_value = std::env::var("BEECODEAI_DESKTOP_UPDATE_URL").ok();
     let server_url = super::current_probe().server_url;
     let build_id = super::current_probe().build_id;
-    resolve_feed_url(env_value.as_deref(), server_url.as_deref(), build_id.as_deref())
+    resolve_feed_url(
+        env_value.as_deref(),
+        server_url.as_deref(),
+        build_id.as_deref(),
+    )
 }
 
 fn feed_status() -> Result<(), FeedError> {
