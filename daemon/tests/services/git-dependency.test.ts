@@ -2,7 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { GitDependency, type GitDependencyDependencies } from '../../src/services/git-dependency'
+import {
+  assertGitDependencyReady,
+  GitDependency,
+  type GitDependencyDependencies,
+  type SystemDependencyInfo,
+} from '../../src/services/git-dependency'
 
 const INDEX_URL = 'https://registry.npmmirror.com/-/binary/git-for-windows/'
 const VERSION = 'v2.56.0.windows.4'
@@ -54,6 +59,16 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
+function gateDependency(status: SystemDependencyInfo['status']) {
+  return {
+    getInfo: async (): Promise<SystemDependencyInfo> => ({
+      id: 'git-for-windows',
+      status,
+      installable: true,
+    }),
+  }
+}
+
 describe('GitDependency', () => {
   it('missing when no bash candidate exists', async () => {
     const dependencies = createDependencies(makeHome())
@@ -80,7 +95,7 @@ describe('GitDependency', () => {
       status: 'ready',
       installable: true,
       version: '2.56.0.windows.4',
-      latestVersion: 'v2.56.0.windows.9',
+      latestVersion: '2.56.0.windows.9',
       updateAvailable: true,
     })
   })
@@ -121,6 +136,39 @@ describe('GitDependency', () => {
     )
 
     await expect(dependency.install()).rejects.toMatchObject({ code: 'SessionsRunning' })
+  })
+
+  it('blocks only PI/Kimi on Windows and keeps other engines startable', async () => {
+    await expect(
+      assertGitDependencyReady('pi', {
+        platform: 'win32',
+        dependency: gateDependency('missing'),
+      }),
+    ).rejects.toThrow('需要 Git for Windows，请到电脑页安装')
+    await expect(
+      assertGitDependencyReady('kimicode', {
+        platform: 'win32',
+        dependency: gateDependency('installing'),
+      }),
+    ).rejects.toThrow('Git for Windows 正在更新，请稍后重试')
+    await expect(
+      assertGitDependencyReady('pi', {
+        platform: 'win32',
+        dependency: gateDependency('error'),
+      }),
+    ).rejects.toThrow('Git for Windows 安装失败，请到电脑页重试')
+    await expect(
+      assertGitDependencyReady('pi', {
+        platform: 'win32',
+        dependency: gateDependency('ready'),
+      }),
+    ).resolves.toBeUndefined()
+    await expect(
+      assertGitDependencyReady('claude', {
+        platform: 'win32',
+        dependency: gateDependency('missing'),
+      }),
+    ).resolves.toBeUndefined()
   })
 
   it('maps download failures to a visible error and keeps retry possible', async () => {

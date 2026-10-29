@@ -248,7 +248,9 @@ export function RuntimeSection({
                     className={
                       info.error
                         ? 'mt-0.5 text-xs text-destructive'
-                        : info.availability === 'available' && !info.installing
+                        : info.availability === 'available' &&
+                            !info.installing &&
+                            !info.blockedByDependency
                           ? 'mt-0.5 text-xs text-emerald-600'
                           : 'mt-0.5 text-xs text-muted-foreground'
                     }

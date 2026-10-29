@@ -43,10 +43,15 @@ export function dependencyAvailabilityText(info: SystemDependencyInfo): string {
     return `未安装 · ${DEPENDENCY_LABELS[info.id].description}`
   }
   if (info.updateAvailable && info.latestVersion) {
-    const current = info.version ? `当前 v${info.version}` : '当前版本未知'
-    return `${current} · 可升级到 v${info.latestVersion}`
+    const current = info.version ? `当前 v${formatDependencyVersion(info.version)}` : '当前版本未知'
+    return `${current} · 可升级到 v${formatDependencyVersion(info.latestVersion)}`
   }
-  return info.version ? `v${info.version}` : '可用'
+  return info.version ? `v${formatDependencyVersion(info.version)}` : '可用'
+}
+
+/** Git for Windows 的版本号带 `.windows.N`；卡片里省略 `.windows`，保留可比较的 release 版本。 */
+export function formatDependencyVersion(version: string): string {
+  return version.replace(/\.windows(?=\.\d+$)/, '')
 }
 
 export function dependencyInstallButtonText(info: SystemDependencyInfo): string {

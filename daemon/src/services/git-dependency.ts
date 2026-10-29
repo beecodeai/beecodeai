@@ -221,7 +221,7 @@ export class GitDependency {
       status: 'ready',
       installable: this.isInstallable(),
       version: probe.version,
-      ...(latestVersion ? { latestVersion } : {}),
+      ...(latestVersion ? { latestVersion: latestVersion.replace(/^v/, '') } : {}),
       ...(latestVersion && compareGitVersions(probe.version, latestVersion) < 0
         ? { updateAvailable: true }
         : {}),
@@ -475,17 +475,31 @@ export class GitDependency {
   private async replaceManagedDir(source: string, target: string): Promise<void> {
     const previous = `${target}.previous-${this.dependencies.now()}`
     const hadTarget = existsSync(target)
-    if (hadTarget) await rename(target, previous)
+    if (hadTarget) await renameWithRetry(target, previous)
     try {
-      await rename(source, target)
+      await renameWithRetry(source, target)
     } catch (error) {
       if (hadTarget) {
-        await rename(previous, target).catch(() => undefined)
+        await renameWithRetry(previous, target).catch(() => undefined)
       }
       throw error
     }
     if (hadTarget) await rm(previous, { recursive: true, force: true }).catch(() => undefined)
   }
+}
+
+async function renameWithRetry(from: string, to: string): Promise<void> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      await rename(from, to)
+      return
+    } catch (error) {
+      lastError = error
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
+  throw lastError
 }
 
 function pickLatestVersion(index: string): string | undefined {
@@ -544,13 +558,16 @@ export async function ensurePiShellPath(piAgentDir: string): Promise<void> {
   if (!bashPath) return
   const file = join(piAgentDir, 'settings.json')
   let settings: Record<string, unknown> = {}
-  try {
-    const parsed = JSON.parse(stripBom(await readFile(file, 'utf8'))) as unknown
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-      settings = parsed as Record<string, unknown>
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(stripBom(await readFile(file, 'utf8'))) as unknown
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        settings = parsed as Record<string, unknown>
+      }
+    } catch {
+      // Keep an unparseable user settings file untouched instead of clobbering it.
+      return
     }
-  } catch {
-    // Missing or invalid settings: start from an empty object.
   }
   if (typeof settings.shellPath === 'string' && existsSync(settings.shellPath)) return
   settings.shellPath = bashPath
@@ -562,9 +579,20 @@ export function isGitBashRequiredRuntime(type: string): type is GitBashRequiredR
   return (GIT_BASH_REQUIRED_RUNTIME_TYPES as readonly string[]).includes(type)
 }
 
-export async function assertGitDependencyReady(runtimeType: string): Promise<void> {
-  if (process.platform !== 'win32' || !isGitBashRequiredRuntime(runtimeType)) return
-  const info = await getGitDependency().getInfo()
+export async function assertGitDependencyReady(
+  runtimeType: string,
+  options: {
+    platform?: NodeJS.Platform
+    dependency?: Pick<GitDependency, 'getInfo'>
+  } = {},
+): Promise<void> {
+  if (
+    (options.platform ?? process.platform) !== 'win32' ||
+    !isGitBashRequiredRuntime(runtimeType)
+  ) {
+    return
+  }
+  const info = await (options.dependency ?? getGitDependency()).getInfo()
   if (info.status === 'ready') return
   if (info.status === 'installing') {
     throw new Error('Git for Windows 正在更新，请稍后重试')
