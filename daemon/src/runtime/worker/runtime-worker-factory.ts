@@ -3,6 +3,7 @@ import { unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getBeecodeaiDir, getEnv } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
+import { assertGitDependencyReady } from '../../services/git-dependency'
 import { getAgentWorkdirLoginEnvironment } from '../../services/login-shell'
 import { renderGuardWrappers } from '../../services/real-bin'
 import { resolveSelfInvocation } from '../../services/self-invocation'
@@ -78,6 +79,8 @@ export async function createRuntimeWorkerSession(
   if (!daemonCallbackBaseUrl)
     throw new Error('runtime Worker daemon callback URL is not initialized')
   const runtimeType = requestedRuntimeType
+  // PI/Kimi have no shell fallback on Windows; fail before spawning a mute Worker.
+  await assertGitDependencyReady(runtimeType)
   const workerInstanceId = randomUUID()
   const definition = getManagedRuntimeWorkerDefinition(runtimeType)
   const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`

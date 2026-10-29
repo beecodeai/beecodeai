@@ -230,6 +230,20 @@ export const usageResponse = inbound({
   }),
   warnings: z.array(z.string()).optional(),
 })
+const runtimeDependency = {
+  id: z.literal('git-for-windows'),
+  status: z.enum(['ready', 'missing', 'installing', 'error']),
+  installable: z.boolean(),
+  version: z.string().optional(),
+  latestVersion: z.string().optional(),
+  updateAvailable: z.boolean().optional(),
+  installPhase: z.enum(['queued', 'preparing', 'installing', 'verifying']).optional(),
+  installElapsedMs: z.number().int().nonnegative().optional(),
+  error: z.string().optional(),
+  errorCode: z.string().optional(),
+  errorDetail: z.string().optional(),
+}
+
 /**
  * daemon 入站（宽进）：老 daemon 可能带展示名 name，strip 直接丢弃（Server 不读取）。
  */
@@ -253,8 +267,10 @@ export const runtimeInfoResponse = inbound({
       version: z.string().optional(),
       latestVersion: z.string().optional(),
       updateAvailable: z.boolean().optional(),
+      blockedByDependency: z.literal('git-for-windows').optional(),
     }),
   ),
+  dependencies: z.array(inbound(runtimeDependency)).optional(),
 })
 /** 客户端出站（严出）。 */
 export const runtimeInfoClientResponse = strict({
@@ -277,9 +293,15 @@ export const runtimeInfoClientResponse = strict({
       version: z.string().optional(),
       latestVersion: z.string().optional(),
       updateAvailable: z.boolean().optional(),
+      blockedByDependency: z.literal('git-for-windows').optional(),
     }),
   ),
+  dependencies: z.array(strict(runtimeDependency)).optional(),
 })
+export const dependencyInstallParams = inbound({
+  dependencyId: z.literal('git-for-windows'),
+})
+export const dependencyInstallResponse = inbound({ installing: z.boolean() })
 export const toolInstallResponse = inbound({ installing: z.boolean() })
 export const ccusageStatusResponse = inbound({
   installable: z.boolean(),

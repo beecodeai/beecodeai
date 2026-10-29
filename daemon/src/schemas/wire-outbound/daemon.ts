@@ -24,5 +24,29 @@ export const RuntimeInfoSchema = z.object({
   version: z.string().optional(),
   latestVersion: z.string().optional(),
   updateAvailable: z.boolean().optional(),
+  blockedByDependency: z.literal('git-for-windows').optional(),
 })
 export type RuntimeInfoOut = z.infer<typeof RuntimeInfoSchema>
+
+export const SystemDependencySchema = z.object({
+  id: z.literal('git-for-windows'),
+  status: z.enum(['ready', 'missing', 'installing', 'error']),
+  installable: z.boolean(),
+  version: z.string().optional(),
+  latestVersion: z.string().optional(),
+  updateAvailable: z.boolean().optional(),
+  installPhase: z.enum(['queued', 'preparing', 'installing', 'verifying']).optional(),
+  installElapsedMs: z.number().int().nonnegative().optional(),
+  error: z.string().optional(),
+  errorCode: z
+    .enum([
+      'download_failed',
+      'package_invalid',
+      'extract_failed',
+      'verify_failed',
+      'replace_failed',
+    ])
+    .optional(),
+  errorDetail: z.string().optional(),
+})
+export type SystemDependencyOut = z.infer<typeof SystemDependencySchema>

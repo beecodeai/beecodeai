@@ -1,14 +1,16 @@
 import { create } from 'zustand'
-import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities.js'
+import type { RuntimeInfo, SystemDependencyInfo } from '@/lib/schemas/computer-capabilities.js'
 import { isSdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
 
 interface RuntimeInfoState {
   itemsByComputerId: Record<number, RuntimeInfo[]>
+  dependenciesByComputerId: Record<number, SystemDependencyInfo[]>
   loadingByComputerId: Record<number, boolean>
   errorByComputerId: Record<number, string | null>
   fetchRuntimeInfos(computerId: number, options?: { force?: boolean }): Promise<void>
   markInstalling(computerId: number, runtimeType: string): void
+  markDependencyInstalling(computerId: number, dependencyId: SystemDependencyInfo['id']): void
   reset(): void
 }
 
@@ -19,6 +21,7 @@ let activeClient: ReturnType<typeof getClient> = null
 
 const initialState = {
   itemsByComputerId: {} as Record<number, RuntimeInfo[]>,
+  dependenciesByComputerId: {} as Record<number, SystemDependencyInfo[]>,
   loadingByComputerId: {} as Record<number, boolean>,
   errorByComputerId: {} as Record<number, string | null>,
 }
@@ -58,6 +61,10 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         if (requestGeneration !== connectionGeneration) return
         set((state) => ({
           itemsByComputerId: { ...state.itemsByComputerId, [computerId]: response.items },
+          dependenciesByComputerId: {
+            ...state.dependenciesByComputerId,
+            [computerId]: response.dependencies ?? [],
+          },
           loadingByComputerId: { ...state.loadingByComputerId, [computerId]: false },
         }))
       } catch (error) {
@@ -71,16 +78,19 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         set((state) => {
           const itemsByComputerId = { ...state.itemsByComputerId }
           delete itemsByComputerId[computerId]
+          const dependenciesByComputerId = { ...state.dependenciesByComputerId }
+          delete dependenciesByComputerId[computerId]
           return {
             itemsByComputerId,
+            dependenciesByComputerId,
             loadingByComputerId: { ...state.loadingByComputerId, [computerId]: false },
             errorByComputerId: {
               ...state.errorByComputerId,
               [computerId]: offline
-                ? '电脑离线，暂时无法查看编程工具'
+                ? '电脑离线，暂时无法查看编程软件'
                 : denied
                   ? null
-                  : '暂时无法获取编程工具信息',
+                  : '暂时无法获取编程软件信息',
             },
           }
         })
@@ -94,6 +104,26 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
 
     inFlight.set(computerId, request)
     return request
+  },
+  markDependencyInstalling(computerId, dependencyId) {
+    set((state) => ({
+      dependenciesByComputerId: {
+        ...state.dependenciesByComputerId,
+        [computerId]: (state.dependenciesByComputerId[computerId] ?? []).map((item) =>
+          item.id === dependencyId
+            ? {
+                ...item,
+                status: 'installing',
+                installPhase: undefined,
+                installElapsedMs: undefined,
+                error: undefined,
+                errorCode: undefined,
+                errorDetail: undefined,
+              }
+            : item,
+        ),
+      },
+    }))
   },
   markInstalling(computerId, runtimeType) {
     set((state) => ({

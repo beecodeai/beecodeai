@@ -15,6 +15,12 @@
       "optional": []
     },
     {
+      "method": "computer/dependencyInstall",
+      "strict": false,
+      "required": ["id", "dependencyId"],
+      "optional": []
+    },
+    {
       "method": "computer/get",
       "strict": false,
       "required": ["id"],

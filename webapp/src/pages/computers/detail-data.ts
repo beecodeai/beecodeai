@@ -30,7 +30,7 @@ function errorCode(error: unknown): string | undefined {
 export function errorMessage(error: unknown): string {
   const code = errorCode(error)
   if (code === 'ComputerOffline') return errorText(error, '电脑离线')
-  if (code === 'RuntimeUnavailable') return errorText(error, '编程工具信息当前不可用')
+  if (code === 'RuntimeUnavailable') return errorText(error, '编程软件信息当前不可用')
   if (code === 'OutcomeUnknown' || code === 'Timeout') {
     return errorText(error, '操作结果未知，已重新检查电脑状态，请确认后再操作')
   }
@@ -100,6 +100,9 @@ export function useComputerDetailData(computerId: number | undefined) {
   const runtimeInfos = useRuntimeInfoStore((state) =>
     computerId === undefined ? undefined : state.itemsByComputerId[computerId],
   )
+  const dependencies = useRuntimeInfoStore((state) =>
+    computerId === undefined ? undefined : state.dependenciesByComputerId[computerId],
+  )
   const runtimeLoading = useRuntimeInfoStore((state) =>
     computerId === undefined ? undefined : state.loadingByComputerId[computerId],
   )
@@ -108,6 +111,7 @@ export function useComputerDetailData(computerId: number | undefined) {
   )
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
   const markRuntimeInstalling = useRuntimeInfoStore((state) => state.markInstalling)
+  const markDependencyInstalling = useRuntimeInfoStore((state) => state.markDependencyInstalling)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [closingSessionId, setClosingSessionId] = useState<number | null>(null)
   const [, setClock] = useState(0)
@@ -124,6 +128,7 @@ export function useComputerDetailData(computerId: number | undefined) {
     message: null,
   })
   const upgradeInFlight = useRef(false)
+  const previousDependencyStatus = useRef<string | undefined>(undefined)
 
   const loadCentral = useCallback(async (): Promise<Computer | null> => {
     if (computerId === undefined) return null
@@ -191,8 +196,9 @@ export function useComputerDetailData(computerId: number | undefined) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: computerId 只作路由切换的失效触发器，effect 内不直接消费；删掉会丢「切换电脑后升级状态不重置」的路径。
   useEffect(() => {
-    // 路由切到另一台电脑时，上一台的升级状态立即失效
+    // 路由切到另一台电脑时，上一台的升级状态和依赖 Toast 基线立即失效
     setUpgrade({ phase: 'idle', target: null, message: null })
+    previousDependencyStatus.current = undefined
     let active = true
     void (async () => {
       const central = await loadCentral()
@@ -211,13 +217,28 @@ export function useComputerDetailData(computerId: number | undefined) {
   }, [])
 
   useEffect(() => {
-    if (computerId === undefined || !runtimeInfos?.some((item) => item.installing)) return
+    if (
+      computerId === undefined ||
+      (!runtimeInfos?.some((item) => item.installing) &&
+        !dependencies?.some((item) => item.status === 'installing'))
+    ) {
+      return
+    }
     const timer = window.setInterval(
       () => void fetchRuntimeInfos(computerId, { force: true }),
       2_000,
     )
     return () => window.clearInterval(timer)
-  }, [computerId, fetchRuntimeInfos, runtimeInfos])
+  }, [computerId, fetchRuntimeInfos, runtimeInfos, dependencies])
+
+  useEffect(() => {
+    const dependency = dependencies?.find((item) => item.id === 'git-for-windows')
+    const previous = previousDependencyStatus.current
+    previousDependencyStatus.current = dependency?.status
+    if (previous === 'installing' && dependency?.status === 'ready') {
+      toast.success('Git for Windows 已就绪，新建会话后生效')
+    }
+  }, [dependencies])
 
   async function refreshAll() {
     const central = await loadCentral()
@@ -316,6 +337,26 @@ export function useComputerDetailData(computerId: number | undefined) {
     [computerId, fetchRuntimeInfos, markRuntimeInstalling],
   )
 
+  const installDependency = useCallback(
+    async (dependencyId: 'git-for-windows') => {
+      if (computerId === undefined) return
+      const client = getClient()
+      if (!client) return
+      try {
+        const result = await client.computer.dependencyInstall({
+          id: computerId,
+          dependencyId,
+        })
+        if (result.installing) markDependencyInstalling(computerId, dependencyId)
+      } catch (error) {
+        toast.error(errorMessage(error))
+      } finally {
+        await fetchRuntimeInfos(computerId, { force: true })
+      }
+    },
+    [computerId, fetchRuntimeInfos, markDependencyInstalling],
+  )
+
   const resetUpgrade = useCallback(() => {
     setUpgrade({ phase: 'idle', target: null, message: null })
   }, [])
@@ -406,6 +447,7 @@ export function useComputerDetailData(computerId: number | undefined) {
     health,
     connectionStatus,
     runtimeInfos,
+    dependencies,
     runtimeLoading,
     runtimeError,
     daemonStatus: status,
@@ -423,6 +465,7 @@ export function useComputerDetailData(computerId: number | undefined) {
     remove,
     closeSession,
     installRuntime,
+    installDependency,
     startUpgrade,
     resetUpgrade,
     retryCentral,

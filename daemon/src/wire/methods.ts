@@ -52,6 +52,9 @@ export const Methods = {
     list: 'daemon/heavy/list',
     stop: 'daemon/heavy/stop',
   },
+  dependency: {
+    install: 'daemon/dependency/install',
+  },
   runtime: {
     install: 'daemon/runtime/install',
     resource: 'daemon/runtime/resource',
@@ -88,6 +91,7 @@ export type MethodPath =
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.heavy)[keyof typeof Methods.heavy]
+  | (typeof Methods.dependency)[keyof typeof Methods.dependency]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]
   | (typeof Methods.usage)[keyof typeof Methods.usage]
   | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]

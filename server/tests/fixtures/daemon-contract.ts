@@ -24,6 +24,13 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
+    method: 'dependency/install',
+    validRequest: { dependencyId: 'git-for-windows' },
+    invalidRequest: {},
+    validResponse: { installing: true },
+    invalidResponse: null,
+  },
+  {
     method: 'pullRequest/view',
     validRequest: { ...session, ref: pullRequestRef },
     invalidRequest: { ...session, url: 'https://github.com/a/b/pull/1' },

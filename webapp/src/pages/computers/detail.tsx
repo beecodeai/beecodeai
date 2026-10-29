@@ -284,10 +284,12 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               <div className="rounded-2xl bg-background shadow-sm">
                 <RuntimeSection
                   runtimeInfos={data.runtimeInfos ?? []}
+                  dependencies={data.dependencies ?? []}
                   loading={Boolean(data.runtimeLoading)}
                   error={data.runtimeError ?? null}
                   onRetry={data.retryRuntime}
                   onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
+                  onInstallDependency={(dependencyId) => void data.installDependency(dependencyId)}
                 />
               </div>
             </section>

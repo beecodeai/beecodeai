@@ -17,6 +17,7 @@ daemon/codebuddy/authCancel
 daemon/codebuddy/authStart
 daemon/codebuddy/authStatus
 daemon/computer/verify
+daemon/dependency/install
 daemon/gitea/clear
 daemon/gitea/configure
 daemon/gitea/status

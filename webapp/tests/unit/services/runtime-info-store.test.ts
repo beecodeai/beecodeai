@@ -64,7 +64,7 @@ describe('runtime info store', () => {
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
 
     expect(useRuntimeInfoStore.getState().errorByComputerId.alpha).toBe(
-      '电脑离线，暂时无法查看编程工具',
+      '电脑离线，暂时无法查看编程软件',
     )
   })
 
@@ -82,7 +82,7 @@ describe('runtime info store', () => {
     let state = useRuntimeInfoStore.getState()
     expect(state.itemsByComputerId.alpha).toEqual([alphaRuntime])
     // 未知异常不上界面原文，统一为中文兜底
-    expect(state.errorByComputerId.beta).toBe('暂时无法获取编程工具信息')
+    expect(state.errorByComputerId.beta).toBe('暂时无法获取编程软件信息')
 
     runtimeInfo.mockResolvedValue({ items: [betaRuntime] })
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta', { force: true })
@@ -96,7 +96,7 @@ describe('runtime info store', () => {
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta', { force: true })
     state = useRuntimeInfoStore.getState()
     expect(state.itemsByComputerId.beta).toBeUndefined()
-    expect(state.errorByComputerId.beta).toBe('暂时无法获取编程工具信息')
+    expect(state.errorByComputerId.beta).toBe('暂时无法获取编程软件信息')
   })
 
   it('maps unknown errors to a plain-language fallback instead of the raw message', async () => {
@@ -105,7 +105,7 @@ describe('runtime info store', () => {
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
 
     const state = useRuntimeInfoStore.getState()
-    expect(state.errorByComputerId.alpha).toBe('暂时无法获取编程工具信息')
+    expect(state.errorByComputerId.alpha).toBe('暂时无法获取编程软件信息')
     expect(state.errorByComputerId.alpha).not.toMatch(/ENOENT/)
   })
 
@@ -115,7 +115,7 @@ describe('runtime info store', () => {
     window.__APP_DIAGNOSTICS__?.clear()
     runtimeInfo.mockRejectedValueOnce(new Error('ENOENT: spawn daemon ENOENT'))
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha')
-    expect(useRuntimeInfoStore.getState().errorByComputerId.alpha).toBe('暂时无法获取编程工具信息')
+    expect(useRuntimeInfoStore.getState().errorByComputerId.alpha).toBe('暂时无法获取编程软件信息')
     // UI 隐藏原始错误的同时，诊断日志保留完整 Error 实体（message + stack）
     const unknownReported = (window.__APP_DIAGNOSTICS__?.getErrors() ?? []).find((item) =>
       item.message.includes('ENOENT'),
@@ -128,9 +128,33 @@ describe('runtime info store', () => {
     runtimeInfo.mockRejectedValue(new SdkError('Computer is offline', 503, 'ComputerOffline'))
     await useRuntimeInfoStore.getState().fetchRuntimeInfos('beta')
     expect(useRuntimeInfoStore.getState().errorByComputerId.beta).toBe(
-      '电脑离线，暂时无法查看编程工具',
+      '电脑离线，暂时无法查看编程软件',
     )
     expect(window.__APP_DIAGNOSTICS__?.getErrors()).toHaveLength(0)
+  })
+
+  it('stores dependencies and marks Git installing without clearing other Computers', async () => {
+    runtimeInfo.mockImplementation(async ({ id }: { id: string }) => ({
+      items: [alphaRuntime],
+      ...(id === 'alpha'
+        ? { dependencies: [{ id: 'git-for-windows', status: 'missing', installable: true }] }
+        : {}),
+    }))
+
+    await Promise.all([
+      useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha'),
+      useRuntimeInfoStore.getState().fetchRuntimeInfos('beta'),
+    ])
+
+    expect(useRuntimeInfoStore.getState().dependenciesByComputerId.alpha).toEqual([
+      { id: 'git-for-windows', status: 'missing', installable: true },
+    ])
+    expect(useRuntimeInfoStore.getState().dependenciesByComputerId.beta).toEqual([])
+
+    useRuntimeInfoStore.getState().markDependencyInstalling('alpha', 'git-for-windows')
+    expect(useRuntimeInfoStore.getState().dependenciesByComputerId.alpha?.[0]).toMatchObject({
+      status: 'installing',
+    })
   })
 })
 
