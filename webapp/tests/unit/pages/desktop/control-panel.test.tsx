@@ -1,12 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ControlPanel } from '@/pages/desktop/control-panel'
-import type {
-  ControlPlaneStatus,
-  HostSettings,
-  LogExport,
-  UpdateStatus,
-} from '@/services/control-plane'
+import type { ControlPlaneStatus, HostSettings, UpdateStatus } from '@/services/control-plane'
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
