@@ -138,7 +138,7 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 ### 父子任务
 
 一个任务可以挂在另一个任务下面（`task create --parent-task-id`）。父任务的 executor 因此可以管理这个**直属子任务**：在父任务会话里代行负责人的流程动作，管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
-子任务自己的提案、验收和审查由它的 executor / reviewer 在子任务会话发起；父任务的方案和意见是参考，不是定稿。
+子任务自己的提案、验收和审查由它的 executor / reviewer 在子任务会话发起；父任务的方案是参考，不是定稿。
 
 ## 任务阶段和流程
 
@@ -157,7 +157,7 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 - `proposal`（提交提案）：executor 提交。
 - `acceptance`（提交验收）：executor 提交。
 - `accept`（审查通过，reviewer）：用 `--workflow-action accept` 回复你审的那条呈报，正文可写审查范围、保留意见和后续要求。
-- `reject`（退回实施）：用 `--workflow-action reject` 回复你审的那条呈报并写清原因。
+- `reject`（退回）：用 `--workflow-action reject` 回复你审的那条呈报并写清原因。
 - `confirm`（确认）：负责人执行；讨论阶段=批准实施，验收阶段=验收通过。
 - `rediscuss`（回到讨论）：负责人要求重新讨论。
 
