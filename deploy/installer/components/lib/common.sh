@@ -425,7 +425,7 @@ init_component_paths() {
   ATTACHMENT_VOLUME="beecodeai-$DEPLOYMENT-server-attachments"
   BACKUP_STATUS_DIR="$CONFIG_DIR/backup-status"
   IMAGE_REGISTRY=$(env_get "$MANIFEST" IMAGE_REGISTRY)
-  SERVER_BUILD_ID="${SERVER_BUILD_ID:-$(env_get "$MANIFEST" SERVER_BUILD_ID)}"
+  SERVER_BUILD_ID="${BEECODEAI_TARGET_SERVER_BUILD_ID:-${SERVER_BUILD_ID:-$(env_get "$MANIFEST" SERVER_BUILD_ID)}}"
   PORT=$(env_get "$MANIFEST" PORT); [[ -n "$PORT" ]] || PORT=9630
   BIND_IP=$(env_get "$MANIFEST" BIND_IP); [[ -n "$BIND_IP" ]] || BIND_IP=0.0.0.0
   PUBLIC_URL=$(env_get "$MANIFEST" PUBLIC_URL)
