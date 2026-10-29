@@ -16,6 +16,8 @@ export interface RepoSourceRepo {
   giteaRepoName?: string | null
   /** 内置 Git：最近一次 Gitea 同步失败；null/缺省 = 无失败。 */
   giteaSyncError?: string | null
+  /** 归档时间；null/缺省 = 使用中。 */
+  archivedAt?: number | null
 }
 
 export interface RepoSortable extends RepoSourceRepo {
@@ -31,8 +33,19 @@ export interface RepoListItem extends RepoSortable {
 
 const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
 
-/** 任务选库可用性：内置 Git 只有 gitUrl 非空（已建出 Gitea 仓库）才可选。 */
-export function isRepoSelectable(repo: Pick<RepoSourceRepo, 'repoType' | 'gitUrl'>): boolean {
+/** 已归档：不能再用来新建/更换任务，列表排在最后。 */
+export function isRepoArchived(repo: Pick<RepoSourceRepo, 'archivedAt'>): boolean {
+  return repo.archivedAt != null
+}
+
+/**
+ * 任务选库可用性：已归档不可选；内置 Git 还要 gitUrl 非空（已建出 Gitea 仓库）。
+ * 只有这一处判据，建任务、换库、首页「可用代码库」都复用它。
+ */
+export function isRepoSelectable(
+  repo: Pick<RepoSourceRepo, 'repoType' | 'gitUrl' | 'archivedAt'>,
+): boolean {
+  if (isRepoArchived(repo)) return false
   return !(repo.repoType === 'builtin_gitea' && repo.gitUrl === null)
 }
 
@@ -80,9 +93,12 @@ export function repoMatchesQuery(repo: RepoSourceRepo, query: string): boolean {
   return haystack.includes(keyword)
 }
 
-/** 置顶优先（pinnedAt 降序）→ 名称；未置顶按名称。 */
+/** 未归档在前 → 置顶优先（pinnedAt 降序）→ 名称；归档项统一排在最后。 */
 export function sortReposByPinned<T extends RepoSortable>(repos: T[]): T[] {
   return [...repos].sort((a, b) => {
+    const aArchived = isRepoArchived(a)
+    const bArchived = isRepoArchived(b)
+    if (aArchived !== bArchived) return aArchived ? 1 : -1
     const aPinned = a.pinnedAt ?? null
     const bPinned = b.pinnedAt ?? null
     if ((aPinned === null) !== (bPinned === null)) return aPinned === null ? 1 : -1

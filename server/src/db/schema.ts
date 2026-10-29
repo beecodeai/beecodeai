@@ -343,6 +343,8 @@ export const repos = pgTable(
     workdirCacheJson: text('workdirCacheJson'),
     // 全局置顶（团队共享，不再 per-user）；null = 未置顶
     pinnedAt: timestamp('pinnedAt'),
+    // 归档时间；null = 使用中。归档后不能新建任务，列表排在最后
+    archivedAt: timestamp('archivedAt'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { type RepoConfig, sortRepos } from '@/services/repo-store'
 
-function repo(id: number, name: string, pinnedAt: number | null = null): RepoConfig {
+function repo(
+  id: number,
+  name: string,
+  pinnedAt: number | null = null,
+  archivedAt: number | null = null,
+): RepoConfig {
   return {
     id,
     teamId: 1,
@@ -22,6 +27,7 @@ function repo(id: number, name: string, pinnedAt: number | null = null): RepoCon
     canManage: false,
     canGovern: false,
     pinnedAt,
+    archivedAt,
     createdAt: 0,
     updatedAt: 0,
     deletedAt: null,
@@ -33,5 +39,10 @@ describe('sortRepos', () => {
     const input = [repo(3, 'beta'), repo(2, 'Alpha'), repo(1, 'alpha', 10)]
     expect(sortRepos(input).map(({ id }) => id)).toEqual([1, 2, 3])
     expect(input.map(({ id }) => id)).toEqual([3, 2, 1])
+  })
+
+  it('keeps archived repos last even when they were pinned', () => {
+    const input = [repo(1, 'zeta', null, 10), repo(2, 'beta'), repo(3, 'Alpha', 5)]
+    expect(sortRepos(input).map(({ id }) => id)).toEqual([3, 2, 1])
   })
 })

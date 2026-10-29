@@ -6,6 +6,7 @@
  * 编辑保存后留在本页并重灌表单清除 dirty。
  */
 import {
+  Archive,
   ArrowLeftRight,
   Check,
   Copy,
@@ -14,6 +15,7 @@ import {
   Loader2,
   Lock,
   Pin,
+  RotateCcw,
   Save,
   Trash2,
 } from 'lucide-react'
@@ -51,6 +53,7 @@ import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
+import { formatDateTime } from '@/utils/time-format'
 import { RepoSetupField } from './repo-setup-fields'
 
 function validateLocalPathFormat(value: string): string | null {
@@ -62,8 +65,16 @@ export function RepoForm() {
   const isEdit = idParam !== undefined
   const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
-  const { repos, addRepo, updateRepo, removeRepo, fetchRepo, setPinned, provisionRepo } =
-    useRepoStore()
+  const {
+    repos,
+    addRepo,
+    updateRepo,
+    removeRepo,
+    fetchRepo,
+    setPinned,
+    setArchived,
+    provisionRepo,
+  } = useRepoStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const taskById = useTaskStore((state) => state.taskById)
@@ -97,6 +108,7 @@ export function RepoForm() {
   const [activeTab, setActiveTab] = useState<'basic' | 'workspace'>('basic')
   const [saving, setSaving] = useState(false)
   const [pinning, setPinning] = useState(false)
+  const [archiveBusy, setArchiveBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
@@ -195,7 +207,9 @@ export function RepoForm() {
 
   const canEdit = !isEdit || repo?.canManage === true
   const canGovern = repo?.canGovern === true
-  const readOnly = isEdit && repo !== undefined && !canEdit
+  const archived = repo?.archivedAt != null
+  // 归档即只读：恢复是唯一能改它的动作（删除仍保留在危险操作里）。
+  const readOnly = isEdit && repo !== undefined && (!canEdit || archived)
   const isLocalPath = repoType === 'local_path'
   const isGit = repoType === 'git'
   const isBuiltin = repoType === 'builtin_gitea'
@@ -505,6 +519,20 @@ export function RepoForm() {
       toast.error(errorText(e))
     } finally {
       setPinning(false)
+    }
+  }
+
+  async function handleSetArchived(next: boolean) {
+    if (!repo || archiveBusy) return
+    setArchiveBusy(true)
+    setError('')
+    try {
+      await setArchived(repo.id, next)
+      toast.success(next ? '代码库已归档' : '代码库已恢复')
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setArchiveBusy(false)
     }
   }
 
@@ -884,6 +912,54 @@ export function RepoForm() {
     )
   }
 
+  const archiveSection = canGovern ? (
+    <>
+      <SectionLabel>归档</SectionLabel>
+      <div className="px-4">
+        <Button
+          variant="outline"
+          size="lg"
+          className="w-full"
+          onClick={() => void handleSetArchived(true)}
+          disabled={archiveBusy}
+        >
+          {archiveBusy ? (
+            <Loader2 size={16} className="mr-1.5 animate-spin" />
+          ) : (
+            <Archive size={16} className="mr-1.5" />
+          )}
+          归档代码库
+        </Button>
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+          归档后不能再新建任务；历史任务和对话仍可查看，可随时恢复。
+        </p>
+      </div>
+    </>
+  ) : null
+
+  const restoreSection = canGovern ? (
+    <>
+      <SectionLabel>归档</SectionLabel>
+      <div className="px-4">
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          onClick={() => void handleSetArchived(false)}
+          disabled={archiveBusy}
+        >
+          {archiveBusy ? (
+            <Loader2 size={16} className="mr-1.5 animate-spin" />
+          ) : (
+            <RotateCcw size={16} className="mr-1.5" />
+          )}
+          恢复代码库
+        </Button>
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">恢复后可继续新建任务。</p>
+      </div>
+    </>
+  ) : null
+
   const deleteSection = canGovern ? (
     <>
       <SectionLabel>危险操作</SectionLabel>
@@ -909,20 +985,22 @@ export function RepoForm() {
         title={repo.name}
         backButton
         rightAction={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={repo.pinnedAt === null ? '置顶代码库' : '取消置顶'}
-            disabled={pinning}
-            onClick={() => void handleTogglePin()}
-          >
-            <Pin
-              size={18}
-              className={
-                repo.pinnedAt === null ? 'text-muted-foreground' : 'fill-current text-primary'
-              }
-            />
-          </Button>
+          archived ? undefined : (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={repo.pinnedAt === null ? '置顶代码库' : '取消置顶'}
+              disabled={pinning}
+              onClick={() => void handleTogglePin()}
+            >
+              <Pin
+                size={18}
+                className={
+                  repo.pinnedAt === null ? 'text-muted-foreground' : 'fill-current text-primary'
+                }
+              />
+            </Button>
+          )
         }
       />
 
@@ -934,7 +1012,18 @@ export function RepoForm() {
       >
         {readOnly ? (
           <>
-            {builtinStatusBanner(false)}
+            {archived ? (
+              <div className="mx-4 mt-4 flex items-start gap-2.5 rounded-xl bg-muted px-3.5 py-3">
+                <Archive size={18} className="mt-0.5 shrink-0 text-muted-foreground" />
+                <p className="text-[13px] leading-[19px] text-muted-foreground">
+                  <span className="font-medium text-foreground">此代码库已归档</span>
+                  <br />
+                  不能再新建任务；历史任务和对话仍可查看。
+                </p>
+              </div>
+            ) : (
+              builtinStatusBanner(false)
+            )}
             <FormCard className="mt-4">
               <InfoRow label="归属团队" value={repo.teamName ?? '—'} />
               <CardDivider />
@@ -982,15 +1071,34 @@ export function RepoForm() {
               ) : (
                 <>
                   <CardDivider />
-                  <InfoRow label="Git 仓库地址" value={repo.gitUrl ?? '—'} />
+                  {/* 只读展示不能把标签挤成两行：地址单行横向滚动，长地址仍可读全 */}
+                  <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
+                    <span className="shrink-0 text-[15px] text-muted-foreground">Git 仓库地址</span>
+                    <div className="min-w-0 flex-1 text-scroll text-[14px] text-foreground">
+                      {repo.gitUrl ?? '—'}
+                    </div>
+                  </div>
                   <CardDivider />
                   <InfoRow label="分支" value={repo.branch || 'main'} />
                 </>
               )}
+              {archived && (
+                <>
+                  <CardDivider />
+                  <InfoRow
+                    label="归档时间"
+                    value={repo.archivedAt === null ? '—' : formatDateTime(repo.archivedAt)}
+                  />
+                </>
+              )}
             </FormCard>
-            <p className="px-4 pt-3 text-xs text-muted-foreground">
-              你不是该团队成员，只能查看这个代码库。
-            </p>
+            {archived ? null : (
+              <p className="px-4 pt-3 text-xs text-muted-foreground">
+                你不是该团队成员，只能查看这个代码库。
+              </p>
+            )}
+            {archived ? restoreSection : null}
+            {archived ? deleteSection : null}
           </>
         ) : isGitLike && activeTab === 'workspace' ? (
           <FormCard className="mt-4">
@@ -1066,6 +1174,7 @@ export function RepoForm() {
                   ? '重试不会重复创建仓库；上次已建好的部分会被复用。'
                   : '重试不会重复创建仓库；如需放弃，请联系团队负责人删除。'}
             </p>
+            {archiveSection}
             {deleteSection}
             <p className="px-4 pb-6 pt-2 text-center text-[11px] text-muted-foreground">
               ID {repo.id}
@@ -1201,6 +1310,8 @@ export function RepoForm() {
                 onClick={submitBasic}
               />
             </FormCard>
+
+            {archiveSection}
 
             {deleteSection}
 

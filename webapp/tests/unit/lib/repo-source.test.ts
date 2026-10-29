@@ -17,6 +17,7 @@ const repo = (
     giteaRepoName: string | null
     giteaSyncError: string | null
     pinnedAt: number | null
+    archivedAt: number | null
   }> = {},
 ) => ({
   id,
@@ -27,6 +28,7 @@ const repo = (
   giteaRepoName: overrides.giteaRepoName ?? null,
   giteaSyncError: overrides.giteaSyncError ?? null,
   pinnedAt: overrides.pinnedAt ?? null,
+  archivedAt: overrides.archivedAt ?? null,
 })
 
 describe('normalizeGitUrl', () => {
@@ -118,5 +120,24 @@ describe('sortReposByPinned', () => {
     ]
     expect(sortReposByPinned(input).map(({ id }) => id)).toEqual([3, 2, 1])
     expect(input.map(({ id }) => id)).toEqual([1, 2, 3])
+  })
+
+  it('归档项统一排在最后，归档区内部按名称（即使它带着置顶）', () => {
+    const input = [
+      repo(1, 'delta', { archivedAt: 1000, pinnedAt: 999 }),
+      repo(2, 'beta'),
+      repo(3, 'alpha', { pinnedAt: 100 }),
+      repo(4, 'gamma', { archivedAt: 2000 }),
+    ]
+    expect(sortReposByPinned(input).map(({ id }) => id)).toEqual([3, 2, 1, 4])
+  })
+})
+
+describe('isRepoSelectable', () => {
+  it('归档库不可选；内置 Git 未建出仓库也不可选', () => {
+    expect(isRepoSelectable(repo(1, 'a'))).toBe(true)
+    expect(isRepoSelectable(repo(2, 'b', { archivedAt: 123 }))).toBe(false)
+    expect(isRepoSelectable(repo(3, 'c', { repoType: 'builtin_gitea', gitUrl: null }))).toBe(false)
+    expect(isRepoSelectable(repo(4, 'd', { archivedAt: 5, gitUrl: null }))).toBe(false)
   })
 })

@@ -42,6 +42,7 @@ import {
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useMyComputers } from '@/hooks/use-my-computers'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts'
+import { isRepoSelectable } from '@/lib/repo-source.js'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
@@ -77,7 +78,8 @@ export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
 
   if (!ready) return null
 
-  const hasRepos = repos.length > 0
+  // 已归档的库不算「可用代码库」：它们不能再用来建任务。
+  const hasRepos = repos.some((repo) => isRepoSelectable(repo))
   // 与「创建任务」按钮同一门槛：系统里有可用智能体即可（自己的或代码库共享的都算）。
   // 不要求「自己电脑上的智能体」——没有自己电脑的普通用户也能创建任务，不该被常驻提示。
   const hasAgents = agents.length > 0
@@ -250,7 +252,7 @@ export function TaskList() {
 
   // The entity/index subscriptions above make this recompute only when the visible Task set changes.
   const grouped = getGroupedTasks(activeTeamId, undefined, teams, currentUserId)
-  const canCreateTask = repos.length > 0 && agents.length > 0
+  const canCreateTask = repos.some((repo) => isRepoSelectable(repo)) && agents.length > 0
   const hasTasks =
     grouped.pinned.length > 0 ||
     grouped.inProgress.length > 0 ||

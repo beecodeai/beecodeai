@@ -118,6 +118,9 @@ async function resolveCreatePlacement(
     .limit(1)
     .for('update')
   if (!repo || repo.deletedAt !== null) objectNotFound('repo', input.repoId)
+  // 归档库不接新任务：界面已不列候选，这里兜住 CLI / Agent 直接调用。
+  if (repo.archivedAt !== null)
+    throw new RpcError('RepoArchived', '代码库已归档，不能新建任务；需要时先在代码库页恢复')
   if (repo.repoType === 'builtin_gitea' && repo.gitUrl === null)
     throw new RpcError(
       'InvalidParams',

@@ -361,7 +361,13 @@ const repoList: RpcHandler = async (ctx, raw) => {
         p.teamId === undefined ? sql`true` : eq(repos.teamId, p.teamId),
       ),
     )
-    .orderBy(sql`${repos.pinnedAt} DESC NULLS LAST`, asc(sql`lower(${repos.name})`), asc(repos.id))
+    // 未归档在前（false < true），归档项统一排到本团队最后
+    .orderBy(
+      sql`${repos.archivedAt} IS NOT NULL`,
+      sql`${repos.pinnedAt} DESC NULLS LAST`,
+      asc(sql`lower(${repos.name})`),
+      asc(repos.id),
+    )
   const managing = actor.isSuperAdmin ? null : await manageableRepoIds(orm, actor)
   return {
     items: rows.map((row) => {
@@ -412,6 +418,56 @@ const repoSetPinned: RpcHandler = async (ctx, raw) => {
     .where(eq(repos.id, p.id))
     .returning({ pinnedAt: repos.pinnedAt })
   return { id: p.id, pinnedAt: row?.pinnedAt == null ? null : Number(row.pinnedAt) }
+}
+
+const repoSetArchived: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, archived: z.boolean() }), raw)
+  const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  await visibleRepoRow(orm, p.id)
+  // 归档改变的是整个团队「还能不能在这个库上开新任务」：与删除、换团队同一档治理动作。
+  if (!(await canGovernRepo(orm, actor, p.id)))
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  await assertHumanOrPrivileged(ctx)
+  const auditActor = await requireAuditActor(ctx)
+  const at = now()
+  const result = await orm.transaction(async (tx) => {
+    const [locked] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
+    if (!locked || locked.deletedAt !== null) objectNotFound('repo', p.id)
+    const archivedBefore = locked.archivedAt !== null
+    if (archivedBefore === p.archived)
+      return {
+        archivedAt: locked.archivedAt === null ? null : Number(locked.archivedAt),
+        pinnedAt: locked.pinnedAt === null ? null : Number(locked.pinnedAt),
+      }
+    const [row] = await tx
+      .update(repos)
+      .set({
+        archivedAt: p.archived ? at : null,
+        // 归档项不再占置顶位；恢复后不自动置顶。
+        ...(p.archived ? { pinnedAt: null } : {}),
+        updatedAt: at,
+      })
+      .where(eq(repos.id, p.id))
+      .returning({ archivedAt: repos.archivedAt, pinnedAt: repos.pinnedAt })
+    if (!row) objectNotFound('repo', p.id)
+    await recordAudit(tx, {
+      action: 'repo/setArchived',
+      targetType: 'repo',
+      targetId: p.id,
+      targetName: locked.name,
+      actor: auditActor,
+      before: { archived: archivedBefore },
+      after: { archived: p.archived },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
+    return {
+      archivedAt: row.archivedAt === null ? null : Number(row.archivedAt),
+      pinnedAt: row.pinnedAt === null ? null : Number(row.pinnedAt),
+    }
+  })
+  return { id: p.id, ...result }
 }
 
 const repoUpdate: RpcHandler = async (ctx, raw) => {
@@ -797,6 +853,7 @@ export function registerRepoRoutes(register: Register) {
     'repo/update': repoUpdate,
     'repo/delete': repoDelete,
     'repo/provision': repoProvision,
+    'repo/setArchived': repoSetArchived,
     'repo/setPinned': repoSetPinned,
   }))
     register(method, handler)

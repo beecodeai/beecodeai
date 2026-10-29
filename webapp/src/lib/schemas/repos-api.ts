@@ -32,6 +32,8 @@ interface RepoBase {
   canGovern: boolean
   /** 全局置顶；null = 未置顶 */
   pinnedAt: number | null
+  /** 归档时间；null = 使用中。归档后不能新建任务，列表排在最后 */
+  archivedAt: number | null
   createdAt: number
   updatedAt: number
   deletedAt: number | null
@@ -65,6 +67,17 @@ export interface CreateRepoResult extends RepoResponse {
 export interface UpdateRepoResult extends RepoUpdateResponse {
   /** 本次同步触发时还没登录 Gitea 的成员（本地 users.id）。 */
   giteaPendingUserIds?: number[]
+}
+
+export interface SetRepoArchivedParams {
+  id: number
+  archived: boolean
+}
+
+export interface SetRepoArchivedResult {
+  id: number
+  archivedAt: number | null
+  pinnedAt: number | null
 }
 
 export interface ProvisionRepoParams {

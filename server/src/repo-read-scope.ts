@@ -141,6 +141,7 @@ export const REPO_READ_SCOPE = {
   'repo/get': { kind: 'repo', param: 'id' },
   'repo/list': { kind: 'query-filtered' },
   'repo/provision': { kind: 'repo', param: 'id' },
+  'repo/setArchived': { kind: 'repo', param: 'id' },
   'repo/setPinned': { kind: 'repo', param: 'id' },
   'repo/update': { kind: 'none' },
   'search/rebuild': { kind: 'none' },

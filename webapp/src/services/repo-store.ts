@@ -4,6 +4,7 @@
  * 代码库归属团队；列表顺序由服务端契约决定：置顶优先 → 名称 → id。
  */
 import { create } from 'zustand'
+import { sortReposByPinned } from '@/lib/repo-source.js'
 import type {
   ProvisionRepoResult,
   RepoListResponse,
@@ -37,6 +38,8 @@ export interface RepoConfig {
   canManage: boolean
   canGovern: boolean
   pinnedAt: number | null
+  /** 归档时间；null = 使用中。 */
+  archivedAt: number | null
   createdAt: number
   updatedAt: number
   deletedAt: number | null
@@ -89,23 +92,19 @@ interface RepoActions {
   fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
   /** 全局置顶（团队共享，立即更新内存；返回最新 pinnedAt）。 */
   setPinned: (id: number, pinned: boolean) => Promise<number | null>
+  /** 归档 / 恢复（团队治理动作；归档同时清空置顶）。 */
+  setArchived: (id: number, archived: boolean) => Promise<number | null>
   removeRepo: (id: number) => Promise<void>
   getRepo: (id: number) => RepoConfig | undefined
   clearError: () => void
 }
 
-const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
-
-/** 服务端契约同款：置顶时间倒序（null 最后）→ 名称大小写不敏感 → id。 */
+/**
+ * 服务端契约同款排序：未归档在前 → 置顶时间倒序 → 名称大小写不敏感 → id。
+ * 委托 lib/repo-source 的单一实现，避免列表页与 store 两套排序漂移。
+ */
 export function sortRepos(repos: RepoConfig[]): RepoConfig[] {
-  return [...repos].sort((a, b) => {
-    const pinnedA = a.pinnedAt
-    const pinnedB = b.pinnedAt
-    if (pinnedA !== null && pinnedB === null) return -1
-    if (pinnedA === null && pinnedB !== null) return 1
-    if (pinnedA !== null && pinnedB !== null && pinnedA !== pinnedB) return pinnedB - pinnedA
-    return repoNameCollator.compare(a.name, b.name) || a.id - b.id
-  })
+  return sortReposByPinned(repos)
 }
 
 function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
@@ -136,6 +135,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
     canManage: r.canManage === true,
     canGovern: r.canGovern === true,
     pinnedAt: typeof r.pinnedAt === 'number' ? r.pinnedAt : null,
+    archivedAt: typeof r.archivedAt === 'number' ? r.archivedAt : null,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     deletedAt: r.deletedAt ?? null,
@@ -244,6 +244,22 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       ),
     }))
     return result.pinnedAt
+  },
+
+  setArchived: async (id, archived) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接服务器')
+    const result = await client.repo.setArchived({ id, archived })
+    set((s) => ({
+      repos: sortRepos(
+        s.repos.map((repo) =>
+          repo.id === id
+            ? { ...repo, archivedAt: result.archivedAt, pinnedAt: result.pinnedAt }
+            : repo,
+        ),
+      ),
+    }))
+    return result.archivedAt
   },
 
   removeRepo: async (id) => {

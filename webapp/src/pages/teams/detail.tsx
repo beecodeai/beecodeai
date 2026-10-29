@@ -312,8 +312,15 @@ export function TeamDetail() {
                       <RepoTypeIcon type={repo.repoType} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[17px] leading-6 text-foreground">
-                        {repo.name}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 truncate text-[17px] leading-6 text-foreground">
+                          {repo.name}
+                        </span>
+                        {repo.archivedAt !== null && (
+                          <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground">
+                            已归档
+                          </span>
+                        )}
                       </span>
                       <span className="block truncate text-[13px] leading-[19px] text-muted-foreground">
                         {repoSourceLabel(repo)}

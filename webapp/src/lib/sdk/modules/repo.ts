@@ -14,6 +14,8 @@ import type {
   RepoListResponse,
   RepoResponse,
   RepoUpdateResponse,
+  SetRepoArchivedParams,
+  SetRepoArchivedResult,
   UpdateRepoParams,
 } from '../../schemas/index.js'
 import type { HttpClient } from '../http-transport.js'
@@ -56,5 +58,9 @@ export class RepoModule {
     pinnedAt: number | null
   }> {
     return this.#http.post('repo/setPinned', { ...params })
+  }
+
+  setArchived(params: SetRepoArchivedParams): Promise<SetRepoArchivedResult> {
+    return this.#http.post('repo/setArchived', { ...params })
   }
 }
