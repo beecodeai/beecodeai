@@ -19,7 +19,7 @@ export function resetAttachmentRecallCache(): void {
   attachmentMemoryIds.clear()
 }
 
-async function memoryIdsOfAttachment(
+export async function memoryIdsOfAttachment(
   db: MemoryDb,
   attachmentId: number,
   attachmentDir: string,
@@ -44,6 +44,7 @@ async function memoryIdsOfAttachment(
 
 /**
  * 记录召回：正文里出现 mention://memory/<id> 即算「被引用」。
+ * 召回只是观察数据，不参与容量淘汰；价值分只看「被负责人 confirm 的提案引用」。
  * - 只排除来源任务（citingTaskId === memory.sourceTaskId），其余任何上下文都算；
  * - 引用 reinforce 时记到它的父 quote 上（引用的是这条记忆的强化）；
  * - 只写仍存在的 quote；firstRecalled* 只写一次，lastRecalled* 每次覆盖。
