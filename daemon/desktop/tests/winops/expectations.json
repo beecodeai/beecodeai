@@ -58,7 +58,7 @@
       },
       {
         "id": "t4-quit",
-        "desc": "彻底退出",
+        "desc": "停止服务并退出",
         "expected": "app 进程 0 + .quit marker + HKCU Run 删除"
       },
       {

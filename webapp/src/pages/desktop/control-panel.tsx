@@ -22,6 +22,11 @@ import {
   type UpdateStatus,
 } from '@/services/control-plane'
 import { buildLogExportText, logExportFilename } from './log-export'
+import {
+  clearRemovedInSession,
+  markRemovedInSession,
+  readRemovedInSession,
+} from './removed-session'
 
 interface DaemonOutput {
   health?: boolean
@@ -53,6 +58,34 @@ function daemonState(output: DaemonOutput): DaemonState {
   if (output.health === true) return 'running'
   if (output.taskState === 'Running') return 'starting'
   return 'stopped'
+}
+
+function connectionText(
+  runtime: DaemonState,
+  registerState: string | null | undefined,
+  removed: boolean,
+): string {
+  if (runtime === 'starting') return '正在启动…'
+  if (runtime === 'stopped') return removed ? '已被移除（服务已停止）' : '未连接（服务已停止）'
+  if (removed) return registerState === 'deleting' ? '正在断开…' : '已被移除'
+  switch (registerState) {
+    case 'registered':
+      return '已连接'
+    case 'registering':
+      return '正在连接…'
+    case 'retrying':
+      return '未连接，正在自动重试'
+    case 'blocked':
+      return '连接被拒绝，请重新配置'
+    case 'superseded':
+      return '这台电脑已在另一处运行'
+    case 'deleting':
+      return '正在断开…'
+    case 'deleted':
+      return '已被移除'
+    default:
+      return '未连接'
+  }
 }
 
 function permissionText(elevated: boolean | null, adminMode: boolean): string {
@@ -145,6 +178,8 @@ export function ControlPanel() {
   const [dialog, setDialog] = useState<ActionDialog | null>(null)
   const [quitOpen, setQuitOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
+  const [removed, setRemoved] = useState(() => readRemovedInSession())
+  const [configOpen, setConfigOpen] = useState(() => readRemovedInSession())
 
   const dialogRef = useRef<ActionDialog | null>(null)
   dialogRef.current = dialog
@@ -196,6 +231,20 @@ export function ControlPanel() {
     }, 4000)
     return () => window.clearInterval(timer)
   }, [refreshAll])
+
+  useEffect(() => {
+    const registerState = status?.register_state
+    if (registerState === 'deleting' || registerState === 'deleted') {
+      markRemovedInSession()
+      setRemoved(true)
+      setConfigOpen(true)
+      setNotice('config', null)
+    } else if (registerState === 'registered') {
+      clearRemovedInSession()
+      setRemoved(false)
+      if (removed) setConfigOpen(false)
+    }
+  }, [status?.register_state, removed, setNotice])
 
   /** 长动作：进度弹窗（不可关闭）→ 成功自动关闭 / 失败换成错误弹窗。 */
   const runLongAction = useCallback(
@@ -266,6 +315,9 @@ export function ControlPanel() {
     })
     if (ok) {
       setConfig('')
+      clearRemovedInSession()
+      setRemoved(false)
+      setConfigOpen(false)
       setNotice('config', { kind: 'ok', text: '配置已保存，守护进程已重启。' })
       await refreshAll()
     }
@@ -395,8 +447,33 @@ export function ControlPanel() {
         ? 'ready'
         : 'unconfigured'
   const runtime = daemonState(output)
+  const registerState = status?.register_state
+  const removedState = removed || registerState === 'deleting' || registerState === 'deleted'
+  const connection = connectionText(runtime, registerState, removedState)
   const adminMode = hostSettings?.runAsAdmin === true
   const actionsDisabled = busy !== null || dialog !== null
+
+  const renderConfigCard = (title: string, description: string) => (
+    <Card title={title}>
+      <p className="mb-3 text-xs leading-relaxed text-muted-foreground">{description}</p>
+      <Input
+        value={config}
+        onChange={(event) => setConfig(event.target.value)}
+        placeholder="粘贴配置码（beecodeai_ 开头）"
+        autoComplete="off"
+        spellCheck={false}
+        disabled={actionsDisabled}
+      />
+      <Button
+        variant="primary"
+        className="mt-3 w-full"
+        disabled={actionsDisabled || config.trim().length === 0}
+        onClick={() => void saveConfig()}
+      >
+        保存并重启
+      </Button>
+    </Card>
+  )
 
   return (
     <div className="h-full overflow-y-auto">
@@ -432,14 +509,19 @@ export function ControlPanel() {
           </Card>
         ) : null}
 
+        {pageState === 'unconfigured'
+          ? renderConfigCard(
+              '配置码',
+              '还没有连接到服务器。粘贴从网页复制的配置码，保存后守护进程会连接服务器。',
+            )
+          : null}
+
         {pageState === 'ready' ? (
           <Card title="运行状态">
             <Row label="守护进程">
               {runtime === 'running' ? '运行中' : runtime === 'starting' ? '正在启动' : '已停止'}
             </Row>
-            <Row label="服务器连接">
-              {status?.register_state === 'registered' ? '已连接' : '未连接，正在自动重试'}
-            </Row>
+            <Row label="服务器连接">{connection}</Row>
             <Row label="服务器地址">{status?.server_url ?? '—'}</Row>
             <Row label="电脑编号">{status?.computer_id ? String(status.computer_id) : '—'}</Row>
             <Row label="守护进程版本">{status?.daemon_build_id ?? '—'}</Row>
@@ -447,25 +529,56 @@ export function ControlPanel() {
             {hostSettings?.supported ? (
               <Row label="运行权限">{permissionText(status?.elevated ?? null, adminMode)}</Row>
             ) : null}
-            <div className="my-3 border-t border-border" />
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                disabled={actionsDisabled}
-                onClick={() => void runLifecycle(runtime === 'stopped' ? 'start' : 'stop')}
-              >
-                {runtime === 'stopped' ? '启动' : '停止'}
-              </Button>
-              <Button
-                variant="secondary"
-                className="flex-1"
-                disabled={actionsDisabled || runtime !== 'running'}
-                onClick={() => void runLifecycle('restart')}
-              >
-                重启
-              </Button>
-            </div>
+            {!removedState || (registerState !== 'deleting' && runtime === 'running') ? (
+              <>
+                <div className="my-3 border-t border-border" />
+                <div className="flex gap-2">
+                  {removedState ? (
+                    <Button
+                      variant="secondary"
+                      className="flex-1"
+                      disabled={actionsDisabled}
+                      onClick={() => void runLifecycle('stop')}
+                    >
+                      停止
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="secondary"
+                        className="flex-1"
+                        disabled={actionsDisabled}
+                        onClick={() => void runLifecycle(runtime === 'stopped' ? 'start' : 'stop')}
+                      >
+                        {runtime === 'stopped' ? '启动' : '停止'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        className="flex-1"
+                        disabled={actionsDisabled || runtime !== 'running'}
+                        onClick={() => void runLifecycle('restart')}
+                      >
+                        重启
+                      </Button>
+                      {!configOpen ? (
+                        <Button
+                          variant="secondary"
+                          className="shrink-0"
+                          disabled={actionsDisabled}
+                          onClick={() => {
+                            setNotice('config', null)
+                            setConfigOpen(true)
+                          }}
+                        >
+                          重新配置
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              </>
+            ) : null}
+            {notices.config ? <NoticeLine notice={notices.config} /> : null}
             {status?.startup_error ? (
               <div className="mt-3">
                 <ErrorBox summary="守护进程没有启动成功。" detail={status.startup_error} />
@@ -473,6 +586,15 @@ export function ControlPanel() {
             ) : null}
           </Card>
         ) : null}
+
+        {pageState === 'ready' && (removedState || configOpen)
+          ? renderConfigCard(
+              '重新配置',
+              removedState
+                ? '请到网页「电脑」里添加电脑，把新的配置码粘贴到这里。'
+                : '粘贴从网页复制的配置码，保存后守护进程会重新连接服务器。要撤销这台电脑的接入，请在网页「电脑」里删除这台电脑。',
+            )
+          : null}
 
         {pageState === 'ready' && (hostSettings?.supported || hostSettingsError) ? (
           <Card title="系统设置">
@@ -607,33 +729,6 @@ export function ControlPanel() {
           </Card>
         ) : null}
 
-        {pageState === 'ready' || pageState === 'unconfigured' ? (
-          <Card title="配置码">
-            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-              {configured
-                ? '粘贴从网页复制的配置码，保存后守护进程会重新连接服务器。'
-                : '还没有连接到服务器。粘贴从网页复制的配置码，保存后守护进程会连接服务器。'}
-            </p>
-            <Input
-              value={config}
-              onChange={(event) => setConfig(event.target.value)}
-              placeholder="粘贴配置码（beecodeai_ 开头）"
-              autoComplete="off"
-              spellCheck={false}
-              disabled={actionsDisabled}
-            />
-            <Button
-              variant="primary"
-              className="mt-3 w-full"
-              disabled={actionsDisabled || config.trim().length === 0}
-              onClick={() => void saveConfig()}
-            >
-              保存并重启
-            </Button>
-            {notices.config ? <NoticeLine notice={notices.config} /> : null}
-          </Card>
-        ) : null}
-
         {pageState !== 'loading' ? (
           <Card title="日志">
             <p className="text-sm text-muted-foreground">
@@ -654,7 +749,7 @@ export function ControlPanel() {
         {pageState !== 'loading' ? (
           <Card title="退出">
             <p className="text-sm text-muted-foreground">
-              彻底退出会停止守护进程和正在运行的任务，并取消开机自启。
+              停止守护进程和正在运行的任务，并退出应用。下次登录不会自动启动服务，手动打开应用可恢复。
             </p>
             <Button
               variant="secondary"
@@ -662,7 +757,7 @@ export function ControlPanel() {
               disabled={actionsDisabled}
               onClick={() => setQuitOpen(true)}
             >
-              彻底退出
+              停止服务并退出
             </Button>
           </Card>
         ) : null}
@@ -671,9 +766,9 @@ export function ControlPanel() {
       <Dialog open={quitOpen} onOpenChange={setQuitOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>彻底退出</DialogTitle>
+            <DialogTitle>停止服务并退出</DialogTitle>
             <DialogDescription className="mt-2">
-              将停止守护进程和正在运行的任务，并取消开机自启。确定退出吗？
+              将停止守护进程和正在运行的任务，并退出应用。下次登录不会自动启动服务，手动打开应用可恢复。确定退出吗？
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end sm:space-x-0">

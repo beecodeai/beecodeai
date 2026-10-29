@@ -83,6 +83,11 @@ const stopped: ControlPlaneStatus = {
   elevated: null,
 }
 
+const deleted: ControlPlaneStatus = { ...running, register_state: 'deleted' }
+const deleting: ControlPlaneStatus = { ...running, register_state: 'deleting' }
+const blocked: ControlPlaneStatus = { ...running, register_state: 'blocked' }
+const superseded: ControlPlaneStatus = { ...running, register_state: 'superseded' }
+
 const supportedSettings: HostSettings = {
   supported: true,
   keepAwake: true,
@@ -101,6 +106,7 @@ const feedReady: UpdateStatus = {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear()
   vi.clearAllMocks()
   mocks.status.mockResolvedValue(running)
   mocks.hostSettings.mockResolvedValue(supportedSettings)
@@ -207,15 +213,131 @@ describe('ControlPanel 启停状态机', () => {
     expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
   })
 
-  it('彻底退出失败：弹窗显示退出失败，不静默', async () => {
+  it('停止服务并退出失败：弹窗显示退出失败，不静默', async () => {
     mocks.quitDaemon.mockRejectedValue(new Error('daemon stop failed'))
     render(<ControlPanel />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '彻底退出' }))
+    fireEvent.click(await screen.findByRole('button', { name: '停止服务并退出' }))
     fireEvent.click(await screen.findByRole('button', { name: '确定退出' }))
 
     expect(await screen.findByText('退出失败')).toBeInTheDocument()
     expect(screen.getByText('daemon stop failed')).toBeInTheDocument()
+  })
+})
+
+describe('ControlPanel 重新配置入口', () => {
+  it('已配置默认收起、点按钮展开、保存成功后收起并清掉 removed 记忆', async () => {
+    const { unmount } = render(<ControlPanel />)
+
+    expect(await screen.findByText('已连接')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '重新配置' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新配置' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新配置' }))
+    expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新配置' })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('粘贴配置码（beecodeai_ 开头）'), {
+      target: { value: 'beecodeai_new' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存并重启' }))
+
+    await waitFor(() => expect(mocks.saveConfig).toHaveBeenCalledWith('beecodeai_new'))
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: '重新配置' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: '重新配置' })).toBeInTheDocument()
+
+    unmount()
+    mocks.status.mockResolvedValue({ ...stopped, register_state: null })
+    render(<ControlPanel />)
+    expect(await screen.findByText('未连接（服务已停止）')).toBeInTheDocument()
+    expect(screen.queryByText('已被移除（服务已停止）')).not.toBeInTheDocument()
+  })
+
+  it('普通已停止：连接文案准确，启动可用，重新配置按钮可见', async () => {
+    mocks.status.mockResolvedValue(stopped)
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('未连接（服务已停止）')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '启动' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '重新配置' })).toBeInTheDocument()
+  })
+
+  it('老 daemon 不返回 register_state：按未连接处理，不假装重试', async () => {
+    mocks.status.mockResolvedValue({ ...running, register_state: null })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('未连接')).toBeInTheDocument()
+    expect(screen.queryByText('未连接，正在自动重试')).not.toBeInTheDocument()
+  })
+})
+
+describe('ControlPanel 已移除态', () => {
+  it('删除后自动展开配置卡、无重新配置按钮，只留停止', async () => {
+    mocks.status.mockResolvedValue(deleted)
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('已被移除')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新配置' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '停止' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '启动' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重启' })).not.toBeInTheDocument()
+    expect(
+      screen.getByText('请到网页「电脑」里添加电脑，把新的配置码粘贴到这里。'),
+    ).toBeInTheDocument()
+  })
+
+  it('已移除后停止：显示已被移除（服务已停止），没有启停按钮，配置卡仍展开', async () => {
+    mocks.status.mockResolvedValue({
+      ...deleted,
+      output: JSON.stringify({ health: false, taskState: 'Ready' }),
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('已被移除（服务已停止）')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '启动' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重启' })).not.toBeInTheDocument()
+  })
+
+  it('会话内记住 removed：切走再回（重新挂载）仍自动展开', async () => {
+    mocks.status.mockResolvedValue(deleted)
+    const first = render(<ControlPanel />)
+    expect(await screen.findByText('已被移除')).toBeInTheDocument()
+    first.unmount()
+
+    mocks.status.mockResolvedValue({ ...stopped, register_state: null })
+    render(<ControlPanel />)
+    expect(await screen.findByText('已被移除（服务已停止）')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
+  })
+
+  it('deleting 显示正在断开，配置卡自动展开，不给启停按钮', async () => {
+    mocks.status.mockResolvedValue(deleting)
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('正在断开…')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '启动' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重启' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ControlPanel 其他连接终态', () => {
+  it('blocked：显示连接被拒绝，引导重新配置', async () => {
+    mocks.status.mockResolvedValue(blocked)
+    render(<ControlPanel />)
+    expect(await screen.findByText('连接被拒绝，请重新配置')).toBeInTheDocument()
+  })
+
+  it('superseded：显示已在另一处运行', async () => {
+    mocks.status.mockResolvedValue(superseded)
+    render(<ControlPanel />)
+    expect(await screen.findByText('这台电脑已在另一处运行')).toBeInTheDocument()
   })
 })
 
