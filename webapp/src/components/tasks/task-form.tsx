@@ -92,6 +92,8 @@ interface TaskFormProps {
 
 export interface TaskFormHandle {
   requestLeave: () => void
+  /** 保存成功后离开：先撤掉守卫哨兵，再执行 go（通常是 replace 到任务页） */
+  leaveAfterSave: (go: () => void) => void
 }
 
 export function TaskForm({
@@ -236,11 +238,9 @@ export function TaskForm({
   }, [draftStore, hasContent])
 
   // 返回提示：页面返回、Android 硬件返回/手势、浏览器后退、切 Tab 都走同一个守卫
-  const { confirmOpen, confirmLeave, cancelLeave, requestLeave } = useUnsavedChanges(
-    hasContent,
-    () => onLeave?.(),
-  )
-  useImperativeHandle(ref, () => ({ requestLeave }), [requestLeave])
+  const { confirmOpen, confirmLeave, cancelLeave, requestLeave, leaveAfterSave } =
+    useUnsavedChanges(hasContent, () => onLeave?.())
+  useImperativeHandle(ref, () => ({ requestLeave, leaveAfterSave }), [requestLeave, leaveAfterSave])
 
   const discardAndLeave = () => {
     if (draftStore) clearCreateTaskDraft(draftStore)
