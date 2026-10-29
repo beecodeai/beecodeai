@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
-import { countTaskActivity, isTaskRunning } from '@/lib/task-state.js'
+import { countTaskActivity, isTaskRunning, taskLifecycle } from '@/lib/task-state.js'
 
 type TaskStateFields = Pick<TaskConfig, 'status' | 'agentIds' | 'pausedAgentIds'>
 
@@ -13,6 +13,13 @@ describe('task-state', () => {
     expect(isTaskRunning(task({ agentIds: [1] }))).toBe(true)
     expect(isTaskRunning(task({ pausedAgentIds: [1] }))).toBe(true)
     expect(isTaskRunning(task())).toBe(false)
+  })
+
+  it('maps task lifecycle, with closed taking precedence over assigned Agents', () => {
+    expect(taskLifecycle(task())).toBe('pending')
+    expect(taskLifecycle(task({ agentIds: [1] }))).toBe('running')
+    expect(taskLifecycle(task({ pausedAgentIds: [1] }))).toBe('running')
+    expect(taskLifecycle(task({ status: 'closed', agentIds: [1] }))).toBe('closed')
   })
 
   it('counts comments and total events', () => {

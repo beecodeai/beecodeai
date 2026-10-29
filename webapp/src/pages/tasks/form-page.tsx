@@ -7,6 +7,7 @@
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
@@ -14,7 +15,13 @@ import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
 import { TaskForm, type TaskFormHandle } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
 import { errorText } from '@/lib/sdk'
-import { countTaskActivity, isTaskRunning, taskRepoLockReason } from '@/lib/task-state.js'
+import {
+  countTaskActivity,
+  isTaskRunning,
+  type TaskLifecycle,
+  taskLifecycle,
+  taskRepoLockReason,
+} from '@/lib/task-state.js'
 import { getAccountScope } from '@/services/account-scope.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
@@ -54,6 +61,8 @@ export function TaskFormPage() {
     [draftScope],
   )
   const formRef = useRef<TaskFormHandle>(null)
+  const previousLifecycleRef = useRef<{ taskId: number; lifecycle: TaskLifecycle } | null>(null)
+  const localPermanentCloseRef = useRef(false)
 
   const { repos, fetchRepos, loading: reposLoading, loaded: reposLoaded } = useRepoStore()
   const { teams, fetchTeams, loaded: teamsLoaded, activeTeamId } = useTeamStore()
@@ -109,6 +118,28 @@ export function TaskFormPage() {
       cancelled = true
     }
   }, [isEdit, taskId, detailReady, loadTask])
+
+  // 待办表单一旦切走就无法保存；只在这一个方向提示，避免阶段变化和本地「移至待办」也弹提示。
+  // detailLoaded 之前页面还没展示表单，不提示，避免打开页面时刚好被关闭也弹一句。
+  useEffect(() => {
+    if (!task || !detailLoaded) return
+    const lifecycle = taskLifecycle(task)
+    const previous = previousLifecycleRef.current
+    previousLifecycleRef.current = { taskId: task.id, lifecycle }
+    // 换任务或生命周期没变：不消费本地关闭标记，避免关闭途中一次普通刷新把标记吞掉。
+    if (!previous || previous.taskId !== task.id) {
+      localPermanentCloseRef.current = false
+      return
+    }
+    if (previous.lifecycle === lifecycle) return
+    // 本页「永久关闭」已经有「已永久关闭」成功提示，不再叠一条通用提示。
+    const localPermanentClose = localPermanentCloseRef.current
+    localPermanentCloseRef.current = false
+    if (localPermanentClose) return
+    if (previous.lifecycle === 'pending') {
+      toast('任务状态已更新，编辑表单已关闭')
+    }
+  }, [task, detailLoaded])
 
   // 换库判定需要「是否从未有过会话」：编辑页单独拉一次会话列表，加载完成前不放开代码库。
   useEffect(() => {
@@ -206,11 +237,13 @@ export function TaskFormPage() {
         </PageLayout>
       )
     }
+    // 生命周期变化才重建表单；流程阶段变化不能丢草稿。
+    const lifecycle = taskLifecycle(task)
     return (
       <PageLayout>
         <PageHeader title="任务详情" backButton />
         <TaskDetailSettings
-          key={`${task.id}:${task.status}:${task.workflowStage}`}
+          key={`${task.id}:${lifecycle}`}
           task={task}
           repoName={repoName}
           repos={repos}
@@ -221,6 +254,9 @@ export function TaskFormPage() {
           reposLoading={reposLoading}
           {...(repoLockReason ? { repoLockReason } : {})}
           activity={activity}
+          onPermanentCloseChange={(active) => {
+            localPermanentCloseRef.current = active
+          }}
         />
       </PageLayout>
     )

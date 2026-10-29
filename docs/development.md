@@ -37,6 +37,19 @@
 
 - 顶层模块只有 `daemon` / `server` / `webapp` / `deploy` 四个，彼此严格禁止 import（源码、测试、构建脚本都算）；跨模块只走子进程/CLI、HTTP/WS 或进程间文件（env/marker/JSON）。测试数据随属主模块存放，跨模块只按路径读取。断言与口径见 `webapp/tests/e2e/system-boundaries.test.mjs`，随 `webapp npm run test:acceptance:local` 执行。
 
+## 前端
+
+### React key
+
+`key` 表达组件实例身份，不表达数据版本。同一个 key 下，组件本地状态（输入、上传、滚动、弹层）必须继续有效；key 变化会把这些状态全部丢掉。
+
+- 列表项用稳定业务主键（服务端 id / 自然键），同层唯一。不要用 `index`，除非列表静态、不重排且无内部状态（骨架屏、固定列、只读文档片段）；这类例外保留 Biome `noArrayIndexKey` 注释说明。
+- 不要把数据字段直接拼进 key 当刷新开关：`status`、`workflowStage`、`updatedAt`、`title`、`finishedAt` 等。回前台、重连、轮询不能让正在编辑的组件重挂载。
+- 只有某个离散边界确实使本地状态失效时，才把边界并入 key，并收敛成一个有名字的模式。例：任务编辑页的实例是「任务 + 生命周期」——`taskLifecycle` 为待办 / 进行中 / 已关闭；key 用 `${task.id}:${taskLifecycle(task)}`，阶段变化不重挂载，生命周期变化才重建表单。代码旁写清为什么这里必须丢。
+- 不为了刷新数据改 key；数据用 props / effect 更新。
+
+自查三问：去掉 key 会怎样？key 变化时丢什么？刷新 / 重连时它会不会变？
+
 ## 数据库迁移（server）
 
 - 迁移链在 2026-10-09（任务 43993）整合为**单条基线** `0000_canonical-postgresql.sql`：全新库从它一步建到终态；开发期 `0001`–`0061` 已删除、不再交付。**自本基线起**，已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）不可修改：migrator 按 `created_at` 跳过、不校验文件 hash，改了只让全新库与已部署库分叉。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `npx drizzle-kit generate`。
