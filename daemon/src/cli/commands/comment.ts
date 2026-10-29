@@ -33,14 +33,18 @@ export const COMMENT_CREATE_FIELDS = [
 export const COMMENT_CREATE_REMINDER =
   '评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。'
 
-/** 提交呈报时告诉 Agent 在等 review；accept 告诉它会通知用户；@ 用户的呈报告诉它还没通知用户。 */
+/** 提交呈报时说明审查方式；accept 说明审查通过（被审是提案才提示确认门槛）；@ 用户的呈报说明这是一条呈报。 */
 function commentScenarioHint(result: Record<string, unknown>, hasUserMention: boolean): string {
   const action = result.workflowAction
   if (action === 'proposal' || action === 'acceptance')
-    return '已呈报；等待 reviewer accept（没有独立 reviewer 时自己 accept）后才会通知用户。呈报的内容有变化就重新发一条，不要只在普通评论里补充。'
-  if (action === 'accept') return '审查已通过；被审呈报 @ 的用户会收到通知。'
+    return '已呈报；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。呈报的内容有变化就重新发一条，不要只在普通评论里补充。'
+  // 被审的是提案才提示确认门槛；验收/汇报只说明审查通过。
+  if (action === 'accept')
+    return result.reactionToWorkflowAction === 'proposal'
+      ? '审查已通过，等负责人确认后 executor 实施。'
+      : '审查已通过。'
   if (!action && hasUserMention)
-    return '这是一条呈报；reviewer accept 后才会通知用户；没有独立 reviewer 时自己 accept。'
+    return '这是一条呈报；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。'
   return ''
 }
 
@@ -184,7 +188,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         '  - 成员/职责指令与评论在同一事务生效；纯成员操作可省略正文。',
         '  - 正文 @ Agent 加入新成员（@ 会立即分配执行）；加成员请在评论里 @。',
         '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅负责人、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
-        '  - 提案/验收必须 @ 用户，reviewer accept 后才通知用户（没有独立 reviewer 时自己 accept）。',
+        '  - 提案/验收必须 @ 用户；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。',
       ].join('\n'),
     )
     .action(

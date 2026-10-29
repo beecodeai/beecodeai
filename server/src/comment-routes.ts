@@ -379,6 +379,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       // 纯成员指令且无实际变化（no-op）时不写任何事件，eventId 保持 undefined
       let eventId: number | undefined
       let childEventParentTaskId: number | null = null
+      let reactionToWorkflowAction: string | null = null
       let eventType: 'comment' | 'reaction' | 'workflow_action' = 'comment'
       if (input.workflowAction) {
         const applied = await applyWorkflow(tx, changes, {
@@ -398,6 +399,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         })
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
+        reactionToWorkflowAction = applied.reactionToWorkflowAction
         eventType = applied.eventType
       } else if (!(pureAgentOps && !agentUpdate)) {
         eventType = isPlainReaction ? 'reaction' : 'comment'
@@ -474,6 +476,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       return {
         // 纯操作 no-op（eventId 可为 undefined）在响应构造处先行返回，0 不会被使用
         eventId: eventId ?? 0,
+        reactionToWorkflowAction,
         membershipChanged,
         wakeTaskIds: [...wakeTaskIds],
         pureAgentOps,
@@ -503,7 +506,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   }
 
   if (result.pureAgentOps && result.eventId === 0) return {}
-  return commentRow(ctx.deps.db.orm, result.eventId, true)
+  const row = await commentRow(ctx.deps.db.orm, result.eventId, true)
+  // reactionToWorkflowAction 与 reactionToEventId 成对：我回复的那条事件的 workflowAction，
+  // 不是本条评论自己的 workflowAction（accept / reject）。
+  return result.reactionToWorkflowAction === null
+    ? row
+    : { ...row, reactionToWorkflowAction: result.reactionToWorkflowAction }
 }
 
 export function registerCommentRoutes(register: Register) {

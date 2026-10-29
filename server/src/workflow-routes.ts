@@ -105,6 +105,8 @@ export interface AppliedWorkflow {
   eventType: 'comment' | 'reaction' | 'workflow_action'
   /** 本次实际写入 child_event 的父任务 id；父 executor 自执 / 特权动作 / 无父任务时为 null。 */
   childEventParentTaskId: number | null
+  /** 与 reactionToEventId 成对：我回复的那条事件的 workflowAction；无目标时为 null。 */
+  reactionToWorkflowAction: string | null
 }
 
 /**
@@ -157,7 +159,12 @@ export async function applyWorkflow(
       },
       changes,
     )
-    return { eventId, childEventParentTaskId: null, eventType: 'workflow_action' }
+    return {
+      eventId,
+      childEventParentTaskId: null,
+      eventType: 'workflow_action',
+      reactionToWorkflowAction: null,
+    }
   }
 
   // 目标事件（accept / reviewer reject）：必须存在且属于本任务。
@@ -309,7 +316,7 @@ export async function applyWorkflow(
       childEventParentTaskId = parentTaskId
     }
   }
-  return { eventId, childEventParentTaskId, eventType }
+  return { eventId, childEventParentTaskId, eventType, reactionToWorkflowAction: targetAction }
 }
 
 async function requiredTask(tx: TaskTransaction, taskId: number): Promise<LockedTask> {
