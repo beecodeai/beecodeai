@@ -9,15 +9,15 @@ import { Check, Copy } from 'lucide-react'
 import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
 import type { TaskConfig } from '@/lib/schemas/task-events'
-import { isTaskRunning } from '@/lib/task-state.js'
+import { taskLifecycle } from '@/lib/task-state.js'
 import { cn } from '@/lib/utils'
 
 type TaskStatusShape = Pick<TaskConfig, 'status' | 'agentIds' | 'pausedAgentIds'>
 
 /** 任务生命周期：已关闭 / 进行中（开放且有 Agent）/ 待办（开放且无 Agent）。 */
 export function taskLifecycleLabel(task: TaskStatusShape): string {
-  if (task.status === 'closed') return '已关闭'
-  return isTaskRunning(task) ? '进行中' : '待办'
+  const lifecycle = taskLifecycle(task)
+  return lifecycle === 'closed' ? '已关闭' : lifecycle === 'running' ? '进行中' : '待办'
 }
 
 interface TaskIdentifierLineProps {

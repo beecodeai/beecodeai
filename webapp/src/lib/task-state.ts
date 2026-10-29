@@ -8,6 +8,19 @@ export function isTaskRunning(task: Pick<TaskConfig, 'agentIds' | 'pausedAgentId
   return task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 }
 
+export type TaskLifecycle = 'pending' | 'running' | 'closed'
+
+/**
+ * 任务生命周期：待办（开放且无 Agent）/ 进行中（开放且有 Agent）/ 已关闭。
+ * 编辑页的可编辑面由它决定；流程阶段不改变可编辑面。
+ */
+export function taskLifecycle(
+  task: Pick<TaskConfig, 'status' | 'agentIds' | 'pausedAgentIds'>,
+): TaskLifecycle {
+  if (task.status === 'closed') return 'closed'
+  return isTaskRunning(task) ? 'running' : 'pending'
+}
+
 /**
  * 任务代码库的更换锁因；null 表示从未开始、可更换。
  *

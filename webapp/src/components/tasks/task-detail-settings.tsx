@@ -44,7 +44,7 @@ import { draftToRrule } from '@/lib/rrule-draft'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { errorText } from '@/lib/sdk'
-import { isTaskRunning, type TaskActivityCounts } from '@/lib/task-state'
+import { type TaskActivityCounts, taskLifecycle } from '@/lib/task-state'
 import { cn } from '@/lib/utils'
 import type { AgentConfig } from '@/services/agent-store'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
@@ -71,6 +71,8 @@ interface TaskDetailSettingsProps {
   repoLockReason?: string
   /** 评论 / 事件计数；事件未加载完成时为 null。 */
   activity: TaskActivityCounts | null
+  /** 本页发起「永久关闭」时置为 true，关闭失败置回 false；用于抑制通用状态提示。 */
+  onPermanentCloseChange?: (active: boolean) => void
 }
 
 export function TaskDetailSettings({
@@ -84,10 +86,12 @@ export function TaskDetailSettings({
   reposLoading,
   repoLockReason,
   activity,
+  onPermanentCloseChange,
 }: TaskDetailSettingsProps) {
-  const isClosed = task.status === 'closed'
-  const isRunning = isTaskRunning(task)
-  const isPending = !isClosed && !isRunning
+  const lifecycle = taskLifecycle(task)
+  const isClosed = lifecycle === 'closed'
+  const isRunning = lifecycle === 'running'
+  const isPending = lifecycle === 'pending'
 
   const [title, setTitle] = useState(task.title)
   const [description, setDescription] = useState(task.description ?? '')
@@ -227,10 +231,12 @@ export function TaskDetailSettings({
 
   const handlePermanentClose = async () => {
     setPendingClose(true)
+    onPermanentCloseChange?.(true)
     try {
       await closeTask(task.id, true)
       toast.success('已永久关闭')
     } catch (error) {
+      onPermanentCloseChange?.(false)
       toast.error(errorText(error))
     } finally {
       setPendingClose(false)
