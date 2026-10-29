@@ -257,14 +257,10 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
-    let mut stdout_handle = child
-        .stdout
-        .take()
-        .map(|out| std::thread::spawn(move || read_stream(out)));
-    let mut stderr_handle = child
-        .stderr
-        .take()
-        .map(|err| std::thread::spawn(move || read_stream(err)));
+    // 读线程用 channel 回传：Windows 下 daemon install 会拉起常驻守护进程，
+    // 子进程继承管道句柄后不会 EOF，直接 join 会让界面的「保存配置」永远卡住。
+    let stdout_rx = child.stdout.take().map(spawn_stream_reader);
+    let stderr_rx = child.stderr.take().map(spawn_stream_reader);
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
@@ -275,27 +271,39 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                if let Some(handle) = stdout_handle.take() {
-                    let _ = handle.join();
-                }
-                if let Some(handle) = stderr_handle.take() {
-                    let _ = handle.join();
-                }
+                drain_stream(stdout_rx, Duration::from_secs(2));
+                drain_stream(stderr_rx, Duration::from_secs(2));
                 return Err("daemon command timed out".to_owned());
             }
             Err(error) => return Err(error.to_string()),
         }
     };
-    let stdout = stdout_handle
-        .and_then(|handle| handle.join().ok())
-        .unwrap_or_default();
-    let stderr = stderr_handle
-        .and_then(|handle| handle.join().ok())
-        .unwrap_or_default();
+    let stdout = drain_stream(stdout_rx, Duration::from_secs(5));
+    let stderr = drain_stream(stderr_rx, Duration::from_secs(5));
     if status.success() {
         Ok(stdout)
     } else {
         Err(if stderr.is_empty() { stdout } else { stderr })
+    }
+}
+
+/// 起一个读线程，把整段输出经 channel 回传（不阻塞等待 EOF）。
+fn spawn_stream_reader<R: Read + Send + 'static>(mut reader: R) -> std::sync::mpsc::Receiver<String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(read_stream(&mut reader));
+    });
+    receiver
+}
+
+/// 有上限地收集读线程结果：进程继承管道、迟迟不 EOF 时按已读到的内容返回。
+fn drain_stream(
+    receiver: Option<std::sync::mpsc::Receiver<String>>,
+    timeout: Duration,
+) -> String {
+    match receiver {
+        Some(receiver) => receiver.recv_timeout(timeout).unwrap_or_default(),
+        None => String::new(),
     }
 }
 
