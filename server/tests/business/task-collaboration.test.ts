@@ -267,6 +267,86 @@ describe('task collaboration (S1)', () => {
     expect(view.body.agentIds).toEqual([1, 2])
   })
 
+  it('task/get exposes agent/credential/repo/related/source/child views', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-views')
+    const referencedRepoId = await createRepoAs(userA.token, 'collab-ref')
+    await shareRepoWithB(repoId)
+    await target.client.query(
+      'UPDATE "teams" SET "agentIds"=$1::jsonb WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=$2)',
+      ['[2]', repoId],
+    )
+    clearRepoVisibilityCache()
+
+    const parent = await createTaskAs(userA.token, repoId, 'Source parent')
+    const task = await createTaskAs(userA.token, repoId, 'Views')
+    const related = await createTaskAs(userA.token, repoId, 'Related')
+    const child = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Child of views',
+      parentTaskId: task.id,
+    })
+    expect(child.response.status).toBe(200)
+
+    await target.client.query(
+      'UPDATE "tasks" SET "sourceEventId"=$1,"relatedIds"=$2::jsonb,"referencedRepoIds"=$3::jsonb WHERE "id"=$4',
+      [
+        parent.lastEventId,
+        JSON.stringify([related.id]),
+        JSON.stringify([referencedRepoId]),
+        task.id,
+      ],
+    )
+
+    const assigned = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
+        { action: 'assign_agent', agentId: 1 },
+        { action: 'assign_agent', agentId: 2 },
+      ],
+    })
+    expect(assigned.response.status).toBe(200)
+    const paused = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 2 }],
+    })
+    expect(paused.response.status).toBe(200)
+    const roles = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
+        { action: 'assign_role', role: 'executor', toAgentId: 1 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 1 },
+      ],
+    })
+    expect(roles.response.status).toBe(200)
+
+    const temporary = await rpcAs(userA.token, 'credential/createTemporary', {
+      taskId: task.id,
+      name: '临时证书',
+      content: Buffer.from('certificate-bytes', 'utf8').toString('base64'),
+      contentEncoding: 'base64',
+    })
+    expect(temporary.response.status).toBe(200)
+
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(view.response.status).toBe(200)
+    expect(view.body.agents).toEqual([
+      { id: 1, name: 'Agent A', status: 'active', roles: ['executor', 'reviewer'] },
+      { id: 2, name: 'Agent B1', status: 'paused', roles: [] },
+    ])
+    expect(view.body.credentials).toEqual([{ id: temporary.body.credentialId, name: '临时证书' }])
+    expect(view.body.referencedRepos).toEqual([{ id: referencedRepoId, name: 'collab-ref' }])
+    expect(view.body.relatedTasks).toEqual([{ id: related.id, title: 'Related' }])
+    expect(view.body.sourceTaskId).toBe(parent.id)
+    expect(view.body.childTasks).toEqual([{ id: child.body.id, title: 'Child of views' }])
+    // raw fields stay on the API for Webapp consumers.
+    expect(view.body.agentIds).toEqual([1])
+    expect(view.body.pausedAgentIds).toEqual([2])
+    expect(view.body.credentialIds).toContain(temporary.body.credentialId)
+  })
+
   it('sets and clears the owner and enforces repo read access', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-set-owner')
     await shareRepoWithB(repoId)

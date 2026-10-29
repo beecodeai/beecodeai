@@ -4,7 +4,7 @@ import { runCli } from '../../src/cli/run-cli'
 import { runWithJsonResponse, testContext } from './run-cli-test-helpers'
 
 describe('task human output', () => {
-  it('task get 输出字段名投影（含成员与角色归属）', async () => {
+  it('task get 输出业务视图（成员/状态/角色/名称）', async () => {
     const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
       id: 9,
       repoId: 2,
@@ -14,6 +14,10 @@ describe('task human output', () => {
       pausedAgentIds: [12],
       executorAgentId: 11,
       reviewerAgentId: 12,
+      agents: [
+        { id: 11, name: 'Agent A', status: 'active', roles: ['executor'] },
+        { id: 12, name: 'Agent B', status: 'paused', roles: ['reviewer'] },
+      ],
     })
 
     expect(result.exitCode).toBe(0)
@@ -23,25 +27,98 @@ describe('task human output', () => {
       repoId: 2,
       title: '测试任务',
       parentTaskId: 5,
-      agentIds: [11],
-      pausedAgentIds: [12],
-      executorAgentId: 11,
-      reviewerAgentId: 12,
+      agents: [
+        { id: 11, name: 'Agent A', status: 'active', roles: ['executor'] },
+        { id: 12, name: 'Agent B', status: 'paused', roles: ['reviewer'] },
+      ],
     })
+    expect(decoded).not.toHaveProperty('agentIds')
+    expect(decoded).not.toHaveProperty('pausedAgentIds')
+    expect(decoded).not.toHaveProperty('executorAgentId')
+    expect(decoded).not.toHaveProperty('reviewerAgentId')
     // 不再有手拼的成员表头
     expect(result.stdout).not.toContain('AgentID')
   })
 
-  it('空成员投影为 API 原值空数组', async () => {
+  it('空成员投影为空 agents 数组', async () => {
     const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
       id: 9,
-      agentIds: [],
-      pausedAgentIds: [],
+      agents: [],
     })
 
     const decoded = decode(result.stdout.trim()) as Record<string, unknown>
-    expect(decoded.agentIds).toEqual([])
-    expect(decoded.pausedAgentIds).toEqual([])
+    expect(decoded.agents).toEqual([])
+    expect(decoded).not.toHaveProperty('agentIds')
+    expect(decoded).not.toHaveProperty('pausedAgentIds')
+  })
+
+  it('task get 默认 TOON 与 --json 是同一个 33 字段视图', async () => {
+    const fixture = {
+      id: 9,
+      title: 'Test',
+      status: 'open',
+      workflowStage: 'discussing',
+      description: 'Description',
+      repoId: 2,
+      repoName: 'Repo',
+      teamId: 1,
+      teamName: 'Team',
+      parentTaskId: null,
+      parentTitle: null,
+      childTasks: [],
+      relatedTasks: [],
+      sourceTaskId: null,
+      sourceEventId: null,
+      ownerUserId: 1,
+      ownerDisplayName: 'Owner',
+      createdByUserId: 1,
+      creatorDisplayName: 'Creator',
+      agents: [{ id: 11, name: 'Agent A', status: 'active', roles: ['executor', 'reviewer'] }],
+      privilegedMode: false,
+      autoFollowUpEnabled: false,
+      credentials: [{ id: 3, name: 'Credential A' }],
+      referencedRepos: [{ id: 4, name: 'Referenced Repo' }],
+      isRecurring: false,
+      recurrenceRule: null,
+      dtstart: null,
+      recurringAgents: [],
+      nextRunAt: null,
+      createdAt: 1756512345678,
+      updatedAt: 1756512345678,
+      closedAt: null,
+      lastEventId: 7,
+      // API 仍有、但 CLI 视图不选：
+      agentIds: [11],
+      pausedAgentIds: [],
+      executorAgentId: 11,
+      reviewerAgentId: 11,
+      credentialIds: [3],
+      referencedRepoIds: [4],
+      relatedIds: [],
+      pullRequestLinks: [{ canonicalUrl: 'https://example.test/pull/1' }],
+    }
+
+    const toon = await runWithJsonResponse(['task', 'get', '--id', '9'], fixture)
+    const json = await runWithJsonResponse(['--json', 'task', 'get', '--id', '9'], fixture)
+    const toonView = decode(toon.result.stdout.trim()) as Record<string, unknown>
+    const jsonView = JSON.parse(json.result.stdout) as Record<string, unknown>
+
+    expect(Object.keys(toonView).sort()).toEqual(Object.keys(jsonView).sort())
+    expect(Object.keys(toonView)).toHaveLength(33)
+    for (const removed of [
+      'agentIds',
+      'pausedAgentIds',
+      'executorAgentId',
+      'reviewerAgentId',
+      'credentialIds',
+      'referencedRepoIds',
+      'relatedIds',
+      'recurringAgentIds',
+      'pullRequestLinks',
+    ]) {
+      expect(toonView).not.toHaveProperty(removed)
+      expect(jsonView).not.toHaveProperty(removed)
+    }
   })
 
   it('task events 默认输出把 createdAt 归一为 ISO，--json 仍是 epoch ms', async () => {
@@ -637,6 +714,7 @@ describe('task recurring options', () => {
       recurrenceRule: 'FREQ=DAILY',
       dtstart: 1756512345678,
       recurringAgentIds: [80],
+      recurringAgents: [{ id: 80, name: 'Agent X' }],
       nextRunAt: 1756598745000,
     })
 
@@ -645,8 +723,9 @@ describe('task recurring options', () => {
     expect(decoded).toMatchObject({
       isRecurring: true,
       recurrenceRule: 'FREQ=DAILY',
-      recurringAgentIds: [80],
+      recurringAgents: [{ id: 80, name: 'Agent X' }],
     })
+    expect(decoded).not.toHaveProperty('recurringAgentIds')
     expect(decoded.dtstart).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     expect(decoded.nextRunAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })

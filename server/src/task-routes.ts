@@ -64,7 +64,7 @@ import {
 } from './task-collaboration.js'
 import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
-import { assertValidParentLink } from './task-parent.js'
+import { assertValidParentLink, openChildTasks } from './task-parent.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 
 type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
@@ -372,7 +372,10 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
           .from(tasks)
           .where(and(eq(tasks.id, task.parentTaskId), taskRepoNotDeleted(ctx.deps.db.orm)))
           .limit(1)
-  const snapshot = await taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
+  const [snapshot, childTasks] = await Promise.all([
+    taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task),
+    openChildTasks(ctx.deps.db.orm, Number(task.id)),
+  ])
   const actor = await resolveRepoReadActor(ctx)
   const canEditCredentials =
     task.status === 'open' && ctx.humanPrincipal !== null && actor !== null
@@ -383,6 +386,7 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
     ...snapshot,
     canEditCredentials,
     parentTitle: parent?.title ?? null,
+    childTasks,
     ownerDisplayName:
       task.ownerUserId === null ? null : (names.get(Number(task.ownerUserId)) ?? null),
     creatorDisplayName:

@@ -1,8 +1,10 @@
-import { eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
+import type { ServerOrm } from './db/database.js'
 import { tasks } from './db/schema.js'
 import { canReadTeam, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
+import { taskRepoNotDeleted } from './task-visibility.js'
 
 /**
  * 父任务链接校验（task/create、task/update、task/setParent 共用）。
@@ -40,4 +42,23 @@ export async function assertValidParentLink(
     throw new RpcError('PermissionDenied', '无权访问父任务')
   if (parent.status !== 'open') throw new RpcError('InvalidParams', '父任务已关闭')
   if (parent.parentTaskId === taskId) throw new RpcError('InvalidParams', '父任务关系会形成循环')
+}
+
+/**
+ * 直属、open、代码库未删的子任务；task/get 与 first prompt 共用同一口径。
+ *
+ * 不做额外权限过滤：父/子任务标题按关系回显是既有规则（parentTitle 同理）。
+ */
+export async function openChildTasks(
+  db: ServerOrm,
+  parentTaskId: number,
+): Promise<Array<{ id: number; title: string }>> {
+  const rows = await db
+    .select({ id: tasks.id, title: tasks.title })
+    .from(tasks)
+    .where(
+      and(eq(tasks.parentTaskId, parentTaskId), eq(tasks.status, 'open'), taskRepoNotDeleted(db)),
+    )
+    .orderBy(asc(tasks.createdAt), asc(tasks.id))
+  return rows.map((row) => ({ id: Number(row.id), title: String(row.title) }))
 }

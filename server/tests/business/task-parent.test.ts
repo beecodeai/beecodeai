@@ -136,6 +136,9 @@ describe('task parent relationship', () => {
     expect(got.parentTaskId).toBe(parent.id)
     expect(got.parentTitle).toBe('Parent')
 
+    const parentView = (await rpc('task/get', { id: parent.id })).body
+    expect(parentView.childTasks).toEqual([{ id: child.id, title: 'Child' }])
+
     const list = (await rpc('task/list', {})).body as { items: Array<Record<string, unknown>> }
     expect(list.items.find((task) => task.id === child.id)?.parentTaskId).toBe(parent.id)
   })
