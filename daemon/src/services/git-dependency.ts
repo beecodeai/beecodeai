@@ -359,6 +359,9 @@ export class GitDependency {
     try {
       this.setPhase('preparing')
       await mkdir(tempRoot, { recursive: true })
+      // A startup probe may have cached a transient network failure; installation
+      // must always fetch the current directory instead of reusing that cache.
+      this.latestCache = undefined
       const latest = await this.latestVersion()
       if (!latest) {
         throw new GitDependencyInstallError(

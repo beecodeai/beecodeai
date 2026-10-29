@@ -128,6 +128,39 @@ describe('GitDependency', () => {
     expect(dependencies.onInstalled).toHaveBeenCalled()
   })
 
+  it('does not reuse a cached latest-version failure during install', async () => {
+    const home = makeHome()
+    makeReady(home)
+    let first = true
+    const dependencies = createDependencies(home, {
+      fetchText: vi.fn(async (url: string) => {
+        if (first) {
+          first = false
+          throw new Error('temporary network failure')
+        }
+        if (url === INDEX_URL) return JSON.stringify([{ name: `${VERSION}/` }])
+        return JSON.stringify([{ name: 'PortableGit-2.56.0.4-64-bit.7z.exe' }])
+      }),
+    })
+    const dependency = new GitDependency(dependencies)
+
+    await dependency.getInfo({ checkLatest: true })
+    await expect(dependency.install()).resolves.toEqual({ installing: true })
+    await vi.waitFor(() => expect(dependencies.onInstalled).toHaveBeenCalled())
+  })
+
+  it('replaces an existing managed Git when no worker is active', async () => {
+    const home = makeHome()
+    makeReady(home)
+    const dependencies = createDependencies(home)
+    const dependency = new GitDependency(dependencies)
+
+    await expect(dependency.install()).resolves.toEqual({ installing: true })
+    await vi.waitFor(() => expect(dependencies.onInstalled).toHaveBeenCalled())
+    expect(existsSync(join(home, '.local', 'git', 'bin', 'bash.exe'))).toBe(true)
+    expect(existsSync(join(home, '.local', `git.previous-${dependencies.now()}`))).toBe(false)
+  })
+
   it('rejects replacing an existing managed Git while any worker is active', async () => {
     const home = makeHome()
     makeReady(home)
