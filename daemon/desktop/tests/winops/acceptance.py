@@ -906,7 +906,8 @@ def run_t4(r, args):
         edit = r.find(control_type="Edit", found_index=0, timeout=8)
         r.set_text(edit, args.config_code, "config-code")
         r.invoke("保存并重启", expect=None, timeout=200)
-        found = r.wait_any_text(["运行中", "已停止"], timeout=180)
+        # 新装机器的 daemon install + 健康检查可能要几分钟，保存期间是进度弹窗盖住页面。
+        found = r.wait_any_text(["运行中", "已停止"], timeout=420)
         if found is None:
             raise Fail("no 运行中/已停止 after 保存并重启")
         r.shot("t4-saved")
@@ -937,7 +938,7 @@ def run_t4(r, args):
             if b is not None and b.enabled:
                 r.invoke_element(b, "确定退出")
                 break
-        deadline = time.time() + 25
+        deadline = time.time() + 90
         while time.time() < deadline and pid_alive(pid):
             time.sleep(1)
         time.sleep(1)
