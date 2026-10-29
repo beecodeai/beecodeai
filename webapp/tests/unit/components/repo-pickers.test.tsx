@@ -191,7 +191,7 @@ describe('RepoButtonGroup', () => {
   it('无代码库且不允许无库时给空态文案', () => {
     render(<RepoButtonGroup repos={[]} allRepos={repos} selectedId={null} onSelect={vi.fn()} />)
     expect(
-      screen.getByText('这个团队还没有代码库。请先到代码库页创建「临时目录」库，再回来建任务。'),
+      screen.getByText('这个团队没有可用的代码库。请先在代码库页添加或恢复，再回来建任务。'),
     ).toBeInTheDocument()
   })
 

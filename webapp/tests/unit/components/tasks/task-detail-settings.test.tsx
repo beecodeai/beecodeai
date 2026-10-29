@@ -235,12 +235,12 @@ describe('TaskDetailSettings', () => {
   it('0 库团队加载中显示加载态，不提前显示空态', () => {
     renderSettings({ teamId: 2, repoId: null }, { reposLoading: true })
     expect(screen.getByText('加载中…')).toBeInTheDocument()
-    expect(screen.queryByText(/该团队还没有代码库/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/该团队没有可用的代码库/)).not.toBeInTheDocument()
   })
 
   it('0 库团队加载完成显示说明文字并禁用保存', () => {
     renderSettings({ teamId: 2, repoId: null }, { reposLoading: false })
-    expect(screen.getByText(/该团队还没有代码库/)).toBeInTheDocument()
+    expect(screen.getByText(/该团队没有可用的代码库/)).toBeInTheDocument()
     expect(screen.queryByText('代码库', { exact: true })?.closest('button')).toBeNull()
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   })

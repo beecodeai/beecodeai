@@ -39,7 +39,7 @@ import {
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
-import { isRepoSelectable } from '@/lib/repo-source.js'
+import { isRepoArchived, isRepoSelectable } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
@@ -141,9 +141,9 @@ export function TaskDetailSettings({
     task.parentTaskId === null ? '未设置' : (task.parentTitle ?? `#${task.parentTaskId}`)
   const teamRepos = repos.filter((repo) => repo.teamId === teamId && isRepoSelectable(repo))
   const noSelectableRepoText =
-    repos.some((repo) => repo.teamId === teamId) && teamRepos.length === 0
+    repos.some((repo) => repo.teamId === teamId && !isRepoArchived(repo)) && teamRepos.length === 0
       ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理。'
-      : '该团队还没有代码库。请先在代码库页创建，再回来选择。'
+      : '该团队没有可用的代码库。请先在代码库页添加或恢复，再回来选择。'
   const selectedRepoName =
     repos.find((item) => item.id === repoId)?.name ?? (repoId === task.repoId ? repoName : null)
   const repoValue = repoId === null ? '未选择' : selectedRepoName?.trim() || '未知代码库'

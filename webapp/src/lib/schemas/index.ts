@@ -32,6 +32,8 @@ export type {
   RepoListResponse,
   RepoResponse,
   RepoUpdateResponse,
+  SetRepoArchivedParams,
+  SetRepoArchivedResult,
   UpdateRepoParams,
   UpdateRepoResult,
 } from './repos-api'

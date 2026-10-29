@@ -103,6 +103,7 @@ export function repoRow(row: Record<string, unknown>) {
     initSh: row.initSh === null ? null : String(row.initSh),
     workdirCacheJson,
     pinnedAt: row.pinnedAt == null ? null : Number(row.pinnedAt),
+    archivedAt: row.archivedAt == null ? null : Number(row.archivedAt),
     deletedAt: row.deletedAt === null ? null : Number(row.deletedAt),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),

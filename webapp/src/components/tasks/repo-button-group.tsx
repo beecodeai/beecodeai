@@ -71,7 +71,7 @@ export function RepoButtonGroup({
       <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
       {repos.length === 0 ? (
         <div className="text-[15px] text-muted-foreground">
-          {emptyText ?? '这个团队还没有代码库。请先到代码库页创建「临时目录」库，再回来建任务。'}
+          {emptyText ?? '这个团队没有可用的代码库。请先在代码库页添加或恢复，再回来建任务。'}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">

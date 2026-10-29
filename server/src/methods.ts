@@ -90,6 +90,7 @@ export const SERVER_METHODS = [
   'repo/get',
   'repo/list',
   'repo/provision',
+  'repo/setArchived',
   'repo/setPinned',
   'repo/update',
   'search/rebuild',

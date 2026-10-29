@@ -2,7 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import rrule from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { credentials, sessions, tasks, taskUserStates } from './db/schema.js'
+import { credentials, repos, sessions, tasks, taskUserStates } from './db/schema.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -52,6 +52,8 @@ export async function closeTaskAndChainRecurring(
     recordTaskChange(changes, 'updated', updated)
     return null
   }
+  // 归档库不产生继任实例：本实例照常关闭，恢复后由下一次定时触发继续。
+  if (await repoIsArchived(tx, Number(task.repoId))) return null
 
   // 继任实例只继承存活、非任务作用域的凭证：已删凭证不复制，任务临时凭证随原任务关闭清理。
   const liveCredentialIds = task.credentialIds.length
@@ -146,6 +148,36 @@ export async function closeTaskAndChainRecurring(
   return next.id
 }
 
+/** 代码库是否已归档：归档库不产生重复任务新实例。 */
+async function repoIsArchived(tx: TaskTransaction, repoId: number): Promise<boolean> {
+  const [row] = await tx
+    .select({ archivedAt: repos.archivedAt })
+    .from(repos)
+    .where(eq(repos.id, repoId))
+    .limit(1)
+  return row?.archivedAt != null
+}
+
+/** 下一次触发时间；手动重复任务（无规则）为 null。 */
+function nextRunAtOf(
+  task: { recurrenceRule: string | null; dtstart: number | null },
+  at: number,
+): number | null {
+  if (task.recurrenceRule === null) return null
+  try {
+    return (
+      new RRule({
+        ...RRule.parseString(task.recurrenceRule),
+        dtstart: new Date(task.dtstart as number),
+      })
+        .after(new Date(at), false)
+        ?.getTime() ?? null
+    )
+  } catch {
+    throw new RpcError('InvalidParams', 'RRULE 无效')
+  }
+}
+
 async function hasActiveRun(tx: TaskTransaction, taskId: number): Promise<boolean> {
   return (
     (
@@ -181,19 +213,7 @@ export async function triggerRecurringTask(
   if ((task.recurrenceRule === null) !== (task.dtstart === null))
     throw new RpcError('InvalidParams', '定时重复任务必须提供 recurrenceRule 和 dtstart')
 
-  let nextRunAt: number | null = null
-  if (task.recurrenceRule !== null)
-    try {
-      nextRunAt =
-        new RRule({
-          ...RRule.parseString(task.recurrenceRule),
-          dtstart: new Date(task.dtstart as number),
-        })
-          .after(new Date(at), false)
-          ?.getTime() ?? null
-    } catch {
-      throw new RpcError('InvalidParams', 'RRULE 无效')
-    }
+  const nextRunAt = nextRunAtOf(task, at)
   if (await hasActiveRun(tx, taskId)) {
     if (author.type !== 'system') throw new RpcError('RunAlreadyActive', '任务已有进行中的运行')
     const [updated] = await tx
@@ -267,6 +287,19 @@ export async function triggerRecurringOccurrence(
   if (!task) throw new RpcError('ObjectNotFound', '任务不存在')
   if (!task.isRecurring) throw new RpcError('InvalidParams', '任务不是重复任务')
   if (task.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭')
+  // 归档库不产生新任务：系统触发只把下次时间点前移（不堆积、不补发），人工触发明确报错。
+  if (await repoIsArchived(tx, Number(task.repoId))) {
+    if (author.type !== 'system')
+      throw new RpcError('RepoArchived', '代码库已归档，不能触发重复任务')
+    const [updated] = await tx
+      .update(tasks)
+      .set({ nextRunAt: nextRunAtOf(task, at), updatedAt: at })
+      .where(eq(tasks.id, taskId))
+      .returning()
+    if (!updated) throw new Error('TaskNotFound')
+    recordTaskChange(changes, 'updated', updated)
+    return null
+  }
 
   if (task.lastTriggeredAt === null || (await hasActiveRun(tx, taskId))) {
     const emitted = await triggerRecurringTask(tx, changes, taskId, at, author)

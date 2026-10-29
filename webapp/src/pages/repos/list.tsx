@@ -153,6 +153,11 @@ export function ReposList() {
                               className="shrink-0 fill-current text-primary"
                             />
                           )}
+                          {repo.archivedAt !== null && (
+                            <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground">
+                              已归档
+                            </span>
+                          )}
                         </span>
                         <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
                           {repoSourceLabel(repo)}

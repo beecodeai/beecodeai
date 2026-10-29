@@ -43,7 +43,7 @@ import {
 } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts.js'
-import { isRepoSelectable, sortReposByPinned } from '@/lib/repo-source.js'
+import { isRepoArchived, isRepoSelectable, sortReposByPinned } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import { useUnsavedChanges } from '@/navigation/unsaved-guard.js'
@@ -176,9 +176,9 @@ export function TaskForm({
       sortReposByPinned(repos.filter((repo) => repo.teamId === teamId && isRepoSelectable(repo))),
     [repos, teamId],
   )
-  /** 团队里有库但全不可用（创建中 / 创建失败）：给出与「没有库」不同的空态。 */
+  /** 团队有未归档的库但全不可用（创建中 / 创建失败）：给出与「没有可用库」不同的空态。 */
   const noSelectableRepoText =
-    repos.some((repo) => repo.teamId === teamId) && teamRepos.length === 0
+    repos.some((repo) => repo.teamId === teamId && !isRepoArchived(repo)) && teamRepos.length === 0
       ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理'
       : undefined
 

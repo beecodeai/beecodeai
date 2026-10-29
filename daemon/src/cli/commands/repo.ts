@@ -42,6 +42,7 @@ const REPO_LIST_FIELDS = [
   'teamId',
   'teamName',
   'pinnedAt',
+  'archivedAt',
   'name',
   'repoType',
   'gitUrl',
@@ -65,6 +66,7 @@ const REPO_DETAIL_FIELDS = [
   'description',
   'teamId',
   'teamName',
+  'archivedAt',
   'createdAt',
   'updatedAt',
 ] as const

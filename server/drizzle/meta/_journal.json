@@ -71,6 +71,13 @@
       "when": 1792946467509,
       "tag": "0009_builtin_gitea_types",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1793288355206,
+      "tag": "0010_repos_archived",
+      "breakpoints": true
     }
   ]
 }

@@ -74,7 +74,12 @@ async function applyTaskPlacement(
     throw new RpcError('TaskStarted', '任务已分配执行者或拥有会话，不能更换团队或代码库')
 
   const [targetRepo] = await tx
-    .select({ id: repos.id, teamId: repos.teamId, deletedAt: repos.deletedAt })
+    .select({
+      id: repos.id,
+      teamId: repos.teamId,
+      deletedAt: repos.deletedAt,
+      archivedAt: repos.archivedAt,
+    })
     .from(repos)
     .where(eq(repos.id, nextRepoId))
     .limit(1)
@@ -82,6 +87,8 @@ async function applyTaskPlacement(
   if (!targetRepo || targetRepo.deletedAt !== null) objectNotFound('repo', nextRepoId)
   if (Number(targetRepo.teamId) !== nextTeamId)
     throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
+  if (targetRepo.archivedAt !== null)
+    throw new RpcError('RepoArchived', '代码库已归档，不能更换到该代码库')
 
   // 锁目标团队行：与 team/delete 的「锁团队 → 数活库」串行化。上方已校验目标库未软删且属于
   // 该团队，而有活库的团队删不掉，因此任务不会被移入正在删除的团队；团队行锁同时串行化
