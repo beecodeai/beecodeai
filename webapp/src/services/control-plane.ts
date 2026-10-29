@@ -9,6 +9,8 @@ export interface ControlPlaneStatus {
   register_state: string | null
   startup_error: string | null
   elevated: boolean | null
+  /** 已安装守护进程的构建号（运行中的上报优先，否则读安装的二进制）。 */
+  daemon_build_id: string | null
 }
 
 /** Tauri gui/update.rs 的序列化结果（camelCase）。 */
@@ -19,6 +21,8 @@ export interface UpdateStatus {
   reason: string | null
   feedConfigured: boolean
   feedReason: string | null
+  /** 更新源不可用原因：missing（没配 Server）/ invalid（地址不合法）。 */
+  feedErrorKind: string | null
 }
 
 export interface UpdateCheckResult {
@@ -37,6 +41,20 @@ export interface HostSettings {
   canRunAsAdmin: boolean
 }
 
+/** gui/mod.rs read_logs 的单个日志文件（只含尾部内容）。 */
+export interface LogFileView {
+  name: string
+  size: number
+  truncated: boolean
+  text: string
+}
+
+/** gui/mod.rs read_logs 的返回值。 */
+export interface LogExport {
+  dir: string
+  files: LogFileView[]
+}
+
 /** 控制面「本机」与 Tauri 命令的唯一封装；命令清单见 gui/mod.rs、gui/update.rs。 */
 export const controlPlane = {
   status: () => tauriInvoke<ControlPlaneStatus>('status'),
@@ -45,11 +63,11 @@ export const controlPlane = {
   hostSettings: () => tauriInvoke<HostSettings>('host_settings'),
   setKeepAwake: (enabled: boolean) => tauriInvoke<void>('set_keep_awake', { enabled }),
   setRunAsAdmin: (enabled: boolean) => tauriInvoke<string>('set_run_as_admin', { enabled }),
-  repairDaemon: () => tauriInvoke<string>('repair_daemon'),
   startDaemon: () => tauriInvoke<string>('start_daemon'),
   stopDaemon: () => tauriInvoke<string>('stop_daemon'),
   restartDaemon: () => tauriInvoke<string>('restart_daemon'),
   quitDaemon: () => tauriInvoke<void>('quit_daemon'),
+  readLogs: () => tauriInvoke<LogExport>('read_logs'),
   updateStatus: () => tauriInvoke<UpdateStatus>('update_status'),
   checkUpdate: () => tauriInvoke<UpdateCheckResult>('update_check'),
   downloadUpdate: () => tauriInvoke<UpdateDownloadResult>('update_download'),

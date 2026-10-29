@@ -9,8 +9,6 @@ use std::time::{Duration, Instant};
 
 use velopack::{sources, UpdateCheck, UpdateManager};
 
-use crate::host::paths::deployment;
-
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStatus {
@@ -21,6 +19,8 @@ pub struct UpdateStatus {
     /// feed 是否可用（env 覆盖或 Server URL 已配置）；UI 据此决定是否渲染按钮。
     pub feed_configured: bool,
     pub feed_reason: Option<String>,
+    /// 更新源不可用的原因类别：missing（没配 Server）/ invalid（地址不合法）。
+    pub feed_error_kind: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -39,12 +39,35 @@ fn open_local_manager() -> Result<UpdateManager, String> {
     UpdateManager::new(sources::NoneSource {}, None, None).map_err(|error| error.to_string())
 }
 
-fn validate_feed_url(url: &str) -> Result<(), String> {
+/// 更新源不可用：`kind` 供界面选文案（missing / invalid），`message` 只给日志。
+#[derive(Debug)]
+struct FeedError {
+    kind: &'static str,
+    message: &'static str,
+}
+
+impl FeedError {
+    fn missing() -> Self {
+        Self {
+            kind: "missing",
+            message: "没有读到服务器地址，暂时无法检查更新",
+        }
+    }
+
+    fn invalid() -> Self {
+        Self {
+            kind: "invalid",
+            message: "更新源地址无效，无法检查更新",
+        }
+    }
+}
+
+fn validate_feed_url(url: &str) -> Result<(), FeedError> {
     let lowered = url.trim().to_ascii_lowercase();
     if lowered.starts_with("http://") || lowered.starts_with("https://") {
         Ok(())
     } else {
-        Err("更新源仅支持 http/https".to_owned())
+        Err(FeedError::invalid())
     }
 }
 
@@ -57,7 +80,7 @@ fn resolve_feed_url(
     env_value: Option<&str>,
     server_url: Option<&str>,
     build_id: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, FeedError> {
     if let Some(value) = env_value.map(str::trim).filter(|value| !value.is_empty()) {
         validate_feed_url(value)?;
         return Ok(value.trim_end_matches('/').to_owned());
@@ -65,29 +88,33 @@ fn resolve_feed_url(
     let server = server_url
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "未配置 Server，无法检查更新".to_owned())?;
+        .ok_or_else(FeedError::missing)?;
     let build_id = build_id
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "未获取 Server buildId，无法检查更新".to_owned())?;
+        .ok_or_else(FeedError::missing)?;
     let url = compose_feed_url(server, build_id);
     validate_feed_url(&url)?;
     Ok(url)
 }
 
-fn feed_url() -> Result<String, String> {
+fn feed_url() -> Result<String, FeedError> {
     let env_value = std::env::var("BEECODEAI_DESKTOP_UPDATE_URL").ok();
     let server_url = super::current_probe().server_url;
     let build_id = super::current_probe().build_id;
-    resolve_feed_url(env_value.as_deref(), server_url.as_deref(), build_id.as_deref())
+    resolve_feed_url(
+        env_value.as_deref(),
+        server_url.as_deref(),
+        build_id.as_deref(),
+    )
 }
 
-fn feed_status() -> Result<(), String> {
+fn feed_status() -> Result<(), FeedError> {
     feed_url().map(|_| ())
 }
 
 fn open_http_manager() -> Result<UpdateManager, String> {
-    let url = feed_url()?;
+    let url = feed_url().map_err(|error| error.message.to_owned())?;
     UpdateManager::new(sources::HttpSource::new(url), None, None).map_err(|error| error.to_string())
 }
 
@@ -96,6 +123,7 @@ pub async fn update_status() -> Result<UpdateStatus, String> {
     tauri::async_runtime::spawn_blocking(|| match open_local_manager() {
         Ok(manager) => {
             let feed = feed_status();
+            let feed_error = feed.as_ref().err();
             Ok(UpdateStatus {
                 current_version: manager.get_current_version_as_string(),
                 pending_version: manager
@@ -104,16 +132,18 @@ pub async fn update_status() -> Result<UpdateStatus, String> {
                 supported: true,
                 reason: None,
                 feed_configured: feed.is_ok(),
-                feed_reason: feed.err(),
+                feed_reason: feed_error.map(|error| error.message.to_owned()),
+                feed_error_kind: feed_error.map(|error| error.kind.to_owned()),
             })
         }
-        Err(error) => Ok(UpdateStatus {
+        Err(_error) => Ok(UpdateStatus {
             current_version: String::new(),
             pending_version: None,
             supported: false,
-            reason: Some(format!("当前为开发构建，不支持检查更新（{error}）")),
+            reason: Some("当前是开发构建，不能自动更新".to_owned()),
             feed_configured: false,
             feed_reason: None,
+            feed_error_kind: None,
         }),
     })
     .await
@@ -168,7 +198,7 @@ pub async fn update_apply() -> Result<(), String> {
         let manager = open_local_manager()?;
         let asset = manager
             .get_update_pending_restart()
-            .ok_or_else(|| "没有已下载的更新，请先下载更新".to_owned())?;
+            .ok_or_else(|| "还没有下载更新，请先下载".to_owned())?;
         // 持 lifecycle_lock 覆盖 stop→确认→apply，避免另一个 start 插进来。
         let _guard = super::lifecycle_lock()
             .lock()
@@ -188,7 +218,7 @@ pub async fn update_apply() -> Result<(), String> {
                     break;
                 }
                 if Instant::now() >= deadline {
-                    return Err("Daemon 未在 15 秒内停止，已取消安装".to_owned());
+                    return Err("守护进程没有在 15 秒内停止，安装已取消".to_owned());
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }

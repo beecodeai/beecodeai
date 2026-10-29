@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
-import { useAppRuntime } from '@/app/app-controller'
 import { AppNav, type AppNavKey } from '@/components/app-nav'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
 
@@ -31,13 +30,12 @@ function isHomePath(pathname: string): boolean {
  * 桌面壳：唯一 AppNav + 内容区 Outlet。
  *
  * SetupScreen / 登录 / 业务页都由 AppRoutes 的嵌套路由放进 Outlet；
- * gate 态（status !== 'ready'）任务/我的置灰，本机保持可点。
+ * 导航始终可点：未就绪时点「任务/我的」回到当前的 Setup / 登录界面。
  */
 export function DesktopShell() {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { status } = useAppRuntime()
   const isHomePage = location.pathname === '/home'
   const onDesktopRoute =
     location.pathname === '/desktop' || location.pathname.startsWith('/desktop/')
@@ -75,7 +73,6 @@ export function DesktopShell() {
         onSelect={(key) => {
           void select(key)
         }}
-        disabled={status !== 'ready'}
         className="flex"
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">

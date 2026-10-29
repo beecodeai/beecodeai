@@ -1,227 +1,336 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ControlPanel } from '@/pages/desktop/control-panel'
-import type { ControlPlaneStatus, UpdateStatus } from '@/services/control-plane'
+import type {
+  ControlPlaneStatus,
+  HostSettings,
+  LogExport,
+  UpdateStatus,
+} from '@/services/control-plane'
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
+  hostSettings: vi.fn(),
   updateStatus: vi.fn(),
   saveConfig: vi.fn(),
-  hostSettings: vi.fn(),
   setKeepAwake: vi.fn(),
   setRunAsAdmin: vi.fn(),
-  repairDaemon: vi.fn(),
+  startDaemon: vi.fn(),
+  stopDaemon: vi.fn(),
   restartDaemon: vi.fn(),
+  quitDaemon: vi.fn(),
+  readLogs: vi.fn(),
+  checkUpdate: vi.fn(),
+  downloadUpdate: vi.fn(),
+  applyUpdate: vi.fn(),
+  saveLocalText: vi.fn(),
 }))
 
 vi.mock('@/services/control-plane', () => ({
   controlPlane: {
     status: mocks.status,
+    hostSettings: mocks.hostSettings,
     updateStatus: mocks.updateStatus,
     saveConfig: mocks.saveConfig,
-    startDaemon: vi.fn(),
-    stopDaemon: vi.fn(),
-    restartDaemon: mocks.restartDaemon,
-    quitDaemon: vi.fn(),
-    hostSettings: mocks.hostSettings,
     setKeepAwake: mocks.setKeepAwake,
     setRunAsAdmin: mocks.setRunAsAdmin,
-    repairDaemon: mocks.repairDaemon,
-    checkUpdate: vi.fn(),
-    downloadUpdate: vi.fn(),
-    applyUpdate: vi.fn(),
+    startDaemon: mocks.startDaemon,
+    stopDaemon: mocks.stopDaemon,
+    restartDaemon: mocks.restartDaemon,
+    quitDaemon: mocks.quitDaemon,
+    readLogs: mocks.readLogs,
+    checkUpdate: mocks.checkUpdate,
+    downloadUpdate: mocks.downloadUpdate,
+    applyUpdate: mocks.applyUpdate,
   },
+}))
+
+vi.mock('@/plugins/file-download', () => ({
+  saveLocalText: mocks.saveLocalText,
 }))
 
 const unconfigured: ControlPlaneStatus = {
   configured: false,
   server_url: null,
   computer_id: null,
-  output: '',
+  output: JSON.stringify({ health: false, taskState: 'Ready' }),
   register_state: null,
   startup_error: null,
   elevated: null,
+  daemon_build_id: '20261028000000-installed-daemon',
 }
 
-const connected: ControlPlaneStatus = {
+const running: ControlPlaneStatus = {
   configured: true,
   server_url: 'http://server.example',
-  computer_id: 1,
-  output: JSON.stringify({ health: true, taskState: 'Running', buildId: 'daemon-1' }),
+  computer_id: 3,
+  output: JSON.stringify({ health: true, taskState: 'Running', buildId: 'daemon-running' }),
   register_state: 'registered',
   startup_error: null,
+  elevated: true,
+  daemon_build_id: 'daemon-running',
+}
+
+const starting: ControlPlaneStatus = {
+  ...running,
+  output: JSON.stringify({ health: false, taskState: 'Running' }),
+  elevated: false,
+}
+
+const stopped: ControlPlaneStatus = {
+  ...running,
+  output: JSON.stringify({ health: false, taskState: 'Ready' }),
   elevated: null,
 }
 
-const feedMissing: UpdateStatus = {
-  currentVersion: '1.0.0',
-  pendingVersion: null,
+const supportedSettings: HostSettings = {
   supported: true,
-  reason: null,
-  feedConfigured: false,
-  feedReason: '未配置 Server，无法检查更新',
+  keepAwake: true,
+  runAsAdmin: false,
+  canRunAsAdmin: true,
 }
 
 const feedReady: UpdateStatus = {
-  ...feedMissing,
+  currentVersion: '1.20261028.112352',
+  pendingVersion: null,
+  supported: true,
+  reason: null,
   feedConfigured: true,
   feedReason: null,
+  feedErrorKind: null,
 }
 
-describe('ControlPanel 桌面更新与状态区刷新', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.status.mockResolvedValue(running)
+  mocks.hostSettings.mockResolvedValue(supportedSettings)
+  mocks.updateStatus.mockResolvedValue(feedReady)
+  mocks.saveConfig.mockResolvedValue('ok')
+  mocks.setKeepAwake.mockResolvedValue(undefined)
+  mocks.setRunAsAdmin.mockResolvedValue('ok')
+  mocks.startDaemon.mockResolvedValue('ok')
+  mocks.stopDaemon.mockResolvedValue('ok')
+  mocks.restartDaemon.mockResolvedValue('ok')
+  mocks.quitDaemon.mockResolvedValue(undefined)
+  mocks.readLogs.mockResolvedValue({ dir: 'C:\\Users\\x\\logs', files: [] })
+  mocks.checkUpdate.mockResolvedValue({ availableVersion: null })
+  mocks.downloadUpdate.mockResolvedValue({ version: '1.20261029.153012' })
+  mocks.applyUpdate.mockResolvedValue(undefined)
+  mocks.saveLocalText.mockResolvedValue('beecodeai-logs-20261028-221000.txt')
+})
+
+describe('ControlPanel 页面四态', () => {
+  it('未配置只显示版本 + 配置码 + 日志 + 退出，不显示运行状态/启停/版本更新', async () => {
     mocks.status.mockResolvedValue(unconfigured)
-    mocks.updateStatus.mockResolvedValue(feedMissing)
-    mocks.saveConfig.mockResolvedValue('ok')
-    mocks.hostSettings.mockResolvedValue({
-      supported: false,
-      keepAwake: true,
-      runAsAdmin: false,
-      canRunAsAdmin: false,
-    })
-    mocks.setKeepAwake.mockResolvedValue(undefined)
-    mocks.setRunAsAdmin.mockResolvedValue('ok')
-    mocks.repairDaemon.mockResolvedValue('ok')
-    mocks.restartDaemon.mockResolvedValue('ok')
-  })
-
-  it('页面打开后配置出现：下一次轮询时桌面更新随状态区刷新', async () => {
-    vi.useFakeTimers()
-    try {
-      render(<ControlPanel />)
-      await act(async () => {
-        await Promise.resolve()
-        await Promise.resolve()
-      })
-      expect(screen.getByText('未配置 Server，无法检查更新')).toBeInTheDocument()
-
-      mocks.status.mockResolvedValue(connected)
-      mocks.updateStatus.mockResolvedValue(feedReady)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4000)
-      })
-
-      expect(screen.getByText('http://server.example')).toBeInTheDocument()
-      expect(screen.getByText('检查更新')).toBeInTheDocument()
-      expect(screen.queryByText('未配置 Server，无法检查更新')).not.toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('保存配置成功后，桌面更新与状态区在同一次动作刷新中更新', async () => {
     render(<ControlPanel />)
-    await screen.findByText('未配置 Server，无法检查更新')
 
-    mocks.status.mockResolvedValue(connected)
-    mocks.updateStatus.mockResolvedValue(feedReady)
-    fireEvent.change(screen.getByPlaceholderText('粘贴 beecodeai_ 开头的安装配置'), {
-      target: { value: 'beecodeai_test_config' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '保存并重启' }))
-
-    expect(await screen.findByText('检查更新', {}, { timeout: 2000 })).toBeInTheDocument()
-    expect(screen.getByText('http://server.example')).toBeInTheDocument()
-    expect(mocks.updateStatus).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText('20261028000000-installed-daemon')).toBeInTheDocument()
+    expect(screen.getByText('守护进程版本')).toBeInTheDocument()
+    expect(screen.getByText('桌面版本')).toBeInTheDocument()
+    expect(screen.getByText('配置码')).toBeInTheDocument()
+    expect(screen.queryByText('运行状态')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '启动' })).not.toBeInTheDocument()
+    expect(screen.queryByText('版本更新')).not.toBeInTheDocument()
   })
 
-  it('更新状态读取失败后，下一次轮询自动恢复并保留重试入口', async () => {
-    vi.useFakeTimers()
-    try {
-      mocks.status.mockResolvedValue(connected)
-      mocks.updateStatus.mockRejectedValueOnce(new Error('ipc unavailable'))
-      render(<ControlPanel />)
-      await act(async () => {
-        await Promise.resolve()
-        await Promise.resolve()
-      })
+  it('读取状态失败显示失败卡与重试，不落进未配置布局', async () => {
+    mocks.status.mockRejectedValue(new Error('ipc unavailable'))
+    render(<ControlPanel />)
 
-      expect(screen.getByText(/读取更新状态失败：/)).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(await screen.findByText('读取本机状态失败。')).toBeInTheDocument()
+    expect(screen.getByText(/ipc unavailable/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.queryByText('配置码')).not.toBeInTheDocument()
+    expect(screen.queryByText('守护进程版本')).not.toBeInTheDocument()
+  })
 
-      mocks.updateStatus.mockResolvedValue(feedReady)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4000)
-      })
+  it('系统设置读取失败保留卡片并显示重试', async () => {
+    mocks.hostSettings.mockRejectedValue(new Error('settings broken'))
+    render(<ControlPanel />)
 
-      expect(screen.getByText('检查更新')).toBeInTheDocument()
-      expect(screen.queryByText(/读取更新状态失败：/)).not.toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(await screen.findByText('读取系统设置失败。')).toBeInTheDocument()
+    expect(screen.getByText('系统设置')).toBeInTheDocument()
+    expect(screen.getByText(/settings broken/)).toBeInTheDocument()
+    expect(screen.queryAllByRole('switch')).toHaveLength(0)
   })
 })
 
-describe('ControlPanel Windows 系统设置', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mocks.status.mockResolvedValue({ ...connected, elevated: false })
-    mocks.updateStatus.mockResolvedValue(feedReady)
-    mocks.hostSettings.mockResolvedValue({
-      supported: true,
-      keepAwake: true,
-      runAsAdmin: false,
-      canRunAsAdmin: true,
-    })
-    mocks.setKeepAwake.mockResolvedValue(undefined)
-    mocks.setRunAsAdmin.mockResolvedValue('ok')
-    mocks.repairDaemon.mockResolvedValue('ok')
-    mocks.restartDaemon.mockResolvedValue('ok')
+describe('ControlPanel 启停状态机', () => {
+  it('运行中：停止可点、重启可点', async () => {
+    render(<ControlPanel />)
+    const stop = await screen.findByRole('button', { name: '停止' })
+    expect(stop).toBeEnabled()
+    expect(screen.getByRole('button', { name: '重启' })).toBeEnabled()
   })
 
-  it('默认显示标准权限；关闭保持唤醒只写设置、不重启', async () => {
+  it('正在启动：显示停止，重启禁用', async () => {
+    mocks.status.mockResolvedValue(starting)
     render(<ControlPanel />)
-    expect(await screen.findByText('标准')).toBeInTheDocument()
-    expect(screen.getAllByRole('switch')).toHaveLength(2)
-
-    fireEvent.click(screen.getAllByRole('switch')[0])
-
-    await waitFor(() => expect(mocks.setKeepAwake).toHaveBeenCalledWith(false))
-    expect(mocks.restartDaemon).not.toHaveBeenCalled()
+    expect(await screen.findByText('正在启动')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '停止' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '重启' })).toBeDisabled()
   })
 
-  it('标准用户禁用管理员开关并提示加入 Administrators', async () => {
-    mocks.hostSettings.mockResolvedValue({
-      supported: true,
-      keepAwake: true,
-      runAsAdmin: false,
-      canRunAsAdmin: false,
+  it('已停止：显示启动，重启禁用', async () => {
+    mocks.status.mockResolvedValue(stopped)
+    render(<ControlPanel />)
+    expect(await screen.findByText('已停止')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '启动' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '重启' })).toBeDisabled()
+  })
+
+  it('停止成功：进度弹窗出现后自动关闭', async () => {
+    let finish: (value: string) => void = () => {}
+    mocks.stopDaemon.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve
+        }),
+    )
+    render(<ControlPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: '停止' }))
+
+    expect(await screen.findByText('正在停止守护进程…')).toBeInTheDocument()
+    finish('ok')
+    await waitFor(() => expect(screen.queryByText('正在停止守护进程…')).not.toBeInTheDocument())
+    expect(mocks.stopDaemon).toHaveBeenCalledTimes(1)
+  })
+
+  it('停止失败：弹窗显示具体错误，带复制与关闭', async () => {
+    mocks.stopDaemon.mockRejectedValue(new Error('拒绝访问'))
+    render(<ControlPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: '停止' }))
+
+    expect(await screen.findByText('停止失败')).toBeInTheDocument()
+    expect(screen.getByText('拒绝访问')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制错误信息' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+
+  it('彻底退出失败：弹窗显示退出失败，不静默', async () => {
+    mocks.quitDaemon.mockRejectedValue(new Error('daemon stop failed'))
+    render(<ControlPanel />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '彻底退出' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确定退出' }))
+
+    expect(await screen.findByText('退出失败')).toBeInTheDocument()
+    expect(screen.getByText('daemon stop failed')).toBeInTheDocument()
+  })
+})
+
+describe('ControlPanel 提示就近', () => {
+  it('检查更新无新版本：提示出现在版本更新卡内', async () => {
+    render(<ControlPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: '检查更新' }))
+
+    expect(await screen.findByText('已是最新版本')).toBeInTheDocument()
+    expect(mocks.checkUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('检查更新失败：错误显示在卡片里', async () => {
+    mocks.checkUpdate.mockRejectedValue(new Error('network down'))
+    render(<ControlPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: '检查更新' }))
+
+    expect(await screen.findByText(/检查更新失败/)).toBeInTheDocument()
+    expect(screen.getByText(/network down/)).toBeInTheDocument()
+  })
+
+  it('导出日志：有文件时组装文本并调用保存', async () => {
+    mocks.readLogs.mockResolvedValue({
+      dir: 'C:\\Users\\x\\logs',
+      files: [{ name: 'daemon.log', size: 12, truncated: false, text: 'hello log\n' }],
     })
     render(<ControlPanel />)
 
-    expect(await screen.findByText(/当前 Windows 用户不是管理员组成员/)).toBeInTheDocument()
-    expect(screen.getAllByRole('switch')[1]).toBeDisabled()
+    fireEvent.click(await screen.findByRole('button', { name: '导出日志' }))
+
+    await waitFor(() => expect(mocks.saveLocalText).toHaveBeenCalledTimes(1))
+    const [text, filename] = mocks.saveLocalText.mock.calls[0] as [string, string]
+    expect(text).toContain('艺爪编程日志导出')
+    expect(text).toContain('daemon.log')
+    expect(text).toContain('hello log')
+    expect(filename).toMatch(/^beecodeai-logs-\d{8}-\d{6}\.txt$/)
+    expect(await screen.findByText('已导出 beecodeai-logs-20261028-221000.txt')).toBeInTheDocument()
   })
 
-  it('标准用户但任务要求管理员时只提示，不显示死按钮', async () => {
-    mocks.hostSettings.mockResolvedValue({
-      supported: true,
-      keepAwake: true,
-      runAsAdmin: true,
-      canRunAsAdmin: false,
+  it('导出日志：没有日志文件时给出提示且不弹保存框', async () => {
+    render(<ControlPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: '导出日志' }))
+
+    expect(await screen.findByText('没有找到日志文件。')).toBeInTheDocument()
+    expect(mocks.saveLocalText).not.toHaveBeenCalled()
+  })
+})
+
+describe('ControlPanel 版本更新文案', () => {
+  it('开发构建：显示中文说明，不出现英文技术错误', async () => {
+    mocks.updateStatus.mockResolvedValue({
+      ...feedReady,
+      supported: false,
+      reason: '当前为开发构建，不支持检查更新（This application is not properly installed）',
+      feedConfigured: false,
+      feedReason: null,
     })
     render(<ControlPanel />)
 
-    expect(
-      await screen.findByText(/后台服务要求管理员权限，但当前 Windows 用户不在 Administrators 组/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('当前是开发构建，不能自动更新。')).toBeInTheDocument()
+    expect(screen.queryByText(/This application is not properly installed/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Daemon/)).not.toBeInTheDocument()
+  })
+
+  it('更新源地址无效：显示「更新源地址无效」，不显示“没读到服务器地址”', async () => {
+    mocks.updateStatus.mockResolvedValue({
+      ...feedReady,
+      feedConfigured: false,
+      feedReason: '更新源地址无效，无法检查更新',
+      feedErrorKind: 'invalid',
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('更新源地址无效，无法检查更新。')).toBeInTheDocument()
+    expect(screen.queryByText('没有读到服务器地址，暂时无法检查更新。')).not.toBeInTheDocument()
+  })
+
+  it('未配置更新源：显示中文说明，不渲染 Rust 原文', async () => {
+    mocks.updateStatus.mockResolvedValue({
+      ...feedReady,
+      feedConfigured: false,
+      feedReason: '未配置 Server，无法检查更新',
+      feedErrorKind: 'missing',
+    })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText('没有读到服务器地址，暂时无法检查更新。')).toBeInTheDocument()
+    expect(screen.queryByText(/未配置 Server/)).not.toBeInTheDocument()
+  })
+})
+
+describe('ControlPanel 管理员告警', () => {
+  it('运行中且未提权：提示点重启', async () => {
+    mocks.status.mockResolvedValue({ ...running, elevated: false })
+    mocks.hostSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText(/先点上面的「重启」/)).toBeInTheDocument()
+  })
+
+  it('正在启动且未提权：提示等启动完成后点重启', async () => {
+    mocks.status.mockResolvedValue({ ...starting, elevated: false })
+    mocks.hostSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
+    render(<ControlPanel />)
+
+    expect(await screen.findByText(/等它启动完成后点「重启」/)).toBeInTheDocument()
+  })
+})
+
+describe('ControlPanel 已删除的入口', () => {
+  it('没有查看详情、修复管理员权限按钮', async () => {
+    render(<ControlPanel />)
+    await screen.findByText('运行状态')
+
+    expect(screen.queryByText('查看详情')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '修复管理员权限' })).not.toBeInTheDocument()
-  })
-
-  it('管理员模式开启但实际受限时显示告警并修复', async () => {
-    mocks.hostSettings.mockResolvedValue({
-      supported: true,
-      keepAwake: true,
-      runAsAdmin: true,
-      canRunAsAdmin: true,
-    })
-    render(<ControlPanel />)
-
-    expect(await screen.findByText('受限')).toBeInTheDocument()
-    expect(screen.getByText(/管理员模式已开启，但后台服务当前不是管理员权限/)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '修复管理员权限' }))
-    await waitFor(() => expect(mocks.repairDaemon).toHaveBeenCalled())
   })
 })

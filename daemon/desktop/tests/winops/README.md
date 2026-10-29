@@ -66,7 +66,7 @@
 - 截图空图：app 窗口被遮挡/最小化时会得到空图；截图前 activate()。
 - T4「彻底退出」：工具栏按钮只打开确认框（setQuitOpen(true)）；真正退出是确认框里的「确定退出」。
   等 busy 清空 → raw.invoke("彻底退出") → raw.invoke("确定退出")；验收：app 进程 0 + .quit marker + HKCU Run 删除。
-- .quit marker 在安装目录（app_root() = exe 父目录），manual 打开会清除它；验完不要再启动 app。
+- .quit marker 在守护进程目录（%LOCALAPPDATA%\BeeCodeAI-<deployment>），manual 打开会清除它；验完不要再启动 app。
 - T5「导出 PDF」/「访问网页」入口在预览的「更多操作」popover 里，不在工具栏。
 - t5-link 走 openLink → open_webview（内嵌窗口）；系统浏览器走 openLinkInBrowser → open_external。
 - t5-external-embedded 判据：期望 URL 从被点的 `t5-link` 元素 value 读（UIA Value=href）；窗口按 app pid + title=host 匹配；Document 文本命中品牌/登录文本（非错误页）。Server root 的错误 JSON（MethodNotFound）判 fail。

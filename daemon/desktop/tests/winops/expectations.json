@@ -24,7 +24,7 @@
       {
         "id": "t4-control-panel-visible",
         "desc": "控制面可见",
-        "expected": "需要配置/运行中/已停止/未安装"
+        "expected": "配置码/运行中/已停止/已连接"
       },
       {
         "id": "t4-saved",

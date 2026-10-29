@@ -886,7 +886,7 @@ def run_t4(r, args):
 
     def control_panel():
         r.invoke("本机", expect=None, timeout=20)
-        state = r.wait_any_text(["需要配置", "运行中", "已停止", "未安装", "已连接"], timeout=60)
+        state = r.wait_any_text(["配置码", "运行中", "已停止", "已连接"], timeout=60)
         r.shot("t4-control-panel")
         if state is None:
             names = []
@@ -906,7 +906,18 @@ def run_t4(r, args):
         edit = r.find(control_type="Edit", found_index=0, timeout=8)
         r.set_text(edit, args.config_code, "config-code")
         r.invoke("保存并重启", expect=None, timeout=200)
-        found = r.wait_any_text(["运行中", "已停止"], timeout=180)
+        # 新装机器的 daemon install + 健康检查可能要几分钟，保存期间是进度弹窗盖住页面。
+        # 失败弹窗必须先识别：只等「运行中」会把真失败伪装成 420s 超时（实测踩过）。
+        deadline = time.time() + 420
+        found = None
+        while time.time() < deadline:
+            if r.try_find(name="保存配置失败", timeout=1) is not None:
+                r.shot("t4-save-failure")
+                raise Fail("保存配置失败弹窗出现（保存配置失败）")
+            hit = r.wait_any_text(["运行中", "已停止"], timeout=2)
+            if hit is not None:
+                found = hit
+                break
         if found is None:
             raise Fail("no 运行中/已停止 after 保存并重启")
         r.shot("t4-saved")
@@ -928,8 +939,10 @@ def run_t4(r, args):
 
     def quit_app():
         pid = r.app_pid
-        marker = (r.app_exe.parent if r.app_exe else
-                  Path(os.environ.get("LOCALAPPDATA", "")) / ("BeeCodeAI-%s" % args.deployment)) / ".quit"
+        # .quit 由 quit_daemon 写在守护进程目录（%LOCALAPPDATA%\BeeCodeAI-<deployment>），
+        # 不是桌面 current 目录；路径规则跟 host paths::quit_marker_path 保持同源。
+        marker = (Path(os.environ.get("LOCALAPPDATA", "")) /
+                  ("BeeCodeAI-%s" % args.deployment)) / ".quit"
         r.invoke("彻底退出", expect=None, timeout=30)
         time.sleep(1)
         for label in ("确定退出", "确认退出"):
@@ -937,7 +950,7 @@ def run_t4(r, args):
             if b is not None and b.enabled:
                 r.invoke_element(b, "确定退出")
                 break
-        deadline = time.time() + 25
+        deadline = time.time() + 90
         while time.time() < deadline and pid_alive(pid):
             time.sleep(1)
         time.sleep(1)

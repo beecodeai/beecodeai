@@ -371,14 +371,28 @@ try {
   await browser.refresh()
   await waitClickable('input[placeholder="http://server.example.com:9630"]', 25000)
   check('唯一 desktop-nav（Setup 态）', (await navCount()) === 1)
-  check('gate 态任务/我的置灰', await browser.execute(() => {
-    const disabled = (label) => document.querySelector('[data-testid="desktop-nav"] button[aria-label="' + label + '"]')?.disabled === true
-    return disabled('任务') && disabled('我的')
+  check('gate 态任务/我的可点', await browser.execute(() => {
+    const clickable = (label) => {
+      const el = document.querySelector('[data-testid="desktop-nav"] button[aria-label="' + label + '"]')
+      return el instanceof HTMLButtonElement && !el.disabled
+    }
+    return clickable('任务') && clickable('我的')
   }))
   check('gate 态本机可点', await browser.execute(() => {
     const el = document.querySelector('[data-testid="desktop-nav"] button[aria-label="本机"]')
     return el instanceof HTMLButtonElement && !el.disabled
   }))
+
+  // 进「本机」后必须能回到 Setup（修复「进本机回不去」）
+  {
+    const localButton = await browser.$('[data-testid="desktop-nav"] button[aria-label="本机"]')
+    await localButton.click()
+    await waitClickable("//h1[contains(., '本机')]", 15000)
+    const tasksButton = await browser.$('[data-testid="desktop-nav"] button[aria-label="任务"]')
+    await tasksButton.click()
+    await waitClickable('input[placeholder="http://server.example.com:9630"]', 15000)
+    check('从「本机」点「任务」回到 Setup', true)
+  }
   await assertNavAlign('Setup')
   await art.screenshot(browser, '01-setup')
 
@@ -811,10 +825,10 @@ try {
       // 有效配置码：保存并重启成功
       const configCode = process.env.BEECODEAI_GUI_CONFIG_CODE ?? ''
       if (configCode) {
-        await setReactInput('input[placeholder="粘贴 beecodeai_ 开头的安装配置"]', configCode)
+        await setReactInput('input[placeholder="粘贴配置码（beecodeai_ 开头）"]', configCode)
         const saveButton = await browser.$("//button[contains(., '保存并重启')]")
         await saveButton.click()
-        await waitText('配置已保存，Daemon 已重启。', 150000)
+        await waitText('配置已保存，守护进程已重启。', 150000)
         check('有效配置码保存并重启成功', true)
         await sleep(800)
         await art.screenshot(browser, '10-save-success')
@@ -851,16 +865,23 @@ try {
 
       await browser.refresh()
       await waitClickable("//h1[contains(., '本机')]", 15000)
-      check('/desktop 刷新恢复原路由', await browser.execute(() => document.body.innerText.includes('本机') && document.body.innerText.includes('安装配置')))
+      // 读取中态只渲染运行状态卡，等配置码卡出现再断言（四态渲染后的首屏时序）。
+      await waitText('配置码', 15000)
+      check('/desktop 刷新恢复原路由', await browser.execute(() => document.body.innerText.includes('本机') && document.body.innerText.includes('配置码')))
       await art.screenshot(browser, '05-reload')
 
-      const configInput = await browser.$('input[placeholder="粘贴 beecodeai_ 开头的安装配置"]')
+      const configInput = await browser.$('input[placeholder="粘贴配置码（beecodeai_ 开头）"]')
       if (await configInput.isExisting()) {
-        await setReactInput('input[placeholder="粘贴 beecodeai_ 开头的安装配置"]', 'beecodeai_invalid_config')
+        await setReactInput('input[placeholder="粘贴配置码（beecodeai_ 开头）"]', 'beecodeai_invalid_config')
         const save = await browser.$("//button[contains(., '保存并重启')]")
         await save.click()
-        await sleep(2500)
+        await waitText('保存配置失败', 150000)
+        await sleep(500)
         await art.screenshot(browser, '06-error')
+        // 失败弹窗是模态的：关掉再继续，否则后面的按钮全被 actionsDisabled 挡住。
+        const closeError = await browser.$("//button[normalize-space()='关闭']")
+        if (await closeError.isExisting()) await closeError.click()
+        await sleep(600)
       }
 
       // ==== T5 生命周期：关闭窗口 = 最小化到托盘（xdotool 真实关窗）====
@@ -924,7 +945,7 @@ try {
           const confirm = await browser.$("//button[contains(., '确定退出')]")
           await confirm.click()
           try {
-            await waitText('已退出。', 10000)
+            await waitText('正在退出…', 10000)
           } catch {
             // quit 会关闭 app，会话失效即表示已退出；daemon 停止由编排脚本复核。
             quitDetail = 'app exited (webdriver session closed)'

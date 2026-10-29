@@ -17,8 +17,6 @@ interface AppNavProps {
   active: AppNavKey
   onSelect: (key: AppNavKey) => void
   className?: string
-  /** Setup/登录态：任务/我的置灰不可点；本机保持可点。 */
-  disabled?: boolean
 }
 
 /**
@@ -27,8 +25,8 @@ interface AppNavProps {
  * 桌面由 DesktopShell 渲染（含「本机」）；非桌面由 TabsLayout 渲染（无「本机」）。
  * 只做展示与回调，路由与未保存守卫由调用方决定。
  */
-export function AppNav({ active, onSelect, className, disabled = false }: AppNavProps) {
-  const item = (key: AppNavKey, label: string, Icon: typeof ListTodo, itemDisabled: boolean) => {
+export function AppNav({ active, onSelect, className }: AppNavProps) {
+  const item = (key: AppNavKey, label: string, Icon: typeof ListTodo) => {
     const selected = active === key
     return (
       <button
@@ -36,14 +34,10 @@ export function AppNav({ active, onSelect, className, disabled = false }: AppNav
         key={key}
         aria-label={label}
         aria-current={selected ? 'page' : undefined}
-        disabled={itemDisabled}
-        onClick={() => {
-          if (!itemDisabled) onSelect(key)
-        }}
+        onClick={() => onSelect(key)}
         className={cn(
           'flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium transition-colors',
           selected ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
-          itemDisabled && 'cursor-not-allowed opacity-40 hover:text-muted-foreground',
         )}
       >
         <Icon size={22} />
@@ -60,9 +54,9 @@ export function AppNav({ active, onSelect, className, disabled = false }: AppNav
         className,
       )}
     >
-      {TOP_ITEMS.map((entry) => item(entry.key, entry.label, entry.icon, disabled))}
+      {TOP_ITEMS.map((entry) => item(entry.key, entry.label, entry.icon))}
       {isTauri() ? (
-        <div className="mt-auto flex flex-col pb-2">{item('desktop', '本机', Monitor, false)}</div>
+        <div className="mt-auto flex flex-col pb-2">{item('desktop', '本机', Monitor)}</div>
       ) : null}
     </nav>
   )
