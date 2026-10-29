@@ -9,7 +9,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 export const DAEMON_TARGETS = Object.freeze({
 	"linux-x64": { raw: "linux-x64", platform: "linux", architecture: "x64" },
@@ -59,7 +59,8 @@ function sha256(path) {
 
 function fileEntry(file, kind, fields = {}) {
 	return {
-		file,
+		// metadata.files[].file 是 /dl/<buildId>/ 下的文件名，不是构建机上的绝对路径。
+		file: basename(file),
 		kind,
 		...fields,
 		sha256: sha256(file),
