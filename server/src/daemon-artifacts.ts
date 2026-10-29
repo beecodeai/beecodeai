@@ -14,14 +14,7 @@ export function resolveServerArtifactsDir(): string {
   return value ? value : DEFAULT_SERVER_ARTIFACTS_DIR
 }
 
-export const ARTIFACT_KINDS = [
-  'daemon',
-  'desktop',
-  'setup',
-  'app',
-  'feed',
-  'update',
-] as const
+export const ARTIFACT_KINDS = ['daemon', 'desktop', 'setup', 'app', 'feed', 'update'] as const
 
 const artifactFileSchema = z.object({
   file: z.string().min(1),
