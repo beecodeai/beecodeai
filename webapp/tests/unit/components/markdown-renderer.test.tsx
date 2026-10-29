@@ -20,6 +20,9 @@ import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
+const htmlFixture = (name: string) =>
+  readFileSync(new URL(`./fixtures/markdown-html/${name}`, import.meta.url), 'utf8')
+
 const { mockCreateAccessUrl, mockFileRead, mockReadAccess, mockToastError } = vi.hoisted(() => ({
   mockCreateAccessUrl: vi.fn(),
   mockFileRead: vi.fn(),
@@ -1123,12 +1126,13 @@ describe('MarkdownRenderer', () => {
       expect(screen.getByText('粗').tagName).toBe('STRONG')
     })
 
-    it('过滤 script 且不保留其内容', () => {
+    it('script 按文字显示且不执行', () => {
       const { container } = render(<MarkdownRenderer content={'前 <script>alert(1)</script> 后'} />)
 
       expect(container.querySelector('script')).not.toBeInTheDocument()
-      expect(screen.queryByText(/alert/)).not.toBeInTheDocument()
-      expect(container.querySelector('p')).toHaveTextContent(/前.*后/)
+      expect(container.textContent).toContain('<script>alert(1)</script>')
+      expect(container.textContent).toContain('前')
+      expect(container.textContent).toContain('后')
     })
 
     it('过滤 on* 事件属性', () => {
@@ -1141,12 +1145,14 @@ describe('MarkdownRenderer', () => {
       expect(img?.getAttribute('onerror')).toBeNull()
     })
 
-    it('过滤不安全 URL 的 href', () => {
-      render(<MarkdownRenderer content={'<a href="javascript:alert(1)">点我</a>'} />)
+    it('a 的 href 缺失或协议不允许时按文字', () => {
+      const unsafe = render(<MarkdownRenderer content={'<a href="javascript:alert(1)">点我</a>'} />)
+      expect(unsafe.container.querySelector('a')).toBeNull()
+      expect(unsafe.container.textContent).toContain('<a href="javascript:alert(1)">点我</a>')
 
-      const link = screen.getByText('点我')
-      expect(link.tagName).toBe('A')
-      expect(link).not.toHaveAttribute('href')
+      const noHref = render(<MarkdownRenderer content={'<a>无链接</a>'} />)
+      expect(noHref.container.querySelector('a')).toBeNull()
+      expect(noHref.container.textContent).toContain('<a>无链接</a>')
     })
 
     it('开启内联 HTML 后仍保留 mention 引用与 tel 链接', () => {
