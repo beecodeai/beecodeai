@@ -255,63 +255,67 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
     if let Ok(self_executable) = std::env::current_exe() {
         command.env("BEECODEAI_HOST_BINARY", self_executable);
     }
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|error| error.to_string())?;
-    // 读线程用 channel 回传：Windows 下 daemon install 会拉起常驻守护进程，
-    // 子进程继承管道句柄后不会 EOF，直接 join 会让界面的「保存配置」永远卡住。
-    let stdout_rx = child.stdout.take().map(spawn_stream_reader);
-    let stderr_rx = child.stderr.take().map(spawn_stream_reader);
+    // 输出落临时文件而不是管道：Windows 下 daemon install 会拉起常驻守护进程，
+    // 子进程继承管道句柄后不关闭，读线程会一直等 EOF（界面「保存配置码」卡死）。
+    // 用文件没有这个共享句柄问题，也不会有留下阻塞线程的泄漏。
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or_default();
+    let stdout_path = std::env::temp_dir().join(format!("beecodeai-daemon-{}-{stamp}.out", std::process::id()));
+    let stderr_path = std::env::temp_dir().join(format!("beecodeai-daemon-{}-{stamp}.err", std::process::id()));
+    let cleanup = |paths: [&PathBuf; 2]| {
+        for path in paths {
+            let _ = fs::remove_file(path);
+        }
+    };
+    let stdout_file = match fs::File::create(&stdout_path) {
+        Ok(file) => file,
+        Err(error) => return Err(error.to_string()),
+    };
+    let stderr_file = match fs::File::create(&stderr_path) {
+        Ok(file) => file,
+        Err(error) => {
+            cleanup([&stdout_path, &stderr_path]);
+            return Err(error.to_string());
+        }
+    };
+    command.stdout(Stdio::from(stdout_file)).stderr(Stdio::from(stderr_file));
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            cleanup([&stdout_path, &stderr_path]);
+            return Err(error.to_string());
+        }
+    };
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                drain_stream(stdout_rx, Duration::from_secs(2));
-                drain_stream(stderr_rx, Duration::from_secs(2));
-                return Err("daemon command timed out".to_owned());
+                break None;
             }
-            Err(error) => return Err(error.to_string()),
+            Err(error) => {
+                cleanup([&stdout_path, &stderr_path]);
+                return Err(error.to_string());
+            }
         }
     };
-    let stdout = drain_stream(stdout_rx, Duration::from_secs(5));
-    let stderr = drain_stream(stderr_rx, Duration::from_secs(5));
-    if status.success() {
-        Ok(stdout)
-    } else {
-        Err(if stderr.is_empty() { stdout } else { stderr })
+    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
+    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+    cleanup([&stdout_path, &stderr_path]);
+    match status {
+        None => Err(if stderr.is_empty() { "daemon command timed out".to_owned() } else { format!("daemon command timed out: {}", stderr.trim()) }),
+        Some(status) if status.success() => Ok(stdout),
+        Some(_) => Err(if stderr.is_empty() { stdout } else { stderr }),
     }
 }
 
-/// 起一个读线程，把整段输出经 channel 回传（不阻塞等待 EOF）。
-fn spawn_stream_reader<R: Read + Send + 'static>(mut reader: R) -> std::sync::mpsc::Receiver<String> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(read_stream(&mut reader));
-    });
-    receiver
-}
-
-/// 有上限地收集读线程结果：进程继承管道、迟迟不 EOF 时按已读到的内容返回。
-fn drain_stream(
-    receiver: Option<std::sync::mpsc::Receiver<String>>,
-    timeout: Duration,
-) -> String {
-    match receiver {
-        Some(receiver) => receiver.recv_timeout(timeout).unwrap_or_default(),
-        None => String::new(),
-    }
-}
-
-fn read_stream<R: Read>(mut reader: R) -> String {
-    let mut buffer = Vec::new();
-    let _ = reader.read_to_end(&mut buffer);
-    String::from_utf8_lossy(&buffer).into_owned()
-}
 
 /// 首装把 current\daemon\beecodeai.exe 复制到稳定 daemon 目录（仅缺失时），并写 deployment 标记。
 /// 已存在则保留：hostSync 独占 daemon 升级，桌面升级不得降级 daemon（父提案 §4.5/R5）。
