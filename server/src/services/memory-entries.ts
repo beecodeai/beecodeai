@@ -811,7 +811,12 @@ export async function reviewMemoryEntry(
   const now = Date.now()
   return db.transaction(async (tx) => {
     const entry = await loadEntryRow(tx, input.id)
-    if (!entry || entry.deletedAt !== null) notFound(input.id)
+    if (!entry) notFound(input.id)
+    if (entry.deletedAt !== null) {
+      // 已删除条目对其他任务仍按“不存在”处理，保持改前语义，不新增暴露。
+      if (Number(entry.sourceTaskId) !== taskId) notFound(input.id)
+      throw new RpcError('MEMORY_TARGET_GONE', `记忆 ${input.id} 已删除，无法审批`)
+    }
     if (entry.status !== 'draft') throw new RpcError('MEMORY_NOT_DRAFT', '只有草稿可以审批')
     if (Number(entry.sourceTaskId) !== taskId)
       throw new RpcError('MEMORY_NOT_YOUR_TASK', '只能审批本任务产生的草稿')
