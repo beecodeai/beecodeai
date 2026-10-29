@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, expectMutation, rpc, runPrefix, serverUrl, test } from './fixtures'
+import { expect, expectMutation, rpc, runPrefix, test } from './fixtures'
 
 /**
  * 创建代码库页不配置工作区（工作子目录 / 初始化脚本 / init.sh 来源 / 工作目录缓存来源）。
