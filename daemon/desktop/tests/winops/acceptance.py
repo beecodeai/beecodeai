@@ -907,7 +907,17 @@ def run_t4(r, args):
         r.set_text(edit, args.config_code, "config-code")
         r.invoke("保存并重启", expect=None, timeout=200)
         # 新装机器的 daemon install + 健康检查可能要几分钟，保存期间是进度弹窗盖住页面。
-        found = r.wait_any_text(["运行中", "已停止"], timeout=420)
+        # 失败弹窗必须先识别：只等「运行中」会把真失败伪装成 420s 超时（实测踩过）。
+        deadline = time.time() + 420
+        found = None
+        while time.time() < deadline:
+            if r.try_find(name="保存配置失败", timeout=1) is not None:
+                r.shot("t4-save-failure")
+                raise Fail("保存配置失败弹窗出现（保存配置失败）")
+            hit = r.wait_any_text(["运行中", "已停止"], timeout=2)
+            if hit is not None:
+                found = hit
+                break
         if found is None:
             raise Fail("no 运行中/已停止 after 保存并重启")
         r.shot("t4-saved")
