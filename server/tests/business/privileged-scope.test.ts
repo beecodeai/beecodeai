@@ -346,3 +346,117 @@ describe('特权镜像任务负责人', () => {
     ).toBe(403)
   })
 })
+
+describe('凭证删除权限', () => {
+  it('非特权 Agent 删除团队凭证返回 403 PermissionDenied，且凭证未删除', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-denied', scope: 'team', teamId: 1 },
+      tokenU2,
+    )
+    expect(cred.response.status).toBe(200)
+    const denied = await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 1)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+    const row = await target.one<{ deletedAt: number | null }>(
+      'SELECT "deletedAt" FROM "credentials" WHERE "id"=$1',
+      [cred.body.id],
+    )
+    expect(row?.deletedAt).toBeNull()
+  })
+
+  it('开特权后删除团队凭证：200，软删并清空密文', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-team', scope: 'team', teamId: 1, envText: 'TOKEN=1' },
+      tokenU2,
+    )
+    expect(cred.response.status).toBe(200)
+    expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
+    const ok = await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 1)
+    expect(ok.response.status).toBe(200)
+    expect(ok.body).toEqual({ deleted: true })
+    const row = await target.one<{ deletedAt: number | null; envText: string | null }>(
+      'SELECT "deletedAt","envText" FROM "credentials" WHERE "id"=$1',
+      [cred.body.id],
+    )
+    expect(Number(row?.deletedAt)).toBeGreaterThan(0)
+    expect(row?.envText).toBe('')
+  })
+
+  it('开特权后删除负责人个人凭证：200', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-u2-personal', scope: 'personal' },
+      tokenU2,
+    )
+    expect(cred.response.status).toBe(200)
+    expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
+    expect(
+      (await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 1)).response.status,
+    ).toBe(200)
+  })
+
+  it('开特权后删除他人个人凭证（负责人非超管）：403', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-u3-personal', scope: 'personal' },
+      tokenU3,
+    )
+    expect(cred.response.status).toBe(200)
+    expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
+    const denied = await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 1)
+    expect(denied.response.status).toBe(403)
+  })
+
+  it('开特权后删除本任务的任务级凭证：200', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-task-1', scope: 'task', taskId: 1 },
+      tokenU2,
+    )
+    expect(cred.response.status).toBe(200)
+    expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
+    expect(
+      (await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 1)).response.status,
+    ).toBe(200)
+  })
+
+  it('开特权后删除同团队其他任务的任务级凭证：200（跨任务清理）', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-task-2', scope: 'task', taskId: 2 },
+      tokenU2,
+    )
+    expect(cred.response.status).toBe(200)
+    expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
+    expect(
+      (await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 1)).response.status,
+    ).toBe(200)
+  })
+
+  it('非特权 Agent 删除本任务的任务级凭证：仍 403', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-task-denied', scope: 'task', taskId: 1 },
+      tokenU2,
+    )
+    expect(cred.response.status).toBe(200)
+    const denied = await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 1)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+  })
+
+  it('超管负责人的特权 Agent 删除他人个人凭证：200（镜像超管范围）', async () => {
+    const cred = await humanRpc(
+      'credential/create',
+      { name: 'delete-u3-by-superadmin', scope: 'personal' },
+      tokenU3,
+    )
+    expect(cred.response.status).toBe(200)
+    expect((await enterPrivilege(tokenU1, 3)).response.status).toBe(200)
+    expect(
+      (await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 3)).response.status,
+    ).toBe(200)
+  })
+})
