@@ -262,7 +262,7 @@ beecodeai-enterprise-<buildId>/
 
 产品**没有自动默认引擎**：新建智能体时引擎初始为空，必须按该电脑已装引擎手选。因此对外说的「默认 DeepSeek Harness + 官方 DeepSeek」由**交付预置**保证。首装 Server、装好 daemon 后：
 
-1. 在「电脑」页给目标电脑安装 **DeepSeek Harness** 引擎。引擎装在 daemon 用户的 `~/.local/bin`，daemon 主机需要能访问镜像源（见 §3.7）。
+1. 在「电脑」页给目标电脑安装 **DeepSeek Harness** 引擎。Linux / macOS 装在 daemon 用户的 `~/.local/bin`，需要能访问镜像源；Windows 装官方桌面版到 `%LOCALAPPDATA%\Programs\DeepSeek Harness`，从 download.deepseek.com 下载官方安装器，不需要 Node。详见 §3.7。
 2. 在「模型」页新建供应商 **官方 DeepSeek**：填客户自备的 API Key；Anthropic 兼容地址填 `https://api.deepseek.com/anthropic`，OpenAI 兼容地址填 `https://api.deepseek.com/v1`；保存后**跑一次真实调用**确认可用。
 3. 在「智能体」页新建一个使用 **DeepSeek Harness + DeepSeek 模型**的智能体（例如「程序员」）。
 
@@ -420,11 +420,12 @@ Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCod
 
 ### 3.7 编程引擎（Runtime）安装 / 升级的网络前提
 
-daemon 按用户在 APP「电脑」页触发的安装/升级，把编程引擎装到 daemon 用户的 ~/.local/bin（Windows 为 %USERPROFILE%\.local），不随企业离线包分发。daemon 主机需要能访问：
+daemon 按用户在 APP「电脑」页触发的安装/升级，把编程引擎装到 daemon 用户的 ~/.local/bin（Windows 为 %USERPROFILE%\.local），不随企业离线包分发。例外是 Windows 上的 DeepSeek Harness：装官方桌面版到 %LOCALAPPDATA%\Programs\DeepSeek Harness，自带 dsh 运行时、不需要 Node。daemon 主机需要能访问：
 
 | 引擎 | 来源 | 说明 |
 |---|---|---|
-| claude / codex / opencode / codebuddy / pi / deepseekharness / ccusage | https://registry.npmmirror.com | npm 包，安装命令内写死 --registry |
+| claude / codex / opencode / codebuddy / pi / deepseekharness（Linux / macOS）/ ccusage | https://registry.npmmirror.com | npm 包，安装命令内写死 --registry |
+| deepseekharness（Windows） | https://download.deepseek.com | 官方桌面版安装器（dsh-latest-windows-x64.exe），不需要 Node |
 | goose | https://registry.npmjs.org | npmmirror 缺其平台二进制 |
 | qwen | https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com | 阿里云 OSS 安装脚本 |
 | kimi | https://code.kimi.com | 官方安装脚本与版本接口 |
