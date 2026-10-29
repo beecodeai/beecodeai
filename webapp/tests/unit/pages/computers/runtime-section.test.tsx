@@ -8,8 +8,8 @@ import { cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   dependencyAvailabilityText,
-  formatDependencyVersion,
   installPhaseText,
+  isRuntimeSelectable,
   runtimeAvailabilityText,
 } from '@/lib/runtime-availability'
 import type { RuntimeInfo, SystemDependencyInfo } from '@/lib/schemas/computer-capabilities'
@@ -106,7 +106,7 @@ describe('runtimeAvailabilityText', () => {
     expect(dependencyAvailabilityText(makeDependency())).toBe('未安装 · 拉取代码、执行命令需要它')
     expect(
       dependencyAvailabilityText(makeDependency({ status: 'ready', version: '2.56.0.windows.4' })),
-    ).toBe('v2.56.0.4')
+    ).toBe('v2.56.0.windows.4')
     expect(
       dependencyAvailabilityText(
         makeDependency({
@@ -116,8 +116,16 @@ describe('runtimeAvailabilityText', () => {
           updateAvailable: true,
         }),
       ),
-    ).toBe('当前 v2.56.0.3 · 可升级到 v2.56.0.4')
-    expect(formatDependencyVersion('2.56.0.windows.4')).toBe('2.56.0.4')
+    ).toBe('当前 v2.56.0.windows.3 ·\n可升级到 v2.56.0.windows.4')
+  })
+
+  it('被依赖阻塞的 Runtime 不可被选中', () => {
+    expect(
+      isRuntimeSelectable(
+        makeRuntimeInfo({ availability: 'available', blockedByDependency: 'git-for-windows' }),
+      ),
+    ).toBe(false)
+    expect(isRuntimeSelectable(makeRuntimeInfo({ availability: 'available' }))).toBe(true)
   })
 
   it('安装阶段文案不含时长（时长只在会轮询的详情页拼接）', () => {

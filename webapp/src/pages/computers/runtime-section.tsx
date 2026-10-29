@@ -192,10 +192,10 @@ export function RuntimeSection({
                   <p
                     className={
                       info.status === 'error'
-                        ? 'mt-0.5 text-xs text-destructive'
+                        ? 'mt-0.5 whitespace-pre-line text-xs text-destructive'
                         : info.status === 'ready'
-                          ? 'mt-0.5 text-xs text-emerald-600'
-                          : 'mt-0.5 text-xs text-muted-foreground'
+                          ? 'mt-0.5 whitespace-pre-line text-xs text-emerald-600'
+                          : 'mt-0.5 whitespace-pre-line text-xs text-muted-foreground'
                     }
                   >
                     {info.status === 'installing' &&
