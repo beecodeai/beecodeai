@@ -221,8 +221,8 @@ describe('repo read access (member-only)', () => {
   it('可见集缓存：外部 SQL 加成员 TTL 内不生效，清缓存后生效', async () => {
     expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(403)
     await target.client.query(
-      'INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=1),$1,$2,1,1)',
-      [C.id, 'member'],
+      'INSERT INTO "teamMembers" ("teamId","userId","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=1),$1,1,1)',
+      [C.id],
     )
     expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(403)
     clearRepoVisibilityCache()

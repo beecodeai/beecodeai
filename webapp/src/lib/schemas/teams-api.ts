@@ -3,7 +3,6 @@
  */
 
 export type TeamUserStatus = 'active' | 'disabled' | 'unknown'
-export type TeamMemberRole = 'maintainer' | 'member'
 export type TeamAgentStatus = 'active' | 'unavailable' | 'unknown'
 
 export interface TeamOwner {
@@ -15,7 +14,6 @@ export interface TeamOwner {
 
 export interface TeamMember {
   userId: number
-  role: TeamMemberRole
   displayName: string
   email: string
   status: TeamUserStatus
@@ -72,7 +70,6 @@ export interface UpdateTeamParams {
 export interface AddTeamMemberParams {
   teamId: number
   userId: number
-  role?: TeamMemberRole
 }
 
 export interface RemoveTeamMemberParams {

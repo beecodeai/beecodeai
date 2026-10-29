@@ -73,7 +73,7 @@ beforeEach(async () => {
   )
   await target.client.query(`UPDATE "teams" SET "agentIds"='[1,2,3]'::jsonb WHERE "id"=1`)
   await target.client.query(
-    `INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES (1,$1,'member',1,1),(1,$2,'member',1,1)`,
+    `INSERT INTO "teamMembers" ("teamId","userId","createdAt","updatedAt") VALUES (1,$1,1,1),(1,$2,1,1)`,
     [u2, u3],
   )
   await target.client.query(

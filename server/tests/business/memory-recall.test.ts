@@ -63,7 +63,6 @@ async function seed() {
     id: 1,
     teamId: 1,
     userId: 1,
-    role: 'member',
     createdAt: 1,
     updatedAt: 1,
   })

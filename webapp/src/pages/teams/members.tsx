@@ -237,46 +237,25 @@ export function TeamMembers() {
                     {member.userId === currentUserId ? '（我）' : ''}
                   </span>
                   <span className="mt-1 block truncate text-[13px] leading-[19px] text-muted-foreground">
-                    {member.role === 'maintainer' ? '维护者' : '成员'} · {member.email}
+                    {member.email}
                   </span>
                 </span>
                 {team.canGovern ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={pending}
-                      aria-label={`${member.role === 'maintainer' ? '设为成员' : '设为维护者'} ${member.displayName}`}
-                      onClick={() =>
-                        void run(async () => {
-                          const client = getClient()
-                          if (!client) return
-                          await client.team.addMember({
-                            teamId: id,
-                            userId: member.userId,
-                            role: member.role === 'maintainer' ? 'member' : 'maintainer',
-                          })
-                        })
-                      }
-                    >
-                      {member.role === 'maintainer' ? '设为成员' : '设为维护者'}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={pending}
-                      aria-label={`移除成员 ${member.displayName}`}
-                      onClick={() =>
-                        void run(async () => {
-                          const client = getClient()
-                          if (!client) return
-                          await client.team.removeMember({ teamId: id, userId: member.userId })
-                        })
-                      }
-                    >
-                      <Trash2 size={16} />
-                    </Button>
-                  </>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={pending}
+                    aria-label={`移除成员 ${member.displayName}`}
+                    onClick={() =>
+                      void run(async () => {
+                        const client = getClient()
+                        if (!client) return
+                        await client.team.removeMember({ teamId: id, userId: member.userId })
+                      })
+                    }
+                  >
+                    <Trash2 size={16} />
+                  </Button>
                 ) : null}
               </div>
             ))}
