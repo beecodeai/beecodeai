@@ -825,6 +825,11 @@ try {
       // 有效配置码：保存并重启成功
       const configCode = process.env.BEECODEAI_GUI_CONFIG_CODE ?? ''
       if (configCode) {
+        const reconfig = await browser.$("//button[normalize-space()='重新配置']")
+        if (await reconfig.isExisting()) {
+          await reconfig.click()
+          await sleep(400)
+        }
         await setReactInput('input[placeholder="粘贴配置码（beecodeai_ 开头）"]', configCode)
         const saveButton = await browser.$("//button[contains(., '保存并重启')]")
         await saveButton.click()
@@ -865,11 +870,16 @@ try {
 
       await browser.refresh()
       await waitClickable("//h1[contains(., '本机')]", 15000)
-      // 读取中态只渲染运行状态卡，等配置码卡出现再断言（四态渲染后的首屏时序）。
-      await waitText('配置码', 15000)
-      check('/desktop 刷新恢复原路由', await browser.execute(() => document.body.innerText.includes('本机') && document.body.innerText.includes('配置码')))
+      // 读取中态只渲染运行状态卡，等运行状态出现再断言（四态渲染后的首屏时序）。
+      await waitText('运行状态', 15000)
+      check('/desktop 刷新恢复原路由', await browser.execute(() => document.body.innerText.includes('本机') && document.body.innerText.includes('运行状态')))
       await art.screenshot(browser, '05-reload')
 
+      const reconfigAfterReload = await browser.$("//button[normalize-space()='重新配置']")
+      if (await reconfigAfterReload.isExisting()) {
+        await reconfigAfterReload.click()
+        await sleep(400)
+      }
       const configInput = await browser.$('input[placeholder="粘贴配置码（beecodeai_ 开头）"]')
       if (await configInput.isExisting()) {
         await setReactInput('input[placeholder="粘贴配置码（beecodeai_ 开头）"]', 'beecodeai_invalid_config')
@@ -886,7 +896,7 @@ try {
 
       // ==== T5 生命周期：关闭窗口 = 最小化到托盘（xdotool 真实关窗）====
       // 隐藏主窗口会让 WebKitWebDriver 会话失效，只能整体最后跑；
-      // 此时跳过「彻底退出」（T4 已单独验证，两者无法在同一会话内共存）。
+      // 此时跳过「停止服务并退出」（T4 已单独验证，两者无法在同一会话内共存）。
       if (process.env.BEECODEAI_GUI_LIFECYCLE === '1') {
         const visibleBefore = await searchVisibleMain()
         check('T5 关闭前主窗口可见', visibleBefore.length > 0, visibleBefore)
@@ -933,12 +943,12 @@ try {
         check('T5 恢复后 webview 有渲染内容', await hasContent(join(art.dir, '26-t5-tray-restored.png')))
       }
 
-      // 彻底退出：停止 daemon（放最后，quit 后 app 关闭、WebDriver 会话会失效）
+      // 停止服务并退出：停止 daemon（放最后，quit 后 app 关闭、WebDriver 会话会失效）
       if (process.env.BEECODEAI_GUI_LIFECYCLE !== '1') {
         let quitOk = false
       let quitDetail = ''
       try {
-        const quitButton = await browser.$("//button[normalize-space()='彻底退出']")
+        const quitButton = await browser.$("//button[normalize-space()='停止服务并退出']")
         if (await quitButton.isEnabled()) {
           await quitButton.click()
           await waitClickable("//button[contains(., '确定退出')]", 10000)
@@ -956,7 +966,7 @@ try {
       } catch (error) {
         quitDetail = String(error)
       }
-        checks.push({ name: '彻底退出成功（已退出）', ok: quitOk, detail: quitDetail })
+        checks.push({ name: '停止服务并退出成功（已退出）', ok: quitOk, detail: quitDetail })
       }
     }
   }

@@ -71,8 +71,8 @@ node daemon/desktop/tests/gui/run.mjs
   隐藏窗口时 WebKitWebDriver 无法截图，隐藏态只用 xdotool 断言。
 - `BEECODEAI_GUI_MIN_ONLY=1`：登录后只跑到最小尺寸断言即结束（抛哨兵复用既有 finally 收尾），只用于小屏回归，不是「少测」的理由。
 - **控制面（Linux，需把 daemon 安装到 GUI 可见的 data root）**：在同一 harness 编排里已跑通
-  「B3 preflight → 运行中/已连接 → 有效配置码保存并重启 → 停止→已停止 → 启动→运行中 → 重启→运行中 →
-  彻底退出（systemd inactive）」；daemon 未安装时控制面显示「需要配置」，不作为通过证据。
+  「B3 preflight → 运行中/已连接 → 点「重新配置」后有效配置码保存并重启 → 停止→已停止 → 启动→运行中 → 重启→运行中 →
+  停止服务并退出（systemd inactive）」；daemon 未安装时控制面显示「需要配置」，不作为通过证据。
 - **T5 桌面平台服务（需 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR`，仅 devtools 构建生效）**：
   ① 剪贴板：About 点击复制 build id → `xclip` 读回一致；
   ② 诊断导出：真实点击 → 真实文件含注入标记；
@@ -86,7 +86,7 @@ node daemon/desktop/tests/gui/run.mjs
   覆盖 `saveLocalText` null/Err、`enqueueDownload` canceled/failed。
   - `BEECODEAI_GUI_HARNESS_BUILD_ID` 只用于校验剪贴板复制内容（不触发 T4 的 daemon buildId 检查）；
     `BEECODEAI_GUI_BUILD_ID` 需要已安装并配置 daemon，否则该 T4 检查会失败。
-  - `BEECODEAI_GUI_LIFECYCLE=1` 跑「关闭=托盘 + 单实例恢复」并跳过「彻底退出」：隐藏主窗口会让
+  - `BEECODEAI_GUI_LIFECYCLE=1` 跑「关闭=托盘 + 单实例恢复」并跳过「停止服务并退出」：隐藏主窗口会让
     WebKitWebDriver 会话失效，两者无法在同一自动化会话内共存（quit 由默认 T4 运行覆盖）。
   - `BEECODEAI_GUI_DIALOG_PROBE=1`：不设 `HARNESS_SAVE_DIR`，点导出触发真实 GTK 保存对话框，
     截图后用 Escape 取消；专门产出原生取消证据。
@@ -97,7 +97,7 @@ node daemon/desktop/tests/gui/run.mjs
 
 | 层 | 环境 | 覆盖 | 状态 |
 |---|---|---|---|
-| Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 态导航可点、从本机回 Setup；`/desktop` 与任务详情 last-route reload；缩到系统最小（四档 inner 命中 min / `lg` 断点 / 无双滚动条）；**控制面 5 态**（B3 preflight / 运行中·已连接 / 有效配置码保存并重启 / 停止 / 启动 / 重启 / 彻底退出，buildId 一致） | **自动断言通过**（只代表 Linux 层） |
+| Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 态导航可点、从本机回 Setup；`/desktop` 与任务详情 last-route reload；缩到系统最小（四档 inner 命中 min / `lg` 断点 / 无双滚动条）；**控制面 5 态**（B3 preflight / 运行中·已连接 / 点「重新配置」后有效配置码保存并重启 / 停止 / 启动 / 重启 / 停止服务并退出，buildId 一致） | **自动断言通过**（只代表 Linux 层） |
 | Linux 快速层（T5） | 同上 + `xdotool`/`import` 共享同一 Xvfb DISPLAY | 剪贴板读回；诊断导出真实文件；附件下载字节一致且无 `.part`；内嵌外链窗口标题+内容；图片预览 naturalWidth；原生打印对话框 + 取消；系统浏览器窗口；关闭=托盘 + 单实例恢复且恢复后有内容 | **自动断言通过**（只代表 Linux 层） |
 | Windows 真实层 | session 1 真机 + **devtools harness 构建**（非生产包） | 控制面「运行中/已连接」、buildId 一致（15424） | **真机截图通过**；WebDriver attach 未跑通 |
 

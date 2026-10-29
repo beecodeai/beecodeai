@@ -903,6 +903,11 @@ def run_t4(r, args):
     def save_config():
         if not args.config_code:
             raise Skip("no --config-code")
+        # 已配置时配置卡默认收起，先点「重新配置」展开；未配置时输入框直接可见。
+        reconfig = r.try_find(name="重新配置", control_type="Button", timeout=2)
+        if reconfig is not None:
+            r.invoke_element(reconfig, "重新配置")
+            time.sleep(1)
         edit = r.find(control_type="Edit", found_index=0, timeout=8)
         r.set_text(edit, args.config_code, "config-code")
         r.invoke("保存并重启", expect=None, timeout=200)
@@ -943,7 +948,7 @@ def run_t4(r, args):
         # 不是桌面 current 目录；路径规则跟 host paths::quit_marker_path 保持同源。
         marker = (Path(os.environ.get("LOCALAPPDATA", "")) /
                   ("BeeCodeAI-%s" % args.deployment)) / ".quit"
-        r.invoke("彻底退出", expect=None, timeout=30)
+        r.invoke("停止服务并退出", expect=None, timeout=30)
         time.sleep(1)
         for label in ("确定退出", "确认退出"):
             b = r.try_find(name=label, control_type="Button", timeout=4)

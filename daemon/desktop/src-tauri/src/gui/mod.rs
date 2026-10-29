@@ -352,7 +352,7 @@ fn ensure_daemon_seed() -> Result<(), String> {
     Ok(())
 }
 
-/// 写 HKCU Run 自启动（GUI 启动与 install hook 共用；「彻底退出」会删除它）。
+/// 写 HKCU Run 自启动（GUI 启动与 install hook 共用；「停止服务并退出」会删除它）。
 #[cfg(windows)]
 fn write_autostart_registry() {
     if let Ok(executable) = std::env::current_exe() {
