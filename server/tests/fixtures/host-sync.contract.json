@@ -45,7 +45,7 @@
     "missing": "20260917000003-cccccccccccc"
   },
   "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "packageFile": "beecodeai-linux-x64.tar.gz",
+  "packageFile": "beecodeai-linux-x64",
   "scenarios": [
     {
       "name": "not_installed",
@@ -112,7 +112,7 @@
       "response": {
         "action": "install",
         "buildId": "20260917000002-bbbbbbbbbbbb",
-        "path": "/dl/20260917000002-bbbbbbbbbbbb/beecodeai-linux-x64.tar.gz",
+        "path": "/dl/20260917000002-bbbbbbbbbbbb/beecodeai-linux-x64",
         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "stored": {
@@ -188,7 +188,7 @@
       "response": {
         "action": "install",
         "buildId": "20260917000002-bbbbbbbbbbbb",
-        "path": "/dl/20260917000002-bbbbbbbbbbbb/beecodeai-linux-x64.tar.gz",
+        "path": "/dl/20260917000002-bbbbbbbbbbbb/beecodeai-linux-x64",
         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "stored": {

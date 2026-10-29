@@ -73,39 +73,50 @@ test('rejects non-canonical formal target platform values', async () => {
 
 test('generates a formal target from dist artifact facts', async () => {
   const dist = resolve(root, 'dist')
+  const buildId = '20260825000000-123456789abc'
+  const serverArtifactsDir = resolve(dist, 'server-artifacts', buildId)
   await mkdir(resolve(dist, 'acceptance'), { recursive: true })
-  await mkdir(resolve(dist, 'daemon'), { recursive: true })
+  await mkdir(serverArtifactsDir, { recursive: true })
+  for (const arch of ['amd64', 'arm64']) {
+    await mkdir(resolve(dist, 'release', `beecodeai-${buildId}`, 'images', arch), {
+      recursive: true,
+    })
+    await writeFile(
+      resolve(dist, 'release', `beecodeai-${buildId}`, 'images', arch, 'beecodeai-server.docker'),
+      'server-image-' + arch,
+    )
+  }
   await writeFile(
     resolve(dist, 'build-info.json'),
-    JSON.stringify({ buildId: '20260825000000-123456789abc' }),
+    JSON.stringify({ buildId }),
   )
   await writeFile(
     resolve(dist, 'acceptance/beecodeai-runtime-test.audit.json'),
     JSON.stringify({
-      buildId: '20260825000000-123456789abc',
+      buildId,
       gitSha: '123456789abcdef0123456789abcdef012345678',
       sha256: 'c'.repeat(64),
     }),
   )
   await writeFile(
-    resolve(dist, 'daemon/metadata.json'),
+    resolve(serverArtifactsDir, 'metadata.json'),
     JSON.stringify({
-      schemaVersion: 1,
-      buildId: '20260825000000-123456789abc',
+      schemaVersion: 2,
+      buildId,
       gitSha: '123456789abcdef0123456789abcdef012345678',
       createdAt: 1789000000000,
-      targets: [
+      files: [
         {
-          target: 'macos-arm64',
+          kind: 'daemon',
           platform: 'macos',
           arch: 'arm64',
-          file: 'beecodeai-macos-arm64.zip',
-          format: 'zip',
+          file: 'beecodeai-macos-arm64',
+          format: 'raw',
           sha256: 'b'.repeat(64),
           size: 1,
         },
         {
-          target: 'windows-x64',
+          kind: 'daemon',
           platform: 'windows',
           arch: 'x64',
           file: 'beecodeai-windows-x64.exe',
@@ -113,25 +124,22 @@ test('generates a formal target from dist artifact facts', async () => {
           sha256: 'd'.repeat(64),
           size: 1,
         },
-        // The installer target shares platform/arch; the daemon manifest must
-        // still resolve the raw daemon entry above.
         {
-          target: 'windows-x64-setup',
+          kind: 'setup',
           platform: 'windows',
           arch: 'x64',
-          file: 'beecodeai-windows-x64-setup.exe',
+          file: 'beecodeai-setup-windows-x64.exe',
           displayName: '艺爪编程安装程序-20260825000000-123456789abc.exe',
           format: 'exe',
           sha256: 'e'.repeat(64),
           size: 1,
         },
       ],
-      apps: [],
     }),
   )
-  await writeFile(resolve(dist, 'server.docker'), 'server-image')
   const manifest = await generateFormalTargetManifest({
     distRoot: dist,
+    serverArtifactsDir,
     targetId: 'target-1',
     serverUrl: 'http://127.0.0.1:9630',
     reportRoot: resolve(root, 'reports'),
@@ -147,6 +155,7 @@ test('generates a formal target from dist artifact facts', async () => {
   const windowsFixtureRepoRoot = 'C:/Users/tester/beecodeai-runtime-test/repo'
   const windowsManifest = await generateFormalTargetManifest({
     distRoot: dist,
+    serverArtifactsDir,
     targetId: 'windows-target',
     serverUrl: 'http://127.0.0.1:9630',
     reportRoot: resolve(root, 'windows-reports'),
@@ -161,6 +170,7 @@ test('generates a formal target from dist artifact facts', async () => {
   const homeRelativeFixtureRepoRoot = '~/beecodeai-runtime-test/repo'
   const homeRelativeManifest = await generateFormalTargetManifest({
     distRoot: dist,
+    serverArtifactsDir,
     targetId: 'home-relative-target',
     serverUrl: 'http://127.0.0.1:9630',
     reportRoot: resolve(root, 'home-relative-reports'),

@@ -91,16 +91,17 @@ export async function generateFormalTargetManifest({
   computerId,
   platform,
   architecture,
+  serverArtifactsDir,
   read = readFile,
 } = {}) {
   if (!isAbsolute(reportRoot)) throw new Error('reportRoot must be an absolute controller path')
   if (!nonempty(fixtureRepoRoot)) throw new Error('fixtureRepoRoot is required')
+  if (!nonempty(serverArtifactsDir)) throw new Error('serverArtifactsDir is required')
   const root = resolve(distRoot)
-  const [buildInfo, verifierAudit, daemonMetadata, serverArchive] = await Promise.all([
+  const [buildInfo, verifierAudit, daemonMetadata] = await Promise.all([
     read(join(root, 'build-info.json'), 'utf8').then(JSON.parse),
     read(join(root, 'acceptance', 'beecodeai-runtime-test.audit.json'), 'utf8').then(JSON.parse),
-    read(join(root, 'daemon', 'metadata.json'), 'utf8').then(JSON.parse),
-    read(join(root, 'server.docker'), null),
+    read(join(serverArtifactsDir, 'metadata.json'), 'utf8').then(JSON.parse),
   ])
   const buildId = buildInfo?.buildId
   const gitSha = verifierAudit?.gitSha
@@ -112,10 +113,11 @@ export async function generateFormalTargetManifest({
     daemonMetadata?.gitSha !== gitSha
   )
     throw new Error('Dist artifacts do not share buildId and gitSha')
-  // Match by canonical target name (e.g. windows-x64): Windows publishes both a
-  // raw daemon target and a `-setup` installer target that share platform/arch.
-  const target = daemonMetadata.targets?.find(
-    (item) => item.target === `${platform}-${architecture}`,
+  const target = daemonMetadata.files?.find(
+    (item) =>
+      item.kind === 'daemon' &&
+      item.platform === platform &&
+      item.arch === architecture,
   )
   if (!target) throw new Error('Daemon target not found')
   if (!isCanonicalPlatform(target.platform)) {
@@ -123,6 +125,11 @@ export async function generateFormalTargetManifest({
   }
   const daemonSha256 = target.sha256
   if (!daemonSha256) throw new Error('Daemon target has no packaged SHA-256')
+  const serverArch = architecture === 'x64' ? 'amd64' : architecture
+  const serverArchive = await read(
+    join(root, 'release', `beecodeai-${buildId}`, 'images', serverArch, 'beecodeai-server.docker'),
+    null,
+  )
   const manifest = {
     schemaVersion: 1,
     manifestType: 'formal-target',

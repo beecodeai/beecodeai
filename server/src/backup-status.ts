@@ -5,7 +5,7 @@ import { RpcError } from './errors.js'
 /**
  * 宿主自动备份状态目录的只读消费者（任务 #43881）。
  *
- * 数据源契约见 deploy/enterprise/backup/README.md §状态目录契约：
+ * 数据源契约见 deploy/installer/backup/README.md §状态目录契约：
  *   <dir>/enabled.json                         启用标记（顶层，非运行记录）
  *   <dir>/<YYYY-MM>/<启动时刻>-<6位随机>.jsonl  一次运行一个文件，事件行
  *

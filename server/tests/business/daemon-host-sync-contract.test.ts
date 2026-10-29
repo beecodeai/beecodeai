@@ -75,17 +75,17 @@ function writeMetadata(buildId: string): void {
   writeFileSync(
     join(dir, 'metadata.json'),
     JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 2,
       buildId,
       gitSha: 'f'.repeat(40),
       createdAt: 1,
-      targets: [
+      files: [
         {
-          target: 'linux-x64',
+          kind: 'daemon',
           platform: 'linux',
           arch: 'x64',
           file: FIXTURE.packageFile,
-          format: 'tar.gz',
+          format: 'raw',
           sha256: FIXTURE.sha256,
           size: 1,
         },

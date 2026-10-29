@@ -135,7 +135,7 @@ describe('InstallPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
     expect(useActionSheetStore.getState().target).toEqual({
       kind: 'link',
-      href: `http://browser.test:9630/dl/${BUILD}/beecodeai-windows-x64-setup.exe`,
+      href: `http://browser.test:9630/dl/${BUILD}/beecodeai-setup-windows-x64.exe`,
       label: '艺爪编程安装程序',
       filename: `艺爪编程安装程序-${BUILD}.exe`,
       actions: ['download', 'copy-link'],

@@ -171,7 +171,7 @@ describe('About page', () => {
     fireEvent.click(screen.getByRole('button', { name: /安卓 App/ }))
     expect(useActionSheetStore.getState().target).toEqual({
       kind: 'link',
-      href: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-android-prod.apk',
+      href: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-app-android.apk',
       label: '安卓 App',
       filename: '艺爪编程-正式版-20260816051456-server.apk',
       actions: ['download', 'copy-link'],
@@ -180,7 +180,7 @@ describe('About page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Windows 安装程序/ }))
     expect(useActionSheetStore.getState().target).toEqual({
       kind: 'link',
-      href: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-windows-x64-setup.exe',
+      href: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-setup-windows-x64.exe',
       label: 'Windows 安装程序',
       filename: '艺爪编程安装程序-20260816051456-server.exe',
       actions: ['download', 'copy-link'],

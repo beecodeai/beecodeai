@@ -1,7 +1,7 @@
 # 本地试用：一个 Server + 一个 PostgreSQL，一条命令起完整的中心服务。
 #
 # 这不是生产部署：数据库口令、主密钥都写死在文件里，仅用于本机试用。
-# 生产部署请用 deploy/enterprise/deploy.sh，见 docs/enterprise-runbook.md。
+# 生产部署用生成的 install.sh，见 docs/deployment-runbook.md。
 #
 # 首次管理员登录：
 #   1) docker compose up -d --build

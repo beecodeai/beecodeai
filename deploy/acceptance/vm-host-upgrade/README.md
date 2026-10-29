@@ -13,7 +13,7 @@
 - 三个构建输入：
   - --main-binary：main 分支 linux-x64 裸 daemon 二进制；
   - --main-sha：main 的 git SHA（脚本用二进制 --version 校验其后 12 位）；
-  - --new-package-dir：目标 SHA 的 deploy/build-daemon.mjs --target linux-x64 产物目录（含 beecodeai-linux-x64.tar.gz + metadata.json）；
+  - --new-package-dir：目标构建的 build/server-artifacts/<buildId>/ 目录（含 beecodeai-linux-x64 + metadata.json）；
   - --sha：目标 product git SHA（必须与 metadata.gitSha 前缀一致）。
 
 ## 用法
@@ -23,7 +23,7 @@
       --sha 8e188786e872889e35595adee00a73c955573fd0 \
       --main-sha ce1c3938e6f4d274228b2d08845df4e2a1e358ac \
       --main-binary /path/to/main/beecodeai-linux-x64 \
-      --new-package-dir /path/to/new/dist/daemon \
+      --new-package-dir /path/to/new/build/server-artifacts/<buildId> \
       --bridge 192.168.122.1
 
 可选：--deployment hu（默认）、--evidence-dir <dir>、--keep-vm、--keep-env（保留 VM 与 acceptance env 供人工截图；用完请手动清理）。

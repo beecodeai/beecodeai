@@ -3,29 +3,24 @@ import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	cpSync,
-	createReadStream,
-	createWriteStream,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { createGzip } from "node:zlib";
 
 import {
 	DAEMON_TARGETS,
 	packageDaemonArtifacts,
 	targetDefinition,
 } from "./daemon-artifacts.mjs";
-import { defaultWriteImage } from "./release.mjs";
-import { downloadTeaArtifacts } from "./tea-artifacts.mjs";
+import { assertImageArchiveComplete } from "./images.mjs";
 
 export { DAEMON_TARGETS, packageDaemonArtifacts };
 
@@ -135,14 +130,19 @@ export function prepareBuild(options = {}) {
 		throw new Error(`Invalid BEECODEAI_BUILD_ID: ${buildId}`);
 	if (!gitSha.startsWith(buildId.slice(-12)))
 		throw new Error("Build ID Git suffix does not match HEAD");
+	const deployment = options.deployment ?? "prod";
+	const buildDir = join(repoRoot, "build");
+	rmSync(buildDir, { recursive: true, force: true });
+	mkdirSync(buildDir, { recursive: true });
 	const distDir = join(repoRoot, "dist");
-	rmSync(distDir, { recursive: true, force: true });
+	rmSync(join(distDir, "release"), { recursive: true, force: true });
+	rmSync(join(distDir, "acceptance"), { recursive: true, force: true });
 	mkdirSync(distDir, { recursive: true });
 	writeFileSync(
 		join(distDir, "build-info.json"),
-		`${JSON.stringify({ buildId }, null, 2)}\n`,
+		`${JSON.stringify({ schemaVersion: 1, buildId, gitSha, createdAt: Date.now(), deployment }, null, 2)}\n`,
 	);
-	return { buildId, gitSha, distDir };
+	return { buildId, gitSha, buildDir, distDir, deployment };
 }
 
 export function buildDaemonRaw(
@@ -150,7 +150,7 @@ export function buildDaemonRaw(
 	targets = Object.keys(DAEMON_TARGETS),
 ) {
 	for (const target of targets) targetDefinition(target);
-	const rawDir = join(context.distDir, ".daemon-raw");
+	const rawDir = join(context.buildDir, "daemon");
 	const args = [
 		"run",
 		"--cwd",
@@ -168,7 +168,21 @@ export function buildDaemonRaw(
 }
 
 export function buildWindowsDesktop(context, deployment, rawDir) {
-	const windowsOutput = join(context.distDir, "windows");
+	const windowsOutput = join(context.buildDir, "desktop", "windows");
+	if (deployment === "dev") {
+		run(node, [
+			"daemon/desktop/scripts/build-windows.mjs",
+			join(rawDir, "beecodeai-windows-x64.exe"),
+			windowsOutput,
+			context.buildId,
+			"--deployment",
+			deployment,
+			"--setup-only",
+		]);
+		return {
+			setupPath: join(windowsOutput, "beecodeai-setup-windows-x64-dev.exe"),
+		};
+	}
 	run(node, [
 		"daemon/desktop/scripts/build-windows.mjs",
 		join(rawDir, "beecodeai-windows-x64.exe"),
@@ -177,19 +191,10 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 		"--deployment",
 		deployment,
 	]);
-	const windowsDesktopAuditPath = join(
-		windowsOutput,
-		"beecodeai-desktop-windows-x64.audit.json",
-	);
-	const audit = JSON.parse(readFileSync(windowsDesktopAuditPath, "utf8"));
-	if (audit.deployment !== deployment)
-		throw new Error(
-			`Desktop deployment mismatch: expected ${deployment}, got ${audit.deployment}`,
-		);
 	return {
-		windowsSetupPath: join(windowsOutput, "beecodeai-windows-x64-setup.exe"),
-		windowsDesktopFeedDir: join(windowsOutput, "desktop-feed"),
-		windowsDesktopPath: join(
+		setupPath: join(windowsOutput, "beecodeai-setup-windows-x64.exe"),
+		feedDir: join(windowsOutput, "desktop-feed"),
+		desktopPath: join(
 			repoRoot,
 			"daemon",
 			"desktop",
@@ -199,7 +204,7 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 			"release",
 			"beecodeai-desktop.exe",
 		),
-		windowsDesktopAuditPath,
+		auditPath: join(windowsOutput, "beecodeai-desktop-windows-x64.audit.json"),
 	};
 }
 
@@ -496,44 +501,23 @@ export function buildLinuxHosts(
 	return desktopByTarget;
 }
 
-/** 下载 tea 制品（按 targets）并随 daemon 制品一起发布到 /dl。 */
+/** 组装 build/server-artifacts/<buildId>/：13 个物理制品 + metadata.json。 */
 export async function packageBuiltDaemon(
 	context,
-	{
-		targets,
-		rawDir = join(context.distDir, ".daemon-raw"),
-		windowsDesktop,
-		desktopByTarget,
-		skipWindowsSetup = false,
-		teaDir,
-	} = {},
+	{ targets, rawDir = join(context.buildDir, "daemon"), windowsDesktop, desktopByTarget, appPath } = {},
 ) {
-	const outputDir = join(context.distDir, "daemon");
-	const downloadDir =
-		teaDir ?? mkdtempSync(join(context.distDir, ".tea-artifacts-"));
-	try {
-		const teaTools = await downloadTeaArtifacts({
-			outputDir: downloadDir,
-			targets,
-		});
-		return packageDaemonArtifacts({
-			...context,
-			rawDir,
-			outputDir,
-			releaseDir: join(repoRoot, "daemon", "release"),
-			targets,
-			skipWindowsSetup,
-			desktopByTarget,
-			...windowsDesktop,
-			tools: teaTools.map((entry) => ({
-				sourcePath: join(downloadDir, entry.file),
-				metadata: entry,
-			})),
-		});
-	} finally {
-		rmSync(rawDir, { recursive: true, force: true });
-		if (!teaDir) rmSync(downloadDir, { recursive: true, force: true });
-	}
+	const outputDir = join(context.buildDir, "server-artifacts", context.buildId);
+	return packageDaemonArtifacts({
+		buildId: context.buildId,
+		gitSha: context.gitSha,
+		createdAt: context.createdAt,
+		rawDir,
+		outputDir,
+		targets,
+		desktopByTarget,
+		windowsDesktop,
+		appPath,
+	});
 }
 
 export async function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
@@ -552,53 +536,42 @@ export async function buildDesktop(context, deployment) {
 	const targets = ["windows-x64"];
 	const rawDir = buildDaemonRaw(context, targets);
 	const windowsDesktop = buildWindowsDesktop(context, deployment, rawDir);
+	if (deployment === "dev") return { windowsDesktop };
 	return packageBuiltDaemon(context, { targets, rawDir, windowsDesktop });
 }
 
-function inspectServerImage(image, buildId) {
-	const output = execFileSync(
-		"docker",
-		["image", "inspect", image, "--format", "{{json .Config}}"],
-		{
-			cwd: repoRoot,
-			encoding: "utf8",
-		},
-	);
-	const config = JSON.parse(output.trim());
-	if (!config.Env?.includes(`BEECODEAI_BUILD_ID=${buildId}`))
-		throw new Error("Server Build ID mismatch");
-	if (config.Labels?.["org.opencontainers.image.revision"] !== buildId) {
-		throw new Error("Server revision label mismatch");
-	}
-}
-
-// 与 release.mjs 依赖镜像导出一致：buildx --output type=docker 物化完整平台
-// 镜像；defaultWriteImage 内部调用 assertImageArchiveComplete 校验归档确实
-// 含 manifest.json 引用的全部 blob（docker image save 在 content store 只剩
-// 索引时会静默产出残缺归档）。server.docker 保持 gzip 归档。
-export async function saveServerImage(
-	image,
-	output,
-	{ spawn = spawnSync } = {},
-) {
-	const tarPath = `${output}.tar`;
-	try {
-		defaultWriteImage(image, tarPath, spawn);
-		await pipeline(
-			createReadStream(tarPath),
-			createGzip(),
-			createWriteStream(output, { flags: "wx" }),
-		);
-	} finally {
-		rmSync(tarPath, { force: true });
-	}
-}
-
 export async function buildServer(context) {
-	// Server 镜像部署无关：Web 标题/部署代号由运行期 BEECODEAI_SERVER_DEPLOYMENT 决定。
+	for (const arch of ["amd64", "arm64"]) {
+		const output = join(context.buildDir, `beecodeai-server-${arch}.docker`);
+		rmSync(output, { force: true });
+		run("docker", [
+			"buildx",
+			"build",
+			"--target",
+			"server-with-artifacts",
+			"--build-arg",
+			`BEECODEAI_BUILD_ID=${context.buildId}`,
+			"--platform",
+			`linux/${arch}`,
+			"-t",
+			`beecodeai-server:${context.buildId}`,
+			"--output",
+			`type=docker,dest=${output},name=beecodeai-server:${context.buildId}`,
+			"-f",
+			"server/Dockerfile",
+			".",
+		]);
+		assertImageArchiveComplete(output, `beecodeai-server:${context.buildId} (linux/${arch})`);
+	}
+}
+
+/** 本地薄入口：只构建不带 /dl 的基础镜像；完整离线/在线镜像由 build-all 产出。 */
+export async function buildBaseServerImage(context) {
 	const image = `beecodeai-server:${context.buildId}`;
 	run("docker", [
 		"build",
+		"--target",
+		"server",
 		"--build-arg",
 		`BEECODEAI_BUILD_ID=${context.buildId}`,
 		"-f",
@@ -607,12 +580,11 @@ export async function buildServer(context) {
 		image,
 		".",
 	]);
-	inspectServerImage(image, context.buildId);
-	await saveServerImage(image, join(context.distDir, "server.docker"));
 }
 
 export function buildApp(context, deployment) {
-	const output = join(context.distDir, "app");
+	const output = join(context.buildDir, "app");
+	rmSync(output, { recursive: true, force: true });
 	run(
 		npm,
 		["--prefix", "webapp", "run", "build:android", "--", "--output", output, "--deployment", deployment],
@@ -624,12 +596,15 @@ export function buildApp(context, deployment) {
 	if (JSON.stringify(actual) !== JSON.stringify(["dev.apk", "prod.apk"])) {
 		throw new Error(`Unexpected Android output: ${actual.join(", ")}`);
 	}
+	renameSync(join(output, "prod.apk"), join(output, "beecodeai-app-android.apk"));
+	renameSync(join(output, "dev.apk"), join(output, "beecodeai-app-android-dev.apk"));
+	return join(output, "beecodeai-app-android.apk");
 }
 
 export function packageRuntimeTestBundle(context) {
 	const sourceRoot = join(repoRoot, "deploy", "acceptance");
-	const outputDir = join(context.distDir, "acceptance");
-	const stagingRoot = join(context.distDir, ".acceptance-controller");
+	const outputDir = join(context.buildDir, "acceptance");
+	const stagingRoot = join(context.buildDir, ".acceptance-controller");
 	rmSync(outputDir, { recursive: true, force: true });
 	rmSync(stagingRoot, { recursive: true, force: true });
 	mkdirSync(outputDir, { recursive: true });
@@ -681,7 +656,13 @@ export function packageRuntimeTestBundle(context) {
 				2,
 			)}\n`,
 		);
-		return { bundlePath, auditPath };
+		const distOutput = join(context.distDir, "acceptance");
+		rmSync(distOutput, { recursive: true, force: true });
+		renameSync(outputDir, distOutput);
+		return {
+			bundlePath: join(distOutput, "beecodeai-runtime-test.tar.gz"),
+			auditPath: join(distOutput, "beecodeai-runtime-test.audit.json"),
+		};
 	} finally {
 		rmSync(stagingRoot, { recursive: true, force: true });
 	}
