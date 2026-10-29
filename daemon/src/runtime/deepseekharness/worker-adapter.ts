@@ -35,11 +35,13 @@ export async function createDeepSeekHarnessWorkerSession(
   if (!product) {
     throw new Error('DeepSeek Harness 不可用：dsh 未安装或无法启动')
   }
+  console.log(
+    `[dsh] runtime=${product.kind} version=${product.version} session=${config.sessionId}`,
+  )
   const connection = await createDeepSeekHarnessConnection({
     env: provider ? config.runtimeEnv : stripRuntimeProviderEnv(config.runtimeEnv),
     workdir: config.workdir,
-    executable: product.executable,
-    nodeExecutable: product.nodeExecutable,
+    product,
     patchPath: config.deepseekHarnessPatch,
     ...(provider ? { apiKey: provider.apiKey } : {}),
     initialize: {

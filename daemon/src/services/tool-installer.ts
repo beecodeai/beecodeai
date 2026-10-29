@@ -1,6 +1,7 @@
 import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharness/compatibility'
+import { isWindowsArm64, resolveDesktopDeepSeekHarness } from '../runtime/deepseekharness/version'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager } from '../runtime/manager'
@@ -47,6 +48,42 @@ const LATEST_VERSION_TTL_MS = 5 * 60 * 1000
 const LATEST_VERSION_FAILURE_TTL_MS = 60 * 1000
 const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
 const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
+
+/** 官方 Windows 桌面版安装包；dsh 运行时在它自带的 app.asar 里。 */
+const DESKTOP_INSTALLER_URL = 'https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe'
+
+/**
+ * 从官方 HTTPS 下载并做一次 Status=Valid 校验（拦“文件损坏/落盘后被改”）；
+ * 发布者是谁由官方域名保证，不校验证书 CN/指纹。失败直接抛出，不回退 npm。
+ */
+function desktopDownloadCommand(): string {
+  return [
+    "$ErrorActionPreference='Stop'",
+    "$ProgressPreference='SilentlyContinue'",
+    "$file=Join-Path $env:TEMP 'dsh-desktop-installer.exe'",
+    `Invoke-WebRequest -UseBasicParsing '${DESKTOP_INSTALLER_URL}' -OutFile $file`,
+    '$sig=Get-AuthenticodeSignature $file',
+    "if ($sig.Status -ne 'Valid') { throw 'installer signature is not valid' }",
+  ].join('; ')
+}
+
+function desktopInstallCommand(): string {
+  return [
+    "$ErrorActionPreference='Stop'",
+    "$file=Join-Path $env:TEMP 'dsh-desktop-installer.exe'",
+    "$p=Start-Process -FilePath $file -ArgumentList '/S' -PassThru -Wait",
+    'if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }',
+    'Remove-Item $file -Force',
+  ].join('; ')
+}
+
+/** 用户可见一句人话；原始错误留在 detail，进失败详情抽屉。 */
+export class DesktopRuntimeInstallError extends Error {
+  constructor(readonly detail: string) {
+    super('DeepSeek Harness 桌面版安装失败，请重试')
+    this.name = 'DesktopRuntimeInstallError'
+  }
+}
 
 interface NpmVersionSource {
   pkg: string
@@ -243,11 +280,28 @@ export class ToolInstaller {
   }
 
   isSupported(toolId: InstallableToolId): boolean {
+    // Windows 的 DSH 只有 x64 官方桌面版；daemon 可能是 x64 在 ARM64 上模拟，必须看 OS 架构。
+    if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
+      return (
+        this.dependencies.arch === 'x64' && !isWindowsArm64(process.env, this.dependencies.platform)
+      )
+    }
     return !(
       this.dependencies.platform === 'win32' &&
       this.dependencies.arch === 'arm64' &&
       ['opencode', 'goose', 'qwencode'].includes(toolId)
     )
+  }
+
+  /**
+   * 桌面检测必须用注入的 platform/arch，否则 Linux 单测构造的 win32 环境会失真。
+   * ARM64 上 daemon 可能是 x64 模拟（dependencies.arch=x64），这里统一成 OS 架构，
+   * 避免 status 说“已安装”、会话又说“暂不支持”。
+   */
+  private desktopOptions(): { platform: NodeJS.Platform; arch: string } {
+    const platform = this.dependencies.platform
+    const arch = isWindowsArm64(process.env, platform) ? 'arm64' : this.dependencies.arch
+    return { platform, arch }
   }
 
   /** Best-effort latest published version, cached for a few minutes. */
@@ -312,6 +366,7 @@ export class ToolInstaller {
       })
       .finally(() => {
         this.dependencies.onInstallSettled?.(toolId)
+        this.latestVersions.delete(toolId)
         this.running = undefined
         this.pump()
       })
@@ -325,6 +380,17 @@ export class ToolInstaller {
     error?: string
   }> {
     const state = this.getState(toolId)
+    // Windows 的 DSH 只认桌面运行时；npm 安装不再作为可用来源。
+    if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
+      const desktop = resolveDesktopDeepSeekHarness(this.desktopOptions())
+      return {
+        installable: this.isSupported(toolId),
+        available: desktop !== undefined,
+        ...(desktop ? { version: desktop.version } : {}),
+        installing: state.installing,
+        ...(state.error ? { error: state.error } : {}),
+      }
+    }
     const env = await this.dependencies.getEnvironment()
     const version = await this.dependencies.resolveVersion(toolCommand(toolId), env)
     return {
@@ -337,6 +403,10 @@ export class ToolInstaller {
   }
 
   private async resolveLatestVersion(toolId: InstallableToolId): Promise<string | undefined> {
+    // Windows 的 DSH 不查 npm 版本；桌面版不存在时没有可升级目标。
+    if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
+      return resolveDesktopDeepSeekHarness(this.desktopOptions())?.version
+    }
     const source = NPM_VERSION_SOURCES[toolId]
     if (source) {
       if (source.pinnedVersion) return source.pinnedVersion
@@ -368,6 +438,32 @@ export class ToolInstaller {
     onPhase: (phase: ToolInstallPhase) => void,
     onOutput: ToolInstallOutputHandler,
   ): Promise<void> {
+    // Windows 的 DSH 只装官方桌面版：失败就报错，不回退 npm（负责人 2026-10-29）。
+    if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
+      try {
+        const env = await this.dependencies.getEnvironment()
+        await this.dependencies.run(
+          desktopDownloadCommand(),
+          env,
+          'deepseekharness desktop download',
+          onOutput,
+        )
+        onPhase('installing')
+        await this.dependencies.run(
+          desktopInstallCommand(),
+          env,
+          'deepseekharness desktop install',
+          onOutput,
+        )
+        onPhase('verifying')
+        if (!resolveDesktopDeepSeekHarness(this.desktopOptions())) {
+          throw new Error('官方桌面版已安装，但没有找到 dsh 运行时')
+        }
+      } catch (error) {
+        throw new DesktopRuntimeInstallError(error instanceof Error ? error.message : String(error))
+      }
+      return
+    }
     let env = await this.dependencies.getEnvironment()
     const command = installCommand(this.dependencies.platform, toolId)
     if (isNpmInstallCommand(command)) {
@@ -491,6 +587,7 @@ function stripAnsi(text: string): string {
 }
 
 function errorKindText(error: unknown): string {
+  if (error instanceof DesktopRuntimeInstallError) return error.detail
   if (error instanceof LoginShellCommandError) {
     if (error.kind === 'timeout') return '命令超时'
     if (error.kind === 'spawn') return '命令无法启动'
@@ -515,6 +612,7 @@ function formatInstallErrorDetail(
 }
 
 function installErrorText(error: unknown, tail: InstallOutputTail): string {
+  if (error instanceof DesktopRuntimeInstallError) return error.message
   if (error instanceof UnsupportedDeepSeekHarnessNodeError) return error.message
   if (error instanceof UnsupportedPiNodeError) return error.message
   if (error instanceof LoginShellCommandError) {
