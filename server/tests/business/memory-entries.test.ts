@@ -539,6 +539,52 @@ describe('memoryEntries list/get/delete', () => {
       (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.deletedAt,
     ).not.toBeNull()
   })
+  it('审批已删除条目返回 MEMORY_TARGET_GONE，其他任务仍按不存在处理', async () => {
+    const quote = await createQuote()
+    await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      id: quote.id,
+      action: 'accept',
+    })
+    await deleteMemoryEntry(orm(), {
+      author: { type: 'user', id: 1, taskId: null },
+      actor: ACTOR_OWNER,
+      id: quote.id,
+    })
+    await expect(
+      reviewMemoryEntry(orm(), {
+        author: agent(11, 100),
+        actor: ACTOR_OWNER,
+        id: quote.id,
+        action: 'accept',
+      }),
+    ).rejects.toMatchObject({
+      code: 'MEMORY_TARGET_GONE',
+      message: `记忆 ${quote.id} 已删除，无法审批`,
+    })
+    // 其他任务的调用方保持改前的“不存在”语义，不暴露删除状态。
+    await expect(
+      reviewMemoryEntry(orm(), {
+        author: agent(13, 101),
+        actor: ACTOR_OWNER,
+        id: quote.id,
+        action: 'accept',
+      }),
+    ).rejects.toMatchObject({ code: 'ObjectNotFound' })
+    // 真正不存在的条目仍由 data.objectId 给出 ID。
+    await expect(
+      reviewMemoryEntry(orm(), {
+        author: agent(11, 100),
+        actor: ACTOR_OWNER,
+        id: 999_999,
+        action: 'accept',
+      }),
+    ).rejects.toMatchObject({
+      code: 'ObjectNotFound',
+      data: { objectType: 'memory', objectId: '999999' },
+    })
+  })
 })
 
 describe('memoryEntries restore', () => {
