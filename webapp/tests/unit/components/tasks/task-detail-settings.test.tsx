@@ -245,6 +245,22 @@ describe('TaskDetailSettings', () => {
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   })
 
+  it('任务所在库已归档：库照常显示、保存可用，不按“没有可用库”处理', async () => {
+    renderSettings(
+      {},
+      { repos: [{ id: 1, name: '库一', teamId: 1, archivedAt: 10 } as unknown as RepoConfig] },
+    )
+
+    expect(screen.queryByText(/该团队没有可用的代码库/)).not.toBeInTheDocument()
+    expect(screen.getByText('库一', { exact: true })).toBeInTheDocument()
+    const save = screen.getByRole('button', { name: '保存' })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
+    // 库没变就不带 repoId；关键是保存没被“没有可用库”卡住
+    expect(mocks.updateTask).toHaveBeenCalledWith(5, expect.objectContaining({ title: '任务标题' }))
+  })
+
   it('待办：任务凭证卡独立展示，移除即时生效、不再随保存提交', async () => {
     const revokeCredential = vi
       .fn()

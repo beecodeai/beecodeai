@@ -183,12 +183,23 @@ export function TaskForm({
       : undefined
 
   // 默认选第一个库；团队/库列表变化时，失效的选中优先回到草稿里记住的库，其次第一个可用库。
+  // 归档例外：草稿指向的库已归档时不自动换库，保持未选择让用户明确选，也不改写草稿。
   useEffect(() => {
     if (teamId === null) return
-    if (repoId !== null && teamRepos.some((repo) => repo.id === repoId)) return
+    const archived = (id: number | null) =>
+      id !== null && repos.some((repo) => repo.id === id && repo.archivedAt != null)
+    if (repoId !== null) {
+      if (teamRepos.some((repo) => repo.id === repoId)) return
+      // 已选中的库刚被归档：回到「未选择」，不静默换成别的库
+      if (archived(repoId)) {
+        setRepoId(null)
+        return
+      }
+    }
     const preferred = draftSelectionRef.current.repoId
+    if (archived(preferred)) return
     setRepoId(teamRepos.find((repo) => repo.id === preferred)?.id ?? teamRepos[0]?.id ?? null)
-  }, [teamId, teamRepos, repoId])
+  }, [teamId, teamRepos, repoId, repos])
 
   const handleTeamChange = (nextTeamId: number) => {
     if (nextTeamId === teamId) return

@@ -137,6 +137,36 @@ describe('TaskForm 草稿', () => {
     expect(reloaded.getState().repoId).toBe(3)
   })
 
+  it('草稿里的库已归档：不自动换库，也不把回退值写回草稿', async () => {
+    const store = getCreateTaskDraftStore(scope)
+    store.getState().setDraft({
+      title: '标题',
+      description: '',
+      teamId: 2,
+      repoId: 3,
+      attachments: [],
+    })
+    const archivedRepos = [repos[0], repos[1], { ...repos[2], archivedAt: 100 } as RepoConfig]
+    renderForm(
+      <TaskForm
+        draftStore={store}
+        initialDraft={store.getState()}
+        repos={archivedRepos}
+        teams={teams}
+        agents={[]}
+        onSubmit={vi.fn()}
+      />,
+    )
+
+    // 同团队还有可用库（库二A），但不能替用户静默改选
+    expect(screen.getByRole('button', { name: '库二A' })).not.toHaveClass('bg-foreground')
+    // 草稿仍指向原库（已归档），没有改成库二A
+    await waitFor(() => expect(store.getState().repoId).toBe(3))
+    expect(stored().state.repoId).toBe(3)
+    // 未选库 → 创建按钮不可用
+    expect(screen.getByRole('button', { name: '创建任务' })).toBeDisabled()
+  })
+
   it('有内容返回：保留不动草稿', async () => {
     const store = getCreateTaskDraftStore(scope)
     store.getState().setDraft({

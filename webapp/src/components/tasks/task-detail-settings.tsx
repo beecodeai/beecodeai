@@ -139,7 +139,9 @@ export function TaskDetailSettings({
   const ownerDisplay = ownerAccessDenied ? `${ownerName} · 已失权` : ownerName
   const parentName =
     task.parentTaskId === null ? '未设置' : (task.parentTitle ?? `#${task.parentTaskId}`)
+  // 候选 = 可用来「更换目标」的库；任务当前所在的库即使已归档也要照常显示、可保存。
   const teamRepos = repos.filter((repo) => repo.teamId === teamId && isRepoSelectable(repo))
+  const showRepoRow = repoId !== null || teamRepos.length > 0
   const noSelectableRepoText =
     repos.some((repo) => repo.teamId === teamId && !isRepoArchived(repo)) && teamRepos.length === 0
       ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理。'
@@ -239,7 +241,7 @@ export function TaskDetailSettings({
 
   const handleSave = async () => {
     if (submitting || isUploading) return
-    if (repoId === null || teamRepos.length === 0 || reposLoading) {
+    if (repoId === null || reposLoading) {
       toast.error('请选择代码库')
       return
     }
@@ -370,7 +372,7 @@ export function TaskDetailSettings({
                   <div className="mb-1 text-[13px] text-muted-foreground">代码库</div>
                   <div className="text-[14px] leading-6 text-muted-foreground">加载中…</div>
                 </div>
-              ) : teamRepos.length === 0 ? (
+              ) : !showRepoRow ? (
                 <div className="px-4 py-3.5">
                   <div className="mb-1 text-[13px] text-muted-foreground">代码库</div>
                   <div className="text-[14px] leading-6 text-muted-foreground">
@@ -406,13 +408,7 @@ export function TaskDetailSettings({
                   size="lg"
                   className="w-full"
                   onClick={() => void handleSave()}
-                  disabled={
-                    submitting ||
-                    isUploading ||
-                    repoId === null ||
-                    teamRepos.length === 0 ||
-                    reposLoading
-                  }
+                  disabled={submitting || isUploading || repoId === null || reposLoading}
                 >
                   {submitting ? '保存中...' : '保存'}
                 </Button>
