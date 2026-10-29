@@ -929,8 +929,10 @@ def run_t4(r, args):
 
     def quit_app():
         pid = r.app_pid
-        marker = (r.app_exe.parent if r.app_exe else
-                  Path(os.environ.get("LOCALAPPDATA", "")) / ("BeeCodeAI-%s" % args.deployment)) / ".quit"
+        # .quit 由 quit_daemon 写在守护进程目录（%LOCALAPPDATA%\BeeCodeAI-<deployment>），
+        # 不是桌面 current 目录；路径规则跟 host paths::quit_marker_path 保持同源。
+        marker = (Path(os.environ.get("LOCALAPPDATA", "")) /
+                  ("BeeCodeAI-%s" % args.deployment)) / ".quit"
         r.invoke("彻底退出", expect=None, timeout=30)
         time.sleep(1)
         for label in ("确定退出", "确认退出"):
