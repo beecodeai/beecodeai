@@ -78,6 +78,7 @@ const HUMAN_OR_AGENT = new Set<string>([
   'computer/giteaStatus',
   'credential/create',
   'credential/createTemporary',
+  'credential/delete',
   'credential/get',
   'credential/list',
   'credential/reveal',
