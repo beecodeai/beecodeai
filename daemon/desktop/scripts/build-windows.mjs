@@ -301,7 +301,7 @@ await run(vpk, [
   velopackOut,
 ])
 
-const generatedNupkgName = packId + '-' + packVersion + '-full.nupkg'
+const generatedNupkgName = packId + '-' + packVersion + '-windows-full.nupkg'
 const generatedNupkgPath = join(velopackOut, generatedNupkgName)
 const nupkgName = 'beecodeai-desktop-windows-x64-' + buildId + '-full.nupkg'
 const nupkgPath = join(velopackOut, nupkgName)
