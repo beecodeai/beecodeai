@@ -10,6 +10,7 @@
   （pypdf 用于 PDF 落盘断言：raw scan 扫不到压缩后的 /MediaBox 时解析页尺寸。）
 - winops 只读引用：把 winops 包拷到 Windows（如 C:\Users\winadmin\winops），脚本用 PYTHONPATH 引用；不要改 winops 仓库。
 - session 1 已激活（console winadmin 1；断开用 tscon 1 /dest:console），桌面 unlocked/awake。
+- 安装被测 Setup 必须在 session 1 用普通用户运行；不要从 SSH 提权 session 安装。否则安装钩子创建高完整性计划任务，普通权限 app 无法删除/重建，t4 保存配置会失败。
 - app 可见启动（不要 --autostart，否则窗口在托盘、UIA 找不到）；启动前只结束被测部署的进程（按 %BEECODEAI_APP_EXE% 精确匹配 exe 路径），不要 taskkill /IM 全杀（会误杀 v6 等同镜像部署）。
 - 启动 env：WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility（现有 env→API fold，不改 app）。
 - 同一台机器可能有 v6 等其他部署在跑；--title-re 只匹配被测部署（默认 "艺爪编程T4GUI"）。
