@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use velopack::{sources, UpdateCheck, UpdateManager};
 
-use crate::host::paths::deployment;
 
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
