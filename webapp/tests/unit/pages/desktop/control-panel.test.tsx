@@ -310,6 +310,21 @@ describe('ControlPanel 已移除态', () => {
     expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
   })
 
+  it('保存成功后电脑被移除：清掉旧成功提示，不同屏', async () => {
+    mocks.status.mockResolvedValue(running)
+    render(<ControlPanel />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新配置' }))
+    fireEvent.change(screen.getByPlaceholderText('粘贴配置码（beecodeai_ 开头）'), {
+      target: { value: 'beecodeai_new' },
+    })
+    mocks.status.mockResolvedValue(deleted)
+    fireEvent.click(screen.getByRole('button', { name: '保存并重启' }))
+
+    expect(await screen.findByText('已被移除')).toBeInTheDocument()
+    expect(screen.queryByText('配置已保存，守护进程已重启。')).not.toBeInTheDocument()
+  })
+
   it('deleting 显示正在断开，配置卡自动展开，不给启停按钮', async () => {
     mocks.status.mockResolvedValue(deleting)
     render(<ControlPanel />)
