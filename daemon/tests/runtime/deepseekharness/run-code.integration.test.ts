@@ -190,8 +190,7 @@ describe('DeepSeek Harness PTC run_code', () => {
         connection = await createDeepSeekHarnessConnection({
           env,
           workdir: process.cwd(),
-          executable: product.executable,
-          nodeExecutable: product.nodeExecutable,
+          product,
           patchPath: launch.patchPath,
           apiKey: 'mock-key',
         })

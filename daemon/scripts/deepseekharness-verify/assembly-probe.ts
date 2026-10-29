@@ -278,8 +278,11 @@ export async function probeDeepSeekHarnessAssembly(
     connection = await createDeepSeekHarnessConnection({
       env,
       workdir: options.workdir,
-      executable: options.executable,
-      nodeExecutable: options.nodeExecutable,
+      product: {
+        kind: 'npm',
+        executable: options.executable,
+        nodeExecutable: options.nodeExecutable,
+      },
       patchPath: launch.patchPath,
       apiKey: providerEnv.OPENAI_API_KEY ?? 'unused',
     })
