@@ -26,3 +26,15 @@ export function isTauri(): boolean {
   if (typeof globalThis === 'undefined') return false
   return (globalThis as { isTauri?: boolean }).isTauri === true
 }
+
+/**
+ * 主指针是否为触摸（手机 / 平板）。
+ *
+ * 触摸设备聚焦文本输入会弹出软键盘，鼠标 / 触控板不会。
+ * 用于「非输入场景」是否回焦输入框：手机上回焦只会多弹一次键盘。
+ * 环境不支持 matchMedia（如单测 jsdom）时按桌面处理。
+ */
+export function isTouchPrimary(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(pointer: coarse)').matches
+}

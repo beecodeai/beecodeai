@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isCapacitor, isTauri } from '@/utils/platform'
+import { isCapacitor, isTauri, isTouchPrimary } from '@/utils/platform'
 
 afterEach(() => {
   delete (window as { Capacitor?: unknown }).Capacitor
   delete (globalThis as { isTauri?: unknown }).isTauri
+  vi.unstubAllGlobals()
 })
 
 describe('isCapacitor', () => {
@@ -26,5 +27,22 @@ describe('isTauri', () => {
     expect(isTauri()).toBe(false)
     ;(globalThis as { isTauri?: boolean }).isTauri = false
     expect(isTauri()).toBe(false)
+  })
+})
+
+describe('isTouchPrimary', () => {
+  it('触摸设备（pointer: coarse）返回 true', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    expect(isTouchPrimary()).toBe(true)
+  })
+
+  it('鼠标 / 触控板（pointer: fine）返回 false', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    expect(isTouchPrimary()).toBe(false)
+  })
+
+  it('环境不支持 matchMedia 时按桌面处理', () => {
+    vi.stubGlobal('matchMedia', undefined)
+    expect(isTouchPrimary()).toBe(false)
   })
 })

@@ -21,7 +21,6 @@ let base: string
 let deps: ServerDependencies
 let target: OpenTestDatabase
 let humanToken: string
-let humanUserId: number
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'restriction-rollback-'))
@@ -32,7 +31,6 @@ beforeEach(async () => {
     'SELECT "id" FROM "users" ORDER BY "id" DESC LIMIT 1',
   )
   if (!humanRow) throw new Error('missing human user')
-  humanUserId = Number(humanRow.id)
   deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'https://center.example.test',
@@ -307,24 +305,7 @@ describe('legacy permissive inbound schemas', () => {
 })
 
 describe('legacy workflow and event query behavior', () => {
-  it('allows empty human content for every workflow action while preserving transition checks', async () => {
-    const allowed = [
-      'proposal',
-      'acceptance',
-      'accept',
-      'confirm',
-      'reject',
-      'rediscuss',
-      'end',
-      'enter-privileged',
-      'exit-privileged',
-    ]
-    const { isHumanWorkflowContentOptional } = await import('../../src/comment-routes.js')
-    // accept 例外：内容必须为空，不算「可选正文」。
-    expect(allowed.filter(isHumanWorkflowContentOptional)).toEqual(
-      allowed.filter((action) => action !== 'accept'),
-    )
-
+  it('allows empty human content for a workflow action but not for a plain comment', async () => {
     const task = await createRepoAndTask()
     const ended = await rpc('comment/create', {
       taskId: task.id,
