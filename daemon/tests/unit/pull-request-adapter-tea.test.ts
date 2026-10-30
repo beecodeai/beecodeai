@@ -50,6 +50,12 @@ function ok(body: unknown): PullRequestCommandResult {
   }
 }
 
+function okWithHeaders(body: unknown, headers: Record<string, string>): PullRequestCommandResult {
+  const result = ok(body)
+  const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}`)
+  return { ...result, stderr: [result.stderr, ...lines].join('\n') }
+}
+
 function fail(status: number): PullRequestCommandResult {
   const diagnostic = `HTTP/1.1 ${status} Error`
   return {
@@ -143,6 +149,88 @@ describe('TeaPullRequestAdapter', () => {
     })
     // login name comes from the injected resolver; token is never handled here
     expect(calls[0]).toEqual(['tea', 'api', '--include', '--login', 'example', DETAIL])
+  })
+
+  it('derives change stats from the files page when Gitea omits the detail counts (AGit flow)', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(
+        detail({ changed_files: undefined, additions: undefined, deletions: undefined }),
+      ),
+      [COMMITS]: ok([{}, {}]),
+      [FILES]: ok([
+        { status: 'modified', additions: 10, deletions: 3 },
+        { status: 'removed', additions: 0, deletions: 7 },
+      ]),
+      [STATUS]: ok({ state: 'success', total_count: 1 }),
+    })
+
+    const snapshot = await adapter.view(ref)
+
+    expect(snapshot.changeSummary).toEqual({
+      status: 'available',
+      commitCount: 2,
+      changedFileCount: 2,
+      deletedFileCount: 1,
+      addedLineCount: 10,
+      deletedLineCount: 10,
+      lowerBoundFields: [],
+    })
+  })
+
+  it('marks file-derived change stats as lower bounds when the files page is full', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(
+        detail({ changed_files: undefined, additions: undefined, deletions: undefined }),
+      ),
+      [COMMITS]: ok([{}]),
+      [FILES]: ok(
+        Array.from({ length: 50 }, () => ({ status: 'modified', additions: 1, deletions: 0 })),
+      ),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+
+    const snapshot = await adapter.view(ref)
+
+    expect(snapshot.changeSummary).toEqual({
+      status: 'available',
+      commitCount: 1,
+      changedFileCount: 50,
+      deletedFileCount: 0,
+      addedLineCount: 50,
+      deletedLineCount: 0,
+      lowerBoundFields: [
+        'changedFileCount',
+        'deletedFileCount',
+        'addedLineCount',
+        'deletedLineCount',
+      ],
+    })
+  })
+
+  it('uses the files X-Total-Count header as the exact changed-file count', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(
+        detail({ changed_files: undefined, additions: undefined, deletions: undefined }),
+      ),
+      [COMMITS]: ok([{}]),
+      [FILES]: okWithHeaders(
+        Array.from({ length: 50 }, () => ({ status: 'modified', additions: 1, deletions: 0 })),
+        { 'X-Total-Count': '60' },
+      ),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+
+    const snapshot = await adapter.view(ref)
+
+    expect(snapshot.changeSummary).toEqual({
+      status: 'available',
+      commitCount: 1,
+      changedFileCount: 60,
+      deletedFileCount: 0,
+      addedLineCount: 50,
+      deletedLineCount: 0,
+      lowerBoundFields: ['deletedFileCount', 'addedLineCount', 'deletedLineCount'],
+    })
   })
 
   it('maps draft to blocked with a blocking condition', async () => {
