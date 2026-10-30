@@ -195,8 +195,8 @@ test('derivation follows an injected Server schema rename (fail is impossible to
   }
 })
 
-test('derivation enumerates 16 methods and fails loud on unparseable shapes', () => {
-  assert.equal(deriveServerContract(repoRoot).methods.length, 16)
+test('derivation enumerates 17 methods and fails loud on unparseable shapes', () => {
+  assert.equal(deriveServerContract(repoRoot).methods.length, 17)
 
   assert.throws(
     () =>
