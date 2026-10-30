@@ -15,7 +15,7 @@
  * 门控，改默认值前先 grep 全部调用方（见 docs/development.md 送审门禁）。
  */
 
-import { Check, List, Loader2, Search, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, List, Loader2, Search, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/index.js'
@@ -36,10 +36,27 @@ export interface PickerItem {
   disabledDescription?: string
 }
 
+/**
+ * 可折叠分组（任务 44474）。
+ *
+ * 每个分组一个标题行，默认展开由 defaultExpanded 决定；搜索时只保留有命中的组，
+ * 组标题变成静态文字并强制展开，避免把搜索结果藏在收起状态里。
+ */
+export interface PickerGroup {
+  key: string
+  title: string
+  items: PickerItem[]
+  /** 弹层每次打开时的默认展开状态；不传按收起处理。 */
+  defaultExpanded?: boolean
+}
+
 interface PickerModalProps {
   visible: boolean
   title: string
-  items: PickerItem[]
+  /** 平铺候选；与 groups 二选一，groups 优先。 */
+  items?: PickerItem[]
+  /** 分组候选；每组独立折叠。 */
+  groups?: PickerGroup[]
   selectedId?: PickerId | null
   onSelect?: (item: PickerItem) => void
   mode?: 'single' | 'multi'
@@ -63,6 +80,8 @@ interface PickerModalProps {
   searchable?: boolean
   searchPlaceholder?: string
   searchEmptyText?: string
+  /** 禁用行样式：dim 为共享默认（整行降透明度）；readable 为可读禁用（#999 文字，repo 使用）。 */
+  disabledTone?: 'dim' | 'readable'
   /** 双 tab：第一个 tab 是列表，第二个渲染 secondaryTab.content；提供后 tab 行取代标题行。 */
   primaryTabLabel?: string
   secondaryTab?: {
@@ -71,7 +90,11 @@ interface PickerModalProps {
   }
 }
 
-function RadioIndicator({ checked }: { checked: boolean }) {
+function RadioIndicator({ checked, muted = false }: { checked: boolean; muted?: boolean }) {
+  // readable 禁用行即使“已选”也用浅灰圈：选中态由右侧「当前 / 当前任务」说明表达。
+  if (muted) {
+    return <div className="w-5 h-5 rounded-full border-2 border-[#d1d5db] shrink-0" />
+  }
   if (checked) {
     return (
       <div className="w-5 h-5 rounded-full border-2 border-primary flex items-center justify-center shrink-0">
@@ -79,7 +102,14 @@ function RadioIndicator({ checked }: { checked: boolean }) {
       </div>
     )
   }
-  return <div className="w-5 h-5 rounded-full border-2 border-muted-foreground shrink-0" />
+  return (
+    <div
+      className={cn(
+        'w-5 h-5 rounded-full border-2 shrink-0',
+        muted ? 'border-[#d1d5db]' : 'border-muted-foreground',
+      )}
+    />
+  )
 }
 
 function TabButton({
@@ -118,7 +148,8 @@ function TabButton({
 export function PickerModal({
   visible,
   title,
-  items,
+  items = [],
+  groups,
   selectedId,
   onSelect,
   mode = 'single',
@@ -138,17 +169,25 @@ export function PickerModal({
   searchable = false,
   searchPlaceholder = '搜索',
   searchEmptyText,
+  disabledTone = 'dim',
   primaryTabLabel,
   secondaryTab,
 }: PickerModalProps) {
   const [query, setQuery] = useState('')
   const [activeTab, setActiveTab] = useState<'primary' | 'secondary'>('primary')
+  /**
+   * 分组展开状态：只记录用户改过默认值的组；没有记录的组回落到
+   * group.defaultExpanded。这样数据异步到达时不会把新组全部压成收起，
+   * 清空搜索 / 重新打开只需清空 override 就能回到默认。
+   */
+  const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     if (visible) {
       document.body.style.overflow = 'hidden'
       setQuery('')
       setActiveTab('primary')
+      setGroupOverrides({})
     } else {
       document.body.style.overflow = ''
     }
@@ -158,12 +197,30 @@ export function PickerModal({
   }, [visible])
 
   const keyword = query.trim().toLowerCase()
+  const isGrouped = groups !== undefined
   const searchedItems = useMemo(() => {
     if (!searchable || keyword === '') return items
     return items.filter((item) =>
       [item.label, ...(item.keywords ?? [])].join('\n').toLowerCase().includes(keyword),
     )
   }, [items, keyword, searchable])
+
+  const searchedGroups = useMemo(() => {
+    if (!groups) return []
+    const source = groups.filter((group) => group.items.length > 0)
+    if (!searchable || keyword === '') return source
+    return source
+      .map((group) => {
+        const titleMatches = group.title.toLowerCase().includes(keyword)
+        const matched = titleMatches
+          ? group.items
+          : group.items.filter((item) =>
+              [item.label, ...(item.keywords ?? [])].join('\n').toLowerCase().includes(keyword),
+            )
+        return { ...group, items: matched }
+      })
+      .filter((group) => group.items.length > 0)
+  }, [groups, keyword, searchable])
 
   const sortedItems = useMemo(() => {
     if (mode !== 'single' || !selectedId) return searchedItems
@@ -182,9 +239,14 @@ export function PickerModal({
     }
   }
 
-  const isSingleEmpty = mode === 'single' && searchedItems.length === 0
-  const isMultiEmpty = mode === 'multi' && searchedItems.length === 0
+  const isEmpty = isGrouped ? searchedGroups.length === 0 : searchedItems.length === 0
   const resolvedEmptyText = keyword !== '' && searchEmptyText ? searchEmptyText : emptyText
+
+  const clearQuery = () => {
+    setQuery('')
+    // 清空搜索回默认，不恢复搜索前的手工折叠（任务 44474）。
+    setGroupOverrides({})
+  }
 
   const searchBox = searchable ? (
     <div className="shrink-0 px-4 pt-2 pb-2">
@@ -196,7 +258,10 @@ export function PickerModal({
         <input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            if (e.target.value.trim() === '') setGroupOverrides({})
+          }}
           placeholder={searchPlaceholder}
           aria-label={searchPlaceholder}
           className="h-9 w-full rounded-lg bg-muted pl-9 pr-9 text-[15px] outline-none"
@@ -205,7 +270,7 @@ export function PickerModal({
           <button
             type="button"
             aria-label="清空搜索"
-            onClick={() => setQuery('')}
+            onClick={clearQuery}
             className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-muted"
           >
             <X size={15} />
@@ -215,6 +280,120 @@ export function PickerModal({
     </div>
   ) : null
 
+  const renderItem = (item: PickerItem) => {
+    const isSelected = mode === 'single' ? item.id === selectedId : selectedIds.includes(item.id)
+    const isDisabled = item.disabled ?? false
+    const readable = disabledTone === 'readable' && isDisabled
+    return (
+      <button
+        type="button"
+        key={item.id}
+        onClick={() => handleItemClick(item)}
+        disabled={isDisabled}
+        className={cn(
+          'w-full text-left px-4 transition-colors',
+          isDisabled
+            ? cn('cursor-not-allowed', !readable && 'opacity-40')
+            : cn(
+                'active:scale-[0.99]',
+                mode === 'single' && item.id === selectedId ? 'bg-accent/50' : 'active:bg-muted',
+              ),
+        )}
+      >
+        <div className="flex items-center gap-3 min-h-[56px] py-3 border-b border-border">
+          {mode === 'single' && <RadioIndicator checked={isSelected} muted={readable} />}
+          {mode === 'multi' && isSelected && (
+            <div className="w-5 h-5 rounded-md bg-primary flex items-center justify-center shrink-0">
+              <Check size={14} className="text-primary-foreground" />
+            </div>
+          )}
+          {mode === 'multi' && !isSelected && (
+            <div
+              className={cn(
+                'w-5 h-5 rounded-md border-2 shrink-0',
+                readable ? 'border-[#d1d5db]' : 'border-muted-foreground',
+              )}
+            />
+          )}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center text-[17px] text-foreground">
+              <span className={cn('min-w-0 text-scroll', readable && 'text-[#999]')}>
+                {item.label}
+              </span>
+              {item.badge && (
+                <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                  {item.badge}
+                </span>
+              )}
+              {item.tag && (
+                <span className="ml-2 max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  {item.tag}
+                </span>
+              )}
+            </div>
+            {item.subtitle && (
+              <div
+                className={cn(
+                  'mt-0.5 truncate text-[13px] leading-[18px]',
+                  readable ? 'text-[#999]' : 'text-muted-foreground',
+                )}
+              >
+                {item.subtitle}
+              </div>
+            )}
+          </div>
+          {isDisabled && (
+            <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
+              {item.disabledDescription ?? '当前代码库'}
+            </span>
+          )}
+          {mode === 'single' && isSelected && !isDisabled && (
+            <span className="text-[13px] text-primary font-medium shrink-0 ml-2">
+              {selectedLabel}
+            </span>
+          )}
+        </div>
+      </button>
+    )
+  }
+
+  const searching = searchable && keyword !== ''
+
+  const renderGroupHeader = (group: PickerGroup, expanded: boolean) => {
+    const meta = (
+      <span className="ml-3 inline-flex shrink-0 items-center gap-2 text-[12px] leading-[18px] text-[#999]">
+        {searching ? group.items.length + ' 个匹配' : group.items.length + ' 个'}
+        {!searching &&
+          (expanded ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />)}
+      </span>
+    )
+
+    if (searching) {
+      return (
+        <div className="flex min-h-[44px] items-center border-b border-border px-4">
+          <span className="min-w-0 flex-1 text-scroll text-[14px] font-medium leading-5 text-foreground">
+            {group.title}
+          </span>
+          {meta}
+        </div>
+      )
+    }
+
+    return (
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setGroupOverrides((previous) => ({ ...previous, [group.key]: !expanded }))}
+        className="flex min-h-[44px] w-full items-center border-b border-border px-4 text-left transition-colors hover:bg-muted/40 active:bg-muted"
+      >
+        <span className="min-w-0 flex-1 text-scroll text-[14px] font-medium leading-5 text-foreground">
+          {group.title}
+        </span>
+        {meta}
+      </button>
+    )
+  }
+
   const listContent = (
     <div className="overflow-auto flex-1">
       {header && <div className="px-4 pt-1">{header}</div>}
@@ -222,7 +401,7 @@ export function PickerModal({
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
-      ) : isSingleEmpty || isMultiEmpty ? (
+      ) : isEmpty ? (
         <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
           <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
             <List size={24} className="text-muted-foreground" />
@@ -234,73 +413,19 @@ export function PickerModal({
             </Button>
           )}
         </div>
-      ) : (
-        sortedItems.map((item) => {
-          const isSelected =
-            mode === 'single' ? item.id === selectedId : selectedIds.includes(item.id)
-          const isDisabled = item.disabled ?? false
+      ) : isGrouped ? (
+        searchedGroups.map((group) => {
+          const expanded =
+            searching || (groupOverrides[group.key] ?? group.defaultExpanded ?? false)
           return (
-            <button
-              type="button"
-              key={item.id}
-              onClick={() => handleItemClick(item)}
-              disabled={isDisabled}
-              className={cn(
-                'w-full text-left px-4 transition-colors',
-                isDisabled
-                  ? 'opacity-40 cursor-not-allowed'
-                  : cn(
-                      'active:scale-[0.99]',
-                      mode === 'single' && item.id === selectedId
-                        ? 'bg-accent/50'
-                        : 'active:bg-muted',
-                    ),
-              )}
-            >
-              <div className="flex items-center gap-3 min-h-[56px] py-3 border-b border-border">
-                {mode === 'single' && <RadioIndicator checked={isSelected} />}
-                {mode === 'multi' && isSelected && (
-                  <div className="w-5 h-5 rounded-md bg-primary flex items-center justify-center shrink-0">
-                    <Check size={14} className="text-primary-foreground" />
-                  </div>
-                )}
-                {mode === 'multi' && !isSelected && (
-                  <div className="w-5 h-5 rounded-md border-2 border-muted-foreground shrink-0" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center text-[17px] text-foreground">
-                    <span className="min-w-0 text-scroll">{item.label}</span>
-                    {item.badge && (
-                      <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
-                        {item.badge}
-                      </span>
-                    )}
-                    {item.tag && (
-                      <span className="ml-2 max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                        {item.tag}
-                      </span>
-                    )}
-                  </div>
-                  {item.subtitle && (
-                    <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">
-                      {item.subtitle}
-                    </div>
-                  )}
-                </div>
-                {isDisabled && (
-                  <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
-                    {item.disabledDescription ?? '当前代码库'}
-                  </span>
-                )}
-                {mode === 'single' && isSelected && !isDisabled && (
-                  <span className="text-[13px] text-primary font-medium shrink-0 ml-2">
-                    {selectedLabel}
-                  </span>
-                )}
-              </div>
-            </button>
+            <div key={group.key}>
+              {renderGroupHeader(group, expanded)}
+              {expanded && group.items.map(renderItem)}
+            </div>
           )
         })
+      ) : (
+        sortedItems.map(renderItem)
       )}
     </div>
   )
@@ -401,7 +526,7 @@ export function PickerModal({
           </div>
         )}
 
-        {/* 安全区 */}
+        {/* 安全区：整个弹层只在这里加一次；不要在容器或列表上重复 padding。 */}
         <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }} />
       </div>
     </div>,

@@ -89,6 +89,8 @@
 
 Gitea 数据在 volume 内，不再使用 `data/gitea` bind mount。备份从 volume mountpoint 读取。
 
+离线限制：Gitea 组件本身从离线包安装，但 daemon 配置 Gitea 身份时会从 Gitea 官方 `dl.gitea.com` 下载 `tea` 0.16.0；完全离线环境不支持自动安装，需先在 daemon 主机手工安装 `tea`。
+
 ### runner
 
 runner 必须独立 VM，不装在被部署机：

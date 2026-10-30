@@ -76,11 +76,10 @@ const MAC_DESKTOP_APP_NAME = 'DeepSeek Harness.app'
 function resolveMacDesktopDeepSeekHarness(
   options: DesktopRuntimeOptions,
 ): DesktopDeepSeekHarnessProduct | undefined {
-  const dirs =
-    options.applicationDirs ?? [
-      join('/Applications', MAC_DESKTOP_APP_NAME),
-      join(homedir(), 'Applications', MAC_DESKTOP_APP_NAME),
-    ]
+  const dirs = options.applicationDirs ?? [
+    join('/Applications', MAC_DESKTOP_APP_NAME),
+    join(homedir(), 'Applications', MAC_DESKTOP_APP_NAME),
+  ]
   for (const appDir of dirs) {
     const resources = join(appDir, 'Contents', 'Resources')
     const runtimeJson = join(resources, 'runtime', 'primary-runtime', 'runtime.json')
@@ -100,15 +99,7 @@ function resolveMacDesktopDeepSeekHarness(
     return {
       kind: 'desktop',
       executable,
-      entry: join(
-        asar,
-        'dsh',
-        'node_modules',
-        '@deepseek-ai',
-        'dsh-desktop-host',
-        'lib',
-        'cli.js',
-      ),
+      entry: join(asar, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'),
       version: runtime.desktopVersion,
       env: { ELECTRON_RUN_AS_NODE: '1' },
     }

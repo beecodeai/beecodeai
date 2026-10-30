@@ -5,6 +5,18 @@ const audited: readonly AuditMethod[] = [
   { method: 'repo/update', targetType: 'repo', failureAudited: true },
   { method: 'repo/delete', targetType: 'repo', failureAudited: true },
   { method: 'repo/provision', targetType: 'repo', failureAudited: true },
+  {
+    method: 'repo/pushMirrorAdd',
+    targetType: 'repo',
+    targetIdParam: 'repoId',
+    failureAudited: true,
+  },
+  {
+    method: 'repo/pushMirrorDelete',
+    targetType: 'repo',
+    targetIdParam: 'repoId',
+    failureAudited: true,
+  },
   { method: 'repo/setArchived', targetType: 'repo', failureAudited: true },
   { method: 'task/setOwner', targetType: 'task', failureAudited: true },
   { method: 'team/create', targetType: 'team', failureAudited: true },
@@ -33,6 +45,11 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'repo/get', reason: '纯读：不改变状态' },
   { method: 'repo/list', reason: '纯读：不改变状态' },
   { method: 'repo/setPinned', reason: '个人偏好：不记' },
+  { method: 'repo/pushMirrorGet', reason: '纯读：实时读取 Gitea 镜像列表，不改变状态' },
+  {
+    method: 'repo/pushMirrorSync',
+    reason: '只触发 Gitea 整仓同步，不改变镜像配置；结果由 Gitea last_error/last_update 反映',
+  },
   { method: 'team/giteaAccess', reason: '纯读：实时读取 Gitea 访问状态，不改变状态' },
   {
     method: 'team/syncGiteaAccess',

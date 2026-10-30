@@ -11,17 +11,19 @@ vi.mock('@/components/mention-editor.js', () => ({
   MentionEditor: () => <div />,
 }))
 vi.mock('@/components/picker-modal.js', () => ({
-  PickerModal: ({ visible, items, onSelect, secondaryTab }: any) =>
-    visible ? (
+  PickerModal: ({ visible, items, groups, onSelect, secondaryTab }: any) => {
+    const list = items ?? groups?.flatMap((group: any) => group.items) ?? []
+    return visible ? (
       <div>
-        {items.map((item: any) => (
+        {list.map((item: any) => (
           <button key={item.id} type="button" onClick={() => onSelect(item)}>
             {item.label}
           </button>
         ))}
         {secondaryTab?.content}
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 const upload = vi.fn()

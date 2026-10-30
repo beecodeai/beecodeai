@@ -179,17 +179,22 @@ function nameConflict(name: string, kind: 'repo' | 'team', detail?: string): Git
   )
 }
 
-/** 发一次请求；401/403 统一归令牌，网络/超时统一归不可达。 */
-async function request(
+/**
+ * 原始请求：只做统一的鉴权头 / 超时 / 网络错误映射，不把 401/403 归成令牌失效。
+ *
+ * push mirror 需要自己区分两类 401：Gitea 拒绝访问内网目标时返回
+ * {"message":"Permission denied"}（SSRF 面），服务令牌失效是另一种；后台同步还需要
+ * 显式传 `timeoutMs`（整仓同步按 mirror 数×300s+60s，不能被默认 8s 截断）。
+ */
+export async function requestRaw(
   ctx: GiteaCallContext,
   path: string,
   init: RequestInit = {},
+  timeoutMs = callTimeoutMs(ctx.deadline),
 ): Promise<Response> {
-  const timeout = callTimeoutMs(ctx.deadline)
-  if (timeout <= 0) throw timeoutError(path)
-  let response: Response
+  if (timeoutMs <= 0) throw timeoutError(path)
   try {
-    response = await ctx.fetchImpl(ctx.baseUrl + path, {
+    return await ctx.fetchImpl(ctx.baseUrl + path, {
       ...init,
       headers: {
         authorization: `token ${ctx.token}`,
@@ -197,11 +202,20 @@ async function request(
         'content-type': 'application/json',
         ...(init.headers ?? {}),
       },
-      signal: AbortSignal.timeout(Math.max(1, timeout)),
+      signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
     })
   } catch {
     throw remainingMs(ctx.deadline) <= 0 ? timeoutError(path) : unreachable(path)
   }
+}
+
+/** 发一次请求；401/403 统一归令牌，网络/超时统一归不可达。 */
+async function request(
+  ctx: GiteaCallContext,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const response = await requestRaw(ctx, path, init)
   if (response.status === 401 || response.status === 403)
     throw serviceTokenInvalid(`${path} 返回 HTTP ${response.status}`)
   return response

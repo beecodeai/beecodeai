@@ -25,6 +25,11 @@ import {
   users,
 } from './db/schema.js'
 import {
+  GITEA_PUSH_MIRROR_BUDGET_MS,
+  pushMirrorRpcError,
+  stopPushMirrorsForTeam,
+} from './gitea-push-mirror.js'
+import {
   enqueueTeamSync,
   GITEA_TEAM_ACCESS_BUDGET_MS,
   GITEA_TEAM_SYNC_BUDGET_MS,
@@ -338,6 +343,17 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
     const repoCount = Number(repoRow?.count ?? 0)
     if (repoCount > 0)
       throw new RpcError('TeamHasRepos', '团队下仍有代码库，不能删除', { repoCount })
+    // 删除团队前停掉该团队全部内置库（含已软删库）的代码同步；任一失败 fail-closed。
+    try {
+      await stopPushMirrorsForTeam({
+        orm,
+        box: ctx.deps.secretBox,
+        teamId: p.id,
+        deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
+      })
+    } catch (error) {
+      throw pushMirrorRpcError(error)
+    }
     // 团队软删 = 删除：团队凭证一并软删并清空秘密；任务读侧过滤，不回写 tasks.credentialIds。
     const teamCredentialRows = await tx
       .select({ id: credentials.id })

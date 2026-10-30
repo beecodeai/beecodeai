@@ -7,11 +7,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IRuntimeSession, RuntimeOutput } from '../../../src/runtime/interface'
 import { WorkerHttpClient } from '../../../src/runtime/worker/worker-http-client'
-import {
-  RUNTIME_INTERRUPT_FAILED_MESSAGE,
-  RuntimeInterruptFailedError,
-  RuntimeWorkerResumeInvalidError,
-} from '../../../src/runtime/worker/worker-protocol'
+import { RuntimeWorkerResumeInvalidError } from '../../../src/runtime/worker/worker-protocol'
 import { WorkerRuntimeSessionHandle } from '../../../src/runtime/worker/worker-runtime-session-handle'
 import { createWorkerServer, sendJsonAndWait } from '../../../src/runtime/worker/worker-server'
 import { SessionMessageReader } from '../../../src/session/message-store/sqlite-store'

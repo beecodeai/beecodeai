@@ -27,6 +27,18 @@ type FakeTeam = {
   units: string[]
 }
 
+export type FakeGiteaPushMirror = {
+  remoteName: string
+  remoteAddress: string
+  remoteUsername: string
+  /** 测试断言用：Gitea 实际收到的 token 写进 remote，但 API 永不回显。 */
+  remotePassword: string
+  interval: string
+  syncOnCommit: boolean
+  lastUpdate: string
+  lastError: string
+}
+
 type FakeRequest = { method: string; path: string; query: URLSearchParams; body: string }
 
 export class FakeGitea {
@@ -40,6 +52,14 @@ export class FakeGitea {
   readonly keys = new Map<number, unknown[]>()
   /** login_name -> Gitea username；没有 = 该用户还没登录过 Gitea。 */
   readonly users = new Map<string, string>()
+  /** repo id -> push mirrors（顺序即 Gitea 返回顺序）。 */
+  readonly pushMirrors = new Map<number, FakeGiteaPushMirror[]>()
+  pushMirrorListStatus: number | null = null
+  pushMirrorCreateStatus: number | null = null
+  pushMirrorDeleteStatus: number | null = null
+  /** null = 按每条 last_error 自动决定 200/422；其它值原样返回（模拟超时/异常）。 */
+  pushMirrorSyncStatus: number | null = null
+  pushMirrorSyncDelayMs = 0
 
   org = 'beecodeai'
   userStatus: number | null = null
@@ -131,6 +151,26 @@ export class FakeGitea {
 
   attachTeam(repo: FakeGiteaRepo, teamId: number): void {
     this.repoTeams.get(repo.id)?.add(teamId)
+  }
+
+  addPushMirror(
+    repo: FakeGiteaRepo,
+    options: Partial<Omit<FakeGiteaPushMirror, 'remoteName'>> = {},
+  ): FakeGiteaPushMirror {
+    const mirrors = this.pushMirrors.get(repo.id) ?? []
+    this.pushMirrors.set(repo.id, mirrors)
+    const mirror: FakeGiteaPushMirror = {
+      remoteName: options.remoteName ?? `remote_${mirrors.length + 1}`,
+      remoteAddress: options.remoteAddress ?? 'https://backup.example.test/team/repo.git',
+      remoteUsername: options.remoteUsername ?? 'git',
+      remotePassword: options.remotePassword ?? 'secret',
+      interval: options.interval ?? '2h0m0s',
+      syncOnCommit: options.syncOnCommit ?? true,
+      lastUpdate: options.lastUpdate ?? '',
+      lastError: options.lastError ?? '',
+    }
+    mirrors.push(mirror)
+    return mirror
   }
 
   requestsMatching(method: string, pathPart: string): FakeRequest[] {
@@ -261,6 +301,57 @@ export class FakeGitea {
         repo.name = name
         return json(200, this.repoBody(repo))
       }
+      if (parts[6] === 'push_mirrors' && parts.length === 7 && method === 'GET') {
+        if (this.pushMirrorListStatus !== null) return json(this.pushMirrorListStatus, {})
+        return json(
+          200,
+          (this.pushMirrors.get(repo.id) ?? []).map((mirror) => this.pushMirrorBody(mirror)),
+        )
+      }
+      if (parts[6] === 'push_mirrors' && parts.length === 7 && method === 'POST') {
+        if (this.pushMirrorCreateStatus !== null)
+          return json(this.pushMirrorCreateStatus, {
+            // Gitea 对 ALLOW_LOCALNETWORKS 拒绝的内网目标返回 401 Permission denied。
+            message: this.pushMirrorCreateStatus === 401 ? 'Permission denied' : 'create rejected',
+          })
+        const parsed = JSON.parse(body || '{}') as Record<string, unknown>
+        if (typeof parsed.remote_address !== 'string') return json(422, { message: 'invalid' })
+        const mirror = this.addPushMirror(repo, {
+          remoteAddress: parsed.remote_address,
+          remoteUsername: typeof parsed.remote_username === 'string' ? parsed.remote_username : '',
+          remotePassword: typeof parsed.remote_password === 'string' ? parsed.remote_password : '',
+          interval: typeof parsed.interval === 'string' ? parsed.interval : '8h0m0s',
+          syncOnCommit: parsed.sync_on_commit === true,
+        })
+        return json(201, this.pushMirrorBody(mirror))
+      }
+      if (parts[6] === 'push_mirrors' && parts.length === 8 && method === 'DELETE') {
+        if (this.pushMirrorDeleteStatus !== null)
+          return json(this.pushMirrorDeleteStatus, { message: 'delete rejected' })
+        const remoteName = decodeURIComponent(parts[7] ?? '')
+        const mirrors = this.pushMirrors.get(repo.id) ?? []
+        const index = mirrors.findIndex((mirror) => mirror.remoteName === remoteName)
+        if (index < 0) return json(404, {})
+        mirrors.splice(index, 1)
+        return json(204, {})
+      }
+      if (parts[6] === 'push_mirrors-sync' && parts.length === 7 && method === 'POST') {
+        if (this.pushMirrorSyncDelayMs > 0)
+          await new Promise((resolve) => setTimeout(resolve, this.pushMirrorSyncDelayMs))
+        if (
+          this.pushMirrorSyncStatus !== null &&
+          this.pushMirrorSyncStatus !== 200 &&
+          this.pushMirrorSyncStatus !== 422
+        )
+          return json(this.pushMirrorSyncStatus, { message: 'sync failed' })
+        const mirrors = this.pushMirrors.get(repo.id) ?? []
+        const now = new Date().toISOString()
+        for (const mirror of mirrors) mirror.lastUpdate = now
+        const status =
+          this.pushMirrorSyncStatus ??
+          (mirrors.some((mirror) => mirror.lastError !== '') ? 422 : 200)
+        return json(status, status === 422 ? { message: 'push failed' } : {})
+      }
       if (parts[6] === 'contents' && parts[7] === 'README.md' && method === 'POST') {
         if (repo.empty) {
           repo.empty = false
@@ -309,6 +400,19 @@ export class FakeGitea {
       permission: team.permission,
       units: team.units,
       units_map: Object.fromEntries(team.units.map((unit) => [unit, 'write'])),
+    }
+  }
+
+  private pushMirrorBody(mirror: FakeGiteaPushMirror): Record<string, unknown> {
+    // Gitea 只回显 remote_name / remote_address / interval / sync_on_commit / last_*；
+    // username / token 永不回显（艺爪也不存）。
+    return {
+      remote_name: mirror.remoteName,
+      remote_address: mirror.remoteAddress,
+      interval: mirror.interval,
+      sync_on_commit: mirror.syncOnCommit,
+      last_update: mirror.lastUpdate,
+      last_error: mirror.lastError,
     }
   }
 

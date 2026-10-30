@@ -18,6 +18,13 @@ const mocks = vi.hoisted(() => {
     },
     pickerProps: null as {
       items?: { label: string; tag?: string }[]
+      groups?: {
+        key: string
+        title: string
+        defaultExpanded?: boolean
+        items: { label: string; tag?: string }[]
+      }[]
+      loading?: boolean
       [key: string]: unknown
     } | null,
   }
@@ -93,7 +100,15 @@ const VISIBLE: CredentialSummary[] = [
   }),
 ]
 
-function Harness({ repoId, allowTemporary = true }: { repoId?: number; allowTemporary?: boolean }) {
+function Harness({
+  repoId,
+  teamId,
+  allowTemporary = true,
+}: {
+  repoId?: number
+  teamId?: number
+  allowTemporary?: boolean
+}) {
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   return (
     <TaskMessageEditor
@@ -103,6 +118,7 @@ function Harness({ repoId, allowTemporary = true }: { repoId?: number; allowTemp
       attachments={attachments}
       onAttachmentsChange={setAttachments}
       repoId={repoId}
+      teamId={teamId}
       allowTemporaryCredentials={allowTemporary}
     />
   )
@@ -117,64 +133,87 @@ describe('TaskMessageEditor credential picker candidates', () => {
     useCredentialStore.getState().reset()
   })
 
-  it('团队凭证在前（按团队名→凭证名），个人在后（按名称）', async () => {
-    render(<Harness repoId={2} />)
-    await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
+  it('当前团队第一、个人第二、其他团队按团队名排在后面', async () => {
+    render(<Harness repoId={2} teamId={2} />)
+    await waitFor(() => expect(mocks.pickerProps?.groups?.length).toBe(3))
 
-    expect(mocks.pickerProps?.items?.map((item) => item.label)).toEqual([
-      'C 凭证',
-      'A 凭证',
-      'B 凭证',
-      'Alpha 个人',
-      'Zeta 个人',
+    expect(mocks.pickerProps?.groups?.map((group) => group.title)).toEqual([
+      '当前团队 · beta',
+      '个人凭证',
+      'alpha',
     ])
+    expect(mocks.pickerProps?.groups?.map((group) => group.defaultExpanded)).toEqual([
+      true,
+      true,
+      false,
+    ])
+    expect(
+      mocks.pickerProps?.groups?.map((group) => group.items.map((item) => item.label)),
+    ).toEqual([['A 凭证', 'B 凭证'], ['Alpha 个人', 'Zeta 个人'], ['C 凭证']])
     // 候选与代码库无关：只拉一次全局 credential/list。
     expect(mocks.list).toHaveBeenCalledTimes(1)
     expect(mocks.list).toHaveBeenCalledWith()
   })
 
   it('排除别人的个人凭证与冻结凭证', async () => {
-    render(<Harness repoId={2} />)
-    await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
-    const labels = mocks.pickerProps?.items?.map((item) => item.label) ?? []
+    render(<Harness repoId={2} teamId={2} />)
+    await waitFor(() => expect(mocks.pickerProps?.groups?.length).toBe(3))
+    const labels = mocks.pickerProps?.groups?.flatMap((group) =>
+      group.items.map((item) => item.label),
+    )
     expect(labels).not.toContain('别人的个人')
     expect(labels).not.toContain('冻结的')
   })
 
-  it('每行带归属标签：团队凭证用团队名，个人用「个人」', async () => {
-    render(<Harness repoId={2} />)
-    await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
-    expect(mocks.pickerProps?.items?.map((item) => item.tag)).toEqual([
-      'alpha',
-      'beta',
-      'beta',
-      '个人',
-      '个人',
-    ])
+  it('组内不再重复归属标签，归属由组标题表达', async () => {
+    render(<Harness repoId={2} teamId={2} />)
+    await waitFor(() => expect(mocks.pickerProps?.groups?.length).toBe(3))
+    expect(
+      mocks.pickerProps?.groups
+        ?.flatMap((group) => group.items)
+        .every((item) => item.tag === undefined),
+    ).toBe(true)
+  })
+
+  it('加载完成前把 loading 传给弹层，完成后收起', async () => {
+    let resolveList: (value: CredentialSummary[]) => void = () => undefined
+    mocks.list.mockReturnValue(
+      new Promise<CredentialSummary[]>((resolve) => {
+        resolveList = resolve
+      }),
+    )
+    render(<Harness repoId={2} teamId={2} />)
+    await waitFor(() => expect(mocks.pickerProps).not.toBeNull())
+    expect(mocks.pickerProps?.loading).toBe(true)
+    resolveList(VISIBLE)
+    await waitFor(() => expect(mocks.pickerProps?.loading).toBe(false))
   })
 
   it('任务详情提供 2 字 tab：凭证 / 临时', async () => {
-    render(<Harness repoId={2} />)
+    render(<Harness repoId={2} teamId={2} />)
     await waitFor(() => expect(mocks.pickerProps).not.toBeNull())
     expect(mocks.pickerProps?.primaryTabLabel).toBe('凭证')
     expect((mocks.pickerProps?.secondaryTab as { label?: string } | undefined)?.label).toBe('临时')
   })
 
   it('没有临时凭证入口时不传 secondaryTab', async () => {
-    render(<Harness repoId={2} allowTemporary={false} />)
+    render(<Harness repoId={2} teamId={2} allowTemporary={false} />)
     await waitFor(() => expect(mocks.pickerProps).not.toBeNull())
     expect(mocks.pickerProps?.secondaryTab).toBeUndefined()
   })
 
-  it('没有 repoId 时同样列出全部可见团队凭证（候选与代码库无关）', async () => {
+  it('没有任务团队时不显示当前团队组：个人在前，团队按名称在后面', async () => {
     render(<Harness />)
-    await waitFor(() => expect(mocks.pickerProps?.items?.length).toBe(5))
-    expect(mocks.pickerProps?.items?.map((item) => item.label)).toEqual([
-      'C 凭证',
-      'A 凭证',
-      'B 凭证',
-      'Alpha 个人',
-      'Zeta 个人',
+    await waitFor(() => expect(mocks.pickerProps?.groups?.length).toBe(3))
+    expect(mocks.pickerProps?.groups?.map((group) => group.title)).toEqual([
+      '个人凭证',
+      'alpha',
+      'beta',
+    ])
+    expect(mocks.pickerProps?.groups?.map((group) => group.defaultExpanded)).toEqual([
+      true,
+      false,
+      false,
     ])
   })
 })

@@ -9,6 +9,7 @@ import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { getLoginEnvironment, productBinDir } from './login-shell'
 import { resolveRealBin } from './real-bin'
+import { teaArtifactFor } from './tea-artifact'
 import {
   BEECODEAI_TEA_LOGIN_PREFIX,
   teaConfigPathForEnvironment,
@@ -29,25 +30,10 @@ import {
 
 const execFileAsync = promisify(execFile)
 const NETRC_FILE = '.netrc'
-/** 设备 tea 固定版本；metadata tools[] 里版本不一致的一律不选。 */
-export const TEA_PINNED_VERSION = '0.16.0'
 const TEA_DOWNLOAD_TIMEOUT_MS = 90_000
 /** 单次 configure 的总期限（覆盖各步超时之和并留余量）。 */
 export const GITEA_CONFIGURE_TOTAL_TIMEOUT_MS = 240_000
 const TEA_MAX_BYTES = 64 * 1024 * 1024
-const TEA_VERSION = '0.16.0'
-const TEA_ASSETS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  linux: { x64: 'linux-amd64', arm64: 'linux-arm64' },
-  darwin: { x64: 'darwin-amd64', arm64: 'darwin-arm64' },
-  win32: { x64: 'windows-amd64.exe' },
-}
-const TEA_SHA256: Readonly<Record<string, string>> = {
-  'linux-amd64': '9c142c8a0b31485eea2387031c1c404f12b7141075eb4ffbd7ced49441590636',
-  'linux-arm64': '0e14a036322eeb1fc55e266acafeb8490e523ed99f9232034ae74861e2339879',
-  'darwin-amd64': '792fd7866a79ebb74d6cdbc01af0d8263e1814a0354911cf1e210fbec16f5bfb',
-  'darwin-arm64': 'f7f70f57dac1616d17edc0d010469648222642bf3462e09c05bca26b38f3dfdb',
-  'windows-amd64.exe': '3f42442c77ed8fee218186376cb2bfdfc52a4d2d5ecbf08c5552a290d3d08fdd',
-}
 const COMMAND_TIMEOUT_MS = 20_000
 const TEA_LOGIN_TIMEOUT_MS = 30_000
 
@@ -93,8 +79,6 @@ export interface GiteaClearInput {
 }
 
 export interface GiteaServiceOptions {
-  serverUrl?: string | null
-  buildId?: string | null
   platform?: NodeJS.Platform
   arch?: string
   environment?: Readonly<Record<string, string>>
@@ -278,76 +262,6 @@ export function removeTeaLogins(
   return { content: stringifyYaml({ ...source, logins: kept }), removed }
 }
 
-// ── 制品（tea 下载） ──
-
-export interface TeaToolEntry {
-  tool: 'tea'
-  version: string
-  platform: string
-  arch: string
-  file: string
-  sha256: string
-}
-
-export function canonicalTeaPlatform(platform: NodeJS.Platform): string {
-  if (platform === 'darwin') return 'macos'
-  if (platform === 'win32') return 'windows'
-  return 'linux'
-}
-
-export function selectTeaTool(tools: unknown, platform: string, arch: string): TeaToolEntry | null {
-  if (!Array.isArray(tools)) return null
-  for (const entry of tools) {
-    if (!entry || typeof entry !== 'object') continue
-    const record = entry as Record<string, unknown>
-    if (record.tool !== 'tea' || record.platform !== platform || record.arch !== arch) continue
-    if (record.version !== TEA_PINNED_VERSION) continue
-    if (
-      typeof record.file !== 'string' ||
-      typeof record.sha256 !== 'string' ||
-      typeof record.version !== 'string'
-    )
-      continue
-    return {
-      tool: 'tea',
-      version: record.version,
-      platform,
-      arch,
-      file: record.file,
-      sha256: record.sha256,
-    }
-  }
-  return null
-}
-
-/** tea 制品文件名合法性：只允许纯文件名，防 `../` 逃出 /dl 目录。 */
-export function validateTeaToolFile(file: string): string | null {
-  if (file.length === 0) return 'tea 制品文件名为空'
-  if (file.includes('/') || file.includes('\\')) return 'tea 制品文件名不能包含路径分隔符'
-  if (file === '.' || file === '..' || file.includes('..')) return 'tea 制品文件名不能包含 ..'
-  if (/^[A-Za-z]:/.test(file)) return 'tea 制品文件名不能是绝对路径'
-  return null
-}
-
-function validateBuildId(buildId: string): string | null {
-  if (buildId.length === 0) return '构建 ID 为空'
-  if (buildId.includes('/') || buildId.includes('\\') || buildId.includes('..'))
-    return '构建 ID 非法'
-  return null
-}
-
-/** 构造 /dl/<buildId>/<file> 下载 URL，并强校验不越出该目录。 */
-export function resolveTeaDownloadUrl(serverUrl: string, buildId: string, file: string): string {
-  const buildIssue = validateBuildId(buildId)
-  if (buildIssue) throw new Error(buildIssue)
-  const fileIssue = validateTeaToolFile(file)
-  if (fileIssue) throw new Error(fileIssue)
-  const url = new URL('/dl/' + buildId + '/' + file, serverUrl)
-  if (!url.pathname.startsWith('/dl/' + buildId + '/'))
-    throw new Error('tea 制品 URL 越出 /dl 目录')
-  return url.toString()
-}
-
 // ── 运行时辅助 ──
 
 async function readTextFileOrNull(path: string): Promise<string | null> {
@@ -517,23 +431,21 @@ async function ensureTea(
   const unusableWarning = pathTea ? 'PATH 中的 tea 无法执行，已尝试重新安装。' : ''
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
-  const asset = TEA_ASSETS[platform]?.[arch]
-  const expectedSha256 = asset ? TEA_SHA256[asset] : undefined
-  if (!asset || !expectedSha256)
+  const artifact = teaArtifactFor(platform, arch)
+  if (!artifact)
     return {
       teaBin: null,
       warning: unusableWarning + '当前平台暂不支持自动安装 tea，请手动安装后重试',
     }
   try {
     const fetchImpl = options.fetchImpl ?? fetch
-    const fileUrl = `https://dl.gitea.com/tea/${TEA_VERSION}/${asset}`
     const bytes = await fetchBytes(
       fetchImpl,
-      fileUrl,
+      artifact.url,
       clampStepTimeoutMs(TEA_DOWNLOAD_TIMEOUT_MS, remainingMs()),
       TEA_MAX_BYTES,
     )
-    if (sha256Hex(bytes) !== expectedSha256)
+    if (sha256Hex(bytes) !== artifact.sha256)
       return {
         teaBin: null,
         warning: unusableWarning + 'tea 下载校验失败，请重试或升级 Daemon',

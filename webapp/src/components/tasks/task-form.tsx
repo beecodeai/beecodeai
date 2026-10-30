@@ -464,6 +464,7 @@ export function TaskForm({
         title="选择任务凭证"
         mode="multi"
         items={credentialCandidates.items}
+        loading={!credentialCandidates.loaded}
         selectedIds={credentialIds}
         onToggle={(item) => {
           if (typeof item.id !== 'number') return

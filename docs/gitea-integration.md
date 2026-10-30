@@ -1,6 +1,6 @@
 # Gitea 接入
 
-BeeCodeAI 对 Gitea 的支持：评论/文档里的 Gitea MR 链接出 PR 卡片，`beecodeai pr`（view / create / merge）可用，Agent 可用 Gitea CLI（`tea`）创建/评审/合并。adapter 在 daemon 端调用 Gitea 官方 CLI `tea`，**不写平台 HTTP adapter**；`tea` 可由 BeeCodeAI 制品通道自动安装（见「设备 Gitea 身份（自动配置）」）。
+BeeCodeAI 对 Gitea 的支持：评论/文档里的 Gitea MR 链接出 PR 卡片，`beecodeai pr`（view / create / merge）可用，Agent 可用 Gitea CLI（`tea`）创建/评审/合并。adapter 在 daemon 端调用 Gitea 官方 CLI `tea`，**不写平台 HTTP adapter**；`tea` 缺失时由 daemon 从 Gitea 官方 `dl.gitea.com` 下载 0.16.0 安装（需外网；完全离线环境请手工安装，见「设备 Gitea 身份（自动配置）」）。
 
 ## 识别规则
 
@@ -49,7 +49,7 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 | 现象 | 处理 |
 |---|---|
 | Gitea 尚未登录 | 在 daemon 主机对目标实例完成 `tea login`；确认 `tea login list` 里有该 host（BeeCodeAI 按 host 匹配，不会用默认登录兜底） |
-| Gitea 工具未安装 | 在电脑详情页「配置 Gitea 身份」自动安装；或在 daemon 主机手工安装 Gitea CLI（`tea`） |
+| Gitea 工具未安装 | 在电脑详情页「配置 Gitea 身份」自动安装（daemon 从 `dl.gitea.com` 下载，需外网）；或在 daemon 主机手工安装 Gitea CLI（`tea`） |
 | Gitea 暂时无法访问 | 检查 daemon 主机到 Gitea 的网络与地址 |
 | Gitea 请求超时 | 检查网络延迟；adapter 单次 `tea` 调用上限 15 秒，Server 到 Gitea 的 API 请求上限 5 秒 |
 | Gitea 资源不存在或不可见 | 仓库路径/编号是否正确；私有仓未带有效登录时 Gitea 隐藏存在性也会返回 404 |
@@ -158,7 +158,7 @@ GiteaStatus = {
 - **Server `computer/giteaConfigure` 同步**：先解析设备 owner 的 Gitea 用户、删除旧 token 并代建新 token（每个 Gitea API 请求 5s，最坏约 115s），再调 daemon `gitea/configure`（daemon 传输超时 120s）。前置失败（Gitea 地址未配置 / 缺服务令牌 / 用户不存在 / 建 token 失败）直接返回 daemon 当前 `GiteaStatus` + error message，此时 `status` 可能是 `not-configured` / `partial` / `ready`，**不一定是 `configuring`**。
 - 后台步骤：`queued → netrc → git-identity → tea-install → tea-login`；`clear` 或 Gitea 地址变化会作废旧任务（generation），旧任务不覆盖新状态。
 - 任务总期限 **240s**：任务启动时记 deadline，**每一步开始前检查剩余时间**；超时标记任务失败，`messages` 加 error `gitea_configure_timeout`（message 带当前 step），`status` 按磁盘事实。
-- 分步超时：tea 下载 **90s**（覆盖整个下载含 body）、metadata 请求 20s、git 命令 20s、tea login **30s**、Server 到 Gitea 请求 **5s**。
+- 分步超时：tea 下载 **90s**（覆盖整个下载含 body）、git 命令 20s、tea login **30s**、Server 到 Gitea 请求 **5s**。
 - 不做取消；进程重启丢「进行中」，`status` 按磁盘事实重算。
 - 电脑页在配置中每 **3s** 轮询 `computer/giteaStatus`，`status != configuring` 即停，另设 **5 分钟**硬上限；**点击配置后必须立即显示「配置中」，不能等 RPC 返回**（Server 这条同步 RPC 可能到分钟级）。
 
@@ -169,7 +169,7 @@ GiteaStatus = {
   - 两项都存在 → 一个字节都不写，产出 info `gitea_git_identity_kept`；
   - 任一缺失 → 只补缺失项（用设备 owner 的 displayName / email）；
   - 写后重读，映射为 `gitIdentity` 三态。
-- tea：先查 PATH；缺失时从同一 Server `GET /dl/<buildId>/metadata.json` 的 `tools[]` 按平台/架构取 tea 0.16.0，同源下载 + sha256 校验后原子落到产品 bin（Linux/macOS `~/.local/bin`、Windows `%USERPROFILE%\.local`，可执行）。然后用官方 `tea login add` 写入，**不调用 `tea login default`**，不改用户其它登录。
+- tea：先查 PATH；缺失时按平台/架构从 Gitea 官方 `https://dl.gitea.com/tea/0.16.0/tea-0.16.0-<os>-<arch>[.exe]` 下载固定 0.16.0，sha256 固定在校验代码里，校验通过后原子落到产品 bin（Linux/macOS `~/.local/bin`、Windows `%USERPROFILE%\.local`，可执行）。然后用官方 `tea login add` 写入，**不调用 `tea login default`**，不改用户其它登录。
 
 ### 命名空间
 
@@ -230,7 +230,7 @@ case "$HOME" in
   *) echo "refusing to run acceptance outside $ACC" >&2; exit 1 ;;
 esac
 
-# 3) 跑 configure：serverUrl 指向被测 Server，buildId 为被测制品 build
+# 3) 跑 configure：giteaUrl 指向被测 Gitea；tea 安装会访问 dl.gitea.com（离线环境需先手工装 tea）
 #    验收脚本须显式设置 process.env 或给 daemon 服务传 environment
 #    configure 异步：必须轮询 status 到 status != "configuring" 再跑 clear / 断言，
 #    否则会在配置任务未结束时清理，结果不可信
@@ -243,6 +243,19 @@ rm -rf "$ACC"
 
 - 只把工作目录设为临时 HOME 不够：`getLoginEnvironment` 读的是 **daemon 进程 env**，脚本必须显式设置 `process.env.HOME` 或给服务传 `environment`。
 - 若误写宿主：恢复 `git config --global user.name/user.email`，删除误加的 `~/.netrc` machine 块与 `beecodeai-*` tea login；全局 git 身份原值可能不可还原，需从别处确认。
+
+## 代码同步（Gitea push mirror）
+
+- 一个内置 Git 代码库可添加多个同步目标；配置以 Gitea 为唯一真源，BeeCodeAI 不落库。
+- 添加时手填目标 URL、用户名、访问令牌；令牌只写入 Gitea 的 remote URL，BeeCodeAI 不保存、不回显、不回填；列表/接口/审计都拿不到 token。
+- 固定 `interval="2h"` + `sync_on_commit=true`（Gitea 默认 8h，必须显式传）；代码提交后同步，2 小时兜底。
+- REST 只有整仓 `push_mirrors-sync`，没有单条同步；后台执行，超时按 `mirror 数 × 300s + 60s`，不主动短超时（客户端断开会让 Gitea 提前结束且状态不落库）。
+- 前端轮询窗口与服务端超时解耦：固定 60s，超过后停轮询并提示「仍在后台同步，稍后刷新」；轮询请求异常提示「结果未知，稍后刷新」。两者都不谎报成功，用户可手动刷新。
+- 200/422 都重新拉列表，按每条 `last_error/last_update` 展示；422 不当整体失败。同步中添加目标会排队，当前结束后补跑一次。
+- 删除代码库/团队前停全部 mirror；Gitea 不可达、服务令牌失效、镜像功能关闭时 fail-closed，删除被阻塞，文案按原因区分。
+- `repoMissing` 只让「代码同步」页签报错，代码库其它页签照常可用；空源仓不特殊处理。
+- 审计 action 为 `repo/pushMirrorAdd` / `repo/pushMirrorDelete`，含完整目标 URL（不含凭据，URL 本身禁止带 user:pass）、remoteName、username；不记 token。
+- 不做 pull mirror / bridge / SSH / LFS / Wiki；团队与成员访问以艺爪为真源，由 `gitea-team-sync` 同步到 Gitea。
 
 ## 已知缺口
 

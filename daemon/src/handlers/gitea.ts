@@ -1,12 +1,7 @@
 import { z } from 'zod'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
-import {
-  type GiteaServiceOptions,
-  giteaClear,
-  giteaStatus,
-  startGiteaConfigure,
-} from '../services/gitea-configure'
+import { giteaClear, giteaStatus, startGiteaConfigure } from '../services/gitea-configure'
 
 const configureSchema = z.object({
   giteaUrl: z.string().min(1).max(2000),
@@ -35,30 +30,11 @@ function parseParams<T>(schema: z.ZodType<T>, raw: unknown): T {
   return parsed.data
 }
 
-export interface GiteaHandlerConfig {
-  serverUrl: string | null
-  buildId?: string | null
-}
-
 /** 三个 Gitea RPC 的 handler 工厂；三个 RPC 都返回同一个 GiteaStatus。 */
-export function createGiteaHandlers(getConfig: () => GiteaHandlerConfig) {
-  const options = (): GiteaServiceOptions => {
-    const config = getConfig()
-    const value: GiteaServiceOptions = { serverUrl: config.serverUrl }
-    if (config.buildId !== undefined) value.buildId = config.buildId
-    return value
-  }
-  const configure: RpcHandler = async (_ctx, raw) => {
-    const params = parseParams(configureSchema, raw)
-    return startGiteaConfigure(params, options())
-  }
-  const status: RpcHandler = async (_ctx, raw) => {
-    const params = parseParams(statusSchema, raw)
-    return giteaStatus(params, options())
-  }
-  const clear: RpcHandler = async (_ctx, raw) => {
-    const params = parseParams(clearSchema, raw)
-    return giteaClear(params, options())
-  }
+export function createGiteaHandlers() {
+  const configure: RpcHandler = async (_ctx, raw) =>
+    startGiteaConfigure(parseParams(configureSchema, raw))
+  const status: RpcHandler = async (_ctx, raw) => giteaStatus(parseParams(statusSchema, raw))
+  const clear: RpcHandler = async (_ctx, raw) => giteaClear(parseParams(clearSchema, raw))
   return { configure, status, clear }
 }
