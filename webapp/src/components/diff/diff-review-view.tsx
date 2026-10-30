@@ -91,9 +91,9 @@ function modeLabel(file: DiffFile): string | null {
 
 function NoteCard({ lines }: { lines: string[] }) {
   return (
-    <div className="diff-review-note ml-[36px] mr-3 rounded-md bg-[#fff8e6] py-1.5 pl-[2px] pr-[10px] max-[360px]:ml-8 max-[360px]:mr-[9px] max-[360px]:pr-[9px]">
+    <div className="diff-review-note ml-[36px] mr-3 rounded-md border-0 bg-[#fff8e6] py-1.5 pl-[2px] pr-[10px] shadow-none before:hidden after:hidden max-[360px]:ml-8 max-[360px]:mr-[9px] max-[360px]:pr-[9px]">
       <Info
-        className="mr-1 inline size-3 translate-y-[-1px] align-[-2px] text-[#9a6700]"
+        className="ml-1 mr-1 inline size-3 translate-y-[-1px] align-[-2px] text-[#9a6700]"
         role="img"
         aria-label="说明"
       />

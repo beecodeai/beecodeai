@@ -8,6 +8,13 @@ import { parseDiffDocument } from '@/utils/diff-document'
 const raw20124 = readFileSync(resolve(process.cwd(), 'tests/unit/fixtures/diff/20124.diff'), 'utf8')
 
 describe('DiffReviewView', () => {
+  it('说明卡 CSS 显式无边框，左右用柔和过渡', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
+    expect(css).toContain('.diff-review-note')
+    expect(css).toContain('linear-gradient')
+    expect(css).not.toMatch(/\.diff-review-note[^}]*border-left/)
+  })
+
   it('20124：单列槽、说明卡、hunk 条、文件摘要', () => {
     const document = parseDiffDocument(raw20124)
     const { container } = render(<DiffReviewView document={document} />)
@@ -19,6 +26,9 @@ describe('DiffReviewView', () => {
     const note = container.querySelector('.diff-review-note') as HTMLElement
     expect(note.className).toContain('ml-[36px]')
     expect(note.className).toContain('bg-[#fff8e6]')
+    expect(note.className).toContain('border-0')
+    expect(note.className).toContain('shadow-none')
+    expect(note.className).toContain('before:hidden')
     expect(note.className).not.toContain('border-l')
     expect(note.textContent).toContain('44346 v8：系统提示词')
     expect(note.textContent).toContain('基线')
