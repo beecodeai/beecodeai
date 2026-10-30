@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { machine } from 'node:os'
+import { homedir, machine } from 'node:os'
 import { join } from 'node:path'
 import { type ExternalProduct, resolveExternalProduct } from '../external-product'
-import { extractSemver } from '../version-utils'
+import { compareSemver, extractSemver } from '../version-utils'
 import {
   isDeepSeekHarnessNodeVersionSupported,
   isDeepSeekHarnessVersionSupported,
@@ -19,6 +19,8 @@ export interface DesktopRuntimeOptions {
   platform?: NodeJS.Platform
   arch?: string
   localAppData?: string
+  /** macOS: app bundle dirs to probe in order; defaults to /Applications then ~/Applications. */
+  applicationDirs?: string[]
 }
 
 /**
@@ -62,9 +64,114 @@ export interface DesktopDeepSeekHarnessProduct {
   env: Record<string, string>
 }
 
+const MAC_DESKTOP_APP_NAME = 'DeepSeek Harness.app'
+
+/**
+ * macOS 官方桌面版：arm64 包已验证；x64 包尚未在 Intel 机器上验证，
+ * 首版只复用 arm64，Intel 继续走 npm。
+ *
+ * asar 内部路径不能 existsSync/stat（Bun 会把 app.asar 当文件），所以只检查
+ * app.asar 文件本身，entry 只拼字符串交给 Electron。
+ */
+function resolveMacDesktopDeepSeekHarness(
+  options: DesktopRuntimeOptions,
+): DesktopDeepSeekHarnessProduct | undefined {
+  const dirs =
+    options.applicationDirs ?? [
+      join('/Applications', MAC_DESKTOP_APP_NAME),
+      join(homedir(), 'Applications', MAC_DESKTOP_APP_NAME),
+    ]
+  for (const appDir of dirs) {
+    const resources = join(appDir, 'Contents', 'Resources')
+    const runtimeJson = join(resources, 'runtime', 'primary-runtime', 'runtime.json')
+    const asar = join(resources, 'app.asar')
+    const executable = join(appDir, 'Contents', 'MacOS', 'DeepSeek Harness')
+    if (!existsSync(runtimeJson) || !existsSync(asar) || !existsSync(executable)) continue
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(readFileSync(runtimeJson, 'utf8'))
+    } catch {
+      continue
+    }
+    const runtime = parsed as { desktopVersion?: unknown; platform?: unknown; arch?: unknown }
+    if (runtime.platform !== 'darwin' || runtime.arch !== 'arm64') continue
+    if (typeof runtime.desktopVersion !== 'string') continue
+    if (!isDeepSeekHarnessVersionSupported(runtime.desktopVersion)) continue
+    return {
+      kind: 'desktop',
+      executable,
+      entry: join(
+        asar,
+        'dsh',
+        'node_modules',
+        '@deepseek-ai',
+        'dsh-desktop-host',
+        'lib',
+        'cli.js',
+      ),
+      version: runtime.desktopVersion,
+      env: { ELECTRON_RUN_AS_NODE: '1' },
+    }
+  }
+  return undefined
+}
+
 export type ResolvedDeepSeekHarnessProduct =
   | NpmDeepSeekHarnessProduct
   | DesktopDeepSeekHarnessProduct
+
+interface NpmDeepSeekHarnessResolution {
+  product?: NpmDeepSeekHarnessProduct
+  error?: Error
+}
+
+/** 两个可用运行时取较新；相同版本优先桌面版，避免多跑一份 npm。 */
+export function selectDeepSeekHarnessProduct(
+  desktop: DesktopDeepSeekHarnessProduct | undefined,
+  npm: NpmDeepSeekHarnessProduct | undefined,
+): ResolvedDeepSeekHarnessProduct | undefined {
+  if (desktop && npm) {
+    return compareSemver(desktop.version, npm.version) >= 0 ? desktop : npm
+  }
+  return desktop ?? npm
+}
+
+/**
+ * Resolve the npm-installed dsh and its Node. Keep the error separate: macOS
+ * can fall back to an installed desktop app when npm is missing, old, or broken.
+ */
+async function resolveNpmDeepSeekHarnessProduct(): Promise<NpmDeepSeekHarnessResolution> {
+  let product: ExternalProduct | undefined
+  try {
+    product = await resolveExternalProduct('dsh')
+  } catch (error) {
+    return { error: error instanceof Error ? error : new Error(String(error)) }
+  }
+  if (!product) return {}
+  if (!isDeepSeekHarnessVersionSupported(product.version)) {
+    return {
+      error: new Error(
+        `DeepSeek Harness 需要 0.2.0 或更高版本，当前版本为 ${product.version}，请先升级 dsh`,
+      ),
+    }
+  }
+  let node: ExternalProduct | undefined
+  try {
+    node = await resolveExternalProduct('node')
+  } catch (error) {
+    return { error: error instanceof Error ? error : new Error(String(error)) }
+  }
+  if (!node || !isDeepSeekHarnessNodeVersionSupported(node.version)) {
+    return {
+      error: new Error(
+        'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 ' +
+          (node?.version ?? '不可用') +
+          '，请先升级 Node.js',
+      ),
+    }
+  }
+  return { product: { kind: 'npm', ...product, nodeExecutable: node.executable } }
+}
 
 /**
  * Resolve the installed DeepSeek Harness executable and (for npm) a compatible Node.
@@ -72,6 +179,9 @@ export type ResolvedDeepSeekHarnessProduct =
  * Windows 只认官方桌面版：它把 dsh 运行时打进 resources/app.asar，磁盘上只算一个文件，
  * 开机后第一次启动不再逐文件过 Defender（npm 安装是 6 万多个散文件，冷启动 20+ 秒）。
  * 桌面版不可用就明确报错，不回退 npm（负责人 2026-10-29 决定）。
+ *
+ * macOS 允许桌面版与 npm 并存：会话启动时取较新者（相同版本优先桌面版），
+ * 这样桌面版旧了可以升级 npm，npm 旧了也可以用桌面版，不会被迫降级。
  *
  * 最低 dsh 版本为 0.2.0：0.2 起 acp profile 才提供 PTC runtime（ptc-runtime），
  * 且会话事件为 v4。dsh 由 `npm install -g @deepseek-ai/dsh@next` 独立安装/升级，
@@ -81,8 +191,9 @@ export type ResolvedDeepSeekHarnessProduct =
 export async function resolveDeepSeekHarnessProduct(
   options: DesktopRuntimeOptions = {},
 ): Promise<ResolvedDeepSeekHarnessProduct | undefined> {
+  const platform = options.platform ?? process.platform
   // Windows 只装、只用官方桌面版；没有桌面版就不工作，不回退 npm。
-  if ((options.platform ?? process.platform) === 'win32') {
+  if (platform === 'win32') {
     // 官方只发 x64 安装包；ARM64 明确不支持，不尝试安装、不落 npm。
     if (effectiveWindowsArch(options) !== 'x64') {
       throw new Error(ARM64_UNSUPPORTED_MESSAGE)
@@ -91,22 +202,12 @@ export async function resolveDeepSeekHarnessProduct(
     if (!desktop) throw new Error(DESKTOP_RUNTIME_REQUIRED_MESSAGE)
     return desktop
   }
-  const product = await resolveExternalProduct('dsh')
-  if (!product) return undefined
-  if (!isDeepSeekHarnessVersionSupported(product.version)) {
-    throw new Error(
-      `DeepSeek Harness 需要 0.2.0 或更高版本，当前版本为 ${product.version}，请先升级 dsh`,
-    )
-  }
-  const node = await resolveExternalProduct('node')
-  if (!node || !isDeepSeekHarnessNodeVersionSupported(node.version)) {
-    throw new Error(
-      'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 ' +
-        (node?.version ?? '不可用') +
-        '，请先升级 Node.js',
-    )
-  }
-  return { kind: 'npm', ...product, nodeExecutable: node.executable }
+  const desktop = platform === 'darwin' ? resolveDesktopDeepSeekHarness(options) : undefined
+  const npm = await resolveNpmDeepSeekHarnessProduct()
+  const selected = selectDeepSeekHarnessProduct(desktop, npm.product)
+  if (selected) return selected
+  if (npm.error) throw npm.error
+  return undefined
 }
 
 /**
@@ -118,7 +219,9 @@ export async function resolveDeepSeekHarnessProduct(
 export function resolveDesktopDeepSeekHarness(
   options: DesktopRuntimeOptions = {},
 ): DesktopDeepSeekHarnessProduct | undefined {
-  if ((options.platform ?? process.platform) !== 'win32') return undefined
+  const platform = options.platform ?? process.platform
+  if (platform === 'darwin') return resolveMacDesktopDeepSeekHarness(options)
+  if (platform !== 'win32') return undefined
   if (effectiveWindowsArch(options) !== 'x64') return undefined
   const localAppData = options.localAppData ?? process.env.LOCALAPPDATA
   if (!localAppData) return undefined

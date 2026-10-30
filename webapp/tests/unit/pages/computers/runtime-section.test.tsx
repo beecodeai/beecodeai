@@ -381,3 +381,76 @@ describe('RuntimeSection 渲染状态机', () => {
     expect(screen.getByText('当前 v1.0.0 · 可升级到 v2.0.0')).toBeInTheDocument()
   })
 })
+describe('macOS hybrid runtime UI', () => {
+  it('shows the version but no install button when the desktop is current', async () => {
+    const { render } = await import('@testing-library/react')
+    const { screen } = await import('@testing-library/react')
+    const { RuntimeSection } = await import('@/pages/computers/runtime-section')
+
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({
+            type: 'deepseekharness',
+            version: '0.2.1-rc.5',
+            installable: false,
+          }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('v0.2.1-rc.5')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重装' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '安装' })).not.toBeInTheDocument()
+  })
+
+  it('offers an npm upgrade when the desktop is behind npm latest', async () => {
+    const { render } = await import('@testing-library/react')
+    const { screen } = await import('@testing-library/react')
+    const { RuntimeSection } = await import('@/pages/computers/runtime-section')
+
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({
+            type: 'deepseekharness',
+            version: '0.2.1-rc.3',
+            latestVersion: '0.2.1-rc.5',
+            updateAvailable: true,
+          }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('当前 v0.2.1-rc.3 · 可升级到 v0.2.1-rc.5')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '升级' })).toBeInTheDocument()
+  })
+
+  it('treats an available but non-installable runtime as a version, not unsupported', () => {
+    expect(runtimeAvailabilityText(makeRuntimeInfo({ installable: false, version: '1.2.3' }))).toBe(
+      'v1.2.3',
+    )
+  })
+})
+describe('runtimeAvailabilityText — non-installable', () => {
+  it('keeps 此平台暂不支持 when the runtime is unavailable and not installable', () => {
+    expect(
+      runtimeAvailabilityText(
+        makeRuntimeInfo({
+          availability: 'unavailable',
+          installable: false,
+          unavailableReason: 'claude 未安装或无法启动',
+        }),
+      ),
+    ).toBe('此平台暂不支持')
+  })
+})

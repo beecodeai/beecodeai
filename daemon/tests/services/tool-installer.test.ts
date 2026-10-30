@@ -27,6 +27,19 @@ function makeDesktopFixture(version = '0.2.1-rc.3'): string {
   return localAppData
 }
 
+function makeMacDesktopFixture(version = '0.2.1-rc.3'): string {
+  const appDir = mkdtempSync(join(tmpdir(), 'dsh-mac-desktop-'))
+  mkdirSync(join(appDir, 'Contents', 'Resources', 'runtime', 'primary-runtime'), { recursive: true })
+  mkdirSync(join(appDir, 'Contents', 'MacOS'), { recursive: true })
+  writeFileSync(join(appDir, 'Contents', 'Resources', 'app.asar'), '')
+  writeFileSync(join(appDir, 'Contents', 'MacOS', 'DeepSeek Harness'), '')
+  writeFileSync(
+    join(appDir, 'Contents', 'Resources', 'runtime', 'primary-runtime', 'runtime.json'),
+    JSON.stringify({ desktopVersion: version, platform: 'darwin', arch: 'arm64' }),
+  )
+  return appDir
+}
+
 function createDependencies(
   overrides: Partial<ToolInstallerDependencies> = {},
 ): ToolInstallerDependencies {
@@ -712,5 +725,106 @@ describe('ToolInstaller', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+describe('macOS desktop/npm hybrid', () => {
+  it('uses max(desktop, npm latest) and only offers install when the desktop is behind', async () => {
+    const appDir = makeMacDesktopFixture('0.2.1-rc.3')
+    try {
+      const dependencies = createDependencies({
+        platform: 'darwin',
+        arch: 'arm64',
+        desktopApplicationDirs: [appDir],
+        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+      })
+      const installer = new ToolInstaller(dependencies)
+
+      await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.5')
+      expect(
+        installer.runtimeTarget('deepseekharness', '0.2.1-rc.3', '0.2.1-rc.5'),
+      ).toEqual({ latestVersion: '0.2.1-rc.5', installable: true })
+    } finally {
+      rmSync(appDir, { recursive: true, force: true })
+    }
+  })
+
+  it('hides the npm button when the desktop matches npm latest', async () => {
+    const appDir = makeMacDesktopFixture('0.2.1-rc.5')
+    try {
+      const dependencies = createDependencies({
+        platform: 'darwin',
+        arch: 'arm64',
+        desktopApplicationDirs: [appDir],
+        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+      })
+      const installer = new ToolInstaller(dependencies)
+
+      await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.5')
+      expect(
+        installer.runtimeTarget('deepseekharness', '0.2.1-rc.5', '0.2.1-rc.5'),
+      ).toEqual({ latestVersion: '0.2.1-rc.5', installable: false })
+    } finally {
+      rmSync(appDir, { recursive: true, force: true })
+    }
+  })
+
+  it('does not offer npm when the desktop is newer than npm latest', async () => {
+    const appDir = makeMacDesktopFixture('0.2.1-rc.6')
+    try {
+      const dependencies = createDependencies({
+        platform: 'darwin',
+        arch: 'arm64',
+        desktopApplicationDirs: [appDir],
+        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+      })
+      const installer = new ToolInstaller(dependencies)
+
+      await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.6')
+      expect(
+        installer.runtimeTarget('deepseekharness', '0.2.1-rc.6', '0.2.1-rc.6'),
+      ).toEqual({ latestVersion: '0.2.1-rc.6', installable: false })
+    } finally {
+      rmSync(appDir, { recursive: true, force: true })
+    }
+  })
+})
+describe('macOS hybrid target scope', () => {
+  it('does not offer a fake upgrade while the version cache still shows the old desktop', async () => {
+    const appDir = makeMacDesktopFixture('0.2.1-rc.5')
+    try {
+      const dependencies = createDependencies({
+        platform: 'darwin',
+        arch: 'arm64',
+        desktopApplicationDirs: [appDir],
+        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+      })
+      const installer = new ToolInstaller(dependencies)
+
+      expect(
+        installer.runtimeTarget('deepseekharness', '0.2.1-rc.3', '0.2.1-rc.5'),
+      ).toEqual({ latestVersion: '0.2.1-rc.3', installable: false })
+    } finally {
+      rmSync(appDir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the raw latest semantics outside macOS DSH', () => {
+    const dependencies = createDependencies({ platform: 'linux' })
+    const installer = new ToolInstaller(dependencies)
+
+    expect(installer.runtimeTarget('claude', '1.0.0', undefined)).toEqual({
+      latestVersion: undefined,
+      installable: true,
+    })
+  })
+
+  it('keeps Windows DSH installable', () => {
+    const dependencies = createDependencies({ platform: 'win32', arch: 'x64' })
+    const installer = new ToolInstaller(dependencies)
+
+    expect(installer.runtimeTarget('deepseekharness', '0.2.1-rc.3', '0.2.1-rc.3')).toEqual({
+      latestVersion: '0.2.1-rc.3',
+      installable: true,
+    })
   })
 })

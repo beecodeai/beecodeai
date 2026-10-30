@@ -251,16 +251,24 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         return { ...info, installable: false, installing: false }
       }
       const status = installer.getState(info.type)
-      const latestVersion =
+      const rawLatest =
         info.availability === 'available' ? await installer.latestVersion(info.type) : undefined
+      // T clamp / 缓存窗口保护只在 macOS DSH 内生效，其它 runtime 保持原 latest 语义。
+      const target = installer.runtimeTarget(info.type, info.version, rawLatest)
+      const { latestVersion, installable } = target
+      // 桌面版当前且没有 npm 升级目标时，旧的安装失败不能盖在可用的桌面版上。
+      const showInstallError =
+        !installer.isMacDeepSeekHarness(info.type) ||
+        installable ||
+        info.availability !== 'available'
       return {
         ...info,
-        installable: installer.isSupported(info.type),
+        installable,
         installing: status.installing,
         ...(status.phase ? { installPhase: status.phase } : {}),
         ...(status.elapsedMs !== undefined ? { installElapsedMs: status.elapsedMs } : {}),
-        ...(status.error ? { error: status.error } : {}),
-        ...(status.errorDetail ? { errorDetail: status.errorDetail } : {}),
+        ...(status.error && showInstallError ? { error: status.error } : {}),
+        ...(status.errorDetail && showInstallError ? { errorDetail: status.errorDetail } : {}),
         ...(latestVersion ? { latestVersion } : {}),
         ...(latestVersion && info.version && isNewerVersion(latestVersion, info.version)
           ? { updateAvailable: true }

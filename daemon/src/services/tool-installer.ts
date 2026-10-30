@@ -1,12 +1,18 @@
 import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharness/compatibility'
-import { isWindowsArm64, resolveDesktopDeepSeekHarness } from '../runtime/deepseekharness/version'
+import {
+  isWindowsArm64,
+  resolveDeepSeekHarnessProduct,
+  resolveDesktopDeepSeekHarness,
+  type DesktopDeepSeekHarnessProduct,
+  type DesktopRuntimeOptions,
+} from '../runtime/deepseekharness/version'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager } from '../runtime/manager'
 import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
-import { extractSemver } from '../runtime/version-utils'
+import { compareSemver, extractSemver, isNewerVersion } from '../runtime/version-utils'
 import {
   clearLoginEnvironmentCache,
   getLoginEnvironment,
@@ -131,6 +137,11 @@ export interface ToolInstallState {
   errorDetail?: string
 }
 
+export interface RuntimeInstallTarget {
+  latestVersion?: string
+  installable: boolean
+}
+
 export type ToolInstallOutputHandler = (stream: 'stdout' | 'stderr', text: string) => void
 
 interface InternalToolInstallState {
@@ -160,6 +171,8 @@ export interface ToolInstallerDependencies {
   ): Promise<string | undefined>
   /** 安装结束（成功或失败）后回调，用于让 runtimeInfo 的版本缓存失效。 */
   onInstallSettled?(toolId: InstallableToolId): void
+  /** 测试注入 macOS 桌面版目录；生产不传，默认 /Applications 与 ~/Applications。 */
+  desktopApplicationDirs?: string[]
 }
 
 const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
@@ -293,19 +306,82 @@ export class ToolInstaller {
     )
   }
 
+  isMacDeepSeekHarness(toolId: InstallableToolId): boolean {
+    return toolId === 'deepseekharness' && this.dependencies.platform === 'darwin'
+  }
+
+  /**
+   * 运行页的 T 与 installable。非 macOS DSH 完全保持原行为；
+   * macOS DSH 在这里做 T clamp 和版本缓存窗口保护，避免把旧安装错误或
+   * 缓存窗口里的假升级带到其它 runtime。
+   */
+  runtimeTarget(
+    toolId: InstallableToolId,
+    selectedVersion: string | undefined,
+    rawLatest: string | undefined,
+  ): RuntimeInstallTarget {
+    if (!this.isSupported(toolId)) {
+      return { latestVersion: rawLatest, installable: false }
+    }
+    if (!this.isMacDeepSeekHarness(toolId)) {
+      return { latestVersion: rawLatest, installable: true }
+    }
+    const desktop = this.desktopRuntime()
+    // 版本缓存窗口：桌面版实时版本已比缓存 V 新，先不提示也不允许升级，等下一次刷新。
+    if (desktop && selectedVersion && isNewerVersion(desktop.version, selectedVersion)) {
+      return { latestVersion: selectedVersion, installable: false }
+    }
+    const latestVersion =
+      rawLatest && selectedVersion && isNewerVersion(rawLatest, selectedVersion)
+        ? rawLatest
+        : selectedVersion
+    const installable =
+      desktop && selectedVersion === desktop.version
+        ? isNewerVersion(latestVersion, selectedVersion)
+        : true
+    return { latestVersion, installable }
+  }
+
   /**
    * 桌面检测必须用注入的 platform/arch，否则 Linux 单测构造的 win32 环境会失真。
    * ARM64 上 daemon 可能是 x64 模拟（dependencies.arch=x64），这里统一成 OS 架构，
    * 避免 status 说“已安装”、会话又说“暂不支持”。
    */
-  private desktopOptions(): { platform: NodeJS.Platform; arch: string } {
+  private desktopOptions(): DesktopRuntimeOptions {
     const platform = this.dependencies.platform
     const arch = isWindowsArm64(process.env, platform) ? 'arm64' : this.dependencies.arch
-    return { platform, arch }
+    return {
+      platform,
+      arch,
+      ...(this.dependencies.desktopApplicationDirs
+        ? { applicationDirs: this.dependencies.desktopApplicationDirs }
+        : {}),
+    }
   }
 
-  /** Best-effort latest published version, cached for a few minutes. */
+  /**
+   * macOS 已装官方桌面版时，运行时由它提供；Windows 仍走原有桌面版安装分支。
+   */
+  private desktopRuntime(): DesktopDeepSeekHarnessProduct | undefined {
+    if (this.dependencies.platform !== 'darwin') return undefined
+    return resolveDesktopDeepSeekHarness(this.desktopOptions())
+  }
+
+  /**
+   * 运行页的升级目标：macOS 同时看桌面版和 npm 最新版，取较新者；
+   * 桌面版版本实时读取，npm 最新版按几分钟缓存。
+   */
   async latestVersion(toolId: InstallableToolId): Promise<string | undefined> {
+    if (toolId === 'deepseekharness' && this.dependencies.platform === 'darwin') {
+      const desktop = this.desktopRuntime()
+      const npmLatest = await this.npmLatestVersion(toolId)
+      return newerVersion(desktop?.version, npmLatest)
+    }
+    return this.npmLatestVersion(toolId)
+  }
+
+  /** npm 源的 latest；失败也缓存一小段时间，避免 runtimeInfo 高频轮询反复打网络。 */
+  private async npmLatestVersion(toolId: InstallableToolId): Promise<string | undefined> {
     const cached = this.latestVersions.get(toolId)
     if (cached) {
       const ttl = cached.version ? LATEST_VERSION_TTL_MS : LATEST_VERSION_FAILURE_TTL_MS
@@ -389,6 +465,25 @@ export class ToolInstaller {
         ...(desktop ? { version: desktop.version } : {}),
         installing: state.installing,
         ...(state.error ? { error: state.error } : {}),
+      }
+    }
+    // macOS：桌面版和 npm 取较新；桌面版当前且无新目标时不提供 npm 安装入口。
+    if (toolId === 'deepseekharness' && this.dependencies.platform === 'darwin') {
+      try {
+        const product = await resolveDeepSeekHarnessProduct(this.desktopOptions())
+        if (product) {
+          const latest = await this.latestVersion(toolId)
+          const target = this.runtimeTarget(toolId, product.version, latest)
+          return {
+            installable: target.installable,
+            available: true,
+            version: product.version,
+            installing: state.installing,
+            ...(state.error ? { error: state.error } : {}),
+          }
+        }
+      } catch {
+        // 版本不可用/Node 不兼容时保持 unavailable，交给运行页展示原因与安装入口。
       }
     }
     const env = await this.dependencies.getEnvironment()
@@ -537,6 +632,13 @@ export class ToolInstaller {
       return undefined
     }
   }
+}
+
+/** 两个版本取较新；缺一个时返回另一个。 */
+function newerVersion(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a) return b
+  if (!b) return a
+  return compareSemver(a, b) >= 0 ? a : b
 }
 
 function toolCommand(toolId: InstallableToolId): string {
