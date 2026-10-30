@@ -1467,7 +1467,6 @@ const server = http
             updatedAt: 1,
             repoCount: 1,
             openTaskCount: 1,
-            canGovern: true,
           },
         ],
       })

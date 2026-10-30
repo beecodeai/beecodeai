@@ -130,10 +130,10 @@ describe('task-scoped credentials', () => {
     expect(detail.response.status).toBe(200)
     expect(detail.body).toMatchObject({
       scope: 'task',
-      canManage: false,
-      canDelete: true,
       taskId,
     })
+    expect('canManage' in detail.body).toBe(false)
+    expect('canDelete' in detail.body).toBe(false)
     const revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
     expect(revealed.body.files[0]).toMatchObject({
       name: 'tmp-credential.pem',
@@ -512,7 +512,7 @@ describe('task-scoped credentials', () => {
     )
     expect(updated.response.status).toBe(200)
     expect(updated.body.name).toBe('member-renamed')
-    expect(updated.body.canManage).toBe(true)
+    expect('canManage' in updated.body).toBe(false)
   })
 
   it('credential usage falls back to snapshots for a deleted agent/computer', async () => {

@@ -35,7 +35,6 @@ const overview: AgentOverview = {
   modelProviderName: null,
   modelKind: 'builtin',
   modelName: null,
-  canManage: true,
 }
 
 function renderList() {

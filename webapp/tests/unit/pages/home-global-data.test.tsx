@@ -541,7 +541,6 @@ describe('Home pages consume App-owned global data', () => {
           ownerUserId: 1,
           repoCount: 0,
           openTaskCount: 1,
-          canGovern: true,
           createdAt: 1,
           updatedAt: 1,
         },

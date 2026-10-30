@@ -48,8 +48,6 @@ export interface TaskResponse {
   autoFollowUpLastActivityAt?: number | null
   /** 任务引用的 credential ID 列表（从 markdown mention 解析投影，去重） */
   credentialIds?: number[]
-  /** 人类且能编辑该任务（团队成员/超管）；仅 task/get 返回 */
-  canEditCredentials?: boolean
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
   referencedRepoIds?: number[]
   fileAccessPaths?: Record<string, string>

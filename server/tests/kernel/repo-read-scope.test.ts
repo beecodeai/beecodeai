@@ -33,6 +33,10 @@ const EXPECTED_NON_NONE = new Set([
   'repo/get',
   'repo/list',
   'repo/provision',
+  'repo/pushMirrorAdd',
+  'repo/pushMirrorDelete',
+  'repo/pushMirrorGet',
+  'repo/pushMirrorSync',
   'repo/setArchived',
   'repo/setPinned',
 ])

@@ -47,7 +47,6 @@ export interface AgentOverview extends AgentConfig {
   modelProviderName: string | null
   modelKind: 'provider' | 'builtin'
   modelName: string | null
-  canManage: boolean
 }
 
 interface AgentState {
@@ -137,7 +136,6 @@ export function fromOverviewApi(api: AgentOverviewResponse): AgentOverview {
     modelProviderName: api.modelProviderName,
     modelKind: api.modelKind,
     modelName: api.modelName,
-    canManage: api.canManage,
   }
 }
 

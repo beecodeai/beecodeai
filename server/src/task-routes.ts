@@ -379,15 +379,9 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
     taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task),
     openChildTasks(ctx.deps.db.orm, Number(task.id)),
   ])
-  const actor = await resolveRepoReadActor(ctx)
-  const canEditCredentials =
-    task.status === 'open' && ctx.humanPrincipal !== null && actor !== null
-      ? await canReadTeam(ctx.deps.db.orm, actor, Number(task.teamId))
-      : false
   const names = await userDisplayNames(ctx.deps, [task.ownerUserId, task.createdByUserId])
   return {
     ...snapshot,
-    canEditCredentials,
     parentTitle: parent?.title ?? null,
     childTasks,
     ownerDisplayName:

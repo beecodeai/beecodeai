@@ -20,6 +20,7 @@ import {
   Input,
   Textarea,
 } from '@/components/ui'
+import { canGovernTeam } from '@/lib/permissions'
 import { repoSourceLabel } from '@/lib/repo-source'
 import type { TeamResponse } from '@/lib/schemas/teams-api'
 import { errorText } from '@/lib/sdk'
@@ -128,7 +129,7 @@ export function TeamDetail() {
   const deleteBlockedReason = team ? String(team.repoCount) + ' 个代码库' : ''
   const ownerName = team?.owner?.displayName ?? team?.owner?.email ?? (team ? '未知用户' : '—')
   const selectedOwnerName = users.find((user) => user.id === ownerUserId)?.displayName ?? ownerName
-  const canGovern = team?.canGovern === true
+  const canGovern = team !== null && canGovernTeam(team, runtime?.user ?? null)
   const dirty =
     team !== null &&
     (name.trim() !== team.name ||

@@ -57,7 +57,6 @@ function team(overrides: Record<string, unknown> = {}) {
     openTaskCount: 0,
     taskCount: 0,
     memberCount: 2,
-    canGovern: true,
     owner: { userId: 1, displayName: '负责人', email: null, status: 'active' },
     members: [
       {
@@ -125,7 +124,7 @@ describe('TeamMembers 治理入口', () => {
   })
 
   it('非 owner 看不到成员治理入口', async () => {
-    getMock.mockResolvedValue(team({ canGovern: false }))
+    getMock.mockResolvedValue(team({ ownerUserId: 2 }))
     renderMembers()
 
     await screen.findByText('成员甲')
@@ -197,7 +196,7 @@ describe('TeamMembers 治理入口', () => {
   })
 
   it('Gitea 同步失败对所有成员可见，重试仅负责人', async () => {
-    getMock.mockResolvedValue(team({ canGovern: false }))
+    getMock.mockResolvedValue(team({ ownerUserId: 2 }))
     giteaAccessMock.mockResolvedValue({
       state: 'enabled',
       enabledCount: 1,

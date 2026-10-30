@@ -19,7 +19,6 @@ export interface TeamConfig {
   ownerUserId: number
   repoCount: number
   openTaskCount: number
-  canGovern: boolean
   createdAt: number
   updatedAt: number
 }
@@ -79,7 +78,6 @@ function fromApi(row: TeamListResponse): TeamConfig {
     ownerUserId: row.ownerUserId,
     repoCount: row.repoCount,
     openTaskCount: row.openTaskCount,
-    canGovern: row.canGovern,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
@@ -156,7 +154,6 @@ export const useTeamStore = create<TeamState & TeamActions>((set, get) => ({
       ownerUserId: res.ownerUserId,
       repoCount: res.repoCount,
       openTaskCount: res.openTaskCount,
-      canGovern: res.canGovern,
       createdAt: res.createdAt,
       updatedAt: res.updatedAt,
     }
@@ -175,7 +172,6 @@ export const useTeamStore = create<TeamState & TeamActions>((set, get) => ({
       ownerUserId: res.ownerUserId,
       repoCount: res.repoCount,
       openTaskCount: res.openTaskCount,
-      canGovern: res.canGovern,
       createdAt: res.createdAt,
       updatedAt: res.updatedAt,
     }

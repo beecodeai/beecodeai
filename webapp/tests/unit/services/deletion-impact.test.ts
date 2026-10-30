@@ -43,7 +43,6 @@ const repo = (overrides: Partial<RepoConfig> = {}): RepoConfig => ({
   initSource: 'repo_file',
   workdirCacheSource: 'repo_file',
   credentialIds: [40],
-  canGovern: false,
   createdAt: 1,
   updatedAt: 1,
   deletedAt: null,

@@ -44,7 +44,6 @@ import {
   canGovernTeam,
   canReadTeam,
   clearRepoVisibilityCache,
-  isRepoGovernor,
   requireRepoReadActor,
   teamPermissionDenied,
   visibleTeamIds,
@@ -101,15 +100,11 @@ async function teamCounts(
   return { repoCounts, openTaskCounts }
 }
 
-async function teamDetail(
-  orm: Parameters<RpcHandler>[0]['deps']['db']['orm'],
-  teamId: number,
-  actor: { userId: number; isSuperAdmin: boolean },
-) {
+async function teamDetail(orm: Parameters<RpcHandler>[0]['deps']['db']['orm'], teamId: number) {
   const row = await orm.select().from(teams).where(eq(teams.id, teamId)).limit(1)
   const team = row[0]
   if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', teamId)
-  const [owner, membersMap, repoRows, openTaskRows, taskRows, memberRows, memoryCount, canGovern] =
+  const [owner, membersMap, repoRows, openTaskRows, taskRows, memberRows, memoryCount] =
     await Promise.all([
       resolveTeamOwner(orm, team.ownerUserId),
       teamMembersByTeam(orm, [teamId]),
@@ -130,7 +125,6 @@ async function teamDetail(
         .from(teamMembers)
         .where(eq(teamMembers.teamId, teamId)),
       teamMemoryCount(orm, teamId),
-      canGovernTeam(orm, actor, teamId),
     ])
   const memberUserIds = new Set<number>([Number(team.ownerUserId)])
   for (const member of memberRows) memberUserIds.add(Number(member.userId))
@@ -142,7 +136,6 @@ async function teamDetail(
     taskCount: Number(taskRows[0]?.count ?? 0),
     memberCount: memberUserIds.size,
     memoryCount,
-    canGovern,
     owner,
     members: membersMap.get(teamId) ?? [],
     agents,
@@ -190,7 +183,7 @@ const teamCreate: RpcHandler = async (ctx, raw) => {
       return row
     })
     clearRepoVisibilityCache()
-    return await teamDetail(orm, Number(created.id), actor)
+    return await teamDetail(orm, Number(created.id))
   } catch (error) {
     teamNameConflict(error, p.name)
   }
@@ -213,7 +206,6 @@ const teamList: RpcHandler = async (ctx, raw) => {
       ...teamRow(row),
       repoCount: repoCounts.get(Number(row.id)) ?? 0,
       openTaskCount: openTaskCounts.get(Number(row.id)) ?? 0,
-      canGovern: isRepoGovernor(actor, row.ownerUserId),
     })),
   }
 }
@@ -225,7 +217,7 @@ const teamGet: RpcHandler = async (ctx, raw) => {
   const [team] = await orm.select().from(teams).where(eq(teams.id, p.id)).limit(1)
   if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.id)
   if (!(await canReadTeam(orm, actor, p.id))) teamPermissionDenied()
-  return teamDetail(orm, p.id, actor)
+  return teamDetail(orm, p.id)
 }
 
 const teamUpdate: RpcHandler = async (ctx, raw) => {
@@ -317,7 +309,7 @@ const teamUpdate: RpcHandler = async (ctx, raw) => {
     // createTeam:false：不能因为改名给从未开通过的团队凭空建 Gitea 团队。
     if (changesOwner || nameChanged)
       void scheduleTeamSync(orm, ctx.deps.secretBox, p.id).catch(logTeamSyncError)
-    return await teamDetail(orm, Number(updated.id), actor)
+    return await teamDetail(orm, Number(updated.id))
   } catch (error) {
     teamNameConflict(error, p.name ?? String(current.name))
   }

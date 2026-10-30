@@ -222,7 +222,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
     raw,
   )
   // owner 非 active 的 Computer/Agent principal 一律拒绝（与全拒绝口径一致）。
-  const actor = await requireResourceActor(ctx)
+  await requireResourceActor(ctx)
   const orm = db(ctx)
   const orderBy = [isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id)]
   if (p.view !== 'overview') {
@@ -284,9 +284,6 @@ const agentList: RpcHandler = async (ctx, raw) => {
       ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
       ownerDisplayName: row.ownerDisplayName ?? null,
       ...modelDisplayFields(row.agent, row.providerName),
-      canManage:
-        actor.isSuperAdmin ||
-        (row.ownerUserId !== null && Number(row.ownerUserId) === actor.userId),
     })),
   }
 }

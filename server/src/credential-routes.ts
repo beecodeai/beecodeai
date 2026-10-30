@@ -455,14 +455,9 @@ type OwnerMaps = {
   usersById: Map<number, { name: string; status: string }>
   teamsById: Map<number, { name: string; ownerUserId: number; deletedAt: number | null }>
   tasksById: Map<number, string>
-  visibleTeams: Set<number>
 }
 
-async function ownerMaps(
-  orm: ServerOrm,
-  actor: RepoReadActor,
-  rows: CredentialRow[],
-): Promise<OwnerMaps> {
+async function ownerMaps(orm: ServerOrm, rows: CredentialRow[]): Promise<OwnerMaps> {
   const userIds = [
     ...new Set(
       rows
@@ -487,7 +482,7 @@ async function ownerMaps(
         .map((v) => Number(v)),
     ),
   ]
-  const [userRows, teamRows, taskRows, visibleTeams] = await Promise.all([
+  const [userRows, teamRows, taskRows] = await Promise.all([
     userIds.length
       ? orm
           .select({ id: users.id, displayName: users.displayName, status: users.status })
@@ -511,7 +506,6 @@ async function ownerMaps(
           .from(tasks)
           .where(inArray(tasks.id, taskIds))
       : Promise.resolve([]),
-    visibleTeamIds(orm, actor),
   ])
   return {
     usersById: new Map(
@@ -528,14 +522,12 @@ async function ownerMaps(
       ]),
     ),
     tasksById: new Map(taskRows.map((row) => [Number(row.id), String(row.title)])),
-    visibleTeams,
   }
 }
 
 function credentialSummary(
   row: CredentialRow,
   maps: OwnerMaps,
-  actor: RepoReadActor,
   taskCount: number,
   files: Array<Record<string, unknown>>,
   box: SecretBox,
@@ -551,25 +543,6 @@ function credentialSummary(
       : teamId === null
         ? ownerUser === undefined || ownerUser.status !== 'active'
         : team === undefined || team.deletedAt !== null
-  const teamVisible = teamId !== null && maps.visibleTeams.has(teamId)
-  const canManage =
-    ownerTaskId !== null
-      ? false
-      : actor.isSuperAdmin
-        ? true
-        : frozen
-          ? false
-          : teamId === null
-            ? ownerUserId === actor.userId
-            : teamVisible
-  const canReveal =
-    ownerTaskId !== null
-      ? true
-      : actor.isSuperAdmin
-        ? true
-        : teamId === null
-          ? ownerUserId === actor.userId
-          : teamVisible
   return {
     id: Number(row.id),
     name: String(row.name),
@@ -585,9 +558,6 @@ function credentialSummary(
     taskTitle: ownerTaskId === null ? null : (maps.tasksById.get(ownerTaskId) ?? null),
     autoMaterialize: row.autoMaterialize === true,
     taskCount,
-    canManage,
-    canReveal,
-    canDelete: ownerTaskId !== null ? true : canManage,
     frozen,
     files,
     createdAt: Number(row.createdAt),
@@ -595,14 +565,9 @@ function credentialSummary(
   }
 }
 
-async function summariesFor(
-  orm: ServerOrm,
-  actor: RepoReadActor,
-  rows: CredentialRow[],
-  box: SecretBox,
-) {
+async function summariesFor(orm: ServerOrm, rows: CredentialRow[], box: SecretBox) {
   if (rows.length === 0) return []
-  const maps = await ownerMaps(orm, actor, rows)
+  const maps = await ownerMaps(orm, rows)
   const ids = rows.map((row) => Number(row.id))
   const [fileRows, openTaskRows] = await Promise.all([
     orm
@@ -646,7 +611,6 @@ async function summariesFor(
     credentialSummary(
       row,
       maps,
-      actor,
       counts.get(Number(row.id)) ?? 0,
       filesById.get(Number(row.id)) ?? [],
       box,
@@ -654,20 +618,15 @@ async function summariesFor(
   )
 }
 
-async function summaryById(orm: ServerOrm, actor: RepoReadActor, id: number, box: SecretBox) {
+async function summaryById(orm: ServerOrm, id: number, box: SecretBox) {
   const row = await activeCredential(orm, id)
-  const [summary] = await summariesFor(orm, actor, [row], box)
+  const [summary] = await summariesFor(orm, [row], box)
   return summary
 }
 
 /** credential/get / credential/reveal / list 共用的凭证明细（无 envText / 文件正文；明文只在 reveal）。 */
-async function detailResponse(
-  orm: ServerOrm,
-  actor: RepoReadActor,
-  row: CredentialRow,
-  box: SecretBox,
-) {
-  const [summary] = await summariesFor(orm, actor, [row], box)
+async function detailResponse(orm: ServerOrm, row: CredentialRow, box: SecretBox) {
+  const [summary] = await summariesFor(orm, [row], box)
   return summary
 }
 
@@ -699,7 +658,7 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
   const row = await getRow(orm, 'credentials', p.id)
   if (!row) objectNotFound('credential', p.id)
   await assertCanReadCredential(orm, actor, row)
-  return detailResponse(orm, actor, row, ctx.deps.secretBox)
+  return detailResponse(orm, row, ctx.deps.secretBox)
 }
 
 /** 唯一明文出口：envText + 文件正文；权限与 get 一致。 */
@@ -784,7 +743,7 @@ const credentialList: RpcHandler = async (ctx, raw) => {
     .from(credentials)
     .where(and(...conditions))
     .orderBy(asc(credentials.name), asc(credentials.id))
-  const items = await summariesFor(orm, actor, rows, ctx.deps.secretBox)
+  const items = await summariesFor(orm, rows, ctx.deps.secretBox)
   return { items }
 }
 
@@ -894,7 +853,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   } catch (error) {
     throw mapPostgresError(error)
   }
-  return summaryById(orm, actor, credentialId, box)
+  return summaryById(orm, credentialId, box)
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
@@ -1023,7 +982,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   } catch (error) {
     throw mapPostgresError(error)
   }
-  return summaryById(orm, actor, p.id, box)
+  return summaryById(orm, p.id, box)
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {

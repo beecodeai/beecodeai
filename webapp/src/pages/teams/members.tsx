@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
+import { canGovernTeam } from '@/lib/permissions'
 import type { TeamGiteaAccess, TeamResponse } from '@/lib/schemas/teams-api'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
@@ -169,6 +170,7 @@ export function TeamMembers() {
     )
   }
 
+  const canGovern = canGovernTeam(team, runtime.user ?? null)
   const memberIds = new Set([team.ownerUserId, ...team.members.map((member) => member.userId)])
   const memberCandidates: PickerItem[] = users
     .filter((user) => user.status === 'active' && !memberIds.has(user.id))
@@ -193,7 +195,7 @@ export function TeamMembers() {
         title="成员"
         backButton={`/teams/${id}`}
         rightAction={
-          team.canGovern ? (
+          canGovern ? (
             <Button
               variant="ghost"
               size="icon"
@@ -219,7 +221,7 @@ export function TeamMembers() {
 
         <div className="flex items-center justify-between px-4 pb-1 pt-5">
           <span className="text-xs font-medium text-muted-foreground">成员</span>
-          {team.canGovern ? (
+          {canGovern ? (
             <Button variant="ghost" size="sm" onClick={() => setMemberPickerOpen(true)}>
               添加成员
             </Button>
@@ -240,7 +242,7 @@ export function TeamMembers() {
                     {member.email}
                   </span>
                 </span>
-                {team.canGovern ? (
+                {canGovern ? (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -274,7 +276,7 @@ export function TeamMembers() {
           <div className="divide-y divide-border border-y border-border">
             {team.agents.map((agent) => {
               const mine = agent.ownerUserId === currentUserId
-              const canRemove = mine || team.canGovern
+              const canRemove = mine || canGovern
               return (
                 <div key={agent.agentId} className="flex items-center gap-3 px-4 py-[15px]">
                   <span className="min-w-0 flex-1">
@@ -316,7 +318,7 @@ export function TeamMembers() {
             </div>
             <div className="border-y border-border">
               <p className="px-4 py-3 text-[13px] leading-5 text-destructive">{giteaFailure}</p>
-              {giteaRetry && team.canGovern ? (
+              {giteaRetry && canGovern ? (
                 <div className="px-4 pb-4">
                   <Button
                     variant="outline"

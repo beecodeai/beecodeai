@@ -26,10 +26,6 @@ interface RepoBase {
   subdirectory: string | null
   localPath: string | null
   allowInitScript: boolean
-  /** 成员级能力：记忆等日常协作 */
-  canManage: boolean
-  /** 团队 owner/超管：改配置/删除/改归属 */
-  canGovern: boolean
   /** 全局置顶；null = 未置顶 */
   pinnedAt: number | null
   /** 归档时间；null = 使用中。归档后不能新建任务，列表排在最后 */
