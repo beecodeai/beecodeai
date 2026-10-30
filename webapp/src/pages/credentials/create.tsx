@@ -12,6 +12,7 @@ import { ChevronDown, Key, Loader2, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { CredentialFilesEditor } from '@/components/credentials/credential-files-editor'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
@@ -31,6 +32,7 @@ import {
   Switch,
   Textarea,
 } from '@/components/ui'
+import { canDeleteCredential, canManageCredential } from '@/lib/permissions'
 import { errorText } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk/errors'
 import type {
@@ -63,6 +65,8 @@ type Snapshot = {
 export function CredentialForm() {
   const { id: idParam } = useParams<{ id?: string }>()
   const id = parsePositiveIdParam(idParam)
+  const runtime = useOptionalAppRuntime()
+  const user = runtime?.user ?? null
   const isDetail = !!id
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -231,7 +235,8 @@ export function CredentialForm() {
     teamId !== null &&
     teamId !== detail.teamId
 
-  const editable = isDetail && detail?.canManage === true && !detail.frozen
+  const editable =
+    isDetail && detail !== null && canManageCredential(detail, user) && !detail.frozen
   const frozen = detail?.frozen === true
   // 可读不可管理的读者（如团队成员 / 超管）也要能点「查看密钥」reveal 文件正文。
   const filesMasked = isDetail && (detail?.files.length ?? 0) > 0 && !secretsRevealed && !frozen
@@ -519,7 +524,7 @@ export function CredentialForm() {
                 <button
                   type="button"
                   className="text-[13px] font-medium text-primary disabled:opacity-50"
-                  disabled={revealing || detail.canReveal !== true}
+                  disabled={revealing}
                   onClick={() => void revealSecrets()}
                 >
                   {revealing ? '查看中…' : '查看'}
@@ -566,7 +571,7 @@ export function CredentialForm() {
                   <button
                     type="button"
                     className="font-medium text-primary disabled:opacity-50"
-                    disabled={revealing || detail?.canReveal !== true}
+                    disabled={revealing}
                     onClick={() => void revealSecrets()}
                   >
                     查看密钥
@@ -637,7 +642,7 @@ export function CredentialForm() {
         )}
 
         {/* 危险区：定义卡之外，沿用 destructive outline 按钮 */}
-        {isDetail && detail?.canDelete === true && (
+        {isDetail && detail !== null && canDeleteCredential(detail, user) && (
           <div className="mt-5 px-4">
             <Button
               variant="outline"

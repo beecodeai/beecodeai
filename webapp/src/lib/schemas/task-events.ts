@@ -148,8 +148,6 @@ export interface TaskConfig {
   lastTriggeredAt: number | null
   recurringAgentIds: number[]
   credentialIds?: number[]
-  /** task/get 返回：人类且能编辑该任务（可授权/撤回任务凭证）。 */
-  canEditCredentials?: boolean
   nextRunAt: number | null
   autoFollowUpEnabled: boolean
   autoFollowUpLastActivityAt: number | null

@@ -96,10 +96,13 @@ async function createRepo(name: string): Promise<Record<string, unknown>> {
 }
 
 async function createRepoAs(token: string, name: string): Promise<Record<string, unknown>> {
+  const me = await rpcAs(token, 'auth/me', {})
+  const userId = Number((me.body as { user?: { id?: number } }).user?.id)
   const teams = await rpcAs(token, 'team/list', {})
   const teamId = Number(
-    (teams.body.items as Array<{ id: number; canGovern: boolean }>).find((team) => team.canGovern)
-      ?.id ?? 1,
+    (teams.body.items as Array<{ id: number; ownerUserId: number }>).find(
+      (team) => Number(team.ownerUserId) === userId,
+    )?.id ?? 1,
   )
   return (
     await rpcAs(token, 'repo/create', {

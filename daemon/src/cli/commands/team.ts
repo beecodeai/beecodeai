@@ -23,7 +23,6 @@ const TEAM_LIST_FIELDS = [
   'ownerUserId',
   'repoCount',
   'openTaskCount',
-  'canGovern',
   'updatedAt',
 ] as const
 
@@ -46,7 +45,6 @@ const TEAM_DETAIL_FIELDS = [
   'openTaskCount',
   'taskCount',
   'memberCount',
-  'canGovern',
   'owner',
   'createdAt',
   'updatedAt',

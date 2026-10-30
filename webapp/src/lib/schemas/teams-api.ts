@@ -40,7 +40,6 @@ export interface TeamBase {
 export interface TeamListResponse extends TeamBase {
   repoCount: number
   openTaskCount: number
-  canGovern: boolean
 }
 
 export interface TeamResponse extends TeamBase {
@@ -49,7 +48,6 @@ export interface TeamResponse extends TeamBase {
   taskCount: number
   memberCount: number
   memoryCount: number
-  canGovern: boolean
   owner: TeamOwner | null
   members: TeamMember[]
   agents: TeamAgent[]

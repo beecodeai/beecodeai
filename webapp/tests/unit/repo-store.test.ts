@@ -24,8 +24,6 @@ function repo(
     workdirCacheJson: null,
     initSource: 'repo_file',
     workdirCacheSource: 'repo_file',
-    canManage: false,
-    canGovern: false,
     pinnedAt,
     archivedAt,
     createdAt: 0,

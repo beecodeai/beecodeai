@@ -18,7 +18,6 @@ describe('team-store 虚拟团队 active 保持', () => {
           ownerUserId: 1,
           repoCount: 0,
           openTaskCount: 0,
-          canGovern: true,
           createdAt: 1,
           updatedAt: 1,
         },

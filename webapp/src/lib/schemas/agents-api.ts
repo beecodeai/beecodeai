@@ -33,7 +33,6 @@ export interface AgentOverviewResponse extends AgentResponse {
   modelProviderName: string | null
   modelKind: 'provider' | 'builtin'
   modelName: string | null
-  canManage: boolean
 }
 
 export interface CreateAgentParams {

@@ -82,9 +82,6 @@ const detail = (overrides: Record<string, unknown> = {}) => ({
   taskTitle: null,
   autoMaterialize: false,
   taskCount: 0,
-  canManage: true,
-  canReveal: true,
-  canDelete: true,
   frozen: false,
   files: [],
   createdAt: 0,
@@ -105,6 +102,7 @@ function renderAt(path: string, routePath: string) {
 describe('CredentialForm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.user = { id: 1, isSuperAdmin: false }
     usageMock.mockResolvedValue({ items: [] })
   })
 
@@ -264,16 +262,43 @@ describe('CredentialForm', () => {
     expect((updateMock.mock.calls[0][0] as Record<string, unknown>).envText).toBe('A=B')
   })
 
-  it('团队凭证非 owner：字段只读、无保存/删除/自动开关', async () => {
-    getMock.mockResolvedValue(detail({ canManage: false, canDelete: false }))
-
+  it('任务凭证：字段只读、无保存/自动开关，但有删除', async () => {
+    getMock.mockResolvedValue(
+      detail({
+        scope: 'task',
+        teamId: null,
+        teamName: null,
+        taskId: 5,
+        taskTitle: '任务五',
+      }),
+    )
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
     await screen.findByDisplayValue('旧描述')
 
     expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '删除凭证' })).toBeNull()
-    expect(screen.getByRole('switch', { name: '自动授权' })).toBeDisabled()
+    expect(screen.queryByRole('switch', { name: '自动授权' })).toBeNull()
+    expect(screen.getByRole('button', { name: '删除凭证' })).toBeInTheDocument()
     expect(screen.getByText('你没有管理该凭证的权限')).toBeInTheDocument()
+  })
+
+  it('冻结凭证：超管只读、不放开编辑，但可删除', async () => {
+    mocks.user = { id: 1, isSuperAdmin: true }
+    getMock.mockResolvedValue(
+      detail({
+        scope: 'personal',
+        teamId: null,
+        teamName: null,
+        ownerUserId: 9,
+        ownerName: '停用用户',
+        frozen: true,
+      }),
+    )
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByDisplayValue('旧描述')
+
+    expect(screen.getByText(/该凭证已冻结/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+    expect(screen.getByRole('button', { name: '删除凭证' })).toBeInTheDocument()
   })
 
   it('团队凭证详情提示团队成员均可见；个人凭证不提示', async () => {

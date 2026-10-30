@@ -35,8 +35,6 @@ export interface RepoConfig {
   workdirCacheJson: string | null
   initSource: 'repo_file' | 'database'
   workdirCacheSource: 'repo_file' | 'database'
-  canManage: boolean
-  canGovern: boolean
   pinnedAt: number | null
   /** 归档时间；null = 使用中。 */
   archivedAt: number | null
@@ -132,8 +130,6 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
         ? 'repo_file'
         : 'database'
       : r.workdirCacheSource,
-    canManage: r.canManage === true,
-    canGovern: r.canGovern === true,
     pinnedAt: typeof r.pinnedAt === 'number' ? r.pinnedAt : null,
     archivedAt: typeof r.archivedAt === 'number' ? r.archivedAt : null,
     createdAt: r.createdAt,

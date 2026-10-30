@@ -113,7 +113,6 @@ describe('getGroupedTasks: team 过滤', () => {
         ownerUserId: 1,
         repoCount: 1,
         openTaskCount: 1,
-        canGovern: true,
         createdAt: 0,
         updatedAt: 0,
       },

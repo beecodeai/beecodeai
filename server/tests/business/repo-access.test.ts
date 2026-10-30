@@ -269,8 +269,8 @@ describe('repo per-user pinning', () => {
   })
 })
 
-describe('repo canGovern projection', () => {
-  it('owner/成员/陌生人/超管 矩阵 + create/update/get/list 一致', async () => {
+describe('repo permission gates', () => {
+  it('成员可编辑；改归属/删除仍只允许负责人；响应不再下发 can*', async () => {
     const created = await rpc(
       'repo/create',
       {
@@ -282,24 +282,21 @@ describe('repo canGovern projection', () => {
       A.token,
     )
     expect(created.response.status).toBe(200)
-    expect(created.body.canGovern).toBe(true)
+    expect('canManage' in created.body).toBe(false)
+    expect('canGovern' in created.body).toBe(false)
 
     const updated = await rpc('repo/update', { id: created.body.id, description: 'x' }, A.token)
     expect(updated.response.status).toBe(200)
-    expect(updated.body.canGovern).toBe(true)
+    expect('canGovern' in updated.body).toBe(false)
 
-    // owner A 对 repo1 / repo2 都是负责人
-    expect((await rpc('repo/get', { id: 1 }, A.token)).body.canGovern).toBe(true)
-    expect((await rpc('repo/get', { id: 2 }, A.token)).body.canGovern).toBe(true)
-
-    // 成员 B：可读 repo1、canManage=true、canGovern=false；repo2 不可读 403
+    // 成员 B：可读 repo1、可编辑；repo2 不可读 403
     const bDetail = await rpc('repo/get', { id: 1 }, B.token)
     expect(bDetail.response.status).toBe(200)
-    expect(bDetail.body.canManage).toBe(true)
-    expect(bDetail.body.canGovern).toBe(false)
+    expect('canManage' in bDetail.body).toBe(false)
+    expect('canGovern' in bDetail.body).toBe(false)
     expect((await rpc('repo/get', { id: 2 }, B.token)).response.status).toBe(403)
 
-    // 成员可以编辑/创建团队代码库；改归属仍是负责人治理动作。
+    // 成员可以编辑/创建团队代码库；改归属、删除仍是负责人治理动作。
     const bUpdate = await rpc('repo/update', { id: 1, description: 'member edit' }, B.token)
     expect(bUpdate.response.status).toBe(200)
     const bCreate = await rpc(
@@ -314,19 +311,20 @@ describe('repo canGovern projection', () => {
     )
     expect(bCreate.response.status).toBe(200)
     expect((await rpc('repo/update', { id: 1, teamId: 100 }, B.token)).response.status).toBe(403)
+    expect((await rpc('repo/delete', { id: 1 }, B.token)).response.status).toBe(403)
 
     // 陌生人 C 不可读
     expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(403)
 
-    // 超管 S
-    expect((await rpc('repo/get', { id: 1 }, S.token)).body.canGovern).toBe(true)
+    // 超管 S 可读
+    expect((await rpc('repo/get', { id: 1 }, S.token)).response.status).toBe(200)
 
-    const list = (await rpc('repo/list', {}, A.token)).body.items as Array<{
-      id: number
-      canGovern: boolean
-    }>
-    expect(list.find((row) => row.id === 1)?.canGovern).toBe(true)
-    expect(list.find((row) => row.id === 2)?.canGovern).toBe(true)
+    const list = (await rpc('repo/list', {}, A.token)).body.items as Array<Record<string, unknown>>
+    expect(list.find((row) => row.id === 1)).toBeDefined()
+    for (const item of list) {
+      expect('canManage' in item).toBe(false)
+      expect('canGovern' in item).toBe(false)
+    }
   })
 })
 
