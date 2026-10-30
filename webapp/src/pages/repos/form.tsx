@@ -22,6 +22,7 @@ import {
 import { type ElementType, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
@@ -42,6 +43,7 @@ import {
   Textarea,
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { canGovernRepo, canGovernTeam } from '@/lib/permissions'
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -84,6 +86,8 @@ export function RepoForm() {
   const fetchTeams = useTeamStore((state) => state.fetchTeams)
   const [searchParams] = useSearchParams()
   const requestedTeamId = Number(searchParams.get('team') ?? 0)
+  const runtime = useOptionalAppRuntime()
+  const user = runtime?.user ?? null
 
   const [teamId, setTeamId] = useState<number>(() => repo?.teamId ?? requestedTeamId ?? 0)
   const [repoType, setRepoType] = useState<RepoType>(() => repo?.repoType ?? 'git')
@@ -205,11 +209,11 @@ export function RepoForm() {
       item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
   )
 
-  const canEdit = !isEdit || repo?.canManage === true
-  const canGovern = repo?.canGovern === true
+  const canGovern = repo !== undefined && canGovernRepo(repo, teams, user)
   const archived = repo?.archivedAt != null
   // 归档即只读：恢复是唯一能改它的动作（删除仍保留在危险操作里）。
-  const readOnly = isEdit && repo !== undefined && (!canEdit || archived)
+  // 能打开详情就说明当前用户是该库所属团队成员，因此编辑不再需要单独的能力字段。
+  const readOnly = isEdit && repo !== undefined && archived
   const isLocalPath = repoType === 'local_path'
   const isGit = repoType === 'git'
   const isBuiltin = repoType === 'builtin_gitea'
@@ -1092,11 +1096,6 @@ export function RepoForm() {
                 </>
               )}
             </FormCard>
-            {archived ? null : (
-              <p className="px-4 pt-3 text-xs text-muted-foreground">
-                你不是该团队成员，只能查看这个代码库。
-              </p>
-            )}
             {archived ? restoreSection : null}
             {archived ? deleteSection : null}
           </>
@@ -1341,7 +1340,7 @@ export function RepoForm() {
         visible={movePickerOpen}
         title="更换归属团队"
         items={teams
-          .filter((team) => team.id !== repo.teamId && team.canGovern)
+          .filter((team) => team.id !== repo.teamId && canGovernTeam(team, user))
           .map((team) => ({ id: team.id, label: team.name }) satisfies PickerItem)}
         emptyText="没有其他可管理的团队"
         selectedId={moveTargetId}

@@ -40,8 +40,6 @@ const repo = {
   workdirCacheJson: null,
   initSource: 'repo_file',
   workdirCacheSource: 'repo_file',
-  canManage: false,
-  canGovern: false,
   pinnedAt: null,
   createdAt: 0,
   updatedAt: 0,
@@ -54,7 +52,6 @@ const team = {
   ownerUserId: 1,
   repoCount: 1,
   openTaskCount: 0,
-  canGovern: false,
   createdAt: 0,
   updatedAt: 0,
 }

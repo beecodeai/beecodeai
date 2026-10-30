@@ -234,8 +234,6 @@ export function fromApi(r: TaskResponse): TaskConfig {
     lastTriggeredAt: r.lastTriggeredAt ?? null,
     recurringAgentIds: r.recurringAgentIds ?? [],
     credentialIds: r.credentialIds ?? [],
-    // task/get 返回；task/list 不返回时分页缓存用 status 兜底（详情页是人工界面）。
-    canEditCredentials: r.canEditCredentials ?? r.status === 'open',
     autoFollowUpEnabled: r.autoFollowUpEnabled ?? false,
     autoFollowUpLastActivityAt: r.autoFollowUpLastActivityAt ?? null,
     pullRequestLinks: r.pullRequestLinks,

@@ -141,10 +141,13 @@ async function createdByUserId(attachmentId: string) {
 }
 
 async function ensureRepo(token: string, name = 'Attachment repo') {
+  const me = await rpc('auth/me', {}, token)
+  const userId = Number((me.body as { user?: { id?: number } }).user?.id)
   const teams = await rpc('team/list', {}, token)
   const teamId = Number(
-    (teams.body.items as Array<{ id: number; canGovern: boolean }>).find((team) => team.canGovern)
-      ?.id ?? 1,
+    (teams.body.items as Array<{ id: number; ownerUserId: number }>).find(
+      (team) => Number(team.ownerUserId) === userId,
+    )?.id ?? 1,
   )
   const created = await rpc(
     'repo/create',

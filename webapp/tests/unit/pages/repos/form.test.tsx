@@ -42,6 +42,9 @@ vi.mock('@/services/agent-client', () => ({
 }))
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+vi.mock('@/app/app-controller', () => ({
+  useOptionalAppRuntime: () => ({ user: { id: 1, isSuperAdmin: false } }),
+}))
 
 function gitRepo(overrides: Record<string, unknown> = {}) {
   return {
@@ -61,8 +64,6 @@ function gitRepo(overrides: Record<string, unknown> = {}) {
     workdirCacheJson: null,
     initSource: 'repo_file',
     workdirCacheSource: 'repo_file',
-    canManage: true,
-    canGovern: true,
     pinnedAt: null,
     createdAt: 1,
     updatedAt: 1,
@@ -79,6 +80,12 @@ function renderForm(path: string, routePath: string) {
       </Routes>
     </MemoryRouter>,
   )
+}
+
+function setTeamOwner(ownerUserId: number) {
+  useTeamStore.setState((state) => ({
+    teams: state.teams.map((team) => ({ ...team, ownerUserId })),
+  }))
 }
 
 const desc = () => screen.getByPlaceholderText('代码库描述（可选）')
@@ -104,7 +111,6 @@ describe('RepoForm 清空与空白归一', () => {
           ownerUserId: 1,
           repoCount: 0,
           openTaskCount: 0,
-          canGovern: true,
           createdAt: 0,
           updatedAt: 0,
         },
@@ -159,13 +165,13 @@ describe('RepoForm 清空与空白归一', () => {
   })
 
   it('内置 Git 创建失败：展示原因并可重试；普通成员看不到删除', async () => {
+    setTeamOwner(2)
     const failedRepo = gitRepo({
       id: 11,
       repoType: 'builtin_gitea',
       gitUrl: null,
       giteaRepoName: null,
       giteaSyncError: '连接 Gitea 失败，请检查 Gitea 地址与网络后重试。',
-      canGovern: false,
     })
     getMock.mockResolvedValue(failedRepo)
     provisionMock.mockResolvedValue({
@@ -202,7 +208,7 @@ describe('RepoForm 清空与空白归一', () => {
     expect(screen.getAllByRole('button', { name: '删除代码库' })).toHaveLength(1)
   })
 
-  it('内置 Git 非成员只读：地址单行可滚动并可复制', async () => {
+  it('内置 Git 归档只读：地址单行可滚动并可复制', async () => {
     getMock.mockResolvedValue(
       gitRepo({
         id: 13,
@@ -210,15 +216,14 @@ describe('RepoForm 清空与空白归一', () => {
         gitUrl: 'http://gitea.test/beecodeai/guan-wang-13.git',
         giteaRepoName: 'guan-wang-13',
         giteaSyncError: null,
-        canManage: false,
-        canGovern: false,
+        archivedAt: 1,
       }),
     )
     renderForm('/repos/13', '/repos/:id')
     const address = await screen.findByText('http://gitea.test/beecodeai/guan-wang-13.git')
     expect(address.className).toContain('text-scroll')
     expect(screen.getByRole('button', { name: '复制地址' })).toBeInTheDocument()
-    expect(screen.getByText('你不是该团队成员，只能查看这个代码库。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '恢复代码库' })).toBeInTheDocument()
   })
 
   it('内置 Git 正常态：编辑页地址折行完整，复制在标题行右侧', async () => {
@@ -502,7 +507,6 @@ describe('RepoForm 改归属团队', () => {
           ownerUserId: 1,
           repoCount: 1,
           openTaskCount: 0,
-          canGovern: true,
           createdAt: 0,
           updatedAt: 0,
         },
@@ -513,7 +517,6 @@ describe('RepoForm 改归属团队', () => {
           ownerUserId: 1,
           repoCount: 0,
           openTaskCount: 0,
-          canGovern: true,
           createdAt: 0,
           updatedAt: 0,
         },
@@ -577,7 +580,8 @@ describe('RepoForm 改归属团队', () => {
   })
 
   it('团队成员可编辑普通字段，但没有更换归属和删除', async () => {
-    getMock.mockResolvedValue(gitRepo({ canGovern: false }))
+    setTeamOwner(2)
+    getMock.mockResolvedValue(gitRepo())
     updateMock.mockResolvedValue(gitRepo({ description: '成员改' }))
 
     renderForm('/repos/1', '/repos/:id')
@@ -621,7 +625,6 @@ describe('RepoForm 创建页归属团队', () => {
           ownerUserId: 1,
           repoCount: 0,
           openTaskCount: 0,
-          canGovern: true,
           createdAt: 0,
           updatedAt: 0,
         },
@@ -632,7 +635,6 @@ describe('RepoForm 创建页归属团队', () => {
           ownerUserId: 1,
           repoCount: 0,
           openTaskCount: 0,
-          canGovern: true,
           createdAt: 0,
           updatedAt: 0,
         },
@@ -678,7 +680,6 @@ describe('RepoForm 创建页不配置工作区', () => {
           ownerUserId: 1,
           repoCount: 0,
           openTaskCount: 0,
-          canGovern: true,
           createdAt: 0,
           updatedAt: 0,
         },

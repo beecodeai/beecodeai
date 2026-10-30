@@ -26,7 +26,6 @@ import {
   canUseRepo,
   clearRepoVisibilityCache,
   isTaskOwnerCandidate,
-  manageableRepoIds,
   requireRepoReadActor,
   resolveRepoReadActor,
   teamMemberUserIds,
@@ -177,16 +176,10 @@ async function teamNameOf(
   return row?.name === undefined ? null : String(row.name)
 }
 
-function repoView(
-  row: Record<string, unknown>,
-  teamName: string | null,
-  flags: { canManage: boolean; canGovern: boolean },
-) {
+function repoView(row: Record<string, unknown>, teamName: string | null) {
   return {
     ...repoRow(row),
     teamName,
-    canManage: flags.canManage,
-    canGovern: flags.canGovern,
     initSource: row.initSh === null ? 'repo_file' : 'database',
     workdirCacheSource: row.workdirCacheJson === null ? 'repo_file' : 'database',
   }
@@ -197,7 +190,6 @@ async function visibleRepoRow(orm: ReturnType<typeof db>, id: number) {
     .select({
       repo: repos,
       teamName: teams.name,
-      teamOwnerUserId: teams.ownerUserId,
       teamDeletedAt: teams.deletedAt,
       teamIsSystem: teams.isSystem,
     })
@@ -333,9 +325,8 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       if (fresh) finalRow = fresh
     }
     const teamName = await teamNameOf(orm, p.teamId)
-    const canGovern = await canGovernTeam(orm, actor, p.teamId)
     return {
-      ...repoView(finalRow, teamName, { canManage: true, canGovern }),
+      ...repoView(finalRow, teamName),
       ...(isBuiltin ? { giteaPendingUserIds: pendingUserIds } : {}),
     }
   } catch (error) {
@@ -350,7 +341,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
   const visible = [...(await visibleRepoIds(orm, actor))]
   if (visible.length === 0) return { items: [] }
   const rows = await orm
-    .select({ repo: repos, teamName: teams.name, teamOwner: teams.ownerUserId })
+    .select({ repo: repos, teamName: teams.name })
     .from(repos)
     .innerJoin(teams, eq(teams.id, repos.teamId))
     .where(
@@ -368,32 +359,22 @@ const repoList: RpcHandler = async (ctx, raw) => {
       asc(sql`lower(${repos.name})`),
       asc(repos.id),
     )
-  const managing = actor.isSuperAdmin ? null : await manageableRepoIds(orm, actor)
   return {
-    items: rows.map((row) => {
-      const id = Number(row.repo.id)
-      const canGovern = actor.isSuperAdmin || Number(row.teamOwner) === actor.userId
-      return repoView(
+    items: rows.map((row) =>
+      repoView(
         row.repo as unknown as Record<string, unknown>,
         row.teamName === null ? null : String(row.teamName),
-        {
-          canManage: actor.isSuperAdmin || (managing?.has(id) ?? false),
-          canGovern,
-        },
-      )
-    }),
+      ),
+    ),
   }
 }
 
 const repoGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = db(ctx)
-  const actor = await requireRepoReadActor(ctx)
+  await requireRepoReadActor(ctx)
   const row = await visibleRepoRow(orm, p.id)
-  return repoView(row.repo, String(row.teamName), {
-    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-    canGovern: actor.isSuperAdmin || Number(row.teamOwnerUserId) === actor.userId,
-  })
+  return repoView(row.repo, String(row.teamName))
 }
 
 const repoSetPinned: RpcHandler = async (ctx, raw) => {
@@ -729,15 +710,12 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     if (fresh) final = fresh
   }
   const [team] = await orm
-    .select({ name: teams.name, ownerUserId: teams.ownerUserId })
+    .select({ name: teams.name })
     .from(teams)
     .where(eq(teams.id, Number(final.teamId)))
     .limit(1)
   return {
-    ...repoView(final, team?.name === undefined ? targetTeamName : String(team.name), {
-      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-      canGovern: actor.isSuperAdmin || (team ? Number(team.ownerUserId) === actor.userId : false),
-    }),
+    ...repoView(final, team?.name === undefined ? targetTeamName : String(team.name)),
     movedTaskCount,
     activeSessionCount,
     detachedAgentCount,
@@ -770,10 +748,7 @@ const repoProvision: RpcHandler = async (ctx, raw) => {
   const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
   const final = fresh ?? row.repo
   return {
-    ...repoView(final, String(row.teamName), {
-      canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-      canGovern: actor.isSuperAdmin || Number(row.teamOwnerUserId) === actor.userId,
-    }),
+    ...repoView(final, String(row.teamName)),
     giteaErrorCode: result.errorCode,
     giteaPendingUserIds: result.pendingUserIds,
   }

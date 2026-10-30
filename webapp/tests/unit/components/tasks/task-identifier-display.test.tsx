@@ -47,8 +47,6 @@ beforeEach(() => {
         workdirCacheJson: null,
         initSource: 'repo_file',
         workdirCacheSource: 'repo_file',
-        canManage: false,
-        canGovern: false,
         pinnedAt: null,
         createdAt: 0,
         updatedAt: 0,

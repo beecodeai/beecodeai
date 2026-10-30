@@ -576,14 +576,14 @@ describe('builtin_gitea regressions', () => {
     expect(JSON.parse(patches[0]!.body)).toEqual({ name })
   })
 
-  it('returns canGovern false to an ordinary team member', async () => {
+  it('does not project can* flags to an ordinary team member', async () => {
     const { body } = await rpc(
       'repo/create',
       { teamId, name: '成员库', repoType: 'builtin_gitea' },
       humanHeaders(peerToken),
     )
-    expect(body.canManage).toBe(true)
-    expect(body.canGovern).toBe(false)
+    expect('canManage' in body).toBe(false)
+    expect('canGovern' in body).toBe(false)
   })
 
   it('detaches other mapped teams on provision and team change', async () => {

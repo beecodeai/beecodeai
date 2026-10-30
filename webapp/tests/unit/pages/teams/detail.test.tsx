@@ -28,7 +28,7 @@ vi.mock('@/services/agent-client', () => ({
   }),
 }))
 vi.mock('@/app/app-controller', () => ({
-  useOptionalAppRuntime: () => ({ user: { id: 2 } }),
+  useOptionalAppRuntime: () => ({ user: { id: 1, isSuperAdmin: false } }),
 }))
 
 function team(overrides: Record<string, unknown> = {}) {
@@ -42,7 +42,6 @@ function team(overrides: Record<string, unknown> = {}) {
     taskCount: 0,
     memberCount: 1,
     memoryCount: 7,
-    canGovern: true,
     owner: { userId: 1, displayName: '负责人', email: null, status: 'active' },
     members: [],
     agents: [],
@@ -120,14 +119,14 @@ describe('TeamDetail', () => {
   })
 
   it('成员不是负责人时显示退出团队，确认后调用 removeMember', async () => {
-    getMock.mockResolvedValue(team({ canGovern: false, ownerUserId: 1 }))
+    getMock.mockResolvedValue(team({ ownerUserId: 2 }))
     renderDetail()
 
     fireEvent.click(await screen.findByRole('button', { name: '退出团队' }))
     removeMemberMock.mockResolvedValue({ removed: true })
     const buttons = await screen.findAllByRole('button', { name: '退出团队' })
     fireEvent.click(buttons[buttons.length - 1]!)
-    await waitFor(() => expect(removeMemberMock).toHaveBeenCalledWith({ teamId: 1, userId: 2 }))
+    await waitFor(() => expect(removeMemberMock).toHaveBeenCalledWith({ teamId: 1, userId: 1 }))
   })
 
   it('负责人可以编辑名称/描述/负责人并保存', async () => {

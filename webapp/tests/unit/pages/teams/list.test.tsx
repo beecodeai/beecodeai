@@ -14,7 +14,6 @@ function team(id: number, name: string, repoCount = 1) {
     ownerUserId: 1,
     repoCount,
     openTaskCount: 0,
-    canGovern: true,
     createdAt: 1,
     updatedAt: 1,
   }

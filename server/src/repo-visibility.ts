@@ -403,13 +403,6 @@ export async function teamMemberUserIds(
   return ids
 }
 
-/** 纯判定：actor 是否为团队 owner 或超管。供已持有 team 行的返回处使用。 */
-export function isRepoGovernor(actor: RepoReadActor | null, ownerUserId: unknown): boolean {
-  if (!actor) return false
-  if (actor.isSuperAdmin) return true
-  return ownerUserId !== null && ownerUserId !== undefined && Number(ownerUserId) === actor.userId
-}
-
 /** 团队级「治理」：owner 或超管。 */
 export async function canGovernRepo(
   db: RepoPermissionDb,
@@ -461,20 +454,6 @@ export async function manageableTeamIds(
     ...memberRows.map((row) => Number(row.teamId)),
     ...ownedRows.map((row) => Number(row.id)),
   ])
-}
-
-/** 「我参与/负责的团队的库」= 我是成员 ∪ 我是 owner。用于全局列表与 canManage 判定。 */
-export async function manageableRepoIds(
-  db: RepoPermissionDb,
-  actor: RepoReadActor,
-): Promise<Set<number>> {
-  const teamIds = [...(await manageableTeamIds(db, actor))]
-  if (teamIds.length === 0) return new Set()
-  const rows = await db
-    .select({ id: repos.id })
-    .from(repos)
-    .where(and(inArray(repos.teamId, teamIds), isNull(repos.deletedAt)))
-  return new Set(rows.map((row) => Number(row.id)))
 }
 
 export function repoPermissionDenied(): never {

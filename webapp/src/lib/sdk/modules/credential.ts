@@ -60,9 +60,6 @@ export interface CredentialSummary {
   autoMaterialize: boolean
   /** 所有 open 任务中引用该凭证的任务数（与 credential/usage 同口径）。 */
   taskCount: number
-  canManage: boolean
-  canReveal: boolean
-  canDelete: boolean
   /** 归属个人 owner 停用；冻结凭证不可用。团队已删的凭证按不存在处理，不会返回。 */
   frozen: boolean
   files: CredentialFileMeta[]
