@@ -627,10 +627,13 @@ describe('Session composition accepted checkpoint boundary', () => {
     options: {
       eventContent?: (id: number) => string
       contextAt?: (callIndex: number) => ReturnType<typeof validContext>
+      /** 按 catch-up 页序号返回该页下发的在岗 Agent；默认只有当前 Agent。 */
+      agentIdsAt?: (pageIndex: number) => number[]
     } = {},
   ) {
     let liveArrived = false
     let contextCalls = 0
+    let pageCalls = 0
     return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const path = new URL(String(input)).pathname
       let body: unknown
@@ -657,6 +660,7 @@ describe('Session composition accepted checkpoint boundary', () => {
       else if (path.endsWith('taskEventsCatchUp')) {
         const request = JSON.parse(String(init?.body)) as { afterEventId: number }
         requestedAfter.push(request.afterEventId)
+        const agentIds = options.agentIdsAt ? options.agentIdsAt(pageCalls++) : [603396]
         const event = (id: number) => ({
           id,
           taskId: 1013,
@@ -670,24 +674,24 @@ describe('Session composition accepted checkpoint boundary', () => {
         // event-1 是 opening history；event-2 在 opening 读到空页之后才到达（live）
         if (request.afterEventId === 0)
           body = {
-            agentIds: [603396],
+            agentIds,
             items: [event(1)],
             readThroughEventId: 1,
             hasMore: false,
           }
         else if (request.afterEventId === 1 && !liveArrived) {
           liveArrived = true
-          body = { agentIds: [603396], items: [], readThroughEventId: 1, hasMore: false }
+          body = { agentIds, items: [], readThroughEventId: 1, hasMore: false }
         } else if (request.afterEventId === 1)
           body = {
-            agentIds: [603396],
+            agentIds,
             items: [event(2)],
             readThroughEventId: 2,
             hasMore: false,
           }
         else
           body = {
-            agentIds: [603396],
+            agentIds,
             items: [],
             readThroughEventId: request.afterEventId,
             hasMore: false,
@@ -763,6 +767,73 @@ describe('Session composition accepted checkpoint boundary', () => {
       runtimePresent: true,
       lastStatus: 'idle',
     })
+    database.closeDatabase()
+  })
+
+  it('catch-up 页刷新在岗成员后，广播的 mention-targets 跟随实时名单', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-mention-targets-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    const requestedAfter: number[] = []
+    vi.stubGlobal(
+      'fetch',
+      catchUpFetch(validContext(dir), requestedAfter, {
+        // event-1 的 opening 轮只有当前 Agent；event-2 到达时任务已加入第二名 Agent
+        agentIdsAt: (pageIndex) => (pageIndex >= 2 ? [603396, 657382] : [603396]),
+      }),
+    )
+    const prompts: string[] = []
+    const createWorker = vi.fn(async () => {
+      const storePath = join(dir, 'mention-targets-store.sqlite')
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter(335153, storePath).close()
+      return {
+        handle: {
+          runtimeSessionId: 'runtime-mention-targets',
+          prompt: vi.fn(async ({ text, inputId }: { text: string; inputId?: string }) => {
+            prompts.push(text)
+            if (inputId) await emitInputConsumed(registry, 335153, storePath, inputId)
+            return { disposition: 'accepted' as const }
+          }),
+          interrupt: vi.fn(async () => undefined),
+          close: vi.fn(async () => undefined),
+        },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const built = createSessionComposition({
+      db,
+      registry,
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId === 2)
+
+    expect(prompts).toHaveLength(2)
+    expect(prompts[0]).toContain('event-1')
+    expect(prompts[1]).toContain('event-2')
+    // 中途加入第二名 Agent 后：投递标注改按 catch-up 页下发的实时名单，
+    // 不再使用会话启动时「只有自己」的快照。
+    expect(prompts[1]).toContain('<mention-targets>未 @ 任何人</mention-targets>')
     database.closeDatabase()
   })
 

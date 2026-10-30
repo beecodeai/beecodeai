@@ -14,6 +14,12 @@ export interface EventDeliveryContext {
   taskTitles?: ReadonlyMap<number, string>
   ownerUserId?: number | null
   creatorUserId?: number | null
+  /**
+   * 任务当前在岗（active）Agent；随每页 catch-up 刷新。
+   * mention-targets 的「单 Agent 隐式 @」与 reply-reminder 共用这一份事实，
+   * 不能用会话启动时的快照——成员中途变化后快照会一直过期（task 44435）。
+   */
+  agentIds: number[]
   credentials: ReadonlyMap<number, string>
   referencedRepos: ReadonlyMap<number, string>
 }

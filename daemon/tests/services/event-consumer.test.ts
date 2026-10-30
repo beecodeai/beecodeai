@@ -667,4 +667,48 @@ describe('consumeEvents', () => {
 
     expect(batches[0].text).toContain('<mention-targets>未 @ 任何人</mention-targets>')
   })
+
+  it('成员中途变化：广播标注跟随投递上下文的实时名单', async () => {
+    const q = new TurnQueue<QueuedTaskEvent>()
+    const deliveryContext = {
+      agentIds: [529838],
+      credentials: new Map<number, string>(),
+      referencedRepos: new Map<number, string>(),
+    }
+    const iter = consumeEvents({
+      sessionId: 51229,
+      agentId: 529838,
+      turnQueue: q,
+      firstPromptContext: makeCtx({
+        task: { id: 1005, title: 'T', agentIds: [529838] },
+        deliveryContext,
+      }),
+    })
+    const deliver = async (id: number, content: string): Promise<string> => {
+      q.push(H(makeEvent({ type: 'comment', id, content, authorId: null })))
+      const next = await iter.next()
+      if (next.done) throw new Error('consumeEvents ended early')
+      next.value.commit()
+      return next.value.text
+    }
+
+    expect(await deliver(301, '只我一个 Agent')).toContain(
+      '<mention-targets>[@未知 Agent](mention://agent/529838)(你)</mention-targets>',
+    )
+
+    // 任务中途加入 reviewer：下一批投递改用实时名单，广播不再隐式 @ 自己
+    deliveryContext.agentIds = [529838, 657382]
+    expect(await deliver(302, '全员注意')).toContain(
+      '<mention-targets>未 @ 任何人</mention-targets>',
+    )
+
+    // reviewer 被暂停后只剩一个在岗 Agent：恢复隐式 @
+    deliveryContext.agentIds = [529838]
+    expect(await deliver(303, '继续做')).toContain(
+      '<mention-targets>[@未知 Agent](mention://agent/529838)(你)</mention-targets>',
+    )
+
+    q.close()
+    await iter.next()
+  })
 })

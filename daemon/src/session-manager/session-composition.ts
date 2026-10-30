@@ -285,6 +285,8 @@ interface MutableDeliveryContext {
   taskTitles: Map<number, string>
   ownerUserId: number | null
   creatorUserId: number | null
+  /** 任务当前在岗 Agent；onAgentIds 随每页 catch-up 刷新。 */
+  agentIds: number[]
   credentials: Map<number, string>
   referencedRepos: Map<number, string>
 }
@@ -507,6 +509,9 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onAgentIds: (sessionId, agentIds) => {
       const entry = options.registry.get(sessionId)
       if (entry) updateReplyReminderMembers(entry, agentIds)
+      // 标注与提醒必须同源：否则任务中途加/减 Agent 后，mention-targets 会用旧快照。
+      const active = deliveryContexts.get(sessionId)
+      if (active) active.context.agentIds = [...agentIds]
     },
     onAgentIdentities: (sessionId, identities) => {
       const active = deliveryContexts.get(sessionId)
@@ -702,6 +707,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               taskTitles: new Map(),
               ownerUserId: null,
               creatorUserId: null,
+              agentIds: [...(context.task.agentIds ?? [])],
               credentials: new Map<number, string>(
                 (context.credentialCatalog ?? []).map((entry) => [
                   entry.credentialId,
