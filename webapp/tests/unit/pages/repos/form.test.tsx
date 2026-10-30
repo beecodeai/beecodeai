@@ -18,13 +18,15 @@ import { useRepoStore } from '@/services/repo-store'
 import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTeamStore } from '@/services/team-store'
 
-const { getMock, updateMock, createMock, provisionMock, listCompMock } = vi.hoisted(() => ({
-  getMock: vi.fn(),
-  updateMock: vi.fn(),
-  createMock: vi.fn(),
-  provisionMock: vi.fn(),
-  listCompMock: vi.fn(),
-}))
+const { getMock, updateMock, createMock, provisionMock, listCompMock, pushMirrorGetMock } =
+  vi.hoisted(() => ({
+    getMock: vi.fn(),
+    updateMock: vi.fn(),
+    createMock: vi.fn(),
+    provisionMock: vi.fn(),
+    listCompMock: vi.fn(),
+    pushMirrorGetMock: vi.fn(),
+  }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
@@ -34,6 +36,7 @@ vi.mock('@/services/agent-client', () => ({
       create: createMock,
       provision: provisionMock,
       list: vi.fn(),
+      pushMirrorGet: pushMirrorGetMock,
     },
     credential: { list: vi.fn().mockResolvedValue([]) },
     computer: { list: listCompMock },
@@ -729,5 +732,97 @@ describe('RepoForm 创建页不配置工作区', () => {
     expect(screen.getByText('自动')).toBeInTheDocument()
     expect(screen.queryByText('可在详情查看。')).not.toBeInTheDocument()
     expect(screen.queryByText('创建后在详情里修改。')).not.toBeInTheDocument()
+  })
+})
+
+describe('RepoForm 代码同步页签', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listCompMock.mockResolvedValue([])
+    useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({
+      teams: [
+        {
+          id: 1,
+          name: '验收团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 1,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+      activeTeamId: 1,
+      loading: false,
+      error: null,
+    })
+  })
+
+  function builtinRepo() {
+    return gitRepo({
+      repoType: 'builtin_gitea',
+      gitUrl: 'http://gitea.test/beecodeai/repo-1.git',
+      giteaRepoName: 'repo-1',
+    })
+  }
+
+  function mirrorView(count: number) {
+    return {
+      repoMissing: false,
+      archived: false,
+      syncing: false,
+      syncPending: false,
+      mirrors: Array.from({ length: count }, (_, index) => ({
+        remoteName: 'remote-' + index,
+        url: 'https://github.com/acme/backup-' + index + '.git',
+        intervalSeconds: 7200,
+        syncOnCommit: true,
+        status: 'ok',
+        lastAttemptAt: Date.now(),
+        error: null,
+      })),
+    }
+  }
+
+  it('内置 Git 才显示代码同步页签，点击后加载目标列表', async () => {
+    getMock.mockResolvedValue(builtinRepo())
+    pushMirrorGetMock.mockResolvedValue(mirrorView(1))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+
+    expect(screen.getByRole('tab', { name: '基本信息' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '工作区' })).toBeInTheDocument()
+    const syncTab = screen.getByRole('tab', { name: '代码同步' })
+    fireEvent.click(syncTab)
+
+    expect(await screen.findByText('1 个同步目标')).toBeInTheDocument()
+    expect(pushMirrorGetMock).toHaveBeenCalledWith({ repoId: 1 })
+    expect(screen.getByText('https://github.com/acme/backup-0.git')).toBeInTheDocument()
+  })
+
+  it('普通 Git 代码库没有代码同步页签', async () => {
+    getMock.mockResolvedValue(gitRepo())
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+
+    expect(screen.queryByRole('tab', { name: '代码同步' })).not.toBeInTheDocument()
+    expect(pushMirrorGetMock).not.toHaveBeenCalled()
+  })
+
+  it('删除代码库提示将停止全部同步目标', async () => {
+    getMock.mockResolvedValue(builtinRepo())
+    pushMirrorGetMock.mockResolvedValue(mirrorView(2))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    fireEvent.click(screen.getByRole('button', { name: '删除代码库' }))
+
+    await waitFor(() => expect(pushMirrorGetMock).toHaveBeenCalledWith({ repoId: 1 }))
+    expect(await screen.findByText(/全部 2 个同步目标/)).toBeInTheDocument()
+    expect(screen.getByText(/旧令牌不会自动清除/)).toBeInTheDocument()
   })
 })

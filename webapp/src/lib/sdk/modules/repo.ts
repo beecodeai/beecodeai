@@ -12,6 +12,10 @@ import type {
   ProvisionRepoParams,
   ProvisionRepoResult,
   RepoListResponse,
+  RepoPushMirrorAddParams,
+  RepoPushMirrorDeleteParams,
+  RepoPushMirrorSyncResult,
+  RepoPushMirrorView,
   RepoResponse,
   RepoUpdateResponse,
   SetRepoArchivedParams,
@@ -62,5 +66,25 @@ export class RepoModule {
 
   setArchived(params: SetRepoArchivedParams): Promise<SetRepoArchivedResult> {
     return this.#http.post('repo/setArchived', { ...params })
+  }
+
+  /** 代码同步目标列表；配置和状态以代码库服务器为真源，每次读取。 */
+  pushMirrorGet(params: { repoId: number }): Promise<RepoPushMirrorView> {
+    return this.#http.post('repo/pushMirrorGet', { ...params })
+  }
+
+  /** 添加一条同步目标；令牌只用于本次请求，不保存、不回显。 */
+  pushMirrorAdd(params: RepoPushMirrorAddParams): Promise<RepoPushMirrorView> {
+    return this.#http.post('repo/pushMirrorAdd', { ...params })
+  }
+
+  /** 删除一条同步目标；返回删除后的最新列表。 */
+  pushMirrorDelete(params: RepoPushMirrorDeleteParams): Promise<RepoPushMirrorView> {
+    return this.#http.post('repo/pushMirrorDelete', { ...params })
+  }
+
+  /** 触发「同步全部」；只返回是否启动/排队，结果靠 pushMirrorGet 轮询。 */
+  pushMirrorSync(params: { repoId: number }): Promise<RepoPushMirrorSyncResult> {
+    return this.#http.post('repo/pushMirrorSync', { ...params })
   }
 }

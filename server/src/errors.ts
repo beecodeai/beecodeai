@@ -118,6 +118,18 @@ export const ErrorCode = {
   GiteaTokenCreateFailed: 'gitea_token_create_failed',
   GiteaTokenRevokeFailed: 'gitea_token_revoke_failed',
   GiteaDaemonConfigureFailed: 'gitea_daemon_configure_failed',
+  GiteaPushMirrorUrlInvalid: 'gitea_push_mirror_url_invalid',
+  GiteaPushMirrorSchemeUnsupported: 'gitea_push_mirror_scheme_unsupported',
+  GiteaPushMirrorUrlHasCredentials: 'gitea_push_mirror_url_has_credentials',
+  GiteaPushMirrorTargetBlocked: 'gitea_push_mirror_target_blocked',
+  GiteaPushMirrorTargetInvalid: 'gitea_push_mirror_target_invalid',
+  GiteaPushMirrorCreateFailed: 'gitea_push_mirror_create_failed',
+  GiteaPushMirrorDeleteFailed: 'gitea_push_mirror_delete_failed',
+  GiteaPushMirrorStopFailed: 'gitea_push_mirror_stop_failed',
+  GiteaPushMirrorNotConfigured: 'gitea_push_mirror_not_configured',
+  GiteaPushMirrorRepoNotReady: 'gitea_push_mirror_repo_not_ready',
+  GiteaPushMirrorDisabled: 'gitea_push_mirror_disabled',
+  GiteaPushMirrorRepoArchived: 'gitea_push_mirror_repo_archived',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
@@ -252,6 +264,18 @@ export function errorCodeToHttpStatus(code: string): number {
     gitea_token_create_failed: 502,
     gitea_token_revoke_failed: 502,
     gitea_daemon_configure_failed: 502,
+    gitea_push_mirror_url_invalid: 400,
+    gitea_push_mirror_scheme_unsupported: 400,
+    gitea_push_mirror_url_has_credentials: 400,
+    gitea_push_mirror_target_blocked: 400,
+    gitea_push_mirror_target_invalid: 400,
+    gitea_push_mirror_create_failed: 502,
+    gitea_push_mirror_delete_failed: 502,
+    gitea_push_mirror_stop_failed: 409,
+    gitea_push_mirror_not_configured: 409,
+    gitea_push_mirror_repo_not_ready: 409,
+    gitea_push_mirror_disabled: 409,
+    gitea_push_mirror_repo_archived: 409,
   }
   return status[code as ServerErrorCodeValue] ?? 500
 }
