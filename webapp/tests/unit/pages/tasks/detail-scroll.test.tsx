@@ -103,6 +103,8 @@ vi.mock('@/pages/tasks/use-task-detail-actions', () => ({
     handleMentionClick: vi.fn(),
     handleTrigger: vi.fn(),
     handleAutoFollowUpChange: vi.fn(),
+    memorySheetId: null,
+    closeMemorySheet: vi.fn(),
     autoFollowUpPending: false,
     triggering: false,
     closing: false,
