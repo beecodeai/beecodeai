@@ -9,7 +9,7 @@ export interface ProviderResponse {
   ownerUserId?: number
   ownerName?: string | null
   modelApis: ModelApi[]
-  models: Array<{ id: string }>
+  models: Array<{ id: string; contextWindow?: number | null }>
   order: number | null
   createdAt: number
   updatedAt: number

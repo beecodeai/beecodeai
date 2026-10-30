@@ -27,6 +27,7 @@ import {
   DrawerTitle,
   FormField,
   Input,
+  Slider,
   Textarea,
 } from '@/components/ui'
 import { formatModelApi } from '@/lib/model-api-labels'
@@ -63,6 +64,16 @@ function promoteRecommended(
 ): ModelApi[] {
   if (!recommended || !list.includes(recommended)) return list
   return [recommended, ...list.filter((api) => api !== recommended)]
+}
+
+/** 上下文窗口/压缩点的展示：1M、700K、262K。 */
+function formatTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const value = tokens / 1_000_000
+    return `${Number.isInteger(value) ? value : value.toFixed(1)}M`
+  }
+  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`
+  return String(tokens)
 }
 
 export function AgentForm() {
@@ -153,6 +164,11 @@ export function AgentForm() {
   const [toolsMode, setToolsMode] = useState<ToolsMode | null>(
     () => agent?.toolsMode ?? copySource?.toolsMode ?? null,
   )
+  const [contextCompactionPercent, setContextCompactionPercent] = useState<number | null>(
+    () => agent?.contextCompactionPercent ?? copySource?.contextCompactionPercent ?? null,
+  )
+  const [thresholdOpen, setThresholdOpen] = useState(false)
+  const [thresholdDraft, setThresholdDraft] = useState(60)
   const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
   const modelRequestGeneration = useRef(0)
@@ -236,12 +252,7 @@ export function AgentForm() {
   )
 
   const fetchCreateBuiltinModels = useCallback(
-    async (
-      targetComputerId: number,
-      rt: string,
-      preserveSelection = false,
-      providerId?: number | null,
-    ) => {
+    async (targetComputerId: number, rt: string, preserveSelection = false) => {
       const generation = ++createModelRequestGeneration.current
       setModelOptions(null)
       setCreateRuntimeError('')
@@ -252,7 +263,6 @@ export function AgentForm() {
         const info = await client.agent.modelOptions({
           computerId: targetComputerId,
           runtimeType: rt,
-          ...(providerId === undefined || providerId === null ? {} : { providerId }),
         })
         if (generation !== createModelRequestGeneration.current) return
         setModelOptions(info)
@@ -271,7 +281,7 @@ export function AgentForm() {
   )
 
   const fetchEditBuiltinModels = useCallback(
-    async (targetComputerId: number, targetRuntimeType: string, providerId?: number | null) => {
+    async (targetComputerId: number, targetRuntimeType: string) => {
       const generation = ++modelRequestGeneration.current
       if (editRuntimeInfo?.registered !== true || editRuntimeInfo.availability !== 'available') {
         setModelOptions(null)
@@ -285,7 +295,6 @@ export function AgentForm() {
         const info = await client.agent.modelOptions({
           computerId: targetComputerId,
           runtimeType: targetRuntimeType,
-          ...(providerId === undefined || providerId === null ? {} : { providerId }),
         })
         if (generation !== modelRequestGeneration.current) return
         setModelOptions(info)
@@ -310,12 +319,7 @@ export function AgentForm() {
         setCreateRuntimeError('源智能体的编程引擎当前不可用，请重新选择编程引擎')
         return
       }
-      void fetchCreateBuiltinModels(
-        copySource.computerId,
-        copySource.runtimeType,
-        true,
-        copySource.providerId,
-      )
+      void fetchCreateBuiltinModels(copySource.computerId, copySource.runtimeType, true)
     })
   }, [copySource, fetchCreateBuiltinModels, fetchCreateRuntimeInfo, isEdit])
 
@@ -330,6 +334,7 @@ export function AgentForm() {
     setModelApi(agent.modelApi)
     setReasoningEffort(agent.reasoningEffort)
     setToolsMode(agent.toolsMode)
+    setContextCompactionPercent(agent.contextCompactionPercent)
     setOrder(agent.order != null ? String(agent.order) : '')
     setModelValue(
       agent.providerId
@@ -350,8 +355,8 @@ export function AgentForm() {
 
   useEffect(() => {
     if (!isEdit || editComputerId === undefined || editRuntimeType === undefined) return
-    void fetchEditBuiltinModels(editComputerId, editRuntimeType, agent?.providerId)
-  }, [agent?.providerId, editComputerId, editRuntimeType, fetchEditBuiltinModels, isEdit])
+    void fetchEditBuiltinModels(editComputerId, editRuntimeType)
+  }, [editComputerId, editRuntimeType, fetchEditBuiltinModels, isEdit])
 
   function handleComputerChange(targetComputerId: number) {
     setCreateComputerId(targetComputerId)
@@ -368,34 +373,8 @@ export function AgentForm() {
     if (createComputerId !== null) void fetchCreateBuiltinModels(createComputerId, rt)
   }
 
-  async function refreshModelOptionsForProvider(providerId: number) {
-    const targetComputerId = isEdit ? editComputerId : createComputerId
-    const targetRuntimeType = isEdit ? editRuntimeType : createRuntimeType
-    if (targetComputerId === undefined || targetComputerId === null || !targetRuntimeType) return
-    const generationRef = isEdit ? modelRequestGeneration : createModelRequestGeneration
-    const generation = ++generationRef.current
-    setLoadingBuiltinModels(true)
-    try {
-      const client = getClient()
-      if (!client) throw new Error('未连接服务器')
-      const info = await client.agent.modelOptions({
-        computerId: targetComputerId,
-        runtimeType: targetRuntimeType,
-        providerId,
-      })
-      if (generation !== generationRef.current) return
-      setModelOptions(info)
-      const provider = providers.find((item) => item.id === providerId)
-      const available = info.modelApis.filter((api) => provider?.modelApis.includes(api))
-      setModelApi(promoteRecommended(available, info.recommendedModelApi ?? null)[0] ?? null)
-    } catch {
-      // 推荐获取失败不阻塞表单：保留当前选择。
-    } finally {
-      if (generation === generationRef.current) setLoadingBuiltinModels(false)
-    }
-  }
-
   function handleModelChange(v: ModelSelectValue) {
+    const sameProvider = v.providerId === providerId
     setModelValue(v)
     setProviderId(v.providerId)
     setBuiltinModel(v.builtinModel)
@@ -411,24 +390,39 @@ export function AgentForm() {
       return
     }
     const provider = providers.find((item) => item.id === v.providerId)
-    setModelApi(modelOptions?.modelApis.find((api) => provider?.modelApis.includes(api)) ?? null)
-    void refreshModelOptionsForProvider(v.providerId)
+    const available =
+      modelOptions?.modelApis.filter((api) => provider?.modelApis.includes(api)) ?? []
+    const recommendation = modelOptions?.providerRecommendations?.find(
+      (item) => item.providerId === v.providerId,
+    )
+    // 同 Provider 换模型保留用户已选协议；换 Provider 才按新推荐重选。
+    setModelApi(
+      sameProvider && modelApi !== null && available.includes(modelApi)
+        ? modelApi
+        : (promoteRecommended(available, recommendation?.modelApi ?? null)[0] ?? null),
+    )
   }
 
   // 协议候选与有效性：推荐项排第一，且推荐需在有效列表内（运行时不支持时原样返回）。
   const selectedProvider = providers.find((provider) => provider.id === modelValue.providerId)
+  const providerRecommendation =
+    modelValue.type === 'provider'
+      ? (modelOptions?.providerRecommendations?.find(
+          (item) => item.providerId === modelValue.providerId,
+        ) ?? null)
+      : null
   const availableModelApis =
     modelValue.type === 'provider'
       ? promoteRecommended(
           modelOptions?.modelApis.filter((api) => selectedProvider?.modelApis.includes(api)) ?? [],
-          modelOptions?.recommendedModelApi ?? null,
+          providerRecommendation?.modelApi ?? null,
         )
       : []
   const recommendedModelApi =
     modelValue.type === 'provider' &&
-    modelOptions?.recommendedModelApi != null &&
-    availableModelApis.includes(modelOptions.recommendedModelApi)
-      ? modelOptions.recommendedModelApi
+    providerRecommendation?.modelApi != null &&
+    availableModelApis.includes(providerRecommendation.modelApi)
+      ? providerRecommendation.modelApi
       : null
   const protocolStale =
     modelValue.type === 'provider' &&
@@ -436,6 +430,33 @@ export function AgentForm() {
     modelApi !== null &&
     !availableModelApis.includes(modelApi)
   const protocolInvalid = modelValue.type === 'provider' && (modelApi === null || protocolStale)
+
+  const formRuntimeType = isEdit ? (agent?.runtimeType ?? '') : createRuntimeType
+  const isDshRuntime = formRuntimeType === 'deepseekharness'
+  const selectedModel =
+    modelValue.type === 'provider'
+      ? selectedProvider?.models.find((model) => model.id === modelValue.modelId)
+      : undefined
+  const declaredWindow = selectedModel?.contextWindow ?? null
+  const engineWindow = modelApi
+    ? (providerRecommendation?.defaultContextWindows?.[modelApi] ?? null)
+    : null
+  const windowTokens = declaredWindow ?? engineWindow
+  const windowSource =
+    declaredWindow !== null ? '模型声明' : engineWindow !== null ? '引擎默认' : null
+  const effectiveCompactionPercent = contextCompactionPercent ?? 60
+  const compactionTokens =
+    windowTokens === null ? null : Math.floor((windowTokens * effectiveCompactionPercent) / 100)
+
+  function openThresholdSheet() {
+    setThresholdDraft(contextCompactionPercent ?? 60)
+    setThresholdOpen(true)
+  }
+
+  function confirmThreshold() {
+    setContextCompactionPercent(thresholdDraft)
+    setThresholdOpen(false)
+  }
 
   async function handleSave() {
     if (isEdit) {
@@ -469,6 +490,9 @@ export function AgentForm() {
             : {}),
           // 工具模式独立于模型选择：null 与 ptc 行为一致，归一化后比较，避免多发字段。
           ...((toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ? { toolsMode } : {}),
+          ...(contextCompactionPercent !== agent.contextCompactionPercent
+            ? { contextCompactionPercent }
+            : {}),
         })
         // 保存后留在本页；清掉 hydration 守卫，用服务端实体重灌表单以清除 dirty
         hydratedAgentId.current = null
@@ -500,6 +524,7 @@ export function AgentForm() {
         modelApi: modelValue.type === 'provider' ? modelApi : null,
         reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
         toolsMode,
+        contextCompactionPercent: isDshRuntime ? contextCompactionPercent : null,
         runtimeType: createRuntimeType,
         order: order.trim() ? Number(order) : null,
       })
@@ -583,6 +608,7 @@ export function AgentForm() {
         modelId !== agent.modelId ||
         modelApi !== agent.modelApi ||
         reasoningEffort !== agent.reasoningEffort ||
+        contextCompactionPercent !== agent.contextCompactionPercent ||
         (toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ||
         order !== (agent.order != null ? String(agent.order) : '')
       : false
@@ -633,17 +659,12 @@ export function AgentForm() {
   const refreshModelOptions = () => {
     if (isEdit) {
       if (editComputerId !== undefined && editRuntimeType !== undefined) {
-        void fetchEditBuiltinModels(editComputerId, editRuntimeType, modelValue.providerId)
+        void fetchEditBuiltinModels(editComputerId, editRuntimeType)
       }
       return
     }
     if (createComputerId !== null)
-      void fetchCreateBuiltinModels(
-        createComputerId,
-        createRuntimeType,
-        false,
-        modelValue.providerId,
-      )
+      void fetchCreateBuiltinModels(createComputerId, createRuntimeType, false)
   }
 
   const nameOrderRow = (
@@ -781,6 +802,24 @@ export function AgentForm() {
           </button>
         </div>
       )}
+      {isDshRuntime && (
+        <div className="px-4 pb-3">
+          <span className="mb-2 block text-xs text-muted-foreground">上下文压缩阈值</span>
+          <button
+            type="button"
+            className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
+            onClick={openThresholdSheet}
+          >
+            <span className="truncate tabular-nums">{effectiveCompactionPercent}%</span>
+            <span aria-hidden="true">›</span>
+          </button>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            {windowTokens === null
+              ? '窗口未声明 · 按引擎默认计算'
+              : `窗口 ${formatTokenCount(windowTokens)}（${windowSource}） · 约 ${formatTokenCount(compactionTokens ?? 0)} 时自动压缩`}
+          </p>
+        </div>
+      )}
     </>
   )
 
@@ -823,6 +862,69 @@ export function AgentForm() {
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
         onClose={() => setToolsModePickerOpen(false)}
       />
+      <Drawer open={thresholdOpen} onOpenChange={setThresholdOpen}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>上下文压缩阈值</DrawerTitle>
+            <DrawerDescription className="mt-1">
+              达到阈值时自动压缩上下文；滑块只改草稿，点确认才写回表单。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="px-4 pb-2">
+            <div className="py-2 text-center text-5xl font-semibold tabular-nums">
+              {thresholdDraft}%
+            </div>
+            {(thresholdDraft < 30 || thresholdDraft > 90) && (
+              <p className="pb-1 text-center text-xs text-amber-600">
+                超出界面范围（30–90）；不拖动则保留原值
+              </p>
+            )}
+            <Slider
+              min={30}
+              max={90}
+              step={5}
+              value={Math.min(90, Math.max(30, thresholdDraft))}
+              onChange={(event) => setThresholdDraft(Number(event.target.value))}
+              aria-label="上下文压缩阈值"
+              aria-valuetext={
+                windowTokens === null
+                  ? `${thresholdDraft}%`
+                  : `${thresholdDraft}%，约 ${formatTokenCount(Math.floor((windowTokens * thresholdDraft) / 100))}`
+              }
+            />
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>30%</span>
+              <span>90%</span>
+            </div>
+            <dl className="mt-4 space-y-3 border-t border-border pt-4 text-sm">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-muted-foreground">上下文窗口</dt>
+                <dd className="text-right tabular-nums">
+                  {windowTokens === null
+                    ? '未声明（按引擎默认）'
+                    : `${formatTokenCount(windowTokens)} · ${windowSource}`}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-muted-foreground">压缩点</dt>
+                <dd className="text-right tabular-nums">
+                  {windowTokens === null
+                    ? '—'
+                    : `约 ${formatTokenCount(Math.floor((windowTokens * thresholdDraft) / 100))}（${thresholdDraft}%）`}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-4 text-xs leading-5 text-muted-foreground">
+              压缩点按窗口比例估算，实际触发受引擎输出预留/余量影响；窗口来自模型声明或引擎默认，两者都没有时才显示未声明。
+            </p>
+          </div>
+          <DrawerFooter>
+            <Button size="lg" onClick={confirmThreshold}>
+              确认
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </>
   )
 

@@ -8,7 +8,6 @@ import { cn } from '@/lib/utils.js'
 import type { AgentConfig } from '@/services/agent-store.js'
 import { getComputerLabel, sortAgentsByOrderAndName } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
-import { cleanModelName } from '@/services/provider-manager.js'
 
 interface TaskAgentSheetProps {
   open: boolean
@@ -85,7 +84,7 @@ function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgent
 function getAgentModelLabel(agent: AgentConfig): string {
   if (agent.modelKind === 'builtin' || agent.providerId === null)
     return `内置模型 · ${agent.modelName || agent.builtinModel || '默认'}`
-  const model = cleanModelName(agent.modelName ?? agent.modelId ?? undefined) ?? '默认'
+  const model = agent.modelName ?? agent.modelId ?? '默认'
   return agent.modelProviderName ? `${agent.modelProviderName} · ${model}` : model
 }
 

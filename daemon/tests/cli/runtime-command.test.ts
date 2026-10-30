@@ -107,7 +107,7 @@ describe('runtime options', () => {
   it('调用 daemon modelOptions 并原样输出', async () => {
     const options = {
       modelApis: ['openai.chat'],
-      recommendedModelApi: null,
+      providerRecommendations: [],
       builtinModels: {
         supported: false,
         loggedIn: false,
@@ -130,6 +130,6 @@ describe('runtime options', () => {
       },
     ])
     const decoded = decode(result.stdout.trim()) as Record<string, unknown>
-    expect(decoded).toMatchObject({ modelApis: ['openai.chat'], recommendedModelApi: null })
+    expect(decoded).toMatchObject({ modelApis: ['openai.chat'], providerRecommendations: [] })
   })
 })

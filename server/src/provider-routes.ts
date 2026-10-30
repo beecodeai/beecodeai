@@ -19,6 +19,7 @@ import {
 } from './business-shared.js'
 import { modelProviders, users } from './db/schema.js'
 import { providerModelApis } from './model-config.js'
+import { providerModelsWithContextWindow } from './model-context-window.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -75,7 +76,7 @@ function listRow(provider: ProviderWithOwner) {
     ownerUserId: provider.ownerUserId,
     ownerName: provider.ownerName,
     modelApis: providerModelApis(provider),
-    models: provider.models,
+    models: providerModelsWithContextWindow(provider.models ?? []),
     order: provider.order,
     createdAt: provider.createdAt,
     updatedAt: provider.updatedAt,

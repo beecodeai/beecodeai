@@ -36,6 +36,8 @@ const agentSchema = z.object({
   reasoningEffort: z.string().max(100).nullable(),
   // additive：老 Server 不投影该字段，缺省即默认模式 PTC。
   toolsMode: z.enum(['native', 'ptc']).nullable().optional(),
+  // additive：老 Server 不投影该字段，缺省按 DSH 应用默认 60。
+  contextCompactionPercent: z.number().int().min(0).max(100).nullable().optional(),
   order: z.number().int().nullable(),
   createdAt: timestamp,
   updatedAt: timestamp,

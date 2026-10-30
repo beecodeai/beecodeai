@@ -40,6 +40,7 @@ const AGENT_UPDATE_AUDIT_FIELDS = [
   'modelApi',
   'reasoningEffort',
   'toolsMode',
+  'contextCompactionPercent',
   'order',
 ] as const
 
@@ -114,6 +115,7 @@ function agentResponse(row: typeof agents.$inferSelect) {
     modelApi: row.modelApi,
     reasoningEffort: row.reasoningEffort,
     toolsMode: row.toolsMode,
+    contextCompactionPercent: row.contextCompactionPercent,
     order: row.order,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -133,6 +135,7 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
       modelApi: ModelApiSchema.nullable().optional(),
       reasoningEffort: NullableStringSchema.optional(),
       toolsMode: ToolsModeSchema.nullable().optional(),
+      contextCompactionPercent: z.number().int().min(0).max(100).nullable().optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
@@ -169,6 +172,7 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
           // Builtin mode never stores reasoning effort (no per-agent knob there).
           reasoningEffort: selection.providerId === null ? null : selection.reasoningEffort,
           toolsMode: p.toolsMode ?? null,
+          contextCompactionPercent: p.contextCompactionPercent ?? null,
           order: p.order ?? null,
           createdAt: time,
           updatedAt: time,
@@ -188,6 +192,7 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
           providerId: created.providerId,
           modelId: created.modelId,
           toolsMode: created.toolsMode,
+          contextCompactionPercent: created.contextCompactionPercent,
         },
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
@@ -313,6 +318,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       modelApi: ModelApiSchema.nullable().optional(),
       reasoningEffort: NullableStringSchema.optional(),
       toolsMode: ToolsModeSchema.nullable().optional(),
+      contextCompactionPercent: z.number().int().min(0).max(100).nullable().optional(),
       order: z.number().int().nullable().optional(),
     }),
     raw,
@@ -337,6 +343,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     p.modelApi === undefined &&
     p.reasoningEffort === undefined &&
     p.toolsMode === undefined &&
+    p.contextCompactionPercent === undefined &&
     p.order === undefined
   )
     throw new RpcError('InvalidParams', '请求内容为空')
@@ -388,6 +395,9 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
               }
             : {}),
           ...(p.toolsMode !== undefined ? { toolsMode: p.toolsMode } : {}),
+          ...(p.contextCompactionPercent !== undefined
+            ? { contextCompactionPercent: p.contextCompactionPercent }
+            : {}),
           ...(p.order !== undefined ? { order: p.order } : {}),
           updatedAt: now(),
         })

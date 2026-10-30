@@ -38,11 +38,14 @@ export type BuiltinModels = z.infer<typeof BuiltinModelsSchema>
 
 export const AgentModelOptionsResponseSchema = z.object({
   modelApis: z.array(ModelApiSchema),
-  /**
-   * 命中官方 DeepSeek / MiMo（且 Runtime 支持对应协议）时的推荐协议，否则 null。
-   * DeepSeek Harness → anthropic.messages；mimocode → openai.chat。
-   */
-  recommendedModelApi: ModelApiSchema.nullable(),
+  /** 每个 Provider 的推荐协议与默认窗口；runtime 逻辑在 daemon。 */
+  providerRecommendations: z.array(
+    z.object({
+      providerId: z.number().int().positive(),
+      modelApi: ModelApiSchema.nullable(),
+      defaultContextWindows: z.record(ModelApiSchema, z.number().int().positive()).nullable(),
+    }),
+  ),
   builtinModels: BuiltinModelsSchema,
   reasoningEfforts: z.array(z.string().nullable()),
   toolsModes: z.array(z.enum(['native', 'ptc'])),

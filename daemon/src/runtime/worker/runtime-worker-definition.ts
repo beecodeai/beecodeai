@@ -190,6 +190,7 @@ async function buildDeepSeekHarness(
     ...(options.originalBaseUrl === undefined ? {} : { originalBaseUrl: options.originalBaseUrl }),
     ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
     ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
+    contextCompactionPercent: options.contextCompactionPercent ?? null,
   })
   return {
     ...config,

@@ -266,6 +266,10 @@ const context: RpcHandler = async (ctx, raw) => {
       reasoningEffort:
         authority.agent.reasoningEffort === null ? null : String(authority.agent.reasoningEffort),
       toolsMode: authority.agent.toolsMode === null ? null : String(authority.agent.toolsMode),
+      contextCompactionPercent:
+        authority.agent.contextCompactionPercent === null
+          ? null
+          : Number(authority.agent.contextCompactionPercent),
       order: authority.agent.order === null ? null : Number(authority.agent.order),
       createdAt: Number(authority.agent.createdAt),
       updatedAt: Number(authority.agent.updatedAt),

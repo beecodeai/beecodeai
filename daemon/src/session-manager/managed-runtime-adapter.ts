@@ -82,6 +82,7 @@ export interface OpenManagedRuntimeOptions {
     originalBaseUrl?: string
     reasoningEffort?: string
     toolsMode?: 'native' | 'ptc'
+    contextCompactionPercent?: number | null
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType
     initialization?: WorkerInitialization
@@ -213,6 +214,8 @@ export async function openManagedRuntime(
       originalBaseUrl: originalBaseUrl ?? undefined,
       reasoningEffort: modelConfig.reasoningEffort,
       toolsMode: modelConfig.toolsMode,
+      contextCompactionPercent:
+        options.materialization.context.agent.contextCompactionPercent ?? null,
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
       initialization: options.initialization,

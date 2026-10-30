@@ -10,7 +10,10 @@ import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
-import { resolveRecommendedModelApi } from '../runtime/deepseekharness/config'
+import {
+  resolveDshDefaultContextWindows,
+  resolveRecommendedModelApi,
+} from '../runtime/deepseekharness/config'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
 import { isNewerVersion } from '../runtime/version-utils'
@@ -124,15 +127,21 @@ const buildAgentModelOptions: RpcHandler<
 > = async (_ctx, rawParams) => {
   const params = parseInbound('daemon/agent/modelOptions', AgentModelOptionsParamsSchema, rawParams)
 
+  const supportedModelApis = MODEL_APIS[params.runtimeType]
   const base = {
-    modelApis: [...MODEL_APIS[params.runtimeType]],
-    recommendedModelApi: params.provider
-      ? resolveRecommendedModelApiForRuntime(
-          params.runtimeType,
-          MODEL_APIS[params.runtimeType],
-          params.provider,
-        )
-      : null,
+    modelApis: [...supportedModelApis],
+    providerRecommendations: (params.providers ?? []).map((provider) => ({
+      providerId: provider.id,
+      modelApi: resolveRecommendedModelApiForRuntime(
+        params.runtimeType,
+        supportedModelApis,
+        provider,
+      ),
+      defaultContextWindows:
+        params.runtimeType === 'deepseekharness'
+          ? resolveDshDefaultContextWindows(provider.anthropicUrl)
+          : null,
+    })),
     reasoningEfforts: [...REASONING_EFFORTS[params.runtimeType]],
     toolsModes: [...TOOLS_MODES[params.runtimeType]],
   }

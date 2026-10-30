@@ -26,7 +26,7 @@ export interface ProviderConfig {
   ownerUserId?: number
   ownerName?: string | null
   modelApis: ModelApi[]
-  models: Array<{ id: string }>
+  models: Array<{ id: string; contextWindow: number | null }>
   order: number | null
   createdAt: number
   updatedAt: number
@@ -72,7 +72,10 @@ function fromApi(api: ProviderResponse): ProviderConfig {
     ownerUserId: api.ownerUserId,
     ownerName: api.ownerName ?? null,
     modelApis: api.modelApis,
-    models: api.models,
+    models: api.models.map((model) => ({
+      id: model.id,
+      contextWindow: model.contextWindow ?? null,
+    })),
     order: api.order,
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,

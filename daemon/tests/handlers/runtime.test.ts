@@ -69,7 +69,7 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
 
     expect(result).toEqual({
       modelApis: ['openai.chat'],
-      recommendedModelApi: null,
+      providerRecommendations: [],
       reasoningEfforts: [null],
       toolsModes: [],
       builtinModels: {
@@ -162,7 +162,7 @@ describe('handleAgentModelOptions — default builtin model', () => {
 
     expect(result).toEqual({
       modelApis: ['anthropic.messages'],
-      recommendedModelApi: null,
+      providerRecommendations: [],
       reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
       toolsModes: [],
       builtinModels: {
@@ -198,50 +198,61 @@ describe('handleAgentModelOptions — model API order', () => {
   it('recommends Anthropic Messages only for an official DeepSeek provider on a supporting runtime', async () => {
     const official = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'deepseekharness',
-      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
+      providers: [{ id: 1, anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null }],
     })
-    expect(official.recommendedModelApi).toBe('anthropic.messages')
+    expect(official.providerRecommendations[0]?.modelApi).toBe('anthropic.messages')
+    expect(official.providerRecommendations[0]?.defaultContextWindows).toEqual({
+      'anthropic.messages': 1_000_000,
+      'openai.chat': 262_144,
+      'openai.responses': 262_144,
+    })
 
     const nonOfficial = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'deepseekharness',
-      provider: { anthropicUrl: 'https://example.example/v1', openaiUrl: null },
+      providers: [{ id: 2, anthropicUrl: 'https://example.example/v1', openaiUrl: null }],
     })
-    expect(nonOfficial.recommendedModelApi).toBeNull()
+    expect(nonOfficial.providerRecommendations[0]?.modelApi).toBeNull()
+    expect(nonOfficial.providerRecommendations[0]?.defaultContextWindows).toEqual({
+      'anthropic.messages': 262_144,
+      'openai.chat': 262_144,
+      'openai.responses': 262_144,
+    })
 
     const unsupportedRuntime = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'codex',
-      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
+      providers: [{ id: 3, anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null }],
     })
-    expect(unsupportedRuntime.recommendedModelApi).toBeNull()
+    expect(unsupportedRuntime.providerRecommendations[0]?.modelApi).toBeNull()
+    expect(unsupportedRuntime.providerRecommendations[0]?.defaultContextWindows).toBeNull()
 
     const noProvider = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
-    expect(noProvider.recommendedModelApi).toBeNull()
+    expect(noProvider.providerRecommendations).toEqual([])
   })
 
   it('recommends OpenAI compatible for an official MiMo provider and keeps DeepSeek recommendations', async () => {
     const mimoOfficial = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'mimocode',
-      provider: { anthropicUrl: null, openaiUrl: 'https://api.xiaomimimo.com/v1' },
+      providers: [{ id: 1, anthropicUrl: null, openaiUrl: 'https://api.xiaomimimo.com/v1' }],
     })
-    expect(mimoOfficial.recommendedModelApi).toBe('openai.chat')
+    expect(mimoOfficial.providerRecommendations[0]?.modelApi).toBe('openai.chat')
 
     const mimoNonOfficial = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'mimocode',
-      provider: { anthropicUrl: null, openaiUrl: 'https://proxy.example/v1' },
+      providers: [{ id: 2, anthropicUrl: null, openaiUrl: 'https://proxy.example/v1' }],
     })
-    expect(mimoNonOfficial.recommendedModelApi).toBeNull()
+    expect(mimoNonOfficial.providerRecommendations[0]?.modelApi).toBeNull()
 
     const mimoDeepSeek = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'mimocode',
-      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
+      providers: [{ id: 3, anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null }],
     })
-    expect(mimoDeepSeek.recommendedModelApi).toBe('anthropic.messages')
+    expect(mimoDeepSeek.providerRecommendations[0]?.modelApi).toBe('anthropic.messages')
 
     const otherRuntimeDeepSeek = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'opencode',
-      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
+      providers: [{ id: 4, anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null }],
     })
-    expect(otherRuntimeDeepSeek.recommendedModelApi).toBe('anthropic.messages')
+    expect(otherRuntimeDeepSeek.providerRecommendations[0]?.modelApi).toBe('anthropic.messages')
   })
 
   it.each(['opencode', 'goose', 'mimocode', 'qwencode', 'kimicode', 'pi'])(
