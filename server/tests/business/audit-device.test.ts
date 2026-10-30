@@ -401,6 +401,7 @@ describe.sequential('audit device & agent end-to-end', () => {
       providerId: null,
       modelId: null,
       toolsMode: null,
+      contextCompactionPercent: null,
     })
   })
 
