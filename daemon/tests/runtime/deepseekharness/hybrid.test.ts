@@ -12,7 +12,9 @@ import { resolveDeepSeekHarnessProduct } from '../../../src/runtime/deepseekharn
 
 function macFixture(version = '0.2.1-rc.3'): string {
   const appDir = mkdtempSync(join(tmpdir(), 'dsh-hybrid-'))
-  mkdirSync(join(appDir, 'Contents', 'Resources', 'runtime', 'primary-runtime'), { recursive: true })
+  mkdirSync(join(appDir, 'Contents', 'Resources', 'runtime', 'primary-runtime'), {
+    recursive: true,
+  })
   mkdirSync(join(appDir, 'Contents', 'MacOS'), { recursive: true })
   writeFileSync(join(appDir, 'Contents', 'Resources', 'app.asar'), '')
   writeFileSync(join(appDir, 'Contents', 'MacOS', 'DeepSeek Harness'), '')
@@ -33,7 +35,10 @@ describe('macOS hybrid fallback', () => {
       return undefined
     })
     try {
-      const product = await resolveDeepSeekHarnessProduct({ platform: 'darwin', applicationDirs: [appDir] })
+      const product = await resolveDeepSeekHarnessProduct({
+        platform: 'darwin',
+        applicationDirs: [appDir],
+      })
       expect(product).toMatchObject({ kind: 'desktop', version: '0.2.1-rc.3' })
     } finally {
       rmSync(appDir, { recursive: true, force: true })
@@ -47,7 +52,10 @@ describe('macOS hybrid fallback', () => {
       return { executable: '/usr/local/bin/node', version: 'v24.21.0' }
     })
     try {
-      const product = await resolveDeepSeekHarnessProduct({ platform: 'darwin', applicationDirs: [appDir] })
+      const product = await resolveDeepSeekHarnessProduct({
+        platform: 'darwin',
+        applicationDirs: [appDir],
+      })
       expect(product).toMatchObject({ kind: 'desktop', version: '0.2.1-rc.3' })
     } finally {
       rmSync(appDir, { recursive: true, force: true })

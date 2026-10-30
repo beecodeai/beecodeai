@@ -13,7 +13,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  canonicalTeaPlatform,
   clampStepTimeoutMs,
   type GiteaServiceOptions,
   giteaClear,
@@ -24,13 +23,33 @@ import {
   removeTeaLogins,
   resetGiteaServiceState,
   resolveHomeDir,
-  resolveTeaDownloadUrl,
-  selectTeaTool,
   startGiteaConfigure,
   upsertNetrc,
-  validateTeaToolFile,
 } from '../../src/services/gitea-configure'
 import { teaConfigPathForEnvironment, teaLoginName } from '../../src/services/tea-config-path'
+
+// 单测用假二进制替换清单里的期望 sha256/URL；官方清单本身另有用例逐项锁住。
+const teaArtifactOverride = vi.hoisted(() => ({
+  current: null as { file: string; sha256: string } | null,
+}))
+
+vi.mock('../../src/services/tea-artifact', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/tea-artifact')>()
+  return {
+    ...actual,
+    teaArtifactFor: (platform: NodeJS.Platform, arch: string) => {
+      const artifact = actual.teaArtifactFor(platform, arch)
+      const override = teaArtifactOverride.current
+      if (!artifact || !override) return artifact
+      return {
+        ...artifact,
+        file: override.file,
+        sha256: override.sha256,
+        url: 'http://official.test/' + override.file,
+      }
+    },
+  }
+})
 
 // 模拟 HOME 缺失（resolveHomeDir 的 os.homedir 兜底），用于 giteaClear 的 no-HOME 用例。
 vi.mock('node:os', async (importOriginal) => {
@@ -140,44 +159,53 @@ describe('tea config helpers', () => {
   })
 })
 
-describe('tea artifact selection', () => {
-  it('picks the matching platform/arch tool only', () => {
-    const tools = [
-      { tool: 'tea', version: '0.16.0', platform: 'linux', arch: 'x64', file: 'a', sha256: 's' },
-      { tool: 'tea', version: '0.16.0', platform: 'macos', arch: 'arm64', file: 'b', sha256: 't' },
-    ]
-    expect(selectTeaTool(tools, 'macos', 'arm64')?.file).toBe('b')
-    expect(selectTeaTool(tools, 'windows', 'x64')).toBeNull()
-    expect(
-      selectTeaTool(
-        [
-          {
-            tool: 'tea',
-            version: '0.15.0',
-            platform: 'linux',
-            arch: 'x64',
-            file: 'a',
-            sha256: 's',
-          },
-        ],
-        'linux',
-        'x64',
-      ),
-    ).toBeNull()
-    expect(canonicalTeaPlatform('darwin')).toBe('macos')
-    expect(canonicalTeaPlatform('win32')).toBe('windows')
-  })
-})
-
-describe('tea download URL guard', () => {
-  it('accepts plain file names and rejects traversal / absolute paths', () => {
-    expect(validateTeaToolFile('tea-0.16.0-linux-amd64')).toBeNull()
-    expect(validateTeaToolFile('../evil')).not.toBeNull()
-    expect(validateTeaToolFile('a/b')).not.toBeNull()
-    expect(validateTeaToolFile('C:evil')).not.toBeNull()
-    expect(resolveTeaDownloadUrl('http://s.test', 'b1', 'tea-x')).toBe('http://s.test/dl/b1/tea-x')
-    expect(() => resolveTeaDownloadUrl('http://s.test', 'b1', '../x')).toThrow()
-    expect(() => resolveTeaDownloadUrl('http://s.test', 'b1/../..', 'x')).toThrow()
+describe('tea artifact manifest', () => {
+  // 官方文件名必须带版本前缀：少前缀会让 dl.gitea.com 返回 404（44355 回归）。
+  it('pins the official file name, sha256 and url for every supported target', async () => {
+    const actual = await vi.importActual<typeof import('../../src/services/tea-artifact')>(
+      '../../src/services/tea-artifact',
+    )
+    const targets = [
+      {
+        platform: 'linux',
+        arch: 'x64',
+        file: 'tea-0.16.0-linux-amd64',
+        sha256: '9c142c8a0b31485eea2387031c1c404f12b7141075eb4ffbd7ced49441590636',
+      },
+      {
+        platform: 'linux',
+        arch: 'arm64',
+        file: 'tea-0.16.0-linux-arm64',
+        sha256: '0e14a036322eeb1fc55e266acafeb8490e523ed99f9232034ae74861e2339879',
+      },
+      {
+        platform: 'darwin',
+        arch: 'x64',
+        file: 'tea-0.16.0-darwin-amd64',
+        sha256: '792fd7866a79ebb74d6cdbc01af0d8263e1814a0354911cf1e210fbec16f5bfb',
+      },
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        file: 'tea-0.16.0-darwin-arm64',
+        sha256: 'f7f70f57dac1616d17edc0d010469648222642bf3462e09c05bca26b38f3dfdb',
+      },
+      {
+        platform: 'win32',
+        arch: 'x64',
+        file: 'tea-0.16.0-windows-amd64.exe',
+        sha256: '3f42442c77ed8fee218186376cb2bfdfc52a4d2d5ecbf08c5552a290d3d08fdd',
+      },
+    ] as const
+    for (const { platform, arch, file, sha256 } of targets) {
+      expect(actual.teaArtifactFor(platform, arch)).toEqual({
+        file,
+        sha256,
+        url: 'https://dl.gitea.com/tea/0.16.0/' + file,
+      })
+    }
+    expect(actual.teaArtifactFor('linux', 'ia32')).toBeNull()
+    expect(actual.teaArtifactFor('freebsd', 'x64')).toBeNull()
   })
 })
 
@@ -190,6 +218,7 @@ describe('resolveHomeDir', () => {
 })
 
 afterEach(() => {
+  teaArtifactOverride.current = null
   vi.restoreAllMocks()
   resetGiteaServiceState()
 })
@@ -225,11 +254,22 @@ function configureInput() {
   }
 }
 
+/** 默认让 tea 下载立即失败：不联网，install 用例需要成功路径时再显式注入 fetchImpl。 */
+const offlineFetch = (async () => new Response('', { status: 503 })) as unknown as typeof fetch
+
 function offlineOptions(
   home: string,
   extra: Partial<GiteaServiceOptions> = {},
 ): GiteaServiceOptions {
-  return { environment: baseEnv(home), platform: 'linux', buildId: null, serverUrl: null, ...extra }
+  return { environment: baseEnv(home), platform: 'linux', fetchImpl: offlineFetch, ...extra }
+}
+
+/** 让 ensureTea 用假二进制走完下载/校验；sha256 默认取假二进制本身。 */
+function useFakeTeaArtifact(bin: Buffer, sha256?: string): void {
+  teaArtifactOverride.current = {
+    file: 'tea-0.16.0-linux-x64',
+    sha256: sha256 ?? createHash('sha256').update(bin).digest('hex'),
+  }
 }
 
 describe('clampStepTimeoutMs', () => {
@@ -416,12 +456,16 @@ describe('configure task lifecycle', () => {
   it('reports one tea warning carrying the failure reason', async () => {
     const home = tempHome()
     try {
-      const options = offlineOptions(home)
+      useFakeTeaArtifact(Buffer.from('#!/bin/sh\necho tea\n'))
+      const options = offlineOptions(home, {
+        fetchImpl: (async () => new Response('', { status: 503 })) as unknown as typeof fetch,
+      })
       await startGiteaConfigure(configureInput(), options)
       const status = await settle(options)
       const teaWarnings = status.messages.filter((m) => m.code === 'gitea_tea_missing')
       expect(teaWarnings).toHaveLength(1)
-      expect(teaWarnings[0]?.message).toContain('当前电脑端构建未包含 tea 程序')
+      expect(teaWarnings[0]?.message).toContain('tea 安装失败')
+      expect(status.tea).toBe('missing')
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
@@ -697,35 +741,13 @@ describe('generation: a newer task invalidates the old one', () => {
         releaseDownload = resolve
       })
       const bin = Buffer.from('#!/bin/sh\necho tea\n')
-      const sha = createHash('sha256').update(bin).digest('hex')
-      const fetchImpl = (async (input: RequestInfo | URL) => {
-        const url = String(input)
-        if (url.endsWith('/metadata.json'))
-          return new Response(
-            JSON.stringify({
-              buildId: 'acc-1',
-              tools: [
-                {
-                  tool: 'tea',
-                  version: '0.16.0',
-                  platform: 'linux',
-                  arch: process.arch,
-                  file: 'tea-0.16.0-linux-x64',
-                  sha256: sha,
-                },
-              ],
-            }),
-            { status: 200 },
-          )
+      useFakeTeaArtifact(bin)
+      const fetchImpl = (async () => {
         downloadStarted = true
         await downloadGate
         return new Response(bin, { status: 200 })
       }) as unknown as typeof fetch
-      const options = offlineOptions(home, {
-        serverUrl: 'http://server.test',
-        buildId: 'acc-1',
-        fetchImpl,
-      })
+      const options = offlineOptions(home, { fetchImpl })
       await startGiteaConfigure(configureInput(), options)
       await waitFor(() => downloadStarted, 'tea download started')
 
@@ -798,37 +820,16 @@ describe('giteaClear without HOME', () => {
 })
 
 describe('tea install', () => {
-  it('downloads the tea binary from build metadata, verifies sha256 and writes 0755', async () => {
+  it('downloads the tea binary from the official url, verifies sha256 and writes 0755', async () => {
     const home = tempHome()
     try {
       const bin = Buffer.from('#!/bin/sh\necho tea\n')
-      const sha = createHash('sha256').update(bin).digest('hex')
+      useFakeTeaArtifact(bin)
       const fetchImpl = (async (input: RequestInfo | URL) => {
-        const url = String(input)
-        if (url.endsWith('/metadata.json'))
-          return new Response(
-            JSON.stringify({
-              buildId: 'acc-1',
-              tools: [
-                {
-                  tool: 'tea',
-                  version: '0.16.0',
-                  platform: 'linux',
-                  arch: process.arch,
-                  file: 'tea-0.16.0-linux-x64',
-                  sha256: sha,
-                },
-              ],
-            }),
-            { status: 200 },
-          )
+        expect(String(input)).toBe('http://official.test/tea-0.16.0-linux-x64')
         return new Response(bin, { status: 200 })
       }) as unknown as typeof fetch
-      const options = offlineOptions(home, {
-        serverUrl: 'http://server.test',
-        buildId: 'acc-1',
-        fetchImpl,
-      })
+      const options = offlineOptions(home, { fetchImpl })
       await startGiteaConfigure(configureInput(), options)
       const status = await settle(options)
       expect(status.tea).toBe('installed')
@@ -836,6 +837,24 @@ describe('tea install', () => {
       expect(existsSync(installed)).toBe(true)
       expect(readFileSync(installed).toString()).toBe(bin.toString())
       expect(statSync(installed).mode & 0o777).toBe(0o755)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a payload whose sha256 does not match and does not write', async () => {
+    const home = tempHome()
+    try {
+      const bin = Buffer.from('#!/bin/sh\necho tea\n')
+      useFakeTeaArtifact(bin, '0'.repeat(64))
+      const fetchImpl = (async () => new Response(bin, { status: 200 })) as unknown as typeof fetch
+      const options = offlineOptions(home, { fetchImpl })
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      expect(status.tea).toBe('missing')
+      expect(existsSync(join(home, '.local', 'bin', 'tea'))).toBe(false)
+      const warning = status.messages.find((m) => m.code === 'gitea_tea_missing')
+      expect(warning?.message).toContain('tea 下载校验失败')
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
@@ -891,34 +910,10 @@ describe('用户可见 message 收敛：命令与绝对路径只进日志', () =
       mkdirSync(join(home, '.local'), { recursive: true })
       writeFileSync(join(home, '.local', 'bin'), 'placeholder')
       const bin = Buffer.from('#!/bin/sh\necho tea\n')
-      const sha = createHash('sha256').update(bin).digest('hex')
-      const fetchImpl = (async (input: RequestInfo | URL) => {
-        const url = String(input)
-        if (url.endsWith('/metadata.json'))
-          return new Response(
-            JSON.stringify({
-              buildId: 'acc-1',
-              tools: [
-                {
-                  tool: 'tea',
-                  version: '0.16.0',
-                  platform: 'linux',
-                  arch: process.arch,
-                  file: 'tea-0.16.0-linux-x64',
-                  sha256: sha,
-                },
-              ],
-            }),
-            { status: 200 },
-          )
-        return new Response(bin, { status: 200 })
-      }) as unknown as typeof fetch
+      useFakeTeaArtifact(bin)
+      const fetchImpl = (async () => new Response(bin, { status: 200 })) as unknown as typeof fetch
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const options = offlineOptions(home, {
-        serverUrl: 'http://server.test',
-        buildId: 'acc-1',
-        fetchImpl,
-      })
+      const options = offlineOptions(home, { fetchImpl })
       await startGiteaConfigure(configureInput(), options)
       const status = await settle(options)
       const warning = status.messages.find((m) => m.code === 'gitea_tea_missing')

@@ -4,7 +4,6 @@ import {
   CONTENT_FILTER_CONTINUATION_PROMPT,
   isContentFilterInfo,
   isOpenCodeContentFilterError,
-  readEventError,
   readMessageId,
 } from '../shared/content-filter'
 import { convertPart } from '../shared/opencode-v1-converter'

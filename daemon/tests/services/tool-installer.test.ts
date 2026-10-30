@@ -29,7 +29,9 @@ function makeDesktopFixture(version = '0.2.1-rc.3'): string {
 
 function makeMacDesktopFixture(version = '0.2.1-rc.3'): string {
   const appDir = mkdtempSync(join(tmpdir(), 'dsh-mac-desktop-'))
-  mkdirSync(join(appDir, 'Contents', 'Resources', 'runtime', 'primary-runtime'), { recursive: true })
+  mkdirSync(join(appDir, 'Contents', 'Resources', 'runtime', 'primary-runtime'), {
+    recursive: true,
+  })
   mkdirSync(join(appDir, 'Contents', 'MacOS'), { recursive: true })
   writeFileSync(join(appDir, 'Contents', 'Resources', 'app.asar'), '')
   writeFileSync(join(appDir, 'Contents', 'MacOS', 'DeepSeek Harness'), '')
@@ -740,9 +742,10 @@ describe('macOS desktop/npm hybrid', () => {
       const installer = new ToolInstaller(dependencies)
 
       await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.5')
-      expect(
-        installer.runtimeTarget('deepseekharness', '0.2.1-rc.3', '0.2.1-rc.5'),
-      ).toEqual({ latestVersion: '0.2.1-rc.5', installable: true })
+      expect(installer.runtimeTarget('deepseekharness', '0.2.1-rc.3', '0.2.1-rc.5')).toEqual({
+        latestVersion: '0.2.1-rc.5',
+        installable: true,
+      })
     } finally {
       rmSync(appDir, { recursive: true, force: true })
     }
@@ -760,9 +763,10 @@ describe('macOS desktop/npm hybrid', () => {
       const installer = new ToolInstaller(dependencies)
 
       await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.5')
-      expect(
-        installer.runtimeTarget('deepseekharness', '0.2.1-rc.5', '0.2.1-rc.5'),
-      ).toEqual({ latestVersion: '0.2.1-rc.5', installable: false })
+      expect(installer.runtimeTarget('deepseekharness', '0.2.1-rc.5', '0.2.1-rc.5')).toEqual({
+        latestVersion: '0.2.1-rc.5',
+        installable: false,
+      })
     } finally {
       rmSync(appDir, { recursive: true, force: true })
     }
@@ -780,9 +784,10 @@ describe('macOS desktop/npm hybrid', () => {
       const installer = new ToolInstaller(dependencies)
 
       await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.6')
-      expect(
-        installer.runtimeTarget('deepseekharness', '0.2.1-rc.6', '0.2.1-rc.6'),
-      ).toEqual({ latestVersion: '0.2.1-rc.6', installable: false })
+      expect(installer.runtimeTarget('deepseekharness', '0.2.1-rc.6', '0.2.1-rc.6')).toEqual({
+        latestVersion: '0.2.1-rc.6',
+        installable: false,
+      })
     } finally {
       rmSync(appDir, { recursive: true, force: true })
     }
@@ -800,9 +805,10 @@ describe('macOS hybrid target scope', () => {
       })
       const installer = new ToolInstaller(dependencies)
 
-      expect(
-        installer.runtimeTarget('deepseekharness', '0.2.1-rc.3', '0.2.1-rc.5'),
-      ).toEqual({ latestVersion: '0.2.1-rc.3', installable: false })
+      expect(installer.runtimeTarget('deepseekharness', '0.2.1-rc.3', '0.2.1-rc.5')).toEqual({
+        latestVersion: '0.2.1-rc.3',
+        installable: false,
+      })
     } finally {
       rmSync(appDir, { recursive: true, force: true })
     }

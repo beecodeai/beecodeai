@@ -2,11 +2,11 @@ import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharness/compatibility'
 import {
+  type DesktopDeepSeekHarnessProduct,
+  type DesktopRuntimeOptions,
   isWindowsArm64,
   resolveDeepSeekHarnessProduct,
   resolveDesktopDeepSeekHarness,
-  type DesktopDeepSeekHarnessProduct,
-  type DesktopRuntimeOptions,
 } from '../runtime/deepseekharness/version'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
