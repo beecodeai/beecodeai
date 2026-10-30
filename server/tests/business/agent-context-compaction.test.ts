@@ -70,6 +70,15 @@ it('stores explicit 0–100 values, leaves omitted as null, and rejects out-of-r
   expect(omitted.response.status).toBe(200)
   expect(omitted.body.contextCompactionPercent).toBeNull()
 
+  // 0 是下界；45 不是 5 的倍数，证明后端只有 0–100，没有 5% 步进校验。
+  const zero = await createAgent('deepseekharness', 0)
+  expect(zero.response.status).toBe(200)
+  expect(zero.body.contextCompactionPercent).toBe(0)
+
+  const fortyFive = await createAgent('deepseekharness', 45)
+  expect(fortyFive.response.status).toBe(200)
+  expect(fortyFive.body.contextCompactionPercent).toBe(45)
+
   const forty = await createAgent('deepseekharness', 40)
   expect(forty.response.status).toBe(200)
   expect(forty.body.contextCompactionPercent).toBe(40)
