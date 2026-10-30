@@ -244,6 +244,17 @@ rm -rf "$ACC"
 - 只把工作目录设为临时 HOME 不够：`getLoginEnvironment` 读的是 **daemon 进程 env**，脚本必须显式设置 `process.env.HOME` 或给服务传 `environment`。
 - 若误写宿主：恢复 `git config --global user.name/user.email`，删除误加的 `~/.netrc` machine 块与 `beecodeai-*` tea login；全局 git 身份原值可能不可还原，需从别处确认。
 
+## 代码同步（Gitea push mirror）
+
+- 一个内置 Git 代码库可添加多个同步目标；配置以 Gitea 为唯一真源，BeeCodeAI 不落库。
+- 添加时手填目标 URL、用户名、访问令牌；令牌只写入 Gitea 的 remote URL，BeeCodeAI 不保存、不回显、不回填；列表/接口/审计都拿不到 token。
+- 固定 `interval="2h"` + `sync_on_commit=true`（Gitea 默认 8h，必须显式传）；提交时同步，2 小时兜底。
+- REST 只有整仓 `push_mirrors-sync`，没有单条同步；后台执行，超时按 `mirror 数 × 300s + 60s`，不主动短超时（客户端断开会让 Gitea 提前结束且状态不落库）。
+- 200/422 都重新拉列表，按每条 `last_error/last_update` 展示；422 不当整体失败。同步中添加目标会排队，当前结束后补跑一次。
+- 删除代码库/团队前停全部 mirror；Gitea 不可达、服务令牌失效、镜像功能关闭时 fail-closed，删除被阻塞，文案按原因区分。
+- `repoMissing` 只让「代码同步」页签报错，代码库其它页签照常可用；空源仓不特殊处理。
+- 审计 action 为 `repo/pushMirrorAdd` / `repo/pushMirrorDelete`，含完整目标 URL（不含凭据，URL 本身禁止带 user:pass）、remoteName、username；不记 token。
+- 不做 pull mirror / bridge / SSH / LFS / Wiki；团队与成员访问以艺爪为真源，由 `gitea-team-sync` 同步到 Gitea。
 ## 已知缺口
 
 - 配置不可取消（HTTP 取消停不了 daemon，会留半成品）；不提供真实进度百分比，只有 `step`。
