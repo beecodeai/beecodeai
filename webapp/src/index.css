@@ -138,6 +138,12 @@
 .text-scroll {
   min-width: 0;
   overflow-x: auto;
+  /*
+   * 只横向滚动，必须显式锁死纵向：只写 overflow-x 时 overflow-y 会计算成 auto，
+   * 单行文字的行高舍入会留下 1px 的纵向可滚动区；触摸从这一行开始纵向滑动时
+   * 会被这 1px 吃掉，外层列表不动（任务 #44449）。
+   */
+  overflow-y: hidden;
   white-space: nowrap;
 }
 
