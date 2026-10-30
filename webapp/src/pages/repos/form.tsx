@@ -1517,6 +1517,14 @@ export function RepoForm() {
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
             </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => setDeleteSheetOpen(false)}
+              disabled={deleting}
+            >
+              取消
+            </Button>
           </DrawerFooter>
         </DrawerContent>
       </Drawer>

@@ -496,10 +496,10 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
             </pre>
           </div>
           <DrawerFooter>
-            <Button variant="outline" size="lg" onClick={() => void copy(detail)}>
+            <Button variant="primary" size="lg" onClick={() => void copy(detail)}>
               {copied ? '已复制' : '复制'}
             </Button>
-            <Button variant="primary" size="lg" onClick={() => setDetailTarget(null)}>
+            <Button variant="outline" size="lg" onClick={() => setDetailTarget(null)}>
               关闭
             </Button>
           </DrawerFooter>
