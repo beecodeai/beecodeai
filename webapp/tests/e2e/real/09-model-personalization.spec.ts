@@ -2,7 +2,15 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { APIRequestContext, APIResponse, BrowserContext } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
-import { anchorComputer, currentHumanToken, expect, runPrefix, serverUrl, test } from './fixtures'
+import {
+  anchorComputer,
+  currentHumanToken,
+  currentHumanUserId,
+  expect,
+  runPrefix,
+  serverUrl,
+  test,
+} from './fixtures'
 
 type SessionResult = { token: string; user: { id: number; displayName: string } }
 
@@ -245,9 +253,15 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
 
   // #5 ② 超管在成员的 Computer 上：只出现该 owner 的模型，不出现超管自己的
   await setComputerOwner(computer.id, member.user.id)
-  await openSelector(page, 'agent-selector-admin-on-member-computer', memberName)
-  await expect(page.getByRole('button', { name: new RegExp(memberName) })).toBeVisible()
-  await expect(page.getByRole('button', { name: new RegExp(adminName) })).toHaveCount(0)
+  try {
+    await openSelector(page, 'agent-selector-admin-on-member-computer', memberName)
+    await expect(page.getByRole('button', { name: new RegExp(memberName) })).toBeVisible()
+    await expect(page.getByRole('button', { name: new RegExp(adminName) })).toHaveCount(0)
+  } finally {
+    // 锚点 Computer 属于本轮人：转移只为构造场景，用完必须还回去，否则后续用例
+    // （首页创建任务入口依赖本轮人的可用智能体）会看到错误归属。
+    await setComputerOwner(computer.id, currentHumanUserId())
+  }
 
   await memberContext.close()
 })

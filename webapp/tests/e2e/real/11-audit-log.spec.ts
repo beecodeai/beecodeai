@@ -1,8 +1,10 @@
 import type { APIRequestContext, APIResponse, Browser } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
 import {
+  createTeam,
   currentHumanToken,
   expect,
+  expectMutation,
   humanEmail,
   postRpc,
   runPrefix,
@@ -58,9 +60,11 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
 }) => {
   test.setTimeout(90_000)
   // 造审计数据：一条成功的 repo/create + 一条失败的 auth/login
+  const team = await createTeam(request, 'Audit Team')
   const repoName = `${runPrefix}-audit-ui-${Date.now()}`
   await expectOk(
     await postRpc(request, 'repo/create', {
+      teamId: team.id,
       name: repoName,
       repoType: 'git',
       gitUrl: `https://example.test/${repoName}.git`,
@@ -90,14 +94,19 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
   // 2) 结果筛选：只看失败；重置回全部
   await page.getByRole('button', { name: '筛选' }).click()
   await page.getByRole('button', { name: '失败', exact: true }).click()
-  await page.getByRole('button', { name: '应用' }).click()
+  // 应用筛选会重新拉列表；等这次请求回来再断言，避免数据量大时被固定等待时间卡住
+  await expectMutation(page, 'audit/list', async () => {
+    await page.getByRole('button', { name: '应用' }).click()
+  })
   await expect(auditList.getByText('auth/login', { exact: true }).first()).toBeVisible()
   await expect(auditList.getByText('成功', { exact: true })).toHaveCount(0)
   await page.screenshot({ path: `${shots}/02-filter-failure.png` })
 
   await page.getByRole('button', { name: '筛选' }).click()
   await page.getByRole('button', { name: '重置' }).click()
-  await page.getByRole('button', { name: '应用' }).click()
+  await expectMutation(page, 'audit/list', async () => {
+    await page.getByRole('button', { name: '应用' }).click()
+  })
   await expect(auditList.getByText('repo/create', { exact: true }).first()).toBeVisible()
 
   // 3) 动作筛选（分组单选 + 可搜索）到一条没有记录的动作 → 筛选无结果
@@ -112,10 +121,14 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
   await expect(page.getByText('账号与认证', { exact: true })).toHaveCount(0)
   await page.screenshot({ path: `${shots}/03-action-search.png` })
   await page.getByText('search/rebuild', { exact: true }).click()
-  await page.getByRole('button', { name: '应用' }).click()
+  await expectMutation(page, 'audit/list', async () => {
+    await page.getByRole('button', { name: '应用' }).click()
+  })
   await expect(page.getByText('没有符合条件的记录')).toBeVisible()
   await page.screenshot({ path: `${shots}/03-no-result.png` })
-  await page.getByRole('button', { name: '清空筛选' }).click()
+  await expectMutation(page, 'audit/list', async () => {
+    await page.getByRole('button', { name: '清空筛选' }).click()
+  })
   await expect(auditList.getByText('repo/create', { exact: true }).first()).toBeVisible()
 
   // 4) 详情：成功行的变更内容

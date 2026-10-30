@@ -64,8 +64,9 @@ test('repo member access: member 200, non-member 403, no visibility UI', async (
   expect(adminToken).toBeTruthy()
   const repoName = `${runPrefix} access`
 
+  const teamName = `${runPrefix} team`
   const team = await expectOk<{ id: number }>(
-    await postRpc(request, 'team/create', { name: `${runPrefix} team` }),
+    await postRpc(request, 'team/create', { name: teamName }),
     'team/create',
   )
   const created = await expectOk<{ id: number }>(
@@ -93,9 +94,11 @@ test('repo member access: member 200, non-member 403, no visibility UI', async (
   const strangerItems = ((await strangerList.json()) as { items: Array<{ id: number }> }).items
   expect(strangerItems.some((row) => row.id === repoId)).toBe(false)
 
-  // 详情页不再有可见性 UI
+  // 详情页不再有可见性 UI：代码库归属团队，成员就是团队成员
   await page.goto(`/repos/${repoId}`)
-  await expect(page.getByText(/位用户/)).toBeVisible()
+  const teamRow = page.getByText('归属团队', { exact: true }).locator('..')
+  await expect(teamRow).toBeVisible()
+  await expect(teamRow.getByText(teamName, { exact: true })).toBeVisible()
   await expect(page.getByText('可见性', { exact: true })).toHaveCount(0)
   await expect(page.getByText('仅成员', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '更改' })).toHaveCount(0)
@@ -104,7 +107,11 @@ test('repo member access: member 200, non-member 403, no visibility UI', async (
   const memberView = await openWithSession(browser, member.token)
   try {
     await memberView.page.goto(`/repos/${repoId}`)
-    await expect(memberView.page.getByText(/位用户/)).toBeVisible()
+    await expect(
+      memberView.page.getByText('归属团队', { exact: true }).locator('..').getByText(teamName, {
+        exact: true,
+      }),
+    ).toBeVisible()
     await expect(memberView.page.getByRole('button', { name: '更改' })).toHaveCount(0)
     await memberView.page.screenshot({ path: `${shots}/02-member-detail.png` })
   } finally {

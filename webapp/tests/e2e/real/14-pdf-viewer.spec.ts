@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { currentHumanToken, expect, rpc, runPrefix, serverUrl, test } from './fixtures'
+import { createTeam, currentHumanToken, expect, rpc, runPrefix, serverUrl, test } from './fixtures'
 
 /**
  * 构造最小可渲染的多页 PDF（避免向仓库提交二进制 fixture）。
@@ -117,7 +117,9 @@ test('PDF 内嵌预览走官方 viewer：跨域取数、不回退 demo、无 doc
   expect(upload.status(), await upload.text()).toBe(200)
   const { attachmentRef } = (await upload.json()) as { attachmentRef: string }
 
+  const team = await createTeam(request, 'PDF Team')
   const repo = await rpc<{ id: number }>(request, 'repo/create', {
+    teamId: team.id,
     name: `${runPrefix}-pdf-viewer`,
     repoType: 'git',
     gitUrl: `https://example.test/${runPrefix}-pdf-viewer.git`,

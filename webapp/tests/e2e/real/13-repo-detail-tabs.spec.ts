@@ -1,12 +1,21 @@
-import { anchorComputer, expect, expectMutation, postRpc, runPrefix, test } from './fixtures'
+import {
+  anchorComputer,
+  createTeam,
+  expect,
+  expectMutation,
+  postRpc,
+  runPrefix,
+  test,
+} from './fixtures'
 
 const gitUrl = 'https://github.com/example/repo.git'
 
 async function createRepo(
   request: Parameters<typeof postRpc>[0],
+  teamId: number,
   data: Record<string, unknown>,
 ): Promise<number> {
-  const response = await postRpc(request, 'repo/create', data)
+  const response = await postRpc(request, 'repo/create', { teamId, ...data })
   expect(response.status(), `repo/create failed: ${await response.text()}`).toBe(200)
   const repoId = ((await response.json()) as { id: number }).id
   expect(Number.isSafeInteger(repoId) && repoId > 0).toBe(true)
@@ -14,9 +23,10 @@ async function createRepo(
 }
 
 test('Git repo detail saves basic and workspace tabs independently', async ({ page, request }) => {
+  const team = await createTeam(request, 'Repo Tabs Team')
   const repoName = `${runPrefix} git tabs`
   const initialDescription = `${runPrefix} git description`
-  const repoId = await createRepo(request, {
+  const repoId = await createRepo(request, team.id, {
     name: repoName,
     repoType: 'git',
     gitUrl,
@@ -95,14 +105,15 @@ test('Git repo detail saves basic and workspace tabs independently', async ({ pa
 
 test('Non-git repo detail hides the tab bar', async ({ page, request }) => {
   const computer = await anchorComputer(request)
-  const localPathId = await createRepo(request, {
+  const team = await createTeam(request, 'Local Tabs Team')
+  const localPathId = await createRepo(request, team.id, {
     name: `${runPrefix} local tabs`,
     repoType: 'local_path',
     computerId: computer.id,
     localPath: `/tmp/${runPrefix}-local-tabs`,
     description: `${runPrefix} local description`,
   })
-  const secondLocalId = await createRepo(request, {
+  const secondLocalId = await createRepo(request, team.id, {
     name: `${runPrefix} local tabs 2`,
     repoType: 'local_path',
     computerId: computer.id,

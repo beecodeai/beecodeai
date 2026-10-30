@@ -79,7 +79,7 @@ async function waitForClose(socket: WebSocket): Promise<void> {
   await new Promise<void>((resolve) => socket.once('close', () => resolve()))
 }
 
-async function uploadPng(request: APIRequestContext, token: string) {
+async function uploadPng(request: APIRequestContext, token: string, taskId?: number) {
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
     'base64',
@@ -88,6 +88,8 @@ async function uploadPng(request: APIRequestContext, token: string) {
     await request.post(`${serverUrl}/api/attachment/upload`, {
       headers: { Authorization: `Bearer ${token}` },
       multipart: {
+        // 评论里的附件必须随任务上传：孤儿附件只有上传者能读，其他成员会 403
+        ...(taskId === undefined ? {} : { taskId: String(taskId) }),
         file: { name: 'shared.png', mimeType: 'image/png', buffer: png },
       },
     }),
@@ -98,6 +100,7 @@ async function uploadPng(request: APIRequestContext, token: string) {
 async function createTask(
   request: APIRequestContext,
   token: string,
+  teamId: number,
   suffix: string,
   memberUserId?: number,
 ) {
@@ -106,7 +109,7 @@ async function createTask(
       request,
       'repo/create',
       {
-        teamId: teamId,
+        teamId,
         name: `${runPrefix}-${suffix}`,
         repoType: 'git',
         gitUrl: `https://example.test/${runPrefix}-${suffix}.git`,
@@ -247,7 +250,12 @@ test('two Humans see canonical display names and per-Session file URLs in the re
   )
   expect(admin.token).not.toBe(member.token)
 
-  const task = await createTask(request, admin.token, 'human-comments', member.user.id)
+  // 代码库与任务都归团队：本轮自建团队，成员入团队后才能评论该任务
+  const team = await ok<{ id: number }>(
+    await post(request, 'team/create', { name: `${runPrefix} Human Comments Team` }, admin.token),
+    'team/create',
+  )
+  const task = await createTask(request, admin.token, team.id, 'human-comments', member.user.id)
   const wsAdmin = await connect(admin.token)
   const wsMember = await connect(member.token)
   const adminFrames = frames(wsAdmin)
@@ -271,7 +279,7 @@ test('two Humans see canonical display names and per-Session file URLs in the re
       memberFrames.some((frame) => frame.type === 'subscribe-task-response'),
   )
 
-  const attachment = await uploadPng(request, admin.token)
+  const attachment = await uploadPng(request, admin.token, task.id)
   const adminContent = `Admin shared ![shared](${attachment.attachmentRef})`
   const memberContent = 'Member replied'
   const adminComment = await ok<{

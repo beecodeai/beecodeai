@@ -86,8 +86,13 @@ test('Credential personal/team scope management reads back from the real Server'
   await expect(page.getByText(updatedName, { exact: true })).toBeVisible()
 
   // 团队凭证：必须选团队，创建默认 autoMaterialize=false
+  // 大屏左侧导航里也有一个「团队」入口，按归属按钮的兄弟节点定位到表单里的归属选择
   await page.goto('/credentials/create')
-  await page.getByRole('button', { name: '团队', exact: true }).click()
+  await page
+    .getByRole('button', { name: '仅自己', exact: true })
+    .locator('..')
+    .getByRole('button', { name: '团队', exact: true })
+    .click()
   await page.getByPlaceholder('例如 阿里云 OSS').fill(teamCredentialName)
   await expect(page.getByRole('button', { name: '创建', exact: true })).toBeDisabled()
   await page.getByText('请选择团队').click()
@@ -115,15 +120,16 @@ test('Credential personal/team scope management reads back from the real Server'
     id: teamCredentialId,
     autoMaterialize: true,
   })
+  // 开关是即时生效的独立卡片：列表不再有「自动」标签，状态回到详情页看
+  await expect(page.getByRole('switch', { name: '自动授权' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  )
 
-  // 团队 tab：团队名 + N 个任务在用 + 自动标签
+  // 列表按团队分组：没有独立的「团队」tab，团队凭证出现在团队名下
   await page.goto('/credentials')
-  await page.getByRole('button', { name: '团队', exact: true }).click()
+  await expect(page.getByText(teamName, { exact: true })).toBeVisible()
   await expect(page.getByText(teamCredentialName, { exact: true })).toBeVisible()
-  await expect(
-    page.getByText(new RegExp(teamName + ' · \\d+ 个任务在用 · 建任务时自动带上')),
-  ).toBeVisible()
-  await expect(page.getByText('自动', { exact: true })).toBeVisible()
 
   // 删除团队凭证：回到列表，行消失
   await page.getByText(teamCredentialName, { exact: true }).click()
@@ -138,11 +144,9 @@ test('Credential personal/team scope management reads back from the real Server'
   })
   expect(teamDeleteResponse.request().postDataJSON()).toEqual({ id: teamCredentialId })
   await expect(page).toHaveURL(/\/credentials$/)
-  await page.getByRole('button', { name: '团队', exact: true }).click()
   await expect(page.getByText(teamCredentialName, { exact: true })).toHaveCount(0)
 
   // 删除个人凭证
-  await page.getByRole('button', { name: '个人', exact: true }).click()
   await page.getByText(updatedName, { exact: true }).click()
   await page.getByRole('button', { name: '删除凭证', exact: true }).click()
   const personalDeleteDialog = page

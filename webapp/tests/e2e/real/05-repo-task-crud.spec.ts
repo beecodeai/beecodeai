@@ -1,15 +1,18 @@
 import {
   anchorComputer,
+  createTeam,
   expect,
   expectMutation,
   postRpc,
   runPrefix,
+  selectTaskTeam,
   serverUrl,
   test,
 } from './fixtures'
 
 test('Repo and Task UI mutations read back from the real Server', async ({ page, request }) => {
   const computer = await anchorComputer(request)
+  const team = await createTeam(request, 'CRUD Team')
   const repoName = `${runPrefix} Repo`
   const repoPath = `/tmp/${runPrefix}-repo`
   const taskTitle = `${runPrefix} task`
@@ -46,8 +49,8 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
       pageRpcWaiters.set(method, waiters)
     })
 
-  await page.goto('/repos')
-  await page.getByRole('button', { name: '创建代码库' }).click()
+  // 与团队详情页「创建代码库」同一个入口，直接带上归属团队
+  await page.goto(`/repos/create?team=${team.id}`)
   await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository`)
@@ -59,6 +62,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(repoCreateResponse.request().postDataJSON()).toEqual({
+    teamId: team.id,
     name: repoName,
     repoType: 'local_path',
     computerId: computer.id,
@@ -122,7 +126,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
 
   const taskRepoName = `${runPrefix} Task Repo`
   const taskRepoPath = `/tmp/${runPrefix}-task-repo`
-  await page.getByRole('button', { name: '创建代码库' }).click()
+  await page.goto(`/repos/create?team=${team.id}`)
   await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(taskRepoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} task repository`)
@@ -133,6 +137,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(taskRepoCreateResponse.request().postDataJSON()).toEqual({
+    teamId: team.id,
     name: taskRepoName,
     repoType: 'local_path',
     computerId: computer.id,
@@ -145,6 +150,8 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   await expect(page).toHaveURL(new RegExp('/repos/' + taskRepoId + '$'))
 
   await page.goto('/home/tasks/create')
+  // 建任务页只平铺当前团队的库：先切到目标团队，库才可选
+  await selectTaskTeam(page, team.name)
   const taskRepoPill = page.getByRole('button', { name: taskRepoName, exact: true })
   const repoPickerEntry = page.getByRole('button', { name: /^(选择代码库|更多…)$/ })
   // 仓库区数据加载完成前胶囊和入口都可能还没出现；先等其中一个可见再决定走哪条路，
@@ -165,6 +172,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
   })
   expect(taskCreateResponse.request().postDataJSON()).toEqual({
+    teamId: team.id,
     repoId: taskRepoId,
     title: taskTitle,
     description: `${runPrefix} initial`,
@@ -232,9 +240,11 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
 })
 
 test('Repo edit clears description and resets branch to main', async ({ page, request }) => {
+  const team = await createTeam(request, 'Repo Edit Team')
   const repoName = runPrefix + ' git repo'
   const gitDescription = runPrefix + ' git description'
   const createResponse = await postRpc(request, 'repo/create', {
+    teamId: team.id,
     name: repoName,
     repoType: 'git',
     gitUrl: 'https://github.com/example/repo.git',

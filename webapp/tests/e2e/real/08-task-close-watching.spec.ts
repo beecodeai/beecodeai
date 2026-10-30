@@ -1,14 +1,26 @@
-import { anchorComputer, expect, expectMutation, postRpc, rpc, runPrefix, test } from './fixtures'
+import {
+  anchorComputer,
+  createTeam,
+  expect,
+  expectMutation,
+  postRpc,
+  rpc,
+  runPrefix,
+  selectTaskTeam,
+  test,
+} from './fixtures'
 
 test('closing a watched Task keeps the watch toggle on without a refresh', async ({
   page,
   request,
 }) => {
   const computer = await anchorComputer(request)
+  const team = await createTeam(request, 'Watch Team')
   const repoName = `${runPrefix} Watch Repo`
   const taskTitle = `${runPrefix} watched task`
 
   const repo = await rpc<{ id: number }>(request, 'repo/create', {
+    teamId: team.id,
     name: repoName,
     repoType: 'local_path',
     computerId: computer.id,
@@ -16,6 +28,8 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
   })
 
   await page.goto('/home/tasks/create')
+  // 建任务页只平铺当前团队的库：先切到目标团队，库才可选
+  await selectTaskTeam(page, team.name)
   const repoPill = page.getByRole('button', { name: repoName, exact: true })
   const repoEntry = page.getByRole('button', { name: /^(选择代码库|更多…)$/ })
   // 代码库列表异步加载：先等目标胶囊或「更多…/选择代码库」入口出现再分支，避免抢跑。
