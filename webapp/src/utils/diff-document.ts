@@ -471,7 +471,9 @@ function buildHunkFile(
       return content.length === item.content.length
     })
 
-  const hasFileHeader = lines.some(
+  const firstHunkIndex = lines.findIndex(isHunkHeader)
+  const headerLines = firstHunkIndex >= 0 ? lines.slice(0, firstHunkIndex) : lines
+  const hasFileHeader = headerLines.some(
     (line) => line.startsWith('diff --git ') || line.startsWith('--- ') || line.startsWith('+++ '),
   )
   const manual = !canUsePatch && hunkItems.length > 0 && !hasFileHeader
