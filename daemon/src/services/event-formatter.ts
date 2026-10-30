@@ -26,6 +26,13 @@ import type { OpeningHistoryOmission } from './opening-history-selector'
 import { requiresCommentReply } from './reply-reminder'
 import type { AppliedTaskAgentChange } from './task-agent-changes'
 
+/**
+ * 记忆维护指令（`memory-maintenance.md`）。
+ *
+ * Bun 构建时以 text 导入嵌入二进制，所以改这几个 md 要重新构建发布、并在部署上装新包，
+ * 才会在 done 指令里生效；直接在源码里改完就跑任务，注入的仍是旧文本。
+ * 非 Bun 运行时（node / 测试）读的是 import.meta.url 旁边的文件。
+ */
 const memoryMaintenancePrompt =
   typeof Bun === 'undefined'
     ? readFileSync(new URL('./memory-maintenance.md', import.meta.url), 'utf8')
