@@ -7,6 +7,8 @@ import { RepoButtonGroup } from '@/components/tasks/repo-button-group'
 const repo = (id: number, name: string, overrides: Record<string, unknown> = {}) => ({
   id,
   name,
+  teamId: 1,
+  teamName: 'Alpha 团队',
   repoType: 'git' as const,
   gitUrl: `git@github.com:g/${name}.git`,
   localPath: null,
@@ -128,7 +130,7 @@ describe('RepoPicker', () => {
     expect(document.querySelectorAll('div.bg-primary')).toHaveLength(0)
   })
 
-  it('currentFirst 时当前项置顶并显示选中圆点', () => {
+  it('currentFirst 时当前项置顶，禁用圈用浅色（不是选中圆点）', () => {
     const list = [repo(1, 'alpha'), repo(2, 'beta'), repo(3, 'gamma')]
     render(
       <RepoPicker
@@ -144,7 +146,9 @@ describe('RepoPicker', () => {
     )
     const text = document.body.textContent ?? ''
     expect(text.indexOf('beta')).toBeLessThan(text.indexOf('alpha'))
-    expect(document.querySelectorAll('div.bg-primary')).toHaveLength(1)
+    expect(document.querySelectorAll('div.bg-primary')).toHaveLength(0)
+    const row = screen.getByText('beta').closest('button') as HTMLButtonElement
+    expect(row.querySelector('div.rounded-full')?.className).toContain('border-[#d1d5db]')
   })
 
   it('搜索命中 Git 地址 / 本地路径', () => {
@@ -184,6 +188,93 @@ describe('RepoPicker', () => {
     )
     expect(screen.getByText('描述 A')).toBeInTheDocument()
     expect(screen.queryByText('当前')).not.toBeInTheDocument()
+  })
+})
+
+describe('RepoPicker 按团队分组', () => {
+  const groupedRepos = [
+    repo(1, 'alpha', { teamId: 1, teamName: 'Alpha 团队' }),
+    repo(2, 'beta', { teamId: 1, teamName: 'Alpha 团队', pinnedAt: 100 }),
+    repo(3, 'gamma', { teamId: 2, teamName: 'Beta 团队' }),
+    repo(4, 'delta', { teamId: 2, teamName: 'Beta 团队' }),
+  ]
+
+  function groupedPicker(overrides: Record<string, unknown> = {}) {
+    return (
+      <RepoPicker
+        visible
+        title="引用代码库"
+        repos={groupedRepos}
+        teamId={1}
+        groupByTeam
+        currentLast
+        disabledId={1}
+        currentLabel="当前任务"
+        subtitle="description"
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        {...overrides}
+      />
+    )
+  }
+
+  it('当前团队展开、其他团队收起；当前库在当前团队组末', () => {
+    render(groupedPicker())
+    expect(screen.getByText('当前团队 · Alpha 团队')).toBeInTheDocument()
+    expect(screen.getByText('Beta 团队')).toBeInTheDocument()
+    expect(screen.getByText('beta')).toBeInTheDocument()
+    expect(screen.getByText('当前任务')).toBeInTheDocument()
+    expect(screen.queryByText('gamma')).not.toBeInTheDocument()
+
+    const text = document.body.textContent ?? ''
+    expect(text.indexOf('beta')).toBeLessThan(text.indexOf('alpha'))
+    expect(screen.getByText('alpha').closest('button')).toBeDisabled()
+  })
+
+  it('其他团队独立展开；收起当前团队后当前库一起隐藏', () => {
+    render(groupedPicker())
+    fireEvent.click(screen.getByText('Beta 团队'))
+    expect(screen.getByText('gamma')).toBeInTheDocument()
+    expect(screen.getByText('delta')).toBeInTheDocument()
+    expect(screen.getByText('Beta 团队').closest('button')).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(screen.getByText('当前团队 · Alpha 团队'))
+    expect(screen.queryByText('beta')).not.toBeInTheDocument()
+    expect(screen.queryByText('alpha')).not.toBeInTheDocument()
+    expect(screen.queryByText('当前任务')).not.toBeInTheDocument()
+    expect(screen.getByText('当前团队 · Alpha 团队').closest('button')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
+  it('readable 禁用样式：当前库不整行降透明，文案「当前任务」', () => {
+    render(groupedPicker())
+    const row = screen.getByText('alpha').closest('button') as HTMLButtonElement
+    expect(row.className).not.toContain('opacity-40')
+    expect(screen.getByText('alpha')).toHaveClass('text-[#999]')
+    expect(screen.getByText('当前任务')).toHaveClass('text-muted-foreground')
+  })
+
+  it('建任务页「更多…」的当前项同样使用 readable 禁用样式，文案「当前」', () => {
+    render(
+      <RepoPicker
+        visible
+        title="选择代码库"
+        repos={[repo(1, 'alpha'), repo(2, 'beta')]}
+        disabledId={1}
+        showCurrent
+        currentFirst
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    const row = screen.getByText('alpha').closest('button') as HTMLButtonElement
+    expect(row.className).not.toContain('opacity-40')
+    expect(screen.getByText('alpha')).toHaveClass('text-[#999]')
+    expect(screen.getByText('当前')).toBeInTheDocument()
+    expect(row.querySelector('div.bg-primary')).toBeNull()
+    expect(row.querySelector('div.rounded-full')?.className).toContain('border-[#d1d5db]')
   })
 })
 

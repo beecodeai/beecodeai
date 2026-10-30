@@ -29,6 +29,9 @@ export interface RepoSortable extends RepoSourceRepo {
 /** 选择器/列表可接受的最小代码库投影（RepoConfig、RepoListResponse 均满足）。 */
 export interface RepoListItem extends RepoSortable {
   description?: string | null
+  /** 团队归属；@代码库按团队分组时使用。 */
+  teamId?: number
+  teamName?: string | null
 }
 
 const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
