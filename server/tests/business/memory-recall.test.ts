@@ -14,6 +14,7 @@ import {
   users,
 } from '../../src/db/schema.js'
 import {
+  deleteMemoryEntry,
   getMemoryEntry,
   listMemoryEntries,
   MEMORY_SCOPE_CAPACITY_TOKENS,
@@ -699,6 +700,25 @@ describe('memoryEntries auto-evict on accept', () => {
       includeDeleted: true,
     })
     expect(auditsAfter[0]!.deletedAt).not.toBeNull()
+  })
+  it('普通 Agent 不能恢复人工删除的强化；负责人可以', async () => {
+    await insertQuote({ id: 980, tokenCount: 0, status: 'verified' })
+    await insertActiveReinforce({ id: 981, parentId: 980, tokenCount: 40, updatedAt: 1000 })
+    await deleteMemoryEntry(orm(), {
+      author: { type: 'user', id: 1, taskId: null },
+      actor: ACTOR_OWNER,
+      id: 981,
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: agent(10, 100), actor: ACTOR_OWNER, id: 981 }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+    await expect(
+      restoreMemoryEntry(orm(), {
+        author: { type: 'user', id: 1, taskId: null },
+        actor: ACTOR_OWNER,
+        id: 981,
+      }),
+    ).resolves.toMatchObject({ id: 981, kind: 'reinforce', status: 'active' })
   })
 })
 
