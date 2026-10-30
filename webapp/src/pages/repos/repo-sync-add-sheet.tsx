@@ -184,20 +184,14 @@ export function RepoSyncAddSheet({
             </div>
 
             <div
-              className="flex shrink-0 gap-2 border-t border-border bg-background px-4 pt-3"
+              className="flex shrink-0 flex-col gap-2 border-t border-border bg-background px-4 pt-3"
               style={{ paddingBottom: 'calc(0.75rem + var(--safe-area-bottom))' }}
             >
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                className="flex-1"
-                onClick={onClose}
-              >
-                取消
-              </Button>
-              <Button type="submit" variant="primary" size="lg" className="flex-1">
+              <Button type="submit" variant="primary" size="lg">
                 添加同步目标
+              </Button>
+              <Button type="button" variant="outline" size="lg" onClick={onClose}>
+                取消
               </Button>
             </div>
           </form>
