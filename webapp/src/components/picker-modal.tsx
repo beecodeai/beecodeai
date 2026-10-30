@@ -526,7 +526,7 @@ export function PickerModal({
           </div>
         )}
 
-        {/* 安全区 */}
+        {/* 安全区：整个弹层只在这里加一次；不要在容器或列表上重复 padding。 */}
         <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }} />
       </div>
     </div>,
