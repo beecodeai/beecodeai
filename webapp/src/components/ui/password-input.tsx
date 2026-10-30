@@ -12,6 +12,8 @@ interface PasswordInputProps {
   disabled?: boolean
   className?: string
   required?: boolean
+  /** 浏览器密码管理器提示；令牌类输入传 new-password，避免自动填充。 */
+  autoComplete?: string
 }
 
 export function PasswordInput({
@@ -24,6 +26,7 @@ export function PasswordInput({
   disabled,
   className,
   required,
+  autoComplete = 'off',
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false)
   return (
@@ -42,7 +45,7 @@ export function PasswordInput({
           placeholder={placeholder}
           error={error}
           disabled={disabled}
-          autoComplete="off"
+          autoComplete={autoComplete}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}

@@ -45,6 +45,7 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
+import { getClient } from '@/services/agent-client'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByRepo } from '@/services/deletion-impact'
@@ -55,6 +56,7 @@ import { useTeamStore } from '@/services/team-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { formatDateTime } from '@/utils/time-format'
 import { RepoSetupField } from './repo-setup-fields'
+import { RepoSyncPanel } from './repo-sync-panel'
 
 function validateLocalPathFormat(value: string): string | null {
   return value.trim() ? null : '请输入本地路径'
@@ -105,13 +107,14 @@ export function RepoForm() {
     () => repo?.workdirCacheSource ?? 'repo_file',
   )
   const [workdirCacheJson, setWorkdirCacheJson] = useState(() => repo?.workdirCacheJson ?? '')
-  const [activeTab, setActiveTab] = useState<'basic' | 'workspace'>('basic')
+  const [activeTab, setActiveTab] = useState<'basic' | 'workspace' | 'sync'>('basic')
   const [saving, setSaving] = useState(false)
   const [pinning, setPinning] = useState(false)
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
+  const [syncTargetCount, setSyncTargetCount] = useState<number | null>(null)
   const [ownerConflict, setOwnerConflict] = useState<OwnerConflict | null>(null)
   const [moveConfirmOpen, setMoveConfirmOpen] = useState(false)
   const [movePickerOpen, setMovePickerOpen] = useState(false)
@@ -585,6 +588,17 @@ export function RepoForm() {
     setDeleteSheetOpen(true)
     setImpactLoading(true)
     setImpactError('')
+    setSyncTargetCount(null)
+    // 删除代码库会先停全部同步目标；数量读不到时退回通用文案，不阻塞删除。
+    if (isBuiltin && repo) {
+      const client = getClient()
+      if (client) {
+        void client.repo
+          .pushMirrorGet({ repoId: repo.id })
+          .then((view) => setSyncTargetCount(view.mirrors.length))
+          .catch(() => setSyncTargetCount(null))
+      }
+    }
     try {
       await refreshTaskLists({ throwOnError: true })
     } catch (cause) {
@@ -1004,7 +1018,9 @@ export function RepoForm() {
         }
       />
 
-      {isGitLike && !readOnly && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
+      {isGitLike && !readOnly && (
+        <DetailTabBar active={activeTab} onChange={setActiveTab} showSync={isBuiltin} />
+      )}
 
       <div
         className="flex-1 overflow-auto bg-muted/30"
@@ -1100,6 +1116,8 @@ export function RepoForm() {
             {archived ? restoreSection : null}
             {archived ? deleteSection : null}
           </>
+        ) : isBuiltin && activeTab === 'sync' ? (
+          <RepoSyncPanel key={repo.id} repoId={repo.id} />
         ) : isGitLike && activeTab === 'workspace' ? (
           <FormCard className="mt-4">
             <FormField label="工作子目录">
@@ -1458,7 +1476,22 @@ export function RepoForm() {
           <DrawerHeader className="text-left">
             <DrawerTitle>删除「{repo.name}」</DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复，以下开放任务会一并关闭；历史记录仍会保留。
+              {isBuiltin ? (
+                syncTargetCount !== null && syncTargetCount > 0 ? (
+                  <>
+                    删除后无法恢复，以下开放任务会一并关闭；将停止该库全部 {syncTargetCount}{' '}
+                    个同步目标。目标平台上的旧令牌不会自动清除；在途的一次同步可能完成；停止失败则代码库不删除。
+                  </>
+                ) : syncTargetCount === 0 ? (
+                  <>删除后无法恢复，以下开放任务会一并关闭；该库当前没有同步目标。</>
+                ) : (
+                  <>
+                    删除后无法恢复，以下开放任务会一并关闭；删除时会先停止该库的全部同步目标，停止失败则代码库不删除。目标平台上的旧令牌不会自动清除。
+                  </>
+                )
+              ) : (
+                <>删除后无法恢复，以下开放任务会一并关闭；历史记录仍会保留。</>
+              )}
             </DrawerDescription>
           </DrawerHeader>
           <div className="px-4">
@@ -1532,19 +1565,25 @@ function parseOwnerConflict(error: unknown): OwnerConflict | null {
 function DetailTabBar({
   active,
   onChange,
+  showSync,
 }: {
-  active: 'basic' | 'workspace'
-  onChange: (tab: 'basic' | 'workspace') => void
+  active: 'basic' | 'workspace' | 'sync'
+  onChange: (tab: 'basic' | 'workspace' | 'sync') => void
+  showSync: boolean
 }) {
-  const tabs: ReadonlyArray<{ key: 'basic' | 'workspace'; label: string }> = [
+  const tabs: ReadonlyArray<{ key: 'basic' | 'workspace' | 'sync'; label: string }> = [
     { key: 'basic', label: '基本信息' },
     { key: 'workspace', label: '工作区' },
+    ...(showSync ? [{ key: 'sync' as const, label: '代码同步' }] : []),
   ]
   return (
     <div
       role="tablist"
       aria-label="代码库详情"
-      className="grid shrink-0 grid-cols-2 border-b border-border px-4"
+      className={cn(
+        'grid shrink-0 border-b border-border px-4',
+        showSync ? 'grid-cols-3' : 'grid-cols-2',
+      )}
     >
       {tabs.map((tab) => {
         const isActive = active === tab.key

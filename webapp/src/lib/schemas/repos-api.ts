@@ -121,3 +121,51 @@ export interface UpdateRepoParams {
   initSh?: string | null
   workdirCacheJson?: string | null
 }
+
+/** 单条代码同步目标的状态；failed 先于 pending（有 last_error 就是失败）。 */
+export type RepoPushMirrorStatus = 'pending' | 'ok' | 'failed'
+
+export interface RepoPushMirrorError {
+  code: string
+  message: string
+  detail: string | null
+}
+
+/** 代码同步目标；配置与状态以代码库服务器为真源，每次读取。 */
+export interface RepoPushMirror {
+  remoteName: string
+  url: string
+  intervalSeconds: number
+  syncOnCommit: boolean
+  status: RepoPushMirrorStatus
+  lastAttemptAt: number | null
+  error: RepoPushMirrorError | null
+}
+
+/** 代码同步页签的整体视图；repoMissing/archived 是仓库级状态。 */
+export interface RepoPushMirrorView {
+  repoMissing: boolean
+  archived: boolean
+  syncing: boolean
+  /** 当前同步结束后自动再跑一次（同步中添加目标 / 重复点同步）。 */
+  syncPending: boolean
+  mirrors: RepoPushMirror[]
+}
+
+export interface RepoPushMirrorAddParams {
+  repoId: number
+  url: string
+  username: string
+  token: string
+}
+
+export interface RepoPushMirrorDeleteParams {
+  repoId: number
+  remoteName: string
+}
+
+/** 只触发后台同步，不等执行完成。 */
+export interface RepoPushMirrorSyncResult {
+  started: boolean
+  queued: boolean
+}

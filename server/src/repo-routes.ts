@@ -15,6 +15,15 @@ import {
 } from './business-shared.js'
 import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
 import { GiteaOrgError } from './gitea-org.js'
+import {
+  addRepoPushMirror,
+  deleteRepoPushMirror,
+  GITEA_PUSH_MIRROR_BUDGET_MS,
+  pushMirrorRpcError,
+  readRepoPushMirrorView,
+  startRepoPushMirrorSync,
+  stopPushMirrorsForRepo,
+} from './gitea-push-mirror.js'
 import { GITEA_SYNC_BUDGET_MS, GiteaRepoError } from './gitea-repo.js'
 import { preflightBuiltinGitea, syncRepo } from './gitea-sync.js'
 import { mapPostgresError, mapRepoNameConflict } from './postgres-errors.js'
@@ -779,6 +788,103 @@ const repoProvision: RpcHandler = async (ctx, raw) => {
   }
 }
 
+async function requireMirrorRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
+  const orm = db(ctx)
+  const actor = await resolveRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
+  const row = await visibleRepoRow(orm, repoId)
+  if (row.repo.repoType !== 'builtin_gitea')
+    throw new RpcError('InvalidParams', '只有内置 Git 代码库支持代码同步')
+  // 代码同步是成员可用的配置动作：只要能使用该代码库即可；Agent 普通凭证拒绝。
+  if (!(await canUseRepo(orm, actor, repoId)))
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  await assertHumanOrPrivileged(ctx)
+  return row.repo
+}
+
+const repoPushMirrorGet: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ repoId: IdSchema }), raw)
+  const repo = await requireMirrorRepo(ctx, p.repoId)
+  try {
+    return await readRepoPushMirrorView({
+      orm: db(ctx),
+      box: ctx.deps.secretBox,
+      repo,
+    })
+  } catch (error) {
+    throw pushMirrorRpcError(error)
+  }
+}
+
+const repoPushMirrorAdd: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      repoId: IdSchema,
+      url: z.string().max(2_000),
+      username: z.string().max(200),
+      token: z.string().max(4_096),
+    }),
+    raw,
+  )
+  const repo = await requireMirrorRepo(ctx, p.repoId)
+  const audit = {
+    actor: await requireAuditActor(ctx),
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+  }
+  try {
+    return await addRepoPushMirror({
+      orm: db(ctx),
+      box: ctx.deps.secretBox,
+      repo,
+      url: p.url,
+      username: p.username,
+      token: p.token,
+      audit,
+    })
+  } catch (error) {
+    throw pushMirrorRpcError(error)
+  }
+}
+
+const repoPushMirrorDelete: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({ repoId: IdSchema, remoteName: z.string().trim().min(1).max(200) }),
+    raw,
+  )
+  const repo = await requireMirrorRepo(ctx, p.repoId)
+  const audit = {
+    actor: await requireAuditActor(ctx),
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+  }
+  try {
+    return await deleteRepoPushMirror({
+      orm: db(ctx),
+      box: ctx.deps.secretBox,
+      repo,
+      remoteName: p.remoteName,
+      audit,
+    })
+  } catch (error) {
+    throw pushMirrorRpcError(error)
+  }
+}
+
+const repoPushMirrorSync: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ repoId: IdSchema }), raw)
+  const repo = await requireMirrorRepo(ctx, p.repoId)
+  try {
+    return await startRepoPushMirrorSync({
+      orm: db(ctx),
+      box: ctx.deps.secretBox,
+      repo,
+    })
+  } catch (error) {
+    throw pushMirrorRpcError(error)
+  }
+}
+
 const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const actor = await requireRepoReadActor(ctx)
@@ -795,6 +901,20 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
     result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
       if (!repo || repo.deletedAt !== null) objectNotFound('repo', p.id)
+      // 删除前先停掉全部代码同步（fail-closed）：Gitea 不可达 / 令牌失效 / 镜像功能关闭 /
+      // 任一条删除失败都中止，代码库不删。仓库不存在按已停止处理。
+      if (repo.repoType === 'builtin_gitea' && repo.giteaRepoName !== null) {
+        try {
+          await stopPushMirrorsForRepo({
+            orm,
+            box: ctx.deps.secretBox,
+            repo,
+            deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
+          })
+        } catch (error) {
+          throw pushMirrorRpcError(error)
+        }
+      }
       const affectedInTx = [...(await teamMemberUserIds(tx, Number(repo.teamId)))]
       const openTasks = await tx
         .select({ id: tasks.id })
@@ -855,6 +975,10 @@ export function registerRepoRoutes(register: Register) {
     'repo/provision': repoProvision,
     'repo/setArchived': repoSetArchived,
     'repo/setPinned': repoSetPinned,
+    'repo/pushMirrorGet': repoPushMirrorGet,
+    'repo/pushMirrorAdd': repoPushMirrorAdd,
+    'repo/pushMirrorDelete': repoPushMirrorDelete,
+    'repo/pushMirrorSync': repoPushMirrorSync,
   }))
     register(method, handler)
 }
