@@ -449,6 +449,7 @@ async function assertTaskMergeAccess(
 }
 
 const DONE_PATCH_MAX_FILES = 3
+/** 新增行、删除行各自的上限；两侧分开计算，一方的规模不会被另一方抵消。 */
 const DONE_PATCH_MAX_LINES = 30
 const DONE_PATCH_COUNTED_FIELDS = new Set([
   'changedFileCount',
@@ -492,7 +493,8 @@ async function canMergeDonePatch(
   return (
     summary.changedFileCount <= DONE_PATCH_MAX_FILES &&
     summary.deletedFileCount === 0 &&
-    summary.addedLineCount + summary.deletedLineCount <= DONE_PATCH_MAX_LINES
+    summary.addedLineCount <= DONE_PATCH_MAX_LINES &&
+    summary.deletedLineCount <= DONE_PATCH_MAX_LINES
   )
 }
 
