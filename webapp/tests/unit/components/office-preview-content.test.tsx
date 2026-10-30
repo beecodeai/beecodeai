@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { render, screen, waitFor } from '@testing-library/react'
+import { configure, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OfficePreviewContent, {
   columnLabel,
@@ -18,6 +18,12 @@ const { mockReadAccess } = vi.hoisted(() => ({ mockReadAccess: vi.fn() }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ file: { readAccess: mockReadAccess } }),
 }))
+
+// 本文件所有断言都在等 Office 解析完成：SheetJS / docx-preview / doc-codec / pptx-to-html
+// 都是 CPU 密集的同步工作量。隔离跑 65–330ms，全量并行时同一 worker 被拖慢 3–6 倍
+// （task 44479：docx 用例 1007ms 顶着默认 1000ms 预算失败，pptx 同样停在 loading 文案上）。
+// 统一把等待预算放到 5s：断言内容不变，真挂死仍由 vitest 默认的 5s 用例超时兜住。
+configure({ asyncUtilTimeout: 5000 })
 
 function respondWith(bytes: Uint8Array) {
   mockReadAccess.mockResolvedValue(new Response(bytes))
@@ -229,7 +235,9 @@ describe('CSV / TSV 分隔文本表格', () => {
     expect(screen.getByText('销售')).toBeInTheDocument()
   })
 
-  it('only materialises the visible range for a large workbook', async () => {
+  // 1500 行工作簿的生成 + 1000 行 DOM 渲染是纯 CPU 工作：并行门禁下实测 1.2–5.7s
+  // （其中一次被默认 5s 用例超时截断），默认预算余量不足一半，单给这个用例放宽一档。
+  it('only materialises the visible range for a large workbook', { timeout: 20_000 }, async () => {
     const XLSX = await import('@e965/xlsx')
     const rows = Array.from({ length: 1500 }, (_, i) => [`r${i}`, i])
     const sheet = XLSX.utils.aoa_to_sheet(rows)
@@ -239,8 +247,12 @@ describe('CSV / TSV 分隔文本表格', () => {
     respondWith(new Uint8Array(out))
     render(<OfficePreviewContent kind="spreadsheet" url="https://s/big" title="big.xlsx" />)
 
-    await waitFor(() =>
-      expect(screen.getByText('仅显示前 1000 行、100 列；完整内容请下载查看')).toBeInTheDocument(),
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText('仅显示前 1000 行、100 列；完整内容请下载查看'),
+        ).toBeInTheDocument(),
+      { timeout: 10_000 },
     )
     expect(screen.getByRole('rowheader', { name: '1000', exact: true })).toBeInTheDocument()
     expect(screen.queryByRole('rowheader', { name: '1001', exact: true })).toBeNull()
