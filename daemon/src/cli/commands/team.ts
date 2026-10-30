@@ -6,7 +6,7 @@
  * beecodeai team create --name <name> [--description <text>]
  * beecodeai team update --id <n> [--name <name>] [--description <text>] [--owner-user-id <id>]
  * beecodeai team delete --id <n>
- * beecodeai team add-member --team-id <n> --user-id <n> [--role maintainer|member]
+ * beecodeai team add-member --team-id <n> --user-id <n>
  * beecodeai team remove-member --team-id <n> --user-id <n>
  * beecodeai team add-agent --team-id <n> --agent-id <n>
  * beecodeai team remove-agent --team-id <n> --agent-id <n>
@@ -27,7 +27,7 @@ const TEAM_LIST_FIELDS = [
   'updatedAt',
 ] as const
 
-const TEAM_MEMBER_FIELDS = ['userId', 'displayName', 'email', 'role', 'status'] as const
+const TEAM_MEMBER_FIELDS = ['userId', 'displayName', 'email', 'status'] as const
 const TEAM_AGENT_FIELDS = [
   'agentId',
   'name',
@@ -142,17 +142,13 @@ export function registerTeamCommands(program: Command, services: CliCommandServi
     .description('添加团队成员')
     .requiredOption('--team-id <id>', '团队 ID', parsePositiveId)
     .requiredOption('--user-id <id>', '用户 ID', parsePositiveId)
-    .option('--role <role>', '角色（maintainer | member）', 'member')
     .action(
-      withErrorHandling(async (opts: { teamId: number; userId: number; role: string }) => {
+      withErrorHandling(async (opts: { teamId: number; userId: number }) => {
         const result = await serverApiCall('team/addMember', {
           teamId: opts.teamId,
           userId: opts.userId,
-          role: opts.role,
         })
-        output(result, (data) =>
-          pickFields(data as Record<string, unknown>, ['teamId', 'userId', 'role']),
-        )
+        output(result, (data) => pickFields(data as Record<string, unknown>, ['teamId', 'userId']))
       }),
     )
 

@@ -51,9 +51,7 @@ async function seed() {
     { id: 31, teamId, name: 'repo-a2', repoType: 'git', createdAt: 1, updatedAt: 1 },
     { id: 30, teamId: 2, name: 'repo-b', repoType: 'git', createdAt: 1, updatedAt: 1 },
   ])
-  await db
-    .insert(teamMembers)
-    .values({ id: 1, teamId, userId: 2, role: 'member', createdAt: 1, updatedAt: 1 })
+  await db.insert(teamMembers).values({ id: 1, teamId, userId: 2, createdAt: 1, updatedAt: 1 })
   await db.insert(tasks).values([
     {
       id: 100,

@@ -62,8 +62,8 @@ beforeEach(async () => {
     ['R1', 'R2', 'git', 'git@example/r.git', userB],
   )
   await target.client.query(
-    'INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=1),$1,$2,1,1)',
-    [userB, 'member'],
+    'INSERT INTO "teamMembers" ("teamId","userId","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=1),$1,1,1)',
+    [userB],
   )
   await target.client.query(
     'INSERT INTO "tasks" ("id","repoId","teamId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES (1,1,1,$1,$3,$5::jsonb,1,1,$4,false,$9,1,1),(2,1,1,$1,$3,$6::jsonb,NULL,NULL,$4,false,$9,1,1),(3,2,1,$1,$3,$7::jsonb,NULL,NULL,$4,false,$10,1,1),(4,3,(SELECT "teamId" FROM "repos" WHERE "id"=3),$2,$3,$8::jsonb,1,1,$4,false,$10,1,1)',

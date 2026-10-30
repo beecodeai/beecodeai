@@ -59,7 +59,7 @@ async function fixture() {
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
     INSERT INTO "agents" ("id","computerId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,'Agent','Desc',1,'claude','','anthropic.messages',NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}',1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1);
-    INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES (1,1,'member',1,1);
+    INSERT INTO "teamMembers" ("teamId","userId","createdAt","updatedAt") VALUES (1,1,1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,'Task','Description','open','[1]'::jsonb,'[]'::jsonb,NULL,NULL,3,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[1]'::jsonb,'[2]'::jsonb,false,NULL),(2,1,'Other','','open','[]'::jsonb,'[]'::jsonb,NULL,NULL,2,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES (1,1,'comment',NULL,'user',NULL,1,'one'),(2,2,'comment',NULL,'user',NULL,2,'SECRET OTHER'),(3,1,'comment',NULL,'user',NULL,3,'two');
@@ -362,7 +362,7 @@ describe('daemon ingress', () => {
   it('keeps a referenced repo after the subject loses membership', async () => {
     await fixture()
     await target.client.query(
-      `INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=2),1,'member',1,1) ON CONFLICT DO NOTHING`,
+      `INSERT INTO "teamMembers" ("teamId","userId","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=2),1,1,1) ON CONFLICT DO NOTHING`,
     )
     await target.client.query('UPDATE "tasks" SET "ownerUserId" = 1 WHERE "id" = 1')
     clearRepoVisibilityCache()

@@ -204,13 +204,12 @@ export async function resolveTeamOwner(
 
 export interface TeamMemberOut {
   userId: number
-  role: string
   displayName: string
   email: string
   status: string
 }
 
-/** (teamId,userId) 唯一，按 maintainer 优先 → displayName 大小写不敏感 → userId 排序；不含 owner。 */
+/** (teamId,userId) 唯一，按 displayName 大小写不敏感 → userId 排序；不含 owner。 */
 export async function teamMembersByTeam(
   db: ServerOrm,
   teamIds: number[],
@@ -222,7 +221,6 @@ export async function teamMembersByTeam(
     .select({
       teamId: teamMembers.teamId,
       userId: teamMembers.userId,
-      role: teamMembers.role,
       displayName: users.displayName,
       email: users.email,
       status: users.status,
@@ -236,15 +234,10 @@ export async function teamMembersByTeam(
         drizzleSql`${teamMembers.userId} <> ${teams.ownerUserId}`,
       ),
     )
-    .orderBy(
-      asc(drizzleSql`CASE WHEN ${teamMembers.role} = 'maintainer' THEN 0 ELSE 1 END`),
-      asc(drizzleSql`lower(${users.displayName})`),
-      asc(teamMembers.userId),
-    )
+    .orderBy(asc(drizzleSql`lower(${users.displayName})`), asc(teamMembers.userId))
   for (const row of rows) {
     result.get(Number(row.teamId))?.push({
       userId: Number(row.userId),
-      role: String(row.role),
       displayName: String(row.displayName),
       email: String(row.email),
       status: String(row.status),

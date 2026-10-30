@@ -1,6 +1,6 @@
 {
-  "id": "f3fb2c85-d750-4c7a-a0c5-4b4de1ba2b97",
-  "prevId": "5a915aad-05b1-476f-9444-5b87cbd437cd",
+  "id": "d6ad4b54-37be-4e44-965e-faa7c6184c44",
+  "prevId": "f3fb2c85-d750-4c7a-a0c5-4b4de1ba2b97",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3299,12 +3299,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "role": {
-          "name": "role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "createdAt": {
           "name": "createdAt",
           "type": "bigint",
@@ -3360,12 +3354,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "teamMembers_role": {
-          "name": "teamMembers_role",
-          "value": "\"teamMembers\".\"role\" IN ('maintainer','member')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.teams": {

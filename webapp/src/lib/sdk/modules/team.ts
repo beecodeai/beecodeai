@@ -44,9 +44,7 @@ export class TeamModule {
     return this.#http.post('team/delete', { ...params })
   }
 
-  addMember(
-    params: AddTeamMemberParams,
-  ): Promise<{ teamId: number; userId: number; role: string }> {
+  addMember(params: AddTeamMemberParams): Promise<{ teamId: number; userId: number }> {
     return this.#http.post('team/addMember', { ...params })
   }
 

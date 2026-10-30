@@ -496,7 +496,7 @@ describe('task-scoped credentials', () => {
 
   it('team member can manage a team credential (not only creator/owner)', async () => {
     await target.client.query(
-      'INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES (1,$1,\'member\',1,1) ON CONFLICT DO NOTHING',
+      'INSERT INTO "teamMembers" ("teamId","userId","createdAt","updatedAt") VALUES (1,$1,1,1) ON CONFLICT DO NOTHING',
       [userB],
     )
     const created = await rpc(

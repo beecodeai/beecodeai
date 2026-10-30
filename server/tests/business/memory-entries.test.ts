@@ -71,7 +71,6 @@ async function seed() {
     id: 1,
     teamId: target.defaultTeamId,
     userId: 2,
-    role: 'member',
     createdAt: 1,
     updatedAt: 1,
   })

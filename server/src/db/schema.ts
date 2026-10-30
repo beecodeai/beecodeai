@@ -309,12 +309,10 @@ export const teamMembers = pgTable(
     id: id(),
     teamId: integer('teamId').notNull(),
     userId: integer('userId').notNull(),
-    role: text('role').notNull(),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
-    check('teamMembers_role', sql`${table.role} IN ('maintainer','member')`),
     uniqueIndex('idx_teamMembers_team_user').on(table.teamId, table.userId),
     index('idx_teamMembers_userId').on(table.userId),
   ],

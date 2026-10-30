@@ -383,7 +383,6 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
     z.object({
       teamId: IdSchema,
       userId: IdSchema,
-      role: z.enum(['maintainer', 'member']).optional(),
     }),
     raw,
   )
@@ -404,8 +403,6 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
   if (!user) objectNotFound('user', p.userId)
   const auditActor = await requireAuditActor(ctx)
   const at = now()
-  const role = p.role ?? 'member'
-  let resolvedRole: 'member' | 'maintainer' = role
   await orm.transaction(async (tx) => {
     const [lockedTeam] = await tx
       .select({
@@ -422,47 +419,32 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
     if (Number(lockedTeam.ownerUserId) === p.userId)
       throw new RpcError('InvalidParams', '该用户是团队负责人，无需加入成员')
     const [existing] = await tx
-      .select({ id: teamMembers.id, role: teamMembers.role })
+      .select({ id: teamMembers.id })
       .from(teamMembers)
       .where(and(eq(teamMembers.teamId, p.teamId), eq(teamMembers.userId, p.userId)))
       .limit(1)
-    resolvedRole = existing
-      ? (p.role ?? (existing.role === 'maintainer' ? 'maintainer' : 'member'))
-      : role
-    if (existing) {
-      if (p.role !== undefined && existing.role !== p.role)
-        await tx
-          .update(teamMembers)
-          .set({ role: p.role, updatedAt: at })
-          .where(eq(teamMembers.id, existing.id))
-    } else {
+    if (!existing) {
       await tx.insert(teamMembers).values({
         teamId: p.teamId,
         userId: p.userId,
-        role,
         createdAt: at,
         updatedAt: at,
       })
+      await recordAudit(tx, {
+        action: 'team/addMember',
+        targetType: 'team',
+        targetId: p.teamId,
+        targetName: team.name,
+        actor: auditActor,
+        after: { userId: p.userId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
     }
-    await recordAudit(tx, {
-      action: 'team/addMember',
-      targetType: 'team',
-      targetId: p.teamId,
-      targetName: team.name,
-      actor: auditActor,
-      ...(existing
-        ? {
-            before: { userId: p.userId, role: existing.role },
-            after: { userId: p.userId, role: resolvedRole },
-          }
-        : { after: { userId: p.userId, role: resolvedRole } }),
-      sourceIp: ctx.sourceIp ?? null,
-      requestId: ctx.requestId,
-    })
   })
   clearRepoVisibilityCache(p.userId)
   void scheduleTeamSync(orm, ctx.deps.secretBox, p.teamId).catch(logTeamSyncError)
-  return { teamId: p.teamId, userId: p.userId, role: resolvedRole }
+  return { teamId: p.teamId, userId: p.userId }
 }
 
 const teamRemoveMember: RpcHandler = async (ctx, raw) => {
@@ -486,7 +468,7 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
     const deleted = await tx
       .delete(teamMembers)
       .where(and(eq(teamMembers.teamId, p.teamId), eq(teamMembers.userId, p.userId)))
-      .returning({ id: teamMembers.id, role: teamMembers.role })
+      .returning({ id: teamMembers.id })
     if (deleted.length > 0)
       await recordAudit(tx, {
         action: 'team/removeMember',
@@ -494,7 +476,7 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
         targetId: p.teamId,
         targetName: team.name,
         actor: auditActor,
-        before: { userId: p.userId, role: deleted[0]?.role ?? null },
+        before: { userId: p.userId },
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })

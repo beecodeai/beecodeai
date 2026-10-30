@@ -180,8 +180,8 @@ beforeEach(async () => {
   if (!team) throw new Error('team insert failed')
   teamId = Number(team.id)
   await target.database.orm.insert(teamMembers).values([
-    { teamId, userId: memberId, role: 'member', createdAt: now, updatedAt: now },
-    { teamId, userId: pendingId, role: 'member', createdAt: now, updatedAt: now },
+    { teamId, userId: memberId, createdAt: now, updatedAt: now },
+    { teamId, userId: pendingId, createdAt: now, updatedAt: now },
   ])
   fake.addUser(String(ownerId), 'owner-gitea')
   fake.addUser(String(memberId), 'member-gitea')
@@ -337,7 +337,7 @@ describe('团队 Gitea 访问同步', () => {
       const userId = await userIdOf(token)
       await target.database.orm
         .insert(teamMembers)
-        .values({ teamId, userId, role: 'member', createdAt: now, updatedAt: now })
+        .values({ teamId, userId, createdAt: now, updatedAt: now })
       lastUserId = userId
       lastUsername = `bulk-gitea-${index}`
       fake.addUser(String(userId), lastUsername)

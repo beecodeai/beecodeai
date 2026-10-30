@@ -194,8 +194,8 @@ beforeEach(async () => {
   if (!team) throw new Error('team insert failed')
   teamId = Number(team.id)
   await target.database.orm.insert(teamMembers).values([
-    { teamId, userId: peerId, role: 'member', createdAt: now, updatedAt: now },
-    { teamId, userId: pendingId, role: 'member', createdAt: now, updatedAt: now },
+    { teamId, userId: peerId, createdAt: now, updatedAt: now },
+    { teamId, userId: pendingId, createdAt: now, updatedAt: now },
   ])
   fake.addUser(String(ownerId), 'owner-gitea')
   fake.addUser(String(peerId), 'peer-gitea')

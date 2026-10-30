@@ -473,7 +473,6 @@ describe('Workfile routes', () => {
     await target.database.orm.insert(teamMembers).values({
       teamId: workfileRepo!.teamId,
       userId: 3,
-      role: 'member',
       createdAt: Date.now(),
       updatedAt: Date.now(),
     })

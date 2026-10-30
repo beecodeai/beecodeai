@@ -62,7 +62,6 @@ function team(overrides: Record<string, unknown> = {}) {
     members: [
       {
         userId: 3,
-        role: 'member',
         displayName: '成员甲',
         email: 'a@example.test',
         status: 'active',
@@ -113,48 +112,25 @@ describe('TeamMembers 治理入口', () => {
     useAgentStore.setState({ agents: [], overviews: [], loading: false, error: null })
   })
 
-  it('owner 可以把成员设为维护者', async () => {
+  it('成员行没有角色标签与角色切换', async () => {
     getMock.mockResolvedValue(team())
     renderMembers()
 
-    const button = await screen.findByRole('button', { name: '设为维护者 成员甲' })
-    fireEvent.click(button)
-
-    await waitFor(() =>
-      expect(addMemberMock).toHaveBeenCalledWith({ teamId: 1, userId: 3, role: 'maintainer' }),
-    )
+    await screen.findByText('成员甲')
+    expect(screen.getByText('a@example.test')).toBeInTheDocument()
+    expect(screen.queryByText('维护者')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '设为维护者 成员甲' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '设为成员 成员甲' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '移除成员 成员甲' })).toBeInTheDocument()
   })
 
-  it('owner 可以把维护者降为成员', async () => {
-    getMock.mockResolvedValue(
-      team({
-        members: [
-          {
-            userId: 3,
-            role: 'maintainer',
-            displayName: '成员甲',
-            email: 'a@example.test',
-            status: 'active',
-          },
-        ],
-      }),
-    )
-    renderMembers()
-
-    const button = await screen.findByRole('button', { name: '设为成员 成员甲' })
-    fireEvent.click(button)
-
-    await waitFor(() =>
-      expect(addMemberMock).toHaveBeenCalledWith({ teamId: 1, userId: 3, role: 'member' }),
-    )
-  })
-
-  it('非 owner 看不到角色与成员治理入口', async () => {
+  it('非 owner 看不到成员治理入口', async () => {
     getMock.mockResolvedValue(team({ canGovern: false }))
     renderMembers()
 
     await screen.findByText('成员甲')
-    expect(screen.queryByRole('button', { name: '设为维护者 成员甲' })).not.toBeInTheDocument()
+    expect(screen.queryByText('维护者')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '移除成员 成员甲' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '添加成员' })).not.toBeInTheDocument()
   })
 
@@ -190,14 +166,14 @@ describe('TeamMembers 治理入口', () => {
     giteaAccessMock.mockImplementation(() => new Promise(() => {}))
     renderMembers()
 
-    const button = await screen.findByRole('button', { name: '设为维护者 成员甲' })
+    const button = await screen.findByRole('button', { name: '移除成员 成员甲' })
     fireEvent.click(button)
     await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThanOrEqual(2))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     // Gitea 读仍 pending；第二次操作不能被 pending 吞掉。
     fireEvent.click(button)
-    await waitFor(() => expect(addMemberMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(removeMemberMock).toHaveBeenCalledTimes(2))
   })
 
   it('Gitea 刷新失败时即使已有旧状态也显示错误', async () => {
@@ -216,7 +192,7 @@ describe('TeamMembers 治理入口', () => {
 
     await screen.findByText('成员甲')
     await waitFor(() => expect(giteaAccessMock).toHaveBeenCalled())
-    fireEvent.click(screen.getByRole('button', { name: '设为维护者 成员甲' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除成员 成员甲' }))
     expect(await screen.findByText('刷新失败')).toBeInTheDocument()
   })
 
@@ -301,7 +277,7 @@ describe('TeamMembers 治理入口', () => {
     })
     renderMembers()
 
-    fireEvent.click(await screen.findByRole('button', { name: '设为维护者 成员甲' }))
+    fireEvent.click(await screen.findByRole('button', { name: '移除成员 成员甲' }))
     await waitFor(() => expect(giteaAccessMock.mock.calls.length).toBeGreaterThanOrEqual(2))
     expect(await screen.findByText('新失败')).toBeInTheDocument()
 
@@ -339,7 +315,7 @@ describe('TeamMembers 治理入口', () => {
     renderMembers()
 
     await screen.findByText('第一次失败')
-    fireEvent.click(await screen.findByRole('button', { name: '设为维护者 成员甲' }))
+    fireEvent.click(await screen.findByRole('button', { name: '移除成员 成员甲' }))
     await waitFor(() => expect(giteaAccessMock.mock.calls.length).toBeGreaterThanOrEqual(2))
     expect(await screen.findByText('第二次失败')).toBeInTheDocument()
   })
