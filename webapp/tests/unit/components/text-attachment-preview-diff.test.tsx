@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 
@@ -52,6 +52,8 @@ function renderDiff(content: string) {
   )
 }
 
+const withNote = ['--- a/x', '+++ b/x', '@@ -1,1 +1,1 @@', '-a', '# 改动 1', '+b'].join('\n')
+
 describe('TextAttachmentPreviewContent diff 阅读态', () => {
   beforeEach(() => {
     mockHighlightCode.mockClear()
@@ -59,17 +61,34 @@ describe('TextAttachmentPreviewContent diff 阅读态', () => {
     mockReadAccess.mockReset()
   })
 
-  it('diff 预览走 DiffView，不调用 Shiki', async () => {
-    renderDiff('--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n- old\n+ new\n')
-    await waitFor(() => expect(document.querySelector('.diff-view')).not.toBeNull())
-    expect(document.querySelector('.diff-scroll')).not.toBeNull()
+  it('默认阅读模式，不调用 Shiki；菜单可切原文', async () => {
+    const { container } = renderDiff(withNote)
+    await waitFor(() => expect(container.querySelector('.diff-review')).not.toBeNull())
+    expect(container.querySelector('.diff-view')).toBeNull()
+    expect(container.querySelector('.diff-review-note')?.textContent).toContain('改动 1')
+    expect(mockHighlightCode).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByText('原文模式'))
+    await waitFor(() => expect(container.querySelector('.diff-source')).not.toBeNull())
+    expect(mockHighlightCode).toHaveBeenCalled()
+  })
+
+  it('超过上限的 diff 退回纯文本，不渲染阅读/原文切换', async () => {
+    const content = `--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n+ ${'x'.repeat(200)}\n`
+    const { container } = renderDiff(content)
+    await waitFor(() => expect(screen.getByText('内容较大，已按纯文本显示')).not.toBeNull())
+    expect(container.querySelector('.diff-review')).toBeNull()
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    expect(screen.queryByText('阅读模式')).toBeNull()
     expect(mockHighlightCode).not.toHaveBeenCalled()
   })
 
-  it('超过上限的 diff 退回纯文本，不渲染 DiffView', async () => {
-    renderDiff(`--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n+ ${'x'.repeat(200)}\n`)
-    await waitFor(() => expect(document.body.textContent).toContain('xxxxx'))
-    expect(document.querySelector('.diff-view')).toBeNull()
-    expect(mockHighlightCode).not.toHaveBeenCalled()
+  it('计数异常只原文 + 提示，没有视图切换项', async () => {
+    const { container } = renderDiff('@@ -1,2 +1,2 @@\n-a\n')
+    await waitFor(() => expect(screen.getByText('无法解析，按原文显示')).not.toBeNull())
+    expect(container.querySelector('.diff-source, .diff-source-fallback')).not.toBeNull()
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    expect(screen.queryByText('阅读模式')).toBeNull()
   })
 })

@@ -8,11 +8,9 @@
  * - 语言标识
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { DiffView } from '@/components/diff-view'
+import { useEffect, useRef, useState } from 'react'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, resolveLang, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
-import { parseUnifiedDiff } from '@/utils/unified-diff'
 
 interface CodeBlockProps {
   className?: string
@@ -24,11 +22,6 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
   const lang = match?.[1] || ''
   const rawCode = String(children || '').replace(/\n$/, '')
   const resolvedLang = resolveLang(lang)
-  const isDiff = resolvedLang === 'diff'
-  const diffLines = useMemo(
-    () => (isDiff && rawCode.length <= SHIKI_MAX_INPUT_LENGTH ? parseUnifiedDiff(rawCode) : null),
-    [isDiff, rawCode],
-  )
 
   const [html, setHtml] = useState<string>('')
   const { copy, copied } = useClipboard()
@@ -36,8 +29,8 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
 
   useEffect(() => {
     mountedRef.current = true
-    // diff 走 DiffView；超长代码块不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程。
-    if (isDiff || rawCode.length > SHIKI_MAX_INPUT_LENGTH) {
+    // 超长代码块不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程。
+    if (rawCode.length > SHIKI_MAX_INPUT_LENGTH) {
       setHtml('')
       return () => {
         mountedRef.current = false
@@ -57,7 +50,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
     return () => {
       mountedRef.current = false
     }
-  }, [rawCode, resolvedLang, isDiff])
+  }, [rawCode, resolvedLang])
 
   const handleCopy = () => {
     copy(rawCode)
@@ -84,11 +77,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
         </button>
       </div>
       {/* Code content */}
-      {diffLines ? (
-        <div className="diff-scroll overflow-x-auto bg-background max-w-full">
-          <DiffView lines={diffLines} />
-        </div>
-      ) : html ? (
+      {html ? (
         <div
           className="overflow-x-auto text-sm max-w-full [&>pre]:!p-3 [&>pre]:!m-0 [&>pre]:!bg-muted [&>pre]:!max-w-full [&_code]:!text-sm"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: highlighted code HTML from shiki

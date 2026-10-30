@@ -299,7 +299,9 @@ describe('diff 打印布局（测量 iframe 与打印同一套 CSS）', () => {
       'utf8',
     )
     expect(printCss).toContain('.diff-scroll')
-    expect(printCss).toContain('.diff-code')
+    expect(printCss).toContain('.diff-review')
+    expect(printCss).toContain('.diff-review-text')
+    expect(printCss).toContain('.diff-source')
     const printBlocks = printCss.match(/@media print\s*\{[^}]*\}/g) ?? []
     expect(printBlocks.join('\n')).not.toContain('.diff-scroll')
   })
@@ -308,14 +310,29 @@ describe('diff 打印布局（测量 iframe 与打印同一套 CSS）', () => {
     const container = document.createElement('div')
     container.innerHTML = [
       '<div class="markdown-body">',
-      '<div class="diff-scroll"><div class="diff-view">',
-      `<div class="diff-row"><code class="diff-code">${'x'.repeat(200)}</code></div>`,
+      '<div class="diff-scroll"><div class="diff-review">',
+      `<div class="diff-review-row"><span class="diff-review-text">${'x'.repeat(200)}</span></div>`,
       '</div></div>',
       '<p>after</p>',
       '</div>',
     ].join('')
     const result = await buildBoundedContent(container, 2, '')
-    expect(result.html).toContain('diff-view')
+    expect(result.html).toContain('diff-review')
+    expect(result.exportedPages).toBeGreaterThanOrEqual(1)
+  })
+
+  it('buildBoundedContent 测量原文模式时保留 diff-source', async () => {
+    const container = document.createElement('div')
+    container.innerHTML = [
+      '<div class="markdown-body">',
+      '<div class="diff-scroll"><div class="diff-source">',
+      `<pre><code>${'+'.repeat(10)} ${'x'.repeat(200)}</code></pre>`,
+      '</div></div>',
+      '<p>after</p>',
+      '</div>',
+    ].join('')
+    const result = await buildBoundedContent(container, 2, '')
+    expect(result.html).toContain('diff-source')
     expect(result.exportedPages).toBeGreaterThanOrEqual(1)
   })
 })

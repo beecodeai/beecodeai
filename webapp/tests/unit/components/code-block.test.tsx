@@ -38,19 +38,4 @@ describe('CodeBlock 高亮长度上限', () => {
     expect(mockCodeToHtml).not.toHaveBeenCalled()
     expect(mockGetHighlighter).not.toHaveBeenCalled()
   })
-
-  it('diff 代码块走 DiffView，不调用 Shiki', () => {
-    render(<CodeBlock className="language-diff">{'- old\n+ new'}</CodeBlock>)
-    expect(document.querySelector('.diff-view')).not.toBeNull()
-    expect(document.querySelector('.diff-row')).not.toBeNull()
-    expect(mockCodeToHtml).not.toHaveBeenCalled()
-    expect(mockGetHighlighter).not.toHaveBeenCalled()
-  })
-
-  it('超长 diff 不渲染 DiffView，退回纯文本', () => {
-    render(<CodeBlock className="language-diff">{'+ x\n'.repeat(100)}</CodeBlock>)
-    expect(document.querySelector('.diff-view')).toBeNull()
-    expect(mockCodeToHtml).not.toHaveBeenCalled()
-    expect(mockGetHighlighter).not.toHaveBeenCalled()
-  })
 })
