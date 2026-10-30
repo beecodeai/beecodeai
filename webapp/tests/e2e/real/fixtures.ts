@@ -9,6 +9,7 @@ if (!serverUrl || !runPrefix || !humanEmail || !humanPassword)
   throw new Error('real E2E environment variables are required')
 
 let humanToken = ''
+let humanUserId = 0
 
 export const test = base.extend({
   page: async ({ page, request }, use) => {
@@ -16,7 +17,9 @@ export const test = base.extend({
       data: { email: humanEmail, password: humanPassword },
     })
     expect(login.status(), `auth/login failed: ${await login.text()}`).toBe(200)
-    humanToken = ((await login.json()) as { token: string }).token
+    const session = (await login.json()) as { token: string; user: { id: number } }
+    humanToken = session.token
+    humanUserId = session.user.id
     await page.addInitScript(
       ([serverKey, sessionKey, origin, token]) => {
         localStorage.setItem(serverKey, origin)
@@ -40,6 +43,11 @@ export function currentHumanToken() {
   return humanToken
 }
 
+export function currentHumanUserId() {
+  if (!humanUserId) throw new Error('Human Session has not been established')
+  return humanUserId
+}
+
 export function postRpc(request: APIRequestContext, method: string, body = {}) {
   return request.post(`${serverUrl}/api/${method}`, {
     data: body,
@@ -60,8 +68,31 @@ export async function anchorComputer(request: APIRequestContext) {
   const anchor = result.items.find(
     (computer) => computer.name === `${runPrefix}-computer` && computer.deletedAt === null,
   )
-  expect(anchor, 'setup spec did not create the anchor Computer').toBeTruthy()
+  expect(
+    anchor,
+    '00-setup-computer.spec.ts did not create the anchor Computer; run the setup phase first',
+  ).toBeTruthy()
   return anchor!
+}
+
+/** 代码库与任务都归团队：用例自带本轮团队，不依赖其它用例留下的团队，也不依赖首页默认团队。 */
+export async function createTeam(request: APIRequestContext, label: string) {
+  return rpc<{ id: number; name: string }>(request, 'team/create', {
+    name: `${runPrefix} ${label}`,
+  })
+}
+
+/** 建任务页按团队选：目标团队在平铺胶囊里直接点，否则从「更多…」进团队选择器。 */
+export async function selectTaskTeam(page: Page, teamName: string) {
+  const chip = page.getByRole('button', { name: teamName, exact: true })
+  const more = page.getByRole('button', { name: '更多…', exact: true })
+  await expect(chip.or(more).first()).toBeVisible()
+  if ((await chip.count()) > 0) {
+    await chip.first().click()
+    return
+  }
+  await more.click()
+  await page.getByRole('dialog', { name: '选择团队' }).getByText(teamName, { exact: true }).click()
 }
 
 export async function expectMutation(page: Page, method: string, operation: () => Promise<void>) {

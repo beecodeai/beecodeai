@@ -1,9 +1,13 @@
 import {
   anchorComputer,
+  createTeam,
+  currentHumanUserId,
   expect,
   expectMutation,
   postRpc,
+  rpc,
   runPrefix,
+  selectTaskTeam,
   serverUrl,
   test,
 } from './fixtures'
@@ -13,6 +17,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   request,
 }) => {
   const computer = await anchorComputer(request)
+  const team = await createTeam(request, 'Comment Team')
   const repoName = `${runPrefix} Central Repo`
   const repoPath = `/tmp/${runPrefix}-central-repo`
   const taskTitle = `${runPrefix} central task`
@@ -49,8 +54,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     })
 
   // The real UI creates one same-Computer Repo and Task as the three target blocks' fixture.
-  await page.goto('/repos')
-  await page.getByRole('button', { name: '创建代码库' }).click()
+  // 与团队详情页「创建代码库」同一个入口，直接带上归属团队
+  await page.goto(`/repos/create?team=${team.id}`)
   await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} central repository`)
@@ -61,6 +66,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
   expect(repoCreateResponse.request().postDataJSON()).toEqual({
+    teamId: team.id,
     name: repoName,
     repoType: 'local_path',
     computerId: computer.id,
@@ -74,6 +80,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await expect(page).toHaveURL(new RegExp('/repos/' + repoId + '$'))
 
   await page.goto('/home/tasks/create')
+  // 建任务页只平铺当前团队的库：先切到目标团队，库才可选
+  await selectTaskTeam(page, team.name)
   const repoPill = page.getByRole('button', { name: repoName, exact: true })
   const repoEntry = page.getByRole('button', { name: /^(选择代码库|更多…)$/ })
   // 代码库列表异步加载：先等目标胶囊或「更多…/选择代码库」入口出现再分支，避免抢跑。
@@ -99,6 +107,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
   })
   expect(taskCreateResponse.request().postDataJSON()).toEqual({
+    teamId: team.id,
     repoId,
     title: taskTitle,
     description: `${runPrefix} initial`,
@@ -142,6 +151,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   })
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
+  // 结束流程只能由负责人发起：创建时没 @ 人就没有负责人，先把本轮人设为负责人
+  await rpc(request, 'task/setOwner', { id: taskId, userId: currentHumanUserId() })
   await page.getByRole('button', { name: '流程' }).click()
   await page.getByRole('button', { name: '结束流程' }).click()
   await page
@@ -202,11 +213,11 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     ]),
   )
 
-  const teamName = `${runPrefix} team`
+  const teamName = `${runPrefix} UI Team`
   await page.goto('/teams/create')
   await page.getByPlaceholder('例如：beecodeai').fill(teamName)
   await expectMutation(page, 'team/create', async () => {
-    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await page.getByRole('button', { name: '创建团队', exact: true }).click()
   })
   await expect(page).toHaveURL(/\/teams\/\d+$/)
   await expect(page.getByText(teamName, { exact: true })).toBeVisible()

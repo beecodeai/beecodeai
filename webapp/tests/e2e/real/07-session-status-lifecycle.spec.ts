@@ -2,7 +2,15 @@ import { execFile } from 'node:child_process'
 import { mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { anchorComputer, currentHumanToken, expect, rpc, runPrefix, test } from './fixtures'
+import {
+  anchorComputer,
+  createTeam,
+  currentHumanToken,
+  expect,
+  rpc,
+  runPrefix,
+  test,
+} from './fixtures'
 import {
   completedTurn,
   EventObserver,
@@ -201,7 +209,9 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       description: 'Real Session lifecycle acceptance Agent',
       runtimeType: 'claude',
     })
+    const team = await createTeam(request, 'Session Team')
     const repo = await rpc<{ id: number }>(request, 'repo/create', {
+      teamId: team.id,
       name: `${runPrefix} Session Repo`,
       repoType: 'local_path',
       computerId: computer.id,
