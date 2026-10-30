@@ -574,6 +574,46 @@ it('lets the done-stage reviewer merge a small main-branch patch', async () => {
   ).toEqual({ n: 1 })
 })
 
+it('lets the done-stage reviewer merge a patch whose deletions would exceed the old combined limit', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 1
+  deletedFileCount = 0
+  addedLineCount = 25
+  deletedLineCount = 6
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(200)
+  expect(result.body.outcome).toBe('merged')
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/view',
+    '/api/daemon/pullRequest/merge',
+  ])
+})
+
+it('lets the done-stage reviewer merge a patch at 30 added and 30 deleted lines', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 3
+  deletedFileCount = 0
+  addedLineCount = 30
+  deletedLineCount = 30
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(200)
+  expect(result.body.outcome).toBe('merged')
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/view',
+    '/api/daemon/pullRequest/merge',
+  ])
+})
+
 it('does not let a done-stage reviewer merge a patch from another repository', async () => {
   await seedDonePatchTask()
   baseLabel = 'main'
@@ -613,13 +653,28 @@ it('keeps a done-stage patch with too many files with the owner', async () => {
   ])
 })
 
-it('keeps a done-stage patch with too many changed lines with the owner', async () => {
+it('keeps a done-stage patch with too many added lines with the owner', async () => {
   await seedDonePatchTask()
   baseLabel = 'main'
   changedFileCount = 1
   deletedFileCount = 0
-  addedLineCount = 20
-  deletedLineCount = 11
+  addedLineCount = 31
+  deletedLineCount = 0
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+})
+
+it('keeps a done-stage patch with too many deleted lines with the owner', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 1
+  deletedFileCount = 0
+  addedLineCount = 0
+  deletedLineCount = 31
   calls.length = 0
 
   const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
