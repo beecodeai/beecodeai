@@ -5,7 +5,7 @@ import {
   memoryGroupOf,
   memoryRowMeta,
   memoryStatusBadge,
-} from '@/pages/memories/presentation'
+} from '@/components/memory/presentation'
 
 describe('memory presentation', () => {
   it('lists the five trust groups with verified/unverified expanded by default', () => {

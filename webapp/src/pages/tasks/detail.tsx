@@ -8,6 +8,7 @@ import type {
   ImageGalleryItem,
 } from '@/components/attachment-preview/types'
 import { usePreviewHistory } from '@/components/attachment-preview/use-preview-history'
+import { MemorySheet } from '@/components/memory/memory-sheet'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
 import { PullRequestDetailSheet } from '@/components/tasks/pull-request-detail-sheet'
@@ -118,6 +119,8 @@ export function TaskDetail() {
     handleMentionClick,
     handleTrigger,
     handleAutoFollowUpChange,
+    memorySheetId,
+    closeMemorySheet,
     autoFollowUpPending,
     triggering,
     closing,
@@ -365,6 +368,8 @@ export function TaskDetail() {
           onToggleAutoFollowUp={handleAutoFollowUpChange}
           currentUserId={runtime?.user?.id}
         />
+
+        <MemorySheet memoryId={memorySheetId} onClose={closeMemorySheet} />
 
         <PullRequestDetailSheet
           key={pullRequestLink?.canonicalUrl ?? 'closed'}

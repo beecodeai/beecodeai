@@ -14,6 +14,12 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
+import {
+  MEMORY_GROUPS,
+  type MemoryGroupKey,
+  memoryGroupOf,
+  memoryRowMeta,
+} from '@/components/memory/presentation'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
@@ -22,7 +28,6 @@ import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useUserStore } from '@/services/user-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { MEMORY_GROUPS, type MemoryGroupKey, memoryGroupOf, memoryRowMeta } from './presentation'
 
 type MemoryListScope = 'user' | 'team'
 

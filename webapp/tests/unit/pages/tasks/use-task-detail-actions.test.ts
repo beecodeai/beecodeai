@@ -218,14 +218,32 @@ describe('useTaskDetailActions comment payloads', () => {
     expect(useUserCardStore.getState().userId).toBeNull()
   })
 
-  it('记忆 mention 导航到记忆详情页', () => {
+  it('记忆 mention 打开任务内弹层，不离开当前页', () => {
     const { result } = renderHook(() => useTaskDetailActions(1))
 
     act(() => {
       result.current.handleMentionClick({ type: 'memory', id: '88' })
     })
 
-    expect(mockNavigate).toHaveBeenCalledWith('/memories/88')
+    expect(result.current.memorySheetId).toBe(88)
+    expect(mockNavigate).not.toHaveBeenCalled()
+
+    act(() => {
+      result.current.closeMemorySheet()
+    })
+
+    expect(result.current.memorySheetId).toBeNull()
+  })
+
+  it('非法记忆 mention id 仍走详情页报错', () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    act(() => {
+      result.current.handleMentionClick({ type: 'memory', id: 'abc' })
+    })
+
+    expect(result.current.memorySheetId).toBeNull()
+    expect(mockNavigate).toHaveBeenCalledWith('/memories/abc')
   })
 
   it('团队 mention 导航到团队详情页', () => {

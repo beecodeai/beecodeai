@@ -3,7 +3,7 @@
  *
  * 从 detail.tsx 中提取，减少页面文件行数。
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
@@ -31,6 +31,12 @@ export function useTaskDetailActions(taskId: number | undefined) {
   const [closing, setClosing] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [autoFollowUpPending, setAutoFollowUpPending] = useState(false)
+  const [memorySheetId, setMemorySheetId] = useState<number | null>(null)
+
+  // 任务切换时关闭记忆弹层，避免旧任务的弹层压在下一个任务上。
+  useEffect(() => {
+    if (taskId !== undefined) setMemorySheetId(null)
+  }, [taskId])
 
   const handleSend = useCallback(
     async (content: string, workflowAction?: WorkflowAction, agentChanges?: TaskAgentChange[]) => {
@@ -129,11 +135,18 @@ export function useTaskDetailActions(taskId: number | undefined) {
       } else if (mention.type === 'team') {
         navigate(`/teams/${mention.id}`)
       } else if (mention.type === 'memory') {
-        navigate(`/memories/${mention.id}`)
+        const memoryId = Number(mention.id)
+        if (Number.isSafeInteger(memoryId) && memoryId > 0) {
+          setMemorySheetId(memoryId)
+        } else {
+          navigate(`/memories/${mention.id}`)
+        }
       }
     },
     [taskId, navigate],
   )
+
+  const closeMemorySheet = useCallback(() => setMemorySheetId(null), [])
 
   const handleTrigger = useCallback(async () => {
     if (!taskId) return
@@ -171,6 +184,8 @@ export function useTaskDetailActions(taskId: number | undefined) {
     handleMentionClick,
     handleTrigger,
     handleAutoFollowUpChange,
+    memorySheetId,
+    closeMemorySheet,
     autoFollowUpPending,
     triggering,
     closing,

@@ -69,6 +69,11 @@ export function memoryStatusBadge(
   return null
 }
 
+/** 详情页与弹层共用的记录标题。 */
+export function memoryKindTitle(kind: MemoryKind): string {
+  return kind === 'reinforce' ? '强化记录' : kind === 'forgot' ? '遗忘记录' : '记忆'
+}
+
 export function MemoryStatusBadge({
   status,
   kind,
