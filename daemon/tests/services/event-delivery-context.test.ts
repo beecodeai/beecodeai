@@ -151,6 +151,7 @@ describe('event delivery context', () => {
       team: { id: 1, name: 'example-team', description: null },
       credentialIds: [14, 15],
       deliveryContext: {
+        agentIds: [529838],
         credentials: new Map([
           [14, taskCredential],
           [15, repoCredential],

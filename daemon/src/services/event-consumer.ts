@@ -108,7 +108,11 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       getOrCreateSessionCheckpoint(getDatabase(), sessionId).lastConsumedEventId,
     )
 
-    const isSoleAgent = firstPromptContext.task.agentIds?.length === 1
+    // 与 reply-reminder 同源：取投递上下文里随 catch-up 页刷新的在岗成员，
+    // 而不是会话启动时的快照（任务中途加/减 Agent 后，快照会一直过期）。
+    const agentIds =
+      firstPromptContext.deliveryContext?.agentIds ?? firstPromptContext.task.agentIds ?? []
+    const isSoleAgent = agentIds.length === 1
 
     // 保存批量处理前的水位，供 commit 判断是否推进
     const previousLastConsumed = lastConsumed

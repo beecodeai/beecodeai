@@ -1228,6 +1228,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
           [529838, 'Executor'],
           [346360, 'Reviewer'],
         ]),
+        agentIds: [529838, 346360],
         credentials: new Map(),
         referencedRepos: new Map(),
       },
