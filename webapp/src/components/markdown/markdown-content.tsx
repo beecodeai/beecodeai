@@ -22,6 +22,7 @@ import {
 } from '@/components/attachment-preview/action-sheet-store'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
+import { resolveLang } from '@/lib/shiki'
 import { cn } from '@/lib/utils'
 import type { ProjectedPullRequestLink } from '@/services/pull-request-projection'
 import { fileActionKind } from '@/utils/file-action'
@@ -33,6 +34,7 @@ import {
   withExtensionFallback,
 } from '@/utils/file-resource-url'
 import { CodeBlock } from './code-block'
+import { DiffBlock } from './diff-block'
 import { InlineCode } from './inline-code'
 import { transformMarkdownUrl } from './markdown-url'
 import { MermaidBlock } from './mermaid-block'
@@ -283,6 +285,9 @@ export const MarkdownContent = memo(function MarkdownContent({
       const isBlock = /language-/.test(codeClassName || '') || String(children).includes('\n')
 
       if (isBlock) {
+        if (resolveLang(lang) === 'diff') {
+          return <DiffBlock source={rawCode} isStreaming={isStreaming} />
+        }
         if (!readonly && enableMermaid && lang.toLowerCase() === 'mermaid') {
           return (
             <MermaidBlock
