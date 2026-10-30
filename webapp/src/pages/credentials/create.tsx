@@ -49,6 +49,8 @@ import { useCredentialFiles } from './use-credential-files'
 const ENV_TEXT_MAX_BYTES = 100 * 1024
 const CONFLICT_MESSAGE = '该凭证已被其他终端修改，已刷新为最新；请确认后重新保存'
 const EMPTY_FILES_KEY = JSON.stringify(buildFilesPayload([]))
+// 团队凭证是团队资源：团队成员均可见、可管理并查看密钥；高敏令牌建议放个人凭证。
+const TEAM_VISIBILITY_HINT = '团队成员均可见；高敏令牌建议放个人凭证'
 
 type Ownership = 'personal' | 'team'
 
@@ -418,6 +420,11 @@ export function CredentialForm() {
                     </button>
                   )}
               </div>
+              {(detail.scope === 'team' || ownershipDirty) && (
+                <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+                  {TEAM_VISIBILITY_HINT}
+                </p>
+              )}
               {ownershipDirty && (
                 <p className="mt-2 text-[12px] text-amber-700">
                   保存后生效；原归属方（含你自己）可能失去管理权，已授权该凭证的任务保留授权。
@@ -467,6 +474,9 @@ export function CredentialForm() {
                     </span>
                     <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
                   </button>
+                  <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+                    {TEAM_VISIBILITY_HINT}
+                  </p>
                 </FormField>
               )}
             </>

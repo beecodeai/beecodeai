@@ -174,6 +174,7 @@ describe('CredentialForm', () => {
 
     renderAt('/credentials/create', '/credentials/create')
     fireEvent.click(screen.getByRole('button', { name: '仅自己' }))
+    expect(screen.queryByText(/团队成员均可见/)).toBeNull()
     fireEvent.change(screen.getByPlaceholderText('例如 阿里云 OSS'), {
       target: { value: '个人' },
     })
@@ -192,6 +193,7 @@ describe('CredentialForm', () => {
 
     renderAt('/credentials/create', '/credentials/create')
     fireEvent.click(screen.getByRole('button', { name: '团队' }))
+    expect(screen.getByText('团队成员均可见；高敏令牌建议放个人凭证')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('例如 阿里云 OSS'), {
       target: { value: '团队凭证' },
     })
@@ -272,6 +274,36 @@ describe('CredentialForm', () => {
     expect(screen.queryByRole('button', { name: '删除凭证' })).toBeNull()
     expect(screen.getByRole('switch', { name: '自动授权' })).toBeDisabled()
     expect(screen.getByText('你没有管理该凭证的权限')).toBeInTheDocument()
+  })
+
+  it('团队凭证详情提示团队成员均可见；个人凭证不提示', async () => {
+    getMock.mockResolvedValue(detail())
+    const teamView = renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByDisplayValue('旧描述')
+    expect(screen.getByText('团队成员均可见；高敏令牌建议放个人凭证')).toBeInTheDocument()
+    teamView.unmount()
+
+    getMock.mockResolvedValue(
+      detail({ scope: 'personal', teamId: null, teamName: null, ownerUserId: 1, ownerName: '我' }),
+    )
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByDisplayValue('旧描述')
+    expect(screen.queryByText(/团队成员均可见/)).toBeNull()
+  })
+
+  it('个人凭证改归属到团队时提前提示团队成员均可见', async () => {
+    getMock.mockResolvedValue(
+      detail({ scope: 'personal', teamId: null, teamName: null, ownerUserId: 1, ownerName: '我' }),
+    )
+
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByDisplayValue('旧描述')
+    expect(screen.queryByText(/团队成员均可见/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '更换归属' }))
+    const targets = await screen.findAllByRole('button', { name: '团队一' })
+    fireEvent.click(targets[targets.length - 1]!)
+    expect(screen.getByText('团队成员均可见；高敏令牌建议放个人凭证')).toBeInTheDocument()
   })
 
   it('已删除凭证：服务端 404，详情按不存在处理', async () => {
