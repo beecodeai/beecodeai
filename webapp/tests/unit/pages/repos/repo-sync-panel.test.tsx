@@ -86,7 +86,7 @@ describe('代码同步列表', () => {
     expect(screen.getAllByText(/上次尝试/).length).toBeGreaterThan(0)
     expect(screen.getByText('2 个同步目标')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '同步全部' })).toBeInTheDocument()
-    expect(screen.getByText(/提交时同步 · 每 2 小时兜底/)).toBeInTheDocument()
+    expect(screen.getByText(/代码提交后同步 · 每 2 小时兜底/)).toBeInTheDocument()
     expect(screen.queryByText('以下操作立即生效')).not.toBeInTheDocument()
     // 每条只有删除；没有单条同步 / 编辑 / 替换。
     expect(screen.getAllByRole('button', { name: '删除' })).toHaveLength(2)
@@ -104,7 +104,7 @@ describe('代码同步列表', () => {
     expect(await screen.findByText('还没有代码同步')).toBeInTheDocument()
     expect(screen.getByText(/一个代码库可以添加多个同步目标/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '添加同步目标' })).toBeInTheDocument()
-    expect(screen.getByText('提交时同步 · 每 2 小时兜底')).toBeInTheDocument()
+    expect(screen.getByText(/代码提交后同步 · 每 2 小时兜底/)).toBeInTheDocument()
     expect(screen.queryByText('以下操作立即生效')).not.toBeInTheDocument()
   })
 

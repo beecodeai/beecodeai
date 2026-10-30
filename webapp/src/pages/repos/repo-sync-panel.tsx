@@ -34,8 +34,11 @@ interface RepoSyncPanelProps {
 const SYNC_POLL_INTERVAL_MS = 3000
 /** 首次轮询稍等，给后台任务启动时间。 */
 const SYNC_POLL_DELAY_MS = 1000
-const SYNC_MIN_TIMEOUT_MS = 310_000
-const SYNC_TIMEOUT_PER_MIRROR_MS = 300_000
+/**
+ * 前端轮询窗口与服务端后台超时解耦：服务端按目标数算（最长数分钟），
+ * 客户端只等一个合理时长，过了不再死等，提示「仍在后台同步」并留给用户刷新。
+ */
+const SYNC_POLL_WINDOW_MS = 60_000
 
 const STATUS_META: Record<
   RepoPushMirrorStatus,
@@ -78,6 +81,7 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [unknown, setUnknown] = useState(false)
+  const [stalled, setStalled] = useState(false)
   const [syncBusy, setSyncBusy] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [addResetToken, setAddResetToken] = useState(0)
@@ -102,43 +106,39 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
     }
   }, [])
 
-  const startPolling = useCallback(
-    (mirrorCount: number) => {
-      stopPolling()
-      pollActive.current = true
-      pollDeadline.current =
-        Date.now() +
-        Math.max(SYNC_MIN_TIMEOUT_MS, mirrorCount * SYNC_TIMEOUT_PER_MIRROR_MS + 60_000)
-      setUnknown(false)
+  const startPolling = useCallback(() => {
+    stopPolling()
+    pollActive.current = true
+    pollDeadline.current = Date.now() + SYNC_POLL_WINDOW_MS
+    setUnknown(false)
+    setStalled(false)
 
-      const tick = async () => {
+    const tick = async () => {
+      if (!pollActive.current) return
+      try {
+        const next = await requireRepoModule().pushMirrorGet({ repoId })
         if (!pollActive.current) return
-        try {
-          const next = await requireRepoModule().pushMirrorGet({ repoId })
-          if (!pollActive.current) return
-          setView(next)
-          if (!next.syncing) {
-            stopPolling()
-            return
-          }
-          if (Date.now() >= pollDeadline.current) {
-            // 结果未知不是服务端状态：停轮询、提示稍后刷新，不谎报成功。
-            setUnknown(true)
-            stopPolling()
-            return
-          }
-          pollTimer.current = setTimeout(() => void tick(), SYNC_POLL_INTERVAL_MS)
-        } catch {
-          if (!pollActive.current) return
-          setUnknown(true)
+        setView(next)
+        if (!next.syncing) {
           stopPolling()
+          return
         }
+        if (Date.now() >= pollDeadline.current) {
+          // 服务端后台任务仍在跑：停轮询，提示「仍在后台同步」，不谎报成功也不假装失败。
+          setStalled(true)
+          stopPolling()
+          return
+        }
+        pollTimer.current = setTimeout(() => void tick(), SYNC_POLL_INTERVAL_MS)
+      } catch {
+        if (!pollActive.current) return
+        setUnknown(true)
+        stopPolling()
       }
+    }
 
-      pollTimer.current = setTimeout(() => void tick(), SYNC_POLL_DELAY_MS)
-    },
-    [repoId, stopPolling],
-  )
+    pollTimer.current = setTimeout(() => void tick(), SYNC_POLL_DELAY_MS)
+  }, [repoId, stopPolling])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -147,7 +147,8 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
       const next = await requireRepoModule().pushMirrorGet({ repoId })
       setView(next)
       setUnknown(false)
-      if (next.syncing) startPolling(next.mirrors.length)
+      setStalled(false)
+      if (next.syncing) startPolling()
       else stopPolling()
     } catch (cause) {
       setLoadError(errorSummary(cause, '读取代码同步失败，请稍后重试'))
@@ -159,6 +160,7 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
   useEffect(() => {
     setView(null)
     setUnknown(false)
+    setStalled(false)
     void load()
     return stopPolling
   }, [load, stopPolling])
@@ -167,6 +169,7 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
     if (!view || view.mirrors.length === 0 || syncBusy) return
     setSyncBusy(true)
     setUnknown(false)
+    setStalled(false)
     try {
       const result = await requireRepoModule().pushMirrorSync({ repoId })
       const active = result.started || result.queued
@@ -175,7 +178,7 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
           ? { ...current, syncing: active, syncPending: result.queued || current.syncPending }
           : current,
       )
-      if (active) startPolling(view.mirrors.length)
+      if (active) startPolling()
     } catch (cause) {
       toast.error(errorSummary(cause, '同步失败，请稍后重试'))
     } finally {
@@ -210,7 +213,8 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
       setAddDraft(null)
       setView(next)
       setUnknown(false)
-      if (next.syncing) startPolling(next.mirrors.length)
+      setStalled(false)
+      if (next.syncing) startPolling()
       toast.success('已添加同步目标')
     } catch (cause) {
       // 失败回到整页 Sheet，字段不清空，错误显示在表单顶部。
@@ -234,7 +238,7 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
       })
       setView(next)
       setDeleteTarget(null)
-      if (next.syncing) startPolling(next.mirrors.length)
+      if (next.syncing) startPolling()
       toast.success('已删除同步目标')
     } catch (cause) {
       setDeleteError(errorSummary(cause, '删除失败，该同步可能仍在推送，请重试'))
@@ -244,7 +248,9 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
   }
 
   const locked = view?.archived === true || view?.repoMissing === true
-  const detail = detailTarget?.error?.detail ?? (detailTarget?.error ? formatErrorDetail(detailTarget.error) : '')
+  const detail =
+    detailTarget?.error?.detail ??
+    (detailTarget?.error ? formatErrorDetail(detailTarget.error) : '')
 
   return (
     <div className="pb-6">
@@ -283,16 +289,18 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
         ) : null
       ) : view.repoMissing ? null : (
         <>
-          {view.syncing || unknown ? (
+          {view.syncing || unknown || stalled ? (
             <div
               className={cn(
                 'mx-4 mt-4 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[13px] leading-5',
-                unknown ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-700',
+                unknown || stalled ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-700',
               )}
             >
-              {unknown ? (
+              {unknown || stalled ? (
                 <>
-                  <span className="min-w-0 flex-1">结果未知，稍后刷新。</span>
+                  <span className="min-w-0 flex-1">
+                    {unknown ? '结果未知，稍后刷新。' : '仍在后台同步，稍后刷新。'}
+                  </span>
                   <button
                     type="button"
                     className="shrink-0 font-medium text-primary"
@@ -331,7 +339,8 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
                 添加同步目标
               </Button>
               <p className="mt-3 text-[12px] leading-5 text-muted-foreground">
-                提交时同步 · 每 2 小时兜底
+                代码提交后同步 · 每 2 小时兜底。多个同步目标独立同步；一个失败不影响另一个。
+                「同步全部」会同步所有目标。
               </p>
             </div>
           ) : (
@@ -376,7 +385,7 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
               </div>
 
               <p className="px-4 pt-4 text-[12px] leading-5 text-muted-foreground">
-                提交时同步 · 每 2 小时兜底。多个同步目标独立同步；一个失败不影响另一个。
+                代码提交后同步 · 每 2 小时兜底。多个同步目标独立同步；一个失败不影响另一个。
                 「同步全部」会同步所有目标。
               </p>
             </>
@@ -417,7 +426,6 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
           </div>
           <DrawerFooter className="flex-row gap-2">
             <Button
-              variant="destructive"
               size="lg"
               className="flex-1"
               disabled={adding}
@@ -462,9 +470,9 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
           ) : null}
           <DrawerFooter className="flex-row gap-2">
             <Button
-              variant="destructive"
+              variant="outline"
               size="lg"
-              className="flex-1"
+              className="flex-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
               disabled={deleting}
               onClick={() => void confirmDelete()}
             >

@@ -1508,8 +1508,9 @@ export function RepoForm() {
           </div>
           <DrawerFooter>
             <Button
-              variant="destructive"
+              variant="outline"
               size="lg"
+              className="border-destructive/40 px-4 text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={handleDelete}
               disabled={deleting || impactLoading || Boolean(impactError)}
             >
