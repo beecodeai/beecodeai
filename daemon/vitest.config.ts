@@ -5,6 +5,7 @@ import { configDefaults, defineConfig } from 'vitest/config'
 import { integrationTestFiles } from './vitest.test-files.ts'
 
 const zodCompat = fileURLToPath(new URL('./tests/support/zod-bun-vitest.ts', import.meta.url))
+const metricsDir = process.env.BEECODEAI_TEST_METRICS_DIR
 
 export default defineConfig({
   plugins: [
@@ -33,5 +34,8 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     exclude: [...configDefaults.exclude, ...integrationTestFiles],
     setupFiles: ['tests/setup.ts'],
+    ...(metricsDir
+      ? { reporters: ['default', ['json', { outputFile: resolve(metricsDir, 'unit.json') }]] }
+      : {}),
   },
 })
