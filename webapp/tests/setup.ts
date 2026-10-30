@@ -114,3 +114,10 @@ if (typeof globalThis.localStorage === 'undefined' || !globalThis.localStorage) 
 if (typeof document !== 'undefined' && typeof document.elementFromPoint !== 'function') {
   document.elementFromPoint = () => null
 }
+
+// jsdom 不实现 Range 的布局方法；编辑器有内容时聚焦会经 ProseMirror 的
+// coordsAtPos → Range#getClientRects。补空实现让其降级，避免 unhandled error。
+if (typeof Range !== 'undefined' && typeof Range.prototype.getClientRects !== 'function') {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0)
+}

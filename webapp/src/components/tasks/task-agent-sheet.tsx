@@ -171,7 +171,14 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
       onOpenChange={(next) => !next && onClose()}
       onAnimationEnd={(nextOpen) => !nextOpen && onAfterClose?.()}
     >
-      <DrawerContent aria-describedby={undefined}>
+      <DrawerContent
+        aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          // 回焦统一交给调用方的 onAfterClose：触摸设备只有操作写入内容才回焦；
+          // 默认回焦会把焦点还给输入框，让手机多弹一次软键盘。
+          event.preventDefault()
+        }}
+      >
         <DrawerTitle className="sr-only">@ 团队成员</DrawerTitle>
         <div
           role="tablist"

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   getBossWorkflowActions,
-  isHumanWorkflowContentOptional,
   WORKFLOW_ACTION_LABELS,
   WORKFLOW_ACTIONS,
   WORKFLOW_STAGE_LABELS,
@@ -40,12 +39,6 @@ describe('task workflow UI rules', () => {
     expect(workflowActionLabel('confirm', 'acceptance')).toBe('验收通过')
     expect(workflowActionLabel('reject', 'acceptance')).toBe('退回实施')
     expect(WORKFLOW_ACTION_LABELS.reject).toBe('退回实施')
-  })
-
-  it('lets every Human workflow action except accept omit comment content', () => {
-    for (const action of WORKFLOW_ACTIONS) {
-      expect(isHumanWorkflowContentOptional(action)).toBe(action !== 'accept')
-    }
   })
 
   it('appends the privilege action without changing workflow stage', () => {

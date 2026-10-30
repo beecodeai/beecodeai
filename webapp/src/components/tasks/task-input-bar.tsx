@@ -45,11 +45,7 @@ import {
   toggleMentionedAgentRole,
 } from '@/lib/task-agent-changes.js'
 import { isTaskRunning } from '@/lib/task-state.js'
-import {
-  type AnyWorkflowStage,
-  isHumanWorkflowContentOptional,
-  type WorkflowAction,
-} from '@/lib/task-workflow.js'
+import { type AnyWorkflowStage, type WorkflowAction } from '@/lib/task-workflow.js'
 import { getAccountScope } from '@/services/account-scope.js'
 import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
@@ -65,6 +61,7 @@ import {
 import { useTaskStore } from '@/services/task-store.js'
 import { useUserStore } from '@/services/user-store.js'
 import { bytesToBase64 } from '@/utils/credential-files'
+import { isTouchPrimary } from '@/utils/platform'
 
 interface TaskInputBarProps {
   taskId: number
@@ -152,6 +149,8 @@ export function TaskInputBar({
 }: TaskInputBarProps) {
   const runtime = useOptionalAppRuntime()
   const editorRef = useRef<TaskMessageEditorRef>(null)
+  // 面板打开时的输入快照：只有面板里的操作真的往输入框写了内容，关闭后才需要回焦。
+  const sheetTextSnapshotRef = useRef<string | null>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [workflowSheetOpen, setWorkflowSheetOpen] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
@@ -266,11 +265,13 @@ export function TaskInputBar({
     [taskId, draftStore, setDraftAgentChanges],
   )
 
-  const workflowContentOptional =
-    selectedWorkflowAction !== null && isHumanWorkflowContentOptional(selectedWorkflowAction)
   // 单一「能否发送」判定：发送按钮、发送动作与 Ctrl/⌘+Enter 共用同一份内容判断。
+  // 流程动作的正文对负责人可选，选中动作本身就可以发送（附件等要求由 server 校验）。
   const canSend = Boolean(
-    input.trim() || attachments.length > 0 || agentChanges.length > 0 || workflowContentOptional,
+    input.trim() ||
+      attachments.length > 0 ||
+      agentChanges.length > 0 ||
+      selectedWorkflowAction !== null,
   )
 
   const handleSend = useCallback(async () => {
@@ -378,6 +379,17 @@ export function TaskInputBar({
   ])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
+  const rememberSheetText = useCallback(() => {
+    sheetTextSnapshotRef.current = textRef.current
+  }, [])
+  // 桌面端面板关闭后始终回焦（Ctrl/⌘+Enter 可直接发送）；
+  // 触摸设备只有操作往输入框写入了内容才回焦：切角色、选流程动作只会多弹一次软键盘。
+  const restoreEditorFocusAfterSheet = useCallback(() => {
+    const textAtOpen = sheetTextSnapshotRef.current
+    sheetTextSnapshotRef.current = null
+    if (isTouchPrimary() && (textAtOpen === null || textAtOpen === textRef.current)) return
+    restoreEditorFocus()
+  }, [restoreEditorFocus])
   const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
   const handleMentionPick = useCallback(
     (agentId: number) => {
@@ -397,6 +409,7 @@ export function TaskInputBar({
     [getUser, restoreEditorFocus],
   )
   const openMentionPicker = useCallback(() => {
+    rememberSheetText()
     setMentionPickerOpen(true)
     // 代码库的智能体只在 repo/get 详情里；打开选择器时按需拉取。
     if (task && task.repoId !== null)
@@ -404,11 +417,12 @@ export function TaskInputBar({
         .getState()
         .fetchRepo(task.repoId)
         .catch(() => undefined)
-  }, [task])
+  }, [rememberSheetText, task])
   const handleTriggeredMention = useCallback(() => {
     if (isClosed) return
-    editorRef.current?.consumeMentionTrigger()
     openMentionPicker()
+    // 先记录快照（此时 @ 还在），再删掉触发用的 @：取消选择后仍然回到输入状态。
+    editorRef.current?.consumeMentionTrigger()
   }, [isClosed, openMentionPicker])
 
   const handleSubmitShortcut = useCallback(() => {
@@ -449,7 +463,10 @@ export function TaskInputBar({
           currentStage={currentWorkflowStage}
           onTrigger={onTrigger}
           onOpenAgents={openMentionPicker}
-          onOpenWorkflow={() => setWorkflowSheetOpen(true)}
+          onOpenWorkflow={() => {
+            rememberSheetText()
+            setWorkflowSheetOpen(true)
+          }}
           onCloseTask={onCloseTask}
           onReopenTask={onReopenTask}
         />
@@ -535,7 +552,7 @@ export function TaskInputBar({
           pendingChanges={agentChanges}
           mentionedAgentIds={mentionedAgentIds}
           onClose={closeAgentSheet}
-          onAfterClose={restoreEditorFocus}
+          onAfterClose={restoreEditorFocusAfterSheet}
           onMention={handleMentionPick}
           onToggleChange={handleToggleAgentChange}
           onToggleMentionedRole={handleToggleMentionedRole}
@@ -552,7 +569,7 @@ export function TaskInputBar({
         onSelect={(action) => {
           setSelectedWorkflowAction(action)
         }}
-        onAfterClose={restoreEditorFocus}
+        onAfterClose={restoreEditorFocusAfterSheet}
         autoFollowUp={autoFollowUp}
         onToggleAutoFollowUp={onToggleAutoFollowUp}
       />
