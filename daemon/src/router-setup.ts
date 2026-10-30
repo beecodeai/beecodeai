@@ -189,10 +189,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.workfile.validate, workfile.validate)
   router.register(Methods.workfile.read, workfile.read)
 
-  const gitea = createGiteaHandlers(() => {
-    const config = options.getComputerConfig?.()
-    return { serverUrl: config?.serverUrl ?? null }
-  })
+  const gitea = createGiteaHandlers()
   router.register(Methods.gitea.configure, gitea.configure)
   router.register(Methods.gitea.status, gitea.status)
   router.register(Methods.gitea.clear, gitea.clear)
