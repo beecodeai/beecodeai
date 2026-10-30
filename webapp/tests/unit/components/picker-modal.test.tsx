@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { PickerModal } from '@/components/picker-modal'
 
@@ -167,5 +167,173 @@ describe('PickerModal 归属标签 / 搜索空态', () => {
 
     fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'zzz' } })
     expect(screen.queryByText('alpha')).not.toBeInTheDocument()
+  })
+})
+
+describe('PickerModal 分组 / 折叠', () => {
+  const groups = [
+    {
+      key: 'team:1',
+      title: '当前团队 · beecodeai',
+      defaultExpanded: true,
+      items: [
+        { id: 1, label: 'A1' },
+        { id: 2, label: 'A2' },
+      ],
+    },
+    {
+      key: 'personal',
+      title: '个人凭证',
+      defaultExpanded: true,
+      items: [{ id: 3, label: 'P1' }],
+    },
+    {
+      key: 'team:2',
+      title: '安捷物流',
+      defaultExpanded: false,
+      items: [{ id: 4, label: 'B1' }],
+    },
+    {
+      key: 'team:3',
+      title: '空团队',
+      defaultExpanded: true,
+      items: [],
+    },
+  ]
+
+  function groupedPicker(overrides: Record<string, unknown> = {}) {
+    return (
+      <PickerModal
+        visible
+        title="引用凭证"
+        groups={groups}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        searchable
+        searchPlaceholder="搜索凭证"
+        searchEmptyText="没有找到匹配的凭证"
+        emptyText="暂无可用凭证"
+        {...overrides}
+      />
+    )
+  }
+
+  it('默认展开当前团队和个人，其他团队收起；空组标题不显示', () => {
+    render(groupedPicker())
+    expect(screen.getByText('A1')).toBeInTheDocument()
+    expect(screen.getByText('P1')).toBeInTheDocument()
+    expect(screen.queryByText('B1')).not.toBeInTheDocument()
+    expect(screen.queryByText('空团队')).not.toBeInTheDocument()
+
+    const currentHeader = screen.getByText('当前团队 · beecodeai').closest('button')
+    expect(currentHeader).toHaveAttribute('aria-expanded', 'true')
+    expect(within(currentHeader as HTMLElement).getByText('2 个')).toBeInTheDocument()
+
+    const otherHeader = screen.getByText('安捷物流').closest('button')
+    expect(otherHeader).toHaveAttribute('aria-expanded', 'false')
+    expect(within(otherHeader as HTMLElement).getByText('1 个')).toBeInTheDocument()
+  })
+
+  it('每组独立折叠；标题整行可点，数量与箭头始终在场', () => {
+    render(groupedPicker())
+    fireEvent.click(screen.getByText('当前团队 · beecodeai'))
+    expect(screen.queryByText('A1')).not.toBeInTheDocument()
+    expect(screen.getByText('P1')).toBeInTheDocument()
+    expect(screen.getByText('当前团队 · beecodeai').closest('button')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    fireEvent.click(screen.getByText('安捷物流'))
+    expect(screen.getByText('B1')).toBeInTheDocument()
+    expect(screen.getByText('安捷物流').closest('button')).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('搜索只留有命中的组，标题静态无箭头；清空回默认（不恢复手工折叠）', () => {
+    render(groupedPicker())
+    fireEvent.click(screen.getByText('当前团队 · beecodeai'))
+    fireEvent.change(screen.getByLabelText('搜索凭证'), { target: { value: '安捷' } })
+
+    expect(screen.getByText('B1')).toBeInTheDocument()
+    expect(screen.queryByText('A1')).not.toBeInTheDocument()
+    expect(screen.getByText('安捷物流').closest('button')).toBeNull()
+    expect(screen.getByText('1 个匹配')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('清空搜索'))
+    expect(screen.getByText('A1')).toBeInTheDocument()
+    expect(screen.getByText('P1')).toBeInTheDocument()
+    expect(screen.queryByText('B1')).not.toBeInTheDocument()
+    expect(screen.getByText('当前团队 · beecodeai').closest('button')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+  })
+
+  it('删空搜索同样回默认；组标题也参与搜索', () => {
+    render(groupedPicker())
+    fireEvent.click(screen.getByText('当前团队 · beecodeai'))
+    const input = screen.getByLabelText('搜索凭证')
+    fireEvent.change(input, { target: { value: '个人' } })
+    expect(screen.getByText('P1')).toBeInTheDocument()
+    expect(screen.queryByText('A1')).not.toBeInTheDocument()
+    fireEvent.change(input, { target: { value: '' } })
+    expect(screen.getByText('A1')).toBeInTheDocument()
+    expect(screen.getByText('当前团队 · beecodeai').closest('button')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+  })
+
+  it('重新打开重置为默认展开', () => {
+    const { rerender } = render(groupedPicker())
+    fireEvent.click(screen.getByText('当前团队 · beecodeai'))
+    expect(screen.queryByText('A1')).not.toBeInTheDocument()
+
+    rerender(groupedPicker({ visible: false }))
+    rerender(groupedPicker({ visible: true }))
+    expect(screen.getByText('A1')).toBeInTheDocument()
+    expect(screen.getByText('当前团队 · beecodeai').closest('button')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+  })
+
+  it('readable 禁用行不整行降透明，用 #999 文本和当前任务说明', () => {
+    render(
+      groupedPicker({
+        disabledTone: 'readable',
+        groups: [
+          {
+            key: 'team:1',
+            title: '当前团队 · beecodeai',
+            defaultExpanded: true,
+            items: [{ id: 1, label: 'A1', disabled: true, disabledDescription: '当前任务' }],
+          },
+        ],
+      }),
+    )
+    const row = screen.getByText('A1').closest('button') as HTMLButtonElement
+    expect(row).toBeDisabled()
+    expect(row.className).not.toContain('opacity-40')
+    expect(screen.getByText('A1')).toHaveClass('text-[#999]')
+    expect(screen.getByText('当前任务')).toHaveClass('text-muted-foreground')
+  })
+
+  it('默认禁用样式保持整行降透明', () => {
+    render(
+      groupedPicker({
+        groups: [
+          {
+            key: 'team:1',
+            title: '当前团队 · beecodeai',
+            defaultExpanded: true,
+            items: [{ id: 1, label: 'A1', disabled: true }],
+          },
+        ],
+      }),
+    )
+    expect((screen.getByText('A1').closest('button') as HTMLButtonElement).className).toContain(
+      'opacity-40',
+    )
   })
 })

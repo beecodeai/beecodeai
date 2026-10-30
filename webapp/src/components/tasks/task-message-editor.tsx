@@ -781,7 +781,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           {children}
         </div>
 
-        {/* Credential Picker: 凭证（代码库在前、个人在后）/ 临时（添加临时凭证表单） */}
+        {/* Credential Picker: 分组凭证（当前团队 / 个人 / 其他团队）/ 临时（添加临时凭证表单） */}
         <PickerModal
           visible={credentialPickerOpen}
           title="引用凭证"
@@ -806,7 +806,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 }
               : undefined
           }
-          items={credentialCandidates.items}
+          groups={credentialCandidates.groups}
+          loading={!credentialCandidates.loaded}
           onSelect={handleCredentialPick}
           searchable
           searchPlaceholder="搜索凭证"
@@ -821,6 +822,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           title="引用代码库"
           repos={repos}
           disabledId={repoId ?? null}
+          teamId={teamId ?? null}
+          groupByTeam
+          currentLast
+          currentLabel="当前任务"
           subtitle="description"
           onSelect={handleRepoPick}
           onClose={() => setRepoPickerOpen(false)}
