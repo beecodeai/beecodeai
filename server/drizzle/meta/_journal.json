@@ -78,6 +78,13 @@
       "when": 1793288355206,
       "tag": "0010_repos_archived",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1793298072012,
+      "tag": "0011_memory_value",
+      "breakpoints": true
     }
   ]
 }
