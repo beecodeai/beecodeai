@@ -6,6 +6,7 @@
  */
 
 import type { RuntimeSessionHandle } from '../runtime/interface'
+import type { BriefingReminderKey } from '../services/briefing-due-reminder'
 import type { FirstPromptContext } from '../services/event-first-prompt'
 import type { ReplyReminderState } from '../services/reply-reminder'
 import type { SessionStreamBuffer } from './buffer'
@@ -127,6 +128,8 @@ export interface SessionEntry {
   /** 本会话已取走的输入批次数；turn 结束后用来判断期间是否已开新 turn。 */
   batchesDrained: number
   replyReminder?: ReplyReminderState
+  /** 上一次收口提醒的情况键：同一 state + 锚点不重复提醒。 */
+  briefingReminder?: BriefingReminderKey
 }
 
 export interface SessionRegistryOptions {

@@ -113,6 +113,8 @@ export const REPO_READ_SCOPE = {
     param: 'sessionId',
     allowSystemTest: true,
   },
+  // 只返回聚合状态和事件 id，不返回评论正文；会话归属由 handler 的 assertSessionComputer 校验。
+  'daemon/task/briefingDue': { kind: 'none' },
   'daemon/task/cleanupCandidates': { kind: 'none' },
   'memory/delete': { kind: 'none' },
   'memory/get': { kind: 'none' },

@@ -20,6 +20,7 @@ import type { RpcHandler } from './rpc.js'
 import { registerSearchRoutes } from './search/search-routes.js'
 import { registerServerConfigRoutes } from './server-config-routes.js'
 import { registerSessionRoutes } from './session-routes.js'
+import { registerTaskBriefingRoutes } from './task-briefing-routes.js'
 import { registerTaskCleanupRoutes } from './task-cleanup-routes.js'
 import { registerTaskRoutes } from './task-routes.js'
 import { registerTeamRoutes } from './team-routes.js'
@@ -42,6 +43,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerSearchRoutes,
     registerServerConfigRoutes,
     registerTaskRoutes,
+    registerTaskBriefingRoutes,
     registerTaskCleanupRoutes,
     registerSessionRoutes,
     registerCredentialRoutes,

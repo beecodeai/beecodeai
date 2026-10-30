@@ -25,7 +25,7 @@ import {
 
 /** 返回 userIds 中真实存在且 active 的用户，保持输入顺序。 */
 export async function activeUserIdsInOrder(
-  db: TaskTransaction,
+  db: Pick<ServerOrm, 'select'>,
   userIds: number[],
 ): Promise<number[]> {
   const unique = [...new Set(userIds)]

@@ -70,6 +70,7 @@ describe('repo read scope registry', () => {
       'daemon/computer/enroll',
       'daemon/computer/heartbeat',
       'daemon/hostSync',
+      'daemon/task/briefingDue',
       'daemon/task/cleanupCandidates',
     ])
       expect(REPO_READ_SCOPE[method]).toEqual({ kind: 'none' })

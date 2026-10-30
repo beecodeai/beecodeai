@@ -62,6 +62,7 @@ export const SERVER_METHODS = [
   'daemon/session/binding/get',
   'daemon/session/contextReset',
   'daemon/session/taskEventsCatchUp',
+  'daemon/task/briefingDue',
   'daemon/task/cleanupCandidates',
   'memory/delete',
   'memory/get',
