@@ -24,7 +24,11 @@ export interface TestDatabase {
 }
 
 export async function createTestDatabase(prefix: string): Promise<TestDatabase> {
-  const databaseName = `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 12)}`
+  // PostgreSQL 标识符上限 63 字节：前缀过长时随机后缀会被截断掉，让不同用例落到同一个
+  // 长达 63 字符的库名上；上一次异常退出留下的库会让这一次 CREATE DATABASE 直接失败。
+  // 先按上限裁短前缀，保证随机后缀完整保留。
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
+  const databaseName = `${prefix.slice(0, 63 - suffix.length - 1)}_${suffix}`
   if (!/^[a-z][a-z0-9_]+$/.test(databaseName)) throw new Error('Invalid test database name')
   const adminUrl = required('PG17_DATABASE_URL')
   const appBaseUrl = required('PG17_APP_DATABASE_URL')
