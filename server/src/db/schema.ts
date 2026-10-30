@@ -401,11 +401,15 @@ export const memoryEntries = pgTable(
     updatedAt: timestamp('updatedAt').notNull(),
     deletedAt: timestamp('deletedAt'),
     deletedByUserId: integer('deletedByUserId'),
-    // 召回标记：被外部任务（sourceTaskId 之外）用 mention://memory 引用过。
+    // 召回标记：仅观察数据，不参与容量淘汰。被外部任务（sourceTaskId 之外）用 mention://memory 引用过。
     firstRecalledAt: timestamp('firstRecalledAt'),
     firstRecalledTaskId: integer('firstRecalledTaskId'),
     lastRecalledAt: timestamp('lastRecalledAt'),
     lastRecalledTaskId: integer('lastRecalledTaskId'),
+    // 被负责人 confirm 的提案（正文或 .md 附件）引用过几次；只参与自己的价值分，最多计 5 次。
+    confirmedProposalCitationCount: integer('confirmedProposalCitationCount').notNull().default(0),
+    // 最近一次计入引用的提案事件；同一提案重复 confirm 不重复计。
+    lastConfirmedProposalEventId: integer('lastConfirmedProposalEventId'),
   },
   (table) => [
     check('memoryEntries_kind', sql`${table.kind} IN ('quote','reinforce','forgot')`),

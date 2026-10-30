@@ -916,6 +916,49 @@ describe('memoryEntries restore', () => {
     ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
   })
 
+  it('遗忘父条时 active 子条级联 forgotten；已删除的子条保持删除、仍可恢复', async () => {
+    const quote = await acceptQuote()
+    const active = await addReinforce(quote.id, 1)
+    const removed = await addReinforce(quote.id, 2)
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: removed.id })
+    const forget = await recordMemoryEntry(orm(), {
+      author: agent(14, 102),
+      actor: ACTOR_OWNER,
+      eventId: 1202,
+      content: FORGET_CONTENT,
+      sourceText: COMMENT_2,
+      background: 'b',
+      exposition: 'r',
+      forgetId: quote.id,
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(15, 102),
+      actor: ACTOR_OWNER,
+      id: forget.id,
+      action: 'accept',
+    })
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: active.id })).entry.status).toBe(
+      'forgotten',
+    )
+    const removedAfter = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: removed.id })
+    expect(removedAfter.entry.status).toBe('active')
+    expect(removedAfter.entry.deletedAt).not.toBeNull()
+  })
+
+  it('删除父条不动子条：子条留在库里，恢复父条后一起回来', async () => {
+    const quote = await acceptQuote()
+    const child = await addReinforce(quote.id, 1)
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+    const childAfter = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: child.id })
+    expect(childAfter.entry.status).toBe('active')
+    expect(childAfter.entry.selfDeleted).toBe(false)
+    expect(childAfter.entry.deletedReason).toBe('parent-deleted')
+    await restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+    const parent = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
+    expect(parent.entry.deletedAt).toBeNull()
+    expect(parent.entry.reinforceCount).toBe(1)
+  })
+
   it('普通 Agent 可恢复容量淘汰的 quote', async () => {
     await insertFilledQuote({
       id: 901,

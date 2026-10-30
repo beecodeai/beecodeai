@@ -205,7 +205,7 @@ describe('MemoryDetailPage', () => {
 
     expect(await screen.findByText('系统已自动淘汰这条记忆')).toBeInTheDocument()
     expect(
-      screen.getByText('记忆容量满时，系统淘汰了零召回且最久未活动的一条。'),
+      screen.getByText('记忆容量满时，系统淘汰了价值最低、最久未活动的一条。'),
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '恢复这条记忆' }))
 
@@ -267,10 +267,8 @@ describe('MemoryDetailPage', () => {
       )
     renderDetail(12, true)
 
-    expect(await screen.findByText('系统已清理这条冗余强化')).toBeInTheDocument()
-    expect(
-      screen.getByText('记忆容量满时，系统优先清理了所属记忆仍有多条强化的冗余记录。'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('系统已按价值淘汰这条强化')).toBeInTheDocument()
+    expect(screen.getByText('记忆容量满时，系统按价值淘汰了这条强化。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '恢复这条强化' }))
     await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith(12))
   })

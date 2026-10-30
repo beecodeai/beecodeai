@@ -12,6 +12,7 @@ import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { recordConfirmedProposalCitations } from './services/memory-entries.js'
 import { recordMemoryRecallFromAttachments } from './services/memory-recall.js'
 import { estimateTokens } from './services/token-estimator.js'
 import {
@@ -480,6 +481,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         membershipChanged,
         wakeTaskIds: [...wakeTaskIds],
         pureAgentOps,
+        // 讨论 → 实施的 confirm 才计提案引用；验收 confirm 不计。
+        confirmFromDiscussing:
+          input.workflowAction === 'confirm' && refreshedRoot.workflowStage === 'discussing',
       }
     },
   )
@@ -487,6 +491,24 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   else ctx.deps.coordinator.wakeTask(input.taskId)
   for (const taskId of result.wakeTaskIds)
     if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
+
+  // 负责人 confirm 提案：给提案正文和 .md 附件里引用的记忆 +1。
+  // confirm 已提交：读盘/落库失败只记日志，不让引用计数把成功的 confirm 变成失败。
+  if (result.confirmFromDiscussing && result.eventId > 0) {
+    try {
+      await recordConfirmedProposalCitations(ctx.deps.db.orm, {
+        taskId: input.taskId,
+        confirmEventId: result.eventId,
+        attachmentDir: ctx.deps.attachmentDir,
+      })
+    } catch (error) {
+      console.error('[memory] failed to record confirmed proposal citations', {
+        taskId: input.taskId,
+        confirmEventId: result.eventId,
+        error,
+      })
+    }
+  }
 
   // 召回：评论引用的 .md 附件正文里出现的 mention://memory 也算被引用。
   // 评论事务已提交：读盘/落库失败只记日志，绝不让召回问题把成功的评论变成失败。

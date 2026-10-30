@@ -1,6 +1,6 @@
 {
-  "id": "323fb5ab-701d-4554-8df7-2d50b2c80c22",
-  "prevId": "5a915aad-05b1-476f-9444-5b87cbd437cd",
+  "id": "d6ad4b54-37be-4e44-965e-faa7c6184c44",
+  "prevId": "f3fb2c85-d750-4c7a-a0c5-4b4de1ba2b97",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1530,6 +1530,19 @@
         },
         "lastRecalledTaskId": {
           "name": "lastRecalledTaskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmedProposalCitationCount": {
+          "name": "confirmedProposalCitationCount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "lastConfirmedProposalEventId": {
+          "name": "lastConfirmedProposalEventId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
