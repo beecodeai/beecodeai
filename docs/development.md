@@ -4,6 +4,12 @@
 
 ## 测试
 
+### 测试指标
+
+- 全量门禁并采集指标：`node deploy/test-metrics.mjs run`（server 段需要先 source 本地 PostgreSQL 17 凭据）。默认 daemon → server → webapp → deploy 串行执行，产物在 `tmp/test-metrics/<时间>-<sha>/`：`phases.json`、`tests.jsonl`、`files.jsonl`、`tests.csv`、`report.md`。
+- 重新生成报告 / 与上次对比：`node deploy/test-metrics.mjs report --run <目录> [--compare <目录>]`；对比列出状态翻转（flaky 候选）与耗时变化超过 max(200ms, 20%) 的用例。
+- 口径：一个用例一行（模块/层/领域/文件/套件/用例/状态/耗时）；阶段记录墙钟、退出码、CPU、峰值内存（Linux）。不改变任何测试行为。
+
 ### server（PostgreSQL 17）
 
 - 测试凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）；env 文件变量不带 export，须 `set -a; source <env>; set +a`。缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
