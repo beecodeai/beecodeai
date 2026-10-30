@@ -424,23 +424,12 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
             <p className="font-medium">会改写目标仓的 git 数据，无法撤销</p>
             <p>确认前请再次核对目标地址。</p>
           </div>
-          <DrawerFooter className="flex-row gap-2">
-            <Button
-              size="lg"
-              className="flex-1"
-              disabled={adding}
-              onClick={() => void confirmAdd()}
-            >
+          <DrawerFooter>
+            <Button size="lg" disabled={adding} onClick={() => void confirmAdd()}>
               {adding && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-              覆盖确认并添加
+              确认添加
             </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="flex-1"
-              disabled={adding}
-              onClick={cancelAddConfirm}
-            >
+            <Button variant="outline" size="lg" disabled={adding} onClick={cancelAddConfirm}>
               取消
             </Button>
           </DrawerFooter>
@@ -468,11 +457,11 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
               {deleteError}
             </div>
           ) : null}
-          <DrawerFooter className="flex-row gap-2">
+          <DrawerFooter>
             <Button
               variant="outline"
               size="lg"
-              className="flex-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
               disabled={deleting}
               onClick={() => void confirmDelete()}
             >
@@ -482,7 +471,6 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
             <Button
               variant="outline"
               size="lg"
-              className="flex-1"
               disabled={deleting}
               onClick={() => setDeleteTarget(null)}
             >
@@ -507,21 +495,11 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
               {detail || '没有更多错误信息'}
             </pre>
           </div>
-          <DrawerFooter className="flex-row gap-2">
-            <Button
-              variant="outline"
-              size="lg"
-              className="flex-1"
-              onClick={() => void copy(detail)}
-            >
+          <DrawerFooter>
+            <Button variant="outline" size="lg" onClick={() => void copy(detail)}>
               {copied ? '已复制' : '复制'}
             </Button>
-            <Button
-              variant="primary"
-              size="lg"
-              className="flex-1"
-              onClick={() => setDetailTarget(null)}
-            >
+            <Button variant="primary" size="lg" onClick={() => setDetailTarget(null)}>
               关闭
             </Button>
           </DrawerFooter>

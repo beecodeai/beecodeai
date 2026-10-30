@@ -165,7 +165,7 @@ describe('添加同步目标', () => {
     expect(within(confirm).getByText(/必须允许强制覆盖/)).toBeInTheDocument()
     expect(screen.queryByText('添加后不能修改')).not.toBeInTheDocument()
 
-    fireEvent.click(within(confirm).getByRole('button', { name: '覆盖确认并添加' }))
+    fireEvent.click(within(confirm).getByRole('button', { name: '确认添加' }))
 
     await waitFor(() =>
       expect(addMock).toHaveBeenCalledWith({
@@ -225,7 +225,7 @@ describe('添加同步目标', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: '添加同步目标' }))
     fireEvent.click(
       within(await screen.findByRole('dialog', { name: '确认添加同步目标' })).getByRole('button', {
-        name: '覆盖确认并添加',
+        name: '确认添加',
       }),
     )
 
