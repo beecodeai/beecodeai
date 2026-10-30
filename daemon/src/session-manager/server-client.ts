@@ -1,6 +1,8 @@
 import { RpcError } from '../errors'
 import { isGitLike } from '../utils/repo-type'
 import {
+  type BriefingDueResponse,
+  briefingDueResponseSchema,
   type ContextResetRequest,
   type ContextResetResponse,
   type CredentialMaterialization,
@@ -164,6 +166,15 @@ export class SessionServerClient {
     if (!parsed.success) throw new Error('Invalid context reset response')
     return parsed.data
   }
+  /** 收口检查：本会话所属任务当前呈报状态。只读，不写事件。 */
+  async briefingDue(sessionId: number, signal?: AbortSignal): Promise<BriefingDueResponse> {
+    const parsed = briefingDueResponseSchema.safeParse(
+      await this.post('/api/daemon/task/briefingDue', { sessionId }, signal),
+    )
+    if (!parsed.success) throw new Error('Invalid briefing due response')
+    return parsed.data
+  }
+
   async cleanupCandidates(taskIds: number[], signal?: AbortSignal): Promise<number[]> {
     const parsed = cleanupCandidatesResponseSchema.safeParse(
       await this.post('/api/daemon/task/cleanupCandidates', { taskIds }, signal),

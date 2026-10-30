@@ -100,6 +100,8 @@ export class SessionRegistry {
   private readonly turnBaselines = new Map<number, number>()
   /** 由 SessionComposition 注册；未注册时 reply-reminder 为 no-op。 */
   private replyReminderCandidateHandler?: (sessionId: number) => void
+  /** 由 SessionComposition 注册；未注册时收口检查为 no-op。 */
+  private briefingDueCandidateHandler?: (sessionId: number) => void
   private readonly turnSettledWaiters = new Map<
     number,
     Set<{ observed: number; resolve: () => void }>
@@ -159,6 +161,11 @@ export class SessionRegistry {
   /** 注册 turn 终态后的回复提醒候选处理；由 SessionComposition 在启动时设置。 */
   setReplyReminderCandidateHandler(handler: (sessionId: number) => void): void {
     this.replyReminderCandidateHandler = handler
+  }
+
+  /** 注册 turn 终态 / 最后一个后台子代理结束后的收口检查；由 SessionComposition 设置。 */
+  setBriefingDueCandidateHandler(handler: (sessionId: number) => void): void {
+    this.briefingDueCandidateHandler = handler
   }
 
   /** 记录当前 turn 的起始水位（本轮首条输入的事件 id）。由 prompt driver 在新 turn 首条输入时调用。 */
@@ -1253,6 +1260,7 @@ export class SessionRegistry {
       onTurnEnded: (sessionId: number) => this.recordTurnSettled(sessionId),
       onReplyReminderCandidate: (sessionId: number) =>
         this.replyReminderCandidateHandler?.(sessionId),
+      onBriefingDueCandidate: (sessionId: number) => this.briefingDueCandidateHandler?.(sessionId),
       scheduleIdleTimer: (sessionId: number) => this.scheduleIdleCheck(sessionId),
       onProjectedLifecycle: (event: ProjectedSessionLifecycleEvent) => {
         for (const listener of this.projectedLifecycleListeners) {

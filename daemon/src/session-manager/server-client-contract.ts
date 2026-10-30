@@ -358,6 +358,20 @@ export const catchUpPageSchema = z.object({
   hasMore: z.boolean(),
 })
 
+// ─── 收口检查（daemon/task/briefingDue，task 44295）─────────────────────
+/**
+ * 呈报状态：missing 本轮没呈报；reviewing 待审；rework 被退回或之后评论 ≥3；
+ * settled 已收口（已审且评论 <3，或任务已关闭/已完成）。
+ */
+export const BRIEFING_DUE_STATES = ['missing', 'reviewing', 'rework', 'settled'] as const
+export const briefingDueResponseSchema = z.object({
+  due: z.boolean(),
+  state: z.enum(BRIEFING_DUE_STATES),
+  briefingEventId: nullableId,
+  humanEventId: z.number().int().nonnegative().safe(),
+  commentsSinceBriefing: z.number().int().nonnegative().safe(),
+})
+
 export const errorSchema = z.object({
   code: z.string().min(1),
   message: z.string(),
@@ -365,6 +379,7 @@ export const errorSchema = z.object({
 })
 export const JSON_CONTENT_TYPE = /^application\/json(?:\s*;|$)/i
 
+export type BriefingDueResponse = z.infer<typeof briefingDueResponseSchema>
 export type ExecutionContext = z.infer<typeof executionContextSchema>
 export type SessionBinding = z.infer<typeof sessionBindingSchema>
 export type CredentialMaterialization = z.infer<typeof credentialSchema>

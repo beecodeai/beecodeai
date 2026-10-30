@@ -68,6 +68,8 @@ export interface BufferSinkCleanup {
   onTurnEnded?: (sessionId: number) => void
   /** turn 正常结束且仍有未回复评论时触发；判定在事件流追平之后进行。 */
   onReplyReminderCandidate?: (sessionId: number) => void
+  /** turn 正常结束或最后一个后台子代理结束时触发；判定在 Server（briefingDue）。 */
+  onBriefingDueCandidate?: (sessionId: number) => void
   onInputConsumed?: (sessionId: number, inputId: string) => void
   scheduleIdleTimer?: (sessionId: number) => void
   onProjectedLifecycle?: (event: ProjectedSessionLifecycleEvent) => void
@@ -169,6 +171,15 @@ function applyTurnEnded(
         console.error('[buffer-sink] reply reminder candidate failed', error)
       }
     }
+
+    // 收口检查与回复提醒独立：两者各自入队，由 driver 合并成一条 prompt。
+    if (!entry.turnQueue.isClosed() && !entry.subagentActive) {
+      try {
+        cleanup.onBriefingDueCandidate?.(entry.sessionId)
+      } catch (error) {
+        console.error('[buffer-sink] briefing due candidate failed', error)
+      }
+    }
   } finally {
     cleanup.onTurnEnded?.(entry.sessionId)
   }
@@ -192,6 +203,14 @@ function applySubagentActivity(
   } else if (!entry.turnActive && entry.status === 'turn-running') {
     entry.status = 'idle'
     cleanup.onStatusChange?.(entry.sessionId, entry.status)
+    // 最后一个后台子代理结束、父 turn 已经不在跑：这也是一个真正的「停下」。
+    if (!entry.turnQueue.isClosed()) {
+      try {
+        cleanup.onBriefingDueCandidate?.(entry.sessionId)
+      } catch (error) {
+        console.error('[buffer-sink] briefing due candidate failed', error)
+      }
+    }
   }
   cleanup.scheduleIdleTimer?.(entry.sessionId)
 }

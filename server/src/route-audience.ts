@@ -26,6 +26,7 @@ const COMPUTER = new Set<string>([
   'daemon/session/binding/get',
   'daemon/session/contextReset',
   'daemon/session/taskEventsCatchUp',
+  'daemon/task/briefingDue',
   'daemon/task/cleanupCandidates',
 ])
 /**

@@ -240,6 +240,46 @@ describe('SessionServerClient', () => {
     ).resolves.toEqual(builtinContext)
   })
 
+  it('posts briefingDue and keeps only the contract fields', async () => {
+    const request = vi.fn(async () =>
+      json({
+        due: true,
+        state: 'rework',
+        briefingEventId: 101,
+        humanEventId: 100,
+        commentsSinceBriefing: 3,
+        futureField: 'must-not-cross-the-boundary',
+      }),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: request,
+    })
+
+    await expect(client.briefingDue(335153)).resolves.toEqual({
+      due: true,
+      state: 'rework',
+      briefingEventId: 101,
+      humanEventId: 100,
+      commentsSinceBriefing: 3,
+    })
+    expect(request.mock.calls[0]?.[0]).toBe('https://server.example/api/daemon/task/briefingDue')
+    expect(JSON.parse(request.mock.calls[0]?.[1]?.body as string)).toEqual({ sessionId: 335153 })
+  })
+
+  it('rejects a malformed briefingDue response', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: async () => json({ due: true, state: 'unknown' }),
+    })
+
+    await expect(client.briefingDue(335153)).rejects.toThrow('Invalid briefing due response')
+  })
+
   it('rejects a builtin_gitea repo that has no Git URL yet', async () => {
     const creatingContext = {
       ...validContext,

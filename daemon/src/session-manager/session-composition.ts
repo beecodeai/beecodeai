@@ -15,6 +15,7 @@ import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
+import { createBriefingDueCandidateHandler } from '../services/briefing-due'
 import { selectCredentialIdsToRefresh } from '../services/delivery-refresh'
 import {
   formatCredentialAvailableContext,
@@ -891,6 +892,13 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       // 生产 composition 不传 operationDeadlineMs（daemon.ts 未传），取 options 会得到
       // undefined，setTimeout(undefined) 变成 0ms，追平永远超时；必须取 manager 的生效值。
       deadlineMs: manager.operationDeadlineMs,
+    }),
+  )
+  options.registry.setBriefingDueCandidateHandler(
+    createBriefingDueCandidateHandler({
+      registry: options.registry,
+      briefingDue: (sessionId) =>
+        configuredClient(options).briefingDue(sessionId, AbortSignal.timeout(3000)),
     }),
   )
   return { manager }

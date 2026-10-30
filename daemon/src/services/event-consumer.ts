@@ -32,6 +32,7 @@ export type SyntheticInputSource =
   | 'reply-reminder'
   | 'background-command-continuation'
   | 'session-notice'
+  | 'briefing-due'
 
 /** consumeEvents 产出的一批事件 */
 export interface EventBatch {

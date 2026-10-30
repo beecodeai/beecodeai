@@ -86,6 +86,7 @@ describe('assertActorNotReadOnly', () => {
 
     for (const method of [
       'task/list',
+      'daemon/task/briefingDue',
       'daemon/credential/materialize',
       'daemon/provider/materialize',
       'daemon/executionContext/get',

@@ -19,7 +19,11 @@ export type QueuedTaskEvent =
   | {
       kind: 'synthetic-prompt'
       text: string
-      source: 'reply-reminder' | 'background-command-continuation' | 'session-notice'
+      source:
+        | 'reply-reminder'
+        | 'background-command-continuation'
+        | 'session-notice'
+        | 'briefing-due'
     }
 
 /**
