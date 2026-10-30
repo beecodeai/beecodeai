@@ -49,6 +49,46 @@ describe('DiffReviewView', () => {
     expect(container.querySelectorAll('.diff-review-note')).toHaveLength(3)
   })
 
+  it('文件摘要：rename/mode-only/binary/短 diff 标题', () => {
+    const rename = parseDiffDocument(
+      [
+        'diff --git a/old.ts b/new.ts',
+        'similarity index 100%',
+        'rename from old.ts',
+        'rename to new.ts',
+      ].join('\n'),
+    )
+    const renamed = render(<DiffReviewView document={rename} />)
+    expect(renamed.container.textContent).toContain('old.ts → new.ts')
+    expect(renamed.container.textContent).toContain('重命名')
+    renamed.unmount()
+
+    const mode = parseDiffDocument(
+      ['diff --git a/run.sh b/run.sh', 'old mode 100644', 'new mode 100755'].join('\n'),
+    )
+    const modeView = render(<DiffReviewView document={mode} />)
+    expect(modeView.container.textContent).toContain('100644 → 100755')
+    modeView.unmount()
+
+    const binary = parseDiffDocument(
+      [
+        'diff --git a/img.png b/img.png',
+        'new file mode 100644',
+        'Binary files /dev/null and b/img.png differ',
+      ].join('\n'),
+    )
+    const binaryView = render(<DiffReviewView document={binary} />)
+    expect(binaryView.container.textContent).toContain('二进制')
+    expect(binaryView.container.textContent).not.toContain('+0')
+    binaryView.unmount()
+
+    const short = parseDiffDocument(['--- comment create（status=held）', '-a', '+b'].join('\n'))
+    const shortView = render(<DiffReviewView document={short} />)
+    expect(shortView.container.querySelector('.diff-review-file')?.textContent).toBe(
+      '--- comment create（status=held）',
+    )
+  })
+
   it('degraded 文档不渲染阅读模式', () => {
     const document = parseDiffDocument('@@ -1,2 +1,1 @@\n-a\n-b\n+c\n')
     expect(document.degraded).toBe('none')

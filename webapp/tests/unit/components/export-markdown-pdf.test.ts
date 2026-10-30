@@ -320,4 +320,19 @@ describe('diff 打印布局（测量 iframe 与打印同一套 CSS）', () => {
     expect(result.html).toContain('diff-review')
     expect(result.exportedPages).toBeGreaterThanOrEqual(1)
   })
+
+  it('buildBoundedContent 测量原文模式时保留 diff-source', async () => {
+    const container = document.createElement('div')
+    container.innerHTML = [
+      '<div class="markdown-body">',
+      '<div class="diff-scroll"><div class="diff-source">',
+      `<pre><code>${'+'.repeat(10)} ${'x'.repeat(200)}</code></pre>`,
+      '</div></div>',
+      '<p>after</p>',
+      '</div>',
+    ].join('')
+    const result = await buildBoundedContent(container, 2, '')
+    expect(result.html).toContain('diff-source')
+    expect(result.exportedPages).toBeGreaterThanOrEqual(1)
+  })
 })
