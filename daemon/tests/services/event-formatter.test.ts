@@ -1077,9 +1077,10 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('<memory-maintenance>')
       for (const section of [
         '## 一、复盘推演',
-        '## 二、发布复盘评论',
+        '## 二、复盘评论与互评',
         '## 三、整理记忆',
-        '## 四、完成条件与维护结果',
+        '## 四、完成条件',
+        '## 五、复盘呈报',
       ]) {
         expect(out).toContain(section)
       }
@@ -1090,7 +1091,8 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('3. **选 scope**')
       expect(out).toContain('只跟某个代码库的实现细节有关')
       expect(out).toContain('界面与交互')
-      expect(out).toContain('diff 格式')
+      expect(out).toContain('4. **记忆变更**')
+      expect(out).toContain('[记忆正文](mention://memory/<id>)')
       expect(out).toContain('少了这条记忆，会有什么损失')
     })
 
