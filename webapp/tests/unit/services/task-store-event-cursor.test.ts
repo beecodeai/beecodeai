@@ -128,11 +128,53 @@ describe('Task Event sync watermark', () => {
       11, 12, 13, 14,
     ])
     const events = useTaskStore.getState().eventLogs[101] ?? []
-    const items = buildTaskDisplayItems(useTaskStore.getState().taskById[101], events)
+    const items = buildTaskDisplayItems(events)
     expect(items.some((item) => item.type === 'reaction')).toBe(false)
     expect(items.find((item) => item.id === 12)?.reactions).toEqual([
       { content: '👍', agentIds: [2] },
     ])
+  })
+
+  it('refreshes a stale task_created description on load', async () => {
+    const created: TaskEvent = {
+      id: 10,
+      taskId: 101,
+      type: 'task_created',
+      authorId: null,
+      authorType: 'user',
+      authorTaskId: null,
+      createdAt: 10,
+      content: 'v1',
+    }
+    useTaskStore.setState({
+      taskById: { 101: fromApi(taskResponse({ description: 'v2', lastEventId: 10 })) },
+      eventLogs: { 101: [created] },
+      lastSyncedEventId: { 101: 10 },
+    })
+    getTask.mockResolvedValue(taskResponse({ description: 'v2', lastEventId: 10 }))
+    getEventsPage.mockImplementation(
+      async ({
+        afterEventId,
+        throughEventId,
+      }: {
+        afterEventId: number
+        throughEventId?: number
+      }) => {
+        const items =
+          afterEventId === 9 && throughEventId === 10 ? [{ ...created, content: 'v2' }] : []
+        return { items, nextAfterEventId: items.at(-1)?.id ?? afterEventId, hasMore: false }
+      },
+    )
+
+    await useTaskStore.getState().loadTask(101)
+
+    expect(getEventsPage).toHaveBeenCalledWith({
+      taskId: 101,
+      afterEventId: 9,
+      throughEventId: 10,
+    })
+    const events = useTaskStore.getState().eventLogs[101] ?? []
+    expect(events.find((event) => event.type === 'task_created')).toMatchObject({ content: 'v2' })
   })
 
   it('derives reviewed when an accept arrives through incremental loadTask', async () => {
@@ -162,7 +204,7 @@ describe('Task Event sync watermark', () => {
     await useTaskStore.getState().loadTask(101)
 
     const events = useTaskStore.getState().eventLogs[101] ?? []
-    const items = buildTaskDisplayItems(useTaskStore.getState().taskById[101], events)
+    const items = buildTaskDisplayItems(events)
     expect(items.find((item) => item.id === 11)).toMatchObject({ reviewed: true })
   })
 })

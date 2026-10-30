@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { TaskDisplayItemContent } from '@/pages/tasks/task-display-items'
+import { buildTaskDisplayItems, TaskDisplayItemContent } from '@/pages/tasks/task-display-items'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 import { useTaskStore } from '@/services/task-store'
 
@@ -157,7 +157,7 @@ describe('TaskDisplayItemContent', () => {
     expect(screen.getByText('合并中')).toBeInTheDocument()
   })
 
-  it('normalizes the task description into CommentCard and renders its PR link as a card', () => {
+  it('renders task_created as CommentCard and its PR link as a card', () => {
     const href = 'https://github.com/acme/app/pull/42'
     const link = {
       href,
@@ -181,16 +181,18 @@ describe('TaskDisplayItemContent', () => {
       <MemoryRouter>
         <TaskDisplayItemContent
           item={{
-            type: 'task_description',
-            id: '42__description',
-            description: `请合并这个变更：[PR](${href})`,
+            type: 'task_created',
+            id: 42,
+            taskId: 42,
+            authorId: null,
+            authorType: 'user',
+            authorDisplayName: '张三',
             createdAt: 1,
-            createdByUserId: null,
+            content: `请合并这个变更：[PR](${href})`,
             pullRequestLinks: [link],
           }}
           taskId={42}
           getAgentName={(agentId) => String(agentId)}
-          getUserName={(userId) => `用户${userId}`}
           onMentionClick={vi.fn()}
           onRetry={vi.fn()}
           expanded={false}
@@ -201,27 +203,71 @@ describe('TaskDisplayItemContent', () => {
       </MemoryRouter>,
     )
     expect(document.querySelectorAll('.comment-card-container')).toHaveLength(1)
+    expect(screen.getByText('张三')).toBeInTheDocument()
     expect(screen.getByText('变更 #42')).toBeInTheDocument()
     expect(screen.getByText('合并中')).toBeInTheDocument()
     screen.getByRole('button', { name: 'GitHub 变更 acme/app 42' }).click()
     expect(onPullRequestClick).toHaveBeenCalledTimes(1)
   })
 
-  it('renders a description link as a plain link when no PR links are provided', () => {
+  it('does not show a task_created card without content', () => {
+    const items = buildTaskDisplayItems([
+      {
+        id: 1,
+        taskId: 1,
+        type: 'task_created',
+        authorId: null,
+        authorType: 'system',
+        createdAt: 1,
+        content: '  ',
+      },
+    ])
+    expect(items).toEqual([])
+  })
+
+  it('renders a system-authored creation event as 系统', () => {
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={{
+            id: 3,
+            taskId: 42,
+            type: 'task_created',
+            authorId: null,
+            authorType: 'system',
+            createdAt: 1,
+            content: '重复实例',
+          }}
+          taskId={42}
+          getAgentName={(agentId) => String(agentId)}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          onPullRequestClick={vi.fn()}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('系统')).toBeInTheDocument()
+    expect(screen.getByText('重复实例')).toBeInTheDocument()
+  })
+  it('renders a creation event link as a plain link when no PR links are provided', () => {
     const href = 'https://github.com/acme/app/pull/42'
     render(
       <MemoryRouter>
         <TaskDisplayItemContent
           item={{
-            type: 'task_description',
-            id: '42__description',
-            description: `请合并这个变更：[PR](${href})`,
+            type: 'task_created',
+            id: 42,
+            taskId: 42,
+            authorId: null,
+            authorType: 'user',
             createdAt: 1,
-            createdByUserId: null,
+            content: `请合并这个变更：[PR](${href})`,
           }}
           taskId={42}
           getAgentName={(agentId) => String(agentId)}
-          getUserName={(userId) => `用户${userId}`}
           onMentionClick={vi.fn()}
           onRetry={vi.fn()}
           expanded={false}

@@ -63,7 +63,13 @@ import {
   userStateFields,
 } from './task-collaboration.js'
 import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
-import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
+import {
+  lockTaskRows,
+  recordTaskEvent,
+  type TaskTransaction,
+  taskCreatedContentRow,
+  taskEventRow,
+} from './task-events.js'
 import { assertValidParentLink, openChildTasks } from './task-parent.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 
@@ -696,7 +702,20 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   const hasMore = limit !== undefined && rows.length > limit
   const pageRows = limit === undefined ? rows : rows.slice(0, limit)
   const nextAfterEventId = pageRows.at(-1)?.id ?? afterEventId
-  const items = await enrichPullRequestLinks(ctx.deps.db.orm, pageRows.map(taskEventRow))
+  // 任务创建事件的正文是任务行当前描述：只有当前页含 task_created 才多读一次任务行。
+  const creationDescription = pageRows.some((row) => row.type === 'task_created')
+    ? (
+        await ctx.deps.db.orm
+          .select({ description: tasks.description })
+          .from(tasks)
+          .where(eq(tasks.id, input.taskId))
+          .limit(1)
+      )[0]?.description
+    : null
+  const items = await enrichPullRequestLinks(
+    ctx.deps.db.orm,
+    pageRows.map((row) => taskEventRow(taskCreatedContentRow(row, creationDescription))),
+  )
   const names = await userDisplayNames(
     ctx.deps,
     items.filter((item) => item.authorType === 'user').map((item) => Number(item.authorId)),

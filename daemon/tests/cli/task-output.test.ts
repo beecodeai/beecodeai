@@ -58,7 +58,6 @@ describe('task human output', () => {
       title: 'Test',
       status: 'open',
       workflowStage: 'discussing',
-      description: 'Description',
       repoId: 2,
       repoName: 'Repo',
       teamId: 1,
@@ -87,6 +86,7 @@ describe('task human output', () => {
       updatedAt: 1756512345678,
       closedAt: null,
       lastEventId: 7,
+      createdEventId: 1,
       // API 仍有、但 CLI 视图不选：
       agentIds: [11],
       pausedAgentIds: [],
@@ -106,6 +106,7 @@ describe('task human output', () => {
     expect(Object.keys(toonView).sort()).toEqual(Object.keys(jsonView).sort())
     expect(Object.keys(toonView)).toHaveLength(33)
     for (const removed of [
+      'description',
       'agentIds',
       'pausedAgentIds',
       'executorAgentId',

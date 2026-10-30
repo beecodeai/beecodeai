@@ -457,6 +457,21 @@ const eventTypes = new Set([
   'child_event',
   'reaction',
 ])
+/**
+ * 任务创建事件正文的读时投影。
+ *
+ * task_created.content 不是创建时快照，而是任务行当前描述；空/空白描述不注入。
+ * 两个读取入口（task/getEvents、daemon/session/taskEventsCatchUp）共用这一处规则；
+ * 调用方只在当前页含 task_created 时读一次任务行。
+ */
+export function taskCreatedContentRow<T extends { type: string }>(
+  row: T,
+  description: string | null | undefined,
+): T & { content?: string } {
+  if (row.type !== 'task_created' || !description?.trim()) return row
+  return { ...row, content: description }
+}
+
 export function taskEventRow(row: Record<string, unknown>): Record<string, unknown> {
   const type = String(row.type)
   if (!eventTypes.has(type)) throw new Error(`Unknown task event type: ${type}`)

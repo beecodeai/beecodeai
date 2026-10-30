@@ -326,8 +326,11 @@ export function formatTaskEvent(
       : ''
 
   switch (event.type) {
-    case 'task_created':
-      return `<task-created id="${id}"${authorPart} time="${escapeAttr(time)}"${authorTaskAttrPart} />`
+    case 'task_created': {
+      const body = formatContentNode(event.content ?? '')
+      const open = `<task-created id="${id}"${authorPart} time="${escapeAttr(time)}"${authorTaskAttrPart}`
+      return body ? `${open}>${body}</task-created>` : `${open} />`
+    }
 
     case 'agents_updated': {
       const attrs: string[] = [

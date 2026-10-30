@@ -728,7 +728,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               task: {
                 id: context.task.id,
                 title: context.task.title,
-                description: context.task.description || undefined,
                 workflowStage: context.task.workflowStage,
                 privilegedMode: context.task.privilegedMode,
                 isRecurring: context.task.isRecurring,

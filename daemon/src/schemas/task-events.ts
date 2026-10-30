@@ -12,7 +12,7 @@ interface BaseEvent {
   createdAt: number
 }
 export type TaskEvent =
-  | (BaseEvent & { type: 'task_created' })
+  | (BaseEvent & { type: 'task_created'; content?: string })
   | (BaseEvent & { type: 'agents_updated'; changes: AppliedTaskAgentChange[] })
   | (BaseEvent & { type: 'task_closed' })
   | (BaseEvent & { type: 'task_reopened' })
