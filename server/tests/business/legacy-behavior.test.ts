@@ -126,7 +126,7 @@ describe('legacy center API behavior', () => {
           ownerUserId: expect.any(Number),
           ownerName: expect.any(String),
           modelApis: ['openai.chat', 'openai.responses'],
-          models: [{ id: 'model-a[1m]' }],
+          models: [{ id: 'model-a[1m]', contextWindow: 1_000_000 }],
           order: 2,
           createdAt: expect.any(Number),
           updatedAt: expect.any(Number),

@@ -46,6 +46,8 @@ export interface CreateRuntimeWorkerSessionOptions {
   originalBaseUrl?: string
   reasoningEffort?: string
   toolsMode?: 'native' | 'ptc'
+  /** DSH 上下文压缩阈值；null/缺省 = 应用默认 60。 */
+  contextCompactionPercent?: number | null
   runtimeSessionId: string | undefined
   onScopeCleanup?(sessionId: number): void
   runtimeType: ManagedRuntimeType

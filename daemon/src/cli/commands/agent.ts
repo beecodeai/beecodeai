@@ -58,6 +58,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .option('--model-api <api>', '模型 API（须为 Provider 支持的协议）')
     .option('--reasoning-effort <effort>', '推理强度')
     .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
+    .option('--context-compaction-percent <n>', '上下文压缩阈值（0–100，仅 deepseekharness）')
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')
     .action(
@@ -72,6 +73,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           modelApi?: string
           reasoningEffort?: string
           toolsMode?: string
+          contextCompactionPercent?: string
           description?: string
           order?: string
         }) => {
@@ -86,6 +88,8 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           if (opts.modelApi !== undefined) params.modelApi = opts.modelApi
           if (opts.reasoningEffort !== undefined) params.reasoningEffort = opts.reasoningEffort
           if (opts.toolsMode !== undefined) params.toolsMode = opts.toolsMode
+          if (opts.contextCompactionPercent !== undefined)
+            params.contextCompactionPercent = parseInt(opts.contextCompactionPercent, 10)
           if (opts.description !== undefined) params.description = opts.description
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/create', params)
@@ -106,6 +110,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .option('--model-api <api>', '模型 API（须为 Provider 支持的协议）')
     .option('--reasoning-effort <effort>', '推理强度')
     .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
+    .option('--context-compaction-percent <n>', '上下文压缩阈值（0–100，仅 deepseekharness）')
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')
     .action(
@@ -119,6 +124,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           modelApi?: string
           reasoningEffort?: string
           toolsMode?: string
+          contextCompactionPercent?: string
           description?: string
           order?: string
         }) => {
@@ -130,6 +136,8 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           if (opts.modelApi !== undefined) params.modelApi = opts.modelApi
           if (opts.reasoningEffort !== undefined) params.reasoningEffort = opts.reasoningEffort
           if (opts.toolsMode !== undefined) params.toolsMode = opts.toolsMode
+          if (opts.contextCompactionPercent !== undefined)
+            params.contextCompactionPercent = parseInt(opts.contextCompactionPercent, 10)
           if (opts.description !== undefined) params.description = opts.description
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/update', params)

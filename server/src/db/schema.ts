@@ -239,6 +239,8 @@ export const agents = pgTable(
     modelApi: text('modelApi'),
     reasoningEffort: text('reasoningEffort'),
     toolsMode: text('toolsMode'),
+    /** null = 未显式设置，由应用/引擎默认；不设 DB 默认/check（不同引擎默认值不同）。 */
+    contextCompactionPercent: integer('contextCompactionPercent'),
     order: integer('order'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),

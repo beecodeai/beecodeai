@@ -26,7 +26,7 @@ export function ContextRingIndicator({
   const offset = circumference * (1 - ratio)
 
   const colorClass =
-    ratio > 0.8 ? 'text-destructive' : ratio > 0.5 ? 'text-yellow-500' : 'text-primary'
+    ratio >= 0.8 ? 'text-destructive' : ratio >= 0.6 ? 'text-yellow-500' : 'text-primary'
 
   return (
     <svg

@@ -26,6 +26,8 @@ export interface AgentConfig {
   modelApi: ModelApi | null
   reasoningEffort: string | null
   toolsMode: AgentResponse['toolsMode']
+  /** 0–100；null = 未显式设置，由应用/引擎默认。 */
+  contextCompactionPercent: number | null
   description: string
   runtimeType: string
   order: number | null
@@ -73,6 +75,7 @@ interface AgentActions {
     modelApi?: ModelApi | null
     reasoningEffort?: string | null
     toolsMode?: AgentResponse['toolsMode']
+    contextCompactionPercent?: number | null
     description?: string
     runtimeType?: string
     order?: number | null
@@ -87,6 +90,7 @@ interface AgentActions {
       modelApi?: ModelApi | null
       reasoningEffort?: string | null
       toolsMode?: AgentResponse['toolsMode']
+      contextCompactionPercent?: number | null
       description?: string
       order?: number | null
     },
@@ -114,6 +118,7 @@ export function fromApi(api: AgentResponse): AgentConfig {
     modelApi: api.modelApi,
     reasoningEffort: api.reasoningEffort,
     toolsMode: api.toolsMode,
+    contextCompactionPercent: api.contextCompactionPercent ?? null,
     description: api.description,
     runtimeType: api.runtimeType,
     order: api.order,
@@ -223,6 +228,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       modelApi: data.modelApi,
       reasoningEffort: data.reasoningEffort,
       toolsMode: data.toolsMode,
+      contextCompactionPercent: data.contextCompactionPercent,
       description: data.description,
       runtimeType: data.runtimeType,
       order: data.order,
@@ -244,6 +250,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       modelApi: updates.modelApi,
       reasoningEffort: updates.reasoningEffort,
       toolsMode: updates.toolsMode,
+      contextCompactionPercent: updates.contextCompactionPercent,
       description: updates.description,
       order: updates.order,
     })

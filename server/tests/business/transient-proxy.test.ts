@@ -321,7 +321,7 @@ it('validates canonical relations then routes transient calls with exact bodies 
       '/api/daemon/agent/modelOptions',
       {
         runtimeType: 'deepseekharness',
-        provider: { anthropicUrl: 'https://provider.test', openaiUrl: null },
+        providers: [{ id: 1, anthropicUrl: 'https://provider.test', openaiUrl: null }],
       },
     ],
     [

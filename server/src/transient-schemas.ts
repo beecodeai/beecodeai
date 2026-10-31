@@ -17,10 +17,20 @@ const builtinModelsResponse = inbound({
 })
 export const agentModelOptionsResponse = inbound({
   modelApis: z.array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])),
-  // 老 Daemon 不返回该字段：缺省即无推荐（不是失败）。
-  recommendedModelApi: z
-    .enum(['anthropic.messages', 'openai.chat', 'openai.responses'])
-    .nullable()
+  // 老 Daemon 不返回该字段：缺省即无 provider 推荐/默认窗口（不是失败）。
+  providerRecommendations: z
+    .array(
+      inbound({
+        providerId: z.number().int().positive(),
+        modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+        defaultContextWindows: z
+          .record(
+            z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+            z.number().int().positive(),
+          )
+          .nullable(),
+      }),
+    )
     .optional(),
   builtinModels: builtinModelsResponse,
   reasoningEfforts: z.array(z.string().nullable()),

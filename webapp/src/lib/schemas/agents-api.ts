@@ -12,6 +12,8 @@ export interface AgentResponse {
   modelApi: import('./provider-api').ModelApi | null
   reasoningEffort: string | null
   toolsMode: 'native' | 'ptc' | null
+  /** 0–100；null = 未显式设置，由应用/引擎默认。 */
+  contextCompactionPercent: number | null
   description: string
   runtimeType: string
   order: number | null
@@ -46,6 +48,8 @@ export interface CreateAgentParams {
   reasoningEffort?: string | null
   /** 工具呈现模式；仅 DSH 有候选，未选择即 PTC */
   toolsMode?: 'native' | 'ptc' | null
+  /** 0–100；省略/null = 不落显式值 */
+  contextCompactionPercent?: number | null
   description?: string
   /** Runtime 类型，默认 'claude'。创建后不可修改 */
   runtimeType?: string
@@ -62,6 +66,8 @@ export interface UpdateAgentParams {
   reasoningEffort?: string | null
   /** 工具呈现模式；仅 DSH 有候选，未选择即 PTC */
   toolsMode?: 'native' | 'ptc' | null
+  /** 0–100；省略/null = 不落显式值 */
+  contextCompactionPercent?: number | null
   description?: string
   order?: number | null
 }

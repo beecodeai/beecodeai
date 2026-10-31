@@ -167,6 +167,16 @@ describe('DeepSeek Harness launch config', () => {
     })
   })
 
+  it('uses the configured compaction threshold and defaults to 60', () => {
+    expect(
+      build({ contextCompactionPercent: 40 }).find((row) => row.id === 'compaction-basic')?.config,
+    ).toEqual({ thresholdRatio: 0.4 })
+    expect(
+      build({ contextCompactionPercent: null }).find((row) => row.id === 'compaction-basic')
+        ?.config,
+    ).toEqual({ thresholdRatio: 0.6 })
+  })
+
   it('defaults to ptc mode', () => {
     const patch = build()
     expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
@@ -193,7 +203,11 @@ describe('DeepSeek Harness launch config', () => {
     })
     const llm = patch.find((row) => row.id === 'llm-deepseek')
     expect(llm?.config.apiKeyEnv).toBe('DSH_BEECODEAI_API_KEY')
+    expect(llm?.config.defaultContextWindow).toBe(1_000_000)
     expect(llm?.config.models[0].inputModalities).toEqual(['text', 'image'])
+    expect(patch.find((row) => row.id === 'compaction-basic')?.config).toEqual({
+      thresholdRatio: 0.6,
+    })
     expect(inserted(patch).find((row) => row.id === 'beecodeai-dsh')?.config.provider).toBe(
       'deepseek-official',
     )
@@ -210,6 +224,7 @@ describe('DeepSeek Harness launch config', () => {
       const route = patch.find((row) => row.id === 'llm-pi-ai')?.config.providers[
         'beecodeai-runtime'
       ]
+      expect(route.defaultContextWindow).toBe(262_144)
       expect(route.defaultInput).toEqual(['text', 'image'])
       expect(route.models[0].inputModalities).toEqual(['text', 'image'])
       expect(inserted(patch).find((row) => row.id === 'beecodeai-dsh')?.config.provider).toBe(
@@ -265,8 +280,8 @@ describe('DeepSeek Harness launch config', () => {
     expect((await stat(launch.patchPath)).mode & 0o777).toBe(0o600)
     expect((await stat(promptPath)).mode & 0o777).toBe(0o600)
     expect((await stat(appPath)).mode & 0o777).toBe(0o600)
-    // acp-app-startup / acp / permission / tools / sandbox-policy / approval / llm-* / insert
-    expect(patch).toHaveLength(8)
+    // acp-app-startup / acp / permission / tools / sandbox-policy / approval / llm-* / insert / compaction-basic
+    expect(patch).toHaveLength(9)
     await rm(launch.directory, { recursive: true, force: true })
   })
 

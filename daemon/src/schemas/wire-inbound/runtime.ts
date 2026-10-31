@@ -6,13 +6,15 @@ import { RUNTIME_TYPES } from '../../runtime/manager'
 
 export const AgentModelOptionsParamsSchema = z.object({
   runtimeType: z.enum(RUNTIME_TYPES),
-  // 选中 Provider 后带上，用于计算该 Provider 的推荐协议；未选中时不传。
-  provider: z
-    .object({
-      anthropicUrl: z.string().nullable(),
-      openaiUrl: z.string().nullable(),
-    })
-
+  // Server 按 computer owner 加载的全部 Provider；用于批量计算推荐协议。
+  providers: z
+    .array(
+      z.object({
+        id: z.number().int().positive(),
+        anthropicUrl: z.string().nullable(),
+        openaiUrl: z.string().nullable(),
+      }),
+    )
     .optional(),
 })
 

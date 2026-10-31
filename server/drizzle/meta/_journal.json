@@ -92,6 +92,13 @@
       "when": 1793325915126,
       "tag": "0012_clear_chamber",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793380158146,
+      "tag": "0013_agent_context_compaction",
+      "breakpoints": true
     }
   ]
 }

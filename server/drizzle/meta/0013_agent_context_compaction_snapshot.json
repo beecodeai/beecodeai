@@ -1,6 +1,6 @@
 {
-  "id": "d6ad4b54-37be-4e44-965e-faa7c6184c44",
-  "prevId": "f3fb2c85-d750-4c7a-a0c5-4b4de1ba2b97",
+  "id": "23737502-d8fa-4400-bd47-827230681311",
+  "prevId": "d6ad4b54-37be-4e44-965e-faa7c6184c44",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -260,6 +260,12 @@
         "toolsMode": {
           "name": "toolsMode",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contextCompactionPercent": {
+          "name": "contextCompactionPercent",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },

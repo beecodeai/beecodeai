@@ -90,6 +90,28 @@ export function isOfficialDeepSeekMessagesBaseURL(baseURL: string | null | undef
   return normalizeBaseUrl(baseURL) === OFFICIAL_DEEPSEEK_MESSAGES_BASE
 }
 
+/** DSH 官方 DeepSeek 通道默认窗口（与 patch defaultContextWindow 同源）。 */
+export const DSH_OFFICIAL_DEFAULT_CONTEXT_WINDOW = 1_000_000
+/** DSH pi-ai 通道默认窗口（与 patch defaultContextWindow 同源）。 */
+export const DSH_PI_AI_DEFAULT_CONTEXT_WINDOW = 262_144
+
+/**
+ * 各协议的引擎默认窗口：官方 DeepSeek 的 anthropic 通道 1M，其余 262,144。
+ * 只返回该 runtime 支持的协议；非 DSH runtime 由调用方返回 null。
+ */
+export function resolveDshDefaultContextWindows(
+  anthropicUrl: string | null | undefined,
+): Record<DeepSeekHarnessModelApi, number> {
+  const official = isOfficialDeepSeekMessagesBaseURL(anthropicUrl)
+  return {
+    'anthropic.messages': official
+      ? DSH_OFFICIAL_DEFAULT_CONTEXT_WINDOW
+      : DSH_PI_AI_DEFAULT_CONTEXT_WINDOW,
+    'openai.chat': DSH_PI_AI_DEFAULT_CONTEXT_WINDOW,
+    'openai.responses': DSH_PI_AI_DEFAULT_CONTEXT_WINDOW,
+  }
+}
+
 /**
  * The protocol the UI should recommend: the one that routes through the official
  * adapter. Only official DeepSeek (its anthropic URL matches the default) on a
@@ -192,6 +214,7 @@ export function buildDeepSeekHarnessPatch(options: {
   provider?: Omit<DeepSeekHarnessProviderConfig, 'apiKey'>
   toolsMode?: DeepSeekHarnessToolsMode
   reasoningEffort?: string
+  contextCompactionPercent?: number | null
 }): unknown[] {
   const toolsMode = options.toolsMode ?? 'ptc'
   const provider = options.provider
@@ -218,6 +241,7 @@ export function buildDeepSeekHarnessPatch(options: {
             config: {
               apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
               baseURL: provider.baseURL,
+              defaultContextWindow: DSH_OFFICIAL_DEFAULT_CONTEXT_WINDOW,
               models: [imageCapableModel],
               ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
             },
@@ -230,6 +254,7 @@ export function buildDeepSeekHarnessPatch(options: {
                   apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
                   api: provider.api,
                   baseURL: provider.baseURL,
+                  defaultContextWindow: DSH_PI_AI_DEFAULT_CONTEXT_WINDOW,
                   defaultInput: ['text', 'image'],
                   models: [piAiModel],
                   ...(reasoningEffort === undefined ? {} : { reasoning: reasoningEffort }),
@@ -271,6 +296,10 @@ export function buildDeepSeekHarnessPatch(options: {
     { id: 'approval', config: { policy: 'never' } },
     { id: 'permission', disabled: true },
     ...llmEntries,
+    {
+      id: 'compaction-basic',
+      config: { thresholdRatio: (options.contextCompactionPercent ?? 60) / 100 },
+    },
   ]
 }
 
@@ -285,6 +314,7 @@ export async function materializeDeepSeekHarnessLaunch(options: {
   originalBaseUrl?: string
   toolsMode?: DeepSeekHarnessToolsMode
   reasoningEffort?: string
+  contextCompactionPercent?: number | null
 }): Promise<DeepSeekHarnessLaunch> {
   // Builtin mode (no modelApi) skips the product provider and lets DSH use its
   // own profile adapters / credentials / default model.
@@ -332,6 +362,7 @@ export async function materializeDeepSeekHarnessLaunch(options: {
       ...(options.reasoningEffort === undefined
         ? {}
         : { reasoningEffort: options.reasoningEffort }),
+      contextCompactionPercent: options.contextCompactionPercent,
     })
     await writeFile(patchPath, JSON.stringify(patch), { encoding: 'utf8', mode: 0o600 })
     return { directory, patchPath }

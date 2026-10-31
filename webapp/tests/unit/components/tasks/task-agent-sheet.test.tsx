@@ -111,7 +111,7 @@ describe('TaskAgentSheet', () => {
       ],
     })
 
-    expect(screen.getByText('工作电脑 · team-models · claude-sonnet-4')).toBeInTheDocument()
+    expect(screen.getByText('工作电脑 · team-models · claude-sonnet-4[1m]')).toBeInTheDocument()
   })
 
   it('shows built-in and server-provided model info without a local Provider list', () => {

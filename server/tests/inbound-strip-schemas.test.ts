@@ -45,7 +45,7 @@ describe('跨版本入站 schema 宽进', () => {
   it('agentModelOptionsResponse 丢弃顶层与嵌套未知字段', () => {
     const parsed = agentModelOptionsResponse.parse({
       modelApis: ['anthropic.messages'],
-      recommendedModelApi: null,
+      providerRecommendations: [],
       builtinModels: {
         supported: true,
         loggedIn: false,

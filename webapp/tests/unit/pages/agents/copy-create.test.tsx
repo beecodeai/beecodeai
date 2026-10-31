@@ -144,6 +144,7 @@ describe('Agent copy through create page', () => {
         modelApi: 'openai.chat',
         reasoningEffort: 'high',
         toolsMode: null,
+        contextCompactionPercent: null,
         runtimeType: 'codebuddy',
         order: 4,
       }),
@@ -446,10 +447,11 @@ describe('Agent copy through create page', () => {
       installing: false,
       supportsBuiltinModels: false,
     }
-    const modelOptions = vi.fn(async (params: { providerId?: number | null }) => ({
+    const modelOptions = vi.fn(async () => ({
       modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
-      // 只有带 providerId 的调用才返回推荐，入口漏传时用例会转红。
-      recommendedModelApi: params?.providerId === 31 ? ('anthropic.messages' as const) : null,
+      providerRecommendations: [
+        { providerId: 31, modelApi: 'anthropic.messages' as const, defaultContextWindows: null },
+      ],
       reasoningEfforts: [null],
       toolsModes: ['ptc', 'native'],
       builtinModels: {
@@ -503,8 +505,8 @@ describe('Agent copy through create page', () => {
     // 「推荐」与「已选」是两个独立标记；默认态二者落在同一项。
     expect(await screen.findByText('推荐')).toBeInTheDocument()
     expect(screen.getAllByText('已选').length).toBeGreaterThan(0)
-    // 编辑入口必须带 providerId 取推荐，否则不会出现推荐标。
-    expect(modelOptions).toHaveBeenCalledWith(expect.objectContaining({ providerId: 31 }))
+    // 推荐由 Server/Daemon 按 Provider 返回，编辑入口不再传 providerId。
+    expect(modelOptions).toHaveBeenCalledWith({ computerId: 11, runtimeType: 'deepseekharness' })
   })
 
   it('marks the recommended OpenAI protocol for an official MiMo provider', async () => {
@@ -529,9 +531,11 @@ describe('Agent copy through create page', () => {
       installing: false,
       supportsBuiltinModels: false,
     }
-    const modelOptions = vi.fn(async (params: { providerId?: number | null }) => ({
+    const modelOptions = vi.fn(async () => ({
       modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
-      recommendedModelApi: params?.providerId === 31 ? ('openai.chat' as const) : null,
+      providerRecommendations: [
+        { providerId: 31, modelApi: 'openai.chat' as const, defaultContextWindows: null },
+      ],
       reasoningEfforts: [null],
       toolsModes: ['ptc', 'native'],
       builtinModels: {
@@ -582,9 +586,9 @@ describe('Agent copy through create page', () => {
       </MemoryRouter>,
     )
 
-    // 官方 MiMo 推荐 OpenAI 协议；编辑入口必须带 providerId 才会出现推荐标。
+    // 官方 MiMo 推荐 OpenAI 协议；推荐由 Server/Daemon 按 Provider 返回。
     expect(await screen.findByText('推荐')).toBeInTheDocument()
-    expect(modelOptions).toHaveBeenCalledWith(expect.objectContaining({ providerId: 31 }))
+    expect(modelOptions).toHaveBeenCalledWith({ computerId: 11, runtimeType: 'mimocode' })
   })
 
   it('shows a stale protocol warning instead of silently saving it', async () => {
@@ -611,7 +615,7 @@ describe('Agent copy through create page', () => {
     }
     const modelOptions = vi.fn().mockResolvedValue({
       modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
-      recommendedModelApi: null,
+      providerRecommendations: [],
       reasoningEfforts: [null],
       toolsModes: ['ptc', 'native'],
       builtinModels: {

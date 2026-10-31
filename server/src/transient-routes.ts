@@ -340,30 +340,36 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
     z.object({
       computerId: IdSchema,
       runtimeType: z.string().min(1),
-      providerId: IdSchema.nullable().optional(),
     }),
     raw,
   )
   const target = await controlComputerTarget(ctx, p.computerId)
-  let provider: { anthropicUrl: string | null; openaiUrl: string | null } | undefined
-  if (p.providerId != null) {
-    const [row] = await sql(ctx)
-      .select()
-      .from(modelProviders)
-      .where(and(eq(modelProviders.id, p.providerId), isNull(modelProviders.deletedAt)))
-      .limit(1)
-    if (!row) throw new RpcError('ObjectNotFound', '模型不存在')
-    // 推荐键按 runtime 看 provider 的 anthropicUrl / openaiUrl；归属与 daemon-context 同口径（provider 属 Computer owner）。
-    const computer = await assertComputer(sql(ctx), p.computerId)
-    if (Number(row.ownerUserId) !== Number(computer.ownerUserId))
-      throw new RpcError('PermissionDenied', '模型不属于该电脑的所有者')
-    provider = { anthropicUrl: row.anthropicUrl, openaiUrl: row.openaiUrl }
-  }
+  const computer = await assertComputer(sql(ctx), p.computerId)
+  // 推荐是 runtime 逻辑，但需要 provider 的原始 URL；这里按 owner 一次取全，
+  // 由 daemon 在同一循环里算 providerRecommendations。
+  const rows = await sql(ctx)
+    .select({
+      id: modelProviders.id,
+      anthropicUrl: modelProviders.anthropicUrl,
+      openaiUrl: modelProviders.openaiUrl,
+    })
+    .from(modelProviders)
+    .where(
+      and(
+        eq(modelProviders.ownerUserId, Number(computer.ownerUserId)),
+        isNull(modelProviders.deletedAt),
+      ),
+    )
+  const providers = rows.map((row) => ({
+    id: Number(row.id),
+    anthropicUrl: row.anthropicUrl,
+    openaiUrl: row.openaiUrl,
+  }))
   return call(
     ctx,
     target,
     'agent/modelOptions',
-    { runtimeType: p.runtimeType, ...(provider ? { provider } : {}) },
+    { runtimeType: p.runtimeType, providers },
     agentModelOptionsResponse,
   )
 }

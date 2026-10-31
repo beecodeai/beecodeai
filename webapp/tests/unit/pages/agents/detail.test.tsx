@@ -314,11 +314,10 @@ describe('AgentDetail', () => {
     )
 
     expect(await screen.findByText('Provider QA · provider-model')).toBeInTheDocument()
-    // Provider 就绪后编辑入口必须带 providerId 取推荐。
+    // Provider 就绪后编辑入口加载候选；推荐由 Server/Daemon 按 Provider 返回。
     expect(modelOptions).toHaveBeenCalledWith({
       computerId: 11,
       runtimeType: 'codebuddy',
-      providerId: 31,
     })
   })
 
