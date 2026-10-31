@@ -51,6 +51,9 @@ log() { printf '%s\n' "$*"; }
 warn() { printf '提示：%s\n' "$*" >&2; }
 fail() { printf '安装失败：%s\n' "$*" >&2; exit 1; }
 
+# 原始参数：sudo 重入时要原样带过去（下面解析会把 $@ 消费掉）。
+ORIG_ARGS=("$@")
+
 DEPLOYMENT_ARG=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
@@ -77,7 +80,7 @@ esac
 
 if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
   # 习惯性 sudo 进来的，切回真实用户跑，避免部署目录落在 /root。
-  exec sudo -u "$SUDO_USER" -H bash "$0" "$@"
+  exec sudo -u "$SUDO_USER" -H bash "$0" "${ORIG_ARGS[@]}"
 fi
 if [ "$(id -u)" -eq 0 ] && [ -z "${SUDO_USER:-}" ]; then
   fail "请不要用 root 直接运行；用普通用户执行 bash $0"
@@ -129,11 +132,17 @@ docker_user_ok() {
   command docker compose version >/dev/null 2>&1 || return 1
 }
 
-docker_sudo_ok() {
+# 能否用 sudo 跑 docker。sudo 要密码时，只有交互终端才去问（非终端环境不挂住）。
+sudo_docker_ok() {
   docker_bin_ok || return 1
   command -v sudo >/dev/null 2>&1 || return 1
-  command sudo -n docker info >/dev/null 2>&1 || return 1
-  command sudo -n docker compose version >/dev/null 2>&1 || return 1
+  if command sudo -n docker info >/dev/null 2>&1; then
+    command sudo -n docker compose version >/dev/null 2>&1
+    return $?
+  fi
+  [ -t 0 ] || return 1
+  command sudo docker info >/dev/null 2>&1 || return 1
+  command sudo docker compose version >/dev/null 2>&1
 }
 
 # ---- Docker 安装（函数内联，不拆文件）---------------------------------------
@@ -150,11 +159,11 @@ install_docker() {
   else
     fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
   fi
-  if command sudo -n docker info >/dev/null 2>&1; then
+  if docker_user_ok; then
+    DOCKER_SUDO=0
+  elif sudo_docker_ok; then
     DOCKER_SUDO=1
     warn "当前用户没有 Docker 权限，本次用 sudo 运行 Docker；以后想免 sudo，执行 sudo usermod -aG docker $USER 后重新登录"
-  elif docker_user_ok; then
-    DOCKER_SUDO=0
   else
     fail "Docker 装完了但起不来，请检查 docker 服务后重跑"
   fi
@@ -171,12 +180,13 @@ install_docker_apt() {
   if [ -z "$codename" ] && [ -n "${UBUNTU_CODENAME:-}" ]; then codename=$UBUNTU_CODENAME; fi
   [ -n "$codename" ] || fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
   mirror="https://mirrors.aliyun.com/docker-ce/linux/${id}"
+  # 先装依赖（最小化镜像里没有 curl），再用 curl 探测源是否可达
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl gnupg
   if ! curl -fsS --connect-timeout 10 --max-time 20 -o /dev/null "${mirror}/gpg"; then
     fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
   fi
   log "安装 Docker（${id} / ${codename}）…"
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl gnupg
   local key
   key=$(mktemp)
   curl -fsSL --connect-timeout 10 --max-time 60 "${mirror}/gpg" -o "$key"
@@ -241,6 +251,11 @@ start_docker_service() {
     sleep 1
     i=$((i + 1))
   done
+  # 20 秒内 sudo -n 仍不通，多半是密码缓存过期；交互终端再问一次
+  if [ -t 0 ]; then
+    command sudo docker info >/dev/null 2>&1 && return 0
+  fi
+  return 1
 }
 
 if [ "$INSTALL_DOCKER_ONLY" -eq 1 ]; then
@@ -263,10 +278,6 @@ docker_usable() {
   docker_bin_ok && command docker info >/dev/null 2>&1 && docker_compose_ok
 }
 
-docker_usable_sudo() {
-  docker_bin_ok && command -v sudo >/dev/null 2>&1 && command sudo docker info >/dev/null 2>&1 && command sudo docker compose version >/dev/null 2>&1
-}
-
 no_docker_message() {
   if [ "$OS" = "Darwin" ]; then
     fail "没有检测到 Docker。请先安装并启动 Docker Desktop 或 OrbStack，再重跑这条命令"
@@ -279,7 +290,7 @@ if ! docker_usable; then
     fail "Docker 在运行，但缺 Compose v2 插件，请先装好 Docker Compose v2 再重跑"
   fi
   if docker_bin_ok; then
-    if docker_usable_sudo; then
+    if sudo_docker_ok; then
       DOCKER_SUDO=1
       warn "当前用户没有 Docker 权限，本次用 sudo 运行 Docker；以后想免 sudo，执行 sudo usermod -aG docker $USER 后重新登录"
     else
@@ -292,7 +303,7 @@ if ! docker_usable; then
     install_docker
   fi
 fi
-docker_usable || { [ "$DOCKER_SUDO" -eq 1 ] && docker_usable_sudo; } || no_docker_message
+docker_usable || { [ "$DOCKER_SUDO" -eq 1 ] && sudo_docker_ok; } || no_docker_message
 
 # ---- 部署根与配置 -----------------------------------------------------------
 
@@ -427,6 +438,7 @@ fi
 
 PORT=$(env_get "$CONFIG_FILE" PORT)
 [ -n "$PORT" ] || PORT=9630
+OLD_PORT=$PORT
 [ -n "$PORT_ARG" ] && PORT=$PORT_ARG
 case "$PORT" in
   ""|*[!0-9]*) fail "非法的端口：$PORT" ;;
@@ -434,8 +446,20 @@ esac
 [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || fail "端口超出范围：$PORT"
 
 PUBLIC_URL=$(env_get "$CONFIG_FILE" PUBLIC_URL)
-[ -n "$PUBLIC_URL_ARG" ] && PUBLIC_URL=$PUBLIC_URL_ARG
+# 地址是不是自动探测来的：0=用户显式指定，1=自动（换端口时可以跟着变）
+PUBLIC_URL_AUTO=1
+[ "$(env_get "$CONFIG_FILE" PUBLIC_URL_AUTO)" = "0" ] && PUBLIC_URL_AUTO=0
 PUBLIC_URL_FALLBACK=0
+if [ -n "$PUBLIC_URL_ARG" ]; then
+  PUBLIC_URL=$PUBLIC_URL_ARG
+  PUBLIC_URL_AUTO=0
+elif [ -z "$PUBLIC_URL" ]; then
+  : # 下面探测
+elif [ "$PORT" != "$OLD_PORT" ] && [ "$PUBLIC_URL_AUTO" = "1" ]; then
+  PUBLIC_URL="" # 端口变了、地址是自动探测的：按新端口重建
+elif [ "$PORT" != "$OLD_PORT" ]; then
+  warn "端口改成 $PORT 了，但访问地址是你显式指定的 $PUBLIC_URL，安装器不会自动改；要一起改就加 --public-url"
+fi
 if [ -z "$PUBLIC_URL" ]; then
   HOST=$(detect_public_host)
   if [ -n "$HOST" ]; then
@@ -464,6 +488,7 @@ env_set "$CONFIG_FILE" \
   "DEPLOYMENT=$DEPLOYMENT" \
   "PORT=$PORT" \
   "PUBLIC_URL=$PUBLIC_URL" \
+  "PUBLIC_URL_AUTO=$PUBLIC_URL_AUTO" \
   "DB_PASSWORD=$DB_PASSWORD" \
   "SECRET_KEY=$SECRET_KEY" \
   "MEILI_MASTER_KEY=$MEILI_MASTER_KEY" \

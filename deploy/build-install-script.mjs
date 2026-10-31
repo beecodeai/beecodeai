@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+	appendFileSync,
 	chmodSync,
 	cpSync,
 	existsSync,
@@ -40,6 +41,23 @@ export function buildInstallScript(context) {
 	}
 	chmodSync(join(assetsDir, "docker-install.sh"), 0o755);
 	chmodSync(join(assetsDir, "cleanup-server-images.sh"), 0o755);
+
+	// 离线包里有两个安装器，产物 README 要说清楚；源 README（组件安装器）保持不动。
+	appendFileSync(
+		join(assetsDir, "README.md"),
+		[
+			"",
+			"## 两个安装器的区别",
+			"",
+			"本包内有两个安装器，各装各的，**不能装在同一个部署代号上**（容器名与 compose 项目名会撞）：",
+			"",
+			"- install-quick.sh：一键安装，只装 server + postgres + meilisearch；不需要 root，支持 Linux / macOS / WSL2，中文输出带访问地址与登录码。推荐用这个。",
+			"- install.sh：组件安装器，能力更全（可加 Gitea / runner / 备份），需要 root，仅 Linux。本说明后面写的都是它。",
+			"",
+			"两者都按同目录有没有 images/<arch>/ 决定离线 load 还是在线 pull。",
+			"",
+		].join("\n"),
+	);
 
 	const images = IMAGES.map(
 		(spec) => localImageRef(spec, context.buildId) + "|" + spec.archive,
