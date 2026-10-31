@@ -5,7 +5,7 @@ import type { ServerOrm } from '../db/database.js'
 import { users } from '../db/schema.js'
 import { getActiveHumanSession } from '../human-auth.js'
 import type { SecretBox } from '../secret-box.js'
-import { preferredUsername } from './oidc-claims.js'
+import { groupClaims, OIDC_GROUP_CLAIM, preferredUsername } from './oidc-claims.js'
 import {
   isAllowedRedirect,
   type OidcRuntimeConfig,
@@ -228,7 +228,7 @@ export class OidcService {
       scopes: ['openid', 'profile', 'email'],
       claims: {
         openid: ['sub'],
-        profile: ['name', 'preferred_username'],
+        profile: ['name', 'preferred_username', OIDC_GROUP_CLAIM],
         email: ['email', 'email_verified'],
       },
       // 让 id_token 带上 profile/email claims；默认 true 会把 scope 收成 openid，只剩 sub。
@@ -301,6 +301,7 @@ export class OidcService {
             id: users.id,
             email: users.email,
             displayName: users.displayName,
+            isSuperAdmin: users.isSuperAdmin,
             status: users.status,
           })
           .from(users)
@@ -317,6 +318,7 @@ export class OidcService {
               name: user.displayName,
               email: user.email,
               email_verified: true,
+              [OIDC_GROUP_CLAIM]: groupClaims(user.isSuperAdmin === true),
             }
           },
         }

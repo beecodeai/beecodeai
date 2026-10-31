@@ -97,9 +97,9 @@ export type GiteaOrgProbeOptions = {
 
 const MESSAGES = {
   notConfigured: (missing: string[]) =>
-    `内置 Git 还没有配置完成：缺少${missing.map((label) => `「${label}」`).join('')}。请在 Git 配置页补齐后保存。`,
+    `内置 Gitea 还没有配置完成：缺少${missing.map((label) => `「${label}」`).join('')}。请在 Git 配置页补齐后保存。`,
   invalidUrl: (issue: string) => `Gitea 地址格式不正确：${issue}。请在上方 Git 配置中修正后保存。`,
-  notConfiguredAction: '内置 Git 还没有配置完成，请先在 Git 配置页补齐 Gitea 地址与服务令牌。',
+  notConfiguredAction: '内置 Gitea 还没有配置完成，请先在 Git 配置页补齐 Gitea 地址与服务令牌。',
   unreachable: '连接 Gitea 失败，请检查 Gitea 地址与网络后重试。',
   notGitea: '该地址不是 Gitea 服务，请检查 Gitea 地址。',
   httpError: 'Gitea 返回异常响应，请检查 Gitea 地址与网络后重试。',

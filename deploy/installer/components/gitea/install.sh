@@ -39,6 +39,8 @@ DB_USER="$GITEA_DB_USER_VALUE"
 DB_NETWORK="$GITEA_DB_NETWORK_VALUE"
 SERVER_PUBLIC_URL="$GITEA_SERVER_PUBLIC_URL_VALUE"
 ADMIN_USER="admin"
+SSO_GROUP_CLAIM="groups"
+SSO_ADMIN_GROUP="beecodeai-superadmin"
 
 ensure_gitea_image() {
   if [[ "$IMAGE" == "$GITEA_IMAGE" ]]; then
@@ -108,6 +110,7 @@ ensure_admin() {
 }
 
 OIDC_SOURCE_EXISTS_SQL="select 1 from login_source where name='beecodeai'"
+OIDC_SOURCE_ADMIN_GROUP_SQL="select count(*) from login_source where name='beecodeai' and (cfg::jsonb->>'GroupClaimName' is distinct from '$SSO_GROUP_CLAIM' or cfg::jsonb->>'AdminGroup' is distinct from '$SSO_ADMIN_GROUP')"
 
 # Run one SQL statement against Gitea's own database. The password travels in a
 # 0600 .pgpass bind mount and SQL on stdin, so neither ever appears in argv.
@@ -144,9 +147,9 @@ resolve_oidc_server_url() {
 # Gitea's admin CLI only accepts the OAuth2 client secret as an argv flag, which
 # would expose it in the process list. The login-source row is plain JSON in
 # login_source, so insert it directly (secret on stdin). An existing source is
-# left untouched, matching the documented "same name means skip" contract.
+# updated in place so its id (and external_login_user links) stay stable.
 ensure_oidc_source() {
-  local password="$1" secret="$2" discovery host exists sql server_url
+  local password="$1" secret="$2" discovery host exists needs_update sql server_url
   server_url=$(resolve_oidc_server_url)
   host=$(host_from_url "$server_url")
   if [[ "$host" == "127.0.0.1" || "$host" == "localhost" ]]; then
@@ -157,17 +160,33 @@ ensure_oidc_source() {
   ensure_client_image
   exists=$(gitea_db_run "$password" "$OIDC_SOURCE_EXISTS_SQL" || true)
   if [[ -n "$exists" ]]; then
-    log "  [gitea] OIDC source beecodeai already exists; skipping"
-    return 0
-  fi
-  sql=$(cat <<SQL
-INSERT INTO login_source (type, name, is_active, is_sync_enabled, two_factor_policy, cfg, created_unix, updated_unix)
-VALUES (6, 'beecodeai', true, false, '', \$oidc\${"Provider":"openidConnect","ClientID":"beecodeai","ClientSecret":"$secret","OpenIDConnectAutoDiscoveryURL":"$discovery","Scopes":["openid","profile","email"]}\$oidc\$, extract(epoch from now())::bigint, extract(epoch from now())::bigint);
+    needs_update=$(gitea_db_run "$password" "$OIDC_SOURCE_ADMIN_GROUP_SQL") ||
+      fail "cannot inspect the Gitea OIDC source for admin-group mapping"
+    needs_update=$(printf '%s' "$needs_update" | tr -d '[:space:]')
+    case "$needs_update" in ''|*[!0-9]*) fail "unexpected OIDC source update count: $needs_update" ;; esac
+    if [[ "$needs_update" -eq 0 ]]; then
+      log "  [gitea] OIDC source beecodeai already maps the superadmin group"
+      return 0
+    fi
+    sql=$(cat <<SQL
+UPDATE login_source
+SET cfg = (cfg::jsonb || jsonb_build_object('GroupClaimName', '$SSO_GROUP_CLAIM', 'AdminGroup', '$SSO_ADMIN_GROUP'))::text,
+    updated_unix = extract(epoch from now())::bigint
+WHERE name='beecodeai';
 SQL
-  )
-  log "  [gitea] creating OIDC source beecodeai"
-  gitea_db_run "$password" "$sql" >/dev/null || fail "Gitea OIDC source creation failed"
-  # Gitea registers OIDC providers at startup; restart once so the new source is live.
+    )
+    log "  [gitea] updating OIDC source beecodeai for superadmin mapping"
+    gitea_db_run "$password" "$sql" >/dev/null || fail "Gitea OIDC source update failed"
+  else
+    sql=$(cat <<SQL
+INSERT INTO login_source (type, name, is_active, is_sync_enabled, two_factor_policy, cfg, created_unix, updated_unix)
+VALUES (6, 'beecodeai', true, false, '', \$oidc\${"Provider":"openidConnect","ClientID":"beecodeai","ClientSecret":"$secret","OpenIDConnectAutoDiscoveryURL":"$discovery","Scopes":["openid","profile","email"],"GroupClaimName":"$SSO_GROUP_CLAIM","AdminGroup":"$SSO_ADMIN_GROUP"}\$oidc\$, extract(epoch from now())::bigint, extract(epoch from now())::bigint);
+SQL
+    )
+    log "  [gitea] creating OIDC source beecodeai"
+    gitea_db_run "$password" "$sql" >/dev/null || fail "Gitea OIDC source creation failed"
+  fi
+  # Gitea registers OIDC providers at startup; restart once so the source is live.
   docker restart "$GITEA_CONTAINER" >/dev/null || fail "Gitea restart failed"
   wait_gitea
 }
@@ -208,72 +227,6 @@ create_service_token() {
   env_set "$MANIFEST" "GITEA_SERVICE_TOKEN=$token"
 }
 
-# Pick the password-signin window for this install. A fresh database has no
-# "user" table until Gitea's first migration, so querying it would abort the
-# install; to_regclass tells us whether the table exists yet.
-detect_password_window() {
-  local password="$1" table_exists total local_users admins unlinked_admin configured reason
-  if ! table_exists=$(gitea_db_run "$password" "SELECT to_regclass('public.user') IS NOT NULL;"); then
-    fail "cannot query the Gitea database for the password window"
-  fi
-  table_exists=$(printf '%s' "$table_exists" | tr -d '[:space:]')
-  if [[ "$table_exists" != "t" ]]; then
-    reason="first-install"
-    total=0
-    local_users=0
-  else
-    if ! total=$(gitea_db_run "$password" 'SELECT count(*) FROM "user";'); then
-      fail "cannot count Gitea users for the password window"
-    fi
-    if ! local_users=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = false AND login_type = 0 AND type = 0 AND is_active = true;'); then
-      fail "cannot count local Gitea users for the password window"
-    fi
-    total=$(printf '%s' "$total" | tr -d '[:space:]')
-    local_users=$(printf '%s' "$local_users" | tr -d '[:space:]')
-    case "$total" in ''|*[!0-9]*) fail "unexpected Gitea user count: $total" ;; esac
-    case "$local_users" in ''|*[!0-9]*) fail "unexpected local Gitea user count: $local_users" ;; esac
-    if [[ "$total" -eq 0 ]]; then
-      reason="first-install"
-    elif [[ "$local_users" -gt 0 ]]; then
-      reason="local-users"
-    else
-      if ! admins=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" WHERE is_admin = true AND is_active = true;'); then
-        fail "cannot count Gitea admins for the password window"
-      fi
-      admins=$(printf '%s' "$admins" | tr -d '[:space:]')
-      case "$admins" in ''|*[!0-9]*) fail "unexpected Gitea admin count: $admins" ;; esac
-      if [[ "$admins" -eq 0 ]]; then
-        reason="admin-missing"
-      else
-        if ! unlinked_admin=$(gitea_db_run "$password" 'SELECT count(*) FROM "user" u WHERE u.is_admin = true AND u.is_active = true AND NOT EXISTS (SELECT 1 FROM external_login_user e WHERE e.user_id = u.id);'); then
-          fail "cannot check SSO-linked Gitea admins for the password window"
-        fi
-        unlinked_admin=$(printf '%s' "$unlinked_admin" | tr -d '[:space:]')
-        case "$unlinked_admin" in ''|*[!0-9]*) fail "unexpected unlinked Gitea admin count: $unlinked_admin" ;; esac
-        if [[ "$unlinked_admin" -gt 0 ]]; then
-          reason="admin-not-linked"
-        else
-          reason="none"
-        fi
-      fi
-    fi
-  fi
-  configured=$(env_get "$COMPONENT_ENV" GITEA_PASSWORD_SIGNIN_ENABLED)
-  if [[ -n "$configured" ]]; then
-    GITEA_PASSWORD_SIGNIN_ENABLED_VALUE="$configured"
-    log "  [sso] password window=$configured reason=explicit"
-    if [[ "$configured" == "0" && "$reason" != "none" ]]; then
-      warn "GITEA_PASSWORD_SIGNIN_ENABLED=0 with $reason: admin/local users have no Web password login"
-    fi
-  elif [[ "$reason" != "none" ]]; then
-    GITEA_PASSWORD_SIGNIN_ENABLED_VALUE=1
-    log "  [sso] password window=1 reason=$reason"
-  else
-    GITEA_PASSWORD_SIGNIN_ENABLED_VALUE=0
-    log "  [sso] password window=0 reason=none"
-  fi
-}
-
 # The built-in runner is gone, but old deployments may still carry its record
 # and an instance-level registration token that can register a repo-wide
 # runner. The UPDATE/DELETE run unconditionally; the counts are only for logs,
@@ -291,6 +244,17 @@ cleanup_legacy_runner() {
     fail "failed to delete the legacy built-in runner record"
   if [[ "$count" =~ ^[0-9]+$ ]] && [[ "$count" -gt 0 ]]; then
     log "  [runner] removed legacy built-in runner record (beecodeai-$DEPLOYMENT-runner)"
+  fi
+}
+
+warn_if_admin_linked() {
+  local password="$1" linked
+  linked=$(gitea_db_run "$password" "SELECT count(*) FROM external_login_user e JOIN \"user\" u ON u.id = e.user_id WHERE u.name = '$ADMIN_USER';") ||
+    fail "cannot check whether Gitea $ADMIN_USER is linked to SSO"
+  linked=$(printf '%s' "$linked" | tr -d '[:space:]')
+  case "$linked" in ''|*[!0-9]*) fail "unexpected SSO-linked Gitea admin count: $linked" ;; esac
+  if [[ "$linked" -gt 0 ]]; then
+    warn "Gitea $ADMIN_USER is linked to SSO; it also owns the service token, so demoting that product account will demote the service token. Keep $ADMIN_USER as a local service account."
   fi
 }
 
@@ -346,7 +310,6 @@ do_install() {
   export GITEA_DATA_DIR
   mkdir -p "$GITEA_DATA_DIR"
   chown 1000:1000 "$GITEA_DATA_DIR" 2>/dev/null || true
-  detect_password_window "$db_password"
   export GITEA_PASSWORD_SIGNIN_ENABLED_VALUE
 
   GITEA_ADMIN_PASSWORD=$(env_get "$MANIFEST" GITEA_ADMIN_PASSWORD)
@@ -373,6 +336,7 @@ do_install() {
   wait_gitea
   cleanup_legacy_runner "$db_password"
   ensure_admin
+  warn_if_admin_linked "$db_password"
   ensure_oidc_source "$db_password" "$GITEA_OIDC_SECRET"
   create_service_token
   write_endpoint

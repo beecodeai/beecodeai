@@ -90,7 +90,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .option('--repo-type <type>', '代码库类型（git | builtin_gitea | local_path | empty）', 'git')
     .option('--git-url <url>', 'Git 仓库地址')
     .option('--local-path <path>', '本地路径（仅 local_path 类型）')
-    .option('--branch <branch>', '默认分支（内置 Git 由 Gitea 仓库决定，创建时不能指定）')
+    .option('--branch <branch>', '默认分支（内置 Gitea 由 Gitea 仓库决定，创建时不能指定）')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
     .option(
@@ -119,7 +119,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           }
           if (opts.repoType === 'builtin_gitea' && opts.branch !== undefined) {
             throw invalidParams(
-              '内置 Git 的分支由 Gitea 仓库决定，创建后可用 repo update --branch 修改',
+              '内置 Gitea 的分支由 Gitea 仓库决定，创建后可用 repo update --branch 修改',
             )
           }
           const params: Record<string, unknown> = {

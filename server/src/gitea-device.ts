@@ -44,7 +44,7 @@ export class GiteaDeviceError extends Error {
 export const GITEA_DEVICE_MESSAGES = {
   unreachable: '连接 Gitea 失败，请检查地址与网络',
   serviceTokenInvalid: '服务令牌权限不足，需要管理员令牌',
-  userNotFound: '请让电脑所有者先在「我的 → Gitea」登录一次，建立 Gitea 账号',
+  userNotFound: '请让电脑所有者先在「我的 → 内置 Gitea」登录一次，建立 Gitea 账号',
   multipleUsers: '找到多个匹配的 Gitea 用户，无法确定设备身份',
   tokenCreateFailed: '配置 Gitea 身份失败：Gitea 令牌创建失败',
   tokenRevokeFailed: '撤销 Gitea 令牌失败',

@@ -257,15 +257,18 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     await assertComputer(orm, p.computerId)
   } else if (p.repoType === 'builtin_gitea') {
     if (p.gitUrl !== undefined)
-      throw new RpcError('InvalidParams', '内置 Git 的仓库地址由系统生成，创建时不需要填写 gitUrl')
+      throw new RpcError(
+        'InvalidParams',
+        '内置 Gitea 的仓库地址由系统生成，创建时不需要填写 gitUrl',
+      )
     if (p.branch !== undefined)
       throw new RpcError(
         'InvalidParams',
-        '内置 Git 的分支由 Gitea 仓库决定，创建时不需要填写 branch',
+        '内置 Gitea 的分支由 Gitea 仓库决定，创建时不需要填写 branch',
       )
-    if (input.localPath) throw new RpcError('InvalidParams', '内置 Git 代码库不使用本地路径')
+    if (input.localPath) throw new RpcError('InvalidParams', '内置 Gitea 代码库不使用本地路径')
     if (p.computerId !== undefined && p.computerId !== null)
-      throw new RpcError('InvalidParams', '内置 Git 代码库不使用电脑')
+      throw new RpcError('InvalidParams', '内置 Gitea 代码库不使用电脑')
   } else {
     if (
       input.gitUrl ||
@@ -530,11 +533,11 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   if (isBuiltin) {
     // 按「字段存在」拒绝：gitUrl 即使是 null / '' 也会把可用库写成不可用状态。
     if (p.gitUrl !== undefined)
-      throw new RpcError('InvalidParams', '内置 Git 的仓库地址由系统生成，不能修改')
+      throw new RpcError('InvalidParams', '内置 Gitea 的仓库地址由系统生成，不能修改')
     if (p.localPath !== undefined && p.localPath !== null && p.localPath.trim() !== '')
-      throw new RpcError('InvalidParams', '内置 Git 代码库不使用本地路径')
+      throw new RpcError('InvalidParams', '内置 Gitea 代码库不使用本地路径')
     if (p.computerId !== undefined && p.computerId !== null)
-      throw new RpcError('InvalidParams', '内置 Git 代码库不使用电脑')
+      throw new RpcError('InvalidParams', '内置 Gitea 代码库不使用电脑')
   }
   if (targetType === 'local_path') {
     if (
@@ -556,7 +559,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     const urlError = validateGitUrl(targetGitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
   } else if (isBuiltin) {
-    if (targetLocalPath) throw new RpcError('InvalidParams', '内置 Git 代码库不使用本地路径')
+    if (targetLocalPath) throw new RpcError('InvalidParams', '内置 Gitea 代码库不使用本地路径')
   } else if (
     targetGitUrl ||
     targetLocalPath ||
@@ -742,7 +745,7 @@ const repoProvision: RpcHandler = async (ctx, raw) => {
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   const row = await visibleRepoRow(orm, p.id)
   if (row.repo.repoType !== 'builtin_gitea')
-    throw new RpcError('InvalidParams', '只有内置 Git 代码库可以重试创建')
+    throw new RpcError('InvalidParams', '只有内置 Gitea 代码库可以重试创建')
   if (!(await canUseRepo(orm, actor, p.id)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   const auditActor = await requireAuditActor(ctx)
@@ -769,7 +772,7 @@ async function requireMirrorRepo(ctx: Parameters<RpcHandler>[0], repoId: number)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   const row = await visibleRepoRow(orm, repoId)
   if (row.repo.repoType !== 'builtin_gitea')
-    throw new RpcError('InvalidParams', '只有内置 Git 代码库支持代码同步')
+    throw new RpcError('InvalidParams', '只有内置 Gitea 代码库支持代码同步')
   // 代码同步是成员可用的配置动作：只要能使用该代码库即可；Agent 普通凭证拒绝。
   if (!(await canUseRepo(orm, actor, repoId)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { preferredUsername } from '../../src/oidc/oidc-claims.js'
+import {
+  groupClaims,
+  OIDC_SUPERADMIN_GROUP,
+  preferredUsername,
+} from '../../src/oidc/oidc-claims.js'
 import { isAllowedRedirect, type OidcRuntimeConfig } from '../../src/oidc/oidc-config.js'
 import {
   deriveOidcKey,
@@ -13,6 +17,13 @@ import { SSO_TICKET_TTL_MS, SsoTicketStore } from '../../src/oidc/oidc-ticket-st
 import { tokenSignature } from '../../src/token.js'
 
 const SECRET = 'unit-test-secret'
+
+describe('groupClaims', () => {
+  it('only puts product superadmins in the Gitea admin group', () => {
+    expect(groupClaims(true)).toEqual([OIDC_SUPERADMIN_GROUP])
+    expect(groupClaims(false)).toEqual([])
+  })
+})
 
 describe('preferredUsername', () => {
   it('lowercases, splits at @, and appends the unique userId', () => {

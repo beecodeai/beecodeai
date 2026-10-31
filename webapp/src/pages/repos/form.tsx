@@ -144,7 +144,7 @@ export function RepoForm() {
     { type: 'local_path', label: '本地路径', Icon: FolderOpen },
     { type: 'empty', label: '临时目录', Icon: FolderOpen },
     ...(giteaEnabled
-      ? [{ type: 'builtin_gitea' as const, label: '内置 Git', Icon: GitBranch }]
+      ? [{ type: 'builtin_gitea' as const, label: '内置 Gitea', Icon: GitBranch }]
       : []),
   ]
 
@@ -223,7 +223,7 @@ export function RepoForm() {
   const isGitLike = isGit || isBuiltin
   const isEmpty = repoType === 'empty'
   const typeLabel = isBuiltin
-    ? '内置 Git'
+    ? '内置 Gitea'
     : isGit
       ? 'Git 仓库'
       : isLocalPath

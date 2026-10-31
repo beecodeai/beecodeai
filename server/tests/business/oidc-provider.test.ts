@@ -9,7 +9,11 @@ import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { hashHumanPassword, SESSION_TTL_MS } from '../../src/human-auth.js'
-import { preferredUsername } from '../../src/oidc/oidc-claims.js'
+import {
+  OIDC_GROUP_CLAIM,
+  OIDC_SUPERADMIN_GROUP,
+  preferredUsername,
+} from '../../src/oidc/oidc-claims.js'
 import { createHttpDispatcher } from '../../src/oidc/oidc-dispatch.js'
 import {
   deriveOidcKey,
@@ -200,9 +204,16 @@ describe('OIDC discovery', () => {
       new Set(['openid', 'profile', 'email']),
     )
     // 本合同的业务 claims 必须全部声明；provider 额外声明标准 OIDC claims（auth_time/iss/sid），
-    // 不额外增加任何非标 claim。
+    // 除 groups 外不额外增加非标 claim。
     const claimsSupported = discovery.claims_supported as string[]
-    for (const required of ['sub', 'preferred_username', 'name', 'email', 'email_verified']) {
+    for (const required of [
+      'sub',
+      'preferred_username',
+      'name',
+      'email',
+      'email_verified',
+      OIDC_GROUP_CLAIM,
+    ]) {
       expect(claimsSupported).toContain(required)
     }
     const allowed = new Set([
@@ -214,6 +225,7 @@ describe('OIDC discovery', () => {
       'auth_time',
       'iss',
       'sid',
+      OIDC_GROUP_CLAIM,
     ])
     expect(claimsSupported.filter((claim) => !allowed.has(claim))).toEqual([])
     expect(new Set(discovery.token_endpoint_auth_methods_supported as string[])).toEqual(
@@ -436,6 +448,7 @@ describe('full authorization code flow', () => {
     expect(payload.preferred_username).toBe(preferredUsername(user.email, user.id))
     expect(payload.email).toBe(user.email)
     expect(payload.email_verified).toBe(true)
+    expect(payload[OIDC_GROUP_CLAIM]).toEqual([OIDC_SUPERADMIN_GROUP])
 
     const userinfo = await fetch(`${base}/oauth/userinfo`, {
       headers: { authorization: `Bearer ${accessToken}` },
@@ -448,6 +461,19 @@ describe('full authorization code flow', () => {
     const reuse = await exchangeCode(code ?? '')
     expect(reuse.status).toBe(400)
     expect(reuse.body.error).toBe('invalid_grant')
+  })
+
+  it('does not put ordinary users in the Gitea admin group', async () => {
+    const regularToken = await seedHumanSession(target.database, 'regular', { isSuperAdmin: false })
+    const jar: CookieJar = new Map()
+    await establishIdpSession(jar, regularToken)
+    const authorized = await follow(authorizeUrl(), jar)
+    const code = new URL(authorized.url).searchParams.get('code')
+    expect(code).toBeTruthy()
+    const exchanged = await exchangeCode(code ?? '')
+    expect(exchanged.status).toBe(200)
+    const payload = decodeIdToken(exchanged.body.id_token as string)
+    expect(payload[OIDC_GROUP_CLAIM] ?? []).toEqual([])
   })
 
   it('rejects a redirect_uri that is not in the exact whitelist', async () => {

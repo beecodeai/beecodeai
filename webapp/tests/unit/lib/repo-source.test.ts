@@ -134,7 +134,7 @@ describe('sortReposByPinned', () => {
 })
 
 describe('isRepoSelectable', () => {
-  it('归档库不可选；内置 Git 未建出仓库也不可选', () => {
+  it('归档库不可选；内置 Gitea 未建出仓库也不可选', () => {
     expect(isRepoSelectable(repo(1, 'a'))).toBe(true)
     expect(isRepoSelectable(repo(2, 'b', { archivedAt: 123 }))).toBe(false)
     expect(isRepoSelectable(repo(3, 'c', { repoType: 'builtin_gitea', gitUrl: null }))).toBe(false)

@@ -116,7 +116,7 @@ describe('repo CLI', () => {
       repoResponse,
     )
     expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('内置 Git 的分支由 Gitea 仓库决定')
+    expect(result.stderr).toContain('内置 Gitea 的分支由 Gitea 仓库决定')
     expect(requests).toEqual([])
   })
 

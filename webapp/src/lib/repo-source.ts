@@ -12,9 +12,9 @@ export interface RepoSourceRepo {
   repoType: RepoType
   gitUrl: string | null
   localPath: string | null
-  /** 内置 Git：Gitea 仓库真实名；null = 还没建出仓库。 */
+  /** 内置 Gitea：Gitea 仓库真实名；null = 还没建出仓库。 */
   giteaRepoName?: string | null
-  /** 内置 Git：最近一次 Gitea 同步失败；null/缺省 = 无失败。 */
+  /** 内置 Gitea：最近一次 Gitea 同步失败；null/缺省 = 无失败。 */
   giteaSyncError?: string | null
   /** 归档时间；null/缺省 = 使用中。 */
   archivedAt?: number | null
@@ -42,7 +42,7 @@ export function isRepoArchived(repo: Pick<RepoSourceRepo, 'archivedAt'>): boolea
 }
 
 /**
- * 任务选库可用性：已归档不可选；内置 Git 还要 gitUrl 非空（已建出 Gitea 仓库）。
+ * 任务选库可用性：已归档不可选；内置 Gitea 还要 gitUrl 非空（已建出 Gitea 仓库）。
  * 只有这一处判据，建任务、换库、首页「可用代码库」都复用它。
  */
 export function isRepoSelectable(

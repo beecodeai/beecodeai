@@ -222,7 +222,7 @@ describe('Home pages consume App-owned global data', () => {
       '记忆',
       '团队',
       '用户',
-      'Gitea',
+      '内置 Gitea',
       '用量统计',
       '关于',
     ])

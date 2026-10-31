@@ -97,11 +97,11 @@ test('创建 Git 代码库不配置工作区，创建后在详情页工作区保
   })
 })
 
-test('内置 Git 创建页只留结果值，不展示工作区，也不提示去详情', async ({ page }) => {
+test('内置 Gitea 创建页只留结果值，不展示工作区，也不提示去详情', async ({ page }) => {
   await page.goto('/repos')
   await page.getByRole('button', { name: '创建代码库' }).click()
-  // 内置 Git 只在配置了 Gitea 的部署出现；没配置的环境没有这个类型可选。
-  const builtinButton = page.getByRole('button', { name: '内置 Git' })
+  // 内置 Gitea 只在配置了 Gitea 的部署出现；没配置的环境没有这个类型可选。
+  const builtinButton = page.getByRole('button', { name: '内置 Gitea' })
   test.skip((await builtinButton.count()) === 0, '本轮验收环境未配置 Gitea')
   await builtinButton.click()
 
