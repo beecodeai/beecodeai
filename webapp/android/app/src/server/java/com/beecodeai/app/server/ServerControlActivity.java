@@ -1,23 +1,26 @@
 package com.beecodeai.app.server;
 
 import android.app.Activity;
-import com.beecodeai.app.R;
 import android.app.AlertDialog;
-import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.os.Bundle;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.method.ScrollingMovementMethod;
 import android.util.TypedValue;
+import android.view.View;
 import android.widget.Button;
-import android.widget.Toast;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import com.beecodeai.app.R;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -27,34 +30,46 @@ import java.net.NetworkInterface;
 import java.util.Collections;
 import java.util.List;
 
-/** 极简控制面：显示运行状态、管理地址，提供启动/停止/日志入口。 */
+/** 极简控制面：一行主状态 + 原因、管理地址、启动/重试/停止、日志。 */
 public class ServerControlActivity extends Activity {
     private static final int SERVER_PORT = 9630;
+    private static final int COLOR_OK = Color.parseColor("#2E7D32");
+    private static final int COLOR_PENDING = Color.parseColor("#B26A00");
+    private static final int COLOR_ERROR = Color.parseColor("#C62828");
+
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private View statusDot;
     private TextView status;
     private TextView detail;
     private TextView address;
-    private Button startButton;
+    private Button primaryAction;
     private Button stopButton;
+    private String addressValue = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_server_control);
+        statusDot = findViewById(R.id.status_dot);
         status = findViewById(R.id.server_status);
         detail = findViewById(R.id.server_detail);
         address = findViewById(R.id.server_address);
-        startButton = findViewById(R.id.start_service);
+        primaryAction = findViewById(R.id.primary_action);
         stopButton = findViewById(R.id.stop_service);
-        Button openButton = findViewById(R.id.open_console);
-        openButton.setOnClickListener((view) -> openConsole());
-        startButton.setOnClickListener((view) -> ServerRuntimeService.start(this));
+
+        primaryAction.setOnClickListener((view) -> primaryAction());
         stopButton.setOnClickListener((view) -> {
             stopService(new Intent(this, ServerRuntimeService.class));
-            ServerRuntimeService.markStopped();
+            ServerRuntimeService.stopRuntime();
         });
+        findViewById(R.id.copy_address).setOnClickListener((view) -> copyAddress());
         findViewById(R.id.view_logs).setOnClickListener((view) -> showLogs());
-        address.setText(String.format("管理地址：http://%s:%d", localAddress(), SERVER_PORT));
+
+        String lan = lanAddress();
+        addressValue = lan != null
+                ? String.format("http://%s:%d", lan, SERVER_PORT)
+                : String.format("仅本机：http://127.0.0.1:%d", SERVER_PORT);
+        address.setText(String.format("管理地址：%s", addressValue));
     }
 
     @Override
@@ -79,26 +94,37 @@ public class ServerControlActivity extends Activity {
 
     private void renderStatus() {
         String state = ServerRuntimeService.state;
-        String text = ServerRuntimeService.detail;
-        boolean running = ServerRuntimeService.STATE_RUNNING.equals(state)
-                || ServerRuntimeService.STATE_READY.equals(state);
+        boolean running = ServerRuntimeService.STATE_RUNNING.equals(state);
+        boolean busy = ServerRuntimeService.STATE_INSTALLING.equals(state);
+        boolean failed = ServerRuntimeService.STATE_FAILED.equals(state);
+
         status.setText(statusText(state));
-        status.setTextColor(ServerRuntimeService.STATE_FAILED.equals(state)
-                ? Color.parseColor("#C62828") : Color.parseColor("#1A1A1A"));
-        if (text == null || text.isEmpty()) {
-            detail.setVisibility(TextView.GONE);
+        status.setTextColor(failed ? COLOR_ERROR : Color.parseColor("#1A1A1A"));
+        detail.setText(detailText(state, ServerRuntimeService.detail));
+        setDot(failed ? COLOR_ERROR : running ? COLOR_OK : COLOR_PENDING);
+
+        if (running) {
+            primaryAction.setText(R.string.server_control_open);
+            primaryAction.setEnabled(true);
+        } else if (busy) {
+            primaryAction.setText(R.string.server_control_start);
+            primaryAction.setEnabled(false);
+        } else if (ServerRuntimeService.STATE_READY.equals(state)) {
+            primaryAction.setText(R.string.server_control_retry);
+            primaryAction.setEnabled(true);
         } else {
-            detail.setVisibility(TextView.VISIBLE);
-            detail.setText(text);
+            primaryAction.setText(R.string.server_control_start);
+            primaryAction.setEnabled(!busy);
         }
-        startButton.setEnabled(!running);
-        stopButton.setEnabled(running);
-        boolean serverRunning = ServerRuntimeService.STATE_RUNNING.equals(state);
-        Button openButton = findViewById(R.id.open_console);
-        openButton.setEnabled(serverRunning);
-        openButton.setText(serverRunning
-                ? R.string.server_control_open
-                : R.string.server_control_open_unavailable);
+        stopButton.setEnabled(running || busy || failed || ServerRuntimeService.STATE_READY.equals(state));
+    }
+
+    private void primaryAction() {
+        if (ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) {
+            openConsole();
+            return;
+        }
+        ServerRuntimeService.start(this);
     }
 
     private static String statusText(String state) {
@@ -116,11 +142,35 @@ public class ServerControlActivity extends Activity {
         }
     }
 
-    private void openConsole() {
-        if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) {
-            Toast.makeText(this, R.string.server_control_open_unavailable, Toast.LENGTH_SHORT).show();
-            return;
+    private static String detailText(String state, String runtimeDetail) {
+        switch (state) {
+            case ServerRuntimeService.STATE_READY:
+                return "服务未启动：数据库未就绪，可以点下方按钮重试。";
+            case ServerRuntimeService.STATE_RUNNING:
+                return "管理界面已就绪，可以打开使用。";
+            case ServerRuntimeService.STATE_INSTALLING:
+                return runtimeDetail == null || runtimeDetail.isEmpty() ? "首次启动需要解压运行环境。" : runtimeDetail;
+            case ServerRuntimeService.STATE_FAILED:
+                return runtimeDetail == null || runtimeDetail.isEmpty() ? "请查看日志了解原因。" : runtimeDetail;
+            default:
+                return "点击下方按钮启动运行环境。";
         }
+    }
+
+    private void setDot(int color) {
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(color);
+        statusDot.setBackground(dot);
+    }
+
+    private void copyAddress() {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText("管理地址", addressValue));
+        Toast.makeText(this, "管理地址已复制", Toast.LENGTH_SHORT).show();
+    }
+
+    private void openConsole() {
         try {
             Class<?> main = Class.forName("com.beecodeai.app.MainActivity");
             Intent intent = new Intent(this, main);
@@ -179,8 +229,8 @@ public class ServerControlActivity extends Activity {
         return tail.toString();
     }
 
-    /** 展示给同一 Wi-Fi 下其它设备用的地址；取不到时退回本机回环地址。 */
-    private String localAddress() {
+    /** 局域网 IPv4；取不到返回 null，界面显示"仅本机"。 */
+    private String lanAddress() {
         try {
             List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
             for (NetworkInterface network : interfaces) {
@@ -193,6 +243,6 @@ public class ServerControlActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "127.0.0.1";
+        return null;
     }
 }

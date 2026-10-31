@@ -17,8 +17,13 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /** Foreground supervisor for the bundled phone server runtime. */
@@ -46,6 +51,28 @@ public class ServerRuntimeService extends Service {
     public static void markStopped() {
         state = STATE_IDLE;
         detail = "";
+    }
+
+    /** 停止运行环境：先杀掉本服务启动的进程，避免 PG/Server 变成占端口的孤儿。 */
+    public static void stopRuntime() {
+        cancelled = true;
+        killChildren();
+        markStopped();
+    }
+
+    private static final Set<Process> CHILDREN = Collections.synchronizedSet(new HashSet<>());
+    /** 用户停止后，正在跑的自检/初始化不再把状态改回就绪。 */
+    private static volatile boolean cancelled;
+
+    private static void killChildren() {
+        List<Process> children;
+        synchronized (CHILDREN) {
+            children = new ArrayList<>(CHILDREN);
+            CHILDREN.clear();
+        }
+        for (Process child : children) {
+            child.destroyForcibly();
+        }
     }
 
     private PowerManager.WakeLock wakeLock;
@@ -79,6 +106,7 @@ public class ServerRuntimeService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground(NOTIFICATION_ID, notification("正在准备运行环境…"));
+        cancelled = false;
         if (worker == null) {
             worker = new Thread(this::runRuntime, "bee-server-runtime");
             worker.start();
@@ -107,8 +135,8 @@ public class ServerRuntimeService extends Service {
         state = STATE_INSTALLING;
         detail = "正在准备运行环境…";
         File logFile = new File(getFilesDir(), "runtime-spike.log");
-        try (FileOutputStream log = new FileOutputStream(logFile, false)) {
-            writeLog(log, "start " + now());
+        try (FileOutputStream log = new FileOutputStream(logFile, true)) {
+            writeLog(log, "\n===== start " + now() + " =====");
             File root = RuntimeInstaller.ensureInstalled(this);
             File dataRoot = new File(getFilesDir(), "data");
             File home = new File(dataRoot, "home");
@@ -143,17 +171,20 @@ public class ServerRuntimeService extends Service {
                 writeLog(log, "\n$ " + String.join(" ", initdb));
                 int code = run(initdb, root, log);
                 writeLog(log, "initdb exit=" + code);
+                if (cancelled) return;
                 if (code != 0) {
                     setFailure("数据库初始化失败（PostgreSQL 在 Android 上无法启动）");
                     updateNotification("数据库启动失败");
                     return;
                 }
             }
+            if (cancelled) return;
             state = STATE_READY;
-            detail = "服务未启动：数据库未验证（Node、Bun、PostgreSQL、Git 已安装）";
+            detail = "Node、Bun、PostgreSQL、Git 已安装";
             writeLog(log, "done " + now());
             updateNotification("运行环境已就绪");
         } catch (Throwable error) {
+            if (cancelled) return;
             Log.e(TAG, "runtime failed", error);
             setFailure(String.valueOf(error));
             try (FileOutputStream log = new FileOutputStream(logFile, true)) {
@@ -161,6 +192,8 @@ public class ServerRuntimeService extends Service {
             } catch (Exception ignored) {
             }
             updateNotification("运行环境启动失败，请查看日志");
+        } finally {
+            worker = null;
         }
     }
 
@@ -170,6 +203,7 @@ public class ServerRuntimeService extends Service {
         builder.directory(root);
         builder.environment().putAll(runtimeEnvironment(root, new File(getFilesDir(), "data")));
         Process process = builder.start();
+        CHILDREN.add(process);
         Thread readerThread = new Thread(() -> {
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
@@ -180,12 +214,16 @@ public class ServerRuntimeService extends Service {
         }, "bee-runtime-output");
         readerThread.setDaemon(true);
         readerThread.start();
-        if (!process.waitFor(90, TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            writeLog(log, "TIMEOUT");
-            return 124;
+        try {
+            if (!process.waitFor(90, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                writeLog(log, "TIMEOUT");
+                return 124;
+            }
+            return process.exitValue();
+        } finally {
+            CHILDREN.remove(process);
         }
-        return process.exitValue();
     }
 
     /**
@@ -223,6 +261,8 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        killChildren();
+        worker = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
     }
