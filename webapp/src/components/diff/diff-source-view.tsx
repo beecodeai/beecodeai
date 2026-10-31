@@ -38,6 +38,7 @@ export function DiffSourceView({ raw }: { raw: string }) {
     )
   }
   return (
+    // 同 CodeBlock：底色画在滚动容器上，Shiki 的 pre 横滚时会移走，底色留在 pre 上会露底。
     <div
       className="diff-source overflow-x-auto bg-background [&>pre]:m-0 [&>pre]:p-3 [&>pre]:font-mono [&>pre]:text-[12px] [&>pre]:leading-[1.65]"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: Shiki-generated HTML

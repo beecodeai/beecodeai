@@ -67,6 +67,8 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
       </div>
       {/* Code content */}
       {html ? (
+        // 底色必须画在这个滚动容器上：Shiki 的 pre 只有容器宽，横滚时会跟着内容移走，
+        // 把底色留在 pre 上会露出父级（评论气泡）底色，右半段出现断层。
         <div
           className="overflow-x-auto bg-muted text-sm max-w-full [&>pre]:!p-3 [&>pre]:!m-0 [&>pre]:!bg-muted [&>pre]:!max-w-full [&_code]:!text-sm"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: highlighted code HTML from shiki
