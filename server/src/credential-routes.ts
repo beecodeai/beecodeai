@@ -38,6 +38,7 @@ import {
   users,
 } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
+import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import { canReadTeam, resolveRepoReadActor, visibleTeamIds } from './repo-visibility.js'
 import {
@@ -856,8 +857,45 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   return summaryById(orm, credentialId, box)
 }
 
+type CredentialUpdateTask = {
+  credentialIds: number[]
+}
+
+/**
+ * credential/update 的 Agent 写入门（Boss 2026-11-01：在岗 executor 可更新当前任务可见的凭证）。
+ *
+ * Human 与特权执行者返回 null，沿用既有 assertCanManage/assertNotFrozen 的范围；任务在岗 executor
+ * 返回任务凭证声明集，调用方在读取凭证之前用 tasks.credentialIds 判定「当前任务可见」——跨团队的团队凭证、
+ * 任务里声明的个人凭证都算。其余 Agent 一律 403，且在读取凭证之前拒绝。
+ *
+ * 在岗 = 任务 open ∧ 本人是 executorAgentId ∧ 本人仍在 agentIds（停用成员在 pausedAgentIds）。
+ */
+async function resolveCredentialUpdateTask(ctx: HandlerCtx): Promise<CredentialUpdateTask | null> {
+  const agent = ctx.agentPrincipal
+  if (!agent) return null
+  const orm = ctx.deps.db.orm
+  if (await isPrivilegedExecutorByTask(orm, agent.agentId, agent.taskId)) return null
+  const [task] = await orm
+    .select({
+      status: tasks.status,
+      executorAgentId: tasks.executorAgentId,
+      agentIds: tasks.agentIds,
+      credentialIds: tasks.credentialIds,
+    })
+    .from(tasks)
+    .where(eq(tasks.id, agent.taskId))
+    .limit(1)
+  if (
+    task?.status === 'open' &&
+    Number(task.executorAgentId) === agent.agentId &&
+    task.agentIds.includes(agent.agentId)
+  )
+    return { credentialIds: numberArray(task.credentialIds) }
+  throw new RpcError('PermissionDenied', '该操作需要用户成员、本任务在岗执行者或特权执行者')
+}
+
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
-  await assertHumanOrPrivileged(ctx)
+  const executorTask = await resolveCredentialUpdateTask(ctx)
   const p = parse(
     z.object({
       id: IdSchema,
@@ -868,6 +906,9 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
+  // 可见判定放在任何凭证查询之前：非声明 id 一律 403，不用 404/400 的差异暴露凭证是否存在。
+  if (executorTask !== null && !executorTask.credentialIds.includes(p.id))
+    throw new RpcError('PermissionDenied', '任务执行者只能更新本任务可见的凭证')
   validateEnvText(p.envText)
   const nextEnvPlain = resolveEnvTextWrite(p.envText)
   const nextDisplayName = p.name === undefined ? undefined : normalizeDisplayName(p.name)
@@ -890,12 +931,20 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const auditActor = await requireAuditActor(ctx)
   const current = await activeCredential(orm, p.id)
   assertNotTaskScoped(current)
-  await assertCanManage(orm, actor, current)
+  const currentTeamId =
+    current.teamId === null || current.teamId === undefined ? null : Number(current.teamId)
+  if (executorTask !== null) {
+    // 写范围已在上方按 tasks.credentialIds 判定；这里只挡结构字段：归属和自动带上属于团队治理。
+    if (p.teamId !== undefined && p.teamId !== currentTeamId)
+      throw new RpcError('PermissionDenied', '任务执行者不能转移凭证归属')
+    if (p.autoMaterialize !== undefined)
+      throw new RpcError('PermissionDenied', '任务执行者不能修改凭证的自动带上设置')
+  } else {
+    await assertCanManage(orm, actor, current)
+  }
   await assertNotFrozen(orm, actor, current)
   if (p.autoMaterialize !== undefined && scopeOf(current) !== 'team')
     throw new RpcError('InvalidParams', '只有团队凭证可以切换自动带上')
-  const currentTeamId =
-    current.teamId === null || current.teamId === undefined ? null : Number(current.teamId)
   const changesTeam = p.teamId !== undefined && p.teamId !== currentTeamId
   if (changesTeam) {
     // 归属只允许个人 → 团队、团队 → 团队；与旧版一致，不支持团队 → 个人。

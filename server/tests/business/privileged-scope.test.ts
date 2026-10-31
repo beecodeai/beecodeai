@@ -18,6 +18,7 @@ import { encryptSeededSecrets } from '../fixtures/secrets.js'
  * - 开启特权限任务负责人本人（成员/Agent 一律拒绝）。
  * - 换负责人 / 换 executor 即关特权。
  * - 无负责人 fail-closed；memory/delete 同样镜像负责人范围。
+ * - 另含在岗 executor 更新任务可见凭证的边界（任务 44514）。
  */
 
 let root: string
@@ -140,6 +141,15 @@ async function privilegedModeOf(taskId: number): Promise<boolean | undefined> {
     [taskId],
   )
   return row?.privilegedMode
+}
+
+async function personalTeamId(userId: number): Promise<number> {
+  const row = await target.one<{ id: number }>(
+    'SELECT "id" FROM "teams" WHERE "ownerUserId"=$1 AND "name" LIKE $2 ORDER BY "id" DESC LIMIT 1',
+    [userId, 'personal-%'],
+  )
+  if (!row) throw new Error(`missing personal team for user ${userId}`)
+  return Number(row.id)
 }
 
 describe('特权镜像任务负责人', () => {
@@ -458,5 +468,163 @@ describe('凭证删除权限', () => {
     expect(
       (await agentRpc('credential/delete', { id: cred.body.id }, c1Token, 3)).response.status,
     ).toBe(200)
+  })
+})
+
+describe('在岗 executor 更新任务可见凭证', () => {
+  async function createTeamCredential(name: string, teamId: number, token: string) {
+    const created = await humanRpc('credential/create', { name, scope: 'team', teamId }, token)
+    expect(created.response.status).toBe(200)
+    return Number(created.body.id)
+  }
+
+  async function authorize(taskId: number, credentialId: number, token: string) {
+    const authorized = await humanRpc('task/authorizeCredential', { taskId, credentialId }, token)
+    expect(authorized.response.status).toBe(200)
+  }
+
+  it('跨团队团队凭证可改，审计记录 agent/task 且无明文', async () => {
+    const teamId = await personalTeamId(u3)
+    const id = await createTeamCredential('cross-team', teamId, tokenU3)
+    await authorize(1, id, tokenU3)
+    const updated = await agentRpc(
+      'credential/update',
+      { id, name: 'cross-team-rotated', envText: 'TOKEN=new-secret' },
+      c1Token,
+      1,
+    )
+    expect(updated.response.status).toBe(200)
+    expect(updated.body.name).toBe('cross-team-rotated')
+    const row = await target.one<{ name: string }>(
+      'SELECT "name" FROM "credentials" WHERE "id"=$1',
+      [id],
+    )
+    expect(row?.name).toBe('cross-team-rotated')
+    const [audit] = await target.query<{
+      actorAgentId: number
+      actorTaskId: number
+      targetId: string
+      after: Record<string, unknown>
+    }>('SELECT * FROM "auditEvents" WHERE action=$1 ORDER BY "id" DESC LIMIT 1', [
+      'credential/update',
+    ])
+    expect(audit?.actorAgentId).toBe(1)
+    expect(audit?.actorTaskId).toBe(1)
+    expect(audit?.targetId).toBe(String(id))
+    expect(audit?.after).toMatchObject({ envTextChanged: true })
+    expect(JSON.stringify(audit)).not.toContain('new-secret')
+  })
+
+  it('任务声明的个人凭证：不要求电脑 owner 是凭证 owner', async () => {
+    const created = await humanRpc(
+      'credential/create',
+      { name: 'u2-personal', scope: 'personal' },
+      tokenU2,
+    )
+    expect(created.response.status).toBe(200)
+    const id = Number(created.body.id)
+    await authorize(1, id, tokenU2)
+    const updated = await agentRpc('credential/update', { id, envText: 'A=1' }, c1Token, 1)
+    expect(updated.response.status).toBe(200)
+  })
+
+  it('未声明与不存在都 403；已声明后软删仍 404', async () => {
+    const declaredId = await createTeamCredential('declared', 1, tokenU2)
+    await authorize(1, declaredId, tokenU2)
+    const hiddenSameTeam = await createTeamCredential('hidden-team-one', 1, tokenU2)
+    const hiddenCrossTeam = await createTeamCredential(
+      'hidden-cross-team',
+      await personalTeamId(u3),
+      tokenU3,
+    )
+
+    const sameTeam = await agentRpc(
+      'credential/update',
+      { id: hiddenSameTeam, name: 'x' },
+      c1Token,
+      1,
+    )
+    expect(sameTeam.response.status).toBe(403)
+    expect(sameTeam.body.code).toBe('PermissionDenied')
+    const crossTeam = await agentRpc(
+      'credential/update',
+      { id: hiddenCrossTeam, name: 'x' },
+      c1Token,
+      1,
+    )
+    expect(crossTeam.response.status).toBe(403)
+    const missing = await agentRpc('credential/update', { id: 987654, name: 'x' }, c1Token, 1)
+    expect(missing.response.status).toBe(403)
+
+    // 已声明后软删：沿用既有 404，不是 403
+    expect((await humanRpc('credential/delete', { id: declaredId }, tokenU2)).response.status).toBe(
+      200,
+    )
+    const deleted = await agentRpc('credential/update', { id: declaredId, name: 'x' }, c1Token, 1)
+    expect(deleted.response.status).toBe(404)
+  })
+
+  it('reviewer 会话返回 403，文案写明本任务在岗执行者', async () => {
+    const id = await createTeamCredential('reviewer-denied', 1, tokenU2)
+    await authorize(1, id, tokenU2)
+    await target.client.query(
+      `UPDATE "tasks" SET "agentIds"='[1,2]'::jsonb,"reviewerAgentId"=2 WHERE "id"=1`,
+    )
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (9,1,2,2,'active',1,1)`,
+    )
+    const denied = await agentRpc('credential/update', { id, name: 'x' }, c2Token, 9)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.message).toContain('本任务在岗执行者')
+  })
+
+  it('停用或任务关闭后在岗执行者返回 403', async () => {
+    const id = await createTeamCredential('paused-denied', 1, tokenU2)
+    await authorize(1, id, tokenU2)
+    await target.client.query(
+      `UPDATE "tasks" SET "agentIds"='[]'::jsonb,"pausedAgentIds"='[1]'::jsonb WHERE "id"=1`,
+    )
+    expect(
+      (await agentRpc('credential/update', { id, name: 'x' }, c1Token, 1)).response.status,
+    ).toBe(403)
+    await target.client.query(
+      `UPDATE "tasks" SET "agentIds"='[1]'::jsonb,"pausedAgentIds"='[]'::jsonb,"status"='closed' WHERE "id"=1`,
+    )
+    expect(
+      (await agentRpc('credential/update', { id, name: 'x' }, c1Token, 1)).response.status,
+    ).toBe(403)
+  })
+
+  it('executor 不能改归属和自动带上', async () => {
+    const id = await createTeamCredential('structural', 1, tokenU2)
+    await authorize(1, id, tokenU2)
+    const transfer = await agentRpc(
+      'credential/update',
+      { id, teamId: await personalTeamId(u3) },
+      c1Token,
+      1,
+    )
+    expect(transfer.response.status).toBe(403)
+    expect(transfer.body.message).toContain('不能转移凭证归属')
+    const auto = await agentRpc('credential/update', { id, autoMaterialize: true }, c1Token, 1)
+    expect(auto.response.status).toBe(403)
+    expect(auto.body.message).toContain('自动带上')
+  })
+
+  it('本任务临时凭证保持只读', async () => {
+    const created = await humanRpc(
+      'credential/createTemporary',
+      { taskId: 1, name: 'tmp.env', content: 'X=1', contentEncoding: 'utf8' },
+      tokenU2,
+    )
+    expect(created.response.status).toBe(200)
+    const denied = await agentRpc(
+      'credential/update',
+      { id: created.body.credentialId, name: 'x' },
+      c1Token,
+      1,
+    )
+    expect(denied.response.status).toBe(400)
+    expect(denied.body.code).toBe('InvalidParams')
   })
 })
