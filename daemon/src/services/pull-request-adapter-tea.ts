@@ -265,45 +265,73 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   /**
    * Gitea 的 `/pulls/{n}/files` 只返回文件名/状态/增删行数，不含 patch 正文；
    * files 与 commits 都固定 limit=50 分页，响应远小于 CLI 的 1MB stdout 上限。
+   *
+   * detail 的 changed_files/additions/deletions 只在 GitHub flow 的 PR 上计算；
+   * AGit flow（head 是 refs/pull/{n}/head、没有真实分支）会整组缺失，
+   * 这时用 files 页兜底；文件总数取同一响应的 X-Total-Count，页外的行数按下界标记。
    */
   private async changeSummary(
     ref: ResolvedPullRequestUrl,
     detail: Record<string, unknown>,
   ): Promise<PullRequestChangeSummary> {
     try {
-      const changedFileCount = requiredNonNegativeInteger(
+      const platformChangedFileCount = optionalNonNegativeInteger(
         detail.changed_files,
         'Gitea changed_files',
       )
-      const addedLineCount = requiredNonNegativeInteger(detail.additions, 'Gitea additions')
-      const deletedLineCount = requiredNonNegativeInteger(detail.deletions, 'Gitea deletions')
-      const [commits, files] = await Promise.all([
+      const platformAddedLineCount = optionalNonNegativeInteger(detail.additions, 'Gitea additions')
+      const platformDeletedLineCount = optionalNonNegativeInteger(
+        detail.deletions,
+        'Gitea deletions',
+      )
+      const [commits, filesResult] = await Promise.all([
         this.requestJsonArray(
           ref,
           `/repos/${repositoryPath(ref)}/pulls/${ref.number}/commits?limit=${PAGE_LIMIT}&page=1`,
         ),
-        this.requestJsonArray(
-          ref,
+        this.run(
+          ref.host,
           `/repos/${repositoryPath(ref)}/pulls/${ref.number}/files?limit=${PAGE_LIMIT}&page=1`,
         ),
       ])
+      assertTeaSuccess(filesResult)
+      const files = parseCommandJsonArray(filesResult)
+      const totalChangedFileCount =
+        platformChangedFileCount ?? totalCountHeader(filesResult) ?? null
+      const deriveLineCounts = platformAddedLineCount === null || platformDeletedLineCount === null
       let deletedFileCount = 0
+      let pageAddedLineCount = 0
+      let pageDeletedLineCount = 0
       for (const entry of files) {
         const file = objectValue(entry)
         const status = stringValue(file?.status)
         if (status === null) invalidRequiredField('Gitea file status', file?.status)
         if (status === 'removed') deletedFileCount += 1
+        if (deriveLineCounts) {
+          pageAddedLineCount += requiredNonNegativeInteger(file?.additions, 'Gitea file additions')
+          pageDeletedLineCount += requiredNonNegativeInteger(
+            file?.deletions,
+            'Gitea file deletions',
+          )
+        }
       }
+      const pageFull = files.length >= PAGE_LIMIT
+      const truncatedFiles =
+        totalChangedFileCount === null ? pageFull : totalChangedFileCount > files.length
       const lowerBoundFields: PullRequestChangeSummaryField[] = []
       if (commits.length >= PAGE_LIMIT) lowerBoundFields.push('commitCount')
-      if (changedFileCount > files.length) lowerBoundFields.push('deletedFileCount')
+      if (totalChangedFileCount === null && pageFull) lowerBoundFields.push('changedFileCount')
+      if (truncatedFiles) lowerBoundFields.push('deletedFileCount')
+      if (platformAddedLineCount === null && truncatedFiles) lowerBoundFields.push('addedLineCount')
+      if (platformDeletedLineCount === null && truncatedFiles)
+        lowerBoundFields.push('deletedLineCount')
       return {
         status: 'available',
         commitCount: commits.length,
-        changedFileCount,
+        changedFileCount: totalChangedFileCount ?? files.length,
         deletedFileCount,
-        addedLineCount,
-        deletedLineCount,
+        addedLineCount: platformAddedLineCount ?? pageAddedLineCount,
+        deletedLineCount: platformDeletedLineCount ?? pageDeletedLineCount,
         lowerBoundFields,
       }
     } catch (error) {
@@ -428,6 +456,18 @@ function mapGiteaCiState(
   if (state === 'pending') return 'pending'
   if (state === 'warning') return 'warning'
   return 'unknown'
+}
+
+/** Gitea 用 omitempty 输出这三个计数：缺失表示平台没算，null 按缺失处理；畸形值仍然报错。 */
+function optionalNonNegativeInteger(value: unknown, field: string): number | null {
+  if (value === undefined || value === null) return null
+  return requiredNonNegativeInteger(value, field)
+}
+
+/** files 分页响应头里的精确文件总数；`tea api --include` 把响应头写到 stderr。 */
+function totalCountHeader(result: PullRequestCommandResult): number | null {
+  const match = /^x-total-count:\s*(\d+)\s*$/im.exec(result.stderr)
+  return match ? nonNegativeInteger(Number(match[1])) : null
 }
 
 /**
