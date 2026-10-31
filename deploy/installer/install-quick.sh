@@ -182,13 +182,15 @@ cleanup_temp_sources() {
 }
 trap cleanup_temp_sources EXIT HUP INT TERM
 
-# 备用镜像是否可达：2xx/3xx 视为可达；其余或超时视为「不确定」，仍会尝试一次
-mirror_reachable() {
+# 备用镜像探测：0=可达，3=不确定（探测本身失败，不能据此判断镜像不可用），2=不可达
+mirror_probe() {
   local url="$1" code
-  command -v curl >/dev/null 2>&1 || return 2
-  code=$(curl -sSI -m 5 --retry 2 --retry-delay 1 -o /dev/null -w "%{http_code}" "$url" 2>/dev/null || printf "%s" "000")
-  case "$code" in
+  command -v curl >/dev/null 2>&1 || return 3
+  # curl 在连接失败时仍会打印 000 并非零退出，所以只取它的输出，不用 || 追加
+  code=$(curl -sSI -m 5 --retry 2 --retry-delay 1 -o /dev/null -w "%{http_code}" "$url" 2>/dev/null || true)
+  case "${code:-000}" in
     2*|3*) return 0 ;;
+    0*|"") return 3 ;;
     *) return 2 ;;
   esac
 }
@@ -232,7 +234,7 @@ apt_run() {
 install_docker_apt() {
   # shellcheck disable=SC1091
   . /etc/os-release
-  local id=${ID:-} codename=${VERSION_CODENAME:-} mirror key
+  local id=${ID:-} codename=${VERSION_CODENAME:-} mirror key probe_rc
   case "$id" in
     ubuntu|debian) ;;
     *) fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令" ;;
@@ -250,7 +252,10 @@ install_docker_apt() {
     sudo pkill -f "apt-get update" >/dev/null 2>&1 || true
     sleep 1
     log "提示：系统软件源较慢，尝试改用备用镜像…"
-    if mirror_reachable "${mirror}/dists/${codename}/InRelease"; then
+    # 只有「明确不可达」才跳过；探测失败（不确定）仍要试一次，避免一次 HEAD 超时误判
+    probe_rc=0
+    mirror_probe "${mirror}/dists/${codename}/InRelease" || probe_rc=$?
+    if [ "$probe_rc" -ne 2 ]; then
       APT_TMP_SOURCE=$(apt_temp_source "$id" "$codename" 0 "")
       if ! apt_run update -qq; then
         log "提示：备用镜像不可用，继续用系统源（可能较慢）…"
@@ -294,7 +299,7 @@ install_docker_apt() {
 }
 
 install_docker_rpm() {
-  local id="" major="" base="centos" distro_url="appstream_url=" repo pm
+  local id="" major="" base="centos" distro_url="" appstream_url="" repo pm gpgkey probe_rc
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
     . /etc/os-release
@@ -347,7 +352,14 @@ install_docker_rpm() {
   if ! timeout -k 5 45 sudo "$pm" makecache -q \
     --setopt=timeout=20 --setopt=retries=1; then
     log "提示：系统软件源较慢，尝试改用备用镜像…"
-    if [ -n "$distro_url" ] && mirror_reachable "${repo}/repodata/repomd.xml"; then
+    # 只有「明确不可达」才跳过；探测失败（不确定）仍要试一次
+    if [ -n "$distro_url" ]; then
+      probe_rc=0
+      mirror_probe "${repo}/repodata/repomd.xml" || probe_rc=$?
+    else
+      probe_rc=2
+    fi
+    if [ "$probe_rc" -ne 2 ]; then
       DNF_TMP_REPODIR=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-dnf.XXXXXX")
       {
         printf "[beecodeai-baseos]\nname=aliyun baseos\nbaseurl=%s\ngpgcheck=1\ngpgkey=%s\nenabled=1\n" "$distro_url" "$gpgkey"
