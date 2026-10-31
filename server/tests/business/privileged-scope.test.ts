@@ -143,6 +143,8 @@ async function privilegedModeOf(taskId: number): Promise<boolean | undefined> {
   return row?.privilegedMode
 }
 
+// seedHumanSession 会为每个用户建 personal-<id> 团队，teams 的自增 id 顺序不固定；
+// 跨团队用例必须按 ownerUserId 查，不要写死 teamId（fixture 里 id=2 会被个人团队占用）。
 async function personalTeamId(userId: number): Promise<number> {
   const row = await target.one<{ id: number }>(
     'SELECT "id" FROM "teams" WHERE "ownerUserId"=$1 AND "name" LIKE $2 ORDER BY "id" DESC LIMIT 1',
