@@ -44,7 +44,6 @@ export interface FirstPromptContext {
   task: {
     id: number
     title: string
-    description?: string
     workflowStage?: string | null
     privilegedMode?: boolean
     isRecurring?: boolean
@@ -185,8 +184,9 @@ export function buildRepoContext(
  * 构建 session 的第一批事件提示词：渲染 first-prompt.md 模板。
  *
  * 六个插槽：AGENT_IDENTITY（身份句 + 描述块）、EFFECTIVE_MEMORY（memory_scope XML 块）、
- * REPO_CONTEXT（代码库事实列表 + 团队/代码库描述块）、TASK_HEADER（"## 当前任务"字段列表 + 任务描述块）、
- * TASK_RESOURCES（凭证 XML）、TASK_EVENTS（formatBatch 事件 XML）。
+ * REPO_CONTEXT（代码库事实列表 + 团队/代码库描述块）、TASK_HEADER（"## 当前任务"字段列表；
+ * 任务描述由 opening history 的 task-created 事件承载）、TASK_RESOURCES（凭证 XML）、
+ * TASK_EVENTS（formatBatch 事件 XML）。
  *
  * 头部（## 标题）保留 Markdown 风格，便于人类阅读。
  * 事件流部分用 XML（写法 C：属性 + CDATA），便于 LLM 识别边界。
@@ -246,10 +246,6 @@ export function buildFirstPrompt(
         '- **当前权限**：你因担任 executor 获得特权权限；职责换人或负责人转交后特权自动关闭，需负责人重新开启。',
       )
     }
-  }
-  // 描述是自由文本：放在字段列表之后，内容原样保留在 CDATA 里，不参与字段缩进。
-  if (task.description) {
-    lines.push('', '<task-description>', cdata(task.description), '</task-description>')
   }
   const taskHeader = lines.join('\n')
 

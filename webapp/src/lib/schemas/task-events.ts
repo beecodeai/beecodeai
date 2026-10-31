@@ -40,7 +40,12 @@ interface ContentEvent {
   optimisticStatus?: 'pending' | 'failed'
   optimisticKey?: string
 }
-export type TaskCreatedEvent = BaseEvent & { type: 'task_created' }
+export type TaskCreatedEvent = BaseEvent & {
+  type: 'task_created'
+  /** 读取时由服务端从任务行投影的当前描述；空描述不出现。 */
+  content?: string
+  pullRequestLinks?: PullRequestLink[]
+}
 export type AgentsUpdatedEvent = BaseEvent & {
   type: 'agents_updated'
   changes: AppliedTaskAgentChange[]

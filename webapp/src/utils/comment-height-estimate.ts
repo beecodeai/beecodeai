@@ -99,6 +99,6 @@ export function estimateEventHeights(
     if (e.authorType === 'agent' && height > AGENT_COLLAPSED_MAX_HEIGHT) {
       return AGENT_COLLAPSED_MAX_HEIGHT
     }
-    return e.type === 'comment' ? height : height + 40
+    return e.type === 'comment' || e.type === 'task_created' ? height : height + 40
   })
 }

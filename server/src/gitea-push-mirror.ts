@@ -956,7 +956,6 @@ export type PushMirrorStopReason =
   | 'token'
   | 'disabled'
   | 'archived'
-  | 'config'
   | 'mirror'
   | 'failed'
 
@@ -974,8 +973,6 @@ export function pushMirrorStopMessage(
       return `Gitea 镜像功能已关闭，${noun}未删除；请先开启再重试。`
     case 'archived':
       return 'Gitea 仓库已归档，无法停止镜像；请先取消归档或由管理员处理。'
-    case 'config':
-      return `内置 Git 未配置完成，${noun}未删除；请联系管理员检查配置。`
     case 'mirror':
       return `代码同步「${host ?? '未知目标'}」停止失败，${noun}未删除；请重试或先在 Gitea 删除该镜像。`
     case 'failed':
@@ -988,12 +985,6 @@ function stopReasonOf(error: GiteaPushMirrorError): PushMirrorStopReason | null 
   if (error.code === 'gitea_push_mirror_repo_archived') return 'archived'
   if (error.code === 'gitea_unreachable') return 'unreachable'
   if (error.code === 'gitea_service_token_invalid') return 'token'
-  if (
-    error.code === 'gitea_not_configured' ||
-    error.code === 'gitea_config_incomplete' ||
-    error.code === 'gitea_org_no_permission'
-  )
-    return 'config'
   return null
 }
 
@@ -1019,6 +1010,7 @@ function stopFailed(
  * - 已归档 → 无法安全停止，fail-closed。
  * - Gitea 不可达 / 令牌失效 / 镜像功能关闭 / 任一条删除失败 → gitea_push_mirror_stop_failed，
  *   调用方必须中止 DB 删除。
+ * - Gitea 未配置 / 地址非法（读不到配置）→ 按没有可停的 mirror 处理，不阻塞删除。
  */
 export async function stopPushMirrorsForRepo(params: {
   orm: ServerOrm
@@ -1034,7 +1026,18 @@ export async function stopPushMirrorsForRepo(params: {
   try {
     ctx = await createCallContext(params.orm, params.box, params.deadline)
   } catch (error) {
-    throw stopFailed(toGiteaPushMirrorError(error), noun)
+    const mapped = toGiteaPushMirrorError(error)
+    // 合同 §十.4 的 fail-closed 只覆盖 Gitea 不可达 / 令牌失效 / 镜像关闭；
+    // 未配置或地址非法时本部署没有可用的内置 Git，读不到也停不了 mirror，
+    // 按「没有可停的 mirror」处理，否则没配 Gitea 的部署永远删不了团队。
+    if (mapped.code === 'gitea_not_configured' || mapped.code === 'gitea_config_incomplete') {
+      console.warn('[gitea] Gitea 配置不可用，跳过停止代码同步', {
+        repoName: params.repo.giteaRepoName,
+        code: mapped.code,
+      })
+      return
+    }
+    throw stopFailed(mapped, noun)
   }
   let mirrors: GiteaPushMirror[]
   try {

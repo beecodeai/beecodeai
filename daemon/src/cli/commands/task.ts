@@ -95,7 +95,6 @@ const TASK_VIEW_FIELDS = [
   'title',
   'status',
   'workflowStage',
-  'description',
   'repoId',
   'repoName',
   'teamId',
@@ -124,6 +123,7 @@ const TASK_VIEW_FIELDS = [
   'updatedAt',
   'closedAt',
   'lastEventId',
+  'createdEventId',
 ] as const
 
 function taskView(data: unknown): Record<string, unknown> {
@@ -362,7 +362,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     )
     .addHelpText(
       'after',
-      '\n说明：lastEventId 是任务最新事件 ID（快照水位），不是已读位置；取新事件用 task events --from-id <lastEventId+1>。',
+      '\n说明：lastEventId 是任务最新事件 ID（快照水位），不是已读位置；取新事件用 task events --from-id <lastEventId+1>。' +
+        '\ncreatedEventId 是任务创建事件 ID；任务描述在它的 content 里，用 task events --from-id <createdEventId> --to-id <createdEventId> 取。为 null 表示没有创建事件。',
     )
 
   // task search

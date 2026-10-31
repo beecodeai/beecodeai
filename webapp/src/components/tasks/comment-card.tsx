@@ -69,6 +69,8 @@ interface CommentCardProps {
   imagePreviewKeyPrefix?: string
   /** 轻回复 chip，渲染在气泡与复制按钮之间；按消息侧对齐 */
   reactions?: (align: ReactionAlign) => ReactNode
+  /** task-brief：任务简报卡固定左对齐、白底，用户作者也显示姓名而不是“我”。 */
+  variant?: 'comment' | 'task-brief'
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -83,6 +85,7 @@ export const CommentCard = memo(function CommentCard({
   onPreviewRequest,
   imagePreviewKeyPrefix,
   reactions,
+  variant = 'comment',
 }: CommentCardProps) {
   const navigate = useNavigate()
   const currentUserId = useOptionalAppRuntime()?.user?.id
@@ -93,13 +96,24 @@ export const CommentCard = memo(function CommentCard({
   const isUser = comment.authorType === 'user'
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
-  const authorName = isUser
-    ? comment.authorId === currentUserId
-      ? '我'
-      : (comment.authorDisplayName ?? '未知用户')
-    : isSystem
+  const isTaskBrief = variant === 'task-brief'
+  // 任务简报固定左对齐、白底；用户评论才按“我发的消息”右对齐。
+  const alignEnd = isUser && !isTaskBrief
+  // 只有 Agent 长评论折叠；用户/系统创建的简报维持全展开（任务 44427 提案 §5）。
+  const isCollapsible = isAgent
+  const authorName = isTaskBrief
+    ? isSystem
       ? '系统'
-      : (agentName ?? comment.authorId ?? '智能体')
+      : isUser
+        ? (comment.authorDisplayName ?? '未知用户')
+        : (agentName ?? comment.authorId ?? '智能体')
+    : isUser
+      ? comment.authorId === currentUserId
+        ? '我'
+        : (comment.authorDisplayName ?? '未知用户')
+      : isSystem
+        ? '系统'
+        : (agentName ?? comment.authorId ?? '智能体')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
   const displayedChanges = comment.pendingAgentChanges ?? comment.agentChanges ?? []
@@ -125,22 +139,21 @@ export const CommentCard = memo(function CommentCard({
   // useLayoutEffect: 在浏览器 paint 前同步测量，避免首次渲染闪烁长内容再折叠
   useLayoutEffect(() => {
     const el = contentRef.current
-    if (!el || !isAgent) return
+    if (!el || !isCollapsible) return
 
     // 首次同步测量
-    const threshold = window.innerHeight * 1.6
-    if (el.scrollHeight > threshold) {
+    const threshold = () => window.innerHeight * 1.6
+    if (el.scrollHeight > threshold()) {
       setIsLong(true)
     }
 
     // ResizeObserver 持续监听内容高度变化（如图片加载、窗口旋转）
-    // threshold 在回调内动态计算，适配窗口尺寸变化
     const observer = new ResizeObserver(() => {
-      setIsLong(el.scrollHeight > window.innerHeight * 1.6)
+      setIsLong(el.scrollHeight > threshold())
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [isAgent])
+  }, [isCollapsible])
 
   const isCollapsed = isLong && !expanded
 
@@ -179,9 +192,9 @@ export const CommentCard = memo(function CommentCard({
       )}
 
       {comment.content && (
-        <div className={cn('flex flex-col w-full min-w-0', isUser ? 'items-end' : 'items-start')}>
+        <div className={cn('flex flex-col w-full min-w-0', alignEnd ? 'items-end' : 'items-start')}>
           {/* 发送者名称 + 时间 + 状态图标 */}
-          <div className={cn('flex items-center gap-2 mb-1', isUser && 'flex-row-reverse')}>
+          <div className={cn('flex items-center gap-2 mb-1', alignEnd && 'flex-row-reverse')}>
             <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
             {showCrossTaskTag && (
               <button
@@ -224,21 +237,21 @@ export const CommentCard = memo(function CommentCard({
             <div
               className={cn(
                 'w-full rounded-2xl break-words overflow-hidden min-w-0',
-                isUser
+                alignEnd
                   ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
                   : isSystem
                     ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
                     : 'bg-white text-foreground rounded-tl-md',
                 // 已审（展示层从 accept reaction 派生）的 Agent 评论加 1.5px 边框；一旦已审永久保留。
-                !isUser && comment.reviewed && 'border-[1.5px] border-primary/40',
+                !alignEnd && comment.reviewed && 'border-[1.5px] border-primary/40',
               )}
             >
               {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}
               <div
-                ref={isAgent ? contentRef : undefined}
+                ref={isCollapsible ? contentRef : undefined}
                 className={cn(
                   'relative',
-                  isAgent && 'px-4 py-2.5',
+                  isCollapsible && 'px-4 py-2.5',
                   isCollapsed && 'overflow-hidden',
                 )}
                 style={isCollapsed ? { maxHeight: LONG_COMMENT_MAX_HEIGHT } : undefined}
@@ -256,14 +269,14 @@ export const CommentCard = memo(function CommentCard({
                   imagePreviewKeyPrefix={imagePreviewKeyPrefix}
                 />
 
-                {/* 渐变遮罩（仅 Agent 长评论折叠态） */}
+                {/* 渐变遮罩（Agent 长评论折叠态） */}
                 {isCollapsed && (
                   <div className="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-white to-transparent pointer-events-none" />
                 )}
               </div>
 
               {/* 展开/收起按钮（仅 Agent 长评论） */}
-              {isLong && isAgent && (
+              {isLong && isCollapsible && (
                 <button
                   type="button"
                   onClick={handleExpandToggle}
@@ -286,11 +299,11 @@ export const CommentCard = memo(function CommentCard({
 
             {/* 轻回复 chip — 紧贴气泡下方，按气泡侧对齐 */}
             {reactions && (
-              <div className="mt-1 w-full min-w-0">{reactions(isUser ? 'end' : 'start')}</div>
+              <div className="mt-1 w-full min-w-0">{reactions(alignEnd ? 'end' : 'start')}</div>
             )}
 
             {/* 复制按钮 — 始终显示（手机无 hover），随消息侧对齐 */}
-            <div className={cn('mt-1.5 flex w-full min-w-0', isUser && 'justify-end')}>
+            <div className={cn('mt-1.5 flex w-full min-w-0', alignEnd && 'justify-end')}>
               <button
                 type="button"
                 onClick={handleCopy}

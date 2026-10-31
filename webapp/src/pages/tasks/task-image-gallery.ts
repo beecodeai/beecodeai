@@ -4,7 +4,6 @@ import { hasTaskEventContent } from '@/utils/task-event-content'
 import { type TaskDisplayItem, taskDisplayItemKey } from './task-display-items'
 
 function itemMarkdown(item: TaskDisplayItem): string | null {
-  if (item.type === 'task_description') return item.description
   return hasTaskEventContent(item) ? item.content : null
 }
 

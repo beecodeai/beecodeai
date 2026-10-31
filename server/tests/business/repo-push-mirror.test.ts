@@ -536,6 +536,22 @@ describe('repo/delete fail-closed on push mirrors', () => {
     expect(deleted.status).toBe(200)
     expect((await rpc('repo/get', { id: repo.id })).status).toBe(404)
   })
+
+  it('continues the delete when Gitea is not configured', async () => {
+    const repo = await repoWithMirror()
+    setConfigEnv('')
+    const deleted = await rpc('repo/delete', { id: repo.id })
+    expect(deleted.status).toBe(200)
+    expect((await rpc('repo/get', { id: repo.id })).status).toBe(404)
+  })
+
+  it('continues the delete when the Gitea URL is invalid', async () => {
+    const repo = await repoWithMirror()
+    setConfigEnv('not-a-url')
+    const deleted = await rpc('repo/delete', { id: repo.id })
+    expect(deleted.status).toBe(200)
+    expect((await rpc('repo/get', { id: repo.id })).status).toBe(404)
+  })
 })
 
 describe('team/delete fail-closed on push mirrors', () => {

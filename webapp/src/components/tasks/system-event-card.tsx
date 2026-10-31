@@ -5,7 +5,8 @@
  * 紧凑、居中、灰色样式，区别于 CommentCard 的卡片式布局。
  *
  * 对于有 content 的事件，使用 CommentCard 展示内容。
- * 注意：task_created 事件不在详情页展示（描述从 TaskConfig.description 直接渲染）。
+ * 注意：task_created 由对话页按评论卡渲染（正文是任务行当前描述的读时投影）；
+ * 这里只处理其他系统事件。
  */
 
 import { memo, type ReactNode } from 'react'
