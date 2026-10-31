@@ -180,9 +180,17 @@ install_docker_apt() {
   if [ -z "$codename" ] && [ -n "${UBUNTU_CODENAME:-}" ]; then codename=$UBUNTU_CODENAME; fi
   [ -n "$codename" ] || fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
   mirror="https://mirrors.aliyun.com/docker-ce/linux/${id}"
-  # 先装依赖（最小化镜像里没有 curl），再用 curl 探测源是否可达
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl gnupg
+  # 先装依赖（最小化镜像里没有 curl），再用 curl 探测源是否可达。
+  # 用 apt 自己的连接超时，不用外层 timekiller：慢但一直在下的正常安装不能被误杀。
+  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
+    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2; then
+    fail "系统软件源不可用（apt-get update 超时或失败）。请先确认 apt-get update 能跑完，再重跑这条命令"
+  fi
+  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2 \
+    ca-certificates curl gnupg; then
+    fail "系统软件源不可用（安装 ca-certificates / curl / gnupg 失败）。请先修好软件源再重跑"
+  fi
   if ! curl -fsS --connect-timeout 10 --max-time 20 -o /dev/null "${mirror}/gpg"; then
     fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
   fi
@@ -196,9 +204,15 @@ install_docker_apt() {
   sudo chmod a+r /etc/apt/keyrings/docker.gpg
   printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.gpg] %s %s stable\n' \
     "$(dpkg --print-architecture)" "$mirror" "$codename" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
+    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2; then
+    fail "添加 docker-ce 源后 apt-get update 失败（或超时）。请检查网络与系统软件源后重跑"
+  fi
+  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2 \
+    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+    fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
+  fi
   start_docker_service
 }
 
@@ -234,7 +248,10 @@ gpgkey=https://mirrors.aliyun.com/docker-ce/linux/${base}/gpg
 REPO
   local pm
   if command -v dnf >/dev/null 2>&1; then pm=dnf; else pm=yum; fi
-  sudo "$pm" install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  if ! sudo "$pm" install -y --setopt=timeout=20 --setopt=retries=2 \
+    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+    fail "系统软件源不可用或安装失败（${pm}）。请先确认 ${pm} makecache 能跑完，再重跑这条命令"
+  fi
   start_docker_service
 }
 

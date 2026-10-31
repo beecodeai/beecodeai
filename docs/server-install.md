@@ -32,6 +32,8 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
 
 Docker 装不上时只提示，不给手工命令：自己装好 Docker 后重跑同一条命令即可。
 
+自动装 Docker 需要**能用的系统软件源**：安装器用发行版自己的源装 `ca-certificates` / `curl` / `gnupg` 并解析 docker-ce 的依赖（docker-ce 包本身来自安装器内置的阿里云源）。源不通时会在 20 秒连接超时后报「系统软件源不可用」，请先确认 `apt-get update` / `dnf makecache` 能跑完再重跑。
+
 ## 装完做什么
 
 1. 浏览器打开输出的访问地址，用登录码创建管理员。
