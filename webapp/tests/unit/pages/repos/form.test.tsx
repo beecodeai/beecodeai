@@ -124,25 +124,25 @@ describe('RepoForm 清空与空白归一', () => {
     })
   })
 
-  it('创建页暴露 4 个类型按钮（含内置 Git）', () => {
+  it('创建页暴露 4 个类型按钮（含内置 Gitea）', () => {
     renderForm('/repos/create', '/repos/create')
     expect(screen.getByRole('button', { name: 'Git 仓库' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '本地路径' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '临时目录' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '内置 Git' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '内置 Gitea' })).toBeInTheDocument()
   })
 
-  it('未配置 Gitea 时创建页只有 3 个类型，没有内置 Git', () => {
+  it('未配置 Gitea 时创建页只有 3 个类型，没有内置 Gitea', () => {
     useServerFeaturesStore.setState({ giteaEnabled: false })
     renderForm('/repos/create', '/repos/create')
 
     expect(screen.getByRole('button', { name: 'Git 仓库' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '本地路径' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '临时目录' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '内置 Git' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '内置 Gitea' })).not.toBeInTheDocument()
   })
 
-  it('内置 Git 创建：地址自动生成，不提交 gitUrl / branch', async () => {
+  it('内置 Gitea 创建：地址自动生成，不提交 gitUrl / branch', async () => {
     createMock.mockResolvedValue(
       gitRepo({
         id: 9,
@@ -154,7 +154,7 @@ describe('RepoForm 清空与空白归一', () => {
       }),
     )
     renderForm('/repos/create', '/repos/create')
-    fireEvent.click(screen.getByRole('button', { name: '内置 Git' }))
+    fireEvent.click(screen.getByRole('button', { name: '内置 Gitea' }))
     expect(screen.getByText('创建后自动生成')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('例如：官方网站'), {
       target: { value: '官网' },
@@ -167,7 +167,7 @@ describe('RepoForm 清空与空白归一', () => {
     expect(params.branch).toBeUndefined()
   })
 
-  it('内置 Git 创建失败：展示原因并可重试；普通成员看不到删除', async () => {
+  it('内置 Gitea 创建失败：展示原因并可重试；普通成员看不到删除', async () => {
     setTeamOwner(2)
     const failedRepo = gitRepo({
       id: 11,
@@ -195,7 +195,7 @@ describe('RepoForm 清空与空白归一', () => {
     )
   })
 
-  it('内置 Git 创建中：删除按钮只在页面底部出现一次', async () => {
+  it('内置 Gitea 创建中：删除按钮只在页面底部出现一次', async () => {
     getMock.mockResolvedValue(
       gitRepo({
         id: 15,
@@ -211,7 +211,7 @@ describe('RepoForm 清空与空白归一', () => {
     expect(screen.getAllByRole('button', { name: '删除代码库' })).toHaveLength(1)
   })
 
-  it('内置 Git 归档只读：地址单行可滚动并可复制', async () => {
+  it('内置 Gitea 归档只读：地址单行可滚动并可复制', async () => {
     getMock.mockResolvedValue(
       gitRepo({
         id: 13,
@@ -229,7 +229,7 @@ describe('RepoForm 清空与空白归一', () => {
     expect(screen.getByRole('button', { name: '恢复代码库' })).toBeInTheDocument()
   })
 
-  it('内置 Git 正常态：编辑页地址折行完整，复制在标题行右侧', async () => {
+  it('内置 Gitea 正常态：编辑页地址折行完整，复制在标题行右侧', async () => {
     getMock.mockResolvedValue(
       gitRepo({
         id: 12,
@@ -724,9 +724,9 @@ describe('RepoForm 创建页不配置工作区', () => {
     })
   })
 
-  it('内置 Git 创建页不出现工作区四项，也不再提示去详情查看/修改', () => {
+  it('内置 Gitea 创建页不出现工作区四项，也不再提示去详情查看/修改', () => {
     renderForm('/repos/create', '/repos/create')
-    fireEvent.click(screen.getByRole('button', { name: '内置 Git' }))
+    fireEvent.click(screen.getByRole('button', { name: '内置 Gitea' }))
 
     expectNoWorkspaceFields()
     expect(screen.getByText('创建后自动生成')).toBeInTheDocument()
@@ -787,7 +787,7 @@ describe('RepoForm 代码同步页签', () => {
     }
   }
 
-  it('内置 Git 才显示代码同步页签，点击后加载目标列表', async () => {
+  it('内置 Gitea 才显示代码同步页签，点击后加载目标列表', async () => {
     getMock.mockResolvedValue(builtinRepo())
     pushMirrorGetMock.mockResolvedValue(mirrorView(1))
 

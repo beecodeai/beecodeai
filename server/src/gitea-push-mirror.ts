@@ -23,7 +23,7 @@ import { RpcError } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 
 /**
- * 内置 Git 仓库的代码同步（Gitea push mirror，多镜像）。
+ * 内置 Gitea 仓库的代码同步（Gitea push mirror，多镜像）。
  *
  * 合同（设计 v8，改这里先改提案）：
  * - 镜像配置唯一真源是 Gitea：本模块不落库、不缓存地址 / interval / last_error。
@@ -96,7 +96,7 @@ export const GITEA_PUSH_MIRROR_MESSAGES = {
   createFailed: '添加代码同步失败，请检查目标和令牌。',
   deleteFailed: '删除失败，该同步可能仍在推送，请重试。',
   notConfigured: '尚未添加代码同步。',
-  repoNotReady: '内置 Git 仓库尚未创建完成，请稍后重试。',
+  repoNotReady: '内置 Gitea 仓库尚未创建完成，请稍后重试。',
   disabled: 'Gitea 未启用镜像功能，请联系管理员。',
   repoArchived: 'Gitea 仓库已归档，请先在 Gitea 取消归档。',
 } as const
@@ -733,7 +733,7 @@ async function withMirrorLock<T>(
     const [repo] = await tx.select().from(repos).where(eq(repos.id, repoId)).for('update')
     if (!repo || repo.deletedAt !== null) throw new RpcError('ObjectNotFound', '对象不存在')
     if (repo.repoType !== 'builtin_gitea')
-      throw new RpcError('InvalidParams', '只有内置 Git 代码库支持代码同步')
+      throw new RpcError('InvalidParams', '只有内置 Gitea 代码库支持代码同步')
     if (repo.giteaRepoName === null || repo.giteaRepoId === null) throw repoNotReady()
     return await run(repo)
   })
@@ -1028,7 +1028,7 @@ export async function stopPushMirrorsForRepo(params: {
   } catch (error) {
     const mapped = toGiteaPushMirrorError(error)
     // 合同 §十.4 的 fail-closed 只覆盖 Gitea 不可达 / 令牌失效 / 镜像关闭；
-    // 未配置或地址非法时本部署没有可用的内置 Git，读不到也停不了 mirror，
+    // 未配置或地址非法时本部署没有可用的内置 Gitea，读不到也停不了 mirror，
     // 按「没有可停的 mirror」处理，否则没配 Gitea 的部署永远删不了团队。
     if (mapped.code === 'gitea_not_configured' || mapped.code === 'gitea_config_incomplete') {
       console.warn('[gitea] Gitea 配置不可用，跳过停止代码同步', {

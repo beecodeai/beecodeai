@@ -318,7 +318,7 @@ export function GiteaSection({
     }
   }
 
-  /** 「去 Gitea」：复用「我的 → Gitea」同一套 SSO 流程。 */
+  /** 「去 Gitea」：复用「我的 → 内置 Gitea」同一套 SSO 流程。 */
   async function openGitea() {
     if (openingGitea) return
     setOpeningGitea(true)

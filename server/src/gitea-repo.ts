@@ -3,7 +3,7 @@ import { findGiteaUser, GiteaDeviceError } from './gitea-device.js'
 import { GiteaOrgError, type GiteaOrgErrorCode } from './gitea-org.js'
 
 /**
- * 内置 Git 的 Gitea API 客户端（组织 / 团队 / 仓库 / 成员）。
+ * 内置 Gitea 的 Gitea API 客户端（组织 / 团队 / 仓库 / 成员）。
  *
  * 口径（设计 v8 + 实测 1.27.3，改这里先改提案）：
  * - 所有请求共用调用方传进来的 deadline；单次请求 min(8s, 剩余)，剩余 <=0 直接按超时失败。
@@ -65,7 +65,7 @@ export const GITEA_REPO_MESSAGES = {
     'Gitea 仓库「' +
     name +
     '」已被另一个代码库记录占用，系统不会认领。请先在 Gitea 处理该仓库再重试。',
-  provisionFailed: '创建内置 Git 仓库失败，请稍后重试；如持续失败请联系管理员。',
+  provisionFailed: '创建内置 Gitea 仓库失败，请稍后重试；如持续失败请联系管理员。',
 } as const
 
 export type GiteaRepo = {

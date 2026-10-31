@@ -1,7 +1,7 @@
 import type { FetchLike } from './types.js'
 
 /**
- * 有状态的 Gitea 假服务（内置 Git 同步测试用）。
+ * 有状态的 Gitea 假服务（内置 Gitea 同步测试用）。
  *
  * 只实现 gitea-repo.ts 用到的端点；行为按 1.27.3 实测：
  * - 团队同名 422；仓库同名 409；

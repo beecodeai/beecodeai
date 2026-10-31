@@ -275,7 +275,7 @@ describe('GiteaSection 失败', () => {
           {
             level: 'error',
             code: 'gitea_user_not_found',
-            message: '请让电脑所有者先在「我的 → Gitea」登录一次，建立 Gitea 账号',
+            message: '请让电脑所有者先在「我的 → 内置 Gitea」登录一次，建立 Gitea 账号',
           },
         ],
       }),

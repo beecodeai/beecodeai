@@ -833,7 +833,7 @@ export async function readTeamGiteaAccess(
         pendingLogins: [],
         unsyncedCount: 0,
         syncError,
-        message: '内置 Git 还没有配置完成，请联系管理员。',
+        message: '内置 Gitea 还没有配置完成，请联系管理员。',
       }
     }
     const baseMessage =

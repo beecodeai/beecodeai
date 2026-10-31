@@ -44,14 +44,14 @@ describe('Profile Gitea entry', () => {
     useServerFeaturesStore.setState({ giteaEnabled: false })
     renderProfile()
 
-    expect(screen.queryByRole('button', { name: 'Gitea' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '内置 Gitea' })).not.toBeInTheDocument()
   })
 
   it('opens Gitea SSO when clicked', async () => {
     mocks.openGiteaSso.mockResolvedValue('opened')
     renderProfile()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Gitea' }))
+    fireEvent.click(screen.getByRole('button', { name: '内置 Gitea' }))
 
     await waitFor(() => expect(mocks.openGiteaSso).toHaveBeenCalledOnce())
     expect(mocks.toastError).not.toHaveBeenCalled()
@@ -61,7 +61,7 @@ describe('Profile Gitea entry', () => {
     mocks.openGiteaSso.mockResolvedValue('not-configured')
     renderProfile()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Gitea' }))
+    fireEvent.click(screen.getByRole('button', { name: '内置 Gitea' }))
 
     expect(await screen.findByText('Git config page')).toBeInTheDocument()
     expect(mocks.toastError).toHaveBeenCalledWith('请先完成 Gitea 配置')
@@ -72,7 +72,7 @@ describe('Profile Gitea entry', () => {
     mocks.openGiteaSso.mockResolvedValue('not-configured')
     renderProfile()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Gitea' }))
+    fireEvent.click(screen.getByRole('button', { name: '内置 Gitea' }))
 
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith('Gitea 尚未配置，请联系管理员'),

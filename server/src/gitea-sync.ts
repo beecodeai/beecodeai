@@ -17,7 +17,7 @@ import type { SecretBox } from './secret-box.js'
 import { giteaRepoName, giteaTeamName } from './slug-name.js'
 
 /**
- * 内置 Git 的收敛器：DB 目标态 -> Gitea 现状比对，差什么补什么。
+ * 内置 Gitea 的收敛器：DB 目标态 -> Gitea 现状比对，差什么补什么。
  *
  * 顺序（设计 v8 §六 / §七）：
  * 1. 有 giteaRepoId 时先按 id 查仓库并校验归属组织：组织不符 / 归档 / 镜像 / 404
@@ -127,7 +127,7 @@ export async function syncRepo(
     if (!row || row.repo.deletedAt !== null)
       throw new gitea.GiteaRepoError('gitea_provision_failed', '代码库不存在或已删除')
     if (row.repo.repoType !== 'builtin_gitea')
-      throw new gitea.GiteaRepoError('gitea_provision_failed', '只有内置 Git 代码库可以同步')
+      throw new gitea.GiteaRepoError('gitea_provision_failed', '只有内置 Gitea 代码库可以同步')
     if (row.team.deletedAt !== null)
       throw new gitea.GiteaRepoError('gitea_provision_failed', '归属团队已删除')
 

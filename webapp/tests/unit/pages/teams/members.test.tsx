@@ -238,10 +238,10 @@ describe('TeamMembers 治理入口', () => {
       pendingLogins: [],
       unsyncedCount: 0,
       syncError: null,
-      message: '内置 Git 还没有配置完成，请联系管理员。',
+      message: '内置 Gitea 还没有配置完成，请联系管理员。',
     })
     const second = renderMembers()
-    expect(await screen.findByText('内置 Git 还没有配置完成，请联系管理员。')).toBeInTheDocument()
+    expect(await screen.findByText('内置 Gitea 还没有配置完成，请联系管理员。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
     second.unmount()
 

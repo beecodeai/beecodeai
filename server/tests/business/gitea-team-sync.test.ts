@@ -461,7 +461,7 @@ describe('团队 Gitea 访问同步', () => {
     delete process.env[KEYS.org]
     const missing = await rpc('team/giteaAccess', { teamId })
     expect(missing.body.state).toBe('not-configured')
-    expect(String(missing.body.message)).toContain('内置 Git')
+    expect(String(missing.body.message)).toContain('内置 Gitea')
   })
 
   it('giteaAccess 只按 desired ∩ 成员计数；5s deadline 返回 unavailable', async () => {

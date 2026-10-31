@@ -331,7 +331,7 @@ export const repos = pgTable(
     computerId: integer('computerId'),
     gitUrl: text('gitUrl'),
     branch: text('branch'),
-    // 内置 Git（Gitea）映射：giteaRepoId/Name 成对；gitUrl 由 name 派生
+    // 内置 Gitea 映射：giteaRepoId/Name 成对；gitUrl 由 name 派生
     giteaRepoId: integer('giteaRepoId'),
     giteaRepoName: text('giteaRepoName'),
     giteaSyncError: text('giteaSyncError'),

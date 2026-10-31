@@ -20,7 +20,7 @@ adapter 的认证复用 **daemon 主机**上 Gitea CLI（`tea`）的登录态，
    ```bash
    tea login add --name <名称> --url http://<host>:<port> --token <访问令牌>
    ```
-2. **设备自动配置**：设备 owner 在 App「我的 → Gitea」登录一次后，在电脑详情页「配置 Gitea 身份」一键完成 tea 安装与登录（见「设备 Gitea 身份（自动配置）」）。
+2. **设备自动配置**：设备 owner 在 App「我的 → 内置 Gitea」登录一次后，在电脑详情页「配置 Gitea 身份」一键完成 tea 安装与登录（见「设备 Gitea 身份（自动配置）」）。
 
 BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config.yml` 或 `~/.config/tea/config.yml`；macOS `~/Library/Application Support/tea/config.yml`；Windows `%LOCALAPPDATA%\tea\config.yml`）的 `logins[]`，按 `new URL(login.url).host` 与 MR 链接的 host 精确匹配；同一 host 多条命中时按 `beecodeai-` 前缀 → `default: true` → 先出现 的顺序选择。
 
@@ -65,7 +65,7 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 BeeCodeAI Server 是唯一身份源，Gitea 作为 OIDC RP。部署顺序是硬前置：
 
 1. **先上线 Server，并确定 `BEECODEAI_SERVER_PUBLIC_URL`**：它是 Server 唯一对外 origin，也是 OIDC issuer；必须被「实际使用 SSO 的一方」（同机浏览器或手机 App）与 Gitea 服务端都可达——Gitea 的 `add-oauth` 会立即请求 discovery，token / userinfo 也由 Gitea 服务端发起。`localhost` / `127.0.0.1` / `::1` 在「同机浏览器 + 同机 Gitea」下可用，但手机 App 可能打不开；Server 不因此阻断 OIDC，只在 Git 配置页给出中性提示。
-2. 在「系统管理 → Git 配置」填 Gitea 地址、服务令牌、登录源名（默认 `beecodeai`）、OIDC 客户端 ID / 密钥；**OIDC 客户端 ID 默认 `beecodeai`，必须与下面 `add-oauth --key` 的值逐字一致；客户端密钥必填（可用 `openssl rand -hex 32` 生成随机值填入，`add-oauth --secret` 要用同一个值），未填前 OIDC 视为未配置**；保存后立即生效，无需重启 Server。Gitea 地址只填到域名和端口（不支持子路径）；服务令牌是 Gitea 管理员账号的访问令牌（建议 all scope），页面上的「连接测试」会用它请求 `GET /api/v1/version` 与 `GET /api/v1/user` 校验 `is_admin`。Gitea 地址为空的部署，App 不展示「我的 → Gitea」与「内置 Git」代码库类型；保存配置后立即恢复。
+2. 在「系统管理 → Git 配置」填 Gitea 地址、服务令牌、登录源名（默认 `beecodeai`）、OIDC 客户端 ID / 密钥；**OIDC 客户端 ID 默认 `beecodeai`，必须与下面 `add-oauth --key` 的值逐字一致；客户端密钥必填（可用 `openssl rand -hex 32` 生成随机值填入，`add-oauth --secret` 要用同一个值），未填前 OIDC 视为未配置**；保存后立即生效，无需重启 Server。Gitea 地址只填到域名和端口（不支持子路径）；服务令牌是 Gitea 管理员账号的访问令牌（建议 all scope），页面上的「连接测试」会用它请求 `GET /api/v1/version` 与 `GET /api/v1/user` 校验 `is_admin`。Gitea 地址为空的部署，App 不展示「我的 → 内置 Gitea」与「内置 Gitea」代码库类型；保存配置后立即恢复。
 3. 在 Gitea 配登录源（无 REST API，只能 CLI 或管理后台）：
 
 ```bash
@@ -75,8 +75,12 @@ gitea admin auth add-oauth \
   --auto-discover-url "<PUBLIC_URL>/.well-known/openid-configuration" \
   --key beecodeai \
   --secret "<第 2 步填入的 OIDC 客户端密钥>" \
-  --scopes openid,profile,email
+  --scopes openid,profile,email \
+  --group-claim-name groups \
+  --admin-group beecodeai-superadmin
 ```
+
+`--group-claim-name groups` / `--admin-group beecodeai-superadmin` 让产品超管 SSO 登录后自动成为 Gitea 站管；非超管登录会同步为非站管。
 
 容器部署时，在宿主机用 `docker exec -u git <容器名> gitea admin auth add-oauth ...` 执行；以 root 运行 `gitea admin` 会被 `mustNotRunAsRoot` 拒绝。
 
@@ -92,17 +96,18 @@ ACCOUNT_LINKING = login
 [service]
 DISABLE_REGISTRATION = true
 ALLOW_ONLY_INTERNAL_REGISTRATION = false
-ENABLE_PASSWORD_SIGNIN_FORM = false
+ENABLE_PASSWORD_SIGNIN_FORM = true
 ENABLE_BASIC_AUTHENTICATION = false
 ```
 
-`ENABLE_PASSWORD_SIGNIN_FORM=false` 会连 linking 页的密码输入一起隐藏：已有本地用户的升级先临时设 `true`（组件里是 `GITEA_PASSWORD_SIGNIN_ENABLED=1`，安装器检测到旧用户会自动开窗口），绑定完成后改回 `false`。首次安装的空库也要用一次窗口把 admin 绑到 SSO。
+`ENABLE_PASSWORD_SIGNIN_FORM=true` 是默认值：账号密码登录保留；公开注册入口由 `DISABLE_REGISTRATION=true` 关闭。`admin` 不再需要手工绑定 SSO；首次安装和升级都不需要临时开/关密码窗口。超管第一次 SSO 登录会自动建号并成为 Gitea 站管（见上面的组映射配置）。
 
 回调地址固定为 `{GITEA_URL}/user/oauth2/{源名}/callback`，Server 据此计算 OIDC `redirect_uri` 白名单；App 内 WebView 的登录入口 `{GITEA_URL}/user/oauth2/{源名}` 也已在交接白名单内。App 通过 `oidc/ssoTicket` 拿一次性交接 URL，URL 的 origin 固定为 issuer（`PUBLIC_URL`）。
 
 说明：
 
 - 自动建号写 `login_name = sub`（= BeeCodeAI `users.id`），`username = preferred_username`；`sub` 不可变，是身份锚点。
+- 超管映射：IdP 在 `groups` claim 中返回 `beecodeai-superadmin`（仅 `users.isSuperAdmin=true`）；Gitea 登录源必须配 `GroupClaimName=groups`、`AdminGroup=beecodeai-superadmin`。每次 SSO 登录同步 `is_admin`，非超管会取消站管。
 - IdP 会话是 HMAC 签名 Cookie（HttpOnly / SameSite=Lax / 8 小时），载荷绑定 `authSessionId` + 签发时间，不落库；每次 `/oauth/authorize`、`/oauth/interaction` 都校验对应登录会话未撤销、未过 90 天绝对有效期且用户 active。登出、改密（其它设备）、管理员撤销会话、停用账号后，对应旧 Cookie 立即无法换取 Gitea 登录；未被撤销的其它设备不受影响。
 - 撤销 IdP 会话不会立即踢掉已登录的 Gitea 浏览器会话：Gitea 使用自己的会话 Cookie，残留时长取决于 Gitea 自身会话策略（1.27 默认 `[session] SESSION_LIFE_TIME=86400` 秒，本部署未覆盖该键）。OAuth 登录走 `regenerateSession`，不设 remember-me；`LOGIN_REMEMBER_DAYS`（默认 31）只影响密码登录。需要立即踢出时，在 Gitea 停用该用户或清理其会话。
 - 凭据变更后 Server 自动重建 provider，无需重启；签名密钥 SecretBox 加密持久化，`/oauth/jwks` 重启不变。
@@ -110,7 +115,7 @@ ENABLE_BASIC_AUTHENTICATION = false
 
 ## 设备 Gitea 身份（自动配置）
 
-无需客户在每台电脑上手工登录：设备 owner 在「我的 → Gitea」完成一次 Gitea 登录后，即可在电脑详情页「配置 Gitea 身份」一键完成本机配置（写入凭据、安装 tea、登录 tea）。
+无需客户在每台电脑上手工登录：设备 owner 在「我的 → 内置 Gitea」完成一次 Gitea 登录后，即可在电脑详情页「配置 Gitea 身份」一键完成本机配置（写入凭据、安装 tea、登录 tea）。
 
 Server 只读 2 个配置键（Gitea 地址 + 服务令牌，不耦合 OIDC 键）；鉴权两道门：Human/特权执行者 + 设备 owner/超管。
 
@@ -199,7 +204,7 @@ GiteaStatus = {
 | `gitea_config_incomplete` | error | 配置不完整（缺服务令牌等）或 Gitea 地址非法 |
 | `gitea_service_token_invalid` | error | 服务令牌权限不足 |
 | `gitea_unreachable` | error | Gitea 不可达 |
-| `gitea_user_not_found` | error | 设备 owner 在 Gitea 无用户（需先在「我的 → Gitea」登录） |
+| `gitea_user_not_found` | error | 设备 owner 在 Gitea 无用户（需先在「我的 → 内置 Gitea」登录） |
 | `gitea_token_create_failed` | error | 代建设备 token 失败 |
 | `gitea_daemon_configure_failed` | error | daemon 写入失败（无法解析 HOME / 写 .netrc 失败等） |
 | `gitea_device_not_cleared` | error | 本机凭据未完全清除 |
@@ -246,7 +251,7 @@ rm -rf "$ACC"
 
 ## 代码同步（Gitea push mirror）
 
-- 一个内置 Git 代码库可添加多个同步目标；配置以 Gitea 为唯一真源，BeeCodeAI 不落库。
+- 一个内置 Gitea 代码库可添加多个同步目标；配置以 Gitea 为唯一真源，BeeCodeAI 不落库。
 - 添加时手填目标 URL、用户名、访问令牌；令牌只写入 Gitea 的 remote URL，BeeCodeAI 不保存、不回显、不回填；列表/接口/审计都拿不到 token。
 - 固定 `interval="2h"` + `sync_on_commit=true`（Gitea 默认 8h，必须显式传）；代码提交后同步，2 小时兜底。
 - REST 只有整仓 `push_mirrors-sync`，没有单条同步；后台执行，超时按 `mirror 数 × 300s + 60s`，不主动短超时（客户端断开会让 Gitea 提前结束且状态不落库）。

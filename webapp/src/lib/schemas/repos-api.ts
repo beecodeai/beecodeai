@@ -4,7 +4,7 @@
 
 export type RepoType = 'git' | 'builtin_gitea' | 'local_path' | 'empty'
 
-/** git 语义：外部 Git / 内置 Git；与 daemon 的 isGitLike 同义。 */
+/** git 语义：外部 Git / 内置 Gitea；与 daemon 的 isGitLike 同义。 */
 export function isGitLike(repoType: RepoType): boolean {
   return repoType === 'git' || repoType === 'builtin_gitea'
 }

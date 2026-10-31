@@ -110,7 +110,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
     }
   }, [active, currentUserId])
 
-  /** 打开「我的 → Gitea」：先取一次性 ticket，再在 App 内 WebView 打开。 */
+  /** 打开「我的 → 内置 Gitea」：先取一次性 ticket，再在 App 内 WebView 打开。 */
   async function openGitea() {
     if (openingGitea) return
     setOpeningGitea(true)
@@ -246,7 +246,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         {giteaEnabled && (
           <ListItem
             icon={GitFork}
-            label="Gitea"
+            label="内置 Gitea"
             busy={openingGitea}
             onClick={() => void openGitea()}
           />

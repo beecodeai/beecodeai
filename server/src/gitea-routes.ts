@@ -581,7 +581,7 @@ const retrySync: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (!row) objectNotFound('repo', p.id)
     if (row.repoType !== 'builtin_gitea')
-      throw new RpcError('InvalidParams', '只有内置 Git 代码库可以重试')
+      throw new RpcError('InvalidParams', '只有内置 Gitea 代码库可以重试')
     const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
       deadline: Date.now() + GITEA_SYNC_BUDGET_MS,
       detachOtherTeams: true,
