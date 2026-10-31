@@ -169,10 +169,70 @@ install_docker() {
   fi
 }
 
+# ---- 源回退：临时补充源（只对本次命令生效，不改用户配置）---------------------
+
+APT_TMP_SOURCE=""
+DNF_TMP_REPODIR=""
+
+cleanup_temp_sources() {
+  [ -n "${APT_TMP_SOURCE:-}" ] && rm -f "$APT_TMP_SOURCE" 2>/dev/null
+  [ -n "${DNF_TMP_REPODIR:-}" ] && rm -rf "$DNF_TMP_REPODIR" 2>/dev/null
+  APT_TMP_SOURCE=""
+  DNF_TMP_REPODIR=""
+}
+trap cleanup_temp_sources EXIT HUP INT TERM
+
+# 备用镜像是否可达：2xx/3xx 视为可达；其余或超时视为「不确定」，仍会尝试一次
+mirror_reachable() {
+  local url="$1" code
+  command -v curl >/dev/null 2>&1 || return 2
+  code=$(curl -sSI -m 5 --retry 2 --retry-delay 1 -o /dev/null -w "%{http_code}" "$url" 2>/dev/null || printf "%s" "000")
+  case "$code" in
+    2*|3*) return 0 ;;
+    *) return 2 ;;
+  esac
+}
+
+# 生成 apt 临时源文件：$1=发行版id $2=codename $3=是否带 docker 源 $4=docker keyring
+apt_temp_source() {
+  local id="$1" codename="$2" with_docker="$3" keyring="$4" file="${5:-}"
+  [ -n "$file" ] || file=$(mktemp "${TMPDIR:-/tmp}/beecodeai-apt.XXXXXX")
+  case "$id" in
+    ubuntu)
+      printf "deb https://mirrors.aliyun.com/ubuntu %s main universe\n" "$codename" >"$file"
+      printf "deb https://mirrors.aliyun.com/ubuntu %s-updates main universe\n" "$codename" >>"$file"
+      ;;
+    *)
+      printf "deb https://mirrors.aliyun.com/debian %s main\n" "$codename" >"$file"
+      printf "deb https://mirrors.aliyun.com/debian %s-updates main\n" "$codename" >>"$file"
+      ;;
+  esac
+  if [ "$with_docker" = "1" ]; then
+    printf "deb [arch=%s signed-by=%s] https://mirrors.aliyun.com/docker-ce/linux/%s %s stable\n" \
+      "$(dpkg --print-architecture)" "$keyring" "$id" "$codename" >>"$file"
+  fi
+  printf "%s" "$file"
+}
+
+# 带临时源参数的 apt-get / dnf 调用
+apt_run() {
+  # Error-Mode=any 只对 update 有意义：默认情况下 apt 对不可达源只告警、返回 0
+  local err_mode=""
+  if [ "${1:-}" = "update" ]; then err_mode="-o APT::Update::Error-Mode=any"; fi
+  if [ -n "${APT_TMP_SOURCE:-}" ]; then
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get "$@" $err_mode \
+      -o "Dir::Etc::sourcelist=$APT_TMP_SOURCE" -o Dir::Etc::sourceparts=- \
+      -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1
+  else
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get "$@" $err_mode \
+      -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1
+  fi
+}
+
 install_docker_apt() {
   # shellcheck disable=SC1091
   . /etc/os-release
-  local id=${ID:-} codename=${VERSION_CODENAME:-} mirror
+  local id=${ID:-} codename=${VERSION_CODENAME:-} mirror key
   case "$id" in
     ubuntu|debian) ;;
     *) fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令" ;;
@@ -180,44 +240,61 @@ install_docker_apt() {
   if [ -z "$codename" ] && [ -n "${UBUNTU_CODENAME:-}" ]; then codename=$UBUNTU_CODENAME; fi
   [ -n "$codename" ] || fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
   mirror="https://mirrors.aliyun.com/docker-ce/linux/${id}"
-  # 先装依赖（最小化镜像里没有 curl），再用 curl 探测源是否可达。
-  # 用 apt 自己的连接超时，不用外层 timekiller：慢但一直在下的正常安装不能被误杀。
-  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
-    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2; then
-    fail "系统软件源不可用（apt-get update 超时或失败）。请先确认 apt-get update 能跑完，再重跑这条命令"
+
+  # 1) 先用用户自己的源，45 秒总时长上限（只用来决定要不要试备用源）
+  log "更新软件源索引…"
+  if ! timeout -k 5 45 sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
+    -o APT::Update::Error-Mode=any \
+    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1; then
+    # timeout 杀的是 sudo，apt-get 可能是它的子进程；确认没有残留，避免占着 dpkg 锁
+    sudo pkill -f "apt-get update" >/dev/null 2>&1 || true
+    sleep 1
+    log "提示：系统软件源较慢，尝试改用备用镜像…"
+    if mirror_reachable "${mirror}/dists/${codename}/InRelease"; then
+      APT_TMP_SOURCE=$(apt_temp_source "$id" "$codename" 0 "")
+      if ! apt_run update -qq; then
+        log "提示：备用镜像不可用，继续用系统源（可能较慢）…"
+        cleanup_temp_sources
+        apt_run update -qq || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
+      fi
+    else
+      log "提示：备用镜像不可达，继续用系统源（可能较慢）…"
+      apt_run update -qq || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
+    fi
   fi
-  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2 \
-    ca-certificates curl gnupg; then
+
+  # 2) 前置包
+  if ! apt_run install -y -qq ca-certificates curl gnupg; then
     fail "系统软件源不可用（安装 ca-certificates / curl / gnupg 失败）。请先修好软件源再重跑"
   fi
-  if ! curl -fsS --connect-timeout 10 --max-time 20 -o /dev/null "${mirror}/gpg"; then
-    fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
-  fi
-  log "安装 Docker（${id} / ${codename}）…"
-  local key
+
+  # 3) docker key → keyring（签名校验不关）
   key=$(mktemp)
-  curl -fsSL --connect-timeout 10 --max-time 60 "${mirror}/gpg" -o "$key"
+  curl -fsSL --connect-timeout 10 --max-time 60 "${mirror}/gpg" -o "$key" || { rm -f "$key"; fail "下载 docker-ce GPG key 失败，请检查网络后重跑"; }
   sudo install -m 0755 -d /etc/apt/keyrings
   sudo gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg "$key" 2>/dev/null || sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg "$key"
   rm -f "$key"
   sudo chmod a+r /etc/apt/keyrings/docker.gpg
-  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.gpg] %s %s stable\n' \
+
+  # 4) 持久 docker 源（供以后 apt upgrade 更新 docker）
+  printf "deb [arch=%s signed-by=/etc/apt/keyrings/docker.gpg] %s %s stable\n" \
     "$(dpkg --print-architecture)" "$mirror" "$codename" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
-    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2; then
-    fail "添加 docker-ce 源后 apt-get update 失败（或超时）。请检查网络与系统软件源后重跑"
+
+  # 5) 若正在用备用源，把 docker 源也加进临时文件（校验收紧，仍带 signed-by）
+  if [ -n "${APT_TMP_SOURCE:-}" ]; then
+    apt_temp_source "$id" "$codename" 1 /etc/apt/keyrings/docker.gpg "$APT_TMP_SOURCE" >/dev/null
   fi
-  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2 \
-    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
-    fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
-  fi
+  apt_run update -qq || fail "添加 docker-ce 源后 apt-get update 失败（或超时）。请检查网络与系统软件源后重跑"
+
+  log "安装 Docker（${id} / ${codename}）…"
+  apt_run install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+    || fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
+  cleanup_temp_sources
   start_docker_service
 }
 
 install_docker_rpm() {
-  local id="" major="" base="centos"
+  local id="" major="" base="centos" distro_url="appstream_url=" repo pm
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
     . /etc/os-release
@@ -233,11 +310,64 @@ install_docker_rpm() {
   case "$major" in
     ""|*[!0-9]*) fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令" ;;
   esac
-  local repo="https://mirrors.aliyun.com/docker-ce/linux/${base}/${major}/$(uname -m)/stable"
-  if ! curl -fsS --connect-timeout 10 --max-time 20 -o /dev/null "${repo}/repodata/repomd.xml"; then
-    fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
+  repo="https://mirrors.aliyun.com/docker-ce/linux/${base}/${major}/$(uname -m)/stable"
+
+  # 备用镜像的发行版仓库路径（RHEL 没有公开镜像，走回退）
+  case "$id" in
+    centos)
+      distro_url="https://mirrors.aliyun.com/centos-stream/${major}-stream/BaseOS/$(uname -m)/os/"
+      appstream_url="https://mirrors.aliyun.com/centos-stream/${major}-stream/AppStream/$(uname -m)/os/"
+      ;;
+    rocky)
+      distro_url="https://mirrors.aliyun.com/rockylinux/${major}/BaseOS/$(uname -m)/os/"
+      appstream_url="https://mirrors.aliyun.com/rockylinux/${major}/AppStream/$(uname -m)/os/"
+      ;;
+    almalinux)
+      distro_url="https://mirrors.aliyun.com/almalinux/${major}/BaseOS/$(uname -m)/os/"
+      appstream_url="https://mirrors.aliyun.com/almalinux/${major}/AppStream/$(uname -m)/os/"
+      ;;
+    fedora)
+      distro_url="https://mirrors.aliyun.com/fedora/releases/${major}/Everything/$(uname -m)/os/"
+      appstream_url=""
+      ;;
+    *) distro_url="" ;;
+  esac
+
+  case "$id" in
+    rocky) gpgkey="file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rocky" ;;
+    almalinux) gpgkey="file:///etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux" ;;
+    *) gpgkey="file:///etc/pki/rpm-gpg/RPM-GPG-KEY-centosofficial" ;;
+  esac
+
+  if command -v dnf >/dev/null 2>&1; then pm=dnf; else pm=yum; fi
+
+  sudo -v 2>/dev/null || true
+  # 1) 用户自己的源，45 秒总时长上限
+  log "更新软件源索引…"
+  if ! timeout -k 5 45 sudo "$pm" makecache -q \
+    --setopt=timeout=20 --setopt=retries=1; then
+    log "提示：系统软件源较慢，尝试改用备用镜像…"
+    if [ -n "$distro_url" ] && mirror_reachable "${repo}/repodata/repomd.xml"; then
+      DNF_TMP_REPODIR=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-dnf.XXXXXX")
+      {
+        printf "[beecodeai-baseos]\nname=aliyun baseos\nbaseurl=%s\ngpgcheck=1\ngpgkey=%s\nenabled=1\n" "$distro_url" "$gpgkey"
+        if [ -n "$appstream_url" ]; then
+          printf "[beecodeai-appstream]\nname=aliyun appstream\nbaseurl=%s\ngpgcheck=1\ngpgkey=%s\nenabled=1\n" "$appstream_url" "$gpgkey"
+        fi
+        printf "[docker-ce-stable]\nname=docker ce aliyun\nbaseurl=%s\nenabled=1\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/docker-ce/linux/%s/gpg\n" "$repo" "$base"
+      } >"${DNF_TMP_REPODIR}/beecodeai.repo"
+      if ! sudo "$pm" --setopt=reposdir="$DNF_TMP_REPODIR" --setopt=timeout=20 --setopt=retries=1 makecache -q; then
+        log "提示：备用镜像不可用，继续用系统源（可能较慢）…"
+        cleanup_temp_sources
+        sudo "$pm" makecache -q || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
+      fi
+    else
+      log "提示：备用镜像不可达，继续用系统源（可能较慢）…"
+      sudo "$pm" makecache -q || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
+    fi
   fi
-  log "安装 Docker（${id} ${major}）…"
+
+  # 2) 持久 docker 源（供以后 dnf upgrade 更新 docker）
   sudo tee /etc/yum.repos.d/docker-ce.repo >/dev/null <<REPO
 [docker-ce-stable]
 name=Docker CE Stable
@@ -246,12 +376,19 @@ enabled=1
 gpgcheck=1
 gpgkey=https://mirrors.aliyun.com/docker-ce/linux/${base}/gpg
 REPO
-  local pm
-  if command -v dnf >/dev/null 2>&1; then pm=dnf; else pm=yum; fi
-  if ! sudo "$pm" install -y --setopt=timeout=20 --setopt=retries=2 \
-    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
-    fail "系统软件源不可用或安装失败（${pm}）。请先确认 ${pm} makecache 能跑完，再重跑这条命令"
+
+  # 3) 装
+  log "安装 Docker（${id} ${major}）…"
+  if [ -n "${DNF_TMP_REPODIR:-}" ]; then
+    sudo "$pm" --setopt=reposdir="$DNF_TMP_REPODIR" --setopt=timeout=20 --setopt=retries=1 \
+      install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+      || fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
+  else
+    sudo "$pm" --setopt=timeout=20 --setopt=retries=1 \
+      install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+      || fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
   fi
+  cleanup_temp_sources
   start_docker_service
 }
 
