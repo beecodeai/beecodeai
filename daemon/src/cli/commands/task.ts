@@ -11,6 +11,8 @@
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
  * beecodeai task set-owner --id <id> [--user-id <id> | --clear]
+ * beecodeai task set-pinned --id <id> --pinned <true|false>
+ * beecodeai task set-watching --id <id> --watching <true|false>
  * beecodeai task events --id <id> [--from-id <id> --to-id <id>] [--max-tokens <n>]
  * beecodeai task trigger --id <id>
  *
@@ -107,6 +109,8 @@ const TASK_VIEW_FIELDS = [
   'sourceEventId',
   'ownerUserId',
   'ownerDisplayName',
+  'pinnedAt',
+  'watching',
   'createdByUserId',
   'creatorDisplayName',
   'agents',
@@ -209,6 +213,13 @@ function parseOffset(value: string): number {
     throw invalidParams('offset 必须是非负整数')
   }
   return offset
+}
+
+/** 显式布尔参数：只接受 true/false（与 credential --auto-materialize 同口径）。 */
+function parseExplicitBoolean(value: string, flag: string): boolean {
+  if (value === 'true') return true
+  if (value === 'false') return false
+  throw invalidParams(`${flag} 只能是 true 或 false`)
 }
 
 /** task events --max-tokens 的 token 预算：必填正整数。 */
@@ -520,6 +531,40 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         output(taskView(result))
       }),
     )
+
+  // task set-pinned
+  task
+    .command('set-pinned')
+    .description('设置任务置顶（写入任务负责人）')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
+    .requiredOption('--pinned <value>', '是否置顶：true 或 false')
+    .action(
+      withErrorHandling(async (opts: { id: number; pinned: string }) => {
+        const result = await serverApiCall('task/setPinned', {
+          id: opts.id,
+          pinned: parseExplicitBoolean(opts.pinned, '--pinned'),
+        })
+        output(result)
+      }),
+    )
+    .addHelpText('after', '\n说明：只有该任务的执行者可以设置；写入任务负责人。')
+
+  // task set-watching
+  task
+    .command('set-watching')
+    .description('设置任务关注（写入任务负责人）')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
+    .requiredOption('--watching <value>', '是否关注：true 或 false')
+    .action(
+      withErrorHandling(async (opts: { id: number; watching: string }) => {
+        const result = await serverApiCall('task/setWatching', {
+          id: opts.id,
+          watching: parseExplicitBoolean(opts.watching, '--watching'),
+        })
+        output(result)
+      }),
+    )
+    .addHelpText('after', '\n说明：只有该任务的执行者可以设置；写入任务负责人。')
 
   // task events
   task

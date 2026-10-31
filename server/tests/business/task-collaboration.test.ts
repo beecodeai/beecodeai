@@ -23,6 +23,7 @@ let deps: ServerDependencies
 let userA: { id: number; token: string }
 let userB: { id: number; token: string }
 let computerTokenA: string
+let computerTokenB: string
 
 function computerToken(computerId: number, byte: number): string {
   return `${computerId}.${Buffer.alloc(32, byte).toString('base64url')}`
@@ -48,9 +49,10 @@ beforeEach(async () => {
   userA = { id: idA, token: tokenA }
   userB = { id: idB, token: tokenB }
   computerTokenA = computerToken(1, 0xa1)
+  computerTokenB = computerToken(2, 0xb2)
   await target.client.query(
     'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',
-    [idA, 'Computer A', computerTokenA, idB, 'Computer B', computerToken(2, 0xb2)],
+    [idA, 'Computer A', computerTokenA, idB, 'Computer B', computerTokenB],
   )
   await target.client.query(
     'INSERT INTO "agents" ("id","computerId","name","runtimeType","createdAt","updatedAt") VALUES (1,1,$1,$4,1,1),(2,2,$2,$4,1,1),(3,2,$3,$4,1,1)',
@@ -636,7 +638,7 @@ describe('task collaboration (S1)', () => {
     expect(ids).not.toContain(Number(unrelated.id))
   })
 
-  it('returns per-user defaults for an Agent principal and lets an Agent set the owner', async () => {
+  it('reads the task owner preference for an in-task Agent and lets an Agent set the owner', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-agent')
     await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Agent call')
@@ -654,8 +656,10 @@ describe('task collaboration (S1)', () => {
     const view = await agentRpc(computerTokenA, session.id, 'task/get', { id: task.id })
     expect(view.response.status).toBe(200)
     expect(view.body.pinnedAt).toBeNull()
-    expect(view.body.watching).toBe(false)
-    expect(view.body.mentioned).toBe(false)
+    expect(view.body.watching).toBe(true)
+    expect(view.body).not.toHaveProperty('lastReadEventId')
+    expect(view.body).not.toHaveProperty('lastMentionEventId')
+    expect(view.body).not.toHaveProperty('mentioned')
     expect(Number(view.body.ownerUserId)).toBe(userA.id)
 
     const agentSet = await agentRpc(computerTokenA, session.id, 'task/setOwner', {
@@ -664,6 +668,211 @@ describe('task collaboration (S1)', () => {
     })
     expect(agentSet.response.status).toBe(200)
     expect(Number(agentSet.body.ownerUserId)).toBe(userB.id)
+  })
+
+  it('lets the task executor pin/watch the task owner preference across computers', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent-preference')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'Agent preference')
+    await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: userA.id })
+    const repoView = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    const teamAgent = await rpcAs(userB.token, 'team/addAgent', {
+      teamId: Number(repoView.body.teamId),
+      agentId: 2,
+    })
+    expect(teamAgent.response.status).toBe(200)
+    const teamAgent3 = await rpcAs(userB.token, 'team/addAgent', {
+      teamId: Number(repoView.body.teamId),
+      agentId: 3,
+    })
+    expect(teamAgent3.response.status).toBe(200)
+
+    // Agent 2 在电脑 B（owner userB）；任务负责人是 userA。
+    for (const change of [
+      { action: 'assign_agent', agentId: 2 },
+      { action: 'assign_role', role: 'executor', toAgentId: 2 },
+      { action: 'assign_agent', agentId: 1 },
+      { action: 'assign_role', role: 'reviewer', toAgentId: 1 },
+    ] as const) {
+      const res = await rpcAs(userA.token, 'comment/create', {
+        taskId: task.id,
+        content: '',
+        agentChanges: [change],
+      })
+      expect(res.response.status).toBe(200)
+    }
+
+    const session2 = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=2 AND "desiredState"=$2',
+      [task.id, 'active'],
+    )
+    if (!session2) throw new Error('expected an active session for agent 2')
+    const session1 = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [task.id, 'active'],
+    )
+    if (!session1) throw new Error('expected an active session for agent 1')
+
+    const events: Array<{ type: string; taskId?: number }> = []
+    const unsubscribe = deps.globalEvents.subscribe((event) => events.push(event))
+    events.length = 0
+    const pinned = await agentRpc(computerTokenB, session2.id, 'task/setPinned', {
+      id: task.id,
+      pinned: true,
+    })
+    expect(pinned.response.status).toBe(200)
+    expect(Number(pinned.body.pinnedAt)).toBeGreaterThan(0)
+    expect(events).toContainEqual({ type: 'task.updated', taskId: Number(task.id) })
+    events.length = 0
+    const watchedNoop = await agentRpc(computerTokenB, session2.id, 'task/setWatching', {
+      id: task.id,
+      watching: true,
+    })
+    expect(watchedNoop.response.status).toBe(200)
+    expect(watchedNoop.body.watching).toBe(true)
+    expect(events).toHaveLength(0)
+    events.length = 0
+    const watchedOff = await agentRpc(computerTokenB, session2.id, 'task/setWatching', {
+      id: task.id,
+      watching: false,
+    })
+    expect(watchedOff.response.status).toBe(200)
+    expect(watchedOff.body.watching).toBe(false)
+    expect(events).toContainEqual({ type: 'task.updated', taskId: Number(task.id) })
+    events.length = 0
+    const watched = await agentRpc(computerTokenB, session2.id, 'task/setWatching', {
+      id: task.id,
+      watching: true,
+    })
+    expect(watched.response.status).toBe(200)
+    expect(watched.body.watching).toBe(true)
+    expect(events).toContainEqual({ type: 'task.updated', taskId: Number(task.id) })
+    events.length = 0
+    const pinnedAgain = await agentRpc(computerTokenB, session2.id, 'task/setPinned', {
+      id: task.id,
+      pinned: true,
+    })
+    expect(pinnedAgain.response.status).toBe(200)
+    expect(events).toHaveLength(0)
+    const watchedAgain = await agentRpc(computerTokenB, session2.id, 'task/setWatching', {
+      id: task.id,
+      watching: true,
+    })
+    expect(watchedAgain.response.status).toBe(200)
+    expect(events).toHaveLength(0)
+    unsubscribe()
+
+    // 写入的是任务负责人 userA，而不是 Agent 2 的电脑 owner userB。
+    const ownerView = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(Number(ownerView.body.pinnedAt)).toBeGreaterThan(0)
+    expect(ownerView.body.watching).toBe(true)
+    const otherView = await rpcAs(userB.token, 'task/get', { id: task.id })
+    expect(otherView.body.pinnedAt).toBeNull()
+    const row = await target.one<{ userId: number }>(
+      'SELECT "userId" FROM "taskUserStates" WHERE "taskId"=$1 AND "pinnedAt" IS NOT NULL',
+      [task.id],
+    )
+    expect(Number(row?.userId)).toBe(userA.id)
+
+    // 在岗 Agent 读 owner 的 pin/watch；read/@ 不返回。
+    const agentBView = await agentRpc(computerTokenB, session2.id, 'task/get', { id: task.id })
+    expect(agentBView.response.status).toBe(200)
+    expect(Number(agentBView.body.pinnedAt)).toBeGreaterThan(0)
+    expect(agentBView.body.watching).toBe(true)
+    expect(agentBView.body).not.toHaveProperty('lastReadEventId')
+    expect(agentBView.body).not.toHaveProperty('lastMentionEventId')
+    expect(agentBView.body).not.toHaveProperty('mentioned')
+    const agentAView = await agentRpc(computerTokenA, session1.id, 'task/get', { id: task.id })
+    expect(agentAView.response.status).toBe(200)
+    expect(Number(agentAView.body.pinnedAt)).toBeGreaterThan(0)
+    expect(agentAView.body.watching).toBe(true)
+    expect(agentAView.body).not.toHaveProperty('lastReadEventId')
+    expect(agentAView.body).not.toHaveProperty('mentioned')
+
+    // Agent 的 task/list 不返回 5 个 per-user 字段；Human 列表仍有自己的状态。
+    const agentList = await agentRpc(computerTokenB, session2.id, 'task/list', { repoId })
+    const agentItem = (agentList.body.items as Array<Record<string, unknown>>).find(
+      (item) => Number(item.id) === Number(task.id),
+    )
+    expect(agentItem).toBeDefined()
+    for (const field of [
+      'lastReadEventId',
+      'pinnedAt',
+      'watching',
+      'lastMentionEventId',
+      'mentioned',
+    ])
+      expect(agentItem).not.toHaveProperty(field)
+    const humanList = await rpcAs(userA.token, 'task/list', { repoId })
+    const humanItem = (humanList.body.items as Array<Record<string, unknown>>).find(
+      (item) => Number(item.id) === Number(task.id),
+    )
+    expect(Number(humanItem?.pinnedAt)).toBeGreaterThan(0)
+    expect(humanItem?.watching).toBe(true)
+
+    // 非任务成员 Agent 3：无 per-user 字段，但 ownerUserId 仍在。
+    const sideTask = await createTaskAs(userA.token, repoId, 'Side task for agent 3')
+    const sideAssigned = await rpcAs(userA.token, 'comment/create', {
+      taskId: sideTask.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 3 }],
+    })
+    expect(sideAssigned.response.status).toBe(200)
+    const sideSession = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=3 AND "desiredState"=$2',
+      [sideTask.id, 'active'],
+    )
+    if (!sideSession) throw new Error('expected an active session for agent 3')
+    const outsiderView = await agentRpc(computerTokenB, sideSession.id, 'task/get', { id: task.id })
+    expect(outsiderView.response.status).toBe(200)
+    expect(Number(outsiderView.body.ownerUserId)).toBe(userA.id)
+    for (const field of [
+      'lastReadEventId',
+      'pinnedAt',
+      'watching',
+      'lastMentionEventId',
+      'mentioned',
+    ])
+      expect(outsiderView.body).not.toHaveProperty(field)
+
+    // 非 executor 的 Agent 1 被拒，且不改任何人的偏好。
+    const denied = await agentRpc(computerTokenA, session1.id, 'task/setPinned', {
+      id: task.id,
+      pinned: true,
+    })
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+
+    // 特权 executor 本来就是该任务的 executor，照常允许。
+    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=$1', [task.id])
+    const privileged = await agentRpc(computerTokenB, session2.id, 'task/setWatching', {
+      id: task.id,
+      watching: false,
+    })
+    expect(privileged.response.status).toBe(200)
+    expect(privileged.body.watching).toBe(false)
+
+    // 有 executor 但无负责人：读无 per-user，写拒绝。
+    await target.client.query('UPDATE "tasks" SET "ownerUserId"=NULL WHERE "id"=$1', [task.id])
+    const noOwnerView = await agentRpc(computerTokenB, session2.id, 'task/get', {
+      id: task.id,
+    })
+    expect(noOwnerView.response.status).toBe(200)
+    expect(noOwnerView.body.ownerUserId).toBeNull()
+    for (const field of [
+      'lastReadEventId',
+      'pinnedAt',
+      'watching',
+      'lastMentionEventId',
+      'mentioned',
+    ])
+      expect(noOwnerView.body).not.toHaveProperty(field)
+    const noOwner = await agentRpc(computerTokenB, session2.id, 'task/setPinned', {
+      id: task.id,
+      pinned: true,
+    })
+    expect(noOwner.response.status).toBe(400)
+    expect(noOwner.body.code).toBe('InvalidParams')
   })
 
   it('enforces recurringAgentIds candidates on task/update', async () => {
@@ -1349,5 +1558,51 @@ describe('D1 owner access revoked', () => {
     expect(nextCredentials).toContain(liveId)
     expect(nextCredentials).not.toContain(goneId)
     expect(nextCredentials).not.toContain(temporaryId)
+  })
+
+  it('carries the executor-set pin to the next recurring instance', async () => {
+    const repoId = await createRepoAs(userA.token, 'recurring-agent-pin')
+    const created = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Recurring Agent Pin',
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: Date.now(),
+      recurringAgentIds: [1],
+    })
+    expect(created.response.status).toBe(200)
+    const taskId = Number(created.body.id)
+    const triggered = await rpcAs(userA.token, 'task/trigger', { id: taskId })
+    expect(triggered.response.status).toBe(200)
+    await rpcAs(userA.token, 'comment/create', {
+      taskId,
+      content: '',
+      agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [taskId, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+
+    const pinned = await agentRpc(computerTokenA, session.id, 'task/setPinned', {
+      id: taskId,
+      pinned: true,
+    })
+    expect(pinned.response.status).toBe(200)
+
+    const closed = await rpcAs(userA.token, 'task/close', { id: taskId })
+    expect(closed.response.status).toBe(200)
+    const closedView = await rpcAs(userA.token, 'task/get', { id: taskId })
+    expect(closedView.body.pinnedAt).toBeNull()
+
+    const nextRows = await target.query<{ id: number }>(
+      'SELECT "id" FROM "tasks" WHERE "id" <> $1 AND "relatedIds" @> $2::jsonb',
+      [taskId, JSON.stringify([taskId])],
+    )
+    expect(nextRows).toHaveLength(1)
+    const nextId = Number(nextRows[0]?.id)
+    const nextView = await rpcAs(userA.token, 'task/get', { id: nextId })
+    expect(Number(nextView.body.pinnedAt)).toBeGreaterThan(0)
   })
 })

@@ -31,7 +31,11 @@ import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
-import { assertAllowedTaskAgentIds, taskUserSnapshot } from './task-collaboration.js'
+import {
+  assertAllowedTaskAgentIds,
+  taskStatePrincipal,
+  taskUserSnapshot,
+} from './task-collaboration.js'
 import { deleteTaskCredentials } from './task-credentials.js'
 import {
   type Author,
@@ -505,7 +509,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     },
   )
   ctx.deps.coordinator.wakeTask(input.id)
-  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, updated)
+  return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), updated)
 }
 
 const taskAuto: RpcHandler = async (ctx, raw) => {
@@ -529,7 +533,7 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
     recordTaskChange(changes, 'updated', task)
     return task
   })
-  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
+  return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
 }
 
 const taskLifecycle =
@@ -600,7 +604,7 @@ const taskLifecycle =
       },
     )
     ctx.deps.coordinator.enqueueTask(input.id)
-    return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
+    return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
   }
 
 const taskTrigger: RpcHandler = async (ctx, raw) => {
@@ -625,7 +629,7 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
     if (result.triggeredId !== input.id) ctx.deps.coordinator.enqueueTask(input.id)
     ctx.deps.coordinator.enqueueTask(result.triggeredId)
   }
-  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, result.task)
+  return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), result.task)
 }
 
 export function registerWorkflowRoutes(register: Register) {
