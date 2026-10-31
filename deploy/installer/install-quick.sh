@@ -359,11 +359,13 @@ install_docker_rpm() {
       if ! sudo "$pm" --setopt=reposdir="$DNF_TMP_REPODIR" --setopt=timeout=20 --setopt=retries=1 makecache -q; then
         log "提示：备用镜像不可用，继续用系统源（可能较慢）…"
         cleanup_temp_sources
-        sudo "$pm" makecache -q || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
+        sudo "$pm" makecache -q --setopt=timeout=20 --setopt=retries=1 \
+          || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
       fi
     else
       log "提示：备用镜像不可达，继续用系统源（可能较慢）…"
-      sudo "$pm" makecache -q || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
+      sudo "$pm" makecache -q --setopt=timeout=20 --setopt=retries=1 \
+        || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
     fi
   fi
 
