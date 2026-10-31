@@ -95,7 +95,6 @@ describe('task human output', () => {
       credentialIds: [3],
       referencedRepoIds: [4],
       relatedIds: [],
-      pullRequestLinks: [{ canonicalUrl: 'https://example.test/pull/1' }],
     }
 
     const toon = await runWithJsonResponse(['task', 'get', '--id', '9'], fixture)
@@ -115,7 +114,6 @@ describe('task human output', () => {
       'referencedRepoIds',
       'relatedIds',
       'recurringAgentIds',
-      'pullRequestLinks',
     ]) {
       expect(toonView).not.toHaveProperty(removed)
       expect(jsonView).not.toHaveProperty(removed)

@@ -28,10 +28,9 @@ export function extractPullRequestLinks(content: string): PullRequestLink[] {
 export async function enrichPullRequestLinks(
   db: ServerOrm,
   rows: Array<Record<string, unknown>>,
-  contentField = 'content',
 ): Promise<Array<Record<string, unknown>>> {
   const extracted = rows.map((row) => {
-    const content = row[contentField]
+    const content = row.content
     return {
       row,
       links: typeof content === 'string' ? extractPullRequestLinks(content) : [],
