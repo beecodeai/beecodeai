@@ -116,7 +116,10 @@ public class ServerControlActivity extends Activity {
             primaryAction.setText(R.string.server_control_start);
             primaryAction.setEnabled(!busy);
         }
-        stopButton.setEnabled(running || busy || failed || ServerRuntimeService.STATE_READY.equals(state));
+        boolean stopEnabled = running || busy || failed || ServerRuntimeService.STATE_READY.equals(state);
+        stopButton.setEnabled(stopEnabled);
+        primaryAction.setAlpha(primaryAction.isEnabled() ? 1f : 0.4f);
+        stopButton.setAlpha(stopEnabled ? 1f : 0.4f);
     }
 
     private void primaryAction() {
@@ -145,7 +148,7 @@ public class ServerControlActivity extends Activity {
     private static String detailText(String state, String runtimeDetail) {
         switch (state) {
             case ServerRuntimeService.STATE_READY:
-                return "服务未启动：数据库未就绪，可以点下方按钮重试。";
+                return "服务未启动：数据库未就绪，可以点下方按钮重新检测。";
             case ServerRuntimeService.STATE_RUNNING:
                 return "管理界面已就绪，可以打开使用。";
             case ServerRuntimeService.STATE_INSTALLING:

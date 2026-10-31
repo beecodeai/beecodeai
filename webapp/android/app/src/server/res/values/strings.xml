@@ -5,7 +5,7 @@
     <string name="server_control_copy_address">复制管理地址</string>
     <string name="server_control_open">打开管理界面</string>
     <string name="server_control_start">启动运行环境</string>
-    <string name="server_control_retry">重试启动服务</string>
+    <string name="server_control_retry">重试检测</string>
     <string name="server_control_stop">停止运行环境</string>
     <string name="server_control_logs">查看日志</string>
     <string name="server_control_hint">智能体需要模型 Key：在管理界面里配置后，任务才能运行。</string>
