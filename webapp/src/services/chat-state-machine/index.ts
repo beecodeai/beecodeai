@@ -8,7 +8,6 @@ import type { SessionData, StateMachineContext } from '@/services/chat-agent-dat
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { handleAssistantMessage } from './handlers/assistant-handler.js'
 import { handleResultMessage } from './handlers/result-handler.js'
-import { handleStreamEvent } from './handlers/stream-handler.js'
 import { handleSystemMessage } from './handlers/system-handler.js'
 import { handleToolProgress } from './handlers/tool-handler.js'
 import { handleUserMessage } from './handlers/user-handler.js'
@@ -118,7 +117,6 @@ const eventHandlers: Record<string, EventHandler> = {
   user: handleUserMessage,
   assistant: handleAssistantMessage,
   result: handleResultMessage,
-  stream_event: handleStreamEvent,
   system: handleSystemMessage,
   tool_progress: handleToolProgress,
   SessionTerminated: handleSessionTerminated,
@@ -132,6 +130,9 @@ export function applyEvent(
   ctx: StateMachineContext,
 ): void {
   const type = (msg as { type: string }).type
+  // 流式增量已不再支持：当前 runtime 不产出（includePartialMessages=false）。
+  // 历史会话残留的 stream_event 直接忽略，最终 assistant 消息仍会完整渲染。
+  if (type === 'stream_event') return
   const handler = eventHandlers[type] ?? handleUnknown
   const before = session.blocks.length
   handler(msg as Record<string, unknown>, session, ctx)

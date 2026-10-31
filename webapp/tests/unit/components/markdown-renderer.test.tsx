@@ -9,8 +9,7 @@
  * 5) Mermaid 图表渲染
  * 6) 图片预览
  * 7) mention://attachment/ 协议解析
- * 8) 流式传输模式
- * 9) 链接点击处理（openLink）
+ * 8) 链接点击处理（openLink）
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -19,9 +18,6 @@ import { useActionSheetStore } from '@/components/attachment-preview/action-shee
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
-
-const htmlFixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/markdown-html/${name}`, import.meta.url), 'utf8')
 
 const { mockCreateAccessUrl, mockFileRead, mockReadAccess, mockToastError } = vi.hoisted(() => ({
   mockCreateAccessUrl: vi.fn(),
@@ -195,15 +191,13 @@ describe('MarkdownRenderer', () => {
       expect(container.querySelector('p')).toHaveTextContent('后续正文')
     })
 
-    it('流式未闭合公式先显示原文，闭合后渲染公式', () => {
-      const { container, rerender } = render(
-        <MarkdownRenderer content="计算 $$x + 1" isStreaming={true} />,
-      )
+    it('未闭合公式先显示原文，闭合后渲染公式', () => {
+      const { container, rerender } = render(<MarkdownRenderer content="计算 $$x + 1" />)
 
       expect(container.querySelector('.katex')).not.toBeInTheDocument()
       expect(screen.getByText(/\$\$x \+ 1/)).toBeInTheDocument()
 
-      rerender(<MarkdownRenderer content="计算 $$x + 1$$" isStreaming={true} />)
+      rerender(<MarkdownRenderer content="计算 $$x + 1$$" />)
       expect(container.querySelector('.katex')).toBeInTheDocument()
     })
   })
@@ -734,20 +728,6 @@ describe('MarkdownRenderer', () => {
       fireEvent.click(screen.getByRole('link', { name: '记忆' }))
 
       expect(onMentionClick).toHaveBeenCalledWith({ type: 'memory', id: '88' })
-    })
-  })
-
-  describe('流式传输模式', () => {
-    it('流式传输时修复未闭合的代码块', () => {
-      const content = '```javascript\nconst x = 1;'
-      render(<MarkdownRenderer content={content} isStreaming={true} />)
-      expect(screen.getByText('javascript')).toBeInTheDocument()
-    })
-
-    it('非流式传输时显示原始内容', () => {
-      const content = '```javascript\nconst x = 1;'
-      render(<MarkdownRenderer content={content} isStreaming={false} />)
-      expect(screen.getByText('javascript')).toBeInTheDocument()
     })
   })
 

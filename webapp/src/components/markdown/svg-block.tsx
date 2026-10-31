@@ -1,7 +1,7 @@
 /**
  * SvgBlock — ` ```svg ` 代码块与正文裸 `<svg>` 的渲染组件（参考 Mermaid 交互）。
  *
- * - 流式中 / 清洗失败 / 超过体积上限：显示原文；
+ * - 清洗失败 / 超过体积上限：显示原文；
  * - 渲染成功：默认显示图形，可切换「渲染 / 原文」、复制源码、全屏；
  * - 渲染前用 DOMPurify 清洗：禁 script/style/foreignObject/image/use/a 与外部 href；
  *   再做一次属性级过滤，丢弃非同文档的外部 url()/image-set()（防信标/追踪/客户端 SSRF）。
@@ -17,7 +17,6 @@ import { SvgPreviewModal } from './svg-preview-modal'
 
 interface SvgBlockProps {
   source: string
-  isStreaming?: boolean
   onPreviewRequest?: AttachmentPreviewRequestHandler
 }
 
@@ -128,15 +127,12 @@ export function sanitizeSvgSource(source: string): string | null {
   return stripExternalReferences(sanitized)
 }
 
-export function SvgBlock({ source, isStreaming = false, onPreviewRequest }: SvgBlockProps) {
+export function SvgBlock({ source, onPreviewRequest }: SvgBlockProps) {
   const [mode, setMode] = useState<'rendered' | 'source'>('rendered')
   const [previewOpen, setPreviewOpen] = useState(false)
   const { copy, copied } = useClipboard()
-  const sanitized = useMemo(
-    () => (isStreaming ? null : sanitizeSvgSource(source)),
-    [isStreaming, source],
-  )
-  const showSource = isStreaming || sanitized === null || mode === 'source'
+  const sanitized = useMemo(() => sanitizeSvgSource(source), [source])
+  const showSource = sanitized === null || mode === 'source'
 
   const openFullscreen = () => {
     if (!sanitized) return
@@ -153,7 +149,7 @@ export function SvgBlock({ source, isStreaming = false, onPreviewRequest }: SvgB
         <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">
           <span className="text-muted-foreground font-medium">svg</span>
           <div className="flex items-center gap-2">
-            {sanitized !== null && !isStreaming && (
+            {sanitized !== null && (
               <span className="flex overflow-hidden rounded-md border border-border">
                 <button
                   type="button"
@@ -212,7 +208,7 @@ export function SvgBlock({ source, isStreaming = false, onPreviewRequest }: SvgB
             dangerouslySetInnerHTML={{ __html: sanitized }}
           />
         )}
-        {!isStreaming && sanitized === null && (
+        {sanitized === null && (
           <div className="px-3 py-1.5 text-xs text-destructive bg-destructive/10 border-t border-destructive/30">
             SVG 无法渲染，已显示原文
           </div>

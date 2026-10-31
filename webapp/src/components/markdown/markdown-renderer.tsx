@@ -15,7 +15,6 @@ interface MarkdownRendererProps {
   content: string
   className?: string
   variant?: 'compact' | 'document'
-  isStreaming?: boolean
   enableMermaid?: boolean
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
@@ -38,7 +37,6 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   content,
   className,
   variant,
-  isStreaming = false,
   enableMermaid = true,
   enableImagePreview = false,
   onMentionClick,
@@ -64,7 +62,6 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       content={content}
       className={className}
       variant={variant}
-      isStreaming={isStreaming}
       enableMermaid={readonly ? false : enableMermaid}
       enableSvg={!readonly}
       enableImagePreview={readonly ? false : enableImagePreview}

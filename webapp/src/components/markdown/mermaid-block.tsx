@@ -2,8 +2,7 @@
  * MermaidBlock — Mermaid 图表渲染组件
  *
  * 设计要点：
- * - isStreaming=true 时显示代码块样式（语法可能不完整）
- * - isStreaming=false 后尝试渲染图表
+ * - 挂载后尝试渲染图表
  * - 渲染失败降级为代码块
  * - 支持复制源码和全屏查看
  */
@@ -17,11 +16,10 @@ import { SvgPreviewModal } from './svg-preview-modal'
 
 interface MermaidBlockProps {
   definition: string
-  isStreaming?: boolean
   onPreviewRequest?: AttachmentPreviewRequestHandler
 }
 
-export function MermaidBlock({ definition, isStreaming, onPreviewRequest }: MermaidBlockProps) {
+export function MermaidBlock({ definition, onPreviewRequest }: MermaidBlockProps) {
   const [svg, setSvg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -44,15 +42,13 @@ export function MermaidBlock({ definition, isStreaming, onPreviewRequest }: Merm
     }
   }, [definition])
 
-  // 流式传输中不渲染，等流结束后再渲染
+  // 渲染失败：显示代码块
   useEffect(() => {
-    if (isStreaming) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 需要在 effect 中触发异步渲染
     doRender()
-  }, [isStreaming, doRender])
+  }, [doRender])
 
-  // 流式传输中或渲染失败：显示代码块
-  if (isStreaming || (!svg && !loading)) {
+  if (!svg && !loading) {
     return (
       <div className="not-prose my-2 rounded-lg overflow-hidden border border-border">
         <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">

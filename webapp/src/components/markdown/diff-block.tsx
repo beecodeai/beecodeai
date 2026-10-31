@@ -16,49 +16,41 @@ function Notice({ children }: { children: React.ReactNode }) {
 
 /**
  * Markdown 围栏里的 diff：默认阅读模式；块头 阅读/原文 切换。
- * 流式只渲染原文（不解析半截 diff）；parse-error/combined 只原文 + 提示；超长纯文本。
+ * parse-error/combined 只原文 + 提示；超长纯文本。
  */
-export function DiffBlock({
-  source,
-  isStreaming = false,
-}: {
-  source: string
-  isStreaming?: boolean
-}) {
+export function DiffBlock({ source }: { source: string }) {
   const [mode, setMode] = useState<'review' | 'source'>('review')
   const { copy, copied } = useClipboard()
   const tooLarge = source.length > SHIKI_MAX_INPUT_LENGTH
 
   const document = useMemo<DiffDocument | null>(() => {
-    if (isStreaming || tooLarge) return null
+    if (tooLarge) return null
     try {
       return parseDiffDocument(source)
     } catch (error) {
       console.warn('[DiffBlock] parse failed:', error)
       return null
     }
-  }, [source, isStreaming, tooLarge])
+  }, [source, tooLarge])
 
   const reviewable = document?.degraded === 'none'
   const notice = tooLarge
     ? '内容较大，已按纯文本显示'
-    : isStreaming
-      ? null
-      : document === null
-        ? '无法解析，按原文显示'
-        : document.degraded === 'combined'
-          ? '组合 diff，按原文显示'
-          : document.degraded === 'parse-error'
-            ? '无法解析，按原文显示'
-            : null
-  const showSource = isStreaming || tooLarge || !reviewable || mode === 'source'
+    : document === null
+      ? '无法解析，按原文显示'
+      : document.degraded === 'combined'
+        ? '组合 diff，按原文显示'
+        : document.degraded === 'parse-error'
+          ? '无法解析，按原文显示'
+          : null
+  const showSource = tooLarge || !reviewable || mode === 'source'
 
   return (
     <div className="not-prose my-2 max-w-full overflow-hidden rounded-lg border border-border bg-background">
       <div className="flex items-center justify-between gap-2 bg-muted px-2.5 py-1.5">
         <span className="font-mono text-xs font-semibold text-muted-foreground">diff</span>
         <div className="flex items-center gap-2">
-          {reviewable && !isStreaming && !tooLarge ? (
+          {reviewable && !tooLarge ? (
             <div className="print:hidden flex gap-1 rounded-md bg-[#eef1f4] p-0.5">
               <button
                 type="button"

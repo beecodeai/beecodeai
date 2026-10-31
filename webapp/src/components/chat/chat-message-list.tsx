@@ -17,7 +17,6 @@ import { TimelineEventRow } from './timeline-event-row'
 interface ChatMessageListProps {
   blocks: ContentBlock[]
   expandedBlocks: Set<string>
-  isStreaming: boolean
   loading: boolean
   sessionFailed?: boolean
   loadPhase?: LoadPhase
@@ -37,7 +36,6 @@ const LOADING_LABELS: Record<LoadPhase, string> = {
 export function ChatMessageList({
   blocks,
   expandedBlocks,
-  isStreaming: _isStreaming,
   loading,
   sessionFailed,
   loadPhase = 'idle',

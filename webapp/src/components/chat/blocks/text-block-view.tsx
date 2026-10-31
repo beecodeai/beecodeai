@@ -12,12 +12,11 @@ import { CollapsibleCard } from '../collapsible-card'
 
 interface TextBlockViewProps {
   block: TextBlock
-  isStreaming?: boolean
   expanded: boolean
   onToggle: () => void
 }
 
-export function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBlockViewProps) {
+export function TextBlockView({ block, expanded, onToggle }: TextBlockViewProps) {
   const content = block.content
 
   // 错误标记前置检查：以 *[...]* 格式挂载的错误信息差异化渲染
@@ -58,12 +57,7 @@ export function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBl
           会话详情页一切从简：只特殊处理图片和文本，其余（视频 / 音频 / HTML / PDF / 文件）
           一律按文件处理，不加播放器或专用查看器。不要在这里加回预览。
         */}
-        <MarkdownRenderer
-          content={content}
-          isStreaming={isStreaming}
-          readonly
-          fileAttachmentMode="download"
-        />
+        <MarkdownRenderer content={content} readonly fileAttachmentMode="download" />
       </div>
     </CollapsibleCard>
   )
