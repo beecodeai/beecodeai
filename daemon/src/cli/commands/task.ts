@@ -109,6 +109,8 @@ const TASK_VIEW_FIELDS = [
   'sourceEventId',
   'ownerUserId',
   'ownerDisplayName',
+  'pinnedAt',
+  'watching',
   'createdByUserId',
   'creatorDisplayName',
   'agents',

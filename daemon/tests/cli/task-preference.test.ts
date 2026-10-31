@@ -85,4 +85,29 @@ describe('task preference CLI', () => {
     expect(command.result.stdout).toContain('true')
     expect(command.result.stdout).toContain('执行者')
   })
+
+  it('task get projects pinnedAt/watching when present', async () => {
+    const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
+      id: 9,
+      title: '任务',
+      ownerUserId: 1,
+      pinnedAt: 123,
+      watching: true,
+    })
+    expect(result.exitCode).toBe(0)
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded).toMatchObject({ id: 9, pinnedAt: 123, watching: true })
+  })
+
+  it('task get omits absent personal-state keys', async () => {
+    const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
+      id: 9,
+      title: '任务',
+      ownerUserId: 1,
+    })
+    expect(result.exitCode).toBe(0)
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded).not.toHaveProperty('pinnedAt')
+    expect(decoded).not.toHaveProperty('watching')
+  })
 })

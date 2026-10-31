@@ -156,6 +156,38 @@ export function userStateFields(state: TaskUserStateRow | undefined) {
   }
 }
 
+/** 单任务快照的 principal；Agent 的 userId 为 null。 */
+export interface TaskStatePrincipal {
+  userId: number | null
+  agentId: number | null
+}
+
+/** 从 HandlerCtx 提取 principal（Human/Agent 二选一）。 */
+export function taskStatePrincipal(ctx: {
+  humanPrincipal?: { userId: number } | null
+  agentPrincipal?: { agentId: number } | null
+}): TaskStatePrincipal {
+  return {
+    userId: ctx.humanPrincipal?.userId ?? null,
+    agentId: ctx.agentPrincipal?.agentId ?? null,
+  }
+}
+
+/**
+ * 单任务快照的 per-user 主体：Human 读自己；任务在岗 Agent 读任务 owner；
+ * 其他 Agent 无个人状态。写仍由 taskPreferenceUserId 限定 executor。
+ */
+export function taskStateUserIdForRead(
+  principal: TaskStatePrincipal,
+  task: { ownerUserId: number | null; agentIds: number[] },
+): number | null {
+  if (principal.userId !== null) return principal.userId
+  if (principal.agentId === null) return null
+  if (!task.agentIds.includes(principal.agentId)) return null
+  if (task.ownerUserId === null) return null
+  return Number(task.ownerUserId)
+}
+
 /** 读取某用户对该任务的 per-user 状态；无记录返回 undefined。 */
 export async function loadTaskUserState(
   db: ServerOrm,
@@ -186,11 +218,15 @@ export async function loadTaskUserState(
  */
 export async function taskUserSnapshot(
   db: ServerOrm,
-  userId: number | null,
+  principal: TaskStatePrincipal,
   task: { id: number } & Record<string, unknown>,
 ) {
+  const stateUserId = taskStateUserIdForRead(principal, {
+    ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
+    agentIds: Array.isArray(task.agentIds) ? task.agentIds.map(Number) : [],
+  })
+  const state = stateUserId === null ? undefined : await loadTaskUserState(db, stateUserId, task.id)
   const [
-    state,
     denied,
     [enriched],
     names,
@@ -202,7 +238,6 @@ export async function taskUserSnapshot(
     relatedTasks,
     [createdEvent],
   ] = await Promise.all([
-    userId === null ? Promise.resolve(undefined) : loadTaskUserState(db, userId, task.id),
     ownerAccessDeniedTaskIds(db, [
       {
         id: Number(task.id),
@@ -241,6 +276,13 @@ export async function taskUserSnapshot(
       .orderBy(asc(taskEvents.id))
       .limit(1),
   ])
+  const allUserFields = userStateFields(state)
+  const userFields =
+    principal.userId !== null
+      ? allUserFields
+      : stateUserId === null
+        ? {}
+        : { pinnedAt: allUserFields.pinnedAt, watching: allUserFields.watching }
   return {
     ...taskRow({
       ...task,
@@ -260,7 +302,7 @@ export async function taskUserSnapshot(
     // 描述里的显式 Markdown 变更链接与评论同源：服务端抽取并带上最新快照状态。
     ...(enriched?.pullRequestLinks ? { pullRequestLinks: enriched.pullRequestLinks } : {}),
     ownerAccessDenied: denied.has(Number(task.id)),
-    ...userStateFields(state),
+    ...userFields,
   }
 }
 

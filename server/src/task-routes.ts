@@ -57,6 +57,7 @@ import {
   activeUserIdsInOrder,
   assertAllowedTaskAgentIds,
   type TaskUserStateRow,
+  taskStatePrincipal,
   taskUserPreferenceSnapshot,
   taskUserSnapshot,
   upsertTaskUserState,
@@ -334,7 +335,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     return (await lockTaskRows(tx, [created.id]))[0] ?? created
   })
   ctx.deps.coordinator.wakeTask(task.id)
-  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
+  return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
 }
 
 const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
@@ -382,7 +383,7 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
           .where(and(eq(tasks.id, task.parentTaskId), taskRepoNotDeleted(ctx.deps.db.orm)))
           .limit(1)
   const [snapshot, childTasks] = await Promise.all([
-    taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task),
+    taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task),
     openChildTasks(ctx.deps.db.orm, Number(task.id)),
   ])
   const names = await userDisplayNames(ctx.deps, [task.ownerUserId, task.createdByUserId])
@@ -604,15 +605,17 @@ const taskList: RpcHandler = async (ctx, raw) => {
     if (rows.length === 0) return { items: [] }
     const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, rows)
     const names = await taskNameMaps(ctx.deps.db.orm, rows)
-    const stateByTask = await loadTaskUserStates(
-      ctx.deps.db.orm,
-      ctx.humanPrincipal?.userId ?? null,
-      rows.map((row) => Number(row.id)),
-    )
+    const stateByTask = ctx.humanPrincipal
+      ? await loadTaskUserStates(
+          ctx.deps.db.orm,
+          ctx.humanPrincipal.userId,
+          rows.map((row) => Number(row.id)),
+        )
+      : undefined
     return {
       items: rows.map((row) => ({
         ...taskListRow(withTaskNames(row, names), deniedTaskIds.has(Number(row.id))),
-        ...userStateFields(stateByTask.get(Number(row.id))),
+        ...(stateByTask ? userStateFields(stateByTask.get(Number(row.id))) : {}),
       })),
     }
   }
@@ -649,15 +652,17 @@ const taskList: RpcHandler = async (ctx, raw) => {
     .where(and(...totalConditions))
   const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, pageRows)
   const names = await taskNameMaps(ctx.deps.db.orm, pageRows)
-  const stateByTask = await loadTaskUserStates(
-    ctx.deps.db.orm,
-    ctx.humanPrincipal?.userId ?? null,
-    pageRows.map((row) => Number(row.id)),
-  )
+  const stateByTask = ctx.humanPrincipal
+    ? await loadTaskUserStates(
+        ctx.deps.db.orm,
+        ctx.humanPrincipal.userId,
+        pageRows.map((row) => Number(row.id)),
+      )
+    : undefined
   return {
     items: pageRows.map((row) => ({
       ...taskListRow(withTaskNames(row, names), deniedTaskIds.has(Number(row.id))),
-      ...userStateFields(stateByTask.get(Number(row.id))),
+      ...(stateByTask ? userStateFields(stateByTask.get(Number(row.id))) : {}),
     })),
     nextCursor:
       hasMore && last
@@ -780,7 +785,7 @@ const taskPinned: RpcHandler = async (ctx, raw) => {
     throw new RpcError('AuthenticationRequired', '需要登录')
   const { task, userId } = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
-    async (tx) => {
+    async (tx, changes) => {
       await assertTaskPreferenceTarget(tx, input.id)
       const current = await requiredTask(tx, input.id)
       const preferenceUserId = taskPreferenceUserId(ctx, current)
@@ -796,6 +801,7 @@ const taskPinned: RpcHandler = async (ctx, raw) => {
         await upsertTaskUserState(tx, preferenceUserId, input.id, {
           pinnedAt: input.pinned ? Date.now() : null,
         })
+        recordTaskChange(changes, 'updated', current)
       }
       return { task: current, userId: preferenceUserId }
     },
@@ -809,11 +815,21 @@ const taskWatching: RpcHandler = async (ctx, raw) => {
     throw new RpcError('AuthenticationRequired', '需要登录')
   const { task, userId } = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
-    async (tx) => {
+    async (tx, changes) => {
       await assertTaskPreferenceTarget(tx, input.id)
       const current = await requiredTask(tx, input.id)
       const preferenceUserId = taskPreferenceUserId(ctx, current)
-      await upsertTaskUserState(tx, preferenceUserId, input.id, { watching: input.watching })
+      const [existing] = await tx
+        .select({ watching: taskUserStates.watching })
+        .from(taskUserStates)
+        .where(
+          and(eq(taskUserStates.userId, preferenceUserId), eq(taskUserStates.taskId, input.id)),
+        )
+        .limit(1)
+      if (input.watching !== (existing?.watching ?? false)) {
+        await upsertTaskUserState(tx, preferenceUserId, input.id, { watching: input.watching })
+        recordTaskChange(changes, 'updated', current)
+      }
       return { task: current, userId: preferenceUserId }
     },
   )
@@ -869,8 +885,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
     recordTaskChange(changes, 'updated', updated)
     return updated
   })
-  const actor = await resolveRepoReadActor(ctx)
-  return taskUserSnapshot(ctx.deps.db.orm, actor?.userId ?? null, task)
+  return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
 }
 
 const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
