@@ -50,11 +50,11 @@ function firstTitle(file: DiffFile): string | null {
   return null
 }
 
-function pathLabel(file: DiffFile): string {
+function pathLabel(file: DiffFile): string | null {
   if (file.oldPath && file.newPath) {
     return file.oldPath === file.newPath ? file.newPath : `${file.oldPath} → ${file.newPath}`
   }
-  return file.newPath ?? file.oldPath ?? firstTitle(file) ?? 'diff'
+  return file.newPath ?? file.oldPath ?? firstTitle(file)
 }
 
 function fileCounts(file: DiffFile): { added: number; removed: number; hunks: number } {
@@ -91,13 +91,11 @@ function modeLabel(file: DiffFile): string | null {
 
 function NoteCard({ lines }: { lines: string[] }) {
   return (
-    <div className="diff-review-note ml-[36px] mr-3 rounded-md border-0 bg-[#fff8e6] py-1.5 pl-[2px] pr-[10px] shadow-none before:hidden after:hidden max-[360px]:ml-8 max-[360px]:mr-[9px] max-[360px]:pr-[9px]">
-      <Info
-        className="ml-1 mr-1 inline size-3 translate-y-[-1px] align-[-2px] text-[#9a6700]"
-        role="img"
-        aria-label="说明"
-      />
-      <span className="whitespace-pre-wrap break-words font-sans text-[11.5px] leading-[1.6] text-[#57606a]">
+    <div className="diff-review-note flex items-start bg-[#fff8e6]">
+      <span className="flex w-9 flex-none justify-center pt-[9px] select-none max-[360px]:w-8">
+        <Info className="size-3 text-[#9a6700]" role="img" aria-label="说明" />
+      </span>
+      <span className="diff-review-note-text min-w-0 flex-1 whitespace-pre py-1.5 pl-[2px] pr-[10px] font-sans text-[11.5px] leading-[1.6] text-[#57606a] max-[360px]:pr-[9px]">
         {lines.join('\n')}
       </span>
     </div>
@@ -163,7 +161,7 @@ function LineRow({ line }: { line: DiffLine }) {
       </span>
       <span
         className={cn(
-          'diff-review-text min-w-0 flex-1 whitespace-pre-wrap break-words pl-[2px] pr-[10px] max-[360px]:pr-[9px]',
+          'diff-review-text min-w-0 flex-1 whitespace-pre pl-[2px] pr-[10px] max-[360px]:pr-[9px]',
           line.kind === 'context' && 'text-[#57606a]',
         )}
       >
@@ -184,7 +182,7 @@ function HunkView({ hunk }: { hunk: DiffHunk }) {
             <b className="font-semibold text-[#57606a]">新 {range(hunk.newStart, hunk.newCount)}</b>
           </>
         ) : (
-          <b className="font-semibold text-[#57606a]">hunk</b>
+          <b className="font-semibold text-[#57606a]">片段</b>
         )}
         {hunk.section ? (
           <span className="min-w-0 flex-1 truncate text-[#9ca3af]">{hunk.section}</span>
@@ -217,7 +215,7 @@ function renderItems(
       nodes.push(
         <div
           key={`raw-${nodes.length}`}
-          className="whitespace-pre-wrap break-words px-3 py-0.5 font-mono text-[11px] text-[#57606a]"
+          className="diff-review-raw whitespace-pre px-3 py-0.5 font-mono text-[11px] text-[#57606a]"
         >
           {item.text || ' '}
         </div>,
@@ -249,7 +247,7 @@ function renderBlocks(blocks: DiffFile['blocks']): ReactNode[] {
       nodes.push(
         <div
           key={`raw-${nodes.length}`}
-          className="whitespace-pre-wrap break-words px-3 py-0.5 font-mono text-[11px] text-[#57606a]"
+          className="diff-review-raw whitespace-pre px-3 py-0.5 font-mono text-[11px] text-[#57606a]"
         >
           {block.text || ' '}
         </div>,
@@ -264,13 +262,8 @@ function FileHeader({ file, variant }: { file: DiffFile; variant: 'full' | 'comp
   const path = pathLabel(file)
   const counts = fileCounts(file)
   const mode = modeLabel(file)
-  if (!file.oldPath && !file.newPath) {
-    return (
-      <div className="diff-review-file break-words px-3 py-2 font-mono text-[11px] text-[#57606a]">
-        {path}
-      </div>
-    )
-  }
+  // 没有路径也没有标题（短 diff）时不渲染文件头，不再兜底出 "diff"。
+  if (!path) return null
   if (variant === 'compact') {
     return (
       <div className="diff-review-file px-3 pb-1 pt-2">
@@ -295,7 +288,7 @@ function FileHeader({ file, variant }: { file: DiffFile; variant: 'full' | 'comp
           <>
             <span className="text-[#1a7f37]">+{counts.added}</span>
             <span className="text-[#b31d28]">-{counts.removed}</span>
-            {counts.hunks > 0 ? <span>{counts.hunks} 个 hunk</span> : null}
+            {counts.hunks > 0 ? <span>{counts.hunks} 个片段</span> : null}
           </>
         )}
       </div>
@@ -312,23 +305,25 @@ export function DiffReviewView({
 }) {
   if (document.degraded !== 'none') return null
   return (
-    <div className="diff-review bg-background font-mono text-[11px] text-foreground">
-      {document.preamble.length > 0 ? (
-        <div className="diff-review-preamble">{renderItems(document.preamble, false)}</div>
-      ) : null}
-      {(() => {
-        let fileOffset = 0
-        return document.files.map((file) => {
-          const key = `${file.oldPath ?? ''}->${file.newPath ?? ''}-${fileOffset}`
-          fileOffset += 1
-          return (
-            <section key={key} className="diff-review-file-block">
-              <FileHeader file={file} variant={variant} />
-              {renderBlocks(file.blocks)}
-            </section>
-          )
-        })
-      })()}
+    <div className="diff-review overflow-x-auto bg-background font-mono text-[11px] text-foreground">
+      <div className="diff-review-content w-max min-w-full">
+        {document.preamble.length > 0 ? (
+          <div className="diff-review-preamble">{renderItems(document.preamble, false)}</div>
+        ) : null}
+        {(() => {
+          let fileOffset = 0
+          return document.files.map((file) => {
+            const key = `${file.oldPath ?? ''}->${file.newPath ?? ''}-${fileOffset}`
+            fileOffset += 1
+            return (
+              <section key={key} className="diff-review-file-block">
+                <FileHeader file={file} variant={variant} />
+                {renderBlocks(file.blocks)}
+              </section>
+            )
+          })
+        })()}
+      </div>
     </div>
   )
 }

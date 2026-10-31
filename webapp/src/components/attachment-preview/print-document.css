@@ -62,12 +62,20 @@ img {
 }
 
 .diff-review,
+.diff-review-content,
 .diff-review-row {
   width: auto;
   min-width: 0;
 }
 
-.diff-review-text {
+/* 横向滚动容器在纸上不存在：取消滚动、让长行按纸宽折行，否则超出页宽会被裁掉。 */
+.diff-review {
+  overflow: visible;
+}
+
+.diff-review-text,
+.diff-review-note-text,
+.diff-review-raw {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

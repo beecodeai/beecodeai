@@ -8,11 +8,51 @@ import { parseDiffDocument } from '@/utils/diff-document'
 const raw20124 = readFileSync(resolve(process.cwd(), 'tests/unit/fixtures/diff/20124.diff'), 'utf8')
 
 describe('DiffReviewView', () => {
-  it('说明卡 CSS 显式无边框，左右用柔和过渡', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
-    expect(css).toContain('.diff-review-note')
-    expect(css).toContain('linear-gradient')
-    expect(css).not.toMatch(/\.diff-review-note[^}]*border-left/)
+  it('说明块铺满整行，图标在行号槽内', () => {
+    const document = parseDiffDocument(raw20124)
+    const { container } = render(<DiffReviewView document={document} />)
+    const note = container.querySelector('.diff-review-note') as HTMLElement
+    expect(note.className).toContain('bg-[#fff8e6]')
+    expect(note.className).not.toContain('ml-')
+    expect(note.className).not.toContain('mr-')
+    const gutter = note.firstElementChild as HTMLElement
+    expect(gutter.className).toContain('w-9')
+    expect(gutter.querySelector('[aria-label="说明"]')).not.toBeNull()
+  })
+
+  it('阅读模式是横向滚动容器，长行不折行', () => {
+    const document = parseDiffDocument(raw20124)
+    const { container } = render(<DiffReviewView document={document} />)
+    const scroll = container.querySelector('.diff-review') as HTMLElement
+    expect(scroll.className).toContain('overflow-x-auto')
+    const content = scroll.firstElementChild as HTMLElement
+    expect(content.className).toContain('w-max')
+    expect(content.className).toContain('min-w-full')
+    const text = container.querySelector('.diff-review-text') as HTMLElement
+    expect(text.className).toContain('whitespace-pre')
+    expect(text.className).not.toContain('whitespace-pre-wrap')
+  })
+
+  it('行号槽不固定，整块一起横向滚动', () => {
+    const document = parseDiffDocument(raw20124)
+    const { container } = render(<DiffReviewView document={document} />)
+    const rows = [...container.querySelectorAll('.diff-review-row')] as HTMLElement[]
+    expect(rows.length).toBeGreaterThan(0)
+    // 行号是行内第一个子元素：跟着内容一起滚，不能 sticky（否则滚到右边会只剩一列数字）
+    const gutters = rows.map((row) => row.firstElementChild as HTMLElement)
+    for (const gutter of gutters) {
+      expect(gutter.className).not.toContain('sticky')
+    }
+    // 空槽（文件末尾无换行行）也只是一段宽度，不再需要撑满行高或自带底色
+    const note = container.querySelector('.diff-review-note') as HTMLElement
+    const noteGutter = note.firstElementChild as HTMLElement
+    expect(noteGutter.className).not.toContain('sticky')
+    expect(noteGutter.querySelector('[aria-label="说明"]')).not.toBeNull()
+    // 行的底色只由增删决定，上下文行不再额外补底色
+    const addedRow = rows.find((row) => row.className.includes('bg-[#dafbe1]'))
+    const contextRow = rows.find((row) => row.textContent?.includes('### 父子任务'))
+    expect(addedRow).toBeTruthy()
+    expect(contextRow?.className).not.toContain('bg-background')
   })
 
   it('20124：单列槽、说明卡、hunk 条、文件摘要', () => {
@@ -24,19 +64,14 @@ describe('DiffReviewView', () => {
     expect(container.querySelectorAll('[aria-label="说明"]')).toHaveLength(3)
     expect(container.textContent).not.toContain('说明')
     const note = container.querySelector('.diff-review-note') as HTMLElement
-    expect(note.className).toContain('ml-[36px]')
     expect(note.className).toContain('bg-[#fff8e6]')
-    expect(note.className).toContain('border-0')
-    expect(note.className).toContain('shadow-none')
-    expect(note.className).toContain('before:hidden')
-    expect(note.className).not.toContain('border-l')
     expect(note.textContent).toContain('44346 v8：系统提示词')
     expect(note.textContent).toContain('基线')
 
     const meta = container.querySelector('.diff-review-file-meta') as HTMLElement
     expect(meta.textContent).toContain('+2')
     expect(meta.textContent).toContain('-2')
-    expect(meta.textContent).toContain('2 个 hunk')
+    expect(meta.textContent).toContain('2 个片段')
 
     const rows = [...container.querySelectorAll('.diff-review-row')] as HTMLElement[]
     expect(rows.length).toBe(16)
@@ -55,7 +90,7 @@ describe('DiffReviewView', () => {
     )
     const meta = container.querySelector('.diff-review-file-meta')
     expect(meta).toBeNull()
-    expect(container.textContent).not.toContain('个 hunk')
+    expect(container.textContent).not.toContain('个片段')
     expect(container.querySelectorAll('.diff-review-note')).toHaveLength(3)
   })
 
@@ -92,11 +127,19 @@ describe('DiffReviewView', () => {
     expect(binaryView.container.textContent).not.toContain('+0')
     binaryView.unmount()
 
+    // 短 diff 只有 --- 标题、没有文件路径：标题仍然当文件头，走同一套渲染
     const short = parseDiffDocument(['--- comment create（status=held）', '-a', '+b'].join('\n'))
     const shortView = render(<DiffReviewView document={short} />)
-    expect(shortView.container.querySelector('.diff-review-file')?.textContent).toBe(
-      '--- comment create（status=held）',
-    )
+    const shortHeader = shortView.container.querySelector('.diff-review-file') as HTMLElement
+    expect(shortHeader.textContent).toContain('--- comment create（status=held）')
+    expect(shortHeader.querySelector('.diff-review-file-meta')?.textContent).toContain('短 diff')
+    shortView.unmount()
+
+    // 短 diff 没有文件头也没有标题时，不再兜底渲染一行 "diff"
+    const noPath = parseDiffDocument(['# 说明', '-a', '+b'].join('\n'))
+    const noPathView = render(<DiffReviewView document={noPath} />)
+    expect(noPathView.container.querySelector('.diff-review-file')).toBeNull()
+    expect(noPathView.container.textContent).not.toContain('diff')
   })
 
   it('degraded 文档不渲染阅读模式', () => {

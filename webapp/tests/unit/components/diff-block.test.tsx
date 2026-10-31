@@ -29,34 +29,38 @@ describe('DiffBlock', () => {
     mockCopy.mockClear()
   })
 
-  it('默认阅读模式，块头 阅读/原文 切换，复制源码', async () => {
+  it('默认阅读模式，块头 阅读/原文 切换，复制', async () => {
     const { container } = render(<DiffBlock source={smallDiff} />)
     expect(container.querySelector('.diff-review')).not.toBeNull()
     expect(container.querySelector('.diff-review-row')).not.toBeNull()
+    // 卡片头不再有写死的 "diff" 类型标签
+    expect(screen.queryByText('diff')).toBeNull()
     expect(screen.getByRole('button', { name: '阅读' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: '原文' }))
     await waitFor(() => expect(container.querySelector('.diff-source')).not.toBeNull())
     expect(mockHighlight).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '阅读' }))
     await waitFor(() => expect(container.querySelector('.diff-review')).not.toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: '复制源码' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
     expect(mockCopy).toHaveBeenCalledWith(smallDiff)
   })
 
-  it('combined 只原文 + 提示，无切换', async () => {
+  it('combined 只原文 + 提示，切换锁定在原文', async () => {
     const { container } = render(
       <DiffBlock source={'diff --cc a/x\n@@@ -1,1 -1,1 +1,1 @@@\n- a\n+ b'} />,
     )
     expect(screen.getByText('组合 diff，按原文显示')).not.toBeNull()
     await waitFor(() => expect(container.querySelector('.diff-source')).not.toBeNull())
-    expect(screen.queryByRole('button', { name: '原文' })).toBeNull()
+    expect(screen.getByRole('button', { name: '阅读' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '原文' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('计数异常只原文 + 提示，无切换', async () => {
+  it('计数异常只原文 + 提示，切换锁定在原文', async () => {
     const { container } = render(<DiffBlock source={'@@ -1,2 +1,2 @@\n-a\n'} />)
     expect(screen.getByText('无法解析，按原文显示')).not.toBeNull()
     await waitFor(() => expect(container.querySelector('.diff-source')).not.toBeNull())
-    expect(screen.queryByRole('button', { name: '原文' })).toBeNull()
+    expect(screen.getByRole('button', { name: '阅读' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '原文' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('超长纯文本，不调用 Shiki', () => {
@@ -65,6 +69,6 @@ describe('DiffBlock', () => {
     expect(screen.getByText('内容较大，已按纯文本显示')).not.toBeNull()
     expect(container.querySelector('pre')?.textContent).toContain('+x')
     expect(mockHighlight).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: '阅读' })).toBeNull()
+    expect(screen.getByRole('button', { name: '阅读' })).toBeDisabled()
   })
 })
