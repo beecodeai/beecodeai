@@ -64,7 +64,6 @@ interface MarkdownContentProps {
   content: string
   className?: string
   variant?: 'compact' | 'document'
-  isStreaming?: boolean
   enableMermaid?: boolean
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
@@ -218,12 +217,6 @@ function markdownLinkLabel(node: React.ReactNode): string | undefined {
   return label.length > 0 ? label : undefined
 }
 
-/** Repair an unfinished fenced block while assistant content is streaming. */
-function repairMarkdown(markdown: string): string {
-  const fenceCount = (markdown.match(/^```/gm) || []).length
-  return fenceCount % 2 === 0 ? markdown : `${markdown}\n\`\`\``
-}
-
 export { transformMarkdownUrl } from './markdown-url'
 
 /** 普通外链按协议给出 Sheet 动作。 */
@@ -260,7 +253,6 @@ export const MarkdownContent = memo(function MarkdownContent({
   content,
   className,
   variant = 'compact',
-  isStreaming = false,
   enableMermaid = true,
   enableImagePreview = false,
   onMentionClick,
@@ -274,7 +266,6 @@ export const MarkdownContent = memo(function MarkdownContent({
   enableSvg = true,
 }: MarkdownContentProps) {
   const requestActionSheet = useActionSheetStore((state) => state.request)
-  const displayContent = isStreaming ? repairMarkdown(content) : content
 
   const components = {
     code(props: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) {
@@ -286,25 +277,13 @@ export const MarkdownContent = memo(function MarkdownContent({
 
       if (isBlock) {
         if (resolveLang(lang) === 'diff') {
-          return <DiffBlock source={rawCode} isStreaming={isStreaming} />
+          return <DiffBlock source={rawCode} />
         }
         if (!readonly && enableMermaid && lang.toLowerCase() === 'mermaid') {
-          return (
-            <MermaidBlock
-              definition={rawCode}
-              isStreaming={isStreaming}
-              onPreviewRequest={onPreviewRequest}
-            />
-          )
+          return <MermaidBlock definition={rawCode} onPreviewRequest={onPreviewRequest} />
         }
         if (!readonly && enableSvg && lang.toLowerCase() === 'svg') {
-          return (
-            <SvgBlock
-              source={rawCode}
-              isStreaming={isStreaming}
-              onPreviewRequest={onPreviewRequest}
-            />
-          )
+          return <SvgBlock source={rawCode} onPreviewRequest={onPreviewRequest} />
         }
         return (
           <CodeBlock className={codeClassName} {...rest}>
@@ -604,7 +583,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         components={components}
         urlTransform={transformMarkdownUrl}
       >
-        {displayContent}
+        {content}
       </ReactMarkdown>
     </div>
   )

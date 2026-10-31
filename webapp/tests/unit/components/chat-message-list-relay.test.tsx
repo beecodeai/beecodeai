@@ -10,7 +10,6 @@ function renderList(relayState: SessionRelayState, hasMessages = false) {
     <ChatMessageList
       blocks={hasMessages ? ([{ id: 'one', type: 'system' }] as never[]) : []}
       expandedBlocks={new Set()}
-      isStreaming={false}
       loading={false}
       relayState={relayState}
       onToggleExpand={vi.fn()}

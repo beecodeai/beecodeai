@@ -165,39 +165,30 @@ describe('chat-state-machine V4: flat block model', () => {
     expect(sys.headline).toContain('claude')
   })
 
-  it('stream tool_use(Agent) → SubagentBlock → tool_result completes it', () => {
+  it('complete tool_use(Agent) → SubagentBlock → tool_result completes it', () => {
     const messages = [
-      // stream_event content_block_start for tool_use(Agent)
       {
-        type: 'stream_event',
+        type: 'assistant',
         _seq: 100,
-        event: {
-          type: 'content_block_start',
-          index: 0,
-          content_block: {
-            type: 'tool_use',
-            id: 'call_agent_1',
-            name: 'Agent',
-            input: { description: 'researcher', prompt: 'find bugs' },
-          },
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'call_agent_1',
+              name: 'Agent',
+              input: { description: 'researcher', prompt: 'find bugs' },
+            },
+          ],
         },
         parent_tool_use_id: null,
       },
-      // stream_event content_block_start for text inside subagent
       {
-        type: 'stream_event',
+        type: 'assistant',
         _seq: 101,
-        event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
-        parent_tool_use_id: 'call_agent_1',
-      },
-      // stream_event delta for subagent text
-      {
-        type: 'stream_event',
-        _seq: 102,
-        event: {
-          type: 'content_block_delta',
-          index: 0,
-          delta: { type: 'text_delta', text: 'found 3 bugs' },
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'found 3 bugs' }],
         },
         parent_tool_use_id: 'call_agent_1',
       },
@@ -229,6 +220,36 @@ describe('chat-state-machine V4: flat block model', () => {
     expect(subagent!.agentId).toBe('abc12345ef')
     expect(subagent!.blocks.length).toBeGreaterThan(0)
     expect(subagent!.blocks[0].content).toBe('found 3 bugs')
+  })
+
+  it('ignores legacy stream_event deltas and renders the final assistant message', () => {
+    const messages = [
+      {
+        type: 'stream_event',
+        _seq: 1,
+        event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
+      },
+      {
+        type: 'stream_event',
+        _seq: 2,
+        event: {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 'hello' },
+        },
+      },
+      {
+        type: 'assistant',
+        _seq: 3,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] },
+        parent_tool_use_id: null,
+      },
+    ] as unknown as SDKMessage[]
+
+    const data = buildStateFromEvents(messages)
+
+    expect(data.blocks).toHaveLength(1)
+    expect(data.blocks[0]).toMatchObject({ type: 'text', content: 'hello' })
   })
 
   it('task_progress updates the associated subagent without adding a system card', () => {

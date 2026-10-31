@@ -2,7 +2,7 @@
  * chat-agent-data.ts — Agent 核心数据模型（唯一的 source of truth）
  *
  * SessionData: session-scoped flat block list（不再有 Turn 概念）。
- * StateMachineContext: session-scoped，streaming 时暂存。
+ * StateMachineContext: session-scoped，跨事件保留的路由映射。
  * AgentCoreData: agent-scoped，跨 session 保留（selectedProvider, panels）。
  *
  * Zustand store 持有 Record<agentId, AgentCoreData>。
@@ -37,25 +37,18 @@ export interface SessionData {
   /** 所有消息按时间序排列的 flat 列表（不再有 Turn 概念） */
   blocks: ContentBlock[]
   eventLog: SDKMessage[]
-  isStreaming: boolean
   loading: boolean
   /** 本会话累计成功压缩次数；每条 system/context_compaction 标记 +1（见 system-handler）。 */
   compactionCount: number
 }
 
-// ── 状态机上下文（session-scoped，streaming 时暂存） ──
+// ── 状态机上下文（session-scoped，跨事件保留） ──
 
 export interface StateMachineContext {
-  /** content_block index → blockId 映射（流式 delta 更新用） */
-  activeBlockMap: Map<number, string>
   /** Anthropic tool_use_id → blockId 映射（tool_result 回填用） */
   toolUseIdMap: Map<string, string>
-  /** 已经由 stream_event 累积过的 Anthropic message.id（去重用） */
-  streamedMessageIds: Set<string>
   /** parent_tool_use_id → blocks 数组 index 映射（子代理消息路由用） */
   subagentMap: Map<string, number>
-  /** parent_tool_use_id:index → blockId（子代理 stream_event delta 用） */
-  subagentActiveBlockMap: Map<string, string>
 }
 
 // ── Agent 核心数据（agent-scoped + 组合 session 数据） ──
@@ -80,7 +73,6 @@ export function createInitialSessionData(sessionId: number | null): SessionData 
     sessionId,
     blocks: [],
     eventLog: [],
-    isStreaming: false,
     loading: true,
     compactionCount: 0,
   }
@@ -88,11 +80,8 @@ export function createInitialSessionData(sessionId: number | null): SessionData 
 
 export function createInitialSMContext(): StateMachineContext {
   return {
-    activeBlockMap: new Map(),
     toolUseIdMap: new Map(),
-    streamedMessageIds: new Set(),
     subagentMap: new Map(),
-    subagentActiveBlockMap: new Map(),
   }
 }
 

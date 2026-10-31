@@ -1,7 +1,7 @@
 /**
  * SessionDetail — Session 详情页（v4.3 重写）
  *
- * 从 Store 读取 turns 和 isStreaming，不再自己管理 Generator。
+ * 从 Store 读取 blocks，不再自己管理 Generator。
  * 页面只做展示，数据统一在 store 和状态机中管理。
  *
  * 订阅逻辑已提取到 useSessionSubscription hook。
@@ -82,8 +82,6 @@ export function SessionDetail() {
   const compactionCount = useSessionStore((s) =>
     sessionId === undefined ? 0 : (s.compactionCounts[sessionId] ?? 0),
   )
-  const isStreaming = false
-
   // 订阅逻辑提取到 hook
   const { sessionFailed, loadPhase, loadTiming, messagesError, relayState, retryLoad } =
     useSessionSubscription({
@@ -201,7 +199,6 @@ export function SessionDetail() {
       <ChatMessageList
         blocks={blocks}
         expandedBlocks={expandedBlocks}
-        isStreaming={isStreaming}
         loading={!sessionsLoaded}
         sessionFailed={sessionFailed}
         loadPhase={loadPhase}

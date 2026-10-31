@@ -41,11 +41,6 @@ export function handleAssistantMessage(
 
   // ── Main message ──
   const message = msg.message as Record<string, unknown> | undefined
-  const messageId = message?.id as string | undefined
-  const alreadyStreamed = !!(messageId && ctx.streamedMessageIds.has(messageId))
-  ctx.activeBlockMap.clear()
-  if (alreadyStreamed) return
-
   const content = message?.content
   if (!Array.isArray(content)) return
 

@@ -18,12 +18,6 @@ describe('SvgBlock', () => {
     expect(container.querySelector('circle')).toBeInTheDocument()
   })
 
-  it('shows source while streaming and does not render', () => {
-    const { container } = render(<SvgBlock source={benign} isStreaming />)
-    expect(container.querySelector('circle')).toBeNull()
-    expect(screen.getByText(benign)).toBeInTheDocument()
-  })
-
   it('strips scripts, event handlers and external references', () => {
     const malicious =
       '<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(1)</script><image href="http://evil.test/x.png"/><circle cx="5" cy="5" r="4"/></svg>'

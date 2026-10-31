@@ -30,11 +30,3 @@ export function findSubagentIndex(
   }
   return -1
 }
-
-/** 在 blocks 数组中找到指定 blockId 的 block */
-export function findBlockById(
-  blocks: Array<{ type: string; id: string }>,
-  blockId: string,
-): { type: string; id: string } | undefined {
-  return blocks.find((b) => b.id === blockId)
-}

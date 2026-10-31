@@ -43,14 +43,6 @@ describe('DiffBlock', () => {
     expect(mockCopy).toHaveBeenCalledWith(smallDiff)
   })
 
-  it('流式只显示原文，没有切换', async () => {
-    const { container } = render(<DiffBlock source={smallDiff} isStreaming />)
-    await waitFor(() => expect(container.querySelector('.diff-source')).not.toBeNull())
-    expect(container.querySelector('.diff-review')).toBeNull()
-    expect(screen.queryByRole('button', { name: '阅读' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '原文' })).toBeNull()
-  })
-
   it('combined 只原文 + 提示，无切换', async () => {
     const { container } = render(
       <DiffBlock source={'diff --cc a/x\n@@@ -1,1 -1,1 +1,1 @@@\n- a\n+ b'} />,

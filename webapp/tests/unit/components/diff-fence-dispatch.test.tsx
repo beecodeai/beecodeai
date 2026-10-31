@@ -27,14 +27,4 @@ describe('MarkdownContent diff 围栏', () => {
     await waitFor(() => expect(container.querySelector('.diff-review')).not.toBeNull())
     expect(container.querySelector('.diff-review-note')?.textContent).toContain('说明')
   })
-
-  it('流式只渲染原文，没有切换', async () => {
-    const { container } = render(<MarkdownContent content={fence} isStreaming />)
-    await waitFor(() => expect(container.querySelector('.diff-source')).not.toBeNull(), {
-      timeout: 5000,
-    })
-    expect(container.querySelector('.diff-review')).toBeNull()
-    expect(container.textContent).not.toContain('阅读')
-    expect(container.textContent).not.toContain('原文')
-  })
 })

@@ -293,8 +293,8 @@ describe('history followed by realtime events', () => {
     ])
   })
 
-  it('keeps Claude stream deltas immutable after history hydration', () => {
-    const sessionId = 'sess-stream'
+  it('keeps hydrated blocks immutable when a tool_result backfills them', () => {
+    const sessionId = 'sess-backfill'
     const store = useSessionStore.getState()
     store.setMessages(sessionId, [{ _seq: 1, type: 'user_prompt', text: 'history prompt' }])
     store.buildBlocks(sessionId)
@@ -305,35 +305,39 @@ describe('history followed by realtime events', () => {
       sessionId,
       seq: 2,
       data: {
-        type: 'stream_event',
-        event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'call_1', name: 'Bash', input: { command: 'ls' } }],
+        },
+        parent_tool_use_id: null,
       },
     })
 
-    const previousTextBlock = useSessionStore
+    const previousToolBlock = useSessionStore
       .getState()
-      .blocks[sessionId].find((block) => block.type === 'text')
-    expect(previousTextBlock).toMatchObject({ content: '' })
+      .blocks[sessionId].find((block) => block.type === 'tool_use')
+    expect(previousToolBlock).toMatchObject({ isRunning: true })
 
     handleSessionEvent({
       type: 'SDKMessage',
       sessionId,
       seq: 3,
       data: {
-        type: 'stream_event',
-        event: {
-          type: 'content_block_delta',
-          index: 0,
-          delta: { type: 'text_delta', text: 'hello' },
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'ok', is_error: false }],
         },
+        parent_tool_use_id: null,
       },
     })
 
-    const nextTextBlock = useSessionStore
+    const nextToolBlock = useSessionStore
       .getState()
-      .blocks[sessionId].find((block) => block.type === 'text')
-    expect(previousTextBlock).toMatchObject({ content: '' })
-    expect(nextTextBlock).not.toBe(previousTextBlock)
-    expect(nextTextBlock).toMatchObject({ content: 'hello' })
+      .blocks[sessionId].find((block) => block.type === 'tool_use')
+    expect(previousToolBlock).toMatchObject({ isRunning: true })
+    expect(nextToolBlock).not.toBe(previousToolBlock)
+    expect(nextToolBlock).toMatchObject({ isRunning: false, result: 'ok' })
   })
 })

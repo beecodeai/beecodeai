@@ -33,7 +33,7 @@ const EXEMPT_FILES = [
 const EXEMPT_LINES = new Set([
   'src/services/session-lifecycle.ts:16',
   'src/components/error-boundary.tsx:36',
-  'src/components/markdown/mermaid-block.tsx:40',
+  'src/components/markdown/mermaid-block.tsx:38',
   // provider 自检返回的是结构化上游错误（code/message/httpStatus/rawResponse），
   // 不是抛出的 SdkError；这里要如实展示上游错误，故豁免（随文件行号维护）。
   'src/pages/providers/provider-self-test-sheet.tsx:41',
