@@ -66,7 +66,14 @@ function promoteRecommended(
   return [recommended, ...list.filter((api) => api !== recommended)]
 }
 
-/** 上下文窗口/压缩点的展示：1M、700K、262K。 */
+/** 阈值说明：上下文窗口 262K，约 157K 时自动压缩。 */
+function formatContextSummary(windowTokens: number, percent: number): string {
+  return `上下文窗口 ${formatTokenCount(windowTokens)}，约 ${formatTokenCount(
+    Math.floor((windowTokens * percent) / 100),
+  )} 时自动压缩`
+}
+
+/** 上下文窗口的展示：1M、700K、262K。 */
 function formatTokenCount(tokens: number): string {
   if (tokens >= 1_000_000) {
     const value = tokens / 1_000_000
@@ -442,11 +449,7 @@ export function AgentForm() {
     ? (providerRecommendation?.defaultContextWindows?.[modelApi] ?? null)
     : null
   const windowTokens = declaredWindow ?? engineWindow
-  const windowSource =
-    declaredWindow !== null ? '模型声明' : engineWindow !== null ? '引擎默认' : null
   const effectiveCompactionPercent = contextCompactionPercent ?? 60
-  const compactionTokens =
-    windowTokens === null ? null : Math.floor((windowTokens * effectiveCompactionPercent) / 100)
 
   function openThresholdSheet() {
     setThresholdDraft(contextCompactionPercent ?? 60)
@@ -813,11 +816,11 @@ export function AgentForm() {
             <span className="truncate tabular-nums">{effectiveCompactionPercent}%</span>
             <span aria-hidden="true">›</span>
           </button>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            {windowTokens === null
-              ? '窗口未声明 · 按引擎默认计算'
-              : `窗口 ${formatTokenCount(windowTokens)}（${windowSource}） · 约 ${formatTokenCount(compactionTokens ?? 0)} 时自动压缩`}
-          </p>
+          {windowTokens !== null && (
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              {formatContextSummary(windowTokens, effectiveCompactionPercent)}
+            </p>
+          )}
         </div>
       )}
     </>
@@ -866,9 +869,7 @@ export function AgentForm() {
         <DrawerContent>
           <DrawerHeader className="text-left">
             <DrawerTitle>上下文压缩阈值</DrawerTitle>
-            <DrawerDescription className="mt-1">
-              达到阈值时自动压缩上下文；滑块只改草稿，点确认才写回表单。
-            </DrawerDescription>
+            <DrawerDescription className="mt-1">上下文达到设定比例后自动压缩。</DrawerDescription>
           </DrawerHeader>
           <div className="px-4 pb-2">
             <div className="py-2 text-center text-5xl font-semibold tabular-nums">
@@ -876,7 +877,7 @@ export function AgentForm() {
             </div>
             {(thresholdDraft < 30 || thresholdDraft > 90) && (
               <p className="pb-1 text-center text-xs text-amber-600">
-                超出界面范围（30–90）；不拖动则保留原值
+                当前 {thresholdDraft}% 超出可调范围（30–90%）
               </p>
             )}
             <Slider
@@ -896,27 +897,11 @@ export function AgentForm() {
               <span>30%</span>
               <span>90%</span>
             </div>
-            <dl className="mt-4 space-y-3 border-t border-border pt-4 text-sm">
-              <div className="flex items-center justify-between gap-4">
-                <dt className="text-muted-foreground">上下文窗口</dt>
-                <dd className="text-right tabular-nums">
-                  {windowTokens === null
-                    ? '未声明（按引擎默认）'
-                    : `${formatTokenCount(windowTokens)} · ${windowSource}`}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <dt className="text-muted-foreground">压缩点</dt>
-                <dd className="text-right tabular-nums">
-                  {windowTokens === null
-                    ? '—'
-                    : `约 ${formatTokenCount(Math.floor((windowTokens * thresholdDraft) / 100))}（${thresholdDraft}%）`}
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-4 text-xs leading-5 text-muted-foreground">
-              压缩点按窗口比例估算，实际触发受引擎输出预留/余量影响；窗口来自模型声明或引擎默认，两者都没有时才显示未声明。
-            </p>
+            {windowTokens !== null && (
+              <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
+                {formatContextSummary(windowTokens, thresholdDraft)}
+              </p>
+            )}
           </div>
           <DrawerFooter>
             <Button size="lg" onClick={confirmThreshold}>
