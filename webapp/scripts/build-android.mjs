@@ -64,6 +64,9 @@ rmSync(outputPath, { recursive: true, force: true })
 run(npm, ['run', 'build:production', '--', '--output', webOutput])
 run(npx, ['cap', 'sync', 'android'])
 
+// 服务端版必须用仓库里的 memfd shim 覆盖 Termux 旧库，否则 PG 在 App 私有目录起不来。
+if (edition === 'server') run(node, ['scripts/install-runtime-shim.mjs'], webappRoot)
+
 // 测试包（dev flavor）保留 logcat 诊断：在 `cap sync` 生成共享配置后，
 // 为 dev flavor 写一份覆盖文件。Android 资源合并规则 flavor > main，
 // 所以 prod flavor（正式包）仍用 main 的安全默认 none。
