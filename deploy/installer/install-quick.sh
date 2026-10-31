@@ -576,11 +576,13 @@ ensure_image() {
     return 0
   fi
   if [ "$OFFLINE" -eq 1 ]; then
+    log "导入 ${label} 镜像…"
     archive=$(ls "$IMAGES_DIR"/$archive_glob 2>/dev/null | sed -n '1p')
     [ -n "$archive" ] || fail "离线包缺少 $label 的镜像归档（$IMAGES_DIR/${archive_glob}）"
     docker_ load -i "$archive" >/dev/null || fail "导入 $label 镜像失败：$archive"
     docker_ image inspect "$image" >/dev/null 2>&1 || fail "$label 镜像导入后仍不可用"
   else
+    log "拉取 ${label} 镜像…"
     docker_ pull "$image" >/dev/null || fail "拉取 $label 镜像失败（${image}）"
   fi
 }
