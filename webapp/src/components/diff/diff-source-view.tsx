@@ -32,14 +32,14 @@ export function DiffSourceView({ raw }: { raw: string }) {
 
   if (!html) {
     return (
-      <pre className="diff-source-fallback m-0 overflow-x-auto whitespace-pre p-3 font-mono text-[12px] leading-[1.65]">
+      <pre className="diff-source-fallback m-0 overflow-x-auto whitespace-pre bg-background p-3 font-mono text-[12px] leading-[1.65]">
         {raw}
       </pre>
     )
   }
   return (
     <div
-      className="diff-source overflow-x-auto [&>pre]:m-0 [&>pre]:p-3 [&>pre]:font-mono [&>pre]:text-[12px] [&>pre]:leading-[1.65]"
+      className="diff-source overflow-x-auto bg-background [&>pre]:m-0 [&>pre]:p-3 [&>pre]:font-mono [&>pre]:text-[12px] [&>pre]:leading-[1.65]"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: Shiki-generated HTML
       dangerouslySetInnerHTML={{ __html: html }}
     />

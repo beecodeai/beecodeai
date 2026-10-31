@@ -434,14 +434,3 @@
 .animate-indeterminate-bar {
   animation: indeterminate-bar 1.4s ease-in-out infinite;
 }
-
-/* 说明卡与内容列同宽；左右 6px 做柔和过渡，避免截图/打印时背景硬边被看成左边框。 */
-.diff-review-note {
-  background: linear-gradient(
-    90deg,
-    rgba(255, 248, 230, 0) 0,
-    #fff8e6 6px,
-    #fff8e6 calc(100% - 6px),
-    rgba(255, 248, 230, 0) 100%
-  );
-}

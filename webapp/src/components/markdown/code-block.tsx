@@ -9,8 +9,8 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { useClipboard } from '@/hooks/use-clipboard'
 import { getHighlighter, resolveLang, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
+import { CopyButton } from './copy-button'
 
 interface CodeBlockProps {
   className?: string
@@ -24,7 +24,6 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
   const resolvedLang = resolveLang(lang)
 
   const [html, setHtml] = useState<string>('')
-  const { copy, copied } = useClipboard()
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -52,34 +51,24 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
     }
   }, [rawCode, resolvedLang])
 
-  const handleCopy = () => {
-    copy(rawCode)
-  }
-
   const lineCount = rawCode.split('\n').length
 
   return (
     <div className="not-prose my-2 rounded-lg overflow-hidden border border-border max-w-full">
       {/* Header */}
-      <div className="flex items-center justify-between bg-muted px-3 py-1.5 text-xs">
-        <span className="text-muted-foreground font-medium">
+      <div className="flex h-8 items-center justify-between gap-2 bg-muted px-3 text-xs">
+        <span className="truncate text-muted-foreground font-medium">
           {lang || '代码'}
           {lineCount > 0 && (
             <span className="ml-2 text-muted-foreground/50 font-normal">{lineCount} 行</span>
           )}
         </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors min-h-[--touch-target-min] min-w-[--touch-target-min] print:hidden"
-        >
-          {copied ? '已复制' : '复制'}
-        </button>
+        <CopyButton text={rawCode} />
       </div>
       {/* Code content */}
       {html ? (
         <div
-          className="overflow-x-auto text-sm max-w-full [&>pre]:!p-3 [&>pre]:!m-0 [&>pre]:!bg-muted [&>pre]:!max-w-full [&_code]:!text-sm"
+          className="overflow-x-auto bg-muted text-sm max-w-full [&>pre]:!p-3 [&>pre]:!m-0 [&>pre]:!bg-muted [&>pre]:!max-w-full [&_code]:!text-sm"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: highlighted code HTML from shiki
           dangerouslySetInnerHTML={{ __html: html }}
         />

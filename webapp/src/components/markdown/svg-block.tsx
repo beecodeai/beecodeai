@@ -8,12 +8,11 @@
  */
 
 import DOMPurify from 'dompurify'
-import { Check, Copy, Maximize2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
-import { useClipboard } from '@/hooks/use-clipboard'
-import { cn } from '@/lib/utils'
+import { CopyButton } from './copy-button'
 import { SvgPreviewModal } from './svg-preview-modal'
+import { ViewToggle } from './view-toggle'
 
 interface SvgBlockProps {
   source: string
@@ -130,7 +129,6 @@ export function sanitizeSvgSource(source: string): string | null {
 export function SvgBlock({ source, onPreviewRequest }: SvgBlockProps) {
   const [mode, setMode] = useState<'rendered' | 'source'>('rendered')
   const [previewOpen, setPreviewOpen] = useState(false)
-  const { copy, copied } = useClipboard()
   const sanitized = useMemo(() => sanitizeSvgSource(source), [source])
   const showSource = sanitized === null || mode === 'source'
 
@@ -145,65 +143,33 @@ export function SvgBlock({ source, onPreviewRequest }: SvgBlockProps) {
 
   return (
     <>
-      <div className="not-prose my-2 rounded-lg overflow-hidden border border-border">
-        <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">
-          <span className="text-muted-foreground font-medium">svg</span>
-          <div className="flex items-center gap-2">
-            {sanitized !== null && (
-              <span className="flex overflow-hidden rounded-md border border-border">
-                <button
-                  type="button"
-                  onClick={() => setMode('rendered')}
-                  className={cn(
-                    'px-2 py-0.5 transition-colors',
-                    mode === 'rendered'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  渲染
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('source')}
-                  className={cn(
-                    'px-2 py-0.5 transition-colors',
-                    mode === 'source'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  原文
-                </button>
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => void copy(source)}
-              className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
-            >
-              {copied ? <Check size={12} /> : <Copy size={12} />}
-              {copied ? '已复制' : '复制源码'}
-            </button>
-            {!showSource && (
-              <button
-                type="button"
-                onClick={openFullscreen}
-                aria-label="全屏查看 SVG"
-                className="flex items-center text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Maximize2 size={12} />
-              </button>
-            )}
+      <div className="not-prose my-2 overflow-hidden rounded-lg border border-border bg-background">
+        <div className="flex h-8 items-center justify-between gap-2 bg-muted px-3">
+          <span className="truncate text-[11.5px] font-medium text-muted-foreground">svg</span>
+          <div className="flex shrink-0 items-center gap-2">
+            {sanitized !== null ? (
+              <ViewToggle
+                options={[
+                  { value: 'rendered', label: '渲染' },
+                  { value: 'source', label: '原文' },
+                ]}
+                value={mode}
+                onChange={setMode}
+              />
+            ) : null}
+            <CopyButton text={source} />
           </div>
         </div>
         {showSource || sanitized === null ? (
-          <pre className="p-3 overflow-x-auto text-sm bg-background">
-            <code className="text-foreground font-mono">{source}</code>
+          <pre className="m-0 overflow-x-auto bg-background p-3 text-sm">
+            <code className="font-mono text-foreground">{source}</code>
           </pre>
         ) : (
-          <div
-            className="flex justify-center overflow-auto bg-background [&>svg]:h-auto [&>svg]:max-h-[360px] [&>svg]:max-w-full [&>svg]:w-auto"
+          <button
+            type="button"
+            onClick={openFullscreen}
+            aria-label="全屏查看 SVG"
+            className="flex w-full cursor-pointer justify-center overflow-auto bg-background p-3 transition-colors hover:bg-[#f7f8fa] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1976d2] [&>svg]:h-auto [&>svg]:max-h-[360px] [&>svg]:max-w-full [&>svg]:w-auto"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: SVG sanitized by DOMPurify
             dangerouslySetInnerHTML={{ __html: sanitized }}
           />

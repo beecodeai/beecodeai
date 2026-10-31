@@ -116,7 +116,7 @@ describe('SvgBlock', () => {
 
   it('copies the source', () => {
     render(<SvgBlock source={benign} />)
-    fireEvent.click(screen.getByRole('button', { name: '复制源码' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
     expect(copy).toHaveBeenCalledWith(benign)
   })
 })

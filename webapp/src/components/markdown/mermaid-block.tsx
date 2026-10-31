@@ -2,17 +2,17 @@
  * MermaidBlock — Mermaid 图表渲染组件
  *
  * 设计要点：
- * - 挂载后尝试渲染图表
- * - 渲染失败降级为代码块
- * - 支持复制源码和全屏查看
+ * - 挂载后尝试渲染图表，渲染失败降级为源码
+ * - 渲染成功默认显示图表，可切换「渲染 / 原文」，与 SvgBlock 同一套切换
+ * - 渲染态点图形进全屏预览（和图片预览同一套界面），不再单独放放大按钮
  */
 
-import { Check, Copy, Maximize2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
-import { useClipboard } from '@/hooks/use-clipboard'
 import { renderMermaid } from '@/lib/mermaid'
+import { CopyButton } from './copy-button'
 import { SvgPreviewModal } from './svg-preview-modal'
+import { ViewToggle } from './view-toggle'
 
 interface MermaidBlockProps {
   definition: string
@@ -23,7 +23,7 @@ export function MermaidBlock({ definition, onPreviewRequest }: MermaidBlockProps
   const [svg, setSvg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const { copy, copied } = useClipboard()
+  const [mode, setMode] = useState<'rendered' | 'source'>('rendered')
   const [previewOpen, setPreviewOpen] = useState(false)
   const reactId = useId()
   const idRef = useRef(`mermaid-${reactId.replace(/:/g, '')}`)
@@ -48,79 +48,61 @@ export function MermaidBlock({ definition, onPreviewRequest }: MermaidBlockProps
     doRender()
   }, [doRender])
 
-  if (!svg && !loading) {
-    return (
-      <div className="not-prose my-2 rounded-lg overflow-hidden border border-border">
-        <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">
-          <span className="text-muted-foreground font-medium">
+  const canToggle = svg !== null
+  const showSource = !canToggle || mode === 'source'
+
+  const openFullscreen = () => {
+    if (!svg) return
+    if (onPreviewRequest) {
+      onPreviewRequest({ kind: 'mermaid', svgContent: svg, title: 'Mermaid 图表' })
+      return
+    }
+    setPreviewOpen(true)
+  }
+
+  return (
+    <>
+      <div className="not-prose my-2 overflow-hidden rounded-lg border border-border bg-background">
+        <div className="flex h-8 items-center justify-between gap-2 bg-muted px-3">
+          <span className="truncate text-[11.5px] font-medium text-muted-foreground">
             mermaid
             {loading && (
-              <span className="ml-2 text-muted-foreground/50 font-normal">渲染中...</span>
+              <span className="ml-2 font-normal text-muted-foreground/50">渲染中...</span>
             )}
           </span>
+          <div className="flex shrink-0 items-center gap-2">
+            {canToggle ? (
+              <ViewToggle
+                options={[
+                  { value: 'rendered', label: '渲染' },
+                  { value: 'source', label: '原文' },
+                ]}
+                value={mode}
+                onChange={setMode}
+              />
+            ) : null}
+            <CopyButton text={definition} />
+          </div>
+        </div>
+        {showSource ? (
+          <pre className="m-0 overflow-x-auto bg-background p-3 text-sm">
+            <code className="font-mono text-foreground">{definition}</code>
+          </pre>
+        ) : (
           <button
             type="button"
-            onClick={() => copy(definition)}
-            className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
-          >
-            {copied ? '已复制' : '复制'}
-          </button>
-        </div>
-        <pre className="p-3 overflow-x-auto text-sm bg-background">
-          <code className="text-foreground font-mono">{definition}</code>
-        </pre>
+            onClick={openFullscreen}
+            aria-label="全屏查看 Mermaid 图表"
+            className="block w-full cursor-pointer overflow-x-auto bg-background p-3 text-left transition-colors hover:bg-[#f7f8fa] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1976d2] [&>svg]:h-auto [&>svg]:max-w-none"
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: SVG from mermaid renderer
+            dangerouslySetInnerHTML={{ __html: svg ?? '' }}
+          />
+        )}
         {error && (
-          <div className="px-3 py-1.5 text-xs text-destructive bg-destructive/10 border-t border-destructive/30">
+          <div className="border-t border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
             渲染失败: {error}
           </div>
         )}
-      </div>
-    )
-  }
-
-  // 渲染成功：显示图表
-  return (
-    <>
-      <div className="not-prose my-2 rounded-lg overflow-hidden border border-border">
-        <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">
-          <span className="text-muted-foreground font-medium">mermaid</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => copy(definition)}
-              className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
-            >
-              {copied ? (
-                <>
-                  <Check size={12} /> 已复制
-                </>
-              ) : (
-                <>
-                  <Copy size={12} /> 复制
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (onPreviewRequest) {
-                  onPreviewRequest({ kind: 'mermaid', svgContent: svg!, title: 'Mermaid 图表' })
-                  return
-                }
-                setPreviewOpen(true)
-              }}
-              aria-label="全屏查看 Mermaid 图表"
-              className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <Maximize2 size={12} />
-            </button>
-          </div>
-        </div>
-        <div
-          className="overflow-x-auto bg-background [&>svg]:max-w-none [&>svg]:h-auto"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: SVG from mermaid renderer
-          dangerouslySetInnerHTML={{ __html: svg! }}
-        />
       </div>
       {!onPreviewRequest && (
         <SvgPreviewModal
