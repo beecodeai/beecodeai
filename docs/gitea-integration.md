@@ -252,7 +252,7 @@ rm -rf "$ACC"
 - REST 只有整仓 `push_mirrors-sync`，没有单条同步；后台执行，超时按 `mirror 数 × 300s + 60s`，不主动短超时（客户端断开会让 Gitea 提前结束且状态不落库）。
 - 前端轮询窗口与服务端超时解耦：固定 60s，超过后停轮询并提示「仍在后台同步，稍后刷新」；轮询请求异常提示「结果未知，稍后刷新」。两者都不谎报成功，用户可手动刷新。
 - 200/422 都重新拉列表，按每条 `last_error/last_update` 展示；422 不当整体失败。同步中添加目标会排队，当前结束后补跑一次。
-- 删除代码库/团队前停全部 mirror；Gitea 不可达、服务令牌失效、镜像功能关闭时 fail-closed，删除被阻塞，文案按原因区分。
+- 删除代码库/团队前停全部 mirror；Gitea 不可达、服务令牌失效、镜像功能关闭时 fail-closed，删除被阻塞，文案按原因区分。Gitea 未配置或地址非法时读不到也停不了 mirror，按没有可停的 mirror 处理，不阻塞删除。
 - `repoMissing` 只让「代码同步」页签报错，代码库其它页签照常可用；空源仓不特殊处理。
 - 审计 action 为 `repo/pushMirrorAdd` / `repo/pushMirrorDelete`，含完整目标 URL（不含凭据，URL 本身禁止带 user:pass）、remoteName、username；不记 token。
 - 不做 pull mirror / bridge / SSH / LFS / Wiki；团队与成员访问以艺爪为真源，由 `gitea-team-sync` 同步到 Gitea。
