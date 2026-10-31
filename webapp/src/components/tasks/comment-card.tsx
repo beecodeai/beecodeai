@@ -69,8 +69,6 @@ interface CommentCardProps {
   imagePreviewKeyPrefix?: string
   /** 轻回复 chip，渲染在气泡与复制按钮之间；按消息侧对齐 */
   reactions?: (align: ReactionAlign) => ReactNode
-  /** task-brief：任务简报卡固定左对齐、白底，用户作者也显示姓名而不是“我”。 */
-  variant?: 'comment' | 'task-brief'
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -85,7 +83,6 @@ export const CommentCard = memo(function CommentCard({
   onPreviewRequest,
   imagePreviewKeyPrefix,
   reactions,
-  variant = 'comment',
 }: CommentCardProps) {
   const navigate = useNavigate()
   const currentUserId = useOptionalAppRuntime()?.user?.id
@@ -96,24 +93,17 @@ export const CommentCard = memo(function CommentCard({
   const isUser = comment.authorType === 'user'
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
-  const isTaskBrief = variant === 'task-brief'
-  // 任务简报固定左对齐、白底；用户评论才按“我发的消息”右对齐。
-  const alignEnd = isUser && !isTaskBrief
-  // 只有 Agent 长评论折叠；用户/系统创建的简报维持全展开（任务 44427 提案 §5）。
+  // 用户消息统一右对齐；Agent/系统消息左对齐。
+  const alignEnd = isUser
+  // 只有 Agent 消息折叠；用户/系统消息全展开。
   const isCollapsible = isAgent
-  const authorName = isTaskBrief
-    ? isSystem
+  const authorName = isUser
+    ? comment.authorId === currentUserId
+      ? '我'
+      : (comment.authorDisplayName ?? '未知用户')
+    : isSystem
       ? '系统'
-      : isUser
-        ? (comment.authorDisplayName ?? '未知用户')
-        : (agentName ?? comment.authorId ?? '智能体')
-    : isUser
-      ? comment.authorId === currentUserId
-        ? '我'
-        : (comment.authorDisplayName ?? '未知用户')
-      : isSystem
-        ? '系统'
-        : (agentName ?? comment.authorId ?? '智能体')
+      : (agentName ?? comment.authorId ?? '智能体')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
   const displayedChanges = comment.pendingAgentChanges ?? comment.agentChanges ?? []

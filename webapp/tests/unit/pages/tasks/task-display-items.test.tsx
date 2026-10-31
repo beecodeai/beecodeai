@@ -204,10 +204,43 @@ describe('TaskDisplayItemContent', () => {
     )
     expect(document.querySelectorAll('.comment-card-container')).toHaveLength(1)
     expect(screen.getByText('张三')).toBeInTheDocument()
+    // 用户创建的任务描述按作者消息显示：蓝色气泡、自带 16px 内边距。
+    const bubble = screen.getByText(/请合并这个变更/).closest('[class*="bg-primary/10"]')
+    expect(bubble).not.toBeNull()
+    expect(bubble).toHaveClass('px-4', 'py-2.5')
     expect(screen.getByText('变更 #42')).toBeInTheDocument()
     expect(screen.getByText('合并中')).toBeInTheDocument()
     screen.getByRole('button', { name: 'GitHub 变更 acme/app 42' }).click()
     expect(onPullRequestClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps agent-authored task_created as a padded white bubble', () => {
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={{
+            type: 'task_created',
+            id: 43,
+            taskId: 42,
+            authorId: 1,
+            authorType: 'agent',
+            createdAt: 1,
+            content: 'Agent 简报',
+          }}
+          taskId={42}
+          getAgentName={(agentId) => String(agentId)}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          onPullRequestClick={vi.fn()}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    const bubble = screen.getByText('Agent 简报').closest('[class*="bg-white"]')
+    expect(bubble).not.toBeNull()
+    expect(bubble?.firstElementChild).toHaveClass('px-4', 'py-2.5')
   })
 
   it('does not show a task_created card without content', () => {
