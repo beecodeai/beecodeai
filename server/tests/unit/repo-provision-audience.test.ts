@@ -11,4 +11,9 @@ describe('repo/provision audience', () => {
     expect(audienceForServerMethod('team/syncGiteaAccess')).toBe('human')
     expect(audienceForServerMethod('gitea/syncSelf')).toBe('human')
   })
+
+  it('task pin/watch preferences accept Agent credentials', () => {
+    expect(audienceForServerMethod('task/setPinned')).toBe('human-or-agent')
+    expect(audienceForServerMethod('task/setWatching')).toBe('human-or-agent')
+  })
 })

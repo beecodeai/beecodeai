@@ -50,7 +50,7 @@ import {
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
-import { RpcError, type RpcHandler } from './rpc.js'
+import { type HandlerCtx, RpcError, type RpcHandler } from './rpc.js'
 import { isIndexableAttachment } from './search/attachment-text.js'
 import { enqueueSearchRefresh, enqueueSearchRefreshes } from './search/search-outbox.js'
 import {
@@ -756,39 +756,67 @@ const taskSetParent: RpcHandler = async (ctx, raw) => {
   return { id: task.id, parentTaskId: task.parentTaskId }
 }
 
+/**
+ * 置顶/关注的写入身份：Human 写自己；Agent 必须是该任务的 executor，写任务负责人。
+ * 与用户级记忆的写入口径一致：任务内、服务个人数据只允许 executor 写。
+ */
+function taskPreferenceUserId(
+  ctx: HandlerCtx,
+  task: Pick<typeof tasks.$inferSelect, 'ownerUserId' | 'executorAgentId' | 'agentIds'>,
+): number {
+  if (ctx.humanPrincipal) return ctx.humanPrincipal.userId
+  if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要登录')
+  const agentId = ctx.agentPrincipal.agentId
+  if (task.executorAgentId !== agentId || !task.agentIds.includes(agentId))
+    throw new RpcError('PermissionDenied', '只有该任务的执行者可以设置置顶/关注')
+  if (task.ownerUserId === null)
+    throw new RpcError('InvalidParams', '任务没有负责人，不能置顶/关注')
+  return Number(task.ownerUserId)
+}
+
 const taskPinned: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), pinned: z.boolean() }), raw)
-  const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
-  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
-    await assertTaskPreferenceTarget(tx, input.id)
-    const current = await requiredTask(tx, input.id)
-    const [existing] = await tx
-      .select({ pinnedAt: taskUserStates.pinnedAt })
-      .from(taskUserStates)
-      .where(and(eq(taskUserStates.userId, userId), eq(taskUserStates.taskId, input.id)))
-      .limit(1)
-    const alreadyPinned = existing?.pinnedAt != null
-    if (input.pinned !== alreadyPinned) {
-      await upsertTaskUserState(tx, userId, input.id, {
-        pinnedAt: input.pinned ? Date.now() : null,
-      })
-    }
-    return current
-  })
+  if (!ctx.humanPrincipal && !ctx.agentPrincipal)
+    throw new RpcError('AuthenticationRequired', '需要登录')
+  const { task, userId } = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx) => {
+      await assertTaskPreferenceTarget(tx, input.id)
+      const current = await requiredTask(tx, input.id)
+      const preferenceUserId = taskPreferenceUserId(ctx, current)
+      const [existing] = await tx
+        .select({ pinnedAt: taskUserStates.pinnedAt })
+        .from(taskUserStates)
+        .where(
+          and(eq(taskUserStates.userId, preferenceUserId), eq(taskUserStates.taskId, input.id)),
+        )
+        .limit(1)
+      const alreadyPinned = existing?.pinnedAt != null
+      if (input.pinned !== alreadyPinned) {
+        await upsertTaskUserState(tx, preferenceUserId, input.id, {
+          pinnedAt: input.pinned ? Date.now() : null,
+        })
+      }
+      return { task: current, userId: preferenceUserId }
+    },
+  )
   return taskUserPreferenceSnapshot(ctx.deps.db.orm, userId, task)
 }
 
 const taskWatching: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), watching: z.boolean() }), raw)
-  const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
-  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
-    await assertTaskPreferenceTarget(tx, input.id)
-    const current = await requiredTask(tx, input.id)
-    await upsertTaskUserState(tx, userId, input.id, { watching: input.watching })
-    return current
-  })
+  if (!ctx.humanPrincipal && !ctx.agentPrincipal)
+    throw new RpcError('AuthenticationRequired', '需要登录')
+  const { task, userId } = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx) => {
+      await assertTaskPreferenceTarget(tx, input.id)
+      const current = await requiredTask(tx, input.id)
+      const preferenceUserId = taskPreferenceUserId(ctx, current)
+      await upsertTaskUserState(tx, preferenceUserId, input.id, { watching: input.watching })
+      return { task: current, userId: preferenceUserId }
+    },
+  )
   return taskUserPreferenceSnapshot(ctx.deps.db.orm, userId, task)
 }
 
