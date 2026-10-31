@@ -1,9 +1,5 @@
 # BeeCodeAI 部署包
 
-> **两套安装器**：这个目录里的 `install.sh` 是**组件安装器**（能力更全：可加 Gitea / runner / 备份；需要 root；仅 Linux）。**推荐的一键安装**是同目录的 `install-quick.sh`：不需要 root、支持 Linux/macOS/WSL2、只装 server + postgres + meilisearch，说明见 [../../docs/server-install.md](../../docs/server-install.md)。
->
-> 组件安装器已冻结：只维护、不改造，也不在一键安装流程里。两套不能装在同一部署代号上（容器名与 compose 项目名会撞）。
-
 ## 安装
 
 离线（包目录内）：
