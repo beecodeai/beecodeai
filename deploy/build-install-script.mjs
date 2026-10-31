@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { IMAGES, NAMESPACE, REGISTRY, localImageRef } from "./images.mjs";
+import { IMAGES, NAMESPACE, REGISTRY, imageSpec, localImageRef } from "./images.mjs";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -70,5 +70,18 @@ export function buildInstallScript(context) {
 		throw new Error("install.sh template placeholder was not replaced");
 	writeFileSync(output, rendered);
 	chmodSync(output, 0o755);
+
+	// 一键安装器（独立版）：与组件安装器同一个构建步骤，只替换四个常量。
+	const quickTemplate = readFileSync(join(source, "install-quick.sh"), "utf8");
+	const quickOutput = join(context.buildDir, "install-quick.sh");
+	const quickRendered = quickTemplate
+		.replaceAll("__BUILD_ID__", context.buildId)
+		.replaceAll("__IMAGE_REGISTRY__", registry)
+		.replaceAll("__POSTGRES_IMAGE__", localImageRef(imageSpec("postgres"), context.buildId))
+		.replaceAll("__MEILISEARCH_IMAGE__", localImageRef(imageSpec("meilisearch"), context.buildId));
+	const leftover = quickRendered.match(/__[A-Z_]+__/g);
+	if (leftover) throw new Error("install-quick.sh placeholder was not replaced: " + [...new Set(leftover)].join(", "));
+	writeFileSync(quickOutput, quickRendered);
+	chmodSync(quickOutput, 0o755);
 	return output;
 }
