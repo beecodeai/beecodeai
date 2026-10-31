@@ -199,7 +199,14 @@ describe('WS subscription access control', () => {
     await closeRelay()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     await Promise.all(
-      peers.splice(0).map((peer) => new Promise<void>((r) => peer.close(() => r()))),
+      peers.splice(0).map(
+        (peer) =>
+          new Promise<void>((r) => {
+            // fake daemon 的 SSE 响应不会自行结束；不强制断开时 peer.close() 会一直等这条连接。
+            peer.close(() => r())
+            peer.closeAllConnections()
+          }),
+      ),
     )
     await deps.coordinator.stop()
     await target.cleanup()
