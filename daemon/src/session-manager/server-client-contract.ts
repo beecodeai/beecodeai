@@ -267,7 +267,7 @@ function validateTaskEventAuthor(value: TaskEventCommon, ctx: z.RefinementCtx): 
 
 const knownTaskEventSchema = z
   .union([
-    taskEventBaseSchema.extend({ type: z.literal('task_created') }),
+    taskEventBaseSchema.extend({ type: z.literal('task_created'), content: z.string().optional() }),
     taskEventBaseSchema.extend({
       type: z.literal('agents_updated'),
       changes: z.array(appliedAgentChangeSchema),

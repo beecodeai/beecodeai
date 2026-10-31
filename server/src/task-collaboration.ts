@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { taskRow } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repos, taskUserStates, teams, users } from './db/schema.js'
+import { agents, computers, repos, taskEvents, taskUserStates, teams, users } from './db/schema.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import {
   ownerAccessDeniedTaskIds,
@@ -200,6 +200,7 @@ export async function taskUserSnapshot(
     credentials,
     referencedRepos,
     relatedTasks,
+    [createdEvent],
   ] = await Promise.all([
     userId === null ? Promise.resolve(undefined) : loadTaskUserState(db, userId, task.id),
     ownerAccessDeniedTaskIds(db, [
@@ -233,6 +234,12 @@ export async function taskUserSnapshot(
     credentialTaskView(db, task.credentialIds),
     referencedRepoTaskView(db, task.referencedRepoIds),
     relatedTaskView(db, task.relatedIds),
+    db
+      .select({ id: taskEvents.id })
+      .from(taskEvents)
+      .where(and(eq(taskEvents.taskId, task.id), eq(taskEvents.type, 'task_created')))
+      .orderBy(asc(taskEvents.id))
+      .limit(1),
   ])
   return {
     ...taskRow({
@@ -248,6 +255,8 @@ export async function taskUserSnapshot(
     relatedTasks,
     teamMemberIds: [...members].sort((a, b) => a - b),
     teamAgentIds: names[2][0]?.agentIds ?? [],
+    // 任务创建事件 id：CLI 用它按区间取一条创建事件（描述正文在那里）。
+    createdEventId: createdEvent ? Number(createdEvent.id) : null,
     // 描述里的显式 Markdown 变更链接与评论同源：服务端抽取并带上最新快照状态。
     ...(enriched?.pullRequestLinks ? { pullRequestLinks: enriched.pullRequestLinks } : {}),
     ownerAccessDenied: denied.has(Number(task.id)),

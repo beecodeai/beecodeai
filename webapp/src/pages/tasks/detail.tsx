@@ -23,7 +23,6 @@ import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
-import { useUserStore } from '@/services/user-store'
 import { parseTaskIdParam } from '@/utils/task-id'
 import { buildTaskDisplayItems, estimateTaskDisplayItems } from './task-display-items'
 import { TaskEventList } from './task-event-list'
@@ -156,15 +155,10 @@ export function TaskDetail() {
   const eventsForTask = eventLogs[id ?? '']
   const eventsLoaded = id !== undefined && Object.hasOwn(eventLogs, id)
   const allEvents = useMemo(() => eventsForTask ?? [], [eventsForTask])
-  const displayItems = useMemo(() => buildTaskDisplayItems(task, allEvents), [allEvents, task])
+  const displayItems = useMemo(() => buildTaskDisplayItems(allEvents), [allEvents])
   const getAgentName = useCallback(
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除智能体',
     [agents],
-  )
-  const getUser = useUserStore((state) => state.getUser)
-  const getUserName = useCallback(
-    (userId: number) => getUser(userId)?.displayName ?? '未知用户',
-    [getUser],
   )
   const heightEstimates = useMemo(
     () => estimateTaskDisplayItems(displayItems, getAgentName),
@@ -316,7 +310,6 @@ export function TaskDetail() {
               heightEstimates={heightEstimates}
               taskId={id!}
               getAgentName={getAgentName}
-              getUserName={getUserName}
               onMentionClick={handleMentionClick}
               onRetry={handleRetry}
               expandedComments={expandedComments}

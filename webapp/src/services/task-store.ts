@@ -452,6 +452,24 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           ),
         )
       if (options?.shouldCommit?.() === false) return
+      // 描述编辑不产生事件、不改 lastEventId：缓存的 task_created 正文可能过期。
+      // 用 task/get 的最新 description 校验一次，不一致只重取这一条；空描述归一为空串，
+      // 避免空描述任务每次进详情页都多一次请求。
+      const cachedCreated = mergeTaskEvents(get().eventLogs[taskId] ?? [], events).find(
+        (event) => event.type === 'task_created',
+      )
+      if (cachedCreated && (cachedCreated.content ?? '') !== (config.description ?? '')) {
+        const page = await client.task.getEventsPage({
+          taskId,
+          afterEventId: Math.max(0, cachedCreated.id - 1),
+          throughEventId: cachedCreated.id,
+        })
+        if (options?.shouldCommit?.() === false) return
+        const refreshed = page.items.find(
+          (event) => event.id === cachedCreated.id && event.type === 'task_created',
+        )
+        if (refreshed) events.push(refreshed)
+      }
       set((state) => {
         const currentEventId = state.taskById[taskId]?.lastEventId ?? -1
         const responseEventId = config.lastEventId ?? -1

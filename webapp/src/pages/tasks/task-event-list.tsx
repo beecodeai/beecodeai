@@ -14,7 +14,6 @@ interface TaskEventListProps
     DisplayItemContentProps,
     | 'taskId'
     | 'getAgentName'
-    | 'getUserName'
     | 'onMentionClick'
     | 'onRetry'
     | 'onPullRequestClick'
@@ -33,7 +32,6 @@ export function TaskEventList({
   heightEstimates,
   taskId,
   getAgentName,
-  getUserName,
   onMentionClick,
   onRetry,
   expandedComments,
@@ -57,12 +55,15 @@ export function TaskEventList({
           item={item}
           taskId={taskId}
           getAgentName={getAgentName}
-          getUserName={getUserName}
           onMentionClick={onMentionClick}
           onRetry={onRetry}
-          expanded={item.type === 'comment' && expandedComments.has(item.id)}
+          expanded={
+            (item.type === 'comment' || item.type === 'task_created') &&
+            expandedComments.has(item.id)
+          }
           onToggleExpand={() => {
-            if (item.type === 'comment') onToggleCommentExpand(item.id)
+            if (item.type === 'comment' || item.type === 'task_created')
+              onToggleCommentExpand(item.id)
           }}
           onPullRequestClick={onPullRequestClick}
           onPreviewRequest={onPreviewRequest}

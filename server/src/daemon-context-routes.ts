@@ -33,7 +33,7 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
-import { taskEventRow } from './task-events.js'
+import { taskCreatedContentRow, taskEventRow } from './task-events.js'
 import { openChildTasks } from './task-parent.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 
@@ -76,6 +76,7 @@ const catchUp: RpcHandler = async (ctx, raw) => {
     const [task] = await tx
       .select({
         lastEventId: tasks.lastEventId,
+        description: tasks.description,
         agentIds: tasks.agentIds,
         pausedAgentIds: tasks.pausedAgentIds,
         executorAgentId: tasks.executorAgentId,
@@ -99,7 +100,9 @@ const catchUp: RpcHandler = async (ctx, raw) => {
       )
       .orderBy(asc(taskEvents.id))
       .limit(p.limit + 1)
-    const items = rows.slice(0, p.limit).map(taskEventRow)
+    const items = rows
+      .slice(0, p.limit)
+      .map((row) => taskEventRow(taskCreatedContentRow(row, task.description)))
     const agentIds = new Set<number>([...task.agentIds, ...task.pausedAgentIds])
     if (task.executorAgentId !== null) agentIds.add(task.executorAgentId)
     if (task.reviewerAgentId !== null) agentIds.add(task.reviewerAgentId)

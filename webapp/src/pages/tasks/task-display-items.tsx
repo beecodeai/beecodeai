@@ -11,26 +11,16 @@ import type {
   CommentEvent,
   PullRequestLink,
   ReactionEvent,
-  TaskConfig,
+  TaskCreatedEvent,
   TaskEvent,
 } from '@/lib/schemas/task-events'
 import { estimateEventHeights } from '@/utils/comment-height-estimate'
+import { hasTaskEventContent } from '@/utils/task-event-content'
 
-interface TaskDescriptionItem {
-  type: 'task_description'
-  id: string
-  description: string
-  createdAt: number
-  fileAccessPaths?: Record<string, string>
-  createdByUserId?: number | null
-  pullRequestLinks?: PullRequestLink[]
-}
-
-/** 展示项：任务描述或事件，可附带挂在它下面的轻回复 chip。 */
-export type TaskDisplayItem = (TaskEvent | TaskDescriptionItem) & { reactions?: ReactionChip[] }
+/** 展示项：任务事件，可附带挂在它下面的轻回复 chip。 */
+export type TaskDisplayItem = TaskEvent & { reactions?: ReactionChip[] }
 
 export function taskDisplayItemKey(item: TaskDisplayItem): string {
-  if (item.type === 'task_description') return item.id
   if (item.type === 'comment') return item.optimisticKey ?? String(item.id)
   return String(item.id)
 }
@@ -126,21 +116,16 @@ function collectAcceptedEventIds(events: TaskEvent[]): Set<number> {
   return ids
 }
 
-export function buildTaskDisplayItems(
-  task:
-    | Pick<
-        TaskConfig,
-        | 'id'
-        | 'description'
-        | 'createdAt'
-        | 'fileAccessPaths'
-        | 'createdByUserId'
-        | 'pullRequestLinks'
-      >
-    | undefined,
-  events: TaskEvent[],
-): TaskDisplayItem[] {
-  const visibleEvents = events.filter((event) => event.type !== 'task_created')
+/**
+ * 事件流 → 时间线展示项。
+ *
+ * 任务描述就是 task_created 事件：正文、作者、时间、附件路径、变更链接都在事件上。
+ * 没有正文的创建事件不展示（空描述不出卡）；没有创建事件就不出描述卡，不从任务行兜底。
+ */
+export function buildTaskDisplayItems(events: TaskEvent[]): TaskDisplayItem[] {
+  const visibleEvents = events.filter(
+    (event) => event.type !== 'task_created' || hasTaskEventContent(event),
+  )
   // 审查信号：reaction（accept）与带指针的 accept/reject 评论都挂 chip；评论本身仍留在时间线。
   type ChipEvent = ReactionEvent | CommentEvent
   const chipEvents = visibleEvents.filter(
@@ -155,7 +140,7 @@ export function buildTaskDisplayItems(
   const chipsByTarget = collectReactionChips(chipEvents)
   const acceptedEventIds = collectAcceptedEventIds(visibleEvents)
 
-  const items: TaskDisplayItem[] = mainEvents.map((event) => {
+  return mainEvents.map((event) => {
     const displayEvent =
       event.type === 'comment' &&
       event.authorType === 'agent' &&
@@ -166,43 +151,21 @@ export function buildTaskDisplayItems(
     const chips = chipsByTarget.get(event.id)
     return chips ? { ...displayEvent, reactions: chips } : displayEvent
   })
-
-  if (!task?.description) return items
-  return [
-    {
-      type: 'task_description',
-      id: `${task.id}__description`,
-      description: task.description,
-      createdAt: task.createdAt,
-      fileAccessPaths: task.fileAccessPaths,
-      createdByUserId: task.createdByUserId,
-      pullRequestLinks: task.pullRequestLinks,
-    },
-    ...items,
-  ]
 }
 
 export function estimateTaskDisplayItems(
   items: TaskDisplayItem[],
   getAgentName?: (agentId: number) => string,
 ): number[] {
-  return items.map((item) => {
-    const chipsExtra = estimateReactionExtra(item.reactions, getAgentName)
-    if (item.type === 'task_description') {
-      const base = estimateEventHeights([
-        { type: 'comment', content: item.description, authorType: 'user' },
-      ])[0]
-      return base + chipsExtra
-    }
-    return estimateEventHeights([item])[0] + chipsExtra
-  })
+  return items.map(
+    (item) => estimateEventHeights([item])[0] + estimateReactionExtra(item.reactions, getAgentName),
+  )
 }
 
 interface TaskDisplayItemContentProps {
   item: TaskDisplayItem
   taskId: number
   getAgentName: (agentId: number) => string
-  getUserName: (userId: number) => string
   onMentionClick: ComponentProps<typeof CommentCard>['onMentionClick']
   onRetry: ComponentProps<typeof CommentCard>['onRetry']
   expanded: boolean
@@ -211,32 +174,14 @@ interface TaskDisplayItemContentProps {
   onPreviewRequest: ComponentProps<typeof CommentCard>['onPreviewRequest']
 }
 
-/** 归一进 CommentCard 的内容展示项：任务描述 + 三类内容事件。 */
+/** 归一进 CommentCard 的内容展示项：任务创建事件 + 三类内容事件。 */
 type CommentDisplayItem =
   | Extract<TaskEvent, { type: 'comment' | 'auto_follow_up' | 'child_event' }>
-  | TaskDescriptionItem
+  | TaskCreatedEvent
 
-/** 展示项归一为 CommentCard 需要的 CommentEvent；任务描述用 createdByUserId 作为作者。 */
-function toCommentEvent(
-  item: CommentDisplayItem,
-  taskId: number,
-  getUserName: (userId: number) => string,
-): CommentEvent {
-  if (item.type === 'task_description') {
-    return {
-      id: 0,
-      taskId,
-      type: 'comment',
-      authorType: 'user',
-      authorId: item.createdByUserId ?? null,
-      authorDisplayName:
-        item.createdByUserId == null ? undefined : getUserName(item.createdByUserId),
-      createdAt: item.createdAt,
-      content: item.description,
-      fileAccessPaths: item.fileAccessPaths,
-      pullRequestLinks: item.pullRequestLinks,
-    }
-  }
+/** 展示项归一为 CommentCard 需要的 CommentEvent；task_created 保留事件作者/时间/附件/链接。 */
+function toCommentEvent(item: CommentDisplayItem): CommentEvent {
+  if (item.type === 'task_created') return { ...item, type: 'comment', content: item.content ?? '' }
   return item.type === 'comment' ? item : { ...item, type: 'comment' }
 }
 
@@ -244,7 +189,6 @@ export function TaskDisplayItemContent({
   item,
   taskId,
   getAgentName,
-  getUserName,
   onMentionClick,
   onRetry,
   expanded,
@@ -265,9 +209,9 @@ export function TaskDisplayItemContent({
     item.type === 'comment' ||
     item.type === 'auto_follow_up' ||
     item.type === 'child_event' ||
-    item.type === 'task_description'
+    item.type === 'task_created'
   ) {
-    const comment = toCommentEvent(item, taskId, getUserName)
+    const comment = toCommentEvent(item)
     return (
       <div className="px-3 py-2 lg:px-4 comment-card-container">
         <CommentCard
@@ -282,6 +226,7 @@ export function TaskDisplayItemContent({
           onPreviewRequest={onPreviewRequest}
           imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           reactions={renderReactions}
+          variant={item.type === 'task_created' ? 'task-brief' : undefined}
         />
       </div>
     )

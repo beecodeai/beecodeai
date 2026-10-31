@@ -172,6 +172,57 @@ describe('central business HTTP API', () => {
     )
   })
 
+  it('projects the task description onto task_created and exposes createdEventId', async () => {
+    const repo = (
+      await rpc('repo/create', {
+        teamId: 1,
+        name: 'Brief repo',
+        repoType: 'git',
+        gitUrl: 'git@example/brief.git',
+      })
+    ).body as { id: number }
+    const task = (
+      await rpc('task/create', {
+        repoId: repo.id,
+        title: 'Brief',
+        description: 'v1',
+      })
+    ).body as { id: number; createdEventId: number | null }
+    expect(task.createdEventId).toBeGreaterThan(0)
+
+    type EventRow = { id: number; type: string; content?: string }
+    const first = (await rpc('task/getEvents', { taskId: task.id })).body as { items: EventRow[] }
+    const created = first.items.find((event) => event.type === 'task_created')
+    expect(created).toMatchObject({ id: task.createdEventId, content: 'v1' })
+
+    // 改描述只改任务行：事件 id/条数不变，读时正文变成新值。
+    const updated = (await rpc('task/update', { id: task.id, description: 'v2' })).body as {
+      createdEventId: number | null
+    }
+    expect(updated.createdEventId).toBe(task.createdEventId)
+    const second = (await rpc('task/getEvents', { taskId: task.id })).body as { items: EventRow[] }
+    expect(second.items.find((event) => event.type === 'task_created')).toMatchObject({
+      id: task.createdEventId,
+      content: 'v2',
+    })
+    expect(second.items).toHaveLength(first.items.length)
+    expect(second.items.at(-1)?.id).toBe(first.items.at(-1)?.id)
+
+    // 列表不返回创建事件 id（详情/CLI 才需要）。
+    const list = (await rpc('task/list')).body as { items: Array<Record<string, unknown>> }
+    expect(list.items.find((item) => item.id === task.id)).not.toHaveProperty('createdEventId')
+
+    // 空描述不注入 content，但 createdEventId 仍指向创建事件。
+    const empty = (await rpc('task/create', { repoId: repo.id, title: 'Empty', description: '' }))
+      .body as { id: number; createdEventId: number | null }
+    const emptyEvents = (await rpc('task/getEvents', { taskId: empty.id })).body as {
+      items: EventRow[]
+    }
+    const emptyCreated = emptyEvents.items.find((event) => event.type === 'task_created')
+    expect(emptyCreated).not.toHaveProperty('content')
+    expect(empty.createdEventId).toBe(emptyCreated?.id)
+  })
+
   it('creates reactions bound to an existing Task Event and rejects invalid ones', async () => {
     const repo = (
       await rpc('repo/create', {

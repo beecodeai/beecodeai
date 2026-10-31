@@ -214,6 +214,18 @@ function createWorkflowActionWithImage(taskId: number, id: number): TaskEvent {
   }
 }
 
+function createTaskCreated(taskId: number, id: number, content: string): TaskEvent {
+  return {
+    id,
+    taskId,
+    type: 'task_created',
+    authorId: 'boss',
+    authorType: 'user',
+    createdAt: id,
+    content,
+  }
+}
+
 function TaskNavigation() {
   const navigate = useNavigate()
   return (
@@ -296,16 +308,22 @@ describe('TaskDetail initial scroll', () => {
 
     const { rerender } = render(<TaskDetailRoute />)
     expect(virtuoso.scrollToIndex).not.toHaveBeenCalled()
+    expect(screen.queryByText('already cached description')).not.toBeInTheDocument()
 
-    taskStore.eventLogs = { 101: [] }
+    taskStore.eventLogs = {
+      101: [createTaskCreated(101, 1, 'event description')],
+    }
     rerender(<TaskDetailRoute />)
 
     await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('button', { name: '打开预览' })).toBeInTheDocument()
   })
 
   it('shows a preview over the task header, agents, and comments while keeping the input mounted', async () => {
-    taskStore.taskById = { 101: createTask(101, '![预览图](http://example.com/preview.png)') }
-    taskStore.eventLogs = { 101: [] }
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = {
+      101: [createTaskCreated(101, 1, '![预览图](http://example.com/preview.png)')],
+    }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -327,10 +345,10 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('keeps the parent attachment mounted when a nested resource opens and returns one layer', async () => {
-    taskStore.taskById = {
-      101: createTask(101, '[文档](mention://attachment/1.md)'),
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = {
+      101: [createTaskCreated(101, 1, '[文档](mention://attachment/1.md)')],
     }
-    taskStore.eventLogs = { 101: [] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -358,10 +376,10 @@ describe('TaskDetail initial scroll', () => {
   it('navigates images inside a Markdown attachment within the attachment gallery', async () => {
     attachmentContent.markdown =
       '# 父文档\n\n![第一张](https://example.com/first.png)\n\n![第二张](https://example.com/second.png)'
-    taskStore.taskById = {
-      101: createTask(101, '[文档](mention://attachment/1.md)'),
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = {
+      101: [createTaskCreated(101, 1, '[文档](mention://attachment/1.md)')],
     }
-    taskStore.eventLogs = { 101: [] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -382,10 +400,10 @@ describe('TaskDetail initial scroll', () => {
 
   it('does not show image navigation for a single image inside a Markdown attachment', async () => {
     attachmentContent.markdown = '# 父文档\n\n![唯一图](https://example.com/only.png)'
-    taskStore.taskById = {
-      101: createTask(101, '[文档](mention://attachment/1.md)'),
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = {
+      101: [createTaskCreated(101, 1, '[文档](mention://attachment/1.md)')],
     }
-    taskStore.eventLogs = { 101: [] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -399,10 +417,10 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('uses Escape to return from a nested resource to its parent attachment', async () => {
-    taskStore.taskById = {
-      101: createTask(101, '[文档](mention://attachment/1.md)'),
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = {
+      101: [createTaskCreated(101, 1, '[文档](mention://attachment/1.md)')],
     }
-    taskStore.eventLogs = { 101: [] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
@@ -433,11 +451,10 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('navigates across images from different task timeline items', async () => {
-    taskStore.taskById = {
-      101: createTask(101, '![第一张](http://example.com/first.png)'),
-    }
+    taskStore.taskById = { 101: createTask(101) }
     taskStore.eventLogs = {
       101: [
+        createTaskCreated(101, 1, '![第一张](http://example.com/first.png)'),
         {
           id: 2,
           taskId: 101,
@@ -461,11 +478,11 @@ describe('TaskDetail initial scroll', () => {
   })
 
   it('discards a preview when navigating to another task and does not restore it on return', async () => {
-    taskStore.taskById = {
-      101: createTask(101, '![预览图](http://example.com/preview.png)'),
-      102: createTask(102),
+    taskStore.taskById = { 101: createTask(101), 102: createTask(102) }
+    taskStore.eventLogs = {
+      101: [createTaskCreated(101, 1, '![预览图](http://example.com/preview.png)')],
+      102: [],
     }
-    taskStore.eventLogs = { 101: [], 102: [] }
 
     render(<TaskDetailRoute />)
     fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))

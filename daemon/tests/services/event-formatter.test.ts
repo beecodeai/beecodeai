@@ -217,10 +217,17 @@ describe('formatTaskEvent — XML 格式化', () => {
   })
 
   describe('task_created', () => {
-    it('outputs only the canonical creation marker fields', () => {
+    it('outputs only the canonical creation marker fields when there is no content', () => {
       const event = makeEvent({ type: 'task_created', authorId: null })
       expect(formatTaskEvent(event, 529838)).toBe(
         `<task-created id="1" author="未知用户" time="${BASE_TIME_STR}" />`,
+      )
+    })
+
+    it('renders the projected description as a content node', () => {
+      const event = makeEvent({ type: 'task_created', authorId: null, content: '## 背景\n- 一' })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<task-created id="1" author="未知用户" time="${BASE_TIME_STR}"><content><![CDATA[## 背景\n- 一]]></content></task-created>`,
       )
     })
   })
@@ -1528,13 +1535,9 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     ).toThrow('未知 Workflow 阶段')
   })
 
-  it('描述进独立 CDATA 块，多行 Markdown 不打断任务字段', () => {
+  it('身份/团队/代码库描述进独立 CDATA 块，多行 Markdown 不打断任务字段', () => {
     const out = buildFirstPrompt([], 75, {
-      task: {
-        id: 1,
-        title: 'T',
-        description: '## 背景\n\n- 一\n\n## 参考\n- 二',
-      },
+      task: { id: 1, title: 'T' },
       agent: { id: 75, name: 'Agent', description: '## 身份\n多行' },
       repo: { ...repo, name: 'repo', description: '## 代码库\n- daemon' },
       team: { id: 2, name: 'team', description: '## 团队\n说明' },
@@ -1545,17 +1548,30 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).toContain(
       '<repo-description>\n<![CDATA[## 代码库\n- daemon]]>\n</repo-description>',
     )
-    expect(out).toContain(
-      '<task-description>\n<![CDATA[## 背景\n\n- 一\n\n## 参考\n- 二]]>\n</task-description>',
-    )
-    // 阶段等字段在描述块之前，不会被描述里的 ## 吞掉。
-    expect(out.indexOf('- **流程阶段**')).toBeLessThan(out.indexOf('<task-description>'))
-    expect(out.indexOf('- **当前任务职责**')).toBeLessThan(out.indexOf('<task-description>'))
+    expect(out).not.toContain('<task-description>')
   })
 
-  it('描述含 ]]> 时拆成两段 CDATA', () => {
-    const out = buildFirstPrompt([], 75, {
-      task: { id: 1, title: 'T', description: 'a]]>b' },
+  it('描述只从 task-created 事件进 first prompt', () => {
+    const event = makeEvent({
+      type: 'task_created',
+      content: '## 背景\n\n- 一\n\n## 参考\n- 二',
+    })
+    const out = buildFirstPrompt([event], 75, {
+      task: { id: 1, title: 'T' },
+      agent,
+      repo,
+      team,
+    })
+
+    expect(out).not.toContain('<task-description>')
+    expect(out).toContain('<task-created')
+    expect(out).toContain('<content><![CDATA[## 背景\n\n- 一\n\n## 参考\n- 二]]></content>')
+  })
+
+  it('描述含 ]]> 时事件正文拆成两段 CDATA', () => {
+    const event = makeEvent({ type: 'task_created', content: 'a]]>b' })
+    const out = buildFirstPrompt([event], 75, {
+      task: { id: 1, title: 'T' },
       agent,
       repo,
       team,

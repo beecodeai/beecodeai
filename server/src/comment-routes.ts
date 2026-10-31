@@ -207,7 +207,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           )
           .limit(1)
         if (!target) throw new RpcError('InvalidParams', '轻回复的目标事件不存在')
-        // 这两类事件在展示层没有卡片，作为目标只会产生无法挂靠的孤立项。
+        // 轻回复/任务创建事件不是可回复的消息；作为目标只会产生无法挂靠的孤立项。
         if (target.type === 'reaction' || target.type === 'task_created')
           throw new RpcError('InvalidParams', '轻回复不能用于轻回复或任务创建事件')
       }

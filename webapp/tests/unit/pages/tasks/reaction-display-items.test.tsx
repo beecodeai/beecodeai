@@ -60,7 +60,7 @@ function renderItem(item: TaskDisplayItem) {
 
 describe('buildTaskDisplayItems reactions', () => {
   it('turns every reaction into its own chip, groups same content, and dedupes exact repeats', () => {
-    const items = buildTaskDisplayItems(undefined, [
+    const items = buildTaskDisplayItems([
       comment(1),
       reaction(2, 1, '👍', 7),
       reaction(3, 1, '✅', 8),
@@ -117,7 +117,7 @@ describe('buildTaskDisplayItems reactions', () => {
   })
 
   it('drops a reaction whose target event is not displayed', () => {
-    const items = buildTaskDisplayItems(undefined, [reaction(2, 999, '👍', 7)])
+    const items = buildTaskDisplayItems([reaction(2, 999, '👍', 7)])
 
     expect(items).toHaveLength(0)
   })
@@ -176,7 +176,7 @@ describe('buildTaskDisplayItems reactions', () => {
       reactionToEventId: 1,
     }
 
-    const items = buildTaskDisplayItems(undefined, [target, reject])
+    const items = buildTaskDisplayItems([target, reject])
 
     expect(items).toHaveLength(2)
     expect(items[0]?.reactions).toEqual([{ content: '❌', agentIds: [8] }])
@@ -190,7 +190,7 @@ describe('buildTaskDisplayItems reactions', () => {
       workflowAction: 'accept',
     }
 
-    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+    const items = buildTaskDisplayItems([comment(1), accepted])
 
     expect(items).toHaveLength(1)
     expect(items[0]?.reactions).toEqual([{ content: '✅', agentIds: [8] }])
@@ -202,7 +202,7 @@ describe('buildTaskDisplayItems reactions', () => {
       workflowAction: 'accept',
     }
 
-    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+    const items = buildTaskDisplayItems([comment(1), accepted])
 
     expect(items).toHaveLength(1)
     expect(items[0]?.reactions).toEqual([{ content: '收到', agentIds: [8] }])
@@ -217,7 +217,7 @@ describe('buildTaskDisplayItems reactions', () => {
       reactionToEventId: 1,
     }
 
-    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+    const items = buildTaskDisplayItems([comment(1), accepted])
 
     expect(items).toHaveLength(2)
     expect(items[0]).toMatchObject({ id: 1, reviewed: true })
@@ -233,13 +233,13 @@ describe('buildTaskDisplayItems reactions', () => {
       workflowAction: 'accept',
     }
 
-    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+    const items = buildTaskDisplayItems([comment(1), accepted])
 
     expect(items[0]).toMatchObject({ id: 1, reviewed: true })
   })
 
   it('does not derive reviewed from a plain reaction', () => {
-    const items = buildTaskDisplayItems(undefined, [comment(1), reaction(2, 1, '👍', 8)])
+    const items = buildTaskDisplayItems([comment(1), reaction(2, 1, '👍', 8)])
 
     expect(items[0]).not.toMatchObject({ reviewed: true })
   })
@@ -254,7 +254,7 @@ describe('buildTaskDisplayItems reactions', () => {
       optimisticKey: 'opt-accept',
     } as ReactionEvent
 
-    const items = buildTaskDisplayItems(undefined, [comment(1), pending])
+    const items = buildTaskDisplayItems([comment(1), pending])
 
     expect(items[0]).not.toMatchObject({ reviewed: true })
   })
@@ -274,7 +274,7 @@ describe('buildTaskDisplayItems reactions', () => {
       newStage: 'developing',
     }
 
-    const items = buildTaskDisplayItems(undefined, [comment(1), ownerReject])
+    const items = buildTaskDisplayItems([comment(1), ownerReject])
 
     expect(items).toHaveLength(2)
     expect(items[0]?.reactions).toBeUndefined()
