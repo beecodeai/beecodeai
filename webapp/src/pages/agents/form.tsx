@@ -885,7 +885,7 @@ export function AgentForm() {
               max={90}
               step={5}
               value={Math.min(90, Math.max(30, thresholdDraft))}
-              onChange={(event) => setThresholdDraft(Number(event.target.value))}
+              onValueChange={setThresholdDraft}
               aria-label="上下文压缩阈值"
               aria-valuetext={
                 windowTokens === null
