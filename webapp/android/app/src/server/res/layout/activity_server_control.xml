@@ -78,7 +78,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/server_button_secondary"
             android:text="@string/server_control_copy_address"
-            android:textColor="#1A1A1A" />
+            android:textColor="@color/server_button_text_secondary" />
 
         <Button
             android:id="@+id/primary_action"
@@ -87,7 +87,7 @@
             android:layout_marginTop="28dp"
             android:background="@drawable/server_button_primary"
             android:text="@string/server_control_start"
-            android:textColor="#FFFFFF" />
+            android:textColor="@color/server_button_text_primary" />
 
         <Button
             android:id="@+id/stop_service"
@@ -96,7 +96,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/server_button_secondary"
             android:text="@string/server_control_stop"
-            android:textColor="#1A1A1A" />
+            android:textColor="@color/server_button_text_secondary" />
 
         <Button
             android:id="@+id/view_logs"
@@ -105,7 +105,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/server_button_secondary"
             android:text="@string/server_control_logs"
-            android:textColor="#1A1A1A" />
+            android:textColor="@color/server_button_text_secondary" />
 
         <TextView
             android:layout_width="match_parent"

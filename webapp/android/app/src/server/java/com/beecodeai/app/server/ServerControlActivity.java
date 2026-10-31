@@ -118,8 +118,6 @@ public class ServerControlActivity extends Activity {
         }
         boolean stopEnabled = running || busy || failed || ServerRuntimeService.STATE_READY.equals(state);
         stopButton.setEnabled(stopEnabled);
-        primaryAction.setAlpha(primaryAction.isEnabled() ? 1f : 0.4f);
-        stopButton.setAlpha(stopEnabled ? 1f : 0.4f);
     }
 
     private void primaryAction() {
