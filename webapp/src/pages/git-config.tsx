@@ -134,7 +134,7 @@ export function GitConfigPage() {
                 void loadOrgStatus()
                 const client = getClient()
                 if (client) {
-                  // 入口开关随配置即时生效，不让用户重启 App 才能看到 Gitea / 内置 Gitea。
+                  // 入口开关随配置即时生效，不让用户重启 App 才能看到 Gitea 入口 / 内置 Gitea 代码库类型。
                   void refreshServerFeatures(client).catch((error) => {
                     console.warn('[git-config] feature refresh failed:', error)
                   })
