@@ -2,7 +2,6 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { taskRow } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskEvents, taskUserStates, teams, users } from './db/schema.js'
-import { enrichPullRequestLinks } from './pull-request-links.js'
 import {
   ownerAccessDeniedTaskIds,
   type RepoReadActor,
@@ -228,7 +227,6 @@ export async function taskUserSnapshot(
   const state = stateUserId === null ? undefined : await loadTaskUserState(db, stateUserId, task.id)
   const [
     denied,
-    [enriched],
     names,
     members,
     sourceTaskId,
@@ -245,7 +243,6 @@ export async function taskUserSnapshot(
         ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
       },
     ]),
-    enrichPullRequestLinks(db, [task], 'description'),
     Promise.all([
       db
         .select({ name: teams.name })
@@ -299,8 +296,6 @@ export async function taskUserSnapshot(
     teamAgentIds: names[2][0]?.agentIds ?? [],
     // 任务创建事件 id：CLI 用它按区间取一条创建事件（描述正文在那里）。
     createdEventId: createdEvent ? Number(createdEvent.id) : null,
-    // 描述里的显式 Markdown 变更链接与评论同源：服务端抽取并带上最新快照状态。
-    ...(enriched?.pullRequestLinks ? { pullRequestLinks: enriched.pullRequestLinks } : {}),
     ownerAccessDenied: denied.has(Number(task.id)),
     ...userFields,
   }

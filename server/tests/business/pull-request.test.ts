@@ -913,23 +913,33 @@ it('enriches explicit Markdown PR links in comment and Task Event reads from the
   ])
 })
 
-it('enriches explicit Markdown PR links in the Task description from the latest snapshot', async () => {
+it('delivers description PR links on the task_created event only', async () => {
   await rpc('pullRequest/view', { taskId: 1, url })
   await target.client.query(
     `INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (2,1,'T2',$1,'open','[]'::jsonb,1,1)`,
     ['[the PR](https://github.com/acme/repo/pull/42?tab=checks)'],
   )
-  const withLinks = await rpc('task/get', { id: 2 })
-  expect(withLinks.body.pullRequestLinks).toMatchObject([
+  // 任务创建事件在库里没有正文：读取时由任务行描述投影，再抽取变更链接。
+  await target.client.query(
+    `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","createdAt")
+     VALUES (2,'task_created',(SELECT "id" FROM "users" LIMIT 1),'user',1)`,
+  )
+  const events = await rpc('task/getEvents', { taskId: 2 })
+  expect(events.body.items).toMatchObject([
     {
-      href: 'https://github.com/acme/repo/pull/42?tab=checks',
-      canonicalUrl: 'https://github.com/acme/repo/pull/42',
-      state: 'open',
+      type: 'task_created',
+      content: '[the PR](https://github.com/acme/repo/pull/42?tab=checks)',
+      pullRequestLinks: [
+        {
+          href: 'https://github.com/acme/repo/pull/42?tab=checks',
+          canonicalUrl: 'https://github.com/acme/repo/pull/42',
+          state: 'open',
+        },
+      ],
     },
   ])
-  await target.client.query(`UPDATE "tasks" SET "description"='no links here' WHERE "id"=2`)
-  const withoutLinks = await rpc('task/get', { id: 2 })
-  expect(withoutLinks.body.pullRequestLinks).toBeUndefined()
+  // 任务级字段已移除：描述里的链接只随事件交付。
+  expect((await rpc('task/get', { id: 2 })).body).not.toHaveProperty('pullRequestLinks')
 })
 
 it('resolves Markdown attachment PR links without contacting a Computer', async () => {
