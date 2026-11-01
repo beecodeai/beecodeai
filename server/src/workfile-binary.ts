@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream'
+import type { ReadableStreamDefaultReader as NodeReadableStreamDefaultReader } from 'node:stream/web'
 import { eq } from 'drizzle-orm'
 import { type BinaryResult, emptyBinaryStream } from './binary-result.js'
 import { parseByteRange } from './byte-range.js'
@@ -195,7 +196,7 @@ async function deliverFullWorkfile(
 
 function prependBufferedStream(
   buffered: Uint8Array[],
-  reader: ReadableStreamDefaultReader<Uint8Array>,
+  reader: NodeReadableStreamDefaultReader<Uint8Array>,
   upstreamDone: boolean,
 ): ReadableStream<Uint8Array> {
   async function* deliver(): AsyncGenerator<Uint8Array> {

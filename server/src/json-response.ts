@@ -11,7 +11,7 @@ export function serializeJson(body: unknown): SerializedJson {
 }
 
 export function jsonResponse(serialized: SerializedJson, init: ResponseInit = {}): Response {
-  const headers = new Headers(init.headers)
+  const headers = new Headers(init.headers as Bun.HeadersInit)
   if (!headers.has('content-type')) headers.set('content-type', 'application/json')
   if (serialized.hasBody) headers.set('content-length', String(serialized.bytes))
   return new Response(serialized.hasBody ? serialized.text : null, { ...init, headers })
