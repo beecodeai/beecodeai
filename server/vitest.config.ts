@@ -1,10 +1,21 @@
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 const metricsDir = process.env.BEECODEAI_TEST_METRICS_DIR
+const zodCompat = fileURLToPath(new URL('./tests/support/zod-bun-vitest.ts', import.meta.url))
 
 export default defineConfig({
+  plugins: [
+    {
+      name: 'zod-bun-vitest-compat',
+      enforce: 'pre',
+      resolveId(id) {
+        return id === 'zod' ? zodCompat : null
+      },
+    },
+  ],
   test: {
     include: ['tests/**/*.test.ts'],
     // 共享 PG 的连接预算：每个 worker 最多 pool 5 + 直连 1 + 建库/删库 1。

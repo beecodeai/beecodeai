@@ -25,8 +25,8 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 
 ## 环境要求
 
-- **Node.js 24**（Server、webapp 与仓库级构建工具）
-- **Bun 1.4.2**（daemon 开发、测试与构建）
+- **Node.js 24**（webapp 与仓库级构建工具）
+- **Bun 1.4.4**（Server、daemon 的开发、测试与构建）
 
 ## 快速开始
 
@@ -65,7 +65,7 @@ node deploy/build-all.mjs --deployment <代号>
 
 ```bash
 # 终端 1：Server
-cd server && npm ci && npm run dev
+cd server && bun install --frozen-lockfile && bun run dev
 
 # 终端 2：daemon
 cd daemon && bun install --frozen-lockfile && BEECODEAI_ENV=dev bun run dev:configure -- \\

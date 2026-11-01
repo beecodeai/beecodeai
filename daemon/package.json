@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "BeeCodeAI single-machine execution daemon and Runtime Worker host",
   "type": "module",
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.4.4",
   "main": "dist/index.js",
   "scripts": {
     "build": "bun --bun tsc && bun --bun tsc-alias -f -fe .js && bun scripts/copy-source-assets.mjs",
@@ -101,7 +101,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.8",
-    "@types/bun": "^1.4.2",
+    "@types/bun": "^1.4.4",
     "@types/mustache": "^4.2.6",
     "@types/node": "^22.15.0",
     "@types/which": "^3.0.4",

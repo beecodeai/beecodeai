@@ -1,9 +1,4 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import {
-  argon2id,
-  hash as hashPasswordWithArgon2,
-  verify as verifyPasswordWithArgon2,
-} from 'argon2'
 import { and, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { type AuditActor, type AuditFields, putChanged, recordAudit } from './audit.js'
@@ -22,12 +17,11 @@ export interface AuditRequestContext {
   sourceIp?: string
 }
 
+// Bun.password 固定 p=1、32 字节；不暴露 parallelism/hashLength。参数与旧 argon2 对齐，旧 PHC 可直接校验。
 const PASSWORD_OPTIONS = {
-  type: argon2id,
+  algorithm: 'argon2id',
   memoryCost: 19_456,
   timeCost: 2,
-  parallelism: 1,
-  hashLength: 32,
 } as const
 const BOOTSTRAP_LOCK_ID = 43_162_001
 // 末位 active 超管保护与角色授予共用的事务级 advisory lock，串行化会改变超管集合的操作。
@@ -132,12 +126,12 @@ function postgresErrorFact(error: unknown): { code: string; constraint?: string 
 }
 
 export async function hashHumanPassword(password: string): Promise<string> {
-  return hashPasswordWithArgon2(password, { ...PASSWORD_OPTIONS, salt: randomBytes(16) })
+  return Bun.password.hash(password, PASSWORD_OPTIONS)
 }
 
 export async function verifyHumanPassword(hash: string, password: string): Promise<boolean> {
   try {
-    return await verifyPasswordWithArgon2(hash, password)
+    return await Bun.password.verify(password, hash)
   } catch {
     return false
   }

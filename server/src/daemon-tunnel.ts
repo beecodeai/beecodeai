@@ -180,6 +180,10 @@ export function createTunnelFetch(
         if (name === 'host' || name === 'connection') return
         outbound[name] = value
       })
+      let sessionGoingAway = false
+      session.once('goaway', () => {
+        sessionGoingAway = true
+      })
       let stream: ClientHttp2Stream
       try {
         stream = session.request(outbound)
@@ -211,11 +215,14 @@ export function createTunnelFetch(
         stream.close(h2Constants.NGHTTP2_CANCEL)
       }
       stream.on('error', (error) => {
+        const closed = session.destroyed || sessionGoingAway
         if (!responded) {
-          reject(error)
+          reject(closed ? new Error('TunnelStreamClosed') : error)
           return
         }
-        settleBody(error)
+        // Bun 在本地销毁 h2 session 时给的是通用取消错误；统一成隧道关闭，
+        // 避免调用方按字符串分支（Node 走 close/rstCode 路径）。
+        settleBody(closed ? new Error('TunnelStreamClosed') : error)
       })
       stream.on('aborted', () => {
         if (!responded) reject(new Error('TunnelStreamAborted'))
@@ -234,9 +241,15 @@ export function createTunnelFetch(
         // 响应头之后：对端在会话存活时发来 END_STREAM（rstCode=0）才算正常结束；
         // 会话/连接中断（session.destroyed 或 rstCode≠0）必须报错，否则会把半截响应当成完整响应。
         const lengthSatisfied = declaredLength !== null && receivedBytes === declaredLength
+        // 声明了 content-length 就必须逐字节满足；不能再让 END_STREAM 覆盖长度不符。
+        // 未声明长度时才依赖 rstCode/END_STREAM；Bun 的 rstCode/会话状态不可靠，本地销毁已在 error 分支收口。
         const complete =
           lengthSatisfied ||
-          (stream.rstCode === h2Constants.NGHTTP2_NO_ERROR && endedWhileSessionLive)
+          (declaredLength === null &&
+            stream.rstCode === h2Constants.NGHTTP2_NO_ERROR &&
+            endedWhileSessionLive &&
+            !session.destroyed &&
+            !sessionGoingAway)
         settleBody(complete ? undefined : new Error('TunnelStreamClosed'))
       })
       stream.on('response', (incoming) => {

@@ -13,7 +13,7 @@ export const daemonRoot = join(repositoryRoot, 'daemon')
 export const webappRoot = join(repositoryRoot, 'webapp')
 
 export function productBuildCommand(directory) {
-  return directory === 'daemon' ? 'bun' : 'npm'
+  return directory === 'webapp' ? 'npm' : 'bun'
 }
 
 export function runCommand(command, args, options) {
@@ -28,15 +28,15 @@ export function runCommand(command, args, options) {
 }
 
 export async function buildProducts() {
-  for (const [directory, root] of [
-    ['server', serverRoot],
-    ['daemon', daemonRoot],
-    ['webapp', webappRoot],
+  for (const [directory, root, script] of [
+    ['server', serverRoot, 'build:production'],
+    ['daemon', daemonRoot, 'build'],
+    ['webapp', webappRoot, 'build'],
   ]) {
-    await runCommand(productBuildCommand(directory), ['run', 'build'], {
-      cwd: root,
-      env: buildProductEnvironment(directory),
-    })
+    const env = buildProductEnvironment(directory)
+    if (directory === 'server')
+      env.BEECODEAI_BUILD_ID ??= '20260101000000-000000000000'
+    await runCommand(productBuildCommand(directory), ['run', script], { cwd: root, env })
   }
 }
 

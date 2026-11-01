@@ -4,17 +4,17 @@ Canonical center server for the multi-Computer architecture. It owns Task/Event/
 
 ## Development and verification
 
-Node.js 24 is required.
+Bun 1.4.4 is required. Node.js 24 is only used by the webapp build and repository-level tooling.
 
 ```bash
-npm ci
-npm run db:check
-npm run format:check
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm start
+bun install --frozen-lockfile
+bun run db:check
+bun run format:check
+bun run lint
+bun run typecheck
+bun run test
+bun run build
+bun run start
 ```
 
 Health RPC: `POST /api/server/health`. The default development listener is `0.0.0.0:9630`. Server startup requires an external PostgreSQL 17 database URL.

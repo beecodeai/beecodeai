@@ -14,19 +14,17 @@ COPY webapp/scripts/assemble-pdfjs-viewer.mjs webapp/scripts/assemble-pdfjs-view
 COPY webapp/vendor/pdfjs-viewer ./vendor/pdfjs-viewer
 RUN npm run build:production -- --output /build/web
 
-FROM node:24-bookworm-slim AS server-build
+FROM oven/bun:1.4.4-slim AS server-build
 ARG BEECODEAI_BUILD_ID
 WORKDIR /build/server
-COPY server/package.json server/package-lock.json ./
-RUN --mount=type=cache,id=beecodeai-server-npm,target=/root/.npm,sharing=locked npm ci --ignore-scripts
+COPY server/package.json server/bun.lock ./
+RUN --mount=type=cache,id=beecodeai-server-bun,target=/root/.bun/install/cache,sharing=locked bun install --frozen-lockfile --ignore-scripts
 COPY server/tsconfig.json ./
 COPY server/src ./src
-COPY server/scripts/build-production.mjs ./scripts/build-production.mjs
-RUN npm run build:production -- --output /build/server-dist \
-  && npm prune --omit=dev --omit=optional \
-  && npm pkg delete devDependencies
+COPY server/scripts/build-production.mjs server/scripts/bun-license.md ./scripts/
+RUN bun run build:production -- --output /build/server-dist
 
-FROM node:24-bookworm-slim AS runtime
+FROM oven/bun:1.4.4-slim AS runtime
 ARG BEECODEAI_BUILD_ID
 ENV NODE_ENV=production \
     BEECODEAI_SERVER_ENV=prod \
@@ -36,19 +34,18 @@ ENV NODE_ENV=production \
 LABEL org.opencontainers.image.revision="${BEECODEAI_BUILD_ID}"
 WORKDIR /app
 COPY --from=server-build /build/server/package.json ./package.json
-COPY --from=server-build /build/server/node_modules ./node_modules
 COPY --from=server-build /build/server-dist ./dist
 COPY server/drizzle ./drizzle
 COPY --from=web-build /build/web ./web
 RUN test -f /app/web/index.html \
   && mkdir -p /var/lib/beecodeai-server/attachments \
-  && chown -R node:node /var/lib/beecodeai-server
-USER node
+  && chown -R bun:bun /app /var/lib/beecodeai-server
+USER bun
 EXPOSE 9630
 VOLUME ["/var/lib/beecodeai-server/attachments"]
 HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=3 \
-  CMD ["node", "dist/container-healthcheck.js"]
-CMD ["node", "dist/index.js"]
+  CMD ["bun", "dist/bin/container-healthcheck.js"]
+CMD ["bun", "--no-env-file", "dist/bin/index.js"]
 
 # 带 /dl 制品的镜像 target：离线/在线部署都只交付这个镜像。
 # 默认 target 仍是 server（本地 compose / build-server 薄入口不依赖制品目录）。

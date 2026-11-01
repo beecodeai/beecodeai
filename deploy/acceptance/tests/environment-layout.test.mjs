@@ -17,8 +17,8 @@ const execFileAsync = promisify(execFile)
 
 afterEach(() => rm(runtimeTestRoot, { recursive: true, force: true }))
 
-test('builds only the Daemon with Bun', () => {
-  assert.equal(productBuildCommand('server'), 'npm')
+test('builds Server and Daemon with Bun', () => {
+  assert.equal(productBuildCommand('server'), 'bun')
   assert.equal(productBuildCommand('daemon'), 'bun')
   assert.equal(productBuildCommand('webapp'), 'npm')
 })

@@ -152,6 +152,7 @@ export async function startLocalAcceptanceEnvironment(
       acceptanceDatabaseUrl(databaseName),
     )
     server = startProduct(['run', 'start:production'], {
+      command: 'bun',
       cwd: serverRoot,
       env: serverRuntime.env,
       logPath: join(layout.reportRoot, 'server.log'),

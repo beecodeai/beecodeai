@@ -36,5 +36,5 @@ test('rejects the retired Bun 1.3.14 production build runtime', (t) => {
   )
 
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /Bun 1\.4\.2 is required, received 1\.3\.14/)
+  assert.match(result.stderr, /Bun 1\.4\.4 is required, received 1\.3\.14/)
 })

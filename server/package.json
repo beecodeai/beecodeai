@@ -4,33 +4,29 @@
   "description": "Canonical center server for beecodeai",
   "license": "Apache-2.0",
   "type": "module",
-  "engines": {
-    "node": ">=24 <25"
-  },
-  "main": "dist/index.js",
+  "main": "dist/bin/index.js",
   "scripts": {
-    "build": "tsc",
-    "build:production": "node scripts/build-production.mjs",
-    "start": "tsx src/index.ts",
-    "dev": "tsx watch src/index.ts",
-    "test": "npm run build && vitest run",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.scripts.json --noEmit",
+    "build": "bun --bun tsc",
+    "build:production": "bun scripts/build-production.mjs",
+    "start": "bun src/index.ts",
+    "dev": "bun --watch src/index.ts",
+    "test": "bun run build && bunx --bun vitest run",
+    "typecheck": "bun --bun tsc --noEmit && bun --bun tsc -p tsconfig.scripts.json --noEmit",
     "lint": "biome check .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "db:check": "tsx scripts/check-postgres.ts",
-    "start:production": "node dist/index.js",
+    "db:check": "bun scripts/check-postgres.ts",
+    "start:production": "bun --no-env-file dist/bin/index.js",
     "lint:fix": "biome check --write .",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run db:check && npm test",
-    "db:provision": "tsx scripts/provision-postgres.ts",
-    "search:accept": "tsx scripts/accept-search.ts",
-    "search:benchmark": "tsx scripts/benchmark-search.ts",
-    "benchmark:http-logging": "tsx scripts/benchmark-http-logging.ts",
-    "auth:recover": "node dist/auth-recovery.js"
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run db:check && bun run test",
+    "db:provision": "bun scripts/provision-postgres.ts",
+    "search:accept": "bun scripts/accept-search.ts",
+    "search:benchmark": "bun scripts/benchmark-search.ts",
+    "benchmark:http-logging": "bun scripts/benchmark-http-logging.ts",
+    "auth:recover": "bun dist/bin/auth-recovery.js"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.17",
-    "argon2": "^0.44.0",
     "busboy": "^1.6.0",
     "drizzle-orm": "^0.45.2",
     "file-type": "^22.1.1",
@@ -59,8 +55,8 @@
     "@types/range-parser": "^1.2.7",
     "@types/ws": "^8.18.1",
     "drizzle-kit": "^0.31.10",
-    "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.10"
-  }
+  },
+  "packageManager": "bun@1.4.4"
 }
