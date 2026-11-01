@@ -14,10 +14,11 @@ const isHidden = (name) => name.startsWith('.')
  * 链接清单以 Termux prefix 源树为准（assets 树里已经不含链接），文件清单以 assets 树为准。
  * 点路径（如 node_modules/.bin）不打包，生成时也跳过，否则安装器会去取不存在的 asset。
  */
-// 运行时组件清单不含 Meilisearch：内置要 +约 88MB APK（1.53.1 与 1.56 压缩后几乎一样）、
-// 磁盘 +119MB~340MB、内存 36~103MB；搜索是低频功能，手机端默认不装，要搜走“配置远端”或后续 PG trgm。
-// 将来若加入任何 glibc 动态链接的二进制（不只 Meilisearch）：随包带 3.6MB glibc，
-// 用 `ld-linux-aarch64.so.1 --library-path <lib>` 启动；musl 静态构建不需要 loader。
+// 内置 Meilisearch（v1.56.0 裁剪版，见 deploy/meilisearch-android）是原生 aarch64 二进制，
+// 不需要 glibc；它和别的组件一样由本文件按可执行位登记，所以源码树里必须带 +x，
+// 否则 RuntimeInstaller 装出来不可执行（manifest 第二列决定）。
+// 将来若加入 glibc 动态链接的二进制：随包带 3.6MB glibc，用
+// `ld-linux-aarch64.so.1 --library-path <lib>` 启动；musl 静态构建不需要 loader。
 export function collectManifestEntries({ runtimeRoot, prefixRoot }) {
   if (!existsSync(runtimeRoot)) throw new Error(`runtime not found: ${runtimeRoot}`)
   if (!existsSync(prefixRoot)) throw new Error(`prefix not found: ${prefixRoot}`)
