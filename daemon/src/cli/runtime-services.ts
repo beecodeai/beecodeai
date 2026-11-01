@@ -41,6 +41,8 @@ export interface CliCommandServices {
   readonly runtime: CliRuntime
   /**
    * 默认（非 --json）把 project 返回的纯数据用 TOON 编码；--json 输出 pretty JSON 全量 result。
+   * project 只做字段裁剪，不新增字段；需要附加派生字段（hint 等）时先算好 view 再 output(view)，
+   * 否则该字段只出现在 TOON、--json 缺失。
    * project 返回 undefined 时不追加输出（用于仍直接 write 文本的运维命令）。
    */
   readonly output: (result: unknown, project?: (data: unknown) => unknown) => void
