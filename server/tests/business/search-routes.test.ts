@@ -16,7 +16,6 @@ let server: Server
 let base: string
 let target: OpenTestDatabase
 let humanToken: string
-let humanUserId: number
 const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-routes-attachments')
 const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
@@ -89,11 +88,6 @@ beforeEach(async () => {
   target = await openTestDatabase('search_routes')
   // 搜索管理面（search/status、search/rebuild）是 superadmin 权限；本文件的搜索用例统一用超管身份跑。
   humanToken = await seedHumanSession(target.database, 'search-routes', { isSuperAdmin: true })
-  const humanRow = await target.one<{ id: number }>(
-    'SELECT "id" FROM "users" ORDER BY "id" DESC LIMIT 1',
-  )
-  if (!humanRow) throw new Error('missing human user')
-  humanUserId = Number(humanRow.id)
   await target.database.orm.insert(repos).values([
     {
       id: 1,
