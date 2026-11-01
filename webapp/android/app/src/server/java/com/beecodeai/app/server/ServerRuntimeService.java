@@ -103,6 +103,8 @@ public class ServerRuntimeService extends Service {
     }
 
     private static final Set<Process> CHILDREN = Collections.synchronizedSet(new HashSet<>());
+    /** 运行中 Meilisearch 退出后置 true；控制面详情据此显示「搜索不可用」。 */
+    private static volatile boolean searchDown = false;
     /** 用户停止后，正在跑的自检/初始化不再把状态改回就绪。 */
     private static volatile boolean cancelled;
 
@@ -233,6 +235,7 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             writeLog(log, "postgres ready on 127.0.0.1:5432");
 
+            searchDown = false;
             updateNotification("正在启动搜索…");
             detail = "正在启动搜索…";
             // 搜索是可选能力：Meilisearch 起不来只降级，不阻断 Server。
@@ -254,7 +257,8 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             startDaemon(root, dataRoot, log);
             state = STATE_RUNNING;
-            detail = "服务已启动 · 首次登录码 " + bootstrapCode + (searchReady ? "" : " · 搜索不可用");
+            detail = "服务已启动 · 首次登录码 " + bootstrapCode
+                    + (searchReady && !searchDown ? "" : " · 搜索不可用");
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
         } catch (Throwable error) {
@@ -316,6 +320,20 @@ public class ServerRuntimeService extends Service {
             builder.environment().putAll(env);
             Process process = builder.start();
             CHILDREN.add(process);
+            // 进程退出后把搜索标成不可用：控制面只读 state/detail，不主动探测子进程。
+            Thread watcher = new Thread(() -> {
+                try {
+                    process.waitFor();
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                searchDown = true;
+                if (!cancelled && STATE_RUNNING.equals(state) && !detail.contains("搜索不可用")) {
+                    detail = detail + " · 搜索不可用";
+                }
+            }, "meilisearch-watch");
+            watcher.setDaemon(true);
+            watcher.start();
             writeLog(log, "meilisearch started");
             if (!waitForPort("127.0.0.1", MEILISEARCH_PORT, 30_000)) {
                 writeLog(log, "meilisearch not ready on 127.0.0.1:" + MEILISEARCH_PORT + " within 30s");
