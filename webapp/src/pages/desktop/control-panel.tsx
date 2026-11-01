@@ -665,6 +665,14 @@ export function ControlPanel() {
                   {localServer.guidance || localServer.docker.detail}
                 </p>
               ) : null}
+              {localServer.ready &&
+              !localServer.installed &&
+              !localServer.docker.found &&
+              !installing ? (
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  WSL 里还没有 Docker，安装时会自动装好。
+                </p>
+              ) : null}
               {localServer.ready && localServer.installed && !localServer.running && !installing ? (
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                   服务端还没有响应。第一次启动可能需要几十秒；如果没有恢复，点「重新安装」。
