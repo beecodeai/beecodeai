@@ -49,7 +49,13 @@ public class ServerControlActivity extends Activity {
     private Button primaryAction;
     private Button stopButton;
     private EditText daemonCode;
+    private View adbDot;
+    private TextView adbStatus;
+    private TextView adbDetail;
+    private EditText adbCode;
+    private Button adbAction;
     private String addressValue = "";
+    private String lastRender = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,6 +69,12 @@ public class ServerControlActivity extends Activity {
         stopButton = findViewById(R.id.stop_service);
         daemonCode = findViewById(R.id.daemon_code);
         findViewById(R.id.connect_daemon).setOnClickListener((view) -> connectDaemon());
+        adbDot = findViewById(R.id.adb_dot);
+        adbStatus = findViewById(R.id.adb_status);
+        adbDetail = findViewById(R.id.adb_detail);
+        adbCode = findViewById(R.id.adb_pair_code);
+        adbAction = findViewById(R.id.adb_action);
+        adbAction.setOnClickListener((view) -> adbAction());
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -103,6 +115,9 @@ public class ServerControlActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AdbController adb = AdbController.get(this);
+        adb.startDiscovery();
+        adb.refresh(true);
         handler.post(render);
     }
 
@@ -121,6 +136,14 @@ public class ServerControlActivity extends Activity {
     };
 
     private void renderStatus() {
+        AdbController adbController = AdbController.get(this);
+        adbController.refresh(false);
+        // 每秒重绘会让窗口一直不空闲（uiautomator 读不到界面），状态没变就不动 UI。
+        String signature = ServerRuntimeService.state + "|" + ServerRuntimeService.detail + "|"
+                + AdbController.state + "|" + adbController.detail() + "|" + adbController.paired();
+        if (signature.equals(lastRender)) return;
+        lastRender = signature;
+
         String state = ServerRuntimeService.state;
         boolean running = ServerRuntimeService.STATE_RUNNING.equals(state);
         boolean busy = ServerRuntimeService.STATE_INSTALLING.equals(state);
@@ -146,6 +169,76 @@ public class ServerControlActivity extends Activity {
         }
         boolean stopEnabled = running || busy || failed || ServerRuntimeService.STATE_READY.equals(state);
         stopButton.setEnabled(stopEnabled);
+        renderAdb();
+    }
+
+    /** 设备控制（ADB）：状态点 + 一行状态 + 一句说明 + 一个动作；只有等待配对时才出现输入框。 */
+    private void renderAdb() {
+        AdbController adb = AdbController.get(this);
+        String state = AdbController.state;
+        boolean connected = AdbController.STATE_CONNECTED.equals(state);
+
+        if (AdbController.STATE_NOT_READY.equals(state)) {
+            adbStatus.setText(R.string.server_control_adb_not_ready);
+            adbDetail.setText(R.string.server_control_adb_not_ready_detail);
+            setDot(adbDot, COLOR_PENDING);
+        } else if (AdbController.STATE_OFF.equals(state)) {
+            adbStatus.setText(R.string.server_control_adb_off);
+            adbDetail.setText(R.string.server_control_adb_off_detail);
+            setDot(adbDot, COLOR_PENDING);
+        } else if (AdbController.STATE_WAITING_PAIR.equals(state)) {
+            adbStatus.setText(R.string.server_control_adb_waiting);
+            String error = adb.detail();
+            adbDetail.setText(error != null && !error.isEmpty()
+                    ? error
+                    : getString(R.string.server_control_adb_waiting_detail));
+            setDot(adbDot, COLOR_PENDING);
+        } else if (connected) {
+            adbStatus.setText(R.string.server_control_adb_connected);
+            adbDetail.setText(R.string.server_control_adb_connected_detail);
+            setDot(adbDot, COLOR_OK);
+        } else {
+            adbStatus.setText(R.string.server_control_adb_disconnected);
+            adbDetail.setText(adb.paired()
+                    ? getString(R.string.server_control_adb_reconnecting)
+                    : getString(R.string.server_control_adb_pair_hint));
+            setDot(adbDot, COLOR_PENDING);
+        }
+
+        boolean pairing = AdbController.STATE_WAITING_PAIR.equals(state);
+        adbCode.setVisibility(pairing ? View.VISIBLE : View.GONE);
+        if (AdbController.STATE_NOT_READY.equals(state) || connected) {
+            adbAction.setVisibility(View.GONE);
+        } else {
+            adbAction.setVisibility(View.VISIBLE);
+            adbAction.setText(pairing
+                    ? R.string.server_control_adb_pair
+                    : AdbController.STATE_OFF.equals(state)
+                    ? R.string.server_control_adb_open_settings
+                    : R.string.server_control_adb_retry);
+        }
+    }
+
+    private void adbAction() {
+        AdbController adb = AdbController.get(this);
+        String state = AdbController.state;
+        if (AdbController.STATE_OFF.equals(state)) {
+            adb.openDeveloperSettings();
+            return;
+        }
+        if (AdbController.STATE_WAITING_PAIR.equals(state)) {
+            String code = adbCode.getText().toString().trim();
+            if (!code.matches("\\d{6}")) {
+                Toast.makeText(this, R.string.server_control_adb_code_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            adb.pair(code, () -> handler.post(() -> {
+                adbCode.setText("");
+                renderStatus();
+            }));
+            return;
+        }
+        adb.refresh(true);
     }
 
     private void primaryAction() {
@@ -189,10 +282,14 @@ public class ServerControlActivity extends Activity {
     }
 
     private void setDot(int color) {
+        setDot(statusDot, color);
+    }
+
+    private void setDot(View dotView, int color) {
         GradientDrawable dot = new GradientDrawable();
         dot.setShape(GradientDrawable.OVAL);
         dot.setColor(color);
-        statusDot.setBackground(dot);
+        dotView.setBackground(dot);
     }
 
     private void copyAddress() {
