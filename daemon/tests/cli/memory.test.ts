@@ -225,7 +225,7 @@ describe('memory CLI', () => {
     expect(decode(result.stdout.trim())).not.toHaveProperty('hint')
   })
 
-  it('keeps the raw result for --json (no derived hint)', async () => {
+  it('outputs the same object for TOON and --json', async () => {
     const response = {
       id: 88,
       kind: 'quote',
@@ -233,12 +233,18 @@ describe('memory CLI', () => {
       deleted: false,
       evicted: [{ id: 12, content: '旧条目' }],
     }
-    const { result } = await runWithJsonResponse(
+    const toon = await runWithJsonResponse(['memory', 'review', '88', '--accept'], response)
+    const json = await runWithJsonResponse(
       ['--json', 'memory', 'review', '88', '--accept'],
       response,
     )
-    expect(result.exitCode).toBe(0)
-    expect(JSON.parse(result.stdout)).toEqual(response)
+    expect(toon.result.exitCode).toBe(0)
+    expect(json.result.exitCode).toBe(0)
+    const toonView = decode(toon.result.stdout.trim())
+    expect(toonView).toEqual(JSON.parse(json.result.stdout))
+    expect(toonView).toMatchObject({
+      hint: '淘汰后有具体损失的条目用 beecodeai memory restore <id> 恢复。',
+    })
   })
 
   it('lists the default injectable quote set with an empty body', async () => {
