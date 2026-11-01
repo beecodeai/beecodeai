@@ -19,6 +19,7 @@ use crate::host::settings;
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
+mod local_server;
 mod update;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
@@ -1586,7 +1587,9 @@ pub fn run(start_hidden: bool) {
             open_webview,
             open_external,
             print_export_html,
-            print_ready
+            print_ready,
+            local_server::local_server_status,
+            local_server::local_server_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");

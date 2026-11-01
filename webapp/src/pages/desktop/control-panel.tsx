@@ -21,6 +21,8 @@ import {
   type ControlPlaneStatus,
   controlPlane,
   type HostSettings,
+  type LocalServerStatus,
+  listenLocalServerLog,
   type UpdateStatus,
 } from '@/services/control-plane'
 import { getServerUrl } from '@/services/server-url'
@@ -188,6 +190,14 @@ export function ControlPanel() {
   const [updateOpen, setUpdateOpen] = useState(false)
   const [removed, setRemoved] = useState(() => readRemovedInSession())
   const [configOpen, setConfigOpen] = useState(() => readRemovedInSession())
+  const [localServer, setLocalServer] = useState<LocalServerStatus | null>(null)
+  const [localServerError, setLocalServerError] = useState<string | null>(null)
+  const [serverLog, setServerLog] = useState<string[]>([])
+  const [installing, setInstalling] = useState(false)
+  const [installError, setInstallError] = useState<string | null>(null)
+  const installingRef = useRef(false)
+  const serverLogRef = useRef<HTMLPreElement | null>(null)
+  const { copy, copied } = useClipboard()
 
   const dialogRef = useRef<ActionDialog | null>(null)
   dialogRef.current = dialog
@@ -228,9 +238,21 @@ export function ControlPanel() {
     }
   }, [])
 
+  const refreshLocalServer = useCallback(async () => {
+    try {
+      setLocalServer(await controlPlane.localServerStatus())
+      setLocalServerError(null)
+    } catch (error) {
+      setLocalServer(null)
+      setLocalServerError(errorText(error))
+    }
+  }, [])
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([refreshStatus(), refreshHostSettings(), refreshUpdate()])
-  }, [refreshStatus, refreshHostSettings, refreshUpdate])
+    const tasks: Promise<void>[] = [refreshStatus(), refreshHostSettings(), refreshUpdate()]
+    if (!installingRef.current) tasks.push(refreshLocalServer())
+    await Promise.all(tasks)
+  }, [refreshStatus, refreshHostSettings, refreshUpdate, refreshLocalServer])
 
   useEffect(() => {
     void refreshAll()
@@ -239,6 +261,44 @@ export function ControlPanel() {
     }, 4000)
     return () => window.clearInterval(timer)
   }, [refreshAll])
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined
+    let disposed = false
+    void listenLocalServerLog((line) => {
+      setServerLog((current) => [...current.slice(-400), line])
+    }).then((stop) => {
+      if (disposed) stop()
+      else unlisten = stop
+    })
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (serverLog.length === 0) return
+    const element = serverLogRef.current
+    if (element) element.scrollTop = element.scrollHeight
+  }, [serverLog])
+
+  const installLocalServer = useCallback(async () => {
+    if (installingRef.current) return
+    installingRef.current = true
+    setInstalling(true)
+    setServerLog([])
+    setInstallError(null)
+    try {
+      setLocalServer(await controlPlane.localServerInstall())
+    } catch (error) {
+      setInstallError(errorText(error))
+    } finally {
+      installingRef.current = false
+      setInstalling(false)
+      await refreshLocalServer()
+    }
+  }, [refreshLocalServer])
 
   useEffect(() => {
     const registerState = status?.register_state
@@ -520,6 +580,169 @@ export function ControlPanel() {
             {changeServerError}
           </p>
         ) : null}
+
+        <Card title="本机服务端">
+          <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+            装在这台电脑上，任务和数据都在本机。第一次安装通常需要几分钟。
+          </p>
+          {localServerError ? (
+            <ErrorBox
+              summary="读取本机服务端状态失败。"
+              detail={localServerError}
+              onRetry={() => void refreshLocalServer()}
+            />
+          ) : !localServer ? (
+            <p className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
+              <Loader2 size={14} className="animate-spin" />
+              读取中…
+            </p>
+          ) : (
+            <>
+              {localServer.wsl ? (
+                <Row label="WSL">
+                  {localServer.wsl.available ? localServer.wsl.distro : '未安装'}
+                </Row>
+              ) : null}
+              <Row label="Docker">
+                {!localServer.docker.found
+                  ? '未安装'
+                  : localServer.docker.running
+                    ? '可用'
+                    : '未运行'}
+              </Row>
+              <Row label="状态">
+                {installing
+                  ? '正在安装…'
+                  : localServer.installed
+                    ? localServer.running
+                      ? '运行中'
+                      : '已安装，未运行'
+                    : '未安装'}
+              </Row>
+              {localServer.installed && localServer.publicUrl ? (
+                <Row label="地址">{localServer.publicUrl}</Row>
+              ) : null}
+              {localServer.installed && localServer.localOnly ? (
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  只有这台电脑能访问。要让手机等其他设备访问，需要本机服务端走 Docker
+                  Desktop，或在系统里配置端口转发。
+                </p>
+              ) : null}
+              {localServer.installed && localServer.serverBuildId ? (
+                <Row label="服务端版本">{localServer.serverBuildId}</Row>
+              ) : null}
+              {localServer.installed &&
+              localServer.bootstrapCode &&
+              localServer.initialized === false ? (
+                <>
+                  <Row label="登录码">
+                    <span className="font-mono tracking-wider">{localServer.bootstrapCode}</span>
+                  </Row>
+                  <div className="mt-2 flex items-start gap-2">
+                    <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+                      第一次打开管理界面时填这个登录码，设置管理员后失效。
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => void copy(localServer.bootstrapCode ?? '')}
+                    >
+                      {copied ? '已复制' : '复制'}
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+              {!localServer.ready && !installing ? (
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  {localServer.guidance || localServer.docker.detail}
+                </p>
+              ) : null}
+              {localServer.installed && !localServer.running && !installing ? (
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  服务端还没有响应。确认 Docker 在运行；第一次启动可能需要几十秒。
+                </p>
+              ) : null}
+              {installing ? (
+                <div className="mt-3">
+                  <p
+                    className="flex items-center gap-2 text-sm text-muted-foreground"
+                    role="status"
+                  >
+                    <Loader2 size={14} className="animate-spin" />
+                    正在安装，请不要关闭窗口。
+                  </p>
+                  <pre
+                    ref={serverLogRef}
+                    className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/50 p-3 font-mono text-xs leading-5"
+                  >
+                    {serverLog.length > 0 ? serverLog.join('\n') : '正在准备…'}
+                  </pre>
+                </div>
+              ) : null}
+              {installError ? (
+                <div className="mt-3">
+                  <ErrorBox
+                    summary="安装没有完成。"
+                    detail={installError}
+                    onRetry={() => void installLocalServer()}
+                  />
+                </div>
+              ) : null}
+              {!installing ? (
+                <div className="mt-3 flex gap-2">
+                  {localServer.installed ? (
+                    <>
+                      <Button
+                        variant="primary"
+                        className="flex-1"
+                        disabled={actionsDisabled || !localServer.publicUrl}
+                        onClick={() =>
+                          localServer.publicUrl &&
+                          void controlPlane.openExternal(localServer.publicUrl)
+                        }
+                      >
+                        打开管理界面
+                      </Button>
+                      {!localServer.running ? (
+                        <Button
+                          variant="secondary"
+                          className="shrink-0"
+                          disabled={actionsDisabled}
+                          onClick={() =>
+                            localServer.ready
+                              ? void installLocalServer()
+                              : void refreshLocalServer()
+                          }
+                        >
+                          {localServer.ready ? '重新安装' : '重新检测'}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : localServer.ready ? (
+                    <Button
+                      variant="primary"
+                      className="w-full"
+                      disabled={actionsDisabled}
+                      onClick={() => void installLocalServer()}
+                    >
+                      一键安装
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      className="w-full"
+                      disabled={actionsDisabled}
+                      onClick={() => void refreshLocalServer()}
+                    >
+                      重新检测
+                    </Button>
+                  )}
+                </div>
+              ) : null}
+            </>
+          )}
+        </Card>
 
         {pageState === 'loading' ? (
           <Card title="运行状态">
