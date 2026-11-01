@@ -41,7 +41,7 @@
 | --- | --- |
 | `beecodeai-server.docker` | `beecodeai-server:<buildId>` |
 | `postgres-17.11-bookworm.docker` | `postgres:17.11-bookworm` |
-| `meilisearch-v1.53.1.docker` | `meilisearch:v1.53.1` |
+| `meilisearch-v1.56.0.docker` | `meilisearch:v1.56.0` |
 | `gitea-1.27.3.docker` | `gitea:1.27.3` |
 | `gitea-runner-0.6.1.docker` | `gitea-runner:0.6.1` |
 | `node-24-bookworm-slim.docker` | `node:24-bookworm-slim` |
@@ -112,7 +112,7 @@ runner 数据在 `/var/lib/beecodeai-gitea-runner-<d>`；在线时可省略 `--i
 
 升级：用新构建的 `install.sh` 重跑。`config/` 和 named volume 保留，`release/` 删掉重展开；server 组件新容器 healthy 后才把 `SERVER_BUILD_ID` 写进 `config/deploy.env`，失败仍记录旧 buildId。
 
-回滚：用上一个离线包重跑。server 镜像、daemon 制品、APK 都随包回退；数据库迁移不做自动降级，跨迁移回滚必须用备份恢复。
+回滚：用上一个离线包重跑。server 镜像、daemon 制品、APK 都随包回退；数据库迁移不做自动降级，跨迁移回滚必须用备份恢复。Meilisearch 数据目录在容器启动时随镜像升级（`MEILI_UPGRADE_DB`），升级后旧镜像无法打开；搜索索引可重建，回滚时删除 `beecodeai-<deployment>_meilisearch-data` 卷，再从搜索管理页重建索引。
 
 升级后旧 `beecodeai-server:<buildId>` 镜像不会自动删。清理：
 
