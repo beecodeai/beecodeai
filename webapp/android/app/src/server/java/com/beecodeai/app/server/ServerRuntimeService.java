@@ -41,6 +41,8 @@ public class ServerRuntimeService extends Service {
     private static final String TAG = "BeeServerRuntime";
     private static final String CHANNEL_ID = "beecodeai-server";
     private static final int NOTIFICATION_ID = 44509;
+    /** 内置 Meilisearch 的端口；只监听环回，Server 通过环境变量连过来。 */
+    private static final int MEILISEARCH_PORT = 7700;
     private static final String ACTION_START = "com.beecodeai.app.server.START";
 
     public static final String STATE_IDLE = "idle";
@@ -231,6 +233,15 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             writeLog(log, "postgres ready on 127.0.0.1:5432");
 
+            updateNotification("正在启动搜索…");
+            detail = "正在启动搜索…";
+            // 搜索是可选能力：Meilisearch 起不来只降级，不阻断 Server。
+            boolean searchReady = startMeilisearch(root, dataRoot, log);
+            if (!searchReady) {
+                writeLog(log, "meilisearch unavailable, search degraded");
+            }
+            if (cancelled) return;
+
             updateNotification("正在启动服务…");
             detail = "正在启动服务…";
             String bootstrapCode = bootstrapCode(dataRoot);
@@ -243,7 +254,7 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             startDaemon(root, dataRoot, log);
             state = STATE_RUNNING;
-            detail = "服务已启动 · 首次登录码 " + bootstrapCode;
+            detail = "服务已启动 · 首次登录码 " + bootstrapCode + (searchReady ? "" : " · 搜索不可用");
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
         } catch (Throwable error) {
@@ -278,6 +289,46 @@ public class ServerRuntimeService extends Service {
         writeLog(log, "postgres started");
     }
 
+    /**
+     * 启动内置 Meilisearch；失败只记日志并返回 false，由调用方把搜索标成降级。
+     * 日志写入 data/meilisearch.log，数据库在 data/meilisearch。
+     */
+    private boolean startMeilisearch(File root, File dataRoot, FileOutputStream log) {
+        try {
+            File binary = new File(root, "usr/bin/meilisearch");
+            if (!binary.isFile()) {
+                writeLog(log, "meilisearch binary missing: " + binary);
+                return false;
+            }
+            File dbPath = new File(dataRoot, "meilisearch");
+            dbPath.mkdirs();
+            String secret = readOrCreateSecret(new File(dataRoot, "server-secret"));
+            ProcessBuilder builder = new ProcessBuilder(binary.getAbsolutePath());
+            builder.directory(root);
+            builder.redirectErrorStream(true);
+            builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "meilisearch.log")));
+            java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+            env.put("MEILI_ENV", "production");
+            env.put("MEILI_HTTP_ADDR", "127.0.0.1:" + MEILISEARCH_PORT);
+            env.put("MEILI_DB_PATH", dbPath.getAbsolutePath());
+            env.put("MEILI_MASTER_KEY", secret);
+            env.put("MEILI_NO_ANALYTICS", "true");
+            builder.environment().putAll(env);
+            Process process = builder.start();
+            CHILDREN.add(process);
+            writeLog(log, "meilisearch started");
+            if (!waitForPort("127.0.0.1", MEILISEARCH_PORT, 30_000)) {
+                writeLog(log, "meilisearch not ready on 127.0.0.1:" + MEILISEARCH_PORT + " within 30s");
+                return false;
+            }
+            writeLog(log, "meilisearch ready on 127.0.0.1:" + MEILISEARCH_PORT);
+            return true;
+        } catch (Exception error) {
+            writeLog(log, "meilisearch failed: " + error);
+            return false;
+        }
+    }
+
     /** 启动 Server；日志写入 data/server.log，常驻。 */
     private void startServer(File root, File dataRoot, String bootstrapCode, FileOutputStream log)
             throws Exception {
@@ -304,6 +355,10 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_ATTACHMENT_DIR", attachments.getAbsolutePath());
         env.put("BEECODEAI_SERVER_BOOTSTRAP_CODE", bootstrapCode);
         env.put("BEECODEAI_SERVER_ENV", "prod");
+        // 内置 Meilisearch：始终注入，进程没起来时 Server 自己把搜索标成不可用，不影响主流程。
+        env.put("BEECODEAI_SERVER_MEILISEARCH_URL", "http://127.0.0.1:" + MEILISEARCH_PORT);
+        env.put("BEECODEAI_SERVER_MEILISEARCH_API_KEY", secret);
+        env.put("BEECODEAI_SERVER_MEILISEARCH_INDEX", "tasks");
         builder.environment().putAll(env);
         Process process = builder.start();
         CHILDREN.add(process);

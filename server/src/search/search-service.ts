@@ -271,6 +271,21 @@ export class SearchService implements SearchSystem {
       this.activeIndex = await this.client.indexExists(this.indexName)
     } catch {
       this.activeIndex = false
+      return
+    }
+    if (this.activeIndex) return
+    // 索引不存在就建出来：否则 outbox 永远发不出去，新部署（含手机首次启动）会一直显示
+    // 搜索不可用，要等用户手动点一次「重建索引」。
+    try {
+      await this.client.createIndex(this.indexName)
+      this.activeIndex = true
+    } catch {
+      // 并发下可能已被别的实例建好；失败只探测，不静默当成可用。
+      try {
+        this.activeIndex = await this.client.indexExists(this.indexName)
+      } catch {
+        this.activeIndex = false
+      }
     }
   }
 
