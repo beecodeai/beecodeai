@@ -29,6 +29,16 @@ if (!buildId || !/^\d{14}-[0-9a-f]{12}$/.test(buildId)) {
 }
 if (!output) throw new Error('--output is required')
 const deployment = deploymentArg(process.argv)
+/**
+ * 打包版本：standard 是现有客户端；server 是内置服务端的手机服务端版。
+ * server 版绑 targetSdk 28（assets 里解压出来的 Node/PG 要能从 App 私有目录执行），只侧载。
+ */
+const editionIndex = process.argv.indexOf('--edition')
+const edition = editionIndex >= 0 ? process.argv[editionIndex + 1] : 'standard'
+if (edition !== 'standard' && edition !== 'server')
+  throw new Error('非法 --edition（standard|server）')
+const editionSuffix = edition === 'server' ? 'Server' : 'Standard'
+const apkSuffix = edition === 'server' ? 'server' : 'standard'
 process.env.BEECODEAI_APP_ENV = deployment
 
 const outputPath = resolve(output)
@@ -54,6 +64,9 @@ rmSync(outputPath, { recursive: true, force: true })
 run(npm, ['run', 'build:production', '--', '--output', webOutput])
 run(npx, ['cap', 'sync', 'android'])
 
+// 服务端版必须用仓库里的 memfd shim 覆盖 Termux 旧库，否则 PG 在 App 私有目录起不来。
+if (edition === 'server') run(process.execPath, ['scripts/install-runtime-shim.mjs'], webappRoot)
+
 // 测试包（dev flavor）保留 logcat 诊断：在 `cap sync` 生成共享配置后，
 // 为 dev flavor 写一份覆盖文件。Android 资源合并规则 flavor > main，
 // 所以 prod flavor（正式包）仍用 main 的安全默认 none。
@@ -76,14 +89,39 @@ writeFileSync(
 )
 run(
   gradle,
-  ['clean', 'assembleProdDebug', 'assembleDevDebug', `-PbeecodeaiDeployment=${deployment}`],
+  [
+    'clean',
+    `assembleProd${editionSuffix}Debug`,
+    `assembleDev${editionSuffix}Debug`,
+    `-PbeecodeaiDeployment=${deployment}`,
+  ],
   join(webappRoot, 'android'),
 )
 
 mkdirSync(outputPath, { recursive: true })
 for (const [name, source] of [
-  ['prod.apk', join(androidBuild, 'outputs', 'apk', 'prod', 'debug', 'app-prod-debug.apk')],
-  ['dev.apk', join(androidBuild, 'outputs', 'apk', 'dev', 'debug', 'app-dev-debug.apk')],
+  [
+    `prod${edition === 'server' ? '-server' : ''}.apk`,
+    join(
+      androidBuild,
+      'outputs',
+      'apk',
+      `prod${editionSuffix}`,
+      'debug',
+      `app-prod-${apkSuffix}-debug.apk`,
+    ),
+  ],
+  [
+    `dev${edition === 'server' ? '-server' : ''}.apk`,
+    join(
+      androidBuild,
+      'outputs',
+      'apk',
+      `dev${editionSuffix}`,
+      'debug',
+      `app-dev-${apkSuffix}-debug.apk`,
+    ),
+  ],
 ]) {
   copyFileSync(source, join(outputPath, name))
   console.log(`Android APK: ${join(outputPath, name)}`)

@@ -91,7 +91,7 @@ BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
   ./scripts/build-apk.sh --deployment v6 --output ../dist/app
 ```
 
-脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleProdDebug assembleDevDebug -PbeecodeaiDeployment=<代号>`。
+脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleProdStandardDebug assembleDevStandardDebug -PbeecodeaiDeployment=<代号>`。
 
 
 ## APK 安装
@@ -241,8 +241,8 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
 | 同步 Android | `npx cap sync android` |
-| 构建正式包 | `cd android && ./gradlew assembleProdDebug -PbeecodeaiDeployment=<代号>` |
-| 构建测试包 | `cd android && ./gradlew assembleDevDebug -PbeecodeaiDeployment=<代号>` |
+| 构建正式包 | `cd android && ./gradlew assembleProdStandardDebug -PbeecodeaiDeployment=<代号>` |
+| 构建测试包 | `cd android && ./gradlew assembleDevStandardDebug -PbeecodeaiDeployment=<代号>` |
 | 同步 iOS | `npm run ios:sync -- --deployment <代号>` |
 | 构建 iOS Simulator App | `npm run ios:build:simulator -- --deployment <代号>` |
 | Xcode 打开 iOS 工程 | `npm run ios:open` |

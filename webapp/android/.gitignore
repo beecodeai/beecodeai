@@ -100,3 +100,6 @@ app/src/main/assets/capacitor.config.json
 app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
 app/src/dev/assets/capacitor.config.json
+
+# 手机服务端运行时资产由 scripts/build-runtime-manifest.mjs + 打包流程生成，不入库
+app/src/server/assets/runtime/

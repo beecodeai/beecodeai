@@ -1,0 +1,590 @@
+package com.beecodeai.app.server;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.Socket;
+import java.net.URL;
+
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+/** Foreground supervisor for the bundled phone server runtime. */
+public class ServerRuntimeService extends Service {
+    private static final String TAG = "BeeServerRuntime";
+    private static final String CHANNEL_ID = "beecodeai-server";
+    private static final int NOTIFICATION_ID = 44509;
+    private static final String ACTION_START = "com.beecodeai.app.server.START";
+
+    public static final String STATE_IDLE = "idle";
+    public static final String STATE_INSTALLING = "installing";
+    public static final String STATE_READY = "ready";
+    public static final String STATE_RUNNING = "running";
+    public static final String STATE_FAILED = "failed";
+
+    /** 控制面读取的运行状态；只在主进程内使用。 */
+    public static volatile String state = STATE_IDLE;
+    public static volatile String detail = "";
+
+    public static void setFailure(String message) {
+        state = STATE_FAILED;
+        detail = message;
+    }
+
+    public static void markStopped() {
+        state = STATE_IDLE;
+        detail = "";
+    }
+
+    /** 控制面粘贴安装配置码后调用：先落盘，运行中的服务立即接 Agent，否则下次启动时接。 */
+    public static void connectDaemon(Context context, String code) {
+        try {
+            java.io.File dataRoot = new java.io.File(context.getFilesDir(), "data");
+            dataRoot.mkdirs();
+            java.io.File codeFile = new java.io.File(dataRoot, "daemon-code.txt");
+            java.nio.file.Files.write(codeFile.toPath(), code.trim().getBytes(StandardCharsets.UTF_8));
+            codeFile.setReadable(true, true);
+            codeFile.setWritable(true, true);
+        } catch (Exception ignored) {
+            return;
+        }
+        final ServerRuntimeService service = instance;
+        if (STATE_RUNNING.equals(state) && daemonProcess == null && service != null) {
+            Thread thread = new Thread(() -> {
+                try (FileOutputStream log = new FileOutputStream(new java.io.File(context.getFilesDir(), "runtime-spike.log"), true)) {
+                    service.startDaemon(new java.io.File(context.getFilesDir(), "runtime"),
+                            new java.io.File(context.getFilesDir(), "data"), log);
+                } catch (Throwable error) {
+                    Log.e(TAG, "daemon start failed", error);
+                }
+            }, "bee-daemon-start");
+            thread.start();
+        }
+    }
+
+    private static volatile Process daemonProcess;
+    private static volatile ServerRuntimeService instance;
+
+    /** 停止运行环境：先杀掉本服务启动的进程，避免 PG/Server 变成占端口的孤儿。 */
+    public static void stopRuntime() {
+        cancelled = true;
+        killChildren();
+        daemonProcess = null;
+        markStopped();
+    }
+
+    private static final Set<Process> CHILDREN = Collections.synchronizedSet(new HashSet<>());
+    /** 用户停止后，正在跑的自检/初始化不再把状态改回就绪。 */
+    private static volatile boolean cancelled;
+
+    private static void killChildren() {
+        List<Process> children;
+        synchronized (CHILDREN) {
+            children = new ArrayList<>(CHILDREN);
+            CHILDREN.clear();
+        }
+        for (Process child : children) {
+            child.destroyForcibly();
+        }
+    }
+
+    private PowerManager.WakeLock wakeLock;
+    private Thread worker;
+
+    public static void start(Context context) {
+        Intent intent = new Intent(context, ServerRuntimeService.class);
+        intent.setAction(ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "手机服务端", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("保持手机服务端运行");
+            getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        }
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BeeCodeAI:ServerRuntime");
+        wakeLock.setReferenceCounted(false);
+        wakeLock.acquire();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        startForeground(NOTIFICATION_ID, notification("正在准备运行环境…"));
+        cancelled = false;
+        if (worker == null) {
+            worker = new Thread(this::runRuntime, "bee-server-runtime");
+            worker.start();
+        }
+        return START_STICKY;
+    }
+
+    private Notification notification(String text) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        return builder
+                .setContentTitle("艺爪编程·手机服务端")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setOngoing(true)
+                .build();
+    }
+
+    private void updateNotification(String text) {
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        manager.notify(NOTIFICATION_ID, notification(text));
+    }
+
+    private void runRuntime() {
+        state = STATE_INSTALLING;
+        detail = "正在准备运行环境…";
+        File logFile = new File(getFilesDir(), "runtime-spike.log");
+        try (FileOutputStream log = new FileOutputStream(logFile, true)) {
+            writeLog(log, "\n===== start " + now() + " =====");
+            File root = RuntimeInstaller.ensureInstalled(this);
+            File dataRoot = new File(getFilesDir(), "data");
+            File home = new File(dataRoot, "home");
+            File tmp = new File(dataRoot, "tmp");
+            home.mkdirs(); tmp.mkdirs();
+            home.setReadable(true, true); home.setWritable(true, true); home.setExecutable(true, true);
+            tmp.setReadable(true, true); tmp.setWritable(true, true); tmp.setExecutable(true, true);
+            writeLog(log, "runtime=" + root.getAbsolutePath());
+            updateNotification("运行环境已就绪，正在自检…");
+
+            // 自检命令用相对 runtime 根的短路径，日志里只出现一次完整路径。
+            String[][] checks = {
+                    {"usr/bin/node", "-v"},
+                    {"usr/bin/bun", "--version"},
+                    {"usr/bin/postgres", "--version"},
+                    {"usr/bin/bash", "-c", "echo \"bash $BASH_VERSION\""},
+                    {"usr/bin/git", "--version"},
+            };
+            for (String[] check : checks) {
+                writeLog(log, "\n$ " + String.join(" ", check));
+                int code = run(check, root, log);
+                writeLog(log, "exit=" + code);
+            }
+            File pgData = new File(dataRoot, "home/pgdata");
+            if (!new File(pgData, "PG_VERSION").isFile()) {
+                String[] initdb = {
+                        new File(root, "usr/bin/initdb").getAbsolutePath(),
+                        "-D", pgData.getAbsolutePath(), "-U", "bee", "--auth=trust",
+                        "-L", new File(root, "usr/share/postgresql").getAbsolutePath(),
+                        "--no-locale", "--no-sync"
+                };
+                writeLog(log, "\n$ " + String.join(" ", initdb));
+                int code = run(initdb, root, log);
+                writeLog(log, "initdb exit=" + code);
+                if (cancelled) return;
+                if (code != 0) {
+                    setFailure("数据库初始化失败（PostgreSQL 在 Android 上无法启动）");
+                    updateNotification("数据库启动失败");
+                    return;
+                }
+            }
+            if (cancelled) return;
+            updateNotification("正在启动数据库…");
+            detail = "正在启动数据库…";
+            startPostgres(root, dataRoot, log);
+            if (!waitForPort("127.0.0.1", 5432, 60_000)) {
+                setFailure("数据库未能在 60 秒内就绪，请查看日志");
+                updateNotification("数据库启动超时");
+                return;
+            }
+            if (cancelled) return;
+            writeLog(log, "postgres ready on 127.0.0.1:5432");
+
+            updateNotification("正在启动服务…");
+            detail = "正在启动服务…";
+            String bootstrapCode = bootstrapCode(dataRoot);
+            startServer(root, dataRoot, bootstrapCode, log);
+            if (!waitForHealth(9630, 90_000)) {
+                setFailure("服务未能在 90 秒内就绪，请查看日志");
+                updateNotification("服务启动超时");
+                return;
+            }
+            if (cancelled) return;
+            startDaemon(root, dataRoot, log);
+            state = STATE_RUNNING;
+            detail = "服务已启动 · 首次登录码 " + bootstrapCode;
+            writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
+            updateNotification("服务已启动");
+        } catch (Throwable error) {
+            if (cancelled) return;
+            Log.e(TAG, "runtime failed", error);
+            setFailure(String.valueOf(error));
+            try (FileOutputStream log = new FileOutputStream(logFile, true)) {
+                writeLog(log, "FATAL " + error);
+            } catch (Exception ignored) {
+            }
+            updateNotification("运行环境启动失败，请查看日志");
+        } finally {
+            worker = null;
+        }
+    }
+
+    /** 启动 PostgreSQL；进程常驻，日志写入 data/pg.log。 */
+    private void startPostgres(File root, File dataRoot, FileOutputStream log) throws Exception {
+        File pgData = new File(dataRoot, "home/pgdata");
+        ProcessBuilder builder = new ProcessBuilder(
+                new File(root, "usr/bin/postgres").getAbsolutePath(),
+                "-D", pgData.getAbsolutePath(),
+                "-p", "5432",
+                "-c", "listen_addresses=127.0.0.1",
+                "-c", "unix_socket_directories=");
+        builder.directory(root);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "pg.log")));
+        builder.environment().putAll(runtimeEnvironment(root, dataRoot));
+        Process process = builder.start();
+        CHILDREN.add(process);
+        writeLog(log, "postgres started");
+    }
+
+    /** 启动 Server；日志写入 data/server.log，常驻。 */
+    private void startServer(File root, File dataRoot, String bootstrapCode, FileOutputStream log)
+            throws Exception {
+        File secretFile = new File(dataRoot, "server-secret");
+        String secret = readOrCreateSecret(secretFile);
+        File attachments = new File(dataRoot, "attachments");
+        attachments.mkdirs();
+        // 44518 之后 Server 跑在 Bun 上（Bun.password、bun build 产物），入口是 dist/bin/index.js。
+        ProcessBuilder builder = new ProcessBuilder(
+                new File(root, "usr/bin/bun").getAbsolutePath(),
+                "--no-env-file",
+                new File(root, "server/dist/bin/index.js").getAbsolutePath());
+        builder.directory(root);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "server.log")));
+        java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+        env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://bee@127.0.0.1:5432/postgres");
+        env.put("BEECODEAI_SERVER_HOST", "0.0.0.0");
+        env.put("BEECODEAI_SERVER_PORT", "9630");
+        env.put("BEECODEAI_SERVER_PUBLIC_URL", publicUrl());
+        env.put("BEECODEAI_SERVER_INTERNAL_URL", "http://127.0.0.1:9630");
+        env.put("BEECODEAI_SERVER_WEB_ROOT", new File(root, "web").getAbsolutePath());
+        env.put("BEECODEAI_SERVER_SECRET_KEY", secret);
+        env.put("BEECODEAI_SERVER_ATTACHMENT_DIR", attachments.getAbsolutePath());
+        env.put("BEECODEAI_SERVER_BOOTSTRAP_CODE", bootstrapCode);
+        env.put("BEECODEAI_SERVER_ENV", "prod");
+        builder.environment().putAll(env);
+        Process process = builder.start();
+        CHILDREN.add(process);
+        writeLog(log, "server started");
+    }
+
+    /** 读取控制面粘贴的配置码，换 computerToken 后拉起 daemon。失败只记日志，不阻断 Server。 */
+    private void startDaemon(File root, File dataRoot, FileOutputStream log) {
+        try {
+            File daemonDir = new File(dataRoot, "daemon");
+            File configFile = new File(daemonDir, "daemon-config.json");
+            // 已有配置优先：一次 enroll 之后 code 文件会被删掉，不能再拿它当启动前提。
+            if (isDaemonConfigUsable(configFile)) {
+                writeLog(log, "daemon: existing config found, skipping enroll");
+                launchDaemon(root, dataRoot, daemonDir, log);
+                return;
+            }
+            File codeFile = new File(dataRoot, "daemon-code.txt");
+            if (!codeFile.isFile()) {
+                writeLog(log, "daemon: no config and no install code, skipped");
+                return;
+            }
+            String code = new String(java.nio.file.Files.readAllBytes(codeFile.toPath()), StandardCharsets.UTF_8).trim();
+            if (!code.startsWith("beecodeai_")) {
+                writeLog(log, "daemon: install code has unknown prefix");
+                return;
+            }
+            String json = new String(android.util.Base64.decode(
+                    code.substring("beecodeai_".length()),
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING),
+                    StandardCharsets.UTF_8);
+            JSONObject config = new JSONObject(json);
+            String serverUrl = config.getString("serverUrl");
+            int computerId = config.getInt("computerId");
+            String enrollmentCode = config.getString("enrollmentCode");
+            writeLog(log, "daemon: enrolling computer " + computerId + " at " + serverUrl);
+
+            HttpURLConnection connection = (HttpURLConnection) new URL(
+                    serverUrl + "/api/daemon/computer/enroll").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(20_000);
+            connection.setRequestProperty("content-type", "application/json");
+            connection.setRequestProperty("authorization", "Bearer " + enrollmentCode);
+            try (OutputStream body = connection.getOutputStream()) {
+                body.write(("{\"computerId\":" + computerId + "}").getBytes(StandardCharsets.UTF_8));
+            }
+            if (connection.getResponseCode() != 200) {
+                writeLog(log, "daemon: enroll failed http=" + connection.getResponseCode());
+                return;
+            }
+            StringBuilder response = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) response.append(line);
+            }
+            String computerToken = new JSONObject(response.toString()).getString("computerToken");
+            daemonDir.mkdirs();
+            JSONObject local = new JSONObject();
+            local.put("computerId", computerId);
+            local.put("serverUrl", serverUrl);
+            local.put("computerToken", computerToken);
+            java.nio.file.Files.write(configFile.toPath(), local.toString().getBytes(StandardCharsets.UTF_8));
+            configFile.setReadable(true, true);
+            configFile.setWritable(true, true);
+            // enrollment code 是一次性的，写进配置后删掉，重启走已有配置。
+            java.nio.file.Files.deleteIfExists(codeFile.toPath());
+            writeLog(log, "daemon: config written, starting");
+
+            launchDaemon(root, dataRoot, daemonDir, log);
+        } catch (Throwable error) {
+            writeLog(log, "daemon: failed " + error);
+        }
+    }
+
+    private boolean isDaemonConfigUsable(File configFile) {
+        try {
+            if (!configFile.isFile()) return false;
+            JSONObject config = new JSONObject(new String(
+                    java.nio.file.Files.readAllBytes(configFile.toPath()), StandardCharsets.UTF_8));
+            return config.has("computerId") && config.has("serverUrl")
+                    && config.getString("computerToken").length() > 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void launchDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(
+                new File(root, "usr/bin/bun").getAbsolutePath(),
+                new File(root, "daemon/index.js").getAbsolutePath(),
+                "daemon", "run");
+        builder.directory(root);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "daemon.log")));
+        java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+        env.put("BEECODEAI_DIR", daemonDir.getAbsolutePath());
+        builder.environment().putAll(env);
+        Process process = builder.start();
+        daemonProcess = process;
+        CHILDREN.add(process);
+        writeLog(log, "daemon: started");
+        Thread watcher = new Thread(() -> {
+            try {
+                process.waitFor();
+            } catch (InterruptedException ignored) {
+            } finally {
+                CHILDREN.remove(process);
+                if (daemonProcess == process) daemonProcess = null;
+            }
+        }, "bee-daemon-watch");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
+    /** 首次登录码：生成一次后落盘，后续启动复用。 */
+    private String bootstrapCode(File dataRoot) throws Exception {
+        File file = new File(dataRoot, "bootstrap-code");
+        if (file.isFile()) {
+            String existing = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+            if (existing.length() == 8) return existing;
+        }
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        StringBuilder code = new StringBuilder();
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        for (int i = 0; i < 8; i++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        java.nio.file.Files.write(file.toPath(), code.toString().getBytes(StandardCharsets.UTF_8));
+        file.setReadable(true, true);
+        file.setWritable(true, true);
+        return code.toString();
+    }
+
+    private String readOrCreateSecret(File file) throws Exception {
+        if (file.isFile()) {
+            String existing = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+            if (existing.length() >= 32) return existing;
+        }
+        byte[] bytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder hex = new StringBuilder();
+        for (byte b : bytes) hex.append(String.format(Locale.US, "%02x", b));
+        java.nio.file.Files.write(file.toPath(), hex.toString().getBytes(StandardCharsets.UTF_8));
+        file.setReadable(true, true);
+        file.setWritable(true, true);
+        return hex.toString();
+    }
+
+    /** 局域网地址写进 PUBLIC_URL，避免笔记本打开页面后跳回手机自己的 127.0.0.1。 */
+    private String publicUrl() {
+        try {
+            java.util.Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            for (NetworkInterface network : java.util.Collections.list(interfaces)) {
+                if (!network.isUp() || network.isLoopback()) continue;
+                for (InetAddress address : java.util.Collections.list(network.getInetAddresses())) {
+                    if (address instanceof Inet4Address && address.isSiteLocalAddress())
+                        return "http://" + address.getHostAddress() + ":9630";
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "http://127.0.0.1:9630";
+    }
+
+    private boolean waitForPort(String host, int port, long timeoutMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (cancelled) return false;
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(host, port), 1000);
+                return true;
+            } catch (Exception ignored) {
+                Thread.sleep(500);
+            }
+        }
+        return false;
+    }
+
+    private boolean waitForHealth(int port, long timeoutMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (cancelled) return false;
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL(
+                        "http://127.0.0.1:" + port + "/api/server/health").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setConnectTimeout(2000);
+                connection.setReadTimeout(3000);
+                connection.setRequestProperty("content-type", "application/json");
+                try (OutputStream body = connection.getOutputStream()) {
+                    body.write("{}".getBytes(StandardCharsets.UTF_8));
+                }
+                if (connection.getResponseCode() == 200) return true;
+            } catch (Exception ignored) {
+            }
+            Thread.sleep(1000);
+        }
+        return false;
+    }
+
+    private int run(String[] command, File root, FileOutputStream log) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder.redirectErrorStream(true);
+        builder.directory(root);
+        builder.environment().putAll(runtimeEnvironment(root, new File(getFilesDir(), "data")));
+        Process process = builder.start();
+        CHILDREN.add(process);
+        Thread readerThread = new Thread(() -> {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) writeLog(log, line);
+            } catch (Exception ignored) {
+            }
+        }, "bee-runtime-output");
+        readerThread.setDaemon(true);
+        readerThread.start();
+        try {
+            if (!process.waitFor(90, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                writeLog(log, "TIMEOUT");
+                return 124;
+            }
+            return process.exitValue();
+        } finally {
+            CHILDREN.remove(process);
+        }
+    }
+
+    /**
+     * 运行时进程统一环境：self-check / PG / Server / daemon 共用，避免各自漏设。
+     * Android 没有系统 CA 目录，Node（SSL_CERT_FILE）、curl（CURL_CA_BUNDLE）、
+     * git（GIT_SSL_CAINFO）都要显式指向运行时自带的证书，否则 HTTPS 全部握手失败。
+     */
+    private java.util.Map<String, String> runtimeEnvironment(File root, File dataRoot) {
+        String prefix = new File(root, "usr").getAbsolutePath();
+        String cert = new File(root, "usr/etc/tls/cert.pem").getAbsolutePath();
+        java.util.Map<String, String> env = new java.util.HashMap<>();
+        env.put("HOME", new File(dataRoot, "home").getAbsolutePath());
+        env.put("USER", "beecodeai");
+        env.put("LOGNAME", "beecodeai");
+        env.put("PREFIX", prefix);
+        env.put("PATH", prefix + "/bin:/system/bin");
+        env.put("LD_LIBRARY_PATH", prefix + "/lib");
+        // App 沙箱没有可写的 /tmp；不显式设 TMPDIR，子进程写临时文件会 Permission denied (os error 13)。
+        // adb shell 自带 TMPDIR，所以只在 shell 里测是发现不了的（Meilisearch POC 实测踩到）。
+        env.put("TMPDIR", new File(dataRoot, "tmp").getAbsolutePath());
+        // SysV shim 的 keyed segment 落盘目录；不设会退回 /tmp，App 沙箱里不存在。
+        env.put("SYSVSHM_DIR", new File(dataRoot, "tmp").getAbsolutePath());
+        env.put("PGDATA", new File(dataRoot, "home/pgdata").getAbsolutePath());
+        env.put("SSL_CERT_FILE", cert);
+        env.put("CURL_CA_BUNDLE", cert);
+        env.put("GIT_SSL_CAINFO", cert);
+        return env;
+    }
+
+    private static void writeLog(FileOutputStream log, String line) {
+        try {
+            log.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            log.flush();
+        } catch (Exception ignored) {
+        }
+    }
+    private static String now() {
+        return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+    }
+
+    @Override
+    public void onDestroy() {
+        if (instance == this) instance = null;
+        killChildren();
+        daemonProcess = null;
+        worker = null;
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

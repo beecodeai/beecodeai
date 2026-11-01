@@ -1,0 +1,5 @@
+#!/system/bin/sh
+# Pi 启动器：不依赖 PREFIX/USER 等登录环境变量，按自身位置找运行时。
+# Android 没有 /usr/bin/env，所以用 /system/bin/sh；node 与 pi 都在 runtime 内。
+P=$(cd "$(dirname "$0")/.." && pwd)
+exec "$P/bin/node" "$P/../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" "$@"

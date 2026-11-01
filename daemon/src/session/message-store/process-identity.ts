@@ -30,8 +30,10 @@ export function parseWindowsProcessIdentity(output: string): ProcessIdentity {
   return { state: 'R', starttime: parseWindowsTimestamp(output, 'process') }
 }
 
+const isLinuxLike = (platform: NodeJS.Platform) => platform === 'linux' || platform === 'android'
+
 export function readSystemBootIdentity(): string {
-  if (process.platform === 'linux') {
+  if (isLinuxLike(process.platform)) {
     return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
   }
   if (process.platform === 'darwin') {
@@ -51,7 +53,7 @@ export function readSystemBootIdentity(): string {
 }
 
 export function readProcessIdentity(pid: number): ProcessIdentity {
-  if (process.platform === 'linux') return readLinuxProcessIdentity(pid)
+  if (isLinuxLike(process.platform)) return readLinuxProcessIdentity(pid)
   if (process.platform === 'darwin') {
     try {
       return parseDarwinProcessIdentity(

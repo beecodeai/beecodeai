@@ -1307,3 +1307,76 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 以下第三方二进制随 Server 制品通道（`/dl/<buildId>/`）分发；daemon 在本机 PATH 缺失时按平台下载、sha256 校验后安装到产品 bin 目录。本仓库不修改其二进制，各平台 sha256 固定在 `deploy/tea-artifacts.mjs`。
 
 - Gitea CLI `tea` 0.16.0（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
+
+## 随包分发的 Android 手机服务端运行时（Termux aarch64 包）
+
+手机服务端版 APK 内置下列 Termux aarch64 运行时包（未修改二进制；仅按 App 私有目录重写 RUNPATH）。
+各包的许可证以上游项目为准，分发前必须随包附上完整许可证文本，并为 GPL 组件提供对应源码或书面要约。
+升级运行时包时同步更新本清单。
+
+| 包 | 版本 | 上游 |
+| --- | --- | --- |
+| `attr` | 2.6.0 | http://savannah.nongnu.org/projects/attr/ |
+| `bash` | 5.3.20 | https://www.gnu.org/software/bash/ |
+| `bun` | 1.4.4-2 | https://bun.com |
+| `bzip2` | 1.0.8-8 | http://www.bzip.org/ |
+| `ca-certificates` | 1:2026.10.20-1 | https://curl.se/docs/caextract.html |
+| `c-ares` | 1.34.9 | https://c-ares.org/ |
+| `coreutils` | 9.12 | https://www.gnu.org/software/coreutils/ |
+| `curl` | 8.23.0 | https://curl.se/ |
+| `dash` | 0.5.13.5 | http://gondor.apana.org.au/~herbert/dash/ |
+| `dialog` | 1.3-20260721-0 | https://invisible-island.net/dialog/ |
+| `diffutils` | 3.12-2 | https://www.gnu.org/software/diffutils/ |
+| `findutils` | 4.11.0 | https://www.gnu.org/software/findutils/ |
+| `gawk` | 5.4.1 | https://www.gnu.org/software/gawk/ |
+| `git` | 2.56.0 | https://git-scm.com/ |
+| `grep` | 3.12-3 | https://www.gnu.org/software/grep/ |
+| `gzip` | 1.15 | https://www.gnu.org/software/gzip/ |
+| `less` | 710 | https://www.greenwoodsoftware.com/less/ |
+| `libacl` | 2.4.0 | http://savannah.nongnu.org/projects/acl |
+| `libandroid-execinfo` | 0.1-3 | https://man7.org/linux/man-pages/man3/backtrace.3.html |
+| `libandroid-glob` | 0.6-3 | https://man7.org/linux/man-pages/man3/glob.3.html |
+| `libandroid-posix-semaphore` | 0.1-4 | https://man7.org/linux/man-pages/man7/sem_overview.7.html |
+| `libandroid-selinux` | 14.0.0.11-1 | https://selinuxproject.org |
+| `libandroid-shmem` | 0.7 | https://github.com/termux/libandroid-shmem |
+| `libandroid-support` | 29-1 | https://github.com/termux/libandroid-support |
+| `libbz2` | 1.0.8-8 | http://www.bzip.org/ |
+| `libc++` | 30 | https://libcxx.llvm.org/ |
+| `libcap-ng` | 2:0.9.6 | https://people.redhat.com/sgrubb/libcap-ng/ |
+| `libcurl` | 8.23.0 | https://curl.se/ |
+| `libexpat` | 2.9.0 | https://libexpat.github.io/ |
+| `libgmp` | 6.3.0-2 | https://gmplib.org/ |
+| `libiconv` | 1.19 | https://www.gnu.org/software/libiconv/ |
+| `libicu` | 78.3 | http://site.icu-project.org/home |
+| `liblzma` | 5.8.4 | https://tukaani.org/xz/ |
+| `libmpfr` | 4.2.2 | https://www.mpfr.org/ |
+| `libnghttp2` | 1.70.0 | https://nghttp2.org/ |
+| `libnghttp3` | 1.18.0 | https://nghttp2.org/nghttp3/ |
+| `libngtcp2` | 1.25.0 | https://github.com/ngtcp2/ngtcp2 |
+| `libpq` | 18.6 | https://www.postgresql.org |
+| `libsmartcols` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
+| `libsqlite` | 3.54.1 | https://www.sqlite.org |
+| `libssh2` | 1.11.1-2 | https://www.libssh2.org |
+| `libuuid` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
+| `libxml2` | 2.15.4-1 | https://gitlab.gnome.org/GNOME/libxml2/-/wikis/home |
+| `ncurses` | 6.6.20260307+really6.5.20250830 | https://invisible-island.net/ncurses/ |
+| `nodejs-lts` | 24.22.1 | https://nodejs.org/ |
+| `openssl` | 1:3.6.5 | https://www.openssl.org/ |
+| `pcre2` | 10.49 | https://pcre2project.github.io/pcre2/ |
+| `postgresql` | 18.6 | https://www.postgresql.org |
+| `procps` | 4.0.7-2 | https://gitlab.com/procps-ng/procps |
+| `psmisc` | 23.7-1 | https://gitlab.com/psmisc/psmisc |
+| `readline` | 8.3.6 | https://tiswww.case.edu/php/chet/readline/rltop.html |
+| `resolv-conf` | 1.3 | https://man7.org/linux/man-pages/man5/resolv.conf.5.html |
+| `ripgrep` | 15.2.0 | https://github.com/BurntSushi/ripgrep |
+| `sed` | 4.10 | https://www.gnu.org/software/sed/ |
+| `tar` | 1.35-3 | https://www.gnu.org/software/tar/ |
+| `termux-am` | 0.8.1 | https://github.com/termux/TermuxAm |
+| `termux-am-socket` | 1.5.0-1 | https://github.com/termux/termux-am-socket |
+| `termux-core` | 0.4.0-1 | https://github.com/termux/termux-core-package |
+| `termux-exec` | 1:2.5.0-1 | https://github.com/termux/termux-exec-package |
+| `termux-tools` | 1.46.0+really1.45.0-1 | https://termux.dev/ |
+| `unzip` | 6.0-10 | https://sourceforge.net/projects/infozip/ |
+| `util-linux` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
+| `xz-utils` | 5.8.4 | https://tukaani.org/xz/ |
+| `zlib` | 1.3.2 | https://www.zlib.net/ |
