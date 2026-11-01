@@ -249,10 +249,8 @@ export function ControlPanel() {
   }, [])
 
   const refreshAll = useCallback(async () => {
-    const tasks: Promise<void>[] = [refreshStatus(), refreshHostSettings(), refreshUpdate()]
-    if (!installingRef.current) tasks.push(refreshLocalServer())
-    await Promise.all(tasks)
-  }, [refreshStatus, refreshHostSettings, refreshUpdate, refreshLocalServer])
+    await Promise.all([refreshStatus(), refreshHostSettings(), refreshUpdate()])
+  }, [refreshStatus, refreshHostSettings, refreshUpdate])
 
   useEffect(() => {
     void refreshAll()
@@ -261,6 +259,15 @@ export function ControlPanel() {
     }, 4000)
     return () => window.clearInterval(timer)
   }, [refreshAll])
+
+  // 本机服务端状态变化少，而且每次都要起 WSL 子进程：15 秒查一次，安装中不查。
+  useEffect(() => {
+    void refreshLocalServer()
+    const timer = window.setInterval(() => {
+      if (!installingRef.current && !document.hidden) void refreshLocalServer()
+    }, 15000)
+    return () => window.clearInterval(timer)
+  }, [refreshLocalServer])
 
   useEffect(() => {
     let unlisten: (() => void) | undefined
@@ -658,9 +665,9 @@ export function ControlPanel() {
                   {localServer.guidance || localServer.docker.detail}
                 </p>
               ) : null}
-              {localServer.installed && !localServer.running && !installing ? (
+              {localServer.ready && localServer.installed && !localServer.running && !installing ? (
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  服务端还没有响应。确认 Docker 在运行；第一次启动可能需要几十秒。
+                  服务端还没有响应。第一次启动可能需要几十秒；如果没有恢复，点「重新安装」。
                 </p>
               ) : null}
               {installing ? (
@@ -692,22 +699,24 @@ export function ControlPanel() {
               {!installing ? (
                 <div className="mt-3 flex gap-2">
                   {localServer.installed ? (
-                    <>
+                    localServer.running ? (
                       <Button
                         variant="primary"
-                        className="flex-1"
+                        className="w-full"
                         disabled={actionsDisabled || !localServer.publicUrl}
-                        onClick={() =>
-                          localServer.publicUrl &&
-                          void controlPlane.openExternal(localServer.publicUrl)
-                        }
+                        onClick={() => {
+                          const url = localServer.publicUrl
+                          if (!url) return
+                          void controlPlane.openLocalServerWebview(url)
+                        }}
                       >
                         打开管理界面
                       </Button>
-                      {!localServer.running ? (
+                    ) : (
+                      <>
                         <Button
-                          variant="secondary"
-                          className="shrink-0"
+                          variant="primary"
+                          className="flex-1"
                           disabled={actionsDisabled}
                           onClick={() =>
                             localServer.ready
@@ -717,8 +726,22 @@ export function ControlPanel() {
                         >
                           {localServer.ready ? '重新安装' : '重新检测'}
                         </Button>
-                      ) : null}
-                    </>
+                        {localServer.publicUrl ? (
+                          <Button
+                            variant="secondary"
+                            className="shrink-0"
+                            disabled={actionsDisabled}
+                            onClick={() => {
+                              const url = localServer.publicUrl
+                              if (!url) return
+                              void controlPlane.openLocalServerWebview(url)
+                            }}
+                          >
+                            打开管理界面
+                          </Button>
+                        ) : null}
+                      </>
+                    )
                   ) : localServer.ready ? (
                     <Button
                       variant="primary"

@@ -115,11 +115,25 @@ fn deploy_env_path() -> String {
     format!("{}/.env", deploy_dir())
 }
 
+/// 读配置的顺序：install-quick 的 `config/deploy.env` 优先；站点旧脚本写 `.env`，
+/// 后者只用于识别今天已安装的部署。两套同时存在时以新布局为准。
 fn deploy_env_paths() -> [String; 2] {
     [
-        deploy_env_path(),
         format!("{}/config/deploy.env", deploy_dir()),
+        deploy_env_path(),
     ]
+}
+
+/// 能否一键安装。
+///
+/// Docker 已经在跑：只要 Compose v2 在就行。
+/// 没有 Docker：站点脚本会在 Ubuntu 上自动装，前提是 WSL 里 sudo 免密；
+///   Docker 命令在但跑不起来（没启动 / 没权限）不算可用，安装必然失败。
+fn install_ready(has_docker: bool, running: bool, compose: bool, sudo_nopass: bool) -> bool {
+    if running && compose {
+        return true;
+    }
+    !has_docker && sudo_nopass
 }
 
 /// 运行一条命令并取 UTF-8 输出（Windows 下不弹控制台窗口）。
@@ -227,8 +241,10 @@ fi
         running,
         compose,
         needs_sudo,
-        detail: if !has_docker {
+        detail: if !has_docker && sudo == "nopass" {
             "WSL 里没有 Docker，安装时会自动装".to_owned()
+        } else if !has_docker {
+            "WSL 里没有 Docker".to_owned()
         } else if running {
             String::new()
         } else {
@@ -236,23 +252,21 @@ fi
         },
     };
     status.supported = true;
-    // 安装脚本在 WSL 里装 Docker 需要免密 sudo；Docker 已经可用时不需要。
-    // Docker 命令在但跑不起来（没启动 / 没权限）时不能判为可用，否则安装必然失败。
-    status.ready = compose && (running || (!has_docker && sudo == "nopass"));
-    status.guidance = wsl_guidance(&status, &sudo);
+    status.ready = install_ready(has_docker, running, compose, sudo == "nopass");
+    status.guidance = wsl_guidance(&status);
     status
 }
 
 #[cfg(windows)]
-fn wsl_guidance(status: &LocalServerStatus, sudo: &str) -> String {
-    if status.docker.running || (!status.docker.found && sudo == "nopass") {
+fn wsl_guidance(status: &LocalServerStatus) -> String {
+    if status.ready {
         return String::new();
     }
-    if status.docker.found && !status.docker.running {
+    if status.docker.found {
         return "Docker 没有在运行，或当前用户没有权限。先在 WSL 里启动 Docker 并让当前用户能直接运行 docker，再点「重新检测」。"
             .to_owned();
     }
-    "WSL 里的 Docker 还不完整，需要 Docker Engine + Compose v2。".to_owned()
+    "WSL 里还没有可用的 Docker。让当前用户在 WSL 里能免密 sudo，安装时会自动装 Docker。".to_owned()
 }
 
 #[cfg(not(windows))]
@@ -677,5 +691,24 @@ mod tests {
             first_value(&vars, &["PUBLIC_URL", "BEECODEAI_SERVER_PUBLIC_URL"]),
             Some("http://a".to_owned())
         );
+    }
+
+    #[test]
+    fn install_ready_covers_environment_matrix() {
+        // 有 Docker 在跑 + Compose：可用。
+        assert!(install_ready(true, true, true, false));
+        // 有 Docker 但没运行 / 没 Compose：不可用（装也起不来）。
+        assert!(!install_ready(true, false, true, true));
+        assert!(!install_ready(true, true, false, true));
+        // 没有 Docker：站点脚本能自动装，但需要 WSL 里 sudo 免密。
+        assert!(install_ready(false, false, false, true));
+        assert!(!install_ready(false, false, false, false));
+    }
+
+    #[test]
+    fn deploy_env_prefers_quick_installer_layout() {
+        let paths = deploy_env_paths();
+        assert!(paths[0].ends_with("config/deploy.env"));
+        assert!(paths[1].ends_with(".env"));
     }
 }
