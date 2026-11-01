@@ -57,9 +57,11 @@ export async function openDatabase(
       const result = await client.query<{ major: number }>(
         "SELECT current_setting('server_version_num')::integer / 10000 AS major",
       )
-      if (result.rows[0]?.major !== 17)
+      // 手机端运行时是 PostgreSQL 18，桌面/容器仍是 17；两个大版本都在支持范围内。
+      const major = result.rows[0]?.major
+      if (major !== 17 && major !== 18)
         throw new Error(
-          `BeeCodeAI Server requires PostgreSQL 17 (received ${result.rows[0]?.major ?? 'unknown'})`,
+          `BeeCodeAI Server requires PostgreSQL 17 or 18 (received ${major ?? 'unknown'})`,
         )
       if (options.migrate !== false) await migrateServerDatabase(client)
     } finally {
