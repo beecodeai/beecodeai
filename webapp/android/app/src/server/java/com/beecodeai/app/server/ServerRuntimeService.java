@@ -150,7 +150,14 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(NOTIFICATION_ID, notification("正在准备运行环境…"));
+        // 已在运行/安装中：重复 start 不重跑 runtime（MainActivity 每次创建都会调 start()），
+        // 但前台通知要恢复成当前阶段，不能退回「正在准备运行环境…」。
+        boolean active = STATE_RUNNING.equals(state) || STATE_INSTALLING.equals(state);
+        startForeground(NOTIFICATION_ID, notification(
+                STATE_RUNNING.equals(state) ? "服务已启动"
+                        : active && !detail.isEmpty() ? detail
+                        : "正在准备运行环境…"));
+        if (active) return START_STICKY;
         cancelled = false;
         if (worker == null) {
             worker = new Thread(this::runRuntime, "bee-server-runtime");
@@ -649,6 +656,9 @@ public class ServerRuntimeService extends Service {
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
+        // 服务销毁时子进程随之被 killChildren 清掉；把 RUNNING 收回未启动，
+        // 否则上面 onStartCommand 的守卫会挡住下一次启动，界面停在假的“运行中”。
+        if (STATE_RUNNING.equals(state)) markStopped();
         killChildren();
         daemonProcess = null;
         worker = null;

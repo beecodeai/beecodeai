@@ -176,7 +176,9 @@ public class ServerControlActivity extends Activity {
             case ServerRuntimeService.STATE_READY:
                 return "服务未启动：数据库未就绪，可以点下方按钮重新检测。";
             case ServerRuntimeService.STATE_RUNNING:
-                return "管理界面已就绪，可以打开使用。";
+                return runtimeDetail == null || runtimeDetail.isEmpty()
+                        ? "管理界面已就绪，可以打开使用。"
+                        : runtimeDetail;
             case ServerRuntimeService.STATE_INSTALLING:
                 return runtimeDetail == null || runtimeDetail.isEmpty() ? "首次启动需要解压运行环境。" : runtimeDetail;
             case ServerRuntimeService.STATE_FAILED:
