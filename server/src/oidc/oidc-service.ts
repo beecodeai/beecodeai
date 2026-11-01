@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { eq } from 'drizzle-orm'
-import Provider from 'oidc-provider'
+import type Provider from 'oidc-provider'
 import type { ServerOrm } from '../db/database.js'
 import { users } from '../db/schema.js'
 import { getActiveHumanSession } from '../human-auth.js'
@@ -12,6 +12,7 @@ import {
   oidcRedirectUris,
   readOidcRuntimeConfig,
 } from './oidc-config.js'
+import { loadOidcProvider } from './oidc-provider-loader.js'
 import {
   deriveOidcCookieKeys,
   expiredCookie,
@@ -212,6 +213,7 @@ export class OidcService {
 
   async #buildProvider(config: OidcRuntimeConfig): Promise<Provider> {
     const jwk = signingKeyPemToJwk(await this.#signingKey())
+    const Provider = await loadOidcProvider()
     const provider = new Provider(config.issuer, {
       clients: [
         {
