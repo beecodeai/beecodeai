@@ -543,6 +543,8 @@ public class ServerRuntimeService extends Service {
         String cert = new File(root, "usr/etc/tls/cert.pem").getAbsolutePath();
         java.util.Map<String, String> env = new java.util.HashMap<>();
         env.put("HOME", new File(dataRoot, "home").getAbsolutePath());
+        env.put("USER", "beecodeai");
+        env.put("LOGNAME", "beecodeai");
         env.put("PREFIX", prefix);
         env.put("PATH", prefix + "/bin:/system/bin");
         env.put("LD_LIBRARY_PATH", prefix + "/lib");

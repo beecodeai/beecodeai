@@ -135,12 +135,18 @@ export async function resolveExternalProduct(
   const run = options.run ?? runLoginShellProcess
   const cwd = options.cwd ?? getBeecodeaiDir()
   const platform = options.platform ?? process.platform
+  // Android 运行时没有 which；用 bash 内建 command -v 做同样的查找。
+  const android = platform === 'android'
   let discovery: Buffer
   try {
     discovery = await run({
       cwd,
-      executable: platform === 'win32' ? 'where.exe' : 'which',
-      args: [command],
+      executable: android
+        ? process.env.PREFIX + '/bin/bash'
+        : platform === 'win32'
+          ? 'where.exe'
+          : 'which',
+      args: android ? ['-c', `command -v ${command}`] : [command],
       ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
       timeoutMs: 5_000,
       maxOutputBytes: 4_096,

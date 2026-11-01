@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, readFileSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -38,3 +45,37 @@ copyFileSync(shimSource, destination)
 const sha256 = createHash('sha256').update(readFileSync(destination)).digest('hex')
 console.log(`libandroid-shmem.so -> ${destination}`)
 console.log(`sha256=${sha256}`)
+
+// Pi 启动器：runtime/pi 里只有 node_modules，没有 bin，daemon 的 command -v pi 找不到。
+const piLauncherSource = join(webappRoot, 'android/runtime/pi-launcher/pi')
+const piLauncherTarget = join(runtimeRoot, 'usr/bin/pi')
+copyFileSync(piLauncherSource, piLauncherTarget)
+chmodSync(piLauncherTarget, 0o755)
+if (!manifest.split('\n').some((line) => line.startsWith('usr/bin/pi\t'))) {
+  const next = manifest.replace(/\nLINK:/, '\nusr/bin/pi\t1\nLINK:')
+  writeFileSync(manifestPath, next)
+  console.log('manifest: added usr/bin/pi')
+}
+console.log('pi launcher -> ' + piLauncherTarget)
+
+// Termux 的 shell 启动文件写死了 /data/data/com.termux/files/{usr,home}；
+// 装进 App 私有目录后这些路径不存在，登录 shell 会丢 PATH。改成 $PREFIX/$HOME。
+const etcRoot = join(runtimeRoot, 'usr/etc')
+const rewritePrefixes = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) rewritePrefixes(full)
+    else if (entry.isFile()) {
+      const text = readFileSync(full, 'utf8')
+      if (!text.includes('/data/data/com.termux/files/')) continue
+      writeFileSync(
+        full,
+        text
+          .replaceAll('/data/data/com.termux/files/usr', '$PREFIX')
+          .replaceAll('/data/data/com.termux/files/home', '$HOME'),
+      )
+    }
+  }
+}
+rewritePrefixes(etcRoot)
+console.log('runtime etc: termux prefixes rewritten')

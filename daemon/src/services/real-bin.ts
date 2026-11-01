@@ -246,7 +246,7 @@ export function renderGuardWrappers(opts: {
       renderUnavailableWrapper(dir, tool)
       continue
     }
-    const rendered = template.replace(placeholder, real)
+    const rendered = template.replace(/^#!\/usr\/bin\/env bash/, bashShebang()).replace(placeholder, real)
     const outPath = join(dir, tool)
     const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
     writeFileSync(tmp, rendered, { mode: 0o755 })
@@ -254,8 +254,15 @@ export function renderGuardWrappers(opts: {
   }
 }
 
+function bashShebang(): string {
+  // Android 根分区没有 /usr/bin/env；用运行时自带的 bash 绝对路径，shebang 才能解析。
+  return process.platform === 'android' && process.env.PREFIX
+    ? `#!${process.env.PREFIX}/bin/bash`
+    : '#!/usr/bin/env bash'
+}
+
 function renderBeecodeaiWrapper(dir: string, context: SessionCliContext): void {
-  const rendered = `#!/usr/bin/env bash
+  const rendered = `${bashShebang()}
 set -euo pipefail
 exec ${[context.executable, ...(context.argsPrefix ?? [])].map(shellQuote).join(' ')} "$@"
 `
@@ -274,7 +281,7 @@ function renderUnavailableWrapper(dir: string, tool: string): void {
   const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
   writeFileSync(
     tmp,
-    `#!/usr/bin/env bash
+    `${bashShebang()}
 echo ${shellQuote(`guard: ${tool} is not available`)} >&2
 exit 127
 `,
