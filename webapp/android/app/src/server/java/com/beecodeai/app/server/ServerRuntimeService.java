@@ -15,6 +15,11 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -179,10 +184,31 @@ public class ServerRuntimeService extends Service {
                 }
             }
             if (cancelled) return;
-            state = STATE_READY;
-            detail = "Node、Bun、PostgreSQL、Git 已安装";
-            writeLog(log, "done " + now());
-            updateNotification("运行环境已就绪");
+            updateNotification("正在启动数据库…");
+            detail = "正在启动数据库…";
+            startPostgres(root, dataRoot, log);
+            if (!waitForPort("127.0.0.1", 5432, 60_000)) {
+                setFailure("数据库未能在 60 秒内就绪，请查看日志");
+                updateNotification("数据库启动超时");
+                return;
+            }
+            if (cancelled) return;
+            writeLog(log, "postgres ready on 127.0.0.1:5432");
+
+            updateNotification("正在启动服务…");
+            detail = "正在启动服务…";
+            String bootstrapCode = bootstrapCode(dataRoot);
+            startServer(root, dataRoot, bootstrapCode, log);
+            if (!waitForHealth(9630, 90_000)) {
+                setFailure("服务未能在 90 秒内就绪，请查看日志");
+                updateNotification("服务启动超时");
+                return;
+            }
+            if (cancelled) return;
+            state = STATE_RUNNING;
+            detail = "服务已启动 · 首次登录码 " + bootstrapCode;
+            writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
+            updateNotification("服务已启动");
         } catch (Throwable error) {
             if (cancelled) return;
             Log.e(TAG, "runtime failed", error);
@@ -195,6 +221,123 @@ public class ServerRuntimeService extends Service {
         } finally {
             worker = null;
         }
+    }
+
+    /** 启动 PostgreSQL；进程常驻，日志写入 data/pg.log。 */
+    private void startPostgres(File root, File dataRoot, FileOutputStream log) throws Exception {
+        File pgData = new File(dataRoot, "home/pgdata");
+        ProcessBuilder builder = new ProcessBuilder(
+                new File(root, "usr/bin/postgres").getAbsolutePath(),
+                "-D", pgData.getAbsolutePath(),
+                "-p", "5432",
+                "-c", "listen_addresses=127.0.0.1",
+                "-c", "unix_socket_directories=");
+        builder.directory(root);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "pg.log")));
+        builder.environment().putAll(runtimeEnvironment(root, dataRoot));
+        Process process = builder.start();
+        CHILDREN.add(process);
+        writeLog(log, "postgres started");
+    }
+
+    /** 启动 Server；日志写入 data/server.log，常驻。 */
+    private void startServer(File root, File dataRoot, String bootstrapCode, FileOutputStream log)
+            throws Exception {
+        File secretFile = new File(dataRoot, "server-secret");
+        String secret = readOrCreateSecret(secretFile);
+        File attachments = new File(dataRoot, "attachments");
+        attachments.mkdirs();
+        ProcessBuilder builder = new ProcessBuilder(
+                new File(root, "usr/bin/node").getAbsolutePath(),
+                new File(root, "server/dist/index.js").getAbsolutePath());
+        builder.directory(root);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "server.log")));
+        java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+        env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://bee@127.0.0.1:5432/postgres");
+        env.put("BEECODEAI_SERVER_HOST", "0.0.0.0");
+        env.put("BEECODEAI_SERVER_PORT", "9630");
+        env.put("BEECODEAI_SERVER_PUBLIC_URL", "http://127.0.0.1:9630");
+        env.put("BEECODEAI_SERVER_INTERNAL_URL", "http://127.0.0.1:9630");
+        env.put("BEECODEAI_SERVER_WEB_ROOT", new File(root, "web").getAbsolutePath());
+        env.put("BEECODEAI_SERVER_SECRET_KEY", secret);
+        env.put("BEECODEAI_SERVER_ATTACHMENT_DIR", attachments.getAbsolutePath());
+        env.put("BEECODEAI_SERVER_BOOTSTRAP_CODE", bootstrapCode);
+        env.put("BEECODEAI_SERVER_ENV", "prod");
+        builder.environment().putAll(env);
+        Process process = builder.start();
+        CHILDREN.add(process);
+        writeLog(log, "server started");
+    }
+
+    /** 首次登录码：生成一次后落盘，后续启动复用。 */
+    private String bootstrapCode(File dataRoot) throws Exception {
+        File file = new File(dataRoot, "bootstrap-code");
+        if (file.isFile()) {
+            String existing = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+            if (existing.length() == 8) return existing;
+        }
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        StringBuilder code = new StringBuilder();
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        for (int i = 0; i < 8; i++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        java.nio.file.Files.write(file.toPath(), code.toString().getBytes(StandardCharsets.UTF_8));
+        file.setReadable(true, true);
+        file.setWritable(true, true);
+        return code.toString();
+    }
+
+    private String readOrCreateSecret(File file) throws Exception {
+        if (file.isFile()) {
+            String existing = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+            if (existing.length() >= 32) return existing;
+        }
+        byte[] bytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder hex = new StringBuilder();
+        for (byte b : bytes) hex.append(String.format(Locale.US, "%02x", b));
+        java.nio.file.Files.write(file.toPath(), hex.toString().getBytes(StandardCharsets.UTF_8));
+        file.setReadable(true, true);
+        file.setWritable(true, true);
+        return hex.toString();
+    }
+
+    private boolean waitForPort(String host, int port, long timeoutMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (cancelled) return false;
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(host, port), 1000);
+                return true;
+            } catch (Exception ignored) {
+                Thread.sleep(500);
+            }
+        }
+        return false;
+    }
+
+    private boolean waitForHealth(int port, long timeoutMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (cancelled) return false;
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL(
+                        "http://127.0.0.1:" + port + "/api/server/health").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setConnectTimeout(2000);
+                connection.setReadTimeout(3000);
+                connection.setRequestProperty("content-type", "application/json");
+                try (OutputStream body = connection.getOutputStream()) {
+                    body.write("{}".getBytes(StandardCharsets.UTF_8));
+                }
+                if (connection.getResponseCode() == 200) return true;
+            } catch (Exception ignored) {
+            }
+            Thread.sleep(1000);
+        }
+        return false;
     }
 
     private int run(String[] command, File root, FileOutputStream log) throws Exception {
@@ -254,7 +397,6 @@ public class ServerRuntimeService extends Service {
         } catch (Exception ignored) {
         }
     }
-
     private static String now() {
         return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
     }
