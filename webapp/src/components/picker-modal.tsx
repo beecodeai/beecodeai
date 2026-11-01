@@ -362,7 +362,7 @@ export function PickerModal({
   const renderGroupHeader = (group: PickerGroup, expanded: boolean) => {
     const meta = (
       <span className="ml-3 inline-flex shrink-0 items-center gap-2 text-[12px] leading-[18px] text-[#999]">
-        {searching ? group.items.length + ' 个匹配' : group.items.length + ' 个'}
+        {searching ? `${group.items.length} 个匹配` : `${group.items.length} 个`}
         {!searching &&
           (expanded ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />)}
       </span>

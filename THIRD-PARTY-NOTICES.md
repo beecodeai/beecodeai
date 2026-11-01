@@ -1318,8 +1318,11 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 | 包 | 版本 | 上游 |
 | --- | --- | --- |
+| `abseil-cpp` | 20260817.0 | https://abseil.io |
+| `android-tools`（仅 `bin/adb`） | 37.0.0p1-3 | https://developer.android.com/tools/adb |
 | `attr` | 2.6.0 | http://savannah.nongnu.org/projects/attr/ |
 | `bash` | 5.3.20 | https://www.gnu.org/software/bash/ |
+| `brotli` | 1.2.1 | https://github.com/google/brotli |
 | `bun` | 1.4.4-2 | https://bun.com |
 | `bzip2` | 1.0.8-8 | http://www.bzip.org/ |
 | `ca-certificates` | 1:2026.10.20-1 | https://curl.se/docs/caextract.html |
@@ -1330,6 +1333,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 | `dialog` | 1.3-20260721-0 | https://invisible-island.net/dialog/ |
 | `diffutils` | 3.12-2 | https://www.gnu.org/software/diffutils/ |
 | `findutils` | 4.11.0 | https://www.gnu.org/software/findutils/ |
+| `fmt` | 1:12.2.0 | https://fmt.dev |
 | `gawk` | 5.4.1 | https://www.gnu.org/software/gawk/ |
 | `git` | 2.56.0 | https://git-scm.com/ |
 | `grep` | 3.12-3 | https://www.gnu.org/software/grep/ |
@@ -1350,12 +1354,14 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 | `libgmp` | 6.3.0-2 | https://gmplib.org/ |
 | `libiconv` | 1.19 | https://www.gnu.org/software/libiconv/ |
 | `libicu` | 78.3 | http://site.icu-project.org/home |
+| `liblz4` | 1.10.0-1 | https://github.com/lz4/lz4 |
 | `liblzma` | 5.8.4 | https://tukaani.org/xz/ |
 | `libmpfr` | 4.2.2 | https://www.mpfr.org/ |
 | `libnghttp2` | 1.70.0 | https://nghttp2.org/ |
 | `libnghttp3` | 1.18.0 | https://nghttp2.org/nghttp3/ |
 | `libngtcp2` | 1.25.0 | https://github.com/ngtcp2/ngtcp2 |
 | `libpq` | 18.6 | https://www.postgresql.org |
+| `libprotobuf` | 2:36.2-1 | https://protobuf.dev |
 | `libsmartcols` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
 | `libsqlite` | 3.54.1 | https://www.sqlite.org |
 | `libssh2` | 1.11.1-2 | https://www.libssh2.org |
@@ -1382,3 +1388,4 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 | `util-linux` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
 | `xz-utils` | 5.8.4 | https://tukaani.org/xz/ |
 | `zlib` | 1.3.2 | https://www.zlib.net/ |
+| `zstd` | 1.5.7-1 | https://github.com/facebook/zstd |
