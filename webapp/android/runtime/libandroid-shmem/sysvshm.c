@@ -51,7 +51,10 @@ static void dbg(const char *fmt, ...) {
 
 static const char *seg_dir(void) {
     const char *dir = getenv("SYSVSHM_DIR");
-    return (dir && *dir) ? dir : "/tmp";
+    if (dir && *dir) return dir;
+    // App 沙箱没有 /tmp；退回 TMPDIR，再退回 /tmp（失败时调用方会报错）。
+    const char *tmp = getenv("TMPDIR");
+    return (tmp && *tmp) ? tmp : "/tmp";
 }
 
 static void key_path(int key, char *buf, size_t len) {

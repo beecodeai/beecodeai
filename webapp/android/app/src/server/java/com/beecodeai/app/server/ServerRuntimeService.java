@@ -553,6 +553,8 @@ public class ServerRuntimeService extends Service {
         // App 沙箱没有可写的 /tmp；不显式设 TMPDIR，子进程写临时文件会 Permission denied (os error 13)。
         // adb shell 自带 TMPDIR，所以只在 shell 里测是发现不了的（Meilisearch POC 实测踩到）。
         env.put("TMPDIR", new File(dataRoot, "tmp").getAbsolutePath());
+        // SysV shim 的 keyed segment 落盘目录；不设会退回 /tmp，App 沙箱里不存在。
+        env.put("SYSVSHM_DIR", new File(dataRoot, "tmp").getAbsolutePath());
         env.put("PGDATA", new File(dataRoot, "home/pgdata").getAbsolutePath());
         env.put("SSL_CERT_FILE", cert);
         env.put("CURL_CA_BUNDLE", cert);

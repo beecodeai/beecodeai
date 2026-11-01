@@ -58,6 +58,13 @@ if (!manifest.split('\n').some((line) => line.startsWith('usr/bin/pi\t'))) {
 }
 console.log('pi launcher -> ' + piLauncherTarget)
 
+// daemon 的 resolveSelfInvocation 会找 ../cli/index.js；APK 不能带符号链接，
+// 用 manifest 的 LINK 条目在安装时创建。
+if (!manifest.includes('LINK:cli/index.js')) {
+  writeFileSync(manifestPath, 'LINK:cli/index.js\t../daemon/index.js\n' + manifest)
+  console.log('manifest: added cli/index.js link')
+}
+
 // Termux 的 shell 启动文件写死了 /data/data/com.termux/files/{usr,home}；
 // 装进 App 私有目录后这些路径不存在，登录 shell 会丢 PATH。改成 $PREFIX/$HOME。
 const etcRoot = join(runtimeRoot, 'usr/etc')
