@@ -1,14 +1,17 @@
 package com.beecodeai.app.server;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -60,6 +63,11 @@ public class ServerControlActivity extends Activity {
         stopButton = findViewById(R.id.stop_service);
         daemonCode = findViewById(R.id.daemon_code);
         findViewById(R.id.connect_daemon).setOnClickListener((view) -> connectDaemon());
+
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+        }
 
         primaryAction.setOnClickListener((view) -> primaryAction());
         stopButton.setOnClickListener((view) -> {
