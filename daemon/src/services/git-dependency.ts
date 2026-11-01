@@ -554,11 +554,21 @@ function stripBom(value: string): string {
   return value.charCodeAt(0) === 0xfeff ? value.slice(1) : value
 }
 
-/** Merge shellPath into a task-private PI agent settings file (provider mode only). */
+/**
+ * Merge shellPath into a task-private PI agent settings file (provider mode only).
+ *
+ * Android 内置 bash 在 $PREFIX/bin/bash，并追加 grep/find/ls 工具；Windows 用 Git Bash。
+ * 其它平台没有需要注入的 shell。
+ */
 export async function ensurePiShellPath(piAgentDir: string): Promise<void> {
-  if (process.platform !== 'win32') return
-  const bashPath = await getGitDependency().resolveBashPath()
-  if (!bashPath) return
+  let bashPath: string | null = null
+  if (process.platform === 'android') {
+    const prefix = process.env.PREFIX
+    bashPath = prefix ? join(prefix, 'bin', 'bash') : null
+  } else if (process.platform === 'win32') {
+    bashPath = (await getGitDependency().resolveBashPath()) ?? null
+  }
+  if (!bashPath || !existsSync(bashPath)) return
   const file = join(piAgentDir, 'settings.json')
   let settings: Record<string, unknown> = {}
   if (existsSync(file)) {
@@ -572,8 +582,23 @@ export async function ensurePiShellPath(piAgentDir: string): Promise<void> {
       return
     }
   }
-  if (typeof settings.shellPath === 'string' && existsSync(settings.shellPath)) return
+  // Windows 保留用户已配置且可用的 shell；Android 的 PREFIX 由安装目录决定，必须覆盖。
+  if (
+    process.platform === 'win32' &&
+    typeof settings.shellPath === 'string' &&
+    existsSync(settings.shellPath)
+  )
+    return
   settings.shellPath = bashPath
+  if (process.platform === 'android') {
+    const tools = Array.isArray(settings.defaultTools)
+      ? settings.defaultTools.filter((tool): tool is string => typeof tool === 'string')
+      : []
+    for (const name of ['grep', 'find', 'ls']) {
+      if (!tools.includes(name) && !tools.includes(`+${name}`)) tools.push(`+${name}`)
+    }
+    settings.defaultTools = tools
+  }
   await mkdir(piAgentDir, { recursive: true })
   await writeFile(file, `${JSON.stringify(settings, null, 2)}\n`, 'utf8')
 }

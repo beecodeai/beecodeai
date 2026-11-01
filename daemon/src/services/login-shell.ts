@@ -1,10 +1,19 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createLoginEnvironmentFingerprint, LoginEnvironmentManager } from './login-environment'
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+
+/** Android 没有 FHS 目录，登录环境的 PATH 必须指向运行时自带的 bin。 */
+function systemLoginPath(platform: NodeJS.Platform): string {
+  if (platform === 'android') {
+    const prefix = process.env.PREFIX
+    return prefix ? `${prefix}/bin:/system/bin` : '/system/bin'
+  }
+  return SYSTEM_LOGIN_PATH
+}
 export const BASH_LOGIN_EXEC_SCRIPT =
   'case "$1" in --stdout-stderr-fd3-fd4) shift; exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; exec "$@" ;; --) shift; exec "$@" ;; *) exit 64 ;; esac'
 
@@ -28,7 +37,7 @@ export function mergeProductPath(
 ): Record<string, string> {
   const separator = platform === 'win32' ? ';' : ':'
   const existing = (env.PATH ?? '').split(separator).filter(Boolean)
-  const fallback = platform === 'win32' ? [] : SYSTEM_LOGIN_PATH.split(':')
+  const fallback = platform === 'win32' ? [] : systemLoginPath(platform).split(':')
   const gitDirs =
     platform === 'win32'
       ? [join(homedir(), '.local', 'git', 'cmd'), join(homedir(), '.local', 'git', 'bin')]
@@ -53,7 +62,7 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
     USER: required(source, 'USER'),
     LOGNAME: required(source, 'LOGNAME'),
     SHELL: source.SHELL || resolveLoginShellExecutable(platform, source),
-    PATH: SYSTEM_LOGIN_PATH,
+    PATH: systemLoginPath(platform),
   }
 
   copyIfPresent(source, seed, 'LANG')
@@ -179,6 +188,16 @@ export function resolveLoginShellExecutable(
 ): string {
   if (platform === 'darwin') return '/bin/zsh'
   if (platform === 'win32') return source.ComSpec || process.env.ComSpec || 'cmd.exe'
+  if (platform === 'android') {
+    // 调用方传进来的 env 可能只是登录种子（没有 PREFIX），所以优先读 daemon 进程环境，
+    // 再退到 bun 自身位置推导出的 runtime 根。
+    const prefix =
+      process.env.PREFIX ||
+      source.PREFIX ||
+      (process.execPath.startsWith('/') ? dirname(dirname(process.execPath)) : '')
+    if (prefix) return `${prefix}/bin/bash`
+    return '/system/bin/sh'
+  }
   return source.SHELL || '/bin/bash'
 }
 
@@ -276,10 +295,14 @@ async function collectLoginEnvironment(
     return mergeProductPath(profileEnv, 'win32')
   }
   const marker = `beecodeai-env-${randomUUID()}\n`
+  // Android 没有 /usr/bin/env；直接用 bash 遍历环境变量输出 NUL 分隔的 env -0 等价物。
+  const android = process.platform === 'android'
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: bash 的间接取值，不是 JS 模板
+  const androidEnvDump = 'for n in $(compgen -e); do printf \'%s=%s\\0\' "$n" "${!n}"; done'
   const invocation = buildLoginShellInvocation({
     cwd,
-    executable: '/usr/bin/env',
-    args: ['-0'],
+    executable: android ? resolveLoginShellExecutable('android', env) : '/usr/bin/env',
+    args: android ? ['-c', androidEnvDump] : ['-0'],
     env,
     stdoutMarker: marker,
   })

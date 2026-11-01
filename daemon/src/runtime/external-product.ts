@@ -1,4 +1,4 @@
-import { closeSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
 import { LoginShellCommandError, runLoginShellProcess } from '../services/login-shell'
@@ -135,31 +135,44 @@ export async function resolveExternalProduct(
   const run = options.run ?? runLoginShellProcess
   const cwd = options.cwd ?? getBeecodeaiDir()
   const platform = options.platform ?? process.platform
+  // Android 运行时没有 which；用 bash 内建 command -v 做同样的查找。
+  const android = platform === 'android'
   let discovery: Buffer
-  try {
-    discovery = await run({
-      cwd,
-      executable: platform === 'win32' ? 'where.exe' : 'which',
-      args: [command],
-      ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
-      timeoutMs: 5_000,
-      maxOutputBytes: 4_096,
-      captureStdout: true,
-      discardStderr: true,
-      label: `${command} executable discovery`,
-    })
-  } catch (error) {
-    if (
-      error instanceof LoginShellCommandError &&
-      error.kind === 'nonzero_exit' &&
-      error.exitCode === 1 &&
-      error.signal == null &&
-      error.message.startsWith(`${command} executable discovery failed`)
-    ) {
-      return undefined
+  // Android 的 daemon PATH 只有系统目录；产品二进制固定在 $PREFIX/bin，直接命中，
+  // 不走 which/command -v（子进程没有登录环境，PATH 里没有 PREFIX）。
+  const runtimePrefix = process.env.PREFIX || posix.dirname(posix.dirname(process.execPath))
+  const androidBin = android ? `${runtimePrefix}/bin/${command}` : null
+  if (androidBin && existsSync(androidBin)) {
+    discovery = Buffer.from(`${androidBin}\n`)
+  } else
+    try {
+      discovery = await run({
+        cwd,
+        executable: android
+          ? `${runtimePrefix}/bin/bash`
+          : platform === 'win32'
+            ? 'where.exe'
+            : 'which',
+        args: android ? ['-c', `command -v ${command}`] : [command],
+        ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
+        timeoutMs: 5_000,
+        maxOutputBytes: 4_096,
+        captureStdout: true,
+        discardStderr: true,
+        label: `${command} executable discovery`,
+      })
+    } catch (error) {
+      if (
+        error instanceof LoginShellCommandError &&
+        error.kind === 'nonzero_exit' &&
+        error.exitCode === 1 &&
+        error.signal == null &&
+        error.message.startsWith(`${command} executable discovery failed`)
+      ) {
+        return undefined
+      }
+      throw error
     }
-    throw error
-  }
   const candidates = discovery
     .toString('utf8')
     .split(/\r?\n/)
