@@ -19,8 +19,8 @@
 
 ### daemon
 
-- 测试三层归属见 `daemon/vitest.test-files.ts` 清单（unit 默认 / node-compat / bun-integration）；单跑指定文件先确认属于哪层再选 config，传错报 "No test files found"。unit 清单内文件也可能 import bun:sqlite，须用 package.json 的 npm script（bun runtime）跑，不自己拼 npx。
-- node-compat 层 worker-bootstrap 测试先 `npm run build` 产出 dist/，否则环境性失败易误判为代码问题。
+- 测试三层归属见 `daemon/vitest.test-files.ts` 清单（unit 默认 / node-compat / bun-integration）；单跑指定文件先确认属于哪层再选 config，传错报 "No test files found"。unit 清单内文件也可能 import bun:sqlite，须用 package.json 脚本（bun runtime）跑，不自己拼 bunx。
+- node-compat 层 worker-bootstrap 测试先 `bun run build` 产出 dist/，否则环境性失败易误判为代码问题。
 - 测试通过真实 production CLI（仅 dist）启动：dist 必须先在测试 setup 构建；不得为测试把生产 bin 回退到 tsx/source；build 出现 error / signal / 非零退出一律 fail-closed。
 - bun:sqlite 相关生产语义（checkpoint、WAL、事务、分页、只读锁等）必须用真实 Bun 测试验证，不得 alias 回 better-sqlite3 作为默认门禁。
 
