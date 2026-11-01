@@ -69,6 +69,11 @@ public class ServerControlActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
         }
 
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "未授予通知权限：后台保活通知不会显示，建议允许通知", Toast.LENGTH_LONG).show();
+        }
+
         primaryAction.setOnClickListener((view) -> primaryAction());
         stopButton.setOnClickListener((view) -> {
             stopService(new Intent(this, ServerRuntimeService.class));
