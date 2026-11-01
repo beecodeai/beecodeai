@@ -433,6 +433,59 @@ describe('TeaPullRequestAdapter', () => {
     })
   })
 
+  it('surfaces the git reason from a merge error body without message', async () => {
+    const { adapter } = build({
+      [MERGE]: httpError(409, {
+        Style: 'merge',
+        StdOut: '',
+        StdErr: 'fatal: refusing to merge unrelated histories\n',
+      }),
+    })
+    await expect(adapter.merge(ref)).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'rejected',
+      diagnostic: '该变更与目标分支没有共同历史，无法合并；需要基于目标分支重新提交',
+    })
+  })
+
+  it('keeps other git merge errors verbatim', async () => {
+    const { adapter } = build({
+      [MERGE]: httpError(409, {
+        Style: 'merge',
+        StdOut: '',
+        StdErr: 'fatal: another git failure\n',
+      }),
+    })
+    await expect(adapter.merge(ref)).resolves.toMatchObject({
+      diagnostic: 'fatal: another git failure',
+    })
+  })
+
+  it('explains a 409 without body via the PR merge_base', async () => {
+    const { adapter, calls } = build({
+      [MERGE]: httpError(409, {}),
+      [DETAIL]: ok(detail({ merge_base: '' })),
+    })
+    await expect(adapter.merge(ref)).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'rejected',
+      diagnostic: '该变更与目标分支没有共同历史，无法合并；需要基于目标分支重新提交',
+    })
+    expect(calls.map((call) => call.at(-1))).toContain(DETAIL)
+  })
+
+  it('keeps an empty 409 opaque when the PR has a merge base', async () => {
+    const { adapter } = build({
+      [MERGE]: httpError(409, {}),
+      [DETAIL]: ok(detail({ merge_base: 'abc123' })),
+    })
+    await expect(adapter.merge(ref)).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'rejected',
+      diagnostic: null,
+    })
+  })
+
   it('maps an exit-0 HTTP 405 merge to rejected', async () => {
     await expect(build({ [MERGE]: httpError(405) }).adapter.merge(ref)).resolves.toMatchObject({
       succeeded: false,
