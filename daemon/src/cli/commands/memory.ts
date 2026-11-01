@@ -159,7 +159,15 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           id,
           action: opts.accept ? 'accept' : 'reject',
         })
-        output(result, (data) => pickFields(data as Record<string, unknown>, MEMORY_REVIEW_FIELDS))
+        output(result, (data) => {
+          const view = pickFields(data as Record<string, unknown>, MEMORY_REVIEW_FIELDS)
+          // 淘汰发生在 accept 内部；不给出恢复命令，使用者只会看到一串被删条目。
+          const evicted = (data as { evicted?: unknown[] }).evicted
+          if (Array.isArray(evicted) && evicted.length > 0) {
+            view.hint = '淘汰后有具体损失的条目用 beecodeai memory restore <id> 恢复。'
+          }
+          return view
+        })
       }),
     )
 

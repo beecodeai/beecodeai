@@ -192,6 +192,55 @@ describe('memory CLI', () => {
     },
   )
 
+  it('points to the restore command when accept evicts entries', async () => {
+    const { result } = await runWithJsonResponse(['memory', 'review', '88', '--accept'], {
+      id: 88,
+      kind: 'quote',
+      status: 'active',
+      deleted: false,
+      evicted: [{ id: 12, content: '旧条目' }],
+    })
+    expect(result.exitCode).toBe(0)
+    expect(decode(result.stdout.trim())).toEqual({
+      id: 88,
+      kind: 'quote',
+      status: 'active',
+      deleted: false,
+      evicted: [{ id: 12, content: '旧条目' }],
+      hint: '淘汰后有具体损失的条目用 beecodeai memory restore <id> 恢复。',
+    })
+  })
+
+  it.each([
+    ['nothing was evicted', '--accept', { status: 'verified', deleted: false }],
+    ['the draft was rejected', '--reject', { status: null, deleted: true }],
+  ] as const)('adds no restore hint when %s', async (_name, action, extra) => {
+    const { result } = await runWithJsonResponse(['memory', 'review', '88', action], {
+      id: 88,
+      kind: 'quote',
+      evicted: [],
+      ...extra,
+    })
+    expect(result.exitCode).toBe(0)
+    expect(decode(result.stdout.trim())).not.toHaveProperty('hint')
+  })
+
+  it('keeps the raw result for --json (no derived hint)', async () => {
+    const response = {
+      id: 88,
+      kind: 'quote',
+      status: 'active',
+      deleted: false,
+      evicted: [{ id: 12, content: '旧条目' }],
+    }
+    const { result } = await runWithJsonResponse(
+      ['--json', 'memory', 'review', '88', '--accept'],
+      response,
+    )
+    expect(result.exitCode).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual(response)
+  })
+
   it('lists the default injectable quote set with an empty body', async () => {
     const { result, requests } = await runWithJsonResponse(['memory', 'list'], { items: [] })
     expect(result.exitCode).toBe(0)

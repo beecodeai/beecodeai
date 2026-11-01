@@ -1095,6 +1095,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('beecodeai memory record --event')
       expect(out).toContain('--source-text')
       expect(out).toContain('beecodeai memory review <id> --accept')
+      expect(out).toContain('beecodeai memory restore <id>')
       expect(out).toContain('3. **选 scope**')
       expect(out).toContain('只跟某个代码库的实现细节有关')
       expect(out).toContain('界面与交互')
