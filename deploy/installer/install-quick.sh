@@ -169,7 +169,7 @@ install_docker() {
   fi
 }
 
-# ---- 源回退：临时补充源（只对本次命令生效，不改用户配置）---------------------
+# ---- 临时补充源：只对本次命令生效，不改用户配置 ---------------------------------
 
 APT_TMP_SOURCE=""
 DNF_TMP_REPODIR=""
@@ -181,19 +181,6 @@ cleanup_temp_sources() {
   DNF_TMP_REPODIR=""
 }
 trap cleanup_temp_sources EXIT HUP INT TERM
-
-# 备用镜像探测：0=可达，3=不确定（探测本身失败，不能据此判断镜像不可用），2=不可达
-mirror_probe() {
-  local url="$1" code
-  command -v curl >/dev/null 2>&1 || return 3
-  # curl 在连接失败时仍会打印 000 并非零退出，所以只取它的输出，不用 || 追加
-  code=$(curl -sSI -m 5 --retry 2 --retry-delay 1 -o /dev/null -w "%{http_code}" "$url" 2>/dev/null || true)
-  case "${code:-000}" in
-    2*|3*) return 0 ;;
-    0*|"") return 3 ;;
-    *) return 2 ;;
-  esac
-}
 
 # 生成 apt 临时源文件：$1=发行版id $2=codename $3=是否带 docker 源 $4=docker keyring
 apt_temp_source() {
@@ -234,7 +221,7 @@ apt_run() {
 install_docker_apt() {
   # shellcheck disable=SC1091
   . /etc/os-release
-  local id=${ID:-} codename=${VERSION_CODENAME:-} mirror key probe_rc
+  local id=${ID:-} codename=${VERSION_CODENAME:-} mirror key
   case "$id" in
     ubuntu|debian) ;;
     *) fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令" ;;
@@ -243,7 +230,7 @@ install_docker_apt() {
   [ -n "$codename" ] || fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令"
   mirror="https://mirrors.aliyun.com/docker-ce/linux/${id}"
 
-  # 1) 先用用户自己的源，45 秒总时长上限（只用来决定要不要试备用源）
+  # 1) 先用用户自己的源，45 秒总时长上限；慢或卡住就切阿里云临时补充源
   log "更新软件源索引…"
   if ! timeout -k 5 45 sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
     -o APT::Update::Error-Mode=any \
@@ -251,31 +238,20 @@ install_docker_apt() {
     # timeout 杀的是 sudo，apt-get 可能是它的子进程；确认没有残留，避免占着 dpkg 锁
     sudo pkill -f "apt-get update" >/dev/null 2>&1 || true
     sleep 1
-    log "提示：系统软件源较慢，尝试改用备用镜像…"
-    # 只有「明确不可达」才跳过；探测失败（不确定）仍要试一次，避免一次 HEAD 超时误判
-    probe_rc=0
-    mirror_probe "${mirror}/dists/${codename}/InRelease" || probe_rc=$?
-    if [ "$probe_rc" -ne 2 ]; then
-      APT_TMP_SOURCE=$(apt_temp_source "$id" "$codename" 0 "")
-      if ! apt_run update -qq; then
-        log "提示：备用镜像不可用，继续用系统源（可能较慢）…"
-        cleanup_temp_sources
-        apt_run update -qq || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
-      fi
-    else
-      log "提示：备用镜像不可达，继续用系统源（可能较慢）…"
-      apt_run update -qq || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
-    fi
+    log "提示：系统软件源较慢，改用备用镜像…"
+    # 阿里云是硬依赖（docker-ce 只有它有），这条不通就直接失败，不再回退用户源
+    APT_TMP_SOURCE=$(apt_temp_source "$id" "$codename" 0 "")
+    apt_run update -qq || fail "无法访问阿里云镜像（docker-ce 源），Docker 装不上。请检查网络后重跑"
   fi
 
   # 2) 前置包
   if ! apt_run install -y -qq ca-certificates curl gnupg; then
-    fail "系统软件源不可用（安装 ca-certificates / curl / gnupg 失败）。请先修好软件源再重跑"
+    fail "安装 ca-certificates / curl / gnupg 失败。请检查网络（系统软件源或阿里云镜像）后重跑"
   fi
 
   # 3) docker key → keyring（签名校验不关）
   key=$(mktemp)
-  curl -fsSL --connect-timeout 10 --max-time 60 "${mirror}/gpg" -o "$key" || { rm -f "$key"; fail "下载 docker-ce GPG key 失败，请检查网络后重跑"; }
+  curl -fsSL --connect-timeout 10 --max-time 60 "${mirror}/gpg" -o "$key" || { rm -f "$key"; fail "下载 docker-ce GPG key 失败（阿里云镜像不可达？）。请检查网络后重跑"; }
   sudo install -m 0755 -d /etc/apt/keyrings
   sudo gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg "$key" 2>/dev/null || sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg "$key"
   rm -f "$key"
@@ -289,17 +265,17 @@ install_docker_apt() {
   if [ -n "${APT_TMP_SOURCE:-}" ]; then
     apt_temp_source "$id" "$codename" 1 /etc/apt/keyrings/docker.gpg "$APT_TMP_SOURCE" >/dev/null
   fi
-  apt_run update -qq || fail "添加 docker-ce 源后 apt-get update 失败（或超时）。请检查网络与系统软件源后重跑"
+  apt_run update -qq || fail "添加 docker-ce 源后 apt-get update 失败（阿里云镜像不可达？）。请检查网络后重跑"
 
   log "安装 Docker（${id} / ${codename}）…"
   apt_run install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
-    || fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
+    || fail "安装 docker-ce 失败（阿里云镜像不可达？）。请检查网络后重跑"
   cleanup_temp_sources
   start_docker_service
 }
 
 install_docker_rpm() {
-  local id="" major="" base="centos" distro_url="" appstream_url="" repo pm gpgkey probe_rc
+  local id="" major="" base="centos" distro_url="" appstream_url="" repo pm gpgkey
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
     . /etc/os-release
@@ -351,34 +327,21 @@ install_docker_rpm() {
   log "更新软件源索引…"
   if ! timeout -k 5 45 sudo "$pm" makecache -q \
     --setopt=timeout=20 --setopt=retries=1; then
-    log "提示：系统软件源较慢，尝试改用备用镜像…"
-    # 只有「明确不可达」才跳过；探测失败（不确定）仍要试一次
-    if [ -n "$distro_url" ]; then
-      probe_rc=0
-      mirror_probe "${repo}/repodata/repomd.xml" || probe_rc=$?
-    else
-      probe_rc=2
+    log "提示：系统软件源较慢，改用备用镜像…"
+    # 阿里云是硬依赖（docker-ce 只有它有），这条不通就直接失败，不再回退用户源
+    if [ -z "$distro_url" ]; then
+      fail "${id} 没有阿里云发行版镜像，无法改用备用镜像。请先修好系统软件源后重跑"
     fi
-    if [ "$probe_rc" -ne 2 ]; then
-      DNF_TMP_REPODIR=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-dnf.XXXXXX")
-      {
-        printf "[beecodeai-baseos]\nname=aliyun baseos\nbaseurl=%s\ngpgcheck=1\ngpgkey=%s\nenabled=1\n" "$distro_url" "$gpgkey"
-        if [ -n "$appstream_url" ]; then
-          printf "[beecodeai-appstream]\nname=aliyun appstream\nbaseurl=%s\ngpgcheck=1\ngpgkey=%s\nenabled=1\n" "$appstream_url" "$gpgkey"
-        fi
-        printf "[docker-ce-stable]\nname=docker ce aliyun\nbaseurl=%s\nenabled=1\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/docker-ce/linux/%s/gpg\n" "$repo" "$base"
-      } >"${DNF_TMP_REPODIR}/beecodeai.repo"
-      if ! sudo "$pm" --setopt=reposdir="$DNF_TMP_REPODIR" --setopt=timeout=20 --setopt=retries=1 makecache -q; then
-        log "提示：备用镜像不可用，继续用系统源（可能较慢）…"
-        cleanup_temp_sources
-        sudo "$pm" makecache -q --setopt=timeout=20 --setopt=retries=1 \
-          || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
+    DNF_TMP_REPODIR=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-dnf.XXXXXX")
+    {
+      printf "[beecodeai-baseos]\nname=aliyun baseos\nbaseurl=%s\ngpgcheck=1\ngpgkey=%s\nenabled=1\n" "$distro_url" "$gpgkey"
+      if [ -n "$appstream_url" ]; then
+        printf "[beecodeai-appstream]\nname=aliyun appstream\nbaseurl=%s\ngpgcheck=1\ngpgkey=%s\nenabled=1\n" "$appstream_url" "$gpgkey"
       fi
-    else
-      log "提示：备用镜像不可达，继续用系统源（可能较慢）…"
-      sudo "$pm" makecache -q --setopt=timeout=20 --setopt=retries=1 \
-        || fail "系统软件源与备用镜像都不可用。请检查网络，或先把系统源换成可用的镜像再重跑"
-    fi
+      printf "[docker-ce-stable]\nname=docker ce aliyun\nbaseurl=%s\nenabled=1\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/docker-ce/linux/%s/gpg\n" "$repo" "$base"
+    } >"${DNF_TMP_REPODIR}/beecodeai.repo"
+    sudo "$pm" --setopt=reposdir="$DNF_TMP_REPODIR" --setopt=timeout=20 --setopt=retries=1 makecache -q \
+      || fail "无法访问阿里云镜像（docker-ce 源），Docker 装不上。请检查网络后重跑"
   fi
 
   # 2) 持久 docker 源（供以后 dnf upgrade 更新 docker）
@@ -396,11 +359,11 @@ REPO
   if [ -n "${DNF_TMP_REPODIR:-}" ]; then
     sudo "$pm" --setopt=reposdir="$DNF_TMP_REPODIR" --setopt=timeout=20 --setopt=retries=1 \
       install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
-      || fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
+      || fail "安装 docker-ce 失败（阿里云镜像不可达？）。请检查网络后重跑"
   else
     sudo "$pm" --setopt=timeout=20 --setopt=retries=1 \
       install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
-      || fail "安装 docker-ce 失败（或超时）。请检查网络与系统软件源后重跑"
+      || fail "安装 docker-ce 失败（阿里云镜像不可达？）。请检查网络后重跑"
   fi
   cleanup_temp_sources
   start_docker_service
