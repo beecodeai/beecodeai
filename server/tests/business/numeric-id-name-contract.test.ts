@@ -114,12 +114,6 @@ it('creates named product objects with Server-generated numeric IDs', async () =
 })
 
 it('enforces trimmed non-empty names and same-table case-insensitive uniqueness', async () => {
-  const repo = await rpc('repo/create', {
-    teamId: 1,
-    name: 'Unique-name repo',
-    repoType: 'git',
-    gitUrl: 'git@example.com:unique-name.git',
-  })
   expect(
     (await rpc('credential/create', { name: '  Main  ', scope: 'team', teamId: 1 })).response
       .status,
