@@ -34,7 +34,7 @@ if (!existsSync(shimSource)) {
 }
 
 const manifestPath = join(runtimeRoot, 'manifest.txt')
-const manifest = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : ''
+let manifest = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : ''
 if (!manifest.split('\n').some((line) => line.startsWith('usr/lib/libandroid-shmem.so\t'))) {
   console.error('manifest has no usr/lib/libandroid-shmem.so entry; regenerate it before packaging')
   process.exit(1)
@@ -51,19 +51,20 @@ const piLauncherSource = join(webappRoot, 'android/runtime/pi-launcher/pi')
 const piLauncherTarget = join(runtimeRoot, 'usr/bin/pi')
 copyFileSync(piLauncherSource, piLauncherTarget)
 chmodSync(piLauncherTarget, 0o755)
-if (!manifest.split('\n').some((line) => line.startsWith('usr/bin/pi\t'))) {
-  const next = manifest.replace(/\nLINK:/, '\nusr/bin/pi\t1\nLINK:')
-  writeFileSync(manifestPath, next)
-  console.log('manifest: added usr/bin/pi')
-}
-console.log('pi launcher -> ' + piLauncherTarget)
-
+// 两个 manifest 条目一起改、只写一次；否则先后两次写入会互相覆盖（pi 条目曾因此丢失）。
+const needsPi = !manifest.split('\n').some((line) => line.startsWith('usr/bin/pi\t'))
 // daemon 的 resolveSelfInvocation 会找 ../cli/index.js；APK 不能带符号链接，
 // 用 manifest 的 LINK 条目在安装时创建。
-if (!manifest.includes('LINK:cli/index.js')) {
-  writeFileSync(manifestPath, 'LINK:cli/index.js\t../daemon/index.js\n' + manifest)
-  console.log('manifest: added cli/index.js link')
+const needsCliLink = !manifest.includes('LINK:cli/index.js')
+if (needsPi || needsCliLink) {
+  let next = manifest
+  if (needsPi) next = next.replace(/\nLINK:/, '\nusr/bin/pi\t1\nLINK:')
+  if (needsCliLink) next = `LINK:cli/index.js\t../daemon/index.js\n${next}`
+  writeFileSync(manifestPath, next)
+  manifest = next
+  console.log(`manifest: pi=${needsPi} cli=${needsCliLink}`)
 }
+console.log(`pi launcher -> ${piLauncherTarget}`)
 
 // Termux 的 shell 启动文件写死了 /data/data/com.termux/files/{usr,home}；
 // 装进 App 私有目录后这些路径不存在，登录 shell 会丢 PATH。改成 $PREFIX/$HOME。

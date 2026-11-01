@@ -246,7 +246,9 @@ export function renderGuardWrappers(opts: {
       renderUnavailableWrapper(dir, tool)
       continue
     }
-    const rendered = template.replace(/^#!\/usr\/bin\/env bash/, bashShebang()).replace(placeholder, real)
+    const rendered = template
+      .replace(/^#!\/usr\/bin\/env bash/, bashShebang())
+      .replace(placeholder, real)
     const outPath = join(dir, tool)
     const tmp = join(dir, `.${tool}.${randomUUID()}.tmp`)
     writeFileSync(tmp, rendered, { mode: 0o755 })

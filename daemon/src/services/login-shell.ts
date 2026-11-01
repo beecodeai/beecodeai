@@ -297,14 +297,12 @@ async function collectLoginEnvironment(
   const marker = `beecodeai-env-${randomUUID()}\n`
   // Android 没有 /usr/bin/env；直接用 bash 遍历环境变量输出 NUL 分隔的 env -0 等价物。
   const android = process.platform === 'android'
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: bash 的间接取值，不是 JS 模板
+  const androidEnvDump = 'for n in $(compgen -e); do printf \'%s=%s\\0\' "$n" "${!n}"; done'
   const invocation = buildLoginShellInvocation({
     cwd,
-    executable: android
-      ? resolveLoginShellExecutable('android', env)
-      : '/usr/bin/env',
-    args: android
-      ? ['-c', 'for n in $(compgen -e); do printf \'%s=%s\\0\' "$n" "${!n}"; done']
-      : ['-0'],
+    executable: android ? resolveLoginShellExecutable('android', env) : '/usr/bin/env',
+    args: android ? ['-c', androidEnvDump] : ['-0'],
     env,
     stdoutMarker: marker,
   })
