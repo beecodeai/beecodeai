@@ -4,7 +4,7 @@ import { AuthRateLimiter } from '../../src/auth-rate-limit.js'
 import { runAuthRecovery } from '../../src/auth-recovery.js'
 import { openDatabase } from '../../src/db/database.js'
 import type { ServerDependencies } from '../../src/dependencies.js'
-import { HumanAuthService, verifyHumanPassword } from '../../src/human-auth.js'
+import { HumanAuthService, hashHumanPassword, verifyHumanPassword } from '../../src/human-auth.js'
 import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import { createRouter } from '../../src/router-setup.js'
 import { makeHandlerCtx, RpcError } from '../../src/rpc.js'
@@ -17,6 +17,30 @@ import {
 
 const BOOTSTRAP_CODE = 'Ab12-CD!'
 const PASSWORD = 'password'
+const LEGACY_ARGON2_PHC =
+  '$argon2id$v=19$m=19456,t=2,p=1$sltSqwrLRKPSwyo9MdIKPw$Ry5cJm1NZHeg4vzPns5SfhPZCEUzFwKDtoFdQ0CVNVM'
+const FIXED_BUN_PHC =
+  '$argon2id$v=19$m=19456,t=2,p=1$yBzyrAJCcnCuMIX+Mk55czOFRRMEhx1iD24xZKfUapQ$F69mgWKo5AUliqQWLzEM3BQsYYIkpLQaLsKlaheQOZQ'
+
+describe('Bun.password contract', () => {
+  it('verifies a legacy native argon2 PHC', async () => {
+    await expect(verifyHumanPassword(LEGACY_ARGON2_PHC, 'old-native-password')).resolves.toBe(true)
+  })
+
+  it('rejects a wrong password', async () => {
+    await expect(verifyHumanPassword(LEGACY_ARGON2_PHC, 'wrong-password')).resolves.toBe(false)
+  })
+
+  it('hashes with the pinned PHC header and verifies itself', async () => {
+    const hash = await hashHumanPassword('new-password')
+    expect(hash.startsWith('$argon2id$v=19$m=19456,t=2,p=1$')).toBe(true)
+    await expect(verifyHumanPassword(hash, 'new-password')).resolves.toBe(true)
+  })
+
+  it('matches a fixed vector', async () => {
+    await expect(verifyHumanPassword(FIXED_BUN_PHC, 'fixed-vector-password')).resolves.toBe(true)
+  })
+})
 
 async function errorCode(promise: Promise<unknown>): Promise<string> {
   try {

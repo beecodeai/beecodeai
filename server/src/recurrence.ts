@@ -1,7 +1,6 @@
-import rrule from 'rrule'
+import { RRule } from 'rrule'
 import { RpcError } from './rpc.js'
 
-const { RRule } = rrule
 export function recurringCursor(input: {
   enabled: boolean
   recurrenceRule: string | null

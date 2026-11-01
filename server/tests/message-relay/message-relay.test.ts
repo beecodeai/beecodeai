@@ -242,7 +242,7 @@ describe('message relay', () => {
       requests.push(JSON.parse(Buffer.concat(chunks).toString()))
       if (requests.length === 1) {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
-        res.write(sse(2, 'before restart'), () => res.destroy())
+        res.write(sse(2, 'before restart'), () => setTimeout(() => res.destroy(), 25))
       } else if (requests.length === 2) {
         res.writeHead(503, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ code: 'ComputerOffline', message: 'Daemon is restarting' }))

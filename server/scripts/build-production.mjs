@@ -1,23 +1,84 @@
-import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 const buildId = process.env.BEECODEAI_BUILD_ID
-const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx'
 const outputIndex = process.argv.indexOf('--output')
-const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : undefined
+const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : 'dist'
 if (!buildId) throw new Error('BEECODEAI_BUILD_ID is required')
-if (!output) throw new Error('--output is required')
 const outputPath = resolve(output)
-// 生产镜像只运行 .js：.d.ts 与 source map 是开发期产物，镜像里没有消费者
-//（运行时不带 --enable-source-maps）。显式关掉，deploy 之外的开发构建不受影响。
-const result = spawnSync(
-  npx,
-  ['tsc', '--outDir', outputPath, '--declaration', 'false', '--sourceMap', 'false'],
-  { stdio: 'inherit' },
+const binDir = join(outputPath, 'bin')
+const licensesDir = join(outputPath, 'licenses')
+rmSync(binDir, { recursive: true, force: true })
+rmSync(licensesDir, { recursive: true, force: true })
+mkdirSync(licensesDir, { recursive: true })
+
+const result = await Bun.build({
+  entrypoints: [
+    'src/index.ts',
+    'src/container-healthcheck.ts',
+    'src/auth-recovery.ts',
+    'src/gitea-runner-token.ts',
+  ],
+  outdir: binDir,
+  target: 'bun',
+  define: { __BEECODEAI_BUILD_ID__: JSON.stringify(buildId) },
+})
+if (!result.success) {
+  for (const log of result.logs) console.error(log)
+  process.exit(1)
+}
+
+const grouped = JSON.parse(
+  execFileSync('bun', ['pm', 'licenses', '--json', '--prod'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  }),
 )
-if (result.status !== 0) process.exit(result.status ?? 1)
+const entries = Object.values(grouped).flat()
+const rows = []
+for (const entry of entries) {
+  const name = String(entry.name)
+  const version = String(entry.versions?.[0] ?? '')
+  const license = String(entry.license ?? 'UNKNOWN')
+  const packageDir = entry.paths?.[0]
+  const targetDir = join(licensesDir, name.replaceAll('/', '__') + '@' + version)
+  mkdirSync(targetDir, { recursive: true })
+  const files = []
+  if (packageDir && existsSync(packageDir)) {
+    for (const file of readdirSync(packageDir)) {
+      if (/^(licen[cs]e|notice)(\..*)?$/i.test(file)) {
+        copyFileSync(join(packageDir, file), join(targetDir, file))
+        files.push(file)
+      }
+    }
+  }
+  rows.push(
+    '| ' +
+      name +
+      ' | ' +
+      version +
+      ' | ' +
+      license +
+      ' | ' +
+      (files.length > 0 ? files.join(', ') : '未找到') +
+      ' |',
+  )
+}
+rows.sort()
 writeFileSync(
-  resolve(outputPath, 'build-id.js'),
-  `export const buildId = ${JSON.stringify(buildId)}\n`,
+  join(outputPath, 'THIRD-PARTY-NOTICES.md'),
+  [
+    '# Server 第三方组件与许可',
+    '',
+    '本文件由 server/scripts/build-production.mjs 从生产依赖生成。',
+    '完整许可文本随包位于 licenses/ 目录；不要依赖 node_modules。',
+    '',
+    '| 包 | 版本 | 许可 | 随包文本 |',
+    '|---|---|---|---|',
+    ...rows,
+    '',
+  ].join('\n'),
 )
+console.log('built', result.outputs.map((item) => item.path).join(', '))
+console.log('licenses', entries.length)

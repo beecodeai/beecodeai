@@ -13,7 +13,7 @@
 ### server（PostgreSQL 17）
 
 - 测试凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）；env 文件变量不带 export，须 `set -a; source <env>; set +a`。缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
-- 建/删库：`npm run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
+- 建/删库：`bun run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
 - `tests/business/*` 的 `rpc()` 是真实集成（随机端口 listen + fetch + 每用例隔离 PG 库），复核真实链路可直接跑 focused business 测试，不必另起完整 Server。
 - webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）；部署模块回归（仓库根运行）：`node --test deploy/*.test.mjs deploy/acceptance/tests/*.test.mjs`；备份契约 `deploy/installer/backup/tests/backup-contract.test.mjs`；人侧 RPC 合同 `node deploy/check-rpc-contract.mjs`。部署 shell 不写 mock 单测，按 docs/deployment-runbook.md 在真实 VM/Docker 验收。
 
@@ -58,21 +58,21 @@
 
 ## 数据库迁移（server）
 
-- 迁移链在 2026-10-09（任务 43993）整合为**单条基线** `0000_canonical-postgresql.sql`：全新库从它一步建到终态；开发期 `0001`–`0061` 已删除、不再交付。**自本基线起**，已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）不可修改：migrator 按 `created_at` 跳过、不校验文件 hash，改了只让全新库与已部署库分叉。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `npx drizzle-kit generate`。
-- 已应用迁移不可变由 `npm run db:check` 机械守护：以默认分支（`origin/main`）为「已应用」锚点，该分支上已存在的 `server/drizzle/*.sql` 逐字节比对、`_journal.json` 既有条目前缀比对，被改/删即 fail——纯仓库/git 校验，不读任何已部署数据库（需本地已有 `origin/main`）。新增迁移文件、追加 journal 条目、替换链尾快照正常放行；一次性「基线整合/重建」用 `npm run db:check -- --allow-rebaseline` 显式放行（需 review）。
+- 迁移链在 2026-10-09（任务 43993）整合为**单条基线** `0000_canonical-postgresql.sql`：全新库从它一步建到终态；开发期 `0001`–`0061` 已删除、不再交付。**自本基线起**，已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）不可修改：migrator 按 `created_at` 跳过、不校验文件 hash，改了只让全新库与已部署库分叉。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `bunx --bun drizzle-kit generate`。
+- 已应用迁移不可变由 `bun run db:check` 机械守护：以默认分支（`origin/main`）为「已应用」锚点，该分支上已存在的 `server/drizzle/*.sql` 逐字节比对、`_journal.json` 既有条目前缀比对，被改/删即 fail——纯仓库/git 校验，不读任何已部署数据库（需本地已有 `origin/main`）。新增迁移文件、追加 journal 条目、替换链尾快照正常放行；一次性「基线整合/重建」用 `bun run db:check -- --allow-rebaseline` 显式放行（需 review）。
 - `generate` 以 `meta/` 链尾快照为基线做增量 diff；例行结构变更直接 generate 即可。只有做「基线整合/重建」时才把 `server/drizzle/` 清空后再 generate 以得到全量基线（一次性动作，需 review）。`meta/` 只保留链尾一份快照：generate 后删掉上一版，避免每次迁移多出约 3k 行全量 diff。
-- 仅「对账 / 数据迁移」允许手写 SQL，且必须 `npm run db:check` 全绿并经 review 认可；`npm run db:check`（属于 `npm run check`；命令 `set -a; source <PG17 env>; set +a; npm run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
+- 仅「对账 / 数据迁移」允许手写 SQL，且必须 `bun run db:check` 全绿并经 review 认可；`bun run db:check`（属于 `bun run check`；命令 `set -a; source <PG17 env>; set +a; bun run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
 - **破坏性迁移（DROP TABLE / DROP COLUMN）回滚要实测 ORM 生成的 SQL**：旧 binary 回退依赖部署前 DB 备份——drizzle 会把 `select({ agent: agents })` 展开成含被删列的显式清单，未恢复备份即 `42703`（删表 `42P01`）；回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，判据用 `.toSQL()` 实测，不凭印象。
 - **「清理残留」类验收的 grep 口径**：覆盖英文标识符、语义等价的本地词与大小写变体（例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言 / fixture）写死在提案里。
 
 ## 送审门禁
 
-`request-review` 前，除各模块聚合门禁（server `npm run check`、daemon `bun run check`、webapp `npm run check`）外，还必须逐条满足以下自查项：
+`request-review` 前，除各模块聚合门禁（server `bun run check`、daemon `bun run check`、webapp `npm run check`）外，还必须逐条满足以下自查项：
 
 - **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper。合并态门禁结果（跑了哪些模块、是否全绿）写进送审评论。
   - 反例：main 删列 / 加密字段后，测试夹具仍硬编码旧列 / 明文，分支单测全绿、合并后才红。
 - **门禁退出码不得被管道吞掉**：门禁命令不得用管道尾部取退出码，必须以真实退出码为准（合法管道仍可用）；显式核对退出码，或用 `set -o pipefail`。
-  - 反例：`npm run lint 2>&1 | tail` 的退出码取自 `tail`（恒 0），掩盖 lint 失败。
+  - 反例：`bun run lint 2>&1 | tail` 的退出码取自 `tail`（恒 0），掩盖 lint 失败。
 - **实现前逐条对照已批准合同**：动手前逐条对照已批准提案的逐字约定（CLI 参数名 / 默认值 / 错误行为，接口字段与错误码，数据模型等）；必须偏离时，先在任务评论提出变更与理由并取得确认，再改代码，不得自行发挥或夹带。送审评论须写明对照结论（逐条一致，或列出已确认的偏离项）。
   - 反例：定稿 `--env-text ''` 忽略并提示用 `--clear-env`，送审版把空串映射成清空，被 reviewer `request-changes`。
 - **送审前逐条对照提案的验证方式**：把已批准提案里写的每条「验证方式」映射到具体测试用例或真实验收证据并逐条核对；改动的面必须有对应覆盖，缺一条不送审。提案 / 送审评论里声明的每条测试 / 证据，必须能在 diff 或验收文档里指到具体文件 / 截图；指不到就不送审。

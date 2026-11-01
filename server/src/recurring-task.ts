@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
-import rrule from 'rrule'
+import { RRule } from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { credentials, repos, sessions, tasks, taskUserStates } from './db/schema.js'
@@ -7,8 +7,6 @@ import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
 import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
-
-const { RRule } = rrule
 
 export async function closeTaskAndChainRecurring(
   tx: TaskTransaction,

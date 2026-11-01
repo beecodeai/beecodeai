@@ -1,8 +1,8 @@
 import { Duplex } from 'node:stream'
 
 /**
- * 隧道 WebSocket 的最小接口。Bun 1.4.2 的 ws 兼容层没有 createWebSocketStream
- * （实测抛 Not supported yet in Bun），因此必须自己把 message/send 桥接成 Duplex。
+ * 隧道 WebSocket 的最小接口。隧道需要显式背压（pause/resume 与 bufferedAmount 轮询）
+ * 和「关闭后写入丢弃」的关闭语义，因此自己把 message/send 桥接成 Duplex，而不用现成的流包装。
  *
  * 运行期默认实现是 Bun 原生全局 WebSocket（浏览器风格，支持 headers 构造参数、
  * pause/resume 与 bufferedAmount）；测试注入 fake 即可确定性验证背压。

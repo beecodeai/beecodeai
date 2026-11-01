@@ -34,7 +34,7 @@ DEFAULTS = {
     "remote": {"tailscale": "install-only", "mihomo": "install-only"},
     "toolchain": {
         "node": "24.21.0",
-        "mise": ["go@1.25.7", "python@3.12.13", "bun@1.3.10"],
+        "mise": ["go@1.25.7", "python@3.12.13", "bun@1.4.4"],
         "runtimes": [
             "deepseekharness", "pi", "claude", "codex", "codebuddy",
             "opencode", "goose", "kimicode", "mimocode", "qwencode",

@@ -1,7 +1,7 @@
 # 第三方组件与许可
 
 本文件由 `license-checker-rseidelsohn`（npm）与 `cargo metadata`（Rust）生成，列出分发态（生产依赖）使用的第三方组件与许可。
-完整许可文本随附在各依赖包内（npm 的 `node_modules/<包名>/LICENSE*`、Cargo registry 的包目录），本文件不逐条复制。
+完整许可文本：Server 生产镜像由构建脚本收集到 `dist/licenses/`；其他组件随依赖包（npm 的 `node_modules/<包名>/LICENSE*`、Cargo registry 的包目录）。本文件不逐条复制。
 
 生成命令：
 
@@ -15,7 +15,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 同名同版本的组件只列一次。
 
-## npm 依赖（678 个）
+## npm 依赖（674 个）
 
 
 ### MIT（566）
@@ -63,7 +63,6 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@napi-rs/canvas-linux-x64-musl@0.1.100`
 - `@napi-rs/canvas@0.1.100`
 - `@opencode-ai/sdk@1.18.21`
-- `@phc/format@1.0.0`
 - `@radix-ui/primitive@1.1.4`
 - `@radix-ui/react-arrow@1.1.10`
 - `@radix-ui/react-avatar@1.1.12`
@@ -199,7 +198,6 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `ansi-regex@5.0.1`
 - `ansi-styles@4.3.0`
 - `archive-codec@1.11.26`
-- `argon2@0.44.0`
 - `aria-hidden@1.2.6`
 - `astral-regex@2.0.0`
 - `bail@2.0.2`
@@ -209,7 +207,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `bplist-parser@0.3.2`
 - `brace-expansion@5.0.9`
 - `buffer-crc32@0.2.13`
-- `bun-types@1.4.2`
+- `bun-types@1.4.4`
 - `busboy@1.6.0`
 - `byte-codec@2.0.2`
 - `bytes@3.1.2`
@@ -424,8 +422,6 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `native-run@2.0.3`
 - `negotiator@0.6.3`
 - `negotiator@1.0.0`
-- `node-addon-api@8.9.2`
-- `node-gyp-build@4.8.4`
 - `object-assign@4.1.1`
 - `object-inspect@1.13.4`
 - `oidc-provider@9.12.2`

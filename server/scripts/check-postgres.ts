@@ -11,7 +11,7 @@ import { createManagedDatabase, dropManagedDatabase } from './db/provisioning.js
 
 // 已应用迁移不可变：纯仓库/git 校验，先于任何数据库连接执行。
 // 一次性「基线整合/重建」需要改动已发布迁移文件时，用
-// `npm run db:check -- --allow-rebaseline` 显式放行。
+// `bun run db:check -- --allow-rebaseline` 显式放行。
 if (process.argv.includes('--allow-rebaseline')) {
   console.warn('db:check WARN: --allow-rebaseline 跳过已应用迁移不可变校验（需 review）')
 } else {

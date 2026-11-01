@@ -193,8 +193,10 @@ export class DaemonTunnelClient {
       if (settled) return
       settled = true
       cleanup()
+      // Bun 1.4.4 的 close 会等对端关闭握手（默认最多 30s）；失败路径必须立刻释放，
+      // 否则重连和状态上报会被拖住。正常 stop 仍走 connection.close() 的优雅关闭。
       try {
-        socket.close()
+        socket.terminate()
       } catch {
         /* already closed */
       }

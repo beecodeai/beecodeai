@@ -148,7 +148,7 @@ generate_runner_registration() {
     -e GITEA_ENDPOINT_FILE=/gitea.env
     -e DEPLOYMENT="$DEPLOYMENT")
   [[ -n "$org" ]] && args+=(-e "BEECODEAI_SERVER_GITEA_ORG=$org")
-  docker run "${args[@]}" "$IMAGE" node dist/gitea-runner-token.js ||
+  docker run "${args[@]}" "$IMAGE" bun dist/bin/gitea-runner-token.js ||
     fail "runner registration token generation failed"
 }
 

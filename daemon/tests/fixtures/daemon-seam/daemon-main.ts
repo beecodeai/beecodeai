@@ -22,7 +22,6 @@ function log(line: string): void {
 }
 
 /**
- * Bun 的 ws 兼容层不支持 createWebSocketStream（Bun 1.4.2 抛 Not supported yet in Bun），
  * 这里用公开的 message/send 事件桥接一个 Duplex；PR2 的正式客户端在
  * daemon/src/transport/tunnel-duplex.ts 里实现了完整背压。
  */

@@ -30,6 +30,9 @@ services:
       BEECODEAI_SERVER_GITEA_ORG: ${BEECODEAI_SERVER_GITEA_ORG:-}
       BEECODEAI_SERVER_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
       BEECODEAI_SERVER_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      # Node 的 fetch 默认不走代理；Bun 默认走。Server 只访问内网服务/隧道，保持迁移前行为。
+      NO_PROXY: "*"
+      no_proxy: "*"
     volumes:
       - "attachments:/var/lib/beecodeai-server/attachments"
       - "${BACKUP_STATUS_DIR}:/var/lib/beecodeai-backup/status:ro"
