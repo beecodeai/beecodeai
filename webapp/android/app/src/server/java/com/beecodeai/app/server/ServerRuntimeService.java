@@ -285,9 +285,11 @@ public class ServerRuntimeService extends Service {
         String secret = readOrCreateSecret(secretFile);
         File attachments = new File(dataRoot, "attachments");
         attachments.mkdirs();
+        // 44518 之后 Server 跑在 Bun 上（Bun.password、bun build 产物），入口是 dist/bin/index.js。
         ProcessBuilder builder = new ProcessBuilder(
-                new File(root, "usr/bin/node").getAbsolutePath(),
-                new File(root, "server/dist/index.js").getAbsolutePath());
+                new File(root, "usr/bin/bun").getAbsolutePath(),
+                "--no-env-file",
+                new File(root, "server/dist/bin/index.js").getAbsolutePath());
         builder.directory(root);
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "server.log")));
@@ -548,6 +550,8 @@ public class ServerRuntimeService extends Service {
         env.put("PREFIX", prefix);
         env.put("PATH", prefix + "/bin:/system/bin");
         env.put("LD_LIBRARY_PATH", prefix + "/lib");
+        // App 沙箱没有可写的 /tmp；不显式设 TMPDIR，子进程写临时文件会 Permission denied (os error 13)。
+        // adb shell 自带 TMPDIR，所以只在 shell 里测是发现不了的（Meilisearch POC 实测踩到）。
         env.put("TMPDIR", new File(dataRoot, "tmp").getAbsolutePath());
         env.put("PGDATA", new File(dataRoot, "home/pgdata").getAbsolutePath());
         env.put("SSL_CERT_FILE", cert);
