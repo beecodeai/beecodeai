@@ -169,7 +169,7 @@ export function toNodeHandler(
       }
       headers.set('x-beecodeai-request-bytes', String(size))
       const response = await app.fetch(
-        new Request(url, {
+        new Request(url.toString(), {
           method: req.method ?? 'GET',
           headers,
           body: chunks.length ? Buffer.concat(chunks) : null,
