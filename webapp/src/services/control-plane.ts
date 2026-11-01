@@ -69,7 +69,6 @@ export interface LocalServerStatus {
   installed: boolean
   running: boolean
   initialized: boolean | null
-  searchState: string | null
   serverBuildId: string | null
   publicUrl: string | null
   localOnly: boolean
@@ -113,8 +112,6 @@ export const controlPlane = {
   applyUpdate: () => tauriInvoke<void>('update_apply'),
   localServerStatus: () => tauriInvoke<LocalServerStatus>('local_server_status'),
   localServerInstall: () => tauriInvoke<LocalServerStatus>('local_server_install'),
-  openWebview: (url: string) => tauriInvoke<void>('open_webview', { url }),
-  openExternal: (url: string) => tauriInvoke<void>('open_external', { url }),
   openLocalServerWebview: (url: string) => tauriInvoke<void>('open_local_server_webview', { url }),
 }
 

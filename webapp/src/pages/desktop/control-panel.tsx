@@ -678,6 +678,9 @@ export function ControlPanel() {
                   服务端还没有响应。第一次启动可能需要几十秒；如果没有恢复，点「重新安装」。
                 </p>
               ) : null}
+              {localServer.error ? (
+                <p className="mt-2 text-sm leading-relaxed text-destructive">{localServer.error}</p>
+              ) : null}
               {installing ? (
                 <div className="mt-3">
                   <p

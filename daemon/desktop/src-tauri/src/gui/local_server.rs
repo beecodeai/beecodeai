@@ -56,7 +56,6 @@ pub struct LocalServerStatus {
     pub installed: bool,
     pub running: bool,
     pub initialized: Option<bool>,
-    pub search_state: Option<String>,
     pub server_build_id: Option<String>,
     pub public_url: Option<String>,
     /// 只有本机能访问（Windows 的 WSL NAT 没暴露到局域网）。
@@ -85,7 +84,6 @@ impl LocalServerStatus {
             installed: false,
             running: false,
             initialized: None,
-            search_state: None,
             server_build_id: None,
             public_url: None,
             local_only: false,
@@ -210,7 +208,6 @@ fi
                 detail: error.clone(),
             });
             status.guidance = "没有检测到可用的 WSL2。先安装 WSL2：以管理员身份运行 wsl --install，重启后再回来检测。".to_owned();
-            status.error = Some(error);
             return status;
         }
     };
@@ -393,7 +390,6 @@ fn first_value(vars: &BTreeMap<String, String>, keys: &[&str]) -> Option<String>
 struct Health {
     ready: bool,
     initialized: Option<bool>,
-    search_state: Option<String>,
     build_id: Option<String>,
     deployment: Option<String>,
 }
@@ -415,11 +411,6 @@ fn health(url: &str) -> Option<Health> {
     Some(Health {
         ready: value.get("ready").and_then(|item| item.as_bool()) == Some(true),
         initialized: value.get("initialized").and_then(|item| item.as_bool()),
-        search_state: value
-            .get("search")
-            .and_then(|item| item.get("state"))
-            .and_then(|item| item.as_str())
-            .map(str::to_owned),
         build_id: text(&value, "buildId"),
         deployment: text(&value, "deployment"),
     })
@@ -450,10 +441,12 @@ fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
                 .is_none_or(|deployment| deployment == status.deployment);
             status.running = health.ready && same_deployment;
             status.initialized = health.initialized;
-            status.search_state = health.search_state;
             status.server_build_id = health.build_id;
             if !same_deployment {
-                status.error = Some("端口上的服务端属于另一个部署".to_owned());
+                status.error = Some(format!(
+                    "{} 端口上运行的是另一个本机服务端，不是这个部署",
+                    PORT
+                ));
             }
         }
     }
