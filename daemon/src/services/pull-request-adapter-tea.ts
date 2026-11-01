@@ -168,7 +168,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
         exit_code: status ?? result.exit_code,
         stdout: '',
         stderr: result.stderr,
-        diagnostic: diagnosticText(result) ?? result.diagnostic,
+        diagnostic: await this.mergeFailureDiagnostic(ref, result, status),
         failure_reason:
           status !== null ? giteaFailureReason(status) : (result.failure_reason ?? 'unknown'),
       }
@@ -188,6 +188,32 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
       stdout: normalizeOutput(result.raw_stdout ?? result.stdout),
       stderr: result.stderr,
       diagnostic: null,
+    }
+  }
+
+  private async mergeFailureDiagnostic(
+    ref: ResolvedPullRequestUrl,
+    result: PullRequestCommandResult,
+    status: number | null,
+  ): Promise<string | null> {
+    const gitError = gitMergeError(result)
+    if (gitError !== null) return translateMergeError(gitError)
+    const message = diagnosticText(result)
+    if (message !== null) return message
+    if (status === 409 && (await this.hasNoCommonHistory(ref))) return NO_COMMON_HISTORY_MESSAGE
+    return null
+  }
+
+  /** merge_base 为空且仍 open：Gitea 算不出共同祖先，合并必然失败。 */
+  private async hasNoCommonHistory(ref: ResolvedPullRequestUrl): Promise<boolean> {
+    try {
+      const detail = await this.requestJson(
+        ref,
+        `/repos/${repositoryPath(ref)}/pulls/${ref.number}`,
+      )
+      return giteaState(detail) === 'open' && detail.merge_base === ''
+    } catch {
+      return false
     }
   }
 
@@ -511,6 +537,25 @@ function diagnosticText(result: PullRequestCommandResult): string | null {
   const message = stringValue(tryParseObject(result.raw_stdout ?? result.stdout)?.message)
   if (message) return message
   return result.diagnostic
+}
+
+/**
+ * 合并失败时 Gitea 返回 MergeError（{Style, StdOut, StdErr}），不是 {"message": ...}；
+ * 只认 message 会把 git 的真实原因（如 unrelated histories）丢掉。
+ *
+ * Gitea 1.27 对无共同历史的 409 有时连 MergeError body 都不返回（空 body）；
+ * 这时回读 PR 的 merge_base 补原因（空串 = 平台算不出共同祖先）。
+ */
+function gitMergeError(result: PullRequestCommandResult): string | null {
+  const body = tryParseObject(result.raw_stdout ?? result.stdout)
+  return stringValue(body?.StdErr)?.trim() || stringValue(body?.StdOut)?.trim() || null
+}
+
+const NO_COMMON_HISTORY_MESSAGE = '该变更与目标分支没有共同历史，无法合并；需要基于目标分支重新提交'
+
+/** 只有「没有共同祖先」这条平台英文报错需要翻成用户能照着处理的话。 */
+function translateMergeError(text: string): string {
+  return /refusing to merge unrelated histories/i.test(text) ? NO_COMMON_HISTORY_MESSAGE : text
 }
 
 function tryParseObject(body: string): Record<string, unknown> | null {

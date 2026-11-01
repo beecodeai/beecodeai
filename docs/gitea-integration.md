@@ -53,6 +53,7 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 | Gitea 暂时无法访问 | 检查 daemon 主机到 Gitea 的网络与地址 |
 | Gitea 请求超时 | 检查网络延迟；adapter 单次 `tea` 调用上限 15 秒，Server 到 Gitea 的 API 请求上限 5 秒 |
 | Gitea 资源不存在或不可见 | 仓库路径/编号是否正确；私有仓未带有效登录时 Gitea 隐藏存在性也会返回 404 |
+| 合并被拒：变更与目标分支没有共同历史 | 分支不是从目标分支克隆的（例如在空目录 `git init` 后提交）。clone 目标分支后重新提交并发起新变更；原变更无法通过合并修复 |
 
 ## 边界
 
