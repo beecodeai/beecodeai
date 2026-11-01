@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createLoginEnvironmentFingerprint, LoginEnvironmentManager } from './login-environment'
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
@@ -189,7 +189,12 @@ export function resolveLoginShellExecutable(
   if (platform === 'darwin') return '/bin/zsh'
   if (platform === 'win32') return source.ComSpec || process.env.ComSpec || 'cmd.exe'
   if (platform === 'android') {
-    const prefix = source.PREFIX || process.env.PREFIX
+    // 调用方传进来的 env 可能只是登录种子（没有 PREFIX），所以优先读 daemon 进程环境，
+    // 再退到 bun 自身位置推导出的 runtime 根。
+    const prefix =
+      process.env.PREFIX ||
+      source.PREFIX ||
+      (process.execPath.startsWith('/') ? dirname(dirname(process.execPath)) : '')
     if (prefix) return `${prefix}/bin/bash`
     return '/system/bin/sh'
   }
