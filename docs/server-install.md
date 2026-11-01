@@ -26,7 +26,7 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
 | --- | --- |
 | Ubuntu / Debian | 没有 Docker 会自动装（阿里云 docker-ce 源） |
 | CentOS Stream / Rocky / AlmaLinux / RHEL | 同上（dnf / yum） |
-| 其他 Linux | 需先自己装好 Docker Engine + Compose v2；有 Docker 就能装 |
+| 其他 Linux（含 Fedora） | 需先自己装好 Docker Engine + Compose v2；有 Docker 就能装 |
 | macOS | 需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
 | WSL2 的 Ubuntu | 与 Ubuntu 相同；systemd 是当前 Ubuntu 的默认值，不用手工开 |
 

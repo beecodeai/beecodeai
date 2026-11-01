@@ -285,7 +285,6 @@ install_docker_rpm() {
   case "$id" in
     centos|rocky|almalinux|ol) base=centos ;;
     rhel) base=rhel ;;
-    fedora) base=fedora ;;
     *) fail "没有检测到 Docker。请先自己装好 Docker Engine + Compose v2，再重跑这条命令" ;;
   esac
   case "$major" in
@@ -306,10 +305,6 @@ install_docker_rpm() {
     almalinux)
       distro_url="https://mirrors.aliyun.com/almalinux/${major}/BaseOS/$(uname -m)/os/"
       appstream_url="https://mirrors.aliyun.com/almalinux/${major}/AppStream/$(uname -m)/os/"
-      ;;
-    fedora)
-      distro_url="https://mirrors.aliyun.com/fedora/releases/${major}/Everything/$(uname -m)/os/"
-      appstream_url=""
       ;;
     *) distro_url="" ;;
   esac
