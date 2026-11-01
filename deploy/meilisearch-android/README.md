@@ -88,12 +88,16 @@ libc 的 malloc。
 
 所以**真机验证不能省**：44509 的 APK 验收清单里必须有「装包后在手机上跑起来并搜一次」。
 
-## 升级版本
+## 版本策略
 
-1. 改 `version.txt` 为新的 tag（例如 `v1.57.0`）。
-2. 跑一次构建。如果上游换了 `rust-toolchain.toml`，脚本会自动装对应 toolchain 的 android target。
-3. 看体积是否还在 60MB 内，以及 `build-info.json` 的 `signature` 是否如预期（版本 / NDK / rust channel）。
-4. 把新的体积和 gzip 估算同步给打包侧（APK 增量对比估算值）；sha256 随构建次变化，不作为升级信号。
+**绑定固定上游版本（当前 v1.56.0），不主动跟版本**，也不做版本探测或自动升级：`version.txt`
+是唯一真源，脚本只按它构建。
+
+只有出现安全修复、或确实需要新能力时才升级，而且升级必须在真机上验证过再合：
+
+1. 改 `version.txt` 为新 tag，跑一次构建（上游换了 `rust-toolchain.toml` 时脚本会自动装 target）。
+2. 确认体积仍在 60MB 内、`build-info.json` 的 `signature` 如预期（版本 / NDK / rust channel）。
+3. 把体积和 gzip 估算同步给打包侧；sha256 随构建次变化，不作为升级信号。
 
 ## 失败怎么排
 
