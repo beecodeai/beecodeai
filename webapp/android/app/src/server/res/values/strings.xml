@@ -9,4 +9,6 @@
     <string name="server_control_stop">停止运行环境</string>
     <string name="server_control_logs">查看日志</string>
     <string name="server_control_hint">智能体需要模型 Key：在管理界面里配置后，任务才能运行。</string>
+    <string name="server_control_daemon_hint">连接码（管理界面 → 电脑 → 安装命令里的 beecodeai_…）</string>
+    <string name="server_control_daemon_connect">连接本机 Agent</string>
 </resources>

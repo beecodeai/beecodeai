@@ -16,6 +16,7 @@ import android.text.method.ScrollingMovementMethod;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -44,6 +45,7 @@ public class ServerControlActivity extends Activity {
     private TextView address;
     private Button primaryAction;
     private Button stopButton;
+    private EditText daemonCode;
     private String addressValue = "";
 
     @Override
@@ -56,6 +58,8 @@ public class ServerControlActivity extends Activity {
         address = findViewById(R.id.server_address);
         primaryAction = findViewById(R.id.primary_action);
         stopButton = findViewById(R.id.stop_service);
+        daemonCode = findViewById(R.id.daemon_code);
+        findViewById(R.id.connect_daemon).setOnClickListener((view) -> connectDaemon());
 
         primaryAction.setOnClickListener((view) -> primaryAction());
         stopButton.setOnClickListener((view) -> {
@@ -70,6 +74,17 @@ public class ServerControlActivity extends Activity {
                 ? String.format("http://%s:%d", lan, SERVER_PORT)
                 : String.format("仅本机：http://127.0.0.1:%d", SERVER_PORT);
         address.setText(String.format("管理地址：%s", addressValue));
+    }
+
+    private void connectDaemon() {
+        String code = daemonCode.getText().toString().trim();
+        if (!code.startsWith("beecodeai_")) {
+            Toast.makeText(this, "连接码应以 beecodeai_ 开头", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ServerRuntimeService.connectDaemon(this, code);
+        daemonCode.setText("");
+        Toast.makeText(this, "已保存，正在连接本机 Agent…", Toast.LENGTH_SHORT).show();
     }
 
     @Override

@@ -80,6 +80,27 @@
             android:text="@string/server_control_copy_address"
             android:textColor="@color/server_button_text_secondary" />
 
+        <EditText
+            android:id="@+id/daemon_code"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:hint="@string/server_control_daemon_hint"
+            android:inputType="text"
+            android:textColor="#1A1A1A"
+            android:textColorHint="#9E9E9E"
+            android:textSize="14sp"
+            android:importantForAutofill="no" />
+
+        <Button
+            android:id="@+id/connect_daemon"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/server_button_secondary"
+            android:text="@string/server_control_daemon_connect"
+            android:textColor="@color/server_button_text_secondary" />
+
         <Button
             android:id="@+id/primary_action"
             android:layout_width="match_parent"

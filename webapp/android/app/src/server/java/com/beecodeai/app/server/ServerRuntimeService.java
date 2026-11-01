@@ -17,9 +17,14 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
+
+import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -57,6 +62,35 @@ public class ServerRuntimeService extends Service {
         state = STATE_IDLE;
         detail = "";
     }
+
+    /** 控制面粘贴安装配置码后调用：先落盘，运行中的服务立即接 Agent，否则下次启动时接。 */
+    public static void connectDaemon(Context context, String code) {
+        try {
+            java.io.File dataRoot = new java.io.File(context.getFilesDir(), "data");
+            dataRoot.mkdirs();
+            java.io.File codeFile = new java.io.File(dataRoot, "daemon-code.txt");
+            java.nio.file.Files.write(codeFile.toPath(), code.trim().getBytes(StandardCharsets.UTF_8));
+            codeFile.setReadable(true, true);
+            codeFile.setWritable(true, true);
+        } catch (Exception ignored) {
+            return;
+        }
+        final ServerRuntimeService service = instance;
+        if (STATE_RUNNING.equals(state) && daemonProcess == null && service != null) {
+            Thread thread = new Thread(() -> {
+                try (FileOutputStream log = new FileOutputStream(new java.io.File(context.getFilesDir(), "runtime-spike.log"), true)) {
+                    service.startDaemon(new java.io.File(context.getFilesDir(), "runtime"),
+                            new java.io.File(context.getFilesDir(), "data"), log);
+                } catch (Throwable error) {
+                    Log.e(TAG, "daemon start failed", error);
+                }
+            }, "bee-daemon-start");
+            thread.start();
+        }
+    }
+
+    private static volatile Process daemonProcess;
+    private static volatile ServerRuntimeService instance;
 
     /** 停止运行环境：先杀掉本服务启动的进程，避免 PG/Server 变成占端口的孤儿。 */
     public static void stopRuntime() {
@@ -96,6 +130,7 @@ public class ServerRuntimeService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID, "手机服务端", NotificationManager.IMPORTANCE_LOW);
@@ -205,6 +240,7 @@ public class ServerRuntimeService extends Service {
                 return;
             }
             if (cancelled) return;
+            startDaemon(root, dataRoot, log);
             state = STATE_RUNNING;
             detail = "服务已启动 · 首次登录码 " + bootstrapCode;
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
@@ -258,7 +294,7 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://bee@127.0.0.1:5432/postgres");
         env.put("BEECODEAI_SERVER_HOST", "0.0.0.0");
         env.put("BEECODEAI_SERVER_PORT", "9630");
-        env.put("BEECODEAI_SERVER_PUBLIC_URL", "http://127.0.0.1:9630");
+        env.put("BEECODEAI_SERVER_PUBLIC_URL", publicUrl());
         env.put("BEECODEAI_SERVER_INTERNAL_URL", "http://127.0.0.1:9630");
         env.put("BEECODEAI_SERVER_WEB_ROOT", new File(root, "web").getAbsolutePath());
         env.put("BEECODEAI_SERVER_SECRET_KEY", secret);
@@ -269,6 +305,82 @@ public class ServerRuntimeService extends Service {
         Process process = builder.start();
         CHILDREN.add(process);
         writeLog(log, "server started");
+    }
+
+    /** 读取控制面粘贴的配置码，换 computerToken 后拉起 daemon。失败只记日志，不阻断 Server。 */
+    private void startDaemon(File root, File dataRoot, FileOutputStream log) {
+        try {
+            File codeFile = new File(dataRoot, "daemon-code.txt");
+            if (!codeFile.isFile()) {
+                writeLog(log, "daemon: no install code, skipped");
+                return;
+            }
+            String code = new String(java.nio.file.Files.readAllBytes(codeFile.toPath()), StandardCharsets.UTF_8).trim();
+            if (!code.startsWith("beecodeai_")) {
+                writeLog(log, "daemon: install code has unknown prefix");
+                return;
+            }
+            String json = new String(android.util.Base64.decode(
+                    code.substring("beecodeai_".length()),
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING),
+                    StandardCharsets.UTF_8);
+            JSONObject config = new JSONObject(json);
+            String serverUrl = config.getString("serverUrl");
+            int computerId = config.getInt("computerId");
+            String enrollmentCode = config.getString("enrollmentCode");
+            writeLog(log, "daemon: enrolling computer " + computerId + " at " + serverUrl);
+
+            HttpURLConnection connection = (HttpURLConnection) new URL(
+                    serverUrl + "/api/daemon/computer/enroll").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(20_000);
+            connection.setRequestProperty("content-type", "application/json");
+            connection.setRequestProperty("authorization", "Bearer " + enrollmentCode);
+            try (OutputStream body = connection.getOutputStream()) {
+                body.write(("{\"computerId\":" + computerId + "}").getBytes(StandardCharsets.UTF_8));
+            }
+            if (connection.getResponseCode() != 200) {
+                writeLog(log, "daemon: enroll failed http=" + connection.getResponseCode());
+                return;
+            }
+            StringBuilder response = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) response.append(line);
+            }
+            String computerToken = new JSONObject(response.toString()).getString("computerToken");
+            File daemonDir = new File(dataRoot, "daemon");
+            daemonDir.mkdirs();
+            JSONObject local = new JSONObject();
+            local.put("computerId", computerId);
+            local.put("serverUrl", serverUrl);
+            local.put("computerToken", computerToken);
+            File configFile = new File(daemonDir, "daemon-config.json");
+            java.nio.file.Files.write(configFile.toPath(), local.toString().getBytes(StandardCharsets.UTF_8));
+            configFile.setReadable(true, true);
+            configFile.setWritable(true, true);
+            writeLog(log, "daemon: config written, starting");
+
+            ProcessBuilder builder = new ProcessBuilder(
+                    new File(root, "usr/bin/bun").getAbsolutePath(),
+                    new File(root, "daemon/index.js").getAbsolutePath(),
+                    "daemon", "run");
+            builder.directory(root);
+            builder.redirectErrorStream(true);
+            builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "daemon.log")));
+            java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+            env.put("BEECODEAI_DIR", daemonDir.getAbsolutePath());
+            builder.environment().putAll(env);
+            Process process = builder.start();
+            daemonProcess = process;
+            CHILDREN.add(process);
+            writeLog(log, "daemon: started");
+        } catch (Throwable error) {
+            writeLog(log, "daemon: failed " + error);
+        }
     }
 
     /** 首次登录码：生成一次后落盘，后续启动复用。 */
@@ -301,6 +413,22 @@ public class ServerRuntimeService extends Service {
         file.setReadable(true, true);
         file.setWritable(true, true);
         return hex.toString();
+    }
+
+    /** 局域网地址写进 PUBLIC_URL，避免笔记本打开页面后跳回手机自己的 127.0.0.1。 */
+    private String publicUrl() {
+        try {
+            java.util.Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            for (NetworkInterface network : java.util.Collections.list(interfaces)) {
+                if (!network.isUp() || network.isLoopback()) continue;
+                for (InetAddress address : java.util.Collections.list(network.getInetAddresses())) {
+                    if (address instanceof Inet4Address && address.isSiteLocalAddress())
+                        return "http://" + address.getHostAddress() + ":9630";
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "http://127.0.0.1:9630";
     }
 
     private boolean waitForPort(String host, int port, long timeoutMs) throws InterruptedException {
@@ -403,6 +531,7 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         killChildren();
         worker = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
