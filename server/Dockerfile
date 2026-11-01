@@ -21,7 +21,7 @@ COPY server/package.json server/bun.lock ./
 RUN --mount=type=cache,id=beecodeai-server-bun,target=/root/.bun/install/cache,sharing=locked bun install --frozen-lockfile --ignore-scripts
 COPY server/tsconfig.json ./
 COPY server/src ./src
-COPY server/scripts/build-production.mjs ./scripts/build-production.mjs
+COPY server/scripts/build-production.mjs server/scripts/bun-license.md ./scripts/
 RUN bun run build:production -- --output /build/server-dist
 
 FROM oven/bun:1.4.4-slim AS runtime
@@ -33,6 +33,7 @@ ENV NODE_ENV=production \
     BEECODEAI_BUILD_ID=${BEECODEAI_BUILD_ID}
 LABEL org.opencontainers.image.revision="${BEECODEAI_BUILD_ID}"
 WORKDIR /app
+COPY --from=server-build /build/server/package.json ./package.json
 COPY --from=server-build /build/server-dist ./dist
 COPY server/drizzle ./drizzle
 COPY --from=web-build /build/web ./web

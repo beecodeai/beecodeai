@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const buildId = process.env.BEECODEAI_BUILD_ID
@@ -37,6 +45,10 @@ const grouped = JSON.parse(
 )
 const entries = Object.values(grouped).flat()
 const rows = []
+const bunLicenseDir = join(licensesDir, 'bun')
+mkdirSync(bunLicenseDir, { recursive: true })
+copyFileSync(new URL('./bun-license.md', import.meta.url), join(bunLicenseDir, 'LICENSE.md'))
+rows.push('| Bun | 1.4.4 | MIT | LICENSE.md |')
 for (const entry of entries) {
   const name = String(entry.name)
   const version = String(entry.versions?.[0] ?? '')

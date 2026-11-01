@@ -3,6 +3,8 @@
 本文件由 `license-checker-rseidelsohn`（npm）与 `cargo metadata`（Rust）生成，列出分发态（生产依赖）使用的第三方组件与许可。
 完整许可文本：Server 生产镜像由构建脚本收集到 `dist/licenses/`；其他组件随依赖包（npm 的 `node_modules/<包名>/LICENSE*`、Cargo registry 的包目录）。本文件不逐条复制。
 
+Server 运行时 Bun 1.4.4 按 MIT 分发；完整许可见 `server/scripts/bun-license.md`，镜像内为 `dist/licenses/bun/LICENSE.md`。
+
 生成命令：
 
 ```bash
