@@ -96,6 +96,7 @@ public class ServerRuntimeService extends Service {
     public static void stopRuntime() {
         cancelled = true;
         killChildren();
+        daemonProcess = null;
         markStopped();
     }
 
@@ -315,6 +316,13 @@ public class ServerRuntimeService extends Service {
                 writeLog(log, "daemon: no install code, skipped");
                 return;
             }
+            File daemonDir = new File(dataRoot, "daemon");
+            File configFile = new File(daemonDir, "daemon-config.json");
+            if (isDaemonConfigUsable(configFile)) {
+                writeLog(log, "daemon: existing config found, skipping enroll");
+                launchDaemon(root, dataRoot, daemonDir, log);
+                return;
+            }
             String code = new String(java.nio.file.Files.readAllBytes(codeFile.toPath()), StandardCharsets.UTF_8).trim();
             if (!code.startsWith("beecodeai_")) {
                 writeLog(log, "daemon: install code has unknown prefix");
@@ -352,35 +360,62 @@ public class ServerRuntimeService extends Service {
                 while ((line = reader.readLine()) != null) response.append(line);
             }
             String computerToken = new JSONObject(response.toString()).getString("computerToken");
-            File daemonDir = new File(dataRoot, "daemon");
             daemonDir.mkdirs();
             JSONObject local = new JSONObject();
             local.put("computerId", computerId);
             local.put("serverUrl", serverUrl);
             local.put("computerToken", computerToken);
-            File configFile = new File(daemonDir, "daemon-config.json");
             java.nio.file.Files.write(configFile.toPath(), local.toString().getBytes(StandardCharsets.UTF_8));
             configFile.setReadable(true, true);
             configFile.setWritable(true, true);
+            // enrollment code 是一次性的，写进配置后删掉，重启走已有配置。
+            java.nio.file.Files.deleteIfExists(codeFile.toPath());
             writeLog(log, "daemon: config written, starting");
 
-            ProcessBuilder builder = new ProcessBuilder(
-                    new File(root, "usr/bin/bun").getAbsolutePath(),
-                    new File(root, "daemon/index.js").getAbsolutePath(),
-                    "daemon", "run");
-            builder.directory(root);
-            builder.redirectErrorStream(true);
-            builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "daemon.log")));
-            java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
-            env.put("BEECODEAI_DIR", daemonDir.getAbsolutePath());
-            builder.environment().putAll(env);
-            Process process = builder.start();
-            daemonProcess = process;
-            CHILDREN.add(process);
-            writeLog(log, "daemon: started");
+            launchDaemon(root, dataRoot, daemonDir, log);
         } catch (Throwable error) {
             writeLog(log, "daemon: failed " + error);
         }
+    }
+
+    private boolean isDaemonConfigUsable(File configFile) {
+        try {
+            if (!configFile.isFile()) return false;
+            JSONObject config = new JSONObject(new String(
+                    java.nio.file.Files.readAllBytes(configFile.toPath()), StandardCharsets.UTF_8));
+            return config.has("computerId") && config.has("serverUrl")
+                    && config.getString("computerToken").length() > 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void launchDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(
+                new File(root, "usr/bin/bun").getAbsolutePath(),
+                new File(root, "daemon/index.js").getAbsolutePath(),
+                "daemon", "run");
+        builder.directory(root);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "daemon.log")));
+        java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+        env.put("BEECODEAI_DIR", daemonDir.getAbsolutePath());
+        builder.environment().putAll(env);
+        Process process = builder.start();
+        daemonProcess = process;
+        CHILDREN.add(process);
+        writeLog(log, "daemon: started");
+        Thread watcher = new Thread(() -> {
+            try {
+                process.waitFor();
+            } catch (InterruptedException ignored) {
+            } finally {
+                CHILDREN.remove(process);
+                if (daemonProcess == process) daemonProcess = null;
+            }
+        }, "bee-daemon-watch");
+        watcher.setDaemon(true);
+        watcher.start();
     }
 
     /** 首次登录码：生成一次后落盘，后续启动复用。 */
@@ -533,6 +568,7 @@ public class ServerRuntimeService extends Service {
     public void onDestroy() {
         if (instance == this) instance = null;
         killChildren();
+        daemonProcess = null;
         worker = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
