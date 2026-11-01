@@ -28,9 +28,9 @@ export const IMAGES = Object.freeze([
 	{
 		key: "meilisearch",
 		ref: "meilisearch",
-		tag: "v1.53.1",
-		source: "docker.io/getmeili/meilisearch:v1.53.1",
-		archive: "meilisearch-v1.53.1.docker",
+		tag: "v1.56.0",
+		source: "docker.io/getmeili/meilisearch:v1.56.0",
+		archive: "meilisearch-v1.56.0.docker",
 	},
 	{
 		key: "gitea",

@@ -8,6 +8,8 @@ services:
     environment:
       MEILI_ENV: production
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+      # 数据目录跨版本必须显式升级；已是当前版本时为空操作。
+      MEILI_UPGRADE_DB: "true"
     volumes:
       - "meilisearch-data:/meili_data"
     networks:
