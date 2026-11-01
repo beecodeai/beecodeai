@@ -148,6 +148,20 @@
             android:textColor="#666666"
             android:textSize="14sp" />
 
+        <EditText
+            android:id="@+id/adb_pair_code"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="@string/server_control_adb_code_hint"
+            android:inputType="number"
+            android:maxLength="6"
+            android:textColor="#1A1A1A"
+            android:textColorHint="#9E9E9E"
+            android:textSize="14sp"
+            android:importantForAutofill="no"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/adb_action"
             android:layout_width="match_parent"

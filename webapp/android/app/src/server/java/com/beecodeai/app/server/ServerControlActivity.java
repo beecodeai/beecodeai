@@ -52,6 +52,7 @@ public class ServerControlActivity extends Activity {
     private View adbDot;
     private TextView adbStatus;
     private TextView adbDetail;
+    private EditText adbCode;
     private Button adbAction;
     private String addressValue = "";
     private String lastRender = "";
@@ -71,6 +72,7 @@ public class ServerControlActivity extends Activity {
         adbDot = findViewById(R.id.adb_dot);
         adbStatus = findViewById(R.id.adb_status);
         adbDetail = findViewById(R.id.adb_detail);
+        adbCode = findViewById(R.id.adb_pair_code);
         adbAction = findViewById(R.id.adb_action);
         adbAction.setOnClickListener((view) -> adbAction());
 
@@ -187,14 +189,9 @@ public class ServerControlActivity extends Activity {
         } else if (AdbController.STATE_WAITING_PAIR.equals(state)) {
             adbStatus.setText(R.string.server_control_adb_waiting);
             String error = adb.detail();
-            boolean overlay = FloatingAdbView.canDrawOverlays(this);
-            if (!overlay) {
-                adbDetail.setText(R.string.server_control_adb_overlay_needed);
-            } else {
-                adbDetail.setText(error != null && !error.isEmpty()
-                        ? error
-                        : getString(R.string.server_control_adb_waiting_detail));
-            }
+            adbDetail.setText(error != null && !error.isEmpty()
+                    ? error
+                    : getString(R.string.server_control_adb_waiting_detail));
             setDot(adbDot, COLOR_PENDING);
         } else if (connected) {
             adbStatus.setText(R.string.server_control_adb_connected);
@@ -209,18 +206,16 @@ public class ServerControlActivity extends Activity {
         }
 
         boolean pairing = AdbController.STATE_WAITING_PAIR.equals(state);
-        boolean needsOverlay = pairing && !FloatingAdbView.canDrawOverlays(this);
-        if (AdbController.STATE_NOT_READY.equals(state) || connected || (pairing && !needsOverlay)) {
+        adbCode.setVisibility(pairing ? View.VISIBLE : View.GONE);
+        if (AdbController.STATE_NOT_READY.equals(state) || connected) {
             adbAction.setVisibility(View.GONE);
         } else {
             adbAction.setVisibility(View.VISIBLE);
-            if (needsOverlay) {
-                adbAction.setText(R.string.server_control_adb_overlay_action);
-            } else {
-                adbAction.setText(AdbController.STATE_OFF.equals(state)
-                        ? R.string.server_control_adb_open_settings
-                        : R.string.server_control_adb_retry);
-            }
+            adbAction.setText(pairing
+                    ? R.string.server_control_adb_pair
+                    : AdbController.STATE_OFF.equals(state)
+                    ? R.string.server_control_adb_open_settings
+                    : R.string.server_control_adb_retry);
         }
     }
 
@@ -232,7 +227,15 @@ public class ServerControlActivity extends Activity {
             return;
         }
         if (AdbController.STATE_WAITING_PAIR.equals(state)) {
-            FloatingAdbView.openPermissionSettings(this);
+            String code = adbCode.getText().toString().trim();
+            if (!code.matches("\\d{6}")) {
+                Toast.makeText(this, R.string.server_control_adb_code_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            adb.pair(code, () -> handler.post(() -> {
+                adbCode.setText("");
+                renderStatus();
+            }));
             return;
         }
         adb.refresh(true);

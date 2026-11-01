@@ -6,7 +6,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- 服务端不需要 webapp 插件带进来的相机/麦克风/定位权限，显式移除。 -->
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
