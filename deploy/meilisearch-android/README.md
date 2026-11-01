@@ -42,6 +42,10 @@ deploy/meilisearch-android/build/v1.56.0/
 （`webapp/android/app/src/server/assets/runtime/usr/bin/meilisearch`），manifest 才会把它
 标成可执行；本脚本不直接写 assets。
 
+**sha256 只标识单次构建的产物，不能跨构建比对**：同参数全量重建的字节可能不同（实测差约
+37KB，集中在地址表区域，段大小不变）；同一份 target 下没有重编时字节一致。打包侧核对的是
+同一次构建写出的 `build-info.json` 里的 sha，不要拿 CI 的 sha 和本地 sha 对。
+
 源码与 cargo target 缓存在 `tmp/meilisearch-android/<version>/`（都是 gitignore 的目录），
 换参数重编只重跑受影响的 crate。
 
@@ -88,8 +92,8 @@ libc 的 malloc。
 
 1. 改 `version.txt` 为新的 tag（例如 `v1.57.0`）。
 2. 跑一次构建。如果上游换了 `rust-toolchain.toml`，脚本会自动装对应 toolchain 的 android target。
-3. 看体积是否还在 60MB 内、`build-info.json` 的 sha256 是否变了。
-4. 改了产物就把 sha256 和体积同步给 44509（APK 侧对比估算值）。
+3. 看体积是否还在 60MB 内，以及 `build-info.json` 的 `signature` 是否如预期（版本 / NDK / rust channel）。
+4. 把新的体积和 gzip 估算同步给打包侧（APK 增量对比估算值）；sha256 随构建次变化，不作为升级信号。
 
 ## 失败怎么排
 
