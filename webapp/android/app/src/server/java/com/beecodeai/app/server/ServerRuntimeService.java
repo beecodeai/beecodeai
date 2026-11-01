@@ -246,6 +246,10 @@ public class ServerRuntimeService extends Service {
             detail = "服务已启动 · 首次登录码 " + bootstrapCode;
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
+            // adb 随运行时一起解压，运行环境就绪后才可能可用。
+            AdbController adb = AdbController.get(this);
+            adb.startDiscovery();
+            adb.refresh(true);
         } catch (Throwable error) {
             if (cancelled) return;
             Log.e(TAG, "runtime failed", error);
@@ -540,7 +544,7 @@ public class ServerRuntimeService extends Service {
      * Android 没有系统 CA 目录，Node（SSL_CERT_FILE）、curl（CURL_CA_BUNDLE）、
      * git（GIT_SSL_CAINFO）都要显式指向运行时自带的证书，否则 HTTPS 全部握手失败。
      */
-    private java.util.Map<String, String> runtimeEnvironment(File root, File dataRoot) {
+    static java.util.Map<String, String> runtimeEnvironment(File root, File dataRoot) {
         String prefix = new File(root, "usr").getAbsolutePath();
         String cert = new File(root, "usr/etc/tls/cert.pem").getAbsolutePath();
         java.util.Map<String, String> env = new java.util.HashMap<>();

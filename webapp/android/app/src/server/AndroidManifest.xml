@@ -26,6 +26,12 @@
         </service>
 
         <activity
+            android:name=".server.PairCodeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
             android:name=".server.ServerControlActivity"
             android:exported="false"
             android:label="@string/server_control_title"
