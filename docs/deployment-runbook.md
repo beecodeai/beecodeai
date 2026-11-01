@@ -2,9 +2,18 @@
 
 适用 buildId 形态 `YYYYMMDDHHMMSS-<git12>`。一个构建只有一个 buildId；server 镜像内自带 `/app/server-artifacts/<buildId>/`，不再挂载宿主机制品目录。
 
+> **两套安装器**：§2 的「一键安装」用 `install-quick.sh`（推荐，本手册主线）；标有「组件安装器」的章节（§1 的 release/config/components 结构、§3、§4、§6）只适用于离线包里的 `install.sh`。那套已冻结：只维护、不改造、不在一键安装流程里。
+
 ## 1. 目录
 
 部署根：`~/deploy/beecodeai-<deployment>/`
+
+一键安装器（install-quick.sh）的目录：
+
+    ~/deploy/beecodeai-<deployment>/
+      compose.yaml                生成的字面量，0600（docker compose ps/logs 直接用）
+      config/deploy.env           0600，共享配置与登录码
+
 
     release/                      root:root 0755，升级整体替换
       install.sh                  生成的一体化安装器
@@ -39,33 +48,30 @@
 
 ## 2. 安装
 
+一键安装（推荐；在线先落盘，再执行）：
+
+    curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh
+
 离线包目录内：
 
-    cd beecodeai-<buildId>
-    ./install.sh
+    ./install-quick.sh
 
-在线（先落盘）：
-
-    curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh
-    sudo bash /tmp/beecodeai-install.sh
-
-可选参数：
-
-    --deployment <代号>   默认本包构建代号；传了换部署根
-    --port <端口>         默认 9630
-    --public-url <URL>    不传自动探测
-    --help
+参数、平台前提、装完输出见 [server-install.md](./server-install.md)。
 
 安装器做这些事：
 
-1. 非 root 自动 sudo；只允许通过 sudo 以普通用户执行。
-2. 检查 Docker/Compose，必要时运行 `docker-install.sh`；检查 6 GiB 可用空间。
-3. 按 `uname -m` 选 amd64/arm64；有 `images/<arch>/` 就 `docker load`，否则从 `IMAGE_REGISTRY` pull。
-4. 创建/保留 `config/deploy.env`；生成缺失的 DB_PASSWORD、SECRET_KEY、BOOTSTRAP_CODE、OIDC secret。
-5. 展开 `release/`，再依次运行 postgres → meilisearch → server；Gitea 不默认装。
-6. 输出 Server URL、buildId、部署根、配置路径。
+1. 以当前用户运行，**不需要 root**；只有「装 Docker」和「Docker 权限不足改走 sudo docker」会用到 sudo。
+2. 检查 Docker / Compose v2；缺 Docker 且是 Ubuntu / Debian / CentOS 系时自动装，其他系统只提示。
+3. 按 uname -m 选 amd64/arm64；有 images/<arch>/ 就 docker load，否则从镜像仓库 pull。
+4. 生成/复用 config/deploy.env（DB_PASSWORD、SECRET_KEY、MEILI_MASTER_KEY、BOOTSTRAP_CODE、PUBLIC_URL、PORT）。
+5. 起 postgres → meilisearch → server，等 healthcheck 通过。
+6. 输出访问地址、登录码、配置路径、buildId、睡眠提示。
 
-`config/deploy.env` 是共享配置；组件自己的端口/镜像/外部 DB 放在 `config/components/<c>/<c>.env`。不要手工改 `compose.env`/`compose.yaml`，重跑安装器会覆盖。
+compose 写在部署根的 compose.yaml（0600，值已写入），可直接 docker compose ps / logs。
+
+### 组件安装器（冻结，不在本流程内）
+
+离线包里另有 install.sh：原有组件安装器，能力更全（可加 Gitea / runner / 备份），行为与文档见 [../deploy/installer/README.md](../deploy/installer/README.md)。本流程不改它、不验它；两套安装器不能装在同一部署代号上（容器名与 compose 项目名会撞）。
 
 ## 3. 组件运维
 

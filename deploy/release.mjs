@@ -105,6 +105,7 @@ export function release({
 	distDir = join(root, "dist"),
 	buildDir = join(root, "build"),
 	installScriptPath = join(buildDir, "install.sh"),
+	quickInstallScriptPath = join(buildDir, "install-quick.sh"),
 	readmePath = join(buildDir, "deploy-assets", "README.md"),
 } = {}) {
 	const buildInfoPath = join(distDir, "build-info.json");
@@ -118,6 +119,7 @@ export function release({
 	assertFile(join(artifactsDir, "metadata.json"), "build/server-artifacts/<buildId>/metadata.json");
 	validateMetadata(artifactsDir, buildId);
 	assertFile(installScriptPath, "build/install.sh");
+	assertFile(quickInstallScriptPath, "build/install-quick.sh");
 	assertFile(readmePath, "build/deploy-assets/README.md");
 
 	const finalDir = join(distDir, "release", "beecodeai-" + buildId);
@@ -127,6 +129,9 @@ export function release({
 	try {
 		cpSync(installScriptPath, join(staging, "install.sh"));
 		chmodSync(join(staging, "install.sh"), 0o755);
+		// 一键安装器：与组件安装器并排放在包里，各装各的。
+		cpSync(quickInstallScriptPath, join(staging, "install-quick.sh"));
+		chmodSync(join(staging, "install-quick.sh"), 0o755);
 		cpSync(readmePath, join(staging, "README.md"));
 		chmodSync(join(staging, "README.md"), 0o644);
 
@@ -179,7 +184,9 @@ function printInstructions(result) {
 	console.log("");
 	console.log("Verify:");
 	console.log("  cd " + result.directory + " && sha256sum -c SHA256SUMS");
-	console.log("Install:");
+	console.log("Install (一键安装，推荐):");
+	console.log("  cd " + result.directory + " && ./install-quick.sh");
+	console.log("Install (组件安装器，完整能力):");
 	console.log("  cd " + result.directory + " && ./install.sh");
 }
 

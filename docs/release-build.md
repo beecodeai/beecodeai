@@ -65,13 +65,16 @@ Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows
 
 产出 `dist/release/beecodeai-<buildId>/`：
 
-    install.sh
+    install.sh                   组件安装器（完整能力：可加 Gitea / runner / 备份；冻结，只维护不改造）
+    install-quick.sh             一键安装器（推荐：只装 server + postgres + meilisearch）
     README.md
     SHA256SUMS
     images/amd64/  6 个 .docker
     images/arm64/  6 个 .docker
 
-`install.sh` 是生成文件，内含安装器资产 payload；在线包与离线包同一个文件。首次安装：同目录有 `images/<arch>/` 就 load，否则 pull；重跑时 `config/deploy.env` 的 `IMAGE_REGISTRY` 有值=在线、空=离线，避免 `release/install.sh` 因没有 images 目录误翻成在线。`images/<arch>/` 固定 6 个归档：server、postgres、meilisearch、gitea、gitea-runner、node。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
+两个安装器都由 `deploy/build-install-script.mjs` 生成：`install.sh` 内含资产 payload；`install-quick.sh` 只替换 BUILD_ID、镜像仓库与两个依赖镜像 tag 四个常量。两者都靠同目录有没有 `images/<arch>/` 判断在线还是离线（有就 load，没有就 pull），镜像目录固定 6 个归档：server、postgres、meilisearch、gitea、gitea-runner、node——是一键安装器与组件安装器两套的并集，不因一键安装器只用三个就裁掉。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
+
+两套安装器**不能装在同一部署代号上**（容器名与 compose 项目名会撞）；要用另一套就换 `--deployment`，或先清理旧部署。
 
 release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `FileName` 必须在 files 中；server 归档必须含 `manifest.json` 引用的全部 blob。任一失败终止，不产出半包。
 
@@ -85,6 +88,19 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
       --build-id <buildId> --arm64-ref <registry>/<ns>/beecodeai-server:<buildId>-arm64
 
 发布 5 个依赖镜像 mirror + `beecodeai-server:<buildId>` 多架构 manifest，并把 `latest` 指到同一 digest。server 镜像直接以仓库根为 build context（`Dockerfile.dockerignore` 只放行 `build/server-artifacts`），不需要把制品复制到根目录。
+
+
+## 发布在线安装器
+
+站点 `https://code.ezboti.com/install.sh` 提供的是**一键安装器**（`build/install-quick.sh` 的内容）。发布在 beecodeai-web 仓库做编排，构建留在本仓库：
+
+1. `node deploy/build-all.mjs` → `node deploy/release.mjs` → `TCR_USERNAME=... TCR_PASSWORD=... node deploy/publish-images.mjs --build-id <buildId>`
+2. 把 `build/install-quick.sh` 覆盖到 beecodeai-web 的 `public/install.sh`，**与站点文档改动同一个提交**
+3. `cd beecodeai-web && ./deploy-makers`
+4. 校验三条：`curl -fsSL https://code.ezboti.com/install.sh | sha256sum` 等于本地文件；文件里 `BUILD_ID=` 等于 `dist/build-info.json` 的 buildId；在一台干净 VM 上按站点那行命令装一遍
+5. 回滚：`git -C beecodeai-web checkout <上一提交> -- public/install.sh`，再 `./deploy-makers`，重跑第 4 条校验
+
+硬约束：**先推镜像、再发脚本**（否则用户拿到脚本拉不到镜像）。镜像 tag 不可变，所以回滚只需改站点指针。
 
 ## 验收
 

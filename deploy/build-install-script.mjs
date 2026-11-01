@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+	appendFileSync,
 	chmodSync,
 	cpSync,
 	existsSync,
@@ -10,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { IMAGES, NAMESPACE, REGISTRY, localImageRef } from "./images.mjs";
+import { IMAGES, NAMESPACE, REGISTRY, imageSpec, localImageRef } from "./images.mjs";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -41,6 +42,23 @@ export function buildInstallScript(context) {
 	chmodSync(join(assetsDir, "docker-install.sh"), 0o755);
 	chmodSync(join(assetsDir, "cleanup-server-images.sh"), 0o755);
 
+	// 离线包里有两个安装器，产物 README 要说清楚；源 README（组件安装器）保持不动。
+	appendFileSync(
+		join(assetsDir, "README.md"),
+		[
+			"",
+			"## 两个安装器的区别",
+			"",
+			"本包内有两个安装器，各装各的，**不能装在同一个部署代号上**（容器名与 compose 项目名会撞）：",
+			"",
+			"- install-quick.sh：一键安装，只装 server + postgres + meilisearch；不需要 root，支持 Linux / macOS / WSL2，中文输出带访问地址与登录码。推荐用这个。",
+			"- install.sh：组件安装器，能力更全（可加 Gitea / runner / 备份），需要 root，仅 Linux。本说明后面写的都是它。",
+			"",
+			"两者都按同目录有没有 images/<arch>/ 决定离线 load 还是在线 pull。",
+			"",
+		].join("\n"),
+	);
+
 	const images = IMAGES.map(
 		(spec) => localImageRef(spec, context.buildId) + "|" + spec.archive,
 	).join("\n");
@@ -70,5 +88,18 @@ export function buildInstallScript(context) {
 		throw new Error("install.sh template placeholder was not replaced");
 	writeFileSync(output, rendered);
 	chmodSync(output, 0o755);
+
+	// 一键安装器（独立版）：与组件安装器同一个构建步骤，只替换四个常量。
+	const quickTemplate = readFileSync(join(source, "install-quick.sh"), "utf8");
+	const quickOutput = join(context.buildDir, "install-quick.sh");
+	const quickRendered = quickTemplate
+		.replaceAll("__BUILD_ID__", context.buildId)
+		.replaceAll("__IMAGE_REGISTRY__", registry)
+		.replaceAll("__POSTGRES_IMAGE__", localImageRef(imageSpec("postgres"), context.buildId))
+		.replaceAll("__MEILISEARCH_IMAGE__", localImageRef(imageSpec("meilisearch"), context.buildId));
+	const leftover = quickRendered.match(/__[A-Z_]+__/g);
+	if (leftover) throw new Error("install-quick.sh placeholder was not replaced: " + [...new Set(leftover)].join(", "));
+	writeFileSync(quickOutput, quickRendered);
+	chmodSync(quickOutput, 0o755);
 	return output;
 }
