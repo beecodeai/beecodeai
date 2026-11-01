@@ -311,16 +311,17 @@ public class ServerRuntimeService extends Service {
     /** 读取控制面粘贴的配置码，换 computerToken 后拉起 daemon。失败只记日志，不阻断 Server。 */
     private void startDaemon(File root, File dataRoot, FileOutputStream log) {
         try {
-            File codeFile = new File(dataRoot, "daemon-code.txt");
-            if (!codeFile.isFile()) {
-                writeLog(log, "daemon: no install code, skipped");
-                return;
-            }
             File daemonDir = new File(dataRoot, "daemon");
             File configFile = new File(daemonDir, "daemon-config.json");
+            // 已有配置优先：一次 enroll 之后 code 文件会被删掉，不能再拿它当启动前提。
             if (isDaemonConfigUsable(configFile)) {
                 writeLog(log, "daemon: existing config found, skipping enroll");
                 launchDaemon(root, dataRoot, daemonDir, log);
+                return;
+            }
+            File codeFile = new File(dataRoot, "daemon-code.txt");
+            if (!codeFile.isFile()) {
+                writeLog(log, "daemon: no config and no install code, skipped");
                 return;
             }
             String code = new String(java.nio.file.Files.readAllBytes(codeFile.toPath()), StandardCharsets.UTF_8).trim();
