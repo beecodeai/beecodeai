@@ -1,17 +1,9 @@
 package com.beecodeai.app.server;
 
-import android.Manifest;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
-import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -38,9 +30,6 @@ final class AdbController {
     static final String STATE_WAITING_PAIR = "waiting_pair";
     static final String STATE_CONNECTED = "connected";
     static final String STATE_DISCONNECTED = "disconnected";
-
-    static final int NOTIFICATION_ID = 44527;
-    private static final String CHANNEL_ID = "beecodeai-adb";
 
     private static final String PAIRING_SERVICE = "_adb-tls-pairing._tcp";
     private static final String CONNECT_SERVICE = "_adb-tls-connect._tcp";
@@ -73,7 +62,6 @@ final class AdbController {
     private volatile String lastError = "";
     private volatile boolean connected;
     private volatile boolean busy;
-    private volatile boolean pairingNotified;
 
     static volatile String state = STATE_OFF;
 
@@ -142,7 +130,6 @@ final class AdbController {
         if (!available()) {
             state = STATE_NOT_READY;
             lastError = "";
-            hidePairCodeNotification();
             return;
         }
         if (pairPort > 0 && System.currentTimeMillis() - pairSeenAt > 300_000L) {
@@ -154,14 +141,12 @@ final class AdbController {
             state = STATE_OFF;
             lastError = "";
             connected = false;
-            hidePairCodeNotification();
             return;
         }
         if (!connected) checkState(force);
         if (connected) {
             state = STATE_CONNECTED;
             lastError = "";
-            hidePairCodeNotification();
             return;
         }
         if (pairPort > 0) {
@@ -169,40 +154,7 @@ final class AdbController {
             return;
         }
         state = STATE_DISCONNECTED;
-        hidePairCodeNotification();
         connectIfPossible(force);
-    }
-
-    /** 配对弹窗一失焦端口就关，所以配对码只能从通知的分支回复填，不能切回本应用。 */
-    private void showPairCodeNotification() {
-        if (Build.VERSION.SDK_INT >= 33
-                && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
-        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager == null) return;
-        manager.createNotificationChannel(new NotificationChannel(
-                CHANNEL_ID, "设备控制", NotificationManager.IMPORTANCE_HIGH));
-        Intent intent = new Intent(context, PairCodeActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("输入配对码")
-                .setContentText("点这里填写「无线调试」里的 6 位数字")
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-                .build();
-        manager.notify(NOTIFICATION_ID, notification);
-        pairingNotified = true;
-    }
-
-    private void hidePairCodeNotification() {
-        if (!pairingNotified) return;
-        pairingNotified = false;
-        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) manager.cancel(NOTIFICATION_ID);
     }
 
     private boolean wirelessDebuggingEnabled() {
@@ -369,7 +321,6 @@ final class AdbController {
                             pairSeenAt = System.currentTimeMillis();
                             lastError = "";
                             state = STATE_WAITING_PAIR;
-                            showPairCodeNotification();
                         } else {
                             connectHost = host;
                             connectPort = port;

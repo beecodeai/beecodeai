@@ -95,6 +95,7 @@ public class ServerRuntimeService extends Service {
     /** 停止运行环境：先杀掉本服务启动的进程，避免 PG/Server 变成占端口的孤儿。 */
     public static void stopRuntime() {
         cancelled = true;
+        FloatingAdbView.hide();
         killChildren();
         daemonProcess = null;
         markStopped();
@@ -250,6 +251,7 @@ public class ServerRuntimeService extends Service {
             AdbController adb = AdbController.get(this);
             adb.startDiscovery();
             adb.refresh(true);
+            FloatingAdbView.show(this);
         } catch (Throwable error) {
             if (cancelled) return;
             Log.e(TAG, "runtime failed", error);
@@ -580,6 +582,7 @@ public class ServerRuntimeService extends Service {
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
+        FloatingAdbView.hide();
         killChildren();
         daemonProcess = null;
         worker = null;

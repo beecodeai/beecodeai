@@ -187,9 +187,14 @@ public class ServerControlActivity extends Activity {
         } else if (AdbController.STATE_WAITING_PAIR.equals(state)) {
             adbStatus.setText(R.string.server_control_adb_waiting);
             String error = adb.detail();
-            adbDetail.setText(error != null && !error.isEmpty()
-                    ? error
-                    : getString(R.string.server_control_adb_waiting_detail));
+            boolean overlay = FloatingAdbView.canDrawOverlays(this);
+            if (!overlay) {
+                adbDetail.setText(R.string.server_control_adb_overlay_needed);
+            } else {
+                adbDetail.setText(error != null && !error.isEmpty()
+                        ? error
+                        : getString(R.string.server_control_adb_waiting_detail));
+            }
             setDot(adbDot, COLOR_PENDING);
         } else if (connected) {
             adbStatus.setText(R.string.server_control_adb_connected);
@@ -204,13 +209,18 @@ public class ServerControlActivity extends Activity {
         }
 
         boolean pairing = AdbController.STATE_WAITING_PAIR.equals(state);
-        if (AdbController.STATE_NOT_READY.equals(state) || connected || pairing) {
+        boolean needsOverlay = pairing && !FloatingAdbView.canDrawOverlays(this);
+        if (AdbController.STATE_NOT_READY.equals(state) || connected || (pairing && !needsOverlay)) {
             adbAction.setVisibility(View.GONE);
         } else {
             adbAction.setVisibility(View.VISIBLE);
-            adbAction.setText(AdbController.STATE_OFF.equals(state)
-                    ? R.string.server_control_adb_open_settings
-                    : R.string.server_control_adb_retry);
+            if (needsOverlay) {
+                adbAction.setText(R.string.server_control_adb_overlay_action);
+            } else {
+                adbAction.setText(AdbController.STATE_OFF.equals(state)
+                        ? R.string.server_control_adb_open_settings
+                        : R.string.server_control_adb_retry);
+            }
         }
     }
 
@@ -219,6 +229,10 @@ public class ServerControlActivity extends Activity {
         String state = AdbController.state;
         if (AdbController.STATE_OFF.equals(state)) {
             adb.openDeveloperSettings();
+            return;
+        }
+        if (AdbController.STATE_WAITING_PAIR.equals(state)) {
+            FloatingAdbView.openPermissionSettings(this);
             return;
         }
         adb.refresh(true);
