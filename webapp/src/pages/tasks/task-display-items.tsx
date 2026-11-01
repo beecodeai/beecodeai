@@ -226,7 +226,6 @@ export function TaskDisplayItemContent({
           onPreviewRequest={onPreviewRequest}
           imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           reactions={renderReactions}
-          variant={item.type === 'task_created' ? 'task-brief' : undefined}
         />
       </div>
     )
