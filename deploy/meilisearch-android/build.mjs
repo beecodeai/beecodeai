@@ -148,11 +148,13 @@ export function buildSignature(input) {
   }
 }
 
-export function needsRebuild({ force, outputExists, previous, next }) {
+export function needsRebuild({ force, outputExists, previousBuildInfo, signature }) {
   if (force) return true
   if (!outputExists) return true
-  if (!previous) return true
-  return JSON.stringify(previous) !== JSON.stringify(next)
+  // build-info.json 里除签名还有体积、sha256、构建时间；只比 signature 字段，
+  // 否则每次都会因为那些字段不同而重编（复用分支变成死代码）。
+  if (!previousBuildInfo?.signature) return true
+  return JSON.stringify(previousBuildInfo.signature) !== JSON.stringify(signature)
 }
 
 /** 校验产物的静态属性；构建机跑不了 aarch64，只能做到这里，真机验证在 44509。 */
@@ -291,12 +293,12 @@ function main() {
     ndkRevision: ndk.revision,
     rustChannel,
   })
-  const previous = readJsonIfExists(buildInfoPath)
+  const previousBuildInfo = readJsonIfExists(buildInfoPath)
   const reuse = !needsRebuild({
     force: options.force,
     outputExists: existsSync(binaryPath),
-    previous,
-    next,
+    previousBuildInfo,
+    signature: next,
   })
   if (reuse) {
     log(`复用已有产物（签名一致）：${binaryPath}`)
@@ -349,7 +351,7 @@ function main() {
 
   const gzipBytes = gzipSync(buffer, { level: 9 }).length
   const buildInfo = {
-    ...next,
+    signature: next,
     sizeBytes: buffer.length,
     gzipBytes,
     sha256: sha256(buffer),

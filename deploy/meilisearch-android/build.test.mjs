@@ -45,25 +45,56 @@ test('pickNdk 只认 NDK_MAJOR，多个补丁版本取最高', () => {
   assert.equal(NDK_MAJOR, 27)
 })
 
-test('needsRebuild：NDK 或 tarball 变化、--force、缺产物都要重编', () => {
-  const base = buildSignature({
+test('needsRebuild：真实 build-info 形状下能复用，NDK/tarball 变化才重编', () => {
+  const signature = buildSignature({
     version: 'v1.56.0',
     sourceSha256: 'aaa',
     ndkRevision: '27.1.12297006',
     rustChannel: '1.98.1',
   })
-  const same = { ...base }
-  const otherNdk = { ...base, ndkRevision: '27.2.00000000' }
-  const otherSource = { ...base, sourceSha256: 'bbb' }
-  assert.equal(needsRebuild({ force: false, outputExists: true, previous: base, next: same }), false)
-  assert.equal(needsRebuild({ force: false, outputExists: false, previous: base, next: same }), true)
-  assert.equal(needsRebuild({ force: false, outputExists: true, previous: undefined, next: same }), true)
-  assert.equal(needsRebuild({ force: false, outputExists: true, previous: base, next: otherNdk }), true)
+  const buildInfo = (overrides = {}) => ({
+    signature: { ...signature, ...overrides },
+    sizeBytes: 48043608,
+    gzipBytes: 22020096,
+    sha256: 'deadbeef',
+    builtAt: '2026-11-01T08:00:00.000Z',
+  })
+
+  // build-info.json 里还有体积/sha256/构建时间，不能因为这些字段不同就重编。
   assert.equal(
-    needsRebuild({ force: false, outputExists: true, previous: base, next: otherSource }),
+    needsRebuild({ force: false, outputExists: true, previousBuildInfo: buildInfo(), signature }),
+    false,
+  )
+  assert.equal(
+    needsRebuild({
+      force: false,
+      outputExists: true,
+      previousBuildInfo: buildInfo({ ndkRevision: '27.2.00000000' }),
+      signature,
+    }),
     true,
   )
-  assert.equal(needsRebuild({ force: true, outputExists: true, previous: base, next: same }), true)
+  assert.equal(
+    needsRebuild({
+      force: false,
+      outputExists: true,
+      previousBuildInfo: buildInfo({ sourceSha256: 'bbb' }),
+      signature,
+    }),
+    true,
+  )
+  assert.equal(
+    needsRebuild({ force: false, outputExists: false, previousBuildInfo: buildInfo(), signature }),
+    true,
+  )
+  assert.equal(
+    needsRebuild({ force: false, outputExists: true, previousBuildInfo: undefined, signature }),
+    true,
+  )
+  assert.equal(
+    needsRebuild({ force: true, outputExists: true, previousBuildInfo: buildInfo(), signature }),
+    true,
+  )
 })
 
 test('verifyArtifactFacts：合格产物没有问题，越界逐条报出', () => {

@@ -35,16 +35,22 @@ node deploy/meilisearch-android/build.mjs --output /path/to/dir
 ```
 deploy/meilisearch-android/build/v1.56.0/
   meilisearch-android-aarch64   # strip 过的二进制
-  build-info.json               # 版本、NDK、rust channel、源码/产物 sha256、体积、gzip 估算
+  build-info.json               # signature + 体积、gzip 估算、sha256、构建时间
 ```
+
+接入 APK 时把产物改名为 `usr/bin/meilisearch` 放进 runtime assets
+（`webapp/android/app/src/server/assets/runtime/usr/bin/meilisearch`），manifest 才会把它
+标成可执行；本脚本不直接写 assets。
 
 源码与 cargo target 缓存在 `tmp/meilisearch-android/<version>/`（都是 gitignore 的目录），
 换参数重编只重跑受影响的 crate。
 
 ### 产物复用签名
 
-只有签名一致才复用旧产物。签名包含：`version.txt`、**源码 tarball 的 sha256**、
-**NDK 的 Pkg.Revision**、Rust channel、target、API level、features。
+只有签名一致才复用旧产物。签名存在 `build-info.json` 的 `signature` 字段里，包含：
+`version.txt`、**源码 tarball 的 sha256**、**NDK 的 Pkg.Revision**、Rust channel、target、
+API level、features。比较时只比 `signature`，不把体积、sha256、构建时间算进去——否则每次
+都会重编。
 
 只按版本号判断是不行的——换了 NDK 27.x 补丁版本、或上游同名 tag 的 tarball 变了，都会
 静默复用旧产物，这是这个脚本最容易骗人的地方。
