@@ -178,7 +178,12 @@ const disableUser: RpcHandler = async (ctx, raw) => {
 
 const createInvite: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ email: EmailSchema }), raw)
-  return ctx.deps.humanAuth.createInvite(p.email, principal(ctx).userId, requestContext(ctx))
+  return ctx.deps.humanAuth.createInvite(
+    p.email,
+    principal(ctx).userId,
+    requestContext(ctx),
+    ctx.requestOrigin,
+  )
 }
 
 const createPasswordReset: RpcHandler = async (ctx, raw) => {
@@ -187,6 +192,7 @@ const createPasswordReset: RpcHandler = async (ctx, raw) => {
     p.userId,
     principal(ctx).userId,
     requestContext(ctx),
+    ctx.requestOrigin,
   )
 }
 

@@ -8,6 +8,7 @@ import { sha256 } from './hash.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
 import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
+import { resolveShareLinkBaseUrl } from './request-origin.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
 
 type HumanAuthTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
@@ -795,7 +796,12 @@ export class HumanAuthService {
     return result.user
   }
 
-  async createInvite(email: string, createdByUserId: number, context: AuditRequestContext = {}) {
+  async createInvite(
+    email: string,
+    createdByUserId: number,
+    context: AuditRequestContext = {},
+    requestOrigin?: string,
+  ) {
     const now = Date.now()
     const code = randomCode(12)
     const expiresAt = now + ACTION_TTL_MS
@@ -844,10 +850,11 @@ export class HumanAuthService {
       })
       return created
     })
+    const baseUrl = resolveShareLinkBaseUrl(requestOrigin, this.options.publicUrl)
     return {
       actionId: action.id,
       inviteCode: code,
-      inviteUrl: `${this.options.publicUrl}/#/invite?code=${encodeURIComponent(code)}`,
+      inviteUrl: `${baseUrl}/#/invite?code=${encodeURIComponent(code)}`,
       expiresAt,
     }
   }
@@ -856,6 +863,7 @@ export class HumanAuthService {
     userId: number,
     createdByUserId: number,
     context: AuditRequestContext = {},
+    requestOrigin?: string,
   ) {
     const now = Date.now()
     const code = randomCode(12)
@@ -903,10 +911,11 @@ export class HumanAuthService {
       })
       return created
     })
+    const baseUrl = resolveShareLinkBaseUrl(requestOrigin, this.options.publicUrl)
     return {
       actionId: action.id,
       resetCode: code,
-      resetUrl: `${this.options.publicUrl}/#/password-reset?code=${encodeURIComponent(code)}`,
+      resetUrl: `${baseUrl}/#/password-reset?code=${encodeURIComponent(code)}`,
       expiresAt,
     }
   }
