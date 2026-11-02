@@ -8,6 +8,10 @@ export const Methods = {
     status: 'daemon/gitea/status',
     clear: 'daemon/gitea/clear',
   },
+  gitKey: {
+    status: 'daemon/gitKey/status',
+    generate: 'daemon/gitKey/generate',
+  },
   skill: { list: 'daemon/skill/list', read: 'daemon/skill/read' },
   agent: {
     modelOptions: 'daemon/agent/modelOptions',
@@ -84,6 +88,7 @@ export const Methods = {
 export type MethodPath =
   | (typeof Methods.computer)[keyof typeof Methods.computer]
   | (typeof Methods.gitea)[keyof typeof Methods.gitea]
+  | (typeof Methods.gitKey)[keyof typeof Methods.gitKey]
   | (typeof Methods.skill)[keyof typeof Methods.skill]
   | (typeof Methods.agent)[keyof typeof Methods.agent]
   | (typeof Methods.codebuddy)[keyof typeof Methods.codebuddy]

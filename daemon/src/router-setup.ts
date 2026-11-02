@@ -7,6 +7,7 @@ import {
   handleCodeBuddyAuthStatus,
 } from './handlers/codebuddy-auth'
 import { handleDaemonResource } from './handlers/daemon-resource'
+import { createGitKeyHandlers } from './handlers/git-key'
 import { createGiteaHandlers } from './handlers/gitea'
 import { createHeavyHandlers, type HeavyOperations } from './handlers/heavy'
 import {
@@ -193,5 +194,9 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.gitea.configure, gitea.configure)
   router.register(Methods.gitea.status, gitea.status)
   router.register(Methods.gitea.clear, gitea.clear)
+
+  const gitKey = createGitKeyHandlers()
+  router.register(Methods.gitKey.status, gitKey.status)
+  router.register(Methods.gitKey.generate, gitKey.generate)
   return router
 }

@@ -38,6 +38,7 @@ import { GiteaSection } from './gitea-section'
 import { InstallPanel } from './install-panel'
 import { RenameDialog } from './rename-dialog'
 import { RuntimeSection } from './runtime-section'
+import { GitSection } from './ssh-key-row'
 import { STATUS_TONE_STYLE, type StatusTone } from './status-summary'
 import { UpgradeDrawer } from './upgrade-drawer'
 
@@ -296,14 +297,16 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           )}
 
           {canManage && !uninstalled && (
-            <GiteaSection
-              computerId={data.computerId}
-              ownerUserId={data.computer.ownerUserId}
-              myUserId={myUserId}
-              isSuperAdmin={isSuperAdmin}
-              ownerDisplayName={data.computer.ownerDisplayName}
-              online={giteaOnline}
-            />
+            <GitSection computerId={data.computerId} online={giteaOnline}>
+              <GiteaSection
+                computerId={data.computerId}
+                ownerUserId={data.computer.ownerUserId}
+                myUserId={myUserId}
+                isSuperAdmin={isSuperAdmin}
+                ownerDisplayName={data.computer.ownerDisplayName}
+                online={giteaOnline}
+              />
+            </GitSection>
           )}
 
           {canManage && (

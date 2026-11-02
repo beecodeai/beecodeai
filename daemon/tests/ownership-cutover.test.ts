@@ -18,6 +18,8 @@ daemon/codebuddy/authStart
 daemon/codebuddy/authStatus
 daemon/computer/verify
 daemon/dependency/install
+daemon/gitKey/generate
+daemon/gitKey/status
 daemon/gitea/clear
 daemon/gitea/configure
 daemon/gitea/status

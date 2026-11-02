@@ -18,6 +18,7 @@ import {
   type UpgradeDaemonResult,
   UpgradeDaemonResultSchema,
 } from '../../schemas/computers-api'
+import { type GitKeyStatus, GitKeyStatusSchema } from '../../schemas/git-key-api'
 import type { GiteaStatus } from '../../schemas/gitea-api'
 import type { HttpClient } from '../http-transport'
 
@@ -90,6 +91,14 @@ export class ComputerModule {
   async giteaConfigure(params: { computerId: number }): Promise<GiteaStatus> {
     // Server 先同步代建 token（最坏≈115s），再调 daemon configure（Server 等 120s），故保持 150s。
     return this.http.post<GiteaStatus>('computer/giteaConfigure', params, 150_000)
+  }
+  /** 设备 SSH 公钥状态；密钥不存在时 exists=false，不会隐式生成。 */
+  async gitKeyStatus(params: { computerId: number }): Promise<GitKeyStatus> {
+    return GitKeyStatusSchema.parse(await this.http.post('computer/gitKeyStatus', params))
+  }
+  /** 显式生成设备密钥；已存在时原样返回，不覆盖。 */
+  async gitKeyGenerate(params: { computerId: number }): Promise<GitKeyStatus> {
+    return GitKeyStatusSchema.parse(await this.http.post('computer/gitKeyGenerate', params, 60_000))
   }
   async giteaClear(params: { computerId: number }): Promise<GiteaStatus> {
     // 服务端最坏：Gitea API 3×5s + daemon 30s = 45s；客户端取 60s，留余量。

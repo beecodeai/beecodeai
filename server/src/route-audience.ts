@@ -76,6 +76,8 @@ const HUMAN_OR_AGENT = new Set<string>([
   'team/removeAgent',
   'computer/giteaClear',
   'computer/giteaConfigure',
+  'computer/gitKeyGenerate',
+  'computer/gitKeyStatus',
   'computer/giteaStatus',
   'credential/create',
   'credential/createTemporary',

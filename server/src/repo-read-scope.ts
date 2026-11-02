@@ -68,6 +68,8 @@ export const REPO_READ_SCOPE = {
   'computer/delete': { kind: 'none' },
   'computer/get': { kind: 'none' },
   'computer/giteaConfigure': { kind: 'none' },
+  'computer/gitKeyGenerate': { kind: 'none' },
+  'computer/gitKeyStatus': { kind: 'none' },
   'computer/giteaStatus': { kind: 'none' },
   'computer/giteaClear': { kind: 'none' },
   'computer/installConfig': { kind: 'none' },

@@ -10,6 +10,7 @@ import {
   stamp as now,
   parse,
   type Register,
+  sql,
 } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
@@ -20,11 +21,16 @@ import {
   resolveDaemonInstallPlan,
   resolveServerArtifactsDir,
 } from './daemon-artifacts.js'
+import { DaemonClientError } from './daemon-client.js'
 import { buildDaemonInstallCommand } from './daemon-install-command.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
-import { assertComputerControl, requireResourceActor } from './resource-access.js'
+import {
+  assertComputerControl,
+  assertHumanOrPrivileged,
+  requireResourceActor,
+} from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { readServerDeployment } from './server-deployment.js'
@@ -504,6 +510,70 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
   return { accepted: true, buildId: outcome.buildId }
 }
 
+/**
+ * 设备 SSH 公钥：只读状态与显式生成。
+ *
+ * 密钥只存在设备本机（~/.ssh/id_ed25519）；Server 不保存、不转发私钥，这里只做权限
+ * 判定并转调设备端 RPC。生成是用户显式动作，不在状态读取里隐式生成。
+ */
+const GIT_KEY_PERMISSION_MESSAGE = '你没有权限查看这台电脑的 SSH 公钥'
+
+const gitKeyStatusSchema = z.object({
+  exists: z.boolean(),
+  publicKey: z.string().optional(),
+  fingerprint: z.string().optional(),
+})
+
+async function gitKeyTarget(ctx: Parameters<RpcHandler>[0], computerId: number) {
+  await assertHumanOrPrivileged(ctx, GIT_KEY_PERMISSION_MESSAGE)
+  const actor = await requireResourceActor(ctx)
+  return assertComputerControl(sql(ctx), actor, computerId, GIT_KEY_PERMISSION_MESSAGE)
+}
+
+function rpcErrorFromDaemonForGitKey(error: unknown): never {
+  if (error instanceof DaemonClientError) {
+    if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', '电脑离线')
+    if (error.code === 'DaemonTimeout') throw new RpcError('DaemonTimeout', '电脑端响应超时')
+    const data = error.data as { code?: unknown } | undefined
+    if (data?.code === 'MethodNotFound')
+      throw new RpcError('git_key_daemon_outdated', '电脑端版本过旧，请先升级 Daemon 后再查看')
+    throw new RpcError('git_key_daemon_failed', `电脑端操作失败：${error.message}`)
+  }
+  throw error
+}
+
+const gitKeyStatus: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }), raw)
+  await gitKeyTarget(ctx, p.computerId)
+  try {
+    return await ctx.deps.daemonClient.transient(
+      p.computerId,
+      'gitKey/status',
+      {},
+      gitKeyStatusSchema,
+      ctx.requestId,
+    )
+  } catch (error) {
+    rpcErrorFromDaemonForGitKey(error)
+  }
+}
+
+const gitKeyGenerate: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }), raw)
+  await gitKeyTarget(ctx, p.computerId)
+  try {
+    return await ctx.deps.daemonClient.transient(
+      p.computerId,
+      'gitKey/generate',
+      {},
+      gitKeyStatusSchema,
+      ctx.requestId,
+    )
+  } catch (error) {
+    rpcErrorFromDaemonForGitKey(error)
+  }
+}
+
 export function registerComputerRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'computer/create': computerCreate,
@@ -515,6 +585,8 @@ export function registerComputerRoutes(register: Register) {
     'daemon/computer/enroll': computerEnroll,
     'daemon/hostSync': daemonHostSync,
     'computer/delete': computerDelete,
+    'computer/gitKeyStatus': gitKeyStatus,
+    'computer/gitKeyGenerate': gitKeyGenerate,
   }))
     register(method, handler)
 }

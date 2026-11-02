@@ -27,6 +27,18 @@
       "optional": []
     },
     {
+      "method": "computer/gitKeyGenerate",
+      "strict": false,
+      "required": ["computerId"],
+      "optional": []
+    },
+    {
+      "method": "computer/gitKeyStatus",
+      "strict": false,
+      "required": ["computerId"],
+      "optional": []
+    },
+    {
       "method": "computer/giteaClear",
       "strict": false,
       "required": ["computerId"],

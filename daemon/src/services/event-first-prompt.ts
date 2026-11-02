@@ -170,7 +170,9 @@ export function buildRepoContext(
   }
   if (preparationWarning) {
     lines.push(`- **准备状态**: ${preparationWarning}`)
-    lines.push('- **工作方式**: 代码库未就绪，当前工作目录可能是空目录或旧内容；请先确认再操作。')
+    lines.push(
+      '- **工作方式**: 代码库未就绪，当前工作目录可能是空白或旧内容；请先确认，并向用户说明原因并给出修复指引，再操作。',
+    )
   }
   // 描述是自由文本：放在字段列表之后，用 CDATA 保住原文的 Markdown 标题和列表。
   const blocks = [
