@@ -28,7 +28,7 @@ import {
   recordDirectMention,
 } from './task-collaboration.js'
 import { resolveAuthorizableCredentialIds } from './task-credentials.js'
-import { lockTaskRows, recordTaskEvent } from './task-events.js'
+import { inferTaskOwnerOnAgentAssignment, lockTaskRows, recordTaskEvent } from './task-events.js'
 import { cardMaxTokens, LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
@@ -356,17 +356,33 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       )
         throw new RpcError('InvalidParams', '提案/验收必须 @ 用户')
       const ownerCandidateUserId = mentionedUserIds[0]
-      if (
+      const mentionOwnerUserId =
         current.status === 'open' &&
         current.ownerUserId === null &&
         ownerCandidateUserId !== undefined &&
         (await isTaskOwnerCandidate(tx, Number(current.teamId), ownerCandidateUserId))
-      ) {
+          ? ownerCandidateUserId
+          : null
+      // 负责人必须在流程动作的权限判定前落库：分配 Agent 与批准实施写在同一条评论里时，
+      // 负责人动作要按这条评论生效后的负责人判定，否则会被自己刚要做的事拒掉。
+      // 两条来源沿用既有优先级：@ 用户（首个库候选）→「有 Agent 必有负责人」推断；
+      // 推断与 recordTaskEvent 共用 inferTaskOwnerOnAgentAssignment。
+      const assignedOwnerUserId =
+        mentionOwnerUserId !== null
+          ? mentionOwnerUserId
+          : current.ownerUserId === null && memberChanges
+            ? await inferTaskOwnerOnAgentAssignment(
+                tx,
+                Number(current.teamId),
+                author,
+                memberChanges,
+              )
+            : null
+      if (assignedOwnerUserId !== null)
         await tx
           .update(tasks)
-          .set({ ownerUserId: ownerCandidateUserId })
+          .set({ ownerUserId: assignedOwnerUserId })
           .where(eq(tasks.id, input.taskId))
-      }
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
       const pureAgentOps =
         !input.workflowAction && !input.content.trim() && input.agentChanges !== undefined
