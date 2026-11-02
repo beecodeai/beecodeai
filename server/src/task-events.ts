@@ -135,6 +135,53 @@ export function taskEventAuthor(row: Record<string, unknown>): Author {
   throw new Error(`Unknown task event author type: ${authorType}`)
 }
 
+/**
+ * 「有 Agent 必有负责人」：本次有新 Agent 入组（assign / resume）时按顺序取第一个库候选：
+ * 用户操作人 → Agent 跨任务继承来源任务负责人 → 入组 Agent 的电脑 owner。
+ *
+ * 落库与权限判定（confirm 等 owner 动作）共用这一处，避免「分配 Agent 与批准实施
+ * 写在同一请求」时判定看到的是写入前的空负责人。
+ */
+export async function inferTaskOwnerOnAgentAssignment(
+  tx: TaskTransaction,
+  teamId: number,
+  author: Author | null,
+  changes: AppliedTaskAgentChange[],
+): Promise<number | null> {
+  const firstAssigned = changes.find(
+    (
+      change,
+    ): change is Extract<AppliedTaskAgentChange, { action: 'assign_agent' | 'resume_agent' }> =>
+      change.action === 'assign_agent' || change.action === 'resume_agent',
+  )
+  if (!firstAssigned) return null
+  // 用户操作人优先。
+  if (author?.type === 'user' && author.id !== null) {
+    if (await isTaskOwnerCandidate(tx, teamId, author.id)) return author.id
+  } else if (author?.type === 'agent') {
+    // Agent 跨任务为子任务加入 Agent 时继承来源任务负责人。
+    const [sourceTask] = await tx
+      .select({ ownerUserId: tasks.ownerUserId })
+      .from(tasks)
+      .where(eq(tasks.id, author.taskId))
+      .limit(1)
+    const inheritedUserId = sourceTask?.ownerUserId == null ? null : Number(sourceTask.ownerUserId)
+    if (inheritedUserId !== null && (await isTaskOwnerCandidate(tx, teamId, inheritedUserId)))
+      return inheritedUserId
+  }
+  // 兜底：入组 Agent 的电脑 owner。
+  const [owner] = await tx
+    .select({ ownerUserId: computers.ownerUserId })
+    .from(agents)
+    .innerJoin(computers, eq(computers.id, agents.computerId))
+    .where(eq(agents.id, firstAssigned.agentId))
+    .limit(1)
+  const agentOwnerUserId = owner?.ownerUserId == null ? null : Number(owner.ownerUserId)
+  if (agentOwnerUserId !== null && (await isTaskOwnerCandidate(tx, teamId, agentOwnerUserId)))
+    return agentOwnerUserId
+  return null
+}
+
 export async function recordTaskEvent(
   tx: TaskTransaction,
   input: TaskEventInput,
@@ -236,53 +283,13 @@ export async function recordTaskEvent(
           : input.type === 'comment' || input.type === 'workflow_action'
             ? (input.agentUpdate?.changes ?? [])
             : []
-      const firstAssigned = appliedChanges.find(
-        (
-          change,
-        ): change is Extract<AppliedTaskAgentChange, { action: 'assign_agent' | 'resume_agent' }> =>
-          change.action === 'assign_agent' || change.action === 'resume_agent',
+      const inferredOwnerUserId = await inferTaskOwnerOnAgentAssignment(
+        tx,
+        Number(task.teamId),
+        agentChangeAuthor,
+        appliedChanges,
       )
-      if (firstAssigned) {
-        const teamId = Number(task.teamId)
-        // 负责人按顺序取第一个库候选：用户操作人 → Agent 跨任务继承来源任务负责人
-        // → 入组 Agent 的电脑 owner。
-        const operatorUserId =
-          agentChangeAuthor !== null && agentChangeAuthor.type === 'user'
-            ? agentChangeAuthor.id
-            : null
-        if (operatorUserId !== null && (await isTaskOwnerCandidate(tx, teamId, operatorUserId))) {
-          updates.ownerUserId = operatorUserId
-        } else {
-          let inheritedUserId: number | null = null
-          if (agentChangeAuthor !== null && agentChangeAuthor.type === 'agent') {
-            const [sourceTask] = await tx
-              .select({ ownerUserId: tasks.ownerUserId })
-              .from(tasks)
-              .where(eq(tasks.id, agentChangeAuthor.taskId))
-              .limit(1)
-            if (sourceTask?.ownerUserId != null) inheritedUserId = Number(sourceTask.ownerUserId)
-          }
-          if (
-            inheritedUserId !== null &&
-            (await isTaskOwnerCandidate(tx, teamId, inheritedUserId))
-          ) {
-            updates.ownerUserId = inheritedUserId
-          } else {
-            const [owner] = await tx
-              .select({ ownerUserId: computers.ownerUserId })
-              .from(agents)
-              .innerJoin(computers, eq(computers.id, agents.computerId))
-              .where(eq(agents.id, firstAssigned.agentId))
-              .limit(1)
-            const agentOwnerUserId = owner?.ownerUserId == null ? null : Number(owner.ownerUserId)
-            if (
-              agentOwnerUserId !== null &&
-              (await isTaskOwnerCandidate(tx, teamId, agentOwnerUserId))
-            )
-              updates.ownerUserId = agentOwnerUserId
-          }
-        }
-      }
+      if (inferredOwnerUserId !== null) updates.ownerUserId = inferredOwnerUserId
     }
   }
   if (input.type === 'task_closed') {

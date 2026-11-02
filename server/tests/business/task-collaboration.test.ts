@@ -1193,6 +1193,50 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(Number(view.body.ownerUserId)).toBe(userA.id)
   })
 
+  it('同一评论分配 Agent 并批准实施：按本条评论生效后的负责人判定', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-assign-confirm')
+    const task = await createTaskAs(userA.token, repoId, 'T')
+    expect(task.ownerUserId).toBeNull()
+    const confirmed = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '批准实施',
+      workflowAction: 'confirm',
+      agentChanges: [
+        { action: 'assign_agent', agentId: 1 },
+        { action: 'assign_role', role: 'executor', toAgentId: 1 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 1 },
+      ],
+    })
+    expect(confirmed.response.status).toBe(200)
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(Number(view.body.ownerUserId)).toBe(userA.id)
+    expect(view.body.workflowStage).toBe('developing')
+    expect(view.body.executorAgentId).toBe(1)
+  })
+
+  it('已有负责人时，非负责人不能在同一条评论里分配 Agent 并批准实施', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-non-owner-confirm')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userA.id, 'A'))
+    expect(Number(task.ownerUserId)).toBe(userA.id)
+    const denied = await rpcAs(userB.token, 'comment/create', {
+      taskId: task.id,
+      content: '批准实施',
+      workflowAction: 'confirm',
+      agentChanges: [
+        { action: 'assign_agent', agentId: 2 },
+        { action: 'assign_role', role: 'executor', toAgentId: 2 },
+        { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
+      ],
+    })
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(Number(view.body.ownerUserId)).toBe(userA.id)
+    expect(view.body.agentIds).toEqual([])
+    expect(view.body.workflowStage).toBe('discussing')
+  })
+
   it('task/setOwner 非成员与 disabled 被拒，成员与超管通过', async () => {
     const repoId = await createRepoAs(userA.token, 'auth04-setowner')
     await shareRepoWithB(repoId)
