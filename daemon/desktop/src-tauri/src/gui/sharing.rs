@@ -158,6 +158,37 @@ $ip=(Get-Service iphlpsvc).Status; \
     serde_json::from_str(&text).map_err(|error| format!("解析共享状态失败：{error}"))
 }
 
+/// 删掉所有同名防火墙规则。netsh add 会累积重复规则，只删一次会留下仍在生效的规则。
+#[cfg(windows)]
+fn delete_firewall_rules(name: &str) {
+    for _ in 0..16 {
+        let listing = run_hidden(
+            "netsh",
+            &[
+                "advfirewall",
+                "firewall",
+                "show",
+                "rule",
+                &format!("name={name}"),
+            ],
+        )
+        .unwrap_or_default();
+        if !listing.contains(name) {
+            return;
+        }
+        let _ = run_hidden(
+            "netsh",
+            &[
+                "advfirewall",
+                "firewall",
+                "delete",
+                "rule",
+                &format!("name={name}"),
+            ],
+        );
+    }
+}
+
 fn loopback_reachable(port: u16) -> bool {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     std::net::TcpStream::connect_timeout(&address, Duration::from_secs(2)).is_ok()
@@ -381,6 +412,8 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
         return Err(("Unexpected".to_owned(), "端口无效".to_owned()));
     }
     let name = rule_name(deployment, port);
+    // 先清掉历史重复规则，避免同名 Allow 叠加。
+    delete_firewall_rules(&name);
     // 必须先确认 wslrelay 已在 127.0.0.1:<port> 上监听：portproxy 先占 0.0.0.0 的话，
     // wslrelay 就绑不上环回，转发会指向空气。
     if !loopback_reachable(port) {
@@ -541,16 +574,7 @@ pub fn helper_enable(_port: u16, _deployment: &str) -> Result<(), (String, Strin
 #[cfg(windows)]
 pub fn helper_disable(port: u16, deployment: &str) -> Result<(), (String, String)> {
     let name = rule_name(deployment, port);
-    let _ = run_hidden(
-        "netsh",
-        &[
-            "advfirewall",
-            "firewall",
-            "delete",
-            "rule",
-            &format!("name={name}"),
-        ],
-    );
+    delete_firewall_rules(&name);
     let _ = run_hidden(
         "netsh",
         &[
