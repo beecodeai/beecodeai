@@ -189,10 +189,11 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           localPath: meta.localPath,
           computerId: meta.computerId,
         })
-        output(result, (data) => ({
-          ...(data as Record<string, unknown>),
+        // TOON 与 --json 是同一份数据的两个 view；hint 也在这份数据里，不能只在 TOON 出现。
+        output({
+          ...(result as Record<string, unknown>),
           hint: '直接读取上面的路径；只读引用，需修改请在对应代码库创建独立任务。',
-        }))
+        })
       }),
     )
 

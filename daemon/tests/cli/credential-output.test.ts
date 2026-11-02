@@ -72,6 +72,24 @@ describe('credential default output 安全边界', () => {
     }
   })
 
+  it('credential use 的 hint 同时输出到 TOON 和 --json', async () => {
+    const response = {
+      envPath: '/data/credentials/4/env',
+      files: [{ name: 'k.json', path: '/data/credentials/4/k.json' }],
+    }
+    const toon = await runWithJsonResponse(['credential', 'use', '--id', '4'], response)
+    const json = await runWithJsonResponse(['--json', 'credential', 'use', '--id', '4'], response)
+
+    expect(toon.result.exitCode).toBe(0)
+    expect(json.result.exitCode).toBe(0)
+    const view = decode(toon.result.stdout.trim())
+    expect(view).toEqual(JSON.parse(json.result.stdout))
+    expect(view).toMatchObject({
+      ...response,
+      hint: '直接读取上面的 env 文件/文件路径；已取用且未更新时无需重复执行；凭证更新后再执行一次即可。',
+    })
+  })
+
   it('credential list 用 envConfigured，且即使响应带 envText 也不输出', async () => {
     const { result } = await runWithJsonResponse(['credential', 'list'], {
       items: [

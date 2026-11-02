@@ -134,10 +134,11 @@ export function registerCredentialCommands(program: Command, services: CliComman
           sessionId: services.requireSessionId(),
           credentialId: opts.id,
         })
-        output(result, (data) => ({
-          ...(data as Record<string, unknown>),
+        // TOON 与 --json 是同一份数据的两个 view；hint 也在这份数据里，不能只在 TOON 出现。
+        output({
+          ...(result as Record<string, unknown>),
           hint: '直接读取上面的 env 文件/文件路径；已取用且未更新时无需重复执行；凭证更新后再执行一次即可。',
-        }))
+        })
       }),
     )
 

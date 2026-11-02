@@ -1,6 +1,6 @@
 import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
-import { runWithJsonResponse } from './run-cli-test-helpers'
+import { runWithJsonResponse, runWithRoutedResponses } from './run-cli-test-helpers'
 
 const repoResponse = {
   id: 29,
@@ -138,6 +138,27 @@ describe('repo CLI', () => {
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain('没有可读取的代码')
     expect(requests).toHaveLength(1)
+  })
+
+  it('outputs the same object with hint for TOON and --json on repo use', async () => {
+    const repoUseResponse = {
+      repoId: 29,
+      path: '/workdir/tasks/1019/referenced-repos/29',
+    }
+    const route = (request: Request) =>
+      request.url.includes('/repo/get') ? repoResponse : repoUseResponse
+
+    const toon = await runWithRoutedResponses(['repo', 'use', '--id', '29'], route)
+    const json = await runWithRoutedResponses(['--json', 'repo', 'use', '--id', '29'], route)
+
+    expect(toon.result.exitCode).toBe(0)
+    expect(json.result.exitCode).toBe(0)
+    const view = decode(toon.result.stdout.trim())
+    expect(view).toEqual(JSON.parse(json.result.stdout))
+    expect(view).toMatchObject({
+      ...repoUseResponse,
+      hint: '直接读取上面的路径；只读引用，需修改请在对应代码库创建独立任务。',
+    })
   })
 
   it('renders the canonical localPath field in repository details', async () => {
