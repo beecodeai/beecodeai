@@ -308,6 +308,11 @@ fn detect() -> LocalServerStatus {
     status
 }
 
+/// 是否已经装过本机服务端（决定共享开关是否显示）。
+pub(crate) fn env_present() -> bool {
+    read_env_text().is_some()
+}
+
 fn read_env_text() -> Option<String> {
     #[cfg(windows)]
     {
@@ -471,6 +476,19 @@ fn download_install_script() -> Result<String, String> {
     Ok(script)
 }
 
+/// Windows 宿主当前走默认路由的局域网地址（UDP connect 只查路由，不发包）。
+///
+/// 44588 复盘时按「无调用点」删过它——那个前提在共享开关（本分支）合入后不成立：
+/// `sharing.rs` 用它算「其他设备用」的局域网地址，所以这里恢复并保持 `pub(crate)`。
+#[cfg(windows)]
+pub(crate) fn windows_lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    socket
+        .local_addr()
+        .ok()
+        .map(|address| address.ip().to_string())
+}
 fn install_args() -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![

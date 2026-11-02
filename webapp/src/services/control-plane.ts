@@ -73,6 +73,21 @@ export interface LocalServerStatus {
   error: string | null
 }
 
+/** 局域网共享状态（gui/sharing.rs）。 */
+export interface SharingStatus {
+  supported: boolean
+  visible: boolean
+  enabled: boolean
+  listenPort: number
+  lanUrl: string | null
+  firewallAllowed: boolean
+  blockedByRule: boolean
+  portOwner: string | null
+  iphlpsvcRunning: boolean
+  serverPresent: boolean
+  error: string | null
+}
+
 /** gui/mod.rs read_logs 的单个日志文件（只含尾部内容）。 */
 export interface LogFileView {
   name: string
@@ -109,6 +124,11 @@ export const controlPlane = {
   localServerInstall: () => tauriInvoke<LocalServerStatus>('local_server_install'),
   localServerStop: () => tauriInvoke<LocalServerStatus>('local_server_stop'),
   localServerStart: () => tauriInvoke<LocalServerStatus>('local_server_start'),
+  openLocalServerWebview: (url: string) => tauriInvoke<void>('open_local_server_webview', { url }),
+  sharingStatus: () => tauriInvoke<SharingStatus>('local_server_sharing_status'),
+  enableSharing: () => tauriInvoke<SharingStatus>('local_server_sharing_enable'),
+  disableSharing: () => tauriInvoke<SharingStatus>('local_server_sharing_disable'),
+  startIpHelper: () => tauriInvoke<SharingStatus>('local_server_sharing_start_iphlpsvc'),
 }
 
 /** 订阅安装日志（Rust 侧 local-server-log 事件）。返回取消订阅函数。 */

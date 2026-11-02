@@ -107,6 +107,15 @@ fn main() {
         run_internal_status();
         return;
     }
+    // 提权助手：--sharing-* 只执行命令、写结果文件，不启动窗口。
+    if args.iter().any(|arg| arg.starts_with("--sharing-")) {
+        #[cfg(feature = "gui")]
+        gui::run_sharing_helper(&args);
+        #[cfg(not(feature = "gui"))]
+        eprintln!("beecodeai-desktop was built without the 'gui' feature");
+        return;
+    }
+
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match parse_host_mode(&refs) {
         HostMode::Gui => run_gui(&args),
