@@ -1,6 +1,10 @@
 import type { IncomingMessage } from 'node:http'
 import { describe, expect, it } from 'vitest'
-import { isValidHost, resolveRequestOrigin } from '../../src/request-origin.js'
+import {
+  isValidHost,
+  resolveRequestOrigin,
+  resolveShareLinkBaseUrl,
+} from '../../src/request-origin.js'
 
 function request(headers: Record<string, string>): IncomingMessage {
   return { headers } as unknown as IncomingMessage
@@ -55,6 +59,33 @@ describe('resolveRequestOrigin', () => {
         'internal-proxy',
       ),
     ).toBe('https://example.com:80')
+  })
+
+  it('resolveShareLinkBaseUrl 用非本机访问地址作为分享链接基地址', () => {
+    const publicUrl = 'http://localhost:9630'
+    for (const origin of [
+      'http://192.0.2.15:9630',
+      'http://100.64.0.1:9630',
+      'https://code.company.com',
+    ]) {
+      expect(resolveShareLinkBaseUrl(origin, publicUrl)).toBe(origin)
+    }
+  })
+
+  it('resolveShareLinkBaseUrl 对本机地址回落到 PUBLIC_URL', () => {
+    const publicUrl = 'http://192.0.2.15:9630'
+    for (const origin of [
+      'http://localhost:9630',
+      'http://api.localhost:9630',
+      'http://127.0.0.1:9630',
+      'http://127.9.9.9:9630',
+      'http://[::1]:9630',
+      'http://0.0.0.0:9630',
+      'http://[::]:9630',
+      undefined,
+    ]) {
+      expect(resolveShareLinkBaseUrl(origin, publicUrl)).toBe(publicUrl)
+    }
   })
 
   it('isValidHost 接受域名/IPv4/[IPv6]:端口', () => {

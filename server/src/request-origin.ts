@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http'
+import { isIP } from 'node:net'
 import type { ClientIpMode } from './client-ip.js'
 
 /** HTTP 桥接层写入、app-builder 读取的「访问者实际使用的 Server 地址」内部头。 */
@@ -26,6 +27,33 @@ export function isValidHost(value: string): boolean {
   } catch {
     return false
   }
+}
+
+/** 本机地址只对这台机器有效：写进给别人打开的链接，对方一定打不开。 */
+function isLocalHostname(hostname: string): boolean {
+  const host = hostname.startsWith('[') ? hostname.slice(1, -1) : hostname
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '0.0.0.0' ||
+    host === '::' ||
+    host === '::1' ||
+    (isIP(host) === 4 && host.startsWith('127.'))
+  )
+}
+
+/**
+ * 生成给他人打开的链接（邀请、密码重置）的基地址：
+ * 优先用本次请求访问者实际使用的地址（对方最可能可达）；
+ * 本机地址对别人不可达，回落到部署配置的 PUBLIC_URL。
+ */
+export function resolveShareLinkBaseUrl(
+  requestOrigin: string | undefined,
+  publicUrl: string,
+): string {
+  if (!requestOrigin) return publicUrl
+  const origin = new URL(requestOrigin)
+  return isLocalHostname(origin.hostname) ? publicUrl : origin.origin
 }
 
 /**

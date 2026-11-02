@@ -265,6 +265,62 @@ describe.sequential('Human account domain', () => {
     expect(await disabledLogin.json()).toMatchObject({ code: 'AccountDisabled' })
   })
 
+  it('uses the request origin for invite and reset links, falling back to PUBLIC_URL', async () => {
+    const owner = await service.bootstrap({
+      bootstrapCode: BOOTSTRAP_CODE,
+      email: 'link-owner@example.test',
+      displayName: 'Link Owner',
+      password: PASSWORD,
+    })
+    const ownerPrincipal = {
+      audience: 'human' as const,
+      userId: owner.user.id,
+      authSessionId: owner.authSession.id,
+      isSuperAdmin: true,
+    }
+    const deps = {
+      humanAuth: service,
+      authRateLimiter: new AuthRateLimiter(),
+    } as ServerDependencies
+    const router = createRouter()
+    const lanOrigin = 'http://192.0.2.15:9630'
+
+    const invite = (await router.dispatch(
+      makeHandlerCtx(deps, 'lan-invite', { humanPrincipal: ownerPrincipal }, undefined, lanOrigin),
+      'user/createInvite',
+      { email: 'lan-member@example.test' },
+    )) as { inviteCode: string; inviteUrl: string }
+    expect(invite.inviteUrl).toBe(`${lanOrigin}/#/invite?code=${invite.inviteCode}`)
+
+    const localInvite = (await router.dispatch(
+      makeHandlerCtx(
+        deps,
+        'local-invite',
+        { humanPrincipal: ownerPrincipal },
+        undefined,
+        'http://127.0.0.1:9630',
+      ),
+      'user/createInvite',
+      { email: 'local-member@example.test' },
+    )) as { inviteCode: string; inviteUrl: string }
+    expect(localInvite.inviteUrl).toBe(
+      `https://center.test/#/invite?code=${localInvite.inviteCode}`,
+    )
+
+    const member = await service.completeInvite({
+      email: 'lan-member@example.test',
+      inviteCode: invite.inviteCode,
+      displayName: 'Lan Member',
+      password: PASSWORD,
+    })
+    const reset = (await router.dispatch(
+      makeHandlerCtx(deps, 'lan-reset', { humanPrincipal: ownerPrincipal }, undefined, lanOrigin),
+      'user/createPasswordReset',
+      { userId: member.user.id },
+    )) as { resetCode: string; resetUrl: string }
+    expect(reset.resetUrl).toBe(`${lanOrigin}/#/password-reset?code=${reset.resetCode}`)
+  })
+
   it('implements invite, reset, disable, restore, action state, and recovery semantics', async () => {
     const owner = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
