@@ -482,6 +482,8 @@ export class HumanAuthService {
     const [user] = await this.db.select().from(users).where(eq(users.id, principal.userId)).limit(1)
     if (!user) sessionInvalid()
     if (user.status === 'disabled') accountDisabled(401)
+    // 类型收窄 + fail-closed：能建会话的路径都写过密码，所以「已登录但密码为空」不可达；
+    // 真遇到就按未认领拒绝，不做静默兜底，也不额外加防御逻辑。
     if (user.passwordHash === null)
       throw new RpcError(
         'OwnerNotClaimed',

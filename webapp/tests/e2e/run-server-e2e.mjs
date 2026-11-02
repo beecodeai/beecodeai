@@ -89,7 +89,10 @@ try {
     if (request.url().startsWith(`${base}/api/`)) apiRequests.add(request.url())
   })
 
-  const websocketPromise = page.waitForEvent('websocket', (socket) => socket.url() === websocketUrl)
+  // SDK 会在 WS URL 上追加 ?requestId=...（ws-transport.ts），按前缀匹配。
+  const websocketPromise = page.waitForEvent('websocket', (socket) =>
+    socket.url().startsWith(websocketUrl),
+  )
   const healthPromise = page.waitForResponse(`${base}/api/server/health`)
   await page.goto(base)
   const healthResponse = await healthPromise
