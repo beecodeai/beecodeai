@@ -627,6 +627,7 @@ pub fn run_helper(args: &[String]) {
             "--sharing-enable" => mode = "enable",
             "--sharing-disable" => mode = "disable",
             "--sharing-start-iphlpsvc" => mode = "start",
+            "--sharing-purge" => mode = "purge",
             "--port" => {
                 if let Some(value) = args.get(index + 1) {
                     port = value.parse().unwrap_or(DEFAULT_PORT);
@@ -656,6 +657,8 @@ pub fn run_helper(args: &[String]) {
         "enable" => helper_enable(port, &deployment),
         "disable" => helper_disable(port, &deployment),
         "start" => helper_start_iphlpsvc(),
+        // 卸载清理：与 uninstall_hook 调用的是同一个 purge_elevated。
+        "purge" => purge_elevated().map_err(|error| ("Unexpected".to_owned(), error)),
         _ => Err(("Unexpected".to_owned(), "未知的共享子命令".to_owned())),
     };
     match outcome {
