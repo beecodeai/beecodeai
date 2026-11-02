@@ -159,9 +159,19 @@ export function SshKeyRow({ computerId, online }: SshKeyRowProps) {
               <div className="min-h-0 flex-1 space-y-3 px-4 pt-3">
                 <p className="text-sm leading-6 text-muted-foreground">
                   这台电脑已有一把 SSH 密钥，但后台读不到它的公钥，常见原因是密钥设置了口令。
-                  这把密钥不能用于自动拉取代码；换成一把无口令的密钥后重新打开本页。
+                  这把密钥不能用于自动拉取代码。
+                </p>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  重新生成会先把旧密钥备份成 id_ed25519.bak-&lt;时间&gt;；如果旧密钥设置了口令，
+                  这次操作会失败且不改动任何文件。
                 </p>
               </div>
+              <DrawerFooter>
+                <Button variant="primary" size="lg" disabled={busy} onClick={() => void generate()}>
+                  {busy && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+                  {busy ? '生成中…' : '重新生成密钥'}
+                </Button>
+              </DrawerFooter>
             </>
           ) : hasKey ? (
             <>

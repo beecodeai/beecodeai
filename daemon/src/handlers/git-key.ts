@@ -1,6 +1,6 @@
 import { getBeecodeaiDir } from '../env-config'
 import { RpcError, type RpcHandler } from '../rpc'
-import { ensureGitKey, readGitKey } from '../services/git-key'
+import { ensureGitKey, GitKeyError, readGitKey } from '../services/git-key'
 import { getLoginEnvironment } from '../services/login-shell'
 
 /**
@@ -17,6 +17,9 @@ const generate: RpcHandler = async () => {
   try {
     return await ensureGitKey(await environment())
   } catch (error) {
+    // 已知失败（有口令 / 读不到公钥）带的是可行动的文案，必须让用户看到；
+    // 其余错误保持泛化，避免把内部细节和路径抖出去。
+    if (error instanceof GitKeyError) throw new RpcError('GitKeyGenerateFailed', error.message)
     console.error('[git-key] generate failed:', error)
     throw new RpcError('GitKeyGenerateFailed', '生成 SSH 密钥失败，请查看电脑端日志')
   }

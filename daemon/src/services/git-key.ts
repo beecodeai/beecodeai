@@ -15,6 +15,20 @@ import { runLoginShellCommand } from './login-shell'
 const KEYGEN_TIMEOUT_MS = 20_000
 const SSH_KEY_COMMENT = 'beecodeai'
 
+/**
+ * 生成密钥的已知失败：message 是给用户看的、可行动的一句话，handler 要原样透传。
+ * 未知失败仍走泛化文案，避免把内部错误（含路径）抖给用户。
+ */
+export class GitKeyError extends Error {
+  constructor(
+    readonly code: 'passphrase' | 'unreadable',
+    message: string,
+  ) {
+    super(message)
+    this.name = 'GitKeyError'
+  }
+}
+
 export interface GitKeyStatus {
   exists: boolean
   publicKey?: string
@@ -128,10 +142,13 @@ export async function ensureGitKey(
     // 有口令的私钥在 daemon 里用不了，但用户自己的 git 可能正在用：不碰文件，明确报错。
     const derived = await derivePublicKey(keyPath)
     if (derived.failure === 'passphrase') {
-      throw new Error('这把 SSH 密钥有口令，后台无法使用；请换成一把无口令的密钥')
+      throw new GitKeyError(
+        'passphrase',
+        '这把 SSH 密钥有口令，后台无法使用；请换成一把无口令的密钥',
+      )
     }
     if (derived.failure !== 'corrupt') {
-      throw new Error('无法读取这台电脑的 SSH 公钥；请检查 ~/.ssh 下的密钥文件')
+      throw new GitKeyError('unreadable', '无法读取这台电脑的 SSH 公钥；请检查 ~/.ssh 下的密钥文件')
     }
     // 确认损坏：这把钥匙已经用不了，备份后重生成，否则界面会卡在
     // 「未生成 → 点生成 → 仍未生成」的死循环里。
