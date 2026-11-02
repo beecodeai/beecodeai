@@ -10,6 +10,7 @@ import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import { provisionInitialOwner } from '../../src/owner-provisioning.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
 import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
@@ -174,6 +175,10 @@ describe('WS subscription access control', () => {
       else process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = previous
     }
     await deps.humanAuth.initializeBootstrap()
+    await provisionInitialOwner(deps.db.orm, Date.now())
+    // 本文件自己插固定 id 的电脑/代码库（id=1）：先清掉预创建的两行，避免主键冲突。
+    await target.query('DELETE FROM "computers"')
+    await target.query('DELETE FROM "repos"')
     server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
     const relay = attachStreamWebSocket(server, deps, {
       afterAuthorize: async (kind, id) => {

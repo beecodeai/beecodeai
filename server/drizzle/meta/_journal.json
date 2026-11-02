@@ -99,6 +99,13 @@
       "when": 1793380158146,
       "tag": "0013_agent_context_compaction",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1793641093320,
+      "tag": "0014_brave_legion",
+      "breakpoints": true
     }
   ]
 }

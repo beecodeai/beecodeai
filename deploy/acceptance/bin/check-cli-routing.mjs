@@ -29,8 +29,9 @@ const daemonConfig = JSON.parse(
 )
 
 const client = new ProductClient({ serverUrl: manifest.serverUrl, token: '' })
+// 认领后的账号固定是内置管理员。
 const login = await client.login({
-  email: process.env.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL ?? 'acceptance-admin@example.test',
+  email: 'admin@beecodeai.local',
   password: process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD ?? 'acceptance-password',
 })
 

@@ -48,6 +48,8 @@ const runPrefix = process.env.ST5_RUN_PREFIX
 const bootstrapCode = process.env.ST5_HUMAN_BOOTSTRAP_CODE
 const humanEmail = process.env.ST5_HUMAN_EMAIL
 const humanPassword = process.env.ST5_HUMAN_PASSWORD
+/** 认领后登录的是内置管理员；ST5_HUMAN_EMAIL 只用于验收环境配置。 */
+const OWNER_EMAIL = 'admin@beecodeai.local'
 if (!serverUrl || !webappUrl || !runPrefix || !bootstrapCode || !humanEmail || !humanPassword) {
   throw new Error('real E2E environment variables are required')
 }
@@ -71,12 +73,9 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     giteaEnabled: false,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
-  await expect(page.getByRole('heading', { name: '创建超级管理员账号' })).toBeVisible()
-  await page.getByPlaceholder('8位部署引导码').fill(bootstrapCode)
-  await page.getByPlaceholder('邮箱').fill(humanEmail)
-  await page.getByPlaceholder('显示名称').fill('ST5 Admin')
-  await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
-  await page.getByPlaceholder('再次输入新密码', { exact: true }).fill(humanPassword)
+  await expect(page.getByRole('heading', { name: '设置管理员密码' })).toBeVisible()
+  await page.getByPlaceholder('8位登录码').fill(bootstrapCode)
+  await page.getByPlaceholder('密码').fill(humanPassword)
   const sameOriginWebSocketPromise = page.waitForEvent('websocket', (socket) => {
     const socketUrl = new URL(socket.url())
     return (
@@ -84,7 +83,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
       socketUrl.pathname === sameOriginWebSocketUrl.pathname
     )
   })
-  await page.getByRole('button', { name: '创建超级管理员账号' }).click()
+  await page.getByRole('button', { name: '设置密码并进入' }).click()
   await sameOriginWebSocketPromise
   await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()
   expect(
@@ -111,7 +110,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
   await expect(page.getByRole('heading', { name: '登录艺爪编程' })).toBeVisible()
-  await page.getByPlaceholder('邮箱').fill(humanEmail)
+  await page.getByPlaceholder('邮箱').fill(OWNER_EMAIL)
   await page.getByPlaceholder('密码').fill(humanPassword)
   await page.getByRole('button', { name: '登录艺爪编程' }).click()
   await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()

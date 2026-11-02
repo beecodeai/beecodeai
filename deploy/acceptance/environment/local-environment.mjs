@@ -173,19 +173,18 @@ export async function startLocalAcceptanceEnvironment(
     let humanCredentials
     const ensureHumanSession = async () => {
       if (!humanToken) {
+        // 认领与登录身份统一为内置管理员：登录码只设密码。
         humanCredentials = {
-          email: process.env.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL ?? 'acceptance-admin@example.test',
+          email: 'admin@beecodeai.local',
           password: process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD ?? 'acceptance-password',
         }
         const { email, password } = humanCredentials
         const health = await postRpc(network.daemonServerUrl, 'server/health', {})
         if (!health.initialized) {
           await postRpc(network.daemonServerUrl, 'auth/bootstrap', {
-              bootstrapCode: serverRuntime.env.BEECODEAI_SERVER_BOOTSTRAP_CODE,
-              email,
-              displayName: 'Acceptance Admin',
-              password,
-            })
+            bootstrapCode: serverRuntime.env.BEECODEAI_SERVER_BOOTSTRAP_CODE,
+            password,
+          })
         }
         const session = await postRpc(network.daemonServerUrl, 'auth/login', { email, password })
         humanToken = session.token

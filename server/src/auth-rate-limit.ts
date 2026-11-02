@@ -5,7 +5,7 @@ import type { HandlerCtx } from './rpc.js'
 /** 账号维度（公开入口按 email，changePassword 按 userId）：容量 10、每 18s 补 1（稳态 4,800/天，等价固定窗口 3 分钟）。 */
 export const AUTH_RATE_LIMIT_ACCOUNT_CAPACITY = 10
 export const AUTH_RATE_LIMIT_ACCOUNT_REFILL_MS = 18_000
-/** 来源 IP 维度：容量 60、每 3s 补 1（稳态 28,800/天），所有启用限流的入口合计（当前 4 个公开入口 + 认证的 changePassword）。 */
+/** 来源 IP 维度：容量 60、每 3s 补 1（稳态 28,800/天），所有启用限流的入口合计（当前 5 个公开入口 + 认证的 changePassword）。 */
 export const AUTH_RATE_LIMIT_IP_CAPACITY = 60
 export const AUTH_RATE_LIMIT_IP_REFILL_MS = 3_000
 /** 有界容器的内存硬上限；不是安全参数，只决定内存占用。 */
@@ -13,6 +13,7 @@ export const AUTH_RATE_LIMIT_MAX_KEYS = 100_000
 
 const AUTH_RATE_LIMITED_METHODS = new Set<string>([
   'auth/bootstrap',
+  'bootstrap/daemonInstallConfig',
   'auth/login',
   'auth/completeInvite',
   'auth/completePasswordReset',
@@ -22,6 +23,7 @@ const AUTH_RATE_LIMITED_METHODS = new Set<string>([
 /** 只有这些业务 code 记为失败并消耗令牌；其余（参数错、已用/撤销/过期、系统已初始化等）走 release。 */
 const AUTH_RATE_LIMIT_FAILURE_CODES: Record<string, readonly string[]> = {
   'auth/bootstrap': ['BootstrapCodeInvalid'],
+  'bootstrap/daemonInstallConfig': ['BootstrapCodeInvalid'],
   'auth/login': ['AccountNotFound', 'PasswordIncorrect'],
   'auth/completeInvite': ['ActionCodeInvalid', 'ActionEmailMismatch'],
   'auth/completePasswordReset': ['ActionCodeInvalid', 'ActionEmailMismatch'],

@@ -3,11 +3,11 @@
 # 这不是生产部署：数据库口令、主密钥都写死在文件里，仅用于本机试用。
 # 生产部署用生成的 install.sh，见 docs/deployment-runbook.md。
 #
-# 首次管理员登录：
+# 首次设置管理员密码：
 #   1) docker compose up -d --build
 #   2) docker compose logs server | grep BEECODEAI_SERVER_BOOTSTRAP_CODE
-#      （数据库还没有用户时，Server 会生成并打印一个 8 位登录码）
-#   3) 打开 http://localhost:9630 ，用该登录码创建管理员
+#      （还没设置管理员密码时，没配 env 的 Server 会生成并打印一个 8 位登录码）
+#   3) 打开 http://localhost:9630 ，用该登录码给预创建的管理员设置密码
 services:
   postgres:
     image: postgres:17

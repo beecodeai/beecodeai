@@ -119,6 +119,12 @@ const excluded: readonly ExcludedMethod[] = [
 
 const manual: readonly ManualAuditAction[] = [
   {
+    action: 'auth/provisionOwner',
+    targetType: 'user',
+    reason:
+      '新装预创建管理员/团队/临时目录/管理员电脑：启动初始化动作，由 provisionInitialOwner 在事务内写成功审计',
+  },
+  {
     action: 'auth/recoverAccount',
     targetType: 'user',
     reason: '离线口令恢复：命令行治理动作，无登录身份，由 recoverAccount 在事务内写成功审计',

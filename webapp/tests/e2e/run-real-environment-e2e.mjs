@@ -10,7 +10,8 @@ const COMPUTER_MARKER = 'ST5_COMPUTER_CREATED '
 const NETWORK_MARKER = 'LOCAL_ACCEPTANCE_NETWORK '
 const READY_MARKER = 'LOCAL_ACCEPTANCE_READY '
 const HUMAN_BOOTSTRAP_CODE = 'st5code1'
-const HUMAN_EMAIL = 'st5-admin@example.test'
+// 认领后登录的是内置管理员（与页面文案一致）。
+const HUMAN_EMAIL = 'admin@beecodeai.local'
 const HUMAN_PASSWORD = 'st5-password'
 const NETWORK_FIELDS = [
   'daemonPort',

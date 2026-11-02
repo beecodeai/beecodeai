@@ -38,12 +38,8 @@ export class AuthModule {
     this.http = http
   }
 
-  bootstrap(params: {
-    bootstrapCode: string
-    email: string
-    displayName: string
-    password: string
-  }): Promise<HumanSessionResult> {
+  /** 认领：登录码只用来设置预创建管理员的密码，不再创建账号。 */
+  bootstrap(params: { bootstrapCode: string; password: string }): Promise<HumanSessionResult> {
     return this.http
       .post('auth/bootstrap', params, undefined, { token: null })
       .then((value) => SessionResultSchema.parse(value))

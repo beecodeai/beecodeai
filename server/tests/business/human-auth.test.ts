@@ -6,6 +6,7 @@ import { openDatabase } from '../../src/db/database.js'
 import type { ServerDependencies } from '../../src/dependencies.js'
 import { HumanAuthService, hashHumanPassword, verifyHumanPassword } from '../../src/human-auth.js'
 import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
+import { provisionInitialOwner } from '../../src/owner-provisioning.js'
 import { createRouter } from '../../src/router-setup.js'
 import { makeHandlerCtx, RpcError } from '../../src/rpc.js'
 import {
@@ -17,6 +18,9 @@ import {
 
 const BOOTSTRAP_CODE = 'Ab12-CD!'
 const PASSWORD = 'password'
+/** 预创建出来的内置管理员；认领后它就是唯一的管理员账号。 */
+const OWNER_EMAIL = 'admin@beecodeai.local'
+const OWNER_NAME = '管理员'
 const LEGACY_ARGON2_PHC =
   '$argon2id$v=19$m=19456,t=2,p=1$sltSqwrLRKPSwyo9MdIKPw$Ry5cJm1NZHeg4vzPns5SfhPZCEUzFwKDtoFdQ0CVNVM'
 const FIXED_BUN_PHC =
@@ -67,6 +71,8 @@ describe.sequential('Human account domain', () => {
       bootstrapCode: BOOTSTRAP_CODE,
       sessionRevocations: publisher,
     })
+    // 新装先预创建：管理员（无密码）+ 团队 + 临时目录 + 管理员电脑。
+    await provisionInitialOwner(target.database.orm, Date.now())
   })
 
   afterEach(async () => target.cleanup())
@@ -97,14 +103,10 @@ describe.sequential('Human account domain', () => {
     const attempts = await Promise.allSettled([
       service.bootstrap({
         bootstrapCode: BOOTSTRAP_CODE,
-        email: 'boss@example.test',
-        displayName: 'Boss',
         password: PASSWORD,
       }),
       competing.bootstrap({
         bootstrapCode: BOOTSTRAP_CODE,
-        email: 'other@example.test',
-        displayName: 'Other',
         password: PASSWORD,
       }),
     ])
@@ -117,8 +119,6 @@ describe.sequential('Human account domain', () => {
     await expect(
       service.bootstrap({
         bootstrapCode: 'wrong!!!',
-        email: 'third@example.test',
-        displayName: 'Third',
         password: PASSWORD,
       }),
     ).rejects.toMatchObject({ code: 'SystemAlreadyInitialized' })
@@ -141,15 +141,14 @@ describe.sequential('Human account domain', () => {
   it('keeps independent login sessions, logs out only the current token, and revokes other sessions on password change', async () => {
     const created = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'boss@example.test',
-      displayName: 'Boss',
       password: PASSWORD,
     })
-    expect(created.user).toMatchObject({ email: 'boss@example.test', displayName: 'Boss' })
+    expect(created.user).toMatchObject({ email: OWNER_EMAIL, displayName: OWNER_NAME })
     expect(created.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
 
-    const second = await service.login('boss@example.test', PASSWORD)
-    const third = await service.login('boss@example.test', PASSWORD)
+    const second = await service.login(OWNER_EMAIL, PASSWORD)
+    // admin 是内置管理员的登录别名
+    const third = await service.login('admin', PASSWORD)
     expect(
       new Set([created.authSession.id, second.authSession.id, third.authSession.id]).size,
     ).toBe(3)
@@ -183,8 +182,8 @@ describe.sequential('Human account domain', () => {
     expect(await errorCode(service.authenticateHumanToken(third.token))).toBe('HumanSessionInvalid')
     expect(revocations.flat()).toContain(third.authSession.id)
     expect(revocations.flat()).not.toContain(created.authSession.id)
-    expect(await errorCode(service.login('boss@example.test', PASSWORD))).toBe('PasswordIncorrect')
-    await expect(service.login('boss@example.test', 'new password')).resolves.toBeDefined()
+    expect(await errorCode(service.login(OWNER_EMAIL, PASSWORD))).toBe('PasswordIncorrect')
+    await expect(service.login(OWNER_EMAIL, 'new password')).resolves.toBeDefined()
   })
 
   it('publishes the fixed RPC schemas and trims only the fields defined by the contract', async () => {
@@ -193,6 +192,7 @@ describe.sequential('Human account domain', () => {
       authRateLimiter: new AuthRateLimiter(),
     } as ServerDependencies
     const router = createRouter()
+    // 只认领：多余字段（旧客户端的 email/displayName）被 schema 丢掉，不会建新用户。
     const created = (await router.dispatch(makeHandlerCtx(deps, 'bootstrap'), 'auth/bootstrap', {
       bootstrapCode: ` ${BOOTSTRAP_CODE} `,
       email: ' Boss@Example.Test ',
@@ -203,7 +203,7 @@ describe.sequential('Human account domain', () => {
       user: { id: number; email: string; displayName: string }
       authSession: { id: number }
     }
-    expect(created.user).toMatchObject({ email: 'boss@example.test', displayName: 'Boss' })
+    expect(created.user).toMatchObject({ email: OWNER_EMAIL, displayName: OWNER_NAME })
 
     await expect(
       router.dispatch(makeHandlerCtx(deps, 'anonymous'), 'auth/me', {}),
@@ -268,8 +268,6 @@ describe.sequential('Human account domain', () => {
   it('implements invite, reset, disable, restore, action state, and recovery semantics', async () => {
     const owner = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'owner@example.test',
-      displayName: 'Owner',
       password: PASSWORD,
     })
     const ownerPrincipal = {
@@ -454,8 +452,6 @@ describe.sequential('Human account domain', () => {
   it('returns the current account state when different invites race for the same email', async () => {
     const owner = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'owner@example.test',
-      displayName: 'Owner',
       password: PASSWORD,
     })
     const first = await service.createInvite('member@example.test', owner.user.id)
@@ -502,10 +498,9 @@ describe.sequential('offline Human account recovery', () => {
       bootstrapCode: BOOTSTRAP_CODE,
       sessionRevocations: new HumanSessionRevocations(),
     })
+    await provisionInitialOwner(setupDatabase.orm, Date.now())
     const account = await setup.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'recover@example.test',
-      displayName: 'Recover',
       password: PASSWORD,
     })
     const pendingReset = await setup.createPasswordReset(account.user.id, account.user.id)
@@ -526,7 +521,7 @@ describe.sequential('offline Human account recovery', () => {
     await setupDatabase.close()
 
     const output: string[] = []
-    const exitCode = await runAuthRecovery(['--email', 'recover@example.test'], {
+    const exitCode = await runAuthRecovery(['--email', OWNER_EMAIL], {
       openDatabase: () => openDatabase(target.appUrl),
       io: {
         readPassword: async () => 'recovered password',
@@ -546,7 +541,7 @@ describe.sequential('offline Human account recovery', () => {
       expect(await errorCode(verified.authenticateHumanToken(account.token))).toBe(
         'HumanSessionInvalid',
       )
-      const login = await verified.login('recover@example.test', 'recovered password')
+      const login = await verified.login(OWNER_EMAIL, 'recovered password')
       expect(login.user.status).toBe('active')
       await expect(
         verified.completePasswordReset({
@@ -556,7 +551,7 @@ describe.sequential('offline Human account recovery', () => {
         }),
       ).rejects.toMatchObject({ code: 'ActionRevoked' })
       const [row] = await verifiedDatabase.orm.query.users.findMany({
-        where: (users, { eq }) => eq(users.email, 'recover@example.test'),
+        where: (users, { eq }) => eq(users.email, OWNER_EMAIL),
         limit: 1,
       })
       expect(row).toBeDefined()
@@ -573,7 +568,7 @@ describe.sequential('offline Human account recovery', () => {
         action: 'auth/recoverAccount',
         targetType: 'user',
         targetId: String(account.user.id),
-        targetName: 'Recover',
+        targetName: OWNER_NAME,
         outcome: 'success',
         before: { status: 'disabled' },
         after: { status: 'active' },
@@ -646,10 +641,9 @@ describe.sequential('offline Human account recovery', () => {
         bootstrapCode: BOOTSTRAP_CODE,
         sessionRevocations: new HumanSessionRevocations(),
       })
+      await provisionInitialOwner(target.database.orm, Date.now())
       const account = await service.bootstrap({
         bootstrapCode: BOOTSTRAP_CODE,
-        email: 'recover@example.test',
-        displayName: 'Recover',
         password: PASSWORD,
       })
 
@@ -657,7 +651,7 @@ describe.sequential('offline Human account recovery', () => {
       await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
       let exitCode: number
       try {
-        exitCode = await runAuthRecovery(['--email', 'recover@example.test'], {
+        exitCode = await runAuthRecovery(['--email', OWNER_EMAIL], {
           openDatabase: () => openDatabase(target.appUrl),
           io: {
             readPassword: async () => 'recovered password',

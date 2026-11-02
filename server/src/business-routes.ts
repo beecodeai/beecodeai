@@ -3,6 +3,7 @@ import { registerAgentRoutes } from './agent-routes.js'
 import { registerAttachmentRoutes } from './attachment-routes.js'
 import { registerAuditRoutes } from './audit-routes.js'
 import { registerBackupRoutes } from './backup-status-routes.js'
+import { registerBootstrapRoutes } from './bootstrap-routes.js'
 import { registerCommentRoutes } from './comment-routes.js'
 import { registerComputerRoutes } from './computer-routes.js'
 import { registerCredentialRoutes } from './credential-routes.js'
@@ -31,6 +32,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
   for (const add of [
     registerAuditRoutes,
     registerBackupRoutes,
+    registerBootstrapRoutes,
     registerComputerRoutes,
     registerHumanAuthRoutes,
     registerFileRoutes,

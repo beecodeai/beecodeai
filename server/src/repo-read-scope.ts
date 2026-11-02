@@ -39,6 +39,7 @@ export const REPO_READ_SCOPE = {
   'auth/login': { kind: 'none' },
   'auth/logout': { kind: 'none' },
   'auth/me': { kind: 'none' },
+  'bootstrap/daemonInstallConfig': { kind: 'none' },
   'audit/list': { kind: 'none' },
   'audit/methods': { kind: 'none' },
   'agent/create': { kind: 'none' },

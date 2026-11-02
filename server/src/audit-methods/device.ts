@@ -4,6 +4,12 @@ const audited: readonly AuditMethod[] = [
   { method: 'computer/create', targetType: 'computer', failureAudited: true },
   { method: 'computer/delete', targetType: 'computer', failureAudited: true },
   { method: 'computer/installConfig', targetType: 'computer', failureAudited: true },
+  // 未认领时用登录码换安装配置：只记成功（错码不改变状态，限流已兜住）。
+  {
+    method: 'bootstrap/daemonInstallConfig',
+    targetType: 'computer',
+    failureAudited: false,
+  },
   { method: 'computer/upgradeDaemon', targetType: 'computer', failureAudited: true },
   { method: 'computer/runtimeInstall', targetType: 'computer', failureAudited: true },
   { method: 'computer/dependencyInstall', targetType: 'computer', failureAudited: true },

@@ -1,11 +1,16 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { and, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { type AuditActor, type AuditFields, putChanged, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
 import { accountActions, authSessions, users } from './db/schema.js'
 import { sha256 } from './hash.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
+import {
+  BUILT_IN_OWNER_EMAIL,
+  hasLoginableSuperAdmin,
+  OWNER_BOOTSTRAP_LOCK_ID,
+} from './owner-provisioning.js'
 import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
@@ -23,7 +28,6 @@ const PASSWORD_OPTIONS = {
   memoryCost: 19_456,
   timeCost: 2,
 } as const
-const BOOTSTRAP_LOCK_ID = 43_162_001
 // 末位 active 超管保护与角色授予共用的事务级 advisory lock，串行化会改变超管集合的操作。
 const SUPERADMIN_LOCK_ID = 43_162_002
 const ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -50,6 +54,18 @@ export const PasswordSchema = z
   .refine((value) => codePointLength(value) >= 8 && codePointLength(value) <= 128, {
     message: 'Password must contain 8 to 128 characters',
   })
+/** 登录标识：邮箱，或内置管理员的简写 admin。 */
+export const LoginIdentifierSchema = z.string().trim().min(1).max(254)
+
+/** admin（任意大小写）映射到内置管理员邮箱；其余按邮箱规范化。 */
+export function normalizeLoginIdentifier(identifier: string): string {
+  const normalized = identifier.trim().toLowerCase()
+  if (normalized === 'admin') return BUILT_IN_OWNER_EMAIL
+  const parsed = EmailSchema.safeParse(normalized)
+  if (!parsed.success) throw new RpcError('InvalidParams', '邮箱格式不正确')
+  return parsed.data
+}
+
 export const BootstrapCodeSchema = z
   .string()
   .trim()
@@ -193,7 +209,7 @@ function assertActionPending(action: typeof accountActions.$inferSelect, now: nu
 
 export class HumanAuthService {
   private bootstrapCode: string | null
-  private bootstrapInitialization: Promise<void> | null = null
+  private bootstrapInitialization: Promise<string | null> | null = null
   private readonly log: (message: string) => void
 
   constructor(
@@ -211,7 +227,7 @@ export class HumanAuthService {
     this.log = options.log ?? console.log
   }
 
-  async initializeBootstrap(): Promise<void> {
+  async initializeBootstrap(): Promise<string | null> {
     if (!this.bootstrapInitialization)
       this.bootstrapInitialization = this.initializeBootstrapInternal().catch((error) => {
         this.bootstrapInitialization = null
@@ -220,16 +236,28 @@ export class HumanAuthService {
     return this.bootstrapInitialization
   }
 
-  private async initializeBootstrapInternal(): Promise<void> {
-    const [existing] = await this.db.select({ id: users.id }).from(users).limit(1)
-    if (existing || this.bootstrapCode !== null) return
-    this.bootstrapCode = randomCode(8)
-    this.log(`BEECODEAI_SERVER_BOOTSTRAP_CODE=${this.bootstrapCode}`)
+  /** 未认领时给公开引导入口用的登录码；已初始化返回 null。 */
+  async activeBootstrapCode(): Promise<string | null> {
+    return this.initializeBootstrap()
   }
 
+  /** 返回当前有效的登录码；已初始化时返回 null（不再需要认领）。 */
+  private async initializeBootstrapInternal(): Promise<string | null> {
+    if (await this.isInitialized()) return null
+    if (this.bootstrapCode === null) {
+      this.bootstrapCode = randomCode(8)
+      this.log(`BEECODEAI_SERVER_BOOTSTRAP_CODE=${this.bootstrapCode}`)
+    }
+    return this.bootstrapCode
+  }
+
+  /**
+   * health.initialized：只回答"能不能登录"——存在启用中、且已设密码的超管。
+   * 可认领状态是同表的互补条件（启用的超管且 passwordHash IS NULL），
+   * 所以 initialized=false 时必然有人可认领，不会给出走不通的认领入口。
+   */
   async isInitialized(): Promise<boolean> {
-    const [existing] = await this.db.select({ id: users.id }).from(users).limit(1)
-    return existing !== undefined
+    return hasLoginableSuperAdmin(this.db)
   }
 
   /** 审计用的人 actor：按 userId 取 displayName 快照；查不到 fail-closed。 */
@@ -243,58 +271,67 @@ export class HumanAuthService {
     return { type: 'user', userId, name: row.displayName }
   }
 
+  /**
+   * 认领：登录码只用来设置密码，不创建账号、不建默认数据。
+   * 目标按状态找（启用的超管、还没有密码），与 health 的判据互补，
+   * 所以不会出现"有超管却认领不到"。
+   */
   async bootstrap(
-    input: {
-      bootstrapCode: string
-      email: string
-      displayName: string
-      password: string
-    },
+    input: { bootstrapCode: string; password: string },
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
     await this.initializeBootstrap()
     if (await this.isInitialized())
       throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
     if (input.bootstrapCode !== this.bootstrapCode)
-      throw new RpcError('BootstrapCodeInvalid', '初始化校验码无效')
+      throw new RpcError('BootstrapCodeInvalid', '登录码无效')
     const passwordHash = await hashHumanPassword(input.password)
     const token = randomBytes(32).toString('base64url')
     const tokenHash = sha256(token)
     const createdAt = Date.now()
     try {
       const result = await this.db.transaction(async (tx) => {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_ID})`)
-        const [existing] = await tx.select({ id: users.id }).from(users).limit(1)
-        if (existing) throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
-        const [user] = await tx
-          .insert(users)
-          .values({
-            email: input.email,
-            displayName: input.displayName,
-            status: 'active',
-            passwordHash,
-            isSuperAdmin: true,
-            createdAt,
-            updatedAt: createdAt,
-          })
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${OWNER_BOOTSTRAP_LOCK_ID})`)
+        const [owner] = await tx
+          .select()
+          .from(users)
+          .where(
+            and(
+              eq(users.isSuperAdmin, true),
+              eq(users.status, 'active'),
+              isNull(users.passwordHash),
+            ),
+          )
+          .orderBy(asc(users.id))
+          .for('update')
+          .limit(1)
+        if (!owner) throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
+        const [claimed] = await tx
+          .update(users)
+          .set({ passwordHash, updatedAt: createdAt })
+          .where(and(eq(users.id, owner.id), isNull(users.passwordHash)))
           .returning()
-        if (!user) throw new Error('User insert returned no row')
+        if (!claimed) throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
         const [session] = await tx
           .insert(authSessions)
-          .values({ userId: user.id, tokenHash, createdAt })
+          .values({ userId: claimed.id, tokenHash, createdAt })
           .returning()
         if (!session) throw new Error('Human session insert returned no row')
         await recordAudit(tx, {
           action: 'auth/bootstrap',
           targetType: 'user',
-          targetId: user.id,
-          targetName: user.displayName,
+          targetId: claimed.id,
+          targetName: claimed.displayName,
           actor: { type: 'anonymous' },
-          after: { userId: user.id, email: user.email },
+          after: { userId: claimed.id, email: claimed.email, passwordSet: true },
           sourceIp: context.sourceIp ?? null,
           ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
         })
-        return { token, user: publicUser(user), authSession: { id: session.id, createdAt } }
+        return {
+          token,
+          user: publicUser(claimed),
+          authSession: { id: session.id, createdAt },
+        }
       })
       this.bootstrapCode = null
       return result
@@ -304,13 +341,22 @@ export class HumanAuthService {
   }
 
   async login(
-    email: string,
+    identifier: string,
     password: string,
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
+    const email = normalizeLoginIdentifier(identifier)
     const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
     if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 401)
     if (user.status === 'disabled') accountDisabled(401)
+    // 没有密码就不做密码校验（fail closed）：预创建的管理员还没认领。
+    if (user.passwordHash === null)
+      throw new RpcError(
+        'OwnerNotClaimed',
+        '管理员还没有设置密码，请先用登录码设置管理员密码',
+        undefined,
+        409,
+      )
     if (!(await verifyHumanPassword(user.passwordHash, password)))
       throw new RpcError('PasswordIncorrect', '密码错误', undefined, 401)
     return this.createSession(user, context)
@@ -435,6 +481,13 @@ export class HumanAuthService {
     const [user] = await this.db.select().from(users).where(eq(users.id, principal.userId)).limit(1)
     if (!user) sessionInvalid()
     if (user.status === 'disabled') accountDisabled(401)
+    if (user.passwordHash === null)
+      throw new RpcError(
+        'OwnerNotClaimed',
+        '管理员还没有设置密码，请先用登录码设置管理员密码',
+        undefined,
+        409,
+      )
     if (!(await verifyHumanPassword(user.passwordHash, currentPassword)))
       throw new RpcError('CurrentPasswordIncorrect', '当前密码错误', undefined, 401)
     const passwordHash = await hashHumanPassword(newPassword)

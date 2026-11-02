@@ -6,6 +6,7 @@ export const SERVER_METHODS = [
   'auth/login',
   'auth/logout',
   'auth/me',
+  'bootstrap/daemonInstallConfig',
   'audit/list',
   'audit/methods',
   'agent/create',

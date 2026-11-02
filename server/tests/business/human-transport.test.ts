@@ -13,6 +13,7 @@ import { SESSION_TTL_MS } from '../../src/human-auth.js'
 import { deriveFileAccessKey, type HumanFileSigner } from '../../src/human-file-access.js'
 import { projectHumanEvents, projectHumanRpcResult } from '../../src/human-projection.js'
 import { deriveOidcKey } from '../../src/oidc/oidc-session.js'
+import { provisionInitialOwner } from '../../src/owner-provisioning.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
 import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
@@ -77,6 +78,7 @@ describe('Human transport authentication and projections', () => {
       else process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = previous
     }
     await deps.humanAuth.initializeBootstrap()
+    await provisionInitialOwner(deps.db.orm, Date.now())
     projectResultHook = projectHumanRpcResult
     projectEventsHook = projectHumanEvents
     server = createServer(
@@ -100,8 +102,8 @@ describe('Human transport authentication and projections', () => {
     base = `http://127.0.0.1:${address.port}`
     const bootstrap = await rpc('auth/bootstrap', {
       bootstrapCode: 'TESTCODE',
-      email: 'owner@example.test',
-      displayName: 'Owner',
+      email: 'admin@beecodeai.local',
+      displayName: '管理员',
       password: 'password',
     })
     expect(bootstrap.response.status).toBe(200)
@@ -565,7 +567,7 @@ describe('Human transport authentication and projections', () => {
     )
     expect(comment.body).toMatchObject({
       authorType: 'user',
-      authorDisplayName: 'Owner',
+      authorDisplayName: '管理员',
     })
     expect(comment.body.authorId).toBeGreaterThan(0)
     expect(Object.keys(comment.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
@@ -573,7 +575,7 @@ describe('Human transport authentication and projections', () => {
     const listedComment = listed.body.items.find(
       (event: Record<string, unknown>) => event.id === comment.body.id,
     )
-    expect(listedComment).toMatchObject({ authorDisplayName: 'Owner' })
+    expect(listedComment).toMatchObject({ authorDisplayName: '管理员' })
     // 每次投影各自现签（iat 可能跨秒），所以不比字符串，而是两个链接都真的能取到文件。
     for (const accessPath of [
       comment.body.fileAccessPaths[attachment.attachmentRef],
@@ -583,7 +585,7 @@ describe('Human transport authentication and projections', () => {
     }
 
     const second = await rpc('auth/login', {
-      email: 'owner@example.test',
+      email: 'admin@beecodeai.local',
       password: 'password',
     })
     const events = await rpc(
@@ -594,7 +596,7 @@ describe('Human transport authentication and projections', () => {
     const projectedComment = events.body.items.find(
       (event: Record<string, unknown>) => event.type === 'comment',
     )
-    expect(projectedComment.authorDisplayName).toBe('Owner')
+    expect(projectedComment.authorDisplayName).toBe('管理员')
     expect(projectedComment.fileAccessPaths[attachment.attachmentRef]).not.toBe(
       comment.body.fileAccessPaths[attachment.attachmentRef],
     )
@@ -750,7 +752,7 @@ describe('Human transport authentication and projections', () => {
     expect(owned).toMatchObject({
       authorType: 'user',
       authorId: comment.body.authorId,
-      authorDisplayName: 'Owner',
+      authorDisplayName: '管理员',
     })
     expect(legacy).toMatchObject({
       authorType: 'user',
@@ -761,7 +763,7 @@ describe('Human transport authentication and projections', () => {
 
   it('authenticates WS before upgrade, selects only the constant protocol, and closes revoked Sessions', async () => {
     const second = await rpc('auth/login', {
-      email: 'owner@example.test',
+      email: 'admin@beecodeai.local',
       password: 'password',
     })
     const firstWs = await connect(ownerToken)
@@ -827,7 +829,7 @@ describe('Human transport authentication and projections', () => {
 
   it('keeps the current session file link after password change and invalidates other sessions', async () => {
     const second = await rpc('auth/login', {
-      email: 'owner@example.test',
+      email: 'admin@beecodeai.local',
       password: 'password',
     })
     const form = new FormData()
@@ -888,7 +890,7 @@ describe('Human transport authentication and projections', () => {
       { token: ownerToken },
     )
     const second = await rpc('auth/login', {
-      email: 'owner@example.test',
+      email: 'admin@beecodeai.local',
       password: 'password',
     })
     const sockets = [await connect(ownerToken), await connect(second.body.token)]
@@ -967,7 +969,7 @@ describe('Human transport authentication and projections', () => {
 
   it('does not let a revoked Session cross the pending WS upgrade window', async () => {
     const second = await rpc('auth/login', {
-      email: 'owner@example.test',
+      email: 'admin@beecodeai.local',
       password: 'password',
     })
     const original = deps.humanAuth.authenticateHumanToken.bind(deps.humanAuth)

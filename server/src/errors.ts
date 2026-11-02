@@ -70,6 +70,8 @@ export const ErrorCode = {
   AgentSessionIdentityMismatch: 'AgentSessionIdentityMismatch',
   BootstrapCodeInvalid: 'BootstrapCodeInvalid',
   SystemAlreadyInitialized: 'SystemAlreadyInitialized',
+  // 内置管理员还没设密码：状态错误，不是凭据错误。
+  OwnerNotClaimed: 'OwnerNotClaimed',
   AccountNotFound: 'AccountNotFound',
   AccountAlreadyExists: 'AccountAlreadyExists',
   AccountDisabled: 'AccountDisabled',
@@ -216,6 +218,7 @@ export function errorCodeToHttpStatus(code: string): number {
     AgentSessionIdentityMismatch: 403,
     BootstrapCodeInvalid: 400,
     SystemAlreadyInitialized: 409,
+    OwnerNotClaimed: 409,
     AccountNotFound: 401,
     AccountAlreadyExists: 409,
     AccountDisabled: 409,

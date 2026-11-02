@@ -134,17 +134,13 @@ describe('Human auth forms', () => {
     mocks.bootstrap.mockRejectedValue({ code: 'SystemAlreadyInitialized' })
     const app = runtime('bootstrap')
     render(<HumanAuthScreen runtime={app} />)
-    fireEvent.change(screen.getByPlaceholderText('邮箱'), { target: { value: 'a@example.test' } })
-    fireEvent.change(screen.getByPlaceholderText('显示名称'), { target: { value: 'Human' } })
-    fireEvent.change(screen.getByPlaceholderText('8位部署引导码'), {
+    // 认领只填登录码 + 密码：没有邮箱、显示名与二次确认。
+    fireEvent.change(screen.getByPlaceholderText('8位登录码'), {
       target: { value: 'ABCDEFGH' },
     })
-    fireEvent.change(screen.getByPlaceholderText('新密码'), { target: { value: 'password1' } })
-    fireEvent.change(screen.getByPlaceholderText('再次输入新密码'), {
-      target: { value: 'password1' },
-    })
+    fireEvent.change(screen.getByPlaceholderText('密码'), { target: { value: 'password1' } })
 
-    fireEvent.click(screen.getByRole('button', { name: '创建超级管理员账号' }))
+    fireEvent.click(screen.getByRole('button', { name: '设置密码并进入' }))
 
     await waitFor(() => expect(app.retry).toHaveBeenCalledOnce())
   })
@@ -180,9 +176,10 @@ describe('Human auth forms', () => {
       '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
     render(<HumanAuthScreen runtime={runtime('bootstrap')} />)
 
-    expect(screen.getByRole('heading', { name: '创建超级管理员账号' })).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('')
-    expect(screen.getByPlaceholderText('新密码')).toHaveValue('')
+    expect(screen.getByRole('heading', { name: '设置管理员密码' })).toBeInTheDocument()
+    // 认领页没有邮箱字段：登录账号固定是内置管理员。
+    expect(screen.queryByPlaceholderText('邮箱')).toBeNull()
+    expect(screen.getByPlaceholderText('密码')).toHaveValue('')
   })
 
   it('clears the acceptance login hash after a successful login', async () => {
