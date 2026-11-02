@@ -590,37 +590,29 @@ pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
     Ok(())
 }
 
-/// 卸载清理：按侧车记录删掉 portproxy 与防火墙规则（需要管理员，失败不抛错）。
+/// 卸载清理：走提权助手（runas）删规则。
+///
+/// netsh 删防火墙规则需要管理员；无提权时只会得到「需要提升」并留下规则，
+/// 所以这里必须提权，并把失败原因交给调用方记日志，而不是吞掉。
 #[cfg(windows)]
-pub fn purge() {
-    let Some(record) = read_record() else { return };
-    let name = rule_name(&record.deployment, record.port);
-    let _ = run_hidden(
-        "netsh",
-        &[
-            "advfirewall",
-            "firewall",
-            "delete",
-            "rule",
-            &format!("name={name}"),
-        ],
+pub fn purge_elevated() -> Result<(), String> {
+    let Some(record) = read_record() else {
+        return Ok(());
+    };
+    let manual = format!(
+        "netsh advfirewall firewall delete rule name={} ; netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={}",
+        rule_name(&record.deployment, record.port),
+        record.port
     );
-    let _ = run_hidden(
-        "netsh",
-        &[
-            "interface",
-            "portproxy",
-            "delete",
-            "v4tov4",
-            "listenaddress=0.0.0.0",
-            &format!("listenport={}", record.port),
-        ],
-    );
-    remove_record();
+    disable()
+        .map(|_| ())
+        .map_err(|error| format!("{error}；可手动清理：{manual}"))
 }
 
 #[cfg(not(windows))]
-pub fn purge() {}
+pub fn purge_elevated() -> Result<(), String> {
+    Ok(())
+}
 
 /// 供 main.rs 的提权助手入口调用：解析参数、执行、写结果文件。
 #[cfg(windows)]

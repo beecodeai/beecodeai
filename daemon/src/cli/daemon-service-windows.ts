@@ -876,21 +876,39 @@ export class WindowsDaemonService {
     const deployment = typeof record.deployment === 'string' ? record.deployment : ''
     const port = Number(record.port ?? 0)
     if (!deployment || !Number.isInteger(port) || port <= 0) return
+    // netsh 删防火墙规则需要管理员；失败要留痕并保留侧车，便于重试或手工清理。
     const run = (args: string[]) =>
-      new Promise<void>((done) => {
+      new Promise<{ ok: boolean; detail: string }>((done) => {
         const child = spawn('netsh', args, { windowsHide: true, stdio: 'ignore' })
-        child.once('error', () => done())
-        child.once('exit', () => done())
+        child.once('error', (error) => done({ ok: false, detail: error.message }))
+        child.once('exit', (code) => done({ ok: code === 0, detail: `exit ${String(code)}` }))
       })
-    await run(['advfirewall', 'firewall', 'delete', 'rule', `name=BeeCodeAI-${deployment}-${port}`])
-    await run([
-      'interface',
-      'portproxy',
-      'delete',
-      'v4tov4',
-      'listenaddress=0.0.0.0',
-      `listenport=${port}`,
-    ])
+    const results = [
+      await run([
+        'advfirewall',
+        'firewall',
+        'delete',
+        'rule',
+        `name=BeeCodeAI-${deployment}-${port}`,
+      ]),
+      await run([
+        'interface',
+        'portproxy',
+        'delete',
+        'v4tov4',
+        'listenaddress=0.0.0.0',
+        `listenport=${port}`,
+      ]),
+    ]
+    const failed = results.filter((result) => !result.ok)
+    if (failed.length > 0) {
+      console.error(
+        `[daemon uninstall] 局域网共享规则没有清干净（${failed.map((item) => item.detail).join(', ')}）。` +
+          `请用管理员执行：netsh advfirewall firewall delete rule name=BeeCodeAI-${deployment}-${port} ; ` +
+          `netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=${port}`,
+      )
+      return
+    }
     await rm(recordPath, { force: true }).catch(() => undefined)
   }
   async status(options: { explicitPort?: number } = {}): Promise<WindowsDaemonServiceStatus> {

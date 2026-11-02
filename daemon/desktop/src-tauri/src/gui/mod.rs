@@ -452,8 +452,11 @@ pub fn uninstall_hook() {
             "/f",
         ])
         .status();
-    // 卸载时清掉局域网共享规则，否则这台机器会继续对外开着端口。
-    sharing::purge();
+    // 卸载时清掉局域网共享规则（提权执行），否则这台机器会继续对外开着端口。
+    match sharing::purge_elevated() {
+        Ok(()) => hook_log("sharing rules cleaned"),
+        Err(error) => hook_log(&format!("sharing cleanup failed: {error}")),
+    }
     let daemon = windows_daemon_dir(&code).join("beecodeai.exe");
     if daemon.is_file() {
         let _ = hidden_command(daemon.as_os_str())
