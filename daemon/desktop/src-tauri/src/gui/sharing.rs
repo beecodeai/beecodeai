@@ -380,12 +380,17 @@ pub fn enable() -> Result<SharingStatus, String> {
 
 pub fn disable() -> Result<SharingStatus, String> {
     let port = read_record().map(|item| item.port).unwrap_or(DEFAULT_PORT);
+    disable_for(port, &deployment())
+}
+
+/// 按指定端口/部署删规则。卸载清理不能用侧车兜底：侧车丢了但规则还在时也得能删。
+pub fn disable_for(port: u16, deployment: &str) -> Result<SharingStatus, String> {
     run_elevated(&[
         "--sharing-disable".to_owned(),
         "--port".to_owned(),
         port.to_string(),
         "--deployment".to_owned(),
-        deployment(),
+        deployment.to_owned(),
     ])
 }
 
@@ -620,15 +625,17 @@ pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
 /// 所以这里必须提权，并把失败原因交给调用方记日志，而不是吞掉。
 #[cfg(windows)]
 pub fn purge_elevated() -> Result<(), String> {
-    let Some(record) = read_record() else {
-        return Ok(());
+    // 侧车可能已经丢了但规则还在：没有记录时按默认端口兜底清理。
+    let (port, deployment_name) = match read_record() {
+        Some(record) => (record.port, record.deployment),
+        None => (DEFAULT_PORT, deployment()),
     };
     let manual = format!(
         "netsh advfirewall firewall delete rule name={} ; netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={}",
-        rule_name(&record.deployment, record.port),
-        record.port
+        rule_name(&deployment_name, port),
+        port
     );
-    disable()
+    disable_for(port, &deployment_name)
         .map(|_| ())
         .map_err(|error| format!("{error}；可手动清理：{manual}"))
 }
