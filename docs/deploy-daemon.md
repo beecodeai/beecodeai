@@ -108,11 +108,13 @@ Daemon 在目标机 clone 任务代码库时，Git 认证使用 **Daemon 运行�
 （SSH key、`.netrc` 或 git credential helper）；平台下发的 repo credential 只物化到
 Runtime 进程供 Agent 会话使用，不参与 daemon 的 clone。
 
-- 私有仓库：目标机必须先配置能访问该仓库的凭据，否则任务工作目录会是空的，Agent 读不到源码。
-  - SSH（`git@host:owner/repo.git`）：为该仓库添加目标机用户公钥的**只读 Deploy Key**；
-    并预先写入 `known_hosts`（`ssh-keyscan <host> >> ~/.ssh/known_hosts`）——daemon 的 clone 没有 TTY，无法交互确认 host key。
+- 私有仓库：目标机需要能访问该仓库的凭据；凭据缺失时任务工作目录**可能是空白或旧内容**（不一定是空目录），Agent 读不到源码。
+  - SSH（`git@host:owner/repo.git`）：把目标机用户的公钥加到**该仓库的 Deploy Key** 或账号的 **SSH keys**。
+    公钥在 App「电脑 → 该电脑 → Git → SSH 公钥」查看；还没有时点「生成公钥」（私钥只保存在本机）。
+  - `known_hosts` 不需要手工准备：daemon 的 clone 使用 `StrictHostKeyChecking=accept-new`，首次连接自动记住主机键；
+    已知主机的键发生变化时仍按 ssh 默认硬失败。
   - HTTPS：配置 credential helper（如 `gh auth login`、GCM）或 `~/.netrc`。
-- 克隆失败的具体原因见 `beecodeai daemon logs`；会话详情页的首条提示词「准备状态」也会给出提示。
+- 克隆失败的具体原因见 `beecodeai daemon logs`；首提示词「准备状态」与会话详情页的系统提示都会给出原因。
 
 `beecodeai pr view/list/merge` 复用 daemon 主机上对应平台 CLI 的登录态：
 
