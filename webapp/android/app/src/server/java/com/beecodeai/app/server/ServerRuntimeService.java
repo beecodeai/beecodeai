@@ -197,6 +197,21 @@ public class ServerRuntimeService extends Service {
             home.setReadable(true, true); home.setWritable(true, true); home.setExecutable(true, true);
             tmp.setReadable(true, true); tmp.setWritable(true, true); tmp.setExecutable(true, true);
             writeLog(log, "runtime=" + root.getAbsolutePath());
+            // 9630 已经在监听，说明有进程（上一轮遗留的 server，或另一个 App）占着端口：
+            // 直接判失败，不能把「别人在应答」当成「我们的服务已就绪」，也不再空等 90 秒。
+            // 安装阶段用户仍可以点停止：已取消就不要再把「未启动」改写成失败。
+            if (cancelled) return;
+            // App 进程被系统回收后，上一轮的运行环境进程不会跟着退出：不清掉的话，遗留 server
+            // 会替我们应答 health，新进程明明死于 EADDRINUSE，界面却报「服务已启动 · 运行中」。
+            reclaimRuntime(dataRoot, log);
+            // 清理最多等 3 秒，期间用户可能点停止：同样不要把「未启动」改写成失败。
+            if (cancelled) return;
+            if (isPortOpen(9630)) {
+                writeLog(log, "server port 9630 already in use, abort");
+                setFailure("端口 9630 已被占用，重启手机后重试");
+                updateNotification("服务启动失败：端口被占用");
+                return;
+            }
             updateNotification("运行环境已就绪，正在自检…");
 
             // 自检命令用相对 runtime 根的短路径，日志里只出现一次完整路径。
@@ -235,6 +250,8 @@ public class ServerRuntimeService extends Service {
             detail = "正在启动数据库…";
             startPostgres(root, dataRoot, log);
             if (!waitForPort("127.0.0.1", 5432, 60_000)) {
+                // 同一约定：停止会让 waitForPort 提前返回，别把「未启动」改写成超时失败。
+                if (cancelled) return;
                 setFailure("数据库未能在 60 秒内就绪，请查看日志");
                 updateNotification("数据库启动超时");
                 return;
@@ -255,19 +272,24 @@ public class ServerRuntimeService extends Service {
             updateNotification("正在启动服务…");
             detail = "正在启动服务…";
             String bootstrapCode = bootstrapCode(dataRoot);
-            startServer(root, dataRoot, bootstrapCode, log);
-            if (!waitForHealth(9630, 90_000)) {
-                setFailure("服务未能在 90 秒内就绪，请查看日志");
-                updateNotification("服务启动超时");
+            Process server = startServer(root, dataRoot, bootstrapCode, log);
+            if (!waitForHealth(server, 9630, 90_000)) {
+                if (cancelled) return;
+                boolean alive = server.isAlive();
+                setFailure(alive ? "服务未能在 90 秒内就绪，请查看日志" : "服务进程已退出，请查看日志");
+                updateNotification(alive ? "服务启动超时" : "服务进程已退出");
                 return;
             }
-            if (cancelled) return;
+            if (cancelled || failIfServerExited(server)) return;
             startDaemon(root, dataRoot, log);
             state = STATE_RUNNING;
             detail = "服务已启动 · 首次登录码 " + bootstrapCode
                     + (searchReady && !searchDown ? "" : " · 搜索不可用");
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
+            // 放在最后：server 若在此前退出，watcher 已把状态和 detail 改成失败，
+            // 这里再判一次，避免出现「启动失败」+「服务已启动 · 首次登录码 X」的自相矛盾。
+            if (cancelled || failIfServerExited(server)) return;
             // adb 随运行时一起解压，运行环境就绪后才可能可用。
             AdbController adb = AdbController.get(this);
             adb.startDiscovery();
@@ -289,12 +311,12 @@ public class ServerRuntimeService extends Service {
     /** 启动 PostgreSQL；进程常驻，日志写入 data/pg.log。 */
     private void startPostgres(File root, File dataRoot, FileOutputStream log) throws Exception {
         File pgData = new File(dataRoot, "home/pgdata");
-        ProcessBuilder builder = new ProcessBuilder(
+        ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
                 new File(root, "usr/bin/postgres").getAbsolutePath(),
                 "-D", pgData.getAbsolutePath(),
                 "-p", "5432",
                 "-c", "listen_addresses=127.0.0.1",
-                "-c", "unix_socket_directories=");
+                "-c", "unix_socket_directories="));
         builder.directory(root);
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "pg.log")));
@@ -318,7 +340,8 @@ public class ServerRuntimeService extends Service {
             File dbPath = new File(dataRoot, "meilisearch");
             dbPath.mkdirs();
             String secret = readOrCreateSecret(new File(dataRoot, "server-secret"));
-            ProcessBuilder builder = new ProcessBuilder(binary.getAbsolutePath());
+            ProcessBuilder builder = new ProcessBuilder(
+                    recorded(dataRoot, root, binary.getAbsolutePath()));
             builder.directory(root);
             builder.redirectErrorStream(true);
             builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "meilisearch.log")));
@@ -358,18 +381,18 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    /** 启动 Server；日志写入 data/server.log，常驻。 */
-    private void startServer(File root, File dataRoot, String bootstrapCode, FileOutputStream log)
+    /** 启动 Server；日志写入 data/server.log，常驻。进程退出即把状态置为失败。 */
+    private Process startServer(File root, File dataRoot, String bootstrapCode, FileOutputStream log)
             throws Exception {
         File secretFile = new File(dataRoot, "server-secret");
         String secret = readOrCreateSecret(secretFile);
         File attachments = new File(dataRoot, "attachments");
         attachments.mkdirs();
         // 44518 之后 Server 跑在 Bun 上（Bun.password、bun build 产物），入口是 dist/bin/index.js。
-        ProcessBuilder builder = new ProcessBuilder(
+        ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
                 new File(root, "usr/bin/bun").getAbsolutePath(),
                 "--no-env-file",
-                new File(root, "server/dist/bin/index.js").getAbsolutePath());
+                new File(root, "server/dist/bin/index.js").getAbsolutePath()));
         builder.directory(root);
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "server.log")));
@@ -392,6 +415,20 @@ public class ServerRuntimeService extends Service {
         Process process = builder.start();
         CHILDREN.add(process);
         writeLog(log, "server started");
+        Thread watcher = new Thread(() -> {
+            try {
+                process.waitFor();
+            } catch (InterruptedException ignored) {
+                return;
+            }
+            CHILDREN.remove(process);
+            if (cancelled || !STATE_RUNNING.equals(state)) return;
+            setFailure("服务进程已退出，请查看日志");
+            updateNotification("服务进程已退出");
+        }, "bee-server-watch");
+        watcher.setDaemon(true);
+        watcher.start();
+        return process;
     }
 
     /** 读取控制面粘贴的配置码，换 computerToken 后拉起 daemon。失败只记日志，不阻断 Server。 */
@@ -478,10 +515,10 @@ public class ServerRuntimeService extends Service {
     }
 
     private void launchDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) throws Exception {
-        ProcessBuilder builder = new ProcessBuilder(
+        ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
                 new File(root, "usr/bin/bun").getAbsolutePath(),
                 new File(root, "daemon/index.js").getAbsolutePath(),
-                "daemon", "run");
+                "daemon", "run"));
         builder.directory(root);
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "daemon.log")));
@@ -567,10 +604,10 @@ public class ServerRuntimeService extends Service {
         return false;
     }
 
-    private boolean waitForHealth(int port, long timeoutMs) throws InterruptedException {
+    private boolean waitForHealth(Process server, int port, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            if (cancelled) return false;
+            if (cancelled || !server.isAlive()) return false;
             try {
                 HttpURLConnection connection = (HttpURLConnection) new URL(
                         "http://127.0.0.1:" + port + "/api/server/health").openConnection();
@@ -588,6 +625,92 @@ public class ServerRuntimeService extends Service {
             Thread.sleep(1000);
         }
         return false;
+    }
+
+    /** server 进程已退出时落失败态，返回是否已判失败。 */
+    private boolean failIfServerExited(Process server) {
+        if (cancelled || server.isAlive()) return false;
+        setFailure("服务进程已退出，请查看日志");
+        updateNotification("服务进程已退出");
+        return true;
+    }
+
+    /**
+     * 清理上一轮记录下来的运行环境进程。App 看不到其它进程的 /proc（实测 /proc 里没有 PID 目录、
+     * cmdline 也读不到），所以启动子进程时把 pid 记到 data/runtime.pids，下次启动按记录清理。
+     * 只能杀到「上一次运行自己记下的 pid」：进程已退出时 kill 是空操作，pid 被别的 App 复用时
+     * 内核会拒绝（不同 UID），同 UID 内被复用（例如 WebView 渲染进程）是这套记录的已知代价。
+     */
+    private void reclaimRuntime(File dataRoot, FileOutputStream log) {
+        File file = pidFile(dataRoot);
+        if (!file.isFile()) return;
+        String content;
+        try {
+            content = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            return;
+        }
+        // 先删记录再杀：本次启动若也失败，不要重复对同一批 pid 动手。
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        List<Integer> stale = new ArrayList<>();
+        for (String line : content.split("\n")) {
+            try {
+                int pid = Integer.parseInt(line.trim());
+                if (pid > 0) stale.add(pid);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (stale.isEmpty()) return;
+        writeLog(log, "stale runtime processes: " + stale);
+        // 记录文件长期保留上一轮 pid：pid 回绕后可能正好等于本进程，别把自己 SIGKILL 掉。
+        int self = android.os.Process.myPid();
+        for (int pid : stale) {
+            if (pid == self) continue;
+            android.os.Process.killProcess(pid);
+        }
+        // 等端口真正释放（最多 1 秒），否则紧接着的预检会读到清理前的状态。
+        long deadline = System.currentTimeMillis() + 1000;
+        while (System.currentTimeMillis() < deadline && isPortOpen(9630)) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException ignored) {
+                return;
+            }
+        }
+        // kill 是静默的（native 不看返回值）：日志放到等端口之后、并带上 9630 的实际状态，才不会骗人。
+        writeLog(log, "stale runtime processes killed: " + stale
+                + (isPortOpen(9630) ? ", port 9630 still busy" : ", port 9630 released"));
+    }
+
+    /** 运行环境子进程的 pid 记录，供下一次启动清理遗留进程。 */
+    private static File pidFile(File dataRoot) {
+        return new File(dataRoot, "runtime.pids");
+    }
+
+    /**
+     * 用运行环境里的 bash 包一层，让子进程自己把 pid 写进记录文件：`$$` 是 shell 的 pid，
+     * exec 之后还是同一个 pid。Android 上从父进程取子进程 pid 没有稳定接口（Process.pid() 不在
+     * 编译基线里，反射在真机上也没拿到），所以由子进程自己记。
+     */
+    private static List<String> recorded(File dataRoot, File root, String... command) {
+        List<String> wrapped = new ArrayList<>();
+        wrapped.add(new File(root, "usr/bin/bash").getAbsolutePath());
+        wrapped.add("-c");
+        wrapped.add("echo $$ >> " + pidFile(dataRoot).getAbsolutePath() + "; exec \"$@\"");
+        wrapped.add("bee-runtime");
+        wrapped.addAll(java.util.Arrays.asList(command));
+        return wrapped;
+    }
+
+    /** 环回端口上是否已有人在监听。 */
+    private boolean isPortOpen(int port) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private int run(String[] command, File root, FileOutputStream log) throws Exception {
@@ -662,7 +785,9 @@ public class ServerRuntimeService extends Service {
         if (instance == this) instance = null;
         // 服务销毁时子进程随之被 killChildren 清掉；把 RUNNING 收回未启动，
         // 否则上面 onStartCommand 的守卫会挡住下一次启动，界面停在假的“运行中”。
+        // 子进程是被主动清掉的，先置 cancelled，避免 server watcher 把它们记成「进程已退出」。
         if (STATE_RUNNING.equals(state)) markStopped();
+        cancelled = true;
         killChildren();
         daemonProcess = null;
         worker = null;
