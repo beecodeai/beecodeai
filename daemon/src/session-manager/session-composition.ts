@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -23,6 +24,7 @@ import {
   formatReferencedRepoError,
 } from '../services/event-delivery-context'
 import type { FirstPromptContext } from '../services/event-first-prompt'
+import { cloneFailureReason } from '../services/git-command'
 import {
   buildReplyReminder,
   clearReplyReminderPending,
@@ -133,6 +135,20 @@ function resolveManagedWorkdirBinding(
   return { referencePath: managedRoot, managedRoot }
 }
 
+/**
+ * 代码库未就绪的统一文案。
+ *
+ * 首提示词的「准备状态」与会话消息里的系统通知共用这一份字符串——错误信息主要是给
+ * Agent 看的，会话详情页面向的是来排查问题的技术用户，两边说同一句话即可。
+ *
+ * 只说「可能是空白或旧内容」：clone 失败时目录可能被保留为旧内容，不一定是空目录；
+ * 反过来也不能承诺「代码可用」。
+ */
+export function repoPreparationWarning(reason: string): string {
+  const cause = reason.trim() || '未知错误'
+  return `代码库克隆失败（原因：${cause}），当前工作目录可能是空白或旧内容；常见原因是目标机缺少访问该仓库的 Git 凭据（SSH key / credential helper / .netrc），具体错误见 daemon 日志。`
+}
+
 export async function prepareExecutionWorkdir(
   context: Awaited<ReturnType<SessionServerClient['getExecutionContext']>>,
   prepareManagedRoot: typeof prepareWorkdir = prepareWorkdir,
@@ -150,6 +166,8 @@ export async function prepareExecutionWorkdir(
     }
   const gitUrl = repo.gitUrl
   const branch = repo.branch
+  // 真实原因要在最后一次尝试后仍然可用，materializeResource 只回 reason 枚举，所以在这里接住。
+  let failureReason = ''
   const prepared = await materializeResource(async () => {
     const errors = await prepareRepository(preparedRoot, {
       id: repo.id,
@@ -158,15 +176,14 @@ export async function prepareExecutionWorkdir(
       allowInitScript: repo.allowInitScript,
       workdirCacheJson: repo.workdirCacheJson,
     })
-    if (errors.length > 0) throw new ResourceMaterializationError('network', true)
+    if (errors.length > 0) {
+      failureReason = cloneFailureReason(errors[0] ?? '')
+      throw new ResourceMaterializationError('network', true)
+    }
   })
   if (prepared.status === 'failed') {
     await rm(`${preparedRoot}.tmp`, { recursive: true, force: true })
-    return {
-      path: preparedRoot,
-      warning:
-        '代码库克隆失败，当前工作目录可能是空白或旧内容；常见原因是目标机缺少访问该仓库的 Git 凭据（SSH key / credential helper / .netrc），具体错误见 daemon 日志。',
-    }
+    return { path: preparedRoot, warning: repoPreparationWarning(failureReason) }
   }
   return { path: preparedRoot }
 }
@@ -359,6 +376,67 @@ export function persistPrepareFailureNotice(params: {
   } catch (error) {
     console.error(
       `[session-manager] prepare failure notice persist failed for session ${params.sessionId}:`,
+      error,
+    )
+  }
+}
+
+/**
+ * 代码库未就绪时写一条会话消息，供会话详情页展示。
+ *
+ * 复用 SDK 的 system notification（会话详情页已有的「系统提示块」）：前端零改动，
+ * headline 取 text、priority=immediate 走 warning 并默认展开，展开后是整条 JSON。
+ *
+ * raw 行用 contentType 'error'（不是 control_fact），避免影响重启续跑判定。
+ */
+export function persistRepoPreparationNotice(params: {
+  sessionId: number
+  taskId: number
+  runtimeType: string
+  text: string
+}): void {
+  try {
+    const timestamp = Date.now()
+    const runtimeType = params.runtimeType
+    const writer = new SessionMessageWriter(
+      params.sessionId,
+      join(taskSessionsDir(params.taskId), `${params.sessionId}.sqlite`),
+    )
+    try {
+      writer.append(
+        {
+          runtimeType,
+          kind: 'raw',
+          contentType: 'error',
+          refSeq: null,
+          content: JSON.stringify({ code: 'REPO_NOT_READY', message: params.text }),
+          createdAt: timestamp,
+        },
+        [
+          {
+            runtimeType,
+            kind: 'normalized',
+            contentType: 'sdk_message',
+            refSeq: null,
+            content: JSON.stringify({
+              type: 'system',
+              subtype: 'notification',
+              key: 'repo_not_ready',
+              text: params.text,
+              priority: 'immediate',
+              uuid: randomUUID(),
+              sessionId: String(params.sessionId),
+            }),
+            createdAt: timestamp,
+          },
+        ],
+      )
+    } finally {
+      writer.close()
+    }
+  } catch (error) {
+    console.error(
+      `[session-manager] repo preparation notice persist failed for session ${params.sessionId}:`,
       error,
     )
   }
@@ -687,6 +765,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         const workdir = typeof preparedWorkdir === 'string' ? preparedWorkdir : preparedWorkdir.path
         materialization.repoPreparationWarning =
           typeof preparedWorkdir === 'string' ? undefined : preparedWorkdir.warning
+        // 两个 warning 来源（代码库配置无效 / 克隆失败）都要在会话消息里可见，否则失败是静默的。
+        if (materialization.repoPreparationWarning) {
+          persistRepoPreparationNotice({
+            sessionId: request.sessionId,
+            taskId: request.taskId,
+            runtimeType: materialization.context.agent.runtimeType,
+            text: materialization.repoPreparationWarning,
+          })
+        }
         const referencedRepoNodes = formatReferencedRepoNodes(materialization.context)
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         const computerConfig = options.getComputerConfig()

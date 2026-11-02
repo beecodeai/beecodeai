@@ -26,6 +26,8 @@ export const SERVER_METHODS = [
   'computer/get',
   'computer/giteaClear',
   'computer/giteaConfigure',
+  'computer/gitKeyGenerate',
+  'computer/gitKeyStatus',
   'computer/giteaStatus',
   'computer/installConfig',
   'computer/list',

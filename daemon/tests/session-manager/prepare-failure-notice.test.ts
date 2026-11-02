@@ -8,7 +8,11 @@ import {
 } from '../../src/session/message-store/sqlite-store'
 import { shouldContinueFromFacts } from '../../src/session/restart-continuation'
 import { ResourceMaterializationError } from '../../src/session-manager/resource-materialization'
-import { persistPrepareFailureNotice } from '../../src/session-manager/session-composition'
+import {
+  persistPrepareFailureNotice,
+  persistRepoPreparationNotice,
+  repoPreparationWarning,
+} from '../../src/session-manager/session-composition'
 import { SessionManager } from '../../src/session-manager/session-manager'
 
 const dirs: string[] = []
@@ -138,5 +142,85 @@ describe('persistPrepareFailureNotice', () => {
       }),
     ).not.toThrow()
     expect(onError).toHaveBeenCalled()
+  })
+})
+describe('persistRepoPreparationNotice', () => {
+  it('writes a system notification the session detail page already renders', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'repo-not-ready-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_DIR', dir)
+    const text = repoPreparationWarning('Host key verification failed.')
+
+    persistRepoPreparationNotice({
+      sessionId: 44545,
+      taskId: 44544,
+      runtimeType: 'deepseekharness',
+      text,
+    })
+
+    const storePath = join(dir, 'tasks', '44544', 'sessions', '44545.sqlite')
+    const manager = new SessionManager({
+      prepare: vi.fn(),
+      resolveMessageStorePath: async () => storePath,
+    })
+    const result = await manager.messages({ sessionId: 44545, limit: 10 })
+
+    expect(result.events).toMatchObject([
+      {
+        type: 'SDKMessage',
+        data: {
+          type: 'system',
+          subtype: 'notification',
+          key: 'repo_not_ready',
+          text,
+          priority: 'immediate',
+          sessionId: '44545',
+        },
+      },
+    ])
+  })
+
+  it('does not create a lifecycle fact, so restart continuation still works', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'repo-not-ready-continuation-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_DIR', dir)
+    const storePath = join(dir, 'tasks', '44544', 'sessions', '44545.sqlite')
+
+    const seedWriter = new SessionMessageWriter(44545, storePath)
+    seedWriter.append(
+      {
+        runtimeType: 'deepseekharness',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnStarted', turnId: 1 }),
+      },
+      [],
+    )
+    seedWriter.close()
+
+    persistRepoPreparationNotice({
+      sessionId: 44545,
+      taskId: 44544,
+      runtimeType: 'deepseekharness',
+      text: '代码库未就绪',
+    })
+
+    const reader = new SessionMessageReader(44545, storePath)
+    expect(shouldContinueFromFacts(reader.listControlFacts(0))).toBe(true)
+  })
+})
+
+describe('repoPreparationWarning', () => {
+  it('keeps the "可能空白或旧内容" meaning and carries the real reason', () => {
+    const text = repoPreparationWarning('Host key verification failed.')
+
+    expect(text).toContain('原因：Host key verification failed.')
+    expect(text).toContain('可能是空白或旧内容')
+    expect(text).not.toContain('代码已准备')
+  })
+
+  it('falls back to a placeholder when the reason is empty', () => {
+    expect(repoPreparationWarning('  ')).toContain('原因：未知错误')
   })
 })

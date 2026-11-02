@@ -22,7 +22,12 @@ describe('Git command login environment scope', () => {
 
     expect(mocks.getRepoLoginEnvironment).toHaveBeenCalledWith(42, '/cache/repo')
     expect(mocks.runLoginShellProcess).toHaveBeenCalledWith(
-      expect.objectContaining({ resolvedEnv: { PATH: '/repo/bin' } }),
+      expect.objectContaining({
+        resolvedEnv: {
+          PATH: '/repo/bin',
+          GIT_SSH_COMMAND: 'ssh -o StrictHostKeyChecking=accept-new',
+        },
+      }),
     )
   })
 })

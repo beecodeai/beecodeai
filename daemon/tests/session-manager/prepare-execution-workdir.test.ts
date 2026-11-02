@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { taskWorkdir } from '../../src/services/task-paths'
-import { prepareExecutionWorkdir } from '../../src/session-manager/session-composition'
+import {
+  prepareExecutionWorkdir,
+  repoPreparationWarning,
+} from '../../src/session-manager/session-composition'
 
 const TASK_ID = 11
 const AGENT_ID = 22
@@ -52,6 +55,23 @@ describe('prepareExecutionWorkdir', () => {
       await prepareExecutionWorkdir(context(repo), prepareManagedRoot, prepareRepository)
       expect(prepareRepository).not.toHaveBeenCalled()
     }
+  })
+
+  it('carries the git failure reason into the warning shown to Agent and user', async () => {
+    const prepareRepository = vi.fn(async () => [
+      'git clone failed with exit code 128: Host key verification failed.',
+    ])
+
+    const result = await prepareExecutionWorkdir(context({}), prepareManagedRoot, prepareRepository)
+
+    expect(result).toEqual({
+      path: WORKDIR,
+      warning: repoPreparationWarning('Host key verification failed.'),
+    })
+    expect(result.warning).toContain('原因：Host key verification failed.')
+    // clone 失败不等于空目录：可能是旧内容，文案不能承诺「空白」或「代码可用」。
+    expect(result.warning).toContain('可能是空白或旧内容')
+    expect(result.warning).not.toContain('代码已准备')
   })
 
   it('warns instead of cloning a builtin_gitea repo that has no Git URL yet', async () => {
