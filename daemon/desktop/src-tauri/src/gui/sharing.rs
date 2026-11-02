@@ -140,12 +140,8 @@ struct Facts {
 
 /// 一次 PowerShell 取齐所有非提权可读的事实（对象化输出，不受代码页影响）。
 fn query_facts(port: u16) -> Result<Facts, String> {
-    let exe_name = std::env::current_exe()
-        .ok()
-        .and_then(|path| {
-            path.file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        })
+    let exe_path = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
     let script = format!(
         "$ErrorActionPreference='SilentlyContinue'; \
@@ -154,7 +150,7 @@ $pp=(netsh interface portproxy show v4tov4) -join [char]10; \
 $listen=@(Get-NetTCPConnection -LocalPort $p -State Listen | Select-Object LocalAddress,OwningProcess); \
 $svc=@(); foreach ($l in $listen) {{ $s=Get-CimInstance Win32_Service -Filter ('ProcessId=' + $l.OwningProcess); if ($s) {{ $svc += $s.Name }} }}; \
 $allow=@(Get-NetFirewallRule -DisplayName '{RULE_PREFIX}*' | Select-Object DisplayName,@{{n='Enabled';e={{[bool]$_.Enabled}}}},@{{n='Action';e={{[string]$_.Action}}}}); \
-$blocked=((@(Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True | Where-Object {{ $_.DisplayName -eq '{exe_name}' }})).Count -gt 0); \
+$blocked=((@(Get-NetFirewallApplicationFilter -Program '{exe_path}' | Get-NetFirewallRule | Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' }})).Count -gt 0); \
 $ip=(Get-Service iphlpsvc).Status; \
 [pscustomobject]@{{portproxy=$pp; listen=$listen; listenServices=$svc; allow=$allow; blocked=$blocked; iphlpsvc=[string]$ip}} | ConvertTo-Json -Depth 5 -Compress"
     );
@@ -593,6 +589,38 @@ pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
 pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
     Ok(())
 }
+
+/// 卸载清理：按侧车记录删掉 portproxy 与防火墙规则（需要管理员，失败不抛错）。
+#[cfg(windows)]
+pub fn purge() {
+    let Some(record) = read_record() else { return };
+    let name = rule_name(&record.deployment, record.port);
+    let _ = run_hidden(
+        "netsh",
+        &[
+            "advfirewall",
+            "firewall",
+            "delete",
+            "rule",
+            &format!("name={name}"),
+        ],
+    );
+    let _ = run_hidden(
+        "netsh",
+        &[
+            "interface",
+            "portproxy",
+            "delete",
+            "v4tov4",
+            "listenaddress=0.0.0.0",
+            &format!("listenport={}", record.port),
+        ],
+    );
+    remove_record();
+}
+
+#[cfg(not(windows))]
+pub fn purge() {}
 
 /// 供 main.rs 的提权助手入口调用：解析参数、执行、写结果文件。
 #[cfg(windows)]

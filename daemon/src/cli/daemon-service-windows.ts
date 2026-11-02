@@ -845,6 +845,8 @@ export class WindowsDaemonService {
         throw operationFailed('Windows daemon task did not unregister within 2 seconds')
       }
     }
+    // 清掉本机服务端的局域网共享规则：桌面 App 被卸载后规则不能继续开着端口。
+    await this.removeSharingRules()
     // 兜底进程清理：只按 runtime 文件的 pid 杀，不做安装目录进程枚举。
     await this.killRuntimeProcess()
     if (this.dependencies.removeDeploymentMarker) {
@@ -853,6 +855,44 @@ export class WindowsDaemonService {
     return { service: this.dependencies.taskName, active: false }
   }
 
+  /**
+   * 卸载时清掉局域网共享规则（portproxy + 防火墙）。
+   *
+   * 规则与端口记录在 %LOCALAPPDATA%/BeeCodeAI/sharing.json；读不到就跳过，删规则失败也不阻断卸载。
+   */
+  async removeSharingRules(): Promise<void> {
+    const appData = process.env.LOCALAPPDATA
+    if (!appData) return
+    const recordPath = join(appData, 'BeeCodeAI', 'sharing.json')
+    let record: { deployment?: unknown; port?: unknown }
+    try {
+      record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        deployment?: unknown
+        port?: unknown
+      }
+    } catch {
+      return
+    }
+    const deployment = typeof record.deployment === 'string' ? record.deployment : ''
+    const port = Number(record.port ?? 0)
+    if (!deployment || !Number.isInteger(port) || port <= 0) return
+    const run = (args: string[]) =>
+      new Promise<void>((done) => {
+        const child = spawn('netsh', args, { windowsHide: true, stdio: 'ignore' })
+        child.once('error', () => done())
+        child.once('exit', () => done())
+      })
+    await run(['advfirewall', 'firewall', 'delete', 'rule', `name=BeeCodeAI-${deployment}-${port}`])
+    await run([
+      'interface',
+      'portproxy',
+      'delete',
+      'v4tov4',
+      'listenaddress=0.0.0.0',
+      `listenport=${port}`,
+    ])
+    await rm(recordPath, { force: true }).catch(() => undefined)
+  }
   async status(options: { explicitPort?: number } = {}): Promise<WindowsDaemonServiceStatus> {
     const task = await this.dependencies.readTask()
     const localStatus = this.dependencies.readLocalStatus

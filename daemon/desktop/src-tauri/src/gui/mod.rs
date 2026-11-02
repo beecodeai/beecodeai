@@ -452,6 +452,8 @@ pub fn uninstall_hook() {
             "/f",
         ])
         .status();
+    // 卸载时清掉局域网共享规则，否则这台机器会继续对外开着端口。
+    sharing::purge();
     let daemon = windows_daemon_dir(&code).join("beecodeai.exe");
     if daemon.is_file() {
         let _ = hidden_command(daemon.as_os_str())
