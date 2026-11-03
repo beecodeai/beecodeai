@@ -46,11 +46,10 @@ const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const webappUrl = process.env.PLAYWRIGHT_BASE_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
 const bootstrapCode = process.env.ST5_HUMAN_BOOTSTRAP_CODE
-const humanEmail = process.env.ST5_HUMAN_EMAIL
 const humanPassword = process.env.ST5_HUMAN_PASSWORD
-/** 认领后登录的是内置管理员；ST5_HUMAN_EMAIL 只用于验收环境配置。 */
+/** 认领后登录的是内置管理员；本 spec 不再需要 ST5_HUMAN_EMAIL。 */
 const OWNER_EMAIL = 'admin@beecodeai.local'
-if (!serverUrl || !webappUrl || !runPrefix || !bootstrapCode || !humanEmail || !humanPassword) {
+if (!serverUrl || !webappUrl || !runPrefix || !bootstrapCode || !humanPassword) {
   throw new Error('real E2E environment variables are required')
 }
 const sameOriginWebSocketUrl = new URL('/api/ws/stream', webappUrl)

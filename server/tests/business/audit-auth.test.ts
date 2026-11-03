@@ -83,12 +83,12 @@ describe.sequential('audit auth end-to-end', () => {
     await deps.humanAuth.initializeBootstrap()
     await provisionInitialOwner(deps.db.orm, Date.now())
     app = buildApp({ deps, router: createRouter() })
-    const bootstrap = await post('auth/bootstrap', {
-      bootstrapCode: BOOTSTRAP_CODE,
-      email: 'admin@beecodeai.local',
-      displayName: '管理员',
-      password: PASSWORD,
-    })
+    // 认领只收 bootstrapCode + password；email/displayName 已不在 schema 里。
+    const bootstrap = await post(
+      'auth/bootstrap',
+      { bootstrapCode: BOOTSTRAP_CODE, password: PASSWORD },
+      { sourceIp: '203.0.113.7' },
+    )
     expect(bootstrap.status).toBe(200)
     ownerId = (bootstrap.body.user as { id: number }).id
     const login = await post('auth/login', { email: 'admin@beecodeai.local', password: PASSWORD })
