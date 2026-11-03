@@ -13,10 +13,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
 import { Button, Input } from '@/components/ui'
-import { errorText } from '@/lib/sdk'
+import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { getServerUrl, normalizeServerUrl } from '@/services/server-url'
+import { tauriInvoke } from '@/services/tauri-invoke'
 import { isTauri } from '@/utils/platform'
 
 interface SetupScreenProps {
@@ -41,6 +42,7 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
   const [error, setError] = useState('')
   const [addressError, setAddressError] = useState('')
   const [visible, setVisible] = useState(false)
+  const [canCreateLocal, setCanCreateLocal] = useState(false)
   const operationRef = useRef(0)
 
   useEffect(() => {
@@ -50,6 +52,26 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
       operationRef.current++
     }
   }, [])
+
+  // 入口第一项要用桌面端的本机服务端能力（44536）。旧版桌面端没有 local_server_status，
+  // 这时不显示这一项，避免点了没有落点；命令存在但探测失败（WSL/Docker 未就绪）仍显示，
+  // 由本机页说明原因。
+  useEffect(() => {
+    if (!capable || mode !== 'entry') return
+    let cancelled = false
+    void tauriInvoke('local_server_status')
+      .then(() => {
+        if (!cancelled) setCanCreateLocal(true)
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return
+        const message = formatErrorDetail(cause)
+        setCanCreateLocal(!(message.includes('local_server_status') && /not found/i.test(message)))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [capable, mode])
 
   function goBack() {
     operationRef.current++
@@ -116,23 +138,27 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
             </p>
           </div>
           <div className="overflow-hidden rounded-xl border border-border bg-background">
-            <button
-              type="button"
-              onClick={() => navigate('/desktop')}
-              className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-accent active:bg-accent"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Server size={20} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-base font-medium leading-6">在本机创建服务器</span>
-                <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
-                  第一次使用，没有现成的服务器。数据保存在本机。
-                </span>
-              </span>
-              <ChevronRight className="shrink-0 text-muted-foreground/50" size={18} />
-            </button>
-            <div className="h-px bg-border" />
+            {canCreateLocal ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate('/desktop')}
+                  className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-accent active:bg-accent"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Server size={20} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-medium leading-6">在本机创建服务器</span>
+                    <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
+                      第一次使用，没有现成的服务器。数据保存在本机。
+                    </span>
+                  </span>
+                  <ChevronRight className="shrink-0 text-muted-foreground/50" size={18} />
+                </button>
+                <div className="h-px bg-border" />
+              </>
+            ) : null}
             <button
               type="button"
               onClick={() => {

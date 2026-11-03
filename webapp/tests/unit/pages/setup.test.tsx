@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   normalizeServerUrl: vi.fn(),
   isTauri: vi.fn(),
   saveConfig: vi.fn(),
+  tauriInvoke: vi.fn(),
 }))
 
 vi.mock('@/services/server-url', () => ({
@@ -17,6 +18,7 @@ vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
 vi.mock('@/services/control-plane', () => ({
   controlPlane: { saveConfig: mocks.saveConfig },
 }))
+vi.mock('@/services/tauri-invoke', () => ({ tauriInvoke: mocks.tauriInvoke }))
 
 import { SetupScreen } from '@/pages/setup'
 import { ServerAddressError } from '@/services/connect-error'
@@ -39,15 +41,34 @@ describe('SetupScreen', () => {
     mocks.normalizeServerUrl.mockImplementation((value: string) => value.trim().replace(/\/$/, ''))
     mocks.isTauri.mockReturnValue(true)
     mocks.saveConfig.mockResolvedValue('ok')
+    mocks.tauriInvoke.mockResolvedValue({ installed: false })
   })
 
-  it('shows entry choices on desktop first launch', () => {
+  it('shows entry choices on desktop first launch', async () => {
     renderSetup()
 
     expect(screen.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /在本机创建服务器/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /在本机创建服务器/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /连接已有服务器/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '返回' })).not.toBeInTheDocument()
+  })
+
+  it('hides local create when the desktop build has no local server command', async () => {
+    mocks.tauriInvoke.mockRejectedValue('Command local_server_status not found')
+    renderSetup()
+
+    await waitFor(() => expect(mocks.tauriInvoke).toHaveBeenCalledWith('local_server_status'))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /在本机创建服务器/ })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /连接已有服务器/ })).toBeInTheDocument()
+  })
+
+  it('shows local create when the command exists but detection fails', async () => {
+    mocks.tauriInvoke.mockRejectedValue('WSL 未安装')
+    renderSetup()
+
+    expect(await screen.findByRole('button', { name: /在本机创建服务器/ })).toBeInTheDocument()
   })
 
   it('goes straight to connect on standard mobile', () => {
@@ -57,6 +78,7 @@ describe('SetupScreen', () => {
     expect(screen.getByRole('heading', { name: '连接已有服务器' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '仅配置电脑守护进程' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('服务器地址')).toHaveValue('')
+    expect(mocks.tauriInvoke).not.toHaveBeenCalled()
   })
 
   it('submits address and account through onConnect', async () => {
