@@ -186,8 +186,8 @@ fi
             status.wsl = Some(WslStatus {
                 available: false,
                 distro: String::new(),
-                detail: error.clone(),
             });
+            status.error = Some(error);
             status.guidance = "没有检测到可用的 WSL2。先安装 WSL2：以管理员身份运行 wsl --install，重启后再回来检测。".to_owned();
             return status;
         }
@@ -205,15 +205,12 @@ fi
         } else {
             distro
         },
-        detail: String::new(),
     });
-    let needs_sudo = access == "sudo";
     let running = has_docker && (access == "user" || access == "sudo");
     status.docker = DockerStatus {
         found: has_docker,
         running,
         compose,
-        needs_sudo,
         detail: if !has_docker && sudo == "nopass" {
             "WSL 里没有 Docker，安装时会自动补装".to_owned()
         } else if !has_docker {
