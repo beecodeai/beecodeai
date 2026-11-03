@@ -3,15 +3,32 @@
 //! 目标写环回：wslrelay 已在 Windows 侧监听 127.0.0.1:<port>，
 //! 所以规则不依赖 WSL 虚拟网卡地址，WSL 重启或整机重启都不失效。
 //! 规则身份 = 防火墙规则名（带部署代号）+ 侧车 json；portproxy 本身没有名字，只能按端口匹配。
+//!
+//! 纯判定（解析、四条件、状态）在 `crate::lan_sharing`，这里只做命令执行、提权与落盘。
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+use crate::lan_sharing::{
+    decide, decode_wsl_list, enabled_from, is_relay_process, parse_netstat_listeners,
+    parse_tasklist_services, parse_wsl_default_state, record_path, service_contains, Facts,
+    SharingRecord, SharingState, PROXY_ADDRESS, PROXY_SERVICE, RELAY_ADDRESS,
+};
 
 const RULE_PREFIX: &str = "BeeCodeAI-";
 const DEFAULT_PORT: u16 = 9630;
 const ELEVATED_TIMEOUT: Duration = Duration::from_secs(120);
+/// 启动窗口：WSL 冷启动实测 6–7 秒，留足余量；超时才报「转发未就绪」。
+const STARTUP_WINDOW: Duration = Duration::from_secs(30);
+const POLL_INTERVAL: Duration = Duration::from_millis(250);
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
+
+/// 首次观察到环回不可达的时间。环回恢复可达（或用户主动停止服务端）时清空。
+static FIRST_UNREACHABLE_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -19,25 +36,25 @@ pub struct SharingStatus {
     pub supported: bool,
     /// 有暴露规则或服务端已安装时可见。
     pub visible: bool,
+    /// 开关状态：本部署有暴露规则（侧车记录或带代号的放行规则）。
     pub enabled: bool,
+    /// 健康状态：决定界面说明文案，见 `crate::lan_sharing::SharingState`。
+    pub state: SharingState,
     pub listen_port: u16,
     pub lan_url: Option<String>,
     pub firewall_allowed: bool,
     pub blocked_by_rule: bool,
-    pub port_owner: Option<String>,
     pub iphlpsvc_running: bool,
     pub server_present: bool,
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SharingRecord {
-    deployment: String,
-    port: u16,
-    target_address: String,
-    target_port: u16,
-    created_at: String,
+/// 转发监听的一条：地址、持有进程、该进程承载的服务（svchost 会有多个）。
+#[derive(Debug, Clone)]
+struct Listener {
+    address: String,
+    process: String,
+    service: Option<String>,
 }
 
 fn local_app_data() -> PathBuf {
@@ -46,17 +63,20 @@ fn local_app_data() -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir())
 }
 
-fn sidecar_path() -> PathBuf {
-    local_app_data().join("BeeCodeAI").join("sharing.json")
+/// 侧车按部署隔离：同机两个部署各写各的，互不覆盖。
+fn sidecar_path(deployment: &str) -> PathBuf {
+    record_path(&local_app_data().join("BeeCodeAI"), deployment)
 }
 
-fn read_record() -> Option<SharingRecord> {
-    let text = std::fs::read_to_string(sidecar_path()).ok()?;
-    serde_json::from_str(&text).ok()
+fn read_record(deployment: &str) -> Option<SharingRecord> {
+    let text = std::fs::read_to_string(sidecar_path(deployment)).ok()?;
+    let record: SharingRecord = serde_json::from_str(&text).ok()?;
+    // 文件按代号命名，内容也必须是同一个代号；不一致按未知来源忽略。
+    (record.deployment == deployment).then_some(record)
 }
 
 fn write_record(record: &SharingRecord) -> Result<(), String> {
-    let path = sidecar_path();
+    let path = sidecar_path(&record.deployment);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -64,8 +84,8 @@ fn write_record(record: &SharingRecord) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|error| error.to_string())
 }
 
-fn remove_record() {
-    let _ = std::fs::remove_file(sidecar_path());
+fn remove_record(deployment: &str) {
+    let _ = std::fs::remove_file(sidecar_path(deployment));
 }
 
 fn deployment() -> String {
@@ -76,12 +96,16 @@ fn rule_name(deployment: &str, port: u16) -> String {
     format!("{RULE_PREFIX}{deployment}-{port}")
 }
 
-fn run_hidden(program: &str, args: &[&str]) -> Result<String, String> {
-    let mut command = crate::platform::hidden_command(std::ffi::OsStr::new(program));
-    command.args(args);
-    let output = command
+/// 跑一条命令，保留原始字节（`wsl -l -v` 是 UTF-16LE，不能先按 UTF-8 解）。
+fn run_capture(program: &str, args: &[&str]) -> Result<std::process::Output, String> {
+    crate::platform::hidden_command(OsStr::new(program))
+        .args(args)
         .output()
-        .map_err(|error| format!("执行 {program} 失败：{error}"))?;
+        .map_err(|error| format!("执行 {program} 失败：{error}"))
+}
+
+fn run_hidden(program: &str, args: &[&str]) -> Result<String, String> {
+    let output = run_capture(program, args)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         return Err(if stderr.is_empty() {
@@ -91,70 +115,6 @@ fn run_hidden(program: &str, args: &[&str]) -> Result<String, String> {
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-}
-
-fn run_powershell(script: &str) -> Result<String, String> {
-    run_hidden(
-        "powershell.exe",
-        &["-NoProfile", "-NonInteractive", "-Command", script],
-    )
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct ListenEntry {
-    #[serde(default)]
-    local_address: String,
-    #[serde(default)]
-    owning_process: u32,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct FirewallEntry {
-    #[serde(default)]
-    display_name: String,
-    #[serde(default)]
-    enabled: bool,
-    #[serde(default)]
-    action: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Facts {
-    #[serde(default)]
-    portproxy: String,
-    #[serde(default)]
-    listen: Vec<ListenEntry>,
-    #[serde(default)]
-    listen_services: Vec<String>,
-    #[serde(default)]
-    allow: Vec<FirewallEntry>,
-    #[serde(default)]
-    blocked: bool,
-    #[serde(default)]
-    iphlpsvc: String,
-}
-
-/// 一次 PowerShell 取齐所有非提权可读的事实（对象化输出，不受代码页影响）。
-fn query_facts(port: u16) -> Result<Facts, String> {
-    let exe_path = std::env::current_exe()
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let script = format!(
-        "$ErrorActionPreference='SilentlyContinue'; \
-$p={port}; \
-$pp=(netsh interface portproxy show v4tov4) -join [char]10; \
-$listen=@(Get-NetTCPConnection -LocalPort $p -State Listen | Select-Object LocalAddress,OwningProcess); \
-$svc=@(); foreach ($l in $listen) {{ $s=Get-CimInstance Win32_Service -Filter ('ProcessId=' + $l.OwningProcess); if ($s) {{ $svc += $s.Name }} }}; \
-$allow=@(Get-NetFirewallRule -DisplayName '{RULE_PREFIX}*' | Select-Object DisplayName,@{{n='Enabled';e={{[bool]$_.Enabled}}}},@{{n='Action';e={{[string]$_.Action}}}}); \
-$blocked=((@(Get-NetFirewallApplicationFilter -Program '{exe_path}' | Get-NetFirewallRule | Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' }})).Count -gt 0); \
-$ip=(Get-Service iphlpsvc).Status; \
-[pscustomobject]@{{portproxy=$pp; listen=$listen; listenServices=$svc; allow=$allow; blocked=$blocked; iphlpsvc=[string]$ip}} | ConvertTo-Json -Depth 5 -Compress"
-    );
-    let text = run_powershell(&script)?;
-    serde_json::from_str(&text).map_err(|error| format!("解析共享状态失败：{error}"))
 }
 
 /// 删掉所有同名防火墙规则。netsh add 会累积重复规则，只删一次会留下仍在生效的规则。
@@ -190,25 +150,199 @@ fn delete_firewall_rules(name: &str) {
 
 fn loopback_reachable(port: u16) -> bool {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    std::net::TcpStream::connect_timeout(&address, Duration::from_secs(2)).is_ok()
+    std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_ok()
 }
 
 fn contains_mapping(portproxy: &str, port: u16) -> bool {
-    let needle = format!("0.0.0.0");
-    let target = format!("127.0.0.1");
+    let listen = PROXY_ADDRESS;
+    let target = RELAY_ADDRESS;
+    let port = port.to_string();
     portproxy.lines().any(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
         fields.len() >= 4
-            && fields[0] == needle
-            && fields[1] == port.to_string()
+            && fields[0] == listen
+            && fields[1] == port
             && fields[2] == target
-            && fields[3] == port.to_string()
+            && fields[3] == port
     })
+}
+
+fn portproxy_has_mapping(port: u16) -> Result<bool, String> {
+    let text = run_hidden("netsh", &["interface", "portproxy", "show", "v4tov4"])?;
+    Ok(contains_mapping(&text, port))
+}
+
+/// 取该端口上的监听及归属：`netstat -ano` 给地址 + PID，`tasklist /svc` 给进程名 + 服务名。
+/// 全程不解析本地化词（`LISTENING`、CSV 字段、服务名都是 ASCII）。
+fn listeners_for(port: u16) -> Result<Vec<Listener>, String> {
+    let netstat = run_hidden("netstat", &["-ano"])?;
+    let entries = parse_netstat_listeners(&netstat, port);
+    let mut cache: std::collections::BTreeMap<u32, (String, Option<String>)> =
+        std::collections::BTreeMap::new();
+    let mut listeners = Vec::new();
+    for entry in entries {
+        let (process, service) = match cache.get(&entry.pid) {
+            Some(value) => value.clone(),
+            None => {
+                let pid = entry.pid.to_string();
+                let output = run_capture(
+                    "tasklist",
+                    &["/svc", "/fi", &format!("PID eq {pid}"), "/fo", "csv", "/nh"],
+                )?;
+                let text = String::from_utf8_lossy(&output.stdout);
+                // 进程可能在 netstat 之后退出：这不是错误，跳过这条监听即可。
+                let Some(value) = parse_tasklist_services(&text) else {
+                    continue;
+                };
+                cache.insert(entry.pid, value.clone());
+                value
+            }
+        };
+        listeners.push(Listener {
+            address: entry.address,
+            process,
+            service,
+        });
+    }
+    Ok(listeners)
+}
+
+fn iphlpsvc_running() -> bool {
+    run_capture("sc", &["query", "iphlpsvc"])
+        .map(|output| String::from_utf8_lossy(&output.stdout).contains("RUNNING"))
+        .unwrap_or(false)
+}
+
+/// 默认发行版是否被系统回收（`Stopped`）。`wsl -l -v` 只读，不会把 VM 拉起来。
+fn wsl_default_stopped() -> bool {
+    run_capture("wsl", &["-l", "-v"])
+        .ok()
+        .map(|output| decode_wsl_list(&output.stdout))
+        .and_then(|text| parse_wsl_default_state(&text))
+        .map(|state| state.eq_ignore_ascii_case("Stopped"))
+        .unwrap_or(false)
+}
+
+fn within_starting_window() -> bool {
+    let mut slot = match FIRST_UNREACHABLE_AT.lock() {
+        Ok(slot) => slot,
+        Err(error) => error.into_inner(),
+    };
+    match *slot {
+        None => {
+            *slot = Some(Instant::now());
+            true
+        }
+        Some(at) => at.elapsed() < STARTUP_WINDOW,
+    }
+}
+
+/// 环回恢复可达（或用户主动停止服务端）时清空启动窗口。
+fn clear_starting_window() {
+    let mut slot = match FIRST_UNREACHABLE_AT.lock() {
+        Ok(slot) => slot,
+        Err(error) => error.into_inner(),
+    };
+    *slot = None;
+}
+
+#[cfg(windows)]
+struct FirewallFacts {
+    allowed: bool,
+    blocked: bool,
+}
+
+/// 读防火墙事实：本部署的放行规则是否存在且启用、是否有针对本程序的启用 Block 规则。
+///
+/// 走 COM（`INetFwPolicy2`）而不是 `netsh`/PowerShell：`netsh` 输出是本地化文本且编码混杂，
+/// PowerShell 在开机窗口和企业策略下会被拦。COM 直接给枚举值，locale 无关。
+#[cfg(windows)]
+fn firewall_facts(rule: &str) -> Result<FirewallFacts, String> {
+    use windows::core::{Interface, BSTR};
+    use windows::Win32::NetworkManagement::WindowsFirewall::{
+        INetFwPolicy2, INetFwRule, NetFwPolicy2, NET_FW_ACTION_ALLOW, NET_FW_ACTION_BLOCK,
+        NET_FW_RULE_DIR_IN,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    };
+
+    // 命令跑在线程池线程上，必须在该线程初始化 COM；已初始化时返回 RPC_E_CHANGED_MODE，
+    // 按「已初始化」处理，不要 CoUninitialize（会把别人的 COM 关掉）。
+    let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let result = (|| -> Result<FirewallFacts, String> {
+        let policy: INetFwPolicy2 = unsafe {
+            CoCreateInstance(&NetFwPolicy2, None, CLSCTX_ALL).map_err(|error| error.to_string())?
+        };
+        let rules = unsafe { policy.Rules().map_err(|error| error.to_string())? };
+        let mut facts = FirewallFacts {
+            allowed: false,
+            blocked: false,
+        };
+        // 本部署的放行规则名是确定的，先按名字取。
+        if let Ok(rule) = unsafe { rules.Item(&BSTR::from(rule)) } {
+            let enabled = unsafe { rule.Enabled() }
+                .map(|value| value.as_bool())
+                .unwrap_or(false);
+            let action = unsafe { rule.Action() }.unwrap_or(NET_FW_ACTION_BLOCK);
+            let direction = unsafe { rule.Direction() }.unwrap_or(NET_FW_RULE_DIR_IN);
+            facts.allowed =
+                enabled && action == NET_FW_ACTION_ALLOW && direction == NET_FW_RULE_DIR_IN;
+        }
+        let exe = std::env::current_exe()
+            .map(|path| {
+                path.to_string_lossy()
+                    .replace('/', "\\")
+                    .to_ascii_lowercase()
+            })
+            .unwrap_or_default();
+        // Block 规则名字未知，需要枚举；只看启用的入站 Block。
+        let enumerator: windows::Win32::System::Ole::IEnumVARIANT =
+            unsafe { rules._NewEnum().map_err(|error| error.to_string())?.cast() }
+                .map_err(|error| error.to_string())?;
+        let mut fetched = 0u32;
+        loop {
+            let mut slot = [windows::Win32::System::Variant::VARIANT::default()];
+            let next = unsafe { enumerator.Next(&mut slot, &mut fetched) };
+            if next.is_err() || fetched == 0 {
+                break;
+            }
+            let dispatch = unsafe { (*slot[0].Anonymous.Anonymous.Anonymous.pdispVal).clone() };
+            let Some(dispatch) = dispatch else {
+                continue;
+            };
+            let Ok(rule) = dispatch.cast::<INetFwRule>() else {
+                continue;
+            };
+            let direction = unsafe { rule.Direction() }.unwrap_or(NET_FW_RULE_DIR_IN);
+            let enabled = unsafe { rule.Enabled() }
+                .map(|value| value.as_bool())
+                .unwrap_or(false);
+            let action = unsafe { rule.Action() }.unwrap_or(NET_FW_ACTION_ALLOW);
+            if direction != NET_FW_RULE_DIR_IN || !enabled || action != NET_FW_ACTION_BLOCK {
+                continue;
+            }
+            let application = unsafe { rule.ApplicationName() }
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            if !application.is_empty() && application.replace('/', "\\").to_ascii_lowercase() == exe
+            {
+                facts.blocked = true;
+                break;
+            }
+        }
+        Ok(facts)
+    })();
+    if initialized {
+        unsafe { CoUninitialize() };
+    }
+    result
 }
 
 #[cfg(windows)]
 fn read_status() -> SharingStatus {
-    let record = read_record();
+    let deployment = deployment();
+    let record = read_record(&deployment);
     let port = record
         .as_ref()
         .map(|item| item.port)
@@ -220,44 +354,82 @@ fn read_status() -> SharingStatus {
         lan_url: crate::gui::local_server::windows_lan_ip().map(|ip| format!("http://{ip}:{port}")),
         ..Default::default()
     };
-    let facts = match query_facts(port) {
-        Ok(facts) => facts,
-        Err(error) => {
-            status.error = Some(error);
-            status.visible = record.is_some() || status.server_present;
-            return status;
-        }
-    };
-    let mapping = contains_mapping(&facts.portproxy, port);
-    let listener_is_iphlpsvc = !facts.listen.is_empty()
-        && facts
-            .listen_services
-            .iter()
-            .any(|name| name.eq_ignore_ascii_case("iphlpsvc"));
-    let expected = rule_name(
-        &record
-            .as_ref()
-            .map(|item| item.deployment.clone())
-            .unwrap_or_else(deployment),
-        port,
-    );
-    status.firewall_allowed = facts.allow.iter().any(|rule| {
-        rule.display_name == expected && rule.enabled && rule.action.eq_ignore_ascii_case("allow")
-    });
-    status.blocked_by_rule = facts.blocked;
-    status.iphlpsvc_running = facts.iphlpsvc.eq_ignore_ascii_case("Running");
-    status.port_owner = facts.listen_services.first().cloned().or_else(|| {
-        facts
-            .listen
-            .first()
-            .map(|entry| entry.owning_process.to_string())
-    });
-    // 端口被别的程序占着时 portproxy add 会静默成功，所以「监听归属 iphlpsvc」是必要条件。
-    status.enabled = mapping && listener_is_iphlpsvc && status.firewall_allowed;
-    status.visible = record.is_some() || status.enabled || status.server_present;
-    if record.is_some() && !status.iphlpsvc_running {
-        status.error = Some("系统转发服务（IP Helper）没有运行".to_owned());
+    status.iphlpsvc_running = iphlpsvc_running();
+
+    let mapping = portproxy_has_mapping(port);
+    let listeners = listeners_for(port);
+    let firewall = firewall_facts(&rule_name(&deployment, port));
+    for error in [
+        mapping.as_ref().err(),
+        listeners.as_ref().err(),
+        firewall.as_ref().err(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        status.error = Some(match status.error.take() {
+            Some(existing) => format!("{existing}；{error}"),
+            None => error.clone(),
+        });
     }
+    let firewall_allowed = firewall
+        .as_ref()
+        .map(|facts| facts.allowed)
+        .unwrap_or(false);
+    status.firewall_allowed = firewall_allowed;
+    status.blocked_by_rule = firewall
+        .as_ref()
+        .map(|facts| facts.blocked)
+        .unwrap_or(false);
+    // 开关只看能归因到本部署的证据；映射是端口级的，不能让一个部署误认另一个部署的共享。
+    status.enabled = enabled_from(record.is_some(), firewall_allowed);
+    status.visible = status.enabled || status.server_present;
+    // 采集失败时「到底开没开」读不到：说「未开启」会把可能还开着的端口藏起来。
+    if status.error.is_some() {
+        status.state = SharingState::Unknown;
+        return status;
+    }
+    // 关着且没有证据时不去读 WSL（每次都要起子进程），这是常见路径。
+    if !status.enabled {
+        status.state = SharingState::Off;
+        return status;
+    }
+
+    let mapping_ok = mapping.unwrap_or(false);
+    let proxy_ok = listeners
+        .as_ref()
+        .map(|items| {
+            items.iter().any(|item| {
+                item.address == PROXY_ADDRESS
+                    && service_contains(item.service.as_deref(), PROXY_SERVICE)
+            })
+        })
+        .unwrap_or(false);
+    let relay_ok = listeners
+        .as_ref()
+        .map(|items| {
+            items
+                .iter()
+                .any(|item| item.address == RELAY_ADDRESS && is_relay_process(&item.process))
+        })
+        .unwrap_or(false);
+    if relay_ok {
+        clear_starting_window();
+    }
+    let wsl_stopped = !relay_ok && wsl_default_stopped();
+    // 只有在「规则在、转发监听在、但环回没绑上」时才算启动窗口，否则会把规则缺失也说成正在启动。
+    let starting = !relay_ok && !wsl_stopped && mapping_ok && proxy_ok && within_starting_window();
+    status.state = decide(&Facts {
+        enabled: status.enabled,
+        mapping: mapping_ok,
+        proxy_owned_by_iphlpsvc: proxy_ok,
+        relay_owned_by_wslrelay: relay_ok,
+        firewall_allowed,
+        iphlpsvc_running: status.iphlpsvc_running,
+        wsl_stopped,
+        starting,
+        collecting_failed: status.error.is_some(),
+    });
     status
 }
 
@@ -366,8 +538,13 @@ fn run_elevated(_extra: &[String]) -> Result<SharingStatus, String> {
     Err("只有 Windows 需要端口共享".to_owned())
 }
 
+/// 开启共享：先在本进程等环回就绪（最多 30 秒），再提权建规则。
+///
+/// 等待放主进程而不是提权助手：助手只做「最后一步建规则」，避免两套轮询口径；
+/// 已随 WSL 停止时立刻失败，不空等满 30 秒。
 pub fn enable() -> Result<SharingStatus, String> {
     let port = DEFAULT_PORT;
+    wait_relay_ready(port)?;
     run_elevated(&[
         "--sharing-enable".to_owned(),
         "--port".to_owned(),
@@ -377,9 +554,32 @@ pub fn enable() -> Result<SharingStatus, String> {
     ])
 }
 
+fn wait_relay_ready(port: u16) -> Result<(), String> {
+    if wsl_default_stopped() {
+        return Err("本机服务端已随 WSL 停止，先启动服务端再开启共享".to_owned());
+    }
+    let deadline = Instant::now() + STARTUP_WINDOW;
+    loop {
+        if loopback_reachable(port) {
+            clear_starting_window();
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "服务端 {} 秒内没有就绪，先启动服务端再开启共享",
+                STARTUP_WINDOW.as_secs()
+            ));
+        }
+        std::thread::sleep(POLL_INTERVAL);
+    }
+}
+
 pub fn disable() -> Result<SharingStatus, String> {
-    let port = read_record().map(|item| item.port).unwrap_or(DEFAULT_PORT);
-    disable_for(port, &deployment())
+    let deployment = deployment();
+    let port = read_record(&deployment)
+        .map(|item| item.port)
+        .unwrap_or(DEFAULT_PORT);
+    disable_for(port, &deployment)
 }
 
 /// 按指定端口/部署删规则。卸载清理不能用侧车兜底：侧车丢了但规则还在时也得能删。
@@ -419,14 +619,14 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
     // 先清掉历史重复规则，避免同名 Allow 叠加。
     delete_firewall_rules(&name);
     // 必须先确认 wslrelay 已在 127.0.0.1:<port> 上监听：portproxy 先占 0.0.0.0 的话，
-    // wslrelay 就绑不上环回，转发会指向空气。
+    // wslrelay 就绑不上环回，转发会指向空气。主进程已等过，这里是最后一道闸。
     if !loopback_reachable(port) {
         return Err((
             "ServerNotRunning".to_owned(),
-            "服务端没有在本机运行，先启动服务端再开启共享".to_owned(),
+            "服务端没有就绪，先启动服务端再开启共享".to_owned(),
         ));
     }
-    let add_proxy = run_hidden(
+    if let Err(error) = run_hidden(
         "netsh",
         &[
             "interface",
@@ -438,11 +638,10 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
             "connectaddress=127.0.0.1",
             &format!("connectport={port}"),
         ],
-    );
-    if let Err(error) = add_proxy {
+    ) {
         return Err(("Unexpected".to_owned(), error));
     }
-    let add_rule = run_hidden(
+    if let Err(error) = run_hidden(
         "netsh",
         &[
             "advfirewall",
@@ -455,25 +654,14 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
             "protocol=TCP",
             &format!("localport={port}"),
         ],
-    );
-    if let Err(error) = add_rule {
-        let _ = run_hidden(
-            "netsh",
-            &[
-                "interface",
-                "portproxy",
-                "delete",
-                "v4tov4",
-                "listenaddress=0.0.0.0",
-                &format!("listenport={port}"),
-            ],
-        );
+    ) {
+        let _ = remove_proxy(port);
         return Err(("FirewallDenied".to_owned(), error));
     }
     let record = SharingRecord {
         deployment: deployment.to_owned(),
         port,
-        target_address: "127.0.0.1".to_owned(),
+        target_address: RELAY_ADDRESS.to_owned(),
         target_port: port,
         created_at: format!(
             "{}",
@@ -484,87 +672,67 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
         ),
     };
     if let Err(error) = write_record(&record) {
-        let _ = run_hidden(
-            "netsh",
-            &[
-                "advfirewall",
-                "firewall",
-                "delete",
-                "rule",
-                &format!("name={name}"),
-            ],
-        );
-        let _ = run_hidden(
-            "netsh",
-            &[
-                "interface",
-                "portproxy",
-                "delete",
-                "v4tov4",
-                "listenaddress=0.0.0.0",
-                &format!("listenport={port}"),
-            ],
-        );
+        let _ = remove_firewall_rule(&name);
+        let _ = remove_proxy(port);
         return Err(("Unexpected".to_owned(), error));
     }
     // 端口被其它程序占用时 portproxy add 会静默成功：用监听归属兜住。
     // 监听不是立刻出现的，最多等 5 秒再判失败。
     let mut owner_is_iphlpsvc = false;
-    let mut owner = "未知程序".to_owned();
     for _ in 0..20 {
-        let facts = query_facts(port).map_err(|error| ("Unexpected".to_owned(), error))?;
-        // 端口过滤已保证这里只看本端口；转发监听由 iphlpsvc（svchost）持有。
-        // 不写死监听地址：不同系统上可能是 0.0.0.0 或 ::。
-        owner_is_iphlpsvc = !facts.listen.is_empty()
-            && facts
-                .listen_services
-                .iter()
-                .any(|value| value.eq_ignore_ascii_case("iphlpsvc"));
-        if owner_is_iphlpsvc {
-            break;
+        match listeners_for(port) {
+            Ok(items) => {
+                owner_is_iphlpsvc = items.iter().any(|item| {
+                    item.address == PROXY_ADDRESS
+                        && service_contains(item.service.as_deref(), PROXY_SERVICE)
+                });
+                if owner_is_iphlpsvc {
+                    break;
+                }
+            }
+            Err(error) => return Err(("Unexpected".to_owned(), error)),
         }
-        owner = format!(
-            "{}(listen={} svc={} map={})",
-            facts
-                .listen_services
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "未知程序".to_owned()),
-            facts.listen.len(),
-            facts.listen_services.join(","),
-            contains_mapping(&facts.portproxy, port)
-        );
-        std::thread::sleep(std::time::Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(250));
     }
     if !owner_is_iphlpsvc {
-        let _ = run_hidden(
-            "netsh",
-            &[
-                "advfirewall",
-                "firewall",
-                "delete",
-                "rule",
-                &format!("name={name}"),
-            ],
-        );
-        let _ = run_hidden(
-            "netsh",
-            &[
-                "interface",
-                "portproxy",
-                "delete",
-                "v4tov4",
-                "listenaddress=0.0.0.0",
-                &format!("listenport={port}"),
-            ],
-        );
-        remove_record();
+        let _ = remove_firewall_rule(&name);
+        let _ = remove_proxy(port);
+        remove_record(deployment);
         return Err((
             "PortInUse".to_owned(),
-            format!("端口 {port} 被 {owner} 占用"),
+            format!("端口 {port} 被其它程序占用，转发没有生效"),
         ));
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn remove_proxy(port: u16) -> Result<String, String> {
+    run_hidden(
+        "netsh",
+        &[
+            "interface",
+            "portproxy",
+            "delete",
+            "v4tov4",
+            "listenaddress=0.0.0.0",
+            &format!("listenport={port}"),
+        ],
+    )
+}
+
+#[cfg(windows)]
+fn remove_firewall_rule(name: &str) -> Result<String, String> {
+    run_hidden(
+        "netsh",
+        &[
+            "advfirewall",
+            "firewall",
+            "delete",
+            "rule",
+            &format!("name={name}"),
+        ],
+    )
 }
 
 #[cfg(not(windows))]
@@ -579,18 +747,8 @@ pub fn helper_enable(_port: u16, _deployment: &str) -> Result<(), (String, Strin
 pub fn helper_disable(port: u16, deployment: &str) -> Result<(), (String, String)> {
     let name = rule_name(deployment, port);
     delete_firewall_rules(&name);
-    let _ = run_hidden(
-        "netsh",
-        &[
-            "interface",
-            "portproxy",
-            "delete",
-            "v4tov4",
-            "listenaddress=0.0.0.0",
-            &format!("listenport={port}"),
-        ],
-    );
-    remove_record();
+    let _ = remove_proxy(port);
+    remove_record(deployment);
     Ok(())
 }
 
@@ -602,15 +760,13 @@ pub fn helper_disable(_port: u16, _deployment: &str) -> Result<(), (String, Stri
 #[cfg(windows)]
 pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
     let _ = run_hidden("sc", &["start", "iphlpsvc"]);
-    let status = run_hidden("sc", &["query", "iphlpsvc"]).unwrap_or_default();
-    if status.contains("RUNNING") {
-        Ok(())
-    } else {
-        Err((
-            "IpHelperStopped".to_owned(),
-            "IP Helper 服务没有启动成功，请在服务里手动启动".to_owned(),
-        ))
+    if iphlpsvc_running() {
+        return Ok(());
     }
+    Err((
+        "IpHelperStopped".to_owned(),
+        "IP Helper 服务没有启动成功，请在服务里手动启动".to_owned(),
+    ))
 }
 
 #[cfg(not(windows))]
@@ -624,23 +780,34 @@ pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
 /// 所以这里必须提权，并把失败原因交给调用方记日志，而不是吞掉。
 #[cfg(windows)]
 pub fn purge_elevated() -> Result<(), String> {
-    // 侧车可能已经丢了但规则还在：没有记录时按默认端口兜底清理。
-    let (port, deployment_name) = match read_record() {
+    purge_for(&deployment())
+}
+
+/// 按部署清理：优先用该部署的侧车记录，读不到按「默认端口 + 该代号」兜底——
+/// 侧车丢了但规则还在时也得能删。
+#[cfg(windows)]
+pub fn purge_for(deployment: &str) -> Result<(), String> {
+    let (port, deployment) = match read_record(deployment) {
         Some(record) => (record.port, record.deployment),
-        None => (DEFAULT_PORT, deployment()),
+        None => (DEFAULT_PORT, deployment.to_owned()),
     };
     let manual = format!(
         "netsh advfirewall firewall delete rule name={} ; netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={}",
-        rule_name(&deployment_name, port),
+        rule_name(&deployment, port),
         port
     );
-    disable_for(port, &deployment_name)
+    disable_for(port, &deployment)
         .map(|_| ())
         .map_err(|error| format!("{error}；可手动清理：{manual}"))
 }
 
 #[cfg(not(windows))]
 pub fn purge_elevated() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn purge_for(_deployment: &str) -> Result<(), String> {
     Ok(())
 }
 
@@ -687,8 +854,8 @@ pub fn run_helper(args: &[String]) {
         "enable" => helper_enable(port, &deployment),
         "disable" => helper_disable(port, &deployment),
         "start" => helper_start_iphlpsvc(),
-        // 卸载清理：与 uninstall_hook 调用的是同一个 purge_elevated。
-        "purge" => purge_elevated().map_err(|error| ("Unexpected".to_owned(), error)),
+        // 卸载清理：按传进来的代号清，不重新推算。
+        "purge" => purge_for(&deployment).map_err(|error| ("Unexpected".to_owned(), error)),
         _ => Err(("Unexpected".to_owned(), "未知的共享子命令".to_owned())),
     };
     match outcome {

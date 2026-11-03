@@ -15,6 +15,7 @@ import type {
   ControlPlaneStatus,
   HostSettings,
   LocalServerStatus,
+  SharingStatus,
   UpdateStatus,
 } from '@/services/control-plane'
 
@@ -38,6 +39,12 @@ const mocks = vi.hoisted(() => ({
   localServerStop: vi.fn(),
   localServerStart: vi.fn(),
   saveLocalText: vi.fn(),
+  openLocalServerWebview: vi.fn(),
+  sharingStatus: vi.fn(),
+  enableSharing: vi.fn(),
+  disableSharing: vi.fn(),
+  startIpHelper: vi.fn(),
+  listenLocalServerLog: vi.fn(async () => () => undefined),
 }))
 
 vi.mock('@/services/control-plane', () => ({
@@ -60,6 +67,11 @@ vi.mock('@/services/control-plane', () => ({
     localServerInstall: mocks.localServerInstall,
     localServerStop: mocks.localServerStop,
     localServerStart: mocks.localServerStart,
+    openLocalServerWebview: mocks.openLocalServerWebview,
+    sharingStatus: mocks.sharingStatus,
+    enableSharing: mocks.enableSharing,
+    disableSharing: mocks.disableSharing,
+    startIpHelper: mocks.startIpHelper,
   },
   listenLocalServerLog: vi.fn(async () => () => undefined),
 }))
@@ -124,10 +136,44 @@ const feedReady: UpdateStatus = {
   feedErrorKind: null,
 }
 
+const localServerInstalled: LocalServerStatus = {
+  platform: 'win32',
+  supported: true,
+  ready: true,
+  guidance: '',
+  wsl: { available: true, distro: 'Ubuntu-24.04' },
+  docker: { found: true, running: true, compose: true, detail: '' },
+  installed: true,
+  running: true,
+  initialized: true,
+  serverBuildId: 'build',
+  publicUrl: 'http://localhost:9630',
+  localOnly: true,
+  bootstrapCode: '123456',
+  deployment: 'v6',
+  envPath: 'C:\\BeeCodeAI\\config\\deploy.env',
+  error: null,
+}
+
+const sharingOff: SharingStatus = {
+  supported: true,
+  visible: true,
+  enabled: false,
+  state: 'off',
+  listenPort: 9630,
+  lanUrl: null,
+  firewallAllowed: false,
+  blockedByRule: false,
+  iphlpsvcRunning: true,
+  serverPresent: true,
+  error: null,
+}
 beforeEach(() => {
   window.sessionStorage.clear()
   vi.clearAllMocks()
   mocks.status.mockResolvedValue(running)
+  mocks.localServerStatus.mockResolvedValue(localServerInstalled)
+  mocks.sharingStatus.mockResolvedValue(sharingOff)
   mocks.hostSettings.mockResolvedValue(supportedSettings)
   mocks.updateStatus.mockResolvedValue(feedReady)
   mocks.saveConfig.mockResolvedValue('ok')
@@ -176,7 +222,64 @@ describe('ControlPanel 页面四态', () => {
     expect(await screen.findByText('读取系统设置失败。')).toBeInTheDocument()
     expect(screen.getByText('系统设置')).toBeInTheDocument()
     expect(screen.getByText(/settings broken/)).toBeInTheDocument()
-    expect(screen.queryAllByRole('switch')).toHaveLength(0)
+    // 设置读不到就不渲染设置项；本机共享开关属于另一张卡，不该被这条断言误伤。
+    expect(screen.queryByText('保持系统唤醒')).not.toBeInTheDocument()
+  })
+
+  it('仅本机且共享关闭时，提示怎么让其他设备连上来', async () => {
+    renderPanel()
+
+    expect(
+      await screen.findByText(
+        '只有这台电脑能访问。打开下面的「允许其他设备访问」，其他设备就能连上来。',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('共享已开启时不再提示去打开开关', async () => {
+    mocks.sharingStatus.mockResolvedValue({
+      ...sharingOff,
+      enabled: true,
+      state: 'ready',
+      firewallAllowed: true,
+      lanUrl: 'http://192.0.2.24:9630',
+    })
+    renderPanel()
+
+    expect(await screen.findByText('已配置')).toBeInTheDocument()
+    // 共享开着时「只有这台电脑能访问」是错的，整句不该出现。
+    expect(screen.queryByText(/只有这台电脑能访问/)).not.toBeInTheDocument()
+  })
+
+  it('读不到共享状态时不显示「未开启」，并给出原因', async () => {
+    // 侧车丢了 + 采集失败：规则可能还开着端口，不能说未开启。
+    mocks.sharingStatus.mockResolvedValue({
+      ...sharingOff,
+      state: 'unknown',
+      error: 'HNetCfg.FwPolicy2 不可用',
+    })
+    renderPanel()
+
+    expect(await screen.findByText('读不到共享状态')).toBeInTheDocument()
+    expect(screen.queryByText('未开启')).not.toBeInTheDocument()
+    expect(screen.getByText('HNetCfg.FwPolicy2 不可用')).toBeInTheDocument()
+  })
+
+  it('转发未就绪时说明原因，不显示「已配置」', async () => {
+    mocks.sharingStatus.mockResolvedValue({
+      ...sharingOff,
+      enabled: true,
+      state: 'relay-missing',
+      firewallAllowed: true,
+      lanUrl: 'http://192.0.2.24:9630',
+    })
+    renderPanel()
+
+    expect(await screen.findByText('已开启，但没就绪')).toBeInTheDocument()
+    expect(
+      screen.getByText('转发未就绪（服务端没接管环回）。关闭共享后重启服务端，再重新开启。'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('已配置')).not.toBeInTheDocument()
   })
 })
 

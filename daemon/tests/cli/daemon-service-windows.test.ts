@@ -1,4 +1,4 @@
-import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -99,6 +99,7 @@ function baseDependencies(
   const { runCommand } = createRunner()
   return {
     ...TASK_OPTIONS,
+    deployment: 'v6',
     runCommand,
     readTask: async () => scheduledTask(),
     readHealth: async () => false,
@@ -762,6 +763,92 @@ describe('Windows daemon scheduled task service', () => {
       active: false,
     })
     expect(calls.some((argv) => argv.includes('/Delete'))).toBe(false)
+  })
+
+  it('卸载只清本部署的侧车，按记录端口删规则', async () => {
+    const saved = process.env.LOCALAPPDATA
+    const root = await mkdtemp(join(tmpdir(), 'beecodeai-sharing-'))
+    process.env.LOCALAPPDATA = root
+    try {
+      await mkdir(join(root, 'BeeCodeAI'), { recursive: true })
+      const record = (deployment: string, port: number) =>
+        JSON.stringify({
+          deployment,
+          port,
+          targetAddress: '127.0.0.1',
+          targetPort: port,
+          createdAt: '1',
+        })
+      await writeFile(join(root, 'BeeCodeAI', 'sharing-v6.json'), record('v6', 9630))
+      await writeFile(join(root, 'BeeCodeAI', 'sharing-prod.json'), record('prod', 19630))
+      const { runCommand, calls } = createRunner(() => ({}))
+      const service = new WindowsDaemonService(baseDependencies({ runCommand }))
+
+      await service.removeSharingRules()
+
+      expect(calls.filter((argv) => argv[0] === 'netsh')).toEqual([
+        ['netsh', 'advfirewall', 'firewall', 'delete', 'rule', 'name=BeeCodeAI-v6-9630'],
+        [
+          'netsh',
+          'interface',
+          'portproxy',
+          'delete',
+          'v4tov4',
+          'listenaddress=0.0.0.0',
+          'listenport=9630',
+        ],
+      ])
+      await expect(access(join(root, 'BeeCodeAI', 'sharing-v6.json'))).rejects.toThrow()
+      // 同机另一个部署的共享不能被带走。
+      expect(
+        await access(join(root, 'BeeCodeAI', 'sharing-prod.json')).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(true)
+    } finally {
+      process.env.LOCALAPPDATA = saved
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('删规则失败时保留侧车并写到 stderr', async () => {
+    const saved = process.env.LOCALAPPDATA
+    const root = await mkdtemp(join(tmpdir(), 'beecodeai-sharing-'))
+    process.env.LOCALAPPDATA = root
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await mkdir(join(root, 'BeeCodeAI'), { recursive: true })
+      await writeFile(
+        join(root, 'BeeCodeAI', 'sharing-v6.json'),
+        JSON.stringify({
+          deployment: 'v6',
+          port: 9630,
+          targetAddress: '127.0.0.1',
+          targetPort: 9630,
+          createdAt: '1',
+        }),
+      )
+      const { runCommand } = createRunner((argv) =>
+        argv[0] === 'netsh' ? { exitCode: 5, stderr: '需要提升' } : {},
+      )
+      const service = new WindowsDaemonService(baseDependencies({ runCommand }))
+
+      await service.removeSharingRules()
+
+      expect(error).toHaveBeenCalled()
+      // 失败不能把侧车删掉，否则下次没线索重试。
+      expect(
+        await access(join(root, 'BeeCodeAI', 'sharing-v6.json')).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(true)
+    } finally {
+      error.mockRestore()
+      process.env.LOCALAPPDATA = saved
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('maps task existence, enabled and local health to task state', async () => {

@@ -73,16 +73,34 @@ export interface LocalServerStatus {
   error: string | null
 }
 
+/**
+ * 共享健康状态（gui/lan_sharing.rs SharingState）。
+ *
+ * off/ready 之外都是未就绪的原因：判定顺序在 Rust 侧，界面只按它出文案。
+ */
+export type SharingState =
+  | 'off'
+  | 'ready'
+  | 'wsl-stopped'
+  | 'starting'
+  | 'relay-missing'
+  | 'rules-missing'
+  | 'port-taken'
+  | 'firewall-missing'
+  | 'unknown'
+
 /** 局域网共享状态（gui/sharing.rs）。 */
 export interface SharingStatus {
   supported: boolean
   visible: boolean
+  /** 开关状态：本部署有暴露规则（侧车记录或带代号的放行规则）。 */
   enabled: boolean
+  /** 健康状态：enabled 为真时用它决定说明文案。 */
+  state: SharingState
   listenPort: number
   lanUrl: string | null
   firewallAllowed: boolean
   blockedByRule: boolean
-  portOwner: string | null
   iphlpsvcRunning: boolean
   serverPresent: boolean
   error: string | null
