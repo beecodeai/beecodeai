@@ -452,7 +452,12 @@ test('unwritable status dir is fail-loud, not silent', () => {
 test('root entry points do not write __pycache__ into the source tree (task 44049)', () => {
 	const dir = tempDir('bcai-pycache-')
 	const copied = join(dir, 'backup')
-	cpSync(root, copied, { recursive: true })
+	// 跳过源码树里已有的 __pycache__：那可能是本地验证（如 py_compile）留下的，
+	// 复制进来会被下面的断言误报成「入口点写了缓存」。只测入口点本次是否写出。
+	cpSync(root, copied, {
+		recursive: true,
+		filter: (src) => basename(src) !== '__pycache__',
+	})
 	// 不带 -B 运行；修复前 root 运行会在源码树写出 root 属主的 __pycache__。
 	const backup = spawnSync(python, [join(copied, 'bin', 'beecodeai-backup'), 'check', '--bogus'], {
 		encoding: 'utf8',
