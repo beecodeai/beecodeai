@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
+import { provisionInitialOwner } from '../../src/owner-provisioning.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const BOOTSTRAP_CODE = 'TESTCODE'
-const OWNER_EMAIL = 'owner@example.test'
+const OWNER_EMAIL = 'admin@beecodeai.local'
 const MEMBER_EMAIL = 'member@example.test'
 const INVITEE_EMAIL = 'invitee@example.test'
 const PASSWORD = 'Owner#Pass2026alpha'
@@ -106,6 +107,7 @@ describe.sequential('audit account/auth end-to-end', () => {
       else process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = previous
     }
     await deps.humanAuth.initializeBootstrap()
+    await provisionInitialOwner(deps.db.orm, Date.now())
     app = buildApp({ deps, router: createRouter() })
 
     const bootstrap = await post(
@@ -113,7 +115,7 @@ describe.sequential('audit account/auth end-to-end', () => {
       {
         bootstrapCode: BOOTSTRAP_CODE,
         email: OWNER_EMAIL,
-        displayName: 'Owner',
+        displayName: '管理员',
         password: PASSWORD,
       },
       { requestId: 'req-bootstrap', sourceIp: '203.0.113.1' },
@@ -162,13 +164,17 @@ describe.sequential('audit account/auth end-to-end', () => {
       action: 'auth/bootstrap',
       targetType: 'user',
       targetId: String(ownerId),
-      targetName: 'Owner',
+      targetName: '管理员',
       outcome: 'success',
       errorCode: null,
       sourceIp: '203.0.113.1',
       requestId: 'req-bootstrap',
     })
-    expect(bootstrapRows[0]?.after).toEqual({ userId: ownerId, email: OWNER_EMAIL })
+    expect(bootstrapRows[0]?.after).toEqual({
+      userId: ownerId,
+      email: OWNER_EMAIL,
+      passwordSet: true,
+    })
     const text = JSON.stringify(bootstrapRows[0])
     expect(text).not.toContain(PASSWORD)
     expect(text).not.toContain(BOOTSTRAP_CODE)
@@ -186,10 +192,10 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(rows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'user',
       targetId: String(ownerId),
-      targetName: 'Owner',
+      targetName: '管理员',
       outcome: 'success',
       sourceIp: '203.0.113.2',
       requestId: 'req-chpw',
@@ -214,7 +220,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(inviteRows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'accountAction',
       targetId: INVITEE_EMAIL,
       targetName: INVITEE_EMAIL,
@@ -267,7 +273,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(createRows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'user',
       targetId: String(memberId),
       targetName: 'Member',
@@ -309,7 +315,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(rows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'user',
       targetId: String(memberId),
       targetName: 'Member',
@@ -351,7 +357,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(rows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'user',
       targetId: String(memberId),
       targetName: 'Member',
@@ -385,7 +391,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(rows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'user',
       targetId: String(memberId),
       targetName: 'Member',
@@ -416,7 +422,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(rows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'accountAction',
       targetId: String(actionId),
       targetName: MEMBER_EMAIL,

@@ -11,7 +11,8 @@ const COMMON_ERROR_MESSAGES: Record<string, string> = {
   AccountNotFound: '账号不存在',
   PasswordIncorrect: '密码错误',
   AccountDisabled: '账号已停用，请联系其他用户恢复',
-  BootstrapCodeInvalid: '部署引导码不正确',
+  BootstrapCodeInvalid: '登录码不正确',
+  OwnerNotClaimed: '管理员还没有设置密码，请先用登录码设置管理员密码',
   AccountAlreadyExists: '该邮箱已有账号，请直接登录',
 }
 
@@ -88,9 +89,12 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
 
   useEffect(() => runtime.clearAuthDraft(), [runtime.clearAuthDraft])
 
-  const requiresProfile = mode === 'bootstrap' || mode === 'invite'
+  // 认领只设密码：不再要邮箱与显示名，也不做二次确认（设置密码的入口只有这一处）。
+  const requiresProfile = mode === 'invite'
   const requiresCode = mode !== 'login'
-  const requiresConfirmation = mode !== 'login'
+  const requiresEmail = mode !== 'bootstrap'
+  const requiresConfirmation = mode === 'invite' || mode === 'reset'
+  const requiresPassword = mode !== 'login'
 
   function changeMode(nextMode: AuthScreenMode) {
     setError('')
@@ -104,7 +108,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
       if (codePointLength(code.trim()) !== expected) {
         setError(
           mode === 'bootstrap'
-            ? '请输入完整的8位部署引导码'
+            ? '请输入完整的8位登录码'
             : mode === 'invite'
               ? '请输入完整的12位邀请码'
               : '请输入完整的12位重置码',
@@ -116,10 +120,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
       setError('密码不一致')
       return
     }
-    if (
-      requiresConfirmation &&
-      (codePointLength(password) < 8 || codePointLength(password) > 128)
-    ) {
+    if (requiresPassword && (codePointLength(password) < 8 || codePointLength(password) > 128)) {
       setError('密码长度应为8～128个字符')
       return
     }
@@ -129,7 +130,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
     try {
       const result =
         mode === 'bootstrap'
-          ? await client.auth.bootstrap({ bootstrapCode: code, email, displayName, password })
+          ? await client.auth.bootstrap({ bootstrapCode: code, password })
           : mode === 'invite'
             ? await client.auth.completeInvite({ email, inviteCode: code, displayName, password })
             : mode === 'reset'
@@ -159,10 +160,15 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   }
 
   const titles: Record<AuthScreenMode, string> = {
-    bootstrap: '创建超级管理员账号',
+    bootstrap: '设置管理员密码',
     login: '登录艺爪编程',
     invite: '注册账号',
     reset: '重置密码',
+  }
+  // 认领是动作（设置密码并进入），其余沿用标题当按钮文案的既有约定。
+  const submitLabels: Record<AuthScreenMode, string> = {
+    ...titles,
+    bootstrap: '设置密码并进入',
   }
 
   function switchServer() {
@@ -202,19 +208,20 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
           )}
           {mode === 'bootstrap' && (
             <p className="mt-3 text-left text-sm leading-6 text-muted-foreground">
-              请输入部署时配置的部署引导码；若部署时未配置，请在服务器启动日志中查找{' '}
-              <code>BEECODEAI_SERVER_BOOTSTRAP_CODE=XXXXXXXX</code>。部署引导码区分大小写。
+              用安装完成时显示的8位登录码。
             </p>
           )}
         </div>
         <div className="space-y-4">
-          <Input
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="邮箱"
-            type="email"
-            autoCapitalize="none"
-          />
+          {requiresEmail && (
+            <Input
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="邮箱"
+              type="email"
+              autoCapitalize="none"
+            />
+          )}
           {requiresProfile && (
             <Input
               value={displayName}
@@ -227,11 +234,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
               value={code}
               onChange={(event) => setCode(event.target.value)}
               placeholder={
-                mode === 'bootstrap'
-                  ? '8位部署引导码'
-                  : mode === 'invite'
-                    ? '12位邀请码'
-                    : '12位重置码'
+                mode === 'bootstrap' ? '8位登录码' : mode === 'invite' ? '12位邀请码' : '12位重置码'
               }
               autoCapitalize="none"
               autoCorrect="off"
@@ -241,7 +244,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
             <Input
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder={mode === 'login' ? '密码' : '新密码'}
+              placeholder={mode === 'invite' || mode === 'reset' ? '新密码' : '密码'}
               type={showPassword ? 'text' : 'password'}
               className="pr-12"
             />
@@ -287,7 +290,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
             </p>
           )}
           <Button className="w-full" size="lg" disabled={submitting} onClick={() => void submit()}>
-            {submitting ? '提交中…' : titles[mode]}
+            {submitting ? '提交中…' : submitLabels[mode]}
           </Button>
         </div>
         {runtime.status !== 'bootstrap' && (

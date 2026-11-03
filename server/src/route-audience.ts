@@ -15,6 +15,7 @@ const PUBLIC = new Set<string>([
   'auth/completeInvite',
   'auth/completePasswordReset',
   'auth/logout',
+  'bootstrap/daemonInstallConfig',
 ])
 const ENROLLMENT = new Set<string>(['daemon/computer/enroll'])
 const COMPUTER = new Set<string>([

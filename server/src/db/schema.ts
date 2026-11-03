@@ -24,7 +24,8 @@ export const users = pgTable(
     email: text('email').notNull(),
     displayName: text('displayName').notNull(),
     status: text('status').notNull(),
-    passwordHash: text('passwordHash').notNull(),
+    // 预创建的管理员还没认领时没有密码（null）：不能登录，也不参与密码校验。
+    passwordHash: text('passwordHash'),
     isSuperAdmin: boolean('isSuperAdmin').notNull().default(false),
     // 只读演示账号：只能浏览；写操作统一在 Router.dispatch 一处拒绝（server/src/read-only.ts）。
     isReadOnly: boolean('isReadOnly').notNull().default(false),

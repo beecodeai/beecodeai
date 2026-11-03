@@ -8,6 +8,7 @@ import {
   BootstrapCodeSchema,
   DisplayNameSchema,
   EmailSchema,
+  LoginIdentifierSchema,
   PasswordSchema,
 } from './human-auth.js'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './page-cursor.js'
@@ -38,10 +39,7 @@ function requestContext(ctx: HandlerCtx): AuditRequestContext {
 function parseBootstrapCode(raw: unknown): string {
   const result = BootstrapCodeSchema.safeParse(raw)
   if (!result.success)
-    throw new RpcError(
-      'BootstrapCodeInvalid',
-      result.error.issues[0]?.message ?? '初始化校验码无效',
-    )
+    throw new RpcError('BootstrapCodeInvalid', result.error.issues[0]?.message ?? '登录码无效')
   return result.data
 }
 
@@ -53,23 +51,16 @@ function parseActionCode(raw: unknown): string {
 }
 
 const bootstrap: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({
-      bootstrapCode: z.unknown(),
-      email: EmailSchema,
-      displayName: DisplayNameSchema,
-      password: PasswordSchema,
-    }),
-    raw,
-  )
+  const p = parse(z.object({ bootstrapCode: z.unknown(), password: PasswordSchema }), raw)
   return ctx.deps.humanAuth.bootstrap(
-    { ...p, bootstrapCode: parseBootstrapCode(p.bootstrapCode) },
+    { password: p.password, bootstrapCode: parseBootstrapCode(p.bootstrapCode) },
     requestContext(ctx),
   )
 }
 
 const login: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ email: EmailSchema, password: z.string() }), raw)
+  // 登录标识可以是邮箱，也可以是内置管理员的简写 admin；邮箱格式在 service 里校验。
+  const p = parse(z.object({ email: LoginIdentifierSchema, password: z.string() }), raw)
   return ctx.deps.humanAuth.login(p.email, p.password, {
     requestId: ctx.requestId,
     ...(ctx.sourceIp === undefined ? {} : { sourceIp: ctx.sourceIp }),

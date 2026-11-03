@@ -13,6 +13,7 @@ import {
   sql,
 } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
+import { issueComputerEnrollmentCode } from './computer-enrollment.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
 import { requireComputerPrincipal } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
@@ -34,8 +35,6 @@ import {
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { readServerDeployment } from './server-deployment.js'
-
-const ENROLLMENT_TTL_MS = 24 * 60 * 60 * 1000
 
 function computerResponse(
   row: typeof computers.$inferSelect,
@@ -160,7 +159,6 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
   if (!human) throw new RpcError('AuthenticationRequired', '需要用户账号登录', undefined, 401)
   const p = parse(z.object({ id: IdSchema }), raw)
   const time = now()
-  const expiresAt = time + ENROLLMENT_TTL_MS
   const box = ctx.deps.secretBox
   const actor = await requireAuditActor(ctx)
   const result = await db(ctx).transaction(async (tx) => {
@@ -177,20 +175,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
       throw new RpcError('PermissionDenied', '你没有管理该电脑的权限')
     if (computer.deletedAt !== null)
       throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
-    const enrollmentCode =
-      computer.enrollmentCode !== null &&
-      computer.enrollmentExpiresAt !== null &&
-      computer.enrollmentExpiresAt > time
-        ? box.open(SECRET_AAD.computersEnrollmentCode, computer.enrollmentCode)
-        : randomBytes(9).toString('base64url')
-    await tx
-      .update(computers)
-      .set({
-        enrollmentCode: box.seal(SECRET_AAD.computersEnrollmentCode, enrollmentCode),
-        enrollmentExpiresAt: expiresAt,
-        updatedAt: time,
-      })
-      .where(eq(computers.id, p.id))
+    const issued = await issueComputerEnrollmentCode(tx, computer, time, box)
     await recordAudit(tx, {
       action: 'computer/installConfig',
       targetType: 'computer',
@@ -201,7 +186,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
       sourceIp: ctx.sourceIp ?? null,
       requestId: ctx.requestId,
     })
-    return { enrollmentCode }
+    return issued
   })
   const encoded = encodeDaemonInstallConfig({
     serverUrl: ctx.requestOrigin ?? ctx.deps.internalUrl,
@@ -213,7 +198,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
   const buildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
   return {
     ...encoded,
-    expiresAt,
+    expiresAt: result.expiresAt,
     buildId,
     installCommand: buildDaemonInstallCommand({
       serverUrl: encoded.serverUrl,

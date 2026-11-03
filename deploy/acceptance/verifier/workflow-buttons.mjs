@@ -88,7 +88,7 @@ export function createWorkflowButtonsVerifier(dependencies) {
 export function createWorkflowButtonsClient(options) {
   const serverUrl = options.serverUrl
   const computerToken = options.computerToken
-  const humanEmail = options.humanEmail ?? 'acceptance-admin@example.test'
+  const humanEmail = options.humanEmail ?? 'admin@beecodeai.local'
   const humanPassword = options.humanPassword ?? 'acceptance-password'
   let humanToken = null
   let humanId = 1

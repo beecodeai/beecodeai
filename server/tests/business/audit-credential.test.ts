@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { requireAuditActor } from '../../src/audit.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
+import { provisionInitialOwner } from '../../src/owner-provisioning.js'
 import { createRouter } from '../../src/router-setup.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
@@ -83,20 +84,23 @@ describe.sequential('audit credential & provider', () => {
       else process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = previous
     }
     await deps.humanAuth.initializeBootstrap()
+    await provisionInitialOwner(deps.db.orm, Date.now())
     app = buildApp({ deps, router: createRouter() })
     const bootstrap = await app.request('/api/auth/bootstrap', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         bootstrapCode: BOOTSTRAP_CODE,
-        email: 'owner@example.test',
-        displayName: 'Owner',
+        email: 'admin@beecodeai.local',
+        displayName: '管理员',
         password: PASSWORD,
       }),
     })
     const bootBody = (await bootstrap.json()) as Record<string, any>
     token = String(bootBody.token)
     ownerId = Number((bootBody.user as { id: number }).id)
+    // 本文件自己插固定 id 的代码库（1、2）：先清掉预创建的临时目录，避免主键冲突。
+    await target.query('DELETE FROM "repos"')
     await target.query(
       'INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,\'Repo 1\',\'git\',NULL,\'git:x\',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1),(2,\'Repo 2\',\'git\',NULL,\'git:y\',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1)',
     )
@@ -125,7 +129,7 @@ describe.sequential('audit credential & provider', () => {
     expect(rows[0]).toMatchObject({
       actorType: 'user',
       actorUserId: ownerId,
-      actorName: 'Owner',
+      actorName: '管理员',
       targetType: 'credential',
       targetId: String(id),
       targetName: 'Cred A',
@@ -357,7 +361,7 @@ describe.sequential('audit credential & provider', () => {
           isSuperAdmin: true,
         },
       }),
-    ).resolves.toEqual({ type: 'user', userId: ownerId, name: 'Owner' })
+    ).resolves.toEqual({ type: 'user', userId: ownerId, name: '管理员' })
     await expect(
       requireAuditActor({
         ...base,

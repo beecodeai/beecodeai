@@ -14,6 +14,7 @@ import {
 } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
 import { createHttpDispatcher } from './oidc/oidc-dispatch.js'
+import { provisionInitialOwner } from './owner-provisioning.js'
 import { createRouter } from './router-setup.js'
 import { createSecretBox } from './secret-box.js'
 import { assertSecretCanaries } from './secret-canary.js'
@@ -121,6 +122,9 @@ export class BeeCodeAIServer {
     this.dependencies = dependencies
     try {
       await dependencies.humanAuth.initializeBootstrap()
+      // 新装预创建：管理员（无密码）+ 默认团队 + 临时目录 + 管理员电脑。
+      // 放在开始服务之前：失败即启动失败，重启可重试。
+      await provisionInitialOwner(this.database.orm, Date.now())
       await dependencies.computerReachability.start()
     } catch (error) {
       this.dependencies = null

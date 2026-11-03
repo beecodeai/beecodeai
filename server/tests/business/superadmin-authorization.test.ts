@@ -8,6 +8,7 @@ import { createServerDependencies, type ServerDependencies } from '../../src/dep
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { HumanAuthService } from '../../src/human-auth.js'
 import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
+import { provisionInitialOwner } from '../../src/owner-provisioning.js'
 import { SUPERADMIN, serverAudienceEntries } from '../../src/route-audience.js'
 import { createRouter } from '../../src/router-setup.js'
 import type { SearchSystem } from '../../src/search/search-service.js'
@@ -142,6 +143,7 @@ describe.sequential('superadmin / member authorization', () => {
       else process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = previous
     }
     await deps.humanAuth.initializeBootstrap()
+    await provisionInitialOwner(deps.db.orm, Date.now())
     server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
@@ -150,8 +152,8 @@ describe.sequential('superadmin / member authorization', () => {
 
     const bootstrap = await rpc('auth/bootstrap', {
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'owner@example.test',
-      displayName: 'Owner',
+      email: 'admin@beecodeai.local',
+      displayName: '管理员',
       password: PASSWORD,
     })
     expect(bootstrap.response.status).toBe(200)
@@ -447,6 +449,7 @@ describe.sequential('last active superadmin protection', () => {
       bootstrapCode: BOOTSTRAP_CODE,
       sessionRevocations: new HumanSessionRevocations(),
     })
+    await provisionInitialOwner(target.database.orm, Date.now())
   })
 
   afterEach(async () => target.cleanup())
@@ -454,8 +457,8 @@ describe.sequential('last active superadmin protection', () => {
   it('rejects demoting or disabling the only active superadmin and accepts the same value', async () => {
     const owner = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'owner@example.test',
-      displayName: 'Owner',
+      email: 'admin@beecodeai.local',
+      displayName: '管理员',
       password: PASSWORD,
     })
     expect(owner.user.isSuperAdmin).toBe(true)

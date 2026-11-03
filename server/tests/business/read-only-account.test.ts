@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import { provisionInitialOwner } from '../../src/owner-provisioning.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -96,6 +97,7 @@ describe.sequential('read-only demo account', () => {
       else process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE = previous
     }
     await deps.humanAuth.initializeBootstrap()
+    await provisionInitialOwner(deps.db.orm, Date.now())
     server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
@@ -104,8 +106,8 @@ describe.sequential('read-only demo account', () => {
 
     const bootstrap = await rpc('auth/bootstrap', {
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'owner@example.test',
-      displayName: 'Owner',
+      email: 'admin@beecodeai.local',
+      displayName: '管理员',
       password: PASSWORD,
     })
     expect(bootstrap.response.status).toBe(200)

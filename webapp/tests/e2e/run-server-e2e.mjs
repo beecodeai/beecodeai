@@ -71,7 +71,9 @@ if (!serverUrl) throw new Error('BEECODEAI_SERVER_URL is required')
 const humanEnvFile = requiredFileOption('human-env-file')
 const serverEnvFile = requiredFileOption('server-env-file')
 if (process.argv.length !== 4) throw new Error('Unknown Server E2E option')
-const [{ email: humanEmail, password: humanPassword }, bootstrapCode] = await Promise.all([
+/** 认领后登录的是内置管理员；human-env 里的 email 只用于验收环境配置。 */
+const OWNER_EMAIL = 'admin@beecodeai.local'
+const [{ password: humanPassword }, bootstrapCode] = await Promise.all([
   loadHumanCredentials(humanEnvFile),
   loadBootstrapCode(serverEnvFile),
 ])
@@ -87,7 +89,10 @@ try {
     if (request.url().startsWith(`${base}/api/`)) apiRequests.add(request.url())
   })
 
-  const websocketPromise = page.waitForEvent('websocket', (socket) => socket.url() === websocketUrl)
+  // SDK 会在 WS URL 上追加 ?requestId=...（ws-transport.ts），按前缀匹配。
+  const websocketPromise = page.waitForEvent('websocket', (socket) =>
+    socket.url().startsWith(websocketUrl),
+  )
   const healthPromise = page.waitForResponse(`${base}/api/server/health`)
   await page.goto(base)
   const healthResponse = await healthPromise
@@ -96,17 +101,14 @@ try {
   assert.equal(health.deployment, deployment)
 
   if (health.initialized === false) {
-    await page.getByRole('heading', { name: '创建超级管理员账号' }).waitFor()
-    await page.getByPlaceholder('8位部署引导码').fill(bootstrapCode)
-    await page.getByPlaceholder('邮箱').fill(humanEmail)
-    await page.getByPlaceholder('显示名称').fill('Server Admin')
-    await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
-    await page.getByPlaceholder('再次输入新密码', { exact: true }).fill(humanPassword)
-    await page.getByRole('button', { name: '创建超级管理员账号' }).click()
+    await page.getByRole('heading', { name: '设置管理员密码' }).waitFor()
+    await page.getByPlaceholder('8位登录码').fill(bootstrapCode)
+    await page.getByPlaceholder('密码').fill(humanPassword)
+    await page.getByRole('button', { name: '设置密码并进入' }).click()
   } else {
     assert.equal(health.initialized, true)
     await page.getByRole('heading', { name: '登录艺爪编程' }).waitFor()
-    await page.getByPlaceholder('邮箱').fill(humanEmail)
+    await page.getByPlaceholder('邮箱').fill(OWNER_EMAIL)
     await page.getByPlaceholder('密码').fill(humanPassword)
     await page.getByRole('button', { name: '登录艺爪编程' }).click()
   }
