@@ -227,6 +227,7 @@ fn sample_definition() -> TaskDefinition {
         execution_time_limit_zero: true,
         restart_count: 3,
         restart_interval_minutes: 1,
+        repetition_interval_minutes: 1,
         description: "BeeCodeAI user daemon".into(),
         user_id: "win11-test\\winadmin".into(),
         trigger_user_id: "win11-test\\winadmin".into(),
@@ -301,7 +302,10 @@ fn sample_task_xml() -> &'static str {
         "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">",
         "<RegistrationInfo><Description>BeeCodeAI user daemon</Description>",
         "<URI>\\BeeCodeAI Daemon v6</URI></RegistrationInfo>",
-        "<Triggers><LogonTrigger><UserId>win11-test\\winadmin</UserId></LogonTrigger></Triggers>",
+        "<Triggers><LogonTrigger><UserId>win11-test\\winadmin</UserId></LogonTrigger>",
+        // 注册后 Task Scheduler 回写的周期触发器形态（LogonTrigger 内的 Enabled 已被丢弃）。
+        "<TimeTrigger><StartBoundary>2020-01-01T00:00:00</StartBoundary>",
+        "<Repetition><Interval>PT1M</Interval></Repetition></TimeTrigger></Triggers>",
         "<Principals><Principal id=\"Author\">",
         "<UserId>win11-test\\winadmin</UserId>",
         "<LogonType>InteractiveToken</LogonType>",
@@ -346,6 +350,7 @@ fn parse_task_definition_extracts_schtasks_xml_fields() {
     assert!(parsed.execution_time_limit_zero);
     assert_eq!(parsed.restart_count, 3);
     assert_eq!(parsed.restart_interval_minutes, 1);
+    assert_eq!(parsed.repetition_interval_minutes, 1);
     assert_eq!(parsed.description, "BeeCodeAI user daemon");
     assert_eq!(parsed.user_id, "win11-test\\winadmin");
     assert_eq!(parsed.trigger_user_id, "win11-test\\winadmin");
@@ -357,6 +362,28 @@ fn parsed_schtasks_xml_matches_generator_definition() {
         .unwrap()
         .expect("definition");
     assert!(same_task_definition(
+        &sample_definition(),
+        &parsed,
+        "winadmin"
+    ));
+}
+
+#[test]
+fn missing_periodic_trigger_is_treated_as_stale() {
+    // 老版本注册的任务没有 TimeTrigger：必须判为不一致，否则升级后永远不会重注册，
+    // 周期触发就上不去，掉线依然不自愈。
+    let without_periodic = sample_task_xml().replace(
+        concat!(
+            "<TimeTrigger><StartBoundary>2020-01-01T00:00:00</StartBoundary>",
+            "<Repetition><Interval>PT1M</Interval></Repetition></TimeTrigger>"
+        ),
+        "",
+    );
+    let parsed = parse_task_definition(without_periodic.as_bytes())
+        .unwrap()
+        .expect("definition");
+    assert_eq!(parsed.repetition_interval_minutes, 0);
+    assert!(!same_task_definition(
         &sample_definition(),
         &parsed,
         "winadmin"

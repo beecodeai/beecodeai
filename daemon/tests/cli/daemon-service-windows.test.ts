@@ -1,4 +1,4 @@
-import { rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -424,16 +424,21 @@ describe('Windows daemon scheduled task service', () => {
   })
 
   it('ignores a non-zero schtasks /End when the task is not running', async () => {
-    const { runCommand, calls } = createRunner(() => ({
-      exitCode: 1,
-      stderr: 'ERROR: The task is not currently running.',
-    }))
+    const { runCommand, calls } = createRunner((argv) =>
+      argv.includes('/End')
+        ? { exitCode: 1, stderr: 'ERROR: The task is not currently running.' }
+        : undefined,
+    )
     const service = new WindowsDaemonService(
       baseDependencies({ runCommand, readHealth: async () => false }),
     )
 
     await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
-    expect(calls).toEqual([['schtasks', '/End', '/TN', WINDOWS_TASK_NAME]])
+    // 停止必须顺带禁用任务：只 /End 的话周期触发会在 1 分钟内把它拉回来。
+    expect(calls).toEqual([
+      ['schtasks', '/End', '/TN', WINDOWS_TASK_NAME],
+      ['schtasks', '/Change', '/TN', WINDOWS_TASK_NAME, '/DISABLE'],
+    ])
   })
 
   it('kills only the runtime pid after /End and tolerates a stale pid', async () => {
@@ -457,6 +462,7 @@ describe('Windows daemon scheduled task service', () => {
     await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
     expect(calls).toEqual([
       ['schtasks', '/End', '/TN', WINDOWS_TASK_NAME],
+      ['schtasks', '/Change', '/TN', WINDOWS_TASK_NAME, '/DISABLE'],
       ['taskkill', '/PID', '4242', '/T', '/F'],
     ])
   })
@@ -1027,5 +1033,100 @@ describe('resolveWindowsHostExecutable', () => {
     expect(() => resolveWindowsHostExecutable({ ...base, exists: () => false })).toThrow(
       /无法解析 Windows host 二进制/,
     )
+  })
+})
+
+describe('周期触发与停止语义（掉线自愈）', () => {
+  it('generates a TimeTrigger with a 1-minute repetition', () => {
+    const xml = generateWindowsTaskXml(TASK_OPTIONS, 'winadmin')
+    expect(xml).toContain('<TimeTrigger>')
+    expect(xml).toContain('<StartBoundary>2020-01-01T00:00:00</StartBoundary>')
+    expect(xml).toContain('<Repetition>')
+    expect(xml).toContain('<Interval>PT1M</Interval>')
+    // 周期触发必须挂在 TimeTrigger 上：挂在 LogonTrigger 上会话中途不会生效。
+    const triggers = xml.slice(xml.indexOf('<Triggers>'), xml.indexOf('</Triggers>'))
+    const timeTrigger = triggers.slice(triggers.indexOf('<TimeTrigger>'))
+    expect(timeTrigger).toContain('<Interval>PT1M</Interval>')
+    expect(triggers.slice(0, triggers.indexOf('<TimeTrigger>'))).not.toContain('<Repetition>')
+  })
+
+  it('round-trips the repetition interval through the parser', () => {
+    const parsed = parseWindowsTaskXml(generateWindowsTaskXml(TASK_OPTIONS, 'winadmin'))
+    expect(parsed?.definition.repetitionIntervalMinutes).toBe(1)
+  })
+
+  it('treats a task without the periodic trigger as stale so it gets re-registered', () => {
+    const expected = windowsTaskDefinition(TASK_OPTIONS)
+    const legacy = { ...registeredDefinition(), repetitionIntervalMinutes: 0 }
+    expect(sameWindowsTaskDefinition(expected, legacy, 'winadmin')).toBe(false)
+    expect(sameWindowsTaskDefinition(expected, registeredDefinition(), 'winadmin')).toBe(true)
+  })
+
+  it('does not disable the task on stop when it does not exist', async () => {
+    const { runCommand, calls } = createRunner()
+    const service = new WindowsDaemonService(
+      baseDependencies({ runCommand, readTask: async () => ABSENT_TASK }),
+    )
+
+    await expect(service.stop()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: false })
+    expect(calls).toEqual([['schtasks', '/End', '/TN', WINDOWS_TASK_NAME]])
+  })
+
+  it('disables the task before it returns from the health loop', async () => {
+    const { runCommand, calls } = createRunner()
+    const service = new WindowsDaemonService(
+      baseDependencies({ runCommand, readHealth: async () => false }),
+    )
+
+    await service.stop()
+    const disableIndex = calls.findIndex((argv) => argv.includes('/DISABLE'))
+    expect(disableIndex).toBeGreaterThanOrEqual(0)
+    // 循环里的成功路径直接 return，禁用必须发生在它之前。
+    expect(calls[disableIndex]).toEqual([
+      'schtasks',
+      '/Change',
+      '/TN',
+      WINDOWS_TASK_NAME,
+      '/DISABLE',
+    ])
+  })
+
+  it('surfaces a disable failure instead of silently leaving the task enabled', async () => {
+    const { runCommand } = createRunner((argv) =>
+      argv.includes('/DISABLE') ? { exitCode: 1, stderr: 'access denied' } : undefined,
+    )
+    const service = new WindowsDaemonService(
+      baseDependencies({ runCommand, readHealth: async () => false }),
+    )
+
+    await expect(service.stop()).rejects.toThrow('schtasks /Change /DISABLE failed')
+  })
+
+  it('clears the quit marker when starting so a previous quit does not block recovery', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'beecodeai-quit-'))
+    try {
+      const quitMarker = join(root, '.quit')
+      await writeFile(quitMarker, 'quit\n')
+
+      const { runCommand } = createRunner()
+      const service = new WindowsDaemonService(
+        baseDependencies({
+          runCommand,
+          workingDirectory: root,
+          readLocalStatus: async () => ({
+            body: { status: 'ok', computerControl: { register: { state: 'registered' } } },
+            port: 43999,
+            portError: null,
+            httpError: null,
+            httpStatus: 200,
+          }),
+        }),
+      )
+
+      await service.start()
+      await expect(access(quitMarker)).rejects.toThrow()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

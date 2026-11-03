@@ -8,8 +8,12 @@
 
 // 强制 stdout 行缓冲（当 piped 时默认 block-buffer，导致日志延迟）
 import { writeSync } from 'node:fs'
+import { createLineStamper } from './line-stamp'
 
+// 时间戳在输出链路的唯一出口统一加，不要在各个 console.log 处各加一遍。
 if (!process.stdout.isTTY) {
+  const stampStdout = createLineStamper()
+  const stampStderr = createLineStamper()
   process.stdout.write = function (
     this: typeof process.stdout,
     chunk: string | Uint8Array,
@@ -22,10 +26,25 @@ if (!process.stdout.isTTY) {
         ? chunk
         : Buffer.from(chunk).toString((encoding || 'utf8') as BufferEncoding)
     // 按行刷新到 fd 1（stdout）
-    writeSync(1, str)
+    writeSync(1, stampStdout(str))
     if (cb) cb()
     return true
   } as typeof process.stdout.write
+  process.stderr.write = function (
+    this: typeof process.stderr,
+    chunk: string | Uint8Array,
+    ...args: unknown[]
+  ) {
+    const cb = args.find((a) => typeof a === 'function') as ((...a: unknown[]) => void) | undefined
+    const encoding = args.find((a) => typeof a === 'string') as string | undefined
+    const str =
+      typeof chunk === 'string'
+        ? chunk
+        : Buffer.from(chunk).toString((encoding || 'utf8') as BufferEncoding)
+    writeSync(2, stampStderr(str))
+    if (cb) cb()
+    return true
+  } as typeof process.stderr.write
 }
 
 import { Daemon } from './daemon'

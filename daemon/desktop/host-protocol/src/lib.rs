@@ -607,6 +607,8 @@ pub struct TaskDefinition {
     pub execution_time_limit_zero: bool,
     pub restart_count: i64,
     pub restart_interval_minutes: i64,
+    /// 周期触发（TimeTrigger + Repetition）的分钟间隔；0 表示不启用。
+    pub repetition_interval_minutes: i64,
     pub description: String,
     pub user_id: String,
     pub trigger_user_id: String,
@@ -711,8 +713,12 @@ fn parse_task_xml(xml: &str) -> TaskDefinition {
     let idle = xml_section(xml, "IdleSettings");
     let principal = xml_section(xml, "Principals");
     let logon_trigger = xml_section(xml, "LogonTrigger");
+    let time_trigger = xml_section(xml, "TimeTrigger");
     let exec = xml_section(xml, "Exec");
     let restart = xml_section(xml, "RestartOnFailure");
+    let repetition = time_trigger
+        .as_deref()
+        .and_then(|trigger| xml_section(trigger, "Repetition"));
     let uri = xml_value(Some(xml), "URI");
     TaskDefinition {
         task_name: uri.strip_prefix('\\').unwrap_or(&uri).to_owned(),
@@ -744,6 +750,9 @@ fn parse_task_xml(xml: &str) -> TaskDefinition {
             restart.as_deref(),
             "Interval",
         )),
+        repetition_interval_minutes: repetition.as_deref().map_or(0, |repetition| {
+            interval_minutes_from_xml(&xml_value(Some(repetition), "Interval"))
+        }),
         description: xml_value(Some(xml), "Description"),
         user_id: xml_value(principal.as_deref(), "UserId"),
         trigger_user_id: xml_value(logon_trigger.as_deref(), "UserId"),
@@ -888,6 +897,7 @@ fn parse_definition_object(record: &serde_json::Map<String, serde_json::Value>) 
         execution_time_limit_zero: boolean("executionTimeLimitZero"),
         restart_count: number("restartCount"),
         restart_interval_minutes: number("restartIntervalMinutes"),
+        repetition_interval_minutes: number("repetitionIntervalMinutes"),
         description: text("description"),
         user_id: text("userId"),
         trigger_user_id: text("triggerUserId"),
@@ -936,6 +946,7 @@ pub fn same_task_definition(
         && expected.execution_time_limit_zero == current.execution_time_limit_zero
         && expected.restart_count == current.restart_count
         && expected.restart_interval_minutes == current.restart_interval_minutes
+        && expected.repetition_interval_minutes == current.repetition_interval_minutes
         && expected.description == current.description
         && user_matches(current_user, &current.user_id)
         && user_matches(current_user, &current.trigger_user_id)

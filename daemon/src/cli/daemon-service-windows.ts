@@ -133,6 +133,14 @@ export interface WindowsTaskDefinition {
   executionTimeLimitZero: boolean
   restartCount: number
   restartIntervalMinutes: number
+  /**
+   * 周期触发（TimeTrigger + Repetition）的分钟间隔；0 表示不启用周期触发。
+   *
+   * 用 TimeTrigger 而不是在 LogonTrigger 上挂 Repetition：实测登录触发器的重复调度
+   * 要在该触发器真正触发后才开始，会话中途注册/重注册不会让它跑起来——那样 host 被杀后
+   * 依然永远回不来，等于没改。
+   */
+  repetitionIntervalMinutes: number
   description: string
 }
 
@@ -157,6 +165,9 @@ export function windowsTaskDefinition(options: WindowsTaskScriptOptions): Window
     executionTimeLimitZero: true,
     restartCount: 3,
     restartIntervalMinutes: 1,
+    // 每分钟一次：Task Scheduler 的 Repetition 下限就是 1 分钟。不写 Duration 表示无限重复。
+    // 这是"任务结束后能被拉回来"的唯一保证——RestartOnFailure 实测对被硬杀的 host 不触发。
+    repetitionIntervalMinutes: 1,
     description: 'BeeCodeAI user daemon',
   }
 }
@@ -204,6 +215,20 @@ export function generateWindowsTaskXml(
 ): string {
   const definition = windowsTaskDefinition(options)
   const userId = escapeXml(user)
+  // 周期触发器：任务结束时每分钟重跑一次，保证被硬杀的 host 最多 1 分钟后回来。
+  // StartBoundary 取固定过去时间，注册即生效；不写 Duration = 无限重复。
+  const periodicTrigger =
+    definition.repetitionIntervalMinutes > 0
+      ? [
+          '    <TimeTrigger>',
+          '      <StartBoundary>2020-01-01T00:00:00</StartBoundary>',
+          '      <Enabled>true</Enabled>',
+          '      <Repetition>',
+          `        <Interval>PT${definition.repetitionIntervalMinutes}M</Interval>`,
+          '      </Repetition>',
+          '    </TimeTrigger>',
+        ]
+      : []
   const lines = [
     '<?xml version="1.0" encoding="UTF-16"?>',
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
@@ -215,6 +240,7 @@ export function generateWindowsTaskXml(
     '      <Enabled>true</Enabled>',
     `      <UserId>${userId}</UserId>`,
     '    </LogonTrigger>',
+    ...periodicTrigger,
     '  </Triggers>',
     '  <Principals>',
     '    <Principal id="Author">',
@@ -343,8 +369,10 @@ export function parseWindowsTaskXml(
   const idleSettings = xmlSection(xml, 'IdleSettings')
   const principal = xmlSection(xml, 'Principals')
   const logonTrigger = xmlSection(xml, 'LogonTrigger')
+  const timeTrigger = xmlSection(xml, 'TimeTrigger')
   const exec = xmlSection(xml, 'Exec')
   const restart = xmlSection(xml, 'RestartOnFailure')
+  const repetition = xmlSection(timeTrigger ?? '', 'Repetition')
   return {
     enabled: parseXmlBoolean(xmlValue(settings, 'Enabled'), true),
     definition: {
@@ -368,6 +396,8 @@ export function parseWindowsTaskXml(
       executionTimeLimitZero: xmlValue(settings, 'ExecutionTimeLimit').toUpperCase() === 'PT0S',
       restartCount: Number.parseInt(xmlValue(restart, 'Count'), 10) || 0,
       restartIntervalMinutes: intervalMinutesFromXml(xmlValue(restart, 'Interval')),
+      repetitionIntervalMinutes:
+        repetition === null ? 0 : intervalMinutesFromXml(xmlValue(repetition, 'Interval')),
       description: xmlValue(xml, 'Description'),
       userId: xmlValue(principal, 'UserId'),
       triggerUserId: xmlValue(logonTrigger, 'UserId'),
@@ -442,6 +472,7 @@ export function sameWindowsTaskDefinition(
     expected.executionTimeLimitZero === current.executionTimeLimitZero &&
     expected.restartCount === current.restartCount &&
     expected.restartIntervalMinutes === current.restartIntervalMinutes &&
+    expected.repetitionIntervalMinutes === current.repetitionIntervalMinutes &&
     expected.description === current.description &&
     taskUserMatches(currentUser, current.userId) &&
     taskUserMatches(currentUser, current.triggerUserId)
@@ -765,6 +796,12 @@ export class WindowsDaemonService {
   async stop(): Promise<WindowsDaemonServiceResult> {
     // schtasks /End 对未运行任务返回非零，忽略；随后用 runtime pid 兜底 taskkill。
     await this.runBestEffort(['schtasks', '/End', '/TN', this.dependencies.taskName])
+    // 禁用任务必须放在下面健康检查循环之前：循环的成功路径直接 return，写在后面只有超时才走得到。
+    // 不禁用的话，周期触发会在停止后 1 分钟内把它拉回来，停止就不再是停止。
+    // 任务可能不存在（未安装 / 刚 uninstall）：只有存在才禁用，不存在就静默跳过，
+    // 否则在没装过的机器上 daemon stop 会直接报错。禁用失败则要暴露，不能留下一个还会被拉起的任务。
+    const task = await this.dependencies.readTask()
+    if (task.exists) await this.disable()
     await this.killRuntimeProcess()
     // 之后只等本地 HTTP 不可达（不再触发计划任务/进程扫描）。
     for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -878,7 +915,20 @@ export class WindowsDaemonService {
     if (task.exists) await this.stop()
   }
 
+  /**
+   * 启用计划任务，并清掉 .quit 退出标记。
+   *
+   * 为什么顺带清 .quit：启用任务等于“要它跑”，历史退出标记不该把它挡住。host 一起来
+   * 看到 .quit 就立即退出，若不清就会变成“任务已启用 + 标记还在”——配上每分钟的周期
+   * 触发，就是每分钟起一个立刻退出的 host，永久空转。
+   *
+   * 清理点有两处，找的时候别只看一处：
+   *   1. CLI 侧只在这里（enableTask）；
+   *   2. 客户端手动打开、非隐藏启动时（desktop 侧 manual_open_clears_quit_marker）。
+   * 新增调用点前请确认语义同样是“要它跑”，否则会把用户的退出标记意外删掉。
+   */
   private async enableTask(): Promise<void> {
+    await rm(join(this.dependencies.workingDirectory, '.quit'), { force: true })
     await this.runOrFail(
       ['schtasks', '/Change', '/TN', this.dependencies.taskName, '/ENABLE'],
       'schtasks /Change /ENABLE failed',
