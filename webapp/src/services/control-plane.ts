@@ -1,4 +1,5 @@
 import { tauriInvoke } from '@/services/tauri-invoke'
+import { isTauri } from '@/utils/platform'
 
 /** Tauri gui/mod.rs 的 UiStatus 序列化结果（字段名保持 Rust snake_case）。 */
 export interface ControlPlaneStatus {
@@ -41,6 +42,42 @@ export interface HostSettings {
   canRunAsAdmin: boolean
 }
 
+/** 本机服务端的 Docker 状态（gui/local_server.rs）。 */
+export interface LocalServerDockerStatus {
+  found: boolean
+  running: boolean
+  compose: boolean
+  needsSudo: boolean
+  detail: string
+}
+
+/** 本机服务端的 WSL 状态（仅 Windows）。 */
+export interface LocalServerWslStatus {
+  available: boolean
+  distro: string
+  detail: string
+}
+
+/** 本机服务端状态：环境 + 安装结果 + 服务端 health。 */
+export interface LocalServerStatus {
+  platform: string
+  supported: boolean
+  ready: boolean
+  guidance: string
+  wsl: LocalServerWslStatus | null
+  docker: LocalServerDockerStatus
+  installed: boolean
+  running: boolean
+  initialized: boolean | null
+  serverBuildId: string | null
+  publicUrl: string | null
+  localOnly: boolean
+  bootstrapCode: string | null
+  deployment: string
+  envPath: string
+  error: string | null
+}
+
 /** gui/mod.rs read_logs 的单个日志文件（只含尾部内容）。 */
 export interface LogFileView {
   name: string
@@ -73,4 +110,13 @@ export const controlPlane = {
   checkUpdate: () => tauriInvoke<UpdateCheckResult>('update_check'),
   downloadUpdate: () => tauriInvoke<UpdateDownloadResult>('update_download'),
   applyUpdate: () => tauriInvoke<void>('update_apply'),
+  localServerStatus: () => tauriInvoke<LocalServerStatus>('local_server_status'),
+  localServerInstall: () => tauriInvoke<LocalServerStatus>('local_server_install'),
+}
+
+/** 订阅安装日志（Rust 侧 local-server-log 事件）。返回取消订阅函数。 */
+export async function listenLocalServerLog(handler: (line: string) => void): Promise<() => void> {
+  if (!isTauri()) return () => undefined
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<{ line: string }>('local-server-log', (event) => handler(event.payload.line))
 }
