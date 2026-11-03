@@ -1627,7 +1627,9 @@ pub fn run(start_hidden: bool) {
             print_export_html,
             print_ready,
             local_server::local_server_status,
-            local_server::local_server_install
+            local_server::local_server_install,
+            local_server::local_server_stop,
+            local_server::local_server_start
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");

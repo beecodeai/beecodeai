@@ -195,7 +195,10 @@ export function ControlPanel() {
   const [serverLog, setServerLog] = useState<string[]>([])
   const [installing, setInstalling] = useState(false)
   const [installError, setInstallError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
   const installingRef = useRef(false)
+  const startingRef = useRef(false)
   const serverLogRef = useRef<HTMLPreElement | null>(null)
   const { copy, copied } = useClipboard()
 
@@ -267,6 +270,22 @@ export function ControlPanel() {
       if (!installingRef.current && !document.hidden) void refreshLocalServer()
     }, 15000)
     return () => window.clearInterval(timer)
+  }, [refreshLocalServer])
+
+  const startLocalServer = useCallback(async () => {
+    if (startingRef.current) return
+    startingRef.current = true
+    setStarting(true)
+    setStartError(null)
+    try {
+      setLocalServer(await controlPlane.localServerStart())
+    } catch (error) {
+      setStartError(errorText(error))
+    } finally {
+      startingRef.current = false
+      setStarting(false)
+      await refreshLocalServer()
+    }
   }, [refreshLocalServer])
 
   useEffect(() => {
@@ -628,13 +647,15 @@ export function ControlPanel() {
                     : '未运行'}
               </Row>
               <Row label="状态">
-                {installing
-                  ? '正在安装…'
-                  : localServer.installed
-                    ? localServer.running
-                      ? '运行中'
-                      : '已安装，未运行'
-                    : '未安装'}
+                {starting
+                  ? '正在启动…'
+                  : installing
+                    ? '正在安装…'
+                    : localServer.installed
+                      ? localServer.running
+                        ? '运行中'
+                        : '已安装，未运行'
+                      : '未安装'}
               </Row>
               {localServer.installed && localServer.serverBuildId ? (
                 <Row label="服务端版本">{localServer.serverBuildId}</Row>
@@ -661,7 +682,7 @@ export function ControlPanel() {
                   </div>
                 </>
               ) : null}
-              {!localServer.ready && !installing ? (
+              {!localServer.ready && !installing && !localServer.installed ? (
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                   {localServer.guidance || localServer.docker.detail}
                 </p>
@@ -674,9 +695,9 @@ export function ControlPanel() {
                   WSL 里还没有 Docker，安装时会自动装好。
                 </p>
               ) : null}
-              {localServer.ready && localServer.installed && !localServer.running && !installing ? (
+              {localServer.installed && !localServer.running && !installing ? (
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  服务端还没有响应。第一次启动可能需要几十秒；如果没有恢复，点「重新安装」。
+                  服务端没有在运行。启动通常需要几秒到几十秒。
                 </p>
               ) : null}
               {localServer.error ? (
@@ -708,12 +729,21 @@ export function ControlPanel() {
                   />
                 </div>
               ) : null}
+              {startError ? (
+                <div className="mt-3">
+                  <ErrorBox
+                    summary="启动没有完成。"
+                    detail={startError}
+                    onRetry={() => void startLocalServer()}
+                  />
+                </div>
+              ) : null}
               {localServer.installed && localServer.localOnly ? (
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                   只有这台电脑能访问。
                 </p>
               ) : null}
-              {!installing ? (
+              {!installing && !starting ? (
                 <div className="mt-3 flex gap-2">
                   {localServer.installed ? (
                     localServer.running ? (
@@ -733,26 +763,18 @@ export function ControlPanel() {
                           variant="primary"
                           className="flex-1"
                           disabled={actionsDisabled}
-                          onClick={() =>
-                            localServer.ready
-                              ? void installLocalServer()
-                              : void refreshLocalServer()
-                          }
+                          onClick={() => void startLocalServer()}
                         >
-                          {localServer.ready ? '重新安装' : '重新检测'}
+                          启动
                         </Button>
-                        {localServer.publicUrl ? (
-                          <Button
-                            variant="secondary"
-                            className="shrink-0"
-                            disabled={actionsDisabled}
-                            onClick={() => {
-                              openLocalServer(localServer.publicUrl)
-                            }}
-                          >
-                            打开管理界面
-                          </Button>
-                        ) : null}
+                        <Button
+                          variant="secondary"
+                          className="shrink-0"
+                          disabled={actionsDisabled}
+                          onClick={() => void installLocalServer()}
+                        >
+                          重新安装
+                        </Button>
                       </>
                     )
                   ) : localServer.ready ? (

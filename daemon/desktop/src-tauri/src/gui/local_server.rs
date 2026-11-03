@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::Emitter;
@@ -620,6 +620,118 @@ pub async fn local_server_install(app: tauri::AppHandle) -> Result<LocalServerSt
     joined?
 }
 
+/// 停/启用的 compose 脚本：与安装脚本同一条调用；环境文件顺序、部署代号与 read_status 一致。
+fn compose_script(action: &str) -> String {
+    format!(
+        r#"DIR="$HOME/deploy/beecodeai-{DEPLOYMENT}"
+COMPOSE="$DIR/compose.yaml"
+ENV=""
+for f in "$DIR/config/deploy.env" "$DIR/.env"; do
+  if [ -f "$f" ]; then ENV="$f"; break; fi
+done
+if [ ! -f "$COMPOSE" ] || [ -z "$ENV" ]; then
+  echo "本机还没有安装服务端" >&2
+  exit 3
+fi
+# WSL 冷启动时 dockerd 要几秒才就绪，先等它，别把正常启动报成没权限。
+DOCKER=""
+i=0
+while [ $i -lt 30 ]; do
+  if docker info >/dev/null 2>&1; then DOCKER=docker; break; fi
+  if sudo -n docker info >/dev/null 2>&1; then DOCKER="sudo -n docker"; break; fi
+  i=$((i+1))
+  sleep 1
+done
+if [ -z "$DOCKER" ]; then
+  echo "Docker 不可用（等了 30 秒）：可能没有启动，或当前用户没有权限" >&2
+  exit 4
+fi
+$DOCKER compose --project-directory "$DIR" --env-file "$ENV" -p "beecodeai-{DEPLOYMENT}" -f "$COMPOSE" {action}
+"#
+    )
+}
+
+#[derive(PartialEq)]
+enum ComposeOutcome {
+    Done,
+    NotInstalled,
+}
+
+/// 跑一条 POSIX shell 脚本（Windows 走 WSL），返回退出码与 stderr。
+fn run_script(script: &str) -> Result<(i32, String), String> {
+    #[cfg(windows)]
+    let mut command = {
+        let mut cmd = hidden_command(std::ffi::OsStr::new("wsl.exe"));
+        cmd.args(["-e", "sh", "-lc", script]);
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-lc", script]);
+        cmd
+    };
+    let output = command
+        .output()
+        .map_err(|error| format!("无法执行本机服务端命令：{error}"))?;
+    Ok((
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+    ))
+}
+
+fn run_compose(action: &str) -> Result<ComposeOutcome, String> {
+    let (code, stderr) = run_script(&compose_script(action))?;
+    match code {
+        0 => Ok(ComposeOutcome::Done),
+        // 3 = 没装过：停止当作已经是停止状态，启动另行报错。
+        3 => Ok(ComposeOutcome::NotInstalled),
+        _ => Err(if stderr.is_empty() {
+            format!("执行本机服务端 {action} 失败（退出码 {code}）")
+        } else {
+            stderr
+        }),
+    }
+}
+
+/// 等 health 就绪；地址读法与 read_status 一致（两条 env 路径、两个键名）。
+fn wait_ready(timeout: Duration) -> Result<(), String> {
+    let url = read_env_text()
+        .map(|text| parse_env(&text))
+        .and_then(|vars| first_value(&vars, &["PUBLIC_URL", "BEECODEAI_SERVER_PUBLIC_URL"]))
+        .ok_or_else(|| "本机服务端的配置里没有访问地址".to_owned())?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        if health(&url).map(|item| item.ready).unwrap_or(false) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "服务端没有在 {} 秒内启动完成，请点「重新安装」",
+                timeout.as_secs()
+            ));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// 停止本机服务端：停容器，保留容器与数据卷；没装过等于已经是停止状态。
+#[tauri::command(async)]
+pub fn local_server_stop() -> Result<LocalServerStatus, String> {
+    run_compose("stop")?;
+    Ok(read_status(detect()))
+}
+
+/// 启动本机服务端：按 compose 声明的终态拉起，等 health 就绪才返回。
+#[tauri::command(async)]
+pub fn local_server_start() -> Result<LocalServerStatus, String> {
+    if run_compose("up -d")? == ComposeOutcome::NotInstalled {
+        return Err("本机还没有安装服务端".to_owned());
+    }
+    wait_ready(Duration::from_secs(60))?;
+    Ok(read_status(detect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,5 +781,26 @@ mod tests {
         let paths = deploy_env_paths();
         assert!(paths[0].ends_with("config/deploy.env"));
         assert!(paths[1].ends_with(".env"));
+    }
+
+    #[test]
+    fn compose_script_matches_install_layout() {
+        let script = compose_script("stop");
+        // 环境文件顺序与 deploy_env_paths 一致：config/deploy.env 优先，.env 兜底。
+        let quick = script.find("config/deploy.env").expect("quick layout");
+        let legacy = script.find("$DIR/.env").expect("legacy layout");
+        assert!(quick < legacy);
+        assert!(script.contains("beecodeai-default"));
+        assert!(script.ends_with("stop\n"));
+        assert!(compose_script("up -d").ends_with("up -d\n"));
+    }
+
+    #[test]
+    fn compose_script_waits_for_docker_with_sudo_fallback() {
+        let script = compose_script("up -d");
+        // WSL 冷启动竞态：先等 dockerd，再判失败；没装过用 3 区分。
+        assert!(script.contains("while [ $i -lt 30 ]"));
+        assert!(script.contains("sudo -n docker info"));
+        assert!(script.contains("exit 3"));
     }
 }

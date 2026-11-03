@@ -21,6 +21,7 @@ vi.mock('@/services/control-plane', () => ({
     status: mocks.status,
     saveConfig: mocks.saveConfig,
     startDaemon: mocks.startDaemon,
+    localServerStatus: mocks.invoke,
   },
 }))
 

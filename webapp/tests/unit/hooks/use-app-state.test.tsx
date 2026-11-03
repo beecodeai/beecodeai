@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   isTauri: vi.fn(),
   controlStatus: vi.fn(),
   uninstallDaemon: vi.fn(),
+  localServerStatus: vi.fn(),
+  localServerStop: vi.fn(),
   humanSessionInvalidListener: null as
     | null
     | ((context: { error: { code: string }; client: unknown; credential: string }) => void),
@@ -45,7 +47,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
 vi.mock('@/services/control-plane', () => ({
-  controlPlane: { status: mocks.controlStatus, uninstallDaemon: mocks.uninstallDaemon },
+  controlPlane: {
+    status: mocks.controlStatus,
+    uninstallDaemon: mocks.uninstallDaemon,
+    localServerStatus: mocks.localServerStatus,
+    localServerStop: mocks.localServerStop,
+  },
 }))
 vi.mock('@/services/server-url', () => ({
   getServerUrl: mocks.getServerUrl,
@@ -126,6 +133,8 @@ describe('useAppState Server bootstrap', () => {
     useServerFeaturesStore.setState({ giteaEnabled: false })
     mocks.openTaskIds = [101]
     mocks.getServerUrl.mockReturnValue('http://server.test')
+    mocks.localServerStatus.mockResolvedValue({ installed: false, publicUrl: null })
+    mocks.localServerStop.mockResolvedValue(undefined)
     mocks.setServerUrl.mockImplementation((url: string) => {
       mocks.getServerUrl.mockReturnValue(url)
       return url
@@ -252,6 +261,45 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.uninstallDaemon).toHaveBeenCalledOnce()
     expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
     expect(result.current.status).toBe('setup')
+  })
+
+  it('stops the local Server before uninstalling when the current Server is local', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.getServerUrl.mockReturnValue('http://localhost:9630')
+    mocks.localServerStatus.mockResolvedValue({
+      installed: true,
+      publicUrl: 'http://127.0.0.1:9630',
+    })
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.changeServer()
+    })
+
+    expect(mocks.localServerStop).toHaveBeenCalledOnce()
+    expect(mocks.uninstallDaemon).toHaveBeenCalledOnce()
+    expect(mocks.localServerStop.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.uninstallDaemon.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('does not stop the local Server when switching between remote Servers', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.getServerUrl.mockReturnValue('https://remote.example.com')
+    mocks.localServerStatus.mockResolvedValue({
+      installed: true,
+      publicUrl: 'http://localhost:9630',
+    })
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.changeServer()
+    })
+
+    expect(mocks.localServerStop).not.toHaveBeenCalled()
+    expect(mocks.uninstallDaemon).toHaveBeenCalledOnce()
   })
 
   it('does not uninstall when the daemon is not configured', async () => {

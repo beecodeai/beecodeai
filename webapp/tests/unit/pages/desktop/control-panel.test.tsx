@@ -11,7 +11,12 @@ function renderPanel() {
   )
 }
 
-import type { ControlPlaneStatus, HostSettings, UpdateStatus } from '@/services/control-plane'
+import type {
+  ControlPlaneStatus,
+  HostSettings,
+  LocalServerStatus,
+  UpdateStatus,
+} from '@/services/control-plane'
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
@@ -28,6 +33,10 @@ const mocks = vi.hoisted(() => ({
   checkUpdate: vi.fn(),
   downloadUpdate: vi.fn(),
   applyUpdate: vi.fn(),
+  localServerStatus: vi.fn(),
+  localServerInstall: vi.fn(),
+  localServerStop: vi.fn(),
+  localServerStart: vi.fn(),
   saveLocalText: vi.fn(),
 }))
 
@@ -47,7 +56,12 @@ vi.mock('@/services/control-plane', () => ({
     checkUpdate: mocks.checkUpdate,
     downloadUpdate: mocks.downloadUpdate,
     applyUpdate: mocks.applyUpdate,
+    localServerStatus: mocks.localServerStatus,
+    localServerInstall: mocks.localServerInstall,
+    localServerStop: mocks.localServerStop,
+    localServerStart: mocks.localServerStart,
   },
+  listenLocalServerLog: vi.fn(async () => () => undefined),
 }))
 
 vi.mock('@/plugins/file-download', () => ({
@@ -474,5 +488,67 @@ describe('ControlPanel 已删除的入口', () => {
 
     expect(screen.queryByText('查看详情')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '修复管理员权限' })).not.toBeInTheDocument()
+  })
+})
+
+const localServerStopped: LocalServerStatus = {
+  platform: 'windows',
+  supported: true,
+  ready: true,
+  guidance: '',
+  wsl: { available: true, distro: 'Ubuntu-24.04', detail: '' },
+  docker: { found: true, running: true, compose: true, needsSudo: false, detail: '' },
+  installed: true,
+  running: false,
+  initialized: false,
+  serverBuildId: 'build-1',
+  publicUrl: 'http://localhost:9630',
+  localOnly: true,
+  bootstrapCode: 'ABCD1234',
+  deployment: 'default',
+  envPath: '~/deploy/beecodeai-default/.env',
+  error: null,
+}
+
+describe('ControlPanel 本机服务端启停', () => {
+  it('已安装未运行：给「启动」，不给会切服务器的「打开管理界面」', async () => {
+    mocks.localServerStatus.mockResolvedValue(localServerStopped)
+    renderPanel()
+
+    expect(await screen.findByRole('button', { name: '启动' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '打开管理界面' })).not.toBeInTheDocument()
+  })
+
+  it('Docker 未运行时仍能点「启动」，也不再让用户先去手动启动 Docker', async () => {
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServerStopped,
+      ready: false,
+      guidance: 'Docker 没在运行。先启动 Docker Desktop 或 OrbStack，再点「重新检测」。',
+      docker: { ...localServerStopped.docker, running: false, detail: 'Docker 已安装，但没有运行' },
+    })
+    renderPanel()
+
+    expect(await screen.findByRole('button', { name: '启动' })).toBeEnabled()
+    expect(screen.getByText('服务端没有在运行。启动通常需要几秒到几十秒。')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Docker 没在运行。先启动 Docker Desktop 或 OrbStack，再点「重新检测」。'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('点「启动」调用 localServerStart', async () => {
+    mocks.localServerStatus.mockResolvedValue(localServerStopped)
+    mocks.localServerStart.mockResolvedValue({ ...localServerStopped, running: true })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole('button', { name: '启动' }))
+    await waitFor(() => expect(mocks.localServerStart).toHaveBeenCalledOnce())
+  })
+
+  it('运行中：只给「打开管理界面」', async () => {
+    mocks.localServerStatus.mockResolvedValue({ ...localServerStopped, running: true })
+    renderPanel()
+
+    expect(await screen.findByRole('button', { name: '打开管理界面' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '启动' })).not.toBeInTheDocument()
   })
 })

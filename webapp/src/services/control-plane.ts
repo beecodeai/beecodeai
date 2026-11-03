@@ -112,6 +112,8 @@ export const controlPlane = {
   applyUpdate: () => tauriInvoke<void>('update_apply'),
   localServerStatus: () => tauriInvoke<LocalServerStatus>('local_server_status'),
   localServerInstall: () => tauriInvoke<LocalServerStatus>('local_server_install'),
+  localServerStop: () => tauriInvoke<LocalServerStatus>('local_server_stop'),
+  localServerStart: () => tauriInvoke<LocalServerStatus>('local_server_start'),
 }
 
 /** 订阅安装日志（Rust 侧 local-server-log 事件）。返回取消订阅函数。 */

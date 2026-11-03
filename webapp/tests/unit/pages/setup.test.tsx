@@ -16,7 +16,10 @@ vi.mock('@/services/server-url', () => ({
 }))
 vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
 vi.mock('@/services/control-plane', () => ({
-  controlPlane: { saveConfig: mocks.saveConfig },
+  controlPlane: {
+    saveConfig: mocks.saveConfig,
+    localServerStatus: () => mocks.tauriInvoke(`local_server_status`),
+  },
 }))
 vi.mock('@/services/tauri-invoke', () => ({ tauriInvoke: mocks.tauriInvoke }))
 
