@@ -636,11 +636,6 @@ export function ControlPanel() {
                       : '已安装，未运行'
                     : '未安装'}
               </Row>
-              {localServer.installed && localServer.localOnly ? (
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  只有这台电脑能访问。
-                </p>
-              ) : null}
               {localServer.installed && localServer.serverBuildId ? (
                 <Row label="服务端版本">{localServer.serverBuildId}</Row>
               ) : null}
@@ -712,6 +707,11 @@ export function ControlPanel() {
                     onRetry={() => void installLocalServer()}
                   />
                 </div>
+              ) : null}
+              {localServer.installed && localServer.localOnly ? (
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  只有这台电脑能访问。
+                </p>
               ) : null}
               {!installing ? (
                 <div className="mt-3 flex gap-2">
