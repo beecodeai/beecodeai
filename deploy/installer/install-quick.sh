@@ -798,6 +798,10 @@ if [ "$OS" = "Darwin" ]; then
 else
   DAEMON_SERVICE_LOG="sudo journalctl -u beecodeai-daemon-$DEPLOYMENT -n 100"
 fi
+DAEMON_SERVER_LOG="docker logs beecodeai-server-$DEPLOYMENT --tail 100"
+if [ "$DOCKER_SUDO" -eq 1 ]; then
+  DAEMON_SERVER_LOG="sudo $DAEMON_SERVER_LOG"
+fi
 
 daemon_config_file() { printf '%s' "$HOME/.beecodeai-$DEPLOYMENT/daemon-config.json"; }
 
@@ -894,7 +898,7 @@ install_local_daemon() {
     *)
       DAEMON_STATUS="读取服务端状态失败（服务端容器已启动，但 $PUBLIC_URL 访问不到）"
       DAEMON_HINT="检查 --public-url 和服务端日志后重跑本命令"
-      DAEMON_LOG="docker logs beecodeai-server-$DEPLOYMENT --tail 100"
+      DAEMON_LOG="$DAEMON_SERVER_LOG"
       DAEMON_FATAL=1
       return 1
       ;;
@@ -909,7 +913,7 @@ install_local_daemon() {
     elif [ "$code" -ne 0 ]; then
       DAEMON_STATUS="获取守护进程安装配置失败"
       DAEMON_HINT="检查登录码和服务端日志后重跑本命令"
-      DAEMON_LOG="docker logs beecodeai-server-$DEPLOYMENT --tail 100"
+      DAEMON_LOG="$DAEMON_SERVER_LOG"
       return 1
     fi
   fi
