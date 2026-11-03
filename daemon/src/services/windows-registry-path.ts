@@ -85,10 +85,8 @@ export function readValue(
   name: string,
   env: Readonly<Record<string, string>>,
 ): string | undefined {
-  const pattern = new RegExp(`^\\s*"${name}"=(.*)$`, 'im')
-  const match = pattern.exec(text)
-  if (!match) return undefined
-  const body = match[1].trim()
+  const body = findRawValue(text, name)
+  if (body === undefined) return undefined
   if (body.startsWith('hex(2):')) {
     const bytes = body
       .slice('hex(2):'.length)
@@ -101,6 +99,31 @@ export function readValue(
   if (body.startsWith('"')) {
     const value = body.slice(1).replace(/"\s*$/, '').replace(/""/g, '"')
     return expandWindowsVariables(value, env)
+  }
+  return undefined
+}
+
+/**
+ * 取出某个值的原始正文，并处理 .reg 的续行。
+ *
+ * reg export 会把长值按行折开，行尾是反斜杠：
+ *   "Path"=hex(2):25,00,53,00,...
+ *     00,25,00,...
+ * 只取首行会把 PATH 截断，必须把续行拼回来。
+ */
+function findRawValue(text: string, name: string): string | undefined {
+  const lines = text.split(/\r?\n/)
+  const pattern = new RegExp(`^\\s*"${name}"=(.*)$`, 'i')
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = pattern.exec(lines[index])
+    if (!match) continue
+    let body = match[1].trim()
+    let cursor = index
+    while (body.endsWith('\\') && cursor + 1 < lines.length) {
+      body = body.slice(0, -1) + lines[cursor + 1].trim()
+      cursor += 1
+    }
+    return body
   }
   return undefined
 }
