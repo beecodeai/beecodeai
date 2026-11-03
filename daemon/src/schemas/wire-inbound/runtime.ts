@@ -18,7 +18,14 @@ export const AgentModelOptionsParamsSchema = z.object({
     .optional(),
 })
 
-export const RuntimeInfoParamsSchema = z.object({})
+export const RuntimeInfoParamsSchema = z.object({
+  /**
+   * status：只回答"这台电脑装没装"，不起进程、不联网（Agent 配置页用）；
+   * manage：现行为，含版本、升级信息与系统依赖（电脑详情页用）。
+   * 缺省 manage，保证旧客户端行为不变。
+   */
+  view: z.enum(['status', 'manage']).optional(),
+})
 export const RuntimeInstallParamsSchema = z.object({
   runtimeType: z.enum(RUNTIME_TYPES),
 })

@@ -230,12 +230,13 @@ const computerResource: RpcHandler = async (ctx, raw) => {
   return call(ctx, await controlComputerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }), raw)
+  const p = parse(z.object({ id: IdSchema, view: z.enum(['status', 'manage']).optional() }), raw)
   const report = await call(
     ctx,
     await controlComputerTarget(ctx, p.id),
     'runtime/runtimeInfo',
-    {},
+    // 不传 view 时保持原样，旧 daemon 收到空参数照旧走 manage
+    p.view === undefined ? {} : { view: p.view },
     runtimeInfoResponse,
   )
   return runtimeInfoClientResponse.parse(report)

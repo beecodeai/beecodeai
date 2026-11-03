@@ -112,12 +112,12 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [codeBuddyRuntime],
         12: [codeBuddyRuntime],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -206,9 +206,9 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: { 11: [codeBuddyRuntime] },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusItemsByComputerId: { 11: [codeBuddyRuntime] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -286,7 +286,7 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'codebuddy',
@@ -300,8 +300,8 @@ describe('AgentDetail', () => {
           },
         ],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -344,7 +344,7 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'claude',
@@ -358,8 +358,8 @@ describe('AgentDetail', () => {
           },
         ],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
     })
 
     render(
@@ -397,7 +397,7 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'claude',
@@ -411,8 +411,8 @@ describe('AgentDetail', () => {
           },
         ],
       },
-      loadingByComputerId: { 11: true },
-      errorByComputerId: { 11: null },
+      statusLoadingByComputerId: { 11: true },
+      statusErrorByComputerId: { 11: null },
     })
 
     render(
@@ -466,7 +466,7 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'claude',
@@ -480,8 +480,8 @@ describe('AgentDetail', () => {
           },
         ],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
     render(
@@ -574,7 +574,7 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'claude',
@@ -588,8 +588,8 @@ describe('AgentDetail', () => {
           },
         ],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
     render(
@@ -660,9 +660,9 @@ describe('AgentDetail', () => {
       fetchProviders: vi.fn().mockResolvedValue(undefined),
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: { 11: [codeBuddyRuntime] },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusItemsByComputerId: { 11: [codeBuddyRuntime] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 

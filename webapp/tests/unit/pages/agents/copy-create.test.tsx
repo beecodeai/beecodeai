@@ -89,7 +89,7 @@ describe('Agent copy through create page', () => {
       ],
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'codebuddy',
@@ -104,8 +104,8 @@ describe('Agent copy through create page', () => {
           },
         ],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -296,7 +296,7 @@ describe('Agent copy through create page', () => {
       ],
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'deepseekharness',
@@ -311,8 +311,8 @@ describe('Agent copy through create page', () => {
           },
         ],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -387,7 +387,7 @@ describe('Agent copy through create page', () => {
     })
     useProviderStore.setState({ providers: [] })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: {
+      statusItemsByComputerId: {
         11: [
           {
             type: 'deepseekharness',
@@ -402,8 +402,8 @@ describe('Agent copy through create page', () => {
           },
         ],
       },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -488,9 +488,9 @@ describe('Agent copy through create page', () => {
       ],
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: { 11: [dshRuntime] },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusItemsByComputerId: { 11: [dshRuntime] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -572,9 +572,9 @@ describe('Agent copy through create page', () => {
       ],
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: { 11: [mimoRuntime] },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusItemsByComputerId: { 11: [mimoRuntime] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 
@@ -652,9 +652,9 @@ describe('Agent copy through create page', () => {
       ],
     })
     useRuntimeInfoStore.setState({
-      itemsByComputerId: { 11: [dshRuntime] },
-      loadingByComputerId: {},
-      errorByComputerId: {},
+      statusItemsByComputerId: { 11: [dshRuntime] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
       fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
     })
 

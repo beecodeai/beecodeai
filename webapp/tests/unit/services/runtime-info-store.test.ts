@@ -133,6 +133,58 @@ describe('runtime info store', () => {
     expect(window.__APP_DIAGNOSTICS__?.getErrors()).toHaveLength(0)
   })
 
+  it('status 视图写入独立槽位，并带上 view 参数', async () => {
+    runtimeInfo.mockResolvedValue({ items: [alphaRuntime] })
+
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha', { view: 'status' })
+
+    const state = useRuntimeInfoStore.getState()
+    expect(runtimeInfo).toHaveBeenCalledWith({ id: 'alpha', view: 'status' })
+    expect(state.statusItemsByComputerId.alpha).toEqual([alphaRuntime])
+    // 不能污染 manage 槽（电脑详情页要版本与升级信息）
+    expect(state.itemsByComputerId.alpha).toBeUndefined()
+  })
+
+  it('先看 Agent 页再进电脑详情页时，详情页不会被 status 槽命中而跳过请求', async () => {
+    runtimeInfo.mockResolvedValueOnce({ items: [alphaRuntime] })
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha', { view: 'status' })
+
+    runtimeInfo.mockResolvedValueOnce({
+      items: [{ ...alphaRuntime, version: '1.0.0', latestVersion: '1.1.0', updateAvailable: true }],
+    })
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha', { view: 'manage' })
+
+    expect(runtimeInfo).toHaveBeenCalledTimes(2)
+    expect(runtimeInfo).toHaveBeenLastCalledWith({ id: 'alpha' })
+    expect(useRuntimeInfoStore.getState().itemsByComputerId.alpha?.[0]).toMatchObject({
+      version: '1.0.0',
+      updateAvailable: true,
+    })
+  })
+
+  it('markInstalling 只改 manage 槽，不影响 Agent 页的状态槽', async () => {
+    runtimeInfo.mockResolvedValue({ items: [alphaRuntime] })
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha', { view: 'status' })
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha', { view: 'manage' })
+
+    useRuntimeInfoStore.getState().markInstalling('alpha', 'shared')
+
+    const state = useRuntimeInfoStore.getState()
+    expect(state.itemsByComputerId.alpha?.[0]).toMatchObject({ installing: true })
+    // status 槽里这条没有 installing 字段，markInstalling 不该给它补上
+    expect(state.statusItemsByComputerId.alpha?.[0]?.installing).toBeUndefined()
+  })
+
+  it('status 视图的错误进入独立错误槽', async () => {
+    runtimeInfo.mockRejectedValue(new Error('boom'))
+
+    await useRuntimeInfoStore.getState().fetchRuntimeInfos('alpha', { view: 'status' })
+
+    const state = useRuntimeInfoStore.getState()
+    expect(state.statusErrorByComputerId.alpha).toBe('暂时无法获取编程软件信息')
+    expect(state.errorByComputerId.alpha).toBeUndefined()
+  })
+
   it('stores dependencies and marks Git installing without clearing other Computers', async () => {
     runtimeInfo.mockImplementation(async ({ id }: { id: string }) => ({
       items: [alphaRuntime],

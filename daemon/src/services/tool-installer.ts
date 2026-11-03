@@ -163,6 +163,8 @@ export interface ToolInstallerDependencies {
   ): Promise<void>
   runCapture(command: string, env: Readonly<Record<string, string>>, label: string): Promise<string>
   fetchText(url: string): Promise<string>
+  /** 取 JSON（npm registry 的 dist-tag），超时由调用方决定。 */
+  fetchJson(url: string, timeoutMs: number): Promise<unknown>
   getEnvironment(): Promise<Readonly<Record<string, string>>>
   clearEnvironment(): void
   resolveVersion(
@@ -505,14 +507,7 @@ export class ToolInstaller {
     const source = NPM_VERSION_SOURCES[toolId]
     if (source) {
       if (source.pinnedVersion) return source.pinnedVersion
-      const env = await this.dependencies.getEnvironment()
-      const spec = source.tag ? `${source.pkg}@${source.tag}` : source.pkg
-      const output = await this.dependencies.runCapture(
-        `npm view ${spec} version --registry=${source.registry}`,
-        env,
-        `${toolId} latest version`,
-      )
-      return extractSemver(output)
+      return this.fetchNpmVersion(source)
     }
     if (toolId === 'kimicode') {
       return extractSemver(await this.dependencies.fetchText(KIMI_LATEST_URL))
@@ -526,6 +521,21 @@ export class ToolInstaller {
       )
     }
     return undefined
+  }
+
+  /**
+   * 读 npm 的 dist-tag 版本：直接请求 registry，不再起 PowerShell + npm
+   * （Windows 上一条 `npm view` 要 2 秒以上）。失败按"没有最新版"处理，
+   * 不影响版本显示与安装入口。
+   */
+  private async fetchNpmVersion(source: NpmVersionSource): Promise<string | undefined> {
+    const url = `${source.registry}/${source.pkg}/${source.tag ?? 'latest'}`
+    try {
+      const body = (await this.dependencies.fetchJson(url, 5_000)) as { version?: unknown }
+      return typeof body.version === 'string' ? extractSemver(body.version) : undefined
+    } catch {
+      return undefined
+    }
   }
 
   private async performInstall(
@@ -824,6 +834,11 @@ function createDefaultToolInstaller(): ToolInstaller {
       const response = await fetch(url, { signal: AbortSignal.timeout(5_000) })
       if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
       return await response.text()
+    },
+    fetchJson: async (url, timeoutMs) => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
+      return await response.json()
     },
     getEnvironment: () => getLoginEnvironment(cwd),
     clearEnvironment: clearLoginEnvironmentCache,
