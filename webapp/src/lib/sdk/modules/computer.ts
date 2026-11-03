@@ -57,7 +57,11 @@ export class ComputerModule {
   async resource(params: { id: number }): Promise<ComputerResource> {
     return ComputerResourceSchema.parse(await this.http.post('computer/resource', params))
   }
-  async runtimeInfo(params: { id: number }): Promise<ComputerRuntimeInfo> {
+  async runtimeInfo(params: {
+    id: number
+    /** status = 只看装了没（Agent 配置页）；不传 = manage（电脑详情页，含版本与升级） */
+    view?: 'status' | 'manage'
+  }): Promise<ComputerRuntimeInfo> {
     return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtimeInfo', params))
   }
   async skillList(params: { id: number }): Promise<SkillListItem[]> {

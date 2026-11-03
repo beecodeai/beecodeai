@@ -651,7 +651,7 @@ function createDefaultGitDependency(): GitDependency {
     getEnvironment: () => getLoginEnvironment(getBeecodeaiDir()),
     probeBash: (bashPath, env) => probeVersion(bashPath, ['-lc', 'git --version'], env),
     probeGit: (env) => probeVersion('git', ['--version'], env),
-    fetchText: (url, timeoutMs) => fetchTextWithPowerShell(url, timeoutMs),
+    fetchText: (url, timeoutMs) => fetchTextViaHttp(url, timeoutMs),
     download: (url, target, timeoutMs) => downloadWithPowerShell(url, target, timeoutMs),
     verifyAuthenticode: (file) => verifyAuthenticode(file),
     extract: (file, targetDir) => extractPortableGit(file, targetDir),
@@ -714,14 +714,11 @@ function runPowerShell(script: string, timeoutMs: number): Promise<Buffer> {
   })
 }
 
-async function fetchTextWithPowerShell(url: string, timeoutMs: number): Promise<string> {
-  const seconds = Math.max(1, Math.ceil(timeoutMs / 1000))
-  const script = [
-    "$ProgressPreference='SilentlyContinue'",
-    `$r=Invoke-WebRequest -UseBasicParsing -Uri ${psQuote(url)} -TimeoutSec ${seconds}`,
-    'if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }',
-  ].join('; ')
-  return (await runPowerShell(script, timeoutMs)).toString('utf8')
+/** 取文本：直接 HTTP，不走 PowerShell（PowerShell 每次要起进程，比请求本身还慢）。 */
+async function fetchTextViaHttp(url: string, timeoutMs: number): Promise<string> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
+  return await response.text()
 }
 
 async function downloadWithPowerShell(

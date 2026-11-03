@@ -101,9 +101,9 @@ export function AgentForm() {
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
-  const itemsByComputerId = useRuntimeInfoStore((state) => state.itemsByComputerId)
-  const loadingByComputerId = useRuntimeInfoStore((state) => state.loadingByComputerId)
-  const errorByComputerId = useRuntimeInfoStore((state) => state.errorByComputerId)
+  const itemsByComputerId = useRuntimeInfoStore((state) => state.statusItemsByComputerId)
+  const loadingByComputerId = useRuntimeInfoStore((state) => state.statusLoadingByComputerId)
+  const errorByComputerId = useRuntimeInfoStore((state) => state.statusErrorByComputerId)
   const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
   const taskById = useTaskStore((state) => state.taskById)
   const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
@@ -209,7 +209,9 @@ export function AgentForm() {
   useEffect(() => {
     if (isEdit) fetchAgents()
     if (computers.length === 0) void fetchComputers()
-    if (canManageAgent && agent?.computerId !== undefined) void fetchRuntimeInfos(agent.computerId)
+    if (canManageAgent && agent?.computerId !== undefined) {
+      void fetchRuntimeInfos(agent.computerId, { view: 'status' })
+    }
   }, [
     agent?.computerId,
     canManageAgent,
@@ -243,7 +245,7 @@ export function AgentForm() {
       try {
         const client = getClient()
         if (!client) throw new Error('未连接服务器')
-        const info = await client.computer.runtimeInfo({ id: targetComputerId })
+        const info = await client.computer.runtimeInfo({ id: targetComputerId, view: 'status' })
         if (generation !== runtimeRequestGeneration.current) return null
         setCreateRuntimeInfos(info.items)
         return info.items
@@ -645,8 +647,16 @@ export function AgentForm() {
       provider.ownerUserId !== targetOwnerId
     )
       return false
-    return provider.modelApis.some((api) => modelOptions?.modelApis.includes(api))
+    // 模型候选没拿到时不过滤：此时"名单为空"不代表"配置失效"，
+    // 否则所有供应商都被滤掉，界面会误报"不可用（请重新选择）"。
+    if (modelOptions === null) return true
+    return provider.modelApis.some((api) => modelOptions.modelApis.includes(api))
   })
+
+  // 引擎信息或模型候选还在路上：模型字段显示"加载中"，不显示"不可用"
+  const modelOptionsPending =
+    modelOptions === null &&
+    (loadingBuiltinModels || (isEdit ? editRuntimeLoading : loadingRuntimes))
 
   const createRuntimeItems: PickerItem[] = createRuntimeInfos.map((runtime) => {
     const selectable = isRuntimeSelectable(runtime)
@@ -749,7 +759,7 @@ export function AgentForm() {
           runtimeType={isEdit ? (agent?.runtimeType ?? '') : createRuntimeType}
           computerId={isEdit ? (agent?.computerId ?? null) : createComputerId}
           onBuiltinModelsRefresh={refreshModelOptions}
-          loading={loadingBuiltinModels}
+          loading={modelOptionsPending}
         />
       </FormField>
       {modelValue.type === 'provider' && (
@@ -763,7 +773,11 @@ export function AgentForm() {
               </div>
             ) : availableModelApis.length <= 1 ? (
               <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
-                {availableModelApis[0] ? formatModelApi(availableModelApis[0]) : '无兼容接口协议'}
+                {modelOptionsPending
+                  ? '加载中…'
+                  : availableModelApis[0]
+                    ? formatModelApi(availableModelApis[0])
+                    : '无兼容接口协议'}
               </div>
             ) : (
               <button
@@ -980,14 +994,13 @@ export function AgentForm() {
                 {runtimeLoading && (
                   <p className="mt-1 text-xs text-muted-foreground">编程引擎信息加载中</p>
                 )}
-                {runtimeInfo?.registered === false &&
-                  runtimeInfo.availability !== 'unavailable' && (
-                    <p className="mt-1 text-xs text-destructive">编程引擎未注册</p>
-                  )}
                 {runtimeInfo?.availability === 'unavailable' && (
                   <p className="mt-1 text-xs text-destructive">
                     {runtimeInfo.unavailableReason ?? '编程引擎不可用'}
                   </p>
+                )}
+                {runtimeMetadataReady && runtimeInfo === undefined && (
+                  <p className="mt-1 text-xs text-destructive">此引擎在当前电脑上不可用</p>
                 )}
                 {runtimeError && (
                   <div className="mt-1 flex items-center justify-between gap-2 text-xs text-destructive">
@@ -995,7 +1008,9 @@ export function AgentForm() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => void fetchRuntimeInfos(agent.computerId, { force: true })}
+                      onClick={() =>
+                        void fetchRuntimeInfos(agent.computerId, { force: true, view: 'status' })
+                      }
                     >
                       重试
                     </Button>

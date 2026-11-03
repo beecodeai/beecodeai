@@ -69,6 +69,7 @@ function createDependencies(
     }),
     runCapture: vi.fn(async () => '1.0.0'),
     fetchText: vi.fn(async () => ''),
+    fetchJson: vi.fn(async () => ({ version: '1.0.0' })),
     getEnvironment: vi.fn(async () => ({ PATH: '/usr/bin' })),
     clearEnvironment: vi.fn(),
     resolveVersion: vi.fn(async (command: string) => versions.get(command)),
@@ -628,28 +629,27 @@ describe('ToolInstaller', () => {
   })
 
   it('reads the latest npm version once and caches it', async () => {
-    const runCapture = vi.fn(async () => '2.1.300')
-    const dependencies = createDependencies({ runCapture })
+    const fetchJson = vi.fn(async () => ({ version: '2.1.300' }))
+    const dependencies = createDependencies({ fetchJson })
     const installer = new ToolInstaller(dependencies)
 
     await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
     await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
-    expect(runCapture).toHaveBeenCalledTimes(1)
-    expect(runCapture).toHaveBeenCalledWith(
-      'npm view @anthropic-ai/claude-code version --registry=https://registry.npmmirror.com',
-      expect.any(Object),
-      'claude latest version',
+    expect(fetchJson).toHaveBeenCalledTimes(1)
+    expect(fetchJson).toHaveBeenCalledWith(
+      'https://registry.npmmirror.com/@anthropic-ai/claude-code/latest',
+      5_000,
     )
   })
 
   it('uses the pinned CodeBuddy CLI version without querying npm latest', async () => {
-    const runCapture = vi.fn(async () => {
+    const fetchJson = vi.fn(async () => {
       throw new Error('should not query npm for a pinned runtime')
     })
-    const installer = new ToolInstaller(createDependencies({ runCapture }))
+    const installer = new ToolInstaller(createDependencies({ fetchJson }))
 
     await expect(installer.latestVersion('codebuddy')).resolves.toBe('2.168.2')
-    expect(runCapture).not.toHaveBeenCalled()
+    expect(fetchJson).not.toHaveBeenCalled()
   })
 
   it('keeps the pinned CodeBuddy CLI version in sync with the SDK bundled CLI', () => {
@@ -663,30 +663,29 @@ describe('ToolInstaller', () => {
   it('re-reads the latest version after the short success TTL', async () => {
     vi.useFakeTimers()
     try {
-      const runCapture = vi.fn(async () => '2.1.300')
-      const installer = new ToolInstaller(createDependencies({ runCapture }))
+      const fetchJson = vi.fn(async () => ({ version: '2.1.300' }))
+      const installer = new ToolInstaller(createDependencies({ fetchJson }))
 
       await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
       await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
-      expect(runCapture).toHaveBeenCalledTimes(1)
+      expect(fetchJson).toHaveBeenCalledTimes(1)
 
       vi.advanceTimersByTime(5 * 60 * 1000 + 1)
       await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
-      expect(runCapture).toHaveBeenCalledTimes(2)
+      expect(fetchJson).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
     }
   })
 
   it('reads the DeepSeek Harness latest version from the npm next channel', async () => {
-    const runCapture = vi.fn(async () => '0.2.1-rc.2')
-    const installer = new ToolInstaller(createDependencies({ runCapture }))
+    const fetchJson = vi.fn(async () => ({ version: '0.2.1-rc.2' }))
+    const installer = new ToolInstaller(createDependencies({ fetchJson }))
 
     await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.2')
-    expect(runCapture).toHaveBeenCalledWith(
-      'npm view @deepseek-ai/dsh@next version --registry=https://registry.npmmirror.com',
-      expect.any(Object),
-      'deepseekharness latest version',
+    expect(fetchJson).toHaveBeenCalledWith(
+      'https://registry.npmmirror.com/@deepseek-ai/dsh/next',
+      5_000,
     )
   })
 
@@ -712,18 +711,18 @@ describe('ToolInstaller', () => {
   it('retries a failed latest lookup after the short failure TTL', async () => {
     vi.useFakeTimers()
     try {
-      const runCapture = vi.fn(async () => {
+      const fetchJson = vi.fn(async () => {
         throw new Error('offline')
       })
-      const installer = new ToolInstaller(createDependencies({ runCapture }))
+      const installer = new ToolInstaller(createDependencies({ fetchJson }))
 
       expect(await installer.latestVersion('claude')).toBeUndefined()
       expect(await installer.latestVersion('claude')).toBeUndefined()
-      expect(runCapture).toHaveBeenCalledTimes(1)
+      expect(fetchJson).toHaveBeenCalledTimes(1)
 
       vi.advanceTimersByTime(60 * 1000 + 1)
       await expect(installer.latestVersion('claude')).resolves.toBeUndefined()
-      expect(runCapture).toHaveBeenCalledTimes(2)
+      expect(fetchJson).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
     }
@@ -737,7 +736,7 @@ describe('macOS desktop/npm hybrid', () => {
         platform: 'darwin',
         arch: 'arm64',
         desktopApplicationDirs: [appDir],
-        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+        fetchJson: vi.fn(async () => ({ version: '0.2.1-rc.5' })),
       })
       const installer = new ToolInstaller(dependencies)
 
@@ -758,7 +757,7 @@ describe('macOS desktop/npm hybrid', () => {
         platform: 'darwin',
         arch: 'arm64',
         desktopApplicationDirs: [appDir],
-        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+        fetchJson: vi.fn(async () => ({ version: '0.2.1-rc.5' })),
       })
       const installer = new ToolInstaller(dependencies)
 
@@ -779,7 +778,7 @@ describe('macOS desktop/npm hybrid', () => {
         platform: 'darwin',
         arch: 'arm64',
         desktopApplicationDirs: [appDir],
-        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+        fetchJson: vi.fn(async () => ({ version: '0.2.1-rc.5' })),
       })
       const installer = new ToolInstaller(dependencies)
 
@@ -801,7 +800,7 @@ describe('macOS hybrid target scope', () => {
         platform: 'darwin',
         arch: 'arm64',
         desktopApplicationDirs: [appDir],
-        runCapture: vi.fn(async () => '0.2.1-rc.5'),
+        fetchJson: vi.fn(async () => ({ version: '0.2.1-rc.5' })),
       })
       const installer = new ToolInstaller(dependencies)
 

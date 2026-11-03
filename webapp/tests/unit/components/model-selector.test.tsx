@@ -366,6 +366,63 @@ it('lists only concrete self-configured models on one Provider-first line', () =
   expect(screen.queryByText('默认', { exact: true })).not.toBeInTheDocument()
 })
 
+it('still loading: shows a loading label and never claims the config is broken', () => {
+  render(
+    <MemoryRouter>
+      <ModelSelectField
+        value={{ type: 'provider', providerId: 99, modelId: 'pending-model', builtinModel: '' }}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={null}
+        loading
+      />
+    </MemoryRouter>,
+  )
+
+  expect(screen.getByText('加载中...')).toBeInTheDocument()
+  expect(screen.queryByText(/自配模型配置不可用/)).not.toBeInTheDocument()
+})
+
+it('builtin drawer says loading instead of "no builtin models" while refreshing', async () => {
+  const value = { type: 'builtin' as const, providerId: null, modelId: null, builtinModel: '' }
+  const builtinModels = {
+    supported: true,
+    loggedIn: false,
+    account: null,
+    items: [],
+    emptyMessage: '',
+  }
+  const { rerender } = render(
+    <MemoryRouter>
+      <ModelSelectField
+        value={value}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={builtinModels}
+      />
+    </MemoryRouter>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  expect(await screen.findByText('暂无可用的内置模型')).toBeInTheDocument()
+
+  // 刷新中（loading 时按钮本身不可点，但抽屉可能已经开着）
+  rerender(
+    <MemoryRouter>
+      <ModelSelectField
+        value={value}
+        onChange={vi.fn()}
+        providers={[]}
+        builtinModels={builtinModels}
+        loading
+      />
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByText('正在加载…')).toBeInTheDocument()
+  expect(screen.queryByText('暂无可用的内置模型')).not.toBeInTheDocument()
+})
+
 it('keeps a broken Provider reference visible instead of falling back', () => {
   render(
     <MemoryRouter>

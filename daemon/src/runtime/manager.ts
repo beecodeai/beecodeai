@@ -16,6 +16,7 @@ import {
   MANAGED_RUNTIME_TYPES,
   type ManagedRuntimeType,
 } from './managed-runtime-manifest'
+import { isRuntimeInstalled } from './presence'
 
 // ─── Runtime 元数据（单一真相源）───────────────────────────────────────────
 //
@@ -28,6 +29,7 @@ export interface RuntimeInfo {
   supportsBuiltinModels: boolean
   /** 当前正式构建是否包含 Worker adapter */
   included: boolean
+  deliveryLevel: 'required' | 'bestEffort'
   execution: 'embedded' | 'externalProduct'
   /** 当前 daemon 实例是否已成功注册该 runtime */
   registered: boolean
@@ -156,6 +158,32 @@ export class RuntimeManager {
       }),
     )
     return result
+  }
+
+  /**
+   * status 视图：只按"是否安装"判定可用性。
+   *
+   * 不探测版本、不联网、不起子进程；searchPath 由调用方从登录环境算好传入，
+   * 保证和 worker 启动用的是同一份 PATH。只返回构建包含且已注册的 runtime，
+   * 平台支持与否由 handler 用 installer.isSupported 过滤。
+   */
+  listInstalledInfos(searchPath: string): RuntimeInfo[] {
+    const registered = new Set(this.listRegistered())
+    return Object.entries(MANAGED_RUNTIME_MANIFEST)
+      .filter(([type, info]) => info.included && registered.has(type))
+      .map(([type, info]) => {
+        const installed = isRuntimeInstalled(type as ManagedRuntimeType, { searchPath })
+        return {
+          type,
+          supportsBuiltinModels: info.supportsBuiltinModels,
+          included: info.included,
+          deliveryLevel: info.deliveryLevel,
+          execution: info.execution,
+          registered: true,
+          availability: installed ? ('available' as const) : ('unavailable' as const),
+          unavailableReason: installed ? undefined : '未安装',
+        }
+      })
   }
 
   /** 列出所有 runtime 元数据（含是否已注册和版本号） */

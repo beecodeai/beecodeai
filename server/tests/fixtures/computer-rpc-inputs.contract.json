@@ -84,7 +84,7 @@
       "method": "computer/runtimeInfo",
       "strict": false,
       "required": ["id"],
-      "optional": []
+      "optional": ["view"]
     },
     {
       "method": "computer/runtimeInstall",

@@ -24,6 +24,7 @@ import {
   RuntimeInfoParamsSchema,
   RuntimeInstallParamsSchema,
 } from '../schemas/wire-inbound/runtime'
+import type { RuntimeInfoOut } from '../schemas/wire-outbound/daemon'
 import { RuntimeInfoSchema, SystemDependencySchema } from '../schemas/wire-outbound/daemon'
 import type {
   AgentModelOptionsResponse,
@@ -36,6 +37,7 @@ import {
   ProviderSelfTestResponseSchema,
 } from '../schemas/wire-outbound/runtime'
 import { getGitDependency, isGitBashRequiredRuntime } from '../services/git-dependency'
+import { getLoginEnvironment, mergeProductPath } from '../services/login-shell'
 import { selfTestModelProvider } from '../services/model-provider-self-test'
 import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-installer'
 
@@ -243,11 +245,47 @@ export const handleAgentModelOptions: RpcHandler<
 > = async (ctx, rawParams) =>
   AgentModelOptionsResponseSchema.parse(await buildAgentModelOptions(ctx, rawParams))
 
+/**
+ * status 视图：只回答"这台电脑装没装"。
+ *
+ * 登录环境只采一次；POSIX 采集失败会抛出（上层返回错误，而不是把引擎全列成未安装），
+ * Windows 的采集在内部降级，页面结果与 worker 实际环境一致。
+ * 只列出构建包含、适配器已注册且本平台支持的 runtime，页面上因此只有"可用 / 未安装"两种。
+ */
+function warnFilteredRuntime(type: string): void {
+  console.warn('[runtimeInfo] status view filtered unsupported runtime: %s', type)
+}
+
+async function listInstalledRuntimeInfos(): Promise<RuntimeInfoOut[]> {
+  const installer = getToolInstaller()
+  const env = await getLoginEnvironment(getBeecodeaiDir())
+  const { PATH } = mergeProductPath({ ...env }, process.platform)
+  return getRuntimeManager()
+    .listInstalledInfos(PATH ?? '')
+    .flatMap((info) => {
+      // 平台不支持的引擎不作为选项出现在 Agent 页，只留日志给诊断
+      if (!isInstallableRuntimeType(info.type) || !installer.isSupported(info.type)) {
+        warnFilteredRuntime(info.type)
+        return []
+      }
+      return [
+        RuntimeInfoSchema.parse({
+          ...info,
+          installable: true,
+          installing: installer.getState(info.type).installing,
+        }),
+      ]
+    })
+}
+
 export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = async (
   _ctx,
   rawParams,
 ) => {
-  parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
+  const params = parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
+  if (params.view === 'status') {
+    return { items: await listInstalledRuntimeInfos() }
+  }
   const installer = getToolInstaller()
   const dependency =
     process.platform === 'win32'

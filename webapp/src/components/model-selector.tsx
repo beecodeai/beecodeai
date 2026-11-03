@@ -445,7 +445,7 @@ export function ModelSelectField({
                   ))
                 ) : (
                   <div className="px-6 py-12 text-center text-[15px] text-muted-foreground">
-                    {builtinModels?.emptyMessage || '暂无可用的内置模型'}
+                    {loading ? '正在加载…' : builtinModels?.emptyMessage || '暂无可用的内置模型'}
                   </div>
                 )}
               </div>

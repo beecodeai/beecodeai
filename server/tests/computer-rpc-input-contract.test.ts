@@ -76,7 +76,8 @@ describe('human-side computer/* RPC input contract', () => {
       method: 'computer/runtimeInfo',
       strict: false,
       required: ['id'],
-      optional: [],
+      // view：Agent 配置页传 status（只看装了没），不传走 manage（电脑详情页）
+      optional: ['view'],
     })
     expect(byMethod.get('computer/runtimeInstall')).toEqual({
       method: 'computer/runtimeInstall',
