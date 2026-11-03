@@ -302,6 +302,10 @@ export function useAppState(): AppState {
           handleSetupComplete(url)
           return
         }
+        // 未初始化服务器不需要账号：先探 health，再校验登录字段，
+        // 否则首次连接没有管理员的服务器会被要求填不存在的账号。
+        if (!email.trim()) throw new Error('请输入邮箱')
+        if (!password) throw new Error('请输入密码')
         const result = await client.auth.login({ email, password })
         await client.close().catch(() => undefined)
         setServerUrl(url)

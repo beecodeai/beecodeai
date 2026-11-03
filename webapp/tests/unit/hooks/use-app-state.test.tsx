@@ -212,6 +212,34 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.status).toBe('ready')
   })
 
+  it('routes an uninitialized Server to claim without requiring an account', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.health.mockResolvedValue({ ok: true, initialized: false })
+
+    await act(async () => {
+      await result.current.connectServer('https://next.example.test', '', '')
+    })
+
+    expect(mocks.authLogin).not.toHaveBeenCalled()
+    expect(mocks.setServerUrl).toHaveBeenCalledWith('https://next.example.test')
+    await waitFor(() => expect(result.current.status).toBe('bootstrap'))
+  })
+
+  it('requires an account only after the Server is known to be initialized', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.health.mockResolvedValue({ ok: true, initialized: true })
+
+    await act(async () => {
+      await expect(
+        result.current.connectServer('https://next.example.test', '', 'secret'),
+      ).rejects.toThrow('请输入邮箱')
+    })
+
+    expect(mocks.authLogin).not.toHaveBeenCalled()
+  })
+
   it('stops the daemon before clearing the current Server on desktop', async () => {
     mocks.isTauri.mockReturnValue(true)
     const { result } = renderHook(() => useAppState())

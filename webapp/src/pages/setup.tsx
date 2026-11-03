@@ -75,8 +75,6 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
       return
     }
     try {
-      if (!email.trim()) throw new Error('请输入邮箱')
-      if (!password) throw new Error('请输入密码')
       await onConnect(normalized, email.trim(), password)
     } catch (cause) {
       if (operationRef.current !== operation) return

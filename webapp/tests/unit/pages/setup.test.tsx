@@ -79,6 +79,18 @@ describe('SetupScreen', () => {
     )
   })
 
+  it('does not require account fields before the Server is known', async () => {
+    const onConnect = vi.fn().mockResolvedValue(undefined)
+    renderSetup({ onConnect })
+    fireEvent.click(screen.getByRole('button', { name: /连接已有服务器/ }))
+    fireEvent.change(screen.getByLabelText('服务器地址'), {
+      target: { value: 'https://next.example.test' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+
+    await waitFor(() => expect(onConnect).toHaveBeenCalledWith('https://next.example.test', '', ''))
+  })
+
   it('shows connect errors and does not complete', async () => {
     const onConnect = vi.fn().mockRejectedValue(new Error('Server unavailable'))
     renderSetup({ onConnect })
