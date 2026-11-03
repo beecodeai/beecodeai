@@ -47,28 +47,6 @@ DEFAULTS = {
         "android_flutter": False,
         "shell": True,
     },
-    "enterprise": {
-        "enabled": False,
-        "package_dir": "",
-        "deployment": "default",
-        "port": 9630,
-        "public_url": "",
-        "admin_password_file": "",
-        "admin_email": "",
-        "admin_display_name": "\u8d85\u7ea7\u7ba1\u7406\u5458",
-        "provider": {
-            "name": "\u5b98\u65b9 DeepSeek",
-            "anthropic_url": "https://api.deepseek.com/anthropic",
-            "openai_url": "https://api.deepseek.com/v1",
-            "api_key_env": "BEECODEAI_LLM_API_KEY",
-        },
-        "agent": {
-            "name": "\u7a0b\u5e8f\u5458",
-            "runtime": "deepseekharness",
-            "model": "deepseek-v4-flash",
-            "model_api": "anthropic.messages",
-        },
-    },
     "network": {"proxy": ""},
 }
 
@@ -79,7 +57,6 @@ SECTIONS = {
     "paths": "PATHS",
     "remote": "REMOTE",
     "toolchain": "TOOLCHAIN",
-    "enterprise": "ENTERPRISE",
     "network": "NETWORK",
 }
 
@@ -104,14 +81,6 @@ def to_text(value):
     return str(value)
 
 
-def flatten_node(prefix, value, env):
-    if isinstance(value, dict):
-        for key, item in value.items():
-            flatten_node(f"{prefix}_{key.upper()}", item, env)
-    else:
-        env[prefix] = to_text(value)
-
-
 def flatten(merged):
     env = {
         "PROVISION_HOSTNAME": to_text(merged.get("hostname", "")),
@@ -124,7 +93,7 @@ def flatten(merged):
         if not isinstance(data, dict):
             continue
         for key, value in data.items():
-            flatten_node(f"PROVISION_{prefix}_{key.upper()}", value, env)
+            env[f"PROVISION_{prefix}_{key.upper()}"] = to_text(value)
     return env
 
 

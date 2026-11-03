@@ -6,7 +6,7 @@ export PROVISION_SCRIPT_DIR="$SCRIPT_DIR"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
 
-MODULES=(00-preflight 10-system 20-storage 30-services 40-remote 50-toolchain 60-enterprise 90-cleanup)
+MODULES=(00-preflight 10-system 20-storage 30-services 40-remote 50-toolchain 90-cleanup)
 
 usage() {
   cat <<'USAGE'

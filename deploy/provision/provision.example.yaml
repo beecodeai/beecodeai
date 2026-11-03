@@ -49,27 +49,3 @@ toolchain:
 network:
   proxy: ""
 
-enterprise:
-  enabled: true
-  # 离线包目录（含 install.sh 与 SHA256SUMS），由 node deploy/build-all.mjs + release.mjs 生成
-  package_dir: /home/ubuntu/beecodeai-enterprise-20261008054445-ab728016a410
-  deployment: default
-  port: 9630
-  # auto -> 按默认路由探测本机局域网 IPv4（推荐：客户机上的 Daemon 用该地址访问）
-  # 也可显式写 http://<ip>:9630；IPv4 -> 绑定该 IP，域名 -> 绑定 0.0.0.0
-  public_url: auto
-  admin_email: superadmin@beecodeai.com
-  admin_display_name: 超级管理员
-  # 可选：管理员初始密码文件；不填则自动生成并写入 <数据目录>/provision-admin-password.txt (0600)
-  admin_password_file: ""
-  provider:
-    name: 官方 DeepSeek
-    anthropic_url: https://api.deepseek.com/anthropic
-    openai_url: https://api.deepseek.com/v1
-    # 从该环境变量读取 API Key（不要写进配置文件）
-    api_key_env: BEECODEAI_LLM_API_KEY
-  agent:
-    name: 程序员
-    runtime: deepseekharness
-    model: deepseek-v4-flash
-    model_api: anthropic.messages
