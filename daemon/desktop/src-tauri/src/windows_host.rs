@@ -1915,6 +1915,7 @@ fn run_daemon_host() -> Result<(), String> {
         if std::fs::metadata(quit_marker_path()).is_ok() {
             power.set(false);
             let _ = supervisor.stop();
+            host_log(&paths, "host-stop reason=quit-marker");
             return Ok(());
         }
         let keep_awake = crate::host::settings::read(&paths.data_root).keep_awake;
@@ -1930,9 +1931,15 @@ fn run_daemon_host() -> Result<(), String> {
             Some(WaitResult::Signaled(code)) => {
                 let _ = supervisor.stop();
                 if std::fs::metadata(quit_marker_path()).is_ok() {
+                    host_log(&paths, "host-stop reason=quit-marker");
                     return Ok(());
                 }
                 if !should_restart_daemon_host(false, code, false) {
+                    // 退出码 0 也记一条：否则 host 静默消失，事后只剩"日志没了"。
+                    host_log(
+                        &paths,
+                        &format!("host-stop reason=daemon-exit code={code}"),
+                    );
                     return child_exit_result(code);
                 }
                 std::thread::sleep(RESTART_DELAY);
@@ -1949,6 +1956,12 @@ fn run_daemon_host() -> Result<(), String> {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if std::fs::metadata(quit_marker_path()).is_ok() {
+        // host 由计划任务直接拉起，没有重定向，eprintln 会丢；必须自己写到 host.log。
+        // discover 失败（如 USERPROFILE 缺失）时退回 stderr，此时能留多少算多少。
+        match HostPaths::discover() {
+            Ok(paths) => host_log(&paths, "host-stop reason=quit-marker-at-startup"),
+            Err(error) => eprintln!("BeeCodeAI host: exit reason=quit-marker-at-startup ({error})"),
+        }
         return Ok(());
     }
     if args.get(1).map(String::as_str) == Some("--worker-host") {

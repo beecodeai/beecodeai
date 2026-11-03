@@ -17,13 +17,18 @@ export function scheduleAbnormalExit(
 
 export function runDaemonProcess(daemon: DaemonProcess, processLike: ProcessLike = process): void {
   let shutdownPromise: Promise<void> | null = null
-  const exitAfterShutdown = () => {
+  // 生命周期日志：退出原因和退出码必须落一条，否则事后只知道"日志没了"。
+  const exitAfterShutdown = (signal: string) => {
     if (!shutdownPromise) {
-      console.log('\nShutting down...')
+      console.log(`[daemon] shutdown signal=${signal}`)
       shutdownPromise = daemon.stop().then(
-        () => processLike.exit(0),
+        () => {
+          console.log('[daemon] exit code=0 reason=signal')
+          processLike.exit(0)
+        },
         (error) => {
           console.error('Failed to stop daemon:', error)
+          console.error('[daemon] exit code=1 reason=shutdown-failed')
           processLike.exit(1)
         },
       )
@@ -31,10 +36,11 @@ export function runDaemonProcess(daemon: DaemonProcess, processLike: ProcessLike
     return shutdownPromise
   }
 
-  processLike.on('SIGINT', exitAfterShutdown)
-  processLike.on('SIGTERM', exitAfterShutdown)
+  processLike.on('SIGINT', () => exitAfterShutdown('SIGINT'))
+  processLike.on('SIGTERM', () => exitAfterShutdown('SIGTERM'))
   processLike.on('uncaughtException', (error) => {
     console.error('uncaughtException:', error)
+    console.error('[daemon] exit code=1 reason=uncaughtException')
     setImmediate(() => processLike.exit(1))
   })
   processLike.on('unhandledRejection', (reason) => {
