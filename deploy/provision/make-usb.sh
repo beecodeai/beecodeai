@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 制作 BeeCodeAI 企业版交付 U 盘：一个盘三个分区
+# 制作 BeeCodeAI 交付 U 盘：一个盘三个分区
 #   ① ISO 槽位：官方 Ubuntu Desktop ISO 原样 dd（不改官方镜像），预留固定大小
 #   ② CIDATA · ISO9660 · 64 MiB：autoinstall 的 user-data / meta-data（ISO9660 不会被固件列为可启动项）
-#   ③ beecodeai-backup · ext4 · 剩余空间：备份/数据卷，带哨兵、可选企业离线包
+#   ③ beecodeai-backup · ext4 · 剩余空间：备份/数据卷，带哨兵、可选离线包
 # 目标已经是本脚本做出来的标准盘时，只换 ISO + 用本仓库最新模板重写 CIDATA，保留 ③。
 set -Eeuo pipefail
 
@@ -46,7 +46,7 @@ usage() {
   --meta <file>           meta-data（默认 autoinstall/meta-data）
   --password <明文>       登录口令，默认 ubuntu；替换模板里的哈希占位
   --password-hash <hash>  直接给 SHA-512 crypt 哈希，优先于 --password
-  --package <目录>        企业离线包目录，拷到数据区 packages/<目录名>/
+  --package <目录>        离线包目录，拷到数据区 packages/<目录名>/
   --offline-packages <目录>  离线 apt 仓库的 .deb 目录，装到数据区 offline/apt/（装机时离线装 openssh）
 
 运行控制:
@@ -317,7 +317,7 @@ copy_package() {
   dest="$target/packages/$(basename "$PACKAGE_DIR")"
   mkdir -p "$dest"
   cp -a "$PACKAGE_DIR/." "$dest/"
-  info "企业离线包 -> $dest"
+  info "离线包 -> $dest"
 }
 
 build_cidata_iso() {

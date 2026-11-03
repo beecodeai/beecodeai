@@ -1,5 +1,5 @@
 [Unit]
-Description=BeeCodeAI enterprise PostgreSQL + attachments + Gitea backup (__DEPLOYMENT__)
+Description=BeeCodeAI PostgreSQL + attachments + Gitea backup (__DEPLOYMENT__)
 After=docker.service
 
 [Service]

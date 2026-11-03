@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BeeCodeAI enterprise backup engine entry point."""
+"""BeeCodeAI backup engine entry point."""
 import os
 import sys
 
