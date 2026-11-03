@@ -60,12 +60,13 @@
 
 安装器做这些事：
 
-1. 以当前用户运行，**不需要 root**；只有「装 Docker」和「Docker 权限不足改走 sudo docker」会用到 sudo。
+1. 以当前用户运行，**不需要 root**；只有「装 Docker」「Docker 权限不足改走 sudo docker」「安装本机守护进程」会用到 sudo。
 2. 检查 Docker / Compose v2；缺 Docker 且是 Ubuntu / Debian / CentOS 系时自动装，其他系统只提示。
 3. 按 uname -m 选 amd64/arm64；有 images/<arch>/ 就 docker load，否则从镜像仓库 pull。
 4. 生成/复用 config/deploy.env（DB_PASSWORD、SECRET_KEY、MEILI_MASTER_KEY、BOOTSTRAP_CODE、PUBLIC_URL、PORT）。
 5. 起 postgres → meilisearch → server，等 healthcheck 通过。
-6. 输出访问地址、登录码、配置路径、buildId、睡眠提示。
+6. 装本机守护进程（Linux / macOS）：用登录码向服务端换预创建「管理员电脑」的安装配置，再执行服务端的安装引导；已装过则用现有配置重装（= 升级，会重启服务）。`--no-daemon` 跳过。
+7. 输出访问地址、登录码、守护进程状态、配置路径、buildId、睡眠提示。
 
 compose 写在部署根的 compose.yaml（0600，值已写入），可直接 docker compose ps / logs。
 
