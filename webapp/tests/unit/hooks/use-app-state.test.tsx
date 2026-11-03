@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   clearAppData: vi.fn(),
   isTauri: vi.fn(),
   controlStatus: vi.fn(),
-  stopDaemon: vi.fn(),
+  uninstallDaemon: vi.fn(),
   humanSessionInvalidListener: null as
     | null
     | ((context: { error: { code: string }; client: unknown; credential: string }) => void),
@@ -45,7 +45,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
 vi.mock('@/services/control-plane', () => ({
-  controlPlane: { status: mocks.controlStatus, stopDaemon: mocks.stopDaemon },
+  controlPlane: { status: mocks.controlStatus, uninstallDaemon: mocks.uninstallDaemon },
 }))
 vi.mock('@/services/server-url', () => ({
   getServerUrl: mocks.getServerUrl,
@@ -173,7 +173,7 @@ describe('useAppState Server bootstrap', () => {
     })
     mocks.isTauri.mockReturnValue(false)
     mocks.controlStatus.mockResolvedValue({ configured: true })
-    mocks.stopDaemon.mockResolvedValue('ok')
+    mocks.uninstallDaemon.mockResolvedValue(undefined)
     mocks.ensureConnected.mockResolvedValue(undefined)
     mocks.disconnect.mockResolvedValue(undefined)
     mocks.disconnectRealtime.mockResolvedValue(undefined)
@@ -240,7 +240,7 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.authLogin).not.toHaveBeenCalled()
   })
 
-  it('stops the daemon before clearing the current Server on desktop', async () => {
+  it('uninstalls the daemon before clearing the current Server on desktop', async () => {
     mocks.isTauri.mockReturnValue(true)
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
@@ -249,14 +249,28 @@ describe('useAppState Server bootstrap', () => {
       await result.current.changeServer()
     })
 
-    expect(mocks.stopDaemon).toHaveBeenCalledOnce()
+    expect(mocks.uninstallDaemon).toHaveBeenCalledOnce()
     expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
     expect(result.current.status).toBe('setup')
   })
 
-  it('keeps the current Server when daemon stop fails', async () => {
+  it('does not uninstall when the daemon is not configured', async () => {
     mocks.isTauri.mockReturnValue(true)
-    mocks.stopDaemon.mockRejectedValue(new Error('stop failed'))
+    mocks.controlStatus.mockResolvedValue({ configured: false })
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.changeServer()
+    })
+
+    expect(mocks.uninstallDaemon).not.toHaveBeenCalled()
+    expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the current Server when daemon uninstall fails', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.uninstallDaemon.mockRejectedValue(new Error('uninstall failed'))
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
 
@@ -264,7 +278,7 @@ describe('useAppState Server bootstrap', () => {
       act(async () => {
         await result.current.changeServer()
       }),
-    ).rejects.toThrow('停止守护进程失败')
+    ).rejects.toThrow('卸载守护进程失败')
 
     expect(mocks.clearServerUrl).not.toHaveBeenCalled()
   })

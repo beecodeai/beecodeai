@@ -137,9 +137,9 @@ fn ensure_daemon_build_matches() -> Result<(), String> {
     Ok(())
 }
 
-/// 以 runas 执行 daemon install：UAC 提升后的进程无法回传 stdout，用 --result-file 拿结果。
+/// 以 runas 执行 daemon 命令：UAC 提升后的进程无法回传 stdout，用 --result-file 拿结果。
 #[cfg(windows)]
-fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
+fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, ERROR_CANCELLED, WAIT_OBJECT_0,
@@ -154,28 +154,15 @@ fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
         value.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    let code = deployment()?;
-    let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
     let result_path = std::env::temp_dir().join(format!(
-        "beecodeai-install-{}-{nanos}.json",
+        "beecodeai-elevated-{}-{nanos}.json",
         std::process::id()
     ));
-    let mut args = vec![
-        "daemon".to_owned(),
-        "install".to_owned(),
-        "--deployment".to_owned(),
-        code,
-        "--host-executable".to_owned(),
-        host_executable.to_string_lossy().into_owned(),
-    ];
-    if let Some(config) = config {
-        args.push("--config".to_owned());
-        args.push(config.to_owned());
-    }
+    let mut args = arguments.to_vec();
     args.push("--result-file".to_owned());
     args.push(result_path.to_string_lossy().into_owned());
     let parameters = args
@@ -202,11 +189,11 @@ fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
         if error == ERROR_CANCELLED {
             return Err("已取消管理员授权".to_owned());
         }
-        return Err(format!("启动管理员安装失败（Win32 {error}）"));
+        return Err(format!("启动管理员{action}失败（Win32 {error}）"));
     }
     let process = info.hProcess;
     if process.is_null() {
-        return Err("管理员安装进程未启动".to_owned());
+        return Err(format!("管理员{action}进程未启动"));
     }
     let waited = unsafe { WaitForSingleObject(process, 180_000) };
     let mut exit_code = 0u32;
@@ -215,14 +202,14 @@ fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
         CloseHandle(process);
     }
     if waited != WAIT_OBJECT_0 {
-        return Err("管理员安装超时".to_owned());
+        return Err(format!("管理员{action}超时"));
     }
 
     let text = std::fs::read_to_string(&result_path)
-        .map_err(|error| format!("管理员安装未返回结果（exit {exit_code}）: {error}"));
+        .map_err(|error| format!("管理员{action}未返回结果（exit {exit_code}）: {error}"));
     let _ = std::fs::remove_file(&result_path);
-    let value: serde_json::Value =
-        serde_json::from_str(&text?).map_err(|error| format!("管理员安装结果无法解析: {error}"))?;
+    let value: serde_json::Value = serde_json::from_str(&text?)
+        .map_err(|error| format!("管理员{action}结果无法解析: {error}"))?;
     let code = value
         .get("exitCode")
         .and_then(serde_json::Value::as_i64)
@@ -241,6 +228,26 @@ fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
         return Err(if stderr.is_empty() { stdout } else { stderr });
     }
     Ok(stdout)
+}
+
+/// 以 runas 执行 daemon install：UAC 提升后的进程无法回传 stdout，用 --result-file 拿结果。
+#[cfg(windows)]
+fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
+    let code = deployment()?;
+    let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut args = vec![
+        "daemon".to_owned(),
+        "install".to_owned(),
+        "--deployment".to_owned(),
+        code,
+        "--host-executable".to_owned(),
+        host_executable.to_string_lossy().into_owned(),
+    ];
+    if let Some(config) = config {
+        args.push("--config".to_owned());
+        args.push(config.to_owned());
+    }
+    run_daemon_cli_elevated(&args, "安装")
 }
 
 /// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
@@ -707,6 +714,58 @@ fn stop_daemon() -> Result<String, String> {
 /// 已持有 lifecycle_lock 时的停止入口（update_apply 覆盖 stop→确认→apply 窗口）。
 fn stop_daemon_locked() -> Result<String, String> {
     run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)
+}
+
+/// 卸载守护进程：删除计划任务/服务，并清掉配置与运行状态，让 configured 回到 false。
+///
+/// 管理员模式下安装的任务以 Highest 运行，普通权限的 schtasks /End、taskkill 可能被拒绝，
+/// 所以按任务实际 RunLevel 决定是否走 runas；失败了由调用方停在本页，不假装已卸载。
+#[tauri::command(async)]
+fn uninstall_daemon() -> Result<(), String> {
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    #[cfg(windows)]
+    {
+        let elevated = deployment()
+            .ok()
+            .map(|code| {
+                crate::windows_host::task_run_level(&format!("BeeCodeAI Daemon {code}"))
+                    .is_some_and(|level| level.eq_ignore_ascii_case("Highest"))
+            })
+            .unwrap_or(false);
+        if elevated {
+            run_daemon_cli_elevated(&["daemon".to_owned(), "uninstall".to_owned()], "卸载")?;
+        } else {
+            run_daemon_cli_with_timeout(&["daemon", "uninstall"], DAEMON_ACTION_TIMEOUT)?;
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        run_daemon_cli_with_timeout(&["daemon", "uninstall"], DAEMON_ACTION_TIMEOUT)?;
+    }
+    clear_daemon_state()?;
+    Ok(())
+}
+
+/// 删除守护进程配置与运行状态；文件不存在视为已清理（幂等）。
+fn clear_daemon_state() -> Result<(), String> {
+    let Some(data_root) = deployment().ok().and_then(|value| data_root_for(&value)) else {
+        return Ok(());
+    };
+    clear_daemon_state_in(&data_root)
+}
+
+fn clear_daemon_state_in(data_root: &Path) -> Result<(), String> {
+    for name in ["daemon-config.json", "daemon.runtime.json"] {
+        let path = data_root.join(name);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("清理 {} 失败：{error}", path.display())),
+        }
+    }
+    Ok(())
 }
 
 fn wait_for_health() -> Result<(), String> {
@@ -1519,6 +1578,7 @@ pub fn run(start_hidden: bool) {
             set_run_as_admin,
             start_daemon,
             stop_daemon,
+            uninstall_daemon,
             restart_daemon,
             quit_daemon,
             update::update_status,
@@ -1591,6 +1651,26 @@ mod tests {
         let dir = temp_log_dir("missing");
         let view = super::read_log_export(&dir);
         assert!(view.files.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_daemon_state_removes_config_and_runtime_idempotently() {
+        let dir = std::env::temp_dir().join(format!(
+            "beecodeai-daemon-state-{}-clear",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("daemon-config.json"), "{}").unwrap();
+        fs::write(dir.join("daemon.runtime.json"), "{}").unwrap();
+
+        super::clear_daemon_state_in(&dir).unwrap();
+        assert!(!dir.join("daemon-config.json").exists());
+        assert!(!dir.join("daemon.runtime.json").exists());
+
+        // 文件已不存在时再调一次也应当成功。
+        super::clear_daemon_state_in(&dir).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 }

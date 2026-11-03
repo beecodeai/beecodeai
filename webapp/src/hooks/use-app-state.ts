@@ -325,12 +325,13 @@ export function useAppState(): AppState {
       })
       if (status.configured) {
         try {
-          await controlPlane.stopDaemon()
+          // 卸载而不是停止：只停的话配置和开机自启还在，下次登录会按旧配置连回旧服务器。
+          await controlPlane.uninstallDaemon()
         } catch (cause) {
-          throw new Error(`停止守护进程失败：${errorText(cause)}`)
+          throw new Error(`卸载守护进程失败：${errorText(cause)}`)
         }
       }
-      // 本机服务器 stop 由 44588 提供；未合前这里只能停守护进程。
+      // 本机服务器 stop 由 44588 提供；接线时放在卸载守护进程之前。
     }
     await logout()
     clearServerUrl()

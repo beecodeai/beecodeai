@@ -65,6 +65,7 @@ export const controlPlane = {
   setRunAsAdmin: (enabled: boolean) => tauriInvoke<string>('set_run_as_admin', { enabled }),
   startDaemon: () => tauriInvoke<string>('start_daemon'),
   stopDaemon: () => tauriInvoke<string>('stop_daemon'),
+  uninstallDaemon: () => tauriInvoke<void>('uninstall_daemon'),
   restartDaemon: () => tauriInvoke<string>('restart_daemon'),
   quitDaemon: () => tauriInvoke<void>('quit_daemon'),
   readLogs: () => tauriInvoke<LogExport>('read_logs'),
