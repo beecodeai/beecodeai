@@ -8,8 +8,6 @@
     cp provision.example.yaml provision.yaml
     $EDITOR provision.yaml
     # 如需联网代理（安装 docker/模型工具时）：编辑 network.proxy
-    # API Key 只放环境变量
-    export BEECODEAI_LLM_API_KEY=sk-...
     ./provision.sh --config provision.yaml
 
 如果初始账号还没有免密 sudo：
@@ -83,7 +81,6 @@ SHA-512 crypt 哈希后替换。默认口令偏弱：交付客户前建议用 `-
 | 30-services | Docker（数据目录在 /home）、libvirt、multipass |
 | 40-remote | Tailscale、Mihomo（仅安装，不配置不启动） |
 | 50-toolchain | Node、mise、各 runtime、uv 工具、starship/tmux/bashrc、可选 Android/Flutter |
-| 60-enterprise | 离线包校验、部署企业版 Server、通过 API 预置管理员/Computer/Daemon/Provider/Agent |
 | 90-cleanup | 清理安装期代理与历史，打印最终状态 |
 
 支持单独重跑：
@@ -93,18 +90,16 @@ SHA-512 crypt 哈希后替换。默认口令偏弱：交付客户前建议用 `-
     ./provision.sh --config provision.yaml --resume     # 跳过上次已完成模块
     ./provision.sh --config provision.yaml --dry-run    # 只打印动作
 
+## 安装产品
+
+本脚本只准备系统基线，不装产品。基线完成后，用离线包里的 `install.sh` 单独安装
+（见 `deploy/installer/README.md`）。登录码在安装后的 `config/deploy.env` 的 `BOOTSTRAP_CODE`
+（在线一键装的 `install-quick.sh` 会直接打印），用它给预创建的管理员设置密码。
+
 ## /home 从 BTRFS 顶层切换为 @home
 
 脚本用 mount --bind 把 /home 立即切到 @home，无需重启；fstab 同时写入 subvol=@home，下次重启后是正常挂载。
 若 bind 后子卷判定失败，模块返回 3，脚本提示重启后重跑（重启后 20-storage 会识别为已转换并继续）。
-
-## 企业版预置
-
-- enterprise.package_dir 指向离线包（含 install.sh、SHA256SUMS）。
-- enterprise.public_url 推荐 `auto`：按默认路由探测本机局域网 IPv4，客户机上的 Daemon 用它访问；也可显式写 `http://<ip>:9630`（IPv4 绑定该 IP，域名绑定 0.0.0.0）。客户网络换 IP 后需重跑或改用固定 IP。
-- API Key 从 enterprise.provider.api_key_env 指定的环境变量读取，不落配置文件。
-- 管理员初始密码：优先用 enterprise.admin_password_file；否则自动生成并写入
-  <数据目录>/provision-admin-password.txt（0600，root）。首次登录后请尽快修改。
 
 ## 约定
 
