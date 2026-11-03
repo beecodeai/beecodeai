@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "daemon-node",
+      "cwd": "daemon",
+      "command": "bun install --frozen-lockfile",
+      "inputs": ["package.json", "bun.lock", ".npmrc"],
+      "inputCommands": ["bun --version"],
+      "outputs": ["node_modules"]
+    },
+    {
+      "id": "webapp-node",
+      "cwd": "webapp",
+      "command": "npm ci",
+      "inputs": ["package.json", "package-lock.json", ".npmrc"],
+      "inputCommands": ["node --version", "npm --version"],
+      "outputs": ["node_modules"]
+    },
+    {
+      "id": "server-node",
+      "cwd": "server",
+      "command": "bun install --frozen-lockfile",
+      "inputs": ["package.json", "bun.lock", ".npmrc"],
+      "inputCommands": ["bun --version"],
+      "outputs": ["node_modules"]
+    },
+    {
+      "id": "acceptance-node",
+      "cwd": "deploy/acceptance",
+      "command": "npm ci",
+      "inputs": ["package.json", "package-lock.json", ".npmrc"],
+      "inputCommands": ["node --version", "npm --version"],
+      "outputs": ["node_modules"]
+    }
+  ]
+}
