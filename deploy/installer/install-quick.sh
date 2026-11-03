@@ -794,7 +794,7 @@ DAEMON_HINT="修好后重跑本命令即可补装"
 DAEMON_LOG=""
 DAEMON_FATAL=0
 if [ "$OS" = "Darwin" ]; then
-  DAEMON_SERVICE_LOG="~/.beecodeai-$DEPLOYMENT/logs/"
+  DAEMON_SERVICE_LOG="$HOME/.beecodeai-$DEPLOYMENT/logs/"
 else
   DAEMON_SERVICE_LOG="sudo journalctl -u beecodeai-daemon-$DEPLOYMENT -n 100"
 fi
