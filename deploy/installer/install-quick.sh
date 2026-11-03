@@ -876,8 +876,8 @@ install_local_daemon() {
   case "$state" in
     0|1) ;;
     *)
-      DAEMON_STATUS="读取服务端状态失败"
-      DAEMON_HINT="检查服务端日志后重跑本命令"
+      DAEMON_STATUS="读取服务端状态失败（服务端容器已启动，但 $PUBLIC_URL 访问不到）"
+      DAEMON_HINT="检查 --public-url 和服务端日志后重跑本命令"
       return 1
       ;;
   esac
