@@ -215,7 +215,7 @@ fi
         compose,
         needs_sudo,
         detail: if !has_docker && sudo == "nopass" {
-            "WSL 里没有 Docker，安装时会自动装".to_owned()
+            "WSL 里没有 Docker，安装时会自动补装".to_owned()
         } else if !has_docker {
             "WSL 里没有 Docker".to_owned()
         } else if running {
@@ -238,7 +238,7 @@ fn wsl_guidance(status: &LocalServerStatus) -> String {
         return "Docker 没有在运行，或当前用户没有权限。先在 WSL 里启动 Docker 并让当前用户能直接运行 docker，再点「重新检测」。"
             .to_owned();
     }
-    "WSL 里还没有可用的 Docker。让当前用户在 WSL 里能免密 sudo，安装时会自动装 Docker。".to_owned()
+    "WSL 里还没有 Docker。安装器会在安装时补装；如果提示权限不足，先在 WSL 里装好 Docker 再回来检测。".to_owned()
 }
 
 #[cfg(not(windows))]
