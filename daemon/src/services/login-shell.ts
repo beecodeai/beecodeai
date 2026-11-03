@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createLoginEnvironmentFingerprint, LoginEnvironmentManager } from './login-environment'
+import { readWindowsRegisteredPath } from './windows-registry-path'
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
@@ -289,9 +290,12 @@ async function collectLoginEnvironment(
     const result = Object.fromEntries(
       Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     )
-    const path = await readWindowsRegisteredPath(cwd, result)
+    // PATH 走 reg export（不受安全软件拦 PowerShell 影响，实测 40ms）
+    const path = await readWindowsRegisteredPath(result)
     if (path) result.PATH = path
-    const profileEnv = await readWindowsProfileEnvironment(cwd, result)
+    // profile 只补其它变量，且必须短超时：目标机器上 360 会拦 PowerShell，
+    // 放任它等下去会让首次采集拖到 30 秒以上。
+    const profileEnv = await readWindowsProfileEnvironment(cwd, result, 1_500)
     return mergeProductPath(profileEnv, 'win32')
   }
   const marker = `beecodeai-env-${randomUUID()}\n`
@@ -391,6 +395,7 @@ async function collectLoginEnvironment(
 async function readWindowsProfileEnvironment(
   cwd: string,
   env: Readonly<Record<string, string>>,
+  timeoutMs: number,
 ): Promise<Record<string, string>> {
   const marker = 'BEECODEAI_WINDOWS_ENV|'
   try {
@@ -403,7 +408,7 @@ async function readWindowsProfileEnvironment(
         '-Command',
         `$json=Get-ChildItem Env: | Sort-Object Name | ForEach-Object { [PSCustomObject]@{name=$_.Name;value=$_.Value} } | ConvertTo-Json -Compress; [Console]::Out.Write(${JSON.stringify(marker)}+$json)`,
       ],
-      timeoutMs: 10_000,
+      timeoutMs,
       maxOutputBytes: 4 * 1024 * 1024,
       captureStdout: true,
       resolvedEnv: env,
@@ -419,33 +424,6 @@ async function readWindowsProfileEnvironment(
     return Object.fromEntries(rows.map((row) => [row.name, row.value]))
   } catch {
     return { ...env }
-  }
-}
-
-async function readWindowsRegisteredPath(
-  cwd: string,
-  env: Readonly<Record<string, string>>,
-): Promise<string | undefined> {
-  try {
-    const output = await runLoginShellProcess({
-      cwd,
-      executable: 'powershell.exe',
-      args: [
-        '-NoLogo',
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        "$machine=[Environment]::GetEnvironmentVariable('Path','Machine'); $user=[Environment]::GetEnvironmentVariable('Path','User'); [Console]::Out.Write(((@($machine,$user) | Where-Object { $_ }) -join ';'))",
-      ],
-      timeoutMs: 5_000,
-      maxOutputBytes: 64 * 1024,
-      captureStdout: true,
-      resolvedEnv: env,
-      label: 'Windows registered PATH discovery',
-    })
-    return output.toString('utf8').trim() || undefined
-  } catch {
-    return env.PATH
   }
 }
 
