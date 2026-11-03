@@ -47,7 +47,6 @@ export interface LocalServerDockerStatus {
   found: boolean
   running: boolean
   compose: boolean
-  needsSudo: boolean
   detail: string
 }
 
@@ -55,13 +54,10 @@ export interface LocalServerDockerStatus {
 export interface LocalServerWslStatus {
   available: boolean
   distro: string
-  detail: string
 }
 
 /** 本机服务端状态：环境 + 安装结果 + 服务端 health。 */
 export interface LocalServerStatus {
-  platform: string
-  supported: boolean
   ready: boolean
   guidance: string
   wsl: LocalServerWslStatus | null
@@ -74,7 +70,6 @@ export interface LocalServerStatus {
   localOnly: boolean
   bootstrapCode: string | null
   deployment: string
-  envPath: string
   error: string | null
 }
 

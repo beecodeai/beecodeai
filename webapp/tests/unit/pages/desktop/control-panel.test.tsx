@@ -492,12 +492,10 @@ describe('ControlPanel 已删除的入口', () => {
 })
 
 const localServerStopped: LocalServerStatus = {
-  platform: 'windows',
-  supported: true,
   ready: true,
   guidance: '',
-  wsl: { available: true, distro: 'Ubuntu-24.04', detail: '' },
-  docker: { found: true, running: true, compose: true, needsSudo: false, detail: '' },
+  wsl: { available: true, distro: 'Ubuntu-24.04' },
+  docker: { found: true, running: true, compose: true, detail: '' },
   installed: true,
   running: false,
   initialized: false,
@@ -506,7 +504,6 @@ const localServerStopped: LocalServerStatus = {
   localOnly: true,
   bootstrapCode: 'ABCD1234',
   deployment: 'default',
-  envPath: '~/deploy/beecodeai-default/.env',
   error: null,
 }
 
