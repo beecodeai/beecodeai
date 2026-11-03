@@ -48,10 +48,12 @@ interface DshSessionEvent {
  *
  * DSH durable session events are the single source of turn lifecycle and
  * assistant/tool content. The adapter translates them into RuntimeOutput:
- *   - session/prompt success: the input is already durably spliced into DSH's
- *     inbox (steer→next-step, queue→next-turn), so the adapter emits
- *     InputConsumed at acceptance. The plugin's input.consumed notification is
- *     kept as an idempotent backstop.
+ *   - acceptance has two evidence paths: the session/prompt reply, and the
+ *     plugin's input.consumed notification emitted when the message lands in
+ *     DSH's inbox (steer→next-step, queue→next-turn) — both mean the input is
+ *     durably spliced. prompt() races them so a slow reply cannot turn an
+ *     already-accepted delivery into a failed one; whichever arrives first
+ *     produces exactly one InputConsumed (recordInputConsumed dedupes).
  *   - turn/start (any turn, including tool-jobs autonomous turns) becomes the
  *     TurnStarted control fact and drives running status.
  *   - turn/end becomes the terminal result that the framework materializes as
@@ -394,7 +396,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private onInputConsumed(params: Record<string, unknown>): void {
     const inputId = params.inputId
     if (typeof inputId !== 'string' || inputId.length === 0) return
-    // 受理处已产回执；插件这条通知保留为幂等兜底（`recordInputConsumed` 去重）。
+    // 插件在消息落进 inbox 时就发这条通知，可能早于 session/prompt 的回包；
+    // 它和「回包成功」是同一件事的两条证据，recordInputConsumed 按 inputId 去重。
     this.recordInputConsumed(inputId)
   }
 
