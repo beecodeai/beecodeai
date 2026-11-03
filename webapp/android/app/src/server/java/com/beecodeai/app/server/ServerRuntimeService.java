@@ -51,6 +51,19 @@ public class ServerRuntimeService extends Service {
     public static final String STATE_RUNNING = "running";
     public static final String STATE_FAILED = "failed";
 
+    /** 守护进程状态：未配置 / 拉起中 / 运行中 / 已停止。 */
+    public static final String DAEMON_UNCONFIGURED = "unconfigured";
+    public static final String DAEMON_STARTING = "starting";
+    public static final String DAEMON_RUNNING = "running";
+    public static final String DAEMON_STOPPED = "stopped";
+
+    /** 部署引导码：只给 bootstrap 页自动填入，不在控制面常显。 */
+    public static volatile String bootstrapCode = null;
+    public static volatile String daemonState = DAEMON_UNCONFIGURED;
+    public static volatile String daemonDetail = "";
+    /** 已连接的电脑；-1 表示没有。 */
+    public static volatile int daemonComputerId = -1;
+
     /** 控制面读取的运行状态；只在主进程内使用。 */
     public static volatile String state = STATE_IDLE;
     public static volatile String detail = "";
@@ -99,12 +112,43 @@ public class ServerRuntimeService extends Service {
         cancelled = true;
         killChildren();
         daemonProcess = null;
+        if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
+            daemonState = DAEMON_STOPPED;
+            daemonDetail = "";
+        }
         markStopped();
     }
 
+    /** 只重启守护进程：服务端保持运行，配置不变。 */
+    public static void restartDaemon(Context context) {
+        ServerRuntimeService service = instance;
+        if (service == null) return;
+        Process process = daemonProcess;
+        if (process != null) {
+            CHILDREN.remove(process);
+            daemonProcess = null;
+            process.destroyForcibly();
+        }
+        File root = RuntimeInstaller.runtimeDir(context);
+        File dataRoot = new File(context.getFilesDir(), "data");
+        try (FileOutputStream log = new FileOutputStream(new File(context.getFilesDir(), "runtime-spike.log"), true)) {
+            writeLog(log, "\n===== restart daemon " + now() + " =====");
+            service.startDaemon(root, dataRoot, log);
+        } catch (Throwable error) {
+            Log.e(TAG, "daemon restart failed", error);
+            daemonState = DAEMON_STOPPED;
+            daemonDetail = "重启失败：" + error;
+        }
+    }
+
     private static final Set<Process> CHILDREN = Collections.synchronizedSet(new HashSet<>());
-    /** 运行中 Meilisearch 退出后置 true；控制面详情据此显示「搜索不可用」。 */
+    /** 运行中 Meilisearch 退出后置 true；控制面详情与本机页的搜索状态据此显示「搜索不可用」。 */
     private static volatile boolean searchDown = false;
+
+    /** 搜索是否降级；插件把它作为 server.search 返回给本机页。 */
+    public static boolean searchDown() {
+        return searchDown;
+    }
     /** 用户停止后，正在跑的自检/初始化不再把状态改回就绪。 */
     private static volatile boolean cancelled;
 
@@ -265,13 +309,16 @@ public class ServerRuntimeService extends Service {
             // 搜索是可选能力：Meilisearch 起不来只降级，不阻断 Server。
             boolean searchReady = startMeilisearch(root, dataRoot, log);
             if (!searchReady) {
+                // 首次就起不来也要标降级：插件用 searchDown() 回报 server.search，
+                // 只靠运行中退出的 watcher 会让本机页显示「搜索可用」。
+                searchDown = true;
                 writeLog(log, "meilisearch unavailable, search degraded");
             }
             if (cancelled) return;
 
             updateNotification("正在启动服务…");
             detail = "正在启动服务…";
-            String bootstrapCode = bootstrapCode(dataRoot);
+            bootstrapCode = bootstrapCode(dataRoot);
             Process server = startServer(root, dataRoot, bootstrapCode, log);
             if (!waitForHealth(server, 9630, 90_000)) {
                 if (cancelled) return;
@@ -283,8 +330,7 @@ public class ServerRuntimeService extends Service {
             if (cancelled || failIfServerExited(server)) return;
             startDaemon(root, dataRoot, log);
             state = STATE_RUNNING;
-            detail = "服务已启动 · 首次登录码 " + bootstrapCode
-                    + (searchReady && !searchDown ? "" : " · 搜索不可用");
+            detail = "服务已启动" + (searchReady && !searchDown ? "" : " · 搜索不可用");
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
             // 放在最后：server 若在此前退出，watcher 已把状态和 detail 改成失败，
@@ -439,12 +485,17 @@ public class ServerRuntimeService extends Service {
             // 已有配置优先：一次 enroll 之后 code 文件会被删掉，不能再拿它当启动前提。
             if (isDaemonConfigUsable(configFile)) {
                 writeLog(log, "daemon: existing config found, skipping enroll");
+                daemonComputerId = readComputerId(configFile);
+                daemonState = DAEMON_STARTING;
+                daemonDetail = "";
                 launchDaemon(root, dataRoot, daemonDir, log);
                 return;
             }
             File codeFile = new File(dataRoot, "daemon-code.txt");
             if (!codeFile.isFile()) {
                 writeLog(log, "daemon: no config and no install code, skipped");
+                daemonState = DAEMON_UNCONFIGURED;
+                daemonDetail = "";
                 return;
             }
             String code = new String(java.nio.file.Files.readAllBytes(codeFile.toPath()), StandardCharsets.UTF_8).trim();
@@ -495,10 +546,26 @@ public class ServerRuntimeService extends Service {
             // enrollment code 是一次性的，写进配置后删掉，重启走已有配置。
             java.nio.file.Files.deleteIfExists(codeFile.toPath());
             writeLog(log, "daemon: config written, starting");
+            daemonComputerId = computerId;
+            daemonState = DAEMON_STARTING;
+            daemonDetail = "";
 
             launchDaemon(root, dataRoot, daemonDir, log);
         } catch (Throwable error) {
             writeLog(log, "daemon: failed " + error);
+            daemonState = DAEMON_STOPPED;
+            daemonDetail = "连接失败：" + error;
+        }
+    }
+
+    /** 从已有的 daemon 配置里读 computerId；读不到返回 -1。 */
+    private static int readComputerId(File configFile) {
+        try {
+            JSONObject config = new JSONObject(new String(
+                    java.nio.file.Files.readAllBytes(configFile.toPath()), StandardCharsets.UTF_8));
+            return config.getInt("computerId");
+        } catch (Exception ignored) {
+            return -1;
         }
     }
 
@@ -528,6 +595,8 @@ public class ServerRuntimeService extends Service {
         Process process = builder.start();
         daemonProcess = process;
         CHILDREN.add(process);
+        daemonState = DAEMON_RUNNING;
+        daemonDetail = "";
         writeLog(log, "daemon: started");
         Thread watcher = new Thread(() -> {
             try {
@@ -535,7 +604,12 @@ public class ServerRuntimeService extends Service {
             } catch (InterruptedException ignored) {
             } finally {
                 CHILDREN.remove(process);
-                if (daemonProcess == process) daemonProcess = null;
+                // 只处理自己这一次进程的退出：重启时已换成新进程，不能把新进程标成已停止。
+                if (daemonProcess == process) {
+                    daemonProcess = null;
+                    daemonState = DAEMON_STOPPED;
+                    daemonDetail = "守护进程已退出";
+                }
             }
         }, "bee-daemon-watch");
         watcher.setDaemon(true);

@@ -16,6 +16,7 @@ import {
   Info,
   KeyRound,
   Loader2,
+  Monitor,
   Server,
   Shield,
   User,
@@ -33,6 +34,7 @@ import { getClient, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useCredentialStore } from '@/services/credential-store'
+import { hasLocalRuntime } from '@/services/local-runtime'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useServerFeaturesStore } from '@/services/server-features-store'
@@ -42,6 +44,7 @@ import { openGiteaSso } from '@/utils/open-gitea-sso'
 
 export type ProfileKey =
   | 'settings'
+  | 'local'
   | 'agents'
   | 'computers'
   | 'models'
@@ -82,6 +85,8 @@ export function Profile({ active, activeKey }: ProfileProps) {
   const currentUserId = runtime.user?.id
   const isSuperAdmin = runtime.user?.isSuperAdmin === true
   const giteaEnabled = useServerFeaturesStore((state) => state.giteaEnabled)
+  // 只有手机服务端版有本机控制面；标准版没有这个插件，这一行就不存在。
+  const local = hasLocalRuntime()
 
   const modelCount = providers.length
 
@@ -185,6 +190,14 @@ export function Profile({ active, activeKey }: ProfileProps) {
       <div className="h-2 bg-muted" />
 
       <div className="divide-y divide-border">
+        {local && (
+          <ListItem
+            icon={Monitor}
+            label="本机"
+            active={activeKey === 'local'}
+            onClick={() => go('/local')}
+          />
+        )}
         <ListItem
           icon={Bot}
           label="智能体"

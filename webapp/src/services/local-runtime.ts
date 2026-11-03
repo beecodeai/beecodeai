@@ -1,0 +1,122 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { sameLocalServer } from '@/services/local-computer'
+
+/**
+ * 手机服务端版的本机控制面桥（Capacitor 自定义插件）。
+ *
+ * 只在 Android server 版注册；标准版、iOS、浏览器都没有这个插件，
+ * 用 `hasLocalRuntime()` 判断能力，不靠平台猜测。
+ * 对应桌面端的 `control-plane.ts`（Tauri 命令），两边都只是把原生状态交给页面。
+ */
+
+export type LocalServerState = 'idle' | 'installing' | 'running' | 'failed'
+export type LocalDaemonState = 'unconfigured' | 'starting' | 'running' | 'stopped'
+export type LocalAdbState = 'not_ready' | 'off' | 'waiting_pair' | 'connected' | 'disconnected'
+
+export interface LocalRuntimeStatus {
+  server: {
+    state: LocalServerState
+    /** 准备中的当前步骤或失败原因，直接展示给用户。 */
+    detail: string
+    /** 局域网管理地址；运行中才有。 */
+    address: string | null
+    /** 服务端未初始化时的部署引导码。 */
+    bootstrapCode: string | null
+    search: 'ok' | 'degraded'
+  }
+  daemon: {
+    state: LocalDaemonState
+    detail: string
+    computerId: number | null
+  }
+  adb: {
+    available: boolean
+    state: LocalAdbState
+    detail: string
+    paired: boolean
+  }
+  /** 内置运行环境构建号。 */
+  version: string
+}
+
+export interface LocalRuntimePlugin {
+  getStatus(): Promise<LocalRuntimeStatus>
+  startServer(): Promise<void>
+  stopServer(): Promise<void>
+  connectDaemon(options: { code: string }): Promise<void>
+  restartDaemon(): Promise<void>
+  refreshAdb(): Promise<void>
+  openDeveloperSettings(): Promise<void>
+  pairAdb(options: { code: string }): Promise<void>
+  readLog(): Promise<{ text: string; truncated: boolean }>
+}
+
+const LocalRuntime = registerPlugin<LocalRuntimePlugin>('LocalRuntime')
+
+/** 本机服务端的固定地址（与 ServerRuntimeService 的 9630 端口对应）。 */
+export const LOCAL_SERVER_URL = 'http://127.0.0.1:9630'
+
+/** 当前设备是否具备本机服务端/守护进程能力（只有 Android server 版有）。 */
+export function hasLocalRuntime(): boolean {
+  if (!Capacitor.isNativePlatform()) return false
+  return Capacitor.isPluginAvailable('LocalRuntime')
+}
+
+/**
+ * 当前服务器是否就是本机服务端。
+ *
+ * 两路比较，复用桌面同一个 sameLocalServer（含端口）：
+ * App 自己写的是回环地址；用户也可能手填插件上报的局域网地址，所以两路都要认。
+ * 不按主机名硬判：那会把 127.0.0.1:8080 也当成自己的服务端。
+ */
+export function isLocalServerUrl(
+  url: string | null | undefined,
+  reportedAddress?: string | null,
+): boolean {
+  if (!url) return false
+  if (sameLocalServer(url, LOCAL_SERVER_URL)) return true
+  return reportedAddress ? sameLocalServer(url, reportedAddress) : false
+}
+
+function ensureAvailable(): void {
+  if (!hasLocalRuntime()) throw new Error('当前设备不支持本机服务')
+}
+
+export const localRuntime = {
+  status: async (): Promise<LocalRuntimeStatus> => {
+    ensureAvailable()
+    return LocalRuntime.getStatus()
+  },
+  startServer: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.startServer()
+  },
+  stopServer: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.stopServer()
+  },
+  connectDaemon: async (code: string): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.connectDaemon({ code })
+  },
+  restartDaemon: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.restartDaemon()
+  },
+  refreshAdb: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.refreshAdb()
+  },
+  openDeveloperSettings: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.openDeveloperSettings()
+  },
+  pairAdb: async (code: string): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.pairAdb({ code })
+  },
+  readLog: async (): Promise<{ text: string; truncated: boolean }> => {
+    ensureAvailable()
+    return LocalRuntime.readLog()
+  },
+}

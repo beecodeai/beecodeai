@@ -23,6 +23,8 @@ import { CredentialsList } from './pages/credentials/list'
 import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { GitConfigPage } from './pages/git-config'
+import { LeaveServerPage } from './pages/local/leave'
+import { LocalPage } from './pages/local/page'
 import { MemoryDetailPage } from './pages/memories/detail'
 import { TeamMemories, UserMemories } from './pages/memories/list'
 import { Models } from './pages/models'
@@ -114,6 +116,17 @@ export function ProductRoutes() {
 }
 
 /**
+ * 本机控制面：登录前后都要能进，所以和 /about 一样放在 BootstrapGate 之外；
+ * 已进入业务（ready）时套 TabsLayout，从「我的 → 本机」进来就是右栏。
+ */
+function LocalRoute({ leave = false }: { leave?: boolean }) {
+  const { status } = useAppRuntime()
+  const page = leave ? <LeaveServerPage /> : <LocalPage />
+  if (status !== 'ready') return page
+  return <TabsLayout>{page}</TabsLayout>
+}
+
+/**
  * /about 必须在 BootstrapGate 之外（未初始化时也能看版本/下载）；
  * 已初始化（ready）时套 TabsLayout，与其它设置页一样进入右栏。
  */
@@ -150,6 +163,8 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/about" element={<AboutRoute />} />
+      <Route path="/local" element={<LocalRoute />} />
+      <Route path="/local/leave" element={<LocalRoute leave />} />
       <Route path="/version" element={<Navigate to="/about" replace />} />
       <Route
         path="*"

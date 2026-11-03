@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -41,9 +42,11 @@ describe('BootstrapGate Setup context', () => {
 
   it('does not offer cancellation during first connection', () => {
     render(
-      <BootstrapGate>
-        <h1>Product</h1>
-      </BootstrapGate>,
+      <MemoryRouter>
+        <BootstrapGate>
+          <h1>Product</h1>
+        </BootstrapGate>
+      </MemoryRouter>,
     )
 
     expect(screen.getByRole('heading', { name: 'Setup' })).toBeInTheDocument()
@@ -53,9 +56,11 @@ describe('BootstrapGate Setup context', () => {
   it('wires the shared cancellation action during Server switching', () => {
     mocks.runtime.setupCanGoBack = true
     render(
-      <BootstrapGate>
-        <h1>Product</h1>
-      </BootstrapGate>,
+      <MemoryRouter>
+        <BootstrapGate>
+          <h1>Product</h1>
+        </BootstrapGate>
+      </MemoryRouter>,
     )
 
     fireEvent.click(screen.getByRole('button', { name: '返回' }))

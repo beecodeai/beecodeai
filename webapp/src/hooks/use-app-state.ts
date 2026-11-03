@@ -16,6 +16,7 @@ import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
 import { ensureLocalComputerAccess, sameLocalServer } from '@/services/local-computer'
+import { hasLocalRuntime, isLocalServerUrl, localRuntime } from '@/services/local-runtime'
 import { applyServerHealth } from '@/services/server-features-store'
 import {
   clearServerUrl,
@@ -50,6 +51,8 @@ export interface AppState {
   handleSetupComplete(url: string, bootstrapCode?: string): void
   connectServer(url: string, email: string, password: string): Promise<void>
   changeServer(): Promise<void>
+  /** 离开当前服务器：先停本机服务（含守护进程），再清登录态与地址。 */
+  leaveServer(): Promise<void>
   cancelServerSwitch(): void
   establishSession(result: HumanSessionResult): Promise<void>
   refreshUser(): Promise<void>
@@ -357,6 +360,19 @@ export function useAppState(): AppState {
     setStatus('setup')
   }, [logout])
 
+  /**
+   * 离开当前服务器。
+   *
+   * 顺序不能反：changeServer 会先清地址，之后判不出「当前是不是本机」，
+   * 本机服务就会留在后台跑。所以先停服务（含守护进程），再走换服务器。
+   */
+  const leaveServer = useCallback(async () => {
+    if (hasLocalRuntime() && isLocalServerUrl(getServerUrl())) {
+      await localRuntime.stopServer().catch(() => undefined)
+    }
+    await changeServer()
+  }, [changeServer])
+
   return {
     status,
     error,
@@ -369,6 +385,7 @@ export function useAppState(): AppState {
     handleSetupComplete,
     connectServer,
     changeServer,
+    leaveServer,
     cancelServerSwitch,
     establishSession,
     refreshUser,

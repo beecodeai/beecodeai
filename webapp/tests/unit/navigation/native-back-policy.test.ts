@@ -17,6 +17,25 @@ describe('native Android back policy', () => {
     },
   )
 
+  // /local 是在非 ready 状态被推入的（开始使用 / 领取登录页），返回要按推入页处理。
+  it.each(['setup', 'bootstrap', 'login', 'ready'] as const)(
+    'goes back in history for /local while %s',
+    (appStatus) => {
+      expect(resolveNativeBackAction({ pathname: '/local', appStatus, canGoBack: true })).toBe(
+        'history-back',
+      )
+      expect(
+        resolveNativeBackAction({ pathname: '/local/leave', appStatus, canGoBack: true }),
+      ).toBe('history-back')
+    },
+  )
+
+  it('hands /local back to the gate when there is no history', () => {
+    expect(
+      resolveNativeBackAction({ pathname: '/local', appStatus: 'setup', canGoBack: false }),
+    ).toBe('local-exit')
+  })
+
   it('cancels a reversible Server switch before applying setup root behavior', () => {
     expect(
       resolveNativeBackAction({

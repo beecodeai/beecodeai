@@ -16,20 +16,34 @@ import { Button, Input } from '@/components/ui'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
+import { hasLocalRuntime } from '@/services/local-runtime'
 import { getServerUrl, normalizeServerUrl } from '@/services/server-url'
 import { isTauri } from '@/utils/platform'
 
 interface SetupScreenProps {
   onConnect: (url: string, email: string, password: string) => Promise<void>
   onCancel?: () => void
+  /** 入口第一项的落点；默认进桌面本机控制面（/desktop）。 */
+  onCreateLocal?: () => void
+  /** 是否显示「仅配置电脑守护进程」这个连接方式；手机上本轮不做。 */
+  showDaemonTab?: boolean
 }
 
 type Mode = 'entry' | 'connect'
 type ConnectTab = 'user' | 'daemon'
 
-export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
+export function SetupScreen({
+  onConnect,
+  onCancel,
+  onCreateLocal,
+  showDaemonTab = true,
+}: SetupScreenProps) {
   const navigate = useNavigate()
-  const capable = isTauri()
+  // 两种「本机控制面」：桌面走 Tauri 命令，手机走 Capacitor 插件。
+  // 能力判据各自归属，不合并，否则两种平台会共用同一套页面与落点。
+  const desktopCapable = isTauri()
+  const localCapable = hasLocalRuntime()
+  const capable = desktopCapable || localCapable
   const [mode, setMode] = useState<Mode>(capable && !onCancel ? 'entry' : 'connect')
   const [tab, setTab] = useState<ConnectTab>('user')
   const [url, setUrl] = useState(() => getServerUrl() ?? '')
@@ -57,8 +71,14 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
   // 由本机页说明原因。
   useEffect(() => {
     if (!capable || mode !== 'entry') return
+    // 手机的本机能力由插件决定，不需要也不应该去调桌面命令。
+    if (localCapable) {
+      setCanCreateLocal(true)
+      return
+    }
     let cancelled = false
-    void controlPlane.localServerStatus()
+    void controlPlane
+      .localServerStatus()
       .then(() => {
         if (!cancelled) setCanCreateLocal(true)
       })
@@ -70,7 +90,7 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
     return () => {
       cancelled = true
     }
-  }, [capable, mode])
+  }, [capable, localCapable, mode])
 
   function goBack() {
     operationRef.current++
@@ -141,7 +161,7 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
               <>
                 <button
                   type="button"
-                  onClick={() => navigate('/desktop')}
+                  onClick={() => (onCreateLocal ? onCreateLocal() : navigate('/desktop'))}
                   className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-accent active:bg-accent"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -209,7 +229,7 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
           </p>
         </div>
 
-        {capable && (
+        {capable && showDaemonTab && (
           <div
             className="mb-4 grid grid-cols-2 rounded-lg bg-muted p-1"
             role="tablist"
