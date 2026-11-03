@@ -1,7 +1,7 @@
 import { Eye, EyeOff, KeyRound, LogIn, Server, UserPlus } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button, Input } from '@/components/ui'
-import type { AppState, AuthScreenDraft, AuthScreenMode } from '@/hooks/use-app-state'
+import type { AppState, AuthScreenMode } from '@/hooks/use-app-state'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { getServerUrl } from '@/services/server-url'
@@ -70,24 +70,20 @@ function codePointLength(value: string): number {
 export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   const fragment = useMemo(fragmentMode, [])
   const acceptancePrefill = useMemo(acceptanceLoginPrefill, [])
-  const restoredDraft = runtime.authDraft
-  const initialMode =
-    restoredDraft?.mode ??
-    (runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login'))
+  const initialMode = runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login')
   const [mode, setMode] = useState<AuthScreenMode>(initialMode)
   const loginPrefill = initialMode === 'login' ? acceptancePrefill : null
-  const [email, setEmail] = useState(loginPrefill?.email ?? restoredDraft?.email ?? '')
-  const [displayName, setDisplayName] = useState(restoredDraft?.displayName ?? '')
-  const [code, setCode] = useState(restoredDraft?.code ?? fragment.code)
-  const [password, setPassword] = useState(loginPrefill?.password ?? restoredDraft?.password ?? '')
-  const [confirmPassword, setConfirmPassword] = useState(restoredDraft?.confirmPassword ?? '')
+  const [email, setEmail] = useState(loginPrefill?.email ?? '')
+  const [displayName, setDisplayName] = useState('')
+  const [code, setCode] = useState(runtime.bootstrapCode ?? fragment.code)
+  const [password, setPassword] = useState(loginPrefill?.password ?? '')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState(restoredDraft?.error ?? runtime.authMessage ?? '')
+  const [switching, setSwitching] = useState(false)
+  const [error, setError] = useState(runtime.authMessage ?? '')
   const serverUrl = getServerUrl()
-
-  useEffect(() => runtime.clearAuthDraft(), [runtime.clearAuthDraft])
 
   // 认领只设密码：不再要邮箱与显示名，也不做二次确认（设置密码的入口只有这一处）。
   const requiresProfile = mode === 'invite'
@@ -171,17 +167,16 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
     bootstrap: '设置密码并进入',
   }
 
-  function switchServer() {
-    const draft: AuthScreenDraft = {
-      mode,
-      email,
-      displayName,
-      code,
-      password,
-      confirmPassword,
-      error,
+  async function switchServer() {
+    if (switching) return
+    setSwitching(true)
+    setError('')
+    try {
+      await runtime.changeServer()
+    } catch (cause) {
+      setError(errorText(cause))
+      setSwitching(false)
     }
-    runtime.switchServer(draft)
   }
 
   return (
@@ -326,8 +321,13 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
                 {serverUrl ?? '未设置'}
               </p>
             </div>
-            <Button variant="outline" size="sm" onClick={switchServer}>
-              更换
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={switching}
+              onClick={() => void switchServer()}
+            >
+              {switching ? '更换中…' : '更换'}
             </Button>
           </div>
         </section>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/sdk'
+import { createClient } from '@/lib/sdk/client'
 import { isHumanSessionInvalidationCode, SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
 import {
@@ -11,21 +12,21 @@ import {
 } from '@/services/agent-client'
 import { clearAppData, refreshAppData } from '@/services/app-data'
 import { useBackupStatusStore } from '@/services/backup-status-store'
+import { ServerAddressError } from '@/services/connect-error'
+import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
+import { ensureLocalComputerAccess } from '@/services/local-computer'
 import { applyServerHealth } from '@/services/server-features-store'
-import { getServerUrl, setServerUrl } from '@/services/server-url'
+import {
+  clearServerUrl,
+  getServerUrl,
+  normalizeServerUrl,
+  setServerUrl,
+} from '@/services/server-url'
+import { isTauri } from '@/utils/platform'
 
 export type AppStatus = 'init' | 'loading' | 'setup' | 'bootstrap' | 'login' | 'ready' | 'error'
 export type AuthScreenMode = 'bootstrap' | 'login' | 'invite' | 'reset'
-export interface AuthScreenDraft {
-  mode: AuthScreenMode
-  email: string
-  displayName: string
-  code: string
-  password: string
-  confirmPassword: string
-  error: string
-}
 export type ServerBuildState =
   | { state: 'loading' }
   | { state: 'unavailable' }
@@ -41,18 +42,19 @@ export interface AppState {
   status: AppStatus
   error: string | null
   authMessage: string | null
-  authDraft: AuthScreenDraft | null
   user: HumanUser | null
   serverBuild: ServerBuildState
   setupCanGoBack: boolean
+  bootstrapCode: string | null
   retry(): void
-  handleSetupComplete(url: string): void
+  handleSetupComplete(url: string, bootstrapCode?: string): void
+  connectServer(url: string, email: string, password: string): Promise<void>
+  changeServer(): Promise<void>
   cancelServerSwitch(): void
-  clearAuthDraft(): void
   establishSession(result: HumanSessionResult): Promise<void>
   refreshUser(): Promise<void>
   logout(): Promise<void>
-  switchServer(authDraft?: AuthScreenDraft): void
+  switchServer(): void
 }
 
 function invalidSessionMessage(code: string): string {
@@ -68,8 +70,8 @@ export function useAppState(): AppState {
   const generationRef = useRef(0)
   const tokenRef = useRef<string | null>(null)
   const setupReturnStatusRef = useRef<AppStatus | null>(null)
-  const authDraftRef = useRef<AuthScreenDraft | null>(null)
   const [setupCanGoBack, setSetupCanGoBack] = useState(false)
+  const [bootstrapCode, setBootstrapCode] = useState<string | null>(null)
 
   // 备份状态 RPC 仅超管：按当前登录人同步 store 门禁，非超管不请求。
   useEffect(() => {
@@ -123,7 +125,6 @@ export function useAppState(): AppState {
     const url = getServerUrl()
     if (!url) {
       setupReturnStatusRef.current = null
-      authDraftRef.current = null
       setSetupCanGoBack(false)
       setStatus('setup')
       setServerBuild({ state: 'unavailable' })
@@ -155,6 +156,7 @@ export function useAppState(): AppState {
         if (generationRef.current !== generation) return
         setUser(me.user)
         await enterProduct(generation)
+        void ensureLocalComputerAccess(url).catch(() => undefined)
       } catch (cause) {
         if (cause instanceof SdkError && isHumanSessionInvalidationCode(cause.code)) {
           // The authenticated transport has already entered the central
@@ -212,6 +214,7 @@ export function useAppState(): AppState {
       setStatus('loading')
       try {
         await enterProduct(generation)
+        void ensureLocalComputerAccess(url).catch(() => undefined)
       } catch (cause) {
         if (generationRef.current === generation) {
           setError(errorText(cause))
@@ -246,17 +249,13 @@ export function useAppState(): AppState {
     if (url) await humanSessionStore.remove(url).catch(() => undefined)
   }, [])
 
-  const switchServer = useCallback(
-    (authDraft?: AuthScreenDraft) => {
-      if (status === 'setup') return
-      setupReturnStatusRef.current = status
-      authDraftRef.current = authDraft ?? null
-      setSetupCanGoBack(true)
-      ++generationRef.current
-      setStatus('setup')
-    },
-    [status],
-  )
+  const switchServer = useCallback(() => {
+    if (status === 'setup') return
+    setupReturnStatusRef.current = status
+    setSetupCanGoBack(true)
+    ++generationRef.current
+    setStatus('setup')
+  }, [status])
 
   const cancelServerSwitch = useCallback(() => {
     const returnStatus = setupReturnStatusRef.current
@@ -267,9 +266,9 @@ export function useAppState(): AppState {
   }, [])
 
   const handleSetupComplete = useCallback(
-    (url: string) => {
+    (url: string, code?: string) => {
+      setBootstrapCode(code ?? null)
       setupReturnStatusRef.current = null
-      authDraftRef.current = null
       setSetupCanGoBack(false)
       tokenRef.current = null
       ++generationRef.current
@@ -285,22 +284,73 @@ export function useAppState(): AppState {
     [init],
   )
 
-  const clearAuthDraft = useCallback(() => {
-    authDraftRef.current = null
-  }, [])
+  const connectServer = useCallback(
+    async (input: string, email: string, password: string) => {
+      let url: string
+      try {
+        url = normalizeServerUrl(input)
+      } catch (cause) {
+        throw new ServerAddressError(errorText(cause))
+      }
+      const client = createClient({ url, requestTimeoutMs: 10_000 })
+      try {
+        const health = await client.server.health().catch((cause) => {
+          throw new ServerAddressError(errorText(cause))
+        })
+        if (!health.initialized) {
+          await client.close().catch(() => undefined)
+          handleSetupComplete(url)
+          return
+        }
+        const result = await client.auth.login({ email, password })
+        await client.close().catch(() => undefined)
+        setServerUrl(url)
+        initClient(url)
+        await establishSession(result)
+      } finally {
+        await client.close().catch(() => undefined)
+      }
+    },
+    [establishSession, handleSetupComplete],
+  )
+
+  const changeServer = useCallback(async () => {
+    if (isTauri()) {
+      const status = await controlPlane.status().catch((cause) => {
+        throw new Error(`读取守护进程状态失败：${errorText(cause)}`)
+      })
+      if (status.configured) {
+        try {
+          await controlPlane.stopDaemon()
+        } catch (cause) {
+          throw new Error(`停止守护进程失败：${errorText(cause)}`)
+        }
+      }
+      // 本机服务器 stop 由 44588 提供；未合前这里只能停守护进程。
+    }
+    await logout()
+    clearServerUrl()
+    ++generationRef.current
+    setupReturnStatusRef.current = null
+    setSetupCanGoBack(false)
+    setBootstrapCode(null)
+    setServerBuild({ state: 'unavailable' })
+    setStatus('setup')
+  }, [logout])
 
   return {
     status,
     error,
     authMessage,
-    authDraft: authDraftRef.current,
     user,
     serverBuild,
     setupCanGoBack,
+    bootstrapCode,
     retry: () => void init(),
     handleSetupComplete,
+    connectServer,
+    changeServer,
     cancelServerSwitch,
-    clearAuthDraft,
     establishSession,
     refreshUser,
     logout,

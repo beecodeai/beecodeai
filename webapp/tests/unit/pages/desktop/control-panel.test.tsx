@@ -1,6 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ControlPanel } from '@/pages/desktop/control-panel'
+
+function renderPanel() {
+  return render(
+    <MemoryRouter>
+      <ControlPanel />
+    </MemoryRouter>,
+  )
+}
+
 import type { ControlPlaneStatus, HostSettings, UpdateStatus } from '@/services/control-plane'
 
 const mocks = vi.hoisted(() => ({
@@ -123,7 +133,7 @@ beforeEach(() => {
 describe('ControlPanel 页面四态', () => {
   it('未配置只显示版本 + 配置码 + 日志 + 退出，不显示运行状态/启停/版本更新', async () => {
     mocks.status.mockResolvedValue(unconfigured)
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('20261028000000-installed-daemon')).toBeInTheDocument()
     expect(screen.getByText('守护进程版本')).toBeInTheDocument()
@@ -136,7 +146,7 @@ describe('ControlPanel 页面四态', () => {
 
   it('读取状态失败显示失败卡与重试，不落进未配置布局', async () => {
     mocks.status.mockRejectedValue(new Error('ipc unavailable'))
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('读取本机状态失败。')).toBeInTheDocument()
     expect(screen.getByText(/ipc unavailable/)).toBeInTheDocument()
@@ -147,7 +157,7 @@ describe('ControlPanel 页面四态', () => {
 
   it('系统设置读取失败保留卡片并显示重试', async () => {
     mocks.hostSettings.mockRejectedValue(new Error('settings broken'))
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('读取系统设置失败。')).toBeInTheDocument()
     expect(screen.getByText('系统设置')).toBeInTheDocument()
@@ -158,7 +168,7 @@ describe('ControlPanel 页面四态', () => {
 
 describe('ControlPanel 启停状态机', () => {
   it('运行中：停止可点、重启可点', async () => {
-    render(<ControlPanel />)
+    renderPanel()
     const stop = await screen.findByRole('button', { name: '停止' })
     expect(stop).toBeEnabled()
     expect(screen.getByRole('button', { name: '重启' })).toBeEnabled()
@@ -166,7 +176,7 @@ describe('ControlPanel 启停状态机', () => {
 
   it('正在启动：显示停止，重启禁用', async () => {
     mocks.status.mockResolvedValue(starting)
-    render(<ControlPanel />)
+    renderPanel()
     expect(await screen.findByText('正在启动')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '停止' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '重启' })).toBeDisabled()
@@ -174,7 +184,7 @@ describe('ControlPanel 启停状态机', () => {
 
   it('已停止：显示启动，重启禁用', async () => {
     mocks.status.mockResolvedValue(stopped)
-    render(<ControlPanel />)
+    renderPanel()
     expect(await screen.findByText('已停止')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '启动' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '重启' })).toBeDisabled()
@@ -188,7 +198,7 @@ describe('ControlPanel 启停状态机', () => {
           finish = resolve
         }),
     )
-    render(<ControlPanel />)
+    renderPanel()
     fireEvent.click(await screen.findByRole('button', { name: '停止' }))
 
     expect(await screen.findByText('正在停止守护进程…')).toBeInTheDocument()
@@ -199,7 +209,7 @@ describe('ControlPanel 启停状态机', () => {
 
   it('停止失败：弹窗显示具体错误，带复制与关闭', async () => {
     mocks.stopDaemon.mockRejectedValue(new Error('拒绝访问'))
-    render(<ControlPanel />)
+    renderPanel()
     fireEvent.click(await screen.findByRole('button', { name: '停止' }))
 
     expect(await screen.findByText('停止失败')).toBeInTheDocument()
@@ -210,7 +220,7 @@ describe('ControlPanel 启停状态机', () => {
 
   it('停止服务并退出失败：弹窗显示退出失败，不静默', async () => {
     mocks.quitDaemon.mockRejectedValue(new Error('daemon stop failed'))
-    render(<ControlPanel />)
+    renderPanel()
 
     fireEvent.click(await screen.findByRole('button', { name: '停止服务并退出' }))
     fireEvent.click(await screen.findByRole('button', { name: '确定退出' }))
@@ -222,7 +232,7 @@ describe('ControlPanel 启停状态机', () => {
 
 describe('ControlPanel 重新配置入口', () => {
   it('已配置默认收起、点按钮展开、保存成功后收起并清掉 removed 记忆', async () => {
-    const { unmount } = render(<ControlPanel />)
+    const { unmount } = renderPanel()
 
     expect(await screen.findByText('已连接')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '重新配置' })).not.toBeInTheDocument()
@@ -245,14 +255,14 @@ describe('ControlPanel 重新配置入口', () => {
 
     unmount()
     mocks.status.mockResolvedValue({ ...stopped, register_state: null })
-    render(<ControlPanel />)
+    renderPanel()
     expect(await screen.findByText('未连接（服务已停止）')).toBeInTheDocument()
     expect(screen.queryByText('已被移除（服务已停止）')).not.toBeInTheDocument()
   })
 
   it('普通已停止：连接文案准确，启动可用，重新配置按钮可见', async () => {
     mocks.status.mockResolvedValue(stopped)
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('未连接（服务已停止）')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '启动' })).toBeEnabled()
@@ -261,7 +271,7 @@ describe('ControlPanel 重新配置入口', () => {
 
   it('老 daemon 不返回 register_state：按未连接处理，不假装重试', async () => {
     mocks.status.mockResolvedValue({ ...running, register_state: null })
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('未连接')).toBeInTheDocument()
     expect(screen.queryByText('未连接，正在自动重试')).not.toBeInTheDocument()
@@ -271,7 +281,7 @@ describe('ControlPanel 重新配置入口', () => {
 describe('ControlPanel 已移除态', () => {
   it('删除后自动展开配置卡、无重新配置按钮，只留停止', async () => {
     mocks.status.mockResolvedValue(deleted)
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('已被移除')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
@@ -289,7 +299,7 @@ describe('ControlPanel 已移除态', () => {
       ...deleted,
       output: JSON.stringify({ health: false, taskState: 'Ready' }),
     })
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('已被移除（服务已停止）')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
@@ -300,19 +310,19 @@ describe('ControlPanel 已移除态', () => {
 
   it('会话内记住 removed：切走再回（重新挂载）仍自动展开', async () => {
     mocks.status.mockResolvedValue(deleted)
-    const first = render(<ControlPanel />)
+    const first = renderPanel()
     expect(await screen.findByText('已被移除')).toBeInTheDocument()
     first.unmount()
 
     mocks.status.mockResolvedValue({ ...stopped, register_state: null })
-    render(<ControlPanel />)
+    renderPanel()
     expect(await screen.findByText('已被移除（服务已停止）')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
   })
 
   it('保存成功后电脑被移除：清掉旧成功提示，不同屏', async () => {
     mocks.status.mockResolvedValue(running)
-    render(<ControlPanel />)
+    renderPanel()
 
     fireEvent.click(await screen.findByRole('button', { name: '重新配置' }))
     fireEvent.change(screen.getByPlaceholderText('粘贴配置码（beecodeai_ 开头）'), {
@@ -327,7 +337,7 @@ describe('ControlPanel 已移除态', () => {
 
   it('deleting 显示正在断开，配置卡自动展开，不给启停按钮', async () => {
     mocks.status.mockResolvedValue(deleting)
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('正在断开…')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '重新配置' })).toBeInTheDocument()
@@ -340,20 +350,20 @@ describe('ControlPanel 已移除态', () => {
 describe('ControlPanel 其他连接终态', () => {
   it('blocked：显示连接被拒绝，引导重新配置', async () => {
     mocks.status.mockResolvedValue(blocked)
-    render(<ControlPanel />)
+    renderPanel()
     expect(await screen.findByText('连接被拒绝，请重新配置')).toBeInTheDocument()
   })
 
   it('superseded：显示已在另一处运行', async () => {
     mocks.status.mockResolvedValue(superseded)
-    render(<ControlPanel />)
+    renderPanel()
     expect(await screen.findByText('这台电脑已在另一处运行')).toBeInTheDocument()
   })
 })
 
 describe('ControlPanel 提示就近', () => {
   it('检查更新无新版本：提示出现在版本更新卡内', async () => {
-    render(<ControlPanel />)
+    renderPanel()
     fireEvent.click(await screen.findByRole('button', { name: '检查更新' }))
 
     expect(await screen.findByText('已是最新版本')).toBeInTheDocument()
@@ -362,7 +372,7 @@ describe('ControlPanel 提示就近', () => {
 
   it('检查更新失败：错误显示在卡片里', async () => {
     mocks.checkUpdate.mockRejectedValue(new Error('network down'))
-    render(<ControlPanel />)
+    renderPanel()
     fireEvent.click(await screen.findByRole('button', { name: '检查更新' }))
 
     expect(await screen.findByText(/检查更新失败/)).toBeInTheDocument()
@@ -374,7 +384,7 @@ describe('ControlPanel 提示就近', () => {
       dir: 'C:\\Users\\x\\logs',
       files: [{ name: 'daemon.log', size: 12, truncated: false, text: 'hello log\n' }],
     })
-    render(<ControlPanel />)
+    renderPanel()
 
     fireEvent.click(await screen.findByRole('button', { name: '导出日志' }))
 
@@ -388,7 +398,7 @@ describe('ControlPanel 提示就近', () => {
   })
 
   it('导出日志：没有日志文件时给出提示且不弹保存框', async () => {
-    render(<ControlPanel />)
+    renderPanel()
     fireEvent.click(await screen.findByRole('button', { name: '导出日志' }))
 
     expect(await screen.findByText('没有找到日志文件。')).toBeInTheDocument()
@@ -405,7 +415,7 @@ describe('ControlPanel 版本更新文案', () => {
       feedConfigured: false,
       feedReason: null,
     })
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('当前是开发构建，不能自动更新。')).toBeInTheDocument()
     expect(screen.queryByText(/This application is not properly installed/)).not.toBeInTheDocument()
@@ -419,7 +429,7 @@ describe('ControlPanel 版本更新文案', () => {
       feedReason: '更新源地址无效，无法检查更新',
       feedErrorKind: 'invalid',
     })
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('更新源地址无效，无法检查更新。')).toBeInTheDocument()
     expect(screen.queryByText('没有读到服务器地址，暂时无法检查更新。')).not.toBeInTheDocument()
@@ -432,7 +442,7 @@ describe('ControlPanel 版本更新文案', () => {
       feedReason: '未配置 Server，无法检查更新',
       feedErrorKind: 'missing',
     })
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText('没有读到服务器地址，暂时无法检查更新。')).toBeInTheDocument()
     expect(screen.queryByText(/未配置 Server/)).not.toBeInTheDocument()
@@ -443,7 +453,7 @@ describe('ControlPanel 管理员告警', () => {
   it('运行中且未提权：提示点重启', async () => {
     mocks.status.mockResolvedValue({ ...running, elevated: false })
     mocks.hostSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText(/先点上面的「重启」/)).toBeInTheDocument()
   })
@@ -451,7 +461,7 @@ describe('ControlPanel 管理员告警', () => {
   it('正在启动且未提权：提示等启动完成后点重启', async () => {
     mocks.status.mockResolvedValue({ ...starting, elevated: false })
     mocks.hostSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
-    render(<ControlPanel />)
+    renderPanel()
 
     expect(await screen.findByText(/等它启动完成后点「重启」/)).toBeInTheDocument()
   })
@@ -459,7 +469,7 @@ describe('ControlPanel 管理员告警', () => {
 
 describe('ControlPanel 已删除的入口', () => {
   it('没有查看详情、修复管理员权限按钮', async () => {
-    render(<ControlPanel />)
+    renderPanel()
     await screen.findByText('运行状态')
 
     expect(screen.queryByText('查看详情')).not.toBeInTheDocument()
