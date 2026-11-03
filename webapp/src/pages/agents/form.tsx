@@ -773,7 +773,11 @@ export function AgentForm() {
               </div>
             ) : availableModelApis.length <= 1 ? (
               <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
-                {availableModelApis[0] ? formatModelApi(availableModelApis[0]) : '无兼容接口协议'}
+                {modelOptionsPending
+                  ? '加载中…'
+                  : availableModelApis[0]
+                    ? formatModelApi(availableModelApis[0])
+                    : '无兼容接口协议'}
               </div>
             ) : (
               <button
