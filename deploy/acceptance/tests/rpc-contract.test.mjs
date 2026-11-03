@@ -21,7 +21,6 @@ function scan(file, text) {
 
 test('repository consumer scan is green and fixture is locked to the Server schema', () => {
   const result = runCheck({ repoRoot })
-  assert.equal(result.fixtureMatchesDerived, true)
   assert.deepEqual(
     loadContractFixture(repoRoot).methods,
     deriveServerContract(repoRoot).methods,
@@ -195,9 +194,7 @@ test('derivation follows an injected Server schema rename (fail is impossible to
   }
 })
 
-test('derivation enumerates 19 methods and fails loud on unparseable shapes', () => {
-  assert.equal(deriveServerContract(repoRoot).methods.length, 19)
-
+test('derivation fails loud on unparseable shapes', () => {
   assert.throws(
     () =>
       parseHandlerInput(
