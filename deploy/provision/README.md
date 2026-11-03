@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | ① ISO 槽位 | 官方 ISO（原样 dd） | 预留固定大小（默认 12GB），换 ISO / 重装用 |
 | ② `CIDATA` | `autoinstall/user-data` + `meta-data` | ISO9660，固定 64 MiB；ISO9660 只读、不会被固件列为可启动项，避免 BIOS 里多出启动条目 |
-| ③ `beecodeai-backup` | 备份 / 数据卷 | ext4，剩余全部空间；带哨兵，可放企业离线包 |
+| ③ `beecodeai-backup` | 备份 / 数据卷 | ext4，剩余全部空间；带哨兵，可放离线包 |
 
     sudo ./make-usb.sh --list                    # 列出候选 U 盘
     sudo ./make-usb.sh \
@@ -34,8 +34,8 @@
       --expect-model "USB DISK" --expect-serial 0123456789 --expect-size 64 \
       --password '<每台口令>'
 
-- 目标已是本脚本做出来的标准盘时，默认只**换 ISO + 用本仓库最新模板重写 ②**，保留 ③（备份 / 数据 / 企业包）；`--wipe` 才整盘重做。新 ISO 超出 ① 槽位会直接报错（加大 `--iso-slot` 后 `--wipe` 重做）。
-- `--package <离线包目录>` 把企业离线包拷到 ③ 的 `packages/<目录名>/`，与交付 CDN 布局对齐（供自助升级）。
+- 目标已是本脚本做出来的标准盘时，默认只**换 ISO + 用本仓库最新模板重写 ②**，保留 ③（备份 / 数据 / 离线包）；`--wipe` 才整盘重做。新 ISO 超出 ① 槽位会直接报错（加大 `--iso-slot` 后 `--wipe` 重做）。
+- `--package <离线包目录>` 把离线包拷到 ③ 的 `packages/<目录名>/`，与交付 CDN 布局对齐（供自助升级）。
 - `--offline-packages <deb 目录>` 把装机所需 deb 做成 ③ 上的本地 apt 仓库 `offline/apt/`（含 `Packages`/`Packages.gz`）。官方 ISO 自带 noble 源，但**不含 openssh**；补上 `openssh-server`、`openssh-sftp-server`、`openssh-client` 即可离线装上 SSH，整个装机过程不需要外网。
 
   用 `collect-offline-packages.sh <输出目录>` 收集这套 deb：在一台**与目标 ISO 同一 Ubuntu 版本**、能联网的机器上跑，它 `apt-get download` 出这几个包。这些 deb 必须来自**与所用 ISO 同一个 noble 源（同版本）**，才能在 ISO 基础系统的 libc6/libssl3 等依赖上被 apt 解析；换 ISO 后源版本会变，**必须重跑并重新 `--offline-packages` 制作 U 盘**。fresh 和「换 ISO 保留 ③」两条路径都会刷新 ③ 的 `offline/apt/`。

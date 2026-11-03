@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install / disable / uninstall the BeeCodeAI enterprise backup engine; init repos.
+"""Install / disable / uninstall the BeeCodeAI backup engine; init repos.
 
 Usage:
     install.py [--prefix DIR] [--deployment CODE]

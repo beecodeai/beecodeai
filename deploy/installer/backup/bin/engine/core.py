@@ -1,4 +1,4 @@
-"""Shared helpers for the BeeCodeAI enterprise backup engine.
+"""Shared helpers for the BeeCodeAI backup engine.
 
 Deliberately small: configuration parsing (systemd EnvironmentFile compatible),
 the status-directory JSONL contract, USB window mount + locks, and subprocess /

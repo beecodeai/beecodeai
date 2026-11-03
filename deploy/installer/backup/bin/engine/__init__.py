@@ -1,4 +1,4 @@
-"""BeeCodeAI enterprise backup engine - host-side Python implementation.
+"""BeeCodeAI backup engine - host-side Python implementation.
 
 This package replaces the previous Bash scripts. It keeps the frozen contract:
 the status directory under /var/lib/beecodeai-backup/status (schema=1), the

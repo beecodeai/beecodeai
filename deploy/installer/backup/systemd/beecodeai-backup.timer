@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily BeeCodeAI enterprise backup (__DEPLOYMENT__)
+Description=Daily BeeCodeAI backup (__DEPLOYMENT__)
 
 [Timer]
 OnCalendar=*-*-* 02:00:00

@@ -24,7 +24,7 @@ describe('application environment', () => {
     expect(deploymentDisplayName(null)).toBe('艺爪编程')
   })
 
-  it('packages prod with the fixed enterprise name', async () => {
+  it('packages prod with the fixed product name', async () => {
     vi.resetModules()
     vi.stubEnv('BEECODEAI_APP_ENV', 'prod')
     const config = (await import('../../../capacitor.config')).default

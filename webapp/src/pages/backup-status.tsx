@@ -85,7 +85,7 @@ function present(status: BackupStatus): CardPresentation {
     return {
       tone: 'mute',
       label: '自动备份未开启',
-      description: '服务器尚未启用自动备份。在企业版服务器上启用备份定时器后，这里会显示运行状态。',
+      description: '服务器尚未启用自动备份。启用备份定时器后，这里会显示运行状态。',
       icon: DatabaseBackup,
     }
   }

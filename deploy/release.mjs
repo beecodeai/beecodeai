@@ -175,10 +175,6 @@ export function release({
 	return { buildId, directory: finalDir };
 }
 
-export function releaseEnterprise(options = {}) {
-	return release(options);
-}
-
 function printInstructions(result) {
 	console.log("Offline package: " + result.directory);
 	console.log("");

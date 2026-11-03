@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared helpers for the enterprise component installers.
+# Shared helpers for the component installers.
 #
 # Sourced by install.sh and components/*/install.sh. Keep this file free of
 # deployment-specific policy: it only knows how to read/write deploy.env,

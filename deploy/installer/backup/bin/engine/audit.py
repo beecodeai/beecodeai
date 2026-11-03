@@ -1,4 +1,4 @@
-"""Audit for the BeeCodeAI enterprise backup drill (no host Node dependency).
+"""Audit for the BeeCodeAI backup drill (no host Node dependency).
 
 Checks: pg_restore TOC presence + dump sha256 vs MANIFEST, attachment
 file/byte counts vs MANIFEST, deploy.env sha, Gitea (repositories + database
