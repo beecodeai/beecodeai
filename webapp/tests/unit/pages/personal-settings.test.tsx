@@ -5,13 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   copy: vi.fn(),
   logout: vi.fn(),
+  changeServer: vi.fn(),
   switchServer: vi.fn(),
+  isTauri: vi.fn(),
 }))
 
 vi.mock('@/app/app-controller', () => ({
   useAppRuntime: () => ({
     user: { displayName: 'boss', email: 'noreply@beecodeai.com' },
     logout: mocks.logout,
+    changeServer: mocks.changeServer,
     switchServer: mocks.switchServer,
   }),
 }))
@@ -21,6 +24,7 @@ vi.mock('@/services/agent-client', () => ({
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: mocks.copy, copied: false }),
 }))
+vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
 
 import { PersonalSettings } from '@/pages/personal-settings'
 
@@ -28,6 +32,8 @@ describe('Personal settings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.copy.mockResolvedValue(undefined)
+    mocks.changeServer.mockResolvedValue(undefined)
+    mocks.isTauri.mockReturnValue(false)
   })
 
   it('shows plain identity facts, the complete Server URL, and copies the original value', () => {
@@ -60,7 +66,18 @@ describe('Personal settings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '更换服务器' }))
     expect(confirm).not.toHaveBeenCalled()
-    expect(mocks.switchServer).toHaveBeenCalledOnce()
+    expect(mocks.changeServer).toHaveBeenCalledOnce()
+  })
+
+  it('hides the change Server action on desktop, where it lives on the local page', () => {
+    mocks.isTauri.mockReturnValue(true)
+    render(
+      <MemoryRouter>
+        <PersonalSettings />
+      </MemoryRouter>,
+    )
+
+    expect(screen.queryByRole('button', { name: '更换服务器' })).not.toBeInTheDocument()
   })
 
   it('opens the existing password page and logs out directly', () => {

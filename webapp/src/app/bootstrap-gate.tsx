@@ -10,11 +10,11 @@ interface BootstrapGateProps {
 
 export function BootstrapGate({ children }: BootstrapGateProps) {
   const runtime = useAppRuntime()
-  const { status, error, retry, handleSetupComplete } = runtime
+  const { status, error, retry } = runtime
   if (status === 'setup') {
     return (
       <SetupScreen
-        onComplete={handleSetupComplete}
+        onConnect={runtime.connectServer}
         onCancel={runtime.setupCanGoBack ? runtime.cancelServerSwitch : undefined}
       />
     )

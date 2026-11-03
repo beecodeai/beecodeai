@@ -6,13 +6,17 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { errorText } from '@/lib/sdk'
 import { getServerUrl } from '@/services/agent-client'
+import { isTauri } from '@/utils/platform'
 
 export function PersonalSettings() {
   const runtime = useAppRuntime()
   const navigate = useNavigate()
   const { copy, copied } = useClipboard()
   const [serverUrl] = useState(() => getServerUrl())
+  const [changingServer, setChangingServer] = useState(false)
+  const [changeServerError, setChangeServerError] = useState<string | null>(null)
 
   return (
     <PageLayout className="bg-muted">
@@ -61,9 +65,31 @@ export function PersonalSettings() {
           </div>
         </section>
 
-        <div className="mt-4 bg-background">
-          <ActionRow icon={RefreshCw} label="更换服务器" onClick={() => runtime.switchServer()} />
-        </div>
+        {!isTauri() ? (
+          <div className="mt-4 bg-background">
+            <ActionRow
+              icon={RefreshCw}
+              label={changingServer ? '更换中…' : '更换服务器'}
+              onClick={() => {
+                if (changingServer) return
+                setChangingServer(true)
+                setChangeServerError(null)
+                void runtime
+                  .changeServer()
+                  .then(() => navigate('/home'))
+                  .catch((cause: unknown) => {
+                    setChangeServerError(errorText(cause))
+                    setChangingServer(false)
+                  })
+              }}
+            />
+            {changeServerError ? (
+              <p role="alert" className="px-4 pb-3 text-sm text-destructive">
+                {changeServerError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </main>
     </PageLayout>
   )

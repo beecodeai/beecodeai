@@ -1,5 +1,7 @@
 import { Loader2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import {
   Button,
   Dialog,
@@ -21,6 +23,7 @@ import {
   type HostSettings,
   type UpdateStatus,
 } from '@/services/control-plane'
+import { getServerUrl } from '@/services/server-url'
 import { buildLogExportText, logExportFilename } from './log-export'
 import {
   clearRemovedInSession,
@@ -164,6 +167,11 @@ function ErrorBox({
 
 /** 控制面「本机」：与业务 Server/登录互不耦合。 */
 export function ControlPanel() {
+  const appRuntime = useOptionalAppRuntime()
+  const navigate = useNavigate()
+  const [serverUrl] = useState(() => getServerUrl())
+  const [changingServer, setChangingServer] = useState(false)
+  const [changeServerError, setChangeServerError] = useState<string | null>(null)
   const [status, setStatus] = useState<ControlPlaneStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [hostSettings, setHostSettings] = useState<HostSettings | null>(null)
@@ -482,6 +490,36 @@ export function ControlPanel() {
           <h1 className="text-lg font-semibold">本机</h1>
           <p className="mt-1 text-sm text-muted-foreground">这台电脑上的艺爪编程服务</p>
         </header>
+        {serverUrl ? (
+          <div className="flex items-center gap-2 border-b border-border pb-3 text-sm text-muted-foreground">
+            <span className="shrink-0">当前服务器</span>
+            <span className="text-scroll text-foreground">{serverUrl}</span>
+            <button
+              type="button"
+              className="ml-auto shrink-0 text-primary disabled:opacity-50"
+              disabled={changingServer}
+              onClick={() => {
+                if (changingServer || !appRuntime) return
+                setChangingServer(true)
+                setChangeServerError(null)
+                void appRuntime
+                  .changeServer()
+                  .then(() => navigate('/home'))
+                  .catch((cause: unknown) => {
+                    setChangeServerError(errorText(cause))
+                    setChangingServer(false)
+                  })
+              }}
+            >
+              {changingServer ? '更换中…' : '更换服务器'}
+            </button>
+          </div>
+        ) : null}
+        {changeServerError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {changeServerError}
+          </p>
+        ) : null}
 
         {pageState === 'loading' ? (
           <Card title="运行状态">

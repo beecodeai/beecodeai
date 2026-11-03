@@ -22,17 +22,18 @@ function runtime(status: AppState['status'] = 'login'): AppState {
     status,
     error: null,
     authMessage: null,
-    authDraft: null,
     user: null,
     serverBuild: { state: 'ready' },
     setupCanGoBack: false,
+    bootstrapCode: null,
     retry: vi.fn(),
     handleSetupComplete: vi.fn(),
     cancelServerSwitch: vi.fn(),
-    clearAuthDraft: vi.fn(),
     establishSession: vi.fn(),
     refreshUser: vi.fn(),
     logout: vi.fn(),
+    connectServer: vi.fn(),
+    changeServer: vi.fn(),
     switchServer: vi.fn(),
   }
 }
@@ -182,6 +183,14 @@ describe('Human auth forms', () => {
     expect(screen.getByPlaceholderText('密码')).toHaveValue('')
   })
 
+  it('prefills the bootstrap code carried from the local server', () => {
+    const app = runtime('bootstrap')
+    app.bootstrapCode = 'ABCD1234'
+    render(<HumanAuthScreen runtime={app} />)
+
+    expect(screen.getByPlaceholderText('8位登录码')).toHaveValue('ABCD1234')
+  })
+
   it('clears the acceptance login hash after a successful login', async () => {
     mocks.login.mockResolvedValue({ token: 'acceptance-token' })
     window.location.hash =
@@ -194,41 +203,19 @@ describe('Human auth forms', () => {
     expect(window.location.hash).toBe('')
   })
 
-  it.each(['login', 'bootstrap'] as const)('shows the current Server card in %s mode', (status) => {
-    const app = runtime(status)
-    render(<HumanAuthScreen runtime={app} />)
+  it.each(['login', 'bootstrap'] as const)(
+    'shows the current Server card in %s mode',
+    async (status) => {
+      const app = runtime(status)
+      render(<HumanAuthScreen runtime={app} />)
 
-    expect(screen.getByText('当前服务器')).toBeInTheDocument()
-    expect(screen.getByText('https://server.example.com:9630/full')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '更换' }))
+      expect(screen.getByText('当前服务器')).toBeInTheDocument()
+      expect(screen.getByText('https://server.example.com:9630/full')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: '更换' }))
 
-    expect(app.switchServer).toHaveBeenCalledWith(
-      expect.objectContaining({ mode: status === 'bootstrap' ? 'bootstrap' : 'login' }),
-    )
-  })
-
-  it('restores the account mode and unsubmitted fields from an in-memory draft', () => {
-    const app = runtime()
-    app.authDraft = {
-      mode: 'reset',
-      email: 'human@example.test',
-      displayName: '',
-      code: 'ABCDEFGHIJKL',
-      password: 'password1',
-      confirmPassword: 'password1',
-      error: '尚未提交',
-    }
-
-    render(<HumanAuthScreen runtime={app} />)
-
-    expect(screen.getByRole('heading', { name: '重置密码' })).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('human@example.test')
-    expect(screen.getByPlaceholderText('12位重置码')).toHaveValue('ABCDEFGHIJKL')
-    expect(screen.getByPlaceholderText('新密码')).toHaveValue('password1')
-    expect(screen.getByPlaceholderText('再次输入新密码')).toHaveValue('password1')
-    expect(screen.getByRole('alert')).toHaveTextContent('尚未提交')
-    expect(app.clearAuthDraft).toHaveBeenCalledOnce()
-  })
+      await waitFor(() => expect(app.changeServer).toHaveBeenCalledOnce())
+    },
+  )
 
   it('shows the server-provided retry duration for TooManyRequests', async () => {
     mocks.login.mockRejectedValue(

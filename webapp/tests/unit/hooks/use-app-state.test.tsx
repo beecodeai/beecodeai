@@ -22,7 +22,13 @@ const mocks = vi.hoisted(() => ({
   setSession: vi.fn(),
   removeSession: vi.fn(),
   setServerUrl: vi.fn(),
+  clearServerUrl: vi.fn(),
+  createClient: vi.fn(),
+  closeClient: vi.fn(),
   clearAppData: vi.fn(),
+  isTauri: vi.fn(),
+  controlStatus: vi.fn(),
+  uninstallDaemon: vi.fn(),
   humanSessionInvalidListener: null as
     | null
     | ((context: { error: { code: string }; client: unknown; credential: string }) => void),
@@ -37,10 +43,17 @@ const mocks = vi.hoisted(() => ({
   openTaskIds: [] as number[],
 }))
 
+vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
+vi.mock('@/services/control-plane', () => ({
+  controlPlane: { status: mocks.controlStatus, uninstallDaemon: mocks.uninstallDaemon },
+}))
 vi.mock('@/services/server-url', () => ({
   getServerUrl: mocks.getServerUrl,
   setServerUrl: mocks.setServerUrl,
+  clearServerUrl: mocks.clearServerUrl,
+  normalizeServerUrl: (value: string) => value.trim().replace(/\/$/, ''),
 }))
+vi.mock('@/lib/sdk/client', () => ({ createClient: mocks.createClient }))
 vi.mock('@/services/agent-client', () => ({
   getClient: mocks.getClient,
   initClient: mocks.initClient,
@@ -117,6 +130,15 @@ describe('useAppState Server bootstrap', () => {
       mocks.getServerUrl.mockReturnValue(url)
       return url
     })
+    mocks.clearServerUrl.mockImplementation(() => {
+      mocks.getServerUrl.mockReturnValue(null)
+    })
+    mocks.closeClient.mockResolvedValue(undefined)
+    mocks.createClient.mockReturnValue({
+      server: { health: mocks.health },
+      auth: { login: mocks.authLogin },
+      close: mocks.closeClient,
+    })
     mocks.getClient.mockReturnValue({
       server: { health: mocks.health },
       auth: { me: mocks.authMe, login: mocks.authLogin, logout: mocks.authLogout },
@@ -149,6 +171,9 @@ describe('useAppState Server bootstrap', () => {
       },
       authSession: { id: 2, createdAt: 2 },
     })
+    mocks.isTauri.mockReturnValue(false)
+    mocks.controlStatus.mockResolvedValue({ configured: true })
+    mocks.uninstallDaemon.mockResolvedValue(undefined)
     mocks.ensureConnected.mockResolvedValue(undefined)
     mocks.disconnect.mockResolvedValue(undefined)
     mocks.disconnectRealtime.mockResolvedValue(undefined)
@@ -172,6 +197,102 @@ describe('useAppState Server bootstrap', () => {
     ]) {
       mock.mockResolvedValue(undefined)
     }
+  })
+
+  it('logs in through the connect screen with address and account on one page', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.connectServer('https://next.example.test', 'next@example.test', 'secret')
+    })
+
+    expect(mocks.authLogin).toHaveBeenCalledWith({ email: 'next@example.test', password: 'secret' })
+    expect(mocks.setServerUrl).toHaveBeenCalledWith('https://next.example.test')
+    expect(result.current.status).toBe('ready')
+  })
+
+  it('routes an uninitialized Server to claim without requiring an account', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.health.mockResolvedValue({ ok: true, initialized: false })
+
+    await act(async () => {
+      await result.current.connectServer('https://next.example.test', '', '')
+    })
+
+    expect(mocks.authLogin).not.toHaveBeenCalled()
+    expect(mocks.setServerUrl).toHaveBeenCalledWith('https://next.example.test')
+    await waitFor(() => expect(result.current.status).toBe('bootstrap'))
+  })
+
+  it('requires an account only after the Server is known to be initialized', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.health.mockResolvedValue({ ok: true, initialized: true })
+
+    await act(async () => {
+      await expect(
+        result.current.connectServer('https://next.example.test', '', 'secret'),
+      ).rejects.toThrow('请输入邮箱')
+    })
+
+    expect(mocks.authLogin).not.toHaveBeenCalled()
+  })
+
+  it('uninstalls the daemon before clearing the current Server on desktop', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.changeServer()
+    })
+
+    expect(mocks.uninstallDaemon).toHaveBeenCalledOnce()
+    expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
+    expect(result.current.status).toBe('setup')
+  })
+
+  it('does not uninstall when the daemon is not configured', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.controlStatus.mockResolvedValue({ configured: false })
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.changeServer()
+    })
+
+    expect(mocks.uninstallDaemon).not.toHaveBeenCalled()
+    expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the current Server when daemon uninstall fails', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.uninstallDaemon.mockRejectedValue(new Error('uninstall failed'))
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await expect(
+      act(async () => {
+        await result.current.changeServer()
+      }),
+    ).rejects.toThrow('卸载守护进程失败')
+
+    expect(mocks.clearServerUrl).not.toHaveBeenCalled()
+  })
+
+  it('clears the current Server and returns to setup on change', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.changeServer()
+    })
+
+    expect(mocks.clearServerUrl).toHaveBeenCalledOnce()
+    expect(result.current.status).toBe('setup')
   })
 
   it('loads bounded Task and Session summaries before becoming ready', async () => {
@@ -453,25 +574,14 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.status).toBe('setup')
   })
 
-  it('returns to bootstrap with its draft after cancelling Server switching', async () => {
+  it('returns to bootstrap after cancelling Server switching', async () => {
     mocks.health.mockResolvedValue({ ok: true, initialized: false })
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('bootstrap'))
-    const draft = {
-      mode: 'bootstrap' as const,
-      email: 'admin@example.test',
-      displayName: 'Admin',
-      code: 'ABCDEFGH',
-      password: 'password1',
-      confirmPassword: 'password1',
-      error: '',
-    }
-
-    act(() => result.current.switchServer(draft))
+    act(() => result.current.switchServer())
     act(() => result.current.cancelServerSwitch())
 
     expect(result.current.status).toBe('bootstrap')
-    expect(result.current.authDraft).toEqual(draft)
   })
 
   it('returns to the same initialization error after cancelling Server switching', async () => {
@@ -509,30 +619,15 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.setupCanGoBack).toBe(false)
   })
 
-  it('restores an account form draft after cancelling Server switching', async () => {
-    const { result, rerender } = renderHook(() => useAppState())
+  it('carries the local server bootstrap code into the claim screen', async () => {
+    const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
-    await act(async () => result.current.logout())
-    const draft = {
-      mode: 'reset' as const,
-      email: 'human@example.test',
-      displayName: '',
-      code: 'ABCDEFGHIJKL',
-      password: 'password1',
-      confirmPassword: 'password1',
-      error: '',
-    }
+    mocks.health.mockResolvedValue({ ok: true, initialized: false })
 
-    act(() => result.current.switchServer(draft))
-    expect(result.current.authDraft).toEqual(draft)
+    act(() => result.current.handleSetupComplete('http://127.0.0.1:9632', 'ABCD1234'))
 
-    act(() => result.current.cancelServerSwitch())
-    expect(result.current.status).toBe('login')
-    expect(result.current.authDraft).toEqual(draft)
-
-    act(() => result.current.clearAuthDraft())
-    rerender()
-    expect(result.current.authDraft).toBeNull()
+    await waitFor(() => expect(result.current.status).toBe('bootstrap'))
+    expect(result.current.bootstrapCode).toBe('ABCD1234')
   })
 
   it('shows an initialization error when any shared snapshot cannot be loaded', async () => {
