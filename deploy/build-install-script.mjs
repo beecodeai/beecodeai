@@ -51,7 +51,7 @@ export function buildInstallScript(context) {
 			"",
 			"本包内有两个安装器，各装各的，**不能装在同一个部署代号上**（容器名与 compose 项目名会撞）：",
 			"",
-			"- install-quick.sh：一键安装，只装 server + postgres + meilisearch；不需要 root，支持 Linux / macOS / WSL2，中文输出带访问地址与登录码。推荐用这个。",
+			"- install-quick.sh：一键安装 server + postgres + meilisearch，并在 Linux / macOS 上把本机守护进程一起装好（--no-daemon 可跳过）；不需要 root，装守护进程时会用 sudo；支持 Linux / macOS / WSL2，中文输出带访问地址与登录码。推荐用这个。",
 			"- install.sh：组件安装器，能力更全（可加 Gitea / runner / 备份），需要 root，仅 Linux。本说明后面写的都是它。",
 			"",
 			"两者都按同目录有没有 images/<arch>/ 决定离线 load 还是在线 pull。",

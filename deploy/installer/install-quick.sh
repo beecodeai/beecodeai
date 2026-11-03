@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# BeeCodeAI 一键安装器（独立版）：起服务端 + PostgreSQL + Meilisearch，打印访问地址和登录码。
+# BeeCodeAI 一键安装器（独立版）：起服务端 + PostgreSQL + Meilisearch，并在本机装好守护进程，打印访问地址和登录码。
 #
 # 用法：
 #   curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh
-#   bash /tmp/beecodeai-install.sh [--deployment <代号>] [--port <端口>] [--public-url <URL>]
+#   bash /tmp/beecodeai-install.sh [--deployment <代号>] [--port <端口>] [--public-url <URL>] [--no-daemon]
 #
-# 说明：不需要 root；只有「装 Docker」和「Docker 权限不足改走 sudo」会用到 sudo。
+# 说明：不需要 root；只有「装 Docker」「Docker 权限不足改走 sudo」「安装本机守护进程」会用到 sudo。
 
 # 管道守卫（POSIX 兼容，必须在 set -euo pipefail 之前）：
 # 从管道读入时 $0 不是文件，直接给出正确用法，不让 shell 报 Illegal option。
@@ -29,7 +29,7 @@ SERVER_IMAGE="beecodeai-server:${BUILD_ID}"
 
 usage() {
   cat <<USAGE
-一键安装 BeeCodeAI 服务端（服务端 + PostgreSQL + Meilisearch）。
+一键安装 BeeCodeAI（服务端 + PostgreSQL + Meilisearch + 本机守护进程）。
 
 用法：
   bash install-quick.sh [参数]
@@ -38,12 +38,19 @@ usage() {
   --deployment <代号>   部署代号，默认 prod；目录 ~/deploy/beecodeai-<代号>/
   --port <端口>         服务端端口，默认 9630
   --public-url <URL>    对外访问地址，默认自动探测
+  --no-daemon           只安装服务端，不安装也不升级本机守护进程（已装的保持原样）
   --install-docker      只安装 Docker 并退出（macOS 不支持）
   -h, --help            显示本帮助
 
+退出码：
+  0  服务端与守护进程都已就绪（--no-daemon 时为服务端就绪）
+  1  安装失败，服务端没有就绪
+  2  服务端已就绪、可以登录使用，但本机守护进程没有装好（按提示重跑即可补装）
+
 说明：
-  不需要 root；只有装 Docker、或 Docker 权限不足改走 sudo 时会用到 sudo。
+  不需要 root；只有装 Docker、安装本机守护进程（systemd / launchd 服务）、或 Docker 权限不足时会用到 sudo。
   带参数重跑 = 升级/重配置；不带参数重跑沿用 config/deploy.env 里的值。
+  已装过守护进程时重跑 = 重装/升级守护进程（不改配置，重新拉起服务）。
 USAGE
 }
 
@@ -58,12 +65,14 @@ DEPLOYMENT_ARG=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
 INSTALL_DOCKER_ONLY=0
+INSTALL_DAEMON=1
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --deployment) DEPLOYMENT_ARG=${2:-}; [ -n "$DEPLOYMENT_ARG" ] || fail "--deployment 需要一个值"; shift 2 ;;
     --port) PORT_ARG=${2:-}; [ -n "$PORT_ARG" ] || fail "--port 需要一个值"; shift 2 ;;
     --public-url) PUBLIC_URL_ARG=${2:-}; [ -n "$PUBLIC_URL_ARG" ] || fail "--public-url 需要一个值"; shift 2 ;;
+    --no-daemon) INSTALL_DAEMON=0; shift ;;
     --install-docker) INSTALL_DOCKER_ONLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail "未知参数：$1" ;;
@@ -778,6 +787,152 @@ docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orp
 wait_ready "beecodeai-server-$DEPLOYMENT" 300 || exit 1
 log "BeeCodeAI Server 就绪"
 
+# ---- 本机守护进程 -----------------------------------------------------------
+
+DAEMON_STATUS=""
+DAEMON_HINT="修好后重跑本命令即可补装"
+
+daemon_config_file() { printf '%s' "$HOME/.beecodeai-$DEPLOYMENT/daemon-config.json"; }
+
+daemon_config_server_url() {
+  sed -n 's/.*"serverUrl":"\([^"]*\)".*/\1/p' "$(daemon_config_file)" 2>/dev/null | sed -n '1p'
+}
+
+daemon_service_active() {
+  if [ "$OS" = "Darwin" ]; then
+    launchctl print "system/com.beecodeai.daemon.$DEPLOYMENT" >/dev/null 2>&1
+  else
+    systemctl is-active --quiet "beecodeai-daemon-$DEPLOYMENT" 2>/dev/null
+  fi
+}
+
+# 0=已认领，1=未认领，2=读不到
+server_initialized() {
+  local body
+  body=$(curl -fsS --max-time 10 -X POST -H 'content-type: application/json' \
+    --data '{}' "$PUBLIC_URL/api/server/health" 2>/dev/null) || return 2
+  case "$body" in
+    *'"initialized":true'*) return 0 ;;
+    *'"initialized":false'*) return 1 ;;
+  esac
+  return 2
+}
+
+# 0=成功（stdout 是安装配置），2=已认领，1=其它失败
+fetch_daemon_config() {
+  local response code body config
+  response=$(curl -sS --max-time 30 -X POST -H 'content-type: application/json' \
+    --data "{\"bootstrapCode\":\"${BOOTSTRAP_CODE}\"}" -w '\n%{http_code}' \
+    "$PUBLIC_URL/api/bootstrap/daemonInstallConfig" 2>/dev/null) || return 1
+  code=${response##*$'\n'}
+  body=${response%$'\n'*}
+  case "$code" in
+    200) ;;
+    409) return 2 ;;
+    *) return 1 ;;
+  esac
+  config=$(printf '%s' "$body" | sed -n 's/.*"daemonInstallConfig":"\([A-Za-z0-9_-]*\)".*/\1/p')
+  [ -n "$config" ] || return 1
+  printf '%s' "$config"
+}
+
+# $1 = 安装配置；空 = 用本机已有配置重装
+install_daemon_bootstrap() {
+  local config="${1:-}" dir rc=0
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-daemon.XXXXXX") || return 1
+  if ! curl -fsSL --max-time 120 "$PUBLIC_URL/install.sh" -o "$dir/install.sh"; then
+    rm -rf "$dir"
+    return 1
+  fi
+  if [ -n "$config" ]; then
+    bash "$dir/install.sh" --config "$config" || rc=$?
+  else
+    bash "$dir/install.sh" || rc=$?
+  fi
+  rm -rf "$dir"
+  return "$rc"
+}
+
+install_local_daemon() {
+  if ! command -v curl >/dev/null 2>&1; then
+    DAEMON_STATUS="本机没有 curl"
+    DAEMON_HINT="装好 curl 后重跑本命令"
+    return 1
+  fi
+  if [ "$OS" = "Darwin" ]; then
+    if ! command -v launchctl >/dev/null 2>&1; then
+      DAEMON_STATUS="本机没有 launchctl"
+      DAEMON_HINT="换一台 macOS 机器，或加 --no-daemon 只装服务端"
+      return 1
+    fi
+  elif [ ! -d /run/systemd/system ]; then
+    DAEMON_STATUS="本机没有 systemd，装不了守护进程"
+    DAEMON_HINT="开启 systemd 后重跑，或加 --no-daemon 只装服务端"
+    return 1
+  fi
+
+  local state=0 config="" code=0
+  server_initialized || state=$?
+  case "$state" in
+    0|1) ;;
+    *)
+      DAEMON_STATUS="读取服务端状态失败"
+      DAEMON_HINT="检查服务端日志后重跑本命令"
+      return 1
+      ;;
+  esac
+
+  if [ "$state" -eq 1 ]; then
+    config=$(fetch_daemon_config) || code=$?
+    if [ "$code" -eq 2 ]; then
+      # 刚刚被认领：接口已关闭，按已认领处理
+      state=0
+      config=""
+    elif [ "$code" -ne 0 ]; then
+      DAEMON_STATUS="获取守护进程安装配置失败"
+      DAEMON_HINT="检查登录码和服务端日志后重跑本命令"
+      return 1
+    fi
+  fi
+
+  if [ "$state" -eq 1 ]; then
+    log "安装本机守护进程（需下载约 100–120MB，注册服务需要 sudo）…"
+    install_daemon_bootstrap "$config" || {
+      DAEMON_STATUS="安装失败"
+      return 1
+    }
+  elif [ -f "$(daemon_config_file)" ]; then
+    local configured_url=""
+    configured_url=$(daemon_config_server_url)
+    if [ -n "$configured_url" ] && [ "$configured_url" != "$PUBLIC_URL" ]; then
+      DAEMON_STATUS="配置的服务器地址是 $configured_url，与本次 $PUBLIC_URL 不一致"
+      DAEMON_HINT="登录后到「电脑」页重新安装这台机器（重跑本命令不会改地址）"
+      return 1
+    fi
+    log "重装本机守护进程（需下载约 100–120MB，注册服务需要 sudo）…"
+    install_daemon_bootstrap "" || {
+      DAEMON_STATUS="重装失败"
+      return 1
+    }
+  else
+    DAEMON_STATUS="系统已完成初始化，无法自动配置"
+    DAEMON_HINT="登录后到「电脑」页添加这台机器"
+    return 1
+  fi
+
+  if daemon_service_active; then
+    DAEMON_STATUS="已安装并运行"
+    return 0
+  fi
+  DAEMON_STATUS="已安装，但服务没有运行"
+  return 1
+}
+
+DAEMON_OK=1
+if [ "$INSTALL_DAEMON" -eq 1 ]; then
+  install_local_daemon || DAEMON_OK=0
+fi
+
 # ---- 输出 -------------------------------------------------------------------
 
 SLEEP_HINT="这台电脑睡眠或关机后，服务会停止"
@@ -786,10 +941,17 @@ if [ "$OS" = "Darwin" ]; then
 fi
 
 log ""
-log "安装完成"
+if [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_OK" -eq 0 ]; then
+  log "服务端已就绪"
+else
+  log "安装完成"
+fi
 log ""
 log "  访问地址  $PUBLIC_URL"
 log "  登录码    ${BOOTSTRAP_CODE}（仅在还没有设置管理员密码时有效）"
+if [ "$INSTALL_DAEMON" -eq 1 ]; then
+  log "  守护进程  $DAEMON_STATUS"
+fi
 log "  下一步    浏览器打开访问地址，输入登录码，设置管理员密码"
 log ""
 log "  配置目录  ${CONFIG_FILE}（含数据库口令和主密钥，请勿删除）"
@@ -799,6 +961,17 @@ log "  提示      $SLEEP_HINT"
 if [ "$PUBLIC_URL_FALLBACK" -eq 1 ]; then
   log ""
   log "  提示      没探测到局域网地址，现在只能本机访问；要让其他电脑或手机访问，重跑并加 --public-url"
+fi
+if [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_OK" -eq 0 ]; then
+  log ""
+  log "  $DAEMON_HINT"
+  if [ "$OS" = "Darwin" ]; then
+    log "  日志      ~/.beecodeai-$DEPLOYMENT/logs/"
+  else
+    log "  日志      sudo journalctl -u beecodeai-daemon-$DEPLOYMENT -n 100"
+  fi
+  log ""
+  exit 2
 fi
 log ""
 

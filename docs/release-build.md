@@ -66,7 +66,7 @@ Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows
 产出 `dist/release/beecodeai-<buildId>/`：
 
     install.sh                   组件安装器（完整能力：可加 Gitea / runner / 备份；冻结，只维护不改造）
-    install-quick.sh             一键安装器（推荐：只装 server + postgres + meilisearch）
+    install-quick.sh             一键安装器（推荐：装 server + postgres + meilisearch，并装本机守护进程）
     README.md
     SHA256SUMS
     images/amd64/  6 个 .docker
