@@ -577,6 +577,17 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.setupCanGoBack).toBe(false)
   })
 
+  it('carries the local server bootstrap code into the claim screen', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    mocks.health.mockResolvedValue({ ok: true, initialized: false })
+
+    act(() => result.current.handleSetupComplete('http://127.0.0.1:9632', 'ABCD1234'))
+
+    await waitFor(() => expect(result.current.status).toBe('bootstrap'))
+    expect(result.current.bootstrapCode).toBe('ABCD1234')
+  })
+
   it('shows an initialization error when any shared snapshot cannot be loaded', async () => {
     mocks.fetchProviders.mockRejectedValue(new Error('provider snapshot unavailable'))
 

@@ -183,6 +183,14 @@ describe('Human auth forms', () => {
     expect(screen.getByPlaceholderText('密码')).toHaveValue('')
   })
 
+  it('prefills the bootstrap code carried from the local server', () => {
+    const app = runtime('bootstrap')
+    app.bootstrapCode = 'ABCD1234'
+    render(<HumanAuthScreen runtime={app} />)
+
+    expect(screen.getByPlaceholderText('8位登录码')).toHaveValue('ABCD1234')
+  })
+
   it('clears the acceptance login hash after a successful login', async () => {
     mocks.login.mockResolvedValue({ token: 'acceptance-token' })
     window.location.hash =
