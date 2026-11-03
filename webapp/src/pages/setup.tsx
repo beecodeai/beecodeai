@@ -17,7 +17,6 @@ import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { getServerUrl, normalizeServerUrl } from '@/services/server-url'
-import { tauriInvoke } from '@/services/tauri-invoke'
 import { isTauri } from '@/utils/platform'
 
 interface SetupScreenProps {
@@ -59,7 +58,7 @@ export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
   useEffect(() => {
     if (!capable || mode !== 'entry') return
     let cancelled = false
-    void tauriInvoke('local_server_status')
+    void controlPlane.localServerStatus()
       .then(() => {
         if (!cancelled) setCanCreateLocal(true)
       })

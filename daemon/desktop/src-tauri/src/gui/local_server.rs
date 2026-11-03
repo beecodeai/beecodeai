@@ -32,7 +32,6 @@ pub struct DockerStatus {
     pub found: bool,
     pub running: bool,
     pub compose: bool,
-    pub needs_sudo: bool,
     pub detail: String,
 }
 
@@ -41,14 +40,11 @@ pub struct DockerStatus {
 pub struct WslStatus {
     pub available: bool,
     pub distro: String,
-    pub detail: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalServerStatus {
-    pub platform: String,
-    pub supported: bool,
     pub ready: bool,
     pub guidance: String,
     pub wsl: Option<WslStatus>,
@@ -62,15 +58,12 @@ pub struct LocalServerStatus {
     pub local_only: bool,
     pub bootstrap_code: Option<String>,
     pub deployment: String,
-    pub env_path: String,
     pub error: Option<String>,
 }
 
 impl LocalServerStatus {
     fn empty() -> Self {
         Self {
-            platform: platform_name().to_owned(),
-            supported: false,
             ready: false,
             guidance: String::new(),
             wsl: None,
@@ -78,7 +71,6 @@ impl LocalServerStatus {
                 found: false,
                 running: false,
                 compose: false,
-                needs_sudo: false,
                 detail: String::new(),
             },
             installed: false,
@@ -89,19 +81,8 @@ impl LocalServerStatus {
             local_only: false,
             bootstrap_code: None,
             deployment: DEPLOYMENT.to_owned(),
-            env_path: deploy_env_path(),
             error: None,
         }
-    }
-}
-
-fn platform_name() -> &'static str {
-    if cfg!(windows) {
-        "windows"
-    } else if cfg!(target_os = "macos") {
-        "macos"
-    } else {
-        "linux"
     }
 }
 
@@ -135,6 +116,7 @@ fn install_ready(has_docker: bool, running: bool, compose: bool, sudo_nopass: bo
 }
 
 /// 运行一条命令并取 UTF-8 输出（Windows 下不弹控制台窗口）。
+#[cfg(windows)]
 fn run_output(command: &mut Command) -> Result<String, String> {
     let label = command_label(command);
     let output = command
@@ -151,6 +133,7 @@ fn run_output(command: &mut Command) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+#[cfg(windows)]
 fn command_label(command: &Command) -> String {
     let program = command.get_program().to_string_lossy().into_owned();
     let args: Vec<String> = command
@@ -183,7 +166,6 @@ else
 fi
 if command -v docker >/dev/null 2>&1; then
   echo 'docker=found'
-  printf 'context=%s\n' "$(docker context show 2>/dev/null)"
   if docker info >/dev/null 2>&1; then
     echo 'access=user'
   elif sudo -n docker info >/dev/null 2>&1; then
@@ -194,7 +176,6 @@ if command -v docker >/dev/null 2>&1; then
   if docker compose version >/dev/null 2>&1; then echo 'compose=ok'; else echo 'compose=missing'; fi
 else
   echo 'docker=missing'
-  echo 'context='
   echo 'access=denied'
   echo 'compose=missing'
 fi
@@ -217,11 +198,6 @@ fi
     let has_docker = vars.get("docker").map(String::as_str) == Some("found");
     let access = vars.get("access").cloned().unwrap_or_default();
     let compose = vars.get("compose").map(String::as_str) == Some("ok");
-    // Docker Desktop 的 WSL 集成会把容器端口发布到 Windows 宿主（局域网可达）；
-    // WSL 里自装的 Docker Engine 只走 NAT，Windows 之外访问不到。
-    let context = vars.get("context").cloned().unwrap_or_default();
-    status.local_only = !context.starts_with("desktop");
-
     status.wsl = Some(WslStatus {
         available: !distro.is_empty(),
         distro: if distro.is_empty() {
@@ -248,7 +224,6 @@ fi
             "Docker 在运行，但当前用户没有权限".to_owned()
         },
     };
-    status.supported = true;
     status.ready = install_ready(has_docker, running, compose, sudo == "nopass");
     status.guidance = wsl_guidance(&status);
     status
@@ -291,17 +266,15 @@ fn docker_binary() -> Option<String> {
 #[cfg(not(windows))]
 fn detect() -> LocalServerStatus {
     let mut status = LocalServerStatus::empty();
-    status.supported = true;
     let Some(docker) = docker_binary() else {
         status.docker = DockerStatus {
             found: false,
             running: false,
             compose: false,
-            needs_sudo: false,
-            detail: "没有检测到 Docker".to_owned(),
+                detail: "没有检测到 Docker".to_owned(),
         };
         status.guidance =
-            "先安装并启动 Docker Desktop 或 OrbStack，再点「重新检测」。安装完 Docker 后重试即可。"
+            "先安装并启动 Docker，再点「重新检测」。"
                 .to_owned();
         return status;
     };
@@ -321,16 +294,15 @@ fn detect() -> LocalServerStatus {
         found: true,
         running,
         compose,
-        needs_sudo: false,
         detail: if running {
             String::new()
         } else {
             "Docker 已安装，但没有运行".to_owned()
         },
     };
-    status.ready = running && compose;
+    status.ready = install_ready(true, running, compose, false);
     status.guidance = if !running {
-        "Docker 没在运行。先启动 Docker Desktop 或 OrbStack，再点「重新检测」。".to_owned()
+        "Docker 没在运行。先启动 Docker，再点「重新检测」。".to_owned()
     } else if !compose {
         "Docker 缺 Compose v2，请先装好 Docker Compose v2。".to_owned()
     } else {
@@ -416,6 +388,18 @@ fn health(url: &str) -> Option<Health> {
     })
 }
 
+fn is_loopback_url(url: &str) -> bool {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split('/').next().unwrap_or(rest);
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = if host.starts_with('[') {
+        host.split(']').next().unwrap_or(host).trim_start_matches('[').to_owned()
+    } else {
+        host.split(':').next().unwrap_or(host).to_owned()
+    };
+    matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1")
+}
+
 fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
     let Some(text) = read_env_text() else {
         return status;
@@ -431,6 +415,7 @@ fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
     if let Some(deployment) = deployment {
         status.deployment = deployment;
     }
+    status.local_only = url.as_deref().is_none_or(is_loopback_url);
     status.public_url = url.clone();
     if let Some(url) = url {
         if let Some(health) = health(&url) {
@@ -500,29 +485,10 @@ fn windows_lan_ip() -> Option<String> {
         .map(|address| address.ip().to_string())
 }
 
-/// 安装时写进 PUBLIC_URL 的地址。
-///
-/// Docker Desktop 的 WSL 集成会把端口发布到 Windows 宿主，局域网可达，用宿主局域网 IP；
-/// WSL 里自装的 Docker Engine 只走 NAT，其他设备访问不到，只能用 localhost（界面标注仅本机）。
-fn install_public_url() -> Option<String> {
-    #[cfg(windows)]
-    {
-        let context = wsl("docker context show 2>/dev/null").unwrap_or_default();
-        if context.starts_with("desktop") {
-            return windows_lan_ip().map(|ip| format!("http://{ip}:{PORT}"));
-        }
-        None
-    }
-    #[cfg(not(windows))]
-    {
-        None
-    }
-}
-
 fn install_args() -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![
-        "--no-gitea".to_owned(),
+        "--no-daemon".to_owned(),
         "--deployment".to_owned(),
         DEPLOYMENT.to_owned(),
         "--port".to_owned(),
@@ -530,7 +496,7 @@ fn install_args() -> Vec<String> {
     ];
     #[cfg(windows)]
     {
-        let url = install_public_url().unwrap_or_else(|| format!("http://localhost:{PORT}"));
+        let url = format!("http://localhost:{PORT}");
         args.push(format!("--public-url={url}"));
     }
     args

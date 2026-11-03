@@ -290,6 +290,16 @@ export function ControlPanel() {
     if (element) element.scrollTop = element.scrollHeight
   }, [serverLog])
 
+  // 打开管理界面：把本机地址设为当前服务器并切到任务页；未初始化/未登录由启动判定接管。
+  const openLocalServer = useCallback(
+    (url: string | null) => {
+      if (!url) return
+      appRuntime?.handleSetupComplete(url)
+      navigate('/home')
+    },
+    [appRuntime, navigate],
+  )
+
   const installLocalServer = useCallback(async () => {
     if (installingRef.current) return
     installingRef.current = true
@@ -626,13 +636,9 @@ export function ControlPanel() {
                       : '已安装，未运行'
                     : '未安装'}
               </Row>
-              {localServer.installed && localServer.publicUrl ? (
-                <Row label="地址">{localServer.publicUrl}</Row>
-              ) : null}
               {localServer.installed && localServer.localOnly ? (
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  只有这台电脑能访问。要让手机等其他设备访问，需要本机服务端走 Docker
-                  Desktop，或在系统里配置端口转发。
+                  只有这台电脑能访问。
                 </p>
               ) : null}
               {localServer.installed && localServer.serverBuildId ? (
@@ -716,9 +722,7 @@ export function ControlPanel() {
                         className="w-full"
                         disabled={actionsDisabled || !localServer.publicUrl}
                         onClick={() => {
-                          const url = localServer.publicUrl
-                          if (!url) return
-                          void controlPlane.openLocalServerWebview(url)
+                          openLocalServer(localServer.publicUrl)
                         }}
                       >
                         打开管理界面
@@ -743,9 +747,7 @@ export function ControlPanel() {
                             className="shrink-0"
                             disabled={actionsDisabled}
                             onClick={() => {
-                              const url = localServer.publicUrl
-                              if (!url) return
-                              void controlPlane.openLocalServerWebview(url)
+                              openLocalServer(localServer.publicUrl)
                             }}
                           >
                             打开管理界面

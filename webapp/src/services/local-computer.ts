@@ -1,12 +1,6 @@
 import { getClient } from '@/services/agent-client'
-import { controlPlane } from '@/services/control-plane'
-import { tauriInvoke } from '@/services/tauri-invoke'
+import { controlPlane, type LocalServerStatus } from '@/services/control-plane'
 import { isTauri } from '@/utils/platform'
-
-interface LocalServerStatus {
-  running?: boolean
-  publicUrl?: string | null
-}
 
 const CACHE_PREFIX = 'beecodeai.localComputerId:'
 
@@ -29,7 +23,7 @@ function sameLocalServer(serverUrl: string, localUrl: string): boolean {
 async function readLocalServerStatus(): Promise<LocalServerStatus | null> {
   if (!isTauri()) return null
   try {
-    return await tauriInvoke<LocalServerStatus>('local_server_status')
+    return await controlPlane.localServerStatus()
   } catch {
     return null
   }
