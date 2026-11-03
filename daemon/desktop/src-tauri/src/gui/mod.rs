@@ -718,8 +718,8 @@ fn stop_daemon_locked() -> Result<String, String> {
 
 /// 卸载守护进程：删除计划任务/服务，并清掉配置与运行状态，让 configured 回到 false。
 ///
-/// 管理员模式下安装的任务以 Highest 运行，普通权限的 schtasks /End、taskkill 可能被拒绝，
-/// 所以按任务实际 RunLevel 决定是否走 runas；失败了由调用方停在本页，不假装已卸载。
+/// 先走非提权：同用户注册的任务和进程通常能直接删（win24-test 的 Highest 任务实测成功）；
+/// 只有被拒绝时才走 runas。两条都失败时由调用方停在本页，不假装已卸载。
 #[tauri::command(async)]
 fn uninstall_daemon() -> Result<(), String> {
     let _guard = lifecycle_lock()
@@ -727,17 +727,12 @@ fn uninstall_daemon() -> Result<(), String> {
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     #[cfg(windows)]
     {
-        let elevated = deployment()
-            .ok()
-            .map(|code| {
-                crate::windows_host::task_run_level(&format!("BeeCodeAI Daemon {code}"))
-                    .is_some_and(|level| level.eq_ignore_ascii_case("Highest"))
-            })
-            .unwrap_or(false);
-        if elevated {
-            run_daemon_cli_elevated(&["daemon".to_owned(), "uninstall".to_owned()], "卸载")?;
-        } else {
-            run_daemon_cli_with_timeout(&["daemon", "uninstall"], DAEMON_ACTION_TIMEOUT)?;
+        match run_daemon_cli_with_timeout(&["daemon", "uninstall"], DAEMON_ACTION_TIMEOUT) {
+            Ok(_) => {}
+            Err(plain) => {
+                run_daemon_cli_elevated(&["daemon".to_owned(), "uninstall".to_owned()], "卸载")
+                    .map_err(|elevated| format!("{plain}；提权卸载失败：{elevated}"))?;
+            }
         }
     }
     #[cfg(not(windows))]

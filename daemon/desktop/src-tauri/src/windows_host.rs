@@ -1936,10 +1936,7 @@ fn run_daemon_host() -> Result<(), String> {
                 }
                 if !should_restart_daemon_host(false, code, false) {
                     // 退出码 0 也记一条：否则 host 静默消失，事后只剩"日志没了"。
-                    host_log(
-                        &paths,
-                        &format!("host-stop reason=daemon-exit code={code}"),
-                    );
+                    host_log(&paths, &format!("host-stop reason=daemon-exit code={code}"));
                     return child_exit_result(code);
                 }
                 std::thread::sleep(RESTART_DELAY);
