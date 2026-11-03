@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createLoginEnvironmentFingerprint, LoginEnvironmentManager } from './login-environment'
-import { readWindowsRegisteredPath } from './windows-registry-path'
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
@@ -43,10 +42,35 @@ export function mergeProductPath(
     platform === 'win32'
       ? [join(homedir(), '.local', 'git', 'cmd'), join(homedir(), '.local', 'git', 'bin')]
       : []
-  env.PATH = [...new Set([productBinDir(platform), ...gitDirs, ...existing, ...fallback])].join(
-    separator,
-  )
+  env.PATH = [
+    ...new Set([
+      productBinDir(platform),
+      ...gitDirs,
+      ...windowsEngineDirs(platform),
+      ...existing,
+      ...fallback,
+    ]),
+  ].join(separator)
   return env
+}
+
+/**
+ * Windows 上各引擎安装器的默认目录。
+ *
+ * 这些引擎会把自己的目录写进用户 PATH，但 daemon 重启前进程 PATH 里没有它们；
+ * Windows 侧又不再读注册表（360 拦 PowerShell，reg query 走 GBK 代码页），
+ * 所以把已知目录直接并进环境，让 status / manage / worker 三条链路同时看得见。
+ * 代价：装在自定义目录的引擎不可见（写进验收文档的已知限制）。
+ */
+function windowsEngineDirs(platform: NodeJS.Platform): string[] {
+  if (platform !== 'win32') return []
+  const home = homedir()
+  const localAppData = process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local')
+  return [
+    join(home, '.kimi-code', 'bin'),
+    join(home, '.mimocode', 'bin'),
+    join(localAppData, 'qwen-code', 'bin'),
+  ]
 }
 
 interface BuildLoginSeedOptions {
@@ -290,11 +314,8 @@ async function collectLoginEnvironment(
     const result = Object.fromEntries(
       Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     )
-    // PATH 走 reg export（不受安全软件拦 PowerShell 影响，实测 40ms）
-    const path = await readWindowsRegisteredPath(result)
-    if (path) result.PATH = path
-    // profile 只补其它变量，且必须短超时：目标机器上 360 会拦 PowerShell，
-    // 放任它等下去会让首次采集拖到 30 秒以上。
+    // 不读注册表：PATH 由进程环境 + 产品目录 + 已知引擎目录拼出（mergeProductPath）。
+    // profile 只补其它变量，且必须短超时，失败直接跳过。
     const profileEnv = await readWindowsProfileEnvironment(cwd, result, 1_500)
     return mergeProductPath(profileEnv, 'win32')
   }
