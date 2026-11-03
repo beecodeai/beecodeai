@@ -957,4 +957,54 @@ describe('WorkerSession', () => {
     expect(writer.append).toHaveBeenCalledTimes(2)
     expect(writer.close).toHaveBeenCalledOnce()
   })
+
+  it('writes the root cause as a dead terminal when the close itself succeeds', async () => {
+    const writer = { append: vi.fn(() => ({ committedThrough: 1 })), close: vi.fn() }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'dsh-2',
+        messages: async function* () {},
+        close: vi.fn(async () => {}),
+      } as never,
+      runtimeType: 'deepseekharness',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await worker.close({
+      failure: {
+        code: 'RUNTIME_WORKER_SESSION_FAILED',
+        message: 'prompt() failed: DeepSeek Harness session/prompt 超时（3000ms）',
+      },
+    })
+
+    const [raw, normalized] = writer.append.mock.calls[0] as unknown as [
+      { kind: string; content: string },
+      Array<{ content: string }>,
+    ]
+    // 关闭干净也必须落 dead 终态，且 message/code 用根因，不能退化成 closed。
+    expect(raw.kind).toBe('raw')
+    expect(raw.content).toContain('"reason":"dead"')
+    expect(raw.content).toContain('"code":"RUNTIME_WORKER_SESSION_FAILED"')
+    expect(raw.content).toContain('session/prompt 超时（3000ms）')
+    expect(raw.content).not.toContain('"reason":"closed"')
+    expect(normalized[0].content).toContain('"reason":"dead"')
+  })
+
+  it('omits the cause field when the failure terminal has no error', () => {
+    const append = vi.fn(() => ({ committedThrough: 1 }))
+    expect(() =>
+      appendWorkerFailureTerminal({
+        writer: { append } as never,
+        runtimeType: 'deepseekharness',
+        error: undefined,
+        code: 'RUNTIME_WORKER_SESSION_FAILED',
+        message: 'prompt() failed: 超时（3000ms）',
+      }),
+    ).not.toThrow()
+
+    const [raw] = append.mock.calls[0] as unknown as [{ content: string }]
+    expect(raw.content).toContain('"reason":"dead"')
+    expect(raw.content).not.toContain('"cause"')
+  })
 })

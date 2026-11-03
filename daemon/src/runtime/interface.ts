@@ -173,6 +173,8 @@ export type PromptResult =
   | { disposition: 'failed'; reason: string }
 
 export interface RuntimeSessionCloseContext {
+  /** 失败收口：本次关闭由运行期错误触发。终态必须是 dead，code/message 用这里的根因。 */
+  failure?: { code: string; message: string }
   closeInfo?: {
     closeCause: string
     status: string

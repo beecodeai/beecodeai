@@ -614,6 +614,52 @@ describe('SessionRegistry (Route S)', () => {
     consoleSpy.mockRestore()
   })
 
+  it('closes the runtime exactly once when markSessionFailed is followed by failRuntime close', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const close = vi.fn(async () => {})
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({
+      sessionId: 335154,
+      runtimeSession: makeMockRuntimeSession({ close }),
+    })
+
+    registry.markSessionFailed(335154, 'prompt() failed: session/prompt 超时（3000ms）')
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+
+    // 没有 projector 的条目在 markSessionFailed 里就被删出了 entries 表：
+    // 这就是「不能用 registry.close(sessionId) 去关」的证据——那时表里已经查不到它了。
+    expect(registry.get(335154)).toBeUndefined()
+
+    // 上层 failRuntime 随后还会走 registry.close：必须复用同一次 runtime close，
+    // 不能给 worker 发第二次（第二次会被 409 拒掉、把根因终态顶掉）。
+    await registry.close(335154, { closeCause: 'runtime_failed' }).catch(() => undefined)
+    expect(close).toHaveBeenCalledOnce()
+
+    consoleSpy.mockRestore()
+  })
+
+  it('retries the runtime close after a transport failure instead of caching the failure', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const close = vi
+      .fn<(context?: unknown) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('close transport failed'))
+      .mockResolvedValueOnce(undefined)
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({
+      sessionId: 335155,
+      runtimeSession: makeMockRuntimeSession({ close }),
+    })
+
+    await expect(registry.close(335155, { closeCause: 'manual' })).rejects.toThrow(
+      'close transport failed',
+    )
+    // 第一次失败后必须允许重试：worker 可能根本没收到请求，不能把失败结果锁死。
+    await expect(registry.close(335155, { closeCause: 'manual' })).resolves.toBeUndefined()
+    expect(close).toHaveBeenCalledTimes(2)
+
+    consoleSpy.mockRestore()
+  })
+
   it('markSessionFailed is a no-op on unknown session', () => {
     const onSessionDead = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onSessionDead })

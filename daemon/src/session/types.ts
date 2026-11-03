@@ -93,6 +93,11 @@ export interface SessionEntry {
   workerInstanceId?: string
   /** Daemon 控制面；local 输出消费保留在 Handle 内部。 */
   session: RuntimeSessionHandle
+  /**
+   * Runtime 关闭请求的唯一 owner：失败收口（markSessionFailed）与正常关闭（performClose）
+   * 共用同一次请求，后到者复用 promise，避免 worker 收到第二次 close 被 409 拒掉。
+   */
+  runtimeClose?: Promise<unknown>
   /** per-session 事件队列（存 QueuedTaskEvent = TaskEvent + source 标记） */
   turnQueue: TurnQueue<QueuedTaskEvent>
   buffer: SessionStreamBuffer

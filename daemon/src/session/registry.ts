@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
+import type { RuntimeSessionCloseContext } from '../runtime/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
@@ -522,15 +523,37 @@ export class SessionRegistry {
     this.failWorkerSessionWithCode(sessionId, error, 'RUNTIME_WORKER_EXITED', workerInstanceId)
   }
 
+  /**
+   * Runtime 只关一次：失败收口先到就由它带着根因发起，正常关闭到就复用同一个 promise。
+   * 两个入口都直接调 entry.session.close，所以不依赖 entry 是否还在 entries 表里。
+   */
+  private closeRuntimeOnce(
+    entry: SessionEntry,
+    context: RuntimeSessionCloseContext,
+  ): Promise<unknown> {
+    if (entry.runtimeClose === undefined) {
+      const attempt = Promise.resolve(entry.session.close(context))
+      entry.runtimeClose = attempt
+      // 关闭失败要允许重试（registry.close 对失败的 closePromise 也是这么处理的），
+      // 只有成功的那一次才锁住，避免并发/后到的调用重复发 close。
+      void attempt.catch(() => {
+        if (entry.runtimeClose === attempt) entry.runtimeClose = undefined
+      })
+    }
+    return entry.runtimeClose
+  }
+
   private failWorkerSessionWithCode(
     sessionId: number,
     error: unknown,
     code: string,
     workerInstanceId?: string,
+    /** 兜底终态优先写根因（例如受理超时），关闭阶段的报错留在日志里当诊断。 */
+    messageOverride?: string,
   ): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
-    let message = error instanceof Error ? error.message : String(error)
+    let message = messageOverride ?? (error instanceof Error ? error.message : String(error))
     let terminalCommitted = false
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
       const reconciled = this.reconcileWorkerTail(entry, message, code, workerInstanceId)
@@ -827,13 +850,29 @@ export class SessionRegistry {
     // output boundary: sink ignores every late output/terminal while closing.
     let runtimeCloseError: unknown
     let cleanupOutcome: ScopeCleanupOutcome | undefined
+    const failure = terminalDetails.failure as { code: string; message: string } | undefined
     if (entry.session) {
       try {
-        await entry.session.close({ closeInfo, details: terminalDetails })
+        await this.closeRuntimeOnce(entry, {
+          closeInfo,
+          details: terminalDetails,
+          ...(failure === undefined ? {} : { failure }),
+        })
         cleanupOutcome = entry.session.getCleanupOutcome?.()
       } catch (error) {
         runtimeCloseError = error
       }
+    }
+
+    // 失败收口且关闭本身成功：终态已由 Runtime 按根因写成 dead，这里只释放资源，
+    // 不能再投影一条 closed。关闭抛错时不能早返回——要走下面的 failWorkerSessionWithCode
+    // 兜底（reconcile + 落库），否则会出现「会话 failed 但一张失败卡片都没有」。
+    if (failure !== undefined && runtimeCloseError === undefined) {
+      entry.buffer.markCompleted()
+      this.releaseMessageResources(entry)
+      this.entries.delete(sessionId)
+      this.buffers.remove(sessionId)
+      return cleanupOutcome
     }
 
     if (this.isManagedWorker(entry) && !entry.messageWriter) {
@@ -859,8 +898,9 @@ export class SessionRegistry {
         this.failWorkerSessionWithCode(
           sessionId,
           runtimeCloseError,
-          'RUNTIME_WORKER_CLOSE_FAILED',
+          failure === undefined ? 'RUNTIME_WORKER_CLOSE_FAILED' : 'RUNTIME_WORKER_SESSION_FAILED',
           entry.workerInstanceId,
+          failure?.message,
         )
         throw runtimeCloseError
       }
@@ -1150,8 +1190,11 @@ export class SessionRegistry {
 
     this.publishStatus(sessionId, 'closing')
 
-    // Close session (best-effort)
-    void entry.session.close().catch((closeError) => {
+    // 失败收口：根因随这一次 close 交给 Runtime；后面的 failRuntime → performClose 会复用
+    // 同一个 promise，worker 只收到一次 close（第二次会被 409 拒掉、顶掉根因终态）。
+    void this.closeRuntimeOnce(entry, {
+      failure: { code: 'RUNTIME_WORKER_SESSION_FAILED', message: reason },
+    }).catch((closeError) => {
       if (this.isManagedWorker(entry) && !entry.messageWriter) {
         this.releaseFailedWorkerSession(sessionId, closeError)
       }

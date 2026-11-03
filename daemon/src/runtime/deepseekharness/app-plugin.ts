@@ -188,6 +188,22 @@ export function apply(ctx, config) {
     }
   }
 
+  // 把「这条投递已经持久化进队列」通知出去（input.consumed）。
+  // 受理事实有两条来源：agent/inbox/spliced（消息落进 inbox 即已持久化，最权威）
+  // 与更晚的 user/message（兜底，daemon 侧按 inputId 去重）。
+  // 回包慢时 daemon 靠这条事实判受理，不会把已受理的投递判成失败。
+  const consumePending = (sessionId, messageId) => {
+    const pending = pendingByMessage.get(messageId)
+    if (pending === undefined) return
+    pendingByMessage.delete(messageId)
+    notify('input.consumed', {
+      sessionId: sessionId,
+      inputId: pending.inputId,
+      messageId: messageId,
+      turn: currentTurn.has(sessionId) ? currentTurn.get(sessionId) : null,
+    })
+  }
+
   const resumeOrCreate = async (sessionId) => {
     const live = handles.get(sessionId)
     if (live !== undefined) return live
@@ -427,15 +443,12 @@ export function apply(ctx, config) {
           currentTurn.delete(sessionId)
         }
         if (event.type === 'user/message' && typeof data.id === 'string') {
-          const pending = pendingByMessage.get(data.id)
-          if (pending !== undefined) {
-            pendingByMessage.delete(data.id)
-            notify('input.consumed', {
-              sessionId: sessionId,
-              inputId: pending.inputId,
-              messageId: data.id,
-              turn: currentTurn.has(sessionId) ? currentTurn.get(sessionId) : null,
-            })
+          consumePending(sessionId, data.id)
+        }
+        // 受理事实：消息进入 inbox 即已持久化（见 daemon/docs/session-lifecycle-facts.md）。
+        if (event.type === 'agent/inbox/spliced' && Array.isArray(data.inserted)) {
+          for (const inserted of data.inserted) {
+            if (inserted && typeof inserted.id === 'string') consumePending(sessionId, inserted.id)
           }
         }
       }),
