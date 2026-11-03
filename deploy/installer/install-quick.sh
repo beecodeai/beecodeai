@@ -43,9 +43,9 @@ usage() {
   -h, --help            显示本帮助
 
 退出码：
-  0  服务端与守护进程都已就绪（--no-daemon 时为服务端就绪）
-  1  安装失败，服务端没有就绪
-  2  服务端已就绪、可以登录使用，但本机守护进程没有装好（按提示重跑即可补装）
+  0  服务端已就绪（守护进程已装好；--no-daemon，或已认领但本机从没装过守护进程时也是 0）
+  1  安装失败，服务端没有就绪或访问不到
+  2  服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）
 
 说明：
   不需要 root；只有装 Docker、安装本机守护进程（systemd / launchd 服务）、或 Docker 权限不足时会用到 sudo。
@@ -791,6 +791,13 @@ log "BeeCodeAI Server 就绪"
 
 DAEMON_STATUS=""
 DAEMON_HINT="修好后重跑本命令即可补装"
+DAEMON_LOG=""
+DAEMON_FATAL=0
+if [ "$OS" = "Darwin" ]; then
+  DAEMON_SERVICE_LOG="~/.beecodeai-$DEPLOYMENT/logs/"
+else
+  DAEMON_SERVICE_LOG="sudo journalctl -u beecodeai-daemon-$DEPLOYMENT -n 100"
+fi
 
 daemon_config_file() { printf '%s' "$HOME/.beecodeai-$DEPLOYMENT/daemon-config.json"; }
 
@@ -838,12 +845,21 @@ fetch_daemon_config() {
 
 # $1 = 安装配置；空 = 用本机已有配置重装
 install_daemon_bootstrap() {
-  local config="${1:-}" dir rc=0
+  local config="${1:-}" dir rc=0 response code body
   dir=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-daemon.XXXXXX") || return 1
-  if ! curl -fsSL --max-time 120 "$PUBLIC_URL/install.sh" -o "$dir/install.sh"; then
+  response=$(curl -sS --max-time 120 -w '\n%{http_code}' "$PUBLIC_URL/install.sh" 2>/dev/null) || {
+    printf '安装失败：无法下载 %s/install.sh（检查地址与网络）\n' "$PUBLIC_URL" >&2
+    rm -rf "$dir"
+    return 1
+  }
+  code=${response##*$'\n'}
+  body=${response%$'\n'*}
+  if [ "$code" != "200" ]; then
+    printf '安装失败：下载引导脚本返回 HTTP %s：%s\n' "$code" "$body" >&2
     rm -rf "$dir"
     return 1
   fi
+  printf '%s' "$body" >"$dir/install.sh"
   if [ -n "$config" ]; then
     bash "$dir/install.sh" --config "$config" || rc=$?
   else
@@ -878,6 +894,8 @@ install_local_daemon() {
     *)
       DAEMON_STATUS="读取服务端状态失败（服务端容器已启动，但 $PUBLIC_URL 访问不到）"
       DAEMON_HINT="检查 --public-url 和服务端日志后重跑本命令"
+      DAEMON_LOG="docker logs beecodeai-server-$DEPLOYMENT --tail 100"
+      DAEMON_FATAL=1
       return 1
       ;;
   esac
@@ -891,6 +909,7 @@ install_local_daemon() {
     elif [ "$code" -ne 0 ]; then
       DAEMON_STATUS="获取守护进程安装配置失败"
       DAEMON_HINT="检查登录码和服务端日志后重跑本命令"
+      DAEMON_LOG="docker logs beecodeai-server-$DEPLOYMENT --tail 100"
       return 1
     fi
   fi
@@ -899,6 +918,7 @@ install_local_daemon() {
     log "安装本机守护进程（需下载约 100–120MB，注册服务需要 sudo）…"
     install_daemon_bootstrap "$config" || {
       DAEMON_STATUS="安装失败"
+      DAEMON_LOG="$DAEMON_SERVICE_LOG"
       return 1
     }
   elif [ -f "$(daemon_config_file)" ]; then
@@ -912,12 +932,15 @@ install_local_daemon() {
     log "重装本机守护进程（需下载约 100–120MB，注册服务需要 sudo）…"
     install_daemon_bootstrap "" || {
       DAEMON_STATUS="重装失败"
+      DAEMON_LOG="$DAEMON_SERVICE_LOG"
       return 1
     }
   else
-    DAEMON_STATUS="系统已完成初始化，无法自动配置"
-    DAEMON_HINT="登录后到「电脑」页添加这台机器"
-    return 1
+    # 已认领、本机从没装过：可能是云主机这类本来就不该有守护进程的部署，
+    # 服务端升级成功，这里只报告状态、不算失败。
+    DAEMON_STATUS="未安装（需要在「电脑」页添加这台机器）"
+    DAEMON_HINT=""
+    return 0
   fi
 
   if daemon_service_active; then
@@ -925,6 +948,7 @@ install_local_daemon() {
     return 0
   fi
   DAEMON_STATUS="已安装，但服务没有运行"
+  DAEMON_LOG="$DAEMON_SERVICE_LOG"
   return 1
 }
 
@@ -941,7 +965,9 @@ if [ "$OS" = "Darwin" ]; then
 fi
 
 log ""
-if [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_OK" -eq 0 ]; then
+if [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_FATAL" -eq 1 ]; then
+  log "安装失败"
+elif [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_OK" -eq 0 ]; then
   log "服务端已就绪"
 else
   log "安装完成"
@@ -962,15 +988,18 @@ if [ "$PUBLIC_URL_FALLBACK" -eq 1 ]; then
   log ""
   log "  提示      没探测到局域网地址，现在只能本机访问；要让其他电脑或手机访问，重跑并加 --public-url"
 fi
-if [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_OK" -eq 0 ]; then
+if [ "$INSTALL_DAEMON" -eq 1 ] && { [ "$DAEMON_FATAL" -eq 1 ] || [ "$DAEMON_OK" -eq 0 ]; }; then
   log ""
-  log "  $DAEMON_HINT"
-  if [ "$OS" = "Darwin" ]; then
-    log "  日志      ~/.beecodeai-$DEPLOYMENT/logs/"
-  else
-    log "  日志      sudo journalctl -u beecodeai-daemon-$DEPLOYMENT -n 100"
+  if [ -n "$DAEMON_HINT" ]; then
+    log "  $DAEMON_HINT"
+  fi
+  if [ -n "$DAEMON_LOG" ]; then
+    log "  日志      $DAEMON_LOG"
   fi
   log ""
+  if [ "$DAEMON_FATAL" -eq 1 ]; then
+    exit 1
+  fi
   exit 2
 fi
 log ""

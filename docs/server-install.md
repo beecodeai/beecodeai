@@ -21,7 +21,7 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
     --install-docker      只安装 Docker 并退出（macOS 不支持，会直接提示）
     --help
 
-退出码：0 服务端与守护进程都就绪；1 安装失败（服务端没就绪）；2 服务端已就绪、可以登录使用，但本机守护进程没装好（按提示重跑即可补装）。
+退出码：0 服务端已就绪（守护进程已装好；`--no-daemon`，或已认领但本机从没装过守护进程时也是 0）；1 安装失败（服务端没就绪或访问不到）；2 服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）。
 
 ## 平台前提
 
@@ -33,7 +33,7 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
 | macOS | 需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
 | WSL2 的 Ubuntu | 与 Ubuntu 相同；systemd 是当前 Ubuntu 的默认值，不用手工开 |
 
-安装本机守护进程需要服务管理器：Linux 用 systemd（没有 systemd 的环境加 `--no-daemon`），macOS 用 launchd。
+安装本机守护进程需要服务管理器：Linux 用 systemd（没有 systemd 的环境加 `--no-daemon`），macOS 用 launchd。服务端放在云主机、只把自己的电脑当电脑时，加 `--no-daemon`，不要在云主机上装一个用不到的守护进程。
 
 Docker 装不上时只提示，不给手工命令：自己装好 Docker 后重跑同一条命令即可。
 
@@ -60,7 +60,7 @@ Docker 装不上时只提示，不给手工命令：自己装好 Docker 后重�
 
 ## 升级 / 回滚
 
-用新下载的 install.sh 重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机守护进程用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 --no-daemon 则不动它）。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
+用新下载的 install.sh 重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机守护进程用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 --no-daemon 则不动它）。已认领但本机从没装过守护进程的部署（例如云主机）重跑只升级服务端，输出会写「守护进程 未安装（需要在「电脑」页添加这台机器）」，不算失败。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
 
 ## 排障
 

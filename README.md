@@ -33,7 +33,7 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 三步把整套系统跑起来：
 
 1. **起 Server**：仓库根执行 `docker compose up -d --build`（[`compose.yaml`](./compose.yaml)，本地试用）。首次管理员用 `docker compose logs server | grep BEECODEAI_SERVER_BOOTSTRAP_CODE` 打印的 8 位登录码，在 http://localhost:9630 创建。生产部署用包内 `./install-quick.sh`（一条命令、不需要 root，Ubuntu/Debian/CentOS 系没装 Docker 会自动装；默认在本机把守护进程一起装好，装守护进程时会用 sudo），一页命令见 [`docs/server-install.md`](./docs/server-install.md)，完整手册见 [`docs/deployment-runbook.md`](./docs/deployment-runbook.md) §2；开发形态见 [`server/README.md`](./server/README.md)
-2. **在电脑上安装 daemon**：在 webapp 安装面板复制一行命令，或下载对应平台正式包安装，见 [`docs/release-build.md`](./docs/release-build.md)
+2. **在其他电脑上安装 daemon**：在 webapp 安装面板复制一行命令，或下载对应平台正式包安装，见 [`docs/release-build.md`](./docs/release-build.md)
 3. **手机安装 APP**：APK 打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
 
 只改代码的开发流程见下面的「开发」。
