@@ -58,7 +58,7 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 ## 边界
 
 - 不支持带子路径（`ROOT_URL` 含 path）的 Gitea 部署。
-- 无独立 merge-state：无法区分「冲突」与「被规则阻止」，统一显示「平台判定暂不可合并」。
+- 无独立 merge-state：无法区分「冲突」与「被规则阻止」，统一显示「平台判定暂不可合并」；`merge_base` 为空（无共同祖先）是唯一例外，会单独给出原因。
 - `tea` 的 `insecure`（自签名 TLS）由 tea 自身处理，BeeCodeAI 不改其 TLS 行为。
 
 ## 作为 OIDC 登录源（BeeCodeAI 为 IdP）

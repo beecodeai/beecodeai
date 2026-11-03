@@ -30,6 +30,7 @@ function detail(overrides: Record<string, unknown> = {}) {
     user: { login: 'alice' },
     head: { ref: 'feature/x', sha: 'abc123' },
     base: { ref: 'main' },
+    merge_base: 'abc000',
     updated_at: '2026-09-21T00:00:00Z',
     changed_files: 2,
     additions: 10,
@@ -266,6 +267,40 @@ describe('TeaPullRequestAdapter', () => {
     })
     // A persistently non-mergeable PR is confirmed once and then returned.
     expect(calls.filter((call) => call[call.length - 1] === DETAIL)).toHaveLength(3)
+  })
+
+  it('marks a PR without a merge base as blocked even when Gitea reports mergeable', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail({ merge_base: '' })),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await settleWithFakeTimers(() => adapter.view(ref))
+    expect(snapshot.mergeable).toBe(false)
+    expect(snapshot.mergeState).toBe('blocked')
+    expect(snapshot.mergeConditions).toContainEqual({
+      level: 'blocking',
+      text: '该变更与目标分支没有共同历史，无法合并；需要基于目标分支重新提交',
+      action: 'handle',
+    })
+  })
+
+  it('does not claim unrelated histories while Gitea is still checking', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(detail({ mergeable: false, merge_base: '' })),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await settleWithFakeTimers(() => adapter.view(ref))
+    expect(snapshot.mergeState).toBe('blocked')
+    expect(snapshot.mergeConditions).toContainEqual({
+      level: 'blocking',
+      text: '平台判定暂不可合并',
+      action: 'handle',
+    })
+    expect(snapshot.mergeConditions.some((c) => c.text.includes('没有共同历史'))).toBe(false)
   })
 
   it('re-reads a transient Gitea mergeable flag until it settles', async () => {

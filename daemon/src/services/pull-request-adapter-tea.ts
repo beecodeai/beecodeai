@@ -61,6 +61,8 @@ interface TeaView {
   baseLabel: string
   updatedAt: number
   mergeState: PullRequestMergeState
+  /** merge_base 为空：Gitea 把「算不出共同祖先」记成 empty 状态，而 empty 被 Mergeable() 放行。 */
+  noMergeBase: boolean
 }
 
 function parseTeaView(raw: Record<string, unknown>): TeaView {
@@ -68,6 +70,8 @@ function parseTeaView(raw: Record<string, unknown>): TeaView {
   const isDraft = requiredBoolean(raw.draft, 'Gitea draft')
   const head = objectValue(raw.head)
   const base = objectValue(raw.base)
+  // 只有平台已确认 mergeable 时，空 merge_base 才等于「没有共同祖先」；检查中的 PR 也可能还没算出。
+  const noMergeBase = raw.mergeable === true && giteaMergeBase(raw) === ''
   return {
     raw,
     title: requiredString(raw.title, 'Gitea title'),
@@ -77,7 +81,8 @@ function parseTeaView(raw: Record<string, unknown>): TeaView {
     headSha: requiredString(head?.sha, 'Gitea head.sha'),
     baseLabel: requiredString(base?.ref, 'Gitea base.ref'),
     updatedAt: requiredTimestamp(raw.updated_at, 'Gitea updated_at'),
-    mergeState: giteaMergeState(state, isDraft, raw.mergeable),
+    mergeState: giteaMergeState(state, isDraft, raw.mergeable, noMergeBase),
+    noMergeBase,
   }
 }
 
@@ -101,8 +106,12 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     const endpoint = `/repos/${repositoryPath(ref)}/pulls/${ref.number}`
     const detail = await settleTransient({
       initial: await this.readView(ref, endpoint),
+      // 无共同祖先不会被重读改变；其余非可合并状态仍按瞬态处理。
       isPending: (value) =>
-        value.state === 'open' && !value.isDraft && value.mergeState !== 'mergeable',
+        value.state === 'open' &&
+        !value.isDraft &&
+        value.mergeState !== 'mergeable' &&
+        !value.noMergeBase,
       read: () => this.readView(ref, endpoint),
     })
     const [changeSummary, ciStatus] = await Promise.all([
@@ -123,6 +132,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
         state: detail.state,
         mergeState: detail.mergeState,
         isDraft: detail.isDraft,
+        noMergeBase: detail.noMergeBase,
         ciStatus,
       }),
       changeSummary,
@@ -211,7 +221,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
         ref,
         `/repos/${repositoryPath(ref)}/pulls/${ref.number}`,
       )
-      return giteaState(detail) === 'open' && detail.merge_base === ''
+      return giteaState(detail) === 'open' && giteaMergeBase(detail) === ''
     } catch {
       return false
     }
@@ -427,10 +437,11 @@ function giteaMergeState(
   state: PullRequestSnapshot['state'],
   isDraft: boolean,
   mergeable: unknown,
+  noMergeBase: boolean,
 ): PullRequestMergeState {
   if (state !== 'open') return 'terminal'
   if (isDraft) return 'blocked'
-  if (mergeable === true) return 'mergeable'
+  if (mergeable === true) return noMergeBase ? 'blocked' : 'mergeable'
   if (mergeable === false) return 'blocked'
   if (mergeable === undefined || mergeable === null) return 'checking'
   return invalidRequiredField('Gitea mergeable', mergeable)
@@ -440,6 +451,7 @@ function giteaMergeConditions(input: {
   state: PullRequestSnapshot['state']
   mergeState: PullRequestMergeState
   isDraft: boolean
+  noMergeBase: boolean
   ciStatus: GiteaCiStatus
 }): PullRequestMergeCondition[] {
   if (input.state !== 'open') return []
@@ -448,6 +460,8 @@ function giteaMergeConditions(input: {
     conditions.push({ level: 'pending', text: '平台正在检查是否可合并' })
   } else if (input.isDraft) {
     conditions.push({ level: 'blocking', text: '该变更仍是草稿', action: 'handle' })
+  } else if (input.noMergeBase) {
+    conditions.push({ level: 'blocking', text: NO_COMMON_HISTORY_MESSAGE, action: 'handle' })
   } else if (input.mergeState === 'blocked') {
     conditions.push({ level: 'blocking', text: '平台判定暂不可合并', action: 'handle' })
   }
@@ -552,6 +566,11 @@ function gitMergeError(result: PullRequestCommandResult): string | null {
 }
 
 const NO_COMMON_HISTORY_MESSAGE = '该变更与目标分支没有共同历史，无法合并；需要基于目标分支重新提交'
+
+/** Gitea 的 merge_base：空串表示平台算不出共同祖先；缺失或非字符串按未知处理，不据此判定。 */
+function giteaMergeBase(detail: Record<string, unknown>): string | null {
+  return typeof detail.merge_base === 'string' ? detail.merge_base : null
+}
 
 /** 只有「没有共同祖先」这条平台英文报错需要翻成用户能照着处理的话。 */
 function translateMergeError(text: string): string {
