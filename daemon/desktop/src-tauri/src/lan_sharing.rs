@@ -172,16 +172,21 @@ pub fn decode_wsl_list(bytes: &[u8]) -> String {
     }
 }
 
-/// 取默认发行版（行首 `*`）的 STATE。不依赖表头：表头随语言变。
-pub fn parse_wsl_default_state(text: &str) -> Option<String> {
+/// 取默认发行版（行首 `*`）的名称与 STATE。不依赖表头：表头随语言变。
+pub fn parse_wsl_default_line(text: &str) -> Option<(String, String)> {
     for line in text.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if fields.first() != Some(&"*") || fields.len() < 3 {
             continue;
         }
-        return Some(fields[2].to_owned());
+        return Some((fields[1].to_owned(), fields[2].to_owned()));
     }
     None
+}
+
+/// 取默认发行版（行首 `*`）的 STATE。
+pub fn parse_wsl_default_state(text: &str) -> Option<String> {
+    parse_wsl_default_line(text).map(|(_, state)| state)
 }
 
 /// 开关状态：只有带部署身份的证据能归因。
@@ -343,6 +348,27 @@ mod tests {
         assert_eq!(
             parse_wsl_default_state(&decode_wsl_list(text.as_bytes())).as_deref(),
             Some("Running")
+        );
+    }
+
+    #[test]
+    fn wsl_default_line_keeps_distro_name() {
+        // 界面 WSL 行显示的发行版名来自这里，不能只测 STATE。
+        let stopped =
+            "  NAME            STATE           VERSION\r\n* Ubuntu-24.04    Stopped         2\r\n";
+        let bytes: Vec<u8> = stopped
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        assert_eq!(
+            parse_wsl_default_line(&decode_wsl_list(&bytes)),
+            Some(("Ubuntu-24.04".to_owned(), "Stopped".to_owned()))
+        );
+
+        // 没有默认发行版（或输出不是预期格式）：回落到今天的探测，不猜。
+        assert_eq!(
+            parse_wsl_default_line("  NAME   STATE   VERSION\n  Ubuntu-24.04  Stopped  2\n"),
+            None
         );
     }
 

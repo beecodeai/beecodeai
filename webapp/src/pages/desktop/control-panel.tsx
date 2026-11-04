@@ -722,22 +722,26 @@ export function ControlPanel() {
                 </Row>
               ) : null}
               <Row label="Docker">
-                {!localServer.docker.found
-                  ? '未安装'
-                  : localServer.docker.running
-                    ? '可用'
-                    : '未运行'}
+                {localServer.wsl?.stopped
+                  ? '未运行'
+                  : !localServer.docker.found
+                    ? '未安装'
+                    : localServer.docker.running
+                      ? '可用'
+                      : '未运行'}
               </Row>
               <Row label="状态">
                 {starting
                   ? '正在启动…'
                   : installing
                     ? '正在安装…'
-                    : localServer.installed
-                      ? localServer.running
-                        ? '运行中'
-                        : '已安装，未运行'
-                      : '未安装'}
+                    : localServer.wsl?.stopped
+                      ? '已随 WSL 停止'
+                      : localServer.installed
+                        ? localServer.running
+                          ? '运行中'
+                          : '已安装，未运行'
+                        : '未安装'}
               </Row>
               {localServer.installed && localServer.serverBuildId ? (
                 <Row label="服务端版本">{localServer.serverBuildId}</Row>
@@ -831,7 +835,16 @@ export function ControlPanel() {
               ) : null}
               {!installing && !starting ? (
                 <div className="mt-3 flex gap-2">
-                  {localServer.installed ? (
+                  {localServer.wsl?.stopped ? (
+                    <Button
+                      variant="primary"
+                      className="w-full"
+                      disabled={actionsDisabled}
+                      onClick={() => void startLocalServer()}
+                    >
+                      启动
+                    </Button>
+                  ) : localServer.installed ? (
                     localServer.running ? (
                       <Button
                         variant="primary"
