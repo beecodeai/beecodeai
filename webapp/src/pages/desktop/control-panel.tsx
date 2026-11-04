@@ -104,12 +104,6 @@ function permissionText(elevated: boolean | null, adminMode: boolean): string {
 /** 共享未就绪时给用户的一句话；ready 与 off 不占这一行。 */
 function sharingStateText(state: SharingState): string | null {
   switch (state) {
-    case 'starting':
-      return '服务端正在启动，稍等几秒。'
-    case 'wsl-stopped':
-      return '本机服务端已随 WSL 停止，启动服务端就能恢复。'
-    case 'relay-missing':
-      return '转发未就绪（服务端没接管环回）。关闭共享后重启服务端，再重新开启。'
     case 'rules-missing':
       return '转发规则没建好，关闭后再打开共享即可重建。'
     case 'port-taken':
@@ -121,13 +115,6 @@ function sharingStateText(state: SharingState): string | null {
     default:
       return null
   }
-}
-
-/** 正常过渡态用次要色，真故障才用警示色。 */
-function sharingStateTone(state: SharingState): string {
-  return state === 'starting' || state === 'wsl-stopped'
-    ? 'text-muted-foreground'
-    : 'text-destructive'
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -229,7 +216,7 @@ export function ControlPanel() {
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
   const [sharing, setSharing] = useState<SharingStatus | null>(null)
-  // 忙碌文案本身就是状态：开启要等环回就绪（最多 30 秒），关掉时只需一句「正在关闭」。
+  // 忙碌文案本身就是状态：开启只建转发规则（不等服务端），关掉时只需一句「正在关闭」。
   const [sharingBusy, setSharingBusy] = useState<string | null>(null)
   const [sharingError, setSharingError] = useState<string | null>(null)
   const sharingBusyRef = useRef(false)
@@ -370,8 +357,8 @@ export function ControlPanel() {
     async (next: boolean) => {
       if (sharingBusyRef.current) return
       sharingBusyRef.current = true
-      // 不写秒数：30 秒只是启动等待；提权那一步在 UAC 未决时没有上界（实测 >136 秒），写具体数字会误导。
-      setSharingBusy(next ? '正在等待服务端启动…' : '正在关闭共享…')
+      // 开启只建转发规则；提权那一步在 UAC 未决时没有上界（实测 >136 秒），不写具体秒数。
+      setSharingBusy(next ? '正在配置共享…' : '正在关闭共享…')
       setSharingError(null)
       try {
         setSharing(next ? await controlPlane.enableSharing() : await controlPlane.disableSharing())
@@ -925,9 +912,7 @@ export function ControlPanel() {
                   {(sharing.enabled || sharing.state === 'unknown') &&
                   sharing.state !== 'ready' &&
                   sharingStateText(sharing.state) ? (
-                    <p
-                      className={`mt-2 text-sm leading-relaxed ${sharingStateTone(sharing.state)}`}
-                    >
+                    <p className="mt-2 text-sm leading-relaxed text-destructive">
                       {sharingStateText(sharing.state)}
                     </p>
                   ) : null}

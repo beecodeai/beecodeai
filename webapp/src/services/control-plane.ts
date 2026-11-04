@@ -83,9 +83,6 @@ export interface LocalServerStatus {
 export type SharingState =
   | 'off'
   | 'ready'
-  | 'wsl-stopped'
-  | 'starting'
-  | 'relay-missing'
   | 'rules-missing'
   | 'port-taken'
   | 'firewall-missing'

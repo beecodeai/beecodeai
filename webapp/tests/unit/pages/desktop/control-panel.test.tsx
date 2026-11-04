@@ -263,20 +263,17 @@ describe('ControlPanel 页面四态', () => {
     expect(screen.getByText('HNetCfg.FwPolicy2 不可用')).toBeInTheDocument()
   })
 
-  it('转发未就绪时说明原因，不显示「已配置」', async () => {
+  it('转发规则缺失时说明原因，不显示「已配置」', async () => {
     mocks.sharingStatus.mockResolvedValue({
       ...sharingOff,
       enabled: true,
-      state: 'relay-missing',
-      firewallAllowed: true,
-      lanUrl: 'http://192.0.2.24:9630',
+      state: 'rules-missing',
+      firewallAllowed: false,
     })
     renderPanel()
 
     expect(await screen.findByText('已开启，但没就绪')).toBeInTheDocument()
-    expect(
-      screen.getByText('转发未就绪（服务端没接管环回）。关闭共享后重启服务端，再重新开启。'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('转发规则没建好，关闭后再打开共享即可重建。')).toBeInTheDocument()
     expect(screen.queryByText('已配置')).not.toBeInTheDocument()
   })
 })
