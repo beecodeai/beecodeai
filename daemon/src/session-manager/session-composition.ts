@@ -146,7 +146,7 @@ function resolveManagedWorkdirBinding(
  */
 export function repoPreparationWarning(reason: string): string {
   const cause = reason.trim() || '未知错误'
-  return `代码库克隆失败（原因：${cause}），当前工作目录可能是空白或旧内容；常见原因是目标机缺少访问该仓库的 Git 凭据（SSH key / credential helper / .netrc），具体错误见 daemon 日志。`
+  return `代码库未就绪（原因：${cause}），当前工作目录可能是空白或旧内容；具体错误见 daemon 日志。`
 }
 
 export async function prepareExecutionWorkdir(

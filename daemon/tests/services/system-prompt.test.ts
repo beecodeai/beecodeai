@@ -55,9 +55,7 @@ describe('buildRepoContext', () => {
     const result = buildRepoContext(baseRepo, TEAM, '代码库克隆失败。')
 
     expect(result).not.toContain('代码已准备在当前 Task/Agent 工作目录')
-    expect(result).toContain(
-      '- **工作方式**: 代码库未就绪，当前工作目录可能是空白或旧内容；请先确认，并向用户说明原因并给出修复指引，再操作。',
-    )
+    expect(result).toContain('- **工作方式**: 请先确认，并向用户说明原因并给出修复指引，再操作。')
   })
 
   it('successful preparation still claims the code is ready', () => {
