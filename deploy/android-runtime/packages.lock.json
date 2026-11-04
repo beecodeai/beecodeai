@@ -221,14 +221,6 @@
         "sha256": "0c9806c03dedf51a753f1dc7d93e016fb9e6c8d522d0b1418fd2209244985c84"
       },
       {
-        "package": "iproute2",
-        "version": "7.3.0",
-        "arch": "aarch64",
-        "file": "iproute2_7.3.0_aarch64.deb",
-        "size": 851736,
-        "sha256": "bddb0a19ba57c1b1801137dd56da20d2946a4fa1056ea9d86ab6221d6187b049"
-      },
-      {
         "package": "jq",
         "version": "1.8.2",
         "arch": "aarch64",
