@@ -193,7 +193,9 @@ function ensureCompatLinks(prefixRoot) {
 	const targets = [['bin/nc', 'netcat-openbsd']]
 	for (const [linkPath, target] of targets) {
 		const link = join(prefixRoot, linkPath)
-		if (!existsSync(join(prefixRoot, 'bin', target)) || existsSync(link)) continue
+		if (existsSync(link)) continue
+		// 声明式补链：目标不存在说明「以为要补的东西根本没进包」，静默跳过会把问题藏起来。
+		if (!existsSync(join(prefixRoot, 'bin', target))) fail(`补链目标不存在：${target}`)
 		symlinkSync(target, link)
 		log(`补符号链接：${linkPath} -> ${target}`)
 	}
