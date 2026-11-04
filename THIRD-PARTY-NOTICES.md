@@ -1345,7 +1345,6 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 | `git` | 2.56.0 | https://git-scm.com/ |
 | `grep` | 3.12-3 | https://www.gnu.org/software/grep/ |
 | `gzip` | 1.15 | https://www.gnu.org/software/gzip/ |
-| `iproute2` | 7.3.0 | https://wiki.linuxfoundation.org/networking/iproute2 |
 | `jq` | 1.8.2 | https://jqlang.org/ |
 | `json-c` | 0.19 | https://github.com/json-c/json-c/wiki |
 | `krb5` | 1.22.2 | https://web.mit.edu/kerberos |
