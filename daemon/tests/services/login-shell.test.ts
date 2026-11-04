@@ -116,6 +116,41 @@ describe('buildLoginSeed', () => {
     })
   })
 
+  it('carries the App runtime vars child shells need, without widening the allowlist', () => {
+    const runtime = '/data/user/0/app/files/runtime/usr'
+    const seed = buildLoginSeed({
+      platform: 'android',
+      sourceEnv: {
+        HOME: '/data/user/0/app/files/data/home',
+        USER: 'beecodeai',
+        LOGNAME: 'beecodeai',
+        SHELL: runtime + '/bin/bash',
+        PATH: '/system/bin',
+        LD_PRELOAD: runtime + '/lib/libtermux-exec-direct-ld-preload.so',
+        TERMUX__PREFIX: runtime,
+        GIT_EXEC_PATH: runtime + '/libexec/git-core',
+        TMPDIR: '/data/user/0/app/files/data/tmp',
+        SSL_CERT_FILE: runtime + '/etc/tls/cert.pem',
+        npm_config_registry: 'https://registry.npmmirror.com',
+        PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
+        HTTPS_PROXY: 'http://daemon-proxy',
+      },
+    })
+
+    // 少了这些，Agent shell 里 `#!/usr/bin/env` 的 git / gh 包装脚本直接 bad interpreter。
+    expect(seed).toMatchObject({
+      LD_PRELOAD: runtime + '/lib/libtermux-exec-direct-ld-preload.so',
+      TERMUX__PREFIX: runtime,
+      GIT_EXEC_PATH: runtime + '/libexec/git-core',
+      TMPDIR: '/data/user/0/app/files/data/tmp',
+      SSL_CERT_FILE: runtime + '/etc/tls/cert.pem',
+      npm_config_registry: 'https://registry.npmmirror.com',
+      PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
+    })
+    // 名单外的 daemon 变量仍然不进会话环境。
+    expect(seed.HTTPS_PROXY).toBeUndefined()
+  })
+
   it('constructs an exact case-insensitive Windows seed with the native host requirements', () => {
     const seed = buildLoginSeed({
       platform: 'win32',
