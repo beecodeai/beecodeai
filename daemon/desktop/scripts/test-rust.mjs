@@ -2,14 +2,27 @@ import { spawn } from 'node:child_process'
 import { access, mkdir, rm, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { WINDOWS_TARGET, sidecarName, targetForMode } from './rust-targets.mjs'
+import { sidecarName, targetForMode } from './rust-targets.mjs'
 
 const mode = process.argv[2]
 const desktopRoot = join(import.meta.dirname, '..')
+const repoRoot = join(desktopRoot, '..', '..')
 const commands = {
+  // 编译与发布共用 daemon/desktop/Dockerfile：test 目标只编不跑，缓存由 Docker 的 cache mount 管理。
   'compile-windows': {
-    command: join(desktopRoot, 'scripts', 'cargo-xwin-docker'),
-    args: ['test', '--locked', '--no-run', '--target', WINDOWS_TARGET],
+    command: 'docker',
+    args: [
+      'buildx',
+      'build',
+      '--target',
+      'test',
+      '--output',
+      'type=cacheonly',
+      '-f',
+      'daemon/desktop/Dockerfile',
+      '.',
+    ],
+    cwd: repoRoot,
     label: 'Compiling Windows Rust tests without executing them',
   },
   windows: {
@@ -46,7 +59,7 @@ console.log(selected.label)
 try {
   const exitCode = await new Promise((resolve, reject) => {
     const child = spawn(selected.command, selected.args, {
-      cwd: desktopRoot,
+      cwd: selected.cwd ?? desktopRoot,
       stdio: 'inherit',
       shell: false,
     })

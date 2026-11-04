@@ -5,6 +5,7 @@ import {
 	buildMacHosts,
 	buildRuntimeTestBundle,
 	buildServer,
+	buildWebappDist,
 	buildWindowsDesktop,
 	DAEMON_TARGETS,
 	packageBuiltDaemon,
@@ -29,11 +30,11 @@ if (serverArchIndex >= 0 && (!serverArchValue || serverArchValue.startsWith("--"
 }
 const serverArches = parseServerArch(serverArchValue);
 const hostServerArch = { x64: "amd64", arm64: "arm64" }[process.arch];
-const emulatedArches = serverArches.filter((arch) => arch !== hostServerArch);
+const extraArches = serverArches.filter((arch) => arch !== hostServerArch);
 console.log(
 	`Server 镜像架构: ${serverArches.join(",")}${
-		emulatedArches.length > 0
-			? `（${emulatedArches.join(",")} 走模拟构建，较慢）`
+		extraArches.length > 0
+			? `（${extraArches.join(",")} 是非宿主架构，多一份装配与镜像导出）`
 			: ""
 	}`,
 );
@@ -49,10 +50,12 @@ const desktopByTarget = {
 	...buildLinuxHosts(context, targets),
 	...buildMacHosts(context, targets),
 };
+// web 前端只构建一次：Windows 桌面、APK 与 Server 镜像三处消费同一份 webapp/dist。
+const webappDist = buildWebappDist(context, deployment);
 const windowsDesktop = skipWindowsDesktop
 	? undefined
-	: buildWindowsDesktop(context, deployment, rawDir);
-const appPath = buildApp(context, deployment);
+	: buildWindowsDesktop(context, deployment, rawDir, { webappDist });
+const appPath = buildApp(context, deployment, { webappDist });
 await packageBuiltDaemon(context, {
 	targets,
 	rawDir,
@@ -60,7 +63,7 @@ await packageBuiltDaemon(context, {
 	desktopByTarget,
 	appPath,
 });
-await buildServer(context, serverArches);
+await buildServer(context, serverArches, { webappDist });
 buildInstallScript(context);
 buildRuntimeTestBundle(context);
 console.log(

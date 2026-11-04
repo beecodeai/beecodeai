@@ -167,43 +167,58 @@ export function buildDaemonRaw(
 	return rawDir;
 }
 
-export function buildWindowsDesktop(context, deployment, rawDir) {
+/**
+ * 在宿主构建 webapp 产物（`webapp/dist`），供 Windows 桌面、APK 与 Server 镜像共用。
+ * 三处输入相同（同一个 buildId + 部署代号），所以只该构建一次。
+ */
+export function buildWebappDist(context, deployment) {
+	const output = join(repoRoot, "webapp", "dist");
+	rmSync(output, { recursive: true, force: true });
+	run(npm, ["--prefix", "webapp", "run", "build:production", "--", "--output", output], {
+		env: {
+			...process.env,
+			BEECODEAI_BUILD_ID: context.buildId,
+			BEECODEAI_APP_ENV: deployment,
+		},
+	});
+	return output;
+}
+
+/** 在宿主构建 server 产物（`build/server-dist`：bin/ + licenses/）；镜像只 COPY，不再编译。 */
+export function buildServerDist(context) {
+	const output = join(context.buildDir, "server-dist");
+	rmSync(output, { recursive: true, force: true });
+	run("bun", ["run", "--cwd", "server", "build:production", "--", "--output", output], {
+		env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
+	});
+	return output;
+}
+
+export function buildWindowsDesktop(context, deployment, rawDir, options = {}) {
 	const windowsOutput = join(context.buildDir, "desktop", "windows");
-	if (deployment === "dev") {
-		run(node, [
-			"daemon/desktop/scripts/build-windows.mjs",
-			join(rawDir, "beecodeai-windows-x64.exe"),
-			windowsOutput,
-			context.buildId,
-			"--deployment",
-			deployment,
-			"--setup-only",
-		]);
-		return {
-			setupPath: join(windowsOutput, "beecodeai-setup-windows-x64-dev.exe"),
-		};
-	}
-	run(node, [
+	// build-all 会先构建一次共用产物并传进来；单独跑本入口时自己构建。
+	if (!options.webappDist) buildWebappDist(context, deployment);
+	const baseArgs = [
 		"daemon/desktop/scripts/build-windows.mjs",
 		join(rawDir, "beecodeai-windows-x64.exe"),
 		windowsOutput,
 		context.buildId,
 		"--deployment",
 		deployment,
-	]);
+		"--webapp-dist-ready",
+	];
+	if (deployment === "dev") {
+		run(node, [...baseArgs, "--setup-only"]);
+		return {
+			setupPath: join(windowsOutput, "beecodeai-setup-windows-x64-dev.exe"),
+		};
+	}
+	run(node, baseArgs);
 	return {
 		setupPath: join(windowsOutput, "beecodeai-setup-windows-x64.exe"),
 		feedDir: join(windowsOutput, "desktop-feed"),
-		desktopPath: join(
-			repoRoot,
-			"daemon",
-			"desktop",
-			"src-tauri",
-			"target",
-			"x86_64-pc-windows-msvc",
-			"release",
-			"beecodeai-desktop.exe",
-		),
+		// 编译产物由 docker build --output type=local 落到 raw/（不再使用仓库内 target 目录）。
+		desktopPath: join(windowsOutput, "raw", "beecodeai-desktop.exe"),
 		auditPath: join(windowsOutput, "beecodeai-desktop-windows-x64.audit.json"),
 	};
 }
@@ -535,7 +550,8 @@ export async function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)
 export async function buildDesktop(context, deployment) {
 	const targets = ["windows-x64"];
 	const rawDir = buildDaemonRaw(context, targets);
-	const windowsDesktop = buildWindowsDesktop(context, deployment, rawDir);
+	const webappDist = buildWebappDist(context, deployment);
+	const windowsDesktop = buildWindowsDesktop(context, deployment, rawDir, { webappDist });
 	if (deployment === "dev") return { windowsDesktop };
 	return packageBuiltDaemon(context, { targets, rawDir, windowsDesktop });
 }
@@ -566,7 +582,10 @@ export function parseServerArch(value) {
 	return SERVER_ARCHES.filter((arch) => items.includes(arch));
 }
 
-export async function buildServer(context, arches = SERVER_ARCHES) {
+export async function buildServer(context, arches = SERVER_ARCHES, options = {}) {
+	// 镜像只做装配：先在本机构建 web 与 server 产物（都与架构无关，一份服务两个架构）。
+	if (!options.webappDist) buildWebappDist(context, context.deployment ?? "prod");
+	buildServerDist(context);
 	for (const arch of arches) {
 		const output = join(context.buildDir, `beecodeai-server-${arch}.docker`);
 		rmSync(output, { force: true });
@@ -593,6 +612,9 @@ export async function buildServer(context, arches = SERVER_ARCHES) {
 
 /** 本地薄入口：只构建不带 /dl 的基础镜像；完整离线/在线镜像由 build-all 产出。 */
 export async function buildBaseServerImage(context) {
+	// 装配式镜像依赖宿主产物，薄入口也要先补齐。
+	buildWebappDist(context, context.deployment ?? "prod");
+	buildServerDist(context);
 	const image = `beecodeai-server:${context.buildId}`;
 	run("docker", [
 		"build",
@@ -626,6 +648,8 @@ export function buildApp(context, deployment, options = {}) {
 	const isServer = edition === "server";
 	const output = join(context.buildDir, isServer ? "app-server" : "app");
 	rmSync(output, { recursive: true, force: true });
+	// 不传 --webapp-dist 时（薄入口单独跑）自己构建，保证入口可独立使用。
+	const webappDist = options.webappDist ?? buildWebappDist(context, deployment);
 	const args = [
 		"--prefix",
 		"webapp",
@@ -639,6 +663,7 @@ export function buildApp(context, deployment, options = {}) {
 	];
 	if (isServer) args.push("--edition", "server");
 	if (options.assetsDir) args.push("--assets-dir", options.assetsDir);
+	args.push("--webapp-dist", webappDist);
 	run(npm, args, {
 		env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId, BEECODEAI_APP_ENV: deployment },
 	});

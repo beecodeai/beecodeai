@@ -4,7 +4,7 @@
 // 本机 `cargo check --features gui` 走的是 `cfg(not(windows))` 分支，看不到 Windows 专属的
 // 编译错误——历史上就有过“Linux check 通过、主干 Windows 目标编不过”的回归。
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { globSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { delimiter, join, resolve } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
@@ -70,14 +70,6 @@ function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
-
-function ensureDockerImage(image) {
-  try {
-    execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' })
-  } catch {
-    execFileSync('docker', ['pull', image], { stdio: 'inherit' })
-  }
-}
 
 /** 读取 vpk 版本；二进制不存在或不可执行时返回 undefined。 */
 function vpkVersionAt(binary) {
@@ -146,9 +138,9 @@ function installVpk(version, binary) {
   return binary
 }
 
-function run(command, args, env = process.env) {
+function run(command, args, env = process.env, cwd = root) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { cwd: root, env, stdio: 'inherit', shell: false })
+    const child = spawn(command, args, { cwd, env, stdio: 'inherit', shell: false })
     child.once('error', reject)
     child.once('exit', (code) =>
       code === 0 ? resolvePromise() : reject(new Error(command + ' exited ' + code)),
@@ -156,102 +148,71 @@ function run(command, args, env = process.env) {
   })
 }
 
-ensureDockerImage(toolchain.cargoXwinImage)
-const cargoCache = join(root, '.cargo-cache-user')
-await mkdir(cargoCache, { recursive: true })
+/**
+ * 前端产物：build-all 会在本脚本之前构建好 `webapp/dist`（Windows / APK / Server 镜像共用一次构建），
+ * 用 `--webapp-dist-ready` 告诉本脚本别再重复构建。单独跑本脚本时没这个开关，就自己构建一份。
+ *
+ * 不用「路径参数」是因为 docker 构建上下文里固定是 `webapp/dist`，传别的路径会和上下文不一致。
+ */
+const webappDistReady = process.argv.slice(5).includes('--webapp-dist-ready')
+const webappDir = join(repoRoot, 'webapp')
+if (!webappDistReady) {
+  await run('npm', ['ci'], process.env, webappDir)
+  await run('npm', ['run', 'build'], {
+    ...process.env,
+    BEECODEAI_BUILD_ID: buildId,
+    BEECODEAI_APP_ENV: deployment,
+    BEECODEAI_DEPLOYMENT: deployment,
+  }, webappDir)
+}
 const vpk = resolveVpk(vpkVersion)
 
-await run('npm', ['ci'])
-// 内嵌 webapp：构建 webapp 产物供 Tauri frontendDist 使用，并带同一 Build ID。
-await run('npm', ['ci', '--prefix', join(repoRoot, 'webapp')])
-process.env.BEECODEAI_BUILD_ID = buildId
-process.env.BEECODEAI_APP_ENV = deployment
-// 编译期烧入部署代号：Windows 桌面以它为主要身份（Velopack current 目录名不可推导）。
-process.env.BEECODEAI_DEPLOYMENT = deployment
-await run('npm', ['--prefix', join(repoRoot, 'webapp'), 'run', 'build'])
-
-const tauriConfPath = join(root, 'src-tauri', 'tauri.conf.json')
-const originalTauriConf = await readFile(tauriConfPath, 'utf8')
-const deploymentTauriConf = JSON.stringify(
-  {
-    ...JSON.parse(originalTauriConf),
-    productName: displayName,
-    identifier: 'com.beecodeai.desktop.' + deployment,
-  },
-  null,
-  2,
-)
+// 部署代号烧入二进制：Windows 桌面以它为主要身份（Velopack current 目录名不可推导）。
+// 用 TAURI_CONFIG 覆盖 tauri.conf.json 里的 productName / identifier，不再改写仓库内文件。
 const tauriConfig = JSON.stringify({
   productName: displayName,
   identifier: 'com.beecodeai.desktop.' + deployment,
 })
-const buildEnv = {
-  ...process.env,
-  BEECODEAI_BUILD_ID: buildId,
-  BEECODEAI_DEPLOYMENT: deployment,
-  TAURI_CONFIG: tauriConfig,
-  RUSTFLAGS: ((process.env.RUSTFLAGS || '') + ' -C target-feature=+crt-static').trim(),
-  PATH: join(root, 'scripts') + ':' + (process.env.PATH || ''),
-}
-const restoreTauriConf = async () => {
-  await writeFile(tauriConfPath, originalTauriConf)
-}
-const onSignal = () => {
-  void restoreTauriConf().finally(() => process.exit(1))
-}
-process.once('SIGINT', onSignal)
-process.once('SIGTERM', onSignal)
-await writeFile(tauriConfPath, deploymentTauriConf + '\n')
-try {
-  await run(
-    'npx',
-    [
-      'tauri',
-      'build',
-      '--no-bundle',
-      '--config',
-      tauriConfig,
-      '--target',
-      'x86_64-pc-windows-msvc',
-      '--',
-      '--locked',
-      '--features',
-      process.env.BEECODEAI_DEVTOOLS === '1' ? 'gui,devtools' : 'gui',
-    ],
-    buildEnv,
-  )
-} finally {
-  process.removeListener('SIGINT', onSignal)
-  process.removeListener('SIGTERM', onSignal)
-  await restoreTauriConf()
-}
-
-const desktopExe = join(
-  root,
-  'src-tauri',
-  'target',
-  'x86_64-pc-windows-msvc',
-  'release',
-  'beecodeai-desktop.exe',
-)
-const loaderCandidates = globSync(
-  join(
-    root,
-    'src-tauri',
-    'target',
-    'x86_64-pc-windows-msvc',
-    'release',
+const features =
+  process.env.BEECODEAI_DEVTOOLS === '1'
+    ? 'gui,devtools,tauri/custom-protocol'
+    : 'gui,tauri/custom-protocol'
+const rawDir = join(output, 'raw')
+await mkdir(output, { recursive: true })
+await rm(rawDir, { recursive: true, force: true })
+// 编译在 docker build 里做：crates / Windows CRT-SDK / Rust target 三个 cache mount 由 Docker 管理，
+// 容器内路径固定为 /work，所以新任务工作区也能复用编译产物（宿主 target 目录做不到）。
+await run(
+  'docker',
+  [
+    'buildx',
     'build',
-    'webview2-com-sys-*',
+    '--target',
     'out',
-    'x64',
-    'WebView2Loader.dll',
-  ),
+    '--build-arg',
+    `CARGO_XWIN_IMAGE=${toolchain.cargoXwinImage}`,
+    '--build-arg',
+    `BEECODEAI_BUILD_ID=${buildId}`,
+    '--build-arg',
+    `BEECODEAI_DEPLOYMENT=${deployment}`,
+    '--build-arg',
+    `TAURI_CONFIG=${tauriConfig}`,
+    '--build-arg',
+    `CARGO_FEATURES=${features}`,
+    '--output',
+    `type=local,dest=${rawDir}`,
+    '-f',
+    'daemon/desktop/Dockerfile',
+    '.',
+  ],
+  process.env,
+  repoRoot,
 )
-if (loaderCandidates.length === 0) {
-  throw new Error('x64 WebView2Loader.dll was not produced')
-}
-const webView2Loader = loaderCandidates.sort().at(-1)
+
+const desktopExe = join(rawDir, 'beecodeai-desktop.exe')
+const webView2Loader = join(rawDir, 'WebView2Loader.dll')
+await stat(desktopExe)
+await stat(webView2Loader)
 const desktopBytes = await readFile(desktopExe)
 if (!desktopBytes.includes(Buffer.from(buildId))) {
   throw new Error('Desktop Build ID is not embedded: ' + buildId)

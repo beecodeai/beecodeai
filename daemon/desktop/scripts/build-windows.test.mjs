@@ -197,17 +197,28 @@ describe('Velopack packVersion mapping', () => {
 })
 
 describe('Windows desktop build (Velopack)', () => {
-  test('forwards the deployment code into the cargo-xwin container', async () => {
-    const dockerWrapper = await readFile(new URL('./cargo-xwin-docker', import.meta.url), 'utf8')
-    assert.ok(dockerWrapper.includes('-e BEECODEAI_DEPLOYMENT='))
-    assert.ok(dockerWrapper.includes('-e BEECODEAI_BUILD_ID='))
+  test('forwards build id and deployment into the docker build', () => {
+    assert.ok(script.includes("'--build-arg'"))
+    assert.ok(script.includes('`BEECODEAI_BUILD_ID=${buildId}`'))
+    assert.ok(script.includes('`BEECODEAI_DEPLOYMENT=${deployment}`'))
+    assert.ok(script.includes("'--output'"))
+    assert.ok(script.includes('`type=local,dest=${rawDir}`'))
   })
 
-  test('routes every cargo invocation through the pinned container wrapper', async () => {
-    const cargoWrapper = await readFile(new URL('./cargo', import.meta.url), 'utf8')
-    assert.ok(cargoWrapper.includes('cargo-xwin-docker'))
-    assert.ok(script.includes("join(root, 'scripts')"))
-    assert.ok(!script.includes("'--runner'"))
+  test('compiles through the pinned image with three global cache mounts', async () => {
+    const dockerfile = await readFile(new URL('../Dockerfile', import.meta.url), 'utf8')
+    for (const id of [
+      'beecodeai-cargo-registry',
+      'beecodeai-cargo-xwin',
+      'beecodeai-cargo-target-windows',
+    ]) {
+      assert.ok(dockerfile.includes(`id=${id}`), id)
+    }
+    // 固定 WORKDIR 才能让 cache mount 里的绝对路径跨工作区复用。
+    assert.ok(dockerfile.includes('WORKDIR /work'))
+    // tauri CLI 会隐式打开这个 feature；直接用 cargo 必须显式写，否则前端资源不内嵌。
+    assert.ok(dockerfile.includes('tauri/custom-protocol'))
+    assert.ok(dockerfile.includes('ghcr.io/rust-cross/cargo-xwin@sha256:'))
   })
 
   test('uses vpk pack with the crate-pinned version and no stub', () => {
@@ -271,25 +282,29 @@ describe('Windows desktop build (Velopack)', () => {
     assert.ok(script.includes('desktop: desktopStage'))
   })
 
-  test('bakes the deployment into the Tauri identity and build env', () => {
+  test('bakes the deployment into the Tauri identity and build args', () => {
     assert.ok(script.includes('productName: displayName'))
     assert.ok(script.includes("'--packTitle',"))
     assert.ok(script.includes('displayName,'))
     assert.ok(script.includes('packTitle: displayName'))
     assert.ok(script.includes("identifier: 'com.beecodeai.desktop.' + deployment"))
-    assert.ok(script.includes('BEECODEAI_DEPLOYMENT: deployment'))
-    assert.ok(script.includes('process.env.BEECODEAI_DEPLOYMENT = deployment'))
-    assert.ok(script.includes('await restoreTauriConf()'))
-    assert.ok(script.includes("BEECODEAI_DEVTOOLS === '1' ? 'gui,devtools' : 'gui'"))
+    // 部署代号与 Build ID 走 docker build 的 build-arg，不再改写仓库内的 tauri.conf.json。
+    assert.ok(script.includes('`BEECODEAI_DEPLOYMENT=${deployment}`'))
+    assert.ok(script.includes('`BEECODEAI_BUILD_ID=${buildId}`'))
+    assert.ok(script.includes('`TAURI_CONFIG=${tauriConfig}`'))
+    assert.ok(script.includes("'gui,devtools,tauri/custom-protocol'"))
+    assert.ok(script.includes("'gui,tauri/custom-protocol'"))
+    assert.ok(!script.includes('restoreTauriConf'))
   })
 
-  test('moves repoRoot to the top and builds the embedded webapp with the build id', () => {
+  test('builds the shared webapp only when the caller did not already do it', () => {
     const matches = [...script.matchAll(/const repoRoot = /g)]
     assert.equal(matches.length, 1)
-    const repoRootIndex = script.indexOf('const repoRoot = ')
-    const webappBuildIndex = script.indexOf("run('npm', ['--prefix', join(repoRoot, 'webapp'), 'run', 'build']")
-    assert.ok(repoRootIndex >= 0)
-    assert.ok(webappBuildIndex > repoRootIndex)
+    assert.ok(script.includes("includes('--webapp-dist-ready')"))
+    const guardIndex = script.indexOf('if (!webappDistReady) {')
+    const buildIndex = script.indexOf("await run('npm', ['run', 'build']")
+    assert.ok(guardIndex >= 0)
+    assert.ok(buildIndex > guardIndex)
     assert.ok(script.includes('BEECODEAI_BUILD_ID: buildId'))
   })
 

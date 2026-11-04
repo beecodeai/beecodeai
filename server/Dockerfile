@@ -1,28 +1,10 @@
 # syntax=docker/dockerfile:1
-
-FROM node:24-bookworm-slim AS web-build
-ARG BEECODEAI_BUILD_ID
-WORKDIR /build/webapp
-COPY webapp/package.json webapp/package-lock.json ./
-RUN --mount=type=cache,id=beecodeai-webapp-npm,target=/root/.npm,sharing=locked npm ci
-COPY webapp/tsconfig.json webapp/tsconfig.app.json webapp/tsconfig.node.json webapp/vite.config.ts webapp/index.html ./
-COPY webapp/public ./public
-COPY webapp/src ./src
-COPY webapp/scripts/build-production.mjs ./scripts/build-production.mjs
-# vite.config.ts imports the PDF.js viewer assembly（#1292）；tsc 需要 .d.mts，构建期需要归档与共享配置。
-COPY webapp/scripts/assemble-pdfjs-viewer.mjs webapp/scripts/assemble-pdfjs-viewer.d.mts webapp/scripts/pdfjs-viewer-config.mjs ./scripts/
-COPY webapp/vendor/pdfjs-viewer ./vendor/pdfjs-viewer
-RUN npm run build:production -- --output /build/web
-
-FROM oven/bun:1.4.4-slim AS server-build
-ARG BEECODEAI_BUILD_ID
-WORKDIR /build/server
-COPY server/package.json server/bun.lock ./
-RUN --mount=type=cache,id=beecodeai-server-bun,target=/root/.bun/install/cache,sharing=locked bun install --frozen-lockfile --ignore-scripts
-COPY server/tsconfig.json ./
-COPY server/src ./src
-COPY server/scripts/build-production.mjs server/scripts/bun-license.md ./scripts/
-RUN bun run build:production -- --output /build/server-dist
+#
+# 镜像只做装配：web 前端、server bundle 与 /dl 制品都由 deploy/build-all.mjs 在宿主构建好，这里只 COPY。
+# 镜像内没有任何编译步骤，所以两个架构的耗时几乎相同——之前 arm64 慢，是因为 web 构建与 bun 打包
+# 在 QEMU 模拟下重跑（实测 453s；改为装配后 58s，amd64 60s）。
+#
+# 产物路径只有一套：webapp/dist（webapp 的一次构建产物）与 build/server-dist（server bundle）。
 
 FROM oven/bun:1.4.4-slim AS runtime
 ARG BEECODEAI_BUILD_ID
@@ -33,10 +15,10 @@ ENV NODE_ENV=production \
     BEECODEAI_BUILD_ID=${BEECODEAI_BUILD_ID}
 LABEL org.opencontainers.image.revision="${BEECODEAI_BUILD_ID}"
 WORKDIR /app
-COPY --from=server-build /build/server/package.json ./package.json
-COPY --from=server-build /build/server-dist ./dist
+COPY build/server-dist ./dist
+COPY webapp/dist ./web
+COPY server/package.json ./package.json
 COPY server/drizzle ./drizzle
-COPY --from=web-build /build/web ./web
 RUN test -f /app/web/index.html \
   && mkdir -p /var/lib/beecodeai-server/attachments \
   && chown -R bun:bun /app /var/lib/beecodeai-server
@@ -48,10 +30,9 @@ HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=3 \
 CMD ["bun", "--no-env-file", "dist/bin/index.js"]
 
 # 带 /dl 制品的镜像 target：离线/在线部署都只交付这个镜像。
-# 默认 target 仍是 server（本地 compose / build-server 薄入口不依赖制品目录）。
 FROM runtime AS server-with-artifacts
 COPY build/server-artifacts/ /app/server-artifacts/
 ENV BEECODEAI_SERVER_ARTIFACTS_DIR=/app/server-artifacts
 
-# 默认 target，放在最后；内容与改动前的最终镜像一致。
+# 默认 target，放在最后。
 FROM runtime AS server

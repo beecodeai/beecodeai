@@ -13,7 +13,6 @@ daemon/desktop/src-tauri/target/
 daemon/desktop/host-protocol/target/
 daemon/desktop/src-tauri/binaries/
 daemon/desktop/src-tauri/gen/
-daemon/desktop/.cargo-cache-user/
 daemon/desktop/.toolchain/
 
 # 测试与覆盖率
