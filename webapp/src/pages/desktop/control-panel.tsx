@@ -23,6 +23,7 @@ import {
   type HostSettings,
   type LocalServerStatus,
   listenLocalServerLog,
+  type SharingStatus,
   type UpdateStatus,
 } from '@/services/control-plane'
 import { getServerUrl } from '@/services/server-url'
@@ -197,6 +198,10 @@ export function ControlPanel() {
   const [installError, setInstallError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
+  const [sharing, setSharing] = useState<SharingStatus | null>(null)
+  const [sharingBusy, setSharingBusy] = useState(false)
+  const [sharingError, setSharingError] = useState<string | null>(null)
+  const sharingBusyRef = useRef(false)
   const installingRef = useRef(false)
   const startingRef = useRef(false)
   const serverLogRef = useRef<HTMLPreElement | null>(null)
@@ -241,6 +246,14 @@ export function ControlPanel() {
     }
   }, [])
 
+  const refreshSharing = useCallback(async () => {
+    try {
+      setSharing(await controlPlane.sharingStatus())
+    } catch {
+      setSharing(null)
+    }
+  }, [])
+
   const refreshLocalServer = useCallback(async () => {
     try {
       setLocalServer(await controlPlane.localServerStatus())
@@ -266,11 +279,14 @@ export function ControlPanel() {
   // 本机服务端状态变化少，而且每次都要起 WSL 子进程：15 秒查一次，安装中不查。
   useEffect(() => {
     void refreshLocalServer()
+    void refreshSharing()
     const timer = window.setInterval(() => {
-      if (!installingRef.current && !document.hidden) void refreshLocalServer()
+      if (installingRef.current || document.hidden) return
+      void refreshLocalServer()
+      if (!sharingBusyRef.current) void refreshSharing()
     }, 15000)
     return () => window.clearInterval(timer)
-  }, [refreshLocalServer])
+  }, [refreshLocalServer, refreshSharing])
 
   const startLocalServer = useCallback(async () => {
     if (startingRef.current) return
@@ -318,6 +334,40 @@ export function ControlPanel() {
     },
     [appRuntime, navigate],
   )
+
+  const toggleSharing = useCallback(
+    async (next: boolean) => {
+      if (sharingBusyRef.current) return
+      sharingBusyRef.current = true
+      setSharingBusy(true)
+      setSharingError(null)
+      try {
+        setSharing(next ? await controlPlane.enableSharing() : await controlPlane.disableSharing())
+      } catch (error) {
+        setSharingError(errorText(error))
+        await refreshSharing()
+      } finally {
+        sharingBusyRef.current = false
+        setSharingBusy(false)
+      }
+    },
+    [refreshSharing],
+  )
+
+  const startIpHelper = useCallback(async () => {
+    if (sharingBusyRef.current) return
+    sharingBusyRef.current = true
+    setSharingBusy(true)
+    setSharingError(null)
+    try {
+      setSharing(await controlPlane.startIpHelper())
+    } catch (error) {
+      setSharingError(errorText(error))
+    } finally {
+      sharingBusyRef.current = false
+      setSharingBusy(false)
+    }
+  }, [])
 
   const installLocalServer = useCallback(async () => {
     if (installingRef.current) return
@@ -797,6 +847,65 @@ export function ControlPanel() {
                     </Button>
                   )}
                 </div>
+              ) : null}
+              {sharing?.visible ? (
+                <>
+                  <div className="my-3 border-t border-border" />
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">允许其他设备访问</p>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        开启后，同一网络、VPN 或 Tailscale 里的设备可以打开这个服务端。
+                      </p>
+                    </div>
+                    <Switch
+                      checked={sharing.enabled}
+                      disabled={actionsDisabled || sharingBusy}
+                      onCheckedChange={(next) => void toggleSharing(next)}
+                    />
+                  </div>
+                  <Row label="其他设备访问">{sharing.enabled ? '已开启' : '未开启'}</Row>
+                  {sharing.enabled && sharing.lanUrl ? (
+                    <Row label="其他设备用">
+                      <span className="font-mono text-xs">{sharing.lanUrl}</span>
+                    </Row>
+                  ) : null}
+                  {sharing.enabled && sharing.blockedByRule ? (
+                    <p className="mt-2 text-sm text-destructive">
+                      防火墙里有针对本程序的阻止规则，其他设备可能连不上。
+                    </p>
+                  ) : null}
+                  {!sharing.iphlpsvcRunning ? (
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <p className="min-w-0 text-sm text-muted-foreground">
+                        系统转发服务（IP Helper）没有运行。
+                      </p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="shrink-0"
+                        disabled={actionsDisabled || sharingBusy}
+                        onClick={() => void startIpHelper()}
+                      >
+                        启动
+                      </Button>
+                    </div>
+                  ) : null}
+                  {sharingBusy ? (
+                    <p
+                      className="mt-2 flex items-center gap-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      <Loader2 size={14} className="animate-spin" />
+                      正在配置共享…
+                    </p>
+                  ) : null}
+                  {sharingError ? (
+                    <div className="mt-2">
+                      <ErrorBox summary="共享没有切换成功。" detail={sharingError} />
+                    </div>
+                  ) : null}
+                </>
               ) : null}
             </>
           )}

@@ -20,6 +20,7 @@ use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
 mod local_server;
+mod sharing;
 mod update;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
@@ -451,6 +452,11 @@ pub fn uninstall_hook() {
             "/f",
         ])
         .status();
+    // 卸载时清掉局域网共享规则（提权执行），否则这台机器会继续对外开着端口。
+    match sharing::purge_elevated() {
+        Ok(()) => hook_log("sharing rules cleaned"),
+        Err(error) => hook_log(&format!("sharing cleanup failed: {error}")),
+    }
     let daemon = windows_daemon_dir(&code).join("beecodeai.exe");
     if daemon.is_file() {
         let _ = hidden_command(daemon.as_os_str())
@@ -1207,6 +1213,49 @@ fn download_file(url: String, filename: String) -> Result<Option<String>, String
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+static SHARING_BUSY: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command(async)]
+fn local_server_sharing_status() -> Result<sharing::SharingStatus, String> {
+    Ok(sharing::status())
+}
+
+#[tauri::command]
+async fn local_server_sharing_enable() -> Result<sharing::SharingStatus, String> {
+    if SHARING_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("正在切换共享状态，请稍候".to_owned());
+    }
+    let joined = tauri::async_runtime::spawn_blocking(sharing::enable)
+        .await
+        .map_err(|error| error.to_string());
+    SHARING_BUSY.store(false, Ordering::SeqCst);
+    joined?
+}
+
+#[tauri::command]
+async fn local_server_sharing_disable() -> Result<sharing::SharingStatus, String> {
+    if SHARING_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("正在切换共享状态，请稍候".to_owned());
+    }
+    let joined = tauri::async_runtime::spawn_blocking(sharing::disable)
+        .await
+        .map_err(|error| error.to_string());
+    SHARING_BUSY.store(false, Ordering::SeqCst);
+    joined?
+}
+
+#[tauri::command]
+async fn local_server_sharing_start_iphlpsvc() -> Result<sharing::SharingStatus, String> {
+    if SHARING_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("正在切换共享状态，请稍候".to_owned());
+    }
+    let joined = tauri::async_runtime::spawn_blocking(sharing::start_iphlpsvc)
+        .await
+        .map_err(|error| error.to_string());
+    SHARING_BUSY.store(false, Ordering::SeqCst);
+    joined?
+}
+
 #[tauri::command(async)]
 fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
     validate_http_url(&url)?;
@@ -1503,6 +1552,11 @@ fn harness_print_to_pdf(
     Ok(())
 }
 
+/// 提权助手入口：--sharing-* 子命令在这里执行，结果写 --result-file。
+pub fn run_sharing_helper(args: &[String]) {
+    sharing::run_helper(args);
+}
+
 pub fn run(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
@@ -1629,7 +1683,11 @@ pub fn run(start_hidden: bool) {
             local_server::local_server_status,
             local_server::local_server_install,
             local_server::local_server_stop,
-            local_server::local_server_start
+            local_server::local_server_start,
+            local_server_sharing_status,
+            local_server_sharing_enable,
+            local_server_sharing_disable,
+            local_server_sharing_start_iphlpsvc
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");

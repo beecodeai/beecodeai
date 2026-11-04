@@ -268,11 +268,9 @@ fn detect() -> LocalServerStatus {
             found: false,
             running: false,
             compose: false,
-                detail: "没有检测到 Docker".to_owned(),
+            detail: "没有检测到 Docker".to_owned(),
         };
-        status.guidance =
-            "先安装并启动 Docker，再点「重新检测」。"
-                .to_owned();
+        status.guidance = "先安装并启动 Docker，再点「重新检测」。".to_owned();
         return status;
     };
     let mut info = Command::new(&docker);
@@ -306,6 +304,11 @@ fn detect() -> LocalServerStatus {
         String::new()
     };
     status
+}
+
+/// 是否已经装过本机服务端（决定共享开关是否显示）。
+pub(crate) fn env_present() -> bool {
+    read_env_text().is_some()
 }
 
 fn read_env_text() -> Option<String> {
@@ -390,7 +393,11 @@ fn is_loopback_url(url: &str) -> bool {
     let host = rest.split('/').next().unwrap_or(rest);
     let host = host.rsplit('@').next().unwrap_or(host);
     let host = if host.starts_with('[') {
-        host.split(']').next().unwrap_or(host).trim_start_matches('[').to_owned()
+        host.split(']')
+            .next()
+            .unwrap_or(host)
+            .trim_start_matches('[')
+            .to_owned()
     } else {
         host.split(':').next().unwrap_or(host).to_owned()
     };
@@ -471,6 +478,19 @@ fn download_install_script() -> Result<String, String> {
     Ok(script)
 }
 
+/// Windows 宿主当前走默认路由的局域网地址（UDP connect 只查路由，不发包）。
+///
+/// 44588 复盘时按「无调用点」删过它——那个前提在共享开关（本分支）合入后不成立：
+/// `sharing.rs` 用它算「其他设备用」的局域网地址，所以这里恢复并保持 `pub(crate)`。
+#[cfg(windows)]
+pub(crate) fn windows_lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    socket
+        .local_addr()
+        .ok()
+        .map(|address| address.ip().to_string())
+}
 fn install_args() -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![

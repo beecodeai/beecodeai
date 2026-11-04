@@ -845,6 +845,8 @@ export class WindowsDaemonService {
         throw operationFailed('Windows daemon task did not unregister within 2 seconds')
       }
     }
+    // 清掉本机服务端的局域网共享规则：桌面 App 被卸载后规则不能继续开着端口。
+    await this.removeSharingRules()
     // 兜底进程清理：只按 runtime 文件的 pid 杀，不做安装目录进程枚举。
     await this.killRuntimeProcess()
     if (this.dependencies.removeDeploymentMarker) {
@@ -853,6 +855,62 @@ export class WindowsDaemonService {
     return { service: this.dependencies.taskName, active: false }
   }
 
+  /**
+   * 卸载时清掉局域网共享规则（portproxy + 防火墙）。
+   *
+   * 规则与端口记录在 %LOCALAPPDATA%/BeeCodeAI/sharing.json；读不到就跳过，删规则失败也不阻断卸载。
+   */
+  async removeSharingRules(): Promise<void> {
+    const appData = process.env.LOCALAPPDATA
+    if (!appData) return
+    const recordPath = join(appData, 'BeeCodeAI', 'sharing.json')
+    let record: { deployment?: unknown; port?: unknown }
+    try {
+      record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+        deployment?: unknown
+        port?: unknown
+      }
+    } catch {
+      return
+    }
+    const deployment = typeof record.deployment === 'string' ? record.deployment : ''
+    const port = Number(record.port ?? 0)
+    if (!deployment || !Number.isInteger(port) || port <= 0) return
+    // netsh 删防火墙规则需要管理员；失败要留痕并保留侧车，便于重试或手工清理。
+    const run = (args: string[]) =>
+      new Promise<{ ok: boolean; detail: string }>((done) => {
+        const child = spawn('netsh', args, { windowsHide: true, stdio: 'ignore' })
+        child.once('error', (error) => done({ ok: false, detail: error.message }))
+        child.once('exit', (code) => done({ ok: code === 0, detail: `exit ${String(code)}` }))
+      })
+    const results = [
+      await run([
+        'advfirewall',
+        'firewall',
+        'delete',
+        'rule',
+        `name=BeeCodeAI-${deployment}-${port}`,
+      ]),
+      await run([
+        'interface',
+        'portproxy',
+        'delete',
+        'v4tov4',
+        'listenaddress=0.0.0.0',
+        `listenport=${port}`,
+      ]),
+    ]
+    const failed = results.filter((result) => !result.ok)
+    if (failed.length > 0) {
+      console.error(
+        `[daemon uninstall] 局域网共享规则没有清干净（${failed.map((item) => item.detail).join(', ')}）。` +
+          `请用管理员执行：netsh advfirewall firewall delete rule name=BeeCodeAI-${deployment}-${port} ; ` +
+          `netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=${port}`,
+      )
+      return
+    }
+    await rm(recordPath, { force: true }).catch(() => undefined)
+  }
   async status(options: { explicitPort?: number } = {}): Promise<WindowsDaemonServiceStatus> {
     const task = await this.dependencies.readTask()
     const localStatus = this.dependencies.readLocalStatus

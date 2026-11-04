@@ -10,6 +10,16 @@ import {
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 
+/** 链接主机是本机地址时，别人打不开：放在生成动作旁边直接说明。 */
+function isLoopbackUrl(value: string): boolean {
+  try {
+    const host = new URL(value).hostname
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+  } catch {
+    return false
+  }
+}
+
 export interface AccountActionResult {
   email: string
   code: string
@@ -55,6 +65,11 @@ export function AccountActionResultDrawer({
             >
               {result.url}
             </div>
+            {isLoopbackUrl(result.url) ? (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+                这个链接的主机是本机地址，其他设备打不开。要让别人能用，请先在本机页开启「允许其他设备访问」，再从局域网地址打开后重新生成。
+              </div>
+            ) : null}
             <div className="text-sm text-muted-foreground">
               有效期至 {new Date(result.expiresAt).toLocaleString()}
             </div>
