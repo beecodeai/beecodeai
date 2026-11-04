@@ -870,6 +870,15 @@ public class ServerRuntimeService extends Service {
         env.put("PIP_INDEX_URL", PIP_INDEX_URL);
         env.put("PIP_TRUSTED_HOST", PIP_TRUSTED_HOST);
         env.put("PIP_DISABLE_PIP_VERSION_CHECK", "1");
+        // Termux 版 openssh 用 getpwuid() 取 home（写死 /data/data/com.termux/files/home），
+        // 不看 HOME：不钉住落点，known_hosts / 私钥会被写到那个不存在的目录，git-over-ssh 不可用。
+        // 这里把 ssh 的两个落点固定到 App 自己的 home，并保证目录存在（每次启动都可重入）。
+        String sshDir = new File(dataRoot, "home/.ssh").getAbsolutePath();
+        new File(sshDir).mkdirs();
+        env.put("GIT_SSH_COMMAND", prefix + "/bin/ssh"
+                + " -o UserKnownHostsFile=" + sshDir + "/known_hosts"
+                + " -o IdentityFile=" + sshDir + "/id_ed25519"
+                + " -o IdentityFile=" + sshDir + "/id_rsa");
         return env;
     }
 
