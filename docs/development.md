@@ -62,6 +62,7 @@
 - 已应用迁移不可变由 `bun run db:check` 机械守护：以默认分支（`origin/main`）为「已应用」锚点，该分支上已存在的 `server/drizzle/*.sql` 逐字节比对、`_journal.json` 既有条目前缀比对，被改/删即 fail——纯仓库/git 校验，不读任何已部署数据库（需本地已有 `origin/main`）。新增迁移文件、追加 journal 条目、替换链尾快照正常放行；一次性「基线整合/重建」用 `bun run db:check -- --allow-rebaseline` 显式放行（需 review）。
 - `generate` 以 `meta/` 链尾快照为基线做增量 diff；例行结构变更直接 generate 即可。只有做「基线整合/重建」时才把 `server/drizzle/` 清空后再 generate 以得到全量基线（一次性动作，需 review）。`meta/` 只保留链尾一份快照：generate 后删掉上一版，避免每次迁移多出约 3k 行全量 diff。
 - 仅「对账 / 数据迁移」允许手写 SQL，且必须 `bun run db:check` 全绿并经 review 认可；`bun run db:check`（属于 `bun run check`；命令 `set -a; source <PG17 env>; set +a; bun run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
+- **纯数据迁移（结构不变）不重新生成快照**：复制上一版快照并改名为 `${新 tag}_snapshot.json`，只改 `id`（新 UUID）与 `prevId`（上一版 id），删除旧快照；不要重新序列化生成，否则键序变化会带来几百行无关 diff、掩盖真正的改动。迁移按 `_journal.json` 的 `when` 与 `__drizzle_migrations` 比较，同一个库只执行一次；迁移本身仍应可重复执行，作为安全网。
 - **破坏性迁移（DROP TABLE / DROP COLUMN）回滚要实测 ORM 生成的 SQL**：旧 binary 回退依赖部署前 DB 备份——drizzle 会把 `select({ agent: agents })` 展开成含被删列的显式清单，未恢复备份即 `42703`（删表 `42P01`）；回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，判据用 `.toSQL()` 实测，不凭印象。
 - **「清理残留」类验收的 grep 口径**：覆盖英文标识符、语义等价的本地词与大小写变体（例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言 / fixture）写死在提案里。
 
