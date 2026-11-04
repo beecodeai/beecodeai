@@ -876,6 +876,9 @@ public class ServerRuntimeService extends Service {
         String sshDir = new File(dataRoot, "home/.ssh").getAbsolutePath();
         new File(sshDir).mkdirs();
         env.put("GIT_SSH_COMMAND", prefix + "/bin/ssh"
+                // known_hosts 是新建的空文件，非交互 git 第一次连新主机必须放行指纹，否则
+                // 直接 Host key verification failed（Termux 的默认是 ask）。
+                + " -o StrictHostKeyChecking=accept-new"
                 + " -o UserKnownHostsFile=" + sshDir + "/known_hosts"
                 + " -o IdentityFile=" + sshDir + "/id_ed25519"
                 + " -o IdentityFile=" + sshDir + "/id_rsa");
