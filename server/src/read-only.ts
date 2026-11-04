@@ -29,6 +29,8 @@ const READ_ONLY_ALLOWED_METHODS = [
   'agent/modelOptions',
   'repo/list',
   'repo/get',
+  // 代码库编辑页挂载即读：只读账号打开编辑页会先请求，不放行会「什么都没点就先弹只读提示」。
+  'repo/pushMirrorGet',
   'task/list',
   'task/get',
   'task/getEvents',
@@ -64,6 +66,9 @@ const READ_ONLY_ALLOWED_METHODS = [
   'computer/runtimeInfo',
   'computer/skillList',
   'computer/skillRead',
+  // 电脑详情页挂载即读：只读账号打开在线电脑的详情页会先请求这两个，同上。
+  'computer/giteaStatus',
+  'computer/gitKeyStatus',
   'credential/list',
   'credential/get',
   'credential/usage',

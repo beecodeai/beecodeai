@@ -42,6 +42,10 @@ describe('assertActorNotReadOnly', () => {
       'task/markReadThrough',
       'usage/generate',
       'user/listAccountActions',
+      // 电脑详情页 / 代码库编辑页挂载即读，漏掉就会「什么都没点先弹只读提示」（task 44322）。
+      'computer/giteaStatus',
+      'computer/gitKeyStatus',
+      'repo/pushMirrorGet',
     ])
       expect(() => assertActorNotReadOnly(humanCtx(true), method), method).not.toThrow()
 
