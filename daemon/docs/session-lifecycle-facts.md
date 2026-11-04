@@ -47,13 +47,13 @@ outcome 映射只留一个家，避免声明漂移。
 | 事实 | 生产者 | 触发点 |
 |---|---|---|
 | `TurnStarted` | **adapter** 产信号，**框架**物化事实 | adapter 在其 turn 真正开始处产出 `turnStartedOutput()`（prompt 直接驱动的 runtime 在接受即开始；排队型 runtime 在从 `InputInbox` 取队、即将发起上游调用处）；worker / sink 分配 `turnId` 并落 durable 事实 |
-| `InputConsumed` | adapter 产信号，框架落 durable 事实 | adapter 在**受理/取队即已持久化**处产出 `inputConsumedOutput(inputId)`（deepseekharness 的 `session/prompt` 成功 = DSH 已同步 `agent/inbox/spliced`；claude/pi/turn-oriented 在 `prompt()` 内同步产；goose/kimicode/opencode 在取队处产）；driver 已提前 `waitForInputConsumed(inputId)` |
+| `InputConsumed` | adapter 产信号，框架落 durable 事实 | adapter 在**受理/取队即已持久化**处产出 `inputConsumedOutput(inputId)`（deepseekharness 有两条证据：`session/prompt` 回包成功，或插件在 `agent/inbox/spliced` 落盘时发出的 `input.consumed`——二者都表示消息已持久化进 inbox，adapter 按 inputId 去重后产出一条；claude/pi/turn-oriented 在 `prompt()` 内同步产；goose/kimicode/opencode 在取队处产）；driver 已提前 `waitForInputConsumed(inputId)` |
 | `TurnEnded` | worker | 该 turn 的 `result` 消息落库时，带上会话内单调 `turnId` |
 | `SessionTerminated` | worker（优雅关闭 / 启动失败）或 daemon（worker 死亡 / driver fatal） | 与 normalized 行同一次 `append` 原子写出 |
 
 `prompt()`（`src/runtime/interface.ts`）只回答三种结果：
 
-- `accepted`：已被 runtime 受理；**消费回执由 `InputConsumed(inputId)` 给出**。受理点是否等于持久化点由各 adapter 决定：prompt 直接驱动的 runtime（claude/pi/turn-oriented）在 `prompt()` 内同步产；deepseekharness 在 DSH 同步 durable splice（`session/prompt` 成功）即产；排队型 runtime（goose/kimicode/opencode）在取队处产
+- `accepted`：已被 runtime 受理；**消费回执由 `InputConsumed(inputId)` 给出**。受理点是否等于持久化点由各 adapter 决定：prompt 直接驱动的 runtime（claude/pi/turn-oriented）在 `prompt()` 内同步产；deepseekharness 在 DSH 同步 durable splice 时产——回包成功或插件 `input.consumed` 任一先到即受理（二者等价，按 inputId 去重）；排队型 runtime（goose/kimicode/opencode）在取队处产
 - `dropped`：未被接受（`session-closing` / `session-dead`），fail closed，不提交水位
 - `failed`：执行失败，fail closed（`markSessionFailed`）
 
