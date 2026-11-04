@@ -124,6 +124,8 @@ reviewer 审查与 executor 设计自查共用；review 的默认立场是**做�
 
 `daemon verify-runtime` 的执行合同（delegated cgroup、冻结 SHA、考卷纪律）与 multipass 实测工作流见 [acceptance-runtime.md](./acceptance-runtime.md)。
 
-## UI 设计对比图
+## 原型设计
 
-做 webapp UI 方案对比图的工作流（真实 token 渲染 360px 手机框、图标转换、截图与量化验证）见 [ui-mockup.md](./ui-mockup.md)。
+做界面改版/新页面的原型与 POC，先看 [prototype-design.md](./prototype-design.md) 的标准、流程、覆盖范围与评审清单。
+
+截图、图标、token、360 手机框与量化验证等技术细节见 [ui-mockup.md](./ui-mockup.md)。
