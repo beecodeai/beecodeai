@@ -8,9 +8,9 @@ import {
   resolveDeepSeekHarnessProduct,
   resolveDesktopDeepSeekHarness,
 } from '../runtime/deepseekharness/version'
+import { canInstallEngineSeparately } from '../runtime/engine-install-support'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
-import { canInstallEngineSeparately } from '../runtime/engine-install-support'
 import { getRuntimeManager } from '../runtime/manager'
 import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
 import { compareSemver, extractSemver, isNewerVersion } from '../runtime/version-utils'

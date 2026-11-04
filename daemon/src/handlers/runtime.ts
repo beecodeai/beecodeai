@@ -10,11 +10,11 @@ import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
-import { assertEngineInstallSupported } from '../runtime/engine-install-support'
 import {
   resolveDshDefaultContextWindows,
   resolveRecommendedModelApi,
 } from '../runtime/deepseekharness/config'
+import { assertEngineInstallSupported } from '../runtime/engine-install-support'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
 import { isNewerVersion } from '../runtime/version-utils'
