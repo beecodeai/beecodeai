@@ -7,10 +7,11 @@
 import { RpcError } from '../rpc'
 
 export function assertEngineInstallSupported(
-  runtimeType: string,
+  _runtimeType: string,
   platform: NodeJS.Platform = process.platform,
 ): void {
-  // pi 是手机自带引擎，放行；其它引擎在 Android 上装不了也跑不起来。
-  if (platform !== 'android' || runtimeType === 'pi') return
-  throw new RpcError('InvalidParams', '手机服务端版仅支持 Pi，不支持安装其它引擎')
+  // Android 上引擎随 APK 更新：单独 npm 安装会落到 $HOME/.local/bin，
+  // 而 daemon 的 PATH 只有 $PREFIX/bin，装完也不会被用到（"升级成功但版本没变"）。
+  if (platform !== 'android') return
+  throw new RpcError('InvalidParams', '手机服务端版的引擎随 APK 更新，不支持单独安装')
 }

@@ -189,7 +189,7 @@ function makeRuntime(t, mutate) {
 		'usr/bin/gh',
 		'usr/bin/dig',
 		'usr/bin/python3.14',
-		'usr/bin/pip3.14',
+		'usr/bin/pip',
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
 	]) {
 		write(join(runtimeRoot, path), path, 0o755)
@@ -213,7 +213,7 @@ function manifestLines(root, options = {}) {
 		'usr/bin/gh\t1',
 		'usr/bin/dig\t1',
 		'LINK:usr/bin/python3\tpython3.14',
-		'LINK:usr/bin/pip\tpip3.14',
+		'usr/bin/pip\t1',
 		'LINK:usr/bin/npm\t../lib/node_modules/npm/bin/npm-cli.js',
 		'usr/lib/libc++_shared.so\t0',
 		'LINK:cli/index.js\t../daemon/index.js',

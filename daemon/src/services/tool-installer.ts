@@ -295,9 +295,10 @@ export class ToolInstaller {
   }
 
   isSupported(toolId: InstallableToolId): boolean {
-    // 手机服务端版只预装 Pi：其它引擎依赖桌面的路径与依赖，装上也跑不起来。
-    // 这里返回 false，界面就不会出现升级/安装动作（RPC 闸门只做兜底，见 44613）。
-    if (this.dependencies.platform === 'android') return toolId === 'pi'
+    // Android 上引擎随 APK 更新：npm 全局安装落在 $HOME/.local/bin，daemon 的 PATH
+    // 只有 $PREFIX/bin，装完不会被用到。一律返回 false，界面不出现安装/升级动作
+    // （RPC 闸门只做兜底，见 44613）。
+    if (this.dependencies.platform === 'android') return false
     // Windows 的 DSH 只有 x64 官方桌面版；daemon 可能是 x64 在 ARM64 上模拟，必须看 OS 架构。
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       return (

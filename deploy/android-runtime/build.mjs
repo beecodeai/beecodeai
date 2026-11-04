@@ -75,7 +75,11 @@ const SKIPPED_LIB_FILE_PATTERN = /\.(a|h)$/
  * 设备上没有编译原生代码的场景（daemon 构建也禁止 native addon），进包只增体积；
  * 而且 python.o 是 ET_REL，patchelf 会直接报 wrong ELF type。
  */
-const SKIPPED_PREFIX_PATTERNS = [/^lib\/python[^/]*\/config-[^/]*\//]
+const SKIPPED_PREFIX_PATTERNS = [
+	/^lib\/python[^/]*\/config-[^/]*\//,
+	// python 的 *-config 依赖上面那个 config 目录；目录不进包了，留着它只会报难懂的链接错误。
+	/^bin\/python[0-9.]*-config$/,
+]
 
 function fail(message) {
 	throw new RuntimeBuildError(message)
