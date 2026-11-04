@@ -31,7 +31,7 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 ## 手机服务端版 APK
 
 `build-all` **只出标准版**；手机服务端版是独立入口，因为它需要一份约 138MB 的离线运行时资产
-（Termux aarch64 包 71 个、Pi 运行时归档、Meilisearch 二进制）：
+（Termux aarch64 包 72 个、Pi 运行时归档、Meilisearch 二进制）：
 
     node deploy/build-app-server.mjs --deployment prod                    # 默认读 .cache/android-runtime
     node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
