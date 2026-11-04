@@ -10,6 +10,7 @@ import {
 } from '../runtime/deepseekharness/version'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
+import { canInstallEngineSeparately } from '../runtime/engine-install-support'
 import { getRuntimeManager } from '../runtime/manager'
 import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
 import { compareSemver, extractSemver, isNewerVersion } from '../runtime/version-utils'
@@ -295,10 +296,10 @@ export class ToolInstaller {
   }
 
   isSupported(toolId: InstallableToolId): boolean {
-    // Android 上引擎随 APK 更新：npm 全局安装落在 $HOME/.local/bin，daemon 的 PATH
-    // 只有 $PREFIX/bin，装完不会被用到。一律返回 false，界面不出现安装/升级动作
-    // （RPC 闸门只做兜底，见 44613）。
-    if (this.dependencies.platform === 'android') return false
+    // 能在这台设备上跑：Android 只放行预装的 pi。
+    // 注意这个判据同时决定"引擎列表里出不出现"（Agent 表单），不能拿来当"能否安装"，
+    // 否则手机上唯一的引擎会被过滤掉（44613 评审）。
+    if (this.dependencies.platform === 'android') return toolId === 'pi'
     // Windows 的 DSH 只有 x64 官方桌面版；daemon 可能是 x64 在 ARM64 上模拟，必须看 OS 架构。
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       return (
@@ -310,6 +311,11 @@ export class ToolInstaller {
       this.dependencies.arch === 'arm64' &&
       ['opencode', 'goose', 'qwencode'].includes(toolId)
     )
+  }
+
+  /** 能否单独安装/升级：手机服务端版引擎随 APK 更新（npm 装到 ~/.local/bin，PATH 里没有）。 */
+  canInstallSeparately(): boolean {
+    return canInstallEngineSeparately(this.dependencies.platform)
   }
 
   isMacDeepSeekHarness(toolId: InstallableToolId): boolean {
@@ -326,7 +332,7 @@ export class ToolInstaller {
     selectedVersion: string | undefined,
     rawLatest: string | undefined,
   ): RuntimeInstallTarget {
-    if (!this.isSupported(toolId)) {
+    if (!this.isSupported(toolId) || !this.canInstallSeparately()) {
       return { latestVersion: rawLatest, installable: false }
     }
     if (!this.isMacDeepSeekHarness(toolId)) {
@@ -466,7 +472,7 @@ export class ToolInstaller {
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       const desktop = resolveDesktopDeepSeekHarness(this.desktopOptions())
       return {
-        installable: this.isSupported(toolId),
+        installable: this.isSupported(toolId) && this.canInstallSeparately(),
         available: desktop !== undefined,
         ...(desktop ? { version: desktop.version } : {}),
         installing: state.installing,
@@ -495,7 +501,7 @@ export class ToolInstaller {
     const env = await this.dependencies.getEnvironment()
     const version = await this.dependencies.resolveVersion(toolCommand(toolId), env)
     return {
-      installable: this.isSupported(toolId),
+      installable: this.isSupported(toolId) && this.canInstallSeparately(),
       available: version !== undefined,
       ...(version ? { version } : {}),
       installing: state.installing,

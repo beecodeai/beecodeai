@@ -6,6 +6,15 @@
  */
 import { RpcError } from '../rpc'
 
+/**
+ * 能否单独安装/升级引擎（决定界面是否出现安装/升级动作）。
+ *
+ * 与"能不能跑"分开：手机服务端版引擎随 APK 更新（npm 装到 ~/.local/bin，daemon PATH 里没有）。
+ */
+export function canInstallEngineSeparately(platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== 'android'
+}
+
 export function assertEngineInstallSupported(
   _runtimeType: string,
   platform: NodeJS.Platform = process.platform,
