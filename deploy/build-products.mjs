@@ -582,19 +582,49 @@ export async function buildBaseServerImage(context) {
 	]);
 }
 
-export function buildApp(context, deployment) {
-	const output = join(context.buildDir, "app");
+/**
+ * 构建 Android APK。
+ *
+ * edition=standard 是现有客户端（build-app / build-all 走这条，行为不变）；
+ * edition=server 是内置服务端的手机服务端版，只在 deploy/build-app-server.mjs 里用，
+ * 需要额外传入本地运行时资产目录（Termux 包、Pi 归档、Meilisearch 产物）。
+ */
+export function buildApp(context, deployment, options = {}) {
+	const edition = options.edition ?? "standard";
+	if (edition !== "standard" && edition !== "server") {
+		throw new Error(`Unsupported Android edition: ${edition}`);
+	}
+	if (options.assetsDir && edition !== "server") {
+		throw new Error("--assets-dir 只对手机服务端版有效");
+	}
+	const isServer = edition === "server";
+	const output = join(context.buildDir, isServer ? "app-server" : "app");
 	rmSync(output, { recursive: true, force: true });
-	run(
-		npm,
-		["--prefix", "webapp", "run", "build:android", "--", "--output", output, "--deployment", deployment],
-		{
-			env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId, BEECODEAI_APP_ENV: deployment },
-		},
-	);
+	const args = [
+		"--prefix",
+		"webapp",
+		"run",
+		"build:android",
+		"--",
+		"--output",
+		output,
+		"--deployment",
+		deployment,
+	];
+	if (isServer) args.push("--edition", "server");
+	if (options.assetsDir) args.push("--assets-dir", options.assetsDir);
+	run(npm, args, {
+		env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId, BEECODEAI_APP_ENV: deployment },
+	});
+	const expected = isServer ? ["dev-server.apk", "prod-server.apk"] : ["dev.apk", "prod.apk"];
 	const actual = readdirSync(output).sort();
-	if (JSON.stringify(actual) !== JSON.stringify(["dev.apk", "prod.apk"])) {
+	if (JSON.stringify(actual) !== JSON.stringify(expected)) {
 		throw new Error(`Unexpected Android output: ${actual.join(", ")}`);
+	}
+	if (isServer) {
+		renameSync(join(output, "prod-server.apk"), join(output, "beecodeai-app-android-server.apk"));
+		renameSync(join(output, "dev-server.apk"), join(output, "beecodeai-app-android-server-dev.apk"));
+		return join(output, "beecodeai-app-android-server.apk");
 	}
 	renameSync(join(output, "prod.apk"), join(output, "beecodeai-app-android.apk"));
 	renameSync(join(output, "dev.apk"), join(output, "beecodeai-app-android-dev.apk"));

@@ -1383,6 +1383,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 | `termux-am-socket` | 1.5.0-1 | https://github.com/termux/termux-am-socket |
 | `termux-core` | 0.4.0-1 | https://github.com/termux/termux-core-package |
 | `termux-exec` | 1:2.5.0-1 | https://github.com/termux/termux-exec-package |
+| `termux-licenses` | 2.2 | https://github.com/termux/termux-packages |
 | `termux-tools` | 1.46.0+really1.45.0-1 | https://termux.dev/ |
 | `unzip` | 6.0-10 | https://sourceforge.net/projects/infozip/ |
 | `util-linux` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |

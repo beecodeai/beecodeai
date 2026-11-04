@@ -9,9 +9,12 @@ const repositoryRoot = dirname(daemonRoot)
 const buildId = process.env.BEECODEAI_BUILD_ID
 const outputIndex = process.argv.indexOf('--output')
 const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : undefined
+// 手机服务端版不编译原生二进制：daemon 以 JS bundle 形式跑在运行时自带的 bun 上。
+const bundleIndex = process.argv.indexOf('--bundle-dir')
+const bundleDir = bundleIndex >= 0 ? process.argv[bundleIndex + 1] : undefined
 const requestedTargets = []
 for (let index = 2; index < process.argv.length; index += 1) {
-  if (process.argv[index] === '--output') {
+  if (process.argv[index] === '--output' || process.argv[index] === '--bundle-dir') {
     index += 1
     continue
   }
@@ -23,7 +26,9 @@ for (let index = 2; index < process.argv.length; index += 1) {
 }
 if (!buildId) throw new Error('BEECODEAI_BUILD_ID is required')
 if (!/^\d{14}-[0-9a-f]{12}$/.test(buildId)) throw new Error(`Invalid Build ID: ${buildId}`)
-if (!output) throw new Error('--output is required')
+if (!output && !bundleDir) throw new Error('--output is required')
+if (bundleDir && !bundleDir.trim()) throw new Error('--bundle-dir needs a directory')
+if (bundleDir && output) throw new Error('--output and --bundle-dir are mutually exclusive')
 
 const bunVersion = execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim()
 if (bunVersion !== '1.4.4') throw new Error(`Bun 1.4.4 is required, received ${bunVersion}`)
@@ -146,6 +151,38 @@ function inspectMetafile(path) {
 
 function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
+}
+
+if (bundleDir) {
+  const target = resolve(bundleDir)
+  rmSync(target, { recursive: true, force: true })
+  mkdirSync(target, { recursive: true })
+  // metafile 只用于审计，产物目录里不能留（会一起打进 APK）。
+  const metafile = join(target, 'bundle.metafile.json')
+  const result = spawnSync(
+    'bun',
+    [
+      'build',
+      '--splitting',
+      '--minify',
+      '--target=bun',
+      `--define=process.env.BEECODEAI_BUILD_ID=${JSON.stringify(buildId)}`,
+      `--define=process.env.BEECODEAI_BUILD_GIT_SHA=${JSON.stringify(gitSha)}`,
+      `--define=process.env.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION=${JSON.stringify(
+        buildEnvironment.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION,
+      )}`,
+      `--metafile=${metafile}`,
+      `--outdir=${target}`,
+      'src/cli/index.ts',
+    ],
+    { cwd: daemonRoot, env: buildEnvironment, stdio: 'inherit' },
+  )
+  if (result.error) throw result.error
+  if (result.status !== 0) process.exit(result.status ?? 1)
+  const bundle = inspectMetafile(metafile)
+  rmSync(metafile, { force: true })
+  console.log(`[daemon] android JS bundle: ${target} (inputs ${bundle.inputCount})`)
+  process.exit(0)
 }
 
 const outputPath = resolve(output)

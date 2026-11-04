@@ -37,6 +37,12 @@ const editionIndex = process.argv.indexOf('--edition')
 const edition = editionIndex >= 0 ? process.argv[editionIndex + 1] : 'standard'
 if (edition !== 'standard' && edition !== 'server')
   throw new Error('非法 --edition（standard|server）')
+// 第三方运行时资产（Termux deb、Pi 归档、Meilisearch 二进制）的本地目录；
+// 默认由 deploy/android-runtime/build.mjs 决定（仓库根 .cache/android-runtime）。
+const assetsIndex = process.argv.indexOf('--assets-dir')
+const assetsArg = assetsIndex >= 0 ? process.argv[assetsIndex + 1] : undefined
+if (assetsArg?.startsWith('--')) throw new Error('--assets-dir 需要一个目录')
+const assetsDir = assetsArg ? resolve(assetsArg) : undefined
 const editionSuffix = edition === 'server' ? 'Server' : 'Standard'
 const apkSuffix = edition === 'server' ? 'server' : 'standard'
 process.env.BEECODEAI_APP_ENV = deployment
@@ -62,24 +68,22 @@ rmSync(androidBuild, { recursive: true, force: true })
 rmSync(outputPath, { recursive: true, force: true })
 
 run(npm, ['run', 'build:production', '--', '--output', webOutput])
-run(npx, ['cap', 'sync', 'android'])
 
-// 服务端版必须用仓库里的 memfd shim 覆盖 Termux 旧库，否则 PG 在 App 私有目录起不来。
+// 服务端版的运行时产物（Termux 包、Pi、server、daemon、Meilisearch、shim、清单）全部由
+// deploy/android-runtime/build.mjs 拼装，这里只负责传参。跨顶层模块走命令行，不 import。
 if (edition === 'server') {
-  run(process.execPath, ['scripts/install-runtime-shim.mjs'], webappRoot)
-  // 内置 Meilisearch：产物来自 deploy/meilisearch-android（先跑它的 build.mjs），
-  // 这里只负责装进 assets 树并登记 manifest——RuntimeInstaller 只安装 manifest 里的条目。
-  // 跨顶层模块走命令行，不 import。
-  run(
-    process.execPath,
-    [
-      join(webappRoot, '..', 'deploy', 'meilisearch-android', 'install.mjs'),
-      '--runtime',
-      join(webappRoot, 'android', 'app', 'src', 'server', 'assets', 'runtime'),
-    ],
-    webappRoot,
-  )
+  const runtimeArgs = [
+    join(webappRoot, '..', 'deploy', 'android-runtime', 'build.mjs'),
+    '--runtime',
+    join(webappRoot, 'android', 'app', 'src', 'server', 'assets', 'runtime'),
+    '--web',
+    webOutput,
+  ]
+  if (assetsDir) runtimeArgs.push('--assets-dir', assetsDir)
+  run(process.execPath, runtimeArgs, webappRoot)
 }
+
+run(npx, ['cap', 'sync', 'android'])
 
 // 测试包（dev flavor）保留 logcat 诊断：在 `cap sync` 生成共享配置后，
 // 为 dev flavor 写一份覆盖文件。Android 资源合并规则 flavor > main，

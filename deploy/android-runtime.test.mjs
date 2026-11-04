@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+	RuntimeBuildError,
+	copyPrefixFiles,
+	parseDebFileList,
+	sha256File,
+	verifyAssets,
+	verifyRuntime,
+} from './android-runtime/build.mjs'
+
+function workspace(t) {
+	const root = mkdtempSync(join(tmpdir(), 'android-runtime-'))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	return root
+}
+
+function write(path, contents, mode) {
+	mkdirSync(join(path, '..'), { recursive: true })
+	writeFileSync(path, contents)
+	if (mode !== undefined) chmodSync(path, mode)
+}
+
+/** 造一份只含一个 deb、一个 Pi 归档、一个 Meilisearch 产物的最小 lock 与资产目录。 */
+function makeAssets(t) {
+	const root = workspace(t)
+	const assetsDir = join(root, 'assets')
+	write(join(assetsDir, 'debs/demo_1.0_aarch64.deb'), 'deb-bytes', 0o644)
+	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'pi-bytes', 0o644)
+	write(join(assetsDir, 'meilisearch/v1.56.0/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
+	write(join(assetsDir, 'meilisearch/v1.56.0/build-info.json'), '{}', 0o644)
+	const lock = {
+		schemaVersion: 1,
+		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
+		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
+		meilisearch: { version: 'v1.56.0', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.0/meilisearch-android-aarch64')) },
+	}
+	return { root, assetsDir, lock }
+}
+
+test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
+	const { assetsDir, lock } = makeAssets(t)
+	const result = verifyAssets({ assetsDir, lock })
+	assert.equal(result.debs.length, 1)
+	assert.ok(result.piPath.endsWith('pi-1.4.0-node_modules.tar.zst'))
+	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
+})
+
+test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build-info）', (t) => {
+	const { assetsDir, lock } = makeAssets(t)
+	rmSync(join(assetsDir, 'debs/demo_1.0_aarch64.deb'))
+	rmSync(join(assetsDir, 'meilisearch/v1.56.0/build-info.json'))
+	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'tampered-longer', 0o644)
+	assert.throws(
+		() => verifyAssets({ assetsDir, lock }),
+		(error) => {
+			assert.ok(error instanceof RuntimeBuildError)
+			assert.match(error.message, /缺少 deb/)
+			assert.match(error.message, /缺少 meilisearch\/v1\.56\.0\/build-info\.json/)
+			assert.match(error.message, /Pi 归档大小不符/)
+			assert.match(error.message, /aliyunpan download/)
+			return true
+		},
+	)
+})
+
+test('parseDebFileList 只取 prefix 下的相对路径', () => {
+	const sample = [
+		'drwxr-xr-x root/root         0 2026-01-01 00:00 ./data/data/com.termux/files/usr/bin/',
+		'-rwxr-xr-x root/root   3532296 2026-01-01 00:00 ./data/data/com.termux/files/usr/bin/adb',
+		'-rwxr-xr-x root/root   2441000 2026-01-01 00:00 ./data/data/com.termux/files/usr/bin/fastboot',
+		'lrwxrwxrwx root/root         0 2026-01-01 00:00 ./data/data/com.termux/files/usr/bin/lpmake -> lpdump',
+	].join('\n')
+	const paths = parseDebFileList(sample)
+	assert.deepEqual([...paths].sort(), ['bin/adb', 'bin/fastboot', 'bin/lpmake'])
+})
+
+test('copyPrefixFiles 保留可执行位，符号链接不进 assets 树', (t) => {
+	const root = workspace(t)
+	const prefixRoot = join(root, 'prefix')
+	write(join(prefixRoot, 'bin/node'), 'node-bytes', 0o755)
+	write(join(prefixRoot, 'lib/libz.so.1.3.2'), 'zlib', 0o644)
+	symlinkSync('node', join(prefixRoot, 'bin/npm'))
+	symlinkSync('libz.so.1.3.2', join(prefixRoot, 'lib/libz.so.1'))
+	const runtimeRoot = join(root, 'runtime')
+	mkdirSync(runtimeRoot, { recursive: true })
+	copyPrefixFiles({ prefixRoot, runtimeRoot })
+	assert.equal(statMode(join(runtimeRoot, 'usr/bin/node')), 0o755)
+	assert.equal(statMode(join(runtimeRoot, 'usr/lib/libz.so.1.3.2')), 0o644)
+	assert.throws(() => statMode(join(runtimeRoot, 'usr/bin/npm')), /ENOENT/)
+})
+
+test('copyPrefixFiles 跳过开发文件（include、cmake、pkgconfig、*.a/*.h）', (t) => {
+	const root = workspace(t)
+	const prefixRoot = join(root, 'prefix')
+	write(join(prefixRoot, 'bin/node'), 'node', 0o755)
+	write(join(prefixRoot, 'lib/libz.so.1.3.2'), 'zlib', 0o644)
+	write(join(prefixRoot, 'lib/cmake/OpenSSL/OpenSSLConfig.cmake'), 'cmake')
+	write(join(prefixRoot, 'lib/pkgconfig/openssl.pc'), 'pc')
+	write(join(prefixRoot, 'lib/libsodium.a'), 'static')
+	write(join(prefixRoot, 'lib/bash/loadables.h'), 'header')
+	write(join(prefixRoot, 'include/openssl/ssl.h'), 'header')
+	const runtimeRoot = join(root, 'runtime')
+	mkdirSync(runtimeRoot, { recursive: true })
+	copyPrefixFiles({ prefixRoot, runtimeRoot })
+	assert.ok(existsSync(join(runtimeRoot, 'usr/bin/node')))
+	assert.ok(existsSync(join(runtimeRoot, 'usr/lib/libz.so.1.3.2')))
+	for (const path of [
+		'usr/lib/cmake/OpenSSL/OpenSSLConfig.cmake',
+		'usr/lib/pkgconfig/openssl.pc',
+		'usr/lib/libsodium.a',
+		'usr/lib/bash/loadables.h',
+		'usr/include/openssl/ssl.h',
+	]) {
+		assert.equal(existsSync(join(runtimeRoot, path)), false, path)
+	}
+})
+
+test('verifyRuntime 拦下漏登记的迁移、可执行位不一致与断链', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		// 迁移没登记
+		write(join(root, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
+		write(join(root, 'manifest.txt'), manifestLines(root, { skipDrizzle: true }))
+	})
+	assert.throws(() => verifyRuntime({ runtimeRoot }), /清单缺迁移：server\/drizzle\/0014_brave_legion\.sql/)
+
+	const badMode = makeRuntime(t, (root) => {
+		chmodSync(join(root, 'usr/bin/bun'), 0o644)
+	})
+	assert.throws(() => verifyRuntime({ runtimeRoot: badMode.runtimeRoot }), /清单标了可执行但磁盘没有 \+x：usr\/bin\/bun/)
+
+	const brokenLink = makeRuntime(t, (root) => {
+		rmSync(join(root, 'daemon/index.js'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot: brokenLink.runtimeRoot }),
+		/清单里的符号链接目标不存在：cli\/index\.js/,
+	)
+})
+
+test('verifyRuntime 支持链式解析：链接指向的目录本身也是清单 LINK', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		write(join(root, 'usr/lib/icu/78.3/Makefile.inc'), 'inc')
+		writeFileSync(
+			join(root, 'manifest.txt'),
+			manifestLines(root) +
+				'usr/lib/icu/Makefile.inc\t0\nLINK:usr/lib/icu/current\t78.3\nLINK:usr/lib/icu/Makefile.inc\tcurrent/Makefile.inc\n',
+		)
+	})
+	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot }))
+})
+
+test('verifyRuntime 不受 prefix 影响：目标被裁掉就失败', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		writeFileSync(
+			join(root, 'manifest.txt'),
+			manifestLines(root) + 'LINK:usr/bin/doc-link\t../share/doc/attr/copyright\n',
+		)
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot }),
+		/清单里的符号链接目标不存在：usr\/bin\/doc-link/,
+	)
+})
+
+test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析', (t) => {
+	const { runtimeRoot } = makeRuntime(t, () => {})
+	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot }))
+})
+
+function statMode(path) {
+	return statSync(path).mode & 0o777
+}
+
+/** 造一个满足 REQUIRED_EXECUTABLES 与清单约定的最小 runtime 树。 */
+function makeRuntime(t, mutate) {
+	const root = workspace(t)
+	const runtimeRoot = join(root, 'runtime')
+	for (const path of ['usr/bin/node', 'usr/bin/bun', 'usr/bin/adb', 'usr/bin/meilisearch', 'usr/bin/pi']) {
+		write(join(runtimeRoot, path), path, 0o755)
+	}
+	write(join(runtimeRoot, 'usr/lib/libc++_shared.so'), 'lib')
+	write(join(runtimeRoot, 'daemon/index.js'), 'daemon')
+	write(join(runtimeRoot, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
+	write(join(runtimeRoot, 'manifest.txt'), manifestLines(runtimeRoot))
+	mutate?.(runtimeRoot)
+	return { root, runtimeRoot }
+}
+
+function manifestLines(root, options = {}) {
+	const lines = [
+		'usr/bin/node\t1',
+		'usr/bin/bun\t1',
+		'usr/bin/adb\t1',
+		'usr/bin/meilisearch\t1',
+		'usr/bin/pi\t1',
+		'usr/lib/libc++_shared.so\t0',
+		'LINK:cli/index.js\t../daemon/index.js',
+	]
+	if (!options.skipDrizzle) lines.push('server/drizzle/0014_brave_legion.sql\t0')
+	return `${lines.join('\n')}\n`
+}
