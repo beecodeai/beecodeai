@@ -99,6 +99,10 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
 
 ## 发布镜像
 
+发布需要两套凭据：`TCR_USERNAME` / `TCR_PASSWORD` 是 registry 推送账号；`tccli` 必须已登录**命名空间所属账号**（个人版 OpenAPI 只认这个账号，多 profile 时用 `TCR_CLI_PROFILE` 指定，用错账号查私有仓库会报 `InternalError`）。
+
+脚本在推送前会逐仓库确认：不存在就建成公有；已存在但是私有则**报错停下**，不自动改可见性（可能是别人的或内部的镜像，需要人工确权后用报错里给出的命令处理）。TCR 个人版新仓库默认私有，push 到不存在的仓库名会被隐式建成私有仓库，之后匿名客户端（一键安装器 / 组件安装器）就拉不到，所以建仓这一步放在推送之前。
+
     TCR_USERNAME=... TCR_PASSWORD=... node deploy/publish-images.mjs --build-id <buildId>
 
 或者 arm64 在别处构建：
