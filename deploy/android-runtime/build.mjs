@@ -189,10 +189,11 @@ function runCapture(command, args, options = {}) {
  * 补符号链接，manifest 会按符号链接生成 LINK 行，安装器照常重建。
  */
 function ensureCompatLinks(prefixRoot) {
-	const targets = [['usr/bin/nc', 'netcat-openbsd']]
+	// prefixRoot 本身就是 …/files/usr，只拼 bin/。
+	const targets = [['bin/nc', 'netcat-openbsd']]
 	for (const [linkPath, target] of targets) {
 		const link = join(prefixRoot, linkPath)
-		if (!existsSync(join(prefixRoot, 'usr/bin', target)) || existsSync(link)) continue
+		if (!existsSync(join(prefixRoot, 'bin', target)) || existsSync(link)) continue
 		symlinkSync(target, link)
 		log(`补符号链接：${linkPath} -> ${target}`)
 	}
