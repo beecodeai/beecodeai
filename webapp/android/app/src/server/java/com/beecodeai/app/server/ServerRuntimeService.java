@@ -277,9 +277,7 @@ public class ServerRuntimeService extends Service {
                     // 直接执行依赖 termux-exec 拦截，这里用 node 显式跑，只验包在不在。
                     {"usr/bin/node", "lib/node_modules/npm/bin/npm-cli.js", "--version"},
                     {"usr/bin/python3", "-m", "pip", "--version"},
-                    {"usr/bin/ssh", "-V"},
                     {"usr/bin/gh", "--version"},
-                    {"usr/bin/ss", "-V"},
                     {"usr/bin/dig", "-v"},
             };
             for (String[] check : checks) {
