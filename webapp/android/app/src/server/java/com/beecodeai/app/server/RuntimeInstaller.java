@@ -44,13 +44,19 @@ public final class RuntimeInstaller {
         if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
 
         AssetManager assets = context.getAssets();
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(assets.open(ASSET_ROOT + "/manifest.txt"), StandardCharsets.UTF_8));
-        String line;
+        // 先读清单再逐条安装：需要 total 才能在失败时打出"装到第几个"，这是定位装包问题的主要证据。
+        java.util.List<String> manifestLines = new java.util.ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(assets.open(ASSET_ROOT + "/manifest.txt"), StandardCharsets.UTF_8))) {
+            String raw;
+            while ((raw = reader.readLine()) != null) {
+                String line = raw.trim();
+                if (!line.isEmpty() && !line.startsWith("#")) manifestLines.add(line);
+            }
+        }
+        int total = manifestLines.size();
         int count = 0;
-        while ((line = reader.readLine()) != null) {
-            line = line.trim();
-            if (line.isEmpty() || line.startsWith("#")) continue;
+        for (String line : manifestLines) {
             String[] parts = line.split("\t");
             String path = parts[0];
             if (path.startsWith("LINK:")) {
@@ -76,6 +82,23 @@ public final class RuntimeInstaller {
                 byte[] buffer = new byte[128 * 1024];
                 int n;
                 while ((n = in.read(buffer)) > 0) os.write(buffer, 0, n);
+            } catch (IOException error) {
+                // 装包失败时把"安装器实际看到的东西"打出来，一次定位是条目名不一致、
+                // 还是整块资产不在 APK 里（list 为 null），避免靠猜。
+                Log.e(TAG, "asset open failed: " + path + " index=" + count + "/" + total, error);
+                int slash = path.lastIndexOf('/');
+                String parent = slash > 0 ? path.substring(0, slash) : "";
+                String[] siblings = null;
+                try {
+                    siblings = assets.list(ASSET_ROOT + "/" + parent);
+                } catch (Exception listError) {
+                    Log.w(TAG, "asset list failed: " + parent, listError);
+                }
+                Log.e(TAG, "parent=" + parent + " entries=" + (siblings == null ? -1 : siblings.length));
+                for (int i = 0; siblings != null && i < Math.min(8, siblings.length); i++) {
+                    Log.e(TAG, "  sibling[" + i + "]=" + siblings[i]);
+                }
+                throw error;
             }
             if (executable) {
                 //noinspection ResultOfMethodCallIgnored
@@ -83,8 +106,6 @@ public final class RuntimeInstaller {
             }
             count++;
         }
-        reader.close();
-
         // 装完再改 shebang：Termux 包里的包装脚本（df/egrep/gunzip/ping…共 100+ 个）
         // 头行写死 /data/data/com.termux/files/usr/bin/sh，直接执行会报 "No such file or directory"。
         // 注意：这里扫的是 tmp 树，但写进去的路径必须是**最终** runtime 目录的绝对路径。
