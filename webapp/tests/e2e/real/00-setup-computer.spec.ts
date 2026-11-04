@@ -94,27 +94,29 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
 
   await page.evaluate((key) => localStorage.setItem(key, 'invalid'), STORAGE_KEYS.SERVER_URL)
   await page.reload()
-  await expect(page.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeVisible()
+  // 连接与登录已经合并成同一个表单：服务器地址 + 邮箱 + 密码，点「登录」直接进业务面。
+  await expect(page.getByRole('heading', { name: '连接已有服务器' })).toBeVisible()
 
   const healthResponsePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/server/health`,
   )
   await page.getByLabel('服务器地址').fill(`${serverUrl}/`)
-  await page.getByRole('button', { name: '连接' }).click()
+  await page.getByPlaceholder('you@example.com').fill(OWNER_EMAIL)
+  await page.getByPlaceholder('密码').fill(humanPassword)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
   const healthResponse = await healthResponsePromise
   expect(healthResponse.status()).toBe(200)
-  await expect(healthResponse.json()).resolves.toEqual({
-    service: 'beecodeai-server',
-    ready: true,
-    initialized: true,
-    deployment: null,
-    giteaEnabled: false,
-    search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
-  })
-  await expect(page.getByRole('heading', { name: '登录艺爪编程' })).toBeVisible()
-  await page.getByPlaceholder('邮箱').fill(OWNER_EMAIL)
-  await page.getByPlaceholder('密码').fill(humanPassword)
-  await page.getByRole('button', { name: '登录艺爪编程' }).click()
+  // 只断言关心的字段：health 允许追加字段（验收构建会带 buildId）。
+  await expect(healthResponse.json()).resolves.toEqual(
+    expect.objectContaining({
+      service: 'beecodeai-server',
+      ready: true,
+      initialized: true,
+      deployment: null,
+      giteaEnabled: false,
+      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+    }),
+  )
   await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(
     serverUrl,
@@ -128,7 +130,8 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await persistedPage.close()
 
   await page.goto('/computers')
-  await expect(page.getByRole('heading', { name: '电脑' })).toBeVisible()
+  // 精确匹配：页面里还有「管理员电脑」这类子串标题。
+  await expect(page.getByRole('heading', { name: '电脑', exact: true })).toBeVisible()
   const name = `${runPrefix}-computer`
   await page.getByLabel('添加电脑').click()
   await page.getByLabel('显示名称').fill(name)
