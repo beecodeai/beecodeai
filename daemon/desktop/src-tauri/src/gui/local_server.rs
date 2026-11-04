@@ -268,11 +268,9 @@ fn detect() -> LocalServerStatus {
             found: false,
             running: false,
             compose: false,
-                detail: "没有检测到 Docker".to_owned(),
+            detail: "没有检测到 Docker".to_owned(),
         };
-        status.guidance =
-            "先安装并启动 Docker，再点「重新检测」。"
-                .to_owned();
+        status.guidance = "先安装并启动 Docker，再点「重新检测」。".to_owned();
         return status;
     };
     let mut info = Command::new(&docker);
@@ -395,7 +393,11 @@ fn is_loopback_url(url: &str) -> bool {
     let host = rest.split('/').next().unwrap_or(rest);
     let host = host.rsplit('@').next().unwrap_or(host);
     let host = if host.starts_with('[') {
-        host.split(']').next().unwrap_or(host).trim_start_matches('[').to_owned()
+        host.split(']')
+            .next()
+            .unwrap_or(host)
+            .trim_start_matches('[')
+            .to_owned()
     } else {
         host.split(':').next().unwrap_or(host).to_owned()
     };
