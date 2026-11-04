@@ -177,6 +177,27 @@ describe.sequential('read-only demo account', () => {
     expect(result.body.code).not.toBe('ReadOnlyAccount')
   })
 
+  it('只读账号可以调用页面加载需要的纯读接口，不会被只读门禁拦成弹窗', async () => {
+    await rpc('user/setReadOnly', { id: readerId, isReadOnly: true }, ownerToken)
+
+    // 这三个是电脑详情页 / 代码库编辑页挂载即读的纯读接口（task 44322）。
+    // 参数故意指向不存在或不归属的资源：只断言「没有被只读门禁拒绝」，
+    // 具体的业务错误（电脑/仓库不存在等）归 handler 管。
+    for (const [method, params] of [
+      ['computer/giteaStatus', { computerId: 999_999 }],
+      ['computer/gitKeyStatus', { computerId: 999_999 }],
+      ['repo/pushMirrorGet', { repoId: 999_999 }],
+    ] as const) {
+      const result = await rpc(method, params, readerToken)
+      expect(result.body.code, method).not.toBe('ReadOnlyAccount')
+    }
+
+    // 阴性对照：同一次只读会话里，写接口仍然被拒。
+    const denied = await rpc('computer/installConfig', { id: 999_999 }, readerToken)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('ReadOnlyAccount')
+  })
+
   it('只读账号名下有已注册电脑也拿不到安装配置', async () => {
     // 只读账号 + 名下有电脑：修复前这条路径会签发注册码，再经 enroll 换回 computerToken。
     const created = await rpc('computer/create', { name: 'Reader laptop' }, readerToken)
