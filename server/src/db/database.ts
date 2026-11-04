@@ -31,6 +31,9 @@ export function databasePoolConfig(connectionString: string): PoolConfig {
     max: resolvePoolMax(),
     connectionTimeoutMillis: 10_000,
     statement_timeout: 30_000,
+    // 客户端侧超时：连接被网络静默掐断（半开）时 statement_timeout 永远不会返回，
+    // 只有 query_timeout 才能让查询失败，避免调用方无限挂住。
+    query_timeout: 30_000,
     lock_timeout: 10_000,
     idleTimeoutMillis: 30_000,
     idle_in_transaction_session_timeout: 30_000,

@@ -39,11 +39,13 @@ async function database() {
 }
 
 describe('search documents', () => {
-  it('uses stable Task and Event document identities and omits empty content', () => {
+  it('indexes the task description as the task document content, and events/attachments carry the task title', () => {
+    // 任务文档 = 标题 + 描述；描述为空时不带 content。
     expect(
       taskSearchDocument({
         id: 7,
         teamId: 4,
+        repoId: 5,
         title: '标题',
         description: '  描述正文  ',
         createdAt: 123,
@@ -52,6 +54,7 @@ describe('search documents', () => {
       id: 'task_7',
       taskId: 7,
       teamId: 4,
+      repoId: 5,
       createdAt: 123,
       kind: 'task',
       title: '标题',
@@ -61,6 +64,7 @@ describe('search documents', () => {
       taskSearchDocument({
         id: 7,
         teamId: 4,
+        repoId: 5,
         title: '标题',
         description: '  ',
         createdAt: 123,
@@ -69,15 +73,19 @@ describe('search documents', () => {
       id: 'task_7',
       taskId: 7,
       teamId: 4,
+      repoId: 5,
       createdAt: 123,
       kind: 'task',
       title: '标题',
     })
+    // 事件文档带标题：标题词 + 这条正文里的词才能在同一条文档里命中。
     expect(
       eventSearchDocument({
         id: 9,
         taskId: 7,
         teamId: 4,
+        repoId: 5,
+        title: '标题',
         content: '  Event 正文  ',
         createdAt: 456,
       }),
@@ -85,8 +93,10 @@ describe('search documents', () => {
       id: 'event_9',
       taskId: 7,
       teamId: 4,
+      repoId: 5,
       createdAt: 456,
       kind: 'event',
+      title: '标题',
       content: 'Event 正文',
     })
     expect(
@@ -94,6 +104,8 @@ describe('search documents', () => {
         id: 9,
         taskId: 7,
         teamId: 4,
+        repoId: 5,
+        title: '标题',
         content: '   ',
         createdAt: 456,
       }),
@@ -103,6 +115,8 @@ describe('search documents', () => {
         id: 11,
         taskId: 7,
         teamId: 4,
+        repoId: 5,
+        title: '标题',
         createdAt: 789,
         content: '# 附件正文',
       }),
@@ -110,8 +124,10 @@ describe('search documents', () => {
       id: 'attachment_11',
       taskId: 7,
       teamId: 4,
+      repoId: 5,
       createdAt: 789,
       kind: 'attachment',
+      title: '标题',
       content: '# 附件正文',
     })
   })

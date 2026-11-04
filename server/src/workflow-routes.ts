@@ -28,7 +28,11 @@ import {
 } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { enqueueSearchRefresh } from './search/search-outbox.js'
+import {
+  enqueueSearchRefresh,
+  enqueueSearchRefreshes,
+  taskContentSearchSources,
+} from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import {
   assertAllowedTaskAgentIds,
@@ -490,11 +494,20 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         .where(eq(tasks.id, input.id))
         .returning()
       if (!task) objectNotFound('task', input.id)
+      const titleChanged = input.title !== undefined && input.title !== current.title
       if (
-        (input.title !== undefined && input.title !== current.title) ||
+        titleChanged ||
         (input.description !== undefined && input.description !== current.description)
-      )
+      ) {
+        // 描述变更：任务工作项会同时重写任务文档与描述文档。
         await enqueueSearchRefresh(tx, 'task', task.id, task.updatedAt)
+        // 标题写进了每条内容文档：改名后不重刷，历史事件仍会命中旧标题。
+        // 只重刷「已索引窗口」内的事件（前 1000 条）与该任务的附件，避免把未索引事件补进来。
+        if (titleChanged) {
+          const sources = await taskContentSearchSources(tx, task.id)
+          await enqueueSearchRefreshes(tx, sources, task.updatedAt)
+        }
+      }
       recordTaskChange(changes, 'updated', task)
       return task
     },

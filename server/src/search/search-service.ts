@@ -13,6 +13,12 @@ import { SearchOutboxWorker } from './search-worker.js'
 
 export type SearchState = 'normal' | 'degraded' | 'rebuilding' | 'unavailable'
 
+/** 单次 tick 的默认超时（不含重建）：超过就让出 tick，避免一次挂住的请求永久阻塞消费。 */
+const DEFAULT_TICK_TIMEOUT_MS = 60_000
+
+/** 超时哨兵：区分"真的没有排队重建"（空数组）与"顶部查询超时"。 */
+const TICK_TIMEOUT = Symbol('search-tick-timeout')
+
 /** 配置错误的可区分原因：`missing` = 未提供 URL/KEY，`invalid` = 索引名非法。 */
 export type SearchConfigError = 'invalid' | 'missing'
 
@@ -127,6 +133,10 @@ export class SearchService implements SearchSystem {
   private started = false
   private running: Promise<void> | null = null
   private activeIndex = false
+  /** 当前 tick 阶段、进入时间、进入该阶段的调用栈：只用于超时日志定位。 */
+  private tickPhase: string | null = null
+  private tickPhaseStartedAt: number | null = null
+  private tickPhaseStack: string | undefined
   /** 索引结构检查失败后的下次重试时间；null = 当前无需重试。 */
   private schemaRetryAt: number | null = null
   /** 最近一次 settings/sample 检查是否失败；health 必须可见，不能静默 normal。 */
@@ -155,6 +165,11 @@ export class SearchService implements SearchSystem {
       syncIntervalMs: number
       requestTimeoutMs: number
       taskTimeoutMs: number
+      /**
+       * 单次 tick 的超时上限（不含重建）。超过就让出本次 tick（文档写入幂等，未完成的
+       * 工作项留在 outbox 下次重试），避免一次挂住的 DB/网络请求永久占住 tick。
+       */
+      tickTimeoutMs?: number
       client?: SearchIndexClient
       /** 运行时配置来源（数据库 + 环境变量）；省略时只用构造参数。 */
       configSource?: () => Promise<{ url?: string; apiKey?: string; indexName?: string }>
@@ -470,13 +485,19 @@ export class SearchService implements SearchSystem {
 
   async processOnce(): Promise<void> {
     if (!this.client) return
-    const [rebuild] = await this.db
-      .select()
-      .from(searchRebuilds)
-      .where(eq(searchRebuilds.status, 'queued'))
-      .orderBy(asc(searchRebuilds.id))
-      .limit(1)
+    // 顶部查询也受超时保护：它挂住同样会让 this.running 永不释放、outbox 不再消费。
+    const queued = await this.withTickTimeout('queuedRebuild', () =>
+      this.db
+        .select()
+        .from(searchRebuilds)
+        .where(eq(searchRebuilds.status, 'queued'))
+        .orderBy(asc(searchRebuilds.id))
+        .limit(1),
+    )
+    if (queued === TICK_TIMEOUT) return
+    const [rebuild] = queued
     if (rebuild) {
+      // 重建可能跑十几分钟：整段放行，不套 tick 超时。
       await runSearchRebuild(this.db, this.client, rebuild, this.options.attachmentDir, () =>
         this.now(),
       )
@@ -490,14 +511,70 @@ export class SearchService implements SearchSystem {
       const finishedIndex = finished?.indexName
       if (finished?.status === 'succeeded' && finishedIndex === this.indexName)
         this.activeIndex = true
-      await this.refreshHealth()
+      // 重建本体不受超时约束，但收尾的健康检查是快查询，仍套超时保护，
+      // 避免它挂住时 this.running 不释放。
+      await this.withTickTimeout('refreshHealth', () => this.refreshHealth())
       return
     }
-    if (this.activeIndex) {
-      await this.ensureIndexSchema()
-      await this.worker?.processOnce()
+    // 非重建阶段整段受同一个超时保护：ensureIndexSchema / worker / refreshHealth
+    // 任一处挂住，都只放弃本次 tick，下一轮继续（文档写入幂等，未完成的工作项留在 outbox）。
+    const outcome = await this.withTickTimeout('tick', async () => {
+      if (this.activeIndex) {
+        await this.runPhase('ensureIndexSchema', () => this.ensureIndexSchema())
+        if (this.worker)
+          await this.runPhase('worker', async () => {
+            await this.worker?.processOnce()
+          })
+      }
+      await this.runPhase('refreshHealth', () => this.refreshHealth())
+      return true
+    })
+    if (outcome === TICK_TIMEOUT) return
+  }
+
+  /** 记录当前阶段名与进入该阶段的调用栈，超时日志里能看出挂在哪一步。 */
+  private async runPhase(phase: string, run: () => Promise<void>): Promise<void> {
+    this.tickPhase = phase
+    this.tickPhaseStartedAt = this.now()
+    this.tickPhaseStack = new Error('tick phase entered').stack
+    await run()
+  }
+
+  /**
+   * 给一段 tick 工作加超时看门狗。
+   *
+   * 没有它时，任意一处 DB/网络请求挂住都会让 `this.running` 永不释放，后续 tick 全部
+   * 被跳过——outbox 从此不再消费（且不留下 attempts），只能重启进程恢复。
+   * 超时只放弃这一段工作：写入是幂等的，未完成的工作项留在 outbox 下一轮重试。
+   */
+  private async withTickTimeout<T>(
+    phase: string,
+    run: () => Promise<T>,
+  ): Promise<T | typeof TICK_TIMEOUT> {
+    const timeoutMs = this.options.tickTimeoutMs ?? DEFAULT_TICK_TIMEOUT_MS
+    this.tickPhase = phase
+    this.tickPhaseStartedAt = this.now()
+    this.tickPhaseStack = new Error('tick phase entered').stack
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<typeof TICK_TIMEOUT>((resolve) => {
+      timer = setTimeout(() => resolve(TICK_TIMEOUT), timeoutMs)
+      timer.unref?.()
+    })
+    try {
+      const outcome = await Promise.race([run(), timeout])
+      if (outcome === TICK_TIMEOUT)
+        console.error('[search] tick timed out', {
+          // 用实际阶段（runPhase 会覆盖成 ensureIndexSchema/worker/refreshHealth），
+          // 而不是外层固定的 'tick'，否则看不出挂在哪一步。
+          phase: this.tickPhase,
+          timeoutMs,
+          elapsedMs: this.now() - (this.tickPhaseStartedAt ?? this.now()),
+          stack: this.tickPhaseStack,
+        })
+      return outcome
+    } finally {
+      if (timer) clearTimeout(timer)
     }
-    await this.refreshHealth()
   }
 
   health() {

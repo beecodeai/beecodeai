@@ -117,6 +117,7 @@ function documents(
 ): SearchDocument[] {
   const result: SearchDocument[] = []
   for (let taskId = startTaskId; taskId < startTaskId + taskCount; taskId += 1) {
+    const title = `容量任务 ${taskId}`
     result.push({
       id: `task_${taskId}`,
       taskId,
@@ -124,7 +125,7 @@ function documents(
       repoId,
       createdAt: taskId,
       kind: 'task',
-      title: `容量任务 ${taskId}`,
+      title,
       content: `中文搜索 Meilisearch capacity task ${taskId}`,
     })
     for (let eventNo = 1; eventNo <= EVENTS_PER_TASK; eventNo += 1) {
@@ -136,6 +137,7 @@ function documents(
         repoId,
         createdAt: eventId,
         kind: 'event',
+        title,
         content: `中文搜索 人 Meilisearch capacity event ${eventNo} task ${taskId}`,
       })
     }

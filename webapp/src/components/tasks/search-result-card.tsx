@@ -22,19 +22,22 @@ export function SearchResultCard({ item, onClick }: { item: TaskSearchItem; onCl
         </span>
         <time className="ml-auto shrink-0 tabular-nums">{formatTime(item.task.updatedAt)}</time>
       </div>
-      <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-500">
-        {item.match.parts.map((part) => {
-          const key = `${partOffset}-${part.highlighted}`
-          partOffset += part.text.length
-          return part.highlighted ? (
-            <mark key={key} className="rounded-sm bg-amber-200 px-px text-inherit">
-              {part.text}
-            </mark>
-          ) : (
-            <span key={key}>{part.text}</span>
-          )
-        })}
-      </p>
+      {/* 只在正文命中时显示摘要行：纯标题命中的 parts 为空，再显示就会与上面的标题重复。 */}
+      {item.match.parts.length > 0 && (
+        <p className="mt-0.5 truncate text-[13px] leading-5 text-slate-500">
+          {item.match.parts.map((part) => {
+            const key = `${partOffset}-${part.highlighted}`
+            partOffset += part.text.length
+            return part.highlighted ? (
+              <mark key={key} className="rounded-sm bg-amber-200 px-px text-inherit">
+                {part.text}
+              </mark>
+            ) : (
+              <span key={key}>{part.text}</span>
+            )
+          })}
+        </p>
+      )}
     </button>
   )
 }

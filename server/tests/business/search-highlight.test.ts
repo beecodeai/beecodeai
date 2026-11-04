@@ -26,46 +26,25 @@ describe('search highlight JSON contract', () => {
     })
   })
 
-  it('prefers Event content, then highlighted Task content, then Task title', () => {
-    expect(
-      selectSearchMatch(
-        { kind: 'event', title: 'ignored', content: 'event <s>match</s>' },
-        '<s>',
-        '</s>',
-      ),
-    ).toEqual({
+  it('returns the content fragment only when the content itself has a highlight', () => {
+    expect(selectSearchMatch({ content: 'event <s>match</s>' }, '<s>', '</s>')).toEqual({
       parts: [
         { text: 'event ', highlighted: false },
         { text: 'match', highlighted: true },
       ],
     })
-    expect(
-      selectSearchMatch(
-        { kind: 'task', title: '<s>title</s>', content: 'body <s>match</s>' },
-        '<s>',
-        '</s>',
-      ),
-    ).toEqual({
+    expect(selectSearchMatch({ content: 'body <s>match</s>' }, '<s>', '</s>')).toEqual({
       parts: [
         { text: 'body ', highlighted: false },
         { text: 'match', highlighted: true },
       ],
     })
-    expect(
-      selectSearchMatch(
-        { kind: 'task', title: '<s>title</s>', content: 'plain body' },
-        '<s>',
-        '</s>',
-      ),
-    ).toEqual({ parts: [{ text: 'title', highlighted: true }] })
-    expect(
-      selectSearchMatch({ kind: 'attachment', content: '附件 <s>match</s>' }, '<s>', '</s>'),
-    ).toEqual({
-      parts: [
-        { text: '附件 ', highlighted: false },
-        { text: 'match', highlighted: true },
-      ],
-    })
+  })
+
+  it('returns empty parts when only the title matched or there is no content', () => {
+    // 纯标题命中：任务文档只有 title；描述/事件文档 content 不含高亮时也不能拿来当摘要。
+    expect(selectSearchMatch({}, '<s>', '</s>')).toEqual({ parts: [] })
+    expect(selectSearchMatch({ content: 'plain body' }, '<s>', '</s>')).toEqual({ parts: [] })
   })
 
   it('rejects malformed marker output instead of returning marker text', () => {

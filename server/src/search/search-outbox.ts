@@ -1,8 +1,12 @@
-import { sql } from 'drizzle-orm'
-import { searchOutbox, taskEvents } from '../db/schema.js'
+import { asc, eq, sql } from 'drizzle-orm'
+import { attachments, searchOutbox, taskEvents } from '../db/schema.js'
 import type { TaskTransaction } from '../task-events.js'
+import { isIndexableAttachment } from './attachment-text.js'
 
 export type SearchSourceKind = 'task' | 'event' | 'attachment'
+
+/** 每个任务最多索引的事件条数：重建、增量入队、改名重刷共用同一口径。 */
+export const SEARCH_EVENT_LIMIT = 1000
 
 export async function enqueueSearchRefresh(
   tx: TaskTransaction,
@@ -44,11 +48,41 @@ export async function isEventWithinSearchLimit(
       FROM ${taskEvents}
       WHERE ${taskEvents.taskId} = ${taskId}
         AND ${taskEvents.id} < ${eventId}
-      OFFSET 999 LIMIT 1
+      OFFSET ${SEARCH_EVENT_LIMIT - 1} LIMIT 1
     ) AS "shouldIndex"
   `)
   return result.rows[0]?.shouldIndex === true
 }
+/**
+ * 标题变更后要重刷的内容来源：该任务「已索引窗口」内的事件（前 1000 条，与
+ * `isEventWithinSearchLimit` / 重建的 `row_number() <= 1000` 同口径）+ 该任务的全部附件。
+ *
+ * 标题写进了每条内容文档，改名后不重刷就会继续搜到旧标题。这里**不能**直接全量取事件：
+ * 否则改名会把原本不索引的事件补进来，1000 条上限失效。
+ */
+export async function taskContentSearchSources(
+  tx: TaskTransaction,
+  taskId: number,
+): Promise<Array<{ kind: SearchSourceKind; sourceId: number }>> {
+  const eventRows = await tx
+    .select({ id: taskEvents.id })
+    .from(taskEvents)
+    .where(eq(taskEvents.taskId, taskId))
+    .orderBy(asc(taskEvents.id))
+    .limit(SEARCH_EVENT_LIMIT)
+  // 只入队会被索引的 Markdown 附件：非 Markdown 会被 worker 丢弃，入队只会白跑 outbox 行与 tick。
+  const attachmentRows = await tx
+    .select({ id: attachments.id, filename: attachments.filename })
+    .from(attachments)
+    .where(eq(attachments.taskId, taskId))
+  return [
+    ...eventRows.map((row) => ({ kind: 'event' as const, sourceId: row.id })),
+    ...attachmentRows
+      .filter((row) => isIndexableAttachment(row.filename))
+      .map((row) => ({ kind: 'attachment' as const, sourceId: row.id })),
+  ]
+}
+
 /**
  * 代码库改归属后，把该库全部 task/event/attachment 重新入队，保证搜索文档的 teamId 跟上。
  * 一条 INSERT...SELECT 完成，避免逐行加载；空内容事件/不可索引附件由 worker 现有过滤丢弃。
