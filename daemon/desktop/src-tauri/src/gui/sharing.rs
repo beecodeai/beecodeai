@@ -714,9 +714,14 @@ pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf
     let outcome = match action {
         crate::cli::SharingAction::Enable { port } => {
             let port = port.unwrap_or(DEFAULT_PORT);
-            // 与 GUI 一致的顺序：先等环回就绪（最多 30s）再建规则。直接以管理员运行
-            // 这个子命令时没有外层等待，所以这里必须自己等。
-            wait_relay_ready(port).and_then(|_| helper_enable(port, &deployment))
+            if port == 0 {
+                // 端口本身非法，不必等环回。
+                Err("端口无效".to_owned())
+            } else {
+                // 与 GUI 一致的顺序：先等环回就绪（最多 30s）再建规则。直接以管理员运行
+                // 这个子命令时没有外层等待，所以这里必须自己等。
+                wait_relay_ready(port).and_then(|_| helper_enable(port, &deployment))
+            }
         }
         crate::cli::SharingAction::Disable { port } => {
             let port = port.unwrap_or_else(|| {

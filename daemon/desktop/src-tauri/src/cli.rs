@@ -239,10 +239,13 @@ fn run_sharing_action(
     // 服务端没起来就不该白弹一次 UAC。助手进程内还会再确认一次（覆盖直接提权调用）。
     if !elevated {
         if let SharingAction::Enable { port } = action {
-            if let Err(error) = crate::gui::sharing::wait_relay_ready(port.unwrap_or(DEFAULT_PORT))
-            {
-                eprintln!("{error}");
-                std::process::exit(1);
+            let port = port.unwrap_or(DEFAULT_PORT);
+            // 端口 0 由助手直接报「端口无效」，不值得为它干等 30 秒。
+            if port != 0 {
+                if let Err(error) = crate::gui::sharing::wait_relay_ready(port) {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
             }
         }
     }
