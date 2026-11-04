@@ -85,6 +85,8 @@ export interface WindowsDaemonServiceDependencies {
   workingDirectory: string
   logPath: string
   taskName: string
+  /** 本部署代号；卸载清共享规则时用来定位 sharing-<部署>.json，不从 taskName 反解析。 */
+  deployment: string
   /** schtasks/taskkill 等原生命令执行器；以 argv 数组 mock，不再拼接 PowerShell 脚本。 */
   runCommand: WindowsCommandRunner
   /** 读取计划任务存在性、Enabled 与当前定义（一次 schtasks /Query /XML）。 */
@@ -648,6 +650,7 @@ export function createWindowsDaemonService(
     workingDirectory: root,
     logPath,
     taskName,
+    deployment,
     runCommand,
     readTask: () => readWindowsScheduledTask(runCommand, taskName),
     readRunAsAdmin: async () => {
@@ -858,12 +861,14 @@ export class WindowsDaemonService {
   /**
    * 卸载时清掉局域网共享规则（portproxy + 防火墙）。
    *
-   * 规则与端口记录在 %LOCALAPPDATA%/BeeCodeAI/sharing.json；读不到就跳过，删规则失败也不阻断卸载。
+   * 侧车按部署隔离（sharing-<部署>.json），只读本部署那一份：同机另一个部署的共享不能被带走。
+   * 读不到就跳过（可能从没开过共享）；删规则失败留痕并保留侧车，便于重试或手工清理。
    */
   async removeSharingRules(): Promise<void> {
     const appData = process.env.LOCALAPPDATA
     if (!appData) return
-    const recordPath = join(appData, 'BeeCodeAI', 'sharing.json')
+    const deployment = this.dependencies.deployment
+    const recordPath = join(appData, 'BeeCodeAI', `sharing-${deployment}.json`)
     let record: { deployment?: unknown; port?: unknown }
     try {
       record = JSON.parse(await readFile(recordPath, 'utf8')) as {
@@ -873,16 +878,22 @@ export class WindowsDaemonService {
     } catch {
       return
     }
-    const deployment = typeof record.deployment === 'string' ? record.deployment : ''
+    // 文件名与内容必须是同一个代号；不一致按未知来源忽略，不按猜出来的代号删规则。
+    if (record.deployment !== deployment) return
     const port = Number(record.port ?? 0)
-    if (!deployment || !Number.isInteger(port) || port <= 0) return
+    if (!Number.isInteger(port) || port <= 0) return
     // netsh 删防火墙规则需要管理员；失败要留痕并保留侧车，便于重试或手工清理。
-    const run = (args: string[]) =>
-      new Promise<{ ok: boolean; detail: string }>((done) => {
-        const child = spawn('netsh', args, { windowsHide: true, stdio: 'ignore' })
-        child.once('error', (error) => done({ ok: false, detail: error.message }))
-        child.once('exit', (code) => done({ ok: code === 0, detail: `exit ${String(code)}` }))
-      })
+    // 走注入的 runCommand：和 schtasks 同一套执行与测试替身，不再单独 spawn 一条路径。
+    const run = async (args: string[]): Promise<{ ok: boolean; detail: string }> => {
+      try {
+        const result = await this.dependencies.runCommand(['netsh', ...args])
+        return result.exitCode === 0
+          ? { ok: true, detail: 'ok' }
+          : { ok: false, detail: `exit ${String(result.exitCode)} ${result.stderr}`.trim() }
+      } catch (error) {
+        return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+      }
+    }
     const results = [
       await run([
         'advfirewall',

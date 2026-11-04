@@ -35,7 +35,15 @@ tauri-build = { version = "2", features = [], optional = true }
 [target.'cfg(windows)'.dependencies]
 # GUI harness PrintToPdf 用：与 tauri 依赖的 webview2-com/windows 同版本，避免类型不匹配。
 webview2-com = "0.38"
-windows = "0.61"
+# 局域网共享读防火墙用 COM（INetFwPolicy2）：VARIANT 要 Com+Ole 才生成，
+# IEnumVARIANT::Next 的 impl 还要 Variant 特性，缺一个都编译不过。
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Variant",
+  "Win32_NetworkManagement_WindowsFirewall",
+] }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Networking_WinHttp",

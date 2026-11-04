@@ -7,6 +7,9 @@ use std::time::Instant;
 #[cfg(feature = "gui")]
 mod gui;
 mod host;
+// 局域网共享的纯逻辑：gui 用它，测试也要能在 Linux 上跑（「两部署互相误判」真机造不出来）。
+#[cfg(any(feature = "gui", test))]
+mod lan_sharing;
 mod platform;
 #[cfg(test)]
 mod tests;
