@@ -298,7 +298,9 @@ try {
     if (Test-Path -LiteralPath $seed) { Move-Item -LiteralPath $seed -Destination (Join-Path $seedBackupDir 'seed.exe') -Force }
     Remove-Item -LiteralPath $hookLog -Force -ErrorAction SilentlyContinue
     try {
-      [void](Start-Process -FilePath $hostExe -ArgumentList @('--veloapp-install') -Wait -PassThru)
+      # Velopack 只在「钩子名 + 合法 semver 版本号」两个参数都存在时触发 hook（app.rs:130）；
+      # 版本号由 Update.exe 传入，hook 回调本身不消费它。这里必须带一个合法版本号。
+      [void](Start-Process -FilePath $hostExe -ArgumentList @('--veloapp-install', '0.0.1') -Wait -PassThru)
       if (-not (Test-Path -LiteralPath $hookLog)) { throw 'missing-seed: install hook did not write install-hook.log' }
       if ((Get-Content -Raw -LiteralPath $hookLog) -notmatch 'seed failed') { throw 'missing-seed did not log a seed failure' }
     } finally {

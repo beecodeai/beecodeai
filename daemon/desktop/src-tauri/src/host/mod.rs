@@ -20,7 +20,6 @@ pub mod tick;
 #[cfg(unix)]
 pub mod upgrade;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use beecodeai_host_protocol::{HostSyncRequest, SyncOutcome, SyncStatus};
@@ -121,28 +120,6 @@ pub fn child_exit_result(code: u32) -> Result<(), String> {
 #[allow(dead_code)]
 pub fn should_restart_daemon_host(worker_host: bool, exit_code: u32, quit_requested: bool) -> bool {
     !worker_host && exit_code != 0 && !quit_requested
-}
-
-fn parse_data_root(args: &[String]) -> Result<PathBuf, RunError> {
-    let mut index = 0;
-    while index < args.len() {
-        let arg = &args[index];
-        if let Some(value) = arg.strip_prefix("--data-root=") {
-            if !value.is_empty() {
-                return Ok(PathBuf::from(value));
-            }
-        }
-        if arg == "--data-root" {
-            if let Some(value) = args.get(index + 1) {
-                return Ok(PathBuf::from(value));
-            }
-        }
-        index += 1;
-    }
-    Err(RunError::new(
-        "InvalidParams",
-        "--data-root <path> is required",
-    ))
 }
 
 /// 二次上报只记日志、不覆盖本次结论（对齐 TS reportHostSync）。
@@ -369,11 +346,12 @@ pub fn run_once(paths: &HostPaths, transport: Arc<dyn Transport>) -> HostRunRepo
     }
 }
 
-/// Linux/macOS CLI：--daemon-host --data-root <dir> [--once]，缺省一次即退。
+/// Linux/macOS host：跑一次即退（由 systemd timer / launchd StartInterval 周期拉起）。
 #[cfg(unix)]
-pub fn run_daemon_host(args: &[String]) -> Result<(), RunError> {
-    let data_root = parse_data_root(args)?;
-    let paths = connection::resolve_host_paths(&data_root)?;
+pub fn run_daemon_host(data_root: Option<&std::path::Path>) -> Result<(), RunError> {
+    let data_root = data_root
+        .ok_or_else(|| RunError::new("InvalidParams", "--data-root <path> is required"))?;
+    let paths = connection::resolve_host_paths(data_root)?;
     let transport: Arc<dyn Transport> = Arc::new(UreqTransport);
     let report = run_once(&paths, transport);
     println!(

@@ -15,29 +15,8 @@ pub const PROXY_ADDRESS: &str = "0.0.0.0";
 pub const RELAY_PROCESS: &str = "wslrelay";
 pub const RELAY_ADDRESS: &str = "127.0.0.1";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "kebab-case")]
-pub enum SharingState {
-    /// 没有本部署的暴露规则（开关关）。
-    #[default]
-    Off,
-    /// 四条件全成立：已配置。
-    Ready,
-    /// WSL 发行版被回收：服务端已随 WSL 停止，启动即可。
-    WslStopped,
-    /// 服务端正在启动（首次观察到环回不可达起的 30 秒窗口内）。
-    Starting,
-    /// 转发未就绪：规则占着 0.0.0.0 时 wslrelay 绑不上环回，重启服务端也修不好。
-    RelayMissing,
-    /// 映射缺失或不完整。
-    RulesMissing,
-    /// 映射在，但端口被别的程序占着（portproxy add 会静默成功）。
-    PortTaken,
-    /// 缺放行规则。
-    FirewallMissing,
-    /// 采集失败（含防火墙接口不可用）。
-    Unknown,
-}
+// 状态枚举与 GUI/headless 共用一份定义（JSON 形状只在这里定义）。
+pub use crate::platform::sharing::SharingState;
 
 /// 侧车记录：本部署建过哪些暴露规则（规则身份的另一半）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -7,53 +7,7 @@ fn daemon_host_arguments_do_not_pin_a_port() {
     );
 }
 
-#[test]
-fn parse_deployment_arg_accepts_both_forms() {
-    assert_eq!(
-        crate::parse_deployment_arg(&["--deployment".to_owned(), "v6".to_owned()]),
-        Some("v6".to_owned())
-    );
-    assert_eq!(
-        crate::parse_deployment_arg(&["--deployment=v7".to_owned()]),
-        Some("v7".to_owned())
-    );
-    assert_eq!(crate::parse_deployment_arg(&["daemon".to_owned()]), None);
-    assert_eq!(
-        crate::parse_deployment_arg(&["--deployment".to_owned()]),
-        None
-    );
-    assert_eq!(
-        crate::parse_deployment_arg(&["--deployment".to_owned(), "--foo".to_owned()]),
-        None
-    );
-}
-
-#[test]
-fn daemon_host_mode_keeps_the_daemon_entrypoint_private() {
-    assert_eq!(
-        super::parse_host_mode(&["beecodeai-desktop.exe", "--daemon-host"]),
-        super::HostMode::Daemon
-    );
-}
-
-#[test]
-fn worker_host_forwards_only_arguments_after_separator() {
-    assert_eq!(
-        super::parse_host_mode(&[
-            "beecodeai-desktop.exe",
-            "--worker-host",
-            "--",
-            "beecodeai.exe",
-            "__internal",
-            "worker-gate",
-        ]),
-        super::HostMode::Worker(vec![
-            "beecodeai.exe".to_owned(),
-            "__internal".to_owned(),
-            "worker-gate".to_owned(),
-        ]),
-    );
-}
+// 命令行解析（入口名、互斥、尾参、sharing 子命令）的覆盖在 src/cli.rs 的单测里。
 
 #[test]
 fn owned_child_exit_code_must_be_zero() {
@@ -572,11 +526,11 @@ fn ureq_transport_applies_whole_request_timeout() {
 #[test]
 fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
     assert_eq!(
-        crate::windows_host::quote_arg("C:\\Program Files\\Bee\\"),
+        crate::platform::elevate::quote_arg("C:\\Program Files\\Bee\\"),
         "\"C:\\Program Files\\Bee\\\\\"",
     );
     assert_eq!(
-        crate::windows_host::quote_arg("a\\\\b\"c"),
+        crate::platform::elevate::quote_arg("a\\\\b\"c"),
         "\"a\\\\b\\\"c\"",
     );
 }
