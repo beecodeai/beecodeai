@@ -24,7 +24,8 @@ COPY daemon/desktop/src-tauri/src ./src
 COPY daemon/desktop/src-tauri/capabilities ./capabilities
 COPY daemon/desktop/src-tauri/icons ./icons
 COPY daemon/desktop/src-tauri/windows ./windows
-COPY daemon/desktop/src-tauri/gen ./gen
+# 不要 COPY gen/：它是 tauri_build::build() 在镜像内编译时生成的（.gitignore 里，仓库和工作区都没有），
+# 把它当输入会让干净工作区直接失败——而部署每次都是新工作区。
 
 FROM source AS build
 ARG BEECODEAI_BUILD_ID

@@ -32,7 +32,11 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 
 三步把整套系统跑起来：
 
-1. **起 Server**：用离线包或在线一键安装。在线一键安装用包内 `./install-quick.sh`（一条命令、不需要 root，Ubuntu/Debian/CentOS 系没装 Docker 会自动装；默认在本机把守护进程一起装好，装守护进程时会用 sudo），一页命令见 [`docs/server-install.md`](./docs/server-install.md)；离线包安装见 [`docs/deployment-runbook.md`](./docs/deployment-runbook.md) §2。安装完成时输出的登录码用于首次创建管理员，地址是 http://localhost:9630 ；开发形态见 [`server/README.md`](./server/README.md)
+1. **起 Server**：两种安装方式，都不需要 root（只有自动装 Docker 与安装本机守护进程会用 sudo）。
+   - **在线一键安装**（Ubuntu/Debian/CentOS 系、macOS）：`curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh`，一页命令见 [`docs/server-install.md`](./docs/server-install.md)
+   - **离线包安装**：解压发行包后跑包内的 `./install-quick.sh`，见 [`docs/deployment-runbook.md`](./docs/deployment-runbook.md) §2
+
+   两种方式都会在装完时打印访问地址与登录码，用登录码给预创建的管理员设置密码（默认 http://localhost:9630）。开发形态见 [`server/README.md`](./server/README.md)
 2. **在其他电脑上安装 daemon**：在 webapp 安装面板复制一行命令，或下载对应平台正式包安装，见 [`docs/release-build.md`](./docs/release-build.md)
 3. **手机安装 APP**：APK 打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
 
