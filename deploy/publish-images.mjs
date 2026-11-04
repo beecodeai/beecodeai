@@ -16,6 +16,7 @@ import {
 	imageSpec,
 	registryImageRef,
 } from "./images.mjs";
+import { ensurePublicRepos } from "./tcr-repos.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const upstream = IMAGES.filter((spec) => spec.key !== "server").map((spec) => ({
@@ -102,6 +103,8 @@ async function publish(buildId, username, password, arm64Ref) {
 	if (metadata.buildId !== buildId) throw new Error("server-artifacts metadata buildId mismatch");
 
 	console.log("publish build " + buildId);
+	for (const entry of ensurePublicRepos(IMAGES.map((spec) => NAMESPACE + "/" + spec.ref)))
+		console.log("repo " + entry.repo + ": " + entry.action);
 	run("docker", ["login", REGISTRY, "--username", username, "--password-stdin"], {
 		input: password + "\n",
 	});
