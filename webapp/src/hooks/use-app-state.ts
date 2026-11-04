@@ -15,7 +15,7 @@ import { useBackupStatusStore } from '@/services/backup-status-store'
 import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
-import { ensureLocalComputerAccess } from '@/services/local-computer'
+import { ensureLocalComputerAccess, sameLocalServer } from '@/services/local-computer'
 import { applyServerHealth } from '@/services/server-features-store'
 import {
   clearServerUrl,
@@ -320,6 +320,21 @@ export function useAppState(): AppState {
 
   const changeServer = useCallback(async () => {
     if (isTauri()) {
+      // 只有当前连的是本机服务端才算离开；换远程 A → 远程 B 不该动本机服务端。
+      const local = await controlPlane.localServerStatus().catch(() => null)
+      const current = getServerUrl()
+      if (
+        local?.installed &&
+        local.publicUrl &&
+        current &&
+        sameLocalServer(current, local.publicUrl)
+      ) {
+        try {
+          await controlPlane.localServerStop()
+        } catch (cause) {
+          throw new Error(`停止本机服务端失败：${errorText(cause)}`)
+        }
+      }
       const status = await controlPlane.status().catch((cause) => {
         throw new Error(`读取守护进程状态失败：${errorText(cause)}`)
       })
@@ -331,7 +346,6 @@ export function useAppState(): AppState {
           throw new Error(`卸载守护进程失败：${errorText(cause)}`)
         }
       }
-      // 本机服务器 stop 由 44588 提供；接线时放在卸载守护进程之前。
     }
     await logout()
     clearServerUrl()

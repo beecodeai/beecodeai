@@ -47,7 +47,6 @@ export interface LocalServerDockerStatus {
   found: boolean
   running: boolean
   compose: boolean
-  needsSudo: boolean
   detail: string
 }
 
@@ -55,13 +54,10 @@ export interface LocalServerDockerStatus {
 export interface LocalServerWslStatus {
   available: boolean
   distro: string
-  detail: string
 }
 
 /** 本机服务端状态：环境 + 安装结果 + 服务端 health。 */
 export interface LocalServerStatus {
-  platform: string
-  supported: boolean
   ready: boolean
   guidance: string
   wsl: LocalServerWslStatus | null
@@ -74,7 +70,6 @@ export interface LocalServerStatus {
   localOnly: boolean
   bootstrapCode: string | null
   deployment: string
-  envPath: string
   error: string | null
 }
 
@@ -112,6 +107,8 @@ export const controlPlane = {
   applyUpdate: () => tauriInvoke<void>('update_apply'),
   localServerStatus: () => tauriInvoke<LocalServerStatus>('local_server_status'),
   localServerInstall: () => tauriInvoke<LocalServerStatus>('local_server_install'),
+  localServerStop: () => tauriInvoke<LocalServerStatus>('local_server_stop'),
+  localServerStart: () => tauriInvoke<LocalServerStatus>('local_server_start'),
 }
 
 /** 订阅安装日志（Rust 侧 local-server-log 事件）。返回取消订阅函数。 */
