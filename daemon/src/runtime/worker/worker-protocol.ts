@@ -64,6 +64,7 @@ export const WorkerCloseSchema = z
     z.null(),
     z
       .object({
+        failure: z.object({ code: z.string(), message: z.string() }).strict().optional(),
         closeInfo: z
           .object({
             closeCause: z.string(),

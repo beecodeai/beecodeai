@@ -353,6 +353,18 @@ describe('chat-state-machine V4: flat block model', () => {
       'error',
     ],
     [
+      // 失败收口把根因写进终态后，卡片直接显示根因，而不是「关闭失败」。
+      {
+        reason: 'dead',
+        error: {
+          code: 'RUNTIME_WORKER_SESSION_FAILED',
+          message: 'prompt() failed: DeepSeek Harness session/prompt 超时（3000ms）',
+        },
+      },
+      '运行实例异常终止 · prompt() failed: DeepSeek Harness session/prompt 超时（3000ms）（错误码：RUNTIME_WORKER_SESSION_FAILED）',
+      'error',
+    ],
+    [
       {
         reason: 'dead',
         notice:

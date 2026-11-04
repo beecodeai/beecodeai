@@ -48,10 +48,12 @@ interface DshSessionEvent {
  *
  * DSH durable session events are the single source of turn lifecycle and
  * assistant/tool content. The adapter translates them into RuntimeOutput:
- *   - session/prompt success: the input is already durably spliced into DSH's
- *     inbox (steer→next-step, queue→next-turn), so the adapter emits
- *     InputConsumed at acceptance. The plugin's input.consumed notification is
- *     kept as an idempotent backstop.
+ *   - acceptance has two evidence paths: the session/prompt reply, and the
+ *     plugin's input.consumed notification emitted when the message lands in
+ *     DSH's inbox (steer→next-step, queue→next-turn) — both mean the input is
+ *     durably spliced. prompt() races them so a slow reply cannot turn an
+ *     already-accepted delivery into a failed one; whichever arrives first
+ *     produces exactly one InputConsumed (recordInputConsumed dedupes).
  *   - turn/start (any turn, including tool-jobs autonomous turns) becomes the
  *     TurnStarted control fact and drives running status.
  *   - turn/end becomes the terminal result that the framework materializes as
@@ -78,6 +80,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private subagentActive = false
   /** 已产过 `InputConsumed` 的 inputId，保证同一输入只落一条 durable 回执。 */
   private readonly consumedInputIds = new Set<string>()
+  /** 等「这条 inputId 已受理」的 settle 函数：prompt() 用它和回包竞速。 */
+  private readonly consumedWaiters = new Map<string, () => void>()
   private agentRunning = false
   private dead = false
   private closeRequested = false
@@ -108,16 +112,33 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
     const delivery = this.decideDelivery()
+    // 两条证据竞速：回包，或「消息已持久化进队列」的受理事实（插件 input.consumed）。
+    // 回包偶尔会慢过预算（6019 里受理只用了 0.74 秒，回包却超过 2 秒），
+    // 只认回包会把已经受理的投递判成失败，进而杀掉整段会话。
+    const consumed = new Promise<void>((resolve) => {
+      this.consumedWaiters.set(input.inputId, resolve)
+    })
+    const request = this.client.request('session/prompt', {
+      sessionId: this.runtimeSessionId,
+      inputId: input.inputId,
+      text: input.text,
+      delivery,
+    })
+    // 回包在竞速后仍可能迟到失败，挂一个空的 catch，避免变成 unhandled rejection。
+    request.catch(() => undefined)
     try {
-      const result = await withDeepSeekHarnessTimeout(
-        this.client.request('session/prompt', {
-          sessionId: this.runtimeSessionId,
-          inputId: input.inputId,
-          text: input.text,
-          delivery,
-        }),
+      const first = await withDeepSeekHarnessTimeout(
+        Promise.race([
+          request.then((result) => ({ kind: 'reply' as const, result })),
+          consumed.then(() => ({ kind: 'receipt' as const })),
+        ]),
         'session/prompt',
       )
+      if (first.kind === 'receipt') {
+        this.recordInputConsumed(input.inputId)
+        return { disposition: 'accepted' }
+      }
+      const result = first.result
       if (typeof result.messageId !== 'string' || result.messageId.length === 0) {
         return {
           disposition: 'failed',
@@ -135,6 +156,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         disposition: 'failed',
         reason: error instanceof Error ? error.message : String(error),
       }
+    } finally {
+      // 竞速结束（含超时）就清掉 waiter，回执迟到时不再持有引用。
+      this.consumedWaiters.delete(input.inputId)
     }
   }
 
@@ -372,7 +396,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private onInputConsumed(params: Record<string, unknown>): void {
     const inputId = params.inputId
     if (typeof inputId !== 'string' || inputId.length === 0) return
-    // 受理处已产回执；插件这条通知保留为幂等兜底（`recordInputConsumed` 去重）。
+    // 插件在消息落进 inbox 时就发这条通知，可能早于 session/prompt 的回包；
+    // 它和「回包成功」是同一件事的两条证据，recordInputConsumed 按 inputId 去重。
     this.recordInputConsumed(inputId)
   }
 
@@ -380,6 +405,11 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private recordInputConsumed(inputId: string): void {
     if (this.consumedInputIds.has(inputId)) return
     this.consumedInputIds.add(inputId)
+    const settle = this.consumedWaiters.get(inputId)
+    if (settle !== undefined) {
+      this.consumedWaiters.delete(inputId)
+      settle()
+    }
     this.push(inputConsumedOutput(inputId))
   }
 

@@ -104,7 +104,10 @@ export class WorkerHttpClient {
     options: WorkerHttpClientOptions = {},
   ) {
     this.fetchImpl = options.fetchImpl ?? fetch
-    this.timeoutMs = options.timeoutMs ?? 10_000
+    // 必须大于「DSH 请求预算 x 2 + 关闭收尾」：close 最坏 = 等 in-flight prompt(3s)
+    // + turn drain(3s) + shutdown(3s) + SIGTERM/SIGKILL 各 2s = 13s，16 秒留 3 秒余量。
+    // 否则会先撞传输超时，把 runtime 的真实报错盖成一句笼统超时。
+    this.timeoutMs = options.timeoutMs ?? 16_000
   }
 
   async request(

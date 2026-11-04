@@ -61,7 +61,8 @@
     "format:check": "biome format .",
     "check": "bun run format:check && bun run lint && bun run typecheck && bun run db:check && bun run verify:file-encodings && bun run test",
     "verify:task-storage-ext4": "bun scripts/verify-task-storage-ext4.ts",
-    "verify:heavy-environment": "bun scripts/verify-heavy-environment.ts"
+    "verify:heavy-environment": "bun scripts/verify-heavy-environment.ts",
+    "verify:dsh-prompt-accept": "bun scripts/verify-dsh-prompt-accept.ts"
   },
   "keywords": [
     "beecodeai",

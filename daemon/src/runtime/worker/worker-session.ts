@@ -79,6 +79,8 @@ export type WorkerFailureCode =
   | 'RUNTIME_WORKER_EVENT_STREAM_FAILED'
   | 'RUNTIME_WORKER_INTERRUPT_FAILED'
   | 'RUNTIME_WORKER_START_FAILED'
+  /** 会话级失败（受理超时、上下文重置失败、driver 报错等），message 携带真实根因。 */
+  | 'RUNTIME_WORKER_SESSION_FAILED'
 
 export function appendWorkerFailureTerminal(options: {
   writer: Pick<SessionMessageWriter, 'append'>
@@ -110,7 +112,10 @@ export function appendWorkerFailureTerminal(options: {
         ...(options.notice ? { notice: options.notice } : {}),
         ...(options.workerInstanceId ? { workerInstanceId: options.workerInstanceId } : {}),
         ...(options.inFlightTurnId === undefined ? {} : { inFlightTurnId: options.inFlightTurnId }),
-        cause: JSON.parse(serializeRawForStore(options.error)),
+        // 关闭干净时 error 是 undefined：不能 JSON.parse(undefined)，否则终态写不出来。
+        ...(options.error === undefined
+          ? {}
+          : { cause: JSON.parse(serializeRawForStore(options.error)) }),
       }),
       createdAt: timestamp,
     },
@@ -269,7 +274,10 @@ export class WorkerSession {
     } catch (error) {
       errors.push(error)
     }
-    if (errors.length === 0) {
+    // 失败收口（options.failure）：根因优先，关闭阶段的报错降级成 cause；
+    // 关闭即便成功也不能写成 closed——这次收口本来就是失败。
+    const failure = options.failure
+    if (errors.length === 0 && failure === undefined) {
       try {
         const timestamp = Date.now()
         const result = this.writer.append(
@@ -311,13 +319,17 @@ export class WorkerSession {
         errors.push(error)
       }
     }
-    if (errors.length > 0) {
-      const closeFailure = errors.length === 1 ? errors[0] : { errors: [...errors] }
+    if (errors.length > 0 || failure !== undefined) {
+      const closeFailure =
+        errors.length === 0 ? undefined : errors.length === 1 ? errors[0] : { errors: [...errors] }
       try {
         await this.appendFailureTerminal(
           closeFailure,
-          'RUNTIME_WORKER_CLOSE_FAILED',
-          `runtime close failed: ${errors.map((error) => this.errorMessage(error)).join('; ')}`,
+          failure === undefined
+            ? 'RUNTIME_WORKER_CLOSE_FAILED'
+            : (failure.code as WorkerFailureCode),
+          failure?.message ??
+            `runtime close failed: ${errors.map((error) => this.errorMessage(error)).join('; ')}`,
           closingNotice,
           options.closeInfo?.closeCause,
         )

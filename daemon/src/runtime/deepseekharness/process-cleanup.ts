@@ -1,6 +1,12 @@
 import type { ChildProcess } from 'node:child_process'
 
-export const DEEPSEEK_HARNESS_REQUEST_TIMEOUT_MS = 2_000
+/**
+ * DSH 单次 ACP 请求的预算，prompt / cancel / shutdown 共用一个值（不为某个入口单独放宽）。
+ * 取 3 秒的依据：按「插件发出已受理」的口径，已观测的判死现场最慢 2.83 秒，3 秒覆盖全部可救回的场景；
+ * 同时仍落在 interrupt/close 的 5 秒外层截止之内（interrupt 最坏 3s + 4s 收口等待；
+ * close 最坏 3s + 3s drain + 3s shutdown + 2s x2 信号宽限，由 worker 传输预算 16s 覆盖）。
+ */
+export const DEEPSEEK_HARNESS_REQUEST_TIMEOUT_MS = 3_000
 export const DEEPSEEK_HARNESS_INITIALIZE_TIMEOUT_MS = 30_000
 export const DEEPSEEK_HARNESS_INTERRUPT_SETTLE_TIMEOUT_MS = 4_000
 /** Session load/create can touch durable storage; keep it well above the per-request control timeout. */

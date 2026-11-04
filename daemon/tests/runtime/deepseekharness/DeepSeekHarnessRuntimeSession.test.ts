@@ -646,4 +646,43 @@ describe('DeepSeekHarnessRuntimeSession compaction / raw completeness', () => {
     await f.session.close()
     await done
   })
+
+  it('accepts the prompt when the acceptance fact lands before a slow reply', async () => {
+    const f = makeSession({
+      request: async (method: string) => {
+        if (method === 'session/prompt') {
+          // 回包故意慢：受理事实先到就应当直接判受理，不等回包。
+          await new Promise((resolve) => setTimeout(resolve, 5_000))
+          return { messageId: 'late' }
+        }
+        return {}
+      },
+    })
+    const startedAt = Date.now()
+    const prompting = f.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    f.emitInputConsumed('evt:1')
+
+    await expect(prompting).resolves.toEqual({ disposition: 'accepted' })
+    expect(Date.now() - startedAt).toBeLessThan(1_000)
+    await f.session.close()
+  })
+
+  it('fails the prompt only when neither the reply nor the acceptance fact arrives', async () => {
+    vi.useFakeTimers()
+    const f = makeSession({
+      request: async (method: string) => {
+        if (method === 'session/prompt') return new Promise<Record<string, unknown>>(() => undefined)
+        return {}
+      },
+    })
+    const prompting = f.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const rejection = expect(prompting).resolves.toMatchObject({
+      disposition: 'failed',
+      reason: 'DeepSeek Harness session/prompt 超时（3000ms）',
+    })
+    await vi.advanceTimersByTimeAsync(3_000)
+    await rejection
+    vi.useRealTimers()
+  })
 })

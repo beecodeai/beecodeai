@@ -51,15 +51,15 @@ describe('DeepSeek Harness process cleanup', () => {
     expect(proc.kill.mock.calls.map((call) => call[0])).toEqual(['SIGTERM', 'SIGKILL'])
   })
 
-  it('keeps normal requests on the 2 second budget', async () => {
+  it('keeps normal requests on the 3 second budget', async () => {
     vi.useFakeTimers()
     const result = withDeepSeekHarnessTimeout(new Promise(() => undefined), 'test')
     const rejection = expect(result).rejects.toMatchObject({
       name: 'DeepSeekHarnessRequestTimeoutError',
-      message: 'DeepSeek Harness test 超时（2000ms）',
+      message: 'DeepSeek Harness test 超时（3000ms）',
     })
 
-    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.advanceTimersByTimeAsync(3_000)
     await rejection
     vi.useRealTimers()
   })

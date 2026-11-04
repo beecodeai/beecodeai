@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE } from '../../../src/runtime/deepseekharness/app-plugin'
 import { DEEPSEEK_HARNESS_RPC_ERROR } from '../../../src/runtime/deepseekharness/rpc'
@@ -46,5 +50,19 @@ describe('DSH app plugin source', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('agentDefaultModel')
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('installDefaultModelRoute')
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('system-prompt/assemble')
+  })
+
+  // 插件源码是嵌在模板字符串里的，宿主 tsc 不会检查它的语法：写坏只会等到运行时才炸。
+  it('materializes a syntactically valid ES module', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-plugin-check-'))
+    const file = join(dir, 'beecodeai-dsh.mjs')
+    try {
+      writeFileSync(file, DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE, 'utf8')
+      const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
+      expect(result.stderr).toBe('')
+      expect(result.status).toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
