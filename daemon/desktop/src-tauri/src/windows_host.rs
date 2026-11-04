@@ -31,9 +31,6 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_FLAG_SECURE,
     WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
-use windows_sys::Win32::Security::{
-    GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
-};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
@@ -43,10 +40,9 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Power::SetThreadExecutionState;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken,
-    ResumeThread, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-    CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess,
+    WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const STILL_ACTIVE: u32 = 259;
@@ -94,7 +90,7 @@ fn power_flags(enabled: bool) -> u32 {
     }
 }
 
-/// 线程级电源请求：必须在同一个线程置位/清除；由 `run_daemon_host` 主循环持有。
+/// 线程级电源请求：必须在同一个线程置位/清除；由 `daemon_host_loop` 主循环持有。
 struct PowerRequest {
     active: bool,
 }
@@ -126,25 +122,9 @@ impl Drop for PowerRequest {
     }
 }
 
-/// 当前进程令牌是否已提权（High）。只用于上报；不改变任何权限。
-pub(crate) fn is_process_elevated() -> bool {
-    unsafe {
-        let mut token: HANDLE = null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-            return false;
-        }
-        let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
-        let mut size = 0u32;
-        let ok = GetTokenInformation(
-            token,
-            TokenElevation,
-            &mut elevation as *mut TOKEN_ELEVATION as *mut c_void,
-            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-            &mut size,
-        );
-        CloseHandle(token);
-        ok != 0 && elevation.TokenIsElevated != 0
-    }
+/// 当前进程令牌是否已提权（High）。判定实现在 platform::elevate（唯一来源）。
+fn is_process_elevated() -> bool {
+    crate::platform::elevate::is_elevated()
 }
 
 /// whoami /groups 输出里是否包含 BUILTIN\Administrators 的 SID。
@@ -252,35 +232,14 @@ fn wide(value: &str) -> Vec<u16> {
 }
 
 fn command_line(executable: &Path, args: &[String]) -> Vec<u16> {
-    let mut values = vec![quote_arg(&executable.to_string_lossy())];
-    values.extend(args.iter().map(|arg| quote_arg(arg)));
+    let mut values = vec![crate::platform::elevate::quote_arg(
+        &executable.to_string_lossy(),
+    )];
+    values.extend(
+        args.iter()
+            .map(|arg| crate::platform::elevate::quote_arg(arg)),
+    );
     wide(&values.join(" "))
-}
-
-pub(crate) fn quote_arg(value: &str) -> String {
-    if !value.is_empty() && !value.chars().any(char::is_whitespace) && !value.contains('"') {
-        return value.to_owned();
-    }
-    let mut quoted = String::from("\"");
-    let mut backslashes = 0;
-    for character in value.chars() {
-        match character {
-            '\\' => backslashes += 1,
-            '"' => {
-                quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
-                quoted.push('"');
-                backslashes = 0;
-            }
-            _ => {
-                quoted.push_str(&"\\".repeat(backslashes));
-                quoted.push(character);
-                backslashes = 0;
-            }
-        }
-    }
-    quoted.push_str(&"\\".repeat(backslashes * 2));
-    quoted.push('"');
-    quoted
 }
 
 fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
@@ -1861,11 +1820,9 @@ fn sync_cycle(
 
 // 入口
 
-fn run_worker_host(args: &[String]) -> Result<(), String> {
-    let separator = args.iter().position(|arg| arg == "--");
-    let mut worker_args = separator
-        .map(|index| args[index + 1..].to_vec())
-        .ok_or_else(|| "--worker-host requires -- and worker arguments".to_owned())?;
+fn worker_host_spawn(args: &[String]) -> Result<(), String> {
+    // clap 的尾参已经剥掉分隔符，这里拿到的就是 -- 之后的参数。
+    let mut worker_args = args.to_vec();
     if worker_args
         .first()
         .map(|arg| arg.ends_with("beecodeai.exe"))
@@ -1889,7 +1846,7 @@ fn run_worker_host(args: &[String]) -> Result<(), String> {
     child_exit_result(code)
 }
 
-fn run_daemon_host() -> Result<(), String> {
+fn daemon_host_loop() -> Result<(), String> {
     let paths = HostPaths::discover()?;
     let client = WinHttpClient::new()?;
     let mut supervisor = DaemonSupervisor::new(
@@ -1909,7 +1866,7 @@ fn run_daemon_host() -> Result<(), String> {
     if let Err(error) = repair_task_definition(&paths) {
         host_log(&paths, &format!("task definition repair failed: {error}"));
     }
-    // 电源请求必须与 run_daemon_host 主循环同线程：只在这里 set/clear，GUI 不跨线程调 API。
+    // 电源请求必须与 daemon_host_loop 主循环同线程：只在这里 set/clear，GUI 不跨线程调 API。
     let mut power = PowerRequest::default();
     loop {
         if std::fs::metadata(quit_marker_path()).is_ok() {
@@ -1951,20 +1908,33 @@ fn run_daemon_host() -> Result<(), String> {
     }
 }
 
-pub fn run(args: &[String]) -> Result<(), String> {
-    if std::fs::metadata(quit_marker_path()).is_ok() {
-        // host 由计划任务直接拉起，没有重定向，eprintln 会丢；必须自己写到 host.log。
-        // discover 失败（如 USERPROFILE 缺失）时退回 stderr，此时能留多少算多少。
-        match HostPaths::discover() {
-            Ok(paths) => host_log(&paths, "host-stop reason=quit-marker-at-startup"),
-            Err(error) => eprintln!("BeeCodeAI host: exit reason=quit-marker-at-startup ({error})"),
-        }
+/// Host 守护入口（计划任务 / 服务调用）：退出标记存在时直接结束，否则进入守护循环。
+pub fn run_daemon_host() -> Result<(), String> {
+    if quit_marker_at_startup() {
         return Ok(());
     }
-    if args.get(1).map(String::as_str) == Some("--worker-host") {
-        return run_worker_host(args);
+    daemon_host_loop()
+}
+
+/// Worker 包装入口：退出标记存在时同样不启动子进程。
+pub fn run_worker_host(args: &[String]) -> Result<(), String> {
+    if quit_marker_at_startup() {
+        return Ok(());
     }
-    run_daemon_host()
+    worker_host_spawn(args)
+}
+
+fn quit_marker_at_startup() -> bool {
+    if std::fs::metadata(quit_marker_path()).is_err() {
+        return false;
+    }
+    // host 由计划任务直接拉起，没有重定向，eprintln 会丢；必须自己写到 host.log。
+    // discover 失败（如 USERPROFILE 缺失）时退回 stderr，此时能留多少算多少。
+    match HostPaths::discover() {
+        Ok(paths) => host_log(&paths, "host-stop reason=quit-marker-at-startup"),
+        Err(error) => eprintln!("BeeCodeAI host: exit reason=quit-marker-at-startup ({error})"),
+    }
+    true
 }
 
 #[cfg(test)]

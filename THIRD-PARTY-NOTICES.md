@@ -733,7 +733,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 - `pako@1.0.11`
 
-## Rust 依赖（cargo，492 个）
+## Rust 依赖（cargo，506 个）
 
 ### MIT（344）
 
@@ -1137,16 +1137,27 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `wry@0.55.1`
 - `zeroize@1.9.1`
 
-### MIT/Apache-2.0（18）
-
+### MIT/Apache-2.0（30）
+- `anstream@1.0.0`
+- `anstyle-parse@1.0.0`
+- `anstyle-query@1.1.5`
+- `anstyle-wincon@3.0.11`
+- `anstyle@1.0.14`
 - `bitflags@1.3.2`
 - `bs58@0.5.1`
+- `clap@4.6.7`
+- `clap_builder@4.6.7`
+- `clap_derive@4.6.7`
+- `clap_lex@1.1.1`
+- `colorchoice@1.0.5`
 - `foreign-types-macros@0.2.4`
 - `foreign-types-shared@0.3.1`
 - `foreign-types@0.5.0`
 - `ident_case@1.0.1`
+- `is_terminal_polyfill@1.70.2`
 - `jni@0.21.1`
 - `json-patch@3.0.1`
+- `once_cell_polyfill@1.70.2`
 - `siphasher@1.0.3`
 - `unic-char-property@0.9.0`
 - `unic-char-range@0.9.0`
@@ -1237,11 +1248,11 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `option-ext@0.2.0`
 - `selectors@0.36.1`
 
-### Apache-2.0/MIT（3）
-
+### Apache-2.0/MIT（4）
 - `cesu8@1.1.0`
 - `dbus@0.9.12`
 - `libdbus-sys@0.2.7`
+- `utf8parse@0.2.2`
 
 ### ISC（3）
 

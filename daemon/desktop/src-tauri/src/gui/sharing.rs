@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use crate::platform::sharing::DEFAULT_PORT;
 
 use crate::lan_sharing::{
     decide, decode_wsl_list, enabled_from, is_relay_process, parse_netstat_listeners,
@@ -20,7 +20,6 @@ use crate::lan_sharing::{
 };
 
 const RULE_PREFIX: &str = "BeeCodeAI-";
-const DEFAULT_PORT: u16 = 9630;
 const ELEVATED_TIMEOUT: Duration = Duration::from_secs(120);
 /// 启动窗口：WSL 冷启动实测 6–7 秒，留足余量；超时才报「转发未就绪」。
 const STARTUP_WINDOW: Duration = Duration::from_secs(30);
@@ -29,24 +28,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// 首次观察到环回不可达的时间。环回恢复可达（或用户主动停止服务端）时清空。
 static FIRST_UNREACHABLE_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct SharingStatus {
-    pub supported: bool,
-    /// 有暴露规则或服务端已安装时可见。
-    pub visible: bool,
-    /// 开关状态：本部署有暴露规则（侧车记录或带代号的放行规则）。
-    pub enabled: bool,
-    /// 健康状态：决定界面说明文案，见 `crate::lan_sharing::SharingState`。
-    pub state: SharingState,
-    pub listen_port: u16,
-    pub lan_url: Option<String>,
-    pub firewall_allowed: bool,
-    pub blocked_by_rule: bool,
-    pub iphlpsvc_running: bool,
-    pub server_present: bool,
-    pub error: Option<String>,
-}
+// 状态模型由 `platform::sharing` 单点定义（headless 构建也用它），这里只做再导出。
+pub use crate::platform::sharing::SharingStatus;
 
 /// 转发监听的一条：地址、持有进程、该进程承载的服务（svchost 会有多个）。
 #[derive(Debug, Clone)]
@@ -457,94 +440,29 @@ pub fn status() -> SharingStatus {
     read_status()
 }
 
-/// 提权执行自身子命令，结果通过 --result-file 回传（提权进程无法回传 stdout）。
+/// 提权执行自身 sharing <verb>：提权进程没有可回传的 stdout，结果走 --result-file。
+///
+/// 提权由调用方发起：GUI 自己 runas；未提权的命令行入口在 cli.rs 自提权。
 #[cfg(windows)]
-fn run_elevated(extra: &[String]) -> Result<SharingStatus, String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_CANCELLED, WAIT_OBJECT_0,
-    };
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-    use windows_sys::Win32::UI::Shell::{
-        ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
-
-    fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
-        value.encode_wide().chain(std::iter::once(0)).collect()
-    }
-
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let result_path = std::env::temp_dir().join(format!(
-        "beecodeai-sharing-{}-{nanos}.json",
-        std::process::id()
-    ));
-    let mut args: Vec<String> = extra.to_vec();
-    args.push("--result-file".to_owned());
-    args.push(result_path.to_string_lossy().into_owned());
-    let parameters = args
-        .iter()
-        .map(|argument| crate::windows_host::quote_arg(argument))
-        .collect::<Vec<_>>()
-        .join(" ");
-
+fn elevate_sharing(extra: &[String]) -> Result<SharingStatus, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let verb = wide(std::ffi::OsStr::new("runas"));
-    let file = wide(exe.as_os_str());
-    let parameters = wide(std::ffi::OsStr::new(&parameters));
-    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-    info.fMask = SEE_MASK_NOCLOSEPROCESS;
-    info.lpVerb = verb.as_ptr();
-    info.lpFile = file.as_ptr();
-    info.lpParameters = parameters.as_ptr();
-    info.nShow = SW_HIDE;
-    let started = unsafe { ShellExecuteExW(&mut info) };
-    if started == 0 {
-        let error = unsafe { GetLastError() };
-        if error == ERROR_CANCELLED {
-            return Err("已取消管理员授权".to_owned());
-        }
-        return Err(format!("启动管理员进程失败（Win32 {error}）"));
-    }
-    let process = info.hProcess;
-    if process.is_null() {
-        return Err("管理员进程未启动".to_owned());
-    }
-    let waited = unsafe { WaitForSingleObject(process, ELEVATED_TIMEOUT.as_millis() as u32) };
-    let mut exit_code = 0u32;
-    unsafe {
-        GetExitCodeProcess(process, &mut exit_code);
-        CloseHandle(process);
-    }
-    if waited != WAIT_OBJECT_0 {
-        return Err("管理员操作超时".to_owned());
-    }
-    let text = std::fs::read_to_string(&result_path)
-        .map_err(|error| format!("管理员操作未返回结果（exit {exit_code}）：{error}"))?;
-    let _ = std::fs::remove_file(&result_path);
-    let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|error| format!("管理员结果无法解析：{error}"))?;
-    let ok = value
-        .get("ok")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    if !ok {
-        let message = value
-            .get("message")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("管理员操作失败")
-            .to_owned();
-        return Err(message);
+    let mut args = vec!["sharing".to_owned()];
+    args.extend(extra.iter().cloned());
+    let output =
+        crate::platform::elevate::run_elevated(&exe, &args, None, ELEVATED_TIMEOUT, "共享设置")?;
+    if output.exit_code != 0 {
+        let message = output.stderr.trim();
+        return Err(if message.is_empty() {
+            format!("管理员操作失败（exit {}）", output.exit_code)
+        } else {
+            message.to_owned()
+        });
     }
     Ok(read_status())
 }
 
 #[cfg(not(windows))]
-fn run_elevated(_extra: &[String]) -> Result<SharingStatus, String> {
+fn elevate_sharing(_extra: &[String]) -> Result<SharingStatus, String> {
     Err("只有 Windows 需要端口共享".to_owned())
 }
 
@@ -555,8 +473,8 @@ fn run_elevated(_extra: &[String]) -> Result<SharingStatus, String> {
 pub fn enable() -> Result<SharingStatus, String> {
     let port = DEFAULT_PORT;
     wait_relay_ready(port)?;
-    run_elevated(&[
-        "--sharing-enable".to_owned(),
+    elevate_sharing(&[
+        "enable".to_owned(),
         "--port".to_owned(),
         port.to_string(),
         "--deployment".to_owned(),
@@ -564,7 +482,7 @@ pub fn enable() -> Result<SharingStatus, String> {
     ])
 }
 
-fn wait_relay_ready(port: u16) -> Result<(), String> {
+pub(crate) fn wait_relay_ready(port: u16) -> Result<(), String> {
     if wsl_default_stopped() {
         return Err("本机服务端已随 WSL 停止，先启动服务端再开启共享".to_owned());
     }
@@ -594,8 +512,8 @@ pub fn disable() -> Result<SharingStatus, String> {
 
 /// 按指定端口/部署删规则。卸载清理不能用侧车兜底：侧车丢了但规则还在时也得能删。
 pub fn disable_for(port: u16, deployment: &str) -> Result<SharingStatus, String> {
-    run_elevated(&[
-        "--sharing-disable".to_owned(),
+    elevate_sharing(&[
+        "disable".to_owned(),
         "--port".to_owned(),
         port.to_string(),
         "--deployment".to_owned(),
@@ -604,26 +522,14 @@ pub fn disable_for(port: u16, deployment: &str) -> Result<SharingStatus, String>
 }
 
 pub fn start_iphlpsvc() -> Result<SharingStatus, String> {
-    run_elevated(&["--sharing-start-iphlpsvc".to_owned()])
-}
-
-fn write_result(path: &str, ok: bool, code: Option<&str>, message: Option<&str>) {
-    let value = serde_json::json!({
-        "ok": ok,
-        "code": code,
-        "message": message,
-    });
-    let _ = std::fs::write(
-        path,
-        serde_json::to_string_pretty(&value).unwrap_or_default(),
-    );
+    elevate_sharing(&["start-iphlpsvc".to_owned()])
 }
 
 /// 提权助手：建规则。成功返回空；失败返回 (code, message)。
 #[cfg(windows)]
-pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)> {
+pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
     if port == 0 {
-        return Err(("Unexpected".to_owned(), "端口无效".to_owned()));
+        return Err("端口无效".to_owned());
     }
     let name = rule_name(deployment, port);
     // 先清掉历史重复规则，避免同名 Allow 叠加。
@@ -632,10 +538,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
     // wslrelay 就绑不上环回，转发会指向空气。主进程已等过，这里是最后一道闸。
     // 判据看 netstat 归属，不看 TCP connect（映射在时 iphlpsvc 会替它应答）。
     if !relay_bound(port) {
-        return Err((
-            "ServerNotRunning".to_owned(),
-            "服务端没有就绪，先启动服务端再开启共享".to_owned(),
-        ));
+        return Err("服务端没有就绪，先启动服务端再开启共享".to_owned());
     }
     if let Err(error) = run_hidden(
         "netsh",
@@ -650,7 +553,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
             &format!("connectport={port}"),
         ],
     ) {
-        return Err(("Unexpected".to_owned(), error));
+        return Err(error);
     }
     if let Err(error) = run_hidden(
         "netsh",
@@ -667,7 +570,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
         ],
     ) {
         let _ = remove_proxy(port);
-        return Err(("FirewallDenied".to_owned(), error));
+        return Err(error);
     }
     let record = SharingRecord {
         deployment: deployment.to_owned(),
@@ -685,7 +588,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
     if let Err(error) = write_record(&record) {
         let _ = remove_firewall_rule(&name);
         let _ = remove_proxy(port);
-        return Err(("Unexpected".to_owned(), error));
+        return Err(error);
     }
     // 端口被其它程序占用时 portproxy add 会静默成功：用监听归属兜住。
     // 监听不是立刻出现的，最多等 5 秒再判失败。
@@ -701,7 +604,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
                     break;
                 }
             }
-            Err(error) => return Err(("Unexpected".to_owned(), error)),
+            Err(error) => return Err(error),
         }
         std::thread::sleep(Duration::from_millis(250));
     }
@@ -709,10 +612,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
         let _ = remove_firewall_rule(&name);
         let _ = remove_proxy(port);
         remove_record(deployment);
-        return Err((
-            "PortInUse".to_owned(),
-            format!("端口 {port} 被其它程序占用，转发没有生效"),
-        ));
+        return Err(format!("端口 {port} 被其它程序占用，转发没有生效"));
     }
     Ok(())
 }
@@ -747,15 +647,12 @@ fn remove_firewall_rule(name: &str) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-pub fn helper_enable(_port: u16, _deployment: &str) -> Result<(), (String, String)> {
-    Err((
-        "Unexpected".to_owned(),
-        "只有 Windows 需要端口共享".to_owned(),
-    ))
+pub fn helper_enable(_port: u16, _deployment: &str) -> Result<(), String> {
+    Err("只有 Windows 需要端口共享".to_owned())
 }
 
 #[cfg(windows)]
-pub fn helper_disable(port: u16, deployment: &str) -> Result<(), (String, String)> {
+pub fn helper_disable(port: u16, deployment: &str) -> Result<(), String> {
     let name = rule_name(deployment, port);
     delete_firewall_rules(&name);
     let _ = remove_proxy(port);
@@ -764,24 +661,21 @@ pub fn helper_disable(port: u16, deployment: &str) -> Result<(), (String, String
 }
 
 #[cfg(not(windows))]
-pub fn helper_disable(_port: u16, _deployment: &str) -> Result<(), (String, String)> {
+pub fn helper_disable(_port: u16, _deployment: &str) -> Result<(), String> {
     Ok(())
 }
 
 #[cfg(windows)]
-pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
+pub fn helper_start_iphlpsvc() -> Result<(), String> {
     let _ = run_hidden("sc", &["start", "iphlpsvc"]);
     if iphlpsvc_running() {
         return Ok(());
     }
-    Err((
-        "IpHelperStopped".to_owned(),
-        "IP Helper 服务没有启动成功，请在服务里手动启动".to_owned(),
-    ))
+    Err("IP Helper 服务没有启动成功，请在服务里手动启动".to_owned())
 }
 
 #[cfg(not(windows))]
-pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
+pub fn helper_start_iphlpsvc() -> Result<(), String> {
     Ok(())
 }
 
@@ -791,89 +685,75 @@ pub fn helper_start_iphlpsvc() -> Result<(), (String, String)> {
 /// 所以这里必须提权，并把失败原因交给调用方记日志，而不是吞掉。
 #[cfg(windows)]
 pub fn purge_elevated() -> Result<(), String> {
-    purge_for(&deployment())
+    // 走 sharing purge 子命令，与手工清理同一条路径（助手内直接删，不再 runas）。
+    elevate_sharing(&["purge".to_owned(), "--deployment".to_owned(), deployment()]).map(|_| ())
 }
 
-/// 按部署清理：优先用该部署的侧车记录，读不到按「默认端口 + 该代号」兜底——
-/// 侧车丢了但规则还在时也得能删。
+/// 卸载清理的执行体：助手已在提权进程里，直接删规则；失败时给出可手动执行的两条命令。
 #[cfg(windows)]
-pub fn purge_for(deployment: &str) -> Result<(), String> {
+fn helper_purge(deployment: &str) -> Result<(), String> {
     let (port, deployment) = match read_record(deployment) {
         Some(record) => (record.port, record.deployment),
         None => (DEFAULT_PORT, deployment.to_owned()),
     };
-    let manual = format!(
-        "netsh advfirewall firewall delete rule name={} ; netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={}",
-        rule_name(&deployment, port),
-        port
-    );
-    disable_for(port, &deployment)
-        .map(|_| ())
-        .map_err(|error| format!("{error}；可手动清理：{manual}"))
+    helper_disable(port, &deployment).map_err(|error| {
+        format!(
+            "{error}；可手动清理：netsh advfirewall firewall delete rule name={} ; \
+             netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={port}",
+            rule_name(&deployment, port)
+        )
+    })
 }
 
-#[cfg(not(windows))]
-pub fn purge_elevated() -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn purge_for(_deployment: &str) -> Result<(), String> {
-    Ok(())
-}
-
-/// 供 main.rs 的提权助手入口调用：解析参数、执行、写结果文件。
+/// 提权助手入口：执行一个 sharing 动作，结果写 --result-file，返回进程退出码。
+///
+/// 只在进程已提权时执行（GUI 的 runas 或 cli.rs 的自提权拉起）；未提权由调用方处理。
 #[cfg(windows)]
-pub fn run_helper(args: &[String]) {
-    let mut mode = "";
-    let mut port = DEFAULT_PORT;
-    let mut deployment = deployment();
-    let mut result_file = String::new();
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--sharing-enable" => mode = "enable",
-            "--sharing-disable" => mode = "disable",
-            "--sharing-start-iphlpsvc" => mode = "start",
-            "--sharing-purge" => mode = "purge",
-            "--port" => {
-                if let Some(value) = args.get(index + 1) {
-                    port = value.parse().unwrap_or(DEFAULT_PORT);
-                    index += 1;
-                }
+pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf>) -> i32 {
+    let deployment = deployment();
+    let outcome = match action {
+        crate::cli::SharingAction::Enable { port } => {
+            let port = port.unwrap_or(DEFAULT_PORT);
+            if port == 0 {
+                // 端口本身非法，不必等环回。
+                Err("端口无效".to_owned())
+            } else {
+                // 与 GUI 一致的顺序：先等环回就绪（最多 30s）再建规则。直接以管理员运行
+                // 这个子命令时没有外层等待，所以这里必须自己等。
+                wait_relay_ready(port).and_then(|_| helper_enable(port, &deployment))
             }
-            "--deployment" => {
-                if let Some(value) = args.get(index + 1) {
-                    deployment = value.clone();
-                    index += 1;
-                }
-            }
-            "--result-file" => {
-                if let Some(value) = args.get(index + 1) {
-                    result_file = value.clone();
-                    index += 1;
-                }
-            }
-            _ => {}
         }
-        index += 1;
-    }
-    if result_file.is_empty() {
-        return;
-    }
-    let outcome = match mode {
-        "enable" => helper_enable(port, &deployment),
-        "disable" => helper_disable(port, &deployment),
-        "start" => helper_start_iphlpsvc(),
-        // 卸载清理：按传进来的代号清，不重新推算。
-        "purge" => purge_for(&deployment).map_err(|error| ("Unexpected".to_owned(), error)),
-        _ => Err(("Unexpected".to_owned(), "未知的共享子命令".to_owned())),
+        crate::cli::SharingAction::Disable { port } => {
+            let port = port.unwrap_or_else(|| {
+                read_record(&deployment)
+                    .map(|item| item.port)
+                    .unwrap_or(DEFAULT_PORT)
+            });
+            helper_disable(port, &deployment)
+        }
+        crate::cli::SharingAction::StartIphlpsvc => helper_start_iphlpsvc(),
+        crate::cli::SharingAction::Purge => helper_purge(&deployment),
+        // status 只读，由 cli::run_sharing 直接打印，不进提权助手。
+        crate::cli::SharingAction::Status => Ok(()),
     };
-    match outcome {
-        Ok(()) => write_result(&result_file, true, None, None),
-        Err((code, message)) => write_result(&result_file, false, Some(&code), Some(&message)),
+    let message = outcome.err().unwrap_or_default();
+    let exit_code = i32::from(!message.is_empty());
+    if !message.is_empty() {
+        eprintln!("{message}");
     }
+    if let Some(path) = result_file {
+        let output = crate::platform::elevate::ElevatedOutput {
+            exit_code,
+            stdout: String::new(),
+            stderr: if message.is_empty() {
+                String::new()
+            } else {
+                format!("{message}\n")
+            },
+        };
+        if let Err(error) = crate::platform::elevate::write_result_file(&path, &output) {
+            eprintln!("写结果文件失败：{error}");
+        }
+    }
+    exit_code
 }
-
-#[cfg(not(windows))]
-pub fn run_helper(_args: &[String]) {}

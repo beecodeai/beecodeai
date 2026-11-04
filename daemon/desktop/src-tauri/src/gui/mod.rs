@@ -20,7 +20,8 @@ use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
 mod local_server;
-mod sharing;
+// cli 的 sharing 子命令与 GUI 命令共用这一份实现。
+pub(crate) mod sharing;
 mod update;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
@@ -139,97 +140,20 @@ fn ensure_daemon_build_matches() -> Result<(), String> {
     Ok(())
 }
 
-/// 以 runas 执行 daemon 命令：UAC 提升后的进程无法回传 stdout，用 --result-file 拿结果。
+/// 以 runas 执行 daemon 命令：UAC 提升后的进程无法回传 stdout，用结果文件拿结果。
 #[cfg(windows)]
 fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String, String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_CANCELLED, WAIT_OBJECT_0,
-    };
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-    use windows_sys::Win32::UI::Shell::{
-        ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
-
-    fn wide(value: &OsStr) -> Vec<u16> {
-        value.encode_wide().chain(std::iter::once(0)).collect()
+    let output = crate::platform::elevate::run_elevated(
+        &adjacent_daemon(),
+        arguments,
+        Some(&daemon_cli_working_directory()),
+        DAEMON_ACTION_TIMEOUT,
+        action,
+    )?;
+    if output.exit_code != 0 {
+        return Err(output.error_message(&format!("管理员{action}失败")));
     }
-
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let result_path = std::env::temp_dir().join(format!(
-        "beecodeai-elevated-{}-{nanos}.json",
-        std::process::id()
-    ));
-    let mut args = arguments.to_vec();
-    args.push("--result-file".to_owned());
-    args.push(result_path.to_string_lossy().into_owned());
-    let parameters = args
-        .iter()
-        .map(|argument| crate::windows_host::quote_arg(argument))
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    let verb = wide(OsStr::new("runas"));
-    let file = wide(adjacent_daemon().as_os_str());
-    let parameters = wide(OsStr::new(&parameters));
-    let directory = wide(daemon_cli_working_directory().as_os_str());
-    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-    info.fMask = SEE_MASK_NOCLOSEPROCESS;
-    info.lpVerb = verb.as_ptr();
-    info.lpFile = file.as_ptr();
-    info.lpParameters = parameters.as_ptr();
-    info.lpDirectory = directory.as_ptr();
-    info.nShow = SW_HIDE;
-    let started = unsafe { ShellExecuteExW(&mut info) };
-    if started == 0 {
-        let error = unsafe { GetLastError() };
-        if error == ERROR_CANCELLED {
-            return Err("已取消管理员授权".to_owned());
-        }
-        return Err(format!("启动管理员{action}失败（Win32 {error}）"));
-    }
-    let process = info.hProcess;
-    if process.is_null() {
-        return Err(format!("管理员{action}进程未启动"));
-    }
-    let waited = unsafe { WaitForSingleObject(process, 180_000) };
-    let mut exit_code = 0u32;
-    unsafe {
-        GetExitCodeProcess(process, &mut exit_code);
-        CloseHandle(process);
-    }
-    if waited != WAIT_OBJECT_0 {
-        return Err(format!("管理员{action}超时"));
-    }
-
-    let text = std::fs::read_to_string(&result_path)
-        .map_err(|error| format!("管理员{action}未返回结果（exit {exit_code}）: {error}"));
-    let _ = std::fs::remove_file(&result_path);
-    let value: serde_json::Value = serde_json::from_str(&text?)
-        .map_err(|error| format!("管理员{action}结果无法解析: {error}"))?;
-    let code = value
-        .get("exitCode")
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(exit_code as i64);
-    let stdout = value
-        .get("stdout")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let stderr = value
-        .get("stderr")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    if code != 0 {
-        return Err(if stderr.is_empty() { stdout } else { stderr });
-    }
-    Ok(stdout)
+    Ok(output.stdout)
 }
 
 /// 以 runas 执行 daemon install：UAC 提升后的进程无法回传 stdout，用 --result-file 拿结果。
@@ -1513,11 +1437,6 @@ fn harness_print_to_pdf(
         })
         .map_err(|error| format!("PrintToPdf 调度失败：{error}"))?;
     Ok(())
-}
-
-/// 提权助手入口：--sharing-* 子命令在这里执行，结果写 --result-file。
-pub fn run_sharing_helper(args: &[String]) {
-    sharing::run_helper(args);
 }
 
 pub fn run(start_hidden: bool) {

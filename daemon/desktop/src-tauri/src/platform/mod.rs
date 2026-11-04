@@ -2,6 +2,8 @@ use std::ffi::OsStr;
 use std::process::Command;
 
 pub mod download;
+pub mod elevate;
+pub mod sharing;
 
 /// 平台命令构造：Windows 下不弹控制台窗口。由 Windows host / GUI 使用。
 #[allow(dead_code)]
