@@ -181,7 +181,6 @@ function runCapture(command, args, options = {}) {
 	return result.stdout
 }
 
-/** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
 /**
  * 包名 ≠ 命令名的补链。
  *
@@ -199,6 +198,7 @@ function ensureCompatLinks(prefixRoot) {
 	}
 }
 
+/** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
 export function extractPrefix({ debs, lock, cacheRoot }) {
 	const key = createHash('sha256')
 		.update(debs.map((d) => d.sha256).join('\n'))
