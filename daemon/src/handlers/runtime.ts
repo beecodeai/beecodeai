@@ -343,7 +343,7 @@ export const handleRuntimeInstall: RpcHandler<
   }
   // 手机服务端版只预装 Pi：引擎安装依赖 npm 全局安装和常规 Android 之外的路径假设，
   // 产品不提供（44613 决策）。明确报错，避免用户以为“点了没反应”。
-  assertEngineInstallSupported()
+  assertEngineInstallSupported(params.runtimeType)
   // 线上合同只回 installing；阶段与失败详情由 runtimeInfo 轮询下发。
   return { installing: getToolInstaller().install(params.runtimeType).installing }
 }

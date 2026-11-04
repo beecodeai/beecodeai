@@ -22,13 +22,26 @@
 
 ```text
 <assets-dir>/
-├─ debs/                              72 个 Termux aarch64 包
+├─ debs/                              113 个 Termux aarch64 包
 ├─ pi/pi-1.4.0-node_modules.tar.zst   Pi 运行时（15 MiB）
 └─ meilisearch/v1.56.0/               meilisearch-android-aarch64 + build-info.json
 ```
 
 三类产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
 缺件、大小不符、sha256 不符都会直接失败。
+
+> 文件名必须与 lock 的 `file` 字段一致（例如 `termux-licenses_2.2_all.deb`，
+> 不是 `termux-licenses.deb`）；网盘上同名覆盖会生成 `(1)` 副本，上传前先删旧文件。
+
+## 手机上的能力边界（44613）
+
+- 不内置包管理器：能力清单随 APK 发版，用户不能自助装包。
+- 不支持原生编译：没有 clang/cmake，`pip install` 只能装纯 Python 包；C 扩展（numpy 等）会失败。
+- `dig` 由安装器包一层默认 DNS（`@223.5.5.5`）；`nslookup` / `host` 没有包装，
+  不带 `@server` 时不可用。
+- npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
+  postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
+- 只预装 Pi 引擎，其它引擎在手机上不提供安装。
 
 ## 从阿里云盘准备（推荐）
 

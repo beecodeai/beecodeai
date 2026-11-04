@@ -87,11 +87,14 @@ public final class RuntimeInstaller {
 
         // 装完再改 shebang：Termux 包里的包装脚本（df/egrep/gunzip/ping…共 100+ 个）
         // 头行写死 /data/data/com.termux/files/usr/bin/sh，直接执行会报 "No such file or directory"。
-        rewriteTermuxShebangs(tmp);
+        // 注意：这里扫的是 tmp 树，但写进去的路径必须是**最终** runtime 目录的绝对路径。
+        // 用 tmp 算出来的路径在 rename 之后就不存在了，等于没改（会指向 runtime.tmp/usr/...）。
+        String finalPrefix = new File(new File(context.getFilesDir(), "runtime"), "usr").getAbsolutePath();
+        rewriteTermuxShebangs(tmp, finalPrefix);
         // dnsutils 的 dig 把 Termux 的 resolv.conf 路径编译进二进制了，改成指向我们的
         // resolv.conf 做不到（路径长度不同、目标目录不可写）。退一步：装一个同名包装，
         // 用户没带 @server 时补一个国内 DNS，避免"dig 一跑就报找不到服务器"。
-        installDigDefaultDns(tmp);
+        installDigDefaultDns(tmp, finalPrefix);
 
         moveAside(context, root, "runtime");
         if (!tmp.renameTo(root)) throw new IOException("cannot install runtime: " + tmp + " -> " + root);
@@ -117,10 +120,9 @@ public final class RuntimeInstaller {
      * 之所以在安装期做而不是打包期：安装路径含 deployment 代号（com.beecodeai.app.<代号>.server），
      * 打包时还不知道最终路径。
      */
-    private static void rewriteTermuxShebangs(File runtimeRoot) {
-        String prefix = new File(runtimeRoot, "usr").getAbsolutePath();
-        rewriteShebangsIn(new File(runtimeRoot, "usr/bin"), prefix);
-        rewriteShebangsIn(new File(runtimeRoot, "usr/libexec"), prefix);
+    private static void rewriteTermuxShebangs(File scanRoot, String finalPrefix) {
+        rewriteShebangsIn(new File(scanRoot, "usr/bin"), finalPrefix);
+        rewriteShebangsIn(new File(scanRoot, "usr/libexec"), finalPrefix);
     }
 
     private static void rewriteShebangsIn(File dir, String prefix) {
@@ -152,8 +154,8 @@ public final class RuntimeInstaller {
      * 只处理 dig：nslookup / host 的参数结构不同，用例少，文档里写清"必须带 @server"。
      * 真实二进制改名成 dig.real，包装用 /system/bin/sh（Android 自带，不依赖运行时路径）。
      */
-    private static void installDigDefaultDns(File runtimeRoot) {
-        File bin = new File(runtimeRoot, "usr/bin");
+    private static void installDigDefaultDns(File scanRoot, String finalPrefix) {
+        File bin = new File(scanRoot, "usr/bin");
         File dig = new File(bin, "dig");
         File real = new File(bin, "dig.real");
         if (!dig.isFile() || real.exists()) return;
@@ -161,13 +163,14 @@ public final class RuntimeInstaller {
             Log.w(TAG, "cannot rename dig to dig.real");
             return;
         }
+        String realPath = finalPrefix + "/bin/dig.real";
         String script = "#!/system/bin/sh\n"
                 + "# 手机服务端版：Android 没有 /etc/resolv.conf，dnsutils 又写死了 Termux 的路径，\n"
                 + "# 不带 @server 会失败。显式传了 @server 就原样交给真实二进制。\n"
                 + "for a in \"$@\"; do\n"
-                + "  case \"$a\" in @*) exec \"" + real.getAbsolutePath() + "\" \"$@\";; esac\n"
+                + "  case \"$a\" in @*) exec \"" + realPath + "\" \"$@\";; esac\n"
                 + "done\n"
-                + "exec \"" + real.getAbsolutePath() + "\" @223.5.5.5 \"$@\"\n";
+                + "exec \"" + realPath + "\" @223.5.5.5 \"$@\"\n";
         try {
             Files.write(dig.toPath(), script.getBytes(StandardCharsets.UTF_8));
             //noinspection ResultOfMethodCallIgnored

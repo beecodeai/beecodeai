@@ -68,6 +68,15 @@ const SKIPPED_PREFIX_DIRS = [
 /** lib/ 下只给编译用的文件（静态库、头文件）。 */
 const SKIPPED_LIB_FILE_PATTERN = /\.(a|h)$/
 
+/**
+ * 只给编译用的目录（按模式匹配）。
+ *
+ * python 的 config-<ver>-<triple>/ 里是 python.o、libpython.a、Makefile 这类嵌入/编译期文件，
+ * 设备上没有编译原生代码的场景（daemon 构建也禁止 native addon），进包只增体积；
+ * 而且 python.o 是 ET_REL，patchelf 会直接报 wrong ELF type。
+ */
+const SKIPPED_PREFIX_PATTERNS = [/^lib\/python[^/]*\/config-[^/]*\//]
+
 function fail(message) {
 	throw new RuntimeBuildError(message)
 }
@@ -250,6 +259,7 @@ export function copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles = new Set()
 			const isDevLibFile = relativePath.startsWith('lib/') && SKIPPED_LIB_FILE_PATTERN.test(relativePath)
 			if (
 				SKIPPED_PREFIX_DIRS.some((prefix) => relativePath.startsWith(prefix)) ||
+				SKIPPED_PREFIX_PATTERNS.some((pattern) => pattern.test(relativePath)) ||
 				isDevLibFile ||
 				skipFiles.has(relativePath)
 			) {
@@ -291,6 +301,11 @@ export function patchElfRpaths({ runtimeRoot }) {
 			}
 			if (!entry.isFile()) continue
 			if (!isElf(absolute)) continue
+			// 只处理可执行文件（ET_EXEC）与共享库（ET_DYN）：.o 这类 ET_REL 没有 RUNPATH，
+			// patchelf 会报 wrong ELF type（python 的 config 目录里就有）。
+			const header = readFileSync(absolute).subarray(0, 18)
+			const elfType = header.readUInt16LE(16)
+			if (elfType !== 2 && elfType !== 3) continue
 			const rel = relative(dirname(absolute), libDir)
 			const rpath = rel === '' ? '$ORIGIN' : `$ORIGIN/${rel.split('\\').join('/')}`
 			const result = spawnSync('patchelf', ['--set-rpath', rpath, absolute], { encoding: 'utf8' })

@@ -6,7 +6,11 @@
  */
 import { RpcError } from '../rpc'
 
-export function assertEngineInstallSupported(platform: NodeJS.Platform = process.platform): void {
-  if (platform !== 'android') return
+export function assertEngineInstallSupported(
+  runtimeType: string,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  // pi 是手机自带引擎，放行；其它引擎在 Android 上装不了也跑不起来。
+  if (platform !== 'android' || runtimeType === 'pi') return
   throw new RpcError('InvalidParams', '手机服务端版仅支持 Pi，不支持安装其它引擎')
 }
