@@ -87,14 +87,14 @@ public final class RuntimeInstaller {
                 // 还是整块资产不在 APK 里（list 为 null），避免靠猜。
                 Log.e(TAG, "asset open failed: " + path + " index=" + count + "/" + total, error);
                 int slash = path.lastIndexOf('/');
-                String parent = slash > 0 ? path.substring(0, slash) : "";
+                String parentPath = slash > 0 ? path.substring(0, slash) : "";
                 String[] siblings = null;
                 try {
-                    siblings = assets.list(ASSET_ROOT + "/" + parent);
+                    siblings = assets.list(ASSET_ROOT + "/" + parentPath);
                 } catch (Exception listError) {
-                    Log.w(TAG, "asset list failed: " + parent, listError);
+                    Log.w(TAG, "asset list failed: " + parentPath, listError);
                 }
-                Log.e(TAG, "parent=" + parent + " entries=" + (siblings == null ? -1 : siblings.length));
+                Log.e(TAG, "parent=" + parentPath + " entries=" + (siblings == null ? -1 : siblings.length));
                 for (int i = 0; siblings != null && i < Math.min(8, siblings.length); i++) {
                     Log.e(TAG, "  sibling[" + i + "]=" + siblings[i]);
                 }
