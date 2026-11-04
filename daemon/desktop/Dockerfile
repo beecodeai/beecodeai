@@ -46,9 +46,12 @@ RUN --mount=type=cache,id=beecodeai-cargo-registry,target=/usr/local/cargo/regis
  && cp "$(ls -d target/x86_64-pc-windows-msvc/release/build/webview2-com-sys-*/out/x64/WebView2Loader.dll | tail -1)" /out/
 
 # 只编译 Windows Rust 测试（不执行），供 daemon/desktop/scripts/test-rust.mjs compile-windows 使用。
-# 测试需要 tauri 的 sidecar 占位文件（脚本会先创建），发布构建不需要，所以只在这个阶段拷进来。
+# 测试用到的两样东西发布构建不需要，所以只在这个阶段拷进来：
+#   1) tauri 的 sidecar 占位文件（test-rust.mjs 会先创建）；
+#   2) 跨仓库契约 fixture：src/tests.rs 按 CARGO_MANIFEST_DIR 的 ../../../ 读 server/tests/fixtures。
 FROM source AS test
 COPY daemon/desktop/src-tauri/binaries ./binaries
+COPY server/tests/fixtures /work/server/tests/fixtures
 RUN --mount=type=cache,id=beecodeai-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=beecodeai-cargo-xwin,target=/tmp/cargo-xwin \
     --mount=type=cache,id=beecodeai-cargo-target-windows,target=/work/daemon/desktop/src-tauri/target \

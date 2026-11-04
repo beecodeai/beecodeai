@@ -12,3 +12,7 @@
 !daemon/desktop/src-tauri/binaries/**
 !webapp/dist
 !webapp/dist/**
+!server
+!server/tests
+!server/tests/fixtures
+!server/tests/fixtures/**
