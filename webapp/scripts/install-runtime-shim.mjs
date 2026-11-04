@@ -7,7 +7,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
@@ -21,7 +21,13 @@ import { fileURLToPath } from 'node:url'
  * manifest 不用改：这个路径已经在 manifest 里（普通文件、非可执行）。
  */
 const webappRoot = dirname(dirname(fileURLToPath(import.meta.url)))
-const runtimeRoot = join(webappRoot, 'android/app/src/server/assets/runtime')
+// 默认指向 Capacitor 工程的 assets 目录；服务端版打包时由 deploy/android-runtime/build.mjs 显式传入。
+const runtimeIndex = process.argv.indexOf('--runtime')
+const runtimeArg = runtimeIndex >= 0 ? process.argv[runtimeIndex + 1] : undefined
+if (runtimeArg?.startsWith('--')) throw new Error('--runtime 需要一个目录')
+const runtimeRoot = runtimeArg
+  ? resolve(runtimeArg)
+  : join(webappRoot, 'android/app/src/server/assets/runtime')
 const shimSource = join(webappRoot, 'android/runtime/libandroid-shmem/libandroid-shmem.so')
 
 if (!existsSync(runtimeRoot)) {

@@ -63,6 +63,16 @@ dist/build-info.json
 dist/release/
 ```
 
+手机服务端版（内置 Server 的 APK）是**独立入口**，不进 `build-all`：
+
+```bash
+node deploy/build-app-server.mjs --deployment prod
+```
+
+它需要一份离线运行时资产（Termux 包、Pi 归档、Meilisearch 产物，约 138MB），默认读仓库根
+`.cache/android-runtime`，准备步骤见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
+产物在 `build/app-server/`。
+
 Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出。两个 APK 内的版本页显示同一个 Build ID。Gradle `versionCode` / `versionName` 仅是 Android 技术字段，不是 BeeCodeAI 产品版本。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
 
 `webapp/scripts/build-apk.sh` 是供 `deploy/build-all.mjs` 调用的模块内部构建脚本，需要显式传入 `BEECODEAI_BUILD_ID`、`--deployment <代号>` 和 `--output`，不是另一套正式构建入口。

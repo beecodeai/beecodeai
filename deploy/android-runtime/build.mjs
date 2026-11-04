@@ -1,0 +1,510 @@
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { dirname, join, normalize, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/**
+ * 手机服务端版 APK 的运行时产物拼装。
+ *
+ * 产物目录 `webapp/android/app/src/server/assets/runtime` 被 gitignore，由本脚本生成：
+ *
+ *   usr/    Termux aarch64 包（离线 deb 归档解包 + patchelf 重写 RUNPATH）
+ *   pi/     Pi 运行时 node_modules（离线归档）
+ *   server/ 本仓库 server 构建产物 + drizzle 迁移
+ *   web/    本仓库 webapp 构建产物
+ *   daemon/ 本仓库 daemon 的 JS bundle（由 usr/bin/bun 执行）
+ *
+ * 第三方产物（deb 包、Pi 归档、Meilisearch 二进制）不入库：放阿里云盘
+ * `/构建依赖/beecodeai-internal/android-runtime/`，下载到本地目录后由 `--assets-dir` 指过来。
+ * 具体清单与校验值见同目录 packages.lock.json，准备步骤见 README.md。
+ *
+ * 为什么要这个脚本：这份产物以前是手工拼的快照，主干加迁移后不会更新（0014 缺失）、
+ * adb 及其依赖从未放进去、清单只能靠手改。现在每次构建都从当次主干产物重新叠加，
+ * 并保证清单在全部内容就位后生成一次。
+ */
+
+export class RuntimeBuildError extends Error {}
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const REPO_ROOT = resolve(HERE, '../..')
+
+/** 阿里云盘上的固定位置，只用于错误提示与文档对齐。 */
+export const REMOTE_ASSETS_DIR = '/构建依赖/beecodeai-internal/android-runtime'
+export const DEFAULT_ASSETS_DIR = join(REPO_ROOT, '.cache/android-runtime')
+
+/** 必须存在的运行时可执行文件：少一个就说明归档或依赖没准备全。 */
+const REQUIRED_EXECUTABLES = [
+	'usr/bin/node',
+	'usr/bin/bun',
+	'usr/bin/adb',
+	'usr/bin/meilisearch',
+	'usr/bin/pi',
+]
+
+const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
+
+/**
+ * 不进包的目录（相对 prefix 根）。
+ *
+ * include 是 C 头文件（设备上没有编译原生代码的场景，daemon 构建也禁止 native addon）；
+ * man/info 只有 man/info 命令会读，产品不带这两个命令；doc 是各包的文档与
+ * copyright 链接，许可证正文统一由 termux-licenses 提供在 usr/share/LICENSES。
+ * 上一版产物也没有这些目录（差 27MB 资产、约 35MB APK），这里显式写清楚，避免
+ * 又被当成"漏了文件"。
+ */
+const SKIPPED_PREFIX_DIRS = ['include/', 'share/doc/', 'share/man/', 'share/info/', 'share/aclocal/']
+
+function fail(message) {
+	throw new RuntimeBuildError(message)
+}
+
+function log(message) {
+	console.log(`[android-runtime] ${message}`)
+}
+
+export function sha256File(path) {
+	const hash = createHash('sha256')
+	hash.update(readFileSync(path))
+	return hash.digest('hex')
+}
+
+export function readLock(repoRoot = REPO_ROOT) {
+	const path = join(repoRoot, 'deploy/android-runtime/packages.lock.json')
+	const lock = JSON.parse(readFileSync(path, 'utf8'))
+	if (lock.schemaVersion !== 1) fail(`packages.lock.json schemaVersion 不支持：${lock.schemaVersion}`)
+	for (const key of ['termux', 'pi', 'meilisearch']) {
+		if (!lock[key]) fail(`packages.lock.json 缺少 ${key} 段`)
+	}
+	return lock
+}
+
+/**
+ * 按 lock 校验本地资产目录。所有问题一次列全，避免"改一个再跑一次"。
+ * 返回解包/拷贝要用的绝对路径。
+ */
+export function verifyAssets({ assetsDir, lock }) {
+	const problems = []
+	const debs = []
+	for (const entry of lock.termux.packages) {
+		const path = join(assetsDir, 'debs', entry.file)
+		if (!existsSync(path)) {
+			problems.push(`缺少 deb：debs/${entry.file}（${entry.package} ${entry.version}）`)
+			continue
+		}
+		const size = statSync(path).size
+		if (size !== entry.size) {
+			problems.push(`deb 大小不符：debs/${entry.file} 期望 ${entry.size} 实际 ${size}`)
+			continue
+		}
+		const digest = sha256File(path)
+		if (digest !== entry.sha256) {
+			problems.push(`deb sha256 不符：debs/${entry.file} 期望 ${entry.sha256} 实际 ${digest}`)
+			continue
+		}
+		debs.push({ ...entry, path })
+	}
+
+	const piPath = join(assetsDir, 'pi', lock.pi.file)
+	if (!existsSync(piPath)) {
+		problems.push(`缺少 Pi 归档：pi/${lock.pi.file}`)
+	} else {
+		const size = statSync(piPath).size
+		if (size !== lock.pi.size) problems.push(`Pi 归档大小不符：期望 ${lock.pi.size} 实际 ${size}`)
+		else if (sha256File(piPath) !== lock.pi.sha256) problems.push(`Pi 归档 sha256 不符：pi/${lock.pi.file}`)
+	}
+
+	const meiliDir = join(assetsDir, 'meilisearch', lock.meilisearch.version)
+	const meiliBinary = join(meiliDir, lock.meilisearch.binary)
+	if (!existsSync(meiliBinary)) {
+		problems.push(`缺少 Meilisearch 产物：meilisearch/${lock.meilisearch.version}/${lock.meilisearch.binary}`)
+	} else {
+		const size = statSync(meiliBinary).size
+		if (size !== lock.meilisearch.size) problems.push(`Meilisearch 大小不符：期望 ${lock.meilisearch.size} 实际 ${size}`)
+		else if (sha256File(meiliBinary) !== lock.meilisearch.sha256) problems.push('Meilisearch sha256 不符：meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.binary)
+	}
+	if (!existsSync(join(meiliDir, 'build-info.json'))) {
+		problems.push(`缺少 meilisearch/${lock.meilisearch.version}/build-info.json（install.mjs 需要它）`)
+	}
+
+	if (problems.length > 0) {
+		fail(
+			[
+				`本地资产目录不完整：${assetsDir}`,
+				...problems.map((p) => `  - ${p}`),
+				'',
+				`准备方式见 deploy/android-runtime/README.md；有阿里云盘时执行：`,
+				`  aliyunpan download ${REMOTE_ASSETS_DIR} --saveto ${assetsDir}`,
+			].join('\n'),
+		)
+	}
+	return { debs, piPath, meiliBinary }
+}
+
+function run(command, args, options = {}) {
+	const result = spawnSync(command, args, { stdio: 'inherit', ...options })
+	if (result.error) throw result.error
+	if (result.status !== 0) fail(`命令失败（${result.status}）：${command} ${args.join(' ')}`)
+}
+
+function runCapture(command, args, options = {}) {
+	const result = spawnSync(command, args, { encoding: 'utf8', ...options })
+	if (result.error) throw result.error
+	if (result.status !== 0) {
+		fail(`命令失败（${result.status}）：${command} ${args.join(' ')}\n${result.stderr || result.stdout}`)
+	}
+	return result.stdout
+}
+
+/** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
+export function extractPrefix({ debs, lock, cacheRoot }) {
+	const key = createHash('sha256')
+		.update(debs.map((d) => d.sha256).join('\n'))
+		.digest('hex')
+		.slice(0, 16)
+	const root = join(cacheRoot, 'prefix', key)
+	// Termux deb 内部是绝对路径 /data/data/com.termux/files/usr/…，解包后从 files/usr 取 prefix。
+	const prefixRoot = join(root, 'data/data/com.termux/files/usr')
+	if (existsSync(join(root, '.complete')) && existsSync(prefixRoot)) {
+		log(`复用 prefix 缓存：${root}`)
+		return prefixRoot
+	}
+	rmSync(root, { recursive: true, force: true })
+	mkdirSync(root, { recursive: true })
+	for (const entry of debs) {
+		runCapture('dpkg-deb', ['-x', entry.path, root])
+	}
+	if (!existsSync(prefixRoot)) fail(`deb 解包后没有 prefix：${prefixRoot}`)
+	// 标记放在最后，避免中断的解包被当成完整缓存复用。
+	mkdirSync(join(root, '.complete'), { recursive: true })
+	log(`解包 ${debs.length} 个 deb → ${prefixRoot}`)
+	return prefixRoot
+}
+
+/**
+ * 解析 deb 的文件列表，返回 prefix 相对路径集合（如 bin/fastboot）。
+ *
+ * android-tools 整包有 12 个二进制（fastboot / lpmake / avbtool …），手机端只用 adb。
+ * THIRD-PARTY-NOTICES 登记的也是"仅 bin/adb"，所以按包内清单精确取，而不是靠文件名硬编码。
+ */
+export function parseDebFileList(output) {
+	const paths = new Set()
+	for (const line of output.split('\n')) {
+		// dpkg-deb -c 行首是权限位：d=目录、l=符号链接、-=普通文件。
+		if (!/^[-l]/.test(line)) continue
+		const match = /\s\.\/(.+?)(?:\s+->\s+.*)?$/.exec(line)
+		if (!match) continue
+		const absolute = match[1]
+		const marker = '/usr/'
+		const index = absolute.indexOf(marker)
+		if (index < 0) continue
+		paths.add(absolute.slice(index + marker.length))
+	}
+	return paths
+}
+
+/** 从 android-tools 包里挑出除 bin/adb 之外的文件，构建时跳过。 */
+export function androidToolsSkipList({ debPath }) {
+	const result = spawnSync('dpkg-deb', ['-c', debPath], { encoding: 'utf8' })
+	if (result.error) throw result.error
+	if (result.status !== 0) fail(`读取 android-tools 包列表失败：${debPath}\n${result.stderr}`)
+	const skip = new Set()
+	for (const path of parseDebFileList(result.stdout)) {
+		if (path === 'bin/adb') continue
+		skip.add(path)
+	}
+	return skip
+}
+
+/** 把 prefix 里的普通文件按原 mode 复制进 assets 树；符号链接不进 assets（改由清单的 LINK 行重建）。 */
+export function copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles = new Set() }) {
+	let files = 0
+	let links = 0
+	let skipped = 0
+	const walk = (dir, rel) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const absolute = join(dir, entry.name)
+			const relativePath = rel ? `${rel}/${entry.name}` : entry.name
+			if (entry.isSymbolicLink()) {
+				links += 1
+				continue
+			}
+			if (entry.isDirectory()) {
+				walk(absolute, relativePath)
+				continue
+			}
+			if (!entry.isFile()) continue
+			if (SKIPPED_PREFIX_DIRS.some((prefix) => relativePath.startsWith(prefix)) || skipFiles.has(relativePath)) {
+				skipped += 1
+				continue
+			}
+			const destination = join(runtimeRoot, 'usr', relativePath)
+			mkdirSync(dirname(destination), { recursive: true })
+			cpSync(absolute, destination, { preserveTimestamps: true })
+			// cpSync 不保留 mode，显式对齐 deb 里的可执行位（清单 exec 列的唯一来源）。
+			chmodSync(destination, statSync(absolute).mode & 0o7777)
+			files += 1
+		}
+	}
+	walk(prefixRoot, '')
+	log(`usr/: ${files} 个文件（${links} 个符号链接改由清单重建，${skipped} 个文件不进包）`)
+}
+
+function isElf(path) {
+	let fd
+	try {
+		fd = readFileSync(path).subarray(0, 4)
+	} catch {
+		return false
+	}
+	return fd.equals(ELF_MAGIC)
+}
+
+/** Termux 二进制的 RUNPATH 指向 /data/data/com.termux/files/usr/lib，装进 App 私有目录后要改成 $ORIGIN 相对路径。 */
+export function patchElfRpaths({ runtimeRoot }) {
+	const libDir = join(runtimeRoot, 'usr/lib')
+	let patched = 0
+	const walk = (dir) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const absolute = join(dir, entry.name)
+			if (entry.isDirectory()) {
+				walk(absolute)
+				continue
+			}
+			if (!entry.isFile()) continue
+			if (!isElf(absolute)) continue
+			const rel = relative(dirname(absolute), libDir)
+			const rpath = rel === '' ? '$ORIGIN' : `$ORIGIN/${rel.split('\\').join('/')}`
+			const result = spawnSync('patchelf', ['--set-rpath', rpath, absolute], { encoding: 'utf8' })
+			if (result.error) throw result.error
+			if (result.status !== 0) fail(`patchelf 失败：${absolute}\n${result.stderr}`)
+			patched += 1
+		}
+	}
+	walk(join(runtimeRoot, 'usr'))
+	log(`patchelf: 重写 ${patched} 个 ELF 的 RUNPATH`)
+}
+
+function readManifest(runtimeRoot) {
+	const path = join(runtimeRoot, 'manifest.txt')
+	if (!existsSync(path)) fail(`清单不存在：${path}`)
+	return readFileSync(path, 'utf8').split('\n').filter((line) => line.length > 0)
+}
+
+function listFiles(dir, rel = '') {
+	const output = []
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		if (entry.name.startsWith('.')) continue
+		const relativePath = rel ? `${rel}/${entry.name}` : entry.name
+		const absolute = join(dir, entry.name)
+		if (entry.isDirectory()) output.push(...listFiles(absolute, relativePath))
+		else if (entry.isFile()) output.push(relativePath)
+	}
+	return output
+}
+
+/**
+ * 构建后的守卫。这几条正好覆盖这次任务暴露的三个缺陷：
+ * 迁移漏登记、adb/依赖缺失、清单可执行列与磁盘不一致。
+ */
+/**
+ * 在 runtime 树里解析清单中的符号链接，允许链式（例如 usr/lib/icu/Makefile.inc ->
+ * current/Makefile.inc，而 current 本身是清单里的 LINK -> 78.3）。
+ *
+ * 只用 runtime 树 + 清单判断，不看 prefix：prefix 里有、assets 里被裁掉的目标
+ * 装到设备上并不存在，拿 prefix 兜底会让守卫放行真机缺文件的包。
+ */
+export function resolveManifestLink({ linkPath, target, entries, runtimeRoot }) {
+	let stack = dirname(linkPath).split('/').filter((part) => part && part !== '.')
+	const remaining = target.split('/')
+	let steps = 0
+	while (remaining.length > 0) {
+		if (steps++ > 64) return { ok: false, resolved: '(解析步数超限)' }
+		const part = remaining.shift()
+		if (part === '' || part === '.') continue
+		if (part === '..') {
+			stack.pop()
+			continue
+		}
+		stack.push(part)
+		const candidate = stack.join('/')
+		const chained = entries.get(`LINK:${candidate}`)
+		if (chained === undefined) continue
+		// 链到新目标：目标是相对链接所在目录的，换算成从根开始的完整路径，再从头继续走。
+		const base = normalize(join(dirname(candidate), chained))
+		stack = []
+		remaining.unshift(...base.split('/'))
+	}
+	const resolved = stack.join('/')
+	return { ok: resolved !== '' && existsSync(join(runtimeRoot, resolved)), resolved }
+}
+
+export function verifyRuntime({ runtimeRoot, lock }) {
+	const problems = []
+	const manifest = readManifest(runtimeRoot)
+	const entries = new Map()
+	for (const line of manifest) {
+		const [path, extra] = line.split('\t')
+		entries.set(path, extra ?? '')
+	}
+
+	const drizzleDir = join(runtimeRoot, 'server/drizzle')
+	if (!existsSync(drizzleDir)) {
+		problems.push('server/drizzle 不存在')
+	} else {
+		for (const file of listFiles(drizzleDir)) {
+			const path = `server/drizzle/${file}`
+			if (!entries.has(path)) problems.push(`清单缺迁移：${path}`)
+		}
+	}
+
+	for (const [path, flag] of entries) {
+		if (path.startsWith('LINK:')) continue
+		if (flag !== '1') continue
+		const absolute = join(runtimeRoot, path)
+		if (!existsSync(absolute)) problems.push(`清单登记了不存在的文件：${path}`)
+		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`清单标了可执行但磁盘没有 +x：${path}`)
+	}
+
+	for (const [path, target] of entries) {
+		if (!path.startsWith('LINK:')) continue
+		const linkPath = path.slice('LINK:'.length)
+		if (target.startsWith('/')) continue
+		const { ok, resolved } = resolveManifestLink({ linkPath, target, entries, runtimeRoot })
+		if (!ok) problems.push(`清单里的符号链接目标不存在：${linkPath} -> ${target}（解析为 ${resolved}）`)
+	}
+
+	for (const path of REQUIRED_EXECUTABLES) {
+		const absolute = join(runtimeRoot, path)
+		if (!existsSync(absolute)) problems.push(`缺少可执行文件：${path}`)
+		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`文件不可执行：${path}`)
+	}
+
+	if (!entries.has('LINK:cli/index.js')) problems.push('清单缺少 LINK:cli/index.js（daemon 的 resolveSelfInvocation 需要）')
+	const adbVersion = join(runtimeRoot, 'usr/bin/adb')
+	if (existsSync(adbVersion)) {
+		// adb 是动态链接的，缺库时 available() 仍为 true 但真执行会失败；这里至少确认依赖库都在。
+		const needed = readElfNeeded(adbVersion)
+		const present = new Set(readdirSync(join(runtimeRoot, 'usr/lib')))
+		const systemLibs = new Set(['libc.so', 'liblog.so', 'libdl.so', 'libm.so', 'libz.so', 'libandroid.so', 'libstdc++.so'])
+		for (const name of needed) {
+			if (present.has(name) || systemLibs.has(name)) continue
+			// 版本化 soname 由清单的 LINK 行提供（例如 libz.so.1 -> libz.so.1.3.2）。
+			if (entries.has(`LINK:usr/lib/${name}`)) continue
+			problems.push(`adb 依赖的库不在运行时里：${name}`)
+		}
+	}
+
+	if (problems.length > 0) {
+		fail([`运行时产物校验失败：${runtimeRoot}`, ...problems.map((p) => `  - ${p}`)].join('\n'))
+	}
+	log(`校验通过：清单 ${manifest.length} 条，迁移 ${listFiles(drizzleDir).length} 个`)
+	return { entries: manifest.length }
+}
+
+function readElfNeeded(path) {
+	const output = spawnSync('readelf', ['-d', path], { encoding: 'utf8' })
+	if (output.status !== 0) return []
+	return [...output.stdout.matchAll(/\((?:NEEDED)\).*?\[(.*?)\]/g)].map((m) => m[1])
+}
+
+export function assemble({
+	runtimeRoot,
+	webDir,
+	assetsDir = DEFAULT_ASSETS_DIR,
+	buildId = process.env.BEECODEAI_BUILD_ID,
+	lock = readLock(),
+}) {
+	if (!buildId) fail('缺少 buildId（环境变量 BEECODEAI_BUILD_ID 或 --build-id）')
+	if (!/^\d{14}-[0-9a-f]{12}$/.test(buildId)) fail(`buildId 格式不对：${buildId}`)
+	if (!existsSync(webDir)) fail(`webapp 构建产物不存在：${webDir}`)
+
+	log(`资产目录：${assetsDir}`)
+	const assets = verifyAssets({ assetsDir, lock })
+	rmSync(runtimeRoot, { recursive: true, force: true })
+	mkdirSync(runtimeRoot, { recursive: true })
+
+	log('构建 server（bun bundle）')
+	run('bun', ['scripts/build-production.mjs', '--output', join(runtimeRoot, 'server/dist')], {
+		cwd: join(REPO_ROOT, 'server'),
+		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
+	})
+	cpSync(join(REPO_ROOT, 'server/drizzle'), join(runtimeRoot, 'server/drizzle'), { recursive: true })
+	cpSync(join(REPO_ROOT, 'server/package.json'), join(runtimeRoot, 'server/package.json'))
+
+	log('构建 daemon（bun JS bundle）')
+	run('bun', ['scripts/build-production.mjs', '--bundle-dir', join(runtimeRoot, 'daemon')], {
+		cwd: join(REPO_ROOT, 'daemon'),
+		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
+	})
+
+	log('复制 webapp 构建产物')
+	cpSync(webDir, join(runtimeRoot, 'web'), { recursive: true })
+
+	const prefixRoot = extractPrefix({ debs: assets.debs, lock, cacheRoot: join(REPO_ROOT, '.cache/android-runtime') })
+	// android-tools 整包只取 bin/adb（fastboot/lpmake 等在手机上用不到，notices 也只登记 bin/adb）。
+	const androidTools = assets.debs.find((entry) => entry.package === 'android-tools')
+	const skipFiles = androidTools ? androidToolsSkipList({ debPath: androidTools.path }) : new Set()
+	if (skipFiles.size > 0) log(`android-tools: 只保留 bin/adb，跳过 ${skipFiles.size} 个文件`)
+	copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles })
+	patchElfRpaths({ runtimeRoot })
+
+	log('解包 Pi 运行时')
+	run('tar', ['--zstd', '-xf', assets.piPath, '-C', runtimeRoot])
+
+	log('生成安装清单')
+	const manifestOutput = runCapture(process.execPath, [
+		join(REPO_ROOT, 'webapp/scripts/build-runtime-manifest.mjs'),
+		'--runtime',
+		runtimeRoot,
+		'--prefix',
+		prefixRoot,
+	])
+	log(manifestOutput.trim())
+
+	// 下面两步只往清单追加条目（shim 的 cli 链接、Meilisearch 两个文件），不会再重生成清单。
+	log('安装 libandroid-shmem 与 Pi 启动器')
+	runCapture(process.execPath, [join(REPO_ROOT, 'webapp/scripts/install-runtime-shim.mjs'), '--runtime', runtimeRoot])
+
+	log('安装 Meilisearch 产物')
+	runCapture(process.execPath, [
+		join(REPO_ROOT, 'deploy/meilisearch-android/install.mjs'),
+		'--runtime',
+		runtimeRoot,
+		'--artifact',
+		assets.meiliBinary,
+	])
+
+	verifyRuntime({ runtimeRoot, lock })
+	return { runtimeRoot }
+}
+
+function arg(argv, name, fallback) {
+	const index = argv.indexOf(name)
+	if (index < 0) return fallback
+	const value = argv[index + 1]
+	if (!value || value.startsWith('--')) fail(`${name} 需要一个值`)
+	return value
+}
+
+function main() {
+	const argv = process.argv.slice(2)
+	const runtimeRoot = resolve(arg(argv, '--runtime') ?? fail('缺少 --runtime <assets/runtime 目录>'))
+	const webDir = resolve(arg(argv, '--web') ?? fail('缺少 --web <webapp 构建产物目录>'))
+	const assetsDir = resolve(arg(argv, '--assets-dir', process.env.BEECODEAI_ANDROID_RUNTIME_DIR ?? DEFAULT_ASSETS_DIR))
+	const buildId = arg(argv, '--build-id', process.env.BEECODEAI_BUILD_ID)
+	assemble({ runtimeRoot, webDir, assetsDir, buildId })
+	log('完成')
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	try {
+		main()
+	} catch (error) {
+		if (error instanceof RuntimeBuildError) {
+			console.error(error.message)
+			process.exit(1)
+		}
+		throw error
+	}
+}

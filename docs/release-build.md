@@ -24,8 +24,26 @@ Windows 首次安装器依赖 Velopack vpk，版本跟随 `daemon/desktop/src-ta
     bun deploy/build-daemon.mjs --target windows-x64
     node deploy/build-desktop.mjs --deployment prod
     node deploy/build-app.mjs --deployment prod
+    node deploy/build-app-server.mjs --deployment prod   # 手机服务端版（需要本地运行时资产，见下节）
 
 Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。Linux/macOS target 用 `cargo zigbuild` 构建 headless host 并注入 `BEECODEAI_BUILD_ID`；工具链缺失明确失败。构建开始会清 `build/`、`dist/release`、`dist/acceptance` 并重写 `dist/build-info.json`。
+
+## 手机服务端版 APK
+
+`build-all` **只出标准版**；手机服务端版是独立入口，因为它需要一份约 138MB 的离线运行时资产
+（Termux aarch64 包 71 个、Pi 运行时归档、Meilisearch 二进制）：
+
+    node deploy/build-app-server.mjs --deployment prod                    # 默认读 .cache/android-runtime
+    node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
+
+资产放在阿里云盘 `/构建依赖/beecodeai-internal/android-runtime/`（不入库），下载到本地后由
+`--assets-dir` 指过去；包名、版本与 sha256 固定在 `deploy/android-runtime/packages.lock.json`，
+构建时逐个校验。准备步骤、没有阿里云盘时的替代路径、升级流程见
+[deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
+
+这套资产以前是手工拼的快照：主干新增迁移不会进清单（空库首启崩在 `passwordHash`）、
+adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deploy/android-runtime/build.mjs` 每次从
+当次主干产物重新拼装，并在构建末尾校验迁移覆盖、可执行位与符号链接，任一不满足直接失败。
 
 ## 构建目录
 
@@ -35,6 +53,7 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
       daemon/                         裸 daemon + build 脚本 audit（不进包）
       desktop/windows/                Setup + desktop-feed/
       app/                            beecodeai-app-android.apk、...-dev.apk
+      app-server/                     beecodeai-app-android-server.apk、...-server-dev.apk
       server-artifacts/<buildId>/     13 个物理制品 + metadata.json
       beecodeai-server-amd64.docker
       beecodeai-server-arm64.docker

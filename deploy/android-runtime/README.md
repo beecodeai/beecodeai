@@ -1,0 +1,90 @@
+# 手机服务端版 APK 的运行时资产
+
+`deploy/android-runtime/build.mjs` 把三类离线资产和本仓库构建产物拼成
+`webapp/android/app/src/server/assets/runtime`（被 gitignore 的产物目录），再由
+`webapp/scripts/build-android.mjs --edition server` 打进 APK。
+
+拼装内容：
+
+| 目录 | 来源 |
+| --- | --- |
+| `usr/` | Termux aarch64 包解包 + `patchelf` 重写 RUNPATH |
+| `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.4.0，离线） |
+| `server/` | 本仓库 server 构建产物 + `drizzle` 迁移 |
+| `web/` | 本仓库 webapp 构建产物 |
+| `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
+| `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
+
+## 需要准备什么
+
+本地资产目录（默认 `.cache/android-runtime`，可用 `--assets-dir` 或
+`BEECODEAI_ANDROID_RUNTIME_DIR` 改）：
+
+```text
+<assets-dir>/
+├─ debs/                              72 个 Termux aarch64 包
+├─ pi/pi-1.4.0-node_modules.tar.zst   Pi 运行时（15 MiB）
+└─ meilisearch/v1.56.0/               meilisearch-android-aarch64 + build-info.json
+```
+
+三类产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
+缺件、大小不符、sha256 不符都会直接失败。
+
+## 从阿里云盘准备（推荐）
+
+网盘位置：`/构建依赖/beecodeai-internal/android-runtime/`。
+
+```bash
+# 需要先装好并登录 aliyunpan（登录方式见 aliyunpan 技能）
+aliyunpan download /构建依赖/beecodeai-internal/android-runtime --saveto .cache
+mv .cache/构建依赖/beecodeai-internal/android-runtime .cache/android-runtime
+rm -rf .cache/构建依赖
+```
+
+`aliyunpan download` 会保留远端目录层级，所以下载后要挪一次；`.cache/` 已在 `.gitignore`。
+
+## 没有阿里云盘时
+
+1. 找有网盘权限的同事要分享链接（`aliyunpan share set`），下载后按上面的目录结构放好；
+2. 或按 `packages.lock.json` 里的包名+版本自己从 Termux 官方源下载
+   （`https://packages.termux.dev/apt/termux-main`）。上游只保留当前版本，旧版本会 404，
+   下到之后必须用 lock 的 sha256 校验；
+3. 校验不过就停下来找维护者，**不要用别的版本顶替**——版本漂移会让 APK 里的运行时
+   与验证过的组合不一致。
+
+## 打包
+
+```bash
+node deploy/build-app-server.mjs --deployment prod                    # 默认读 .cache/android-runtime
+node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
+```
+
+产物：`build/app-server/beecodeai-app-android-server.apk` 与
+`build/app-server/beecodeai-app-android-server-dev.apk`。
+
+`deploy/build-all.mjs` 只出标准版，不含这个包。
+
+## 升级某个包或 Meilisearch
+
+1. 先删网盘上的旧文件——阿里云盘同名上传不会覆盖，会生成 `(1)` 副本；
+2. 上传新文件；
+3. 更新 `packages.lock.json`：`node deploy/android-runtime/update-lock.mjs`（按本地目录重算版本、大小、sha256）；
+4. 跑一次打包命令，校验不过会直接失败并列出全部问题。
+
+## 构建时的校验（防复发）
+
+- `server/drizzle` 下每个 `.sql` 与 `meta/_journal.json` 必须在清单里（否则新迁移漏登记，
+  要等真机首启才炸）；
+- 清单里标可执行的文件在盘上必须带 `+x`；
+- 清单里每条 `LINK:` 的目标必须能解析（断链在打包阶段就失败，不留到真机）；
+- `usr/bin/{node,bun,adb,meilisearch,pi}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
+  或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
+- `LINK:cli/index.js` 必须在清单里（daemon 的 `resolveSelfInvocation` 依赖它）。
+
+## 为什么清单只生成一次
+
+清单第二列（可执行位）读的是磁盘 mode。`usr/` 来自 deb 解包、`pi/` 来自 tar，两者都保留
+原始 mode；清单在全部内容就位后生成一次，之后只做 append（shim 的 cli 链接、Meilisearch 条目）。
+
+**不要**从 APK 解包出来的树重生成清单：APK 里的 assets 统一是 644（aapt 不保留可执行位），
+重生成会把 node/bun 写成 0，装出来 `error=13, Permission denied`。

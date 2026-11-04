@@ -1,6 +1,8 @@
 # 依赖与缓存
 node_modules/
 .vite/
+# 本地离线资产（手机服务端版运行时包，见 deploy/android-runtime/README.md）
+.cache/
 __pycache__/
 *.pyc
 
