@@ -1082,7 +1082,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `zvariant_utils@4.2.0`
 - `zvariant@5.15.0`
 
-### Apache-2.0（51）
+### Apache-2.0（52）
 
 - `async-channel@2.5.0`
 - `async-executor@1.14.0`
