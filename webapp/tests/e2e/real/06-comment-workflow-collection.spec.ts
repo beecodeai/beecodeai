@@ -5,7 +5,6 @@ import {
   expect,
   expectMutation,
   postRpc,
-  rpc,
   runPrefix,
   selectTaskTeam,
   serverUrl,
@@ -151,9 +150,11 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   })
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
-  // 结束流程只能由负责人发起：创建时没 @ 人就没有负责人，先把本轮人设为负责人
-  await rpc(request, 'task/setOwner', { id: taskId, userId: currentHumanUserId() })
+  // 创建时没 @ 人 → 没有负责人；创建人执行流程动作时服务端先补负责人再放行，
+  // 界面上创建人看到的是可点的动作按钮（不是置灰的成员视图）。
   await page.getByRole('button', { name: '流程' }).click()
+  await expect(page.getByText('只有任务负责人可以执行流程操作')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '结束流程' })).toBeEnabled()
   await page.getByRole('button', { name: '结束流程' }).click()
   await page
     .locator('[contenteditable="true"][data-placeholder="输入评论..."]')
@@ -177,6 +178,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     id: taskId,
     status: 'open',
     workflowStage: 'done',
+    // 写前兜底：创建人执行「结束流程」后成为任务负责人。
+    ownerUserId: currentHumanUserId(),
   })
   expect(workflowPageEvents.status).toBe(200)
   expect(workflowPageEvents.body.items).toEqual(

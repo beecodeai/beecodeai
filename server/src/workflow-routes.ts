@@ -13,7 +13,6 @@ import {
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
-import { isPrivilegedExecutorTask } from './privileged-executor.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import {
@@ -45,6 +44,7 @@ import {
   type TaskEventInput,
   type TaskTransaction,
 } from './task-events.js'
+import { resolveOwnerAccess } from './task-owner-access.js'
 import { assertValidParentLink } from './task-parent.js'
 import { applyRepoChange, applyTeamChange } from './task-repo-change.js'
 import { LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
@@ -55,10 +55,6 @@ import {
   workflowStageLabel,
 } from './workflow-labels.js'
 import { isStageAllowed, transition } from './workflow-rules.js'
-
-function isPrivilegedExecutor(task: LockedTask, author: Author): boolean {
-  return author.type === 'agent' && isPrivilegedExecutorTask(task, author.id)
-}
 
 function isActiveRole(task: LockedTask, author: Author, role: 'executor' | 'reviewer'): boolean {
   if (author.type !== 'agent' || author.taskId !== task.id || task.status !== 'open') return false
@@ -72,16 +68,17 @@ function isReviewerActor(task: LockedTask, author: Author): boolean {
   return task.reviewerAgentId === null && isActiveRole(task, author, 'executor')
 }
 
-function executorDenied(action: WorkflowAction): string {
-  return `${action} 只能由目标任务的 executor 分身发起`
+function executorDenied(action: WorkflowAction, stage: string): string {
+  return `${workflowActionLabel(action, stage)}只能由任务的执行者发起`
 }
 
-function reviewerDenied(action: WorkflowAction): string {
-  return `${action} 只能由目标任务的 reviewer 分身发起`
+function reviewerDenied(action: WorkflowAction, stage: string): string {
+  return `${workflowActionLabel(action, stage)}只能由任务的审查者发起`
 }
 
-function ownerDenied(action: WorkflowAction): string {
-  return `${action} 只能由负责人或直属父任务的 executor 分身发起`
+/** 负责人动作只有负责人能做；负责人为空时也是同一句，不再解释「还没有负责人」。 */
+function ownerDenied(action: WorkflowAction, stage: string): string {
+  return `${workflowActionLabel(action, stage)}只能由任务负责人发起`
 }
 
 export interface ApplyWorkflowInput {
@@ -125,21 +122,13 @@ export async function applyWorkflow(
   const { action, author } = input
   const task = input.taskSnapshot ?? (await lockTaskRows(tx, [input.taskId]))[0]
   if (!task) objectNotFound('task', input.taskId)
-  // owner 动作只认任务负责人本人；创建人只是普通成员，不代行。
-  // 特权 executor 仍按 isPrivilegedExecutor 获得 boss-equivalent 权限。
-  const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
-  const bossEquivalent =
-    (author.type === 'user' && author.id !== null && author.id === ownerUserId) ||
-    isPrivilegedExecutor(input.authorTaskSnapshot ?? task, author)
-  const parentDelegated = isParentExecutorOf(author, input.authorTaskSnapshot, task)
+  // 写前补负责人 + 负责人权限判定，只走这一个入口。
+  const owner = await resolveOwnerAccess(tx, task, author, input.authorTaskSnapshot)
 
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     // 特权的权限来源是任务负责人；开启只允许负责人本人，禁止成员或 Agent 开启后把它控制的
     // Agent 转授成负责人权限。关闭仍允许负责人与 privileged executor。
-    const allowed =
-      action === 'enter-privileged'
-        ? author.type === 'user' && author.id !== null && author.id === ownerUserId
-        : bossEquivalent
+    const allowed = action === 'enter-privileged' ? owner.taskOwner : owner.ownerOrPrivileged
     if (!allowed) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
     const entering = action === 'enter-privileged'
     if (
@@ -204,7 +193,7 @@ export async function applyWorkflow(
   }
 
   const reviewerActor = isReviewerActor(task, author)
-  const ownerForm = bossEquivalent || parentDelegated
+  const ownerForm = owner.ownerForm
 
   let eventType: 'comment' | 'reaction' | 'workflow_action'
   let targetAction: string | null = null
@@ -212,13 +201,14 @@ export async function applyWorkflow(
     case 'proposal':
     case 'acceptance':
       if (!isActiveRole(task, author, 'executor'))
-        throw new RpcError('PermissionDenied', executorDenied(action))
+        throw new RpcError('PermissionDenied', executorDenied(action, task.workflowStage))
       if (!isStageAllowed(action, task.workflowStage))
         throw new RpcError('InvalidWorkflowTransition', '当前流程阶段不允许该动作')
       eventType = WORKFLOW_EVENT_TYPE[action]
       break
     case 'accept':
-      if (!reviewerActor) throw new RpcError('PermissionDenied', reviewerDenied(action))
+      if (!reviewerActor)
+        throw new RpcError('PermissionDenied', reviewerDenied(action, task.workflowStage))
       if (!target) throw new RpcError('InvalidParams', '审查通过必须指向呈报')
       // accept 复用轻回复的 8 字节定义：短正文落 reaction，长正文落 comment。
       eventType =
@@ -240,13 +230,14 @@ export async function applyWorkflow(
           throw new RpcError('InvalidWorkflowTransition', '退回实施只能在验收阶段执行')
         eventType = 'workflow_action'
       } else {
-        throw new RpcError('PermissionDenied', reviewerDenied(action))
+        throw new RpcError('PermissionDenied', reviewerDenied(action, task.workflowStage))
       }
       break
     case 'confirm':
     case 'rediscuss':
     case 'end':
-      if (!ownerForm) throw new RpcError('PermissionDenied', ownerDenied(action))
+      if (!ownerForm)
+        throw new RpcError('PermissionDenied', ownerDenied(action, task.workflowStage))
       if (!isStageAllowed(action, task.workflowStage))
         throw new RpcError('InvalidWorkflowTransition', '当前流程阶段不允许该动作')
       eventType = WORKFLOW_EVENT_TYPE[action]
@@ -515,10 +506,21 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
 const taskAuto: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), enabled: z.boolean() }), raw)
   await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
+  const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const current = await requiredTask(tx, input.id)
     if (input.enabled && (current.status === 'closed' || current.workflowStage === 'done'))
       throw new RpcError('InvalidParams', '任务已完成或已关闭，无法开启自动跟进')
+    // 只许关不许开：开启走与流程动作同一个负责人判定（没负责人时创建人先补为负责人）。
+    if (input.enabled) {
+      const authorTask =
+        author.type === 'agent' && author.taskId !== null
+          ? (await lockTaskRows(tx, [author.taskId]))[0]
+          : undefined
+      const owner = await resolveOwnerAccess(tx, current, author, authorTask)
+      if (!owner.ownerForm)
+        throw new RpcError('PermissionDenied', '开启自动跟进只能由任务负责人发起')
+    }
     const at = Date.now()
     const [task] = await tx
       .update(tasks)

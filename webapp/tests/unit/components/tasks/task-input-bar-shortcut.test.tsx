@@ -13,6 +13,9 @@ vi.mock('@/services/agent-client.js', () => ({
   }),
 }))
 
+const OWNER_ID = 7
+
+/** 流程动作只对负责人可用：默认让本轮用户是负责人，快捷键用例与权限无关。 */
 const PROPS = {
   taskId: 'shortcut-task',
   onSend: vi.fn().mockResolvedValue(true),
@@ -20,6 +23,30 @@ const PROPS = {
   onReopenTask: vi.fn(),
   sending: false,
   isClosed: false,
+  currentUserId: OWNER_ID,
+  task: {
+    id: 1,
+    repoId: 1,
+    teamId: 1,
+    title: '任务',
+    status: 'open',
+    agentIds: [],
+    pausedAgentIds: [],
+    executorAgentId: null,
+    reviewerAgentId: null,
+    workflowStage: 'discussing',
+    privilegedMode: false,
+    lastEventId: 1,
+    parentTaskId: null,
+    parentTitle: null,
+    relatedIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+    closedAt: null,
+    isRecurring: false,
+    ownerUserId: OWNER_ID,
+    createdByUserId: OWNER_ID,
+  },
 }
 
 function editorElement(): HTMLElement {

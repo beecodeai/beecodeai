@@ -382,8 +382,8 @@ describe('child_event on parent task', () => {
     ).toBe('developing')
   })
 
-  it('does not fall back to the creator when the task has no owner', async () => {
-    // 创建者是操作人本人，但负责人为空：创建人只是普通成员，不能代行 owner 动作。
+  it('falls back to the creator when the task has no owner', async () => {
+    // 负责人为空且操作人就是创建人：写前先把创建人补为负责人，再按负责人放行。
     await target.client.query(
       'UPDATE "tasks" SET "ownerUserId"=NULL,"createdByUserId"=1 WHERE "id"=2',
     )
@@ -392,10 +392,9 @@ describe('child_event on parent task', () => {
       content: '创建者批准',
       workflowAction: 'confirm',
     })
-    expect(result.response.status).toBe(403)
-    expect(result.body.code).toBe('PermissionDenied')
+    expect(result.response.status).toBe(200)
     expect(
-      (await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).workflowStage,
-    ).toBe('discussing')
+      await target.one('SELECT "ownerUserId","workflowStage" FROM "tasks" WHERE "id"=2'),
+    ).toMatchObject({ ownerUserId: 1, workflowStage: 'developing' })
   })
 })

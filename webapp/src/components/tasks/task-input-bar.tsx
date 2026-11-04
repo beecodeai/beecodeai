@@ -19,7 +19,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -45,7 +45,7 @@ import {
   toggleMentionedAgentRole,
 } from '@/lib/task-agent-changes.js'
 import { isTaskRunning } from '@/lib/task-state.js'
-import { type AnyWorkflowStage, type WorkflowAction } from '@/lib/task-workflow.js'
+import type { AnyWorkflowStage, WorkflowAction } from '@/lib/task-workflow.js'
 import { getAccountScope } from '@/services/account-scope.js'
 import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
@@ -435,11 +435,27 @@ export function TaskInputBar({
   )
   // 占位文案保持简单直接，不随流程动作变化。
   const placeholder = '输入评论...'
-  // 自动跟进只在可开启时展示：运行中、未关闭、未完成；其余整块不渲染。
+  // 负责人动作（批准 / 验收 / 退回 / 结束 / 特权）：本人是负责人；任务没有负责人时，创建人操作
+  // 会在服务端先成为负责人，所以也算可用。其余成员只能看、不能点。
+  const canUseOwnerActions =
+    task !== undefined &&
+    (task.ownerUserId != null
+      ? task.ownerUserId === currentUserId
+      : task.createdByUserId != null && task.createdByUserId === currentUserId)
+  // 自动跟进只在运行中、未关闭、未完成时展示；没有负责人权限的成员只能关、不能开。
   const autoFollowUp =
     task !== undefined && !isClosed && task.workflowStage !== 'done' && isTaskRunning(task)
-      ? { enabled: autoFollowUpEnabled, pending: autoFollowUpPending }
+      ? {
+          enabled: autoFollowUpEnabled,
+          pending: autoFollowUpPending,
+          canEnable: canUseOwnerActions,
+        }
       : undefined
+
+  // 失去负责人动作权限（负责人转交、任务被他人接管）时清掉已选动作，避免挂着发不出去的指令。
+  useEffect(() => {
+    if (!canUseOwnerActions) setSelectedWorkflowAction(null)
+  }, [canUseOwnerActions])
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
@@ -563,7 +579,7 @@ export function TaskInputBar({
         open={workflowSheetOpen}
         currentStage={currentWorkflowStage}
         privilegedMode={privilegedMode}
-        canEnterPrivileged={task?.ownerUserId != null && task.ownerUserId === currentUserId}
+        canUseOwnerActions={canUseOwnerActions}
         selectedAction={selectedWorkflowAction}
         onClose={() => setWorkflowSheetOpen(false)}
         onSelect={(action) => {
