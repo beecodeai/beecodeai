@@ -24,6 +24,7 @@ install_tailscale() {
       apt_install tailscale
     fi
   fi
+  # install-only = 只安装、不启用；已配置好且需要服务常驻的机器应配 skip，否则重跑会停掉服务。
   sudo_run systemctl disable --now tailscaled 2>/dev/null || true
   log "tailscaled: $(systemctl show -p UnitFileState --value tailscaled 2>/dev/null)/$(systemctl show -p ActiveState --value tailscaled 2>/dev/null)"
 }
@@ -77,6 +78,7 @@ ExecReload=/bin/kill -HUP $MAINPID
 WantedBy=multi-user.target
 UNIT
   sudo_run systemctl daemon-reload
+  # install-only = 只安装、不启用；已配置好且需要服务常驻的机器应配 skip，否则重跑会停掉服务。
   sudo_run systemctl disable --now mihomo 2>/dev/null || true
   log "mihomo: $(systemctl show -p UnitFileState --value mihomo 2>/dev/null)/$(systemctl show -p ActiveState --value mihomo 2>/dev/null)"
 }
