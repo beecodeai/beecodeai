@@ -63,6 +63,9 @@ const SKIPPED_PREFIX_DIRS = [
 	// 构建期用的开发文件：cmake 配置、pkg-config 描述，运行时都不读。
 	'lib/cmake/',
 	'lib/pkgconfig/',
+	// 设备上没有 man 命令。这些 .gz 还会被 AGP 的资源合并解压并去掉扩展名，
+	// 与按源树生成的 manifest 对不上，导致安装器读不到文件（44613 实测）。
+	'lib/node_modules/npm/man/',
 ]
 
 /** lib/ 下只给编译用的文件（静态库、头文件）。 */
