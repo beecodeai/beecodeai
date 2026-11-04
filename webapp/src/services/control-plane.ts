@@ -54,6 +54,8 @@ export interface LocalServerDockerStatus {
 export interface LocalServerWslStatus {
   available: boolean
   distro: string
+  /** 默认发行版当前是 Stopped：这次没进 WSL，安装/运行状态都读不到。 */
+  stopped: boolean
 }
 
 /** 本机服务端状态：环境 + 安装结果 + 服务端 health。 */

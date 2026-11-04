@@ -172,16 +172,21 @@ pub fn decode_wsl_list(bytes: &[u8]) -> String {
     }
 }
 
-/// 取默认发行版（行首 `*`）的 STATE。不依赖表头：表头随语言变。
-pub fn parse_wsl_default_state(text: &str) -> Option<String> {
+/// 取默认发行版（行首 `*`）的名称与 STATE。不依赖表头：表头随语言变。
+pub fn parse_wsl_default_line(text: &str) -> Option<(String, String)> {
     for line in text.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if fields.first() != Some(&"*") || fields.len() < 3 {
             continue;
         }
-        return Some(fields[2].to_owned());
+        return Some((fields[1].to_owned(), fields[2].to_owned()));
     }
     None
+}
+
+/// 取默认发行版（行首 `*`）的 STATE。
+pub fn parse_wsl_default_state(text: &str) -> Option<String> {
+    parse_wsl_default_line(text).map(|(_, state)| state)
 }
 
 /// 开关状态：只有带部署身份的证据能归因。

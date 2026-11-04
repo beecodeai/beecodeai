@@ -40,6 +40,8 @@ pub struct DockerStatus {
 pub struct WslStatus {
     pub available: bool,
     pub distro: String,
+    /// 默认发行版当前是 Stopped：这次探测没有进 WSL，安装/运行状态都读不到。
+    pub stopped: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -154,8 +156,54 @@ fn wsl(command: &str) -> Result<String, String> {
     run_output(&mut cmd)
 }
 
+/// 默认发行版的（名称，STATE）。`wsl -l -v` 只读，不会把发行版拉起来。
+///
+/// 输出是 UTF-16LE，复用 `lan_sharing` 的解码与解析，不在这里再写一份。
+#[cfg(windows)]
+fn wsl_default() -> Option<(String, String)> {
+    let output = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args(["-l", "-v"])
+        .output()
+        .ok()?;
+    let text = crate::lan_sharing::decode_wsl_list(&output.stdout);
+    crate::lan_sharing::parse_wsl_default_line(&text)
+}
+
+#[cfg(windows)]
+fn wsl_stopped() -> bool {
+    wsl_default().is_some_and(|(_, state)| state.eq_ignore_ascii_case("Stopped"))
+}
+
+/// WSL 停着时的一屏：读不到安装状态，所以只说清楚发生了什么、下一步点哪。
+// 只在 Windows 分支调用；单测要在 Linux 上跑，函数本身不按平台裁掉。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wsl_stopped_status(distro: String) -> LocalServerStatus {
+    let mut status = LocalServerStatus::empty();
+    status.wsl = Some(WslStatus {
+        available: true,
+        distro,
+        stopped: true,
+    });
+    status.docker = DockerStatus {
+        found: false,
+        running: false,
+        compose: false,
+        detail: "WSL 已停止".to_owned(),
+    };
+    status.guidance =
+        "本机服务端跟着 WSL 一起停了。点「启动」会重新拉起 WSL 并启动服务端。".to_owned();
+    status
+}
+
 #[cfg(windows)]
 fn detect() -> LocalServerStatus {
+    // 打开本机页就会走到这里。`wsl -e` 会把被系统回收的发行版重新拉起来，
+    // 探测不该有这种副作用：先看只读的 `wsl -l -v`，明确停着就不进 WSL。
+    if let Some((distro, state)) = wsl_default() {
+        if state.eq_ignore_ascii_case("Stopped") {
+            return wsl_stopped_status(distro);
+        }
+    }
     let mut status = LocalServerStatus::empty();
     let probe = r#"
 printf 'distro=%s\n' "$WSL_DISTRO_NAME"
@@ -186,6 +234,7 @@ fi
             status.wsl = Some(WslStatus {
                 available: false,
                 distro: String::new(),
+                stopped: false,
             });
             status.error = Some(error);
             status.guidance = "没有检测到可用的 WSL2。先安装 WSL2：以管理员身份运行 wsl --install，重启后再回来检测。".to_owned();
@@ -205,6 +254,7 @@ fi
         } else {
             distro
         },
+        stopped: false,
     });
     let running = has_docker && (access == "user" || access == "sudo");
     status.docker = DockerStatus {
@@ -307,7 +357,14 @@ fn detect() -> LocalServerStatus {
 }
 
 /// 是否已经装过本机服务端（决定共享开关是否显示）。
+///
+/// WSL 停着时不读：读它要进 WSL（`wsl -e`），会把被回收的发行版拉起来。
+/// 读不到就当没装——服务端一启动就会恢复判定，共享卡片随即回来。
 pub(crate) fn env_present() -> bool {
+    #[cfg(windows)]
+    if wsl_stopped() {
+        return false;
+    }
     read_env_text().is_some()
 }
 
@@ -405,6 +462,10 @@ fn is_loopback_url(url: &str) -> bool {
 }
 
 fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
+    // WSL 停着时读不到配置：读它要进 WSL，会把发行版拉起来。
+    if status.wsl.as_ref().is_some_and(|wsl| wsl.stopped) {
+        return status;
+    }
     let Some(text) = read_env_text() else {
         return status;
     };
@@ -732,7 +793,9 @@ pub fn local_server_stop() -> Result<LocalServerStatus, String> {
 #[tauri::command(async)]
 pub fn local_server_start() -> Result<LocalServerStatus, String> {
     if run_compose("up -d")? == ComposeOutcome::NotInstalled {
-        return Err("本机还没有安装服务端".to_owned());
+        // 没装过不是错误：WSL 停着时界面读不到安装状态，点「启动」先拉起 WSL 才知道真相。
+        // 返回最新状态，页面直接落到「未安装 + 一键安装」，不弹一条误导的错误。
+        return Ok(read_status(detect()));
     }
     wait_ready(Duration::from_secs(60))?;
     Ok(read_status(detect()))
@@ -780,6 +843,20 @@ mod tests {
         // 没有 Docker：站点脚本能自动装，但需要 WSL 里 sudo 免密。
         assert!(install_ready(false, false, false, true));
         assert!(!install_ready(false, false, false, false));
+    }
+
+    #[test]
+    fn wsl_stopped_status_is_readable() {
+        let status = wsl_stopped_status("Ubuntu-24.04".to_owned());
+        let wsl = status.wsl.expect("wsl 段要保留发行版信息");
+        assert!(wsl.available);
+        assert!(wsl.stopped);
+        assert_eq!(wsl.distro, "Ubuntu-24.04");
+        // 停着时读不到安装状态，不能谎称装过或没装过。
+        assert!(!status.installed);
+        assert!(!status.ready);
+        assert_eq!(status.docker.detail, "WSL 已停止");
+        assert!(status.guidance.contains("启动"));
     }
 
     #[test]

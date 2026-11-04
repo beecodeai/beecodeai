@@ -141,7 +141,7 @@ const localServerInstalled: LocalServerStatus = {
   supported: true,
   ready: true,
   guidance: '',
-  wsl: { available: true, distro: 'Ubuntu-24.04' },
+  wsl: { available: true, distro: 'Ubuntu-24.04', stopped: false },
   docker: { found: true, running: true, compose: true, detail: '' },
   installed: true,
   running: true,
@@ -597,7 +597,7 @@ describe('ControlPanel 已删除的入口', () => {
 const localServerStopped: LocalServerStatus = {
   ready: true,
   guidance: '',
-  wsl: { available: true, distro: 'Ubuntu-24.04' },
+  wsl: { available: true, distro: 'Ubuntu-24.04', stopped: false },
   docker: { found: true, running: true, compose: true, detail: '' },
   installed: true,
   running: false,
@@ -650,5 +650,47 @@ describe('ControlPanel 本机服务端启停', () => {
 
     expect(await screen.findByRole('button', { name: '打开管理界面' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '启动' })).not.toBeInTheDocument()
+  })
+})
+
+// WSL 被系统回收：探测不进 WSL，读不到安装状态，界面只能说清「已随 WSL 停止」。
+const localServerWslStopped: LocalServerStatus = {
+  ...localServerStopped,
+  ready: false,
+  guidance: '本机服务端跟着 WSL 一起停了。点「启动」会重新拉起 WSL 并启动服务端。',
+  wsl: { available: true, distro: 'Ubuntu-24.04', stopped: true },
+  docker: { found: false, running: false, compose: false, detail: 'WSL 已停止' },
+  installed: false,
+  running: false,
+  serverBuildId: null,
+  bootstrapCode: null,
+}
+
+describe('ControlPanel WSL 停止', () => {
+  it('状态说「已随 WSL 停止」，Docker 不谎称未安装，只给「启动」', async () => {
+    mocks.localServerStatus.mockResolvedValue(localServerWslStopped)
+    renderPanel()
+
+    expect(await screen.findByText('已随 WSL 停止')).toBeInTheDocument()
+    expect(screen.getByText('未运行')).toBeInTheDocument()
+    expect(screen.queryByText('未安装')).not.toBeInTheDocument()
+    expect(screen.getByText(/跟着 WSL 一起停了/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '启动' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '重新安装' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '一键安装' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新检测' })).not.toBeInTheDocument()
+  })
+
+  it('点「启动」调 localServerStart，回来后换成运行中的界面', async () => {
+    // 启动成功后组件会自己再刷一次状态：第一次是停止态，之后是运行中。
+    mocks.localServerStatus
+      .mockResolvedValueOnce(localServerWslStopped)
+      .mockResolvedValue({ ...localServerStopped, running: true })
+    mocks.localServerStart.mockResolvedValue({ ...localServerStopped, running: true })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole('button', { name: '启动' }))
+    await waitFor(() => expect(mocks.localServerStart).toHaveBeenCalledOnce())
+    expect(await screen.findByRole('button', { name: '打开管理界面' })).toBeInTheDocument()
   })
 })
