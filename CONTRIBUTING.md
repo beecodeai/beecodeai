@@ -15,6 +15,10 @@ npm --prefix deploy/acceptance ci
 
 各组件的启动、测试与构建见组件目录下的 README。
 
+## 界面与原型
+
+涉及 webapp / 桌面 / 手机界面的改动，先读 [docs/prototype-design.md](./docs/prototype-design.md)：原型在真实 webapp 里做 1:1 POC，独立 HTML 只能做方向草图；POC 覆盖、评审清单和证据要求见该文档。
+
 ## 本地 pre-commit 门禁
 
 仓库的 hook 放在 `.husky/`，启用一次即可：
