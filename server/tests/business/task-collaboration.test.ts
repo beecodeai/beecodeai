@@ -506,6 +506,8 @@ describe('task collaboration (S1)', () => {
     const updated = await rpcAs(userB.token, 'task/update', { id: task.id, title: 'Renamed' })
     expect(updated.body).toMatchObject({ title: 'Renamed', watching: true })
 
+    // 开启自动跟进只认负责人：先把 B 设为负责人，再验证响应仍带调用方的 watching。
+    await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: userB.id })
     const auto = await rpcAs(userB.token, 'task/setAutoFollowUp', { id: task.id, enabled: true })
     expect(auto.body).toMatchObject({ autoFollowUpEnabled: true, watching: true })
   })

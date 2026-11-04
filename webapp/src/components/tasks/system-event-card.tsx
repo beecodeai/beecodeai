@@ -56,6 +56,9 @@ function formatEventText(
       const action = event.workflowAction
       // 旧模型事件读取时动作置空：有正文按汇报卡、无正文折叠（不渲染）。
       if (!action) return null
+      // 提交中还没有真实的阶段迁移：只显示动作名，避免出现「讨论 → 讨论」这种假迁移。
+      if (event.optimisticStatus === 'pending')
+        return `${workflowActionLabel(action, event.oldStage)}…`
       if (action === 'enter-privileged' || action === 'exit-privileged')
         return workflowActionLabel(action)
       const oldLabel = event.oldStage ? WORKFLOW_STAGE_LABELS[event.oldStage] : '?'

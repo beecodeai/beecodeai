@@ -197,7 +197,7 @@ describe('parent executor delegation', () => {
     )
     expect(accepted.response.status).toBe(403)
     expect(accepted.body.code).toBe('PermissionDenied')
-    expect(accepted.body.message).toBe('accept 只能由目标任务的 reviewer 分身发起')
+    expect(accepted.body.message).toBe('审查通过只能由任务的审查者发起')
   })
 
   it('names the session mismatch when the child reviewer acts from a parent session', async () => {
@@ -212,11 +212,11 @@ describe('parent executor delegation', () => {
       4,
     )
     expect(accepted.response.status).toBe(403)
-    expect(accepted.body.message).toBe('accept 只能由目标任务的 reviewer 分身发起')
+    expect(accepted.body.message).toBe('审查通过只能由任务的审查者发起')
 
     const rejected = await agentRpc('comment/create', action(2, 'reject'), 4)
     expect(rejected.response.status).toBe(403)
-    expect(rejected.body.message).toBe('reject 只能由目标任务的 reviewer 分身发起')
+    expect(rejected.body.message).toBe('退回实施只能由任务的审查者发起')
   })
 
   it('names the required role when the actor is not qualified', async () => {
@@ -224,7 +224,7 @@ describe('parent executor delegation', () => {
     await setStage(2, 'acceptance')
     const rejected = await agentRpc('comment/create', action(2, 'reject'), 3)
     expect(rejected.response.status).toBe(403)
-    expect(rejected.body.message).toBe('reject 只能由目标任务的 reviewer 分身发起')
+    expect(rejected.body.message).toBe('退回实施只能由任务的审查者发起')
 
     const accepted = await agentRpc(
       'comment/create',
@@ -232,7 +232,7 @@ describe('parent executor delegation', () => {
       3,
     )
     expect(accepted.response.status).toBe(403)
-    expect(accepted.body.message).toBe('accept 只能由目标任务的 reviewer 分身发起')
+    expect(accepted.body.message).toBe('审查通过只能由任务的审查者发起')
 
     // executor 专属动作：带附件即可越过卡的机械校验，权限仍按 executor 角色判定。
     await setStage(2, 'developing')
@@ -247,7 +247,7 @@ describe('parent executor delegation', () => {
       3,
     )
     expect(proposal.response.status).toBe(403)
-    expect(proposal.body.message).toBe('proposal 只能由目标任务的 executor 分身发起')
+    expect(proposal.body.message).toBe('提交提案只能由任务的执行者发起')
   })
 
   it('denies privilege toggles to the parent executor', async () => {

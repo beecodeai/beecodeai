@@ -135,6 +135,8 @@ const PROPS = {
   onReopenTask: vi.fn(),
   sending: false,
   isClosed: false,
+  // 流程动作只对负责人可用：本轮用户与 TASK 负责人一致。
+  currentUserId: 1,
 }
 const TASK = {
   id: 1,
@@ -161,6 +163,9 @@ const TASK = {
   nextRunAt: null,
   lastTriggeredAt: null,
   recurringAgentIds: [],
+  // 流程动作只对负责人可用：默认让本轮用户是负责人，工作流相关用例与权限无关。
+  ownerUserId: 1,
+  createdByUserId: 1,
 }
 const AGENTS = [
   {
@@ -687,7 +692,9 @@ describe('TaskInputBar — 回归测试', () => {
 
   it('Boss 确认动作无需评论即可提交', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
-    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
+    render(
+      <TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" task={TASK} />,
+    )
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
     fireEvent.click(screen.getByRole('button', { name: '批准实施' }))
@@ -698,7 +705,9 @@ describe('TaskInputBar — 回归测试', () => {
 
   it('Boss 回退动作无需填写评论即可提交', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
-    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="developing" />)
+    render(
+      <TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="developing" task={TASK} />,
+    )
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
     fireEvent.click(screen.getByRole('button', { name: '回到讨论' }))
@@ -712,7 +721,9 @@ describe('TaskInputBar — 回归测试', () => {
   it('Workflow 操作复用评论框提交', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
     useTaskDraftStore.setState({ drafts: { 1: { text: '同意按方案实施', attachments: [] } } })
-    render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
+    render(
+      <TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" task={TASK} />,
+    )
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
     fireEvent.click(screen.getByRole('button', { name: '批准实施' }))

@@ -31,15 +31,18 @@ interface WorkflowSheetProps {
   open: boolean
   currentStage: AnyWorkflowStage
   privilegedMode: boolean
-  /** 当前用户是否任务负责人：只有负责人能开启特权。 */
-  canEnterPrivileged: boolean
+  /** 当前用户能否执行负责人动作：本人是负责人，或负责人为空且本人是创建人。 */
+  canUseOwnerActions: boolean
   selectedAction: WorkflowAction | null
   onClose: () => void
   onSelect: (action: WorkflowAction | null) => void
   /** 面板关闭后回调（用于把焦点交还输入框，保证 Ctrl/⌘+Enter 仍可用）。 */
   onAfterClose?: () => void
-  /** 自动跟进开关；不传表示当前不可开启，整块不渲染。 */
-  autoFollowUp?: { enabled: boolean; pending?: boolean }
+  /**
+   * 自动跟进开关；不传表示整块不渲染。
+   * canEnable=false 时只允许关闭：未开启不渲染，已开启显示「关闭」。
+   */
+  autoFollowUp?: { enabled: boolean; pending?: boolean; canEnable: boolean }
   onToggleAutoFollowUp?: (enabled: boolean) => void
 }
 
@@ -47,7 +50,7 @@ export function WorkflowSheet({
   open,
   currentStage,
   privilegedMode,
-  canEnterPrivileged,
+  canUseOwnerActions,
   selectedAction,
   onClose,
   onSelect,
@@ -57,7 +60,8 @@ export function WorkflowSheet({
 }: WorkflowSheetProps) {
   // 只读 legacy reviewing（closed 遗留）不在 4 阶段里：indexOf = -1，不参与高亮。
   const currentIndex = (WORKFLOW_STAGES as readonly string[]).indexOf(currentStage)
-  const actions = getBossWorkflowActions(currentStage, privilegedMode, canEnterPrivileged)
+  // 按钮始终显示（含特权开关），没权限时置灰；不可点的原因统一用一句说明。
+  const actions = getBossWorkflowActions(currentStage, privilegedMode, true)
 
   const select = (action: WorkflowAction | null) => {
     onSelect(action)
@@ -129,6 +133,12 @@ export function WorkflowSheet({
           </div>
 
           <div className="mt-4 space-y-2.5">
+            {!canUseOwnerActions && (
+              <p className="py-2 text-center text-[13px] leading-6 text-slate-400">
+                只有任务负责人可以执行流程操作
+              </p>
+            )}
+
             {actions.map((action) => {
               const variant = workflowActionVariant(action)
               const active = selectedAction === action
@@ -136,9 +146,10 @@ export function WorkflowSheet({
                 <button
                   key={action}
                   type="button"
+                  disabled={!canUseOwnerActions}
                   onClick={() => select(action)}
                   className={cn(
-                    'h-[46px] w-full rounded-xl text-[15px] font-semibold transition active:scale-[0.99]',
+                    'h-[46px] w-full rounded-xl text-[15px] font-semibold transition active:scale-[0.99] disabled:opacity-40',
                     variant === 'danger' && 'border border-red-200 bg-red-50 text-red-600',
                     variant === 'secondary' && 'border border-border bg-background text-foreground',
                     variant === 'primary' && 'bg-primary text-primary-foreground',
@@ -150,7 +161,7 @@ export function WorkflowSheet({
               )
             })}
 
-            {actions.length === 0 && (
+            {canUseOwnerActions && actions.length === 0 && (
               <p className="py-2 text-center text-[13px] text-slate-400">
                 当前没有需要你处理的流程操作
               </p>
@@ -168,7 +179,7 @@ export function WorkflowSheet({
             )}
           </div>
 
-          {autoFollowUp && (
+          {autoFollowUp && (autoFollowUp.canEnable || autoFollowUp.enabled) && (
             <div className="mt-4 border-t border-border pt-4">
               <div className="flex items-center gap-3">
                 <div className="min-w-0">
@@ -180,18 +191,26 @@ export function WorkflowSheet({
                 <button
                   type="button"
                   aria-label="自动跟进"
-                  aria-pressed={autoFollowUp.enabled}
+                  aria-pressed={autoFollowUp.canEnable ? autoFollowUp.enabled : undefined}
                   disabled={autoFollowUp.pending}
                   onClick={() => onToggleAutoFollowUp?.(!autoFollowUp.enabled)}
                   className={cn(
                     'ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-3.5 py-1.5 text-[14px] font-semibold transition-colors disabled:opacity-50',
                     autoFollowUp.enabled
-                      ? 'bg-primary/10 text-primary'
+                      ? autoFollowUp.canEnable
+                        ? 'bg-primary/10 text-primary'
+                        : 'bg-destructive/10 text-destructive'
                       : 'border border-border bg-background text-foreground',
                   )}
                 >
-                  {autoFollowUp.enabled && <Check size={12} />}
-                  {autoFollowUp.enabled ? '已开启' : '开启'}
+                  {autoFollowUp.canEnable ? (
+                    <>
+                      {autoFollowUp.enabled && <Check size={12} />}
+                      {autoFollowUp.enabled ? '已开启' : '开启'}
+                    </>
+                  ) : (
+                    '关闭'
+                  )}
                 </button>
               </div>
             </div>

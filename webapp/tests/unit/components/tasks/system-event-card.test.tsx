@@ -35,6 +35,21 @@ function renderEvent(event: TaskEvent, options: RenderEventOptions = {}) {
 }
 
 describe('SystemEventCard', () => {
+  it('提交流程动作时只显示动作名，不显示假的阶段迁移', () => {
+    renderEvent({
+      ...baseEvent,
+      type: 'workflow_action',
+      workflowAction: 'confirm',
+      oldStage: 'discussing',
+      newStage: 'discussing',
+      content: '',
+      optimisticStatus: 'pending',
+    } as TaskEvent)
+
+    expect(screen.getByText('批准实施…')).toBeInTheDocument()
+    expect(screen.queryByText('批准实施：讨论 → 讨论')).not.toBeInTheDocument()
+  })
+
   it.each([
     [
       {

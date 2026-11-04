@@ -83,7 +83,7 @@ describe('task-store workflow comments', () => {
     expect(useTaskStore.getState().lastReadEventId.task1).toBe(11)
   })
 
-  it('失败时保留原 workflow action 供重试', async () => {
+  it('失败的流程动作不留在时间线（没发生就不能看起来发生了）', async () => {
     useTaskStore.setState({
       taskById: {
         task1: {
@@ -106,14 +106,29 @@ describe('task-store workflow comments', () => {
     })
 
     expect(result).toEqual({ ok: false, error: '流程已变化' })
-    expect(useTaskStore.getState().eventLogs.task1).toEqual([
-      expect.objectContaining({
-        type: 'reaction',
-        workflowAction: 'accept',
-        optimisticStatus: 'failed',
-      }),
-    ])
+    // 流程动作失败 = 没发生：不留在时间线，避免「看起来已执行、阶段没变」。
+    expect(useTaskStore.getState().eventLogs.task1).toEqual([])
     expect(useTaskStore.getState().lastReadEventId.task1).toBe(7)
+  })
+
+  it('失败的普通评论保留失败气泡供重试', async () => {
+    useTaskStore.setState({
+      taskById: { task1: { ...createInitialTaskConfig(), id: 'task1', repoId: 'repo' } },
+      eventLogs: { task1: [] },
+      lastReadEventId: { task1: 7 },
+    })
+    createComment.mockRejectedValue(new Error('网络错误'))
+
+    const result = await useTaskStore.getState().addComment({
+      taskId: 'task1',
+      authorType: 'user',
+      content: '这条评论失败了',
+    })
+
+    expect(result).toEqual({ ok: false, error: '网络错误' })
+    expect(useTaskStore.getState().eventLogs.task1).toEqual([
+      expect.objectContaining({ type: 'comment', optimisticStatus: 'failed' }),
+    ])
   })
 })
 

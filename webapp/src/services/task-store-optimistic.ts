@@ -229,16 +229,20 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
           await get().loadTask(params.taskId)
           return { ok: false as const, error: '操作结果未知；已读取中心状态，未自动重试' }
         }
+        // 流程动作失败 = 没发生：直接移除临时事件，时间线只记录真正执行过的动作。
+        // 评论是用户内容，保留失败气泡供点击重试。
+        const dropOptimistic = params.workflowAction !== undefined
         set((state) => {
           const eventLogs = { ...state.eventLogs }
           const logs = eventLogs[params.taskId]
           if (logs) {
-            eventLogs[params.taskId] = logs.map((ev) => {
-              if ('optimisticKey' in ev && ev.optimisticKey === key) {
-                return { ...ev, optimisticStatus: 'failed' as const }
-              }
-              return ev
-            })
+            eventLogs[params.taskId] = dropOptimistic
+              ? logs.filter((ev) => !('optimisticKey' in ev) || ev.optimisticKey !== key)
+              : logs.map((ev) =>
+                  'optimisticKey' in ev && ev.optimisticKey === key
+                    ? { ...ev, optimisticStatus: 'failed' as const }
+                    : ev,
+                )
           }
           return { sending: false, eventLogs }
         })
