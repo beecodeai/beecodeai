@@ -1,32 +1,29 @@
-//! 局域网共享：用 netsh portproxy 把 0.0.0.0:<port> 转到 127.0.0.1:<port>，并放行防火墙。
+//! 局域网共享：用 netsh portproxy 把 0.0.0.0:<LAN 端口> 转到 127.0.0.1:<服务端发布端口>，并放行防火墙。
 //!
-//! 目标写环回：wslrelay 已在 Windows 侧监听 127.0.0.1:<port>，
-//! 所以规则不依赖 WSL 虚拟网卡地址，WSL 重启或整机重启都不失效。
+//! 两个端口必须不同：LAN 端口给其他设备用，服务端发布端口由 wslrelay 在 Windows 侧绑定。
+//! 共用同一个端口时，iphlpsvc 的 0.0.0.0 会挡住 wslrelay 的 127.0.0.1，服务端一重启转发就指向空气。
+//! 目标写环回：规则不依赖 WSL 虚拟网卡地址，WSL 重启或整机重启都不失效。
 //! 规则身份 = 防火墙规则名（带部署代号）+ 侧车 json；portproxy 本身没有名字，只能按端口匹配。
 //!
-//! 纯判定（解析、四条件、状态）在 `crate::lan_sharing`，这里只做命令执行、提权与落盘。
+//! 纯判定（解析、状态）在 `crate::lan_sharing`，这里只做命令执行、提权与落盘。
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::platform::sharing::DEFAULT_PORT;
 
 use crate::lan_sharing::{
-    decide, decode_wsl_list, enabled_from, is_relay_process, parse_netstat_listeners,
-    parse_tasklist_services, parse_wsl_default_state, record_path, service_contains, Facts,
-    SharingRecord, SharingState, PROXY_ADDRESS, PROXY_SERVICE, RELAY_ADDRESS,
+    decide, enabled_from, is_relay_process, parse_netstat_listeners, parse_tasklist_services,
+    record_path, service_contains, Facts, SharingRecord, SharingState, PROXY_ADDRESS,
+    PROXY_SERVICE, RELAY_ADDRESS,
 };
 
 const RULE_PREFIX: &str = "BeeCodeAI-";
 const ELEVATED_TIMEOUT: Duration = Duration::from_secs(120);
-/// 启动窗口：WSL 冷启动实测 6–7 秒，留足余量；超时才报「转发未就绪」。
-const STARTUP_WINDOW: Duration = Duration::from_secs(30);
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
-
-/// 首次观察到环回不可达的时间。环回恢复可达（或用户主动停止服务端）时清空。
-static FIRST_UNREACHABLE_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// 本机服务端在 WSL 里的发布端口；必须与 `DEFAULT_PORT` 不同：否则 iphlpsvc 的 0.0.0.0
+/// 会挡住 wslrelay 绑 127.0.0.1，服务端一重启就丢掉 Windows 侧入口。
+const SERVER_HOST_PORT: u16 = 19630;
 
 // 状态模型由 `platform::sharing` 单点定义（headless 构建也用它），这里只做再导出。
 pub use crate::platform::sharing::SharingStatus;
@@ -130,39 +127,25 @@ fn delete_firewall_rules(name: &str) {
     }
 }
 
-/// wslrelay 是否真的绑在 `127.0.0.1:<port>` 上。
+/// 映射是否存在：监听 0.0.0.0:<LAN 端口>，目标是 127.0.0.1:<服务端发布端口>。
 ///
-/// 不能用 TCP connect 判：portproxy 映射在时 iphlpsvc 监听 `0.0.0.0:<port>`，
-/// 连 `127.0.0.1` 由它接住 —— 真机实测「映射在、wslrelay 死」时连接照样成功。
-/// 那样 `helper_enable` 的把关会放行，静默装出「已开启，但没就绪」。
-/// 归属只能看 netstat。
-fn relay_bound(port: u16) -> bool {
-    listeners_for(port)
-        .map(|items| {
-            items
-                .iter()
-                .any(|item| item.address == RELAY_ADDRESS && is_relay_process(&item.process))
-        })
-        .unwrap_or(false)
-}
-
-fn contains_mapping(portproxy: &str, port: u16) -> bool {
-    let listen = PROXY_ADDRESS;
-    let target = RELAY_ADDRESS;
-    let port = port.to_string();
+/// 两个端口分开之后，共享规则不再占用服务端发布端口，服务端重启不会丢环回。
+fn contains_mapping(portproxy: &str, listen_port: u16, target_port: u16) -> bool {
+    let listen = listen_port.to_string();
+    let target = target_port.to_string();
     portproxy.lines().any(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
         fields.len() >= 4
-            && fields[0] == listen
-            && fields[1] == port
-            && fields[2] == target
-            && fields[3] == port
+            && fields[0] == PROXY_ADDRESS
+            && fields[1] == listen
+            && fields[2] == RELAY_ADDRESS
+            && fields[3] == target
     })
 }
 
-fn portproxy_has_mapping(port: u16) -> Result<bool, String> {
+fn portproxy_has_mapping(listen_port: u16) -> Result<bool, String> {
     let text = run_hidden("netsh", &["interface", "portproxy", "show", "v4tov4"])?;
-    Ok(contains_mapping(&text, port))
+    Ok(contains_mapping(&text, listen_port, SERVER_HOST_PORT))
 }
 
 /// 取该端口上的监听及归属：`netstat -ano` 给地址 + PID，`tasklist /svc` 给进程名 + 服务名。
@@ -204,39 +187,6 @@ fn iphlpsvc_running() -> bool {
     run_capture("sc", &["query", "iphlpsvc"])
         .map(|output| String::from_utf8_lossy(&output.stdout).contains("RUNNING"))
         .unwrap_or(false)
-}
-
-/// 默认发行版是否被系统回收（`Stopped`）。`wsl -l -v` 只读，不会把 VM 拉起来。
-fn wsl_default_stopped() -> bool {
-    run_capture("wsl", &["-l", "-v"])
-        .ok()
-        .map(|output| decode_wsl_list(&output.stdout))
-        .and_then(|text| parse_wsl_default_state(&text))
-        .map(|state| state.eq_ignore_ascii_case("Stopped"))
-        .unwrap_or(false)
-}
-
-fn within_starting_window() -> bool {
-    let mut slot = match FIRST_UNREACHABLE_AT.lock() {
-        Ok(slot) => slot,
-        Err(error) => error.into_inner(),
-    };
-    match *slot {
-        None => {
-            *slot = Some(Instant::now());
-            true
-        }
-        Some(at) => at.elapsed() < STARTUP_WINDOW,
-    }
-}
-
-/// 环回恢复可达（或用户主动停止服务端）时清空启动窗口。
-fn clear_starting_window() {
-    let mut slot = match FIRST_UNREACHABLE_AT.lock() {
-        Ok(slot) => slot,
-        Err(error) => error.into_inner(),
-    };
-    *slot = None;
 }
 
 #[cfg(windows)]
@@ -382,7 +332,7 @@ fn read_status() -> SharingStatus {
         status.state = SharingState::Unknown;
         return status;
     }
-    // 关着且没有证据时不去读 WSL（每次都要起子进程），这是常见路径。
+    // 关着时不用再看监听归属：这是常见路径。
     if !status.enabled {
         status.state = SharingState::Off;
         return status;
@@ -398,29 +348,12 @@ fn read_status() -> SharingStatus {
             })
         })
         .unwrap_or(false);
-    let relay_ok = listeners
-        .as_ref()
-        .map(|items| {
-            items
-                .iter()
-                .any(|item| item.address == RELAY_ADDRESS && is_relay_process(&item.process))
-        })
-        .unwrap_or(false);
-    if relay_ok {
-        clear_starting_window();
-    }
-    let wsl_stopped = !relay_ok && wsl_default_stopped();
-    // 只有在「规则在、转发监听在、但环回没绑上」时才算启动窗口，否则会把规则缺失也说成正在启动。
-    let starting = !relay_ok && !wsl_stopped && mapping_ok && proxy_ok && within_starting_window();
     status.state = decide(&Facts {
         enabled: status.enabled,
         mapping: mapping_ok,
         proxy_owned_by_iphlpsvc: proxy_ok,
-        relay_owned_by_wslrelay: relay_ok,
         firewall_allowed,
         iphlpsvc_running: status.iphlpsvc_running,
-        wsl_stopped,
-        starting,
         collecting_failed: status.error.is_some(),
     });
     status
@@ -466,40 +399,17 @@ fn elevate_sharing(_extra: &[String]) -> Result<SharingStatus, String> {
     Err("只有 Windows 需要端口共享".to_owned())
 }
 
-/// 开启共享：先在本进程等环回就绪（最多 30 秒），再提权建规则。
+/// 开启共享：只建转发规则与放行，不等服务端、不重启服务端。
 ///
-/// 等待放主进程而不是提权助手：助手只做「最后一步建规则」，避免两套轮询口径；
-/// 已随 WSL 停止时立刻失败，不空等满 30 秒。
+/// 规则指向服务端发布端口；服务端起没起来由服务端卡片表达，共享不依赖它。
 pub fn enable() -> Result<SharingStatus, String> {
-    let port = DEFAULT_PORT;
-    wait_relay_ready(port)?;
     elevate_sharing(&[
         "enable".to_owned(),
         "--port".to_owned(),
-        port.to_string(),
+        DEFAULT_PORT.to_string(),
         "--deployment".to_owned(),
         deployment(),
     ])
-}
-
-pub(crate) fn wait_relay_ready(port: u16) -> Result<(), String> {
-    if wsl_default_stopped() {
-        return Err("本机服务端已随 WSL 停止，先启动服务端再开启共享".to_owned());
-    }
-    let deadline = Instant::now() + STARTUP_WINDOW;
-    loop {
-        if relay_bound(port) {
-            clear_starting_window();
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "服务端 {} 秒内没有就绪，先启动服务端再开启共享",
-                STARTUP_WINDOW.as_secs()
-            ));
-        }
-        std::thread::sleep(POLL_INTERVAL);
-    }
 }
 
 pub fn disable() -> Result<SharingStatus, String> {
@@ -534,11 +444,20 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
     let name = rule_name(deployment, port);
     // 先清掉历史重复规则，避免同名 Allow 叠加。
     delete_firewall_rules(&name);
-    // 必须先确认 wslrelay 已在 127.0.0.1:<port> 上监听：portproxy 先占 0.0.0.0 的话，
-    // wslrelay 就绑不上环回，转发会指向空气。主进程已等过，这里是最后一道闸。
-    // 判据看 netstat 归属，不看 TCP connect（映射在时 iphlpsvc 会替它应答）。
-    if !relay_bound(port) {
-        return Err("服务端没有就绪，先启动服务端再开启共享".to_owned());
+    // 监听端口与转发目标必须错开：目标由 wslrelay 绑定，共用端口时会互相抢。
+    if port == SERVER_HOST_PORT {
+        return Err("共享端口不能与服务端端口相同".to_owned());
+    }
+    // 目标端口要么空着（服务端没起），要么必须是 wslrelay；被别的程序占着时拒绝，
+    // 否则局域网流量会被转到那个程序上。只在开启时检查一次。
+    match listeners_for(SERVER_HOST_PORT) {
+        Ok(items) if items.iter().any(|item| !is_relay_process(&item.process)) => {
+            return Err(format!(
+                "本机端口 {SERVER_HOST_PORT} 被其他程序占用，共享无法开启"
+            ));
+        }
+        Ok(_) => {}
+        Err(error) => return Err(error),
     }
     if let Err(error) = run_hidden(
         "netsh",
@@ -550,7 +469,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
             "listenaddress=0.0.0.0",
             &format!("listenport={port}"),
             "connectaddress=127.0.0.1",
-            &format!("connectport={port}"),
+            &format!("connectport={SERVER_HOST_PORT}"),
         ],
     ) {
         return Err(error);
@@ -576,7 +495,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
         deployment: deployment.to_owned(),
         port,
         target_address: RELAY_ADDRESS.to_owned(),
-        target_port: port,
+        target_port: SERVER_HOST_PORT,
         created_at: format!(
             "{}",
             std::time::SystemTime::now()
@@ -715,12 +634,9 @@ pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf
         crate::cli::SharingAction::Enable { port } => {
             let port = port.unwrap_or(DEFAULT_PORT);
             if port == 0 {
-                // 端口本身非法，不必等环回。
                 Err("端口无效".to_owned())
             } else {
-                // 与 GUI 一致的顺序：先等环回就绪（最多 30s）再建规则。直接以管理员运行
-                // 这个子命令时没有外层等待，所以这里必须自己等。
-                wait_relay_ready(port).and_then(|_| helper_enable(port, &deployment))
+                helper_enable(port, &deployment)
             }
         }
         crate::cli::SharingAction::Disable { port } => {

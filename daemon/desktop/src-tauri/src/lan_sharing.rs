@@ -163,11 +163,6 @@ pub fn parse_wsl_default_line(text: &str) -> Option<(String, String)> {
     None
 }
 
-/// 取默认发行版（行首 `*`）的 STATE。
-pub fn parse_wsl_default_state(text: &str) -> Option<String> {
-    parse_wsl_default_line(text).map(|(_, state)| state)
-}
-
 /// 开关状态：只有带部署身份的证据能归因。
 ///
 /// portproxy 规则没有名字、只有端口，同机两个部署看到的都是 `0.0.0.0:9630`，
@@ -183,26 +178,19 @@ pub struct Facts {
     pub enabled: bool,
     pub mapping: bool,
     pub proxy_owned_by_iphlpsvc: bool,
-    pub relay_owned_by_wslrelay: bool,
     pub firewall_allowed: bool,
     pub iphlpsvc_running: bool,
-    pub wsl_stopped: bool,
-    pub starting: bool,
     pub collecting_failed: bool,
 }
 
 /// 判定顺序即用户看到的指引顺序，不能并列：
 /// 采集失败排在最前——此时「有没有开着」本身读不到，说「未开启」会把开着的端口藏起来。
-/// WSL 停着时若先判「映射缺失」，会让人去重建规则，而真实原因是被系统回收。
 pub fn decide(facts: &Facts) -> SharingState {
     if facts.collecting_failed {
         return SharingState::Unknown;
     }
     if !facts.enabled {
         return SharingState::Off;
-    }
-    if facts.wsl_stopped {
-        return SharingState::WslStopped;
     }
     if !facts.mapping {
         return SharingState::RulesMissing;
@@ -212,13 +200,6 @@ pub fn decide(facts: &Facts) -> SharingState {
             SharingState::PortTaken
         } else {
             SharingState::RulesMissing
-        };
-    }
-    if !facts.relay_owned_by_wslrelay {
-        return if facts.starting {
-            SharingState::Starting
-        } else {
-            SharingState::RelayMissing
         };
     }
     if !facts.firewall_allowed {
@@ -305,8 +286,8 @@ mod tests {
             .flat_map(|unit| unit.to_le_bytes())
             .collect();
         assert_eq!(
-            parse_wsl_default_state(&decode_wsl_list(&bytes)).as_deref(),
-            Some("Running")
+            parse_wsl_default_line(&decode_wsl_list(&bytes)).map(|(_, state)| state),
+            Some("Running".to_owned())
         );
 
         let stopped =
@@ -316,8 +297,8 @@ mod tests {
             .flat_map(|unit| unit.to_le_bytes())
             .collect();
         assert_eq!(
-            parse_wsl_default_state(&decode_wsl_list(&bytes)).as_deref(),
-            Some("Stopped")
+            parse_wsl_default_line(&decode_wsl_list(&bytes)).map(|(_, state)| state),
+            Some("Stopped".to_owned())
         );
     }
 
@@ -325,8 +306,8 @@ mod tests {
     fn wsl_list_falls_back_to_utf8() {
         let text = "  NAME   STATE   VERSION\n* Ubuntu-24.04  Running  2\n";
         assert_eq!(
-            parse_wsl_default_state(&decode_wsl_list(text.as_bytes())).as_deref(),
-            Some("Running")
+            parse_wsl_default_line(&decode_wsl_list(text.as_bytes())).map(|(_, state)| state),
+            Some("Running".to_owned())
         );
     }
 
@@ -400,11 +381,8 @@ mod tests {
             enabled: true,
             mapping: true,
             proxy_owned_by_iphlpsvc: true,
-            relay_owned_by_wslrelay: true,
             firewall_allowed: true,
             iphlpsvc_running: true,
-            wsl_stopped: false,
-            starting: false,
             collecting_failed: false,
         }
     }
@@ -448,13 +426,6 @@ mod tests {
         );
         assert_eq!(
             decide(&Facts {
-                wsl_stopped: true,
-                ..facts()
-            }),
-            SharingState::WslStopped
-        );
-        assert_eq!(
-            decide(&Facts {
                 mapping: false,
                 ..facts()
             }),
@@ -477,35 +448,10 @@ mod tests {
         );
         assert_eq!(
             decide(&Facts {
-                relay_owned_by_wslrelay: false,
-                ..facts()
-            }),
-            SharingState::RelayMissing
-        );
-        assert_eq!(
-            decide(&Facts {
-                relay_owned_by_wslrelay: false,
-                starting: true,
-                ..facts()
-            }),
-            SharingState::Starting
-        );
-        assert_eq!(
-            decide(&Facts {
                 firewall_allowed: false,
                 ..facts()
             }),
             SharingState::FirewallMissing
-        );
-        // WSL 停着时不该报「转发未就绪」或「规则没建好」。
-        assert_eq!(
-            decide(&Facts {
-                wsl_stopped: true,
-                relay_owned_by_wslrelay: false,
-                mapping: false,
-                ..facts()
-            }),
-            SharingState::WslStopped
         );
     }
 }

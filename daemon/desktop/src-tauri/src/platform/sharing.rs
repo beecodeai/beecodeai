@@ -14,14 +14,8 @@ pub enum SharingState {
     /// 没有本部署的暴露规则（开关关）。
     #[default]
     Off,
-    /// 四条件全成立：已配置。
+    /// 映射与放行都齐：已配置。
     Ready,
-    /// WSL 发行版被回收：服务端已随 WSL 停止，启动即可。
-    WslStopped,
-    /// 服务端正在启动（首次观察到环回不可达起的 30 秒窗口内）。
-    Starting,
-    /// 转发未就绪：规则占着 0.0.0.0 时 wslrelay 绑不上环回，重启服务端也修不好。
-    RelayMissing,
     /// 映射缺失或不完整。
     RulesMissing,
     /// 映射在，但端口被别的程序占着（portproxy add 会静默成功）。

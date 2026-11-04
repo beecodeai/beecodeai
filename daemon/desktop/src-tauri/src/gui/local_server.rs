@@ -21,6 +21,14 @@ use crate::platform::hidden_command;
 /// 与用户手敲的安装命令同一条（站点脚本，服务端 + PostgreSQL + Meilisearch）。
 const INSTALL_URL: &str = "https://code.ezboti.com/install.sh";
 const DEPLOYMENT: &str = "default";
+/// 服务端发布端口（容器内部仍是 9630）。
+///
+/// Windows 上共享要在 9630 监听，两者必须错开：否则 iphlpsvc 的 0.0.0.0:9630
+/// 会挡住 wslrelay 的 127.0.0.1:9630，服务端一重启就丢掉 Windows 侧入口。
+/// macOS 没有这个冲突，保持 9630 不动。
+#[cfg(windows)]
+const PORT: u16 = 19630;
+#[cfg(not(windows))]
 const PORT: u16 = 9630;
 const LOG_EVENT: &str = "local-server-log";
 
@@ -525,6 +533,13 @@ fn emit_line(app: &tauri::AppHandle, line: &str) {
     );
 }
 
+/// 安装脚本首行：站点现在的脚本是 `#!/usr/bin/env bash`，旧版是 `#!/bin/sh`。
+/// 两种都放行，并且正文必须带 BeeCodeAI 标记——避免把错误页或跳转页当脚本执行。
+fn is_install_script(script: &str) -> bool {
+    let first_line = script.lines().next().unwrap_or("").trim_end();
+    matches!(first_line, "#!/bin/sh" | "#!/usr/bin/env bash") && script.contains("BeeCodeAI")
+}
+
 fn download_install_script() -> Result<String, String> {
     let response = ureq::get(INSTALL_URL)
         .timeout(Duration::from_secs(60))
@@ -533,7 +548,7 @@ fn download_install_script() -> Result<String, String> {
     let script = response
         .into_string()
         .map_err(|error| format!("读取安装脚本失败：{error}"))?;
-    if !script.starts_with("#!/bin/sh") || !script.contains("BeeCodeAI") {
+    if !is_install_script(&script) {
         return Err("下载到的安装脚本内容不对，请稍后重试".to_owned());
     }
     Ok(script)
@@ -564,7 +579,9 @@ fn install_args() -> Vec<String> {
     #[cfg(windows)]
     {
         let url = format!("http://localhost:{PORT}");
-        args.push(format!("--public-url={url}"));
+        // 安装脚本只解析空格分隔的参数；传 `--public-url=...` 会被当成未知参数。
+        args.push("--public-url".to_owned());
+        args.push(url);
     }
     args
 }
@@ -804,6 +821,28 @@ pub fn local_server_start() -> Result<LocalServerStatus, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_script_accepts_current_and_legacy_shebang() {
+        // 站点脚本现在是 env bash；旧版是 /bin/sh；两种都要能装。
+        assert!(is_install_script("#!/bin/sh\n# BeeCodeAI\n"));
+        assert!(is_install_script("#!/usr/bin/env bash\n# BeeCodeAI\n"));
+        // 其他解释器、或没有 BeeCodeAI 标记的页面不能当脚本执行。
+        assert!(!is_install_script("#!/bin/bash\n# BeeCodeAI\n"));
+        assert!(!is_install_script("#!/bin/sh\n# other\n"));
+        assert!(!is_install_script("<html>BeeCodeAI</html>"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn install_args_pass_public_url_as_separate_arguments() {
+        let args = install_args();
+        let url = format!("http://localhost:{PORT}");
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--public-url" && pair[1] == url));
+        assert!(!args.iter().any(|arg| arg.starts_with("--public-url=")));
+    }
 
     #[test]
     fn parse_env_ignores_comments_and_crlf() {
