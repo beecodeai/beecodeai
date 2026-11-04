@@ -440,9 +440,9 @@ pub fn status() -> SharingStatus {
     read_status()
 }
 
-/// 提权执行自身 \`sharing <verb>\`：提权进程没有可回传的 stdout，结果走 --result-file。
+/// 提权执行自身 sharing <verb>：提权进程没有可回传的 stdout，结果走 --result-file。
 ///
-/// 提权由调用方发起：GUI 自己 runas；未提权的命令行入口在 \`cli.rs\` 自提权。
+/// 提权由调用方发起：GUI 自己 runas；未提权的命令行入口在 cli.rs 自提权。
 #[cfg(windows)]
 fn elevate_sharing(extra: &[String]) -> Result<SharingStatus, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -482,7 +482,7 @@ pub fn enable() -> Result<SharingStatus, String> {
     ])
 }
 
-fn wait_relay_ready(port: u16) -> Result<(), String> {
+pub(crate) fn wait_relay_ready(port: u16) -> Result<(), String> {
     if wsl_default_stopped() {
         return Err("本机服务端已随 WSL 停止，先启动服务端再开启共享".to_owned());
     }
@@ -685,45 +685,38 @@ pub fn helper_start_iphlpsvc() -> Result<(), String> {
 /// 所以这里必须提权，并把失败原因交给调用方记日志，而不是吞掉。
 #[cfg(windows)]
 pub fn purge_elevated() -> Result<(), String> {
-    purge_for(&deployment())
+    // 走 sharing purge 子命令，与手工清理同一条路径（助手内直接删，不再 runas）。
+    elevate_sharing(&["purge".to_owned(), "--deployment".to_owned(), deployment()]).map(|_| ())
 }
 
-/// 按部署清理：优先用该部署的侧车记录，读不到按「默认端口 + 该代号」兜底——
-/// 侧车丢了但规则还在时也得能删。
+/// 卸载清理的执行体：助手已在提权进程里，直接删规则；失败时给出可手动执行的两条命令。
 #[cfg(windows)]
-pub fn purge_for(deployment: &str) -> Result<(), String> {
+fn helper_purge(deployment: &str) -> Result<(), String> {
     let (port, deployment) = match read_record(deployment) {
         Some(record) => (record.port, record.deployment),
         None => (DEFAULT_PORT, deployment.to_owned()),
     };
-    let manual = format!(
-        "netsh advfirewall firewall delete rule name={} ; netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={}",
-        rule_name(&deployment, port),
-        port
-    );
-    disable_for(port, &deployment)
-        .map(|_| ())
-        .map_err(|error| format!("{error}；可手动清理：{manual}"))
+    helper_disable(port, &deployment).map_err(|error| {
+        format!(
+            "{error}；可手动清理：netsh advfirewall firewall delete rule name={} ; \
+             netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={port}",
+            rule_name(&deployment, port)
+        )
+    })
 }
 
-#[cfg(not(windows))]
-pub fn purge_elevated() -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn purge_for(_deployment: &str) -> Result<(), String> {
-    Ok(())
-}
-
-/// 提权助手入口：执行一个 sharing 动作，结果写 \`--result-file\`，返回进程退出码。
+/// 提权助手入口：执行一个 sharing 动作，结果写 --result-file，返回进程退出码。
 ///
-/// 只在进程已提权时执行（GUI 的 runas 或 \`cli.rs\` 的自提权拉起）；未提权由调用方处理。
+/// 只在进程已提权时执行（GUI 的 runas 或 cli.rs 的自提权拉起）；未提权由调用方处理。
+#[cfg(windows)]
 pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf>) -> i32 {
     let deployment = deployment();
     let outcome = match action {
         crate::cli::SharingAction::Enable { port } => {
-            helper_enable(port.unwrap_or(DEFAULT_PORT), &deployment)
+            let port = port.unwrap_or(DEFAULT_PORT);
+            // 与 GUI 一致的顺序：先等环回就绪（最多 30s）再建规则。直接以管理员运行
+            // 这个子命令时没有外层等待，所以这里必须自己等。
+            wait_relay_ready(port).and_then(|_| helper_enable(port, &deployment))
         }
         crate::cli::SharingAction::Disable { port } => {
             let port = port.unwrap_or_else(|| {
@@ -734,7 +727,7 @@ pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf
             helper_disable(port, &deployment)
         }
         crate::cli::SharingAction::StartIphlpsvc => helper_start_iphlpsvc(),
-        crate::cli::SharingAction::Purge => purge_for(&deployment),
+        crate::cli::SharingAction::Purge => helper_purge(&deployment),
         // status 只读，由 cli::run_sharing 直接打印，不进提权助手。
         crate::cli::SharingAction::Status => Ok(()),
     };

@@ -14,6 +14,8 @@ use std::time::Duration;
 use clap::{error::ErrorKind, ArgAction, CommandFactory, Parser, Subcommand};
 
 use crate::platform::sharing::SharingStatus;
+#[cfg(all(windows, feature = "gui"))]
+use crate::platform::sharing::DEFAULT_PORT;
 
 /// 提权动作的等待上限：建规则/删规则都很快，留足 UAC 交互时间。
 #[cfg(all(windows, feature = "gui"))]
@@ -232,7 +234,19 @@ fn run_sharing_action(
     result_file: Option<PathBuf>,
     raw_args: &[String],
 ) -> ! {
-    if crate::platform::elevate::is_elevated() {
+    let elevated = crate::platform::elevate::is_elevated();
+    // 与服务端启动竞争时先等环回就绪（最多 30s），等待放在提权之前：
+    // 服务端没起来就不该白弹一次 UAC。助手进程内还会再确认一次（覆盖直接提权调用）。
+    if !elevated {
+        if let SharingAction::Enable { port } = action {
+            if let Err(error) = crate::gui::sharing::wait_relay_ready(port.unwrap_or(DEFAULT_PORT))
+            {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+    }
+    if elevated {
         std::process::exit(crate::gui::sharing::run_helper(action, result_file));
     }
     let exe = match std::env::current_exe() {
