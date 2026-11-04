@@ -8,6 +8,7 @@ function isLoopback(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
 }
 
+/** 两个地址是否指向同一台本机服务端：端口相同，且主机名相同或都是回环。 */
 export function sameLocalServer(serverUrl: string, localUrl: string): boolean {
   try {
     const server = new URL(serverUrl)

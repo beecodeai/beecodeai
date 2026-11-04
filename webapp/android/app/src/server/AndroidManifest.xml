@@ -24,12 +24,5 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="phone_server_runtime" />
         </service>
-
-        <activity
-            android:name=".server.ServerControlActivity"
-            android:exported="false"
-            android:label="@string/server_control_title"
-            android:launchMode="singleTop"
-            android:theme="@style/AppTheme" />
     </application>
 </manifest>

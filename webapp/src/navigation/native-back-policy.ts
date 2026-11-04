@@ -1,6 +1,11 @@
 import type { AppStatus } from '@/hooks/use-app-state'
 
-export type NativeBackAction = 'version-parent' | 'setup-cancel' | 'history-back' | 'root'
+export type NativeBackAction =
+  | 'version-parent'
+  | 'local-exit'
+  | 'setup-cancel'
+  | 'history-back'
+  | 'root'
 
 interface NativeBackInput {
   pathname: string
@@ -16,6 +21,11 @@ export function resolveNativeBackAction({
   setupCanGoBack = false,
 }: NativeBackInput): NativeBackAction {
   if (pathname === '/about' || pathname === '/version') return 'version-parent'
+  // 本机控制面是在非 ready 状态被推入的（开始使用 / 领取登录页），与 appStatus 无关：
+  // 有历史就回上一屏；没有历史（重载后直接落在 /local）交回 gate，而不是最小化 App。
+  if (pathname === '/local' || pathname === '/local/leave') {
+    return canGoBack ? 'history-back' : 'local-exit'
+  }
   if (appStatus === 'setup' && setupCanGoBack) return 'setup-cancel'
   if (appStatus !== 'ready' || pathname === '/home') return 'root'
   return canGoBack ? 'history-back' : 'root'

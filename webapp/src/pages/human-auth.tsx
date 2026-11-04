@@ -4,6 +4,7 @@ import { Button, Input } from '@/components/ui'
 import type { AppState, AuthScreenMode } from '@/hooks/use-app-state'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
+import { hasLocalRuntime } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
 import { isTauri } from '@/utils/platform'
 
@@ -67,7 +68,15 @@ function codePointLength(value: string): number {
   return Array.from(value).length
 }
 
-export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
+export function HumanAuthScreen({
+  runtime,
+  onOpenLocal,
+}: {
+  runtime: AppState
+  /** 手机服务端版：登录前进本机页的入口（停止服务、换服务器、看日志都在那里）。 */
+  onOpenLocal?: () => void
+}) {
+  const local = hasLocalRuntime()
   const fragment = useMemo(fragmentMode, [])
   const acceptancePrefill = useMemo(acceptanceLoginPrefill, [])
   const initialMode = runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login')
@@ -91,6 +100,9 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   const requiresEmail = mode !== 'bootstrap'
   const requiresConfirmation = mode === 'invite' || mode === 'reset'
   const requiresPassword = mode !== 'login'
+  // 本机服务端版把引导码直接填好、不展示输入项：这个页面只在未初始化时出现，
+  // 码由原生插件给出。拿不到码（插件异常）时回退成手填。
+  const codePrefilled = mode === 'bootstrap' && (runtime.bootstrapCode ?? '').length > 0
 
   function changeMode(nextMode: AuthScreenMode) {
     setError('')
@@ -201,7 +213,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
               使用管理员提供的密码重置码设置新密码
             </p>
           )}
-          {mode === 'bootstrap' && (
+          {mode === 'bootstrap' && !codePrefilled && (
             <p className="mt-3 text-left text-sm leading-6 text-muted-foreground">
               用安装完成时显示的8位登录码。
             </p>
@@ -224,7 +236,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
               placeholder="显示名称"
             />
           )}
-          {requiresCode && (
+          {requiresCode && !codePrefilled && (
             <Input
               value={code}
               onChange={(event) => setCode(event.target.value)}
@@ -325,9 +337,17 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
               variant="outline"
               size="sm"
               disabled={switching}
-              onClick={() => void switchServer()}
+              onClick={() => {
+                // 手机服务端版：服务可能正在跑、用户还没进业务，「我的 → 本机」在业务面进不去，
+                // 这个按钮就是登录前唯一的本机入口（停止服务、换服务器、看日志都在本机页）。
+                if (local && onOpenLocal) {
+                  onOpenLocal()
+                  return
+                }
+                void switchServer()
+              }}
             >
-              {switching ? '更换中…' : '更换'}
+              {switching ? '更换中…' : local && onOpenLocal ? '本机' : '更换'}
             </Button>
           </div>
         </section>

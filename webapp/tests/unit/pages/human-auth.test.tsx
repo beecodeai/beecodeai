@@ -183,12 +183,19 @@ describe('Human auth forms', () => {
     expect(screen.getByPlaceholderText('密码')).toHaveValue('')
   })
 
-  it('prefills the bootstrap code carried from the local server', () => {
+  it('carries the local bootstrap code without showing the input', () => {
     const app = runtime('bootstrap')
     app.bootstrapCode = 'ABCD1234'
     render(<HumanAuthScreen runtime={app} />)
 
-    expect(screen.getByPlaceholderText('8位登录码')).toHaveValue('ABCD1234')
+    // 引导码自动填入：既不给输入框，也不再教用户去日志里找。
+    expect(screen.queryByPlaceholderText('8位登录码')).toBeNull()
+  })
+
+  it('falls back to the bootstrap code input when the plugin gives none', () => {
+    render(<HumanAuthScreen runtime={runtime('bootstrap')} />)
+
+    expect(screen.getByPlaceholderText('8位登录码')).toBeInTheDocument()
   })
 
   it('clears the acceptance login hash after a successful login', async () => {

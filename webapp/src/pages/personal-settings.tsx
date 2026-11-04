@@ -8,6 +8,7 @@ import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { getServerUrl } from '@/services/agent-client'
+import { hasLocalRuntime } from '@/services/local-runtime'
 import { isTauri } from '@/utils/platform'
 
 export function PersonalSettings() {
@@ -17,6 +18,9 @@ export function PersonalSettings() {
   const [serverUrl] = useState(() => getServerUrl())
   const [changingServer, setChangingServer] = useState(false)
   const [changeServerError, setChangeServerError] = useState<string | null>(null)
+  // 手机服务端版的「当前服务器 / 更换服务器」统一收到「我的 → 本机」；
+  // 标准版没有本机入口，这两处必须保留，否则没法换服务器。
+  const local = hasLocalRuntime()
 
   return (
     <PageLayout className="bg-muted">
@@ -42,30 +46,32 @@ export function PersonalSettings() {
           />
         </div>
 
-        <section className="mt-2 bg-background px-4 py-4" aria-labelledby="current-server-label">
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <h2 id="current-server-label" className="text-sm text-muted-foreground">
-                当前服务器
-              </h2>
-              <output className="mt-2 block break-all font-mono text-sm leading-6 text-foreground">
-                {serverUrl ?? '未设置'}
-              </output>
+        {!local && (
+          <section className="mt-2 bg-background px-4 py-4" aria-labelledby="current-server-label">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 id="current-server-label" className="text-sm text-muted-foreground">
+                  当前服务器
+                </h2>
+                <output className="mt-2 block break-all font-mono text-sm leading-6 text-foreground">
+                  {serverUrl ?? '未设置'}
+                </output>
+              </div>
+              {serverUrl && (
+                <Button variant="outline" size="sm" onClick={() => void copy(serverUrl)}>
+                  {copied ? (
+                    <Check size={16} className="mr-1.5" />
+                  ) : (
+                    <Copy size={16} className="mr-1.5" />
+                  )}
+                  {copied ? '已复制' : '复制'}
+                </Button>
+              )}
             </div>
-            {serverUrl && (
-              <Button variant="outline" size="sm" onClick={() => void copy(serverUrl)}>
-                {copied ? (
-                  <Check size={16} className="mr-1.5" />
-                ) : (
-                  <Copy size={16} className="mr-1.5" />
-                )}
-                {copied ? '已复制' : '复制'}
-              </Button>
-            )}
-          </div>
-        </section>
+          </section>
+        )}
 
-        {!isTauri() ? (
+        {!isTauri() && !local ? (
           <div className="mt-4 bg-background">
             <ActionRow
               icon={RefreshCw}
