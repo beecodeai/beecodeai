@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { CREDENTIAL_NOT_DECLARED_MESSAGE } from './credential-access.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, sessions, tasks, teams } from './db/schema.js'
 import { isPrivilegedExecutorByTask } from './privileged-executor.js'
@@ -192,5 +193,5 @@ export async function assertHumanOrPrivilegedOrDeclared(
     .where(eq(tasks.id, ctx.agentPrincipal.taskId))
     .limit(1)
   if (task?.credentialIds.includes(credentialId)) return
-  throw new RpcError('PermissionDenied', '该操作需要用户成员或特权执行者')
+  throw new RpcError('PermissionDenied', CREDENTIAL_NOT_DECLARED_MESSAGE)
 }

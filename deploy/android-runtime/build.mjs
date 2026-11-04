@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -63,10 +63,22 @@ const SKIPPED_PREFIX_DIRS = [
 	// 构建期用的开发文件：cmake 配置、pkg-config 描述，运行时都不读。
 	'lib/cmake/',
 	'lib/pkgconfig/',
+	// 设备上没有 man 命令。这些 .gz 还会被 AGP 的资源合并解压并去掉扩展名，
+	// 与按源树生成的 manifest 对不上，导致安装器读不到文件（44613 实测）。
+	'lib/node_modules/npm/man/',
 ]
 
 /** lib/ 下只给编译用的文件（静态库、头文件）。 */
 const SKIPPED_LIB_FILE_PATTERN = /\.(a|h)$/
+
+/**
+ * 只给编译用的目录（按模式匹配）。
+ *
+ * python 的 config-<ver>-<triple>/ 里是 python.o、libpython.a、Makefile 这类嵌入/编译期文件，
+ * 设备上没有编译原生代码的场景（daemon 构建也禁止 native addon），进包只增体积；
+ * 而且 python.o 是 ET_REL，patchelf 会直接报 wrong ELF type。
+ */
+const SKIPPED_PREFIX_PATTERNS = []
 
 function fail(message) {
 	throw new RuntimeBuildError(message)
@@ -169,6 +181,26 @@ function runCapture(command, args, options = {}) {
 	return result.stdout
 }
 
+/**
+ * 包名 ≠ 命令名的补链。
+ *
+ * netcat-openbsd 只提供 usr/bin/netcat-openbsd，没有 nc：不补链的话 `nc` 会按 PATH
+ * 落到 /system/bin/nc（toybox），我们打包的这份永远调不到。这里在解包后的 prefix 里
+ * 补符号链接，manifest 会按符号链接生成 LINK 行，安装器照常重建。
+ */
+function ensureCompatLinks(prefixRoot) {
+	// prefixRoot 本身就是 …/files/usr，只拼 bin/。
+	const targets = [['bin/nc', 'netcat-openbsd']]
+	for (const [linkPath, target] of targets) {
+		const link = join(prefixRoot, linkPath)
+		if (existsSync(link)) continue
+		// 声明式补链：目标不存在说明「以为要补的东西根本没进包」，静默跳过会把问题藏起来。
+		if (!existsSync(join(prefixRoot, 'bin', target))) fail(`补链目标不存在：${target}`)
+		symlinkSync(target, link)
+		log(`补符号链接：${linkPath} -> ${target}`)
+	}
+}
+
 /** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
 export function extractPrefix({ debs, lock, cacheRoot }) {
 	const key = createHash('sha256')
@@ -180,6 +212,7 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
 	const prefixRoot = join(root, 'data/data/com.termux/files/usr')
 	if (existsSync(join(root, '.complete')) && existsSync(prefixRoot)) {
 		log(`复用 prefix 缓存：${root}`)
+		ensureCompatLinks(prefixRoot)
 		return prefixRoot
 	}
 	rmSync(root, { recursive: true, force: true })
@@ -188,6 +221,7 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
 		runCapture('dpkg-deb', ['-x', entry.path, root])
 	}
 	if (!existsSync(prefixRoot)) fail(`deb 解包后没有 prefix：${prefixRoot}`)
+	ensureCompatLinks(prefixRoot)
 	// 标记放在最后，避免中断的解包被当成完整缓存复用。
 	mkdirSync(join(root, '.complete'), { recursive: true })
 	log(`解包 ${debs.length} 个 deb → ${prefixRoot}`)
@@ -250,6 +284,7 @@ export function copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles = new Set()
 			const isDevLibFile = relativePath.startsWith('lib/') && SKIPPED_LIB_FILE_PATTERN.test(relativePath)
 			if (
 				SKIPPED_PREFIX_DIRS.some((prefix) => relativePath.startsWith(prefix)) ||
+				SKIPPED_PREFIX_PATTERNS.some((pattern) => pattern.test(relativePath)) ||
 				isDevLibFile ||
 				skipFiles.has(relativePath)
 			) {
@@ -291,6 +326,11 @@ export function patchElfRpaths({ runtimeRoot }) {
 			}
 			if (!entry.isFile()) continue
 			if (!isElf(absolute)) continue
+			// 只处理可执行文件（ET_EXEC）与共享库（ET_DYN）：.o 这类 ET_REL 没有 RUNPATH，
+			// patchelf 会报 wrong ELF type（python 的 config 目录里就有）。
+			const header = readFileSync(absolute).subarray(0, 18)
+			const elfType = header.readUInt16LE(16)
+			if (elfType !== 2 && elfType !== 3) continue
 			const rel = relative(dirname(absolute), libDir)
 			const rpath = rel === '' ? '$ORIGIN' : `$ORIGIN/${rel.split('\\').join('/')}`
 			const result = spawnSync('patchelf', ['--set-rpath', rpath, absolute], { encoding: 'utf8' })
@@ -399,6 +439,21 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	}
 
 	if (!entries.has('LINK:cli/index.js')) problems.push('清单缺少 LINK:cli/index.js（daemon 的 resolveSelfInvocation 需要）')
+
+	// 手机服务端版 Agent 的首批工具链（44613）：缺任何一个，手机上都干不了活。
+	// 符号链接（npm/python3/pip）在清单里是 LINK 行，普通文件是路径行，两种都接受。
+	for (const required of [
+		'usr/bin/npm',
+		'usr/bin/python3',
+		'usr/bin/pip',
+		'usr/bin/ssh',
+		'usr/bin/gh',
+		'usr/bin/dig',
+	]) {
+		if (!entries.has(required) && !entries.has(`LINK:${required}`)) {
+			problems.push(`清单缺少必需工具：${required}`)
+		}
+	}
 	const adbVersion = join(runtimeRoot, 'usr/bin/adb')
 	if (existsSync(adbVersion)) {
 		// adb 是动态链接的，缺库时 available() 仍为 true 但真执行会失败；这里至少确认依赖库都在。

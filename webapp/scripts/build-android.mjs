@@ -144,3 +144,26 @@ for (const [name, source] of [
   copyFileSync(source, join(outputPath, name))
   console.log(`Android APK: ${join(outputPath, name)}`)
 }
+
+// 服务端版：对着打出来的 APK 校验"清单里的普通文件都在包里"（44613）。
+// AGP 的资源合并会做隐式变换（实测把 .gz 解压并去扩展名），只有 APK 里的条目才作数。
+// 没有 unzip 命令的机器降级为警告，不挡构建。
+if (edition === 'server') {
+  const apkPath = join(outputPath, `prod-server.apk`)
+  // 只对"机器上没有 unzip"这一种情况降级；其它任何失败（APK 不存在、包损坏、清单读不出来）
+  // 都必须抛出来——那正是这条校验存在的意义。注意不能用 message 里有没有 "unzip" 判断，
+  // execFileSync 失败时 message 本身就带命令名，会把所有失败都吞掉。
+  const hasUnzip = spawnSync('unzip', ['-v'], { stdio: 'ignore' }).status === 0
+  if (!hasUnzip) {
+    console.warn('跳过 APK 资产校验（unzip 不可用）')
+  } else {
+    const { checkApkRuntimeAssets } = await import('./check-apk-runtime-assets.mjs')
+    const { checked, missing } = checkApkRuntimeAssets(apkPath)
+    if (missing.length > 0) {
+      throw new Error(
+        `清单里有、APK 里没有：${missing.length} 个（共校验 ${checked} 个）\n  ${missing.slice(0, 5).join('\n  ')}`,
+      )
+    }
+    console.log(`APK 运行时资产校验通过：${checked} 个普通文件全部存在`)
+  }
+}

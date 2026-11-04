@@ -832,4 +832,18 @@ describe('macOS hybrid target scope', () => {
       installable: true,
     })
   })
+
+  it('android：pi 可跑但不可单独安装，其它引擎不可跑', () => {
+    const installer = new ToolInstaller(createDependencies({ platform: 'android', arch: 'arm64' }))
+
+    // 能不能跑：只放行预装的 pi（Agent 表单按这个判据列引擎）。
+    expect(installer.isSupported('pi')).toBe(true)
+    expect(installer.isSupported('claude')).toBe(false)
+    // 能不能单独安装：Android 上一律不能（引擎随 APK 更新，跑的是 $PREFIX/bin）。
+    expect(installer.canInstallSeparately()).toBe(false)
+    expect(installer.runtimeTarget('pi', '1.4.0', '1.5.0')).toEqual({
+      latestVersion: '1.5.0',
+      installable: false,
+    })
+  })
 })

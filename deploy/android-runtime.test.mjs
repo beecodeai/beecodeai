@@ -179,7 +179,19 @@ function statMode(path) {
 function makeRuntime(t, mutate) {
 	const root = workspace(t)
 	const runtimeRoot = join(root, 'runtime')
-	for (const path of ['usr/bin/node', 'usr/bin/bun', 'usr/bin/adb', 'usr/bin/meilisearch', 'usr/bin/pi']) {
+	for (const path of [
+		'usr/bin/node',
+		'usr/bin/bun',
+		'usr/bin/adb',
+		'usr/bin/meilisearch',
+		'usr/bin/pi',
+		'usr/bin/ssh',
+		'usr/bin/gh',
+		'usr/bin/dig',
+		'usr/bin/python3.14',
+		'usr/bin/pip',
+		'usr/lib/node_modules/npm/bin/npm-cli.js',
+	]) {
 		write(join(runtimeRoot, path), path, 0o755)
 	}
 	write(join(runtimeRoot, 'usr/lib/libc++_shared.so'), 'lib')
@@ -197,6 +209,12 @@ function manifestLines(root, options = {}) {
 		'usr/bin/adb\t1',
 		'usr/bin/meilisearch\t1',
 		'usr/bin/pi\t1',
+		'usr/bin/ssh\t1',
+		'usr/bin/gh\t1',
+		'usr/bin/dig\t1',
+		'LINK:usr/bin/python3\tpython3.14',
+		'usr/bin/pip\t1',
+		'LINK:usr/bin/npm\t../lib/node_modules/npm/bin/npm-cli.js',
 		'usr/lib/libc++_shared.so\t0',
 		'LINK:cli/index.js\t../daemon/index.js',
 	]

@@ -1,12 +1,36 @@
-import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { RRule } from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { credentials, repos, sessions, tasks, taskUserStates } from './db/schema.js'
+import { credentials, repos, sessions, taskEvents, tasks, taskUserStates } from './db/schema.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
-import { type Author, lockTaskRows, recordTaskEvent, type TaskTransaction } from './task-events.js'
+import {
+  type Author,
+  lockTaskRows,
+  recordTaskEvent,
+  type TaskTransaction,
+  taskEventAuthor,
+} from './task-events.js'
+
+/**
+ * 继任实例沿用当前实例的创建者：拷贝当前实例 task_created 事件的作者（用户 / Agent）。
+ * 存量实例的 system 作者由 0015 迁移按链回填；没有创建事件的任务保持 system。
+ */
+async function taskCreatorAuthor(tx: TaskTransaction, taskId: number): Promise<Author> {
+  const [created] = await tx
+    .select({
+      authorType: taskEvents.authorType,
+      authorId: taskEvents.authorId,
+      authorTaskId: taskEvents.authorTaskId,
+    })
+    .from(taskEvents)
+    .where(and(eq(taskEvents.taskId, taskId), eq(taskEvents.type, 'task_created')))
+    .orderBy(asc(taskEvents.id))
+    .limit(1)
+  return created ? taskEventAuthor(created) : { type: 'system', id: null, taskId: null }
+}
 
 export async function closeTaskAndChainRecurring(
   tx: TaskTransaction,
@@ -52,6 +76,7 @@ export async function closeTaskAndChainRecurring(
   }
   // 归档库不产生继任实例：本实例照常关闭，恢复后由下一次定时触发继续。
   if (await repoIsArchived(tx, Number(task.repoId))) return null
+  const creator = await taskCreatorAuthor(tx, taskId)
 
   // 继任实例只继承存活、非任务作用域的凭证：已删凭证不复制，任务临时凭证随原任务关闭清理。
   const liveCredentialIds = task.credentialIds.length
@@ -116,7 +141,7 @@ export async function closeTaskAndChainRecurring(
     {
       taskId: next.id,
       type: 'task_created',
-      author: { type: 'system', id: null, taskId: null },
+      author: creator,
       at: at + 1,
     },
     changes,

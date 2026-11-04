@@ -540,8 +540,34 @@ export async function buildDesktop(context, deployment) {
 	return packageBuiltDaemon(context, { targets, rawDir, windowsDesktop });
 }
 
-export async function buildServer(context) {
-	for (const arch of ["amd64", "arm64"]) {
+/** Server 镜像可选架构；顺序即构建顺序（amd64 在前，常用架构先跑）。 */
+export const SERVER_ARCHES = Object.freeze(["amd64", "arm64"]);
+
+/**
+ * 解析 --server-arch：缺省/`all` 等价于双架构（改动前的固定行为）。
+ * 逗号分隔、容忍空白、去重后按 SERVER_ARCHES 归一顺序；未知架构明确失败。
+ */
+export function parseServerArch(value) {
+	const raw = typeof value === "string" ? value.trim() : "all";
+	const items = raw.split(",").map((item) => item.trim()).filter(Boolean);
+	if (items.length === 0) {
+		throw new Error("--server-arch 需要一个值：all、amd64、arm64 或逗号组合（如 amd64,arm64）");
+	}
+	const unknown = items.filter((item) => item !== "all" && !SERVER_ARCHES.includes(item));
+	if (unknown.length > 0) {
+		throw new Error(
+			`不支持的 Server 架构：${unknown.join(", ")}；可选 all、${SERVER_ARCHES.join("、")}`,
+		);
+	}
+	if (items.includes("all") && items.length > 1) {
+		throw new Error("--server-arch 的 all 不能与具体架构同时指定");
+	}
+	if (items.includes("all")) return [...SERVER_ARCHES];
+	return SERVER_ARCHES.filter((arch) => items.includes(arch));
+}
+
+export async function buildServer(context, arches = SERVER_ARCHES) {
+	for (const arch of arches) {
 		const output = join(context.buildDir, `beecodeai-server-${arch}.docker`);
 		rmSync(output, { force: true });
 		run("docker", [
