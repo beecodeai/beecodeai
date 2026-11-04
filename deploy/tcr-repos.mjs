@@ -33,7 +33,9 @@ export function ensurePublicRepo(repo, options = {}) {
 				repo +
 				" is private; refusing to change visibility automatically (confirm it is our mirror repo, then run: tccli tcr ModifyRepositoryAccessPersonal --RepoName " +
 				repo +
-				" --Public 1)",
+				" --Public 1" +
+				(profile ? " --profile " + profile : "") +
+				")",
 		);
 	return "already public";
 }

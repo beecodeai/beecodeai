@@ -57,6 +57,20 @@ test("已私有的仓库只报错，不改可见性", () => {
 	assert.deepEqual(calls, ["tccli tcr DescribeRepositoryPersonal --RepoName " + REPO]);
 });
 
+test("私有仓库提示的命令带上发布环境的 profile", () => {
+	const withProfile = fakeTccli({ DescribeRepositoryPersonal: repoInfo(false) });
+	assert.throws(
+		() => ensurePublicRepo(REPO, { spawn: withProfile.spawn, profile: "release" }),
+		(error) => /--Public 1 --profile release\)$/.test(error.message),
+	);
+
+	const withoutProfile = fakeTccli({ DescribeRepositoryPersonal: repoInfo(false) });
+	assert.throws(
+		() => ensurePublicRepo(REPO, { spawn: withoutProfile.spawn, profile: "" }),
+		(error) => /--Public 1\)$/.test(error.message) && !error.message.includes("--profile"),
+	);
+});
+
 test("其它 API 错误原样抛出并带错误码", () => {
 	const { spawn } = fakeTccli({
 		DescribeRepositoryPersonal: {
