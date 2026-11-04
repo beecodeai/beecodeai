@@ -733,7 +733,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 - `pako@1.0.11`
 
-## Rust 依赖（cargo，505 个）
+## Rust 依赖（cargo，506 个）
 
 ### MIT（344）
 
