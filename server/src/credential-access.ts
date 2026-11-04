@@ -34,6 +34,12 @@ export type CredentialAccessReason =
   | 'team_deleted'
   | 'owner_disabled'
 
+/**
+ * 任务未声明该凭证时的统一提示；credential use（materialize）与 credential get/reveal 共用。
+ * 缺的是任务授权，不是调用者身份，不要用「需要用户成员/特权执行者」代替。
+ */
+export const CREDENTIAL_NOT_DECLARED_MESSAGE = '该凭证未授权给本任务'
+
 export type CredentialAccessVerdict = {
   kind: 'team' | 'personal' | 'task'
   usable: boolean

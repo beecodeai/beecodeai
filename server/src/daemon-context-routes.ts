@@ -12,7 +12,11 @@ import {
 } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
 import { assertSessionComputer } from './computer-principal.js'
-import { type CredentialAccessReason, judgeCredentialAccess } from './credential-access.js'
+import {
+  CREDENTIAL_NOT_DECLARED_MESSAGE,
+  type CredentialAccessReason,
+  judgeCredentialAccess,
+} from './credential-access.js'
 import { buildCredentialCatalog, parseEnvKeys } from './credential-catalog.js'
 import { type SessionAuthority, sessionAuthority } from './daemon-authority.js'
 import {
@@ -334,7 +338,7 @@ const sessionBinding: RpcHandler = async (ctx, raw) => {
 function credentialAccessMessage(reason: CredentialAccessReason | null): string {
   switch (reason) {
     case 'not_declared':
-      return '该凭证未授权给本任务'
+      return CREDENTIAL_NOT_DECLARED_MESSAGE
     case 'credential_deleted':
       return '该凭证已被删除'
     case 'task_closed':

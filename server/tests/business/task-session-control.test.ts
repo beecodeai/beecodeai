@@ -252,4 +252,33 @@ describe('S4 task & session control', () => {
     expect((await agentRpc(computerAToken, 1, 'credential/get', { id })).response.status).toBe(403)
     expect((await rpc(tokenS, 'credential/get', { id })).response.status).toBe(200)
   })
+
+  it('Agent credential read: undeclared 403 with task authorization message, declared 200', async () => {
+    const created = await rpc(tokenA, 'credential/create', {
+      name: 'Read After Authorize',
+      scope: 'team',
+      teamId: 1,
+      envText: 'A=B',
+    })
+    expect(created.response.status).toBe(200)
+    const id = Number(created.body.id)
+
+    for (const method of ['credential/get', 'credential/reveal']) {
+      const denied = await agentRpc(computerAToken, 1, method, { id })
+      expect(denied.response.status).toBe(403)
+      expect(denied.body).toMatchObject({
+        code: 'PermissionDenied',
+        message: '该凭证未授权给本任务',
+      })
+    }
+
+    const authorized = await rpc(tokenA, 'task/authorizeCredential', {
+      taskId: 1,
+      credentialId: id,
+    })
+    expect(authorized.response.status).toBe(200)
+    for (const method of ['credential/get', 'credential/reveal']) {
+      expect((await agentRpc(computerAToken, 1, method, { id })).response.status).toBe(200)
+    }
+  })
 })
