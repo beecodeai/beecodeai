@@ -64,14 +64,17 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await page.goto('/')
   const sameOriginHealth = await sameOriginHealthPromise
   expect(sameOriginHealth.status()).toBe(200)
-  await expect(sameOriginHealth.json()).resolves.toEqual({
-    service: 'beecodeai-server',
-    ready: true,
-    initialized: false,
-    deployment: null,
-    giteaEnabled: false,
-    search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
-  })
+  // 只断言关心的字段：health 允许追加字段（验收构建会带 buildId），不能让新增字段打挂 setup。
+  await expect(sameOriginHealth.json()).resolves.toEqual(
+    expect.objectContaining({
+      service: 'beecodeai-server',
+      ready: true,
+      initialized: false,
+      deployment: null,
+      giteaEnabled: false,
+      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+    }),
+  )
   await expect(page.getByRole('heading', { name: '设置管理员密码' })).toBeVisible()
   await page.getByPlaceholder('8位登录码').fill(bootstrapCode)
   await page.getByPlaceholder('密码').fill(humanPassword)
