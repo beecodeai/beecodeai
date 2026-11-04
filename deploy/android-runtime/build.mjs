@@ -399,6 +399,21 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	}
 
 	if (!entries.has('LINK:cli/index.js')) problems.push('清单缺少 LINK:cli/index.js（daemon 的 resolveSelfInvocation 需要）')
+
+	// 手机服务端版 Agent 的首批工具链（44613）：缺任何一个，手机上都干不了活。
+	// 符号链接（npm/python3/pip）在清单里是 LINK 行，普通文件是路径行，两种都接受。
+	for (const required of [
+		'usr/bin/npm',
+		'usr/bin/python3',
+		'usr/bin/pip',
+		'usr/bin/ssh',
+		'usr/bin/gh',
+		'usr/bin/dig',
+	]) {
+		if (!entries.has(required) && !entries.has(`LINK:${required}`)) {
+			problems.push(`清单缺少必需工具：${required}`)
+		}
+	}
 	const adbVersion = join(runtimeRoot, 'usr/bin/adb')
 	if (existsSync(adbVersion)) {
 		// adb 是动态链接的，缺库时 available() 仍为 true 但真执行会失败；这里至少确认依赖库都在。

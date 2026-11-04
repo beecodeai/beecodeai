@@ -20,6 +20,8 @@ import java.util.stream.Stream;
 public final class RuntimeInstaller {
     private static final String TAG = "BeeServerRuntime";
     private static final String ASSET_ROOT = "runtime";
+    /** Termux 包的脚本头行写死这个前缀，装进 App 私有目录后必须改写（44613）。 */
+    private static final String TERMUX_PREFIX = "/data/data/com.termux/files/usr";
 
     private RuntimeInstaller() {}
 
@@ -83,6 +85,14 @@ public final class RuntimeInstaller {
         }
         reader.close();
 
+        // 装完再改 shebang：Termux 包里的包装脚本（df/egrep/gunzip/ping…共 100+ 个）
+        // 头行写死 /data/data/com.termux/files/usr/bin/sh，直接执行会报 "No such file or directory"。
+        rewriteTermuxShebangs(tmp);
+        // dnsutils 的 dig 把 Termux 的 resolv.conf 路径编译进二进制了，改成指向我们的
+        // resolv.conf 做不到（路径长度不同、目标目录不可写）。退一步：装一个同名包装，
+        // 用户没带 @server 时补一个国内 DNS，避免"dig 一跑就报找不到服务器"。
+        installDigDefaultDns(tmp);
+
         moveAside(context, root, "runtime");
         if (!tmp.renameTo(root)) throw new IOException("cannot install runtime: " + tmp + " -> " + root);
         try (FileOutputStream os = new FileOutputStream(marker)) {
@@ -98,6 +108,73 @@ public final class RuntimeInstaller {
         File stale = new File(context.getFilesDir(), label + ".stale." + System.currentTimeMillis());
         if (!target.renameTo(stale)) throw new IOException("cannot move aside " + target);
         deleteTree(stale);
+    }
+
+    /**
+     * 把 usr/bin、usr/libexec 下脚本头行里的 Termux 前缀改成本 App 的实际安装路径。
+     *
+     * 只改 shebang 那一行：这些脚本正文里还有别处引用，改写范围必须收窄，避免动到内容。
+     * 之所以在安装期做而不是打包期：安装路径含 deployment 代号（com.beecodeai.app.<代号>.server），
+     * 打包时还不知道最终路径。
+     */
+    private static void rewriteTermuxShebangs(File runtimeRoot) {
+        String prefix = new File(runtimeRoot, "usr").getAbsolutePath();
+        rewriteShebangsIn(new File(runtimeRoot, "usr/bin"), prefix);
+        rewriteShebangsIn(new File(runtimeRoot, "usr/libexec"), prefix);
+    }
+
+    private static void rewriteShebangsIn(File dir, String prefix) {
+        File[] entries = dir.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            if (entry.isDirectory()) {
+                rewriteShebangsIn(entry, prefix);
+                continue;
+            }
+            if (!entry.isFile() || entry.length() > 256 * 1024) continue;
+            try {
+                String text = new String(Files.readAllBytes(entry.toPath()), StandardCharsets.UTF_8);
+                int newline = text.indexOf('\n');
+                String firstLine = newline < 0 ? text : text.substring(0, newline);
+                if (!firstLine.startsWith("#!") || !firstLine.contains(TERMUX_PREFIX)) continue;
+                String rewritten = "#!" + firstLine.substring(2).replace(TERMUX_PREFIX, prefix)
+                        + (newline < 0 ? "" : text.substring(newline));
+                Files.write(entry.toPath(), rewritten.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception error) {
+                Log.w(TAG, "cannot rewrite shebang " + entry, error);
+            }
+        }
+    }
+
+    /**
+     * 给 dig 装一层包装：没带 @server 时补默认 DNS（223.5.5.5，阿里）。
+     *
+     * 只处理 dig：nslookup / host 的参数结构不同，用例少，文档里写清"必须带 @server"。
+     * 真实二进制改名成 dig.real，包装用 /system/bin/sh（Android 自带，不依赖运行时路径）。
+     */
+    private static void installDigDefaultDns(File runtimeRoot) {
+        File bin = new File(runtimeRoot, "usr/bin");
+        File dig = new File(bin, "dig");
+        File real = new File(bin, "dig.real");
+        if (!dig.isFile() || real.exists()) return;
+        if (!dig.renameTo(real)) {
+            Log.w(TAG, "cannot rename dig to dig.real");
+            return;
+        }
+        String script = "#!/system/bin/sh\n"
+                + "# 手机服务端版：Android 没有 /etc/resolv.conf，dnsutils 又写死了 Termux 的路径，\n"
+                + "# 不带 @server 会失败。显式传了 @server 就原样交给真实二进制。\n"
+                + "for a in \"$@\"; do\n"
+                + "  case \"$a\" in @*) exec \"" + real.getAbsolutePath() + "\" \"$@\";; esac\n"
+                + "done\n"
+                + "exec \"" + real.getAbsolutePath() + "\" @223.5.5.5 \"$@\"\n";
+        try {
+            Files.write(dig.toPath(), script.getBytes(StandardCharsets.UTF_8));
+            //noinspection ResultOfMethodCallIgnored
+            dig.setExecutable(true, false);
+        } catch (Exception error) {
+            Log.w(TAG, "cannot write dig wrapper", error);
+        }
     }
 
     private static void deleteTree(File file) {
