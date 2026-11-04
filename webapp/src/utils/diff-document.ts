@@ -4,7 +4,7 @@
  * 标准 diff 交给 jsdiff 的 parsePatch；我们只做三件事：
  * 1. 把 hunk 内的 raw `#` 说明/空行剥离，记录锚点，解析后按锚点回填；
  * 2. 文件头（index/mode/rename/binary）补进 DiffFile，parsePatch 不保留这些原行；
- * 3. 短 diff、计数异常、combined 走 fallback，保留原文、不猜。
+ * 3. 短 diff、计数异常、手写片段头都按内容渲染：渲染器不校验行数，只有 combined 退回原文。
  *
  * 词级比较用 diffLines 对齐相同行，再对变化组整块 diffWords（中文用 Segmenter），
  * 不再按第 i 条删除配第 i 条新增。
@@ -53,10 +53,13 @@ export type DiffDocument = {
   raw: string
   preamble: Array<RawLine | DiffNote>
   files: DiffFile[]
-  degraded: 'none' | 'combined' | 'parse-error'
+  /** 只有组合 diff 需要退回原文；行数不符、手写片段头都按内容渲染，不算降级。 */
+  degraded: 'none' | 'combined'
 }
 
 const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
+/** 手写片段头：`@@ 说明` 或单独 `@@`，没有行号。只用于分段与分组，不校验、不补行号。 */
+const PSEUDO_HUNK_RE = /^@@(?![ ]*-\d)(?:\s+(.*))?$/
 const NO_NEWLINE = '\\ No newline at end of file'
 const INTRA_LINE_DIFF_BUDGET_MS = 100
 
@@ -125,8 +128,51 @@ function isMarker(line: string): boolean {
   return line.startsWith(' ') || line.startsWith('+') || line.startsWith('-')
 }
 
+function isPseudoHunkHeader(line: string): boolean {
+  return PSEUDO_HUNK_RE.test(line)
+}
+
 function isHunkHeader(line: string): boolean {
-  return HUNK_RE.test(line)
+  return HUNK_RE.test(line) || isPseudoHunkHeader(line)
+}
+
+/** 该文件头之后、下一个文件头之前，是否还有可识别的片段头（标准或手写）。 */
+function hasHunkAhead(lines: string[], from: number): boolean {
+  for (let index = from + 2; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    if (line.startsWith('--- ') && (lines[index + 1] ?? '').startsWith('+++ ')) return false
+    if (isHunkHeader(line)) return true
+  }
+  return false
+}
+
+/**
+ * 一个块里出现多组 `---/+++` 文件头（没有各自的 diff --git）时，按文件切开。
+ * 只有后面确实还有片段头才切：hunk 内容里以 `--`/`++` 开头的行不算文件头。
+ */
+function splitFileSections(lines: string[]): string[][] {
+  const sections: string[][] = []
+  let current: string[] = []
+  let sawHunk = false
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const next = lines[index + 1] ?? ''
+    if (
+      sawHunk &&
+      line.startsWith('--- ') &&
+      next.startsWith('+++ ') &&
+      hasHunkAhead(lines, index)
+    ) {
+      sections.push(current)
+      current = []
+      sawHunk = false
+    }
+    current.push(line)
+    if (isHunkHeader(line)) sawHunk = true
+  }
+  if (current.length > 0) sections.push(current)
+  return sections
 }
 
 function splitSegments(lines: string[]): { preamble: string[]; segments: Segment[] } {
@@ -153,12 +199,35 @@ function splitSegments(lines: string[]): { preamble: string[]; segments: Segment
     if (lines.some((line) => line.startsWith('@@@'))) {
       return { preamble: [], segments: [{ kind: 'combined', lines }] }
     }
-    return { preamble: [], segments: [{ kind: 'short', lines }] }
+    return {
+      preamble: [],
+      segments: splitFileSections(lines).map((section) => ({
+        kind: 'short' as const,
+        lines: section,
+      })),
+    }
   }
-  return { preamble, segments }
+
+  const expanded: Segment[] = []
+  for (const segment of segments) {
+    if (segment.kind === 'combined') {
+      expanded.push(segment)
+      continue
+    }
+    for (const section of splitFileSections(segment.lines)) {
+      expanded.push({ kind: segment.kind, lines: section })
+    }
+  }
+  return { preamble, segments: expanded }
 }
 
-/** 扫描文件段：把 hunk 内的说明/空行剥离，记录锚点；返回按原顺序的 items 和 clean diff。 */
+/**
+ * 扫描文件段：把 hunk 内的说明/空行剥离，记录锚点；返回按原顺序的 items 和 clean diff。
+ *
+ * 空行有两种：真实 diff 的空上下文行（行首那个空格在复制/书写时被吃掉）和分隔用的空行。
+ * 按片段头声明的行数判断——还缺行就当作上下文行补进去，行数已满足就仍当说明。
+ * 手写片段头（`@@ 说明`）没有行数，空行一律当说明。
+ */
 function scanHunkSegment(lines: string[]): { items: Item[]; cleanLines: string[] } {
   const items: Item[] = []
   const cleanLines: string[] = []
@@ -167,7 +236,8 @@ function scanHunkSegment(lines: string[]): { items: Item[]; cleanLines: string[]
   while (index < lines.length) {
     const line = lines[index] ?? ''
     const hunk = HUNK_RE.exec(line)
-    if (!hunk) {
+    const pseudo = !hunk && isPseudoHunkHeader(line)
+    if (!hunk && !pseudo) {
       if (line.startsWith('#')) items.push(noteLine(line))
       else items.push(rawLine(line))
       cleanLines.push(line)
@@ -179,6 +249,8 @@ function scanHunkSegment(lines: string[]): { items: Item[]; cleanLines: string[]
     cleanLines.push(line)
     index += 1
     let consumed = 0
+    let oldRemaining = hunk ? Number(hunk[2] ?? 1) : 0
+    let newRemaining = hunk ? Number(hunk[4] ?? 1) : 0
 
     while (index < lines.length) {
       const next = lines[index] ?? ''
@@ -190,25 +262,30 @@ function scanHunkSegment(lines: string[]): { items: Item[]; cleanLines: string[]
         continue
       }
       if (isMarker(next)) {
-        // 计数不符的 marker 行也收进 hunk，parsePatch 会因计数不符抛错。
+        // 计数不符的 marker 行也收进 hunk：渲染按声明行号，不因行数判失败。
         hunkItem.content.push(next)
         cleanLines.push(next)
+        if (next.startsWith('+')) newRemaining -= 1
+        else if (next.startsWith('-')) oldRemaining -= 1
+        else {
+          oldRemaining -= 1
+          newRemaining -= 1
+        }
         consumed += 1
         index += 1
         continue
       }
-      if (next.startsWith('#')) {
-        hunkItem.notes.push({ anchor: consumed, raw: next })
+      if (next === '' && oldRemaining > 0 && newRemaining > 0) {
+        // 还缺行：这是丢了行首空格的空上下文行
+        hunkItem.content.push(' ')
+        cleanLines.push(' ')
+        oldRemaining -= 1
+        newRemaining -= 1
+        consumed += 1
         index += 1
         continue
       }
-      if (next === '') {
-        // hunk 内真正的空行没有行首标记；按说明处理，不消耗行数。
-        hunkItem.notes.push({ anchor: consumed, raw: next })
-        index += 1
-        continue
-      }
-      // 无法识别的行：按说明处理，不退出 hunk。
+      // 空行（行数已满足）与无法识别的行：按说明处理，不消耗行数。
       hunkItem.notes.push({ anchor: consumed, raw: next })
       index += 1
     }
@@ -347,47 +424,13 @@ function fileMetaFromHeaders(
   return { oldPath, newPath, change, isBinary, oldMode, newMode }
 }
 
-function buildFallbackHunk(hunk: HunkItem, lineNumbersKnown: boolean): DiffHunk {
+/**
+ * 按片段内容构建（parsePatch 用不了时）：标准片段头按它声明的起始行号与范围渲染，不校验行数；
+ * 手写片段头（`@@ 说明`）没有行号，不编造。
+ */
+function buildManualHunk(hunk: HunkItem): DiffHunk {
   const match = HUNK_RE.exec(hunk.header)
-  const oldStart = Number(match?.[1] ?? 0)
-  const oldCount = Number(match?.[2] ?? 1)
-  const newStart = Number(match?.[3] ?? 0)
-  const newCount = Number(match?.[4] ?? 1)
-  const diffHunk: DiffHunk = {
-    type: 'hunk',
-    header: rawLine(hunk.header),
-    oldStart,
-    oldCount,
-    newStart,
-    newCount,
-    lineNumbersKnown,
-    section: (match?.[5] ?? '').trim(),
-    entries: [],
-  }
-  const entries: Array<DiffLine | DiffNote> = []
-  let contentIndex = 0
-  const insertNotes = () => {
-    for (const note of hunk.notes) {
-      if (note.anchor === contentIndex) entries.push(noteLine(note.raw))
-    }
-  }
-  insertNotes()
-  for (const raw of hunk.content) {
-    if (raw === NO_NEWLINE) {
-      entries.push({ type: 'line', kind: 'noNewline', raw, text: '' })
-      continue
-    }
-    const kind = raw[0] === '+' ? 'added' : raw[0] === '-' ? 'removed' : 'context'
-    entries.push({ type: 'line', kind, raw, text: raw.slice(1) })
-    contentIndex += 1
-    insertNotes()
-  }
-  diffHunk.entries = entries
-  return diffHunk
-}
-
-function buildManualHunk(hunk: HunkItem): { hunk: DiffHunk; valid: boolean } {
-  const match = HUNK_RE.exec(hunk.header)
+  const known = Boolean(match)
   const oldStart = Number(match?.[1] ?? 0)
   const oldCount = Number(match?.[2] ?? 1)
   const newStart = Number(match?.[3] ?? 0)
@@ -395,8 +438,6 @@ function buildManualHunk(hunk: HunkItem): { hunk: DiffHunk; valid: boolean } {
   const entries: Array<DiffLine | DiffNote> = []
   let oldLine = oldStart
   let newLine = newStart
-  let oldSeen = 0
-  let newSeen = 0
   let contentIndex = 0
   const insertNotes = () => {
     for (const note of hunk.notes) {
@@ -411,19 +452,15 @@ function buildManualHunk(hunk: HunkItem): { hunk: DiffHunk; valid: boolean } {
     }
     const marker = raw[0]
     if (marker === '+') {
-      entries.push(markerLine(raw, undefined, newLine))
+      entries.push(markerLine(raw, undefined, known ? newLine : undefined))
       newLine += 1
-      newSeen += 1
     } else if (marker === '-') {
-      entries.push(markerLine(raw, oldLine, undefined))
+      entries.push(markerLine(raw, known ? oldLine : undefined, undefined))
       oldLine += 1
-      oldSeen += 1
     } else {
-      entries.push(markerLine(raw, oldLine, newLine))
+      entries.push(markerLine(raw, known ? oldLine : undefined, known ? newLine : undefined))
       oldLine += 1
       newLine += 1
-      oldSeen += 1
-      newSeen += 1
     }
     contentIndex += 1
     insertNotes()
@@ -432,32 +469,24 @@ function buildManualHunk(hunk: HunkItem): { hunk: DiffHunk; valid: boolean } {
     if (note.anchor > contentIndex) entries.push(noteLine(note.raw))
   }
   return {
-    hunk: {
-      type: 'hunk',
-      header: rawLine(hunk.header),
-      oldStart,
-      oldCount,
-      newStart,
-      newCount,
-      lineNumbersKnown: oldSeen === oldCount && newSeen === newCount,
-      section: (match?.[5] ?? '').trim(),
-      entries,
-    },
-    valid: oldSeen === oldCount && newSeen === newCount,
+    type: 'hunk',
+    header: rawLine(hunk.header),
+    oldStart,
+    oldCount,
+    newStart,
+    newCount,
+    lineNumbersKnown: known,
+    section: match ? (match[5] ?? '').trim() : hunk.header.replace(/^@@\s*/, '').trim(),
+    entries,
   }
 }
 
-function buildHunkFile(
-  lines: string[],
-  items: Item[],
-  cleanLines: string[],
-): { file: DiffFile; parseError: boolean } {
+function buildHunkFile(lines: string[], items: Item[], cleanLines: string[]): DiffFile {
   let patch: ReturnType<typeof parsePatch>[number] | undefined
-  let parseError = false
   try {
     patch = parsePatch(cleanLines.join('\n'))[0]
   } catch {
-    parseError = true
+    patch = undefined
   }
 
   const hunkItems = items.filter((item): item is HunkItem => 'kind' in item && item.kind === 'hunk')
@@ -471,18 +500,8 @@ function buildHunkFile(
       return content.length === item.content.length
     })
 
-  const firstHunkIndex = lines.findIndex(isHunkHeader)
-  const headerLines = firstHunkIndex >= 0 ? lines.slice(0, firstHunkIndex) : lines
-  const hasFileHeader = headerLines.some(
-    (line) => line.startsWith('diff --git ') || line.startsWith('--- ') || line.startsWith('+++ '),
-  )
-  const manual = !canUsePatch && hunkItems.length > 0 && !hasFileHeader
-  const manualHunks = manual ? hunkItems.map(buildManualHunk) : []
-  if (manual) {
-    if (manualHunks.some((entry) => !entry.valid)) parseError = true
-  } else if (!canUsePatch) {
-    parseError = true
-  }
+  // parsePatch 用不了就按内容构建：行数对不上也照内容渲染，不判失败。
+  const manualHunks = !canUsePatch && hunkItems.length > 0 ? hunkItems.map(buildManualHunk) : []
 
   const meta = fileMetaFromHeaders(lines, canUsePatch ? patch : undefined)
   const blocks: DiffFile['blocks'] = []
@@ -490,8 +509,8 @@ function buildHunkFile(
   for (const item of items) {
     if ('kind' in item) {
       if (!canUsePatch) {
-        const manualHunk = manualHunks[hunkIndex]?.hunk
-        blocks.push(manualHunk ?? buildFallbackHunk(item, false))
+        const manualHunk = manualHunks[hunkIndex]
+        if (manualHunk) blocks.push(manualHunk)
         hunkIndex += 1
         continue
       }
@@ -517,16 +536,13 @@ function buildHunkFile(
   }
 
   return {
-    file: {
-      oldPath: meta.oldPath,
-      newPath: meta.newPath,
-      change: meta.change,
-      isBinary: meta.isBinary,
-      blocks,
-      ...(meta.oldMode ? { oldMode: meta.oldMode } : {}),
-      ...(meta.newMode ? { newMode: meta.newMode } : {}),
-    },
-    parseError,
+    oldPath: meta.oldPath,
+    newPath: meta.newPath,
+    change: meta.change,
+    isBinary: meta.isBinary,
+    blocks,
+    ...(meta.oldMode ? { oldMode: meta.oldMode } : {}),
+    ...(meta.newMode ? { newMode: meta.newMode } : {}),
   }
 }
 
@@ -792,8 +808,7 @@ export function parseDiffDocument(source: string): DiffDocument {
     }
     if (segment.kind === 'git' || segment.lines.some(isHunkHeader)) {
       const { items, cleanLines } = scanHunkSegment(segment.lines)
-      const { file, parseError } = buildHunkFile(segment.lines, items, cleanLines)
-      if (parseError) document.degraded = 'parse-error'
+      const file = buildHunkFile(segment.lines, items, cleanLines)
       document.files.push(file)
       attachSegments(file, deadline)
       continue

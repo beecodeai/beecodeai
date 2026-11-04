@@ -16,7 +16,7 @@ function Notice({ children }: { children: React.ReactNode }) {
 
 /**
  * Markdown 围栏里的 diff：默认阅读模式；块头 阅读/原文 切换。
- * parse-error/combined 只原文 + 提示；超长纯文本。
+ * 只有组合 diff 退回原文 + 提示；超长纯文本。渲染器不校验行数，行数不符也照内容渲染。
  * 无法阅读时切换组仍在，但「阅读」置灰、固定停在原文。
  */
 export function DiffBlock({ source }: { source: string }) {
@@ -34,15 +34,14 @@ export function DiffBlock({ source }: { source: string }) {
   }, [source, tooLarge])
 
   const reviewable = document?.degraded === 'none'
+  // 「无法解析」只剩解析抛异常这一种兜底（渲染器不校验行数，行数不符照内容渲染）。
   const notice = tooLarge
     ? '内容较大，已按纯文本显示'
     : document === null
       ? '无法解析，按原文显示'
       : document.degraded === 'combined'
         ? '组合 diff，按原文显示'
-        : document.degraded === 'parse-error'
-          ? '无法解析，按原文显示'
-          : null
+        : null
   const showSource = tooLarge || !reviewable || mode === 'source'
 
   return (

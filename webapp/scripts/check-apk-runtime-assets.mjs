@@ -27,7 +27,7 @@ export function checkApkRuntimeAssets(apkPath) {
     if (!line || line.startsWith('#') || line.startsWith('LINK:')) continue
     const path = line.split('\t')[0]
     checked += 1
-    if (!entries.has('assets/runtime/' + path)) missing.push(path)
+    if (!entries.has(`assets/runtime/${path}`)) missing.push(path)
   }
   return { checked, missing }
 }

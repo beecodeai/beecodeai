@@ -529,6 +529,7 @@ export function TextAttachmentPreviewContent({
           reading
         )
     } else if (isDiff) {
+      // 「无法解析」只剩解析抛异常这一种兜底（行数不符、手写片段头都照内容渲染）。
       const notice = diffTooLarge
         ? '内容较大，已按纯文本显示'
         : diffDocument?.degraded === 'combined'

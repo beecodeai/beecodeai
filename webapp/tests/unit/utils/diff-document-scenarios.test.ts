@@ -91,14 +91,22 @@ describe('parseDiffDocument 场景', () => {
     expect(doc.files[0]?.newPath).toBe('a.ts')
   })
 
-  it('计数异常：parse-error、hunk 保留、行号不可信', () => {
+  it('计数异常：不判失败，按片段头声明的行号与范围渲染', () => {
     const doc = parseDiffDocument(
       lines('diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,3 +1,3 @@', '-a', '+b'),
     )
-    expect(doc.degraded).toBe('parse-error')
+    expect(doc.degraded).toBe('none')
     const hunk = doc.files[0]?.blocks.find((block) => block.type === 'hunk')
-    expect(hunk).toMatchObject({ oldStart: 1, oldCount: 3, newStart: 1, newCount: 3 })
-    expect(hunk?.type === 'hunk' ? hunk.lineNumbersKnown : true).toBe(false)
+    expect(hunk).toMatchObject({
+      oldStart: 1,
+      oldCount: 3,
+      newStart: 1,
+      newCount: 3,
+      lineNumbersKnown: true,
+    })
+    const entries = hunk?.type === 'hunk' ? hunk.entries : []
+    expect(entries[0]).toMatchObject({ kind: 'removed', oldLine: 1 })
+    expect(entries[1]).toMatchObject({ kind: 'added', newLine: 1 })
   })
 
   it('hunk 内以 +++/--- 开头的内容行按增删处理，不当作文件头', () => {
@@ -139,5 +147,97 @@ describe('parseDiffDocument 场景', () => {
     expect(doc.files).toHaveLength(2)
     expect(doc.files[0]?.blocks.every((block) => block.type === 'raw')).toBe(true)
     expect(doc.files[1]?.newPath).toBe('c.ts')
+  })
+
+  it('多文件短 diff（无 diff --git）：按文件头切段，行号可信', () => {
+    const doc = parseDiffDocument(
+      lines(
+        '--- a/a.ts',
+        '+++ b/a.ts',
+        '@@ -1,1 +1,1 @@',
+        '-a',
+        '+b',
+        '--- a/c.ts',
+        '+++ b/c.ts',
+        '@@ -5,1 +5,1 @@',
+        '-c',
+        '+d',
+      ),
+    )
+    expect(doc.degraded).toBe('none')
+    expect(doc.files.map((file) => file.newPath)).toEqual(['a.ts', 'c.ts'])
+    const hunks = doc.files.map((file) => file.blocks.filter((block) => block.type === 'hunk'))
+    expect(hunks.map((items) => items.length)).toEqual([1, 1])
+    expect(hunks.every((items) => items.every((hunk) => hunk.lineNumbersKnown))).toBe(true)
+  })
+
+  it('多文件 + 手写片段头：文件分开、片段分组、不显示行号、不泄漏文件头', () => {
+    const doc = parseDiffDocument(
+      lines(
+        '--- a/a.yml',
+        '+++ b/a.yml',
+        '@@ section one',
+        '     k: 1',
+        '+    k2: 2',
+        '--- a/b.sh',
+        '+++ b/b.sh',
+        '@@ section two',
+        '     x: 1',
+        '+y=2',
+      ),
+    )
+    expect(doc.degraded).toBe('none')
+    expect(doc.files.map((file) => file.newPath)).toEqual(['a.yml', 'b.sh'])
+    for (const file of doc.files) {
+      for (const block of file.blocks) {
+        if (block.type !== 'hunk') continue
+        expect(block.lineNumbersKnown).toBe(false)
+        expect(block.section.startsWith('section')).toBe(true)
+        const leaked = block.entries.filter(
+          (entry) => entry.type === 'line' && /^(--- |\+\+\+ |diff --git )/.test(entry.raw),
+        )
+        expect(leaked).toEqual([])
+        expect(
+          block.entries.every((entry) => entry.type !== 'line' || entry.oldLine === undefined),
+        ).toBe(true)
+      }
+    }
+  })
+
+  it('片段内空行丢了行首空格：按声明行数补成上下文行', () => {
+    const doc = parseDiffDocument(
+      lines('--- a/x', '+++ b/x', '@@ -1,3 +1,3 @@', ' a', '', '-b', '+c'),
+    )
+    const hunk = doc.files[0]?.blocks.find((block) => block.type === 'hunk')
+    expect(doc.degraded).toBe('none')
+    expect(hunk?.type === 'hunk' ? hunk.lineNumbersKnown : false).toBe(true)
+    const entries = hunk?.type === 'hunk' ? hunk.entries : []
+    expect(entries.map((entry) => entry.type)).toEqual(['line', 'line', 'line', 'line'])
+    expect(entries[1]).toMatchObject({ kind: 'context', text: '', oldLine: 2, newLine: 2 })
+  })
+
+  it('内容比声明多：照内容渲染，行号连续', () => {
+    const doc = parseDiffDocument(
+      lines('--- a/x', '+++ b/x', '@@ -1,1 +1,1 @@', ' context', '-x', '+y', '+z'),
+    )
+    const hunk = doc.files[0]?.blocks.find((block) => block.type === 'hunk')
+    expect(doc.degraded).toBe('none')
+    const added = (hunk?.type === 'hunk' ? hunk.entries : []).filter(
+      (entry) => entry.type === 'line' && entry.kind === 'added',
+    )
+    // 上下文行占了 newLine 1，两条新增接在后面
+    expect(added.map((entry) => (entry.type === 'line' ? entry.newLine : undefined))).toEqual([
+      2, 3,
+    ])
+  })
+
+  it('只有文件头没有片段（mode-only）：不判失败', () => {
+    const doc = parseDiffDocument(
+      lines('diff --git a/run.sh b/run.sh', 'old mode 100644', 'new mode 100755'),
+    )
+    expect(doc.degraded).toBe('none')
+    expect(doc.files).toHaveLength(1)
+    expect(doc.files[0]?.change).toBe('modified')
+    expect(doc.files[0]?.blocks.some((block) => block.type === 'hunk')).toBe(false)
   })
 })

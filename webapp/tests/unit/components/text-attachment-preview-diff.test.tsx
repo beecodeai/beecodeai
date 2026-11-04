@@ -84,11 +84,12 @@ describe('TextAttachmentPreviewContent diff 阅读态', () => {
     expect(mockHighlightCode).not.toHaveBeenCalled()
   })
 
-  it('计数异常只原文 + 提示，没有视图切换项', async () => {
+  it('计数异常也按内容渲染：无提示，可切阅读/原文', async () => {
     const { container } = renderDiff('@@ -1,2 +1,2 @@\n-a\n')
-    await waitFor(() => expect(screen.getByText('无法解析，按原文显示')).not.toBeNull())
-    expect(container.querySelector('.diff-source, .diff-source-fallback')).not.toBeNull()
+    await waitFor(() => expect(container.querySelector('.diff-review')).not.toBeNull())
+    expect(screen.queryByText('无法解析，按原文显示')).toBeNull()
     fireEvent.click(screen.getByLabelText('更多操作'))
-    expect(screen.queryByText('阅读模式')).toBeNull()
+    expect(screen.getByText('阅读模式')).not.toBeNull()
+    expect(screen.getByText('原文模式')).not.toBeNull()
   })
 })
