@@ -1821,10 +1821,8 @@ fn sync_cycle(
 // 入口
 
 fn worker_host_spawn(args: &[String]) -> Result<(), String> {
-    let separator = args.iter().position(|arg| arg == "--");
-    let mut worker_args = separator
-        .map(|index| args[index + 1..].to_vec())
-        .ok_or_else(|| "--worker-host requires -- and worker arguments".to_owned())?;
+    // clap 的尾参已经剥掉分隔符，这里拿到的就是 -- 之后的参数。
+    let mut worker_args = args.to_vec();
     if worker_args
         .first()
         .map(|arg| arg.ends_with("beecodeai.exe"))
