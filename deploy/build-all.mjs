@@ -8,6 +8,7 @@ import {
 	buildWindowsDesktop,
 	DAEMON_TARGETS,
 	packageBuiltDaemon,
+	parseServerArch,
 	prepareBuild,
 } from "./build-products.mjs";
 import { buildInstallScript } from "./build-install-script.mjs";
@@ -18,6 +19,25 @@ const argv = process.argv.slice(2);
 if (!argv.includes("--deployment")) argv.push("--deployment", "prod");
 const deployment = parseDeploymentArg(argv);
 const skipWindowsDesktop = argv.includes("--skip-windows-desktop");
+
+/** --server-arch 缺省 all（双架构，与改动前一致）；部署到单一架构时显式传 amd64。 */
+const serverArchIndex = argv.indexOf("--server-arch");
+const serverArchValue =
+	serverArchIndex >= 0 ? argv[serverArchIndex + 1] : undefined;
+if (serverArchIndex >= 0 && (!serverArchValue || serverArchValue.startsWith("--"))) {
+	throw new Error("--server-arch 需要一个值：all、amd64、arm64 或逗号组合（如 amd64,arm64）");
+}
+const serverArches = parseServerArch(serverArchValue);
+const hostServerArch = { x64: "amd64", arm64: "arm64" }[process.arch];
+const emulatedArches = serverArches.filter((arch) => arch !== hostServerArch);
+console.log(
+	`Server 镜像架构: ${serverArches.join(",")}${
+		emulatedArches.length > 0
+			? `（${emulatedArches.join(",")} 走模拟构建，较慢）`
+			: ""
+	}`,
+);
+
 const context = prepareBuild({
 	deployment,
 	requireClean: !argv.includes("--allow-dirty"),
@@ -40,7 +60,7 @@ await packageBuiltDaemon(context, {
 	desktopByTarget,
 	appPath,
 });
-await buildServer(context);
+await buildServer(context, serverArches);
 buildInstallScript(context);
 buildRuntimeTestBundle(context);
 console.log(
