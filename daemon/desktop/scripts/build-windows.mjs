@@ -1,3 +1,8 @@
+// Windows 桌面包的构建入口。
+//
+// 改桌面端（尤其 `#[cfg(windows)]` 代码）后，必须跑一次本脚本或 `deploy/build-all.mjs`：
+// 本机 `cargo check --features gui` 走的是 `cfg(not(windows))` 分支，看不到 Windows 专属的
+// 编译错误——历史上就有过“Linux check 通过、主干 Windows 目标编不过”的回归。
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { globSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
