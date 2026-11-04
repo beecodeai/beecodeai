@@ -18,6 +18,13 @@
 
 Windows 首次安装器依赖 Velopack vpk，版本跟随 `daemon/desktop/src-tauri/Cargo.toml` 的 `velopack` pin；解析顺序 `BEECODEAI_VPK` → `daemon/desktop/.toolchain/vpk` → `PATH`，缺失时按同一版本自动安装到 `.toolchain/vpk`。演示环境可加 `--skip-windows-desktop` 跳过 Setup；这种构建不能用于正式离线包。
 
+Server 镜像架构由 `--server-arch` 决定，缺省 `all`（= `amd64,arm64`，与改动前的固定行为一致），取值 `all`、`amd64`、`arm64` 或逗号组合：
+
+    node deploy/build-all.mjs                            # 正式发布：默认双架构
+    node deploy/build-all.mjs --server-arch amd64        # 部署构建：只出 amd64，省掉 arm64 的模拟构建
+
+非宿主架构走 QEMU 模拟，明显更慢（16 核实测 arm64 约 7 分钟、有层缓存的 amd64 约 1 分 20 秒）。正式发布/离线包必须包含 arm64，只构单一架构时 `deploy/release.mjs` 会因缺归档明确失败。
+
 薄入口（与全量构建复用同一实现）：
 
     node deploy/build-server.mjs          # 只构建基础镜像，不含 /dl

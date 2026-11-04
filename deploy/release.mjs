@@ -42,9 +42,9 @@ function readJson(path) {
 	return JSON.parse(readFileSync(path, "utf8"));
 }
 
-function assertFile(path, label) {
+function assertFile(path, label, hint) {
 	if (!existsSync(path) || !statSync(path).isFile())
-		throw new Error(label + " is required: " + path);
+		throw new Error(label + " is required: " + path + (hint ? `（${hint}）` : ""));
 }
 
 function listFiles(root) {
@@ -140,7 +140,7 @@ export function release({
 			mkdirSync(imagesDir, { recursive: true });
 
 			const serverArchive = join(buildDir, "beecodeai-server-" + arch + ".docker");
-			assertFile(serverArchive, "server archive " + arch);
+			assertFile(serverArchive, "server archive " + arch, "构建时加 --server-arch all");
 			assertImageArchiveComplete(serverArchive, "beecodeai-server:" + buildId + " " + arch);
 			cpSync(serverArchive, join(imagesDir, "beecodeai-server.docker"));
 
