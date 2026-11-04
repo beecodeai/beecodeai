@@ -144,7 +144,6 @@ export const controlPlane = {
   localServerInstall: () => tauriInvoke<LocalServerStatus>('local_server_install'),
   localServerStop: () => tauriInvoke<LocalServerStatus>('local_server_stop'),
   localServerStart: () => tauriInvoke<LocalServerStatus>('local_server_start'),
-  openLocalServerWebview: (url: string) => tauriInvoke<void>('open_local_server_webview', { url }),
   sharingStatus: () => tauriInvoke<SharingStatus>('local_server_sharing_status'),
   enableSharing: () => tauriInvoke<SharingStatus>('local_server_sharing_enable'),
   disableSharing: () => tauriInvoke<SharingStatus>('local_server_sharing_disable'),

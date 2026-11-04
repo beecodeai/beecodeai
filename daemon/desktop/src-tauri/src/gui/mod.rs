@@ -1283,43 +1283,6 @@ fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
-/// 应用内打开本机服务端的管理界面。
-///
-/// 服务端页面是同一个 webapp，但它的 origin 是服务端地址：Tauri 里 `isTauri()` 为真，
-/// 页面不会像浏览器那样自动用 `location.origin`，会停在「连接服务器」。在窗口创建时注入
-/// 一次 localStorage，页面启动就能直接连到这个服务端；不依赖服务端镜像里的前端版本。
-#[tauri::command(async)]
-fn open_local_server_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    validate_http_url(&url)?;
-    let parsed: tauri::Url = url
-        .parse()
-        .map_err(|error| format!("链接格式无效：{error}"))?;
-    let origin = parsed.origin().ascii_serialization();
-    let script = format!(
-        "try {{ localStorage.setItem('beecodeai_server_url', {origin:?}); }} catch (error) {{}}"
-    );
-    if let Some(window) = app.get_webview_window("local-server") {
-        window.navigate(parsed).map_err(|error| error.to_string())?;
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let title = parsed.host_str().unwrap_or("本机服务端").to_owned();
-    #[allow(unused_mut)]
-    let mut builder =
-        tauri::WebviewWindowBuilder::new(&app, "local-server", tauri::WebviewUrl::External(parsed))
-            .title(title)
-            .inner_size(1200.0, 900.0)
-            .resizable(true)
-            .initialization_script(script);
-    #[cfg(windows)]
-    if let Some(extra) = additional_browser_args() {
-        builder = builder.additional_browser_args(&extra);
-    }
-    builder.build().map_err(|error| error.to_string())?;
-    Ok(())
-}
-
 #[tauri::command(async)]
 fn open_external(url: String) -> Result<(), String> {
     validate_http_url(&url)?;
@@ -1676,7 +1639,6 @@ pub fn run(start_hidden: bool) {
             save_file,
             download_file,
             open_webview,
-            open_local_server_webview,
             open_external,
             print_export_html,
             print_ready,
