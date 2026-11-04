@@ -25,7 +25,6 @@ const ELEVATED_TIMEOUT: Duration = Duration::from_secs(120);
 /// 启动窗口：WSL 冷启动实测 6–7 秒，留足余量；超时才报「转发未就绪」。
 const STARTUP_WINDOW: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// 首次观察到环回不可达的时间。环回恢复可达（或用户主动停止服务端）时清空。
 static FIRST_UNREACHABLE_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -148,9 +147,20 @@ fn delete_firewall_rules(name: &str) {
     }
 }
 
-fn loopback_reachable(port: u16) -> bool {
-    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_ok()
+/// wslrelay 是否真的绑在 `127.0.0.1:<port>` 上。
+///
+/// 不能用 TCP connect 判：portproxy 映射在时 iphlpsvc 监听 `0.0.0.0:<port>`，
+/// 连 `127.0.0.1` 由它接住 —— 真机实测「映射在、wslrelay 死」时连接照样成功。
+/// 那样 `helper_enable` 的把关会放行，静默装出「已开启，但没就绪」。
+/// 归属只能看 netstat。
+fn relay_bound(port: u16) -> bool {
+    listeners_for(port)
+        .map(|items| {
+            items
+                .iter()
+                .any(|item| item.address == RELAY_ADDRESS && is_relay_process(&item.process))
+        })
+        .unwrap_or(false)
 }
 
 fn contains_mapping(portproxy: &str, port: u16) -> bool {
@@ -560,7 +570,7 @@ fn wait_relay_ready(port: u16) -> Result<(), String> {
     }
     let deadline = Instant::now() + STARTUP_WINDOW;
     loop {
-        if loopback_reachable(port) {
+        if relay_bound(port) {
             clear_starting_window();
             return Ok(());
         }
@@ -620,7 +630,8 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), (String, String)
     delete_firewall_rules(&name);
     // 必须先确认 wslrelay 已在 127.0.0.1:<port> 上监听：portproxy 先占 0.0.0.0 的话，
     // wslrelay 就绑不上环回，转发会指向空气。主进程已等过，这里是最后一道闸。
-    if !loopback_reachable(port) {
+    // 判据看 netstat 归属，不看 TCP connect（映射在时 iphlpsvc 会替它应答）。
+    if !relay_bound(port) {
         return Err((
             "ServerNotRunning".to_owned(),
             "服务端没有就绪，先启动服务端再开启共享".to_owned(),
