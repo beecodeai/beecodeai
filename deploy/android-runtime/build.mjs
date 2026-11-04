@@ -47,13 +47,26 @@ const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
 /**
  * 不进包的目录（相对 prefix 根）。
  *
- * include 是 C 头文件（设备上没有编译原生代码的场景，daemon 构建也禁止 native addon）；
+ * include 是 C 头文件（设备上没有编译原生代码的场景，daemon 构建也禁止 native addon），
+ * lib/cmake、lib/pkgconfig、lib 下的 *.a/*.h 同理；
  * man/info 只有 man/info 命令会读，产品不带这两个命令；doc 是各包的文档与
  * copyright 链接，许可证正文统一由 termux-licenses 提供在 usr/share/LICENSES。
  * 上一版产物也没有这些目录（差 27MB 资产、约 35MB APK），这里显式写清楚，避免
  * 又被当成"漏了文件"。
  */
-const SKIPPED_PREFIX_DIRS = ['include/', 'share/doc/', 'share/man/', 'share/info/', 'share/aclocal/']
+const SKIPPED_PREFIX_DIRS = [
+	'include/',
+	'share/doc/',
+	'share/man/',
+	'share/info/',
+	'share/aclocal/',
+	// 构建期用的开发文件：cmake 配置、pkg-config 描述，运行时都不读。
+	'lib/cmake/',
+	'lib/pkgconfig/',
+]
+
+/** lib/ 下只给编译用的文件（静态库、头文件）。 */
+const SKIPPED_LIB_FILE_PATTERN = /\.(a|h)$/
 
 function fail(message) {
 	throw new RuntimeBuildError(message)
@@ -234,7 +247,12 @@ export function copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles = new Set()
 				continue
 			}
 			if (!entry.isFile()) continue
-			if (SKIPPED_PREFIX_DIRS.some((prefix) => relativePath.startsWith(prefix)) || skipFiles.has(relativePath)) {
+			const isDevLibFile = relativePath.startsWith('lib/') && SKIPPED_LIB_FILE_PATTERN.test(relativePath)
+			if (
+				SKIPPED_PREFIX_DIRS.some((prefix) => relativePath.startsWith(prefix)) ||
+				isDevLibFile ||
+				skipFiles.has(relativePath)
+			) {
 				skipped += 1
 				continue
 			}

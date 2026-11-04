@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -91,6 +91,32 @@ test('copyPrefixFiles 保留可执行位，符号链接不进 assets 树', (t) =
 	assert.equal(statMode(join(runtimeRoot, 'usr/bin/node')), 0o755)
 	assert.equal(statMode(join(runtimeRoot, 'usr/lib/libz.so.1.3.2')), 0o644)
 	assert.throws(() => statMode(join(runtimeRoot, 'usr/bin/npm')), /ENOENT/)
+})
+
+test('copyPrefixFiles 跳过开发文件（include、cmake、pkgconfig、*.a/*.h）', (t) => {
+	const root = workspace(t)
+	const prefixRoot = join(root, 'prefix')
+	write(join(prefixRoot, 'bin/node'), 'node', 0o755)
+	write(join(prefixRoot, 'lib/libz.so.1.3.2'), 'zlib', 0o644)
+	write(join(prefixRoot, 'lib/cmake/OpenSSL/OpenSSLConfig.cmake'), 'cmake')
+	write(join(prefixRoot, 'lib/pkgconfig/openssl.pc'), 'pc')
+	write(join(prefixRoot, 'lib/libsodium.a'), 'static')
+	write(join(prefixRoot, 'lib/bash/loadables.h'), 'header')
+	write(join(prefixRoot, 'include/openssl/ssl.h'), 'header')
+	const runtimeRoot = join(root, 'runtime')
+	mkdirSync(runtimeRoot, { recursive: true })
+	copyPrefixFiles({ prefixRoot, runtimeRoot })
+	assert.ok(existsSync(join(runtimeRoot, 'usr/bin/node')))
+	assert.ok(existsSync(join(runtimeRoot, 'usr/lib/libz.so.1.3.2')))
+	for (const path of [
+		'usr/lib/cmake/OpenSSL/OpenSSLConfig.cmake',
+		'usr/lib/pkgconfig/openssl.pc',
+		'usr/lib/libsodium.a',
+		'usr/lib/bash/loadables.h',
+		'usr/include/openssl/ssl.h',
+	]) {
+		assert.equal(existsSync(join(runtimeRoot, path)), false, path)
+	}
 })
 
 test('verifyRuntime 拦下漏登记的迁移、可执行位不一致与断链', (t) => {
