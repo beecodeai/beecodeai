@@ -1,6 +1,6 @@
 # UI 设计对比图工作流
 
-> 更完整的原型设计规范（形态、流程、覆盖、文案、证据、评审清单）见 [prototype-design.md](./prototype-design.md)。本文只保留截图、图标、token 的技术细节。
+> 更完整的原型设计规范（真实 webapp POC、覆盖、流程、证据、评审清单）见 [prototype-design.md](./prototype-design.md)。本文只保留截图、图标、token 的技术细节。
 
 做 webapp UI 设计方案对比图时，不要手绘线框，用独立 HTML + App 真实 token 渲染 360px 手机框后截图。
 

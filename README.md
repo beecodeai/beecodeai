@@ -94,7 +94,7 @@ cd webapp && npm install --include=dev && npm run dev
 | [`docs/deployment-runbook.md`](./docs/deployment-runbook.md) | 部署与运维手册 |
 | [`docs/acceptance-runtime.md`](./docs/acceptance-runtime.md) | Runtime 验收 runbook |
 | [`docs/gitea-integration.md`](./docs/gitea-integration.md) | Gitea 接入 |
-| [`docs/prototype-design.md`](./docs/prototype-design.md) | 原型设计规范：标准、要求与经验 |
+| [`docs/prototype-design.md`](./docs/prototype-design.md) | 原型设计规范（真实 webapp POC） |
 | [`docs/ui-mockup.md`](./docs/ui-mockup.md) | UI 设计对比图工作流（截图/图标/token 技术细节） |
 | [`docs/logo/README.md`](./docs/logo/README.md) | 品牌标志与资产 |
 | [`daemon/docs/`](./daemon/docs) | Session 生命周期、Message Store、资源管控、Runtime 接入 |
