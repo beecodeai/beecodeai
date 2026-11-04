@@ -926,9 +926,14 @@ public class ServerRuntimeService extends Service {
                 ? dataRoot.getAbsolutePath() : dataRoot.getParentFile().getAbsolutePath());
     }
 
+    /** 阶段行统一带毫秒级时间戳，首启各段（解压/PG/搜索/Server）才能拆开算。 */
+    private static String logTimestamp() {
+        return new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+    }
+
     private static void writeLog(FileOutputStream log, String line) {
         try {
-            log.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            log.write((logTimestamp() + " " + line + "\n").getBytes(StandardCharsets.UTF_8));
             log.flush();
         } catch (Exception ignored) {
         }
