@@ -118,6 +118,10 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
   await target.client.query(
     `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','idle',1,1,1)`,
   )
+  // 创建者记录在上一个实例的 task_created 事件上；继任实例沿用这个作者。
+  await target.client.query(
+    `INSERT INTO "taskEvents" ("taskId","type","authorType","authorId","authorTaskId","createdAt") VALUES (1,'task_created','user',7,NULL,1)`,
+  )
   await target.syncIdentities()
   await scheduler().tick()
 
@@ -151,6 +155,7 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
     },
   ])
   expect(await target.query('SELECT "taskId","type" FROM "taskEvents" ORDER BY "id"')).toEqual([
+    { taskId: 1, type: 'task_created' },
     { taskId: 1, type: 'task_closed' },
     { taskId: nextId, type: 'task_created' },
     { taskId: 1, type: 'tasks_linked' },
@@ -158,9 +163,59 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
     { taskId: nextId, type: 'task_triggered' },
     { taskId: nextId, type: 'agents_updated' },
   ])
+  expect(
+    await target.query(
+      `SELECT "authorType","authorId","authorTaskId" FROM "taskEvents" WHERE "taskId"=$1 AND "type"='task_created'`,
+      [nextId],
+    ),
+  ).toEqual([{ authorType: 'user', authorId: 7, authorTaskId: null }])
   expect(wakes).toEqual([1, nextId])
 })
 
+it('keeps the Agent creator when rolling a recurring Task into a new instance', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","lastTriggeredAt","recurringAgentIds","agentIds","executorAgentId","reviewerAgentId","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,950000,'[1]'::jsonb,'[1]'::jsonb,1,1,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "taskEvents" ("taskId","type","authorType","authorId","authorTaskId","createdAt") VALUES (1,'task_created','agent',2,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','idle',1,1,1)`,
+  )
+  await target.syncIdentities()
+  await scheduler().tick()
+
+  const next = await target.one<{ id: number }>(
+    `SELECT "id" FROM "tasks" WHERE "status"='open' ORDER BY "id" DESC LIMIT 1`,
+  )
+  expect(
+    await target.query(
+      `SELECT "authorType","authorId","authorTaskId" FROM "taskEvents" WHERE "taskId"=$1 AND "type"='task_created'`,
+      [next.id],
+    ),
+  ).toEqual([{ authorType: 'agent', authorId: 2, authorTaskId: 1 }])
+})
+
+it('keeps the system author when the previous instance has no creation Event', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","lastTriggeredAt","recurringAgentIds","agentIds","executorAgentId","reviewerAgentId","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,950000,'[1]'::jsonb,'[1]'::jsonb,1,1,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','idle',1,1,1)`,
+  )
+  await target.syncIdentities()
+  await scheduler().tick()
+
+  const next = await target.one<{ id: number }>(
+    `SELECT "id" FROM "tasks" WHERE "status"='open' ORDER BY "id" DESC LIMIT 1`,
+  )
+  expect(
+    await target.query(
+      `SELECT "authorType","authorId","authorTaskId" FROM "taskEvents" WHERE "taskId"=$1 AND "type"='task_created'`,
+      [next.id],
+    ),
+  ).toEqual([{ authorType: 'system', authorId: null, authorTaskId: null }])
+})
 it('delivers stop to the closed source Session and ensure to the new instance', async () => {
   await target.client.query(
     `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","lastTriggeredAt","recurringAgentIds","agentIds","executorAgentId","reviewerAgentId","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,950000,'[1]'::jsonb,'[1]'::jsonb,1,1,1,1)`,
