@@ -471,17 +471,6 @@ fn download_install_script() -> Result<String, String> {
     Ok(script)
 }
 
-/// Windows 宿主当前走默认路由的局域网地址（UDP connect 只查路由，不发包）。
-#[cfg(windows)]
-fn windows_lan_ip() -> Option<String> {
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("8.8.8.8:80").ok()?;
-    socket
-        .local_addr()
-        .ok()
-        .map(|address| address.ip().to_string())
-}
-
 fn install_args() -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![
