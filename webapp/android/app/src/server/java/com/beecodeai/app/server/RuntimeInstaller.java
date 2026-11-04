@@ -20,6 +20,8 @@ import java.util.stream.Stream;
 public final class RuntimeInstaller {
     private static final String TAG = "BeeServerRuntime";
     private static final String ASSET_ROOT = "runtime";
+    /** Termux 包的脚本头行写死这个前缀，装进 App 私有目录后必须改写（44613）。 */
+    private static final String TERMUX_PREFIX = "/data/data/com.termux/files/usr";
 
     private RuntimeInstaller() {}
 
@@ -42,13 +44,19 @@ public final class RuntimeInstaller {
         if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
 
         AssetManager assets = context.getAssets();
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(assets.open(ASSET_ROOT + "/manifest.txt"), StandardCharsets.UTF_8));
-        String line;
+        // 先读清单再逐条安装：需要 total 才能在失败时打出"装到第几个"，这是定位装包问题的主要证据。
+        java.util.List<String> manifestLines = new java.util.ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(assets.open(ASSET_ROOT + "/manifest.txt"), StandardCharsets.UTF_8))) {
+            String raw;
+            while ((raw = reader.readLine()) != null) {
+                String line = raw.trim();
+                if (!line.isEmpty() && !line.startsWith("#")) manifestLines.add(line);
+            }
+        }
+        int total = manifestLines.size();
         int count = 0;
-        while ((line = reader.readLine()) != null) {
-            line = line.trim();
-            if (line.isEmpty() || line.startsWith("#")) continue;
+        for (String line : manifestLines) {
             String[] parts = line.split("\t");
             String path = parts[0];
             if (path.startsWith("LINK:")) {
@@ -74,6 +82,23 @@ public final class RuntimeInstaller {
                 byte[] buffer = new byte[128 * 1024];
                 int n;
                 while ((n = in.read(buffer)) > 0) os.write(buffer, 0, n);
+            } catch (IOException error) {
+                // 装包失败时把"安装器实际看到的东西"打出来，一次定位是条目名不一致、
+                // 还是整块资产不在 APK 里（list 为 null），避免靠猜。
+                Log.e(TAG, "asset open failed: " + path + " index=" + count + "/" + total, error);
+                int slash = path.lastIndexOf('/');
+                String parentPath = slash > 0 ? path.substring(0, slash) : "";
+                String[] siblings = null;
+                try {
+                    siblings = assets.list(ASSET_ROOT + "/" + parentPath);
+                } catch (Exception listError) {
+                    Log.w(TAG, "asset list failed: " + parentPath, listError);
+                }
+                Log.e(TAG, "parent=" + parentPath + " entries=" + (siblings == null ? -1 : siblings.length));
+                for (int i = 0; siblings != null && i < Math.min(8, siblings.length); i++) {
+                    Log.e(TAG, "  sibling[" + i + "]=" + siblings[i]);
+                }
+                throw error;
             }
             if (executable) {
                 //noinspection ResultOfMethodCallIgnored
@@ -81,7 +106,16 @@ public final class RuntimeInstaller {
             }
             count++;
         }
-        reader.close();
+        // 装完再改 shebang：Termux 包里的包装脚本（df/egrep/gunzip/ping…共 100+ 个）
+        // 头行写死 /data/data/com.termux/files/usr/bin/sh，直接执行会报 "No such file or directory"。
+        // 注意：这里扫的是 tmp 树，但写进去的路径必须是**最终** runtime 目录的绝对路径。
+        // 用 tmp 算出来的路径在 rename 之后就不存在了，等于没改（会指向 runtime.tmp/usr/...）。
+        String finalPrefix = new File(new File(context.getFilesDir(), "runtime"), "usr").getAbsolutePath();
+        rewriteTermuxShebangs(tmp, finalPrefix);
+        // dnsutils 的 dig 把 Termux 的 resolv.conf 路径编译进二进制了，改成指向我们的
+        // resolv.conf 做不到（路径长度不同、目标目录不可写）。退一步：装一个同名包装，
+        // 用户没带 @server 时补一个国内 DNS，避免"dig 一跑就报找不到服务器"。
+        installDigDefaultDns(tmp, finalPrefix);
 
         moveAside(context, root, "runtime");
         if (!tmp.renameTo(root)) throw new IOException("cannot install runtime: " + tmp + " -> " + root);
@@ -98,6 +132,73 @@ public final class RuntimeInstaller {
         File stale = new File(context.getFilesDir(), label + ".stale." + System.currentTimeMillis());
         if (!target.renameTo(stale)) throw new IOException("cannot move aside " + target);
         deleteTree(stale);
+    }
+
+    /**
+     * 把 usr/bin、usr/libexec 下脚本头行里的 Termux 前缀改成本 App 的实际安装路径。
+     *
+     * 只改 shebang 那一行：这些脚本正文里还有别处引用，改写范围必须收窄，避免动到内容。
+     * 之所以在安装期做而不是打包期：安装路径含 deployment 代号（com.beecodeai.app.<代号>.server），
+     * 打包时还不知道最终路径。
+     */
+    private static void rewriteTermuxShebangs(File scanRoot, String finalPrefix) {
+        rewriteShebangsIn(new File(scanRoot, "usr/bin"), finalPrefix);
+        rewriteShebangsIn(new File(scanRoot, "usr/libexec"), finalPrefix);
+    }
+
+    private static void rewriteShebangsIn(File dir, String prefix) {
+        File[] entries = dir.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            if (entry.isDirectory()) {
+                rewriteShebangsIn(entry, prefix);
+                continue;
+            }
+            if (!entry.isFile() || entry.length() > 256 * 1024) continue;
+            try {
+                String text = new String(Files.readAllBytes(entry.toPath()), StandardCharsets.UTF_8);
+                int newline = text.indexOf('\n');
+                String firstLine = newline < 0 ? text : text.substring(0, newline);
+                if (!firstLine.startsWith("#!") || !firstLine.contains(TERMUX_PREFIX)) continue;
+                String rewritten = "#!" + firstLine.substring(2).replace(TERMUX_PREFIX, prefix)
+                        + (newline < 0 ? "" : text.substring(newline));
+                Files.write(entry.toPath(), rewritten.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception error) {
+                Log.w(TAG, "cannot rewrite shebang " + entry, error);
+            }
+        }
+    }
+
+    /**
+     * 给 dig 装一层包装：没带 @server 时补默认 DNS（223.5.5.5，阿里）。
+     *
+     * 只处理 dig：nslookup / host 的参数结构不同，用例少，文档里写清"必须带 @server"。
+     * 真实二进制改名成 dig.real，包装用 /system/bin/sh（Android 自带，不依赖运行时路径）。
+     */
+    private static void installDigDefaultDns(File scanRoot, String finalPrefix) {
+        File bin = new File(scanRoot, "usr/bin");
+        File dig = new File(bin, "dig");
+        File real = new File(bin, "dig.real");
+        if (!dig.isFile() || real.exists()) return;
+        if (!dig.renameTo(real)) {
+            Log.w(TAG, "cannot rename dig to dig.real");
+            return;
+        }
+        String realPath = finalPrefix + "/bin/dig.real";
+        String script = "#!/system/bin/sh\n"
+                + "# 手机服务端版：Android 没有 /etc/resolv.conf，dnsutils 又写死了 Termux 的路径，\n"
+                + "# 不带 @server 会失败。显式传了 @server 就原样交给真实二进制。\n"
+                + "for a in \"$@\"; do\n"
+                + "  case \"$a\" in @*) exec \"" + realPath + "\" \"$@\";; esac\n"
+                + "done\n"
+                + "exec \"" + realPath + "\" @223.5.5.5 \"$@\"\n";
+        try {
+            Files.write(dig.toPath(), script.getBytes(StandardCharsets.UTF_8));
+            //noinspection ResultOfMethodCallIgnored
+            dig.setExecutable(true, false);
+        } catch (Exception error) {
+            Log.w(TAG, "cannot write dig wrapper", error);
+        }
     }
 
     private static void deleteTree(File file) {

@@ -78,6 +78,33 @@ interface BuildLoginSeedOptions {
   platform?: NodeJS.Platform
 }
 
+/**
+ * App 运行时（Android 由 ServerRuntimeService 注入）必须一路传到 Agent shell 的变量。
+ *
+ * 登录 shell 不会自己产生这些：LD_PRELOAD 与 TERMUX__PREFIX 决定 `#!/usr/bin/env node`
+ * 这类 shebang 能否执行（Android 没有 /usr/bin/env，靠 termux-exec 改写），GIT_EXEC_PATH
+ * 决定 git 子命令能否找得到，CA 变量决定 HTTPS 握手，TMPDIR 是 App 沙箱里唯一可写临时目录。
+ * 不进 seed 就到不了 worker / Agent shell —— 实测漏掉时 Agent 里 LD_PRELOAD 为空，
+ * git / gh 包装脚本直接报 `/usr/bin/env: bad interpreter`。
+ */
+const RUNTIME_ENV_KEYS = [
+  'LD_PRELOAD',
+  'TERMUX__PREFIX',
+  'TERMUX_APP__DATA_DIR',
+  'PREFIX',
+  'GIT_EXEC_PATH',
+  'GIT_SSH',
+  'SSL_CERT_FILE',
+  'CURL_CA_BUNDLE',
+  'GIT_SSL_CAINFO',
+  'TMPDIR',
+  'LD_LIBRARY_PATH',
+  'npm_config_registry',
+  'PIP_INDEX_URL',
+  'PIP_TRUSTED_HOST',
+  'PIP_DISABLE_PIP_VERSION_CHECK',
+] as const
+
 export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<string, string> {
   const source = options.sourceEnv ?? process.env
   const platform = options.platform ?? process.platform
@@ -98,6 +125,7 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
     .sort()) {
     copyIfPresent(source, seed, key)
   }
+  for (const key of RUNTIME_ENV_KEYS) copyIfPresent(source, seed, key)
   return seed
 }
 

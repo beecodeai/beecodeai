@@ -44,6 +44,10 @@ public class ServerRuntimeService extends Service {
     /** 内置 Meilisearch 的端口；只监听环回，Server 通过环境变量连过来。 */
     private static final int MEILISEARCH_PORT = 7700;
     private static final String ACTION_START = "com.beecodeai.app.server.START";
+    /** 国内镜像：npm 与 daemon 的引擎安装器保持同一个域名，pip 用阿里云。 */
+    private static final String NPM_REGISTRY = "https://registry.npmmirror.com";
+    private static final String PIP_INDEX_URL = "https://mirrors.aliyun.com/pypi/simple/";
+    private static final String PIP_TRUSTED_HOST = "mirrors.aliyun.com";
 
     public static final String STATE_IDLE = "idle";
     public static final String STATE_INSTALLING = "installing";
@@ -235,6 +239,8 @@ public class ServerRuntimeService extends Service {
             writeLog(log, "\n===== start " + now() + " =====");
             File root = RuntimeInstaller.ensureInstalled(this);
             File dataRoot = new File(getFilesDir(), "data");
+            // npm/pip 的镜像配置跟着运行时走：升级 APK 后仍然生效，且不依赖 shell 环境。
+            ensurePackageConfig(root, log);
             File home = new File(dataRoot, "home");
             File tmp = new File(dataRoot, "tmp");
             home.mkdirs(); tmp.mkdirs();
@@ -259,14 +265,27 @@ public class ServerRuntimeService extends Service {
             updateNotification("运行环境已就绪，正在自检…");
 
             // 自检命令用相对 runtime 根的短路径，日志里只出现一次完整路径。
+            // 缺失的工具只记一行，不当成运行环境失败：某些构建（或回滚后的旧包）没有新工具，
+            // 让用户先能起来、再在能力缺口的报错里看到具体少了什么。
             String[][] checks = {
                     {"usr/bin/node", "-v"},
                     {"usr/bin/bun", "--version"},
                     {"usr/bin/postgres", "--version"},
                     {"usr/bin/bash", "-c", "echo \"bash $BASH_VERSION\""},
                     {"usr/bin/git", "--version"},
+                    // npm 是 symlink → lib/node_modules/npm/bin/npm-cli.js（#!/usr/bin/env node），
+                    // 直接执行依赖 termux-exec 拦截，这里用 node 显式跑，只验包在不在。
+                    {"usr/bin/node", "lib/node_modules/npm/bin/npm-cli.js", "--version"},
+                    {"usr/bin/python3", "-m", "pip", "--version"},
+                    {"usr/bin/ssh", "-V"},
+                    {"usr/bin/gh", "--version"},
+                    {"usr/bin/dig", "-v"},
             };
             for (String[] check : checks) {
+                if (!new File(root, check[0]).isFile()) {
+                    writeLog(log, "\n$ " + String.join(" ", check) + "\nmissing=" + check[0]);
+                    continue;
+                }
                 writeLog(log, "\n$ " + String.join(" ", check));
                 int code = run(check, root, log);
                 writeLog(log, "exit=" + code);
@@ -590,6 +609,7 @@ public class ServerRuntimeService extends Service {
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "daemon.log")));
         java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+        applyAgentExecShim(env, root, dataRoot);
         env.put("BEECODEAI_DIR", daemonDir.getAbsolutePath());
         builder.environment().putAll(env);
         Process process = builder.start();
@@ -840,12 +860,97 @@ public class ServerRuntimeService extends Service {
         env.put("SSL_CERT_FILE", cert);
         env.put("CURL_CA_BUNDLE", cert);
         env.put("GIT_SSL_CAINFO", cert);
+        // Termux 的 git 编译时把 exec-path 写死成 /data/data/com.termux/files/usr/libexec/git-core，
+        // 不改会让 git-remote-https 等外部子命令找不到（实测报 "'remote-https' is not a git command"）。
+        env.put("GIT_EXEC_PATH", prefix + "/libexec/git-core");
+        // 镜像：文件配置见 ensurePackageConfig()，这里再给一份环境变量，
+        // 覆盖用户改了 $HOME 下配置、或 shell 里直接调用包管理器的情况。
+        env.put("npm_config_registry", NPM_REGISTRY);
+        env.put("PIP_INDEX_URL", PIP_INDEX_URL);
+        env.put("PIP_TRUSTED_HOST", PIP_TRUSTED_HOST);
+        env.put("PIP_DISABLE_PIP_VERSION_CHECK", "1");
+        // Termux 版 openssh 用 getpwuid() 取 home（写死 /data/data/com.termux/files/home），
+        // 不看 HOME：不钉住落点，known_hosts / 私钥会被写到那个不存在的目录，git-over-ssh 不可用。
+        // 这里把 ssh 的两个落点固定到 App 自己的 home，并保证目录存在（每次启动都可重入）。
+        String sshDir = new File(dataRoot, "home/.ssh").getAbsolutePath();
+        new File(sshDir).mkdirs();
+        // 用 GIT_SSH 指向包装脚本，而不是把整串参数塞进 GIT_SSH_COMMAND：
+        // 实测这套 git 把 GIT_SSH_COMMAND 当单个可执行路径，报 cannot exec '<整串命令>'。
+        // 脚本 shebang 用绝对路径——Android 没有 /usr/bin/env，靠它反而会 bad interpreter。
+        File sshWrapper = new File(prefix, "bin/ssh-git");
+        writeText(sshWrapper, "#!/system/bin/sh\n"
+                // known_hosts 是新建的空文件，非交互 git 第一次连新主机必须放行指纹，否则
+                // 直接 Host key verification failed（Termux 的默认是 ask）。
+                + "exec " + prefix + "/bin/ssh -o StrictHostKeyChecking=accept-new"
+                + " -o UserKnownHostsFile=" + sshDir + "/known_hosts"
+                + " -o IdentityFile=" + sshDir + "/id_ed25519"
+                + " -o IdentityFile=" + sshDir + "/id_rsa \"$@\"\n");
+        sshWrapper.setExecutable(true, false);
+        env.put("GIT_SSH", sshWrapper.getAbsolutePath());
         return env;
+    }
+
+    /**
+     * 写入 npm / pip 的国内镜像配置。
+     *
+     * Android 上 /etc 不可写，pip 的“全局”配置（/etc/pip.conf）写了也不会读。可行落点：
+     * - npm：$PREFIX/etc/npmrc —— npm 的 globalconfig 由 node 安装位置推导；
+     * - pip：$PREFIX/pip.conf —— site 级配置，sys.prefix 就是我们的 prefix。
+     * 每次启动重写：升级 APK 后仍然是镜像源，不依赖任何一次性初始化。
+     */
+    private static void ensurePackageConfig(File root, FileOutputStream log) {
+        String prefix = new File(root, "usr").getAbsolutePath();
+        File etc = new File(prefix, "etc");
+        if (!etc.isDirectory() && !etc.mkdirs()) {
+            writeLog(log, "cannot create " + etc);
+            return;
+        }
+        writeText(new File(etc, "npmrc"), "registry=" + NPM_REGISTRY + "\n");
+        // 包里自带的 resolv.conf 是 Google DNS（8.8.8.8），国内基本不可达；
+        // 换成阿里/腾讯的公共 DNS，避免任何读它的工具表现为"DNS 坏了"。
+        writeText(new File(etc, "resolv.conf"), "nameserver 223.5.5.5\nnameserver 119.29.29.29\n");
+        writeText(new File(prefix, "pip.conf"),
+                "[global]\nindex-url = " + PIP_INDEX_URL + "\ntrusted-host = " + PIP_TRUSTED_HOST + "\n");
+        writeLog(log, "mirrors: npm=" + NPM_REGISTRY + " pip=" + PIP_INDEX_URL);
+    }
+
+    private static void writeText(File file, String content) {
+        try (FileOutputStream out = new FileOutputStream(file, false)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception error) {
+            Log.w(TAG, "cannot write " + file, error);
+        }
+    }
+
+    /**
+     * 给 Agent 执行面注入 termux-exec。
+     *
+     * Android 没有 /usr/bin/env，而 npm 安装出来的 node_modules/.bin 脚本头行就是
+     * #!/usr/bin/env node。运行时自带的 termux-exec 会拦截 execve 改写 shebang，
+     * 只在被执行的程序位于 App 数据目录时生效；因此只给 daemon 及其子进程注入，
+     * PG / Server / Meilisearch 不注入，避免影响常驻服务。
+     */
+    static void applyAgentExecShim(java.util.Map<String, String> env, File root, File dataRoot) {
+        String prefix = new File(root, "usr").getAbsolutePath();
+        File shim = new File(prefix, "lib/libtermux-exec-direct-ld-preload.so");
+        if (!shim.isFile()) {
+            Log.w(TAG, "termux-exec shim missing: " + shim);
+            return;
+        }
+        env.put("LD_PRELOAD", shim.getAbsolutePath());
+        env.put("TERMUX__PREFIX", prefix);
+        env.put("TERMUX_APP__DATA_DIR", dataRoot.getParentFile() == null
+                ? dataRoot.getAbsolutePath() : dataRoot.getParentFile().getAbsolutePath());
+    }
+
+    /** 阶段行统一带毫秒级时间戳，首启各段（解压/PG/搜索/Server）才能拆开算。 */
+    private static String logTimestamp() {
+        return new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
     }
 
     private static void writeLog(FileOutputStream log, String line) {
         try {
-            log.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            log.write((logTimestamp() + " " + line + "\n").getBytes(StandardCharsets.UTF_8));
             log.flush();
         } catch (Exception ignored) {
         }

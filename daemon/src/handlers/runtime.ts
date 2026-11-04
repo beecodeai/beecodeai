@@ -14,6 +14,7 @@ import {
   resolveDshDefaultContextWindows,
   resolveRecommendedModelApi,
 } from '../runtime/deepseekharness/config'
+import { assertEngineInstallSupported } from '../runtime/engine-install-support'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
 import { isNewerVersion } from '../runtime/version-utils'
@@ -340,6 +341,9 @@ export const handleRuntimeInstall: RpcHandler<
   if (!isInstallableRuntimeType(params.runtimeType)) {
     throw new RpcError('InvalidParams', '内嵌 Runtime 无需单独安装')
   }
+  // 手机服务端版只预装 Pi：引擎安装依赖 npm 全局安装和常规 Android 之外的路径假设，
+  // 产品不提供（44613 决策）。明确报错，避免用户以为“点了没反应”。
+  assertEngineInstallSupported(params.runtimeType)
   // 线上合同只回 installing；阶段与失败详情由 runtimeInfo 轮询下发。
   return { installing: getToolInstaller().install(params.runtimeType).installing }
 }
