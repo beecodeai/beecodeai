@@ -1,0 +1,157 @@
+[
+  {
+    "name": "261338-3",
+    "files": 3,
+    "diff": "diff --git a/dir1/file1.md b/dir1/file1.md\n@@ -45,7 +45,7 @@ section\n-line 1\n+line 2\n\ndiff --git a/dir1/file2.md b/dir1/file2.md\n@@ -59,7 +59,7 @@ section\n-line 3\n-line 4\n+line 5\n\ndiff --git a/dir2/file3.md b/dir2/file3.md\n@@ -1,6 +1,6 @@ section\n-line 6\n+line 7"
+  },
+  {
+    "name": "att-20261103-23051-md-26",
+    "files": 5,
+    "diff": "diff -ruN a/dir1/file1.py b/dir1/file2.py\n--- a/dir2/file3.py\n+++ b/dir2/file3.py\n@@ -47,28 +47,6 @@ section\n line 1\n line 2\n line 3\n-line 4\n-line 5\n-line 6\n-line 7\n-line 8\n-line 9\n-line 10\n-line 11\n-line 12\n-line 13\n-line 14\n-line 15\n-line 16\n-line 17\n-line 18\n-line 19\n-line 20\n-line 21\n-line 22\n-line 23\n-line 24\n-line 25\n line 26\n line 27\n \n@@ -79,7 +57,6 @@ section\n line 28\n line 29\n line 30\n-line 31\n line 32\n line 33\n \n@@ -104,14 +81,6 @@ section\n line 34\n \n \n-line 35\n-line 36\n-line 37\n-line 38\n-line 39\n-line 40\n-\n-\n line 41\n line 42\n line 43\n@@ -124,7 +93,7 @@ section\n line 44\n line 45\n line 46\n-line 47\n+line 48\n line 49\n \n \ndiff -ruN a/dir2/file4.yaml b/dir3/file5.yaml\n--- a/dir3/file6.yaml\n+++ b/dir3/file6.yaml\n@@ -49,27 +49,3 @@ section\n line 50\n line 51\n \n-line 52\n-line 53\n-line 54\n-line 55\n-line 56\n-line 57\n-line 58\n-line 59\n-line 60\n-line 61\n-line 62\n-line 63\n-line 64\n-line 65\n-line 66\n-line 67\n-line 68\n-line 69\n-line 70\n-line 71\n-line 72\n-line 73\n-line 74\n-line 75\ndiff -ruN a/dir4/file7.sh b/dir4/file8.sh\n--- a/dir5/file9.sh\n+++ b/dir5/file9.sh\n@@ -6,7 +6,7 @@ section\n line 76\n line 77\n \n-line 78\n+line 79\n \n line 80\n line 81\ndiff -ruN a/dir5/file10.md b/dir6/file11.md\n--- a/dir6/file12.md\n+++ b/dir6/file12.md\n@@ -8,8 +8,6 @@ section\n line 82\n line 83\n line 84\n-line 85\n-line 86\n line 87\n \n line 88\n@@ -83,7 +81,6 @@ section\n line 89\n line 90\n line 91\n-line 92\n line 93\n \n line 94\n@@ -93,19 +90,16 @@ section\n line 95\n line 96\n \n+line 97\n+\n+line 98\n+line 99\n+\n line 100\n \n line 101\n line 102\n \n-line 103\n-\n-line 104\n-line 105\n-line 106\n-line 107\n-line 108\n-\n line 109\n \n line 110\ndiff -ruN a/dir7/file13.sh b/dir7/file14.sh\n--- a/dir8/file15.sh\n+++ b/dir8/file15.sh\n@@ -20,17 +20,15 @@ section\n line 111\n line 112\n line 113\n-line 114\n-line 115\n-line 116\n+line 117\n+line 118\n+line 119\n+line 120\n+line 121\n+line 122\n+line 123\n line 124\n line 125\n-line 126\n-line 127\n-line 128\n-line 129\n-line 130\n-line 131\n \n line 132\n line 133"
+  },
+  {
+    "name": "att-20261103-23053-md-26",
+    "files": 5,
+    "diff": "diff -ruN a/dir1/file1.py b/dir1/file2.py\n--- a/dir2/file3.py\n+++ b/dir2/file3.py\n@@ -47,28 +47,6 @@ section\n line 1\n line 2\n line 3\n-line 4\n-line 5\n-line 6\n-line 7\n-line 8\n-line 9\n-line 10\n-line 11\n-line 12\n-line 13\n-line 14\n-line 15\n-line 16\n-line 17\n-line 18\n-line 19\n-line 20\n-line 21\n-line 22\n-line 23\n-line 24\n-line 25\n line 26\n line 27\n \n@@ -79,7 +57,6 @@ section\n line 28\n line 29\n line 30\n-line 31\n line 32\n line 33\n \n@@ -104,14 +81,6 @@ section\n line 34\n \n \n-line 35\n-line 36\n-line 37\n-line 38\n-line 39\n-line 40\n-\n-\n line 41\n line 42\n line 43\n@@ -124,7 +93,7 @@ section\n line 44\n line 45\n line 46\n-line 47\n+line 48\n line 49\n \n \ndiff -ruN a/dir2/file4.yaml b/dir3/file5.yaml\n--- a/dir3/file6.yaml\n+++ b/dir3/file6.yaml\n@@ -49,27 +49,3 @@ section\n line 50\n line 51\n \n-line 52\n-line 53\n-line 54\n-line 55\n-line 56\n-line 57\n-line 58\n-line 59\n-line 60\n-line 61\n-line 62\n-line 63\n-line 64\n-line 65\n-line 66\n-line 67\n-line 68\n-line 69\n-line 70\n-line 71\n-line 72\n-line 73\n-line 74\n-line 75\ndiff -ruN a/dir4/file7.sh b/dir4/file8.sh\n--- a/dir5/file9.sh\n+++ b/dir5/file9.sh\n@@ -6,7 +6,7 @@ section\n line 76\n line 77\n \n-line 78\n+line 79\n \n line 80\n line 81\ndiff -ruN a/dir5/file10.md b/dir6/file11.md\n--- a/dir6/file12.md\n+++ b/dir6/file12.md\n@@ -8,8 +8,6 @@ section\n line 82\n line 83\n line 84\n-line 85\n-line 86\n line 87\n \n line 88\n@@ -83,7 +81,6 @@ section\n line 89\n line 90\n line 91\n-line 92\n line 93\n \n line 94\n@@ -93,19 +90,16 @@ section\n line 95\n line 96\n \n+line 97\n+\n+line 98\n+line 99\n+\n line 100\n \n line 101\n line 102\n \n-line 103\n-\n-line 104\n-line 105\n-line 106\n-line 107\n-line 108\n-\n line 109\n \n line 110\ndiff -ruN a/dir7/file13.sh b/dir7/file14.sh\n--- a/dir8/file15.sh\n+++ b/dir8/file15.sh\n@@ -20,17 +20,15 @@ section\n line 111\n line 112\n line 113\n-line 114\n-line 115\n-line 116\n+line 117\n+line 118\n+line 119\n+line 120\n+line 121\n+line 122\n+line 123\n line 124\n line 125\n-line 126\n-line 127\n-line 128\n-line 129\n-line 130\n-line 131\n \n line 132\n line 133"
+  },
+  {
+    "name": "att-20261103-23074-md-140",
+    "files": 20,
+    "diff": "--- a/dir1/file1.tsx\n+++ b/dir1/file1.tsx\n@@ -86,5 +86,5 @@ section\n line 1\n line 2\n-line 3\n+line 4\n line 5\n line 6\n--- a/dir1/file2.md\n+++ b/dir1/file2.md\n@@ -33,5 +33,5 @@ section\n line 7\n \n-line 8\n+line 9\n line 10\n line 11\n@@ -92,5 +92,5 @@ section\n line 12\n line 13\n-line 14\n+line 15\n line 16\n line 17\n--- a/dir2/file3.md\n+++ b/dir2/file3.md\n@@ -29,5 +29,5 @@ section\n line 18\n line 19\n-line 20\n+line 21\n \n line 22\n--- a/dir2/file4.md\n+++ b/dir2/file4.md\n@@ -1,5 +1,5 @@ section\n-line 23\n-\n-line 24\n+line 25\n+\n+line 26\n line 27\n \n--- a/dir3/file5.sh\n+++ b/dir3/file5.sh\n@@ -1,7 +1,7 @@ section\n line 28\n-line 29\n+line 30\n line 31\n line 32\n-line 33\n+line 34\n line 35\n line 36\n@@ -47,5 +47,5 @@ section\n line 37\n line 38\n-line 39\n+line 40\n line 41\n \n@@ -318,5 +318,5 @@ section\n line 42\n line 43\n-line 44\n+line 45\n line 46\n \n--- a/dir3/file6.md\n+++ b/dir3/file6.md\n@@ -26,5 +26,5 @@ section\n line 47\n line 48\n-line 49\n+line 50\n \n line 51\n@@ -35,6 +35,6 @@ section\n line 52\n \n-line 53\n-line 54\n+line 55\n+line 56\n line 57\n \n--- a/dir4/file7.ts\n+++ b/dir4/file7.ts\n@@ -2,5 +2,5 @@ section\n line 58\n line 59\n-line 60\n+line 61\n line 62\n line 63\n--- a/dir4/file8.ts\n+++ b/dir4/file8.ts\n@@ -5,5 +5,5 @@ section\n line 64\n line 65\n-line 66\n+line 67\n line 68\n \n--- a/dir5/file9.gradle\n+++ b/dir5/file9.gradle\n@@ -6,5 +6,5 @@ section\n line 69\n line 70\n-line 71\n+line 72\n line 73\n \n--- a/dir5/file10\n+++ b/dir5/file10\n@@ -1,4 +1,4 @@ section\n line 74\n-line 75\n+line 76\n line 77\n line 78\n--- a/dir6/file11.py\n+++ b/dir6/file11.py\n@@ -1,3 +1,3 @@ section\n-line 79\n+line 80\n \n line 81\n--- a/dir6/file12.py\n+++ b/dir6/file12.py\n@@ -1,3 +1,3 @@ section\n-line 82\n+line 83\n \n line 84\n--- a/dir7/file13.py\n+++ b/dir7/file13.py\n@@ -1,3 +1,3 @@ section\n-line 85\n+line 86\n \n line 87\n--- a/dir7/file14.example\n+++ b/dir7/file14.example\n@@ -1,3 +1,3 @@ section\n-line 88\n+line 89\n line 90\n line 91\n--- a/dir8/file15.py\n+++ b/dir8/file15.py\n@@ -1,4 +1,4 @@ section\n line 92\n-line 93\n+line 94\n \n line 95\n--- a/dir8/file16.service\n+++ b/dir8/file16.service\n@@ -1,4 +1,4 @@ section\n line 96\n-line 97\n+line 98\n line 99\n \n--- a/dir9/file17.timer\n+++ b/dir9/file17.timer\n@@ -1,4 +1,4 @@ section\n line 100\n-line 101\n+line 102\n \n line 103\n--- a/dir9/file18.sh\n+++ b/dir9/file18.sh\n@@ -1,4 +1,4 @@ section\n line 104\n-line 105\n+line 106\n line 107\n line 108\n--- a/dir10/file19.ts\n+++ b/dir10/file19.ts\n@@ -25,5 +25,5 @@ section\n line 109\n \n-line 110\n+line 111\n line 112\n line 113\n--- a/dir10/file20.mjs\n+++ b/dir10/file20.mjs\n@@ -176,8 +176,4 @@ section\n line 114\n \n-line 115\n-line 116\n-line 117\n-\n line 118\n line 119\n"
+  },
+  {
+    "name": "att-20261103-23086-md-38",
+    "files": 1,
+    "diff": "--- a/dir1/file1.js\n+++ b/dir1/file1.js\n@@ -1,4 +1,6 @@ section\n line 1\n line 2\n+line 3\n+line 4\n line 5\n line 6\n line 7"
+  },
+  {
+    "name": "att-20261103-23286-md-81",
+    "files": 1,
+    "diff": "--- a/dir1/file1.ts\n+++ b/dir1/file1.ts\n@@ -57,14 +57,14 @@ section\n line 1\n line 2\n \n-line 3\n+line 4\n+line 5\n+line 6\n+line 7\n line 8\n line 9\n line 10\n line 11\n-line 12\n-line 13\n-line 14\n line 15\n line 16\n line 17\n line 18\n line 19\n line 20\n line 21\n line 22\n line 23"
+  },
+  {
+    "name": "att-20261103-23317-md-17",
+    "files": 2,
+    "diff": "--- a/dir1/file1.py\n+++ b/dir1/file1.py\n@@ -17,7 +17,7 @@ section\n line 1\n \n \n-line 2\n+line 3\n line 4\n line 5\n line 6\n--- /dev/null\n+++ b/dir1/file2.py\n@@ -0,0 +1,21 @@ section\n+line 7\n+\n+line 8\n+\n+\n+line 9\n+line 10\n+\n+\n+line 11\n+line 12\n+line 13\n+line 14\n+line 15\n+\n+\n+line 16\n+line 17\n+line 18\n+line 19\n+line 20\n+line 21\n\nline 22\n\nline 23\nline 24\nline 25\n\nline 26\n\n-line 27\n-line 28\n-line 29\n\nline 30\n\nline 31\n"
+  },
+  {
+    "name": "att-20261103-23345-md-24",
+    "files": 2,
+    "diff": "--- a/dir1/file1.py\n+++ b/dir1/file1.py\n@@ -2,6 +2,7 @@ section\n line 1\n line 2\n \n+line 3\n line 4\n line 5\n \n@@ -17,8 +18,12 @@ section\n line 6\n \n \n-line 7\n line 8\n line 9\n line 10\n line 11\n+\n+\n+line 12\n+line 13\n+line 14\n--- /dev/null\n+++ b/dir1/file2.py\n@@ -0,0 +1,48 @@ section\n+line 15\n+line 16\n+line 17\n+line 18\n+\n+line 19\n+\n+line 20\n+\n+line 21\n+\n+\n+line 22\n+line 23\n+\n+\n+line 24\n+line 25\n+line 26\n+line 27\n+line 28\n+\n+\n+line 29\n+line 30\n+line 31\n+line 32\n+line 33\n+\n+\n+line 34\n+line 35\n+line 36\n+line 37\n+line 38\n+line 39\n+line 40\n+line 41\n+line 42\n+line 43\n+line 44\n+line 45\n+line 46\n+line 47\n+line 48\n+line 49\n+line 50\n+line 51"
+  },
+  {
+    "name": "att-20261103-23439-diff-1",
+    "files": 3,
+    "diff": "--- a/dir1/file1.ts\n+++ b/dir1/file1.ts\n@@ -61,6 +61,8 @@ section\n line 1\n line 2\n line 3\n+line 4\n+line 5\n line 6\n \n line 7\n@@ -68,6 +70,8 @@ section\n line 8\n line 9\n line 10\n+line 11\n+line 12\n line 13\n line 14\n line 15\n@@ -77,7 +81,8 @@ section\n line 16\n line 17\n line 18\n-line 19\n+line 20\n+line 21\n line 22\n line 23\n \n@@ -102,7 +107,10 @@ section\n line 24\n line 25\n line 26\n-line 27\n+line 28\n+line 29\n+line 30\n+line 31\n line 32\n line 33\n line 34\n@@ -123,6 +131,7 @@ section\n line 35\n line 36\n line 37\n+line 38\n line 39\n line 40\n line 41\n@@ -211,7 +220,7 @@ section\n line 42\n line 43\n line 44\n-line 45\n+line 46\n line 47\n line 48\n line 49\n@@ -427,10 +436,11 @@ section\n line 50\n line 51\n line 52\n+line 53\n line 54\n line 55\n line 56\n-line 57\n+line 58\n line 59\n line 60\n line 61\n@@ -440,6 +450,7 @@ section\n line 62\n line 63\n line 64\n+line 65\n line 66\n line 67\n line 68\n@@ -448,6 +459,8 @@ section\n line 69\n line 70\n line 71\n+line 72\n+line 73\n line 74\n line 75\n line 76\n@@ -553,6 +566,11 @@ section\n \n line 77\n \n+line 78\n+line 79\n+line 80\n+line 81\n+\n line 82\n line 83\n line 84\n\n--- a/dir1/file2.ts\n+++ b/dir1/file2.ts\n@@ -30,6 +30,7 @@ section\n line 85\n line 86\n line 87\n+line 88\n line 89\n line 90\n line 91\n@@ -268,6 +269,40 @@ section\n line 92\n line 93\n \n+line 94\n+line 95\n+line 96\n+line 97\n+line 98\n+line 99\n+line 100\n+line 101\n+line 102\n+line 103\n+line 104\n+line 105\n+line 106\n+line 107\n+line 108\n+line 109\n+\n+line 110\n+line 111\n+line 112\n+line 113\n+line 114\n+line 115\n+line 116\n+line 117\n+line 118\n+line 119\n+line 120\n+line 121\n+line 122\n+line 123\n+line 124\n+line 125\n+\n line 126\n line 127\n line 128\n\n--- a/dir2/file3.md\n+++ b/dir2/file3.md\n@@ -58,7 +58,7 @@ section\n line 129\n \n line 130\n-line 131\n+line 132\n line 133\n \n line 134\n"
+  },
+  {
+    "name": "att-20261104-23641-diff-1",
+    "files": 2,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -156,32 +156,50 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6\n line 7\n line 8\n \n-line 9\n+line 10\n \n-line 11\n+line 12\n \n-line 13\n+line 14\n \n-line 15\n+line 16\n+line 17\n+line 18\n \n-line 19\n+line 20\n \n-line 21\n+line 22\n \n-line 23\n+line 24\n \n-line 25\n+line 26\n+\n+line 27\n+\n+line 28\n+\n+line 29\n+\n+line 30\n+\n+line 31\n+\n+line 32\n+\n+line 33\n+\n+line 34\n \n line 35\n \n line 36\n line 37\n-line 38\n+line 39\n line 40\n line 41\n line 42\n@@ -194,10 +212,9 @@ section\n line 43\n line 44\n line 45\n-line 46\n+line 47\n line 48\n line 49\n-line 50\n line 51\n line 52\n line 53\n@@ -234,19 +251,13 @@ section\n line 54\n line 55\n \n-line 56\n+line 57\n \n line 58\n-line 59\n-line 60\n line 61\n-line 62\n+line 63\n line 64\n-line 65\n-line 66\n-line 67\n-line 68\n-line 69\n+line 70\n line 71\n \n line 72\n--- a/dir1/file2.ts\n+++ b/dir1/file2.ts\n@@ -37,7 +37,7 @@ section\n line 73\n line 74\n line 75\n-line 76\n+line 77\n line 78\n line 79\n line 80\n"
+  },
+  {
+    "name": "att-20261104-23669-md-99",
+    "files": 5,
+    "diff": "--- a/dir1/file1.html\n+++ b/dir1/file1.html\n@@ -9,7 +9,7 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6\n\n--- a/dir1/file2.css\n+++ b/dir1/file2.css\n@@ -102,11 +102,7 @@ section\n line 7\n-line 8\n-line 9\n-line 10\n-line 11\n-line 12\n+line 13\n line 14\n\n--- a/dir2/file3.js\n+++ b/dir2/file3.js\n@@ -500,7 +500,8 @@ section\n line 15\n-line 16\n+line 17\n+line 18\n line 19\n line 20\n@@ -711,4 +712,8 @@ section\n-line 21\n+line 22\n+line 23\n+line 24\n+line 25\n+line 26\n\n--- a/dir2/file4.js\n+++ b/dir2/file4.js\n@@ -9,6 +9,7 @@ section\n line 27\n+line 28\n@@ -122,6 +123,7 @@ section\n line 29\n+line 30\n\n--- a/dir3/file5.rs\n+++ b/dir3/file5.rs\n@@ -1357,8 +1357,15 @@ section\n line 31\n-line 32\n+line 33\n+line 34\n+line 35\n+line 36\n+line 37\n+\n+line 38\n line 39\n@@ -1542,7 +1549,7 @@ section\n-line 40\n+line 41\n@@ -1457,7 +1464,7 @@ section\n line 42\n-line 43\n+line 44\n@@ -1630,14 +1637,20 @@ section\n-line 45\n-line 46\n-line 47\n-\n-line 48\n-line 49\n-line 50\n-line 51\n-line 52\n-line 53\n+line 54\n+line 55\n+line 56\n+line 57\n+line 58\n+line 59\n+line 60\n+line 61\n+line 62\n+line 63\n+line 64\n+line 65\n+line 66\n+line 67"
+  },
+  {
+    "name": "att-20261104-23682-md-40",
+    "files": 1,
+    "diff": "--- a/dir1/file1.tsx\n+++ b/dir1/file1.tsx\n@@ -363,9 +363,11 @@ section\n line 1\n-line 2\n+line 3\n+line 4\n+line 5\n+line 6\n line 7\n-line 8\n line 9\n line 10\n line 11\n@@ -372,6 +374,7 @@ section\n line 12\n line 13\n+line 14\n line 15\n line 16\n line 17"
+  },
+  {
+    "name": "att-20261104-23708-md-27",
+    "files": 1,
+    "diff": "--- a/dir1/file1.tsx\n+++ b/dir1/file1.tsx\n@@ -238,7 +238,7 @@ section\n line 1\n-line 2\n+line 3\n@@ -249,7 +249,7 @@ section\n-line 4\n+line 5\n@@ -260,7 +260,7 @@ section\n-line 6\n+line 7\n@@ -361,9 +361,12 @@ section\n line 8\n-line 9\n+line 10\n+line 11\n+line 12\n+line 13\n+line 14\n line 15\n-line 16\n@@ -371,6 +374,18 @@ section\n line 17\n line 18\n+line 19\n+line 20\n+line 21\n line 22\n+line 23\n+line 24\n+line 25\n+line 26\n+line 27\n+line 28\n+line 29\n+line 30\n@@ -411,6 +425,33 @@ section\n+line 31\n+line 32\n+line 33\n+line 34\n+line 35\n+line 36\n+line 37\n+line 38\n+line 39\n+line 40\n+\n+line 41\n+line 42\n+line 43\n+line 44\n+line 45\n+line 46\n+line 47\n+\n+line 48\n+line 49\n+line 50\n+line 51\n+line 52\n+line 53\n+line 54"
+  },
+  {
+    "name": "att-20261104-23798-diff-1",
+    "files": 2,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -156,7 +156,7 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6\n line 7\n line 8\n@@ -165,16 +165,18 @@ section\n \n line 9\n \n-line 10\n+line 11\n \n-line 12\n+line 13\n \n line 14\n \n-line 15\n+line 16\n \n line 17\n \n+line 18\n+\n line 19\n \n line 20\n--- a/dir1/file2.ts\n+++ b/dir1/file2.ts\n@@ -37,7 +37,7 @@ section\n line 21\n line 22\n line 23\n-line 24\n+line 25\n line 26\n line 27\n line 28\n"
+  },
+  {
+    "name": "att-20261104-23810-diff-1",
+    "files": 2,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -156,7 +156,7 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6\n line 7\n line 8\n@@ -165,23 +165,33 @@ section\n \n line 9\n \n-line 10\n+line 11\n \n-line 12\n+line 13\n+\n+line 14\n+line 15\n+line 16\n+\n+line 17\n+\n+line 18\n \n line 19\n \n-line 20\n+line 21\n \n line 22\n \n+line 23\n+\n line 24\n \n line 25\n \n line 26\n line 27\n-line 28\n+line 29\n line 30\n line 31\n line 32\n@@ -240,7 +250,7 @@ section\n line 33\n line 34\n line 35\n-line 36\n+line 37\n line 38\n line 39\n line 40\n--- a/dir1/file2.ts\n+++ b/dir1/file2.ts\n@@ -37,7 +37,7 @@ section\n line 41\n line 42\n line 43\n-line 44\n+line 45\n line 46\n line 47\n line 48\n"
+  },
+  {
+    "name": "att-20261104-23831-md-101",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -93,6 +93,8 @@ section\n\n line 1\n\n+line 2\n+\n line 3\n\n line 4"
+  },
+  {
+    "name": "att-20261104-23831-md-117",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -139,6 +139,7 @@ section\n\n line 1\n line 2\n+line 3\n\n line 4"
+  },
+  {
+    "name": "att-20261104-23831-md-131",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -393,7 +393,7 @@ section\n\n line 1\n\n-line 2\n+line 3\n line 4"
+  },
+  {
+    "name": "att-20261104-23831-md-145",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -398,7 +398,7 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6"
+  },
+  {
+    "name": "att-20261104-23832-md-101",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -93,6 +93,8 @@ section\n\n line 1\n\n+line 2\n+\n line 3\n\n line 4"
+  },
+  {
+    "name": "att-20261104-23832-md-117",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -139,6 +139,7 @@ section\n\n line 1\n line 2\n+line 3\n\n line 4"
+  },
+  {
+    "name": "att-20261104-23832-md-131",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -393,7 +393,7 @@ section\n\n line 1\n\n-line 2\n+line 3\n line 4"
+  },
+  {
+    "name": "att-20261104-23832-md-145",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -398,7 +398,7 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6"
+  },
+  {
+    "name": "att-20261104-23833-md-101",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -93,6 +93,8 @@ section\n\n line 1\n\n+line 2\n+\n line 3\n\n line 4"
+  },
+  {
+    "name": "att-20261104-23833-md-117",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -139,6 +139,7 @@ section\n\n line 1\n line 2\n+line 3\n\n line 4"
+  },
+  {
+    "name": "att-20261104-23833-md-131",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -393,7 +393,7 @@ section\n\n line 1\n\n-line 2\n+line 3\n line 4"
+  },
+  {
+    "name": "att-20261104-23833-md-145",
+    "files": 1,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -398,7 +398,7 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6"
+  },
+  {
+    "name": "att-20261104-23866-diff-1",
+    "files": 2,
+    "diff": "--- a/dir1/file1.md\n+++ b/dir1/file1.md\n@@ -156,7 +156,7 @@ section\n line 1\n line 2\n line 3\n-line 4\n+line 5\n line 6\n line 7\n line 8\n@@ -165,23 +165,30 @@ section\n \n line 9\n \n-line 10\n+line 11\n \n-line 12\n+line 13\n+line 14\n+line 15\n+line 16\n+\n+line 17\n \n line 18\n \n-line 19\n+line 20\n \n line 21\n \n+line 22\n+\n line 23\n \n line 24\n \n line 25\n line 26\n-line 27\n+line 28\n line 29\n line 30\n line 31\n@@ -191,11 +198,9 @@ section\n line 32\n line 33\n line 34\n-line 35\n line 36\n line 37\n-line 38\n-line 39\n+line 40\n line 41\n line 42\n line 43\n@@ -221,32 +226,22 @@ section\n \n line 44\n line 45\n-line 46\n-line 47\n-line 48\n-line 49\n-line 50\n+line 51\n+line 52\n+line 53\n line 54\n line 55\n-line 56\n-line 57\n-line 58\n line 59\n-line 60\n \n line 61\n \n line 62\n-line 63\n line 64\n-line 65\n-line 66\n+line 67\n line 68\n line 69\n-line 70\n-line 71\n+line 72\n line 73\n-line 74\n line 75\n \n line 76\n@@ -266,10 +261,9 @@ section\n line 77\n \n line 78\n-line 79\n+line 80\n line 81\n line 82\n-line 83\n line 84\n line 85\n line 86\n@@ -414,7 +408,6 @@ section\n line 87\n line 88\n line 89\n-line 90\n line 91\n line 92\n line 93\n--- a/dir1/file2.ts\n+++ b/dir1/file2.ts\n@@ -37,7 +37,7 @@ section\n line 94\n line 95\n line 96\n-line 97\n+line 98\n line 99\n line 100\n line 101\n"
+  },
+  {
+    "name": "att-20261104-23941-md-47",
+    "files": 1,
+    "diff": "--- a/dir1/file1.ts\n+++ b/dir1/file1.ts\n@@ -1,9 +1,25 @@ section\n-line 1\n+line 2\n line 3\n line 4\n line 5\n-line 6\n+line 7\n line 8\n line 9\n line 10\n-line 11\n+line 12\n+line 13\n+line 14\n+line 15\n+line 16\n+line 17\n+line 18\n+\n+line 19\n+line 20\n+line 21\n+line 22\n+line 23\n+line 24\n+line 25\n+line 26\n+line 27\n+line 28\n+line 29\n+line 30\n+line 31\n+line 32\n+line 33\n+line 34\n+line 35\n\n@@ -53,6 +69,7 @@ section\n line 36\n line 37\n+line 38\n \n line 39\n line 40\n@@ -116,7 +133,7 @@ section\n line 41\n line 42\n-line 43\n+line 44\n line 45\n line 46\n line 47"
+  },
+  {
+    "name": "att-20261104-23949-md-47",
+    "files": 1,
+    "diff": "--- a/dir1/file1.ts\n+++ b/dir1/file1.ts\n@@ -1,9 +1,25 @@ section\n-line 1\n+line 2\n line 3\n line 4\n line 5\n-line 6\n+line 7\n line 8\n line 9\n line 10\n-line 11\n+line 12\n+line 13\n+line 14\n+line 15\n+line 16\n+line 17\n+line 18\n+\n+line 19\n+line 20\n+line 21\n+line 22\n+line 23\n+line 24\n+line 25\n+line 26\n+line 27\n+line 28\n+line 29\n+line 30\n+line 31\n+line 32\n+line 33\n+line 34\n+line 35\n\n@@ -53,6 +69,7 @@ section\n line 36\n line 37\n+line 38\n \n line 39\n line 40\n@@ -116,7 +133,7 @@ section\n line 41\n line 42\n-line 43\n+line 44\n line 45\n line 46\n line 47"
+  },
+  {
+    "name": "att-20261103-23036-md-239",
+    "files": 2,
+    "diff": "--- a/dir1/file1.yml\n+++ b/dir1/file1.yml\n@@ section\n line 1\n+line 2\n+line 3\n+line 4\n+line 5\n@@ section\n line 6\n+line 7\n+line 8\n--- a/dir1/file2.sh\n+++ b/dir1/file2.sh\n@@ section\n line 9\n+line 10\n+line 11\n@@ section\n line 12\n+line 13\n+line 14\n line 15"
+  }
+]

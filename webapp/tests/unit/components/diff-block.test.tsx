@@ -55,12 +55,12 @@ describe('DiffBlock', () => {
     expect(screen.getByRole('button', { name: '原文' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('计数异常只原文 + 提示，切换锁定在原文', async () => {
+  it('计数异常也按内容渲染：无提示、阅读可用、行号用声明值', async () => {
     const { container } = render(<DiffBlock source={'@@ -1,2 +1,2 @@\n-a\n'} />)
-    expect(screen.getByText('无法解析，按原文显示')).not.toBeNull()
-    await waitFor(() => expect(container.querySelector('.diff-source')).not.toBeNull())
-    expect(screen.getByRole('button', { name: '阅读' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '原文' }).getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('.diff-review')).not.toBeNull()
+    expect(screen.queryByText('无法解析，按原文显示')).toBeNull()
+    expect(screen.getByRole('button', { name: '阅读' }).getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('.diff-review-hunk-header')?.textContent).toContain('旧 1-2')
   })
 
   it('超长纯文本，不调用 Shiki', () => {
