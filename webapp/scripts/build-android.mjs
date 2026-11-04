@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -43,6 +43,12 @@ const assetsIndex = process.argv.indexOf('--assets-dir')
 const assetsArg = assetsIndex >= 0 ? process.argv[assetsIndex + 1] : undefined
 if (assetsArg?.startsWith('--')) throw new Error('--assets-dir 需要一个目录')
 const assetsDir = assetsArg ? resolve(assetsArg) : undefined
+// 复用 build-all 已构建的 web 产物：给了 --webapp-dist 就不再自己跑 tsc + vite。
+const webappDistIndex = process.argv.indexOf('--webapp-dist')
+const webappDistArg = webappDistIndex >= 0 ? process.argv[webappDistIndex + 1] : undefined
+if (webappDistIndex >= 0 && (!webappDistArg || webappDistArg.startsWith('--')))
+  throw new Error('--webapp-dist 需要一个目录')
+const webappDist = webappDistArg ? resolve(webappDistArg) : undefined
 const editionSuffix = edition === 'server' ? 'Server' : 'Standard'
 const apkSuffix = edition === 'server' ? 'server' : 'standard'
 process.env.BEECODEAI_APP_ENV = deployment
@@ -63,11 +69,16 @@ function run(command, args, cwd = webappRoot) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
-rmSync(webOutput, { recursive: true, force: true })
+// 复用的产物就是 webapp/dist 本身时不要删它——build-all 传的就是这个路径。
+const reuseInPlace = webappDist !== undefined && webappDist === webOutput
+if (!reuseInPlace) rmSync(webOutput, { recursive: true, force: true })
 rmSync(androidBuild, { recursive: true, force: true })
 rmSync(outputPath, { recursive: true, force: true })
 
-run(npm, ['run', 'build:production', '--', '--output', webOutput])
+// Capacitor 只认 webapp/dist，所以复用外部产物时把它复制过来，而不是在 dist 之外再指一个目录。
+if (webappDist) {
+  if (!reuseInPlace) cpSync(webappDist, webOutput, { recursive: true })
+} else run(npm, ['run', 'build:production', '--', '--output', webOutput])
 
 // 服务端版的运行时产物（Termux 包、Pi、server、daemon、Meilisearch、shim、清单）全部由
 // deploy/android-runtime/build.mjs 拼装，这里只负责传参。跨顶层模块走命令行，不 import。

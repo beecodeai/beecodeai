@@ -65,12 +65,13 @@ Workfile 使用 `mention://workfile/<computerId>/<fileId>.<ext>` 引用 Agent ex
 
 ## Container
 
-The production image includes the Server, migrations and Web static output on one listener. Build from the repository root with the A1 Build ID:
+The production image packs the Server, migrations and Web static output behind one listener. It is assembled rather than built in-container: the host produces `webapp/dist` and `build/server-dist`, and the image only copies them.
 
 ```bash
-BUILD_ID=<A1_BUILD_ID>
-docker build --build-arg BEECODEAI_BUILD_ID="$BUILD_ID" \
-  -f server/Dockerfile -t "beecodeai-server:$BUILD_ID" .
+node deploy/build-all.mjs     # produces webapp/dist, build/server-dist and the release artifacts
+node deploy/build-server.mjs  # or: just the base image (no /dl), building the host outputs first
 ```
 
-Deploy through the generated package installer [`deploy/installer/install.sh`](../deploy/installer/install.sh): it starts PostgreSQL 17, Meilisearch and Server by default. For local-only work use the default Dockerfile target (`server`, no `/dl`); the deployable image uses target `server-with-artifacts`. See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.
+A bare `docker build -f server/Dockerfile .` therefore does not work on its own: the build context has no `build/server-dist` / `webapp/dist` until the host build has run.
+
+For a local image without the `/dl` payload use `node deploy/build-server.mjs` (target `server`); the deployable image uses target `server-with-artifacts`. Deploy through the generated package installer [`deploy/installer/install.sh`](../deploy/installer/install.sh): it starts PostgreSQL 17, Meilisearch and Server by default. See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.

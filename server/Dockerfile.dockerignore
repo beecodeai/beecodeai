@@ -1,5 +1,4 @@
 **/node_modules
-**/dist
 **/data
 **/coverage
 **/.git
@@ -12,15 +11,21 @@ webapp/tests
 webapp/scripts/playwright-android
 webapp/scripts/qa-tests
 server/tests
+# 镜像复用宿主构建好的 web 产物，不再在镜像内 vite build；
+# 其余 dist（webapp/android 等）仍然排除。
+**/dist
+!webapp/dist
+!webapp/dist/**
 # drizzle-kit 的 schema 快照只用于本地生成迁移 diff；运行期 migrator 只读
 # meta/_journal.json 与 journal 引用的 *.sql。
 server/drizzle/meta/*_snapshot.json
-# 由 scripts/assemble-pdfjs-viewer.mjs 生成的运行时资产（gitignore）。镜像内会从 vendor
-# 归档 + pdfjs-dist 全量重建，无需把 host 生成的目录放进构建上下文。
+# 由 scripts/assemble-pdfjs-viewer.mjs 生成的运行时资产（gitignore），已包含在宿主构建的 webapp/dist 里。
 webapp/public/pdfjs-viewer
 # 仓库约定的临时目录（.gitignore 同义），会不受控增长；不进入构建上下文。
 **/tmp
-# build/ 只在构建机存在；只放行 server 镜像需要的制品上下文。
+# build/ 只在构建机存在；放行镜像需要装配的宿主产物。
 build/*
+!build/server-dist
+!build/server-dist/**
 !build/server-artifacts
 !build/server-artifacts/**

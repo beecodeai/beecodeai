@@ -101,6 +101,11 @@ async function publish(buildId, username, password, arm64Ref) {
 		throw new Error("missing " + artifacts + "/metadata.json; run deploy/build-all.mjs first");
 	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
 	if (metadata.buildId !== buildId) throw new Error("server-artifacts metadata buildId mismatch");
+	// 镜像是装配式：这两份宿主产物必须在 build-all 里产生过，否则 docker COPY 只会报路径不存在。
+	for (const required of ["build/server-dist", "webapp/dist"]) {
+		if (!existsSync(join(root, required)))
+			throw new Error("missing " + required + "; run deploy/build-all.mjs first");
+	}
 
 	console.log("publish build " + buildId);
 	for (const entry of ensurePublicRepos(IMAGES.map((spec) => NAMESPACE + "/" + spec.ref)))

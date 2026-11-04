@@ -1,0 +1,18 @@
+# Windows 编译只需要 Rust 源码、路径依赖与前端产物；其余一律不进上下文。
+**
+!daemon
+!daemon/desktop
+!daemon/desktop/src-tauri
+!daemon/desktop/src-tauri/**
+!daemon/desktop/host-protocol
+!daemon/desktop/host-protocol/**
+!daemon/desktop/toolchain
+!daemon/desktop/toolchain/**
+!daemon/desktop/src-tauri/binaries
+!daemon/desktop/src-tauri/binaries/**
+!webapp/dist
+!webapp/dist/**
+!server
+!server/tests
+!server/tests/fixtures
+!server/tests/fixtures/**
