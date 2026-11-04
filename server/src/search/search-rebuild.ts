@@ -12,6 +12,7 @@ import {
   type SearchDocument,
   taskSearchDocument,
 } from './search-documents.js'
+import { SEARCH_EVENT_LIMIT } from './search-outbox.js'
 import type { SearchIndexClient } from './search-service.js'
 
 export async function runSearchRebuild(
@@ -97,15 +98,17 @@ export async function runSearchRebuild(
         id: number
         taskId: number
         repoId: number
+        title: string
         content: string
         createdAt: number
       }>(sql`
-        SELECT ranked.id, ranked."taskId", ranked.content, ranked."createdAt"
+        SELECT ranked.id, ranked."taskId", ranked.title, ranked.content, ranked."createdAt"
         FROM (
           SELECT
             ${taskEvents.id} AS id,
             ${taskEvents.taskId} AS "taskId",
             ${tasks.repoId} AS "repoId",
+            ${tasks.title} AS title,
             ${taskEvents.content} AS content,
             ${taskEvents.createdAt} AS "createdAt",
             row_number() OVER (
@@ -116,12 +119,13 @@ export async function runSearchRebuild(
           INNER JOIN ${tasks} ON ${tasks.id} = ${taskEvents.taskId}
           WHERE ${inArray(taskEvents.taskId, taskIds)}
         ) AS ranked
-        WHERE ranked.ordinal <= 1000
+        WHERE ranked.ordinal <= ${SEARCH_EVENT_LIMIT}
           AND length(trim(ranked.content)) > 0
         ORDER BY ranked."taskId", ranked.id
       `)
       const teamByTask = new Map(taskRows.map((task) => [task.id, task.teamId]))
       const repoByTask = new Map(taskRows.map((task) => [task.id, task.repoId]))
+      const titleByTask = new Map(taskRows.map((task) => [task.id, task.title]))
       const attachmentRows = await db
         .select({
           id: attachments.id,
@@ -150,13 +154,15 @@ export async function runSearchRebuild(
             taskId: attachment.taskId,
             teamId,
             repoId,
+            title: titleByTask.get(attachment.taskId) ?? '',
             createdAt: attachment.createdAt,
             content,
           }),
         )
       }
       const documents: SearchDocument[] = [
-        ...taskRows.map(taskSearchDocument),
+        // 任务文档 = 标题 + 描述（描述为空时不带 content）。
+        ...taskRows.map((task) => taskSearchDocument(task)),
         ...eventRows.rows.flatMap((event) => {
           const teamId = teamByTask.get(event.taskId)
           const repoId = repoByTask.get(event.taskId)
@@ -288,9 +294,9 @@ export function chunkSearchDocuments(
 }
 
 function documentBytes(document: SearchDocument): number {
-  const title = 'title' in document ? document.title : ''
-  // 256 字节覆盖 id/kind/任务与仓库字段及 JSON 结构开销；内容按 UTF-8 字节计。
-  return Buffer.byteLength(title) + Buffer.byteLength(document.content ?? '') + 256
+  // 任务文档没有 content；其余文档都有 title。256 字节覆盖 id/kind/任务与仓库字段及 JSON 结构开销。
+  const content = 'content' in document ? document.content : ''
+  return Buffer.byteLength(document.title) + Buffer.byteLength(content) + 256
 }
 
 function rebuildErrorCode(error: unknown): string {

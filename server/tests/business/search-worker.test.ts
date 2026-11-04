@@ -92,6 +92,7 @@ describe('search outbox worker', () => {
     expect(client.calls[0]).toMatchObject([
       'tasks',
       [
+        // 任务文档 = 标题 + 描述
         {
           id: 'task_1',
           taskId: 1,
@@ -101,12 +102,14 @@ describe('search outbox worker', () => {
           title: 'Current title',
           content: 'Current body',
         },
+        // 事件文档带上任务标题
         {
           id: 'event_1',
           taskId: 1,
           teamId: 1,
           createdAt: 1,
           kind: 'event',
+          title: 'Current title',
           content: 'Event body',
         },
       ],
@@ -131,8 +134,11 @@ describe('search outbox worker', () => {
       { kind: 'task', sourceId: 1, availableAt: 1, createdAt: 1 },
       { kind: 'task', sourceId: 2, availableAt: 1, createdAt: 2 },
     ])
+    let call = 0
     const client = writer(async (_indexUid, documents) => {
-      if (documents.length > 1) throw new MeilisearchError('invalid_document', 'batch failed', true)
+      call += 1
+      // 只让第一批失败，逐条重试时任务 1 的文档应正常写入。
+      if (call === 1) throw new MeilisearchError('invalid_document', 'batch failed', true)
       if (documents[0]?.id === 'task_2')
         throw new MeilisearchError('invalid_document', 'document failed', true)
       return 1
@@ -195,8 +201,11 @@ describe('search outbox worker', () => {
       { kind: 'task', sourceId: 2, availableAt: 1, createdAt: 2 },
       { kind: 'event', sourceId: 1, availableAt: 1, createdAt: 3 },
     ])
-    const client = writer(async (_indexUid, documents) => {
-      if (documents.length > 1) throw new MeilisearchError('invalid_document', 'batch failed', true)
+    let call = 0
+    const client = writer(async () => {
+      call += 1
+      // 第一批显式失败 → 进入逐条重试；之后遇到传输失败 → 整批退避、不再逐条重试。
+      if (call === 1) throw new MeilisearchError('invalid_document', 'batch failed', true)
       throw new MeilisearchError('unavailable', 'offline')
     })
     const worker = new SearchOutboxWorker(target.database.orm, client, {
@@ -322,7 +331,7 @@ describe('search outbox worker', () => {
     expect(client.calls).toHaveLength(1)
     expect(client.calls[0]).toMatchObject([
       'tasks',
-      [{ id: 'task_1', kind: 'task', title: 'Current title' }],
+      [{ id: 'task_1', kind: 'task', title: 'Current title', content: 'Current body' }],
     ])
     expect(log).toHaveBeenCalledWith(
       '[search] attachment text unreadable',
@@ -332,6 +341,40 @@ describe('search outbox worker', () => {
         code: 'ENOENT',
       }),
     )
+    expect(await target.database.orm.select().from(searchOutbox)).toEqual([])
+  })
+
+  it('rewrites the task document without content when the description is empty', async () => {
+    const target = await database()
+    await target.database.orm.insert(tasks).values({
+      id: 2,
+      repoId: 1,
+      teamId: 1,
+      title: 'No description',
+      status: 'open',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    await target.database.orm.insert(searchOutbox).values({
+      kind: 'task',
+      sourceId: 2,
+      availableAt: 1,
+      createdAt: 1,
+    })
+    const client = writer()
+    const worker = new SearchOutboxWorker(target.database.orm, client, {
+      attachmentDir: attachmentRoot(),
+      now: () => 100,
+    })
+
+    expect(await worker.processOnce()).toBe(1)
+
+    // 覆盖写任务文档：不带 content，旧描述随之消失
+    expect(client.calls[0]).toMatchObject([
+      'tasks',
+      [{ id: 'task_2', kind: 'task', title: 'No description' }],
+    ])
+    expect((client.calls[0]?.[1] as Array<Record<string, unknown>>)[0]).not.toHaveProperty('content')
     expect(await target.database.orm.select().from(searchOutbox)).toEqual([])
   })
 })

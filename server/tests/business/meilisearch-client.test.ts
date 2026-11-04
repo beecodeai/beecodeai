@@ -84,7 +84,8 @@ describe('Meilisearch HTTP client', () => {
         offset: 10,
         limit: 10,
         matchingStrategy: 'all',
-        attributesToRetrieve: ['taskId', 'teamId', 'repoId', 'kind'],
+        sort: ['createdAt:desc'],
+        attributesToRetrieve: ['taskId', 'teamId', 'repoId'],
         attributesToCrop: ['title:30', 'content:5'],
         attributesToHighlight: ['title', 'content'],
         cropMarker: '…',
@@ -92,7 +93,36 @@ describe('Meilisearch HTTP client', () => {
         highlightPostTag: '__END__',
       },
     })
-    expect(result).toMatchObject({ estimatedTotalHits: 21, hits: [{ taskId: 3, kind: 'event' }] })
+    expect(result).toMatchObject({ estimatedTotalHits: 21, hits: [{ taskId: 3 }] })
+  })
+
+  it('configures createdAt as sortable and deletes documents with a batch POST', async () => {
+    const requests: Array<{ method: string; path: string; body: unknown }> = []
+    const url = await fakeMeilisearch(async (request) => {
+      const path = new URL(request.url).pathname
+      requests.push({
+        method: request.method,
+        path,
+        body: request.method === 'GET' ? null : await request.json().catch(() => null),
+      })
+      // 任务轮询走 /tasks?uids=...：直接返回成功，避免 runTask 等到超时。
+      if (request.method === 'GET' && path === '/tasks') {
+        const uids = (new URL(request.url).searchParams.get('uids') ?? '')
+          .split(',')
+          .filter(Boolean)
+          .map(Number)
+        return Response.json({ results: uids.map((uid) => ({ uid, status: 'succeeded' })) })
+      }
+      return Response.json({ taskUid: requests.length })
+    })
+    const client = new MeilisearchClient({ url, apiKey: 'test-key', timeoutMs: 1_000 })
+
+    await client.updateSettings('tasks')
+
+    const settings = requests.find((item) => item.path === '/indexes/tasks/settings')
+    expect(settings?.method).toBe('PATCH')
+    expect(settings?.body).toMatchObject({ sortableAttributes: ['createdAt'] })
+    expect(requests.some((item) => item.path.startsWith('/tasks'))).toBe(true)
   })
 
   it('waits for asynchronous document tasks to succeed', async () => {

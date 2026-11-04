@@ -99,6 +99,10 @@ class FakeSearchClient implements SearchIndexClient {
     step: string | null
   } | null = null
   failBulkProgress = false
+  /** 第一次 addDocuments 永远不返回，用来验证 tick 超时看门狗。 */
+  hangFirstAdd = false
+  /** 第一次 updateSettings 永远不返回，用来验证 ensureIndexSchema 挂住时的看门狗。 */
+  hangFirstSettings = false
 
   async search(): Promise<MeilisearchSearchResult> {
     return { hits: [], estimatedTotalHits: 0 }
@@ -114,10 +118,18 @@ class FakeSearchClient implements SearchIndexClient {
   }
   async updateSettings(indexUid: string): Promise<number> {
     this.calls.push({ name: 'settings', value: indexUid })
+    if (this.hangFirstSettings) {
+      this.hangFirstSettings = false
+      return new Promise<number>(() => undefined)
+    }
     return 2
   }
   async addDocuments(indexUid: string, documents: SearchDocument[]): Promise<number> {
     this.calls.push({ name: 'add', value: { indexUid, documents } })
+    if (this.hangFirstAdd) {
+      this.hangFirstAdd = false
+      return new Promise<number>(() => undefined)
+    }
     if (this.failAdd) throw this.addError
     return 3
   }
@@ -200,9 +212,12 @@ describe('search index rebuild', () => {
     }
     expect(added.indexUid).toBe(`tasks_build_${operation.id}`)
     expect(added.documents).toMatchObject([
-      { id: 'task_1', kind: 'task', title: 'First', createdAt: 11 },
+      // 任务文档 = 标题 + 描述
+      { id: 'task_1', kind: 'task', title: 'First', content: 'First body', createdAt: 11 },
+      // 任务 2 没有描述：不带 content
       { id: 'task_2', kind: 'task', title: 'Second', createdAt: 12 },
-      { id: 'event_1', kind: 'event', content: 'Event one', createdAt: 21 },
+      // 事件文档带上所属任务标题
+      { id: 'event_1', kind: 'event', title: 'First', content: 'Event one', createdAt: 21 },
     ])
     expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(1)
     expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
@@ -482,6 +497,8 @@ describe('search index rebuild', () => {
       repoId: 1,
       createdAt: 31,
       kind: 'attachment',
+      // 附件文档也带上所属任务标题
+      title: 'First',
       content: '# 搜索标题\n\n附件正文',
     })
     expect(documents.some((document) => document.id === `attachment_${image.id}`)).toBe(false)
@@ -490,9 +507,134 @@ describe('search index rebuild', () => {
       '[search] attachment text unreadable',
       expect.objectContaining({ attachmentId: missing.id, filename: 'missing.md', code: 'ENOENT' }),
     )
+    // 任务 1 文档 + 任务 2 文档 + 事件文档 + 附件文档
     expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
       { indexedDocuments: 4 },
     ])
+  })
+
+  it('keeps consuming the outbox after a hung worker tick times out', async () => {
+    const target = await database()
+    const client = new FakeSearchClient()
+    client.hangFirstAdd = true
+    const search = new SearchService(target.database.orm, {
+      url: 'http://example.test',
+      apiKey: 'key',
+      indexName: 'tasks',
+      attachmentDir: attachmentRoot(),
+      syncIntervalMs: 60_000,
+      requestTimeoutMs: 1_000,
+      taskTimeoutMs: 1_000,
+      tickTimeoutMs: 200,
+      client,
+      now: () => 100,
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    // 启动时 outbox 为空，先把服务拉起来（activeIndex = true）
+    await search.start()
+    await target.database.orm.insert(searchOutbox).values({
+      kind: 'event',
+      sourceId: 1,
+      availableAt: 1,
+      createdAt: 1,
+    })
+
+    // 第一次：worker 卡在 addDocuments，看门狗超时后让出 tick（工作项仍在 outbox）
+    await search.processOnce()
+    expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(1)
+
+    // 超时日志要指出真正卡住的阶段，而不是外层的 'tick'
+    expect(log).toHaveBeenCalledWith(
+      '[search] tick timed out',
+      expect.objectContaining({ phase: 'worker' }),
+    )
+
+    // 第二次：不再卡住，能正常消费并清掉工作项
+    await search.processOnce()
+    expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(0)
+    await search.stop()
+  })
+
+  it('keeps consuming across ticks after a hung worker tick (timer path)', async () => {
+    const target = await database()
+    const client = new FakeSearchClient()
+    client.hangFirstAdd = true
+    const search = new SearchService(target.database.orm, {
+      url: 'http://example.test',
+      apiKey: 'key',
+      indexName: 'tasks',
+      attachmentDir: attachmentRoot(),
+      syncIntervalMs: 10,
+      requestTimeoutMs: 1_000,
+      taskTimeoutMs: 1_000,
+      tickTimeoutMs: 200,
+      client,
+      now: () => Date.now(),
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await search.start()
+    await target.database.orm.insert(searchOutbox).values({
+      kind: 'event',
+      sourceId: 1,
+      availableAt: 1,
+      createdAt: 1,
+    })
+
+    // 第一次 tick 会卡在 addDocuments，看门狗超时后必须让后续 tick 继续消费
+    await vi.waitFor(
+      async () => {
+        expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(0)
+      },
+      { timeout: 3_000, interval: 25 },
+    )
+    expect(log).toHaveBeenCalledWith(
+      '[search] tick timed out',
+      expect.objectContaining({ phase: 'worker' }),
+    )
+    await search.stop()
+  })
+
+  it('keeps consuming across ticks when ensureIndexSchema hangs', async () => {
+    const target = await database()
+    const client = new FakeSearchClient()
+    let indexName = 'tasks'
+    const search = new SearchService(target.database.orm, {
+      url: 'http://example.test',
+      apiKey: 'key',
+      indexName: 'tasks',
+      attachmentDir: attachmentRoot(),
+      syncIntervalMs: 10,
+      requestTimeoutMs: 1_000,
+      taskTimeoutMs: 1_000,
+      tickTimeoutMs: 200,
+      client,
+      configSource: async () => ({ url: 'http://example.test', apiKey: 'key', indexName }),
+      now: () => Date.now(),
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await search.start()
+    client.hangFirstSettings = true
+    // 换索引名触发配置变更：schemaChecked 重置，下一次 tick 会重新跑 ensureIndexSchema
+    indexName = 'tasks2'
+    await search.reloadConfig()
+    await target.database.orm.insert(searchOutbox).values({
+      kind: 'event',
+      sourceId: 1,
+      availableAt: 1,
+      createdAt: 1,
+    })
+
+    await vi.waitFor(
+      async () => {
+        expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(0)
+      },
+      { timeout: 3_000, interval: 25 },
+    )
+    expect(log).toHaveBeenCalledWith(
+      '[search] tick timed out',
+      expect.objectContaining({ phase: 'ensureIndexSchema' }),
+    )
+    await search.stop()
   })
 
   it('chunks rebuild documents by accumulated content bytes as well as document count', () => {
@@ -500,6 +642,8 @@ describe('search index rebuild', () => {
       id: `attachment_${index}`,
       taskId: 1,
       teamId: 1,
+      repoId: 1,
+      title: '',
       createdAt: 1,
       kind: 'attachment',
       content: 'a'.repeat(100),

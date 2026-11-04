@@ -23,16 +23,19 @@ export function parseHighlightedText(value: string, start: string, end: string):
   return { parts }
 }
 
+/**
+ * 选出卡片摘要要展示的片段：只有正文片段本身带高亮时才返回它，否则返回空 parts，
+ * 界面据此不渲染摘要行（避免「标题 + 同一行标题」重复）。
+ *
+ * 不能用 kind 判断：描述/事件文档也可能只命中标题，那时 content 不含高亮，
+ * 拿它当摘要会显示一段与查询无关的正文。
+ */
 export function selectSearchMatch(
-  formatted: { kind: 'task' | 'event' | 'attachment'; title?: string; content?: string },
+  formatted: { content?: string },
   start: string,
   end: string,
 ): SearchText {
-  if (formatted.kind === 'event' && formatted.content !== undefined)
-    return parseHighlightedText(formatted.content, start, end)
-  const value =
-    formatted.content?.includes(start) && formatted.content !== undefined
-      ? formatted.content
-      : (formatted.title ?? formatted.content ?? '')
-  return parseHighlightedText(value, start, end)
+  const content = formatted.content
+  if (content === undefined || !content.includes(start)) return { parts: [] }
+  return parseHighlightedText(content, start, end)
 }

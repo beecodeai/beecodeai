@@ -134,11 +134,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     return [
       {
         task,
-        match: selectSearchMatch(
-          { kind: hit.kind, ...hit._formatted },
-          highlightStart,
-          highlightEnd,
-        ),
+        match: selectSearchMatch(hit._formatted, highlightStart, highlightEnd),
       },
     ]
   })

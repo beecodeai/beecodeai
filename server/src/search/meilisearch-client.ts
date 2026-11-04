@@ -51,7 +51,6 @@ export type MeilisearchHit = {
   taskId: number
   teamId: number
   repoId: number
-  kind: 'task' | 'event' | 'attachment'
   _formatted: { title?: string; content?: string }
 }
 
@@ -118,7 +117,9 @@ export class MeilisearchClient {
       offset: input.offset,
       limit: 10,
       matchingStrategy: 'all',
-      attributesToRetrieve: ['taskId', 'teamId', 'repoId', 'kind'],
+      // 同分（相关度相同）时按内容创建时间倒序，最近有内容的任务在前。
+      sort: ['createdAt:desc'],
+      attributesToRetrieve: ['taskId', 'teamId', 'repoId'],
       attributesToCrop: ['title:30', 'content:5'],
       attributesToHighlight: ['title', 'content'],
       cropMarker: '…',
@@ -261,6 +262,8 @@ export class MeilisearchClient {
       body: JSON.stringify({
         searchableAttributes: ['title', 'content'],
         filterableAttributes: ['teamId', 'repoId', 'createdAt'],
+        // 同分时按内容创建时间倒序（见 search() 的 sort）。
+        sortableAttributes: ['createdAt'],
         distinctAttribute: 'taskId',
         pagination: { maxTotalHits: 5_000 },
         typoTolerance: { disableOnNumbers: true },

@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { searchOutbox } from '../../src/db/schema.js'
+import { attachments, searchOutbox, taskEvents } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -116,6 +116,50 @@ describe('search outbox route integration', () => {
       { kind: 'task', sourceId: taskId },
       { kind: 'task', sourceId: taskId },
     ])
+  })
+
+  it('re-enqueues only the indexed event window plus attachments when the title changes', async () => {
+    const repoId = await createRepo('search-rename')
+    const taskId = await createTask(repoId, 'Body')
+    // 只有 Markdown 会被索引：非 Markdown 不该在改名时入队。
+    await target.database.orm.insert(attachments).values([
+      {
+        taskId,
+        createdByUserId: null,
+        filename: 'note.md',
+        extension: 'md',
+        sizeBytes: 3,
+        createdAt: 1,
+      },
+      {
+        taskId,
+        createdByUserId: null,
+        filename: 'image.png',
+        extension: 'png',
+        sizeBytes: 3,
+        createdAt: 2,
+      },
+    ])
+    // 超过索引上限：只有前 1000 条事件在索引窗口内，改名不能把它们补进来。
+    await target.database.orm.insert(taskEvents).values(
+      Array.from({ length: 1001 }, (_, index) => ({
+        taskId,
+        type: 'comment',
+        authorType: 'user',
+        createdAt: index + 1,
+        content: `event-${index + 1}`,
+      })),
+    )
+    await target.database.orm.delete(searchOutbox)
+
+    const renamed = await rpc('task/update', { id: taskId, title: '重命名后' })
+    expect(renamed.response.status).toBe(200)
+
+    const rows = await target.database.orm.select().from(searchOutbox)
+    expect(rows.filter((row) => row.kind === 'task')).toHaveLength(1)
+    // 只入队 note.md；image.png 不是 Markdown，不该产生 outbox 行
+    expect(rows.filter((row) => row.kind === 'attachment')).toHaveLength(1)
+    expect(rows.filter((row) => row.kind === 'event')).toHaveLength(1000)
   })
 
   it('refreshes the Task and its eligible non-empty Events after a Repo change', async () => {

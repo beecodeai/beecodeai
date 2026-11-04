@@ -19,7 +19,10 @@ export interface SearchWriter {
 }
 
 type Work = typeof searchOutbox.$inferSelect
-type PreparedWork = { work: Work; document: SearchDocument | null }
+type PreparedWork = {
+  work: Work
+  documents: SearchDocument[]
+}
 
 export class SearchOutboxWorker {
   private readonly now: () => number
@@ -59,26 +62,26 @@ export class SearchOutboxWorker {
     const latest = new Map<string, Work>()
     for (const row of selected) latest.set(`${row.kind}:${row.sourceId}`, row)
     const prepared = await this.prepare([...latest.values()])
-    const documents = prepared.flatMap((item) => (item.document ? [item.document] : []))
+    const documents = prepared.flatMap((item) => item.documents)
     if (documents.length === 0) {
       await Promise.all(prepared.map((item) => this.complete(item.work)))
       return selected.length
     }
 
     try {
-      await this.writer.addDocuments(this.indexName, documents)
+      await this.apply(documents)
       await Promise.all(prepared.map((item) => this.complete(item.work)))
     } catch (error) {
       if (error instanceof MeilisearchError && error.explicitTaskFailure) {
         for (let index = 0; index < prepared.length; index += 1) {
           const item = prepared[index]
           if (!item) continue
-          if (!item.document) {
+          if (item.documents.length === 0) {
             await this.complete(item.work)
             continue
           }
           try {
-            await this.writer.addDocuments(this.indexName, [item.document])
+            await this.apply(item.documents)
             await this.complete(item.work)
           } catch (itemError) {
             const code = errorCode(itemError)
@@ -97,6 +100,10 @@ export class SearchOutboxWorker {
       }
     }
     return selected.length
+  }
+
+  private async apply(documents: SearchDocument[]): Promise<void> {
+    if (documents.length > 0) await this.writer.addDocuments(this.indexName, documents)
   }
 
   private async prepare(work: Work[]): Promise<PreparedWork[]> {
@@ -136,6 +143,8 @@ export class SearchOutboxWorker {
               taskId: taskEvents.taskId,
               teamId: tasks.teamId,
               repoId: tasks.repoId,
+              // 标题进内容文档：标题词 + 这条正文里的词才能在同一个文档里命中。
+              title: tasks.title,
               content: taskEvents.content,
               createdAt: taskEvents.createdAt,
             })
@@ -162,6 +171,7 @@ export class SearchOutboxWorker {
               createdAt: attachments.createdAt,
               teamId: tasks.teamId,
               repoId: tasks.repoId,
+              title: tasks.title,
             })
             .from(attachments)
             .innerJoin(tasks, eq(tasks.id, attachments.taskId))
@@ -174,7 +184,7 @@ export class SearchOutboxWorker {
                 taskRepoNotDeleted(this.db),
               ),
             )
-    const taskById = new Map(taskRows.map((row) => [row.id, taskSearchDocument(row)]))
+    const taskById = new Map(taskRows.map((row) => [row.id, row]))
     const eventById = new Map(eventRows.map((row) => [row.id, eventSearchDocument(row)]))
     const attachmentById = new Map<number, SearchDocument>()
     for (const row of attachmentRows) {
@@ -192,20 +202,25 @@ export class SearchOutboxWorker {
           taskId: row.taskId,
           teamId: row.teamId,
           repoId: row.repoId,
+          title: row.title,
           createdAt: row.createdAt,
           content,
         }),
       )
     }
-    return work.map((item) => ({
-      work: item,
-      document:
-        item.kind === 'task'
-          ? (taskById.get(item.sourceId) ?? null)
-          : item.kind === 'event'
-            ? (eventById.get(item.sourceId) ?? null)
-            : (attachmentById.get(item.sourceId) ?? null),
-    }))
+    return work.map((item) => {
+      if (item.kind === 'task') {
+        const row = taskById.get(item.sourceId)
+        if (!row) return { work: item, documents: [] }
+        return { work: item, documents: [taskSearchDocument(row)] }
+      }
+      if (item.kind === 'event') {
+        const document = eventById.get(item.sourceId)
+        return { work: item, documents: document ? [document] : [] }
+      }
+      const document = attachmentById.get(item.sourceId)
+      return { work: item, documents: document ? [document] : [] }
+    })
   }
 
   private async complete(work: Work): Promise<void> {
