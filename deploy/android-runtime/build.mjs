@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -182,6 +182,23 @@ function runCapture(command, args, options = {}) {
 }
 
 /** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
+/**
+ * 包名 ≠ 命令名的补链。
+ *
+ * netcat-openbsd 只提供 usr/bin/netcat-openbsd，没有 nc：不补链的话 `nc` 会按 PATH
+ * 落到 /system/bin/nc（toybox），我们打包的这份永远调不到。这里在解包后的 prefix 里
+ * 补符号链接，manifest 会按符号链接生成 LINK 行，安装器照常重建。
+ */
+function ensureCompatLinks(prefixRoot) {
+	const targets = [['usr/bin/nc', 'netcat-openbsd']]
+	for (const [linkPath, target] of targets) {
+		const link = join(prefixRoot, linkPath)
+		if (!existsSync(join(prefixRoot, 'usr/bin', target)) || existsSync(link)) continue
+		symlinkSync(target, link)
+		log(`补符号链接：${linkPath} -> ${target}`)
+	}
+}
+
 export function extractPrefix({ debs, lock, cacheRoot }) {
 	const key = createHash('sha256')
 		.update(debs.map((d) => d.sha256).join('\n'))
@@ -192,6 +209,7 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
 	const prefixRoot = join(root, 'data/data/com.termux/files/usr')
 	if (existsSync(join(root, '.complete')) && existsSync(prefixRoot)) {
 		log(`复用 prefix 缓存：${root}`)
+		ensureCompatLinks(prefixRoot)
 		return prefixRoot
 	}
 	rmSync(root, { recursive: true, force: true })
@@ -200,6 +218,7 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
 		runCapture('dpkg-deb', ['-x', entry.path, root])
 	}
 	if (!existsSync(prefixRoot)) fail(`deb 解包后没有 prefix：${prefixRoot}`)
+	ensureCompatLinks(prefixRoot)
 	// 标记放在最后，避免中断的解包被当成完整缓存复用。
 	mkdirSync(join(root, '.complete'), { recursive: true })
 	log(`解包 ${debs.length} 个 deb → ${prefixRoot}`)
