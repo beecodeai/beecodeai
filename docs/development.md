@@ -2,6 +2,8 @@
 
 测试环境、提交惯例与日常开发约定。部署与发布见 [release-build.md](./release-build.md)、[deployment-runbook.md](./deployment-runbook.md)、[deploy-daemon.md](./deploy-daemon.md)。
 
+界面 / 原型改动先读 [prototype-design.md](./prototype-design.md)。
+
 ## 测试
 
 ### 测试指标
