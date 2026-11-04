@@ -146,7 +146,11 @@ describe('Windows desktop icon assets', () => {
       assert.equal(width, height)
       sizes.push(width)
     }
-    assert.deepEqual(sizes, [16, 20, 24, 32, 40, 48, 64, 128, 256])
+    // ICO 帧顺序没有语义（最近一次图标提交把 32 排到了最前），按集合比较。
+    assert.deepEqual(
+      [...sizes].sort((left, right) => left - right),
+      [16, 20, 24, 32, 40, 48, 64, 128, 256],
+    )
   })
 
   test('icon.ico has 2px@48 rounded corners', async () => {
@@ -236,7 +240,7 @@ describe('Windows desktop build (Velopack)', () => {
       "'--runtime'",
       "'win-x64'",
       "'--channel'",
-      "'win'",
+      "'windows'",
       "'--mainExe'",
       "'beecodeai-desktop.exe'",
       "'--delta'",
@@ -270,9 +274,9 @@ describe('Windows desktop build (Velopack)', () => {
   })
 
   test('emits Setup + ASCII-named feed and records vpkVersion in the audit', () => {
-    assert.ok(script.includes("'beecodeai-windows-x64-setup.exe'"))
+    assert.ok(script.includes("'beecodeai-setup-windows-x64.exe'"))
     assert.ok(script.includes("'desktop-feed'"))
-    assert.ok(script.includes("'releases.win.json'"))
+    assert.ok(script.includes("'releases.windows.json'"))
     assert.ok(script.includes('  vpkVersion,'))
     assert.ok(script.includes("file: 'beecodeai.exe'"))
     assert.ok(script.includes("file: 'beecodeai-desktop.exe'"))
