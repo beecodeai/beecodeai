@@ -352,6 +352,27 @@ mod tests {
     }
 
     #[test]
+    fn wsl_default_line_keeps_distro_name() {
+        // 界面 WSL 行显示的发行版名来自这里，不能只测 STATE。
+        let stopped =
+            "  NAME            STATE           VERSION\r\n* Ubuntu-24.04    Stopped         2\r\n";
+        let bytes: Vec<u8> = stopped
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        assert_eq!(
+            parse_wsl_default_line(&decode_wsl_list(&bytes)),
+            Some(("Ubuntu-24.04".to_owned(), "Stopped".to_owned()))
+        );
+
+        // 没有默认发行版（或输出不是预期格式）：回落到今天的探测，不猜。
+        assert_eq!(
+            parse_wsl_default_line("  NAME   STATE   VERSION\n  Ubuntu-24.04  Stopped  2\n"),
+            None
+        );
+    }
+
+    #[test]
     fn sidecar_records_are_isolated_per_deployment() {
         let root =
             std::env::temp_dir().join(format!("beecodeai-sharing-sidecar-{}", std::process::id()));
