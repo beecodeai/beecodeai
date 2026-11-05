@@ -310,19 +310,14 @@ for (const fragment of [
   }
 }
 
-const setupName = deployment === 'dev' ? 'beecodeai-setup-windows-x64-dev.exe' : 'beecodeai-setup-windows-x64.exe'
+const setupName = 'beecodeai-setup-windows-x64.exe'
 const setupOut = join(output, setupName)
 await cp(velopackSetupPath, setupOut)
-let feedDir = join(output, 'desktop-feed')
-if (deployment === 'dev' || process.argv.includes('--setup-only')) {
-  await rm(nupkgPath, { force: true })
-  await rm(releasesPath, { force: true })
-} else {
-  await rm(feedDir, { recursive: true, force: true })
-  await mkdir(feedDir, { recursive: true })
-  await cp(releasesPath, join(feedDir, 'releases.windows.json'))
-  await cp(nupkgPath, join(feedDir, nupkgName))
-}
+const feedDir = join(output, 'desktop-feed')
+await rm(feedDir, { recursive: true, force: true })
+await mkdir(feedDir, { recursive: true })
+await cp(releasesPath, join(feedDir, 'releases.windows.json'))
+await cp(nupkgPath, join(feedDir, nupkgName))
 
 const daemonStats = await stat(daemon)
 const setupStats = await stat(setupOut)
@@ -368,24 +363,21 @@ const audit = {
     sha256: sha256(setupOut),
     fileSize: setupStats.size,
   },
-  feed:
-    deployment === 'dev'
-      ? undefined
-      : {
-          channel: 'windows',
-          files: [
-            {
-              file: 'releases.windows.json',
-              sha256: sha256(join(feedDir, 'releases.windows.json')),
-              size: (await stat(join(feedDir, 'releases.windows.json'))).size,
-            },
-            {
-              file: nupkgName,
-              sha256: sha256(join(feedDir, nupkgName)),
-              size: (await stat(join(feedDir, nupkgName))).size,
-            },
-          ],
-        },
+  feed: {
+    channel: 'windows',
+    files: [
+      {
+        file: 'releases.windows.json',
+        sha256: sha256(join(feedDir, 'releases.windows.json')),
+        size: (await stat(join(feedDir, 'releases.windows.json'))).size,
+      },
+      {
+        file: nupkgName,
+        sha256: sha256(join(feedDir, nupkgName)),
+        size: (await stat(join(feedDir, nupkgName))).size,
+      },
+    ],
+  },
   toolchain,
 }
 await writeFile(

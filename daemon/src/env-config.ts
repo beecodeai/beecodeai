@@ -80,8 +80,8 @@ export function getBeecodeaiDir(): string {
 // 运行时数据根仍由 BEECODEAI_ENV 决定；CLI 服务命令的「当前部署」优先
 // 从二进制自身路径解析（见 getDeployment）。
 
-/** 保留代号：dev（本地运行时/Android debug flavor）、acceptance（验收环境）。 */
-export const RESERVED_DEPLOYMENTS = new Set(['dev', 'acceptance'])
+/** 保留代号：dev 是本地运行时身份（数据根在仓库 data/），不能安装成服务。 */
+export const RESERVED_DEPLOYMENTS = new Set(['dev'])
 
 const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 

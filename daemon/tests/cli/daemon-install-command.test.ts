@@ -248,7 +248,7 @@ describe('daemon install command', () => {
     temporaryDirectories.push(dataRoot)
 
     const result = await runCli({
-      argv: ['daemon', 'install', '--deployment', 'acceptance', '--port', '9701'],
+      argv: ['daemon', 'install', '--deployment', 'dev', '--port', '9701'],
       env: { BEECODEAI_DIR: dataRoot },
       platform: 'win32',
     })
@@ -263,7 +263,8 @@ describe('daemon install command', () => {
     temporaryDirectories.push(dataRoot)
 
     const result = await runCli({
-      argv: ['daemon', 'install', '--deployment', 'v6-test1', '--port', '9701'],
+      // acceptance 是验收环境的部署代号：不再是保留字，必须能装。
+      argv: ['daemon', 'install', '--deployment', 'acceptance', '--port', '9701'],
       env: { BEECODEAI_DIR: dataRoot },
       platform: 'win32',
     })

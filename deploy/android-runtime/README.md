@@ -72,8 +72,7 @@ node deploy/build-app-server.mjs --deployment prod                    # 默认�
 node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
 ```
 
-产物：`build/app-server/beecodeai-app-android-server.apk` 与
-`build/app-server/beecodeai-app-android-server-dev.apk`。
+产物：`build/app-server/beecodeai-app-android-server.apk`。
 
 `deploy/build-all.mjs` 只出标准版，不含这个包。
 

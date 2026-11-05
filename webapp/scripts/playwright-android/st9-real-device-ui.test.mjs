@@ -96,12 +96,15 @@ test('parseLocalAcceptanceReady and driver arguments consume the runner marker',
       marker,
       '--output-dir',
       '/tmp/st9-output',
+      '--app-package',
+      'com.beecodeai.app.t44696',
     ]),
     {
       device: 'serial-1',
       serverUrl: 'http://192.0.2.10:24567',
       webappUrl: 'http://192.0.2.10:24569',
       outputDir: '/tmp/st9-output',
+      appPackage: 'com.beecodeai.app.t44696',
     },
   )
   for (const argv of [

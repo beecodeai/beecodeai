@@ -4,6 +4,5 @@
  */
 export function deploymentDisplayName(deployment) {
   if (!deployment || deployment === 'prod') return '艺爪编程'
-  if (deployment === 'dev') return '艺爪编程开发版'
   return `艺爪编程${deployment.toUpperCase()}`
 }

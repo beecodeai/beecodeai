@@ -1,23 +1,20 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { assertClientDeploymentCode } from './deployment-code.mjs'
+
 const DEPLOYMENT_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 
-/**
- * Android 打包侧的 `--deployment` 输入守卫（独立于 deploy 的正式校验）。
- * `dev` 必须拒绝：prod flavor 的 applicationId `com.beecodeai.app.dev` 会与 dev flavor 撞包。
- * 正式打包由 deploy 统一校验；这里只保护 `build-apk.sh` 的模块内排查路径不产出撞包 APK。
- */
+/** 模块内排查路径（build-apk.sh 直接调用）也要守住客户端代号规则。 */
 function deploymentArg(argv) {
   const index = argv.indexOf('--deployment')
   const value = index >= 0 ? argv[index + 1] : undefined
   if (!value || value.startsWith('--')) throw new Error('缺少 --deployment <代号>')
   const code = value.trim().toLowerCase()
-  if (code === 'dev') throw new Error('部署代号 "dev" 为保留字（dev 是 Android debug flavor）')
   if (!DEPLOYMENT_PATTERN.test(code)) throw new Error(`非法部署代号 "${value}"`)
-  return code
+  return assertClientDeploymentCode(code)
 }
 
 const webappRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -96,71 +93,28 @@ if (edition === 'server') {
 
 run(npx, ['cap', 'sync', 'android'])
 
-// 测试包（dev flavor）保留 logcat 诊断：在 `cap sync` 生成共享配置后，
-// 为 dev flavor 写一份覆盖文件。Android 资源合并规则 flavor > main，
-// 所以 prod flavor（正式包）仍用 main 的安全默认 none。
-const mainConfigPath = join(
-  webappRoot,
-  'android',
-  'app',
-  'src',
-  'main',
-  'assets',
-  'capacitor.config.json',
-)
-const devConfig = JSON.parse(readFileSync(mainConfigPath, 'utf8'))
-devConfig.android = { ...(devConfig.android ?? {}), loggingBehavior: 'production' }
-const devAssetsDir = join(webappRoot, 'android', 'app', 'src', 'dev', 'assets')
-mkdirSync(devAssetsDir, { recursive: true })
-writeFileSync(
-  join(devAssetsDir, 'capacitor.config.json'),
-  `${JSON.stringify(devConfig, null, 2)}\n`,
-)
+// 每个 edition 只产一个客户端包：dev 已从客户端身份里去掉了，不再有第二个包。
 run(
   gradle,
-  [
-    'clean',
-    `assembleProd${editionSuffix}Debug`,
-    `assembleDev${editionSuffix}Debug`,
-    `-PbeecodeaiDeployment=${deployment}`,
-  ],
+  ['clean', `assemble${editionSuffix}Debug`, `-PbeecodeaiDeployment=${deployment}`],
   join(webappRoot, 'android'),
 )
 
 mkdirSync(outputPath, { recursive: true })
-for (const [name, source] of [
-  [
-    `prod${edition === 'server' ? '-server' : ''}.apk`,
-    join(
-      androidBuild,
-      'outputs',
-      'apk',
-      `prod${editionSuffix}`,
-      'debug',
-      `app-prod-${apkSuffix}-debug.apk`,
-    ),
-  ],
-  [
-    `dev${edition === 'server' ? '-server' : ''}.apk`,
-    join(
-      androidBuild,
-      'outputs',
-      'apk',
-      `dev${editionSuffix}`,
-      'debug',
-      `app-dev-${apkSuffix}-debug.apk`,
-    ),
-  ],
-]) {
-  copyFileSync(source, join(outputPath, name))
-  console.log(`Android APK: ${join(outputPath, name)}`)
-}
+const apkPath = join(
+  outputPath,
+  `beecodeai-app-android${edition === 'server' ? '-server' : ''}.apk`,
+)
+copyFileSync(
+  join(androidBuild, 'outputs', 'apk', apkSuffix, 'debug', `app-${apkSuffix}-debug.apk`),
+  apkPath,
+)
+console.log(`Android APK: ${apkPath}`)
 
 // 服务端版：对着打出来的 APK 校验"清单里的普通文件都在包里"（44613）。
 // AGP 的资源合并会做隐式变换（实测把 .gz 解压并去扩展名），只有 APK 里的条目才作数。
 // 没有 unzip 命令的机器降级为警告，不挡构建。
 if (edition === 'server') {
-  const apkPath = join(outputPath, `prod-server.apk`)
   // 只对"机器上没有 unzip"这一种情况降级；其它任何失败（APK 不存在、包损坏、清单读不出来）
   // 都必须抛出来——那正是这条校验存在的意义。注意不能用 message 里有没有 "unzip" 判断，
   // execFileSync 失败时 message 本身就带命令名，会把所有失败都吞掉。

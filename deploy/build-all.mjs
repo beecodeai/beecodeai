@@ -16,7 +16,7 @@ import { buildInstallScript } from "./build-install-script.mjs";
 import { parseDeploymentArg } from "./deployment-code.mjs";
 
 const argv = process.argv.slice(2);
-// 默认 prod；dev 是客户端 flavor，不允许作为服务端发布构建。
+// 默认 prod；dev 是本地运行时身份，不能作为发布代号（规则见 deployment-code.mjs）。
 if (!argv.includes("--deployment")) argv.push("--deployment", "prod");
 const deployment = parseDeploymentArg(argv);
 const skipWindowsDesktop = argv.includes("--skip-windows-desktop");

@@ -207,12 +207,6 @@ export function buildWindowsDesktop(context, deployment, rawDir, options = {}) {
 		deployment,
 		"--webapp-dist-ready",
 	];
-	if (deployment === "dev") {
-		run(node, [...baseArgs, "--setup-only"]);
-		return {
-			setupPath: join(windowsOutput, "beecodeai-setup-windows-x64-dev.exe"),
-		};
-	}
 	run(node, baseArgs);
 	return {
 		setupPath: join(windowsOutput, "beecodeai-setup-windows-x64.exe"),
@@ -552,7 +546,6 @@ export async function buildDesktop(context, deployment) {
 	const rawDir = buildDaemonRaw(context, targets);
 	const webappDist = buildWebappDist(context, deployment);
 	const windowsDesktop = buildWindowsDesktop(context, deployment, rawDir, { webappDist });
-	if (deployment === "dev") return { windowsDesktop };
 	return packageBuiltDaemon(context, { targets, rawDir, windowsDesktop });
 }
 
@@ -698,19 +691,14 @@ export function buildApp(context, deployment, options = {}) {
 	run(npm, args, {
 		env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId, BEECODEAI_APP_ENV: deployment },
 	});
-	const expected = isServer ? ["dev-server.apk", "prod-server.apk"] : ["dev.apk", "prod.apk"];
+	const expected = [
+		isServer ? "beecodeai-app-android-server.apk" : "beecodeai-app-android.apk",
+	];
 	const actual = readdirSync(output).sort();
 	if (JSON.stringify(actual) !== JSON.stringify(expected)) {
 		throw new Error(`Unexpected Android output: ${actual.join(", ")}`);
 	}
-	if (isServer) {
-		renameSync(join(output, "prod-server.apk"), join(output, "beecodeai-app-android-server.apk"));
-		renameSync(join(output, "dev-server.apk"), join(output, "beecodeai-app-android-server-dev.apk"));
-		return join(output, "beecodeai-app-android-server.apk");
-	}
-	renameSync(join(output, "prod.apk"), join(output, "beecodeai-app-android.apk"));
-	renameSync(join(output, "dev.apk"), join(output, "beecodeai-app-android-dev.apk"));
-	return join(output, "beecodeai-app-android.apk");
+	return join(output, expected[0]);
 }
 
 export function packageRuntimeTestBundle(context) {

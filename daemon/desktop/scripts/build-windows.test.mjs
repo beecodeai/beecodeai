@@ -126,7 +126,6 @@ describe('desktop display name', () => {
   test('matches the Web/mobile product name rule', () => {
     assert.equal(deploymentDisplayName(null), '艺爪编程')
     assert.equal(deploymentDisplayName('prod'), '艺爪编程')
-    assert.equal(deploymentDisplayName('dev'), '艺爪编程开发版')
     assert.equal(deploymentDisplayName('v6'), '艺爪编程V6')
     assert.equal(deploymentDisplayName('t4llm'), '艺爪编程T4LLM')
   })

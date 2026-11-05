@@ -15,7 +15,9 @@
 
     node deploy/build-all.mjs
 
-默认部署代号 `prod`。构建产物只服务当前 build，不再按部署代号拆多套服务端包；客户端需要 dev flavor 时单独构建。发布构建要求工作区干净；本地 POC 可加 `--allow-dirty`。
+默认部署代号 `prod`。构建产物只服务当前 build，不再按部署代号拆多套服务端包。发布构建要求工作区干净；本地 POC 可加 `--allow-dirty`。
+
+代号规则：部署代号不能是 `dev`（本地运行时身份，数据根在仓库 `data/`）；`acceptance` 是普通代号，服务端、APP、桌面都能用。验收环境的数据根由 `BEECODEAI_DIR` 指定，不占用 `~/.beecodeai-acceptance`。
 
 Windows 首次安装器依赖 Velopack vpk，版本跟随 `daemon/desktop/src-tauri/Cargo.toml` 的 `velopack` pin；解析顺序 `BEECODEAI_VPK` → `daemon/desktop/.toolchain/vpk` → `PATH`，缺失时按同一版本自动安装到 `.toolchain/vpk`。演示环境可加 `--skip-windows-desktop` 跳过 Setup；这种构建不能用于正式离线包。
 
@@ -31,7 +33,7 @@ Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（W
     node deploy/build-server.mjs          # 只构建基础镜像（不含 /dl）；先在宿主产 server-dist 与 webapp/dist 再装配
     bun deploy/build-daemon.mjs --target windows-x64
     node deploy/build-desktop.mjs --deployment prod
-    node deploy/build-desktop.mjs --deployment t123 --platform macos-arm64   # 本机 ad-hoc DMG（仅 macOS arm64 宿主；代号须可安装，dev/acceptance 是运行时保留字）
+    node deploy/build-desktop.mjs --deployment t123 --platform macos-arm64   # 本机 ad-hoc DMG（仅 macOS arm64 宿主；代号不能是 dev）
     node deploy/build-app.mjs --deployment prod
     node deploy/build-app-server.mjs --deployment prod   # 手机服务端版（需要本地运行时资产，见下节）
 
@@ -63,8 +65,8 @@ adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deplo
       deploy-assets/                  安装器 payload 源（README、docker-install、cleanup、components、backup）
       daemon/                         裸 daemon + build 脚本 audit（不进包）
       desktop/windows/                Setup + desktop-feed/
-      app/                            beecodeai-app-android.apk、...-dev.apk
-      app-server/                     beecodeai-app-android-server.apk、...-server-dev.apk
+      app/                            beecodeai-app-android.apk
+      app-server/                     beecodeai-app-android-server.apk
       server-artifacts/<buildId>/     13 个物理制品 + metadata.json
       beecodeai-server-amd64.docker
       beecodeai-server-arm64.docker
