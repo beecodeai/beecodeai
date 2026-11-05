@@ -1,14 +1,4 @@
-import {
-  ArrowLeft,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Link2,
-  Loader2,
-  LogIn,
-  Server,
-} from 'lucide-react'
+import { ArrowLeft, ChevronRight, KeyRound, Link2, Loader2, Server } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
@@ -16,41 +6,33 @@ import { Button, Input } from '@/components/ui'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
-import { hasLocalRuntime } from '@/services/local-runtime'
+import { hasLocalRuntime, localRuntime } from '@/services/local-runtime'
 import { getServerUrl, normalizeServerUrl } from '@/services/server-url'
 import { isTauri } from '@/utils/platform'
 
 interface SetupScreenProps {
-  onConnect: (url: string, email: string, password: string) => Promise<void>
+  /** 只负责连服务器；连上之后由 init 决定进登录页还是设置管理员密码。 */
+  onConnect: (url: string) => Promise<void>
   onCancel?: () => void
   /** 入口第一项的落点；默认进桌面本机控制面（/desktop）。 */
   onCreateLocal?: () => void
-  /** 是否显示「仅配置电脑守护进程」这个连接方式；手机上本轮不做。 */
-  showDaemonTab?: boolean
 }
 
 type Mode = 'entry' | 'connect'
 type ConnectTab = 'user' | 'daemon'
 
-export function SetupScreen({
-  onConnect,
-  onCancel,
-  onCreateLocal,
-  showDaemonTab = true,
-}: SetupScreenProps) {
+export function SetupScreen({ onConnect, onCancel, onCreateLocal }: SetupScreenProps) {
   const navigate = useNavigate()
   // 两种「本机控制面」：桌面走 Tauri 命令，手机走 Capacitor 插件。
   // 能力判据各自归属，不合并，否则两种平台会共用同一套页面与落点。
   const desktopCapable = isTauri()
   const localCapable = hasLocalRuntime()
   const capable = desktopCapable || localCapable
+  // 返回键只在「有上一屏」时出现：从连接失败进来（可取消），或本机版本从开始页进来。
   const [mode, setMode] = useState<Mode>(capable && !onCancel ? 'entry' : 'connect')
   const [tab, setTab] = useState<ConnectTab>('user')
   const [url, setUrl] = useState(() => getServerUrl() ?? '')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
   const [addressError, setAddressError] = useState('')
@@ -102,7 +84,7 @@ export function SetupScreen({
     onCancel?.()
   }
 
-  async function handleLogin() {
+  async function handleConnect() {
     const operation = ++operationRef.current
     setTesting(true)
     setError('')
@@ -116,7 +98,7 @@ export function SetupScreen({
       return
     }
     try {
-      await onConnect(normalized, email.trim(), password)
+      await onConnect(normalized)
     } catch (cause) {
       if (operationRef.current !== operation) return
       if (cause instanceof ServerAddressError) setAddressError(errorText(cause))
@@ -126,15 +108,23 @@ export function SetupScreen({
     }
   }
 
+  // 仅配置守护进程：只让这台设备接入服务器，不登录业务。
+  // 手机走 Capacitor 插件（会先起 daemon-only 前台服务），电脑走 Tauri 控制面。
   async function handleDaemonConfig() {
     const operation = ++operationRef.current
     setTesting(true)
     setError('')
     setAddressError('')
     try {
-      await controlPlane.saveConfig(code.trim())
-      if (operationRef.current !== operation) return
-      navigate('/desktop')
+      if (localCapable) {
+        await localRuntime.connectDaemon(code.trim())
+        if (operationRef.current !== operation) return
+        navigate('/local')
+      } else {
+        await controlPlane.saveConfig(code.trim())
+        if (operationRef.current !== operation) return
+        navigate('/desktop')
+      }
     } catch (cause) {
       if (operationRef.current !== operation) return
       setError(errorText(cause))
@@ -151,7 +141,7 @@ export function SetupScreen({
         >
           <div className="mb-8 text-center">
             <BrandMark className="mx-auto mb-5 h-auto w-14 text-brand" />
-            <h1 className="text-2xl font-bold">连接艺爪编程服务器</h1>
+            <h1 className="text-2xl font-bold">开始使用</h1>
             <p className="mt-2 text-sm text-muted-foreground">
               所有电脑和业务数据都通过这个服务器管理
             </p>
@@ -192,7 +182,7 @@ export function SetupScreen({
               <span className="min-w-0 flex-1">
                 <span className="block text-base font-medium leading-6">连接已有服务器</span>
                 <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
-                  已经有服务器地址。输入地址和账号登录。
+                  已经有服务器地址，连接后登录。
                 </span>
               </span>
               <ChevronRight className="shrink-0 text-muted-foreground/50" size={18} />
@@ -204,7 +194,7 @@ export function SetupScreen({
   }
 
   return (
-    <main className="relative flex h-full items-center justify-center bg-background px-6">
+    <main className="relative h-full overflow-y-auto bg-background px-5 pb-[calc(var(--safe-area-bottom)+1.5rem)] pt-[calc(var(--safe-area-top)+3rem)] sm:flex sm:items-center sm:justify-center sm:py-8">
       {(onCancel || (capable && !onCancel)) && (
         <Button
           variant="ghost"
@@ -217,19 +207,14 @@ export function SetupScreen({
         </Button>
       )}
       <div
-        className={`w-full max-w-md transition-all ${visible ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'}`}
+        className={`mx-auto w-full max-w-md transition-all ${visible ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'}`}
       >
-        <div className="mb-7 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <LogIn size={28} />
-          </div>
-          <h1 className="text-2xl font-bold">{onCancel ? '更换服务器' : '连接已有服务器'}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {tab === 'daemon' ? '输入配置码，只让本机连接服务器。' : '输入服务器地址，用账号登录。'}
-          </p>
+        <div className="mb-6 text-center">
+          <BrandMark className="mx-auto mb-4 h-auto w-12 text-brand" />
+          <h1 className="text-2xl font-bold">{onCancel ? '更换服务器' : '连接艺爪编程服务器'}</h1>
         </div>
 
-        {capable && showDaemonTab && (
+        {capable && (
           <div
             className="mb-4 grid grid-cols-2 rounded-lg bg-muted p-1"
             role="tablist"
@@ -265,7 +250,7 @@ export function SetupScreen({
                   : 'h-9 rounded-md text-sm text-muted-foreground'
               }
             >
-              仅配置电脑守护进程
+              仅配置守护进程
             </button>
           </div>
         )}
@@ -283,50 +268,12 @@ export function SetupScreen({
                   setUrl(event.target.value)
                   setAddressError('')
                 }}
-                placeholder="http://server.example.com:9630"
+                placeholder="填写服务器访问地址"
                 error={addressError || undefined}
                 autoCapitalize="none"
                 autoCorrect="off"
                 disabled={testing}
               />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium" htmlFor="server-email">
-                邮箱
-              </label>
-              <Input
-                id="server-email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com"
-                autoCapitalize="none"
-                autoCorrect="off"
-                disabled={testing}
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium" htmlFor="server-password">
-                密码
-              </label>
-              <div className="relative">
-                <Input
-                  id="server-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="密码"
-                  className="pr-10"
-                  disabled={testing}
-                />
-                <button
-                  type="button"
-                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                  onClick={() => setShowPassword((value) => !value)}
-                  className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center text-muted-foreground"
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
             </div>
             {error && (
               <p role="alert" className="text-sm text-destructive">
@@ -337,7 +284,7 @@ export function SetupScreen({
               className="w-full"
               size="lg"
               disabled={testing}
-              onClick={() => void handleLogin()}
+              onClick={() => void handleConnect()}
             >
               {testing ? (
                 <>
@@ -345,7 +292,7 @@ export function SetupScreen({
                   连接中…
                 </>
               ) : (
-                '登录'
+                '连接'
               )}
             </Button>
           </div>
@@ -372,7 +319,7 @@ export function SetupScreen({
                   size={18}
                 />
               </div>
-              <p className="mt-1.5 text-xs text-muted-foreground">配置码由服务器管理员提供。</p>
+              <p className="mt-1.5 text-xs text-muted-foreground">由服务器管理员提供。</p>
             </div>
             {error && (
               <p role="alert" className="text-sm text-destructive">

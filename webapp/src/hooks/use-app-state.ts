@@ -16,7 +16,7 @@ import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
 import { ensureLocalComputerAccess, sameLocalServer } from '@/services/local-computer'
-import { hasLocalRuntime, isLocalServerUrl, localRuntime } from '@/services/local-runtime'
+import { hasLocalRuntime, localRuntime } from '@/services/local-runtime'
 import { applyServerHealth } from '@/services/server-features-store'
 import {
   clearServerUrl,
@@ -49,9 +49,9 @@ export interface AppState {
   bootstrapCode: string | null
   retry(): void
   handleSetupComplete(url: string, bootstrapCode?: string): void
-  connectServer(url: string, email: string, password: string): Promise<void>
+  connectServer(url: string): Promise<void>
   changeServer(): Promise<void>
-  /** 离开当前服务器：先停本机服务（含守护进程），再清登录态与地址。 */
+  /** 离开当前服务器：先停本机服务与守护进程，再清登录态与地址。 */
   leaveServer(): Promise<void>
   cancelServerSwitch(): void
   establishSession(result: HumanSessionResult): Promise<void>
@@ -216,6 +216,10 @@ export function useAppState(): AppState {
       const generation = ++generationRef.current
       setStatus('loading')
       try {
+        // 登录成功后补一次 server/health：换服务器走的是 connectServer → establishSession，
+        // 这条路径不会再跑 init()；不探测的话 serverBuild 会停在 changeServer 写入的「不可用」，
+        // 关于页的服务器版本与下载入口就都拿不到。
+        await probeServerInfo(generation).catch(() => undefined)
         await enterProduct(generation)
         void ensureLocalComputerAccess(url).catch(() => undefined)
       } catch (cause) {
@@ -226,7 +230,7 @@ export function useAppState(): AppState {
         throw cause
       }
     },
-    [enterProduct],
+    [enterProduct, probeServerInfo],
   )
 
   const refreshUser = useCallback(async () => {
@@ -287,8 +291,12 @@ export function useAppState(): AppState {
     [init],
   )
 
+  /**
+   * 连接服务器：只负责探通地址并落地址，之后由 init() 按服务器状态决定
+   * 进「设置管理员密码」还是「登录」。连接和登录是两个界面，这里不做登录。
+   */
   const connectServer = useCallback(
-    async (input: string, email: string, password: string) => {
+    async (input: string) => {
       let url: string
       try {
         url = normalizeServerUrl(input)
@@ -297,28 +305,15 @@ export function useAppState(): AppState {
       }
       const client = createClient({ url, requestTimeoutMs: 10_000 })
       try {
-        const health = await client.server.health().catch((cause) => {
+        await client.server.health().catch((cause) => {
           throw new ServerAddressError(errorText(cause))
         })
-        if (!health.initialized) {
-          await client.close().catch(() => undefined)
-          handleSetupComplete(url)
-          return
-        }
-        // 未初始化服务器不需要账号：先探 health，再校验登录字段，
-        // 否则首次连接没有管理员的服务器会被要求填不存在的账号。
-        if (!email.trim()) throw new Error('请输入邮箱')
-        if (!password) throw new Error('请输入密码')
-        const result = await client.auth.login({ email, password })
-        await client.close().catch(() => undefined)
-        setServerUrl(url)
-        initClient(url)
-        await establishSession(result)
       } finally {
         await client.close().catch(() => undefined)
       }
+      handleSetupComplete(url)
     },
-    [establishSession, handleSetupComplete],
+    [handleSetupComplete],
   )
 
   const changeServer = useCallback(async () => {
@@ -367,7 +362,10 @@ export function useAppState(): AppState {
    * 本机服务就会留在后台跑。所以先停服务（含守护进程），再走换服务器。
    */
   const leaveServer = useCallback(async () => {
-    if (hasLocalRuntime() && isLocalServerUrl(getServerUrl())) {
+    if (hasLocalRuntime()) {
+      // 守护进程和本机服务器是两条独立生命周期：离开服务器要把两个都停掉。
+      // 先停守护进程再停服务器：反过来的话服务先被销毁，守护进程会变成没人管的孤儿。
+      await localRuntime.stopDaemon().catch(() => undefined)
       await localRuntime.stopServer().catch(() => undefined)
     }
     await changeServer()

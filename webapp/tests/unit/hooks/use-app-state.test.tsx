@@ -208,17 +208,20 @@ describe('useAppState Server bootstrap', () => {
     }
   })
 
-  it('logs in through the connect screen with address and account on one page', async () => {
+  it('connects with the address only and lands on the login screen', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
+    // 新服务器还没有登录态。
+    mocks.getSession.mockResolvedValue(null)
 
     await act(async () => {
-      await result.current.connectServer('https://next.example.test', 'next@example.test', 'secret')
+      await result.current.connectServer('https://next.example.test')
     })
 
-    expect(mocks.authLogin).toHaveBeenCalledWith({ email: 'next@example.test', password: 'secret' })
+    // 连接页只负责连服务器：不在这里登录。
+    expect(mocks.authLogin).not.toHaveBeenCalled()
     expect(mocks.setServerUrl).toHaveBeenCalledWith('https://next.example.test')
-    expect(result.current.status).toBe('ready')
+    await waitFor(() => expect(result.current.status).toBe('login'))
   })
 
   it('routes an uninitialized Server to claim without requiring an account', async () => {
@@ -235,18 +238,18 @@ describe('useAppState Server bootstrap', () => {
     await waitFor(() => expect(result.current.status).toBe('bootstrap'))
   })
 
-  it('requires an account only after the Server is known to be initialized', async () => {
+  it('does not ask for credentials before the Server is known', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
     mocks.health.mockResolvedValue({ ok: true, initialized: true })
+    mocks.getSession.mockResolvedValue(null)
 
     await act(async () => {
-      await expect(
-        result.current.connectServer('https://next.example.test', '', 'secret'),
-      ).rejects.toThrow('请输入邮箱')
+      await result.current.connectServer('https://next.example.test')
     })
 
     expect(mocks.authLogin).not.toHaveBeenCalled()
+    await waitFor(() => expect(result.current.status).toBe('login'))
   })
 
   it('uninstalls the daemon before clearing the current Server on desktop', async () => {
@@ -533,13 +536,13 @@ describe('useAppState Server bootstrap', () => {
 
     await act(async () => currentRuntime?.logout())
     await screen.findByRole('heading', { name: '登录艺爪编程' })
-    fireEvent.change(screen.getByPlaceholderText('邮箱'), {
+    fireEvent.change(screen.getByPlaceholderText('填写登录邮箱'), {
       target: { value: 'next@example.test' },
     })
-    fireEvent.change(screen.getByPlaceholderText('密码'), {
+    fireEvent.change(screen.getByPlaceholderText('填写登录密码'), {
       target: { value: 'password1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '登录艺爪编程' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
 
     await screen.findByText('ready')
     expect(mocks.authLogin).toHaveBeenCalledWith({

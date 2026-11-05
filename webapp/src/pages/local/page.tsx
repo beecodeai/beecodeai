@@ -37,6 +37,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [daemonCode, setDaemonCode] = useState('')
+  const [daemonCodeError, setDaemonCodeError] = useState('')
   const [daemonCodeOpen, setDaemonCodeOpen] = useState(false)
   const [pairCode, setPairCode] = useState('')
   const [logOpen, setLogOpen] = useState(false)
@@ -180,7 +181,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                       disabled={busy !== null}
                       onClick={() => void runAction('stop', localRuntime.stopServer)}
                     >
-                      停止
+                      停止服务器
                     </Button>
                   </>
                 ) : server?.state === 'installing' ? (
@@ -239,7 +240,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               {server?.state === 'running' &&
                 (server.address ? (
                   <CopyRow
-                    label="管理地址"
+                    label="其他设备用"
                     value={server.address.replace(/^https?:\/\//, '')}
                     copied={copied}
                     onCopy={() => void copy(server.address ?? '')}
@@ -253,24 +254,15 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             <Card
               title="守护进程"
               actions={
-                server?.state !== 'running' ? null : daemon?.state === 'unconfigured' ? (
-                  <Button
-                    variant="secondary"
-                    className="flex-1"
-                    disabled={busy !== null}
-                    onClick={() => setDaemonCodeOpen((open) => !open)}
-                  >
-                    用配置码连接
-                  </Button>
-                ) : daemon?.state === 'running' || daemon?.state === 'stopped' ? (
+                daemon?.state === 'running' ? (
                   <>
                     <Button
-                      variant="secondary"
+                      variant={server?.state === 'running' ? 'outline' : 'primary'}
                       className="flex-1"
-                      disabled={busy !== null || daemon.computerId === null}
-                      onClick={() => void runAction('restart-daemon', localRuntime.restartDaemon)}
+                      disabled={busy !== null}
+                      onClick={() => void runAction('stop-daemon', localRuntime.stopDaemon)}
                     >
-                      重启
+                      停止守护进程
                     </Button>
                     <Button
                       variant="ghost"
@@ -278,7 +270,26 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                       disabled={busy !== null}
                       onClick={() => setDaemonCodeOpen((open) => !open)}
                     >
-                      用配置码连接
+                      更换配置码
+                    </Button>
+                  </>
+                ) : daemon?.state === 'stopped' ? (
+                  <>
+                    <Button
+                      variant={server?.state === 'running' ? 'outline' : 'primary'}
+                      className="flex-1"
+                      disabled={busy !== null}
+                      onClick={() => void runAction('start-daemon', localRuntime.startDaemon)}
+                    >
+                      启动守护进程
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="shrink-0 px-3"
+                      disabled={busy !== null}
+                      onClick={() => setDaemonCodeOpen((open) => !open)}
+                    >
+                      更换配置码
                     </Button>
                   </>
                 ) : null
@@ -289,35 +300,48 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               </Row>
               {daemon?.computerId != null && <Row label="电脑编号">{daemon.computerId}</Row>}
               {daemon?.detail && <Hint tone="error">{daemon.detail}</Hint>}
-              {daemon?.state === 'unconfigured' && <Hint>登录后用配置码连接这台手机。</Hint>}
-              {server?.state === 'running' && daemonCodeOpen && (
-                <div className="mt-3 space-y-2">
-                  <Hint>请到「我的 → 电脑」里添加电脑，把新的配置码粘贴到这里。</Hint>
-                  <div className="flex gap-2">
+              {(daemon?.state === 'unconfigured' || daemonCodeOpen) && (
+                <>
+                  <Hint>
+                    {daemon?.state === 'unconfigured'
+                      ? '粘贴服务器上的配置码，把这台手机接入。配置码在服务器「我的 → 电脑」里添加电脑时生成。'
+                      : '换码会先停掉当前守护进程，再用新配置启动。'}
+                  </Hint>
+                  <div className="mt-3 space-y-2">
+                    {daemonCodeError && <Hint tone="error">{daemonCodeError}</Hint>}
                     <Input
                       value={daemonCode}
-                      onChange={(event) => setDaemonCode(event.target.value)}
-                      placeholder="粘贴配置码（beecodeai_ 开头）"
+                      onChange={(event) => {
+                        setDaemonCode(event.target.value)
+                        setDaemonCodeError('')
+                      }}
+                      placeholder="粘贴配置码"
                       autoComplete="off"
                       spellCheck={false}
                       disabled={busy !== null}
-                      className="min-w-0 flex-1"
                     />
                     <Button
-                      variant="primary"
-                      disabled={busy !== null || !daemonCode.trim()}
-                      onClick={() =>
+                      variant={server?.state === 'running' ? 'outline' : 'primary'}
+                      className="w-full"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        // 空值不禁用按钮（禁用会一直发灰，看着像不可用），点了再提示。
+                        if (!daemonCode.trim()) {
+                          setDaemonCodeError('请先粘贴配置码')
+                          return
+                        }
+                        setDaemonCodeError('')
                         void runAction('connect-daemon', async () => {
                           await localRuntime.connectDaemon(daemonCode.trim())
                           setDaemonCode('')
                           setDaemonCodeOpen(false)
                         })
-                      }
+                      }}
                     >
                       连接
                     </Button>
                   </div>
-                </div>
+                </>
               )}
             </Card>
 

@@ -89,8 +89,11 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void stopServer(PluginCall call) {
-        getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
         ServerRuntimeService.stopRuntime();
+        // 守护进程还配着就不要销毁服务：服务是它的宿主，停了会留下没有句柄的孤儿进程。
+        if (!ServerRuntimeService.hasDaemon()) {
+            getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
+        }
         call.resolve();
     }
 
@@ -106,18 +109,17 @@ public class LocalRuntimePlugin extends Plugin {
         call.resolve();
     }
 
-    /** 只重启守护进程（配置不变）；运行中的服务端才可操作。 */
+    /** 启动已配置的守护进程；服务器可以没在跑。 */
     @PluginMethod
-    public void restartDaemon(PluginCall call) {
-        if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) {
-            call.reject("先启动本机服务器", "ServerNotRunning");
-            return;
-        }
-        if (ServerRuntimeService.daemonComputerId < 0) {
-            call.reject("这台手机还没有连接过服务器", "DaemonNotConfigured");
-            return;
-        }
-        new Thread(() -> ServerRuntimeService.restartDaemon(getContext()), "bee-daemon-restart").start();
+    public void startDaemon(PluginCall call) {
+        ServerRuntimeService.startDaemonOnly(getContext());
+        call.resolve();
+    }
+
+    /** 只停守护进程，本机服务器不动。 */
+    @PluginMethod
+    public void stopDaemon(PluginCall call) {
+        ServerRuntimeService.stopDaemon();
         call.resolve();
     }
 
@@ -205,6 +207,8 @@ public class LocalRuntimePlugin extends Plugin {
             }
         } catch (Exception ignored) {
         }
-        return "http://127.0.0.1:9630";
+        // 拿不到局域网 IPv4 时返回 null：界面显示「仅本机」，
+        // 不能把回环地址当成「其他设备用」。
+        return null;
     }
 }
