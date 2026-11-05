@@ -33,9 +33,9 @@ git config core.hooksPath .husky
 - webapp 静态检查（本次提交含 `webapp/` 变更时）；
 - OSS 就绪扫描：密钥、个人邮箱与私有词表（`deploy/oss-preflight.mjs`）。
 
-> 本地 hook 只防手滑，不是硬门禁，可以用 `git commit --no-verify` 绕过；维护者在合并前会跑一遍全量 `node deploy/oss-preflight.mjs --all`。
+> 本地 hook 只防手滑，不是硬门禁，可以用 `git commit --no-verify` 绕过。PR 推送后会自动跑 PR 门禁（格式 / lint / 类型 / 迁移快照 / 契约 / 开源检查，约 1 分钟），见 [deploy/ci/README.md](./deploy/ci/README.md)。
 
-全量扫描需要一个不提交进仓库的私有词表（路径由 `OSS_DENYLIST_FILE` 指定，默认 `.git/beecodeai-oss-denylist.txt`）；没有词表时仍会检查密钥与个人邮箱。
+本地全量扫描需要一个不提交进仓库的私有词表（路径由 `OSS_DENYLIST_FILE` 指定，默认 `.git/beecodeai-oss-denylist.txt`）；没有词表时仍会检查密钥与个人邮箱。PR 门禁用的词表是仓库变量 `OSS_DENYLIST`。
 
 ## 提交规范
 

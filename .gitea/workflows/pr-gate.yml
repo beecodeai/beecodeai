@@ -1,0 +1,70 @@
+name: pr-gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  pr-gate:
+    runs-on: ci
+    # 实测约 50 秒；3 分钟是上限，超出即失败。
+    timeout-minutes: 3
+    steps:
+      - uses: builtin:checkout
+        with:
+          fetch-depth: 0
+
+      - name: 安装依赖
+        run: |
+          (cd server && bun install --frozen-lockfile)
+          (cd daemon && bun install --frozen-lockfile)
+          (cd webapp && npm ci --no-audit --no-fund)
+          (cd deploy/acceptance && npm ci --no-audit --no-fund)
+
+      - name: daemon 静态检查
+        run: |
+          cd daemon
+          bun run format:check
+          bun run lint
+          bun run typecheck
+          bun run db:check
+          bun run verify:file-encodings
+
+      - name: server 静态检查
+        env:
+          PG17_DATABASE_URL: ${{ secrets.PG17_DATABASE_URL }}
+          PG17_APP_DATABASE_URL: ${{ secrets.PG17_APP_DATABASE_URL }}
+        run: |
+          # 本机 PG 只监听回环，连接串 host 换成本机回环（与 ci-host.yml 一致）
+          export PG17_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG17_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          export PG17_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG17_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          cd server
+          bun run format:check
+          bun run lint
+          bun run typecheck
+          bun run db:check
+
+      - name: webapp 静态检查
+        run: (cd webapp && npm run check:static)
+
+      - name: deploy 契约检查
+        run: |
+          node --test deploy/*.test.mjs deploy/acceptance/tests/*.test.mjs
+          node deploy/check-rpc-contract.mjs
+
+      - name: 开源检查
+        env:
+          OSS_DENYLIST: ${{ vars.OSS_DENYLIST }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          test -n "$OSS_DENYLIST" || { echo "FAIL: 缺少仓库变量 OSS_DENYLIST（见 deploy/ci/README.md）"; exit 1; }
+          denylist="${RUNNER_TEMP:-/tmp}/beecodeai-oss-denylist.txt"
+          printf '%s\n' "$OSS_DENYLIST" > "$denylist"
+          node deploy/oss-preflight.mjs --range="origin/${BASE_REF:-main}" --denylist="$denylist"
+
+      - name: 清理临时词表
+        if: always()
+        run: rm -f "${RUNNER_TEMP:-/tmp}/beecodeai-oss-denylist.txt"

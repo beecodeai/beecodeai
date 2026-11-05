@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scanContent } from './oss-preflight.mjs';
 
-// 被禁名字在源码里拆开写，避免门禁扫描本测试文件时误报自己。
-const CAMEL_TERM = 'gpt' + 'sol';
-const UNDERSCORE_TERM = 'big' + 'ubt';
+// 用虚构词做夹具：真实业务名和词表都不进仓库。
+const CAMEL_TERM = 'exampleBrand';
+const UNDERSCORE_TERM = 'demo_host';
+// 邮箱拼接只是不让扫描器把本文件自己当成命中；qq.com 是公开邮箱域，不是私有信息。
 const PERSONAL_DOMAIN = 'qq' + '.com';
 
 test('denylist 命中 camelCase（回归）', () => {

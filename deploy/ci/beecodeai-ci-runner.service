@@ -1,5 +1,5 @@
 [Unit]
-Description=BeeCodeAI CI runner (gitea/runner, host mode, ci-runner-host)
+Description=BeeCodeAI CI runner (gitea/runner, host mode)
 After=network-online.target
 Wants=network-online.target
 
