@@ -150,7 +150,7 @@ describe('ToolInstaller', () => {
     expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('"$HOME/.local/bin"')
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@2.168.2',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@2.168.2',
       expect.any(Object),
       'codebuddy install',
       expect.any(Function),
@@ -166,7 +166,7 @@ describe('ToolInstaller', () => {
 
     expect(dependencies.run).toHaveBeenCalledTimes(1)
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@2.168.2',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@2.168.2',
       expect.any(Object),
       'codebuddy install',
       expect.any(Function),
@@ -298,7 +298,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('deepseekharness')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@next',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @deepseek-ai/dsh@next',
       expect.any(Object),
       'deepseekharness install',
       expect.any(Function),
@@ -315,7 +315,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('ccusage')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force ccusage@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@latest',
       expect.any(Object),
       'ccusage install',
       expect.any(Function),
@@ -418,7 +418,7 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'claude')
 
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --force @anthropic-ai/claude-code@latest',
+      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @anthropic-ai/claude-code@latest',
       expect.any(Object),
       'claude install',
       expect.any(Function),

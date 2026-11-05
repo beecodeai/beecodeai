@@ -77,6 +77,9 @@ install_mise_tools() {
 }
 
 install_npm_runtimes() {
+  # npm 12 起默认拦截依赖包的 install 脚本；引擎自己的 postinstall 负责落地本机
+  # 原生二进制（claude-code、opencode-ai 被拦后 CLI 直接报错退出），所以显式放行。
+  local allow_scripts=(--dangerously-allow-all-scripts)
   for rt in $(cfg TOOLCHAIN_RUNTIMES); do
     local pkg="" reg="$NPM_MIRROR"
     case "$rt" in
@@ -92,7 +95,7 @@ install_npm_runtimes() {
     esac
     log "安装 runtime $rt ($pkg)"
     if is_dry; then printf 'DRY-RUN: npm install -g %s\n' "$pkg" >&2; continue; fi
-    if npm install --global --prefix "$HOME/.local" --registry="$reg" --force "$pkg" >/dev/null 2>&1; then
+    if npm install --global --prefix "$HOME/.local" --registry="$reg" --force "${allow_scripts[@]}" "$pkg" >/dev/null 2>&1; then
       log "  $rt 完成"
     else
       warn "  $rt 安装失败"
@@ -100,7 +103,7 @@ install_npm_runtimes() {
   done
   if is_true "$(cfg TOOLCHAIN_CCUSAGE)" && ! command -v ccusage >/dev/null 2>&1; then
     log "安装 ccusage"
-    if ! is_dry; then npm install --global --prefix "$HOME/.local" --registry="$NPM_MIRROR" --force ccusage >/dev/null 2>&1 || warn "ccusage 安装失败"; fi
+    if ! is_dry; then npm install --global --prefix "$HOME/.local" --registry="$NPM_MIRROR" --force "${allow_scripts[@]}" ccusage >/dev/null 2>&1 || warn "ccusage 安装失败"; fi
   fi
 }
 
