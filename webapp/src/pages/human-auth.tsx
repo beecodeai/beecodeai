@@ -1,5 +1,6 @@
-import { Eye, EyeOff, KeyRound, LogIn, Server, UserPlus } from 'lucide-react'
+import { CircleHelp, Eye, EyeOff, Server } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { BrandMark } from '@/components/brand-mark'
 import { Button, Input } from '@/components/ui'
 import type { AppState, AuthScreenMode } from '@/hooks/use-app-state'
 import { errorText } from '@/lib/sdk'
@@ -16,6 +17,10 @@ const COMMON_ERROR_MESSAGES: Record<string, string> = {
   OwnerNotClaimed: '管理员还没有设置密码，请先用登录码设置管理员密码',
   AccountAlreadyExists: '该邮箱已有账号，请直接登录',
 }
+
+/** 内置管理员的登录标识；口令提供方是 owner-provisioning。 */
+const ADMIN_LOGIN_NAME = 'admin'
+const ADMIN_LOGIN_EMAIL = 'admin@beecodeai.local'
 
 function actionErrorMessage(mode: AuthScreenMode, code: string): string | undefined {
   if (mode !== 'invite' && mode !== 'reset') return COMMON_ERROR_MESSAGES[code]
@@ -37,7 +42,7 @@ function actionErrorMessage(mode: AuthScreenMode, code: string): string | undefi
           ActionAlreadyUsed: '重置码已使用',
           ActionRevoked: '重置码已撤销',
           ActionExpired: '重置码已过期',
-          AccountDisabled: '账号已停用，请先由其他用户恢复',
+          AccountDisabled: '该账号已停用，请先由其他用户恢复',
         }
   return messages[code as keyof typeof messages]
 }
@@ -68,6 +73,36 @@ function codePointLength(value: string): number {
   return Array.from(value).length
 }
 
+/** 字段名 + 控件；hint 常驻在控件下方，help 是问号展开的那一行。 */
+function Field({
+  label,
+  hint,
+  hintId,
+  action,
+  children,
+}: {
+  label: string
+  hint?: string
+  hintId?: string
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <span className="block text-sm font-medium">{label}</span>
+        {action}
+      </div>
+      {children}
+      {hint ? (
+        <p id={hintId} className="mt-1.5 text-xs leading-5 text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 export function HumanAuthScreen({
   runtime,
   onOpenLocal,
@@ -86,9 +121,8 @@ export function HumanAuthScreen({
   const [displayName, setDisplayName] = useState('')
   const [code, setCode] = useState(runtime.bootstrapCode ?? fragment.code)
   const [password, setPassword] = useState(loginPrefill?.password ?? '')
-  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [error, setError] = useState(runtime.authMessage ?? '')
@@ -98,16 +132,12 @@ export function HumanAuthScreen({
   const requiresProfile = mode === 'invite'
   const requiresCode = mode !== 'login'
   const requiresEmail = mode !== 'bootstrap'
-  const requiresConfirmation = mode === 'invite' || mode === 'reset'
   const requiresPassword = mode !== 'login'
-  // 本机服务端版把引导码直接填好、不展示输入项：这个页面只在未初始化时出现，
-  // 码由原生插件给出。拿不到码（插件异常）时回退成手填。
+  // 链接带入的码（邀请码 / 重置码）只读显示：用户能看到，但不用抄，也不能改。
+  const codeFromLink = fragment.mode === mode && fragment.code.length > 0
+  // 本机服务端版把引导码交给插件带入；这种界面完全不显示登录码。
   const codePrefilled = mode === 'bootstrap' && (runtime.bootstrapCode ?? '').length > 0
-
-  function changeMode(nextMode: AuthScreenMode) {
-    setError('')
-    setMode(nextMode)
-  }
+  const showCodeField = requiresCode && !codePrefilled
 
   async function submit() {
     setError('')
@@ -116,20 +146,16 @@ export function HumanAuthScreen({
       if (codePointLength(code.trim()) !== expected) {
         setError(
           mode === 'bootstrap'
-            ? '请输入完整的8位登录码'
+            ? '请输入完整的 8 位登录码'
             : mode === 'invite'
-              ? '请输入完整的12位邀请码'
-              : '请输入完整的12位重置码',
+              ? '请输入完整的 12 位邀请码'
+              : '请输入完整的 12 位重置码',
         )
         return
       }
     }
-    if (requiresConfirmation && password !== confirmPassword) {
-      setError('密码不一致')
-      return
-    }
     if (requiresPassword && (codePointLength(password) < 8 || codePointLength(password) > 128)) {
-      setError('密码长度应为8～128个字符')
+      setError('密码长度应为 8～128 个字符')
       return
     }
     const client = getClient()
@@ -173,10 +199,12 @@ export function HumanAuthScreen({
     invite: '注册账号',
     reset: '重置密码',
   }
-  // 认领是动作（设置密码并进入），其余沿用标题当按钮文案的既有约定。
+  // 认领是动作（设置密码并进入），登录页按钮不重复标题。
   const submitLabels: Record<AuthScreenMode, string> = {
-    ...titles,
     bootstrap: '设置密码并进入',
+    login: '登录',
+    invite: '注册账号',
+    reset: '重置密码',
   }
 
   async function switchServer() {
@@ -195,102 +223,113 @@ export function HumanAuthScreen({
     <main className="h-full overflow-y-auto bg-background px-5 pb-[calc(var(--safe-area-bottom)+1.5rem)] pt-[calc(var(--safe-area-top)+3rem)] sm:flex sm:items-center sm:justify-center sm:py-8">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            {mode === 'login' ? (
-              <LogIn size={28} />
-            ) : mode === 'invite' ? (
-              <UserPlus size={28} />
-            ) : (
-              <KeyRound size={28} />
-            )}
-          </div>
+          <BrandMark className="mx-auto mb-4 h-auto w-12 text-brand" />
           <h1 className="text-2xl font-bold">{titles[mode]}</h1>
-          {mode === 'invite' && (
-            <p className="mt-2 text-sm text-muted-foreground">使用管理员提供的邀请码创建账号</p>
-          )}
-          {mode === 'reset' && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              使用管理员提供的密码重置码设置新密码
-            </p>
-          )}
-          {mode === 'bootstrap' && !codePrefilled && (
-            <p className="mt-3 text-left text-sm leading-6 text-muted-foreground">
-              用安装完成时显示的8位登录码。
-            </p>
-          )}
         </div>
         <div className="space-y-4">
           {requiresEmail && (
-            <Input
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="邮箱"
-              type="email"
-              autoCapitalize="none"
-            />
+            <Field
+              label="邮箱"
+              hint={
+                mode === 'login' && showHelp ? `管理员默认邮箱：${ADMIN_LOGIN_EMAIL}` : undefined
+              }
+              hintId="admin-email-help"
+              action={
+                mode === 'login' ? (
+                  <button
+                    type="button"
+                    aria-label="管理员账号说明"
+                    aria-expanded={showHelp}
+                    aria-controls="admin-email-help"
+                    onClick={() => setShowHelp((value) => !value)}
+                    className="-m-3 flex size-11 items-center justify-center rounded-full text-muted-foreground"
+                  >
+                    <CircleHelp size={16} />
+                  </button>
+                ) : undefined
+              }
+            >
+              <Input
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder={
+                  mode === 'login'
+                    ? '填写登录邮箱'
+                    : mode === 'invite'
+                      ? codeFromLink
+                        ? '填写邀请邮箱'
+                        : '填写邀请码对应的邮箱'
+                      : '填写重置码对应的邮箱'
+                }
+                type="email"
+                autoCapitalize="none"
+              />
+            </Field>
           )}
           {requiresProfile && (
-            <Input
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder="显示名称"
-            />
+            <Field label="显示名称">
+              <Input
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                placeholder="填写显示名称"
+              />
+            </Field>
           )}
-          {requiresCode && !codePrefilled && (
-            <Input
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder={
-                mode === 'bootstrap' ? '8位登录码' : mode === 'invite' ? '12位邀请码' : '12位重置码'
+          {showCodeField && (
+            <Field
+              label={mode === 'bootstrap' ? '登录码' : mode === 'invite' ? '邀请码' : '重置码'}
+              hint={
+                mode === 'bootstrap'
+                  ? '安装完成时显示的 8 位登录码。'
+                  : codeFromLink
+                    ? '由管理员提供，已自动带入。'
+                    : '由管理员提供。'
               }
-              autoCapitalize="none"
-              autoCorrect="off"
-            />
-          )}
-          <div className="relative">
-            <Input
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder={mode === 'invite' || mode === 'reset' ? '新密码' : '密码'}
-              type={showPassword ? 'text' : 'password'}
-              className="pr-12"
-            />
-            <button
-              type="button"
-              aria-label={
-                showPassword
-                  ? mode === 'login'
-                    ? '隐藏密码'
-                    : '隐藏新密码'
-                  : mode === 'login'
-                    ? '显示密码'
-                    : '显示新密码'
-              }
-              onClick={() => setShowPassword((value) => !value)}
-              className="absolute right-3 top-3 text-muted-foreground"
             >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-          {requiresConfirmation && (
+              <Input
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                placeholder={
+                  mode === 'bootstrap'
+                    ? '填写 8 位登录码'
+                    : mode === 'invite'
+                      ? '填写 12 位邀请码'
+                      : '填写 12 位重置码'
+                }
+                autoCapitalize="none"
+                autoCorrect="off"
+                readOnly={codeFromLink}
+                className={codeFromLink ? 'bg-muted/60 font-mono tracking-wide' : undefined}
+              />
+            </Field>
+          )}
+          {mode === 'bootstrap' && (
+            <Field label="用户名" hint={`登录时填 ${ADMIN_LOGIN_NAME} 或 ${ADMIN_LOGIN_EMAIL}`}>
+              <Input readOnly value={ADMIN_LOGIN_NAME} className="bg-muted/60" />
+            </Field>
+          )}
+          <Field label={mode === 'login' ? '密码' : '新密码'}>
             <div className="relative">
               <Input
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                placeholder="再次输入新密码"
-                type={showConfirmPassword ? 'text' : 'password'}
-                className="pr-12"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={mode === 'login' ? '填写登录密码' : '设置新密码'}
+                type={showPassword ? 'text' : 'password'}
+                className="pr-11"
               />
               <button
                 type="button"
-                aria-label={showConfirmPassword ? '隐藏确认密码' : '显示确认密码'}
-                onClick={() => setShowConfirmPassword((value) => !value)}
-                className="absolute right-3 top-3 text-muted-foreground"
+                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                onClick={() => setShowPassword((value) => !value)}
+                className="absolute right-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center text-muted-foreground"
               >
-                {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
-          )}
+            {requiresPassword ? (
+              <p className="mt-1.5 text-xs leading-5 text-muted-foreground">8～128 个字符</p>
+            ) : null}
+          </Field>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
@@ -303,17 +342,17 @@ export function HumanAuthScreen({
         {runtime.status !== 'bootstrap' && (
           <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-primary">
             {mode !== 'login' && (
-              <button type="button" onClick={() => changeMode('login')}>
+              <button type="button" onClick={() => setMode('login')}>
                 返回登录
               </button>
             )}
             {mode !== 'invite' && (
-              <button type="button" onClick={() => changeMode('invite')}>
+              <button type="button" onClick={() => setMode('invite')}>
                 注册账号
               </button>
             )}
             {mode !== 'reset' && (
-              <button type="button" onClick={() => changeMode('reset')}>
+              <button type="button" onClick={() => setMode('reset')}>
                 重置密码
               </button>
             )}
@@ -323,8 +362,8 @@ export function HumanAuthScreen({
           className="mt-5 rounded-xl border border-border bg-muted/30 p-3"
           aria-labelledby="auth-current-server"
         >
-          <div className="flex items-start gap-3">
-            <Server className="mt-0.5 shrink-0 text-muted-foreground" size={18} />
+          <div className="flex items-center gap-3">
+            <Server className="shrink-0 text-muted-foreground" size={18} />
             <div className="min-w-0 flex-1">
               <h2 id="auth-current-server" className="text-xs text-muted-foreground">
                 当前服务器

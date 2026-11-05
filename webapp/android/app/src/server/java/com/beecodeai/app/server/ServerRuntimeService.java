@@ -44,6 +44,8 @@ public class ServerRuntimeService extends Service {
     /** 内置 Meilisearch 的端口；只监听环回，Server 通过环境变量连过来。 */
     private static final int MEILISEARCH_PORT = 7700;
     private static final String ACTION_START = "com.beecodeai.app.server.START";
+    /** 只起守护进程，不启动 PG / Server。 */
+    private static final String ACTION_START_DAEMON = "com.beecodeai.app.server.START_DAEMON";
     /** 国内镜像：npm 与 daemon 的引擎安装器保持同一个域名，pip 用阿里云。 */
     private static final String NPM_REGISTRY = "https://registry.npmmirror.com";
     private static final String PIP_INDEX_URL = "https://mirrors.aliyun.com/pypi/simple/";
@@ -82,66 +84,97 @@ public class ServerRuntimeService extends Service {
         detail = "";
     }
 
-    /** 控制面粘贴安装配置码后调用：先落盘，运行中的服务立即接 Agent，否则下次启动时接。 */
+    /**
+     * 控制面粘贴配置码：先停掉当前守护进程、清掉旧配置，再写新码并启动。
+     * 换码必须清 daemon-config.json：startDaemon 会优先用它，不清就会拿旧配置跑。
+     */
     public static void connectDaemon(Context context, String code) {
+        stopDaemonProcess();
         try {
-            java.io.File dataRoot = new java.io.File(context.getFilesDir(), "data");
+            File dataRoot = new File(context.getFilesDir(), "data");
             dataRoot.mkdirs();
-            java.io.File codeFile = new java.io.File(dataRoot, "daemon-code.txt");
+            File daemonDir = new File(dataRoot, "daemon");
+            File configFile = new File(daemonDir, "daemon-config.json");
+            if (configFile.isFile() && !configFile.delete()) {
+                Log.e(TAG, "daemon: old config not deleted");
+            }
+            File codeFile = new File(dataRoot, "daemon-code.txt");
             java.nio.file.Files.write(codeFile.toPath(), code.trim().getBytes(StandardCharsets.UTF_8));
             codeFile.setReadable(true, true);
             codeFile.setWritable(true, true);
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            Log.e(TAG, "daemon: save install code failed", error);
+            daemonDetail = "配置码没有保存成功：" + error;
             return;
         }
-        final ServerRuntimeService service = instance;
-        if (STATE_RUNNING.equals(state) && daemonProcess == null && service != null) {
-            Thread thread = new Thread(() -> {
-                try (FileOutputStream log = new FileOutputStream(new java.io.File(context.getFilesDir(), "runtime-spike.log"), true)) {
-                    service.startDaemon(new java.io.File(context.getFilesDir(), "runtime"),
-                            new java.io.File(context.getFilesDir(), "data"), log);
-                } catch (Throwable error) {
-                    Log.e(TAG, "daemon start failed", error);
-                }
-            }, "bee-daemon-start");
-            thread.start();
+        daemonComputerId = -1;
+        daemonState = DAEMON_STARTING;
+        daemonDetail = "";
+        startDaemonOnly(context);
+    }
+
+    /** daemon-only 服务收到启动请求：服务器没在跑时只拉起守护进程。 */
+    private void startDaemonOnlyIfConfigured() {
+        if (daemonProcess != null) return;
+        File dataRoot = new File(getFilesDir(), "data");
+        File daemonDir = new File(dataRoot, "daemon");
+        File configFile = new File(daemonDir, "daemon-config.json");
+        File codeFile = new File(dataRoot, "daemon-code.txt");
+        if (!isDaemonConfigUsable(configFile) && !codeFile.isFile()) {
+            daemonState = DAEMON_UNCONFIGURED;
+            daemonDetail = "";
+            return;
+        }
+        File root = RuntimeInstaller.runtimeDir(this);
+        try (FileOutputStream log = new FileOutputStream(new File(getFilesDir(), "runtime-spike.log"), true)) {
+            writeLog(log, "
+===== start daemon only " + now() + " =====");
+            startDaemon(root, dataRoot, log);
+        } catch (Throwable error) {
+            Log.e(TAG, "daemon-only start failed", error);
+            daemonState = DAEMON_STOPPED;
+            daemonDetail = "启动失败：" + error;
         }
     }
 
     private static volatile Process daemonProcess;
     private static volatile ServerRuntimeService instance;
 
-    /** 停止运行环境：先杀掉本服务启动的进程，避免 PG/Server 变成占端口的孤儿。 */
+    /** 停止本机服务器：只停 PG / Server，守护进程的生命周期独立，不在这里动。 */
     public static void stopRuntime() {
         cancelled = true;
         killChildren();
-        daemonProcess = null;
+        markStopped();
+    }
+
+    /** 停掉守护进程；服务器继续跑。服务器本来就没跑时把只有守护进程的服务一并收掉。 */
+    public static void stopDaemon() {
+        stopDaemonProcess();
         if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
             daemonState = DAEMON_STOPPED;
             daemonDetail = "";
         }
-        markStopped();
+        ServerRuntimeService service = instance;
+        if (service != null && STATE_IDLE.equals(state)) service.stopSelf();
     }
 
-    /** 只重启守护进程：服务端保持运行，配置不变。 */
-    public static void restartDaemon(Context context) {
-        ServerRuntimeService service = instance;
-        if (service == null) return;
+    private static void stopDaemonProcess() {
         Process process = daemonProcess;
+        daemonProcess = null;
         if (process != null) {
             CHILDREN.remove(process);
-            daemonProcess = null;
             process.destroyForcibly();
         }
-        File root = RuntimeInstaller.runtimeDir(context);
-        File dataRoot = new File(context.getFilesDir(), "data");
-        try (FileOutputStream log = new FileOutputStream(new File(context.getFilesDir(), "runtime-spike.log"), true)) {
-            writeLog(log, "\n===== restart daemon " + now() + " =====");
-            service.startDaemon(root, dataRoot, log);
-        } catch (Throwable error) {
-            Log.e(TAG, "daemon restart failed", error);
-            daemonState = DAEMON_STOPPED;
-            daemonDetail = "重启失败：" + error;
+    }
+
+    /** 启动已配置的守护进程（daemon-only）：服务不在就先拉起只跑守护进程的前台服务。 */
+    public static void startDaemonOnly(Context context) {
+        Intent intent = new Intent(context, ServerRuntimeService.class);
+        intent.setAction(ACTION_START_DAEMON);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
         }
     }
 
@@ -161,6 +194,8 @@ public class ServerRuntimeService extends Service {
         synchronized (CHILDREN) {
             children = new ArrayList<>(CHILDREN);
             CHILDREN.clear();
+            // 守护进程独立于本机服务器：停服务器不能把它一起杀掉。
+            if (daemonProcess != null) children.remove(daemonProcess);
         }
         for (Process child : children) {
             child.destroyForcibly();
@@ -200,6 +235,14 @@ public class ServerRuntimeService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         // 已在运行/安装中：重复 start 不重跑 runtime（MainActivity 每次创建都会调 start()），
         // 但前台通知要恢复成当前阶段，不能退回「正在准备运行环境…」。
+        if (ACTION_START_DAEMON.equals(intent == null ? null : intent.getAction())) {
+            // 只跑守护进程：不启动 PG / Menu / Server，也不用等运行环境。
+            startForeground(NOTIFICATION_ID, notification(
+                    DAEMON_RUNNING.equals(daemonState) ? "守护进程运行中" : "正在启动守护进程…"));
+            cancelled = false;
+            startDaemonOnlyIfConfigured();
+            return START_STICKY;
+        }
         boolean active = STATE_RUNNING.equals(state) || STATE_INSTALLING.equals(state);
         startForeground(NOTIFICATION_ID, notification(
                 STATE_RUNNING.equals(state) ? "服务已启动"

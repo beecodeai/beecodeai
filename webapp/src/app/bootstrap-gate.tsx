@@ -24,7 +24,6 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
         onConnect={runtime.connectServer}
         onCancel={runtime.setupCanGoBack ? runtime.cancelServerSwitch : undefined}
         onCreateLocal={local ? () => navigate('/local?autostart=1') : undefined}
-        showDaemonTab={!local}
       />
     )
   }

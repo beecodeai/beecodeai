@@ -39,26 +39,24 @@ function runtime(status: AppState['status'] = 'login'): AppState {
 }
 
 function fillInviteForm(): void {
-  fireEvent.change(screen.getByPlaceholderText('邮箱'), { target: { value: 'new@example.test' } })
-  fireEvent.change(screen.getByPlaceholderText('显示名称'), { target: { value: 'New Human' } })
-  fireEvent.change(screen.getByPlaceholderText('12位邀请码'), {
+  fireEvent.change(screen.getByPlaceholderText('填写邀请码对应的邮箱'), {
+    target: { value: 'new@example.test' },
+  })
+  fireEvent.change(screen.getByPlaceholderText('填写显示名称'), { target: { value: 'New Human' } })
+  fireEvent.change(screen.getByPlaceholderText('填写 12 位邀请码'), {
     target: { value: 'ABCDEFGHIJKL' },
   })
-  fireEvent.change(screen.getByPlaceholderText('新密码'), { target: { value: 'password1' } })
-  fireEvent.change(screen.getByPlaceholderText('再次输入新密码'), {
-    target: { value: 'password1' },
-  })
+  fireEvent.change(screen.getByPlaceholderText('设置新密码'), { target: { value: 'password1' } })
 }
 
 function fillResetForm(): void {
-  fireEvent.change(screen.getByPlaceholderText('邮箱'), { target: { value: 'user@example.test' } })
-  fireEvent.change(screen.getByPlaceholderText('12位重置码'), {
+  fireEvent.change(screen.getByPlaceholderText('填写重置码对应的邮箱'), {
+    target: { value: 'user@example.test' },
+  })
+  fireEvent.change(screen.getByPlaceholderText('填写 12 位重置码'), {
     target: { value: 'ABCDEFGHIJKL' },
   })
-  fireEvent.change(screen.getByPlaceholderText('新密码'), { target: { value: 'password1' } })
-  fireEvent.change(screen.getByPlaceholderText('再次输入新密码'), {
-    target: { value: 'password1' },
-  })
+  fireEvent.change(screen.getByPlaceholderText('设置新密码'), { target: { value: 'password1' } })
 }
 
 describe('Human auth forms', () => {
@@ -70,32 +68,32 @@ describe('Human auth forms', () => {
   it('uses page-specific complete-code length messages', () => {
     const view = render(<HumanAuthScreen runtime={runtime()} />)
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
-    fireEvent.change(screen.getByPlaceholderText('12位邀请码'), { target: { value: 'short' } })
+    fireEvent.change(screen.getByPlaceholderText('填写 12 位邀请码'), {
+      target: { value: 'short' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('请输入完整的12位邀请码')
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入完整的 12 位邀请码')
 
     fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
-    fireEvent.change(screen.getByPlaceholderText('12位重置码'), {
+    fireEvent.change(screen.getByPlaceholderText('填写 12 位重置码'), {
       target: { value: 'too-long-code!' },
     })
     fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('请输入完整的12位重置码')
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入完整的 12 位重置码')
     view.unmount()
   })
 
-  it('shows invite-specific action errors and independent visibility controls', async () => {
+  it('shows invite-specific action errors and toggles the new password visibility', async () => {
     mocks.completeInvite.mockRejectedValue({ code: 'ActionRevoked' })
     render(<HumanAuthScreen runtime={runtime()} />)
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     fillInviteForm()
 
-    const password = screen.getByPlaceholderText('新密码')
-    const confirmation = screen.getByPlaceholderText('再次输入新密码')
-    fireEvent.click(screen.getByRole('button', { name: '显示新密码' }))
+    // 只有一处密码框：去掉二次确认后不再有两套可见性开关。
+    const password = screen.getByPlaceholderText('设置新密码')
+    expect(password).toHaveAttribute('type', 'password')
+    fireEvent.click(screen.getByRole('button', { name: '显示密码' }))
     expect(password).toHaveAttribute('type', 'text')
-    expect(confirmation).toHaveAttribute('type', 'password')
-    fireEvent.click(screen.getByRole('button', { name: '显示确认密码' }))
-    expect(confirmation).toHaveAttribute('type', 'text')
 
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     await waitFor(() =>
@@ -136,23 +134,25 @@ describe('Human auth forms', () => {
     const app = runtime('bootstrap')
     render(<HumanAuthScreen runtime={app} />)
     // 认领只填登录码 + 密码：没有邮箱、显示名与二次确认。
-    fireEvent.change(screen.getByPlaceholderText('8位登录码'), {
+    fireEvent.change(screen.getByPlaceholderText('填写 8 位登录码'), {
       target: { value: 'ABCDEFGH' },
     })
-    fireEvent.change(screen.getByPlaceholderText('密码'), { target: { value: 'password1' } })
+    fireEvent.change(screen.getByPlaceholderText('设置新密码'), { target: { value: 'password1' } })
 
     fireEvent.click(screen.getByRole('button', { name: '设置密码并进入' }))
 
     await waitFor(() => expect(app.retry).toHaveBeenCalledOnce())
   })
 
-  it('keeps invite links working as account registration', () => {
+  it('keeps invite links working as account registration with a read-only code', () => {
     window.location.hash = '#/invite?code=ABCDEFGHIJKL'
     render(<HumanAuthScreen runtime={runtime()} />)
 
     expect(screen.getByRole('heading', { name: '注册账号' })).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('12位邀请码')).toHaveValue('ABCDEFGHIJKL')
-    expect(screen.getByText('使用管理员提供的邀请码创建账号')).toBeInTheDocument()
+    const code = screen.getByPlaceholderText('填写 12 位邀请码')
+    expect(code).toHaveValue('ABCDEFGHIJKL')
+    expect(code).toHaveAttribute('readonly')
+    expect(screen.getByText('由管理员提供，已自动带入。')).toBeInTheDocument()
   })
 
   it('prefills email and password from the acceptance login link', () => {
@@ -161,15 +161,15 @@ describe('Human auth forms', () => {
     render(<HumanAuthScreen runtime={runtime()} />)
 
     expect(screen.getByRole('heading', { name: '登录艺爪编程' })).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('acceptance-admin@example.test')
-    expect(screen.getByPlaceholderText('密码')).toHaveValue('acceptance-password')
+    expect(screen.getByPlaceholderText('填写登录邮箱')).toHaveValue('acceptance-admin@example.test')
+    expect(screen.getByPlaceholderText('填写登录密码')).toHaveValue('acceptance-password')
   })
 
   it('does not prefill acceptance login params without the login link', () => {
     render(<HumanAuthScreen runtime={runtime()} />)
 
-    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('')
-    expect(screen.getByPlaceholderText('密码')).toHaveValue('')
+    expect(screen.getByPlaceholderText('填写登录邮箱')).toHaveValue('')
+    expect(screen.getByPlaceholderText('填写登录密码')).toHaveValue('')
   })
 
   it('ignores acceptance login params when the screen starts in bootstrap mode', () => {
@@ -179,23 +179,25 @@ describe('Human auth forms', () => {
 
     expect(screen.getByRole('heading', { name: '设置管理员密码' })).toBeInTheDocument()
     // 认领页没有邮箱字段：登录账号固定是内置管理员。
-    expect(screen.queryByPlaceholderText('邮箱')).toBeNull()
-    expect(screen.getByPlaceholderText('密码')).toHaveValue('')
+    expect(screen.queryByPlaceholderText('填写登录邮箱')).toBeNull()
+    expect(screen.getByPlaceholderText('设置新密码')).toHaveValue('')
   })
 
-  it('carries the local bootstrap code without showing the input', () => {
+  it('shows the built-in admin account on the bootstrap screen', () => {
     const app = runtime('bootstrap')
     app.bootstrapCode = 'ABCD1234'
     render(<HumanAuthScreen runtime={app} />)
 
-    // 引导码自动填入：既不给输入框，也不再教用户去日志里找。
-    expect(screen.queryByPlaceholderText('8位登录码')).toBeNull()
+    // 用户名只读显示，登录码预填时不出现输入框。
+    expect(screen.getByDisplayValue('admin')).toHaveAttribute('readonly')
+    expect(screen.getByText('登录时填 admin 或 admin@beecodeai.local')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('填写 8 位登录码')).toBeNull()
   })
 
   it('falls back to the bootstrap code input when the plugin gives none', () => {
     render(<HumanAuthScreen runtime={runtime('bootstrap')} />)
 
-    expect(screen.getByPlaceholderText('8位登录码')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('填写 8 位登录码')).toBeInTheDocument()
   })
 
   it('clears the acceptance login hash after a successful login', async () => {
@@ -204,7 +206,7 @@ describe('Human auth forms', () => {
       '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
     const app = runtime()
     render(<HumanAuthScreen runtime={app} />)
-    fireEvent.click(screen.getByRole('button', { name: '登录艺爪编程' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
 
     await waitFor(() => expect(app.establishSession).toHaveBeenCalledOnce())
     expect(window.location.hash).toBe('')
@@ -231,16 +233,28 @@ describe('Human auth forms', () => {
       }),
     )
     render(<HumanAuthScreen runtime={runtime()} />)
-    fireEvent.change(screen.getByPlaceholderText('邮箱'), {
+    fireEvent.change(screen.getByPlaceholderText('填写登录邮箱'), {
       target: { value: 'owner@example.test' },
     })
-    fireEvent.change(screen.getByPlaceholderText('密码'), { target: { value: 'password' } })
-    fireEvent.click(screen.getByRole('button', { name: '登录艺爪编程' }))
+    fireEvent.change(screen.getByPlaceholderText('填写登录密码'), { target: { value: 'password' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
 
     await waitFor(() => {
       const alert = screen.getByRole('alert')
       expect(alert).toHaveTextContent('42')
       expect(alert).toHaveTextContent('秒')
     })
+  })
+
+  it('explains the built-in admin email from the question mark', () => {
+    render(<HumanAuthScreen runtime={runtime()} />)
+
+    const help = screen.getByRole('button', { name: '管理员账号说明' })
+    expect(help).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('管理员默认邮箱：admin@beecodeai.local')).toBeNull()
+
+    fireEvent.click(help)
+    expect(help).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('管理员默认邮箱：admin@beecodeai.local')).toBeInTheDocument()
   })
 })

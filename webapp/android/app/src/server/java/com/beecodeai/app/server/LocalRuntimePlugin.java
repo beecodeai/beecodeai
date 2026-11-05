@@ -106,18 +106,17 @@ public class LocalRuntimePlugin extends Plugin {
         call.resolve();
     }
 
-    /** 只重启守护进程（配置不变）；运行中的服务端才可操作。 */
+    /** 启动已配置的守护进程；服务器可以没在跑。 */
     @PluginMethod
-    public void restartDaemon(PluginCall call) {
-        if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) {
-            call.reject("先启动本机服务器", "ServerNotRunning");
-            return;
-        }
-        if (ServerRuntimeService.daemonComputerId < 0) {
-            call.reject("这台手机还没有连接过服务器", "DaemonNotConfigured");
-            return;
-        }
-        new Thread(() -> ServerRuntimeService.restartDaemon(getContext()), "bee-daemon-restart").start();
+    public void startDaemon(PluginCall call) {
+        ServerRuntimeService.startDaemonOnly(getContext());
+        call.resolve();
+    }
+
+    /** 只停守护进程，本机服务器不动。 */
+    @PluginMethod
+    public void stopDaemon(PluginCall call) {
+        ServerRuntimeService.stopDaemon();
         call.resolve();
     }
 

@@ -43,8 +43,10 @@ export interface LocalRuntimePlugin {
   getStatus(): Promise<LocalRuntimeStatus>
   startServer(): Promise<void>
   stopServer(): Promise<void>
+  /** 配置码接入；已配置时等于换码（先停、清旧配置、再启动）。 */
   connectDaemon(options: { code: string }): Promise<void>
-  restartDaemon(): Promise<void>
+  startDaemon(): Promise<void>
+  stopDaemon(): Promise<void>
   refreshAdb(): Promise<void>
   openDeveloperSettings(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
@@ -99,9 +101,13 @@ export const localRuntime = {
     ensureAvailable()
     await LocalRuntime.connectDaemon({ code })
   },
-  restartDaemon: async (): Promise<void> => {
+  startDaemon: async (): Promise<void> => {
     ensureAvailable()
-    await LocalRuntime.restartDaemon()
+    await LocalRuntime.startDaemon()
+  },
+  stopDaemon: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.stopDaemon()
   },
   refreshAdb: async (): Promise<void> => {
     ensureAvailable()
