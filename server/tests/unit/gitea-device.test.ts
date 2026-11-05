@@ -117,7 +117,7 @@ describe('token endpoints', () => {
     expect(calls[0]?.method).toBe('POST')
     expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
       name: 'beecodeai-1',
-      scopes: ['write:repository', 'write:issue', 'read:user'],
+      scopes: ['all'],
     })
   })
 
