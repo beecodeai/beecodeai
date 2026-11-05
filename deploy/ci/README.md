@@ -1,6 +1,6 @@
-# CI runner（ci-runner-host）
+# CI runner
 
-一个 gitea/runner 进程，直接跑在 ci-runner-host 上（host 模式），只服务 CI 门禁：拉代码、装依赖、跑 `node deploy/test-metrics.mjs run`。不在容器里跑，作业用的就是这台机器上的 node / bun / git / PostgreSQL。
+一个 gitea/runner 进程，直接跑在 CI 主机上（host 模式），服务两类门禁：PR 门禁（`.gitea/workflows/pr-gate.yml`）与夜间全量门禁（`.gitea/workflows/ci-host.yml`）。不在容器里跑，作业用的就是这台机器上的 node / bun / git / PostgreSQL。
 
 ## 装
 
@@ -23,13 +23,21 @@ umask 077 && printf '%s' '<token>' > /tmp/runner-token
 sudo -u ubuntu gitea-runner register --no-interactive \
   --instance http://beecodeai.tailnet-name.ts.net:13300 \
   --token-file /tmp/runner-token \
-  --name ci-runner-host-host \
+  --name ci-host \
   --config /etc/beecodeai-ci-runner/config.yaml
 rm -f /tmp/runner-token
 sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 ```
 
 注册结果写在 `runner.file`（默认 `/var/lib/beecodeai-ci-runner/.runner`）。删掉它再注册就换了身份，不会产生第二条记录。
+
+## PR 门禁
+
+`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），约 50 秒；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、RPC 契约、deploy 单测，以及开源检查（密钥 / 个人邮箱 / 私有词表）。硬超时 3 分钟。
+
+开源检查看的是"本 PR 引入的全部内容"：`git rev-list --objects origin/<base>..HEAD` 里的所有 blob，包括中间提交写进去、后面又删掉的版本。所以"提交了敏感信息、下一个提交删掉"也会被拦住。
+
+词表放在仓库变量 `OSS_DENYLIST`（多行，一行一个词），**不进仓库**；工作流运行时写到 runner 临时目录，扫完删除。变量缺失或为空时门禁直接失败，不会静默放行。变量不是 secret、仓库维护者可见，只放业务名这类内部词。
 
 ## 排障
 

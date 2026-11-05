@@ -4,6 +4,8 @@
 // 用法：
 //   node deploy/oss-preflight.mjs            # 检查暂存文件（pre-commit 默认）
 //   node deploy/oss-preflight.mjs --all      # 检查全部已跟踪文件
+//   node deploy/oss-preflight.mjs --range=origin/main
+//     # 检查本分支引入的全部内容（逐提交的 blob，含中间版本与被删文件）
 //   node deploy/oss-preflight.mjs --denylist=<path>
 // 私有词表默认读 .git/beecodeai-oss-denylist.txt，也可用 OSS_DENYLIST_FILE；
 // 词表本身不能提交进仓库。
@@ -58,12 +60,16 @@ export function readDenylist(path) {
 export function main(argv) {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
   const checkAll = argv.includes('--all');
+  const rangeArg = argv.find((a) => a.startsWith('--range='));
+  const range = rangeArg ? rangeArg.slice('--range='.length) : '';
   const denylistArg = argv.find((a) => a.startsWith('--denylist='));
   const denylistPath = denylistArg
     ? denylistArg.slice('--denylist='.length)
     : process.env.OSS_DENYLIST_FILE
       || execFileSync('git', ['rev-parse', '--git-path', 'beecodeai-oss-denylist.txt'], { encoding: 'utf8' }).trim();
   const denylist = readDenylist(isAbsolute(denylistPath) ? denylistPath : resolve(root, denylistPath));
+
+  if (range) return scanRange({ root, range, denylist });
 
   const files = (checkAll
     ? execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n')
@@ -93,6 +99,55 @@ export function main(argv) {
     return 1;
   }
   console.log('PASS: clean (' + files.length + ' ' + mode + ', denylist entries: ' + denylist.length + ').');
+  return 0;
+}
+
+// --range：扫本分支引入的全部 blob。rev-list --objects 会列出中间提交产生、
+// 后来又被删掉的版本；同一 blob 只扫一次。
+function scanRange({ root, range, denylist }) {
+  const exec = (args, options = {}) =>
+    execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024, ...options });
+  let lines;
+  try {
+    lines = exec(['rev-list', '--objects', range + '..HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  } catch {
+    console.error('FAIL: --range 不可用：' + range);
+    return 1;
+  }
+  const objects = lines.map((line) => {
+    const space = line.indexOf(' ');
+    return space === -1 ? { sha: line, path: '' } : { sha: line.slice(0, space), path: line.slice(space + 1) };
+  });
+  if (objects.length === 0) {
+    console.log('PASS: clean (no objects in ' + range + '..HEAD, denylist entries: ' + denylist.length + ').');
+    return 0;
+  }
+  const types = new Map(
+    exec(['cat-file', '--batch-check'], { input: objects.map((o) => o.sha).join('\n'), encoding: 'utf8' })
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const [sha, type] = line.split(' ');
+        return [sha, type];
+      }),
+  );
+  let hits = 0;
+  let scanned = 0;
+  for (const object of objects) {
+    if (types.get(object.sha) !== 'blob') continue;
+    const buffer = exec(['cat-file', 'blob', object.sha]);
+    if (buffer.includes(0)) continue;
+    scanned += 1;
+    for (const hit of scanContent(buffer.toString('utf8'), denylist)) {
+      console.log(hit + ' ' + (object.path || object.sha.slice(0, 7)) + '@' + object.sha.slice(0, 7));
+      hits += 1;
+    }
+  }
+  if (hits > 0) {
+    console.error('FAIL: ' + hits + ' hit(s) across ' + scanned + ' blob(s) in ' + range + '..HEAD.');
+    return 1;
+  }
+  console.log('PASS: clean (' + scanned + ' blob(s) in ' + range + '..HEAD, denylist entries: ' + denylist.length + ').');
   return 0;
 }
 

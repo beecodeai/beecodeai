@@ -176,7 +176,7 @@ describe('repo CLI', () => {
   it('moves repository to another team', async () => {
     const { result, requests } = await runWithJsonResponse(
       ['repo', 'update', '--id', '29', '--team-id', '7'],
-      { ...repoResponse, teamId: 7, teamName: 'sample-team-3' },
+      { ...repoResponse, teamId: 7, teamName: '示例团队' },
     )
     expect(result.exitCode).toBe(0)
     expect(requests[0].body).toEqual({ id: 29, teamId: 7 })
