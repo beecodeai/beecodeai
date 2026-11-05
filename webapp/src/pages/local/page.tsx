@@ -37,6 +37,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [daemonCode, setDaemonCode] = useState('')
+  const [daemonCodeError, setDaemonCodeError] = useState('')
   const [daemonCodeOpen, setDaemonCodeOpen] = useState(false)
   const [pairCode, setPairCode] = useState('')
   const [logOpen, setLogOpen] = useState(false)
@@ -307,9 +308,13 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                       : '换码会先停掉当前守护进程，再用新配置启动。'}
                   </Hint>
                   <div className="mt-3 space-y-2">
+                    {daemonCodeError && <Hint tone="error">{daemonCodeError}</Hint>}
                     <Input
                       value={daemonCode}
-                      onChange={(event) => setDaemonCode(event.target.value)}
+                      onChange={(event) => {
+                        setDaemonCode(event.target.value)
+                        setDaemonCodeError('')
+                      }}
                       placeholder="粘贴配置码"
                       autoComplete="off"
                       spellCheck={false}
@@ -318,14 +323,20 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                     <Button
                       variant={server?.state === 'running' ? 'outline' : 'primary'}
                       className="w-full"
-                      disabled={busy !== null || !daemonCode.trim()}
-                      onClick={() =>
+                      disabled={busy !== null}
+                      onClick={() => {
+                        // 空值不禁用按钮（禁用会一直发灰，看着像不可用），点了再提示。
+                        if (!daemonCode.trim()) {
+                          setDaemonCodeError('请先粘贴配置码')
+                          return
+                        }
+                        setDaemonCodeError('')
                         void runAction('connect-daemon', async () => {
                           await localRuntime.connectDaemon(daemonCode.trim())
                           setDaemonCode('')
                           setDaemonCodeOpen(false)
                         })
-                      }
+                      }}
                     >
                       连接
                     </Button>
