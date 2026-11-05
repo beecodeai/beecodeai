@@ -207,6 +207,8 @@ public class LocalRuntimePlugin extends Plugin {
             }
         } catch (Exception ignored) {
         }
-        return "http://127.0.0.1:9630";
+        // 拿不到局域网 IPv4 时返回 null：界面显示「仅本机」，
+        // 不能把回环地址当成「其他设备用」。
+        return null;
     }
 }
