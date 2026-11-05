@@ -45,7 +45,8 @@
         "noEmptyBlockStatements": "error"
       },
       "style": {
-        "noNonNullAssertion": "off"
+        "noNonNullAssertion": "off",
+        "useTemplate": "off"
       },
       "correctness": {
         "useExhaustiveDependencies": "warn",

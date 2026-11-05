@@ -98,6 +98,7 @@ export function TeamMembers() {
     }, 1000)
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load/loadGiteaAccess/fetchAgents/fetchOverviews 都是组件内定义、每次渲染重新创建，加进依赖会让 effect 每次渲染都重跑（请求风暴）；这里只在团队 id 变化时重新拉取
   useEffect(() => {
     void load()
     void loadGiteaAccess()
@@ -108,7 +109,6 @@ export function TeamMembers() {
       teamRequestSeq.current += 1
       giteaRequestSeq.current += 1
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
   async function run(action: () => Promise<unknown>) {

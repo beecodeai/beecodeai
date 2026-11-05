@@ -57,7 +57,7 @@ function ResultDetail({ result }: { result: ProviderSelfTestResult }) {
     )
   }
   const rawResponse = result.error.rawResponse
-  const truncated = rawResponse !== undefined && rawResponse.includes('（已截断）')
+  const truncated = rawResponse?.includes('（已截断）')
   return (
     <div className="mt-2 space-y-2">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">

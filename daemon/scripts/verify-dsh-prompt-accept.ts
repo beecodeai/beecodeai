@@ -47,7 +47,8 @@ const connection = await createDeepSeekHarnessConnection({
 
 const consumed: string[] = []
 connection.client.onNotification((n) => {
-  if (n.method === 'input.consumed') consumed.push(String((n.params as any).inputId))
+  if (n.method === 'input.consumed')
+    consumed.push(String((n.params as { inputId?: unknown }).inputId))
 })
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -74,7 +75,12 @@ try {
     'session/prompt',
   )
   const elapsed1 = Date.now() - started1
-  console.log('STOP-2S accepted:', JSON.stringify(accepted), 'elapsedMs=' + elapsed1, 'preStopMs=' + (started1 - t1))
+  console.log(
+    'STOP-2S accepted:',
+    JSON.stringify(accepted),
+    'elapsedMs=' + elapsed1,
+    'preStopMs=' + (started1 - t1),
+  )
 
   await delay(300)
   console.log('input.consumed seen:', JSON.stringify(consumed))

@@ -15,7 +15,7 @@ export function readDesktopInitialRoute(): string {
   }
   try {
     const stored = localStorage.getItem(LAST_ROUTE_KEY)
-    if (stored && stored.startsWith('/') && stored !== '/version') return stored
+    if (stored?.startsWith('/') && stored !== '/version') return stored
   } catch {
     // localStorage 不可用时退回首页
   }

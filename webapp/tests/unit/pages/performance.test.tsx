@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 
 const summary = vi.fn()
 const list = vi.fn()
@@ -40,38 +39,6 @@ function computer(id: number, name: string, ownerUserId: number, lastSeenAt: num
     deletedAt: null,
     createdAt: id,
     updatedAt: id,
-  }
-}
-
-function summaryFixture(): PerformanceSummary {
-  return {
-    since: 0,
-    until: 1,
-    timezone: 'UTC',
-    totals: {
-      requests: 0,
-      completed: 0,
-      successRate: null,
-      cancelled: 0,
-      dropped: 0,
-      observeFailures: 0,
-      otherRequests: 0,
-    },
-    firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
-    outputSpeed: { tokensPerSecond: null, sampleCount: 0 },
-    traffic: {
-      requestBytes: 0,
-      responseBytes: 0,
-      requestHeaderBytes: 0,
-      responseHeaderBytes: 0,
-      averageRequestBytes: null,
-    },
-    compression: {},
-    byModel: [],
-    byRuntime: [],
-    byProxy: [],
-    problemBreakdown: [],
-    trend: [],
   }
 }
 

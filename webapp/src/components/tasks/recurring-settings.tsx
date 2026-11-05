@@ -101,7 +101,6 @@ export function RecurringSettings({
   const computers = useComputerStore((computerState) => computerState.computers)
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id
-  const repo = useRepoStore((store) => (repoId == null ? undefined : store.getRepo(repoId)))
   const eligibleAgents = useMemo(() => {
     const liveComputerIds = new Set(computers.map((computer) => computer.id))
     return agents.filter((agent) => isEligibleAgent(agent, liveComputerIds))
@@ -132,8 +131,8 @@ export function RecurringSettings({
     agents,
     eligibleAgents,
     taskMemberAgentIds,
+    teamAgentIds,
     repoId,
-    repo,
     computers,
     currentUserId,
     state.recurringAgentId,

@@ -1144,13 +1144,11 @@ export function ControlPanel() {
         {pageState === 'ready' ? (
           <Card title="版本更新">
             {updateError ? (
-              <>
-                <ErrorBox
-                  summary="无法获取更新信息。"
-                  detail={updateError}
-                  onRetry={() => void refreshUpdate()}
-                />
-              </>
+              <ErrorBox
+                summary="无法获取更新信息。"
+                detail={updateError}
+                onRetry={() => void refreshUpdate()}
+              />
             ) : !update ? (
               <p className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
                 <Loader2 size={14} className="animate-spin" />

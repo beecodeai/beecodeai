@@ -32,7 +32,7 @@ export function checkApkRuntimeAssets(apkPath) {
   return { checked, missing }
 }
 
-const isMain = process.argv[1] && process.argv[1].endsWith('check-apk-runtime-assets.mjs')
+const isMain = process.argv[1]?.endsWith('check-apk-runtime-assets.mjs')
 if (isMain) {
   const apk = process.argv[2]
   if (!apk) {
