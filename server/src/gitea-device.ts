@@ -21,8 +21,11 @@ export const GITEA_DEVICE_TOKEN_PREFIX = 'beecodeai-'
 export const giteaDeviceTokenName = (computerId: number): string =>
   GITEA_DEVICE_TOKEN_PREFIX + computerId
 
-/** 设备 token scope：git clone/push 与仓库读写 API + GET /user（tea login 校验）。 */
-export const GITEA_DEVICE_TOKEN_SCOPES = ['write:repository', 'read:user'] as const
+/**
+ * 设备 token scope：仓库读写（git clone/push、PR）+ issue 读写（tea pr create 读 labels、
+ * PR 评论/标签）+ GET /user（tea login 校验）。不含账号、组织与实例管理。
+ */
+export const GITEA_DEVICE_TOKEN_SCOPES = ['write:repository', 'write:issue', 'read:user'] as const
 
 export type GiteaDeviceErrorCode =
   | 'gitea_unreachable'

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { getLoginEnvironment } from './login-shell'
 import { PullRequestCommandError, type PullRequestPlatform } from './pull-request-adapter-types'
+import { teaConfigPathForEnvironment } from './tea-config-path'
 
 const KNOWN_HOSTS: Record<string, PullRequestPlatform> = {
   'github.com': 'github',
@@ -82,16 +83,23 @@ export function parseTeaHosts(raw: string): string[] {
   return hosts
 }
 
+/**
+ * Reads the gh/glab/tea login stores through the daemon's login environment.
+ * gh/glab keep ~/.config on POSIX; tea follows XDG and moves to
+ * ~/Library/Application Support on macOS and %LOCALAPPDATA% on Windows, so its
+ * path comes from the same platform resolver the Gitea identity config uses.
+ */
 export async function readCliHosts(
   environment: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<CliHosts> {
   const base =
     environment.XDG_CONFIG_HOME || (environment.HOME ? join(environment.HOME, '.config') : null)
-  if (!base) return { github: [], gitlab: [], gitea: [] }
+  const teaPath = teaConfigPathForEnvironment(platform, environment)
   const [github, gitlab, gitea] = await Promise.all([
-    readHostsFile(join(base, 'gh', 'hosts.yml'), parseGhHosts),
-    readHostsFile(join(base, 'glab-cli', 'config.yml'), parseGlabHosts),
-    readHostsFile(join(base, 'tea', 'config.yml'), parseTeaHosts),
+    base ? readHostsFile(join(base, 'gh', 'hosts.yml'), parseGhHosts) : [],
+    base ? readHostsFile(join(base, 'glab-cli', 'config.yml'), parseGlabHosts) : [],
+    teaPath ? readHostsFile(teaPath, parseTeaHosts) : [],
   ])
   return { github, gitlab, gitea }
 }
