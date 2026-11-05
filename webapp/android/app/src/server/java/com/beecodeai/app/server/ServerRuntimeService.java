@@ -115,6 +115,16 @@ public class ServerRuntimeService extends Service {
 
     /** daemon-only 服务收到启动请求：服务器没在跑时只拉起守护进程。 */
     private void startDaemonOnlyIfConfigured() {
+        if (daemonProcess != null || daemonStarting) return;
+        daemonStarting = true;
+        try {
+            startDaemonOnlyIfConfiguredInner();
+        } finally {
+            daemonStarting = false;
+        }
+    }
+
+    private void startDaemonOnlyIfConfiguredInner() {
         if (daemonProcess != null) return;
         File dataRoot = new File(getFilesDir(), "data");
         File daemonDir = new File(dataRoot, "daemon");
@@ -127,8 +137,7 @@ public class ServerRuntimeService extends Service {
         }
         File root = RuntimeInstaller.runtimeDir(this);
         try (FileOutputStream log = new FileOutputStream(new File(getFilesDir(), "runtime-spike.log"), true)) {
-            writeLog(log, "
-===== start daemon only " + now() + " =====");
+            writeLog(log, "\n===== start daemon only " + now() + " =====");
             startDaemon(root, dataRoot, log);
         } catch (Throwable error) {
             Log.e(TAG, "daemon-only start failed", error);
@@ -138,6 +147,8 @@ public class ServerRuntimeService extends Service {
     }
 
     private static volatile Process daemonProcess;
+    /** 守护进程正在启动：避免连点两次起两个进程。 */
+    private static volatile boolean daemonStarting;
     private static volatile ServerRuntimeService instance;
 
     /** 停止本机服务器：只停 PG / Server，守护进程的生命周期独立，不在这里动。 */
@@ -240,7 +251,8 @@ public class ServerRuntimeService extends Service {
             startForeground(NOTIFICATION_ID, notification(
                     DAEMON_RUNNING.equals(daemonState) ? "守护进程运行中" : "正在启动守护进程…"));
             cancelled = false;
-            startDaemonOnlyIfConfigured();
+            // 守护进程启动要 enroll（HTTP），不能在主线程做，否则 NetworkOnMainThreadException。
+            new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
             return START_STICKY;
         }
         boolean active = STATE_RUNNING.equals(state) || STATE_INSTALLING.equals(state);
