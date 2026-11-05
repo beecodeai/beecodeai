@@ -140,17 +140,21 @@ fn ensure_daemon_build_matches() -> Result<(), String> {
     Ok(())
 }
 
-/// 需要 root 的 daemon 生命周期命令：Windows 走 runas，macOS 走系统授权弹窗；
+/// 需要 root 的 daemon 生命周期命令。
+///
+/// macOS 必须提权：system 域的 `launchctl` 操作和 root-owned plist 都要 root。
+/// Windows 不提权：计划任务归当前用户所有，`schtasks` 启停不需要 UAC——这里保持改动前的行为，
+/// 不要因为 macOS 需要就把 Windows 也拖进每次弹 UAC。
 /// Linux 没有 GUI 发布包，仍由 CLI 自己在终端 sudo。
 fn run_daemon_lifecycle(arguments: &[&str], action: &str) -> Result<String, String> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     {
         let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
         return run_daemon_cli_elevated(&arguments, action);
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     {
-        // Linux 没有 GUI 发布包：动作名只用于提权路径的错误文案。
+        // 非 macOS 不需要提权：动作名只用于 macOS 的错误文案。
         let _ = action;
         run_daemon_cli_with_timeout(arguments, DAEMON_ACTION_TIMEOUT)
     }

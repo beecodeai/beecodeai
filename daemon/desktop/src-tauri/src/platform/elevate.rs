@@ -156,8 +156,8 @@ pub fn run_elevated(
 /// macOS：用系统授权弹窗执行同一个可执行文件，等待结束并读回结果文件。
 ///
 /// 命令整体作为 osascript 的 argv 传入（不拼进 AppleScript 源码），内部只做一层 POSIX 转义；
-/// \`env\` 前缀复刻 sudo 的身份上下文：提权后 CLI 仍按 SUDO_USER 识别安装用户，HOME 决定
-/// \`~/.beecodeai-<代号>/install-owner\` 读的是谁的 home。
+/// `env` 前缀复刻 sudo 的身份上下文：提权后 CLI 仍按 SUDO_USER 识别安装用户，HOME 决定
+/// `~/.beecodeai-<代号>/install-owner` 读的是谁的 home。
 #[cfg(target_os = "macos")]
 pub fn run_elevated(
     exe: &Path,
@@ -189,7 +189,7 @@ pub fn run_elevated(
             return Err(format!("无法启动系统授权弹窗：{error}"));
         }
     };
-    // 超时不杀子进程：授权框可能还开着，杀掉会打断已经授权的安装。
+    // 轮询等待：授权框开着时子进程不会退出，超时策略见下面的分支。
     let deadline = std::time::Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
@@ -234,7 +234,7 @@ pub fn run_elevated(
     Err("当前平台不需要提权".to_owned())
 }
 
-/// POSIX 单引号转义。macOS 的提权命令整体交给 \`/bin/sh -c\` 执行，只需要这一层。
+/// POSIX 单引号转义。macOS 的提权命令整体交给 `/bin/sh -c` 执行，只需要这一层。
 #[cfg(any(target_os = "macos", test))]
 fn shell_quote(value: &str) -> String {
     const ESCAPED_QUOTE: &str = "'\\''";
@@ -247,7 +247,7 @@ fn escape_applescript(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// macOS 提权命令行：\`env\` 前缀 + 可执行文件 + 原有参数 + 结果文件，逐项单引号转义。
+/// macOS 提权命令行：`env` 前缀 + 可执行文件 + 原有参数 + 结果文件，逐项单引号转义。
 #[cfg(any(target_os = "macos", test))]
 fn macos_command_line(
     environment: &[(String, String)],
