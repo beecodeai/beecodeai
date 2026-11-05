@@ -31,7 +31,7 @@ Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（W
     node deploy/build-server.mjs          # 只构建基础镜像（不含 /dl）；先在宿主产 server-dist 与 webapp/dist 再装配
     bun deploy/build-daemon.mjs --target windows-x64
     node deploy/build-desktop.mjs --deployment prod
-    node deploy/build-desktop.mjs --deployment dev --platform macos-arm64   # 本机 ad-hoc DMG（仅 macOS arm64 宿主）
+    node deploy/build-desktop.mjs --deployment t123 --platform macos-arm64   # 本机 ad-hoc DMG（仅 macOS arm64 宿主；代号须可安装，dev/acceptance 是运行时保留字）
     node deploy/build-app.mjs --deployment prod
     node deploy/build-app-server.mjs --deployment prod   # 手机服务端版（需要本地运行时资产，见下节）
 

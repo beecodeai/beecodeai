@@ -140,8 +140,28 @@ fn ensure_daemon_build_matches() -> Result<(), String> {
     Ok(())
 }
 
-/// 以 runas 执行 daemon 命令：UAC 提升后的进程无法回传 stdout，用结果文件拿结果。
-#[cfg(windows)]
+/// 需要 root 的 daemon 生命周期命令。
+///
+/// macOS 必须提权：system 域的 `launchctl` 操作和 root-owned plist 都要 root。
+/// Windows 不提权：计划任务归当前用户所有，`schtasks` 启停不需要 UAC——这里保持改动前的行为，
+/// 不要因为 macOS 需要就把 Windows 也拖进每次弹 UAC。
+/// Linux 没有 GUI 发布包，仍由 CLI 自己在终端 sudo。
+fn run_daemon_lifecycle(arguments: &[&str], action: &str) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
+        return run_daemon_cli_elevated(&arguments, action);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        // 非 macOS 不需要提权：动作名只用于 macOS 的错误文案。
+        let _ = action;
+        run_daemon_cli_with_timeout(arguments, DAEMON_ACTION_TIMEOUT)
+    }
+}
+
+/// 以 runas / 系统授权执行 daemon 命令：提权后的进程无法回传 stdout，用结果文件拿结果。
+#[cfg(any(windows, target_os = "macos"))]
 fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String, String> {
     let output = crate::platform::elevate::run_elevated(
         &adjacent_daemon(),
@@ -156,8 +176,8 @@ fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String,
     Ok(output.stdout)
 }
 
-/// 以 runas 执行 daemon install：UAC 提升后的进程无法回传 stdout，用 --result-file 拿结果。
-#[cfg(windows)]
+/// 以 runas / 系统授权执行 daemon install：提权后的进程无法回传 stdout，用 --result-file 拿结果。
+#[cfg(any(windows, target_os = "macos"))]
 fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
     let code = deployment()?;
     let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -453,11 +473,16 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     if daemon_install_config.is_empty() {
         return Err("配置码不能为空".to_owned());
     }
-    // 非 win32 的 daemon install 必须显式 --deployment（否则 invalidParams）；
-    // --host-executable 显式指定 host 来源，避免无 Velopack current 时取不到/装错（父提案 §5.5）。
+    // macOS 一律走系统授权弹窗：安装要写 /Library/LaunchDaemons 与 system 域 launchctl，
+    // 参数由 run_daemon_install_elevated 统一组装，这里不再重复解析。
+    #[cfg(not(target_os = "macos"))]
     let deployment = deployment()?;
+    // --host-executable 显式指定 host 来源，避免无 Velopack current 时取不到/装错（父提案 §5.5）。
+    #[cfg(not(target_os = "macos"))]
     let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    #[cfg(not(target_os = "macos"))]
     let host_executable = host_executable.to_string_lossy().into_owned();
+    #[cfg(not(target_os = "macos"))]
     let run_as_admin = resolved_run_as_admin()?;
     #[cfg(windows)]
     if run_as_admin {
@@ -484,7 +509,9 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
             DAEMON_ACTION_TIMEOUT,
         )?
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let result = run_daemon_install_elevated(Some(daemon_install_config))?;
+    #[cfg(not(any(windows, target_os = "macos")))]
     let result = {
         let _ = run_as_admin;
         run_daemon_cli_with_timeout(
@@ -618,7 +645,7 @@ fn restart_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
-    let result = run_daemon_cli_with_timeout(&["daemon", "restart"], DAEMON_ACTION_TIMEOUT)?;
+    let result = run_daemon_lifecycle(&["daemon", "restart"], "重启")?;
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
@@ -631,7 +658,7 @@ fn start_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
-    run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)
+    run_daemon_lifecycle(&["daemon", "start"], "启动")
 }
 
 #[tauri::command(async)]
@@ -644,7 +671,7 @@ fn stop_daemon() -> Result<String, String> {
 
 /// 已持有 lifecycle_lock 时的停止入口（update_apply 覆盖 stop→确认→apply 窗口）。
 fn stop_daemon_locked() -> Result<String, String> {
-    run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)
+    run_daemon_lifecycle(&["daemon", "stop"], "停止")
 }
 
 /// 卸载守护进程：删除计划任务/服务，并清掉配置与运行状态，让 configured 回到 false。
@@ -666,7 +693,12 @@ fn uninstall_daemon() -> Result<(), String> {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // macOS 卸载要 bootout system 域并删 root-owned plist，必须提权。
+        run_daemon_lifecycle(&["daemon", "uninstall"], "卸载")?;
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         run_daemon_cli_with_timeout(&["daemon", "uninstall"], DAEMON_ACTION_TIMEOUT)?;
     }
@@ -708,14 +740,23 @@ fn start_configured_daemon() -> Result<(), String> {
     if !should_start_configured_daemon(false, quit_requested()) {
         return Ok(());
     }
+    // macOS 由 launchd（RunAtLoad + KeepAlive）负责生命周期：这里再跑一次 start 会变成
+    // 「一打开 APP 就弹管理员授权框」。停掉的守护进程由用户点「启动」显式拉起。
+    #[cfg(target_os = "macos")]
+    {
+        return Ok(());
+    }
     // systemd 已在 install 时拉起 daemon 时 healthy 为 true，不要再跑无 TTY 的
     // daemon start（拿不到特权会写 startup_error，UI 会同时显示「运行中」和错误）。
-    let probe = current_probe();
-    if probe.configured && !probe.healthy {
-        // 已 active 的 unit 上 daemon start 需幂等；只在非 healthy 时调用。
-        run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let probe = current_probe();
+        if probe.configured && !probe.healthy {
+            // 已 active 的 unit 上 daemon start 需幂等；只在非 healthy 时调用。
+            run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// 主窗口最小内尺寸（逻辑像素）。宽 1024 保证 webapp 命中 lg 断点的桌面三列布局。
@@ -927,7 +968,7 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     fs::write(quit_marker_path(), b"quit\n").map_err(|error| error.to_string())?;
-    run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)?;
+    run_daemon_lifecycle(&["daemon", "stop"], "停止")?;
     let run_name = format!("BeeCodeAI {}", deployment()?);
     // 自启动项可能本就不存在；reg delete 对缺失值返回非零，按 best-effort 忽略。
     let _ = hidden_command(OsStr::new("reg.exe"))
