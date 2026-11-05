@@ -1,0 +1,30 @@
+[Unit]
+Description=BeeCodeAI CI runner (gitea/runner, host mode, ci-runner-host)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu
+Environment=HOME=/home/ubuntu
+Environment=USER=ubuntu
+Environment=LOGNAME=ubuntu
+Environment=SHELL=/bin/bash
+Environment=LANG=C.UTF-8
+# daemon 的登录环境用 getBeecodeaiDir() 当 cwd；不给它一个存在的目录，
+# 测试与命令执行会以 posix_spawn ENOENT 失败。
+Environment=BEECODEAI_DIR=/home/ubuntu/ci-work/.beecodeai
+Environment=PATH=/home/ubuntu/.local/bin:/home/ubuntu/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/gitea-runner daemon --config /etc/beecodeai-ci-runner/config.yaml
+Restart=always
+RestartSec=5
+CPUQuota=800%
+MemoryMax=14G
+MemorySwapMax=2G
+Nice=10
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
