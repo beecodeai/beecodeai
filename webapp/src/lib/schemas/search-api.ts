@@ -27,6 +27,11 @@ export interface TaskSearchItem {
     updatedAt: number
   }
   match: SearchText
+  /** 命中的文档类型：task=任务标题/描述，event=评论/事件，attachment=Markdown 附件。 */
+  matchTarget:
+    | { kind: 'task' }
+    | { kind: 'event'; eventId: number }
+    | { kind: 'attachment'; attachmentId: number }
 }
 
 export interface TaskSearchResponse {

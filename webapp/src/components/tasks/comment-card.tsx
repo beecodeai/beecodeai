@@ -69,6 +69,8 @@ interface CommentCardProps {
   imagePreviewKeyPrefix?: string
   /** 轻回复 chip，渲染在气泡与复制按钮之间；按消息侧对齐 */
   reactions?: (align: ReactionAlign) => ReactNode
+  /** 定位后短暂高亮：已审评论换边框颜色，未审评论用 1.5px inset 黄边。 */
+  highlighted?: boolean
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -83,6 +85,7 @@ export const CommentCard = memo(function CommentCard({
   onPreviewRequest,
   imagePreviewKeyPrefix,
   reactions,
+  highlighted = false,
 }: CommentCardProps) {
   const navigate = useNavigate()
   const currentUserId = useOptionalAppRuntime()?.user?.id
@@ -227,13 +230,22 @@ export const CommentCard = memo(function CommentCard({
             <div
               className={cn(
                 'w-full rounded-2xl break-words overflow-hidden min-w-0',
+                'transition-[border-color,box-shadow] duration-500',
                 alignEnd
                   ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
                   : isSystem
                     ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
                     : 'bg-white text-foreground rounded-tl-md',
                 // 已审（展示层从 accept reaction 派生）的 Agent 评论加 1.5px 边框；一旦已审永久保留。
-                !alignEnd && comment.reviewed && 'border-[1.5px] border-primary/40',
+                // 定位高亮：已审评论保持 1.5px 宽度、只换颜色（不产生 1.5px 位移）；
+                // 未审评论用 inset ring，透明黄边常驻，淡出时只过渡颜色。
+                !alignEnd && comment.reviewed
+                  ? highlighted
+                    ? 'border-[1.5px] border-amber-400/60'
+                    : 'border-[1.5px] border-primary/40'
+                  : highlighted
+                    ? 'shadow-[inset_0_0_0_1.5px_rgba(251,191,36,0.6)]'
+                    : 'shadow-[inset_0_0_0_1.5px_rgba(251,191,36,0)]',
               )}
             >
               {/* 内容区域：Agent 长评论折叠时限制高度，展开后全高度页面滚动 */}

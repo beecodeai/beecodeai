@@ -21,6 +21,7 @@ import {
   type WorkflowAction,
   workflowActionLabel,
 } from '@/lib/task-workflow.js'
+import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { hasTaskEventContent } from '@/utils/task-event-content.js'
@@ -40,6 +41,8 @@ interface SystemEventCardProps {
   imagePreviewKeyPrefix?: string
   /** 轻回复 chip，有内容时交给内部 CommentCard 渲染在气泡与复制之间；按消息侧对齐 */
   reactions?: (align: ReactionAlign) => ReactNode
+  /** 定位后短暂高亮：给事件文本加 1.5px 黄边。 */
+  highlighted?: boolean
 }
 
 /**
@@ -117,6 +120,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   onPreviewRequest,
   imagePreviewKeyPrefix,
   reactions,
+  highlighted = false,
 }: SystemEventCardProps) {
   const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
@@ -164,9 +168,16 @@ export const SystemEventCard = memo(function SystemEventCard({
   return (
     <div className="flex flex-col items-center gap-1 py-2">
       {text && (
-        <div className="flex items-center justify-center gap-2">
-          <span className="text-[14px] text-slate-400 break-words">{text}</span>
-          <span className="text-[12px] text-slate-300 shrink-0">
+        <div className="relative flex items-center justify-center gap-2">
+          <span
+            aria-hidden
+            className={cn(
+              'pointer-events-none absolute -inset-2 rounded-xl border-[1.5px] transition-[border-color] duration-500',
+              highlighted ? 'border-amber-400/60' : 'border-transparent',
+            )}
+          />
+          <span className="relative text-[14px] text-slate-400 break-words">{text}</span>
+          <span className="relative text-[12px] text-slate-300 shrink-0">
             {formatDateTime(event.createdAt)}
           </span>
         </div>

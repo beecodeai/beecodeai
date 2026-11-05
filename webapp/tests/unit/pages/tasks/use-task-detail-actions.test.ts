@@ -176,18 +176,18 @@ describe('useTaskDetailActions comment payloads', () => {
     expect(closeTask).toHaveBeenCalledWith(1)
   })
 
-  it('事件引用点击只导航到任务，不消费 eventId', () => {
+  it('事件引用点击导航到目标任务的对应事件', () => {
     const { result } = renderHook(() => useTaskDetailActions(1))
 
     act(() => {
       result.current.handleMentionClick({ type: 'taskevent', taskId: 43, eventId: 9 })
     })
 
-    expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/43')
+    expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/43?focus=event:9')
     expect(mockToastInfo).not.toHaveBeenCalled()
   })
 
-  it('事件引用指向当前任务时不重复导航', () => {
+  it('事件引用指向当前任务时也带锚点导航', () => {
     const { result } = renderHook(() => useTaskDetailActions(43))
 
     act(() => {
@@ -195,7 +195,7 @@ describe('useTaskDetailActions comment payloads', () => {
     })
 
     expect(mockToastInfo).not.toHaveBeenCalled()
-    expect(mockNavigate).not.toHaveBeenCalled()
+    expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/43?focus=event:9')
   })
 
   it('用户 mention 打开用户名片', () => {

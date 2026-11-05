@@ -41,6 +41,30 @@ export type AttachmentSearchDocument = {
 
 export type SearchDocument = TaskSearchDocument | EventSearchDocument | AttachmentSearchDocument
 
+/**
+ * 搜索命中的落点：由文档 id 前缀解析。
+ *
+ * 搜索侧表达的是「命中的是哪份文档」（task / event / attachment），展示侧再决定跳到哪；
+ * 解析不出来的 id 回退任务文档，由客户端跳到任务开头。
+ */
+export type SearchDocumentTarget =
+  | { kind: 'task' }
+  | { kind: 'event'; eventId: number }
+  | { kind: 'attachment'; attachmentId: number }
+
+const SEARCH_DOCUMENT_ID = /^(task|event|attachment)_([1-9]\d*)$/
+
+export function parseSearchDocumentTarget(id: string): SearchDocumentTarget {
+  const match = SEARCH_DOCUMENT_ID.exec(id)
+  if (!match) return { kind: 'task' }
+  const kind = match[1]
+  const value = Number(match[2])
+  if (!Number.isSafeInteger(value)) return { kind: 'task' }
+  if (kind === 'event') return { kind: 'event', eventId: value }
+  if (kind === 'attachment') return { kind: 'attachment', attachmentId: value }
+  return { kind: 'task' }
+}
+
 export function taskSearchDocument(input: {
   id: number
   teamId: number

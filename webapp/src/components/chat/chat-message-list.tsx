@@ -6,8 +6,9 @@
  */
 
 import { AlertCircle, Loader2, MessageSquare, RefreshCw, Wifi } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Virtuoso } from 'react-virtuoso'
+import { useEffect, useRef, useState } from 'react'
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
+import { ScrollToBottomButton } from '@/components/ui/scroll-to-bottom-button'
 import type { LoadPhase, LoadTiming } from '@/pages/tasks/use-session-subscription'
 import type { SessionRelayState } from '@/services/subscription-registry.js'
 import type { ContentBlock } from '@/types/chat'
@@ -49,6 +50,8 @@ export function ChatMessageList({
   const isWsSubscribing = loadPhase === 'ws-subscribe'
 
   const [wsElapsedSec, setWsElapsedSec] = useState(0)
+  const [atBottom, setAtBottom] = useState(true)
+  const virtuosoRef = useRef<VirtuosoHandle>(null)
   useEffect(() => {
     if (!isWsSubscribing || !loadTiming?.wsStartTime) {
       setWsElapsedSec(0)
@@ -208,21 +211,32 @@ export function ChatMessageList({
       )}
       {/* 虚拟列表只渲染可见项：验收 live 事件时不要用 body.innerText 判断到达，
           先滚动到底或看 WS 帧，否则会把「未渲染」误判成「未到达」。 */}
-      <Virtuoso
-        className="flex-1"
-        data={blocks}
-        initialTopMostItemIndex={blocks.length - 1}
-        computeItemKey={(_index, block) => block.id}
-        itemContent={(_index, block) => (
-          <TimelineEventRow block={block}>
-            <BlockRenderer
-              block={block}
-              expanded={expandedBlocks.has(block.id)}
-              onToggle={() => onToggleExpand(block.id)}
-            />
-          </TimelineEventRow>
-        )}
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <Virtuoso
+          ref={virtuosoRef}
+          className="flex-1"
+          data={blocks}
+          initialTopMostItemIndex={blocks.length - 1}
+          computeItemKey={(_index, block) => block.id}
+          atBottomStateChange={setAtBottom}
+          atBottomThreshold={24}
+          itemContent={(_index, block) => (
+            <TimelineEventRow block={block}>
+              <BlockRenderer
+                block={block}
+                expanded={expandedBlocks.has(block.id)}
+                onToggle={() => onToggleExpand(block.id)}
+              />
+            </TimelineEventRow>
+          )}
+        />
+        <ScrollToBottomButton
+          visible={!atBottom && blocks.length > 0}
+          onClick={() =>
+            virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })
+          }
+        />
+      </div>
     </div>
   )
 }

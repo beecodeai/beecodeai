@@ -270,6 +270,21 @@
   animation: message-enter 0.25s ease-out both;
 }
 
+@keyframes scroll-button-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-scroll-button-enter {
+  animation: scroll-button-enter 0.15s ease-out both;
+}
+
 /* Session process status — V5-style active motion: icon breathe + Agent name shimmer.
    breathe-slow（停止中）只有图标慢呼吸；shimmer 覆盖层不参与布局，不影响基线。 */
 @keyframes agent-icon-breathe {
