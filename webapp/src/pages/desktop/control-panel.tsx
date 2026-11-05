@@ -357,7 +357,8 @@ export function ControlPanel() {
     async (next: boolean) => {
       if (sharingBusyRef.current) return
       sharingBusyRef.current = true
-      // 开启只建转发规则；提权那一步在 UAC 未决时没有上界（实测 >136 秒），不写具体秒数。
+      // 开启只建转发规则；提权要等系统确认框——正常时系统约 2 分钟自己取消，
+      // 确认框进程异常时由提权调用自己的上限兜底，所以文案里不写具体秒数。
       setSharingBusy(next ? '正在配置共享…' : '正在关闭共享…')
       setSharingError(null)
       try {
