@@ -26,6 +26,15 @@ jobs:
       - name: 构建 daemon 产物（acceptance 用例依赖）
         run: (cd daemon && bun run build)
 
+      - name: 全库开源扫描
+        run: |
+          # 每天兜一次底：全库文件内容 + 提交信息 + 提交身份。PR 门禁只查本 PR 引入的内容。
+          denylist=/etc/beecodeai-ci/oss-denylist.txt
+          test -f "$denylist" || { echo "FAIL: 缺少词表 $denylist（见 deploy/ci/README.md）"; exit 1; }
+          node deploy/oss-preflight.mjs --all --denylist="$denylist"
+          node deploy/oss-preflight.mjs --all --messages --denylist="$denylist"
+          node deploy/check-commit-identity.mjs --all
+
       - name: 全量门禁
         env:
           PG17_DATABASE_URL: ${{ secrets.PG17_DATABASE_URL }}

@@ -7,6 +7,8 @@
 //   node deploy/oss-preflight.mjs --range=origin/main
 //     # 检查本分支引入的全部内容（逐提交的 blob，含中间版本与被删文件）
 //   node deploy/oss-preflight.mjs --denylist=<path>
+//   node deploy/oss-preflight.mjs --range=origin/main --messages
+//     # 检查本分支提交信息正文（与文件内容同口径）
 // 私有词表默认读 .git/beecodeai-oss-denylist.txt，也可用 OSS_DENYLIST_FILE；
 // 词表本身不能提交进仓库。
 import { execFileSync } from 'node:child_process';
@@ -30,12 +32,14 @@ export const binaryExt = /\.(png|jpe?g|gif|webp|ico|bmp|avif|woff2?|ttf|otf|eot|
 
 // 3) 私有词表用子串匹配：能覆盖 camelCase 与下划线紧贴的名字。
 //    词表是「绝不允许出现」的名单，宁可多报不可漏报。
-export function scanContent(text, denylist) {
+// checkEmail=false 用于提交信息：作者邮箱本来就随 git 元数据公开，身份由
+// check-commit-identity.mjs 单独判定；正文里仍查密钥与词表。
+export function scanContent(text, denylist, { checkEmail = true } = {}) {
   const hits = [];
   for (const [name, re] of secretPatterns) {
     if (re.test(text)) hits.push('SECRET ' + name);
   }
-  if (personalMail.test(text)) {
+  if (checkEmail && personalMail.test(text)) {
     const found = text.match(new RegExp(personalMail.source, 'gi')) || [];
     hits.push('EMAIL ' + (found[0] || '').replace(/^[^@]*/, '***'));
   }
@@ -69,6 +73,7 @@ export function main(argv) {
       || execFileSync('git', ['rev-parse', '--git-path', 'beecodeai-oss-denylist.txt'], { encoding: 'utf8' }).trim();
   const denylist = readDenylist(isAbsolute(denylistPath) ? denylistPath : resolve(root, denylistPath));
 
+  if (argv.includes('--messages')) return scanMessages({ root, range, checkAll, denylist });
   if (range) return scanRange({ root, range, denylist });
 
   const files = (checkAll
@@ -99,6 +104,37 @@ export function main(argv) {
     return 1;
   }
   console.log('PASS: clean (' + files.length + ' ' + mode + ', denylist entries: ' + denylist.length + ').');
+  return 0;
+}
+
+// --messages：扫提交信息正文。提交信息也会随仓库公开，不能只查文件。
+function scanMessages({ root, range, checkAll, denylist }) {
+  const args = ['log', '--format=%H%x1f%B%x1e'];
+  if (range) args.push(range + '..HEAD');
+  else if (checkAll) args.push('--all');
+  let out;
+  try {
+    out = execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  } catch {
+    console.error('FAIL: 读不到提交信息（参数：' + args.slice(1, -1).join(' ') + '）');
+    return 1;
+  }
+  const records = out.split('\u001e').map((s) => s.trim()).filter(Boolean);
+  let hits = 0;
+  for (const record of records) {
+    const sep = record.indexOf('\u001f');
+    const sha = sep === -1 ? '' : record.slice(0, sep);
+    const body = sep === -1 ? record : record.slice(sep + 1);
+    for (const hit of scanContent(body, denylist, { checkEmail: false })) {
+      console.log(hit + ' ' + sha.slice(0, 7) + ' (commit message)');
+      hits += 1;
+    }
+  }
+  if (hits > 0) {
+    console.error('FAIL: ' + hits + ' hit(s) across ' + records.length + ' commit message(s).');
+    return 1;
+  }
+  console.log('PASS: clean (' + records.length + ' commit message(s), denylist entries: ' + denylist.length + ').');
   return 0;
 }
 

@@ -37,9 +37,15 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 开源检查看的是"本 PR 引入的全部内容"：`git rev-list --objects origin/<base>..HEAD` 里的所有 blob，包括中间提交写进去、后面又删掉的版本。所以"提交了敏感信息、下一个提交删掉"也会被拦住。
 
-词表放在仓库变量 `OSS_DENYLIST`（多行，一行一个词），**不进仓库**；工作流运行时写到 runner 临时目录，扫完删除。变量缺失或为空时门禁直接失败，不会静默放行。
+提交信息正文也一起查（`--messages`）：它同样会随仓库公开。消息正文只查密钥与词表；邮箱由身份检查负责——作者邮箱本来就随 git 元数据公开。
 
-变量不是 secret：仓库维护者可见，而且 Gitea 会在步骤日志里原样回显，能看仓库日志的人都能看到这 18 个词。要求连成员都不可见时，改用 secret（变量换成 `secrets.OSS_DENYLIST`，其余不变）。
+词表放在 **runner 机器上的文件** `/etc/beecodeai-ci/oss-denylist.txt`（root 写、runner 用户可读，一行一个词），**不进仓库**。工作流只传路径、不经过 `env`，所以步骤日志里不会出现词表内容；文件缺失时门禁直接失败，不会静默放行。
+
+需要回看或变更词表时，在 runner 上 `sudo cat` / `sudoedit` 这个文件；不要把它复制回仓库、任务附件或聊天记录。
+
+提交身份另有一条检查：`deploy/check-commit-identity.mjs`——作者或提交人的名称 / 邮箱命中 AI/Agent 清单即失败。它只查身份，不查正文：`claude` / `codex` / `DSH` 在产品里是运行时名字，正文出现是正常的。
+
+`full-gate` 每晚还会跑 `--all` 的全库文件、全库提交信息与全库身份检查，兜住"改动没走 PR"的情况。
 
 ## 排障
 
