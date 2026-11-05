@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { SERVER_ARCHES, parseServerArch } from "./build-products.mjs";
+import {
+	DESKTOP_PLATFORMS,
+	SERVER_ARCHES,
+	parseDesktopPlatform,
+	parseServerArch,
+} from "./build-products.mjs";
 
 // --server-arch 的默认值必须等于改动前的固定行为，否则现有构建会被悄悄改变。
 test("缺省等于改动前的双架构", () => {
@@ -43,4 +48,20 @@ test("空值明确失败", () => {
 test("SERVER_ARCHES 顺序固定且不可变", () => {
 	assert.deepEqual([...SERVER_ARCHES], ["amd64", "arm64"]);
 	assert.ok(Object.isFrozen(SERVER_ARCHES));
+});
+
+// 缺省必须是改动前的 Windows，新增 macOS 不能改变现有入口的行为。
+test("桌面平台缺省 windows-x64", () => {
+	assert.equal(parseDesktopPlatform(undefined), "windows-x64");
+	assert.equal(parseDesktopPlatform("windows-x64"), "windows-x64");
+	assert.equal(parseDesktopPlatform("macos-arm64"), "macos-arm64");
+});
+
+test("未知桌面平台明确失败并列出可选值", () => {
+	assert.throws(() => parseDesktopPlatform("macos-x64"), /不支持的桌面平台：macos-x64；可选 windows-x64、macos-arm64/);
+});
+
+test("DESKTOP_PLATFORMS 顺序固定且不可变", () => {
+	assert.deepEqual([...DESKTOP_PLATFORMS], ["windows-x64", "macos-arm64"]);
+	assert.ok(Object.isFrozen(DESKTOP_PLATFORMS));
 });

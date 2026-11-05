@@ -31,8 +31,11 @@ Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（W
     node deploy/build-server.mjs          # 只构建基础镜像（不含 /dl）；先在宿主产 server-dist 与 webapp/dist 再装配
     bun deploy/build-daemon.mjs --target windows-x64
     node deploy/build-desktop.mjs --deployment prod
+    node deploy/build-desktop.mjs --deployment dev --platform macos-arm64   # 本机 ad-hoc DMG（仅 macOS arm64 宿主）
     node deploy/build-app.mjs --deployment prod
     node deploy/build-app-server.mjs --deployment prod   # 手机服务端版（需要本地运行时资产，见下节）
+
+macOS 桌面安装包只做本机开发/验收：ad-hoc 签名、不公证，拷到别的 Mac 会被 Gatekeeper 拦截；正式分发需要 Developer ID 与公证，不在当前构建链路。前置依赖 `npm --prefix daemon/desktop ci`（Tauri CLI）。
 
 Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。Linux/macOS target 用 `cargo zigbuild` 构建 headless host 并注入 `BEECODEAI_BUILD_ID`；工具链缺失明确失败。构建开始会清 `build/`、`dist/release`、`dist/acceptance` 并重写 `dist/build-info.json`。
 

@@ -556,6 +556,37 @@ export async function buildDesktop(context, deployment) {
 	return packageBuiltDaemon(context, { targets, rawDir, windowsDesktop });
 }
 
+/**
+ * macOS GUI 安装包：Tauri App + 守护进程 + ad-hoc 签名 + DMG。
+ * 只在 macOS arm64 宿主可用：Tauri 交叉编译不是本入口的职责。
+ * 正式分发要 Developer ID + 公证，这里只产本机可用的开发包。
+ */
+export async function buildMacosDesktop(context, deployment) {
+	if (process.platform !== "darwin" || process.arch !== "arm64")
+		throw new Error("macOS 桌面安装包只能在 macOS arm64 宿主构建");
+	buildWebappDist(context, deployment);
+	const rawDir = buildDaemonRaw(context, ["macos-arm64"]);
+	run(node, [
+		"daemon/desktop/scripts/build-macos.mjs",
+		join(rawDir, "beecodeai-darwin-arm64"),
+		join(context.buildDir, "desktop", "macos"),
+		context.buildId,
+		"--deployment",
+		deployment,
+		"--git-sha",
+		context.gitSha,
+	]);
+}
+
+/** 桌面安装包平台；缺省 windows-x64，保持改动前的行为。 */
+export const DESKTOP_PLATFORMS = Object.freeze(["windows-x64", "macos-arm64"]);
+
+export function parseDesktopPlatform(value) {
+	const platform = value ?? DESKTOP_PLATFORMS[0];
+	if (DESKTOP_PLATFORMS.includes(platform)) return platform;
+	throw new Error(`不支持的桌面平台：${platform}；可选 ${DESKTOP_PLATFORMS.join("、")}`);
+}
+
 /** Server 镜像可选架构；顺序即构建顺序（amd64 在前，常用架构先跑）。 */
 export const SERVER_ARCHES = Object.freeze(["amd64", "arm64"]);
 
