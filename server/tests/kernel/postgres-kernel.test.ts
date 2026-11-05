@@ -1,10 +1,6 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { format } from 'node:util'
 import { sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { Client } from 'pg'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -25,6 +21,13 @@ async function isolatedDatabase() {
   databases.push(target)
   return target
 }
+
+// 迁移条数取自 journal，而不是写死数字：重建基线（整合迁移链）时这里不需要跟着改。
+const migrationCount = (
+  JSON.parse(
+    readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
+  ) as { entries: unknown[] }
+).entries.length
 
 describe('PostgreSQL database kernel', () => {
   it('bounds PostgreSQL pool connection, query, lock, and idle waits', () => {
@@ -112,7 +115,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 16 }])
+      expect(migrations.rows).toEqual([{ count: migrationCount }])
     } finally {
       await reopened.close()
     }
@@ -134,57 +137,39 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await migrated.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 16 }])
+      expect(migrations.rows).toEqual([{ count: migrationCount }])
     } finally {
       await migrated.close()
     }
   })
 
-  it('upgrades a database that already has git/local_path/empty repos', async () => {
+  it('reopens a database that already has git/local_path/empty repos without replaying migrations', async () => {
     const target = await isolatedDatabase()
-    const migrationsFolder = new URL('../../drizzle', import.meta.url).pathname
-    const journal = JSON.parse(
-      readFileSync(join(migrationsFolder, 'meta/_journal.json'), 'utf8'),
-    ) as { entries: Array<{ tag: string }> }
-    const previousEntries = journal.entries.slice(0, -1)
-    const temp = mkdtempSync(join(tmpdir(), 'drizzle-upgrade-'))
-    try {
-      mkdirSync(join(temp, 'meta'), { recursive: true })
-      for (const entry of previousEntries)
-        copyFileSync(join(migrationsFolder, `${entry.tag}.sql`), join(temp, `${entry.tag}.sql`))
-      writeFileSync(
-        join(temp, 'meta/_journal.json'),
-        JSON.stringify({ ...journal, entries: previousEntries }),
-      )
+    // 已部署库的形态：迁移已应用过，库里已有各种类型的库；再次 openDatabase（部署新版本）
+    // 必须跳过基线、不重放，也不动已有数据。
+    const applied = await openDatabase(target.appUrl)
+    await applied.close()
 
-      const client = new Client({ connectionString: target.appUrl })
-      await client.connect()
-      try {
-        await migrate(drizzle(client), {
-          migrationsFolder: temp,
-          migrationsSchema: 'public',
-          migrationsTable: '__drizzle_migrations',
-        })
-        const now = Date.now()
-        const team = await client.query<{ id: number }>(
-          `INSERT INTO "teams" ("ownerUserId","name","agentIds","isSystem","createdAt","updatedAt")
-           VALUES (1,'upgrade-team','[]'::jsonb,false,$1,$1) RETURNING "id"`,
-          [now],
-        )
-        const teamId = team.rows[0]?.id
-        if (!teamId) throw new Error('team insert failed')
-        await client.query(
-          `INSERT INTO "repos" ("teamId","name","repoType","computerId","gitUrl","branch","createdAt","updatedAt") VALUES
-           ($1,'upgrade-git','git',NULL,'https://example.test/git.git','main',$2,$2),
-           ($1,'upgrade-local','local_path',42,NULL,NULL,$2,$2),
-           ($1,'upgrade-empty','empty',NULL,NULL,NULL,$2,$2)`,
-          [teamId, now],
-        )
-      } finally {
-        await client.end()
-      }
+    const client = new Client({ connectionString: target.appUrl })
+    await client.connect()
+    try {
+      const now = Date.now()
+      const team = await client.query<{ id: number }>(
+        `INSERT INTO "teams" ("ownerUserId","name","agentIds","isSystem","createdAt","updatedAt")
+         VALUES (1,'upgrade-team','[]'::jsonb,false,$1,$1) RETURNING "id"`,
+        [now],
+      )
+      const teamId = team.rows[0]?.id
+      if (!teamId) throw new Error('team insert failed')
+      await client.query(
+        `INSERT INTO "repos" ("teamId","name","repoType","computerId","gitUrl","branch","createdAt","updatedAt") VALUES
+         ($1,'upgrade-git','git',NULL,'https://example.test/git.git','main',$2,$2),
+         ($1,'upgrade-local','local_path',42,NULL,NULL,$2,$2),
+         ($1,'upgrade-empty','empty',NULL,NULL,NULL,$2,$2)`,
+        [teamId, now],
+      )
     } finally {
-      rmSync(temp, { recursive: true, force: true })
+      await client.end()
     }
 
     const migrated = await openDatabase(target.appUrl)
@@ -193,6 +178,11 @@ describe('PostgreSQL database kernel', () => {
     const verify = new Client({ connectionString: target.appUrl })
     await verify.connect()
     try {
+      const replayed = await verify.query<{ count: number }>(
+        `SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
+      )
+      expect(replayed.rows).toEqual([{ count: migrationCount }])
+
       const columns = await verify.query<{ tableName: string; columnName: string }>(
         `SELECT table_name AS "tableName", column_name AS "columnName"
          FROM information_schema.columns
