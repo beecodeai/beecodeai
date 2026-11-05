@@ -1,0 +1,47 @@
+name: full-gate
+on:
+  schedule:
+    - cron: "0 19 * * *"   # 03:00 北京时间（Gitea 容器是 UTC）
+  workflow_dispatch:
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  full-gate:
+    runs-on: ci
+    timeout-minutes: 60
+    steps:
+      - uses: builtin:checkout
+        with:
+          fetch-depth: 0
+
+      - name: 安装依赖
+        run: |
+          (cd server && bun install --frozen-lockfile)
+          (cd daemon && bun install --frozen-lockfile)
+          (cd webapp && npm ci --no-audit --no-fund)
+          (cd deploy/acceptance && npm ci --no-audit --no-fund)
+
+      - name: 构建 daemon 产物（acceptance 用例依赖）
+        run: (cd daemon && bun run build)
+
+      - name: 全量门禁
+        env:
+          PG17_DATABASE_URL: ${{ secrets.PG17_DATABASE_URL }}
+          PG17_APP_DATABASE_URL: ${{ secrets.PG17_APP_DATABASE_URL }}
+        run: |
+          # 本机 PG 只监听回环，把连接串的 host 换成本机回环
+          export PG17_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG17_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          export PG17_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG17_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          node deploy/test-metrics.mjs run
+
+      - name: 失败时输出各阶段日志
+        if: failure()
+        run: |
+          for f in tmp/test-metrics/*/raw/*.log; do
+            echo "===== $f ====="
+            head -120 "$f"
+            echo "----- 尾部 -----"
+            tail -120 "$f"
+          done
