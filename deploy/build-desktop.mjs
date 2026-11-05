@@ -4,14 +4,10 @@ import {
 	parseDesktopPlatform,
 	prepareBuild,
 } from "./build-products.mjs";
-import {
-	assertInstallableDeployment,
-	parseClientDeploymentArg,
-} from "./deployment-code.mjs";
+import { parseDeploymentArg } from "./deployment-code.mjs";
 
 const argv = process.argv.slice(2);
-// 桌面安装包会装系统服务：保留代号（dev/acceptance）出的包装不了守护进程，构建期就拦住。
-const deployment = assertInstallableDeployment(parseClientDeploymentArg(argv));
+const deployment = parseDeploymentArg(argv);
 const platformIndex = argv.indexOf("--platform");
 const platformValue = platformIndex >= 0 ? argv[platformIndex + 1] : undefined;
 if (platformIndex >= 0 && (!platformValue || platformValue.startsWith("--")))

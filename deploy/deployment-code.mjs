@@ -1,14 +1,12 @@
 /**
  * 打包侧部署代号解析。
  *
- * parseDeploymentArg：服务端发布构建，拒绝 dev（dev 是客户端 flavor）。
- * parseClientDeploymentArg：客户端构建允许 dev，用于界面预览。
- * assertInstallableDeployment：桌面安装包额外要求「可安装」代号——daemon CLI 把
- * dev/acceptance 当运行时保留字（数据根走仓库 data/ 而不是 ~/.beecodeai-<代号>），
- * 用它们出的包能启动却装不了守护进程，所以在这里提前拦住。
+ * 只有一个保留代号 dev：它是「本地跑源码」的身份（数据根在仓库 data/），
+ * 不能当部署代号或客户端包代号。acceptance 是普通代号——验收环境用
+ * BEECODEAI_DIR 隔离自己的数据根，见 docs/release-build.md。
  */
 const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/;
-const RESERVED_PACKAGING_DEPLOYMENTS = new Set(["dev"]);
+const RESERVED_DEPLOYMENTS = new Set(["dev"]);
 
 function readDeploymentArg(argv) {
 	const index = argv.indexOf("--deployment");
@@ -25,26 +23,14 @@ function readDeploymentArg(argv) {
 	return code;
 }
 
+/** 解析并校验打包代号；server、APP、桌面、iOS 共用这一条规则。 */
 export function parseDeploymentArg(argv) {
 	const code = readDeploymentArg(argv);
-	if (RESERVED_PACKAGING_DEPLOYMENTS.has(code)) {
-		throw new Error(`部署代号 "${code}" 为保留字（dev 是 Android debug flavor）`);
+	if (RESERVED_DEPLOYMENTS.has(code)) {
+		throw new Error(
+			`部署代号 "${code}" 是本地运行时身份，不能用作部署代号或客户端包代号；` +
+				"请改用其他代号，例如 acceptance、t<任务编号>",
+		);
 	}
 	return code;
-}
-
-export function parseClientDeploymentArg(argv) {
-	return readDeploymentArg(argv);
-}
-
-/** 运行时保留代号：本地开发运行时与验收环境，不能安装成系统服务。 */
-const RESERVED_INSTALL_DEPLOYMENTS = new Set(["dev", "acceptance"]);
-
-/** 桌面安装包必须用可安装的部署代号；保留代号会产出「能启动、装不了守护进程」的包。 */
-export function assertInstallableDeployment(code, surface = "桌面安装包") {
-	if (!RESERVED_INSTALL_DEPLOYMENTS.has(code)) return code;
-	throw new Error(
-		`部署代号 "${code}" 是保留字（本地开发运行时/验收环境），${surface}装不了守护进程；` +
-			"请改用其他代号，例如 t<任务编号>",
-	);
 }

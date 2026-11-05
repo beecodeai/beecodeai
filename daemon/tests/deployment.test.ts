@@ -40,11 +40,12 @@ describe('deployment accessor', () => {
 
   it('rejects malformed and reserved deployment codes', () => {
     expect(validateDeploymentCode('v6-test1')).toBe('v6-test1')
-    for (const bad of ['', 'V6', '-x', 'a'.repeat(33), 'dev', 'acceptance']) {
+    for (const bad of ['', 'V6', '-x', 'a'.repeat(33), 'dev']) {
       expect(() => validateDeploymentCode(bad)).toThrow()
     }
-    // prod 已不再是保留字，按普通代号处理。
+    // prod / acceptance 都不是保留字，按普通代号处理。
     expect(validateDeploymentCode('prod')).toBe('prod')
+    expect(validateDeploymentCode('acceptance')).toBe('acceptance')
   })
 
   it('derives deployment dir, binary path and service names consistently', () => {

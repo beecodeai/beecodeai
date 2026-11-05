@@ -16,7 +16,9 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** 读取 deploy 入口已传下来的 `--deployment`；iOS 无 dev flavor 撞包，不做保留字校验。 */
+import { assertClientDeploymentCode } from './deployment-code.mjs'
+
+/** 读取部署代号；客户端包不允许 dev（本地运行时身份）。 */
 function deploymentArg(argv) {
   const index = argv.indexOf('--deployment')
   const value = index >= 0 ? argv[index + 1] : undefined
@@ -26,9 +28,9 @@ function deploymentArg(argv) {
 
 const webappDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
-const deployment = argv.includes('--deployment')
-  ? deploymentArg(argv)
-  : (process.env.BEECODEAI_APP_ENV ?? 'prod')
+const deployment = assertClientDeploymentCode(
+  argv.includes('--deployment') ? deploymentArg(argv) : (process.env.BEECODEAI_APP_ENV ?? 'prod'),
+)
 const env = { ...process.env, BEECODEAI_APP_ENV: deployment }
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx'

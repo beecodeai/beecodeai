@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 import { deploymentDisplayName } from './src/constants/env'
 
-// 打包时由 BEECODEAI_APP_ENV 注入（见 deploy/build-app.mjs）；本地默认 dev。
-const APP_ENV = process.env.BEECODEAI_APP_ENV || 'dev'
+// 打包时由 BEECODEAI_APP_ENV 注入（见 deploy/build-app.mjs）；本地默认 prod。
+const APP_ENV = process.env.BEECODEAI_APP_ENV || 'prod'
 const suffix = `.${APP_ENV}`
 // prod 是生产交付代号：包名仍为 .prod，显示名固定「艺爪编程」；其余代号保留后缀便于并行调试。
 const displayName = deploymentDisplayName(APP_ENV)

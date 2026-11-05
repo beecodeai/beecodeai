@@ -5,10 +5,10 @@ import { APP_ENV, deploymentDisplayName } from '../../../src/constants/env'
 describe('application environment', () => {
   afterEach(() => vi.unstubAllEnvs())
 
-  it('defaults to dev when no deployment is injected', () => {
-    expect(APP_ENV).toBe('dev')
-    expect(capacitorConfig.appId).toBe('com.beecodeai.app.dev')
-    expect(capacitorConfig.appName).toBe('艺爪编程开发版')
+  it('defaults to prod when no deployment is injected', () => {
+    expect(APP_ENV).toBe('prod')
+    expect(capacitorConfig.appId).toBe('com.beecodeai.app.prod')
+    expect(capacitorConfig.appName).toBe('艺爪编程')
   })
 
   it('keeps the code suffix for non-prod deployments', () => {

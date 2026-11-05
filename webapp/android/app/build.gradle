@@ -5,8 +5,11 @@ if (!project.hasProperty('beecodeaiDeployment')) {
     throw new GradleException('缺少 -PbeecodeaiDeployment=<代号>；请用 node deploy/build-app.mjs --deployment <代号>')
 }
 def appEnv = project.property('beecodeaiDeployment')
+// 客户端只有一个身份：部署代号决定包名，edition 决定是标准版还是手机服务端版。
 // prod 是生产交付代号：显示名固定「艺爪编程」，不加后缀；其余代号显示艺爪编程<代号大写>。
-def displayName = appEnv == 'prod' ? '艺爪编程' : "艺爪编程${appEnv.toUpperCase()}"
+def standardName = appEnv == 'prod' ? '艺爪编程' : "艺爪编程${appEnv.toUpperCase()}"
+// 手机服务端版要和标准版在启动器里能分开：名称和图标都单独给（图标见 src/server/res）。
+def serverName = '艺爪编程主机'
 
 android {
     // namespace 固定不随版本变化（切版本永不动）
@@ -30,24 +33,13 @@ android {
 
     buildFeatures { buildConfig true }
 
-    flavorDimensions = ["env", "edition"]
+    flavorDimensions = ["edition"]
 
     productFlavors {
-        prod {
-            dimension "env"
-            applicationId "com.beecodeai.app.${appEnv}"
-            resValue "string", "app_name", displayName
-            resValue "string", "title_activity_main", displayName
-        }
-        dev {
-            dimension "env"
-            applicationId "com.beecodeai.app.dev"
-            resValue "string", "app_name", "艺爪编程开发版"
-            resValue "string", "title_activity_main", "艺爪编程开发版"
-            versionNameSuffix "-dev"
-        }
         standard {
             dimension "edition"
+            resValue "string", "app_name", standardName
+            resValue "string", "title_activity_main", standardName
         }
         server {
             dimension "edition"
@@ -55,8 +47,8 @@ android {
             targetSdkVersion 28
             versionNameSuffix "-server"
             buildConfigField "boolean", "SERVER_EDITION", "true"
-            resValue "string", "app_name", "艺爪编程·手机服务端"
-            resValue "string", "title_activity_main", "艺爪编程·手机服务端"
+            resValue "string", "app_name", serverName
+            resValue "string", "title_activity_main", serverName
         }
     }
 

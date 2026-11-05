@@ -123,8 +123,7 @@ if (identifier.stdout.trim() !== 'com.beecodeai.desktop.' + deployment) {
 run('codesign', ['--force', '--deep', '--sign', '-', app])
 run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
 
-const suffix = deployment === 'dev' ? '-dev' : ''
-const base = 'beecodeai-desktop-macos-arm64' + suffix
+const base = 'beecodeai-desktop-macos-arm64'
 const dmgPath = join(output, base + '.dmg')
 const stage = join(output, '.stage-' + buildId)
 rmSync(output, { recursive: true, force: true })

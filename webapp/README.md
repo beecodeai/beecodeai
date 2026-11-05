@@ -34,14 +34,16 @@ Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。
 
 ## APK 打包
 
-项目使用 Gradle Product Flavors 区分正式包和测试包，可同时安装在同一台设备上互不冲突。
+客户端只有一个包身份：包名 `com.beecodeai.app.<代号>`，应用名 `艺爪编程<代号大写>`（`prod` 例外，固定「艺爪编程」）。Gradle 只有 `edition` 一个维度，不再有第二个「测试包」。
 
-| Flavor | 包名 (applicationId) | 应用名 |
-|--------|----------------------|--------|
-| **prod** | `com.beecodeai.app.<代号>` | 艺爪编程<代号大写> |
-| **dev** | `com.beecodeai.app.dev` | 艺爪编程开发版 |
+代号不能是 `dev`（本地运行时身份）；`acceptance` 是普通代号，验收包可以用它，也可以用任务号（`t<任务号>`）。
 
-包名和应用名由打包参数 `--deployment <代号>` 注入：`src/constants/env.ts` 的 APP_ENV 与 Gradle `beecodeaiDeployment` 同源；`dev` 固定为本地开发 flavor。
+| edition | 包名 (applicationId) | 应用名 |
+|---------|----------------------|--------|
+| **standard** | `com.beecodeai.app.<代号>` | 艺爪编程<代号大写>（prod → 艺爪编程） |
+| **server**（手机服务端版） | `com.beecodeai.app.<代号>.server` | 艺爪编程主机 |
+
+包名和应用名由打包参数 `--deployment <代号>` 注入：`src/constants/env.ts` 的 APP_ENV 与 Gradle `beecodeaiDeployment` 同源。
 
 ### 统一构建
 
@@ -51,14 +53,13 @@ Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。
 node deploy/build-all.mjs
 ```
 
-该命令为全部产品生成同一个 Build ID，输出包括双架构 Server 镜像、当前 Daemon/Desktop 制品和两个 Android APK：
+该命令为全部产品生成同一个 Build ID，输出包括双架构 Server 镜像、当前 Daemon/Desktop 制品和一个 Android APK：
 
 ```text
 build/server-artifacts/<buildId>/
 build/beecodeai-server-amd64.docker
 build/beecodeai-server-arm64.docker
 build/app/beecodeai-app-android.apk
-build/app/beecodeai-app-android-dev.apk
 dist/build-info.json
 dist/release/
 ```
@@ -79,7 +80,7 @@ Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出�
 
 ### 复制到内部共享目录
 
-先完成统一构建，再复制已经生成的两个 APK：
+先完成统一构建，再复制生成的 APK：
 
 ```bash
 set -a; source <credential-env-file>; set +a
@@ -90,7 +91,7 @@ cd webapp
 - `APK_UPLOAD_DIR`：已有内部共享目录，必填；
 - `APK_DOWNLOAD_URL`：可选，仅用于打印下载地址。
 
-复制脚本读取根 `dist/build-info.json`，保留两个 APK 的 Build ID 文件名，不重新构建或按本地时间改名。
+复制脚本读取根 `dist/build-info.json`，保留 APK 的 Build ID 文件名，不重新构建或按本地时间改名。
 
 ### 模块内排查
 
@@ -101,28 +102,21 @@ BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
   ./scripts/build-apk.sh --deployment v6 --output ../dist/app
 ```
 
-脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleProdStandardDebug assembleDevStandardDebug -PbeecodeaiDeployment=<代号>`。
+脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleStandardDebug -PbeecodeaiDeployment=<代号>`；产物是 `../dist/app/beecodeai-app-android.apk`。
 
 
 ## APK 安装
 
-正式包和测试包可以同时安装在同一台设备上，互不冲突。
-
-### 直接 adb
+装哪个代号就装哪个包，同一台设备上不同代号互不冲突（包名不同）。
 
 ```bash
 adb devices                                    # 查看已连接设备
-
-# 正式包
-adb install -r ../dist/app/prod.apk
+adb install -r build/app/beecodeai-app-android.apk
 adb shell am start -n com.beecodeai.app.<代号>/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.<代号>
-
-# 测试包
-adb install -r ../dist/app/dev.apk
-adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
-adb uninstall com.beecodeai.app.dev
 ```
+
+验收时用任务号或 `acceptance` 构建，避免覆盖设备上正在用的正式包（同一个 applicationId）。
 
 ## iOS 打包与运行
 
@@ -184,11 +178,11 @@ iOS 保持与 Android/Web 相同的用户自托管 Server 合同，支持 HTTP/H
 # 1. 连接手机
 adb devices
 
-# 2. 安装 APK（以 dev 为例；正式包路径见上面 APK 安装节）
-adb install -r ../dist/app/dev.apk
+# 2. 安装 APK（路径见上面 APK 安装节）
+adb install -r ../dist/app/beecodeai-app-android.apk
 
-# 3. 启动 APP（包名和 flavor 对应：dev→com.beecodeai.app.dev，prod→com.beecodeai.app.<代号>）
-adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
+# 3. 启动 APP（包名 = com.beecodeai.app.<代号>）
+adb shell am start -n com.beecodeai.app.<代号>/com.beecodeai.app.MainActivity
 
 # 4. Chrome DevTools 调试 WebView
 #    打开 chrome://inspect/#devices
@@ -198,17 +192,11 @@ adb shell am start -n com.beecodeai.app.dev/com.beecodeai.app.MainActivity
 
 ### 日志查看
 
-APP 内置了全局诊断系统。**测试包（dev flavor）**的 JS console 会桥接到 Android logcat；**正式包（prod flavor）**关闭 Capacitor 插件日志（`android.loggingBehavior: none`），既不桥接 console，也不输出插件入参/结果（避免 human session token 等凭据进日志），需要日志时用 `chrome://inspect` 或 `window.__APP_DIAGNOSTICS__`。
+APP 内置了全局诊断系统。所有包都关闭 Capacitor 插件日志（`android.loggingBehavior: none`），既不桥接 console，也不输出插件入参/结果（避免 human session token 等凭据进日志）。需要日志时用 `chrome://inspect`（`webContentsDebuggingEnabled` 一直开着）或 `window.__APP_DIAGNOSTICS__`。
 
 ```bash
-# 测试包（dev）实时查看 JS console 输出
-adb logcat -s Capacitor/Console:V
-
-# 仅查看错误
-adb logcat -s Capacitor/Console:E
-
-# 过滤 Capacitor + Chromium 相关日志
-adb logcat -s Capacitor:V Capacitor/Console:V chromium:V
+# 只过滤 Capacitor + Chromium 的系统日志（不含页面 console）
+adb logcat -s Capacitor:V chromium:V
 ```
 
 ### 诊断系统 (`window.__APP_DIAGNOSTICS__`)
@@ -251,8 +239,8 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
 | 同步 Android | `npx cap sync android` |
-| 构建正式包 | `cd android && ./gradlew assembleProdStandardDebug -PbeecodeaiDeployment=<代号>` |
-| 构建测试包 | `cd android && ./gradlew assembleDevStandardDebug -PbeecodeaiDeployment=<代号>` |
+| 构建标准版包 | `cd android && ./gradlew assembleStandardDebug -PbeecodeaiDeployment=<代号>` |
+| 构建手机服务端版包 | `cd android && ./gradlew assembleServerDebug -PbeecodeaiDeployment=<代号>` |
 | 同步 iOS | `npm run ios:sync -- --deployment <代号>` |
 | 构建 iOS Simulator App | `npm run ios:build:simulator -- --deployment <代号>` |
 | Xcode 打开 iOS 工程 | `npm run ios:open` |

@@ -103,7 +103,7 @@ describe('About page', () => {
   it.each([
     ['prod', '艺爪编程'],
     ['v6', '艺爪编程V6'],
-    ['dev', '艺爪编程开发版'],
+    ['acceptance', '艺爪编程ACCEPTANCE'],
     [null, '艺爪编程'],
   ] as const)('shows the product name for Server deployment %s', (deployment, name) => {
     mocks.serverBuild = { state: 'ready', buildId: '20260816051456-server', deployment }

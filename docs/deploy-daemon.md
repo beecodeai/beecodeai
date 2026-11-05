@@ -142,3 +142,5 @@ Daemon listener **缺省只绑 `127.0.0.1`（IPv4 loopback）**，不监听任�
 部署代号（如 v6、v7、v8）只是同一主机上的隔离标识，不是代际升级链：不提供 v6 → v7 的迁移或兼容，也不共享数据根、服务定义或端口发布文件。要换代号就是新建一个部署；要保留旧数据就用旧代号的安装包继续升级。同一主机可并存多个代号。
 
 V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。源码不再内置任何代号：切代 = 安装时 `./beecodeai daemon install --deployment <新代号> ...`、打包时 `node deploy/build-app.mjs --deployment <新代号>`，源码零改动。旧代服务、数据根、DB 原样保留，可继续运行或回滚；旧代生产端口/env 的安全拒绝清单仍 additive 保留。验证包含全量 daemon/webapp 检查和实际 prod APK 的 package/label。
+
+保留代号只有 `dev`（本地运行时身份，数据根在仓库 `data/`）。`acceptance` 是普通代号：同一台机器上如果手工起了一个只设 `BEECODEAI_ENV=acceptance` 的 daemon，又安装了 `--deployment acceptance` 的服务，两者会共用 `~/.beecodeai-acceptance`；验收环境本身用 `BEECODEAI_DIR` 指定独立数据根，不受影响。

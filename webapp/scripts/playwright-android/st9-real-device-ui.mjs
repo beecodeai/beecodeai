@@ -37,16 +37,18 @@ export function parseDriverArguments(argv) {
     const name = argv[index]
     const value = argv[index + 1]
     if (
-      !['--device', '--ready-marker', '--output-dir'].includes(name) ||
+      !['--device', '--ready-marker', '--output-dir', '--app-package'].includes(name) ||
       !value ||
       values.has(name)
     ) {
-      throw new Error('Expected one value for --device, --ready-marker, and --output-dir')
+      throw new Error(
+        'Expected one value for --device, --ready-marker, --output-dir, and --app-package',
+      )
     }
     values.set(name, value)
   }
-  if (values.size !== 3 || argv.length !== 6) {
-    throw new Error('Expected only --device, --ready-marker, and --output-dir')
+  if (values.size !== 4 || argv.length !== 8) {
+    throw new Error('Expected --device, --ready-marker, --output-dir, and --app-package')
   }
   const outputDir = requiredOption(values, '--output-dir')
   const ready = parseLocalAcceptanceReady(requiredOption(values, '--ready-marker'))
@@ -54,6 +56,7 @@ export function parseDriverArguments(argv) {
     device: requiredOption(values, '--device'),
     ...ready,
     outputDir: resolve(outputDir),
+    appPackage: requiredOption(values, '--app-package'),
   }
 }
 
@@ -534,7 +537,7 @@ const SCREENSHOTS = [
   '10-provider-self-test.png',
   '11-agent-self-test.png',
 ]
-const APP_PACKAGE = 'com.beecodeai.app.dev'
+// 包名由待验收的构建决定（任务号 t<任务号> 或 acceptance），通过 --app-package 传入。
 const ATTACHMENT_BYTES = Buffer.from('ST-9 attachment downloaded from the real Android device.\n')
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
 
@@ -634,7 +637,7 @@ async function installWebSocketObserver(page, evidence, diagnostics) {
   })
 }
 
-async function attachWebView(serial, adb) {
+async function attachWebView(serial, adb, appPackage) {
   const { _android: android, chromium } = await import('playwright')
   const devices = await android.devices()
   const device = devices.find((candidate) => candidate.serial() === serial)
@@ -643,7 +646,7 @@ async function attachWebView(serial, adb) {
     const webview = await waitFor(
       async () => {
         const matches = (await device.webViews()).filter(
-          (candidate) => candidate.pkg() === APP_PACKAGE,
+          (candidate) => candidate.pkg() === appPackage,
         )
         if (matches.length > 1) throw new Error('Multiple dev WebViews found on acquired device')
         return matches[0]
@@ -654,7 +657,7 @@ async function attachWebView(serial, adb) {
     return { device, page: await webview.page() }
   } catch {
     // MIUI/部分 ROM 上 Playwright 的 webViews 只枚举到系统 WebView；改用 CDP 直连。
-    const pid = await adb.shellText(['pidof', APP_PACKAGE])
+    const pid = await adb.shellText(['pidof', appPackage])
     if (!pid) throw new Error('Dev app is not running for CDP attach')
     const port = 9339
     await adb.forward(port, pid)
@@ -667,7 +670,12 @@ async function attachWebView(serial, adb) {
 }
 
 async function main() {
-  const { device: serial, serverUrl, outputDir } = parseDriverArguments(process.argv.slice(2))
+  const {
+    device: serial,
+    serverUrl,
+    outputDir,
+    appPackage,
+  } = parseDriverArguments(process.argv.slice(2))
   await mkdir(outputDir, { recursive: false, mode: 0o700 })
   await chmod(outputDir, 0o700)
   const adb = new AdbClient(serial)
@@ -676,8 +684,8 @@ async function main() {
   let provider
   const diagnostics = new DiagnosticSummary()
   try {
-    await adb.prepareAndLaunch(APP_PACKAGE)
-    const attached = await attachWebView(serial, adb)
+    await adb.prepareAndLaunch(appPackage)
+    const attached = await attachWebView(serial, adb, appPackage)
     androidDevice = attached.device
     cdpBrowser = attached.browser
     const page = attached.page

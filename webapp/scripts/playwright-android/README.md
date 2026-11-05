@@ -27,7 +27,7 @@ set -a; source scripts/playwright-android/.env; set +a
 
 复制 `.env.example` 为 `.env` 填入后执行 `set -a; source .env; set +a`。
 
-ST-9 读取的变量：`ST9_SERVER_URL`、`ST9_HUMAN_TOKEN`、`ST9_LOGIN_EMAIL`、`ST9_LOGIN_PASSWORD`、`ST9_PROVIDER_BASE_URL`；参数：`--device`、`--ready-marker`、`--output-dir`。
+ST-9 读取的变量：`ST9_SERVER_URL`、`ST9_HUMAN_TOKEN`、`ST9_LOGIN_EMAIL`、`ST9_LOGIN_PASSWORD`、`ST9_PROVIDER_BASE_URL`；参数：`--device`、`--ready-marker`、`--output-dir`、`--app-package`（要测的 APK 包名，如 `com.beecodeai.app.t44696` 或 `com.beecodeai.app.acceptance`）。
 
 ## 核心 API
 
@@ -108,7 +108,7 @@ const link = page.locator('a:has-text("example")').first()
 
 ## 最终 SHA 验收清单
 
-运行 `st9-real-device-ui.mjs` 前必须安装由待验收 SHA clean checkout 构建的 APK，并按 §环境变量设置 `ST9_*` 五项。脚本覆盖 01–11 屏：Server 健康、电脑在线/资源、任务评论/流程、附件预览/下载、团队详情、Provider 自检、Agent 自检；Network 与诊断日志中的业务 HTTP/WS host 必须等于 `ST9_SERVER_URL`。
+运行 `st9-real-device-ui.mjs` 前必须安装由待验收 SHA clean checkout 构建的 APK（用任务号或 `acceptance` 做代号，避免覆盖设备上正在用的正式包），并按 §环境变量设置 `ST9_*` 五项、用 `--app-package` 传入包名。脚本覆盖 01–11 屏：Server 健康、电脑在线/资源、任务评论/流程、附件预览/下载、团队详情、Provider 自检、Agent 自检；Network 与诊断日志中的业务 HTTP/WS host 必须等于 `ST9_SERVER_URL`。
 
 ## RPC 合同回归
 

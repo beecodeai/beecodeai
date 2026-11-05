@@ -113,7 +113,6 @@ export function release({
 	const { buildId, deployment } = readJson(buildInfoPath);
 	if (!buildIdPattern.test(buildId ?? ""))
 		throw new Error("Invalid build id: " + buildId);
-	if (deployment === "dev") throw new Error("dev is not a release deployment");
 
 	const artifactsDir = join(buildDir, "server-artifacts", buildId);
 	assertFile(join(artifactsDir, "metadata.json"), "build/server-artifacts/<buildId>/metadata.json");
