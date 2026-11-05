@@ -6,6 +6,7 @@ import { SearchScopeDrawer } from '@/components/tasks/search-scope-drawer'
 import { Button, Input } from '@/components/ui'
 import { useSearchStore } from '@/services/search-store'
 import { DEFAULT_TEAM_ID, useTeamStore } from '@/services/team-store'
+import { searchItemHref } from './task-focus'
 
 export function TaskSearch() {
   const navigate = useNavigate()
@@ -145,7 +146,7 @@ export function TaskSearch() {
                 <SearchResultCard
                   item={item}
                   onClick={() =>
-                    navigate(`/home/tasks/${item.task.id}`, { state: { returnTo: '/home/search' } })
+                    navigate(searchItemHref(item), { state: { returnTo: '/home/search' } })
                   }
                 />
               </div>

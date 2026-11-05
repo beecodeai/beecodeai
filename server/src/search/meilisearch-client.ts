@@ -48,6 +48,8 @@ function bulkStepLabel(progress: BatchProgress | null | undefined): string | nul
 }
 
 export type MeilisearchHit = {
+  /** 索引主键：task_<id> / event_<id> / attachment_<id>，用于解析命中落点。 */
+  id: string
   taskId: number
   teamId: number
   repoId: number
@@ -119,7 +121,7 @@ export class MeilisearchClient {
       matchingStrategy: 'all',
       // 同分（相关度相同）时按内容创建时间倒序，最近有内容的任务在前。
       sort: ['createdAt:desc'],
-      attributesToRetrieve: ['taskId', 'teamId', 'repoId'],
+      attributesToRetrieve: ['id', 'taskId', 'teamId', 'repoId'],
       attributesToCrop: ['title:30', 'content:5'],
       attributesToHighlight: ['title', 'content'],
       cropMarker: '…',

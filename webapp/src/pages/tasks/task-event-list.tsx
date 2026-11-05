@@ -1,6 +1,7 @@
-import type { ComponentProps, RefObject } from 'react'
+import { type ComponentProps, type RefObject, useState } from 'react'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
+import { ScrollToBottomButton } from '@/components/ui/scroll-to-bottom-button'
 import {
   type TaskDisplayItem,
   TaskDisplayItemContent,
@@ -22,6 +23,8 @@ interface TaskEventListProps
   virtuosoRef: RefObject<VirtuosoHandle | null>
   items: TaskDisplayItem[]
   heightEstimates: number[]
+  /** 定位后短暂高亮的展示项 key。 */
+  focusedKey?: string | null
   expandedComments: Set<number>
   onToggleCommentExpand: (commentId: number) => void
 }
@@ -30,6 +33,7 @@ export function TaskEventList({
   virtuosoRef,
   items,
   heightEstimates,
+  focusedKey,
   taskId,
   getAgentName,
   onMentionClick,
@@ -39,36 +43,48 @@ export function TaskEventList({
   onPullRequestClick,
   onPreviewRequest,
 }: TaskEventListProps) {
+  const [atBottom, setAtBottom] = useState(true)
   return (
-    <Virtuoso
-      ref={virtuosoRef}
-      className="flex-1 bg-muted/30"
-      data={items}
-      heightEstimates={heightEstimates}
-      defaultItemHeight={120}
-      increaseViewportBy={{ top: 800, bottom: 800 }}
-      minOverscanItemCount={4}
-      skipAnimationFrameInResizeObserver
-      computeItemKey={(_index, item) => taskDisplayItemKey(item)}
-      itemContent={(_index, item) => (
-        <TaskDisplayItemContent
-          item={item}
-          taskId={taskId}
-          getAgentName={getAgentName}
-          onMentionClick={onMentionClick}
-          onRetry={onRetry}
-          expanded={
-            (item.type === 'comment' || item.type === 'task_created') &&
-            expandedComments.has(item.id)
-          }
-          onToggleExpand={() => {
-            if (item.type === 'comment' || item.type === 'task_created')
-              onToggleCommentExpand(item.id)
-          }}
-          onPullRequestClick={onPullRequestClick}
-          onPreviewRequest={onPreviewRequest}
-        />
-      )}
-    />
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <Virtuoso
+        ref={virtuosoRef}
+        className="flex-1 bg-muted/30"
+        data={items}
+        heightEstimates={heightEstimates}
+        defaultItemHeight={120}
+        increaseViewportBy={{ top: 800, bottom: 800 }}
+        minOverscanItemCount={4}
+        skipAnimationFrameInResizeObserver
+        atBottomStateChange={setAtBottom}
+        atBottomThreshold={24}
+        computeItemKey={(_index, item) => taskDisplayItemKey(item)}
+        itemContent={(_index, item) => (
+          <TaskDisplayItemContent
+            item={item}
+            taskId={taskId}
+            getAgentName={getAgentName}
+            onMentionClick={onMentionClick}
+            onRetry={onRetry}
+            focused={focusedKey === taskDisplayItemKey(item)}
+            expanded={
+              (item.type === 'comment' || item.type === 'task_created') &&
+              expandedComments.has(item.id)
+            }
+            onToggleExpand={() => {
+              if (item.type === 'comment' || item.type === 'task_created')
+                onToggleCommentExpand(item.id)
+            }}
+            onPullRequestClick={onPullRequestClick}
+            onPreviewRequest={onPreviewRequest}
+          />
+        )}
+      />
+      <ScrollToBottomButton
+        visible={!atBottom && items.length > 0}
+        onClick={() =>
+          virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })
+        }
+      />
+    </div>
   )
 }

@@ -7,6 +7,7 @@ import { agents, computers, repos, sessions, tasks, teams } from '../../src/db/s
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import type { MeilisearchHit } from '../../src/search/meilisearch-client.js'
 import type { SearchSystem } from '../../src/search/search-service.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
@@ -22,31 +23,32 @@ const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 let searched: Parameters<SearchSystem['search']>[0] | undefined
 let rebuildRequested = false
 let rebuildError = false
+let hitOverrides: MeilisearchHit[] | undefined
 const search: SearchSystem = {
   configured: true,
   start: async () => undefined,
   stop: async () => undefined,
   async search(input) {
     searched = input
-    return {
-      estimatedTotalHits: 21,
-      hits: [
-        {
-          taskId: 1,
-          repoId: 1,
-          kind: 'event',
-          _formatted: {
-            content: `旧文本 ${input.highlightStart}命中${input.highlightEnd} 后文`,
-          },
+    const hits: MeilisearchHit[] = hitOverrides ?? [
+      {
+        id: 'event_16',
+        taskId: 1,
+        teamId: 1,
+        repoId: 1,
+        _formatted: {
+          content: `旧文本 ${input.highlightStart}命中${input.highlightEnd} 后文`,
         },
-        {
-          taskId: 999,
-          repoId: 1,
-          kind: 'task',
-          _formatted: { title: `${input.highlightStart}stale${input.highlightEnd}` },
-        },
-      ],
-    }
+      },
+      {
+        id: 'task_999',
+        taskId: 999,
+        teamId: 1,
+        repoId: 1,
+        _formatted: { title: `${input.highlightStart}stale${input.highlightEnd}` },
+      },
+    ]
+    return { estimatedTotalHits: hitOverrides ? hitOverrides.length : 21, hits }
   },
   async status() {
     return {
@@ -84,6 +86,7 @@ beforeEach(async () => {
   searched = undefined
   rebuildRequested = false
   rebuildError = false
+  hitOverrides = undefined
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('search_routes')
   // 搜索管理面（search/status、search/rebuild）是 superadmin 权限；本文件的搜索用例统一用超管身份跑。
@@ -197,10 +200,29 @@ describe('task/search', () => {
               { text: ' 后文', highlighted: false },
             ],
           },
+          matchTarget: { kind: 'event', eventId: 16 },
         },
       ],
       nextOffset: 20,
     })
+  })
+
+  it('maps document ids to match targets and falls back to task', async () => {
+    const cases: Array<[string, unknown]> = [
+      ['task_1', { kind: 'task' }],
+      ['event_16', { kind: 'event', eventId: 16 }],
+      ['attachment_2', { kind: 'attachment', attachmentId: 2 }],
+      ['unknown_9', { kind: 'task' }],
+      ['event_0', { kind: 'task' }],
+    ]
+    for (const [id, expected] of cases) {
+      hitOverrides = [{ id, taskId: 1, teamId: 1, repoId: 1, _formatted: { title: 'hit' } }]
+      const result = await rpc('task/search', { query: '中文', teamIds: [1] })
+      expect(result.response.status).toBe(200)
+      expect((result.body.items as Array<{ matchTarget: unknown }>)[0]?.matchTarget).toEqual(
+        expected,
+      )
+    }
   })
 
   it('rejects a hidden Team rather than passing a raw filter to Meilisearch', async () => {

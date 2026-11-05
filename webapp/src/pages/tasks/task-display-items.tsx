@@ -172,6 +172,8 @@ interface TaskDisplayItemContentProps {
   onToggleExpand: () => void
   onPullRequestClick: (link: PullRequestLink) => void
   onPreviewRequest: ComponentProps<typeof CommentCard>['onPreviewRequest']
+  /** 定位后短暂高亮：只作用于气泡 / 事件文本。 */
+  focused?: boolean
 }
 
 /** 归一进 CommentCard 的内容展示项：任务创建事件 + 三类内容事件。 */
@@ -195,6 +197,7 @@ export function TaskDisplayItemContent({
   onToggleExpand,
   onPullRequestClick,
   onPreviewRequest,
+  focused = false,
 }: TaskDisplayItemContentProps) {
   const imagePreviewKeyPrefix = taskDisplayItemKey(item)
   const reactionChips = item.reactions
@@ -226,6 +229,7 @@ export function TaskDisplayItemContent({
           onPreviewRequest={onPreviewRequest}
           imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           reactions={renderReactions}
+          highlighted={focused}
         />
       </div>
     )
@@ -243,6 +247,7 @@ export function TaskDisplayItemContent({
         onPreviewRequest={onPreviewRequest}
         imagePreviewKeyPrefix={imagePreviewKeyPrefix}
         reactions={renderReactions}
+        highlighted={focused}
       />
     </div>
   )

@@ -24,8 +24,13 @@ import { useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { parseTaskIdParam } from '@/utils/task-id'
-import { buildTaskDisplayItems, estimateTaskDisplayItems } from './task-display-items'
+import {
+  buildTaskDisplayItems,
+  estimateTaskDisplayItems,
+  taskDisplayItemKey,
+} from './task-display-items'
 import { TaskEventList } from './task-event-list'
+import { parseTaskFocus, resolveTaskFocusIndex } from './task-focus'
 import { buildTaskImageGallery } from './task-image-gallery'
 import { useTaskDetailActions } from './use-task-detail-actions'
 
@@ -81,6 +86,10 @@ export function TaskDetail() {
   // 同一任务访问中不因后续事件重复抢占用户阅读位置。
   const hasInitiallyScrolledRef = useRef(false)
   const currentScrollVisitTaskIdRef = useRef(id)
+  // 定位锚点：focus 解析后只在 location.key 变化时应用一次（同一条链接重复点击也会重新定位）。
+  const appliedFocusKeyRef = useRef<string | null>(null)
+  const focusTimerRef = useRef<number | undefined>(undefined)
+  const [focusedKey, setFocusedKey] = useState<string | null>(null)
 
   const task = taskById[id ?? '']
   const repoName = useRepoStore((state) =>
@@ -156,6 +165,16 @@ export function TaskDetail() {
   const eventsLoaded = id !== undefined && Object.hasOwn(eventLogs, id)
   const allEvents = useMemo(() => eventsForTask ?? [], [eventsForTask])
   const displayItems = useMemo(() => buildTaskDisplayItems(allEvents), [allEvents])
+  // search 参数只表达「看哪一条」；解析不到时保持原来的进任务到底部。
+  const focusParam = useMemo(
+    () => new URLSearchParams(location.search).get('focus'),
+    [location.search],
+  )
+  const focus = useMemo(() => parseTaskFocus(focusParam), [focusParam])
+  const focusIndex = useMemo(() => {
+    if (!focus || !eventsLoaded) return null
+    return resolveTaskFocusIndex(focus, displayItems, allEvents)
+  }, [focus, eventsLoaded, displayItems, allEvents])
   const getAgentName = useCallback(
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除智能体',
     [agents],
@@ -207,17 +226,50 @@ export function TaskDetail() {
   // 已缓存任务之间切换时 hasData 会持续为 true，仍需为每次访问重新定位。
   // eventLogs 的 key 存在才表示 loadTask 的事件请求完成；description 已缓存时不能提前定位。
   const hasData = displayItems.length > 0
+  // 有可解析的锚点时不要先滚到底：否则会先到底部再跳到目标。
+  const skipInitialBottomScroll = focus !== null && focusIndex !== null
   useEffect(() => {
     // 每次路由任务变化都是一次独立访问，即使中间任务没有展示项也要重置定位状态。
     if (currentScrollVisitTaskIdRef.current !== id) {
       currentScrollVisitTaskIdRef.current = id
       hasInitiallyScrolledRef.current = false
     }
-    if (hasData && eventsLoaded && !hasInitiallyScrolledRef.current && virtuosoRef.current) {
+    if (
+      hasData &&
+      eventsLoaded &&
+      !hasInitiallyScrolledRef.current &&
+      !skipInitialBottomScroll &&
+      virtuosoRef.current
+    ) {
       hasInitiallyScrolledRef.current = true
       virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
     }
-  }, [hasData, id, eventsLoaded])
+  }, [hasData, id, eventsLoaded, skipInitialBottomScroll])
+
+  // 定位：location.key 每次导航都不同（同一 URL 点击也会生成新 key），
+  // 因此重复点同一条链接、浏览器前进后退都能重新定位。
+  useEffect(() => {
+    if (!focus) {
+      window.clearTimeout(focusTimerRef.current)
+      setFocusedKey(null)
+      return
+    }
+    if (!eventsLoaded) return
+    if (appliedFocusKeyRef.current === location.key) return
+    appliedFocusKeyRef.current = location.key
+    if (focusIndex === null) return
+    const item = displayItems[focusIndex]
+    if (!item) return
+    hasInitiallyScrolledRef.current = true
+    // 从附件预览里点事件链接属于同任务内跳转，预览层不会自己关。
+    setPreview(null)
+    virtuosoRef.current?.scrollToIndex({ index: focusIndex, align: 'start', offset: -8 })
+    setFocusedKey(taskDisplayItemKey(item))
+    window.clearTimeout(focusTimerRef.current)
+    focusTimerRef.current = window.setTimeout(() => setFocusedKey(null), 2400)
+  }, [eventsLoaded, focus, focusIndex, displayItems, location.key])
+
+  useEffect(() => () => window.clearTimeout(focusTimerRef.current), [])
 
   // 用户自己发送评论：乐观事件插入后只滚动到底一次。
   // 不依赖 followOutput，因此展开评论/新消息到达/图片加载都不会抢滚动位置。
@@ -308,6 +360,7 @@ export function TaskDetail() {
               virtuosoRef={virtuosoRef}
               items={displayItems}
               heightEstimates={heightEstimates}
+              focusedKey={focusedKey}
               taskId={id!}
               getAgentName={getAgentName}
               onMentionClick={handleMentionClick}

@@ -12,6 +12,7 @@ import {
 } from '../repo-visibility.js'
 import { resolveRequestAuthor } from '../request-author-context.js'
 import { RpcError, type RpcHandler } from '../rpc.js'
+import { parseSearchDocumentTarget } from './search-documents.js'
 import { selectSearchMatch } from './search-highlight.js'
 import { searchRebuildOperation } from './search-service.js'
 
@@ -135,6 +136,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
       {
         task,
         match: selectSearchMatch(hit._formatted, highlightStart, highlightEnd),
+        matchTarget: parseSearchDocumentTarget(hit.id),
       },
     ]
   })

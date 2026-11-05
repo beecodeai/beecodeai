@@ -14,6 +14,7 @@ import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
+import { taskFocusHref } from './task-focus'
 
 export function useTaskDetailActions(taskId: number | undefined) {
   const navigate = useNavigate()
@@ -124,10 +125,8 @@ export function useTaskDetailActions(taskId: number | undefined) {
         }
         navigate(`/home/tasks/${mention.id}`)
       } else if (mention.type === 'taskevent') {
-        if (mention.taskId === taskId) {
-          return
-        }
-        navigate(`/home/tasks/${mention.taskId}`)
+        // 同任务也带锚点跳转：只改查询参数，页面复用；location.key 变化触发重新定位。
+        navigate(taskFocusHref(mention.taskId, { kind: 'event', eventId: mention.eventId }))
       } else if (mention.type === 'credential') {
         navigate(`/credentials/${mention.id}/detail`)
       } else if (mention.type === 'repo') {
