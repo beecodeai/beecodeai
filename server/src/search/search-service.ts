@@ -8,7 +8,7 @@ import {
   type MeilisearchSearchResult,
 } from './meilisearch-client.js'
 import type { SearchDocument } from './search-documents.js'
-import { runSearchRebuild } from './search-rebuild.js'
+import { type RebuildBatchLimits, runSearchRebuild } from './search-rebuild.js'
 import { SearchOutboxWorker } from './search-worker.js'
 
 export type SearchState = 'normal' | 'degraded' | 'rebuilding' | 'unavailable'
@@ -163,6 +163,8 @@ export class SearchService implements SearchSystem {
       /** 附件正文读取根目录：worker 与 rebuild 读取 Markdown 附件用。 */
       attachmentDir: string
       syncIntervalMs: number
+      /** 重建批次上限；省略时用默认 16 MiB / 1000 篇。 */
+      rebuildBatchLimits?: RebuildBatchLimits
       requestTimeoutMs: number
       taskTimeoutMs: number
       /**
@@ -498,8 +500,13 @@ export class SearchService implements SearchSystem {
     const [rebuild] = queued
     if (rebuild) {
       // 重建可能跑十几分钟：整段放行，不套 tick 超时。
-      await runSearchRebuild(this.db, this.client, rebuild, this.options.attachmentDir, () =>
-        this.now(),
+      await runSearchRebuild(
+        this.db,
+        this.client,
+        rebuild,
+        this.options.attachmentDir,
+        () => this.now(),
+        this.options.rebuildBatchLimits,
       )
       const [finished] = await this.db
         .select({ status: searchRebuilds.status, indexName: searchRebuilds.indexName })

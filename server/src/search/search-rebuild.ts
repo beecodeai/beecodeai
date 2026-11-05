@@ -21,6 +21,7 @@ export async function runSearchRebuild(
   operation: typeof searchRebuilds.$inferSelect,
   attachmentDir: string,
   now: () => number,
+  limits: RebuildBatchLimits = DEFAULT_REBUILD_BATCH_LIMITS,
 ): Promise<void> {
   // 全程绑定**该次操作自己**的索引名（而不是当前配置）：队列里排队中的旧操作不能被
   // 换名后的新配置改道，否则会把旧索引的构建打到新索引上。
@@ -177,7 +178,11 @@ export async function runSearchRebuild(
         }),
         ...attachmentDocuments,
       ]
-      await indexRebuildDocuments(client, buildIndex, chunkSearchDocuments(documents))
+      await indexRebuildDocuments(
+        client,
+        buildIndex,
+        chunkSearchDocuments(documents, limits.maxBytes, limits.maxDocuments),
+      )
       cursor = taskRows.at(-1)?.id ?? maxTaskId
       processedTasks += taskRows.length
       indexedDocuments += documents.length
@@ -237,8 +242,27 @@ export async function runSearchRebuild(
   }
 }
 
-const MAX_REBUILD_BATCH_BYTES = 16 * 1024 * 1024
-const MAX_REBUILD_BATCH_DOCUMENTS = 1_000
+export type RebuildBatchLimits = { maxBytes: number; maxDocuments: number }
+
+/** 与历史行为一致的默认批次；Meilisearch 预算未知或较小时使用。 */
+export const DEFAULT_REBUILD_BATCH_LIMITS: RebuildBatchLimits = {
+  maxBytes: 16 * 1024 * 1024,
+  maxDocuments: 1_000,
+}
+
+/**
+ * 重建批次随 Meilisearch 容器内存预算放大：每提交一批会重写约 22% 的当前索引，
+ * 总写入与批次数成正比，批次越大写放大越小。
+ *
+ * 上限不是内存算出来的，而是 Meilisearch 请求体上限（默认 100000000 B）留余量：
+ * 64 MiB 占 67%，余量留给 JSON 转义与估算误差。2 GiB 及以下实测两档批次都 OOM
+ * （由索引规模决定），3.25 GiB 虽通过但匿名内存接近上限，所以门槛取 4 GiB。
+ */
+export function resolveRebuildBatchLimits(memoryMb: number | undefined): RebuildBatchLimits {
+  if (memoryMb === undefined || !Number.isFinite(memoryMb) || memoryMb < 4096)
+    return DEFAULT_REBUILD_BATCH_LIMITS
+  return { maxBytes: 64 * 1024 * 1024, maxDocuments: 4_096 }
+}
 
 /**
  * 同时在途的重建批次数。Meilisearch 会把连续的同索引任务合并成一个 batch；一次入队全部批次
@@ -271,17 +295,15 @@ export async function indexRebuildDocuments(
  */
 export function chunkSearchDocuments(
   documents: SearchDocument[],
-  maxBytes = MAX_REBUILD_BATCH_BYTES,
+  maxBytes = DEFAULT_REBUILD_BATCH_LIMITS.maxBytes,
+  maxDocuments = DEFAULT_REBUILD_BATCH_LIMITS.maxDocuments,
 ): SearchDocument[][] {
   const chunks: SearchDocument[][] = []
   let current: SearchDocument[] = []
   let bytes = 0
   for (const document of documents) {
     const size = documentBytes(document)
-    if (
-      current.length > 0 &&
-      (current.length >= MAX_REBUILD_BATCH_DOCUMENTS || bytes + size > maxBytes)
-    ) {
+    if (current.length > 0 && (current.length >= maxDocuments || bytes + size > maxBytes)) {
       chunks.push(current)
       current = []
       bytes = 0

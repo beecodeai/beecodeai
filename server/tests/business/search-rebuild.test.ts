@@ -16,7 +16,12 @@ import {
   type MeilisearchSearchResult,
 } from '../../src/search/meilisearch-client.js'
 import type { SearchDocument } from '../../src/search/search-documents.js'
-import { chunkSearchDocuments, indexRebuildDocuments } from '../../src/search/search-rebuild.js'
+import {
+  chunkSearchDocuments,
+  DEFAULT_REBUILD_BATCH_LIMITS,
+  indexRebuildDocuments,
+  resolveRebuildBatchLimits,
+} from '../../src/search/search-rebuild.js'
 import { type SearchIndexClient, SearchService } from '../../src/search/search-service.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -651,6 +656,42 @@ describe('search index rebuild', () => {
     expect(chunkSearchDocuments(documents, 1_000).map((chunk) => chunk.length)).toEqual([2, 2])
     expect(chunkSearchDocuments(documents, 10_000).map((chunk) => chunk.length)).toEqual([4])
     expect(chunkSearchDocuments([], 1_000)).toEqual([])
+  })
+
+  it('resolves rebuild batch limits from the Meilisearch memory budget boundary', () => {
+    expect(resolveRebuildBatchLimits(undefined)).toEqual(DEFAULT_REBUILD_BATCH_LIMITS)
+    expect(resolveRebuildBatchLimits(Number(''))).toEqual(DEFAULT_REBUILD_BATCH_LIMITS)
+    expect(resolveRebuildBatchLimits(Number('abc'))).toEqual(DEFAULT_REBUILD_BATCH_LIMITS)
+    expect(resolveRebuildBatchLimits(4_095)).toEqual({
+      maxBytes: 16 * 1024 * 1024,
+      maxDocuments: 1_000,
+    })
+    expect(resolveRebuildBatchLimits(4_096)).toEqual({
+      maxBytes: 64 * 1024 * 1024,
+      maxDocuments: 4_096,
+    })
+    expect(resolveRebuildBatchLimits(8_192)).toEqual({
+      maxBytes: 64 * 1024 * 1024,
+      maxDocuments: 4_096,
+    })
+  })
+
+  it('keeps the historical 1000-document batch cap when no limits are passed', () => {
+    const documents: SearchDocument[] = Array.from({ length: 2_500 }, (_, index) => ({
+      id: `task_${index}`,
+      taskId: index,
+      teamId: 1,
+      repoId: 1,
+      createdAt: index,
+      kind: 'task',
+      title: 't',
+    }))
+    expect(chunkSearchDocuments(documents).map((chunk) => chunk.length)).toEqual([
+      1_000, 1_000, 500,
+    ])
+    expect(
+      chunkSearchDocuments(documents, 64 * 1024 * 1024, 4_096).map((chunk) => chunk.length),
+    ).toEqual([2_500])
   })
 
   it('limits in-flight rebuild batches so Meilisearch cannot merge all documents into one batch', async () => {
