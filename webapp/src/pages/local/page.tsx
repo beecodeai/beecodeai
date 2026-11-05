@@ -256,7 +256,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                 daemon?.state === 'running' ? (
                   <>
                     <Button
-                      variant="secondary"
+                      variant={server?.state === 'running' ? 'outline' : 'primary'}
                       className="flex-1"
                       disabled={busy !== null}
                       onClick={() => void runAction('stop-daemon', localRuntime.stopDaemon)}
@@ -275,7 +275,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                 ) : daemon?.state === 'stopped' ? (
                   <>
                     <Button
-                      variant="secondary"
+                      variant={server?.state === 'running' ? 'outline' : 'primary'}
                       className="flex-1"
                       disabled={busy !== null}
                       onClick={() => void runAction('start-daemon', localRuntime.startDaemon)}
@@ -316,7 +316,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                       disabled={busy !== null}
                     />
                     <Button
-                      variant="secondary"
+                      variant={server?.state === 'running' ? 'outline' : 'primary'}
                       className="w-full"
                       disabled={busy !== null || !daemonCode.trim()}
                       onClick={() =>
