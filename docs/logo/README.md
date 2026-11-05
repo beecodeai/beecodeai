@@ -1,6 +1,6 @@
 # beecodeai Logo（艺爪编程）
 
-beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录只保存**设计原稿**（矢量源）；各平台所需的位图从原稿导出后直接放入对应工程目录，不在此重复保存。品牌资产已接入 Webapp / Android / iOS / Windows 桌面。
+beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录以**设计原稿**（矢量源）为准；各平台所需的位图从原稿导出后直接放入对应工程目录，不在此重复保存（例外：`png/` 保留 1024 / 256 两份对外取用的 logo）。品牌资产已接入 Webapp / Android / iOS / Windows 桌面。
 
 ## 品牌规格
 
@@ -33,6 +33,7 @@ docs/logo/
 │   ├── logo-mark-mono.svg      # 单色黑
 │   ├── favicon-white.svg       # favicon 白底 tile
 │   └── favicon-transparent.svg # favicon 透明底
+├── png/                        # 对外取用的 logo 位图（1024 / 256）
 └── mockups/                    # 效果预览（设计稿，非真实环境截图）
 ```
 
@@ -49,6 +50,7 @@ docs/logo/
 | Windows 桌面 | `icon.ico` 帧顺序 **32 在前**，其后 16 / 20 / 24 / 40 / 48 / 64 / 128 / 256（256 为 PNG 帧，其余 BMP）；`icon.png` 512×512，纯白底、RGBA、2px@48 等比圆角。<br>**窗口（标题栏）小图标 = ICO 第一帧**：Tauri 2.11 的 codegen 只取 `entries[0]` 当 `default_window_icon`，再由 tao 设成 ICON_SMALL，所以第一帧必须是 32×32（100% 缩到 16、125% 到 20、150% 到 24、200% 正好 32，全部缩小或等大）。<br>**小尺寸硬化**：16 / 20 / 24 / 32 帧做二值化（墨够的地方上品牌蓝、其余归白），去掉 1px 以下细节（眼睛高光、触角末端圆点、腹带抗锯齿），保证 16px 下仍能辨形；40 及以上按 512 等比缩放保留圆角与抗锯齿。默认 mark 占画布 80%。 |
 | favicon | `favicon-{white,transparent}-{48,32,16}.png`，mark 占画布 84% / 92% |
 | 透明 mark | `mark-{blue,white,black}-{1024,512,256}.png`，供 Webapp 透明底使用 |
+| logo PNG（头像 / 通用） | `png/logo-{1024,256}.png`：纯白底 `#FFFFFF`、直角（圆角交给平台遮罩，源图不烘圆角），品牌蓝 mark 占画布 76% 宽（左右留白各 12%）；按目标尺寸从 `source/favicon-white.svg` 的 mark 直接栅格化，不要缩放旧图 |
 
 ## 效果预览（mockups）
 
