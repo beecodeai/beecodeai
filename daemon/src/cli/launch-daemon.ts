@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { operationFailed } from './runtime'
 export interface LaunchDaemonRuntime {
   label: string
@@ -115,6 +116,15 @@ export function ensureMacOSCodeSignature(
     runCodesign(['--force', '--sign', '-', executablePath])
   }
   runCodesign(verifyArgs)
+}
+
+/**
+ * codesign 执行器。`--verbose` 的校验结果写在 stderr：成功时是安装噪声
+ * （valid on disk / satisfies its Designated Requirement），失败时是排障信息。
+ * 因此只捕获、不转发：成功静默，失败时 stderr 随 execFileSync 的异常信息抛出。
+ */
+export function runCodesign(args: string[]): string {
+  return execFileSync('codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 export function buildLaunchDaemonEnvironment(

@@ -719,13 +719,17 @@ describe('mergeProductPath', () => {
     ])
   })
 
-  it('prepends the Windows product root and Git for Windows dirs, keeping the semicolon separator', () => {
+  it('prepends the Windows product root, Git for Windows dirs and known engine dirs, keeping the semicolon separator', () => {
     const local = join(homedir(), '.local')
+    const localAppData = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
     expect(mergeProductPath({ PATH: 'C:\\Windows;C:\\Tools' }, 'win32').PATH).toBe(
       [
         local,
         join(local, 'git', 'cmd'),
         join(local, 'git', 'bin'),
+        join(homedir(), '.kimi-code', 'bin'),
+        join(homedir(), '.mimocode', 'bin'),
+        join(localAppData, 'qwen-code', 'bin'),
         'C:\\Windows',
         'C:\\Tools',
       ].join(';'),

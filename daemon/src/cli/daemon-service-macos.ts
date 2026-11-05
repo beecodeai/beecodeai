@@ -44,6 +44,20 @@ export function removeMacOSQuarantine(path: string): void {
 }
 
 /**
+ * 本部署 system job 是否已加载。只取 `launchctl print` 的退出码，不转发输出：
+ * 未加载时 launchctl 往 stderr 打 `Bad request.` + `Could not find service ...`，
+ * 那是预期探测结果而不是错误。print 不需要 root，也不走 sudo（只读命令不该弹密码）。
+ */
+export function launchdJobLoaded(label: string): boolean {
+  try {
+    execFileSync('launchctl', ['print', `system/${label}`], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * 安装前同部署 scope 的 legacy 检测：旧用户 LaunchAgent（
  * `~/Library/LaunchAgents/<label>.plist`）存在、或 `gui/<uid>/<label>` 已加载即失败。
  * 只检测本部署 label，不检测其他部署，保证 v6/v7 互不误伤。
