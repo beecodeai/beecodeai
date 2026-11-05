@@ -364,8 +364,9 @@ export function useAppState(): AppState {
   const leaveServer = useCallback(async () => {
     if (hasLocalRuntime()) {
       // 守护进程和本机服务器是两条独立生命周期：离开服务器要把两个都停掉。
-      await localRuntime.stopServer().catch(() => undefined)
+      // 先停守护进程再停服务器：反过来的话服务先被销毁，守护进程会变成没人管的孤儿。
       await localRuntime.stopDaemon().catch(() => undefined)
+      await localRuntime.stopServer().catch(() => undefined)
     }
     await changeServer()
   }, [changeServer])

@@ -89,8 +89,11 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void stopServer(PluginCall call) {
-        getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
         ServerRuntimeService.stopRuntime();
+        // 守护进程还配着就不要销毁服务：服务是它的宿主，停了会留下没有句柄的孤儿进程。
+        if (!ServerRuntimeService.hasDaemon()) {
+            getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
+        }
         call.resolve();
     }
 

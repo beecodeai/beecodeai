@@ -156,6 +156,12 @@ public class ServerRuntimeService extends Service {
         cancelled = true;
         killChildren();
         markStopped();
+        refreshNotification();
+    }
+
+    /** 是否有守护进程在跑（或正在启动）：服务是它的宿主，不能随便销毁。 */
+    public static boolean hasDaemon() {
+        return daemonProcess != null || daemonStarting;
     }
 
     /** 停掉守护进程；服务器继续跑。服务器本来就没跑时把只有守护进程的服务一并收掉。 */
@@ -166,6 +172,7 @@ public class ServerRuntimeService extends Service {
             daemonDetail = "";
         }
         ServerRuntimeService service = instance;
+        refreshNotification();
         if (service != null && STATE_IDLE.equals(state)) service.stopSelf();
     }
 
@@ -267,6 +274,28 @@ public class ServerRuntimeService extends Service {
             worker.start();
         }
         return START_STICKY;
+    }
+
+    /** 按「服务器 + 守护进程」两个真实状态刷新前台通知，别让通知说谎。 */
+    private static void refreshNotification() {
+        ServerRuntimeService service = instance;
+        if (service != null) service.updateNotification();
+    }
+
+    private void updateNotification() {
+        String text;
+        if (STATE_RUNNING.equals(state) && hasDaemon()) {
+            text = "本机服务器和守护进程运行中";
+        } else if (hasDaemon() || DAEMON_STARTING.equals(daemonState)) {
+            text = "守护进程运行中";
+        } else if (STATE_RUNNING.equals(state)) {
+            text = "服务已启动";
+        } else if (STATE_INSTALLING.equals(state)) {
+            text = detail.isEmpty() ? "正在准备运行环境…" : detail;
+        } else {
+            return;
+        }
+        startForeground(NOTIFICATION_ID, notification(text));
     }
 
     private Notification notification(String text) {
@@ -671,6 +700,7 @@ public class ServerRuntimeService extends Service {
         daemonProcess = process;
         CHILDREN.add(process);
         daemonState = DAEMON_RUNNING;
+        refreshNotification();
         daemonDetail = "";
         writeLog(log, "daemon: started");
         Thread watcher = new Thread(() -> {
@@ -1023,7 +1053,18 @@ public class ServerRuntimeService extends Service {
         if (STATE_RUNNING.equals(state)) markStopped();
         cancelled = true;
         killChildren();
+        // 守护进程是独立生命周期，但服务被真正销毁时不能只把句柄置空：
+        // 那样进程还在、句柄没了，谁也叫不停它（离开服务器后仍在心跳就是这么来的）。
+        Process orphan = daemonProcess;
         daemonProcess = null;
+        if (orphan != null) {
+            CHILDREN.remove(orphan);
+            orphan.destroyForcibly();
+            if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "";
+            }
+        }
         worker = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
