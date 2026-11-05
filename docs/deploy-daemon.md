@@ -69,7 +69,7 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 
 不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows hostSync 原地升级（Rust native host）只替换 Daemon 二进制；另外 Host 每次启动会用包内 `current\daemon\beecodeai.exe` 对齐稳定目录 daemon（buildId 不同就换，升级/降级都覆盖，`.bak` + 健康门 + 失败回滚），这是发布包行为，不是手工覆盖。装/更新后 daemon 不会自动启动（与 `--no-start` 一致），打开 APP 或下次登录时启动并对齐。
 
-macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复；`invalid signature` 后出现 `replacing existing signature` 且最终 `valid on disk` 属于预期输出，不代表 Developer ID 公证。
+macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复，不代表 Developer ID 公证；codesign 与 `launchctl print` 探测的输出不转发到终端，只在失败时进入错误信息。
 
 macOS 安装必须由目标普通用户启动并授权 sudo。安装器把二进制放进 `~/.beecodeai-<代号>/bin/beecodeai`（owner = 安装用户），system definition 为 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`（root-owned，由 system domain 承载）；LaunchDaemon 使用 `UserName`/`GroupName` 降权到安装用户，并使用该用户 HOME、shell 和 `~/.beecodeai-<代号>/logs/`。不再安装共享 CLI symlink。另一管理员不能静默接管既有安装。安装前会做**同部署 scope** 的 legacy 检测：若 `~/Library/LaunchAgents/com.beecodeai.daemon.<代号>.plist` 存在或 `gui/<uid>/com.beecodeai.daemon.<代号>` 已加载，则明确失败并要求先卸载；不检测其他部署的 label，因此 v6/v7 互不误伤。
 

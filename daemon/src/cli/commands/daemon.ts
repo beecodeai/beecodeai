@@ -56,6 +56,7 @@ import {
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
 import {
   assertNoLegacyMacOSInstallation,
+  launchdJobLoaded,
   MacOSDaemonService,
   type MacOSInstallTarget,
   macosExecutablePath,
@@ -88,7 +89,7 @@ import {
   resolveHostPaths,
   resolveLinuxAccountByUid,
 } from '../host'
-import { ensureMacOSCodeSignature } from '../launch-daemon'
+import { ensureMacOSCodeSignature, runCodesign } from '../launch-daemon'
 import { addPublicCommand } from '../public-command-metadata'
 import { runRootTick } from '../root-tick'
 import { type CliCommandServices, invalidParams, operationFailed } from '../runtime-services'
@@ -103,10 +104,6 @@ import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
 function linuxServiceFile(deployment: string): string {
   return `/etc/systemd/system/${linuxServiceName(deployment)}.service`
-}
-
-function runLaunchctl(args: string[]): string {
-  return execFileSync('launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
 }
 
 interface FileSnapshot {
@@ -471,13 +468,7 @@ function macOSInstallService(
   return new MacOSDaemonService(
     target,
     {
-      ensureSignature: async () =>
-        ensureMacOSCodeSignature(target.executablePath, (args) =>
-          execFileSync('codesign', args, {
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'inherit'],
-          }),
-        ),
+      ensureSignature: async () => ensureMacOSCodeSignature(target.executablePath, runCodesign),
       readPlist: async () => (existsSync(plistPath) ? readFileSync(plistPath, 'utf8') : null),
       writePlist: async (content) => {
         // 0644：plist 不含 secret（只有 label/程序路径/环境变量），非 root 的 CLI 需要
@@ -492,14 +483,7 @@ function macOSInstallService(
       removePlist: async () => runPrivileged('rm', ['-f', plistPath]),
       definitionExists: async () => existsSync(plistPath),
       removeLegacyPlist: async () => runPrivileged('rm', ['-f', legacyPlist]),
-      readActive: async () => {
-        try {
-          runLaunchctl(['print', `system/${label}`])
-          return true
-        } catch {
-          return false
-        }
-      },
+      readActive: async () => launchdJobLoaded(label),
       readHealth: async () => (await probePublishedStatus()) !== null,
       readRegistered: async () => {
         const body = await probePublishedStatus()
@@ -622,21 +606,11 @@ function macOSHostService(deployment: string, privileged: boolean): MacOSHostSer
   }
   return new MacOSHostService(deployment, {
     copyExecutable: async (source, destination) => copyRootExecutable(source, destination),
-    ensureSignature: async (executable) =>
-      ensureMacOSCodeSignature(executable, (args) =>
-        execFileSync('codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }),
-      ),
+    ensureSignature: async (executable) => ensureMacOSCodeSignature(executable, runCodesign),
     writeRootFile: async (path, content, mode) => writeRootFileAtomic(path, content, mode),
     readRootFile: async (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
     runLaunchctl: async (args) => runPrivileged('launchctl', args),
-    isLoaded: async (label) => {
-      try {
-        execFileSync('launchctl', ['print', `system/${label}`], { stdio: 'ignore' })
-        return true
-      } catch {
-        return false
-      }
-    },
+    isLoaded: async (label) => launchdJobLoaded(label),
     removeFiles: async (paths) => runPrivileged('rm', ['-f', ...paths]),
     removeDirectory: async (directory) => runPrivileged('rm', ['-rf', directory]),
     exists: async (path) => existsSync(path),
