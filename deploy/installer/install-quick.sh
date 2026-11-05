@@ -776,6 +776,7 @@ services:
       BEECODEAI_SERVER_MEILISEARCH_URL: http://beecodeai-meilisearch-$DEPLOYMENT:7700
       BEECODEAI_SERVER_MEILISEARCH_API_KEY: $MEILI_MASTER_KEY
       BEECODEAI_SERVER_MEILISEARCH_INDEX: tasks
+      BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB: $MEILI_MB
     volumes:
       - attachments:/var/lib/beecodeai-server/attachments
     networks:
