@@ -1,1 +1,0 @@
-ALTER TABLE "users" ADD COLUMN "isReadOnly" boolean DEFAULT false NOT NULL;

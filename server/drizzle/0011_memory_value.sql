@@ -1,2 +1,0 @@
-ALTER TABLE "memoryEntries" ADD COLUMN "confirmedProposalCitationCount" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "memoryEntries" ADD COLUMN "lastConfirmedProposalEventId" integer;
