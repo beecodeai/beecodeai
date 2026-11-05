@@ -37,7 +37,7 @@ export const COMMENT_CREATE_REMINDER =
 function commentScenarioHint(result: Record<string, unknown>, hasUserMention: boolean): string {
   const action = result.workflowAction
   if (action === 'proposal' || action === 'acceptance')
-    return '已呈报；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。呈报的内容有变化就重新发一条，不要只在普通评论里补充。'
+    return '已呈报；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。呈报内容有更新时完整重发，不要只在评论里补充。'
   // 被审的是提案才提示确认门槛；验收/汇报只说明审查通过。
   if (action === 'accept')
     return result.reactionToWorkflowAction === 'proposal'
