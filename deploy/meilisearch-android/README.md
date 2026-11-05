@@ -14,7 +14,7 @@
 
 | 项 | 值 | 改哪里 |
 | --- | --- | --- |
-| 上游版本 | `version.txt`（v1.56.0） | 改 `version.txt` |
+| 上游版本 | `version.txt`（v1.56.1） | 改 `version.txt` |
 | NDK 大版本 | 27 | 改 `build.mjs` 的 `NDK_MAJOR`（要先在手机上验证） |
 | Rust 工具链 | 跟随源码的 `rust-toolchain.toml`（当前 1.98.1） | 不用改，脚本自动装 target |
 | Android API level | 24 | 改 `build.mjs` 的 `API_LEVEL` |
@@ -33,7 +33,7 @@ node deploy/meilisearch-android/build.mjs --output /path/to/dir
 产物：
 
 ```
-deploy/meilisearch-android/build/v1.56.0/
+deploy/meilisearch-android/build/v1.56.1/
   meilisearch-android-aarch64   # strip 过的二进制
   build-info.json               # signature + 体积、gzip 估算、sha256、构建时间
 ```
@@ -91,7 +91,7 @@ libc 的 malloc。
 
 ## 版本策略
 
-**绑定固定上游版本（当前 v1.56.0），不主动跟版本**，也不做版本探测或自动升级：`version.txt`
+**绑定固定上游版本（当前 v1.56.1），不主动跟版本**，也不做版本探测或自动升级：`version.txt`
 是唯一真源，脚本只按它构建。
 
 只有出现安全修复、或确实需要新能力时才升级，而且升级必须在真机上验证过再合：

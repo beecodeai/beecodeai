@@ -29,7 +29,7 @@ if [[ -f "$PACKAGE_DIR/components/lib/images.env" ]]; then
   . "$PACKAGE_DIR/components/lib/images.env"
 fi
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:17.11-bookworm}"
-MEILISEARCH_IMAGE="${MEILISEARCH_IMAGE:-meilisearch:v1.56.0}"
+MEILISEARCH_IMAGE="${MEILISEARCH_IMAGE:-meilisearch:v1.56.1}"
 GITEA_IMAGE="${GITEA_IMAGE:-gitea:1.27.3}"
 GITEA_RUNNER_IMAGE="${GITEA_RUNNER_IMAGE:-gitea-runner:0.6.1}"
 NODE_IMAGE="${NODE_IMAGE:-node:24-bookworm-slim}"

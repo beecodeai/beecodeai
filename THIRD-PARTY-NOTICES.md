@@ -5,7 +5,7 @@
 
 Server 运行时 Bun 1.4.4 按 MIT 分发；完整许可见 `server/scripts/bun-license.md`，镜像内为 `dist/licenses/bun/LICENSE.md`。
 
-手机服务端内置 Meilisearch 1.56.0（community 构建，未启用 `enterprise` feature）按 MIT 分发；完整许可见 `deploy/meilisearch-android/LICENSE.md`，安装后随 runtime 位于 `usr/share/licenses/meilisearch/LICENSE.md`。
+手机服务端内置 Meilisearch 1.56.1（community 构建，未启用 `enterprise` feature）按 MIT 分发；完整许可见 `deploy/meilisearch-android/LICENSE.md`，安装后随 runtime 位于 `usr/share/licenses/meilisearch/LICENSE.md`。
 
 生成命令：
 

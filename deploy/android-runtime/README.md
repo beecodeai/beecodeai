@@ -24,7 +24,7 @@
 <assets-dir>/
 ├─ debs/                              112 个 Termux aarch64 包
 ├─ pi/pi-1.4.0-node_modules.tar.zst   Pi 运行时（15 MiB）
-└─ meilisearch/v1.56.0/               meilisearch-android-aarch64 + build-info.json
+└─ meilisearch/v1.56.1/               meilisearch-android-aarch64 + build-info.json
 ```
 
 三类产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，

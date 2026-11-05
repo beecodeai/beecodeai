@@ -30,13 +30,13 @@ function makeAssets(t) {
 	const assetsDir = join(root, 'assets')
 	write(join(assetsDir, 'debs/demo_1.0_aarch64.deb'), 'deb-bytes', 0o644)
 	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'pi-bytes', 0o644)
-	write(join(assetsDir, 'meilisearch/v1.56.0/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
-	write(join(assetsDir, 'meilisearch/v1.56.0/build-info.json'), '{}', 0o644)
+	write(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
+	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
 	const lock = {
 		schemaVersion: 1,
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
-		meilisearch: { version: 'v1.56.0', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.0/meilisearch-android-aarch64')) },
+		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
 	}
 	return { root, assetsDir, lock }
 }
@@ -52,14 +52,14 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build-info）', (t) => {
 	const { assetsDir, lock } = makeAssets(t)
 	rmSync(join(assetsDir, 'debs/demo_1.0_aarch64.deb'))
-	rmSync(join(assetsDir, 'meilisearch/v1.56.0/build-info.json'))
+	rmSync(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'))
 	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'tampered-longer', 0o644)
 	assert.throws(
 		() => verifyAssets({ assetsDir, lock }),
 		(error) => {
 			assert.ok(error instanceof RuntimeBuildError)
 			assert.match(error.message, /缺少 deb/)
-			assert.match(error.message, /缺少 meilisearch\/v1\.56\.0\/build-info\.json/)
+			assert.match(error.message, /缺少 meilisearch\/v1\.56\.1\/build-info\.json/)
 			assert.match(error.message, /Pi 归档大小不符/)
 			assert.match(error.message, /aliyunpan download/)
 			return true
