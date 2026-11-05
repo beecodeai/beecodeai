@@ -28,13 +28,13 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 
 - adapter 通过 `tea api --login <name> ...` 取数与合并；**BeeCodeAI 只读 login 名称，不读取、不保存、不 materialize token**（token 由 tea 自己管理）。
 - **匹配不到该 host 的 tea 登录时直接按「未认证」失败，不会回退到 tea 默认登录**——避免请求打到另一台 Gitea。
-- 访问令牌需要 `repo` 权限；设备自动配置的 token 为 `write:repository,write:issue,read:user`（issue 权限供 `tea pr create` 读 labels、PR 评论/标签/issue 管理；不含账号与实例管理）。
+- 访问令牌需要有目标仓库的读写权限；设备自动配置的 token 为 `all`，即设备 owner 在 Gitea 的全部权限（仓库、issue/PR 评论、标签、组织、包、通知等），仍受该用户在各仓库/组织中的角色限制，不会多于本人权限。
 
 **git clone/push 认证**：设备自动配置会为目标 host 写入 `~/.netrc`（machine 名不含端口），clone/push 直接复用（见「本机写入」）；手工配置的机器仍按 OS 登录环境（`.netrc`、git credential helper 或 SSH key）单独配置。
 
 ## Agent 工作流
 
-- 创建/评审/合并 PR：客户在 daemon 主机安装并登录 `tea` 后，Agent 可直接使用 `tea pulls ...`（`tea pr create` 会先读仓库 labels，token 需要 `read:issue`；设备 token 已含 `write:issue`）。
+- 创建/评审/合并 PR：客户在 daemon 主机安装并登录 `tea` 后，Agent 可直接使用 `tea pulls ...`（`tea pr create` 会先读仓库 labels，需要 issue 读权限，设备 token 的 `all` 已覆盖）。
 - 受控合并：`tea pulls merge` 已纳入 BeeCodeAI command-guard，与 `gh pr merge` / `glab mr merge` 一致，需要任务特权；Windows 不渲染 guard wrapper，该拦截仅在 POSIX 生效。
 - 查看/创建/列出/合并用 `beecodeai pr view|create|list|merge`，由 BeeCodeAI 授权并审计；Gitea 无原生 draft PR，`pr create --draft` 用 `WIP:` 标题前缀表达。
 

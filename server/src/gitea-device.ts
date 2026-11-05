@@ -22,10 +22,11 @@ export const giteaDeviceTokenName = (computerId: number): string =>
   GITEA_DEVICE_TOKEN_PREFIX + computerId
 
 /**
- * 设备 token scope：仓库读写（git clone/push、PR）+ issue 读写（tea pr create 读 labels、
- * PR 评论/标签）+ GET /user（tea login 校验）。不含账号、组织与实例管理。
+ * 设备 token scope：全部（all）。token 的能力边界就是设备 owner 在 Gitea 的权限：
+ * 不另设窄 scope（窄了会在正常协作上卡住，如读 labels、评论 PR、管标签），
+ * 也不会超过本人权限——用户无权的仓库/组织仍按 403 处理。
  */
-export const GITEA_DEVICE_TOKEN_SCOPES = ['write:repository', 'write:issue', 'read:user'] as const
+export const GITEA_DEVICE_TOKEN_SCOPES = ['all'] as const
 
 export type GiteaDeviceErrorCode =
   | 'gitea_unreachable'
