@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PullRequestCommandError } from '../../src/services/pull-request-adapter-types'
 import { parseGitRemote, resolveCreateTarget } from '../../src/services/pull-request-create-target'
@@ -6,6 +9,7 @@ import {
   parseGhHosts,
   parseGlabHosts,
   parseTeaHosts,
+  readCliHosts,
   selectPlatform,
 } from '../../src/services/pull-request-platform'
 
@@ -65,6 +69,96 @@ describe('pull request platform resolution', () => {
       parseTeaHosts('logins:\n  - name: a\n    url: http://gitea.example.test:3000/\n'),
     ).toEqual(['gitea.example.test:3000'])
     expect(parseGhHosts('{ not yaml')).toEqual([])
+  })
+})
+
+describe('readCliHosts', () => {
+  async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
+    const dir = await mkdtemp(join(tmpdir(), 'beecodeai-pr-platform-'))
+    try {
+      await run(dir)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('reads tea logins from the macOS Application Support path', async () => {
+    await withTempDir(async (home) => {
+      const macTea = join(home, 'Library', 'Application Support', 'tea')
+      await mkdir(macTea, { recursive: true })
+      await writeFile(
+        join(macTea, 'config.yml'),
+        'logins:\n  - name: mac\n    url: http://gitea.example.test:3000/\n',
+      )
+      const linuxTea = join(home, '.config', 'tea')
+      await mkdir(linuxTea, { recursive: true })
+      await writeFile(
+        join(linuxTea, 'config.yml'),
+        'logins:\n  - name: linux\n    url: http://stale.example.test:3000/\n',
+      )
+      await expect(readCliHosts({ HOME: home }, 'darwin')).resolves.toEqual({
+        github: [],
+        gitlab: [],
+        gitea: ['gitea.example.test:3000'],
+      })
+    })
+  })
+
+  it('reads every CLI host store from XDG_CONFIG_HOME when set', async () => {
+    await withTempDir(async (xdg) => {
+      const files: Array<[string, string, string]> = [
+        ['gh', 'hosts.yml', 'github.example.test:\n  user: x\n'],
+        ['glab-cli', 'config.yml', 'host: gitlab.example.test\n'],
+        ['tea', 'config.yml', 'logins:\n  - name: x\n    url: http://gitea.example.test:3000/\n'],
+      ]
+      for (const [dir, file, body] of files) {
+        await mkdir(join(xdg, dir), { recursive: true })
+        await writeFile(join(xdg, dir, file), body)
+      }
+      await expect(
+        readCliHosts({ XDG_CONFIG_HOME: xdg, HOME: '/nonexistent-home' }, 'darwin'),
+      ).resolves.toEqual({
+        github: ['github.example.test'],
+        gitlab: ['gitlab.example.test'],
+        gitea: ['gitea.example.test:3000'],
+      })
+    })
+  })
+
+  it('reads the Windows tea config from LOCALAPPDATA without HOME', async () => {
+    await withTempDir(async (localAppData) => {
+      await mkdir(join(localAppData, 'tea'), { recursive: true })
+      await writeFile(
+        join(localAppData, 'tea', 'config.yml'),
+        'logins:\n  - name: win\n    url: http://gitea.example.test:3000/\n',
+      )
+      await expect(readCliHosts({ LOCALAPPDATA: localAppData }, 'win32')).resolves.toEqual({
+        github: [],
+        gitlab: [],
+        gitea: ['gitea.example.test:3000'],
+      })
+    })
+  })
+
+  it('reads Linux tea from ~/.config and tolerates a missing config', async () => {
+    await withTempDir(async (home) => {
+      const teaDir = join(home, '.config', 'tea')
+      await mkdir(teaDir, { recursive: true })
+      await writeFile(
+        join(teaDir, 'config.yml'),
+        'logins:\n  - name: linux\n    url: http://gitea.example.test:3000/\n',
+      )
+      await expect(readCliHosts({ HOME: home }, 'linux')).resolves.toEqual({
+        github: [],
+        gitlab: [],
+        gitea: ['gitea.example.test:3000'],
+      })
+      await expect(readCliHosts({ HOME: join(home, 'missing') }, 'linux')).resolves.toEqual({
+        github: [],
+        gitlab: [],
+        gitea: [],
+      })
+    })
   })
 })
 
