@@ -9,8 +9,9 @@
 //!
 //! 本模块是提权判定的唯一来源；调用方不要自己再判一次令牌。
 
-// headless 发布构建保留这些定义（与 GUI 共用一份契约），只是不调用。
-#![cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
+// 不带 gui 的构建（headless 发布、Windows 交叉编译测试）保留这些定义供 GUI 共用一份契约，
+// 但没有调用点：整模块按“允许未使用”编译，别在这里逐项加 allow。
+#![cfg_attr(not(feature = "gui"), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 
@@ -70,9 +71,22 @@ pub fn is_elevated() -> bool {
 
 // 非 Windows 没有令牌可判：macOS 的提权判定在 daemon CLI 里（uid），GUI 不需要再判一次。
 
+/// 等系统授权弹窗的上限。
+///
+/// Windows 的 UAC 确认框没人处理时由系统自己约 2 分钟取消；但确认框进程被杀掉或崩溃后，
+/// 这次提权请求没有任何一方收尾，`ShellExecuteExW` 会一直阻塞。这个上限比系统那 2 分钟
+/// 长，只在后一种情况下生效，用来保证界面不会永久停在忙碌态。
+#[cfg(windows)]
+const ELEVATION_PROMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+
 /// 以管理员身份（runas）执行同一个可执行文件，等待结束并读回结果文件。
 ///
 /// `args` 里不要自带 `--result-file`：这里统一追加，调用方只描述业务参数。
+///
+/// 会阻塞的那一段放工作线程，主线程只等两段有上限的：先等提权进程启动（上限
+/// [`ELEVATION_PROMPT_TIMEOUT`]），再等它跑完（上限 `timeout`）。第一段超时是
+/// 「确认框进程没了、系统不再收尾」这种情况的唯一出口；用户随后再点一次会重新弹确认框
+/// （实测可用）。被放弃的那次请求留在系统里，工作线程陪它挂到进程退出。
 #[cfg(windows)]
 pub fn run_elevated(
     exe: &Path,
@@ -81,11 +95,56 @@ pub fn run_elevated(
     timeout: std::time::Duration,
     action: &str,
 ) -> Result<ElevatedOutput, String> {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+
+    let exe = exe.to_path_buf();
+    let args = args.to_vec();
+    let workdir = workdir.map(Path::to_path_buf);
+    let label = action.to_owned();
+    let (started_sender, started_receiver) = channel::<Result<(), String>>();
+    let (done_sender, done_receiver) = channel::<Result<ElevatedOutput, String>>();
+    std::thread::spawn(
+        move || match launch_elevated(&exe, &args, workdir.as_deref(), &label) {
+            Ok((process, result_path)) => {
+                if started_sender.send(Ok(())).is_err() {
+                    // 主线程已按超时返回：结果没人要，只关句柄。提权进程是用户点了确认才起来的、
+                    // 动作也是用户要的，不杀它。
+                    unsafe { windows_sys::Win32::Foundation::CloseHandle(process) };
+                    return;
+                }
+                let _ = done_sender.send(collect_elevated(process, &result_path, timeout, &label));
+            }
+            Err(error) => {
+                let _ = started_sender.send(Err(error));
+            }
+        },
+    );
+
+    match started_receiver.recv_timeout(ELEVATION_PROMPT_TIMEOUT) {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => return Err(error),
+        Err(RecvTimeoutError::Timeout) => return Err("等待管理员授权超时，请重试".to_owned()),
+        Err(RecvTimeoutError::Disconnected) => {
+            return Err(format!("管理员{action}失败：提权线程未启动"));
+        }
+    }
+    match done_receiver.recv_timeout(timeout) {
+        Ok(output) => output,
+        Err(RecvTimeoutError::Timeout) => Err(format!("管理员{action}超时")),
+        Err(RecvTimeoutError::Disconnected) => Err(format!("管理员{action}失败：结果通道已断开")),
+    }
+}
+
+/// 发起提权并拿到进程句柄。确认框没人处理时这里会一直阻塞，只允许在工作线程里调用。
+#[cfg(windows)]
+fn launch_elevated(
+    exe: &Path,
+    args: &[String],
+    workdir: Option<&Path>,
+    action: &str,
+) -> Result<(windows_sys::Win32::Foundation::HANDLE, PathBuf), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_CANCELLED, WAIT_OBJECT_0,
-    };
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_CANCELLED};
     use windows_sys::Win32::UI::Shell::{
         ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     };
@@ -132,6 +191,20 @@ pub fn run_elevated(
     if process.is_null() {
         return Err(format!("管理员{action}进程未启动"));
     }
+    Ok((process, result_path))
+}
+
+/// 等提权进程结束并读回结果文件；`timeout` 只覆盖这一段（进程已经在跑了）。
+#[cfg(windows)]
+fn collect_elevated(
+    process: windows_sys::Win32::Foundation::HANDLE,
+    result_path: &Path,
+    timeout: std::time::Duration,
+    action: &str,
+) -> Result<ElevatedOutput, String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+
     let waited = unsafe { WaitForSingleObject(process, timeout.as_millis() as u32) };
     let mut exit_code = 0u32;
     unsafe {
@@ -142,14 +215,14 @@ pub fn run_elevated(
         return Err(format!("管理员{action}超时"));
     }
 
-    let output = match std::fs::read_to_string(&result_path) {
+    let output = match std::fs::read_to_string(result_path) {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|error| format!("管理员{action}结果无法解析：{error}")),
         Err(error) => Err(format!(
             "管理员{action}未返回结果（exit {exit_code}）：{error}"
         )),
     };
-    let _ = std::fs::remove_file(&result_path);
+    let _ = std::fs::remove_file(result_path);
     output
 }
 
