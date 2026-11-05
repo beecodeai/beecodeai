@@ -4,10 +4,13 @@
 //! 文件形状与 daemon CLI（`daemon/src/cli/result-file.ts`）一致：
 //! `{"exitCode": <int>, "stdout": "...", "stderr": "..."}`。
 //!
+//! macOS 用系统授权弹窗（osascript `do shell script … with administrator privileges`）执行
+//! 同一个可执行文件；结果也走结果文件，因为提权后的进程同样没法把 stdout/stderr 交回 GUI。
+//!
 //! 本模块是提权判定的唯一来源；调用方不要自己再判一次令牌。
 
-// headless 发布构建保留这些定义（与 Windows 共用一份契约），只是不调用。
-#![cfg_attr(not(any(windows, test)), allow(dead_code))]
+// headless 发布构建保留这些定义（与 GUI 共用一份契约），只是不调用。
+#![cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 
@@ -65,10 +68,7 @@ pub fn is_elevated() -> bool {
     }
 }
 
-#[cfg(not(windows))]
-pub fn is_elevated() -> bool {
-    false
-}
+// 非 Windows 没有令牌可判：macOS 的提权判定在 daemon CLI 里（uid），GUI 不需要再判一次。
 
 /// 以管理员身份（runas）执行同一个可执行文件，等待结束并读回结果文件。
 ///
@@ -153,7 +153,77 @@ pub fn run_elevated(
     output
 }
 
-#[cfg(not(windows))]
+/// macOS：用系统授权弹窗执行同一个可执行文件，等待结束并读回结果文件。
+///
+/// 命令整体作为 osascript 的 argv 传入（不拼进 AppleScript 源码），内部只做一层 POSIX 转义；
+/// \`env\` 前缀复刻 sudo 的身份上下文：提权后 CLI 仍按 SUDO_USER 识别安装用户，HOME 决定
+/// \`~/.beecodeai-<代号>/install-owner\` 读的是谁的 home。
+#[cfg(target_os = "macos")]
+pub fn run_elevated(
+    exe: &Path,
+    args: &[String],
+    workdir: Option<&Path>,
+    timeout: std::time::Duration,
+    action: &str,
+) -> Result<ElevatedOutput, String> {
+    let result_path = unique_temp_path("beecodeai-elevated");
+    let stderr_path = unique_temp_path("beecodeai-elevated-stderr");
+    let command = macos_command_line(&macos_environment(), exe, args, workdir, &result_path);
+    let prompt = escape_applescript(&format!("艺爪编程需要管理员授权（{action}）"));
+    let script = format!(
+        "on run argv\n\tdo shell script (item 1 of argv) with prompt \"{prompt}\" with administrator privileges\nend run"
+    );
+    let stderr_file = match std::fs::File::create(&stderr_path) {
+        Ok(file) => file,
+        Err(error) => return Err(format!("无法创建授权诊断文件：{error}")),
+    };
+    let mut child = match super::hidden_command(std::ffi::OsStr::new("/usr/bin/osascript"))
+        .args(["-e", script.as_str(), "--", command.as_str()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::from(stderr_file))
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = std::fs::remove_file(&stderr_path);
+            return Err(format!("无法启动系统授权弹窗：{error}"));
+        }
+    };
+    // 超时不杀子进程：授权框可能还开着，杀掉会打断已经授权的安装。
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Ok(None) => {
+                // 超时即放弃：关掉授权框，避免「APP 已报超时、弹窗还挂着、之后又被授权」。
+                // 已经授权并开始执行的安装可能继续跑完（SIGKILL 只结束 osascript 本身）。
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&stderr_path);
+                return Err(format!("管理员{action}超时：系统授权没有完成"));
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&stderr_path);
+                return Err(error.to_string());
+            }
+        }
+    };
+    let stderr = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&stderr_path);
+    let output = match std::fs::read_to_string(&result_path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|error| format!("管理员{action}结果无法解析：{error}")),
+        // 没有结果文件：要么用户在授权框里取消，要么命令没跑起来。
+        Err(_) => Err(macos_elevation_error(&stderr, action, status.code())),
+    };
+    let _ = std::fs::remove_file(&result_path);
+    output
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn run_elevated(
     _exe: &Path,
     _args: &[String],
@@ -161,10 +231,92 @@ pub fn run_elevated(
     _timeout: std::time::Duration,
     _action: &str,
 ) -> Result<ElevatedOutput, String> {
-    Err("只有 Windows 需要提权".to_owned())
+    Err("当前平台不需要提权".to_owned())
+}
+
+/// POSIX 单引号转义。macOS 的提权命令整体交给 \`/bin/sh -c\` 执行，只需要这一层。
+#[cfg(any(target_os = "macos", test))]
+fn shell_quote(value: &str) -> String {
+    const ESCAPED_QUOTE: &str = "'\\''";
+    format!("'{}'", value.replace('\'', ESCAPED_QUOTE))
+}
+
+/// AppleScript 双引号字符串转义，只用于我们自己的固定提示语。
+#[cfg(any(target_os = "macos", test))]
+fn escape_applescript(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// macOS 提权命令行：\`env\` 前缀 + 可执行文件 + 原有参数 + 结果文件，逐项单引号转义。
+#[cfg(any(target_os = "macos", test))]
+fn macos_command_line(
+    environment: &[(String, String)],
+    exe: &Path,
+    args: &[String],
+    workdir: Option<&Path>,
+    result_path: &Path,
+) -> String {
+    let mut parts = vec!["/usr/bin/env".to_owned()];
+    parts.extend(
+        environment
+            .iter()
+            .map(|(key, value)| shell_quote(&format!("{key}={value}"))),
+    );
+    parts.push(shell_quote(&exe.to_string_lossy()));
+    parts.extend(args.iter().map(|arg| shell_quote(arg)));
+    parts.push(shell_quote("--result-file"));
+    parts.push(shell_quote(&result_path.to_string_lossy()));
+    let command = parts.join(" ");
+    match workdir {
+        Some(dir) => format!("cd {} && {command}", shell_quote(&dir.to_string_lossy())),
+        None => command,
+    }
+}
+
+/// 提权子进程的环境：复刻 sudo 在 macOS 上的身份上下文（sudo 保留 HOME 并设置 SUDO_USER）。
+#[cfg(target_os = "macos")]
+fn macos_environment() -> Vec<(String, String)> {
+    let mut environment = vec![(
+        "PATH".to_owned(),
+        "/usr/bin:/bin:/usr/sbin:/sbin".to_owned(),
+    )];
+    for (source, target) in [
+        ("USER", "SUDO_USER"),
+        ("HOME", "HOME"),
+        ("BEECODEAI_ENV", "BEECODEAI_ENV"),
+        ("BEECODEAI_DIR", "BEECODEAI_DIR"),
+        ("BEECODEAI_HOST_BINARY", "BEECODEAI_HOST_BINARY"),
+    ] {
+        if let Ok(value) = std::env::var(source) {
+            if !value.is_empty() {
+                environment.push((target.to_owned(), value));
+            }
+        }
+    }
+    environment
+}
+
+/// 没有结果文件时的错误：取消授权与其它失败分开说人话。
+#[cfg(any(target_os = "macos", test))]
+fn macos_elevation_error(stderr: &str, action: &str, exit_code: Option<i32>) -> String {
+    let text = stderr.trim();
+    // -128 userCanceledErr（AppleScript），-60006 errAuthorizationCanceled（Authorization Services）。
+    if text.contains("(-128)") || text.contains("(-60006)") {
+        return "已取消管理员授权".to_owned();
+    }
+    if text.is_empty() {
+        return match exit_code {
+            Some(code) => format!("管理员{action}失败（exit {code}）"),
+            None => format!("管理员{action}失败"),
+        };
+    }
+    format!("管理员{action}失败：{text}")
 }
 
 /// 原子写结果文件（临时文件 + rename），与 daemon CLI 的 `result-file.ts` 一致。
+///
+/// 只有 Windows 的提权子进程需要自己写结果文件；macOS 的结果文件由 daemon CLI 写。
+#[cfg(any(windows, test))]
 pub fn write_result_file(path: &Path, output: &ElevatedOutput) -> Result<(), String> {
     let text = serde_json::to_string(output).map_err(|error| error.to_string())?;
     let temp = temp_sibling(path);
@@ -185,6 +337,7 @@ fn unique_temp_path(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!("{prefix}-{}-{nanos}.json", std::process::id()))
 }
 
+#[cfg(any(windows, test))]
 fn temp_sibling(path: &Path) -> PathBuf {
     let name = path
         .file_name()
@@ -260,5 +413,97 @@ mod tests {
             stderr: String::new(),
         };
         assert_eq!(empty.error_message("动作失败"), "动作失败（exit 3）");
+    }
+
+    #[test]
+    fn shell_quote_wraps_and_escapes_single_quotes() {
+        assert_eq!(shell_quote("plain"), "'plain'");
+        assert_eq!(
+            shell_quote("/Applications/艺爪编程.app"),
+            "'/Applications/艺爪编程.app'"
+        );
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote("c'd"), "'c'\\''d'");
+        assert_eq!(shell_quote(""), "''");
+    }
+
+    #[test]
+    fn macos_command_line_keeps_identity_context_and_result_file() {
+        let environment = vec![
+            ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+            ("SUDO_USER".to_owned(), "kk".to_owned()),
+        ];
+        let exe = Path::new("/Applications/艺爪编程.app/Contents/MacOS/beecodeai");
+        let args = vec![
+            "daemon".to_owned(),
+            "install".to_owned(),
+            "--deployment".to_owned(),
+            "dev".to_owned(),
+        ];
+        let result = Path::new("/tmp/result.json");
+        let line = macos_command_line(&environment, exe, &args, None, result);
+        assert_eq!(
+            line,
+            concat!(
+                "/usr/bin/env 'PATH=/usr/bin:/bin' 'SUDO_USER=kk' ",
+                "'/Applications/艺爪编程.app/Contents/MacOS/beecodeai' ",
+                "'daemon' 'install' '--deployment' 'dev' ",
+                "'--result-file' '/tmp/result.json'"
+            )
+        );
+    }
+
+    #[test]
+    fn macos_command_line_prefixes_working_directory() {
+        let line = macos_command_line(
+            &[],
+            Path::new("/bin/true"),
+            &[],
+            Some(Path::new("/Users/user/My App")),
+            Path::new("/tmp/r.json"),
+        );
+        assert_eq!(
+            line,
+            "cd '/Users/user/My App' && /usr/bin/env '/bin/true' '--result-file' '/tmp/r.json'"
+        );
+    }
+
+    #[test]
+    fn apple_script_prompt_escapes_quotes_and_backslashes() {
+        assert_eq!(
+            escape_applescript("艺爪编程需要管理员授权（安装）"),
+            "艺爪编程需要管理员授权（安装）"
+        );
+        assert_eq!(escape_applescript("a\"b"), "a\\\"b");
+        assert_eq!(escape_applescript("a\\b"), "a\\\\b");
+    }
+
+    #[test]
+    fn macos_elevation_error_separates_cancel_from_failure() {
+        assert_eq!(
+            macos_elevation_error("execution error: 用户已取消。 (-128)", "安装", Some(1)),
+            "已取消管理员授权"
+        );
+        assert_eq!(
+            macos_elevation_error(
+                "execution error: (errAuthorizationCanceled) (-60006)",
+                "停止",
+                Some(1)
+            ),
+            "已取消管理员授权"
+        );
+        assert_eq!(
+            macos_elevation_error(
+                "execution error: something went wrong (-2700)",
+                "安装",
+                Some(1)
+            ),
+            "管理员安装失败：execution error: something went wrong (-2700)"
+        );
+        assert_eq!(
+            macos_elevation_error("", "重启", Some(255)),
+            "管理员重启失败（exit 255）"
+        );
+        assert_eq!(macos_elevation_error("  ", "启动", None), "管理员启动失败");
     }
 }
