@@ -71,6 +71,8 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复，不代表 Developer ID 公证；codesign 与 `launchctl print` 探测的输出不转发到终端，只在失败时进入错误信息。
 
+TCC 授权绑定的是二进制签名身份：ad-hoc 签名每次构建 cdhash 都会变，所以升级守护进程后访问「桌面 / 文稿 / 下载」这类受保护目录会再次弹窗、需要重新授权；只有正式 Developer ID 签名能让授权跨版本保留。
+
 macOS 安装必须由目标普通用户启动并授权：桌面 APP 内安装走 macOS 系统授权弹窗（osascript），命令行安装走 sudo。安装器把二进制放进 `~/.beecodeai-<代号>/bin/beecodeai`（owner = 安装用户），system definition 为 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`（root-owned，由 system domain 承载）；LaunchDaemon 使用 `UserName`/`GroupName` 降权到安装用户，并使用该用户 HOME、shell 和 `~/.beecodeai-<代号>/logs/`。不再安装共享 CLI symlink。另一管理员不能静默接管既有安装。安装前会做**同部署 scope** 的 legacy 检测：若 `~/Library/LaunchAgents/com.beecodeai.daemon.<代号>.plist` 存在或 `gui/<uid>/com.beecodeai.daemon.<代号>` 已加载，则明确失败并要求先卸载；不检测其他部署的 label，因此 v6/v7 互不误伤。
 
 macOS host 由独立 LaunchDaemon `/Library/LaunchDaemons/com.beecodeai.host.<代号>.plist` 承载（RunAtLoad + StartInterval=10、无 KeepAlive），以 root 每 10s 执行 `/usr/local/libexec/beecodeai-host-<代号>/beecodeai --daemon-host --data-root ~/.beecodeai-<代号>`（cwd=dataRoot）；host 二进制由安装器更新，hostSync 只替换 daemon 二进制。
