@@ -40,6 +40,13 @@ export type InstallableToolId = InstallableRuntimeType | 'ccusage'
 
 const NPM_REGISTRY = 'https://registry.npmmirror.com'
 const GOOSE_REGISTRY = 'https://registry.npmjs.org'
+/**
+ * npm 12 起默认拦截依赖包的 install 脚本。引擎自己的 postinstall 负责把本机原生
+ * 二进制落地（@anthropic-ai/claude-code、opencode-ai 被拦后 CLI 直接报错退出），
+ * 所以引擎安装显式放行全部脚本，行为与 npm 11 一致；pi 的依赖脚本非必需，保持
+ * --ignore-scripts。
+ */
+const ALLOW_ALL_SCRIPTS_FLAG = '--dangerously-allow-all-scripts'
 /** Pinned Node 24 patch shipped for runtime installs; bump with the daemon release. */
 export const NODE_VERSION = '24.21.0'
 const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`
@@ -179,26 +186,26 @@ export interface ToolInstallerDependencies {
 }
 
 const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
-  claude: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @anthropic-ai/claude-code@latest`,
-  codex: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @openai/codex@latest`,
-  opencode: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force opencode-ai@latest`,
-  codebuddy: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
-  goose: `npm install --global --prefix "$HOME/.local" --registry=${GOOSE_REGISTRY} --force @aaif/goose-acp@latest`,
+  claude: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @anthropic-ai/claude-code@latest`,
+  codex: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @openai/codex@latest`,
+  opencode: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force opencode-ai@latest`,
+  codebuddy: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
+  goose: `npm install --global --prefix "$HOME/.local" --registry=${GOOSE_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @aaif/goose-acp@latest`,
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
   qwencode:
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
   pi: `npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-  deepseekharness: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
-  ccusage: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force ccusage@latest`,
+  deepseekharness: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
+  ccusage: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force ccusage@latest`,
 }
 
 const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
-  claude: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @anthropic-ai/claude-code@latest`,
-  codex: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @openai/codex@latest`,
-  opencode: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force opencode-ai@latest`,
-  codebuddy: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
-  goose: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${GOOSE_REGISTRY} --force @aaif/goose-acp@latest`,
+  claude: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @anthropic-ai/claude-code@latest`,
+  codex: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @openai/codex@latest`,
+  opencode: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force opencode-ai@latest`,
+  codebuddy: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
+  goose: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${GOOSE_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @aaif/goose-acp@latest`,
   mimocode:
     "$script=Join-Path $env:TEMP 'mimo-install.ps1'; Invoke-WebRequest https://mimo.xiaomi.com/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
   qwencode:
@@ -206,8 +213,8 @@ const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   pi: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
   kimicode:
     "$script=Join-Path $env:TEMP 'kimi-code-install.ps1'; Invoke-WebRequest https://code.kimi.com/kimi-code/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  deepseekharness: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
-  ccusage: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force ccusage@latest`,
+  deepseekharness: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
+  ccusage: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force ccusage@latest`,
 }
 
 /**
