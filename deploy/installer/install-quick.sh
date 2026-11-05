@@ -440,6 +440,42 @@ if ! docker_usable; then
 fi
 docker_usable || { [ "$DOCKER_SUDO" -eq 1 ] && sudo_docker_ok; } || no_docker_message
 
+# ---- 容器配额 ---------------------------------------------------------------
+# 用 docker_ 而不是 docker：没有 Docker 权限时脚本走 sudo（DOCKER_SUDO=1）。
+# 总预算按 Docker 实际可用内存的 85% 算，Meilisearch 拿一半、Postgres 与 Server 各拿四分之一
+# （后两者同额，实测占用也在同一量级）。内存上限是天花板不是预留，紧了不会报错只会慢。
+MEM_TOTAL=$(docker_ info --format '{{.MemTotal}}' 2>/dev/null || true)
+NCPU=$(docker_ info --format '{{.NCPU}}' 2>/dev/null || true)
+case "$MEM_TOTAL" in ''|*[!0-9]*) fail "无法读取 Docker 可用内存（docker info 失败）" ;; esac
+case "$NCPU" in ''|*[!0-9]*) fail "无法读取 Docker 可用 CPU 数（docker info 失败）" ;; esac
+RAM_MB=$(( MEM_TOTAL / 1024 / 1024 ))
+round64() { echo $(( $1 / 64 * 64 )); }
+
+BUDGET=$(( RAM_MB * 85 / 100 ))
+MEILI_MB=$(round64 $(( BUDGET / 2 )))
+[ "$MEILI_MB" -lt 320 ] && MEILI_MB=320
+[ "$MEILI_MB" -gt 8192 ] && MEILI_MB=8192
+# 1 GiB 级机器再压一档，保证三容器上限之和不把系统挤死。
+[ "$RAM_MB" -lt 1024 ] && MEILI_MB=256
+MEILI_MEM="${MEILI_MB}M"
+
+MID_MB=$(round64 $(( BUDGET / 4 )))
+[ "$MID_MB" -lt 256 ] && MID_MB=256
+[ "$MID_MB" -gt 2048 ] && MID_MB=2048
+MID_MEM="${MID_MB}M"
+
+# 每个索引线程固定预留 150 MiB。线程数同时受核数与内存上限约束，
+# 否则小内存容器一重建就被固定缓冲撑爆（320M 上限 + 4 线程 = 600M，实测 OOM kill）。
+THREADS_CAP=$(( MEILI_MB * 40 / 100 / 150 ))
+[ "$THREADS_CAP" -lt 1 ] && THREADS_CAP=1
+MEILI_THREADS=$(( NCPU / 2 ))
+[ "$MEILI_THREADS" -lt 1 ] && MEILI_THREADS=1
+[ "$MEILI_THREADS" -gt 8 ] && MEILI_THREADS=8
+[ "$MEILI_THREADS" -gt "$THREADS_CAP" ] && MEILI_THREADS=$THREADS_CAP
+MEILI_CPUS=$MEILI_THREADS
+MID_CPUS=$(( NCPU / 4 ))
+[ "$MID_CPUS" -lt 1 ] && MID_CPUS=1
+
 # ---- 部署根与配置 -----------------------------------------------------------
 
 DEPLOYMENT=${DEPLOYMENT_ARG:-prod}
@@ -662,6 +698,16 @@ services:
       POSTGRES_DB: beecodeai
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: "$MID_MEM"
+          cpus: "$MID_CPUS"
     networks:
       - beecodeai
     healthcheck:
@@ -679,6 +725,20 @@ services:
       MEILI_MASTER_KEY: $MEILI_MASTER_KEY
       # 数据目录跨版本必须显式升级；已是当前版本时为空操作。
       MEILI_UPGRADE_DB: "true"
+      # 每个索引线程固定预留 150 MiB；线程数由内存上限和核数共同决定。
+      MEILI_MAX_INDEXING_THREADS: "$MEILI_THREADS"
+    # 与 memory 上限相等 = 禁用 swap（换出索引缓冲会让重建慢一个数量级）。
+    memswap_limit: "$MEILI_MEM"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: "$MEILI_MEM"
+          cpus: "$MEILI_CPUS"
     volumes:
       - meilisearch-data:/meili_data
     networks:
@@ -698,6 +758,11 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: "$MID_MEM"
+          cpus: "$MID_CPUS"
     ports:
       - "$PORT:9630"
     environment:

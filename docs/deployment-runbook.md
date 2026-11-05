@@ -41,7 +41,7 @@
 | --- | --- |
 | `beecodeai-server.docker` | `beecodeai-server:<buildId>` |
 | `postgres-17.11-bookworm.docker` | `postgres:17.11-bookworm` |
-| `meilisearch-v1.56.0.docker` | `meilisearch:v1.56.0` |
+| `meilisearch-v1.56.1.docker` | `meilisearch:v1.56.1` |
 | `gitea-1.27.3.docker` | `gitea:1.27.3` |
 | `gitea-runner-0.6.1.docker` | `gitea-runner:0.6.1` |
 | `node-24-bookworm-slim.docker` | `node:24-bookworm-slim` |
@@ -155,3 +155,5 @@ runner 数据在 `/var/lib/beecodeai-gitea-runner-<d>`；在线时可省略 `--i
 - compose 渲染失败：先跑组件 `install.sh`，不要单独 `docker compose up` 模板；模板需要 `compose.env`。
 - Gitea 启动失败：检查 `config/components/gitea/gitea.output.env` 的 DB 端口/网络和 `beecodeai-<d>_gitea-data` volume 权限（uid 1000）。
 - 端口冲突：改 `config/deploy.env` 的 PORT 后重跑安装器；组件端口改各自 `<c>.env` 后重跑对应组件。
+- 搜索重建慢 / 增量索引慢：先看容器 swap（`docker exec <meili> cat /sys/fs/cgroup/memory.swap.current`），非 0 就是索引缓冲被换出。每个索引线程固定预留 150 MiB，所以有内存上限时 `MEILI_MAX_INDEXING_THREADS` 不要超过「上限 × 40% ÷ 150 MiB」；同时让 `memswap_limit` 等于内存上限——cgroup v2 上 `mem_swappiness` 会被内核丢弃，只有 `memswap_limit` 生效。
+- 同一台机器上多个部署共用一个 Meilisearch 时不要同时重建：批次互相穿插，两边都变慢。Meilisearch 的默认索引线程数是「核数 ÷ 2」，它看容器内可见的 CPU 数，不看 `--cpus` 配额。

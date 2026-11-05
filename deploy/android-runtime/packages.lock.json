@@ -909,9 +909,9 @@
     "sha256": "086cae056cb71c7028c1d6114a2425502b577db6ddb6f47323bb9686b9c4bce4"
   },
   "meilisearch": {
-    "version": "v1.56.0",
+    "version": "v1.56.1",
     "binary": "meilisearch-android-aarch64",
-    "size": 48043608,
-    "sha256": "77fa0dc1aeb5ebd7d808f78b797c44d1ccb8d67cece1bae8d93f63f6c7b81d5c"
+    "size": 48084536,
+    "sha256": "9db625f0d0d0aa24ca43f4d2bed3c3b9d7985e964cb555b5cca68fb3b3d32bd0"
   }
 }

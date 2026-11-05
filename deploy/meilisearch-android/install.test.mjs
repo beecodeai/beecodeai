@@ -51,6 +51,6 @@ test('parseArgs 要求 --runtime，接受 --artifact', () => {
 })
 
 test('readPinnedVersion 只接受 vX.Y.Z', () => {
-	assert.equal(readPinnedVersion('v1.56.0\n'), 'v1.56.0')
-	assert.throws(() => readPinnedVersion('1.56.0'), /版本非法/)
+	assert.equal(readPinnedVersion('v1.56.1\n'), 'v1.56.1')
+	assert.throws(() => readPinnedVersion('1.56.1'), /版本非法/)
 })

@@ -13,9 +13,9 @@ import {
 } from './build.mjs'
 
 test('parsePinnedVersion 只接受 vX.Y.Z', () => {
-  assert.equal(parsePinnedVersion('v1.56.0\n'), 'v1.56.0')
+  assert.equal(parsePinnedVersion('v1.56.1\n'), 'v1.56.1')
   assert.equal(parsePinnedVersion('  v1.53.1  '), 'v1.53.1')
-  assert.throws(() => parsePinnedVersion('1.56.0'), /版本非法/)
+  assert.throws(() => parsePinnedVersion('1.56.1'), /版本非法/)
   assert.throws(() => parsePinnedVersion(''), /版本非法/)
 })
 
@@ -47,7 +47,7 @@ test('pickNdk 只认 NDK_MAJOR，多个补丁版本取最高', () => {
 
 test('needsRebuild：真实 build-info 形状下能复用，NDK/tarball 变化才重编', () => {
   const signature = buildSignature({
-    version: 'v1.56.0',
+    version: 'v1.56.1',
     sourceSha256: 'aaa',
     ndkRevision: '27.1.12297006',
     rustChannel: '1.98.1',
@@ -104,7 +104,7 @@ test('verifyArtifactFacts：合格产物没有问题，越界逐条报出', () =
     interpreter: '/system/bin/linker64',
     needed: ['libdl.so', 'libm.so', 'libc.so'],
     sizeBytes: 48 * 1024 * 1024,
-    version: 'v1.56.0',
+    version: 'v1.56.1',
     hasVersionString: true,
   }
   assert.deepEqual(verifyArtifactFacts(good), [])
