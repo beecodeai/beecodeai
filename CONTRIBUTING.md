@@ -35,7 +35,7 @@ git config core.hooksPath .husky
 
 > 本地 hook 只防手滑，不是硬门禁，可以用 `git commit --no-verify` 绕过。PR 推送后会自动跑 PR 门禁（格式 / lint / 类型 / 迁移快照 / 契约 / 开源检查，约 1 分钟），见 [deploy/ci/README.md](./deploy/ci/README.md)。
 
-本地全量扫描需要一个不提交进仓库的私有词表（路径由 `OSS_DENYLIST_FILE` 指定，默认 `.git/beecodeai-oss-denylist.txt`）；没有词表时仍会检查密钥与个人邮箱。PR 门禁用的词表是仓库变量 `OSS_DENYLIST`。
+本地全量扫描需要一个不提交进仓库的私有词表（路径由 `OSS_DENYLIST_FILE` 指定，默认 `.git/beecodeai-oss-denylist.txt`）；没有词表时仍会检查密钥与个人邮箱。PR 门禁用的是 runner 机器上的 `/etc/beecodeai-ci/oss-denylist.txt`，提交人身份由 `deploy/check-commit-identity.mjs` 单独检查。
 
 ## 提交规范
 

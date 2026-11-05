@@ -704,7 +704,9 @@ describe('mergeProductPath', () => {
     ).PATH.split(':')
 
     expect(dirs[0]).toBe(join(homedir(), '.local', 'bin'))
-    expect(dirs.indexOf('/Users/user/.local/share/mise/shims')).toBeLessThan(dirs.indexOf('/usr/bin'))
+    expect(dirs.indexOf('/Users/user/.local/share/mise/shims')).toBeLessThan(
+      dirs.indexOf('/usr/bin'),
+    )
     expect(dirs.indexOf('/opt/homebrew/bin')).toBeLessThan(dirs.indexOf('/usr/bin'))
     expect(new Set(dirs).size).toBe(dirs.length)
   })
