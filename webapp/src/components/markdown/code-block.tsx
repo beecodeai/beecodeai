@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { getHighlighter, resolveLang, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
+import { highlightCode, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
 import { CopyButton } from './copy-button'
 
 interface CodeBlockProps {
@@ -21,7 +21,6 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
   const match = /language-(\w+)/.exec(className || '')
   const lang = match?.[1] || ''
   const rawCode = String(children || '').replace(/\n$/, '')
-  const resolvedLang = resolveLang(lang)
 
   const [html, setHtml] = useState<string>('')
   const mountedRef = useRef(true)
@@ -35,13 +34,9 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
         mountedRef.current = false
       }
     }
-    getHighlighter()
-      .then((hl) => {
-        if (!mountedRef.current) return
-        const supported = hl.getLoadedLanguages()
-        const targetLang = supported.includes(resolvedLang) ? resolvedLang : 'text'
-        const result = hl.codeToHtml(rawCode, { lang: targetLang, theme: 'github-light' })
-        if (mountedRef.current) setHtml(result)
+    highlightCode(rawCode, lang)
+      .then((result) => {
+        if (mountedRef.current) setHtml(result ?? '')
       })
       .catch((e) => {
         console.warn('[CodeBlock] highlighter failed:', e)
@@ -49,7 +44,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
     return () => {
       mountedRef.current = false
     }
-  }, [rawCode, resolvedLang])
+  }, [rawCode, lang])
 
   const lineCount = rawCode.split('\n').length
 

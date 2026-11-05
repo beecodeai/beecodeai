@@ -672,7 +672,8 @@ describe('DeepSeekHarnessRuntimeSession compaction / raw completeness', () => {
     vi.useFakeTimers()
     const f = makeSession({
       request: async (method: string) => {
-        if (method === 'session/prompt') return new Promise<Record<string, unknown>>(() => undefined)
+        if (method === 'session/prompt')
+          return new Promise<Record<string, unknown>>(() => undefined)
         return {}
       },
     })

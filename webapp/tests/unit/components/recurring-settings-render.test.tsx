@@ -114,4 +114,35 @@ describe('RecurringSettings Agent picker', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ Alpha/ })[0])
     expect(screen.getByText('Shared Computer / Beta')).toBeInTheDocument()
   })
+
+  it('recomputes the picker when teamAgentIds changes after mount', () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 11,
+          name: 'Alpha Computer',
+          deletedAt: null,
+          createdAt: 0,
+          updatedAt: 0,
+          ownerUserId: 999,
+        },
+        {
+          id: 12,
+          name: 'Shared Computer',
+          deletedAt: null,
+          createdAt: 0,
+          updatedAt: 0,
+          ownerUserId: 999,
+        },
+      ] as never,
+    })
+
+    const props = { state, onChange: vi.fn(), agents, taskMemberAgentIds: [] as number[] }
+    const { rerender } = render(<RecurringSettings {...props} teamAgentIds={[]} />)
+    fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ Alpha/ })[0])
+    expect(screen.queryByText('Shared Computer / Beta')).not.toBeInTheDocument()
+
+    rerender(<RecurringSettings {...props} teamAgentIds={[2]} />)
+    expect(screen.getByText('Shared Computer / Beta')).toBeInTheDocument()
+  })
 })

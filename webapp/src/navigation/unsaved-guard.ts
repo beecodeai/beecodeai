@@ -51,7 +51,7 @@ export function useUnsavedChanges(dirty: boolean, leave: () => void) {
   )
 
   const finishLeave = useCallback(() => {
-    if (window.history.state && window.history.state.__unsavedGuard) {
+    if (window.history.state?.__unsavedGuard) {
       bypassRef.current = true
       window.history.go(-2)
     } else {
@@ -110,7 +110,7 @@ export function useUnsavedChanges(dirty: boolean, leave: () => void) {
     return () => {
       window.removeEventListener('popstate', onPop)
       // dirty 变 false（保存成功）时清掉哨兵项，避免多一次返回。
-      if (window.history.state && window.history.state.__unsavedGuard) {
+      if (window.history.state?.__unsavedGuard) {
         bypassRef.current = true
         window.history.back()
       }

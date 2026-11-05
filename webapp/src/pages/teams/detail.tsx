@@ -1,5 +1,5 @@
 import { Brain, ChevronRight, Key, Loader2, LogOut, Plus, Trash2, Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -90,12 +90,12 @@ export function TeamDetail() {
   const credentialsLoaded = useCredentialStore((state) => state.loaded)
   const fetchCredentials = useCredentialStore((state) => state.fetchCredentials)
 
-  function applyTeam(next: TeamResponse) {
+  const applyTeam = useCallback((next: TeamResponse) => {
     setTeam(next)
     setName(next.name)
     setDescription(next.description ?? '')
     setOwnerUserId(next.ownerUserId)
-  }
+  }, [])
 
   useEffect(() => {
     const client = getClient()
@@ -119,7 +119,7 @@ export function TeamDetail() {
     return () => {
       cancelled = true
     }
-  }, [id, fetchRepos, fetchUsers, fetchCredentials, credentialsLoaded])
+  }, [id, applyTeam, fetchRepos, fetchUsers, fetchCredentials, credentialsLoaded])
 
   const teamRepos = repos.filter((repo) => repo.teamId === id)
   const credentialCount = credentials.filter(

@@ -374,7 +374,8 @@ describe('search outbox worker', () => {
       'tasks',
       [{ id: 'task_2', kind: 'task', title: 'No description' }],
     ])
-    expect((client.calls[0]?.[1] as Array<Record<string, unknown>>)[0]).not.toHaveProperty('content')
+    const firstDocument = (client.calls[0]?.[1] as Array<Record<string, unknown>> | undefined)?.[0]
+    expect(firstDocument).not.toHaveProperty('content')
     expect(await target.database.orm.select().from(searchOutbox)).toEqual([])
   })
 })

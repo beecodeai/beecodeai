@@ -3,8 +3,8 @@
  * 未知失败保持泛化。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { makeHandlerCtx } from '../../src/rpc'
 import { createGitKeyHandlers } from '../../src/handlers/git-key'
+import { makeHandlerCtx } from '../../src/rpc'
 import { GitKeyError } from '../../src/services/git-key'
 
 const mocks = vi.hoisted(() => ({ ensureGitKey: vi.fn() }))

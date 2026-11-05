@@ -4,7 +4,11 @@
  * 从 markdown-renderer.tsx 提取，供 MarkdownRenderer 和文件工具视图共用。
  */
 
-export const PRELOAD_LANGS = [
+/**
+ * 已知语言清单：只用于按扩展名/文件名推断语言（见 guessLangFromPath），不在建引擎时预编译。
+ * 预编译 36 种语言语法要 340ms；改成按需加载后，多数语言首次用到只要 2–7ms。
+ */
+export const KNOWN_LANGS = [
   'text',
   'bash',
   'sh',
@@ -56,7 +60,9 @@ let highlighterPromise: Promise<Highlighter> | null = null
 export function getHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
     highlighterPromise = import('shiki').then(async ({ createHighlighter }) => {
-      return await createHighlighter({ themes: ['github-light'], langs: PRELOAD_LANGS })
+      // 只建引擎、不预编译语言：codeToHtml 对未加载的语言会直接抛错，
+      // 所以所有渲染入口都必须走 highlightCode（它按需 loadLanguage）。
+      return await createHighlighter({ themes: ['github-light'], langs: [] })
     })
   }
   return highlighterPromise
@@ -196,7 +202,7 @@ export function guessLangFromPath(filePath: string): string {
   const ext = /\.[^.]+$/.exec(lower)?.[0].slice(1) ?? ''
   if (ext) {
     const byExtension =
-      EXT_LANGS[ext] ?? LANG_ALIASES[ext] ?? (PRELOAD_LANGS.includes(ext) ? ext : undefined)
+      EXT_LANGS[ext] ?? LANG_ALIASES[ext] ?? (KNOWN_LANGS.includes(ext) ? ext : undefined)
     if (byExtension) return byExtension
     if (DOCUMENT_EXTENSIONS.has(ext)) return 'text'
   }
