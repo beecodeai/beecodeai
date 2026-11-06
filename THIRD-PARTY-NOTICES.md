@@ -19,15 +19,13 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 同名同版本的组件只列一次。
 
-## npm 依赖（679 个）
+## npm 依赖（696 个）
 
-
-### MIT（569）
+### MIT（579）
 
 - `@antfu/install-pkg@1.1.0`
 - `@anthropic-ai/sdk@0.112.5`
 - `@babel/runtime@7.29.2`
-- `@babel/runtime@7.29.7`
 - `@borewit/text-codec@0.2.2`
 - `@braintree/sanitize-url@7.1.2`
 - `@capacitor-community/safe-area@8.0.1`
@@ -43,13 +41,11 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@capacitor/network@8.0.1`
 - `@capacitor/preferences@8.0.1`
 - `@date-fns/tz@1.5.0`
-- `@epic-web/invariant@1.0.0`
 - `@floating-ui/core@1.7.5`
 - `@floating-ui/dom@1.7.6`
 - `@floating-ui/react-dom@2.1.8`
 - `@floating-ui/utils@0.2.11`
-- `@hono/node-server@1.19.14`
-- `@hono/node-server@1.19.17`
+- `@hono/node-server@2.1.6`
 - `@iconify/types@2.0.0`
 - `@iconify/utils@3.1.3`
 - `@ionic/cli-framework-output@2.2.8`
@@ -61,19 +57,25 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@ionic/utils-subprocess@3.0.1`
 - `@ionic/utils-terminal@2.3.5`
 - `@jvmr/pptx-to-html@1.1.2`
-- `@mermaid-js/parser@1.1.1`
-- `@modelcontextprotocol/sdk@1.29.0`
+- `@mermaid-js/parser@1.2.1`
+- `@modelcontextprotocol/sdk@1.32.2`
 - `@napi-rs/canvas-linux-x64-gnu@0.1.100`
 - `@napi-rs/canvas-linux-x64-musl@0.1.100`
 - `@napi-rs/canvas@0.1.100`
 - `@opencode-ai/sdk@1.18.21`
+- `@radix-ui/number@1.1.3`
 - `@radix-ui/primitive@1.1.4`
+- `@radix-ui/primitive@1.2.0`
 - `@radix-ui/react-arrow@1.1.10`
 - `@radix-ui/react-avatar@1.1.12`
 - `@radix-ui/react-checkbox@1.3.5`
+- `@radix-ui/react-collection@1.2.0`
 - `@radix-ui/react-compose-refs@1.1.3`
+- `@radix-ui/react-compose-refs@1.1.5`
 - `@radix-ui/react-context@1.1.4`
+- `@radix-ui/react-context@1.3.0`
 - `@radix-ui/react-dialog@1.1.16`
+- `@radix-ui/react-direction@1.2.0`
 - `@radix-ui/react-dismissable-layer@1.1.12`
 - `@radix-ui/react-dismissable-layer@1.1.13`
 - `@radix-ui/react-focus-guards@1.1.4`
@@ -87,17 +89,24 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@radix-ui/react-presence@1.1.6`
 - `@radix-ui/react-primitive@2.1.5`
 - `@radix-ui/react-primitive@2.1.6`
+- `@radix-ui/react-primitive@2.2.0`
+- `@radix-ui/react-slider@1.6.1`
 - `@radix-ui/react-slot@1.2.5`
 - `@radix-ui/react-slot@1.3.0`
+- `@radix-ui/react-slot@1.5.0`
 - `@radix-ui/react-use-callback-ref@1.1.2`
 - `@radix-ui/react-use-controllable-state@1.2.3`
+- `@radix-ui/react-use-controllable-state@1.3.0`
 - `@radix-ui/react-use-effect-event@0.0.3`
+- `@radix-ui/react-use-effect-event@0.0.5`
 - `@radix-ui/react-use-escape-keydown@1.1.2`
 - `@radix-ui/react-use-is-hydrated@0.1.1`
 - `@radix-ui/react-use-layout-effect@1.1.2`
+- `@radix-ui/react-use-layout-effect@1.1.4`
 - `@radix-ui/react-use-previous@1.1.2`
 - `@radix-ui/react-use-rect@1.1.2`
 - `@radix-ui/react-use-size@1.1.2`
+- `@radix-ui/react-use-size@1.1.5`
 - `@radix-ui/rect@1.1.2`
 - `@shikijs/core@4.2.0`
 - `@shikijs/engine-javascript@4.2.0`
@@ -201,13 +210,13 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `ajv@8.20.0`
 - `ansi-regex@5.0.1`
 - `ansi-styles@4.3.0`
-- `archive-codec@1.11.26`
+- `archive-codec@1.11.27`
 - `aria-hidden@1.2.6`
 - `astral-regex@2.0.0`
 - `bail@2.0.2`
 - `balanced-match@4.0.4`
 - `base64-js@1.5.1`
-- `body-parser@2.2.2`
+- `body-parser@2.4.0`
 - `bplist-creator@0.1.0`
 - `bplist-parser@0.3.1`
 - `bplist-parser@0.3.2`
@@ -232,9 +241,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `commander@12.1.0`
 - `commander@15.0.0`
 - `commander@7.2.0`
-- `commander@8.3.0`
 - `content-disposition@1.0.1`
-- `content-disposition@1.1.0`
+- `content-disposition@2.0.1`
 - `content-type@1.0.5`
 - `content-type@2.0.0`
 - `content-type@2.1.0`
@@ -247,7 +255,6 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `cors@2.8.6`
 - `cose-base@1.0.3`
 - `cose-base@2.2.0`
-- `cross-env@10.1.0`
 - `cross-spawn@7.0.6`
 - `csstype@3.2.3`
 - `cytoscape-cose-bilkent@4.1.0`
@@ -267,8 +274,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `destroy@1.2.0`
 - `detect-node-es@1.1.0`
 - `devlop@1.1.0`
-- `doc-codec@6.1.23`
-- `document-schema.js@7.16.1`
+- `doc-codec@6.1.24`
+- `document-schema.js@7.16.2`
 - `dunder-proto@1.0.1`
 - `ee-first@1.1.1`
 - `emoji-regex@8.0.0`
@@ -285,10 +292,11 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `eventsource-parser@3.0.8`
 - `eventsource@3.0.7`
 - `express-rate-limit@8.5.2`
-- `express@5.2.1`
+- `express@5.3.0`
 - `extend@3.0.2`
 - `fast-deep-equal@3.1.3`
 - `fast-equals@5.4.0`
+- `fastdom@1.0.12`
 - `fd-slicer@1.1.0`
 - `fflate@0.8.3`
 - `file-type@22.1.1`
@@ -312,13 +320,15 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `hast-util-from-parse5@8.0.3`
 - `hast-util-is-element@3.0.0`
 - `hast-util-parse-selector@4.0.0`
+- `hast-util-raw@9.1.0`
+- `hast-util-sanitize@5.0.2`
 - `hast-util-to-html@9.0.5`
 - `hast-util-to-jsx-runtime@2.3.6`
+- `hast-util-to-parse5@8.0.1`
 - `hast-util-to-text@4.0.2`
 - `hast-util-whitespace@3.0.0`
 - `hastscript@9.0.1`
-- `hono@4.12.27`
-- `hono@4.13.1`
+- `hono@4.13.16`
 - `html-url-attributes@3.0.1`
 - `html-void-elements@3.0.0`
 - `http-assert@1.5.0`
@@ -326,11 +336,12 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `http-errors@2.0.1`
 - `iconv-lite@0.6.3`
 - `iconv-lite@0.7.2`
+- `iconv-lite@0.7.3`
 - `immediate@3.0.6`
 - `immer@11.1.8`
 - `import-meta-resolve@4.2.0`
 - `inline-style-parser@0.2.7`
-- `ip-address@10.2.0`
+- `ip-address@10.7.6`
 - `ipaddr.js@1.9.1`
 - `is-alphabetical@2.0.1`
 - `is-alphanumerical@2.0.1`
@@ -349,7 +360,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `jsonc-parser@3.3.1`
 - `jsonfile@6.2.1`
 - `jszip@3.10.2`
-- `katex@0.16.47`
+- `katex@0.18.11`
 - `keygrip@1.1.0`
 - `khroma@2.1.0`
 - `kleur@3.0.3`
@@ -387,7 +398,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `media-typer@1.1.0`
 - `media-typer@1.1.1`
 - `merge-descriptors@2.0.0`
-- `mermaid@11.15.0`
+- `mermaid@11.17.2`
 - `micromark-core-commonmark@2.0.3`
 - `micromark-extension-cjk-friendly-gfm-strikethrough@2.0.1`
 - `micromark-extension-cjk-friendly-util@3.0.1`
@@ -424,7 +435,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `minizlib@3.1.0`
 - `ms@2.1.3`
 - `mustache@4.2.0`
-- `nanoid@5.1.11`
+- `nanoid@5.1.16`
 - `native-run@2.0.3`
 - `negotiator@0.6.3`
 - `negotiator@1.0.0`
@@ -476,7 +487,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `prosemirror-tables@1.8.5`
 - `prosemirror-transform@1.12.5`
 - `prosemirror-view@1.42.9`
-- `proxy-addr@2.0.7`
+- `proxy-addr@2.0.8`
 - `range-parser@1.2.1`
 - `range-parser@1.3.0`
 - `raw-body@3.0.2`
@@ -497,6 +508,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `regex-utilities@2.3.0`
 - `regex@6.1.0`
 - `rehype-katex@7.0.1`
+- `rehype-raw@7.0.0`
+- `rehype-sanitize@6.0.0`
 - `remark-breaks@4.0.0`
 - `remark-cjk-friendly-gfm-strikethrough@2.3.1`
 - `remark-cjk-friendly@2.3.2`
@@ -520,7 +533,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `side-channel-list@1.0.1`
 - `side-channel-map@1.0.1`
 - `side-channel-weakmap@1.0.2`
-- `side-channel@1.1.0`
+- `side-channel@1.1.1`
 - `simple-plist@1.3.1`
 - `sisteransi@1.0.5`
 - `slice-ansi@4.0.0`
@@ -530,6 +543,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `statuses@1.5.0`
 - `statuses@2.0.2`
 - `streamsearch@1.1.0`
+- `strictdom@1.0.1`
 - `string-width@4.2.3`
 - `string_decoder@1.1.1`
 - `string_decoder@1.3.0`
@@ -585,18 +599,16 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `xmlbuilder@15.1.1`
 - `xtend@4.0.2`
 - `yauzl@2.10.0`
-- `zod@3.25.76`
-- `zod@4.4.3`
+- `zod@4.6.7`
 - `zustand@5.0.14`
 - `zwitch@2.0.4`
 
-### ISC（54）
+### ISC（51）
 
 - `@capacitor/synapse@1.0.4`
 - `@isaacs/fs-minipass@4.0.1`
 - `@ungap/structured-clone@1.3.1`
 - `at-least-node@1.0.0`
-- `d3-array@3.2.4`
 - `d3-axis@3.0.0`
 - `d3-brush@3.0.0`
 - `d3-chord@3.0.1`
@@ -612,14 +624,12 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `d3-geo@3.1.1`
 - `d3-hierarchy@3.1.2`
 - `d3-interpolate@3.0.1`
-- `d3-path@3.1.0`
 - `d3-polygon@3.0.1`
 - `d3-quadtree@3.0.1`
 - `d3-random@3.0.1`
 - `d3-scale-chromatic@3.1.0`
 - `d3-scale@4.0.2`
 - `d3-selection@3.0.0`
-- `d3-shape@3.2.0`
 - `d3-time-format@4.1.0`
 - `d3-time@3.1.0`
 - `d3-timer@3.0.1`
@@ -675,31 +685,35 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `uuidv7@1.2.1`
 - `xcode@4.0.0`
 
-### BlueOak-1.0.0（11）
+### BlueOak-1.0.0（12）
 
+- `@isaacs/nonrecursive-glob-match@1.1.0`
 - `chownr@3.0.0`
-- `glob@13.0.6`
+- `glob@14.0.4`
 - `lru-cache@11.5.1`
 - `lru-cache@11.5.3`
-- `minimatch@10.2.5`
+- `minimatch@11.0.5`
 - `minipass@7.1.3`
 - `package-json-from-dist@1.0.1`
-- `path-scurry@2.0.2`
-- `rimraf@6.1.3`
+- `path-scurry@3.0.0`
+- `rimraf@6.1.4`
 - `tar@7.5.22`
 - `yallist@5.0.0`
 
-### BSD-3-Clause（11）
+### BSD-3-Clause（14）
 
 - `d3-array@2.12.1`
+- `d3-array@3.2.4`
 - `d3-ease@3.0.1`
 - `d3-path@1.0.9`
+- `d3-path@3.1.0`
 - `d3-sankey@0.12.3`
 - `d3-shape@1.3.7`
+- `d3-shape@3.2.0`
 - `diff@9.0.0`
-- `fast-uri@3.1.2`
+- `fast-uri@3.1.9`
 - `ieee754@1.2.1`
-- `qs@6.15.2`
+- `qs@6.17.1`
 - `rrule@2.8.1`
 - `rw@1.3.3`
 
@@ -707,7 +721,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 - `@capgo/capacitor-device-info@8.0.14`
 - `@capgo/capacitor-pdf-generator@8.0.43`
-- `dompurify@3.4.15`
+- `dompurify@3.4.17`
 
 ### Unlicense（4）
 
@@ -737,6 +751,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 ### MIT AND Zlib（1）
 
 - `pako@1.0.11`
+
+### Apache-2.0 OR MIT（1）
+
+- `@tauri-apps/api@2.12.4`
 
 ## Rust 依赖（cargo，506 个）
 

@@ -58,6 +58,27 @@
 
 自查三问：去掉 key 会怎样？key 变化时丢什么？刷新 / 重连时它会不会变？
 
+## 依赖覆盖（overrides）
+
+三个组件各自独立 lockfile，同名包要分别升级、分别验证。下面这些传递依赖被固定在修复版本上（多数是因为上游还锁着有公告的旧版）。删掉覆盖会让夜间依赖门禁重新变红，改之前先看原因；上游发布修正版后可以移除。
+
+| 组件 | 覆盖 | 原因 |
+|---|---|---|
+| webapp | `nanoid@3` → 3.3.20 | postcss 链上还有 3.x 副本；直接依赖已升 5.x |
+| webapp | `source-map-js` → 1.2.2 | vite→postcss、jsdom→css-tree 各自带副本 |
+| webapp | `undici` → 7.30.2 | jsdom 的 `^7`；升 jsdom 31 会带进 undici 8，收益不成比例 |
+| webapp | `browserslist` → 4.29.5、`baseline-browser-mapping` → 2.11.35 | @babel/core（dev）传递，父包没有修复版本 |
+| webapp | `postcss-selector-parser` → 6.1.5 | @tailwindcss/typography 精确锁 6.0.10 |
+| webapp | `rimraf` → 6.1.4 | @capacitor/cli 的 `^6.0.1` 允许；6.1.4 自带 glob 14 / minimatch 11，一并修掉 cli 链 |
+| webapp | `katex` → 0.18.11（mermaid、rehype-katex、micromark-extension-math） | 三者声明 `^0.16`，不含修复版；统一到一份 |
+| webapp | `zod` → 4.6.7（document-schema.js） | 上游精确锁 4.4.3，修复从 4.6.6 起 |
+| server/daemon | `vite` → 8.3.6 | vitest 的传递依赖；项目没有直接依赖 |
+| server/daemon | `source-map-js` → 1.2.2 | vite→postcss |
+| server/daemon | `esbuild` → 0.25.12（@esbuild-kit/core-utils） | drizzle-kit 的旧 loader 锁 `~0.18.20` |
+| daemon | `@modelcontextprotocol/sdk` → 1.32.2、`@hono/node-server` → 2.1.6 | 三个 agent SDK 的声明范围允许；不升 SDK 大版本（有精确版本补丁） |
+| daemon | `express` / `body-parser` / `proxy-addr` / `qs` / `ip-address` / `fast-uri` | MCP SDK 的 express/ajv 链，声明范围允许修复版 |
+| daemon | `zod` → 4.6.7（@qwen-code/sdk） | SDK 声明 `^3.25`；公告区间把 3.x 也算进去，但漏洞代码在 zod 4，嵌套副本只服务类型 |
+
 ## 数据库迁移（server）
 
 - 迁移链在 2026-11-05（任务 44699）再次整合为**单条基线** `0000_canonical-postgresql.sql`：由 `schema.ts` 全量生成，只含结构、无 DML、无业务名，覆盖 `0000`–`0015`。**自本基线起**，已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）不可修改：migrator 按 `created_at` 跳过、不校验文件 hash，改了只让全新库与已部署库分叉。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `bunx --bun drizzle-kit generate`。

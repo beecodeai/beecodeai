@@ -91,14 +91,14 @@
     "codex-app-server-client": "^0.1.5",
     "commander": "^15.0.0",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.12.19",
+    "hono": "^4.13.16",
     "marked": "^18.0.5",
     "mustache": "^4.2.0",
     "openai": "^6.48.0",
     "uuid": "^14.0.0",
     "which": "^2.0.2",
     "yaml": "^2.9.1",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.8",
@@ -106,14 +106,31 @@
     "@types/mustache": "^4.2.6",
     "@types/node": "^22.15.0",
     "@types/which": "^3.0.4",
-    "drizzle-kit": "^0.31.10",
+    "drizzle-kit": "^0.31.11",
     "fast-check": "^4.8.0",
     "tsc-alias": "^1.9.1",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   },
   "files": [
     "dist",
     "bin"
-  ]
+  ],
+  "overrides": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@hono/node-server": "2.1.6",
+    "vite": "8.3.6",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
+    "express": "5.3.0",
+    "body-parser": "2.4.0",
+    "proxy-addr": "2.0.8",
+    "qs": "6.17.1",
+    "fast-uri": "3.1.9",
+    "ip-address": "10.7.6",
+    "@qwen-code/sdk": {
+      "zod": "4.6.7"
+    }
+  }
 }
