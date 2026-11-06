@@ -59,8 +59,8 @@ it('creates named product objects with Server-generated numeric IDs', async () =
   expect(computer.body).toMatchObject({ computerId: 1 })
   expect((await rpc('computer/installConfig', { id: 1 })).body).toMatchObject({
     computerId: 1,
-    // 地址跟随访问来源（这里就是测试监听地址），不再使用 publicUrl。
-    serverUrl: baseUrl,
+    // 测试监听地址是回环：安装命令改用部署配置的 daemon 地址（这里未配 internalUrl，等于 publicUrl）。
+    serverUrl: 'https://center.example.test',
     daemonInstallConfig: expect.stringMatching(/^beecodeai_/),
   })
 

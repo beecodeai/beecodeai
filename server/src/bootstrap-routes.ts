@@ -7,6 +7,7 @@ import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { computers } from './db/schema.js'
 import { BootstrapCodeSchema } from './human-auth.js'
 import { findClaimableOwner } from './owner-provisioning.js'
+import { resolveInstallOrigin } from './request-origin.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 function parseBootstrapCode(raw: unknown): string {
@@ -66,7 +67,7 @@ const daemonInstallConfig: RpcHandler = async (ctx, raw) => {
 
   return {
     ...encodeDaemonInstallConfig({
-      serverUrl: ctx.requestOrigin ?? ctx.deps.internalUrl,
+      serverUrl: resolveInstallOrigin(ctx.requestOrigin, ctx.deps.internalUrl, ctx.deps.publicUrl),
       computerId: issued.computerId,
       enrollmentCode: issued.enrollmentCode,
     }),

@@ -13,7 +13,7 @@ import {
 } from './owner-provisioning.js'
 import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
-import { resolveShareLinkBaseUrl } from './request-origin.js'
+import { resolveReachableOrigin } from './request-origin.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
 
 type HumanAuthTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
@@ -905,7 +905,7 @@ export class HumanAuthService {
       })
       return created
     })
-    const baseUrl = resolveShareLinkBaseUrl(requestOrigin, this.options.publicUrl)
+    const baseUrl = resolveReachableOrigin(requestOrigin, this.options.publicUrl)
     return {
       actionId: action.id,
       inviteCode: code,
@@ -966,7 +966,7 @@ export class HumanAuthService {
       })
       return created
     })
-    const baseUrl = resolveShareLinkBaseUrl(requestOrigin, this.options.publicUrl)
+    const baseUrl = resolveReachableOrigin(requestOrigin, this.options.publicUrl)
     return {
       actionId: action.id,
       resetCode: code,

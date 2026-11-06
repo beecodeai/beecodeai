@@ -27,6 +27,7 @@ import { buildDaemonInstallCommand } from './daemon-install-command.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
+import { resolveInstallOrigin } from './request-origin.js'
 import {
   assertComputerControl,
   assertHumanOrPrivileged,
@@ -189,7 +190,8 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
     return issued
   })
   const encoded = encodeDaemonInstallConfig({
-    serverUrl: ctx.requestOrigin ?? ctx.deps.internalUrl,
+    // 本机地址对别的电脑不可达：命令与配置码写部署配置的 daemon 地址（见 resolveInstallOrigin）。
+    serverUrl: resolveInstallOrigin(ctx.requestOrigin, ctx.deps.internalUrl, ctx.deps.publicUrl),
     computerId: p.id,
     enrollmentCode: result.enrollmentCode,
   })

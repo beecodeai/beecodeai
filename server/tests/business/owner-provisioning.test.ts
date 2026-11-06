@@ -59,6 +59,7 @@ describe.sequential('owner provisioning and claim', () => {
       humanAuth: service,
       secretBox: createSecretBox(),
       internalUrl: 'https://center.test',
+      publicUrl: 'https://center.test',
       authRateLimiter: new AuthRateLimiter(),
       search: {
         health: () => ({ state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null }),
@@ -303,6 +304,30 @@ describe.sequential('owner provisioning and claim', () => {
         ),
       ),
     ).toBe('SystemAlreadyInitialized')
+  })
+
+  it('writes a reachable server address into the bootstrap config code', async () => {
+    await provisionInitialOwner(target.database.orm, Date.now())
+    const dispatch = (requestOrigin: string) =>
+      router.dispatch(
+        makeHandlerCtx(deps, 'owner-address', undefined, SOURCE_IP, requestOrigin),
+        'bootstrap/daemonInstallConfig',
+        { bootstrapCode: BOOTSTRAP_CODE },
+      ) as Promise<{ serverUrl: string; daemonInstallConfig: string }>
+
+    // 本机访问（管理员在服务器本机打开页面）：回环地址不能进返回值和配置码。
+    const local = await dispatch('http://127.0.0.1:9630')
+    expect(local.serverUrl).toBe('https://center.test')
+    expect(decodeInstallConfig(local.daemonInstallConfig)).toMatchObject({
+      serverUrl: 'https://center.test',
+    })
+
+    // 非本机访问：仍跟随访问地址。
+    const remote = await dispatch('https://ai.company.test')
+    expect(remote.serverUrl).toBe('https://ai.company.test')
+    expect(decodeInstallConfig(remote.daemonInstallConfig)).toMatchObject({
+      serverUrl: 'https://ai.company.test',
+    })
   })
 
   it('reports ComputerNotFound when the pre-created computer is gone', async () => {
