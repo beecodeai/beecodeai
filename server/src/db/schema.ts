@@ -632,6 +632,11 @@ export const sessions = pgTable(
     taskId: integer('taskId').notNull(),
     agentId: integer('agentId').notNull(),
     computerId: integer('computerId').notNull(),
+    // 事件归属（写一次不变）：任务拥有过会话后禁止更换团队/代码库，电脑 owner 也只在建电脑时写入。
+    // 只服务 WS 全局事件的可见性判定；读权限仍以 tasks.teamId / computers.ownerUserId 为准。
+    teamId: integer('teamId').notNull(),
+    ownerUserId: integer('ownerUserId').notNull(),
+    repoId: integer('repoId').notNull(),
     desiredState: text('desiredState').notNull(),
     desiredReason: text('desiredReason'),
     lastStatus: text('lastStatus'),

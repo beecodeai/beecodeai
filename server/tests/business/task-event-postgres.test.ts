@@ -8,6 +8,7 @@ import { type PublishedTaskEvent, TaskEventPublisher } from '../../src/task-even
 import { recordTaskEvent } from '../../src/task-events.js'
 import {
   createTestDatabase,
+  installTestSessionScopeFill,
   seedTestTeamDefaults,
   type TestDatabase,
 } from '../fixtures/postgres.js'
@@ -25,6 +26,7 @@ async function database() {
   provisioned.push(testDatabase)
   const database = await openDatabase(testDatabase.appUrl)
   await seedTestTeamDefaults(database)
+  await installTestSessionScopeFill(database)
   opened.push(database)
   await database.orm.insert(repos).values({
     id: 1,
@@ -124,7 +126,8 @@ describe('PostgreSQL task event transaction', () => {
       expect(taskPublished).toEqual([])
     })
 
-    expect(globalPublished).toEqual([{ type: 'task.updated', taskId: 1 }])
+    // 事件同时携带归属字段（teamId / repoId），这里只校验标识与类型。
+    expect(globalPublished).toMatchObject([{ type: 'task.updated', taskId: 1 }])
     expect(taskPublished).toMatchObject([{ id: 1, taskId: 1, content: 'committed' }])
   })
 

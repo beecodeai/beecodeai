@@ -7,6 +7,8 @@ import { IdSchema } from './business-shared.js'
 import { CLIENT_IP_HEADER, normalizeIp } from './client-ip.js'
 import { sessions, taskEvents } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
+import { GlobalEventVisibility, type WsIdentity } from './global-event-visibility.js'
+import type { GlobalEvent } from './global-events.js'
 import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
 import { projectHumanEvents } from './human-projection.js'
 import { resolveRepoReadActorForUser } from './repo-visibility.js'
@@ -16,6 +18,7 @@ import { taskEventRow } from './task-events.js'
 import {
   logWsAuthOut,
   logWsClose,
+  logWsGlobalEventSkipped,
   logWsHandshakeOut,
   logWsRpc,
   logWsUpgradeIn,
@@ -248,6 +251,28 @@ export function createStreamUpgradeHandler(
         socket.destroy()
       })
   }
+  // 全局事件：处理器级一个订阅 + 连接注册表。每个事件只解析一次作用域（电脑状态、团队存活），
+  // 再扇出到所有连接做身份匹配；不是每条连接各自解析。
+  // 懒初始化：组装阶段不碰 deps.db（测试里有只提供部分依赖的 fake）。
+  let globalVisibility: GlobalEventVisibility | undefined
+  const visibility = () => (globalVisibility ??= new GlobalEventVisibility(deps.db.orm))
+  const clients = new Map<WebSocket, { identity: WsIdentity; lane: SendLane }>()
+  const deliverGlobalEvent = async (event: GlobalEvent) => {
+    try {
+      const scope = await visibility().resolveScope(event)
+      if (!scope) return
+      for (const [ws, client] of clients) {
+        if (!(await visibility().matches(scope, client.identity))) continue
+        void client.lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
+      }
+    } catch (error) {
+      // fail-closed：丢弃这一条提示，不广播、不断连。
+      logWsGlobalEventSkipped(error)
+    }
+  }
+  const cancelGlobal = deps.globalEvents.subscribe((event) => {
+    void deliverGlobalEvent(event)
+  })
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage) => {
     const subscriptions = new Map<number, Subscription>(),
       tasks = new Map<number, TaskSubscription>(),
@@ -276,8 +301,12 @@ export function createStreamUpgradeHandler(
         return { ok: false, code, message: error.message }
       }
     }
-    const cancelGlobal = deps.globalEvents.subscribe((event) => {
-      void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
+    clients.set(ws, {
+      identity: {
+        userId: connection.principal.userId,
+        isSuperAdmin: connection.principal.isSuperAdmin === true,
+      },
+      lane,
     })
     ws.on('message', (raw) => {
       void (async () => {
@@ -495,7 +524,7 @@ export function createStreamUpgradeHandler(
         Date.now() - connection.connectedAt,
         connection.principal.userId,
       )
-      cancelGlobal()
+      clients.delete(ws)
       for (const x of subscriptions.values()) x.controller.abort()
       for (const x of tasks.values()) x.cancel()
       subscriptions.clear()
@@ -504,6 +533,8 @@ export function createStreamUpgradeHandler(
   })
   const revocationBarrierSize = () => pendingUpgrades.size + revocations.length
   const close = async () => {
+    cancelGlobal()
+    clients.clear()
     unsubscribeRevocations()
     unsubscribeAccessChanges()
     pendingUpgrades.clear()

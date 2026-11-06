@@ -44,6 +44,7 @@ function testDeps(): HandlerCtx['deps'] {
       publicUrl: 'http://test',
       sessionRevocations: humanSessionRevocations,
     }),
+    globalEvents: new GlobalEventPublisher(),
   } as unknown as HandlerCtx['deps']
 }
 

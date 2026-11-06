@@ -4,6 +4,7 @@ import { registerAgentRoutes } from '../../src/agent-routes.js'
 import { registerComputerRoutes } from '../../src/computer-routes.js'
 import { registerCredentialRoutes } from '../../src/credential-routes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { GlobalEventPublisher } from '../../src/global-events.js'
 import { registerProviderRoutes } from '../../src/provider-routes.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
@@ -11,6 +12,7 @@ import { createSecretBox } from '../../src/secret-box.js'
 import { registerTeamRoutes } from '../../src/team-routes.js'
 import {
   createTestDatabase,
+  installTestSessionScopeFill,
   seedTestTeamDefaults,
   type TestDatabase,
 } from '../fixtures/postgres.js'
@@ -40,6 +42,7 @@ beforeAll(async () => {
   target = await createTestDatabase('beecodeai_t541_resources')
   database = await openDatabase(target.appUrl)
   await seedTestTeamDefaults(database)
+  await installTestSessionScopeFill(database)
   ctx = {
     deps: {
       db: database,
@@ -47,6 +50,7 @@ beforeAll(async () => {
       internalUrl: 'http://server.test:9630',
       daemonClient: { health: async () => ({ computerId: 1 }) },
       coordinator: { enqueueComputer() {}, enqueueSession() {} },
+      globalEvents: new GlobalEventPublisher(),
     } as HandlerCtx['deps'],
     requestId: 'resource-postgres-test',
     humanPrincipal: { audience: 'human', userId: 1, authSessionId: 1 },

@@ -647,7 +647,7 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
     seen: true,
     lastStatus: 'turn_error',
   })
-  expect(published).toEqual([
+  expect(published).toMatchObject([
     { type: 'session.updated', sessionId: 1, taskId: 1 },
     { type: 'computer.updated', computerId: 1 },
   ])
@@ -662,7 +662,7 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
   expect(await target.one('SELECT "lastStatus" FROM "sessions" WHERE "id"=1')).toEqual({
     lastStatus: 'turn_error',
   })
-  expect(published).toEqual([
+  expect(published).toMatchObject([
     { type: 'session.updated', sessionId: 1, taskId: 1 },
     { type: 'computer.updated', computerId: 1 },
   ])

@@ -5,7 +5,11 @@ import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { agents, computers, repos, sessions, tasks, teams } from '../../src/db/schema.js'
 import { planSessionTarget } from '../../src/session-planner.js'
 import { recordTaskEvent } from '../../src/task-events.js'
-import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
+import {
+  createTestDatabase,
+  installTestSessionScopeFill,
+  type TestDatabase,
+} from '../fixtures/postgres.js'
 
 let provisioned: TestDatabase
 let db: ServerDatabase
@@ -13,6 +17,7 @@ let db: ServerDatabase
 beforeEach(async () => {
   provisioned = await createTestDatabase('session_planner')
   db = await openDatabase(provisioned.appUrl)
+  await installTestSessionScopeFill(db)
   await db.orm.insert(computers).values({
     id: 1,
     ownerUserId: 1,

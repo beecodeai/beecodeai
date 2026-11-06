@@ -12,7 +12,7 @@ import type {
   RepoType,
   UpdateRepoResult,
 } from '@/lib/schemas/repos-api.js'
-import { errorText } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
@@ -88,6 +88,8 @@ interface RepoActions {
     options?: { recreateMissing?: boolean },
   ) => Promise<ProvisionRepoResult>
   fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
+  /** 全局事件驱动的刷新：取不到该库（已删除）时从本机 store 移除。 */
+  refreshRepo: (id: number) => Promise<void>
   /** 全局置顶（团队共享，立即更新内存；返回最新 pinnedAt）。 */
   setPinned: (id: number, pinned: boolean) => Promise<number | null>
   /** 归档 / 恢复（团队治理动作；归档同时清空置顶）。 */
@@ -228,6 +230,16 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
         ),
       }))
     return config
+  },
+
+  refreshRepo: async (id) => {
+    try {
+      await get().fetchRepo(id)
+    } catch (error) {
+      // 软删=删除：repo/get 对已删库返回 ObjectNotFound，与列表刷新同口径，从本机移除。
+      if (!isSdkError(error) || error.code !== 'ObjectNotFound') throw error
+      set((s) => ({ repos: s.repos.filter((repo) => repo.id !== id) }))
+    }
   },
 
   setPinned: async (id, pinned) => {

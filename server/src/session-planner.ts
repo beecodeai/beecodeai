@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm'
 import { type CommittedChangeSet, recordSessionChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, sessions, tasks } from './db/schema.js'
+import { agents, computers, sessions, tasks } from './db/schema.js'
 import type { TaskTransaction } from './task-events.js'
 
 export type EndReason = 'task_lifecycle' | 'agent_paused' | 'close' | 'abandon' | 'computer_deleted'
@@ -112,8 +112,9 @@ export async function planSessionTargetInTransaction(
       continue
     }
     const [agent] = await tx
-      .select({ computerId: agents.computerId })
+      .select({ computerId: agents.computerId, ownerUserId: computers.ownerUserId })
       .from(agents)
+      .innerJoin(computers, eq(computers.id, agents.computerId))
       .where(and(eq(agents.id, agentId), isNull(agents.deletedAt)))
     if (!agent) throw new Error('AgentNotFound')
     const [created] = await tx
@@ -122,6 +123,11 @@ export async function planSessionTargetInTransaction(
         taskId,
         agentId,
         computerId: agent.computerId,
+        // 事件归属：任务有会话后禁止换团队/换库，电脑 owner 也不会变；库换团队时
+        // repo/update 会在同一事务里同步本行的 teamId（见 repo-routes），所以这里只写一次。
+        teamId: Number(task.teamId),
+        ownerUserId: Number(agent.ownerUserId),
+        repoId: Number(task.repoId),
         desiredState: 'active',
         createdAt: at,
         updatedAt: at,

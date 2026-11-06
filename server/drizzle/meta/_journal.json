@@ -8,6 +8,13 @@
       "when": 1793794945431,
       "tag": "0000_canonical-postgresql",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793956186800,
+      "tag": "0001_session_event_scope",
+      "breakpoints": true
     }
   ]
 }

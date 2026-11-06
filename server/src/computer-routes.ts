@@ -344,6 +344,9 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       taskIds: deletedAgents.taskIds,
     }
   })
+  // 删除通知必须发出：owner 的其他端据此把电脑从列表移除。离线电脑不会走隧道断开那条路径，
+  // 所以不能只依赖可达性变化时的 computer.updated。
+  ctx.deps.globalEvents.publish({ type: 'computer.updated', computerId: p.id })
   // 中心撤权已完成；断开隧道即让 Daemon 在下次重连时经 authenticate 的 deletedAt 分支收到 4403
   // 并 drain 本机 Runtime。不再经隧道发 best-effort stop：disconnect 已移除 entry，stop 必然 ComputerOffline，
   // 既到不了 Daemon 又会产生误导告警。依赖 4403 是隧道化的终止路径。

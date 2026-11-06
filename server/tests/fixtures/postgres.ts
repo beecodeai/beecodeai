@@ -111,6 +111,38 @@ export async function seedTestTeamDefaults(
   return defaultTeamId
 }
 
+/**
+ * 测试专用：sessions 的 teamId / ownerUserId / repoId 是生产代码插入时显式写入的（NOT NULL）。
+ * 大量既有夹具直接 INSERT 不带这三列，这里装一个 BEFORE INSERT 触发器，按 taskId / computerId
+ * 从 tasks / computers 推导（与生产写入同源）。生产库没有这个触发器，所以生产侧漏写仍会在插入时
+ * 直接失败；新增的 ws-global-event-visibility 集成测试另外断言生产路径确实写入了三列。
+ */
+export async function installTestSessionScopeFill(database: ServerDatabase): Promise<void> {
+  await database.orm.execute(
+    sql.raw(`
+    CREATE OR REPLACE FUNCTION test_fill_session_scope() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW."teamId" IS NULL OR NEW."ownerUserId" IS NULL OR NEW."repoId" IS NULL THEN
+        SELECT t."teamId", t."repoId", c."ownerUserId"
+          INTO NEW."teamId", NEW."repoId", NEW."ownerUserId"
+          FROM "tasks" t, "computers" c
+         WHERE t."id" = NEW."taskId" AND c."id" = NEW."computerId";
+      END IF;
+      -- 有些夹具只插「裸会话」（没有对应 task/computer 行）来验证投影/对账逻辑。
+      -- 这类行不属于任何真实作用域，用 0 占位：永远不会匹配任何可见团队/库/用户，
+      -- 也就是这些行不会产生任何全局事件投递。生产库没有这个触发器，不受影响。
+      NEW."teamId" := COALESCE(NEW."teamId", 0);
+      NEW."ownerUserId" := COALESCE(NEW."ownerUserId", 0);
+      NEW."repoId" := COALESCE(NEW."repoId", 0);
+      RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER test_fill_session_scope BEFORE INSERT ON "sessions"
+      FOR EACH ROW EXECUTE FUNCTION test_fill_session_scope();
+  `),
+  )
+}
+
 export async function openTestDatabase(prefix: string): Promise<OpenTestDatabase> {
   const target = await createTestDatabase(prefix)
   let database: ServerDatabase | undefined
@@ -118,6 +150,7 @@ export async function openTestDatabase(prefix: string): Promise<OpenTestDatabase
   try {
     database = await openDatabase(target.appUrl)
     const defaultTeamId = await seedTestTeamDefaults(database)
+    await installTestSessionScopeFill(database)
     // 可见集缓存按 userId 进程内共享；每个测试库开始前清空，避免跨用例串扰。
     clearRepoVisibilityCache()
     client = new Client({ connectionString: target.appUrl })

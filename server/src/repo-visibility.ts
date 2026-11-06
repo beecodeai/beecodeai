@@ -23,31 +23,42 @@ export const REPO_VISIBILITY_TTL_MS = 1000
 /** 可见集缓存 LRU 上限（条）；正确性不依赖上限，只是内存硬边界。 */
 export const REPO_VISIBILITY_CACHE_MAX_ENTRIES = 1024
 
-type VisibilityCacheEntry = { ids: Set<number>; fetchedAt: number }
-const visibilityCache = new Map<number, VisibilityCacheEntry>()
+/**
+ * 缓存键 = userId + actor 类型。同一个 userId 的 Human actor 可能是超管，而普通 Agent 的 actor
+ * 被强制成 isSuperAdmin=false（见 resolveRepoReadActor），两者可见集不同；共用键会把超管全集串给 Agent。
+ */
+const visibilityKey = (userId: number, isSuperAdmin: boolean) => `${userId}:${isSuperAdmin ? 1 : 0}`
+
+/** 值是 Promise：并发未命中合并为一次查询（单飞）；失败不缓存，由调用点删除条目。 */
+type VisibilityCacheEntry = { value: Promise<Set<number>>; fetchedAt: number }
+const visibilityCache = new Map<string, VisibilityCacheEntry>()
 
 /** 仅测试用：清空可见集缓存，避免同进程内 TTL 窗口造成串扰。 */
 export function clearRepoVisibilityCache(userId?: number): void {
-  if (userId === undefined) visibilityCache.clear()
-  else visibilityCache.delete(userId)
+  if (userId === undefined) {
+    visibilityCache.clear()
+    return
+  }
+  visibilityCache.delete(visibilityKey(userId, false))
+  visibilityCache.delete(visibilityKey(userId, true))
 }
 
-function cacheRead(userId: number): Set<number> | undefined {
-  const entry = visibilityCache.get(userId)
+function cacheRead(key: string): Promise<Set<number>> | undefined {
+  const entry = visibilityCache.get(key)
   if (!entry) return undefined
   if (Date.now() - entry.fetchedAt > REPO_VISIBILITY_TTL_MS) {
-    visibilityCache.delete(userId)
+    visibilityCache.delete(key)
     return undefined
   }
   // LRU：命中即移到队尾（Map 保持插入顺序）。
-  visibilityCache.delete(userId)
-  visibilityCache.set(userId, entry)
-  return entry.ids
+  visibilityCache.delete(key)
+  visibilityCache.set(key, entry)
+  return entry.value
 }
 
-function cacheWrite(userId: number, ids: Set<number>): void {
-  visibilityCache.delete(userId)
-  visibilityCache.set(userId, { ids, fetchedAt: Date.now() })
+function cacheWrite(key: string, value: Promise<Set<number>>): void {
+  visibilityCache.delete(key)
+  visibilityCache.set(key, { value, fetchedAt: Date.now() })
   while (visibilityCache.size > REPO_VISIBILITY_CACHE_MAX_ENTRIES) {
     const oldest = visibilityCache.keys().next().value
     if (oldest === undefined) break
@@ -134,15 +145,29 @@ export async function visibleTeamIds(
   db: RepoPermissionDb,
   actor: RepoReadActor,
 ): Promise<Set<number>> {
-  if (actor.isSuperAdmin) {
-    const rows = await db
-      .select({ id: teams.id })
-      .from(teams)
-      .where(and(isNull(teams.deletedAt), eq(teams.isSystem, false)))
-    return new Set(rows.map((row) => Number(row.id)))
-  }
-  const cached = cacheRead(actor.userId)
+  const key = visibilityKey(actor.userId, actor.isSuperAdmin)
+  const cached = cacheRead(key)
   if (cached) return cached
+  // 超管与成员两条分支都走同一份缓存，只是查询不同；超管全集同样只需 1 秒内查一次。
+  const value = actor.isSuperAdmin
+    ? queryAllVisibleTeams(db)
+    : queryMemberVisibleTeams(db, actor.userId)
+  cacheWrite(key, value)
+  value.catch(() => visibilityCache.delete(key))
+  return value
+}
+
+/** 超管可见集：全部未软删、非 system 团队。 */
+async function queryAllVisibleTeams(db: RepoPermissionDb): Promise<Set<number>> {
+  const rows = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(isNull(teams.deletedAt), eq(teams.isSystem, false)))
+  return new Set(rows.map((row) => Number(row.id)))
+}
+
+/** 成员可见集：owner ∪ teamMembers，排除 system 与软删团队。 */
+async function queryMemberVisibleTeams(db: RepoPermissionDb, userId: number): Promise<Set<number>> {
   const rows = await db
     .select({ id: teams.id })
     .from(teams)
@@ -151,19 +176,17 @@ export async function visibleTeamIds(
         isNull(teams.deletedAt),
         eq(teams.isSystem, false),
         or(
-          eq(teams.ownerUserId, actor.userId),
+          eq(teams.ownerUserId, userId),
           exists(
             db
               .select({ id: teamMembers.id })
               .from(teamMembers)
-              .where(and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, actor.userId))),
+              .where(and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, userId))),
           ),
         ),
       ),
     )
-  const ids = new Set(rows.map((row) => Number(row.id)))
-  cacheWrite(actor.userId, ids)
-  return ids
+  return new Set(rows.map((row) => Number(row.id)))
 }
 
 /** 团队成员或超管；system/软删团队一律不可读。 */
