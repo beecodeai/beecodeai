@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scanContent } from './oss-preflight.mjs';
+import { maskPath, scanContent } from './oss-preflight.mjs';
 
 // 用虚构词做夹具：真实业务名和词表都不进仓库。
 const CAMEL_TERM = 'exampleBrand';
@@ -9,11 +9,22 @@ const UNDERSCORE_TERM = 'demo_host';
 const PERSONAL_DOMAIN = 'qq' + '.com';
 
 test('denylist 命中 camelCase（回归）', () => {
-  assert.ok(scanContent('const ' + CAMEL_TERM + 'Mention = 1', [CAMEL_TERM]).includes('DENY ' + CAMEL_TERM));
+  const hits = scanContent('const ' + CAMEL_TERM + 'Mention = 1', [CAMEL_TERM]);
+  assert.ok(hits.includes('DENY #1'));
+});
+
+test('命中只输出序号，不输出词本身', () => {
+  const hits = scanContent('const ' + CAMEL_TERM + 'Mention = 1', [CAMEL_TERM]);
+  assert.ok(!hits.join(' ').includes(CAMEL_TERM));
 });
 
 test('denylist 命中下划线紧贴的名字', () => {
-  assert.ok(scanContent('computer_' + UNDERSCORE_TERM + ' = 1', [UNDERSCORE_TERM]).includes('DENY ' + UNDERSCORE_TERM));
+  const hits = scanContent('computer_' + UNDERSCORE_TERM + ' = 1', [UNDERSCORE_TERM]);
+  assert.ok(hits.includes('DENY #1'));
+});
+
+test('路径命中时命中的片段被打码', () => {
+  assert.equal(maskPath('docs/' + CAMEL_TERM + '-notes.md', [CAMEL_TERM]), 'docs/***-notes.md');
 });
 
 test('个人邮箱命中', () => {

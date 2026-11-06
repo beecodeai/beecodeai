@@ -52,7 +52,7 @@ jobs:
 
       - name: deploy 契约检查
         run: |
-          node --test deploy/*.test.mjs deploy/acceptance/tests/*.test.mjs
+          node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/acceptance/tests/*.test.mjs
           node deploy/check-rpc-contract.mjs
 
       - name: 开源检查
@@ -61,7 +61,17 @@ jobs:
         run: |
           # 词表在 runner 机器上，不进仓库、不走 env，日志里不会出现内容。
           denylist=/etc/beecodeai-ci/oss-denylist.txt
-          test -f "$denylist" || { echo "FAIL: 缺少词表 $denylist（见 deploy/ci/README.md）"; exit 1; }
+          test -r "$denylist" && test -s "$denylist" || { echo "FAIL: 词表不可读或为空：$denylist（见 deploy/ci/README.md）"; exit 1; }
+          test -n "${BASE_REF:-}" || { echo "FAIL: 缺少 base_ref，无法确定扫描范围"; exit 1; }
           node deploy/oss-preflight.mjs --range="origin/${BASE_REF:-main}" --denylist="$denylist"
           node deploy/oss-preflight.mjs --range="origin/${BASE_REF:-main}" --messages --denylist="$denylist"
           node deploy/check-commit-identity.mjs --range="origin/${BASE_REF:-main}..HEAD"
+
+      - name: 密钥扫描
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          command -v gitleaks >/dev/null || { echo "FAIL: 缺少 gitleaks（安装见 deploy/ci/README.md）"; exit 1; }
+          git rev-parse --verify "origin/${BASE_REF:-main}" >/dev/null || { echo "FAIL: 缺少基准引用 origin/${BASE_REF:-main}"; exit 1; }
+          gitleaks git --no-banner --redact -f sarif -r "${RUNNER_TEMP:-/tmp}/gitleaks.sarif" \
+            --log-opts="origin/${BASE_REF:-main}..HEAD" .
