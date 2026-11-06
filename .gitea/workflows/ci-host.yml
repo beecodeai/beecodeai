@@ -55,9 +55,12 @@ jobs:
           # --redact 必须加：实测不加时 SARIF 里是明文密钥（2 次），加了才变成哈希。
           # 清理必须用 EXIT trap：Kingfisher 有命中会退出 200，bash -e 下后面的 rm 不会执行。
           trap 'rm -f "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"' EXIT
-          # 假值按「提取出的值」放行；不用 baseline，也不按路径/域名放行。
+          # 假值按「命中值」放行，两条规则各管一类；不用 baseline，也不按路径/域名放行。
+          # 1) URI 命中包含用户名，必须锚定到口令位，否则用户名里的标记会放过这条 URI
+          # 2) 非 URI 的普通假值锚定到值开头
           kingfisher scan . --git-history full --no-validate --no-update-check --redact \
-            --skip-regex '(?i)test_?only_?fake' \
+            --skip-regex '(?i)://[^\s:@/]+:[^\s@/]*test_?only_?fake[^\s@/]*@' \
+            --skip-regex '^TEST_ONLY_FAKE' \
             --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
 
       - name: 全量门禁

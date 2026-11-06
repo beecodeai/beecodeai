@@ -485,14 +485,14 @@ describe('MarkdownRenderer', () => {
       const ref = 'mention://attachment/5.png'
       mockCreateAccessUrl.mockResolvedValueOnce({
         accessPath:
-          'https://server.test/api/file/access/resigned?accessToken=1.1700000000.abcdefghijklmnopqrstuv',
+          'https://server.test/api/file/access/resigned?accessToken=1.1700000000.TEST_ONLY_FAKE_token',
       })
       render(
         <MarkdownRenderer
           content={`![图片](${ref})`}
           fileAccessPaths={{
             [ref]:
-              'https://server.test/api/file/access/stale?accessToken=1.1.TEST_ONLY_FAKE_token', // gitleaks:allow（测试 URL，不是真实 token）
+              'https://server.test/api/file/access/stale?accessToken=1.1.TEST_ONLY_FAKE_token',
           }}
         />,
       )

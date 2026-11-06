@@ -59,7 +59,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
   - 普通假值：值里带 `TEST_ONLY_FAKE`（大小写不敏感、下划线可省、位置任意）
   - 需要保持厂商格式的解析测试：`0123456789abcdef0123456789abcdef.TESTONLYFAKE0000`
   - gitleaks 的判定对象是**提取出的那个值**：URI 规则用 `secretGroup = 1` 只取「口令」这一段，所以用户名里写标记也遮不住真实口令；同一行里的另一条真值仍会报红
-  - **Kingfisher 的 `--skip-regex` 是行/值级**：同一行里只要出现标记就会跳过该行。因此 URI 夹具的标记必须写在**口令位**（`user:TEST_ONLY_FAKE_pw@`），不要写在用户名位；用户名位写标记这种情形由 gitleaks 的 `secretGroup` 兜住
+  - **Kingfisher 的 `--skip-regex` 匹配的是「命中值」**：URI 类的命中值包含用户名，所以必须锚定到口令位（`(?i)://[^\s:@/]+:[^\s@/]*test_?only_?fake[^\s@/]*@`），否则用户名里的标记会放过这条 URI；同一行的其它 URI 不受影响（实测：一行内「假 URI + 真 URI」仍会报真 URI）。非 URI 的普通假值用 `^TEST_ONLY_FAKE`。
 - **PR 门禁**：只跑 gitleaks（离线，`--log-opts=origin/<base>..HEAD`）。
 - **夜间**：gitleaks 与 Kingfisher **拆成两个独立步骤**（各自 `if: always()`），任一报红不影响另一个执行。Kingfisher 用 `--skip-regex '(?i)test_?only_?fake'` 对应同一约定。
 - **校验和的例外在代码里标注**：`daemon/src/services/tea-artifact.ts` 的 5 个上游 SHA256 用行尾 `// gitleaks:allow` 标注（行级）。这是"就地标注用途"，不是把所有 64 位十六进制放行。
