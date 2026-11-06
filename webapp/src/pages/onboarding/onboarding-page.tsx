@@ -110,6 +110,7 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
   )
 
   const computer = useMemo(() => pickComputer(computers), [computers])
+  const computerOnline = computer?.reachability === 'online'
   const repo = useMemo(() => {
     const usable = repos.filter((r) => !r.archivedAt)
     return (
@@ -415,13 +416,15 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
             <p className="mt-2 text-sm text-muted-foreground">选择用来运行任务的编程引擎和模型。</p>
           </div>
 
-          {!computer || (engines && engines.length === 0) ? (
+          {!computerOnline || (engines && engines.length === 0) ? (
             <div data-testid="onboarding-empty" className="space-y-3">
               <p className="text-sm font-medium text-foreground">
-                {!computer ? '电脑未连接' : '没有可用的编程引擎'}
+                {computerOnline ? '没有可用的编程引擎' : '电脑未连接'}
               </p>
               <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
-                {enginesError || '可以先去「我的 → 本机」查看连接；连上后回来点「重新检测」。'}
+                {computerOnline && enginesError
+                  ? enginesError
+                  : '可以先去「我的 → 本机」查看连接；连上后回来点「重新检测」。'}
               </div>
               <Button variant="primary" size="lg" className="w-full" onClick={retry}>
                 重新检测
