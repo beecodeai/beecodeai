@@ -77,6 +77,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   const tasksLoading = useTaskStore((s) => s.loading)
   const openTaskCount = useTaskStore((s) => s.openTaskIds.length)
   const closedTaskCount = useTaskStore((s) => s.closedTotal)
+  const closedQueryTeamId = useTaskStore((s) => s.closedQueryTeamId)
   const closedLoaded = useTaskStore((s) => s.closedLoaded)
   const loadClosedTasks = useTaskStore((s) => s.loadClosedTasks)
   const activeTeamId = useTeamStore((s) => s.activeTeamId)
@@ -84,9 +85,18 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   // 已关闭任务默认不加载；首跑判定前先取一次摘要，否则「只有已关闭任务」的用户会被误判成新人。
   useEffect(() => {
     if (!agentsLoaded || agents.length > 0) return
-    if (openTaskCount > 0 || closedLoaded) return
+    // 只认当前团队加载过的摘要；切团队后要重新拉，不能用上一个团队的结论
+    if (openTaskCount > 0 || (closedLoaded && closedQueryTeamId === activeTeamId)) return
     void loadClosedTasks({ teamId: activeTeamId })
-  }, [activeTeamId, agents.length, agentsLoaded, closedLoaded, loadClosedTasks, openTaskCount])
+  }, [
+    activeTeamId,
+    agents.length,
+    agentsLoaded,
+    closedLoaded,
+    closedQueryTeamId,
+    loadClosedTasks,
+    openTaskCount,
+  ])
   const firstRun =
     isHomePage &&
     activeTab === 'tasks' &&
@@ -98,7 +108,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
       agentCount: agents.length,
       openTaskCount,
       closedTaskCount,
-      closedLoaded,
+      closedLoaded: closedLoaded && closedQueryTeamId === activeTeamId,
     })
 
   const setActiveTab = async (tab: TabKey) => {

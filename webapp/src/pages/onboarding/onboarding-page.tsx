@@ -129,12 +129,12 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
     if (!agentsLoaded) void fetchAgents()
   }, [agentsLoaded, fetchAgents])
 
-  const loadEngines = useCallback(async () => {
+  const loadEnginesFor = useCallback(async (target: Computer) => {
     const client = getClient()
-    if (!client || !computer) return
+    if (!client) return
     setEnginesError('')
     try {
-      const info = await client.computer.runtimeInfo({ id: computer.id, view: 'manage' })
+      const info = await client.computer.runtimeInfo({ id: target.id, view: 'manage' })
       const list = info.items
         .filter((item) => item.included !== false)
         .map((item) => ({
@@ -152,12 +152,17 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
       setEngines([])
       setEnginesError(errorText(e))
     }
-  }, [computer])
+  }, [])
 
   useEffect(() => {
     if (!computer) return
-    void loadEngines()
-  }, [computer, loadEngines])
+    void loadEnginesFor(computer)
+  }, [computer, loadEnginesFor])
+
+  const tabRef = useRef<ModelTab>(tab)
+  tabRef.current = tab
+  /** 助手已建好但后续步骤失败时复用它；配置变了就 update，避免重试多建一个或沿用旧配置。 */
+  const createdAgentRef = useRef<{ signature: string; id: number } | null>(null)
 
   // 选中引擎后查它的内置模型与协议（都来自既有 agent/modelOptions）
   useEffect(() => {
@@ -206,11 +211,6 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
       cancelled = true
     }
   }, [computer, engine])
-
-  const tabRef = useRef<ModelTab>(tab)
-  tabRef.current = tab
-  /** 助手已建好但后续步骤失败时复用它，避免重试多建一个。 */
-  const createdAgentIdRef = useRef<number | null>(null)
 
   const deepseekUsable =
     modelApis.includes('anthropic.messages') || modelApis.includes('openai.chat')
@@ -315,19 +315,36 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
       }
 
       // 3) 助手 → 4) 任务 → 5) 第一条评论（@助手 会拉起会话）
-      // 助手建好之后 task/comment 失败再重试，复用同一个助手，不重复创建
-      let agentId = createdAgentIdRef.current
-      if (agentId === null) {
+      // 助手建好之后 task/comment 失败再重试：配置没变就复用，配置变了就改这个助手，不重复创建
+      const agentConfig = useBuiltin
+        ? { builtinModel, providerId: null, modelId: null, modelApi: null }
+        : {
+            builtinModel: undefined,
+            providerId: providerId as number,
+            modelId,
+            modelApi: modelApi as never,
+          }
+      const signature = [
+        engine.type,
+        useBuiltin ? `builtin:${builtinModel}` : `provider:${providerId}:${modelId}:${modelApi}`,
+      ].join('|')
+      const existing = createdAgentRef.current
+      let agentId: number
+      if (existing === null) {
         const agent = await client.agent.create({
           name: '助手',
           computerId: computer.id,
           runtimeType: engine.type,
-          ...(useBuiltin
-            ? { builtinModel: builtinModel }
-            : { providerId: providerId as number, modelId, modelApi: modelApi as never }),
+          ...agentConfig,
         })
         agentId = agent.id
-        createdAgentIdRef.current = agent.id
+        createdAgentRef.current = { signature, id: agent.id }
+      } else {
+        agentId = existing.id
+        if (existing.signature !== signature) {
+          await client.agent.update({ id: existing.id, ...agentConfig })
+          createdAgentRef.current = { signature, id: existing.id }
+        }
       }
       const task = await client.task.create({ repoId: repo.id, title: FIRST_TASK_TITLE })
       await client.comment.create({
@@ -362,11 +379,12 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
     useBuiltin,
   ])
 
-  const retry = useCallback(() => {
+  const retry = useCallback(async () => {
     setError('')
-    if (!computersLoaded) void fetchComputers()
-    void loadEngines()
-  }, [computersLoaded, fetchComputers, loadEngines])
+    await fetchComputers()
+    const next = pickComputer(useComputerStore.getState().computers)
+    if (next) await loadEnginesFor(next)
+  }, [fetchComputers, loadEnginesFor])
 
   const busyLabel =
     busy === 'installing'
@@ -396,7 +414,7 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
                 {!computer ? '电脑未连接' : '没有可用的编程引擎'}
               </p>
               <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
-                可以先去「我的 → 本机」查看连接；连上后回来点「重新检测」。
+                {enginesError || '可以先去「我的 → 本机」查看连接；连上后回来点「重新检测」。'}
               </div>
               <Button variant="primary" size="lg" className="w-full" onClick={retry}>
                 重新检测
