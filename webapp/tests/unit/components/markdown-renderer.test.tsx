@@ -491,8 +491,7 @@ describe('MarkdownRenderer', () => {
         <MarkdownRenderer
           content={`![图片](${ref})`}
           fileAccessPaths={{
-            [ref]:
-              'https://server.test/api/file/access/stale?accessToken=1.1.TEST_ONLY_FAKE_token',
+            [ref]: 'https://server.test/api/file/access/stale?accessToken=1.1.TEST_ONLY_FAKE_token',
           }}
         />,
       )
