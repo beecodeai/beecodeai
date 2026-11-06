@@ -20,6 +20,7 @@ import {
   Skeleton,
 } from '@/components/ui'
 import { PasswordInput } from '@/components/ui/password-input'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { Computer } from '@/lib/schemas/computers-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -35,6 +36,12 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash'
 const FIRST_TASK_TITLE = '欢迎使用艺爪编程！'
 const FIRST_COMMENT = '你好，我是你的负责人。简单介绍一下你自己，再说说你能帮我做什么。'
 const BUILT_IN_COMPUTER_NAME = '管理员电脑'
+const BUILT_IN_REPO_NAME = '临时目录'
+
+/** DeepSeek 官方地址跟协议走。 */
+function deepseekUrlFor(api: string) {
+  return api === 'openai.chat' ? DEEPSEEK_OPENAI_URL : DEEPSEEK_ANTHROPIC_URL
+}
 const PROTOCOL_LABEL: Record<string, string> = {
   'openai.chat': 'OpenAI Chat Completions',
   'anthropic.messages': 'Anthropic Messages',
@@ -103,7 +110,13 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
   )
 
   const computer = useMemo(() => pickComputer(computers), [computers])
-  const repo = useMemo(() => repos.find((r) => r.repoType === 'empty' && !r.archivedAt), [repos])
+  const repo = useMemo(() => {
+    const usable = repos.filter((r) => !r.archivedAt)
+    return (
+      usable.find((r) => r.name === BUILT_IN_REPO_NAME) ??
+      usable.find((r) => r.repoType === 'empty')
+    )
+  }, [repos])
 
   // 数据前置：电脑、代码库、智能体都要就位（判据在布局层，这里只保证首跑需要的资源已加载）
   useEffect(() => {
@@ -126,7 +139,7 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
         .filter((item) => item.included !== false)
         .map((item) => ({
           type: item.type,
-          label: item.type,
+          label: getRuntimeLabel(item.type),
           installed: item.availability === 'available',
           installing: Boolean(item.installing),
         }))
@@ -163,7 +176,8 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
         setModelApis(options.modelApis)
         setBuiltinLoggedIn(options.builtinModels.loggedIn)
         setBuiltinModels(options.builtinModels.items)
-        setBuiltinModel((prev) => prev || (options.builtinModels.items[0]?.value ?? ''))
+        // 换引擎必须重置上一个引擎的模型 ID（prev || … 会把旧值带过来）
+        setBuiltinModel(options.builtinModels.items[0]?.value ?? '')
         const firstApi = options.modelApis[0] ?? 'openai.chat'
         // DeepSeek 走官方 anthropic 地址；引擎不支持 anthropic 时退到它支持的第一个协议
         const deepseekApi = options.modelApis.includes('anthropic.messages')
@@ -171,9 +185,18 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
           : options.modelApis.includes('openai.chat')
             ? 'openai.chat'
             : null
-        setProtocol(deepseekApi ?? firstApi)
-        setApiUrl(deepseekApi === 'openai.chat' ? DEEPSEEK_OPENAI_URL : DEEPSEEK_ANTHROPIC_URL)
+        const nextProtocol = deepseekApi ?? firstApi
+        setProtocol(nextProtocol)
+        // 「其他」是用户自己的地址，不能继承 DeepSeek 的值
+        if (tabRef.current === 'other') {
+          setApiUrl('')
+          setModelId('')
+        } else {
+          setApiUrl(deepseekUrlFor(nextProtocol))
+          setModelId(DEFAULT_DEEPSEEK_MODEL)
+        }
         if (options.builtinModels.loggedIn) setTab('builtin')
+        else if (tabRef.current === 'other') setTab('other')
         else setTab(deepseekApi ? 'deepseek' : 'other')
       } catch (e) {
         if (!cancelled && mounted.current) setError(errorText(e))
@@ -183,6 +206,11 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
       cancelled = true
     }
   }, [computer, engine])
+
+  const tabRef = useRef<ModelTab>(tab)
+  tabRef.current = tab
+  /** 助手已建好但后续步骤失败时复用它，避免重试多建一个。 */
+  const createdAgentIdRef = useRef<number | null>(null)
 
   const deepseekUsable =
     modelApis.includes('anthropic.messages') || modelApis.includes('openai.chat')
@@ -200,25 +228,33 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
     async (client: NonNullable<ReturnType<typeof getClient>>, name: string) => {
       const existing = await client.modelProvider.list()
       const same = existing.find((p: { name: string }) => p.name === name)
+      const urls =
+        tab === 'other'
+          ? {
+              anthropicUrl: protocol === 'anthropic.messages' ? apiUrl : null,
+              openaiUrl:
+                protocol === 'openai.chat' || protocol === 'openai.responses' ? apiUrl : null,
+            }
+          : { anthropicUrl: DEEPSEEK_ANTHROPIC_URL, openaiUrl: DEEPSEEK_OPENAI_URL }
       const payload = {
         name,
         apiKey,
-        anthropicUrl: protocol === 'anthropic.messages' ? apiUrl : DEEPSEEK_ANTHROPIC_URL,
-        openaiUrl:
-          protocol === 'openai.chat' || protocol === 'openai.responses'
-            ? apiUrl
-            : DEEPSEEK_OPENAI_URL,
+        ...urls,
         isSupportResponsesApi: protocol === 'openai.responses',
         models: [{ id: modelId }],
       }
       if (same) {
-        await client.modelProvider.update({ id: same.id, ...payload })
+        // 合并 models：同名命中时不能把用户已有 provider 的模型列表替换掉
+        const merged = [
+          ...new Map([...(same.models ?? []), { id: modelId }].map((m) => [m.id, m])).values(),
+        ]
+        await client.modelProvider.update({ id: same.id, ...payload, models: merged })
         return same.id
       }
       const created = await client.modelProvider.create(payload)
       return created.id
     },
-    [apiKey, apiUrl, modelId, protocol],
+    [apiKey, apiUrl, modelId, protocol, tab],
   )
 
   const handleStart = useCallback(async () => {
@@ -248,11 +284,20 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
       if (!useBuiltin) {
         setBusy('checking')
         const name = tab === 'deepseek' ? `DeepSeek ${modelId}` : `${modelId}`
+        const isOther = tab === 'other'
         await client.modelProvider.selfTest({
           computerId: computer.id,
           apiKey,
-          anthropicUrl: protocol === 'anthropic.messages' ? apiUrl : DEEPSEEK_ANTHROPIC_URL,
-          openaiUrl: protocol === 'anthropic.messages' ? DEEPSEEK_OPENAI_URL : apiUrl,
+          anthropicUrl: isOther
+            ? protocol === 'anthropic.messages'
+              ? apiUrl
+              : null
+            : DEEPSEEK_ANTHROPIC_URL,
+          openaiUrl: isOther
+            ? protocol === 'openai.chat' || protocol === 'openai.responses'
+              ? apiUrl
+              : null
+            : DEEPSEEK_OPENAI_URL,
           isSupportResponsesApi: protocol === 'openai.responses',
           modelId,
         })
@@ -270,24 +315,33 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
       }
 
       // 3) 助手 → 4) 任务 → 5) 第一条评论（@助手 会拉起会话）
-      const agent = await client.agent.create({
-        name: '助手',
-        computerId: computer.id,
-        runtimeType: engine.type,
-        ...(useBuiltin
-          ? { builtinModel: builtinModel }
-          : { providerId: providerId as number, modelId, modelApi: modelApi as never }),
-      })
+      // 助手建好之后 task/comment 失败再重试，复用同一个助手，不重复创建
+      let agentId = createdAgentIdRef.current
+      if (agentId === null) {
+        const agent = await client.agent.create({
+          name: '助手',
+          computerId: computer.id,
+          runtimeType: engine.type,
+          ...(useBuiltin
+            ? { builtinModel: builtinModel }
+            : { providerId: providerId as number, modelId, modelApi: modelApi as never }),
+        })
+        agentId = agent.id
+        createdAgentIdRef.current = agent.id
+      }
       const task = await client.task.create({ repoId: repo.id, title: FIRST_TASK_TITLE })
       await client.comment.create({
         taskId: task.id,
-        content: `[@助手](mention://agent/${agent.id}) ${FIRST_COMMENT}`,
+        content: `[@助手](mention://agent/${agentId}) ${FIRST_COMMENT}`,
       })
       void fetchAgents()
       navigate(`/home/tasks/${task.id}`)
     } catch (e) {
       if (isSdkError(e) && e.code === 'ReadOnlyAccount') {
+        // 只读账号由全局弹窗解释一次，页面上不再叠一条错误
         useReadOnlyNoticeStore.getState().show(e)
+        setBusy('idle')
+        return
       }
       setError(errorText(e))
       setBusy('idle')
@@ -310,8 +364,9 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
 
   const retry = useCallback(() => {
     setError('')
-    if (!engines || engines.length === 0) void loadEngines()
-  }, [engines, loadEngines])
+    if (!computersLoaded) void fetchComputers()
+    void loadEngines()
+  }, [computersLoaded, fetchComputers, loadEngines])
 
   const busyLabel =
     busy === 'installing'
@@ -335,189 +390,214 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
             <p className="mt-2 text-sm text-muted-foreground">选择用来运行任务的编程引擎和模型。</p>
           </div>
 
-          <div className="mb-4">
-            <div className="mb-2 text-xs text-muted-foreground">编程引擎</div>
-            <button
-              type="button"
-              data-testid="onboarding-engine-trigger"
-              disabled={!engines}
-              onClick={() => setEngineOpen(true)}
-              className="flex w-full items-center gap-3 rounded-lg border border-input px-3 py-2.5 text-left disabled:opacity-50"
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                <Bot size={16} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm text-foreground">
-                  {!engines
-                    ? '正在检测…'
-                    : engine
-                      ? engine.type
-                      : computer
-                        ? '没有可用的引擎'
-                        : '电脑未连接'}
-                </span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {!engines
-                    ? '读取这台电脑的编程引擎'
-                    : enginesError
-                      ? enginesError
-                      : engine
-                        ? engine.installed
-                          ? '已安装'
-                          : '未安装'
-                        : '去「本机」看看'}
-                </span>
-              </span>
-              <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
-            </button>
-          </div>
-
-          <div className="mb-4">
-            <div className="mb-2 text-xs text-muted-foreground">模型</div>
-            <div className="mb-3 flex rounded-lg bg-muted p-0.5">
-              {(
-                [
-                  ['builtin', '引擎内置'],
-                  ['deepseek', 'DeepSeek'],
-                  ['other', '其他'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  data-testid={`onboarding-tab-${key}`}
-                  disabled={key === 'deepseek' && !deepseekUsable}
-                  onClick={() => setTab(key)}
-                  className={cn(
-                    'flex-1 rounded-md py-2 text-sm font-medium',
-                    tab === key
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground',
-                    key === 'deepseek' && !deepseekUsable && 'cursor-not-allowed opacity-40',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+          {!computer || (engines && engines.length === 0) ? (
+            <div data-testid="onboarding-empty" className="space-y-3">
+              <p className="text-sm font-medium text-foreground">
+                {!computer ? '电脑未连接' : '没有可用的编程引擎'}
+              </p>
+              <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                可以先去「我的 → 本机」查看连接；连上后回来点「重新检测」。
+              </div>
+              <Button variant="primary" size="lg" className="w-full" onClick={retry}>
+                重新检测
+              </Button>
             </div>
-
-            {!engines ? (
-              <div className="space-y-2">
-                <Skeleton className="h-11 w-full" />
-                <Skeleton className="h-11 w-full" />
-              </div>
-            ) : tab === 'builtin' ? (
-              <div className="space-y-2">
+          ) : (
+            <>
+              <div className="mb-4">
+                <div className="mb-2 text-xs text-muted-foreground">编程引擎</div>
                 <button
                   type="button"
-                  disabled={builtinModels.length === 0}
-                  onClick={() => setModelOpen(true)}
-                  className="flex w-full items-center gap-2 rounded-lg border border-input px-3 py-2.5 text-left disabled:opacity-50"
+                  data-testid="onboarding-engine-trigger"
+                  disabled={!engines}
+                  onClick={() => setEngineOpen(true)}
+                  className="flex w-full items-center gap-3 rounded-lg border border-input px-3 py-2.5 text-left disabled:opacity-50"
                 >
-                  <Badge className="shrink-0 px-2 py-0.5 text-[11px] font-medium">内置</Badge>
-                  <span className="min-w-0 flex-1 truncate text-sm">
-                    {builtinModels.find((m) => m.value === builtinModel)?.displayName ?? '选择模型'}
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                    <Bot size={16} />
                   </span>
-                  <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-foreground">
+                      {!engines
+                        ? '正在检测…'
+                        : engine
+                          ? engine.label
+                          : computer
+                            ? '没有可用的引擎'
+                            : '电脑未连接'}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {!engines
+                        ? '读取这台电脑的编程引擎'
+                        : enginesError
+                          ? enginesError
+                          : engine
+                            ? engine.installed
+                              ? '已安装'
+                              : '未安装'
+                            : '去「本机」看看'}
+                    </span>
+                  </span>
+                  <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
                 </button>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  {builtinLoggedIn
-                    ? '用这个引擎已登录的账号，不用填 Key。'
-                    : '用这个引擎自己的登录，不需要 Key。'}
-                </p>
               </div>
-            ) : tab === 'deepseek' && !deepseekUsable ? (
-              <div className="space-y-2">
-                <p className="text-xs leading-5 text-muted-foreground">
-                  这个引擎用不了 DeepSeek，请选「其他」。
-                </p>
-                <Button variant="outline" size="sm" onClick={() => setTab('other')}>
-                  改用其他模型
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <PasswordInput
-                  id="onboarding-api-key"
-                  label="API Key"
-                  placeholder="sk-..."
-                  value={apiKey}
-                  onChange={setApiKey}
-                />
-                {tab === 'other' ? (
-                  <div>
-                    <div className="mb-2 text-xs text-muted-foreground">API 地址</div>
-                    <Input
-                      aria-label="API 地址"
-                      value={apiUrl}
-                      onChange={(e) => setApiUrl(e.target.value)}
-                    />
-                  </div>
-                ) : null}
-                <div>
-                  <div className="mb-2 text-xs text-muted-foreground">模型 ID</div>
-                  <Input
-                    aria-label="模型 ID"
-                    value={modelId}
-                    onChange={(e) => setModelId(e.target.value)}
-                  />
-                </div>
-                {tab === 'other' && modelApis.length > 1 ? (
-                  <div>
-                    <div className="mb-2 text-xs text-muted-foreground">接口协议</div>
-                    <select
-                      aria-label="接口协议"
-                      value={protocol}
-                      onChange={(e) => setProtocol(e.target.value)}
-                      className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-sm"
+
+              <div className="mb-4">
+                <div className="mb-2 text-xs text-muted-foreground">模型</div>
+                <div className="mb-3 flex rounded-lg bg-muted p-0.5">
+                  {(
+                    [
+                      ['builtin', '引擎内置'],
+                      ['deepseek', 'DeepSeek'],
+                      ['other', '其他'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      data-testid={`onboarding-tab-${key}`}
+                      disabled={key === 'deepseek' && !deepseekUsable}
+                      onClick={() => {
+                        setTab(key)
+                        if (key === 'other') {
+                          // 「其他」是用户自己的地址与模型 ID，不能继承 DeepSeek 的值
+                          setApiUrl('')
+                          setModelId('')
+                        } else if (key === 'deepseek') {
+                          setApiUrl(deepseekUrlFor(protocol))
+                          setModelId(DEFAULT_DEEPSEEK_MODEL)
+                        }
+                      }}
+                      className={cn(
+                        'flex-1 rounded-md py-2 text-sm font-medium',
+                        tab === key
+                          ? 'bg-background text-foreground shadow-sm'
+                          : 'text-muted-foreground',
+                        key === 'deepseek' && !deepseekUsable && 'cursor-not-allowed opacity-40',
+                      )}
                     >
-                      {modelApis.map((api) => (
-                        <option key={api} value={api}>
-                          {PROTOCOL_LABEL[api] ?? api}
-                        </option>
-                      ))}
-                    </select>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {!engines ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-11 w-full" />
+                    <Skeleton className="h-11 w-full" />
+                  </div>
+                ) : tab === 'builtin' ? (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={builtinModels.length === 0}
+                      onClick={() => setModelOpen(true)}
+                      className="flex w-full items-center gap-2 rounded-lg border border-input px-3 py-2.5 text-left disabled:opacity-50"
+                    >
+                      <Badge className="shrink-0 px-2 py-0.5 text-[11px] font-medium">内置</Badge>
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        {builtinModels.find((m) => m.value === builtinModel)?.displayName ??
+                          '选择模型'}
+                      </span>
+                      <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
+                    </button>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {builtinLoggedIn
+                        ? '用这个引擎已登录的账号，不用填 Key。'
+                        : '用这个引擎自己的登录，不需要 Key。'}
+                    </p>
+                  </div>
+                ) : tab === 'deepseek' && !deepseekUsable ? (
+                  <div className="space-y-2">
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      这个引擎用不了 DeepSeek，请选「其他」。
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => setTab('other')}>
+                      改用其他模型
+                    </Button>
                   </div>
                 ) : (
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    接口协议 {PROTOCOL_LABEL[protocol] ?? protocol}
-                  </p>
+                  <div className="space-y-3">
+                    <PasswordInput
+                      id="onboarding-api-key"
+                      label="API Key"
+                      placeholder="sk-..."
+                      value={apiKey}
+                      onChange={setApiKey}
+                    />
+                    {tab === 'other' ? (
+                      <div>
+                        <div className="mb-2 text-xs text-muted-foreground">API 地址</div>
+                        <Input
+                          aria-label="API 地址"
+                          value={apiUrl}
+                          onChange={(e) => setApiUrl(e.target.value)}
+                        />
+                      </div>
+                    ) : null}
+                    <div>
+                      <div className="mb-2 text-xs text-muted-foreground">模型 ID</div>
+                      <Input
+                        aria-label="模型 ID"
+                        value={modelId}
+                        onChange={(e) => setModelId(e.target.value)}
+                      />
+                    </div>
+                    {tab === 'other' && modelApis.length > 1 ? (
+                      <div>
+                        <div className="mb-2 text-xs text-muted-foreground">接口协议</div>
+                        <select
+                          aria-label="接口协议"
+                          value={protocol}
+                          onChange={(e) => setProtocol(e.target.value)}
+                          className="h-11 w-full rounded-[var(--radius)] border border-input bg-background px-3 text-sm"
+                        >
+                          {modelApis.map((api) => (
+                            <option key={api} value={api}>
+                              {PROTOCOL_LABEL[api] ?? api}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        接口协议 {PROTOCOL_LABEL[protocol] ?? protocol}
+                      </p>
+                    )}
+                    {tab === 'deepseek' ? (
+                      <p className="text-xs leading-5 text-muted-foreground">API 地址 {apiUrl}</p>
+                    ) : null}
+                  </div>
                 )}
-                {tab === 'deepseek' ? (
-                  <p className="text-xs leading-5 text-muted-foreground">API 地址 {apiUrl}</p>
-                ) : null}
               </div>
-            )}
-          </div>
 
-          {error ? (
-            <p data-testid="onboarding-error" className="mb-3 text-xs leading-5 text-destructive">
-              {error}
-            </p>
-          ) : null}
+              {error ? (
+                <p
+                  data-testid="onboarding-error"
+                  className="mb-3 text-xs leading-5 text-destructive"
+                >
+                  {error}
+                </p>
+              ) : null}
 
-          <Button
-            variant="primary"
-            size="lg"
-            className="w-full"
-            disabled={!canStart}
-            onClick={() => void handleStart()}
-          >
-            {busy === 'idle' ? (
-              '开始使用'
-            ) : (
-              <span className="flex items-center gap-2">
-                <Loader2 size={16} className="animate-spin" />
-                {busyLabel}
-              </span>
-            )}
-          </Button>
-          {error ? (
-            <Button variant="ghost" size="sm" className="mt-2 w-full" onClick={retry}>
-              重新检测引擎
-            </Button>
-          ) : null}
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full"
+                disabled={!canStart}
+                onClick={() => void handleStart()}
+              >
+                {busy === 'idle' ? (
+                  '开始使用'
+                ) : (
+                  <span className="flex items-center gap-2">
+                    <Loader2 size={16} className="animate-spin" />
+                    {busyLabel}
+                  </span>
+                )}
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -545,7 +625,7 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
                   <Bot size={16} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <b className="block text-sm">{item.type}</b>
+                  <b className="block text-sm">{item.label}</b>
                   <small className="block text-xs text-muted-foreground">
                     {item.installed ? '已安装' : '未安装，开始时会先安装'}
                   </small>

@@ -21,11 +21,15 @@ export interface FirstRunInput {
   openTaskCount: number
   /** 已关闭任务总数 */
   closedTaskCount: number
+  /** 已关闭任务摘要是否已加载（未加载时不能断言「没有任务」） */
+  closedLoaded: boolean
 }
 
 export function shouldShowOnboarding(input: FirstRunInput): boolean {
   if (!input.agentsLoaded || !input.reposLoaded || !input.computersLoaded) return false
   if (input.tasksLoading) return false
+  // 已关闭任务只在展开时加载：没加载过就不能断言「一个任务都没有」
+  if (!input.closedLoaded) return false
   if (input.agentCount > 0) return false
   return input.openTaskCount + input.closedTaskCount === 0
 }

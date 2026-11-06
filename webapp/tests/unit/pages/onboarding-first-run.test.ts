@@ -9,6 +9,7 @@ const base: FirstRunInput = {
   agentCount: 0,
   openTaskCount: 0,
   closedTaskCount: 0,
+  closedLoaded: true,
 }
 
 describe('shouldShowOnboarding', () => {
@@ -21,6 +22,10 @@ describe('shouldShowOnboarding', () => {
     expect(shouldShowOnboarding({ ...base, agentsLoaded: false })).toBe(false)
     expect(shouldShowOnboarding({ ...base, reposLoaded: false })).toBe(false)
     expect(shouldShowOnboarding({ ...base, computersLoaded: false })).toBe(false)
+  })
+
+  it('已关闭任务摘要没加载时不显示（否则「只有已关闭任务」会被误判成新人）', () => {
+    expect(shouldShowOnboarding({ ...base, closedLoaded: false })).toBe(false)
   })
 
   it('已有任务（含已关闭）不显示', () => {

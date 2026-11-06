@@ -96,6 +96,7 @@ function renderPage() {
 
 describe('OnboardingPage', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     calls.length = 0
     mockNavigate.mockReset()
     seedStores()
@@ -150,6 +151,52 @@ describe('OnboardingPage', () => {
     const deepseek = (await screen.findByTestId('onboarding-tab-deepseek')) as HTMLButtonElement
     await waitFor(() => expect(deepseek.disabled).toBe(true))
     expect(deepseek.className).toContain('opacity-40')
+  })
+
+  it('没有电脑时显示空态与「重新检测」，不卡在「正在检测」', async () => {
+    useComputerStore.setState({ loaded: true, computers: [] })
+    renderPage()
+    expect(await screen.findByTestId('onboarding-empty')).toBeTruthy()
+    expect(screen.getByText('电脑未连接')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '重新检测' })).toBeTruthy()
+  })
+
+  it('切到「其他」会清空 DeepSeek 的地址与模型 ID', async () => {
+    renderPage()
+    await screen.findByTestId('onboarding-tab-other')
+    fireEvent.click(screen.getByTestId('onboarding-tab-deepseek'))
+    fireEvent.click(screen.getByTestId('onboarding-tab-other'))
+    await waitFor(() =>
+      expect((screen.queryByLabelText('API 地址') as HTMLInputElement | null)?.value ?? '').toBe(
+        '',
+      ),
+    )
+    expect((screen.getByLabelText('模型 ID') as HTMLInputElement).value).toBe('')
+  })
+
+  it('只读账号只弹全局提示，页面不再叠一条错误', async () => {
+    mockClient.task.create.mockRejectedValueOnce(
+      Object.assign(new Error('只读'), { code: 'ReadOnlyAccount', data: { qrImageUrl: null } }),
+    )
+    renderPage()
+    fireEvent.click(await screen.findByTestId('onboarding-tab-builtin'))
+    const start = screen.getByRole('button', { name: '开始使用' })
+    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(start)
+    await waitFor(() => expect(screen.queryByTestId('onboarding-error')).toBeNull())
+  })
+
+  it('助手建好后 task 失败，重试复用同一个助手', async () => {
+    mockClient.task.create.mockRejectedValueOnce(new Error('任务创建失败'))
+    renderPage()
+    fireEvent.click(await screen.findByTestId('onboarding-tab-builtin'))
+    const start = screen.getByRole('button', { name: '开始使用' })
+    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(start)
+    await waitFor(() => expect(screen.getByTestId('onboarding-error')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '开始使用' }))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/42'))
+    expect(mockClient.agent.create).toHaveBeenCalledTimes(1)
   })
 
   it('引擎内置路径按「助手 → 任务 → 评论」顺序创建，评论 @ 到助手', async () => {

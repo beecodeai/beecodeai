@@ -5,7 +5,7 @@
  * 大屏（>= lg）：左侧导航 + 中列列表 + 右列内容；/home 显示空态。
  */
 import { ListTodo, User } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { AppNav } from '@/components/app-nav'
 import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
@@ -15,6 +15,7 @@ import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { useTeamStore } from '@/services/team-store'
 import { isTauri } from '@/utils/platform'
 import { shouldShowOnboarding } from './onboarding/first-run'
 import { OnboardingPage } from './onboarding/onboarding-page'
@@ -76,6 +77,16 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   const tasksLoading = useTaskStore((s) => s.loading)
   const openTaskCount = useTaskStore((s) => s.openTaskIds.length)
   const closedTaskCount = useTaskStore((s) => s.closedTotal)
+  const closedLoaded = useTaskStore((s) => s.closedLoaded)
+  const loadClosedTasks = useTaskStore((s) => s.loadClosedTasks)
+  const activeTeamId = useTeamStore((s) => s.activeTeamId)
+
+  // 已关闭任务默认不加载；首跑判定前先取一次摘要，否则「只有已关闭任务」的用户会被误判成新人。
+  useEffect(() => {
+    if (!agentsLoaded || agents.length > 0) return
+    if (openTaskCount > 0 || closedLoaded) return
+    void loadClosedTasks({ teamId: activeTeamId })
+  }, [activeTeamId, agents.length, agentsLoaded, closedLoaded, loadClosedTasks, openTaskCount])
   const firstRun =
     isHomePage &&
     activeTab === 'tasks' &&
@@ -87,6 +98,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
       agentCount: agents.length,
       openTaskCount,
       closedTaskCount,
+      closedLoaded,
     })
 
   const setActiveTab = async (tab: TabKey) => {
