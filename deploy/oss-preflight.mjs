@@ -162,18 +162,36 @@ export function main(argv) {
       hits += 1;
     }
   };
-  const scanBlob = (sha, path) => {
-    const buffer = git(root, ['cat-file', 'blob', sha]);
-    const shown = maskPath(path || sha.slice(0, 7), denylist);
-    if (buffer.includes(0)) {
-      stats.skipped += 1;
-      console.log('SKIP ' + shown + ' (binary, 未检查)');
-      return;
-    }
-    stats.blobs += 1;
-    for (const hit of scanContent(buffer.toString('utf8'), denylist)) {
-      emit(hit, shown + '@' + sha.slice(0, 7));
-      hits += 1;
+  // 批量读取：逐个 cat-file 会起上万个进程（实测 29k blob 要 110 秒），
+  // 用 cat-file --batch 一次喂一批，耗时降到秒级。
+  const scanBlobBatch = (items) => {
+    const BATCH = 2000;
+    for (let i = 0; i < items.length; i += BATCH) {
+      const chunk = items.slice(i, i + BATCH);
+      const out = git(root, ['cat-file', '--batch'], { input: chunk.map((x) => x.sha).join('\n') + '\n' });
+      let offset = 0;
+      for (const item of chunk) {
+        const nl = out.indexOf(10, offset);
+        if (nl === -1) break;
+        const header = out.slice(offset, nl).toString('utf8');
+        const parts = header.split(' ');
+        const size = Number(parts[2]);
+        const start = nl + 1;
+        const end = start + (Number.isFinite(size) ? size : 0);
+        const body = out.slice(start, end);
+        offset = end + 1;
+        const shown = maskPath(item.path || item.sha.slice(0, 7), denylist);
+        if (body.includes(0)) {
+          stats.skipped += 1;
+          console.log('SKIP ' + shown + ' (binary, 未检查)');
+          continue;
+        }
+        stats.blobs += 1;
+        for (const hit of scanContent(body.toString('utf8'), denylist)) {
+          emit(hit, shown + '@' + item.sha.slice(0, 7));
+          hits += 1;
+        }
+      }
     }
   };
 
@@ -211,7 +229,7 @@ export function main(argv) {
   // 历史对象
   if (range || checkHistory) {
     const blobs = listBlobs(root, revArgs);
-    for (const { sha, path } of blobs) scanBlob(sha, path);
+    scanBlobBatch(blobs);
     for (const path of listHistoryPaths(root, revArgs)) scanPath(path, '@history');
   }
 
