@@ -57,16 +57,30 @@ type Engine = {
 
 type ModelTab = 'builtin' | 'deepseek' | 'other'
 
+type SelfTestResult = {
+  status: string
+  error?: { httpStatus?: number }
+}
+
+/** 自检全失败时给一行原因：HTTP 错误带上状态码，其余统一指向要检查的三个字段。 */
+function selfTestFailureReason(results: readonly SelfTestResult[]): string {
+  const status = results.find((result) => result.status !== 'success')?.error?.httpStatus
+  return status === undefined
+    ? '模型不可用，检查 API Key、地址与模型 ID'
+    : `模型不可用（HTTP ${status}），检查 API Key 与地址`
+}
+
 interface OnboardingPageProps {
   /** 卡片区域是整块业务区；手机是整屏 */
   className?: string
 }
 
-/** 优先「管理员电脑」，否则第一台在线的电脑；都没有返回 undefined。 */
+/** 在线的「管理员电脑」优先；否则第一台在线电脑；都离线时返回管理员电脑用于提示。 */
 export function pickComputer(computers: Computer[]): Computer | undefined {
-  const admin = computers.find((c) => c.name === BUILT_IN_COMPUTER_NAME && !c.deletedAt)
-  if (admin) return admin
-  return computers.find((c) => !c.deletedAt && c.reachability === 'online')
+  const alive = computers.filter((c) => !c.deletedAt)
+  const admin = alive.find((c) => c.name === BUILT_IN_COMPUTER_NAME)
+  if (admin?.reachability === 'online') return admin
+  return alive.find((c) => c.reachability === 'online') ?? admin
 }
 
 export function OnboardingPage({ className }: OnboardingPageProps) {
@@ -195,8 +209,9 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
             : null
         const nextProtocol = deepseekApi ?? firstApi
         setProtocol(nextProtocol)
-        // 「其他」是用户自己的地址，不能继承 DeepSeek 的值
-        if (tabRef.current === 'other') {
+        // 「其他」是用户自己的地址；引擎用不了 DeepSeek 时也不能带 DeepSeek 的值
+        const usesOwnAddress = tabRef.current === 'other' || deepseekApi === null
+        if (usesOwnAddress) {
           setApiUrl('')
           setModelId('')
         } else {
@@ -204,8 +219,8 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
           setModelId(DEFAULT_DEEPSEEK_MODEL)
         }
         if (options.builtinModels.loggedIn) setTab('builtin')
-        else if (tabRef.current === 'other') setTab('other')
-        else setTab(deepseekApi ? 'deepseek' : 'other')
+        else if (usesOwnAddress) setTab('other')
+        else setTab('deepseek')
       } catch (e) {
         if (!cancelled && mounted.current) setError(errorText(e))
       }
@@ -279,6 +294,14 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
           if (current?.error) throw new Error(current.error)
           if (Date.now() > deadline) throw new Error('安装超时，去「本机」看看进度')
         }
+        // 装好了：后续步骤失败再重试时不要再走一遍安装
+        setEngine((prev) => (prev ? { ...prev, installed: true } : prev))
+        setEngines(
+          (prev) =>
+            prev?.map((item) =>
+              item.type === engine.type ? { ...item, installed: true } : item,
+            ) ?? prev,
+        )
       }
 
       // 2) 自配模型：先真检查，再建/更新 provider
@@ -288,7 +311,7 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
         setBusy('checking')
         const name = tab === 'deepseek' ? `DeepSeek ${modelId}` : `${modelId}`
         const isOther = tab === 'other'
-        await client.modelProvider.selfTest({
+        const test = await client.modelProvider.selfTest({
           computerId: computer.id,
           apiKey,
           anthropicUrl: isOther
@@ -304,6 +327,10 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
           isSupportResponsesApi: protocol === 'openai.responses',
           modelId,
         })
+        // selfTest 按协议逐个试，全失败也返回 200：必须自己看 results，否则会拿坏 Key 建出配置
+        if (!test.results.some((result) => result.status === 'success')) {
+          throw new Error(selfTestFailureReason(test.results))
+        }
         setBusy('creating')
         providerId = await upsertProvider(client, name)
         const options = await client.agent.modelOptions({
@@ -332,8 +359,10 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
         useBuiltin ? `builtin:${builtinModel}` : `provider:${providerId}:${modelId}:${modelApi}`,
       ].join('|')
       const existing = createdAgentRef.current
-      // agent 的 runtimeType 创建后不可改：引擎变了只能新建，其余配置变化走 update
+      // agent 的 runtimeType 创建后不可改：引擎变了只能新建，其余配置变化走 update。
+      // 换引擎时先删掉这次首跑刚建、还没跑起来的旧助手，避免库里留下一个用不上的助手。
       if (existing !== null && existing.runtimeType !== engine.type) {
+        await client.agent.delete({ id: existing.id })
         createdAgentRef.current = null
       }
       let agentId: number
@@ -609,6 +638,7 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
               ) : null}
 
               <Button
+                data-testid="onboarding-start"
                 variant="primary"
                 size="lg"
                 className="w-full"
