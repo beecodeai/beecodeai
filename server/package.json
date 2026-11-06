@@ -26,11 +26,11 @@
     "auth:recover": "bun dist/bin/auth-recovery.js"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.17",
+    "@hono/node-server": "^2.1.6",
     "busboy": "^1.6.0",
     "drizzle-orm": "^0.45.2",
     "file-type": "^22.1.1",
-    "hono": "^4.13.1",
+    "hono": "^4.13.16",
     "lru-cache": "^11.5.1",
     "marked": "^18.0.9",
     "mdast-util-from-markdown": "^2.0.3",
@@ -42,7 +42,7 @@
     "rrule": "^2.8.1",
     "uuid": "^14.0.1",
     "ws": "^8.21.3",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.8",
@@ -55,9 +55,16 @@
     "@types/pg": "^8.21.0",
     "@types/range-parser": "^1.2.7",
     "@types/ws": "^8.18.1",
-    "drizzle-kit": "^0.31.10",
+    "drizzle-kit": "^0.31.11",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.4.4",
+  "overrides": {
+    "vite": "8.3.6",
+    "source-map-js": "1.2.2",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
+  }
 }

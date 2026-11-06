@@ -78,24 +78,24 @@
     "clsx": "^2.1.1",
     "copy-to-clipboard": "^4.0.2",
     "diff": "^9.0.0",
-    "doc-codec": "6.1.23",
+    "doc-codec": "6.1.24",
     "docx-preview": "0.4.1",
-    "dompurify": "^3.4.15",
+    "dompurify": "^3.4.17",
     "immer": "^11.1.8",
     "jsonc-parser": "3.3.1",
-    "katex": "^0.16.47",
+    "katex": "^0.18.11",
     "lucide-react": "^0.511.0",
     "mdast-util-from-markdown": "^2.0.3",
     "mdast-util-gfm-footnote": "^2.1.0",
     "mdast-util-gfm-strikethrough": "^2.0.0",
     "mdast-util-gfm-table": "^2.0.0",
     "mdast-util-gfm-task-list-item": "^2.0.0",
-    "mermaid": "^11.15.0",
+    "mermaid": "^11.17.2",
     "micromark-extension-gfm-footnote": "^2.1.0",
     "micromark-extension-gfm-strikethrough": "^2.1.0",
     "micromark-extension-gfm-table": "^2.1.1",
     "micromark-extension-gfm-task-list-item": "^2.1.0",
-    "nanoid": "^5.1.11",
+    "nanoid": "^5.1.16",
     "parse5": "^7.3.0",
     "pdfjs-dist": "^4.10.38",
     "react": "^19.2.7",
@@ -120,7 +120,7 @@
     "uuid": "^14.0.0",
     "vaul": "^1.1.2",
     "yaml": "^2.9.1",
-    "zod": "^4.4.3",
+    "zod": "^4.6.7",
     "zustand": "^5.0.13"
   },
   "devDependencies": {
@@ -148,8 +148,29 @@
     "tailwindcss": "^4.1.7",
     "tar": "^7.5.22",
     "typescript": "~6.0.2",
-    "vite": "^8.0.12",
-    "vitest": "^4.1.10",
+    "vite": "^8.3.6",
+    "vitest": "^4.1.12",
     "ws": "^8.21.3"
+  },
+  "overrides": {
+    "nanoid@3": "3.3.20",
+    "source-map-js": "1.2.2",
+    "undici": "7.30.2",
+    "browserslist": "4.29.5",
+    "baseline-browser-mapping": "2.11.35",
+    "postcss-selector-parser": "6.1.5",
+    "rimraf": "6.1.4",
+    "rehype-katex": {
+      "katex": "0.18.11"
+    },
+    "micromark-extension-math": {
+      "katex": "0.18.11"
+    },
+    "mermaid": {
+      "katex": "0.18.11"
+    },
+    "document-schema.js": {
+      "zod": "4.6.7"
+    }
   }
 }
