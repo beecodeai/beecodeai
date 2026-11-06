@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-// 名称按整串比较（忽略大小写）；邮箱按域比较。
+// 整串比较 + 切词比较：'Claude Code'、'OpenAI Codex'、'GPT-Astra' 这类组合名也要拦住。
 export const deniedNames = [
   'dsh',
   'ceo',
@@ -19,6 +19,20 @@ export const deniedNames = [
   'qwen-coder',
   'copilot',
   'devin',
+];
+export const deniedTokens = [
+  'dsh',
+  'ceo',
+  'ceo百万',
+  'beecodeai',
+  'acceptance',
+  'codex',
+  'claude',
+  'qwen',
+  'copilot',
+  'devin',
+  'astra',
+  'gpt',
 ];
 export const deniedMailDomains = [
   'localhost',
@@ -33,12 +47,21 @@ function domainOf(mail) {
   return at === -1 ? '' : mail.slice(at + 1).toLowerCase();
 }
 
+// 按非字母数字、非汉字切词：'Claude Code' -> ['claude','code']
+export function tokensOf(name) {
+  return name
+    .toLowerCase()
+    .split(/[^a-z0-9\u4e00-\u9fa5]+/)
+    .filter(Boolean);
+}
+
 export function violations(records) {
-  return records.filter(
-    (r) =>
-      deniedNames.includes(r.name.trim().toLowerCase()) ||
-      deniedMailDomains.includes(domainOf(r.mail)),
-  );
+  return records.filter((r) => {
+    const name = r.name.trim().toLowerCase();
+    if (deniedNames.includes(name)) return true;
+    if (tokensOf(r.name).some((t) => deniedTokens.includes(t))) return true;
+    return deniedMailDomains.includes(domainOf(r.mail));
+  });
 }
 
 function readRecords(gitArgs) {
@@ -60,11 +83,7 @@ function readRecords(gitArgs) {
 
 export function main(argv) {
   const rangeArg = argv.find((a) => a.startsWith('--range='));
-  const gitArgs = argv.includes('--all')
-    ? ['--all']
-    : rangeArg
-      ? [rangeArg.slice('--range='.length)]
-      : ['origin/main..HEAD'];
+  const gitArgs = argv.includes('--all') ? ['--all'] : rangeArg ? [rangeArg.slice('--range='.length)] : ['origin/main..HEAD'];
   let records;
   try {
     records = readRecords(gitArgs);

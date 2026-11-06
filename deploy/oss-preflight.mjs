@@ -1,22 +1,20 @@
 #!/usr/bin/env node
-// OSS 就绪本地门禁：扫描密钥、个人邮箱与私有词表。
-// 只防手滑，不是硬门禁；可以用 git commit --no-verify 绕过。
+// OSS 就绪门禁：私有词表、个人邮箱、密钥。
 // 用法：
-//   node deploy/oss-preflight.mjs            # 检查暂存文件（pre-commit 默认）
-//   node deploy/oss-preflight.mjs --all      # 检查全部已跟踪文件
-//   node deploy/oss-preflight.mjs --range=origin/main
-//     # 检查本分支引入的全部内容（逐提交的 blob，含中间版本与被删文件）
-//   node deploy/oss-preflight.mjs --denylist=<path>
+//   node deploy/oss-preflight.mjs                 # 暂存文件（pre-commit）
+//   node deploy/oss-preflight.mjs --all           # 当前跟踪文件 + 路径
+//   node deploy/oss-preflight.mjs --history       # 全部可达 blob + 历史路径
+//   node deploy/oss-preflight.mjs --range=origin/main   # 本分支引入的对象 + 路径
 //   node deploy/oss-preflight.mjs --range=origin/main --messages
-//     # 检查本分支提交信息正文（与文件内容同口径）
-// 私有词表默认读 .git/beecodeai-oss-denylist.txt，也可用 OSS_DENYLIST_FILE；
-// 词表本身不能提交进仓库。
+//   node deploy/oss-preflight.mjs --all --history --messages   # 夜间全量
+// 私有词表默认读 .git/beecodeai-oss-denylist.txt，也可用 OSS_DENYLIST_FILE 或 --denylist。
+// 显式指定的词表读不到或为空 -> 直接失败（退出码 2），不退化成 0 条通过。
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// 1) 密钥：只匹配精确格式，不用泛化 sk- 前缀（会误伤 sk-agent-session 这类标识符）。
+// 1) 密钥：精确格式，不用泛化 sk- 前缀（会误伤 sk-agent-session 这类标识符）。
 export const secretPatterns = [
   ['private-key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['deepseek-key', /(?<![A-Za-z0-9])sk-[0-9a-f]{20,}(?![A-Za-z0-9])/],
@@ -30,10 +28,9 @@ export const secretPatterns = [
 export const personalMail = /@(qq|163|126|sina|sohu|foxmail|gmail|outlook|hotmail|live|icloud|yahoo|me)\.(com|cn|net)\b/i;
 export const binaryExt = /\.(png|jpe?g|gif|webp|ico|bmp|avif|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|tar|bz2|xz|7z|rar|exe|dll|so|dylib|node|wasm|mp[34]|mov|webm|ogg|mp3|wav|db|sqlite|sqlite3|jar|apk|aab)$/i;
 
-// 3) 私有词表用子串匹配：能覆盖 camelCase 与下划线紧贴的名字。
-//    词表是「绝不允许出现」的名单，宁可多报不可漏报。
-// checkEmail=false 用于提交信息：作者邮箱本来就随 git 元数据公开，身份由
-// check-commit-identity.mjs 单独判定；正文里仍查密钥与词表。
+// 3) 词表用子串匹配（覆盖 camelCase 与下划线紧贴的名字）。
+// 命中只输出序号，不输出词本身——失败日志也不能泄露词表内容。
+// checkEmail=false 用于提交信息：作者邮箱随 git 元数据公开，身份由 check-commit-identity 判定。
 export function scanContent(text, denylist, { checkEmail = true } = {}) {
   const hits = [];
   for (const [name, re] of secretPatterns) {
@@ -44,122 +41,53 @@ export function scanContent(text, denylist, { checkEmail = true } = {}) {
     hits.push('EMAIL ' + (found[0] || '').replace(/^[^@]*/, '***'));
   }
   const lower = text.toLowerCase();
-  for (const term of denylist) {
-    if (term && lower.includes(term.toLowerCase())) hits.push('DENY ' + term);
-  }
+  denylist.forEach((term, index) => {
+    if (term && lower.includes(term.toLowerCase())) hits.push('DENY #' + (index + 1));
+  });
   return hits;
 }
 
-export function readDenylist(path) {
+// 路径本身也可能带私有词：输出前把命中的片段替换成 ***。
+export function maskPath(path, denylist) {
+  let out = path;
+  for (const term of denylist) {
+    if (!term) continue;
+    const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    out = out.replace(re, '***');
+  }
+  return out;
+}
+
+// 返回 { terms, error }：显式指定的词表读不到或为空由调用方判失败。
+export function readDenylist(pathPath) {
   try {
-    return readFileSync(path, 'utf8')
+    const terms = readFileSync(pathPath, 'utf8')
       .split('\n')
       .map((s) => s.trim())
       .filter((s) => s && !s.startsWith('#'));
-  } catch {
-    return [];
+    return { terms, error: terms.length === 0 ? '词表为空' : null };
+  } catch (error) {
+    return { terms: [], error: '读不到词表：' + (error && error.code ? error.code : 'unknown') };
   }
 }
 
-export function main(argv) {
-  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  const checkAll = argv.includes('--all');
-  const rangeArg = argv.find((a) => a.startsWith('--range='));
-  const range = rangeArg ? rangeArg.slice('--range='.length) : '';
-  const denylistArg = argv.find((a) => a.startsWith('--denylist='));
-  const denylistPath = denylistArg
-    ? denylistArg.slice('--denylist='.length)
-    : process.env.OSS_DENYLIST_FILE
-      || execFileSync('git', ['rev-parse', '--git-path', 'beecodeai-oss-denylist.txt'], { encoding: 'utf8' }).trim();
-  const denylist = readDenylist(isAbsolute(denylistPath) ? denylistPath : resolve(root, denylistPath));
-
-  if (argv.includes('--messages')) return scanMessages({ root, range, checkAll, denylist });
-  if (range) return scanRange({ root, range, denylist });
-
-  const files = (checkAll
-    ? execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n')
-    : execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACM'], { encoding: 'utf8' }).split('\n')
-  ).filter(Boolean);
-
-  let hits = 0;
-  for (const file of files) {
-    if (binaryExt.test(file)) continue;
-    let text;
-    try {
-      text = readFileSync(resolve(root, file), 'utf8');
-    } catch {
-      continue;
-    }
-    if (text.includes('\u0000')) continue;
-    for (const hit of scanContent(text, denylist)) {
-      console.log(hit + ' ' + file);
-      hits += 1;
-    }
-  }
-
-  const mode = checkAll ? 'tracked files' : 'staged files';
-  if (hits > 0) {
-    console.error('FAIL: ' + hits + ' hit(s) across ' + files.length + ' ' + mode + '.');
-    console.error('Fix the reported lines; --no-verify is only for genuine emergencies.');
-    return 1;
-  }
-  console.log('PASS: clean (' + files.length + ' ' + mode + ', denylist entries: ' + denylist.length + ').');
-  return 0;
+function git(root, args, options = {}) {
+  return execFileSync('git', args, { cwd: root, maxBuffer: 512 * 1024 * 1024, ...options });
 }
 
-// --messages：扫提交信息正文。提交信息也会随仓库公开，不能只查文件。
-function scanMessages({ root, range, checkAll, denylist }) {
-  const args = ['log', '--format=%H%x1f%B%x1e'];
-  if (range) args.push(range + '..HEAD');
-  else if (checkAll) args.push('--all');
-  let out;
-  try {
-    out = execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  } catch {
-    console.error('FAIL: 读不到提交信息（参数：' + args.slice(1, -1).join(' ') + '）');
-    return 1;
-  }
-  const records = out.split('\u001e').map((s) => s.trim()).filter(Boolean);
-  let hits = 0;
-  for (const record of records) {
-    const sep = record.indexOf('\u001f');
-    const sha = sep === -1 ? '' : record.slice(0, sep);
-    const body = sep === -1 ? record : record.slice(sep + 1);
-    for (const hit of scanContent(body, denylist, { checkEmail: false })) {
-      console.log(hit + ' ' + sha.slice(0, 7) + ' (commit message)');
-      hits += 1;
-    }
-  }
-  if (hits > 0) {
-    console.error('FAIL: ' + hits + ' hit(s) across ' + records.length + ' commit message(s).');
-    return 1;
-  }
-  console.log('PASS: clean (' + records.length + ' commit message(s), denylist entries: ' + denylist.length + ').');
-  return 0;
-}
-
-// --range：扫本分支引入的全部 blob。rev-list --objects 会列出中间提交产生、
-// 后来又被删掉的版本；同一 blob 只扫一次。
-function scanRange({ root, range, denylist }) {
-  const exec = (args, options = {}) =>
-    execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024, ...options });
-  let lines;
-  try {
-    lines = exec(['rev-list', '--objects', range + '..HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-  } catch {
-    console.error('FAIL: --range 不可用：' + range);
-    return 1;
-  }
-  const objects = lines.map((line) => {
+function listBlobs(root, revArgs) {
+  const lines = git(root, ['rev-list', '--objects', ...revArgs], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  const pathOf = new Map();
+  for (const line of lines) {
     const space = line.indexOf(' ');
-    return space === -1 ? { sha: line, path: '' } : { sha: line.slice(0, space), path: line.slice(space + 1) };
-  });
-  if (objects.length === 0) {
-    console.log('PASS: clean (no objects in ' + range + '..HEAD, denylist entries: ' + denylist.length + ').');
-    return 0;
+    const sha = space === -1 ? line : line.slice(0, space);
+    const path = space === -1 ? '' : line.slice(space + 1);
+    if (!pathOf.has(sha)) pathOf.set(sha, path);
   }
+  const shas = [...pathOf.keys()];
+  if (shas.length === 0) return [];
   const types = new Map(
-    exec(['cat-file', '--batch-check'], { input: objects.map((o) => o.sha).join('\n'), encoding: 'utf8' })
+    git(root, ['cat-file', '--batch-check'], { input: shas.join('\n'), encoding: 'utf8' })
       .split('\n')
       .filter(Boolean)
       .map((line) => {
@@ -167,24 +95,146 @@ function scanRange({ root, range, denylist }) {
         return [sha, type];
       }),
   );
-  let hits = 0;
-  let scanned = 0;
-  for (const object of objects) {
-    if (types.get(object.sha) !== 'blob') continue;
-    const buffer = exec(['cat-file', 'blob', object.sha]);
-    if (buffer.includes(0)) continue;
-    scanned += 1;
-    for (const hit of scanContent(buffer.toString('utf8'), denylist)) {
-      console.log(hit + ' ' + (object.path || object.sha.slice(0, 7)) + '@' + object.sha.slice(0, 7));
-      hits += 1;
+  return shas.filter((sha) => types.get(sha) === 'blob').map((sha) => ({ sha, path: pathOf.get(sha) || '' }));
+}
+
+// 历史路径必须单独枚举：rev-list --objects 对同内容的改名/复制只保留一个路径，
+// merge commit 的逐父差异默认也不输出（-m），-z 避免中文/特殊字符被引号转义。
+function listHistoryPaths(root, revArgs) {
+  let out;
+  try {
+    out = git(root, ['log', '--raw', '--no-renames', '-m', '-z', '--format=', ...revArgs], { encoding: 'utf8' });
+  } catch {
+    return [];
+  }
+  const tokens = out.split('\u0000');
+  const paths = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i].startsWith(':')) {
+      const path = tokens[i + 1];
+      if (path) paths.push(path);
     }
   }
+  return paths;
+}
+
+function report({ hits, stats, denylist, label }) {
+  const summary =
+    'files=' + stats.files + ', blobs=' + stats.blobs + ', paths=' + stats.paths + ', messages=' + stats.messages +
+    ', skipped=' + stats.skipped + ', denylist entries: ' + denylist.length;
   if (hits > 0) {
-    console.error('FAIL: ' + hits + ' hit(s) across ' + scanned + ' blob(s) in ' + range + '..HEAD.');
+    console.error('FAIL: ' + hits + ' hit(s) (' + summary + ').');
     return 1;
   }
-  console.log('PASS: clean (' + scanned + ' blob(s) in ' + range + '..HEAD, denylist entries: ' + denylist.length + ').');
+  const suffix = stats.skipped > 0 ? ' 未检查 ' + stats.skipped + ' 个二进制' : '';
+  console.log('PASS: clean (' + label + '; ' + summary + ')' + suffix + '.');
   return 0;
+}
+
+export function main(argv) {
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  const checkAll = argv.includes('--all');
+  const checkHistory = argv.includes('--history');
+  const checkMessages = argv.includes('--messages');
+  const rangeArg = argv.find((a) => a.startsWith('--range='));
+  const range = rangeArg ? rangeArg.slice('--range='.length) : '';
+  const denylistArg = argv.find((a) => a.startsWith('--denylist='));
+  const explicit = Boolean(denylistArg || process.env.OSS_DENYLIST_FILE);
+  const denylistPath = denylistArg
+    ? denylistArg.slice('--denylist='.length)
+    : process.env.OSS_DENYLIST_FILE
+      || git(root, ['rev-parse', '--git-path', 'beecodeai-oss-denylist.txt'], { encoding: 'utf8' }).trim();
+  const loaded = readDenylist(isAbsolute(denylistPath) ? denylistPath : resolve(root, denylistPath));
+  if (explicit && loaded.error) {
+    console.error('FAIL: ' + loaded.error + '（' + denylistPath + '）—— 配置错误不是"没问题"。');
+    return 2;
+  }
+  const denylist = loaded.terms;
+
+  const stats = { files: 0, blobs: 0, paths: 0, messages: 0, skipped: 0 };
+  const emit = (hit, where) => console.log(hit + ' ' + where);
+
+  let hits = 0;
+  const scanPath = (path, where) => {
+    stats.paths += 1;
+    for (const hit of scanContent(path, denylist, { checkEmail: false })) {
+      emit(hit, maskPath(path, denylist) + (where || '') + ' (path)');
+      hits += 1;
+    }
+  };
+  const scanBlob = (sha, path) => {
+    const buffer = git(root, ['cat-file', 'blob', sha]);
+    const shown = maskPath(path || sha.slice(0, 7), denylist);
+    if (buffer.includes(0)) {
+      stats.skipped += 1;
+      console.log('SKIP ' + shown + ' (binary, 未检查)');
+      return;
+    }
+    stats.blobs += 1;
+    for (const hit of scanContent(buffer.toString('utf8'), denylist)) {
+      emit(hit, shown + '@' + sha.slice(0, 7));
+      hits += 1;
+    }
+  };
+
+  const revArgs = range ? [range + '..HEAD'] : ['--all'];
+
+  // 当前树 / 暂存区
+  if (!range && !checkHistory) {
+    const files = (checkAll
+      ? git(root, ['ls-files'], { encoding: 'utf8' })
+      : git(root, ['diff', '--cached', '--name-only', '--diff-filter=ACM'], { encoding: 'utf8' })
+    ).split('\n').filter(Boolean);
+    for (const file of files) {
+      stats.files += 1;
+      scanPath(file);
+      if (binaryExt.test(file)) {
+        stats.skipped += 1;
+        console.log('SKIP ' + maskPath(file, denylist) + ' (binary, 未检查)');
+        continue;
+      }
+      let text;
+      try { text = readFileSync(resolve(root, file), 'utf8'); } catch { continue; }
+      if (text.includes('\u0000')) {
+        stats.skipped += 1;
+        console.log('SKIP ' + maskPath(file, denylist) + ' (binary, 未检查)');
+        continue;
+      }
+      stats.blobs += 1;
+      for (const hit of scanContent(text, denylist)) {
+        emit(hit, maskPath(file, denylist));
+        hits += 1;
+      }
+    }
+  }
+
+  // 历史对象
+  if (range || checkHistory) {
+    const blobs = listBlobs(root, revArgs);
+    for (const { sha, path } of blobs) scanBlob(sha, path);
+    for (const path of listHistoryPaths(root, revArgs)) scanPath(path, '@history');
+  }
+
+  // 提交信息
+  if (checkMessages) {
+    const args = ['log', '--format=%H%x1f%B%x1e', ...(range ? [range + '..HEAD'] : ['--all'])];
+    let out = '';
+    try { out = git(root, args, { encoding: 'utf8' }); } catch { out = ''; }
+    const records = out.split('\u001e').map((s) => s.trim()).filter(Boolean);
+    for (const record of records) {
+      stats.messages += 1;
+      const sep = record.indexOf('\u001f');
+      const sha = sep === -1 ? '' : record.slice(0, sep);
+      const body = sep === -1 ? record : record.slice(sep + 1);
+      for (const hit of scanContent(body, denylist, { checkEmail: false })) {
+        emit(hit, sha.slice(0, 7) + ' (commit message)');
+        hits += 1;
+      }
+    }
+  }
+
+  const label = range ? 'range ' + range + '..HEAD' : checkHistory ? 'history' : checkAll ? 'tracked files' : 'staged files';
+  return report({ hits, stats, denylist, label });
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

@@ -1,0 +1,53 @@
+# 密钥扫描的唯一规则来源：PR 门禁、夜间全量、pre-commit 共用。
+# [extend] 不能删：只写自定义规则而不 extend，内置 222 条会被整体替换掉。
+[extend]
+useDefault = true
+
+# gitleaks 没有 deepseek 规则；沿用精确格式，不用泛化的 sk- 前缀（会误伤 sk-agent-session）。
+[[rules]]
+id = "deepseek-api-key"
+description = "DeepSeek API key"
+regex = '''(?i)\bsk-[0-9a-f]{20,}\b'''
+keywords = ["sk-"]
+
+[[rules]]
+id = "mimo-api-key"
+description = "MiMo API key"
+regex = '''(?i)\btp-[A-Za-z0-9]{20,}\b'''
+keywords = ["tp-"]
+
+# 本仓库实际泄漏过的格式，补专有规则，避免只靠通用规则兜。
+[[rules]]
+id = "zai-api-key"
+description = "Z.ai / GLM API key"
+regex = '''\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b'''
+keywords = ["apiKey", "api_key"]
+
+# 白名单挂在 generic-api-key 这一条规则下，只对它生效；
+# 同一文件里的 AWS / GitHub 等专有规则照常扫，不按路径开白。
+[[rules]]
+id = "generic-api-key"
+
+  # URL 的端口/路径片段被误当成密钥（如 api.deepseek.com:443/anthropic）
+  [[rules.allowlists]]
+  description = "URL 端口/路径片段"
+  regexTarget = "secret"
+  regexes = ['''^[0-9]{2,5}/[a-z][a-z0-9-]*$''']
+
+  # 本仓库约定的假凭据标记：测试夹具一律带 CANARY
+  [[rules.allowlists]]
+  description = "CANARY 标记的假凭据"
+  regexTarget = "secret"
+  regexes = ['''^(?:[A-Za-z0-9]+-)?CANARY(?:[-A-Za-z0-9]*)$''']
+
+  # 迁移清单里的表结构哈希是 64 位十六进制
+  [[rules.allowlists]]
+  description = "表结构哈希"
+  regexTarget = "secret"
+  regexes = ['''^[0-9a-f]{64}$''']
+
+  # RFC 2606 保留的 .test 域名下的 URL 一定是夹具
+  [[rules.allowlists]]
+  description = "保留测试域名"
+  regexTarget = "line"
+  regexes = ['''https://server\.test/''']

@@ -28,12 +28,34 @@ jobs:
 
       - name: 全库开源扫描
         run: |
-          # 每天兜一次底：全库文件内容 + 提交信息 + 提交身份。PR 门禁只查本 PR 引入的内容。
+          # 每天兜一次底：文件内容 + 历史路径 + 提交信息 + 提交身份。PR 门禁只查本 PR 引入的内容。
           denylist=/etc/beecodeai-ci/oss-denylist.txt
-          test -f "$denylist" || { echo "FAIL: 缺少词表 $denylist（见 deploy/ci/README.md）"; exit 1; }
-          node deploy/oss-preflight.mjs --all --denylist="$denylist"
-          node deploy/oss-preflight.mjs --all --messages --denylist="$denylist"
+          test -r "$denylist" && test -s "$denylist" || { echo "FAIL: 词表不可读或为空：$denylist（见 deploy/ci/README.md）"; exit 1; }
+          node deploy/oss-preflight.mjs --all --history --denylist="$denylist"
+          node deploy/oss-preflight.mjs --all --history --messages --denylist="$denylist"
           node deploy/check-commit-identity.mjs --all
+
+      - name: 依赖公告检查
+        run: node deploy/ci/check-dependencies.mjs --mode full --components webapp,server,daemon
+
+      - name: 密钥扫描（离线，全历史）
+        run: |
+          command -v gitleaks >/dev/null || { echo "FAIL: 缺少 gitleaks（安装见 deploy/ci/README.md）"; exit 1; }
+          command -v kingfisher >/dev/null || { echo "FAIL: 缺少 kingfisher（安装见 deploy/ci/README.md）"; exit 1; }
+          # baseline 只登记「已知、负责人已接手处置」的历史命中；不存在时按无 baseline 跑。
+          if [ -f /etc/beecodeai-ci/gitleaks-baseline.json ]; then
+            gitleaks git --no-banner --redact -b /etc/beecodeai-ci/gitleaks-baseline.json .
+          else
+            gitleaks git --no-banner --redact .
+          fi
+          if [ -f /etc/beecodeai-ci/kingfisher-baseline.yml ]; then
+            kingfisher scan . --git-history full --no-validate --no-update-check \
+              --baseline-file /etc/beecodeai-ci/kingfisher-baseline.yml \
+              --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
+          else
+            kingfisher scan . --git-history full --no-validate --no-update-check \
+              --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
+          fi
 
       - name: 全量门禁
         env:
