@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { recordAudit, requireAuditActor } from './audit.js'
+import { recordAudit, recordAuditStandalone, requireAuditActor } from './audit.js'
 import { parse, type Register } from './business-shared.js'
 import { GITEA_URL_KEY, validateGiteaBaseUrl } from './gitea-config.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -44,9 +44,21 @@ const listConfig: RpcHandler = async (ctx, raw) => {
   const input = parse(listSchema, raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'user') throw new RpcError('PermissionDenied', '仅用户账号可以读取服务端配置')
+  // 实际返回的分组：省略 group 时固定是 search（与 listServerConfigs 的默认值同源）。
+  const group = input.group ?? 'search'
   const rows = await readServerConfigRows(ctx.deps.db.orm, ctx.deps.secretBox)
+  // 读取密钥留痕：只记读取范围，不记任何值（value / inheritedValue / issuer）。
+  // 写失败 fail-closed：审计缺失时不把密钥交出去（与 credential/reveal 同口径）。
+  await recordAuditStandalone(ctx.deps.db.orm, {
+    action: 'serverConfig/list',
+    targetType: 'serverConfig',
+    targetId: group,
+    actor: await requireAuditActor(ctx),
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+  })
   return {
-    ...listServerConfigs(rows, process.env, input.group ?? 'search'),
+    ...listServerConfigs(rows, process.env, group),
     issuer: ctx.deps.publicUrl,
   }
 }
