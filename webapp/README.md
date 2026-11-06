@@ -190,9 +190,11 @@ adb shell am start -n com.beecodeai.app.<代号>/com.beecodeai.app.MainActivity
 #    可查看 console 日志、DOM 结构、Network 请求
 ```
 
+prod 包已关闭 WebView 远程调试，且构建为不可调试（`debuggable=false`）；`chrome://inspect`、`run-as` 都不可用。需要真机调试请安装非 prod 代号的包（如 `t<任务号>`、`acceptance`）。
+
 ### 日志查看
 
-APP 内置了全局诊断系统。所有包都关闭 Capacitor 插件日志（`android.loggingBehavior: none`），既不桥接 console，也不输出插件入参/结果（避免 human session token 等凭据进日志）。需要日志时用 `chrome://inspect`（`webContentsDebuggingEnabled` 一直开着）或 `window.__APP_DIAGNOSTICS__`。
+APP 内置了全局诊断系统。所有包都关闭 Capacitor 插件日志（`android.loggingBehavior: none`），既不桥接 console，也不输出插件入参/结果（避免 human session token 等凭据进日志）。需要日志时用 `chrome://inspect`（仅非 prod 包可调试；prod 包已关闭 WebView 调试且不可调试，无法远程读取 console 和 `window.__APP_DIAGNOSTICS__`）。
 
 ```bash
 # 只过滤 Capacitor + Chromium 的系统日志（不含页面 console）
@@ -238,7 +240,7 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 真实三模块浏览器验收 | `npm run acceptance:webapp-e2e` |
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
-| 同步 Android | `npx cap sync android` |
+| 同步 Android | `BEECODEAI_APP_ENV=<代号> npx cap sync android` |
 | 构建标准版包 | `cd android && ./gradlew assembleStandardDebug -PbeecodeaiDeployment=<代号>` |
 | 构建手机服务端版包 | `cd android && ./gradlew assembleServerDebug -PbeecodeaiDeployment=<代号>` |
 | 同步 iOS | `npm run ios:sync -- --deployment <代号>` |

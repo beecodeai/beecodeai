@@ -13,8 +13,8 @@ CDP (Chrome DevTools Protocol) 移动端布局调试工具
   坐标才是金标准。
 
 前置条件：
-  1. APP 开启 WebView 调试：capacitor.config.ts 中
-     android.webContentsDebuggingEnabled = true
+  1. 装非 prod 包：prod 关闭 WebView 调试且不可调试（debuggable=false），
+     其余部署代号在 capacitor.config.ts 的 android.webContentsDebuggingEnabled 开启
   2. adb 连接设备，定位 WebView devtools socket（每个 WebView 进程一个）：
        adb shell cat /proc/net/unix | grep webview_devtools_remote
      形如 @webview_devtools_remote_<pid>
