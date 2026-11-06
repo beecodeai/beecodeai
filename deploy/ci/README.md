@@ -51,7 +51,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 提交身份另有一条检查：`deploy/check-commit-identity.mjs`——作者或提交人的名称 / 邮箱命中 AI/Agent 清单即失败。名称整串或**切词**命中都算（`Claude Code`、`OpenAI Codex`、`GPT-Astra` 都会被拦）。它只查身份，不查正文：`claude` / `codex` / `DSH` 在产品里是运行时名字，正文出现是正常的。
 
-**私有身份项不进仓库**：通过 `--denylist=<path>` 指定仓库外清单（默认用 runner 上的 `/etc/beecodeai-ci/identity-denylist.txt`，一行一个名字，空行与 `#` 开头忽略）。命中方式与内置规则一致：整串或切词命中都算。**显式指定了清单却读不到或为空时退出码 2**——配置错误不能当成"检查通过"；不传该参数时只跑内置的 AI 名称规则（本地开发边界）。
+**私有身份项不进仓库**：通过 `--denylist=<path>` 指定仓库外清单（工作流使用 runner 上的 `/etc/beecodeai-ci/identity-denylist.txt`；格式是一行一个名字，空行与 `#` 开头忽略）。命中方式与内置规则一致：整串或切词命中都算。**显式指定了清单却读不到或为空时退出码 2**——配置错误不能当成"检查通过"；不传该参数时只跑内置的 AI 名称规则（本地开发边界）。
 
 ## 密钥扫描（gitleaks + Kingfisher）
 
