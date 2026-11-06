@@ -2,11 +2,14 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }))
+const { spawnMock, spawnSyncMock } = vi.hoisted(() => ({
+  spawnMock: vi.fn(),
+  spawnSyncMock: vi.fn(),
+}))
 
 vi.mock('node:child_process', async () => {
   const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process')
-  return { ...actual, spawn: spawnMock }
+  return { ...actual, spawn: spawnMock, spawnSync: spawnSyncMock }
 })
 
 import { runLoginShellProcess } from '../../src/services/login-shell'
@@ -22,6 +25,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   spawnMock.mockReset()
+  spawnSyncMock.mockReset()
 })
 
 describe('runLoginShellProcess lifecycle', () => {
@@ -61,6 +65,129 @@ describe('runLoginShellProcess lifecycle', () => {
     await vi.runAllTimersAsync()
 
     await expect(outcome).resolves.toEqual({ status: 'resolved', value: Buffer.alloc(0) })
+  })
+
+  it('settles when the direct child exits but a descendant keeps stdio open', async () => {
+    vi.useFakeTimers()
+    const child = new FakeChild()
+    spawnMock.mockReturnValue(child)
+    vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+      if (signal === 0) {
+        // 进程组已不存在：cleanupExitedProcessGroup 的探测以此收口。
+        const error = new Error('process group not found') as NodeJS.ErrnoException
+        error.code = 'ESRCH'
+        throw error
+      }
+      return true
+    })
+
+    const running = runLoginShellProcess({
+      cwd: process.cwd(),
+      executable: 'git',
+      timeoutMs: 180_000,
+      captureStdout: true,
+      resolvedEnv: {},
+      label: 'stdio-holder-test',
+    })
+    const outcome = running.then(
+      (value) => ({ status: 'resolved' as const, value }),
+      (error: unknown) => ({ status: 'rejected' as const, error }),
+    )
+    await Promise.resolve()
+    child.stdout.write('partial output')
+    child.emit('exit', 0, null)
+    // 孙进程还占着管道：close 永远不来。没有排空窗口时这里会永久悬挂。
+    const beforeDrain = Promise.race([
+      outcome,
+      new Promise<{ status: 'pending' }>((resolve) => {
+        setTimeout(() => resolve({ status: 'pending' }), 1_000)
+      }),
+    ])
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(beforeDrain).resolves.toEqual({ status: 'pending' })
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(outcome).resolves.toEqual({
+      status: 'resolved',
+      value: Buffer.from('partial output'),
+    })
+  })
+
+  it('rejects with the timeout error even when stdio never closes', async () => {
+    vi.useFakeTimers()
+    const child = new FakeChild()
+    spawnMock.mockReturnValue(child)
+    vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+      if (signal === 0) {
+        // 进程组已不存在：cleanupExitedProcessGroup 的探测以此收口。
+        const error = new Error('process group not found') as NodeJS.ErrnoException
+        error.code = 'ESRCH'
+        throw error
+      }
+      return true
+    })
+
+    const running = runLoginShellProcess({
+      cwd: process.cwd(),
+      executable: 'git',
+      timeoutMs: 180_000,
+      captureStderr: true,
+      resolvedEnv: {},
+      label: 'timeout-without-close-test',
+    })
+    const outcome = running.then(
+      (value) => ({ status: 'resolved' as const, value }),
+      (error: unknown) => ({ status: 'rejected' as const, error }),
+    )
+    await Promise.resolve()
+    child.stderr.write('fatal: could not read Username\n')
+    await vi.advanceTimersByTimeAsync(180_000)
+    child.emit('exit', 1, null)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    await expect(outcome).resolves.toMatchObject({
+      status: 'rejected',
+      error: {
+        kind: 'timeout',
+        details: { stderr: Buffer.from('fatal: could not read Username\n') },
+      },
+    })
+  })
+
+  it('kills the whole process tree on Windows so descendants release stdio', async () => {
+    vi.useFakeTimers()
+    const child = new FakeChild()
+    spawnMock.mockReturnValue(child)
+    const originalPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      const running = runLoginShellProcess({
+        cwd: process.cwd(),
+        executable: 'git',
+        timeoutMs: 1_000,
+        resolvedEnv: {},
+        label: 'windows-tree-kill-test',
+      })
+      const outcome = running.then(
+        (value) => ({ status: 'resolved' as const, value }),
+        (error: unknown) => ({ status: 'rejected' as const, error }),
+      )
+      await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      // Windows 上 git 是包装器 + 真 git 两层：只 child.kill 杀不到子孙，管道永远不关。
+      expect(spawnSyncMock).toHaveBeenCalledWith(
+        'taskkill',
+        ['/PID', String(child.pid), '/T', '/F'],
+        expect.objectContaining({ stdio: 'ignore', timeout: 5_000 }),
+      )
+
+      child.emit('exit', 1, null)
+      child.emit('close', 1, null)
+      await expect(outcome).resolves.toMatchObject({ status: 'rejected' })
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
+    }
   })
 
   it('reports cleanup failure without waiting for stdio close', async () => {

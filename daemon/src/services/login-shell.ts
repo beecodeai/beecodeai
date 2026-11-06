@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -510,6 +510,12 @@ function killProcessTree(child: {
   child.kill('SIGKILL')
 }
 
+/** `close` 迟迟不来时，等管道排空的上限；到点主动断开 stdio 结算。 */
+const STDIO_DRAIN_TIMEOUT_MS = 2_000
+
+/** taskkill 是同步阻塞调用，给它一个上界，避免它卡住时冻死 daemon 的事件循环。 */
+const TASKKILL_TIMEOUT_MS = 5_000
+
 function killCommandProcessTree(child: {
   pid?: number
   kill: (signal?: NodeJS.Signals) => boolean
@@ -521,6 +527,21 @@ function killCommandProcessTree(child: {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
       throw error
+    }
+  }
+  // Windows 上 git 是「包装器 → 真 git」两层：child.kill 只杀得到包装器，真 git 继续持有
+  // 继承来的 stdout/stderr，close 永远不到。taskkill /T 按进程树杀，且必须在包装器还活着
+  // 时做（包装器一死就枚举不到子孙）。
+  if (process.platform === 'win32' && child.pid) {
+    try {
+      // 必须带 timeout：spawnSync 是同步阻塞，taskkill 卡住会冻死整个 daemon 的事件循环。
+      spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: TASKKILL_TIMEOUT_MS,
+      })
+    } catch {
+      // 树杀失败不改变结算路径：exit 之后仍会有界结算兜底。
     }
   }
   child.kill('SIGKILL')
@@ -673,14 +694,31 @@ export function runLoginShellProcess(
             ),
           )
         })
+        let drainTimer: NodeJS.Timeout | undefined
         child.once('exit', (code, signal) => {
           clearTimeout(timer)
           cleanup = cleanupExitedProcessGroup(child).catch((error) => {
             cleanupFailure = createCleanupFailure(error, code, signal)
             finish(cleanupFailure)
           })
+          // 直接子进程退出后，孙进程可能还占着继承来的 stdout/stderr，而 close 等的是管道
+          // 全部关闭 —— 那可能永远不来（Windows 的 git 包装器被杀、真 git 活着）。给管道
+          // 一个排空窗口，到点主动断开并结算，避免整条 prepare 永久悬挂在 await 上。
+          drainTimer = setTimeout(() => {
+            stdout?.destroy()
+            stderr?.destroy()
+            void settleFromExit(code, signal)
+          }, STDIO_DRAIN_TIMEOUT_MS)
         })
-        child.once('close', async (code, signal) => {
+        child.once('close', (code, signal) => {
+          clearTimeout(drainTimer)
+          void settleFromExit(code, signal)
+        })
+
+        async function settleFromExit(
+          code: number | null,
+          signal: NodeJS.Signals | null,
+        ): Promise<void> {
           await cleanup
           if (cleanupFailure) {
             finish(cleanupFailure)
@@ -710,7 +748,7 @@ export function runLoginShellProcess(
             undefined,
             captureStderr ? { stdout: result, stderr: Buffer.concat(stderrChunks) } : result,
           )
-        })
+        }
 
         function finish(
           error?: Error,
