@@ -33,7 +33,7 @@ jobs:
           test -r "$denylist" && test -s "$denylist" || { echo "FAIL: 词表不可读或为空：$denylist（见 deploy/ci/README.md）"; exit 1; }
           node deploy/oss-preflight.mjs --all --history --denylist="$denylist"
           node deploy/oss-preflight.mjs --all --history --messages --denylist="$denylist"
-          node deploy/check-commit-identity.mjs --all
+          node deploy/check-commit-identity.mjs --denylist=/etc/beecodeai-ci/identity-denylist.txt --all
 
       - name: 依赖公告检查
         # 与密钥扫描互相独立：任一步骤失败都不跳过后面的检查。
