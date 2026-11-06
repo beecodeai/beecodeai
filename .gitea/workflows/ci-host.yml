@@ -40,29 +40,31 @@ jobs:
         if: always()
         run: node deploy/ci/check-dependencies.mjs --mode full --components webapp,server,daemon
 
-      - name: 密钥扫描（离线，全历史）
-        # 依赖公告预期会红，不能让红跳过密钥扫描——各检查独立跑完，作业最终仍为失败。
+      - name: 密钥扫描（gitleaks，全历史）
+        # 与依赖公告、Kingfisher 互相独立：任一报红都不跳过其余检查。
         if: always()
         run: |
           command -v gitleaks >/dev/null || { echo "FAIL: 缺少 gitleaks（安装见 deploy/ci/README.md）"; exit 1; }
+          # 不再接 baseline：假值靠 TEST_ONLY_FAKE 标记按值放行，其余命中一律报红。
+          gitleaks git --no-banner --redact .
+
+      - name: 密钥扫描（Kingfisher，全历史）
+        if: always()
+        run: |
           command -v kingfisher >/dev/null || { echo "FAIL: 缺少 kingfisher（安装见 deploy/ci/README.md）"; exit 1; }
-          # baseline 只登记「已知、负责人已接手处置」的历史命中；不存在时按无 baseline 跑。
-          if [ -f /etc/beecodeai-ci/gitleaks-baseline.json ]; then
-            gitleaks git --no-banner --redact -b /etc/beecodeai-ci/gitleaks-baseline.json .
-          else
-            gitleaks git --no-banner --redact .
-          fi
           # --redact 必须加：实测不加时 SARIF 里是明文密钥（2 次），加了才变成哈希。
           # 清理必须用 EXIT trap：Kingfisher 有命中会退出 200，bash -e 下后面的 rm 不会执行。
           trap 'rm -f "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"' EXIT
-          if [ -f /etc/beecodeai-ci/kingfisher-baseline.yml ]; then
-            kingfisher scan . --git-history full --no-validate --no-update-check --redact \
-              --baseline-file /etc/beecodeai-ci/kingfisher-baseline.yml \
-              --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
-          else
-            kingfisher scan . --git-history full --no-validate --no-update-check --redact \
-              --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
-          fi
+          # 假值按「命中值」放行，两条规则并用；不用 baseline，也不按路径/域名放行。
+          # 1) 非 URI 假值：标记在值的任意位置（大小写不敏感、下划线可省），
+          #    这样 32 位十六进制开头、点后再接标记的厂商格式样本也能放行
+          # 2) URI 假值：锚定到口令位，避免只匹配到用户名
+          # 注意：URI 命中值包含用户名，若把标记写在用户名位，本规则会放过该 URI；
+          # 这种情形由 gitleaks 的 secretGroup 兜住（它只取口令段）。
+          kingfisher scan . --git-history full --no-validate --no-update-check --redact \
+            --skip-regex '(?i)test_?only_?fake' \
+            --skip-regex '(?i)://[^\s:@/]+:[^\s@/]*test_?only_?fake[^\s@/]*@' \
+            --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
 
       - name: 全量门禁
         if: always()

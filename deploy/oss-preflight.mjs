@@ -31,10 +31,19 @@ export const binaryExt = /\.(png|jpe?g|gif|webp|ico|bmp|avif|woff2?|ttf|otf|eot|
 // 3) 词表用子串匹配（覆盖 camelCase 与下划线紧贴的名字）。
 // 命中只输出序号，不输出词本身——失败日志也不能泄露词表内容。
 // checkEmail=false 用于提交信息：作者邮箱随 git 元数据公开，身份由 check-commit-identity 判定。
+// 假值约定：命中值本身带 TEST_ONLY_FAKE 标记就跳过该条命中。
+// 只看这一次命中的值，不影响同一行其它内容（词表、邮箱、别的密钥照常检查）。
+const fakeMark = /test_?only_?fake/i;
+
 export function scanContent(text, denylist, { checkEmail = true } = {}) {
   const hits = [];
   for (const [name, re] of secretPatterns) {
-    if (re.test(text)) hits.push('SECRET ' + name);
+    const global = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+    for (const match of text.matchAll(global)) {
+      if (fakeMark.test(match[0])) continue;
+      hits.push('SECRET ' + name);
+      break;
+    }
   }
   if (checkEmail && personalMail.test(text)) {
     const found = text.match(new RegExp(personalMail.source, 'gi')) || [];
@@ -101,12 +110,8 @@ function listBlobs(root, revArgs) {
 // 历史路径必须单独枚举：rev-list --objects 对同内容的改名/复制只保留一个路径，
 // merge commit 的逐父差异默认也不输出（-m），-z 避免中文/特殊字符被引号转义。
 function listHistoryPaths(root, revArgs) {
-  let out;
-  try {
-    out = git(root, ['log', '--raw', '--no-renames', '-m', '-z', '--format=', ...revArgs], { encoding: 'utf8' });
-  } catch {
-    return [];
-  }
+  // 读不到历史路径就让上层失败（退出码 2），不能把"没查成"表现成"没问题"。
+  const out = git(root, ['log', '--raw', '--no-renames', '-m', '-z', '--format=', ...revArgs], { encoding: 'utf8' });
   const tokens = out.split('\u0000');
   const paths = [];
   for (let i = 0; i < tokens.length; i += 1) {
@@ -235,16 +240,26 @@ export function main(argv) {
 
   // 历史对象
   if (range || checkHistory) {
-    const blobs = listBlobs(root, revArgs);
-    scanBlobBatch(blobs);
-    for (const path of listHistoryPaths(root, revArgs)) scanPath(path, '@history');
+    try {
+      const blobs = listBlobs(root, revArgs);
+      scanBlobBatch(blobs);
+      for (const path of listHistoryPaths(root, revArgs)) scanPath(path, '@history');
+    } catch (error) {
+      console.error('FAIL: 读取历史对象失败（' + (error && error.message ? error.message.split('\n')[0] : 'unknown') + '）—— 没查成不等于没问题。');
+      return 2;
+    }
   }
 
   // 提交信息
   if (checkMessages) {
     const args = ['log', '--format=%H%x1f%B%x1e', ...(range ? [range + '..HEAD'] : ['--all'])];
     let out = '';
-    try { out = git(root, args, { encoding: 'utf8' }); } catch { out = ''; }
+    try {
+      out = git(root, args, { encoding: 'utf8' });
+    } catch (error) {
+      console.error('FAIL: 读取提交信息失败（' + (error && error.message ? error.message.split('\n')[0] : 'unknown') + '）—— 没查成不等于没问题。');
+      return 2;
+    }
     const records = out.split('\u001e').map((s) => s.trim()).filter(Boolean);
     for (const record of records) {
       stats.messages += 1;

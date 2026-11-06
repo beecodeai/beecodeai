@@ -3,7 +3,13 @@
 [extend]
 useDefault = true
 
-# gitleaks 没有 deepseek 规则；沿用精确格式，不用泛化的 sk- 前缀（会误伤 sk-agent-session）。
+# 假值约定（仅此一条全局例外）：测试用的假密钥必须一眼是假，
+# 判定对象是「扫描器提取出的密钥值」，不按路径、不按域名、不按整行放行。
+[[allowlists]]
+description = "假值标记（值级）"
+regexTarget = "secret"
+regexes = ['''^(?i).*test_?only_?fake.*$''']
+
 [[rules]]
 id = "deepseek-api-key"
 description = "DeepSeek API key"
@@ -22,44 +28,21 @@ id = "zai-api-key"
 description = "Z.ai / GLM API key"
 regex = '''\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b'''
 
-# 连接串里的明文口令：Kingfisher 的 generic-credential-uri 能识别，这里补等价规则，
-# 保证「Kingfisher baseline 只登记 gitleaks 也能识别的命中」这一准入条件成立。
+# 连接串里的明文口令（数据库、缓存、消息队列等）。
+# secretGroup = 1：只把「口令」这一段当作密钥值来判定，
+# 用户名里出现假值标记不能掩盖真实口令。
 [[rules]]
 id = "credential-in-uri"
 description = "URI 中的明文口令"
-regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|redis|mongodb(?:\+srv)?|amqp)://[^\s:@/]+:[^\s@/]{4,}@'''
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|redis|mongodb(?:\+srv)?|amqp)://[^\s:@/]+:([^\s@/]{4,})@'''
+secretGroup = 1
 
   [[rules.allowlists]]
-  description = "占位口令"
+  description = "口令位是变量或占位表达式（不是字面量口令）"
   regexTarget = "secret"
-  regexes = ['''^.*://[^:/]+:(?i)(password|passwd|pass|secret|changeme|change_me|your[_-]?password|example|test|root|postgres|user|admin|x{3,})\d*@.*$''', '''^.*://[^:/]+:\$\{[^}]+\}@.*$''', '''^.*://[^:/]+:<[^>]*>@.*$''', '''^.*://[^:/]+:\$[A-Za-z_][A-Za-z0-9_]*@.*$''', '''^.*://[^:/]+:\{[^}]*\}@.*$''']
-
-  [[rules.allowlists]]
-  description = "示例域名与本地回环"
-  regexTarget = "secret"
-  regexes = ['''^.*@(?i)(localhost|127\.0\.0\.1|[a-z0-9.-]+\.(test|example|invalid|local))(:\d+)?(/.*)?$''']
-
-# 白名单挂在 generic-api-key 这一条规则下，只对它生效；
-# 同一文件里的 AWS / GitHub 等专有规则照常扫，不按路径开白。
-[[rules]]
-id = "generic-api-key"
-
-  [[rules.allowlists]]
-  description = "URL 端口/路径片段"
-  regexTarget = "secret"
-  regexes = ['''^[0-9]{2,5}/[a-z][a-z0-9-]*$''']
-
-  [[rules.allowlists]]
-  description = "CANARY 标记的假凭据"
-  regexTarget = "secret"
-  regexes = ['''^(?:[A-Za-z0-9]+-)?CANARY(?:[-A-Za-z0-9]*)$''']
-
-  [[rules.allowlists]]
-  description = "表结构哈希"
-  regexTarget = "secret"
-  regexes = ['''^[0-9a-f]{64}$''']
-
-  [[rules.allowlists]]
-  description = "保留测试域名"
-  regexTarget = "line"
-  regexes = ['''https://server\.test/''']
+  regexes = [
+    '''^\$[A-Za-z_][A-Za-z0-9_]*$''',
+    '''^\$\{[^}]+\}$''',
+    '''^<[^>]*>$''',
+    '''^\{[^}]*\}$'''
+  ]
