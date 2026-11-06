@@ -52,14 +52,17 @@ jobs:
           else
             gitleaks git --no-banner --redact .
           fi
+          # --redact 必须加：实测不加时 SARIF 里是明文密钥（2 次），加了才变成哈希。
           if [ -f /etc/beecodeai-ci/kingfisher-baseline.yml ]; then
-            kingfisher scan . --git-history full --no-validate --no-update-check \
+            kingfisher scan . --git-history full --no-validate --no-update-check --redact \
               --baseline-file /etc/beecodeai-ci/kingfisher-baseline.yml \
               --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
           else
-            kingfisher scan . --git-history full --no-validate --no-update-check \
+            kingfisher scan . --git-history full --no-validate --no-update-check --redact \
               --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
           fi
+          # 产物不留存：作业结束即删，避免带哈希指纹的 SARIF 留在 runner 上。
+          rm -f "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
 
       - name: 全量门禁
         if: always()

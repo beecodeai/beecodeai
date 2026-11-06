@@ -60,6 +60,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - **baseline 语义差异（实测）**：gitleaks 按 `commit+file+line` 匹配，同一值换到新路径仍会报；Kingfisher 按**值**匹配，同一值换位置会被放过。因此 **Kingfisher baseline 只允许登记项目 gitleaks 规则也能识别的命中**，否则会形成两套工具都发现不了的盲区；该边界靠 gitleaks 兜底。
 - **已知夜间红项**：`compose.yaml:36` 的 `BEECODEAI_SERVER_SECRET_KEY`（本地试用值，文件已从树上删除）只被 Kingfisher 识别、gitleaks 无对应规则，按准入规则**不登记 baseline**，因此夜间的 Kingfisher 步骤会红。该项由开源清理任务（44700）跟踪，处置方式待负责人决定（针对性重写历史或接受该试用值公开）；轮换口令不会消除历史字符串。
 - baseline 文件：`/etc/beecodeai-ci/gitleaks-baseline.json`、`/etc/beecodeai-ci/kingfisher-baseline.yml`（root:ubuntu、0640）。两者都不含明文（gitleaks `--redact`；Kingfisher 存哈希指纹），但仍不放仓库。
+- **Kingfisher 必须带 `--redact`**：实测不加时，SARIF 产物里是**明文密钥**（同一合成值出现 2 次）；加了才是哈希，日志与 SARIF 均 0 明文。SARIF 写到 runner 临时目录后立即删除，不上传制品、不进仓库。
 - 安装（CI 主机，版本固定）：`gitleaks 8.30.1` 用官方 `checksums.txt` 校验；`kingfisher 2.16.0` **没有 CHECKSUM.txt**，用 GitHub API 的 `digest` 字段校验（`sha256:97cdbe77…`）。
 
 ## 依赖公告检查
