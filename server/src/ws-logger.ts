@@ -93,3 +93,15 @@ export function logWsRpc(
     durationMs,
   })
 }
+
+/** 全局事件判定/投递失败：fail-closed 丢弃这一条，不广播、不断连。 */
+export function logWsGlobalEventSkipped(error: unknown): void {
+  const detail = error as { message?: string; code?: string } | undefined
+  emit({
+    level: 'warn',
+    ws: 'global event',
+    result: 'skipped',
+    message: detail?.message ?? String(error),
+    ...(detail?.code === undefined ? {} : { code: detail.code }),
+  })
+}

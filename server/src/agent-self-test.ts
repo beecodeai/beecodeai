@@ -122,7 +122,7 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!agent) throw new RpcError('ObjectNotFound', '智能体不存在')
   const [computer] = await db
-    .select({ computerToken: computers.computerToken })
+    .select({ computerToken: computers.computerToken, ownerUserId: computers.ownerUserId })
     .from(computers)
     .where(and(eq(computers.id, agent.computerId), isNull(computers.deletedAt)))
     .limit(1)
@@ -159,6 +159,10 @@ export async function runAgentSelfTest(
         taskId: task.id,
         agentId,
         computerId: agent.computerId,
+        // 事件归属：自检任务在 system 团队下，三列同样写一次即不变。
+        teamId: systemTeamId,
+        ownerUserId: Number(computer.ownerUserId),
+        repoId: systemRepoId,
         desiredState: 'active',
         createdAt: at,
         updatedAt: at,

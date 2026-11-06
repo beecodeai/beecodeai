@@ -370,12 +370,14 @@ describe('server session control', () => {
     expect(
       await target.one('SELECT "desiredReason" FROM "sessions" WHERE "id"=$1', [session.id]),
     ).toEqual({ desiredReason: 'computer_deleted' })
-    expect(published).toEqual([
+    expect(published).toMatchObject([
       { type: 'task.updated', taskId: Number(t.id) },
       { type: 'session.updated', sessionId: session.id, taskId: Number(t.id) },
+      // 删除电脑本身也要发实体通知，owner 的其他端据此移除该电脑。
+      { type: 'computer.updated', computerId: c },
     ])
     await rpc('computer/delete', { id: c })
-    expect(published).toHaveLength(2)
+    expect(published).toHaveLength(3)
     const rejected = await fetch(`${base}/api/daemon/credential/materialize`, {
       method: 'POST',
       headers: {

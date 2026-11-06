@@ -1,6 +1,6 @@
 {
-  "id": "0d108699-118a-451c-9ffc-885cc449d30e",
-  "prevId": "00000000-0000-0000-0000-000000000000",
+  "id": "f4f3657e-ed36-4d8e-a87f-ef7fdcdef7ca",
+  "prevId": "0d108699-118a-451c-9ffc-885cc449d30e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2563,6 +2563,24 @@
         },
         "computerId": {
           "name": "computerId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "teamId": {
+          "name": "teamId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ownerUserId": {
+          "name": "ownerUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repoId": {
+          "name": "repoId",
           "type": "integer",
           "primaryKey": false,
           "notNull": true

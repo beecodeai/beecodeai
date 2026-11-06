@@ -1,5 +1,6 @@
 import type { GlobalStreamEvent } from '@/lib/schemas/index.js'
 import { useComputerStore } from '@/services/computer-store.js'
+import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 
@@ -82,6 +83,12 @@ export function handleGlobalEvent(event: GlobalStreamEvent | null | undefined): 
         updateLatestWhenSummaryUnknown: event.type === 'session.created',
       }),
     )
+    return
+  }
+  if (event.type === 'repo.updated') {
+    if (!event.repoId) return
+    // 删除也是这一种：取不到该库时 refreshRepo 会把它从本机 store 移除。
+    refreshOnce(`repo:${event.repoId}`, () => useRepoStore.getState().refreshRepo(event.repoId))
     return
   }
   if (event.type === 'computer.updated') {

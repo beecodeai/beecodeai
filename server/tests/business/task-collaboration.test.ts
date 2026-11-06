@@ -724,7 +724,9 @@ describe('task collaboration (S1)', () => {
     })
     expect(pinned.response.status).toBe(200)
     expect(Number(pinned.body.pinnedAt)).toBeGreaterThan(0)
-    expect(events).toContainEqual({ type: 'task.updated', taskId: Number(task.id) })
+    expect(
+      events.some((e) => e.type === 'task.updated' && Number(e.taskId) === Number(task.id)),
+    ).toBe(true)
     events.length = 0
     const watchedNoop = await agentRpc(computerTokenB, session2.id, 'task/setWatching', {
       id: task.id,
@@ -740,7 +742,9 @@ describe('task collaboration (S1)', () => {
     })
     expect(watchedOff.response.status).toBe(200)
     expect(watchedOff.body.watching).toBe(false)
-    expect(events).toContainEqual({ type: 'task.updated', taskId: Number(task.id) })
+    expect(
+      events.some((e) => e.type === 'task.updated' && Number(e.taskId) === Number(task.id)),
+    ).toBe(true)
     events.length = 0
     const watched = await agentRpc(computerTokenB, session2.id, 'task/setWatching', {
       id: task.id,
@@ -748,7 +752,9 @@ describe('task collaboration (S1)', () => {
     })
     expect(watched.response.status).toBe(200)
     expect(watched.body.watching).toBe(true)
-    expect(events).toContainEqual({ type: 'task.updated', taskId: Number(task.id) })
+    expect(
+      events.some((e) => e.type === 'task.updated' && Number(e.taskId) === Number(task.id)),
+    ).toBe(true)
     events.length = 0
     const pinnedAgain = await agentRpc(computerTokenB, session2.id, 'task/setPinned', {
       id: task.id,

@@ -868,7 +868,7 @@ it('writes exactly one system success comment for concurrent confirmed merges', 
   expect(events[0]?.content).toBe('变更已合并：[#42](https://github.com/acme/repo/pull/42)')
   expect(published).toHaveLength(1)
   expect(published[0]).toMatchObject({ type: 'pull_request_merged', taskId: 1 })
-  expect(projections.filter((event) => event.type === 'task.updated')).toEqual([
+  expect(projections.filter((event) => event.type === 'task.updated')).toMatchObject([
     { type: 'task.updated', taskId: 1 },
   ])
   const timeline = await rpc('task/getEvents', { taskId: 1 })

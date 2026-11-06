@@ -211,6 +211,14 @@ async function visibleRepoRow(orm: ReturnType<typeof db>, id: number) {
   return row
 }
 
+/**
+ * 代码库实体通知：客户端据此刷新或移除该库。
+ * 删除通知同样必须发出（判定侧不按「库是否已删」过滤），否则其他客户端不会移除条目。
+ */
+function publishRepoChange(ctx: Parameters<RpcHandler>[0], repoId: number, teamId: number): void {
+  ctx.deps.globalEvents.publish({ type: 'repo.updated', repoId, teamId })
+}
+
 const repoCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -328,6 +336,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       return row
     })
     clearRepoVisibilityCache()
+    publishRepoChange(ctx, Number(created.id), Number(created.teamId))
     let finalRow = created
     let pendingUserIds: number[] = []
     if (isBuiltin) {
@@ -398,7 +407,7 @@ const repoSetPinned: RpcHandler = async (ctx, raw) => {
   if (!(await canUseRepo(orm, actor, p.id)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   const [current] = await orm
-    .select({ pinnedAt: repos.pinnedAt })
+    .select({ pinnedAt: repos.pinnedAt, teamId: repos.teamId })
     .from(repos)
     .where(eq(repos.id, p.id))
     .limit(1)
@@ -410,6 +419,7 @@ const repoSetPinned: RpcHandler = async (ctx, raw) => {
     .set({ pinnedAt: p.pinned ? at : null, updatedAt: at })
     .where(eq(repos.id, p.id))
     .returning({ pinnedAt: repos.pinnedAt })
+  if (current) publishRepoChange(ctx, Number(p.id), Number(current.teamId))
   return { id: p.id, pinnedAt: row?.pinnedAt == null ? null : Number(row.pinnedAt) }
 }
 
@@ -424,6 +434,7 @@ const repoSetArchived: RpcHandler = async (ctx, raw) => {
   await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   const at = now()
+  const archiveEvent: { value: { repoId: number; teamId: number } | null } = { value: null }
   const result = await orm.transaction(async (tx) => {
     const [locked] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
     if (!locked || locked.deletedAt !== null) objectNotFound('repo', p.id)
@@ -455,11 +466,14 @@ const repoSetArchived: RpcHandler = async (ctx, raw) => {
       sourceIp: ctx.sourceIp ?? null,
       requestId: ctx.requestId,
     })
+    archiveEvent.value = { repoId: Number(locked.id), teamId: Number(locked.teamId) }
     return {
       archivedAt: row.archivedAt === null ? null : Number(row.archivedAt),
       pinnedAt: row.pinnedAt === null ? null : Number(row.pinnedAt),
     }
   })
+  if (archiveEvent.value)
+    publishRepoChange(ctx, archiveEvent.value.repoId, archiveEvent.value.teamId)
   return { id: p.id, ...result }
 }
 
@@ -655,6 +669,13 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
           .where(and(eq(tasks.repoId, p.id), eq(sessions.desiredState, 'active')))
         activeSessionCount = Number(sessionRow?.count ?? 0)
         await tx.update(tasks).set({ teamId: nextTeamId }).where(eq(tasks.repoId, p.id))
+        // 会话的 teamId 是库内任务归属的冗余副本，必须跟着走：否则库换团队后，
+        // 旧团队成员 HTTP 已读不到（403），却仍会收到该库会话的全局事件——
+        // 正是本任务要关掉的「HTTP 拒绝、WS 仍泄露」。
+        await tx.execute(sql`
+          UPDATE "sessions" SET "teamId" = ${nextTeamId}
+          WHERE "taskId" IN (SELECT "id" FROM "tasks" WHERE "repoId" = ${p.id})
+        `)
         movedTaskCount = Number(taskCountRow?.count ?? 0)
         await enqueueRepoSearchRefresh(tx, p.id, now())
         targetTeamName = await teamNameOf(orm, nextTeamId)
@@ -703,6 +724,9 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       throw mapRepoNameConflict(error)
     })
   clearRepoVisibilityCache()
+  publishRepoChange(ctx, Number(updated.id), Number(updated.teamId))
+  // 换团队时旧团队成员也要收到，否则他们的仓库列表会一直留着这一条。
+  if (changesTeam) publishRepoChange(ctx, Number(updated.id), currentTeamId)
   if (changesTeam) ctx.deps.accessChanges.publish([...oldTeamMembers])
   const nameChanged = p.name !== undefined && p.name !== current.name
   let final = updated
@@ -874,7 +898,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   const auditActor = await requireAuditActor(ctx)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
-  let result: { taskIds: number[]; affectedInTx: number[] }
+  let result: { taskIds: number[]; affectedInTx: number[]; repoId: number; teamId: number }
   try {
     result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
@@ -921,12 +945,19 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
-      return { taskIds: openTasks.map((task) => task.id), affectedInTx }
+      return {
+        taskIds: openTasks.map((task) => task.id),
+        affectedInTx,
+        repoId: Number(deleted.id),
+        teamId: Number(deleted.teamId),
+      }
     })
   } catch (error) {
     throw mapPostgresError(error)
   }
   clearRepoVisibilityCache()
+  // 删除通知必须发出：其他客户端据此把该库从列表移除（判定侧不按「库是否已删」过滤）。
+  publishRepoChange(ctx, result.repoId, result.teamId)
   let affectedPost: number[] = []
   try {
     const [repo] = await ctx.deps.db.orm
