@@ -158,7 +158,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     try {
       result = await this.run(ref.host, `/repos/${repositoryPath(ref)}/pulls/${ref.number}/merge`, {
         method: 'POST',
-        body: JSON.stringify({ Do: 'merge' }),
+        body: JSON.stringify({ Do: 'squash' }),
       })
     } catch (error) {
       const reason = error instanceof PullRequestCommandError ? error.reason : 'unavailable'

@@ -202,7 +202,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       'pr',
       'merge',
       ref.canonicalUrl,
-      '--merge',
+      '--squash',
     ])
   }
 

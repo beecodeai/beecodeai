@@ -183,6 +183,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         ref.repositoryPath,
         '--yes',
         '--auto-merge=false',
+        '--squash',
       ],
       { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } },
     )

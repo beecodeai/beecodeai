@@ -578,7 +578,7 @@ describe('pull request adapter registry', () => {
     expect(calls).toEqual([
       {
         binary: 'gh',
-        args: ['pr', 'merge', 'https://github.com/acme/mobile/pull/42', '--merge'],
+        args: ['pr', 'merge', 'https://github.com/acme/mobile/pull/42', '--squash'],
       },
     ])
   })
@@ -605,7 +605,16 @@ describe('pull request adapter registry', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({
       binary: 'glab',
-      args: ['mr', 'merge', '17', '--repo', 'group/sub/project', '--yes', '--auto-merge=false'],
+      args: [
+        'mr',
+        'merge',
+        '17',
+        '--repo',
+        'group/sub/project',
+        '--yes',
+        '--auto-merge=false',
+        '--squash',
+      ],
       options: {
         env: expect.objectContaining({ GITLAB_HOST: 'gitlab.example.test', NO_COLOR: '1' }),
       },
@@ -1344,7 +1353,7 @@ describe('pull request adapter registry', () => {
           'call',
           'gitee.merge_pull',
           '--args',
-          '{"owner":"acme","repo":"mobile","number":42,"merge_method":"merge","prune_source_branch":false,"close_related_issue":false}',
+          '{"owner":"acme","repo":"mobile","number":42,"merge_method":"squash","prune_source_branch":false,"close_related_issue":false}',
           '--output',
           'json',
         ],
