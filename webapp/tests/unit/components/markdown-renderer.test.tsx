@@ -492,7 +492,7 @@ describe('MarkdownRenderer', () => {
           content={`![图片](${ref})`}
           fileAccessPaths={{
             [ref]:
-              'https://server.test/api/file/access/stale?accessToken=1.1.TEST_ONLY_FAKE_token',
+              'https://server.test/api/file/access/stale?accessToken=1.1.TEST_ONLY_FAKE_token', // gitleaks:allow（测试 URL，不是真实 token）
           }}
         />,
       )

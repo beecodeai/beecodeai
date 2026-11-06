@@ -254,7 +254,7 @@ describe('LocalModelGateway privacy canary', () => {
         modelApi: 'openai.chat',
         proxy: {},
       })
-      const secret = 'sk-TEST_ONLY_FAKE_CREDENTIAL_123'
+      const secret = 'TEST_ONLY_FAKE_secret'
       await fetch(`${registered?.rewrittenBaseUrl}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` },

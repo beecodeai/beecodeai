@@ -16,8 +16,8 @@ export interface TeaArtifact {
   url: string
 }
 
-// 下列 sha256 是 dl.gitea.com 官方 .sha256 公布的校验值，用于校验下载结果；不是密钥，
-// 行尾 gitleaks:allow 只标注这一行，不影响其它规则。
+// 下列 sha256 是 dl.gitea.com 官方 .sha256 公布的校验值，用于校验下载结果；不是密钥。
+// 行尾 gitleaks:allow 是 gitleaks 的行级忽略：该行不再报告密钥命中。
 const TEA_ARTIFACTS: Readonly<Record<string, { file: string; sha256: string }>> = {
   'linux-x64': {
     file: 'tea-0.16.0-linux-amd64',

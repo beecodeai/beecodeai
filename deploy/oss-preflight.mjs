@@ -31,9 +31,9 @@ export const binaryExt = /\.(png|jpe?g|gif|webp|ico|bmp|avif|woff2?|ttf|otf|eot|
 // 3) 词表用子串匹配（覆盖 camelCase 与下划线紧贴的名字）。
 // 命中只输出序号，不输出词本身——失败日志也不能泄露词表内容。
 // checkEmail=false 用于提交信息：作者邮箱随 git 元数据公开，身份由 check-commit-identity 判定。
-// 假值约定：命中值本身带 TEST_ONLY_FAKE 或 CANARY 标记就跳过该条命中。
+// 假值约定：命中值本身带 TEST_ONLY_FAKE 标记就跳过该条命中。
 // 只看这一次命中的值，不影响同一行其它内容（词表、邮箱、别的密钥照常检查）。
-const fakeMark = /test_?only_?fake|canary/i;
+const fakeMark = /test_?only_?fake/i;
 
 export function scanContent(text, denylist, { checkEmail = true } = {}) {
   const hits = [];

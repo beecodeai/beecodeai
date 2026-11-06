@@ -34,8 +34,8 @@ describe('DeepSeek Harness launch config', () => {
     ['https://api.deepseek.com/anthropic', true],
     ['https://api.deepseek.com/anthropic/', true],
     ['https://API.DEEPSEEK.COM/anthropic', true],
-    ['https://api.deepseek.com:443/anthropic', true], // gitleaks:allow（URL 夹具，非密钥）
-    ['https://api.deepseek.com:8443/anthropic', false], // gitleaks:allow（URL 夹具，非密钥）
+    ['https://api.deepseek.com:443/anthropic', true], // gitleaks:allow（URL 夹具，端口/路径片段不是密钥）
+    ['https://api.deepseek.com:8443/anthropic', false], // gitleaks:allow（同上是 URL 夹具）
     ['https://api.deepseek.com.evil.io/anthropic', false],
     ['https://my-deepseek.com-proxy.io/anthropic', false],
     ['https://api.deepseek.com.cn/anthropic', false],
