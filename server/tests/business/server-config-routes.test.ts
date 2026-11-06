@@ -114,6 +114,89 @@ describe('serverConfig/list', () => {
   })
 })
 
+describe('serverConfig/list 读取审计', () => {
+  it('每次读取写一条：操作者 + 实际分组，且不含任何配置值', async () => {
+    await rpc('serverConfig/update', {
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', value: 'secret-read-by-audit' }],
+    })
+    const [superadmin] = await target.query<{ id: number }>(
+      'SELECT "id" FROM "users" ORDER BY "id" DESC LIMIT 1',
+    )
+
+    const listed = await rpc('serverConfig/list')
+    expect(listed.response.status).toBe(200)
+
+    const rows = await target.query<{
+      actorType: string
+      actorUserId: number | null
+      actorName: string | null
+      targetType: string
+      targetId: string | null
+      targetName: string | null
+      outcome: string
+      before: unknown
+      after: unknown
+    }>(
+      'SELECT "actorType","actorUserId","actorName","targetType","targetId","targetName","outcome","before","after" FROM "auditEvents" WHERE "action"=$1 ORDER BY "id"',
+      ['serverConfig/list'],
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      actorType: 'user',
+      actorUserId: Number(superadmin?.id),
+      targetType: 'serverConfig',
+      targetId: 'search',
+      targetName: null,
+      outcome: 'success',
+      before: null,
+      after: null,
+    })
+    const leaked = await target.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM "auditEvents" WHERE to_jsonb("auditEvents")::text LIKE $1',
+      ['%secret-read-by-audit%'],
+    )
+    expect(leaked[0]?.count).toBe(0)
+  })
+
+  it('记录的是实际返回的分组：group=gitea', async () => {
+    const listed = await rpc('serverConfig/list', { group: 'gitea' })
+    expect(listed.response.status).toBe(200)
+
+    const rows = await target.query<{ targetId: string }>(
+      'SELECT "targetId" FROM "auditEvents" WHERE "action"=$1 ORDER BY "id"',
+      ['serverConfig/list'],
+    )
+    expect(rows.map((row) => row.targetId)).toEqual(['gitea'])
+  })
+
+  it('每次读取各写一条', async () => {
+    await rpc('serverConfig/list')
+    await rpc('serverConfig/list')
+
+    const rows = await target.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM "auditEvents" WHERE "action"=$1',
+      ['serverConfig/list'],
+    )
+    expect(rows[0]?.count).toBe(2)
+  })
+
+  it('审计写失败时不返回配置值（读取 fail-closed）', async () => {
+    await rpc('serverConfig/update', {
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', value: 'secret-when-audit-broken' }],
+    })
+    await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
+    try {
+      const { response, body } = await rpc('serverConfig/list')
+      expect(response.status).toBe(500)
+      expect(body.code).toBe('InternalError')
+      expect(body).not.toHaveProperty('items')
+      expect(JSON.stringify(body)).not.toContain('secret-when-audit-broken')
+    } finally {
+      await target.query('ALTER TABLE "auditEvents_tmp" RENAME TO "auditEvents"')
+    }
+  })
+})
+
 describe('serverConfig/update', () => {
   it('writes keys, returns receipts in entry order, and reports effective sources', async () => {
     const first = await rpc('serverConfig/update', {
