@@ -104,9 +104,10 @@ export function release({
 	root = repoRoot,
 	distDir = join(root, "dist"),
 	buildDir = join(root, "build"),
-	installScriptPath = join(buildDir, "install.sh"),
 	quickInstallScriptPath = join(buildDir, "install-quick.sh"),
 	readmePath = join(buildDir, "deploy-assets", "README.md"),
+	cleanupScriptPath = join(buildDir, "deploy-assets", "cleanup-server-images.sh"),
+	backupDir = join(buildDir, "deploy-assets", "backup"),
 } = {}) {
 	const buildInfoPath = join(distDir, "build-info.json");
 	assertFile(buildInfoPath, "dist/build-info.json");
@@ -117,20 +118,22 @@ export function release({
 	const artifactsDir = join(buildDir, "server-artifacts", buildId);
 	assertFile(join(artifactsDir, "metadata.json"), "build/server-artifacts/<buildId>/metadata.json");
 	validateMetadata(artifactsDir, buildId);
-	assertFile(installScriptPath, "build/install.sh");
 	assertFile(quickInstallScriptPath, "build/install-quick.sh");
 	assertFile(readmePath, "build/deploy-assets/README.md");
+	assertFile(cleanupScriptPath, "build/deploy-assets/cleanup-server-images.sh");
+	assertFile(join(backupDir, "install.py"), "build/deploy-assets/backup/install.py");
 
 	const finalDir = join(distDir, "release", "beecodeai-" + buildId);
 	const staging = join(buildDir, ".release-staging-" + buildId);
 	rmSync(staging, { recursive: true, force: true });
 	mkdirSync(staging, { recursive: true });
 	try {
-		cpSync(installScriptPath, join(staging, "install.sh"));
-		chmodSync(join(staging, "install.sh"), 0o755);
-		// 一键安装器：与组件安装器并排放在包里，各装各的。
 		cpSync(quickInstallScriptPath, join(staging, "install-quick.sh"));
 		chmodSync(join(staging, "install-quick.sh"), 0o755);
+		// 两个独立运维工具：不再由安装器安装，随包放在根目录直接用。
+		cpSync(cleanupScriptPath, join(staging, "cleanup-server-images.sh"));
+		chmodSync(join(staging, "cleanup-server-images.sh"), 0o755);
+		cpSync(backupDir, join(staging, "backup"), { recursive: true });
 		cpSync(readmePath, join(staging, "README.md"));
 		chmodSync(join(staging, "README.md"), 0o644);
 
@@ -179,10 +182,8 @@ function printInstructions(result) {
 	console.log("");
 	console.log("Verify:");
 	console.log("  cd " + result.directory + " && sha256sum -c SHA256SUMS");
-	console.log("Install (一键安装，推荐):");
+	console.log("Install:");
 	console.log("  cd " + result.directory + " && ./install-quick.sh");
-	console.log("Install (组件安装器，完整能力):");
-	console.log("  cd " + result.directory + " && ./install.sh");
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

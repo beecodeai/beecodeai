@@ -92,9 +92,9 @@ SHA-512 crypt 哈希后替换。默认口令偏弱：交付客户前建议用 `-
 
 ## 安装产品
 
-本脚本只准备系统基线，不装产品。基线完成后，用离线包里的 `install.sh` 单独安装
+本脚本只准备系统基线，不装产品。基线完成后，用离线包里的 `install-quick.sh` 单独安装
 （见 `deploy/installer/README.md`）。登录码在安装后的 `config/deploy.env` 的 `BOOTSTRAP_CODE`
-（在线一键装的 `install-quick.sh` 会直接打印），用它给预创建的管理员设置密码。
+（安装器也会直接打印），用它给预创建的管理员设置密码。
 
 ## /home 从 BTRFS 顶层切换为 @home
 

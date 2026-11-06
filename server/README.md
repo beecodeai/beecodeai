@@ -74,4 +74,4 @@ node deploy/build-server.mjs  # or: just the base image (no /dl), building the h
 
 A bare `docker build -f server/Dockerfile .` therefore does not work on its own: the build context has no `build/server-dist` / `webapp/dist` until the host build has run.
 
-For a local image without the `/dl` payload use `node deploy/build-server.mjs` (target `server`); the deployable image uses target `server-with-artifacts`. Deploy through the generated package installer [`deploy/installer/install.sh`](../deploy/installer/install.sh): it starts PostgreSQL 17, Meilisearch and Server by default. See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.
+For a local image without the `/dl` payload use `node deploy/build-server.mjs` (target `server`); the deployable image uses target `server-with-artifacts`. Deploy through the generated package installer [`deploy/installer/install-quick.sh`](../deploy/installer/install-quick.sh): it starts PostgreSQL 17, Meilisearch and Server by default, or only Server when PostgreSQL / Meilisearch are maintained elsewhere (`--only-server`). See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.
