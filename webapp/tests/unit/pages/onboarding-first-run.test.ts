@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { closedScopeTeamId } from '@/services/task-store'
 import { type FirstRunInput, shouldShowOnboarding } from '@/pages/onboarding/first-run'
+import { closedScopeTeamId } from '@/services/task-store'
 
 const base: FirstRunInput = {
   agentsLoaded: true,
