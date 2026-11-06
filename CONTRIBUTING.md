@@ -42,7 +42,8 @@ git config core.hooksPath .husky
 - 改动走分支 + Pull Request，不直接推 `main`；
 - commit message 需包含独立一行 `ALL_TESTS_PASSED`（纯文档提交可用 `SKIP_TEST_CHECK=1`）；
 - 提交前跑对应组件的聚合门禁：server `bun run check`、daemon `bun run check`、webapp `npm run check`；
-- 改动包含数据库迁移时，先同步 `main`，按最新 `server/drizzle/meta/_journal.json` 生成迁移；编号冲突时重编号并重生成 tip 快照，同步内核迁移计数断言。
+- 改动包含数据库迁移时，先同步 `main`，按最新 `server/drizzle/meta/_journal.json` 生成迁移；编号冲突时重编号并重生成 tip 快照，同步内核迁移计数断言；
+- commit message 只写技术描述：**不写机器名、会话编号、任务编号、运行时长**这类内部现场信息。pr-gate 的「开源检查」会扫描 `origin/main..HEAD` 的提交信息（`deploy/oss-preflight.mjs --range=origin/main --messages`），命中即红；一旦合进主干，只能改写历史才能清掉。
 
 ## 开发者原创声明（DCO）
 
