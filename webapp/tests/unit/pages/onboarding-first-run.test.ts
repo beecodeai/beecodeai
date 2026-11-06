@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { closedScopeTeamId } from '@/services/task-store'
 import { type FirstRunInput, shouldShowOnboarding } from '@/pages/onboarding/first-run'
 
 const base: FirstRunInput = {
@@ -31,6 +32,17 @@ describe('shouldShowOnboarding', () => {
   it('已有任务（含已关闭）不显示', () => {
     expect(shouldShowOnboarding({ ...base, openTaskCount: 1 })).toBe(false)
     expect(shouldShowOnboarding({ ...base, closedTaskCount: 3 })).toBe(false)
+  })
+
+  it('默认团队（-1）与「我的」（-2）的 closed 范围是 null，首跑页仍会出现', () => {
+    // 布局层用 scope 比较：store 里记的 closedQueryTeamId 也是 scope，null === null 才算已加载
+    for (const teamId of [-1, -2]) {
+      const scope = closedScopeTeamId(teamId)
+      expect(scope).toBeNull()
+      const closedLoadedForTeam = true && scope === closedScopeTeamId(teamId)
+      expect(shouldShowOnboarding({ ...base, closedLoaded: closedLoadedForTeam })).toBe(true)
+    }
+    expect(closedScopeTeamId(5)).toBe(5)
   })
 
   it('已有智能体不显示（删过助手的老用户不会被拉回首跑）', () => {

@@ -162,7 +162,9 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
   const tabRef = useRef<ModelTab>(tab)
   tabRef.current = tab
   /** 助手已建好但后续步骤失败时复用它；配置变了就 update，避免重试多建一个或沿用旧配置。 */
-  const createdAgentRef = useRef<{ signature: string; id: number } | null>(null)
+  const createdAgentRef = useRef<{ signature: string; id: number; runtimeType: string } | null>(
+    null,
+  )
 
   // 选中引擎后查它的内置模型与协议（都来自既有 agent/modelOptions）
   useEffect(() => {
@@ -329,8 +331,12 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
         useBuiltin ? `builtin:${builtinModel}` : `provider:${providerId}:${modelId}:${modelApi}`,
       ].join('|')
       const existing = createdAgentRef.current
+      // agent 的 runtimeType 创建后不可改：引擎变了只能新建，其余配置变化走 update
+      if (existing !== null && existing.runtimeType !== engine.type) {
+        createdAgentRef.current = null
+      }
       let agentId: number
-      if (existing === null) {
+      if (createdAgentRef.current === null) {
         const agent = await client.agent.create({
           name: '助手',
           computerId: computer.id,
@@ -338,12 +344,13 @@ export function OnboardingPage({ className }: OnboardingPageProps) {
           ...agentConfig,
         })
         agentId = agent.id
-        createdAgentRef.current = { signature, id: agent.id }
+        createdAgentRef.current = { signature, id: agent.id, runtimeType: engine.type }
       } else {
-        agentId = existing.id
-        if (existing.signature !== signature) {
-          await client.agent.update({ id: existing.id, ...agentConfig })
-          createdAgentRef.current = { signature, id: existing.id }
+        const keep = createdAgentRef.current
+        agentId = keep.id
+        if (keep.signature !== signature) {
+          await client.agent.update({ id: keep.id, ...agentConfig })
+          createdAgentRef.current = { ...keep, signature }
         }
       }
       const task = await client.task.create({ repoId: repo.id, title: FIRST_TASK_TITLE })

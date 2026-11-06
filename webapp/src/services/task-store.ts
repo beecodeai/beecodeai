@@ -53,7 +53,7 @@ function matchesClosedQuery(task: TaskConfig, teamId: number | null): boolean {
 }
 
 /** 当前团队对应的 closed 查询范围；null = 全部可见团队（全部任务/我的）。 */
-function closedScopeTeamId(teamId: number): number | null {
+export function closedScopeTeamId(teamId: number): number | null {
   if (teamId === DEFAULT_TEAM_ID || teamId === MINE_TEAM_ID) return null
   return teamId
 }

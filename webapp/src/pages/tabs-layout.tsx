@@ -14,7 +14,7 @@ import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
-import { useTaskStore } from '@/services/task-store'
+import { closedScopeTeamId, useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { isTauri } from '@/utils/platform'
 import { shouldShowOnboarding } from './onboarding/first-run'
@@ -81,12 +81,14 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   const closedLoaded = useTaskStore((s) => s.closedLoaded)
   const loadClosedTasks = useTaskStore((s) => s.loadClosedTasks)
   const activeTeamId = useTeamStore((s) => s.activeTeamId)
+  // 「全部任务」(-1) 与「我的」(-2) 的 closed 范围都是 null，不能拿 teamId 直接比
+  const closedScope = closedScopeTeamId(activeTeamId)
 
   // 已关闭任务默认不加载；首跑判定前先取一次摘要，否则「只有已关闭任务」的用户会被误判成新人。
   useEffect(() => {
     if (!agentsLoaded || agents.length > 0) return
     // 只认当前团队加载过的摘要；切团队后要重新拉，不能用上一个团队的结论
-    if (openTaskCount > 0 || (closedLoaded && closedQueryTeamId === activeTeamId)) return
+    if (openTaskCount > 0 || (closedLoaded && closedQueryTeamId === closedScope)) return
     void loadClosedTasks({ teamId: activeTeamId })
   }, [
     activeTeamId,
@@ -94,6 +96,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
     agentsLoaded,
     closedLoaded,
     closedQueryTeamId,
+    closedScope,
     loadClosedTasks,
     openTaskCount,
   ])
@@ -108,7 +111,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
       agentCount: agents.length,
       openTaskCount,
       closedTaskCount,
-      closedLoaded: closedLoaded && closedQueryTeamId === activeTeamId,
+      closedLoaded: closedLoaded && closedQueryTeamId === closedScope,
     })
 
   const setActiveTab = async (tab: TabKey) => {
