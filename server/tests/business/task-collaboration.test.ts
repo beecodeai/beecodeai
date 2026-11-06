@@ -660,6 +660,7 @@ describe('task collaboration (S1)', () => {
     expect(view.body.pinnedAt).toBeNull()
     expect(view.body.watching).toBe(true)
     expect(view.body).not.toHaveProperty('lastReadEventId')
+    expect(view.body).not.toHaveProperty('lastReadEventAt')
     expect(view.body).not.toHaveProperty('lastMentionEventId')
     expect(view.body).not.toHaveProperty('mentioned')
     expect(Number(view.body.ownerUserId)).toBe(userA.id)
@@ -788,6 +789,7 @@ describe('task collaboration (S1)', () => {
     expect(Number(agentBView.body.pinnedAt)).toBeGreaterThan(0)
     expect(agentBView.body.watching).toBe(true)
     expect(agentBView.body).not.toHaveProperty('lastReadEventId')
+    expect(agentBView.body).not.toHaveProperty('lastReadEventAt')
     expect(agentBView.body).not.toHaveProperty('lastMentionEventId')
     expect(agentBView.body).not.toHaveProperty('mentioned')
     const agentAView = await agentRpc(computerTokenA, session1.id, 'task/get', { id: task.id })
@@ -795,9 +797,10 @@ describe('task collaboration (S1)', () => {
     expect(Number(agentAView.body.pinnedAt)).toBeGreaterThan(0)
     expect(agentAView.body.watching).toBe(true)
     expect(agentAView.body).not.toHaveProperty('lastReadEventId')
+    expect(agentAView.body).not.toHaveProperty('lastReadEventAt')
     expect(agentAView.body).not.toHaveProperty('mentioned')
 
-    // Agent 的 task/list 不返回 5 个 per-user 字段；Human 列表仍有自己的状态。
+    // Agent 的 task/list 不返回 per-user 字段；Human 列表仍有自己的状态。
     const agentList = await agentRpc(computerTokenB, session2.id, 'task/list', { repoId })
     const agentItem = (agentList.body.items as Array<Record<string, unknown>>).find(
       (item) => Number(item.id) === Number(task.id),
@@ -805,6 +808,7 @@ describe('task collaboration (S1)', () => {
     expect(agentItem).toBeDefined()
     for (const field of [
       'lastReadEventId',
+      'lastReadEventAt',
       'pinnedAt',
       'watching',
       'lastMentionEventId',
@@ -836,6 +840,7 @@ describe('task collaboration (S1)', () => {
     expect(Number(outsiderView.body.ownerUserId)).toBe(userA.id)
     for (const field of [
       'lastReadEventId',
+      'lastReadEventAt',
       'pinnedAt',
       'watching',
       'lastMentionEventId',
@@ -869,6 +874,7 @@ describe('task collaboration (S1)', () => {
     expect(noOwnerView.body.ownerUserId).toBeNull()
     for (const field of [
       'lastReadEventId',
+      'lastReadEventAt',
       'pinnedAt',
       'watching',
       'lastMentionEventId',

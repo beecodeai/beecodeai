@@ -87,11 +87,13 @@ async function loadTaskUserStates(
     .select({
       taskId: taskUserStates.taskId,
       lastReadEventId: taskUserStates.lastReadEventId,
+      lastReadEventAt: taskEventsTable.createdAt,
       pinnedAt: taskUserStates.pinnedAt,
       watching: taskUserStates.watching,
       lastMentionEventId: taskUserStates.lastMentionEventId,
     })
     .from(taskUserStates)
+    .leftJoin(taskEventsTable, eq(taskEventsTable.id, taskUserStates.lastReadEventId))
     .where(and(eq(taskUserStates.userId, userId), inArray(taskUserStates.taskId, taskIds)))
   for (const row of rows) result.set(Number(row.taskId), row)
   return result
@@ -350,7 +352,7 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
     .limit(1)
   if (!task) objectNotFound('task', input.taskId)
   const [event] = await ctx.deps.db.orm
-    .select({ id: taskEventsTable.id })
+    .select({ id: taskEventsTable.id, createdAt: taskEventsTable.createdAt })
     .from(taskEventsTable)
     .where(and(eq(taskEventsTable.id, input.eventId), eq(taskEventsTable.taskId, input.taskId)))
     .limit(1)
@@ -367,7 +369,19 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
       },
     })
     .returning({ lastReadEventId: taskUserStates.lastReadEventId })
-  return { taskId: input.taskId, lastReadEventId: row?.lastReadEventId ?? input.eventId }
+  const lastReadEventId = row?.lastReadEventId ?? input.eventId
+  // GREATEST 可能保留了更早的并发读取结果；时间必须跟随最终胜出的那条水位。
+  const lastReadEventAt =
+    lastReadEventId === event.id
+      ? event.createdAt
+      : ((
+          await ctx.deps.db.orm
+            .select({ createdAt: taskEventsTable.createdAt })
+            .from(taskEventsTable)
+            .where(eq(taskEventsTable.id, lastReadEventId))
+            .limit(1)
+        )[0]?.createdAt ?? null)
+  return { taskId: input.taskId, lastReadEventId, lastReadEventAt }
 }
 
 export const taskGet: RpcHandler = async (ctx, raw) => {

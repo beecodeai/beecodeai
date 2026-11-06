@@ -7,7 +7,7 @@ import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { isTaskRunning } from '@/lib/task-state.js'
 import { getClient } from '@/services/agent-client.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
-import { mergeReadWatermark } from '@/services/task-store-types.js'
+import { mergeReadState } from '@/services/task-store-types.js'
 import type { TeamConfig } from '@/services/team-store.js'
 import { DEFAULT_TEAM_ID, MINE_TEAM_ID } from '@/services/team-store.js'
 
@@ -26,13 +26,9 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
     void getClient()
       ?.task.markReadThrough({ taskId, eventId })
       .then((response) => {
-        set((state) => ({
-          lastReadEventId: mergeReadWatermark(
-            state.lastReadEventId,
-            taskId,
-            response.lastReadEventId,
-          ),
-        }))
+        set((state) =>
+          mergeReadState(state, taskId, response.lastReadEventId, response.lastReadEventAt),
+        )
       })
       .catch(() => undefined)
   }
@@ -114,12 +110,22 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
         }
       }
 
-      // 组内排序只看时间，不依赖未读 / @ 等已读状态：点开任务不应改变它在列表里的位置。
-      // 置顶组按置顶时间倒序，其余按最后活动时间倒序；id 兜底保证顺序稳定。
-      pinned.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.id - a.id)
+      // 开放任务按已读水位升序：水位越低（越久没读 / 从没读过）越靠前。
+      // 水位为 0 的任务按创建时间；同一水位按创建时间、编号兜底。
+      // 已关闭任务按最后活动倒序，不依赖已读状态；置顶组里混入的已关闭任务同样走已关闭口径。
+      const readWatermark = (task: TaskConfig) => state.lastReadEventId[task.id] ?? 0
+      const byRead = (a: TaskConfig, b: TaskConfig) =>
+        readWatermark(a) - readWatermark(b) || a.createdAt - b.createdAt || a.id - b.id
       const byTime = (a: TaskConfig, b: TaskConfig) => b.updatedAt - a.updatedAt || b.id - a.id
-      inProgress.sort(byTime)
-      backlog.sort(byTime)
+      const byStatusThenTime = (a: TaskConfig, b: TaskConfig) => {
+        const aClosed = a.status === 'closed'
+        const bClosed = b.status === 'closed'
+        if (aClosed !== bClosed) return aClosed ? 1 : -1
+        return aClosed ? byTime(a, b) : byRead(a, b)
+      }
+      pinned.sort(byStatusThenTime)
+      inProgress.sort(byRead)
+      backlog.sort(byRead)
       closed.sort(byTime)
 
       return { pinned, inProgress, backlog, closed }

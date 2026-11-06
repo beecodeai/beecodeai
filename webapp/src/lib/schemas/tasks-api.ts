@@ -21,6 +21,8 @@ export interface TaskResponse {
   privilegedMode?: boolean
   lastEventId: number | null
   lastReadEventId?: number
+  /** 已读水位那条事件的 createdAt；null = 从未读过。仅 Human 快照返回。 */
+  lastReadEventAt?: number | null
   parentTaskId?: number | null
   /** 仅 task/get 返回；task/list 不返回（v19 §5.3） */
   parentTitle?: string | null

@@ -29,8 +29,9 @@ import { createSelectorActions } from '@/services/task-store-selectors.js'
 import {
   collectReferencedTaskIds,
   fromApi,
-  mergeReadWatermark,
+  mergeReadState,
   preserveDetailFields,
+  type ReadState,
   type TaskActions,
   type TaskState,
 } from '@/services/task-store-types.js'
@@ -170,6 +171,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   eventLogs: {},
   pullRequestStates: {},
   lastReadEventId: {},
+  lastReadEventAt: {},
   lastSyncedEventId: {},
   loading: false,
   error: null,
@@ -196,32 +198,36 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const openIds: number[] = []
       const incoming: TaskConfig[] = []
       const readWatermarkByTask = new Map<number, number>()
+      const readAtByTask = new Map<number, number>()
       let openCursor: string | undefined
       do {
         // 分页拉取「全部可见 open」，不带 repoIds/服务端筛选；可见性由 Server 白名单下推。
         const page = await client.task.listPage({ status: 'open', cursor: openCursor })
         incoming.push(...page.items.map(fromApi))
         openIds.push(...page.items.map((task) => task.id))
-        for (const task of page.items)
+        for (const task of page.items) {
           if (task.lastReadEventId !== undefined)
             readWatermarkByTask.set(task.id, task.lastReadEventId)
+          if (task.lastReadEventAt != null) readAtByTask.set(task.id, task.lastReadEventAt)
+        }
         openCursor = page.nextCursor ?? undefined
       } while (openCursor)
       if (options?.shouldCommit?.() === false) return
       set((state) => {
         let taskById = state.taskById
-        let lastReadEventId = state.lastReadEventId
+        let readState: ReadState = state
         for (const task of incoming) {
           const current = taskById[task.id]
           if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
           taskById = { ...taskById, [task.id]: preserveDetailFields(task, current) }
         }
         for (const [taskId, serverWatermark] of readWatermarkByTask) {
-          lastReadEventId = mergeReadWatermark(lastReadEventId, taskId, serverWatermark)
+          readState = mergeReadState(readState, taskId, serverWatermark, readAtByTask.get(taskId))
         }
         return {
           taskById,
-          lastReadEventId,
+          lastReadEventId: readState.lastReadEventId,
+          lastReadEventAt: readState.lastReadEventAt,
           openTaskIds: sortTaskIds(openIds, taskById),
           loading: false,
         }
@@ -252,22 +258,24 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       if (get().closedGeneration !== generation) return
       set((state) => {
         let taskById = state.taskById
-        let lastReadEventId = state.lastReadEventId
+        let readState: ReadState = state
         for (const response of page.items) {
           const task = fromApi(response)
           const current = taskById[task.id]
           if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
           taskById = { ...taskById, [task.id]: preserveDetailFields(task, current) }
           if (response.lastReadEventId !== undefined)
-            lastReadEventId = mergeReadWatermark(
-              lastReadEventId,
+            readState = mergeReadState(
+              readState,
               response.id,
               response.lastReadEventId,
+              response.lastReadEventAt,
             )
         }
         return {
           taskById,
-          lastReadEventId,
+          lastReadEventId: readState.lastReadEventId,
+          lastReadEventAt: readState.lastReadEventAt,
           closedPageIds: page.items.map((task) => task.id),
           closedPageCursor: page.nextCursor,
           closedHasMore: page.hasMore,
@@ -324,22 +332,24 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       if (get().closedGeneration !== generation) return
       set((state) => {
         let taskById = state.taskById
-        let lastReadEventId = state.lastReadEventId
+        let readState: ReadState = state
         for (const response of page.items) {
           const task = fromApi(response)
           const current = taskById[task.id]
           if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
           taskById = { ...taskById, [task.id]: preserveDetailFields(task, current) }
           if (response.lastReadEventId !== undefined)
-            lastReadEventId = mergeReadWatermark(
-              lastReadEventId,
+            readState = mergeReadState(
+              readState,
               response.id,
               response.lastReadEventId,
+              response.lastReadEventAt,
             )
         }
         return {
           taskById,
-          lastReadEventId,
+          lastReadEventId: readState.lastReadEventId,
+          lastReadEventAt: readState.lastReadEventAt,
           closedPageIds: [
             ...new Set([...state.closedPageIds, ...page.items.map((task) => task.id)]),
           ],
@@ -379,13 +389,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         ...mergeTaskState(state, config, options?.updateListIndex !== false),
         ...(response.lastReadEventId === undefined
           ? {}
-          : {
-              lastReadEventId: mergeReadWatermark(
-                state.lastReadEventId,
-                taskId,
-                response.lastReadEventId,
-              ),
-            }),
+          : mergeReadState(state, taskId, response.lastReadEventId, response.lastReadEventAt)),
       }))
     } catch (error) {
       if (options?.throwOnError) throw error
@@ -479,13 +483,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           ...mergeTaskState(state, config),
           ...(taskResponse.lastReadEventId === undefined
             ? {}
-            : {
-                lastReadEventId: mergeReadWatermark(
-                  state.lastReadEventId,
-                  taskId,
-                  taskResponse.lastReadEventId,
-                ),
-              }),
+            : mergeReadState(
+                state,
+                taskId,
+                taskResponse.lastReadEventId,
+                taskResponse.lastReadEventAt,
+              )),
           eventLogs: {
             ...state.eventLogs,
             [taskId]: mergedEvents,

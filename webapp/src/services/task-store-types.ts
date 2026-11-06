@@ -31,17 +31,44 @@ export function decrementOptimisticId(): number {
   return optimisticIdCounter--
 }
 
+/** 读状态的两张映射：已读水位 + 水位对应事件的时间。必须成对更新。 */
+export interface ReadState {
+  lastReadEventId: Record<string, number>
+  lastReadEventAt: Record<string, number>
+}
+
 /**
- * 服务端已读水位单调只增；task/get、task/list 返回的是「读快照」，
- * 可能早于一个并发 markReadThrough 的提交，晚到时会带着旧水位。
- * 合并必须取 max，防止旧快照把本地水位回退成未读。
+ * 合并服务端读快照。水位单调只增；时间跟随胜出的水位，不能单独对时间取 max。
+ *
+ * task/get、task/list 返回的是「读快照」，可能早于一个并发 markReadThrough 的提交。
+ * 旧快照（水位更低）不能回退水位，也不能覆盖已记录的时间；水位被接受时，
+ * 时间同步改成这条水位对应的事件时间。
  */
-export function mergeReadWatermark(
-  current: Record<string, number>,
+export function mergeReadState(
+  state: ReadState,
   taskId: number,
   serverWatermark: number,
-): Record<string, number> {
-  return { ...current, [taskId]: Math.max(current[taskId] ?? 0, serverWatermark) }
+  serverReadAt: number | null | undefined,
+): ReadState {
+  // 只返回两张 map，绝不返回整个 store state：调用点会在 mergeTaskState 之后展开，
+  // 返回整个 state 会把本次 task/get 的新快照覆盖回旧 taskById。
+  const unchanged = {
+    lastReadEventId: state.lastReadEventId,
+    lastReadEventAt: state.lastReadEventAt,
+  }
+  const current = state.lastReadEventId[taskId] ?? 0
+  if (serverWatermark < current) return unchanged
+  const lastReadEventId =
+    serverWatermark === current
+      ? state.lastReadEventId
+      : { ...state.lastReadEventId, [taskId]: serverWatermark }
+  const lastReadEventAt =
+    serverReadAt == null
+      ? state.lastReadEventAt
+      : { ...state.lastReadEventAt, [taskId]: serverReadAt }
+  if (lastReadEventId === state.lastReadEventId && lastReadEventAt === state.lastReadEventAt)
+    return unchanged
+  return { lastReadEventId, lastReadEventAt }
 }
 
 // ---------------------------------------------------------------------------
@@ -79,6 +106,8 @@ export interface TaskState {
   /** Mutable PR cache projection, kept separate from immutable task events. */
   pullRequestStates: PullRequestProjectionState
   lastReadEventId: Record<string, number>
+  /** 已读水位对应事件的 createdAt；与 lastReadEventId 同一次 set 更新。 */
+  lastReadEventAt: Record<string, number>
   /**
    * 每个任务已从服务端「连续拉取」到的事件 ID 水位，仅 loadTask 推进。
    * 不能用 eventLogs 的 max(id) 当增量游标：本地 applyEvent（自己的评论）

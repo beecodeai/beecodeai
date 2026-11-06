@@ -30,6 +30,7 @@ import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-u
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
 
@@ -102,6 +103,8 @@ export function RecurringTaskCard({
   const ruleMeta = RULE_PILL_META[kind]
   const RuleIcon = ruleMeta.Icon
 
+  const lastReadEventId = useTaskStore((state) => state.lastReadEventId[task.id] ?? 0)
+  const lastReadEventAt = useTaskStore((state) => state.lastReadEventAt[task.id])
   const repoName = useRepoStore((state) =>
     task.repoId === null ? undefined : state.getRepo(task.repoId),
   )?.name
@@ -111,7 +114,10 @@ export function RecurringTaskCard({
   const isRunning = task.agentIds.length > 0
   const showRunButton = task.status === 'open' && !isRunning && !triggering
   const showTriggering = task.status === 'open' && !isRunning && triggering
-  const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
+  const timeDisplay =
+    task.status === 'closed'
+      ? formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
+      : formatTime(lastReadEventId === 0 ? task.createdAt : (lastReadEventAt ?? task.updatedAt))
 
   return (
     <div

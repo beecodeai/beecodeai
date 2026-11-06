@@ -152,7 +152,7 @@ export class TaskModule {
   markReadThrough(params: {
     taskId: number
     eventId: number
-  }): Promise<{ taskId: number; lastReadEventId: number }> {
+  }): Promise<{ taskId: number; lastReadEventId: number; lastReadEventAt: number | null }> {
     return this.#http.post('task/markReadThrough', params)
   }
 

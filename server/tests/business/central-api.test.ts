@@ -195,17 +195,29 @@ describe('central business HTTP API', () => {
         .body,
     ).toEqual(expect.objectContaining({ code: 'InvalidParams' }))
 
-    expect(
-      (await rpc('task/markReadThrough', { taskId: first.id, eventId: latestFirstEventId })).body,
-    ).toEqual({ taskId: first.id, lastReadEventId: latestFirstEventId })
+    const firstRead = (
+      await rpc('task/markReadThrough', { taskId: first.id, eventId: latestFirstEventId })
+    ).body
+    expect(firstRead).toEqual({
+      taskId: first.id,
+      lastReadEventId: latestFirstEventId,
+      lastReadEventAt: expect.any(Number),
+    })
     expect(
       (await rpc('task/markReadThrough', { taskId: first.id, eventId: firstEventId })).body,
-    ).toEqual({ taskId: first.id, lastReadEventId: latestFirstEventId })
+    ).toEqual(firstRead)
     expect((await rpc('task/get', { id: first.id })).body).toEqual(
-      expect.objectContaining({ lastReadEventId: latestFirstEventId }),
+      expect.objectContaining({
+        lastReadEventId: latestFirstEventId,
+        lastReadEventAt: firstRead.lastReadEventAt,
+      }),
     )
     expect((await rpc('task/list')).body.items).toContainEqual(
-      expect.objectContaining({ id: first.id, lastReadEventId: latestFirstEventId }),
+      expect.objectContaining({
+        id: first.id,
+        lastReadEventId: latestFirstEventId,
+        lastReadEventAt: firstRead.lastReadEventAt,
+      }),
     )
   })
 

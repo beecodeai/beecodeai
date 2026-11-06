@@ -6,6 +6,7 @@ import { taskRepoLabel } from '@/lib/display-labels.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { useUserStore } from '@/services/user-store'
 import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
@@ -20,7 +21,12 @@ interface TaskCardProps {
 }
 
 export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: TaskCardProps) {
-  const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
+  const lastReadEventId = useTaskStore((state) => state.lastReadEventId[task.id] ?? 0)
+  const lastReadEventAt = useTaskStore((state) => state.lastReadEventAt[task.id])
+  const timeDisplay =
+    task.status === 'closed'
+      ? formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
+      : formatTime(lastReadEventId === 0 ? task.createdAt : (lastReadEventAt ?? task.updatedAt))
   const repoName = useRepoStore((state) =>
     task.repoId === null ? undefined : state.getRepo(task.repoId),
   )?.name

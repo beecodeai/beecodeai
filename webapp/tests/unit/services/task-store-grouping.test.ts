@@ -40,6 +40,8 @@ afterEach(() =>
     taskById: {},
     openTaskIds: [],
     closedPageIds: [],
+    lastReadEventId: {},
+    lastReadEventAt: {},
   }),
 )
 
@@ -58,12 +60,20 @@ describe('getGroupedTasks: pinned 分组', () => {
     expect(result.closed).toEqual([])
   })
 
-  it('置顶分组按 pinnedAt 倒序', () => {
+  it('置顶分组按已读水位排序，已关闭置顶排在其后', () => {
     useTaskStore.setState({
+      lastReadEventId: { 1: 100, 2: 0, 3: 0 },
+      lastReadEventAt: { 1: 1500, 2: 0, 3: 0 },
       taskById: {
         1: makeTask({ id: 1, pinnedAt: 1000, updatedAt: 1000 }),
         2: makeTask({ id: 2, pinnedAt: 3000, updatedAt: 3000 }),
-        3: makeTask({ id: 3, pinnedAt: 2000, updatedAt: 2000 }),
+        3: makeTask({
+          id: 3,
+          pinnedAt: 2000,
+          status: 'closed',
+          closedAt: 2000,
+          updatedAt: 2000,
+        }),
       },
     })
 
@@ -72,7 +82,7 @@ describe('getGroupedTasks: pinned 分组', () => {
         .getState()
         .getGroupedTasks()
         .pinned.map((task) => task.id),
-    ).toEqual([2, 3, 1])
+    ).toEqual([2, 1, 3])
   })
 })
 
@@ -138,12 +148,13 @@ describe('getGroupedTasks: team 过滤', () => {
   })
 })
 
-describe('getGroupedTasks: 排序不依赖已读状态', () => {
-  it('被 @ 的任务标记已读前后位置不变（按更新时间倒序）', () => {
+describe('getGroupedTasks: 开放分组按已读水位', () => {
+  it('未读任务按创建/编号；读过后排到队尾', () => {
     useTaskStore.setState({
       lastReadEventId: {},
+      lastReadEventAt: {},
       taskById: {
-        1: makeTask({ id: 1, updatedAt: 1000, lastEventId: 500, lastMentionEventId: 500 }),
+        1: makeTask({ id: 1, updatedAt: 1000, lastEventId: 500 }),
         2: makeTask({ id: 2, updatedAt: 2000, lastEventId: 400 }),
       },
     })
@@ -152,52 +163,24 @@ describe('getGroupedTasks: 排序不依赖已读状态', () => {
       .getState()
       .getGroupedTasks()
       .backlog.map((task) => task.id)
-    // 打开任务 1 时详情页 markAsRead 会推进 lastReadEventId；排序不应因此变化。
-    useTaskStore.setState({ lastReadEventId: { 1: 500 } })
+    expect(before).toEqual([1, 2])
+
+    // 读到任务 1 的最新事件：水位推进，任务排到队尾。
+    useTaskStore.setState({ lastReadEventId: { 1: 500 }, lastReadEventAt: { 1: 1500 } })
     const after = useTaskStore
       .getState()
       .getGroupedTasks()
       .backlog.map((task) => task.id)
-
-    expect(before).toEqual([2, 1])
     expect(after).toEqual([2, 1])
   })
 
-  it('置顶组按置顶时间倒序，未读 @ 不改变顺序', () => {
+  it('Agent 新事件和 @ 不改变位置（只改活动时间和 mention）', () => {
     useTaskStore.setState({
-      lastReadEventId: {},
+      lastReadEventId: { 1: 100, 2: 0 },
+      lastReadEventAt: { 1: 1000 },
       taskById: {
-        1: makeTask({
-          id: 1,
-          pinnedAt: 1000,
-          updatedAt: 1000,
-          lastEventId: 500,
-          lastMentionEventId: 500,
-        }),
-        2: makeTask({ id: 2, pinnedAt: 3000, updatedAt: 3000 }),
-      },
-    })
-
-    const before = useTaskStore
-      .getState()
-      .getGroupedTasks()
-      .pinned.map((task) => task.id)
-    useTaskStore.setState({ lastReadEventId: { 1: 500 } })
-    const after = useTaskStore
-      .getState()
-      .getGroupedTasks()
-      .pinned.map((task) => task.id)
-
-    expect(before).toEqual([2, 1])
-    expect(after).toEqual([2, 1])
-  })
-
-  it('相同更新时间用 id 倒序兜底', () => {
-    useTaskStore.setState({
-      lastReadEventId: {},
-      taskById: {
-        1: makeTask({ id: 1, updatedAt: 1000 }),
-        2: makeTask({ id: 2, updatedAt: 1000 }),
+        1: makeTask({ id: 1, createdAt: 1000, updatedAt: 1000, lastEventId: 100 }),
+        2: makeTask({ id: 2, createdAt: 2000, updatedAt: 2000, lastEventId: 200 }),
       },
     })
 
@@ -207,5 +190,44 @@ describe('getGroupedTasks: 排序不依赖已读状态', () => {
         .getGroupedTasks()
         .backlog.map((task) => task.id),
     ).toEqual([2, 1])
+
+    // 任务 1 来了一条新 Agent 事件 / @：lastEventId/updatedAt/lastMentionEventId 变了，
+    // 但 lastReadEventId 没变，位置不能动。
+    useTaskStore.setState({
+      taskById: {
+        1: makeTask({
+          id: 1,
+          createdAt: 1000,
+          updatedAt: 9000,
+          lastEventId: 900,
+          lastMentionEventId: 900,
+        }),
+        2: makeTask({ id: 2, createdAt: 2000, updatedAt: 2000, lastEventId: 200 }),
+      },
+    })
+    expect(
+      useTaskStore
+        .getState()
+        .getGroupedTasks()
+        .backlog.map((task) => task.id),
+    ).toEqual([2, 1])
+  })
+
+  it('相同水位按创建时间、编号兜底', () => {
+    useTaskStore.setState({
+      lastReadEventId: {},
+      lastReadEventAt: {},
+      taskById: {
+        1: makeTask({ id: 1, createdAt: 1000, updatedAt: 1000 }),
+        2: makeTask({ id: 2, createdAt: 1000, updatedAt: 1000 }),
+      },
+    })
+
+    expect(
+      useTaskStore
+        .getState()
+        .getGroupedTasks()
+        .backlog.map((task) => task.id),
+    ).toEqual([1, 2])
   })
 })

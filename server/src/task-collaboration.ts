@@ -138,6 +138,8 @@ export async function upsertTaskUserState(
 
 export type TaskUserStateRow = {
   lastReadEventId: number
+  /** 已读水位那条事件的 createdAt；0 水位或事件缺失时为 null。 */
+  lastReadEventAt: number | null
   pinnedAt: number | null
   watching: boolean
   lastMentionEventId: number | null
@@ -148,6 +150,7 @@ export function userStateFields(state: TaskUserStateRow | undefined) {
   const lastMentionEventId = state?.lastMentionEventId ?? null
   return {
     lastReadEventId,
+    lastReadEventAt: state?.lastReadEventAt ?? null,
     pinnedAt: state?.pinnedAt ?? null,
     watching: state?.watching ?? false,
     lastMentionEventId,
@@ -196,11 +199,13 @@ export async function loadTaskUserState(
   const [state] = await db
     .select({
       lastReadEventId: taskUserStates.lastReadEventId,
+      lastReadEventAt: taskEvents.createdAt,
       pinnedAt: taskUserStates.pinnedAt,
       watching: taskUserStates.watching,
       lastMentionEventId: taskUserStates.lastMentionEventId,
     })
     .from(taskUserStates)
+    .leftJoin(taskEvents, eq(taskEvents.id, taskUserStates.lastReadEventId))
     .where(and(eq(taskUserStates.userId, userId), eq(taskUserStates.taskId, taskId)))
     .limit(1)
   return state

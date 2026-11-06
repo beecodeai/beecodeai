@@ -18,6 +18,7 @@ vi.mock('@/services/agent-client', () => ({
 }))
 
 import { useTaskStore } from '@/services/task-store'
+import { fromApi } from '@/services/task-store-types'
 
 function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
@@ -65,18 +66,44 @@ afterEach(() => {
   getEventsPage.mockReset()
   listPage.mockReset()
   markReadThrough.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {}, lastReadEventId: {}, lastSyncedEventId: {} })
+  useTaskStore.setState({
+    taskById: {},
+    eventLogs: {},
+    lastReadEventId: {},
+    lastReadEventAt: {},
+    lastSyncedEventId: {},
+  })
   repoState.repos = []
   agentState.agents = []
 })
 
 describe('task store refresh waterline', () => {
   it('hydrates the server read watermark when a task is loaded', async () => {
-    getTask.mockResolvedValue(taskResponse({ lastEventId: 0, lastReadEventId: 8 }))
+    getTask.mockResolvedValue(
+      taskResponse({ lastEventId: 0, lastReadEventId: 8, lastReadEventAt: 80 }),
+    )
 
     await useTaskStore.getState().loadTask(101)
 
     expect(useTaskStore.getState().lastReadEventId[101]).toBe(8)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(80)
+  })
+
+  it('advances the read time with the winning watermark', async () => {
+    useTaskStore.setState({
+      lastReadEventId: { 101: 5 },
+      lastReadEventAt: { 101: 50 },
+      lastSyncedEventId: { 101: 10 },
+    })
+    getTask.mockResolvedValue(
+      taskResponse({ lastEventId: 10, lastReadEventId: 8, lastReadEventAt: 80 }),
+    )
+    getEventsPage.mockResolvedValue({ items: [], nextAfterEventId: 10, hasMore: false })
+
+    await useTaskStore.getState().loadTask(101)
+
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(8)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(80)
   })
 
   it('does not let an older refresh overwrite a newer task event', async () => {
@@ -172,7 +199,7 @@ describe('task store refresh waterline', () => {
 
 describe('server read watermark snapshots are monotonic', () => {
   it('loadTask does not regress a newer local read watermark', async () => {
-    useTaskStore.setState({ lastReadEventId: { 101: 10 } })
+    useTaskStore.setState({ lastReadEventId: { 101: 10 }, lastReadEventAt: { 101: 100 } })
     getTask.mockResolvedValue(taskResponse({ lastEventId: 10, lastReadEventId: 0 }))
     getEventsPage.mockResolvedValue({
       items: [commentEvent()],
@@ -183,19 +210,21 @@ describe('server read watermark snapshots are monotonic', () => {
     await useTaskStore.getState().loadTask(101)
 
     expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(100)
   })
 
   it('refreshTaskMetadata does not regress a newer local read watermark', async () => {
-    useTaskStore.setState({ lastReadEventId: { 101: 10 } })
+    useTaskStore.setState({ lastReadEventId: { 101: 10 }, lastReadEventAt: { 101: 100 } })
     getTask.mockResolvedValue(taskResponse({ lastEventId: 10, lastReadEventId: 0 }))
 
     await useTaskStore.getState().refreshTaskMetadata(101)
 
     expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(100)
   })
 
   it('refreshTaskLists does not regress a newer local read watermark', async () => {
-    useTaskStore.setState({ lastReadEventId: { 101: 10 } })
+    useTaskStore.setState({ lastReadEventId: { 101: 10 }, lastReadEventAt: { 101: 100 } })
     listPage
       .mockResolvedValueOnce({
         items: [taskResponse({ lastEventId: 10, lastReadEventId: 0 })],
@@ -208,11 +237,13 @@ describe('server read watermark snapshots are monotonic', () => {
     await useTaskStore.getState().refreshTaskLists()
 
     expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(100)
   })
 
   it('loadMoreClosedTasks does not regress a newer local read watermark', async () => {
     useTaskStore.setState({
       lastReadEventId: { 101: 10 },
+      lastReadEventAt: { 101: 100 },
       closedPageCursor: 'cursor-1',
       closedHasMore: true,
       closedQueryRepoIds: null,
@@ -227,5 +258,92 @@ describe('server read watermark snapshots are monotonic', () => {
     await useTaskStore.getState().loadMoreClosedTasks()
 
     expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(100)
+  })
+
+  it('markReadThrough updates the watermark and time in one set', async () => {
+    markReadThrough.mockResolvedValue({
+      taskId: 101,
+      lastReadEventId: 12,
+      lastReadEventAt: 120,
+    })
+
+    useTaskStore.getState().markReadThrough(101, 12)
+
+    await vi.waitFor(() => expect(useTaskStore.getState().lastReadEventId[101]).toBe(12))
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(120)
+  })
+})
+
+describe('read snapshot merges keep task metadata', () => {
+  const oldTask = () =>
+    fromApi(
+      taskResponse({ title: 'Old', lastEventId: 10, lastReadEventId: 0, lastReadEventAt: null }),
+    )
+
+  it('refreshTaskMetadata writes the new task snapshot for an unread task', async () => {
+    useTaskStore.setState({
+      taskById: { 101: oldTask() },
+      lastReadEventId: {},
+      lastReadEventAt: {},
+    })
+    getTask.mockResolvedValue(
+      taskResponse({ title: 'New', lastEventId: 11, lastReadEventId: 0, lastReadEventAt: null }),
+    )
+
+    await useTaskStore.getState().refreshTaskMetadata(101)
+
+    expect(useTaskStore.getState().taskById[101]?.title).toBe('New')
+  })
+
+  it('loadTask writes the new task snapshot for an unread task', async () => {
+    useTaskStore.setState({
+      taskById: { 101: oldTask() },
+      lastReadEventId: {},
+      lastReadEventAt: {},
+      lastSyncedEventId: { 101: 11 },
+    })
+    getTask.mockResolvedValue(
+      taskResponse({ title: 'New', lastEventId: 11, lastReadEventId: 0, lastReadEventAt: null }),
+    )
+
+    await useTaskStore.getState().loadTask(101)
+
+    expect(useTaskStore.getState().taskById[101]?.title).toBe('New')
+  })
+
+  it('refreshTaskMetadata keeps the new snapshot when the server watermark is older', async () => {
+    useTaskStore.setState({
+      taskById: { 101: oldTask() },
+      lastReadEventId: { 101: 10 },
+      lastReadEventAt: { 101: 100 },
+    })
+    getTask.mockResolvedValue(
+      taskResponse({ title: 'New', lastEventId: 11, lastReadEventId: 0, lastReadEventAt: null }),
+    )
+
+    await useTaskStore.getState().refreshTaskMetadata(101)
+
+    expect(useTaskStore.getState().taskById[101]?.title).toBe('New')
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(100)
+  })
+
+  it('loadTask keeps the new snapshot when the server watermark is older', async () => {
+    useTaskStore.setState({
+      taskById: { 101: oldTask() },
+      lastReadEventId: { 101: 10 },
+      lastReadEventAt: { 101: 100 },
+      lastSyncedEventId: { 101: 11 },
+    })
+    getTask.mockResolvedValue(
+      taskResponse({ title: 'New', lastEventId: 11, lastReadEventId: 0, lastReadEventAt: null }),
+    )
+
+    await useTaskStore.getState().loadTask(101)
+
+    expect(useTaskStore.getState().taskById[101]?.title).toBe('New')
+    expect(useTaskStore.getState().lastReadEventId[101]).toBe(10)
+    expect(useTaskStore.getState().lastReadEventAt[101]).toBe(100)
   })
 })
