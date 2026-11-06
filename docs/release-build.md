@@ -151,6 +151,3 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
 - `/install.sh` 生成的 POSIX 脚本下载两个裸文件、校验 sha256 后调用 `daemon install --host-executable`。
 - 重跑 `install-quick.sh` 保留 `config/` 与命名数据卷，重新生成 `compose.yaml`；`--only-server` 会等 `/api/server/health` 就绪后再打印结果。
 
-## 旧布局迁移
-
-旧包根 `deploy.env`、`data/`、`data/gitea`、`server-artifacts/` 不自动迁移。按 deployment-runbook 的迁移一节手工处理；旧目录确认无用后删除。

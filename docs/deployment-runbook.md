@@ -89,7 +89,13 @@ Gitea 由客户自己部署，BeeCodeAI 只做接入：地址、服务令牌、O
 
 ## 5. 升级与回滚
 
-升级：用新构建的 `install.sh` 重跑（`./install-quick.sh`）。`config/` 与命名卷保留，`compose.yaml` 重新生成；server 容器新镜像健康后才写 `SERVER_BUILD_ID`。
+升级：用新构建离线包里的 `./install-quick.sh` 重跑（在线装法就是重跑下载的那条命令）。`config/` 与命名卷保留，`compose.yaml` 重新生成。
+
+注意 `SERVER_BUILD_ID` 是在启动容器**之前**写进 `config/deploy.env` 的（`install-quick.sh` 的配置生成段），所以升级失败时它已经是新 buildId，不能拿它当「最后成功版本」。回滚以镜像和离线包为准。
+
+本机守护进程：`--only-server` 重跑不装也不升级它。要升级就用服务端下发的引导脚本（已装过 = 用现有配置重装，等于升级）：
+
+    curl -fsSL <访问地址>/install.sh -o /tmp/beecodeai-daemon.sh && bash /tmp/beecodeai-daemon.sh
 
 回滚：用上一个离线包重跑。server 镜像、daemon 制品、APK 都随包回退；数据库迁移不做自动降级，跨迁移回滚必须用备份恢复。Meilisearch 数据目录在容器启动时随镜像升级（`MEILI_UPGRADE_DB`），升级后旧镜像无法打开；搜索索引可重建，回滚时删除 `beecodeai-<deployment>_meilisearch-data` 卷，再从搜索管理页重建索引（外部 Meili 由维护方处理，索引名不变即可重建）。
 
@@ -128,7 +134,9 @@ Gitea 由客户自己部署，BeeCodeAI 只做接入：地址、服务令牌、O
 
 1. 记回滚点：`docker inspect beecodeai-server-<d> --format '{{.Config.Image}}'`，旧 `release/` 不动。
 2. `sudo chown -R <安装用户>: ~/deploy/beecodeai-<d>/config`（旧安装器以 root 创建，普通用户读不到）。
-3. 把 `config/components/server/server.env` 与 `config/components/gitea/gitea.output.env` 的值按 `BEECODEAI_SERVER_*` 写进 `config/server.env`（`SERVER_DATABASE_URL`→`BEECODEAI_SERVER_DATABASE_URL`、`MEILISEARCH_*`→`BEECODEAI_SERVER_MEILISEARCH_*`、`SERVER_EXTRA_NETWORK`→`EXTERNAL_NETWORK`、`GITEA_*`→`BEECODEAI_SERVER_GITEA_*`），`GITEA_OIDC_CLIENT_SECRET`→`BEECODEAI_SERVER_OIDC_CLIENT_SECRET`。
+3. 写两份配置：
+   - `config/server.env`（0600）：只放 `BEECODEAI_SERVER_*`。把 `config/components/server/server.env` 与 `config/components/gitea/gitea.output.env` 的值按 server 键名搬过来：`SERVER_DATABASE_URL`→`BEECODEAI_SERVER_DATABASE_URL`、`MEILISEARCH_*`→`BEECODEAI_SERVER_MEILISEARCH_*`、`GITEA_*`→`BEECODEAI_SERVER_GITEA_*`、`GITEA_OIDC_CLIENT_SECRET`→`BEECODEAI_SERVER_OIDC_CLIENT_SECRET`。
+   - `config/deploy.env`：追加 `EXTERNAL_NETWORK=<旧 SERVER_EXTRA_NETWORK 的值>`。**安装器是从 `config/deploy.env` 读这个键的，写进 `server.env` 不生效**——少了它 compose 不会接上 `shared` 网络，server 连不上外部 PG / Meili。
 4. `docker rm -f beecodeai-server-<d>`：同名容器属于旧 compose 项目，不删会报 `Conflict. The container name ... is already in use`。附件卷与旧镜像保留。
 5. 新包内跑 `bash install-quick.sh --deployment <d> --only-server`。
 6. 核对 health、迁移条数、逐表计数、`docker inspect` 的 env 与迁移前差异，再删旧 `release/` 与 `config/components/`。

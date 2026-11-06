@@ -49,7 +49,12 @@ Docker 装不上时只提示，不给手工命令：自己装好 Docker 后重�
 
 ## 只装服务端（--only-server）
 
-PostgreSQL 与 Meilisearch 由外面维护时用这个模式。先在 `config/server.env`（0600）写连接信息，至少要这三行：
+PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `config/` 还不存在，先建目录再写连接信息（`config/server.env`，0600）：
+
+    mkdir -p ~/deploy/beecodeai-<代号>/config
+    $EDITOR ~/deploy/beecodeai-<代号>/config/server.env
+
+至少要这三行：
 
     BEECODEAI_SERVER_DATABASE_URL=postgresql://<用户>:<口令>@<主机>:5432/<库名>
     BEECODEAI_SERVER_MEILISEARCH_URL=http://<主机>:7700
