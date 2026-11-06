@@ -19,10 +19,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 同名同版本的组件只列一次。
 
-## npm 依赖（674 个）
+## npm 依赖（679 个）
 
 
-### MIT（566）
+### MIT（569）
 
 - `@antfu/install-pkg@1.1.0`
 - `@anthropic-ai/sdk@0.112.5`
@@ -31,15 +31,15 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@borewit/text-codec@0.2.2`
 - `@braintree/sanitize-url@7.1.2`
 - `@capacitor-community/safe-area@8.0.1`
-- `@capacitor/android@8.4.0`
+- `@capacitor/android@8.6.0`
 - `@capacitor/app@8.1.0`
-- `@capacitor/cli@8.4.0`
+- `@capacitor/cli@8.6.0`
 - `@capacitor/clipboard@8.0.1`
-- `@capacitor/core@8.4.0`
+- `@capacitor/core@8.6.0`
 - `@capacitor/file-transfer@2.0.5`
 - `@capacitor/filesystem@8.1.3`
 - `@capacitor/inappbrowser@4.0.0`
-- `@capacitor/ios@8.4.0`
+- `@capacitor/ios@8.6.0`
 - `@capacitor/network@8.0.1`
 - `@capacitor/preferences@8.0.1`
 - `@date-fns/tz@1.5.0`
@@ -194,7 +194,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@types/unist@3.0.3`
 - `@types/use-sync-external-store@0.0.6`
 - `@upsetjs/venn.js@2.0.0`
-- `@xmldom/xmldom@0.9.10`
+- `@xmldom/xmldom@0.9.12`
 - `accepts@1.3.8`
 - `accepts@2.0.0`
 - `ajv-formats@3.0.1`
@@ -208,8 +208,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `balanced-match@4.0.4`
 - `base64-js@1.5.1`
 - `body-parser@2.2.2`
+- `bplist-creator@0.1.0`
+- `bplist-parser@0.3.1`
 - `bplist-parser@0.3.2`
-- `brace-expansion@5.0.9`
+- `brace-expansion@5.0.12`
 - `buffer-crc32@0.2.13`
 - `bun-types@1.4.4`
 - `busboy@1.6.0`
@@ -519,6 +521,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `side-channel-map@1.0.1`
 - `side-channel-weakmap@1.0.2`
 - `side-channel@1.1.0`
+- `simple-plist@1.3.1`
 - `sisteransi@1.0.5`
 - `slice-ansi@4.0.0`
 - `sonner@2.0.7`
@@ -644,7 +647,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `yaml@2.9.1`
 - `zod-to-json-schema@3.25.2`
 
-### Apache-2.0（24）
+### Apache-2.0（25）
 
 - `@agentclientprotocol/sdk@1.4.0`
 - `@agentclientprotocol/sdk@1.7.0`
@@ -670,6 +673,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `signal-polyfill@0.2.2`
 - `typescript@6.0.3`
 - `uuidv7@1.2.1`
+- `xcode@4.0.0`
 
 ### BlueOak-1.0.0（11）
 
@@ -705,11 +709,12 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@capgo/capacitor-pdf-generator@8.0.43`
 - `dompurify@3.4.15`
 
-### Unlicense（3）
+### Unlicense（4）
 
 - `big-integer@1.6.52`
 - `fast-sha256@1.3.0`
 - `robust-predicates@3.0.3`
+- `stream-buffers@2.2.0`
 
 ### BSD-2-Clause（2）
 
