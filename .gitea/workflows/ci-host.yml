@@ -53,6 +53,8 @@ jobs:
             gitleaks git --no-banner --redact .
           fi
           # --redact 必须加：实测不加时 SARIF 里是明文密钥（2 次），加了才变成哈希。
+          # 清理必须用 EXIT trap：Kingfisher 有命中会退出 200，bash -e 下后面的 rm 不会执行。
+          trap 'rm -f "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"' EXIT
           if [ -f /etc/beecodeai-ci/kingfisher-baseline.yml ]; then
             kingfisher scan . --git-history full --no-validate --no-update-check --redact \
               --baseline-file /etc/beecodeai-ci/kingfisher-baseline.yml \
@@ -61,8 +63,6 @@ jobs:
             kingfisher scan . --git-history full --no-validate --no-update-check --redact \
               --format sarif --output "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
           fi
-          # 产物不留存：作业结束即删，避免带哈希指纹的 SARIF 留在 runner 上。
-          rm -f "${RUNNER_TEMP:-/tmp}/kingfisher.sarif"
 
       - name: 全量门禁
         if: always()
