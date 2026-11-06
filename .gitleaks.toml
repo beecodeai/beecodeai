@@ -1,5 +1,5 @@
 # 密钥扫描的唯一规则来源：PR 门禁、夜间全量、pre-commit 共用。
-# [extend] 不能删：只写自定义规则而不 extend，内置 222 条会被整体替换掉。
+# [extend] 不能删：只写自定义规则而不 extend，内置规则会被整体替换掉。
 [extend]
 useDefault = true
 
@@ -16,38 +16,49 @@ description = "MiMo API key"
 regex = '''(?i)\btp-[A-Za-z0-9]{20,}\b'''
 keywords = ["tp-"]
 
-# 本仓库实际泄漏过的格式，补专有规则，避免只靠通用规则兜。
-# 不能写 keywords：gitleaks 只有文件里出现关键词才跑这条规则，
-# 裸值写在普通文本里会被漏掉。这条正则本身足够窄，常开即可。
+# 不能写 keywords：gitleaks 只有文件里出现关键词才跑这条规则，裸值写在普通文本里会被漏掉。
 [[rules]]
 id = "zai-api-key"
 description = "Z.ai / GLM API key"
 regex = '''\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b'''
+
+# 连接串里的明文口令：Kingfisher 的 generic-credential-uri 能识别，这里补等价规则，
+# 保证「Kingfisher baseline 只登记 gitleaks 也能识别的命中」这一准入条件成立。
+[[rules]]
+id = "credential-in-uri"
+description = "URI 中的明文口令"
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|redis|mongodb(?:\+srv)?|amqp)://[^\s:@/]+:[^\s@/]{4,}@'''
+
+  [[rules.allowlists]]
+  description = "占位口令"
+  regexTarget = "secret"
+  regexes = ['''^.*://[^:/]+:(?i)(password|passwd|pass|secret|changeme|change_me|your[_-]?password|example|test|root|postgres|user|admin|x{3,})\d*@.*$''', '''^.*://[^:/]+:\$\{[^}]+\}@.*$''', '''^.*://[^:/]+:<[^>]*>@.*$''', '''^.*://[^:/]+:\$[A-Za-z_][A-Za-z0-9_]*@.*$''', '''^.*://[^:/]+:\{[^}]*\}@.*$''']
+
+  [[rules.allowlists]]
+  description = "示例域名与本地回环"
+  regexTarget = "secret"
+  regexes = ['''^.*@(?i)(localhost|127\.0\.0\.1|[a-z0-9.-]+\.(test|example|invalid|local))(:\d+)?(/.*)?$''']
 
 # 白名单挂在 generic-api-key 这一条规则下，只对它生效；
 # 同一文件里的 AWS / GitHub 等专有规则照常扫，不按路径开白。
 [[rules]]
 id = "generic-api-key"
 
-  # URL 的端口/路径片段被误当成密钥（如 api.deepseek.com:443/anthropic）
   [[rules.allowlists]]
   description = "URL 端口/路径片段"
   regexTarget = "secret"
   regexes = ['''^[0-9]{2,5}/[a-z][a-z0-9-]*$''']
 
-  # 本仓库约定的假凭据标记：测试夹具一律带 CANARY
   [[rules.allowlists]]
   description = "CANARY 标记的假凭据"
   regexTarget = "secret"
   regexes = ['''^(?:[A-Za-z0-9]+-)?CANARY(?:[-A-Za-z0-9]*)$''']
 
-  # 迁移清单里的表结构哈希是 64 位十六进制
   [[rules.allowlists]]
   description = "表结构哈希"
   regexTarget = "secret"
   regexes = ['''^[0-9a-f]{64}$''']
 
-  # RFC 2606 保留的 .test 域名下的 URL 一定是夹具
   [[rules.allowlists]]
   description = "保留测试域名"
   regexTarget = "line"
