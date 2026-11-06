@@ -1858,6 +1858,9 @@ fn daemon_host_loop() -> Result<(), String> {
     let connection = match load_connection(&paths) {
         Ok(connection) => connection,
         Err(error) => {
+            // 这条早退会把下面整段都跳过：recover、包内 daemon 对齐、repair_task_definition、上报与 sync。
+            // 验收注意：只用「任务 XML 哈希不变」证明不了重注册判据——无配置时进程启动即退出，
+            // 修复逻辑压根没执行；要验它必须给一份可用连接配置，让进程活过启动阶段。
             desktop_log(&paths, &format!("connection config unavailable: {error}"));
             return Ok(());
         }
