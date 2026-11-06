@@ -17,11 +17,12 @@ regex = '''(?i)\btp-[A-Za-z0-9]{20,}\b'''
 keywords = ["tp-"]
 
 # 本仓库实际泄漏过的格式，补专有规则，避免只靠通用规则兜。
+# 不能写 keywords：gitleaks 只有文件里出现关键词才跑这条规则，
+# 裸值写在普通文本里会被漏掉。这条正则本身足够窄，常开即可。
 [[rules]]
 id = "zai-api-key"
 description = "Z.ai / GLM API key"
 regex = '''\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b'''
-keywords = ["apiKey", "api_key"]
 
 # 白名单挂在 generic-api-key 这一条规则下，只对它生效；
 # 同一文件里的 AWS / GitHub 等专有规则照常扫，不按路径开白。

@@ -36,9 +36,13 @@ jobs:
           node deploy/check-commit-identity.mjs --all
 
       - name: 依赖公告检查
+        # 与密钥扫描互相独立：任一步骤失败都不跳过后面的检查。
+        if: always()
         run: node deploy/ci/check-dependencies.mjs --mode full --components webapp,server,daemon
 
       - name: 密钥扫描（离线，全历史）
+        # 依赖公告预期会红，不能让红跳过密钥扫描——各检查独立跑完，作业最终仍为失败。
+        if: always()
         run: |
           command -v gitleaks >/dev/null || { echo "FAIL: 缺少 gitleaks（安装见 deploy/ci/README.md）"; exit 1; }
           command -v kingfisher >/dev/null || { echo "FAIL: 缺少 kingfisher（安装见 deploy/ci/README.md）"; exit 1; }
@@ -58,6 +62,7 @@ jobs:
           fi
 
       - name: 全量门禁
+        if: always()
         env:
           PG17_DATABASE_URL: ${{ secrets.PG17_DATABASE_URL }}
           PG17_APP_DATABASE_URL: ${{ secrets.PG17_APP_DATABASE_URL }}

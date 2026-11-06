@@ -199,10 +199,11 @@ export function main(argv) {
 
   // 当前树 / 暂存区
   if (!range && !checkHistory) {
+    // -z：中文/空格路径不被引号转义，否则 readFileSync 打不开会被静默跳过。
     const files = (checkAll
-      ? git(root, ['ls-files'], { encoding: 'utf8' })
-      : git(root, ['diff', '--cached', '--name-only', '--diff-filter=ACM'], { encoding: 'utf8' })
-    ).split('\n').filter(Boolean);
+      ? git(root, ['ls-files', '-z'], { encoding: 'utf8' })
+      : git(root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACM'], { encoding: 'utf8' })
+    ).split('\u0000').filter(Boolean);
     for (const file of files) {
       stats.files += 1;
       scanPath(file);
@@ -212,7 +213,13 @@ export function main(argv) {
         continue;
       }
       let text;
-      try { text = readFileSync(resolve(root, file), 'utf8'); } catch { continue; }
+      try {
+        text = readFileSync(resolve(root, file), 'utf8');
+      } catch {
+        stats.skipped += 1;
+        console.log('SKIP ' + maskPath(file, denylist) + ' (读不到, 未检查)');
+        continue;
+      }
       if (text.includes('\u0000')) {
         stats.skipped += 1;
         console.log('SKIP ' + maskPath(file, denylist) + ' (binary, 未检查)');

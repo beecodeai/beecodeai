@@ -81,7 +81,16 @@ function runAudit(component) {
   const res = spawnSync(bin, args, { cwd: component, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const raw = (res.stdout || '').trim();
   if (!raw) throw new Error((res.stderr || '').trim().split('\n').slice(-1)[0] || bin + ' audit 无输出');
-  return JSON.parse(raw);
+  const parsed = JSON.parse(raw);
+  // npm/bun 在查询失败时会回 {"error":{...}} 且退出码非 0——这不是"没有漏洞"。
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.error) {
+    const detail = parsed.error.summary || parsed.error.code || JSON.stringify(parsed.error).slice(0, 120);
+    throw new Error('audit 返回错误：' + detail);
+  }
+  if (component === 'webapp' && (!parsed.vulnerabilities || typeof parsed.vulnerabilities !== 'object')) {
+    throw new Error('npm audit 输出缺少 vulnerabilities 字段');
+  }
+  return parsed;
 }
 
 export function main(argv) {
