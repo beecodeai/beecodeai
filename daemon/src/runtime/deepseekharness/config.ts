@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { taskSessionsDir } from '../../services/task-paths'
 import { DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE } from './app-plugin'
+import { getDeepSeekHarnessVersion } from './version'
 
 export type DeepSeekHarnessModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
 
@@ -215,8 +216,11 @@ export function buildDeepSeekHarnessPatch(options: {
   toolsMode?: DeepSeekHarnessToolsMode
   reasoningEffort?: string
   contextCompactionPercent?: number | null
+  /** 已解析的引擎版本：0.2.2 起 tools.mode 被移除，PTC 改为挂 executor 插件。 */
+  dshVersion?: string
 }): unknown[] {
   const toolsMode = options.toolsMode ?? 'ptc'
+  const toolsEntries = buildToolsEntries(toolsMode, options.dshVersion)
   const provider = options.provider
   let providerId: string | undefined
   const llmEntries: unknown[] = []
@@ -288,7 +292,7 @@ export function buildDeepSeekHarnessPatch(options: {
         // 0.2.0 起旧的 worker-thread 包已删除，插入只会触发 "1 entry did not activate"。
       ],
     },
-    { id: 'tools', config: { mode: toolsMode } },
+    ...toolsEntries,
     {
       id: 'sandbox-policy',
       config: { mode: 'danger-full-access', workspaceRoot: options.workdir },
@@ -301,6 +305,39 @@ export function buildDeepSeekHarnessPatch(options: {
       config: { thresholdRatio: (options.contextCompactionPercent ?? 60) / 100 },
     },
   ]
+}
+
+/**
+ * tools 呈现模式的挂载方式。
+ *
+ * 0.2.2 起 dsh 把 tools.mode 改成 z.never()（"Removed. Mount a native or PTC tool
+ * executor instead."）：继续传会让 tools 插件配置校验失败，agent-loop 因此注册不上
+ * agent factory，会话创建直接报 "no agent factory registered (load an agent-loop
+ * plugin)"。旧版（≤0.2.1）用 tools.mode 选择呈现方式；0.2.2 起用 executor 插件——
+ * ptc 停掉 tool-executor-native、挂上 tool-executor-ptc，native 保持默认的 executor。
+ */
+function buildToolsEntries(
+  toolsMode: DeepSeekHarnessToolsMode,
+  dshVersion: string | undefined,
+): unknown[] {
+  if (!usesToolExecutorPlugins(dshVersion)) return [{ id: 'tools', config: { mode: toolsMode } }]
+  // ptc 行必须显式 disabled:false：patch 只覆盖给出的字段，base 层默认把它关着。
+  return toolsMode === 'ptc'
+    ? [
+        { id: 'tool-executor-native', disabled: true },
+        { id: 'tool-executor-ptc', disabled: false },
+      ]
+    : []
+}
+
+/** 0.2.2 起才有 tool-executor-ptc；按数字版本判定，预发布版与正式版同形态。 */
+export function usesToolExecutorPlugins(version: string | undefined): boolean {
+  const match = version?.match(/^(\d+)\.(\d+)\.(\d+)/)
+  if (!match) return false
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  const patch = Number(match[3])
+  return major > 0 || minor > 2 || (minor === 2 && patch >= 2)
 }
 
 export async function materializeDeepSeekHarnessLaunch(options: {
@@ -340,6 +377,9 @@ export async function materializeDeepSeekHarnessLaunch(options: {
       encoding: 'utf8',
       mode: 0o600,
     })
+    // 版本只影响 tools 挂载形态；解析失败不阻断物化——真正的引擎错误仍由 worker 报，
+    // 这里回落到旧形态，保持与物化前一致的失败语义。
+    const dshVersion = await getDeepSeekHarnessVersion().catch(() => undefined)
     const patch = buildDeepSeekHarnessPatch({
       pluginUrl: pathToFileURL(pluginPath).href,
       appPluginUrl: pathToFileURL(appPluginPath).href,
@@ -359,6 +399,7 @@ export async function materializeDeepSeekHarnessLaunch(options: {
           }
         : {}),
       ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
+      ...(dshVersion === undefined ? {} : { dshVersion }),
       ...(options.reasoningEffort === undefined
         ? {}
         : { reasoningEffort: options.reasoningEffort }),

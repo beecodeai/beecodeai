@@ -7,7 +7,17 @@ import {
   resolveDeepSeekHarnessProvider,
   resolveDeepSeekHarnessProviderId,
   resolveRecommendedModelApi,
+  usesToolExecutorPlugins,
 } from '../../../src/runtime/deepseekharness/config'
+
+// 物化会解析本机已装的 dsh 版本来决定 tools 挂载形态；测试里固定住，避免依赖机器环境。
+const dshVersion = vi.hoisted(() => ({ current: '0.2.1-rc.5' as string | undefined }))
+
+vi.mock('../../../src/runtime/deepseekharness/version', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../../src/runtime/deepseekharness/version')>()
+  return { ...actual, getDeepSeekHarnessVersion: async () => dshVersion.current }
+})
 
 const PROMPT = 'file:///private/literal-system-prompt.mjs'
 const APP = 'file:///private/beecodeai-dsh.mjs'
@@ -192,6 +202,42 @@ describe('DeepSeek Harness launch config', () => {
     expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
   })
 
+  it('keeps tools.mode for dsh up to 0.2.1', () => {
+    const patch = build({ dshVersion: '0.2.1-rc.5' })
+    expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
+    expect(patch.some((row) => row.id === 'tool-executor-ptc')).toBe(false)
+  })
+
+  it('mounts the PTC executor instead of tools.mode from dsh 0.2.2', () => {
+    const patch = build({ dshVersion: '0.2.2-rc.1' })
+    expect(patch.some((row) => row.id === 'tools')).toBe(false)
+    expect(patch).toEqual(
+      expect.arrayContaining([
+        { id: 'tool-executor-native', disabled: true },
+        { id: 'tool-executor-ptc', disabled: false },
+      ]),
+    )
+  })
+
+  it('leaves the default native executor alone from dsh 0.2.2 in native mode', () => {
+    const patch = build({ dshVersion: '0.2.2-rc.1', toolsMode: 'native' })
+    expect(patch.some((row) => row.id === 'tools')).toBe(false)
+    expect(patch.some((row) => row.id === 'tool-executor-native')).toBe(false)
+    expect(patch.some((row) => row.id === 'tool-executor-ptc')).toBe(false)
+  })
+
+  it.each([
+    ['0.2.0-rc.2', false],
+    ['0.2.1-rc.5', false],
+    ['0.2.2-alpha.3', true],
+    ['0.2.2-rc.1', true],
+    ['0.2.2', true],
+    ['0.3.0', true],
+    [undefined, false],
+  ])('detects the executor-plugin era for %s', (version, expected) => {
+    expect(usesToolExecutorPlugins(version as string | undefined)).toBe(expected)
+  })
+
   it('selects the official DeepSeek adapter when the base is the official Messages endpoint', () => {
     const patch = build({
       provider: {
@@ -306,6 +352,40 @@ describe('DeepSeek Harness launch config', () => {
     const names = inserted(patch).map((row) => row.name)
     expect(names).not.toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
     await rm(launch.directory, { recursive: true, force: true })
+  })
+
+  it('materializes the PTC executor instead of tools.mode on 0.2.2', async () => {
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-ptc-022-${process.pid}-${Date.now()}`)
+    dshVersion.current = '0.2.2-rc.1'
+    try {
+      const launch = await materializeDeepSeekHarnessLaunch({
+        taskId: 44730,
+        sessionId: 9004,
+        workerInstanceId: 'worker-ptc-022',
+        workdir: '/workspace',
+        systemPrompt: 'prompt',
+        providerEnv: {
+          OPENAI_API_KEY: 'secret-canary',
+          OPENAI_BASE_URL: 'https://provider.example/v1',
+          OPENAI_MODEL: 'model-a',
+        },
+        modelApi: 'openai.responses',
+        toolsMode: 'ptc',
+      })
+      const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<
+        Record<string, any>
+      >
+      expect(patch.some((row) => row.id === 'tools')).toBe(false)
+      expect(patch).toEqual(
+        expect.arrayContaining([
+          { id: 'tool-executor-native', disabled: true },
+          { id: 'tool-executor-ptc', disabled: false },
+        ]),
+      )
+      await rm(launch.directory, { recursive: true, force: true })
+    } finally {
+      dshVersion.current = '0.2.1-rc.5'
+    }
   })
 })
 
