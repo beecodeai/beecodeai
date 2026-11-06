@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 及以下的备份规则；Android 12+ 见 data_extraction_rules.xml。 -->
+<full-backup-content>
+    <!-- 登录令牌（Capacitor Preferences，见 src/services/human-session.ts）。
+         排除后换机/恢复需重新登录；将来若有非凭据数据写入该文件，需重新评估这里。 -->
+    <exclude domain="sharedpref" path="CapacitorStorage.xml" />
+</full-backup-content>
