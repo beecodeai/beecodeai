@@ -198,24 +198,13 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
-    // 单个提交的 PR 默认取原提交标题做压缩提交标题，不一定是 PR 标题；
-    // 显式传 --subject 才能保证压缩提交带 PR 标题（含任务编号）。
-    const github = parseCommandJson(
-      await this.dependencies.command(this.requireBinary(), [
-        'pr',
-        'view',
-        ref.canonicalUrl,
-        '--json',
-        'title',
-      ]),
-    )
+    // 与在 GitHub 界面点「Squash and merge」一致：不额外读标题、不覆盖默认提交信息，
+    // 交给平台按仓库设置生成（多提交 PR 默认是「PR 标题 (#N)」）。
     return this.dependencies.command(this.requireBinary(), [
       'pr',
       'merge',
       ref.canonicalUrl,
       '--squash',
-      '--subject',
-      requiredString(github.title, 'GitHub title'),
     ])
   }
 
