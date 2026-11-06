@@ -268,6 +268,96 @@ describe('OnboardingPage', () => {
     expect((screen.getByPlaceholderText('sk-...') as HTMLInputElement).value).toBe('sk-bad')
   })
 
+  it('自配模型自检通过：建模型配置 → 带 providerId 建助手 → 任务 → 评论', async () => {
+    mockClient.agent.modelOptions.mockResolvedValue({
+      modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [{ value: '', displayName: '默认模型', description: '' }],
+        emptyMessage: '',
+      },
+      providerRecommendations: [{ providerId: 3, modelApi: 'openai.chat' }],
+      reasoningEfforts: [null],
+    })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [
+        {
+          modelApi: 'anthropic.messages',
+          modelId: 'deepseek-flash',
+          status: 'success',
+          latencyMs: 88,
+          reply: 'ok',
+        },
+      ],
+    })
+    renderPage()
+    const deepseekTab = (await screen.findByTestId('onboarding-tab-deepseek')) as HTMLButtonElement
+    await waitFor(() => expect(deepseekTab.disabled).toBe(false))
+    fireEvent.click(deepseekTab)
+    fireEvent.change(await screen.findByPlaceholderText('sk-...'), {
+      target: { value: 'sk-good' },
+    })
+    fireEvent.click(screen.getByTestId('onboarding-start'))
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/42'))
+    const providerArg = mockClient.modelProvider.create.mock.calls[0][0] as {
+      name: string
+      models: Array<{ id: string }>
+    }
+    expect(providerArg.name).toBe('DeepSeek deepseek-flash')
+    expect(providerArg.models).toEqual([{ id: 'deepseek-flash' }])
+    const agentArg = mockClient.agent.create.mock.calls[0][0] as {
+      providerId: number | null
+      modelId: string | null
+      modelApi: string
+    }
+    expect(agentArg.providerId).toBe(3)
+    expect(agentArg.modelId).toBe('deepseek-flash')
+    expect(agentArg.modelApi).toBe('openai.chat')
+    expect(calls).toEqual(['agent', 'task', 'comment'])
+  })
+
+  it('同名模型配置已存在时走更新，模型列表合并不覆盖', async () => {
+    mockClient.modelProvider.list.mockResolvedValue([
+      { id: 9, name: 'DeepSeek deepseek-flash', models: [{ id: 'deepseek-v3' }] },
+    ])
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ status: 'success', modelApi: 'openai.chat', modelId: 'deepseek-flash' }],
+    })
+    mockClient.modelProvider.update.mockResolvedValue({ id: 9 })
+    mockClient.agent.modelOptions.mockResolvedValue({
+      modelApis: ['openai.chat', 'anthropic.messages'],
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [{ value: '', displayName: '默认模型', description: '' }],
+        emptyMessage: '',
+      },
+      providerRecommendations: [{ providerId: 9, modelApi: 'openai.chat' }],
+      reasoningEfforts: [null],
+    })
+    renderPage()
+    const deepseekTab = (await screen.findByTestId('onboarding-tab-deepseek')) as HTMLButtonElement
+    await waitFor(() => expect(deepseekTab.disabled).toBe(false))
+    fireEvent.click(deepseekTab)
+    fireEvent.change(await screen.findByPlaceholderText('sk-...'), {
+      target: { value: 'sk-good' },
+    })
+    fireEvent.click(screen.getByTestId('onboarding-start'))
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/42'))
+    expect(mockClient.modelProvider.create).not.toHaveBeenCalled()
+    const updateArg = mockClient.modelProvider.update.mock.calls[0][0] as {
+      id: number
+      models: Array<{ id: string }>
+    }
+    expect(updateArg.id).toBe(9)
+    expect(updateArg.models.map((m) => m.id).sort()).toEqual(['deepseek-flash', 'deepseek-v3'])
+  })
+
   it('切到只支持 Responses 的引擎时，「其他」不继承 DeepSeek 的地址与模型 ID', async () => {
     const dshOptions = {
       modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
