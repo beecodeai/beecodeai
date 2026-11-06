@@ -59,9 +59,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
   - 普通假值：值里带 `TEST_ONLY_FAKE`（大小写不敏感、下划线可省、位置任意）
   - 需要保持厂商格式的解析测试：`0123456789abcdef0123456789abcdef.TESTONLYFAKE0000`
   - gitleaks 的判定对象是**提取出的那个值**：URI 规则用 `secretGroup = 1` 只取「口令」这一段，所以用户名里写标记也遮不住真实口令；同一行里的另一条真值仍会报红
-  - **Kingfisher 的 `--skip-regex` 匹配的是「命中值」**：URI 类的命中值包含用户名，所以必须锚定到口令位（`(?i)://[^\s:@/]+:[^\s@/]*test_?only_?fake[^\s@/]*@`），否则用户名里的标记会放过这条 URI；同一行的其它 URI 不受影响（实测：一行内「假 URI + 真 URI」仍会报真 URI）。非 URI 的普通假值用 `^TEST_ONLY_FAKE`。
+  - **Kingfisher 的 `--skip-regex` 匹配的是「命中值」**，用两条并用：`(?i)test_?only_?fake`（非 URI 假值，标记在任意位置——这样 32 位十六进制开头、点后再接标记的厂商格式样本也能放行）+ `(?i)://[^\s:@/]+:[^\s@/]*test_?only_?fake[^\s@/]*@`（URI 假值，锚定口令位）。注意：URI 命中值包含用户名，若把标记写在**用户名位**，Kingfisher 会放过该 URI，这种情形由 gitleaks 的 `secretGroup` 兜住（实测它只取口令段）。同一行的其它 URI 不受影响。
 - **PR 门禁**：只跑 gitleaks（离线，`--log-opts=origin/<base>..HEAD`）。
-- **夜间**：gitleaks 与 Kingfisher **拆成两个独立步骤**（各自 `if: always()`），任一报红不影响另一个执行。Kingfisher 用 `--skip-regex '(?i)test_?only_?fake'` 对应同一约定。
+- **夜间**：gitleaks 与 Kingfisher **拆成两个独立步骤**（各自 `if: always()`），任一报红不影响另一个执行。Kingfisher 的两条跳过规则见上一条。
 - **校验和的例外在代码里标注**：`daemon/src/services/tea-artifact.ts` 的 5 个上游 SHA256 用行尾 `// gitleaks:allow` 标注（行级）。这是"就地标注用途"，不是把所有 64 位十六进制放行。
 - **已知红项**：历史里的本地试用口令/密钥、测试夹具口令、真实 Z.ai key 仍是命中；历史重写要单独授权，在授权前这些红项如实保留，不用 baseline 换绿灯。
 - **Kingfisher 必须带 `--redact`**：实测不加时，SARIF 产物里是**明文密钥**（同一合成值出现 2 次）；加了才是哈希，日志与 SARIF 均 0 明文。SARIF 写到 runner 临时目录后立即删除，不上传制品、不进仓库。
