@@ -56,7 +56,6 @@ docs/logo/
 
 | 文件 | 场景 |
 |---|---|
-| `browser-and-header.png` | 浏览器标签栏（浅 / 深）+ 网站页头 |
 | `loading-screen.png` | APP 加载页（浅 / 深，透明底 mark） |
 | `ios-home.png` | iOS 主屏 |
 | `brand-assets.png` | mark 尺寸 / 深浅底 / APP 图标 / favicon |
