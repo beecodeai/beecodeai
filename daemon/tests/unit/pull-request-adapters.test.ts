@@ -559,12 +559,13 @@ describe('pull request adapter registry', () => {
     expect(viewCalls).toBe(2)
   })
 
-  it('executes the provided GitHub canonical ref with fixed merge argv', async () => {
+  it('uses the PR title as the squash subject so single-commit PRs keep it', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: (tool) => (tool === 'gh' ? 'gh' : null),
       command: async (binary, args) => {
         calls.push({ binary, args })
+        if (args[1] === 'view') return jsonSuccess({ title: 'feat: 带任务编号的标题 (task 1)' })
         return success
       },
     })
@@ -578,8 +579,42 @@ describe('pull request adapter registry', () => {
     expect(calls).toEqual([
       {
         binary: 'gh',
-        args: ['pr', 'merge', 'https://github.com/acme/mobile/pull/42', '--squash'],
+        args: ['pr', 'view', 'https://github.com/acme/mobile/pull/42', '--json', 'title'],
       },
+      {
+        binary: 'gh',
+        args: [
+          'pr',
+          'merge',
+          'https://github.com/acme/mobile/pull/42',
+          '--squash',
+          '--subject',
+          'feat: 带任务编号的标题 (task 1)',
+        ],
+      },
+    ])
+  })
+
+  it('does not merge when the PR title cannot be read', async () => {
+    const calls: string[][] = []
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) => {
+        calls.push(args)
+        return {
+          ...success,
+          succeeded: false,
+          exit_code: 1,
+          diagnostic: 'not found',
+          failure_reason: 'rejected',
+        }
+      },
+    })
+
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+    await expect(resolved?.adapter.merge(resolved.ref)).rejects.toThrow('not found')
+    expect(calls).toEqual([
+      ['pr', 'view', 'https://github.com/acme/mobile/pull/42', '--json', 'title'],
     ])
   })
 

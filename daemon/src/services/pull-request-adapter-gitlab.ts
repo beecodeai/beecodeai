@@ -173,6 +173,8 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    // 只请求压缩：GitLab 的 merge method 是项目设置，启用 merge commit 的项目
+    // 仍会额外产生一条合并提交；客户端不能覆盖，也不应改用户的项目设置。
     return this.dependencies.command(
       this.requireBinary(),
       [
