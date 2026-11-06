@@ -61,8 +61,8 @@ adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deplo
 ## 构建目录
 
     build/
-      install.sh                      生成的在线/离线安装器
-      deploy-assets/                  安装器 payload 源（README、docker-install、cleanup、components、backup）
+      install-quick.sh                生成的在线/离线安装器
+      deploy-assets/                  随包资产（README、cleanup、backup）
       daemon/                         裸 daemon + build 脚本 audit（不进包）
       desktop/windows/                Setup + desktop-feed/
       app/                            beecodeai-app-android.apk
@@ -97,16 +97,15 @@ Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows
 
 产出 `dist/release/beecodeai-<buildId>/`：
 
-    install.sh                   组件安装器（完整能力：可加 Gitea / runner / 备份；冻结，只维护不改造）
-    install-quick.sh             一键安装器（推荐：装 server + postgres + meilisearch，并装本机守护进程）
+    install-quick.sh             安装器（装 server + postgres + meilisearch，并装本机守护进程；--only-server 只装 server）
+    cleanup-server-images.sh     独立工具：清理旧 server 镜像
+    backup/                      独立工具：备份，按 backup/README.md 安装
     README.md
     SHA256SUMS
-    images/amd64/  6 个 .docker
-    images/arm64/  6 个 .docker
+    images/amd64/  3 个 .docker
+    images/arm64/  3 个 .docker
 
-两个安装器都由 `deploy/build-install-script.mjs` 生成：`install.sh` 内含资产 payload；`install-quick.sh` 只替换 BUILD_ID、镜像仓库与两个依赖镜像 tag 四个常量。两者都靠同目录有没有 `images/<arch>/` 判断在线还是离线（有就 load，没有就 pull），镜像目录固定 6 个归档：server、postgres、meilisearch、gitea、gitea-runner、node——是一键安装器与组件安装器两套的并集，不因一键安装器只用三个就裁掉。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
-
-两套安装器**不能装在同一部署代号上**（容器名与 compose 项目名会撞）；要用另一套就换 `--deployment`，或先清理旧部署。
+`install-quick.sh` 由 `deploy/build-install-script.mjs` 生成，只替换 BUILD_ID、镜像仓库与两个依赖镜像 tag 四个常量；`cleanup` 与 `backup` 由同一步复制到 `build/deploy-assets`，`deploy/release.mjs` 再从那里放进离线包根目录。安装器靠同目录有没有 `images/<arch>/` 判断在线还是离线（有就 load，没有就 pull），镜像目录固定 3 个归档：server、postgres、meilisearch。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
 
 release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `FileName` 必须在 files 中；server 归档必须含 `manifest.json` 引用的全部 blob。任一失败终止，不产出半包。
 
@@ -123,7 +122,7 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
     TCR_USERNAME=... TCR_PASSWORD=... node deploy/publish-images.mjs \
       --build-id <buildId> --arm64-ref <registry>/<ns>/beecodeai-server:<buildId>-arm64
 
-发布 5 个依赖镜像 mirror + `beecodeai-server:<buildId>` 多架构 manifest，并把 `latest` 指到同一 digest。server 镜像直接以仓库根为 build context（`Dockerfile.dockerignore` 只放行 `build/server-artifacts`、`build/server-dist` 与 `webapp/dist`），不需要把产物复制到根目录。
+发布 2 个依赖镜像 mirror（postgres、meilisearch）+ `beecodeai-server:<buildId>` 多架构 manifest，并把 `latest` 指到同一 digest。server 镜像直接以仓库根为 build context（`Dockerfile.dockerignore` 只放行 `build/server-artifacts`、`build/server-dist` 与 `webapp/dist`），不需要把产物复制到根目录。
 
 **前置**：镜像是装配式，`publish-images` 必须在 `build-all` 之后跑——它依赖 `build/server-artifacts`、`build/server-dist` 与 `webapp/dist` 三份宿主产物（后两者由 `build-all` 的宿主构建步骤产生）。
 
@@ -150,8 +149,5 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
 - `/app/server-artifacts/<buildId>/` 14 个文件；`/dl/<buildId>/metadata.json` 200。
 - `/dl/<buildId>/beecodeai-linux-x64`、`/dl/<buildId>/beecodeai-desktop-linux-x64` 200；`/dl/<buildId>/install.sh` 404。
 - `/install.sh` 生成的 POSIX 脚本下载两个裸文件、校验 sha256 后调用 `daemon install --host-executable`。
-- 重跑 `install.sh` 只替换 `release/`，保留 `config/` 与数据卷。
+- 重跑 `install-quick.sh` 保留 `config/` 与命名数据卷，重新生成 `compose.yaml`；`--only-server` 会等 `/api/server/health` 就绪后再打印结果。
 
-## 旧布局迁移
-
-旧包根 `deploy.env`、`data/`、`data/gitea`、`server-artifacts/` 不自动迁移。按 deployment-runbook 的迁移一节手工处理；旧目录确认无用后删除。

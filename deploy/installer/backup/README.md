@@ -37,11 +37,12 @@
 
 - **一个仓、一个口令、一套保留策略**：Server 数据、`deploy.env` 与 Gitea 数据在同一次 restic 快照里，恢复只需一个仓。
 - **仓内含密钥**：`deploy.env`、Gitea `app.ini`、Gitea DB dump（含 OIDC `ClientSecret`）都在仓里；restic 口令是唯一秘密（保护边界见下）。
-- **不备**：Gitea 的 attachments / packages / LFS（艺爪编程不把它们作为子系统数据使用）、`config/components/`（Gitea 服务令牌与 runner 注册令牌；恢复后重跑 `install.sh` 重建）、indexers / sessions / queues / log（可重建），以及 `git/.ssh/authorized_keys`（恢复后 `gitea admin regenerate keys` 重建）。VM 上的 runner 数据（`Gitea named volume-runner-<DEPLOYMENT>`）不在 Server 备份里，重装后重新注册。
+- **不备**：Gitea 的 attachments / packages / LFS（艺爪编程不把它们作为子系统数据使用）、Gitea 服务令牌与 runner 注册令牌（恢复后在「系统管理 → Git 配置」或 Gitea 侧重建）、indexers / sessions / queues / log（可重建），以及 `git/.ssh/authorized_keys`（恢复后 `gitea admin regenerate keys` 重建）。VM 上的 runner 数据（`Gitea named volume-runner-<DEPLOYMENT>`）不在 Server 备份里，重装后重新注册。
 - Gitea 只备份本部署的 Gitea 数据；Gitea 使用外部 PostgreSQL 时，其数据库由客户 DBA 备份，不在本组件范围。
 - **暂存目录 0700；DB dump / deploy.env / 附件 / 实例文件 0600；Gitea 仓库用 `cp -a` 保留原权限位**（`umask 077` + 显式 chmod）；每次运行结束（无论成败）删除暂存与源附件清单，避免明文数据常驻。
 - **MANIFEST 记录每表行数**：演练用「恢复结果 ↔ MANIFEST」比对，**不与 live 库比对**（每日 02:00 备份到周日 04:00 演练最长隔 24h，期间任何写入都会让 live 比对误报 audit_failed）。备份时在 dump 前后各取一次行数，若变化则重试，保证 MANIFEST 与 dump 同一快照。
-- **`deploy.env` 不进仓**：它内联 DB / Meilisearch / 凭据加密密钥；`components/*/compose.yaml` 是静态文件，不含密钥。
+- **`deploy.env` 不进代码库**：它内联 DB / Meilisearch / 凭据加密密钥。安装器生成的 `compose.yaml` 同样内联这些值，只在部署机本地保存（0600），不进代码库。
+- **`config/server.env` 不在备份范围**：它是 `--only-server` 的外部 PostgreSQL / Meilisearch / Gitea 连接信息，而本组件只支持默认装法（本机 PostgreSQL 容器），两者不会同时使用。
 - 仓库用 restic 加密：**AES-256-CTR + Poly1305-AES**（口令经 scrypt 派生）。
 
 ## 备份密钥管理与合规边界
@@ -62,7 +63,7 @@
 
 Gitea 的 git 仓库、数据库与 `app.ini` 必须在同一时点一致，官方要求备份时停实例。本组件：
 
-1. **选容器**：`BEECODEAI_BACKUP_GITEA_CONTAINER` 显式非空优先；否则看包根 `config/components/gitea/gitea.output.env` 是否存在，存在则用 `beecodeai-gitea-<部署>`；否则不备 Gitea（MANIFEST 写 `present=false`）。选定后容器不存在 → 整轮失败 `gitea_missing`，不静默跳过。
+1. **选容器**：`BEECODEAI_BACKUP_GITEA_CONTAINER` 显式非空优先。新装法不再有 `config/components/gitea/gitea.output.env`，**必须显式设这个变量**，否则不备 Gitea（MANIFEST 写 `present=false`）。选定后容器不存在 → 整轮失败 `gitea_missing`，不静默跳过。
 2. **停机窗口只包 Gitea 段**：Server DB dump 与附件复制先完成，然后才停 Gitea；窗口内只做 `pg_dump` + 复制仓库/实例文件；Gitea 起来并健康后才写 restic。
 3. **只恢复被本组件停掉的实例**：备份开始时 Gitea 已在运行，才写恢复标记、停、结束后拉起并做 `/api/healthz` 健康校验；备份开始时已停（运维手动停/故障）则不停、不起、不写标记。
 4. **健康门控**：`docker start` 后按 `docker port` 取宿主端口，轮询 `/api/healthz` 最多 90 秒；不健康 → 整轮失败 `gitea_unhealthy`，恢复标记保留。

@@ -5,61 +5,52 @@
 离线（包目录内）：
 
     cd beecodeai-<buildId>
-    ./install.sh
+    ./install-quick.sh
 
 在线（先落盘，再执行；不支持 curl | sh）：
 
     curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh
-    sudo bash /tmp/beecodeai-install.sh
+    bash /tmp/beecodeai-install.sh
 
-可选参数：
+可选参数（完整说明见 `docs/server-install.md`）：
 
-    --deployment <代号>   默认用本包构建代号；传了换部署根
+    --deployment <代号>   默认 prod
     --port <端口>         默认 9630
     --public-url <URL>    不传自动探测
+    --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
+    --only-server         只装服务端；PostgreSQL / Meilisearch 用 config/server.env 里的现有服务
     --help
 
 部署根：~/deploy/beecodeai-<deployment>/
-- release/  安装器展开的资产，升级整体替换
-- config/   deploy.env、组件 env、组件输出、备份状态
 
-默认安装 postgres、meilisearch、server；不安装 Gitea 和 runner。
+- `compose.yaml`：0600，值已写入，`docker compose ps/logs` 直接用
+- `config/deploy.env`：0600，部署配置与登录码
+- `config/server.env`：0600，只有 `--only-server` 才有，放外部 PostgreSQL / Meilisearch / Gitea 连接信息
 
-## 组件运维
+默认安装 postgres、meilisearch、server，并在本机装好守护进程（`--no-daemon` 跳过）。
 
-    cd ~/deploy/beecodeai-<deployment>/config/components/server
-    sudo docker compose ps
-    sudo docker compose logs -f
-    sudo docker compose down
+## 只装服务端
 
-## Gitea / runner
+PostgreSQL 与 Meilisearch 由外面维护时：先在 `config/server.env` 写 `BEECODEAI_SERVER_DATABASE_URL`、`BEECODEAI_SERVER_MEILISEARCH_URL`、`BEECODEAI_SERVER_MEILISEARCH_API_KEY`（其余可选键、外部网络与模式互换后果见 `docs/deployment-runbook.md` §2.1），再跑：
 
-需要 Gitea 时：
+    ./install-quick.sh --deployment <代号> --only-server
 
-1. sudo ~/deploy/beecodeai-<deployment>/release/components/gitea/install.sh
-2. 重跑 sudo ~/deploy/beecodeai-<deployment>/release/install.sh
-3. 在专用 VM 上安装 runner：
-   sudo ./components/gitea-runner/install.sh --images-dir <离线包 images/<arch>>
+装完会等 `/api/server/health` 就绪才打印结果；数据库或搜索连不上会打 server 日志并以退出码 1 结束。
 
 ## 升级
 
-用新构建的 install.sh 重跑。config/ 保留，release/ 整体替换。
-回滚用上一个离线包；跨数据库迁移的回滚必须用备份恢复。
+用新构建的 `install-quick.sh` 重跑。`config/` 保留，`compose.yaml` 重新生成；命名数据卷不动。回滚用上一个离线包；跨数据库迁移的回滚必须用备份恢复。
 
-## 备份
+## 独立工具（不在安装流程里）
 
-    sudo python3 ~/deploy/beecodeai-<deployment>/release/backup/install.py       --deployment <deployment> --deploy-root ~/deploy/beecodeai-<deployment>
+清理旧 server 镜像（默认保留最近 3 个）：
 
-恢复前先 docker load 同 buildId 的 server 镜像。
+    sudo ./cleanup-server-images.sh
 
-## 清理旧镜像
+备份（只支持默认装法，即本机 PostgreSQL 容器）：
 
-    sudo ~/deploy/beecodeai-<deployment>/release/cleanup-server-images.sh
+    sudo python3 ./backup/install.py --deployment <deployment> --deploy-root ~/deploy/beecodeai-<deployment>
 
-默认保留最近 3 个 beecodeai-server 镜像。
+## 运维与排障
 
-## 从旧部署迁移
-
-旧布局（包根 deploy.env、data/、data/gitea、server-artifacts/）不自动迁移。
-按 docs/deployment-runbook.md 的迁移一节手工处理：先停容器，迁 config 和
-Gitea 数据卷，再用新包安装。旧目录确认无用后删除。
+见 `docs/deployment-runbook.md` §3（运维）、§8（排障）、§9（从旧组件安装器迁移）。

@@ -32,27 +32,6 @@ export const IMAGES = Object.freeze([
 		source: "docker.io/getmeili/meilisearch:v1.56.1",
 		archive: "meilisearch-v1.56.1.docker",
 	},
-	{
-		key: "gitea",
-		ref: "gitea",
-		tag: "1.27.3",
-		source: "docker.io/gitea/gitea:1.27.3",
-		archive: "gitea-1.27.3.docker",
-	},
-	{
-		key: "gitea-runner",
-		ref: "gitea-runner",
-		tag: "0.6.1",
-		source: "docker.io/gitea/act_runner:0.6.1",
-		archive: "gitea-runner-0.6.1.docker",
-	},
-	{
-		key: "node",
-		ref: "node",
-		tag: "24-bookworm-slim",
-		source: "docker.io/library/node:24-bookworm-slim",
-		archive: "node-24-bookworm-slim.docker",
-	},
 ]);
 
 export function imageSpec(key) {

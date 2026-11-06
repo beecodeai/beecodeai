@@ -5,13 +5,7 @@ import { parseArgs, upstream } from "./publish-images.mjs";
 test("upstream pins exact tags in the public namespace", () => {
 	assert.deepEqual(
 		upstream.map((image) => image.name + ":" + image.tag),
-		[
-			"postgres:17.11-bookworm",
-			"meilisearch:v1.56.1",
-			"gitea:1.27.3",
-			"gitea-runner:0.6.1",
-			"node:24-bookworm-slim",
-		],
+		["postgres:17.11-bookworm", "meilisearch:v1.56.1"],
 	);
 });
 

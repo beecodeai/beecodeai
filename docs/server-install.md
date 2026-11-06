@@ -17,11 +17,12 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
     --deployment <代号>   默认 prod；目录 ~/deploy/beecodeai-<代号>/
     --port <端口>         默认 9630
     --public-url <URL>    默认自动探测（Tailscale → 默认路由 IP → 网卡兜底 → localhost）
-    --no-daemon           只安装服务端，不安装也不升级本机守护进程（已装的保持原样）
+    --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
+    --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机守护进程
     --install-docker      只安装 Docker 并退出（macOS 不支持，会直接提示）
     --help
 
-退出码：0 服务端已就绪（守护进程已装好；`--no-daemon`，或已认领但本机从没装过守护进程时也是 0）；1 安装失败（服务端没就绪或访问不到）；2 服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）。
+退出码：0 服务端已就绪（默认装法还要求守护进程已装好；`--no-daemon`、`--only-server`，或已认领但本机从没装过守护进程时也是 0）；1 安装失败（服务端没就绪或访问不到）；2 服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）。
 
 ## 平台前提
 
@@ -46,21 +47,37 @@ Docker 装不上时只提示，不给手工命令：自己装好 Docker 后重�
 
 日志里会打「提示：系统软件源较慢，改用备用镜像…」，看到这行不是错误。
 
+## 只装服务端（--only-server）
+
+PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `config/` 还不存在，先建目录再写连接信息（`config/server.env`，0600）：
+
+    mkdir -p ~/deploy/beecodeai-<代号>/config
+    $EDITOR ~/deploy/beecodeai-<代号>/config/server.env
+
+至少要这三行：
+
+    BEECODEAI_SERVER_DATABASE_URL=postgresql://<用户>:<口令>@<主机>:5432/<库名>
+    BEECODEAI_SERVER_MEILISEARCH_URL=http://<主机>:7700
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY=<密钥>
+
+可选：`BEECODEAI_SERVER_MEILISEARCH_INDEX`、`BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB`、`BEECODEAI_SERVER_GITEA_*`、`BEECODEAI_SERVER_OIDC_*`；外部服务在自定义 Docker 网络上时，在 `config/deploy.env` 写 `EXTERNAL_NETWORK=<网络名>`。完整键表、模式互换后果与就绪校验见 [deployment-runbook.md](./deployment-runbook.md) §2.1。
+
 ## 装完做什么
 
 1. 浏览器打开输出的访问地址，用登录码给预创建的管理员设置密码。
-2. 本机守护进程已随安装装好并在线，登录后在「电脑」里能看到这台机器。其他电脑仍用「添加电脑」给的一行命令安装。
+2. 本机守护进程已随安装装好并在线（`--only-server` / `--no-daemon` 不装），登录后在「电脑」里能看到这台机器。其他电脑仍用「添加电脑」给的一行命令安装。
 3. 用浏览器打开 <访问地址>/about 下载客户端。
 
 ## 目录与配置
 
 - 部署根：~/deploy/beecodeai-<deployment>/
 - 配置：config/deploy.env（0600，含数据库口令与主密钥，别删）
+- 外部依赖：config/server.env（0600，只有 `--only-server` 才有，含外部数据库与搜索的连接信息，别删）
 - compose：compose.yaml（0600，值已写入，可直接 docker compose ps / logs）
 
 ## 升级 / 回滚
 
-用新下载的 install.sh 重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机守护进程用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 --no-daemon 则不动它）。已认领但本机从没装过守护进程的部署（例如云主机）重跑只升级服务端，输出会写「守护进程 未安装（需要在「电脑」页添加这台机器）」，不算失败。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
+用新下载的安装脚本重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机守护进程用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 `--no-daemon` 则不动它）。已认领但本机从没装过守护进程的部署（例如云主机）重跑只升级服务端，输出会写「守护进程 未安装（需要在「电脑」页添加这台机器）」，不算失败。`--only-server` 不装也不升级守护进程。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
 
 ## 排障
 
@@ -71,12 +88,12 @@ Docker 装不上时只提示，不给手工命令：自己装好 Docker 后重�
 | 登录码无效 | 已经有管理员了；用原账号登录 |
 | Docker 相关报错 | 确认 docker info 与 docker compose version 在**当前用户**下都能跑通 |
 | 守护进程没起来 | 看安装结束给的日志：Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`。修好后重跑同一条命令补装 |
+| `--only-server` 报「服务端没有就绪」 | 看 `docker compose logs server`；数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对 |
 
 ## 离线包
 
-离线包（beecodeai-<buildId>/）里有两个安装器：
+离线包（beecodeai-<buildId>/）里只有一个安装器与两个独立工具：
 
-- install-quick.sh：一键安装（本页这套命令），装服务端 + PostgreSQL + Meilisearch，并在本机装好守护进程（`--no-daemon` 跳过）
-- install.sh：原有组件安装器，能力更全（可加 Gitea / runner / 备份），行为与文档见 deploy/installer/README.md
-
-两者**不能装在同一个部署代号上**（容器名与 compose 项目名会撞）；要用另一套就换 --deployment，或先清理旧部署。
+- `install-quick.sh`：安装器（本页这套命令）
+- `cleanup-server-images.sh`：清理旧 server 镜像（默认保留最近 3 个）
+- `backup/`：备份工具，按 `backup/README.md` 安装；只支持默认装法（本机 PostgreSQL）

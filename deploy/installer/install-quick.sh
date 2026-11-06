@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# BeeCodeAI 一键安装器（独立版）：起服务端 + PostgreSQL + Meilisearch，并在本机装好守护进程，打印访问地址和登录码。
+# BeeCodeAI 一键安装器：起服务端 + PostgreSQL + Meilisearch，并在本机装好守护进程，打印访问地址和登录码。
+# --only-server 只起服务端：PostgreSQL / Meilisearch 用 config/server.env 里配置的现有服务，不装本机守护进程。
 #
 # 用法：
 #   curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh
-#   bash /tmp/beecodeai-install.sh [--deployment <代号>] [--port <端口>] [--public-url <URL>] [--no-daemon]
+#   bash /tmp/beecodeai-install.sh [--deployment <代号>] [--port <端口>] [--public-url <URL>] [--no-daemon] [--only-server]
 #
 # 说明：不需要 root；只有「装 Docker」「Docker 权限不足改走 sudo」「安装本机守护进程」会用到 sudo。
 
@@ -33,17 +34,20 @@ usage() {
 
 用法：
   bash install-quick.sh [参数]
+  bash install-quick.sh --only-server    只起服务端，PostgreSQL 与 Meilisearch 用现有服务
 
 参数：
   --deployment <代号>   部署代号，默认 prod；目录 ~/deploy/beecodeai-<代号>/
   --port <端口>         服务端端口，默认 9630
   --public-url <URL>    对外访问地址，默认自动探测
-  --no-daemon           只安装服务端，不安装也不升级本机守护进程（已装的保持原样）
+  --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
+  --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里配置的现有服务；
+                        也不安装本机守护进程（隐含 --no-daemon）
   --install-docker      只安装 Docker 并退出（macOS 不支持）
   -h, --help            显示本帮助
 
 退出码：
-  0  服务端已就绪（守护进程已装好；--no-daemon，或已认领但本机从没装过守护进程时也是 0）
+  0  服务端已就绪（默认装法还要求守护进程已装好；--no-daemon、--only-server，或已认领但本机从没装过守护进程时也是 0）
   1  安装失败，服务端没有就绪或访问不到
   2  服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）
 
@@ -51,6 +55,9 @@ usage() {
   不需要 root；只有装 Docker、安装本机守护进程（systemd / launchd 服务）、或 Docker 权限不足时会用到 sudo。
   带参数重跑 = 升级/重配置；不带参数重跑沿用 config/deploy.env 里的值。
   已装过守护进程时重跑 = 重装/升级守护进程（不改配置，重新拉起服务）。
+  默认装法与 --only-server 互换时，会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除
+  （命名数据卷保留；切回默认装法会复用原卷）。
+  --only-server 装完会等 /api/server/health 就绪再打印结果；数据库或搜索连不上时直接失败。
 USAGE
 }
 
@@ -66,6 +73,7 @@ PORT_ARG=""
 PUBLIC_URL_ARG=""
 INSTALL_DOCKER_ONLY=0
 INSTALL_DAEMON=1
+ONLY_SERVER=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -73,6 +81,7 @@ while [ $# -gt 0 ]; do
     --port) PORT_ARG=${2:-}; [ -n "$PORT_ARG" ] || fail "--port 需要一个值"; shift 2 ;;
     --public-url) PUBLIC_URL_ARG=${2:-}; [ -n "$PUBLIC_URL_ARG" ] || fail "--public-url 需要一个值"; shift 2 ;;
     --no-daemon) INSTALL_DAEMON=0; shift ;;
+    --only-server) ONLY_SERVER=1; INSTALL_DAEMON=0; shift ;;
     --install-docker) INSTALL_DOCKER_ONLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail "未知参数：$1" ;;
@@ -598,9 +607,30 @@ detect_public_host() {
 
 # ---- 配置生成 ---------------------------------------------------------------
 
+# 旧组件安装器以 root 创建 config/。这里先给出能照做的提示，而不是让后面的重定向报「权限不够」。
+if [ -d "$CONFIG_DIR" ] && { [ ! -r "$CONFIG_DIR" ] || [ ! -x "$CONFIG_DIR" ]; }; then
+  fail "配置目录不可读（旧安装器以 root 创建）：先执行 sudo chown -R $(id -un): $CONFIG_DIR 再重跑"
+fi
+
 mkdir -p "$CONFIG_DIR"
 chmod 700 "$CONFIG_DIR" 2>/dev/null || true
 [ -f "$CONFIG_FILE" ] || { : >"$CONFIG_FILE"; chmod 600 "$CONFIG_FILE"; }
+
+SERVER_ENV_FILE="$CONFIG_DIR/server.env"
+EXTERNAL_NETWORK=""
+if [ "$ONLY_SERVER" -eq 1 ]; then
+  command -v curl >/dev/null 2>&1 || fail "--only-server 需要 curl（用于就绪检查），装好后重跑"
+  [ -f "$SERVER_ENV_FILE" ] ||
+    fail "--only-server 需要 $SERVER_ENV_FILE：写入 BEECODEAI_SERVER_DATABASE_URL、BEECODEAI_SERVER_MEILISEARCH_URL、BEECODEAI_SERVER_MEILISEARCH_API_KEY 后重跑"
+  for key in BEECODEAI_SERVER_DATABASE_URL BEECODEAI_SERVER_MEILISEARCH_URL BEECODEAI_SERVER_MEILISEARCH_API_KEY; do
+    [ -n "$(env_get "$SERVER_ENV_FILE" "$key")" ] || fail "--only-server 需要 $SERVER_ENV_FILE 里的 $key；补上后重跑"
+  done
+  chmod 600 "$SERVER_ENV_FILE" 2>/dev/null || true
+  EXTERNAL_NETWORK=$(env_get "$CONFIG_FILE" EXTERNAL_NETWORK)
+  if [ -n "$EXTERNAL_NETWORK" ] && ! docker_ network inspect "$EXTERNAL_NETWORK" >/dev/null 2>&1; then
+    fail "Docker 网络 $EXTERNAL_NETWORK 不存在：检查 config/deploy.env 的 EXTERNAL_NETWORK"
+  fi
+fi
 
 OLD_DEPLOYMENT=$(env_get "$CONFIG_FILE" DEPLOYMENT)
 if [ -n "$OLD_DEPLOYMENT" ] && [ "$OLD_DEPLOYMENT" != "$DEPLOYMENT" ]; then
@@ -646,25 +676,37 @@ case "$PUBLIC_URL" in
 esac
 PUBLIC_URL=${PUBLIC_URL%/}
 
-DB_PASSWORD=$(env_get "$CONFIG_FILE" DB_PASSWORD)
-[ -n "$DB_PASSWORD" ] || DB_PASSWORD=$(random_hex 24)
 SECRET_KEY=$(env_get "$CONFIG_FILE" SECRET_KEY)
 [ -n "$SECRET_KEY" ] || SECRET_KEY=$(random_hex 32)
-MEILI_MASTER_KEY=$(env_get "$CONFIG_FILE" MEILI_MASTER_KEY)
-[ -n "$MEILI_MASTER_KEY" ] || MEILI_MASTER_KEY=$(random_hex 24)
 BOOTSTRAP_CODE=$(env_get "$CONFIG_FILE" BOOTSTRAP_CODE)
 [ -n "$BOOTSTRAP_CODE" ] || BOOTSTRAP_CODE=$(random_code)
 
-env_set "$CONFIG_FILE" \
-  "DEPLOYMENT=$DEPLOYMENT" \
-  "PORT=$PORT" \
-  "PUBLIC_URL=$PUBLIC_URL" \
-  "PUBLIC_URL_AUTO=$PUBLIC_URL_AUTO" \
-  "DB_PASSWORD=$DB_PASSWORD" \
-  "SECRET_KEY=$SECRET_KEY" \
-  "MEILI_MASTER_KEY=$MEILI_MASTER_KEY" \
-  "BOOTSTRAP_CODE=$BOOTSTRAP_CODE" \
-  "SERVER_BUILD_ID=$BUILD_ID"
+# --only-server 没有本机依赖：不再生成数据库与 Meilisearch 口令（用不到，留着只会被当成外部库的口令）。
+if [ "$ONLY_SERVER" -eq 1 ]; then
+  env_set "$CONFIG_FILE" \
+    "DEPLOYMENT=$DEPLOYMENT" \
+    "PORT=$PORT" \
+    "PUBLIC_URL=$PUBLIC_URL" \
+    "PUBLIC_URL_AUTO=$PUBLIC_URL_AUTO" \
+    "SECRET_KEY=$SECRET_KEY" \
+    "BOOTSTRAP_CODE=$BOOTSTRAP_CODE" \
+    "SERVER_BUILD_ID=$BUILD_ID"
+else
+  DB_PASSWORD=$(env_get "$CONFIG_FILE" DB_PASSWORD)
+  [ -n "$DB_PASSWORD" ] || DB_PASSWORD=$(random_hex 24)
+  MEILI_MASTER_KEY=$(env_get "$CONFIG_FILE" MEILI_MASTER_KEY)
+  [ -n "$MEILI_MASTER_KEY" ] || MEILI_MASTER_KEY=$(random_hex 24)
+  env_set "$CONFIG_FILE" \
+    "DEPLOYMENT=$DEPLOYMENT" \
+    "PORT=$PORT" \
+    "PUBLIC_URL=$PUBLIC_URL" \
+    "PUBLIC_URL_AUTO=$PUBLIC_URL_AUTO" \
+    "DB_PASSWORD=$DB_PASSWORD" \
+    "SECRET_KEY=$SECRET_KEY" \
+    "MEILI_MASTER_KEY=$MEILI_MASTER_KEY" \
+    "BOOTSTRAP_CODE=$BOOTSTRAP_CODE" \
+    "SERVER_BUILD_ID=$BUILD_ID"
+fi
 
 # ---- 离线镜像还是在线拉取 ---------------------------------------------------
 
@@ -685,9 +727,39 @@ fi
 
 # ---- compose ----------------------------------------------------------------
 
-cat >"$COMPOSE_FILE" <<COMPOSE
-name: beecodeai-$DEPLOYMENT
-services:
+# 两种装法共用一份模板：只差「依赖服务 / 依赖卷与网络 / server 的 env_file 与连接变量」三块。
+PG_VOL=$(printf 'beecodeai-%s_postgres-data' "$DEPLOYMENT")
+MEILI_VOL=$(printf 'beecodeai-%s_meilisearch-data' "$DEPLOYMENT")
+SERVER_ENV_FILE_BLOCK=""
+SERVER_DB_ENV=""
+SERVER_MEILI_ENV=""
+SERVER_NETWORKS_BLOCK=""
+if [ "$ONLY_SERVER" -eq 1 ]; then
+  SERVER_ENV_FILE_BLOCK='    env_file:
+      - config/server.env
+'
+  if [ -n "$EXTERNAL_NETWORK" ]; then
+    SERVER_NETWORKS_BLOCK='    networks:
+      - external
+'
+  fi
+else
+  SERVER_DB_ENV="      BEECODEAI_SERVER_DATABASE_URL: postgresql://beecodeai:$DB_PASSWORD@beecodeai-postgres-$DEPLOYMENT:5432/beecodeai
+"
+  SERVER_MEILI_ENV='      BEECODEAI_SERVER_MEILISEARCH_URL: http://beecodeai-meilisearch-'"$DEPLOYMENT"':7700
+      BEECODEAI_SERVER_MEILISEARCH_API_KEY: '"$MEILI_MASTER_KEY"'
+      BEECODEAI_SERVER_MEILISEARCH_INDEX: tasks
+      BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB: '"$MEILI_MB"'
+'
+  SERVER_NETWORKS_BLOCK='    networks:
+      - beecodeai
+'
+fi
+
+{
+  printf 'name: beecodeai-%s\nservices:\n' "$DEPLOYMENT"
+  if [ "$ONLY_SERVER" -eq 0 ]; then
+    cat <<DEPS
   postgres:
     image: $POSTGRES_REF
     container_name: beecodeai-postgres-$DEPLOYMENT
@@ -749,6 +821,9 @@ services:
       timeout: 5s
       retries: 24
 
+DEPS
+  fi
+  cat <<SERVER
   server:
     image: $SERVER_REF
     container_name: beecodeai-server-$DEPLOYMENT
@@ -765,35 +840,46 @@ services:
           cpus: "$MID_CPUS"
     ports:
       - "$PORT:9630"
-    environment:
+$SERVER_ENV_FILE_BLOCK    environment:
       BEECODEAI_SERVER_PUBLIC_URL: $PUBLIC_URL
       BEECODEAI_SERVER_INTERNAL_URL: $PUBLIC_URL
       BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments
       BEECODEAI_SERVER_DEPLOYMENT: $DEPLOYMENT
       BEECODEAI_SERVER_BOOTSTRAP_CODE: $BOOTSTRAP_CODE
-      BEECODEAI_SERVER_DATABASE_URL: postgresql://beecodeai:$DB_PASSWORD@beecodeai-postgres-$DEPLOYMENT:5432/beecodeai
-      BEECODEAI_SERVER_SECRET_KEY: $SECRET_KEY
-      BEECODEAI_SERVER_MEILISEARCH_URL: http://beecodeai-meilisearch-$DEPLOYMENT:7700
-      BEECODEAI_SERVER_MEILISEARCH_API_KEY: $MEILI_MASTER_KEY
-      BEECODEAI_SERVER_MEILISEARCH_INDEX: tasks
-      BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB: $MEILI_MB
-    volumes:
+$SERVER_DB_ENV      BEECODEAI_SERVER_SECRET_KEY: $SECRET_KEY
+$SERVER_MEILI_ENV    volumes:
       - attachments:/var/lib/beecodeai-server/attachments
-    networks:
-      - beecodeai
-
-volumes:
+$SERVER_NETWORKS_BLOCK
+SERVER
+  printf 'volumes:\n'
+  if [ "$ONLY_SERVER" -eq 0 ]; then
+    cat <<DEPLOYVOL
   postgres-data:
-    name: beecodeai-${DEPLOYMENT}_postgres-data
+    name: $PG_VOL
   meilisearch-data:
-    name: beecodeai-${DEPLOYMENT}_meilisearch-data
+    name: $MEILI_VOL
+DEPLOYVOL
+  fi
+  cat <<ATTACH
   attachments:
     name: beecodeai-$DEPLOYMENT-server-attachments
 
+ATTACH
+  if [ "$ONLY_SERVER" -eq 0 ]; then
+    cat <<DEPLOYNET
 networks:
   beecodeai:
     name: beecodeai-$DEPLOYMENT
-COMPOSE
+DEPLOYNET
+  elif [ -n "$EXTERNAL_NETWORK" ]; then
+    cat <<EXTERNALNET
+networks:
+  external:
+    external: true
+    name: $EXTERNAL_NETWORK
+EXTERNALNET
+  fi
+} >"$COMPOSE_FILE"
 chmod 600 "$COMPOSE_FILE"
 
 # ---- 镜像：离线 load / 在线 pull --------------------------------------------
@@ -816,8 +902,10 @@ ensure_image() {
 }
 
 log "准备镜像…"
-ensure_image "$POSTGRES_REF" "postgres-*.docker" "PostgreSQL"
-ensure_image "$MEILISEARCH_REF" "meilisearch-*.docker" "Meilisearch"
+if [ "$ONLY_SERVER" -eq 0 ]; then
+  ensure_image "$POSTGRES_REF" "postgres-*.docker" "PostgreSQL"
+  ensure_image "$MEILISEARCH_REF" "meilisearch-*.docker" "Meilisearch"
+fi
 ensure_image "$SERVER_REF" "beecodeai-server.docker" "Server"
 
 # ---- 起服务 -----------------------------------------------------------------
@@ -838,20 +926,50 @@ wait_ready() {
   return 1
 }
 
-log "启动 PostgreSQL…"
-docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans postgres >/dev/null || fail "启动 PostgreSQL 失败"
-wait_ready "beecodeai-postgres-$DEPLOYMENT" 180 || exit 1
-log "PostgreSQL 就绪"
+if [ "$ONLY_SERVER" -eq 0 ]; then
+  log "启动 PostgreSQL…"
+  docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans postgres >/dev/null || fail "启动 PostgreSQL 失败"
+  wait_ready "beecodeai-postgres-$DEPLOYMENT" 180 || exit 1
+  log "PostgreSQL 就绪"
 
-log "启动 Meilisearch…"
-docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans meilisearch >/dev/null || fail "启动 Meilisearch 失败"
-wait_ready "beecodeai-meilisearch-$DEPLOYMENT" 180 || exit 1
-log "Meilisearch 就绪"
+  log "启动 Meilisearch…"
+  docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans meilisearch >/dev/null || fail "启动 Meilisearch 失败"
+  wait_ready "beecodeai-meilisearch-$DEPLOYMENT" 180 || exit 1
+  log "Meilisearch 就绪"
+fi
 
 log "启动 BeeCodeAI Server…"
 docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans server >/dev/null || fail "启动 Server 失败"
 wait_ready "beecodeai-server-$DEPLOYMENT" 300 || exit 1
 log "BeeCodeAI Server 就绪"
+
+# --only-server 的外部依赖是唯一的失败源。镜像自带的 HEALTHCHECK 只保证 ready / buildId，
+# 它明确接受 search.state=unavailable，所以 Meili 连不上时容器照样 healthy——这里补一次显式检查。
+wait_external_deps() {
+  local timeout=120 elapsed=0 body=""
+  while [ "$elapsed" -lt "$timeout" ]; do
+    body=$(curl -fsS --max-time 5 -X POST -H 'content-type: application/json' --data '{}' \
+      "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null || true)
+    case "$body" in
+      *'"ready":true'*)
+        case "$body" in
+          *'"state":"unavailable"'*) : ;; # 搜索连不上：继续等
+          *) return 0 ;;
+        esac
+        ;;
+    esac
+    sleep 2
+    elapsed=$((elapsed + 2))
+  done
+  printf '安装失败：服务端 %s 秒内没有就绪（数据库或搜索连不上）\n' "$timeout" >&2
+  docker_ logs --tail 60 "beecodeai-server-$DEPLOYMENT" >&2 2>/dev/null || true
+  return 1
+}
+
+if [ "$ONLY_SERVER" -eq 1 ]; then
+  wait_external_deps || exit 1
+  log "外部 PostgreSQL / Meilisearch 连接正常"
+fi
 
 # ---- 本机守护进程 -----------------------------------------------------------
 
@@ -948,12 +1066,12 @@ install_local_daemon() {
   if [ "$OS" = "Darwin" ]; then
     if ! command -v launchctl >/dev/null 2>&1; then
       DAEMON_STATUS="本机没有 launchctl"
-      DAEMON_HINT="换一台 macOS 机器，或加 --no-daemon 只装服务端"
+      DAEMON_HINT="换一台 macOS 机器，或加 --no-daemon（只跳过守护进程）"
       return 1
     fi
   elif [ ! -d /run/systemd/system ]; then
     DAEMON_STATUS="本机没有 systemd，装不了守护进程"
-    DAEMON_HINT="开启 systemd 后重跑，或加 --no-daemon 只装服务端"
+    DAEMON_HINT="开启 systemd 后重跑，或加 --no-daemon（只跳过守护进程）"
     return 1
   fi
 
@@ -1050,7 +1168,11 @@ if [ "$INSTALL_DAEMON" -eq 1 ]; then
 fi
 log "  下一步    浏览器打开访问地址，输入登录码，设置管理员密码"
 log ""
-log "  配置目录  ${CONFIG_FILE}（含数据库口令和主密钥，请勿删除）"
+if [ "$ONLY_SERVER" -eq 1 ]; then
+  log "  配置目录  $CONFIG_FILE、$SERVER_ENV_FILE（含数据库与搜索连接信息，请勿删除）"
+else
+  log "  配置目录  $CONFIG_FILE（含数据库口令和主密钥，请勿删除）"
+fi
 log "  版本      $BUILD_ID"
 log "  升级      重跑本命令"
 log "  提示      $SLEEP_HINT"
