@@ -1,0 +1,27 @@
+{
+  "buildId": "20261106102957-dc26dec407e9",
+  "service": {
+    "kind": "windows",
+    "name": "BeeCodeAI Daemon dtest",
+    "path": "BeeCodeAI Daemon dtest",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <RegistrationInfo>\n    <Description>BeeCodeAI user daemon</Description>\n  </RegistrationInfo>\n  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n      <UserId>PC\\user</UserId>\n    </LogonTrigger>\n    <TimeTrigger>\n      <StartBoundary>2020-01-01T00:00:00</StartBoundary>\n      <Enabled>true</Enabled>\n      <Repetition>\n        <Interval>PT1M</Interval>\n      </Repetition>\n    </TimeTrigger>\n  </Triggers>\n  <Principals>\n    <Principal id=\"Author\">\n      <UserId>PC\\user</UserId>\n      <LogonType>InteractiveToken</LogonType>\n      <RunLevel>LeastPrivilege</RunLevel>\n    </Principal>\n  </Principals>\n  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <AllowHardTerminate>true</AllowHardTerminate>\n    <StartWhenAvailable>true</StartWhenAvailable>\n    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\n    <AllowStartOnDemand>true</AllowStartOnDemand>\n    <Enabled>true</Enabled>\n    <Hidden>false</Hidden>\n    <RunOnlyIfIdle>false</RunOnlyIfIdle>\n    <IdleSettings>\n      <StopOnIdleEnd>false</StopOnIdleEnd>\n    </IdleSettings>\n    <WakeToRun>false</WakeToRun>\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n    <Priority>7</Priority>\n    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n  </Settings>\n  <Actions Context=\"Author\">\n    <Exec>\n      <Command>C:\\Users\\user\\AppData\\Local\\BeeCodeAI-Desktop-dtest\\current\\beecodeai-desktop.exe</Command>\n      <Arguments>supervise-daemon</Arguments>\n      <WorkingDirectory>C:\\Users\\user\\AppData\\Local\\BeeCodeAI-dtest</WorkingDirectory>\n    </Exec>\n  </Actions>\n</Task>\n",
+    "definition": {
+      "taskName": "BeeCodeAI Daemon dtest",
+      "desktopExecutablePath": "C:\\Users\\user\\AppData\\Local\\BeeCodeAI-Desktop-dtest\\current\\beecodeai-desktop.exe",
+      "arguments": "supervise-daemon",
+      "workingDirectory": "C:\\Users\\user\\AppData\\Local\\BeeCodeAI-dtest",
+      "runLevel": "Limited",
+      "stopOnIdleEnd": false,
+      "logonType": "Interactive",
+      "triggerAtLogon": true,
+      "startWhenAvailable": true,
+      "allowStartIfOnBatteries": true,
+      "dontStopIfGoingOnBatteries": true,
+      "executionTimeLimitZero": true,
+      "restartCount": 3,
+      "restartIntervalMinutes": 1,
+      "repetitionIntervalMinutes": 1,
+      "description": "BeeCodeAI user daemon"
+    }
+  }
+}

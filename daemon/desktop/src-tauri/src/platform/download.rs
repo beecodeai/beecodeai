@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::host::http::{Transport, UreqTransport};
+use crate::desktop::http::{Transport, UreqTransport};
 
 /// 把不可信显示名安全化为单一路径组件；空/全非法时回退 download。
 pub fn sanitize_filename(filename: &str) -> String {

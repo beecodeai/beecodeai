@@ -13,7 +13,7 @@ function renderPanel() {
 
 import type {
   ControlPlaneStatus,
-  HostSettings,
+  DesktopSettings,
   LocalServerStatus,
   SharingStatus,
   UpdateStatus,
@@ -21,7 +21,7 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
-  hostSettings: vi.fn(),
+  desktopSettings: vi.fn(),
   updateStatus: vi.fn(),
   saveConfig: vi.fn(),
   setKeepAwake: vi.fn(),
@@ -49,7 +49,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/control-plane', () => ({
   controlPlane: {
     status: mocks.status,
-    hostSettings: mocks.hostSettings,
+    desktopSettings: mocks.desktopSettings,
     updateStatus: mocks.updateStatus,
     saveConfig: mocks.saveConfig,
     setKeepAwake: mocks.setKeepAwake,
@@ -117,7 +117,7 @@ const deleting: ControlPlaneStatus = { ...running, register_state: 'deleting' }
 const blocked: ControlPlaneStatus = { ...running, register_state: 'blocked' }
 const superseded: ControlPlaneStatus = { ...running, register_state: 'superseded' }
 
-const supportedSettings: HostSettings = {
+const supportedSettings: DesktopSettings = {
   supported: true,
   keepAwake: true,
   runAsAdmin: false,
@@ -172,7 +172,7 @@ beforeEach(() => {
   mocks.status.mockResolvedValue(running)
   mocks.localServerStatus.mockResolvedValue(localServerInstalled)
   mocks.sharingStatus.mockResolvedValue(sharingOff)
-  mocks.hostSettings.mockResolvedValue(supportedSettings)
+  mocks.desktopSettings.mockResolvedValue(supportedSettings)
   mocks.updateStatus.mockResolvedValue(feedReady)
   mocks.saveConfig.mockResolvedValue('ok')
   mocks.setKeepAwake.mockResolvedValue(undefined)
@@ -214,7 +214,7 @@ describe('ControlPanel 页面四态', () => {
   })
 
   it('系统设置读取失败保留卡片并显示重试', async () => {
-    mocks.hostSettings.mockRejectedValue(new Error('settings broken'))
+    mocks.desktopSettings.mockRejectedValue(new Error('settings broken'))
     renderPanel()
 
     expect(await screen.findByText('读取系统设置失败。')).toBeInTheDocument()
@@ -564,7 +564,7 @@ describe('ControlPanel 版本更新文案', () => {
 describe('ControlPanel 管理员告警', () => {
   it('运行中且未提权：提示点重启', async () => {
     mocks.status.mockResolvedValue({ ...running, elevated: false })
-    mocks.hostSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
+    mocks.desktopSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
     renderPanel()
 
     expect(await screen.findByText(/先点上面的「重启」/)).toBeInTheDocument()
@@ -572,7 +572,7 @@ describe('ControlPanel 管理员告警', () => {
 
   it('正在启动且未提权：提示等启动完成后点重启', async () => {
     mocks.status.mockResolvedValue({ ...starting, elevated: false })
-    mocks.hostSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
+    mocks.desktopSettings.mockResolvedValue({ ...supportedSettings, runAsAdmin: true })
     renderPanel()
 
     expect(await screen.findByText(/等它启动完成后点「重启」/)).toBeInTheDocument()

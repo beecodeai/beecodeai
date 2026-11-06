@@ -87,7 +87,7 @@ const HUMAN_ALLOWED: ReadonlySet<string> = new Set(READ_ONLY_ALLOWED_METHODS)
  */
 const COMPUTER_ALLOWED: ReadonlySet<string> = new Set([
   'daemon/computer/heartbeat',
-  'daemon/hostSync',
+  'daemon/desktop/sync',
   'daemon/task/cleanupCandidates',
 ])
 

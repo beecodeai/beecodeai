@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ProcessGroupResourceScope } from '../../src/resources/process-group-scope'
 import { ResourceGuard } from '../../src/resources/resource-guard'
-import { WindowsNativeHostResourceScope } from '../../src/resources/windows-native-host-scope'
+import { WindowsDesktopResourceScope } from '../../src/resources/windows-desktop-scope'
 
 describe('ResourceGuard', () => {
   let tmpRoot: string
@@ -173,7 +173,7 @@ describe('ResourceGuard', () => {
       const guard = new ResourceGuard(tmpRoot, { platform: 'win32' })
 
       await expect(guard.detectEnvironment()).resolves.toBe('windows-ready')
-      await expect(guard.createScope(1010)).resolves.toBeInstanceOf(WindowsNativeHostResourceScope)
+      await expect(guard.createScope(1010)).resolves.toBeInstanceOf(WindowsDesktopResourceScope)
       expect(guard.fallbackReason).toBe('windows-ready')
     })
   })

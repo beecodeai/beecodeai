@@ -107,7 +107,7 @@
     set WINOP_DAEMON_URL=<daemon url>
     set WINOP_DATABASE_NAME=<db>
     set WINOP_BUILD_ID_HEAD_RAW=<git rev-parse HEAD 原始输出>
-    set WINOP_BUILD_ID_READBACK=<--version 读回>
+    set WINOP_BUILD_ID_READBACK=<version 子命令读回>
     set WINOP_SCHEDULED_TASK_ACTION_RAW=<Get-ScheduledTask ... Actions 原始输出>
     set WINOP_HARNESS_SHA256=<acceptance.py/run.cmd sha256（最终 head 口径）>
     set WINOP_APP_BUILD_COMMIT=<app 构建 commit（buildId 后缀）>

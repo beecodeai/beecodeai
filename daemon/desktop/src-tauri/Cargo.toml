@@ -1,7 +1,7 @@
 [package]
 name = "beecodeai-desktop"
 version = "0.1.0"
-description = "BeeCodeAI desktop GUI and cross-platform daemon host"
+description = "BeeCodeAI desktop: window shell, platform service adapter and worker container"
 authors = ["BeeCodeAI"]
 edition = "2021"
 
@@ -14,7 +14,7 @@ gui = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build", "dep:
 devtools = ["gui", "tauri/devtools"]
 
 [dependencies]
-beecodeai-host-protocol = { path = "../host-protocol" }
+beecodeai-desktop-protocol = { path = "../protocol" }
 # 命令行解析：声明式约束 + 自动生成帮助/用法/退出码（内部 CLI，见 src/cli.rs）。
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

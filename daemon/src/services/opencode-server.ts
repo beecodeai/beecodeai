@@ -630,7 +630,7 @@ async function waitForHealth(url: string, timeoutMs: number): Promise<boolean> {
   return false
 }
 
-/** POSIX owns a detached group; Windows keeps the shim in the native host Job. */
+/** POSIX owns a detached group; Windows keeps the shim in the desktop Job. */
 function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
   if (process.platform === 'win32' || proc.pid === undefined) {
     proc.kill(signal)

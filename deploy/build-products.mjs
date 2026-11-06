@@ -444,7 +444,7 @@ function auditLinuxHost(context, binaryPath, target, arch) {
 		);
 	}
 	if (process.platform === "linux" && process.arch === arch) {
-		const reported = execFileSync(binaryPath, ["--build-id"], {
+		const reported = execFileSync(binaryPath, ["version"], {
 			encoding: "utf8",
 		}).trim();
 		if (reported !== context.buildId) {

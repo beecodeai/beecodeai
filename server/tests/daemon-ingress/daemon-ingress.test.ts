@@ -569,8 +569,8 @@ describe('daemon ingress', () => {
     expect(heartbeat.response.status).toBe(200)
     const cleanup = await rpc('daemon/task/cleanupCandidates', { taskIds: [1] })
     expect(cleanup.response.status).toBe(200)
-    const hostSync = await rpc('daemon/hostSync', {})
-    expect(hostSync.response.status).not.toBe(401)
+    const desktopSync = await rpc('daemon/desktop/sync', {})
+    expect(desktopSync.response.status).not.toBe(401)
   })
 
   it('denies the 5 daemon data RPCs after the owner is removed from the repo, keeping control channel', async () => {

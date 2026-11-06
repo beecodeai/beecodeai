@@ -122,7 +122,7 @@ afterEach(async () => {
 })
 
 it('stores lastSyncAt on a regular sync and does not fabricate a sync status', async () => {
-  const result = await rpcComputer('daemon/hostSync', { installedBuildId: null, status: 'ok' })
+  const result = await rpcComputer('daemon/desktop/sync', { installedBuildId: null, status: 'ok' })
   expect(result.response.status).toBe(200)
   expect(result.body).toEqual({ action: 'none' })
 
@@ -138,7 +138,10 @@ it('stores a changed installed build reported by the host', async () => {
   await target.client.query(`UPDATE "computers" SET "daemonInstalledBuildId"=$1 WHERE id=1`, [
     INSTALLED,
   ])
-  const result = await rpcComputer('daemon/hostSync', { installedBuildId: TARGET, status: 'ok' })
+  const result = await rpcComputer('daemon/desktop/sync', {
+    installedBuildId: TARGET,
+    status: 'ok',
+  })
   expect(result.body).toEqual({ action: 'none' })
   const state = await computerState()
   expect(state.daemonInstalledBuildId).toBe(TARGET)
@@ -151,7 +154,10 @@ it('returns the install plan and marks installing when a target is pending', asy
     `UPDATE "computers" SET "daemonInstalledBuildId"=$1, "daemonTargetBuildId"=$2 WHERE id=1`,
     [INSTALLED, TARGET],
   )
-  const result = await rpcComputer('daemon/hostSync', { installedBuildId: INSTALLED, status: 'ok' })
+  const result = await rpcComputer('daemon/desktop/sync', {
+    installedBuildId: INSTALLED,
+    status: 'ok',
+  })
   expect(result.response.status).toBe(200)
   expect(result.body).toEqual({
     action: 'install',
@@ -171,7 +177,7 @@ it('clears the target and records lastError when the host reports failed', async
     `UPDATE "computers" SET "daemonInstalledBuildId"=$1, "daemonTargetBuildId"=$2, "daemonSyncStatus"='installing' WHERE id=1`,
     [INSTALLED, TARGET],
   )
-  const result = await rpcComputer('daemon/hostSync', {
+  const result = await rpcComputer('daemon/desktop/sync', {
     installedBuildId: INSTALLED,
     status: 'failed',
     lastError: 'upgrade failed',
@@ -190,7 +196,10 @@ it('completes the upgrade when the reported installed build equals the target', 
     `UPDATE "computers" SET "daemonTargetBuildId"=$1, "daemonInstalledBuildId"=$2, "daemonSyncStatus"='installing', "daemonLastError"='old failure' WHERE id=1`,
     [TARGET, INSTALLED],
   )
-  const result = await rpcComputer('daemon/hostSync', { installedBuildId: TARGET, status: 'ok' })
+  const result = await rpcComputer('daemon/desktop/sync', {
+    installedBuildId: TARGET,
+    status: 'ok',
+  })
   expect(result.body).toEqual({ action: 'none' })
   const state = await computerState()
   expect(state.daemonTargetBuildId).toBeNull()
@@ -235,7 +244,10 @@ it('keeps an existing failure visible on a regular sync without a pending target
     `UPDATE "computers" SET "daemonInstalledBuildId"=$1, "daemonSyncStatus"='failed', "daemonLastError"='keep me' WHERE id=1`,
     [INSTALLED],
   )
-  const result = await rpcComputer('daemon/hostSync', { installedBuildId: TARGET, status: 'ok' })
+  const result = await rpcComputer('daemon/desktop/sync', {
+    installedBuildId: TARGET,
+    status: 'ok',
+  })
   expect(result.body).toEqual({ action: 'none' })
   const state = await computerState()
   expect(state.daemonInstalledBuildId).toBe(TARGET)
@@ -248,7 +260,10 @@ it('clears the target and fails when the target artifact is missing', async () =
     `UPDATE "computers" SET "daemonInstalledBuildId"=$1, "daemonTargetBuildId"=$2, "daemonSyncStatus"='installing' WHERE id=1`,
     [INSTALLED, MISSING],
   )
-  const result = await rpcComputer('daemon/hostSync', { installedBuildId: INSTALLED, status: 'ok' })
+  const result = await rpcComputer('daemon/desktop/sync', {
+    installedBuildId: INSTALLED,
+    status: 'ok',
+  })
   expect(result.body).toEqual({ action: 'none' })
   const state = await computerState()
   expect(state.daemonTargetBuildId).toBeNull()
@@ -366,19 +381,19 @@ it('exposes daemon version fields on computer/list and computer/get', async () =
   })
 })
 
-it('requires Computer auth for hostSync and ignores unknown params', async () => {
-  const human = await rpcHuman('daemon/hostSync', { installedBuildId: null, status: 'ok' })
+it('requires Computer auth for desktop/sync and ignores unknown params', async () => {
+  const human = await rpcHuman('daemon/desktop/sync', { installedBuildId: null, status: 'ok' })
   expect(human.response.status).toBe(401)
   expect(human.body.code).toBe('CredentialAudienceMismatch')
 
-  const invalidStatus = await rpcComputer('daemon/hostSync', {
+  const invalidStatus = await rpcComputer('daemon/desktop/sync', {
     installedBuildId: null,
     status: 'nope',
   })
   expect(invalidStatus.response.status).toBe(400)
   expect(invalidStatus.body.code).toBe('InvalidParams')
 
-  const extra = await rpcComputer('daemon/hostSync', {
+  const extra = await rpcComputer('daemon/desktop/sync', {
     installedBuildId: null,
     status: 'ok',
     unexpected: true,
@@ -387,7 +402,7 @@ it('requires Computer auth for hostSync and ignores unknown params', async () =>
   expect(extra.body).toEqual({ action: 'none' })
 
   const badToken = await rpcComputer(
-    'daemon/hostSync',
+    'daemon/desktop/sync',
     { installedBuildId: null, status: 'ok' },
     '9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
   )

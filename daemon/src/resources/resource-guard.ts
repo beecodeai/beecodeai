@@ -2,7 +2,7 @@
  * ResourceGuard — 环境探测 + session scope 工厂
  *
  * 启动时探测 cgroup 环境，创建 session 级资源管控 scope。
- * Linux 使用 cgroup v2，macOS 使用 PGID ownership scope，Windows 使用 native host Job
+ * Linux 使用 cgroup v2，macOS 使用 PGID ownership scope，Windows 使用桌面端 Job
  * ownership scope；不可用时降级为 NoopResourceScope。
  *
  * 资源限额采用百分比配置，运行时按本机 /proc/meminfo + nproc 换算为绝对值。
@@ -29,7 +29,7 @@ import { createNoopScope } from './noop-scope'
 import { ProcessGroupResourceScope } from './process-group-scope'
 import { computeCpuMax, computeMemoryBytes, getSystemInfo } from './system-info'
 import { enableSubtreeControl, safeSessionId } from './utils'
-import { WindowsNativeHostResourceScope } from './windows-native-host-scope'
+import { WindowsDesktopResourceScope } from './windows-desktop-scope'
 
 /** 系统 cgroup v2 挂载点 */
 const CGROUP_ROOT = '/sys/fs/cgroup'
@@ -213,7 +213,7 @@ export class ResourceGuard {
     }
 
     if (this._fallbackReason === 'windows-ready') {
-      const scope = new WindowsNativeHostResourceScope(sessionId)
+      const scope = new WindowsDesktopResourceScope(sessionId)
       this._scopes.set(sessionId, scope)
       return scope
     }

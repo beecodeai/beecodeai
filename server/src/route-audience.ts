@@ -22,7 +22,7 @@ const COMPUTER = new Set<string>([
   'daemon/computer/heartbeat',
   'daemon/credential/materialize',
   'daemon/executionContext/get',
-  'daemon/hostSync',
+  'daemon/desktop/sync',
   'daemon/provider/materialize',
   'daemon/session/binding/get',
   'daemon/session/contextReset',

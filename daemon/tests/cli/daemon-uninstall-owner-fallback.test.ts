@@ -35,7 +35,7 @@ vi.mock('node:fs', async (importOriginal) => {
       if (value.endsWith('/install-owner')) return fsState.ownerExists
       if (value.endsWith('com.beecodeai.daemon.v6.plist')) return fsState.daemonPlistExists
       if (value.endsWith('daemon.runtime.json')) return false
-      if (value.endsWith('com.beecodeai.host.v6.plist')) return true
+      if (value.endsWith('com.beecodeai.desktop.v6.plist')) return true
       return actual.existsSync(path)
     },
     lstatSync: (() => ({ isFile: () => true, isSymbolicLink: () => false })) as never,
@@ -65,11 +65,11 @@ vi.mock('../../src/cli/daemon-service-macos', async (importOriginal) => {
   }
 })
 
-vi.mock('../../src/cli/host', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/cli/host')>()
+vi.mock('../../src/cli/desktop', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/cli/desktop')>()
   return {
     ...actual,
-    MacOSHostService: class {
+    MacOSDesktopService: class {
       uninstall = async () => undefined
       ensureActive = async () => true
     },

@@ -339,7 +339,7 @@ describe('Runtime Worker process tree', () => {
 
     expect(spawnImpl).toHaveBeenCalledWith(
       'C:\\beecodeai-desktop.exe',
-      ['--worker-host', '--', 'C:\\beecodeai.exe', '__internal', 'worker-gate'],
+      ['hold-worker', '--', 'C:\\beecodeai.exe', '__internal', 'worker-gate'],
       expect.objectContaining({ detached: false }),
     )
     expect(managed.kill('SIGKILL')).toBe(true)
@@ -372,7 +372,7 @@ describe('Runtime Worker process tree', () => {
 
     expect(spawnImpl).toHaveBeenCalledWith(
       'C:\\BeeCodeAI\\beecodeai-desktop.exe',
-      ['--worker-host', '--', 'C:\\BeeCodeAI\\beecodeai.exe', '__internal', 'worker-gate'],
+      ['hold-worker', '--', 'C:\\BeeCodeAI\\beecodeai.exe', '__internal', 'worker-gate'],
       expect.objectContaining({
         env: {
           LOCALAPPDATA: 'C:\\Users\\test\\AppData\\Local',
@@ -404,19 +404,19 @@ describe('Runtime Worker process tree', () => {
     expect(checked[0]).toBe(expected)
     expect(spawnImpl).toHaveBeenCalledWith(
       expected,
-      ['--worker-host', '--', 'C:\\beecodeai.exe', '__internal', 'worker-gate'],
+      ['hold-worker', '--', 'C:\\beecodeai.exe', '__internal', 'worker-gate'],
       expect.objectContaining({ detached: false }),
     )
   })
 
-  it('prefers BEECODEAI_HOST_BINARY over the env-derived path', () => {
+  it('prefers BEECODEAI_DESKTOP_BINARY over the env-derived path', () => {
     const child = new FakeChild()
     const spawnImpl = vi.fn(() => child)
     spawnWorkerProcessTree('C:\\beecodeai.exe', ['__internal', 'worker-gate'], {
       platform: 'win32',
       cwd: 'C:\\Users\\test',
       env: {
-        BEECODEAI_HOST_BINARY: 'C:\\custom\\host.exe',
+        BEECODEAI_DESKTOP_BINARY: 'C:\\custom\\host.exe',
         BEECODEAI_ENV: 'v6',
         LOCALAPPDATA: 'C:\\Local',
       },
@@ -456,6 +456,6 @@ describe('Runtime Worker process tree', () => {
         killImpl: vi.fn(),
         hostPathExists: () => false,
       }),
-    ).toThrow(/无法解析 Windows worker host/)
+    ).toThrow(/无法解析 Windows 桌面端 worker 容器/)
   })
 })

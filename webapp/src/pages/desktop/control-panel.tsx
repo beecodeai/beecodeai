@@ -20,7 +20,7 @@ import { saveLocalText } from '@/plugins/file-download'
 import {
   type ControlPlaneStatus,
   controlPlane,
-  type HostSettings,
+  type DesktopSettings,
   type LocalServerStatus,
   listenLocalServerLog,
   type SharingState,
@@ -194,8 +194,8 @@ export function ControlPanel() {
   const [changeServerError, setChangeServerError] = useState<string | null>(null)
   const [status, setStatus] = useState<ControlPlaneStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
-  const [hostSettings, setHostSettings] = useState<HostSettings | null>(null)
-  const [hostSettingsError, setHostSettingsError] = useState<string | null>(null)
+  const [desktopSettings, setDesktopSettings] = useState<DesktopSettings | null>(null)
+  const [desktopSettingsError, setDesktopSettingsError] = useState<string | null>(null)
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [availableVersion, setAvailableVersion] = useState<string | null>(null)
@@ -244,12 +244,12 @@ export function ControlPanel() {
     }
   }, [])
 
-  const refreshHostSettings = useCallback(async () => {
+  const refreshDesktopSettings = useCallback(async () => {
     try {
-      setHostSettings(await controlPlane.hostSettings())
-      setHostSettingsError(null)
+      setDesktopSettings(await controlPlane.desktopSettings())
+      setDesktopSettingsError(null)
     } catch (error) {
-      setHostSettingsError(errorText(error))
+      setDesktopSettingsError(errorText(error))
     }
   }, [])
 
@@ -283,8 +283,8 @@ export function ControlPanel() {
   }, [])
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([refreshStatus(), refreshHostSettings(), refreshUpdate()])
-  }, [refreshStatus, refreshHostSettings, refreshUpdate])
+    await Promise.all([refreshStatus(), refreshDesktopSettings(), refreshUpdate()])
+  }, [refreshStatus, refreshDesktopSettings, refreshUpdate])
 
   useEffect(() => {
     void refreshAll()
@@ -581,15 +581,15 @@ export function ControlPanel() {
       setNotice('system', null)
       try {
         await controlPlane.setKeepAwake(enabled)
-        await refreshHostSettings()
+        await refreshDesktopSettings()
       } catch (error) {
         setNotice('system', { kind: 'error', text: '保存失败：' + errorText(error) })
-        await refreshHostSettings()
+        await refreshDesktopSettings()
       } finally {
         setBusy(null)
       }
     },
-    [setNotice, refreshHostSettings],
+    [setNotice, refreshDesktopSettings],
   )
 
   const toggleRunAsAdmin = useCallback(
@@ -599,16 +599,16 @@ export function ControlPanel() {
       setNotice('system', null)
       try {
         await controlPlane.setRunAsAdmin(enabled)
-        await refreshHostSettings()
+        await refreshDesktopSettings()
         await refreshStatus()
       } catch (error) {
         setNotice('system', { kind: 'error', text: '保存失败：' + errorText(error) })
-        await refreshHostSettings()
+        await refreshDesktopSettings()
       } finally {
         setBusy(null)
       }
     },
-    [setNotice, refreshHostSettings, refreshStatus],
+    [setNotice, refreshDesktopSettings, refreshStatus],
   )
 
   const output = parseOutput(status?.output ?? '')
@@ -624,7 +624,7 @@ export function ControlPanel() {
   const registerState = status?.register_state
   const removedState = removed || registerState === 'deleting' || registerState === 'deleted'
   const connection = connectionText(runtime, registerState, removedState)
-  const adminMode = hostSettings?.runAsAdmin === true
+  const adminMode = desktopSettings?.runAsAdmin === true
   const actionsDisabled = busy !== null || dialog !== null
 
   const renderConfigCard = (title: string, description: string) => (
@@ -1009,7 +1009,7 @@ export function ControlPanel() {
             <Row label="电脑编号">{status?.computer_id ? String(status.computer_id) : '—'}</Row>
             <Row label="守护进程版本">{status?.daemon_build_id ?? '—'}</Row>
             <Row label="桌面版本">{buildId ?? '开发构建'}</Row>
-            {hostSettings?.supported ? (
+            {desktopSettings?.supported ? (
               <Row label="运行权限">{permissionText(status?.elevated ?? null, adminMode)}</Row>
             ) : null}
             {!removedState || (registerState !== 'deleting' && runtime === 'running') ? (
@@ -1079,15 +1079,15 @@ export function ControlPanel() {
             )
           : null}
 
-        {pageState === 'ready' && (hostSettings?.supported || hostSettingsError) ? (
+        {pageState === 'ready' && (desktopSettings?.supported || desktopSettingsError) ? (
           <Card title="系统设置">
-            {hostSettingsError ? (
+            {desktopSettingsError ? (
               <ErrorBox
                 summary="读取系统设置失败。"
-                detail={hostSettingsError}
-                onRetry={() => void refreshHostSettings()}
+                detail={desktopSettingsError}
+                onRetry={() => void refreshDesktopSettings()}
               />
-            ) : hostSettings ? (
+            ) : desktopSettings ? (
               <>
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
@@ -1097,7 +1097,7 @@ export function ControlPanel() {
                     </p>
                   </div>
                   <Switch
-                    checked={hostSettings.keepAwake}
+                    checked={desktopSettings.keepAwake}
                     disabled={actionsDisabled}
                     onCheckedChange={(checked) => void toggleKeepAwake(checked)}
                   />
@@ -1110,15 +1110,15 @@ export function ControlPanel() {
                       有些操作需要管理员权限，例如操作其他软件的窗口、安装依赖、管理计划任务。开启时
                       Windows 会请求授权，并重启守护进程。
                     </p>
-                    {!hostSettings.canRunAsAdmin ? (
+                    {!desktopSettings.canRunAsAdmin ? (
                       <p className="mt-1 text-xs text-destructive">
                         这个 Windows 账号不是管理员，无法开启。请让管理员把这个账号加入管理员组。
                       </p>
                     ) : null}
                   </div>
                   <Switch
-                    checked={hostSettings.runAsAdmin}
-                    disabled={actionsDisabled || !hostSettings.canRunAsAdmin}
+                    checked={desktopSettings.runAsAdmin}
+                    disabled={actionsDisabled || !desktopSettings.canRunAsAdmin}
                     onCheckedChange={(checked) => void toggleRunAsAdmin(checked)}
                   />
                 </div>

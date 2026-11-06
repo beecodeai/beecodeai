@@ -83,7 +83,7 @@ describe('assertActorNotReadOnly', () => {
   it('只读 owner 的电脑只放行三个状态接口', () => {
     for (const method of [
       'daemon/computer/heartbeat',
-      'daemon/hostSync',
+      'daemon/desktop/sync',
       'daemon/task/cleanupCandidates',
     ])
       expect(() => assertActorNotReadOnly(computerCtx(true), method), method).not.toThrow()

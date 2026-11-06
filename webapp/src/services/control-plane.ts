@@ -34,8 +34,8 @@ export interface UpdateDownloadResult {
   version: string
 }
 
-/** Tauri gui/mod.rs HostSettingsView（camelCase）。 */
-export interface HostSettings {
+/** Tauri gui/mod.rs DesktopSettingsView（camelCase）。 */
+export interface DesktopSettings {
   supported: boolean
   keepAwake: boolean
   runAsAdmin: boolean
@@ -124,7 +124,7 @@ export const controlPlane = {
   status: () => tauriInvoke<ControlPlaneStatus>('status'),
   saveConfig: (daemonInstallConfig: string) =>
     tauriInvoke<string>('save_config', { daemonInstallConfig }),
-  hostSettings: () => tauriInvoke<HostSettings>('host_settings'),
+  desktopSettings: () => tauriInvoke<DesktopSettings>('desktop_settings'),
   setKeepAwake: (enabled: boolean) => tauriInvoke<void>('set_keep_awake', { enabled }),
   setRunAsAdmin: (enabled: boolean) => tauriInvoke<string>('set_run_as_admin', { enabled }),
   startDaemon: () => tauriInvoke<string>('start_daemon'),

@@ -4,8 +4,8 @@
 !daemon/desktop
 !daemon/desktop/src-tauri
 !daemon/desktop/src-tauri/**
-!daemon/desktop/host-protocol
-!daemon/desktop/host-protocol/**
+!daemon/desktop/protocol
+!daemon/desktop/protocol/**
 !daemon/desktop/toolchain
 !daemon/desktop/toolchain/**
 !daemon/desktop/src-tauri/binaries

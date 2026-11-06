@@ -31,7 +31,7 @@ function Invoke-Setup([string]$path) {
 
 function Invoke-DaemonInstallConfig([string]$config) {
   # Velopack Setup --silent 只安装；配置由 daemon install 写入（与 Server /install.ps1 同路径）。
-  $output = & (Join-Path $root 'beecodeai.exe') daemon install --deployment $Deployment --no-start --config $config --host-executable $hostExe 2>&1 | Out-String
+  $output = & (Join-Path $root 'beecodeai.exe') daemon install --deployment $Deployment --no-start --config $config --desktop-executable $hostExe 2>&1 | Out-String
   if ($null -ne $output -and $output.Trim()) { Write-Verbose $output }
   if ($LASTEXITCODE -ne 0) { return $LASTEXITCODE }
   # 与正式 install.ps1 一致：配置写入后启动并等 ready，后续 Assert-Configured 才有意义。
@@ -51,7 +51,7 @@ function Get-DesktopUiRunning {
       Where-Object {
         $_.ExecutablePath -and
         [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $desktop -and
-        [string]$_.CommandLine -notmatch '--daemon-host|--worker-host'
+        [string]$_.CommandLine -notmatch 'supervise-daemon|hold-worker'
       }
   ).Count -gt 0
 }
@@ -435,7 +435,7 @@ try {
     Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
     $evidence.phases += @{ name = 'deployment-resolution-conflict'; exitCode = $conflict.exitCode }
 
-    $desktop = Invoke-BareCli 'beecodeai-desktop.exe' '--internal-status'
+    $desktop = Invoke-BareCli 'beecodeai-desktop.exe' 'status'
     if ($desktop.exitCode -ne 0) { throw "desktop bare resolution failed: $($desktop.stderr)$($desktop.stdout)" }
     $desktopStatus = $desktop.stdout | ConvertFrom-Json
     if ([bool]$desktopStatus.configured -ne $expectedConfigured) { throw "desktop configured=$($desktopStatus.configured) expected=$expectedConfigured" }

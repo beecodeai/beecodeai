@@ -49,7 +49,7 @@ const excluded: readonly ExcludedMethod[] = [
   },
   { method: 'daemon/computer/heartbeat', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/executionContext/get', reason: '系统自动/设备内部：非人工治理' },
-  { method: 'daemon/hostSync', reason: '系统自动/设备内部：非人工治理' },
+  { method: 'daemon/desktop/sync', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/session/binding/get', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/session/contextReset', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/session/taskEventsCatchUp', reason: '系统自动/设备内部：非人工治理' },

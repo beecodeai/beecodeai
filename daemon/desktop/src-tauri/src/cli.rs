@@ -1,17 +1,19 @@
 //! beecodeai-desktop 的命令行接口。
 //!
-//! 入口名保持不变：--daemon-host / --worker-host / --build-id / --autostart / --deployment
-//! 已经写进机器上的持久化定义（计划任务 XML、systemd/launchd unit、HKCU Run），也被旧 daemon
-//! 进程和版本探测使用。改名与存量迁移见任务 44637；本模块只换解析方式，不碰这些名字，
-//! 也不写兼容分支。
+//! 这个程序没有人类用户：所有调用都来自程序（systemd/launchd 单元、Windows 计划任务、
+//! 守护进程、安装器、验收脚本）。所以参数是一份**机器契约**：改名时先看调用方会不会读错。
 //!
-//! 版本锁定的只有 sharing <verb>：它由同一个 exe 的 GUI 或管理员调用，可以插拔。
+//! 两类入口，互斥：
+//! - 运行模式 `tick` / `supervise-daemon` / `hold-worker`：进程入口，常驻或跑完一轮，退出码即结果。
+//! - 命令 `version` / `status` / `sharing <verb>`：做一件事后退出，有输出。
+//!
+//! 无子命令 = 启动窗口壳（没有 gui feature 的构建会明确报错退出）。
 
 use std::path::PathBuf;
 #[cfg(all(windows, feature = "gui"))]
 use std::time::Duration;
 
-use clap::{error::ErrorKind, ArgAction, CommandFactory, Parser, Subcommand};
+use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
 
 use crate::platform::sharing::SharingStatus;
 
@@ -22,95 +24,50 @@ const ELEVATED_TIMEOUT: Duration = Duration::from_secs(180);
 #[derive(Parser, Debug)]
 #[command(
     name = "beecodeai-desktop",
-    about = "BeeCodeAI 桌面端：默认启动 GUI；带参数时进入 host 模式或执行内部命令",
+    about = "BeeCodeAI 桌面端（由程序调用：系统服务定义、守护进程、安装器、验收脚本）",
     disable_version_flag = true
 )]
 pub struct Cli {
-    /// Host 守护模式：由系统服务/计划任务调用，长期运行
-    #[arg(
-        long,
-        action = ArgAction::SetTrue,
-        help_heading = "运行模式",
-        conflicts_with = "worker_host"
-    )]
-    pub daemon_host: bool,
-
-    /// Worker 包装模式（Windows）：--worker-host -- <程序> [参数...]
-    #[arg(
-        long,
-        action = ArgAction::SetTrue,
-        help_heading = "运行模式",
-        conflicts_with = "daemon_host"
-    )]
-    pub worker_host: bool,
-
-    /// Host 数据根目录（非 Windows 必填，需配合 --daemon-host）
-    #[cfg(not(windows))]
-    #[arg(
-        long,
-        value_name = "DIR",
-        help_heading = "运行模式",
-        requires = "daemon_host",
-        required_if_eq("daemon_host", "true")
-    )]
-    pub data_root: Option<PathBuf>,
-
-    /// 开机自启：隐藏窗口启动 GUI
-    #[arg(
-        long,
-        action = ArgAction::SetTrue,
-        help_heading = "运行模式",
-        conflicts_with_all = ["daemon_host", "worker_host", "internal_status"]
-    )]
+    /// 开机自启：窗口壳隐藏启动（由开机自启项调用）
+    #[arg(long, help_heading = "窗口壳")]
     pub autostart: bool,
-
-    /// 打印本机状态 JSON（供验收脚本读取）
-    #[arg(
-        long = "internal-status",
-        action = ArgAction::SetTrue,
-        help_heading = "诊断",
-        conflicts_with_all = ["daemon_host", "worker_host", "autostart"]
-    )]
-    pub internal_status: bool,
-
-    /// 打印构建号
-    #[arg(
-        long,
-        action = ArgAction::SetTrue,
-        help_heading = "诊断",
-        conflicts_with_all = ["daemon_host", "worker_host", "autostart", "internal_status"]
-    )]
-    pub version: bool,
-
-    /// 打印构建号（机器契约，等同 --version）
-    #[arg(
-        long,
-        action = ArgAction::SetTrue,
-        help_heading = "诊断",
-        conflicts_with_all = ["daemon_host", "worker_host", "autostart", "internal_status"]
-    )]
-    pub build_id: bool,
 
     /// 覆盖部署代号（仅开发/验收，勿在生产手工指定）
     #[arg(long, global = true, value_name = "CODE", help_heading = "高级")]
     pub deployment: Option<String>,
 
-    /// worker 参数：--worker-host -- <程序> [参数...]
-    #[arg(
-        last = true,
-        requires = "worker_host",
-        required_if_eq("worker_host", "true"),
-        hide = true
-    )]
-    pub worker_args: Vec<String>,
-
     #[command(subcommand)]
     pub command: Option<Command>,
 }
 
-#[derive(Subcommand, Debug)]
+#[derive(Subcommand, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// 局域网共享（内部/运维，提权动作由 GUI 或管理员调用）
+    /// 运行模式：跑一轮维护后退出（Linux/macOS，root，由 timer 拉起）
+    Tick {
+        /// 本部署数据根（~/.beecodeai-<代号>）
+        #[arg(long, value_name = "DIR")]
+        data_root: PathBuf,
+    },
+
+    /// 运行模式：常驻持有并重启守护进程（仅 Windows，登录用户，由计划任务拉起）
+    #[command(name = "supervise-daemon")]
+    SuperviseDaemon,
+
+    /// 运行模式：持有 worker 进程树，不监控、不重启（仅 Windows，由守护进程拉起）
+    #[command(name = "hold-worker")]
+    HoldWorker {
+        /// worker 命令与参数（写在 `--` 之后，原样传入）
+        #[arg(last = true, required = true, value_name = "ARGV")]
+        argv: Vec<String>,
+    },
+
+    /// 命令：输出构建号
+    Version,
+
+    /// 命令：输出本机状态 JSON
+    Status,
+
+    /// 命令：局域网共享（内部/运维，提权动作由窗口壳或管理员调用）
     Sharing {
         /// 提权进程结果回传文件（内部使用，普通调用不需要）
         #[arg(long, global = true, hide = true, value_name = "PATH")]
@@ -142,61 +99,19 @@ pub enum SharingAction {
     Status,
 }
 
-/// 运行模式：GUI 是默认，其余由命令行显式进入。
-#[derive(Debug, PartialEq, Eq)]
-pub enum HostMode {
-    Gui,
-    Daemon,
-    Worker(Vec<String>),
-}
-
-impl Cli {
-    pub fn host_mode(&self) -> HostMode {
-        if self.worker_host {
-            HostMode::Worker(self.worker_args.clone())
-        } else if self.daemon_host {
-            HostMode::Daemon
-        } else {
-            HostMode::Gui
-        }
-    }
-
-    /// 数据根：只有非 Windows 的 host 模式需要它（Windows 由安装布局推导）。
-    #[cfg(not(windows))]
-    pub fn data_root(&self) -> Option<&std::path::Path> {
-        self.data_root.as_deref()
-    }
-
-    #[cfg(windows)]
-    pub fn data_root(&self) -> Option<&std::path::Path> {
-        None
-    }
-}
-
-/// 解析并做 clap 表达不了的互斥校验；用法错误由 clap 直接退出（码 2）。
+/// 解析并按契约做 clap 表达不了的校验；用法错误由 clap 直接退出（码 2）。
 pub fn parse_args() -> Cli {
     let cli = Cli::parse();
-    // clap 的 conflicts_with 不能指向子命令（实测无效），args_conflicts_with_subcommands
-    // 又会把全局的 --deployment 一起拒掉，所以这一条在这里显式校验。
-    if has_top_level_action(&cli) && cli.command.is_some() {
+    // clap 不能让顶层参数与子命令互斥（conflicts_with 指不到子命令），这一条显式校验。
+    if cli.autostart && cli.command.is_some() {
         Cli::command()
             .error(
                 ErrorKind::ArgumentConflict,
-                "运行模式/诊断参数不能与 sharing 子命令同时使用",
+                "--autostart 只用于启动窗口壳，不能与子命令同时使用",
             )
             .exit();
     }
     cli
-}
-
-/// 是否带了顶层动作参数（运行模式/诊断）。与 sharing 子命令互斥。
-fn has_top_level_action(cli: &Cli) -> bool {
-    cli.daemon_host
-        || cli.worker_host
-        || cli.autostart
-        || cli.internal_status
-        || cli.version
-        || cli.build_id
 }
 
 /// 执行 sharing 子命令；本函数不返回（按结果设置退出码）。
@@ -233,7 +148,7 @@ fn run_sharing_action(
     raw_args: &[String],
 ) -> ! {
     let elevated = crate::platform::elevate::is_elevated();
-    // 共享只建转发规则、不等服务端：服务端起没起来由服务端状态表达，CLI 与 GUI 语义一致。
+    // 共享只建转发规则、不等服务端：服务端起没起来由服务端状态表达，CLI 与窗口壳语义一致。
     if elevated {
         std::process::exit(crate::gui::sharing::run_helper(action, result_file));
     }
@@ -300,101 +215,103 @@ fn strip_result_file(raw_args: &[String]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    // Unix 上 --daemon-host 必须带 --data-root（Windows 由安装布局推导，不声明该参数）。
-    #[cfg(not(windows))]
-    const DATA_ROOT_ARGS: &[&str] = &["--data-root", "/tmp/x"];
-    #[cfg(windows)]
-    const DATA_ROOT_ARGS: &[&str] = &[];
-
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("beecodeai-desktop").chain(args.iter().copied()))
     }
 
-    fn daemon_args() -> Vec<&'static str> {
-        let mut args = vec!["--daemon-host"];
-        args.extend_from_slice(DATA_ROOT_ARGS);
-        args
-    }
-
-    fn daemon_then(tail: &[&'static str]) -> Vec<&'static str> {
-        let mut args = daemon_args();
-        args.extend_from_slice(tail);
-        args
-    }
-
     #[test]
-    fn default_is_gui() {
+    fn no_args_starts_the_window_shell() {
         let cli = parse(&[]).expect("parse");
-        assert_eq!(cli.host_mode(), HostMode::Gui);
+        assert!(cli.command.is_none());
         assert!(!cli.autostart);
     }
 
     #[test]
-    fn entry_names_stay_working() {
+    fn run_modes_parse() {
         assert_eq!(
-            parse(&daemon_args()).expect("parse").host_mode(),
-            HostMode::Daemon
+            parse(&["tick", "--data-root", "/tmp/x"])
+                .expect("parse")
+                .command,
+            Some(Command::Tick {
+                data_root: PathBuf::from("/tmp/x")
+            })
+        );
+        assert_eq!(
+            parse(&["supervise-daemon"]).expect("parse").command,
+            Some(Command::SuperviseDaemon)
         );
         assert_eq!(
             parse(&[
-                "--worker-host",
+                "hold-worker",
                 "--",
                 "beecodeai.exe",
                 "__internal",
                 "worker-gate"
             ])
             .expect("parse")
-            .host_mode(),
-            HostMode::Worker(vec![
-                "beecodeai.exe".to_owned(),
-                "__internal".to_owned(),
-                "worker-gate".to_owned()
-            ])
+            .command,
+            Some(Command::HoldWorker {
+                argv: vec![
+                    "beecodeai.exe".to_owned(),
+                    "__internal".to_owned(),
+                    "worker-gate".to_owned()
+                ]
+            })
         );
-        assert!(parse(&["--autostart"]).expect("parse").autostart);
+    }
+
+    #[test]
+    fn run_modes_require_their_arguments() {
+        assert!(parse(&["tick"]).is_err(), "tick 必须带 --data-root");
         assert!(
-            parse(&["--internal-status"])
-                .expect("parse")
-                .internal_status
+            parse(&["hold-worker"]).is_err(),
+            "hold-worker 必须带 -- 与参数"
         );
-        assert!(parse(&["--version"]).expect("parse").version);
-        assert!(parse(&["--build-id"]).expect("parse").build_id);
+        assert!(parse(&["hold-worker", "--"]).is_err());
+    }
+
+    #[test]
+    fn commands_parse() {
+        assert_eq!(
+            parse(&["version"]).expect("parse").command,
+            Some(Command::Version)
+        );
+        assert_eq!(
+            parse(&["status"]).expect("parse").command,
+            Some(Command::Status)
+        );
+    }
+
+    #[test]
+    fn old_entry_points_are_rejected() {
+        for args in [
+            vec!["--daemon-host", "--data-root", "/tmp/x"],
+            vec!["--worker-host", "--", "x"],
+            vec!["--version"],
+            vec!["--build-id"],
+            vec!["--internal-status"],
+        ] {
+            assert!(parse(&args).is_err(), "旧入口必须失败：{args:?}");
+        }
+    }
+
+    #[test]
+    fn autostart_only_applies_to_the_window_shell() {
+        let cli = parse(&["--autostart"]).expect("parse");
+        assert!(cli.autostart);
+        // 与子命令同时出现时 clap 不报错，parse_args 会按契约拒绝。
+        assert!(parse(&["--autostart", "status"])
+            .expect("parse")
+            .command
+            .is_some());
     }
 
     #[test]
     fn deployment_is_order_independent() {
-        let mut args = vec!["--deployment", "v6"];
-        args.extend_from_slice(&daemon_args());
-        let cli = parse(&args).expect("parse");
+        let cli = parse(&["--deployment", "v6", "tick", "--data-root", "/tmp/x"]).expect("parse");
         assert_eq!(cli.deployment.as_deref(), Some("v6"));
-        assert_eq!(cli.host_mode(), HostMode::Daemon);
-
-        let mut args = vec!["--deployment=v7"];
-        args.extend_from_slice(&daemon_args());
-        let cli = parse(&args).expect("parse");
+        let cli = parse(&["tick", "--data-root", "/tmp/x", "--deployment=v7"]).expect("parse");
         assert_eq!(cli.deployment.as_deref(), Some("v7"));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn data_root_is_required_for_daemon_host_on_unix() {
-        assert!(parse(&["--daemon-host"]).is_err());
-        assert!(parse(&["--data-root", "/tmp/x"]).is_err());
-        let cli = parse(&["--daemon-host", "--data-root", "/tmp/x"]).expect("parse");
-        assert_eq!(cli.host_mode(), HostMode::Daemon);
-    }
-
-    #[test]
-    fn worker_host_requires_trailing_arguments() {
-        assert!(parse(&["--worker-host"]).is_err());
-    }
-
-    #[test]
-    fn modes_conflict() {
-        assert!(parse(&["--daemon-host", "--worker-host"]).is_err());
-        assert!(parse(&["--autostart", "--daemon-host"]).is_err());
-        assert!(parse(&["--internal-status", "--autostart"]).is_err());
-        assert!(parse(&["--version", "--daemon-host"]).is_err());
     }
 
     #[test]
@@ -415,27 +332,6 @@ mod tests {
         }
         assert!(parse(&["sharing", "enable", "--port", "abc"]).is_err());
         assert!(parse(&["sharing", "bogus"]).is_err());
-    }
-
-    #[test]
-    fn top_level_actions_conflict_with_sharing() {
-        for args in [
-            daemon_then(&["sharing", "status"]),
-            vec!["--internal-status", "sharing", "status"],
-            vec!["--autostart", "sharing", "status"],
-            vec!["--version", "sharing", "status"],
-            vec!["--build-id", "sharing", "status"],
-        ] {
-            let cli = parse(&args).expect("clap 本身不报错");
-            assert!(
-                has_top_level_action(&cli) && cli.command.is_some(),
-                "should be rejected: {args:?}"
-            );
-        }
-        // --deployment 是全局参数，允许与 sharing 同时出现。
-        let cli = parse(&["--deployment", "v6", "sharing", "status"]).expect("parse");
-        assert!(cli.command.is_some());
-        assert!(!has_top_level_action(&cli));
     }
 
     #[test]

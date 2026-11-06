@@ -9,13 +9,15 @@ use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
-use crate::host::http::{Transport, UreqTransport};
+use crate::desktop::http::{Transport, UreqTransport};
 #[cfg(windows)]
-use crate::host::paths::windows_daemon_dir;
-use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
-use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
+use crate::desktop::paths::windows_daemon_dir;
+use crate::desktop::paths::{
+    adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path,
+};
+use crate::desktop::probe::{probe_local_daemon, LocalDaemonStatus};
 #[cfg(windows)]
-use crate::host::settings;
+use crate::desktop::settings;
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
@@ -120,7 +122,7 @@ fn resolved_run_as_admin() -> Result<bool, String> {
             return Ok(value);
         }
         return Ok(
-            crate::windows_host::task_run_level(&format!("BeeCodeAI Daemon {code}"))
+            crate::windows_desktop::task_run_level(&format!("BeeCodeAI Daemon {code}"))
                 .is_some_and(|level| level.eq_ignore_ascii_case("Highest")),
         );
     }
@@ -134,7 +136,7 @@ fn resolved_run_as_admin() -> Result<bool, String> {
 #[cfg(windows)]
 fn ensure_daemon_build_matches() -> Result<(), String> {
     let version = run_daemon_cli_with_timeout(&["--version"], Duration::from_secs(10))?;
-    if !crate::windows_host::same_build_commit(version.trim(), crate::host::BUILD_ID) {
+    if !crate::windows_desktop::same_build_commit(version.trim(), crate::desktop::BUILD_ID) {
         return Err("守护进程正在升级，请稍后再试".to_owned());
     }
     Ok(())
@@ -186,7 +188,7 @@ fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
         "install".to_owned(),
         "--deployment".to_owned(),
         code,
-        "--host-executable".to_owned(),
+        "--desktop-executable".to_owned(),
         host_executable.to_string_lossy().into_owned(),
     ];
     if let Some(config) = config {
@@ -206,7 +208,7 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
         command.env("BEECODEAI_ENV", &code);
     }
     if let Ok(self_executable) = std::env::current_exe() {
-        command.env("BEECODEAI_HOST_BINARY", self_executable);
+        command.env("BEECODEAI_DESKTOP_BINARY", self_executable);
     }
     // 输出落临时文件而不是管道：Windows 下 daemon install 会拉起常驻守护进程，
     // 子进程继承管道句柄后不关闭，读线程会一直等 EOF（界面「保存配置码」卡死）。
@@ -282,7 +284,7 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
 }
 
 /// 首装把 current\daemon\beecodeai.exe 复制到稳定 daemon 目录（仅缺失时），并写 deployment 标记。
-/// 已存在则保留：hostSync 独占 daemon 升级，桌面升级不得降级 daemon（父提案 §4.5/R5）。
+/// 已存在则保留：desktop/sync 独占 daemon 升级，桌面升级不得降级 daemon（父提案 §4.5/R5）。
 #[cfg(windows)]
 fn ensure_daemon_seed() -> Result<(), String> {
     let code = deployment()?;
@@ -355,7 +357,7 @@ pub fn install_hook() {
         ok = false;
     }
     write_autostart_registry();
-    match crate::windows_host::align_host_task() {
+    match crate::windows_desktop::align_desktop_task() {
         Ok(summary) => hook_log(&summary),
         Err(error) => {
             hook_log(&format!("align host task failed: {error}"));
@@ -374,7 +376,7 @@ pub fn install_hook() {
 /// daemon 二进制与包内版本的对齐由新 Host 启动自愈完成（带 .bak + 健康门 + 回滚）。
 #[cfg(all(windows, feature = "gui"))]
 pub fn update_hook() {
-    match crate::windows_host::align_host_task() {
+    match crate::windows_desktop::align_desktop_task() {
         Ok(summary) => hook_log(&summary),
         Err(error) => hook_log(&format!("align host task failed: {error}")),
     }
@@ -477,7 +479,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     // 参数由 run_daemon_install_elevated 统一组装，这里不再重复解析。
     #[cfg(not(target_os = "macos"))]
     let deployment = deployment()?;
-    // --host-executable 显式指定 host 来源，避免无 Velopack current 时取不到/装错（父提案 §5.5）。
+    // --desktop-executable 显式指定桌面端来源，避免无 Velopack current 时取不到/装错。
     #[cfg(not(target_os = "macos"))]
     let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
     #[cfg(not(target_os = "macos"))]
@@ -486,7 +488,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     let run_as_admin = resolved_run_as_admin()?;
     #[cfg(windows)]
     if run_as_admin {
-        if !crate::windows_host::current_user_is_admin() {
+        if !crate::windows_desktop::current_user_is_admin() {
             return Err(ADMIN_TASK_REQUIRES_ADMIN_MESSAGE.to_owned());
         }
         ensure_daemon_build_matches()?;
@@ -503,7 +505,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
                 daemon_install_config,
                 "--deployment",
                 deployment.as_str(),
-                "--host-executable",
+                "--desktop-executable",
                 host_executable.as_str(),
             ],
             DAEMON_ACTION_TIMEOUT,
@@ -522,7 +524,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
                 daemon_install_config,
                 "--deployment",
                 deployment.as_str(),
-                "--host-executable",
+                "--desktop-executable",
                 host_executable.as_str(),
             ],
             DAEMON_ACTION_TIMEOUT,
@@ -542,7 +544,7 @@ const ADMIN_TASK_REQUIRES_ADMIN_MESSAGE: &str =
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct HostSettingsView {
+struct DesktopSettingsView {
     supported: bool,
     keep_awake: bool,
     run_as_admin: bool,
@@ -551,21 +553,21 @@ struct HostSettingsView {
 
 /// 读路径：设置缺失时由当前任务 RunLevel 推导管理员模式，不写文件。
 #[tauri::command(async)]
-fn host_settings() -> Result<HostSettingsView, String> {
+fn desktop_settings() -> Result<DesktopSettingsView, String> {
     #[cfg(windows)]
     {
         let root = current_data_root()?;
         let current = settings::read(&root);
-        return Ok(HostSettingsView {
+        return Ok(DesktopSettingsView {
             supported: true,
             keep_awake: current.keep_awake,
             run_as_admin: resolved_run_as_admin()?,
-            can_run_as_admin: crate::windows_host::current_user_is_admin(),
+            can_run_as_admin: crate::windows_desktop::current_user_is_admin(),
         });
     }
     #[cfg(not(windows))]
     {
-        Ok(HostSettingsView {
+        Ok(DesktopSettingsView {
             supported: false,
             keep_awake: true,
             run_as_admin: false,
@@ -599,7 +601,7 @@ fn set_run_as_admin(enabled: bool) -> Result<String, String> {
         let _guard = lifecycle_lock()
             .lock()
             .map_err(|_| "lifecycle lock poisoned".to_owned())?;
-        if !crate::windows_host::current_user_is_admin() {
+        if !crate::windows_desktop::current_user_is_admin() {
             return Err(ADMIN_REQUIRED_MESSAGE.to_owned());
         }
         let root = current_data_root()?;
@@ -610,7 +612,7 @@ fn set_run_as_admin(enabled: bool) -> Result<String, String> {
         }
         settings::write(
             &root,
-            settings::HostSettings {
+            settings::DesktopSettings {
                 run_as_admin: enabled,
                 ..previous
             },
@@ -1061,7 +1063,7 @@ fn additional_browser_args() -> Option<String> {
 
 /// 单个日志文件最多导出尾部 2MB；已知文件按固定顺序，其余 .log 按文件名追加。
 const LOG_TAIL_CAP_BYTES: u64 = 2 * 1024 * 1024;
-const LOG_FILE_ORDER: [&str; 3] = ["daemon.log", "host.log", "install-hook.log"];
+const LOG_FILE_ORDER: [&str; 3] = ["daemon.log", "desktop.log", "install-hook.log"];
 
 #[derive(Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1583,7 +1585,7 @@ pub fn run(start_hidden: bool) {
         .invoke_handler(tauri::generate_handler![
             status,
             save_config,
-            host_settings,
+            desktop_settings,
             set_keep_awake,
             set_run_as_admin,
             start_daemon,

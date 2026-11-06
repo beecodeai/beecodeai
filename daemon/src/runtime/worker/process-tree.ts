@@ -28,7 +28,7 @@ export function spawnWorkerProcessTree(
   const spawnEnv = spawnOptions.env ?? process.env
   const windowsHost =
     platform === 'win32' ? resolveWindowsHost(command, spawnEnv, hostPathExists) : command
-  const windowsArgs = platform === 'win32' ? ['--worker-host', '--', command, ...args] : args
+  const windowsArgs = platform === 'win32' ? ['hold-worker', '--', command, ...args] : args
   const child = spawnImpl(windowsHost, windowsArgs, {
     ...spawnOptions,
     env: {
@@ -52,7 +52,7 @@ export function spawnWorkerProcessTree(
 }
 
 /**
- * 解析 Windows worker host：BEECODEAI_HOST_BINARY → BEECODEAI_ENV 派生 Velopack current
+ * 解析 Windows 桌面端 worker 容器：BEECODEAI_DESKTOP_BINARY → BEECODEAI_ENV 派生 Velopack current
  * （%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe）→ 旧同目录；
  * 都取不到明确报错，不静默起错 host（父提案 §4.5）。
  */
@@ -61,7 +61,7 @@ function resolveWindowsHost(
   env: NodeJS.ProcessEnv,
   exists: (path: string) => boolean,
 ): string {
-  const explicit = env.BEECODEAI_HOST_BINARY?.trim()
+  const explicit = env.BEECODEAI_DESKTOP_BINARY?.trim()
   if (explicit && exists(explicit)) return explicit
   const deployment = env.BEECODEAI_ENV?.trim()
   const localAppData = env.LOCALAPPDATA
@@ -77,7 +77,7 @@ function resolveWindowsHost(
   const legacy = win32.join(win32.dirname(command), 'beecodeai-desktop.exe')
   if (exists(legacy)) return legacy
   throw new Error(
-    `无法解析 Windows worker host：已尝试 BEECODEAI_HOST_BINARY、Velopack current、${legacy}`,
+    `无法解析 Windows 桌面端 worker 容器：已尝试 BEECODEAI_DESKTOP_BINARY、Velopack current、${legacy}`,
   )
 }
 

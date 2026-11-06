@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "艺爪编程T4GUI",
+  "productName": "艺爪编程DEV",
   "version": "0.1.0",
-  "identifier": "com.beecodeai.desktop.t4gui",
+  "identifier": "com.beecodeai.desktop.dev",
   "build": {
     "beforeDevCommand": "npm --prefix ../../webapp run dev",
     "devUrl": "http://localhost:9380",

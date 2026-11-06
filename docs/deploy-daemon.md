@@ -2,7 +2,7 @@
 
 Daemon 使用对应平台独立制品部署。构建使用现有 `bun deploy/build-daemon.mjs [--target <target>]` 或全量构建入口；各制品可有不同 Build ID。
 
-Linux 平台包（`beecodeai-linux-x64.tar.gz` / `beecodeai-linux-arm64.tar.gz`）同时携带 `beecodeai`（daemon）与 `beecodeai-desktop`（headless Rust host，x64/arm64 都含），安装时从发布包解析并复制 host；macOS 平台包只含 `beecodeai`。直接从发布包运行 `daemon install` 时，host 二进制解析顺序为：`--host-executable` → `BEECODEAI_HOST_BINARY` → 与 `beecodeai` 同目录的 `beecodeai-desktop` → 已安装且 Build ID 与本次发布一致的 `/usr/local/libexec/beecodeai-host-<代号>/beecodeai`；都取不到时明确失败，不静默复用旧 host。
+Linux 平台包（`beecodeai-linux-x64.tar.gz` / `beecodeai-linux-arm64.tar.gz`）同时携带 `beecodeai`（daemon）与 `beecodeai-desktop`（headless 桌面端，x64/arm64 都含），安装时从发布包解析并复制桌面端副本；macOS 平台包只含 `beecodeai`。直接从发布包运行 `daemon install` 时，桌面端二进制解析顺序为：`--desktop-executable` → `BEECODEAI_DESKTOP_BINARY` → 与 `beecodeai` 同目录的 `beecodeai-desktop` → 已安装且 Build ID 与本次发布一致的 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`；都取不到时明确失败，不静默复用旧副本。
 
 所有平台使用同一 CLI 操作语义：
 
@@ -17,7 +17,7 @@ CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task 
 
 ## 同一主机多个部署
 
-一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、随机监听端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`~/.local/bin`；系统目录只保留服务定义、host 升级代理（`/usr/local/libexec/beecodeai-host-<代号>/beecodeai`）与 root-owned 连接事实副本（`/etc/beecodeai/beecodeai-host-<代号>.json`）。
+一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、随机监听端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`~/.local/bin`；系统目录只保留服务定义、桌面端升级代理（`/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`）与 root-owned 连接事实副本（`/etc/beecodeai/beecodeai-desktop-<代号>.json`）。
 
 Daemon 不再使用固定端口：启动缺省 `listen(0)`，由 OS 分配随机可用端口；实际端口写入本部署数据根的运行期发布文件 `~/.beecodeai-<代号>/daemon.runtime.json`（不含 secret）。同一主机多个部署各写自己的文件，无需人工规划端口。
 
@@ -61,13 +61,13 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 
 ```powershell
 .\beecodeai-setup-windows-x64.exe --silent
-& "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon install --deployment <代号> --no-start --config 'beecodeai_<Server 生成的配置码>' --host-executable "$env:LOCALAPPDATA\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe"
+& "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon install --deployment <代号> --no-start --config 'beecodeai_<Server 生成的配置码>' --desktop-executable "$env:LOCALAPPDATA\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe"
 & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon start
 ```
 
 仅 `--silent` 是 Windows 的保配置重装入口（升级走控制面「检查更新」或重跑 Setup）：已有有效配置时不改写配置，只安装、不启动；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。Windows 安装/卸载的 daemon 侧动作统一委托 `beecodeai.exe daemon install|uninstall`；安装器不再创建任何程序级入站防火墙规则（Daemon 只绑 loopback，局域网不可达，无需放行）。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置，并由 `daemon start` 启动并等待 ready。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
 
-不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows hostSync 原地升级（Rust native host）只替换 Daemon 二进制；另外 Host 每次启动会用包内 `current\daemon\beecodeai.exe` 对齐稳定目录 daemon（buildId 不同就换，升级/降级都覆盖，`.bak` + 健康门 + 失败回滚），这是发布包行为，不是手工覆盖。装/更新后 daemon 不会自动启动（与 `--no-start` 一致），打开 APP 或下次登录时启动并对齐。
+不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows 的 desktop/sync 原地升级（Rust 桌面端）只替换 Daemon 二进制；另外桌面端每次启动会用包内 `current\daemon\beecodeai.exe` 对齐稳定目录 daemon（buildId 不同就换，升级/降级都覆盖，`.bak` + 健康门 + 失败回滚），这是发布包行为，不是手工覆盖。装/更新后 daemon 不会自动启动（与 `--no-start` 一致），打开 APP 或下次登录时启动并对齐。
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复，不代表 Developer ID 公证；codesign 与 `launchctl print` 探测的输出不转发到终端，只在失败时进入错误信息。
 
@@ -75,9 +75,9 @@ TCC 授权绑定的是二进制签名身份：ad-hoc 签名每次构建 cdhash �
 
 macOS 安装必须由目标普通用户启动并授权：桌面 APP 内安装走 macOS 系统授权弹窗（osascript），命令行安装走 sudo。安装器把二进制放进 `~/.beecodeai-<代号>/bin/beecodeai`（owner = 安装用户），system definition 为 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`（root-owned，由 system domain 承载）；LaunchDaemon 使用 `UserName`/`GroupName` 降权到安装用户，并使用该用户 HOME、shell 和 `~/.beecodeai-<代号>/logs/`。不再安装共享 CLI symlink。另一管理员不能静默接管既有安装。安装前会做**同部署 scope** 的 legacy 检测：若 `~/Library/LaunchAgents/com.beecodeai.daemon.<代号>.plist` 存在或 `gui/<uid>/com.beecodeai.daemon.<代号>` 已加载，则明确失败并要求先卸载；不检测其他部署的 label，因此 v6/v7 互不误伤。
 
-macOS host 由独立 LaunchDaemon `/Library/LaunchDaemons/com.beecodeai.host.<代号>.plist` 承载（RunAtLoad + StartInterval=10、无 KeepAlive），以 root 每 10s 执行 `/usr/local/libexec/beecodeai-host-<代号>/beecodeai --daemon-host --data-root ~/.beecodeai-<代号>`（cwd=dataRoot）；host 二进制由安装器更新，hostSync 只替换 daemon 二进制。
+macOS 桌面端由独立 LaunchDaemon `/Library/LaunchDaemons/com.beecodeai.desktop.<代号>.tick.plist` 承载（RunAtLoad + StartInterval=10、无 KeepAlive），以 root 每 10s 执行 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop tick --data-root ~/.beecodeai-<代号>`（cwd=dataRoot）；桌面端二进制由安装器更新，desktop/sync 只替换 daemon 二进制。
 
-`--no-start` 时 daemon 与 host 的 plist 都保留但 `launchctl disable`；`daemon start`/`restart` 先 `enable`，未加载时 `bootstrap`。macOS 安装（daemon/host 的 plist 与 host 配置）失败会回滚到安装前的定义、配置与 loaded 状态；`daemon start`/`restart` 的 host 激活失败只告警，不影响 daemon 已启动的结果。
+`--no-start` 时 daemon 与桌面端的 plist 都保留但 `launchctl disable`；`daemon start`/`restart` 先 `enable`，未加载时 `bootstrap`。macOS 安装（daemon/桌面端的 plist 与桌面端配置）失败会回滚到安装前的定义、配置与 loaded 状态；`daemon start`/`restart` 的桌面端激活失败只告警，不影响 daemon 已启动的结果。
 
 `beecodeai daemon start|restart` 会等待 system job、本机 health 和 Server register 收敛后才成功；`stop` 只停止当前启动周期。长期停用使用 `beecodeai daemon uninstall`，它移除本部署的 system definition 与二进制，保留配置、DB 与 tasks。每个部署独立安装/卸载，互不影响。
 
@@ -93,7 +93,7 @@ system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不�
 ./beecodeai daemon install --deployment <代号>
 ```
 
-安装器不改写配置，只原子替换 `<dataRoot>/bin/beecodeai`，并把发布包内 `beecodeai-desktop` 复制到 `/usr/local/libexec/beecodeai-host-<代号>/beecodeai`，同时按新版 host unit（`ExecStart=<libexec>/beecodeai --daemon-host --data-root <dataRoot>`、`WorkingDirectory=<dataRoot>`）重写 systemd unit/timer。旧版 TS host 生成的 host unit 会在这次安装中被覆盖，不需要手工删除。
+安装器不改写配置，只原子替换 `<dataRoot>/bin/beecodeai`，并把发布包内 `beecodeai-desktop` 复制到 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`，同时写桌面端 unit（`ExecStart=<libexec>/beecodeai-desktop tick --data-root <dataRoot>`、`WorkingDirectory=<dataRoot>`）与 timer。
 
 **macOS**：旧版入口可能是 `~/Library/LaunchAgents/com.beecodeai.daemon.<代号>.plist`（GUI LaunchAgent）。新版只写 system domain 的 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`，安装前会做同部署 scope 的 legacy 检测并明确失败；因此先卸载旧入口再安装：
 
@@ -102,7 +102,7 @@ system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不�
 ./beecodeai daemon install --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-`daemon uninstall` 只移除本部署的系统定义与二进制，保留安装用户数据、配置与 DB；重新安装后按既有数据继续。重装会把 host 副本与 host LaunchDaemon 更新为 Rust host（`beecodeai-desktop --daemon-host`），并把同部署 label 的持久 disable 记录清为 enable。
+`daemon uninstall` 只移除本部署的系统定义与二进制，保留安装用户数据、配置与 DB；重新安装后按既有数据继续。重装会把桌面端副本与 LaunchDaemon 更新为当前构建（`beecodeai-desktop tick`），并把同部署 label 的持久 disable 记录清为 enable。
 
 ## 目标机 Git 凭据与 PR CLI（代码库/PR 能力前置）
 

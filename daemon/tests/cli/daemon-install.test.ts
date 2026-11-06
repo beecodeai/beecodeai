@@ -4,7 +4,7 @@ import {
   assertServiceInstallInvocation,
   installDaemon,
   mergeInstallRollbackError,
-  resolveHostExecutableEscalationArgv,
+  resolveDesktopExecutableEscalationArgv,
   resolveInstallEscalation,
 } from '../../src/cli/daemon-install'
 import { MacOSDaemonService } from '../../src/cli/daemon-service-macos'
@@ -69,14 +69,14 @@ describe('daemon install orchestration', () => {
     expect(escalation?.su.args[2]).toBe('root')
   })
 
-  it('appends the extra argv (e.g. --host-executable) to both sudo and su replays', () => {
+  it('appends the extra argv (e.g. --desktop-executable) to both sudo and su replays', () => {
     const escalation = resolveInstallEscalation({
       platform: 'linux',
       uid: 1000,
       executable: '/home/alice/.beecodeai-v6/bin/beecodeai',
       argsPrefix: [],
       argv: ['daemon', 'install', '--deployment', 'v6'],
-      extraArgv: ['--host-executable', '/tmp/pkg/beecodeai-desktop'],
+      extraArgv: ['--desktop-executable', '/tmp/pkg/beecodeai-desktop'],
     })
     expect(escalation?.sudo.args).toEqual([
       '--',
@@ -85,35 +85,35 @@ describe('daemon install orchestration', () => {
       'install',
       '--deployment',
       'v6',
-      '--host-executable',
+      '--desktop-executable',
       '/tmp/pkg/beecodeai-desktop',
     ])
-    expect(escalation?.su.args[1]).toContain("'--host-executable' '/tmp/pkg/beecodeai-desktop'")
+    expect(escalation?.su.args[1]).toContain("'--desktop-executable' '/tmp/pkg/beecodeai-desktop'")
   })
 
-  it('turns BEECODEAI_HOST_BINARY into --host-executable when no explicit option is set', () => {
+  it('turns BEECODEAI_DESKTOP_BINARY into --desktop-executable when no explicit option is set', () => {
     expect(
-      resolveHostExecutableEscalationArgv({
-        hostExecutableOption: undefined,
-        hostExecutableEnv: './dist/beecodeai-desktop',
+      resolveDesktopExecutableEscalationArgv({
+        desktopExecutableOption: undefined,
+        desktopExecutableEnv: './dist/beecodeai-desktop',
       }),
-    ).toEqual(['--host-executable', resolve('./dist/beecodeai-desktop')])
+    ).toEqual(['--desktop-executable', resolve('./dist/beecodeai-desktop')])
   })
 
-  it('keeps an explicit --host-executable and ignores the env source', () => {
+  it('keeps an explicit --desktop-executable and ignores the env source', () => {
     expect(
-      resolveHostExecutableEscalationArgv({
-        hostExecutableOption: '/opt/host/beecodeai-desktop',
-        hostExecutableEnv: './dist/beecodeai-desktop',
+      resolveDesktopExecutableEscalationArgv({
+        desktopExecutableOption: '/opt/host/beecodeai-desktop',
+        desktopExecutableEnv: './dist/beecodeai-desktop',
       }),
     ).toEqual([])
   })
 
-  it('does not append --host-executable for a blank env value', () => {
+  it('does not append --desktop-executable for a blank env value', () => {
     expect(
-      resolveHostExecutableEscalationArgv({
-        hostExecutableOption: undefined,
-        hostExecutableEnv: '   ',
+      resolveDesktopExecutableEscalationArgv({
+        desktopExecutableOption: undefined,
+        desktopExecutableEnv: '   ',
       }),
     ).toEqual([])
   })

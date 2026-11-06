@@ -50,7 +50,7 @@ import { resolveSelfInvocation } from '../../services/self-invocation'
 import {
   assertServiceInstallInvocation,
   installDaemon,
-  resolveHostExecutableEscalationArgv,
+  resolveDesktopExecutableEscalationArgv,
   resolveInstallEscalation,
 } from '../daemon-install'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../daemon-service-linux'
@@ -75,30 +75,31 @@ import {
 } from '../daemon-service-windows'
 import {
   buildServiceInspection,
-  hostBinaryPath,
-  hostLaunchDaemonLabel,
-  hostLogName,
-  hostServiceFile,
-  hostTimerFile,
-  hostUnitBase,
+  desktopBinaryPath,
+  desktopLaunchDaemonLabel,
+  desktopLogName,
+  desktopServiceFile,
+  desktopTimerFile,
+  desktopUnitBase,
   type InspectAccount,
-  LinuxHostService,
-  MacOSHostService,
-  readHostStatus,
-  readMacOSHostStatus,
-  resolveHostPaths,
+  LinuxDesktopService,
+  MacOSDesktopService,
+  readDaemonBinaryStatus,
+  readDesktopStatus,
+  readMacOSDesktopStatus,
+  resolveDesktopPaths,
   resolveLinuxAccountByUid,
-} from '../host'
+} from '../desktop'
 import { ensureMacOSCodeSignature, runCodesign } from '../launch-daemon'
 import { addPublicCommand } from '../public-command-metadata'
 import { runRootTick } from '../root-tick'
 import { type CliCommandServices, invalidParams, operationFailed } from '../runtime-services'
 import { probeDaemonStatus, readDeploymentRuntimeState } from '../shared'
 import {
-  readWindowsHostSettings,
+  readWindowsDesktopSettings,
   resolveWindowsRunAsAdmin,
-  windowsHostSettingsPath,
-} from '../windows-host-settings'
+  windowsDesktopSettingsPath,
+} from '../windows-desktop-settings'
 import { registerDaemonResourceCommand } from './daemon-resource'
 import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
@@ -239,14 +240,14 @@ function linuxDaemonService(
       }
     },
     runJournalctl: async (lines, follow) => {
-      // daemon logs 同时 tail host 日志（E2）：host 是独立 unit，失败原因通常只在这里。
+      // daemon logs 同时 tail 桌面端日志：桌面端是独立 unit，失败原因通常只在这里。
       execFileSync(
         'journalctl',
         [
           '-u',
           serviceName,
           '-u',
-          `${hostUnitBase(deployment)}.service`,
+          `${desktopUnitBase(deployment)}.service`,
           '-n',
           lines,
           ...(follow ? ['-f'] : []),
@@ -307,10 +308,10 @@ function windowsDaemonService(
   deployment: string,
   installRoot = dirname(process.execPath),
   fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
-  hostExecutable?: string,
+  desktopExecutable?: string,
 ) {
   return createWindowsDaemonService(installRoot, homedir(), deployment, fetchImpl, {
-    hostExecutable,
+    desktopExecutable,
   })
 }
 
@@ -332,16 +333,16 @@ export function enrichWindowsDaemonStatus(
  * Windows `daemon status` 人类可读输出。
  *
  * Windows 没有独立的 root host 单元：host = 当前用户 Scheduled Task 启动的 native desktop host
- * （`beecodeai-desktop.exe --daemon-host`），daemon 是它的子进程。状态映射：
- * - Host 在线 = Scheduled Task 正在运行（`taskState === 'Running'`），与 daemon 健康解耦；
- * - 已装版本 = 本机健康上报的 `buildId`（Windows 只替换 `beecodeai.exe`，host 固定不单独计版本）；
- * - 错误来源 = host 与 daemon 共用的 `logs/daemon.log`，用 `daemon logs` 查看，不在此臆造 host 错误。
+ * （`beecodeai-desktop.exe supervise-daemon`），daemon 是它的子进程。状态映射：
+ * - 桌面端在线 = Scheduled Task 正在运行（`taskState === 'Running'`），与 daemon 健康解耦；
+ * - 已装版本 = 本机健康上报的 `buildId`（Windows 只替换 `beecodeai.exe`，桌面端固定不单独计版本）；
+ * - 错误来源 = 桌面端与 daemon 共用的 `logs/daemon.log`，用 `daemon logs` 查看，不在此臆造桌面端错误。
  */
 export function humanizeWindowsDaemonStatus(data: Record<string, unknown>): string[] {
   const lines = [
     `服务: ${data.service}`,
     `状态: ${data.active ? '运行中' : '未运行'}`,
-    `Host: ${data.taskState === 'Running' ? '在线' : '离线'}（Windows native host）`,
+    `桌面端: ${data.taskState === 'Running' ? '在线' : '离线'}（Windows 计划任务）`,
   ]
   if (typeof data.taskState === 'string') lines.push(`Task: ${data.taskState}`)
   lines.push(`构建: ${typeof data.buildId === 'string' && data.buildId ? data.buildId : '未知'}`)
@@ -365,30 +366,30 @@ export function humanizeWindowsDaemonStatus(data: Record<string, unknown>): stri
   if (typeof data.port_error === 'string') lines.push(`端口: ${data.port_error}`)
   if (typeof data.http_error === 'string') lines.push(`HTTP: ${data.http_error}`)
   if (data.httpStatus !== undefined) lines.push(`HTTP 状态: ${data.httpStatus}`)
-  lines.push('错误来源: logs/daemon.log（Windows host 与 daemon 共用日志）')
+  lines.push('错误来源: logs/daemon.log（守护进程）与 logs/desktop.log（桌面端）')
   return lines
 }
 
 /**
  * Linux `daemon status` 人类可读输出。
  *
- * host 是该部署独立的 systemd oneshot + timer：Host 在线 = timer active；Host 已装版本 =
- * dataRoot 二进制的 `--version`；Host 最近错误 = 最近一次 host run 的 systemd Result/日志摘要；
- * 升级进行中 = 存在未提交的 `.bak`。
+ * 桌面端是该部署独立的 systemd oneshot + timer：桌面端在线 = timer active；桌面端版本 =
+ * libexec 副本跑 `version` 的构建号；桌面端最近错误 = 最近一次 tick 的 systemd Result/日志摘要；
+ * 守护进程的「升级进行中」看 `daemonBinary.upgradePending`。
  */
 export function humanizeLinuxDaemonStatus(data: Record<string, unknown>): string[] {
   const lines = [`服务: ${data.service}`, `状态: ${data.active ? '运行中' : '未运行'}`]
-  const host = data.host as
+  const desktop = data.desktop as
     | {
         timerActive: boolean | null
         binaryBuildId?: string | null
         lastError: string | null
       }
     | undefined
-  if (host) {
-    lines.push(`Host: ${host.timerActive ? '在线' : '离线'}`)
-    if (host.binaryBuildId) lines.push(`Host 已装版本: ${host.binaryBuildId}`)
-    if (host.lastError) lines.push(`Host 最近错误: ${host.lastError}`)
+  if (desktop) {
+    lines.push(`桌面端: ${desktop.timerActive ? '在线' : '离线'}`)
+    if (desktop.binaryBuildId) lines.push(`桌面端版本: ${desktop.binaryBuildId}`)
+    if (desktop.lastError) lines.push(`桌面端最近错误: ${desktop.lastError}`)
   }
   const daemonBinary = data.daemonBinary as { upgradePending?: boolean } | undefined
   if (daemonBinary?.upgradePending) lines.push('Daemon: 升级进行中')
@@ -408,18 +409,18 @@ export function humanizeLinuxDaemonStatus(data: Record<string, unknown>): string
 }
 
 /**
- * macOS `daemon logs` 要 tail 的文件：daemon stdout + host stdout + host stderr。
+ * macOS `daemon logs` 要 tail 的文件：daemon stdout + 桌面端 stdout + 桌面端 stderr。
  *
- * host 失败原因由 host 进程写入 host 的 StandardErrorPath（`.err.log`），
+ * 桌面端失败原因由桌面端进程写入自己的 StandardErrorPath（`.err.log`），
  * 只 tail `.out.log` 会看不到失败原因，因此 `.err.log` 必须一并纳入；文件不存在则跳过。
  */
 export function macosDaemonLogFiles(options: { logsDir: string; deployment: string }): string[] {
   const daemonLog = join(options.logsDir, `${macosLogName(options.deployment)}.out.log`)
-  const hostLogBase = hostLogName(options.deployment)
+  const desktopLogBase = desktopLogName(options.deployment)
   const files = [
     daemonLog,
-    join(options.logsDir, `${hostLogBase}.out.log`),
-    join(options.logsDir, `${hostLogBase}.err.log`),
+    join(options.logsDir, `${desktopLogBase}.out.log`),
+    join(options.logsDir, `${desktopLogBase}.err.log`),
   ].filter((file) => existsSync(file))
   if (files.length === 0) files.push(daemonLog)
   return files
@@ -505,7 +506,7 @@ function macOSInstallService(
         runPrivileged('rm', ['-f', ownerPath])
       },
       tailLogs: async (lines, follow) => {
-        // daemon logs 同时 tail host 日志（E2）：host 失败原因在 .err.log，必须一并纳入。
+        // daemon logs 同时 tail 桌面端日志：桌面端失败原因在 .err.log，必须一并纳入。
         const files = macosDaemonLogFiles({ logsDir, deployment })
         execFileSync('tail', ['-n', lines, ...(follow ? ['-f'] : []), ...files], {
           stdio: 'inherit',
@@ -561,7 +562,7 @@ function placeDeploymentBinary(
   }
 }
 
-/** 复制 release 二进制为 root-owned host 副本（原子 rename）。 */
+/** 复制 release 二进制为 root-owned 桌面端副本（原子 rename）。 */
 function copyRootExecutable(source: string, destination: string): void {
   const directory = dirname(destination)
   mkdirSync(directory, { recursive: true, mode: 0o755 })
@@ -577,9 +578,9 @@ function copyRootExecutable(source: string, destination: string): void {
   }
 }
 
-/** Linux host 安装/卸载的进程内依赖（安装期 root，卸载期 sudo）。 */
-function linuxHostService(deployment: string): LinuxHostService {
-  return new LinuxHostService(deployment, {
+/** Linux 桌面端安装/卸载的进程内依赖（安装期 root，卸载期 sudo）。 */
+function linuxDesktopService(deployment: string): LinuxDesktopService {
+  return new LinuxDesktopService(deployment, {
     copyExecutable: async (source, destination) => copyRootExecutable(source, destination),
     writeRootFile: async (path, content, mode) => writeRootFileAtomic(path, content, mode),
     runSystemctl: async (args) => {
@@ -598,13 +599,13 @@ function linuxHostService(deployment: string): LinuxHostService {
   })
 }
 
-/** macOS host 安装/卸载的进程内依赖（安装期 root，卸载期按 uid 走 sudo）。 */
-function macOSHostService(deployment: string, privileged: boolean): MacOSHostService {
+/** macOS 桌面端安装/卸载的进程内依赖（安装期 root，卸载期按 uid 走 sudo）。 */
+function macOSDesktopService(deployment: string, privileged: boolean): MacOSDesktopService {
   const runPrivileged = (command: string, args: string[]) => {
     if (privileged) execFileSync(command, args, { stdio: 'inherit' })
     else execFileSync('sudo', [command, ...args], { stdio: 'inherit' })
   }
-  return new MacOSHostService(deployment, {
+  return new MacOSDesktopService(deployment, {
     copyExecutable: async (source, destination) => copyRootExecutable(source, destination),
     ensureSignature: async (executable) => ensureMacOSCodeSignature(executable, runCodesign),
     writeRootFile: async (path, content, mode) => writeRootFileAtomic(path, content, mode),
@@ -618,10 +619,10 @@ function macOSHostService(deployment: string, privileged: boolean): MacOSHostSer
 }
 
 /**
- * 安装 host 前读取已落盘的 Daemon 配置。
+ * 安装桌面端前读取已落盘的 Daemon 配置。
  *
- * 全新无配置安装（尚未 enrollment）没有连接事实，跳过 host 安装；
- * 配置存在但无效则明确失败，不静默跳过 host。
+ * 全新无配置安装（尚未 enrollment）没有连接事实，跳过桌面端安装；
+ * 配置存在但无效则明确失败，不静默跳过桌面端。
  */
 async function readInstallConfigIfPresent(configPath: string): Promise<{
   computerId: number
@@ -631,73 +632,77 @@ async function readInstallConfigIfPresent(configPath: string): Promise<{
   const current = await readOptionalComputerConfig(configPath)
   if (!current.exists) return null
   if (!current.valid) {
-    throw operationFailed(`无法安装 host：现有 Daemon 配置无效（${current.issues.join('; ')}）`)
+    throw operationFailed(`无法安装桌面端：现有 Daemon 配置无效（${current.issues.join('; ')}）`)
   }
   return current.config
 }
 
-/** 把 host 安装结果并入 daemon install 输出；无配置或非 Linux/macOS 平台没有 host 安装步骤。 */
-async function attachHostInstallResult(
+/** 把桌面端安装结果并入 daemon install 输出；无配置或非 Linux/macOS 平台没有安装步骤。 */
+async function attachDesktopInstallResult(
   result: unknown,
-  installHost: (() => Promise<unknown | undefined>) | undefined,
+  installDesktop: (() => Promise<unknown | undefined>) | undefined,
 ): Promise<unknown> {
-  if (!installHost) return result
-  const host = await installHost()
-  if (host === undefined) return result
-  return { ...(result as Record<string, unknown>), host }
+  if (!installDesktop) return result
+  const desktop = await installDesktop()
+  if (desktop === undefined) return result
+  return { ...(result as Record<string, unknown>), desktop }
 }
 
 /**
- * 读取 host 二进制的真实 buildId：只认 `--build-id`（Rust host 与 `--version` 同源
- * 输出 BUILD_ID）。旧 daemon 副本不认识该选项会失败返回 null，从而被拒绝复用（§7.1）。
+ * 读取桌面端二进制的构建号：跑 `version` 子命令。认不出的副本会失败返回 null，
+ * 从而被拒绝复用（§7.1）。
  */
-export function probeHostBuildId(executable: string): string | null {
+export function probeDesktopBuildId(executable: string): string | null {
   try {
     if (!existsSync(executable)) return null
-    const value = execFileSync(executable, ['--build-id'], { encoding: 'utf8' }).trim()
+    const value = execFileSync(executable, ['version'], { encoding: 'utf8' }).trim()
     return value === '' ? null : value
   } catch {
     return null
   }
 }
 
-export interface HostExecutableResolution {
+export interface DesktopExecutableResolution {
   executable: string
-  source: 'host-executable' | 'env' | 'adjacent' | 'installed'
+  source: 'desktop-executable' | 'env' | 'adjacent' | 'installed'
 }
 
 /**
- * Linux host 二进制来源解析（§7.1）：① --host-executable ② BEECODEAI_HOST_BINARY
- * ③ 与 daemon 同目录的 beecodeai-desktop ④ 已装 libexec（仅当 `--build-id` 可用且
- * 值 == 当前 daemon buildId）。都取不到明确失败，绝不静默复用旧 daemon 副本。
+ * Linux 桌面端二进制来源解析（§7.1）：① --desktop-executable ② BEECODEAI_DESKTOP_BINARY
+ * ③ 与 daemon 同目录的 beecodeai-desktop ④ 已装 libexec（仅当 `version` 可读且值 ==
+ * 当前 daemon buildId）。都取不到明确失败，绝不静默复用旧副本。
  */
-export function resolveHostExecutable(input: {
+export function resolveDesktopExecutable(input: {
   explicit?: string
   envValue?: string
   selfExecutable: string
   deployment: string
   buildId: string | null
   exists?: (path: string) => boolean
-  readBuildId?: (executable: string) => string | null
-}): HostExecutableResolution {
+  readDesktopBuildId?: (executable: string) => string | null
+}): DesktopExecutableResolution {
   const explicit = input.explicit?.trim()
-  if (explicit) return { executable: resolve(explicit), source: 'host-executable' }
+  if (explicit) return { executable: resolve(explicit), source: 'desktop-executable' }
   const fromEnv = input.envValue?.trim()
   if (fromEnv) return { executable: resolve(fromEnv), source: 'env' }
   const exists = input.exists ?? existsSync
-  const readBuildId = input.readBuildId ?? probeHostBuildId
+  const readDesktopBuildId = input.readDesktopBuildId ?? probeDesktopBuildId
   const adjacent = join(dirname(input.selfExecutable), 'beecodeai-desktop')
   if (exists(adjacent)) return { executable: adjacent, source: 'adjacent' }
-  const installed = hostBinaryPath(input.deployment)
-  if (exists(installed) && input.buildId !== null && readBuildId(installed) === input.buildId) {
+  const installed = desktopBinaryPath(input.deployment)
+  if (
+    exists(installed) &&
+    input.buildId !== null &&
+    readDesktopBuildId(installed) === input.buildId
+  ) {
     return { executable: installed, source: 'installed' }
   }
   throw operationFailed(
-    `无法解析 host 二进制：已尝试 --host-executable、BEECODEAI_HOST_BINARY、${adjacent} 与已装 ${installed}（要求 --build-id == 当前 daemon buildId ${input.buildId ?? '未知'}）；请显式传入 --host-executable`,
+    `无法解析桌面端二进制：已尝试 --desktop-executable、BEECODEAI_DESKTOP_BINARY、${adjacent} 与已装 ${installed}（要求 version == 当前 daemon buildId ${input.buildId ?? '未知'}）；请显式传入 --desktop-executable`,
   )
 }
 
-export interface HostTimerActivationOptions {
+export interface DesktopTimerActivationOptions {
   exists?: (path: string) => boolean
   runSystemctl?: (args: string[]) => void
   warn?: (message: string) => void
@@ -707,15 +712,15 @@ export interface HostTimerActivationOptions {
  * 确保 host timer 处于 enabled+active（幂等）。host unit/timer 缺失（全新无配置安装
  * 跳过了 host）时只告警不失败，避免把 daemon start/restart 拖挂（§7.3 B5）。
  */
-export function ensureHostTimerActive(
+export function ensureDesktopTimerActive(
   deployment: string,
-  options: HostTimerActivationOptions = {},
+  options: DesktopTimerActivationOptions = {},
 ): boolean {
   const exists = options.exists ?? existsSync
   const warn = options.warn ?? ((message: string) => process.stderr.write(`${message}\n`))
-  const timer = `${hostUnitBase(deployment)}.timer`
-  if (!exists(hostServiceFile(deployment)) || !exists(hostTimerFile(deployment))) {
-    warn(`warning: host 未安装，跳过（${timer}）`)
+  const timer = `${desktopUnitBase(deployment)}.timer`
+  if (!exists(desktopServiceFile(deployment)) || !exists(desktopTimerFile(deployment))) {
+    warn(`warning: 桌面端未安装，跳过（${timer}）`)
     return false
   }
   // daemon start/restart 的 service 操作走 runSudo；host timer 的 enable 同样需要 root，
@@ -729,7 +734,7 @@ export function ensureHostTimerActive(
 
 /**
  * 确保 macOS host LaunchDaemon 已加载（幂等）：已加载 no-op；plist 不存在只告警不失败。
- * 由安装用户执行 start/restart 时，MacOSHostService 注入的 runLaunchctl 会走 sudo。
+ * 由安装用户执行 start/restart 时，MacOSDesktopService 注入的 runLaunchctl 会走 sudo。
  */
 export async function ensureHostLaunchDaemonActive(
   deployment: string,
@@ -739,14 +744,14 @@ export async function ensureHostLaunchDaemonActive(
   // host 激活是尽力而为：daemon 已启动健康，host 是独立定时进程，失败只告警不拖挂命令。
   let ensured: boolean
   try {
-    ensured = await macOSHostService(deployment, privileged).ensureActive()
+    ensured = await macOSDesktopService(deployment, privileged).ensureActive()
   } catch (error) {
     warn(
-      `warning: host LaunchDaemon 启动失败，daemon 已启动（${error instanceof Error ? error.message : String(error)}）；可重跑 beecodeai daemon start 或 beecodeai daemon install`,
+      `warning: 桌面端 LaunchDaemon 启动失败，daemon 已启动（${error instanceof Error ? error.message : String(error)}）；可重跑 beecodeai daemon start 或 beecodeai daemon install`,
     )
     return false
   }
-  if (!ensured) warn(`warning: host 未安装，跳过（${hostLaunchDaemonLabel(deployment)}）`)
+  if (!ensured) warn(`warning: 桌面端未安装，跳过（${desktopLaunchDaemonLabel(deployment)}）`)
   return ensured
 }
 
@@ -784,54 +789,58 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('输出本部署服务定义（供 host 升级比对/reload）')
     .requiredOption('--data-root <path>', '本部署数据根（.beecodeai-<代号>）')
     .option('--install-root <path>', '安装根目录（缺省为当前可执行文件所在目录）')
-    .option('--host-executable <path>', 'host 二进制来源（Windows 任务定义比较用）')
-    .action(async (opts: { dataRoot: string; installRoot?: string; hostExecutable?: string }) => {
-      const paths = resolveHostPaths(opts.dataRoot)
-      let account: InspectAccount | undefined
-      if (runtime.platform === 'linux') {
-        const metadata = lstatSync(paths.dataRoot)
-        if (!metadata.isDirectory()) {
-          throw operationFailed(`daemon data root is not a directory: ${paths.dataRoot}`)
+    .option('--desktop-executable <path>', '桌面端二进制来源（Windows 任务定义比较用）')
+    .action(
+      async (opts: { dataRoot: string; installRoot?: string; desktopExecutable?: string }) => {
+        const paths = resolveDesktopPaths(opts.dataRoot)
+        let account: InspectAccount | undefined
+        if (runtime.platform === 'linux') {
+          const metadata = lstatSync(paths.dataRoot)
+          if (!metadata.isDirectory()) {
+            throw operationFailed(`daemon data root is not a directory: ${paths.dataRoot}`)
+          }
+          account = resolveLinuxAccountByUid(metadata.uid)
+        } else if (runtime.platform === 'darwin') {
+          const owner = readMacOSInstallOwnerAt(paths.deployment, dirname(paths.dataRoot))
+          if (!owner) throw operationFailed('macOS daemon is not installed')
+          const record = readMacOSAccount(owner)
+          account = {
+            user: record.user,
+            group: record.group,
+            home: record.home,
+            shell: record.shell,
+          }
         }
-        account = resolveLinuxAccountByUid(metadata.uid)
-      } else if (runtime.platform === 'darwin') {
-        const owner = readMacOSInstallOwnerAt(paths.deployment, dirname(paths.dataRoot))
-        if (!owner) throw operationFailed('macOS daemon is not installed')
-        const record = readMacOSAccount(owner)
-        account = {
-          user: record.user,
-          group: record.group,
-          home: record.home,
-          shell: record.shell,
+        let runLevel: 'Limited' | 'Highest' | undefined
+        if (runtime.platform === 'win32') {
+          const settings = await readWindowsDesktopSettings(
+            windowsDesktopSettingsPath(paths.dataRoot),
+          )
+          const task = await readWindowsTaskDefinition(windowsTaskName(paths.deployment))
+          runLevel = resolveWindowsRunAsAdmin(settings, task) ? 'Highest' : 'Limited'
         }
-      }
-      let runLevel: 'Limited' | 'Highest' | undefined
-      if (runtime.platform === 'win32') {
-        const settings = await readWindowsHostSettings(windowsHostSettingsPath(paths.dataRoot))
-        const task = await readWindowsTaskDefinition(windowsTaskName(paths.deployment))
-        runLevel = resolveWindowsRunAsAdmin(settings, task) ? 'Highest' : 'Limited'
-      }
-      const service = buildServiceInspection({
-        platform: runtime.platform,
-        deployment: paths.deployment,
-        dataRoot: paths.dataRoot,
-        installRoot: opts.installRoot ?? dirname(process.execPath),
-        hostExecutable: opts.hostExecutable,
-        account,
-        runLevel,
-      })
-      const result = { buildId: buildId ?? '', service }
-      output(result, (value) => {
-        const data = value as {
-          buildId: string
-          service: ReturnType<typeof buildServiceInspection>
-        }
-        write(`构建: ${data.buildId || '开发构建'}`)
-        write(`服务: ${data.service.kind} ${data.service.name}`)
-        write(`路径: ${data.service.path}`)
-        write(data.service.content)
-      })
-    })
+        const service = buildServiceInspection({
+          platform: runtime.platform,
+          deployment: paths.deployment,
+          dataRoot: paths.dataRoot,
+          installRoot: opts.installRoot ?? dirname(process.execPath),
+          desktopExecutable: opts.desktopExecutable,
+          account,
+          runLevel,
+        })
+        const result = { buildId: buildId ?? '', service }
+        output(result, (value) => {
+          const data = value as {
+            buildId: string
+            service: ReturnType<typeof buildServiceInspection>
+          }
+          write(`构建: ${data.buildId || '开发构建'}`)
+          write(`服务: ${data.service.kind} ${data.service.name}`)
+          write(`路径: ${data.service.path}`)
+          write(data.service.content)
+        })
+      },
+    )
 
   daemon
     .command('install')
@@ -843,8 +852,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     )
     .option('--port <port>', '显式监听端口（缺省由 OS 随机分配）')
     .option(
-      '--host-executable <path>',
-      'host 二进制来源（Linux/macOS 生效；缺省按 BEECODEAI_HOST_BINARY/相邻 beecodeai-desktop/已装 libexec 解析）',
+      '--desktop-executable <path>',
+      '桌面端二进制来源（Linux/macOS 生效；缺省按 BEECODEAI_DESKTOP_BINARY/相邻 beecodeai-desktop/已装 libexec 解析）',
     )
     .option('--no-start', '只安装（落文件/写配置/注册任务），不启动服务')
     .action(
@@ -853,7 +862,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         deployment?: string
         port?: string
         start?: boolean
-        hostExecutable?: string
+        desktopExecutable?: string
       }) => {
         const self = resolveSelfInvocation()
         const requestedDeployment =
@@ -871,11 +880,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         // sudo/su 会设置 SUDO_USER，安装用户仍由 resolveLinuxInstallTarget/resolveMacOSInstallTarget 解析。
         if (runtime.platform === 'linux' || runtime.platform === 'darwin') {
           assertServiceInstallInvocation(runtime.platform, self.argsPrefix)
-          // B4：sudo/su 默认重置环境，提权前把 BEECODEAI_HOST_BINARY 固化成显式参数，
+          // B4：sudo/su 默认重置环境，提权前把 BEECODEAI_DESKTOP_BINARY 固化成显式参数，
           // 避免重入后来源被静默换成 adjacent/libexec（Linux/macOS host 来源都用它）。
-          const escalationExtraArgv = resolveHostExecutableEscalationArgv({
-            hostExecutableOption: options.hostExecutable,
-            hostExecutableEnv: runtime.env.BEECODEAI_HOST_BINARY,
+          const escalationExtraArgv = resolveDesktopExecutableEscalationArgv({
+            desktopExecutableOption: options.desktopExecutable,
+            desktopExecutableEnv: runtime.env.BEECODEAI_DESKTOP_BINARY,
           })
           const escalation = resolveInstallEscalation({
             platform: runtime.platform,
@@ -916,7 +925,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         }) => Promise<void>
         let rollbackConfig: (() => Promise<void>) | undefined
         let installBinary: () => void
-        let installHost: ((options: { start: boolean }) => Promise<unknown | undefined>) | undefined
+        let installDesktop:
+          | ((options: { start: boolean }) => Promise<unknown | undefined>)
+          | undefined
         if (runtime.platform === 'linux') {
           const target = resolveLinuxInstallTarget(
             runtime.env,
@@ -935,20 +946,20 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
             })
           installBinary = () =>
             placeDeploymentBinary(self.executable, binaryPath, target.uid, target.gid)
-          installHost = async ({ start }) => {
+          installDesktop = async ({ start }) => {
             const config = await readInstallConfigIfPresent(configPath)
             if (!config) return undefined
-            const hostExecutable = resolveHostExecutable({
-              explicit: options.hostExecutable,
-              envValue: runtime.env.BEECODEAI_HOST_BINARY,
+            const desktopExecutable = resolveDesktopExecutable({
+              explicit: options.desktopExecutable,
+              envValue: runtime.env.BEECODEAI_DESKTOP_BINARY,
               selfExecutable: self.executable,
               deployment,
               buildId: buildId ?? null,
             })
-            return linuxHostService(deployment).install(
+            return linuxDesktopService(deployment).install(
               {
                 dataRoot: deploymentDir,
-                sourceExecutable: hostExecutable.executable,
+                sourceExecutable: desktopExecutable.executable,
                 config: { ...config, deployment, dataRoot: deploymentDir },
               },
               { start },
@@ -1007,21 +1018,21 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           service = macOSInstallService(target, deployment, true, fetchImpl, port)
           installBinary = () =>
             placeDeploymentBinary(self.executable, binaryPath, target.uid, target.gid)
-          installHost = async ({ start }) => {
+          installDesktop = async ({ start }) => {
             const config = await readInstallConfigIfPresent(configPath)
             if (!config) return undefined
-            const hostExecutable = resolveHostExecutable({
-              explicit: options.hostExecutable,
-              envValue: runtime.env.BEECODEAI_HOST_BINARY,
+            const desktopExecutable = resolveDesktopExecutable({
+              explicit: options.desktopExecutable,
+              envValue: runtime.env.BEECODEAI_DESKTOP_BINARY,
               selfExecutable: self.executable,
               deployment,
               buildId: buildId ?? null,
             })
-            return macOSHostService(deployment, true).install(
+            return macOSDesktopService(deployment, true).install(
               {
                 dataRoot: deploymentDir,
                 home: target.home,
-                sourceExecutable: hostExecutable.executable,
+                sourceExecutable: desktopExecutable.executable,
                 config: { ...config, deployment, dataRoot: deploymentDir },
               },
               { start },
@@ -1033,7 +1044,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
             deployment,
             undefined,
             runtime.fetch,
-            options.hostExecutable,
+            options.desktopExecutable,
           )
           configPath = installConfigPath(home, runtime.env, deployment)
           const configSnapshot = snapshotRegularFile(configPath)
@@ -1061,9 +1072,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
             installService: async () => {
               // 配置落盘后才装 host（此前在 writeConfig 前被跳过）；host 跟随 --no-start 保持停止。
               if (runtime.platform !== 'linux' && runtime.platform !== 'darwin') return
-              result = await attachHostInstallResult(
+              result = await attachDesktopInstallResult(
                 result,
-                installHost ? () => installHost({ start: false }) : undefined,
+                installDesktop ? () => installDesktop({ start: false }) : undefined,
               )
             },
           })
@@ -1076,9 +1087,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
             installService: async () => {
               installBinary()
               result = await service.install()
-              result = await attachHostInstallResult(
+              result = await attachDesktopInstallResult(
                 result,
-                installHost ? () => installHost({ start: true }) : undefined,
+                installDesktop ? () => installDesktop({ start: true }) : undefined,
               )
             },
           })
@@ -1095,10 +1106,10 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
             waitForHealth: false,
             enable: existing.exists,
           })
-          result = await attachHostInstallResult(
+          result = await attachDesktopInstallResult(
             result,
-            installHost
-              ? () => installHost({ start: noStart ? false : existing.exists })
+            installDesktop
+              ? () => installDesktop({ start: noStart ? false : existing.exists })
               : undefined,
           )
         }
@@ -1124,7 +1135,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       const deployment = getDeployment()
       if (runtime.platform === 'darwin') {
         // 先卸 host，再卸 daemon：host 是独立于 daemon 的定时进程。
-        await macOSHostService(deployment, runtime.uid === 0).uninstall()
+        await macOSDesktopService(deployment, runtime.uid === 0).uninstall()
         // 幂等：服务/owner 标记已不存在时跳过 daemon 卸载；两种模式都输出卸载后的服务状态。
         output(
           readMacOSInstallOwner(deployment)
@@ -1139,7 +1150,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         return
       }
       // 先停掉 host，再卸载 daemon：host 是独立于 daemon 的定时进程。
-      await linuxHostService(deployment).uninstall()
+      await linuxDesktopService(deployment).uninstall()
       output(
         await linuxDaemonService(
           resolveSelfInvocation().executable,
@@ -1183,7 +1194,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         undefined,
         deployment,
       ).start()
-      ensureHostTimerActive(deployment, { warn: (message) => runtime.stderr.write(`${message}\n`) })
+      ensureDesktopTimerActive(deployment, {
+        warn: (message) => runtime.stderr.write(`${message}\n`),
+      })
       output(result)
     })
 
@@ -1252,7 +1265,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         undefined,
         deployment,
       ).restart()
-      ensureHostTimerActive(deployment, { warn: (message) => runtime.stderr.write(`${message}\n`) })
+      ensureDesktopTimerActive(deployment, {
+        warn: (message) => runtime.stderr.write(`${message}\n`),
+      })
       output(result)
     })
 
@@ -1276,8 +1291,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           statusData,
           config,
         )
-        const settings = await readWindowsHostSettings(
-          windowsHostSettingsPath(getDeploymentDir(deployment, homedir())),
+        const settings = await readWindowsDesktopSettings(
+          windowsDesktopSettingsPath(getDeploymentDir(deployment, homedir())),
         )
         const task = await readWindowsTaskDefinition(windowsTaskName(deployment))
         enrichedStatus.runAsAdmin = resolveWindowsRunAsAdmin(settings, task)
@@ -1305,18 +1320,15 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           runtime.uid === 0,
           fetchImpl,
         ).status()
-        const hostStatus = readMacOSHostStatus(
+        const desktopStatus = readMacOSDesktopStatus(
           deployment,
           getDeploymentDir(deployment, target.home),
         )
         const statusData: Record<string, unknown> = {
           ...serviceStatus,
-          host: hostStatus,
-          // daemon 二进制（dataRoot/bin/beecodeai）版本与待升级态；host.* 同名字段保留为 deprecated。
-          daemonBinary: {
-            installedBuildId: hostStatus.installedBuildId,
-            upgradePending: hostStatus.upgradePending,
-          },
+          desktop: desktopStatus,
+          // daemon 二进制（dataRoot/bin/beecodeai）自己的状态，与桌面端分开直读。
+          daemonBinary: readDaemonBinaryStatus(getDeploymentDir(deployment, target.home)),
         }
         const published = publishedRuntimeStateFor(explicitPort, deployment, target.home)
         const port = explicitPort ?? published?.port
@@ -1351,17 +1363,17 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           write(`状态: ${d.active ? '运行中' : '未运行'}`)
           write(`健康: ${d.health ? '正常' : '不可用'}`)
           write(`注册: ${d.registered ? '已注册' : '未注册'}`)
-          const host = d.host as
+          const desktop = d.desktop as
             | {
                 timerActive: boolean | null
                 binaryBuildId?: string | null
                 lastError: string | null
               }
             | undefined
-          if (host) {
-            write(`Host: ${host.timerActive ? '在线' : '离线'}`)
-            if (host.binaryBuildId) write(`Host 已装版本: ${host.binaryBuildId}`)
-            if (host.lastError) write(`Host 最近错误: ${host.lastError}`)
+          if (desktop) {
+            write(`桌面端: ${desktop.timerActive ? '在线' : '离线'}`)
+            if (desktop.binaryBuildId) write(`桌面端版本: ${desktop.binaryBuildId}`)
+            if (desktop.lastError) write(`桌面端最近错误: ${desktop.lastError}`)
           }
           const daemonBinary = d.daemonBinary as { upgradePending?: boolean } | undefined
           if (daemonBinary?.upgradePending) write('Daemon: 升级进行中')
@@ -1384,17 +1396,13 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         isActive = false
       }
 
-      const hostStatus = readHostStatus(deployment, getDeploymentDir(deployment))
+      const desktopStatus = readDesktopStatus(deployment)
       const statusData: Record<string, unknown> = {
         service: serviceName,
         active: isActive,
-        host: hostStatus,
-        // daemon 二进制（dataRoot/bin/beecodeai）的版本与待升级态；host.* 同名字段
-        // 保留为 deprecated，语义不变。
-        daemonBinary: {
-          installedBuildId: hostStatus.installedBuildId,
-          upgradePending: hostStatus.upgradePending,
-        },
+        desktop: desktopStatus,
+        // daemon 二进制（dataRoot/bin/beecodeai）自己的状态，与桌面端分开直读。
+        daemonBinary: readDaemonBinaryStatus(getDeploymentDir(deployment)),
       }
 
       if (isActive) {

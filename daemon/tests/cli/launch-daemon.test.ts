@@ -136,26 +136,26 @@ describe('macOS code signature installation boundary', () => {
 describe('generateLaunchDaemonPlist host variant', () => {
   it('runs as root with StartInterval=10, RunAtLoad and no KeepAlive', () => {
     const plist = generateLaunchDaemonPlist({
-      label: 'com.beecodeai.host.v6',
+      label: 'com.beecodeai.desktop.v6',
       cwd: '/',
       home: '/',
-      executablePath: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      executablePath: '/usr/local/libexec/beecodeai-desktop-v6/beecodeai',
       programArguments: ['daemon', 'host', '--data-root', '/Users/alice/.beecodeai-v6'],
       keepAlive: false,
       startInterval: 10,
-      stdoutPath: '/Users/alice/.beecodeai-v6/logs/beecodeai-host-v6.out.log',
-      stderrPath: '/Users/alice/.beecodeai-v6/logs/beecodeai-host-v6.err.log',
+      stdoutPath: '/Users/alice/.beecodeai-v6/logs/beecodeai-desktop-v6.out.log',
+      stderrPath: '/Users/alice/.beecodeai-v6/logs/beecodeai-desktop-v6.err.log',
       environment: { PATH: '/usr/bin:/bin' },
     })
 
-    expect(plist).toContain('<key>Label</key>\n\t<string>com.beecodeai.host.v6</string>')
+    expect(plist).toContain('<key>Label</key>\n\t<string>com.beecodeai.desktop.v6</string>')
     expect(plist).toContain('<key>RunAtLoad</key>\n\t<true/>')
     expect(plist).toContain('<key>StartInterval</key>\n\t<integer>10</integer>')
     expect(plist).not.toContain('KeepAlive')
     expect(plist).not.toContain('UserName')
     expect(plist).not.toContain('GroupName')
     expect(plist).toContain(
-      '<string>/usr/local/libexec/beecodeai-host-v6/beecodeai</string>\n\t\t<string>daemon</string>\n\t\t<string>host</string>\n\t\t<string>--data-root</string>\n\t\t<string>/Users/alice/.beecodeai-v6</string>',
+      '<string>/usr/local/libexec/beecodeai-desktop-v6/beecodeai</string>\n\t\t<string>daemon</string>\n\t\t<string>host</string>\n\t\t<string>--data-root</string>\n\t\t<string>/Users/alice/.beecodeai-v6</string>',
     )
   })
 
@@ -180,7 +180,7 @@ describe('generateLaunchDaemonPlist host variant', () => {
   it('rejects a non-positive StartInterval', () => {
     expect(() =>
       generateLaunchDaemonPlist({
-        label: 'com.beecodeai.host.v6',
+        label: 'com.beecodeai.desktop.v6',
         cwd: '/',
         home: '/',
         executablePath: '/x',

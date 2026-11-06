@@ -9,7 +9,7 @@ import {
   generateWindowsTaskXml,
   parseWindowsTaskXml,
   readWindowsScheduledTask,
-  resolveWindowsHostExecutable,
+  resolveWindowsDesktopExecutable,
   sameWindowsTaskDefinition,
   type WindowsCommandResult,
   WindowsDaemonService,
@@ -25,7 +25,7 @@ const WINDOWS_TASK_NAME = windowsTaskName('v6')
 /** 与多数 install 用例一致的安装参数。 */
 const TASK_OPTIONS = {
   executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
-  hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+  desktopExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
   workingDirectory: 'C:\\BeeCodeAI',
   logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
   taskName: WINDOWS_TASK_NAME,
@@ -143,7 +143,7 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
     const drifted = scheduledTask({
       definition: {
         ...registeredDefinition(),
-        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+        desktopExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
       },
     })
     const { service, calls } = serviceWith(drifted, () => undefined)
@@ -161,7 +161,7 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
     const drifted = scheduledTask({
       definition: {
         ...registeredDefinition(),
-        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+        desktopExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
       },
     })
     const { service, calls } = serviceWith(drifted, (argv) =>
@@ -177,7 +177,7 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
     const drifted = scheduledTask({
       definition: {
         ...registeredDefinition(),
-        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+        desktopExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
       },
     })
     let creates = 0
@@ -203,7 +203,7 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
     const drifted = scheduledTask({
       definition: {
         ...registeredDefinition(),
-        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+        desktopExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
       },
     })
     const { service } = serviceWith(drifted, (argv) =>
@@ -217,7 +217,7 @@ describe('Windows daemon scheduled task service：已存在任务时删除重建
     const drifted = scheduledTask({
       definition: {
         ...registeredDefinition(),
-        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+        desktopExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
       },
     })
     const { service, calls } = serviceWith(drifted, (argv) =>
@@ -284,8 +284,8 @@ describe('schtasks XML parsing', () => {
     expect(calls).toEqual([['schtasks', '/Query', '/TN', WINDOWS_TASK_NAME, '/XML']])
     expect(task.exists).toBe(true)
     expect(task.enabled).toBe(true)
-    expect(task.definition?.hostExecutablePath).toBe(TASK_OPTIONS.hostExecutablePath)
-    expect(task.definition?.arguments).toBe('--daemon-host')
+    expect(task.definition?.desktopExecutablePath).toBe(TASK_OPTIONS.desktopExecutablePath)
+    expect(task.definition?.arguments).toBe('supervise-daemon')
     expect(task.definition?.userId).toBe('winadmin')
   })
 
@@ -308,7 +308,7 @@ describe('Windows task XML generation', () => {
     const xml = generateWindowsTaskXml(TASK_OPTIONS, 'winadmin')
 
     expect(xml).toContain('<Command>C:\\BeeCodeAI\\beecodeai-desktop.exe</Command>')
-    expect(xml).toContain('<Arguments>--daemon-host</Arguments>')
+    expect(xml).toContain('<Arguments>supervise-daemon</Arguments>')
     expect(xml).toContain('<WorkingDirectory>C:\\BeeCodeAI</WorkingDirectory>')
     expect(xml).toContain('<LogonTrigger>')
     expect(xml).toContain('<LogonType>InteractiveToken</LogonType>')
@@ -342,12 +342,12 @@ describe('Windows task XML generation', () => {
 
   it('escapes XML special characters in paths and arguments', () => {
     const xml = generateWindowsTaskXml(
-      { ...TASK_OPTIONS, hostExecutablePath: 'C:\\A&B\\x<y>.exe' },
+      { ...TASK_OPTIONS, desktopExecutablePath: 'C:\\A&B\\x<y>.exe' },
       'winadmin',
     )
     expect(xml).toContain('<Command>C:\\A&amp;B\\x&lt;y&gt;.exe</Command>')
     const parsed = parseWindowsTaskXml(xml)
-    expect(parsed?.definition.hostExecutablePath).toBe('C:\\A&B\\x<y>.exe')
+    expect(parsed?.definition.desktopExecutablePath).toBe('C:\\A&B\\x<y>.exe')
   })
 })
 
@@ -515,7 +515,7 @@ describe('Windows daemon scheduled task service', () => {
     const drifted = scheduledTask({
       definition: {
         ...registeredDefinition(),
-        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+        desktopExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
       },
     })
     const service = new WindowsDaemonService(
@@ -538,7 +538,7 @@ describe('Windows daemon scheduled task service', () => {
     const drifted = scheduledTask({
       definition: {
         ...registeredDefinition(),
-        hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
+        desktopExecutablePath: 'C:\\Old\\beecodeai-desktop.exe',
       },
     })
     const service = new WindowsDaemonService(
@@ -904,11 +904,11 @@ describe('Windows daemon scheduled task service', () => {
     await expect(service.waitForHealth(0)).rejects.toThrow('did not become healthy')
   })
 
-  it('compares task definitions with the same normalization as hostSync', () => {
+  it('compares task definitions with the same normalization as desktop sync', () => {
     const expected = windowsTaskDefinition(TASK_OPTIONS)
     const current = {
       ...expected,
-      hostExecutablePath: 'c:/beecodeai/BEECODEAI-DESKTOP.EXE',
+      desktopExecutablePath: 'c:/beecodeai/BEECODEAI-DESKTOP.EXE',
       workingDirectory: 'c:/beecodeai',
       runLevel: 'limited',
       logonType: 'interactive',
@@ -928,7 +928,7 @@ describe('Windows daemon scheduled task service', () => {
     }
     const mutators: Array<(definition: typeof base) => void> = [
       (definition) => {
-        definition.hostExecutablePath = 'C:\\Other\\beecodeai-desktop.exe'
+        definition.desktopExecutablePath = 'C:\\Other\\beecodeai-desktop.exe'
       },
       (definition) => {
         definition.arguments = '--other'
@@ -1072,12 +1072,12 @@ describe('createWindowsDaemonService local probe', () => {
   })
 })
 
-describe('resolveWindowsHostExecutable', () => {
+describe('resolveWindowsDesktopExecutable', () => {
   const base = { deployment: 'v6', installRoot: 'C:\\BeeCodeAI-v6' }
 
-  it('prefers explicit --host-executable', () => {
+  it('prefers explicit --desktop-executable', () => {
     expect(
-      resolveWindowsHostExecutable({
+      resolveWindowsDesktopExecutable({
         ...base,
         explicit: 'C:\\opt\\desktop.exe',
         envValue: 'C:\\env\\desktop.exe',
@@ -1087,9 +1087,9 @@ describe('resolveWindowsHostExecutable', () => {
     ).toBe(resolve('C:\\opt\\desktop.exe'))
   })
 
-  it('uses BEECODEAI_HOST_BINARY when no explicit is provided', () => {
+  it('uses BEECODEAI_DESKTOP_BINARY when no explicit is provided', () => {
     expect(
-      resolveWindowsHostExecutable({
+      resolveWindowsDesktopExecutable({
         ...base,
         envValue: 'C:\\env\\desktop.exe',
         localAppData: 'C:\\Local',
@@ -1101,7 +1101,7 @@ describe('resolveWindowsHostExecutable', () => {
   it('resolves the Velopack current path by deployment', () => {
     const fixed = join('C:\\Local', 'BeeCodeAI-Desktop-v6', 'current', 'beecodeai-desktop.exe')
     expect(
-      resolveWindowsHostExecutable({
+      resolveWindowsDesktopExecutable({
         ...base,
         localAppData: 'C:\\Local',
         exists: (path) => path === fixed,
@@ -1111,14 +1111,14 @@ describe('resolveWindowsHostExecutable', () => {
 
   it('falls back to the legacy same-directory exe', () => {
     const legacy = join('C:\\BeeCodeAI-v6', 'beecodeai-desktop.exe')
-    expect(resolveWindowsHostExecutable({ ...base, exists: (path) => path === legacy })).toBe(
+    expect(resolveWindowsDesktopExecutable({ ...base, exists: (path) => path === legacy })).toBe(
       legacy,
     )
   })
 
   it('fails clearly when no candidate exists', () => {
-    expect(() => resolveWindowsHostExecutable({ ...base, exists: () => false })).toThrow(
-      /无法解析 Windows host 二进制/,
+    expect(() => resolveWindowsDesktopExecutable({ ...base, exists: () => false })).toThrow(
+      /无法解析 Windows 桌面端二进制/,
     )
   })
 })

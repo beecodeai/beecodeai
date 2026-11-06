@@ -8,28 +8,37 @@ import {
   humanizeLinuxDaemonStatus,
   humanizeWindowsDaemonStatus,
   macosDaemonLogFiles,
-  resolveHostExecutable,
+  resolveDesktopExecutable,
 } from '../../src/cli/commands/daemon'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
-const hostStatus = vi.hoisted(() => ({
+const desktopStatus = vi.hoisted(() => ({
   current: {
     deployment: 'v6',
-    unit: 'beecodeai-host-v6.service',
-    timer: 'beecodeai-host-v6.timer',
+    unit: 'beecodeai-desktop-v6.service',
+    timer: 'beecodeai-desktop-v6.timer',
     timerActive: true as boolean | null,
     serviceActive: false as boolean | null,
-    installedBuildId: 'build-daemon-1' as string | null,
-    binaryBuildId: 'build-host-9' as string | null,
+    binaryBuildId: 'build-desktop-9' as string | null,
     lastError: 'download failed: HTTP 404' as string | null,
+  },
+}))
+
+const daemonBinaryStatus = vi.hoisted(() => ({
+  current: {
+    installedBuildId: 'build-daemon-1' as string | null,
     upgradePending: false,
   },
 }))
 
 vi.mock('node:child_process', () => ({ execSync: vi.fn(), execFileSync: vi.fn() }))
-vi.mock('../../src/cli/host', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/cli/host')>()
-  return { ...actual, readHostStatus: () => hostStatus.current }
+vi.mock('../../src/cli/desktop', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/cli/desktop')>()
+  return {
+    ...actual,
+    readDesktopStatus: () => desktopStatus.current,
+    readDaemonBinaryStatus: () => daemonBinaryStatus.current,
+  }
 })
 
 const runtimeState = vi.hoisted(() => ({
@@ -172,20 +181,19 @@ describe('daemon status', () => {
   })
 })
 
-describe('daemon status host section', () => {
-  it('renders host online, installed version and last error from readHostStatus', async () => {
+describe('daemon status desktop section', () => {
+  it('renders desktop online, version and last error from readDesktopStatus', async () => {
     mockSystemdActive(true)
-    hostStatus.current = {
+    desktopStatus.current = {
       deployment: 'v6',
-      unit: 'beecodeai-host-v6.service',
-      timer: 'beecodeai-host-v6.timer',
+      unit: 'beecodeai-desktop-v6.service',
+      timer: 'beecodeai-desktop-v6.timer',
       timerActive: true,
       serviceActive: false,
-      installedBuildId: 'build-daemon-1',
-      binaryBuildId: 'build-host-9',
+      binaryBuildId: 'build-desktop-9',
       lastError: 'download failed: HTTP 404',
-      upgradePending: false,
     }
+    daemonBinaryStatus.current = { installedBuildId: 'build-daemon-1', upgradePending: false }
 
     const { result } = await runWithJsonResponse(
       ['daemon', 'status', '--json'],
@@ -194,41 +202,41 @@ describe('daemon status host section', () => {
     )
 
     const data = JSON.parse(result.stdout) as {
-      host: Record<string, unknown>
+      desktop: Record<string, unknown>
       daemonBinary: Record<string, unknown>
     }
-    expect(data.host).toMatchObject({
+    expect(data.desktop).toMatchObject({
       timerActive: true,
-      installedBuildId: 'build-daemon-1',
-      binaryBuildId: 'build-host-9',
+      binaryBuildId: 'build-desktop-9',
       lastError: 'download failed: HTTP 404',
     })
+    expect(data.desktop).not.toHaveProperty('installedBuildId')
+    expect(data.desktop).not.toHaveProperty('upgradePending')
     expect(data.daemonBinary).toEqual({
       installedBuildId: 'build-daemon-1',
       upgradePending: false,
     })
     expect(humanizeLinuxDaemonStatus(data)).toEqual(
       expect.arrayContaining([
-        'Host: 在线',
-        'Host 已装版本: build-host-9',
-        'Host 最近错误: download failed: HTTP 404',
+        '桌面端: 在线',
+        '桌面端版本: build-desktop-9',
+        '桌面端最近错误: download failed: HTTP 404',
       ]),
     )
   })
 
-  it('renders host offline with no error when the host reports none', async () => {
+  it('renders desktop offline with no error when the desktop reports none', async () => {
     mockSystemdActive(true)
-    hostStatus.current = {
+    desktopStatus.current = {
       deployment: 'v6',
-      unit: 'beecodeai-host-v6.service',
-      timer: 'beecodeai-host-v6.timer',
+      unit: 'beecodeai-desktop-v6.service',
+      timer: 'beecodeai-desktop-v6.timer',
       timerActive: false,
       serviceActive: false,
-      installedBuildId: 'build-daemon-1',
       binaryBuildId: null,
       lastError: null,
-      upgradePending: true,
     }
+    daemonBinaryStatus.current = { installedBuildId: 'build-daemon-1', upgradePending: true }
 
     const { result } = await runWithJsonResponse(
       ['daemon', 'status'],
@@ -236,11 +244,10 @@ describe('daemon status host section', () => {
       { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
     )
 
-    expect(result.stdout).toContain('Host: 离线')
+    expect(result.stdout).toContain('桌面端: 离线')
     expect(result.stdout).toContain('Daemon: 升级进行中')
-    expect(result.stdout).not.toContain('Host: 升级进行中')
-    expect(result.stdout).not.toContain('Host 已装版本')
-    expect(result.stdout).not.toContain('Host 最近错误')
+    expect(result.stdout).not.toContain('桌面端版本')
+    expect(result.stdout).not.toContain('桌面端最近错误')
   })
 })
 
@@ -260,7 +267,7 @@ describe('daemon logs host tailing', () => {
     const args = journalctlCall?.[1] as string[]
     expect(args).toContain('-u')
     expect(args).toContain('beecodeai-daemon-v6')
-    expect(args).toContain('beecodeai-host-v6.service')
+    expect(args).toContain('beecodeai-desktop-v6.service')
     expect(args.slice(args.indexOf('-n'))).toContain('20')
   })
 })
@@ -270,12 +277,12 @@ describe('macosDaemonLogFiles', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bcai-logs-'))
     try {
       writeFileSync(join(dir, 'beecodeai-daemon-v6.out.log'), 'daemon\n')
-      writeFileSync(join(dir, 'beecodeai-host-v6.out.log'), 'host out\n')
-      writeFileSync(join(dir, 'beecodeai-host-v6.err.log'), 'download failed: HTTP 404\n')
+      writeFileSync(join(dir, 'beecodeai-desktop-v6.out.log'), 'host out\n')
+      writeFileSync(join(dir, 'beecodeai-desktop-v6.err.log'), 'download failed: HTTP 404\n')
       expect(macosDaemonLogFiles({ logsDir: dir, deployment: 'v6' })).toEqual([
         join(dir, 'beecodeai-daemon-v6.out.log'),
-        join(dir, 'beecodeai-host-v6.out.log'),
-        join(dir, 'beecodeai-host-v6.err.log'),
+        join(dir, 'beecodeai-desktop-v6.out.log'),
+        join(dir, 'beecodeai-desktop-v6.err.log'),
       ])
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -294,7 +301,7 @@ describe('macosDaemonLogFiles', () => {
   })
 })
 
-describe('resolveHostExecutable', () => {
+describe('resolveDesktopExecutable', () => {
   const base = {
     selfExecutable: '/tmp/pkg/beecodeai',
     deployment: 'v6',
@@ -302,86 +309,86 @@ describe('resolveHostExecutable', () => {
   }
   const existsNone = () => false
 
-  it('prefers --host-executable and resolves it to an absolute path', () => {
+  it('prefers --desktop-executable and resolves it to an absolute path', () => {
     expect(
-      resolveHostExecutable({
+      resolveDesktopExecutable({
         ...base,
         explicit: './host/beecodeai-desktop',
         exists: existsNone,
-        readBuildId: () => null,
+        readDesktopBuildId: () => null,
       }),
-    ).toEqual({ executable: resolve('./host/beecodeai-desktop'), source: 'host-executable' })
+    ).toEqual({ executable: resolve('./host/beecodeai-desktop'), source: 'desktop-executable' })
   })
 
-  it('uses BEECODEAI_HOST_BINARY when no explicit option is set', () => {
+  it('uses BEECODEAI_DESKTOP_BINARY when no explicit option is set', () => {
     expect(
-      resolveHostExecutable({
+      resolveDesktopExecutable({
         ...base,
         envValue: '/opt/host/beecodeai-desktop',
         exists: existsNone,
-        readBuildId: () => null,
+        readDesktopBuildId: () => null,
       }),
     ).toEqual({ executable: '/opt/host/beecodeai-desktop', source: 'env' })
   })
 
   it('uses the adjacent beecodeai-desktop when present', () => {
     expect(
-      resolveHostExecutable({
+      resolveDesktopExecutable({
         ...base,
         exists: (path) => path === '/tmp/pkg/beecodeai-desktop',
-        readBuildId: () => null,
+        readDesktopBuildId: () => null,
       }),
     ).toEqual({ executable: '/tmp/pkg/beecodeai-desktop', source: 'adjacent' })
   })
 
-  it('reuses the installed libexec host only when --build-id matches the daemon', () => {
+  it('reuses the installed libexec copy only when version matches the daemon', () => {
     expect(
-      resolveHostExecutable({
+      resolveDesktopExecutable({
         ...base,
-        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
-        readBuildId: (path) =>
-          path === '/usr/local/libexec/beecodeai-host-v6/beecodeai' ? 'build-1' : null,
+        exists: (path) => path === '/usr/local/libexec/beecodeai-desktop-v6/beecodeai-desktop',
+        readDesktopBuildId: (path) =>
+          path === '/usr/local/libexec/beecodeai-desktop-v6/beecodeai-desktop' ? 'build-1' : null,
       }),
     ).toEqual({
-      executable: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      executable: '/usr/local/libexec/beecodeai-desktop-v6/beecodeai-desktop',
       source: 'installed',
     })
   })
 
-  it('rejects an installed old daemon copy that does not support --build-id', () => {
+  it('rejects an installed old copy that does not support version', () => {
     expect(() =>
-      resolveHostExecutable({
+      resolveDesktopExecutable({
         ...base,
-        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
-        readBuildId: () => null,
+        exists: (path) => path === '/usr/local/libexec/beecodeai-desktop-v6/beecodeai-desktop',
+        readDesktopBuildId: () => null,
       }),
-    ).toThrow(/无法解析 host 二进制/)
+    ).toThrow(/无法解析桌面端二进制/)
   })
 
-  it('rejects an installed host built from a different build id', () => {
+  it('rejects an installed copy built from a different build id', () => {
     expect(() =>
-      resolveHostExecutable({
+      resolveDesktopExecutable({
         ...base,
-        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
-        readBuildId: () => 'build-2',
+        exists: (path) => path === '/usr/local/libexec/beecodeai-desktop-v6/beecodeai-desktop',
+        readDesktopBuildId: () => 'build-2',
       }),
-    ).toThrow(/无法解析 host 二进制/)
+    ).toThrow(/无法解析桌面端二进制/)
   })
 
   it('does not silently match a null daemon build id', () => {
     expect(() =>
-      resolveHostExecutable({
+      resolveDesktopExecutable({
         ...base,
         buildId: null,
-        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
-        readBuildId: () => null,
+        exists: (path) => path === '/usr/local/libexec/beecodeai-desktop-v6/beecodeai-desktop',
+        readDesktopBuildId: () => null,
       }),
-    ).toThrow(/无法解析 host 二进制/)
+    ).toThrow(/无法解析桌面端二进制/)
   })
 })
 
 describe('humanizeWindowsDaemonStatus', () => {
-  it('maps task state to host online, buildId to installed version and points at the shared log', () => {
+  it('maps task state to desktop online, buildId to installed version and points at the shared log', () => {
     const lines = humanizeWindowsDaemonStatus({
       service: 'BeeCodeAI Daemon v6',
       active: true,
@@ -390,18 +397,18 @@ describe('humanizeWindowsDaemonStatus', () => {
       registered: true,
       buildId: 'build-7',
     })
-    expect(lines).toContain('Host: 在线（Windows native host）')
+    expect(lines).toContain('桌面端: 在线（Windows 计划任务）')
     expect(lines).toContain('构建: build-7')
-    expect(lines).toContain('错误来源: logs/daemon.log（Windows host 与 daemon 共用日志）')
+    expect(lines).toContain('错误来源: logs/daemon.log（守护进程）与 logs/desktop.log（桌面端）')
   })
 
-  it('reports host offline when the scheduled task is not running', () => {
+  it('reports desktop offline when the scheduled task is not running', () => {
     const lines = humanizeWindowsDaemonStatus({
       service: 'BeeCodeAI Daemon v6',
       active: false,
       taskState: 'Ready',
     })
-    expect(lines).toContain('Host: 离线（Windows native host）')
+    expect(lines).toContain('桌面端: 离线（Windows 计划任务）')
     expect(lines).toContain('构建: 未知')
   })
 })

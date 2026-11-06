@@ -358,7 +358,7 @@ fn macos_environment() -> Vec<(String, String)> {
         ("HOME", "HOME"),
         ("BEECODEAI_ENV", "BEECODEAI_ENV"),
         ("BEECODEAI_DIR", "BEECODEAI_DIR"),
-        ("BEECODEAI_HOST_BINARY", "BEECODEAI_HOST_BINARY"),
+        ("BEECODEAI_DESKTOP_BINARY", "BEECODEAI_DESKTOP_BINARY"),
     ] {
         if let Ok(value) = std::env::var(source) {
             if !value.is_empty() {

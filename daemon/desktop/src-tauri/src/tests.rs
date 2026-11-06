@@ -2,7 +2,7 @@
 #[test]
 fn daemon_host_arguments_do_not_pin_a_port() {
     assert_eq!(
-        crate::windows_host::daemon_host_args(),
+        crate::windows_desktop::daemon_host_args(),
         vec!["daemon".to_owned(), "run".to_owned()]
     );
 }
@@ -11,9 +11,9 @@ fn daemon_host_arguments_do_not_pin_a_port() {
 
 #[test]
 fn owned_child_exit_code_must_be_zero() {
-    assert!(crate::host::child_exit_result(0).is_ok());
+    assert!(crate::desktop::child_exit_result(0).is_ok());
     assert_eq!(
-        crate::host::child_exit_result(1),
+        crate::desktop::child_exit_result(1),
         Err("owned child exited with code 1".to_owned())
     );
 }
@@ -21,46 +21,50 @@ fn owned_child_exit_code_must_be_zero() {
 #[test]
 fn hosted_deployment_prefers_marker_over_explicit_env() {
     assert_eq!(
-        crate::host::paths::hosted_deployment(Some("v7"), Some("v6"), None).unwrap(),
+        crate::desktop::paths::hosted_deployment(Some("v7"), Some("v6"), None).unwrap(),
         "v7"
     );
     assert_eq!(
-        crate::host::paths::hosted_deployment(Some(" v8 "), None, None).unwrap(),
+        crate::desktop::paths::hosted_deployment(Some(" v8 "), None, None).unwrap(),
         "v8"
     );
     assert_eq!(
-        crate::host::paths::hosted_deployment(None, Some("v6"), None).unwrap(),
+        crate::desktop::paths::hosted_deployment(None, Some("v6"), None).unwrap(),
         "v6"
     );
     assert_eq!(
-        crate::host::paths::hosted_deployment(None, Some("ACCEPTANCE"), None).unwrap(),
+        crate::desktop::paths::hosted_deployment(None, Some("ACCEPTANCE"), None).unwrap(),
         "acceptance"
     );
-    assert!(crate::host::paths::hosted_deployment(None, None, None).is_err());
-    assert!(crate::host::paths::hosted_deployment(Some("  "), Some(""), None).is_err());
-    assert!(crate::host::paths::hosted_deployment(Some("Bad Code"), None, None).is_err());
-    assert!(crate::host::paths::hosted_deployment(None, Some("Bad/Code"), None).is_err());
+    assert!(crate::desktop::paths::hosted_deployment(None, None, None).is_err());
+    assert!(crate::desktop::paths::hosted_deployment(Some("  "), Some(""), None).is_err());
+    assert!(crate::desktop::paths::hosted_deployment(Some("Bad Code"), None, None).is_err());
+    assert!(crate::desktop::paths::hosted_deployment(None, Some("Bad/Code"), None).is_err());
 }
 
 #[test]
 fn hosted_deployment_falls_back_to_install_dir_name() {
     assert_eq!(
-        crate::host::paths::hosted_deployment(None, None, Some("BeeCodeAI-v6")).unwrap(),
+        crate::desktop::paths::hosted_deployment(None, None, Some("BeeCodeAI-v6")).unwrap(),
         "v6"
     );
     assert_eq!(
-        crate::host::paths::hosted_deployment(None, Some("v6"), Some("beecodeai-v7")).unwrap(),
+        crate::desktop::paths::hosted_deployment(None, Some("v6"), Some("beecodeai-v7")).unwrap(),
         "v6"
     );
-    assert!(crate::host::paths::hosted_deployment(None, None, Some("BeeCodeAI")).is_err());
-    assert!(crate::host::paths::hosted_deployment(None, None, Some("BeeCodeAI-Bad Code")).is_err());
+    assert!(crate::desktop::paths::hosted_deployment(None, None, Some("BeeCodeAI")).is_err());
+    assert!(
+        crate::desktop::paths::hosted_deployment(None, None, Some("BeeCodeAI-Bad Code")).is_err()
+    );
 }
 
 #[test]
 fn hosted_deployment_rejects_marker_dir_mismatch() {
-    assert!(crate::host::paths::hosted_deployment(Some("v7"), None, Some("BeeCodeAI-v6")).is_err());
+    assert!(
+        crate::desktop::paths::hosted_deployment(Some("v7"), None, Some("BeeCodeAI-v6")).is_err()
+    );
     assert_eq!(
-        crate::host::paths::hosted_deployment(Some("v6"), Some("v9"), Some("BeeCodeAI-v6"))
+        crate::desktop::paths::hosted_deployment(Some("v6"), Some("v9"), Some("BeeCodeAI-v6"))
             .unwrap(),
         "v6"
     );
@@ -68,10 +72,10 @@ fn hosted_deployment_rejects_marker_dir_mismatch() {
 
 #[test]
 fn daemon_host_restarts_only_abnormal_daemon_exits() {
-    assert!(crate::host::should_restart_daemon_host(false, 1, false));
-    assert!(!crate::host::should_restart_daemon_host(false, 0, false));
-    assert!(!crate::host::should_restart_daemon_host(false, 1, true));
-    assert!(!crate::host::should_restart_daemon_host(true, 1, false));
+    assert!(crate::desktop::should_restart_daemon(false, 1, false));
+    assert!(!crate::desktop::should_restart_daemon(false, 0, false));
+    assert!(!crate::desktop::should_restart_daemon(false, 1, true));
+    assert!(!crate::desktop::should_restart_daemon(true, 1, false));
 }
 
 #[cfg(feature = "gui")]
@@ -91,20 +95,21 @@ fn manual_open_clears_quit_marker_before_starting_daemon() {
 
 #[test]
 fn runtime_state_parses_valid_and_rejects_corrupt() {
-    let state = crate::host::probe::parse_runtime_state(
+    let state = crate::desktop::probe::parse_runtime_state(
         r#"{"port":59647,"instanceId":"a","pid":1,"buildId":"b"}"#,
     )
     .expect("valid runtime state");
     assert_eq!(state.port, Some(59647));
     assert_eq!(state.instance_id.as_deref(), Some("a"));
-    assert!(crate::host::probe::parse_runtime_state("not json").is_none());
-    assert!(crate::host::probe::parse_runtime_state("{}").is_some());
+    assert!(crate::desktop::probe::parse_runtime_state("not json").is_none());
+    assert!(crate::desktop::probe::parse_runtime_state("{}").is_some());
 }
 
 #[test]
 fn local_status_maps_healthy_registered_body() {
     let body = r#"{"status":"ok","instanceId":"i1","buildId":"b1","computerControl":{"configuration":{"valid":true,"serverUrl":"http://lan:9630","computerId":3},"register":{"state":"registered"}}}"#;
-    let status = crate::host::probe::local_status_from_body(body, Some("i1"), (false, None, None));
+    let status =
+        crate::desktop::probe::local_status_from_body(body, Some("i1"), (false, None, None));
     assert!(status.healthy);
     assert!(status.configured);
     assert_eq!(status.server_url.as_deref(), Some("http://lan:9630"));
@@ -115,7 +120,8 @@ fn local_status_maps_healthy_registered_body() {
 #[test]
 fn local_status_healthy_does_not_require_registration() {
     let body = r#"{"status":"ok","instanceId":"i1","buildId":"b1","computerControl":{"register":{"state":"retrying"}}}"#;
-    let status = crate::host::probe::local_status_from_body(body, Some("i1"), (false, None, None));
+    let status =
+        crate::desktop::probe::local_status_from_body(body, Some("i1"), (false, None, None));
     assert!(status.healthy);
     assert_eq!(status.register_state.as_deref(), Some("retrying"));
 }
@@ -123,7 +129,7 @@ fn local_status_healthy_does_not_require_registration() {
 #[test]
 fn local_status_rejects_instance_mismatch() {
     let body = r#"{"status":"ok","instanceId":"other"}"#;
-    let status = crate::host::probe::local_status_from_body(
+    let status = crate::desktop::probe::local_status_from_body(
         body,
         Some("i1"),
         (true, Some("http://lan".to_owned()), Some(3)),
@@ -138,7 +144,7 @@ fn local_status_rejects_instance_mismatch() {
 fn local_status_falls_back_to_config_when_body_is_unconfigured() {
     let body =
         r#"{"status":"ok","instanceId":"i1","computerControl":{"configuration":{"valid":false}}}"#;
-    let status = crate::host::probe::local_status_from_body(
+    let status = crate::desktop::probe::local_status_from_body(
         body,
         Some("i1"),
         (true, Some("http://fallback".to_owned()), Some(9)),
@@ -152,35 +158,38 @@ fn local_status_falls_back_to_config_when_body_is_unconfigured() {
 #[test]
 fn local_status_treats_not_ok_body_as_unhealthy_starting() {
     let body = r#"{"status":"starting","instanceId":"i1"}"#;
-    let status = crate::host::probe::local_status_from_body(body, Some("i1"), (true, None, None));
+    let status =
+        crate::desktop::probe::local_status_from_body(body, Some("i1"), (true, None, None));
     assert!(!status.healthy);
     assert!(status.runtime_present);
 }
 
 #[test]
 fn runtime_pid_liveness_rejects_dead_process() {
-    let dead = crate::host::probe::RuntimeState {
+    let dead = crate::desktop::probe::RuntimeState {
         pid: Some(4242),
-        ..crate::host::probe::RuntimeState::default()
+        ..crate::desktop::probe::RuntimeState::default()
     };
-    assert!(!crate::host::probe::runtime_pid_alive(&dead, |_| false));
-    let live = crate::host::probe::RuntimeState {
+    assert!(!crate::desktop::probe::runtime_pid_alive(&dead, |_| false));
+    let live = crate::desktop::probe::RuntimeState {
         pid: Some(4242),
-        ..crate::host::probe::RuntimeState::default()
+        ..crate::desktop::probe::RuntimeState::default()
     };
-    assert!(crate::host::probe::runtime_pid_alive(&live, |_| true));
-    let missing = crate::host::probe::RuntimeState {
+    assert!(crate::desktop::probe::runtime_pid_alive(&live, |_| true));
+    let missing = crate::desktop::probe::RuntimeState {
         pid: None,
-        ..crate::host::probe::RuntimeState::default()
+        ..crate::desktop::probe::RuntimeState::default()
     };
-    assert!(!crate::host::probe::runtime_pid_alive(&missing, |_| true));
+    assert!(!crate::desktop::probe::runtime_pid_alive(&missing, |_| {
+        true
+    }));
 }
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::host::http::{Transport, TransportError};
+use crate::desktop::http::{Transport, TransportError};
 
 fn valid_token(id: u64) -> String {
     format!("{id}.{}", "A".repeat(43))
@@ -201,7 +210,7 @@ fn unique_dir(name: &str) -> PathBuf {
 
 #[test]
 fn deployment_from_data_root_matches_ts_pattern() {
-    use crate::host::connection::deployment_from_data_root;
+    use crate::desktop::connection::deployment_from_data_root;
     assert_eq!(
         deployment_from_data_root(Path::new("/home/u/.beecodeai-v6")).unwrap(),
         "v6"
@@ -217,17 +226,21 @@ fn deployment_from_data_root_matches_ts_pattern() {
 
 #[test]
 fn connection_prefers_valid_root_copy() {
-    use crate::host::connection::{resolve_connection_from, resolve_host_paths};
+    use crate::desktop::connection::{resolve_connection_from, resolve_desktop_paths};
     let root_dir = unique_dir("root-first");
     let data_root = root_dir.join(".beecodeai-shadowtest");
     std::fs::create_dir_all(&data_root).unwrap();
-    let paths = resolve_host_paths(&data_root).unwrap();
+    let paths = resolve_desktop_paths(&data_root).unwrap();
     let root_config = format!(
         r#"{{"serverUrl":"http://127.0.0.1:1234","computerId":1,"computerToken":"{}","deployment":"shadowtest","dataRoot":"{}"}}"#,
         valid_token(1),
         paths.data_root.display()
     );
-    std::fs::write(root_dir.join("beecodeai-host-shadowtest.json"), root_config).unwrap();
+    std::fs::write(
+        root_dir.join("beecodeai-desktop-shadowtest.json"),
+        root_config,
+    )
+    .unwrap();
     let resolved = resolve_connection_from(&paths, &root_dir).expect("root config");
     assert_eq!(resolved.source, "root");
     assert_eq!(resolved.connection.computer_id, 1);
@@ -236,11 +249,11 @@ fn connection_prefers_valid_root_copy() {
 
 #[test]
 fn connection_falls_back_to_user_config_when_root_missing() {
-    use crate::host::connection::{resolve_connection_from, resolve_host_paths};
+    use crate::desktop::connection::{resolve_connection_from, resolve_desktop_paths};
     let root_dir = unique_dir("user-fallback");
     let data_root = root_dir.join(".beecodeai-shadowtest");
     std::fs::create_dir_all(&data_root).unwrap();
-    let paths = resolve_host_paths(&data_root).unwrap();
+    let paths = resolve_desktop_paths(&data_root).unwrap();
     std::fs::write(
         paths.user_config_path.clone(),
         format!(
@@ -256,14 +269,14 @@ fn connection_falls_back_to_user_config_when_root_missing() {
 
 #[test]
 fn connection_rejects_root_mismatch_without_falling_back() {
-    use crate::host::connection::{resolve_connection_from, resolve_host_paths};
+    use crate::desktop::connection::{resolve_connection_from, resolve_desktop_paths};
     let root_dir = unique_dir("root-mismatch");
     let data_root = root_dir.join(".beecodeai-shadowtest");
     std::fs::create_dir_all(&data_root).unwrap();
-    let paths = resolve_host_paths(&data_root).unwrap();
+    let paths = resolve_desktop_paths(&data_root).unwrap();
     // root 副本存在但不属于本 data-root；同时给出合法 user config，仍必须失败、不回落。
     std::fs::write(
-        root_dir.join("beecodeai-host-shadowtest.json"),
+        root_dir.join("beecodeai-desktop-shadowtest.json"),
         format!(
             r#"{{"serverUrl":"http://127.0.0.1:1234","computerId":1,"computerToken":"{}","deployment":"other","dataRoot":"/tmp/.beecodeai-other"}}"#,
             valid_token(1)
@@ -284,11 +297,11 @@ fn connection_rejects_root_mismatch_without_falling_back() {
 
 #[test]
 fn connection_rejects_missing_both() {
-    use crate::host::connection::{resolve_connection_from, resolve_host_paths};
+    use crate::desktop::connection::{resolve_connection_from, resolve_desktop_paths};
     let root_dir = unique_dir("both-missing");
     let data_root = root_dir.join(".beecodeai-shadowtest");
     std::fs::create_dir_all(&data_root).unwrap();
-    let paths = resolve_host_paths(&data_root).unwrap();
+    let paths = resolve_desktop_paths(&data_root).unwrap();
     assert!(resolve_connection_from(&paths, &root_dir).is_err());
     let _ = std::fs::remove_dir_all(&root_dir);
 }
@@ -368,8 +381,8 @@ impl Transport for ScriptedTransport {
     }
 }
 
-fn connection() -> beecodeai_host_protocol::HostConnection {
-    beecodeai_host_protocol::HostConnection {
+fn connection() -> beecodeai_desktop_protocol::DesktopConnection {
+    beecodeai_desktop_protocol::DesktopConnection {
         server_url: "http://127.0.0.1:9630".to_owned(),
         computer_id: 1,
         computer_token: valid_token(1),
@@ -378,47 +391,47 @@ fn connection() -> beecodeai_host_protocol::HostConnection {
 
 #[test]
 fn sync_posts_contract_body_and_parses_none() {
-    use crate::host::sync::post_host_sync;
-    use beecodeai_host_protocol::{HostSyncRequest, SyncOutcome, SyncStatus};
+    use crate::desktop::sync::post_desktop_sync;
+    use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncOutcome, SyncStatus};
     let transport = ScriptedTransport::new(vec![Scripted::Response(
         200,
         r#"{"action":"none"}"#.to_owned(),
     )]);
-    let request = HostSyncRequest::new(Some("b1".to_owned()), SyncStatus::Ok, None);
-    let attempt = post_host_sync(&transport, &connection(), request);
+    let request = DesktopSyncRequest::new(Some("b1".to_owned()), SyncStatus::Ok, None);
+    let attempt = post_desktop_sync(&transport, &connection(), request);
     assert_eq!(attempt.attempts, 1);
     assert_eq!(attempt.body, r#"{"installedBuildId":"b1","status":"ok"}"#);
     assert!(matches!(attempt.outcome, Ok(SyncOutcome::None)));
     let calls = transport.calls.lock().unwrap();
-    assert_eq!(calls[0].0, "http://127.0.0.1:9630/api/daemon/hostSync");
+    assert_eq!(calls[0].0, "http://127.0.0.1:9630/api/daemon/desktop/sync");
     assert_eq!(calls[0].1, format!("Computer {}", valid_token(1)));
     assert_eq!(calls[0].2, attempt.body);
 }
 
 #[test]
 fn sync_retries_5xx_then_succeeds() {
-    use crate::host::sync::post_host_sync;
-    use beecodeai_host_protocol::{HostSyncRequest, SyncOutcome, SyncStatus};
+    use crate::desktop::sync::post_desktop_sync;
+    use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncOutcome, SyncStatus};
     let transport = ScriptedTransport::new(vec![
         Scripted::Response(503, String::new()),
         Scripted::Response(200, r#"{"action":"none"}"#.to_owned()),
     ]);
-    let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
-    let attempt = post_host_sync(&transport, &connection(), request);
+    let request = DesktopSyncRequest::new(None, SyncStatus::Ok, None);
+    let attempt = post_desktop_sync(&transport, &connection(), request);
     assert_eq!(attempt.attempts, 2);
     assert!(matches!(attempt.outcome, Ok(SyncOutcome::None)));
 }
 
 #[test]
 fn sync_does_not_retry_contract_4xx() {
-    use crate::host::sync::post_host_sync;
-    use beecodeai_host_protocol::{HostSyncRequest, SyncStatus};
+    use crate::desktop::sync::post_desktop_sync;
+    use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncStatus};
     let transport = ScriptedTransport::new(vec![Scripted::Response(
         400,
         r#"{"code":"BadRequest","message":"nope"}"#.to_owned(),
     )]);
-    let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
-    let attempt = post_host_sync(&transport, &connection(), request);
+    let request = DesktopSyncRequest::new(None, SyncStatus::Ok, None);
+    let attempt = post_desktop_sync(&transport, &connection(), request);
     assert_eq!(attempt.attempts, 1);
     let error = attempt.outcome.expect_err("contract error");
     assert_eq!(error.code, "BadRequest");
@@ -427,25 +440,25 @@ fn sync_does_not_retry_contract_4xx() {
 
 #[test]
 fn sync_malformed_success_body_is_contract_error() {
-    use crate::host::sync::post_host_sync;
-    use beecodeai_host_protocol::{HostSyncRequest, SyncStatus};
+    use crate::desktop::sync::post_desktop_sync;
+    use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncStatus};
     let transport = ScriptedTransport::new(vec![Scripted::Response(200, "not json".to_owned())]);
-    let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
-    let attempt = post_host_sync(&transport, &connection(), request);
+    let request = DesktopSyncRequest::new(None, SyncStatus::Ok, None);
+    let attempt = post_desktop_sync(&transport, &connection(), request);
     let error = attempt.outcome.expect_err("contract error");
     assert_eq!(error.code, "InvalidEndpointResponse");
 }
 
 #[test]
 fn sync_network_error_is_retriable() {
-    use crate::host::sync::post_host_sync;
-    use beecodeai_host_protocol::{HostSyncRequest, SyncStatus};
+    use crate::desktop::sync::post_desktop_sync;
+    use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncStatus};
     let transport = ScriptedTransport::new(vec![
         Scripted::Connect("connect refused".to_owned()),
         Scripted::Connect("connect refused".to_owned()),
     ]);
-    let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
-    let attempt = post_host_sync(&transport, &connection(), request);
+    let request = DesktopSyncRequest::new(None, SyncStatus::Ok, None);
+    let attempt = post_desktop_sync(&transport, &connection(), request);
     assert_eq!(attempt.attempts, 2);
     let error = attempt.outcome.expect_err("network error");
     assert_eq!(error.code, "EndpointUnreachable");
@@ -476,7 +489,7 @@ fn ureq_transport_ignores_proxy_env_for_loopback() {
     });
     std::env::set_var("HTTP_PROXY", "http://127.0.0.1:1");
     std::env::set_var("ALL_PROXY", "http://127.0.0.1:1");
-    let result = crate::host::http::UreqTransport.get(
+    let result = crate::desktop::http::UreqTransport.get(
         &format!("http://127.0.0.1:{port}/api/daemon/status"),
         Duration::from_millis(1_500),
     );
@@ -509,7 +522,7 @@ fn ureq_transport_applies_whole_request_timeout() {
         }
     });
     let started = std::time::Instant::now();
-    let result = crate::host::http::UreqTransport.get(
+    let result = crate::desktop::http::UreqTransport.get(
         &format!("http://127.0.0.1:{port}/"),
         Duration::from_millis(200),
     );
@@ -535,20 +548,21 @@ fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
     );
 }
 
-// ─── hostSync 合同 fixture（与 server test 同一份，禁止分叉）─────────
+// ─── desktop/sync 合同 fixture（与 server test 同一份，禁止分叉）─────────
 
 #[test]
 fn host_sync_contract_fixture_drives_client() {
-    use crate::host::sync::post_host_sync;
-    use beecodeai_host_protocol::{HostSyncRequest, SyncOutcome, SyncStatus};
+    use crate::desktop::sync::post_desktop_sync;
+    use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncOutcome, SyncStatus};
     use serde_json::Value;
 
     let raw = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../server/tests/fixtures/host-sync.contract.json"
+        "/../../../server/tests/fixtures/desktop-sync.contract.json"
     ));
-    let fixture: Value = serde_json::from_str(raw).expect("hostSync fixture must be valid JSON");
-    assert_eq!(fixture["endpoint"], "daemon/hostSync");
+    let fixture: Value =
+        serde_json::from_str(raw).expect("desktop/sync fixture must be valid JSON");
+    assert_eq!(fixture["endpoint"], "daemon/desktop/sync");
     assert_eq!(fixture["auth"]["scheme"], "Computer");
     let required: Vec<&str> = fixture["request"]["required"]
         .as_array()
@@ -580,10 +594,10 @@ fn host_sync_contract_fixture_drives_client() {
         let last_error = request_json["lastError"].as_str().map(str::to_owned);
         let response = serde_json::to_string(&scenario["response"]).unwrap();
         let transport = ScriptedTransport::new(vec![Scripted::Response(200, response)]);
-        let attempt = post_host_sync(
+        let attempt = post_desktop_sync(
             &transport,
             &connection(),
-            HostSyncRequest::new(installed_build, status, last_error),
+            DesktopSyncRequest::new(installed_build, status, last_error),
         );
         let sent: Value = serde_json::from_str(&attempt.body).unwrap();
         assert_eq!(&sent, request_json, "scenario {name} request body");
@@ -612,10 +626,10 @@ fn host_sync_contract_fixture_drives_client() {
         let http_status = entry["httpStatus"].as_u64().unwrap() as u16;
         let body = format!(r#"{{"code":"{code}","message":"boom"}}"#);
         let transport = ScriptedTransport::new(vec![Scripted::Response(http_status, body)]);
-        let attempt = post_host_sync(
+        let attempt = post_desktop_sync(
             &transport,
             &connection(),
-            HostSyncRequest::new(None, SyncStatus::Ok, None),
+            DesktopSyncRequest::new(None, SyncStatus::Ok, None),
         );
         let error = attempt.outcome.expect_err("error scenario");
         assert_eq!(error.code, *code, "error code for {code}");
@@ -625,29 +639,31 @@ fn host_sync_contract_fixture_drives_client() {
 // ─── T2 Linux host 单测 ─────────────────────────────────────────────
 
 #[cfg(target_os = "linux")]
-mod linux_host_tests {
+mod linux_desktop_tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use beecodeai_host_protocol::{HostConnection, InspectResult, InstallPlan, ServiceInspection};
+    use beecodeai_desktop_protocol::{
+        DesktopConnection, InspectResult, InstallPlan, ServiceInspection,
+    };
 
-    use crate::host::connection::{resolve_host_paths, ResolvedConnection};
-    use crate::host::heal::{heal_user_config, resolve_account, HostAccount};
-    use crate::host::http::{Transport, TransportError};
-    use crate::host::service::{
+    use crate::desktop::connection::{resolve_desktop_paths, ResolvedConnection};
+    use crate::desktop::heal::{heal_user_config, resolve_account, InstallAccount};
+    use crate::desktop::http::{Transport, TransportError};
+    use crate::desktop::service::{
         merge_systemd_port_override, service_definition_backup_path,
         write_service_definition_if_changed,
     };
-    use crate::host::tick::run_root_tick_with_timeout;
-    use crate::host::upgrade::{HostUpgrader, UpgradePlatform};
+    use crate::desktop::tick::run_root_tick_with_timeout;
+    use crate::desktop::upgrade::{DaemonUpgrader, UpgradePlatform};
 
     fn token() -> String {
         format!("1.{}", "A".repeat(43))
     }
 
-    fn account() -> HostAccount {
-        HostAccount {
+    fn account() -> InstallAccount {
+        InstallAccount {
             user: "tester".to_owned(),
             uid: unsafe { libc::geteuid() },
             gid: unsafe { libc::getegid() },
@@ -655,8 +671,8 @@ mod linux_host_tests {
         }
     }
 
-    fn connection() -> HostConnection {
-        HostConnection {
+    fn connection() -> DesktopConnection {
+        DesktopConnection {
             server_url: "http://127.0.0.1:9630".to_owned(),
             computer_id: 1,
             computer_token: token(),
@@ -739,7 +755,7 @@ mod linux_host_tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = super::unique_dir("fsops-atomic");
         std::fs::create_dir_all(&dir).unwrap();
-        let (temporary, handle) = crate::host::fsops::create_temp_file(&dir).unwrap();
+        let (temporary, handle) = crate::desktop::fsops::create_temp_file(&dir).unwrap();
         assert_eq!(
             std::fs::metadata(&temporary).unwrap().permissions().mode() & 0o777,
             0o600,
@@ -749,7 +765,7 @@ mod linux_host_tests {
         let _ = std::fs::remove_file(&temporary);
 
         let target = dir.join("daemon-config.json");
-        crate::host::fsops::write_file_atomic(&target, b"{}\n", 0o600, None).unwrap();
+        crate::desktop::fsops::write_file_atomic(&target, b"{}\n", 0o600, None).unwrap();
         assert_eq!(
             std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
             0o600
@@ -765,7 +781,7 @@ mod linux_host_tests {
     fn copy_file_atomic_failure_cleans_temp_file() {
         let dir = super::unique_dir("fsops-copy-fail");
         std::fs::create_dir_all(&dir).unwrap();
-        let error = crate::host::fsops::copy_file_atomic(
+        let error = crate::desktop::fsops::copy_file_atomic(
             Path::new("/nonexistent-host-source"),
             &dir.join("beecodeai"),
             0o755,
@@ -787,10 +803,10 @@ mod linux_host_tests {
         let root_dir = super::unique_dir("heal-missing");
         let data_root = root_dir.join(".beecodeai-shadowtest");
         std::fs::create_dir_all(&data_root).unwrap();
-        let paths = resolve_host_paths(&data_root).unwrap();
+        let paths = resolve_desktop_paths(&data_root).unwrap();
         let resolved = ResolvedConnection {
             connection: connection(),
-            config_path: data_root.join("beecodeai-host-shadowtest.json"),
+            config_path: data_root.join("beecodeai-desktop-shadowtest.json"),
             source: "root",
         };
         let result = heal_user_config(&paths, &resolved, Some(&account())).unwrap();
@@ -807,7 +823,7 @@ mod linux_host_tests {
         let root_dir = super::unique_dir("heal-user-source");
         let data_root = root_dir.join(".beecodeai-shadowtest");
         std::fs::create_dir_all(&data_root).unwrap();
-        let paths = resolve_host_paths(&data_root).unwrap();
+        let paths = resolve_desktop_paths(&data_root).unwrap();
         let resolved = ResolvedConnection {
             connection: connection(),
             config_path: paths.user_config_path.clone(),
@@ -826,10 +842,10 @@ mod linux_host_tests {
         std::fs::create_dir_all(&real).unwrap();
         let link = root_dir.join(".beecodeai-shadowtest");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let paths = resolve_host_paths(&link).unwrap();
+        let paths = resolve_desktop_paths(&link).unwrap();
         let resolved = ResolvedConnection {
             connection: connection(),
-            config_path: link.join("beecodeai-host-shadowtest.json"),
+            config_path: link.join("beecodeai-desktop-shadowtest.json"),
             source: "root",
         };
         let error = heal_user_config(&paths, &resolved, Some(&account())).unwrap_err();
@@ -844,7 +860,7 @@ mod linux_host_tests {
         std::fs::create_dir_all(&real).unwrap();
         let link = root_dir.join(".beecodeai-shadowtest");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let paths = resolve_host_paths(&link).unwrap();
+        let paths = resolve_desktop_paths(&link).unwrap();
         // 有效 user config：heal_user_config 会短路成 valid，symlink 必须由 resolve_account 拒绝。
         std::fs::write(
             &paths.user_config_path,
@@ -874,7 +890,7 @@ mod linux_host_tests {
         std::fs::create_dir_all(&bin_dir).unwrap();
         let script = bin_dir.join("beecodeai");
         std::fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
-        crate::host::fsops::set_mode(&script, 0o755).unwrap();
+        crate::desktop::fsops::set_mode(&script, 0o755).unwrap();
         let started = std::time::Instant::now();
         let error = run_root_tick_with_timeout(&data_root, Duration::from_millis(300)).unwrap_err();
         assert!(error.message.contains("timed out"));
@@ -926,24 +942,24 @@ mod linux_host_tests {
     }
 
     impl UpgradePlatform for FakePlatform {
-        fn run_version(&self, _executable: &Path) -> Result<String, crate::host::RunError> {
+        fn run_version(&self, _executable: &Path) -> Result<String, crate::desktop::RunError> {
             Ok(self.version.lock().unwrap().clone())
         }
         fn run_inspect(
             &self,
             _executable: &Path,
             _data_root: &Path,
-        ) -> Result<InspectResult, crate::host::RunError> {
+        ) -> Result<InspectResult, crate::desktop::RunError> {
             Ok(self.inspect.lock().unwrap().clone())
         }
-        fn prepare_candidate(&self, _executable: &Path) -> Result<(), crate::host::RunError> {
+        fn prepare_candidate(&self, _executable: &Path) -> Result<(), crate::desktop::RunError> {
             Ok(())
         }
-        fn reload_service(&self) -> Result<(), crate::host::RunError> {
+        fn reload_service(&self) -> Result<(), crate::desktop::RunError> {
             *self.reloads.lock().unwrap() += 1;
             Ok(())
         }
-        fn restart_service(&self, service_name: &str) -> Result<(), crate::host::RunError> {
+        fn restart_service(&self, service_name: &str) -> Result<(), crate::desktop::RunError> {
             self.restarts.lock().unwrap().push(service_name.to_owned());
             Ok(())
         }
@@ -1058,14 +1074,14 @@ mod linux_host_tests {
         fixture: &Fixture,
         inspect_build_id: &str,
         transport: Arc<dyn Transport>,
-    ) -> (HostUpgrader, Arc<FakePlatform>) {
+    ) -> (DaemonUpgrader, Arc<FakePlatform>) {
         let fake = Arc::new(FakePlatform::new(
             "b2",
             inspect_build_id,
             fixture.service_path.to_str().unwrap(),
         ));
         let platform: Arc<dyn UpgradePlatform> = fake.clone();
-        let upgrader = HostUpgrader::new(
+        let upgrader = DaemonUpgrader::new(
             fixture.data_root.clone(),
             fixture.binary.clone(),
             "shadowtest".to_owned(),
@@ -1174,14 +1190,14 @@ mod linux_host_tests {
 
     #[test]
     fn sync_2xx_read_body_failure_is_non_retriable_contract_error() {
-        use crate::host::sync::post_host_sync;
-        use beecodeai_host_protocol::{HostSyncRequest, SyncStatus};
+        use crate::desktop::sync::post_desktop_sync;
+        use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncStatus};
         let transport = super::ScriptedTransport::new(vec![super::Scripted::ReadBody(
             200,
             "read body timeout".to_owned(),
         )]);
-        let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
-        let attempt = post_host_sync(&transport, &connection(), request);
+        let request = DesktopSyncRequest::new(None, SyncStatus::Ok, None);
+        let attempt = post_desktop_sync(&transport, &connection(), request);
         assert_eq!(attempt.attempts, 1);
         let error = attempt.outcome.expect_err("contract error");
         assert_eq!(error.code, "InvalidEndpointResponse");
@@ -1189,14 +1205,14 @@ mod linux_host_tests {
 
     #[test]
     fn sync_non_2xx_read_body_failure_is_retriable_by_status() {
-        use crate::host::sync::post_host_sync;
-        use beecodeai_host_protocol::{HostSyncRequest, SyncOutcome, SyncStatus};
+        use crate::desktop::sync::post_desktop_sync;
+        use beecodeai_desktop_protocol::{DesktopSyncRequest, SyncOutcome, SyncStatus};
         let transport = super::ScriptedTransport::new(vec![
             super::Scripted::ReadBody(503, "read body failed".to_owned()),
             super::Scripted::Response(200, r#"{"action":"none"}"#.to_owned()),
         ]);
-        let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
-        let attempt = post_host_sync(&transport, &connection(), request);
+        let request = DesktopSyncRequest::new(None, SyncStatus::Ok, None);
+        let attempt = post_desktop_sync(&transport, &connection(), request);
         assert_eq!(attempt.attempts, 2);
         assert!(matches!(attempt.outcome, Ok(SyncOutcome::None)));
     }

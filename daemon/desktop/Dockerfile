@@ -15,7 +15,7 @@ ENV CARGO_INCREMENTAL=0 \
     PATH=/work/daemon/desktop/toolchain/clang:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /work
 COPY daemon/desktop/toolchain/clang ./daemon/desktop/toolchain/clang
-COPY daemon/desktop/host-protocol ./daemon/desktop/host-protocol
+COPY daemon/desktop/protocol ./daemon/desktop/protocol
 WORKDIR /work/daemon/desktop/src-tauri
 COPY daemon/desktop/src-tauri/Cargo.toml daemon/desktop/src-tauri/Cargo.lock ./
 COPY daemon/desktop/src-tauri/build.rs ./

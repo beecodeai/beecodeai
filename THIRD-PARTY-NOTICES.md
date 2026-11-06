@@ -14,7 +14,7 @@ npx --yes license-checker-rseidelsohn --json --production --start server
 npx --yes license-checker-rseidelsohn --json --production --start webapp
 npx --yes license-checker-rseidelsohn --json --production --start daemon
 cargo metadata --format-version 1 --manifest-path daemon/desktop/src-tauri/Cargo.toml --features gui
-cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/Cargo.toml
+cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.toml
 ```
 
 同名同版本的组件只列一次。

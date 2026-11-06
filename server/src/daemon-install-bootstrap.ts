@@ -86,7 +86,7 @@ export function buildPosixInstallBootstrap(
     '[ "$DAEMON_ACTUAL" = "$DAEMON_SHA" ] || { echo "艺爪编程 install failed: $DAEMON_FILE sha256 校验失败" >&2; exit 1; }',
     '[ "$DESKTOP_ACTUAL" = "$DESKTOP_SHA" ] || { echo "艺爪编程 install failed: $DESKTOP_FILE sha256 校验失败" >&2; exit 1; }',
     'chmod +x "$TMP/beecodeai" "$TMP/beecodeai-desktop"',
-    '"$TMP/beecodeai" daemon install --deployment "$DEPLOYMENT" --host-executable "$TMP/beecodeai-desktop" "$@"',
+    '"$TMP/beecodeai" daemon install --deployment "$DEPLOYMENT" --desktop-executable "$TMP/beecodeai-desktop" "$@"',
     'echo "艺爪编程守护进程（$DEPLOYMENT）安装完成"',
     '',
   ].join('\n')
@@ -124,7 +124,7 @@ export function buildWindowsInstallBootstrap(
       '  }',
       "  Set-Content -NoNewline -Path (Join-Path $daemonDir 'deployment') -Value $Deployment",
       "  $daemon = Join-Path $daemonDir 'beecodeai.exe'",
-      "  & $daemon daemon install --deployment $Deployment --no-start --config $Config --host-executable (Join-Path $desktopDir 'current\\beecodeai-desktop.exe')",
+      "  & $daemon daemon install --deployment $Deployment --no-start --config $Config --desktop-executable (Join-Path $desktopDir 'current\\beecodeai-desktop.exe')",
       "  if ($LASTEXITCODE -ne 0) { Fail ('daemon install 退出码 ' + $LASTEXITCODE) }",
       '  & $daemon daemon start',
       "  if ($LASTEXITCODE -ne 0) { Fail ('daemon start 退出码 ' + $LASTEXITCODE + '；文件与配置已保留，登录后会自动启动') }",

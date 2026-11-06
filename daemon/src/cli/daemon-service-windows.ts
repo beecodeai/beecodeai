@@ -8,10 +8,10 @@ import type { DaemonRuntimeState } from '../daemon-runtime-state'
 import { operationFailed } from './runtime'
 import { probeDaemonStatus, readDeploymentRuntimeState } from './shared'
 import {
-  readWindowsHostSettings,
-  windowsHostSettingsPath,
+  readWindowsDesktopSettings,
+  windowsDesktopSettingsPath,
   writeWindowsRunAsAdmin,
-} from './windows-host-settings'
+} from './windows-desktop-settings'
 
 export function windowsTaskName(deployment: string): string {
   return `BeeCodeAI Daemon ${deployment}`
@@ -81,7 +81,7 @@ export interface WindowsScheduledTask {
 
 export interface WindowsDaemonServiceDependencies {
   executablePath: string
-  hostExecutablePath: string
+  desktopExecutablePath: string
   workingDirectory: string
   logPath: string
   taskName: string
@@ -111,7 +111,7 @@ export interface WindowsDaemonServiceDependencies {
 
 export interface WindowsTaskScriptOptions {
   executablePath: string
-  hostExecutablePath: string
+  desktopExecutablePath: string
   workingDirectory: string
   logPath: string
   taskName: string
@@ -122,7 +122,7 @@ export interface WindowsTaskScriptOptions {
 /** Windows Scheduled Task 定义的结构化事实（唯一生成源，覆盖 XML 发出的全部字段）。 */
 export interface WindowsTaskDefinition {
   taskName: string
-  hostExecutablePath: string
+  desktopExecutablePath: string
   arguments: string
   workingDirectory: string
   runLevel: string
@@ -154,8 +154,8 @@ export interface WindowsTaskDefinition {
 export function windowsTaskDefinition(options: WindowsTaskScriptOptions): WindowsTaskDefinition {
   return {
     taskName: options.taskName,
-    hostExecutablePath: options.hostExecutablePath,
-    arguments: '--daemon-host',
+    desktopExecutablePath: options.desktopExecutablePath,
+    arguments: 'supervise-daemon',
     workingDirectory: options.workingDirectory,
     runLevel: options.runLevel ?? 'Limited',
     stopOnIdleEnd: false,
@@ -281,7 +281,7 @@ export function generateWindowsTaskXml(
     '  </Settings>',
     '  <Actions Context="Author">',
     '    <Exec>',
-    `      <Command>${escapeXml(definition.hostExecutablePath)}</Command>`,
+    `      <Command>${escapeXml(definition.desktopExecutablePath)}</Command>`,
     `      <Arguments>${escapeXml(definition.arguments)}</Arguments>`,
     `      <WorkingDirectory>${escapeXml(definition.workingDirectory)}</WorkingDirectory>`,
     '    </Exec>',
@@ -379,7 +379,7 @@ export function parseWindowsTaskXml(
     enabled: parseXmlBoolean(xmlValue(settings, 'Enabled'), true),
     definition: {
       taskName: xmlValue(xml, 'URI').replace(/^\\/, ''),
-      hostExecutablePath: xmlValue(exec, 'Command'),
+      desktopExecutablePath: xmlValue(exec, 'Command'),
       arguments: xmlValue(exec, 'Arguments'),
       workingDirectory: xmlValue(exec, 'WorkingDirectory'),
       runLevel: definitionRunLevel(xmlValue(principal, 'RunLevel')),
@@ -459,8 +459,8 @@ export function sameWindowsTaskDefinition(
   currentUser: string,
 ): boolean {
   return (
-    normalizeWindowsPath(expected.hostExecutablePath) ===
-      normalizeWindowsPath(current.hostExecutablePath) &&
+    normalizeWindowsPath(expected.desktopExecutablePath) ===
+      normalizeWindowsPath(current.desktopExecutablePath) &&
     expected.arguments === current.arguments &&
     normalizeWindowsPath(expected.workingDirectory) ===
       normalizeWindowsPath(current.workingDirectory) &&
@@ -580,11 +580,11 @@ function defaultFollowLogFile(): (path: string, lineCount: number) => Promise<vo
 }
 
 /**
- * 解析 Windows host 二进制：显式 --host-executable → BEECODEAI_HOST_BINARY →
+ * 解析 Windows 桌面端二进制：显式 --desktop-executable → BEECODEAI_DESKTOP_BINARY →
  * Velopack current（%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe）
  * → 旧同目录 beecodeai-desktop.exe；都取不到明确失败，不注册坏任务（父提案 §5.5）。
  */
-export function resolveWindowsHostExecutable(input: {
+export function resolveWindowsDesktopExecutable(input: {
   explicit?: string
   envValue?: string
   deployment: string
@@ -610,12 +610,12 @@ export function resolveWindowsHostExecutable(input: {
   const legacy = join(input.installRoot, 'beecodeai-desktop.exe')
   if (exists(legacy)) return legacy
   throw operationFailed(
-    `无法解析 Windows host 二进制：已尝试 --host-executable、BEECODEAI_HOST_BINARY、${velopack ?? '<LOCALAPPDATA 未设置>'}、${legacy}；请显式传入 --host-executable`,
+    `无法解析 Windows 桌面端二进制：已尝试 --desktop-executable、BEECODEAI_DESKTOP_BINARY、${velopack ?? '<LOCALAPPDATA 未设置>'}、${legacy}；请显式传入 --desktop-executable`,
   )
 }
 
 export interface WindowsDaemonServiceOptions {
-  hostExecutable?: string
+  desktopExecutable?: string
   env?: NodeJS.ProcessEnv
   exists?: (path: string) => boolean
 }
@@ -630,9 +630,9 @@ export function createWindowsDaemonService(
   const root = installRoot
   const executablePath = join(root, 'beecodeai.exe')
   const env = options.env ?? process.env
-  const hostExecutablePath = resolveWindowsHostExecutable({
-    explicit: options.hostExecutable,
-    envValue: env.BEECODEAI_HOST_BINARY,
+  const desktopExecutablePath = resolveWindowsDesktopExecutable({
+    explicit: options.desktopExecutable,
+    envValue: env.BEECODEAI_DESKTOP_BINARY,
     deployment,
     installRoot: root,
     localAppData: env.LOCALAPPDATA,
@@ -640,13 +640,13 @@ export function createWindowsDaemonService(
   })
   const logPath = join(root, 'logs', 'daemon.log')
   const taskName = windowsTaskName(deployment)
-  const settingsPath = windowsHostSettingsPath(join(home, `.beecodeai-${deployment}`))
+  const settingsPath = windowsDesktopSettingsPath(join(home, `.beecodeai-${deployment}`))
   const runCommand = defaultCommandRunner()
   const probePublishedStatus = async (): Promise<Record<string, unknown> | null> =>
     (await probeDaemonStatus({ deployment, home, fetchImpl }))?.body ?? null
   return new WindowsDaemonService({
     executablePath,
-    hostExecutablePath,
+    desktopExecutablePath,
     workingDirectory: root,
     logPath,
     taskName,
@@ -654,7 +654,7 @@ export function createWindowsDaemonService(
     runCommand,
     readTask: () => readWindowsScheduledTask(runCommand, taskName),
     readRunAsAdmin: async () => {
-      const settings = await readWindowsHostSettings(settingsPath)
+      const settings = await readWindowsDesktopSettings(settingsPath)
       return typeof settings?.runAsAdmin === 'boolean' ? settings.runAsAdmin : null
     },
     writeRunAsAdmin: async (value) => {
@@ -717,7 +717,7 @@ export class WindowsDaemonService {
     }
     const taskOptions: WindowsTaskScriptOptions = {
       executablePath: this.dependencies.executablePath,
-      hostExecutablePath: this.dependencies.hostExecutablePath,
+      desktopExecutablePath: this.dependencies.desktopExecutablePath,
       workingDirectory: this.dependencies.workingDirectory,
       logPath: this.dependencies.logPath,
       taskName: this.dependencies.taskName,

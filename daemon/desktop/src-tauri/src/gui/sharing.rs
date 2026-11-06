@@ -68,7 +68,7 @@ fn remove_record(deployment: &str) {
 }
 
 fn deployment() -> String {
-    crate::host::paths::deployment().unwrap_or_else(|_| "prod".to_owned())
+    crate::desktop::paths::deployment().unwrap_or_else(|_| "prod".to_owned())
 }
 
 fn rule_name(deployment: &str, port: u16) -> String {

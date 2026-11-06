@@ -355,7 +355,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
   return { deleted: true }
 }
 
-const hostSyncRequestSchema = z.object({
+const desktopSyncRequestSchema = z.object({
   installedBuildId: z.string().min(1).nullable(),
   status: z.enum(['ok', 'failed']),
   lastError: z.string().nullable().optional(),
@@ -363,13 +363,13 @@ const hostSyncRequestSchema = z.object({
 
 const DAEMON_ARTIFACT_MISSING_MESSAGE = 'Daemon artifact is missing for the target build'
 
-type HostSyncResult =
+type DesktopSyncResult =
   | { action: 'none' }
   | { action: 'install'; buildId: string; path: string; sha256: string }
 
-const daemonHostSync: RpcHandler = async (ctx, raw) => {
+const daemonDesktopSync: RpcHandler = async (ctx, raw) => {
   const principal = requireComputerPrincipal(ctx)
-  const p = parse(hostSyncRequestSchema, raw)
+  const p = parse(desktopSyncRequestSchema, raw)
   const root = resolveServerArtifactsDir()
   return db(ctx).transaction(async (tx) => {
     const [row] = await tx
@@ -391,7 +391,7 @@ const daemonHostSync: RpcHandler = async (ctx, raw) => {
     if (installed !== null && installed !== row.daemonInstalledBuildId)
       patch.daemonInstalledBuildId = installed
     const target = row.daemonTargetBuildId
-    let result: HostSyncResult
+    let result: DesktopSyncResult
     if (p.status === 'failed') {
       patch.daemonTargetBuildId = null
       patch.daemonSyncStatus = 'failed'
@@ -573,7 +573,7 @@ export function registerComputerRoutes(register: Register) {
     'computer/installConfig': computerInstall,
     'computer/upgradeDaemon': computerUpgradeDaemon,
     'daemon/computer/enroll': computerEnroll,
-    'daemon/hostSync': daemonHostSync,
+    'daemon/desktop/sync': daemonDesktopSync,
     'computer/delete': computerDelete,
     'computer/gitKeyStatus': gitKeyStatus,
     'computer/gitKeyGenerate': gitKeyGenerate,

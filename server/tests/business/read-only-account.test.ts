@@ -309,7 +309,7 @@ describe.sequential('read-only demo account', () => {
     ).toBe(200)
     expect(
       (
-        await computerRpc(readerComputerToken, 'daemon/hostSync', {
+        await computerRpc(readerComputerToken, 'daemon/desktop/sync', {
           installedBuildId: null,
           status: 'ok',
         })

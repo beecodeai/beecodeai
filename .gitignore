@@ -10,7 +10,7 @@ __pycache__/
 dist/
 build/
 daemon/desktop/src-tauri/target/
-daemon/desktop/host-protocol/target/
+daemon/desktop/protocol/target/
 daemon/desktop/src-tauri/binaries/
 daemon/desktop/src-tauri/gen/
 daemon/desktop/.toolchain/

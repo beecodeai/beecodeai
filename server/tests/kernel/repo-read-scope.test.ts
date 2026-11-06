@@ -73,7 +73,7 @@ describe('repo read scope registry', () => {
     for (const method of [
       'daemon/computer/enroll',
       'daemon/computer/heartbeat',
-      'daemon/hostSync',
+      'daemon/desktop/sync',
       'daemon/task/briefingDue',
       'daemon/task/cleanupCandidates',
     ])
