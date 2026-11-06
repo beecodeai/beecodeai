@@ -1,0 +1,172 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { OnboardingPage } from '@/pages/onboarding/onboarding-page'
+import { useAgentStore } from '@/services/agent-store'
+import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
+
+const { calls, mockClient } = vi.hoisted(() => {
+  const calls: string[] = []
+  return {
+    calls,
+    mockClient: {
+      computer: {
+        runtimeInfo: vi.fn(),
+        runtimeInstall: vi.fn(),
+      },
+      agent: {
+        modelOptions: vi.fn(),
+        create: vi.fn(async () => {
+          calls.push('agent')
+          return { id: 7 }
+        }),
+        list: vi.fn(async () => []),
+        fetchAll: vi.fn(),
+      },
+      task: {
+        create: vi.fn(async () => {
+          calls.push('task')
+          return { id: 42 }
+        }),
+      },
+      comment: {
+        create: vi.fn(async () => {
+          calls.push('comment')
+          return { id: 1 }
+        }),
+      },
+      modelProvider: {
+        list: vi.fn(async () => []),
+        create: vi.fn(async () => ({ id: 3 })),
+        update: vi.fn(async () => ({ id: 3 })),
+        selfTest: vi.fn(async () => ({ results: [{ status: 'success' }] })),
+      },
+    },
+  }
+})
+
+const mockNavigate = vi.fn()
+
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router')>()),
+  useNavigate: () => mockNavigate,
+}))
+
+vi.mock('@/services/agent-client', () => ({ getClient: () => mockClient }))
+
+const runtimeItem = (type: string) => ({
+  type,
+  included: true,
+  availability: 'available',
+  installable: true,
+  installing: false,
+  registered: true,
+  supportsBuiltinModels: true,
+  deliveryLevel: 'required',
+  execution: 'externalProduct',
+})
+
+function seedStores() {
+  useComputerStore.setState({
+    loaded: true,
+    computers: [
+      {
+        id: 1,
+        name: '管理员电脑',
+        deletedAt: null,
+        reachability: 'online',
+      } as never,
+    ],
+  })
+  useRepoStore.setState({
+    loaded: true,
+    repos: [{ id: 5, name: '临时目录', repoType: 'empty', archivedAt: null } as never],
+  })
+  useAgentStore.setState({ loaded: true, agents: [] })
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <OnboardingPage />
+    </MemoryRouter>,
+  )
+}
+
+describe('OnboardingPage', () => {
+  beforeEach(() => {
+    calls.length = 0
+    mockNavigate.mockReset()
+    seedStores()
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('deepseekharness')] })
+    mockClient.computer.runtimeInstall.mockResolvedValue({ installing: true })
+    mockClient.agent.modelOptions.mockResolvedValue({
+      modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [
+          { value: '', displayName: '默认模型', description: '使用该编程引擎自身登录与默认模型' },
+        ],
+        emptyMessage: '',
+      },
+      providerRecommendations: [],
+      reasoningEfforts: [null],
+    })
+  })
+
+  it('模型只有三个平级 Tab', async () => {
+    renderPage()
+    expect(await screen.findByTestId('onboarding-tab-builtin')).toBeTruthy()
+    expect(screen.getByTestId('onboarding-tab-deepseek')).toBeTruthy()
+    expect(screen.getByTestId('onboarding-tab-other')).toBeTruthy()
+  })
+
+  it('自配模型下 Key 为空时「开始使用」不可点', async () => {
+    renderPage()
+    await screen.findByTestId('onboarding-tab-deepseek')
+    fireEvent.click(screen.getByTestId('onboarding-tab-deepseek'))
+    const start = screen.getByRole('button', { name: '开始使用' }) as HTMLButtonElement
+    await waitFor(() => expect(start.disabled).toBe(true))
+  })
+
+  it('只支持 Responses 的引擎不能选 DeepSeek', async () => {
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('codex')] })
+    mockClient.agent.modelOptions.mockResolvedValue({
+      modelApis: ['openai.responses'],
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [{ value: '', displayName: '默认模型', description: '' }],
+        emptyMessage: '',
+      },
+      providerRecommendations: [],
+      reasoningEfforts: [null],
+    })
+    renderPage()
+    const deepseek = (await screen.findByTestId('onboarding-tab-deepseek')) as HTMLButtonElement
+    await waitFor(() => expect(deepseek.disabled).toBe(true))
+    expect(deepseek.className).toContain('opacity-40')
+  })
+
+  it('引擎内置路径按「助手 → 任务 → 评论」顺序创建，评论 @ 到助手', async () => {
+    renderPage()
+    // 内置模型不需要 Key：显式选到「引擎内置」再开始
+    fireEvent.click(await screen.findByTestId('onboarding-tab-builtin'))
+    const start = screen.getByRole('button', { name: '开始使用' })
+    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(start)
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/home/tasks/42'))
+    expect(calls).toEqual(['agent', 'task', 'comment'])
+    const commentArg = mockClient.comment.create.mock.calls[0][0] as { content: string }
+    expect(commentArg.content).toContain('mention://agent/7')
+    const taskArg = mockClient.task.create.mock.calls[0][0] as { title: string; repoId: number }
+    expect(taskArg.title).toBe('欢迎使用艺爪编程！')
+    expect(taskArg.repoId).toBe(5)
+    expect(mockClient.computer.runtimeInstall).not.toHaveBeenCalled()
+  })
+})

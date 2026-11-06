@@ -11,7 +11,13 @@ import { AppNav } from '@/components/app-nav'
 import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
 import { cn } from '@/lib/utils'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
+import { useAgentStore } from '@/services/agent-store'
+import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { isTauri } from '@/utils/platform'
+import { shouldShowOnboarding } from './onboarding/first-run'
+import { OnboardingPage } from './onboarding/onboarding-page'
 import { Profile, type ProfileKey } from './profile'
 import { TaskList } from './tasks/list'
 
@@ -62,6 +68,27 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
     searchParams.get('tab') === 'profile' || !isHomePath ? 'profile' : 'tasks'
   const activeProfileKey = profileKeyFromPath(location.pathname)
 
+  // 首跑：没有任何任务、也没有任何智能体（且数据都加载完成）时，整块业务区换成 onboarding。
+  const agents = useAgentStore((s) => s.agents)
+  const agentsLoaded = useAgentStore((s) => s.loaded)
+  const reposLoaded = useRepoStore((s) => s.loaded)
+  const computersLoaded = useComputerStore((s) => s.loaded)
+  const tasksLoading = useTaskStore((s) => s.loading)
+  const openTaskCount = useTaskStore((s) => s.openTaskIds.length)
+  const closedTaskCount = useTaskStore((s) => s.closedTotal)
+  const firstRun =
+    isHomePage &&
+    activeTab === 'tasks' &&
+    shouldShowOnboarding({
+      agentsLoaded,
+      reposLoaded,
+      computersLoaded,
+      tasksLoading,
+      agentCount: agents.length,
+      openTaskCount,
+      closedTaskCount,
+    })
+
   const setActiveTab = async (tab: TabKey) => {
     if (!(await confirmLeaveIfDirty())) return
     if (!isHomePage) {
@@ -88,7 +115,8 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
       <div
         data-testid="list-column"
         className={cn(
-          'min-h-0 min-w-0 flex-col overflow-hidden lg:w-[360px] lg:flex-none lg:border-r lg:border-border',
+          'min-h-0 min-w-0 flex-col overflow-hidden lg:border-r lg:border-border',
+          firstRun ? 'flex flex-1' : 'lg:w-[360px] lg:flex-none',
           isHomePage ? 'flex flex-1' : 'hidden lg:flex',
         )}
       >
@@ -102,7 +130,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
               : 'hidden',
           )}
         >
-          <TaskList />
+          {firstRun ? <OnboardingPage /> : <TaskList />}
         </div>
         <div
           className={cn(
@@ -151,7 +179,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
       <div
         className={cn(
           'min-h-0 min-w-0 flex-col',
-          isHomePage ? 'hidden lg:flex lg:flex-1' : 'flex flex-1',
+          firstRun ? 'hidden' : isHomePage ? 'hidden lg:flex lg:flex-1' : 'flex flex-1',
         )}
       >
         <div className="flex h-full min-h-0 w-full flex-col">
