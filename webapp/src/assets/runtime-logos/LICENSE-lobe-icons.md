@@ -1,0 +1,52 @@
+# LobeHub Icons 的许可与版权声明
+
+本目录中以下 6 个文件来自 [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons)，
+与本仓库保存的对应文件逐字节一致（sha256 相同）：
+
+- `claude-color.svg` ← `packages/static-svg/icons/claude-color.svg`
+- `openai.svg` ← `packages/static-svg/icons/openai.svg`
+- `deepseek-color.svg` ← `packages/static-svg/icons/deepseek-color.svg`
+- `codebuddy-color.svg` ← `packages/static-svg/icons/codebuddy-color.svg`
+- `opencode.svg` ← `packages/static-svg/icons/opencode.svg`
+- `pi.svg` ← `packages/static-svg/icons/pi.svg`
+
+该仓库以 MIT 许可发布，下面是其完整许可文本（原样保留，含版权行）：
+
+```text
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## 两种权利要分开看
+
+- **版权/分发**：MIT 明确授予复制、分发、修改等权利，前提是保留上面的版权与许可声明。
+- **商标/品牌**：MIT 不涉及商标。图标中的品牌标识仍归各自所有者，是否允许这种用法由品牌政策决定，
+  与本许可无关。
+
+## 来源未确认的文件
+
+以下文件与 lobe-icons 当前版本内容不同，或没有可比对的来源，**不在上述 MIT 声明覆盖范围内**：
+
+- `qwen-color.svg`
+- `goose-official.svg`
+- `kimi-official.svg`
+- `mimo-mark.png`（与 Xiaomi MiMo 仓库的 `figures/Xiaomi_MiMo.png` 尺寸、哈希都不同）
