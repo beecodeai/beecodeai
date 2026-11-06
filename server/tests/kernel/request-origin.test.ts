@@ -2,9 +2,13 @@ import type { IncomingMessage } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import {
   isValidHost,
+  resolveInstallOrigin,
+  resolveReachableOrigin,
   resolveRequestOrigin,
-  resolveShareLinkBaseUrl,
 } from '../../src/request-origin.js'
+
+const INTERNAL_URL = 'http://server.tailnet.test:9630'
+const PUBLIC_URL = 'https://center.example.test'
 
 function request(headers: Record<string, string>): IncomingMessage {
   return { headers } as unknown as IncomingMessage
@@ -61,18 +65,18 @@ describe('resolveRequestOrigin', () => {
     ).toBe('https://example.com:80')
   })
 
-  it('resolveShareLinkBaseUrl 用非本机访问地址作为分享链接基地址', () => {
+  it('resolveReachableOrigin 用非本机访问地址作为分享链接基地址', () => {
     const publicUrl = 'http://localhost:9630'
     for (const origin of [
       'http://192.0.2.15:9630',
       'http://100.64.0.1:9630',
       'https://code.company.com',
     ]) {
-      expect(resolveShareLinkBaseUrl(origin, publicUrl)).toBe(origin)
+      expect(resolveReachableOrigin(origin, publicUrl)).toBe(origin)
     }
   })
 
-  it('resolveShareLinkBaseUrl 对本机地址回落到 PUBLIC_URL', () => {
+  it('resolveReachableOrigin 对本机地址回落到 PUBLIC_URL', () => {
     const publicUrl = 'http://192.0.2.15:9630'
     for (const origin of [
       'http://localhost:9630',
@@ -84,7 +88,37 @@ describe('resolveRequestOrigin', () => {
       'http://[::]:9630',
       undefined,
     ]) {
-      expect(resolveShareLinkBaseUrl(origin, publicUrl)).toBe(publicUrl)
+      expect(resolveReachableOrigin(origin, publicUrl)).toBe(publicUrl)
+    }
+  })
+
+  it('resolveInstallOrigin 用非本机访问地址，忽略两个配置地址', () => {
+    expect(resolveInstallOrigin('http://192.0.2.15:9630', INTERNAL_URL, PUBLIC_URL)).toBe(
+      'http://192.0.2.15:9630',
+    )
+  })
+
+  it('resolveInstallOrigin 对回环访问地址回落到可用的 daemon 地址', () => {
+    // INTERNAL_URL 是部署指定的 daemon 地址：优先保留它的用途。
+    for (const origin of ['http://localhost:9630', 'http://127.0.0.1:9630', 'http://[::1]:9630']) {
+      expect(resolveInstallOrigin(origin, INTERNAL_URL, PUBLIC_URL)).toBe(INTERNAL_URL)
+    }
+  })
+
+  it('resolveInstallOrigin 对取不到的访问地址同样回到 daemon 地址', () => {
+    expect(resolveInstallOrigin(undefined, INTERNAL_URL, PUBLIC_URL)).toBe(INTERNAL_URL)
+  })
+
+  it('resolveInstallOrigin 在 INTERNAL_URL 本身是本机地址时退到 PUBLIC_URL', () => {
+    // 安卓内置 Server：监听 0.0.0.0、INTERNAL_URL 写死回环，PUBLIC_URL 是手机局域网地址。
+    for (const internalUrl of [
+      'http://127.0.0.1:9630',
+      'http://localhost:9630',
+      'http://[::]:9630',
+    ]) {
+      for (const origin of ['http://127.0.0.1:9630', undefined]) {
+        expect(resolveInstallOrigin(origin, internalUrl, PUBLIC_URL)).toBe(PUBLIC_URL)
+      }
     }
   })
 

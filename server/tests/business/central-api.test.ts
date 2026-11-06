@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, request, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -34,6 +34,43 @@ async function _enrollComputer(computerId: number, byte: number): Promise<string
   ])
   await encryptSeededSecrets(target.database.orm)
   return token
+}
+
+/** fetch 不允许覆盖 Host 头；用它模拟"管理员用的不是本机地址"的访问。 */
+function rpcWithHost(
+  host: string,
+  method: string,
+  params: unknown = {},
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(params)
+    const req = request(
+      {
+        host: '127.0.0.1',
+        port: Number(new URL(base).port),
+        path: `/api/${method}`,
+        method: 'POST',
+        headers: {
+          host,
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(payload),
+          ...humanHeaders(humanToken),
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', (chunk) => chunks.push(chunk as Buffer))
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+          }),
+        )
+      },
+    )
+    req.on('error', reject)
+    req.end(payload)
+  })
 }
 
 function rawAttachmentRef(value: unknown): string {
@@ -438,8 +475,8 @@ describe('central business HTTP API', () => {
     expect(installed.response.status).toBe(200)
     expect(installed.body).toEqual({
       computerId: body.computerId,
-      // 地址跟随访问来源（这里就是测试监听地址），不再回落部署配置的 internalUrl。
-      serverUrl: base,
+      // 测试请求来自 127.0.0.1（本机地址）：安装命令不能写它，改用部署配置的 daemon 地址。
+      serverUrl: 'http://server.tailnet.test:9630',
       expiresAt: expect.any(Number),
       daemonInstallConfig: expect.stringMatching(/^beecodeai_[A-Za-z0-9_-]+$/),
       buildId: null,
@@ -465,6 +502,19 @@ describe('central business HTTP API', () => {
     )
   })
 
+  it('keeps the request origin in install config when it is reachable from another machine', async () => {
+    const created = await rpc('computer/create', { name: 'Lan admin' })
+    const installed = await rpcWithHost('203.0.113.9:9630', 'computer/installConfig', {
+      id: created.body.computerId,
+    })
+    expect(installed.status).toBe(200)
+    expect(installed.body.serverUrl).toBe('http://203.0.113.9:9630')
+    const payload = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    expect(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))).toMatchObject({
+      serverUrl: 'http://203.0.113.9:9630',
+    })
+  })
+
   it('returns an install command when artifact and deployment exist', async () => {
     const buildId = '20260918000000-0123456789ab'
     const artifactRoot = join(root, 'artifacts')
@@ -482,8 +532,8 @@ describe('central business HTTP API', () => {
     expect(installed.response.status).toBe(200)
     expect(installed.body.buildId).toBe(buildId)
     expect(installed.body.installCommand).toEqual({
-      posix: expect.stringContaining(`${base}/install.sh`),
-      windows: expect.stringContaining(`${base}/install.ps1`),
+      posix: expect.stringContaining('http://server.tailnet.test:9630/install.sh'),
+      windows: expect.stringContaining('http://server.tailnet.test:9630/install.ps1'),
     })
     const command = installed.body.installCommand as { posix: string; windows: string }
     expect(command.posix).toContain("--config 'beecodeai_")

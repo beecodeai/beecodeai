@@ -37,7 +37,7 @@ import { authenticateComputerToken, authenticateRpcRequest } from './human-reque
 import { assertActorNotReadOnly } from './read-only.js'
 import { type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
-import { REQUEST_ORIGIN_HEADER } from './request-origin.js'
+import { REQUEST_ORIGIN_HEADER, resolveInstallOrigin } from './request-origin.js'
 import type { Router } from './router.js'
 import { type ComputerPrincipal, makeHandlerCtx } from './rpc.js'
 import {
@@ -503,7 +503,8 @@ export function buildApp({
         503,
         '艺爪编程 install bootstrap unavailable: deployment is not configured',
       )
-    const serverUrl = new URL(requestOrigin ?? deps.internalUrl).origin
+    const serverUrl = new URL(resolveInstallOrigin(requestOrigin, deps.internalUrl, deps.publicUrl))
+      .origin
     const script =
       format === 'posix'
         ? buildPosixInstallBootstrap({

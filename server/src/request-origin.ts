@@ -43,17 +43,39 @@ function isLocalHostname(hostname: string): boolean {
 }
 
 /**
- * 生成给他人打开的链接（邀请、密码重置）的基地址：
+ * 生成「给别人用」的地址的基地址：
  * 优先用本次请求访问者实际使用的地址（对方最可能可达）；
- * 本机地址对别人不可达，回落到部署配置的 PUBLIC_URL。
+ * 本机地址对别人不可达，回落到调用方给的部署配置地址（分享链接用 PUBLIC_URL）。
  */
-export function resolveShareLinkBaseUrl(
+export function resolveReachableOrigin(
   requestOrigin: string | undefined,
+  fallbackUrl: string,
+): string {
+  if (!requestOrigin) return fallbackUrl
+  const origin = new URL(requestOrigin)
+  return isLocalHostname(origin.hostname) ? fallbackUrl : origin.origin
+}
+
+/** 该地址是否只对本机有效：部署配置也可能配成本机地址（安装器探测不到局域网地址时就是如此）。 */
+function isLocalUrl(value: string): boolean {
+  try {
+    return isLocalHostname(new URL(value).hostname)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 安装命令与配置码里写的 Server 地址（daemon 要在另一台电脑上用它回连）：
+ * 访问地址优先；本机地址对别的电脑不可达，改用部署指定的 daemon 地址 INTERNAL_URL；
+ * INTERNAL_URL 自己也是本机地址时（安卓内置 Server 就是这种配置）退到 PUBLIC_URL。
+ */
+export function resolveInstallOrigin(
+  requestOrigin: string | undefined,
+  internalUrl: string,
   publicUrl: string,
 ): string {
-  if (!requestOrigin) return publicUrl
-  const origin = new URL(requestOrigin)
-  return isLocalHostname(origin.hostname) ? publicUrl : origin.origin
+  return resolveReachableOrigin(requestOrigin, isLocalUrl(internalUrl) ? publicUrl : internalUrl)
 }
 
 /**
