@@ -167,7 +167,7 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
       binary,
       mcporterArgs('gitee.merge_pull', {
         ...identity,
-        merge_method: 'merge',
+        merge_method: 'squash',
         prune_source_branch: false,
         close_related_issue: false,
       }),

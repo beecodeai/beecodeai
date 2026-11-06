@@ -446,7 +446,7 @@ describe('TeaPullRequestAdapter', () => {
       '-X',
       'POST',
       '-d',
-      '{"Do":"merge"}',
+      '{"Do":"squash"}',
       MERGE,
     ])
   })
