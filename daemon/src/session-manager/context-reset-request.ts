@@ -1,13 +1,17 @@
 import type { ContextResetOutcome } from '../session/context-reset'
-import { ServerRequestError, type SessionServerClient } from './server-client'
+import {
+  SERVER_REQUEST_RETRY_DELAYS_MS,
+  ServerRequestError,
+  type SessionServerClient,
+} from './server-client'
 
 /**
  * 上下文重置请求的有界重试（task 43979 §5.5.5 / §5.7）。
  *
- * 复用现有有界重试模式（committed-watermark-notifier / resource-materialization）：
- * 有限 delays + retryable 分类，耗尽抛 lastError；不新造退避策略。
+ * 延迟统一取 server-client 的共享策略（只重试 1 次、100ms），不再各自维护一套；
+ * retryable 分类与耗尽抛 lastError 的语义不变。
  */
-const RETRY_DELAYS_MS = [100, 500, 1000] as const
+const RETRY_DELAYS_MS = SERVER_REQUEST_RETRY_DELAYS_MS
 
 /** 可重试的稳定业务码（其余 4xx 终止码不重试）。 */
 const RETRYABLE_CODES = new Set([

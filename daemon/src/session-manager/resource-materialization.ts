@@ -1,5 +1,9 @@
 import { RpcError } from '../errors'
-import { ServerRequestError } from './server-client'
+import {
+  SERVER_REQUEST_RETRY_DELAYS_MS,
+  ServerRequestError,
+  ServerRequestTimeoutError,
+} from './server-client'
 
 export type ResourceFailureReason =
   | 'not_found'
@@ -28,6 +32,9 @@ const NOT_FOUND_CODES = new Set(['ObjectNotFound', 'SessionNotFound'])
 
 export function classifyServerResourceError(error: unknown): ResourceMaterializationError {
   if (error instanceof ResourceMaterializationError) return error
+  // 超时单独归类：提示更准确，但仍按共享策略重试一次。
+  if (error instanceof ServerRequestTimeoutError)
+    return new ResourceMaterializationError('timeout', true)
   const code =
     error instanceof ServerRequestError || error instanceof RpcError ? error.code : undefined
   if (code && NOT_FOUND_CODES.has(code)) return new ResourceMaterializationError('not_found', false)
@@ -78,7 +85,7 @@ export async function materializeResource<T>(
   operation: () => Promise<T>,
   options: ResourceMaterializationOptions = {},
 ): Promise<ResourceMaterializationResult<T>> {
-  const delays = [100, 1_000]
+  const delays = SERVER_REQUEST_RETRY_DELAYS_MS
   for (let attempt = 0; ; attempt += 1) {
     throwIfAborted(options.signal)
     try {
@@ -104,7 +111,7 @@ const FAILURE_MESSAGES: Record<ResourceFailureReason, string> = {
   remote_transient: '服务器暂时不可用',
   local_write_failed: '本地写入失败',
   validation_failed: '下载内容校验失败',
-  timeout: '下载超时',
+  timeout: '响应超时',
   too_large: '超过 25 MiB 上限',
   conflict: '本地内容冲突',
   unknown: '暂时不可用',

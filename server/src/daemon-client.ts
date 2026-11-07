@@ -217,8 +217,6 @@ export class DaemonClient {
       { taskId, credentialId },
       z.object({ cleaned: z.number().int().nonnegative() }),
       requestId,
-      undefined,
-      2_000,
     )
   }
 

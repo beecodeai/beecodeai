@@ -1,4 +1,5 @@
 import { RpcError } from '../errors'
+import { SERVER_REQUEST_RETRY_DELAYS_MS } from '../session-manager/server-client'
 import type { PublicSessionStatus } from '../session-manager/session-manager'
 
 export interface ComputerStatusSnapshot {
@@ -87,7 +88,8 @@ export class ComputerStatusReporter {
   }
 
   private async sendWithRetry(report: ComputerStatusSnapshot): Promise<boolean> {
-    const delays = [0, 100, 1_000]
+    // 首次立即发送，失败只重试 1 次（100ms）；与其余控制面请求共用同一策略。
+    const delays = [0, ...SERVER_REQUEST_RETRY_DELAYS_MS]
     for (const delay of delays) {
       if (!this.active) return false
       if (delay > 0) await this.options.sleep(delay)

@@ -5,7 +5,10 @@ import {
   materializeResource,
   ResourceMaterializationError,
 } from '../../src/session-manager/resource-materialization'
-import { ServerRequestError } from '../../src/session-manager/server-client'
+import {
+  ServerRequestError,
+  ServerRequestTimeoutError,
+} from '../../src/session-manager/server-client'
 
 describe('materializeResource', () => {
   it('classifies Server 4xx as deterministic and Server 5xx as temporary', () => {
@@ -38,10 +41,9 @@ describe('materializeResource', () => {
     expect(sleep).not.toHaveBeenCalled()
   })
 
-  it('retries a temporary failure after 100ms and 1s', async () => {
+  it('retries a temporary failure exactly once after 100ms', async () => {
     const operation = vi
       .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(new ResourceMaterializationError('network', true))
       .mockRejectedValueOnce(new ResourceMaterializationError('network', true))
       .mockResolvedValueOnce('ready')
     const delays: number[] = []
@@ -49,7 +51,24 @@ describe('materializeResource', () => {
     await expect(
       materializeResource(operation, { sleep: async (delay) => void delays.push(delay) }),
     ).resolves.toEqual({ status: 'ready', value: 'ready' })
-    expect(delays).toEqual([100, 1_000])
+    expect(delays).toEqual([100])
+    expect(operation).toHaveBeenCalledTimes(2)
+  })
+
+  it('treats a server request timeout as a retryable timeout', async () => {
+    expect(
+      classifyServerResourceError(new ServerRequestTimeoutError('服务器响应超时')),
+    ).toMatchObject({ reason: 'timeout', retryable: true })
+
+    const operation = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new ServerRequestTimeoutError('服务器响应超时'))
+      .mockResolvedValueOnce('ready')
+    await expect(materializeResource(operation, { sleep: async () => {} })).resolves.toEqual({
+      status: 'ready',
+      value: 'ready',
+    })
+    expect(operation).toHaveBeenCalledTimes(2)
   })
 
   it('propagates cancellation instead of rendering it as a resource failure', async () => {

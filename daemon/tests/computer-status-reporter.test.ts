@@ -57,7 +57,7 @@ describe('ComputerStatusReporter', () => {
     await reporter.stop()
   })
 
-  it('retries the same snapshot after 100ms and 1s, then waits for another trigger', async () => {
+  it('retries the same snapshot once after 100ms, then waits for another trigger', async () => {
     const sleeps: number[] = []
     const send = vi.fn(async () => {
       throw new Error('offline')
@@ -73,10 +73,9 @@ describe('ComputerStatusReporter', () => {
     reporter.start()
     await reporter.waitForIdle()
 
-    expect(send).toHaveBeenCalledTimes(3)
+    expect(send).toHaveBeenCalledTimes(2)
     expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0])
-    expect(send.mock.calls[1][0]).toEqual(send.mock.calls[2][0])
-    expect(sleeps).toEqual([100, 1_000])
+    expect(sleeps).toEqual([100])
     await reporter.stop()
   })
 

@@ -991,3 +991,17 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
   expect(calls.find((call) => call.path.endsWith('/runtime/runtimeInfo'))?.body).toEqual({})
   expect(calls.find((call) => call.path.endsWith('/runtime/resource'))?.body).toEqual({})
 })
+
+it('keeps the usage report when the daemon exceeds the shared default budget', async () => {
+  const original = daemonHandler
+  daemonHandler = async (path, body) => {
+    if (path === '/api/daemon/runtime/usage' && (body as { days?: number } | null)?.days === 14) {
+      await new Promise((resolve) => setTimeout(resolve, 600))
+    }
+    return original(path, body)
+  }
+
+  // 全局 daemonTimeoutMs=500；600ms 的 daemon 只有在 usage/generate 显式 60s 预算下才回 200。
+  const result = await rpc('usage/generate', { computerId: 1, days: 14 })
+  expect(result.response.status).toBe(200)
+})

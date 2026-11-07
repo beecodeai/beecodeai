@@ -40,6 +40,12 @@ export const MAX_SUBSCRIPTION_STREAMS = 1024
 export const TUNNEL_PING_INTERVAL_MS = 10_000
 export const TUNNEL_PING_MISS_LIMIT = 2
 export const TUNNEL_AUTH_TIMEOUT_MS = 10_000
+/**
+ * 就绪 probe 的上限。probe 之前 entry 还没装上、ping 兜底还没启动：一旦这一帧丢了
+ * 或 Daemon 卡住，两边都会停在"注册中"（Daemon 等 ready，Server 等 probe）。
+ * 超时后按 ProbeFailed 拒绝，Daemon 走既有退避重连。
+ */
+export const TUNNEL_READY_PROBE_TIMEOUT_MS = 10_000
 
 const SUBSCRIPTION_PATH_SUFFIX = '/api/daemon/session/messagesStream'
 
@@ -399,6 +405,7 @@ export interface DaemonTunnelOptions {
   readonly pingIntervalMs?: number
   readonly pingMissLimit?: number
   readonly authTimeoutMs?: number
+  readonly readyProbeTimeoutMs?: number
   /**
    * 生命周期钩子：在注册 CAS 提交之后、就绪 probe 之前运行。
    * 生产不设置；测试用它制造慢 probe 来断言 B17（不丢早期 SETTINGS 帧），
@@ -430,6 +437,7 @@ export class DaemonTunnelRegistry {
   private readonly pingIntervalMs: number
   private readonly pingMissLimit: number
   private readonly authTimeoutMs: number
+  private readonly readyProbeTimeoutMs: number
   private readonly beforeProbe: DaemonTunnelOptions['beforeProbe']
   private readonly beforeRegistration: DaemonTunnelOptions['beforeRegistration']
 
@@ -446,6 +454,7 @@ export class DaemonTunnelRegistry {
     this.pingIntervalMs = options.pingIntervalMs ?? TUNNEL_PING_INTERVAL_MS
     this.pingMissLimit = options.pingMissLimit ?? TUNNEL_PING_MISS_LIMIT
     this.authTimeoutMs = options.authTimeoutMs ?? TUNNEL_AUTH_TIMEOUT_MS
+    this.readyProbeTimeoutMs = options.readyProbeTimeoutMs ?? TUNNEL_READY_PROBE_TIMEOUT_MS
     this.beforeProbe = options.beforeProbe
     this.beforeRegistration = options.beforeRegistration
   }
@@ -598,6 +607,7 @@ export class DaemonTunnelRegistry {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ computerId: auth.computerId, instanceId }),
+        signal: AbortSignal.timeout(this.readyProbeTimeoutMs),
       })
     } catch {
       await revertRegistration()

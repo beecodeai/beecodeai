@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ServerRequestError, SessionServerClient } from '../../src/session-manager/server-client'
+import {
+  DEFAULT_SERVER_REQUEST_TIMEOUT_MS,
+  ServerRequestError,
+  ServerRequestTimeoutError,
+  SessionServerClient,
+} from '../../src/session-manager/server-client'
 
 const validContext = {
   session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
@@ -587,7 +592,7 @@ describe('SessionServerClient', () => {
     })
     await expect(
       client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
-    ).rejects.toThrow('Server request failed')
+    ).rejects.toThrow('连接服务器失败')
     await expect(client.materializeProvider(335153, 462068)).rejects.toThrow(
       'Malformed Server error',
     )
@@ -886,4 +891,55 @@ describe('SessionServerClient task event catch-up', () => {
       expect(request).not.toHaveBeenCalled()
     },
   )
+})
+describe('SessionServerClient timeout budget', () => {
+  function abortAwareFetch(response?: (signal?: AbortSignal | null) => Response): typeof fetch {
+    return ((_input: unknown, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        if (response) resolve(response(init?.signal))
+      })) as typeof fetch
+  }
+
+  it('defaults to the shared 20 second budget', () => {
+    expect(DEFAULT_SERVER_REQUEST_TIMEOUT_MS).toBe(20_000)
+  })
+
+  it('classifies a header wait timeout as a server request timeout', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      timeoutMs: 20,
+      fetch: abortAwareFetch(),
+    })
+    await expect(client.materializeProvider(335153, 462068)).rejects.toThrow(
+      ServerRequestTimeoutError,
+    )
+    await expect(client.materializeProvider(335153, 462068)).rejects.toThrow('连接服务器超时')
+  })
+
+  it('classifies a body read timeout as a server response timeout', async () => {
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      timeoutMs: 20,
+      fetch: abortAwareFetch(
+        (signal) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                // 头部已返回、body 永不结束：只有 abort 才能让它失败。
+                signal?.addEventListener('abort', () => controller.error(new Error('aborted')))
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    })
+    await expect(client.materializeProvider(335153, 462068)).rejects.toThrow(
+      ServerRequestTimeoutError,
+    )
+  })
 })

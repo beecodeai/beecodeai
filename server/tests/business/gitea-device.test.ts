@@ -72,6 +72,10 @@ interface DaemonState {
   configure?: unknown
   status?: unknown
   clear?: unknown
+  /** 人为延迟回包，用来验证路由预算（默认不发延迟）。 */
+  delayMs?: number
+  /** 只延迟这个路径；不设则延迟所有路径，避免先置调用把预算吃掉。 */
+  delayPath?: string
 }
 
 async function startFakeDaemon(state: DaemonState): Promise<{ url: string; requests: Capture[] }> {
@@ -103,9 +107,14 @@ async function startFakeDaemon(state: DaemonState): Promise<{ url: string; reque
         res.end(JSON.stringify({ code: 'MethodNotFound', message: 'Method not found' }))
         return
       }
-      res.statusCode = 200
-      res.setHeader('content-type', 'application/json')
-      res.end(JSON.stringify(body))
+      const respond = () => {
+        res.statusCode = 200
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(body))
+      }
+      if (state.delayMs && (!state.delayPath || state.delayPath === capture.path))
+        setTimeout(respond, state.delayMs)
+      else respond()
     })
   })
   servers.push(server)
@@ -631,4 +640,54 @@ describe('computer/giteaClear extra failures', () => {
 
     expect(messages(body).some((entry) => entry.code === 'gitea_token_not_revoked')).toBe(false)
   })
+})
+
+describe('computer/giteaConfigure 预算', () => {
+  it('不再有 120s 例外：慢 Daemon 按共享预算返回 DaemonTimeout', async () => {
+    const gitea = await startFakeGitea(
+      giteaUsers([{ login: USERNAME, login_name: SUB, source_id: 7 }]),
+    )
+    process.env[URL_KEY] = gitea.url
+    const daemon = await startFakeDaemon({
+      status: notConfiguredStatus,
+      configure: configuringStatus,
+      delayMs: 600,
+      // 只延迟 configure：先置的 gitea/status 必须正常返回，否则超时的是它、不是 configure。
+      delayPath: '/api/daemon/gitea/configure',
+    })
+    setTestDaemonEndpoint(computerId, daemon.url)
+
+    // 另起一个全局预算 500ms 的 center：旧实现有 120s 例外会成功，现在必须回 504。
+    const deps = createServerDependencies(target.database, {
+      daemonTransport: createTestDaemonTransport(target.database),
+      publicUrl: 'https://center.example.test',
+      attachmentDir,
+      daemonTimeoutMs: 500,
+    })
+    const app = buildApp({ deps, router: createRouter() })
+    const slowCenter = createServer(toNodeHandler(app, deps))
+    servers.push(slowCenter)
+    await new Promise<void>((resolve) => slowCenter.listen(0, '127.0.0.1', resolve))
+    const address = slowCenter.address()
+    if (!address || typeof address === 'string') throw new Error('missing address')
+
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/computer/giteaConfigure`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-request-id': 'gitea-budget-1',
+        ...humanHeaders(superToken),
+      },
+      body: JSON.stringify({ computerId }),
+    })
+
+    // 先置 status 正常返回，随后 configure 真的发出并吃满共享预算才超时。
+    expect(daemon.requests.some((request) => request.path === '/api/daemon/gitea/status')).toBe(
+      true,
+    )
+    expect(daemon.requests.some((request) => request.path === '/api/daemon/gitea/configure')).toBe(
+      true,
+    )
+    expect(response.status).toBe(504)
+  }, 30000)
 })

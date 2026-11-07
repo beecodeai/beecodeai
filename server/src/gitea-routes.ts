@@ -44,7 +44,6 @@ import { RpcError, type RpcHandler } from './rpc.js'
 const GITEA_PERMISSION_MESSAGE = '你没有权限配置这台电脑的 Gitea 身份'
 const GITEA_NOT_CONFIGURED_MESSAGE = '请先在系统管理 → Git 配置中完成 Gitea 配置'
 const DAEMON_OUTDATED_MESSAGE = '电脑端版本过旧，请先升级 Daemon 后再配置'
-const GITEA_CONFIGURE_DAEMON_TIMEOUT_MS = 120_000
 const GITEA_TOKEN_NOT_REVOKED_MESSAGE = '本机已清除，但 Gitea 远端令牌未撤销'
 
 const giteaMessageSchema = z.object({
@@ -397,8 +396,6 @@ const giteaConfigure: RpcHandler = async (ctx, raw) => {
       },
       giteaStatusSchema,
       ctx.requestId,
-      undefined,
-      GITEA_CONFIGURE_DAEMON_TIMEOUT_MS,
     )
   } catch (error) {
     rpcErrorFromDaemon(error)

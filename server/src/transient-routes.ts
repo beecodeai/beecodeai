@@ -412,6 +412,13 @@ const codeBuddyAuthCancel: RpcHandler = async (ctx, raw) => {
     codeBuddyAuthCancelResponse,
   )
 }
+/**
+ * 用量报告在 Daemon 内同步跑 7 个来源、每个来源 2 条 ccusage 子命令（单条上限 15s），
+ * 本机 30 天实测 15–23s；Webapp 这条路给 70s。共享默认 30s 会在正常负载下误判超时。
+ * 超过 60s 应改成异步任务，而不是继续抬高这个值。
+ */
+const USAGE_GENERATE_DAEMON_TIMEOUT_MS = 60_000
+
 const usage: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -426,6 +433,7 @@ const usage: RpcHandler = async (ctx, raw) => {
     'runtime/usage',
     { days: p.days },
     usageResponse,
+    USAGE_GENERATE_DAEMON_TIMEOUT_MS,
   )
   if (report.taskUsage.length === 0) return report
 

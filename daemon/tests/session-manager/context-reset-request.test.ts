@@ -35,10 +35,10 @@ describe('requestContextReset', () => {
     expect(client.contextReset).toHaveBeenCalledTimes(1)
   })
 
-  it('可重试错误耗尽 [100,500,1000] 共 4 次后 failed', async () => {
+  it('可重试错误按共享策略只重试 1 次，共 2 次后 failed', async () => {
     const client = { contextReset: vi.fn().mockRejectedValue(new Error('still down')) }
     const outcome = await requestContextReset(client as never, params)
     expect(outcome.kind).toBe('failed')
-    expect(client.contextReset).toHaveBeenCalledTimes(4)
+    expect(client.contextReset).toHaveBeenCalledTimes(2)
   })
 })

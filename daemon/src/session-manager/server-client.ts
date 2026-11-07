@@ -49,6 +49,23 @@ function throwServerRejection(
   throw new ServerRequestError(error.code, status, error.message, error.data)
 }
 
+/** 控制面请求的默认预算：常路径的慢是"连接池等待 10s + 行锁等待 10s"叠加，20s 压在它的边界上。 */
+export const DEFAULT_SERVER_REQUEST_TIMEOUT_MS = 20_000
+
+/** 服务端在预算内没有回包（区别于连不上）：超时单独归类，提示更准确。 */
+export class ServerRequestTimeoutError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ServerRequestTimeoutError'
+  }
+}
+
+/**
+ * 控制面请求的重试策略：失败只重试 1 次、间隔 100ms。
+ * 单次预算已经是 20 秒，重试多次只会把用户等待线性放大。
+ */
+export const SERVER_REQUEST_RETRY_DELAYS_MS = [100] as const
+
 export interface SessionServerClientOptions {
   serverUrl: string
   computerId: number
@@ -68,7 +85,7 @@ export class SessionServerClient {
     this.serverUrl = options.serverUrl.replace(/\/$/, '')
     this.computerId = options.computerId
     this.computerToken = options.computerToken
-    this.timeoutMs = options.timeoutMs ?? 10_000
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_SERVER_REQUEST_TIMEOUT_MS
     this.request = options.fetch ?? fetch
   }
 
@@ -259,8 +276,8 @@ export class SessionServerClient {
 
   private async post(path: string, body: unknown, externalSignal?: AbortSignal): Promise<unknown> {
     let response: Response
+    const timeout = AbortSignal.timeout(this.timeoutMs)
     try {
-      const timeout = AbortSignal.timeout(this.timeoutMs)
       response = await this.request(`${this.serverUrl}${path}`, {
         method: 'POST',
         redirect: 'manual',
@@ -273,13 +290,15 @@ export class SessionServerClient {
         body: JSON.stringify(body),
       })
     } catch {
-      throw new Error('Server request failed')
+      if (timeout.aborted) throw new ServerRequestTimeoutError('连接服务器超时')
+      throw new Error('连接服务器失败')
     }
     const contentType = response.headers.get('content-type') ?? ''
     let raw: unknown
     try {
       raw = JSON.parse(await response.text())
     } catch {
+      if (timeout.aborted) throw new ServerRequestTimeoutError('服务器响应超时')
       raw = undefined
     }
     if (!response.ok) {

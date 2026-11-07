@@ -254,6 +254,57 @@ describe('registration rollback: rejected readiness probe restores the previous 
       await harness.stop()
     }
   }, 30000)
+
+  it('rejects registration and reverts instanceId when the readiness probe times out', async () => {
+    let harness: DaemonSeamHarness | null = null
+    let observedAfterPersist: string | null | undefined
+    const started = await startDaemonSeamHarness({
+      computerId: 4252,
+      instanceId: 'inst-timeout',
+      initialInstanceId: 'inst-prev',
+      initialLastReportSeq: 7,
+      // fixture 对 computer/verify 永不回包：只有 probe 自己的超时能结束这次注册。
+      extraEnv: { SEAM_HANG_PATH: '/api/daemon/computer/verify' },
+      registryOptions: {
+        readyProbeTimeoutMs: 50,
+        beforeProbe: async () => {
+          while (harness === null) await sleep(1)
+          const [row] = await harness.target.query<{ instanceId: string | null }>(
+            'SELECT "instanceId" FROM "computers" WHERE "id" = $1',
+            [harness.computerId],
+          )
+          observedAfterPersist = row?.instanceId ?? null
+        },
+      },
+    })
+    harness = started
+    try {
+      // 先证明 probe 确实发到了 fixture 并挂住，而不是根本没发。
+      await harness.waitForDaemonLine('SEAM_HANG /api/daemon/computer/verify', 15000)
+
+      const seenDeadline = Date.now() + 15000
+      while (observedAfterPersist === undefined && Date.now() < seenDeadline) await sleep(20)
+      expect(observedAfterPersist).toBe('inst-timeout')
+
+      const revertDeadline = Date.now() + 15000
+      let row: { instanceId: string | null; lastReportSeq: string | number } | undefined
+      while (Date.now() < revertDeadline) {
+        ;[row] = await harness.target.query<{
+          instanceId: string | null
+          lastReportSeq: string | number
+        }>('SELECT "instanceId","lastReportSeq" FROM "computers" WHERE "id" = $1', [
+          harness.computerId,
+        ])
+        if (row?.instanceId === 'inst-prev') break
+        await sleep(20)
+      }
+      expect(row?.instanceId).toBe('inst-prev')
+      expect(Number(row?.lastReportSeq)).toBe(7)
+      expect(harness.registry.isReachable(harness.computerId)).toBe(false)
+    } finally {
+      await harness.stop()
+    }
+  }, 30000)
 })
 
 describe('registration guard: concurrent takeover during probe is not clobbered', () => {
