@@ -8,10 +8,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk/errors'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
-const { copy, installConfig, status } = vi.hoisted(() => ({
+const { copy, installConfig, status, localRuntime } = vi.hoisted(() => ({
   copy: vi.fn(),
   installConfig: vi.fn(),
   status: vi.fn(),
+  localRuntime: { enabled: false },
 }))
 
 vi.mock('@/utils/platform', () => ({
@@ -26,6 +27,9 @@ vi.mock('copy-to-clipboard', () => ({
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ computer: { installConfig, status } }),
   getServerUrl: () => 'http://browser.test:9630',
+}))
+vi.mock('@/services/local-runtime', () => ({
+  hasLocalRuntime: () => localRuntime.enabled,
 }))
 
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
@@ -206,6 +210,22 @@ describe('InstallPanel', () => {
     render(<InstallPanel computerId={7} />)
 
     expect(await screen.findByText(/暂无可用的安装包/)).toBeInTheDocument()
+  })
+
+  it('主机版空态给出配置码，且不显示死「重试」', async () => {
+    localRuntime.enabled = true
+    installConfig.mockResolvedValue({ ...result, buildId: null, installCommand: null })
+    status.mockResolvedValue(statusBody({ latestBuildId: null, versions: [] }))
+    render(<InstallPanel computerId={7} />)
+
+    expect(
+      await screen.findByText(/如果这台电脑上已经装好「艺爪编程」，用下面的配置码接入/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expect(screen.getByText(daemonInstallConfig, { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制配置码' })).toBeInTheDocument()
+    expect(screen.getByText(/配置码 24 小时内有效/)).toBeInTheDocument()
+    localRuntime.enabled = false
   })
 
   it('explains when the Server has no configured deployment code', async () => {

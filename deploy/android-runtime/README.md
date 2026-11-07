@@ -45,12 +45,13 @@
 
 ## 从阿里云盘准备（推荐）
 
-网盘位置：`/构建依赖/beecodeai-internal/android-runtime/`。
+网盘位置：团队阿里云盘 `/构建依赖/` 下的 `android-runtime` 目录。上级目录名含私有标识，
+仓库不记录完整路径，找维护者要（或在团队内部说明里查）。
 
 ```bash
 # 需要先装好并登录 aliyunpan（登录方式见 aliyunpan 技能）
-aliyunpan download /构建依赖/beecodeai-internal/android-runtime --saveto .cache
-mv .cache/构建依赖/beecodeai-internal/android-runtime .cache/android-runtime
+aliyunpan download <远端目录>/android-runtime --saveto .cache
+mv .cache/构建依赖/<远端目录>/android-runtime .cache/android-runtime
 rm -rf .cache/构建依赖
 ```
 

@@ -304,7 +304,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                 <>
                   <Hint>
                     {daemon?.state === 'unconfigured'
-                      ? '粘贴服务器上的配置码，把这台手机接入。配置码在服务器「我的 → 电脑」里添加电脑时生成。'
+                      ? '粘贴服务器上的配置码，把这台手机接入。配置码在「我的 → 电脑 → 管理员电脑」的安装页里。'
                       : '换码会先停掉当前守护进程，再用新配置启动。'}
                   </Hint>
                   <div className="mt-3 space-y-2">

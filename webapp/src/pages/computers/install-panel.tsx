@@ -17,6 +17,7 @@ import type { InstallConfigResult } from '@/lib/schemas/computers-api'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { getClient, getServerUrl } from '@/services/agent-client'
+import { hasLocalRuntime } from '@/services/local-runtime'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
 const WAIT_POLL_INTERVAL_MS = 3_000
@@ -171,12 +172,32 @@ export function InstallPanel({
   const downloadBase = trimTrailingSlash(getServerUrl() ?? result.serverUrl)
 
   if (result.buildId === null) {
+    // 主机版没有制品目录，永远不会有安装包：「重试」是死按钮，文案也要说清下一步。
+    const local = hasLocalRuntime()
     return (
       <div className="space-y-3 px-4 py-3">
-        <p className="text-sm text-muted-foreground">暂无可用的安装包，请联系管理员后重试。</p>
-        <Button variant="outline" size="sm" onClick={() => void load(computerId)}>
-          重试
-        </Button>
+        <p className="text-sm text-muted-foreground">
+          {local
+            ? '暂无可用的安装包。如果这台电脑上已经装好「艺爪编程」，用下面的配置码接入。'
+            : '暂无可用的安装包，请联系管理员后重试。'}
+        </p>
+        {!local && (
+          <Button variant="outline" size="sm" onClick={() => void load(computerId)}>
+            重试
+          </Button>
+        )}
+        <div className="space-y-2 border-t border-border pt-3">
+          <p className="text-sm font-medium">配置码</p>
+          <ConfigCodeBlock
+            code={result.daemonInstallConfig}
+            description="复制下面的配置码，粘贴到这台电脑上的「艺爪编程」里："
+            copied={configClipboard.copied}
+            onCopy={() => void configClipboard.copy(result.daemonInstallConfig)}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          配置码 24 小时内有效，重新打开页面会自动续期。
+        </p>
       </div>
     )
   }
@@ -260,20 +281,12 @@ export function InstallPanel({
           </div>
           <div className="space-y-2">
             <p className="text-sm font-medium">第 2 步：粘贴配置码</p>
-            <p className="text-sm text-muted-foreground">
-              复制下面的配置码，粘贴到「艺爪编程」里：
-            </p>
-            <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
-              {configCode}
-            </pre>
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              onClick={() => void configClipboard.copy(configCode)}
-            >
-              {configClipboard.copied ? '已复制' : '复制配置码'}
-            </Button>
+            <ConfigCodeBlock
+              code={configCode}
+              description="复制下面的配置码，粘贴到「艺爪编程」里："
+              copied={configClipboard.copied}
+              onCopy={() => void configClipboard.copy(configCode)}
+            />
           </div>
         </div>
       )}
@@ -333,5 +346,35 @@ export function InstallPanel({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * 配置码展示块：说明 + 配置码 + 复制按钮。
+ *
+ * 标题（步骤名）由调用方渲染——Windows 流程用「第 2 步：粘贴配置码」，空态用「配置码」，
+ * 块内不再写死标题；有效期提示也不放在这里，谁用谁在底部给一次。
+ */
+function ConfigCodeBlock({
+  code,
+  description,
+  copied,
+  onCopy,
+}: {
+  code: string
+  description: string
+  copied: boolean
+  onCopy(): void
+}) {
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{description}</p>
+      <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+        {code}
+      </pre>
+      <Button variant="primary" size="lg" className="w-full" onClick={onCopy}>
+        {copied ? '已复制' : '复制配置码'}
+      </Button>
+    </>
   )
 }

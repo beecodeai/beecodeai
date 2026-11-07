@@ -8,6 +8,7 @@ import { deploymentDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { buildId } from '@/lib/build-id'
 import { getServerUrl } from '@/services/agent-client'
+import { hasLocalRuntime } from '@/services/local-runtime'
 
 export function AboutPage() {
   const { serverBuild } = useAppRuntime()
@@ -41,9 +42,11 @@ export function AboutPage() {
         <div className="flex flex-col items-center pb-2 pt-6">
           <img src="/favicon.svg" alt="" className="h-[76px] w-[76px] rounded-[17px] shadow-sm" />
           <p className="mt-3.5 text-xl font-bold text-foreground">
-            {deploymentDisplayName(
-              serverBuild.state === 'ready' ? (serverBuild.deployment ?? null) : null,
-            )}
+            {hasLocalRuntime()
+              ? '艺爪编程主机'
+              : deploymentDisplayName(
+                  serverBuild.state === 'ready' ? (serverBuild.deployment ?? null) : null,
+                )}
           </p>
           <p className="mt-1.5 text-sm text-muted-foreground">指挥你的 AI 编程团队</p>
         </div>
@@ -67,29 +70,32 @@ export function AboutPage() {
           </li>
         </ul>
 
-        <div className="space-y-2">
-          <h2 className="px-1 text-sm text-muted-foreground">下载</h2>
-          {apkUrl && setupExeUrl && apkFilename && setupFilename ? (
-            <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
-              <DownloadRow
-                label="安卓 App"
-                sublabel="艺爪编程-正式版.apk"
-                url={apkUrl}
-                filename={apkFilename}
-              />
-              <DownloadRow
-                label="Windows 安装程序"
-                sublabel="艺爪编程安装程序.exe"
-                url={setupExeUrl}
-                filename={setupFilename}
-              />
-            </ul>
-          ) : (
-            <p className="rounded-lg bg-background px-4 py-3 text-sm text-muted-foreground">
-              暂无可下载的安装包
-            </p>
-          )}
-        </div>
+        {/* 主机版没有制品目录，/dl/* 必然 404；下载入口等安装包任务落地后再按真实地址恢复。 */}
+        {!hasLocalRuntime() && (
+          <div className="space-y-2">
+            <h2 className="px-1 text-sm text-muted-foreground">下载</h2>
+            {apkUrl && setupExeUrl && apkFilename && setupFilename ? (
+              <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
+                <DownloadRow
+                  label="安卓 App"
+                  sublabel="艺爪编程-正式版.apk"
+                  url={apkUrl}
+                  filename={apkFilename}
+                />
+                <DownloadRow
+                  label="Windows 安装程序"
+                  sublabel="艺爪编程安装程序.exe"
+                  url={setupExeUrl}
+                  filename={setupFilename}
+                />
+              </ul>
+            ) : (
+              <p className="rounded-lg bg-background px-4 py-3 text-sm text-muted-foreground">
+                暂无可下载的安装包
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </PageLayout>
   )

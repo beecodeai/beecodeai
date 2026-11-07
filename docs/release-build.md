@@ -49,7 +49,7 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
     node deploy/build-app-server.mjs --deployment prod                    # 默认读 .cache/android-runtime
     node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
 
-资产放在阿里云盘 `/构建依赖/beecodeai-internal/android-runtime/`（不入库），下载到本地后由
+资产放在团队阿里云盘 `/构建依赖/` 下的 `android-runtime` 目录（路径含私有标识，不入库；完整路径见团队内部说明），下载到本地后由
 `--assets-dir` 指过去；包名、版本与 sha256 固定在 `deploy/android-runtime/packages.lock.json`，
 构建时逐个校验。准备步骤、没有阿里云盘时的替代路径、升级流程见
 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。

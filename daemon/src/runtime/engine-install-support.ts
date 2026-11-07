@@ -22,5 +22,5 @@ export function assertEngineInstallSupported(
   // Android 上引擎随 APK 更新：单独 npm 安装会落到 $HOME/.local/bin，
   // 而 daemon 的 PATH 只有 $PREFIX/bin，装完也不会被用到（"升级成功但版本没变"）。
   if (platform !== 'android') return
-  throw new RpcError('InvalidParams', '手机服务端版的引擎随 APK 更新，不支持单独安装')
+  throw new RpcError('InvalidParams', '主机版的引擎随 APK 更新，不支持单独安装')
 }

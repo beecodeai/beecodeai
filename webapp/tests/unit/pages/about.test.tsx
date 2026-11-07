@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     deployment: 'prod' as string | null | undefined,
   },
   copy: vi.fn(),
+  localRuntime: { enabled: false },
 }))
 
 vi.mock('@/lib/build-id', () => ({
@@ -27,6 +28,9 @@ vi.mock('@/services/agent-client', () => ({
 }))
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: mocks.copy, copied: false }),
+}))
+vi.mock('@/services/local-runtime', () => ({
+  hasLocalRuntime: () => mocks.localRuntime.enabled,
 }))
 
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
@@ -212,5 +216,19 @@ describe('About page', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回' }))
 
     expect(screen.getByText('/home?tab=profile:REPLACE')).toBeInTheDocument()
+  })
+
+  it('主机版显示「艺爪编程主机」，且不渲染会 404 的下载区', () => {
+    mocks.localRuntime.enabled = true
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('艺爪编程主机')).toBeInTheDocument()
+    expect(screen.queryByText('下载')).not.toBeInTheDocument()
+    expect(screen.queryByText('安卓 App')).not.toBeInTheDocument()
+    mocks.localRuntime.enabled = false
   })
 })

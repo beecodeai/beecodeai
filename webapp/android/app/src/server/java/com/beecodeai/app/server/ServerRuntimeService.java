@@ -138,7 +138,8 @@ public class ServerRuntimeService extends Service {
         File root = RuntimeInstaller.runtimeDir(this);
         try (FileOutputStream log = new FileOutputStream(new File(getFilesDir(), "runtime-spike.log"), true)) {
             writeLog(log, "\n===== start daemon only " + now() + " =====");
-            startDaemon(root, dataRoot, log);
+            // 服务器没跑时不去换配置码：本机接口不可达，只会白等超时。
+            startDaemon(root, dataRoot, log, false);
         } catch (Throwable error) {
             Log.e(TAG, "daemon-only start failed", error);
             daemonState = DAEMON_STOPPED;
@@ -239,8 +240,8 @@ public class ServerRuntimeService extends Service {
         instance = this;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "手机服务端", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("保持手机服务端运行");
+                    CHANNEL_ID, "艺爪编程主机", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("保持艺爪编程主机运行");
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -303,9 +304,9 @@ public class ServerRuntimeService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         return builder
-                .setContentTitle("艺爪编程·手机服务端")
+                .setContentTitle("艺爪编程主机")
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setSmallIcon(com.beecodeai.app.R.drawable.ic_notification)
                 .setOngoing(true)
                 .build();
     }
@@ -431,7 +432,7 @@ public class ServerRuntimeService extends Service {
                 return;
             }
             if (cancelled || failIfServerExited(server)) return;
-            startDaemon(root, dataRoot, log);
+            startDaemon(root, dataRoot, log, true);
             state = STATE_RUNNING;
             detail = "服务已启动" + (searchReady && !searchDown ? "" : " · 搜索不可用");
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
@@ -581,7 +582,7 @@ public class ServerRuntimeService extends Service {
     }
 
     /** 读取控制面粘贴的配置码，换 computerToken 后拉起 daemon。失败只记日志，不阻断 Server。 */
-    private void startDaemon(File root, File dataRoot, FileOutputStream log) {
+    private void startDaemon(File root, File dataRoot, FileOutputStream log, boolean allowBootstrapFetch) {
         try {
             File daemonDir = new File(dataRoot, "daemon");
             File configFile = new File(daemonDir, "daemon-config.json");
@@ -596,10 +597,17 @@ public class ServerRuntimeService extends Service {
             }
             File codeFile = new File(dataRoot, "daemon-code.txt");
             if (!codeFile.isFile()) {
-                writeLog(log, "daemon: no config and no install code, skipped");
-                daemonState = DAEMON_UNCONFIGURED;
-                daemonDetail = "";
-                return;
+                // 首次启动：系统还没被认领时，用 8 位登录码向本机服务器（现有接口）
+                // 换「管理员电脑」的安装配置，用户不需要从「我的 → 电脑」复制配置码。
+                String fetched = allowBootstrapFetch ? fetchBootstrapInstallConfig(log) : null;
+                if (fetched == null) {
+                    writeLog(log, "daemon: no config and no install code, skipped");
+                    daemonState = DAEMON_UNCONFIGURED;
+                    daemonDetail = "";
+                    return;
+                }
+                java.nio.file.Files.write(
+                        codeFile.toPath(), fetched.getBytes(StandardCharsets.UTF_8));
             }
             String code = new String(java.nio.file.Files.readAllBytes(codeFile.toPath()), StandardCharsets.UTF_8).trim();
             if (!code.startsWith("beecodeai_")) {
@@ -658,6 +666,52 @@ public class ServerRuntimeService extends Service {
             writeLog(log, "daemon: failed " + error);
             daemonState = DAEMON_STOPPED;
             daemonDetail = "连接失败：" + error;
+        }
+    }
+
+    /**
+     * 首次启动时用 8 位登录码向本机服务器换「管理员电脑」的安装配置码。
+     *
+     * 接口是现成的（服务器一键安装器给本机装守护进程用的同一个），只在「系统还没被认领」
+     * 时有效；认领之后会返回 SystemAlreadyInitialized，这里只记日志并返回 null，
+     * 界面回落到「未配置 + 粘贴框」，不阻断服务器启动。
+     */
+    private String fetchBootstrapInstallConfig(FileOutputStream log) {
+        String code = bootstrapCode;
+        if (code == null) return null;
+        try {
+            HttpURLConnection connection = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:9630/api/bootstrap/daemonInstallConfig").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setConnectTimeout(5_000);
+            connection.setReadTimeout(5_000);
+            connection.setRequestProperty("content-type", "application/json");
+            try (OutputStream body = connection.getOutputStream()) {
+                body.write(("{\"bootstrapCode\":" + JSONObject.quote(code) + "}")
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+            int status = connection.getResponseCode();
+            if (status != 200) {
+                writeLog(log, "daemon: bootstrap install config unavailable http=" + status);
+                return null;
+            }
+            StringBuilder response = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) response.append(line);
+            }
+            String config = new JSONObject(response.toString()).optString("daemonInstallConfig", "");
+            if (!config.startsWith("beecodeai_")) {
+                writeLog(log, "daemon: bootstrap install config has unexpected shape");
+                return null;
+            }
+            writeLog(log, "daemon: bootstrap install config fetched");
+            return config;
+        } catch (Throwable error) {
+            writeLog(log, "daemon: bootstrap install config failed: " + error);
+            return null;
         }
     }
 
