@@ -3,6 +3,7 @@ package com.beecodeai.app.server;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -303,10 +304,16 @@ public class ServerRuntimeService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
+        // 点通知回到 App；不挂点击动作时点了没反应。
+        Intent launch = new Intent(this, com.beecodeai.app.MainActivity.class);
+        launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent contentIntent = PendingIntent.getActivity(
+                this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return builder
                 .setContentTitle("艺爪编程主机")
                 .setContentText(text)
                 .setSmallIcon(com.beecodeai.app.R.drawable.ic_notification)
+                .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .build();
     }
