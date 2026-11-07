@@ -56,6 +56,15 @@ const IOS_DOWNLOAD_LOCATION = `文件 > 在我的 iPhone/iPad 上 > ${deployment
 const MAX_IOS_FILENAME_BYTES = 240
 const pendingIosFilenames = new Set<string>()
 
+/** Android 8/9 写公共「下载」目录需要存储权限；被拒时给一句用户能照做的提示。 */
+const STORAGE_PERMISSION_MESSAGE = '下载需要存储权限，请在系统设置中允许后重试'
+
+/** 原生以 code=PERMISSION_DENIED 表示用户没有授予存储权限。 */
+function isStoragePermissionDenied(cause: unknown): boolean {
+  if (typeof cause !== 'object' || cause === null) return false
+  return (cause as { code?: unknown }).code === 'PERMISSION_DENIED'
+}
+
 function utf8Length(value: string): number {
   return new TextEncoder().encode(value).length
 }
@@ -182,10 +191,18 @@ export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<Dow
     // Android 的 DownloadManager 会把 destDir + filename 拼成 file URI 再取 canonical 校验：
     // 带 `..` 的名字在 Android 15 实测会被拒（下载失败），在 Android 8/9 应用持有存储权限时
     // 会被系统照办、写到「下载」目录之外。与 iOS / 保存路径共用同一个消毒函数，收成单段名。
-    return await getFileDownloadPlugin().enqueueDownload({
-      ...opts,
-      filename: sanitizeFilename(opts.filename ?? extractFilename(opts.url)),
-    })
+    try {
+      return await getFileDownloadPlugin().enqueueDownload({
+        ...opts,
+        filename: sanitizeFilename(opts.filename ?? extractFilename(opts.url)),
+      })
+    } catch (cause) {
+      // Android 8/9 首次下载会弹系统存储权限框；被拒时与 iOS 失败一样在模块内提示一次并返回
+      // failed，避免调用方用「下载失败，请稍后重试」盖掉真实原因。其它错误照旧抛给调用方。
+      if (!isStoragePermissionDenied(cause)) throw cause
+      toast.error(STORAGE_PERMISSION_MESSAGE)
+      return { downloadId: -1, status: 'failed' }
+    }
   }
   if (isTauri()) {
     const filename = opts.filename ?? extractFilename(opts.url)

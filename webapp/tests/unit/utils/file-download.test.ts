@@ -129,6 +129,33 @@ describe('enqueueDownload', () => {
     expect(mocks.readdir).not.toHaveBeenCalled()
   })
 
+  it('Android 存储权限被拒时提示一次并返回 failed', async () => {
+    const denial = Object.assign(new Error('storage permission denied'), {
+      code: 'PERMISSION_DENIED',
+    })
+    mocks.platform = 'android'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    mocks.registerPlugin.mockReturnValue({ enqueueDownload: vi.fn().mockRejectedValue(denial) })
+
+    const result = await enqueueDownload({ url: 'http://server.test/file', filename: 'file.zip' })
+
+    expect(result).toEqual({ downloadId: -1, status: 'failed' })
+    expect(mocks.toastError).toHaveBeenCalledWith('下载需要存储权限，请在系统设置中允许后重试')
+  })
+
+  it('Android 其它失败仍向上抛出，保留调用方既有提示', async () => {
+    mocks.platform = 'android'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    mocks.registerPlugin.mockReturnValue({
+      enqueueDownload: vi.fn().mockRejectedValue(new Error('Download failed: boom')),
+    })
+
+    await expect(
+      enqueueDownload({ url: 'http://server.test/file', filename: 'file.zip' }),
+    ).rejects.toThrow('Download failed: boom')
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
   it('downloads iOS files to Documents and avoids case-insensitive filename collisions', async () => {
     mocks.platform = 'ios'
     vi.stubGlobal('Capacitor', { isNativePlatform: () => true })

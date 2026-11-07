@@ -1,5 +1,6 @@
 package com.beecodeai.app;
 
+import android.Manifest;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
@@ -15,10 +16,13 @@ import android.provider.MediaStore;
 import android.widget.Toast;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import android.content.ActivityNotFoundException;
 import androidx.core.content.FileProvider;
@@ -31,7 +35,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
-@CapacitorPlugin(name = "FileDownload")
+@CapacitorPlugin(
+    name = "FileDownload",
+    permissions = {
+        // Android 8/9（API≤28）写公共「下载」目录要运行时授予；Android 10+ 由 MediaStore 承担，不需要。
+        @Permission(alias = "storage", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE })
+    }
+)
 public class FileDownloadPlugin extends Plugin {
 
     private final Map<Long, String> pendingDownloads = new HashMap<>();
@@ -96,6 +106,30 @@ public class FileDownloadPlugin extends Plugin {
             return;
         }
 
+        // Android 8/9 必须先拿到 WRITE_EXTERNAL_STORAGE 才能写公共「下载」目录，
+        // 否则 DownloadManager.enqueue 直接抛 SecurityException。Android 10+ 不需要该权限，也就不弹框。
+        if (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            getPermissionState("storage") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias("storage", call, "storagePermissionCallback");
+            return;
+        }
+
+        enqueue(call, url);
+    }
+
+    /** 权限框回来后接着同一次下载：允许就入队，拒绝才用固定错误码拒绝。 */
+    @PermissionCallback
+    private void storagePermissionCallback(PluginCall call) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) {
+            enqueue(call, call.getString("url"));
+            return;
+        }
+        call.reject("storage permission denied", "PERMISSION_DENIED");
+    }
+
+    private void enqueue(PluginCall call, String url) {
         String filename = call.getString("filename");
         if (filename == null || filename.isEmpty()) {
             filename = Uri.parse(url).getLastPathSegment();
