@@ -21,6 +21,9 @@ function pdfjsViewerAssets(): Plugin {
   }
 }
 
+// 开发代理目标：默认本机 Server 开发端口；连别的 Server 时用同一个变量覆盖。
+const serverUrl = process.env.BEECODEAI_SERVER_URL?.trim() || 'http://127.0.0.1:9630'
+
 export default defineConfig({
   plugins: [
     pdfjsViewerAssets(),
@@ -65,5 +68,10 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 9380,
+    // 开发态与生产同源：页面在 9380，接口与下载都代理到 Server，不为开发放行 CORS 来源。
+    proxy: {
+      '/api': { target: serverUrl, changeOrigin: true, ws: true },
+      '/dl': { target: serverUrl, changeOrigin: true },
+    },
   },
 })

@@ -2,11 +2,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
-import { cors } from 'hono/cors'
 import { readAttachmentBinary } from './attachment-binary.js'
 import { recordAuditFailure } from './audit.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import { CLIENT_IP_HEADER } from './client-ip.js'
+import { apiCors } from './cors-origin.js'
 import {
   listDaemonBuildIds,
   readDaemonArtifactMetadata,
@@ -89,20 +89,7 @@ export function buildApp({
   projectHumanResult = projectHumanRpcResult,
 }: AppDeps): Hono {
   const app = new Hono()
-  app.use(
-    '/api/*',
-    cors({
-      origin: '*',
-      allowMethods: ['GET', 'POST', 'OPTIONS'],
-      allowHeaders: [
-        'Authorization',
-        'Content-Type',
-        'X-Request-Id',
-        'X-BeeCodeAI-Caller-Session-Id',
-      ],
-      exposeHeaders: ['Content-Length', 'Content-Disposition', 'Content-Range', 'Accept-Ranges'],
-    }),
-  )
+  app.use('/api/*', apiCors())
   const binaryStatus = (result: BinaryResult): number => {
     if (result.rangeNotSatisfiable) return 416
     return result.range || result.contentRange ? 206 : 200

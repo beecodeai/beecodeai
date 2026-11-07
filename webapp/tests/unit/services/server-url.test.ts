@@ -43,6 +43,17 @@ describe('Server URL identity', () => {
     expect(getServerUrl()).toBe(window.location.origin)
   })
 
+  it('unconfigured dev page uses its own origin so requests go through the Vite proxy', () => {
+    vi.stubEnv('PROD', false)
+    expect(getServerUrl()).toBe(window.location.origin)
+  })
+
+  it('unconfigured dev Tauri window uses the devUrl origin (Vite proxy) too', () => {
+    vi.stubEnv('PROD', false)
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    expect(getServerUrl()).toBe(window.location.origin)
+  })
+
   it('keeps an unconfigured production Capacitor APP on Setup', () => {
     vi.stubEnv('PROD', true)
     ;(window as { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor = {
@@ -66,6 +77,9 @@ describe('Server URL identity', () => {
   })
 
   it('persists only SERVER_URL and never reads legacy DAEMON_URL', () => {
+    // 只验证存储读写：用生产态桌面壳做「未保存时为 null」的基线（浏览器任何模式都会回落到自身 origin）。
+    vi.stubEnv('PROD', true)
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
     localStorage.setItem('beecodeai_v5_daemon_url', 'legacy:9628')
     expect(getServerUrl()).toBeNull()
 

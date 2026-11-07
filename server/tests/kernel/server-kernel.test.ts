@@ -162,31 +162,52 @@ describe('minimal HTTP kernel', () => {
     expect((await readHealth()).giteaEnabled).toBe(false)
   })
 
-  it('allows Webapp cross-origin POST requests and their preflight', async () => {
-    const base = await startHttp()
+  it('放行跨源 POST 与预检按 Origin 白名单：默认不放行，配置后才回显该 Origin', async () => {
     const origin = 'http://127.0.0.1:9380'
-    const preflight = await fetch(`${base}/api/server/health`, {
-      method: 'OPTIONS',
-      headers: {
-        origin,
-        'access-control-request-method': 'POST',
-        'access-control-request-headers': 'content-type,x-request-id',
-      },
-    })
-    expect(preflight.status).toBe(204)
-    expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
-    expect(preflight.headers.get('access-control-allow-methods')).toBe('GET,POST,OPTIONS')
-    expect(preflight.headers.get('access-control-allow-headers')).toBe(
-      'Authorization,Content-Type,X-Request-Id,X-BeeCodeAI-Caller-Session-Id',
-    )
-
-    for (const body of ['{}', '{']) {
-      const response = await fetch(`${base}/api/server/health`, {
-        method: 'POST',
-        headers: { origin, 'content-type': 'application/json', 'x-request-id': 'webapp-rid' },
-        body,
+    const healthUrl = (base: string): string => `${base}/api/server/health`
+    const preflightOf = (base: string) =>
+      fetch(healthUrl(base), {
+        method: 'OPTIONS',
+        headers: {
+          origin,
+          'access-control-request-method': 'POST',
+          'access-control-request-headers': 'content-type,x-request-id',
+        },
       })
-      expect(response.headers.get('access-control-allow-origin')).toBe('*')
+
+    // 本地开发改走 vite 代理（同源），所以这个来源默认不再被通配放行。
+    const blockedPreflight = await preflightOf(await startHttp())
+    expect(blockedPreflight.status).toBe(204)
+    expect(blockedPreflight.headers.get('access-control-allow-origin')).toBeNull()
+    const blockedPost = await fetch(healthUrl(await startHttp()), {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'x-request-id': 'webapp-rid' },
+      body: '{}',
+    })
+    expect(blockedPost.headers.get('access-control-allow-origin')).toBeNull()
+
+    process.env.BEECODEAI_SERVER_CORS_ORIGINS = origin
+    try {
+      const allowedBase = await startHttp()
+      const preflight = await preflightOf(allowedBase)
+      expect(preflight.status).toBe(204)
+      expect(preflight.headers.get('access-control-allow-origin')).toBe(origin)
+      expect(preflight.headers.get('vary')).toContain('Origin')
+      expect(preflight.headers.get('access-control-allow-methods')).toBe('GET,POST,OPTIONS')
+      expect(preflight.headers.get('access-control-allow-headers')).toBe(
+        'Authorization,Content-Type,X-Request-Id,X-BeeCodeAI-Caller-Session-Id',
+      )
+
+      for (const body of ['{}', '{']) {
+        const response = await fetch(healthUrl(allowedBase), {
+          method: 'POST',
+          headers: { origin, 'content-type': 'application/json', 'x-request-id': 'webapp-rid' },
+          body,
+        })
+        expect(response.headers.get('access-control-allow-origin')).toBe(origin)
+      }
+    } finally {
+      delete process.env.BEECODEAI_SERVER_CORS_ORIGINS
     }
   })
 

@@ -26,9 +26,13 @@ export function getServerUrl(): string | null {
   if (cachedServerUrl) return cachedServerUrl
   const stored = localStorage.getItem(STORAGE_KEYS.SERVER_URL)
   if (!stored) {
-    // 只替换「未保存」的兜底：Tauri origin 不是 Server，桌面不预填；
+    // 只替换「未保存」的兜底：
+    // - Web（含 vite dev）：页面由 Server 或 vite 代理提供，用页面自身 origin 才同源；
+    // - 生产态客户端壳：tauri:// / capacitor:// 不是 Server，不预填；
+    // - 开发态 Tauri：页面来自 devUrl（9380），同样走 vite 代理。
     // 已保存的 URL 不受影响（见下方 normalizeServerUrl）。
-    return import.meta.env.PROD && !isCapacitor() && !isTauri() ? window.location.origin : null
+    const shell = isCapacitor() || isTauri()
+    return shell && import.meta.env.PROD ? null : window.location.origin
   }
   try {
     cachedServerUrl = normalizeServerUrl(stored)
