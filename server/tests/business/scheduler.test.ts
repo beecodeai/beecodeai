@@ -516,8 +516,13 @@ it('resets auto-follow-up activity from canonical activity Events and clears it 
 
 it('loads the compiled production Scheduler under native Node ESM', async () => {
   const { execFileSync } = await import('node:child_process')
+  const { existsSync } = await import('node:fs')
   const { dirname, join } = await import('node:path')
   const root = join(dirname(new URL(import.meta.url).pathname), '../..')
+  // CI 的 test 脚本会先 build；直接跑 vitest 时 dist 可能不存在。
+  // 缺了就按仓库命令补建一次，避免把"还没构建"当成代码失败，也让这条断言始终真正执行。
+  if (!existsSync(join(root, 'dist/scheduler.js')))
+    execFileSync('bun', ['run', 'build'], { cwd: root, stdio: 'pipe' })
   execFileSync(process.execPath, ['-e', "import('./dist/scheduler.js')"], {
     cwd: root,
     stdio: 'pipe',

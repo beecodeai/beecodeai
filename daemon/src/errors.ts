@@ -117,6 +117,8 @@ export function errorCodeToHttpStatus(code: string): number {
  * 出站 schema 校验失败说明电脑端产出的数据与协议不符：这是电脑端数据异常，
  * 不是 Server 故障，也不该让用户按"服务器内部错误"重试；给稳定的
  * InvalidDaemonResponse(502)，让界面提示升级电脑端、让管理员拿到可定位的码。
+ * 内部超时（DOMException: TimeoutError）不是"服务器内部错误"：操作可能已经执行，
+ * 只是结果未知，归 OutcomeUnknown(504) 让调用方按"结果未知"处理。
  * 其余异常才是真正未预期，保持 InternalError(500)。
  */
 export function classifyHandlerError(error: unknown): RpcError {
@@ -126,5 +128,8 @@ export function classifyHandlerError(error: unknown): RpcError {
       '电脑端返回的数据异常，请升级电脑端后重试；仍然失败请联系管理员',
     )
   }
+  // 不看构造器：AbortSignal.timeout 给 DOMException，其他库也可能自定义同名的 TimeoutError。
+  if ((error as { name?: unknown } | null)?.name === 'TimeoutError')
+    return new RpcError('OutcomeUnknown', '操作超时，结果未知')
   return new RpcError('InternalError', 'Internal error')
 }

@@ -58,6 +58,22 @@ describe('daemon RPC handler error classification', () => {
     expect(await response.json()).toMatchObject({ code: 'InvalidParams' })
   })
 
+  it('maps an internal timeout to OutcomeUnknown 504 instead of InternalError 500', async () => {
+    const router = new Router()
+    router.register('test/timeout', async () => {
+      // AbortSignal.timeout 到点抛的就是 DOMException(name=TimeoutError)。
+      throw new DOMException('The operation timed out.', 'TimeoutError')
+    })
+
+    const response = await appWith(router).request('/api/test/timeout', {
+      method: 'POST',
+      body: '{}',
+    })
+
+    expect(response.status).toBe(504)
+    expect(await response.json()).toEqual({ code: 'OutcomeUnknown', message: '操作超时，结果未知' })
+  })
+
   it('keeps genuinely unexpected errors as InternalError 500', async () => {
     const router = new Router()
     router.register('test/crash', async () => {
