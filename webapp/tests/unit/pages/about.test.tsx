@@ -48,6 +48,8 @@ describe('About page', () => {
     useActionSheetStore.getState().close()
     mocks.buildId = '20260816051456-6a335a4155d9'
     mocks.serverBuild = { state: 'ready', buildId: '20260816051456-server' }
+    // 用例中途失败也要复位，避免污染后续用例
+    mocks.localRuntime.enabled = false
   })
 
   it('shows local and Server build identities in one two-row list', () => {
@@ -229,6 +231,5 @@ describe('About page', () => {
     expect(screen.getByText('艺爪编程主机')).toBeInTheDocument()
     expect(screen.queryByText('下载')).not.toBeInTheDocument()
     expect(screen.queryByText('安卓 App')).not.toBeInTheDocument()
-    mocks.localRuntime.enabled = false
   })
 })

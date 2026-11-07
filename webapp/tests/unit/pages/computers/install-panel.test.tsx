@@ -78,6 +78,8 @@ describe('InstallPanel', () => {
     vi.clearAllMocks()
     useActionSheetStore.getState().close()
     status.mockResolvedValue(statusBody())
+    // 用例中途失败也要复位，避免污染后续用例
+    localRuntime.enabled = false
   })
 
   it('defaults to macOS/Linux and keeps Windows content behind the tab', async () => {
@@ -225,7 +227,6 @@ describe('InstallPanel', () => {
     expect(screen.getByText(daemonInstallConfig, { exact: false })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制配置码' })).toBeInTheDocument()
     expect(screen.getByText(/配置码 24 小时内有效/)).toBeInTheDocument()
-    localRuntime.enabled = false
   })
 
   it('explains when the Server has no configured deployment code', async () => {
