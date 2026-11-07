@@ -11,6 +11,8 @@ export interface CredentialCandidates {
   /** 该团队当前「自动带上」的凭证 id（新建任务默认集合）。 */
   autoIds: number[]
   loaded: boolean
+  /** 候选加载失败的原因；空态与失败态要分开，不能把失败显示成「暂无可用凭证」。 */
+  error: string | null
 }
 
 const byName = (a: { name: string; id: number }, b: { name: string; id: number }) =>
@@ -32,6 +34,7 @@ export function useCredentialCandidates(
 
   const credentials = useCredentialStore((state) => state.credentials)
   const globalLoaded = useCredentialStore((state) => state.loaded)
+  const globalError = useCredentialStore((state) => state.error)
   const fetchCredentials = useCredentialStore((state) => state.fetchCredentials)
 
   useEffect(() => {
@@ -131,5 +134,5 @@ export function useCredentialCandidates(
     [credentials, teamId],
   )
 
-  return { items, groups, autoIds, loaded: globalLoaded }
+  return { items, groups, autoIds, loaded: globalLoaded, error: globalError }
 }

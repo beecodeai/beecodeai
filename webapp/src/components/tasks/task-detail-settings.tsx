@@ -463,7 +463,13 @@ export function TaskDetailSettings({
         </FormCard>
 
         {/* 任务凭证：独立卡片，卡内动作即时生效，位于定义卡与操作卡之间 */}
-        <TaskCredentialCard taskId={task.id} closed={isClosed} canEdit={!isClosed} />
+        <TaskCredentialCard
+          taskId={task.id}
+          teamId={task.teamId}
+          closed={isClosed}
+          canEdit={!isClosed}
+          canAdd={isPending && task.isRecurring}
+        />
 
         {/* 操作卡：负责人 → 关注动态 → 置顶 → 父任务 */}
         <FormCard className="mt-5">

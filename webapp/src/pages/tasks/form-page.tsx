@@ -308,6 +308,7 @@ export function TaskFormPage() {
           submitting={submitting}
           initialDraft={draftStore?.getState()}
           onLeave={() => navigate(-1)}
+          onCreateCredential={() => navigate('/credentials/create')}
           {...(draftStore ? { draftStore } : {})}
         />
       )}

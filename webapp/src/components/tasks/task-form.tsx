@@ -53,6 +53,7 @@ import {
   type CreateTaskDraftStore,
   clearCreateTaskDraft,
 } from '@/services/create-task-draft-store.js'
+import { useCredentialStore } from '@/services/credential-store'
 import type { RepoConfig } from '@/services/repo-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 import type { TeamConfig } from '@/services/team-store.js'
@@ -86,6 +87,8 @@ interface TaskFormProps {
   draftStore?: CreateTaskDraftStore
   /** 确认离开后怎么走（通常是 navigate(-1)）；不传时由调用方处理 */
   onLeave?: () => void
+  /** 弹层里「去凭证页新建」的跳转；不传（单测/独立使用）时不显示该入口 */
+  onCreateCredential?: () => void
   /** 供页面返回按钮调用：有内容时弹「保留当前内容？」 */
   ref?: Ref<TaskFormHandle>
 }
@@ -106,6 +109,7 @@ export function TaskForm({
   initialDraft,
   draftStore,
   onLeave,
+  onCreateCredential,
   ref,
 }: TaskFormProps) {
   const counts = useTeamOpenTaskCounts()
@@ -288,6 +292,20 @@ export function TaskForm({
     return { id, label: item?.label ?? `#${id}`, tag: item?.tag ?? '' }
   })
 
+  // 已选的在弹层里置灰（不隐藏）；点一条即加入并关闭 —— 三处选择器统一「分组 + 搜索 + 单选」。
+  const credentialPickerGroups = useMemo(
+    () =>
+      credentialCandidates.groups.map((group) => ({
+        ...group,
+        items: group.items.map((item) =>
+          credentialIds.includes(Number(item.id))
+            ? { ...item, disabled: true, disabledDescription: '已添加' }
+            : item,
+        ),
+      })),
+    [credentialCandidates.groups, credentialIds],
+  )
+
   // 只有用户真的改过选择才显式传 credentialIds；未改则交给服务端按团队自动授权播种。
   const explicitCredentialIds = credentialTouched ? { credentialIds } : {}
 
@@ -462,24 +480,29 @@ export function TaskForm({
       <PickerModal
         visible={credentialPickerOpen}
         title="选择任务凭证"
-        mode="multi"
-        items={credentialCandidates.items}
+        groups={credentialCandidates.error ? [] : credentialPickerGroups}
         loading={!credentialCandidates.loaded}
-        selectedIds={credentialIds}
-        onToggle={(item) => {
+        onSelect={(item) => {
           if (typeof item.id !== 'number') return
-          const id = item.id
-          setCredentialIds((prev) =>
-            prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id],
-          )
+          setCredentialIds((prev) => [...prev, item.id as number])
           setCredentialTouched(true)
+          setCredentialPickerOpen(false)
         }}
-        onConfirm={() => setCredentialPickerOpen(false)}
         onClose={() => setCredentialPickerOpen(false)}
         searchable
         searchPlaceholder="搜索凭证"
         searchEmptyText="没有找到匹配的凭证"
-        emptyText="暂无可用凭证"
+        emptyText={credentialCandidates.error ? '凭证加载失败' : '暂无可用凭证'}
+        emptyAction={
+          credentialCandidates.error
+            ? {
+                label: '重试',
+                onClick: () => void useCredentialStore.getState().refreshCredentials(),
+              }
+            : credentialPickerGroups.length === 0 && onCreateCredential
+              ? { label: '去凭证页新建', onClick: onCreateCredential }
+              : undefined
+        }
       />
 
       <Drawer

@@ -270,6 +270,8 @@ describe('TaskDetailSettings', () => {
         getCredentials: mocks.getCredentials,
         revokeCredential,
       },
+      // 凭证卡会用 useCredentialCandidates 拉一次候选
+      credential: { list: vi.fn().mockResolvedValue([]) },
     }
     mocks.getCredentials.mockResolvedValue({
       items: [

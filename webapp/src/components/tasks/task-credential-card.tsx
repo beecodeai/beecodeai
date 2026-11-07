@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import type { PickerGroup, PickerItem } from '@/components/picker-modal.js'
+import { PickerModal } from '@/components/picker-modal.js'
+import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
 import { FormCard } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
 import type {
@@ -12,8 +15,11 @@ import { useCredentialStore } from '@/services/credential-store'
 
 interface TaskCredentialCardProps {
   taskId: number
+  teamId: number
   closed: boolean
   canEdit: boolean
+  /** 是否允许添加：仅「未关闭 + 待办 + 重复任务」。 */
+  canAdd?: boolean
 }
 
 const UNAVAILABLE_TEXT: Record<TaskCredentialUnavailableReason, string> = {
@@ -30,14 +36,23 @@ function sourceTag(item: TaskCredentialSummary): string {
   return item.source === 'auto' ? team + ' · 自动' : team
 }
 
-export function TaskCredentialCard({ taskId, closed, canEdit }: TaskCredentialCardProps) {
+export function TaskCredentialCard({
+  taskId,
+  teamId,
+  closed,
+  canEdit,
+  canAdd = false,
+}: TaskCredentialCardProps) {
   const navigate = useNavigate()
   const [items, setItems] = useState<TaskCredentialSummary[]>([])
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [busyId, setBusyId] = useState<number | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [authorizing, setAuthorizing] = useState(false)
   const editable = canEdit && !closed
+  const candidates = useCredentialCandidates(teamId, canAdd)
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey 是刷新触发器
   useEffect(() => {
@@ -72,6 +87,21 @@ export function TaskCredentialCard({ taskId, closed, canEdit }: TaskCredentialCa
     void useCredentialStore.getState().refreshCredentials()
   }
 
+  // 已有凭证不隐藏：整组照常列出，已授权的置灰标「已添加」。
+  const authorizedIds = useMemo(() => new Set(items.map((item) => item.id)), [items])
+  const pickerGroups = useMemo<PickerGroup[]>(
+    () =>
+      candidates.groups.map((group) => ({
+        ...group,
+        items: group.items.map((item) =>
+          authorizedIds.has(Number(item.id))
+            ? { ...item, disabled: true, disabledDescription: '已添加' }
+            : item,
+        ),
+      })),
+    [candidates.groups, authorizedIds],
+  )
+
   const handleRevoke = async (item: TaskCredentialSummary) => {
     const client = getClient()
     if (!client) return
@@ -102,6 +132,28 @@ export function TaskCredentialCard({ taskId, closed, canEdit }: TaskCredentialCa
     }
   }
 
+  const handleAuthorize = async (item: PickerItem) => {
+    const client = getClient()
+    if (!client || typeof item.id !== 'number' || authorizing) return
+    setAuthorizing(true)
+    // 选中即关闭：慢请求时用户也能立刻看到结果去向；成功/失败由 toast 反馈。
+    setPickerOpen(false)
+    try {
+      await client.task.authorizeCredential({ taskId, credentialId: item.id })
+      toast.success('已添加')
+      reload()
+    } catch (error) {
+      toast.error(errorText(error))
+      reload()
+    } finally {
+      setAuthorizing(false)
+    }
+  }
+
+  // 只读态（关闭 / 无权限）一律不给入口，别只依赖调用方传对 canAdd
+  const showAdd = canAdd && !closed && canEdit && loaded && !failed
+  const candidatesFailed = candidates.error !== null
+
   return (
     <FormCard className="mt-5">
       <div className="px-4 py-3.5">
@@ -118,7 +170,9 @@ export function TaskCredentialCard({ taskId, closed, canEdit }: TaskCredentialCa
         ) : items.length === 0 ? (
           <div className="mt-2">
             <div className="text-[15px] text-muted-foreground">暂无生效凭证</div>
-            <div className="mt-1 text-[12px] text-muted-foreground">在对话中引用凭证即可授权</div>
+            {!showAdd && (
+              <div className="mt-1 text-[12px] text-muted-foreground">在对话中引用凭证即可授权</div>
+            )}
           </div>
         ) : (
           <div className="mt-1">
@@ -159,6 +213,15 @@ export function TaskCredentialCard({ taskId, closed, canEdit }: TaskCredentialCa
             })}
           </div>
         )}
+        {showAdd && (
+          <button
+            type="button"
+            onClick={() => setPickerOpen(true)}
+            className="mt-2 flex h-9 w-full items-center justify-center rounded-lg border border-dashed border-border text-[14px] text-muted-foreground active:bg-muted/40"
+          >
+            + 添加凭证
+          </button>
+        )}
         {closed && (
           <p className="mt-2 text-[12px] text-muted-foreground">任务已关闭，任务凭证只读。</p>
         )}
@@ -166,6 +229,31 @@ export function TaskCredentialCard({ taskId, closed, canEdit }: TaskCredentialCa
           <p className="mt-2 text-[12px] text-muted-foreground">你没有管理任务凭证的权限。</p>
         )}
       </div>
+      <PickerModal
+        visible={pickerOpen}
+        title="选择任务凭证"
+        groups={candidatesFailed ? [] : pickerGroups}
+        loading={!candidates.loaded}
+        onSelect={(item) => void handleAuthorize(item)}
+        searchable
+        searchPlaceholder="搜索凭证"
+        searchEmptyText="没有找到匹配的凭证"
+        emptyText={candidatesFailed ? '凭证加载失败' : '暂无可用凭证'}
+        emptyAction={
+          candidatesFailed
+            ? {
+                label: '重试',
+                onClick: () => void useCredentialStore.getState().refreshCredentials(),
+              }
+            : pickerGroups.length === 0
+              ? {
+                  label: '去凭证页新建',
+                  onClick: () => navigate('/credentials/create'),
+                }
+              : undefined
+        }
+        onClose={() => setPickerOpen(false)}
+      />
     </FormCard>
   )
 }
