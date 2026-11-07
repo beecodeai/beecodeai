@@ -176,6 +176,8 @@ describe('TaskCredentialCard', () => {
     expect(screen.getByText('任务已关闭')).toBeTruthy()
     expect(screen.getAllByText('移除')).toHaveLength(3)
     expect(screen.getAllByText('删除')).toHaveLength(2)
+    // 软删除的凭证不应显示「已删除」标记
+    expect(screen.queryByText('已删除')).toBeNull()
   })
 
   it('只有可添加时才出现「+ 添加凭证」', async () => {
