@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-/** Windows host 设置文件；与 Rust 侧 `host/settings.rs` 共用同一 schema。 */
+/** Windows 桌面端设置文件；与 Rust 侧 `desktop/settings.rs` 共用同一 schema。 */
 export interface StoredWindowsDesktopSettings {
   keepAwake?: boolean
   runAsAdmin?: boolean

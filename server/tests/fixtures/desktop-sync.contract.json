@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "endpoint": "daemon/desktop/sync",
-  "description": "Shared contract fixture for the daemon upgrade control plane. Consumed by the real Server test (server/tests/business/daemon-host-sync-contract.test.ts) and the daemon host client contract test (Rust: daemon/desktop/src-tauri/src/tests.rs). Do not fork; edit one side only.",
+  "description": "Shared contract fixture for the daemon upgrade control plane. Consumed by the real Server test (server/tests/business/daemon-desktop-sync-contract.test.ts) and the desktop client contract test (Rust: daemon/desktop/src-tauri/src/tests.rs). Do not fork; edit one side only.",
   "auth": {
     "header": "authorization",
     "scheme": "Computer",

@@ -41,6 +41,20 @@
 - Run B 需要产品含 P1a：Windows 下 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 存在时 `print_export_html` 走 WebView2 `PrintToPdf` 写固定 `t5-export.pdf`（A4）；env 未设置的 release 构建 Run B 必 fail，不能当 PDF 证据。
 - 探索控件：python acceptance.py --phase dump --out <dir>。
 
+## 只取一段界面证据（WebView2 CDP）
+
+不需要跑完整 t4/t5、只想截某个页面状态（比如某个开关的前后态）时，可以给 app 加 WebView2 调试端口，用 CDP 直接驱动页面，比"计划任务 + 坐标点击"稳：
+
+    set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222
+
+- 目标列表：`http://127.0.0.1:9222/json`；页面里可以直接查 DOM（元素坐标、`[role=switch]` 状态）。
+- 点击用 `Input.dispatchMouseEvent`（mousePressed/mouseReleased）：这是真实输入事件，WebView 会当作用户点击，不受 DPI/窗口位置影响。
+- 截图用 `Page.captureScreenshot`：拿到纯 webview 画面，不会被控制台窗口或别的窗口挡住。
+- 和 `--force-renderer-accessibility` 可以一起给（同一个 env，空格分隔）。
+- host 连不到 127.0.0.1 时先 `ssh -L 9222:127.0.0.1:9222 <机器>` 转发，再在本机驱动。
+
+UIA harness 适合整窗/安装/多步流程；CDP 适合页面内部状态的取证，两者不冲突。
+
 ## 产物与判定
 
 - <out>/actions.jsonl：每步 step/action/method/expected/result/before/after/screenshot(size,variance)。

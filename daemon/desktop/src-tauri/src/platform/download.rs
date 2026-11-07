@@ -1,6 +1,6 @@
 //! 桌面文件下载的纯逻辑（不依赖 tauri/gui）：先写同目录临时文件，成功后 rename。
 //!
-//! 放在非 gui 模块，便于 cargo test --no-default-features（test:rust:host）覆盖，
+//! 放在非 gui 模块，便于 cargo test --no-default-features（test:rust:desktop）覆盖，
 //! 不需要系统 GTK / WebView。
 
 use std::path::{Path, PathBuf};
