@@ -142,24 +142,33 @@ fn ensure_daemon_build_matches() -> Result<(), String> {
     Ok(())
 }
 
-/// 需要 root 的 daemon 生命周期命令。
-///
-/// macOS 必须提权：system 域的 `launchctl` 操作和 root-owned plist 都要 root。
-/// Windows 不提权：计划任务归当前用户所有，`schtasks` 启停不需要 UAC——这里保持改动前的行为，
-/// 不要因为 macOS 需要就把 Windows 也拖进每次弹 UAC。
-/// Linux 没有 GUI 发布包，仍由 CLI 自己在终端 sudo。
+/// macOS 的 daemon 生命周期必须提权：system 域的 `launchctl` 操作和 root-owned plist 都要 root。
+#[cfg(target_os = "macos")]
+fn lifecycle_needs_elevation() -> bool {
+    true
+}
+
+/// Windows 只在管理员模式（任务 RunLevel=Highest）时提权：Highest 任务普通权限改不动，
+/// `schtasks /Change /ENABLE` 会被系统直接拒绝（实测「错误: 拒绝访问」），点「启动」就成了失败。
+/// 非管理员模式不提权，不把每次启停都拖进 UAC。
+#[cfg(windows)]
+fn lifecycle_needs_elevation() -> bool {
+    !crate::platform::elevate::is_elevated() && resolved_run_as_admin().unwrap_or(false)
+}
+
+/// 需要特权的 daemon 生命周期命令。Linux 没有 GUI 发布包，仍由 CLI 自己在终端 sudo。
 fn run_daemon_lifecycle(arguments: &[&str], action: &str) -> Result<String, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        let arguments: Vec<String> = arguments.iter().map(|value| (*value).to_owned()).collect();
-        return run_daemon_cli_elevated(&arguments, action);
+        if lifecycle_needs_elevation() {
+            let arguments: Vec<String> =
+                arguments.iter().map(|value| (*value).to_owned()).collect();
+            return run_daemon_cli_elevated(&arguments, action);
+        }
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        // 非 macOS 不需要提权：动作名只用于 macOS 的错误文案。
-        let _ = action;
-        run_daemon_cli_with_timeout(arguments, DAEMON_ACTION_TIMEOUT)
-    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = action;
+    run_daemon_cli_with_timeout(arguments, DAEMON_ACTION_TIMEOUT)
 }
 
 /// 以 runas / 系统授权执行 daemon 命令：提权后的进程无法回传 stdout，用结果文件拿结果。

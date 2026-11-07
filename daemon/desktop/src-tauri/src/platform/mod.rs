@@ -44,7 +44,7 @@ pub fn process_alive(pid: u32) -> bool {
 /// Windows：OpenProcess + GetExitCodeProcess，纯原生、零子进程。
 #[cfg(windows)]
 pub fn process_alive(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED};
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
@@ -52,7 +52,10 @@ pub fn process_alive(pid: u32) -> bool {
     const STILL_ACTIVE: u32 = 259;
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
-        return false;
+        // 拒绝访问说明进程存在：管理员模式下的 daemon 是高完整性进程，普通权限的 APP 打不开它。
+        // 把「查不到」当成「不存在」会让 APP 误判守护进程已停止。pid 不存在时 OpenProcess
+        // 返回的是 ERROR_INVALID_PARAMETER，不会被误判成存活。
+        return std::io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
     }
     let mut exit_code: u32 = 0;
     let queried = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
