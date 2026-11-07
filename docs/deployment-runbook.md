@@ -85,7 +85,95 @@ PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、�
 
 ## 4. 外部 Gitea
 
-Gitea 由客户自己部署，BeeCodeAI 只做接入：地址、服务令牌、OIDC 客户端 ID / 密钥填在 `config/server.env`（或登录后在「系统管理 → Git 配置」里改，改完立即生效）。登录源、回调地址、组映射的完整步骤见 [gitea-integration.md](./gitea-integration.md)。
+Gitea 不在安装器管理范围，由使用方手工部署。BeeCodeAI 只做接入：地址、服务令牌、OIDC 客户端 ID / 密钥填在 `config/server.env`（或登录后在「系统管理 → Git 配置」里改，改完立即生效）。登录源、回调地址、组映射的完整步骤见 [gitea-integration.md](./gitea-integration.md)。
+
+### 4.1 手工部署（PostgreSQL）
+
+推荐直接用官方镜像 + 外部 PostgreSQL。数据库配置只写在 `app.ini`，不要再设 `GITEA__database__*` 环境变量——两处写会互相覆盖。
+
+1. 建库与角色（口令自行生成；角色只拥有自己的库）：
+
+   ```sql
+   CREATE ROLE gitea LOGIN PASSWORD '<口令>';
+   CREATE DATABASE gitea OWNER gitea;
+   ```
+
+2. `app.ini` 的 `[database]`：
+
+   ```ini
+   [database]
+   DB_TYPE = postgres
+   HOST = <PG 主机>:5432
+   NAME = gitea
+   USER = gitea
+   PASSWD = <口令>
+   SSL_MODE = disable
+   LOG_SQL = false
+   ```
+
+3. 数据目录先建好 Git SSH 目录并交给容器用户，避免删用户/同步公钥时报 `authorized_keys.tmp: permission denied`：
+
+   ```bash
+   mkdir -p <数据目录>/git/.ssh
+   chown -R 1000:1000 <数据目录>/git
+   chmod 700 <数据目录>/git/.ssh
+   ```
+
+4. 启动容器（与 Server、PostgreSQL 同一 Docker 网络；数据目录必须 bind mount）：
+
+   ```bash
+   docker run -d --name <容器名> --restart unless-stopped \
+     --network <网络> \
+     -p <HTTP 端口>:3000 -p <SSH 端口>:22 \
+     -v <数据目录>:/data \
+     -e GITEA__server__ROOT_URL=<访问地址>/ \
+     -e GITEA__server__DOMAIN=<域名> \
+     -e GITEA__server__SSH_DOMAIN=<域名> \
+     -e GITEA__server__SSH_PORT=<SSH 端口> \
+     -e GITEA__server__SSH_LISTEN_PORT=22 \
+     -e GITEA__actions__ENABLED=true \
+     -e GITEA__security__INSTALL_LOCK=true \
+     gitea/gitea:1.27.3
+   ```
+
+5. `[security] SECRET_KEY` 必须显式设置（随机值）。为空时 Gitea 使用公开默认常量；它只用于加密 `secret` 等数据库字段。
+
+6. 健康检查：`curl -fsS <访问地址>/api/healthz`。
+
+### 4.2 从 SQLite 迁移到 PostgreSQL
+
+Gitea 没有跨数据库迁移命令；用官方 `dump` 的 `--database` 选项生成目标方言的 SQL，再导入空库。
+
+1. 停 Gitea，确保 SQLite 不再写入；备份 `app.ini` 和原始容器参数。
+
+2. 用同一镜像一次性 dump：
+
+   ```bash
+   docker run --rm --user 1000:1000 \
+     -v <数据目录>:/data -v <临时目录>:/dump \
+     gitea/gitea:1.27.3 gitea dump \
+     -c /data/gitea/conf/app.ini -d postgres \
+     --skip-repository --skip-log --skip-index --skip-lfs-data \
+     --skip-attachment-data --skip-package-data \
+     -f /dump/gitea-dump.zip
+   ```
+
+3. 建空库（见 4.1 第 1 步）后导入：
+
+   ```bash
+   unzip -p <临时目录>/gitea-dump.zip gitea-db.sql \
+     | docker exec -i <PG 容器> psql -U <角色> -d <库> -v ON_ERROR_STOP=1
+   ```
+
+4. 把 `app.ini` 的 `[database]` 改为 PostgreSQL，按 4.1 重建容器并启动。
+
+5. 校验：`version` 表、逐表行数、用户/仓库/PR/令牌/runner、clone/push、Actions。
+
+6. 回滚：保留迁移前的 `app.ini` 和 SQLite 文件；启动失败就改回 SQLite 配置、重建容器。确认稳定前不要删 SQLite 文件。
+
+迁移后 Gitea 数据分两处：`/data`（仓库、附件、JWT/SSH 等文件）+ PostgreSQL（用户、仓库元数据、PR、token、runner 等）。备份必须同时覆盖，只快照 `/data` 会漏数据库。
+
+`[security] SECRET_KEY` 为空时使用的是公开默认常量；补随机值前必须先用旧值把 `secret` 等加密字段重新加密，否则 Actions secrets 无法解密。
 
 ## 5. 升级与回滚
 
