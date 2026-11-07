@@ -293,7 +293,11 @@ export async function materializeRepoUse(
     workdirCacheJson: null,
   })
   if (error || !existsSync(target))
-    throw new RpcError('RepoUseFailed', `代码库物化失败：${error ?? '克隆后目录不存在'}`)
+    // 用户要能据此行动：去掉 "failed with exit code N:" 这类原文前缀，只留原因。
+    throw new RpcError(
+      'RepoUseFailed',
+      `代码库物化失败：${error ? cloneFailureReason(error) : '克隆后目录不存在'}`,
+    )
   return { repoId: params.repoId, name: params.name, path: realpathSync(target) }
 }
 

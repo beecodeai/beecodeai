@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   cloneFailureReason,
+  GIT_FAILURE_HINT,
   redactCredentials,
   withFailureReason,
+  withGitNonInteractive,
   withSshHostKeyAcceptance,
 } from '../../src/services/git-command'
 import { LoginShellCommandError } from '../../src/services/login-shell'
@@ -23,8 +25,9 @@ describe('withFailureReason', () => {
     const result = withFailureReason(error)
 
     expect(result).toBeInstanceOf(LoginShellCommandError)
+    // 原文保持不动，后面只多一句通用提示。
     expect((result as Error).message).toBe(
-      'git clone failed with exit code 128: Host key verification failed.',
+      `git clone failed with exit code 128: Host key verification failed.。${GIT_FAILURE_HINT}`,
     )
   })
 
@@ -43,7 +46,7 @@ describe('withFailureReason', () => {
     const message = (withFailureReason(error) as Error).message
 
     expect(message).toBe(
-      'git clone failed with exit code 128: ssh: Could not resolve hostname nonexistent.invalid: Name or service not known',
+      `git clone failed with exit code 128: ssh: Could not resolve hostname nonexistent.invalid: Name or service not known。${GIT_FAILURE_HINT}`,
     )
     expect(message).not.toContain('/home/worker')
   })
@@ -64,6 +67,122 @@ describe('withFailureReason', () => {
 
     expect(message).toContain('https://***@git.example.com/o/r.git/')
     expect(message).not.toContain('glcbt-token')
+  })
+
+  it('shows the git reason as-is plus one generic hint', () => {
+    const error = new LoginShellCommandError(
+      'nonzero_exit',
+      'git clone failed with exit code 128',
+      {
+        exitCode: 128,
+        stderr: Buffer.from(
+          "fatal: could not read Username for 'http://gitea.local:3000': terminal prompts disabled\n",
+        ),
+      },
+    )
+
+    const message = (withFailureReason(error) as Error).message
+
+    // 原始错误原样带上，不分类、不猜原因。
+    expect(message).toContain('could not read Username')
+    expect(message).toContain('terminal prompts disabled')
+    // 只有一句通用提示，不绑定实现细节，也不指向具体产品的配置入口。
+    expect(message).toContain(GIT_FAILURE_HINT)
+    expect(message).not.toContain('Gitea')
+    expect(message).not.toContain('Git 凭据')
+  })
+
+  it('redacts credentials when the failure reason is shown to the user', () => {
+    const error = new LoginShellCommandError(
+      'nonzero_exit',
+      'git clone failed with exit code 128',
+      {
+        exitCode: 128,
+        stderr: Buffer.from(
+          "fatal: could not read Username for 'https://user:secret@git.example.com/o/r.git': terminal prompts disabled\n",
+        ),
+      },
+    )
+
+    const message = (withFailureReason(error) as Error).message
+
+    // 原始错误回到用户面前之后，URL 里的 userinfo 仍必须脱敏。
+    expect(message).toContain('https://***@git.example.com/o/r.git')
+    expect(message).not.toContain('secret')
+  })
+
+  it('recognises the credential failure when a helper noise line comes first', () => {
+    // 实测顺序：凭据助手的噪音行在前，真正的认证失败在后。
+    const error = new LoginShellCommandError(
+      'nonzero_exit',
+      'git clone failed with exit code 128',
+      {
+        exitCode: 128,
+        stderr: Buffer.from(
+          "fatal: Unable to persist credentials with the 'wincredman' credential store.\nfatal: could not read Username for 'http://gitea.local:3000': terminal prompts disabled\n",
+        ),
+      },
+    )
+
+    const message = (withFailureReason(error) as Error).message
+
+    // 选中诊断行（不是助手噪音），同样只附带通用提示。
+    expect(message).toContain('could not read Username')
+    expect(message).toContain(GIT_FAILURE_HINT)
+  })
+
+  it('passes 401 through without guessing why authentication failed', () => {
+    const error = new LoginShellCommandError(
+      'nonzero_exit',
+      'git ls-remote failed with exit code 128',
+      {
+        exitCode: 128,
+        stderr: Buffer.from(
+          "fatal: unable to access 'http://gitea.local:3000/o/r.git/': The requested URL returned error: 401\n",
+        ),
+      },
+    )
+
+    const message = (withFailureReason(error) as Error).message
+
+    // 401 分不清「没带凭据」还是「凭据不对」，所以只给原文 + 通用提示。
+    expect(message).toContain('returned error: 401')
+    expect(message).toContain(GIT_FAILURE_HINT)
+  })
+
+  it('passes Authentication failed through as-is', () => {
+    const error = new LoginShellCommandError(
+      'nonzero_exit',
+      'git clone failed with exit code 128',
+      {
+        exitCode: 128,
+        stderr: Buffer.from("fatal: Authentication failed for 'http://git.example.com/o/r.git/'\n"),
+      },
+    )
+
+    const message = (withFailureReason(error) as Error).message
+
+    expect(message).toContain('Authentication failed')
+    expect(message).toContain(GIT_FAILURE_HINT)
+  })
+
+  it('passes 403 through as-is', () => {
+    const error = new LoginShellCommandError(
+      'nonzero_exit',
+      'git clone failed with exit code 128',
+      {
+        exitCode: 128,
+        stderr: Buffer.from(
+          "fatal: unable to access 'http://gitea.local:3000/o/r.git/': The requested URL returned error: 403\n",
+        ),
+      },
+    )
+
+    const message = (withFailureReason(error) as Error).message
+
+    expect(message).toContain('returned error: 403')
+    expect(message).toContain(GIT_FAILURE_HINT)
+    expect(message).not.toContain('Gitea')
   })
 
   it('leaves errors without stderr untouched', () => {
@@ -95,18 +214,31 @@ describe('redactCredentials', () => {
   })
 })
 
+describe('withGitNonInteractive', () => {
+  it('disables terminal and GUI credential prompts so git fails fast', () => {
+    expect(withGitNonInteractive({ PATH: '/bin' })).toEqual({
+      PATH: '/bin',
+      GIT_TERMINAL_PROMPT: '0',
+      // 空值 = 没有 askpass：不让 git 拉起 GUI 去问口令
+      GIT_ASKPASS: '',
+      GCM_INTERACTIVE: 'never',
+    })
+  })
+})
+
 describe('withSshHostKeyAcceptance', () => {
   it('sets accept-new so the first connection records the host key', () => {
     expect(withSshHostKeyAcceptance({ PATH: '/bin' })).toEqual({
       PATH: '/bin',
-      GIT_SSH_COMMAND: 'ssh -o StrictHostKeyChecking=accept-new',
+      GIT_SSH_COMMAND: 'ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes',
     })
   })
 
   it('appends to an existing GIT_SSH_COMMAND instead of replacing the user command', () => {
     expect(withSshHostKeyAcceptance({ GIT_SSH_COMMAND: 'ssh -o ProxyCommand="nc %h %p"' })).toEqual(
       {
-        GIT_SSH_COMMAND: 'ssh -o ProxyCommand="nc %h %p" -o StrictHostKeyChecking=accept-new',
+        GIT_SSH_COMMAND:
+          'ssh -o ProxyCommand="nc %h %p" -o StrictHostKeyChecking=accept-new -o BatchMode=yes',
       },
     )
   })
