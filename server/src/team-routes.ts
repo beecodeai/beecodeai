@@ -29,6 +29,7 @@ import {
   pushMirrorRpcError,
   stopPushMirrorsForTeam,
 } from './gitea-push-mirror.js'
+import { enqueueGiteaSync, enqueueTeamRepoRows, settleGiteaSync } from './gitea-sync-outbox.js'
 import {
   enqueueTeamSync,
   GITEA_TEAM_ACCESS_BUDGET_MS,
@@ -248,8 +249,10 @@ const teamUpdate: RpcHandler = async (ctx, raw) => {
   }
   const auditActor = await requireAuditActor(ctx)
   const at = now()
+  const nameChanged = p.name !== undefined && p.name !== current.name
+  let outboxRevision: number | null = null
   try {
-    const updated = await orm.transaction(async (tx) => {
+    const { row: updated, outboxRevision: revision } = await orm.transaction(async (tx) => {
       const [locked] = await tx
         .select()
         .from(teams)
@@ -300,15 +303,24 @@ const teamUpdate: RpcHandler = async (ctx, raw) => {
           sourceIp: ctx.sourceIp ?? null,
           requestId: ctx.requestId,
         })
-      return row
+      let revision: number | null = null
+      if (changesOwner || nameChanged) revision = await enqueueGiteaSync(tx, 'team', p.id)
+      if (changesOwner) await enqueueTeamRepoRows(tx, p.id)
+      return { row, outboxRevision: revision }
     })
+    outboxRevision = revision
     clearRepoVisibilityCache()
-    const nameChanged = updated.name !== current.name
     if (changesOwner) ctx.deps.accessChanges.publish([Number(current.ownerUserId)])
     // 改名只改投影，负责人变化会改成员集合；描述变化不触发 Gitea 同步。
     // createTeam:false：不能因为改名给从未开通过的团队凭空建 Gitea 团队。
-    if (changesOwner || nameChanged)
-      void scheduleTeamSync(orm, ctx.deps.secretBox, p.id).catch(logTeamSyncError)
+    if (outboxRevision !== null) {
+      const revision = outboxRevision
+      void scheduleTeamSync(orm, ctx.deps.secretBox, p.id)
+        .then(async (result) => {
+          if (!result.error) await settleGiteaSync(orm, 'team', p.id, revision)
+        })
+        .catch(logTeamSyncError)
+    }
     return await teamDetail(orm, Number(updated.id))
   } catch (error) {
     teamNameConflict(error, p.name ?? String(current.name))
@@ -324,6 +336,7 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
   await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   const at = now()
+  let outboxRevision: number | null = null
   await orm.transaction(async (tx) => {
     const [team] = await tx.select().from(teams).where(eq(teams.id, p.id)).for('update')
     if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.id)
@@ -368,6 +381,7 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
       sourceIp: ctx.sourceIp ?? null,
       requestId: ctx.requestId,
     })
+    outboxRevision = await enqueueGiteaSync(tx, 'team', p.id)
   })
   clearRepoVisibilityCache()
   // 删除已完成 DB 软删；Gitea 收敛失败不阻断删除，失败项保留映射与 error，
@@ -378,6 +392,8 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
     const result = await enqueueTeamSync(p.id, () =>
       syncTeam(orm, ctx.deps.secretBox, p.id, { deadline, createTeam: false }),
     )
+    if (!result.error && outboxRevision !== null)
+      await settleGiteaSync(orm, 'team', p.id, outboxRevision)
     giteaSyncError = result.error?.message ?? null
   } catch (error) {
     console.error('[gitea] 删除团队后同步异常', { teamId: p.id, error })
@@ -411,6 +427,7 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
   if (!user) objectNotFound('user', p.userId)
   const auditActor = await requireAuditActor(ctx)
   const at = now()
+  let outboxRevision: number | null = null
   await orm.transaction(async (tx) => {
     const [lockedTeam] = await tx
       .select({
@@ -448,10 +465,17 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
+      outboxRevision = await enqueueGiteaSync(tx, 'team', p.teamId)
     }
   })
   clearRepoVisibilityCache(p.userId)
-  void scheduleTeamSync(orm, ctx.deps.secretBox, p.teamId).catch(logTeamSyncError)
+  // 重复加已存在成员也保留既有“立即同步一次”的语义；只有真实变化才登记待办。
+  const revision = outboxRevision
+  void scheduleTeamSync(orm, ctx.deps.secretBox, p.teamId)
+    .then(async (result) => {
+      if (!result.error && revision !== null) await settleGiteaSync(orm, 'team', p.teamId, revision)
+    })
+    .catch(logTeamSyncError)
   return { teamId: p.teamId, userId: p.userId }
 }
 
@@ -468,6 +492,7 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
   }
   await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
+  let outboxRevision: number | null = null
   const result = await ctx.deps.committedChanges.transaction(orm, async (tx, changes) => {
     const [team] = await tx.select().from(teams).where(eq(teams.id, p.teamId)).for('update')
     if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
@@ -488,6 +513,7 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
+    if (deleted.length > 0) outboxRevision = await enqueueGiteaSync(tx, 'team', p.teamId)
     const revoked =
       deleted.length > 0
         ? await revokeUserFromOpenTasks(tx, changes, {
@@ -499,8 +525,14 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
     return { removed: deleted.length > 0, ...revoked }
   })
   if (result.removed) ctx.deps.accessChanges.publish([p.userId])
-  if (result.removed)
-    void scheduleTeamSync(orm, ctx.deps.secretBox, p.teamId).catch(logTeamSyncError)
+  if (result.removed && outboxRevision !== null) {
+    const revision = outboxRevision
+    void scheduleTeamSync(orm, ctx.deps.secretBox, p.teamId)
+      .then(async (result) => {
+        if (!result.error) await settleGiteaSync(orm, 'team', p.teamId, revision)
+      })
+      .catch(logTeamSyncError)
+  }
   clearRepoVisibilityCache(p.userId)
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)

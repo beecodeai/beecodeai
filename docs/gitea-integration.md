@@ -192,7 +192,7 @@ GiteaStatus = {
 
 ### 转手 / 删除
 
-本期不在 `computer/delete` 或 owner 变更里自动调 Gitea（Gitea 不可达会阻塞删除）。请先执行「清除 Gitea 身份」再转手/删除；旧 token 也可由管理员在 Gitea 手动撤销。
+`computer/delete` 不再同步调 Gitea：删除请求只软删产品行，并在同一事务登记一条 `computer` 撤权待办；后台 worker 撤销该设备的 `beecodeai-<id>` Gitea 令牌，失败自动重试。删除不被 Gitea 可达性阻塞；转手前仍建议先执行「清除 Gitea 身份」。
 
 ### messages 与错误码
 
@@ -259,10 +259,17 @@ rm -rf "$ACC"
 - REST 只有整仓 `push_mirrors-sync`，没有单条同步；后台执行，超时按 `mirror 数 × 300s + 60s`，不主动短超时（客户端断开会让 Gitea 提前结束且状态不落库）。
 - 前端轮询窗口与服务端超时解耦：固定 60s，超过后停轮询并提示「仍在后台同步，稍后刷新」；轮询请求异常提示「结果未知，稍后刷新」。两者都不谎报成功，用户可手动刷新。
 - 200/422 都重新拉列表，按每条 `last_error/last_update` 展示；422 不当整体失败。同步中添加目标会排队，当前结束后补跑一次。
-- 删除代码库/团队前停全部 mirror；Gitea 不可达、服务令牌失效、镜像功能关闭时 fail-closed，删除被阻塞，文案按原因区分。Gitea 未配置或地址非法时读不到也停不了 mirror，按没有可停的 mirror 处理，不阻塞删除。
+- 删除代码库前停全部 mirror；Gitea 不可达、服务令牌失效、镜像功能关闭、**未配置或配置不完整**时 fail-closed，删除被拒绝，文案按原因区分。删除团队沿用原行为：未配置或地址非法时按没有可停的 mirror 处理。
 - `repoMissing` 只让「代码同步」页签报错，代码库其它页签照常可用；空源仓不特殊处理。
 - 审计 action 为 `repo/pushMirrorAdd` / `repo/pushMirrorDelete`，含完整目标 URL（不含凭据，URL 本身禁止带 user:pass）、remoteName、username；不记 token。
 - 不做 pull mirror / bridge / SSH / LFS / Wiki；团队与成员访问以艺爪为真源，由 `gitea-team-sync` 同步到 Gitea。
+
+## 撤权与同步队列
+
+- 产品动作（停用/启用账号、升降超管、删设备、团队成员变化、删代码库）在同一事务写 `giteaSyncOutbox`；单实例 worker 串行取一条，成功按 revision CAS 销账，失败 5s→300s 退避。
+- 「系统管理 → Git 配置」只有一张「代码托管同步」卡：未配置 / 已同步 / 同步中 · 自动处理 N 条[ · K 项重试中]；最多列 5 条自动重试中的异常，没有逐条重试按钮。
+- Gitea 仓库已被删除时**不入队**：`syncRepo` 不重建，只写 `repos.giteaSyncError`、清 `gitUrl`，详情页显示不可用；用户在详情页显式选择重建才创建空仓库。团队同步发现 404 同样只写 repo 错误、不入队。
+- `gitea/syncAll` 是超管显式一次性对齐：先预检，再登记全部用户、已删设备、相关团队和全部未删除活库；不做启动扫描。
 
 ## 已知缺口
 
@@ -271,3 +278,4 @@ rm -rf "$ACC"
 - iOS 未验证；macOS / Windows 未做真机验证。
 - 电脑页 3s / 5 分钟轮询与 Git 配置页 issuer 提示由 T2（44189）落地并验收；本文档按最终行为描述。
 - Gitea 分支保护仍需手工配置。
+- 管理页没有「哪些库的 Gitea 仓库被删」的全局清单，只能看代码库详情页或用户报障；负责人首次登录 Gitea 后也要等下一次负责人变化或手动「全部同步」才拿到仓库 admin。

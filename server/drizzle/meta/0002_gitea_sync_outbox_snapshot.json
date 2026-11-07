@@ -1,6 +1,6 @@
 {
-  "id": "f4f3657e-ed36-4d8e-a87f-ef7fdcdef7ca",
-  "prevId": "0d108699-118a-451c-9ffc-885cc449d30e",
+  "id": "ed23b037-a263-4cb7-b4df-5d7b72e9812f",
+  "prevId": "f4f3657e-ed36-4d8e-a87f-ef7fdcdef7ca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1383,6 +1383,134 @@
         "credentials_auto_team": {
           "name": "credentials_auto_team",
           "value": "\"credentials\".\"autoMaterialize\" = false OR \"credentials\".\"teamId\" IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.giteaSyncOutbox": {
+      "name": "giteaSyncOutbox",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "giteaSyncOutbox_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "targetKind": {
+          "name": "targetKind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "targetId": {
+          "name": "targetId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "availableAt": {
+          "name": "availableAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lastError": {
+          "name": "lastError",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_giteaSyncOutbox_target": {
+          "name": "idx_giteaSyncOutbox_target",
+          "columns": [
+            {
+              "expression": "targetKind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "targetId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_giteaSyncOutbox_due": {
+          "name": "idx_giteaSyncOutbox_due",
+          "columns": [
+            {
+              "expression": "availableAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "giteaSyncOutbox_targetKind": {
+          "name": "giteaSyncOutbox_targetKind",
+          "value": "\"giteaSyncOutbox\".\"targetKind\" IN ('user', 'computer', 'team', 'repo')"
         }
       },
       "isRLSEnabled": false

@@ -184,6 +184,7 @@ export class BeeCodeAIServer {
     await dependencies.search.start()
     dependencies.scheduler.start()
     dependencies.auditRetention.start()
+    dependencies.giteaSyncWorker.start()
     console.log(`BeeCodeAI Server listening on http://${host}:${address.port}`)
     return { host, port: address.port }
   }
@@ -199,6 +200,7 @@ export class BeeCodeAIServer {
   private async stopInternal(): Promise<void> {
     const server = this.httpServer
     this.httpServer = null
+    await this.dependencies?.giteaSyncWorker.stop()
     await this.dependencies?.scheduler.stop()
     await this.dependencies?.search.stop()
     await this.dependencies?.auditRetention.stop()

@@ -16,42 +16,27 @@ export interface GiteaSyncSelfResult {
   error: { code: string; message: string } | null
 }
 
-/** 失败列表里的代码库项；giteaRepoName 非空 + gitUrl 空 = Gitea 仓库不可用。 */
-export interface GiteaRepoSyncFailure {
-  kind: 'repo'
-  id: number
+export type GiteaSyncKind = 'user' | 'computer' | 'team' | 'repo'
+
+export interface GiteaSyncRecentError {
+  kind: GiteaSyncKind
   name: string
-  teamName: string
-  gitUrl: string | null
-  giteaRepoName: string | null
   error: string
 }
 
-/** 失败列表里的团队项；deleted + error 空 = 已删团队仍保留映射（同步未完成）。 */
-export interface GiteaTeamSyncFailure {
-  kind: 'team'
-  id: number
-  name: string
-  deleted: boolean
-  error: string | null
+/** gitea/syncStatus：只读自动同步队列；不能自动收敛的错误不在其中。 */
+export interface GiteaSyncStatus {
+  configured: boolean
+  pendingCount: number
+  retryingCount: number
+  recentErrors: GiteaSyncRecentError[]
 }
 
-export interface GiteaSyncFailures {
-  repos: GiteaRepoSyncFailure[]
-  teams: GiteaTeamSyncFailure[]
-}
-
-export interface GiteaRetrySyncParams {
-  kind: 'repo' | 'team'
-  id: number
-}
-
-export interface GiteaRetrySyncResult {
-  kind: 'repo' | 'team'
-  id: number
-  ok: boolean
-  errorCode: string | null
-  error: string | null
+export interface GiteaSyncAllResult {
+  users: number
+  computers: number
+  teams: number
+  repos: number
 }
 
 /** 配置任务阶段；仅 status=configuring 时有值。 */

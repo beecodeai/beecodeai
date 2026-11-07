@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { repos, teamMembers, teams } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
+import { enqueueGiteaSync } from '../../src/gitea-sync-outbox.js'
+import { GiteaSyncWorker } from '../../src/gitea-sync-worker.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { giteaRepoName, giteaTeamName } from '../../src/slug-name.js'
@@ -26,9 +28,11 @@ type FakeServer = { url: string; close: () => Promise<void> }
 let center: Server
 let base: string
 let target: OpenTestDatabase
+let deps: ReturnType<typeof createServerDependencies>
 let ownerToken: string
 let peerToken: string
 let strangerToken: string
+let superToken: string
 let ownerId: number
 let peerId: number
 let pendingId: number
@@ -165,8 +169,9 @@ beforeEach(async () => {
   ownerToken = await seedHumanSession(target.database, 'builtin-owner')
   peerToken = await seedHumanSession(target.database, 'builtin-peer')
   strangerToken = await seedHumanSession(target.database, 'builtin-stranger')
+  superToken = await seedHumanSession(target.database, 'builtin-super', { isSuperAdmin: true })
   const pendingToken = await seedHumanSession(target.database, 'builtin-pending')
-  const deps = createServerDependencies(target.database, {
+  deps = createServerDependencies(target.database, {
     daemonTransport: createTestDaemonTransport(target.database),
     publicUrl: 'https://center.example.test',
     attachmentDir,
@@ -739,5 +744,116 @@ describe('builtin_gitea units failure mapping', () => {
     expect(String(provision.body.giteaSyncError)).not.toContain('同名团队')
     const row = await repoRow(id)
     expect(row.gitUrl).toBe(created.gitUrl)
+  })
+})
+
+describe('repo delete convergence', () => {
+  it('archives, clears collaborators, detaches the product team and keeps data', async () => {
+    const created = await createBuiltinRepo('删库验收')
+    const id = Number(created.id)
+    const row = await repoRow(id)
+    const fakeRepo = [...fake.repos.values()].find(
+      (entry) => entry.name === String(row.giteaRepoName),
+    )
+    if (!fakeRepo) throw new Error('gitea repo missing')
+    const giteaRepoId = fakeRepo.id
+    const team = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    if (!team) throw new Error('team missing')
+    fake.attachTeam(fakeRepo, team.id)
+    fake.collaborators.set(giteaRepoId, [{ login: 'outsider' }])
+    expect(fake.repoTeams.get(giteaRepoId)?.has(team.id)).toBe(true)
+
+    const deleted = await rpc('repo/delete', { id })
+    expect(deleted.response.status).toBe(200)
+
+    const worker = new GiteaSyncWorker(target.database.orm, deps.secretBox)
+    while (await worker.runOnce()) {
+      // 删库收尾只有这一条 repo 行。
+    }
+
+    expect(fake.repos.get(giteaRepoId)?.archived).toBe(true)
+    expect(fake.collaborators.get(giteaRepoId) ?? []).toEqual([])
+    expect(fake.repoTeams.get(giteaRepoId)?.has(team.id) ?? false).toBe(false)
+    expect(fake.repos.has(giteaRepoId)).toBe(true)
+    const [dbRow] = await target.database.orm
+      .select({ deletedAt: repos.deletedAt })
+      .from(repos)
+      .where(eq(repos.id, id))
+    expect(dbRow?.deletedAt).not.toBeNull()
+  })
+})
+
+describe('gitea sync api', () => {
+  it('syncStatus is superadmin-only; syncAll registers users and teams', async () => {
+    await createBuiltinRepo('同步验收')
+    await enqueueGiteaSync(target.database.orm, 'user', ownerId, { lastError: '测试失败' })
+
+    const denied = await rpc('gitea/syncStatus', {}, humanHeaders(ownerToken))
+    expect(denied.response.status).toBe(403)
+
+    const status = await rpc('gitea/syncStatus', {}, humanHeaders(superToken))
+    expect(status.response.status).toBe(200)
+    expect(status.body.pendingCount).toBeGreaterThanOrEqual(1)
+    expect(status.body.retryingCount).toBe(1)
+    const errors = status.body.recentErrors as Array<Record<string, unknown>>
+    expect(errors[0]).toMatchObject({ kind: 'user', error: '测试失败' })
+    expect(String(errors[0]?.name)).toBeTruthy()
+
+    const all = await rpc('gitea/syncAll', {}, humanHeaders(superToken))
+    expect(all.response.status).toBe(200)
+    const totals = all.body as { users: number; teams: number }
+    expect(totals.users).toBeGreaterThanOrEqual(3)
+    expect(totals.teams).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('detach retry', () => {
+  it('worker retries a failed detach and removes the old team', async () => {
+    const created = await createBuiltinRepo('detach重试')
+    const id = Number(created.id)
+    const repoName = String(created.giteaRepoName)
+    const giteaRepo = [...fake.repos.values()].find((entry) => entry.name === repoName)
+    if (!giteaRepo) throw new Error('gitea repo missing')
+    const [oldTeam] = await target.database.orm
+      .select({ giteaTeamId: teams.giteaTeamId })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+    const oldTeamId = Number(oldTeam?.giteaTeamId)
+    expect(oldTeamId).toBeGreaterThan(0)
+
+    const [newTeam] = await target.database.orm
+      .insert(teams)
+      .values({
+        ownerUserId: ownerId,
+        name: '重试团队',
+        description: null,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .returning({ id: teams.id })
+    fake.overrides.push({
+      method: 'DELETE',
+      path:
+        '/api/v1/teams/' +
+        String(oldTeamId) +
+        '/repos/' +
+        fake.org +
+        '/' +
+        encodeURIComponent(repoName),
+      status: 500,
+    })
+
+    const updated = await rpc('repo/update', { id, teamId: Number(newTeam?.id) })
+    expect(String(updated.body.giteaSyncError)).toBeTruthy()
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(oldTeamId)).toBe(true)
+
+    fake.overrides.length = 0
+    const worker = new GiteaSyncWorker(target.database.orm, deps.secretBox)
+    while (await worker.runOnce()) {
+      // 这次只剩已失败的那条 repo 待办。
+    }
+    expect(fake.repoTeams.get(giteaRepo.id)?.has(oldTeamId)).toBe(false)
   })
 })

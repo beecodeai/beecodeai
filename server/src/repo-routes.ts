@@ -26,6 +26,7 @@ import {
 } from './gitea-push-mirror.js'
 import { GITEA_SYNC_BUDGET_MS, GiteaRepoError } from './gitea-repo.js'
 import { preflightBuiltinGitea, syncRepo } from './gitea-sync.js'
+import { enqueueGiteaSync } from './gitea-sync-outbox.js'
 import { mapPostgresError, mapRepoNameConflict } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
@@ -912,6 +913,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
             box: ctx.deps.secretBox,
             repo,
             deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
+            failClosedOnConfig: true,
           })
         } catch (error) {
           throw pushMirrorRpcError(error)
@@ -935,6 +937,11 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .where(and(eq(repos.id, p.id), isNull(repos.deletedAt)))
         .returning()
       if (!deleted) objectNotFound('repo', p.id)
+      if (
+        repo.repoType === 'builtin_gitea' &&
+        (repo.giteaRepoId !== null || repo.giteaRepoName !== null)
+      )
+        await enqueueGiteaSync(tx, 'repo', p.id)
       await recordAudit(tx, {
         action: 'repo/delete',
         targetType: 'repo',

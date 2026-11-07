@@ -37,7 +37,6 @@ let ownerToken: string
 let memberToken: string
 let pendingToken: string
 let outsiderToken: string
-let superToken: string
 let ownerId: number
 let memberId: number
 let pendingId: number
@@ -150,7 +149,6 @@ beforeEach(async () => {
   memberToken = await seedHumanSession(target.database, 'team-member')
   pendingToken = await seedHumanSession(target.database, 'team-pending')
   outsiderToken = await seedHumanSession(target.database, 'team-outsider')
-  superToken = await seedHumanSession(target.database, 'team-super', { isSuperAdmin: true })
   deps = createServerDependencies(target.database, {
     daemonTransport: createTestDaemonTransport(target.database),
     publicUrl: 'https://center.example.test',
@@ -546,12 +544,11 @@ describe('团队 Gitea 访问同步', () => {
 
     fake.overrides.length = 0
     fake.requests.length = 0
-    const retry = await rpc(
-      'gitea/retrySync',
-      { kind: 'team', id: teamId },
-      humanHeaders(superToken),
-    )
-    expect(retry.body.ok).toBe(true)
+    const retry = await syncTeam(target.database.orm, deps.secretBox, teamId, {
+      deadline: Date.now() + 20_000,
+      createTeam: false,
+    })
+    expect(retry.error).toBeNull()
     expect(fake.teams.get(giteaTeamId)?.name).toBe('deleted-' + String(teamId))
     ;[row] = await target.database.orm.select().from(teams).where(eqTeam())
     expect(row?.giteaTeamId).toBeNull()
@@ -576,12 +573,11 @@ describe('团队 Gitea 访问同步', () => {
 
     fake.overrides.length = 0
     fake.requests.length = 0
-    const retry = await rpc(
-      'gitea/retrySync',
-      { kind: 'team', id: teamId },
-      humanHeaders(superToken),
-    )
-    expect(retry.body.ok).toBe(true)
+    const retry = await syncTeam(target.database.orm, deps.secretBox, teamId, {
+      deadline: Date.now() + 20_000,
+      createTeam: false,
+    })
+    expect(retry.error).toBeNull()
     expect(fake.teams.get(giteaTeamId)?.name).toBe('deleted-' + String(teamId))
     expect(fake.teamMembers.get(giteaTeamId)?.size ?? 0).toBe(0)
     expect(fake.requestsMatching('PUT', '/teams/')).toHaveLength(0)
@@ -659,12 +655,11 @@ describe('团队 Gitea 访问同步', () => {
 
     fake.overrides.length = 0
     fake.requests.length = 0
-    const retry = await rpc(
-      'gitea/retrySync',
-      { kind: 'team', id: teamId },
-      humanHeaders(superToken),
-    )
-    expect(retry.body.ok).toBe(true)
+    const retry = await syncTeam(target.database.orm, deps.secretBox, teamId, {
+      deadline: Date.now() + 20_000,
+      createTeam: false,
+    })
+    expect(retry.error).toBeNull()
     expect(fake.repoTeams.get(Number(repo.giteaRepoId))?.has(giteaTeamId)).toBe(false)
     expect(fake.teams.get(giteaTeamId)?.name).toBe('deleted-' + String(teamId))
     ;[row] = await target.database.orm.select().from(teams).where(eqTeam())
@@ -686,98 +681,6 @@ describe('团队 Gitea 访问同步', () => {
     expect(row?.giteaTeamId).toBeNull()
     expect(row?.giteaTeamName).toBeNull()
     expect(row?.giteaSyncError).toBeNull()
-  })
-
-  it('syncFailures 只读；含失败库与已删团队，排除软删库', async () => {
-    const now = Date.now()
-    await target.database.orm.update(repos).set({ giteaSyncError: '仓库同步失败' }).where(eqRepo())
-    await target.database.orm.update(teams).set({ giteaSyncError: '团队同步失败' }).where(eqTeam())
-    const [deletedTeam] = await target.database.orm
-      .insert(teams)
-      .values({
-        ownerUserId: ownerId,
-        name: '已删团队',
-        description: null,
-        giteaTeamId: 777,
-        giteaTeamName: 'deleted-777',
-        deletedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning({ id: teams.id })
-    const [deletedRepo] = await target.database.orm
-      .insert(repos)
-      .values({
-        teamId,
-        name: '软删库',
-        repoType: 'builtin_gitea',
-        computerId: null,
-        gitUrl: gitea.url + '/beecodeai/soft-deleted.git',
-        branch: 'main',
-        giteaRepoId: 55,
-        giteaRepoName: 'soft-deleted',
-        giteaSyncError: '软删错误',
-        deletedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning({ id: repos.id })
-    fake.requests.length = 0
-
-    const { body } = await rpc('gitea/syncFailures', {}, humanHeaders(superToken))
-    expect(fake.requests).toHaveLength(0)
-    expect(body.repos).toEqual([
-      {
-        kind: 'repo',
-        id: repoId,
-        name: '内置库',
-        teamName: '产品团队',
-        gitUrl: expect.any(String),
-        giteaRepoName: expect.any(String),
-        error: '仓库同步失败',
-      },
-    ])
-    expect(body.repos.some((item: { id: number }) => item.id === Number(deletedRepo?.id))).toBe(
-      false,
-    )
-    expect(body.teams).toEqual(
-      expect.arrayContaining([
-        { kind: 'team', id: teamId, name: '产品团队', deleted: false, error: '团队同步失败' },
-        {
-          kind: 'team',
-          id: Number(deletedTeam?.id),
-          name: '已删团队',
-          deleted: true,
-          error: null,
-        },
-      ]),
-    )
-  })
-
-  it('retrySync：非超管拒绝、项不存在 NotFound、repo 重试成功', async () => {
-    const denied = await rpc('gitea/syncFailures', {}, humanHeaders(ownerToken))
-    expect(denied.response.status).toBe(403)
-
-    const missing = await rpc(
-      'gitea/retrySync',
-      { kind: 'repo', id: 999999 },
-      humanHeaders(superToken),
-    )
-    expect(missing.response.status).toBe(404)
-
-    await target.database.orm.update(repos).set({ giteaSyncError: '旧错误' }).where(eqRepo())
-    const retry = await rpc(
-      'gitea/retrySync',
-      { kind: 'repo', id: repoId },
-      humanHeaders(superToken),
-    )
-    expect(retry.body.ok).toBe(true)
-    expect(retry.body.error).toBeNull()
-    const [row] = await target.database.orm
-      .select({ error: repos.giteaSyncError })
-      .from(repos)
-      .where(eqRepo())
-    expect(row?.error).toBeNull()
   })
 })
 

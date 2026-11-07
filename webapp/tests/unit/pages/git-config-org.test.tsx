@@ -10,14 +10,14 @@ const updateConfig = vi.fn()
 const testConnection = vi.fn()
 const orgStatus = vi.fn()
 const ensureOrg = vi.fn()
-const syncFailures = vi.fn()
-const retrySync = vi.fn()
+const syncStatus = vi.fn()
+const syncAll = vi.fn()
 const runtime = { user: null as HumanUser | null }
 
 vi.mock('@/app/app-controller', () => ({ useAppRuntime: () => runtime }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    gitea: { config, updateConfig, testConnection, orgStatus, ensureOrg, syncFailures, retrySync },
+    gitea: { config, updateConfig, testConnection, orgStatus, ensureOrg, syncStatus, syncAll },
   }),
 }))
 
@@ -66,8 +66,13 @@ beforeEach(() => {
   testConnection.mockReset()
   orgStatus.mockReset().mockResolvedValue(org())
   ensureOrg.mockReset()
-  syncFailures.mockReset().mockResolvedValue({ repos: [], teams: [] })
-  retrySync.mockReset()
+  syncStatus.mockReset().mockResolvedValue({
+    configured: true,
+    pendingCount: 0,
+    retryingCount: 0,
+    recentErrors: [],
+  })
+  syncAll.mockReset()
   runtime.user = SUPER
   useGitConfigStore.getState().reset()
 })

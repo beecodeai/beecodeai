@@ -9,7 +9,7 @@ import { ServerConfigForm } from '@/components/server-config-form'
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { GitConfigOrgCard } from '@/pages/git-config-org-card'
-import { GitConfigSyncFailuresCard } from '@/pages/git-config-sync-failures-card'
+import { GitConfigSyncCard } from '@/pages/git-config-sync-card'
 import { getClient } from '@/services/agent-client'
 import { useGitConfigStore } from '@/services/git-config-store'
 import { refreshServerFeatures } from '@/services/server-features-store'
@@ -81,15 +81,13 @@ export function GitConfigPage() {
   const saveConfig = useGitConfigStore((state) => state.saveConfig)
   const testConnection = useGitConfigStore((state) => state.testConnection)
   const loadOrgStatus = useGitConfigStore((state) => state.loadOrgStatus)
-  const loadFailures = useGitConfigStore((state) => state.loadFailures)
   const [dirty, setDirty] = useState(false)
 
   useEffect(() => {
     if (!isSuperAdmin) return
     void loadConfig()
     void loadOrgStatus()
-    void loadFailures()
-  }, [isSuperAdmin, loadConfig, loadOrgStatus, loadFailures])
+  }, [isSuperAdmin, loadConfig, loadOrgStatus])
 
   if (!isSuperAdmin)
     return <PermissionDeniedPage title="Git 配置" hint="Git 配置仅超级管理员可查看" />
@@ -190,7 +188,7 @@ export function GitConfigPage() {
 
           <GitConfigOrgCard dirty={dirty} />
 
-          <GitConfigSyncFailuresCard />
+          <GitConfigSyncCard />
         </div>
       </div>
     </PageLayout>

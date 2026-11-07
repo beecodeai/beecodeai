@@ -5,7 +5,7 @@ import type { GiteaOrgConfigRead } from './gitea-config.js'
 import { normalizeGiteaBaseUrl, readGiteaOrgConfig, validateGiteaBaseUrl } from './gitea-config.js'
 import { type GiteaOrgProbe, giteaOrgErrorFor, mapGiteaOrgProbe } from './gitea-org.js'
 import * as gitea from './gitea-repo.js'
-import { detachOtherMappedTeams } from './gitea-sync.js'
+import { detachOtherMappedTeams, markRepoMissing } from './gitea-sync.js'
 import { teamMemberUserIds } from './repo-visibility.js'
 import type { SecretBox } from './secret-box.js'
 import { giteaTeamName } from './slug-name.js'
@@ -368,6 +368,11 @@ async function syncTeamRepos(
         giteaTeamId,
       )
     } catch (error) {
+      const repoError = gitea.toGiteaRepoError(error)
+      if (repoError.code === 'gitea_repo_missing') {
+        await markRepoMissing(orm, Number(repo.id), repoError.message)
+        continue
+      }
       recordFailure(failures, error)
     }
   }

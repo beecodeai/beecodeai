@@ -4,6 +4,7 @@ export { Checkbox } from './checkbox'
 export {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

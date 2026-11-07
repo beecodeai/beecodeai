@@ -61,8 +61,8 @@ const searchStub = {
 const SUPERADMIN_METHODS = [
   'gitea/ensureOrg',
   'gitea/orgStatus',
-  'gitea/retrySync',
-  'gitea/syncFailures',
+  'gitea/syncAll',
+  'gitea/syncStatus',
   'serverConfig/list',
   'serverConfig/update',
   'gitea/testConnection',

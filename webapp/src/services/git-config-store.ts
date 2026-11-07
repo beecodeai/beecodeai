@@ -1,9 +1,5 @@
 import { create } from 'zustand'
-import type {
-  GiteaOrgStatus,
-  GiteaRetrySyncResult,
-  GiteaSyncFailures,
-} from '@/lib/schemas/gitea-api'
+import type { GiteaOrgStatus, GiteaSyncAllResult, GiteaSyncStatus } from '@/lib/schemas/gitea-api'
 import type { ServerConfigListResponse, ServerConfigUpdateEntry } from '@/lib/schemas/search-api'
 import { errorSummary, errorText, formatErrorDetail } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
@@ -31,20 +27,20 @@ interface GitConfigState {
   /** 初始化失败的可读原因；保存成功 / 重新检查时清空。 */
   orgEnsureError: string | null
   orgEnsureDetail: string | null
-  /** 同步失败列表；读取失败时为上一次成功值（可能为 null）。 */
-  failures: GiteaSyncFailures | null
-  failuresError: string | null
-  /** 正在重试的单项 key（kind:id）；null = 没有进行中的重试。 */
-  failureRetrying: string | null
+  /** 自动同步状态；读取失败时为上一次成功值（可能为 null）。 */
+  sync: GiteaSyncStatus | null
+  syncError: string | null
+  syncLoading: boolean
+  syncing: boolean
+  syncAllError: string | null
   loadConfig: () => Promise<void>
   saveConfig: (entries: ServerConfigUpdateEntry[]) => Promise<boolean>
   testConnection: () => Promise<void>
   loadOrgStatus: () => Promise<void>
   /** 返回 created；失败返回 null（错误已写进 orgEnsureError）。 */
   ensureOrg: () => Promise<boolean | null>
-  loadFailures: () => Promise<void>
-  /** 单项重试；失败结果由调用方 toast，列表会自动重读。 */
-  retryFailure: (kind: 'repo' | 'team', id: number) => Promise<GiteaRetrySyncResult>
+  loadSyncStatus: () => Promise<void>
+  syncAll: () => Promise<GiteaSyncAllResult | null>
   reset: () => void
 }
 
@@ -65,9 +61,11 @@ const initialState = {
   orgEnsuring: false,
   orgEnsureError: null as string | null,
   orgEnsureDetail: null as string | null,
-  failures: null as GiteaSyncFailures | null,
-  failuresError: null as string | null,
-  failureRetrying: null as string | null,
+  sync: null as GiteaSyncStatus | null,
+  syncError: null as string | null,
+  syncLoading: false,
+  syncing: false,
+  syncAllError: null as string | null,
 }
 
 /**
@@ -80,7 +78,7 @@ const initialState = {
 export const useGitConfigStore = create<GitConfigState>()((set) => {
   let configRequestId = 0
   let orgRequestId = 0
-  let failuresRequestId = 0
+  let syncRequestId = 0
 
   async function loadConfig(): Promise<void> {
     const requestId = ++configRequestId
@@ -125,19 +123,34 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
     }
   }
 
-  async function loadFailures(): Promise<void> {
-    const requestId = ++failuresRequestId
-    set({ failuresError: null })
+  async function loadSyncStatus(): Promise<void> {
+    const requestId = ++syncRequestId
+    set({ syncLoading: true, syncError: null })
     try {
       const client = getClient()
       if (!client) throw new Error('未连接服务器')
-      const failures = await client.gitea.syncFailures()
-      if (requestId !== failuresRequestId) return
-      set({ failures })
+      const sync = await client.gitea.syncStatus()
+      if (requestId !== syncRequestId) return
+      set({ sync, syncLoading: false })
     } catch (error) {
-      if (requestId !== failuresRequestId) return
-      console.error(error, '[git-config] syncFailures')
-      set({ failuresError: '读取同步失败列表失败，请稍后重试。' })
+      if (requestId !== syncRequestId) return
+      console.error(error, '[git-config] syncStatus')
+      set({ syncLoading: false, syncError: '读取同步状态失败，请稍后重试。' })
+    }
+  }
+
+  async function runSyncAll(): Promise<GiteaSyncAllResult | null> {
+    set({ syncing: true, syncAllError: null })
+    try {
+      const client = getClient()
+      if (!client) throw new Error('未连接服务器')
+      const result = await client.gitea.syncAll()
+      await loadSyncStatus()
+      set({ syncing: false })
+      return result
+    } catch (error) {
+      set({ syncing: false, syncAllError: errorText(error) })
+      return null
     }
   }
 
@@ -211,23 +224,12 @@ export const useGitConfigStore = create<GitConfigState>()((set) => {
         return null
       }
     },
-    loadFailures,
-    retryFailure: async (kind, id) => {
-      set({ failureRetrying: `${kind}:${id}` })
-      try {
-        const client = getClient()
-        if (!client) throw new Error('未连接服务器')
-        const result = await client.gitea.retrySync({ kind, id })
-        await loadFailures()
-        return result
-      } finally {
-        set({ failureRetrying: null })
-      }
-    },
+    loadSyncStatus,
+    syncAll: runSyncAll,
     reset: () => {
       configRequestId += 1
       orgRequestId += 1
-      failuresRequestId += 1
+      syncRequestId += 1
       set(initialState)
     },
   }

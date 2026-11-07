@@ -26,6 +26,7 @@ import { DaemonClientError } from './daemon-client.js'
 import { buildDaemonInstallCommand } from './daemon-install-command.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
+import { enqueueGiteaSync } from './gitea-sync-outbox.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { resolveInstallOrigin } from './request-origin.js'
 import {
@@ -327,6 +328,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
         updatedAt: at,
       })
       .where(eq(computers.id, p.id))
+    await enqueueGiteaSync(tx, 'computer', p.id)
     await recordAudit(tx, {
       action: 'computer/delete',
       targetType: 'computer',

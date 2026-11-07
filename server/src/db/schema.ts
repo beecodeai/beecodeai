@@ -778,3 +778,33 @@ export const auditEvents = pgTable(
       .where(sql`${table.action} = 'daemon/provider/materialize' AND ${table.outcome} = 'success'`),
   ],
 )
+
+/**
+ * Gitea 同步待办：产品侧动作已提交、Gitea 侧尚未落地的唯一持久队列。
+ *
+ * 只装「自动能收敛成功」的工作：撤权、删库收尾、建仓重试。
+ * 不能自动收敛的（Gitea 仓库已被删、重建要人决定）不入队，错误留在对象自己身上。
+ * revision 是 CAS 依据：执行期间有新动作登记时，旧执行不能覆盖/删除新工作。
+ */
+export const giteaSyncOutbox = pgTable(
+  'giteaSyncOutbox',
+  {
+    id: id(),
+    targetKind: text('targetKind').notNull(),
+    targetId: integer('targetId').notNull(),
+    revision: integer('revision').notNull().default(0),
+    attempts: integer('attempts').notNull().default(0),
+    availableAt: timestamp('availableAt').notNull(),
+    lastError: text('lastError'),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    check(
+      'giteaSyncOutbox_targetKind',
+      sql`${table.targetKind} IN ('user', 'computer', 'team', 'repo')`,
+    ),
+    uniqueIndex('idx_giteaSyncOutbox_target').on(table.targetKind, table.targetId),
+    index('idx_giteaSyncOutbox_due').on(table.availableAt, table.id),
+  ],
+)

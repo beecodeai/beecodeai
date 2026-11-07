@@ -32,6 +32,8 @@ export type GiteaDeviceErrorCode =
   | 'gitea_unreachable'
   | 'gitea_service_token_invalid'
   | 'gitea_user_not_found'
+  | 'gitea_user_update_failed'
+  | 'gitea_user_last_admin'
   | 'gitea_token_create_failed'
   | 'gitea_token_revoke_failed'
 
@@ -99,12 +101,19 @@ function tokenEndpointFailure(response: Response, stage: GiteaDeviceStage): neve
  * 按 login_name=<sub> 找 Gitea 用户，取 source_id != 0 的唯一匹配。
  * 找不到返回 null（由调用方决定文案/是否报错）；多个匹配抛错。
  */
+export type GiteaUserRecord = {
+  username: string
+  loginName: string
+  active: boolean
+  isAdmin: boolean
+}
+
 export async function findGiteaUser(
   baseUrl: string,
   serviceToken: string,
   sub: string,
   options: GiteaDeviceOptions & { stage?: GiteaDeviceStage } = {},
-): Promise<{ username: string } | null> {
+): Promise<GiteaUserRecord | null> {
   const fetchImpl = options.fetchImpl ?? fetch
   const response = await giteaFetch(
     fetchImpl,
@@ -138,19 +147,81 @@ export async function findGiteaUser(
       options.stage === 'clear' ? 'gitea_token_revoke_failed' : 'gitea_token_create_failed',
       GITEA_DEVICE_MESSAGES.multipleUsers,
     )
-  return { username: String(matches[0]?.login) }
+  const match = matches[0] as Record<string, unknown>
+  return {
+    username: String(match.login),
+    loginName: typeof match.login_name === 'string' ? match.login_name : '',
+    active: match.active !== false,
+    isAdmin: match.is_admin === true,
+  }
+}
+
+/**
+ * PATCH 用户 active / admin / login_name。login_name 必须传当前值，不能传 username：
+ * Gitea 的 login_name 是 OIDC 映射值，写成用户名后 findGiteaUser 就再也找不到。
+ */
+export async function updateGiteaUser(
+  baseUrl: string,
+  serviceToken: string,
+  username: string,
+  body: { active: boolean; admin: boolean; loginName: string },
+  options: GiteaDeviceOptions = {},
+): Promise<GiteaUserRecord> {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const response = await giteaFetch(
+    fetchImpl,
+    `${baseUrl}/api/v1/admin/users/${encodeURIComponent(username)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        authorization: `token ${serviceToken}`,
+        accept: 'application/json',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        active: body.active,
+        admin: body.admin,
+        login_name: body.loginName,
+      }),
+    },
+    options.timeoutMs ?? GITEA_REQUEST_TIMEOUT_MS,
+  )
+  if (response.status === 404)
+    throw new GiteaDeviceError('gitea_user_not_found', 'Gitea 用户已不存在')
+  if (response.status === 401 || response.status === 403)
+    throw new GiteaDeviceError(
+      'gitea_service_token_invalid',
+      GITEA_DEVICE_MESSAGES.serviceTokenInvalid,
+    )
+  if (response.status === 400) {
+    if (!body.admin) throw new GiteaDeviceError('gitea_user_last_admin', 'Gitea 拒绝了管理员降级')
+    throw new GiteaDeviceError('gitea_user_update_failed', '更新 Gitea 用户失败')
+  }
+  if (!response.ok) throw new GiteaDeviceError('gitea_user_update_failed', '更新 Gitea 用户失败')
+  const json: unknown = await response.json().catch(() => null)
+  if (!isRecord(json) || typeof json.login !== 'string')
+    throw new GiteaDeviceError('gitea_user_update_failed', '更新 Gitea 用户响应格式不符合预期')
+  return {
+    username: json.login,
+    loginName: typeof json.login_name === 'string' ? json.login_name : '',
+    active: json.active !== false,
+    isAdmin: json.is_admin === true,
+  }
 }
 
 /** 列某个 Gitea 用户的 token（翻页到取完）。404：configure → token_create_failed；clear 由调用方按幂等处理。 */
+export type GiteaTokenList = Array<{ id: number; name: string }> & { truncated: boolean }
+
 export async function listGiteaTokens(
   baseUrl: string,
   serviceToken: string,
   username: string,
   options: GiteaDeviceOptions & { stage: GiteaDeviceStage },
-): Promise<Array<{ id: number; name: string }>> {
+): Promise<GiteaTokenList> {
   const fetchImpl = options.fetchImpl ?? fetch
   const timeoutMs = options.timeoutMs ?? GITEA_REQUEST_TIMEOUT_MS
   const all: Array<{ id: number; name: string }> = []
+  let truncated = false
   for (let page = 1; page <= TOKEN_MAX_PAGES; page += 1) {
     const response = await giteaFetch(
       fetchImpl,
@@ -185,8 +256,11 @@ export async function listGiteaTokens(
     )
     all.push(...pageItems.map((entry) => ({ id: Number(entry.id), name: String(entry.name) })))
     if (json.length < TOKEN_PAGE_LIMIT) break
+    if (page === TOKEN_MAX_PAGES) truncated = true
   }
-  return all
+  // 非枚举属性：旧调用方仍按数组用，撤权侧能读到「是否还有没翻到的页」。
+  Object.defineProperty(all, 'truncated', { value: truncated, enumerable: false })
+  return all as GiteaTokenList
 }
 
 /** 删 token：404（已不存在）返回 false，成功返回 true。 */

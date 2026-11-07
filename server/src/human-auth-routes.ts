@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { recordAudit, requireAuditActor } from './audit.js'
 import { IdSchema, parse, type Register } from './business-shared.js'
 import { teams } from './db/schema.js'
+import { enqueueGiteaSync } from './gitea-sync-outbox.js'
 import {
   ActionCodeSchema,
   type AuditRequestContext,
@@ -142,6 +143,7 @@ const disableUser: RpcHandler = async (ctx, raw) => {
     ctx.deps.db.orm,
     async (tx, changes) => {
       const applied = await ctx.deps.humanAuth.applyDisableUser(tx, me, p.id, p.disabled, at)
+      if (applied.previousStatus !== applied.user.status) await enqueueGiteaSync(tx, 'user', p.id)
       await recordAudit(tx, {
         action: 'user/disable',
         targetType: 'user',
@@ -232,6 +234,7 @@ const setSuperAdmin: RpcHandler = async (ctx, raw) => {
     async (tx, changes) => {
       const applied = await ctx.deps.humanAuth.applySetSuperAdmin(tx, p.id, p.isSuperAdmin, at)
       if (applied.changed) {
+        await enqueueGiteaSync(tx, 'user', p.id)
         await recordAudit(tx, {
           action: 'user/setSuperAdmin',
           targetType: 'user',

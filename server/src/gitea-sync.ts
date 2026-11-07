@@ -11,6 +11,7 @@ import {
   probeGiteaOrg,
 } from './gitea-org.js'
 import * as gitea from './gitea-repo.js'
+import { enqueueGiteaSync, readGiteaSyncRevision, settleGiteaSync } from './gitea-sync-outbox.js'
 import { teamMemberUserIds } from './repo-visibility.js'
 import type { HandlerCtx } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
@@ -40,10 +41,15 @@ export type SyncRepoOptions = {
   fetchImpl?: typeof fetch
   /** 只有 repo/provision 传：成功时与最终状态落库同事务写一条审计。 */
   audit?: { actor: AuditActor; ctx: HandlerCtx }
+  /** worker 自己调用时不登记失败；由 worker 记 attempts/退避。 */
+  enqueueOnFailure?: boolean
+  /** worker 调用时先不销账；协作者收尾完成后由 worker 统一销账。 */
+  settleOutbox?: boolean
 }
 
 export type SyncRepoResult = {
   errorCode: gitea.GiteaRepoErrorCode | null
+  errorMessage?: string
   pendingUserIds: number[]
 }
 
@@ -53,6 +59,14 @@ function nowMs(): number {
 
 function branchOf(value: unknown): string {
   return typeof value === 'string' && value.trim() !== '' ? value : 'main'
+}
+
+export async function markRepoMissing(
+  orm: ServerOrm,
+  repoId: number,
+  message: string,
+): Promise<void> {
+  await writeSyncError(orm, repoId, message, true)
 }
 
 async function writeSyncError(
@@ -117,6 +131,7 @@ export async function syncRepo(
   options: SyncRepoOptions,
 ): Promise<SyncRepoResult> {
   const pending = new Set<number>()
+  let outboxRevision: number | null = null
   try {
     const [row] = await orm
       .select({ repo: repos, team: teams })
@@ -131,6 +146,8 @@ export async function syncRepo(
     if (row.team.deletedAt !== null)
       throw new gitea.GiteaRepoError('gitea_provision_failed', '归属团队已删除')
 
+    outboxRevision =
+      options.settleOutbox === false ? null : await readGiteaSyncRevision(orm, 'repo', repoId)
     const before = {
       giteaRepoName: row.repo.giteaRepoName,
       gitUrl: row.repo.gitUrl,
@@ -222,6 +239,9 @@ export async function syncRepo(
       giteaRepoId = current.id
     } else {
       let found = await gitea.getRepoByName(ctx, targetRepoName)
+      // 有过映射、Gitea 已没有：自动路径不重建，只有详情页显式 recreateMissing 才建。
+      if (!found && row.repo.giteaRepoName !== null && !options.recreateMissing)
+        throw new gitea.GiteaRepoError('gitea_repo_missing', gitea.GITEA_REPO_MESSAGES.repoMissing)
       if (!found) {
         const created = await gitea.createRepo(ctx, targetRepoName)
         if (created === 'conflict') {
@@ -300,6 +320,8 @@ export async function syncRepo(
       }
     }
 
+    await convergeLiveCollaborators(ctx, repoName, ownerUserId)
+
     // ── 7. 成功审计（只有 provision 传 audit）：与最终状态落库同事务 ──
     if (options.audit) {
       const actor = options.audit.actor
@@ -338,18 +360,30 @@ export async function syncRepo(
       })
     }
 
+    if (options.settleOutbox !== false && outboxRevision !== null)
+      await settleGiteaSync(orm, 'repo', repoId, outboxRevision)
     return { errorCode: null, pendingUserIds: [...pending] }
   } catch (error) {
     const repoError = gitea.toGiteaRepoError(error)
     const clearGitUrl =
       repoError.code === 'gitea_repo_missing' || repoError.code === 'gitea_repo_state_invalid'
     await writeSyncError(orm, repoId, repoError.message, clearGitUrl)
+    if (repoError.code === 'gitea_repo_missing') {
+      // missing 不留在自动队列：重建要人决定。只清掉自己读到的那一版，避免删掉新工作。
+      if (outboxRevision !== null) await settleGiteaSync(orm, 'repo', repoId, outboxRevision)
+    } else if (options.enqueueOnFailure !== false) {
+      await enqueueGiteaSync(orm, 'repo', repoId, { lastError: repoError.message })
+    }
     console.warn('[gitea] 仓库同步失败', {
       repoId,
       code: repoError.code,
       detail: repoError.detail,
     })
-    return { errorCode: repoError.code, pendingUserIds: [...pending] }
+    return {
+      errorCode: repoError.code,
+      errorMessage: repoError.message,
+      pendingUserIds: [...pending],
+    }
   }
 }
 
@@ -383,6 +417,25 @@ export async function preflightBuiltinGitea(
     (status.reason === 'token-rejected' || status.reason === 'not-admin')
   )
     throw giteaOrgErrorFor(status)
+}
+
+/** 活库协作者收敛：负责人 admin，其他协作者全部删除；负责人没账号时只清其他人。 */
+async function convergeLiveCollaborators(
+  ctx: gitea.GiteaCallContext,
+  repoName: string,
+  ownerUserId: number,
+): Promise<void> {
+  const owner = await gitea.resolveGiteaUsername(ctx, ownerUserId)
+  const ownerLogin = owner?.toLowerCase() ?? null
+  if (owner) {
+    const permission = await gitea.getRepoCollaboratorPermission(ctx, repoName, owner)
+    if (permission !== 'admin') await gitea.putRepoCollaborator(ctx, repoName, owner, 'admin')
+  }
+  const collaborators = await gitea.listRepoCollaborators(ctx, repoName)
+  for (const collaborator of collaborators) {
+    if (ownerLogin !== null && collaborator.login.toLowerCase() === ownerLogin) continue
+    await gitea.removeRepoCollaborator(ctx, repoName, collaborator.login)
+  }
 }
 
 function assertRepoState(repo: gitea.GiteaRepo, orgName: string): void {

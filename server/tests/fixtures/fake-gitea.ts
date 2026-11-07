@@ -294,6 +294,11 @@ export class FakeGitea {
       if (!repo) return json(404, {})
       if (parts.length === 6 && method === 'GET') return json(200, this.repoBody(repo))
       if (parts.length === 6 && method === 'PATCH') {
+        const parsed = JSON.parse(body) as { archived?: unknown }
+        if (parsed.archived === true) {
+          repo.archived = true
+          return json(200, this.repoBody(repo))
+        }
         const name = readString(body, 'name')
         if (name === null) return json(422, {})
         if ([...this.repos.values()].some((entry) => entry.id !== repo.id && entry.name === name))
@@ -368,8 +373,37 @@ export class FakeGitea {
           teams.filter(Boolean).map((team) => this.teamBody(team!)),
         )
       }
+      if (parts[6] === 'collaborators' && method === 'GET' && parts.length === 8) {
+        const login = decodeURIComponent(parts[7] ?? '')
+        const found = (this.collaborators.get(repo.id) ?? []).find(
+          (entry) =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            'login' in entry &&
+            entry.login === login,
+        ) as { permission?: string } | undefined
+        if (!found) return json(404, {})
+        return json(200, { permission: found.permission ?? 'read' })
+      }
       if (parts[6] === 'collaborators' && method === 'GET')
         return json(200, this.collaborators.get(repo.id) ?? [])
+      if (parts[6] === 'collaborators' && (method === 'PUT' || method === 'DELETE')) {
+        const login = decodeURIComponent(parts[7] ?? '')
+        const list = (this.collaborators.get(repo.id) ?? []) as Array<Record<string, unknown>>
+        if (method === 'DELETE') {
+          this.collaborators.set(
+            repo.id,
+            list.filter((entry) => entry.login !== login),
+          )
+          return json(204, {})
+        }
+        const permission = readString(body, 'permission') ?? 'read'
+        const index = list.findIndex((entry) => entry.login === login)
+        if (index >= 0) list[index] = { ...list[index], login, permission }
+        else list.push({ login, permission })
+        this.collaborators.set(repo.id, list)
+        return json(204, {})
+      }
       if (parts[6] === 'hooks' && method === 'GET') return json(200, this.hooks.get(repo.id) ?? [])
       if (parts[6] === 'keys' && method === 'GET') return json(200, this.keys.get(repo.id) ?? [])
     }

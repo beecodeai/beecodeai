@@ -290,9 +290,21 @@ export async function createTeam(ctx: GiteaCallContext, name: string): Promise<G
  * 实际访问由 units_map 决定；只缺 unit 时才 PATCH，避免每次同步都写。
  */
 export async function ensureTeamAccess(ctx: GiteaCallContext, team: GiteaTeam): Promise<GiteaTeam> {
-  const missing = GITEA_TEAM_UNITS.some((unit) => team.unitsMap[unit] !== 'write')
-  if (!missing) return team
-  return await updateTeam(ctx, team.id, { permission: 'write', units: [...GITEA_TEAM_UNITS] })
+  const needsPermission = team.permission === 'admin' || team.permission === 'read'
+  const needsUnitWrite = GITEA_TEAM_UNITS.some(
+    (unit) => team.unitsMap[unit] === 'read' || team.unitsMap[unit] === 'admin',
+  )
+  // 缺 key 视为需要补齐；显式 none 是团队自己的配置，保留不动。
+  const needsMissingUnit = GITEA_TEAM_UNITS.some((unit) => team.unitsMap[unit] === undefined)
+  if (!needsPermission && !needsUnitWrite && !needsMissingUnit) return team
+  // PATCH units 是整体替换：传当前非 none 的 unit（缺失的补 write），别把显式 none 写回去。
+  const units = GITEA_TEAM_UNITS.filter((unit) => team.unitsMap[unit] !== 'none')
+  const body: { permission?: string; units?: string[] } = {}
+  // 已是 write 时也显式带上，保持管理端「units 收敛」的既有 PATCH 形态；none 不强行改。
+  if (needsPermission || team.permission === 'write') body.permission = 'write'
+  // 团队被设成 admin/read 但全都没有 units：按完整 8 个写回，避免降成无权限。
+  body.units = needsPermission && units.length === 0 ? [...GITEA_TEAM_UNITS] : units
+  return await updateTeam(ctx, team.id, body)
 }
 
 export async function updateTeam(
@@ -455,6 +467,11 @@ export async function attachRepoToTeam(
   )
   if (response.status === 200 || response.status === 201 || response.status === 204) return
   if (response.status === 422) return // already added
+  if (response.status === 404) {
+    // 404 可能是仓库已删，也可能只是团队/仓库关系端点异常；先按名重查再定性。
+    const found = await getRepoByName(ctx, repoName)
+    if (!found) throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing)
+  }
   throw provisionFailed(`挂团队返回 HTTP ${response.status}`)
 }
 
@@ -489,6 +506,95 @@ export async function listRepoTeams(ctx: GiteaCallContext, repoName: string): Pr
   const body = await jsonOf(response)
   if (!Array.isArray(body)) throw provisionFailed('仓库团队列表响应格式不符合预期')
   return body.map(toTeam).filter((team): team is GiteaTeam => team !== null)
+}
+
+export type GiteaCollaborator = { login: string }
+
+/** 列出仓库全部协作者（分页，最多 20 页）；仓库不存在 -> gitea_repo_missing。 */
+export async function listRepoCollaborators(
+  ctx: GiteaCallContext,
+  repoName: string,
+): Promise<GiteaCollaborator[]> {
+  const all: GiteaCollaborator[] = []
+  for (let page = 1; page <= 20; page += 1) {
+    const response = await request(
+      ctx,
+      `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(repoName)}/collaborators?page=${page}&limit=50`,
+    )
+    if (response.status === 404)
+      throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing)
+    if (!response.ok) throw unreachable(`GET collaborators 返回 HTTP ${response.status}`)
+    const body = await jsonOf(response)
+    if (!Array.isArray(body)) throw provisionFailed('协作者列表响应格式不符合预期')
+    const pageItems = body
+      .map((entry) => (isRecord(entry) && typeof entry.login === 'string' ? entry.login : null))
+      .filter((login): login is string => login !== null)
+    all.push(...pageItems.map((login) => ({ login })))
+    if (body.length < 50) break
+  }
+  return all
+}
+
+/** 查某个协作者的权限；不是协作者/仓库不存在返回 null。 */
+export async function getRepoCollaboratorPermission(
+  ctx: GiteaCallContext,
+  repoName: string,
+  login: string,
+): Promise<string | null> {
+  const response = await request(
+    ctx,
+    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(repoName)}/collaborators/${encodeURIComponent(login)}/permission`,
+  )
+  if (response.status === 404) return null
+  if (!response.ok) throw unreachable(`GET collaborator permission 返回 HTTP ${response.status}`)
+  const body = await jsonOf(response)
+  return isRecord(body) && typeof body.permission === 'string' ? body.permission : null
+}
+
+/** 加/改协作者权限（PUT 幂等）。 */
+export async function putRepoCollaborator(
+  ctx: GiteaCallContext,
+  repoName: string,
+  login: string,
+  permission: 'admin' | 'write' | 'read',
+): Promise<void> {
+  const response = await request(
+    ctx,
+    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(repoName)}/collaborators/${encodeURIComponent(login)}`,
+    { method: 'PUT', body: JSON.stringify({ permission }) },
+  )
+  if (response.status === 404)
+    throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing)
+  if (response.status === 200 || response.status === 201 || response.status === 204) return
+  throw provisionFailed(`PUT collaborator 返回 HTTP ${response.status}`)
+}
+
+/** 删协作者；404 视为已不存在。 */
+export async function removeRepoCollaborator(
+  ctx: GiteaCallContext,
+  repoName: string,
+  login: string,
+): Promise<void> {
+  const response = await request(
+    ctx,
+    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(repoName)}/collaborators/${encodeURIComponent(login)}`,
+    { method: 'DELETE' },
+  )
+  if (response.status === 200 || response.status === 204 || response.status === 404) return
+  throw provisionFailed(`DELETE collaborator 返回 HTTP ${response.status}`)
+}
+
+/** 归档仓库（只读）；已归档再 PATCH 幂等。 */
+export async function archiveRepo(ctx: GiteaCallContext, repoName: string): Promise<void> {
+  const response = await request(
+    ctx,
+    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(repoName)}`,
+    { method: 'PATCH', body: JSON.stringify({ archived: true }) },
+  )
+  if (response.status === 404)
+    throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing)
+  if (response.status === 200 || response.status === 201) return
+  throw stateInvalid(`归档仓库返回 HTTP ${response.status}`)
 }
 
 async function listEmptyCollection(

@@ -1018,6 +1018,8 @@ export async function stopPushMirrorsForRepo(params: {
   repo: { giteaRepoName: string | null }
   deadline: number
   noun?: string
+  /** 代码库删除 / 已删库收尾：配置缺失必须失败，不能按“没有 mirror”跳过。 */
+  failClosedOnConfig?: boolean
 }): Promise<void> {
   const repoName = params.repo.giteaRepoName
   if (repoName === null) return
@@ -1031,6 +1033,7 @@ export async function stopPushMirrorsForRepo(params: {
     // 未配置或地址非法时本部署没有可用的内置 Gitea，读不到也停不了 mirror，
     // 按「没有可停的 mirror」处理，否则没配 Gitea 的部署永远删不了团队。
     if (mapped.code === 'gitea_not_configured' || mapped.code === 'gitea_config_incomplete') {
+      if (params.failClosedOnConfig) throw stopFailed(mapped, noun)
       console.warn('[gitea] Gitea 配置不可用，跳过停止代码同步', {
         repoName: params.repo.giteaRepoName,
         code: mapped.code,

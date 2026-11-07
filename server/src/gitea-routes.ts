@@ -1,9 +1,9 @@
-import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAuditStandalone, requireAuditActor } from './audit.js'
-import { IdSchema, objectNotFound, parse, type Register, sql } from './business-shared.js'
+import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
-import { type computers, repos, teams, users } from './db/schema.js'
+import { computers, giteaSyncOutbox, repos, teams, users } from './db/schema.js'
 import {
   normalizeGiteaBaseUrl,
   readGiteaConfig,
@@ -24,8 +24,9 @@ import {
 } from './gitea-device.js'
 import { ensureGiteaOrg, GiteaOrgError, probeGiteaOrg } from './gitea-org.js'
 import { GITEA_SYNC_BUDGET_MS } from './gitea-repo.js'
-import { syncRepo } from './gitea-sync.js'
-import { syncSelf as runSyncSelf, syncTeamAccessNow } from './gitea-team-sync.js'
+import { preflightBuiltinGitea } from './gitea-sync.js'
+import { enqueueGiteaSync, syncableLiveRepoPredicate } from './gitea-sync-outbox.js'
+import { syncSelf as runSyncSelf } from './gitea-team-sync.js'
 import {
   assertComputerControl,
   assertHumanOrPrivileged,
@@ -509,109 +510,162 @@ const syncSelf: RpcHandler = async (ctx, raw) => {
   })
 }
 
-/** 超管：只读两张表，不调 Gitea；列表口径见设计 §八 / §九。 */
-const syncFailures: RpcHandler = async (ctx) => {
+/** 超管：只读同步状态；不调 Gitea，不返回仓库被删的错误（它留在对象自己身上）。 */
+const syncStatus: RpcHandler = async (ctx) => {
   const orm = sql(ctx)
-  const repoRows = await orm
-    .select({
-      id: repos.id,
-      name: repos.name,
-      teamName: teams.name,
-      gitUrl: repos.gitUrl,
-      giteaRepoName: repos.giteaRepoName,
-      error: repos.giteaSyncError,
-    })
-    .from(repos)
-    .innerJoin(teams, eq(teams.id, repos.teamId))
-    .where(
-      and(
-        eq(repos.repoType, 'builtin_gitea'),
-        isNull(repos.deletedAt),
-        isNotNull(repos.giteaSyncError),
-      ),
-    )
-    .orderBy(asc(repos.id))
-  const teamRows = await orm
-    .select({
-      id: teams.id,
-      name: teams.name,
-      deletedAt: teams.deletedAt,
-      error: teams.giteaSyncError,
-    })
-    .from(teams)
-    .where(
-      or(
-        isNotNull(teams.giteaSyncError),
-        and(isNotNull(teams.deletedAt), isNotNull(teams.giteaTeamId)),
-      ),
-    )
-    .orderBy(asc(teams.id))
+  const config = await readGiteaOrgConfig(orm, ctx.deps.secretBox)
+  const configured = config.missing.length === 0 && validateGiteaBaseUrl(config.giteaUrl) === null
+  const [pending] = await orm.select({ n: count() }).from(giteaSyncOutbox)
+  const [retrying] = await orm
+    .select({ n: count() })
+    .from(giteaSyncOutbox)
+    .where(isNotNull(giteaSyncOutbox.lastError))
+  const rows = await orm
+    .select()
+    .from(giteaSyncOutbox)
+    .where(isNotNull(giteaSyncOutbox.lastError))
+    .orderBy(desc(giteaSyncOutbox.updatedAt), desc(giteaSyncOutbox.id))
+    .limit(5)
+
+  const ids = {
+    user: new Set<number>(),
+    computer: new Set<number>(),
+    team: new Set<number>(),
+    repo: new Set<number>(),
+  }
+  for (const row of rows) {
+    const kind = row.targetKind as 'user' | 'computer' | 'team' | 'repo'
+    if (kind in ids) ids[kind].add(Number(row.targetId))
+  }
+  const names = new Map<string, string>()
+  const put = (kind: string, id: number, name: string) => names.set(kind + ':' + String(id), name)
+  if (ids.user.size > 0) {
+    const found = await orm
+      .select({ id: users.id, name: users.displayName })
+      .from(users)
+      .where(inArray(users.id, [...ids.user]))
+    for (const row of found) put('user', Number(row.id), String(row.name))
+  }
+  if (ids.computer.size > 0) {
+    const found = await orm
+      .select({ id: computers.id, name: computers.name })
+      .from(computers)
+      .where(inArray(computers.id, [...ids.computer]))
+    for (const row of found) put('computer', Number(row.id), String(row.name))
+  }
+  if (ids.team.size > 0) {
+    const found = await orm
+      .select({ id: teams.id, name: teams.name })
+      .from(teams)
+      .where(inArray(teams.id, [...ids.team]))
+    for (const row of found) put('team', Number(row.id), String(row.name))
+  }
+  if (ids.repo.size > 0) {
+    const found = await orm
+      .select({ id: repos.id, name: repos.name })
+      .from(repos)
+      .where(inArray(repos.id, [...ids.repo]))
+    for (const row of found) put('repo', Number(row.id), String(row.name))
+  }
+
   return {
-    repos: repoRows.map((row) => ({
-      kind: 'repo' as const,
-      id: Number(row.id),
-      name: String(row.name),
-      teamName: String(row.teamName),
-      gitUrl: row.gitUrl === null ? null : String(row.gitUrl),
-      giteaRepoName: row.giteaRepoName === null ? null : String(row.giteaRepoName),
-      error: row.error ?? '',
-    })),
-    teams: teamRows.map((row) => ({
-      kind: 'team' as const,
-      id: Number(row.id),
-      name: String(row.name),
-      deleted: row.deletedAt !== null,
-      error: row.error === null ? null : String(row.error),
-    })),
+    configured,
+    pendingCount: Number(pending?.n ?? 0),
+    retryingCount: Number(retrying?.n ?? 0),
+    recentErrors: rows.map((row) => {
+      const kind = row.targetKind as 'user' | 'computer' | 'team' | 'repo'
+      const id = Number(row.targetId)
+      return {
+        kind,
+        name: names.get(kind + ':' + String(id)) ?? '#' + String(id),
+        error: row.lastError ?? '',
+      }
+    }),
   }
 }
 
-/** 超管：按单项重跑 syncRepo / syncTeam；失败是业务结果，用 200 + ok:false 返回。 */
-const retrySync: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ kind: z.enum(['repo', 'team']), id: IdSchema }), raw)
+/** 超管：显式一次性登记全部存量；先预检，失败不登记任何行。 */
+const syncAll: RpcHandler = async (ctx) => {
   const orm = sql(ctx)
-  if (p.kind === 'repo') {
-    const [row] = await orm
-      .select({ id: repos.id, repoType: repos.repoType })
-      .from(repos)
-      .where(eq(repos.id, p.id))
-      .limit(1)
-    if (!row) objectNotFound('repo', p.id)
-    if (row.repoType !== 'builtin_gitea')
-      throw new RpcError('InvalidParams', '只有内置 Gitea 代码库可以重试')
-    const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
-      deadline: Date.now() + GITEA_SYNC_BUDGET_MS,
-      detachOtherTeams: true,
-    })
-    const [fresh] = await orm
-      .select({ error: repos.giteaSyncError })
-      .from(repos)
-      .where(eq(repos.id, p.id))
-      .limit(1)
-    return {
-      kind: 'repo' as const,
-      id: p.id,
-      ok: result.errorCode === null,
-      errorCode: result.errorCode,
-      error: fresh?.error ?? null,
+  await preflightBuiltinGitea(orm, ctx.deps.secretBox, Date.now() + GITEA_SYNC_BUDGET_MS)
+  const start = Date.now()
+  const totals = { users: 0, computers: 0, teams: 0, repos: 0 }
+  await orm.transaction(async (tx) => {
+    let slot = 0
+    const enqueue = async (kind: 'user' | 'computer' | 'team' | 'repo', id: number) => {
+      await enqueueGiteaSync(tx, kind, id, { availableAt: start + slot * 200 })
+      slot += 1
     }
-  }
 
-  const [team] = await orm.select({ id: teams.id }).from(teams).where(eq(teams.id, p.id)).limit(1)
-  if (!team) objectNotFound('team', p.id)
-  const result = await syncTeamAccessNow(orm, ctx.deps.secretBox, p.id)
-  const [fresh] = await orm
-    .select({ error: teams.giteaSyncError })
-    .from(teams)
-    .where(eq(teams.id, p.id))
-    .limit(1)
-  return {
-    kind: 'team' as const,
-    id: p.id,
-    ok: result.error === null,
-    errorCode: result.error?.code ?? null,
-    error: fresh?.error ?? null,
-  }
+    const userRows = await tx.select({ id: users.id }).from(users)
+    for (const row of userRows) {
+      await enqueue('user', Number(row.id))
+      totals.users += 1
+    }
+
+    const computerRows = await tx
+      .select({ id: computers.id })
+      .from(computers)
+      .where(isNotNull(computers.deletedAt))
+    for (const row of computerRows) {
+      await enqueue('computer', Number(row.id))
+      totals.computers += 1
+    }
+
+    const teamIds = new Set<number>()
+    const deletedTeams = await tx
+      .select({ id: teams.id })
+      .from(teams)
+      .where(and(isNotNull(teams.deletedAt), isNotNull(teams.giteaTeamId)))
+    for (const row of deletedTeams) teamIds.add(Number(row.id))
+    const liveTeams = await tx
+      .select({ id: teams.id, teamId: teams.giteaTeamId, error: teams.giteaSyncError })
+      .from(teams)
+      .where(and(isNull(teams.deletedAt), eq(teams.isSystem, false)))
+    const liveRepoTeams = await tx
+      .select({ teamId: repos.teamId })
+      .from(repos)
+      .where(and(isNull(repos.deletedAt), eq(repos.repoType, 'builtin_gitea')))
+    const withLiveRepo = new Set(liveRepoTeams.map((row) => Number(row.teamId)))
+    for (const row of liveTeams) {
+      const id = Number(row.id)
+      if (row.teamId !== null || row.error !== null || withLiveRepo.has(id)) teamIds.add(id)
+    }
+    for (const id of teamIds) {
+      await enqueue('team', id)
+      totals.teams += 1
+    }
+
+    const deletedRepos = await tx
+      .select({ id: repos.id })
+      .from(repos)
+      .where(
+        and(
+          isNotNull(repos.deletedAt),
+          eq(repos.repoType, 'builtin_gitea'),
+          isNotNull(repos.giteaRepoName),
+        ),
+      )
+    for (const row of deletedRepos) {
+      await enqueue('repo', Number(row.id))
+      totals.repos += 1
+    }
+    const liveRepos = await tx
+      .select({ id: repos.id })
+      .from(repos)
+      .where(
+        and(
+          isNull(repos.deletedAt),
+          eq(repos.repoType, 'builtin_gitea'),
+          syncableLiveRepoPredicate(),
+        ),
+      )
+    for (const row of liveRepos) {
+      await enqueue('repo', Number(row.id))
+      totals.repos += 1
+    }
+  })
+  return totals
 }
 
 export function registerGiteaRoutes(register: Register): void {
@@ -619,8 +673,8 @@ export function registerGiteaRoutes(register: Register): void {
     'gitea/testConnection': testConnection,
     'gitea/orgStatus': orgStatus,
     'gitea/ensureOrg': ensureOrg,
-    'gitea/syncFailures': syncFailures,
-    'gitea/retrySync': retrySync,
+    'gitea/syncStatus': syncStatus,
+    'gitea/syncAll': syncAll,
     'gitea/syncSelf': syncSelf,
     'computer/giteaConfigure': giteaConfigure,
     'computer/giteaStatus': giteaStatus,

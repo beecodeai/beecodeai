@@ -15,6 +15,13 @@
       "when": 1793956186800,
       "tag": "0001_session_event_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794073548862,
+      "tag": "0002_gitea_sync_outbox",
+      "breakpoints": true
     }
   ]
 }

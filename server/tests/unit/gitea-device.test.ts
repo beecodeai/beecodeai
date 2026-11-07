@@ -6,6 +6,7 @@ import {
   GITEA_DEVICE_TOKEN_SCOPES,
   GiteaDeviceError,
   listGiteaTokens,
+  updateGiteaUser,
 } from '../../src/gitea-device.js'
 
 const BASE = 'http://gitea.example.com:13300'
@@ -58,9 +59,44 @@ describe('findGiteaUser', () => {
       ],
     }))
     const found = await findGiteaUser(BASE, SERVICE, '1', { fetchImpl })
-    expect(found).toEqual({ username: 'oidc-user' })
+    expect(found).toEqual({ username: 'oidc-user', loginName: '1', active: true, isAdmin: false })
     expect(calls[0]?.url).toContain('/api/v1/admin/users?login_name=1&limit=50')
     expect(calls[0]?.authorization).toBe('token ' + SERVICE)
+  })
+
+  it('PATCH user sends current login_name and never source_id', async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({
+      body: { login: 'oidc-user', login_name: '1', active: false, is_admin: true },
+    }))
+    const updated = await updateGiteaUser(
+      BASE,
+      SERVICE,
+      'oidc-user',
+      { active: false, admin: true, loginName: '1' },
+      { fetchImpl },
+    )
+    expect(updated).toEqual({
+      username: 'oidc-user',
+      loginName: '1',
+      active: false,
+      isAdmin: true,
+    })
+    const body = JSON.parse(String(calls[0]?.body))
+    expect(body).toEqual({ active: false, admin: true, login_name: '1' })
+    expect(body).not.toHaveProperty('source_id')
+  })
+
+  it('maps last-admin 400 to a dedicated error', async () => {
+    const { fetchImpl } = fakeFetch(() => ({ status: 400, body: { message: 'denied' } }))
+    await expect(
+      updateGiteaUser(
+        BASE,
+        SERVICE,
+        'admin',
+        { active: true, admin: false, loginName: '1' },
+        { fetchImpl },
+      ),
+    ).rejects.toMatchObject({ code: 'gitea_user_last_admin' })
   })
 
   it('returns null when no external user exists', async () => {

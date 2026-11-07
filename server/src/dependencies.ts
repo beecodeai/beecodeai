@@ -8,6 +8,7 @@ import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient, type DaemonTransport } from './daemon-client.js'
 import { DaemonTunnelRegistry } from './daemon-tunnel.js'
 import type { ServerDatabase } from './db/database.js'
+import { GiteaSyncWorker } from './gitea-sync-worker.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { HumanAuthService } from './human-auth.js'
 import { HumanSessionRevocations } from './human-session-revocations.js'
@@ -77,6 +78,7 @@ export interface ServerDependencies {
   readonly oidc: OidcService
   readonly accessChanges: AccessChanges
   readonly secretBox: SecretBox
+  readonly giteaSyncWorker: GiteaSyncWorker
   readonly authRateLimiter: AuthRateLimiter
   readonly auditRetention: AuditRetention
   /** 只读弹窗里的微信二维码图片 URL；空串表示不显示二维码。 */
@@ -204,6 +206,7 @@ export function createServerDependencies(
     oidc,
     accessChanges,
     secretBox,
+    giteaSyncWorker: new GiteaSyncWorker(db.orm, secretBox),
     authRateLimiter: options.authRateLimiter ?? new AuthRateLimiter(),
     auditRetention: new AuditRetention(db.orm),
     readOnlyQrUrl:
