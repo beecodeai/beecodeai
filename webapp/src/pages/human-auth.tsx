@@ -359,6 +359,7 @@ export function HumanAuthScreen({
             )}
           </div>
         )}
+        {/* 信息分组用分割线，不做卡片/边框；输入框、按钮、任务卡状态这类语义边框保留。 */}
         <div className="mt-5">
           <div className="flex items-center gap-3">
             <Server className="shrink-0 text-muted-foreground" size={18} />
