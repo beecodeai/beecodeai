@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '@/hooks/use-app-state'
 import { SdkError } from '@/lib/sdk/errors'
@@ -38,6 +39,14 @@ function runtime(status: AppState['status'] = 'login'): AppState {
   }
 }
 
+function renderAuth(value: AppState = runtime()) {
+  return render(
+    <MemoryRouter>
+      <HumanAuthScreen runtime={value} />
+    </MemoryRouter>,
+  )
+}
+
 function fillInviteForm(): void {
   fireEvent.change(screen.getByPlaceholderText('填写邀请码对应的邮箱'), {
     target: { value: 'new@example.test' },
@@ -65,8 +74,13 @@ describe('Human auth forms', () => {
     window.location.hash = ''
   })
 
+  it('links to the about page from the login footer', () => {
+    renderAuth()
+    expect(screen.getByRole('link', { name: '关于·下载' })).toHaveAttribute('href', '/about')
+  })
+
   it('uses page-specific complete-code length messages', () => {
-    const view = render(<HumanAuthScreen runtime={runtime()} />)
+    const view = renderAuth()
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     fireEvent.change(screen.getByPlaceholderText('填写 12 位邀请码'), {
       target: { value: 'short' },
@@ -85,7 +99,7 @@ describe('Human auth forms', () => {
 
   it('shows invite-specific action errors and toggles the new password visibility', async () => {
     mocks.completeInvite.mockRejectedValue({ code: 'ActionRevoked' })
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     fillInviteForm()
 
@@ -106,7 +120,7 @@ describe('Human auth forms', () => {
     ['AccountDisabled', '该账号已停用，请先在账号管理中恢复'],
   ])('shows the exact invite message for %s', async (code, message) => {
     mocks.completeInvite.mockRejectedValue({ code })
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
     fillInviteForm()
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
@@ -122,7 +136,7 @@ describe('Human auth forms', () => {
     ['AccountDisabled', '账号已停用，请先由其他用户恢复'],
   ])('shows the exact reset message for %s', async (code, message) => {
     mocks.completePasswordReset.mockRejectedValue({ code })
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
     fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
     fillResetForm()
     fireEvent.click(screen.getByRole('button', { name: '重置密码' }))
@@ -132,7 +146,7 @@ describe('Human auth forms', () => {
   it('re-probes health when a concurrent bootstrap already initialized the Server', async () => {
     mocks.bootstrap.mockRejectedValue({ code: 'SystemAlreadyInitialized' })
     const app = runtime('bootstrap')
-    render(<HumanAuthScreen runtime={app} />)
+    renderAuth(app)
     // 认领只填登录码 + 密码：没有邮箱、显示名与二次确认。
     fireEvent.change(screen.getByPlaceholderText('填写 8 位登录码'), {
       target: { value: 'ABCDEFGH' },
@@ -146,7 +160,7 @@ describe('Human auth forms', () => {
 
   it('keeps invite links working as account registration with a read-only code', () => {
     window.location.hash = '#/invite?code=ABCDEFGHIJKL'
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
 
     expect(screen.getByRole('heading', { name: '注册账号' })).toBeInTheDocument()
     const code = screen.getByPlaceholderText('填写 12 位邀请码')
@@ -158,7 +172,7 @@ describe('Human auth forms', () => {
   it('prefills email and password from the acceptance login link', () => {
     window.location.hash =
       '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
 
     expect(screen.getByRole('heading', { name: '登录艺爪编程' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText('填写登录邮箱')).toHaveValue('acceptance-admin@example.test')
@@ -166,7 +180,7 @@ describe('Human auth forms', () => {
   })
 
   it('does not prefill acceptance login params without the login link', () => {
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
 
     expect(screen.getByPlaceholderText('填写登录邮箱')).toHaveValue('')
     expect(screen.getByPlaceholderText('填写登录密码')).toHaveValue('')
@@ -175,7 +189,7 @@ describe('Human auth forms', () => {
   it('ignores acceptance login params when the screen starts in bootstrap mode', () => {
     window.location.hash =
       '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
-    render(<HumanAuthScreen runtime={runtime('bootstrap')} />)
+    renderAuth(runtime('bootstrap'))
 
     expect(screen.getByRole('heading', { name: '设置管理员密码' })).toBeInTheDocument()
     // 认领页没有邮箱字段：登录账号固定是内置管理员。
@@ -186,7 +200,7 @@ describe('Human auth forms', () => {
   it('shows the built-in admin account on the bootstrap screen', () => {
     const app = runtime('bootstrap')
     app.bootstrapCode = 'ABCD1234'
-    render(<HumanAuthScreen runtime={app} />)
+    renderAuth(app)
 
     // 用户名只读显示，登录码预填时不出现输入框。
     expect(screen.getByDisplayValue('admin')).toHaveAttribute('readonly')
@@ -195,7 +209,7 @@ describe('Human auth forms', () => {
   })
 
   it('falls back to the bootstrap code input when the plugin gives none', () => {
-    render(<HumanAuthScreen runtime={runtime('bootstrap')} />)
+    renderAuth(runtime('bootstrap'))
 
     expect(screen.getByPlaceholderText('填写 8 位登录码')).toBeInTheDocument()
   })
@@ -205,7 +219,7 @@ describe('Human auth forms', () => {
     window.location.hash =
       '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
     const app = runtime()
-    render(<HumanAuthScreen runtime={app} />)
+    renderAuth(app)
     fireEvent.click(screen.getByRole('button', { name: '登录' }))
 
     await waitFor(() => expect(app.establishSession).toHaveBeenCalledOnce())
@@ -216,7 +230,7 @@ describe('Human auth forms', () => {
     'shows the current Server card in %s mode',
     async (status) => {
       const app = runtime(status)
-      render(<HumanAuthScreen runtime={app} />)
+      renderAuth(app)
 
       expect(screen.getByText('当前服务器')).toBeInTheDocument()
       expect(screen.getByText('https://server.example.com:9630/full')).toBeInTheDocument()
@@ -232,7 +246,7 @@ describe('Human auth forms', () => {
         retryAfterSeconds: 42,
       }),
     )
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
     fireEvent.change(screen.getByPlaceholderText('填写登录邮箱'), {
       target: { value: 'owner@example.test' },
     })
@@ -247,7 +261,7 @@ describe('Human auth forms', () => {
   })
 
   it('explains the built-in admin email from the question mark', () => {
-    render(<HumanAuthScreen runtime={runtime()} />)
+    renderAuth()
 
     const help = screen.getByRole('button', { name: '管理员账号说明' })
     expect(help).toHaveAttribute('aria-expanded', 'false')

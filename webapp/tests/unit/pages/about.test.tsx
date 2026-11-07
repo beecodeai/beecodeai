@@ -63,7 +63,7 @@ describe('About page', () => {
     expect(screen.getByText('服务器')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-server')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '关于' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '关于·下载' })).toBeInTheDocument()
     // 第一份列表是版本行；下载区是另一份列表
     expect(screen.getAllByRole('list')[0]?.children).toHaveLength(2)
     // 长 build id 用 12px 右对齐折行；窄屏两行、宽屏一行

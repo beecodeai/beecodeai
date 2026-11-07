@@ -104,7 +104,6 @@ export function ProductRoutes() {
         <Route path="/search-service" element={<SearchManagementPage />} />
         <Route path="/backup-status" element={<BackupStatusPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
-        <Route path="/diagnostics" element={<DiagnosticLogPage />} />
         <Route path="/account" element={<AccountManagement />} />
         <Route path="/account/:userId" element={<AccountDetail />} />
         <Route path="/account/change-password" element={<ChangePassword />} />
@@ -140,6 +139,20 @@ function AboutRoute() {
   )
 }
 
+/**
+ * /diagnostics 和 /about 一样放在 BootstrapGate 之外：诊断日志只读本机日志，
+ * 未登录也要能看；已初始化（ready）时套 TabsLayout，与其它设置页一样进入右栏。
+ */
+function DiagnosticRoute() {
+  const { status } = useAppRuntime()
+  if (status !== 'ready') return <DiagnosticLogPage />
+  return (
+    <TabsLayout>
+      <DiagnosticLogPage />
+    </TabsLayout>
+  )
+}
+
 export function AppRoutes() {
   if (isTauri()) {
     return (
@@ -147,6 +160,7 @@ export function AppRoutes() {
         <Route element={<DesktopShell />}>
           <Route path="/desktop" element={<ControlPanel />} />
           <Route path="/about" element={<AboutRoute />} />
+          <Route path="/diagnostics" element={<DiagnosticRoute />} />
           <Route path="/version" element={<Navigate to="/about" replace />} />
           <Route
             path="*"
@@ -163,6 +177,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/about" element={<AboutRoute />} />
+      <Route path="/diagnostics" element={<DiagnosticRoute />} />
       <Route path="/local" element={<LocalRoute />} />
       <Route path="/local/leave" element={<LocalRoute leave />} />
       <Route path="/version" element={<Navigate to="/about" replace />} />

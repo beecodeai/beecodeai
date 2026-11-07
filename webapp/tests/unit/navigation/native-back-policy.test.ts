@@ -33,7 +33,29 @@ describe('native Android back policy', () => {
   it('hands /local back to the gate when there is no history', () => {
     expect(
       resolveNativeBackAction({ pathname: '/local', appStatus: 'setup', canGoBack: false }),
-    ).toBe('local-exit')
+    ).toBe('gate-entry')
+  })
+
+  // /diagnostics 在非 ready 时也能从关于页进入；系统返回有历史回上一屏，没有历史回登录。
+  it.each(['setup', 'bootstrap', 'login', 'loading', 'error'] as const)(
+    'goes back in history for /diagnostics while %s',
+    (appStatus) => {
+      expect(
+        resolveNativeBackAction({ pathname: '/diagnostics', appStatus, canGoBack: true }),
+      ).toBe('history-back')
+    },
+  )
+
+  it('hands /diagnostics back to the gate when there is no history', () => {
+    expect(
+      resolveNativeBackAction({ pathname: '/diagnostics', appStatus: 'login', canGoBack: false }),
+    ).toBe('gate-entry')
+  })
+
+  it('uses WebView history for /diagnostics once ready', () => {
+    expect(
+      resolveNativeBackAction({ pathname: '/diagnostics', appStatus: 'ready', canGoBack: true }),
+    ).toBe('history-back')
   })
 
   it('cancels a reversible Server switch before applying setup root behavior', () => {

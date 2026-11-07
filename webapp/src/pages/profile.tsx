@@ -280,7 +280,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         )}
         <ListItem
           icon={Info}
-          label="关于"
+          label="关于·下载"
           active={activeKey === 'about'}
           onClick={() => go('/about')}
         />

@@ -35,8 +35,8 @@ export function NativeBackCoordinator() {
             current.navigate('/home?tab=profile', { replace: true })
             return
           }
-          if (action === 'local-exit') {
-            // 没有历史可回：交回 gate，由当前状态决定显示开始使用还是领取/登录页。
+          if (action === 'gate-entry') {
+            // 没有历史可回：交回 gate，由当前状态决定显示开始使用、领取/登录页。
             current.navigate('/', { replace: true })
             return
           }

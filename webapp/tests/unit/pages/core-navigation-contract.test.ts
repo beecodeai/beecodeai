@@ -25,7 +25,7 @@ describe('APK core route parent contracts', () => {
 
   it('keeps the About page under the persistent runtime shell and outside the bootstrap gate', () => {
     const appSource = source('src/App.tsx')
-    expect(source('src/pages/profile.tsx')).toContain('label="关于"')
+    expect(source('src/pages/profile.tsx')).toContain('label="关于·下载"')
     expect(source('src/pages/profile.tsx')).toContain("go('/about')")
     expect(appSource).toContain('path="/about"')
     expect(appSource).toContain('path="/version"')

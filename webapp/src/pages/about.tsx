@@ -34,7 +34,7 @@ export function AboutPage() {
 
   return (
     <PageLayout className="bg-muted/30">
-      <PageHeader title="关于" backButton="/home?tab=profile" backButtonReplace />
+      <PageHeader title="关于·下载" backButton="/home?tab=profile" backButtonReplace />
       <div
         className="flex-1 overflow-auto space-y-4 px-4 py-4"
         style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}

@@ -1,5 +1,6 @@
-import { CircleHelp, Eye, EyeOff, Server } from 'lucide-react'
+import { ChevronRight, CircleHelp, Eye, EyeOff, Info, Server } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
 import { Button, Input } from '@/components/ui'
 import type { AppState, AuthScreenMode } from '@/hooks/use-app-state'
@@ -358,23 +359,17 @@ export function HumanAuthScreen({
             )}
           </div>
         )}
-        <section
-          className="mt-5 rounded-xl border border-border bg-muted/30 p-3"
-          aria-labelledby="auth-current-server"
-        >
+        <div className="mt-5">
           <div className="flex items-center gap-3">
             <Server className="shrink-0 text-muted-foreground" size={18} />
             <div className="min-w-0 flex-1">
-              <h2 id="auth-current-server" className="text-xs text-muted-foreground">
-                当前服务器
-              </h2>
+              <h2 className="text-xs text-muted-foreground">当前服务器</h2>
               <p className="mt-1 break-all text-sm leading-5 text-foreground">
                 {serverUrl ?? '未设置'}
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
+            <button
+              type="button"
               disabled={switching}
               onClick={() => {
                 // 手机服务端版：服务可能正在跑、用户还没进业务，「我的 → 本机」在业务面进不去，
@@ -385,11 +380,18 @@ export function HumanAuthScreen({
                 }
                 void switchServer()
               }}
+              className="-mr-2 flex shrink-0 items-center px-2 py-3 text-sm text-primary transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 disabled:opacity-60"
             >
               {switching ? '更换中…' : local && onOpenLocal ? '本机' : '更换'}
-            </Button>
+            </button>
           </div>
-        </section>
+          <div className="my-3 h-px bg-border" />
+          <Link to="/about" className="flex h-12 items-center gap-3">
+            <Info className="shrink-0 text-muted-foreground" size={18} />
+            <span className="flex-1 text-[17px] text-foreground">关于·下载</span>
+            <ChevronRight className="shrink-0 text-muted-foreground/50" size={18} />
+          </Link>
+        </div>
       </div>
     </main>
   )

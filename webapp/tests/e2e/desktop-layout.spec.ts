@@ -99,7 +99,7 @@ test.describe('desktop large-screen layout', () => {
     await expect(page.getByTestId('list-column')).toBeVisible()
     const active = page.getByTestId('list-column').locator('[data-active="true"]')
     await expect(active).toHaveCount(1)
-    await expect(active).toContainText('关于')
+    await expect(active).toContainText('关于·下载')
 
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByTestId('desktop-nav')).toBeHidden()

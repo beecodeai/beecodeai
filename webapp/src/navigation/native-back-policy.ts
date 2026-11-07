@@ -2,7 +2,7 @@ import type { AppStatus } from '@/hooks/use-app-state'
 
 export type NativeBackAction =
   | 'version-parent'
-  | 'local-exit'
+  | 'gate-entry'
   | 'setup-cancel'
   | 'history-back'
   | 'root'
@@ -24,7 +24,11 @@ export function resolveNativeBackAction({
   // 本机控制面是在非 ready 状态被推入的（开始使用 / 领取登录页），与 appStatus 无关：
   // 有历史就回上一屏；没有历史（重载后直接落在 /local）交回 gate，而不是最小化 App。
   if (pathname === '/local' || pathname === '/local/leave') {
-    return canGoBack ? 'history-back' : 'local-exit'
+    return canGoBack ? 'history-back' : 'gate-entry'
+  }
+  // /diagnostics 和 /about 一样在非 ready 时也能进：有历史回上一屏，没有历史交回 gate（登录页）。
+  if (pathname === '/diagnostics' && appStatus !== 'ready') {
+    return canGoBack ? 'history-back' : 'gate-entry'
   }
   if (appStatus === 'setup' && setupCanGoBack) return 'setup-cancel'
   if (appStatus !== 'ready' || pathname === '/home') return 'root'

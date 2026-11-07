@@ -87,6 +87,27 @@ describe('app route bootstrap gate', () => {
     expect(screen.getByRole('heading', { name: 'About route' })).toBeInTheDocument()
   })
 
+  it('keeps the diagnostics page outside the bootstrap gate', () => {
+    mocks.appStatus = 'setup'
+    render(
+      <MemoryRouter initialEntries={['/diagnostics']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'Diagnostic log route' })).toBeInTheDocument()
+  })
+
+  it('renders the diagnostics page inside the product layout once ready', () => {
+    mocks.appStatus = 'ready'
+    render(
+      <MemoryRouter initialEntries={['/diagnostics']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'Home route' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Diagnostic log route' })).toBeInTheDocument()
+  })
+
   it.each([
     ['setup', 'Setup route'],
     ['loading', 'Loading route'],
@@ -112,7 +133,6 @@ describe('central product route reachability', () => {
     ['/teams/2', 'Team detail route'],
     ['/teams/2/memories', 'Team memories route'],
     ['/teams/2/members', 'Team members route'],
-    ['/diagnostics', 'Diagnostic log route'],
     ['/usage', 'Performance route'],
     ['/performance', 'Performance route'],
     ['/performance/models/4%7Cgpt-x', 'Performance model detail route'],

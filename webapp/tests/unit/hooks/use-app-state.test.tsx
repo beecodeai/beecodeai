@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '@/hooks/use-app-state'
 import { useAppState } from '@/hooks/use-app-state'
@@ -531,7 +532,11 @@ describe('useAppState Server bootstrap', () => {
         <div>{runtime.status}</div>
       )
     }
-    render(<Harness />)
+    render(
+      <MemoryRouter>
+        <Harness />
+      </MemoryRouter>,
+    )
     await screen.findByText('ready')
 
     await act(async () => currentRuntime?.logout())
