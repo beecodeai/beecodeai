@@ -1,53 +1,62 @@
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/preflight.css" layer(base);
-@import "tailwindcss/utilities.css";
 @import "react-day-picker/style.css";
-@plugin "@tailwindcss/typography";
 
-@theme {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-brand: var(--brand);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --radius: var(--radius);
-  --touch-target-min: var(--touch-target-min);
-}
+/*
+ * Tailwind v3 入口（固定在 v3 的原因见 tailwind.config.ts）。
+ * 三条指令不是标准 CSS at-rule，Biome 的 noUnknownAtRules 需要逐条忽略。
+ */
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v3 指令 */
+@tailwind base;
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v3 指令 */
+@tailwind components;
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v3 指令 */
+@tailwind utilities;
 
 :root {
-  /* Semantic design tokens */
-  --background: #ffffff;
-  --foreground: #333333;
-  --primary: #1976d2;
-  --primary-foreground: #ffffff;
+  /*
+   * Semantic design tokens.
+   * 颜色拆成「通道值 + 由通道派生的颜色」两行：Tailwind v3 的透明度修饰符
+   * （`bg-primary/10`）只能由 `rgb(var(--primary-rgb) / <alpha-value>)` 生成，
+   * 通道值是唯一来源，颜色本身由它派生，避免两处各写一份。
+   */
+  --background-rgb: 255 255 255;
+  --foreground-rgb: 51 51 51;
+  --primary-rgb: 25 118 210;
+  --primary-foreground-rgb: 255 255 255;
   /* 品牌标主色（logo / favicon / APP 图标），不用于 UI 语义 */
-  --brand: #5292e5;
-  --secondary: #f5f5f5;
-  --secondary-foreground: #333333;
-  --muted: #f5f5f5;
-  --muted-foreground: #666666;
-  --accent: #ebf4ff;
-  --accent-foreground: #1565c0;
-  --destructive: #f44336;
-  --destructive-foreground: #ffffff;
-  --success: #4caf50;
-  --success-foreground: #ffffff;
-  --border: #e5e7eb;
-  --input: #d1d5db;
-  --ring: #1976d2;
+  --brand-rgb: 82 146 229;
+  --secondary-rgb: 245 245 245;
+  --secondary-foreground-rgb: 51 51 51;
+  --muted-rgb: 245 245 245;
+  --muted-foreground-rgb: 102 102 102;
+  --accent-rgb: 235 244 255;
+  --accent-foreground-rgb: 21 101 192;
+  --destructive-rgb: 244 67 54;
+  --destructive-foreground-rgb: 255 255 255;
+  --success-rgb: 76 175 80;
+  --success-foreground-rgb: 255 255 255;
+  --border-rgb: 229 231 235;
+  --input-rgb: 209 213 219;
+  --ring-rgb: 25 118 210;
+
+  --background: rgb(var(--background-rgb));
+  --foreground: rgb(var(--foreground-rgb));
+  --primary: rgb(var(--primary-rgb));
+  --primary-foreground: rgb(var(--primary-foreground-rgb));
+  --brand: rgb(var(--brand-rgb));
+  --secondary: rgb(var(--secondary-rgb));
+  --secondary-foreground: rgb(var(--secondary-foreground-rgb));
+  --muted: rgb(var(--muted-rgb));
+  --muted-foreground: rgb(var(--muted-foreground-rgb));
+  --accent: rgb(var(--accent-rgb));
+  --accent-foreground: rgb(var(--accent-foreground-rgb));
+  --destructive: rgb(var(--destructive-rgb));
+  --destructive-foreground: rgb(var(--destructive-foreground-rgb));
+  --success: rgb(var(--success-rgb));
+  --success-foreground: rgb(var(--success-foreground-rgb));
+  --border: rgb(var(--border-rgb));
+  --input: rgb(var(--input-rgb));
+  --ring: rgb(var(--ring-rgb));
+
   --radius: 0.5rem;
 
   /* Mobile touch target minimum */
@@ -233,9 +242,15 @@
   margin-left: 0.25em;
   vertical-align: -0.05em;
   border: 1px solid rgba(0, 0, 0, 0.2);
-  border-color: color-mix(in srgb, currentColor 25%, transparent);
   border-radius: 2px;
   cursor: pointer;
+}
+
+/* color-mix 需要 Chrome 111+；上面那行 rgba 是旧 WebView 的兜底 */
+@supports (color: color-mix(in srgb, currentColor 25%, transparent)) {
+  .md-color-chip {
+    border-color: color-mix(in srgb, currentColor 25%, transparent);
+  }
 }
 
 /* Page-level fade-in transition */
@@ -415,7 +430,7 @@
 
 .search-range-calendar .rdp-root {
   --rdp-accent-color: var(--primary);
-  --rdp-range_middle-background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+  --rdp-range_middle-background-color: rgba(var(--primary-rgb), 0.12);
   --rdp-range_middle-color: var(--foreground);
   --rdp-day_button-height: 36px;
   --rdp-day_button-width: 36px;

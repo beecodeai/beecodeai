@@ -8,9 +8,82 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>艺爪编程</title>
+    <!--
+      浏览器低于构建下限时的兜底提示。样式完全自包含：它要在这个版本上工作，
+      而 app 自己的 CSS/JS 恰好可能解析失败。所有选择器都带 notice- 前缀或
+      #unsupported-browser，不碰 body 等全局元素，避免和 app 样式互相影响。
+    -->
+    <style>
+      /*
+       * 浏览器低于构建下限时显示这个提示页。
+       *
+       * 门禁只有一条 CSS 查询：不支持 aspect-ratio 就判定为过旧。
+       * 依据：aspect-ratio 在 Chromium 88 / Safari 15 落地，正好等于 BROWSER_FLOOR
+       * （见 src/browser-floor.ts）；我们依赖的其余能力都在这条线之前
+       * （flex gap 84 / 14.1、:where 88 / 14、可选链 80 / 13.1）。
+       * 改构建下限时，这条查询要同步改。
+       *
+       * 为什么不用 JS：判断和执行都在 CSS 里，app 的包解析失败（旧内核的典型症状）
+       * 不影响提示页；也不依赖 UA、不需要构建期注入。
+       */
+      #unsupported-browser {
+        display: flex;
+        position: fixed;
+        /* 不写 top/right/bottom/left 四个方向：构建时会被压成 inset:0，
+           而 inset 是 Chrome 87+，这个页面恰恰要跑在更老的内核上。 */
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 2147483647;
+        overflow-y: auto;
+        background: #fff;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 24px;
+        padding-top: calc(24px + env(safe-area-inset-top, 0px));
+        padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+        font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC",
+          "Noto Sans SC", Roboto, "Helvetica Neue", Arial, sans-serif;
+        color: #333;
+        -webkit-font-smoothing: antialiased;
+      }
+      /* 默认按"不支持"显示提示；内核达到下限才显示应用（fail-closed，不会出现白屏）。 */
+      #root { display: none; }
+      @supports (aspect-ratio: 1) {
+        #unsupported-browser { display: none; }
+        #root { display: block; }
+      }
+      /* 只统一盒模型；不要用带 ID 的 * 去清零 margin/padding——它的优先级会压掉下面各元素的间距。 */
+      #unsupported-browser * { box-sizing: border-box; }
+      #unsupported-browser h1,
+      #unsupported-browser p { margin: 0; padding: 0; }
+      #unsupported-browser .notice-inner { width: 100%; max-width: 320px; }
+      #unsupported-browser .notice-title { font-size: 24px; line-height: 32px; font-weight: 600; }
+      #unsupported-browser .notice-lead { margin-top: 16px; font-size: 16px; line-height: 26px; color: #666; }
+      #unsupported-browser .notice-steps { margin-top: 28px; }
+      #unsupported-browser .notice-step { font-size: 15px; line-height: 24px; color: #333; }
+      #unsupported-browser .notice-step + .notice-step { margin-top: 12px; }
+      #unsupported-browser .notice-step-label { color: #8a8a8a; }
+      @media (min-width: 480px) {
+        #unsupported-browser .notice-inner { max-width: 420px; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="unsupported-browser">
+      <div class="notice-inner">
+        <h1 class="notice-title">系统组件版本太低</h1>
+        <p class="notice-lead">艺爪编程需要较新版本的浏览器组件才能运行，这台设备的版本太旧。</p>
+        <div class="notice-steps">
+          <p class="notice-step"><span class="notice-step-label">安卓：</span>升级手机系统或 Chrome</p>
+          <p class="notice-step"><span class="notice-step-label">iPhone / iPad：</span>在「设置」里升级系统</p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
+
   </body>
 </html>

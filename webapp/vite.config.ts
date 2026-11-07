@@ -1,9 +1,10 @@
 import path from 'node:path'
 import babel from '@rolldown/plugin-babel'
-import tailwindcss from '@tailwindcss/vite'
+import legacy from '@vitejs/plugin-legacy'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { assemblePdfjsViewer } from './scripts/assemble-pdfjs-viewer.mjs'
+import { MODERN_TARGETS } from './src/browser-floor'
 
 // 内嵌官方 PDF.js viewer：开发/构建前把 vendored viewer 应用与 pdfjs-dist 核心组装到
 // public/pdfjs-viewer（已 gitignore）。predev/prebuild 也会调用，这里再挂 hook，
@@ -27,7 +28,17 @@ export default defineConfig({
       presets: [reactCompilerPreset()],
     }),
     react(),
-    tailwindcss(),
+    legacy({
+      // 浏览器下限只在这里声明一次：Chromium 88（Android System WebView）与 Safari 15
+      // （iOS 15 对应的 WKWebView）。
+      //
+      // 注意 `build.target` 在这个模式下是无效的——插件总会用 modernTargets 覆盖它
+      // （构建日志会给出 "plugin-legacy overrode 'build.target'" 提示），所以下限必须写在这里，
+      // 语法降级与 core-js 选择都由它派生。88 已支持原生 ES module，因此不生成 SystemJS 旧包。
+      renderLegacyChunks: false,
+      modernPolyfills: true,
+      modernTargets: MODERN_TARGETS,
+    }),
   ],
   define: {
     __BEECODEAI_BUILD_ID__: process.env.BEECODEAI_BUILD_ID
@@ -36,6 +47,16 @@ export default defineConfig({
     __BEECODEAI_APP_ENV__: JSON.stringify(process.env.BEECODEAI_APP_ENV || 'prod'),
   },
   base: '/',
+  build: {
+    // 提示页要在低于下限的内核上正常显示，而 CSS 压缩会按构建下限（chrome88）把
+    // top/right/bottom/left 这类写法升级成 inset、把逻辑属性升级成 inset-inline-* 等
+    // 新语法（都是 Chrome 87+）。cssTarget 钉在实测过的最老内核（WebView 69 / Chrome 69）
+    // 上，宁可多几个前缀、多 3KB，也不让这些写法漏进产物。
+    //
+    // 边界：钉住后逻辑属性会被改写成物理方向，RTL 语义会变。当前只有 zh-CN，
+    // 按此接受；将来真做 RTL 时，这里要重新评估（或改用不受压缩影响的写法）。
+    cssTarget: 'chrome69',
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

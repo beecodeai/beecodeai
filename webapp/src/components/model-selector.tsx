@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Loader2, LogIn, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { v4 as uuidv4 } from 'uuid'
 import { Badge, Button } from '@/components/ui'
 import {
   Drawer,
@@ -201,7 +202,9 @@ export function ModelSelectField({
 
   async function startCodeBuddyAuth(environment: 'internal' | 'external') {
     if (computerId == null) return
-    const attemptId = crypto.randomUUID()
+    // 88–91 / iOS 15.0–15.3 没有 crypto.randomUUID（Chrome 92 / Safari 15.4 才落地），
+    // core-js 也不覆盖 WebCrypto；用仓库已有的 uuid。
+    const attemptId = uuidv4()
     authAttemptRef.current = attemptId
     setAuthError('')
     setAuthLoading(true)

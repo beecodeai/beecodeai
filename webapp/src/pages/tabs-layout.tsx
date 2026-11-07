@@ -187,7 +187,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
                   onClick={() => void setActiveTab(tab.key)}
                   className={cn(
                     'flex flex-1 flex-col items-center justify-center gap-1 py-3 text-xs font-medium transition-colors',
-                    'min-h-[--touch-target-min]',
+                    'min-h-[var(--touch-target-min)]',
                     active ? 'text-primary' : 'text-muted-foreground',
                   )}
                 >

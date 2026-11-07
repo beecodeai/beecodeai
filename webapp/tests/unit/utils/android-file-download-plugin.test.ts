@@ -53,7 +53,8 @@ describe('Android FileDownload plugin binary/text export', () => {
 
   it('falls back to app Documents on API < 29 with an explicit path message', () => {
     expect(source).toContain('getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)')
-    expect(source).toContain('result.put("filename", filename)')
+    // 文件名经过 basename 消毒后再回传（task 44725），断言实际落盘名
+    expect(source).toContain('result.put("filename", target.getName())')
     expect(source).toContain('call.reject("base64 or text is required")')
   })
 })

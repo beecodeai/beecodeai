@@ -26,7 +26,7 @@ function BashPathHeader({ command }: { command: string }) {
       <button
         type="button"
         onClick={handleCopy}
-        className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-[12px] mt-1 ml-[22px] min-h-[--touch-target-min]"
+        className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-[12px] mt-1 ml-[22px] min-h-[var(--touch-target-min)]"
       >
         {copied ? '已复制' : '复制命令'}
       </button>

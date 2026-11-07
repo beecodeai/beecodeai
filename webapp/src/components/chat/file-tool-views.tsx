@@ -69,7 +69,7 @@ export function ShikiCodeBlock({ code, lang, filename, className }: ShikiCodeBlo
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors min-h-[--touch-target-min] min-w-[--touch-target-min] shrink-0"
+          className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] shrink-0"
         >
           {copied ? '已复制' : '复制'}
         </button>
@@ -124,7 +124,7 @@ function FilePathHeader({
       <button
         type="button"
         onClick={handleCopy}
-        className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-[12px] mt-1 ml-[22px] min-h-[--touch-target-min]"
+        className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors text-[12px] mt-1 ml-[22px] min-h-[var(--touch-target-min)]"
       >
         {copied ? '已复制' : '复制路径'}
       </button>
