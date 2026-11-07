@@ -179,7 +179,13 @@ export function resetFileDownloadPluginForTests(): void {
 export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult> {
   if (isCapacitor()) {
     if (Capacitor.getPlatform() === 'ios') return enqueueIosDownload(opts)
-    return await getFileDownloadPlugin().enqueueDownload(opts)
+    // Android 的 DownloadManager 会把 destDir + filename 拼成 file URI 再取 canonical 校验：
+    // 带 `..` 的名字在 Android 15 实测会被拒（下载失败），在 Android 8/9 应用持有存储权限时
+    // 会被系统照办、写到「下载」目录之外。与 iOS / 保存路径共用同一个消毒函数，收成单段名。
+    return await getFileDownloadPlugin().enqueueDownload({
+      ...opts,
+      filename: sanitizeFilename(opts.filename ?? extractFilename(opts.url)),
+    })
   }
   if (isTauri()) {
     const filename = opts.filename ?? extractFilename(opts.url)

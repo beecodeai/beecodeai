@@ -313,14 +313,21 @@ public class FileDownloadPlugin extends Plugin {
         if (dir == null) {
             throw new IOException("External storage unavailable");
         }
-        File target = new File(dir, filename);
+        // 文件名从 WebView 过桥进来，这里按单段路径处理：只取 basename，并要求 canonical
+        // 父目录仍是 Documents。实测 `../../x.txt` 会落到应用外部目录根下（Documents 之外），
+        // 所以不能直接 new File(dir, filename)。
+        File documents = dir.getCanonicalFile();
+        File target = new File(documents, new File(filename).getName()).getCanonicalFile();
+        if (!documents.equals(target.getParentFile())) {
+            throw new IOException("Invalid filename");
+        }
         try (FileOutputStream output = new FileOutputStream(target)) {
             output.write(data);
         }
         JSObject result = new JSObject();
         result.put("status", "saved");
         result.put("uri", Uri.fromFile(target).toString());
-        result.put("filename", filename);
+        result.put("filename", target.getName());
         call.resolve(result);
     }
 
