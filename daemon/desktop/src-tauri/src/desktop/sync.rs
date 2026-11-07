@@ -36,7 +36,7 @@ pub fn post_desktop_sync(
         }
     };
     let authorization = format!("Computer {}", connection.computer_token);
-    // 与 TS host-sync.ts:251/282-285 对齐：退避前先判断 now()+wait 是否越过 deadline。
+    // 退避前先判断 now()+wait 是否越过 deadline。
     let deadline = Instant::now() + Duration::from_millis(SYNC_MAX_RUN_MS);
     let mut attempts = 0;
     let mut last = RunError::new("EndpointUnreachable", "desktop/sync was never attempted");

@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 /// transport 失败类别：区分「响应未到（连接/发送/读头）」与「响应已到但读 body 失败」。
-/// 2xx + ReadBody 在 sync 调用层归为不可重试的合同错误（与 TS host-sync.ts 一致）。
+/// 2xx + ReadBody 在 sync 调用层归为不可重试的合同错误。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransportErrorKind {
     Connect,
