@@ -228,4 +228,18 @@ describe('url 预览目标的渲染边界', () => {
     expect(sandbox).not.toContain('allow-top-navigation')
     expect(frame().getAttribute('src')).toBe(LINK)
   })
+
+  it('外链预览的两个动作位用宽槽位，删掉 actionSlots 会红', () => {
+    render(
+      <AttachmentPreviewContent
+        target={{ kind: 'url', url: LINK, label: '打开原型' }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const toolbar = document.querySelector('div[style*="padding-top"]')
+    const sides = [...(toolbar?.children ?? [])].filter((_, index) => index !== 1)
+    expect(sides).toHaveLength(2)
+    for (const side of sides) expect(side.className).toContain('min-w-[4.5rem]')
+  })
 })
