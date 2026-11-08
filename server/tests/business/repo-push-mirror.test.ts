@@ -537,20 +537,25 @@ describe('repo/delete fail-closed on push mirrors', () => {
     expect((await rpc('repo/get', { id: repo.id })).status).toBe(404)
   })
 
-  it('continues the delete when Gitea is not configured', async () => {
+  it('aborts the delete when Gitea is not configured', async () => {
     const repo = await repoWithMirror()
     setConfigEnv('')
-    const deleted = await rpc('repo/delete', { id: repo.id })
-    expect(deleted.status).toBe(200)
-    expect((await rpc('repo/get', { id: repo.id })).status).toBe(404)
+    const blocked = await rpc('repo/delete', { id: repo.id })
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.code).toBe('gitea_push_mirror_stop_failed')
+    // 配置不可用要指向「去修配置」，不能是「去 Gitea 删镜像」。
+    expect(String(blocked.body.message)).toContain('Gitea 配置不可用')
+    expect((await rpc('repo/get', { id: repo.id })).status).toBe(200)
   })
 
-  it('continues the delete when the Gitea URL is invalid', async () => {
+  it('aborts the delete when the Gitea URL is invalid', async () => {
     const repo = await repoWithMirror()
     setConfigEnv('not-a-url')
-    const deleted = await rpc('repo/delete', { id: repo.id })
-    expect(deleted.status).toBe(200)
-    expect((await rpc('repo/get', { id: repo.id })).status).toBe(404)
+    const blocked = await rpc('repo/delete', { id: repo.id })
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.code).toBe('gitea_push_mirror_stop_failed')
+    expect(String(blocked.body.message)).toContain('Gitea 配置不可用')
+    expect((await rpc('repo/get', { id: repo.id })).status).toBe(200)
   })
 })
 

@@ -955,6 +955,7 @@ export type PushMirrorStopReason =
   | 'unreachable'
   | 'token'
   | 'disabled'
+  | 'config'
   | 'archived'
   | 'mirror'
   | 'failed'
@@ -971,6 +972,10 @@ export function pushMirrorStopMessage(
       return `Gitea 服务令牌无效，${noun}未删除；请联系管理员修复配置。`
     case 'disabled':
       return `Gitea 镜像功能已关闭，${noun}未删除；请先开启再重试。`
+    // 未配置 / 地址非法时读不到配置，也停不了 mirror：要用户去修配置，
+    // 不能说成「请先在 Gitea 删除该镜像」——那会把排障引到错误的方向。
+    case 'config':
+      return `Gitea 配置不可用，${noun}未删除；请联系管理员完成 Gitea 配置后再试。`
     case 'archived':
       return 'Gitea 仓库已归档，无法停止镜像；请先取消归档或由管理员处理。'
     case 'mirror':
@@ -982,6 +987,8 @@ export function pushMirrorStopMessage(
 
 function stopReasonOf(error: GiteaPushMirrorError): PushMirrorStopReason | null {
   if (error.code === 'gitea_push_mirror_disabled') return 'disabled'
+  if (error.code === 'gitea_not_configured' || error.code === 'gitea_config_incomplete')
+    return 'config'
   if (error.code === 'gitea_push_mirror_repo_archived') return 'archived'
   if (error.code === 'gitea_unreachable') return 'unreachable'
   if (error.code === 'gitea_service_token_invalid') return 'token'
@@ -1010,7 +1017,8 @@ function stopFailed(
  * - 已归档 → 无法安全停止，fail-closed。
  * - Gitea 不可达 / 令牌失效 / 镜像功能关闭 / 任一条删除失败 → gitea_push_mirror_stop_failed，
  *   调用方必须中止 DB 删除。
- * - Gitea 未配置 / 地址非法（读不到配置）→ 按没有可停的 mirror 处理，不阻塞删除。
+ * - Gitea 未配置 / 地址非法（读不到配置）→ 默认按没有可停的 mirror 处理；传
+ *   failClosedOnConfig（删代码库、已删库收尾）时失败，避免 mirror 无人可见地继续外发。
  */
 export async function stopPushMirrorsForRepo(params: {
   orm: ServerOrm
