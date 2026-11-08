@@ -15,6 +15,14 @@ beecodeai daemon logs [-n N] [-f]
 
 CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task backend；服务名和日志位置由平台实现决定，不要在手册中复制另一套控制命令。
 
+## 平台启动、运行身份与安装权限
+
+| 平台 | 启动时机 | 运行身份 | 安装/升级权限 | GUI |
+| --- | --- | --- | --- | --- |
+| Linux | 开机 | 安装用户（systemd `User=`），root host 开机 | root/管理员 | daemon 无 GUI 会话（无产品 helper） |
+| macOS | 开机 | 安装用户（LaunchDaemon `UserName`），root host 开机 | 管理员 | daemon 无 GUI 会话；外部 macops helper 登录后进 Aqua（非产品交付物） |
+| Windows | 用户登录后 | 安装用户（`AtLogOn + InteractiveToken`） | 用户级，不需要管理员 | 登录后可用；锁屏不可输入 |
+
 ## 同一主机多个部署
 
 一个物理主机可以并存多个「部署」。每个部署 = 一台逻辑电脑（Server 侧仍是既有 Computer），拥有独立的代号、systemd 服务 / launchd plist、数据根（`~/.beecodeai-<代号>/`）、DB、随机监听端口与二进制（`~/.beecodeai-<代号>/bin/beecodeai`）。部署自包含：新装不再写 `/usr/local/bin`、`~/.local/bin`；系统目录只保留服务定义、桌面端升级代理（`/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`）与 root-owned 连接事实副本（`/etc/beecodeai/beecodeai-desktop-<代号>.json`）。
@@ -43,6 +51,8 @@ Daemon listener 缺省只绑 `127.0.0.1`（IPv4 loopback），不监听非 loopb
 
 Server 的 `computer/installConfig` 返回 `serverUrl`、`computerId` 和 `daemonInstallConfig`。安装入口统一只接收 `daemonInstallConfig`（格式为 `beecodeai_<无填充 Base64URL JSON>`），不分别传 Server URL 和 Computer ID。完整安装配置包含 24 小时有效的短期安装授权，在有效期内可重复 enrollment 并取得该 Computer 的长期 Token，因此必须按敏感凭据处理：不要写入日志、公共工单、聊天记录或长期保留的 Shell history；安装和失败重试期间只在受控位置临时保存，安装成功或决定放弃且不再重试后立即清理。`serverUrl` 和 `computerId` 本身不是秘密。安装配置过期后失效，Computer 删除后也立即失效；不要修改、拆分或重新编码。更新后等待注册完成，再通过 Server 的 `computer/status` 检查在线状态和当前 Build ID；不要手填会随重启变化的 instanceId，也不要直调内部 Daemon health 作为常规验收命令。
 
+## 平台安装与启动
+
 Linux/macOS 解压发布包后执行：
 
 ```bash
@@ -57,6 +67,16 @@ Linux/macOS 解压发布包后执行：
 
 全新机器也可先无配置安装。macOS 此时把二进制与 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist` 落盘，但 `launchctl disable system/<label>`（plist 保留、不启动）；必须再次运行 `./beecodeai daemon install --deployment <代号> --config <配置码>` 完成 enrollment、安装定义并启动，不能绕过发布安装器直接改写系统服务。Linux 保持其现有未配置安装语义。如已存在的配置文件无法读取、JSON 无效或字段内容无效，无配置安装会明确失败，不会将其当作全新安装。
 
+### Windows：登录后启动
+
+Windows 的 Desktop 安装在 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>`，Daemon 安装在 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，均为用户级，不需要管理员。安装器创建当前用户的 `AtLogOn + InteractiveToken` 计划任务（默认 `Limited`）；登录后启动 Desktop host，再由 host 启动 daemon。
+
+- 开机到登录前：没有用户 Daemon；Server 显示离线；不得把计划任务 Ready 当作在线。
+- Windows Update 重启后：等用户登录，不会自动恢复；这是当前合同。
+- 锁屏/关屏/合盖：Daemon 继续；系统睡眠时暂停，唤醒后恢复。
+- 注销：Daemon 结束；下次登录再启动。
+- Windows 不提供系统服务模式；安装与运行都在当前用户下。
+
 Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
 
 ```powershell
@@ -68,6 +88,23 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 仅 `--silent` 是 Windows 的保配置重装入口（升级走控制面「检查更新」或重跑 Setup）：已有有效配置时不改写配置，只安装、不启动；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。Windows 安装/卸载的 daemon 侧动作统一委托 `beecodeai.exe daemon install|uninstall`；安装器不再创建任何程序级入站防火墙规则（Daemon 只绑 loopback，局域网不可达，无需放行）。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置，并由 `daemon start` 启动并等待 ready。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
 
 不支持手工覆盖单个 Daemon 二进制作为升级方式；这会绕过服务定义、Desktop 和安装器的同步更新。官方的“只升级程序、不改配置”方式是无参数重跑当前平台的完整安装包。Windows 的 desktop/sync 原地升级（Rust 桌面端）只替换 Daemon 二进制；另外桌面端每次启动会用包内 `current\daemon\beecodeai.exe` 对齐稳定目录 daemon（buildId 不同就换，升级/降级都覆盖，`.bak` + 健康门 + 失败回滚），这是发布包行为，不是手工覆盖。装/更新后 daemon 不会自动启动（与 `--no-start` 一致），打开 APP 或下次登录时启动并对齐。
+
+### Windows 自动登录（可选，非产品功能）
+
+当前版本不提供自动登录入口，也不采集/保存 Windows 密码。需要“开机即用”的专用机器，由用户/IT 按 Windows 官方方式自行配置。
+
+常见方式：
+
+- `AutoAdminLogon` 注册表：密码以明文存放在注册表，且该注册表值可被 Authenticated Users 组远程读取（微软官方说明）；“随版本/策略变化”只能作为补充，不改变这一事实。
+- Sysinternals Autologon：把密码写入 LSA secret；本机管理员可还原。
+
+可能失效：密码修改/过期；组策略登录横幅；EAS 密码策略；域/Entra 网络未就绪；最后一个控制台用户改变 `DefaultUserName`；用户按 Shift 跳过。
+
+安全代价：能物理接触机器的人可直接进入已登录桌面，访问该账户的文件、凭据与网络。只适合物理可控的专用机器，不是普通笔记本/企业受管机器的默认形态。自动登录只解决开机一次；睡眠/屏保后仍可能要求密码。
+
+### macOS：安装与 GUI 边界
+
+daemon 进程本身没有 GUI 会话；登录后可通过 LaunchServices 启动签名 helper 进入 Aqua，但该 helper 由外部工具（macops/MacOpsHelper）提供，当前不是产品交付物；产品不提供 macOS GUI 自动化。TCC 授权绑定签名身份；登录前没有 Aqua 会话，登录钥匙串、ssh-agent、网络盘/VPN 也不保证可用。产品不得因 daemon 在线而宣称 GUI 可用。
 
 macOS 安装会在本机对跨平台 Mach-O 执行 ad-hoc 签名校验/修复，不代表 Developer ID 公证；codesign 与 `launchctl print` 探测的输出不转发到终端，只在失败时进入错误信息。
 
