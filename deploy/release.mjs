@@ -121,7 +121,7 @@ export function release({
 	assertFile(quickInstallScriptPath, "build/install-quick.sh");
 	assertFile(readmePath, "build/deploy-assets/README.md");
 	assertFile(cleanupScriptPath, "build/deploy-assets/cleanup-server-images.sh");
-	assertFile(join(backupDir, "install.py"), "build/deploy-assets/backup/install.py");
+	assertFile(join(backupDir, "backup.sh"), "build/deploy-assets/backup/backup.sh");
 
 	const finalDir = join(distDir, "release", "beecodeai-" + buildId);
 	const staging = join(buildDir, ".release-staging-" + buildId);

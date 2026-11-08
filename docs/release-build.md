@@ -99,13 +99,13 @@ Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows
 
     install-quick.sh             安装器（装 server + postgres + meilisearch，并装本机守护进程；--only-server 只装 server）
     cleanup-server-images.sh     独立工具：清理旧 server 镜像
-    backup/                      独立工具：备份，按 backup/README.md 安装
+    backup/                      参考脚本：备份，按 backup/README.md 配置
     README.md
     SHA256SUMS
     images/amd64/  3 个 .docker
     images/arm64/  3 个 .docker
 
-`install-quick.sh` 由 `deploy/build-install-script.mjs` 生成，只替换 BUILD_ID、镜像仓库与两个依赖镜像 tag 四个常量；`cleanup` 与 `backup` 由同一步复制到 `build/deploy-assets`，`deploy/release.mjs` 再从那里放进离线包根目录。安装器靠同目录有没有 `images/<arch>/` 判断在线还是离线（有就 load，没有就 pull），镜像目录固定 3 个归档：server、postgres、meilisearch。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
+`install-quick.sh` 由 `deploy/build-install-script.mjs` 生成，只替换 BUILD_ID、镜像仓库与两个依赖镜像 tag 四个常量；`cleanup` 与 `backup` 由同一步复制到 `build/deploy-assets`（分别来自 `deploy/installer` 和 `deploy/backup`），`deploy/release.mjs` 再从那里放进离线包根目录。安装器靠同目录有没有 `images/<arch>/` 判断在线还是离线（有就 load，没有就 pull），镜像目录固定 3 个归档：server、postgres、meilisearch。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
 
 release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `FileName` 必须在 files 中；server 归档必须含 `manifest.json` 引用的全部 blob。任一失败终止，不产出半包。
 

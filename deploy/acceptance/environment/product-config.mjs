@@ -17,10 +17,6 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
       BEECODEAI_SERVER_ARTIFACTS_DIR:
         process.env.BEECODEAI_SERVER_ARTIFACTS_DIR ??
         (typeof layout === 'string' ? join(layout, 'artifacts') : layout.artifactsRoot),
-      // 仅当显式提供时透传宿主备份状态目录，供备份状态页面在验收环境读取 fixture。
-      ...(process.env.BEECODEAI_SERVER_BACKUP_STATUS_DIR
-        ? { BEECODEAI_SERVER_BACKUP_STATUS_DIR: process.env.BEECODEAI_SERVER_BACKUP_STATUS_DIR }
-        : {}),
       BEECODEAI_SERVER_BOOTSTRAP_CODE:
         process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE ?? 'accept01',
     },

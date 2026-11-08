@@ -17,7 +17,7 @@
 - 测试凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）；env 文件变量不带 export，须 `set -a; source <env>; set +a`。缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
 - 建/删库：`bun run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
 - `tests/business/*` 的 `rpc()` 是真实集成（随机端口 listen + fetch + 每用例隔离 PG 库），复核真实链路可直接跑 focused business 测试，不必另起完整 Server。
-- webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）；部署模块回归（仓库根运行）：`node --test deploy/*.test.mjs deploy/acceptance/tests/*.test.mjs`；备份契约 `deploy/installer/backup/tests/backup-contract.test.mjs`；人侧 RPC 合同 `node deploy/check-rpc-contract.mjs`。部署 shell 不写 mock 单测，按 docs/deployment-runbook.md 在真实 VM/Docker 验收。
+- webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）；部署模块回归（仓库根运行）：`node --test deploy/*.test.mjs deploy/acceptance/tests/*.test.mjs`；人侧 RPC 合同 `node deploy/check-rpc-contract.mjs`。部署 shell 不写 mock 单测，按 docs/deployment-runbook.md 在真实 VM/Docker 验收。
 
 ### daemon
 

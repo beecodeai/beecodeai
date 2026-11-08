@@ -72,10 +72,9 @@ const SUPERADMIN_METHODS = [
   'user/setSuperAdmin',
   'search/status',
   'search/rebuild',
-  'server/backup/status',
 ]
 
-it('classifies exactly the fourteen superadmin methods and leaves the rest open', () => {
+it('classifies exactly the thirteen superadmin methods and leaves the rest open', () => {
   expect([...SUPERADMIN].sort()).toEqual([...SUPERADMIN_METHODS].sort())
   const entries = new Map(serverAudienceEntries())
   for (const method of SUPERADMIN_METHODS) expect(entries.get(method)).toBe('superadmin')
@@ -188,7 +187,6 @@ describe.sequential('superadmin / member authorization', () => {
       ],
       ['search/status', {}],
       ['search/rebuild', {}],
-      ['server/backup/status', {}],
     ]
     for (const [method, body] of forbidden) {
       const result = await rpc(method, body, memberToken)
@@ -206,7 +204,6 @@ describe.sequential('superadmin / member authorization', () => {
       (await rpc('user/createPasswordReset', { userId: thirdId }, ownerToken)).response.status,
     ).toBe(200)
     expect((await rpc('serverConfig/list', {}, ownerToken)).response.status).toBe(200)
-    expect((await rpc('server/backup/status', {}, ownerToken)).response.status).toBe(200)
     expect(
       (
         await rpc(

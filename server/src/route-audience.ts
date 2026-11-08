@@ -48,7 +48,6 @@ export const SUPERADMIN = new Set<string>([
   'gitea/testConnection',
   'search/rebuild',
   'search/status',
-  'server/backup/status',
 ])
 
 // 新增的 gitea/syncSelf、team/giteaAccess、team/syncGiteaAccess 走默认 human；

@@ -49,9 +49,7 @@ PostgreSQL 与 Meilisearch 由外面维护时：先在 `config/server.env` 写 `
 
     sudo ./cleanup-server-images.sh
 
-备份（只支持默认装法，即本机 PostgreSQL 容器）：
-
-    sudo python3 ./backup/install.py --deployment <deployment> --deploy-root ~/deploy/beecodeai-<deployment>
+备份由 `deploy/backup/` 提供参考脚本（不在安装流程里，也不注册任何服务）：复制 `backup.sh` 与 `backup.env.example`，按 `deploy/backup/README.md` 配置。
 
 ## 运维与排障
 

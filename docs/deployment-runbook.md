@@ -199,11 +199,9 @@ Gitea 没有跨数据库迁移命令；用官方 `dump` 的 `--database` 选项�
 
 ## 7. 备份
 
-离线包根目录的 `backup/` 是独立工具，拷到部署机后执行：
+离线包根目录的 `backup/` 是参考脚本（`backup.sh`、`backup.env.example`、`README.md`），不随安装流程安装，也不进 App。备份存到哪里、怎么加密因人而异：按 [deploy/backup/README.md](../deploy/backup/README.md) 复制脚本、改配置，自己决定用 systemd timer 还是 cron 定时。
 
-    sudo python3 ./backup/install.py --deployment <deployment> --deploy-root ~/deploy/beecodeai-<deployment>
-
-备份内容与恢复演练见 [deploy/installer/backup/README.md](../deploy/installer/backup/README.md)。它按本机 PostgreSQL 容器做 `pg_dump`，**只支持默认装法**；`--only-server`（外部数据库）不在支持范围，恢复也按 `beecodeai-postgres-<deployment>` 找容器。
+脚本一次快照覆盖 Server 数据库、附件、部署配置、Gitea（`/data` 与 `pg_dump` 的库）与守护进程状态；恢复步骤、Gitea 成对恢复的注意点和隔离演练方法都在同一份 README 里。
 
 ## 8. 排障
 

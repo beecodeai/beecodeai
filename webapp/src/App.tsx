@@ -11,7 +11,6 @@ import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
 import { AuditLogPage } from './pages/audit-log'
-import { BackupStatusPage } from './pages/backup-status'
 import { ChangePassword } from './pages/change-password'
 import { ComputerCreate } from './pages/computers/create'
 import { ComputerDetail } from './pages/computers/detail'
@@ -102,7 +101,6 @@ export function ProductRoutes() {
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/git-config" element={<GitConfigPage />} />
         <Route path="/search-service" element={<SearchManagementPage />} />
-        <Route path="/backup-status" element={<BackupStatusPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
         <Route path="/account" element={<AccountManagement />} />
         <Route path="/account/:userId" element={<AccountDetail />} />

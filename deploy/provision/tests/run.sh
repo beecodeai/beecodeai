@@ -98,17 +98,6 @@ if [[ -x "$ROOT/make-usb.sh" ]]; then
   grep -q "volid" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未设置 CIDATA 卷标"; fail=1; }
 fi
 
-# 备份组件必须按卷标（by-label）识别，不再用已废弃的 USB_BY_UUID
-backup_root="$(cd "$ROOT/../installer/backup" && pwd)"
-if grep -RqI "USB_BY_UUID" --include=*.py --include=*.example "$backup_root"; then
-  echo "备份组件仍在引用已废弃的 BEECODEAI_BACKUP_USB_BY_UUID"
-  fail=1
-fi
-if ! grep -q "by-label/beecodeai-backup" "$backup_root/config/backup.env.example"; then
-  echo "backup.env.example 未使用 by-label/beecodeai-backup"
-  fail=1
-fi
-
 if [[ "$fail" -ne 0 ]]; then
   echo "FAILED"
   exit 1
