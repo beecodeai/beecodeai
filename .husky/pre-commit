@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 
 # pre-commit hook
-# 仅执行适用于整个仓库的分支和工作目录检查。
+# 仅执行适用于整个仓库的身份和工作目录检查。
 
 # 1. 禁止直接提交到 main 分支
 branch=$(git branch --show-current)
@@ -13,12 +13,17 @@ if [ "$branch" = "main" ]; then
   exit 1
 fi
 
-# 2. PowerShell 脚本必须带 UTF-8 BOM
+# 2. 提交身份：拦截 -c user.name / GIT_AUTHOR_NAME 这类自造 Agent 身份
+if command -v node >/dev/null 2>&1; then
+  node deploy/check-commit-identity.mjs --pending || exit 1
+fi
+
+# 3. PowerShell 脚本必须带 UTF-8 BOM
 if command -v bun >/dev/null 2>&1; then
   bun daemon/scripts/check-file-encodings.mjs || exit 1
 fi
 
-# 3. 工作目录干净检查
+# 4. 工作目录干净检查
 unstaged=$(git diff --name-only 2>/dev/null)
 if [ -n "$unstaged" ]; then
   echo ""
@@ -49,14 +54,14 @@ if [ -n "$untracked" ]; then
   exit 1
 fi
 
-# 4. webapp 静态门禁（仅本次提交含 webapp/ 变更时执行）
+# 5. webapp 静态门禁（仅本次提交含 webapp/ 变更时执行）
 staged=$(git diff --cached --name-only 2>/dev/null)
 if [ -n "$staged" ] && echo "$staged" | grep -q '^webapp/'; then
   echo "Running webapp static checks (npm run check:static)..."
   (cd webapp && npm run check:static) || exit 1
 fi
 
-# 5. OSS 就绪门禁：扫描暂存内容中的密钥、个人邮箱与私有词表。
+# 6. OSS 就绪门禁：扫描暂存内容中的密钥、个人邮箱与私有词表。
 #    只防手滑，不是硬门禁，可用 git commit --no-verify 绕过。
 if command -v node >/dev/null 2>&1; then
   node deploy/oss-preflight.mjs || exit 1

@@ -69,6 +69,13 @@ jobs:
             --denylist=/etc/beecodeai-ci/identity-denylist.txt \
             --range="origin/${BASE_REF:-main}..HEAD"
 
+      - name: 提交信息检查
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          test -n "${BASE_REF:-}" || { echo "FAIL: 缺少 base_ref，无法确定检查范围"; exit 1; }
+          node deploy/check-commit-marker.mjs --range="origin/${BASE_REF:-main}..HEAD"
+
       - name: 密钥扫描
         env:
           BASE_REF: ${{ github.base_ref }}

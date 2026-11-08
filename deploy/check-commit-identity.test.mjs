@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { main, parseDenylist, violations } from './check-commit-identity.mjs';
 
 const rec = (name, mail, kind = 'author') => ({ sha: 'x', kind, name, mail });
 
 test('AI 名称与 Agent 邮箱域被拦', () => {
   const bad = violations([
-    rec('DSH', 'dsh@local'),
-    rec('CEO百万', 'ceo@beecode.ai'),
+    rec('Claude Code', 'dev@example.org'),
+    rec('GitHub Copilot', 'dev@example.org'),
     rec('guyskk', 'guyskk@example.org', 'committer'),
     rec('codex', 'dev@example.org'),
+    rec('someone', 'bot@localhost'),
   ]);
   assert.deepEqual(
     bad.map((r) => r.name),
-    ['DSH', 'CEO百万', 'codex'],
+    ['Claude Code', 'GitHub Copilot', 'codex', 'someone'],
   );
 });
 
@@ -59,4 +62,52 @@ test('显式清单为空时退出码 2', () => {
   const empty = join(dir, 'empty.txt');
   writeFileSync(empty, '# 只有注释\n\n');
   assert.equal(main([`--denylist=${empty}`]), 2);
+});
+
+function pendingRepo(name, mail) {
+  const dir = mkdtempSync(join(tmpdir(), 'idcheck-pending-'));
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  execFileSync('git', ['config', 'user.name', name], { cwd: dir });
+  execFileSync('git', ['config', 'user.email', mail], { cwd: dir });
+  return dir;
+}
+
+function runPending(dir, args = []) {
+  const script = fileURLToPath(new URL('./check-commit-identity.mjs', import.meta.url));
+  return spawnSync(process.execPath, [script, '--pending', ...args], { cwd: dir, encoding: 'utf8' });
+}
+
+test('--pending：清单里的名字在提交前被拦', () => {
+  const dir = pendingRepo('fakealias1', 'dev@example.org');
+  const list = join(dir, 'identity-denylist.txt');
+  writeFileSync(list, 'fakealias1\n');
+  const run = runPending(dir, [`--denylist=${list}`]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /AI\/Agent identit/);
+});
+
+test('--pending：仓库既有身份通过', () => {
+  const run = runPending(pendingRepo('guyskk', 'guyskk@example.org'));
+  assert.equal(run.status, 0);
+  assert.match(run.stdout, /PASS: commit identities clean/);
+});
+
+function runPendingWithEnv(dir, env) {
+  const script = fileURLToPath(new URL('./check-commit-identity.mjs', import.meta.url));
+  return spawnSync(process.execPath, [script, '--pending'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+}
+
+test('环境变量清单：文件存在时生效', () => {
+  const dir = pendingRepo('fakealias1', 'dev@example.org');
+  const list = join(dir, 'identity-denylist.txt');
+  writeFileSync(list, 'fakealias1\n');
+  const run = runPendingWithEnv(dir, { IDENTITY_DENYLIST_FILE: list });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /AI\/Agent identit/);
+});
+
+test('环境变量清单：文件不存在时跳过', () => {
+  const dir = pendingRepo('fakealias1', 'dev@example.org');
+  const run = runPendingWithEnv(dir, { IDENTITY_DENYLIST_FILE: join(dir, 'missing.txt') });
+  assert.equal(run.status, 0);
 });

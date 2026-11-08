@@ -33,7 +33,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 ## PR 门禁
 
-`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），约 50 秒；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、RPC 契约、deploy 单测，以及开源检查（密钥 / 个人邮箱 / 私有词表）。硬超时 3 分钟。
+`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），约 50 秒；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、RPC 契约、deploy 单测，开源检查（密钥 / 个人邮箱 / 私有词表），以及提交信息里的测试标记。硬超时 3 分钟。
 
 开源检查看的是"本 PR 引入的全部内容"：`git rev-list --objects origin/<base>..HEAD` 里的所有 blob，包括中间提交写进去、后面又删掉的版本。所以"提交了敏感信息、下一个提交删掉"也会被拦住。
 
@@ -49,9 +49,11 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 需要回看或变更词表时，在 runner 上 `sudo cat` / `sudoedit` 这个文件；不要把它复制回仓库、任务附件或聊天记录。
 
-提交身份另有一条检查：`deploy/check-commit-identity.mjs`——作者或提交人的名称 / 邮箱命中 AI/Agent 清单即失败。名称整串或**切词**命中都算（`Claude Code`、`OpenAI Codex`、`GPT-Astra` 都会被拦）。它只查身份，不查正文：`claude` / `codex` / `DSH` 在产品里是运行时名字，正文出现是正常的。
+提交身份另有一条检查：`deploy/check-commit-identity.mjs`——作者或提交人的名称 / 邮箱命中 AI/Agent 清单即失败。名称整串或**切词**命中都算（`Claude Code`、`OpenAI Codex` 都会被拦）。它只查身份，不查正文：`claude` / `codex` 在产品里是运行时名字，正文出现是正常的。
 
-**私有身份项不进仓库**：通过 `--denylist=<path>` 指定仓库外清单（工作流使用 runner 上的 `/etc/beecodeai-ci/identity-denylist.txt`；格式是一行一个名字，空行与 `#` 开头忽略）。命中方式与内置规则一致：整串或切词命中都算。**显式指定了清单却读不到或为空时退出码 2**——配置错误不能当成"检查通过"；不传该参数时只跑内置的 AI 名称规则（本地开发边界）。
+**提交信息标记**：`deploy/check-commit-marker.mjs` 在 PR 门禁里校验 `origin/<base>..HEAD` 的每个提交都带独立一行 `ALL_TESTS_PASSED`（Merge / fixup / squash / Revert 与只改文档的提交豁免）——本地 commit-msg 钩子能被 `--no-verify` 跳过，这道是硬门禁。
+
+**私有身份项不进仓库**：通过 `--denylist=<path>` 指定仓库外清单（工作流使用 runner 上的 `/etc/beecodeai-ci/identity-denylist.txt`；格式是一行一个名字，空行与 `#` 开头忽略）。命中方式与内置规则一致：整串或切词命中都算。**显式指定了清单却读不到或为空时退出码 2**——配置错误不能当成"检查通过"；不传该参数时只跑内置的主流 Agent 名称规则；本地可用环境变量 `IDENTITY_DENYLIST_FILE` 指定清单，文件不存在或为空时跳过（开源贡献者没有这份清单）。
 
 ## 密钥扫描（gitleaks + Kingfisher）
 
@@ -105,4 +107,3 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - 门禁只对**基线之外**的命中报失败；基线内的条目表示"暂不阻断"，不代表已确认无害。
 - 新增条目：在清理/接受决议后运行 `node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --write-baseline deploy/quality/baseline.json`，随 PR 提交并说明理由。任一模块扫描失败时脚本拒绝写基线。
 - 删除条目：代码删除后同步删基线条目；若基线里有、现状没有，门禁输出 `STALE-BASELINE` 并退出 1，提示在 PR 中删除。
-
