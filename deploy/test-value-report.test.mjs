@@ -109,6 +109,31 @@ test('--metrics 指到没有清单的目录时直接失败，不静默出空榜'
   assert.match(stderr, /缺少 tests\.jsonl/)
 })
 
+test('报告必须带来源列、门禁成本、孤儿与未标注小节', () => {
+  const metricsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-metrics-'))
+  const coverageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-coverage-'))
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-out-'))
+  fs.writeFileSync(path.join(metricsDir, 'tests.jsonl'), JSON.stringify({ module: 'daemon', file: 'tests/a.test.ts', fullName: 'a1', status: 'passed', durationMs: 1000 }) + '\n')
+  fs.writeFileSync(path.join(metricsDir, 'files.jsonl'), JSON.stringify({ module: 'daemon', file: 'tests/a.test.ts', durationMs: 1200 }) + '\n')
+  fs.writeFileSync(path.join(metricsDir, 'phases.json'), JSON.stringify([
+    { module: 'daemon', name: 'test', exitCode: 0, durationMs: 1200 },
+    { module: 'daemon', name: 'lint', exitCode: 0, durationMs: 100 },
+  ]))
+  fs.writeFileSync(path.join(metricsDir, 'meta.json'), JSON.stringify({ sha: '0123456789abcdef', finishedAt: 1794000000000 }))
+  const runDir = path.join(coverageDir, 'runs', 'daemon')
+  fs.mkdirSync(runDir, { recursive: true })
+  fs.writeFileSync(path.join(runDir, 'x.json'), JSON.stringify({ module: 'daemon', file: 'tests/a.test.ts', layer: 'unit', coveredFiles: 1, coverage: { 'src/x.ts': [[1, 5]] } }))
+  const script = path.resolve(process.cwd(), 'deploy/test-value-report.mjs')
+  execFileSync(process.execPath, [script, '--out', outDir, '--metrics', metricsDir, '--coverage', coverageDir], { cwd: process.cwd(), encoding: 'utf8', stdio: 'pipe' })
+  const report = fs.readFileSync(path.join(outDir, 'report.md'), 'utf8')
+  const csv = fs.readFileSync(path.join(outDir, 'values.csv'), 'utf8').split('\n')[0]
+  for (const section of ['## 门禁项成本', '## 孤儿标签', '## 未标注用例', '数据基线']) {
+    assert.ok(report.includes(section), '报告缺少小节：' + section)
+  }
+  assert.match(csv, /,source,/)
+  assert.match(report, /归属耗时成本/)
+})
+
 test('清单齐全但没有覆盖率数据时也硬失败', () => {
   const metricsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-metrics-'))
   const coverageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-coverage-'))
