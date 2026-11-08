@@ -45,7 +45,11 @@ vi.mock('@/services/agent-client', () => ({ getClient: () => mockClient }))
 
 type State = 'configured' | 'logged-in' | 'none'
 
-function runtimeItem(type: string, state: State = 'none') {
+function runtimeItem(
+  type: string,
+  state: State = 'none',
+  availability: 'available' | 'unavailable' = 'available',
+) {
   const credential =
     state === 'none'
       ? null
@@ -63,7 +67,7 @@ function runtimeItem(type: string, state: State = 'none') {
   return {
     type,
     included: true,
-    availability: 'available',
+    availability,
     installable: true,
     installing: false,
     registered: true,
@@ -141,11 +145,13 @@ describe('OnboardingPage', () => {
     mockClient.task.listPage.mockResolvedValue({ items: [], total: 0 })
   })
 
-  it('按配置状态和引擎顺序展示列表', async () => {
+  it('已配置、已登录、已安装、待安装依次排，同档保持接口顺序', async () => {
     mockClient.computer.runtimeInfo.mockResolvedValue({
       items: [
         runtimeItem('deepseekharness'),
+        runtimeItem('goose'),
         runtimeItem('claude', 'logged-in'),
+        runtimeItem('pi', 'none', 'unavailable'),
         runtimeItem('codex', 'configured'),
       ],
     })
@@ -157,10 +163,38 @@ describe('OnboardingPage', () => {
       'onboarding-row-codex',
       'onboarding-row-claude',
       'onboarding-row-deepseekharness',
+      'onboarding-row-goose',
+      'onboarding-row-pi',
     ])
-    expect(screen.getByText('已配置')).toBeTruthy()
-    expect(screen.getByText('已登录')).toBeTruthy()
-    expect(screen.getByText('已安装')).toBeTruthy()
+    expect(screen.getAllByText('已配置')).toHaveLength(1)
+    expect(screen.getAllByText('已登录')).toHaveLength(1)
+    expect(screen.getAllByText('已安装')).toHaveLength(2)
+    expect(screen.getAllByText('待安装')).toHaveLength(1)
+  })
+
+  it('全部待安装时保持引擎列表返回的顺序，不重排', async () => {
+    const engineList = [
+      'deepseekharness',
+      'pi',
+      'claude',
+      'codex',
+      'codebuddy',
+      'opencode',
+      'goose',
+      'kimicode',
+      'mimocode',
+      'qwencode',
+    ]
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: engineList.map((type) => runtimeItem(type, 'none', 'unavailable')),
+    })
+    renderPage()
+
+    await screen.findByTestId('onboarding-row-deepseekharness')
+    const rows = screen.getAllByTestId(/^onboarding-row-/)
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual(
+      engineList.map((type) => 'onboarding-row-' + type),
+    )
   })
 
   it('点已配置引擎打开详情 Sheet', async () => {

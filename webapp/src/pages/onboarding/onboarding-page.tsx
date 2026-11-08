@@ -48,22 +48,15 @@ type EngineRow = {
   credential: EngineCredential | null
 }
 
-const ENGINE_ORDER = [
-  'codex',
-  'claude',
-  'codebuddy',
-  'deepseekharness',
-  'pi',
-  'opencode',
-  'kimicode',
-  'mimocode',
-  'goose',
-  'qwencode',
-]
-
-function engineWeight(row: EngineRow): number {
-  if (row.credential?.state === 'configured' || row.credential?.state === 'logged-in') return 0
-  return row.installed ? 1 : 2
+/**
+ * 状态分档：已配置 → 已登录 → 已安装 → 待安装。
+ * 同档内保持接口返回顺序（引擎列表 / Agent 配置页下拉用的是同一份顺序），
+ * 所以这里不写引擎名次——写了就会和下拉框对不上。
+ */
+function engineRank(row: EngineRow): number {
+  if (row.credential?.state === 'configured') return 0
+  if (row.credential?.state === 'logged-in') return 1
+  return row.installed ? 2 : 3
 }
 
 type Phase = 'idle' | 'detail' | 'installing' | 'checking' | 'creating' | 'success' | 'error'
@@ -211,11 +204,10 @@ export function OnboardingPage({ className }: { className?: string }) {
           credential: item.credential ?? null,
         }))
       setEngines(
-        [...list].sort(
-          (a, b) =>
-            engineWeight(a) - engineWeight(b) ||
-            ENGINE_ORDER.indexOf(a.type) - ENGINE_ORDER.indexOf(b.type),
-        ),
+        list
+          .map((row, index) => ({ row, index }))
+          .sort((a, b) => engineRank(a.row) - engineRank(b.row) || a.index - b.index)
+          .map(({ row }) => row),
       )
     } catch (error) {
       setEngines([])
