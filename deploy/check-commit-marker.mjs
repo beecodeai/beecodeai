@@ -3,6 +3,7 @@
 // 用法：node deploy/check-commit-marker.mjs --range=origin/main..HEAD（CI）
 //       node deploy/check-commit-marker.mjs --message-file=<path>（commit-msg 钩子）
 // 两种入口同一套规则：Merge / fixup! / squash! / Revert 跳过；只改文档的提交不需要标记。
+// 注意：squash 合并产生的主干提交不带这个标记，检查范围不要跨过主干合并（正常 PR 的 origin/main..HEAD 不含主干提交）。
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

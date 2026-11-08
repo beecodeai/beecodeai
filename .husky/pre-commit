@@ -1,7 +1,6 @@
 #!/usr/bin/env sh
 
 # pre-commit hook
-# 仅执行适用于整个仓库的身份和工作目录检查。
 
 # 1. 禁止直接提交到 main 分支
 branch=$(git branch --show-current)
