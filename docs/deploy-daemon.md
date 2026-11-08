@@ -95,7 +95,7 @@ Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴
 
 常见方式：
 
-- `AutoAdminLogon` 注册表：密码以明文存放在注册表，且该注册表值可被 Authenticated Users 组远程读取（微软官方说明）；“随版本/策略变化”只能作为补充，不改变这一事实。
+- `AutoAdminLogon` 注册表：密码以明文存放在注册表，且该注册表值可被 Authenticated Users 组远程读取（微软官方说明）。
 - Sysinternals Autologon：把密码写入 LSA secret；本机管理员可还原。
 
 可能失效：密码修改/过期；组策略登录横幅；EAS 密码策略；域/Entra 网络未就绪；最后一个控制台用户改变 `DefaultUserName`；用户按 Shift 跳过。
