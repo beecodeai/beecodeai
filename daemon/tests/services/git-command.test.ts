@@ -34,9 +34,10 @@ describe('runGitCommand', () => {
       }),
     })
 
-    expect(stdout).toBe(
-      'git:-c credential.helper= -c core.askPass= -c core.editor=true remote get-url origin\n',
-    )
+    // 只校验「stdout 就是 git 自己输出的那一行」：登录 profile 的 PROFILE-NOISE 不能混进来。
+    // 前面的 -c 是 runGitCommand 固定加的非交互开关，具体取值由 git-command-scope.test.ts 断言，
+    // 这里不重复，免得开关增减时这条用例跟着红。
+    expect(stdout).toMatch(/^git:(?:-c \S+ )*remote get-url origin\n$/)
   })
 
   it('falls back to system git when the login PATH loses system directories', async () => {
