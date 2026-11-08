@@ -45,6 +45,19 @@ function parseFlags(argv) {
   return flags
 }
 
+/** 仓库内路径显示相对路径，仓库外显示绝对路径（避免一串 ../）。 */
+function displayPath(target) {
+  const rel = path.relative(REPO_ROOT, target)
+  return rel.startsWith('..') ? target : rel
+}
+
+/** 必需的输入文件；缺失直接失败，不让下游静默降级。 */
+function requireFile(dir, name, hint) {
+  const file = path.join(dir, name)
+  if (!fs.existsSync(file)) throw new Error('缺少 ' + name + '：' + file + '（' + hint + '）')
+  return file
+}
+
 function readJsonl(file) {
   if (!fs.existsSync(file)) return []
   return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
@@ -213,12 +226,19 @@ function main(argv) {
   const costPerMs = machineCostPerHour / 3_600_000
 
   const metricsDir = path.resolve(REPO_ROOT, flags.metrics || 'tmp/metrics-baseline')
-  const metricsTests = readJsonl(path.join(metricsDir, 'tests.jsonl'))
-  const files = readJsonl(path.join(metricsDir, 'files.jsonl'))
-  const phasesFile = path.join(metricsDir, 'phases.json')
-  const phases = fs.existsSync(phasesFile) ? JSON.parse(fs.readFileSync(phasesFile, 'utf8')) : []
-  const metaFile = path.join(metricsDir, 'meta.json')
-  const meta = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, 'utf8')) : {}
+  // 缺输入一律硬失败：静默出空榜/少算成本会被当成「没有用例」或真实数字，比报错更难发现。
+  const shownMetrics = displayPath(metricsDir)
+  const metricsHint = '先跑 node deploy/test-metrics.mjs run --out ' + shownMetrics
+  const testsFile = requireFile(metricsDir, 'tests.jsonl', metricsHint)
+  const filesFile = requireFile(metricsDir, 'files.jsonl', metricsHint)
+  const phasesFile = requireFile(metricsDir, 'phases.json', metricsHint)
+  const metaFile = requireFile(metricsDir, 'meta.json', metricsHint)
+  const metricsTests = readJsonl(testsFile)
+  if (metricsTests.length === 0) throw new Error('用例清单为空：' + testsFile + '（' + metricsHint + '）')
+  const files = readJsonl(filesFile)
+  if (files.length === 0) throw new Error('文件清单为空：' + filesFile + '（' + metricsHint + '）')
+  const phases = JSON.parse(fs.readFileSync(phasesFile, 'utf8'))
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
   const gaps = new Map()
   for (const f of files) {
     const key = f.module + '|' + f.file
@@ -236,7 +256,12 @@ function main(argv) {
 
   const labelFile = path.join(REPO_ROOT, 'deploy/test-values.jsonl')
   const labels = fs.existsSync(labelFile) ? loadLabelFile(labelFile) : loadLabels(path.join(REPO_ROOT, 'tmp/label/out'))
-  const coverage = loadCoverage(path.join(REPO_ROOT, 'tmp/coverage/runs'))
+  const coverageDir = path.resolve(REPO_ROOT, flags.coverage || 'tmp/coverage')
+  const runsDir = path.join(coverageDir, 'runs')
+  const coverage = loadCoverage(runsDir)
+  if (coverage.size === 0) {
+    throw new Error('没有读到任何覆盖率数据：' + runsDir + '（先跑 node deploy/coverage-collect.mjs collect --out ' + displayPath(coverageDir) + '）')
+  }
   const result = computeValues({ cases, labels, coverage, budget, costPerMs, gatesPerYear })
 
   fs.mkdirSync(outDir, { recursive: true })

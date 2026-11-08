@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { computeValues, loadLabels } from './test-value-report.mjs'
 import { coveredRanges } from './coverage-collect.mjs'
@@ -84,4 +88,47 @@ test('coveredRanges 只保留 src 下的文件并把语句压成行区间', () =
 test('loadLabels 忽略非 primary 文件', () => {
   const labels = loadLabels('tmp/label/out-nonexistent')
   assert.equal(labels.size, 0)
+})
+
+test('--metrics 指到没有清单的目录时直接失败，不静默出空榜', () => {
+  const script = path.resolve(process.cwd(), 'deploy/test-value-report.mjs')
+  const badMetrics = path.join(os.tmpdir(), 'no-such-metrics-' + process.pid)
+  let failed = false
+  let stderr = ''
+  try {
+    execFileSync(process.execPath, [script, '--out', path.join(os.tmpdir(), 'empty-report-' + process.pid), '--metrics', badMetrics], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      stdio: 'pipe',
+    })
+  } catch (error) {
+    failed = true
+    stderr = String(error.stderr || '')
+  }
+  assert.equal(failed, true, '应当以非 0 退出')
+  assert.match(stderr, /缺少 tests\.jsonl/)
+})
+
+test('清单齐全但没有覆盖率数据时也硬失败', () => {
+  const metricsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-metrics-'))
+  const coverageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-coverage-'))
+  fs.writeFileSync(path.join(metricsDir, 'tests.jsonl'), JSON.stringify({ module: 'm', file: 'tests/a.test.ts', fullName: 'a1', status: 'passed', durationMs: 1 }) + '\n')
+  fs.writeFileSync(path.join(metricsDir, 'files.jsonl'), JSON.stringify({ module: 'm', file: 'tests/a.test.ts', durationMs: 1 }) + '\n')
+  fs.writeFileSync(path.join(metricsDir, 'phases.json'), '[]')
+  fs.writeFileSync(path.join(metricsDir, 'meta.json'), '{}')
+  const script = path.resolve(process.cwd(), 'deploy/test-value-report.mjs')
+  let failed = false
+  let stderr = ''
+  try {
+    execFileSync(process.execPath, [script, '--out', path.join(metricsDir, 'out'), '--metrics', metricsDir, '--coverage', coverageDir], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      stdio: 'pipe',
+    })
+  } catch (error) {
+    failed = true
+    stderr = String(error.stderr || '')
+  }
+  assert.equal(failed, true, '没有覆盖数据时应当失败')
+  assert.match(stderr, /没有读到任何覆盖率数据/)
 })

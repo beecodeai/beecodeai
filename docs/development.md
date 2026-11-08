@@ -18,7 +18,8 @@
 - 复现分三步，三步必须指向**同一份基线目录**（目录名任意，用同一路径即可）：
   1. 采基线：`node deploy/test-metrics.mjs run --modules daemon,server,webapp --out tmp/metrics-baseline`（server 段先 `set -a; source <PG 凭据>; set +a`）。产物 `tests.jsonl` / `files.jsonl` / `phases.json` / `meta.json`；`meta.json` 的 `sha` 就是这次基线对应的 main 提交。
   2. 采覆盖：`node deploy/coverage-collect.mjs collect --out tmp/coverage --metrics tmp/metrics-baseline --parallel 2`。每个测试文件单独跑一次，只采运行时真正加载的源码行；产物 `tmp/coverage/runs/<模块>/<hash>.json`，采集失败的写 `failures.json`，不当作「没有覆盖」。
-  3. 出榜：`node deploy/test-value-report.mjs --out tmp/value-report --metrics tmp/metrics-baseline [--budget 50000] [--gates-per-year 10000] [--machine-cost-per-hour 0.5]`；产物 `values.csv`（每行带 `source`：single / double / arbitrated）与 `report.md`。
+  3. 出榜：`node deploy/test-value-report.mjs --out tmp/value-report --metrics tmp/metrics-baseline --coverage tmp/coverage [--budget 50000] [--gates-per-year 10000] [--machine-cost-per-hour 0.5]`；产物 `values.csv`（每行带 `source`：single / double / arbitrated）与 `report.md`。
+  - 前两步的输入缺任何一项（`tests.jsonl` / `files.jsonl` / `phases.json` / `meta.json`）或一条覆盖率都没读到，出榜会直接失败并提示该跑哪一步——不静默出空榜，也不静默少算成本。
 - 基线是快照，报告头部会写 `meta.json` 的 sha。用例改名、删除、依赖升级都会让标签与覆盖对不上；换基线必须重跑第 2、3 步，不能拿旧覆盖配新用例清单。
 - 口径：价值 = 风险预算 B × 份额；份额 = 该用例覆盖的每行（它自己的损失档 ÷ 覆盖该行的用例数）之和 ÷ 全部用例同一项之和。被 k 条用例覆盖的行各记 1/k；另给「唯一覆盖下界」（只被该测试文件覆盖的行），用来判断删掉是否真的少一层保护。门禁项（format/lint/typecheck 等）不参与分摊，只在报告里单列成本。
 - 缺口与孤儿：没有任何测试覆盖的源码不折算成金额，只列零覆盖文件与行数；标签 id 对不上本次基线用例清单的，列为「孤儿标签」——基线之后改名/删除的用例会落到这里，需要重跑基线再合并。
