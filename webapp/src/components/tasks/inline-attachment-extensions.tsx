@@ -32,8 +32,6 @@ export interface InlineAttachmentAttrs {
   /** mention://attachment/<id>.<ext>；上传完成前为 null */
   src: string | null
   status: InlineAttachmentStatus
-  /** 0–100，仅 uploading */
-  progress: number
   /** 本地缩略图 data URL，不落盘、不写进 Markdown */
   preview: string | null
 }
@@ -66,7 +64,6 @@ const attachmentAttributes = {
   name: { default: '' },
   src: { default: null },
   status: { default: 'ready' },
-  progress: { default: 0 },
   preview: { default: null },
 }
 
@@ -122,15 +119,9 @@ function RemoveButton({ onRemove }: { onRemove: () => void }) {
   )
 }
 
-function UploadingLabel({ progress }: { progress: number }) {
-  return (
-    <>
-      <span className="inline-attachment-spinner" aria-hidden="true" />
-      <span className="inline-attachment-progress">
-        上传中 {Math.min(100, Math.max(0, Math.round(progress)))}%
-      </span>
-    </>
-  )
+/** 上传中只用转圈表示：不显示百分比，图片上盖遮罩、文件条内放在名字后面 */
+function UploadSpinner() {
+  return <span className="inline-attachment-spinner" role="img" aria-label="上传中" />
 }
 
 function FailedLabel() {
@@ -216,9 +207,17 @@ function InlineAttachmentImageView({
 
   if (attrs.status === 'uploading') {
     return (
-      <NodeViewWrapper as="span" className="inline-attachment inline-attachment-uploading">
-        {displayUrl ? <img src={displayUrl} alt="" className="inline-attachment-thumb" /> : null}
-        <UploadingLabel progress={attrs.progress} />
+      <NodeViewWrapper as="span" className="inline-attachment inline-attachment-image is-uploading">
+        <span className="inline-attachment-image-body">
+          {displayUrl ? (
+            <img src={displayUrl} alt="" className="inline-attachment-thumb" />
+          ) : (
+            <span className="inline-attachment-placeholder" />
+          )}
+          <span className="inline-attachment-uploading-overlay">
+            <UploadSpinner />
+          </span>
+        </span>
         <RemoveButton onRemove={deleteNode} />
       </NodeViewWrapper>
     )
@@ -304,7 +303,9 @@ function InlineAttachmentFileView({
       <NodeViewWrapper as="span" className="inline-attachment inline-attachment-file is-uploading">
         {icon}
         <span className="inline-attachment-file-name">{attrs.name}</span>
-        <UploadingLabel progress={attrs.progress} />
+        <span className="inline-attachment-file-spinner">
+          <UploadSpinner />
+        </span>
         <RemoveButton onRemove={deleteNode} />
       </NodeViewWrapper>
     )

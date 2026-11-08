@@ -293,7 +293,6 @@ export function parseMarkdownToNodes(
             name: restoreLinkText(rawLabel),
             src: `mention://attachment/${id}`,
             status: 'ready',
-            progress: 100,
             preview: null,
           },
         })
@@ -579,7 +578,6 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
               name: item.name,
               src: null,
               status: 'uploading',
-              progress: 0,
               preview: item.preview ?? null,
             },
           })

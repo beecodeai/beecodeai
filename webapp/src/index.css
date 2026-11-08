@@ -395,8 +395,15 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  vertical-align: middle;
   margin: 0 2px;
+  /*
+   * 四种状态（图片 / 文件条 / 失败条 / 上传中）统一用这一条对齐规则：
+   * 整项 24 高、正好等于行高 24，top 对齐后项中心 = 行盒中心 = 字面中心。
+   * 不要改成 middle —— 它按 x-height 算，中文会往下偏 1px；
+   * 也不要每种状态各写一套 vertical-align，那样同行就会错开。
+   */
+  vertical-align: top;
+  height: 24px;
 }
 
 .mention-editor-content .inline-attachment-image {
@@ -404,6 +411,7 @@
 }
 
 .mention-editor-content .inline-attachment-image-body {
+  position: relative;
   display: block;
   cursor: pointer;
 }
@@ -492,19 +500,24 @@
   white-space: nowrap;
 }
 
-/* 上传中 / 上传失败 */
-.mention-editor-content .inline-attachment-uploading,
+/* 上传中：图片上盖一层遮罩 + 居中转圈，不显示百分比 */
+.mention-editor-content .inline-attachment-uploading-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* 上传失败 */
 .mention-editor-content .inline-attachment-failed {
   height: 24px;
   padding: 0 5px;
   border-radius: 4px;
   font-size: 13px;
   gap: 5px;
-}
-
-.mention-editor-content .inline-attachment-uploading {
-  background: #f5f5f5;
-  color: #666;
 }
 
 .mention-editor-content .inline-attachment-failed {
@@ -530,12 +543,19 @@
 }
 
 .mention-editor-content .inline-attachment-spinner {
+  display: block;
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  border: 2px solid #d8d8d8;
-  border-top-color: #1976d2;
+  /* 叠在遮罩上：白色圈；文件条里由下面的规则改成蓝圈 */
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
   animation: inline-attachment-spin 0.8s linear infinite;
+}
+
+.mention-editor-content .inline-attachment-file .inline-attachment-spinner {
+  border-color: #d8d8d8;
+  border-top-color: #1976d2;
 }
 
 @keyframes inline-attachment-spin {

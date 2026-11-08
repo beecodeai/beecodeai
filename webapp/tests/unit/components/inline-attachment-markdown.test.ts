@@ -66,7 +66,6 @@ describe('内联附件：解析', () => {
           name: '截图.png',
           src: 'mention://attachment/12.png',
           status: 'ready',
-          progress: 100,
           preview: null,
         },
       },
@@ -85,7 +84,6 @@ describe('内联附件：解析', () => {
           name: '规范.pdf',
           src: 'mention://attachment/7.pdf',
           status: 'ready',
-          progress: 100,
           preview: null,
         },
       },
@@ -164,7 +162,7 @@ describe('内联附件：只有 ready 才写进 Markdown', () => {
       serializeNodes([
         {
           type: 'attachmentImage',
-          attrs: { key: 'k1', name: 'a.png', src: null, status: 'uploading', progress: 30 },
+          attrs: { key: 'k1', name: 'a.png', src: null, status: 'uploading' },
         },
       ]),
     ).toBe('')
@@ -175,7 +173,7 @@ describe('内联附件：只有 ready 才写进 Markdown', () => {
       serializeNodes([
         {
           type: 'attachmentFile',
-          attrs: { key: 'k2', name: 'b.pdf', src: null, status: 'failed', progress: 0 },
+          attrs: { key: 'k2', name: 'b.pdf', src: null, status: 'failed' },
         },
       ]),
     ).toBe('')

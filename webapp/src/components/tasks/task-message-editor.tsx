@@ -162,7 +162,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const inlineControllersRef = useRef(new Map<string, AbortController>())
     const inlineActiveRef = useRef(new Set<string>())
     const inlineFailedRef = useRef(new Set<string>())
-    const inlineProgressRef = useRef(new Map<string, number>())
     const inlineKeyRef = useRef(0)
     const [inlineCounts, setInlineCounts] = useState({ uploading: 0, failed: 0 })
 
@@ -356,27 +355,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         const controller = new AbortController()
         inlineControllersRef.current.set(key, controller)
         inlineActiveRef.current.add(key)
-        inlineProgressRef.current.set(key, -1)
         syncInlineCounts()
         try {
           const result = await client.attachment.upload({
             ...(taskId ? { taskId } : {}),
             file,
             signal: controller.signal,
-            onProgress: (loaded, total) => {
-              const percent = total > 0 ? Math.floor((loaded / total) * 100) : 0
-              // 进度只按 1% 变一次，别每来一个 progress 事件就写一次节点
-              if (inlineProgressRef.current.get(key) === percent) return
-              inlineProgressRef.current.set(key, percent)
-              editorRef.current?.updateAttachment(key, { progress: percent })
-            },
           })
           inlineFailedRef.current.delete(key)
-          editorRef.current?.updateAttachment(key, {
-            status: 'ready',
-            src: result.attachmentRef,
-            progress: 100,
-          })
+          editorRef.current?.updateAttachment(key, { status: 'ready', src: result.attachmentRef })
         } catch (err) {
           // 只读账号的上传由全局弹窗提示，这边不留失败节点
           if ((err as { code?: string }).code !== 'ReadOnlyAccount' && !controller.signal.aborted) {
@@ -388,7 +375,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         } finally {
           inlineControllersRef.current.delete(key)
           inlineActiveRef.current.delete(key)
-          inlineProgressRef.current.delete(key)
           syncInlineCounts()
         }
       },
@@ -711,7 +697,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         // 顺序反了会被对账插件判定成「对不上上传表」，立刻标回失败。
         inlineActiveRef.current.add(key)
         syncInlineCounts()
-        editorRef.current?.updateAttachment(key, { status: 'uploading', progress: 0 })
+        editorRef.current?.updateAttachment(key, { status: 'uploading' })
         void uploadInlineOne(key)
         return true
       },
@@ -721,7 +707,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         inlineFilesRef.current.delete(key)
         inlineActiveRef.current.delete(key)
         inlineFailedRef.current.delete(key)
-        inlineProgressRef.current.delete(key)
         syncInlineCounts()
       },
       isLiveUpload: (key: string) => inlineActiveRef.current.has(key),

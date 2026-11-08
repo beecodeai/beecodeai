@@ -94,11 +94,11 @@ describe('内联附件的撤销 / 重做', () => {
     await act(async () => {
       chooseImage(new File(['abc'], 'b.png', { type: 'image/png' }))
     })
-    expect(await screen.findByText(/上传中/)).toBeInTheDocument()
+    expect(await screen.findByLabelText('上传中')).toBeInTheDocument()
 
     // 撤销：节点被删，File 跟着清掉
     await pressUndo()
-    await waitFor(() => expect(screen.queryByText(/上传中/)).toBeNull())
+    await waitFor(() => expect(screen.queryByLabelText('上传中')).toBeNull())
 
     // 重做：节点以「上传中」回来，但对不上上传表 → 插件标成失败
     await pressRedo()
@@ -132,6 +132,6 @@ describe('内联附件的撤销 / 重做', () => {
         '![c.png](mention://attachment/att-c.png)',
       ),
     )
-    expect(screen.queryByText(/上传中/)).toBeNull()
+    expect(screen.queryByLabelText('上传中')).toBeNull()
   })
 })
