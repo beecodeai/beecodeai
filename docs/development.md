@@ -12,6 +12,18 @@
 - 重新生成报告 / 与上次对比：`node deploy/test-metrics.mjs report --run <目录> [--compare <目录>]`；对比列出状态翻转（flaky 候选）与耗时变化超过 max(200ms, 20%) 的用例。
 - 口径：一个用例一行（模块/层/领域/文件/套件/用例/状态/耗时）；阶段记录墙钟、退出码、CPU、峰值内存（Linux）。不改变任何测试行为。
 
+### 测试价值
+
+- 逐条损失档在 `deploy/test-values.jsonl`：`module` / `file` / `fullName` / `level`（L1–L4）/ `failureMode`。L 是「这条测试挡住的故障漏到生产会损失多少」，按年收入 100 万锚定：L1 3%、L2 0.5%、L3 0.05%、L4 0.005%。未标注的用例按价值 0 计，不继承默认档。
+- 复现分三步，三步必须指向**同一份基线目录**（目录名任意，用同一路径即可）：
+  1. 采基线：`node deploy/test-metrics.mjs run --modules daemon,server,webapp --out tmp/metrics-baseline`（server 段先 `set -a; source <PG 凭据>; set +a`）。产物 `tests.jsonl` / `files.jsonl` / `phases.json` / `meta.json`；`meta.json` 的 `sha` 就是这次基线对应的 main 提交。
+  2. 采覆盖：`node deploy/coverage-collect.mjs collect --out tmp/coverage --metrics tmp/metrics-baseline --parallel 2`。每个测试文件单独跑一次，只采运行时真正加载的源码行；产物 `tmp/coverage/runs/<模块>/<hash>.json`，采集失败的写 `failures.json`，不当作「没有覆盖」。
+  3. 出榜：`node deploy/test-value-report.mjs --out tmp/value-report --metrics tmp/metrics-baseline [--budget 50000] [--gates-per-year 10000] [--machine-cost-per-hour 0.5]`；产物 `values.csv`（每行带 `source`：single / double / arbitrated）与 `report.md`。
+- 基线是快照，报告头部会写 `meta.json` 的 sha。用例改名、删除、依赖升级都会让标签与覆盖对不上；换基线必须重跑第 2、3 步，不能拿旧覆盖配新用例清单。
+- 口径：价值 = 风险预算 B × 份额；份额 = 该用例覆盖的每行（它自己的损失档 ÷ 覆盖该行的用例数）之和 ÷ 全部用例同一项之和。被 k 条用例覆盖的行各记 1/k；另给「唯一覆盖下界」（只被该测试文件覆盖的行），用来判断删掉是否真的少一层保护。门禁项（format/lint/typecheck 等）不参与分摊，只在报告里单列成本。
+- 缺口与孤儿：没有任何测试覆盖的源码不折算成金额，只列零覆盖文件与行数；标签 id 对不上本次基线用例清单的，列为「孤儿标签」——基线之后改名/删除的用例会落到这里，需要重跑基线再合并。
+- 已知近似：覆盖按测试文件采集，同一文件内的用例共享同一批覆盖行；覆盖 ≠ 断言，顺带执行会被计入；B、年门禁次数、机器单价是可调假设，只影响金额、不影响排序。标签本身有误差：全量双标完全一致 74.7%、独立 holdout 86.0%（±1 均 ≥98%），中间行可能差一档，头尾结论比中间行可靠。
+
 ### server（PostgreSQL 17）
 
 - 测试凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）；env 文件变量不带 export，须 `set -a; source <env>; set +a`。缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。

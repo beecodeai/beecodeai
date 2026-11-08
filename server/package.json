@@ -55,6 +55,7 @@
     "@types/pg": "^8.21.0",
     "@types/range-parser": "^1.2.7",
     "@types/ws": "^8.18.1",
+    "@vitest/coverage-v8": "4.1.12",
     "drizzle-kit": "^0.31.11",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
