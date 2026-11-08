@@ -16,7 +16,7 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import type { InstallConfigResult } from '@/lib/schemas/computers-api'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
-import { getClient, getServerUrl } from '@/services/agent-client'
+import { getClient } from '@/services/agent-client'
 import { hasLocalRuntime } from '@/services/local-runtime'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
@@ -169,7 +169,8 @@ export function InstallPanel({
   }
 
   const { result } = state
-  const downloadBase = trimTrailingSlash(getServerUrl() ?? result.serverUrl)
+  // 用服务端算出的可达地址：主机版 localStorage 里存的是本机 127.0.0.1，复制给别人打不开。
+  const downloadBase = trimTrailingSlash(result.serverUrl)
 
   if (result.buildId === null) {
     // 主机版没有制品目录，永远不会有安装包：「重试」是死按钮，文案也要说清下一步。

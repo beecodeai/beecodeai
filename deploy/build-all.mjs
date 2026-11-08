@@ -1,4 +1,5 @@
 import {
+	appendAppServerArtifact,
 	buildApp,
 	buildDaemonRaw,
 	buildLinuxHosts,
@@ -12,6 +13,7 @@ import {
 	parseServerArch,
 	prepareBuild,
 } from "./build-products.mjs";
+import { resolve } from "node:path";
 import { buildInstallScript } from "./build-install-script.mjs";
 import { parseDeploymentArg } from "./deployment-code.mjs";
 
@@ -20,6 +22,19 @@ const argv = process.argv.slice(2);
 if (!argv.includes("--deployment")) argv.push("--deployment", "prod");
 const deployment = parseDeploymentArg(argv);
 const skipWindowsDesktop = argv.includes("--skip-windows-desktop");
+
+/**
+ * --with-app-server：同一次构建里也产出手机服务端版（主机版）APK。
+ * 它必须与制品同 buildId，否则主机版拿不到自己的安装包；缺 --assets-dir 直接失败，不静默跳过。
+ */
+const withAppServer = argv.includes("--with-app-server");
+const assetsIndex = argv.indexOf("--assets-dir");
+const assetsArg = assetsIndex >= 0 ? argv[assetsIndex + 1] : undefined;
+if (assetsArg && assetsArg.startsWith("--")) throw new Error("--assets-dir 需要一个目录");
+if (withAppServer && !assetsArg) {
+	throw new Error("--with-app-server 需要同时传 --assets-dir <运行时资产目录>");
+}
+const assetsDir = assetsArg ? resolve(assetsArg) : undefined;
 
 /** --server-arch 缺省 all（双架构，与改动前一致）；部署到单一架构时显式传 amd64。 */
 const serverArchIndex = argv.indexOf("--server-arch");
@@ -63,6 +78,12 @@ await packageBuiltDaemon(context, {
 	desktopByTarget,
 	appPath,
 });
+// 主机版 APK 必须排在 packageBuiltDaemon 之后：它要把刚生成的 metadata.json 打进包里，
+// 打完再补一条 app-server 条目（14 条），供 CDN 发布使用。
+if (withAppServer) {
+	const serverApk = buildApp(context, deployment, { edition: "server", assetsDir, webappDist });
+	appendAppServerArtifact(context, serverApk);
+}
 await buildServer(context, serverArches, { webappDist });
 buildInstallScript(context);
 buildRuntimeTestBundle(context);

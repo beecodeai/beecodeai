@@ -35,7 +35,7 @@ Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（W
     node deploy/build-desktop.mjs --deployment prod
     node deploy/build-desktop.mjs --deployment t123 --platform macos-arm64   # 本机 ad-hoc DMG（仅 macOS arm64 宿主；代号不能是 dev）
     node deploy/build-app.mjs --deployment prod
-    node deploy/build-app-server.mjs --deployment prod   # 手机服务端版（需要本地运行时资产，见下节）
+    node deploy/build-app-server.mjs --deployment prod --artifacts build/server-artifacts/<buildId>   # 手机服务端版（见下节）
 
 macOS 桌面安装包只做本机开发/验收：ad-hoc 签名、不公证，拷到别的 Mac 会被 Gatekeeper 拦截；正式分发需要 Developer ID 与公证，不在当前构建链路。前置依赖 `npm --prefix daemon/desktop ci`（Tauri CLI）。
 
@@ -43,11 +43,21 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 
 ## 手机服务端版 APK
 
-`build-all` **只出标准版**；手机服务端版是独立入口，因为它需要一份约 138MB 的离线运行时资产
-（Termux aarch64 包 72 个、Pi 运行时归档、Meilisearch 二进制）：
+手机服务端版（主机版）需要一份约 138MB 的离线运行时资产（Termux aarch64 包 72 个、Pi 运行时归档、Meilisearch 二进制），
+所以默认不跟着 `build-all` 跑。它有两种构建方式：
 
-    node deploy/build-app-server.mjs --deployment prod                    # 默认读 .cache/android-runtime
-    node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
+    # 同批构建（推荐，发布用）：一次 buildId 同时产出 14 条元数据的制品目录与主机版 APK
+    node deploy/build-all.mjs --with-app-server --assets-dir ~/android-runtime
+
+    # 从已有制品目录重建 APK（不产出新制品；跨 commit 会被 Git 后缀校验拒绝）
+    node deploy/build-app-server.mjs --deployment prod --artifacts build/server-artifacts/<buildId>
+
+    # 明确不要制品：产出「不含桌面安装」的开发包
+    node deploy/build-app-server.mjs --deployment prod --without-artifacts
+
+`--with-app-server` 的执行顺序是固定的：标准 APK → 生成 13 条 metadata → 主机版 APK（把这份 metadata 打进包）→
+补一条 `app-server` 成为 14 条。APK 内嵌的始终是 13 条运行期制品（它自己的 sha256 打不出来），
+14 条只用于 CDN 发布。
 
 资产放在团队阿里云盘 `/构建依赖/` 下的 `android-runtime` 目录（路径含私有标识，不入库；完整路径见团队内部说明），下载到本地后由
 `--assets-dir` 指过去；包名、版本与 sha256 固定在 `deploy/android-runtime/packages.lock.json`，
@@ -67,7 +77,7 @@ adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deplo
       desktop/windows/                Setup + desktop-feed/
       app/                            beecodeai-app-android.apk
       app-server/                     beecodeai-app-android-server.apk
-      server-artifacts/<buildId>/     13 个物理制品 + metadata.json
+      server-artifacts/<buildId>/     13 个物理制品 + metadata.json（--with-app-server 时另加主机版 APK）
       beecodeai-server-amd64.docker
       beecodeai-server-arm64.docker
     dist/
@@ -77,7 +87,8 @@ adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deplo
 
 ### server-artifacts
 
-`build/server-artifacts/<buildId>/` 是镜像内 `/app/server-artifacts/<buildId>/` 的直接内容，共 14 个文件：
+`build/server-artifacts/<buildId>/` 是镜像内 `/app/server-artifacts/<buildId>/` 的直接内容，默认 14 个文件
+（13 个物理制品 + metadata.json；用 `--with-app-server` 构建时再按第二阶段加 1 个主机版 APK）：
 
 - 5 个 daemon：`beecodeai-linux-x64`、`beecodeai-linux-arm64`、`beecodeai-windows-x64.exe`、`beecodeai-macos-x64`、`beecodeai-macos-arm64`
 - 4 个 desktop：`beecodeai-desktop-linux-x64`、`beecodeai-desktop-linux-arm64`、`beecodeai-desktop-macos-x64`、`beecodeai-desktop-macos-arm64`
@@ -87,9 +98,15 @@ adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deplo
 - `beecodeai-desktop-windows-x64-<buildId>-full.nupkg`
 - `metadata.json`
 
+主机版构建额外产出（清单里 `kind=app-server`，14 条）：
+
+- `beecodeai-app-android-server.apk` —— 只在 `--with-app-server` 或 `--artifacts` 重建时出现。
+  它**不写进 APK 自身内嵌的那份 metadata**（包里始终是 13 条运行期制品，不含 APK 自己的 sha256）；
+  这条 `app-server` 只追加到发布用的 14 条清单里，供 CDN/官网发布使用。
+
 Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows 的 nupkg 是唯一允许 buildId 进物理文件名的例外；feed 的 `FileName`、metadata 的 `files[].file`、实际文件三者同名。
 
-`metadata.json` schemaVersion=2，只有扁平 `files[]`，每项含 `file/kind/platform/arch/format/sha256/size`，可选 `displayName/channel`。`kind` 为 daemon、desktop、setup、app、feed、update。没有 aliases，`/dl` 纯静态。
+`metadata.json` schemaVersion=2，只有扁平 `files[]`，每项含 `file/kind/platform/arch/format/sha256/size`，可选 `displayName/channel`。`kind` 为 daemon、desktop、setup、app、app-server、feed、update（`app-server` 是主机版 APK，与标准 APK 同平台同架构，必须有独立类型）。没有 aliases，`/dl` 纯静态。
 
 ## 离线包
 

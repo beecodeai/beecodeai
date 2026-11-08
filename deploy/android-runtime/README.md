@@ -13,7 +13,12 @@
 | `server/` | 本仓库 server 构建产物 + `drizzle` 迁移 |
 | `web/` | 本仓库 webapp 构建产物 |
 | `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
+| `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
+
+制品清单必须由同一次 `build-all --with-app-server`（或 `build-app-server --artifacts`）产出；
+缺清单直接失败，不会静默产出一个装不了桌面端的包。开发调试要跳过它时用
+`build-app-server --without-artifacts`（包内不提供桌面安装入口）。
 
 ## 需要准备什么
 

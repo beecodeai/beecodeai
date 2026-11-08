@@ -564,6 +564,11 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_ATTACHMENT_DIR", attachments.getAbsolutePath());
         env.put("BEECODEAI_SERVER_BOOTSTRAP_CODE", bootstrapCode);
         env.put("BEECODEAI_SERVER_ENV", "prod");
+        // 部署代号与制品来源：APK 里带的是本 build 的 metadata.json（没有二进制），
+        // 安装包/守护进程按需从 CDN 拉进 artifacts-cache，缓存要持久化（不是临时目录）。
+        env.put("BEECODEAI_SERVER_DEPLOYMENT", "prod");
+        env.put("BEECODEAI_SERVER_ARTIFACTS_DIR", new File(root, "server-artifacts").getAbsolutePath());
+        env.put("BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR", new File(dataRoot, "artifacts-cache").getAbsolutePath());
         // 内置 Meilisearch：始终注入，进程没起来时 Server 自己把搜索标成不可用，不影响主流程。
         env.put("BEECODEAI_SERVER_MEILISEARCH_URL", "http://127.0.0.1:" + MEILISEARCH_PORT);
         env.put("BEECODEAI_SERVER_MEILISEARCH_API_KEY", secret);

@@ -2,6 +2,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import {
+  ArtifactFetchError,
+  ensureArtifactFile,
+  resolveArtifactsCacheDir,
+} from './artifact-cache.js'
 import { readAttachmentBinary } from './attachment-binary.js'
 import { recordAuditFailure } from './audit.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
@@ -449,17 +454,66 @@ export function buildApp({
           rewriteRequestPath: (path) => path.slice('/dl'.length),
         })
       : null
+    // 缓存目录可能还没创建：首次拉取时由 ensureArtifactFile 建目录，这里懒建静态处理器。
+    // 命中缓存后走同一套 serveStatic，Range / Content-Length / Content-Type 与本机制品一致。
+    const cacheRoot = resolveArtifactsCacheDir()
+    let cacheFiles: ReturnType<typeof serveStatic> | null = null
+    const cachedArtifactFiles = () =>
+      (cacheFiles ??= serveStatic({
+        root: cacheRoot ?? artifactsRoot,
+        rewriteRequestPath: (path) => path.slice('/dl'.length),
+      }))
+    /** 磁盘文件是 ASCII 逻辑名；下载响应按 metadata.displayName 给出中文名。 */
+    const withDisplayName = (response: Response, requestPath: string): Response => {
+      const displayName = resolveArtifactDisplayName(artifactsRoot, requestPath)
+      if (!displayName) return response
+      const headers = new Headers(response.headers)
+      headers.set('Content-Disposition', contentDisposition(displayName, true))
+      return new Response(response.body, { status: response.status, headers })
+    }
     app.use('/dl/*', async (ctx) => {
       const readable = ctx.req.method === 'GET' || ctx.req.method === 'HEAD'
       const response =
         readable && artifactFiles ? ((await artifactFiles(ctx, async () => {})) ?? null) : null
-      if (response) {
-        // 磁盘文件是 ASCII 逻辑名；下载响应按 metadata.displayName 给出中文名。
-        const displayName = resolveArtifactDisplayName(artifactsRoot, ctx.req.path)
-        if (!displayName) return response
-        const headers = new Headers(response.headers)
-        headers.set('Content-Disposition', contentDisposition(displayName, true))
-        return new Response(response.body, { status: response.status, headers })
+      if (response) return withDisplayName(response, ctx.req.path)
+      // 本机没有二进制时按需从 CDN 拉：只认当前 buildId + metadata 登记的文件，其它一律 404 且不外联。
+      // HEAD 不触发下载：只有缓存里已有文件才回头部，否则 404，避免探测请求引发上百 MB 的下载。
+      if (cacheRoot && (ctx.req.method === 'GET' || ctx.req.method === 'HEAD')) {
+        const match = /^\/dl\/([^/]+)\/([^/]+)$/.exec(ctx.req.path)
+        const currentBuildId = listDaemonBuildIds(artifactsRoot)[0] ?? null
+        if (match && currentBuildId !== null && match[1] === currentBuildId) {
+          const metadata = readDaemonArtifactMetadata(artifactsRoot, currentBuildId)
+          const entry = metadata?.files.find((candidate) => candidate.file === match[2])
+          if (entry) {
+            const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+            // HEAD 且缓存里没有：直接 404，不进下载分支。缓存命中时 ensureArtifactFile 会直接返回路径。
+            if (
+              ctx.req.method === 'HEAD' &&
+              !existsSync(join(cacheRoot, currentBuildId, entry.file))
+            ) {
+              return ctx.json({ code: 'NotFound', message: 'Not found' }, 404, {
+                'x-request-id': requestId,
+              })
+            }
+            try {
+              await ensureArtifactFile(
+                artifactsRoot,
+                currentBuildId,
+                entry.file,
+                entry.sha256,
+                entry.size,
+              )
+            } catch (error) {
+              const message =
+                error instanceof ArtifactFetchError ? error.message : '安装包下载失败，请稍后重试'
+              return ctx.json({ code: 'ArtifactFetchFailed', message }, 502, {
+                'x-request-id': requestId,
+              })
+            }
+            const cached = (await cachedArtifactFiles()(ctx, async () => {})) ?? null
+            if (cached) return withDisplayName(cached, ctx.req.path)
+          }
+        }
       }
       const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
       return ctx.json({ code: 'NotFound', message: 'Not found' }, 404, {

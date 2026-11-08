@@ -12,7 +12,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -527,6 +527,68 @@ export async function packageBuiltDaemon(
 		windowsDesktop,
 		appPath,
 	});
+}
+
+/**
+ * 把「已有制品目录」暂存到 build/ 之外。
+ *
+ * build-app-server 会先 `prepareBuild` 清空 `build/`；如果 --artifacts 指的就是
+ * `build/server-artifacts/<B>`，不先挪走就会被自己删掉。同一文件系统用 rename（瞬间完成），
+ * 跨盘才退化成复制。返回暂存后的目录。
+ */
+export function stageArtifactSource(sourceDir, { repoRoot, buildId }) {
+	const staged = join(repoRoot, `.app-server-stage-${buildId}`);
+	rmSync(staged, { recursive: true, force: true });
+	if (isInside(sourceDir, join(repoRoot, "build"))) {
+		renameSync(sourceDir, staged);
+	} else {
+		cpSync(sourceDir, staged, { recursive: true });
+	}
+	return staged;
+}
+
+/** 把暂存目录放回目标位置（同样优先 rename）。 */
+export function commitStagedArtifacts(stagedDir, targetDir) {
+	mkdirSync(dirname(targetDir), { recursive: true });
+	try {
+		renameSync(stagedDir, targetDir);
+	} catch {
+		cpSync(stagedDir, targetDir, { recursive: true });
+		rmSync(stagedDir, { recursive: true, force: true });
+	}
+}
+
+function isInside(candidate, parent) {
+	const rel = relative(parent, candidate);
+	return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/**
+ * 主机版 APK 产出后补进 metadata：13 条运行期制品 + 1 条 `app-server`。
+ *
+ * 两阶段的原因：APK 自己的 sha256 要等包打出来才知道，打进包里那份只能是 13 条。
+ * 这里写的是发布用的最终清单（14 条），不回写已经打进 APK 的那份，也不改 buildId。
+ */
+export function appendAppServerArtifact(context, apkPath) {
+	const outputDir = join(context.buildDir, "server-artifacts", context.buildId);
+	const metadataPath = join(outputDir, "metadata.json");
+	const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+	const fileName = "beecodeai-app-android-server.apk";
+	const destination = join(outputDir, fileName);
+	cpSync(apkPath, destination);
+	metadata.files = metadata.files.filter((entry) => entry.kind !== "app-server");
+	metadata.files.push({
+		file: fileName,
+		kind: "app-server",
+		platform: "android",
+		arch: "universal",
+		format: "apk",
+		displayName: `艺爪编程主机-${context.buildId}.apk`,
+		sha256: sha256(destination),
+		size: statSync(destination).size,
+	});
+	writeFileSync(metadataPath, JSON.stringify(metadata, null, 2) + "\n");
+	return metadata;
 }
 
 export async function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {

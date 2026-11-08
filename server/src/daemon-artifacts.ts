@@ -14,7 +14,16 @@ export function resolveServerArtifactsDir(): string {
   return value ? value : DEFAULT_SERVER_ARTIFACTS_DIR
 }
 
-export const ARTIFACT_KINDS = ['daemon', 'desktop', 'setup', 'app', 'feed', 'update'] as const
+/** `app-server` 是主机版（手机服务端版）APK：与标准客户端同为 android/universal/apk，必须有独立类型才能区分。 */
+export const ARTIFACT_KINDS = [
+  'daemon',
+  'desktop',
+  'setup',
+  'app',
+  'app-server',
+  'feed',
+  'update',
+] as const
 
 const artifactFileSchema = z.object({
   file: z.string().min(1),

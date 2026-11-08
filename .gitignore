@@ -9,6 +9,8 @@ __pycache__/
 # 构建产物
 dist/
 build/
+# build-app-server 的制品暂存目录（prepareBuild 清 build/ 之前先把源目录挪到这里）
+.app-server-stage-*/
 daemon/desktop/src-tauri/target/
 daemon/desktop/protocol/target/
 daemon/desktop/src-tauri/binaries/

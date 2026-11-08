@@ -505,6 +505,23 @@ export function assemble({
 	cpSync(join(REPO_ROOT, 'server/drizzle'), join(runtimeRoot, 'server/drizzle'), { recursive: true })
 	cpSync(join(REPO_ROOT, 'server/package.json'), join(runtimeRoot, 'server/package.json'))
 
+	// 制品清单随 APK 发布：只复制 metadata.json（几 KB），二进制不进包。
+	// 服务端把 BEECODEAI_SERVER_ARTIFACTS_DIR 指到这个目录，所有读元数据的路径就统一到本 buildId 了。
+	if (process.env.BEECODEAI_SKIP_ARTIFACTS === '1') {
+		log('跳过制品清单（--without-artifacts）：该包不提供桌面安装')
+	} else {
+		const metadataPath = join(REPO_ROOT, 'build/server-artifacts', buildId, 'metadata.json')
+		if (!existsSync(metadataPath)) {
+			fail(
+				`缺少 ${buildId} 的制品 metadata.json；请用 build-all --with-app-server 或 build-app-server --artifacts 同批构建`,
+			)
+		}
+		const target = join(runtimeRoot, 'server-artifacts', buildId)
+		mkdirSync(target, { recursive: true })
+		cpSync(metadataPath, join(target, 'metadata.json'))
+		log(`制品清单: ${buildId}`)
+	}
+
 	log('构建 daemon（bun JS bundle）')
 	run('bun', ['scripts/build-production.mjs', '--bundle-dir', join(runtimeRoot, 'daemon')], {
 		cwd: join(REPO_ROOT, 'daemon'),

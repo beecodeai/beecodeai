@@ -63,8 +63,16 @@ function validateMetadata(artifactsDir, buildId) {
 		throw new Error("metadata.json schemaVersion must be 2");
 	if (metadata.buildId !== buildId)
 		throw new Error("metadata.json buildId does not match build-info.json");
-	if (!Array.isArray(metadata.files) || metadata.files.length !== 13)
-		throw new Error("metadata.json must contain 13 files");
+	if (!Array.isArray(metadata.files))
+		throw new Error("metadata.json files must be an array");
+	// 运行期必须齐 13 条；主机版 APK（app-server）是可选的第二条阶段产物，
+	// 有就必须恰好 1 条，下面按条目逐个校验文件、sha256 与大小。
+	const runtimeFiles = metadata.files.filter((entry) => entry.kind !== "app-server");
+	const appServerFiles = metadata.files.filter((entry) => entry.kind === "app-server");
+	if (runtimeFiles.length !== 13)
+		throw new Error("metadata.json must contain 13 runtime files");
+	if (appServerFiles.length > 1)
+		throw new Error("metadata.json has duplicate app-server entries");
 	const names = new Set();
 	for (const entry of metadata.files) {
 		if (!entry.file || names.has(entry.file))

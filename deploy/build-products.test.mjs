@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
+	appendAppServerArtifact,
+	commitStagedArtifacts,
 	DESKTOP_PLATFORMS,
 	SERVER_ARCHES,
 	parseDesktopPlatform,
 	parseServerArch,
+	stageArtifactSource,
 } from "./build-products.mjs";
 
 // --server-arch 的默认值必须等于改动前的固定行为，否则现有构建会被悄悄改变。
@@ -64,4 +71,75 @@ test("未知桌面平台明确失败并列出可选值", () => {
 test("DESKTOP_PLATFORMS 顺序固定且不可变", () => {
 	assert.deepEqual([...DESKTOP_PLATFORMS], ["windows-x64", "macos-arm64"]);
 	assert.ok(Object.isFrozen(DESKTOP_PLATFORMS));
+});
+
+// 两阶段 metadata：主机版 APK 产出后补一条 app-server；重复调用不能出现两条。
+test("appendAppServerArtifact 追加一条 app-server 且可重复调用", () => {
+	const buildDir = mkdtempSync(join(tmpdir(), "build-products-"));
+	const buildId = "20261104095651-335490122e27";
+	const artifacts = join(buildDir, "server-artifacts", buildId);
+	mkdirSync(artifacts, { recursive: true });
+	const files = Array.from({ length: 13 }, (_, index) => ({
+		file: `f${index}.bin`,
+		kind: "daemon",
+		platform: "linux",
+		arch: "x64",
+		format: "raw",
+		sha256: "aa",
+		size: 1,
+	}));
+	writeFileSync(
+		join(artifacts, "metadata.json"),
+		JSON.stringify({ schemaVersion: 2, buildId, gitSha: "x", createdAt: 1, files }, null, 2),
+	);
+	const apk = join(buildDir, "beecodeai-app-android-server.apk");
+	const body = Buffer.from("apk-bytes");
+	writeFileSync(apk, body);
+
+	appendAppServerArtifact({ buildDir, buildId }, apk);
+	appendAppServerArtifact({ buildDir, buildId }, apk);
+
+	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
+	const appServer = metadata.files.filter((entry) => entry.kind === "app-server");
+	assert.equal(metadata.files.length, 14);
+	assert.equal(appServer.length, 1);
+	assert.equal(appServer[0].file, "beecodeai-app-android-server.apk");
+	assert.equal(appServer[0].sha256, createHash("sha256").update(body).digest("hex"));
+	assert.equal(appServer[0].size, body.length);
+	rmSync(buildDir, { recursive: true, force: true });
+});
+
+// reviewer 指出的 blocking：--artifacts 指向 build/ 内时，源目录会被 prepareBuild 清掉。
+test("stageArtifactSource 先把 build/ 内的源目录挪走，清目录后还能放回", () => {
+	const repoRoot = mkdtempSync(join(tmpdir(), "stage-"));
+	const buildId = "20261104095651-335490122e27";
+	const source = join(repoRoot, "build", "server-artifacts", buildId);
+	mkdirSync(source, { recursive: true });
+	writeFileSync(join(source, "metadata.json"), "{}");
+	writeFileSync(join(source, "keep.bin"), "x");
+
+	const staged = stageArtifactSource(source, { repoRoot, buildId });
+	assert.equal(existsSync(source), false, "源目录应该已被挪走");
+	assert.equal(existsSync(join(staged, "keep.bin")), true);
+
+	// 模拟 prepareBuild 清空 build/
+	rmSync(join(repoRoot, "build"), { recursive: true, force: true });
+	const target = join(repoRoot, "build", "server-artifacts", buildId);
+	commitStagedArtifacts(staged, target);
+	assert.equal(existsSync(join(target, "keep.bin")), true);
+	assert.equal(existsSync(staged), false);
+	rmSync(repoRoot, { recursive: true, force: true });
+});
+
+test("stageArtifactSource 对 build/ 外的源目录只复制、不删除原目录", () => {
+	const repoRoot = mkdtempSync(join(tmpdir(), "stage-out-"));
+	const buildId = "20261104095651-335490122e27";
+	const source = join(repoRoot, "elsewhere", buildId);
+	mkdirSync(source, { recursive: true });
+	writeFileSync(join(source, "keep.bin"), "x");
+
+	const staged = stageArtifactSource(source, { repoRoot, buildId });
+	assert.equal(existsSync(join(source, "keep.bin")), true, "源目录必须保留");
+	assert.equal(existsSync(join(staged, "keep.bin")), true);
+	rmSync(repoRoot, { recursive: true, force: true });
 });
