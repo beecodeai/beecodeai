@@ -1,5 +1,15 @@
 import { z } from 'zod'
 
+export const EngineCredentialSchema = z.object({
+  state: z.enum(['configured', 'logged-in', 'none']),
+  origin: z.enum(['config', 'login', 'none']),
+  modelId: z.string().nullable(),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  baseUrl: z.string().nullable(),
+  canFetchKey: z.boolean(),
+})
+export type EngineCredential = z.infer<typeof EngineCredentialSchema>
+
 export const RuntimeInfoSchema = z.object({
   type: z.string(),
   supportsBuiltinModels: z.boolean(),
@@ -19,6 +29,7 @@ export const RuntimeInfoSchema = z.object({
   latestVersion: z.string().optional(),
   updateAvailable: z.boolean().optional(),
   blockedByDependency: z.literal('git-for-windows').optional(),
+  credential: EngineCredentialSchema.nullable().optional(),
 })
 export type RuntimeInfo = z.infer<typeof RuntimeInfoSchema>
 

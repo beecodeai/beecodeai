@@ -23,8 +23,10 @@ import {
   handleAgentModelOptions,
   handleDependencyInstall,
   handleProviderSelfTest,
+  handleRuntimeCredential,
   handleRuntimeInfo,
   handleRuntimeInstall,
+  handleRuntimeProbe,
 } from './handlers/runtime'
 import {
   handleRuntimeWorkerAttach,
@@ -163,6 +165,8 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.runtime.install, handleRuntimeInstall)
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
+  router.register(Methods.runtime.credential, handleRuntimeCredential)
+  router.register(Methods.runtime.probe, handleRuntimeProbe)
   router.register(Methods.runtime.usage, handleUsageGenerate)
   router.register(Methods.runtime.providerSelfTest, handleProviderSelfTest)
   router.register(

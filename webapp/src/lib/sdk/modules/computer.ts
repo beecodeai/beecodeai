@@ -60,9 +60,62 @@ export class ComputerModule {
   async runtimeInfo(params: {
     id: number
     /** status = 只看装了没（Agent 配置页）；不传 = manage（电脑详情页，含版本与升级） */
-    view?: 'status' | 'manage'
+    view?: 'status' | 'manage' | 'engines'
   }): Promise<ComputerRuntimeInfo> {
-    return ComputerRuntimeInfoSchema.parse(await this.http.post('computer/runtimeInfo', params))
+    return ComputerRuntimeInfoSchema.parse(
+      await this.http.post(
+        'computer/runtimeInfo',
+        params,
+        params.view === 'engines' ? 10_000 : undefined,
+      ),
+    )
+  }
+  async runtimeCredential(params: { id: number; runtimeType: string }): Promise<{
+    credential: {
+      apiKey: string
+      baseUrl: string | null
+      modelId: string
+      modelApi: string
+    } | null
+  }> {
+    return z
+      .object({
+        credential: z
+          .object({
+            apiKey: z.string(),
+            baseUrl: z.string().nullable(),
+            modelId: z.string(),
+            modelApi: z.string(),
+          })
+          .nullable(),
+      })
+      .parse(await this.http.post('computer/runtimeCredential', params, 10_000))
+  }
+  async runtimeProbe(params: { id: number; runtimeType: 'codex' | 'claude' }): Promise<
+    | { ok: true; latencyMs: number }
+    | {
+        ok: false
+        code: 'AuthFailed' | 'LoginExpired' | 'Network' | 'ModelUnavailable' | 'Timeout' | 'Unknown'
+        latencyMs: number
+      }
+  > {
+    return z
+      .discriminatedUnion('ok', [
+        z.object({ ok: z.literal(true), latencyMs: z.number() }),
+        z.object({
+          ok: z.literal(false),
+          code: z.enum([
+            'AuthFailed',
+            'LoginExpired',
+            'Network',
+            'ModelUnavailable',
+            'Timeout',
+            'Unknown',
+          ]),
+          latencyMs: z.number(),
+        }),
+      ])
+      .parse(await this.http.post('computer/runtimeProbe', params, 30_000))
   }
   async skillList(params: { id: number }): Promise<SkillListItem[]> {
     return SkillListSchema.parse(await this.http.post('computer/skillList', params)).items

@@ -34,7 +34,9 @@ describe('runGitCommand', () => {
       }),
     })
 
-    expect(stdout).toBe('git:remote get-url origin\n')
+    expect(stdout).toBe(
+      'git:-c credential.helper= -c core.askPass= -c core.editor=true remote get-url origin\n',
+    )
   })
 
   it('falls back to system git when the login PATH loses system directories', async () => {

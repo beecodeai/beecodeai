@@ -24,8 +24,16 @@ export const RuntimeInfoParamsSchema = z.object({
    * manage：现行为，含版本、升级信息与系统依赖（电脑详情页用）。
    * 缺省 manage，保证旧客户端行为不变。
    */
-  view: z.enum(['status', 'manage']).optional(),
+  view: z.enum(['status', 'manage', 'engines']).optional(),
 })
+export const RuntimeCredentialParamsSchema = z.object({
+  runtimeType: z.enum(RUNTIME_TYPES),
+})
+
+export const RuntimeProbeParamsSchema = z.object({
+  runtimeType: z.enum(['codex', 'claude']),
+})
+
 export const RuntimeInstallParamsSchema = z.object({
   runtimeType: z.enum(RUNTIME_TYPES),
 })

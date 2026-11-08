@@ -617,9 +617,11 @@ export function AgentForm() {
         (toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ||
         order !== (agent.order != null ? String(agent.order) : '')
       : false
+  const builtinSelectionInvalid =
+    modelOptions !== null && !modelOptions.builtinModels.supported && modelValue.type === 'builtin'
   const canSaveEdit =
     !modelSelectionChanged ||
-    modelValue.type === 'builtin' ||
+    (modelValue.type === 'builtin' && !builtinSelectionInvalid) ||
     (modelValue.providerId !== null && modelValue.modelId !== null && !protocolInvalid)
 
   const canCreate =
@@ -632,7 +634,7 @@ export function AgentForm() {
     ) &&
     (modelValue.type === 'provider'
       ? modelValue.providerId !== null && modelValue.modelId !== null && !protocolInvalid
-      : true) &&
+      : !builtinSelectionInvalid) &&
     !saving
 
   // 只列目标 Computer owner 的模型：非超管且 Computer 不是自己的 → 不列任何自配模型（只留内置）。
@@ -762,6 +764,9 @@ export function AgentForm() {
           loading={modelOptionsPending}
         />
       </FormField>
+      {builtinSelectionInvalid && (
+        <p className="px-4 text-xs text-amber-600">这个引擎没有可用的内置模型，请选择自配模型</p>
+      )}
       {modelValue.type === 'provider' && (
         <div className="flex gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">

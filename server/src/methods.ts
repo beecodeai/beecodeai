@@ -35,6 +35,8 @@ export const SERVER_METHODS = [
   'computer/rename',
   'computer/resource',
   'computer/runtimeInfo',
+  'computer/runtimeCredential',
+  'computer/runtimeProbe',
   'computer/runtimeInstall',
   'computer/skillList',
   'computer/skillRead',

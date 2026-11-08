@@ -14,7 +14,17 @@ import {
   resolveDshDefaultContextWindows,
   resolveRecommendedModelApi,
 } from '../runtime/deepseekharness/config'
+import {
+  type EngineCredential,
+  probeEngineLogin,
+  readEngineCredential,
+  readEngineCredentialSecret,
+} from '../runtime/engine-credentials'
 import { assertEngineInstallSupported } from '../runtime/engine-install-support'
+import {
+  MANAGED_RUNTIME_MANIFEST,
+  type ManagedRuntimeType,
+} from '../runtime/managed-runtime-manifest'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
 import { isNewerVersion } from '../runtime/version-utils'
@@ -22,8 +32,10 @@ import {
   AgentModelOptionsParamsSchema,
   DependencyInstallParamsSchema,
   ProviderSelfTestParamsSchema,
+  RuntimeCredentialParamsSchema,
   RuntimeInfoParamsSchema,
   RuntimeInstallParamsSchema,
+  RuntimeProbeParamsSchema,
 } from '../schemas/wire-inbound/runtime'
 import type { RuntimeInfoOut } from '../schemas/wire-outbound/daemon'
 import { RuntimeInfoSchema, SystemDependencySchema } from '../schemas/wire-outbound/daemon'
@@ -36,6 +48,8 @@ import type {
 import {
   AgentModelOptionsResponseSchema,
   ProviderSelfTestResponseSchema,
+  RuntimeCredentialResponseSchema,
+  RuntimeProbeResponseSchema,
 } from '../schemas/wire-outbound/runtime'
 import { getGitDependency, isGitBashRequiredRuntime } from '../services/git-dependency'
 import { getLoginEnvironment, mergeProductPath } from '../services/login-shell'
@@ -75,6 +89,25 @@ const MODEL_APIS = {
   deepseekharness: ['openai.chat', 'anthropic.messages', 'openai.responses'],
   pi: ['openai.chat', 'anthropic.messages'],
 } as const
+
+const PROFILE_MODEL_API = {
+  anthropic: 'anthropic.messages',
+  openai: 'openai.chat',
+  openaiResponses: 'openai.responses',
+} as const
+
+const EMPTY_CREDENTIAL: EngineCredential = {
+  state: 'none',
+  origin: 'none',
+  modelId: null,
+  modelApi: null,
+  baseUrl: null,
+  canFetchKey: false,
+}
+
+function defaultModelApiFor(type: ManagedRuntimeType) {
+  return PROFILE_MODEL_API[MANAGED_RUNTIME_MANIFEST[type].acceptance.providerProfile]
+}
 
 const REASONING_EFFORTS = {
   claude: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -133,6 +166,7 @@ const buildAgentModelOptions: RpcHandler<
   const supportedModelApis = MODEL_APIS[params.runtimeType]
   const base = {
     modelApis: [...supportedModelApis],
+    defaultModelApi: defaultModelApiFor(params.runtimeType),
     providerRecommendations: (params.providers ?? []).map((provider) => ({
       providerId: provider.id,
       modelApi: resolveRecommendedModelApiForRuntime(
@@ -154,15 +188,36 @@ const buildAgentModelOptions: RpcHandler<
     return { ...base, builtinModels: NOT_SUPPORTED }
   }
 
-  // 除 CodeBuddy 外的引擎没有官方模型列表查询，只暴露单项「默认模型」。
+  // 除 CodeBuddy 外的引擎没有官方模型列表查询，只暴露本机配置里的真实模型。
   if (params.runtimeType !== 'codebuddy') {
+    const credential = await readEngineCredential(params.runtimeType)
+    if (credential.state === 'none') {
+      return {
+        ...base,
+        builtinModels: {
+          supported: false,
+          loggedIn: false,
+          account: null,
+          items: [],
+          emptyMessage: '这台电脑上还没有可用的内置模型，请使用自配模型',
+        },
+      }
+    }
     return {
       ...base,
       builtinModels: {
         supported: true,
-        loggedIn: false,
+        loggedIn: credential.state === 'logged-in',
         account: null,
-        items: [DEFAULT_BUILTIN_MODEL],
+        items: [
+          credential.modelId
+            ? {
+                value: credential.modelId,
+                displayName: credential.modelId,
+                description: '',
+              }
+            : DEFAULT_BUILTIN_MODEL,
+        ],
         emptyMessage: '',
       },
     }
@@ -279,11 +334,32 @@ async function listInstalledRuntimeInfos(): Promise<RuntimeInfoOut[]> {
     })
 }
 
+async function scanEngineCredential(type: string): Promise<EngineCredential> {
+  return Promise.race([
+    readEngineCredential(type as ManagedRuntimeType),
+    new Promise<EngineCredential>((resolve) => setTimeout(() => resolve(EMPTY_CREDENTIAL), 300)),
+  ])
+}
+
 export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = async (
   _ctx,
   rawParams,
 ) => {
   const params = parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
+  if (params.view === 'engines') {
+    const items = await listInstalledRuntimeInfos()
+    const withCredential = await Promise.all(
+      items.map(async (item) => ({
+        ...item,
+        // 未安装的引擎没有可执行文件，读到的配置也用不上；不读，直接 none。
+        credential:
+          item.availability === 'available'
+            ? await scanEngineCredential(item.type)
+            : EMPTY_CREDENTIAL,
+      })),
+    )
+    return { items: RuntimeInfoSchema.array().parse(withCredential) }
+  }
   if (params.view === 'status') {
     return { items: await listInstalledRuntimeInfos() }
   }
@@ -331,6 +407,23 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
     items: RuntimeInfoSchema.array().parse(items),
     ...(dependency ? { dependencies: [SystemDependencySchema.parse(dependency)] } : {}),
   }
+}
+
+export const handleRuntimeCredential: RpcHandler<Record<string, unknown>, unknown> = async (
+  _ctx,
+  rawParams,
+) => {
+  const params = parseInbound('daemon/runtime/credential', RuntimeCredentialParamsSchema, rawParams)
+  const secret = await readEngineCredentialSecret(params.runtimeType)
+  return RuntimeCredentialResponseSchema.parse({ credential: secret })
+}
+
+export const handleRuntimeProbe: RpcHandler<Record<string, unknown>, unknown> = async (
+  _ctx,
+  rawParams,
+) => {
+  const params = parseInbound('daemon/runtime/probe', RuntimeProbeParamsSchema, rawParams)
+  return RuntimeProbeResponseSchema.parse(await probeEngineLogin(params.runtimeType))
 }
 
 export const handleRuntimeInstall: RpcHandler<

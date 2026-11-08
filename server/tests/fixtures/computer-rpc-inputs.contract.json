@@ -81,6 +81,12 @@
       "optional": []
     },
     {
+      "method": "computer/runtimeCredential",
+      "strict": false,
+      "required": ["id", "runtimeType"],
+      "optional": []
+    },
+    {
       "method": "computer/runtimeInfo",
       "strict": false,
       "required": ["id"],
@@ -88,6 +94,12 @@
     },
     {
       "method": "computer/runtimeInstall",
+      "strict": false,
+      "required": ["id", "runtimeType"],
+      "optional": []
+    },
+    {
+      "method": "computer/runtimeProbe",
       "strict": false,
       "required": ["id", "runtimeType"],
       "optional": []

@@ -63,6 +63,8 @@ export const Methods = {
     install: 'daemon/runtime/install',
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
+    credential: 'daemon/runtime/credential',
+    probe: 'daemon/runtime/probe',
     usage: 'daemon/runtime/usage',
     providerSelfTest: 'daemon/runtime/providerSelfTest',
     performanceSummary: 'daemon/runtime/modelPerformanceSummary',

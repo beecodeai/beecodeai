@@ -40,8 +40,12 @@ import {
   performanceSummaryResponse,
   providerSelfTestResponse,
   resourceResponse,
+  runtimeCredentialClientResponse,
+  runtimeCredentialResponse,
   runtimeInfoClientResponse,
   runtimeInfoResponse,
+  runtimeProbeClientResponse,
+  runtimeProbeResponse,
   sessionRuntimeInfoResponse,
   sessionStatusResponse,
   toolInstallResponse,
@@ -230,7 +234,10 @@ const computerResource: RpcHandler = async (ctx, raw) => {
   return call(ctx, await controlComputerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, view: z.enum(['status', 'manage']).optional() }), raw)
+  const p = parse(
+    z.object({ id: IdSchema, view: z.enum(['status', 'manage', 'engines']).optional() }),
+    raw,
+  )
   const report = await call(
     ctx,
     await controlComputerTarget(ctx, p.id),
@@ -238,8 +245,33 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     // 不传 view 时保持原样，旧 daemon 收到空参数照旧走 manage
     p.view === undefined ? {} : { view: p.view },
     runtimeInfoResponse,
+    p.view === 'engines' ? 8_000 : undefined,
   )
   return runtimeInfoClientResponse.parse(report)
+}
+const computerRuntimeCredential: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }), raw)
+  const report = await call(
+    ctx,
+    await controlComputerTarget(ctx, p.id),
+    'runtime/credential',
+    { runtimeType: p.runtimeType },
+    runtimeCredentialResponse,
+    8_000,
+  )
+  return runtimeCredentialClientResponse.parse(report)
+}
+const computerRuntimeProbe: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, runtimeType: z.enum(['codex', 'claude']) }), raw)
+  const report = await call(
+    ctx,
+    await controlComputerTarget(ctx, p.id),
+    'runtime/probe',
+    { runtimeType: p.runtimeType },
+    runtimeProbeResponse,
+    25_000,
+  )
+  return runtimeProbeClientResponse.parse(report)
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }), raw)
@@ -606,6 +638,8 @@ export function registerTransientRoutes(register: Register) {
     'computer/skillRead': computerSkillRead,
     'computer/resource': computerResource,
     'computer/runtimeInfo': computerRuntimeInfo,
+    'computer/runtimeCredential': computerRuntimeCredential,
+    'computer/runtimeProbe': computerRuntimeProbe,
     'computer/runtimeInstall': computerRuntimeInstall,
     'computer/dependencyInstall': computerDependencyInstall,
     'session/status': sessionStatus,

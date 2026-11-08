@@ -38,6 +38,8 @@ export type BuiltinModels = z.infer<typeof BuiltinModelsSchema>
 
 export const AgentModelOptionsResponseSchema = z.object({
   modelApis: z.array(ModelApiSchema),
+  /** 该引擎「其他」配置的默认协议；由 manifest providerProfile 映射。 */
+  defaultModelApi: ModelApiSchema.optional(),
   /** 每个 Provider 的推荐协议与默认窗口；runtime 逻辑在 daemon。 */
   providerRecommendations: z.array(
     z.object({
@@ -51,6 +53,37 @@ export const AgentModelOptionsResponseSchema = z.object({
   toolsModes: z.array(z.enum(['native', 'ptc'])),
 })
 export type AgentModelOptionsResponse = z.infer<typeof AgentModelOptionsResponseSchema>
+
+export const CredentialSecretSchema = z
+  .object({
+    apiKey: z.string().min(1),
+    baseUrl: z.string().nullable(),
+    modelId: z.string().min(1),
+    modelApi: ModelApiSchema,
+  })
+  .strict()
+
+export const RuntimeCredentialResponseSchema = z
+  .object({ credential: CredentialSecretSchema.nullable() })
+  .strict()
+
+export const RuntimeProbeResponseSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), latencyMs: z.number().int().nonnegative() }).strict(),
+  z
+    .object({
+      ok: z.literal(false),
+      code: z.enum([
+        'AuthFailed',
+        'LoginExpired',
+        'Network',
+        'ModelUnavailable',
+        'Timeout',
+        'Unknown',
+      ]),
+      latencyMs: z.number().int().nonnegative(),
+    })
+    .strict(),
+])
 
 export const ToolInstallResponseSchema = z.object({ installing: z.boolean() }).strict()
 export type ToolInstallResponse = z.infer<typeof ToolInstallResponseSchema>

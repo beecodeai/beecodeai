@@ -17,6 +17,8 @@ const builtinModelsResponse = inbound({
 })
 export const agentModelOptionsResponse = inbound({
   modelApis: z.array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])),
+  // 老 Daemon 不返回：webapp 回退 modelApis[0]。
+  defaultModelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
   // 老 Daemon 不返回该字段：缺省即无 provider 推荐/默认窗口（不是失败）。
   providerRecommendations: z
     .array(
@@ -257,6 +259,23 @@ const runtimeDependency = {
 /**
  * daemon 入站（宽进）：老 daemon 可能带展示名 name，strip 直接丢弃（Server 不读取）。
  */
+const engineCredentialInbound = inbound({
+  state: z.enum(['configured', 'logged-in', 'none']),
+  origin: z.enum(['config', 'login', 'none']),
+  modelId: z.string().nullable(),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  baseUrl: z.string().nullable(),
+  canFetchKey: z.boolean(),
+})
+const engineCredentialStrict = strict({
+  state: z.enum(['configured', 'logged-in', 'none']),
+  origin: z.enum(['config', 'login', 'none']),
+  modelId: z.string().nullable(),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  baseUrl: z.string().nullable(),
+  canFetchKey: z.boolean(),
+})
+
 export const runtimeInfoResponse = inbound({
   items: z.array(
     inbound({
@@ -278,6 +297,7 @@ export const runtimeInfoResponse = inbound({
       latestVersion: z.string().optional(),
       updateAvailable: z.boolean().optional(),
       blockedByDependency: z.literal('git-for-windows').optional(),
+      credential: engineCredentialInbound.nullable().optional(),
     }),
   ),
   dependencies: z.array(inbound(runtimeDependency)).optional(),
@@ -304,10 +324,51 @@ export const runtimeInfoClientResponse = strict({
       latestVersion: z.string().optional(),
       updateAvailable: z.boolean().optional(),
       blockedByDependency: z.literal('git-for-windows').optional(),
+      credential: engineCredentialStrict.nullable().optional(),
     }),
   ),
   dependencies: z.array(strict(runtimeDependency)).optional(),
 })
+const credentialSecretInbound = inbound({
+  apiKey: z.string().min(1),
+  baseUrl: z.string().nullable(),
+  modelId: z.string().min(1),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+})
+const credentialSecretStrict = strict({
+  apiKey: z.string().min(1),
+  baseUrl: z.string().nullable(),
+  modelId: z.string().min(1),
+  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+})
+export const runtimeCredentialResponse = inbound({
+  credential: credentialSecretInbound.nullable(),
+})
+export const runtimeCredentialClientResponse = strict({
+  credential: credentialSecretStrict.nullable(),
+})
+export const runtimeProbeResponse = inbound({
+  ok: z.boolean(),
+  code: z
+    .enum(['AuthFailed', 'LoginExpired', 'Network', 'ModelUnavailable', 'Timeout', 'Unknown'])
+    .optional(),
+  latencyMs: z.number().int().nonnegative(),
+})
+export const runtimeProbeClientResponse = z.discriminatedUnion('ok', [
+  strict({ ok: z.literal(true), latencyMs: z.number().int().nonnegative() }),
+  strict({
+    ok: z.literal(false),
+    code: z.enum([
+      'AuthFailed',
+      'LoginExpired',
+      'Network',
+      'ModelUnavailable',
+      'Timeout',
+      'Unknown',
+    ]),
+    latencyMs: z.number().int().nonnegative(),
+  }),
+])
 export const dependencyInstallParams = inbound({
   dependencyId: z.literal('git-for-windows'),
 })

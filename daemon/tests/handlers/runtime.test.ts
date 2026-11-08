@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   resolveIdentity: vi.fn(),
   createLaunch: vi.fn(),
   createSession: vi.fn(),
+  readCredential: vi.fn(),
 }))
 
 vi.mock('../../src/runtime/codebuddy/context', () => ({
@@ -19,6 +20,11 @@ let mockSession: {
 
 vi.mock('@tencent-ai/agent-sdk', () => ({
   unstable_v2_createSession: (...args: unknown[]) => mocks.createSession(...args),
+}))
+vi.mock('../../src/runtime/engine-credentials', () => ({
+  readEngineCredential: mocks.readCredential,
+  readEngineCredentialSecret: vi.fn(),
+  probeEngineLogin: vi.fn(),
 }))
 
 import { getBeecodeaiDir } from '../../src/env-config'
@@ -61,6 +67,14 @@ beforeEach(() => {
     close: vi.fn().mockResolvedValue(undefined),
   }
   mocks.createSession.mockReturnValue(mockSession)
+  mocks.readCredential.mockResolvedValue({
+    state: 'logged-in',
+    origin: 'login',
+    modelId: '',
+    modelApi: 'openai.chat',
+    baseUrl: null,
+    canFetchKey: false,
+  })
 })
 
 describe('handleAgentModelOptions — CodeBuddy', () => {
@@ -69,6 +83,7 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
 
     expect(result).toEqual({
       modelApis: ['openai.chat'],
+      defaultModelApi: 'openai.chat',
       providerRecommendations: [],
       reasoningEfforts: [null],
       toolsModes: [],
@@ -162,12 +177,13 @@ describe('handleAgentModelOptions — default builtin model', () => {
 
     expect(result).toEqual({
       modelApis: ['anthropic.messages'],
+      defaultModelApi: 'anthropic.messages',
       providerRecommendations: [],
       reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
       toolsModes: [],
       builtinModels: {
         supported: true,
-        loggedIn: false,
+        loggedIn: true,
         account: null,
         items: [
           { value: '', displayName: '默认模型', description: '使用该编程引擎自身登录与默认模型' },

@@ -36,6 +36,8 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'computer/rename', reason: '归属个人且不敏感：不记' },
   { method: 'computer/resource', reason: '纯读：不改变状态' },
   { method: 'computer/runtimeInfo', reason: '纯读：不改变状态' },
+  { method: 'computer/runtimeCredential', reason: '纯读；响应含凭据，不记录 body' },
+  { method: 'computer/runtimeProbe', reason: '诊断；响应不含凭据' },
   { method: 'computer/skillList', reason: '纯读：不改变状态' },
   { method: 'computer/skillRead', reason: '纯读：不改变状态' },
   { method: 'computer/status', reason: '纯读：不改变状态' },

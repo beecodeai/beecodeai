@@ -31,9 +31,11 @@ daemon/pullRequest/list
 daemon/pullRequest/merge
 daemon/pullRequest/status
 daemon/pullRequest/view
+daemon/runtime/credential
 daemon/runtime/install
 daemon/runtime/modelPerformanceList
 daemon/runtime/modelPerformanceSummary
+daemon/runtime/probe
 daemon/runtime/providerSelfTest
 daemon/runtime/resource
 daemon/runtime/runtimeInfo

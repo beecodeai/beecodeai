@@ -78,6 +78,8 @@ export const REPO_READ_SCOPE = {
   'computer/rename': { kind: 'none' },
   'computer/resource': { kind: 'none' },
   'computer/runtimeInfo': { kind: 'none' },
+  'computer/runtimeCredential': { kind: 'none' },
+  'computer/runtimeProbe': { kind: 'none' },
   'computer/runtimeInstall': { kind: 'none' },
   'computer/dependencyInstall': { kind: 'none' },
   'computer/skillList': { kind: 'none' },

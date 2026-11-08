@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  agentModelOptionsResponse,
+  runtimeCredentialClientResponse,
   runtimeInfoClientResponse,
   runtimeInfoResponse,
+  runtimeProbeClientResponse,
   sessionStatusResponse,
 } from '../src/transient-schemas'
 
@@ -92,5 +95,80 @@ describe('runtime info transient schema', () => {
       items: [{ ...item, latestVersion: '2.1.300', updateAvailable: true }],
     })
     expect(parsed.items[0]).toMatchObject({ latestVersion: '2.1.300', updateAvailable: true })
+  })
+})
+
+describe('runtime engine credential schemas', () => {
+  const item = {
+    type: 'codex',
+    supportsBuiltinModels: true,
+    included: true,
+    deliveryLevel: 'required' as const,
+    execution: 'externalProduct' as const,
+    registered: true,
+    availability: 'available' as const,
+    installable: true,
+    installing: false,
+  }
+  const credential = {
+    state: 'configured' as const,
+    origin: 'config' as const,
+    modelId: 'gpt-5.6-sol',
+    modelApi: 'openai.responses' as const,
+    baseUrl: 'https://relay.example/v1',
+    canFetchKey: true,
+  }
+
+  it('forwards credential on the strict client item and rejects unknown fields', () => {
+    const parsed = runtimeInfoClientResponse.parse({
+      items: [{ ...item, credential }],
+    })
+    expect(parsed.items[0].credential).toEqual(credential)
+    expect(() =>
+      runtimeInfoClientResponse.parse({
+        items: [{ ...item, credential: { ...credential, secret: 'leak' } }],
+      }),
+    ).toThrow()
+  })
+
+  it('keeps defaultModelApi optional for old daemons', () => {
+    const base = {
+      modelApis: ['anthropic.messages'],
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '',
+      },
+      reasoningEfforts: [null],
+    }
+    expect(agentModelOptionsResponse.parse(base)).not.toHaveProperty('defaultModelApi')
+    expect(
+      agentModelOptionsResponse.parse({ ...base, defaultModelApi: 'anthropic.messages' }),
+    ).toMatchObject({ defaultModelApi: 'anthropic.messages' })
+  })
+
+  it('parses credential secret and probe union', () => {
+    expect(
+      runtimeCredentialClientResponse.parse({
+        credential: {
+          apiKey: 'sk-x',
+          baseUrl: null,
+          modelId: 'm',
+          modelApi: 'openai.chat',
+        },
+      }),
+    ).toMatchObject({ credential: { apiKey: 'sk-x' } })
+    expect(runtimeProbeClientResponse.parse({ ok: true, latencyMs: 3 })).toEqual({
+      ok: true,
+      latencyMs: 3,
+    })
+    expect(
+      runtimeProbeClientResponse.parse({ ok: false, code: 'LoginExpired', latencyMs: 3 }),
+    ).toMatchObject({ ok: false, code: 'LoginExpired' })
+    expect(() =>
+      runtimeProbeClientResponse.parse({ ok: false, code: 'Nope', latencyMs: 3 }),
+    ).toThrow()
   })
 })
