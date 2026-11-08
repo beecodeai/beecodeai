@@ -94,7 +94,9 @@ test('rejects pending fact waits when Server sends malformed JSON', async () => 
   const { serverUrl } = await fixture((socket) => socket.send('{invalid'))
   const observer = new EventObserver({ serverUrl, token: 'session-token' })
   await observer.connect()
-  const waiting = observer.waitFor(() => false, { timeoutMs: 10 })
+  // 截止时间只兜「一直挂起」：畸形负载是本地回环往返，压在 10ms 上会在宿主繁忙时
+  // 抢在 socket 错误之前超时，断言拿到的就不是 malformed JSON。
+  const waiting = observer.waitFor(() => false, { timeoutMs: 5_000 })
   observer.socket.send(JSON.stringify({ type: 'trigger' }))
   const error = await waiting.catch((caught) => caught)
   observer.close()

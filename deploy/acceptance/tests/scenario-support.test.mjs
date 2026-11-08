@@ -298,6 +298,13 @@ test('waits for a bounded quiet window once the session stops producing frames',
 
 test('does not report quiet while the session keeps producing frames', async () => {
   const observer = { frames: [] }
+  // 静默窗口从调用时刻起算：事件循环被压住时首帧可能晚于 quietMs 才到，此时还没开始产帧，
+  // 等待会合法地返回 {frames: 0} 而误判。等帧真的产生后再进入等待；等两帧是因为断言把
+  // index 0 当作界，界之后要有帧可判。
+  let framesStarted
+  const started = new Promise((resolve) => {
+    framesStarted = resolve
+  })
   const timer = setInterval(() => {
     observer.frames.push({
       type: 'session-event',
@@ -308,8 +315,10 @@ test('does not report quiet while the session keeps producing frames', async () 
         data: { type: 'assistant', message: { content: [{ type: 'text', text: 'x' }] } },
       },
     })
+    if (observer.frames.length >= 2) framesStarted()
   }, 10)
   try {
+    await started
     const result = await scenarioSupport.waitForSessionQuiet(observer, 9, {
       quietMs: 40,
       timeoutMs: 120,
