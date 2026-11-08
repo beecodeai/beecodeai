@@ -386,7 +386,7 @@ remote_mirror() {
 	log "云端镜像完成：$REMOTE_OBJECTS 个对象，新传 $REMOTE_TRANSFERRED 个，跳过 $REMOTE_SKIPPED 个，删除 $REMOTE_DELETED 个，缺哈希 $VERIFY_HASH_MISSING 个，耗时 ${REMOTE_SECONDS}s"
 }
 
-# 每周真实恢复演练：整仓下载（失败重试 3 次）→ restore latest → 抽查两个 dump。
+# 每周真实恢复演练：整仓下载（失败只整轮重试 1 次）→ restore latest → 抽查两个 dump。
 # 能 restore latest 就说明仓完整可读，不再额外断言文件数；失败只留日志。
 
 run_drill() {
@@ -395,6 +395,8 @@ run_drill() {
 
 	mkdir -p "$DRILL_DIR"
 	rm -rf "$repo" "$DRILL_DIR/restore"
+	# 日志每轮自包含：以前用 >>，多轮的行混在一起，分不清哪行属于哪次。
+	: >"$DRILL_DIR/drill.log"
 
 	PHASE=preflight
 	need="$(dir_bytes "$RESTIC_REPOSITORY")"
@@ -402,17 +404,17 @@ run_drill() {
 	log "演练空间：需要约 $need 字节，可用 $avail 字节"
 	(( avail > need )) || die "演练目录空间不足：需要 $need，可用 $avail"
 
-	# 下载失败整体重试 3 次；重跑安全（sync 按大小比差异，已下完的跳过）。
+	# 只在整轮失败时重试 1 次作兜底：断连重试应在 CLI 请求层做，整轮重跑会重列全部分片目录。
 	PHASE=download
 	log "整仓下载到 $repo"
 	try=0
 	while :; do
-		if cloud139_run sync -r "cloud:$CLOUD139_ROOT" "$repo" >>"$DRILL_DIR/drill.log" 2>&1; then
+		if cloud139_run sync -r "cloud:$CLOUD139_ROOT" "$repo" 2>&1 | awk '{ print strftime("%H:%M:%S"), $0; fflush() }' >>"$DRILL_DIR/drill.log"; then
 			break
 		fi
 		try=$((try + 1))
-		(( try < 3 )) || die "整仓下载失败（重试 3 次），日志：$DRILL_DIR/drill.log"
-		delay=$((30 * (1 << (try - 1))))
+		(( try < 1 )) || die "整仓下载失败（已重试 1 次），日志：$DRILL_DIR/drill.log"
+		delay=30
 		log "下载失败（第 $try 次），$delay 秒后重试"
 		sleep "$delay"
 	done

@@ -138,11 +138,11 @@ token 续期内置在 CLI 里，**不需要 cron，也不做额外预检**：连
 
 演练只做三件事：
 
-1. 整仓下载（失败整体重试 3 次；重跑安全，sync 按大小比差异）；
+1. 整仓下载（失败只整轮重试 1 次作兜底；断连的请求级重试由 CLI 负责，重跑安全、sync 按大小比差异）；
 2. restic snapshots 能列出快照，restore latest 成功——**能恢复就说明仓完整可读**；
 3. 抽查两个 dump：server-db.dump、gitea-db.dump 都存在且非空（不在宿主机跑 pg_restore：宿主机版本比容器里的 PostgreSQL 旧，读不了新格式，会误报）。
 
-不跑 check --read-data，也不再比文件数/期望值：那些既证明不了内容对，还会因为 sync -n 偶发失败而误报。失败只留日志（DRILL_DIR/drill.log），不保留 4GB 现场。
+不跑 check --read-data，也不再比文件数/期望值：那些既证明不了内容对，还会因为 sync -n 偶发失败而误报。日志每轮清空、每行带时间戳（DRILL_DIR/drill.log），不保留 4GB 现场。
 
 临时目录 DRILL_DIR 需要约**一个仓大小**的空闲空间（当前约 4 GB）。
 
