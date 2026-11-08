@@ -86,27 +86,70 @@
     sudo journalctl -u beecodeai-backup-prod -n 50 --no-pager
     sudo cat /var/lib/beecodeai-backup/status/prod/latest.json
 
-## 存到别处
+## 同步到移动云盘
 
-脚本只负责本地仓，异地靠 `UPLOAD_REPO_CMD` / `UPLOAD_STATUS_CMD` 两个钩子（`bash -c` 执行，可用 `BACKUP_REPOSITORY`、`BACKUP_STATUS_FILE`、`BACKUP_DEPLOYMENT`）。例子：
+异地只有一个目标：移动云盘，用 cloud139 的**一条命令** `mirror` 完成——列目录 → 差集 → 只传缺的 → 校验 → 自愈都在命令内部，备份脚本只调用一次。云端是**标准 restic 仓**，可以直接 `restic -r` 打开或恢复。
 
-阿里云盘（`aliyunpan`，先 `sudo aliyunpan login`）：
+先装好 CLI、登录一次，配置放 `/etc/beecodeai/cloud139/cloud139rc.toml`（目录 0700、文件 0600）。**必须以 root 运行**——普通用户读不到 0600 的配置，会报「配置文件未找到」（其实是权限不足）。
 
-    UPLOAD_REPO_CMD='aliyunpan upload --skip -bs 1024 --timeout 300 --np "$BACKUP_REPOSITORY" /beecodeai-backup/prod'
-    UPLOAD_STATUS_CMD='aliyunpan upload -ow -bs 1024 --timeout 300 --np "$BACKUP_STATUS_FILE" /beecodeai-backup/prod'
+> 校验用到 `contentHash`，**官方 cloud139 的 `ls -o json` 不透出它**，要用带该补丁的构建（本项目用分支 `feat/ls-json-hash`，commit `830f916`，二进制 sha256 `5abd5939…`）；装好后把 sha256 记到 `/usr/local/libexec/beecodeai-backup/cloud139.build`，验收时用它核对「跑的到底是哪一版」。
 
-仓用 `--skip`、状态文件用 `-ow`：restic 的包文件名是内容哈希，同名即同内容，跳过没问题；`latest.json` 每次都变，用 `--skip` 会让云端永远停在第一次的状态。
+每夜（`02:00`）在快照与 `prune` 之后只调用一次：
 
-同一个仓只从一台机器上传：`aliyunpan` 的 `--skip` 依赖它本机配置目录里的上传状态（`aliyunpan_uploading.json`）。换一台机器上传同一个镜像，新机器不知道旧机器传过什么，会去重传已存在的文件并报 `file_id cannot be found` / `PartAlreadyExist`。迁移上传机器时，把旧机器的整个配置目录一起带过去。上行慢的线路加 `-bs 1024`（1 MiB 分片）和 `--timeout 300`：默认 10 MiB 分片在 4 Mbps 上行要 20 秒以上，容易被请求超时打断。
+    cloud139 -c <配置> mirror --json --heal 3 <本地仓> cloud:<CLOUD139_ROOT>
+
+命令内部：递归列云端一次（父目录解析结果进程内缓存）→ 与本地仓求差集 → 只传缺的对象 → 用列表里的 `size` + `contentHash` 校验 → 内容寻址对象不一致时自愈（删远端 → 重传 → 复核，上限 `--heal`）→ 输出 JSON。
+
+规则只看文件名，与具体产品无关：
+
+| 文件名 | 判定 | 动作 |
+| --- | --- | --- |
+| 64 位十六进制 | 内容寻址对象：同名即同内容 | 远端不一致 = 损坏 → 自愈 |
+| 其它 | 普通文件（如 `config`） | 缺失才传；同名但内容不同 → 整轮失败、不覆盖 |
+
+- **只增不删**：远端多出来的对象（本地 `prune` 掉的）不删除，只记 `remoteOnly`。
+- **缺 `contentHash`**：内容寻址对象计入 `hashMissing`、不失败；普通文件直接失败（无法确认内容相同）。
+- **退出码**：0 成功 / 1 有对象失败（JSON 的 `failures` 带路径与原因）/ 2 参数或配置错误。
+- `--jobs` 只接受 1：并发写同一父目录会因翻页漂移漏对象。
+
+**不要用 `sync` 做夜间同步**：它每次重新列全部目录算差异（实测 415 秒），且偶发 HTTP 错误时整轮失败、没有重试；`mirror` 把这些都收进命令内部。
+
+状态：`latest.json` 写到 `CLOUD139_ROOT` 的父目录（先 `rm || true` 再 `upload`，避免同名冲突）。字段 = `mirror` 的 JSON + `result`/时间 + 由 `failures` 派生的 `config: ok|failed`。
+
+token 续期内置在 CLI 里，**不需要 cron，也不做额外预检**：连续 30 天不调用才会过期；真过期时 `mirror` 报错、整轮写 `failure`，看日志重新登录即可。
+
+## 每周恢复演练
+
+`/etc/systemd/system/beecodeai-backup-drill.service`（每周日 03:00，避开 02:00 备份窗口）：
+
+    [Unit]
+    Description=BeecodeAI restore drill (prod)
+    After=docker.service
+
+    [Service]
+    Type=oneshot
+    ExecStart=/usr/local/libexec/beecodeai-backup/backup.sh --config /etc/beecodeai/backup/prod.env --restore-drill
+    Nice=10
+    IOSchedulingClass=idle
+
+    [Timer]
+    OnCalendar=Sun *-*-* 03:00:00
+    Persistent=true
+
+演练只做三件事：
+
+1. 整仓下载（失败整体重试 3 次；重跑安全，sync 按大小比差异）；
+2. restic snapshots 能列出快照，restore latest 成功——**能恢复就说明仓完整可读**；
+3. 抽查两个 dump：server-db.dump、gitea-db.dump 都存在且非空（不在宿主机跑 pg_restore：宿主机版本比容器里的 PostgreSQL 旧，读不了新格式，会误报）。
+
+不跑 check --read-data，也不再比文件数/期望值：那些既证明不了内容对，还会因为 sync -n 偶发失败而误报。失败只留日志（DRILL_DIR/drill.log），不保留 4GB 现场。
+
+临时目录 DRILL_DIR 需要约**一个仓大小**的空闲空间（当前约 4 GB）。
 
 U 盘：用 restic 的第二个仓更省事，不必上传整个目录：
 
     restic --repo /media/usb/restic-backup --password-file /etc/beecodeai/backup/restic-password \
       copy --repo /var/lib/beecodeai-backup/prod/restic
-
-另一台机器（rsync 增量同步仓目录；`--delete` 要谨慎，restic prune 会删本地包文件）：
-
-    UPLOAD_REPO_CMD='rsync -a --delete "$BACKUP_REPOSITORY/" backup@other-host:/srv/beecodeai-backup/prod/'
 
 ## 恢复
 
@@ -136,5 +179,5 @@ restic 快照里存的是绝对路径，先整仓恢复到临时目录：
 
 - RPO 最多丢一天；RTO 取决于仓体积与下载带宽（4–5 GB 仓 + 4 GB 附件，按 30 分钟估，实测为准）。
 - Gitea 每次备份停机约 5–30 秒（02:00 执行）。脚本用 `trap` 保证失败也把容器拉起来；上一次被强杀留下的停机状态，下次运行会先启动。
-- 云盘镜像只增不减：`prune` 删掉的本地包文件在远端仍在，空间随保留策略缓慢增长，用 `aliyunpan quota` 盯着。
-- `latest.json` 的 `finishedAt`、`result`、`upload` 是给外部检查用的；每天的检查任务读它，不要改格式。
+- 云端只增不减：`prune` 删掉的本地包文件在云端仍在，空间随时间增长（每晚约 28 MB，一年约 14 GB，50 GB 约 4 年）。
+- `latest.json` 的 `finishedAt`、`result`、`remote.result` 是给外部检查用的；每天的检查任务读它，不要改格式。上传/校验失败时 `result` 直接是 `failure`。
