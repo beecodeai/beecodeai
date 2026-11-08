@@ -20,7 +20,7 @@ import { createStore, type StateCreator, type StoreApi } from 'zustand/vanilla'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { createDraftStorage } from './draft-storage.js'
 
-export const DRAFT_VERSION = 1
+export const DRAFT_VERSION = 2
 
 interface TaskDraftAttachmentBase {
   id: string
@@ -116,14 +116,8 @@ const createDraftSlice: StateCreator<TaskDraftState> = (set, get) => ({
 /** 单测 / 独立预览用的内存 store；真实 App 用 getTaskDraftStore(scope) */
 export const useTaskDraftStore = create<TaskDraftState>()(createDraftSlice)
 
-type StoredTaskDraftAttachment = Omit<
-  Extract<TaskDraftAttachment, { status: 'ready' }>,
-  'previewData'
->
-
 interface StoredTaskDraft {
   text: string
-  attachments: StoredTaskDraftAttachment[]
   agentChanges: TaskAgentChange[]
 }
 
@@ -131,36 +125,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function hasDraftContent(draft: {
-  text: string
-  attachments: readonly unknown[]
-  agentChanges: readonly unknown[]
-}): boolean {
-  return (
-    draft.text.trim().length > 0 || draft.attachments.length > 0 || draft.agentChanges.length > 0
-  )
-}
-
-function normalizeAttachment(value: unknown): TaskDraftAttachment | null {
-  if (!isRecord(value)) return null
-  if (
-    typeof value.id !== 'string' ||
-    typeof value.contentRef !== 'string' ||
-    typeof value.name !== 'string' ||
-    typeof value.size !== 'number' ||
-    (value.type !== 'image' && value.type !== 'file')
-  ) {
-    return null
-  }
-  return {
-    id: value.id,
-    contentRef: value.contentRef,
-    name: value.name,
-    size: value.size,
-    type: value.type,
-    status: 'ready',
-    previewData: '',
-  }
+function hasDraftContent(draft: { text: string; agentChanges: readonly unknown[] }): boolean {
+  return draft.text.trim().length > 0 || draft.agentChanges.length > 0
 }
 
 function normalizeAgentChange(value: unknown): TaskAgentChange | null {
@@ -189,18 +155,14 @@ function normalizeAgentChange(value: unknown): TaskAgentChange | null {
 function normalizeDraft(value: unknown): TaskDraftData | null {
   if (!isRecord(value)) return null
   const text = typeof value.text === 'string' ? value.text : ''
-  const attachments = Array.isArray(value.attachments)
-    ? value.attachments
-        .map(normalizeAttachment)
-        .filter((att): att is TaskDraftAttachment => att !== null)
-    : []
   const agentChanges = Array.isArray(value.agentChanges)
     ? value.agentChanges
         .map(normalizeAgentChange)
         .filter((change): change is TaskAgentChange => change !== null)
     : []
-  if (!hasDraftContent({ text, attachments, agentChanges })) return null
-  return { text, attachments, agentChanges }
+  if (!hasDraftContent({ text, agentChanges })) return null
+  // 附件从 v2 起就在 text 里（内联节点序列化出来的 Markdown），这里不再有附件数组
+  return { text, attachments: [], agentChanges }
 }
 
 function normalizeDrafts(value: unknown): Record<string, TaskDraftData> {
@@ -214,19 +176,7 @@ function normalizeDrafts(value: unknown): Record<string, TaskDraftData> {
 }
 
 function toStoredDraft(draft: TaskDraftData): StoredTaskDraft | null {
-  const attachments = draft.attachments
-    .filter(
-      (att): att is Extract<TaskDraftAttachment, { status: 'ready' }> => att.status === 'ready',
-    )
-    .map((att) => ({
-      id: att.id,
-      contentRef: att.contentRef,
-      name: att.name,
-      size: att.size,
-      type: att.type,
-      status: 'ready' as const,
-    }))
-  const stored = { text: draft.text, attachments, agentChanges: draft.agentChanges }
+  const stored = { text: draft.text, agentChanges: draft.agentChanges }
   return hasDraftContent(stored) ? stored : null
 }
 
@@ -256,6 +206,17 @@ function createDraftStore(scope: string): TaskDraftStore {
       migrate: (persisted, version) => {
         if (version === DRAFT_VERSION) {
           return persisted as { drafts: Record<string, StoredTaskDraft> }
+        }
+        // v1 的附件是独立数组，v2 起附件就在 text 里。旧附件没有位置信息，
+        // 放回正文又回到「图话对不上」的老问题，所以只保留文字与待发送的成员指令。
+        // 一次性迁移：发一版之后可以删掉这段。
+        if (version === 1 && isRecord(persisted) && isRecord(persisted.drafts)) {
+          const drafts: Record<string, StoredTaskDraft> = {}
+          for (const [taskId, raw] of Object.entries(persisted.drafts)) {
+            const draft = normalizeDraft(raw)
+            if (draft) drafts[taskId] = { text: draft.text, agentChanges: draft.agentChanges }
+          }
+          return { drafts }
         }
         dropStoredValue = true
         return { drafts: {} }

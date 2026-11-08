@@ -406,6 +406,7 @@ export function TaskDetail() {
           reopening={reopening}
           agents={agents}
           currentWorkflowStage={task.workflowStage}
+          onAttachmentPreview={handlePreviewRequest}
           privilegedMode={task.privilegedMode}
           repoId={task?.repoId ?? undefined}
           task={task}

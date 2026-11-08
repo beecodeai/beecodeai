@@ -8,6 +8,7 @@
  */
 
 import { Archive, Code, File, FileText, Film, Music, Presentation, Table } from 'lucide-react'
+import { sanitizeLinkText } from '@/utils/markdown-link-text'
 
 export interface UploadedAttachment {
   /** Server 返回的 canonical Attachment contentRef */
@@ -71,22 +72,6 @@ export function truncateName(name: string, maxLen = 6): string {
   if (maxBase <= 0) return name.length > maxLen ? `${name.slice(0, maxLen)}…` : name
   if (base.length > maxBase) return `${base.slice(0, maxBase)}…${ext}`
   return name
-}
-
-/**
- * 清理 Markdown 链接文本
- *
- * Markdown 是 ASCII 格式——只有 ASCII 字符可能影响解析。
- * 非 ASCII（CJK / emoji / 全部 Unicode）天然安全，全部保留。
- * 下划线是文件名的一部分，按原文转义为 `\_`（渲染后仍是 `_`），不做规范化；
- * 并去掉首尾符号（开头 . / _ 保留，保住 .env、__init__.py 的文件名语义）。
- */
-export function sanitizeLinkText(name: string): string {
-  return name
-    .replace(/[^\P{ASCII}a-zA-Z0-9.() _-]/gu, '')
-    .replace(/^[^\p{L}\p{N}._]+/u, '')
-    .replace(/[^\p{L}\p{N}_]+$/u, '')
-    .replace(/_/g, '\\_')
 }
 
 /**

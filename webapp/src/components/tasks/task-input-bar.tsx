@@ -23,10 +23,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
-import {
-  getAttachmentMarkdown,
-  getCredentialMarkdown,
-} from '@/components/tasks/attachment-utils.js'
+import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types.js'
+import { getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
@@ -96,6 +94,8 @@ interface TaskInputBarProps {
   onToggleAutoFollowUp?: (enabled: boolean) => void
   /** 当前用户 id（用户候选排除自己用；测试环境可不传） */
   currentUserId?: number
+  /** 点输入区里的内联图片 / 文件时打开预览（任务详情页传入现有 handlePreviewRequest） */
+  onAttachmentPreview?: AttachmentPreviewRequestHandler
 }
 
 /** 待发送操作 chip 的展示文案与图标 */
@@ -146,6 +146,7 @@ export function TaskInputBar({
   autoFollowUpPending = false,
   onToggleAutoFollowUp,
   currentUserId,
+  onAttachmentPreview,
 }: TaskInputBarProps) {
   const runtime = useOptionalAppRuntime()
   const editorRef = useRef<TaskMessageEditorRef>(null)
@@ -327,18 +328,9 @@ export function TaskInputBar({
       }
     }
 
-    // 普通附件走附件 markdown；临时凭证走 credential mention（两者互不混入）。
-    const readyAttachments = attachments.filter((attachment) => attachment.status === 'ready')
-    const attachmentMd = getAttachmentMarkdown(
-      readyAttachments.map((att) => ({
-        contentRef: att.contentRef,
-        name: att.name,
-        previewUrl: att.previewData,
-        type: att.type,
-      })),
-    )
+    // 附件已经在正文里了（内联节点序列化出来的 Markdown），这里只补临时凭证
     const credentialMd = getCredentialMarkdown(createdCredentials)
-    const content = [text, attachmentMd, credentialMd].filter(Boolean).join('\n\n')
+    const content = [text, credentialMd].filter(Boolean).join('\n\n')
 
     const sent =
       agentChanges.length > 0
@@ -508,6 +500,8 @@ export function TaskInputBar({
             onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
             onSubmitShortcut={handleSubmitShortcut}
+            inlineAttachments
+            onAttachmentPreview={onAttachmentPreview}
             belowAttachments={
               agentChanges.length > 0 ? (
                 <div className="flex items-center gap-2 pt-2 overflow-x-auto">

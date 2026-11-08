@@ -64,9 +64,10 @@ describe('task-draft persistence', () => {
     expect(Object.keys(stored().state.drafts)).toEqual(['1'])
   })
 
-  it('重建 store 能恢复多个任务的文字、附件引用和成员操作', () => {
+  it('重建 store 能恢复多个任务的正文和成员操作', () => {
     const store = getTaskDraftStore(scope)
-    store.getState().setDraft(1, '任务一的草稿', [image])
+    // v2 起附件就在正文里（内联节点序列化出来的 Markdown），不再有独立附件数组
+    store.getState().setDraft(1, '任务一的草稿\n\n![截图.png](mention://attachment/img-1.png)', [])
     store
       .getState()
       .setDraftAgentChanges(1, [{ action: 'assign_role', role: 'executor', toAgentId: 75 }])
@@ -75,24 +76,14 @@ describe('task-draft persistence', () => {
 
     const reloaded = getTaskDraftStore(scope)
     expect(reloaded.getState().getDraft(1)).toMatchObject({
-      text: '任务一的草稿',
+      text: '任务一的草稿\n\n![截图.png](mention://attachment/img-1.png)',
       agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 75 }],
     })
-    expect(reloaded.getState().getDraft(1).attachments).toEqual([
-      {
-        id: 'img-1',
-        contentRef: 'mention://attachment/img-1.png',
-        name: '截图.png',
-        size: 120,
-        type: 'image',
-        status: 'ready',
-        previewData: '',
-      },
-    ])
+    expect(reloaded.getState().getDraft(1).attachments).toEqual([])
     expect(reloaded.getState().getDraft(2).text).toBe('任务二的草稿')
   })
 
-  it('只落 ready 附件引用，裁掉 previewData 和暂存临时凭证明文', () => {
+  it('不再落附件数组：URL 和暂存临时凭证明文都不进快照', () => {
     const store = getTaskDraftStore(scope)
     store.getState().setDraft(1, '请查一下', [
       image,
@@ -107,18 +98,12 @@ describe('task-draft persistence', () => {
       },
     ])
 
-    expect(stored().state.drafts['1'].attachments).toEqual([
-      {
-        id: 'img-1',
-        contentRef: 'mention://attachment/img-1.png',
-        name: '截图.png',
-        size: 120,
-        type: 'image',
-        status: 'ready',
-      },
-    ])
+    const draft = stored().state.drafts['1']
+    expect(draft.text).toBe('请查一下')
+    expect(draft).not.toHaveProperty('attachments')
     expect(JSON.stringify(stored())).not.toContain('secret-preview')
     expect(JSON.stringify(stored())).not.toContain('secret-plaintext')
+    expect(JSON.stringify(stored())).not.toContain('img-1')
   })
 
   it('不同 scope 互不串（同一个 taskId）', () => {
@@ -169,7 +154,7 @@ describe('task-draft persistence', () => {
     expect(warn).toHaveBeenCalled()
   })
 
-  it('坏字段：忽略非法附件和未知成员操作，保留可用字段', () => {
+  it('坏字段：忽略未知成员操作，保留正文（附件不再单独存）', () => {
     localStorage.setItem(
       key,
       JSON.stringify({
@@ -201,15 +186,48 @@ describe('task-draft persistence', () => {
 
     const store = getTaskDraftStore(scope)
     expect(store.getState().getDraft(1).text).toBe('ok')
-    expect(
-      store
-        .getState()
-        .getDraft(1)
-        .attachments.map((att) => att.id),
-    ).toEqual(['good'])
+    expect(store.getState().getDraft(1).attachments).toEqual([])
     expect(store.getState().getDraft(1).agentChanges).toEqual([
       { action: 'assign_agent', agentId: 3 },
     ])
+  })
+
+  it('v1 → v2 迁移：保留正文和成员操作，丢掉独立附件数组', () => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        state: {
+          drafts: {
+            '1': {
+              text: '旧草稿',
+              attachments: [
+                {
+                  id: 'img-1',
+                  contentRef: 'mention://attachment/img-1.png',
+                  name: '截图.png',
+                  size: 120,
+                  type: 'image',
+                  status: 'ready',
+                },
+              ],
+              agentChanges: [{ action: 'assign_agent', agentId: 3 }],
+            },
+          },
+        },
+        version: 1,
+      }),
+    )
+
+    const store = getTaskDraftStore(scope)
+    const draft = store.getState().getDraft(1)
+    expect(draft.text).toBe('旧草稿')
+    expect(draft.attachments).toEqual([])
+    expect(draft.agentChanges).toEqual([{ action: 'assign_agent', agentId: 3 }])
+    // 迁移后按新版本落盘，不再带附件数组
+    expect(stored().state.drafts['1']).toEqual({
+      text: '旧草稿',
+      agentChanges: [{ action: 'assign_agent', agentId: 3 }],
+    })
   })
 
   it('写失败：不抛、内存继续、100 次失败只记 1 条 warn，恢复时补 1 条并计数', () => {

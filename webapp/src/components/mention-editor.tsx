@@ -15,6 +15,15 @@ import { Plugin } from '@tiptap/pm/state'
 import { type Editor, EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import {
+  createInlineAttachmentExtensions,
+  INLINE_ATTACHMENT_FILE,
+  INLINE_ATTACHMENT_IMAGE,
+  type InlineAttachmentAttrs,
+  type InlineAttachmentRuntime,
+  isInlineAttachmentType,
+} from '@/components/tasks/inline-attachment-extensions.js'
+import { restoreLinkText, sanitizeLinkText } from '@/utils/markdown-link-text'
 
 /**
  * 扩展 Mention 注册 `category` 属性。
@@ -125,6 +134,11 @@ export interface MentionEditorProps {
    * When undefined, all categories are allowed (backward-compatible).
    */
   allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[]
+  /**
+   * 打开后把 ![名称](mention://attachment/…) / [名称](mention://attachment/…)
+   * 渲染成内联图片 / 文件条。默认关闭，表单里的编辑器行为不变。
+   */
+  inlineAttachments?: InlineAttachmentRuntime
 }
 
 export interface MentionEditorRef {
@@ -142,6 +156,12 @@ export interface MentionEditorRef {
   focus: () => void
   /** Remove the just-typed @ that opened the external agent sheet. */
   consumeMentionTrigger: () => void
+  /** 在光标处插入若干个上传占位项，光标落在最后一项之后 */
+  insertAttachmentPlaceholders: (
+    items: Array<{ key: string; name: string; type: 'image' | 'file'; preview?: string | null }>,
+  ) => void
+  /** 按 key 改节点 attrs（进度 / 就绪 / 失败）；找不到节点就什么都不做 */
+  updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
 }
 
 // --- Mention serialization ---
@@ -150,7 +170,7 @@ export interface TipTapNode {
   type?: string
   text?: string
   content?: TipTapNode[]
-  attrs?: Record<string, string>
+  attrs?: Record<string, unknown>
 }
 
 export interface TipTapJSON {
@@ -161,13 +181,37 @@ export interface TipTapJSON {
 export function serializeToMarkdown(json: TipTapJSON): string {
   const parts: string[] = []
   let isFirstParagraph = true
+  // 内联附件单独占一段：评论渲染里图片是按块排的，夹在句子中间会被文字挤到两侧。
+  // 输入区里它仍然是跟着文字走的一行，只是写进正文时前后加空行。
+  let pendingBreak = false
+
+  function pushText(text: string) {
+    if (!text) return
+    let value = text
+    if (pendingBreak) {
+      pendingBreak = false
+      if (!value.startsWith('\n')) {
+        parts.push('\n\n')
+        // 断行后紧跟的空格是排版残留，去掉
+        value = value.replace(/^[ \t]+/, '')
+      }
+    }
+    parts.push(value)
+  }
+
+  function pushBlankLine() {
+    const last = parts.at(-1)
+    if (typeof last === 'string') parts[parts.length - 1] = last.replace(/[ \t]+$/, '')
+    const tail = parts.join('')
+    if (tail && !tail.endsWith('\n\n')) parts.push(tail.endsWith('\n') ? '\n' : '\n\n')
+  }
 
   function walk(nodes: TipTapNode[]) {
     for (const node of nodes) {
       if (node.type === 'mention') {
-        const category = node.attrs?.category || 'agent'
-        const url = `mention://${category}/${node.attrs?.id}`
-        const label = node.attrs?.label || node.attrs?.id || ''
+        const category = String(node.attrs?.category || 'agent')
+        const url = `mention://${category}/${String(node.attrs?.id ?? '')}`
+        const label = String(node.attrs?.label || node.attrs?.id || '')
         if (category === 'agent' || category === 'user') {
           parts.push(`[@${label}](${url})`)
         } else if (category === 'credential') {
@@ -175,10 +219,26 @@ export function serializeToMarkdown(json: TipTapJSON): string {
         } else if (category === 'repo') {
           parts.push(`[📚 ${label}](${url})`)
         }
+      } else if (isInlineAttachmentType(node.type)) {
+        // 上传中 / 失败不写进 Markdown：正文只表达已就绪的内容
+        if (node.attrs?.status === 'ready' && node.attrs?.src) {
+          const name = sanitizeLinkText(String(node.attrs.name ?? ''))
+          const image = node.type === INLINE_ATTACHMENT_IMAGE
+          if (image) {
+            // 图片是块级内容：单独占一段，评论里文字不会被 200px 的图挤到两侧
+            pushBlankLine()
+            parts.push(`![${name}](${node.attrs.src})`)
+            pendingBreak = true
+          } else {
+            // 文件是句中链接（「规范见附件 [规范.pdf] 你看下」），保持内联
+            parts.push(`[${name}](${node.attrs.src})`)
+          }
+        }
       } else if (node.type === 'hardBreak') {
+        pendingBreak = false
         parts.push('\n')
       } else if (node.type === 'text') {
-        parts.push(node.text || '')
+        pushText(node.text || '')
       } else if (node.type === 'paragraph') {
         if (!isFirstParagraph) parts.push('\n\n')
         isFirstParagraph = false
@@ -197,14 +257,18 @@ export function serializeToMarkdown(json: TipTapJSON): string {
 export function parseMarkdownToNodes(
   text: string,
   allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[],
+  options?: { inlineAttachments?: boolean },
 ): TipTapNode[] {
   const nodes: TipTapNode[] = []
-  const mentionRegex = /\[([^\]]+)\]\(mention:\/\/(agent|credential|repo|user)\/([^)]+)\)/g
+  // 一个正则扫完：图片（! 前缀）/ 链接 / mention。attachment 是附件引用，
+  // 其它四类是 mention；前缀不同，不会互相误判。
+  const tokenRegex =
+    /(!?)\[([^\]]+)\]\(mention:\/\/(agent|credential|repo|user|attachment)\/([^)]+)\)/g
   let lastIndex = 0
-  let match: RegExpExecArray | null = mentionRegex.exec(text)
+  let match: RegExpExecArray | null = tokenRegex.exec(text)
 
   while (match !== null) {
-    // Add text before mention
+    // Add text before the token
     if (match.index > lastIndex) {
       const textContent = text.slice(lastIndex, match.index)
       if (textContent) {
@@ -212,9 +276,29 @@ export function parseMarkdownToNodes(
       }
     }
 
-    const category = match[2] // 'agent', 'credential', 'repo', or 'user'
+    const bang = match[1] === '!'
+    const rawLabel = match[2]
+    const category = match[3] // 'agent' | 'credential' | 'repo' | 'user' | 'attachment'
+    const id = match[4]
 
-    if (
+    if (category === 'attachment') {
+      if (!options?.inlineAttachments) {
+        // 没开启内联附件：整段保持纯文本，行为和以前一致
+        nodes.push({ type: 'text', text: match[0] })
+      } else {
+        nodes.push({
+          type: bang ? INLINE_ATTACHMENT_IMAGE : INLINE_ATTACHMENT_FILE,
+          attrs: {
+            key: null,
+            name: restoreLinkText(rawLabel),
+            src: `mention://attachment/${id}`,
+            status: 'ready',
+            progress: 100,
+            preview: null,
+          },
+        })
+      }
+    } else if (
       allowedCategories &&
       !allowedCategories.includes(category as 'agent' | 'credential' | 'repo' | 'user')
     ) {
@@ -224,8 +308,7 @@ export function parseMarkdownToNodes(
       // Allowed — create mention node
       // Strip leading prefix (@ / 🔑 / 📚) — not part of the label.
       // Also normalizes historical corrupted content (e.g. @@agent).
-      const label = match[1].replace(/^(?:@+|🔑\s*|📚\s*)/, '')
-      const id = match[3] // e.g. "agent-1"
+      const label = rawLabel.replace(/^(?:@+|🔑\s*|📚\s*)/, '')
       nodes.push({
         type: 'mention',
         attrs: { id, label, category },
@@ -233,7 +316,7 @@ export function parseMarkdownToNodes(
     }
 
     lastIndex = match.index + match[0].length
-    match = mentionRegex.exec(text)
+    match = tokenRegex.exec(text)
   }
 
   // Add remaining text
@@ -244,8 +327,35 @@ export function parseMarkdownToNodes(
     }
   }
 
-  // 空输入返回空段落内容；TipTap 不接受 text:'' 的空文本节点（RangeError）。
-  return nodes
+  return options?.inlineAttachments ? collapseAttachmentBreaks(nodes) : nodes
+}
+
+/**
+ * 内联附件写进正文时前后带空行（评论里按块渲染），但输入区要保持「跟着文字走」：
+ * 解析草稿时把紧贴附件的空行收掉，输入区就还是一行。
+ * 只收空行，不动用户真在附件前面写的文字。
+ */
+function collapseAttachmentBreaks(nodes: TipTapNode[]): TipTapNode[] {
+  const result: TipTapNode[] = []
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]
+    if (!node) continue
+    const isAttachment = isInlineAttachmentType(node.type)
+    if (isAttachment) {
+      const prev = result.at(-1)
+      if (prev?.type === 'text' && typeof prev.text === 'string') {
+        const trimmed = prev.text.replace(/\n+$/, '')
+        if (trimmed) prev.text = trimmed
+        else result.pop()
+      }
+    } else if (node.type === 'text' && typeof node.text === 'string') {
+      const prevIsAttachment = isInlineAttachmentType(result.at(-1)?.type)
+      node.text = prevIsAttachment ? node.text.replace(/^\n+/, '') : node.text
+      if (!node.text) continue
+    }
+    result.push(node)
+  }
+  return result
 }
 
 // --- Component Helper ---
@@ -308,9 +418,12 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       onSubmitShortcut,
       className,
       allowedCategories,
+      inlineAttachments,
     },
     ref,
   ) => {
+    // 布尔化：调用方每次渲染都会新建 runtime 对象，直接进依赖会让 effect 每帧重跑
+    const inlineEnabled = Boolean(inlineAttachments)
     const [isFocused, setIsFocused] = useState(false)
     const containerRef = useRef<HTMLDivElement>(null)
     const lastContentRef = useRef(content)
@@ -356,12 +469,18 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
           },
         }),
         createSubmitShortcutExtension(() => submitShortcutRef.current),
+        ...(inlineAttachments ? createInlineAttachmentExtensions(inlineAttachments) : []),
       ],
       content: content
         ? {
             type: 'doc',
             content: [
-              { type: 'paragraph', content: parseMarkdownToNodes(content, allowedCategories) },
+              {
+                type: 'paragraph',
+                content: parseMarkdownToNodes(content, allowedCategories, {
+                  inlineAttachments: inlineEnabled,
+                }),
+              },
             ],
           }
         : '<p></p>',
@@ -374,6 +493,8 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       editable: !disabled,
       onUpdate: ({ editor, transaction }) => {
         const markdown = serializeToMarkdown(editor.getJSON())
+        // 上传进度只改节点 attrs、不改 Markdown：没变就不回调，避免每 1% 写一次草稿和 localStorage
+        if (markdown === lastContentRef.current) return
         onChange?.(markdown)
 
         // Detect if user just typed @ character
@@ -423,7 +544,9 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
             content: [
               {
                 type: 'paragraph',
-                content: parseMarkdownToNodes(newContent, allowedCategories),
+                content: parseMarkdownToNodes(newContent, allowedCategories, {
+                  inlineAttachments: inlineEnabled,
+                }),
               },
             ],
           }
@@ -442,6 +565,45 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
             .run()
         }
       },
+      insertAttachmentPlaceholders: (items) => {
+        if (!editor || !inlineAttachments || items.length === 0) return
+        const { $from } = editor.state.selection
+        const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
+        const nodes: Array<Record<string, unknown>> = []
+        if (textBefore && !/\s$/.test(textBefore)) nodes.push({ type: 'text', text: ' ' })
+        for (const item of items) {
+          nodes.push({
+            type: item.type === 'image' ? INLINE_ATTACHMENT_IMAGE : INLINE_ATTACHMENT_FILE,
+            attrs: {
+              key: item.key,
+              name: item.name,
+              src: null,
+              status: 'uploading',
+              progress: 0,
+              preview: item.preview ?? null,
+            },
+          })
+          // 每项后面留一个空格，接着打字不会贴在一起
+          nodes.push({ type: 'text', text: ' ' })
+        }
+        editor.chain().focus().insertContent(nodes).run()
+      },
+      updateAttachment: (key, patch) => {
+        if (!editor) return
+        let target: { pos: number; attrs: Record<string, unknown> } | null = null
+        editor.state.doc.descendants((node, pos) => {
+          if (!isInlineAttachmentType(node.type.name)) return
+          if (node.attrs.key !== key) return
+          target = { pos, attrs: node.attrs as Record<string, unknown> }
+          return false
+        })
+        if (!target) return
+        const { pos, attrs } = target as { pos: number; attrs: Record<string, unknown> }
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...attrs, ...patch })
+        // 状态更新不进撤销栈：撤销不该把已传完的图翻回「上传中」
+        tr.setMeta('addToHistory', false)
+        editor.view.dispatch(tr)
+      },
     }))
 
     // Sync external content changes
@@ -454,14 +616,16 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
             content: [
               {
                 type: 'paragraph',
-                content: parseMarkdownToNodes(content, allowedCategories),
+                content: parseMarkdownToNodes(content, allowedCategories, {
+                  inlineAttachments: inlineEnabled,
+                }),
               },
             ],
           }
           editor.commands.setContent(json)
         }
       }
-    }, [content, editor, allowedCategories])
+    }, [content, editor, allowedCategories, inlineEnabled])
 
     return (
       <div

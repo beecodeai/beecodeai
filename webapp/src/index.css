@@ -389,6 +389,161 @@
   white-space: nowrap;
 }
 
+/* --- 内联附件：评论输入区里跟着文字走的图片 / 文件 --- */
+/* 一行高：图和文件条都是 24px，正好等于编辑器行高（17px / 24px） */
+.mention-editor-content .inline-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: middle;
+  margin: 0 2px;
+}
+
+.mention-editor-content .inline-attachment-image {
+  position: relative;
+}
+
+.mention-editor-content .inline-attachment-image-body {
+  display: block;
+  cursor: pointer;
+}
+
+.mention-editor-content .inline-attachment-thumb {
+  display: block;
+  width: 84px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1px solid #ececec;
+  background: #f5f5f5;
+  object-fit: cover;
+  /* 裁到页面标题和第一行：默认居中会裁到页面中部的空白，看着像没加载出来 */
+  object-position: top left;
+}
+
+.mention-editor-content .inline-attachment-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1px solid #ececec;
+  background: #f5f5f5;
+  color: #bbb;
+}
+
+/* 移除：右端、垂直居中；图片压在图上，文件条在条内 */
+.mention-editor-content .inline-attachment-remove {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  color: #666;
+  cursor: pointer;
+}
+
+/* 手指点得到：视觉 14，热区向外扩 4 */
+.mention-editor-content .inline-attachment-remove::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.mention-editor-content .inline-attachment-image > .inline-attachment-remove {
+  position: absolute;
+  top: 50%;
+  right: 1px;
+  transform: translateY(-50%);
+}
+
+/* 文件条：图标 + 文件名 */
+.mention-editor-content .inline-attachment-file {
+  height: 24px;
+  max-width: 220px;
+  padding: 0 5px 0 6px;
+  border-radius: 4px;
+  background: #f5f5f5;
+  font-size: 15px;
+}
+
+.mention-editor-content .inline-attachment-file-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.mention-editor-content .inline-attachment-file-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: #666;
+}
+
+.mention-editor-content .inline-attachment-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 上传中 / 上传失败 */
+.mention-editor-content .inline-attachment-uploading,
+.mention-editor-content .inline-attachment-failed {
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 13px;
+  gap: 5px;
+}
+
+.mention-editor-content .inline-attachment-uploading {
+  background: #f5f5f5;
+  color: #666;
+}
+
+.mention-editor-content .inline-attachment-failed {
+  background: #fdf0ef;
+  border: 1px solid #f3c9c5;
+  color: #b3352b;
+}
+
+.mention-editor-content .inline-attachment-failed-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.mention-editor-content .inline-attachment-failed .inline-attachment-file-name {
+  color: #b3352b;
+}
+
+.mention-editor-content .inline-attachment-failed .inline-attachment-remove {
+  border-color: #f3c9c5;
+  color: #b3352b;
+}
+
+.mention-editor-content .inline-attachment-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid #d8d8d8;
+  border-top-color: #1976d2;
+  animation: inline-attachment-spin 0.8s linear infinite;
+}
+
+@keyframes inline-attachment-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Placeholder */
 .mention-editor-content p.is-editor-empty:first-child::before {
   color: #bbbbbb;

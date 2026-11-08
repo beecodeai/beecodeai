@@ -24,6 +24,8 @@ const editorMethods = vi.hoisted(() => ({
   insertMention: vi.fn(),
   focus: vi.fn(),
   consumeMentionTrigger: vi.fn(),
+  insertAttachmentPlaceholders: vi.fn(),
+  updateAttachment: vi.fn(),
 }))
 
 vi.mock('@/components/mention-editor.js', () => {
@@ -47,6 +49,8 @@ vi.mock('@/components/mention-editor.js', () => {
       setContent: () => {},
       focus: editorMethods.focus,
       consumeMentionTrigger: editorMethods.consumeMentionTrigger,
+      insertAttachmentPlaceholders: editorMethods.insertAttachmentPlaceholders,
+      updateAttachment: editorMethods.updateAttachment,
     }))
     return React.createElement(
       'div',
@@ -374,7 +378,7 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
 
   // ═══ 粘贴 ═══
 
-  it('粘贴图片 → upload 并更新草稿', async () => {
+  it('粘贴图片 → 传完插进正文，不再进附件条', async () => {
     render(<TaskInputBar {...PROPS} />)
     const f = fn('ss.png', 'image/png')
     const card = document.querySelector(EDITOR)!
@@ -384,11 +388,17 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     })
 
     expect(mockUpload).toHaveBeenCalledTimes(1)
-    await waitFor(() => {
-      const d = useTaskDraftStore.getState().drafts[1]
-      expect(d?.attachments).toHaveLength(1)
-      expect(d?.attachments[0]?.contentRef).toBe('mention://attachment/att-1')
-    })
+    // 先插占位，再把状态回写成 ready
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith([
+      expect.objectContaining({ name: 'ss.png', type: 'image' }),
+    ])
+    await waitFor(() =>
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 'ready', src: 'mention://attachment/att-1' }),
+      ),
+    )
+    expect(useTaskDraftStore.getState().drafts[1]?.attachments ?? []).toHaveLength(0)
   })
 
   it('粘贴纯文本 → 不调用 upload', () => {
@@ -469,13 +479,16 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     })
 
     expect(mockUpload).toHaveBeenCalledTimes(1)
-    await waitFor(() => {
-      expect(useTaskDraftStore.getState().drafts[1]?.attachments).toHaveLength(1)
-    })
+    await waitFor(() =>
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 'ready', src: 'mention://attachment/att-1' }),
+      ),
+    )
     expect(card.querySelector('.text-primary')).toBeNull()
   })
 
-  it('drop 非图片文件 → 也触发 upload', async () => {
+  it('drop 非图片文件 → 也插进正文，类型是文件条', async () => {
     render(<TaskInputBar {...PROPS} />)
     const pdf = fn('doc.pdf', 'application/pdf')
     const card = document.querySelector(EDITOR)!
@@ -484,6 +497,9 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
       drag(card, 'drop', dt([pdf]))
     })
     expect(mockUpload).toHaveBeenCalledTimes(1)
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith([
+      expect.objectContaining({ name: 'doc.pdf', type: 'file' }),
+    ])
   })
 
   it('sending=true → drop 跳过', async () => {
@@ -515,7 +531,7 @@ describe('TaskInputBar — 多文件上传', () => {
     useTaskDraftStore.setState({ drafts: {} })
   })
 
-  it('选择多个文件时立即显示全部占位并并行发起上传', async () => {
+  it('选择多个文件时一次性插入全部占位并并行发起上传', async () => {
     const first = deferred<ReturnType<typeof uploaded>>()
     const second = deferred<ReturnType<typeof uploaded>>()
     mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
@@ -528,14 +544,16 @@ describe('TaskInputBar — 多文件上传', () => {
     })
 
     expect(mockUpload).toHaveBeenCalledTimes(2)
-    expect(editor).toHaveTextContent('a.pdf')
-    expect(editor).toHaveTextContent('b.pdf')
+    const inserted = editorMethods.insertAttachmentPlaceholders.mock.calls[0]?.[0] as Array<{
+      name: string
+    }>
+    expect(inserted.map((item) => item.name)).toEqual(['a.pdf', 'b.pdf'])
     expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
       true,
     )
   })
 
-  it('单个文件完成时立即保留成功附件，其他文件继续上传', async () => {
+  it('单个文件完成时只回写它自己，其他文件继续上传且仍禁发', async () => {
     const first = deferred<ReturnType<typeof uploaded>>()
     const second = deferred<ReturnType<typeof uploaded>>()
     mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
@@ -547,16 +565,25 @@ describe('TaskInputBar — 多文件上传', () => {
       selectFiles(editor, [fn('a.pdf', 'application/pdf'), fn('b.pdf', 'application/pdf')])
     })
 
+    const [aKey, bKey] = editorMethods.insertAttachmentPlaceholders.mock.calls[0]![0].map(
+      (item: { key: string }) => item.key,
+    )
+
     await act(async () => {
       first.resolve(uploaded(fn('a.pdf', 'application/pdf'), 'att-a'))
     })
 
-    await waitFor(() => {
-      expect(useTaskDraftStore.getState().drafts[1]?.attachments).toEqual([
-        expect.objectContaining({ name: 'a.pdf', contentRef: 'mention://attachment/att-a' }),
-      ])
-    })
-    expect(editor).toHaveTextContent('b.pdf')
+    await waitFor(() =>
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        aKey,
+        expect.objectContaining({ status: 'ready', src: 'mention://attachment/att-a' }),
+      ),
+    )
+    // 另一个还在传，没有 ready 回写
+    expect(editorMethods.updateAttachment).not.toHaveBeenCalledWith(
+      bKey,
+      expect.objectContaining({ status: 'ready' }),
+    )
     expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
       true,
     )
@@ -579,13 +606,19 @@ describe('TaskInputBar — 多文件上传', () => {
     })
 
     await waitFor(() => {
-      expect(useTaskDraftStore.getState().drafts[1]?.attachments).toEqual([
-        expect.objectContaining({ name: 'a.pdf', contentRef: 'mention://attachment/att-a' }),
-      ])
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 'ready', src: 'mention://attachment/att-a' }),
+      )
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 'failed' }),
+      )
       expect(toast.error).toHaveBeenCalledWith('b.pdf 上传失败')
     })
+    // 有失败项时禁发，避免图被静默丢掉
     expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
-      false,
+      true,
     )
   })
 })
@@ -662,32 +695,15 @@ describe('TaskInputBar — 回归测试', () => {
     await waitFor(() => expect(editorMethods.focus).toHaveBeenCalledTimes(1))
   })
 
-  it('发送失败时保留文字和附件', async () => {
+  it('发送失败时正文原样保留（附件已经在正文里，不再二次拼接）', async () => {
     const onSend = vi.fn().mockResolvedValue(false)
-    const attachment = {
-      id: 'att-report',
-      contentRef: 'mention://attachment/att-report',
-      name: 'report.pdf',
-      previewData: '',
-      type: 'file' as const,
-      size: 1,
-      status: 'ready' as const,
-    }
-    useTaskDraftStore.setState({
-      drafts: { 1: { text: '保留草稿', attachments: [attachment] } },
-    })
+    const text = '保留草稿\n\n![report.pdf](mention://attachment/att-report)'
+    useTaskDraftStore.setState({ drafts: { 1: { text, attachments: [] } } })
     render(<TaskInputBar {...PROPS} onSend={onSend} />)
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
-    await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith(
-        '保留草稿\n\n[report.pdf](mention://attachment/att-report)',
-      ),
-    )
-    expect(useTaskDraftStore.getState().drafts[1]).toEqual({
-      text: '保留草稿',
-      attachments: [attachment],
-    })
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith(text))
+    expect(useTaskDraftStore.getState().drafts[1]).toEqual({ text, attachments: [] })
   })
 
   it('Boss 确认动作无需评论即可提交', async () => {
@@ -844,6 +860,14 @@ describe('TaskInputBar — 回归测试', () => {
     const editor = document.querySelector(EDITOR)!
     const sendBtn = () => document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement
 
+    // 先有正文，才谈得上「上传完成后恢复可发送」
+    await act(async () => {
+      const textarea = document.querySelector(
+        '[data-testid="mock-editor-textarea"]',
+      ) as HTMLTextAreaElement
+      fireEvent.change(textarea, { target: { value: '看图' } })
+    })
+
     await act(async () => {
       selectFiles(editor, [fn('a.png', 'image/png')], 'image/*')
     })
@@ -853,13 +877,19 @@ describe('TaskInputBar — 回归测试', () => {
     expect(mockUpload).toHaveBeenCalledTimes(2)
     expect(sendBtn().disabled).toBe(true)
 
-    // 第一批完成、第二批仍在途 → 发送仍禁用；已完成的附件进入草稿
+    // 两批各自插了占位，且都还在传 → 一直禁发
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledTimes(2)
+
+    // 第一批完成、第二批仍在途 → 发送仍禁用；只有它自己回写 ready
     await act(async () => {
       first.resolve(uploaded(fn('a.png', 'image/png'), 'att-a'))
       await new Promise((r) => setTimeout(r, 50))
     })
     await waitFor(() =>
-      expect(useTaskDraftStore.getState().getDraft(1).attachments).toHaveLength(1),
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ src: 'mention://attachment/att-a' }),
+      ),
     )
     expect(sendBtn().disabled).toBe(true)
 
@@ -868,7 +898,10 @@ describe('TaskInputBar — 回归测试', () => {
       await new Promise((r) => setTimeout(r, 50))
     })
     await waitFor(() =>
-      expect(useTaskDraftStore.getState().getDraft(1).attachments).toHaveLength(2),
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ src: 'mention://attachment/att-b' }),
+      ),
     )
     expect(sendBtn().disabled).toBe(false)
   })

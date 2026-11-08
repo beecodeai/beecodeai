@@ -17,7 +17,6 @@ import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethr
 import remarkMath from 'remark-math'
 import {
   type ActionSheetAction,
-  fileActionSheetActions,
   useActionSheetStore,
 } from '@/components/attachment-preview/action-sheet-store'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
@@ -25,14 +24,13 @@ import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { resolveLang } from '@/lib/shiki'
 import { cn } from '@/lib/utils'
 import type { ProjectedPullRequestLink } from '@/services/pull-request-projection'
-import { fileActionKind } from '@/utils/file-action'
 import {
   buildFileResourceUrl,
-  extractStoredFilename,
   getFileResourceUrl,
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
+import { openFileRef } from '@/utils/open-file-ref'
 import { isCapacitor } from '@/utils/platform'
 import { CodeBlock } from './code-block'
 import { DiffBlock } from './diff-block'
@@ -366,38 +364,15 @@ export const MarkdownContent = memo(function MarkdownContent({
       if (isFileResourceUrl(href)) {
         const linkText = markdownLinkText(props.children)
         const filename = withExtensionFallback(linkText, href)
-        const typeFilename = extractStoredFilename(href)
         const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
+        // 分流逻辑与输入区里的内联文件条共用一处实现
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
-          // 会话详情页（fileAttachmentMode='download'）只按文件处理：不预览、不进专用查看器。
-          // 任务详情页：下载类 → 操作面板只给下载；其余（文本/图片/媒体/HTML/PDF 等）→ App 内预览面板。
-          const kind = fileAttachmentMode === 'download' ? 'download' : fileActionKind(typeFilename)
-          if (kind !== 'preview') {
-            requestActionSheet({
-              kind: 'file',
-              attachmentSrc: href,
-              filename,
-              typeFilename,
-              actions: fileActionSheetActions(),
-            })
-            return
-          }
-          if (!onPreviewRequest) {
-            requestActionSheet({
-              kind: 'file',
-              attachmentSrc: href,
-              filename,
-              typeFilename,
-              actions: fileActionSheetActions({ preview: true }),
-            })
-            return
-          }
-          onPreviewRequest({
-            kind: 'text',
+          openFileRef({
             attachmentSrc: href,
-            filename,
-            typeFilename,
+            linkText,
+            onPreviewRequest,
+            preferDownload: fileAttachmentMode === 'download',
           })
         }
         return (

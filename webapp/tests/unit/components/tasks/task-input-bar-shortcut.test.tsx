@@ -141,7 +141,9 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
     pressCtrlEnter()
 
     expect(PROPS.onSend).not.toHaveBeenCalled()
-    expect(editorElement().innerHTML).toBe('<p>hello</p>')
+    // 上传中会先插一个占位节点；Ctrl+Enter 不得插入 HardBreak
+    expect(editorElement().querySelectorAll('br:not(.ProseMirror-trailingBreak)').length).toBe(0)
+    expect(editorElement().textContent).toContain('hello')
   })
 
   it('上传中编辑器保持可编辑', () => {
