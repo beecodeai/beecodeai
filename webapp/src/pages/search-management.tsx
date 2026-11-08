@@ -172,7 +172,7 @@ export function SearchManagementPage() {
     <PageLayout className="bg-muted/40">
       <PageHeader
         title="搜索服务"
-        backButton="/home?tab=profile"
+        backButton
         rightAction={
           <Button
             variant="ghost"

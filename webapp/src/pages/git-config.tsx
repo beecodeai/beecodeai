@@ -107,7 +107,7 @@ export function GitConfigPage() {
 
   return (
     <PageLayout className="bg-muted/40">
-      <PageHeader title="Git 配置" backButton="/home?tab=profile" />
+      <PageHeader title="Git 配置" backButton />
 
       <div
         className="flex-1 overflow-auto px-4 py-4"

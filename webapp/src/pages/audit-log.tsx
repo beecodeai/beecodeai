@@ -215,7 +215,7 @@ export function AuditLogPage() {
 
   return (
     <PageLayout>
-      <PageHeader title="审计日志" backButton="/home?tab=profile" />
+      <PageHeader title="审计日志" backButton />
       <FilterSummaryBar filters={filters} onOpen={() => setFilterOpen(true)} />
       <div
         className="min-h-0 flex-1 overflow-y-auto"

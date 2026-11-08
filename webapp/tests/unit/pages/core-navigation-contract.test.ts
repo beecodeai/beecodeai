@@ -36,6 +36,18 @@ describe('APK core route parent contracts', () => {
     expect(source('src/pages/about.tsx')).toContain('backButtonReplace')
   })
 
+  it('系统管理子页用默认返回（回上一屏），不写死父级', () => {
+    for (const path of [
+      'src/pages/git-config.tsx',
+      'src/pages/search-management.tsx',
+      'src/pages/audit-log.tsx',
+    ]) {
+      // 不带路径 = navigate(-1)：和系统返回键同一条历史后退。写死路径会把「返回」变成打开新页面，
+      // 之后按系统返回键会弹回刚离开的子页。
+      expect(source(path), path).toMatch(/<PageHeader[^>]*\sbackButton(?=[\s/>])/)
+    }
+  })
+
   it('Team mutations do not use history back', () => {
     expect(source('src/pages/teams/form.tsx')).not.toContain('navigate(-1)')
   })
