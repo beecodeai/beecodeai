@@ -16,7 +16,12 @@
 | Gitea | 停容器约 5–30 秒，`/data` 一致快照 + `pg_dump` Gitea 库（SQLite 时 `/data` 已含库） |
 | 守护进程状态 | `DATA_ROOT` 的 DB 与配置（排除 `bin/`、`tasks/`、`logs/`） |
 
-然后 `restic forget --keep-daily 7 --keep-weekly 4 --prune`，写一份 `latest.json`，可选地把仓镜像到网盘。
+然后 `restic forget --group-by host,tags --keep-daily 7 --keep-weekly 4 --prune`，写一份 `latest.json`，可选地把仓镜像到网盘。
+
+两个容易踩的坑（都源于 restic 默认按 `host,paths` 分组）：
+
+- **dump 必须放固定路径**（默认 `/var/lib/beecodeai-backup/stage/<部署>`，可用 `STAGE_DIR` 改）。用 `mktemp` 每次换路径，就没有父快照，每次全量读全部附件。
+- **`forget` 要显式 `--group-by host,tags`**。路径一变，每个快照就自成一组，`--keep-daily` 变成「每组留 1」，等于不删。
 
 不备：Meilisearch 索引（可重建）、server 镜像、Gitea 的 `log/tmp/indexers/queues/actions_log/repo-archive`（可重建或纯日志）。
 
@@ -111,13 +116,13 @@ restic 快照里存的是绝对路径，先整仓恢复到临时目录：
       --password-file /etc/beecodeai/backup/restic-password snapshots
     restic ... restore latest --target /tmp/restore
 
-得到 `/tmp/restore/home/ubuntu/...` 与 `/tmp/restore/tmp/beecodeai-backup-*/server-db.dump` 这样的结构。
+得到 `/tmp/restore/home/ubuntu/...` 与 `/tmp/restore/var/lib/beecodeai-backup/stage/prod/server-db.dump` 这样的结构。
 
 1. 数据库：建空库，再 `pg_restore`。
 
        docker exec pg17prod createdb -U postgres restored
        docker exec -i pg17prod pg_restore -U postgres -d restored --clean --if-exists \
-         < /tmp/restore/tmp/beecodeai-backup-*/server-db.dump
+         < /tmp/restore/var/lib/beecodeai-backup/stage/prod/server-db.dump
 
    恢复演练或就地恢复前先停 Server，避免两边同时写。
 2. 附件：把恢复出来的 `_data` 目录放回命名卷的宿主路径，`chown` 成容器用户的 uid/gid。

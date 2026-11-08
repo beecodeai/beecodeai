@@ -56,6 +56,9 @@ KEEP_WEEKLY="${KEEP_WEEKLY:-4}"
 UPLOAD_REPO_CMD="${UPLOAD_REPO_CMD:-}"
 UPLOAD_STATUS_CMD="${UPLOAD_STATUS_CMD:-}"
 LOCK_FILE="${LOCK_FILE:-/var/lock/beecodeai-backup-${DEPLOYMENT}.lock}"
+# dump 的落点必须每次相同：restic 默认按 host+paths 找父快照、按 host+paths 分组做保留策略。
+# 用 mktemp 的话每个快照路径都不同 —— 没有父快照（每次全量读），forget 也会把每个快照单独成组。
+STAGE_DIR="${STAGE_DIR:-/var/lib/beecodeai-backup/stage/${DEPLOYMENT}}"
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -184,7 +187,7 @@ cleanup() {
 		write_status failure "$PHASE" "${FAIL_MESSAGE:-退出码 $code，运行未完成}"
 		upload_status_file
 	fi
-	[[ -n "$WORKDIR" ]] && rm -rf "$WORKDIR"
+	[[ -n "$WORKDIR" ]] && find "$WORKDIR" -mindepth 1 -delete 2>/dev/null
 	exit "$code"
 }
 
@@ -263,7 +266,9 @@ acquire_lock() {
 main() {
 	acquire_lock
 	preflight
-	WORKDIR="$(mktemp -d /tmp/beecodeai-backup-XXXXXX)"
+	WORKDIR="$STAGE_DIR"
+	mkdir -p "$WORKDIR"
+	find "$WORKDIR" -mindepth 1 -delete
 	umask 077
 
 	PHASE=server-db
@@ -319,7 +324,10 @@ main() {
 
 	PHASE=forget
 	log "保留策略：日备 $KEEP_DAILY 份、周备 $KEEP_WEEKLY 份"
-	restic_cmd forget --tag "$DEPLOYMENT" --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --prune
+	# 按 host+tags 分组：旧快照（历史上用随机 staging 路径拍的）和新快照才会落在同一组，
+	# 否则每个快照路径不同就各自成组，--keep-daily/--keep-weekly 形同虚设。
+	restic_cmd forget --tag "$DEPLOYMENT" --group-by host,tags \
+		--keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --prune
 	REPOSITORY_BYTES="$(dir_bytes "$RESTIC_REPOSITORY")"
 
 	PHASE=upload
