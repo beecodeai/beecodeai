@@ -104,7 +104,8 @@ describe('AttachmentPreviewDialog history', () => {
   it('keeps the full-screen image toolbar below the top safe area', () => {
     render(<DialogHarness onClosed={vi.fn()} />)
 
-    expect(screen.getByRole('button', { name: '关闭预览' }).parentElement).toHaveStyle({
+    // 工具栏的 padding 落在最近的带内联样式的容器上（关闭按钮外面可能还有一层等宽容器）。
+    expect(screen.getByRole('button', { name: '关闭预览' }).closest('div[style]')).toHaveStyle({
       paddingTop: 'calc(8px + var(--preview-safe-top, 0px))',
     })
   })

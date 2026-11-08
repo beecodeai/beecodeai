@@ -25,6 +25,13 @@ export type AttachmentPreviewTarget =
       svgContent: string
       title: string
     }
+  | {
+      kind: 'url'
+      /** 链接原始地址，直接作为 iframe 的 src。 */
+      url: string
+      /** Markdown 锚文本，用作标题区主标题；缺失时标题区只用域名。 */
+      label?: string
+    }
 
 /**
  * 图片预览目标 + 稳定图库 key。

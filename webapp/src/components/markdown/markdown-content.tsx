@@ -33,6 +33,7 @@ import {
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
+import { isCapacitor } from '@/utils/platform'
 import { CodeBlock } from './code-block'
 import { DiffBlock } from './diff-block'
 import { InlineCode } from './inline-code'
@@ -454,6 +455,16 @@ export const MarkdownContent = memo(function MarkdownContent({
           href={href}
           onClick={(event) => {
             event.preventDefault()
+            // 手机 App 的任务页：外链直接进内容区预览（输入栏保持可用），不再弹操作面板。
+            // 有宿主（onPreviewRequest 只在任务详情页传入）才成立；桌面端、网页端维持操作面板。
+            if (onPreviewRequest && isCapacitor() && /^https?:/i.test(href)) {
+              onPreviewRequest({
+                kind: 'url',
+                url: href,
+                label: markdownLinkLabel(props.children),
+              })
+              return
+            }
             requestActionSheet({
               kind: 'link',
               href,

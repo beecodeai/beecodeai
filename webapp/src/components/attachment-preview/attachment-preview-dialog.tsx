@@ -16,7 +16,9 @@ export function AttachmentPreviewDialog({ target, onClose, nested }: AttachmentP
       ? target.filename
       : target?.kind === 'mermaid' || target?.kind === 'svg'
         ? target.title
-        : (target?.filename ?? target?.alt ?? '图片预览')
+        : target?.kind === 'url'
+          ? (target.label ?? target.url)
+          : (target?.filename ?? target?.alt ?? '图片预览')
 
   return (
     <DialogPrimitive.Root open={target !== null} onOpenChange={(open) => !open && closePreview()}>

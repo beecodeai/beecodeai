@@ -4,6 +4,7 @@ import { ImagePreviewContent } from './image-preview-content'
 import { MermaidPreviewContent } from './mermaid-preview-content'
 import { TextAttachmentPreviewContent } from './text-attachment-preview-content'
 import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
+import { UrlPreviewContent } from './url-preview-content'
 
 interface AttachmentPreviewContentProps {
   target: AttachmentPreviewTarget
@@ -53,6 +54,9 @@ export function AttachmentPreviewContent({
         nested={nested}
       />
     )
+  }
+  if (target.kind === 'url') {
+    return <UrlPreviewContent target={target} onClose={onClose} nested={nested} />
   }
   return (
     <TextAttachmentPreviewContent
