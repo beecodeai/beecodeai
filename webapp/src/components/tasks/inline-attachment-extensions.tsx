@@ -80,11 +80,6 @@ function resolveAccessUrl(src: string): Promise<string> {
   return pending
 }
 
-/** 只在测试里用：清掉按 ref 缓存的签名地址 */
-export function resetInlineAttachmentUrlCacheForTest(): void {
-  accessUrlCache.clear()
-}
-
 function RemoveButton({ onRemove }: { onRemove: () => void }) {
   return (
     <span
