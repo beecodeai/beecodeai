@@ -1,0 +1,8 @@
+{
+  "entry": ["src/main.tsx!", "vite.config.ts!", "src/browser-floor.ts!"],
+  "project": ["src/**/*.{ts,tsx}!"],
+  "ignore": ["dist/**", "coverage/**", "tmp/**"],
+  "vitest": false,
+  "playwright": false,
+  "ignoreExportsUsedInFile": true
+}

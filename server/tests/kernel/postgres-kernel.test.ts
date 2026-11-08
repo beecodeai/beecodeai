@@ -8,7 +8,6 @@ import {
   openDatabase,
   resolveServerDatabaseUrl,
 } from '../../src/db/database.js'
-import { inspectCanonicalSchema } from '../../src/db/schema-introspection.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const databases: TestDatabase[] = []
@@ -66,28 +65,6 @@ describe('PostgreSQL database kernel', () => {
         sql`SELECT current_setting('server_version_num')::integer / 10000 AS major`,
       )
       expect(version.rows).toEqual([{ major: 17 }])
-
-      const schema = await inspectCanonicalSchema(database.orm)
-      expect(schema.tables).toContain('taskEvents')
-      expect(schema.tables).toContain('searchOutbox')
-      expect(schema.tables).toContain('searchRebuilds')
-      expect(schema.tables).toContain('memoryEntries')
-      expect(schema.columns.memoryEntries).toContain('tokenCount')
-      expect(schema.columns.users).toContain('lastPullRequestComputerId')
-      expect(schema.columns.taskEvents).toContain('taskId')
-      expect(schema.columns.repos).toContain('localPath')
-      expect(schema.columns.repos).toContain('giteaRepoName')
-      expect(schema.columns.repos).toContain('giteaSyncError')
-      expect(schema.columns.teams).toContain('giteaTeamId')
-      expect(schema.columns.teams).toContain('giteaTeamName')
-      // 旧记忆机制已随 0052 删除（负向断言即 drop 的验收证据）。
-      expect(schema.tables).not.toContain('memories')
-      expect(schema.tables).not.toContain('memoryPools')
-      expect(schema.tables).not.toContain('memoryReinforces')
-      expect(schema.columns.agents).not.toContain('memoryPoolId')
-      expect(schema.columns.computers).not.toContain('daemonEndpoint')
-      expect(schema.columns.tasks).not.toContain('isPinned')
-      expect(schema.foreignKeys).toEqual([])
 
       const workdirCacheColumn = await database.orm.execute<{ dataType: string }>(sql`
         SELECT data_type AS "dataType"

@@ -1,0 +1,11 @@
+{
+  "entry": [
+    "src/index.ts!",
+    "src/container-healthcheck.ts!",
+    "src/auth-recovery.ts!",
+    "src/gitea-runner-token.ts!"
+  ],
+  "project": ["src/**/*.{ts,js}!"],
+  "ignore": ["dist/**", "tmp/**"],
+  "ignoreExportsUsedInFile": true
+}

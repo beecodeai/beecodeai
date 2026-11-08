@@ -85,3 +85,24 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - **PG 连不上**：这台机器的 PostgreSQL 只监听 `127.0.0.1`（`docker port pg17test` 可见）。workflow 里会把 `PG17_DATABASE_URL` / `PG17_APP_DATABASE_URL` 的 host 换成本机回环再用。
 - **`Cannot find package 'ws'`**：`deploy/acceptance` 有自己的 `package.json`（声明了 `ws`），装依赖时要在那里跑 `npm ci`。不要用软链接、也不要在仓库根加 `node_modules` / `package.json` 来绕过——那是把局部问题变成全局约定。
 - **改限额**：CPU/内存/nice 都在 `beecodeai-ci-runner.service` 里，改完 `daemon-reload` + `restart`。
+## 夜间质量门禁（死代码 / 克隆 / 结构重复）
+
+挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，三个步骤互相独立（`if: always()`）：
+
+| 步骤 | 命令 | 失败条件 |
+| --- | --- | --- |
+| 死代码门禁（knip） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json` | 出现基线外的新死文件/新值导出（退出 1）；扫描/配置/解析/结构错误（退出 2） |
+| 重复代码报告（jscpd） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-duplication` | 工具运行或报告解析失败（退出 2）；有克隆不算失败 |
+| 冗余测试候选报告 | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-tests` | 扫描目录缺失、测试文件语法错误、读取失败（退出 2）；有候选不算失败 |
+
+- 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。
+- 机器结果：`tmp/quality/{death,duplication,redundant-tests}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数。失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
+- 手工执行：在仓库根运行上表命令即可（`--repo .` 内部会 resolve 成绝对路径）；加 `--limit N` 可调人读日志条数。
+
+### 基线维护
+
+- 基线文件 `deploy/quality/baseline.json`，键为 `模块 → files / exports`，exports 用 `<file>#<name>`。
+- 门禁只对**基线之外**的命中报失败；基线内的条目表示"暂不阻断"，不代表已确认无害。
+- 新增条目：在清理/接受决议后运行 `node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --write-baseline deploy/quality/baseline.json`，随 PR 提交并说明理由。任一模块扫描失败时脚本拒绝写基线。
+- 删除条目：代码删除后同步删基线条目；若基线里有、现状没有，门禁输出 `STALE-BASELINE` 并退出 1，提示在 PR 中删除。
+

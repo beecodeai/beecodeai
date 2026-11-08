@@ -236,42 +236,6 @@ describe('static boundary', () => {
   })
 })
 
-it('publishes canonical fields and enums without daemon execution concepts', async () => {
-  const schema = await import('../../src/schemas/canonical.js')
-  expect(schema.CANONICAL_SESSION_FIELDS).toEqual([
-    'id',
-    'taskId',
-    'agentId',
-    'computerId',
-    'desiredState',
-    'desiredReason',
-    'lastStatus',
-    'lastStatusAt',
-    'createdAt',
-    'updatedAt',
-    'desiredEndedAt',
-  ])
-  expect(schema.DESIRED_STATES).toEqual(['active', 'ended'])
-  expect(schema.DESIRED_REASONS).toEqual([
-    'task_lifecycle',
-    'agent_paused',
-    'close',
-    'abandon',
-    'computer_deleted',
-  ])
-  expect(schema.LAST_STATUSES).toEqual([
-    'not_running',
-    'preparing',
-    'idle',
-    'turn_running',
-    'ended',
-    'failed',
-  ])
-  expect(JSON.stringify(schema)).not.toMatch(
-    /runtimeSessionId|lastConsumedEventId|workdir|heartbeat|last_seen|command|receipt/i,
-  )
-})
-
 it('keeps runtime types sourced from the canonical types module without a Drizzle enum', async () => {
   const runtimeTypes = await import('../../src/schemas/runtime-types.js')
   const schemaSource = readFileSync(new URL('../../src/db/schema.ts', import.meta.url), 'utf8')

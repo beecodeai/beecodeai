@@ -77,6 +77,18 @@ jobs:
           export PG17_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG17_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
           node deploy/test-metrics.mjs run
 
+      - name: 死代码门禁（knip）
+        if: always()
+        run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json
+
+      - name: 重复代码报告（jscpd）
+        if: always()
+        run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-duplication
+
+      - name: 冗余测试候选报告（结构重复）
+        if: always()
+        run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-tests
+
       - name: 失败时输出各阶段日志
         if: failure()
         run: |

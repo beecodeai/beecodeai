@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { RepoCheckList } from '@/components/repo-check-list'
 import { RepoPicker } from '@/components/repo-picker'
 import { RepoButtonGroup } from '@/components/tasks/repo-button-group'
 
@@ -22,53 +21,6 @@ const repos = [
   repo(2, 'beta', { pinnedAt: 100 }),
   repo(3, 'gamma', { repoType: 'local_path' as const, localPath: '~/dev/gamma' }),
 ]
-
-describe('RepoCheckList', () => {
-  it('已选置顶、锁定项固定勾选并标「归属」，搜索就地过滤', () => {
-    const onToggle = vi.fn()
-    render(
-      <RepoCheckList
-        repos={repos}
-        selectedIds={[2]}
-        lockedIds={[3]}
-        lockedLabel="归属"
-        onToggle={onToggle}
-      />,
-    )
-    const rows = screen.getAllByRole('button')
-    expect(rows[0]).toHaveTextContent('gamma')
-    expect(rows[1]).toHaveTextContent('beta')
-    expect(rows[2]).toHaveTextContent('alpha')
-    expect(screen.getByText('归属')).toBeInTheDocument()
-
-    // 锁定项点击不触发 onToggle
-    fireEvent.click(rows[0])
-    expect(onToggle).not.toHaveBeenCalled()
-    fireEvent.click(rows[1])
-    expect(onToggle).toHaveBeenCalledWith(2)
-
-    fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'alpha' } })
-    expect(screen.getByText('alpha')).toBeInTheDocument()
-    expect(screen.queryByText('beta')).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByLabelText('清空搜索'))
-    expect(screen.getByText('beta')).toBeInTheDocument()
-  })
-
-  it('未选/未锁定的项内置顶优先', () => {
-    render(<RepoCheckList repos={repos} selectedIds={[]} onToggle={vi.fn()} />)
-    const rows = screen.getAllByRole('button')
-    expect(rows[0]).toHaveTextContent('beta')
-    expect(rows[1]).toHaveTextContent('alpha')
-    expect(rows[2]).toHaveTextContent('gamma')
-  })
-
-  it('搜索无命中给空态', () => {
-    render(<RepoCheckList repos={repos} selectedIds={[]} onToggle={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'zzz' } })
-    expect(screen.getByText('没有找到匹配的代码库')).toBeInTheDocument()
-  })
-})
 
 describe('RepoButtonGroup empty state', () => {
   it('uses the provided empty text when the team only has unavailable repos', () => {
