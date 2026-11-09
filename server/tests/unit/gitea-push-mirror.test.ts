@@ -316,7 +316,9 @@ describe('error mapping and stop messages', () => {
     expect(pushMirrorStopMessage('unreachable', '代码库')).toContain('代码库未删除')
     expect(pushMirrorStopMessage('token', '代码库')).toContain('服务令牌无效')
     expect(pushMirrorStopMessage('disabled', '代码库')).toContain('镜像功能已关闭')
-    expect(pushMirrorStopMessage('config', '代码库')).toContain('Gitea 配置不可用')
+    expect(pushMirrorStopMessage('config', '代码库')).toContain(
+      'Gitea 配置不可用，无法停止代码同步，代码库未删除',
+    )
     expect(pushMirrorStopMessage('archived', '代码库')).toContain('已归档')
     expect(pushMirrorStopMessage('mirror', '代码库', 'git.example.test:3000')).toContain(
       '代码同步「git.example.test:3000」停止失败',

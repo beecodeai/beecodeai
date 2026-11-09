@@ -975,7 +975,7 @@ export function pushMirrorStopMessage(
     // 未配置 / 地址非法时读不到配置，也停不了 mirror：要用户去修配置，
     // 不能说成「请先在 Gitea 删除该镜像」——那会把排障引到错误的方向。
     case 'config':
-      return `Gitea 配置不可用，${noun}未删除；请联系管理员完成 Gitea 配置后再试。`
+      return `Gitea 配置不可用，无法停止代码同步，${noun}未删除；请联系管理员检查 Gitea 配置后重试。`
     case 'archived':
       return 'Gitea 仓库已归档，无法停止镜像；请先取消归档或由管理员处理。'
     case 'mirror':
