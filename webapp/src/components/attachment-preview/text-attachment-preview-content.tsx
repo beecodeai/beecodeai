@@ -615,7 +615,10 @@ export function TextAttachmentPreviewContent({
           />
         }
       />
-      {body}
+      {/* 内容区统一标记：pdf / office / media 等分支都在这里，截图时取到的是当前预览内容 */}
+      <div data-capture-region className="flex min-h-0 flex-1 flex-col">
+        {body}
+      </div>
       <ExportPdfDialog
         state={exportState}
         onClose={() => setExportState(null)}

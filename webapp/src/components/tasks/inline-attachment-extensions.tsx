@@ -42,6 +42,8 @@ export interface InlineAttachmentPreviewItem {
   type: InlineAttachmentKind
   /** 已解析的展示地址；文件不需要 */
   url?: string
+  /** 节点的 key（草稿内联项才有）；点击接管 / 替换时用来定位节点 */
+  key?: string
 }
 
 export interface InlineAttachmentActions {
@@ -243,7 +245,13 @@ function InlineAttachmentImageView({
         label={attrs.name || '图片'}
         onActivate={() => {
           if (!displayUrl || !src) return
-          actions.current?.onPreview({ src, name: attrs.name, type: 'image', url: displayUrl })
+          actions.current?.onPreview({
+            src,
+            name: attrs.name,
+            type: 'image',
+            url: displayUrl,
+            key: attrs.key ?? undefined,
+          })
         }}
       >
         {displayUrl ? (

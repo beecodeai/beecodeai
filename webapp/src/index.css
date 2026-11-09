@@ -408,6 +408,10 @@
 
 .mention-editor-content .inline-attachment-image {
   position: relative;
+  /* 前后留出插字位置：不留间距时输入光标会贴在缩略图边框上，看着像重叠 */
+  margin: 0 3px;
+  /* 24px 的图块与正文基线对齐，不再顶到行首 */
+  vertical-align: middle;
 }
 
 .mention-editor-content .inline-attachment-image-body {

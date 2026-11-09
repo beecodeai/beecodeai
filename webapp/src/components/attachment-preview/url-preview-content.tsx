@@ -79,7 +79,7 @@ export function UrlPreviewContent({ target, onClose, nested }: UrlPreviewContent
         actionSlots={2}
         actions={<UrlPreviewActions url={target.url} onClose={onClose} onRefresh={refresh} />}
       />
-      <div className="relative flex min-h-0 flex-1 bg-white">
+      <div data-capture-region className="relative flex min-h-0 flex-1 bg-white">
         <iframe
           key={reloadKey}
           src={target.url}

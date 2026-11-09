@@ -45,7 +45,7 @@ export function TaskEventList({
 }: TaskEventListProps) {
   const [atBottom, setAtBottom] = useState(true)
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div data-capture-region className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
         ref={virtuosoRef}
         className="flex-1 bg-muted/30"

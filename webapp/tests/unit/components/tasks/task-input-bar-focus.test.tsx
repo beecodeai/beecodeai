@@ -72,10 +72,12 @@ describe('TaskInputBar 面板关闭回焦', () => {
     expect(document.activeElement).not.toBe(editorElement())
   })
 
-  it('手机端：面板操作写入内容后回焦，继续输入（@ 成员）', async () => {
+  it('手机端：从编辑器打开面板、写入内容后回焦，继续输入（@ 成员）', async () => {
     stubPointer('coarse')
     render(<TaskInputBar {...PROPS} />)
 
+    // 新契约：只有打开面板时焦点在编辑器里，关闭后才回焦（否则不抢焦点、不弹键盘）
+    editorElement().focus()
     openWorkflowSheet()
     act(() => {
       useTaskDraftStore.getState().setDraft(44450, '补充说明', [])

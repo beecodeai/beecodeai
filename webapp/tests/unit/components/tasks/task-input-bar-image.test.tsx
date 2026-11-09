@@ -389,9 +389,11 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
 
     expect(mockUpload).toHaveBeenCalledTimes(1)
     // 先插占位，再把状态回写成 ready
-    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith([
-      expect.objectContaining({ name: 'ss.png', type: 'image' }),
-    ])
+    // 插入时不抢焦点（focus:false），避免手机上弹键盘
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: 'ss.png', type: 'image' })],
+      { focus: false },
+    )
     await waitFor(() =>
       expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
         expect.any(String),
@@ -497,9 +499,10 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
       drag(card, 'drop', dt([pdf]))
     })
     expect(mockUpload).toHaveBeenCalledTimes(1)
-    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith([
-      expect.objectContaining({ name: 'doc.pdf', type: 'file' }),
-    ])
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: 'doc.pdf', type: 'file' })],
+      { focus: false },
+    )
   })
 
   it('sending=true → drop 跳过', async () => {
@@ -685,14 +688,14 @@ describe('TaskInputBar — 回归测试', () => {
     expect(screen.getByText('@ 团队成员')).toBeInTheDocument()
   })
 
-  it('点击 Agent 身份后插入 mention、关闭 Sheet 并恢复编辑器焦点', async () => {
+  it('点击 Agent 身份后插入 mention、关闭 Sheet，不抢焦点（不弹键盘）', async () => {
     render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
     fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
 
     fireEvent.click(screen.getByRole('button', { name: '引用 Gamma' }))
 
     expect(editorMethods.insertMention).toHaveBeenCalledWith(2, 'Gamma')
-    await waitFor(() => expect(editorMethods.focus).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(editorMethods.focus).not.toHaveBeenCalled())
   })
 
   it('发送失败时正文原样保留（附件已经在正文里，不再二次拼接）', async () => {

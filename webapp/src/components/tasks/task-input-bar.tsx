@@ -8,6 +8,7 @@
  * 使用 TaskMessageEditor 共享组件复用详情页输入能力。
  */
 
+import { Capacitor } from '@capacitor/core'
 import {
   ClipboardCheck,
   Hammer,
@@ -16,6 +17,7 @@ import {
   Pause,
   Play,
   Send,
+  Undo2,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -25,6 +27,8 @@ import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types.js'
 import { getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
+import { ImageAnnotation, type ImageAnnotationHandle } from '@/components/tasks/image-annotation.js'
+import { captureContentRegion } from '@/components/tasks/screenshot-capture.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
@@ -36,6 +40,7 @@ import { PASTE_CREDENTIAL_NAME } from '@/components/tasks/temporary-credential-f
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import { errorText } from '@/lib/sdk'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import {
   agentChangeConflictsWith,
@@ -44,6 +49,7 @@ import {
 } from '@/lib/task-agent-changes.js'
 import { isTaskRunning } from '@/lib/task-state.js'
 import type { AnyWorkflowStage, WorkflowAction } from '@/lib/task-workflow.js'
+import { pushOverlayBackHandler } from '@/navigation/overlay-back.js'
 import { getAccountScope } from '@/services/account-scope.js'
 import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
@@ -150,8 +156,113 @@ export function TaskInputBar({
 }: TaskInputBarProps) {
   const runtime = useOptionalAppRuntime()
   const editorRef = useRef<TaskMessageEditorRef>(null)
+  const annotationRef = useRef<ImageAnnotationHandle>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const [annotation, setAnnotation] = useState<{ key: string; src: string; name: string } | null>(
+    null,
+  )
+  const [annotationStrokes, setAnnotationStrokes] = useState(0)
+  const [annotationSaving, setAnnotationSaving] = useState(false)
+  const [screenshotBusy, setScreenshotBusy] = useState(false)
+  const screenshotBusyRef = useRef(false)
+  // 标注浮层要正好盖住输入卡以上的区域：用输入卡的实测顶部定位，键盘弹起、安全区变化都跟着走。
+  const [cardTop, setCardTop] = useState(0)
+
+  useEffect(() => {
+    const el = cardRef.current
+    if (!el) return
+    const update = () => setCardTop(el.getBoundingClientRect().top)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    // 键盘开合靠 --app-height 改页面高度；visualViewport 事件在 WebView 里会滞后，
+    // 直接盯这个变量的变化最可靠。
+    const styleObserver = new MutationObserver(update)
+    styleObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style'],
+    })
+    window.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('scroll', update)
+    return () => {
+      ro.disconnect()
+      styleObserver.disconnect()
+      window.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('scroll', update)
+    }
+  }, [])
+
+  const openAnnotation = useCallback((item: { key: string; src: string; name: string }) => {
+    setAnnotationStrokes(0)
+    setAnnotation(item)
+  }, [])
+
+  const closeAnnotation = useCallback(() => {
+    setAnnotation(null)
+    setAnnotationStrokes(0)
+  }, [])
+
+  // 保存中也要能关：把人困在「保存中…」里比「关掉后后台继续」更糟。
+  // 关掉后上传继续跑，成功就替换节点、失败就回落并提示，状态不会半途丢。
+  // 标注页是覆盖层：返回键由它先消费（和下载 sheet 等同一个机制），不退路由、不动历史。
+  useEffect(() => {
+    if (!annotation) return
+    return pushOverlayBackHandler(closeAnnotation)
+  }, [annotation, closeAnnotation])
+
+  const handleScreenshot = useCallback(async () => {
+    // 并发守卫：连点两次会插两张、第二个标注页盖掉第一个（静默丢笔画）
+    if (annotationSaving || screenshotBusyRef.current) return
+    screenshotBusyRef.current = true
+    setScreenshotBusy(true)
+    try {
+      // 不碰输入法：截图链路里没有任何 blur / focus，键盘开着就按开着的样子截（所见即所得），
+      // 标注页打开时键盘状态保持原样；位置不够时用户自己收键盘。
+      const { file, preview } = await captureContentRegion()
+      const key = editorRef.current?.insertImageAndUpload(file, preview)
+      if (!key) return
+      openAnnotation({ key, src: preview, name: file.name })
+    } catch (err) {
+      // 截图/进标注失败：只弹 toast 的话事后无从查起
+      console.error('[图片标注] 截图或进入标注失败', err)
+      toast.error(errorText(err, '图片标注失败'))
+    } finally {
+      screenshotBusyRef.current = false
+      setScreenshotBusy(false)
+    }
+  }, [annotationSaving, openAnnotation])
+
+  const handleAnnotationDone = useCallback(async () => {
+    if (!annotation || annotationSaving) return
+    // 先进入「保存中」再干活：合成一张 2K 图在低端 WebView 上有几百毫秒，
+    // 状态放到后面会让按钮看起来没反应。
+    setAnnotationSaving(true)
+    try {
+      const blob = await annotationRef.current?.toBlob()
+      if (!blob) {
+        // 原因由 toBlob 内部记（图没解码 / 没 context / 编码失败各一行），这里只给用户提示，
+        // 避免同一次失败在两处各写一半、日志里对不上号
+        toast.error('标注图生成失败')
+        return
+      }
+      // 名字沿用原图（截图名是「图片标注-<时间戳>.jpg」）：同一张图，只是被标注过，
+      // 改名会让草稿里的名字在保存前后跳变，也和直接截图的命名格式对不上。
+      const baseName = (annotation.name || '图片标注').replace(/\.[^.]+$/, '') || '图片标注'
+      const file = new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+      // 失败提示由 replaceInlineImage 统一给（超时/失败两种文案），这里不重复弹
+      const ok = await editorRef.current?.replaceInlineImage(annotation.key, file)
+      if (ok) closeAnnotation()
+    } finally {
+      setAnnotationSaving(false)
+    }
+  }, [annotation, annotationSaving, closeAnnotation])
+
   // 面板打开时的输入快照：只有面板里的操作真的往输入框写了内容，关闭后才需要回焦。
   const sheetTextSnapshotRef = useRef<string | null>(null)
+  /** 打开面板那一刻，输入框是否持有焦点（决定关闭后要不要回焦、弹键盘）。 */
+  const editorHadFocusRef = useRef(false)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [workflowSheetOpen, setWorkflowSheetOpen] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
@@ -278,6 +389,12 @@ export function TaskInputBar({
   const handleSend = useCallback(async () => {
     const text = input.trim()
     if (!canSend) return
+    // 有未保存的标注时不许发：按钮那边是灰的，但 Ctrl/⌘+Enter 走同一个函数，
+    // 只靠 disabled 会绕过——评论带着没标注的原图发出去，标注白画了。
+    if (annotation && annotationStrokes > 0) {
+      toast.error('先点「完成」保存标注，再发送')
+      return
+    }
     if (sending || isUploadingRef.current || isSendingTemporaryCredentials) return
 
     const originalAttachments = attachments
@@ -341,6 +458,12 @@ export function TaskInputBar({
     if (sent) {
       clearDraft(taskId)
       setSelectedWorkflowAction(null)
+      // 没圈画的标注页：发送后收起，改用标准图片预览（和点开一条已发送图片完全一样）
+      if (annotation && annotationStrokes === 0) {
+        const sentImage = { src: annotation.src, name: annotation.name }
+        closeAnnotation()
+        onAttachmentPreview?.({ kind: 'image', url: sentImage.src, filename: sentImage.name })
+      }
     } else if (createdCredentials.length > 0) {
       await Promise.allSettled(
         createdCredentials.map((item) =>
@@ -368,18 +491,24 @@ export function TaskInputBar({
     clearDraft,
     isSendingTemporaryCredentials,
     setDraft,
+    annotation,
+    annotationStrokes,
+    closeAnnotation,
+    onAttachmentPreview,
   ])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
   const rememberSheetText = useCallback(() => {
     sheetTextSnapshotRef.current = textRef.current
+    // 记下打开面板时输入框有没有焦点：有焦点说明键盘本来就开着，关面板才该回焦；
+    // 没焦点说明用户是收着键盘点的按钮，这时再回焦等于替他弹出键盘。
+    editorHadFocusRef.current = document.activeElement?.closest('.ProseMirror') != null
   }, [])
   // 桌面端面板关闭后始终回焦（Ctrl/⌘+Enter 可直接发送）；
-  // 触摸设备只有操作往输入框写入了内容才回焦：切角色、选流程动作只会多弹一次软键盘。
+  // 触摸设备按「打开时有没有焦点」决定，不靠文字是否变化判断。
   const restoreEditorFocusAfterSheet = useCallback(() => {
-    const textAtOpen = sheetTextSnapshotRef.current
     sheetTextSnapshotRef.current = null
-    if (isTouchPrimary() && (textAtOpen === null || textAtOpen === textRef.current)) return
+    if (isTouchPrimary() && !editorHadFocusRef.current) return
     restoreEditorFocus()
   }, [restoreEditorFocus])
   const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
@@ -389,16 +518,14 @@ export function TaskInputBar({
         agentId,
         agents.find((agent) => agent.id === agentId)?.name ?? '已删除智能体',
       )
-      requestAnimationFrame(restoreEditorFocus)
     },
-    [agents, restoreEditorFocus],
+    [agents],
   )
   const handleMentionUserPick = useCallback(
     (userId: number) => {
       editorRef.current?.insertUserMention(userId, getUser(userId)?.displayName ?? '用户')
-      requestAnimationFrame(restoreEditorFocus)
     },
-    [getUser, restoreEditorFocus],
+    [getUser],
   )
   const openMentionPicker = useCallback(() => {
     rememberSheetText()
@@ -453,31 +580,66 @@ export function TaskInputBar({
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
       {/* Floating card */}
       <div
+        ref={cardRef}
         className="relative mx-0 mb-0 bg-white rounded-t-2xl"
         style={{
           boxShadow: '0 -2px 12px rgba(0,0,0,0.06)',
         }}
       >
-        <TaskInputQuickActions
-          isRecurring={isRecurring}
-          sessionsLoaded={sessionsLoaded}
-          hasSessions={hasSessions}
-          isClosed={isClosed}
-          triggering={triggering}
-          sending={sending}
-          closing={closing}
-          reopening={reopening}
-          selectedWorkflowAction={selectedWorkflowAction}
-          currentStage={currentWorkflowStage}
-          onTrigger={onTrigger}
-          onOpenAgents={openMentionPicker}
-          onOpenWorkflow={() => {
-            rememberSheetText()
-            setWorkflowSheetOpen(true)
-          }}
-          onCloseTask={onCloseTask}
-          onReopenTask={onReopenTask}
-        />
+        {annotation ? (
+          <div className="flex h-[52px] items-center justify-between px-4">
+            {annotationStrokes === 0 ? (
+              // 空态没有任何要确认的东西：只给提示，退出走 ✕，要发就直接点发送
+              <span className="w-full text-center text-[14px] text-[#8A9199]">
+                单指圈画标注，双指缩放移动
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  // 不抢焦点：否则点撤销会按浏览器默认失焦、把键盘收起来
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setAnnotationStrokes(annotationRef.current?.undo() ?? 0)}
+                  disabled={annotationSaving}
+                  className="flex min-h-8 items-center gap-1.5 text-[15px] text-[#333] disabled:opacity-40"
+                >
+                  <Undo2 size={18} />
+                  撤销
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => void handleAnnotationDone()}
+                  disabled={annotationSaving}
+                  className="rounded-full bg-[#1976d2] px-4 py-2 text-[15px] font-medium text-white disabled:opacity-60"
+                >
+                  {annotationSaving ? '保存中…' : '完成'}
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <TaskInputQuickActions
+            isRecurring={isRecurring}
+            sessionsLoaded={sessionsLoaded}
+            hasSessions={hasSessions}
+            isClosed={isClosed}
+            triggering={triggering}
+            sending={sending}
+            closing={closing}
+            reopening={reopening}
+            selectedWorkflowAction={selectedWorkflowAction}
+            currentStage={currentWorkflowStage}
+            onTrigger={onTrigger}
+            onOpenAgents={openMentionPicker}
+            onOpenWorkflow={() => {
+              rememberSheetText()
+              setWorkflowSheetOpen(true)
+            }}
+            onCloseTask={onCloseTask}
+            onReopenTask={onReopenTask}
+          />
+        )}
 
         {/* Separator */}
         <div className="mx-4 h-px bg-[#F0F0F0]" />
@@ -501,6 +663,11 @@ export function TaskInputBar({
             onUploadingChange={handleUploadingChange}
             onSubmitShortcut={handleSubmitShortcut}
             inlineAttachments
+            onScreenshot={
+              Capacitor.getPlatform() === 'android' ? () => void handleScreenshot() : undefined
+            }
+            annotating={annotation !== null || screenshotBusy}
+            onInlineImageAnnotate={openAnnotation}
             onAttachmentPreview={onAttachmentPreview}
             belowAttachments={
               agentChanges.length > 0 ? (
@@ -535,7 +702,14 @@ export function TaskInputBar({
               size="icon"
               className="shrink-0 rounded-full h-10 w-10"
               onClick={handleSend}
-              disabled={!canSend || sending || isUploading || isSendingTemporaryCredentials}
+              disabled={
+                !canSend ||
+                sending ||
+                isUploading ||
+                isSendingTemporaryCredentials ||
+                // 没圈画时标注页等于预览态：不拦发送，直接按原图发出去
+                (annotation !== null && annotationStrokes > 0)
+              }
               title="发送（Ctrl/⌘Enter）"
               aria-label="发送（Ctrl/⌘Enter）"
             >
@@ -583,6 +757,18 @@ export function TaskInputBar({
         autoFollowUp={autoFollowUp}
         onToggleAutoFollowUp={onToggleAutoFollowUp}
       />
+
+      {annotation && (
+        <div className="fixed inset-x-0 top-0 z-40" style={{ height: cardTop }}>
+          <ImageAnnotation
+            ref={annotationRef}
+            src={annotation.src}
+            title={annotation.name || '图片标注'}
+            onClose={closeAnnotation}
+            onStrokeCountChange={setAnnotationStrokes}
+          />
+        </div>
+      )}
     </div>
   )
 }

@@ -17,7 +17,7 @@ export function MermaidPreviewContent({
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
       <AttachmentPreviewToolbar title={title} onClose={onClose} nested={nested} tone="white" />
-      <div className="min-h-0 flex-1">
+      <div data-capture-region className="min-h-0 flex-1">
         <SvgPreviewContent svgContent={svgContent} onClose={onClose} />
       </div>
     </div>

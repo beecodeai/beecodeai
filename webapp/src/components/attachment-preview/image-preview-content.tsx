@@ -313,7 +313,7 @@ export function ImagePreviewContent({
           />
         }
       />
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
+      <div data-capture-region className="relative flex min-h-0 flex-1 items-center justify-center">
         {failure ? (
           failure.status === 'probing' ? (
             <p className="text-sm text-slate-500">正在确认原因…</p>

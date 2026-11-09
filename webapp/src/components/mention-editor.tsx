@@ -156,9 +156,10 @@ export interface MentionEditorRef {
   focus: () => void
   /** Remove the just-typed @ that opened the external agent sheet. */
   consumeMentionTrigger: () => void
-  /** 在光标处插入若干个上传占位项，光标落在最后一项之后 */
+  /** 在光标处插入若干个上传占位项，光标落在最后一项之后（focus: false 时不抢焦点，截图进标注页用） */
   insertAttachmentPlaceholders: (
     items: Array<{ key: string; name: string; type: 'image' | 'file'; preview?: string | null }>,
+    options?: { focus?: boolean },
   ) => void
   /** 按 key 改节点 attrs（进度 / 就绪 / 失败）；找不到节点就什么都不做 */
   updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
@@ -289,7 +290,8 @@ export function parseMarkdownToNodes(
         nodes.push({
           type: bang ? INLINE_ATTACHMENT_IMAGE : INLINE_ATTACHMENT_FILE,
           attrs: {
-            key: null,
+            // 稳定 key：草稿恢复的图没有本地 File，但标注/替换要靠 key 定位节点；用 attachment id 生成，重开也不变
+            key: `draft-${id}`,
             name: restoreLinkText(rawLabel),
             src: `mention://attachment/${id}`,
             status: 'ready',
@@ -387,9 +389,10 @@ function insertMentionNode(
   const { $from: $fromAfter } = editor.state.selection
   const textAfter = $fromAfter.parent.textContent.slice($fromAfter.parentOffset)
   const addTrailingSpace = !textAfter || !/^\s/.test(textAfter)
+  // 不 focus：插入提及不需要抢焦点，键盘开合由「打开面板时是否有焦点」决定。
+  // 编辑器选区在面板打开前就存在，insertContent 不依赖 DOM 焦点。
   editor
     .chain()
-    .focus()
     .insertContent([
       {
         type: 'mention',
@@ -564,7 +567,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
             .run()
         }
       },
-      insertAttachmentPlaceholders: (items) => {
+      insertAttachmentPlaceholders: (items, options) => {
         if (!editor || !inlineAttachments || items.length === 0) return
         const { $from } = editor.state.selection
         const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
@@ -584,7 +587,9 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
           // 每项后面留一个空格，接着打字不会贴在一起
           nodes.push({ type: 'text', text: ' ' })
         }
-        editor.chain().focus().insertContent(nodes).run()
+        const chain = editor.chain()
+        const withFocus = options?.focus === false ? chain : chain.focus()
+        withFocus.insertContent(nodes).run()
       },
       updateAttachment: (key, patch) => {
         if (!editor) return

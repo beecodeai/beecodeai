@@ -62,7 +62,8 @@ describe('内联附件：解析', () => {
       {
         type: 'attachmentImage',
         attrs: {
-          key: null,
+          // 草稿恢复的图按附件 id 生成稳定 key，点图才能进标注页（不再是 null）
+          key: 'draft-12.png',
           name: '截图.png',
           src: 'mention://attachment/12.png',
           status: 'ready',
@@ -80,7 +81,7 @@ describe('内联附件：解析', () => {
       {
         type: 'attachmentFile',
         attrs: {
-          key: null,
+          key: 'draft-7.pdf',
           name: '规范.pdf',
           src: 'mention://attachment/7.pdf',
           status: 'ready',
