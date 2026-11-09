@@ -66,6 +66,13 @@ const COVERAGE_EXCLUDES = [
       '契约定义侧（methods.ts 定义方法名、computer-routes.ts / transient-routes.ts / gitea-routes.ts 注册 handler）与 Server 侧自测；人侧 computer/* 契约由 Server handler schema 派生，不是跨端消费端',
   },
   {
+    path: 'webapp/android/',
+    kind: 'prefix',
+    skipScan: false,
+    reason:
+      '生成的 Android 工程：app/src/**/assets 下的 Web 打包产物与运行时资产是已扫描源码（webapp/src、deploy）的副本，不是独立的 RPC 消费端；不排除的话门禁结果会取决于「最近有没有构建过」',
+  },
+  {
     path: 'deploy/check-rpc-contract.mjs',
     kind: 'exact',
     skipScan: true,

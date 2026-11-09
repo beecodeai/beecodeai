@@ -287,6 +287,24 @@ test('self-coverage: a computer/* literal outside scan roots and excludes is rep
   assert.deepEqual(gaps, [{ file: 'tools/undeclared-consumer.mjs', methods: ['computer/status'] }])
 })
 
+// 生成产物不是消费端：webapp/android 下打包出来的 JS 会让门禁随「最近有没有构建过」变色（44775 实测）。
+test('self-coverage: generated Android assets are not consumers, undeclared dirs still red', () => {
+  const files = [
+    {
+      file: 'webapp/android/app/src/main/assets/public/assets/index-test123.js',
+      text: "x('computer/status')",
+    },
+    {
+      file: 'webapp/android/app/src/server/assets/runtime/web/assets/index-abc.js',
+      text: "x('computer/status')",
+    },
+    { file: 'docs/tmp-check.js', text: "x('computer/status')" },
+  ]
+  assert.deepEqual(findCoverageGaps({ files, contract }), [
+    { file: 'docs/tmp-check.js', methods: ['computer/status'] },
+  ])
+})
+
 test('self-coverage: a declared scan root with no consumer point is reported', () => {
   const points = [{ file: 'webapp/src/lib/sdk/modules/computer.ts' }]
   assert.deepEqual(findEmptyScanRoots({ points, scanRoots: ['webapp/src', 'webapp/tests'] }), [
