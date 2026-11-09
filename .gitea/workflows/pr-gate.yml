@@ -50,6 +50,9 @@ jobs:
       - name: webapp 静态检查
         run: (cd webapp && npm run check:static)
 
+      - name: 死代码门禁（knip）
+        run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json
+
       - name: deploy 契约检查
         run: |
           node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/acceptance/tests/*.test.mjs

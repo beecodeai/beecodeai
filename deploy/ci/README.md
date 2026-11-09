@@ -33,7 +33,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 ## PR 门禁
 
-`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），约 50 秒；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、RPC 契约、deploy 单测，开源检查（密钥 / 个人邮箱 / 私有词表），以及提交信息里的测试标记。硬超时 3 分钟。
+`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），约 50 秒；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、RPC 契约、deploy 单测、死代码门禁（knip，约 2–3 秒），开源检查（密钥 / 个人邮箱 / 私有词表），以及提交信息里的测试标记。硬超时 3 分钟。
 
 开源检查看的是"本 PR 引入的全部内容"：`git rev-list --objects origin/<base>..HEAD` 里的所有 blob，包括中间提交写进去、后面又删掉的版本。所以"提交了敏感信息、下一个提交删掉"也会被拦住。
 
@@ -87,9 +87,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - **PG 连不上**：这台机器的 PostgreSQL 只监听 `127.0.0.1`（`docker port pg17test` 可见）。workflow 里会把 `PG17_DATABASE_URL` / `PG17_APP_DATABASE_URL` 的 host 换成本机回环再用。
 - **`Cannot find package 'ws'`**：`deploy/acceptance` 有自己的 `package.json`（声明了 `ws`），装依赖时要在那里跑 `npm ci`。不要用软链接、也不要在仓库根加 `node_modules` / `package.json` 来绕过——那是把局部问题变成全局约定。
 - **改限额**：CPU/内存/nice 都在 `beecodeai-ci-runner.service` 里，改完 `daemon-reload` + `restart`。
-## 夜间质量门禁（死代码 / 克隆 / 结构重复）
+## 质量门禁（死代码 / 克隆 / 结构重复）
 
-挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，三个步骤互相独立（`if: always()`）：
+挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，三个步骤互相独立（`if: always()`）。其中死代码门禁在 PR 门禁里也跑同一条命令（只跑这一个，约 2–3 秒），另两项只在夜间报告。
 
 | 步骤 | 命令 | 失败条件 |
 | --- | --- | --- |
