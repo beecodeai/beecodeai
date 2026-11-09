@@ -13,7 +13,7 @@ import {
 import { giteaOrgErrorFor, mapGiteaOrgProbe } from './gitea-org.js'
 import { stopPushMirrorsForRepo } from './gitea-push-mirror.js'
 import * as gitea from './gitea-repo.js'
-import { markRepoMissing, syncRepo } from './gitea-sync.js'
+import { syncRepo } from './gitea-sync.js'
 import { enqueueTeamSync, GITEA_TEAM_SYNC_BUDGET_MS, syncTeam } from './gitea-team-sync.js'
 import type { SecretBox } from './secret-box.js'
 
@@ -219,5 +219,3 @@ export async function convergeRepoRow(
     )
   return { missing: false }
 }
-
-export { markRepoMissing }

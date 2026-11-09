@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { giteaSyncOutbox, repos, teams, users } from '../../src/db/schema.js'
 import {
   claimNextGiteaSync,
-  enqueueAllLiveRepoRows,
   enqueueGiteaSync,
   enqueueTeamRepoRows,
   failGiteaSync,
@@ -68,7 +67,7 @@ describe('gitea sync outbox', () => {
     expect(giteaSyncBackoffMs(20)).toBe(300_000)
   })
 
-  it('owner/syncAll repo predicates share missing and deleted exclusions', async () => {
+  it('owner change registers usable repos and skips missing or deleted ones', async () => {
     const now = Date.now()
     const [user] = await target.database.orm
       .insert(users)
@@ -129,8 +128,6 @@ describe('gitea sync outbox', () => {
     ])
 
     expect(await enqueueTeamRepoRows(target.database.orm, teamId)).toEqual([Number(usable?.id)])
-    await target.database.orm.delete(giteaSyncOutbox)
-    expect(await enqueueAllLiveRepoRows(target.database.orm)).toBe(1)
   })
 
   it('worker records a failure instead of throwing out of the loop', async () => {

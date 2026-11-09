@@ -117,17 +117,6 @@ export async function failGiteaSync(
   return updated.length > 0
 }
 
-/** 移除某个对象的工作（worker 取到 missing 时直接出队）。 */
-export async function removeGiteaSync(
-  db: Db,
-  targetKind: GiteaSyncTargetKind,
-  targetId: number,
-): Promise<void> {
-  await db
-    .delete(giteaSyncOutbox)
-    .where(and(eq(giteaSyncOutbox.targetKind, targetKind), eq(giteaSyncOutbox.targetId, targetId)))
-}
-
 /** 单实例串行 worker 的取任务：一次一条，按到期时间 + id 排序。 */
 export async function claimNextGiteaSync(
   db: Db,
@@ -168,20 +157,4 @@ export async function enqueueTeamRepoRows(db: Db, teamId: number): Promise<numbe
     ids.push(id)
   }
   return ids
-}
-
-/** 「全部同步」：全部未删除活库；同一个排除条件。 */
-export async function enqueueAllLiveRepoRows(db: Db): Promise<number> {
-  const rows = await db
-    .select({ id: repos.id })
-    .from(repos)
-    .where(
-      and(
-        isNull(repos.deletedAt),
-        eq(repos.repoType, 'builtin_gitea'),
-        syncableLiveRepoPredicate(),
-      ),
-    )
-  for (const row of rows) await enqueueGiteaSync(db, 'repo', Number(row.id))
-  return rows.length
 }
