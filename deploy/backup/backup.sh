@@ -179,7 +179,13 @@ ensure_remote_dir() {
 write_status() {
 	local result="$1" phase="$2" message="${3:-}"
 	mkdir -p "$STATUS_DIR"
-	local tmp="$STATUS_DIR/.latest.json.$$"
+	# 备份与演练分开记：写同一个文件时，周日的演练会盖掉当天备份的状态，
+	# 演练失败还会被每日检查读成「备份失败」。
+	local name=latest.json
+	if [[ "$MODE" == drill ]]; then
+		name=latest-drill.json
+	fi
+	local tmp="$STATUS_DIR/.${name}.$$"
 	jq -n \
 		--arg deployment "$DEPLOYMENT" \
 		--arg runId "$RUN_ID" \
@@ -224,7 +230,7 @@ write_status() {
 			keepWeekly: $keepWeekly,
 			remote: { target: "139", result: $remoteResult, message: $remoteMessage, objects: $remoteObjects, uploaded: $remoteTransferred, skipped: $remoteSkipped, deleted: $remoteDeleted, hashMissing: $remoteHashMissing, seconds: $remoteSeconds }
 		}' >"$tmp"
-	mv "$tmp" "$STATUS_DIR/latest.json"
+	mv "$tmp" "$STATUS_DIR/$name"
 	STATUS_WRITTEN=1
 }
 
@@ -256,7 +262,10 @@ cleanup() {
 	if [[ "$code" -ne 0 && "$STATUS_WRITTEN" == 0 ]]; then
 		log "记录失败状态（阶段 $PHASE）"
 		write_status failure "$PHASE" "${FAIL_MESSAGE:-退出码 $code，运行未完成}"
-		upload_status_file || true
+		# 演练状态只落本地：它的用途是给次日检查读，云端那份是备份状态。
+		if [[ "$MODE" == backup ]]; then
+			upload_status_file || true
+		fi
 	fi
 	[[ -n "$WORKDIR" ]] && find "$WORKDIR" -mindepth 1 -delete 2>/dev/null
 	exit "$code"
@@ -270,6 +279,9 @@ on_error() {
 }
 
 trap cleanup EXIT
+# systemd 超时/停止先发 TERM：bash 默认按 0 退出，cleanup 会把“被杀”当成正常结束；
+# 转成 143，让它写失败状态，否则演练卡死被杀时检查仍读到上一轮的 success。
+trap 'exit 143' TERM
 trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 
 preflight() {
@@ -399,9 +411,10 @@ run_drill() {
 	: >"$DRILL_DIR/drill.log"
 
 	PHASE=preflight
-	need="$(dir_bytes "$RESTIC_REPOSITORY")"
+	# 现场 = 下载副本 + 恢复产物，各约一份仓大小；只按仓大小判断会在恢复阶段把盘写满。
+	need="$(( $(dir_bytes "$RESTIC_REPOSITORY") * 2 ))"
 	avail="$(df -B1 --output=avail "$DRILL_DIR" | tail -1 | tr -d ' ')"
-	log "演练空间：需要约 $need 字节，可用 $avail 字节"
+	log "演练空间：需要约 $need 字节（下载副本与恢复产物各一份），可用 $avail 字节"
 	(( avail > need )) || die "演练目录空间不足：需要 $need，可用 $avail"
 
 	# 只在整轮失败时重试 1 次作兜底：断连重试应在 CLI 请求层做，整轮重跑会重列全部分片目录。
@@ -428,11 +441,14 @@ run_drill() {
 
 	dump="$(find "$DRILL_DIR/restore" -name "server-db.dump" -type f | head -1)"
 	[[ -n "$dump" && -s "$dump" ]] || die "恢复后找不到 server-db.dump"
+	SERVER_DB_BYTES="$(stat -c %s "$dump")"
 	if [[ -n "$GITEA_DB_NAME" ]]; then
 		gitea="$(find "$DRILL_DIR/restore" -name "gitea-db.dump" -type f | head -1)"
 		[[ -n "$gitea" && -s "$gitea" ]] || die "恢复后找不到 gitea-db.dump"
+		GITEA_DB_BYTES="$(stat -c %s "$gitea")"
 	fi
 	files="$(find "$DRILL_DIR/restore" -type f | wc -l)"
+	REPOSITORY_BYTES="$(dir_bytes "$repo")"
 	log "恢复出 $files 个文件，快照 $SNAPSHOT_ID"
 }
 
@@ -443,11 +459,12 @@ main() {
 	case "$MODE" in
 	drill)
 		run_drill
-		REMOTE_RESULT=success
 		PHASE=finished
 		write_status success finished ""
-		upload_status_file || true
-		log "恢复演练完成：快照 $SNAPSHOT_ID（下载副本保留在 $DRILL_DIR，下一轮开始会重建）"
+		# 成功后不留现场（下载副本与恢复产物各约 4GB）；失败保留供排查，下一轮开始会重建。
+		rm -rf "$DRILL_DIR/restic" "$DRILL_DIR/restore" 2>/dev/null ||
+			log "清理演练现场失败（下一轮开始会重建）：$DRILL_DIR"
+		log "恢复演练完成：快照 $SNAPSHOT_ID"
 		return 0
 		;;
 	esac

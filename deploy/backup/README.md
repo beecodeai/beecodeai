@@ -77,6 +77,8 @@
     [Install]
     WantedBy=timers.target
 
+装好 service 与 timer 两个文件后：
+
     sudo systemctl daemon-reload
     sudo systemctl enable --now beecodeai-backup-prod.timer
 
@@ -96,7 +98,9 @@
 
 每夜（`02:00`）在快照与 `prune` 之后只调用一次：
 
-    cloud139 -c <配置> mirror --json --heal 3 <本地仓> cloud:<CLOUD139_ROOT>
+    cloud139 -c <配置> mirror --json --delete <本地仓> cloud:<CLOUD139_ROOT>
+
+自愈上限用 CLI 默认的 3 次（`--heal`）；脚本不覆盖它。
 
 命令内部：递归列云端一次（父目录解析结果进程内缓存）→ 与本地仓求差集 → 只传缺的对象 → 用列表里的 `size` + `contentHash` 校验 → 内容寻址对象不一致时自愈（删远端 → 重传 → 复核，上限 `--heal`）→ 输出 JSON。
 
@@ -114,37 +118,54 @@
 
 **不要用 `sync` 做夜间同步**：它每次重新列全部目录算差异（实测 415 秒），且偶发 HTTP 错误时整轮失败、没有重试；`mirror` 把这些都收进命令内部。
 
-状态：`latest.json` 写到 `CLOUD139_ROOT` 的父目录（先 `rm || true` 再 `upload`，避免同名冲突）。字段 = `mirror` 的 JSON + `result`/时间 + 由 `failures` 派生的 `config: ok|failed`。
+状态：备份的 `latest.json` 写到 `CLOUD139_ROOT` 的父目录（先 `rm || true` 再 `upload`，避免同名冲突），字段见 `backup.sh` 的 `write_status`：`result`/`phase`/`message`/`snapshotId`，以及 `remote`（`mirror` 的结果）。演练的 `latest-drill.json` 只落本地，不上传。
 
 token 续期内置在 CLI 里，**不需要 cron，也不做额外预检**：连续 30 天不调用才会过期；真过期时 `mirror` 报错、整轮写 `failure`，看日志重新登录即可。
 
 ## 每周恢复演练
 
-`/etc/systemd/system/beecodeai-backup-drill.service`（每周日 03:00，避开 02:00 备份窗口）：
+`/etc/systemd/system/beecodeai-backup-<部署>-drill.service`：
 
     [Unit]
-    Description=BeecodeAI restore drill (prod)
-    After=docker.service
+    Description=BeecodeAI restore drill (<部署>)
 
     [Service]
     Type=oneshot
-    ExecStart=/usr/local/libexec/beecodeai-backup/backup.sh --config /etc/beecodeai/backup/prod.env --restore-drill
+    ExecStart=/usr/local/libexec/beecodeai-backup/backup.sh --config /etc/beecodeai/backup/<部署>.env --restore-drill
     Nice=10
     IOSchedulingClass=idle
+    # 必须在下一次 02:00 备份前结束：卡住就杀掉并按失败记录，否则会一直占着锁
+    TimeoutStartSec=1h
+
+`/etc/systemd/system/beecodeai-backup-<部署>-drill.timer`（每周日 03:00，避开 02:00 备份窗口）：
+
+    [Unit]
+    Description=Weekly BeecodeAI restore drill (<部署>)
 
     [Timer]
     OnCalendar=Sun *-*-* 03:00:00
-    Persistent=true
+    # 不补跑：开机补跑会和 02:00 备份抢同一把锁，备份会直接跳过
+    Persistent=false
+
+    [Install]
+    WantedBy=timers.target
+
+先写 service、再写 timer，装好后：
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now beecodeai-backup-<部署>-drill.timer
 
 演练只做三件事：
 
-1. 整仓下载（失败只整轮重试 1 次作兜底；断连的请求级重试由 CLI 负责，重跑安全、sync 按大小比差异）；
+1. 从云端整仓下载（失败只整轮重试 1 次作兜底；断连的请求级重试由 CLI 负责，重跑安全、sync 按大小比差异）；
 2. restic snapshots 能列出快照，restore latest 成功——**能恢复就说明仓完整可读**；
 3. 抽查两个 dump：server-db.dump、gitea-db.dump 都存在且非空（不在宿主机跑 pg_restore：宿主机版本比容器里的 PostgreSQL 旧，读不了新格式，会误报）。
 
-不跑 check --read-data，也不再比文件数/期望值：那些既证明不了内容对，还会因为 sync -n 偶发失败而误报。日志每轮清空、每行带时间戳（DRILL_DIR/drill.log），不保留 4GB 现场。
+不跑 check --read-data，也不再比文件数/期望值：那些既证明不了内容对，还会因为 sync -n 偶发失败而误报。
 
-临时目录 DRILL_DIR 需要约**一个仓大小**的空闲空间（当前约 4 GB）。
+状态：演练写 `STATUS_DIR/latest-drill.json`（`mode=drill`，含 `snapshotId` 与恢复出的两个 dump 大小），**不覆盖备份的 `latest.json`**，也不上传云端——云端仓能不能读，演练本身就是结论。成功后删掉下载副本与恢复产物、只留 `DRILL_DIR/drill.log`（cloud139 的同步输出，其余日志进 journal）；失败保留现场供排查，下一轮开始会重建。演练失败的发现方式是每日备份检查：它读 `latest-drill.json`，`result` 不是 `success` 或 `finishedAt` 超过 8 天就报原始错误。
+
+临时目录 DRILL_DIR 需要约**两个仓大小**的空闲空间（下载副本 + 恢复产物，当前约 8 GB）。
 
 U 盘：用 restic 的第二个仓更省事，不必上传整个目录：
 
@@ -180,4 +201,4 @@ restic 快照里存的是绝对路径，先整仓恢复到临时目录：
 - RPO 最多丢一天；RTO 取决于仓体积与下载带宽（4–5 GB 仓 + 4 GB 附件，按 30 分钟估，实测为准）。
 - Gitea 每次备份停机约 5–30 秒（02:00 执行）。脚本用 `trap` 保证失败也把容器拉起来；上一次被强杀留下的停机状态，下次运行会先启动。
 - 云端只增不减：`prune` 删掉的本地包文件在云端仍在，空间随时间增长（每晚约 28 MB，一年约 14 GB，50 GB 约 4 年）。
-- `latest.json` 的 `finishedAt`、`result`、`remote.result` 是给外部检查用的；每天的检查任务读它，不要改格式。上传/校验失败时 `result` 直接是 `failure`。
+- `latest.json`（备份）与 `latest-drill.json`（演练）的 `finishedAt`、`result` 是给外部检查用的；每天的检查读前者，演练结果读后者，不要改格式。上传/校验失败时 `result` 直接是 `failure`。
