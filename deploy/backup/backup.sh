@@ -399,7 +399,7 @@ remote_mirror() {
 }
 
 # 每周真实恢复演练：整仓下载（失败只整轮重试 1 次）→ restore latest → 抽查两个 dump。
-# 能 restore latest 就说明仓完整可读，不再额外断言文件数；失败只留日志。
+# 能 restore latest 就说明仓完整可读，不再额外断言文件数；成功后删掉现场，失败保留供排查。
 
 run_drill() {
 	local repo="$DRILL_DIR/restic"
