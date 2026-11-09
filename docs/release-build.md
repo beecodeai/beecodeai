@@ -41,6 +41,30 @@ macOS 桌面安装包只做本机开发/验收：ad-hoc 签名、不公证，拷
 
 Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。Linux/macOS target 用 `cargo zigbuild` 构建 headless host 并注入 `BEECODEAI_BUILD_ID`；工具链缺失明确失败。构建开始会清 `build/`、`dist/release`、`dist/acceptance` 并重写 `dist/build-info.json`。
 
+## Android 签名
+
+对外分发的 APK 必须用固定密钥签名。Android 只认签名一致才允许覆盖安装；换密钥等于换应用，
+用户必须先卸载，而卸载会清空手机上的服务端数据（数据库、附件、配置）。
+
+密钥库是团队凭证 `app-android-keystore`（凭证 id 37）：别名、口令、证书信息都在凭证说明里，仓库不写这些值。
+先用 `beecodeai credential use --id 37` 物化到本机，再用四个环境变量指过去：
+
+    BEECODEAI_ANDROID_KEYSTORE=<凭证物化出来的密钥库文件路径>
+    BEECODEAI_ANDROID_KEYSTORE_PASSWORD=<口令>
+    BEECODEAI_ANDROID_KEY_ALIAS=<凭证里登记的别名>
+    BEECODEAI_ANDROID_KEY_PASSWORD=<口令>
+
+`prod` 代号的 APK 打 release 变体，上面四个变量缺任一项直接构建失败，不回退调试签名——调试签名的包装不进
+用户已装的正式包，等于发了一个装不上的版本。其它代号的 APK 仍打 debug 变体，方便验收时
+`run-as` 读文件、开 WebView 远程调试。
+
+第五个变量 `BEECODEAI_ANDROID_VERSION_CODE` 不用手填：它由 `deploy/build-products.mjs` 按 buildId 派生后注入。直接调 `webapp/scripts/build-apk.sh` 时要自己给，缺了同样构建失败。
+
+版本字段口径：`versionCode` 由 buildId 的时间戳派生（UTC 分钟数，单调递增，Android 靠它判断升级）；
+`versionName` 就是 buildId，系统「应用信息」页显示它，与 App 关于页看到的是同一个串。
+
+密钥库丢了就再也无法给已装用户升级（他们只能卸载），所以必须长期备份。
+
 ## 手机服务端版 APK
 
 手机服务端版（主机版）需要一份约 138MB 的离线运行时资产（Termux aarch64 包 72 个、Pi 运行时归档、Meilisearch 二进制），

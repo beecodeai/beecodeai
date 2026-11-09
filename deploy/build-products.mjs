@@ -60,6 +60,26 @@ function validBuildId(value) {
 	);
 }
 
+/**
+ * buildId 的时间戳（UTC）换算成 versionCode：分钟数。
+ *
+ * versionCode 是 Android 判断「哪一次构建更新」的唯一依据，必须单调递增。
+ * 从 buildId 派生就不用人工维护版本号，也不会因为忘记递增让新包装不上去；
+ * 上限 2147483647（int32），按分钟数算到 5962 年才用完。
+ */
+export function androidVersionCode(buildId) {
+	if (!validBuildId(buildId)) throw new Error(`buildId 无法解析：${buildId}`);
+	const [, year, month, day, hour, minute, second] = buildIdPattern
+		.exec(buildId)
+		.map(Number);
+	const versionCode = Math.floor(
+		Date.UTC(year, month - 1, day, hour, minute, second) / 60000,
+	);
+	if (versionCode < 1 || versionCode > 2147483647)
+		throw new Error(`versionCode 超出 Android 允许范围：${versionCode}`);
+	return versionCode;
+}
+
 function generateBuildId(gitSha) {
 	const timestamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
 	return `${timestamp}-${gitSha.slice(0, 12)}`;
@@ -751,7 +771,12 @@ export function buildApp(context, deployment, options = {}) {
 	if (options.assetsDir) args.push("--assets-dir", options.assetsDir);
 	args.push("--webapp-dist", webappDist);
 	run(npm, args, {
-		env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId, BEECODEAI_APP_ENV: deployment },
+		env: {
+			...process.env,
+			BEECODEAI_BUILD_ID: context.buildId,
+			BEECODEAI_APP_ENV: deployment,
+			BEECODEAI_ANDROID_VERSION_CODE: String(androidVersionCode(context.buildId)),
+		},
 	});
 	const expected = [
 		isServer ? "beecodeai-app-android-server.apk" : "beecodeai-app-android.apk",

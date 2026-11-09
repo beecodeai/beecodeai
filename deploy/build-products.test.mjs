@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+	androidVersionCode,
 	appendAppServerArtifact,
 	commitStagedArtifacts,
 	DESKTOP_PLATFORMS,
@@ -143,3 +144,26 @@ test("stageArtifactSource 对 build/ 外的源目录只复制、不删除原目�
 	assert.equal(existsSync(join(staged, "keep.bin")), true);
 	rmSync(repoRoot, { recursive: true, force: true });
 });
+
+// versionCode 必须单调递增：Android 靠它判断「升级还是回退」，派生错了新包就装不上去。
+test("versionCode 由 buildId 的时间戳派生", () => {
+	assert.equal(androidVersionCode("20261108141005-d919b2a3735c"), 29902450);
+});
+
+test("versionCode 跨年也递增 1", () => {
+	const endOfYear = androidVersionCode("20261231235959-0123456789ab");
+	const newYear = androidVersionCode("20270101000000-0123456789ab");
+	assert.equal(newYear - endOfYear, 1);
+});
+
+test("versionCode 对非法 buildId 明确失败", () => {
+	assert.throws(() => androidVersionCode("dev"), /无法解析/);
+	assert.throws(() => androidVersionCode("20261301000000-0123456789ab"), /无法解析/);
+	assert.throws(() => androidVersionCode("20261108141005-xyz"), /无法解析/);
+});
+
+test("versionCode 落在 Android 允许范围内", () => {
+	const versionCode = androidVersionCode("20261108141005-d919b2a3735c");
+	assert.ok(versionCode > 0 && versionCode <= 2147483647);
+});
+

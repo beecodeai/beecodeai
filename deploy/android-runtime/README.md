@@ -82,6 +82,17 @@ node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtim
 
 `deploy/build-all.mjs` 只出标准版，不含这个包。
 
+## 升级契约
+
+运行时的 PostgreSQL 大版本是升级契约的一部分：手机上已有的 pgdata 由旧大版本初始化，
+新大版本的 postgres 打不开它，只会报「数据库未能在 60 秒内就绪」，而用户唯一的自救手段是卸载
+（手机上的任务、评论、附件随之丢失）。
+
+所以换 PG 大版本（例如 18 → 19）不能只换二进制，必须同时提供数据迁移：用旧运行时的
+`pg_dump` 导出、装好新运行时后再恢复。Android 端不做运行时版本比对，这条约束靠发版流程守。
+
+其余包（node / bun / python / git / adb / Meilisearch）可以随意升级：它们不持有用户数据的磁盘格式。
+
 ## 升级某个包或 Meilisearch
 
 1. 先删网盘上的旧文件——阿里云盘同名上传不会覆盖，会生成 `(1)` 副本；

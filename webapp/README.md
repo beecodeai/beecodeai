@@ -74,7 +74,7 @@ node deploy/build-app-server.mjs --deployment prod
 `.cache/android-runtime`，准备步骤见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
 产物在 `build/app-server/`。
 
-Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出。APK 内的版本页显示该构建的 Build ID。Gradle `versionCode` / `versionName` 仅是 Android 技术字段，不是 BeeCodeAI 产品版本。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
+Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出。APK 内的版本页显示该构建的 Build ID；Gradle `versionName` 也是同一个 Build ID，所以系统「应用信息」页和 App 关于页看到的是同一个串。`versionCode` 由 Build ID 的时间戳派生（UTC 分钟数），只是 Android 判断升级用的技术字段。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。
 
 `webapp/scripts/build-apk.sh` 是供 `deploy/build-all.mjs` 调用的模块内部构建脚本，需要显式传入 `BEECODEAI_BUILD_ID`、`--deployment <代号>` 和 `--output`，不是另一套正式构建入口。
 
@@ -102,7 +102,7 @@ BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
   ./scripts/build-apk.sh --deployment v6 --output ../dist/app
 ```
 
-脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleStandardDebug -PbeecodeaiDeployment=<代号>`；产物是 `../dist/app/beecodeai-app-android.apk`。
+脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleStandard<变体> -PbeecodeaiDeployment=<代号>`；变体由代号决定：`prod` 是 Release（用固定密钥签名，见 [正式制品构建与安装](../docs/release-build.md)），其它代号是 Debug（可调试）。产物是 `../dist/app/beecodeai-app-android.apk`。
 
 
 ## APK 安装
@@ -241,8 +241,9 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
 | 同步 Android | `BEECODEAI_APP_ENV=<代号> npx cap sync android` |
-| 构建标准版包 | `cd android && ./gradlew assembleStandardDebug -PbeecodeaiDeployment=<代号>` |
-| 构建手机服务端版包 | `cd android && ./gradlew assembleServerDebug -PbeecodeaiDeployment=<代号>` |
+| 构建标准版包（调试） | `cd android && ./gradlew assembleStandardDebug -PbeecodeaiDeployment=<代号>` |
+| 构建手机服务端版包（调试） | `cd android && ./gradlew assembleServerDebug -PbeecodeaiDeployment=<代号>` |
+| 构建对外分发的包 | `node deploy/build-app.mjs --deployment prod`（Release 变体 + 四个签名环境变量，见 [正式制品构建与安装](../docs/release-build.md)） |
 | 同步 iOS | `npm run ios:sync -- --deployment <代号>` |
 | 构建 iOS Simulator App | `npm run ios:build:simulator -- --deployment <代号>` |
 | Xcode 打开 iOS 工程 | `npm run ios:open` |

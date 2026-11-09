@@ -49,6 +49,28 @@ const webappDist = webappDistArg ? resolve(webappDistArg) : undefined
 const editionSuffix = edition === 'server' ? 'Server' : 'Standard'
 const apkSuffix = edition === 'server' ? 'server' : 'standard'
 process.env.BEECODEAI_APP_ENV = deployment
+// 对外分发的包（prod 代号）用固定密钥签名的 release 变体；其它代号保持 debug 变体，
+// 验收时仍能 run-as 读文件、开 WebView 远程调试。缺密钥在动手构建前就失败，不回退调试签名。
+const published = deployment === 'prod'
+if (published) {
+  const missingKeystore = [
+    'BEECODEAI_ANDROID_KEYSTORE',
+    'BEECODEAI_ANDROID_KEYSTORE_PASSWORD',
+    'BEECODEAI_ANDROID_KEY_ALIAS',
+    'BEECODEAI_ANDROID_KEY_PASSWORD',
+  ].filter((name) => !process.env[name])
+  if (missingKeystore.length > 0)
+    throw new Error(
+      `缺少 ${missingKeystore.join('、')}：对外分发的 APK 必须用固定密钥签名（见 docs/release-build.md）`,
+    )
+  // versionCode 平时由 deploy/build-products.mjs 按 buildId 派生后注入；直接调 build-apk.sh 时要自己给。
+  if (!process.env.BEECODEAI_ANDROID_VERSION_CODE)
+    throw new Error(
+      '缺少 BEECODEAI_ANDROID_VERSION_CODE：对外分发的 APK 要用 buildId 派生的 versionCode，直接调 build-apk.sh 时需自己传（见 docs/release-build.md）',
+    )
+}
+const variant = published ? 'Release' : 'Debug'
+const variantDir = variant.toLowerCase()
 
 const outputPath = resolve(output)
 const webOutput = join(webappRoot, 'dist')
@@ -96,7 +118,7 @@ run(npx, ['cap', 'sync', 'android'])
 // 每个 edition 只产一个客户端包：dev 已从客户端身份里去掉了，不再有第二个包。
 run(
   gradle,
-  ['clean', `assemble${editionSuffix}Debug`, `-PbeecodeaiDeployment=${deployment}`],
+  ['clean', `assemble${editionSuffix}${variant}`, `-PbeecodeaiDeployment=${deployment}`],
   join(webappRoot, 'android'),
 )
 
@@ -106,7 +128,7 @@ const apkPath = join(
   `beecodeai-app-android${edition === 'server' ? '-server' : ''}.apk`,
 )
 copyFileSync(
-  join(androidBuild, 'outputs', 'apk', apkSuffix, 'debug', `app-${apkSuffix}-debug.apk`),
+  join(androidBuild, 'outputs', 'apk', apkSuffix, variantDir, `app-${apkSuffix}-${variantDir}.apk`),
   apkPath,
 )
 console.log(`Android APK: ${apkPath}`)

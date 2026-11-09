@@ -10,20 +10,41 @@ def appEnv = project.property('beecodeaiDeployment')
 def standardName = appEnv == 'prod' ? '艺爪编程' : "艺爪编程${appEnv.toUpperCase()}"
 // 手机服务端版要和标准版在启动器里能分开：名称和图标都单独给（图标见 src/server/res）。
 def serverName = '艺爪编程主机'
+// buildId 是这次构建的唯一标识：运行时版本（RUNTIME_BUILD_ID）和系统页的版本名都用它，
+// 不再分别编造 1.0 这类从没发生过的版本号。
+def buildIdForAndroid = System.getenv('BEECODEAI_BUILD_ID') ?: 'dev'
 
 android {
     // namespace 固定不随版本变化（切版本永不动）
     namespace = "com.beecodeai.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    // 对外分发的包必须用固定密钥：Android 只认签名一致才允许覆盖安装，换密钥等于换应用，
+    // 用户必须先卸载（手机上的服务端数据随之清空）。密钥库不入库，路径与口令来自构建环境，
+    // 见 docs/release-build.md。
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv('BEECODEAI_ANDROID_KEYSTORE')
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('BEECODEAI_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('BEECODEAI_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('BEECODEAI_ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     defaultConfig {
         applicationId "com.beecodeai.app.${appEnv}"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // versionCode 只表达「哪一次构建更新」：由构建入口按 buildId 的时间戳派生（UTC 分钟数），
+        // 保持单调递增，Android 才会把覆盖安装当成升级。它不是产品版本，产品版本看 buildId；
+        // 缺省 1 只用于 Android Studio 里不带 BEECODEAI_BUILD_ID 的本地调试。
+        versionCode Integer.parseInt(System.getenv('BEECODEAI_ANDROID_VERSION_CODE') ?: '1')
+        // 版本名就是构建号：系统「应用信息」页显示它，与 App 关于页的 buildId 是同一个字符串。
+        versionName = buildIdForAndroid
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "boolean", "SERVER_EDITION", "false"
-        buildConfigField "String", "RUNTIME_BUILD_ID", "\"${System.getenv('BEECODEAI_BUILD_ID') ?: 'dev'}\""
+        buildConfigField "String", "RUNTIME_BUILD_ID", "\"${buildIdForAndroid}\""
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -45,7 +66,6 @@ android {
             dimension "edition"
             applicationIdSuffix ".server"
             targetSdkVersion 28
-            versionNameSuffix "-server"
             buildConfigField "boolean", "SERVER_EDITION", "true"
             resValue "string", "app_name", serverName
             resValue "string", "title_activity_main", serverName
@@ -60,6 +80,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
         }
     }
 }
