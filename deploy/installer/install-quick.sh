@@ -621,9 +621,9 @@ EXTERNAL_NETWORK=""
 if [ "$ONLY_SERVER" -eq 1 ]; then
   command -v curl >/dev/null 2>&1 || fail "--only-server 需要 curl（用于就绪检查），装好后重跑"
   [ -f "$SERVER_ENV_FILE" ] ||
-    fail "--only-server 需要 $SERVER_ENV_FILE：写入 BEECODEAI_SERVER_DATABASE_URL、BEECODEAI_SERVER_MEILISEARCH_URL、BEECODEAI_SERVER_MEILISEARCH_API_KEY 后重跑"
+    fail "--only-server 需要 ${SERVER_ENV_FILE}：写入 BEECODEAI_SERVER_DATABASE_URL、BEECODEAI_SERVER_MEILISEARCH_URL、BEECODEAI_SERVER_MEILISEARCH_API_KEY 后重跑"
   for key in BEECODEAI_SERVER_DATABASE_URL BEECODEAI_SERVER_MEILISEARCH_URL BEECODEAI_SERVER_MEILISEARCH_API_KEY; do
-    [ -n "$(env_get "$SERVER_ENV_FILE" "$key")" ] || fail "--only-server 需要 $SERVER_ENV_FILE 里的 $key；补上后重跑"
+    [ -n "$(env_get "$SERVER_ENV_FILE" "$key")" ] || fail "--only-server 需要 ${SERVER_ENV_FILE} 里的 ${key}；补上后重跑"
   done
   chmod 600 "$SERVER_ENV_FILE" 2>/dev/null || true
   EXTERNAL_NETWORK=$(env_get "$CONFIG_FILE" EXTERNAL_NETWORK)
@@ -659,7 +659,7 @@ elif [ -z "$PUBLIC_URL" ]; then
 elif [ "$PORT" != "$OLD_PORT" ] && [ "$PUBLIC_URL_AUTO" = "1" ]; then
   PUBLIC_URL="" # 端口变了、地址是自动探测的：按新端口重建
 elif [ "$PORT" != "$OLD_PORT" ]; then
-  warn "端口改成 $PORT 了，但访问地址是你显式指定的 $PUBLIC_URL，安装器不会自动改；要一起改就加 --public-url"
+  warn "端口改成 $PORT 了，但访问地址是你显式指定的 ${PUBLIC_URL}，安装器不会自动改；要一起改就加 --public-url"
 fi
 if [ -z "$PUBLIC_URL" ]; then
   HOST=$(detect_public_host)
@@ -1113,7 +1113,7 @@ install_local_daemon() {
     local configured_url=""
     configured_url=$(daemon_config_server_url)
     if [ -n "$configured_url" ] && [ "$configured_url" != "$PUBLIC_URL" ]; then
-      DAEMON_STATUS="配置的服务器地址是 $configured_url，与本次 $PUBLIC_URL 不一致"
+      DAEMON_STATUS="配置的服务器地址是 ${configured_url}，与本次 $PUBLIC_URL 不一致"
       DAEMON_HINT="登录后到「电脑」页重新安装这台机器（重跑本命令不会改地址）"
       return 1
     fi
@@ -1169,9 +1169,9 @@ fi
 log "  下一步    浏览器打开访问地址，输入登录码，设置管理员密码"
 log ""
 if [ "$ONLY_SERVER" -eq 1 ]; then
-  log "  配置目录  $CONFIG_FILE、$SERVER_ENV_FILE（含数据库与搜索连接信息，请勿删除）"
+  log "  配置目录  ${CONFIG_FILE}、${SERVER_ENV_FILE}（含数据库与搜索连接信息，请勿删除）"
 else
-  log "  配置目录  $CONFIG_FILE（含数据库口令和主密钥，请勿删除）"
+  log "  配置目录  ${CONFIG_FILE}（含数据库口令和主密钥，请勿删除）"
 fi
 log "  版本      $BUILD_ID"
 log "  升级      重跑本命令"

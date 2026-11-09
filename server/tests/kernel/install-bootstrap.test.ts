@@ -114,6 +114,26 @@ it('writes the configured daemon address into the bootstrap script for local acc
   }
 })
 
+/** 找出紧贴非 ASCII 字符的未加花括号变量。 */
+function unbracedVarsBeforeNonAscii(text: string): string[] {
+  const found: string[] = []
+  for (const [index, line] of text.split('\n').entries()) {
+    for (const match of line.matchAll(/\$[A-Za-z_][A-Za-z0-9_]*/g)) {
+      const next = line[(match.index ?? 0) + match[0].length]
+      if (next && next.charCodeAt(0) > 0x7f) found.push(`${index + 1}: ${match[0]}`)
+    }
+  }
+  return found
+}
+
+it('braces shell variables that are followed by non-ASCII text', async () => {
+  // macOS 自带 bash 3.2 在 UTF-8 locale 下会把 `$VAR` 后中文字符的首字节并进变量名，
+  // set -u 下直接 unbound 退出（task 44645）。Linux 的 bash 4/5 不触发，只能靠断言兜住。
+  const response = await getWithHost('/install.sh', 'localhost:9630')
+  expect(response.status).toBe(200)
+  expect(unbracedVarsBeforeNonAscii(response.body)).toEqual([])
+})
+
 it('keeps the request origin in the bootstrap script when it is reachable elsewhere', async () => {
   const response = await getWithHost('/install.sh', '203.0.113.9:9630')
   expect(response.status).toBe(200)
