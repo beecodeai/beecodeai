@@ -35,7 +35,7 @@ const edition = editionIndex >= 0 ? process.argv[editionIndex + 1] : 'standard'
 if (edition !== 'standard' && edition !== 'server')
   throw new Error('非法 --edition（standard|server）')
 // 第三方运行时资产（Termux deb、Pi 归档、Meilisearch 二进制）的本地目录；
-// 默认由 deploy/android-runtime/build.mjs 决定（仓库根 .cache/android-runtime）。
+// 默认由 deploy/android-runtime/build.mjs 决定（本机全局缓存 ~/.cache/beecodeai/android-runtime）。
 const assetsIndex = process.argv.indexOf('--assets-dir')
 const assetsArg = assetsIndex >= 0 ? process.argv[assetsIndex + 1] : undefined
 if (assetsArg?.startsWith('--')) throw new Error('--assets-dir 需要一个目录')

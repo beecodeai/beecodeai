@@ -70,8 +70,8 @@ dist/release/
 node deploy/build-app-server.mjs --deployment prod
 ```
 
-它需要一份离线运行时资产（Termux 包、Pi 归档、Meilisearch 产物，约 138MB），默认读仓库根
-`.cache/android-runtime`，准备步骤见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
+它需要一份离线运行时资产（Termux 包、Pi 归档、Meilisearch 产物，约 162.5 MiB），默认读本机全局缓存
+`~/.cache/beecodeai/android-runtime`，准备步骤见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
 产物在 `build/app-server/`。
 
 Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出。APK 内的版本页显示该构建的 Build ID；Gradle `versionName` 也是同一个 Build ID，所以系统「应用信息」页和 App 关于页看到的是同一个串。`versionCode` 由 Build ID 的时间戳派生（UTC 分钟数），只是 Android 判断升级用的技术字段。Web 与 APP 共用 Vite `base: '/'`；Capacitor 从 `http://localhost/` 加载 APK 内资源。

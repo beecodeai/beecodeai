@@ -80,7 +80,7 @@
         "package": "ca-certificates",
         "version": "1:2026.10.20-1",
         "arch": "all",
-        "file": "ca-certificates_1:2026.10.20-1_all.deb",
+        "file": "ca-certificates_1_2026.10.20-1_all.deb",
         "size": 110132,
         "sha256": "ab8a7fe63293b455c02399ee125eb8a0041e430ccfdf89a5be8317522fdf9107"
       },
@@ -168,7 +168,7 @@
         "package": "fmt",
         "version": "1:12.2.0",
         "arch": "aarch64",
-        "file": "fmt_1:12.2.0_aarch64.deb",
+        "file": "fmt_1_12.2.0_aarch64.deb",
         "size": 183656,
         "sha256": "4a2cb43ab167b32daf0d7978f21c5391d17bce47dae6aa2a8b3a8f958e663ce7"
       },
@@ -360,7 +360,7 @@
         "package": "libcap-ng",
         "version": "2:0.9.6",
         "arch": "aarch64",
-        "file": "libcap-ng_2:0.9.6_aarch64.deb",
+        "file": "libcap-ng_2_0.9.6_aarch64.deb",
         "size": 57472,
         "sha256": "68e8e2a95e5ac061e40717654fe2014042d88bfa2b85455713ed992eb694f89d"
       },
@@ -512,7 +512,7 @@
         "package": "libprotobuf",
         "version": "2:36.2-1",
         "arch": "aarch64",
-        "file": "libprotobuf_2:36.2-1_aarch64.deb",
+        "file": "libprotobuf_2_36.2-1_aarch64.deb",
         "size": 1433000,
         "sha256": "daa3b9169e094644ba95c35d40a5cc283473144decc7dae8396c49cc51440815"
       },
@@ -680,7 +680,7 @@
         "package": "openssl",
         "version": "1:3.6.5",
         "arch": "aarch64",
-        "file": "openssl_1:3.6.5_aarch64.deb",
+        "file": "openssl_1_3.6.5_aarch64.deb",
         "size": 2482764,
         "sha256": "a2fb7856875e63ef6b90442752e05974813372c3ca86d2513a78ea43c67a0f8b"
       },
@@ -824,7 +824,7 @@
         "package": "termux-exec",
         "version": "1:2.5.0-1",
         "arch": "aarch64",
-        "file": "termux-exec_1:2.5.0-1_aarch64.deb",
+        "file": "termux-exec_1_2.5.0-1_aarch64.deb",
         "size": 287356,
         "sha256": "fd6a06a6a74c6fba2d1cec56dc8b5726e6488918322b06fd19fe5cff34b28a5d"
       },

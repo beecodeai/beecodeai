@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import {
 	RuntimeBuildError,
 	copyPrefixFiles,
+	normalizeAssetName,
 	parseDebFileList,
+	parseDebFileName,
 	sha256File,
 	verifyAssets,
 	verifyRuntime,
@@ -61,10 +63,35 @@ test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build
 			assert.match(error.message, /缺少 deb/)
 			assert.match(error.message, /缺少 meilisearch\/v1\.56\.1\/build-info\.json/)
 			assert.match(error.message, /Pi 归档大小不符/)
-			assert.match(error.message, /aliyunpan download/)
+			assert.match(error.message, /cloud139 sync/)
 			return true
 		},
 	)
+})
+
+test('normalizeAssetName 把 epoch 冒号改成下划线，其余名字不变', () => {
+	assert.equal(normalizeAssetName('openssl_1:3.6.5_aarch64.deb'), 'openssl_1_3.6.5_aarch64.deb')
+	assert.equal(normalizeAssetName('ca-certificates_1:2026.10.20-1_all.deb'), 'ca-certificates_1_2026.10.20-1_all.deb')
+	assert.equal(normalizeAssetName('abseil-cpp_20260817.0_aarch64.deb'), 'abseil-cpp_20260817.0_aarch64.deb')
+})
+
+test('parseDebFileName 还原 epoch，按包名/版本/架构切分', () => {
+	assert.deepEqual(parseDebFileName('openssl_1_3.6.5_aarch64.deb'), {
+		package: 'openssl',
+		version: '1:3.6.5',
+		arch: 'aarch64',
+	})
+	assert.deepEqual(parseDebFileName('libcap-ng_2_0.9.6_aarch64.deb'), {
+		package: 'libcap-ng',
+		version: '2:0.9.6',
+		arch: 'aarch64',
+	})
+	assert.deepEqual(parseDebFileName('termux-licenses_2.2_all.deb'), {
+		package: 'termux-licenses',
+		version: '2.2',
+		arch: 'all',
+	})
+	assert.equal(parseDebFileName('termux-licenses.deb'), null)
 })
 
 test('parseDebFileList 只取 prefix 下的相对路径', () => {

@@ -1,27 +1,25 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_ASSETS_DIR, normalizeAssetName, parseDebFileName } from './build.mjs'
 
 /**
  * 按本地资产目录重建 packages.lock.json。
  *
  * 升级运行时包时用它把版本、大小、sha256 一次性写对，避免手抄。
- * 只读本地目录，不联网。
+ * 只读本地目录，不联网；文件名里的 epoch 冒号会被改写成下划线（移动云盘不收冒号）。
  *
  * 用法：node deploy/android-runtime/update-lock.mjs [--assets-dir <目录>]
  */
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '../..')
-const DEFAULT_ASSETS_DIR = join(REPO_ROOT, '.cache/android-runtime')
-
-const DEB_PATTERN = /^(.+?)_(.+?)_(aarch64|all)\.deb$/
 
 /**
  * 网盘上仍留着、但运行时里已经移除的包。
  *
- * 44613 把 iproute2 从运行时移除，但阿里云盘目录里的 deb 还在（删网盘文件需要负责人授权）。
- * 在这里显式排除，保证在干净的 .cache 上重跑 update-lock 得到同一份 lock。
+ * 44613 把 iproute2 从运行时移除，但网盘与老缓存里还留着这个 deb。
+ * 在这里显式排除，保证在带旧副本的目录上重跑 update-lock 得到同一份 lock。
  */
 const EXCLUDED_PACKAGES = new Set(['iproute2'])
 
@@ -39,35 +37,47 @@ function arg(argv, name, fallback) {
 	return value
 }
 
+/** 把文件名里的 epoch 冒号改成下划线；目标名已存在时直接报错，不静默覆盖。 */
+function normalizeDebFile(dir, file) {
+	const name = normalizeAssetName(file)
+	if (name === file) return file
+	const target = join(dir, name)
+	if (existsSync(target)) throw new Error(`文件名只差冒号的重复文件：${file} 与 ${name}`)
+	renameSync(join(dir, file), target)
+	console.log(`规范化文件名：${file} → ${name}`)
+	return name
+}
+
 function parseDebs(assetsDir) {
 	const dir = join(assetsDir, 'debs')
 	if (!existsSync(dir)) throw new Error(`找不到 debs 目录：${dir}`)
-	const files = readdirSync(dir).sort()
+	const names = readdirSync(dir)
+		.filter((file) => file.endsWith('.deb'))
+		.sort()
+		.map((file) => normalizeDebFile(dir, file))
 	const packages = []
 	const unmatched = []
-	for (const file of files) {
-		if (!file.endsWith('.deb')) continue
-		const match = DEB_PATTERN.exec(file)
-		if (!match) {
-			unmatched.push(file)
+	for (const name of names) {
+		const parsed = parseDebFileName(name)
+		if (!parsed) {
+			unmatched.push(name)
 			continue
 		}
-		const [, name, version, arch] = match
-		if (EXCLUDED_PACKAGES.has(name)) {
-			console.warn(`跳过已移除的包：${file}`)
+		if (EXCLUDED_PACKAGES.has(parsed.package)) {
+			console.warn(`跳过已移除的包：${name}`)
 			continue
 		}
-		const path = join(dir, file)
-		packages.push({ package: name, version, arch, file, size: statSync(path).size, sha256: sha256(path) })
+		const path = join(dir, name)
+		packages.push({ ...parsed, file: name, size: statSync(path).size, sha256: sha256(path) })
 	}
-	// 网盘上常留有无版本的旧副本（如 termux-licenses.deb），它们不在 lock 里。
+	// 缓存里可能留有无版本的旧副本（如 termux-licenses.deb），它们不在 lock 里。
 	// 只有在存在同名带版本文件时才跳过，否则就是名字写错，照旧报错。
-	for (const file of unmatched) {
-		const stem = file.slice(0, -'.deb'.length)
-		if (!files.some((other) => other.startsWith(stem + '_'))) {
-			throw new Error(`无法从文件名解析包信息：${file}`)
+	for (const name of unmatched) {
+		const stem = name.slice(0, -'.deb'.length)
+		if (!names.some((other) => other.startsWith(stem + '_'))) {
+			throw new Error(`无法从文件名解析包信息：${name}`)
 		}
-		console.warn(`跳过无版本副本：${file}`)
+		console.warn(`跳过无版本副本：${name}`)
 	}
 	if (packages.length === 0) throw new Error(`debs 目录是空的：${dir}`)
 	// 按包名排序：lock 里一直是这个顺序，按文件名排序会让 libcap / libcap-ng 这类名字互换位置，

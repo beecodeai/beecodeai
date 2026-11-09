@@ -67,11 +67,11 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 
 ## 手机服务端版 APK
 
-手机服务端版（主机版）需要一份约 138MB 的离线运行时资产（Termux aarch64 包 72 个、Pi 运行时归档、Meilisearch 二进制），
+手机服务端版（主机版）需要一份约 162.5 MiB 的离线运行时资产（112 个 Termux aarch64 包、Pi 运行时归档、Meilisearch 二进制与 build-info），
 所以默认不跟着 `build-all` 跑。它有两种构建方式：
 
     # 同批构建（推荐，发布用）：一次 buildId 同时产出 14 条元数据的制品目录与主机版 APK
-    node deploy/build-all.mjs --with-app-server --assets-dir ~/android-runtime
+    node deploy/build-all.mjs --with-app-server --assets-dir ~/.cache/beecodeai/android-runtime
 
     # 从已有制品目录重建 APK（不产出新制品；跨 commit 会被 Git 后缀校验拒绝）
     node deploy/build-app-server.mjs --deployment prod --artifacts build/server-artifacts/<buildId>
@@ -83,10 +83,10 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 补一条 `app-server` 成为 14 条。APK 内嵌的始终是 13 条运行期制品（它自己的 sha256 打不出来），
 14 条只用于 CDN 发布。
 
-资产放在团队阿里云盘 `/构建依赖/` 下的 `android-runtime` 目录（路径含私有标识，不入库；完整路径见团队内部说明），下载到本地后由
-`--assets-dir` 指过去；包名、版本与 sha256 固定在 `deploy/android-runtime/packages.lock.json`，
-构建时逐个校验。准备步骤、没有阿里云盘时的替代路径、升级流程见
-[deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
+资产放在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，用 cloud139 同步到本机全局缓存
+`~/.cache/beecodeai/android-runtime`，再由 `--assets-dir` 指过去；包名、版本与 sha256 固定在
+`deploy/android-runtime/packages.lock.json`，构建时逐个校验。准备步骤、没有 cloud139 时的替代路径、
+升级流程见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
 
 这套资产以前是手工拼的快照：主干新增迁移不会进清单（空库首启崩在 `passwordHash`）、
 adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deploy/android-runtime/build.mjs` 每次从

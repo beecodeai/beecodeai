@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,8 +16,9 @@ import { fileURLToPath } from 'node:url'
  *   web/    本仓库 webapp 构建产物
  *   daemon/ 本仓库 daemon 的 JS bundle（由 usr/bin/bun 执行）
  *
- * 第三方产物（deb 包、Pi 归档、Meilisearch 二进制）不入库：放阿里云盘
- * `/构建依赖/beecodeai-internal/android-runtime/`，下载到本地目录后由 `--assets-dir` 指过来。
+ * 第三方产物（deb 包、Pi 归档、Meilisearch 二进制）不入库：放中国移动云盘
+ * `/构建依赖/beecodeai/android-runtime/`，逐文件存放；同步到本机全局缓存后直接用于构建
+ * （默认就读这个目录，`--assets-dir` 只用于覆盖）。
  * 具体清单与校验值见同目录 packages.lock.json，准备步骤见 README.md。
  *
  * 为什么要这个脚本：这份产物以前是手工拼的快照，主干加迁移后不会更新（0014 缺失）、
@@ -29,9 +31,10 @@ export class RuntimeBuildError extends Error {}
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '../..')
 
-/** 阿里云盘上的固定位置，只用于错误提示与文档对齐。 */
-export const REMOTE_ASSETS_DIR = '/构建依赖/beecodeai-internal/android-runtime'
-export const DEFAULT_ASSETS_DIR = join(REPO_ROOT, '.cache/android-runtime')
+/** 中国移动云盘上的固定位置，只用于错误提示与文档对齐。 */
+export const REMOTE_ASSETS_DIR = '/构建依赖/beecodeai/android-runtime'
+/** 本机全局缓存：同一台机器上的工作区共用，避免每次构建重复下载。 */
+export const DEFAULT_ASSETS_DIR = join(homedir(), '.cache/beecodeai/android-runtime')
 
 /** 必须存在的运行时可执行文件：少一个就说明归档或依赖没准备全。 */
 const REQUIRED_EXECUTABLES = [
@@ -92,6 +95,23 @@ export function sha256File(path) {
 	const hash = createHash('sha256')
 	hash.update(readFileSync(path))
 	return hash.digest('hex')
+}
+
+/**
+ * 移动云盘拒收带 ASCII 冒号的文件名；Debian 版本号只允许字母数字与 . + - : ~，
+ * 不含下划线，所以把 `:` 换成 `_` 是无歧义、可逆的。
+ */
+export function normalizeAssetName(name) {
+	return name.replace(/:/g, '_')
+}
+
+const DEB_FILE_PATTERN = /^(.+?)_(.+?)_(aarch64|all)\.deb$/
+
+/** 按 lock 里的规范化文件名解析包信息；版本段的下划线还原成 epoch 冒号。 */
+export function parseDebFileName(file) {
+	const match = DEB_FILE_PATTERN.exec(file)
+	if (!match) return null
+	return { package: match[1], version: match[2].replace(/_/g, ':'), arch: match[3] }
 }
 
 export function readLock(repoRoot = REPO_ROOT) {
@@ -158,8 +178,9 @@ export function verifyAssets({ assetsDir, lock }) {
 				`本地资产目录不完整：${assetsDir}`,
 				...problems.map((p) => `  - ${p}`),
 				'',
-				`准备方式见 deploy/android-runtime/README.md；有阿里云盘时执行：`,
-				`  aliyunpan download ${REMOTE_ASSETS_DIR} --saveto ${assetsDir}`,
+				`准备方式见 deploy/android-runtime/README.md；同步本机缓存：`,
+				`  cloud139 sync cloud:${REMOTE_ASSETS_DIR} "${assetsDir}" -r`,
+				`  （sha256 不符时先删掉对应文件再同步；sync 只按修改时间与大小判断）`,
 			].join('\n'),
 		)
 	}

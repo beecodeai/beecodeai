@@ -22,7 +22,7 @@
 
 ## 需要准备什么
 
-本地资产目录（默认 `.cache/android-runtime`，可用 `--assets-dir` 或
+本地资产目录（默认本机全局缓存 `~/.cache/beecodeai/android-runtime`，可用 `--assets-dir` 或
 `BEECODEAI_ANDROID_RUNTIME_DIR` 改）：
 
 ```text
@@ -33,10 +33,12 @@
 ```
 
 三类产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
-缺件、大小不符、sha256 不符都会直接失败。
+缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
 
 > 文件名必须与 lock 的 `file` 字段一致（例如 `termux-licenses_2.2_all.deb`，
-> 不是 `termux-licenses.deb`）；网盘上同名覆盖会生成 `(1)` 副本，上传前先删旧文件。
+> 不是 `termux-licenses.deb`）。移动云盘不收 ASCII 冒号，deb 文件名里的 epoch 冒号写成
+> 下划线（`openssl_1:3.6.5_aarch64.deb` → `openssl_1_3.6.5_aarch64.deb`）；`update-lock`
+> 会自动改名，并把 lock 里的 `version` 还原成 `1:...`。
 
 ## 手机上的能力边界（44613）
 
@@ -48,23 +50,22 @@
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
 - 只预装 Pi 引擎，其它引擎在手机上不提供安装。
 
-## 从阿里云盘准备（推荐）
+## 从中国移动云盘准备（推荐）
 
-网盘位置：团队阿里云盘 `/构建依赖/` 下的 `android-runtime` 目录。上级目录名含私有标识，
-仓库不记录完整路径，找维护者要（或在团队内部说明里查）。
+资产在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，按 `debs/`、`pi/`、
+`meilisearch/<版本>/` 逐文件存放。用 cloud139 同步到本机全局缓存：
 
 ```bash
-# 需要先装好并登录 aliyunpan（登录方式见 aliyunpan 技能）
-aliyunpan download <远端目录>/android-runtime --saveto .cache
-mv .cache/构建依赖/<远端目录>/android-runtime .cache/android-runtime
-rm -rf .cache/构建依赖
+cloud139 sync cloud:/构建依赖/beecodeai/android-runtime ~/.cache/beecodeai/android-runtime -r
 ```
 
-`aliyunpan download` 会保留远端目录层级，所以下载后要挪一次；`.cache/` 已在 `.gitignore`。
+`sync` 会递归下载，按修改时间与大小判断差异：与远端一致的文件跳过，不一致的重新拉。
+内容损坏但时间和大小都没变时它发现不了，构建的 sha256 校验会直接失败，删掉对应文件再同步即可。
+同一台机器上的所有工作区共用这份缓存。cloud139 的安装、登录与续期见团队手册。
 
-## 没有阿里云盘时
+## 没有 cloud139 时
 
-1. 找有网盘权限的同事要分享链接（`aliyunpan share set`），下载后按上面的目录结构放好；
+1. 从移动云盘网页版按上面的目录结构逐个下载到缓存，文件名必须与 lock 的 `file` 字段一致；
 2. 或按 `packages.lock.json` 里的包名+版本自己从 Termux 官方源下载
    （`https://packages.termux.dev/apt/termux-main`）。上游只保留当前版本，旧版本会 404，
    下到之后必须用 lock 的 sha256 校验；
@@ -74,7 +75,7 @@ rm -rf .cache/构建依赖
 ## 打包
 
 ```bash
-node deploy/build-app-server.mjs --deployment prod                    # 默认读 .cache/android-runtime
+node deploy/build-app-server.mjs --deployment prod                    # 默认读全局缓存
 node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
 ```
 
@@ -95,10 +96,13 @@ node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtim
 
 ## 升级某个包或 Meilisearch
 
-1. 先删网盘上的旧文件——阿里云盘同名上传不会覆盖，会生成 `(1)` 副本；
-2. 上传新文件；
-3. 更新 `packages.lock.json`：`node deploy/android-runtime/update-lock.mjs`（按本地目录重算版本、大小、sha256）；
-4. 跑一次打包命令，校验不过会直接失败并列出全部问题。
+1. 从上游下载新包放进缓存（deb 文件名里的 epoch 冒号改写成下划线，`update-lock` 也会自动改）；
+2. 如果新包与云端文件同名，先删远端旧文件：
+   `cloud139 rm -y /构建依赖/beecodeai/android-runtime/debs/<旧文件名>`
+   （`upload -f` 不会替换，会加时间戳另存）；
+3. 上传新文件：`cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/debs`；
+4. 更新 `packages.lock.json`：`node deploy/android-runtime/update-lock.mjs`（按本地目录重算版本、大小、sha256）；
+5. 跑一次打包命令，校验不过会直接失败并列出全部问题。
 
 ## 构建时的校验（防复发）
 
