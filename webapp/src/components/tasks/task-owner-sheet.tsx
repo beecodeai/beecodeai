@@ -59,7 +59,7 @@ export function TaskOwnerSheet({
   const items: PickerItem[] = candidates.map((user) => ({
     id: user.id,
     label: user.id === currentUserId ? `${user.displayName}（我）` : user.displayName,
-    subtitle: user.email,
+    subtitle: user.account,
   }))
 
   return (

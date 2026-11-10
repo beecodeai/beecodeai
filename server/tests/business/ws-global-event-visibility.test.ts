@@ -44,13 +44,13 @@ describe('WS global event visibility', () => {
     return { status: response.status, body: (await response.json()) as Record<string, any> }
   }
 
-  const seedHuman = async (email: string, superAdmin = false): Promise<Human> => {
+  const seedHuman = async (account: string, superAdmin = false): Promise<Human> => {
     const token = randomBytes(32).toString('base64url')
     const tokenHash = createHash('sha256').update(token, 'utf8').digest()
     const now = Date.now()
     const [user] = await target.query<{ id: number }>(
-      'INSERT INTO "users" ("email","displayName","status","isSuperAdmin","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$5) RETURNING "id"',
-      [email, email, 'active', superAdmin, now],
+      'INSERT INTO "users" ("account","displayName","status","isSuperAdmin","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$5) RETURNING "id"',
+      [account, account, 'active', superAdmin, now],
     )
     if (!user) throw new Error('seed user failed')
     await target.query(

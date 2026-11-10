@@ -23,7 +23,7 @@ export function AccountManagement() {
   const users = useUserStore((s) => s.users)
   const fetchUsers = useUserStore((s) => s.fetchUsers)
   const [actions, setActions] = useState<AccountAction[]>([])
-  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteAccount, setInviteAccount] = useState('')
   const [result, setResult] = useState<AccountActionResult | null>(null)
   const [revokingActionId, setRevokingActionId] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -47,15 +47,15 @@ export function AccountManagement() {
     if (!client) return
     setError('')
     try {
-      const value = await client.user.createInvite(inviteEmail)
+      const value = await client.user.createInvite(inviteAccount)
       setResult({
-        email: inviteEmail.trim().toLowerCase(),
+        account: inviteAccount.trim().toLowerCase(),
         code: value.inviteCode,
         url: value.inviteUrl,
         expiresAt: value.expiresAt,
         kind: 'invite',
       })
-      setInviteEmail('')
+      setInviteAccount('')
       await load()
     } catch (cause) {
       setError(friendlyError(cause))
@@ -93,12 +93,14 @@ export function AccountManagement() {
         </p>
         <div className="mt-3 flex gap-2">
           <Input
-            value={inviteEmail}
-            onChange={(event) => setInviteEmail(event.target.value)}
-            type="email"
-            placeholder="用户邮箱"
+            value={inviteAccount}
+            onChange={(event) => setInviteAccount(event.target.value)}
+            type="text"
+            inputMode="email"
+            autoCapitalize="none"
+            placeholder="用户名或邮箱"
           />
-          <Button onClick={() => void createInvite()} disabled={inviteEmail.trim().length === 0}>
+          <Button onClick={() => void createInvite()} disabled={inviteAccount.trim().length === 0}>
             <UserPlus size={16} className="mr-1" />
             邀请
           </Button>
@@ -125,7 +127,7 @@ export function AccountManagement() {
                   {user.displayName}
                   {self && <span className="ml-2 text-xs text-primary">本人</span>}
                 </div>
-                <div className="text-scroll text-sm text-muted-foreground">{user.email}</div>
+                <div className="text-scroll text-sm text-muted-foreground">{user.account}</div>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
                 <span>{user.isSuperAdmin ? '超级管理员' : '普通用户'}</span>
@@ -145,7 +147,7 @@ export function AccountManagement() {
               className="flex items-center justify-between border-b border-border py-2 text-sm last:border-0"
             >
               <span>
-                {action.actionType === 'invite' ? '邀请' : '密码重置'} · {action.email}
+                {action.actionType === 'invite' ? '邀请' : '密码重置'} · {action.account}
               </span>
               <div className="flex items-center gap-2">
                 <span className="text-muted-foreground">{statusLabel(action.status)}</span>
@@ -172,7 +174,7 @@ export function AccountManagement() {
 
 function friendlyError(cause: unknown): string {
   const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : ''
-  if (code === 'AccountAlreadyExists') return errorText(cause, '该邮箱已有账号，请直接登录')
+  if (code === 'AccountAlreadyExists') return errorText(cause, '该账号已存在，请直接登录')
   if (code === 'AccountDisabled') return errorText(cause, '该账号已停用，请先恢复后再操作')
   if (code === 'CannotDisableSelf') return errorText(cause, '不能停用当前登录账号')
   if (code === 'LastSuperAdmin') return errorText(cause, '至少需要保留一名启用的超级管理员')

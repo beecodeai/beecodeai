@@ -10,31 +10,31 @@ import { accountActions, users } from '../db/schema.js'
 import { sha256 } from '../hash.js'
 import type { HandlerCtx } from '../rpc.js'
 
-/** 登录失败的 actor：email 命中用户则 user，否则 anonymous；查询异常降级 anonymous，绝不抛错。 */
+/** 登录失败的 actor：account 命中用户则 user，否则 anonymous；查询异常降级 anonymous，绝不抛错。 */
 async function resolveLoginFailure(
   ctx: HandlerCtx,
   params: Record<string, unknown>,
 ): Promise<AuditFailureInfo | null> {
-  const raw = params.email
+  const raw = params.account
   if (typeof raw !== 'string') return null
-  const email = raw.trim().toLowerCase()
-  if (email.length === 0) return null
+  const account = raw.trim().toLowerCase()
+  if (account.length === 0) return null
   try {
     const [user] = await ctx.deps.db.orm
       .select({ id: users.id, displayName: users.displayName })
       .from(users)
-      .where(eq(users.email, email))
+      .where(eq(users.account, account))
       .limit(1)
     if (user)
       return {
         actor: { type: 'user', userId: user.id, name: user.displayName },
-        targetId: email,
+        targetId: account,
         targetName: user.displayName,
       }
   } catch (error) {
     console.error('[audit] auth/login failure actor lookup failed', error)
   }
-  return { actor: { type: 'anonymous' }, targetId: email }
+  return { actor: { type: 'anonymous' }, targetId: account }
 }
 
 /** changePassword 参数没有 userId，失败 target 取当前登录人。 */
@@ -91,7 +91,7 @@ const audited: readonly AuditMethod[] = [
     method: 'user/createInvite',
     targetType: 'accountAction',
     failureAudited: true,
-    targetIdParam: 'email',
+    targetIdParam: 'account',
   },
   {
     method: 'user/createPasswordReset',

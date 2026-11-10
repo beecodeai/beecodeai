@@ -26,7 +26,7 @@ const TEAM_LIST_FIELDS = [
   'updatedAt',
 ] as const
 
-const TEAM_MEMBER_FIELDS = ['userId', 'displayName', 'email', 'status'] as const
+const TEAM_MEMBER_FIELDS = ['userId', 'displayName', 'account', 'status'] as const
 const TEAM_AGENT_FIELDS = [
   'agentId',
   'name',

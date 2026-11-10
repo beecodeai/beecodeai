@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { accountToEmail } from '../../src/account-email.js'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -404,8 +405,8 @@ describe('IdP session lifecycle', () => {
 
 describe('full authorization code flow', () => {
   it('issues code, exchanges with client_secret_basic, and userinfo sub matches id_token', async () => {
-    const user = await target.one<{ id: number; email: string }>(
-      'SELECT "id", "email" FROM "users" LIMIT 1',
+    const user = await target.one<{ id: number; account: string }>(
+      'SELECT "id", "account" FROM "users" LIMIT 1',
     )
     if (!user) throw new Error('seeded user missing')
 
@@ -445,8 +446,8 @@ describe('full authorization code flow', () => {
     expect(payload.iss).toBe(base)
     expect(payload.aud).toBe(CLIENT_ID)
     expect(payload.sub).toBe(String(user.id))
-    expect(payload.preferred_username).toBe(preferredUsername(user.email, user.id))
-    expect(payload.email).toBe(user.email)
+    expect(payload.preferred_username).toBe(preferredUsername(user.account, user.id))
+    expect(payload.email).toBe(accountToEmail(user.account))
     expect(payload.email_verified).toBe(true)
     expect(payload[OIDC_GROUP_CLAIM]).toEqual([OIDC_SUPERADMIN_GROUP])
 

@@ -30,8 +30,8 @@ async function ok<T>(response: APIResponse, method: string): Promise<T> {
   return (await response.json()) as T
 }
 
-async function login(request: APIRequestContext, email: string, password: string) {
-  return ok<SessionResult>(await post(request, 'auth/login', { email, password }), 'auth/login')
+async function login(request: APIRequestContext, account: string, password: string) {
+  return ok<SessionResult>(await post(request, 'auth/login', { account, password }), 'auth/login')
 }
 
 function websocketUrl(): string {
@@ -183,13 +183,13 @@ async function seedLegacyBossComment(taskId: number): Promise<void> {
 test('one Human keeps independent HTTP, WS and file access across three logins', async ({
   request,
 }) => {
-  const email = process.env.ST5_HUMAN_EMAIL!
+  const account = process.env.ST5_HUMAN_ACCOUNT!
   const password = process.env.ST5_HUMAN_PASSWORD!
   expect((await post(request, 'auth/me', {})).status()).toBe(401)
   await expectAnonymousWebSocketRejected()
-  const sessionA = await login(request, email, password)
-  const sessionB = await login(request, email, password)
-  const sessionC = await login(request, email, password)
+  const sessionA = await login(request, account, password)
+  const sessionB = await login(request, account, password)
+  const sessionC = await login(request, account, password)
   expect(
     new Set([sessionA.authSession.id, sessionB.authSession.id, sessionC.authSession.id]).size,
   ).toBe(3)
@@ -230,18 +230,18 @@ test('two Humans see canonical display names and per-Session file URLs in the re
   browser,
   request,
 }) => {
-  const adminEmail = process.env.ST5_HUMAN_EMAIL!
+  const adminAccount = process.env.ST5_HUMAN_ACCOUNT!
   const adminPassword = process.env.ST5_HUMAN_PASSWORD!
   const memberEmail = `${runPrefix}-member@example.test`
   const memberPassword = 'member-password'
-  const admin = await login(request, adminEmail, adminPassword)
+  const admin = await login(request, adminAccount, adminPassword)
   const invite = await ok<{ inviteCode: string }>(
-    await post(request, 'user/createInvite', { email: memberEmail }, admin.token),
+    await post(request, 'user/createInvite', { account: memberEmail }, admin.token),
     'user/createInvite',
   )
   const member = await ok<SessionResult>(
     await post(request, 'auth/completeInvite', {
-      email: memberEmail,
+      account: memberEmail,
       inviteCode: invite.inviteCode,
       displayName: 'ST5 Member',
       password: memberPassword,

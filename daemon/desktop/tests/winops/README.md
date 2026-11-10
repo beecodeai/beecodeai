@@ -19,7 +19,7 @@
 
 在 session 1 里经计划任务 /IT 运行（见同目录 run.cmd）。t5 分 Run A/Run B 两次跑，**每次都由 run.cmd 重启 app**；app 进程 env 在启动时固定，harness env 必须 start 前设好，不能在同一进程里先跑 entry 后跑 harness。
 
-    set BEECODEAI_EMAIL=... & set BEECODEAI_PASSWORD=...
+    set BEECODEAI_ACCOUNT=... & set BEECODEAI_PASSWORD=...
 
     rem Run A 真实入口：打印预览证据（不设 harness env）
     set WINOP_PDF_MODE=entry
@@ -105,7 +105,7 @@ UIA harness 适合整窗/安装/多步流程；CDP 适合页面内部状态的�
     set WINOP_TITLE_RE=\u827a\u722a\u7f16\u7a0bT4LLM
     set WINOP_OUT=<evidence>\llm
     set WINOP_BUILD_ID=<安装后读回的 buildId>
-    set BEECODEAI_EMAIL=<验收账号>
+    set BEECODEAI_ACCOUNT=<验收账号>
     set WINOP_SECRETS_FILE=<0600 KEY=VALUE>
     set WINOP_PROVIDER_NAME=<唯一 Provider 名；重名会让「创建」按钮 disabled>
     rem provenance 元数据（可全给；缺省从环境读）

@@ -102,7 +102,7 @@ describe('Human transport authentication and projections', () => {
     base = `http://127.0.0.1:${address.port}`
     const bootstrap = await rpc('auth/bootstrap', {
       bootstrapCode: 'TESTCODE',
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       displayName: '管理员',
       password: 'password',
     })
@@ -122,14 +122,14 @@ describe('Human transport authentication and projections', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
-  async function seedHuman(email: string, displayName: string, byte: number) {
+  async function seedHuman(account: string, displayName: string, byte: number) {
     const token = Buffer.alloc(32, byte).toString('base64url')
     const tokenHash = createHash('sha256').update(token, 'utf8').digest()
     const now = Date.now()
     const user = await target.one<{ id: number }>(
-      `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt")
+      `INSERT INTO "users" ("account","displayName","status","passwordHash","createdAt","updatedAt")
        VALUES ($1,$2,'active','test-only',$3,$3) RETURNING "id"`,
-      [email, displayName, now],
+      [account, displayName, now],
     )
     const authSession = await target.one<{ id: number }>(
       `INSERT INTO "authSessions" ("userId","tokenHash","createdAt") VALUES ($1,$2,$3) RETURNING "id"`,
@@ -585,7 +585,7 @@ describe('Human transport authentication and projections', () => {
     }
 
     const second = await rpc('auth/login', {
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       password: 'password',
     })
     const events = await rpc(
@@ -763,7 +763,7 @@ describe('Human transport authentication and projections', () => {
 
   it('authenticates WS before upgrade, selects only the constant protocol, and closes revoked Sessions', async () => {
     const second = await rpc('auth/login', {
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       password: 'password',
     })
     const firstWs = await connect(ownerToken)
@@ -817,7 +817,7 @@ describe('Human transport authentication and projections', () => {
         const owner = await deps.humanAuth.authenticateHumanToken(ownerToken)
         const reset = await deps.humanAuth.createPasswordReset(member.userId, owner.userId)
         await rpc('auth/completePasswordReset', {
-          email: `${action}@example.test`,
+          account: `${action}@example.test`,
           resetCode: reset.resetCode,
           password: 'replacement password',
         })
@@ -829,7 +829,7 @@ describe('Human transport authentication and projections', () => {
 
   it('keeps the current session file link after password change and invalidates other sessions', async () => {
     const second = await rpc('auth/login', {
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       password: 'password',
     })
     const form = new FormData()
@@ -890,7 +890,7 @@ describe('Human transport authentication and projections', () => {
       { token: ownerToken },
     )
     const second = await rpc('auth/login', {
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       password: 'password',
     })
     const sockets = [await connect(ownerToken), await connect(second.body.token)]
@@ -969,7 +969,7 @@ describe('Human transport authentication and projections', () => {
 
   it('does not let a revoked Session cross the pending WS upgrade window', async () => {
     const second = await rpc('auth/login', {
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       password: 'password',
     })
     const original = deps.humanAuth.authenticateHumanToken.bind(deps.humanAuth)

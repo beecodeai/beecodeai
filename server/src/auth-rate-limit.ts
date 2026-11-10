@@ -1,8 +1,9 @@
 import { LRUCache } from 'lru-cache'
+import { accountKey } from './account.js'
 import { RpcError } from './errors.js'
 import type { HandlerCtx } from './rpc.js'
 
-/** 账号维度（公开入口按 email，changePassword 按 userId）：容量 10、每 18s 补 1（稳态 4,800/天，等价固定窗口 3 分钟）。 */
+/** 账号维度（公开入口按 account，changePassword 按 userId）：容量 10、每 18s 补 1（稳态 4,800/天，等价固定窗口 3 分钟）。 */
 export const AUTH_RATE_LIMIT_ACCOUNT_CAPACITY = 10
 export const AUTH_RATE_LIMIT_ACCOUNT_REFILL_MS = 18_000
 /** 来源 IP 维度：容量 60、每 3s 补 1（稳态 28,800/天），所有启用限流的入口合计（当前 5 个公开入口 + 认证的 changePassword）。 */
@@ -37,8 +38,8 @@ export function isAuthRateLimitedMethod(method: string): boolean {
 /**
  * 取账号维度标识：
  * - changePassword 是已认证入口，取 principal.userId（同账号所有会话共享一个桶），不读 params；
- * - 其余公开入口取 params.email（trim + lowercase，与 EmailSchema 口径一致）：只接受普通对象，
- *   null/数组/标量一律返回 undefined（按无 email、只按 IP 处理），不得抛错。
+ * - 其余公开入口取 params.account（trim + lowercase，与 normalizeAccount 口径一致）：只接受普通对象，
+ *   null/数组/标量一律返回 undefined（按无账号、只按 IP 处理），不得抛错。
  */
 export function authRateLimitIdentifier(
   method: string,
@@ -49,10 +50,9 @@ export function authRateLimitIdentifier(
   if (method === 'auth/changePassword')
     return principal === undefined ? undefined : String(principal.userId)
   if (typeof params !== 'object' || params === null || Array.isArray(params)) return undefined
-  const email = (params as Record<string, unknown>).email
-  if (typeof email !== 'string') return undefined
-  const normalized = email.trim().toLowerCase()
-  return normalized.length > 0 ? normalized : undefined
+  const account = (params as Record<string, unknown>).account
+  if (typeof account !== 'string') return undefined
+  return accountKey(account)
 }
 
 export function isAuthRateLimitFailure(method: string, error: unknown): boolean {
@@ -137,8 +137,8 @@ export class AuthRateLimiter {
   ): BucketSpec[] {
     const specs: BucketSpec[] = []
     if (identifier !== undefined) {
-      // 公开入口的账号键是 email；已认证的 changePassword 用 userId，避免与 email 键语义混淆。
-      const accountKind = method === 'auth/changePassword' ? 'user' : 'email'
+      // 公开入口的账号键是 account；已认证的 changePassword 用 userId，避免与账号键语义混淆。
+      const accountKind = method === 'auth/changePassword' ? 'user' : 'account'
       specs.push({
         key: `${method}:${accountKind}:${identifier}`,
         capacity: AUTH_RATE_LIMIT_ACCOUNT_CAPACITY,

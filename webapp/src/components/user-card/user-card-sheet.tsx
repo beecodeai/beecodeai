@@ -81,7 +81,7 @@ export function UserCardSheet() {
               </div>
             </DrawerHeader>
             <div className="px-4 pb-6">
-              <InfoRow label="邮箱" value={user.email} />
+              <InfoRow label="账号" value={user.account} />
               {user.status === 'disabled' && <InfoRow label="状态" value="已停用" destructive />}
               <button
                 type="button"

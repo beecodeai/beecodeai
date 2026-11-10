@@ -62,7 +62,7 @@ describe.sequential('auth rate limit over HTTP', () => {
       'auth/bootstrap',
       {
         bootstrapCode: BOOTSTRAP_CODE,
-        email: 'admin@beecodeai.local',
+        account: 'admin',
         displayName: '管理员',
         password: PASSWORD,
       },
@@ -70,17 +70,13 @@ describe.sequential('auth rate limit over HTTP', () => {
     )
     expect(bootstrap.status).toBe(200)
     ownerId = bootstrap.body.user.id as number
-    const login = await post(
-      'auth/login',
-      { email: 'admin@beecodeai.local', password: PASSWORD },
-      '10.0.0.1',
-    )
+    const login = await post('auth/login', { account: 'admin', password: PASSWORD }, '10.0.0.1')
     expect(login.status).toBe(200)
     ownerToken = login.body.token as string
 
     const invite = await deps.humanAuth.createInvite('member@example.test', ownerId)
     const member = await deps.humanAuth.completeInvite({
-      email: 'member@example.test',
+      account: 'member@example.test',
       inviteCode: invite.inviteCode,
       displayName: 'Member',
       password: PASSWORD,
@@ -98,19 +94,11 @@ describe.sequential('auth rate limit over HTTP', () => {
   it('returns 401 for ten wrong passwords and 429 with a readable wait afterwards', async () => {
     const ip = '10.0.0.10'
     for (let i = 0; i < 10; i += 1) {
-      const response = await post(
-        'auth/login',
-        { email: 'admin@beecodeai.local', password: 'wrong' },
-        ip,
-      )
+      const response = await post('auth/login', { account: 'admin', password: 'wrong' }, ip)
       expect(response.status, `attempt ${i + 1}`).toBe(401)
       expect(response.body.code).toBe('PasswordIncorrect')
     }
-    const blocked = await post(
-      'auth/login',
-      { email: 'admin@beecodeai.local', password: 'wrong' },
-      ip,
-    )
+    const blocked = await post('auth/login', { account: 'admin', password: 'wrong' }, ip)
     expect(blocked.status).toBe(429)
     expect(blocked.body.code).toBe('TooManyRequests')
     expect(blocked.body.data.retryAfterSeconds).toBeGreaterThanOrEqual(1)
@@ -130,16 +118,12 @@ describe.sequential('auth rate limit over HTTP', () => {
   it('blocks one account without affecting another account from the same IP', async () => {
     const ip = '10.0.0.30'
     for (let i = 0; i < 10; i += 1)
-      await post('auth/login', { email: 'admin@beecodeai.local', password: 'wrong' }, ip)
-    const ownerBlocked = await post(
-      'auth/login',
-      { email: 'admin@beecodeai.local', password: PASSWORD },
-      ip,
-    )
+      await post('auth/login', { account: 'admin', password: 'wrong' }, ip)
+    const ownerBlocked = await post('auth/login', { account: 'admin', password: PASSWORD }, ip)
     expect(ownerBlocked.status).toBe(429)
     const memberOk = await post(
       'auth/login',
-      { email: 'member@example.test', password: PASSWORD },
+      { account: 'member@example.test', password: PASSWORD },
       ip,
     )
     expect(memberOk.status).toBe(200)
@@ -150,7 +134,7 @@ describe.sequential('auth rate limit over HTTP', () => {
     for (let i = 0; i < 80; i += 1) {
       const response = await post(
         'auth/login',
-        { email: 'member@example.test', password: PASSWORD },
+        { account: 'member@example.test', password: PASSWORD },
         ip,
       )
       expect(response.status, `login ${i + 1}`).toBe(200)
@@ -161,7 +145,7 @@ describe.sequential('auth rate limit over HTTP', () => {
     const ip = '10.0.0.50'
     const responses = await Promise.all(
       Array.from({ length: 100 }, () =>
-        post('auth/login', { email: 'admin@beecodeai.local', password: 'wrong' }, ip),
+        post('auth/login', { account: 'admin', password: 'wrong' }, ip),
       ),
     )
     const passwordIncorrect = responses.filter((r) => r.body.code === 'PasswordIncorrect').length
@@ -173,10 +157,10 @@ describe.sequential('auth rate limit over HTTP', () => {
   it('leaves already-authenticated RPC paths unaffected', async () => {
     const ip = '10.0.0.60'
     for (let i = 0; i < 10; i += 1)
-      await post('auth/login', { email: 'admin@beecodeai.local', password: 'wrong' }, ip)
+      await post('auth/login', { account: 'admin', password: 'wrong' }, ip)
     const me = await post('auth/me', {}, ip, ownerToken)
     expect(me.status).toBe(200)
-    expect(me.body.user.email).toBe('admin@beecodeai.local')
+    expect(me.body.user.account).toBe('admin')
   })
 
   it('blocks changePassword after ten wrong current passwords and reports a wait', async () => {
@@ -262,15 +246,11 @@ describe.sequential('auth rate limit over HTTP', () => {
       ownerToken,
     )
     expect(changed.status).toBe(200)
-    const oldLogin = await post(
-      'auth/login',
-      { email: 'admin@beecodeai.local', password: PASSWORD },
-      ip,
-    )
+    const oldLogin = await post('auth/login', { account: 'admin', password: PASSWORD }, ip)
     expect(oldLogin.status).toBe(401)
     const newLogin = await post(
       'auth/login',
-      { email: 'admin@beecodeai.local', password: 'new-password-123' },
+      { account: 'admin', password: 'new-password-123' },
       ip,
     )
     expect(newLogin.status).toBe(200)

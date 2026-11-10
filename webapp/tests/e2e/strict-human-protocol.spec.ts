@@ -1,7 +1,7 @@
 import { type APIRequestContext, expect, test } from '@playwright/test'
 import { WebSocket } from 'ws'
 
-const credentials = { email: 'human@example.test', password: 'password123' }
+const credentials = { account: 'human@example.test', password: 'password123' }
 
 async function login(request: APIRequestContext, serverUrl: string) {
   const response = await request.post(`${serverUrl}/api/auth/login`, { data: credentials })

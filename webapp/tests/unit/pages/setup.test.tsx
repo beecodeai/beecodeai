@@ -111,8 +111,8 @@ describe('SetupScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: '连接' }))
 
     await waitFor(() => expect(onConnect).toHaveBeenCalledWith('https://next.example.test'))
-    // 连接页只负责连服务器：邮箱和密码不在这里出现。
-    expect(screen.queryByLabelText('邮箱')).not.toBeInTheDocument()
+    // 连接页只负责连服务器：账号和密码不在这里出现。
+    expect(screen.queryByLabelText('用户名或邮箱')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('密码')).not.toBeInTheDocument()
   })
 

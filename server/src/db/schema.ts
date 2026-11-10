@@ -21,7 +21,8 @@ export const users = pgTable(
   'users',
   {
     id: id(),
-    email: text('email').notNull(),
+    // 登录账号：用户名，或真实邮箱。两种形态都只做 trim + 小写；不带 @ 的按用户名，带 @ 的按邮箱。
+    account: text('account').notNull(),
     displayName: text('displayName').notNull(),
     status: text('status').notNull(),
     // 预创建的管理员还没认领时没有密码（null）：不能登录，也不参与密码校验。
@@ -36,14 +37,14 @@ export const users = pgTable(
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
-    check('users_email_canonical', sql`${table.email} = lower(trim(${table.email}))`),
-    check('users_email_length', sql`char_length(${table.email}) BETWEEN 3 AND 254`),
+    check('users_account_canonical', sql`${table.account} = lower(trim(${table.account}))`),
+    check('users_account_length', sql`char_length(${table.account}) BETWEEN 1 AND 254`),
     check(
       'users_displayName_nonempty',
       sql`char_length(trim(${table.displayName})) BETWEEN 1 AND 80`,
     ),
     check('users_status', sql`${table.status} IN ('active', 'disabled')`),
-    uniqueIndex('idx_users_email').on(table.email),
+    uniqueIndex('idx_users_account').on(table.account),
   ],
 )
 
@@ -67,7 +68,7 @@ export const accountActions = pgTable(
   {
     id: id(),
     actionType: text('actionType').notNull(),
-    email: text('email').notNull(),
+    account: text('account').notNull(),
     userId: integer('userId'),
     codeHash: bytes('codeHash').notNull(),
     expiresAt: timestamp('expiresAt').notNull(),
@@ -78,13 +79,16 @@ export const accountActions = pgTable(
   },
   (table) => [
     check('accountActions_actionType', sql`${table.actionType} IN ('invite', 'password_reset')`),
-    check('accountActions_email_canonical', sql`${table.email} = lower(trim(${table.email}))`),
+    check(
+      'accountActions_account_canonical',
+      sql`${table.account} = lower(trim(${table.account}))`,
+    ),
     check(
       'accountActions_target',
       sql`(${table.actionType} = 'invite' AND ${table.userId} IS NULL) OR (${table.actionType} = 'password_reset' AND ${table.userId} IS NOT NULL)`,
     ),
     uniqueIndex('idx_accountActions_codeHash').on(table.codeHash),
-    index('idx_accountActions_email_type').on(table.email, table.actionType),
+    index('idx_accountActions_account_type').on(table.account, table.actionType),
     index('idx_accountActions_userId_type').on(table.userId, table.actionType),
     index('idx_accountActions_createdAt_id').on(table.createdAt, table.id),
   ],

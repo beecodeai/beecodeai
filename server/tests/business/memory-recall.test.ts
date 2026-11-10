@@ -46,7 +46,7 @@ async function seed() {
   const db = orm()
   await db.insert(users).values({
     id: 1,
-    email: 'owner@test',
+    account: 'owner@test',
     displayName: 'Owner',
     status: 'active',
     passwordHash: 'x',

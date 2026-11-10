@@ -32,7 +32,7 @@ afterEach(async () => {
 
 async function seed() {
   await target.client.query(`
-    INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
+    INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
       VALUES (1,'owner@test','Owner','active','x',true,1,1),(2,'disabled@test','Disabled','disabled','x',false,1,1),(3,'other@test','Other','active','x',false,1,1);
     INSERT INTO "teams" ("id","ownerUserId","name","description","agentIds","isSystem","deletedAt","createdAt","updatedAt") VALUES
       (10,1,'Team','', '[]',false,NULL,1,1),

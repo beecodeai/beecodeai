@@ -178,11 +178,11 @@ export async function assertRepo(db: ServerOrm, repoId: number) {
 export interface TeamOwnerOut {
   userId: number
   displayName: string | null
-  email: string | null
+  account: string | null
   status: string | null
 }
 
-/** owner 指向的 user 不存在时 displayName/email/status 为 null（显式标记不完整）。 */
+/** owner 指向的 user 不存在时 displayName/account/status 为 null（显式标记不完整）。 */
 export async function resolveTeamOwner(
   db: ServerOrm,
   ownerUserId: unknown,
@@ -190,14 +190,14 @@ export async function resolveTeamOwner(
   if (ownerUserId === null || ownerUserId === undefined) return null
   const userId = Number(ownerUserId)
   const [user] = await db
-    .select({ displayName: users.displayName, email: users.email, status: users.status })
+    .select({ displayName: users.displayName, account: users.account, status: users.status })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1)
   return {
     userId,
     displayName: user ? String(user.displayName) : null,
-    email: user ? String(user.email) : null,
+    account: user ? String(user.account) : null,
     status: user ? String(user.status) : null,
   }
 }
@@ -205,7 +205,7 @@ export async function resolveTeamOwner(
 export interface TeamMemberOut {
   userId: number
   displayName: string
-  email: string
+  account: string
   status: string
 }
 
@@ -222,7 +222,7 @@ export async function teamMembersByTeam(
       teamId: teamMembers.teamId,
       userId: teamMembers.userId,
       displayName: users.displayName,
-      email: users.email,
+      account: users.account,
       status: users.status,
     })
     .from(teamMembers)
@@ -239,7 +239,7 @@ export async function teamMembersByTeam(
     result.get(Number(row.teamId))?.push({
       userId: Number(row.userId),
       displayName: String(row.displayName),
-      email: String(row.email),
+      account: String(row.account),
       status: String(row.status),
     })
   }

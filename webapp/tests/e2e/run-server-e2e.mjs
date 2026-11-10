@@ -41,7 +41,7 @@ async function loadHumanCredentials(path) {
     throw new Error('Human acceptance env file permissions must be 0600 or stricter')
   }
   const fields = new Set([
-    'BEECODEAI_ACCEPTANCE_HUMAN_EMAIL',
+    'BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT',
     'BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD',
   ])
   const values = Object.create(null)
@@ -61,7 +61,7 @@ async function loadHumanCredentials(path) {
     if (!Object.hasOwn(values, name)) throw new Error(`Missing Human acceptance env key: ${name}`)
   }
   return {
-    email: values.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL,
+    account: values.BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT,
     password: values.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD,
   }
 }
@@ -71,8 +71,8 @@ if (!serverUrl) throw new Error('BEECODEAI_SERVER_URL is required')
 const humanEnvFile = requiredFileOption('human-env-file')
 const serverEnvFile = requiredFileOption('server-env-file')
 if (process.argv.length !== 4) throw new Error('Unknown Server E2E option')
-/** 认领后登录的是内置管理员；human-env 里的 email 只用于验收环境配置。 */
-const OWNER_EMAIL = 'admin@beecodeai.local'
+/** 认领后登录的是内置管理员；human-env 里的账号 只用于验收环境配置。 */
+const OWNER_ACCOUNT = 'admin'
 const [{ password: humanPassword }, bootstrapCode] = await Promise.all([
   loadHumanCredentials(humanEnvFile),
   loadBootstrapCode(serverEnvFile),
@@ -108,7 +108,7 @@ try {
   } else {
     assert.equal(health.initialized, true)
     await page.getByRole('heading', { name: '登录艺爪编程' }).waitFor()
-    await page.getByPlaceholder('邮箱').fill(OWNER_EMAIL)
+    await page.getByPlaceholder('填写用户名或邮箱').fill(OWNER_ACCOUNT)
     await page.getByPlaceholder('密码').fill(humanPassword)
     await page.getByRole('button', { name: '登录艺爪编程' }).click()
   }

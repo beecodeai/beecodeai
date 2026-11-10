@@ -27,7 +27,7 @@ set -a; source scripts/playwright-android/.env; set +a
 
 复制 `.env.example` 为 `.env` 填入后执行 `set -a; source .env; set +a`。
 
-ST-9 读取的变量：`ST9_SERVER_URL`、`ST9_HUMAN_TOKEN`、`ST9_LOGIN_EMAIL`、`ST9_LOGIN_PASSWORD`、`ST9_PROVIDER_BASE_URL`；参数：`--device`、`--ready-marker`、`--output-dir`、`--app-package`（要测的 APK 包名，如 `com.beecodeai.app.t44696` 或 `com.beecodeai.app.acceptance`）。
+ST-9 读取的变量：`ST9_SERVER_URL`、`ST9_HUMAN_TOKEN`、`ST9_LOGIN_ACCOUNT`、`ST9_LOGIN_PASSWORD`、`ST9_PROVIDER_BASE_URL`；参数：`--device`、`--ready-marker`、`--output-dir`、`--app-package`（要测的 APK 包名，如 `com.beecodeai.app.t44696` 或 `com.beecodeai.app.acceptance`）。
 
 ## 核心 API
 

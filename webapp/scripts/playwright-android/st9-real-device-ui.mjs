@@ -710,12 +710,12 @@ async function main() {
     await page.locator('#server-url').fill(serverUrl)
     await capture('01-setup-health.png')
     await page.getByRole('button', { name: '连接', exact: true }).click()
-    const loginEmail = process.env.ST9_LOGIN_EMAIL
+    const loginAccount = process.env.ST9_LOGIN_ACCOUNT
     const loginPassword = process.env.ST9_LOGIN_PASSWORD
-    if (loginEmail && loginPassword) {
-      const emailInput = page.getByPlaceholder('邮箱')
-      await emailInput.waitFor({ state: 'visible', timeout: 20_000 })
-      await emailInput.fill(loginEmail)
+    if (loginAccount && loginPassword) {
+      const accountInput = page.getByPlaceholder('填写用户名或邮箱')
+      await accountInput.waitFor({ state: 'visible', timeout: 20_000 })
+      await accountInput.fill(loginAccount)
       await page.getByPlaceholder('密码').fill(loginPassword)
       await page.getByRole('button', { name: '登录艺爪编程', exact: true }).click()
       await page.waitForTimeout(1_000)

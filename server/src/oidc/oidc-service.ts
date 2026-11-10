@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { eq } from 'drizzle-orm'
 import type Provider from 'oidc-provider'
+import { accountToEmail } from '../account-email.js'
 import type { ServerOrm } from '../db/database.js'
 import { users } from '../db/schema.js'
 import { getActiveHumanSession } from '../human-auth.js'
@@ -301,7 +302,7 @@ export class OidcService {
         const [user] = await this.#orm
           .select({
             id: users.id,
-            email: users.email,
+            account: users.account,
             displayName: users.displayName,
             isSuperAdmin: users.isSuperAdmin,
             status: users.status,
@@ -316,9 +317,9 @@ export class OidcService {
           async claims() {
             return {
               sub: String(user.id),
-              preferred_username: preferredUsername(user.email, user.id),
+              preferred_username: preferredUsername(user.account, user.id),
               name: user.displayName,
-              email: user.email,
+              email: accountToEmail(user.account),
               email_verified: true,
               [OIDC_GROUP_CLAIM]: groupClaims(user.isSuperAdmin === true),
             }

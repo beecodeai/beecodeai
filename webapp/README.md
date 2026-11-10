@@ -266,7 +266,7 @@ npm run acceptance:local
 npm run acceptance:local -- --acceptance-env-file=/secure/acceptance.env
 ```
 
-需要空环境（不播种）时使用 `--no-seed`。交互模式还会输出一条 `Login:` 登录链接，其 hash 参数 `acceptance_email` / `acceptance_password` 仅供验收环境预填账号（打开链接即预填，点一次即可登录）；`--defer-computer` 机器模式不输出该行。Runner 的参数、网络边界、进程清理与顶层模块边界回归通过下面的命令执行（含 deploy 侧环境测试）：
+需要空环境（不播种）时使用 `--no-seed`。交互模式还会输出一条 `Login:` 登录链接，其 hash 参数 `acceptance_account` / `acceptance_password` 仅供验收环境预填账号（打开链接即预填，点一次即可登录）；`--defer-computer` 机器模式不输出该行。Runner 的参数、网络边界、进程清理与顶层模块边界回归通过下面的命令执行（含 deploy 侧环境测试）：
 
 ```bash
 npm run test:acceptance:local

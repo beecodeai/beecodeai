@@ -61,7 +61,7 @@ function confirmationDescription(action: ConfirmationAction, isSelf: boolean): s
 
 /**
  * 用户详情 — 公开信息 + 记忆入口；管理操作仅超级管理员可见。
- * 普通成员只能看到名称/角色/状态/邮箱与其他人的记忆。
+ * 普通成员只能看到名称/角色/状态/账号与其他人的记忆。
  */
 export function AccountDetail() {
   const { userId: userIdParam } = useParams<{ userId: string }>()
@@ -135,7 +135,7 @@ export function AccountDetail() {
     try {
       const value = await client.user.createPasswordReset(user.id)
       setResult({
-        email: user.email,
+        account: user.account,
         code: value.resetCode,
         url: value.resetUrl,
         expiresAt: value.expiresAt,
@@ -193,7 +193,7 @@ export function AccountDetail() {
         </div>
 
         <div className="mt-2 bg-background">
-          <InfoRow label="邮箱" value={user.email} />
+          <InfoRow label="账号" value={user.account} />
         </div>
 
         <div className="mt-2 bg-background">
@@ -329,7 +329,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 
 function friendlyError(cause: unknown): string {
   const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : ''
-  if (code === 'AccountAlreadyExists') return errorText(cause, '该邮箱已有账号，请直接登录')
+  if (code === 'AccountAlreadyExists') return errorText(cause, '该账号已存在，请直接登录')
   if (code === 'AccountDisabled') return errorText(cause, '该账号已停用，请先恢复后再操作')
   if (code === 'CannotDisableSelf') return errorText(cause, '不能停用当前登录账号')
   if (code === 'LastSuperAdmin') return errorText(cause, '至少需要保留一名启用的超级管理员')

@@ -11,7 +11,7 @@ const NETWORK_MARKER = 'LOCAL_ACCEPTANCE_NETWORK '
 const READY_MARKER = 'LOCAL_ACCEPTANCE_READY '
 const HUMAN_BOOTSTRAP_CODE = 'st5code1'
 // 认领后登录的是内置管理员（与页面文案一致）。
-const HUMAN_EMAIL = 'admin@beecodeai.local'
+const HUMAN_ACCOUNT = 'admin'
 const HUMAN_PASSWORD = 'st5-password'
 const NETWORK_FIELDS = [
   'daemonPort',
@@ -285,7 +285,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
       env: {
         ...process.env,
         BEECODEAI_SERVER_BOOTSTRAP_CODE: HUMAN_BOOTSTRAP_CODE,
-        BEECODEAI_ACCEPTANCE_HUMAN_EMAIL: HUMAN_EMAIL,
+        BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT: HUMAN_ACCOUNT,
         BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD: HUMAN_PASSWORD,
       },
     }
@@ -374,7 +374,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
           ST5_RUN_PREFIX: prefix,
           ST5_ACCEPTANCE_ENV_FILE: acceptanceEnvFile,
           ST5_HUMAN_BOOTSTRAP_CODE: HUMAN_BOOTSTRAP_CODE,
-          ST5_HUMAN_EMAIL: HUMAN_EMAIL,
+          ST5_HUMAN_ACCOUNT: HUMAN_ACCOUNT,
           ST5_HUMAN_PASSWORD: HUMAN_PASSWORD,
           ST5_DATABASE_NAME: networkMarker.databaseName,
           ST5_PHASE: phase,

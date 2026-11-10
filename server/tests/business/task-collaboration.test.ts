@@ -31,7 +31,7 @@ function computerToken(computerId: number, byte: number): string {
 
 async function userIdByLabel(label: string): Promise<number> {
   const row = await target.one<{ id: number }>(
-    'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" DESC LIMIT 1',
+    'SELECT "id" FROM "users" WHERE "account" LIKE $1 ORDER BY "id" DESC LIMIT 1',
     [`${label}-%`],
   )
   if (!row) throw new Error(`missing user ${label}`)
@@ -160,7 +160,7 @@ async function insertUser(
   options: { status?: 'active' | 'disabled'; isSuperAdmin?: boolean } = {},
 ): Promise<number> {
   const [row] = await target.query<{ id: number }>(
-    'INSERT INTO "users" ("email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,1,1) RETURNING "id"',
+    'INSERT INTO "users" ("account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,1,1) RETURNING "id"',
     [
       label + '-' + Math.random().toString(36).slice(2) + '@test',
       label,

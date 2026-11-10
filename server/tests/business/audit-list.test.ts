@@ -28,7 +28,7 @@ let memberId = 0
 
 async function userIdByLabel(label: string): Promise<number> {
   const row = await target.one<{ id: number }>(
-    'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" DESC LIMIT 1',
+    'SELECT "id" FROM "users" WHERE "account" LIKE $1 ORDER BY "id" DESC LIMIT 1',
     [`${label}-%`],
   )
   if (!row) throw new Error(`missing user ${label}`)

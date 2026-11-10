@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
+import { normalizeAccount } from './account.js'
 import { openDatabase, resolveServerDatabaseUrl, type ServerDatabase } from './db/database.js'
-import { EmailSchema, HumanAuthService, PasswordSchema } from './human-auth.js'
+import { HumanAuthService, PasswordSchema } from './human-auth.js'
 import { HumanSessionRevocations } from './human-session-revocations.js'
 import { RpcError } from './rpc.js'
 
@@ -15,12 +16,12 @@ interface RecoveryDependencies {
   io: RecoveryIo
 }
 
-function emailArgument(argv: readonly string[]): string | null {
-  const index = argv.indexOf('--email')
+function accountArgument(argv: readonly string[]): string | null {
+  const index = argv.indexOf('--account')
   if (
     index < 0 ||
     index === argv.length - 1 ||
-    argv.filter((value) => value === '--email').length !== 1
+    argv.filter((value) => value === '--account').length !== 1
   )
     return null
   return argv[index + 1] ?? null
@@ -30,14 +31,16 @@ export async function runAuthRecovery(
   argv: readonly string[],
   dependencies: RecoveryDependencies,
 ): Promise<number> {
-  const rawEmail = emailArgument(argv)
-  if (rawEmail === null) {
-    dependencies.io.writeError('Usage: auth:recover -- --email <email>')
+  const rawAccount = accountArgument(argv)
+  if (rawAccount === null) {
+    dependencies.io.writeError('Usage: auth:recover -- --account <username|email>')
     return 2
   }
-  const email = EmailSchema.safeParse(rawEmail)
-  if (!email.success) {
-    dependencies.io.writeError('Email is invalid')
+  let account: string
+  try {
+    account = normalizeAccount(rawAccount)
+  } catch {
+    dependencies.io.writeError('Account is invalid')
     return 2
   }
   let password: string
@@ -65,7 +68,7 @@ export async function runAuthRecovery(
       publicUrl: 'http://localhost',
       sessionRevocations: new HumanSessionRevocations(),
     })
-    await service.recoverAccount(email.data, password)
+    await service.recoverAccount(account, password)
     dependencies.io.write('Account recovered; all existing Human sessions were revoked.')
     return 0
   } catch (error) {

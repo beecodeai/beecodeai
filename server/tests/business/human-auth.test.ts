@@ -19,7 +19,7 @@ import {
 const BOOTSTRAP_CODE = 'Ab12-CD!'
 const PASSWORD = 'password'
 /** 预创建出来的内置管理员；认领后它就是唯一的管理员账号。 */
-const OWNER_EMAIL = 'admin@beecodeai.local'
+const OWNER_ACCOUNT = 'admin'
 const OWNER_NAME = '管理员'
 const LEGACY_ARGON2_PHC =
   '$argon2id$v=19$m=19456,t=2,p=1$sltSqwrLRKPSwyo9MdIKPw$Ry5cJm1NZHeg4vzPns5SfhPZCEUzFwKDtoFdQ0CVNVM'
@@ -143,11 +143,11 @@ describe.sequential('Human account domain', () => {
       bootstrapCode: BOOTSTRAP_CODE,
       password: PASSWORD,
     })
-    expect(created.user).toMatchObject({ email: OWNER_EMAIL, displayName: OWNER_NAME })
+    expect(created.user).toMatchObject({ account: OWNER_ACCOUNT, displayName: OWNER_NAME })
     expect(created.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
 
-    const second = await service.login(OWNER_EMAIL, PASSWORD)
-    // admin 是内置管理员的登录别名
+    const second = await service.login(OWNER_ACCOUNT, PASSWORD)
+    // admin 就是默认管理员的账号，不再做别名映射
     const third = await service.login('admin', PASSWORD)
     expect(
       new Set([created.authSession.id, second.authSession.id, third.authSession.id]).size,
@@ -182,8 +182,8 @@ describe.sequential('Human account domain', () => {
     expect(await errorCode(service.authenticateHumanToken(third.token))).toBe('HumanSessionInvalid')
     expect(revocations.flat()).toContain(third.authSession.id)
     expect(revocations.flat()).not.toContain(created.authSession.id)
-    expect(await errorCode(service.login(OWNER_EMAIL, PASSWORD))).toBe('PasswordIncorrect')
-    await expect(service.login(OWNER_EMAIL, 'new password')).resolves.toBeDefined()
+    expect(await errorCode(service.login(OWNER_ACCOUNT, PASSWORD))).toBe('PasswordIncorrect')
+    await expect(service.login(OWNER_ACCOUNT, 'new password')).resolves.toBeDefined()
   })
 
   it('publishes the fixed RPC schemas and trims only the fields defined by the contract', async () => {
@@ -192,18 +192,18 @@ describe.sequential('Human account domain', () => {
       authRateLimiter: new AuthRateLimiter(),
     } as ServerDependencies
     const router = createRouter()
-    // 只认领：多余字段（旧客户端的 email/displayName）被 schema 丢掉，不会建新用户。
+    // 只认领：多传的 account/displayName 被 schema 丢掉，不会建新用户。
     const created = (await router.dispatch(makeHandlerCtx(deps, 'bootstrap'), 'auth/bootstrap', {
       bootstrapCode: ` ${BOOTSTRAP_CODE} `,
-      email: ' Boss@Example.Test ',
+      account: ' Boss@Example.Test ',
       displayName: ' Boss ',
       password: PASSWORD,
     })) as {
       token: string
-      user: { id: number; email: string; displayName: string }
+      user: { id: number; account: string; displayName: string }
       authSession: { id: number }
     }
-    expect(created.user).toMatchObject({ email: OWNER_EMAIL, displayName: OWNER_NAME })
+    expect(created.user).toMatchObject({ account: OWNER_ACCOUNT, displayName: OWNER_NAME })
 
     await expect(
       router.dispatch(makeHandlerCtx(deps, 'anonymous'), 'auth/me', {}),
@@ -227,7 +227,7 @@ describe.sequential('Human account domain', () => {
     })
     await expect(
       router.dispatch(makeHandlerCtx(deps, 'login'), 'auth/login', {
-        email: 'missing@example.test',
+        account: 'missing@example.test',
         password: PASSWORD,
       }),
     ).rejects.toMatchObject({ code: 'AccountNotFound', httpStatus: 401 })
@@ -235,7 +235,7 @@ describe.sequential('Human account domain', () => {
     // 先造出第二名 active 超管，才能停用 bootstrap 超管（末位保护见专项用例）。
     const promotedInvite = await service.createInvite('second@example.test', created.user.id)
     const promoted = await service.completeInvite({
-      email: 'second@example.test',
+      account: 'second@example.test',
       inviteCode: promotedInvite.inviteCode,
       displayName: 'Second',
       password: PASSWORD,
@@ -259,7 +259,7 @@ describe.sequential('Human account domain', () => {
     const disabledLogin = await app.request('/api/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: created.user.email, password: PASSWORD }),
+      body: JSON.stringify({ account: created.user.account, password: PASSWORD }),
     })
     expect(disabledLogin.status).toBe(401)
     expect(await disabledLogin.json()).toMatchObject({ code: 'AccountDisabled' })
@@ -268,7 +268,7 @@ describe.sequential('Human account domain', () => {
   it('uses the request origin for invite and reset links, falling back to PUBLIC_URL', async () => {
     const owner = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'link-owner@example.test',
+      account: 'link-owner@example.test',
       displayName: 'Link Owner',
       password: PASSWORD,
     })
@@ -288,9 +288,11 @@ describe.sequential('Human account domain', () => {
     const invite = (await router.dispatch(
       makeHandlerCtx(deps, 'lan-invite', { humanPrincipal: ownerPrincipal }, undefined, lanOrigin),
       'user/createInvite',
-      { email: 'lan-member@example.test' },
+      { account: 'lan-member@example.test' },
     )) as { inviteCode: string; inviteUrl: string }
-    expect(invite.inviteUrl).toBe(`${lanOrigin}/#/invite?code=${invite.inviteCode}`)
+    expect(invite.inviteUrl).toBe(
+      `${lanOrigin}/#/invite?code=${invite.inviteCode}&account=lan-member%40example.test`,
+    )
 
     const localInvite = (await router.dispatch(
       makeHandlerCtx(
@@ -301,14 +303,14 @@ describe.sequential('Human account domain', () => {
         'http://127.0.0.1:9630',
       ),
       'user/createInvite',
-      { email: 'local-member@example.test' },
+      { account: 'local-member@example.test' },
     )) as { inviteCode: string; inviteUrl: string }
     expect(localInvite.inviteUrl).toBe(
-      `https://center.test/#/invite?code=${localInvite.inviteCode}`,
+      `https://center.test/#/invite?code=${localInvite.inviteCode}&account=local-member%40example.test`,
     )
 
     const member = await service.completeInvite({
-      email: 'lan-member@example.test',
+      account: 'lan-member@example.test',
       inviteCode: invite.inviteCode,
       displayName: 'Lan Member',
       password: PASSWORD,
@@ -318,7 +320,9 @@ describe.sequential('Human account domain', () => {
       'user/createPasswordReset',
       { userId: member.user.id },
     )) as { resetCode: string; resetUrl: string }
-    expect(reset.resetUrl).toBe(`${lanOrigin}/#/password-reset?code=${reset.resetCode}`)
+    expect(reset.resetUrl).toBe(
+      `${lanOrigin}/#/password-reset?code=${reset.resetCode}&account=lan-member%40example.test`,
+    )
   })
 
   it('implements invite, reset, disable, restore, action state, and recovery semantics', async () => {
@@ -341,7 +345,7 @@ describe.sequential('Human account domain', () => {
     expect(invite.inviteUrl).toContain(`#/invite?code=${invite.inviteCode}`)
     await expect(
       service.completeInvite({
-        email: 'wrong@example.test',
+        account: 'wrong@example.test',
         inviteCode: invite.inviteCode,
         displayName: 'Member',
         password: PASSWORD,
@@ -349,13 +353,13 @@ describe.sequential('Human account domain', () => {
     ).rejects.toMatchObject({ code: 'ActionEmailMismatch' })
     const inviteAttempts = await Promise.allSettled([
       service.completeInvite({
-        email: 'member@example.test',
+        account: 'member@example.test',
         inviteCode: invite.inviteCode,
         displayName: 'Member',
         password: PASSWORD,
       }),
       service.completeInvite({
-        email: 'member@example.test',
+        account: 'member@example.test',
         inviteCode: invite.inviteCode,
         displayName: 'Member',
         password: PASSWORD,
@@ -379,7 +383,7 @@ describe.sequential('Human account domain', () => {
       code: 'ActionAlreadyUsed',
     })
 
-    const memberSecond = await service.login(member.user.email, PASSWORD)
+    const memberSecond = await service.login(member.user.account, PASSWORD)
     const staleReset = await service.createPasswordReset(member.user.id, owner.user.id)
     await service.changePassword(
       {
@@ -399,7 +403,7 @@ describe.sequential('Human account domain', () => {
     expect(revocations.flat()).not.toContain(member.authSession.id)
     await expect(
       service.completePasswordReset({
-        email: member.user.email,
+        account: member.user.account,
         resetCode: staleReset.resetCode,
         password: 'unused password',
       }),
@@ -409,22 +413,22 @@ describe.sequential('Human account domain', () => {
     expect(reset.resetCode).toMatch(/^[A-Z0-9]{12}$/)
     await expect(
       service.completePasswordReset({
-        email: 'wrong@example.test',
+        account: 'wrong@example.test',
         resetCode: reset.resetCode,
         password: 'unused password',
       }),
     ).rejects.toMatchObject({ code: 'ActionEmailMismatch' })
     await expect(
       service.completeInvite({
-        email: member.user.email,
+        account: member.user.account,
         inviteCode: reset.resetCode,
         displayName: 'Wrong type',
         password: PASSWORD,
       }),
     ).rejects.toMatchObject({ code: 'ActionCodeInvalid' })
-    const postChange = await service.login(member.user.email, 'member changed password')
+    const postChange = await service.login(member.user.account, 'member changed password')
     const replacement = await service.completePasswordReset({
-      email: member.user.email,
+      account: member.user.account,
       resetCode: reset.resetCode,
       password: 'reset password',
     })
@@ -443,13 +447,13 @@ describe.sequential('Human account domain', () => {
     expect(await errorCode(service.authenticateHumanToken(replacement.token))).toBe(
       'HumanSessionInvalid',
     )
-    expect(await errorCode(service.login(member.user.email, 'reset password'))).toBe(
+    expect(await errorCode(service.login(member.user.account, 'reset password'))).toBe(
       'AccountDisabled',
     )
     await service.disableUser(ownerPrincipal, member.user.id, false)
-    const restored = await service.login(member.user.email, 'reset password')
+    const restored = await service.login(member.user.account, 'reset password')
     await expect(service.authenticateHumanToken(restored.token)).resolves.toBeDefined()
-    const restoredSecond = await service.login(member.user.email, 'reset password')
+    const restoredSecond = await service.login(member.user.account, 'reset password')
     await expect(service.revokeSessions(ownerPrincipal, member.user.id)).resolves.toEqual({
       revokedCount: 2,
     })
@@ -469,7 +473,7 @@ describe.sequential('Human account domain', () => {
     })
     await expect(
       service.completeInvite({
-        email: 'revoked@example.test',
+        account: 'revoked@example.test',
         inviteCode: revokedInvite.inviteCode,
         displayName: 'Revoked',
         password: PASSWORD,
@@ -483,7 +487,7 @@ describe.sequential('Human account domain', () => {
     ])
     await expect(
       service.completeInvite({
-        email: 'expired@example.test',
+        account: 'expired@example.test',
         inviteCode: expiredInvite.inviteCode,
         displayName: 'Expired',
         password: PASSWORD,
@@ -491,7 +495,7 @@ describe.sequential('Human account domain', () => {
     ).rejects.toMatchObject({ code: 'ActionExpired' })
     await expect(
       service.completeInvite({
-        email: 'invalid@example.test',
+        account: 'invalid@example.test',
         inviteCode: 'INVALIDCODE00',
         displayName: 'Invalid',
         password: PASSWORD,
@@ -505,27 +509,27 @@ describe.sequential('Human account domain', () => {
     expect(JSON.stringify(actions)).not.toMatch(/inviteCode|resetCode|codeHash|passwordHash/)
   })
 
-  it('returns the current account state when different invites race for the same email', async () => {
+  it('returns the current account state when different invites race for the same account', async () => {
     const owner = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
       password: PASSWORD,
     })
     const first = await service.createInvite('member@example.test', owner.user.id)
     const second = await service.createInvite('other@example.test', owner.user.id)
-    await target.client.query('UPDATE "accountActions" SET "email"=$1 WHERE "id"=$2', [
+    await target.client.query('UPDATE "accountActions" SET "account"=$1 WHERE "id"=$2', [
       'member@example.test',
       second.actionId,
     ])
 
     const attempts = await Promise.allSettled([
       service.completeInvite({
-        email: 'member@example.test',
+        account: 'member@example.test',
         inviteCode: first.inviteCode,
         displayName: 'First',
         password: PASSWORD,
       }),
       service.completeInvite({
-        email: 'member@example.test',
+        account: 'member@example.test',
         inviteCode: second.inviteCode,
         displayName: 'Second',
         password: PASSWORD,
@@ -563,7 +567,7 @@ describe.sequential('offline Human account recovery', () => {
     // 造第二名 active 超管，使停用 bootstrap 超管不触发末位保护。
     const promotedInvite = await setup.createInvite('other@example.test', account.user.id)
     const promoted = await setup.completeInvite({
-      email: 'other@example.test',
+      account: 'other@example.test',
       inviteCode: promotedInvite.inviteCode,
       displayName: 'Other',
       password: PASSWORD,
@@ -577,7 +581,7 @@ describe.sequential('offline Human account recovery', () => {
     await setupDatabase.close()
 
     const output: string[] = []
-    const exitCode = await runAuthRecovery(['--email', OWNER_EMAIL], {
+    const exitCode = await runAuthRecovery(['--account', OWNER_ACCOUNT], {
       openDatabase: () => openDatabase(target.appUrl),
       io: {
         readPassword: async () => 'recovered password',
@@ -597,17 +601,17 @@ describe.sequential('offline Human account recovery', () => {
       expect(await errorCode(verified.authenticateHumanToken(account.token))).toBe(
         'HumanSessionInvalid',
       )
-      const login = await verified.login(OWNER_EMAIL, 'recovered password')
+      const login = await verified.login(OWNER_ACCOUNT, 'recovered password')
       expect(login.user.status).toBe('active')
       await expect(
         verified.completePasswordReset({
-          email: account.user.email,
+          account: account.user.account,
           resetCode: pendingReset.resetCode,
           password: 'unused password',
         }),
       ).rejects.toMatchObject({ code: 'ActionRevoked' })
       const [row] = await verifiedDatabase.orm.query.users.findMany({
-        where: (users, { eq }) => eq(users.email, OWNER_EMAIL),
+        where: (users, { eq }) => eq(users.account, OWNER_ACCOUNT),
         limit: 1,
       })
       expect(row).toBeDefined()
@@ -646,14 +650,14 @@ describe.sequential('offline Human account recovery', () => {
       runAuthRecovery([], { openDatabase: async () => Promise.reject(), io }),
     ).resolves.toBe(2)
     await expect(
-      runAuthRecovery(['--email', 'invalid'], {
+      runAuthRecovery(['--account', 'bad account'], {
         openDatabase: async () => Promise.reject(),
         io,
       }),
     ).resolves.toBe(2)
     let passwordRead = 0
     await expect(
-      runAuthRecovery(['--email', 'missing@example.test'], {
+      runAuthRecovery(['--account', 'missing@example.test'], {
         openDatabase: async () => Promise.reject(),
         io: {
           ...io,
@@ -662,7 +666,7 @@ describe.sequential('offline Human account recovery', () => {
       }),
     ).resolves.toBe(2)
     await expect(
-      runAuthRecovery(['--email', 'missing@example.test'], {
+      runAuthRecovery(['--account', 'missing@example.test'], {
         openDatabase: async () => {
           throw new Error('database unavailable')
         },
@@ -673,7 +677,7 @@ describe.sequential('offline Human account recovery', () => {
     const target = await createTestDatabase('beecodeai_human_recovery_missing')
     databases.push(target)
     await expect(
-      runAuthRecovery(['--email', 'missing@example.test'], {
+      runAuthRecovery(['--account', 'missing@example.test'], {
         openDatabase: () => openDatabase(target.appUrl),
         io,
       }),
@@ -681,7 +685,7 @@ describe.sequential('offline Human account recovery', () => {
     expect(output).toEqual(
       expect.arrayContaining([
         expect.stringContaining('Usage:'),
-        'Email is invalid',
+        'Account is invalid',
         'Passwords do not match',
         'Account recovery failed because the database operation failed',
         'Account not found',
@@ -707,7 +711,7 @@ describe.sequential('offline Human account recovery', () => {
       await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
       let exitCode: number
       try {
-        exitCode = await runAuthRecovery(['--email', OWNER_EMAIL], {
+        exitCode = await runAuthRecovery(['--account', OWNER_ACCOUNT], {
           openDatabase: () => openDatabase(target.appUrl),
           io: {
             readPassword: async () => 'recovered password',

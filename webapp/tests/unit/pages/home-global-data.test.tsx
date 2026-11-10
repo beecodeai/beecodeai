@@ -170,7 +170,7 @@ describe('Home pages consume App-owned global data', () => {
       users: [
         {
           id: 1,
-          email: 'one@example.test',
+          account: 'one@example.test',
           displayName: 'One',
           status: 'active',
           isSuperAdmin: false,
@@ -179,7 +179,7 @@ describe('Home pages consume App-owned global data', () => {
         },
         {
           id: 2,
-          email: 'two@example.test',
+          account: 'two@example.test',
           displayName: 'Two',
           status: 'active',
           isSuperAdmin: false,

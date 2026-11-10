@@ -83,19 +83,20 @@ try {
     }
   } else if (action === 'precheck') {
     await exactVisible('button', '登录艺爪编程')
-    const email = await client.$('input[type="email"]')
+    const account = await client.$('input[placeholder="填写用户名或邮箱"]')
     const password = await client.$('input[type="password"]')
     if (
-      (await email.getValue()) !== '' ||
+      (await account.getValue()) !== '' ||
       (await client.execute((element) => element.value.length, password)) !== 0
     ) {
       throw new Error('Login fields are not empty')
     }
-  } else if (action === 'email') {
+  } else if (action === 'account') {
     const value = await stdinValue()
-    const email = await client.$('input[type="email"]')
-    await email.setValue(value)
-    if ((await email.getValue()).length !== value.length) throw new Error('Email length mismatch')
+    const account = await client.$('input[placeholder="填写用户名或邮箱"]')
+    await account.setValue(value)
+    if ((await account.getValue()).length !== value.length)
+      throw new Error('Account length mismatch')
   } else if (action === 'password') {
     const value = await stdinValue()
     const password = await client.$('input[type="password"]')

@@ -31,7 +31,7 @@ export function PersonalSettings() {
       >
         <div className="bg-background divide-y divide-border">
           <InfoRow label="名称" value={runtime.user?.displayName ?? ''} />
-          <InfoRow label="邮箱" value={runtime.user?.email ?? ''} />
+          <InfoRow label="账号" value={runtime.user?.account ?? ''} />
           <ActionRow
             icon={LockKeyhole}
             label="修改密码"

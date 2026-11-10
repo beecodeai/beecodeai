@@ -407,7 +407,7 @@ describe('TaskAgentSheet', () => {
   const humans = [
     {
       id: 11,
-      email: 'owner@example.com',
+      account: 'owner@example.com',
       displayName: 'Owner',
       status: 'active' as const,
       isSuperAdmin: false,
@@ -416,7 +416,7 @@ describe('TaskAgentSheet', () => {
     },
     {
       id: 12,
-      email: 'member@example.com',
+      account: 'member@example.com',
       displayName: 'Member',
       status: 'active' as const,
       isSuperAdmin: false,

@@ -5,7 +5,7 @@ import type { HumanUser } from '@/lib/sdk/modules/auth'
 
 const OWNER: HumanUser = {
   id: 1,
-  email: 'owner@example.test',
+  account: 'owner@example.test',
   displayName: 'Owner',
   status: 'active',
   isSuperAdmin: true,
@@ -15,11 +15,11 @@ const OWNER: HumanUser = {
 const MEMBER: HumanUser = {
   ...OWNER,
   id: 2,
-  email: 'member@example.test',
+  account: 'member@example.test',
   displayName: 'Member',
   isSuperAdmin: false,
 }
-const PLAIN: HumanUser = { ...MEMBER, id: 3, email: 'plain@example.test', displayName: 'Plain' }
+const PLAIN: HumanUser = { ...MEMBER, id: 3, account: 'plain@example.test', displayName: 'Plain' }
 
 const mocks = vi.hoisted(() => ({
   runtime: {

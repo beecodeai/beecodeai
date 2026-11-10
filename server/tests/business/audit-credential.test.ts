@@ -91,7 +91,7 @@ describe.sequential('audit credential & provider', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         bootstrapCode: BOOTSTRAP_CODE,
-        email: 'admin@beecodeai.local',
+        account: 'admin',
         displayName: '管理员',
         password: PASSWORD,
       }),

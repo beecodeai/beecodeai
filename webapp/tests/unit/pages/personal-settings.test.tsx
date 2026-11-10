@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/app/app-controller', () => ({
   useAppRuntime: () => ({
-    user: { displayName: 'boss', email: 'noreply@beecodeai.com' },
+    user: { displayName: 'boss', account: 'noreply@beecodeai.com' },
     logout: mocks.logout,
     changeServer: mocks.changeServer,
     switchServer: mocks.switchServer,

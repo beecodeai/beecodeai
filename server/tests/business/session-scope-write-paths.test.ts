@@ -33,7 +33,7 @@ describe('Session scope is written by production paths (no fixture trigger)', ()
     const [owner] = await db.orm
       .insert(users)
       .values({
-        email: 'owner@example.test',
+        account: 'owner@example.test',
         displayName: 'owner',
         status: 'active',
         createdAt: now,
@@ -44,7 +44,7 @@ describe('Session scope is written by production paths (no fixture trigger)', ()
 
     // 自检路径需要 system 团队，而 system 团队要求存在 active 超管。
     await db.orm.insert(users).values({
-      email: 'admin@example.test',
+      account: 'admin@example.test',
       displayName: 'admin',
       status: 'active',
       isSuperAdmin: true,

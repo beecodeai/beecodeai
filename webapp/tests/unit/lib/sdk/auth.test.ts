@@ -3,7 +3,7 @@ import { AuthModule } from '@/lib/sdk/modules/auth.js'
 
 const legacyUser = {
   id: 1,
-  email: 'legacy@example.test',
+  account: 'legacy@example.test',
   displayName: 'Legacy',
   status: 'active' as const,
   createdAt: 1,
@@ -22,7 +22,7 @@ describe('AuthModule compatibility', () => {
       .mockResolvedValueOnce({ user: legacyUser, authSession: { id: 1, createdAt: 1 } })
     const module = new AuthModule({ post } as never)
 
-    const login = await module.login({ email: 'legacy@example.test', password: 'password' })
+    const login = await module.login({ account: 'legacy@example.test', password: 'password' })
     expect(login.user.isSuperAdmin).toBe(false)
 
     const me = await module.me()

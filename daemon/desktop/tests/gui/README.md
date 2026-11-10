@@ -42,7 +42,7 @@ mkdir -p "$PWD/artifacts/t5-downloads"
 BEECODEAI_GUI_APP="$PWD/daemon/desktop/src-tauri/target/release/beecodeai-desktop" \
 BEECODEAI_ENV=t4gui \
 BEECODEAI_GUI_SERVER_URL="http://127.0.0.1:<port>" \
-BEECODEAI_GUI_EMAIL=... BEECODEAI_GUI_PASSWORD=... \
+BEECODEAI_GUI_ACCOUNT=... BEECODEAI_GUI_PASSWORD=... \
 BEECODEAI_GUI_CONFIG_CODE=... \
 BEECODEAI_GUI_HARNESS_BUILD_ID=<buildId> BEECODEAI_GUI_LIFECYCLE=1 \
 BEECODEAI_DESKTOP_HARNESS_SAVE_DIR="$PWD/artifacts/t5-downloads" \

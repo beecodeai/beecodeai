@@ -152,25 +152,25 @@ test('requires selected provider fields and private file permissions', async () 
 
 test('loads explicit Human credentials from the private acceptance env file', async () => {
   await writeEnv(`
-BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test
+BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT=admin@example.test
 BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=acceptance-password
 `)
   assert.deepEqual(await loadHumanCredentials(envFile), {
-    email: 'admin@example.test',
+    account: 'admin@example.test',
     password: 'acceptance-password',
   })
 
-  await writeEnv('BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test\n')
+  await writeEnv('BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT=admin@example.test\n')
   await assert.rejects(loadHumanCredentials(envFile), /HUMAN_PASSWORD/)
 
   await writeEnv(
-    'BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test\nBEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=password\n',
+    'BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT=admin@example.test\nBEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=password\n',
     0o644,
   )
   await assert.rejects(loadHumanCredentials(envFile), /permissions/)
 
   await writeEnv(
-    'BEECODEAI_ACCEPTANCE_HUMAN_EMAIL=admin@example.test\nBEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=password\nUNEXPECTED=value\n',
+    'BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT=admin@example.test\nBEECODEAI_ACCEPTANCE_HUMAN_PASSWORD=password\nUNEXPECTED=value\n',
   )
   await assert.rejects(loadHumanCredentials(envFile), /Unknown Human acceptance env key/)
 })

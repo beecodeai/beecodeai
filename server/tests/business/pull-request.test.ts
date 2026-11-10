@@ -319,10 +319,10 @@ it('uses the owned executor Session, then the only owned online Computer in glob
 
 it('never uses another Human executor Session and falls back to the current Human Computer', async () => {
   await target.client.query(
-    `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
+    `INSERT INTO "users" ("account","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
   )
   await target.client.query(
-    `UPDATE "computers" SET "ownerUserId"=(SELECT "id" FROM "users" WHERE "email"='other@example.test') WHERE "id"=1`,
+    `UPDATE "computers" SET "ownerUserId"=(SELECT "id" FROM "users" WHERE "account"='other@example.test') WHERE "id"=1`,
   )
   await target.client.query(
     `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
@@ -449,11 +449,11 @@ it('shares the user preference across repos and only writes it on explicit selec
 
 it('rejects cross-owner Human selection and Agent Computer override before Daemon calls', async () => {
   await target.client.query(
-    `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
+    `INSERT INTO "users" ("account","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
   )
   await target.client.query(
     `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "id" FROM "users" WHERE "email"='other@example.test'),'Other','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+     VALUES (2,(SELECT "id" FROM "users" WHERE "account"='other@example.test'),'Other','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
     [Date.now()],
   )
   setTestDaemonEndpoint(2, daemonBase)

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 rem Usage (session 1 scheduled task /IT): run.cmd t4 ^| t5 ^| all ^| llm
-rem Required env: BEECODEAI_EMAIL, BEECODEAI_PASSWORD (t4 also BEECODEAI_CONFIG_CODE; t5/all also WINOP_PDF_MODE; llm also WINOP_SECRETS_FILE)
+rem Required env: BEECODEAI_ACCOUNT, BEECODEAI_PASSWORD (t4 also BEECODEAI_CONFIG_CODE; t5/all also WINOP_PDF_MODE; llm also WINOP_SECRETS_FILE)
 rem Optional env: BEECODEAI_SERVER_URL, BEECODEAI_APP_EXE, WINOP_OUT, WINOP_TITLE_RE, WINOP_PDF_MODE, BEECODEAI_DESKTOP_HARNESS_SAVE_DIR, WINOP_BUILD_ID, WINOP_ONLY, WINOP_DEPLOYMENT, WINOP_RUN_ENTRY, PYTHONPATH
 rem llm：WINOP_SECRETS_FILE（0600 KEY=VALUE，含 WINOP_PROVIDER_API_KEY/BEECODEAI_PASSWORD/dsurl_*/dsmodel）
 rem   在 app 启动后由 run.cmd 用 for /f 读入 env，读完立即删除；secret 不进 argv、app 不继承。
@@ -54,7 +54,7 @@ python "%~dp0acceptance.py" --phase %PHASE% --out "%WINOP_OUT%" ^
   %RUN_ENTRY_ARG% ^
   --app-exe "%BEECODEAI_APP_EXE%" ^
   --server-url "%BEECODEAI_SERVER_URL%" ^
-  --email "%BEECODEAI_EMAIL%" ^
+  --account "%BEECODEAI_ACCOUNT%" ^
   --config-code "%BEECODEAI_CONFIG_CODE%" ^
   %ONLY_ARG% ^
   %PDF_ARG%

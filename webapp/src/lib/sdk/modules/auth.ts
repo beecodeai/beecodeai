@@ -3,7 +3,7 @@ import type { HttpClient } from '../http-transport.js'
 
 export const HumanUserSchema = z.object({
   id: z.number().int().positive(),
-  email: z.string(),
+  account: z.string(),
   displayName: z.string(),
   status: z.enum(['active', 'disabled']),
   // 旧 Server 不返回该字段：按成员处理，避免新 App 连旧 Server 时登录/初始化直接失败。
@@ -45,7 +45,7 @@ export class AuthModule {
       .then((value) => SessionResultSchema.parse(value))
   }
 
-  login(params: { email: string; password: string }): Promise<HumanSessionResult> {
+  login(params: { account: string; password: string }): Promise<HumanSessionResult> {
     return this.http
       .post('auth/login', params, undefined, { token: null })
       .then((value) => SessionResultSchema.parse(value))
@@ -67,7 +67,7 @@ export class AuthModule {
   }
 
   completeInvite(params: {
-    email: string
+    account: string
     inviteCode: string
     displayName: string
     password: string
@@ -78,7 +78,7 @@ export class AuthModule {
   }
 
   completePasswordReset(params: {
-    email: string
+    account: string
     resetCode: string
     password: string
   }): Promise<HumanSessionResult> {

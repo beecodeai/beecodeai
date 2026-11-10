@@ -10,7 +10,7 @@ import type { HumanUser } from '@/lib/sdk/modules/auth'
 function user(id: number, displayName: string): HumanUser {
   return {
     id,
-    email: `${displayName.toLowerCase()}@example.com`,
+    account: `${displayName.toLowerCase()}@example.com`,
     displayName,
     status: 'active',
     isSuperAdmin: false,

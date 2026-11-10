@@ -30,7 +30,7 @@ async function seed() {
   await orm.insert(users).values([
     {
       id: 1,
-      email: 'owner@test',
+      account: 'owner@test',
       displayName: 'Owner',
       status: 'active',
       passwordHash: 'x',
@@ -40,7 +40,7 @@ async function seed() {
     },
     {
       id: 2,
-      email: 'member@test',
+      account: 'member@test',
       displayName: 'Member',
       status: 'active',
       passwordHash: 'x',
@@ -50,7 +50,7 @@ async function seed() {
     },
     {
       id: 3,
-      email: 'super@test',
+      account: 'super@test',
       displayName: 'Super',
       status: 'active',
       passwordHash: 'x',

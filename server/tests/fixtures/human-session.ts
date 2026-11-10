@@ -13,7 +13,7 @@ export async function seedHumanSession(
   const [user] = await db.orm
     .insert(users)
     .values({
-      email: `${label}-${randomBytes(6).toString('hex')}@example.test`,
+      account: `${label}-${randomBytes(6).toString('hex')}@example.test`,
       displayName: 'Test Human',
       status: 'active',
       isSuperAdmin: options.isSuperAdmin ?? false,

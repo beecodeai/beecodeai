@@ -7,7 +7,7 @@ import { useUserStore } from '@/services/user-store'
 
 const baseUser = {
   id: 9,
-  email: 'zhangsan@example.com',
+  account: 'zhangsan@example.com',
   displayName: '张三',
   status: 'active' as const,
   isSuperAdmin: false,
@@ -35,7 +35,7 @@ describe('UserCardSheet', () => {
     expect(screen.queryByText('张三')).not.toBeInTheDocument()
   })
 
-  it('展示显示名、邮箱与超级管理员徽标', async () => {
+  it('展示显示名、账号与超级管理员徽标', async () => {
     useUserStore.setState({ users: [{ ...baseUser, isSuperAdmin: true }] })
     render(
       <MemoryRouter>

@@ -21,7 +21,7 @@ function isLoopbackUrl(value: string): boolean {
 }
 
 export interface AccountActionResult {
-  email: string
+  account: string
   code: string
   url: string
   expiresAt: number
@@ -46,7 +46,7 @@ export function AccountActionResultDrawer({
         <DrawerHeader>
           <DrawerTitle>{result?.kind === 'invite' ? '邀请已创建' : '重置码已创建'}</DrawerTitle>
           <DrawerDescription className="mt-2">
-            {result?.email}
+            {result?.account}
             <br />
             关闭后不再显示，只能重新生成。
           </DrawerDescription>

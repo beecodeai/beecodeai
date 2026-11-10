@@ -10,7 +10,7 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
 
 - **不需要 root**。安装器以当前用户运行，部署在 ~/deploy；只有「机器上没装 Docker、要自动装」和「安装本机守护进程（systemd / launchd 服务）」会调 sudo。
 - 不需要管道安装；命令是先落盘再执行。真用管道调用时，安装器会打印这一行并退出。
-- 装完会打印**访问地址**与**登录码**，用它给预创建的管理员设置密码（账号已经建好，不需要再填邮箱或显示名）。登录码也在 config/deploy.env 的 BOOTSTRAP_CODE，仅在还没有设置管理员密码时有效。
+- 装完会打印**访问地址**与**登录码**，用它给预创建的管理员设置密码（账号已经建好，不需要再填用户名或显示名）。登录码也在 config/deploy.env 的 BOOTSTRAP_CODE，仅在还没有设置管理员密码时有效。
 
 参数：
 

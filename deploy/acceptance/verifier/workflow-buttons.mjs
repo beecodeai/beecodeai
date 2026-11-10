@@ -88,7 +88,7 @@ export function createWorkflowButtonsVerifier(dependencies) {
 export function createWorkflowButtonsClient(options) {
   const serverUrl = options.serverUrl
   const computerToken = options.computerToken
-  const humanEmail = options.humanEmail ?? 'admin@beecodeai.local'
+  const humanAccount = options.humanAccount ?? 'admin'
   const humanPassword = options.humanPassword ?? 'acceptance-password'
   let humanToken = null
   let humanId = 1
@@ -144,7 +144,7 @@ export function createWorkflowButtonsClient(options) {
   }
 
   async function login() {
-    const session = await post('auth/login', { email: humanEmail, password: humanPassword })
+    const session = await post('auth/login', { account: humanAccount, password: humanPassword })
     humanToken = session.token
     humanId = session.user && session.user.id ? session.user.id : 1
     humanName = (session.user && session.user.displayName) || humanName

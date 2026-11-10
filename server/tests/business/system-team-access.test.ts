@@ -39,7 +39,7 @@ beforeEach(async () => {
   db = target.database
   await target.client.query(
     `
-    INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
+    INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
       VALUES (1,'owner@test','Owner','active','x',false,1,1);
     INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
       VALUES (1,1,'C','${computerToken}',1,1);

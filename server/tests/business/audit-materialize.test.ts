@@ -74,7 +74,7 @@ describe.sequential('audit daemon materialize', () => {
     base = `http://127.0.0.1:${address.port}`
 
     await target.query(
-      'INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,$$device-owner@test$$,$$Device Owner$$,$$active$$,$$x$$,false,1,1),(2,$$repo-owner@test$$,$$Repo Owner$$,$$active$$,$$x$$,false,1,1)',
+      'INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,$$device-owner@test$$,$$Device Owner$$,$$active$$,$$x$$,false,1,1),(2,$$repo-owner@test$$,$$Repo Owner$$,$$active$$,$$x$$,false,1,1)',
     )
     await target.query(
       'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,NULL,1,1)',

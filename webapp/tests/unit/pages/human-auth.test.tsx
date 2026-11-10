@@ -48,7 +48,7 @@ function renderAuth(value: AppState = runtime()) {
 }
 
 function fillInviteForm(): void {
-  fireEvent.change(screen.getByPlaceholderText('填写邀请码对应的邮箱'), {
+  fireEvent.change(screen.getByPlaceholderText('填写用户名或邮箱'), {
     target: { value: 'new@example.test' },
   })
   fireEvent.change(screen.getByPlaceholderText('填写显示名称'), { target: { value: 'New Human' } })
@@ -59,7 +59,7 @@ function fillInviteForm(): void {
 }
 
 function fillResetForm(): void {
-  fireEvent.change(screen.getByPlaceholderText('填写重置码对应的邮箱'), {
+  fireEvent.change(screen.getByPlaceholderText('填写用户名或邮箱'), {
     target: { value: 'user@example.test' },
   })
   fireEvent.change(screen.getByPlaceholderText('填写 12 位重置码'), {
@@ -82,6 +82,9 @@ describe('Human auth forms', () => {
   it('uses page-specific complete-code length messages', () => {
     const view = renderAuth()
     fireEvent.click(screen.getByRole('button', { name: '注册账号' }))
+    fireEvent.change(screen.getByPlaceholderText('填写用户名或邮箱'), {
+      target: { value: 'new@example.test' },
+    })
     fireEvent.change(screen.getByPlaceholderText('填写 12 位邀请码'), {
       target: { value: 'short' },
     })
@@ -116,7 +119,7 @@ describe('Human auth forms', () => {
   })
 
   it.each([
-    ['ActionEmailMismatch', '邮箱与邀请码不匹配，请确认邀请发送给哪个邮箱'],
+    ['ActionEmailMismatch', '账号与邀请码不匹配，请确认邀请发给哪个账号'],
     ['AccountDisabled', '该账号已停用，请先在账号管理中恢复'],
   ])('shows the exact invite message for %s', async (code, message) => {
     mocks.completeInvite.mockRejectedValue({ code })
@@ -129,7 +132,7 @@ describe('Human auth forms', () => {
 
   it.each([
     ['ActionCodeInvalid', '重置码不存在或格式错误'],
-    ['ActionEmailMismatch', '邮箱与重置码不匹配，请检查邮箱或重置码'],
+    ['ActionEmailMismatch', '账号与重置码不匹配，请检查账号或重置码'],
     ['ActionAlreadyUsed', '重置码已使用'],
     ['ActionRevoked', '重置码已撤销'],
     ['ActionExpired', '重置码已过期'],
@@ -147,7 +150,7 @@ describe('Human auth forms', () => {
     mocks.bootstrap.mockRejectedValue({ code: 'SystemAlreadyInitialized' })
     const app = runtime('bootstrap')
     renderAuth(app)
-    // 认领只填登录码 + 密码：没有邮箱、显示名与二次确认。
+    // 认领只填登录码 + 密码：没有账号、显示名与二次确认。
     fireEvent.change(screen.getByPlaceholderText('填写 8 位登录码'), {
       target: { value: 'ABCDEFGH' },
     })
@@ -158,42 +161,65 @@ describe('Human auth forms', () => {
     await waitFor(() => expect(app.retry).toHaveBeenCalledOnce())
   })
 
-  it('keeps invite links working as account registration with a read-only code', () => {
-    window.location.hash = '#/invite?code=ABCDEFGHIJKL'
+  it('keeps invite links working as account registration with read-only account and code', () => {
+    window.location.hash = '#/invite?code=ABCDEFGHIJKL&account=zhangsan'
     renderAuth()
 
     expect(screen.getByRole('heading', { name: '注册账号' })).toBeInTheDocument()
+    const account = screen.getByPlaceholderText('填写用户名或邮箱')
+    expect(account).toHaveValue('zhangsan')
+    expect(account).toHaveAttribute('readonly')
+    // 账号框下不加说明；只有邀请码下保留「由管理员提供，已自动带入。」。
+    expect(screen.queryByText('由管理员提供。')).toBeNull()
     const code = screen.getByPlaceholderText('填写 12 位邀请码')
     expect(code).toHaveValue('ABCDEFGHIJKL')
     expect(code).toHaveAttribute('readonly')
     expect(screen.getByText('由管理员提供，已自动带入。')).toBeInTheDocument()
   })
 
-  it('prefills email and password from the acceptance login link', () => {
+  it('prefills account and password from the acceptance login link', () => {
     window.location.hash =
-      '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+      '#/login?acceptance_account=acceptance-admin%40example.test&acceptance_password=acceptance-password'
     renderAuth()
 
     expect(screen.getByRole('heading', { name: '登录艺爪编程' })).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('填写登录邮箱')).toHaveValue('acceptance-admin@example.test')
+    expect(screen.getByPlaceholderText('填写用户名或邮箱')).toHaveValue(
+      'acceptance-admin@example.test',
+    )
     expect(screen.getByPlaceholderText('填写登录密码')).toHaveValue('acceptance-password')
   })
 
   it('does not prefill acceptance login params without the login link', () => {
     renderAuth()
 
-    expect(screen.getByPlaceholderText('填写登录邮箱')).toHaveValue('')
+    expect(screen.getByPlaceholderText('填写用户名或邮箱')).toHaveValue('')
     expect(screen.getByPlaceholderText('填写登录密码')).toHaveValue('')
+  })
+
+  it('uses username-or-email input semantics and rejects an empty account before calling the server', async () => {
+    renderAuth()
+    const account = screen.getByPlaceholderText('填写用户名或邮箱')
+    expect(account).toHaveAttribute('type', 'text')
+    expect(account).toHaveAttribute('inputmode', 'email')
+    expect(account).toHaveAttribute('autocomplete', 'username')
+    expect(screen.getByPlaceholderText('填写登录密码')).toHaveAttribute(
+      'autocomplete',
+      'current-password',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入用户名或邮箱')
+    expect(mocks.login).not.toHaveBeenCalled()
   })
 
   it('ignores acceptance login params when the screen starts in bootstrap mode', () => {
     window.location.hash =
-      '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+      '#/login?acceptance_account=acceptance-admin%40example.test&acceptance_password=acceptance-password'
     renderAuth(runtime('bootstrap'))
 
     expect(screen.getByRole('heading', { name: '设置管理员密码' })).toBeInTheDocument()
-    // 认领页没有邮箱字段：登录账号固定是内置管理员。
-    expect(screen.queryByPlaceholderText('填写登录邮箱')).toBeNull()
+    // 认领页没有账号字段：登录账号固定是默认管理员。
+    expect(screen.queryByPlaceholderText('填写用户名或邮箱')).toBeNull()
     expect(screen.getByPlaceholderText('设置新密码')).toHaveValue('')
   })
 
@@ -202,9 +228,9 @@ describe('Human auth forms', () => {
     app.bootstrapCode = 'ABCD1234'
     renderAuth(app)
 
-    // 用户名只读显示，登录码预填时不出现输入框。
+    // 用户名只读显示，登录码预填时不出现输入框；不再提示内部域名。
     expect(screen.getByDisplayValue('admin')).toHaveAttribute('readonly')
-    expect(screen.getByText('登录时填 admin 或 admin@beecodeai.local')).toBeInTheDocument()
+    expect(screen.queryByText('登录时填 admin 或 admin@beecodeai.local')).toBeNull()
     expect(screen.queryByPlaceholderText('填写 8 位登录码')).toBeNull()
   })
 
@@ -217,7 +243,7 @@ describe('Human auth forms', () => {
   it('clears the acceptance login hash after a successful login', async () => {
     mocks.login.mockResolvedValue({ token: 'acceptance-token' })
     window.location.hash =
-      '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+      '#/login?acceptance_account=acceptance-admin%40example.test&acceptance_password=acceptance-password'
     const app = runtime()
     renderAuth(app)
     fireEvent.click(screen.getByRole('button', { name: '登录' }))
@@ -247,7 +273,7 @@ describe('Human auth forms', () => {
       }),
     )
     renderAuth()
-    fireEvent.change(screen.getByPlaceholderText('填写登录邮箱'), {
+    fireEvent.change(screen.getByPlaceholderText('填写用户名或邮箱'), {
       target: { value: 'owner@example.test' },
     })
     fireEvent.change(screen.getByPlaceholderText('填写登录密码'), { target: { value: 'password' } })
@@ -258,17 +284,21 @@ describe('Human auth forms', () => {
       expect(alert).toHaveTextContent('42')
       expect(alert).toHaveTextContent('秒')
     })
+    expect(mocks.login).toHaveBeenCalledWith({
+      account: 'owner@example.test',
+      password: 'password',
+    })
   })
 
-  it('explains the built-in admin email from the question mark', () => {
+  it('explains the default admin account from the question mark', () => {
     renderAuth()
 
-    const help = screen.getByRole('button', { name: '管理员账号说明' })
+    const help = screen.getByRole('button', { name: '登录账号说明' })
     expect(help).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('管理员默认邮箱：admin@beecodeai.local')).toBeNull()
+    expect(screen.queryByText('填管理员给的账号；默认管理员：admin。')).toBeNull()
 
     fireEvent.click(help)
     expect(help).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('管理员默认邮箱：admin@beecodeai.local')).toBeInTheDocument()
+    expect(screen.getByText('填管理员给的账号；默认管理员：admin。')).toBeInTheDocument()
   })
 })

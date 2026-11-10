@@ -27,7 +27,7 @@ import { useServerFeaturesStore } from '@/services/server-features-store'
 
 const SUPER: HumanUser = {
   id: 1,
-  email: 'owner@example.test',
+  account: 'owner@example.test',
   displayName: 'Owner',
   status: 'active',
   isSuperAdmin: true,

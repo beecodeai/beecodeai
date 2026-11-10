@@ -156,7 +156,7 @@ beforeAll(async () => {
   const [user] = await database.orm
     .insert(users)
     .values({
-      email: 'repo-input@example.test',
+      account: 'repo-input@example.test',
       displayName: 'Repo Input',
       status: 'active',
       passwordHash: 'hash',

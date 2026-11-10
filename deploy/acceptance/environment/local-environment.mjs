@@ -56,9 +56,9 @@ export async function cleanupPreservingError(cleanup, error) {
   throw error
 }
 /** 本地验收登录链接：hash 携带仅验收使用的自动填充参数。 */
-export function buildAcceptanceLoginUrl(webappUrl, { email, password }) {
+export function buildAcceptanceLoginUrl(webappUrl, { account, password }) {
   const params = new URLSearchParams({
-    acceptance_email: email,
+    acceptance_account: account,
     acceptance_password: password,
   })
   return `${webappUrl}/#/login?${params.toString()}`
@@ -175,10 +175,10 @@ export async function startLocalAcceptanceEnvironment(
       if (!humanToken) {
         // 认领与登录身份统一为内置管理员：登录码只设密码。
         humanCredentials = {
-          email: 'admin@beecodeai.local',
+          account: 'admin',
           password: process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD ?? 'acceptance-password',
         }
-        const { email, password } = humanCredentials
+        const { account, password } = humanCredentials
         const health = await postRpc(network.daemonServerUrl, 'server/health', {})
         if (!health.initialized) {
           await postRpc(network.daemonServerUrl, 'auth/bootstrap', {
@@ -186,7 +186,7 @@ export async function startLocalAcceptanceEnvironment(
             password,
           })
         }
-        const session = await postRpc(network.daemonServerUrl, 'auth/login', { email, password })
+        const session = await postRpc(network.daemonServerUrl, 'auth/login', { account, password })
         humanToken = session.token
       }
       return humanToken

@@ -83,7 +83,7 @@ describe.sequential('audit auth end-to-end', () => {
     await deps.humanAuth.initializeBootstrap()
     await provisionInitialOwner(deps.db.orm, Date.now())
     app = buildApp({ deps, router: createRouter() })
-    // 认领只收 bootstrapCode + password；email/displayName 已不在 schema 里。
+    // 认领只收 bootstrapCode + password；account/displayName 已不在 schema 里。
     const bootstrap = await post(
       'auth/bootstrap',
       { bootstrapCode: BOOTSTRAP_CODE, password: PASSWORD },
@@ -91,7 +91,7 @@ describe.sequential('audit auth end-to-end', () => {
     )
     expect(bootstrap.status).toBe(200)
     ownerId = (bootstrap.body.user as { id: number }).id
-    const login = await post('auth/login', { email: 'admin@beecodeai.local', password: PASSWORD })
+    const login = await post('auth/login', { account: 'admin', password: PASSWORD })
     expect(login.status).toBe(200)
   })
 
@@ -111,7 +111,7 @@ describe.sequential('audit auth end-to-end', () => {
     )
     const response = await post(
       'auth/login',
-      { email: 'admin@beecodeai.local', password: PASSWORD },
+      { account: 'admin', password: PASSWORD },
       { requestId: 'req-login-1', sourceIp: '203.0.113.7' },
     )
     expect(response.status).toBe(200)
@@ -124,7 +124,7 @@ describe.sequential('audit auth end-to-end', () => {
       actorAgentId: null,
       actorName: '管理员',
       targetType: 'user',
-      targetId: 'admin@beecodeai.local',
+      targetId: 'admin',
       targetName: '管理员',
       outcome: 'success',
       errorCode: null,
@@ -146,7 +146,7 @@ describe.sequential('audit auth end-to-end', () => {
     await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
     try {
       const response = await post('auth/login', {
-        email: 'admin@beecodeai.local',
+        account: 'admin',
         password: PASSWORD,
       })
       expect(response.status).toBe(500)
@@ -163,7 +163,7 @@ describe.sequential('audit auth end-to-end', () => {
   it('writes a failure row for a wrong password without recording the password', async () => {
     const response = await post(
       'auth/login',
-      { email: 'admin@beecodeai.local', password: WRONG },
+      { account: 'admin', password: WRONG },
       { requestId: 'req-fail-1', sourceIp: '203.0.113.8' },
     )
     expect(response.status).toBe(401)
@@ -175,7 +175,7 @@ describe.sequential('audit auth end-to-end', () => {
       actorUserId: ownerId,
       actorName: '管理员',
       targetType: 'user',
-      targetId: 'admin@beecodeai.local',
+      targetId: 'admin',
       outcome: 'failure',
       errorCode: 'PasswordIncorrect',
       errorMessage: '密码错误',
@@ -189,9 +189,9 @@ describe.sequential('audit auth end-to-end', () => {
     expect(leaked[0]?.count).toBe(0)
   })
 
-  it('records an anonymous actor for an unknown email', async () => {
+  it('records an anonymous actor for an unknown account', async () => {
     const response = await post('auth/login', {
-      email: 'nobody@example.test',
+      account: 'nobody@example.test',
       password: PASSWORD,
     })
     expect(response.status).toBe(401)
@@ -208,21 +208,21 @@ describe.sequential('audit auth end-to-end', () => {
   })
 
   it('does not audit InvalidParams or rate-limit rejections', async () => {
-    const invalid = await post('auth/login', { email: 'admin@beecodeai.local' })
+    const invalid = await post('auth/login', { account: 'admin' })
     expect(invalid.status).toBe(400)
     expect(await auditRows('auth/login')).toHaveLength(0)
 
     for (let index = 0; index < 10; index += 1) {
       const attempt = await post(
         'auth/login',
-        { email: 'admin@beecodeai.local', password: WRONG },
+        { account: 'admin', password: WRONG },
         { sourceIp: '203.0.113.9' },
       )
       expect(attempt.status).toBe(401)
     }
     const blocked = await post(
       'auth/login',
-      { email: 'admin@beecodeai.local', password: WRONG },
+      { account: 'admin', password: WRONG },
       { sourceIp: '203.0.113.9' },
     )
     expect(blocked.status).toBe(429)
@@ -233,7 +233,7 @@ describe.sequential('audit auth end-to-end', () => {
   })
 
   it('records logout once and only when a session is really revoked', async () => {
-    const login = await post('auth/login', { email: 'admin@beecodeai.local', password: PASSWORD })
+    const login = await post('auth/login', { account: 'admin', password: PASSWORD })
     const token = login.body.token as string
     const sessionId = (login.body.authSession as { id: number }).id
     await target.query('DELETE FROM "auditEvents"')

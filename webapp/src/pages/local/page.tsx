@@ -143,7 +143,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               onCopy={() => void copy(serverUrl)}
             />
           )}
-          <Row label="账号">{runtime.user?.displayName ?? '未登录'}</Row>
+          <Row label="用户">{runtime.user?.displayName ?? '未登录'}</Row>
           {serverUrl && (
             <div className="mt-3 flex gap-2">
               <Button

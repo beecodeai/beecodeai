@@ -473,7 +473,7 @@ function FilterDrawer({
       ...users.map((user) => ({
         id: `user:${user.id}`,
         label: user.displayName,
-        subtitle: user.email,
+        subtitle: user.account,
         badge: '用户',
         actorUserId: user.id,
         actorAgentId: null,

@@ -59,7 +59,7 @@ beforeEach(async () => {
           builtinModels: {
             supported: true,
             loggedIn: true,
-            account: { email: 'a@example.test' },
+            account: { account: 'a@example.test' },
             items: [
               {
                 value: '',

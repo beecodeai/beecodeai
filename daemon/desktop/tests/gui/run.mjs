@@ -19,7 +19,7 @@ const webkit = process.env.WEBKITWEBDRIVER ?? '/usr/bin/WebKitWebDriver'
 const port = Number(process.env.BEECODEAI_GUI_PORT ?? 4444)
 const deployment = process.env.BEECODEAI_ENV ?? 't4gui'
 const serverUrl = process.env.BEECODEAI_GUI_SERVER_URL ?? ''
-const email = process.env.BEECODEAI_GUI_EMAIL ?? ''
+const account = process.env.BEECODEAI_GUI_ACCOUNT ?? ''
 const password = process.env.BEECODEAI_GUI_PASSWORD ?? ''
 // 透传给 app 的启动参数（空格分隔），如 --autostart；用于覆盖 autostart 隐藏启动路径。
 const appArgs = (process.env.BEECODEAI_GUI_APP_ARGS ?? '').split(' ').filter(Boolean)
@@ -399,12 +399,12 @@ try {
   if (serverUrl) {
     await browser.execute((url) => localStorage.setItem('beecodeai_server_url', url), serverUrl)
     await browser.refresh()
-    await waitClickable('input[placeholder="邮箱"]')
+    await waitClickable('input[placeholder="填写用户名或邮箱"]')
     check('唯一 desktop-nav（登录态）', (await navCount()) === 1)
     await art.screenshot(browser, '02-login')
 
-    if (email && password) {
-      await setReactInput('input[placeholder="邮箱"]', email)
+    if (account && password) {
+      await setReactInput('input[placeholder="填写用户名或邮箱"]', account)
       await setReactInput('input[placeholder="密码"]', password)
       const loginButton = await browser.$("//button[contains(., '登录')]")
       await loginButton.click()

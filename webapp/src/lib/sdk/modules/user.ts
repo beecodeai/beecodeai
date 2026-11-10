@@ -11,7 +11,7 @@ export type AccountAction = {
   id: number
   actionType: 'invite' | 'password_reset'
   status: 'pending' | 'used' | 'revoked' | 'expired'
-  email: string
+  account: string
   userId: number | null
   expiresAt: number
   consumedAt: number | null
@@ -58,8 +58,8 @@ export class UserModule {
       .then((value) => HumanUserSchema.parse(value))
   }
 
-  async createInvite(email: string) {
-    const value = await this.http.post('user/createInvite', { email })
+  async createInvite(account: string) {
+    const value = await this.http.post('user/createInvite', { account })
     return ActionResultSchema.extend({ inviteCode: z.string(), inviteUrl: z.string() }).parse(value)
   }
 

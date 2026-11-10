@@ -13,7 +13,7 @@ import {
 } from '@/pages/account-action-result-drawer'
 
 const RESULT: AccountActionResult = {
-  email: 'invitee@example.test',
+  account: 'invitee@example.test',
   code: 'ABC123DEF456',
   url: 'https://app.example.test/invite?code=ABC123DEF456',
   expiresAt: Date.now() + 3_600_000,

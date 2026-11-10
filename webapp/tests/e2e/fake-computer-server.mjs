@@ -129,7 +129,7 @@ let rejectNextAuthenticated = false
 let humanUsers = [
   {
     id: 1,
-    email: 'human@example.test',
+    account: 'human@example.test',
     displayName: 'Human Tester',
     status: 'active',
     isSuperAdmin: true,
@@ -142,7 +142,7 @@ let accountActions = [
     id: 1,
     actionType: 'invite',
     status: 'pending',
-    email: 'invitee@example.test',
+    account: 'invitee@example.test',
     userId: null,
     expiresAt: Date.now() + 604_800_000,
     consumedAt: null,
@@ -917,7 +917,7 @@ const server = http
       humanUsers = [
         {
           id: 1,
-          email: 'human@example.test',
+          account: 'human@example.test',
           displayName: 'Human Tester',
           status: 'active',
           isSuperAdmin: true,
@@ -930,7 +930,7 @@ const server = http
           id: 1,
           actionType: 'invite',
           status: 'pending',
-          email: 'invitee@example.test',
+          account: 'invitee@example.test',
           userId: null,
           expiresAt: Date.now() + 604_800_000,
           consumedAt: null,
@@ -1326,8 +1326,8 @@ const server = http
       humanInitialized = true
       const user = {
         id: 1,
-        email: String(params.email).trim().toLowerCase(),
-        displayName: String(params.displayName).trim(),
+        account: 'admin',
+        displayName: '管理员',
         status: 'active',
         isSuperAdmin: true,
         createdAt: 1,
@@ -1343,7 +1343,7 @@ const server = http
     }
     if (req.url === '/api/auth/login') {
       const user = humanUsers.find(
-        (item) => item.email === String(params.email).trim().toLowerCase(),
+        (item) => item.account === String(params.account).trim().toLowerCase(),
       )
       if (!user) return send(res, 404, { code: 'AccountNotFound', message: 'Account not found' })
       if (params.password !== 'password123')
@@ -1361,7 +1361,7 @@ const server = http
         return send(res, 400, { code: 'ActionCodeInvalid', message: 'Invalid invite code' })
       const user = {
         id: humanUsers.length + 1,
-        email: String(params.email).trim().toLowerCase(),
+        account: String(params.account).trim().toLowerCase(),
         displayName: String(params.displayName).trim(),
         status: 'active',
         isSuperAdmin: false,
@@ -1424,7 +1424,7 @@ const server = http
         id: actionId,
         actionType: 'invite',
         status: 'pending',
-        email: String(params.email).trim().toLowerCase(),
+        account: String(params.account).trim().toLowerCase(),
         userId: null,
         expiresAt: Date.now() + 604_800_000,
         consumedAt: null,

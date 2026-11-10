@@ -1,16 +1,13 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { and, asc, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { normalizeAccount } from './account.js'
 import { type AuditActor, type AuditFields, putChanged, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
 import { accountActions, authSessions, users } from './db/schema.js'
 import { sha256 } from './hash.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
-import {
-  BUILT_IN_OWNER_EMAIL,
-  hasLoginableSuperAdmin,
-  OWNER_BOOTSTRAP_LOCK_ID,
-} from './owner-provisioning.js'
+import { hasLoginableSuperAdmin, OWNER_BOOTSTRAP_LOCK_ID } from './owner-provisioning.js'
 import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { resolveReachableOrigin } from './request-origin.js'
@@ -38,12 +35,6 @@ const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 
 const codePointLength = (value: string) => [...value].length
 
-export const EmailSchema = z
-  .string()
-  .trim()
-  .max(254)
-  .email()
-  .transform((value) => value.toLowerCase())
 export const DisplayNameSchema = z
   .string()
   .trim()
@@ -55,18 +46,6 @@ export const PasswordSchema = z
   .refine((value) => codePointLength(value) >= 8 && codePointLength(value) <= 128, {
     message: 'Password must contain 8 to 128 characters',
   })
-/** 登录标识：邮箱，或内置管理员的简写 admin。 */
-export const LoginIdentifierSchema = z.string().trim().min(1).max(254)
-
-/** admin（任意大小写）映射到内置管理员邮箱；其余按邮箱规范化。 */
-export function normalizeLoginIdentifier(identifier: string): string {
-  const normalized = identifier.trim().toLowerCase()
-  if (normalized === 'admin') return BUILT_IN_OWNER_EMAIL
-  const parsed = EmailSchema.safeParse(normalized)
-  if (!parsed.success) throw new RpcError('InvalidParams', '邮箱格式不正确')
-  return parsed.data
-}
-
 export const BootstrapCodeSchema = z
   .string()
   .trim()
@@ -86,7 +65,7 @@ export type AccountActionStatus = 'pending' | 'used' | 'revoked' | 'expired'
 
 export interface PublicUser {
   id: number
-  email: string
+  account: string
   displayName: string
   status: UserStatus
   isSuperAdmin: boolean
@@ -111,7 +90,7 @@ interface HumanAuthOptions {
 function publicUser(user: typeof users.$inferSelect): PublicUser {
   return {
     id: user.id,
-    email: user.email,
+    account: user.account,
     displayName: user.displayName,
     status: user.status as UserStatus,
     isSuperAdmin: user.isSuperAdmin,
@@ -324,7 +303,7 @@ export class HumanAuthService {
           targetId: claimed.id,
           targetName: claimed.displayName,
           actor: { type: 'anonymous' },
-          after: { userId: claimed.id, email: claimed.email, passwordSet: true },
+          after: { userId: claimed.id, account: claimed.account, passwordSet: true },
           sourceIp: context.sourceIp ?? null,
           ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
         })
@@ -346,8 +325,8 @@ export class HumanAuthService {
     password: string,
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
-    const email = normalizeLoginIdentifier(identifier)
-    const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
+    const account = normalizeAccount(identifier)
+    const [user] = await this.db.select().from(users).where(eq(users.account, account)).limit(1)
     if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 401)
     if (user.status === 'disabled') accountDisabled(401)
     // 没有密码就不做密码校验（fail closed）：预创建的管理员还没认领。
@@ -379,7 +358,7 @@ export class HumanAuthService {
       await recordAudit(tx, {
         action: 'auth/login',
         targetType: 'user',
-        targetId: user.email,
+        targetId: user.account,
         targetName: user.displayName,
         actor: { type: 'user', userId: user.id, name: user.displayName },
         after: { sessionId: created.id },
@@ -541,13 +520,14 @@ export class HumanAuthService {
 
   async completeInvite(
     input: {
-      email: string
+      account: string
       inviteCode: string
       displayName: string
       password: string
     },
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
+    const account = normalizeAccount(input.account)
     const codeHash = sha256(input.inviteCode)
     const passwordHash = await hashHumanPassword(input.password)
     const token = randomBytes(32).toString('base64url')
@@ -565,13 +545,9 @@ export class HumanAuthService {
           .limit(1)
         if (!action) throw new RpcError('ActionCodeInvalid', '邀请码无效')
         assertActionPending(action, now)
-        if (action.email !== input.email)
-          throw new RpcError('ActionEmailMismatch', '邮箱与邀请码不匹配')
-        const [existing] = await tx
-          .select()
-          .from(users)
-          .where(eq(users.email, input.email))
-          .limit(1)
+        if (action.account !== account)
+          throw new RpcError('ActionEmailMismatch', '账号与邀请码不匹配')
+        const [existing] = await tx.select().from(users).where(eq(users.account, account)).limit(1)
         if (existing) {
           if (existing.status === 'disabled') accountDisabled()
           throw new RpcError('AccountAlreadyExists', '账号已存在')
@@ -579,7 +555,7 @@ export class HumanAuthService {
         const [user] = await tx
           .insert(users)
           .values({
-            email: input.email,
+            account,
             displayName: input.displayName,
             status: 'active',
             passwordHash,
@@ -605,7 +581,7 @@ export class HumanAuthService {
           targetId: user.id,
           targetName: user.displayName,
           actor: { type: 'anonymous' },
-          after: { email: user.email, displayName: user.displayName },
+          after: { account: user.account, displayName: user.displayName },
           sourceIp: context.sourceIp ?? null,
           ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
         })
@@ -613,11 +589,11 @@ export class HumanAuthService {
       })
     } catch (error) {
       const fact = postgresErrorFact(error)
-      if (fact?.code === '23505' && fact.constraint === 'idx_users_email') {
+      if (fact?.code === '23505' && fact.constraint === 'idx_users_account') {
         const [existing] = await this.db
           .select({ status: users.status })
           .from(users)
-          .where(eq(users.email, input.email))
+          .where(eq(users.account, account))
           .limit(1)
         if (existing?.status === 'disabled') accountDisabled()
         throw new RpcError('AccountAlreadyExists', '账号已存在')
@@ -628,12 +604,13 @@ export class HumanAuthService {
 
   async completePasswordReset(
     input: {
-      email: string
+      account: string
       resetCode: string
       password: string
     },
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
+    const account = normalizeAccount(input.account)
     const codeHash = sha256(input.resetCode)
     const passwordHash = await hashHumanPassword(input.password)
     const token = randomBytes(32).toString('base64url')
@@ -654,8 +631,8 @@ export class HumanAuthService {
         .limit(1)
       if (!action) throw new RpcError('ActionCodeInvalid', '重置码无效')
       assertActionPending(action, now)
-      if (action.email !== input.email)
-        throw new RpcError('ActionEmailMismatch', '邮箱与重置码不匹配')
+      if (action.account !== account)
+        throw new RpcError('ActionEmailMismatch', '账号与重置码不匹配')
       const [user] = await tx
         .select()
         .from(users)
@@ -852,16 +829,17 @@ export class HumanAuthService {
   }
 
   async createInvite(
-    email: string,
+    identifier: string,
     createdByUserId: number,
     context: AuditRequestContext = {},
     requestOrigin?: string,
   ) {
+    const account = normalizeAccount(identifier)
     const now = Date.now()
     const code = randomCode(12)
     const expiresAt = now + ACTION_TTL_MS
     const action = await this.db.transaction(async (tx) => {
-      const [existing] = await tx.select().from(users).where(eq(users.email, email)).limit(1)
+      const [existing] = await tx.select().from(users).where(eq(users.account, account)).limit(1)
       if (existing) {
         if (existing.status === 'disabled') accountDisabled()
         throw new RpcError('AccountAlreadyExists', '账号已存在')
@@ -872,7 +850,7 @@ export class HumanAuthService {
         .where(
           and(
             eq(accountActions.actionType, 'invite'),
-            eq(accountActions.email, email),
+            eq(accountActions.account, account),
             isNull(accountActions.consumedAt),
             isNull(accountActions.revokedAt),
             gt(accountActions.expiresAt, now),
@@ -882,7 +860,7 @@ export class HumanAuthService {
         .insert(accountActions)
         .values({
           actionType: 'invite',
-          email,
+          account,
           userId: null,
           codeHash: sha256(code),
           expiresAt,
@@ -896,10 +874,10 @@ export class HumanAuthService {
       await recordAudit(tx, {
         action: 'user/createInvite',
         targetType: 'accountAction',
-        targetId: email,
-        targetName: email,
+        targetId: account,
+        targetName: account,
         actor: await this.humanActor(tx, createdByUserId),
-        after: { email },
+        after: { account },
         sourceIp: context.sourceIp ?? null,
         ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
       })
@@ -909,7 +887,7 @@ export class HumanAuthService {
     return {
       actionId: action.id,
       inviteCode: code,
-      inviteUrl: `${baseUrl}/#/invite?code=${encodeURIComponent(code)}`,
+      inviteUrl: `${baseUrl}/#/invite?code=${encodeURIComponent(code)}&account=${encodeURIComponent(account)}`,
       expiresAt,
     }
   }
@@ -943,7 +921,7 @@ export class HumanAuthService {
         .insert(accountActions)
         .values({
           actionType: 'password_reset',
-          email: user.email,
+          account: user.account,
           userId,
           codeHash: sha256(code),
           expiresAt,
@@ -970,7 +948,7 @@ export class HumanAuthService {
     return {
       actionId: action.id,
       resetCode: code,
-      resetUrl: `${baseUrl}/#/password-reset?code=${encodeURIComponent(code)}`,
+      resetUrl: `${baseUrl}/#/password-reset?code=${encodeURIComponent(code)}&account=${encodeURIComponent(action.account)}`,
       expiresAt,
     }
   }
@@ -980,7 +958,7 @@ export class HumanAuthService {
     status?: AccountActionStatus
     userId?: number
     createdByUserId?: number
-    email?: string
+    account?: string
     limit: number
     cursor?: string
   }) {
@@ -989,7 +967,7 @@ export class HumanAuthService {
       status: input.status ?? null,
       userId: input.userId ?? null,
       createdByUserId: input.createdByUserId ?? null,
-      email: input.email ?? null,
+      account: input.account ?? null,
     })
     const cursor = decodePageCursor(input.cursor, { kind: 'accountActions', filter })
     const now = Date.now()
@@ -1010,7 +988,7 @@ export class HumanAuthService {
           input.createdByUserId
             ? eq(accountActions.createdByUserId, input.createdByUserId)
             : undefined,
-          input.email ? eq(accountActions.email, input.email) : undefined,
+          input.account ? eq(accountActions.account, input.account) : undefined,
           cursor
             ? or(
                 lt(accountActions.createdAt, cursor.value),
@@ -1026,7 +1004,7 @@ export class HumanAuthService {
       id: action.id,
       actionType: action.actionType as AccountActionType,
       status,
-      email: action.email,
+      account: action.account,
       userId: action.userId,
       expiresAt: action.expiresAt,
       consumedAt: action.consumedAt,
@@ -1068,9 +1046,9 @@ export class HumanAuthService {
         action: 'user/revokeAccountAction',
         targetType: 'accountAction',
         targetId: action.id,
-        targetName: action.email,
+        targetName: action.account,
         actor: await this.humanActor(tx, principal.userId),
-        before: { actionType: action.actionType, email: action.email },
+        before: { actionType: action.actionType, account: action.account },
         sourceIp: context.sourceIp ?? null,
         ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
       })
@@ -1114,7 +1092,8 @@ export class HumanAuthService {
     return { revokedCount: revoked.length }
   }
 
-  async recoverAccount(email: string, password: string): Promise<void> {
+  async recoverAccount(identifier: string, password: string): Promise<void> {
+    const account = normalizeAccount(identifier)
     const passwordHash = await hashHumanPassword(password)
     const now = Date.now()
     let revokedSessionIds: number[] = []
@@ -1122,7 +1101,7 @@ export class HumanAuthService {
       const [user] = await tx
         .select()
         .from(users)
-        .where(eq(users.email, email))
+        .where(eq(users.account, account))
         .for('update')
         .limit(1)
       if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)

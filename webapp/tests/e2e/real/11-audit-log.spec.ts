@@ -5,7 +5,7 @@ import {
   currentHumanToken,
   expect,
   expectMutation,
-  humanEmail,
+  humanAccount,
   postRpc,
   runPrefix,
   serverUrl,
@@ -22,15 +22,15 @@ async function expectOk<T>(response: APIResponse, method: string): Promise<T> {
 }
 
 async function createMember(request: APIRequestContext, suffix: string): Promise<SessionResult> {
-  const email = `${runPrefix}-audit-${suffix}@example.test`
+  const account = `${runPrefix}-audit-${suffix}@example.test`
   const password = 'member-password'
   const invite = await expectOk<{ inviteCode: string }>(
-    await postRpc(request, 'user/createInvite', { email }),
+    await postRpc(request, 'user/createInvite', { account }),
     'user/createInvite',
   )
   return expectOk<SessionResult>(
     await request.post(`${serverUrl}/api/auth/completeInvite`, {
-      data: { email, inviteCode: invite.inviteCode, displayName: `Audit ${suffix}`, password },
+      data: { account, inviteCode: invite.inviteCode, displayName: `Audit ${suffix}`, password },
     }),
     'auth/completeInvite',
   )
@@ -72,7 +72,7 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
     'repo/create',
   )
   await request.post(`${serverUrl}/api/auth/login`, {
-    data: { email: humanEmail, password: 'definitely-wrong-password' },
+    data: { account: humanAccount, password: 'definitely-wrong-password' },
   })
   expect(currentHumanToken()).toBeTruthy()
 

@@ -89,12 +89,12 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
   const adminToken = currentHumanToken()
   const memberEmail = runPrefix + '-model-member@example.test'
   const invite = await ok<{ inviteCode: string }>(
-    await post(request, 'user/createInvite', { email: memberEmail }, adminToken),
+    await post(request, 'user/createInvite', { account: memberEmail }, adminToken),
     'user/createInvite',
   )
   const member = await ok<SessionResult>(
     await post(request, 'auth/completeInvite', {
-      email: memberEmail,
+      account: memberEmail,
       inviteCode: invite.inviteCode,
       displayName: 'ST5 Model Member',
       password: 'member-password',

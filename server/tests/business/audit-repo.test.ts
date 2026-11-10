@@ -108,7 +108,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     const [second] = await target.database.orm
       .insert(users)
       .values({
-        email: 'audit-second@example.test',
+        account: 'audit-second@example.test',
         displayName: 'Second',
         status: 'active',
         passwordHash: 'x',

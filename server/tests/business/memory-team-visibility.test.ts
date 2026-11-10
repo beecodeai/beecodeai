@@ -30,7 +30,7 @@ async function seed() {
   await db.insert(users).values(
     [1, 2, 3, 4].map((id) => ({
       id,
-      email: `u${id}@test`,
+      account: `u${id}@test`,
       displayName: `U${id}`,
       status: 'active',
       passwordHash: 'x',

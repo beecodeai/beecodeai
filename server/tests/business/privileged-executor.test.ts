@@ -98,7 +98,7 @@ beforeEach(async () => {
   target = await openTestDatabase('privileged_executor')
   db = target.database
   await target.client.query(
-    `INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'u1@test','U1','active','x',false,1,1)`,
+    `INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'u1@test','U1','active','x',false,1,1)`,
   )
   await target.client.query(
     `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,'C',$1,1,1)`,

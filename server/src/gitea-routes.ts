@@ -1,5 +1,6 @@
 import { and, count, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { z } from 'zod'
+import { accountToEmail } from './account-email.js'
 import { recordAuditStandalone, requireAuditActor } from './audit.js'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
@@ -105,13 +106,13 @@ async function giteaTarget(
 async function readOwner(
   ctx: Parameters<RpcHandler>[0],
   ownerUserId: number,
-): Promise<{ displayName: string; email: string } | null> {
+): Promise<{ displayName: string; account: string } | null> {
   const [owner] = await sql(ctx)
-    .select({ displayName: users.displayName, email: users.email })
+    .select({ displayName: users.displayName, account: users.account })
     .from(users)
     .where(eq(users.id, ownerUserId))
     .limit(1)
-  return owner ? { displayName: owner.displayName, email: owner.email } : null
+  return owner ? { displayName: owner.displayName, account: owner.account } : null
 }
 
 function configIncompleteMessage(missing: string[]): string {
@@ -122,14 +123,16 @@ async function callDaemonStatus(
   ctx: Parameters<RpcHandler>[0],
   computerId: number,
   giteaUrl: string | null,
-  owner: { displayName: string; email: string } | null,
+  owner: { displayName: string; account: string } | null,
 ): Promise<GiteaStatus> {
   return ctx.deps.daemonClient.transient(
     computerId,
     'gitea/status',
     {
       ...(giteaUrl ? { giteaUrl } : {}),
-      ...(owner ? { gitUserName: owner.displayName, gitUserEmail: owner.email } : {}),
+      ...(owner
+        ? { gitUserName: owner.displayName, gitUserEmail: accountToEmail(owner.account) }
+        : {}),
     },
     giteaStatusSchema,
     ctx.requestId,
@@ -393,7 +396,7 @@ const giteaConfigure: RpcHandler = async (ctx, raw) => {
         giteaUsername: username,
         token: created.token,
         gitUserName: owner.displayName,
-        gitUserEmail: owner.email,
+        gitUserEmail: accountToEmail(owner.account),
       },
       giteaStatusSchema,
       ctx.requestId,
@@ -451,7 +454,9 @@ const giteaClear: RpcHandler = async (ctx, raw) => {
       'gitea/clear',
       {
         giteaUrl: baseUrl,
-        ...(owner ? { gitUserName: owner.displayName, gitUserEmail: owner.email } : {}),
+        ...(owner
+          ? { gitUserName: owner.displayName, gitUserEmail: accountToEmail(owner.account) }
+          : {}),
       },
       giteaStatusSchema,
       ctx.requestId,

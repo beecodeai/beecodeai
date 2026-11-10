@@ -6,8 +6,8 @@ import type { ServerDependencies } from '../../src/dependencies.js'
 import { HumanAuthService } from '../../src/human-auth.js'
 import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import {
+  BUILT_IN_OWNER_ACCOUNT,
   BUILT_IN_OWNER_COMPUTER_NAME,
-  BUILT_IN_OWNER_EMAIL,
   BUILT_IN_OWNER_REPO_NAME,
   BUILT_IN_OWNER_TEAM_NAME,
   provisionInitialOwner,
@@ -77,7 +77,7 @@ describe.sequential('owner provisioning and claim', () => {
       users: await orm
         .select({ id: users.id })
         .from(users)
-        .where(eq(users.email, BUILT_IN_OWNER_EMAIL)),
+        .where(eq(users.account, BUILT_IN_OWNER_ACCOUNT)),
       teams: await orm
         .select({ id: teams.id })
         .from(teams)
@@ -100,9 +100,9 @@ describe.sequential('owner provisioning and claim', () => {
     const [owner] = await target.database.orm
       .select()
       .from(users)
-      .where(eq(users.email, BUILT_IN_OWNER_EMAIL))
+      .where(eq(users.account, BUILT_IN_OWNER_ACCOUNT))
     expect(owner).toMatchObject({
-      email: BUILT_IN_OWNER_EMAIL,
+      account: BUILT_IN_OWNER_ACCOUNT,
       displayName: '管理员',
       status: 'active',
       isSuperAdmin: true,
@@ -160,7 +160,7 @@ describe.sequential('owner provisioning and claim', () => {
 
   it('does not provision when the database already has users', async () => {
     await target.database.orm.insert(users).values({
-      email: 'existing@example.test',
+      account: 'existing@example.test',
       displayName: 'Existing',
       status: 'active',
       passwordHash: 'x',
@@ -178,7 +178,7 @@ describe.sequential('owner provisioning and claim', () => {
     const [existing] = await target.database.orm
       .select()
       .from(users)
-      .where(eq(users.email, 'existing@example.test'))
+      .where(eq(users.account, 'existing@example.test'))
     expect(existing).toMatchObject({ isSuperAdmin: true, passwordHash: 'x' })
   })
 
@@ -194,7 +194,7 @@ describe.sequential('owner provisioning and claim', () => {
     const legacy = await openTestDatabase('beecodeai_owner_legacy')
     try {
       await legacy.database.orm.insert(users).values({
-        email: 'legacy@example.test',
+        account: 'legacy@example.test',
         displayName: 'Legacy',
         status: 'active',
         passwordHash: 'x',
@@ -235,8 +235,8 @@ describe.sequential('owner provisioning and claim', () => {
       service.bootstrap({ bootstrapCode: BOOTSTRAP_CODE, password: PASSWORD }),
     ).rejects.toMatchObject({ code: 'SystemAlreadyInitialized' })
 
-    // 认领后：邮箱与 admin 别名都能登录，密码生效。
-    await expect(service.login(BUILT_IN_OWNER_EMAIL, PASSWORD)).resolves.toBeDefined()
+    // 认领后：admin 能登录，密码生效。
+    await expect(service.login(BUILT_IN_OWNER_ACCOUNT, PASSWORD)).resolves.toBeDefined()
     await expect(service.login('admin', PASSWORD)).resolves.toBeDefined()
     expect(await errorCode(service.login('admin', 'wrong password'))).toBe('PasswordIncorrect')
   })
@@ -245,7 +245,9 @@ describe.sequential('owner provisioning and claim', () => {
     await provisionInitialOwner(target.database.orm, Date.now())
     const verify = vi.spyOn(Bun.password, 'verify')
     try {
-      expect(await errorCode(service.login(BUILT_IN_OWNER_EMAIL, PASSWORD))).toBe('OwnerNotClaimed')
+      expect(await errorCode(service.login(BUILT_IN_OWNER_ACCOUNT, PASSWORD))).toBe(
+        'OwnerNotClaimed',
+      )
       expect(verify).not.toHaveBeenCalled()
     } finally {
       verify.mockRestore()

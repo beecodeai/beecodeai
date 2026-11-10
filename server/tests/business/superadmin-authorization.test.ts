@@ -113,12 +113,12 @@ describe.sequential('superadmin / member authorization', () => {
     return { response, body: (await response.json()) as Record<string, unknown> }
   }
 
-  async function seedMember(email: string, createdBy: number) {
-    const invite = await deps.humanAuth.createInvite(email, createdBy)
+  async function seedMember(account: string, createdBy: number) {
+    const invite = await deps.humanAuth.createInvite(account, createdBy)
     const completed = await deps.humanAuth.completeInvite({
-      email,
+      account,
       inviteCode: invite.inviteCode,
-      displayName: email,
+      displayName: account,
       password: PASSWORD,
     })
     expect(completed.user.isSuperAdmin).toBe(false)
@@ -151,7 +151,7 @@ describe.sequential('superadmin / member authorization', () => {
 
     const bootstrap = await rpc('auth/bootstrap', {
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       displayName: '管理员',
       password: PASSWORD,
     })
@@ -222,14 +222,14 @@ describe.sequential('superadmin / member authorization', () => {
   it('keeps members productive for invites, directory and providers', async () => {
     expect((await rpc('user/list', {}, memberToken)).response.status).toBe(200)
     expect(
-      (await rpc('user/createInvite', { email: 'invited@example.test' }, memberToken)).response
+      (await rpc('user/createInvite', { account: 'invited@example.test' }, memberToken)).response
         .status,
     ).toBe(200)
     expect((await rpc('modelProvider/list', {}, memberToken)).response.status).toBe(200)
   })
 
   it('scopes self-service account actions by owner', async () => {
-    const ownInvite = await rpc('user/createInvite', { email: 'owned@example.test' }, memberToken)
+    const ownInvite = await rpc('user/createInvite', { account: 'owned@example.test' }, memberToken)
     expect(ownInvite.response.status).toBe(200)
     const ownerReset = await rpc('user/createPasswordReset', { userId: thirdId }, ownerToken)
     expect(ownerReset.response.status).toBe(200)
@@ -454,7 +454,7 @@ describe.sequential('last active superadmin protection', () => {
   it('rejects demoting or disabling the only active superadmin and accepts the same value', async () => {
     const owner = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       displayName: '管理员',
       password: PASSWORD,
     })
@@ -474,13 +474,13 @@ describe.sequential('last active superadmin protection', () => {
   it('serializes concurrent demotions so at least one active superadmin remains', async () => {
     const first = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'a@example.test',
+      account: 'a@example.test',
       displayName: 'A',
       password: PASSWORD,
     })
     const invite = await service.createInvite('b@example.test', first.user.id)
     const second = await service.completeInvite({
-      email: 'b@example.test',
+      account: 'b@example.test',
       inviteCode: invite.inviteCode,
       displayName: 'B',
       password: PASSWORD,

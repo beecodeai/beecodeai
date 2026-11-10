@@ -8,14 +8,14 @@ export type TeamAgentStatus = 'active' | 'unavailable' | 'unknown'
 export interface TeamOwner {
   userId: number
   displayName: string | null
-  email: string | null
+  account: string | null
   status: TeamUserStatus | null
 }
 
 export interface TeamMember {
   userId: number
   displayName: string
-  email: string
+  account: string
   status: TeamUserStatus
 }
 

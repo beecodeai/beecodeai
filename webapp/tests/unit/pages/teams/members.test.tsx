@@ -57,12 +57,12 @@ function team(overrides: Record<string, unknown> = {}) {
     openTaskCount: 0,
     taskCount: 0,
     memberCount: 2,
-    owner: { userId: 1, displayName: '负责人', email: null, status: 'active' },
+    owner: { userId: 1, displayName: '负责人', account: null, status: 'active' },
     members: [
       {
         userId: 3,
         displayName: '成员甲',
-        email: 'a@example.test',
+        account: 'a@example.test',
         status: 'active',
       },
     ],

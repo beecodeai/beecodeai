@@ -174,7 +174,7 @@ export function TeamMembers() {
   const memberIds = new Set([team.ownerUserId, ...team.members.map((member) => member.userId)])
   const memberCandidates: PickerItem[] = users
     .filter((user) => user.status === 'active' && !memberIds.has(user.id))
-    .map((user) => ({ id: user.id, label: user.displayName, subtitle: user.email }))
+    .map((user) => ({ id: user.id, label: user.displayName, subtitle: user.account }))
   const ownAgents = (overviews.length > 0 ? overviews : agents).filter(
     (agent) =>
       !team.agents.some((item) => item.agentId === agent.id) &&
@@ -239,7 +239,7 @@ export function TeamMembers() {
                     {member.userId === currentUserId ? '（我）' : ''}
                   </span>
                   <span className="mt-1 block truncate text-[13px] leading-[19px] text-muted-foreground">
-                    {member.email}
+                    {member.account}
                   </span>
                 </span>
                 {canGovern ? (

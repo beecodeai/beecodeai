@@ -3,7 +3,7 @@
 
 在 win11-test 的 session 1、桌面 unlocked 时经计划任务 /IT 运行：
   python acceptance.py --phase t4 --out <dir> --app-exe "%LOCALAPPDATA%\\BeeCodeAI-t4gui\\beecodeai-desktop.exe" \
-      --server-url http://127.0.0.1:<port> --email ... --password ... --config-code ...
+      --server-url http://127.0.0.1:<port> --account ... --password ... --config-code ...
   python acceptance.py --phase t5 --out <dir> --app-exe ... --server-url ...
   python acceptance.py --phase dump --out <dir>
 
@@ -384,7 +384,7 @@ class Runner:
             nav = self.try_find(name="任务", control_type="Button", timeout=1)
             if nav is not None and nav.enabled:
                 return "business"
-            for t in ("连接", "登录艺爪编程", "服务器地址", "邮箱", "本机"):
+            for t in ("连接", "登录艺爪编程", "服务器地址", "用户名或邮箱", "本机"):
                 if self.try_find(name=t, timeout=1) is not None:
                     return t
             time.sleep(1)
@@ -685,12 +685,12 @@ def ensure_login(r, args):
         r.set_text(edit, args.server_url, "server-url")
         r.invoke("连接", expect=None, timeout=30)
         time.sleep(4)
-    if args.email and args.password:
+    if args.account and args.password:
         e0 = r.try_find(control_type="Edit", found_index=0, timeout=8)
         e1 = r.try_find(control_type="Edit", found_index=1, timeout=8)
         if e0 is None or e1 is None:
             raise Fail("login inputs not found")
-        r.set_text(e0, args.email, "email")
+        r.set_text(e0, args.account, "account")
         r.set_text(e1, args.password, "password", secret=True)
         r.invoke(LOGIN_BTN, expect=None, timeout=60)
         time.sleep(4)
@@ -1888,7 +1888,7 @@ def write_provenance(r, args, gate):
         "producedBySessionId": args.produced_by_session_id,
         "producedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "integrationHead": args.integration_head,
-        "handoffManifest": {"path": args.handoff_manifest, "loginEmail": args.email,
+        "handoffManifest": {"path": args.handoff_manifest, "loginAccount": args.account,
                             "envProcessId": args.env_process_id},
         "environment": {"startedByTaskId": args.env_started_by_task_id,
                         "startCommand": args.env_start_command,
@@ -1930,7 +1930,7 @@ def main(argv=None):
     # HKCU Run 值名是内部 ASCII 标识，不随产品显示名改。
     ap.add_argument("--run-entry", default="BeeCodeAI t4gui")
     ap.add_argument("--server-url", default=None)
-    ap.add_argument("--email", default=None)
+    ap.add_argument("--account", default=None)
     ap.add_argument("--password", default=None)
     ap.add_argument("--config-code", default=None)
     ap.add_argument("--pdf-mode", choices=["harness", "entry"], default=None)

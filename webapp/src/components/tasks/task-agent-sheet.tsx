@@ -151,7 +151,9 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
     const q = query.trim().toLowerCase()
     const filtered = (humans ?? []).filter(
       (human) =>
-        !q || human.displayName.toLowerCase().includes(q) || human.email.toLowerCase().includes(q),
+        !q ||
+        human.displayName.toLowerCase().includes(q) ||
+        human.account.toLowerCase().includes(q),
     )
     const rank = (human: HumanUser) =>
       human.id === ownerUserId ? 0 : human.id === createdByUserId ? 1 : 2
@@ -264,7 +266,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     {human.displayName}
                   </span>
                   <span className="block truncate text-[13px] leading-4 text-slate-400">
-                    {human.email}
+                    {human.account}
                   </span>
                 </span>
               </button>

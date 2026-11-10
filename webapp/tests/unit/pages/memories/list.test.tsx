@@ -113,7 +113,7 @@ describe('memory pages by owner', () => {
       users: [
         {
           id: 2,
-          email: 'two@example.test',
+          account: 'two@example.test',
           displayName: '张三',
           status: 'active',
           isSuperAdmin: false,

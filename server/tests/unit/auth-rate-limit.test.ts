@@ -27,7 +27,7 @@ function ticketOf(decision: AuthRateLimitDecision): AuthRateLimitTicket {
   return decision.ticket
 }
 
-const ACCOUNT_KEY = 'auth/login:email:a@example.test'
+const ACCOUNT_KEY = 'auth/login:account:a@example.test'
 
 describe('auth rate limiter (failure-only token bucket)', () => {
   it('allows a burst up to capacity and blocks the next reserve with a bounded retry', () => {
@@ -159,11 +159,20 @@ describe('auth rate limiter (failure-only token bucket)', () => {
   })
 
   it('treats non-object params as no identifier without throwing', () => {
-    expect(authRateLimitIdentifier('auth/login', { email: '  A@B.C ' })).toBe('a@b.c')
-    for (const value of [null, [], 123, 'x', {}, { email: '' }, { email: 42 }, { email: null }]) {
+    expect(authRateLimitIdentifier('auth/login', { account: '  A@B.C ' })).toBe('a@b.c')
+    for (const value of [
+      null,
+      [],
+      123,
+      'x',
+      {},
+      { account: '' },
+      { account: 42 },
+      { account: null },
+    ]) {
       expect(authRateLimitIdentifier('auth/login', value)).toBeUndefined()
     }
-    expect(authRateLimitIdentifier('auth/me', { email: 'a@b.c' })).toBeUndefined()
+    expect(authRateLimitIdentifier('auth/me', { account: 'a@b.c' })).toBeUndefined()
   })
 
   it('formats retryAfterSeconds with ceiling and shares the same value with message', () => {
@@ -227,7 +236,7 @@ describe('auth rate limiter (failure-only token bucket)', () => {
     const limiter = new AuthRateLimiter(1)
     const now = 1_000
     const stale = ticketOf(limiter.reserve('auth/login', 'old@example.test', undefined, now))
-    const staleKey = 'auth/login:email:old@example.test'
+    const staleKey = 'auth/login:account:old@example.test'
 
     limiter.reserve('auth/login', 'other@example.test', undefined, now)
     expect(bucketOf(limiter, staleKey)).toBeUndefined()
@@ -299,11 +308,11 @@ describe('auth rate limiter (failure-only token bucket)', () => {
 const CHANGE_PASSWORD_KEY = 'auth/changePassword:user:7'
 
 describe('changePassword rate limiting', () => {
-  it('keys changePassword by userId and ignores email for the account key', () => {
+  it('keys changePassword by userId and ignores account for the account key', () => {
     expect(authRateLimitIdentifier('auth/changePassword', {}, { userId: 7 })).toBe('7')
-    expect(authRateLimitIdentifier('auth/changePassword', { email: 'a@b.c' }, { userId: 7 })).toBe(
-      '7',
-    )
+    expect(
+      authRateLimitIdentifier('auth/changePassword', { account: 'a@b.c' }, { userId: 7 }),
+    ).toBe('7')
     expect(authRateLimitIdentifier('auth/changePassword', {}, undefined)).toBeUndefined()
   })
 
@@ -326,7 +335,7 @@ describe('changePassword rate limiting', () => {
     expect(limiter.reserve('auth/changePassword', '7', undefined, now + 18_000).allowed).toBe(true)
   })
 
-  it('isolates userIds from each other and from login email buckets', () => {
+  it('isolates userIds from each other and from login account buckets', () => {
     const limiter = new AuthRateLimiter()
     const now = 1_000
     for (let i = 0; i < 10; i += 1) {

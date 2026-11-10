@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 
 const fields = new Set([
-  'BEECODEAI_ACCEPTANCE_HUMAN_EMAIL',
+  'BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT',
   'BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD',
 ])
 
@@ -27,7 +27,7 @@ export async function loadHumanCredentials(path) {
     if (!Object.hasOwn(values, name)) throw new Error(`Missing Human acceptance env key: ${name}`)
   }
   return {
-    email: values.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL,
+    account: values.BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT,
     password: values.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD,
   }
 }

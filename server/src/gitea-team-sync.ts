@@ -246,11 +246,11 @@ async function loadDesiredMembers(orm: ServerOrm, teamId: number): Promise<Desir
   const names = new Map<number, string>()
   if (ids.length > 0) {
     const rows = await orm
-      .select({ id: users.id, displayName: users.displayName, email: users.email })
+      .select({ id: users.id, displayName: users.displayName, account: users.account })
       .from(users)
       .where(inArray(users.id, ids))
     for (const row of rows) {
-      names.set(Number(row.id), row.displayName.trim() || row.email)
+      names.set(Number(row.id), row.displayName.trim() || row.account)
     }
   }
   for (const id of ids) if (!names.has(id)) names.set(id, `用户 ${String(id)}`)

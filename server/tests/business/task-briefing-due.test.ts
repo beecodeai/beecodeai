@@ -11,11 +11,11 @@ const TASK = 1
 beforeEach(async () => {
   target = await openTestDatabase('task_briefing_due')
   await target.client.query(
-    `INSERT INTO "users" ("id","email","displayName","passwordHash","isSuperAdmin","status","createdAt","updatedAt")
+    `INSERT INTO "users" ("id","account","displayName","passwordHash","isSuperAdmin","status","createdAt","updatedAt")
        VALUES (1,'owner@example.test','owner','x',false,'active',1,1),(2,'other@example.test','other','x',false,'active',1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "users" ("id","email","displayName","passwordHash","isSuperAdmin","status","createdAt","updatedAt")
+    `INSERT INTO "users" ("id","account","displayName","passwordHash","isSuperAdmin","status","createdAt","updatedAt")
        VALUES (3,'disabled@example.test','disabled','x',false,'disabled',1,1)`,
   )
   await target.client.query(

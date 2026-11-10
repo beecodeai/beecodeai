@@ -47,8 +47,8 @@ const webappUrl = process.env.PLAYWRIGHT_BASE_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
 const bootstrapCode = process.env.ST5_HUMAN_BOOTSTRAP_CODE
 const humanPassword = process.env.ST5_HUMAN_PASSWORD
-/** 认领后登录的是内置管理员；本 spec 不再需要 ST5_HUMAN_EMAIL。 */
-const OWNER_EMAIL = 'admin@beecodeai.local'
+/** 认领后登录的是内置管理员；本 spec 不再需要 ST5_HUMAN_ACCOUNT。 */
+const OWNER_ACCOUNT = 'admin'
 if (!serverUrl || !webappUrl || !runPrefix || !bootstrapCode || !humanPassword) {
   throw new Error('real E2E environment variables are required')
 }
@@ -116,7 +116,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     }),
   )
   await expect(page.getByRole('heading', { name: '登录艺爪编程' })).toBeVisible()
-  await page.getByPlaceholder('填写登录邮箱').fill(OWNER_EMAIL)
+  await page.getByPlaceholder('填写用户名或邮箱').fill(OWNER_ACCOUNT)
   await page.getByPlaceholder('填写登录密码').fill(humanPassword)
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()

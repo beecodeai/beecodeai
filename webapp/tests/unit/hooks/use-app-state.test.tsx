@@ -160,7 +160,7 @@ describe('useAppState Server bootstrap', () => {
     mocks.authMe.mockResolvedValue({
       user: {
         id: 1,
-        email: 'human@example.test',
+        account: 'human@example.test',
         displayName: 'Human',
         status: 'active',
         isSuperAdmin: false,
@@ -173,7 +173,7 @@ describe('useAppState Server bootstrap', () => {
       token: 'new-token',
       user: {
         id: 2,
-        email: 'next@example.test',
+        account: 'next@example.test',
         displayName: 'Next',
         status: 'active',
         createdAt: 2,
@@ -494,7 +494,7 @@ describe('useAppState Server bootstrap', () => {
         token: 'new-token',
         user: {
           id: 2,
-          email: 'next@example.test',
+          account: 'next@example.test',
           displayName: 'Next',
           status: 'active',
           isSuperAdmin: false,
@@ -541,7 +541,7 @@ describe('useAppState Server bootstrap', () => {
 
     await act(async () => currentRuntime?.logout())
     await screen.findByRole('heading', { name: '登录艺爪编程' })
-    fireEvent.change(screen.getByPlaceholderText('填写登录邮箱'), {
+    fireEvent.change(screen.getByPlaceholderText('填写用户名或邮箱'), {
       target: { value: 'next@example.test' },
     })
     fireEvent.change(screen.getByPlaceholderText('填写登录密码'), {
@@ -551,7 +551,7 @@ describe('useAppState Server bootstrap', () => {
 
     await screen.findByText('ready')
     expect(mocks.authLogin).toHaveBeenCalledWith({
-      email: 'next@example.test',
+      account: 'next@example.test',
       password: 'password1',
     })
     expect(mocks.setSession).toHaveBeenCalledWith('http://server.test', 'new-token')
@@ -584,7 +584,7 @@ describe('useAppState Server bootstrap', () => {
           token: 'new-token',
           user: {
             id: 2,
-            email: 'next@example.test',
+            account: 'next@example.test',
             displayName: 'Next',
             status: 'active',
             createdAt: 2,

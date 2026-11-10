@@ -20,14 +20,14 @@ import { useGitConfigStore } from '@/services/git-config-store'
 
 const SUPER: HumanUser = {
   id: 1,
-  email: 'owner@example.test',
+  account: 'owner@example.test',
   displayName: 'Owner',
   status: 'active',
   isSuperAdmin: true,
   createdAt: 1,
   updatedAt: 1,
 }
-const MEMBER: HumanUser = { ...SUPER, id: 2, email: 'member@example.test', isSuperAdmin: false }
+const MEMBER: HumanUser = { ...SUPER, id: 2, account: 'member@example.test', isSuperAdmin: false }
 
 beforeEach(() => {
   config.mockReset().mockResolvedValue({ items: [] })

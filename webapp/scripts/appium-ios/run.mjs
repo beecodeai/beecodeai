@@ -34,9 +34,9 @@ import { cleanupToolchain, stopOwnedProcesses, waitForProcessExit } from './life
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const config = parseRunnerArgs(process.argv.slice(2))
-await Promise.all([assertSecretFile(config.emailFile), assertSecretFile(config.passwordFile)])
+await Promise.all([assertSecretFile(config.accountFile), assertSecretFile(config.passwordFile)])
 const secrets = [
-  ['email', Buffer.from((await readFile(config.emailFile, 'utf8')).replace(/[\r\n]+$/, ''))],
+  ['account', Buffer.from((await readFile(config.accountFile, 'utf8')).replace(/[\r\n]+$/, ''))],
   ['password', Buffer.from((await readFile(config.passwordFile, 'utf8')).replace(/[\r\n]+$/, ''))],
 ]
 if (secrets.some(([, value]) => value.length === 0)) throw new Error('Secret input file is empty')
@@ -341,7 +341,7 @@ try {
   await exec('xcrun', ['simctl', 'launch', config.udid, config.bundleId])
   await client('connect')
   await client('precheck')
-  await client('email', secrets[0][1])
+  await client('account', secrets[0][1])
   targetStage = 'credentials-present'
   await client('password', secrets[1][1])
   targetStage = 'login-submitted'
@@ -386,7 +386,7 @@ try {
     cleanup: cleanupTools,
     deleteInputs: async () => {
       if (config.deleteInputs)
-        await Promise.all([unlink(config.emailFile), unlink(config.passwordFile)])
+        await Promise.all([unlink(config.accountFile), unlink(config.passwordFile)])
     },
     publishSuccess: async () => {
       await writeFile(resultTempFile, `${JSON.stringify(candidateResult, null, 2)}\n`)

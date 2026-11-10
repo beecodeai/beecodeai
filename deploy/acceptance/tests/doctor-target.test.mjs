@@ -79,7 +79,7 @@ function doctorDeps(overrides = {}) {
     loadProvider: async () => {
       // Provider loading is outside these doctor-focused tests.
     },
-    loadCredentials: async () => ({ email: 'human@example.test', password: 'password' }),
+    loadCredentials: async () => ({ account: 'human@example.test', password: 'password' }),
     readManifest: async () => doctorManifest,
     access: async () => {
       // The default fixture treats the manifest paths as readable.
@@ -149,7 +149,7 @@ test('formal consumers login from the separate Human env input and keep token in
       constructions.push(options)
     }
     login(credentials) {
-      assert.deepEqual(credentials, { email: 'human@example.test', password: 'password' })
+      assert.deepEqual(credentials, { account: 'human@example.test', password: 'password' })
       return Promise.resolve({ token: 'session-token' })
     }
   }
@@ -159,7 +159,7 @@ test('formal consumers login from the separate Human env input and keep token in
     Client,
     loadCredentials: async (path) => {
       assert.equal(path, '/controller/human.env')
-      return { email: 'human@example.test', password: 'password' }
+      return { account: 'human@example.test', password: 'password' }
     },
   })
   assert.equal(client.token, 'session-token')

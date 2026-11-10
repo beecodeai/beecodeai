@@ -127,7 +127,7 @@ export function TeamDetail() {
   ).length
   const deleteBlocked = team !== null && team.repoCount > 0
   const deleteBlockedReason = team ? String(team.repoCount) + ' 个代码库' : ''
-  const ownerName = team?.owner?.displayName ?? team?.owner?.email ?? (team ? '未知用户' : '—')
+  const ownerName = team?.owner?.displayName ?? team?.owner?.account ?? (team ? '未知用户' : '—')
   const selectedOwnerName = users.find((user) => user.id === ownerUserId)?.displayName ?? ownerName
   const canGovern = team !== null && canGovernTeam(team, runtime?.user ?? null)
   const dirty =
@@ -368,7 +368,8 @@ export function TeamDetail() {
         items={users
           .filter((user) => user.status === 'active')
           .map(
-            (user) => ({ id: user.id, label: user.displayName ?? user.email }) satisfies PickerItem,
+            (user) =>
+              ({ id: user.id, label: user.displayName ?? user.account }) satisfies PickerItem,
           )}
         selectedId={ownerUserId}
         onSelect={(item) => {

@@ -77,7 +77,7 @@ async function agentRpc(computerToken: string, sessionId: number, method: string
 
 async function userIdByLabel(prefix: string): Promise<number> {
   const row = await target.one<{ id: number }>(
-    'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" ASC LIMIT 1',
+    'SELECT "id" FROM "users" WHERE "account" LIKE $1 ORDER BY "id" ASC LIMIT 1',
     [`${prefix}%`],
   )
   if (!row) throw new Error(`missing user ${prefix}`)

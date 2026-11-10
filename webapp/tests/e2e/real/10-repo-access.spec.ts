@@ -12,15 +12,15 @@ async function expectOk<T>(response: APIResponse, method: string): Promise<T> {
 }
 
 async function createMember(request: APIRequestContext, suffix: string): Promise<SessionResult> {
-  const email = `${runPrefix}-access-${suffix}@example.test`
+  const account = `${runPrefix}-access-${suffix}@example.test`
   const password = 'member-password'
   const invite = await expectOk<{ inviteCode: string }>(
-    await postRpc(request, 'user/createInvite', { email }),
+    await postRpc(request, 'user/createInvite', { account }),
     'user/createInvite',
   )
   return expectOk<SessionResult>(
     await request.post(`${serverUrl}/api/auth/completeInvite`, {
-      data: { email, inviteCode: invite.inviteCode, displayName: `Access ${suffix}`, password },
+      data: { account, inviteCode: invite.inviteCode, displayName: `Access ${suffix}`, password },
     }),
     'auth/completeInvite',
   )

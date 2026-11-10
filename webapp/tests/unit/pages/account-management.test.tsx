@@ -6,7 +6,7 @@ import type { HumanUser } from '@/lib/sdk/modules/auth'
 const USERS: HumanUser[] = [
   {
     id: 1,
-    email: 'owner@example.test',
+    account: 'owner@example.test',
     displayName: 'Owner',
     status: 'active',
     isSuperAdmin: true,
@@ -15,7 +15,7 @@ const USERS: HumanUser[] = [
   },
   {
     id: 2,
-    email: 'member@example.test',
+    account: 'member@example.test',
     displayName: 'Member',
     status: 'active',
     isSuperAdmin: false,
@@ -77,7 +77,7 @@ describe('用户列表', () => {
     renderPage()
 
     await waitFor(() => expect(screen.getByText('member@example.test')).toBeInTheDocument())
-    expect(screen.getByPlaceholderText('用户邮箱')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('用户名或邮箱')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看用户 Owner' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看用户 Member' })).toBeInTheDocument()
     // 行内不再放治理按钮。
@@ -88,13 +88,13 @@ describe('用户列表', () => {
     expect(screen.queryByText('最近账号操作')).not.toBeInTheDocument()
   })
 
-  it('disables the invite button until a non-blank email is entered', async () => {
+  it('disables the invite button until a non-blank account is entered', async () => {
     renderPage()
 
     const inviteButton = await screen.findByRole('button', { name: '邀请' })
     expect(inviteButton).toBeDisabled()
 
-    const input = screen.getByPlaceholderText('用户邮箱')
+    const input = screen.getByPlaceholderText('用户名或邮箱')
     fireEvent.change(input, { target: { value: '   ' } })
     expect(inviteButton).toBeDisabled()
 
@@ -117,7 +117,7 @@ describe('用户列表', () => {
       items: [
         {
           id: 9,
-          email: 'invitee@example.test',
+          account: 'invitee@example.test',
           actionType: 'invite',
           status: 'pending',
           createdAt: 1,

@@ -16,12 +16,11 @@ const COMMON_ERROR_MESSAGES: Record<string, string> = {
   AccountDisabled: '账号已停用，请联系其他用户恢复',
   BootstrapCodeInvalid: '登录码不正确',
   OwnerNotClaimed: '管理员还没有设置密码，请先用登录码设置管理员密码',
-  AccountAlreadyExists: '该邮箱已有账号，请直接登录',
+  AccountAlreadyExists: '该账号已存在，请直接登录',
 }
 
-/** 内置管理员的登录标识；口令提供方是 owner-provisioning。 */
+/** 默认管理员的登录标识；口令提供方是 owner-provisioning。 */
 const ADMIN_LOGIN_NAME = 'admin'
-const ADMIN_LOGIN_EMAIL = 'admin@beecodeai.local'
 
 function actionErrorMessage(mode: AuthScreenMode, code: string): string | undefined {
   if (mode !== 'invite' && mode !== 'reset') return COMMON_ERROR_MESSAGES[code]
@@ -30,7 +29,7 @@ function actionErrorMessage(mode: AuthScreenMode, code: string): string | undefi
       ? {
           ...COMMON_ERROR_MESSAGES,
           ActionCodeInvalid: '邀请码不存在或格式错误',
-          ActionEmailMismatch: '邮箱与邀请码不匹配，请确认邀请发送给哪个邮箱',
+          ActionEmailMismatch: '账号与邀请码不匹配，请确认邀请发给哪个账号',
           ActionAlreadyUsed: '邀请码已使用，请联系邀请人重新生成',
           ActionRevoked: '邀请码已撤销，请联系邀请人重新生成',
           ActionExpired: '邀请码已过期，请联系邀请人重新生成',
@@ -39,7 +38,7 @@ function actionErrorMessage(mode: AuthScreenMode, code: string): string | undefi
       : {
           ...COMMON_ERROR_MESSAGES,
           ActionCodeInvalid: '重置码不存在或格式错误',
-          ActionEmailMismatch: '邮箱与重置码不匹配，请检查邮箱或重置码',
+          ActionEmailMismatch: '账号与重置码不匹配，请检查账号或重置码',
           ActionAlreadyUsed: '重置码已使用',
           ActionRevoked: '重置码已撤销',
           ActionExpired: '重置码已过期',
@@ -48,26 +47,28 @@ function actionErrorMessage(mode: AuthScreenMode, code: string): string | undefi
   return messages[code as keyof typeof messages]
 }
 
-function fragmentMode(): { mode: AuthScreenMode | null; code: string } {
+function fragmentMode(): { mode: AuthScreenMode | null; code: string; account: string } {
   const match = /^#\/(invite|password-reset)(?:\?(.*))?$/.exec(window.location.hash)
-  if (!match) return { mode: null, code: '' }
+  if (!match) return { mode: null, code: '', account: '' }
+  const params = new URLSearchParams(match[2] ?? '')
   return {
     mode: match[1] === 'invite' ? 'invite' : 'reset',
-    code: new URLSearchParams(match[2] ?? '').get('code') ?? '',
+    code: params.get('code') ?? '',
+    account: params.get('account') ?? '',
   }
 }
 
 /**
- * 验收环境登录链接参数（hash：#/login?acceptance_email=...&acceptance_password=...）。
+ * 验收环境登录链接参数（hash：#/login?acceptance_account=...&acceptance_password=...）。
  * 参数名带 acceptance_ 前缀，仅供本地验收环境预填，不是正式用户参数。
  */
-function acceptanceLoginPrefill(): { email: string; password: string } | null {
+function acceptanceLoginPrefill(): { account: string; password: string } | null {
   const match = /^#\/login(?:\?(.*))?$/.exec(window.location.hash)
   if (!match) return null
   const params = new URLSearchParams(match[1] ?? '')
-  const email = params.get('acceptance_email') ?? ''
+  const account = params.get('acceptance_account') ?? ''
   const password = params.get('acceptance_password') ?? ''
-  return email || password ? { email, password } : null
+  return account || password ? { account, password } : null
 }
 
 function codePointLength(value: string): number {
@@ -118,7 +119,7 @@ export function HumanAuthScreen({
   const initialMode = runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login')
   const [mode, setMode] = useState<AuthScreenMode>(initialMode)
   const loginPrefill = initialMode === 'login' ? acceptancePrefill : null
-  const [email, setEmail] = useState(loginPrefill?.email ?? '')
+  const [account, setAccount] = useState(loginPrefill?.account ?? fragment.account)
   const [displayName, setDisplayName] = useState('')
   const [code, setCode] = useState(runtime.bootstrapCode ?? fragment.code)
   const [password, setPassword] = useState(loginPrefill?.password ?? '')
@@ -129,12 +130,13 @@ export function HumanAuthScreen({
   const [error, setError] = useState(runtime.authMessage ?? '')
   const serverUrl = getServerUrl()
 
-  // 认领只设密码：不再要邮箱与显示名，也不做二次确认（设置密码的入口只有这一处）。
+  // 认领只设密码：不再要账号与显示名，也不做二次确认（设置密码的入口只有这一处）。
   const requiresProfile = mode === 'invite'
   const requiresCode = mode !== 'login'
-  const requiresEmail = mode !== 'bootstrap'
+  const requiresAccount = mode !== 'bootstrap'
   const requiresPassword = mode !== 'login'
-  // 链接带入的码（邀请码 / 重置码）只读显示：用户能看到，但不用抄，也不能改。
+  // 链接带入的账号 / 码（邀请码 / 重置码）只读显示：用户能看到，但不用抄，也不能改。
+  const accountFromLink = fragment.mode === mode && fragment.account.length > 0
   const codeFromLink = fragment.mode === mode && fragment.code.length > 0
   // 本机服务端版把引导码交给插件带入；这种界面完全不显示登录码。
   const codePrefilled = mode === 'bootstrap' && (runtime.bootstrapCode ?? '').length > 0
@@ -142,6 +144,10 @@ export function HumanAuthScreen({
 
   async function submit() {
     setError('')
+    if (requiresAccount && account.trim().length === 0) {
+      setError('请输入用户名或邮箱')
+      return
+    }
     if (requiresCode) {
       const expected = mode === 'bootstrap' ? 8 : 12
       if (codePointLength(code.trim()) !== expected) {
@@ -167,10 +173,10 @@ export function HumanAuthScreen({
         mode === 'bootstrap'
           ? await client.auth.bootstrap({ bootstrapCode: code, password })
           : mode === 'invite'
-            ? await client.auth.completeInvite({ email, inviteCode: code, displayName, password })
+            ? await client.auth.completeInvite({ account, inviteCode: code, displayName, password })
             : mode === 'reset'
-              ? await client.auth.completePasswordReset({ email, resetCode: code, password })
-              : await client.auth.login({ email, password })
+              ? await client.auth.completePasswordReset({ account, resetCode: code, password })
+              : await client.auth.login({ account, password })
       // 桌面无 hash 深链，且不要动 Tauri webview 的真实 URL 历史。
       if (!isTauri()) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search)
@@ -228,20 +234,24 @@ export function HumanAuthScreen({
           <h1 className="text-2xl font-bold">{titles[mode]}</h1>
         </div>
         <div className="space-y-4">
-          {requiresEmail && (
+          {requiresAccount && (
             <Field
-              label="邮箱"
+              label="用户名或邮箱"
               hint={
-                mode === 'login' && showHelp ? `管理员默认邮箱：${ADMIN_LOGIN_EMAIL}` : undefined
+                accountFromLink
+                  ? undefined
+                  : mode === 'login' && showHelp
+                    ? '填管理员给的账号；默认管理员：admin。'
+                    : undefined
               }
-              hintId="admin-email-help"
+              hintId={mode === 'login' ? 'login-account-help' : undefined}
               action={
                 mode === 'login' ? (
                   <button
                     type="button"
-                    aria-label="管理员账号说明"
+                    aria-label="登录账号说明"
                     aria-expanded={showHelp}
-                    aria-controls="admin-email-help"
+                    aria-controls="login-account-help"
                     onClick={() => setShowHelp((value) => !value)}
                     className="-m-3 flex size-11 items-center justify-center rounded-full text-muted-foreground"
                   >
@@ -251,24 +261,22 @@ export function HumanAuthScreen({
               }
             >
               <Input
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder={
-                  mode === 'login'
-                    ? '填写登录邮箱'
-                    : mode === 'invite'
-                      ? codeFromLink
-                        ? '填写邀请邮箱'
-                        : '填写邀请码对应的邮箱'
-                      : '填写重置码对应的邮箱'
-                }
-                type="email"
+                value={account}
+                onChange={(event) => setAccount(event.target.value)}
+                placeholder="填写用户名或邮箱"
+                type="text"
+                inputMode="email"
                 autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="username"
+                spellCheck={false}
+                readOnly={accountFromLink}
+                className={accountFromLink ? 'bg-muted/60' : undefined}
               />
             </Field>
           )}
           {requiresProfile && (
-            <Field label="显示名称">
+            <Field label="显示名称" hint="在任务、评论等处显示">
               <Input
                 value={displayName}
                 onChange={(event) => setDisplayName(event.target.value)}
@@ -305,7 +313,7 @@ export function HumanAuthScreen({
             </Field>
           )}
           {mode === 'bootstrap' && (
-            <Field label="用户名" hint={`登录时填 ${ADMIN_LOGIN_NAME} 或 ${ADMIN_LOGIN_EMAIL}`}>
+            <Field label="用户名">
               <Input readOnly value={ADMIN_LOGIN_NAME} className="bg-muted/60" />
             </Field>
           )}
@@ -316,6 +324,7 @@ export function HumanAuthScreen({
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder={mode === 'login' ? '填写登录密码' : '设置新密码'}
                 type={showPassword ? 'text' : 'password'}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 className="pr-11"
               />
               <button

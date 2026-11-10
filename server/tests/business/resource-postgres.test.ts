@@ -124,7 +124,7 @@ describe('resource routes on PostgreSQL', () => {
 
 it('credential/update moves personal→team and team→team, never team→personal', async () => {
   await database.orm.execute(
-    sql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'credential-move@test','Credential Move','active','x',false,1,1) ON CONFLICT DO NOTHING`,
+    sql`INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'credential-move@test','Credential Move','active','x',false,1,1) ON CONFLICT DO NOTHING`,
   )
   const team = await rpc('team/create', { name: 'Credential move team A' })
   const team2 = await rpc('team/create', { name: 'Credential move team B' })
@@ -150,7 +150,7 @@ it('resolves request authors and creates the singleton system team with Drizzle'
   const { ensureSystemTeam } = await import('../../src/system-team.js')
   const { sql } = await import('drizzle-orm')
   await database.orm.execute(
-    sql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (9,'system-team@test','系统管理员','active','x',true,1,1) ON CONFLICT DO NOTHING`,
+    sql`INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (9,'system-team@test','系统管理员','active','x',true,1,1) ON CONFLICT DO NOTHING`,
   )
   const computer = await rpc('computer/create', { name: 'Author computer' })
   const agent = await rpc('agent/create', {

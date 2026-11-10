@@ -4,7 +4,7 @@ import type { ServerOrm } from './db/database.js'
 import { computers, repos, teams, users } from './db/schema.js'
 
 /** 内置管理员：预创建出来、等登录码认领的那个账号。 */
-export const BUILT_IN_OWNER_EMAIL = 'admin@beecodeai.local'
+export const BUILT_IN_OWNER_ACCOUNT = 'admin'
 export const BUILT_IN_OWNER_DISPLAY_NAME = '管理员'
 export const BUILT_IN_OWNER_COMPUTER_NAME = '管理员电脑'
 export const BUILT_IN_OWNER_TEAM_NAME = '我的团队'
@@ -16,7 +16,7 @@ export const OWNER_BOOTSTRAP_LOCK_ID = 43_162_001
 
 export interface ClaimableOwner {
   id: number
-  email: string
+  account: string
   displayName: string
 }
 
@@ -26,7 +26,7 @@ export interface ClaimableOwner {
  */
 export async function findClaimableOwner(orm: ServerOrm): Promise<ClaimableOwner | null> {
   const [row] = await orm
-    .select({ id: users.id, email: users.email, displayName: users.displayName })
+    .select({ id: users.id, account: users.account, displayName: users.displayName })
     .from(users)
     .where(
       and(eq(users.isSuperAdmin, true), eq(users.status, 'active'), isNull(users.passwordHash)),
@@ -69,7 +69,7 @@ export async function provisionInitialOwner(
     const [owner] = await tx
       .insert(users)
       .values({
-        email: BUILT_IN_OWNER_EMAIL,
+        account: BUILT_IN_OWNER_ACCOUNT,
         displayName: BUILT_IN_OWNER_DISPLAY_NAME,
         status: 'active',
         passwordHash: null,

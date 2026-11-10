@@ -47,13 +47,13 @@ describe('WS subscription access control', () => {
     return { status: response.status, body: (await response.json()) as Record<string, any> }
   }
 
-  const seedHuman = async (email: string, displayName: string, byte: number): Promise<Human> => {
+  const seedHuman = async (account: string, displayName: string, byte: number): Promise<Human> => {
     const token = Buffer.alloc(32, byte).toString('base64url')
     const tokenHash = createHash('sha256').update(token, 'utf8').digest()
     const now = Date.now()
     const user = await target.one<{ id: number }>(
-      'INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$5) RETURNING "id"',
-      [email, displayName, 'active', 'test-only', now],
+      'INSERT INTO "users" ("account","displayName","status","passwordHash","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$5) RETURNING "id"',
+      [account, displayName, 'active', 'test-only', now],
     )
     const authSession = await target.one<{ id: number }>(
       'INSERT INTO "authSessions" ("userId","tokenHash","createdAt") VALUES ($1,$2,$3) RETURNING "id"',
@@ -192,7 +192,7 @@ describe('WS subscription access control', () => {
     base = `http://127.0.0.1:${address.port}`
     const bootstrap = await rpc('auth/bootstrap', {
       bootstrapCode: 'TESTCODE',
-      email: 'admin@example.test',
+      account: 'admin@example.test',
       displayName: 'Admin',
       password: 'password',
     })

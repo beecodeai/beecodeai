@@ -1,6 +1,4 @@
 {
-  "id": "ed23b037-a263-4cb7-b4df-5d7b72e9812f",
-  "prevId": "f4f3657e-ed36-4d8e-a87f-ef7fdcdef7ca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -31,8 +29,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "email": {
-          "name": "email",
+        "account": {
+          "name": "account",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -96,11 +94,11 @@
           "method": "btree",
           "with": {}
         },
-        "idx_accountActions_email_type": {
-          "name": "idx_accountActions_email_type",
+        "idx_accountActions_account_type": {
+          "name": "idx_accountActions_account_type",
           "columns": [
             {
-              "expression": "email",
+              "expression": "account",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -169,9 +167,9 @@
           "name": "accountActions_actionType",
           "value": "\"accountActions\".\"actionType\" IN ('invite', 'password_reset')"
         },
-        "accountActions_email_canonical": {
-          "name": "accountActions_email_canonical",
-          "value": "\"accountActions\".\"email\" = lower(trim(\"accountActions\".\"email\"))"
+        "accountActions_account_canonical": {
+          "name": "accountActions_account_canonical",
+          "value": "\"accountActions\".\"account\" = lower(trim(\"accountActions\".\"account\"))"
         },
         "accountActions_target": {
           "name": "accountActions_target",
@@ -3696,8 +3694,8 @@
             "cycle": false
           }
         },
-        "email": {
-          "name": "email",
+        "account": {
+          "name": "account",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -3754,11 +3752,11 @@
         }
       },
       "indexes": {
-        "idx_users_email": {
-          "name": "idx_users_email",
+        "idx_users_account": {
+          "name": "idx_users_account",
           "columns": [
             {
-              "expression": "email",
+              "expression": "account",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3775,13 +3773,13 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "users_email_canonical": {
-          "name": "users_email_canonical",
-          "value": "\"users\".\"email\" = lower(trim(\"users\".\"email\"))"
+        "users_account_canonical": {
+          "name": "users_account_canonical",
+          "value": "\"users\".\"account\" = lower(trim(\"users\".\"account\"))"
         },
-        "users_email_length": {
-          "name": "users_email_length",
-          "value": "char_length(\"users\".\"email\") BETWEEN 3 AND 254"
+        "users_account_length": {
+          "name": "users_account_length",
+          "value": "char_length(\"users\".\"account\") BETWEEN 1 AND 254"
         },
         "users_displayName_nonempty": {
           "name": "users_displayName_nonempty",
@@ -3920,8 +3918,10 @@
   "policies": {},
   "views": {},
   "_meta": {
-    "columns": {},
     "schemas": {},
-    "tables": {}
-  }
+    "tables": {},
+    "columns": {}
+  },
+  "id": "318508aa-4a07-47a1-a9e9-ddab257099f4",
+  "prevId": "c5e91d7a-caa2-4b80-86f9-cb597161c1f4"
 }

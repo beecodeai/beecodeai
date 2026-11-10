@@ -26,7 +26,7 @@ const S2_METHODS = [
     method: 'user/createInvite',
     targetType: 'accountAction',
     failureAudited: true,
-    targetIdParam: 'email',
+    targetIdParam: 'account',
   },
   {
     method: 'user/createPasswordReset',

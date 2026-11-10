@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AccountSchema, normalizeAccount } from './account.js'
 import { recordAudit, requireAuditActor } from './audit.js'
 import { IdSchema, parse, type Register } from './business-shared.js'
 import { teams } from './db/schema.js'
@@ -8,8 +9,6 @@ import {
   type AuditRequestContext,
   BootstrapCodeSchema,
   DisplayNameSchema,
-  EmailSchema,
-  LoginIdentifierSchema,
   PasswordSchema,
 } from './human-auth.js'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './page-cursor.js'
@@ -60,9 +59,9 @@ const bootstrap: RpcHandler = async (ctx, raw) => {
 }
 
 const login: RpcHandler = async (ctx, raw) => {
-  // 登录标识可以是邮箱，也可以是内置管理员的简写 admin；邮箱格式在 service 里校验。
-  const p = parse(z.object({ email: LoginIdentifierSchema, password: z.string() }), raw)
-  return ctx.deps.humanAuth.login(p.email, p.password, {
+  // 登录标识是用户名或邮箱；规范化与格式校验在 service 里统一做。
+  const p = parse(z.object({ account: AccountSchema, password: z.string() }), raw)
+  return ctx.deps.humanAuth.login(p.account, p.password, {
     requestId: ctx.requestId,
     ...(ctx.sourceIp === undefined ? {} : { sourceIp: ctx.sourceIp }),
   })
@@ -94,7 +93,7 @@ const changePassword: RpcHandler = async (ctx, raw) => {
 const completeInvite: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
-      email: EmailSchema,
+      account: AccountSchema,
       inviteCode: z.unknown(),
       displayName: DisplayNameSchema,
       password: PasswordSchema,
@@ -109,7 +108,7 @@ const completeInvite: RpcHandler = async (ctx, raw) => {
 
 const completePasswordReset: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({ email: EmailSchema, resetCode: z.unknown(), password: PasswordSchema }),
+    z.object({ account: AccountSchema, resetCode: z.unknown(), password: PasswordSchema }),
     raw,
   )
   return ctx.deps.humanAuth.completePasswordReset(
@@ -170,9 +169,9 @@ const disableUser: RpcHandler = async (ctx, raw) => {
 }
 
 const createInvite: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ email: EmailSchema }), raw)
+  const p = parse(z.object({ account: AccountSchema }), raw)
   return ctx.deps.humanAuth.createInvite(
-    p.email,
+    p.account,
     principal(ctx).userId,
     requestContext(ctx),
     ctx.requestOrigin,
@@ -196,7 +195,7 @@ const listAccountActions: RpcHandler = async (ctx, raw) => {
       actionType: z.enum(['invite', 'password_reset']).optional(),
       status: z.enum(['pending', 'used', 'revoked', 'expired']).optional(),
       userId: IdSchema.optional(),
-      email: EmailSchema.optional(),
+      account: AccountSchema.optional(),
       ...PageSchema,
     }),
     raw,
@@ -207,7 +206,7 @@ const listAccountActions: RpcHandler = async (ctx, raw) => {
     ...(p.userId === undefined ? {} : { userId: p.userId }),
     // 非超管只允许看自己创建的账号动作。
     ...(me.isSuperAdmin ? {} : { createdByUserId: me.userId }),
-    ...(p.email === undefined ? {} : { email: p.email }),
+    ...(p.account === undefined ? {} : { account: normalizeAccount(p.account) }),
     ...(p.cursor === undefined ? {} : { cursor: p.cursor }),
     limit: p.limit ?? DEFAULT_PAGE_SIZE,
   })

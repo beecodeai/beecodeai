@@ -10,7 +10,7 @@ import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const BOOTSTRAP_CODE = 'TESTCODE'
-const OWNER_EMAIL = 'admin@beecodeai.local'
+const OWNER_ACCOUNT = 'admin'
 const MEMBER_EMAIL = 'member@example.test'
 const INVITEE_EMAIL = 'invitee@example.test'
 const PASSWORD = 'Owner#Pass2026alpha'
@@ -114,7 +114,7 @@ describe.sequential('audit account/auth end-to-end', () => {
       'auth/bootstrap',
       {
         bootstrapCode: BOOTSTRAP_CODE,
-        email: OWNER_EMAIL,
+        account: OWNER_ACCOUNT,
         displayName: '管理员',
         password: PASSWORD,
       },
@@ -126,17 +126,17 @@ describe.sequential('audit account/auth end-to-end', () => {
 
     const login = await post(
       'auth/login',
-      { email: OWNER_EMAIL, password: PASSWORD },
+      { account: OWNER_ACCOUNT, password: PASSWORD },
       { requestId: 'req-owner-login' },
     )
     expect(login.status).toBe(200)
     ownerToken = login.body.token as string
 
     // 预置一个普通成员供后续用例使用；其审计行会被 beforeEach 清掉。
-    const invite = await post('user/createInvite', { email: MEMBER_EMAIL }, { token: ownerToken })
+    const invite = await post('user/createInvite', { account: MEMBER_EMAIL }, { token: ownerToken })
     expect(invite.status).toBe(200)
     const complete = await post('auth/completeInvite', {
-      email: MEMBER_EMAIL,
+      account: MEMBER_EMAIL,
       inviteCode: invite.body.inviteCode,
       displayName: 'Member',
       password: MEMBER_PASSWORD,
@@ -172,7 +172,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     })
     expect(bootstrapRows[0]?.after).toEqual({
       userId: ownerId,
-      email: OWNER_EMAIL,
+      account: OWNER_ACCOUNT,
       passwordSet: true,
     })
     const text = JSON.stringify(bootstrapRows[0])
@@ -209,7 +209,7 @@ describe.sequential('audit account/auth end-to-end', () => {
   it('records user/createInvite and auth/completeInvite once each, no invite code', async () => {
     const invite = await post(
       'user/createInvite',
-      { email: INVITEE_EMAIL },
+      { account: INVITEE_EMAIL },
       { token: ownerToken, requestId: 'req-invite', sourceIp: '203.0.113.3' },
     )
     expect(invite.status).toBe(200)
@@ -227,12 +227,12 @@ describe.sequential('audit account/auth end-to-end', () => {
       outcome: 'success',
       requestId: 'req-invite',
     })
-    expect(inviteRows[0]?.after).toEqual({ email: INVITEE_EMAIL })
+    expect(inviteRows[0]?.after).toEqual({ account: INVITEE_EMAIL })
 
     const complete = await post(
       'auth/completeInvite',
       {
-        email: INVITEE_EMAIL,
+        account: INVITEE_EMAIL,
         inviteCode,
         displayName: 'Invitee',
         password: MEMBER_PASSWORD,
@@ -253,7 +253,7 @@ describe.sequential('audit account/auth end-to-end', () => {
       requestId: 'req-complete-invite',
     })
     expect(completeRows[0]?.after).toEqual({
-      email: INVITEE_EMAIL,
+      account: INVITEE_EMAIL,
       displayName: 'Invitee',
     })
     expect(await countLeaked(inviteCode)).toBe(0)
@@ -284,7 +284,7 @@ describe.sequential('audit account/auth end-to-end', () => {
 
     const complete = await post(
       'auth/completePasswordReset',
-      { email: MEMBER_EMAIL, resetCode, password: MEMBER_PASSWORD_2 },
+      { account: MEMBER_EMAIL, resetCode, password: MEMBER_PASSWORD_2 },
       { requestId: 'req-complete-reset', sourceIp: '203.0.113.6' },
     )
     expect(complete.status).toBe(200)
@@ -429,7 +429,7 @@ describe.sequential('audit account/auth end-to-end', () => {
       outcome: 'success',
       requestId: 'req-revoke-action',
     })
-    expect(rows[0]?.before).toEqual({ actionType: 'password_reset', email: MEMBER_EMAIL })
+    expect(rows[0]?.before).toEqual({ actionType: 'password_reset', account: MEMBER_EMAIL })
     expect(rows[0]?.after).toBeNull()
 
     const again = await post('user/revokeAccountAction', { id: actionId }, { token: ownerToken })
@@ -459,7 +459,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     expect(await countLeaked(WRONG_PASSWORD)).toBe(0)
 
     const badInvite = await post('auth/completeInvite', {
-      email: 'ghost@example.test',
+      account: 'ghost@example.test',
       inviteCode: 'AAAAAAAAAAAA',
       displayName: 'Ghost',
       password: MEMBER_PASSWORD,

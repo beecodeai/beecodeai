@@ -166,7 +166,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
             </span>
             {runtime.user && (
               <span className="min-w-0 truncate text-xs text-muted-foreground">
-                {runtime.user.email}
+                {runtime.user.account}
               </span>
             )}
           </div>

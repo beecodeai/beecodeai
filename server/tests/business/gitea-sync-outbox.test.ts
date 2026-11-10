@@ -72,7 +72,7 @@ describe('gitea sync outbox', () => {
     const [user] = await target.database.orm
       .insert(users)
       .values({
-        email: 'outbox@example.com',
+        account: 'outbox@example.com',
         displayName: 'Outbox',
         status: 'active',
         createdAt: now,
@@ -135,7 +135,7 @@ describe('gitea sync outbox', () => {
     const [user] = await target.database.orm
       .insert(users)
       .values({
-        email: 'worker@example.com',
+        account: 'worker@example.com',
         displayName: 'Worker',
         status: 'active',
         createdAt: now,

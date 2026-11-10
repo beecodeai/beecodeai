@@ -144,11 +144,11 @@ test('runtime configuration and ready marker use one network value set', () => {
 
 test('acceptanceLoginLine builds the prefilled login link only for interactive runs', () => {
   const credentials = {
-    email: 'acceptance-admin@example.test',
+    account: 'acceptance-admin@example.test',
     password: 'acceptance-password',
   }
   const expected =
-    'http://127.0.0.1:20003/#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+    'http://127.0.0.1:20003/#/login?acceptance_account=acceptance-admin%40example.test&acceptance_password=acceptance-password'
   assert.equal(buildAcceptanceLoginUrl('http://127.0.0.1:20003', credentials), expected)
   assert.equal(
     acceptanceLoginLine({ deferComputer: true }, 'http://127.0.0.1:20003', credentials),

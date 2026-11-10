@@ -9,7 +9,7 @@
 - `--bundle-id` 随构建的 `--deployment <代号>` 生成（`com.beecodeai.app.<代号>`，prod 即 `com.beecodeai.app.prod`），必须与安装的 App 一致。
 - WKWebView 必须可检查。Capacitor Debug Simulator build 默认满足；非 Debug build 需由产品构建明确启用 `ios.webContentsDebuggingEnabled` 后再使用。
 - Node.js 24 与 npm。脚本在系统临时目录安装并固定使用 Appium 3.7.0、XCUITest driver 12.10.0、WebdriverIO 9.31.5，不修改全局 Appium 配置。
-- email 和 password 分别放在独立普通文件中，权限必须为 `0600`。不得使用 shell 参数、环境变量或剪贴板传值。
+- 账号和密码 分别放在独立普通文件中，权限必须为 `0600`。不得使用 shell 参数、环境变量或剪贴板传值。
 
 ## 运行
 
@@ -18,14 +18,14 @@ npm run acceptance:ios -- \
   --udid '<Simulator UDID>' \
   --bundle-id 'com.beecodeai.app.<代号>' \
   --server-url 'http://127.0.0.1:18080' \
-  --email-file '<0600 email 文件>' \
+  --account-file '<0600 账号文件>' \
   --password-file '<0600 password 文件>' \
   --output-dir '<截图与结果目录>' \
   --appium-port '<本机空闲端口>' \
   --delete-inputs
 ```
 
-脚本会先记录 Simulator 中目标 App 主 executable 的 SHA-256，并在每个阶段复核该值不变。每个短生命周期 WebDriver Session 最多等待 10 秒取得 `WEBVIEW_*`；超时立即失败。email/password 逐字段从文件读入内存，再经 stdin 交给独立 client。password 只比较页面中的长度，不从页面读回、打印或写入正文。Appium 与 client 固定使用 error 日志级别，不输出请求正文。
+脚本会先记录 Simulator 中目标 App 主 executable 的 SHA-256，并在每个阶段复核该值不变。每个短生命周期 WebDriver Session 最多等待 10 秒取得 `WEBVIEW_*`；超时立即失败。账号/密码 逐字段从文件读入内存，再经 stdin 交给独立 client。password 只比较页面中的长度，不从页面读回、打印或写入正文。Appium 与 client 固定使用 error 日志级别，不输出请求正文。
 
 完整顺序为：连接 Server（如当前仍在 Connect 页）→ 确认空 Login → 登录 → terminate/launch 后恢复 Home → 普通点击底部“我的”并确认可见 Profile 控件 → logout → 再次 terminate/launch 后保持 Login。Login/Home/Profile 使用 `simctl io screenshot` 生成原生 PNG，三份文件必须可读且 SHA-256 两两不同；哈希检查不能替代交付前逐张打开核对。
 

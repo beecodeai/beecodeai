@@ -23,7 +23,7 @@ afterEach(async () => {
 
 async function seedSuperAdmin(id = 9) {
   await db.orm.execute(
-    sql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
+    sql`INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
         VALUES (${id},'lazy-admin-' || ${id} || '@test','系统管理员','active','x',true,1,1)`,
   )
 }

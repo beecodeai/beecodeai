@@ -155,7 +155,7 @@ HTTP/WS 完成；SSH/WinRM 不参与逐题控制。
 `formal-target` manifest 必须绑定 target、Computer、平台/架构、Server URL、控制机报告目录、目标
 fixture Repo 路径，以及同一轮 Server、Daemon、Verifier 的制品 SHA。Provider credential 只留在
 控制机；Human 登录凭据由部署控制器为本轮已 Bootstrap 的验收账号写入独立 0600 `human.env`，
-只包含 `BEECODEAI_ACCEPTANCE_HUMAN_EMAIL/PASSWORD`，doctor/verify 完成后删除。两个凭据文件不得
+只包含 `BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT/PASSWORD`，doctor/verify 完成后删除。两个凭据文件不得
 合并或复制，Session token 只保留在 Verifier 进程内存；日志、manifest、evidence 和报告不得包含
 password、token、Provider key、Base URL 或 Model 值。本地交互入口 `acceptance:local` / `environment start`
 的 `Login:` 输出会包含验收账号口令，只到操作者终端；`--defer-computer` 模式不输出该行，因此

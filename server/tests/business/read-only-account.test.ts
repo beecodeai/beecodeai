@@ -69,12 +69,12 @@ describe.sequential('read-only demo account', () => {
     return { response, body: (await response.json()) as Record<string, unknown> }
   }
 
-  async function seedMember(email: string) {
-    const invite = await deps.humanAuth.createInvite(email, ownerId)
+  async function seedMember(account: string) {
+    const invite = await deps.humanAuth.createInvite(account, ownerId)
     const completed = await deps.humanAuth.completeInvite({
-      email,
+      account,
       inviteCode: invite.inviteCode,
-      displayName: email,
+      displayName: account,
       password: PASSWORD,
     })
     return { token: completed.token, userId: completed.user.id }
@@ -106,7 +106,7 @@ describe.sequential('read-only demo account', () => {
 
     const bootstrap = await rpc('auth/bootstrap', {
       bootstrapCode: BOOTSTRAP_CODE,
-      email: 'admin@beecodeai.local',
+      account: 'admin',
       displayName: '管理员',
       password: PASSWORD,
     })

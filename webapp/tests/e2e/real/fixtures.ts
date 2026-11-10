@@ -3,9 +3,9 @@ import { STORAGE_KEYS } from '@/constants/config'
 
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
-export const humanEmail = process.env.ST5_HUMAN_EMAIL
+export const humanAccount = process.env.ST5_HUMAN_ACCOUNT
 const humanPassword = process.env.ST5_HUMAN_PASSWORD
-if (!serverUrl || !runPrefix || !humanEmail || !humanPassword)
+if (!serverUrl || !runPrefix || !humanAccount || !humanPassword)
   throw new Error('real E2E environment variables are required')
 
 let humanToken = ''
@@ -14,7 +14,7 @@ let humanUserId = 0
 export const test = base.extend({
   page: async ({ page, request }, use) => {
     const login = await request.post(`${serverUrl}/api/auth/login`, {
-      data: { email: humanEmail, password: humanPassword },
+      data: { account: humanAccount, password: humanPassword },
     })
     expect(login.status(), `auth/login failed: ${await login.text()}`).toBe(200)
     const session = (await login.json()) as { token: string; user: { id: number } }

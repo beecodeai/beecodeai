@@ -3,7 +3,7 @@ import { UserModule } from '@/lib/sdk/modules/user.js'
 
 const user = (id: number) => ({
   id,
-  email: `user${id}@example.com`,
+  account: `user${id}@example.com`,
   displayName: `User ${id}`,
   status: 'active' as const,
   isSuperAdmin: false,
@@ -30,7 +30,7 @@ describe('UserModule', () => {
   it('tolerates an older Server that omits isSuperAdmin and isReadOnly', async () => {
     const legacy = {
       id: 3,
-      email: 'legacy@example.com',
+      account: 'legacy@example.com',
       displayName: 'Legacy',
       status: 'active' as const,
       createdAt: 3,

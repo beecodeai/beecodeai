@@ -42,7 +42,7 @@ function team(overrides: Record<string, unknown> = {}) {
     taskCount: 0,
     memberCount: 1,
     memoryCount: 7,
-    owner: { userId: 1, displayName: '负责人', email: null, status: 'active' },
+    owner: { userId: 1, displayName: '负责人', account: null, status: 'active' },
     members: [],
     agents: [],
     createdAt: 1,
