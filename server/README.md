@@ -72,6 +72,6 @@ node deploy/build-all.mjs     # produces webapp/dist, build/server-dist and the 
 node deploy/build-server.mjs  # or: just the base image (no /dl), building the host outputs first
 ```
 
-A bare `docker build -f server/Dockerfile .` therefore does not work on its own: the build context has no `build/server-dist` / `webapp/dist` until the host build has run.
+A bare `docker build -f server/Dockerfile .` therefore does not work on its own: the build context has no `build/server-dist` / `webapp/dist` until the host build has run. After the host build, a manual `docker build` must also pass `--build-arg BUN_VERSION=<version from .mise.toml>`; the regular `deploy/build-*.mjs` entries pass it automatically.
 
 For a local image without the `/dl` payload use `node deploy/build-server.mjs` (target `server`); the deployable image uses target `server-with-artifacts`. Deploy through the generated package installer [`deploy/installer/install-quick.sh`](../deploy/installer/install-quick.sh): it starts PostgreSQL 17, Meilisearch and Server by default, or only Server when PostgreSQL / Meilisearch are maintained elsewhere (`--only-server`). See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.
