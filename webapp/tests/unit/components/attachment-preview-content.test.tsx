@@ -21,7 +21,7 @@ vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   highlightCode: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
-  guessPreviewLang: () => 'text',
+  guessPreviewLang: (filename: string) => (filename.endsWith('.ts') ? 'typescript' : 'text'),
   resolveLang: (lang: string) => lang,
 }))
 const { mockCopy, mockCreateAccessUrl, mockRenderMermaid, resolveLinks } = vi.hoisted(() => ({
@@ -612,6 +612,63 @@ describe('TextAttachmentPreviewContent central actions', () => {
     // PDF 只用元数据分流，不读正文
     expect(mockFetch).not.toHaveBeenCalled()
     expect(screen.queryByText('原文模式')).not.toBeInTheDocument()
+  })
+
+  it('代码文件菜单提供自动换行，开启后原文模式跟随折行', async () => {
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'test.ts',
+          typeFilename: 'test.ts',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    await screen.findByText('hello')
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    const wrapItem = await screen.findByText('自动换行')
+
+    // 默认不折行：阅读态代码容器可横向滚动
+    expect(document.querySelector('pre')?.className).toContain('overflow-auto')
+
+    fireEvent.click(wrapItem)
+    await waitFor(() =>
+      expect(document.querySelector('pre')?.className).toContain('whitespace-pre-wrap'),
+    )
+
+    // 切到原文模式也必须跟随开关，不能固定折行
+    fireEvent.click(screen.getByText('原文模式'))
+    await waitFor(() => {
+      const raw = document.querySelector('[data-testid="raw-source"]')
+      expect(raw?.className).toContain('whitespace-pre-wrap')
+    })
+  })
+
+  it('纯文本原文模式保持默认换行，且没有自动换行菜单项', async () => {
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'notes.log',
+          typeFilename: 'notes.log',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    await screen.findByText('hello')
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    await screen.findByText('原文模式')
+    expect(screen.queryByText('自动换行')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('原文模式'))
+    await waitFor(() => {
+      const raw = document.querySelector('[data-testid="raw-source"]')
+      expect(raw?.className).toContain('whitespace-pre-wrap')
+      expect(raw?.className).not.toContain('overflow-auto whitespace-pre')
+    })
   })
 
   it('downloads a Workfile through its live Server relay', async () => {

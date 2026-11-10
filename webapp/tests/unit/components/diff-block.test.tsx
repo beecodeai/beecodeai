@@ -63,6 +63,17 @@ describe('DiffBlock', () => {
     expect(container.querySelector('.diff-review-hunk-header')?.textContent).toContain('旧 1-2')
   })
 
+  it('默认不换行，点击自动换行后内容可折行', () => {
+    const { container } = render(<DiffBlock source={smallDiff} />)
+    const toggle = screen.getByRole('button', { name: '自动换行' })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(container.querySelector('.diff-review')?.className).toContain('overflow-x-auto')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('.diff-review')?.className).toContain('overflow-x-hidden')
+    expect(container.querySelector('.diff-review-text')?.className).toContain('whitespace-pre-wrap')
+  })
+
   it('超长纯文本，不调用 Shiki', () => {
     const source = '+x\n'.repeat(60)
     const { container } = render(<DiffBlock source={source} />)

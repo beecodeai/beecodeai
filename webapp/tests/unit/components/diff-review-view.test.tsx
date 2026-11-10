@@ -20,6 +20,20 @@ describe('DiffReviewView', () => {
     expect(gutter.querySelector('[aria-label="说明"]')).not.toBeNull()
   })
 
+  it('wrap 时说明卡长文本也折行，默认不折行', () => {
+    const document = parseDiffDocument(raw20124)
+    const defaultView = render(<DiffReviewView document={document} />)
+    const defaultNote = defaultView.container.querySelector('.diff-review-note-text') as HTMLElement
+    expect(defaultNote.className).toContain('whitespace-pre')
+    expect(defaultNote.className).not.toContain('whitespace-pre-wrap')
+    defaultView.unmount()
+
+    const wrapped = render(<DiffReviewView document={document} wrap />)
+    const wrappedNote = wrapped.container.querySelector('.diff-review-note-text') as HTMLElement
+    expect(wrappedNote.className).toContain('whitespace-pre-wrap')
+    expect(wrappedNote.className).toContain('break-words')
+  })
+
   it('阅读模式是横向滚动容器，长行不折行', () => {
     const document = parseDiffDocument(raw20124)
     const { container } = render(<DiffReviewView document={document} />)
@@ -31,6 +45,19 @@ describe('DiffReviewView', () => {
     const text = container.querySelector('.diff-review-text') as HTMLElement
     expect(text.className).toContain('whitespace-pre')
     expect(text.className).not.toContain('whitespace-pre-wrap')
+  })
+
+  it('wrap 时取消横向滚动，行文本可折行', () => {
+    const document = parseDiffDocument(raw20124)
+    const { container } = render(<DiffReviewView document={document} wrap />)
+    const scroll = container.querySelector('.diff-review') as HTMLElement
+    expect(scroll.className).toContain('overflow-x-hidden')
+    const content = scroll.firstElementChild as HTMLElement
+    expect(content.className).toContain('w-full')
+    expect(content.className).not.toContain('w-max')
+    const text = container.querySelector('.diff-review-text') as HTMLElement
+    expect(text.className).toContain('whitespace-pre-wrap')
+    expect(text.className).toContain('break-words')
   })
 
   it('行号槽不固定，整块一起横向滚动', () => {

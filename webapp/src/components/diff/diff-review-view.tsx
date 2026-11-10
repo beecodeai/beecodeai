@@ -89,13 +89,18 @@ function modeLabel(file: DiffFile): string | null {
   return `${file.oldMode} → ${file.newMode}`
 }
 
-function NoteCard({ lines }: { lines: string[] }) {
+function NoteCard({ lines, wrap }: { lines: string[]; wrap: boolean }) {
   return (
     <div className="diff-review-note flex items-start bg-[#fff8e6]">
       <span className="flex w-9 flex-none justify-center pt-[9px] select-none max-[360px]:w-8">
         <Info className="size-3 text-[#9a6700]" role="img" aria-label="说明" />
       </span>
-      <span className="diff-review-note-text min-w-0 flex-1 whitespace-pre py-1.5 pl-[2px] pr-[10px] font-sans text-[11.5px] leading-[1.6] text-[#57606a] max-[360px]:pr-[9px]">
+      <span
+        className={cn(
+          'diff-review-note-text min-w-0 flex-1 py-1.5 pl-[2px] pr-[10px] font-sans text-[11.5px] leading-[1.6] text-[#57606a] max-[360px]:pr-[9px]',
+          wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+        )}
+      >
         {lines.join('\n')}
       </span>
     </div>
@@ -122,7 +127,7 @@ function renderSegments(line: DiffLine): ReactNode {
   })
 }
 
-function LineRow({ line }: { line: DiffLine }) {
+function LineRow({ line, wrap }: { line: DiffLine; wrap: boolean }) {
   if (line.kind === 'noNewline') {
     return (
       <div className="flex items-start font-mono text-[11px] leading-[1.6]">
@@ -161,7 +166,8 @@ function LineRow({ line }: { line: DiffLine }) {
       </span>
       <span
         className={cn(
-          'diff-review-text min-w-0 flex-1 whitespace-pre pl-[2px] pr-[10px] max-[360px]:pr-[9px]',
+          'diff-review-text min-w-0 flex-1 pl-[2px] pr-[10px] max-[360px]:pr-[9px]',
+          wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
           line.kind === 'context' && 'text-[#57606a]',
         )}
       >
@@ -171,7 +177,7 @@ function LineRow({ line }: { line: DiffLine }) {
   )
 }
 
-function HunkView({ hunk }: { hunk: DiffHunk }) {
+function HunkView({ hunk, wrap }: { hunk: DiffHunk; wrap: boolean }) {
   return (
     <div className="diff-review-hunk">
       <div className="diff-review-hunk-header flex items-baseline gap-2 border-y border-[#eef0f3] bg-[#fafbfc] px-3 py-1 text-[10.5px] text-[#6b7280]">
@@ -188,20 +194,21 @@ function HunkView({ hunk }: { hunk: DiffHunk }) {
           <span className="min-w-0 flex-1 truncate text-[#9ca3af]">{hunk.section}</span>
         ) : null}
       </div>
-      <div>{renderItems(hunk.entries)}</div>
+      <div>{renderItems(hunk.entries, wrap)}</div>
     </div>
   )
 }
 
 function renderItems(
   items: Array<DiffLine | DiffNote | RawLine>,
+  wrap: boolean,
   skipFileHeaders = true,
 ): ReactNode[] {
   const nodes: ReactNode[] = []
   let notes: string[] = []
   const flush = () => {
     if (notes.length === 0) return
-    nodes.push(<NoteCard key={`note-${nodes.length}`} lines={notes} />)
+    nodes.push(<NoteCard key={`note-${nodes.length}`} lines={notes} wrap={wrap} />)
     notes = []
   }
   for (const item of items) {
@@ -210,12 +217,16 @@ function renderItems(
       continue
     }
     flush()
-    if (item.type === 'line') nodes.push(<LineRow key={`line-${nodes.length}`} line={item} />)
+    if (item.type === 'line')
+      nodes.push(<LineRow key={`line-${nodes.length}`} line={item} wrap={wrap} />)
     else if (!skipFileHeaders || !isFileHeader(item.raw)) {
       nodes.push(
         <div
           key={`raw-${nodes.length}`}
-          className="diff-review-raw whitespace-pre px-3 py-0.5 font-mono text-[11px] text-[#57606a]"
+          className={cn(
+            'diff-review-raw px-3 py-0.5 font-mono text-[11px] text-[#57606a]',
+            wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+          )}
         >
           {item.text || ' '}
         </div>,
@@ -226,12 +237,12 @@ function renderItems(
   return nodes
 }
 
-function renderBlocks(blocks: DiffFile['blocks']): ReactNode[] {
+function renderBlocks(blocks: DiffFile['blocks'], wrap: boolean): ReactNode[] {
   const nodes: ReactNode[] = []
   let notes: string[] = []
   const flush = () => {
     if (notes.length === 0) return
-    nodes.push(<NoteCard key={`note-${nodes.length}`} lines={notes} />)
+    nodes.push(<NoteCard key={`note-${nodes.length}`} lines={notes} wrap={wrap} />)
     notes = []
   }
   for (const block of blocks) {
@@ -240,14 +251,18 @@ function renderBlocks(blocks: DiffFile['blocks']): ReactNode[] {
       continue
     }
     flush()
-    if (block.type === 'hunk') nodes.push(<HunkView key={`hunk-${nodes.length}`} hunk={block} />)
+    if (block.type === 'hunk')
+      nodes.push(<HunkView key={`hunk-${nodes.length}`} hunk={block} wrap={wrap} />)
     else if (block.type === 'line')
-      nodes.push(<LineRow key={`line-${nodes.length}`} line={block} />)
+      nodes.push(<LineRow key={`line-${nodes.length}`} line={block} wrap={wrap} />)
     else if (!isFileHeader(block.raw)) {
       nodes.push(
         <div
           key={`raw-${nodes.length}`}
-          className="diff-review-raw whitespace-pre px-3 py-0.5 font-mono text-[11px] text-[#57606a]"
+          className={cn(
+            'diff-review-raw px-3 py-0.5 font-mono text-[11px] text-[#57606a]',
+            wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+          )}
         >
           {block.text || ' '}
         </div>,
@@ -299,16 +314,23 @@ function FileHeader({ file, variant }: { file: DiffFile; variant: 'full' | 'comp
 export function DiffReviewView({
   document,
   variant = 'full',
+  wrap = false,
 }: {
   document: DiffDocument
   variant?: 'full' | 'compact'
+  wrap?: boolean
 }) {
   if (document.degraded !== 'none') return null
   return (
-    <div className="diff-review overflow-x-auto bg-background font-mono text-[11px] text-foreground">
-      <div className="diff-review-content w-max min-w-full">
+    <div
+      className={cn(
+        'diff-review bg-background font-mono text-[11px] text-foreground',
+        wrap ? 'overflow-x-hidden' : 'overflow-x-auto',
+      )}
+    >
+      <div className={cn('diff-review-content min-w-full', wrap ? 'w-full' : 'w-max')}>
         {document.preamble.length > 0 ? (
-          <div className="diff-review-preamble">{renderItems(document.preamble, false)}</div>
+          <div className="diff-review-preamble">{renderItems(document.preamble, wrap, false)}</div>
         ) : null}
         {(() => {
           let fileOffset = 0
@@ -318,7 +340,7 @@ export function DiffReviewView({
             return (
               <section key={key} className="diff-review-file-block">
                 <FileHeader file={file} variant={variant} />
-                {renderBlocks(file.blocks)}
+                {renderBlocks(file.blocks, wrap)}
               </section>
             )
           })

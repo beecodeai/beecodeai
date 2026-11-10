@@ -10,7 +10,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { highlightCode, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
+import { cn } from '@/lib/utils'
 import { CopyButton } from './copy-button'
+import { WrapToggle } from './wrap-toggle'
 
 interface CodeBlockProps {
   className?: string
@@ -23,6 +25,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
   const rawCode = String(children || '').replace(/\n$/, '')
 
   const [html, setHtml] = useState<string>('')
+  const [wrap, setWrap] = useState(false)
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -58,19 +61,30 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
             <span className="ml-2 text-muted-foreground/50 font-normal">{lineCount} 行</span>
           )}
         </span>
-        <CopyButton text={rawCode} />
+        <div className="flex shrink-0 items-center gap-2">
+          <WrapToggle wrap={wrap} onToggle={() => setWrap((value) => !value)} />
+          <CopyButton text={rawCode} />
+        </div>
       </div>
       {/* Code content */}
       {html ? (
         // 底色必须画在这个滚动容器上：Shiki 的 pre 只有容器宽，横滚时会跟着内容移走，
         // 把底色留在 pre 上会露出父级（评论气泡）底色，右半段出现断层。
         <div
-          className="overflow-x-auto bg-muted text-sm max-w-full [&>pre]:!p-3 [&>pre]:!m-0 [&>pre]:!bg-muted [&>pre]:!max-w-full [&_code]:!text-sm"
+          className={cn(
+            'bg-muted text-sm max-w-full [&>pre]:!p-3 [&>pre]:!m-0 [&>pre]:!bg-muted [&>pre]:!max-w-full [&_code]:!text-sm',
+            wrap ? '[&>pre]:!whitespace-pre-wrap [&>pre]:break-words' : 'overflow-x-auto',
+          )}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: highlighted code HTML from shiki
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
-        <pre className="p-3 overflow-x-auto text-sm bg-muted max-w-full">
+        <pre
+          className={cn(
+            'p-3 text-sm bg-muted max-w-full',
+            wrap ? 'whitespace-pre-wrap break-words' : 'overflow-x-auto',
+          )}
+        >
           <code className="text-foreground">{rawCode}</code>
         </pre>
       )}

@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react'
 import { DiffReviewView } from '@/components/diff/diff-review-view'
 import { DiffSourceView } from '@/components/diff/diff-source-view'
 import { SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
+import { cn } from '@/lib/utils'
 import { type DiffDocument, parseDiffDocument } from '@/utils/diff-document'
 import { CopyButton } from './copy-button'
 import { ViewToggle } from './view-toggle'
+import { WrapToggle } from './wrap-toggle'
 
 function Notice({ children }: { children: React.ReactNode }) {
   return (
@@ -21,6 +23,7 @@ function Notice({ children }: { children: React.ReactNode }) {
  */
 export function DiffBlock({ source }: { source: string }) {
   const [mode, setMode] = useState<'review' | 'source'>('review')
+  const [wrap, setWrap] = useState(false)
   const tooLarge = source.length > SHIKI_MAX_INPUT_LENGTH
 
   const document = useMemo<DiffDocument | null>(() => {
@@ -55,17 +58,25 @@ export function DiffBlock({ source }: { source: string }) {
           value={showSource ? 'source' : 'review'}
           onChange={setMode}
         />
-        <CopyButton text={source} className="ml-auto" />
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <WrapToggle wrap={wrap} onToggle={() => setWrap((value) => !value)} />
+          <CopyButton text={source} />
+        </div>
       </div>
       {notice ? <Notice>{notice}</Notice> : null}
       {tooLarge ? (
-        <pre className="m-0 overflow-x-auto whitespace-pre bg-background p-3 font-mono text-[12px] leading-[1.65]">
+        <pre
+          className={cn(
+            'm-0 bg-background p-3 font-mono text-[12px] leading-[1.65]',
+            wrap ? 'whitespace-pre-wrap break-words' : 'overflow-x-auto whitespace-pre',
+          )}
+        >
           {source}
         </pre>
       ) : showSource ? (
-        <DiffSourceView raw={source} />
+        <DiffSourceView raw={source} wrap={wrap} />
       ) : document ? (
-        <DiffReviewView document={document} variant="compact" />
+        <DiffReviewView document={document} variant="compact" wrap={wrap} />
       ) : null}
     </div>
   )
