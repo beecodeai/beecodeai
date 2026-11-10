@@ -310,7 +310,7 @@ public class ServerRuntimeService extends Service {
         PendingIntent contentIntent = PendingIntent.getActivity(
                 this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return builder
-                .setContentTitle("艺爪编程主机")
+                .setContentTitle(getString(com.beecodeai.app.R.string.app_name))
                 .setContentText(text)
                 .setSmallIcon(com.beecodeai.app.R.drawable.ic_notification)
                 .setContentIntent(contentIntent)

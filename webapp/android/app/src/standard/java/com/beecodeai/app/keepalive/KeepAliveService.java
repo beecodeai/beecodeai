@@ -59,7 +59,7 @@ public class KeepAliveService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         return builder
-                .setContentTitle("艺爪编程")
+                .setContentTitle(getString(R.string.app_name))
                 .setContentText("保持与服务器的连接")
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(contentIntent)
