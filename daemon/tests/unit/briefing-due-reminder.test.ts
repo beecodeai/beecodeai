@@ -6,6 +6,7 @@ function result(overrides: Partial<BriefingDueResponse>): BriefingDueResponse {
   return {
     due: true,
     state: 'missing',
+    reminder: 'report',
     briefingEventId: null,
     humanEventId: 100,
     commentsSinceBriefing: 0,
@@ -22,7 +23,10 @@ describe('buildBriefingReminder', () => {
 
   it('points at the pending briefing and defers the action to the system prompt', () => {
     expect(
-      buildBriefingReminder(44295, result({ state: 'reviewing', briefingEventId: 254052 })),
+      buildBriefingReminder(
+        44295,
+        result({ state: 'reviewing', reminder: 'review', briefingEventId: 254052 }),
+      ),
     ).toBe('系统提示：本任务（44295）有一份呈报待审（事件 254052）；按系统提示词要求审查。')
   })
 
@@ -39,14 +43,60 @@ describe('buildBriefingReminder', () => {
 
   it('never reminds for settled tasks', () => {
     expect(
-      buildBriefingReminder(44295, result({ due: false, state: 'settled', briefingEventId: 1 })),
+      buildBriefingReminder(
+        44295,
+        result({ due: false, state: 'settled', reminder: null, briefingEventId: 1 }),
+      ),
     ).toBeNull()
   })
 
   it('does not render a briefing reminder without the briefing event id', () => {
-    expect(buildBriefingReminder(44295, result({ state: 'reviewing' }))).toBeNull()
     expect(
-      buildBriefingReminder(44295, result({ state: 'rework', commentsSinceBriefing: 5 })),
+      buildBriefingReminder(44295, result({ state: 'reviewing', reminder: 'review' })),
+    ).toBeNull()
+    expect(
+      buildBriefingReminder(
+        44295,
+        result({ state: 'rework', reminder: 'report', commentsSinceBriefing: 5 }),
+      ),
+    ).toBeNull()
+  })
+
+  it('tells a non-owner to remind the executor instead of briefing itself', () => {
+    expect(
+      buildBriefingReminder(44295, result({ state: 'missing', reminder: 'ask-executor' })),
+    ).toBe(
+      '系统提示：本任务（44295）本轮的呈报还没发，由执行者发；执行者已停下，只有新事件能唤醒它。发一条评论 @ 它提醒即可。',
+    )
+    expect(
+      buildBriefingReminder(
+        44295,
+        result({
+          state: 'rework',
+          reminder: 'ask-executor',
+          briefingEventId: 254052,
+          commentsSinceBriefing: 3,
+        }),
+      ),
+    ).toBe(
+      '系统提示：本任务（44295）的呈报需要重做（事件 254052，之后已有 3 条评论），由执行者重发；执行者已停下，只有新事件能唤醒它。发一条评论 @ 它提醒即可。',
+    )
+  })
+
+  it('tells a non-owner to remind the reviewer instead of reviewing itself', () => {
+    expect(
+      buildBriefingReminder(
+        44295,
+        result({ state: 'reviewing', reminder: 'ask-reviewer', briefingEventId: 254052 }),
+      ),
+    ).toBe(
+      '系统提示：本任务（44295）有一份呈报待审（事件 254052），由审查者审；审查者已停下，只有新事件能唤醒它。发一条评论 @ 它提醒即可。',
+    )
+  })
+
+  it('stays silent when the server says no reminder is due', () => {
+    expect(
+      buildBriefingReminder(44295, result({ due: false, reminder: null, state: 'missing' })),
     ).toBeNull()
   })
 

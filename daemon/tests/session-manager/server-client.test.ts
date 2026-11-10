@@ -250,6 +250,7 @@ describe('SessionServerClient', () => {
       json({
         due: true,
         state: 'rework',
+        reminder: 'report',
         briefingEventId: 101,
         humanEventId: 100,
         commentsSinceBriefing: 3,
@@ -266,6 +267,7 @@ describe('SessionServerClient', () => {
     await expect(client.briefingDue(335153)).resolves.toEqual({
       due: true,
       state: 'rework',
+      reminder: 'report',
       briefingEventId: 101,
       humanEventId: 100,
       commentsSinceBriefing: 3,

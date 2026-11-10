@@ -128,6 +128,10 @@ describe('task create anchor', () => {
     const reviewer = await agentCreate({ repoId: 1, title: 'By reviewer', sourceEventId: 100 }, 2)
     expect(reviewer.response.status).toBe(403)
     expect(reviewer.body.code).toBe('TASK_CREATE_NOT_ALLOWED')
+    // 说清两件事：你不是创建人；创建人也收到了同一条事件，不用你催或指挥。
+    expect(reviewer.body.message).toBe(
+      '你不是该锚定事件指定的 Agent，不能创建任务。该 Agent 同样收到了这条事件，你不需要做什么。',
+    )
 
     const executor = await agentCreate({ repoId: 1, title: 'By executor', sourceEventId: 100 }, 1)
     expect(executor.response.status).toBe(200)

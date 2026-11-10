@@ -369,6 +369,8 @@ export const BRIEFING_DUE_STATES = ['missing', 'reviewing', 'rework', 'settled']
 export const briefingDueResponseSchema = z.object({
   due: z.boolean(),
   state: z.enum(BRIEFING_DUE_STATES),
+  /** 该发哪种提醒：责任人自己去做（report / review），其他会话去提醒责任人（ask-*）。 */
+  reminder: z.enum(['report', 'review', 'ask-executor', 'ask-reviewer']).nullable(),
   briefingEventId: nullableId,
   humanEventId: z.number().int().nonnegative().safe(),
   commentsSinceBriefing: z.number().int().nonnegative().safe(),

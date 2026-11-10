@@ -213,7 +213,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       if (!eligible.includes(author.id))
         throw new RpcError(
           'TASK_CREATE_NOT_ALLOWED',
-          '你不是该锚定事件指定的负责人，不能创建任务',
+          '你不是该锚定事件指定的 Agent，不能创建任务。该 Agent 同样收到了这条事件，你不需要做什么。',
           {
             sourceEventId,
             eligible,

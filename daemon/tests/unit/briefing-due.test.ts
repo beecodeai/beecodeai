@@ -33,6 +33,7 @@ function result(overrides: Partial<BriefingDueResponse> = {}): BriefingDueRespon
   return {
     due: true,
     state: 'missing',
+    reminder: 'report',
     briefingEventId: null,
     humanEventId: 100,
     commentsSinceBriefing: 0,

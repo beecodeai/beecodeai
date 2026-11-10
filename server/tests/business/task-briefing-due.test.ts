@@ -27,6 +27,9 @@ beforeEach(async () => {
        VALUES (1,1,1,'t','open','discussing',1,1),(2,1,1,'closed','closed','done',1,1),(3,1,1,'done','open','done',1,1)`,
   )
   await target.client.query(
+    `UPDATE "tasks" SET "executorAgentId"=1,"reviewerAgentId"=1 WHERE "id"=1`,
+  )
+  await target.client.query(
     `INSERT INTO "computers" ("id","ownerUserId","name","lastSeenAt","createdAt","updatedAt","lastReportSeq")
        VALUES (1,1,'c1',$1::bigint,1,1,0),(2,1,'c2',$1::bigint,1,1,0),(3,1,'c3',$1::bigint,1,1,0)`,
     [Date.now()],
@@ -110,6 +113,7 @@ async function call(options?: Parameters<typeof ctx>[0], sessionId = 1) {
   return briefingDueHandler(ctx(options), { sessionId }) as Promise<{
     due: boolean
     state: string
+    reminder: string | null
     briefingEventId: number | null
     humanEventId: number
     commentsSinceBriefing: number
@@ -123,6 +127,7 @@ it('reports missing when the round has no briefing yet', async () => {
   await expect(call()).resolves.toEqual({
     due: true,
     state: 'missing',
+    reminder: 'report',
     briefingEventId: null,
     humanEventId: 100,
     commentsSinceBriefing: 0,
@@ -157,6 +162,7 @@ it('reports reviewing while the briefing is unreviewed and has <3 comments', asy
   await expect(call()).resolves.toEqual({
     due: true,
     state: 'reviewing',
+    reminder: 'review',
     briefingEventId: 101,
     humanEventId: 100,
     commentsSinceBriefing: 1,
@@ -186,6 +192,7 @@ it('settles an accepted briefing with fewer than 3 comments', async () => {
   await expect(call()).resolves.toEqual({
     due: false,
     state: 'settled',
+    reminder: null,
     briefingEventId: 101,
     humanEventId: 100,
     commentsSinceBriefing: 1,
@@ -221,6 +228,7 @@ it('requires rework once the briefing is followed by 3 comments, even if accepte
   await expect(call()).resolves.toEqual({
     due: true,
     state: 'rework',
+    reminder: 'report',
     briefingEventId: 101,
     humanEventId: 100,
     commentsSinceBriefing: 3,
@@ -269,6 +277,7 @@ it('starts a new round after a user comment and ignores older briefings', async 
   await seedEvent({ id: 101, authorType: 'user', content: '新发言' })
   await expect(call()).resolves.toMatchObject({
     state: 'missing',
+    reminder: 'report',
     briefingEventId: null,
     humanEventId: 101,
   })
@@ -329,4 +338,52 @@ it('rejects a request without a computer principal', async () => {
   await expect(briefingDueHandler(noPrincipal, { sessionId: 1 })).rejects.toMatchObject({
     code: 'CredentialMissing',
   })
+})
+
+async function setRoles(executor: number | null, reviewer: number | null) {
+  await target.client.query(
+    `UPDATE "tasks" SET "executorAgentId"=$1,"reviewerAgentId"=$2 WHERE "id"=1`,
+    [executor, reviewer],
+  )
+}
+
+it('tells the executor to brief and everyone else to remind the executor', async () => {
+  await setRoles(1, 2)
+  await seedSession({ id: 1 })
+  await seedSession({ id: 2 })
+  await seedSession({ id: 3 })
+  await seedHuman(100)
+
+  await expect(call({}, 1)).resolves.toMatchObject({ state: 'missing', reminder: 'report' })
+  await expect(call({}, 2)).resolves.toMatchObject({ state: 'missing', reminder: 'ask-executor' })
+  await expect(call({}, 3)).resolves.toMatchObject({ state: 'missing', reminder: 'ask-executor' })
+})
+
+it('tells the reviewer to review and everyone else to remind the reviewer', async () => {
+  await setRoles(1, 2)
+  await seedSession({ id: 1 })
+  await seedSession({ id: 2 })
+  await seedSession({ id: 3 })
+  await seedHuman(100)
+  await seedEvent({ id: 101, content: briefingComment() })
+
+  await expect(call({}, 2)).resolves.toMatchObject({ state: 'reviewing', reminder: 'review' })
+  await expect(call({}, 1)).resolves.toMatchObject({ state: 'reviewing', reminder: 'ask-reviewer' })
+  await expect(call({}, 3)).resolves.toMatchObject({ state: 'reviewing', reminder: 'ask-reviewer' })
+})
+
+it('falls back to the reviewer as the owner when the task has no executor', async () => {
+  await setRoles(null, 2)
+  await seedSession({ id: 2 })
+  await seedHuman(100)
+
+  await expect(call({}, 2)).resolves.toMatchObject({ state: 'missing', reminder: 'report' })
+})
+
+it('does not remind anyone when the task has neither executor nor reviewer', async () => {
+  await setRoles(null, null)
+  await seedSession({ id: 1 })
+  await seedHuman(100)
+
+  await expect(call()).resolves.toMatchObject({ state: 'missing', due: false, reminder: null })
 })

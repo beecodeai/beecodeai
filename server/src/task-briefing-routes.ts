@@ -17,6 +17,9 @@ const REWORK_COMMENT_THRESHOLD = 3
 const HUMAN_EVENT_TYPES = ['comment', 'workflow_action', 'task_created', 'task_reopened'] as const
 const BRIEFING_STATES = ['missing', 'reviewing', 'rework', 'settled'] as const
 type BriefingState = (typeof BRIEFING_STATES)[number]
+/** 该发哪种提醒：责任人自己去做（report / review），其他会话去提醒责任人（ask-*）。 */
+const BRIEFING_REMINDERS = ['report', 'review', 'ask-executor', 'ask-reviewer'] as const
+type BriefingReminder = (typeof BRIEFING_REMINDERS)[number] | null
 
 /**
  * afterEventId 之后最新一份呈报：Agent 评论 + 至少一个直接 @ 的 active 用户。
@@ -88,7 +91,14 @@ export const briefingDueHandler: RpcHandler = async (ctx, raw) => {
   await assertSessionComputer(ctx, p.sessionId)
 
   const [row] = await db
-    .select({ taskId: sessions.taskId, status: tasks.status, workflowStage: tasks.workflowStage })
+    .select({
+      taskId: sessions.taskId,
+      agentId: sessions.agentId,
+      status: tasks.status,
+      workflowStage: tasks.workflowStage,
+      executorAgentId: tasks.executorAgentId,
+      reviewerAgentId: tasks.reviewerAgentId,
+    })
     .from(sessions)
     .innerJoin(tasks, eq(tasks.id, sessions.taskId))
     .where(eq(sessions.id, p.sessionId))
@@ -99,6 +109,7 @@ export const briefingDueHandler: RpcHandler = async (ctx, raw) => {
     return {
       due: false,
       state: 'settled' as BriefingState,
+      reminder: null,
       briefingEventId: null,
       humanEventId: 0,
       commentsSinceBriefing: 0,
@@ -127,6 +138,42 @@ export const briefingDueHandler: RpcHandler = async (ctx, raw) => {
       ) === 'online',
   )
 
+  // 责任人：要呈报的是执行者（缺位时取审查者），待审的是审查者（缺位时取执行者）。
+  // 责任人自己拿到"去做"的提醒；其他任何会话拿到"去提醒责任人"的提醒——只提醒，不代做。
+  const reminderFor = (state: BriefingState): BriefingReminder => {
+    if (state === 'settled') return null
+    let owner: number | null = null
+    if (state === 'reviewing') {
+      owner = row.reviewerAgentId ?? row.executorAgentId
+    } else {
+      owner = row.executorAgentId ?? row.reviewerAgentId
+    }
+    if (owner === null) return null
+    if (state === 'reviewing') {
+      if (row.agentId === owner) return 'review'
+      return 'ask-reviewer'
+    }
+    if (row.agentId === owner) return 'report'
+    return 'ask-executor'
+  }
+
+  const respond = (
+    state: BriefingState,
+    briefingEventId: number | null,
+    humanEventId: number,
+    commentsSinceBriefing: number,
+  ) => {
+    const reminder = reminderFor(state)
+    return {
+      due: reminder !== null && !otherAgentsRunning,
+      state,
+      reminder,
+      briefingEventId,
+      humanEventId,
+      commentsSinceBriefing,
+    }
+  }
+
   // 本轮起点：最后一条用户事件。用户轻回复不重置。
   const [human] = await db
     .select({ id: taskEvents.id })
@@ -144,13 +191,7 @@ export const briefingDueHandler: RpcHandler = async (ctx, raw) => {
 
   const briefingEventId = await latestBriefingAfter(db, row.taskId, humanEventId)
   if (briefingEventId === null) {
-    return {
-      due: !otherAgentsRunning,
-      state: 'missing' as BriefingState,
-      briefingEventId: null,
-      humanEventId,
-      commentsSinceBriefing: 0,
-    }
+    return respond('missing', null, humanEventId, 0)
   }
 
   const [countRow] = await db
@@ -167,13 +208,7 @@ export const briefingDueHandler: RpcHandler = async (ctx, raw) => {
 
   // 先看距离：已经反复过的呈报直接要求重做，不再浪费一轮 accept。
   if (commentsSinceBriefing >= REWORK_COMMENT_THRESHOLD) {
-    return {
-      due: !otherAgentsRunning,
-      state: 'rework' as BriefingState,
-      briefingEventId,
-      humanEventId,
-      commentsSinceBriefing,
-    }
+    return respond('rework', briefingEventId, humanEventId, commentsSinceBriefing)
   }
 
   // 距离内再看审查：accept 可能是空 reaction（无正文），也可能是带正文的 comment。
@@ -191,30 +226,12 @@ export const briefingDueHandler: RpcHandler = async (ctx, raw) => {
     .limit(1)
 
   if (review?.workflowAction === 'reject') {
-    return {
-      due: !otherAgentsRunning,
-      state: 'rework' as BriefingState,
-      briefingEventId,
-      humanEventId,
-      commentsSinceBriefing,
-    }
+    return respond('rework', briefingEventId, humanEventId, commentsSinceBriefing)
   }
   if (review?.workflowAction === 'accept') {
-    return {
-      due: false,
-      state: 'settled' as BriefingState,
-      briefingEventId,
-      humanEventId,
-      commentsSinceBriefing,
-    }
+    return respond('settled', briefingEventId, humanEventId, commentsSinceBriefing)
   }
-  return {
-    due: !otherAgentsRunning,
-    state: 'reviewing' as BriefingState,
-    briefingEventId,
-    humanEventId,
-    commentsSinceBriefing,
-  }
+  return respond('reviewing', briefingEventId, humanEventId, commentsSinceBriefing)
 }
 
 export function registerTaskBriefingRoutes(register: Register) {
