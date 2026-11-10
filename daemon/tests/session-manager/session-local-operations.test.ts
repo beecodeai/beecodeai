@@ -236,4 +236,43 @@ describe('daemon Session local operations HTTP', () => {
       body: { code: 'OutcomeUnknown' },
     })
   })
+
+  it('requestReset 只登记标记：返回 scheduled，会话状态不变', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    // 生产里 entry 由会话物化时注册；这里先占位，才能观察到标记落点。
+    registry.registerPlaceholder(335153, {
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'deepseekharness',
+    })
+    const manager = new SessionManager({
+      prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
+      requestReset: (sessionId) => registry.requestReset(sessionId),
+      operationDeadlineMs: 50,
+    })
+    await manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await manager.waitForBackground(335153)
+    const app = buildApp({
+      registry,
+      router: createRouter({ sessionManager: manager }),
+      instanceId: 'instance-test',
+      sessionManager: manager,
+      getComputerConfig: () => ({
+        computerId: 1,
+        serverUrl: 'https://server.example.test',
+        computerToken,
+      }),
+    })
+    const transport = new DaemonTransport({ host: '127.0.0.1', port: 0, app, registry })
+    transports.push(transport)
+    const port = (await transport.start()).port
+
+    await expect(post(port, 'daemon/session/requestReset')).resolves.toEqual({
+      status: 200,
+      body: { scheduled: true },
+    })
+    expect(registry.isResetRequested(335153)).toBe(true)
+    // 只是标记：会话仍在跑，没有被停掉。
+    expect(manager.status([335153]).sessions[0]).toMatchObject({ runtimePresent: true })
+  })
 })

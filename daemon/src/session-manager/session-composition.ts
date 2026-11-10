@@ -17,6 +17,10 @@ import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import { createBriefingDueCandidateHandler } from '../services/briefing-due'
+import {
+  type ContextResetCandidate,
+  createContextResetCandidateHandler,
+} from '../services/context-reset-candidate'
 import { selectCredentialIdsToRefresh } from '../services/delivery-refresh'
 import {
   formatCredentialAvailableContext,
@@ -747,6 +751,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }
   }
 
+  // 候选处理器在 manager 之后创建；会话关闭回调先捕获它，用可选链避免时序问题。
+  let contextResetCandidate: ContextResetCandidate | undefined
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
@@ -884,8 +890,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 if (!entry) return { kind: 'failed', reason: 'session entry missing' }
                 return requestContextReset(configuredClient(options), {
                   sessionId: resetSessionId,
-                  taskId: entry.taskId,
-                  agentId: entry.agentId,
                   compactionCount: options.registry.compactionCount(resetSessionId),
                   // runtime/model 窗口未在本 seam 暴露，暂为 null（见 PR 说明）。
                   contextWindow: null,
@@ -912,11 +916,13 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       }),
     onEventsAvailable: (request) => coordinator.wake(request),
     readUnread,
+    requestReset: (sessionId) => options.registry.requestReset(sessionId),
     credentialUse,
     credentialCleanup,
     repoUse,
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
+      contextResetCandidate?.forget(sessionId)
       // 会话终态清理物化目录；resume 后需重新 credential use。
       void rm(join(options.credentialRoot, String(sessionId)), {
         recursive: true,
@@ -991,5 +997,18 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         configuredClient(options).briefingDue(sessionId, AbortSignal.timeout(3000)),
     }),
   )
+  // turn 终态：先执行已登记的重置；没有标记时才按用量决定要不要提醒。
+  contextResetCandidate = createContextResetCandidateHandler({
+    registry: options.registry,
+    reset: (sessionId) =>
+      requestContextReset(configuredClient(options), {
+        sessionId,
+        compactionCount: options.registry.compactionCount(sessionId),
+      }).then((result) => {
+        if (result.kind === 'failed')
+          console.error(`[context-reset] session=${sessionId} failed: ${result.reason}`)
+      }),
+  })
+  options.registry.setContextResetCandidateHandler(contextResetCandidate.handle)
   return { manager }
 }

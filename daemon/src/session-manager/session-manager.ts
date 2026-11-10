@@ -112,6 +112,8 @@ export interface SessionManagerOptions {
    */
   onPrepareFailed?(request: EnsureSessionRequest, error: unknown): void
   readUnread?(sessionId: number): Promise<SessionUnread>
+  /** 登记「本轮结束后重置」：只写会话内存标记，不结束会话。 */
+  requestReset?(sessionId: number): void
   credentialUse?(sessionId: number, credentialId: number): Promise<CredentialUseResult>
   credentialCleanup?(taskId: number, credentialId: number): Promise<number>
   repoUse?(sessionId: number, params: RepoUseParams): Promise<RepoUseResult>
@@ -147,6 +149,7 @@ export class SessionManager {
   private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
   private readonly onPrepareFailed?: SessionManagerOptions['onPrepareFailed']
   private readonly readUnreadImpl?: SessionManagerOptions['readUnread']
+  private readonly requestResetImpl?: SessionManagerOptions['requestReset']
   private readonly credentialUseImpl?: SessionManagerOptions['credentialUse']
   private readonly credentialCleanupImpl?: SessionManagerOptions['credentialCleanup']
   private readonly repoUseImpl?: SessionManagerOptions['repoUse']
@@ -168,6 +171,7 @@ export class SessionManager {
     this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
     this.onPrepareFailed = options.onPrepareFailed
     this.readUnreadImpl = options.readUnread
+    this.requestResetImpl = options.requestReset
     this.credentialUseImpl = options.credentialUse
     this.credentialCleanupImpl = options.credentialCleanup
     this.repoUseImpl = options.repoUse
@@ -719,6 +723,12 @@ export class SessionManager {
     if (!this.repoUseImpl)
       throw new RpcError('SessionUnavailable', 'Session repo use is unavailable')
     return await this.runInOperationLane(sessionId, () => this.repoUseImpl!(sessionId, params))
+  }
+
+  requestReset(sessionId: number): void {
+    if (!this.requestResetImpl)
+      throw new RpcError('SessionUnavailable', 'Session reset is unavailable')
+    this.requestResetImpl(sessionId)
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {

@@ -7,7 +7,8 @@
  * 非 steer 型 runtime 在 commit 后等 turn 终态再 drain（保留 #43425 批处理）；steer 型不 hold。
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AUTOMATIC_CONTEXT_RESET_ENV } from '../../src/session/context-reset'
 
 vi.mock('../../src/db/database.js', () => ({ getDatabase: vi.fn(() => ({})) }))
 vi.mock('../../src/db/session-checkpoints.js', () => ({
@@ -148,6 +149,10 @@ function makeEventQueueStream() {
 
 describe('startPromptDriver (production)', () => {
   let session: RuntimeSessionHandle & { prompt: ReturnType<typeof vi.fn> }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -322,6 +327,7 @@ describe('startPromptDriver (production)', () => {
   })
 
   it('压缩计数达阈值且 idle → turn 启动前拦截，不消费、不 commit', async () => {
+    vi.stubEnv(AUTOMATIC_CONTEXT_RESET_ENV, '1')
     const registry = makeMockRegistry({
       get: vi.fn(() => ({ status: 'idle' })),
       compactionCount: vi.fn(() => 2),
@@ -348,7 +354,31 @@ describe('startPromptDriver (production)', () => {
     expect(registry.markSessionFailed).not.toHaveBeenCalled()
   })
 
+  it('默认关闭自动重置：计数达阈值也照常 prompt', async () => {
+    const registry = makeMockRegistry({
+      get: vi.fn(() => ({ status: 'idle' })),
+      compactionCount: vi.fn(() => 2),
+    })
+    const requestContextReset = vi.fn(async () => ({ kind: 'reset' as const }))
+    session.prompt.mockResolvedValue({ disposition: 'accepted' })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      undefined,
+      false,
+      requestContextReset,
+    )
+    await handle.done
+
+    expect(requestContextReset).not.toHaveBeenCalled()
+    expect(session.prompt).toHaveBeenCalledTimes(1)
+  })
+
   it('计数达阈值但 turn 运行中（非 idle）→ 不拦截，避免打断在途 turn', async () => {
+    vi.stubEnv(AUTOMATIC_CONTEXT_RESET_ENV, '1')
     const registry = makeMockRegistry({
       get: vi.fn(() => ({ status: 'turn-running' })),
       compactionCount: vi.fn(() => 2),
@@ -372,6 +402,7 @@ describe('startPromptDriver (production)', () => {
   })
 
   it('重置请求耗尽失败 → markSessionFailed（不静默）', async () => {
+    vi.stubEnv(AUTOMATIC_CONTEXT_RESET_ENV, '1')
     const registry = makeMockRegistry({
       get: vi.fn(() => ({ status: 'idle' })),
       compactionCount: vi.fn(() => 2),

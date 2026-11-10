@@ -10,6 +10,20 @@
  */
 export const CONTEXT_RESET_THRESHOLD = 2
 
+/** 自动重置开关的环境变量名（值必须为 '1'）。 */
+export const AUTOMATIC_CONTEXT_RESET_ENV = 'BEECODEAI_AUTOMATIC_CONTEXT_RESET'
+
+/**
+ * 旧的「压缩 N 次后自动强制重置」是否启用。
+ *
+ * Agent 现在能自己判断并主动重置（beecodeai session reset），这条自动路径**默认关闭**：
+ * 否则它会在 Agent 不知情时把会话换掉，与「由 Agent 决定」冲突。
+ * 阈值仍是源码常量；这里只留一个显式开关，便于按机器临时恢复旧行为。
+ */
+export function isAutomaticContextResetEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env[AUTOMATIC_CONTEXT_RESET_ENV] === '1'
+}
+
 /** 新会话首屏重载任务事件的 token 预算（与 admission coordinator 同一来源）。 */
 export const CONTEXT_RELOAD_TOKEN_BUDGET = 64_000
 

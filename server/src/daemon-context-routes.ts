@@ -506,17 +506,17 @@ const contextReset: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       sessionId: IdSchema,
-      taskId: IdSchema,
-      agentId: IdSchema,
-      // 以下三项只用于重置记录，不参与决策。
-      compactionCount: z.number().int().nonnegative(),
-      contextWindow: z.number().int().positive().nullable(),
-      reloadEstimate: z.number().int().nonnegative().nullable(),
+      // 以下三项只用于重置记录，不参与决策；缺省记 null。
+      compactionCount: z.number().int().nonnegative().optional(),
+      contextWindow: z.number().int().positive().nullable().optional(),
+      reloadEstimate: z.number().int().nonnegative().nullable().optional(),
     }),
     raw,
   )
   await assertSessionComputer(ctx, p.sessionId)
   const at = Date.now()
+  // 事务外也要用它做观测记录与 enqueueTask，因此在这里承接从会话行推导出的值。
+  let resolvedTaskId: number | null = null
   const outcome = await ctx.deps.committedChanges.transaction(sql(ctx), async (tx, changes) => {
     const [session] = await tx
       .select()
@@ -524,13 +524,15 @@ const contextReset: RpcHandler = async (ctx, raw) => {
       .where(eq(sessions.id, p.sessionId))
       .for('update')
     if (!session) throw new RpcError('SessionNotFound', `会话 ${p.sessionId} 不存在`)
-    if (session.taskId !== p.taskId || session.agentId !== p.agentId)
-      throw new RpcError('InvalidParams', '会话与 task/agent 不匹配')
+    // task/agent 一律从会话行推导：调用方不再传，也不再拿同一份数据自己跟自己比。
+    const taskId = Number(session.taskId)
+    const agentId = Number(session.agentId)
+    resolvedTaskId = taskId
 
-    const [task] = await tx.select().from(tasks).where(eq(tasks.id, p.taskId)).for('update')
+    const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for('update')
     // 判定顺序（task/agent 必须先于 reset）：已关闭任务 / 已停用（不在 agentIds）Agent 不复用、不新建。
     if (!task) return { status: 'not_applicable' as const }
-    if (task.status !== 'open' || !task.agentIds.includes(p.agentId)) {
+    if (task.status !== 'open' || !task.agentIds.includes(agentId)) {
       return { status: 'not_applicable' as const }
     }
 
@@ -550,12 +552,12 @@ const contextReset: RpcHandler = async (ctx, raw) => {
       // 同一事务内先把 S 置 ended，再调 planner；forceNewSessionAgents 确保不复用旧会话。
       const plan = await planSessionTargetInTransaction(
         tx,
-        p.taskId,
+        taskId,
         at,
-        { forceNewSessionAgents: [p.agentId] },
+        { forceNewSessionAgents: [agentId] },
         changes,
       )
-      const newSessionId = plan.ensure.find((item) => item.agentId === p.agentId)?.sessionId
+      const newSessionId = plan.ensure.find((item) => item.agentId === agentId)?.sessionId
       if (newSessionId === undefined) throw new RpcError('InternalError', '重置未创建新会话')
       return { status: 'reset' as const, oldSessionId: session.id, newSessionId }
     }
@@ -565,8 +567,8 @@ const contextReset: RpcHandler = async (ctx, raw) => {
       .from(sessions)
       .where(
         and(
-          eq(sessions.taskId, p.taskId),
-          eq(sessions.agentId, p.agentId),
+          eq(sessions.taskId, taskId),
+          eq(sessions.agentId, agentId),
           eq(sessions.desiredState, 'active'),
         ),
       )
@@ -577,14 +579,16 @@ const contextReset: RpcHandler = async (ctx, raw) => {
   })
   // 结构化观测记录（校准 N、排查）；S 是本 handler 自己置 ended 的，planner 的 active 看不到它，
   // 因此必须显式 enqueue，才会 stop 旧 runtime、ensure 新会话。
-  // reloadBudget 当前为首屏重载 token 预算（upper bound），不是逐次实测；window 不可得时为 n/a。
+  // reloadBudget 当前为首屏重载 token 预算（upper bound），不是逐次实测；不可得的三项记 null。
   console.log(
-    `[context-reset] session=${p.sessionId} task=${p.taskId} agent=${p.agentId} status=${outcome.status} count=${p.compactionCount} window=${p.contextWindow ?? 'n/a'} reloadBudget=${p.reloadEstimate ?? 'n/a'}`,
+    `[context-reset] session=${p.sessionId} task=${resolvedTaskId} status=${outcome.status} count=${p.compactionCount ?? null} window=${p.contextWindow ?? null} reloadBudget=${p.reloadEstimate ?? null}`,
   )
   // reset 与 already_ended 都显式 enqueue（幂等）：S 是本 handler 自己置 ended 的，
   // planner 的 active 看不到它，不 enqueue 旧 runtime 不会被 stop；not_applicable 交给生命周期。
-  if (outcome.status === 'reset' || outcome.status === 'already_ended')
-    await ctx.deps.coordinator.enqueueTask(p.taskId)
+  if (outcome.status === 'reset' || outcome.status === 'already_ended') {
+    if (resolvedTaskId === null) throw new RpcError('InternalError', '重置缺少 task 上下文')
+    await ctx.deps.coordinator.enqueueTask(resolvedTaskId)
+  }
   return outcome
 }
 

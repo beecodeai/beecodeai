@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { decode } from '@toon-format/toon'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { formatTimestamp } from '../../src/cli/formatter'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -24,10 +27,10 @@ describe('session CLI', () => {
       {},
     ],
     [
-      ['session', 'messages', '--id', '754848', '--before-seq', '42', '--limit', '10'],
-      'https://server.example.test/control/api/session/messages',
-      { sessionId: 754848, beforeSeq: 42, limit: 10 },
-      { events: [], nextCursor: 0, hasMore: false },
+      ['session', 'reset'],
+      'https://daemon.example.test/control/api/daemon/session/requestReset',
+      { sessionId: 305925 },
+      { scheduled: true },
     ],
     [
       ['session', 'interrupt', '--id', '754848'],
@@ -38,18 +41,6 @@ describe('session CLI', () => {
     [
       ['session', 'close', '--id', '754848'],
       'https://server.example.test/control/api/session/close',
-      { sessionId: 754848 },
-      {},
-    ],
-    [
-      ['session', 'abandon', '--id', '754848'],
-      'https://server.example.test/control/api/session/abandon',
-      { sessionId: 754848 },
-      {},
-    ],
-    [
-      ['session', 'git-status', '--id', '754848'],
-      'https://server.example.test/control/api/session/gitStatus',
       { sessionId: 754848 },
       {},
     ],
@@ -66,32 +57,6 @@ describe('session CLI', () => {
     expect(requests).toHaveLength(1)
     expect(requests[0].request.url).toBe(url)
     expect(requests[0].body).toEqual(body)
-  })
-
-  it('prints the canonical messages envelope and page cursor', async () => {
-    const { result } = await runWithJsonResponse(['session', 'messages', '--id', '754848'], {
-      events: [
-        {
-          sessionId: 754848,
-          seq: 40,
-          type: 'UserPrompt',
-          data: { text: 'hello' },
-        },
-      ],
-      nextCursor: 40,
-      hasMore: true,
-    })
-
-    expect(result.exitCode).toBe(0)
-    const decoded = decode(result.stdout.trim()) as {
-      events: Array<{ seq: number }>
-      nextCursor: number
-      hasMore: boolean
-    }
-    expect(decoded.nextCursor).toBe(40)
-    expect(decoded.hasMore).toBe(true)
-    expect(decoded.events[0]?.seq).toBe(40)
-    expect(result.stdout).not.toContain('snapshotSeq')
   })
 
   it('renders list rows from canonical session fields', async () => {
@@ -171,11 +136,81 @@ describe('session CLI', () => {
     expect(result.stdout).not.toContain('消息存储')
   })
 
-  it.each([
-    ['close', 'session/close'],
-    ['abandon', 'session/abandon'],
-  ] as const)('%s prints the acceptance result instead of a phantom detail', async (cmd) => {
-    const { result } = await runWithJsonResponse(['session', cmd, '--id', '3250'], {
+  it('get 补充本机存在的 workdir 与 storePath', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'session-get-paths-'))
+    const taskId = 43068
+    const agentId = 53
+    const sessionId = 3250
+    const workdir = join(root, 'tasks', String(taskId), 'workdirs', String(agentId))
+    const sessionsDir = join(root, 'tasks', String(taskId), 'sessions')
+    mkdirSync(workdir, { recursive: true })
+    mkdirSync(sessionsDir, { recursive: true })
+    writeFileSync(join(sessionsDir, `${sessionId}.sqlite`), '')
+    vi.stubEnv('BEECODEAI_DIR', root)
+    try {
+      const { result } = await runWithJsonResponse(['session', 'get', '--id', '3250'], {
+        id: sessionId,
+        taskId,
+        agentId,
+        computerId: 7,
+        desiredState: 'active',
+        desiredReason: null,
+        lastStatus: 'idle',
+        lastStatusAt: null,
+        createdAt: 1756500000000,
+        updatedAt: 1756512345678,
+        desiredEndedAt: null,
+      })
+
+      expect(result.exitCode).toBe(0)
+      const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+      expect(decoded.workdir).toBe(workdir)
+      expect(decoded.storePath).toBe(join(sessionsDir, `${sessionId}.sqlite`))
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('get 不猜路径：本机不存在时不返回这两项', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'session-get-paths-empty-'))
+    vi.stubEnv('BEECODEAI_DIR', root)
+    try {
+      const { result } = await runWithJsonResponse(['session', 'get', '--id', '3250'], {
+        id: 3250,
+        taskId: 43068,
+        agentId: 53,
+        computerId: 7,
+        desiredState: 'ended',
+        desiredReason: 'close',
+        lastStatus: 'ended',
+        lastStatusAt: null,
+        createdAt: 1756500000000,
+        updatedAt: 1756512345678,
+        desiredEndedAt: 1756512345678,
+      })
+
+      expect(result.exitCode).toBe(0)
+      const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+      expect(decoded.workdir).toBeUndefined()
+      expect(decoded.storePath).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reset help 说明执行时机与交接建议，且不发任何请求', async () => {
+    const { result, requests } = await runWithJsonResponse(['session', 'reset', '--help'], {})
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('本轮结束后结束当前会话，用任务事件重建后继续')
+    expect(result.stdout).toContain('建议先发一条简短交接评论，再执行；交接会进新会话的首屏。')
+    expect(requests).toHaveLength(0)
+  })
+
+  it('close prints the acceptance result instead of a phantom detail', async () => {
+    const { result } = await runWithJsonResponse(['session', 'close', '--id', '3250'], {
       accepted: true,
       sessionId: 3250,
     })

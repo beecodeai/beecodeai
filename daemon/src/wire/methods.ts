@@ -43,6 +43,7 @@ export const Methods = {
     interrupt: 'daemon/session/interrupt',
     close: 'daemon/session/close',
     abandon: 'daemon/session/abandon',
+    requestReset: 'daemon/session/requestReset',
     gitStatus: 'daemon/session/gitStatus',
     contextUsage: 'daemon/session/contextUsage',
     runtimeInfo: 'daemon/session/runtimeInfo',

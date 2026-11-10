@@ -109,6 +109,8 @@ export interface SessionEntry {
   messageStorePath?: string
   /** 本 active run 已成功压缩次数；物化时从 store 重建，之后每投影到一条标记 +1。 */
   compactionCount?: number
+  /** 已登记「本轮结束后重置」；由 beecodeai session reset 写入，turn 边界消费后清除。 */
+  resetRequested?: boolean
   status: SessionEntryStatus
   /** 主会话自己的 turn 是否在跑；与后台子代理活跃性分开记账。 */
   turnActive: boolean

@@ -109,6 +109,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
         interrupt: unavailable('session interrupt'),
         close: unavailable('session close'),
         abandon: unavailable('session abandon'),
+        requestReset: unavailable('session reset request'),
         gitStatus: unavailable('session git status'),
         contextUsage: unavailable('session context usage'),
         runtimeInfo: unavailable('session runtime info'),
@@ -126,6 +127,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.interrupt, session.interrupt)
   router.register(Methods.session.close, session.close)
   router.register(Methods.session.abandon, session.abandon)
+  router.register(Methods.session.requestReset, session.requestReset)
   router.register(Methods.session.gitStatus, session.gitStatus)
   router.register(Methods.session.contextUsage, session.contextUsage)
   router.register(Methods.session.runtimeInfo, session.runtimeInfo)

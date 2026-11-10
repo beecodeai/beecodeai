@@ -58,6 +58,7 @@ daemon/session/messages
 daemon/session/messagesStream
 daemon/session/readUnread
 daemon/session/repoUse
+daemon/session/requestReset
 daemon/session/runtimeInfo
 daemon/session/status
 daemon/session/stop

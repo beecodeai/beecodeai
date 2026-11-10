@@ -1,21 +1,24 @@
 /**
  * session 子命令组 — Session 管理
  *
- * beecodeai session list      [--task-id <id>] [--agent-id <id>] [--status <status>]
- * beecodeai session get        --id <id>
- * beecodeai session messages   --id <id> [--before-seq <n>] [--limit <n>]
- * beecodeai session interrupt  --id <id>
- * beecodeai session close      --id <id>
- * beecodeai session abandon    --id <id>
+ * beecodeai session list           [--task-id <id>] [--agent-id <id>] [--status <status>]
+ * beecodeai session get             --id <id>
+ * beecodeai session context-usage   --id <id>
+ * beecodeai session interrupt       --id <id>
+ * beecodeai session close           --id <id>
+ * beecodeai session reset
  *
  * 定位为 Agent 专用工具：
- * - 监工场景：list 看同 task 下所有 session 状态，interrupt/close/abandon 干预
+ * - 代管子任务：list 看同 task 下所有 session 状态，interrupt/close 干预
  * - 排查问题：get 拿 Server canonical 会话行（desiredState/lastStatus 等），
- *   raw message 用 messages 命令读取
- * - 快速查看：messages 读 normalized 消息了解会话情况
+ *   context-usage 看当前上下文用量
+ * - 自助重置：reset 无参数、只作用于当前会话，本轮结束后替换会话
  */
 
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Command } from 'commander'
+import { taskSessionsDir, taskWorkdir } from '../../services/task-paths'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import {
@@ -57,7 +60,8 @@ const SESSION_DETAIL_FIELDS = [
 // ============================================================================
 
 export function registerSessionCommands(program: Command, services: CliCommandServices): void {
-  const { getAuthorTaskId, output, serverApiCall, withErrorHandling } = services
+  const { daemonApiCall, getAuthorTaskId, output, runtime, serverApiCall, withErrorHandling } =
+    services
   const session = addPublicCommand(program, 'session')
 
   // session list
@@ -93,24 +97,14 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/get', { sessionId: opts.id })
-        output(result, (data) => pickFields(data as Record<string, unknown>, SESSION_DETAIL_FIELDS))
-      }),
-    )
-
-  // session messages
-  session
-    .command('messages')
-    .description('查看 Session 消息（normalized，界面展示用）')
-    .requiredOption('--id <id>', 'Session ID', parsePositiveId)
-    .option('--before-seq <n>', '翻页锚点：只返回 seq 小于此值的消息', parseNumericOption)
-    .option('--limit <n>', '每页条数（默认 50）', parseNumericOption)
-    .action(
-      withErrorHandling(async (opts: { id: number; beforeSeq?: number; limit?: number }) => {
-        const params: Record<string, unknown> = { sessionId: opts.id }
-        if (opts.beforeSeq !== undefined) params.beforeSeq = opts.beforeSeq
-        if (opts.limit !== undefined) params.limit = opts.limit
-        const result = await serverApiCall('session/messages', params)
-        output(result)
+        const detail = result as Record<string, unknown>
+        output({ ...detail, ...localSessionPaths(detail, opts.id) }, (data) =>
+          pickFields(data as Record<string, unknown>, [
+            ...SESSION_DETAIL_FIELDS,
+            'workdir',
+            'storePath',
+          ]),
+        )
       }),
     )
 
@@ -127,7 +121,6 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     )
 
   for (const operation of [
-    ['git-status', '查看 Session workdir Git 状态', 'session/gitStatus'],
     ['context-usage', '查看 Session Runtime 上下文用量', 'session/contextUsage'],
   ] as const) {
     session
@@ -154,21 +147,37 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
       }),
     )
 
-  // session abandon
+  // session reset
   session
-    .command('abandon')
-    .description('重置 Session（永久关闭，不可 reopen）')
-    .requiredOption('--id <id>', 'Session ID', parsePositiveId)
+    .command('reset')
+    .description('重置当前会话：本轮结束后结束当前会话，用任务事件重建后继续')
+    .addHelpText('after', '\n建议先发一条简短交接评论，再执行；交接会进新会话的首屏。')
     .action(
-      withErrorHandling(async (opts: { id: number }) => {
-        const result = await serverApiCall('session/abandon', { sessionId: opts.id })
+      withErrorHandling(async () => {
+        const result = await daemonApiCall('daemon/session/requestReset', {
+          sessionId: runtime.requireSessionId(),
+        })
         output(result)
       }),
     )
 }
 
-/** 将 Commander 字符串选项转为 number（未提供时返回 undefined） */
-function parseNumericOption(v: string): number | undefined {
-  const n = parseInt(v, 10)
-  return Number.isNaN(n) ? undefined : n
+/**
+ * 会话在本机的 workdir / storePath。
+ *
+ * Server 不存这两项：它们由各台机器的数据目录决定。这里只用本机约定推导，
+ * 并且**只在真实存在时返回**——跨机器的会话自然拿不到，不猜路径。
+ */
+function localSessionPaths(
+  detail: Record<string, unknown>,
+  sessionId: number,
+): { workdir?: string; storePath?: string } {
+  const { taskId, agentId } = detail
+  if (typeof taskId !== 'number' || typeof agentId !== 'number') return {}
+  const workdir = taskWorkdir(taskId, agentId)
+  const storePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)
+  return {
+    ...(existsSync(workdir) ? { workdir } : {}),
+    ...(existsSync(storePath) ? { storePath } : {}),
+  }
 }

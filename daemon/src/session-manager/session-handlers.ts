@@ -64,6 +64,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   interrupt: RpcHandler
   close: RpcHandler
   abandon: RpcHandler
+  requestReset: RpcHandler
   gitStatus: RpcHandler
   contextUsage: RpcHandler
   runtimeInfo: RpcHandler
@@ -109,6 +110,12 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
           'abandon',
         ),
       ),
+    requestReset: async (_ctx, raw) => {
+      manager.requestReset(
+        parseInbound('daemon/session/requestReset', localOperationSchema, raw).sessionId,
+      )
+      return { scheduled: true }
+    },
     gitStatus: async (_ctx, raw) =>
       GitStatusResponseSchema.parse(
         await manager.gitStatus(

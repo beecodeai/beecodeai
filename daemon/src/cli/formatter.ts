@@ -76,7 +76,7 @@ export function pickList(
  * 递归把命中时间戳字段名的 number 转 ISO 8601；其他类型/字段原样。
  *
  * 放在编码出口而不是 pickFields 内，保证投影命令与原始输出命令（task events、
- * session messages、pr view、daemon resource 等）走同一条共享规则。
+ * session context-usage、pr view、daemon resource 等）走同一条共享规则。
  *
  * 不抛异常：只对 number 调用 formatTimestamp，new Date(number) 与本地 getter 对
  * 任意 number 都不抛（Invalid Date 只会产出字符串），null/string 等直接透传。

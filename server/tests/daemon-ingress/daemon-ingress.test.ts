@@ -706,13 +706,10 @@ it('materializes assets by ID and redacts their secrets from logs', async () => 
 })
 
 describe('daemon/session/contextReset', () => {
+  // task/agent 由服务端从会话行推导，调用方不再传；观测三项可选。
   const request = (overrides: Record<string, unknown> = {}) => ({
     sessionId: 1,
-    taskId: 1,
-    agentId: 1,
     compactionCount: 2,
-    contextWindow: null,
-    reloadEstimate: null,
     ...overrides,
   })
 
@@ -782,5 +779,25 @@ describe('daemon/session/contextReset', () => {
     expect(res.body.status).toBe('not_applicable')
     const rows = await sessionRows()
     expect(rows).toHaveLength(1)
+  })
+
+  it('观测字段全部省略也能重置', async () => {
+    await fixture()
+    await syncSessionSequence()
+    const res = await rpc('daemon/session/contextReset', { sessionId: 1 })
+    expect(res.response.status).toBe(200)
+    expect(res.body.status).toBe('reset')
+  })
+
+  it('调用方多传 taskId/agentId 不参与判定：一律以会话行为准', async () => {
+    await fixture()
+    await syncSessionSequence()
+    const res = await rpc('daemon/session/contextReset', {
+      sessionId: 1,
+      taskId: 999,
+      agentId: 999,
+    })
+    expect(res.response.status).toBe(200)
+    expect(res.body.status).toBe('reset')
   })
 })

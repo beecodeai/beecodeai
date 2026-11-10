@@ -1,7 +1,11 @@
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager } from '../runtime/manager'
-import { CONTEXT_RESET_THRESHOLD, type ContextResetOutcome } from '../session/context-reset'
+import {
+  CONTEXT_RESET_THRESHOLD,
+  type ContextResetOutcome,
+  isAutomaticContextResetEnabled,
+} from '../session/context-reset'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -91,11 +95,14 @@ export function startPromptDriver(
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
-        // 上下文重置：只在 turn 启动前（会话不在 turn-running）、且本 active run 成功压缩次数达到阈值时触发。
+        // 自动上下文重置（默认关闭，见 isAutomaticContextResetEnabled()，
+        // 环境变量 BEECODEAI_AUTOMATIC_CONTEXT_RESET=1 才启用）：只在 turn 启动前
+        // （会话不在 turn-running）、且本 active run 成功压缩次数达到阈值时触发。
         // 命中则不消费该 batch、不 writeUserPrompt、不 prompt、不 commit；由 Server 结束旧
         // Session 并强制新建。turn 运行中的 steer 注入为 turn-running，因此不会打断在途 turn。
         const gateEntry = registry.get(sessionId)
         if (
+          isAutomaticContextResetEnabled() &&
           gateEntry !== undefined &&
           gateEntry.status !== 'turn-running' &&
           gateEntry.status !== 'closing' &&

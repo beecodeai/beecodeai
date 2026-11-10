@@ -52,11 +52,10 @@ async function retryRpc<T>(operation: () => Promise<T>): Promise<T> {
 
 export interface ContextResetParams {
   sessionId: number
-  taskId: number
-  agentId: number
-  compactionCount: number
-  contextWindow: number | null
-  reloadEstimate: number | null
+  /** 以下三项只用于 Server 侧重置记录，不参与决策；不可得时省略，日志记 null。 */
+  compactionCount?: number
+  contextWindow?: number | null
+  reloadEstimate?: number | null
 }
 
 /**

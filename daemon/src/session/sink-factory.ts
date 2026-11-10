@@ -65,7 +65,8 @@ export interface BufferSinkCleanup {
   onTurnError?: (sessionId: number, error: { code: string; message: string }) => void
   onStatusChange?: (sessionId: number, newStatus: SessionEntry['status']) => void
   onTurnStarted?: (sessionId: number) => void
-  onTurnEnded?: (sessionId: number) => void
+  /** turn 终态（正常结束或出错都触发）；带 outcome 供调用方决定是否要提醒。 */
+  onTurnEnded?: (sessionId: number, outcome: 'completed' | 'turn-error') => void
   /** turn 正常结束且仍有未回复评论时触发；判定在事件流追平之后进行。 */
   onReplyReminderCandidate?: (sessionId: number) => void
   /** turn 正常结束或最后一个后台子代理结束时触发；判定在 Server（briefingDue）。 */
@@ -181,7 +182,7 @@ function applyTurnEnded(
       }
     }
   } finally {
-    cleanup.onTurnEnded?.(entry.sessionId)
+    cleanup.onTurnEnded?.(entry.sessionId, fact.outcome)
   }
 }
 

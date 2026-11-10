@@ -103,6 +103,10 @@ export class SessionRegistry {
   private replyReminderCandidateHandler?: (sessionId: number) => void
   /** 由 SessionComposition 注册；未注册时收口检查为 no-op。 */
   private briefingDueCandidateHandler?: (sessionId: number) => void
+  private contextResetCandidateHandler?: (
+    sessionId: number,
+    outcome: 'completed' | 'turn-error',
+  ) => void
   private readonly turnSettledWaiters = new Map<
     number,
     Set<{ observed: number; resolve: () => void }>
@@ -153,6 +157,23 @@ export class SessionRegistry {
     return this.entries.get(sessionId)?.compactionCount ?? 0
   }
 
+  /** 登记「本轮结束后重置」；只写内存标记，不结束会话、不停 runtime。 */
+  requestReset(sessionId: number): void {
+    const entry = this.entries.get(sessionId)
+    if (entry) entry.resetRequested = true
+  }
+
+  /** 本会话是否已登记重置（turn 边界据此决定执行）。 */
+  isResetRequested(sessionId: number): boolean {
+    return this.entries.get(sessionId)?.resetRequested === true
+  }
+
+  /** 重置已执行或不再需要时清除标记。 */
+  clearResetRequested(sessionId: number): void {
+    const entry = this.entries.get(sessionId)
+    if (entry) entry.resetRequested = false
+  }
+
   /** 记录 driver 已取走一批输入；让在途的回复提醒判定作废。已移除的 entry no-op。 */
   recordBatchDrained(sessionId: number): void {
     const entry = this.entries.get(sessionId)
@@ -167,6 +188,13 @@ export class SessionRegistry {
   /** 注册 turn 终态 / 最后一个后台子代理结束后的收口检查；由 SessionComposition 设置。 */
   setBriefingDueCandidateHandler(handler: (sessionId: number) => void): void {
     this.briefingDueCandidateHandler = handler
+  }
+
+  /** 注册 turn 终态后的上下文重置 / 用量提醒候选处理；由 SessionComposition 设置。 */
+  setContextResetCandidateHandler(
+    handler: (sessionId: number, outcome: 'completed' | 'turn-error') => void,
+  ): void {
+    this.contextResetCandidateHandler = handler
   }
 
   /** 记录当前 turn 的起始水位（本轮首条输入的事件 id）。由 prompt driver 在新 turn 首条输入时调用。 */
@@ -1300,7 +1328,10 @@ export class SessionRegistry {
         this.publishStatus(sessionId, status),
       onInputConsumed: (sessionId: number, inputId: string) =>
         this.recordInputConsumed(sessionId, inputId),
-      onTurnEnded: (sessionId: number) => this.recordTurnSettled(sessionId),
+      onTurnEnded: (sessionId: number, outcome: 'completed' | 'turn-error') => {
+        this.recordTurnSettled(sessionId)
+        this.contextResetCandidateHandler?.(sessionId, outcome)
+      },
       onReplyReminderCandidate: (sessionId: number) =>
         this.replyReminderCandidateHandler?.(sessionId),
       onBriefingDueCandidate: (sessionId: number) => this.briefingDueCandidateHandler?.(sessionId),
