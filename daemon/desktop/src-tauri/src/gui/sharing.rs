@@ -21,9 +21,15 @@ use crate::lan_sharing::{
 
 const RULE_PREFIX: &str = "BeeCodeAI-";
 const ELEVATED_TIMEOUT: Duration = Duration::from_secs(120);
-/// 本机服务端在 WSL 里的发布端口；必须与 `DEFAULT_PORT` 不同：否则 iphlpsvc 的 0.0.0.0
-/// 会挡住 wslrelay 绑 127.0.0.1，服务端一重启就丢掉 Windows 侧入口。
-const SERVER_HOST_PORT: u16 = 19630;
+
+/// 本机服务端在 WSL 里的发布端口，取部署配置 `config/deploy.env` 的 `PORT`。
+///
+/// 必须与 `DEFAULT_PORT`（共享监听端口）不同：否则 iphlpsvc 的 0.0.0.0 会挡住 wslrelay
+/// 绑 127.0.0.1，服务端一重启就丢掉 Windows 侧入口。配置读不到时 `deploy_port()` 回落到
+/// 平台默认（Windows 19630）。
+fn server_host_port() -> u16 {
+    crate::gui::local_server::deploy_port()
+}
 
 // 状态模型由 `platform::sharing` 单点定义（headless 构建也用它），这里只做再导出。
 pub use crate::platform::sharing::SharingStatus;
@@ -145,7 +151,7 @@ fn contains_mapping(portproxy: &str, listen_port: u16, target_port: u16) -> bool
 
 fn portproxy_has_mapping(listen_port: u16) -> Result<bool, String> {
     let text = run_hidden("netsh", &["interface", "portproxy", "show", "v4tov4"])?;
-    Ok(contains_mapping(&text, listen_port, SERVER_HOST_PORT))
+    Ok(contains_mapping(&text, listen_port, server_host_port()))
 }
 
 /// 取该端口上的监听及归属：`netstat -ano` 给地址 + PID，`tasklist /svc` 给进程名 + 服务名。
@@ -444,17 +450,25 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
     let name = rule_name(deployment, port);
     // 先清掉历史重复规则，避免同名 Allow 叠加。
     delete_firewall_rules(&name);
+    // 部署的服务端发布端口（config/deploy.env 的 PORT）。手敲命令装的部署可能没走 Windows 的
+    // 19630 约定，这里必须读实际值，否则会建出一条抢 9630 的错误规则。
+    let target = server_host_port();
+    // 目标与共享监听端口相同：portproxy 会把 0.0.0.0:9630 指回 127.0.0.1:9630，
+    // 正好踩 iphlpsvc 挡 wslrelay 的那个冲突。明确拒绝，不建规则。
+    if target == DEFAULT_PORT {
+        return Err(format!(
+            "服务端发布端口是 {DEFAULT_PORT}，和局域网共享端口相同。用 --port 19630 重装本机服务端后再开启共享。"
+        ));
+    }
     // 监听端口与转发目标必须错开：目标由 wslrelay 绑定，共用端口时会互相抢。
-    if port == SERVER_HOST_PORT {
+    if port == target {
         return Err("共享端口不能与服务端端口相同".to_owned());
     }
     // 目标端口要么空着（服务端没起），要么必须是 wslrelay；被别的程序占着时拒绝，
     // 否则局域网流量会被转到那个程序上。只在开启时检查一次。
-    match listeners_for(SERVER_HOST_PORT) {
+    match listeners_for(target) {
         Ok(items) if items.iter().any(|item| !is_relay_process(&item.process)) => {
-            return Err(format!(
-                "本机端口 {SERVER_HOST_PORT} 被其他程序占用，共享无法开启"
-            ));
+            return Err(format!("本机端口 {target} 被其他程序占用，共享无法开启"));
         }
         Ok(_) => {}
         Err(error) => return Err(error),
@@ -469,7 +483,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
             "listenaddress=0.0.0.0",
             &format!("listenport={port}"),
             "connectaddress=127.0.0.1",
-            &format!("connectport={SERVER_HOST_PORT}"),
+            &format!("connectport={target}"),
         ],
     ) {
         return Err(error);
@@ -495,7 +509,7 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
         deployment: deployment.to_owned(),
         port,
         target_address: RELAY_ADDRESS.to_owned(),
-        target_port: SERVER_HOST_PORT,
+        target_port: target,
         created_at: format!(
             "{}",
             std::time::SystemTime::now()

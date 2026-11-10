@@ -18,9 +18,12 @@ use tauri::Emitter;
 #[cfg(windows)]
 use crate::platform::hidden_command;
 
-/// 与用户手敲的安装命令同一条（站点脚本，服务端 + PostgreSQL + Meilisearch）。
+/// 与用户手敲的安装命令同一条（服务端 + PostgreSQL + Meilisearch）。
+///
+/// 指向的是本仓库 `deploy/installer/install-quick.sh` 的发布形态：发版后线上这份就是它的渲染结果，
+/// 仓库是唯一真源；线上落后只说明新版本还没发版，不代表有两份脚本。
 const INSTALL_URL: &str = "https://code.ezboti.com/install.sh";
-const DEPLOYMENT: &str = "default";
+const DEPLOYMENT: &str = "prod";
 /// 服务端发布端口（容器内部仍是 9630）。
 ///
 /// Windows 上共享要在 9630 监听，两者必须错开：否则 iphlpsvc 的 0.0.0.0:9630
@@ -100,17 +103,9 @@ fn deploy_dir() -> String {
     format!("~/deploy/beecodeai-{DEPLOYMENT}")
 }
 
+/// 安装器唯一的配置位置：`deploy/installer/install-quick.sh` 只写这里。
 fn deploy_env_path() -> String {
-    format!("{}/.env", deploy_dir())
-}
-
-/// 读配置的顺序：install-quick 的 `config/deploy.env` 优先；站点旧脚本写 `.env`，
-/// 后者只用于识别今天已安装的部署。两套同时存在时以新布局为准。
-fn deploy_env_paths() -> [String; 2] {
-    [
-        format!("{}/config/deploy.env", deploy_dir()),
-        deploy_env_path(),
-    ]
+    format!("{}/config/deploy.env", deploy_dir())
 }
 
 /// 能否一键安装。
@@ -379,11 +374,10 @@ pub(crate) fn env_present() -> bool {
 fn read_env_text() -> Option<String> {
     #[cfg(windows)]
     {
-        for path in deploy_env_paths() {
-            if let Ok(text) = wsl(&format!("cat {path} 2>/dev/null")) {
-                if !text.trim().is_empty() {
-                    return Some(text);
-                }
+        let path = deploy_env_path();
+        if let Ok(text) = wsl(&format!("cat {path} 2>/dev/null")) {
+            if !text.trim().is_empty() {
+                return Some(text);
             }
         }
         None
@@ -391,17 +385,35 @@ fn read_env_text() -> Option<String> {
     #[cfg(not(windows))]
     {
         let home = std::env::var("HOME").ok()?;
-        for path in deploy_env_paths() {
-            let path = path.replacen('~', &home, 1);
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                return Some(text);
-            }
-        }
-        None
+        read_env_text_at(&home)
     }
 }
 
-/// 解析 .env / deploy.env；注释与空行跳过，值去掉首尾空白。
+/// 非 Windows 的读配置文件路径；把 home 抽成参数，单测才能指到临时目录。
+///
+/// 这个分支在 Windows 上不会执行（那边走 `wsl cat`），所以只在非 Windows 编译。
+#[cfg(not(windows))]
+fn read_env_text_at(home: &str) -> Option<String> {
+    let path = deploy_env_path().replacen('~', home, 1);
+    std::fs::read_to_string(path).ok()
+}
+
+/// 从 deploy.env 文本读服务端发布端口；缺 `PORT` 或值非法时回落 `default`。
+fn deploy_port_from(text: &str, default: u16) -> u16 {
+    parse_env(text)
+        .get("PORT")
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(default)
+}
+
+/// 部署实际使用的服务端发布端口（`install-quick.sh` 写在 `config/deploy.env`）。
+pub(crate) fn deploy_port() -> u16 {
+    read_env_text()
+        .map(|text| deploy_port_from(&text, PORT))
+        .unwrap_or(PORT)
+}
+
+/// 解析 deploy.env；注释与空行跳过，值去掉首尾空白。
 fn parse_env(text: &str) -> BTreeMap<String, String> {
     let mut vars = BTreeMap::new();
     for line in text.lines() {
@@ -484,6 +496,10 @@ fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
         &["BOOTSTRAP_CODE", "BEECODEAI_SERVER_BOOTSTRAP_CODE"],
     );
     let deployment = first_value(&vars, &["DEPLOYMENT", "BEECODEAI_SERVER_DEPLOYMENT"]);
+    // 端口也用这份已解析的配置，不再为报错文案多读一次配置。
+    let port = first_value(&vars, &["PORT"])
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(PORT);
     status.installed = true;
     if let Some(deployment) = deployment {
         status.deployment = deployment;
@@ -502,8 +518,7 @@ fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
             status.server_build_id = health.build_id;
             if !same_deployment {
                 status.error = Some(format!(
-                    "{} 端口上运行的是另一个本机服务端，不是这个部署",
-                    PORT
+                    "{port} 端口上运行的是另一个本机服务端，不是这个部署"
                 ));
             }
         }
@@ -567,34 +582,40 @@ pub(crate) fn windows_lan_ip() -> Option<String> {
         .ok()
         .map(|address| address.ip().to_string())
 }
-fn install_args() -> Vec<String> {
+/// 安装器参数。`existing` = 部署根下已经有 `config/deploy.env`：
+/// 这时端口与访问地址**以配置为准**（不带 `--port`/`--public-url`，安装器沿用配置里的值），
+/// 避免 App 把用户改过的端口或对外地址覆盖回去；只有首次安装才给平台默认值。
+fn install_args(existing: bool) -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![
         "--no-daemon".to_owned(),
         "--deployment".to_owned(),
         DEPLOYMENT.to_owned(),
-        "--port".to_owned(),
-        PORT.to_string(),
     ];
-    #[cfg(windows)]
-    {
-        let url = format!("http://localhost:{PORT}");
-        // 安装脚本只解析空格分隔的参数；传 `--public-url=...` 会被当成未知参数。
-        args.push("--public-url".to_owned());
-        args.push(url);
+    if !existing {
+        args.push("--port".to_owned());
+        args.push(PORT.to_string());
+        #[cfg(windows)]
+        {
+            let url = format!("http://localhost:{PORT}");
+            // 安装脚本只解析空格分隔的参数；传 `--public-url=...` 会被当成未知参数。
+            args.push("--public-url".to_owned());
+            args.push(url);
+        }
     }
     args
 }
 
 fn spawn_installer(
     script: &str,
+    args: &[String],
 ) -> Result<(std::process::Child, Option<std::path::PathBuf>), String> {
     #[cfg(windows)]
     {
         // stdin 喂脚本、落盘后再执行：安装脚本会检查 $0 是文件，不能直接 bash -s。
         let command = format!(
             "cat > /tmp/beecodeai-local-server-install.sh && bash /tmp/beecodeai-local-server-install.sh {}",
-            install_args().join(" ")
+            args.join(" ")
         );
         let mut cmd = hidden_command(std::ffi::OsStr::new("wsl.exe"));
         cmd.args(["-e", "bash", "-lc", &command])
@@ -618,7 +639,7 @@ fn spawn_installer(
         std::fs::write(&path, script).map_err(|error| format!("写入安装脚本失败：{error}"))?;
         let mut cmd = Command::new("/bin/bash");
         cmd.arg(&path)
-            .args(install_args())
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -642,8 +663,10 @@ fn tail_text(lines: &[String]) -> String {
 
 fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
     let script = download_install_script()?;
+    // 已有部署时端口/地址以配置为准：不带 --port/--public-url，安装器沿用 config/deploy.env 里的值。
+    let existing = read_env_text().is_some();
     emit_line(app, "开始安装本机服务端…");
-    let (mut child, script_path) = spawn_installer(&script)?;
+    let (mut child, script_path) = spawn_installer(&script, &install_args(existing))?;
     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
 
     let stderr = child.stderr.take();
@@ -704,16 +727,13 @@ pub async fn local_server_install(app: tauri::AppHandle) -> Result<LocalServerSt
     joined?
 }
 
-/// 停/启用的 compose 脚本：与安装脚本同一条调用；环境文件顺序、部署代号与 read_status 一致。
+/// 停/启用的 compose 脚本：与安装脚本同一条调用；环境文件、部署代号与 read_status 一致。
 fn compose_script(action: &str) -> String {
     format!(
         r#"DIR="$HOME/deploy/beecodeai-{DEPLOYMENT}"
 COMPOSE="$DIR/compose.yaml"
-ENV=""
-for f in "$DIR/config/deploy.env" "$DIR/.env"; do
-  if [ -f "$f" ]; then ENV="$f"; break; fi
-done
-if [ ! -f "$COMPOSE" ] || [ -z "$ENV" ]; then
+ENV="$DIR/config/deploy.env"
+if [ ! -f "$COMPOSE" ] || [ ! -f "$ENV" ]; then
   echo "本机还没有安装服务端" >&2
   exit 3
 fi
@@ -833,15 +853,72 @@ mod tests {
         assert!(!is_install_script("<html>BeeCodeAI</html>"));
     }
 
+    #[test]
+    fn install_args_only_give_defaults_on_first_install() {
+        let first = install_args(false);
+        assert_eq!(first[0], "--no-daemon");
+        assert_eq!(first[1], "--deployment");
+        assert_eq!(first[2], DEPLOYMENT);
+        assert!(first
+            .windows(2)
+            .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
+        // 已有配置：不带 --port/--public-url，端口与地址由 config/deploy.env 说了算。
+        assert_eq!(
+            install_args(true),
+            vec![
+                "--no-daemon".to_owned(),
+                "--deployment".to_owned(),
+                DEPLOYMENT.to_owned()
+            ]
+        );
+    }
+
     #[cfg(windows)]
     #[test]
-    fn install_args_pass_public_url_as_separate_arguments() {
-        let args = install_args();
+    fn install_args_pass_public_url_only_on_first_install() {
+        let first = install_args(false);
         let url = format!("http://localhost:{PORT}");
-        assert!(args
+        assert!(first
             .windows(2)
             .any(|pair| pair[0] == "--public-url" && pair[1] == url));
-        assert!(!args.iter().any(|arg| arg.starts_with("--public-url=")));
+        assert!(!first.iter().any(|arg| arg.starts_with("--public-url=")));
+        assert!(install_args(true)
+            .iter()
+            .all(|arg| arg != "--public-url" && arg != "--port"));
+    }
+
+    #[test]
+    fn deploy_port_from_falls_back_to_default() {
+        assert_eq!(deploy_port_from("PORT=9631\n", PORT), 9631);
+        assert_eq!(deploy_port_from("PUBLIC_URL=http://a\n", PORT), PORT);
+        assert_eq!(deploy_port_from("PORT=not-a-port\n", PORT), PORT);
+        assert_eq!(deploy_port_from("PORT=\n", PORT), PORT);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn read_env_text_at_reads_config_deploy_env() {
+        // 非 Windows 的 std::fs 读取分支在 Windows 机器上跑不到（那边走 wsl cat），用临时 HOME 覆盖。
+        let home =
+            std::env::temp_dir().join(format!("beecodeai-deploy-test-{}", std::process::id()));
+        let config = home
+            .join("deploy")
+            .join(format!("beecodeai-{DEPLOYMENT}"))
+            .join("config");
+        std::fs::create_dir_all(&config).expect("create config dir");
+        std::fs::write(
+            config.join("deploy.env"),
+            "PORT=9631\nPUBLIC_URL=http://localhost:9631\n",
+        )
+        .expect("write deploy.env");
+        let text = read_env_text_at(home.to_str().expect("utf8 home")).expect("read deploy.env");
+        assert_eq!(deploy_port_from(&text, PORT), 9631);
+        assert!(text.contains("PUBLIC_URL=http://localhost:9631"));
+        let _ = std::fs::remove_dir_all(&home);
+        // 没有配置文件时不臆造：读不到就是 None。
+        let empty =
+            std::env::temp_dir().join(format!("beecodeai-deploy-empty-{}", std::process::id()));
+        assert!(read_env_text_at(empty.to_str().expect("utf8 home")).is_none());
     }
 
     #[test]
@@ -899,20 +976,19 @@ mod tests {
     }
 
     #[test]
-    fn deploy_env_prefers_quick_installer_layout() {
-        let paths = deploy_env_paths();
-        assert!(paths[0].ends_with("config/deploy.env"));
-        assert!(paths[1].ends_with(".env"));
+    fn deploy_env_path_is_quick_installer_layout() {
+        let path = deploy_env_path();
+        assert!(path.ends_with("config/deploy.env"));
+        assert!(path.contains(&format!("beecodeai-{DEPLOYMENT}")));
     }
 
     #[test]
     fn compose_script_matches_install_layout() {
         let script = compose_script("stop");
-        // 环境文件顺序与 deploy_env_paths 一致：config/deploy.env 优先，.env 兜底。
-        let quick = script.find("config/deploy.env").expect("quick layout");
-        let legacy = script.find("$DIR/.env").expect("legacy layout");
-        assert!(quick < legacy);
-        assert!(script.contains("beecodeai-default"));
+        // 环境文件只有 config/deploy.env 一处，不再有部署根 .env 兜底。
+        assert!(script.contains("ENV=\"$DIR/config/deploy.env\""));
+        assert!(!script.contains("$DIR/.env"));
+        assert!(script.contains("beecodeai-prod"));
         assert!(script.ends_with("stop\n"));
         assert!(compose_script("up -d").ends_with("up -d\n"));
     }
