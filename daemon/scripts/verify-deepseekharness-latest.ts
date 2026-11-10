@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ENGINE_INSTALL_CATALOG } from '../src/runtime/engine-install-catalog'
 import { resolveExternalProduct } from '../src/runtime/external-product'
 import { getLoginEnvironment } from '../src/services/login-shell'
 import {
@@ -17,13 +18,15 @@ import {
  * version that stops delivering our rules fails loudly here instead of quietly
  * degrading every session.
  *
- * Defaults to npm `next` (DSH publishes rc/beta there; `latest` is reserved
- * for stable releases); override with DSH_VERIFY_SPEC, e.g.
+ * Defaults to the catalog's DSH spec (npm `next`; DSH publishes rc/beta there);
+ * override with DSH_VERIFY_SPEC, e.g.
  *   DSH_VERIFY_SPEC=@deepseek-ai/dsh@latest bun scripts/verify-deepseekharness-latest.ts
  */
 
 const NATIVE_TOOLS = ['bash', 'read', 'write', 'edit']
-const spec = process.env.DSH_VERIFY_SPEC?.trim() || '@deepseek-ai/dsh@next'
+const dsh = ENGINE_INSTALL_CATALOG.deepseekharness
+if (dsh.kind !== 'npm') throw new Error('DSH catalog entry must be npm')
+const spec = process.env.DSH_VERIFY_SPEC?.trim() || `${dsh.package}@${dsh.version.default}`
 const cwd = process.cwd()
 const env = await getLoginEnvironment(cwd)
 const temp = await mkdtemp(join(tmpdir(), 'beecodeai-dsh-latest-'))

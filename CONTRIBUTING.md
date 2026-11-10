@@ -4,7 +4,7 @@
 
 ## 开发环境
 
-需要 Node.js 24 与 Bun 1.4.4。首次检出后按 lock file 安装各组件依赖：
+需要 Node.js 24 与 Bun（版本见 `.mise.toml`）。首次检出后按 lock file 安装各组件依赖：
 
 ```bash
 (cd server && bun install --frozen-lockfile)

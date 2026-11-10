@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1
+# check=skip=InvalidDefaultArgInFrom
 #
 # 镜像只做装配：web 前端、server bundle 与 /dl 制品都由 deploy/build-all.mjs 在宿主构建好，这里只 COPY。
 # 镜像内没有任何编译步骤，所以两个架构的耗时几乎相同——之前 arm64 慢，是因为 web 构建与 bun 打包
@@ -6,7 +7,9 @@
 #
 # 产物路径只有一套：webapp/dist（webapp 的一次构建产物）与 build/server-dist（server bundle）。
 
-FROM oven/bun:1.4.4-slim AS runtime
+# Bun 版本唯一来源是仓库根 .mise.toml；deploy/build-products.mjs 与 publish-images.mjs 传 --build-arg。
+ARG BUN_VERSION
+FROM oven/bun:${BUN_VERSION}-slim AS runtime
 ARG BEECODEAI_BUILD_ID
 ENV NODE_ENV=production \
     BEECODEAI_SERVER_ENV=prod \

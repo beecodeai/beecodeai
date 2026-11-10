@@ -26,7 +26,7 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 ## 环境要求
 
 - **Node.js 24**（webapp 与仓库级构建工具）
-- **Bun 1.4.4**（Server、daemon 的开发、测试与构建）
+- **Bun**（Server、daemon 的开发、测试与构建；版本见 `.mise.toml`）
 
 ## 快速开始
 

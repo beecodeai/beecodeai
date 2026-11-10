@@ -21,10 +21,12 @@ import {
 	targetDefinition,
 } from "./daemon-artifacts.mjs";
 import { assertImageArchiveComplete } from "./images.mjs";
+import { readBunVersion } from "./tool-versions.mjs";
 
 export { DAEMON_TARGETS, packageDaemonArtifacts };
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const bunVersion = readBunVersion(repoRoot);
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const node = process.platform === "win32" ? "node.exe" : "node";
 const buildIdPattern =
@@ -702,6 +704,8 @@ export async function buildServer(context, arches = SERVER_ARCHES, options = {})
 			"server-with-artifacts",
 			"--build-arg",
 			`BEECODEAI_BUILD_ID=${context.buildId}`,
+			"--build-arg",
+			`BUN_VERSION=${bunVersion}`,
 			"--platform",
 			`linux/${arch}`,
 			"-t",
@@ -728,6 +732,8 @@ export async function buildBaseServerImage(context) {
 		"server",
 		"--build-arg",
 		`BEECODEAI_BUILD_ID=${context.buildId}`,
+		"--build-arg",
+		`BUN_VERSION=${bunVersion}`,
 		"-f",
 		"server/Dockerfile",
 		"-t",

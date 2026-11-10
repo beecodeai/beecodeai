@@ -1,4 +1,6 @@
 // @ts-check
+import { remediationFor } from './engine-install-catalog.js'
+
 /**
  * Static metadata shared by Daemon and managed Runtime Workers.
  *
@@ -21,7 +23,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'dsh',
-        remediation: 'Install DeepSeek Harness from the BeeCodeAI Runtime installer',
+        remediation: remediationFor('deepseekharness'),
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
@@ -38,7 +40,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'pi',
-        remediation: 'Install Pi from the BeeCodeAI Runtime installer',
+        remediation: remediationFor('pi'),
       },
       providerProfile: 'openai',
       compiledAdapter: 'runtime/pi/worker-adapter.js',
@@ -55,7 +57,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'claude',
-        remediation: 'Install Claude Code and sign in',
+        remediation: remediationFor('claude'),
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/claude/worker-adapter.js',
@@ -72,7 +74,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'codex',
-        remediation: 'Install Codex CLI and sign in',
+        remediation: remediationFor('codex'),
       },
       providerProfile: 'openaiResponses',
       compiledAdapter: 'runtime/codex/worker-adapter.js',
@@ -89,7 +91,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'codebuddy',
-        remediation: 'Install CodeBuddy Code and sign in',
+        remediation: remediationFor('codebuddy'),
       },
       providerProfile: 'openai',
       compiledAdapter: 'runtime/codebuddy/worker-adapter.js',
@@ -106,7 +108,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'opencode',
-        remediation: 'curl -fsSL https://opencode.ai/install | bash',
+        remediation: remediationFor('opencode'),
       },
       providerProfile: 'openai',
       compiledAdapter: 'runtime/opencode/worker-adapter.js',
@@ -123,8 +125,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'goose',
-        remediation:
-          'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash',
+        remediation: remediationFor('goose'),
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/goose/worker-adapter.js',
@@ -141,7 +142,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'kimi',
-        remediation: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+        remediation: remediationFor('kimicode'),
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/kimicode/worker-adapter.js',
@@ -158,7 +159,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'mimo',
-        remediation: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
+        remediation: remediationFor('mimocode'),
       },
       providerProfile: 'openai',
       compiledAdapter: 'runtime/mimo/worker-adapter.js',
@@ -175,7 +176,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       probe: {
         kind: 'executable',
         command: 'qwen',
-        remediation: 'Install Qwen Code and sign in',
+        remediation: remediationFor('qwencode'),
       },
       providerProfile: 'anthropic',
       compiledAdapter: 'runtime/qwencode/worker-adapter.js',

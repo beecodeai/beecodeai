@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readBunVersion } from '../../../deploy/tool-versions.mjs'
 import { createSuiteCommands } from '../../scripts/run-test-suite.mjs'
 
 describe('clean-checkout test build gate', () => {
@@ -28,7 +29,7 @@ describe('clean-checkout test build gate', () => {
 
   it('keeps public package commands on the bounded suite runner', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
-    expect(pkg.packageManager).toBe('bun@1.4.4')
+    expect(pkg.packageManager).toBe(`bun@${readBunVersion()}`)
     expect(pkg.scripts.test).toBe('bun run test:full')
     expect(pkg.scripts['test:unit']).toBe('bun scripts/run-test-suite.mjs unit')
     expect(pkg.scripts['test:integration']).toBe('bun scripts/run-test-suite.mjs integration')

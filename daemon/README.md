@@ -6,7 +6,7 @@ Daemon 不提供 APP/中心 CRUD、APP 事件长连接、附件代理或 legacy 
 
 ## 环境与启动
 
-需要 Bun 1.4.4。
+需要 Bun（版本见仓库根 `.mise.toml`）。
 
 ```bash
 bun install --frozen-lockfile

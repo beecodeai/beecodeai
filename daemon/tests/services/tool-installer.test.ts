@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
+import { CODEBUDDY_CLI_VERSION, installCommandFor } from '../../src/runtime/engine-install-catalog'
 import { LoginShellCommandError } from '../../src/services/login-shell'
 import {
-  CODEBUDDY_CLI_VERSION,
   NODE_VERSION,
   nodeInstallCommand,
   ToolInstaller,
@@ -150,7 +150,7 @@ describe('ToolInstaller', () => {
     expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('"$HOME/.local/bin"')
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@2.168.2',
+      installCommandFor('linux', 'codebuddy'),
       expect.any(Object),
       'codebuddy install',
       expect.any(Function),
@@ -166,11 +166,48 @@ describe('ToolInstaller', () => {
 
     expect(dependencies.run).toHaveBeenCalledTimes(1)
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@2.168.2',
+      installCommandFor('linux', 'codebuddy'),
       expect.any(Object),
       'codebuddy install',
       expect.any(Function),
     )
+  })
+
+  it('installs a requested version and keeps it through the queue', async () => {
+    const dependencies = createDependencies()
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('claude', { version: '1.2.3' })
+    await waitForInstall(installer, 'claude')
+
+    expect(dependencies.run).toHaveBeenCalledWith(
+      installCommandFor('linux', 'claude', '1.2.3'),
+      expect.any(Object),
+      'claude install',
+      expect.any(Function),
+    )
+  })
+
+  it('rejects a version for engines that cannot honor it', () => {
+    const installer = new ToolInstaller(createDependencies())
+    for (const toolId of ['codebuddy', 'kimicode', 'mimocode', 'qwencode'] as const) {
+      expect(() => installer.install(toolId, { version: '1.2.3' })).toThrowError(
+        expect.objectContaining({ code: 'InvalidParams' }),
+      )
+    }
+
+    const windows = new ToolInstaller(createDependencies({ platform: 'win32', arch: 'x64' }))
+    expect(() => windows.install('deepseekharness', { version: '1.2.3' })).toThrowError(
+      expect.objectContaining({ code: 'InvalidParams' }),
+    )
+  })
+
+  it('rejects an invalid version before queueing', () => {
+    const installer = new ToolInstaller(createDependencies())
+    expect(() => installer.install('claude', { version: '1.2.3; rm -rf /' })).toThrowError(
+      expect.objectContaining({ code: 'InvalidParams' }),
+    )
+    expect(installer.getState('claude')).toEqual({ installing: false })
   })
 
   it('reports command success without a discoverable executable as an install error', async () => {
@@ -270,7 +307,7 @@ describe('ToolInstaller', () => {
     posixInstaller.install('kimicode')
     await waitForInstall(posixInstaller, 'kimicode')
     expect(posix.run).toHaveBeenCalledWith(
-      'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+      installCommandFor('linux', 'kimicode'),
       expect.any(Object),
       'kimicode install',
       expect.any(Function),
@@ -298,7 +335,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('deepseekharness')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @deepseek-ai/dsh@next',
+      installCommandFor('linux', 'deepseekharness'),
       expect.any(Object),
       'deepseekharness install',
       expect.any(Function),
@@ -315,7 +352,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('ccusage')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@latest',
+      installCommandFor('linux', 'ccusage'),
       expect.any(Object),
       'ccusage install',
       expect.any(Function),
@@ -332,7 +369,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('pi')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=https://registry.npmmirror.com --force @earendil-works/pi-coding-agent@latest',
+      installCommandFor('linux', 'pi'),
       expect.any(Object),
       'pi install',
       expect.any(Function),
@@ -418,7 +455,7 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'claude')
 
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @anthropic-ai/claude-code@latest',
+      installCommandFor('win32', 'claude'),
       expect.any(Object),
       'claude install',
       expect.any(Function),
@@ -558,7 +595,7 @@ describe('ToolInstaller', () => {
     )
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining('@deepseek-ai/dsh@next'),
+      installCommandFor('linux', 'deepseekharness'),
       expect.any(Object),
       'deepseekharness install',
       expect.any(Function),
@@ -650,6 +687,17 @@ describe('ToolInstaller', () => {
 
     await expect(installer.latestVersion('codebuddy')).resolves.toBe('2.168.2')
     expect(fetchJson).not.toHaveBeenCalled()
+  })
+
+  it('keeps qwencode latest detection on its npm package', async () => {
+    const fetchJson = vi.fn(async () => ({ version: '1.2.3' }))
+    const installer = new ToolInstaller(createDependencies({ fetchJson }))
+
+    await expect(installer.latestVersion('qwencode')).resolves.toBe('1.2.3')
+    expect(fetchJson).toHaveBeenCalledWith(
+      'https://registry.npmmirror.com/@qwen-code/qwen-code/latest',
+      5_000,
+    )
   })
 
   it('keeps the pinned CodeBuddy CLI version in sync with the SDK bundled CLI', () => {

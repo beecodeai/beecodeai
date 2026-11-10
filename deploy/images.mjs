@@ -6,6 +6,15 @@ import { readFileSync } from "node:fs";
 export const REGISTRY = process.env.TCR_REGISTRY || "ccr.ccs.tencentyun.com";
 export const NAMESPACE = process.env.TCR_NAMESPACE || "beecodeai";
 
+/** Meilisearch 版本唯一来源：deploy/meilisearch-android/version.txt。 */
+const MEILISEARCH_VERSION = readFileSync(
+	new URL("./meilisearch-android/version.txt", import.meta.url),
+	"utf8",
+).trim();
+if (!/^v\d+\.\d+\.\d+$/.test(MEILISEARCH_VERSION)) {
+	throw new Error("meilisearch version 非法: " + MEILISEARCH_VERSION);
+}
+
 /**
  * 唯一镜像目录。ref/tag 是我们自己的名字；source 只用于从上游拉取。
  * 归档名显式写在这里，不靠字符串推导，避免 server 等例外规则散落。
@@ -28,9 +37,9 @@ export const IMAGES = Object.freeze([
 	{
 		key: "meilisearch",
 		ref: "meilisearch",
-		tag: "v1.56.1",
-		source: "docker.io/getmeili/meilisearch:v1.56.1",
-		archive: "meilisearch-v1.56.1.docker",
+		tag: MEILISEARCH_VERSION,
+		source: "docker.io/getmeili/meilisearch:" + MEILISEARCH_VERSION,
+		archive: "meilisearch-" + MEILISEARCH_VERSION + ".docker",
 	},
 ]);
 

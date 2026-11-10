@@ -175,7 +175,7 @@ async function resolveNpmDeepSeekHarnessProduct(): Promise<NpmDeepSeekHarnessRes
  * 这样桌面版旧了可以升级 npm，npm 旧了也可以用桌面版，不会被迫降级。
  *
  * 最低 dsh 版本为 0.2.0：0.2 起 acp profile 才提供 PTC runtime（ptc-runtime），
- * 且会话事件为 v4。dsh 由 `npm install -g @deepseek-ai/dsh@next` 独立安装/升级，
+ * 且会话事件为 v4。dsh 由产品安装器按 catalog 的默认 spec 独立安装/升级，
  * 因此需要显式版本门；校验放在这里（会话启动与 runtimeInfo 两条路径共用，
  * 是启动链上最早拿到准确版本的位置）。
  */

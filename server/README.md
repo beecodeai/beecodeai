@@ -4,7 +4,7 @@ Canonical center server for the multi-Computer architecture. It owns Task/Event/
 
 ## Development and verification
 
-Bun 1.4.4 is required. Node.js 24 is only used by the webapp build and repository-level tooling.
+Bun is required (version pinned in the repository's `.mise.toml`). Node.js 24 is only used by the webapp build and repository-level tooling.
 
 ```bash
 bun install --frozen-lockfile

@@ -16,7 +16,7 @@
 | --- | --- |
 | `beecodeai-server.docker` | `beecodeai-server:<buildId>` |
 | `postgres-17.11-bookworm.docker` | `postgres:17.11-bookworm` |
-| `meilisearch-v1.56.1.docker` | `meilisearch:v1.56.1` |
+| `meilisearch-<version>.docker` | `meilisearch:<version>`（版本见 `deploy/meilisearch-android/version.txt`） |
 
 ## 2. 安装
 

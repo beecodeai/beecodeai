@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+/**
+ * 从 daemon 的引擎安装 catalog 生成 provision 用的 shell 安装命令。
+ *
+ * 唯一来源是 daemon/src/runtime/engine-install-catalog.js；这里不手写命令。
+ * 用法：
+ *   node deploy/provision/generate-engine-install.mjs --check
+ *   node deploy/provision/generate-engine-install.mjs --write
+ */
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import {
+  ENGINE_INSTALL_CATALOG,
+  installCommandFor,
+} from '../../daemon/src/runtime/engine-install-catalog.js'
+import { MANAGED_RUNTIME_MANIFEST } from '../../daemon/src/runtime/managed-runtime-manifest.js'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const REPO_ROOT = resolve(HERE, '../..')
+export const GENERATED_PATH = join(REPO_ROOT, 'deploy/provision/lib/engine-install.generated.sh')
+
+/**
+ * 开发装机的脚本命令保留原来的 60s 下载上限；产品命令本身不变。
+ * @param {string} toolId
+ */
+function provisionCommand(toolId) {
+  const command = installCommandFor('linux', toolId)
+  if (ENGINE_INSTALL_CATALOG[toolId].kind !== 'script') return command
+  const withTimeout = command.replace(/^curl -fsSL /, 'curl -fsSL --max-time 60 ')
+  if (!withTimeout.includes('--max-time 60')) {
+    throw new Error(`脚本安装命令缺少 curl --max-time 注入点: ${toolId}`)
+  }
+  return withTimeout
+}
+
+/** @param {string} value */
+function shellQuote(value) {
+  return "'" + value.replaceAll("'", "'\\''") + "'"
+}
+
+/** 生成完整的 shell 文本；测试与 --write 共用这一份。 */
+export function renderEngineInstallShell() {
+  const kinds = []
+  const commands = []
+  const executable = []
+  for (const [toolId, entry] of Object.entries(ENGINE_INSTALL_CATALOG)) {
+    const command =
+      toolId === 'ccusage' ? entry.command : MANAGED_RUNTIME_MANIFEST[toolId]?.command
+    if (!command) throw new Error(`catalog 缺少可执行文件名: ${toolId}`)
+    kinds.push(`  [${toolId}]=${entry.kind}`)
+    commands.push(`  [${toolId}]=${shellQuote(provisionCommand(toolId))}`)
+    executable.push(`  [${toolId}]=${shellQuote(command)}`)
+  }
+  return [
+    '# 本文件由 deploy/provision/generate-engine-install.mjs 生成，不要手改。',
+    '# 命令来源：daemon/src/runtime/engine-install-catalog.js。',
+    '# shellcheck shell=bash',
+    '# shellcheck disable=SC2016,SC2034  # $HOME 故意留到 bash -c 展开；数组由 50-toolchain.sh source 使用',
+    'declare -A ENGINE_INSTALL_KIND=(',
+    ...kinds,
+    ')',
+    'declare -A ENGINE_INSTALL_COMMAND=(',
+    ...commands,
+    ')',
+    'declare -A ENGINE_COMMAND=(',
+    ...executable,
+    ')',
+    '',
+  ].join('\n')
+}
+
+function main(argv) {
+  const write = argv.includes('--write')
+  const check = argv.includes('--check')
+  if (write === check) throw new Error('需要且只能指定 --check 或 --write')
+  const expected = renderEngineInstallShell()
+  if (write) {
+    writeFileSync(GENERATED_PATH, expected)
+    console.log(`已生成 ${GENERATED_PATH}`)
+    return
+  }
+  let actual = ''
+  try {
+    actual = readFileSync(GENERATED_PATH, 'utf8')
+  } catch {
+    throw new Error(`缺少生成物：${GENERATED_PATH}；运行 --write`)
+  }
+  if (actual !== expected) {
+    throw new Error(`生成物已过期：${GENERATED_PATH}；运行 --write 并提交`)
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2))
+}

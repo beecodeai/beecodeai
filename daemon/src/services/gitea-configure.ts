@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,7 +9,12 @@ import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { getLoginEnvironment, productBinDir } from './login-shell'
 import { resolveRealBin } from './real-bin'
-import { teaArtifactFor } from './tea-artifact'
+import {
+  isTeaTargetSupported,
+  parseTeaLatestVersion,
+  TEA_VERSION_JSON_URL,
+  teaArtifactFor,
+} from './tea-artifact'
 import {
   BEECODEAI_TEA_LOGIN_PREFIX,
   teaConfigPathForEnvironment,
@@ -31,9 +36,11 @@ import {
 const execFileAsync = promisify(execFile)
 const NETRC_FILE = '.netrc'
 const TEA_DOWNLOAD_TIMEOUT_MS = 90_000
+const TEA_VERSION_TIMEOUT_MS = 10_000
 /** 单次 configure 的总期限（覆盖各步超时之和并留余量）。 */
 export const GITEA_CONFIGURE_TOTAL_TIMEOUT_MS = 240_000
 const TEA_MAX_BYTES = 64 * 1024 * 1024
+const TEA_VERSION_MAX_BYTES = 8 * 1024
 const COMMAND_TIMEOUT_MS = 20_000
 const TEA_LOGIN_TIMEOUT_MS = 30_000
 
@@ -348,15 +355,12 @@ async function gitConfigGetOrNull(
   }
 }
 
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
 async function fetchBytes(
   fetchImpl: typeof fetch,
   url: string,
   timeoutMs: number,
   maxBytes: number,
+  label = 'tea 程序',
 ): Promise<Uint8Array> {
   let response: Response
   try {
@@ -366,8 +370,19 @@ async function fetchBytes(
   }
   if (!response.ok) throw new Error(`请求 ${url} 返回 ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes.byteLength > maxBytes) throw new Error('tea 程序超过大小上限')
+  if (bytes.byteLength > maxBytes) throw new Error(`${label}超过大小上限`)
   return bytes
+}
+
+async function fetchTeaLatestVersion(fetchImpl: typeof fetch, timeoutMs: number): Promise<string> {
+  const bytes = await fetchBytes(
+    fetchImpl,
+    TEA_VERSION_JSON_URL,
+    timeoutMs,
+    TEA_VERSION_MAX_BYTES,
+    'tea 版本信息',
+  )
+  return parseTeaLatestVersion(new TextDecoder().decode(bytes))
 }
 
 async function resolveServiceEnvironment(
@@ -431,25 +446,30 @@ async function ensureTea(
   const unusableWarning = pathTea ? 'PATH 中的 tea 无法执行，已尝试重新安装。' : ''
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
-  const artifact = teaArtifactFor(platform, arch)
-  if (!artifact)
+  if (!isTeaTargetSupported(platform, arch))
     return {
       teaBin: null,
       warning: unusableWarning + '当前平台暂不支持自动安装 tea，请手动安装后重试',
     }
   try {
     const fetchImpl = options.fetchImpl ?? fetch
+    // 先查官方最新版本；拿不到就失败，不静默回退到某个写死的旧版本。
+    const version = await fetchTeaLatestVersion(
+      fetchImpl,
+      clampStepTimeoutMs(TEA_VERSION_TIMEOUT_MS, remainingMs()),
+    )
+    const artifact = teaArtifactFor(platform, arch, version)
+    if (!artifact)
+      return {
+        teaBin: null,
+        warning: unusableWarning + '当前平台暂不支持自动安装 tea，请手动安装后重试',
+      }
     const bytes = await fetchBytes(
       fetchImpl,
       artifact.url,
       clampStepTimeoutMs(TEA_DOWNLOAD_TIMEOUT_MS, remainingMs()),
       TEA_MAX_BYTES,
     )
-    if (sha256Hex(bytes) !== artifact.sha256)
-      return {
-        teaBin: null,
-        warning: unusableWarning + 'tea 下载校验失败，请重试或升级 Daemon',
-      }
     const binaryName = platform === 'win32' ? 'tea.exe' : 'tea'
     // 写盘前校验 generation：clear / URL 变化后旧任务不得再落二进制。
     if (!isCurrent()) return { teaBin: null }

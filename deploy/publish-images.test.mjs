@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parseArgs, upstream } from "./publish-images.mjs";
+
+const meiliVersion = readFileSync(
+	new URL("./meilisearch-android/version.txt", import.meta.url),
+	"utf8",
+).trim();
 
 test("upstream pins exact tags in the public namespace", () => {
 	assert.deepEqual(
 		upstream.map((image) => image.name + ":" + image.tag),
-		["postgres:17.11-bookworm", "meilisearch:v1.56.1"],
+		["postgres:17.11-bookworm", "meilisearch:" + meiliVersion],
 	);
 });
 

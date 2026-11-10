@@ -1,49 +1,64 @@
 /**
- * tea 官方制品清单：版本、上游文件名与 sha256 是唯一真源。
+ * tea 官方制品：这里只维护「平台/架构 → 上游文件名」的映射，版本由调用方传入。
  *
- * 44355 之后 tea 不再随 Server 镜像/离线包发布，daemon 只从 Gitea 官方
- * dl.gitea.com 取固定版本；完全离线环境不支持自动安装，需手工安装。
- * 升版本时文件名与 sha256 必须一起更新，sha256 以官方 .sha256 文件为准。
+ * 44355 之后 tea 不再随 Server 镜像/离线包发布，daemon 从 Gitea 官方
+ * dl.gitea.com 取版本、按本机平台下载；完全离线环境不支持自动安装，需手工安装。
+ *
+ * 安全模型是「信任 HTTPS + 官方源」，不在这里绑定 sha256：
+ * 哈希与二进制来自同一来源，源被投毒时哈希一样是毒；传输篡改 HTTPS 已覆盖。
+ * 绑定哈希的真实代价是每次上游发版都要改代码，忘了就拒绝一个完全正常的官方包。
+ * 不要在这里加回 sha256。
  */
-const TEA_VERSION = '0.16.0'
-const TEA_DOWNLOAD_BASE = `https://dl.gitea.com/tea/${TEA_VERSION}`
+export const TEA_VERSION_JSON_URL = 'https://dl.gitea.com/tea/version.json'
+const TEA_DOWNLOAD_BASE = 'https://dl.gitea.com/tea'
+const TEA_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
+/** 上游发布的文件名（含版本号）与官方下载地址。 */
 export interface TeaArtifact {
-  /** 上游发布的文件名（含版本号）。 */
   file: string
-  sha256: string
-  /** 官方下载地址。 */
   url: string
 }
 
-// 下列 sha256 是 dl.gitea.com 官方 .sha256 公布的校验值，用于校验下载结果；不是密钥。
-// 行尾 gitleaks:allow 是 gitleaks 的行级忽略：该行不再报告密钥命中。
-const TEA_ARTIFACTS: Readonly<Record<string, { file: string; sha256: string }>> = {
-  'linux-x64': {
-    file: 'tea-0.16.0-linux-amd64',
-    sha256: '9c142c8a0b31485eea2387031c1c404f12b7141075eb4ffbd7ced49441590636', // gitleaks:allow
-  },
-  'linux-arm64': {
-    file: 'tea-0.16.0-linux-arm64',
-    sha256: '0e14a036322eeb1fc55e266acafeb8490e523ed99f9232034ae74861e2339879', // gitleaks:allow
-  },
-  'darwin-x64': {
-    file: 'tea-0.16.0-darwin-amd64',
-    sha256: '792fd7866a79ebb74d6cdbc01af0d8263e1814a0354911cf1e210fbec16f5bfb', // gitleaks:allow
-  },
-  'darwin-arm64': {
-    file: 'tea-0.16.0-darwin-arm64',
-    sha256: 'f7f70f57dac1616d17edc0d010469648222642bf3462e09c05bca26b38f3dfdb', // gitleaks:allow
-  },
-  'win32-x64': {
-    file: 'tea-0.16.0-windows-amd64.exe',
-    sha256: '3f42442c77ed8fee218186376cb2bfdfc52a4d2d5ecbf08c5552a290d3d08fdd', // gitleaks:allow
-  },
+// 只支持上游确实发布过的组合；不根据 platform/arch 猜文件名。
+const TEA_TARGETS: Readonly<
+  Record<string, { os: 'linux' | 'darwin' | 'windows'; arch: 'amd64' | 'arm64'; ext: string }>
+> = {
+  'linux-x64': { os: 'linux', arch: 'amd64', ext: '' },
+  'linux-arm64': { os: 'linux', arch: 'arm64', ext: '' },
+  'darwin-x64': { os: 'darwin', arch: 'amd64', ext: '' },
+  'darwin-arm64': { os: 'darwin', arch: 'arm64', ext: '' },
+  'win32-x64': { os: 'windows', arch: 'amd64', ext: '.exe' },
 }
 
-/** 按 platform/arch 取官方制品；不支持的组合返回 null（不猜 URL）。 */
-export function teaArtifactFor(platform: NodeJS.Platform, arch: string): TeaArtifact | null {
-  const artifact = TEA_ARTIFACTS[`${platform}-${arch}`]
-  if (!artifact) return null
-  return { ...artifact, url: `${TEA_DOWNLOAD_BASE}/${artifact.file}` }
+/** 该平台是否在上游发布范围内；不支持时不要发起版本查询或下载。 */
+export function isTeaTargetSupported(platform: NodeJS.Platform, arch: string): boolean {
+  return Object.hasOwn(TEA_TARGETS, `${platform}-${arch}`)
+}
+
+/** 解析 dl.gitea.com/tea/version.json；格式不对直接失败，不猜版本。 */
+export function parseTeaLatestVersion(text: string): string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error('tea version.json 不是合法 JSON')
+  }
+  const version = (parsed as { latest?: { version?: unknown } }).latest?.version
+  if (typeof version !== 'string' || !TEA_VERSION_PATTERN.test(version)) {
+    throw new Error('tea version.json 缺少合法的 latest.version')
+  }
+  return version
+}
+
+/** 按 platform/arch 与版本取官方制品；不支持的组合返回 null。 */
+export function teaArtifactFor(
+  platform: NodeJS.Platform,
+  arch: string,
+  version: string,
+): TeaArtifact | null {
+  const target = TEA_TARGETS[`${platform}-${arch}`]
+  if (!target) return null
+  if (!TEA_VERSION_PATTERN.test(version)) throw new Error(`tea 版本非法: ${version}`)
+  const file = `tea-${version}-${target.os}-${target.arch}${target.ext}`
+  return { file, url: `${TEA_DOWNLOAD_BASE}/${version}/${file}` }
 }

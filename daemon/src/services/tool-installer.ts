@@ -8,6 +8,7 @@ import {
   resolveDeepSeekHarnessProduct,
   resolveDesktopDeepSeekHarness,
 } from '../runtime/deepseekharness/version'
+import { installCommandFor, latestSourceFor } from '../runtime/engine-install-catalog'
 import { canInstallEngineSeparately } from '../runtime/engine-install-support'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
@@ -38,30 +39,13 @@ export const INSTALLABLE_RUNTIME_TYPES = [
 export type InstallableRuntimeType = (typeof INSTALLABLE_RUNTIME_TYPES)[number]
 export type InstallableToolId = InstallableRuntimeType | 'ccusage'
 
-const NPM_REGISTRY = 'https://registry.npmmirror.com'
-const GOOSE_REGISTRY = 'https://registry.npmjs.org'
-/**
- * npm 12 起默认拦截依赖包的 install 脚本。引擎自己的 postinstall 负责把本机原生
- * 二进制落地（@anthropic-ai/claude-code、opencode-ai 被拦后 CLI 直接报错退出），
- * 所以引擎安装显式放行全部脚本，行为与 npm 11 一致；pi 的依赖脚本非必需，保持
- * --ignore-scripts。
- */
-const ALLOW_ALL_SCRIPTS_FLAG = '--dangerously-allow-all-scripts'
 /** Pinned Node 24 patch shipped for runtime installs; bump with the daemon release. */
 export const NODE_VERSION = '24.21.0'
 const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`
-/** Windows npm global prefix root; the same directory holds node.exe and the shims. */
-const WINDOWS_PREFIX = '$env:USERPROFILE\\.local'
-/**
- * CodeBuddy CLI 固定版本：必须等于 @tencent-ai/agent-sdk 内置 cli/package.json 的版本（有测试断言），
- * 随 SDK 升级一起 bump。install 命令与可更新判定都以此为准，不再跟随 npm latest。
- */
-export const CODEBUDDY_CLI_VERSION = '2.168.2'
+
 const LATEST_VERSION_TTL_MS = 5 * 60 * 1000
 /** Failed lookups retry sooner than successful ones, so a network blip hides an update briefly. */
 const LATEST_VERSION_FAILURE_TTL_MS = 60 * 1000
-const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
-const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
 
 /** 官方 Windows 桌面版安装包；dsh 运行时在它自带的 app.asar 里。 */
 const DESKTOP_INSTALLER_URL = 'https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe'
@@ -100,7 +84,7 @@ export class DesktopRuntimeInstallError extends Error {
 }
 
 interface NpmVersionSource {
-  pkg: string
+  package: string
   registry: string
   /**
    * npm dist-tag used when reading the latest version. The install command for
@@ -111,29 +95,9 @@ interface NpmVersionSource {
   pinnedVersion?: string
 }
 
-/** DSH 把 rc/beta 发布到 npm `next`，`latest` 只留给正式版（当前还没有正式版）。 */
-const DEEPSEEK_HARNESS_NPM_TAG = 'next'
-
-/** Target-version source for every runtime whose release is published to npm. */
-const NPM_VERSION_SOURCES: Partial<Record<InstallableToolId, NpmVersionSource>> = {
-  claude: { pkg: '@anthropic-ai/claude-code', registry: NPM_REGISTRY },
-  codex: { pkg: '@openai/codex', registry: NPM_REGISTRY },
-  opencode: { pkg: 'opencode-ai', registry: NPM_REGISTRY },
-  codebuddy: {
-    pkg: '@tencent-ai/codebuddy-code',
-    registry: NPM_REGISTRY,
-    pinnedVersion: CODEBUDDY_CLI_VERSION,
-  },
-  goose: { pkg: '@aaif/goose-acp', registry: GOOSE_REGISTRY },
-  pi: { pkg: '@earendil-works/pi-coding-agent', registry: NPM_REGISTRY },
-  deepseekharness: {
-    pkg: '@deepseek-ai/dsh',
-    registry: NPM_REGISTRY,
-    tag: DEEPSEEK_HARNESS_NPM_TAG,
-  },
-  ccusage: { pkg: 'ccusage', registry: NPM_REGISTRY },
-  qwencode: { pkg: '@qwen-code/qwen-code', registry: NPM_REGISTRY },
-}
+type LatestSource =
+  | ({ kind: 'npm' } & NpmVersionSource)
+  | { kind: 'text'; url: string; extract: 'semver' | 'mimo-base' }
 
 export type ToolInstallPhase = 'queued' | 'preparing' | 'installing' | 'verifying'
 
@@ -151,6 +115,11 @@ export interface RuntimeInstallTarget {
 }
 
 export type ToolInstallOutputHandler = (stream: 'stdout' | 'stderr', text: string) => void
+
+interface QueuedInstall {
+  toolId: InstallableToolId
+  version?: string
+}
 
 interface InternalToolInstallState {
   installing: boolean
@@ -183,38 +152,6 @@ export interface ToolInstallerDependencies {
   onInstallSettled?(toolId: InstallableToolId): void
   /** 测试注入 macOS 桌面版目录；生产不传，默认 /Applications 与 ~/Applications。 */
   desktopApplicationDirs?: string[]
-}
-
-const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
-  claude: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @anthropic-ai/claude-code@latest`,
-  codex: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @openai/codex@latest`,
-  opencode: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force opencode-ai@latest`,
-  codebuddy: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
-  goose: `npm install --global --prefix "$HOME/.local" --registry=${GOOSE_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @aaif/goose-acp@latest`,
-  mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
-  qwencode:
-    'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
-  pi: `npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
-  kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-  deepseekharness: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
-  ccusage: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force ccusage@latest`,
-}
-
-const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
-  claude: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @anthropic-ai/claude-code@latest`,
-  codex: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @openai/codex@latest`,
-  opencode: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force opencode-ai@latest`,
-  codebuddy: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
-  goose: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${GOOSE_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @aaif/goose-acp@latest`,
-  mimocode:
-    "$script=Join-Path $env:TEMP 'mimo-install.ps1'; Invoke-WebRequest https://mimo.xiaomi.com/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  qwencode:
-    "$script=Join-Path $env:TEMP 'qwen-install.ps1'; Invoke-WebRequest https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  pi: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
-  kimicode:
-    "$script=Join-Path $env:TEMP 'kimi-code-install.ps1'; Invoke-WebRequest https://code.kimi.com/kimi-code/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  deepseekharness: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
-  ccusage: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} ${ALLOW_ALL_SCRIPTS_FLAG} --force ccusage@latest`,
 }
 
 /**
@@ -271,10 +208,6 @@ export function nodeInstallCommand(platform: NodeJS.Platform, arch: string): str
   ].join('; ')
 }
 
-function installCommand(platform: NodeJS.Platform, toolId: InstallableToolId): string {
-  return platform === 'win32' ? WINDOWS_INSTALL_COMMANDS[toolId] : POSIX_INSTALL_COMMANDS[toolId]
-}
-
 /** Whether the install command needs Node/npm available first. */
 function isNpmInstallCommand(command: string): boolean {
   return command.startsWith('npm install')
@@ -283,7 +216,7 @@ function isNpmInstallCommand(command: string): boolean {
 export class ToolInstaller {
   private readonly states = new Map<InstallableToolId, InternalToolInstallState>()
   private readonly latestVersions = new Map<InstallableToolId, { at: number; version?: string }>()
-  private readonly queue: InstallableToolId[] = []
+  private readonly queue: QueuedInstall[] = []
   private running: InstallableToolId | undefined
 
   constructor(private readonly dependencies: ToolInstallerDependencies) {}
@@ -416,14 +349,25 @@ export class ToolInstaller {
     return version
   }
 
-  install(toolId: InstallableToolId): ToolInstallState {
+  install(toolId: InstallableToolId, options?: { version?: string }): ToolInstallState {
     if (!this.isSupported(toolId)) {
       throw new RpcError('ToolUnsupported', '此平台暂不支持安装该工具')
+    }
+    if (options?.version !== undefined) {
+      // 入队前就拒绝不支持的引擎/非法版本，避免安装阶段才报一个含糊的失败。
+      try {
+        installCommandFor(this.dependencies.platform, toolId, options.version)
+      } catch (error) {
+        throw new RpcError('InvalidParams', error instanceof Error ? error.message : '安装版本非法')
+      }
     }
     // 同一工具已排队或执行中：幂等返回当前状态，不重复入队。
     if (this.states.get(toolId)?.installing) return this.getState(toolId)
     this.states.set(toolId, { installing: true, phase: 'queued' })
-    this.queue.push(toolId)
+    this.queue.push({
+      toolId,
+      ...(options?.version !== undefined ? { version: options.version } : {}),
+    })
     this.pump()
     return this.getState(toolId)
   }
@@ -434,14 +378,16 @@ export class ToolInstaller {
    */
   private pump(): void {
     if (this.running !== undefined) return
-    const toolId = this.queue.shift()
-    if (toolId === undefined) return
+    const queued = this.queue.shift()
+    if (queued === undefined) return
+    const { toolId, version } = queued
     this.running = toolId
     let phase: ToolInstallPhase = 'preparing'
     const tail = new InstallOutputTail()
     this.states.set(toolId, { installing: true, phase, startedAt: Date.now() })
     void this.performInstall(
       toolId,
+      version,
       (next) => {
         phase = next
         const current = this.states.get(toolId)
@@ -521,23 +467,19 @@ export class ToolInstaller {
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       return resolveDesktopDeepSeekHarness(this.desktopOptions())?.version
     }
-    const source = NPM_VERSION_SOURCES[toolId]
-    if (source) {
+    const source = latestSourceFor(toolId) as LatestSource | undefined
+    if (!source) return undefined
+    if (source.kind === 'npm') {
       if (source.pinnedVersion) return source.pinnedVersion
       return this.fetchNpmVersion(source)
     }
-    if (toolId === 'kimicode') {
-      return extractSemver(await this.dependencies.fetchText(KIMI_LATEST_URL))
-    }
-    if (toolId === 'mimocode') {
-      const installer = await this.dependencies.fetchText(MIMO_INSTALLER_URL)
-      const base = installer.match(/MIMO_FDS_BASE:-([^}"'\s]+)/)?.[1]
-      if (!base) return undefined
-      return extractSemver(
-        await this.dependencies.fetchText(`${base.replace(/\/$/, '')}/releases/latest`),
-      )
-    }
-    return undefined
+    const text = await this.dependencies.fetchText(source.url)
+    if (source.extract === 'semver') return extractSemver(text)
+    const base = text.match(/MIMO_FDS_BASE:-([^}"'\s]+)/)?.[1]
+    if (!base) return undefined
+    return extractSemver(
+      await this.dependencies.fetchText(`${base.replace(/\/$/, '')}/releases/latest`),
+    )
   }
 
   /**
@@ -546,7 +488,7 @@ export class ToolInstaller {
    * 不影响版本显示与安装入口。
    */
   private async fetchNpmVersion(source: NpmVersionSource): Promise<string | undefined> {
-    const url = `${source.registry}/${source.pkg}/${source.tag ?? 'latest'}`
+    const url = `${source.registry}/${source.package}/${source.tag ?? 'latest'}`
     try {
       const body = (await this.dependencies.fetchJson(url, 5_000)) as { version?: unknown }
       return typeof body.version === 'string' ? extractSemver(body.version) : undefined
@@ -557,6 +499,7 @@ export class ToolInstaller {
 
   private async performInstall(
     toolId: InstallableToolId,
+    requestedVersion: string | undefined,
     onPhase: (phase: ToolInstallPhase) => void,
     onOutput: ToolInstallOutputHandler,
   ): Promise<void> {
@@ -587,7 +530,7 @@ export class ToolInstaller {
       return
     }
     let env = await this.dependencies.getEnvironment()
-    const command = installCommand(this.dependencies.platform, toolId)
+    const command = installCommandFor(this.dependencies.platform, toolId, requestedVersion)
     if (isNpmInstallCommand(command)) {
       env = await this.ensureNode(env, onOutput)
     }

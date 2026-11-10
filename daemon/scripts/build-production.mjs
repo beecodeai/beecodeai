@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readBunVersion } from '../../deploy/tool-versions.mjs'
 
 const daemonRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const repositoryRoot = dirname(daemonRoot)
@@ -31,7 +32,10 @@ if (bundleDir && !bundleDir.trim()) throw new Error('--bundle-dir needs a direct
 if (bundleDir && output) throw new Error('--output and --bundle-dir are mutually exclusive')
 
 const bunVersion = execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim()
-if (bunVersion !== '1.4.4') throw new Error(`Bun 1.4.4 is required, received ${bunVersion}`)
+const pinnedBunVersion = readBunVersion(repositoryRoot)
+if (bunVersion !== pinnedBunVersion) {
+  throw new Error(`Bun ${pinnedBunVersion} is required, received ${bunVersion}`)
+}
 function resolveGitSha() {
   try {
     const sha = execFileSync('git', ['rev-parse', 'HEAD'], {

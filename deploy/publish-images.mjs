@@ -17,8 +17,10 @@ import {
 	registryImageRef,
 } from "./images.mjs";
 import { ensurePublicRepos } from "./tcr-repos.mjs";
+import { readBunVersion } from "./tool-versions.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+const bunVersion = readBunVersion(root);
 export const upstream = IMAGES.filter((spec) => spec.key !== "server").map((spec) => ({
 	name: spec.ref,
 	tag: spec.tag,
@@ -125,6 +127,7 @@ async function publish(buildId, username, password, arm64Ref) {
 	const buildCommon = [
 		"--target", "server-with-artifacts",
 		"--build-arg", "BEECODEAI_BUILD_ID=" + buildId,
+		"--build-arg", "BUN_VERSION=" + bunVersion,
 		"-f", "server/Dockerfile",
 	];
 	if (arm64Ref) {

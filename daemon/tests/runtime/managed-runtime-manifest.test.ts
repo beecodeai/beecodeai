@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
+import { remediationFor } from '../../src/runtime/engine-install-catalog'
 import {
   assertManagedRuntimeType,
   isManagedRuntimeType,
@@ -58,7 +59,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'claude',
-          remediation: 'Install Claude Code and sign in',
+          remediation: remediationFor('claude'),
         },
         compiledAdapter: 'runtime/claude/worker-adapter.js',
         providerProfile: 'anthropic',
@@ -67,7 +68,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'codex',
-          remediation: 'Install Codex CLI and sign in',
+          remediation: remediationFor('codex'),
         },
         compiledAdapter: 'runtime/codex/worker-adapter.js',
         providerProfile: 'openaiResponses',
@@ -76,7 +77,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'opencode',
-          remediation: 'curl -fsSL https://opencode.ai/install | bash',
+          remediation: remediationFor('opencode'),
         },
         providerProfile: 'openai',
         compiledAdapter: 'runtime/opencode/worker-adapter.js',
@@ -85,7 +86,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'codebuddy',
-          remediation: 'Install CodeBuddy Code and sign in',
+          remediation: remediationFor('codebuddy'),
         },
         compiledAdapter: 'runtime/codebuddy/worker-adapter.js',
         providerProfile: 'openai',
@@ -94,8 +95,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'goose',
-          remediation:
-            'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash',
+          remediation: remediationFor('goose'),
         },
         providerProfile: 'anthropic',
         compiledAdapter: 'runtime/goose/worker-adapter.js',
@@ -104,7 +104,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'mimo',
-          remediation: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
+          remediation: remediationFor('mimocode'),
         },
         providerProfile: 'openai',
         compiledAdapter: 'runtime/mimo/worker-adapter.js',
@@ -113,7 +113,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'qwen',
-          remediation: 'Install Qwen Code and sign in',
+          remediation: remediationFor('qwencode'),
         },
         compiledAdapter: 'runtime/qwencode/worker-adapter.js',
         providerProfile: 'anthropic',
@@ -122,7 +122,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'kimi',
-          remediation: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+          remediation: remediationFor('kimicode'),
         },
         compiledAdapter: 'runtime/kimicode/worker-adapter.js',
         providerProfile: 'anthropic',
@@ -131,7 +131,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'dsh',
-          remediation: 'Install DeepSeek Harness from the BeeCodeAI Runtime installer',
+          remediation: remediationFor('deepseekharness'),
         },
         compiledAdapter: 'runtime/deepseekharness/worker-adapter.js',
         providerProfile: 'anthropic',
@@ -140,7 +140,7 @@ describe('managed runtime manifest', () => {
         probe: {
           kind: 'executable',
           command: 'pi',
-          remediation: 'Install Pi from the BeeCodeAI Runtime installer',
+          remediation: remediationFor('pi'),
         },
         providerProfile: 'openai',
         compiledAdapter: 'runtime/pi/worker-adapter.js',

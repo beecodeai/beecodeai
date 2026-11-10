@@ -3,9 +3,9 @@
 本文件由 `license-checker-rseidelsohn`（npm）与 `cargo metadata`（Rust）生成，列出分发态（生产依赖）使用的第三方组件与许可。
 完整许可文本：Server 生产镜像由构建脚本收集到 `dist/licenses/`；其他组件随依赖包（npm 的 `node_modules/<包名>/LICENSE*`、Cargo registry 的包目录）。本文件不逐条复制。
 
-Server 运行时 Bun 1.4.4 按 MIT 分发；完整许可见 `server/scripts/bun-license.md`，镜像内为 `dist/licenses/bun/LICENSE.md`。
+Server 运行时 Bun（版本见 `.mise.toml`）按 MIT 分发；完整许可见 `server/scripts/bun-license.md`，镜像内为 `dist/licenses/bun/LICENSE.md`。
 
-手机服务端内置 Meilisearch 1.56.1（community 构建，未启用 `enterprise` feature）按 MIT 分发；完整许可见 `deploy/meilisearch-android/LICENSE.md`，安装后随 runtime 位于 `usr/share/licenses/meilisearch/LICENSE.md`。
+手机服务端内置 Meilisearch（版本见 `deploy/meilisearch-android/version.txt`，community 构建，未启用 `enterprise` feature）按 MIT 分发；完整许可见 `deploy/meilisearch-android/LICENSE.md`，安装后随 runtime 位于 `usr/share/licenses/meilisearch/LICENSE.md`。
 
 生成命令：
 
@@ -1331,18 +1331,11 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 
 - Anthropic 的 Claude Agent SDK 及其平台二进制（npm 包 `@anthropic-ai/claude-agent-sdk*`）：© Anthropic PBC，All rights reserved。daemon 发行二进制会打包，本仓库不修改其二进制、由用户自带 API Key。条款见 <https://code.claude.com/docs/en/legal-and-compliance>。
 
-## 随包分发的第三方二进制（tea）
+## 第三方二进制（tea）
 
-以下第三方二进制随 Server 制品通道（`/dl/<buildId>/`）分发；daemon 在本机 PATH 缺失时按平台下载、sha256 校验后安装到产品 bin 目录。本仓库不修改其二进制，各个平台 sha256 固定在 `deploy/tea-artifacts.mjs`。
+Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 Gitea 官方 `https://dl.gitea.com/tea/` 读取最新版本并下载到产品 bin 目录；安全模型是信任 HTTPS + 官方源，不做本地 sha256 绑定。本仓库不修改其二进制。
 
-- Gitea CLI `tea` 0.16.0（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
-
-
-## 随包分发的第三方二进制（tea）
-
-以下第三方二进制随 Server 制品通道（`/dl/<buildId>/`）分发；daemon 在本机 PATH 缺失时按平台下载、sha256 校验后安装到产品 bin 目录。本仓库不修改其二进制，各平台 sha256 固定在 `deploy/tea-artifacts.mjs`。
-
-- Gitea CLI `tea` 0.16.0（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
+- Gitea CLI `tea`（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
 
 ## 随包分发的 Android 手机服务端运行时（Termux aarch64 包）
 

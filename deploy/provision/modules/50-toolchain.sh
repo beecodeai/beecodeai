@@ -2,6 +2,8 @@
 set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 . "$PROVISION_SCRIPT_DIR/lib/common.sh"
+# shellcheck source=lib/engine-install.generated.sh
+. "$PROVISION_SCRIPT_DIR/lib/engine-install.generated.sh"
 
 export PATH="$HOME/.local/bin:$PATH"
 LOCAL_BIN="$HOME/.local/bin"
@@ -17,8 +19,6 @@ NODE_VERSION="$(cfg TOOLCHAIN_NODE)"
 PROXY="$(cfg NETWORK_PROXY)"
 CURL_PROXY=()
 if [[ -n "$PROXY" ]]; then CURL_PROXY=(-x "$PROXY"); fi
-NPM_MIRROR="https://registry.npmmirror.com"
-NPMJS="https://registry.npmjs.org"
 
 install_node() {
   local v="$NODE_VERSION"
@@ -77,25 +77,14 @@ install_mise_tools() {
 }
 
 install_npm_runtimes() {
-  # npm 12 起默认拦截依赖包的 install 脚本；引擎自己的 postinstall 负责落地本机
-  # 原生二进制（claude-code、opencode-ai 被拦后 CLI 直接报错退出），所以显式放行。
-  local allow_scripts=(--dangerously-allow-all-scripts)
   for rt in $(cfg TOOLCHAIN_RUNTIMES); do
-    local pkg="" reg="$NPM_MIRROR"
-    case "$rt" in
-      deepseekharness) pkg="@deepseek-ai/dsh@next" ;;
-      pi) pkg="@earendil-works/pi-coding-agent" ;;
-      claude) pkg="@anthropic-ai/claude-code" ;;
-      codex) pkg="@openai/codex" ;;
-      codebuddy) pkg="@tencent-ai/codebuddy-code" ;;
-      opencode) pkg="opencode-ai" ;;
-      goose) pkg="@aaif/goose-acp"; reg="$NPMJS" ;;
-      kimicode|mimocode|qwencode) continue ;;
-      *) log "跳过未知 runtime: $rt"; continue ;;
-    esac
-    log "安装 runtime $rt ($pkg)"
-    if is_dry; then printf 'DRY-RUN: npm install -g %s\n' "$pkg" >&2; continue; fi
-    if npm install --global --prefix "$HOME/.local" --registry="$reg" --force "${allow_scripts[@]}" "$pkg" >/dev/null 2>&1; then
+    local kind="${ENGINE_INSTALL_KIND[$rt]:-}"
+    [[ -n "$kind" ]] || { log "跳过未知 runtime: $rt"; continue; }
+    [[ "$kind" == "npm" ]] || continue
+    local cmd="${ENGINE_INSTALL_COMMAND[$rt]}"
+    log "安装 runtime $rt"
+    if is_dry; then printf 'DRY-RUN: %s\n' "$cmd" >&2; continue; fi
+    if bash -c "$cmd" >/dev/null 2>&1; then
       log "  $rt 完成"
     else
       warn "  $rt 安装失败"
@@ -103,29 +92,26 @@ install_npm_runtimes() {
   done
   if is_true "$(cfg TOOLCHAIN_CCUSAGE)" && ! command -v ccusage >/dev/null 2>&1; then
     log "安装 ccusage"
-    if ! is_dry; then npm install --global --prefix "$HOME/.local" --registry="$NPM_MIRROR" --force "${allow_scripts[@]}" ccusage >/dev/null 2>&1 || warn "ccusage 安装失败"; fi
+    if ! is_dry; then bash -c "${ENGINE_INSTALL_COMMAND[ccusage]}" >/dev/null 2>&1 || warn "ccusage 安装失败"; fi
   fi
 }
 
 install_curl_runtimes() {
   for rt in $(cfg TOOLCHAIN_RUNTIMES); do
+    local kind="${ENGINE_INSTALL_KIND[$rt]:-}"
+    [[ "$kind" == "script" ]] || continue
+    local command_name="${ENGINE_COMMAND[$rt]:-}"
+    [[ -n "$command_name" ]] || { warn "跳过未知 runtime: $rt"; continue; }
+    command -v "$command_name" >/dev/null 2>&1 && continue
+    local label="$rt"
     case "$rt" in
-      mimocode)
-        command -v mimo >/dev/null 2>&1 && continue
-        log "安装 MiMo Code"
-        if is_dry; then printf 'DRY-RUN: 安装 mimo\n' >&2; else curl -fsSL --max-time 60 https://mimo.xiaomi.com/install | bash >/dev/null 2>&1 || warn "mimo 安装失败"; fi
-        ;;
-      kimicode)
-        command -v kimi >/dev/null 2>&1 && continue
-        log "安装 Kimi Code"
-        if is_dry; then printf 'DRY-RUN: 安装 kimi\n' >&2; else curl -fsSL --max-time 60 https://code.kimi.com/kimi-code/install.sh | bash >/dev/null 2>&1 || warn "kimi 安装失败"; fi
-        ;;
-      qwencode)
-        command -v qwen >/dev/null 2>&1 && continue
-        log "安装 Qwen Code"
-        if is_dry; then printf 'DRY-RUN: 安装 qwen\n' >&2; else curl -fsSL --max-time 60 https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest >/dev/null 2>&1 || warn "qwen 安装失败"; fi
-        ;;
+      mimocode) label="MiMo Code" ;;
+      kimicode) label="Kimi Code" ;;
+      qwencode) label="Qwen Code" ;;
     esac
+    local cmd="${ENGINE_INSTALL_COMMAND[$rt]}"
+    log "安装 $label"
+    if is_dry; then printf 'DRY-RUN: %s\n' "$cmd" >&2; else bash -c "$cmd" >/dev/null 2>&1 || warn "$rt 安装失败"; fi
   done
 }
 
