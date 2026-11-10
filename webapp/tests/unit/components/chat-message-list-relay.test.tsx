@@ -1,9 +1,26 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageList } from '@/components/chat/chat-message-list.js'
 import type { SessionRelayState } from '@/services/subscription-registry.js'
 
-vi.mock('react-virtuoso', () => ({ Virtuoso: () => <div data-testid="messages" /> }))
+const virtuoso = vi.hoisted(() => ({
+  scrollToIndex: vi.fn(),
+  props: null as Record<string, unknown> | null,
+}))
+
+vi.mock('react-virtuoso', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react')
+  const MockVirtuoso = forwardRef<unknown, Record<string, unknown>>((props, ref) => {
+    virtuoso.props = props
+    useImperativeHandle(ref, () => ({ scrollToIndex: virtuoso.scrollToIndex }))
+    return <div data-testid="messages" />
+  })
+  return { Virtuoso: MockVirtuoso }
+})
+
+beforeEach(() => {
+  virtuoso.scrollToIndex.mockClear()
+})
 
 function renderList(relayState: SessionRelayState, hasMessages = false) {
   render(
@@ -44,5 +61,23 @@ describe('ChatMessageList relay presentation', () => {
     renderList({ kind: 'interrupted' }, true)
     expect(screen.getByText('实时消息连接已中断，正在恢复')).toBeInTheDocument()
     expect(screen.getByTestId('messages')).toBeInTheDocument()
+  })
+
+  it('uses one screen as the latest-button threshold and jumps to the bottom instantly', () => {
+    renderList({ kind: 'live' }, true)
+    expect(virtuoso.props?.atBottomThreshold).toBe(window.innerHeight)
+
+    const atBottomStateChange = virtuoso.props?.atBottomStateChange
+    if (typeof atBottomStateChange !== 'function') throw new Error('missing atBottomStateChange')
+    act(() => {
+      atBottomStateChange(false)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '回到最新' }))
+    expect(virtuoso.scrollToIndex).toHaveBeenCalledWith({
+      index: 'LAST',
+      align: 'end',
+      behavior: 'auto',
+    })
   })
 })

@@ -1,7 +1,11 @@
 import { type ComponentProps, type RefObject, useState } from 'react'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
-import { ScrollToBottomButton } from '@/components/ui/scroll-to-bottom-button'
+import {
+  ScrollToBottomButton,
+  scrollBackToLatest,
+  useBackToLatestThreshold,
+} from '@/components/ui/scroll-to-bottom-button'
 import {
   type TaskDisplayItem,
   TaskDisplayItemContent,
@@ -44,6 +48,7 @@ export function TaskEventList({
   onPreviewRequest,
 }: TaskEventListProps) {
   const [atBottom, setAtBottom] = useState(true)
+  const backToLatestThreshold = useBackToLatestThreshold()
   return (
     <div data-capture-region className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
@@ -56,7 +61,7 @@ export function TaskEventList({
         minOverscanItemCount={4}
         skipAnimationFrameInResizeObserver
         atBottomStateChange={setAtBottom}
-        atBottomThreshold={24}
+        atBottomThreshold={backToLatestThreshold}
         computeItemKey={(_index, item) => taskDisplayItemKey(item)}
         itemContent={(_index, item) => (
           <TaskDisplayItemContent
@@ -81,9 +86,7 @@ export function TaskEventList({
       />
       <ScrollToBottomButton
         visible={!atBottom && items.length > 0}
-        onClick={() =>
-          virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })
-        }
+        onClick={() => scrollBackToLatest(virtuosoRef.current)}
       />
     </div>
   )

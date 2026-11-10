@@ -8,7 +8,11 @@
 import { AlertCircle, Loader2, MessageSquare, RefreshCw, Wifi } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
-import { ScrollToBottomButton } from '@/components/ui/scroll-to-bottom-button'
+import {
+  ScrollToBottomButton,
+  scrollBackToLatest,
+  useBackToLatestThreshold,
+} from '@/components/ui/scroll-to-bottom-button'
 import type { LoadPhase, LoadTiming } from '@/pages/tasks/use-session-subscription'
 import type { SessionRelayState } from '@/services/subscription-registry.js'
 import type { ContentBlock } from '@/types/chat'
@@ -51,6 +55,7 @@ export function ChatMessageList({
 
   const [wsElapsedSec, setWsElapsedSec] = useState(0)
   const [atBottom, setAtBottom] = useState(true)
+  const backToLatestThreshold = useBackToLatestThreshold()
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   useEffect(() => {
     if (!isWsSubscribing || !loadTiming?.wsStartTime) {
@@ -219,7 +224,7 @@ export function ChatMessageList({
           initialTopMostItemIndex={blocks.length - 1}
           computeItemKey={(_index, block) => block.id}
           atBottomStateChange={setAtBottom}
-          atBottomThreshold={24}
+          atBottomThreshold={backToLatestThreshold}
           itemContent={(_index, block) => (
             <TimelineEventRow block={block}>
               <BlockRenderer
@@ -232,9 +237,7 @@ export function ChatMessageList({
         />
         <ScrollToBottomButton
           visible={!atBottom && blocks.length > 0}
-          onClick={() =>
-            virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })
-          }
+          onClick={() => scrollBackToLatest(virtuosoRef.current)}
         />
       </div>
     </div>
