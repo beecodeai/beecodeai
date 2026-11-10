@@ -66,6 +66,13 @@ describe('engine install catalog', () => {
     expect(TOOL_IDS).toEqual([...MANAGED_RUNTIME_TYPES, 'ccusage'])
   })
 
+  it('answers both how to install and where the latest version comes from', () => {
+    for (const toolId of TOOL_IDS) {
+      expect(installCommandFor('linux', toolId)).toBeTruthy()
+      expect(latestSourceFor(toolId)).toBeDefined()
+    }
+  })
+
   it.each(TOOL_IDS)('renders the exact POSIX and Windows command for %s', (toolId) => {
     expect(installCommandFor('linux', toolId)).toBe(POSIX_COMMANDS[toolId])
     expect(installCommandFor('darwin', toolId)).toBe(POSIX_COMMANDS[toolId])
