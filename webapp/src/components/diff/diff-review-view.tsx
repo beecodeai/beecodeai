@@ -321,6 +321,9 @@ export function DiffReviewView({
   wrap?: boolean
 }) {
   if (document.degraded !== 'none') return null
+  // 不变量：开启换行时根容器不可横滚（overflow-x-hidden），所有可能溢出的文本节点
+  // （行文本、说明卡、raw 行）都必须跟随 wrap 切到 pre-wrap，否则超宽内容会被永久裁掉。
+  // 新增文本节点时要一并覆盖，并保留对应的 wrap 断言。
   return (
     <div
       className={cn(
