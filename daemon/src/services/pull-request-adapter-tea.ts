@@ -156,6 +156,10 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
     let result: PullRequestCommandResult
     try {
+      // Gitea squash merge appends `Co-authored-by: <author>` when the merge
+      // actor's git signature differs from the squashed author
+      // (`[repository.pull-request] ADD_CO_COMMITTER_TRAILERS`, default true).
+      // These Gitea-added trailers come from the merge, not from the agent runtime.
       result = await this.run(ref.host, `/repos/${repositoryPath(ref)}/pulls/${ref.number}/merge`, {
         method: 'POST',
         body: JSON.stringify({ Do: 'squash' }),
