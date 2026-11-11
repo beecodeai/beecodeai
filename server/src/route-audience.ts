@@ -10,6 +10,7 @@ export type RouteAudience =
 
 const PUBLIC = new Set<string>([
   'server/health',
+  'daemon/computer/prepareInstallConfig',
   'auth/bootstrap',
   'auth/login',
   'auth/completeInvite',

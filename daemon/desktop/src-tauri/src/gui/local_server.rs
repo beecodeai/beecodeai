@@ -193,8 +193,7 @@ fn wsl_stopped_status(distro: String) -> LocalServerStatus {
         compose: false,
         detail: "WSL 已停止".to_owned(),
     };
-    status.guidance =
-        "本机服务端跟着 WSL 一起停了。点「启动」会重新拉起 WSL 并启动服务端。".to_owned();
+    status.guidance = "WSL 已停止。启动服务器后会自动恢复。".to_owned();
     status
 }
 

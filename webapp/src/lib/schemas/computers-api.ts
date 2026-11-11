@@ -47,6 +47,15 @@ export const InstallConfigResultSchema = z.object({
 })
 export type InstallConfigResult = z.infer<typeof InstallConfigResultSchema>
 
+export const PrepareInstallConfigResultSchema = z.object({
+  code: z.string().regex(/^beecodeai_[A-Za-z0-9_-]+$/),
+  serverUrl: z.string().min(1),
+  computerId: z.number().int().positive().safe(),
+  name: z.string(),
+  expiresAt: z.number(),
+})
+export type PrepareInstallConfigResult = z.infer<typeof PrepareInstallConfigResultSchema>
+
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
 
 /**

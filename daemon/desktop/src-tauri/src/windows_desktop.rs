@@ -127,20 +127,49 @@ fn is_process_elevated() -> bool {
     crate::platform::elevate::is_elevated()
 }
 
-/// whoami /groups 输出里是否包含 BUILTIN\Administrators 的 SID。
-/// split token（UAC 过滤）中该组以 deny-only 出现，但 SID 仍在；标准用户没有。
-pub(crate) fn groups_include_administrators(text: &str) -> bool {
-    text.to_ascii_lowercase().contains("s-1-5-32-544")
-}
-
 /// 当前 Windows 用户是否属于本机 Administrators 组。只用于管理员模式的前置判断。
+///
+/// 用 CheckTokenMembership 查令牌，不解析 `whoami /groups` 的文本输出：
+/// 子进程失败、编码（中文系统）或 PATH 缺失都会把管理员误判成非管理员，
+/// 而这里的误判会让「以管理员权限运行」永久不可用。
 pub(crate) fn current_user_is_admin() -> bool {
-    match hidden_command(OsStr::new("whoami")).arg("/groups").output() {
-        Ok(output) if output.status.success() => {
-            groups_include_administrators(&String::from_utf8_lossy(&output.stdout))
-        }
-        _ => false,
+    use windows_sys::Win32::Foundation::BOOL;
+    use windows_sys::Win32::Security::{
+        AllocateAndInitializeSid, CheckTokenMembership, FreeSid, SECURITY_NT_AUTHORITY,
+        SID_IDENTIFIER_AUTHORITY,
+    };
+
+    // BUILTIN\Administrators = S-1-5-32-544：NT authority(5) + SECURITY_BUILTIN_DOMAIN_RID(32)
+    // + DOMAIN_ALIAS_RID_ADMINS(544)。
+    const SECURITY_BUILTIN_DOMAIN_RID: u32 = 32;
+    const DOMAIN_ALIAS_RID_ADMINS: u32 = 544;
+
+    let authority = SID_IDENTIFIER_AUTHORITY {
+        Value: SECURITY_NT_AUTHORITY.Value,
+    };
+    let mut sid = std::ptr::null_mut();
+    let allocated = unsafe {
+        AllocateAndInitializeSid(
+            &authority,
+            2,
+            SECURITY_BUILTIN_DOMAIN_RID,
+            DOMAIN_ALIAS_RID_ADMINS,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            &mut sid,
+        )
+    };
+    if allocated == 0 {
+        return false;
     }
+    let mut is_member: BOOL = 0;
+    let checked = unsafe { CheckTokenMembership(std::ptr::null_mut(), sid, &mut is_member) };
+    unsafe { FreeSid(sid) };
+    checked != 0 && is_member != 0
 }
 
 /// buildId 形如 `<14位时间>-<12位git sha>`；取 git 后缀做同版本判断。
@@ -1942,8 +1971,8 @@ fn quit_marker_at_startup() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        groups_include_administrators, power_flags, same_build_commit, ES_CONTINUOUS,
-        ES_SYSTEM_REQUIRED, HOOK_STOP_WAIT, INSPECT_TIMEOUT_HOOK,
+        power_flags, same_build_commit, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, HOOK_STOP_WAIT,
+        INSPECT_TIMEOUT_HOOK,
     };
     use std::time::Duration;
 
@@ -1969,16 +1998,6 @@ mod tests {
             0,
             "must not request display"
         );
-    }
-
-    #[test]
-    fn administrator_sid_is_detected_even_for_filtered_tokens() {
-        assert!(groups_include_administrators(
-            "BUILTIN\\Administrators  Alias  S-1-5-32-544  Group used for deny only"
-        ));
-        assert!(!groups_include_administrators(
-            "BUILTIN\\Users  Alias  S-1-5-32-545"
-        ));
     }
 
     #[test]

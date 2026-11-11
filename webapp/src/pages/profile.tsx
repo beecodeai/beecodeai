@@ -30,7 +30,7 @@ import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
-import { getClient, getServerUrl, onStatus } from '@/services/agent-client'
+import { getClient, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useCredentialStore } from '@/services/credential-store'
@@ -79,7 +79,6 @@ export function Profile({ active, activeKey }: ProfileProps) {
   const credentials = useCredentialStore((s) => s.credentials)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
-  const [serverUrl] = useState(() => getServerUrl())
   const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
   const [openingGitea, setOpeningGitea] = useState(false)
   const currentUserId = runtime.user?.id
@@ -178,9 +177,6 @@ export function Profile({ active, activeKey }: ProfileProps) {
               {connectionStatus === 'reconnecting' && '重连中'}
               {connectionStatus === 'disconnected' && '未连接'}
             </span>
-            {serverUrl && (
-              <span className="min-w-0 truncate text-xs text-muted-foreground/50">{serverUrl}</span>
-            )}
           </div>
         </div>
         <ChevronRight size={18} className="shrink-0 text-muted-foreground/50" />

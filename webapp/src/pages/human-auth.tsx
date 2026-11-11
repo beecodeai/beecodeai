@@ -1,4 +1,4 @@
-import { ChevronRight, CircleHelp, Eye, EyeOff, Info, Server } from 'lucide-react'
+import { ChevronRight, CircleHelp, Eye, EyeOff, Info } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
@@ -7,7 +7,6 @@ import type { AppState, AuthScreenMode } from '@/hooks/use-app-state'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { hasLocalRuntime } from '@/services/local-runtime'
-import { getServerUrl } from '@/services/server-url'
 import { isTauri } from '@/utils/platform'
 
 const COMMON_ERROR_MESSAGES: Record<string, string> = {
@@ -126,9 +125,7 @@ export function HumanAuthScreen({
   const [showPassword, setShowPassword] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [switching, setSwitching] = useState(false)
   const [error, setError] = useState(runtime.authMessage ?? '')
-  const serverUrl = getServerUrl()
 
   // 认领只设密码：不再要账号与显示名，也不做二次确认（设置密码的入口只有这一处）。
   const requiresProfile = mode === 'invite'
@@ -212,18 +209,6 @@ export function HumanAuthScreen({
     login: '登录',
     invite: '注册账号',
     reset: '重置密码',
-  }
-
-  async function switchServer() {
-    if (switching) return
-    setSwitching(true)
-    setError('')
-    try {
-      await runtime.changeServer()
-    } catch (cause) {
-      setError(errorText(cause))
-      setSwitching(false)
-    }
   }
 
   return (
@@ -370,31 +355,15 @@ export function HumanAuthScreen({
         )}
         {/* 信息分组用分割线，不做卡片/边框；输入框、按钮、任务卡状态这类语义边框保留。 */}
         <div className="mt-5">
-          <div className="flex items-center gap-3">
-            <Server className="shrink-0 text-muted-foreground" size={18} />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-xs text-muted-foreground">当前服务器</h2>
-              <p className="mt-1 break-all text-sm leading-5 text-foreground">
-                {serverUrl ?? '未设置'}
-              </p>
-            </div>
+          {local && onOpenLocal ? (
             <button
               type="button"
-              disabled={switching}
-              onClick={() => {
-                // 手机服务端版：服务可能正在跑、用户还没进业务，「我的 → 本机」在业务面进不去，
-                // 这个按钮就是登录前唯一的本机入口（停止服务、换服务器、看日志都在本机页）。
-                if (local && onOpenLocal) {
-                  onOpenLocal()
-                  return
-                }
-                void switchServer()
-              }}
-              className="-mr-2 flex shrink-0 items-center px-2 py-3 text-sm text-primary transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 disabled:opacity-60"
+              onClick={onOpenLocal}
+              className="flex h-12 w-full items-center gap-3 text-left text-sm text-primary"
             >
-              {switching ? '更换中…' : local && onOpenLocal ? '本机' : '更换'}
+              本机
             </button>
-          </div>
+          ) : null}
           <div className="my-3 h-px bg-border" />
           <Link to="/about" className="flex h-12 items-center gap-3">
             <Info className="shrink-0 text-muted-foreground" size={18} />

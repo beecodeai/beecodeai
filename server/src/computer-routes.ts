@@ -24,7 +24,7 @@ import {
 } from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
 import { buildDaemonInstallCommand } from './daemon-install-command.js'
-import { encodeDaemonInstallConfig } from './daemon-install-config.js'
+import { decodeDaemonInstallConfig, encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
 import { enqueueGiteaSync } from './gitea-sync-outbox.js'
 import { mapPostgresError } from './postgres-errors.js'
@@ -278,6 +278,80 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
     })
     return { computerToken }
   })
+}
+
+const prepareInstallConfig: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ code: z.string().min(1), serverUrl: z.string().min(1) }), raw)
+  let requested: URL
+  try {
+    requested = new URL(p.serverUrl)
+  } catch {
+    throw new RpcError('InvalidServerUrl', 'serverUrl 不是合法地址', undefined, 400)
+  }
+  if (requested.protocol !== 'http:' && requested.protocol !== 'https:')
+    throw new RpcError('InvalidServerUrl', 'serverUrl 必须是 http(s)', undefined, 400)
+  if (!ctx.requestOrigin) throw new RpcError('InvalidServerUrl', '缺少请求来源地址', undefined, 400)
+  let requestOrigin: URL
+  try {
+    requestOrigin = new URL(ctx.requestOrigin)
+  } catch {
+    throw new RpcError('InvalidServerUrl', '请求来源地址无效', undefined, 400)
+  }
+  // host 必须和本次请求一致；只放开 scheme（direct 模式固定 http，https 部署由客户端传）。
+  if (requested.host !== requestOrigin.host)
+    throw new RpcError(
+      'InvalidServerUrl',
+      '地址必须是当前服务器',
+      { serverUrl: requested.origin, requestOrigin: requestOrigin.origin },
+      400,
+    )
+
+  const decoded = decodeDaemonInstallConfig(p.code)
+  if (!decoded) throw new RpcError('InstallConfigInvalid', '配置码格式不对')
+
+  const box = ctx.deps.secretBox
+  const [computer] = await db(ctx)
+    .select()
+    .from(computers)
+    .where(eq(computers.id, decoded.computerId))
+    .limit(1)
+  if (!computer)
+    throw new RpcError('ComputerNotFound', '这个配置码不属于这台服务器', {
+      computerId: decoded.computerId,
+    })
+  if (computer.deletedAt !== null)
+    throw new RpcError('ComputerDeleted', '这台电脑已被删除', {
+      computerId: decoded.computerId,
+    })
+  if (
+    computer.enrollmentCode === null ||
+    box.open(SECRET_AAD.computersEnrollmentCode, computer.enrollmentCode) !== decoded.enrollmentCode
+  )
+    throw new RpcError('EnrollmentCodeInvalid', '配置码不对', undefined, 401)
+  if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
+    throw new RpcError('EnrollmentCodeExpired', '配置码已过期')
+
+  const [owner] = await db(ctx)
+    .select({ isReadOnly: users.isReadOnly })
+    .from(users)
+    .where(eq(users.id, computer.ownerUserId))
+    .limit(1)
+  if (owner?.isReadOnly)
+    throw new RpcError('ReadOnlyAccount', '只读账号不能接入电脑', undefined, 403)
+
+  const encoded = encodeDaemonInstallConfig({
+    // 保留调用方地址（包括 127.0.0.1）；不走 resolveInstallOrigin 的本机地址替换。
+    serverUrl: requested.origin,
+    computerId: computer.id,
+    enrollmentCode: decoded.enrollmentCode,
+  })
+  return {
+    code: encoded.daemonInstallConfig,
+    serverUrl: encoded.serverUrl,
+    computerId: computer.id,
+    name: computer.name,
+    expiresAt: Number(computer.enrollmentExpiresAt),
+  }
 }
 
 const computerDelete: RpcHandler = async (ctx, raw) => {
@@ -575,6 +649,7 @@ export function registerComputerRoutes(register: Register) {
     'computer/installConfig': computerInstall,
     'computer/upgradeDaemon': computerUpgradeDaemon,
     'daemon/computer/enroll': computerEnroll,
+    'daemon/computer/prepareInstallConfig': prepareInstallConfig,
     'daemon/desktop/sync': daemonDesktopSync,
     'computer/delete': computerDelete,
     'computer/gitKeyStatus': gitKeyStatus,

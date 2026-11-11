@@ -1553,7 +1553,9 @@ pub fn run(start_hidden: bool) {
                 });
             }
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
-            let menu = tauri::menu::Menu::with_items(app, &[&open])?;
+            let quit =
+                tauri::menu::MenuItem::with_id(app, "quit", "停止服务并退出", true, None::<&str>)?;
+            let menu = tauri::menu::Menu::with_items(app, &[&open, &quit])?;
             let mut tray = tauri::tray::TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip(&app_name);
@@ -1563,6 +1565,8 @@ pub fn run(start_hidden: bool) {
             tray.on_menu_event(|app, event| {
                 if event.id.as_ref() == "open" {
                     show_main_window(app);
+                } else if event.id.as_ref() == "quit" {
+                    let _ = quit_daemon(app.clone());
                 }
             })
             .on_tray_icon_event(|tray, event| {

@@ -41,3 +41,7 @@ server-artifacts/
 # Playwright CLI session
 .playwright-cli/
 output/
+
+# 本机控制面设计稿（POC，不进产品构建）
+webapp/poc/
+webapp/src/poc/

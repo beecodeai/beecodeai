@@ -13,6 +13,8 @@ import {
   DeleteComputerResultSchema,
   type InstallConfigResult,
   InstallConfigResultSchema,
+  type PrepareInstallConfigResult,
+  PrepareInstallConfigResultSchema,
   type SkillListItem,
   SkillListSchema,
   type UpgradeDaemonResult,
@@ -26,6 +28,14 @@ export class ComputerModule {
   private readonly http: HttpClient
   constructor(http: HttpClient) {
     this.http = http
+  }
+  async prepareInstallConfig(params: {
+    code: string
+    serverUrl: string
+  }): Promise<PrepareInstallConfigResult> {
+    return PrepareInstallConfigResultSchema.parse(
+      await this.http.post('daemon/computer/prepareInstallConfig', params),
+    )
   }
   async create(params: { name: string }): Promise<CreateComputerResult> {
     return CreateComputerResultSchema.parse(await this.http.post('computer/create', params))

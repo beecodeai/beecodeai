@@ -7,6 +7,7 @@ import { LocalPage } from '@/pages/local/page'
 import { SetupScreen } from '@/pages/setup'
 import { hasLocalRuntime, isLocalServerUrl } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
+import { isTauri } from '@/utils/platform'
 
 interface BootstrapGateProps {
   children: React.ReactNode
@@ -16,6 +17,9 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
   const runtime = useAppRuntime()
   const navigate = useNavigate()
   const local = hasLocalRuntime()
+  // 有本机控制面的客户端：手机服务端版落本机页，桌面落本机控制面。错误页的第二动作
+  // 只做导航，不再从错误页发起换服务器这类变更。
+  const controlPath = local ? '/local' : isTauri() ? '/desktop' : null
   const { status, error, retry } = runtime
   if (status === 'setup') {
     // 手机服务端版复用桌面入口页，只把第一行的落点换成本机页，并隐藏本机守护进程那类连接方式。
@@ -44,7 +48,9 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
       <ErrorScreen
         error={error || '未知错误'}
         onRetry={retry}
-        onReconfigure={runtime.switchServer}
+        secondaryLabel={controlPath ? '去本机页面' : '更换服务器'}
+        secondaryIcon={controlPath ? 'monitor' : 'server'}
+        onSecondary={controlPath ? () => navigate(controlPath) : runtime.switchServer}
       />
     )
   }

@@ -15,7 +15,7 @@ import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
 import { ensureLocalComputerAccess, sameLocalServer } from '@/services/local-computer'
-import { hasLocalRuntime, localRuntime } from '@/services/local-runtime'
+import { hasLocalRuntime, isLocalServerUrl, localRuntime } from '@/services/local-runtime'
 import { applyServerHealth } from '@/services/server-features-store'
 import {
   clearServerUrl,
@@ -61,6 +61,78 @@ export interface AppState {
 
 function invalidSessionMessage(code: string): string {
   return code === 'AccountDisabled' ? '账号已停用，请联系其他用户恢复' : '登录已失效，请重新登录'
+}
+
+/**
+ * 离开本机运行环境：停本机服务器、卸载守护进程。连接 / 更换服务器前调用，
+ * 保证一台设备只连一台服务器；不按 URL 字符串判断后台配置。
+ */
+async function detachLocalRuntime(): Promise<void> {
+  if (isTauri()) {
+    const local = await controlPlane.localServerStatus().catch(() => null)
+    if (local?.installed && local.running) {
+      try {
+        await controlPlane.localServerStop()
+      } catch (cause) {
+        throw new Error(`停止本机服务端失败：${errorText(cause)}`)
+      }
+    }
+    const status = await controlPlane.status().catch(() => null)
+    if (status?.configured) {
+      try {
+        await controlPlane.uninstallDaemon()
+      } catch (cause) {
+        throw new Error(`卸载守护进程失败：${errorText(cause)}`)
+      }
+    }
+    return
+  }
+  if (hasLocalRuntime()) {
+    const status = await localRuntime.status().catch(() => null)
+    if (status && status.daemon.state !== 'unconfigured') {
+      try {
+        await localRuntime.uninstallDaemon()
+      } catch (cause) {
+        throw new Error(`卸载守护进程失败：${errorText(cause)}`)
+      }
+    }
+    if (status?.server.state === 'running') {
+      try {
+        await localRuntime.stopServer()
+      } catch (cause) {
+        throw new Error(`停止本机服务端失败：${errorText(cause)}`)
+      }
+    }
+  }
+}
+
+async function readLocalRuntimeTarget(): Promise<{
+  publicUrl?: string | null
+  address?: string | null
+} | null> {
+  if (isTauri()) {
+    const local = await controlPlane.localServerStatus().catch(() => null)
+    return local ? { publicUrl: local.publicUrl } : null
+  }
+  if (hasLocalRuntime()) {
+    const local = await localRuntime.status().catch(() => null)
+    return local ? { address: local.server.address } : null
+  }
+  return null
+}
+
+function isLocalBusinessUrl(url: string, publicUrl: string): boolean {
+  if (sameLocalServer(url, publicUrl)) return true
+  try {
+    const a = new URL(url)
+    const b = new URL(publicUrl)
+    return (
+      a.port === b.port &&
+      (a.hostname === 'localhost' || a.hostname === '127.0.0.1' || a.hostname === '[::1]')
+    )
+  } catch {
+    return false
+  }
 }
 
 export function useAppState(): AppState {
@@ -118,7 +190,36 @@ export function useAppState(): AppState {
 
   const init = useCallback(async () => {
     const generation = ++generationRef.current
-    const url = getServerUrl()
+    let url = getServerUrl()
+    // 启动对账只处理业务地址：不按 daemon.serverUrl 字符串清守护进程配置。
+    try {
+      if (isTauri()) {
+        const [local, daemon] = await Promise.all([
+          controlPlane.localServerStatus(),
+          controlPlane.status().catch(() => null),
+        ])
+        if (!url && daemon?.server_url) url = daemon.server_url
+        if (!url && local.running && local.publicUrl) url = local.publicUrl
+        if (
+          url &&
+          local.installed &&
+          local.running &&
+          local.publicUrl &&
+          !isLocalBusinessUrl(url, local.publicUrl)
+        )
+          await controlPlane.localServerStop()
+      } else if (hasLocalRuntime()) {
+        const local = await localRuntime.status()
+        if (!url && local.daemon.serverUrl) url = local.daemon.serverUrl
+        if (!url && local.server.state === 'running')
+          url = local.server.address ?? 'http://127.0.0.1:9630'
+        if (url && local.server.state === 'running' && !isLocalServerUrl(url, local.server.address))
+          await localRuntime.stopServer()
+      }
+    } catch {
+      // 对账失败不阻断启动；页面/设置页仍可重试。
+    }
+    if (url && url !== getServerUrl()) setServerUrl(url)
     if (!url) {
       setupReturnStatusRef.current = null
       setSetupCanGoBack(false)
@@ -296,6 +397,12 @@ export function useAppState(): AppState {
       } catch (cause) {
         throw new ServerAddressError(errorText(cause))
       }
+      const local = await readLocalRuntimeTarget()
+      const isLocalTarget =
+        isLocalServerUrl(url) ||
+        Boolean(local?.publicUrl && isLocalBusinessUrl(url, local.publicUrl)) ||
+        Boolean(local?.address && isLocalServerUrl(url, local.address))
+      if (!isLocalTarget) await detachLocalRuntime()
       const client = createClient({ url, requestTimeoutMs: 10_000 })
       try {
         await client.server.health().catch((cause) => {
@@ -310,34 +417,7 @@ export function useAppState(): AppState {
   )
 
   const changeServer = useCallback(async () => {
-    if (isTauri()) {
-      // 只有当前连的是本机服务端才算离开；换远程 A → 远程 B 不该动本机服务端。
-      const local = await controlPlane.localServerStatus().catch(() => null)
-      const current = getServerUrl()
-      if (
-        local?.installed &&
-        local.publicUrl &&
-        current &&
-        sameLocalServer(current, local.publicUrl)
-      ) {
-        try {
-          await controlPlane.localServerStop()
-        } catch (cause) {
-          throw new Error(`停止本机服务端失败：${errorText(cause)}`)
-        }
-      }
-      const status = await controlPlane.status().catch((cause) => {
-        throw new Error(`读取守护进程状态失败：${errorText(cause)}`)
-      })
-      if (status.configured) {
-        try {
-          // 卸载而不是停止：只停的话配置和开机自启还在，下次登录会按旧配置连回旧服务器。
-          await controlPlane.uninstallDaemon()
-        } catch (cause) {
-          throw new Error(`卸载守护进程失败：${errorText(cause)}`)
-        }
-      }
-    }
+    await detachLocalRuntime()
     await logout()
     clearServerUrl()
     ++generationRef.current
@@ -355,12 +435,6 @@ export function useAppState(): AppState {
    * 本机服务就会留在后台跑。所以先停服务（含守护进程），再走换服务器。
    */
   const leaveServer = useCallback(async () => {
-    if (hasLocalRuntime()) {
-      // 守护进程和本机服务器是两条独立生命周期：离开服务器要把两个都停掉。
-      // 先停守护进程再停服务器：反过来的话服务先被销毁，守护进程会变成没人管的孤儿。
-      await localRuntime.stopDaemon().catch(() => undefined)
-      await localRuntime.stopServer().catch(() => undefined)
-    }
     await changeServer()
   }, [changeServer])
 

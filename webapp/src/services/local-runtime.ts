@@ -16,6 +16,8 @@ export type LocalAdbState = 'not_ready' | 'off' | 'waiting_pair' | 'connected' |
 export interface LocalRuntimeStatus {
   server: {
     state: LocalServerState
+    /** 运行环境是否已安装（标记文件 + node）。 */
+    installed: boolean
     /** 准备中的当前步骤或失败原因，直接展示给用户。 */
     detail: string
     /** 局域网管理地址；运行中才有。 */
@@ -28,6 +30,8 @@ export interface LocalRuntimeStatus {
     state: LocalDaemonState
     detail: string
     computerId: number | null
+    /** 守护进程将连接的地址；未配置为 null。 */
+    serverUrl: string | null
   }
   adb: {
     available: boolean
@@ -47,6 +51,7 @@ export interface LocalRuntimePlugin {
   connectDaemon(options: { code: string }): Promise<void>
   startDaemon(): Promise<void>
   stopDaemon(): Promise<void>
+  uninstallDaemon(): Promise<void>
   refreshAdb(): Promise<void>
   openDeveloperSettings(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
@@ -108,6 +113,10 @@ export const localRuntime = {
   stopDaemon: async (): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.stopDaemon()
+  },
+  uninstallDaemon: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.uninstallDaemon()
   },
   refreshAdb: async (): Promise<void> => {
     ensureAvailable()

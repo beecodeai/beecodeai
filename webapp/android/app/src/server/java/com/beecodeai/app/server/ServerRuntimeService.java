@@ -178,6 +178,26 @@ public class ServerRuntimeService extends Service {
         if (service != null && STATE_IDLE.equals(state)) service.stopSelf();
     }
 
+    /** 退出服务器：停守护进程 + 删配置码与 daemon-config.json；服务器继续跑。 */
+    public static void uninstallDaemon(Context context) {
+        stopDaemonProcess();
+        File dataRoot = new File(context.getFilesDir(), "data");
+        File configFile = new File(dataRoot, "daemon/daemon-config.json");
+        File codeFile = new File(dataRoot, "daemon-code.txt");
+        if (configFile.isFile() && !configFile.delete()) {
+            Log.e(TAG, "daemon: config not deleted");
+        }
+        if (codeFile.isFile() && !codeFile.delete()) {
+            Log.e(TAG, "daemon: code not deleted");
+        }
+        daemonComputerId = -1;
+        daemonState = DAEMON_UNCONFIGURED;
+        daemonDetail = "";
+        ServerRuntimeService service = instance;
+        refreshNotification();
+        if (service != null && STATE_IDLE.equals(state)) service.stopSelf();
+    }
+
     private static void stopDaemonProcess() {
         Process process = daemonProcess;
         daemonProcess = null;

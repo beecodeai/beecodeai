@@ -106,6 +106,7 @@ export const REPO_READ_SCOPE = {
   //    保持 none，不授予数据访问；仅用于 best-effort 下发停止、状态与本地清理。
   // 5 个数据/执行 RPC 复用 session scope（Agent 语义 = canUseRepo）；system 团队任务走任务 ACL 豁免。
   'daemon/computer/enroll': { kind: 'none' },
+  'daemon/computer/prepareInstallConfig': { kind: 'none' },
   'daemon/computer/heartbeat': { kind: 'none' },
   'daemon/credential/materialize': { kind: 'session', param: 'sessionId', allowSystemTest: true },
   'daemon/executionContext/get': { kind: 'session', param: 'sessionId', allowSystemTest: true },

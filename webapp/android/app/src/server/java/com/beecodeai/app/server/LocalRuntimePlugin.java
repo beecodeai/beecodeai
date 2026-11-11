@@ -41,6 +41,7 @@ public class LocalRuntimePlugin extends Plugin {
 
         JSObject server = new JSObject();
         server.put("state", ServerRuntimeService.state);
+        server.put("installed", runtimeInstalled());
         server.put("detail", ServerRuntimeService.detail == null ? "" : ServerRuntimeService.detail);
         server.put("address", address());
         server.put("bootstrapCode", ServerRuntimeService.bootstrapCode);
@@ -62,6 +63,7 @@ public class LocalRuntimePlugin extends Plugin {
         daemon.put("state", daemonState);
         daemon.put("detail", ServerRuntimeService.daemonDetail == null ? "" : ServerRuntimeService.daemonDetail);
         daemon.put("computerId", daemonComputerId > 0 ? daemonComputerId : null);
+        daemon.put("serverUrl", configuredServerUrl());
         result.put("daemon", daemon);
 
         AdbController adb = AdbController.get(getContext());
@@ -120,6 +122,13 @@ public class LocalRuntimePlugin extends Plugin {
     @PluginMethod
     public void stopDaemon(PluginCall call) {
         ServerRuntimeService.stopDaemon();
+        call.resolve();
+    }
+
+    /** 退出服务器：停守护进程并删掉配置码 / 守护进程配置，下次不会按旧码连回。 */
+    @PluginMethod
+    public void uninstallDaemon(PluginCall call) {
+        ServerRuntimeService.uninstallDaemon(getContext());
         call.resolve();
     }
 
@@ -189,6 +198,25 @@ public class LocalRuntimePlugin extends Plugin {
             return json.optInt("computerId", -1);
         } catch (Exception ignored) {
             return -1;
+        }
+    }
+
+    /** 运行环境是否已安装（标记文件 + node 可执行文件）。 */
+    private boolean runtimeInstalled() {
+        File root = RuntimeInstaller.runtimeDir(getContext());
+        return new File(root, ".installed").isFile() && new File(root, "usr/bin/node").isFile();
+    }
+
+    /** 已配置守护进程的 serverUrl；没有配置返回 null。 */
+    private String configuredServerUrl() {
+        File config = new File(getContext().getFilesDir(), "data/daemon/daemon-config.json");
+        if (!config.isFile()) return null;
+        try {
+            JSONObject json = new JSONObject(new String(
+                    Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8));
+            return json.optString("serverUrl", null);
+        } catch (Exception ignored) {
+            return null;
         }
     }
 

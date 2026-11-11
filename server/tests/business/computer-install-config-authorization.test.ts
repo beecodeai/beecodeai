@@ -20,11 +20,17 @@ let ownerToken: string
 let memberToken: string
 let superadminToken: string
 
-function decodeInstallConfig(value: unknown): { enrollmentCode: string } {
+function decodeInstallConfig(value: unknown): {
+  enrollmentCode: string
+  serverUrl: string
+  computerId: number
+} {
   const text = String(value)
   const payload = text.slice('beecodeai_'.length)
   return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
     enrollmentCode: string
+    serverUrl: string
+    computerId: number
   }
 }
 
@@ -107,6 +113,68 @@ describe('computer/installConfig authorization', () => {
     const ownerDeleted = await rpc('computer/installConfig', { id: computerId }, ownerToken)
     expect(ownerDeleted.response.status).toBe(404)
     expect(ownerDeleted.body).toMatchObject({ code: 'ComputerNotFound' })
+  })
+
+  it('prepareInstallConfig re-encodes anonymously for the request host and keeps 127.0.0.1', async () => {
+    const created = await rpc('computer/create', { name: 'Prepare laptop' }, ownerToken)
+    const computerId = created.body.computerId as number
+    const installed = await rpc('computer/installConfig', { id: computerId }, ownerToken)
+    const original = String(installed.body.daemonInstallConfig)
+
+    const response = await fetch(`${base}/api/daemon/computer/prepareInstallConfig`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: original, serverUrl: base }),
+    })
+    expect(response.status).toBe(200)
+    const prepared = (await response.json()) as {
+      code: string
+      serverUrl: string
+      computerId: number
+      name: string
+      expiresAt: number
+    }
+    expect(prepared).toMatchObject({ computerId, name: 'Prepare laptop', serverUrl: base })
+    expect(decodeInstallConfig(prepared.code)).toMatchObject({
+      computerId,
+      serverUrl: base,
+      enrollmentCode: decodeInstallConfig(original).enrollmentCode,
+    })
+
+    // 原码不消费：同一原码可以重复 prepare。
+    const again = await fetch(`${base}/api/daemon/computer/prepareInstallConfig`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: original, serverUrl: base }),
+    })
+    expect(again.status).toBe(200)
+
+    // 新码仍可 enroll。
+    const enroll = await fetch(`${base}/api/daemon/computer/enroll`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${decodeInstallConfig(prepared.code).enrollmentCode}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ computerId }),
+    })
+    expect(enroll.status).toBe(200)
+  })
+
+  it('rejects prepareInstallConfig when serverUrl host differs from the request host', async () => {
+    const created = await rpc('computer/create', { name: 'Mismatch laptop' }, ownerToken)
+    const computerId = created.body.computerId as number
+    const installed = await rpc('computer/installConfig', { id: computerId }, ownerToken)
+    const response = await fetch(`${base}/api/daemon/computer/prepareInstallConfig`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        code: installed.body.daemonInstallConfig,
+        serverUrl: 'http://evil.example.test:9630',
+      }),
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'InvalidServerUrl' })
   })
 
   it('keeps enroll working with the owner-issued code', async () => {

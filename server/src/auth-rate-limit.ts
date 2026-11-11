@@ -15,6 +15,7 @@ export const AUTH_RATE_LIMIT_MAX_KEYS = 100_000
 const AUTH_RATE_LIMITED_METHODS = new Set<string>([
   'auth/bootstrap',
   'bootstrap/daemonInstallConfig',
+  'daemon/computer/prepareInstallConfig',
   'auth/login',
   'auth/completeInvite',
   'auth/completePasswordReset',
@@ -25,6 +26,11 @@ const AUTH_RATE_LIMITED_METHODS = new Set<string>([
 const AUTH_RATE_LIMIT_FAILURE_CODES: Record<string, readonly string[]> = {
   'auth/bootstrap': ['BootstrapCodeInvalid'],
   'bootstrap/daemonInstallConfig': ['BootstrapCodeInvalid'],
+  'daemon/computer/prepareInstallConfig': [
+    'InstallConfigInvalid',
+    'ComputerNotFound',
+    'EnrollmentCodeInvalid',
+  ],
   'auth/login': ['AccountNotFound', 'PasswordIncorrect'],
   'auth/completeInvite': ['ActionCodeInvalid', 'ActionEmailMismatch'],
   'auth/completePasswordReset': ['ActionCodeInvalid', 'ActionEmailMismatch'],

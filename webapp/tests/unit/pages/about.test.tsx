@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigationType } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   },
   copy: vi.fn(),
   localRuntime: { enabled: false },
+  isTauri: vi.fn(),
+  updateStatus: vi.fn(),
 }))
 
 vi.mock('@/lib/build-id', () => ({
@@ -32,6 +34,15 @@ vi.mock('@/hooks/use-clipboard', () => ({
 vi.mock('@/services/local-runtime', () => ({
   hasLocalRuntime: () => mocks.localRuntime.enabled,
 }))
+vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
+vi.mock('@/services/control-plane', () => ({
+  controlPlane: {
+    updateStatus: mocks.updateStatus,
+    checkUpdate: vi.fn(),
+    downloadUpdate: vi.fn(),
+    applyUpdate: vi.fn(),
+  },
+}))
 
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { AboutPage } from '@/pages/about'
@@ -50,6 +61,32 @@ describe('About page', () => {
     mocks.serverBuild = { state: 'ready', buildId: '20260816051456-server' }
     // 用例中途失败也要复位，避免污染后续用例
     mocks.localRuntime.enabled = false
+    mocks.isTauri.mockReturnValue(false)
+    mocks.updateStatus.mockResolvedValue({
+      supported: true,
+      feedConfigured: true,
+      feedErrorKind: null,
+      pendingVersion: null,
+    })
+  })
+
+  it('shows the desktop update row but not the host mobile update row', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    const { rerender } = render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('客户端更新')).toBeInTheDocument()
+    await waitFor(() => expect(mocks.updateStatus).toHaveBeenCalled())
+
+    mocks.localRuntime.enabled = true
+    rerender(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByText('客户端更新')).not.toBeInTheDocument()
   })
 
   it('shows local and Server build identities in one two-row list', () => {
@@ -69,12 +106,12 @@ describe('About page', () => {
     // 长 build id 用 12px 右对齐折行；窄屏两行、宽屏一行
     expect(screen.getByText('20260816051456-6a335a4155d9')).toHaveClass(
       'text-xs',
-      'break-all',
+      'text-scroll',
       'text-right',
     )
     expect(screen.getByText('20260816051456-server')).toHaveClass(
       'text-xs',
-      'break-all',
+      'text-scroll',
       'text-right',
     )
   })

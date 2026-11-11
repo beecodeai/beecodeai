@@ -225,6 +225,46 @@ describe('useAppState Server bootstrap', () => {
     await waitFor(() => expect(result.current.status).toBe('login'))
   })
 
+  it('does not stop the local Server when connecting to it by loopback address', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.getServerUrl.mockReturnValue('http://127.0.0.1:9630')
+    mocks.localServerStatus.mockResolvedValue({
+      installed: true,
+      running: true,
+      publicUrl: 'http://127.0.0.1:9630',
+    })
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.connectServer('http://127.0.0.1:9630')
+    })
+
+    expect(mocks.localServerStop).not.toHaveBeenCalled()
+    expect(mocks.uninstallDaemon).not.toHaveBeenCalled()
+    expect(mocks.setServerUrl).toHaveBeenCalledWith('http://127.0.0.1:9630')
+  })
+
+  it('does not stop the local Server when connecting to its LAN address', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.getServerUrl.mockReturnValue('http://192.168.1.20:9630')
+    mocks.localServerStatus.mockResolvedValue({
+      installed: true,
+      running: true,
+      publicUrl: 'http://192.168.1.20:9630',
+    })
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.connectServer('http://192.168.1.20:9630')
+    })
+
+    expect(mocks.localServerStop).not.toHaveBeenCalled()
+    expect(mocks.uninstallDaemon).not.toHaveBeenCalled()
+    expect(mocks.setServerUrl).toHaveBeenCalledWith('http://192.168.1.20:9630')
+  })
+
   it('routes an uninitialized Server to claim without requiring an account', async () => {
     const { result } = renderHook(() => useAppState())
     await waitFor(() => expect(result.current.status).toBe('ready'))
@@ -253,6 +293,40 @@ describe('useAppState Server bootstrap', () => {
     await waitFor(() => expect(result.current.status).toBe('login'))
   })
 
+  it('prefers the daemon serverUrl over the local LAN address on startup', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.getServerUrl.mockReturnValue(null)
+    mocks.localServerStatus.mockResolvedValue({
+      installed: true,
+      running: true,
+      publicUrl: 'http://192.168.1.20:9630',
+    })
+    mocks.controlStatus.mockResolvedValue({
+      configured: true,
+      server_url: 'http://127.0.0.1:9630',
+    })
+    renderHook(() => useAppState())
+    await waitFor(() => expect(mocks.setServerUrl).toHaveBeenCalledWith('http://127.0.0.1:9630'))
+    expect(mocks.localServerStop).not.toHaveBeenCalled()
+  })
+
+  it('never uninstalls the daemon config because its serverUrl differs from the business URL', async () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.getServerUrl.mockReturnValue('https://remote.example.com')
+    mocks.localServerStatus.mockResolvedValue({
+      installed: true,
+      running: true,
+      publicUrl: 'http://192.168.1.20:9630',
+    })
+    mocks.controlStatus.mockResolvedValue({
+      configured: true,
+      server_url: 'http://127.0.0.1:9630',
+    })
+    renderHook(() => useAppState())
+    await waitFor(() => expect(mocks.controlStatus).toHaveBeenCalled())
+    expect(mocks.uninstallDaemon).not.toHaveBeenCalled()
+  })
+
   it('uninstalls the daemon before clearing the current Server on desktop', async () => {
     mocks.isTauri.mockReturnValue(true)
     const { result } = renderHook(() => useAppState())
@@ -272,6 +346,7 @@ describe('useAppState Server bootstrap', () => {
     mocks.getServerUrl.mockReturnValue('http://localhost:9630')
     mocks.localServerStatus.mockResolvedValue({
       installed: true,
+      running: true,
       publicUrl: 'http://127.0.0.1:9630',
     })
     const { result } = renderHook(() => useAppState())
@@ -288,11 +363,12 @@ describe('useAppState Server bootstrap', () => {
     )
   })
 
-  it('does not stop the local Server when switching between remote Servers', async () => {
+  it('stops the local Server when switching between remote Servers too', async () => {
     mocks.isTauri.mockReturnValue(true)
     mocks.getServerUrl.mockReturnValue('https://remote.example.com')
     mocks.localServerStatus.mockResolvedValue({
       installed: true,
+      running: true,
       publicUrl: 'http://localhost:9630',
     })
     const { result } = renderHook(() => useAppState())
@@ -302,7 +378,7 @@ describe('useAppState Server bootstrap', () => {
       await result.current.changeServer()
     })
 
-    expect(mocks.localServerStop).not.toHaveBeenCalled()
+    expect(mocks.localServerStop).toHaveBeenCalled()
     expect(mocks.uninstallDaemon).toHaveBeenCalledOnce()
   })
 

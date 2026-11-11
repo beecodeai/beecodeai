@@ -46,7 +46,7 @@ export function PersonalSettings() {
           />
         </div>
 
-        {!local && (
+        {!isTauri() && !local && (
           <section className="mt-2 bg-background px-4 py-4" aria-labelledby="current-server-label">
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">

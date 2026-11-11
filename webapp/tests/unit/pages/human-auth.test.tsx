@@ -253,16 +253,15 @@ describe('Human auth forms', () => {
   })
 
   it.each(['login', 'bootstrap'] as const)(
-    'shows the current Server card in %s mode',
+    'does not show a current Server card in %s mode',
     async (status) => {
       const app = runtime(status)
       renderAuth(app)
 
-      expect(screen.getByText('当前服务器')).toBeInTheDocument()
-      expect(screen.getByText('https://server.example.com:9630/full')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: '更换' }))
-
-      await waitFor(() => expect(app.changeServer).toHaveBeenCalledOnce())
+      expect(screen.queryByText('当前服务器')).not.toBeInTheDocument()
+      expect(screen.queryByText('https://server.example.com:9630/full')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '更换' })).not.toBeInTheDocument()
+      expect(app.changeServer).not.toHaveBeenCalled()
     },
   )
 
