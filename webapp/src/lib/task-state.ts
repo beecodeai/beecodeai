@@ -8,6 +8,24 @@ export function isTaskRunning(task: Pick<TaskConfig, 'agentIds' | 'pausedAgentId
   return task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 }
 
+/** 卡片时间的口径：按已读水位（置顶 / 进行中）或按最后活动（待办 / 已关闭）。 */
+export type TaskCardTimeBasis = 'read' | 'activity'
+
+/**
+ * 卡片上显示的时间 = 该任务所在分组的排序键的时间值，看到的顺序和看到的时间一致。
+ *
+ * - read：已读水位那条事件的时间；未读（水位 0）用创建时间。用于置顶、进行中。
+ * - activity：最后活动时间，用于待办、已关闭。没有活动时 updatedAt 就等于创建时间。
+ */
+export function taskCardTime(
+  task: Pick<TaskConfig, 'createdAt' | 'updatedAt'>,
+  basis: TaskCardTimeBasis,
+  read: { watermark: number; readAt: number | undefined },
+): number {
+  if (basis === 'activity') return task.updatedAt
+  return read.watermark === 0 ? task.createdAt : (read.readAt ?? task.updatedAt)
+}
+
 export type TaskLifecycle = 'pending' | 'running' | 'closed'
 
 /**

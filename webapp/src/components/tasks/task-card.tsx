@@ -4,6 +4,7 @@ import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-st
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
 import { taskRepoLabel } from '@/lib/display-labels.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import { type TaskCardTimeBasis, taskCardTime } from '@/lib/task-state.js'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
@@ -17,16 +18,24 @@ interface TaskCardProps {
   /** 未读区间里有直接 @ 我（未读 @ 优先于未读点显示） */
   isMentioned?: boolean
   isActive?: boolean
+  /** 时间显示口径：本分组按什么排的序，就显示什么时间。 */
+  timeBasis: TaskCardTimeBasis
   onClick: () => void
 }
 
-export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: TaskCardProps) {
+export function TaskCard({
+  task,
+  isUnread,
+  isMentioned,
+  isActive,
+  timeBasis,
+  onClick,
+}: TaskCardProps) {
   const lastReadEventId = useTaskStore((state) => state.lastReadEventId[task.id] ?? 0)
   const lastReadEventAt = useTaskStore((state) => state.lastReadEventAt[task.id])
-  const timeDisplay =
-    task.status === 'closed'
-      ? formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
-      : formatTime(lastReadEventId === 0 ? task.createdAt : (lastReadEventAt ?? task.updatedAt))
+  const timeDisplay = formatTime(
+    taskCardTime(task, timeBasis, { watermark: lastReadEventId, readAt: lastReadEventAt }),
+  )
   const repoName = useRepoStore((state) =>
     task.repoId === null ? undefined : state.getRepo(task.repoId),
   )?.name

@@ -505,6 +505,7 @@ ${errorDetail || '无详细信息'}`
                       title="置顶"
                       count={grouped.pinned.length}
                       tasks={grouped.pinned}
+                      timeBasis="read"
                       defaultOpen
                       isUnread={(task) => isUnread(task.id)}
                       isMentioned={(task) => isMentioned(task.id)}
@@ -519,6 +520,7 @@ ${errorDetail || '无详细信息'}`
                     title="进行中"
                     count={grouped.inProgress.length}
                     tasks={grouped.inProgress}
+                    timeBasis="read"
                     defaultOpen
                     isUnread={(task) => isUnread(task.id)}
                     isMentioned={(task) => isMentioned(task.id)}
@@ -531,6 +533,7 @@ ${errorDetail || '无详细信息'}`
                     title="待办"
                     count={grouped.backlog.length}
                     tasks={grouped.backlog}
+                    timeBasis="activity"
                     defaultOpen
                     isUnread={(task) => isUnread(task.id)}
                     isMentioned={(task) => isMentioned(task.id)}
@@ -545,6 +548,7 @@ ${errorDetail || '无详细信息'}`
                     title="已关闭"
                     count={closedLoaded ? closedTotal : undefined}
                     tasks={grouped.closed}
+                    timeBasis="activity"
                     defaultOpen={false}
                     isUnread={(task) => isUnread(task.id)}
                     isMentioned={(task) => isMentioned(task.id)}

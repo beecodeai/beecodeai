@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
-import { countTaskActivity, isTaskRunning, taskLifecycle } from '@/lib/task-state.js'
+import { countTaskActivity, isTaskRunning, taskCardTime, taskLifecycle } from '@/lib/task-state.js'
 
 type TaskStateFields = Pick<TaskConfig, 'status' | 'agentIds' | 'pausedAgentIds'>
 
@@ -36,5 +36,23 @@ describe('task-state', () => {
 
   it('returns zero counts for an empty event list', () => {
     expect(countTaskActivity([])).toEqual({ comments: 0, events: 0 })
+  })
+})
+
+describe('taskCardTime', () => {
+  const base = { createdAt: 1000, updatedAt: 5000 }
+
+  it('待办 / 已关闭按最后活动时间，与已读状态无关', () => {
+    expect(taskCardTime(base, 'activity', { watermark: 0, readAt: undefined })).toBe(5000)
+    expect(taskCardTime(base, 'activity', { watermark: 99, readAt: 3000 })).toBe(5000)
+  })
+
+  it('置顶 / 进行中按已读水位：未读用创建时间，已读用读到那条事件的时间', () => {
+    expect(taskCardTime(base, 'read', { watermark: 0, readAt: undefined })).toBe(1000)
+    expect(taskCardTime(base, 'read', { watermark: 99, readAt: 3000 })).toBe(3000)
+  })
+
+  it('已读但没有读取时间时回退到最后活动时间', () => {
+    expect(taskCardTime(base, 'read', { watermark: 99, readAt: undefined })).toBe(5000)
   })
 })

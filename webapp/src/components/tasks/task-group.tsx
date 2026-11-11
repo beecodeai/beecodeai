@@ -14,12 +14,15 @@ import { useState } from 'react'
 import { RecurringTaskCard } from '@/components/tasks/recurring-task-card'
 import { TaskCard } from '@/components/tasks/task-card'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import type { TaskCardTimeBasis } from '@/lib/task-state.js'
 
 interface TaskGroupProps {
   title: string
   /** 未提供时不显示数字（用于「已关闭」懒加载前，避免显示误导性的 0）。 */
   count?: number
   tasks: TaskConfig[]
+  /** 本分组的时间口径：按什么排的序，卡片就显示什么时间。 */
+  timeBasis: TaskCardTimeBasis
   defaultOpen: boolean
   isUnread: (task: TaskConfig) => boolean
   isMentioned?: (task: TaskConfig) => boolean
@@ -42,6 +45,7 @@ export function TaskGroup({
   title,
   count,
   tasks,
+  timeBasis,
   defaultOpen,
   isUnread,
   isMentioned,
@@ -98,6 +102,7 @@ export function TaskGroup({
                   onTrigger={onTrigger}
                   onClickTask={onClickTask}
                   triggering={triggeringTaskId === task.id}
+                  timeBasis={timeBasis}
                 />
               ) : (
                 <TaskCard
@@ -105,6 +110,7 @@ export function TaskGroup({
                   isUnread={isUnread(task)}
                   isMentioned={isMentioned ? isMentioned(task) : false}
                   isActive={task.id === activeTaskId}
+                  timeBasis={timeBasis}
                   onClick={() => onClickTask(task)}
                 />
               )}

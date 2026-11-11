@@ -28,6 +28,7 @@ import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-pre
 import { taskRepoLabel } from '@/lib/display-labels.js'
 import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import { type TaskCardTimeBasis, taskCardTime } from '@/lib/task-state.js'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
@@ -43,6 +44,8 @@ interface RecurringTaskCardProps {
   isActive?: boolean
   /** 触发中（API 调用中） */
   triggering?: boolean
+  /** 时间显示口径：本分组按什么排的序，就显示什么时间。 */
+  timeBasis: TaskCardTimeBasis
 }
 
 const RULE_PILL_META: Record<
@@ -97,6 +100,7 @@ export function RecurringTaskCard({
   onClickTask,
   isActive = false,
   triggering = false,
+  timeBasis,
 }: RecurringTaskCardProps) {
   const triggerLabel = describeRrule(task.recurrenceRule, task.dtstart)
   const kind = classifyRrule(task.recurrenceRule, task.dtstart)
@@ -114,10 +118,9 @@ export function RecurringTaskCard({
   const isRunning = task.agentIds.length > 0
   const showRunButton = task.status === 'open' && !isRunning && !triggering
   const showTriggering = task.status === 'open' && !isRunning && triggering
-  const timeDisplay =
-    task.status === 'closed'
-      ? formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
-      : formatTime(lastReadEventId === 0 ? task.createdAt : (lastReadEventAt ?? task.updatedAt))
+  const timeDisplay = formatTime(
+    taskCardTime(task, timeBasis, { watermark: lastReadEventId, readAt: lastReadEventAt }),
+  )
 
   return (
     <div
