@@ -137,9 +137,10 @@ describe('buildAgentSdkOptions provider env routing', () => {
     expect(opts.env!.BEECODEAI_AGENT_ID).toBeUndefined()
   })
 
-  it('omits settings when user.env is empty', async () => {
+  it('always disables Claude attribution in flag settings', async () => {
     const opts = await buildTestOptions()
-    expect(opts.settings).toBeUndefined()
+    const settings = opts.settings as Record<string, unknown>
+    expect(settings.attribution).toEqual({ commit: '', pr: '' })
   })
 
   it('preserves user-provided settings fields alongside env', async () => {
@@ -149,7 +150,21 @@ describe('buildAgentSdkOptions provider env routing', () => {
     })
     const settings = opts.settings as Record<string, unknown>
     expect(settings.permissions).toEqual({ allow: ['Bash(*)'] })
+    expect(settings.attribution).toEqual({ commit: '', pr: '' })
     expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('glm-5')
+  })
+
+  it('overrides user-provided attribution so task commits use the task git identity', async () => {
+    const opts = await buildTestOptions({
+      settings: {
+        attribution: {
+          commit: 'Co-Authored-By: Claude <noreply@anthropic.com>',
+          pr: 'Generated with Claude Code',
+        },
+      },
+    })
+    const settings = opts.settings as Record<string, unknown>
+    expect(settings.attribution).toEqual({ commit: '', pr: '' })
   })
 })
 

@@ -180,6 +180,15 @@ export async function buildAgentSdkOptions(
     settings = { ...(settings ?? {}), env: userEnv }
   }
 
+  // BeeCodeAI 任务提交只使用任务已有的 git 身份（user.name/user.email）。
+  // Claude Code 默认会在模型提示词里要求追加 Co-Authored-By / Generated with
+  // Claude Code；这里在 flag settings 层显式置空，覆盖用户 ~/.claude/settings.json
+  // 的 attribution。includeGitInstructions 保持默认，内置提交工作流说明不受影响。
+  settings = {
+    ...(settings ?? {}),
+    attribution: { commit: '', pr: '' },
+  }
+
   // Worker 路径直接使用已经 finalization 的 sessionEnv；非 Worker 调用保持 process.env。
   const env = baseEnv ? { ...baseEnv } : mergeEnv()
 
