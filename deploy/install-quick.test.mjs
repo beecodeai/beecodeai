@@ -1,0 +1,822 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import {
+	chmodSync,
+	closeSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	openSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+/**
+ * 安装器行为回归：用一个临时 HOME 与 PATH 替身跑真实 install-quick.sh。
+ *
+ * 只改测试环境，不改被测脚本：docker / curl / systemctl / df / id / grep 都是
+ * 模拟「机器状态」的替身（没有 Docker、没有权限、云厂商 metadata、WSL 内核…），
+ * 脚本本身跑的是仓库里的那一份。
+ *
+ * 验收口径：只验当前代码库——不连正式站点、不依赖云端部署；上报 origin 覆盖到本地监听，
+ * 接口不可用也要求安装成功。
+ */
+
+const TEMPLATE = readFileSync(new URL("./installer/install-quick.sh", import.meta.url), "utf8");
+const START_FIELDS = [
+	"serverId",
+	"previousBuildId",
+	"platform",
+	"arch",
+	"buildId",
+	"os",
+	"installUser",
+	"containerEngine",
+	"containerEngineVersion",
+	"containerComposeVersion",
+	"containerEngineUsable",
+	"diskFreeGb",
+	"publicUrlSource",
+];
+const FAIL_FIELDS = ["serverId", "errorCode", "errorMessage"];
+
+const DOCKER_STUB = `#!/usr/bin/env bash
+# docker 替身：只实现安装器用到的子命令，并按需模拟故障。
+log="\${STUB_LOG:?}"
+echo "docker $*" >>"$log"
+cmd="\${1:-}"
+shift || true
+case "$cmd" in
+  --version)
+    if [ "\${STUB_ENGINE:-docker}" = "podman" ]; then
+      printf 'Emulate Docker CLI using podman.\n'
+      printf 'podman version 5.8.2\n'
+      exit 0
+    fi
+    printf 'Docker version 27.3.1, build deadbeef\n'
+    ;;
+  info)
+    fmt=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --format) fmt="\${2:-}"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ "\${STUB_INFO_FAIL:-0}" = "1" ] && [ -z "\${STUB_VIA_SUDO:-}" ]; then exit 1; fi
+    case "$fmt" in
+      *DockerRootDir*) printf '%s\n' "\${STUB_DOCKER_ROOT:-\${HOME:?}}" ;;
+      *MemTotal*) printf '8589934592\n' ;;
+      *NCPU*) printf '4\n' ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  compose)
+    if [ "\${STUB_COMPOSE_MISSING:-0}" = "1" ] || [ "\${STUB_ENGINE:-docker}" = "podman" ]; then exit 1; fi
+    if [ "\${1:-}" = "version" ]; then
+      printf 'Docker Compose version v2.29.7\n'
+      exit 0
+    fi
+    if [ "\${STUB_COMPOSE_UP_SLEEP:-0}" -gt 0 ]; then sleep "\${STUB_COMPOSE_UP_SLEEP}"; fi
+    exit 0
+    ;;
+  image)
+    if [ "\${1:-}" = "inspect" ] && [ "\${STUB_IMAGE_PRESENT:-1}" != "1" ]; then exit 1; fi
+    exit 0
+    ;;
+  pull) exit 0 ;;
+  inspect) printf '%s\n' "\${STUB_CONTAINER_STATUS:-healthy}" ;;
+  *) exit 0 ;;
+esac
+`;
+
+const CURL_STUB = `#!/usr/bin/env bash
+# curl 替身：记录每次调用与请求体，并按 URL 模拟站点接口、健康检查、metadata 与 install.sh。
+log="\${STUB_LOG:?}"
+echo "curl $*" >>"$log"
+url=""
+prev=""
+w_code=0
+case " $* " in *'%{http_code}'*) w_code=1 ;; esac
+for a in "$@"; do
+  case "$prev" in
+    --data|--data-binary|--data-raw) echo "BODY $a" >>"$log" ;;
+  esac
+  prev="$a"
+  url="$a"
+done
+emit() {
+  printf '%s' "$1"
+  [ "$w_code" = "1" ] && printf '\n200'
+}
+case "$url" in
+  *api/install/start|*api/install/fail)
+    [ "\${STUB_REPORT_FAIL:-0}" = "1" ] && exit 7
+    exit 0
+    ;;
+  *api/server/health)
+    [ "\${STUB_HEALTH_FAIL:-0}" = "1" ] && exit 22
+    emit "\${STUB_HEALTH_BODY:-{\"ready\":true,\"initialized\":false}}"
+    exit 0
+    ;;
+  *api/bootstrap/daemonInstallConfig)
+    emit '{"daemonInstallConfig":"cfg123"}'
+    exit 0
+    ;;
+  */install.sh)
+    [ "\${STUB_INSTALL_SH_FAIL:-0}" = "1" ] && exit 22
+    emit '#!/usr/bin/env bash
+exit 0'
+    exit 0
+    ;;
+  *meta-data/public-ipv4)
+    [ -n "\${STUB_METADATA_IP:-}" ] || exit 22
+    printf '%s' "$STUB_METADATA_IP"
+    exit 0
+    ;;
+esac
+exit 22
+`;
+
+const SUDO_STUB = `#!/usr/bin/env bash
+# sudo 替身：默认不可用；STUB_SUDO_OK=1 时模拟免密提权。
+log="\${STUB_LOG:?}"
+echo "sudo $*" >>"$log"
+[ "\${STUB_SUDO_OK:-0}" = "1" ] || exit 1
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n|-E|-H) shift ;;
+    -u) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+[ \${#args[@]} -gt 0 ] || exit 0
+STUB_VIA_SUDO=1 "\${args[@]}"
+`;
+
+const SYSTEMCTL_STUB = `#!/usr/bin/env bash
+echo "systemctl $*" >>"\${STUB_LOG:?}"
+# 模拟「服务已安装但没在运行」：is-active 失败。
+if [ "\${STUB_SYSTEMCTL_INACTIVE:-0}" = "1" ] && [ "\${1:-}" = "is-active" ]; then exit 3; fi
+exit 0
+`;
+
+const DF_STUB = `#!/usr/bin/env bash
+echo "df $*" >>"\${STUB_LOG:?}"
+[ "\${STUB_DF_FAIL:-0}" = "1" ] && exit 1
+# 模拟 Docker 数据目录 root 独占：普通用户 df 失败，提权后成功。
+if [ "\${STUB_DF_DENY:-0}" = "1" ] && [ -z "\${STUB_VIA_SUDO:-}" ]; then exit 1; fi
+exec /usr/bin/df "$@"
+`;
+
+const ID_STUB = `#!/usr/bin/env bash
+# 模拟以 root 运行：id -u=0、id -un=root。
+case "\${1:-}" in
+  -u) printf '0\n' ;;
+  -un) printf 'root\n' ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+`;
+
+const TAILSCALE_STUB = `#!/usr/bin/env bash
+# 替身：本机装了 tailscale、但没有登录（status 无输出）。
+exit 1
+`;
+
+const GREP_STUB = `#!/usr/bin/env bash
+# 模拟 WSL 内核：只有 /proc/version 的 microsoft 探测为真，其余交给真正的 grep。
+case "$*" in
+  "-qi microsoft /proc/version") exit 0 ;;
+esac
+exec /usr/bin/grep "$@"
+`;
+
+/** 渲染安装器模板：占位符换成测试值，避免把 __BUILD_ID__ 之类当真实值。 */
+function renderInstaller(dir) {
+	const text = TEMPLATE.replaceAll("__INSTALL_API_ORIGIN__", "https://install.test")
+		.replaceAll("__BUILD_ID__", "test-build")
+		.replaceAll("__IMAGE_REGISTRY__", "registry.test")
+		.replaceAll("__POSTGRES_IMAGE__", "postgres:test")
+		.replaceAll("__MEILISEARCH_IMAGE__", "meilisearch:test");
+	assert.doesNotMatch(text, /__[A-Z_]+__/, "安装器模板还有未替换的占位符");
+	const file = join(dir, "install-quick.sh");
+	writeFileSync(file, text);
+	chmodSync(file, 0o755);
+	return file;
+}
+
+function writeStub(binDir, name, body) {
+	const file = join(binDir, name);
+	writeFileSync(file, body);
+	chmodSync(file, 0o755);
+}
+
+/**
+ * 建一个隔离环境：临时 HOME、替身 bin、日志与配置目录。
+ * env 里的值会覆盖替身行为；默认值模拟「Docker 正常可用」。
+ */
+function makeEnv(dir) {
+	const home = join(dir, "home");
+	const bin = join(dir, "bin");
+	const tmp = join(dir, "tmp");
+	for (const path of [home, bin, tmp]) mkdirSync(path, { recursive: true });
+	writeStub(bin, "docker", DOCKER_STUB);
+	writeStub(bin, "curl", CURL_STUB);
+	writeStub(bin, "sudo", SUDO_STUB);
+	writeStub(bin, "systemctl", SYSTEMCTL_STUB);
+	writeStub(bin, "df", DF_STUB);
+	writeStub(bin, "tailscale", TAILSCALE_STUB);
+	return {
+		dir,
+		home,
+		bin,
+		script: renderInstaller(dir),
+		configDir: join(home, "deploy", "beecodeai-prod", "config"),
+		env: {
+			HOME: home,
+			TMPDIR: tmp,
+			PATH: bin + ":" + process.env.PATH,
+			STUB_LOG: join(dir, "calls.log"),
+			STUB_HEALTH_BODY: '{"ready":true,"initialized":false,"buildId":"test-build"}',
+		},
+	};
+}
+
+/** 预置 deploy.env（模拟已安装过、或配置属于别的部署）。 */
+function seedEnv(env, lines) {
+	mkdirSync(env.configDir, { recursive: true });
+	writeFileSync(join(env.configDir, "deploy.env"), lines.join("\n") + "\n", "utf8");
+}
+
+function readEnvFile(env) {
+	const file = join(env.configDir, "deploy.env");
+	if (!existsSync(file)) return {};
+	const values = {};
+	for (const line of readFileSync(file, "utf8").split("\n")) {
+		const index = line.indexOf("=");
+		if (index > 0) values[line.slice(0, index)] = line.slice(index + 1);
+	}
+	return values;
+}
+
+function readLog(env) {
+	const file = env.env.STUB_LOG;
+	return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+}
+
+function startBodies(env) {
+	return readLog(env)
+		.filter((line) => line.startsWith("BODY "))
+		.map((line) => JSON.parse(line.slice(5)))
+		.filter((body) => body.containerEngine !== undefined);
+}
+
+function failBodies(env) {
+	return readLog(env)
+		.filter((line) => line.startsWith("BODY "))
+		.map((line) => JSON.parse(line.slice(5)))
+		.filter((body) => body.errorCode !== undefined);
+}
+
+function runInstaller(env, args = [], extraEnv = {}, options = {}) {
+	return new Promise((resolve) => {
+		execFile(
+			"bash",
+			[env.script, ...args],
+			{
+				cwd: env.dir,
+				env: { ...env.env, ...extraEnv },
+				timeout: options.timeout ?? 60_000,
+				encoding: "utf8",
+			},
+			(error, stdout, stderr) => {
+				const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+				resolve({ code, stdout, stderr });
+			},
+		);
+	});
+}
+
+function makeDir() {
+	return mkdtempSync(join(tmpdir(), "beecodeai-installer-"));
+}
+
+/** 从真实脚本里抽出一个函数（保持单一真源，避免测试复制一份实现）。 */
+function extractFunction(name) {
+	const lines = TEMPLATE.split("\n");
+	const start = lines.findIndex((line) => line.startsWith("" + name + "() {"));
+	assert.ok(start >= 0, "脚本里找不到函数 " + name);
+	const end = lines.indexOf("}", start);
+	assert.ok(end > start, "函数 " + name + " 没有闭合");
+	return lines.slice(start, end + 1).join("\n");
+}
+
+function runBash(dir, script) {
+	return new Promise((resolve) => {
+		execFile("bash", ["-c", script], { cwd: dir, encoding: "utf8", timeout: 30_000 }, (error, stdout, stderr) => {
+			resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr });
+		});
+	});
+}
+
+test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BUILD_ID", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		// 首装时服务端还没起来（health 里没有版本）：previousBuildId 必须是 null。
+		const result = await runInstaller(env, [], {
+			STUB_METADATA_IP: "203.0.113.10",
+			STUB_HEALTH_BODY: '{"ready":true,"initialized":false,"buildId":""}',
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /安装完成/);
+
+		const values = readEnvFile(env);
+		assert.match(values.BEECODEAI_SERVER_ID, /^[0-9a-f]{32}$/);
+		assert.equal(values.INSTALLED_BUILD_ID, "test-build");
+		assert.equal(values.SERVER_BUILD_ID, "test-build");
+		assert.equal(values.PUBLIC_URL_SOURCE, "cloud-metadata");
+		assert.equal(values.PUBLIC_URL, "http://203.0.113.10:9630");
+
+		const starts = startBodies(env);
+		assert.equal(starts.length, 1);
+		const body = starts[0];
+		assert.deepEqual(Object.keys(body).sort(), [...START_FIELDS].sort());
+		assert.equal(body.serverId, values.BEECODEAI_SERVER_ID);
+		assert.equal(body.previousBuildId, null);
+		assert.equal(body.platform, "linux");
+		assert.equal(body.buildId, "test-build");
+		assert.equal(body.installUser, userInfo().username);
+		assert.match(body.os, /^[a-z0-9._-]+$/);
+		assert.equal(body.containerEngine, "docker");
+		assert.equal(body.containerEngineVersion, "27.3.1");
+		assert.equal(body.containerComposeVersion, "2.29.7");
+		assert.equal(body.containerEngineUsable, true);
+		assert.equal(typeof body.diskFreeGb, "number");
+		assert.ok(body.diskFreeGb > 0);
+		assert.equal(body.publicUrlSource, "cloud-metadata");
+		assert.deepEqual(failBodies(env), []);
+
+		const log = readLog(env);
+		assert.ok(
+			log.some((line) => line.includes("http://127.0.0.1:9630/api/server/health")),
+			"服务端状态检查必须走 127.0.0.1",
+		);
+		assert.ok(
+			log.some((line) => line.includes("http://127.0.0.1:9630/install.sh")),
+			"下载引导脚本必须走 127.0.0.1",
+		);
+		assert.deepEqual(
+			log.filter((line) => line.includes("203.0.113.10") && line.startsWith("curl ")),
+			[],
+			"不能用公网地址访问自己",
+		);
+		assert.deepEqual(
+			log.filter((line) => line.startsWith("sudo ")),
+			[],
+			"Docker 可用时不应调用 sudo",
+		);
+		assert.match(result.stdout, /打不开？.*安全组放行入方向 TCP 9630/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("上报排在 Docker 判定与安装之前", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+
+		// 结构断言：ID 写入 → report_start → Docker 可用性判定（可能代装）。
+		const idWrite = TEMPLATE.indexOf('"BEECODEAI_SERVER_ID=$BEECODEAI_SERVER_ID"');
+		const reportStart = TEMPLATE.indexOf("\nreport_start\n");
+		const dockerGate = TEMPLATE.indexOf("if ! docker_usable; then");
+		assert.ok(idWrite > 0, "找不到 ID 写入");
+		assert.ok(reportStart > idWrite, "report_start 必须在写 deploy.env 之后");
+		assert.ok(dockerGate > reportStart, "report_start 必须在 Docker 判定/代装之前");
+
+		// 运行时断言：开始上报在第一次拉起容器之前。
+		const log = readLog(env);
+		const startIndex = log.findIndex((line) => line.startsWith("BODY ") && line.includes('"containerEngine"'));
+		const upIndex = log.findIndex(
+			(line) => line.startsWith("docker ") && / (up|pull|image|load)( |$)/.test(line.slice(7) + " "),
+		);
+		assert.ok(startIndex >= 0, "没有发出开始上报");
+		assert.ok(upIndex > startIndex, "开始上报必须在拉起容器/镜像之前");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("失败上报只发 3 个字段，错误行在联系行之前", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], { STUB_CONTAINER_STATUS: "unhealthy" });
+		assert.equal(result.code, 1);
+		assert.equal(startBodies(env).length, 1);
+
+		const fails = failBodies(env);
+		assert.equal(fails.length, 1);
+		assert.deepEqual(Object.keys(fails[0]).sort(), [...FAIL_FIELDS].sort());
+		assert.equal(fails[0].errorCode, "database.start_failed");
+		assert.match(fails[0].errorMessage, /没有正常启动/);
+		assert.equal(fails[0].serverId, startBodies(env)[0].serverId);
+
+		const errorLine = result.stderr.indexOf("安装失败：");
+		const contactLine = result.stderr.indexOf("联系我们");
+		assert.ok(errorLine >= 0, "失败必须打印错误行");
+		assert.ok(contactLine > errorLine, "错误行必须排在联系行之前");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("previousBuildId：升级取 health 版本，失败重试为 null，服务端停着取上次成功版本", async () => {
+	const dir = makeDir();
+	try {
+		const serverId = "0123456789abcdef0123456789abcdef";
+		const env = makeEnv(dir);
+		seedEnv(env, [
+			"DEPLOYMENT=prod",
+			"PORT=9630",
+			"PUBLIC_URL=http://203.0.113.10:9630",
+			"PUBLIC_URL_AUTO=0",
+			"PUBLIC_URL_SOURCE=explicit",
+			"BEECODEAI_SERVER_ID=" + serverId,
+			"INSTALLED_BUILD_ID=build-installed",
+		]);
+
+		// 升级：服务端在跑，读 health 的版本。
+		await runInstaller(env, ["--no-daemon"], {
+			STUB_HEALTH_BODY: '{"ready":true,"initialized":true,"buildId":"build-live"}',
+		});
+		assert.equal(startBodies(env).at(-1).previousBuildId, "build-live");
+		assert.equal(startBodies(env).at(-1).serverId, serverId);
+
+		// 服务端停着（读不到 health）：用上次完整成功的版本。上一次成功运行会重写
+		// INSTALLED_BUILD_ID，这里重新种回旧版本，模拟「装成过旧版、新版升级失败」。
+		seedEnv(env, [
+			"DEPLOYMENT=prod",
+			"PORT=9630",
+			"PUBLIC_URL=http://203.0.113.10:9630",
+			"PUBLIC_URL_AUTO=0",
+			"PUBLIC_URL_SOURCE=explicit",
+			"BEECODEAI_SERVER_ID=" + serverId,
+			"INSTALLED_BUILD_ID=build-installed",
+		]);
+		await runInstaller(env, ["--no-daemon"], { STUB_HEALTH_FAIL: "1" });
+		assert.equal(startBodies(env).at(-1).previousBuildId, "build-installed");
+
+		// 首装/失败重试（没有 INSTALLED_BUILD_ID）：null，不能凭空猜。
+		rmSync(env.configDir, { recursive: true, force: true });
+		seedEnv(env, ["DEPLOYMENT=prod", "PORT=9630", "PUBLIC_URL=http://203.0.113.10:9630", "PUBLIC_URL_AUTO=0"]);
+		await runInstaller(env, ["--no-daemon"], { STUB_HEALTH_FAIL: "1" });
+		assert.equal(startBodies(env).at(-1).previousBuildId, null);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("以 root 直接运行：installUser=root，全程不调用 sudo", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stderr, /当前以 root 运行/);
+		assert.equal(startBodies(env).at(-1).installUser, "root");
+		assert.deepEqual(
+			readLog(env).filter((line) => line.startsWith("sudo ")),
+			[],
+			"root 路径不应调用 sudo",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("部署代号不一致：本地报错，不上报任何请求", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedEnv(env, ["DEPLOYMENT=dev", "BEECODEAI_SERVER_ID=0123456789abcdef0123456789abcdef"]);
+		const result = await runInstaller(env, []);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /配置属于另一个部署代号（dev）/);
+		assert.match(result.stderr, /联系我们/);
+		assert.deepEqual(
+			readLog(env).filter((line) => line.includes("/api/install/")),
+			[],
+			"另一个部署的 ID 不能拿来上报",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("diskFreeGb 量不到时上报 null，不影响安装", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], { STUB_DF_FAIL: "1" });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(startBodies(env).at(-1).diskFreeGb, null);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("WSL 判定：platform=wsl", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		// 替身只让 /proc/version 的 microsoft 探测为真，模拟 WSL 内核。
+		writeStub(env.bin, "grep", GREP_STUB);
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(startBodies(env).at(-1).platform, "wsl");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("Ctrl-C：上报 internal.interrupted 并退出 130", async () => {
+	const dir = makeDir();
+	let child;
+	try {
+		const env = makeEnv(dir);
+		const childLog = join(dir, "child.log");
+		const fd = openSync(childLog, "a");
+		child = spawn("bash", [env.script, "--no-daemon"], {
+			cwd: env.dir,
+			env: { ...env.env, STUB_COMPOSE_UP_SLEEP: "30" },
+			detached: true,
+			stdio: ["ignore", fd, fd],
+		});
+		closeSync(fd);
+		const logFile = env.env.STUB_LOG;
+		const deadline = Date.now() + 15_000;
+		while (Date.now() < deadline) {
+			if (existsSync(logFile) && readFileSync(logFile, "utf8").includes("/api/install/start")) break;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		const output = existsSync(childLog) ? readFileSync(childLog, "utf8") : "";
+		const calls = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+		assert.ok(
+			existsSync(logFile) && calls.includes("/api/install/start"),
+			"开始上报没有发生；exit=" + child.exitCode + "；输出：" + output + "；调用：" + calls.slice(0, 800),
+		);
+		process.kill(-child.pid, "SIGINT");
+		const code = await new Promise((resolve) => child.on("exit", (exitCode, signal) => resolve(exitCode ?? signal)));
+		assert.equal(code, 130, output);
+		assert.ok(failBodies(env).some((body) => body.errorCode === "internal.interrupted"));
+	} finally {
+		if (child && child.exitCode === null) {
+			try {
+				process.kill(-child.pid, "SIGKILL");
+			} catch {}
+		}
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("失败码形状：boguscode / config/invalid 兜底成 internal.missing_code", async () => {
+	const dir = makeDir();
+	try {
+		const script = extractFunction("valid_error_code") + "\n" +
+			"for c in valid.code internal.missing_code boguscode config/invalid 'config deploy' a.b-c; do\n" +
+			"  if valid_error_code \"$c\"; then printf '%s OK\\n' \"$c\"; else printf '%s NO\\n' \"$c\"; fi\n" +
+			"done\n";
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(result.stdout.trim().split("\n").sort(), [
+			"a.b-c NO",
+			"boguscode NO",
+			"config deploy NO",
+			"config/invalid NO",
+			"internal.missing_code OK",
+			"valid.code OK",
+		]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("start_docker_service 在 root 下不空转", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const script = extractFunction("start_docker_service") + "\n" +
+			"SUDO=\"\"\nstart_docker_service\necho RC=$?\n";
+		const started = Date.now();
+		const result = await runBash(
+			dir,
+			"export PATH=\"" + env.bin + ":$PATH\"\nexport STUB_LOG=" + env.env.STUB_LOG + "\n" + script,
+		);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /RC=0/);
+		assert.ok(Date.now() - started < 10_000, "root 下不应等满 30 秒");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("无 docker 权限、sudo 免密时，disk_free_gb 量的是 Docker 盘", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const deployRoot = join(dir, "deploy-root");
+		const dockerRoot = join(dir, "docker-root");
+		mkdirSync(deployRoot);
+		mkdirSync(dockerRoot);
+		const script = extractFunction("disk_free_gb") + "\n" +
+			"ENGINE=docker ENGINE_USABLE=true SUDO=sudo DEPLOY_ROOT='" + deployRoot + "'\n" +
+			"disk_free_gb\n";
+		const result = await runBash(
+			dir,
+			"export PATH=\"" + env.bin + ":$PATH\"\nexport STUB_LOG=" + env.env.STUB_LOG + "\nexport STUB_INFO_FAIL=1\nexport STUB_SUDO_OK=1\nexport STUB_DOCKER_ROOT='" + dockerRoot + "'\n" + script,
+		);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout.trim(), /^[0-9]+$/);
+		const log = readFileSync(env.env.STUB_LOG, "utf8");
+		assert.match(log, /sudo -n docker info --format \{\{\.DockerRootDir\}\}/);
+		assert.match(log, new RegExp("df -Pk " + dockerRoot));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--install-docker 提前退出：不落盘、不上报", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--install-docker"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(existsSync(join(env.configDir, "deploy.env")), false);
+		assert.deepEqual(
+			readLog(env).filter((line) => line.includes("/api/install/")),
+			[],
+			"只装 Docker 不上报",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("显式地址改端口后 publicUrlSource 仍是 explicit", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedEnv(env, ["DEPLOYMENT=prod", "PORT=9630", "PUBLIC_URL=http://203.0.113.10:9630", "PUBLIC_URL_AUTO=0"]);
+		const result = await runInstaller(env, ["--no-daemon", "--port", "9731"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(startBodies(env).at(-1).publicUrlSource, "explicit");
+		assert.equal(readEnvFile(env).PUBLIC_URL_SOURCE, "explicit");
+		assert.match(result.stdout, /访问地址 {2}http:\/\/203\.0\.113\.10:9630/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("引导脚本下载失败：文案给的是 127.0.0.1，不是公网地址", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], {
+			STUB_METADATA_IP: "203.0.113.10",
+			STUB_INSTALL_SH_FAIL: "1",
+		});
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /无法下载 http:\/\/127\.0\.0\.1:9630\/install\.sh/);
+		assert.doesNotMatch(result.stderr, /无法下载 http:\/\/203\.0\.113\.10/);
+		assert.ok(failBodies(env).some((body) => body.errorCode === "daemon.bootstrap_failed"));
+		assert.match(result.stderr, /联系我们/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("信号退出：on_exit 先清理临时源，再上报中断", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const apt = join(dir, "apt-tmp.list");
+		const dnf = join(dir, "dnf-tmp");
+		mkdirSync(dnf);
+		writeFileSync(apt, "deb http://example.test stable main\n");
+		const script = [
+			extractFunction("cleanup_temp_sources"),
+			extractFunction("on_exit"),
+			"report_failure() { printf 'REPORT %s\n' \"$1\"; }",
+			"APT_TMP_SOURCE='" + apt + "'",
+			"DNF_TMP_REPODIR='" + dnf + "'",
+			"REPORTED=0",
+			"SUCCESS=0",
+			"set +e",
+			"( exit 130 )",
+			"on_exit",
+			"printf 'APT_LEFT=%s DNF_LEFT=%s\n' \"$( [ -e '" + apt + "' ] && echo yes || echo no )\" \"$( [ -e '" + dnf + "' ] && echo yes || echo no )\"",
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /REPORT internal\.interrupted/);
+		assert.match(result.stdout, /APT_LEFT=no DNF_LEFT=no/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("podman 壳：如实上报 podman，缺 Compose 时给出 podman 的失败码", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], { STUB_ENGINE: "podman" });
+		assert.equal(result.code, 1);
+		const start = startBodies(env).at(-1);
+		assert.equal(start.containerEngine, "podman");
+		assert.equal(start.containerEngineUsable, false);
+		assert.equal(start.containerComposeVersion, null);
+		assert.equal(failBodies(env).at(-1).errorCode, "docker.compose_missing");
+		assert.match(failBodies(env).at(-1).errorMessage, /podman/);
+		assert.match(result.stderr, /联系我们/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("有 Docker 但缺 Compose v2：usable=true、compose=null、docker.compose_missing", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], { STUB_COMPOSE_MISSING: "1" });
+		assert.equal(result.code, 1);
+		const start = startBodies(env).at(-1);
+		assert.equal(start.containerEngine, "docker");
+		assert.equal(start.containerEngineUsable, true);
+		assert.equal(start.containerComposeVersion, null);
+		assert.equal(failBodies(env).at(-1).errorCode, "docker.compose_missing");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("服务端访问不到：server.unreachable + 退出码 1 + 联系行", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], { STUB_HEALTH_FAIL: "1" });
+		assert.equal(result.code, 1);
+		assert.equal(failBodies(env).at(-1).errorCode, "server.unreachable");
+		assert.match(result.stderr, /联系我们/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("守护进程装好但没运行：daemon.not_running + 退出码 2 + 联系行", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], { STUB_SYSTEMCTL_INACTIVE: "1" });
+		assert.equal(result.code, 2);
+		assert.equal(failBodies(env).at(-1).errorCode, "daemon.not_running");
+		assert.match(result.stderr, /联系我们/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+
+test("Docker 数据目录普通用户读不到：有免密 sudo 时仍能量到真实磁盘", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const deployRoot = join(dir, "deploy-root");
+		const dockerRoot = join(dir, "docker-root");
+		mkdirSync(deployRoot);
+		mkdirSync(dockerRoot);
+		const script = extractFunction("disk_free_gb") + "\n" +
+			"ENGINE=docker ENGINE_USABLE=true SUDO=sudo DEPLOY_ROOT='" + deployRoot + "'\n" +
+			"disk_free_gb\n";
+		const result = await runBash(
+			dir,
+			"export PATH=\"" + env.bin + ":$PATH\"\nexport STUB_LOG=" + env.env.STUB_LOG + "\nexport STUB_DF_DENY=1\nexport STUB_SUDO_OK=1\nexport STUB_DOCKER_ROOT='" + dockerRoot + "'\n" + script,
+		);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout.trim(), /^[0-9]+$/);
+		const log = readFileSync(env.env.STUB_LOG, "utf8");
+		assert.match(log, new RegExp("sudo -n df -Pk " + dockerRoot));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+

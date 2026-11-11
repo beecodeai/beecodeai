@@ -59,6 +59,10 @@
 
 - 顶层模块只有 `daemon` / `server` / `webapp` / `deploy` 四个，彼此严格禁止 import（源码、测试、构建脚本都算）；跨模块只走子进程/CLI、HTTP/WS 或进程间文件（env/marker/JSON）。测试数据随属主模块存放，跨模块只按路径读取。断言与口径见 `webapp/tests/e2e/system-boundaries.test.mjs`，随 `webapp npm run test:acceptance:local` 执行。
 
+### 安装器验收（只验当前代码库）
+
+安装器（`deploy/installer/install-quick.sh`）的验收只验当前代码库：`deploy/install-quick.test.mjs` 用临时 HOME + PATH 替身跑仓库里的真实脚本，不连正式站点、不依赖云端或线上部署；上报 origin 覆盖到本地监听，接口不可用也要求安装成功。真实 Docker / systemd 行为在干净 VM 上用本机资源验（本地镜像仓库 + 当前代码构建的 daemon 制品）。
+
 ## 前端
 
 ### React key

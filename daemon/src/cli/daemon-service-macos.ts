@@ -142,9 +142,9 @@ export function resolveMacOSInstallTarget(
   existingOwner: string | undefined,
   deployment: string,
 ): MacOSInstallTarget {
-  const user = env.SUDO_USER?.trim()
-  if (!user || user === 'root')
-    throw operationFailed('SUDO_USER must identify the non-root install user')
+  // 没有 SUDO_USER = 直接以 root 运行（安装器已放开 root），按 root 账户安装。
+  // 有 SUDO_USER 时沿用原规则：按触发 sudo 的那个用户安装。
+  const user = env.SUDO_USER?.trim() || 'root'
   if (hasControlCharacters(user))
     throw operationFailed('SUDO_USER cannot contain control characters')
   if (existingOwner && existingOwner !== user) {
@@ -156,7 +156,8 @@ export function resolveMacOSInstallTarget(
       throw operationFailed('macOS account values cannot contain control characters')
   }
   if (account.user !== user) throw operationFailed('account database returned a different user')
-  if (!Number.isSafeInteger(account.uid) || account.uid <= 0) throw operationFailed('invalid uid')
+  if (!Number.isSafeInteger(account.uid) || account.uid < 0) throw operationFailed('invalid uid')
+  if (account.uid === 0 && account.user !== 'root') throw operationFailed('invalid uid')
   if (!Number.isSafeInteger(account.gid) || account.gid < 0) throw operationFailed('invalid gid')
   if (!isAbsolute(account.home)) throw operationFailed('invalid home')
   if (!isAbsolute(account.shell)) throw operationFailed('invalid shell')

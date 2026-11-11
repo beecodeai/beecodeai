@@ -1,0 +1,44 @@
+# 安装器失败码：一行一个，允许行尾注释。
+# 构建期用它校验 install-quick.sh：任何 fail / report_failure 的首参必须是这里的码（或运行时的变量）。
+# 阶段 = 前缀；新增码先加到这里，再加到安装器与站点契约。
+config.invalid_flag
+config.invalid_name
+config.invalid_port
+config.invalid_url
+config.deployment_mismatch
+config.dir_unreadable
+config.external_network_missing
+config.only_server_incomplete
+system.os_unsupported
+system.arch_unsupported
+docker.missing
+docker.not_running
+docker.unsupported_platform
+docker.sudo_missing
+docker.autoinstall_unsupported
+docker.repo_unreachable
+docker.repo_missing
+docker.repo_key_failed
+docker.deps_failed
+docker.install_failed
+docker.compose_missing
+docker.info_failed
+images.pull_failed
+images.offline_missing
+images.import_failed
+images.import_unusable
+database.start_failed
+database.ready_timeout
+search.start_failed
+search.ready_timeout
+server.start_failed
+server.ready_timeout
+server.external_deps_timeout
+server.unreachable
+daemon.precondition_missing
+daemon.bootstrap_failed
+daemon.not_running
+daemon.config_mismatch
+internal.missing_code
+internal.crashed
+internal.interrupted

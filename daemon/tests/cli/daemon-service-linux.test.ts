@@ -2,14 +2,21 @@ import { describe, expect, it } from 'vitest'
 import { LinuxDaemonService, resolveLinuxInstallTarget } from '../../src/cli/daemon-service-linux'
 
 describe('Linux daemon service', () => {
-  it('resolves the original sudo user and rejects ambiguous root installs', () => {
+  it('resolves the original sudo user and allows a direct root install', () => {
+    expect(
+      resolveLinuxInstallTarget(
+        {},
+        () => 'root:x:0:0:root:/root:/bin/bash',
+        () => 'root:x:0:',
+      ),
+    ).toEqual({ user: 'root', group: 'root', uid: 0, gid: 0, home: '/root' })
     expect(() =>
       resolveLinuxInstallTarget(
-        { SUDO_USER: '' },
+        { SUDO_USER: 'ghost' },
         () => '',
         () => '',
       ),
-    ).toThrow(/SUDO_USER/)
+    ).toThrow(/passwd/)
 
     expect(
       resolveLinuxInstallTarget(

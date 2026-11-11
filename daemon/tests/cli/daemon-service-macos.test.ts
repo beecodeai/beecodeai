@@ -68,11 +68,14 @@ describe('macOS install target', () => {
     )
   })
 
-  it('rejects ambiguous root installs and a different existing owner', () => {
-    expect(() => resolveMacOSInstallTarget({}, readAccount, undefined, 'v6')).toThrow(/SUDO_USER/)
-    expect(() =>
+  it('allows a direct root install and still rejects a different existing owner', () => {
+    expect(resolveMacOSInstallTarget({}, readAccount, undefined, 'v6')).toMatchObject({
+      user: 'root',
+      executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+    })
+    expect(
       resolveMacOSInstallTarget({ SUDO_USER: 'root' }, readAccount, undefined, 'v6'),
-    ).toThrow(/SUDO_USER/)
+    ).toMatchObject({ user: 'root' })
     expect(() =>
       resolveMacOSInstallTarget({ SUDO_USER: 'alice' }, readAccount, 'bob', 'v6'),
     ).toThrow(/belongs to bob/)

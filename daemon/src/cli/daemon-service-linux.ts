@@ -52,9 +52,9 @@ export function resolveLinuxInstallTarget(
   readPasswd: (user: string) => string,
   readGroup: (gid: number) => string,
 ): LinuxInstallTarget {
-  const user = env.SUDO_USER?.trim()
-  if (!user || user === 'root')
-    throw operationFailed('SUDO_USER must identify the non-root install user')
+  // 没有 SUDO_USER = 直接以 root 运行（安装器已放开 root），按 root 账户安装。
+  // 有 SUDO_USER 时沿用原规则：按触发 sudo 的那个用户安装。
+  const user = env.SUDO_USER?.trim() || 'root'
   const fields = readPasswd(user).trim().split(':')
   if (fields.length < 7 || fields[0] !== user)
     throw operationFailed('invalid passwd entry for SUDO_USER')

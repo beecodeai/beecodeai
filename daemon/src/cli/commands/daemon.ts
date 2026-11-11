@@ -223,10 +223,11 @@ function linuxDaemonService(
       execFileSync('systemctl', args, { stdio: 'inherit' })
     },
     runSudo: async (args) => {
-      execFileSync('sudo', args, { stdio: 'inherit' })
+      if (args.length === 0) return
+      execPrivileged(args[0], args.slice(1))
     },
     removeUnit: async () => {
-      execFileSync('sudo', ['rm', '-f', serviceFile], { stdio: 'inherit' })
+      execPrivileged('rm', ['-f', serviceFile])
     },
     unitExists: async () => existsSync(serviceFile),
     readActive: async () => {
@@ -578,6 +579,13 @@ function copyRootExecutable(source: string, destination: string): void {
   }
 }
 
+/** root 时直接执行；非 root 时走 sudo（安装期本来就以 root 跑，没有 sudo 也不该失败）。 */
+function execPrivileged(command: string, args: string[]): void {
+  if (typeof process.getuid === 'function' && process.getuid() === 0)
+    execFileSync(command, args, { stdio: 'inherit' })
+  else execFileSync('sudo', [command, ...args], { stdio: 'inherit' })
+}
+
 /** Linux 桌面端安装/卸载的进程内依赖（安装期 root，卸载期 sudo）。 */
 function linuxDesktopService(deployment: string): LinuxDesktopService {
   return new LinuxDesktopService(deployment, {
@@ -587,13 +595,14 @@ function linuxDesktopService(deployment: string): LinuxDesktopService {
       execFileSync('systemctl', args, { stdio: 'inherit' })
     },
     runSudo: async (args) => {
-      execFileSync('sudo', args, { stdio: 'inherit' })
+      if (args.length === 0) return
+      execPrivileged(args[0], args.slice(1))
     },
     removeFiles: async (paths) => {
-      execFileSync('sudo', ['rm', '-f', ...paths], { stdio: 'inherit' })
+      execPrivileged('rm', ['-f', ...paths])
     },
     removeDirectory: async (directory) => {
-      execFileSync('sudo', ['rm', '-rf', directory], { stdio: 'inherit' })
+      execPrivileged('rm', ['-rf', directory])
     },
     exists: async (path) => existsSync(path),
   })
@@ -726,8 +735,7 @@ export function ensureDesktopTimerActive(
   // daemon start/restart 的 service 操作走 runSudo；host timer 的 enable 同样需要 root，
   // 用 sudo 保持与 LinuxDaemonService 一致（注入的 runSystemctl 仍是 systemctl 参数）。
   const runSystemctl =
-    options.runSystemctl ??
-    ((args: string[]) => execFileSync('sudo', ['systemctl', ...args], { stdio: 'inherit' }))
+    options.runSystemctl ?? ((args: string[]) => execPrivileged('systemctl', args))
   runSystemctl(['enable', '--now', timer])
   return true
 }
