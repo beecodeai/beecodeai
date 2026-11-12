@@ -105,6 +105,13 @@ function mentionUser(id: number): string {
   return `[@User](mention://user/${id})`
 }
 
+/** 用户先说话：Agent 的回复评论要锚在一条用户消息上。 */
+async function userSays(content: string): Promise<number> {
+  const result = await rpc('comment/create', { taskId: 1, content })
+  expect(result.response.status).toBe(200)
+  return Number(result.body.id)
+}
+
 /** 发卡；用 attachmentRefs 越过卡附件机械校验（本测试只关心状态机）。 */
 async function postCard(action: 'proposal' | 'acceptance'): Promise<number> {
   const result = await agentRpc('comment/create', {
@@ -328,9 +335,11 @@ describe('呈报审查门禁', () => {
   })
 
   it('accept @ 用户的汇报 → 200', async () => {
+    const anchor = await userSays('进展怎么样')
     const report = await agentRpc('comment/create', {
       taskId: 1,
       content: `汇报 ${mentionUser(humanId)}`,
+      reactionToEventId: anchor,
     })
     expect(report.response.status).toBe(200)
 
@@ -338,9 +347,11 @@ describe('呈报审查门禁', () => {
   })
 
   it('accept 可以带审查意见，带正文时写成 comment 事件', async () => {
+    const anchor = await userSays('进展怎么样')
     const report = await agentRpc('comment/create', {
       taskId: 1,
       content: `汇报 ${mentionUser(humanId)}`,
+      reactionToEventId: anchor,
     })
     expect(report.response.status).toBe(200)
 
@@ -361,9 +372,11 @@ describe('呈报审查门禁', () => {
   })
 
   it('accept 短正文按轻回复落成 reaction，保留正文', async () => {
+    const anchor = await userSays('进展怎么样')
     const report = await agentRpc('comment/create', {
       taskId: 1,
       content: `汇报 ${mentionUser(humanId)}`,
+      reactionToEventId: anchor,
     })
     expect(report.response.status).toBe(200)
 
@@ -395,9 +408,11 @@ describe('呈报审查门禁', () => {
     )
     await target.syncIdentities()
 
+    const anchor = await userSays('[@Agent 2](mention://agent/2) 你直接回我')
     const report = await agentRpcAs(2, 'comment/create', {
       taskId: 1,
       content: `汇报 ${mentionUser(humanId)}`,
+      reactionToEventId: anchor,
     })
     expect(report.response.status).toBe(200)
 

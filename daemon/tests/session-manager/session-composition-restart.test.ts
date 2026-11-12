@@ -833,7 +833,9 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(prompts[1]).toContain('event-2')
     // 中途加入第二名 Agent 后：投递标注改按 catch-up 页下发的实时名单，
     // 不再使用会话启动时「只有自己」的快照。
-    expect(prompts[1]).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+    expect(prompts[1]).toContain(
+      '<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>',
+    )
     database.closeDatabase()
   })
 

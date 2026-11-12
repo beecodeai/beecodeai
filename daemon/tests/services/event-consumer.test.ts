@@ -665,7 +665,9 @@ describe('consumeEvents', () => {
       1,
     )
 
-    expect(batches[0].text).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+    expect(batches[0].text).toContain(
+      '<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>',
+    )
   })
 
   it('成员中途变化：广播标注跟随投递上下文的实时名单', async () => {
@@ -699,7 +701,7 @@ describe('consumeEvents', () => {
     // 任务中途加入 reviewer：下一批投递改用实时名单，广播不再隐式 @ 自己
     deliveryContext.agentIds = [529838, 657382]
     expect(await deliver(302, '全员注意')).toContain(
-      '<mention-targets>未 @ 任何人</mention-targets>',
+      '<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>',
     )
 
     // reviewer 被暂停后只剩一个在岗 Agent：恢复隐式 @

@@ -51,7 +51,7 @@ export type TaskEventInput =
       workflowAction?: string
       oldStage?: string
       newStage?: string
-      /** reviewer reject：指向被审评论。 */
+      /** 回复评论 / 审查退回：指向被回复或受审的事件。 */
       reactionToEventId?: number
     })
   | (Base & { type: 'auto_follow_up' | 'pull_request_merged'; content: string })
@@ -235,9 +235,10 @@ export async function recordTaskEvent(
       reactionToEventId:
         input.type === 'reaction'
           ? input.reactionToEventId
-          : input.type === 'comment' &&
-              (input.workflowAction === 'reject' || input.workflowAction === 'accept')
-            ? (workflowFields.reactionToEventId ?? null)
+          : input.type === 'comment'
+            ? input.workflowAction === 'reject' || input.workflowAction === 'accept'
+              ? (workflowFields.reactionToEventId ?? null)
+              : (input.reactionToEventId ?? null)
             : null,
     })
     .returning()

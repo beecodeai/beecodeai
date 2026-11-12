@@ -402,7 +402,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<user-comment id="1" author="未知用户" time="${BASE_TIME_STR}"><content><![CDATA[简单讲讲]]></content></user-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<user-comment id="1" author="未知用户" time="${BASE_TIME_STR}"><content><![CDATA[简单讲讲]]></content></user-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 
@@ -417,7 +417,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         userNames: new Map([[4017, '张三']]),
       })
       expect(out).toBe(
-        `<user-comment id="1" author="[张三](mention://user/4017)" time="${BASE_TIME_STR}"><content><![CDATA[多人账号评论]]></content></user-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<user-comment id="1" author="[张三](mention://user/4017)" time="${BASE_TIME_STR}"><content><![CDATA[多人账号评论]]></content></user-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
       expect(out).not.toContain('mention://agent/4017')
     })
@@ -498,7 +498,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<system-notification id="1" time="${BASE_TIME_STR}"><content><![CDATA[系统通知内容]]></content></system-notification>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<system-notification id="1" time="${BASE_TIME_STR}"><content><![CDATA[系统通知内容]]></content></system-notification>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 
@@ -511,7 +511,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" time="${BASE_TIME_STR}"><content><![CDATA[我处理一下]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" time="${BASE_TIME_STR}"><content><![CDATA[我处理一下]]></content></agent-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 
@@ -524,7 +524,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toBe(
-        `<agent-comment id="1" author="[未知 Agent](mention://agent/529838)(你)" time="${BASE_TIME_STR}"><content><![CDATA[我来处理]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/529838)(你)" time="${BASE_TIME_STR}"><content><![CDATA[我来处理]]></content></agent-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 
@@ -604,7 +604,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         ],
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<user-comment id="1" author="未知用户" time="${BASE_TIME_STR}"><content><![CDATA[交接说明]]></content><agent-changes executor-from="[未知 Agent](mention://agent/1)" executor-to="[未知 Agent](mention://agent/2)" paused="[未知 Agent](mention://agent/1)" /></user-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<user-comment id="1" author="未知用户" time="${BASE_TIME_STR}"><content><![CDATA[交接说明]]></content><agent-changes executor-from="[未知 Agent](mention://agent/1)" executor-to="[未知 Agent](mention://agent/2)" paused="[未知 Agent](mention://agent/1)" /></user-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
   })
@@ -821,7 +821,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '大家看看这个方案',
       })
       const out = formatTaskEvent(event, 529838)
-      expect(out).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+      expect(out).toContain(
+        '<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>',
+      )
     })
 
     it('单 Agent 任务 + 没 @ 任何人 → 渲染为 selfAgentId(你)', () => {
@@ -846,7 +848,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '我来处理',
       })
       const out = formatTaskEvent(event, 529838, true)
-      expect(out).toContain('<mention-targets>未 @ 任何人</mention-targets>')
+      expect(out).toContain(
+        '<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>',
+      )
       expect(out).not.toContain(
         '<mention-targets>[@未知 Agent](mention://agent/529838)(你)</mention-targets>',
       )
@@ -979,7 +983,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         newStage: 'discussing',
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="proposal" stage="discussing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 提案正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="proposal" stage="discussing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 提案正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 
@@ -994,7 +998,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         newStage: 'developing',
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="acceptance" stage="developing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 验收正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="acceptance" stage="developing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 验收正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 
@@ -1049,7 +1053,7 @@ describe('formatTaskEvent — XML 格式化', () => {
           taskTitles: new Map([[1012, '来源任务标题']]),
         }),
       ).toBe(
-        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="confirm" stage="discussing → developing" time="${BASE_TIME_STR}" from-task="[来源任务标题](mention://task/1012)"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="confirm" stage="discussing → developing" time="${BASE_TIME_STR}" from-task="[来源任务标题](mention://task/1012)"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 
@@ -1065,7 +1069,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         ],
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<workflow-action id="1" author="未知用户" action="confirm" stage="discussing → developing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="[未知 Agent](mention://agent/529838)(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="未知用户" action="confirm" stage="discussing → developing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="[未知 Agent](mention://agent/529838)(你)" /></workflow-action>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
       )
     })
 

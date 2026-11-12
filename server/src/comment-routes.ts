@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { assertAttachmentRefMatches } from './attachment-resolve.js'
 import { recordAuditStandalone, requireAuditActor } from './audit.js'
+import { assertCanBriefUser } from './briefing-authorization.js'
 import { numberArray, objectNotFound, parse, type Register } from './business-shared.js'
 import { agents, attachments, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
@@ -89,7 +90,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       attachmentRefs: z.array(z.string()).optional(),
       workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
       agentChanges: z.array(taskAgentChangeSchema).min(1).optional(),
-      // 带此字段即为轻回复（type='reaction'），指向同任务内一条既有事件。
+      // 带此字段：正文 ≤8 字节为轻回复（type='reaction'），更长是回复评论（type='comment'）。
       reactionToEventId: z.number().int().positive().optional(),
     }),
     raw,
@@ -98,18 +99,18 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const actor = await resolveRepoReadActor(ctx)
   const hasAgentChanges = input.agentChanges !== undefined
   const isAccept = input.workflowAction === 'accept'
-  // 轻回复 = 有指针且无流程动作；带 workflowAction 的指针（accept / reviewer reject）走 applyWorkflow。
-  const isPlainReaction =
+  // 带指针且无流程动作：短正文是轻回复，长正文是回复评论。附件/成员变更互斥、空白正文拒绝，行为不变。
+  const hasReactionTarget =
     input.reactionToEventId !== undefined && input.workflowAction === undefined
-  if (isPlainReaction) {
-    if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
-      throw new RpcError('InvalidParams', '轻回复不能与智能体变更或附件同时提交')
-    if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > LIGHT_REPLY_MAX_BYTES)
-      throw new RpcError(
-        'InvalidParams',
-        `轻回复内容必须为 1-${LIGHT_REPLY_MAX_BYTES} 个 UTF-8 字节`,
-      )
+  // 附件两条路径：API 传 attachmentRefs，CLI 把 --attach 的引用拼进正文。
+  const inlineAttachmentRefs = extractAttachmentRefs(input.content)
+  if (hasReactionTarget) {
+    if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0 || inlineAttachmentRefs.size > 0)
+      throw new RpcError('InvalidParams', '回复不能与智能体变更或附件同时提交')
+    if (!input.content.trim()) throw new RpcError('InvalidParams', '回复评论必须填写内容')
   }
+  const isPlainReaction =
+    hasReactionTarget && Buffer.byteLength(input.content, 'utf8') <= LIGHT_REPLY_MAX_BYTES
   if (isAccept) {
     // accept 正文按轻回复上限分类：≤8 字节落 reaction，较长落 comment；正文正常展示。
     if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
@@ -124,7 +125,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   )
     throw new RpcError('InvalidParams', '流程动作必须填写评论内容')
 
-  const refs = isPlainReaction ? new Set<string>() : extractAttachmentRefs(input.content)
+  const refs = isPlainReaction ? new Set<string>() : inlineAttachmentRefs
   const attachmentRefs = [...refs].map((ref) => ({ ref, ...parseAttachmentRef(ref) }))
   // proposal / acceptance 呈报必须带附件且正文不超 token 上限；其余动作与普通评论不校验。
   if (input.workflowAction === 'proposal' || input.workflowAction === 'acceptance') {
@@ -198,7 +199,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       if (!isParentExecutorOf(author, authorTaskForAccess, current))
         await assertTaskAccess(tx, accessActor, input.taskId)
 
-      if (isPlainReaction) {
+      if (hasReactionTarget) {
         const [target] = await tx
           .select({ id: taskEvents.id, type: taskEvents.type })
           .from(taskEvents)
@@ -206,10 +207,10 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             and(eq(taskEvents.id, input.reactionToEventId!), eq(taskEvents.taskId, input.taskId)),
           )
           .limit(1)
-        if (!target) throw new RpcError('InvalidParams', '轻回复的目标事件不存在')
+        if (!target) throw new RpcError('InvalidParams', '回复的目标事件不存在')
         // 轻回复/任务创建事件不是可回复的消息；作为目标只会产生无法挂靠的孤立项。
         if (target.type === 'reaction' || target.type === 'task_created')
-          throw new RpcError('InvalidParams', '轻回复不能用于轻回复或任务创建事件')
+          throw new RpcError('InvalidParams', '不能回复轻回复或任务创建事件')
       }
 
       if (attachmentRefs.length > 0) {
@@ -384,6 +385,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           .set({ ownerUserId: assignedOwnerUserId })
           .where(eq(tasks.id, input.taskId))
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
+      // 谁能直接对用户说话：@ 用户必须锚定可回复的事件（用户评论、流程动作、自动跟进）。
+      // 门禁入参用正文解析出的 user id 原样，不走 activeUserIdsInOrder 的过滤。
+      await assertCanBriefUser(tx, refreshedRoot, author, input, mentions.userIds)
       const pureAgentOps =
         !input.workflowAction && !input.content.trim() && input.agentChanges !== undefined
       const agentUpdate =
@@ -431,6 +435,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 content: input.content,
                 author,
                 referencedRepoActor: accessActor,
+                ...(input.reactionToEventId === undefined
+                  ? {}
+                  : { reactionToEventId: input.reactionToEventId }),
                 ...(agentUpdate ? { agentUpdate } : {}),
               },
           changes,

@@ -169,7 +169,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--reaction-to <eventId>',
-      '回复某条任务事件：普通轻回复用 emoji 或短标记（最多 8 字节）；accept/reject 配合 --workflow-action 回复被审呈报。不能回复轻回复或任务创建事件；长度与目标类型由 server 校验',
+      '回复某条任务事件：正文 ≤8 字节为轻回复，更长是回复评论；accept/reject 配合 --workflow-action 回复被审呈报。不能回复轻回复或任务创建事件。要 @ 用户必须用它锚定一条用户说过的消息：执行者任意一条均可，审查者和其他 Agent 还要求那条消息 @ 过自己。提案/验收是例外：proposal/acceptance 直接 @ 用户，不用 --reaction-to；只有执行者能发',
     )
     .option(
       '--workflow-action <action>',

@@ -236,7 +236,7 @@ function buildMentionTargetsNode(
     if (isSoleAgent && implicitSelf) {
       return `\n<mention-targets>${escapeAttr(formatIdentity('agent', selfAgentId, selfAgentId, agentNames, true))}</mention-targets>`
     }
-    return '\n<mention-targets>未 @ 任何人</mention-targets>'
+    return '\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>'
   }
   return `\n<mention-targets>${formatAgentIds(ids, selfAgentId, agentNames, true)}</mention-targets>`
 }

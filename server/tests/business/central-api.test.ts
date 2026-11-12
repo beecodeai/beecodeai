@@ -312,7 +312,7 @@ describe('central business HTTP API', () => {
       authorType: 'user',
     })
 
-    // 长度校验只在 server：8 bytes 通过、9 bytes / 空白拒绝（批准矩阵）
+    // 长度只决定事件类型：8 bytes 及以下落轻回复，9 bytes 以上落回复评论（保留指针）
     const atLimit = await rpc('comment/create', {
       taskId: task.id,
       content: '👍🏻',
@@ -325,15 +325,22 @@ describe('central business HTTP API', () => {
       content: '👍🏻a',
       reactionToEventId: comment.id,
     })
-    expect(overLimit.response.status).toBe(400)
-    expect(overLimit.body.code).toBe('InvalidParams')
+    expect(overLimit.response.status).toBe(200)
+    expect(overLimit.body).toMatchObject({ content: '👍🏻a', reactionToEventId: comment.id })
     const tooLong = await rpc('comment/create', {
       taskId: task.id,
       content: '👍🏻👍🏻',
       reactionToEventId: comment.id,
     })
-    expect(tooLong.response.status).toBe(400)
-    expect(tooLong.body.code).toBe('InvalidParams')
+    expect(tooLong.response.status).toBe(200)
+    expect(tooLong.body).toMatchObject({ content: '👍🏻👍🏻', reactionToEventId: comment.id })
+    const longReplyEvents = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(longReplyEvents.find((event) => event.id === tooLong.body.id)).toMatchObject({
+      type: 'comment',
+      reactionToEventId: comment.id,
+    })
     const blank = await rpc('comment/create', {
       taskId: task.id,
       content: '   ',
@@ -365,7 +372,7 @@ describe('central business HTTP API', () => {
     })
     expect(reactionToReaction.response.status).toBe(400)
     expect(reactionToReaction.body.code).toBe('InvalidParams')
-    expect(String(reactionToReaction.body.message)).toContain('轻回复不能用于轻回复或任务创建事件')
+    expect(String(reactionToReaction.body.message)).toContain('不能回复轻回复或任务创建事件')
     const taskCreated = events.find((event) => event.type === 'task_created')
     if (!taskCreated) throw new Error('task_created event missing')
     const reactionToTaskCreated = await rpc('comment/create', {

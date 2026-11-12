@@ -502,4 +502,39 @@ describe('comment create CLI output', () => {
       rmSync(cwd, { recursive: true, force: true })
     }
   })
+
+  it('--reaction-to 原样转发给 server', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'comment',
+        'create',
+        '--task-id',
+        '1019',
+        '--content',
+        '[@boss](mention://user/1) 进展',
+        '--reaction-to',
+        '77',
+      ],
+      { id: 12, taskId: 1019 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests[0].body).toMatchObject({ reactionToEventId: 77 })
+  })
+
+  it('server 拒绝 @ 用户时透出门禁报文并非零退出', async () => {
+    const message =
+      '要 @ 用户，请用 --reaction-to 回复一条用户说过的消息；执行者也可以回复流程动作或自动跟进。审查者和其他 Agent 还要求那条消息 @ 过自己。'
+    const { result } = await runWithRoutedResponses(
+      ['comment', 'create', '--task-id', '1019', '--content', '[@boss](mention://user/1) 进展'],
+      (request) => {
+        if (request.url.includes('/api/daemon/session/readUnread'))
+          return { text: '', count: 0, injectedCount: 0, throughEventId: 0 }
+        return Response.json({ code: 'BRIEFING_NOT_ALLOWED', message }, { status: 403 })
+      },
+    )
+
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stdout + result.stderr).toContain(message)
+  })
 })
