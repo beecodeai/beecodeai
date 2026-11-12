@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
 import { toast } from 'sonner'
+import { ImageAnnotateIcon } from '@/components/tasks/image-annotate-icon'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
@@ -39,16 +40,20 @@ interface ImagePreviewContentProps {
     onNext: () => void
   }
   nested?: boolean
+  /** 任务页传入时，App 托管图片的菜单出现「图片标注」 */
+  onAnnotateImage?: (item: { src: string; name: string }) => void
 }
 
 function ImagePreviewActions({
   url,
   attachmentSrc,
   filename,
+  onAnnotate,
 }: {
   url: string
   attachmentSrc?: string
   filename?: string
+  onAnnotate?: () => void
 }) {
   const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
@@ -75,6 +80,14 @@ function ImagePreviewActions({
         sideOffset={8}
         className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
       >
+        {onAnnotate && (
+          <MenuButton onClick={onAnnotate}>
+            <span className="shrink-0 text-slate-400">
+              <ImageAnnotateIcon size={16} />
+            </span>
+            <span>图片标注</span>
+          </MenuButton>
+        )}
         {fileResourceSrc && (
           <MenuButton onClick={() => void downloadPreviewFile(fileResourceSrc, filename)}>
             <Download size={16} className="shrink-0 text-slate-400" />
@@ -167,6 +180,7 @@ export function ImagePreviewContent({
   onClose,
   navigation,
   nested,
+  onAnnotateImage,
 }: ImagePreviewContentProps) {
   const effectiveFilename =
     filename ||
@@ -183,12 +197,24 @@ export function ImagePreviewContent({
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(() =>
     isFileResourceUrl(url) ? null : url,
   )
+  // 图片真正 load 成功后才允许进标注：HEIC/TIFF 在 onError 之前菜单就已经能点，
+  // 只按 resolvedUrl 判断会把用户送进白屏标注页。
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
   // 解析与探测结果只在这张图仍然有效时落地，切图后丢弃过期结果。
   const requestSeq = useRef(0)
   // 同一次预览只重签一次；第二次加载失败才回服务端查元数据。
   const retried = useRef(false)
   const canPrevious = Boolean(navigation && navigation.index > 0)
   const canNext = Boolean(navigation && navigation.index < navigation.count - 1)
+  const imageLoaded = resolvedUrl !== null && loadedUrl === resolvedUrl
+  const annotate =
+    onAnnotateImage && fileRef && resolvedUrl && imageLoaded && !failure
+      ? () =>
+          onAnnotateImage({
+            src: resolvedUrl,
+            name: effectiveFilename || '图片标注',
+          })
+      : undefined
 
   useEffect(() => {
     requestSeq.current += 1
@@ -310,6 +336,7 @@ export function ImagePreviewContent({
             url={url}
             attachmentSrc={attachmentSrc}
             filename={effectiveFilename}
+            onAnnotate={annotate}
           />
         }
       />
@@ -363,6 +390,9 @@ export function ImagePreviewContent({
                     alt={alt ?? '预览'}
                     className="max-h-full max-w-full select-none object-contain"
                     draggable={false}
+                    onLoad={() => {
+                      if (resolvedUrl) setLoadedUrl(resolvedUrl)
+                    }}
                     onError={fileRef ? handleLoadError : undefined}
                   />
                 </TransformComponent>

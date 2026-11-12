@@ -19,6 +19,8 @@ interface AttachmentPreviewContentProps {
     onPrevious: () => void
     onNext: () => void
   }
+  /** 任务页传入时，App 托管图片可进标注 */
+  onAnnotateImage?: (item: { src: string; name: string }) => void
 }
 
 export function AttachmentPreviewContent({
@@ -29,6 +31,7 @@ export function AttachmentPreviewContent({
   onMentionClick,
   onPullRequestClick,
   imageNavigation,
+  onAnnotateImage,
 }: AttachmentPreviewContentProps) {
   if (target.kind === 'image') {
     return (
@@ -42,6 +45,7 @@ export function AttachmentPreviewContent({
         onClose={onClose}
         nested={nested}
         navigation={imageNavigation}
+        onAnnotateImage={onAnnotateImage}
       />
     )
   }

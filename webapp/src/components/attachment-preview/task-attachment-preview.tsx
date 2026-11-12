@@ -18,6 +18,8 @@ interface TaskAttachmentPreviewProps {
     onPrevious: () => void
     onNext: () => void
   }
+  /** 任务页传入时，App 托管图片可进标注 */
+  onAnnotateImage?: (item: { src: string; name: string }) => void
 }
 
 export function TaskAttachmentPreview({
@@ -30,6 +32,7 @@ export function TaskAttachmentPreview({
   onMentionClick,
   onPullRequestClick,
   imageNavigation,
+  onAnnotateImage,
 }: TaskAttachmentPreviewProps) {
   return (
     <section
@@ -47,6 +50,7 @@ export function TaskAttachmentPreview({
         onMentionClick={onMentionClick}
         onPullRequestClick={onPullRequestClick}
         imageNavigation={imageNavigation}
+        onAnnotateImage={onAnnotateImage}
       />
     </section>
   )

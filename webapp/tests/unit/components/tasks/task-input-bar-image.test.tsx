@@ -8,9 +8,10 @@
  * - onTriggerMention / onUploadingChange 回调传递验证
  */
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRef } from 'react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
+import { TaskInputBar, type TaskInputBarHandle } from '@/components/tasks/task-input-bar.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
@@ -18,6 +19,25 @@ import { useTaskDraftStore } from '@/services/task-draft-store.js'
 
 // ── Mock toast (must use vi.fn() directly inside factory due to hoisting) ──
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+
+// ── Mock ImageAnnotation：只验证「预览图完成 → 上传并插入输入框」这条链路 ──
+vi.mock('@/components/tasks/image-annotation.js', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require('react')
+  const MockImageAnnotation = React.forwardRef(
+    (props: { onStrokeCountChange: (n: number) => void }, ref: any) => {
+      React.useImperativeHandle(ref, () => ({
+        undo: () => 1,
+        toBlob: async () => new Blob(['annotated'], { type: 'image/jpeg' }),
+      }))
+      React.useEffect(() => {
+        props.onStrokeCountChange(1)
+      }, [props.onStrokeCountChange])
+      return React.createElement('div', { 'data-testid': 'image-annotation-mock' })
+    },
+  )
+  return { ImageAnnotation: MockImageAnnotation }
+})
 
 // ── Mock MentionEditor ──
 const editorMethods = vi.hoisted(() => ({
@@ -374,6 +394,33 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith('请使用\n\n[🔑 临时凭证.txt](mention://credential/43)'),
     )
+  })
+
+  it('预览图标注完成 → 上传新图并在光标处插入，回调关闭预览', async () => {
+    const ref = createRef<TaskInputBarHandle>()
+    const onInserted = vi.fn()
+    mockUpload.mockResolvedValue(
+      uploaded(new File(['x'], '图.jpg', { type: 'image/jpeg' }), 'att-x'),
+    )
+    render(<TaskInputBar ref={ref} {...PROPS} />)
+
+    act(() => {
+      ref.current?.annotatePreviewImage({
+        src: 'https://server.test/api/attachment/1.png',
+        name: '图.png',
+        onInserted,
+      })
+    })
+
+    expect(await screen.findByTestId('image-annotation-mock')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('完成'))
+
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledOnce())
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: '图.jpg', type: 'image' })],
+      { focus: false },
+    )
+    await waitFor(() => expect(onInserted).toHaveBeenCalledOnce())
   })
 
   // ═══ 粘贴 ═══

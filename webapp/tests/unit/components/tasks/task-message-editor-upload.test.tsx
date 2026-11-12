@@ -101,6 +101,24 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     return render(<Harness />)
   }
 
+  it('native screenshot entry still calls its handler and is disabled while annotating', () => {
+    const onScreenshot = vi.fn()
+    const baseProps = {
+      taskId: 1,
+      text: '',
+      onTextChange: () => undefined,
+      attachments: [],
+      onAttachmentsChange: () => undefined,
+    }
+    const { rerender } = render(<TaskMessageEditor {...baseProps} onScreenshot={onScreenshot} />)
+
+    fireEvent.click(screen.getByTitle('图片标注'))
+    expect(onScreenshot).toHaveBeenCalledOnce()
+
+    rerender(<TaskMessageEditor {...baseProps} annotating onScreenshot={onScreenshot} />)
+    expect(screen.getByTitle('图片标注')).toBeDisabled()
+  })
+
   it('uploads before the Server has created the Task without taskId', async () => {
     const file = new File(['abc'], 'report.txt', { type: 'text/plain' })
     upload.mockResolvedValue(attachment(file, '0198a123-4567-7890-abcd-ef0123456789'))

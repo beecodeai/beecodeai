@@ -21,7 +21,15 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -66,6 +74,19 @@ import { useTaskStore } from '@/services/task-store.js'
 import { useUserStore } from '@/services/user-store.js'
 import { bytesToBase64 } from '@/utils/credential-files'
 import { isTouchPrimary } from '@/utils/platform'
+
+export interface TaskInputBarHandle {
+  /** 用当前预览的图进入标注；完成时插入评论输入框，onInserted 用来关掉预览栈 */
+  annotatePreviewImage: (item: { src: string; name: string; onInserted?: () => void }) => void
+}
+
+interface AnnotationState {
+  /** 草稿内联图有 key；预览图标注没有草稿节点 */
+  key: string | null
+  src: string
+  name: string
+  onInserted?: () => void
+}
 
 interface TaskInputBarProps {
   taskId: number
@@ -129,49 +150,53 @@ function extractMentionedAgentIds(content: string): number[] {
   return [...ids]
 }
 
-export function TaskInputBar({
-  taskId,
-  onSend,
-  onCloseTask,
-  onReopenTask,
-  onTrigger,
-  sending,
-  isClosed,
-  isRecurring = false,
-  hasSessions = false,
-  sessionsLoaded = true,
-  triggering = false,
-  closing = false,
-  reopening = false,
-  agents = [],
-  currentWorkflowStage = 'discussing',
-  privilegedMode = false,
-  repoId,
-  task,
-  autoFollowUpEnabled = false,
-  autoFollowUpPending = false,
-  onToggleAutoFollowUp,
-  currentUserId,
-  onAttachmentPreview,
-}: TaskInputBarProps) {
+export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(function TaskInputBar(
+  {
+    taskId,
+    onSend,
+    onCloseTask,
+    onReopenTask,
+    onTrigger,
+    sending,
+    isClosed,
+    isRecurring = false,
+    hasSessions = false,
+    sessionsLoaded = true,
+    triggering = false,
+    closing = false,
+    reopening = false,
+    agents = [],
+    currentWorkflowStage = 'discussing',
+    privilegedMode = false,
+    repoId,
+    task,
+    autoFollowUpEnabled = false,
+    autoFollowUpPending = false,
+    onToggleAutoFollowUp,
+    currentUserId,
+    onAttachmentPreview,
+  },
+  ref,
+) {
   const runtime = useOptionalAppRuntime()
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const annotationRef = useRef<ImageAnnotationHandle>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  const [annotation, setAnnotation] = useState<{ key: string; src: string; name: string } | null>(
-    null,
-  )
+  const [annotation, setAnnotation] = useState<AnnotationState | null>(null)
   const [annotationStrokes, setAnnotationStrokes] = useState(0)
   const [annotationSaving, setAnnotationSaving] = useState(false)
   const [screenshotBusy, setScreenshotBusy] = useState(false)
   const screenshotBusyRef = useRef(false)
   // 标注浮层要正好盖住输入卡以上的区域：用输入卡的实测顶部定位，键盘弹起、安全区变化都跟着走。
-  const [cardTop, setCardTop] = useState(0)
+  const [cardRect, setCardRect] = useState({ top: 0, left: 0, width: 0 })
 
   useEffect(() => {
     const el = cardRef.current
     if (!el) return
-    const update = () => setCardTop(el.getBoundingClientRect().top)
+    const update = () => {
+      const rect = el.getBoundingClientRect()
+      setCardRect({ top: rect.top, left: rect.left, width: rect.width })
+    }
     update()
     const ro = new ResizeObserver(update)
     ro.observe(el)
@@ -204,12 +229,36 @@ export function TaskInputBar({
     setAnnotationStrokes(0)
   }, [])
 
+  const annotatePreviewImage = useCallback(
+    (item: { src: string; name: string; onInserted?: () => void }) => {
+      setAnnotationStrokes(0)
+      setAnnotation({ key: null, ...item })
+    },
+    [],
+  )
+
+  useImperativeHandle(ref, () => ({ annotatePreviewImage }), [annotatePreviewImage])
+
   // 保存中也要能关：把人困在「保存中…」里比「关掉后后台继续」更糟。
   // 关掉后上传继续跑，成功就替换节点、失败就回落并提示，状态不会半途丢。
   // 标注页是覆盖层：返回键由它先消费（和下载 sheet 等同一个机制），不退路由、不动历史。
   useEffect(() => {
     if (!annotation) return
     return pushOverlayBackHandler(closeAnnotation)
+  }, [annotation, closeAnnotation])
+
+  // 标注页在最上层：Esc 先关标注，别让下面的预览把整层预览一起关掉。
+  // 用 capture 抢在 usePreviewHistory 的 window keydown（bubble）之前。
+  useEffect(() => {
+    if (!annotation) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      closeAnnotation()
+    }
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [annotation, closeAnnotation])
 
   const handleScreenshot = useCallback(async () => {
@@ -251,9 +300,19 @@ export function TaskInputBar({
       // 改名会让草稿里的名字在保存前后跳变，也和直接截图的命名格式对不上。
       const baseName = (annotation.name || '图片标注').replace(/\.[^.]+$/, '') || '图片标注'
       const file = new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
-      // 失败提示由 replaceInlineImage 统一给（超时/失败两种文案），这里不重复弹
-      const ok = await editorRef.current?.replaceInlineImage(annotation.key, file)
-      if (ok) closeAnnotation()
+      if (annotation.key) {
+        // 草稿图：替换原节点；失败提示由 replaceInlineImage 统一给
+        const ok = await editorRef.current?.replaceInlineImage(annotation.key, file)
+        if (ok) closeAnnotation()
+        return
+      }
+      // 预览图：先上传，成功后在光标处插入新图；失败留在标注页
+      const ok = await editorRef.current?.insertAnnotatedImage(file)
+      if (ok) {
+        const afterInsert = annotation.onInserted
+        closeAnnotation()
+        afterInsert?.()
+      }
     } finally {
       setAnnotationSaving(false)
     }
@@ -389,8 +448,8 @@ export function TaskInputBar({
     if (!canSend) return
     // 有未保存的标注时不许发：按钮那边是灰的，但 Ctrl/⌘+Enter 走同一个函数，
     // 只靠 disabled 会绕过——评论带着没标注的原图发出去，标注白画了。
-    if (annotation && annotationStrokes > 0) {
-      toast.error('先点「完成」保存标注，再发送')
+    if (annotation && (annotation.key === null || annotationStrokes > 0)) {
+      toast.error(annotation.key === null ? '先关闭标注，再发送' : '先点「完成」保存标注，再发送')
       return
     }
     if (sending || isUploadingRef.current || isSendingTemporaryCredentials) return
@@ -707,8 +766,8 @@ export function TaskInputBar({
                 sending ||
                 isUploading ||
                 isSendingTemporaryCredentials ||
-                // 没圈画时标注页等于预览态：不拦发送，直接按原图发出去
-                (annotation !== null && annotationStrokes > 0)
+                // 草稿图没圈画时等于预览态：不拦发送；预览图标注没有草稿节点，必须关掉才能发
+                (annotation !== null && (annotation.key === null || annotationStrokes > 0))
               }
               title="发送（Ctrl/⌘Enter）"
               aria-label="发送（Ctrl/⌘Enter）"
@@ -759,7 +818,10 @@ export function TaskInputBar({
       />
 
       {annotation && (
-        <div className="fixed inset-x-0 top-0 z-40" style={{ height: cardTop }}>
+        <div
+          className="fixed top-0 z-40"
+          style={{ left: cardRect.left, width: cardRect.width, height: cardRect.top }}
+        >
           <ImageAnnotation
             ref={annotationRef}
             src={annotation.src}
@@ -771,4 +833,6 @@ export function TaskInputBar({
       )}
     </div>
   )
-}
+})
+
+TaskInputBar.displayName = 'TaskInputBar'

@@ -19,7 +19,15 @@ import type { AttachmentPreviewRequestHandler } from '@/components/attachment-pr
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RepoPicker } from '@/components/repo-picker.js'
+import { isAnnotatableImage, isImageFile } from '@/components/tasks/annotatable-image.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
+import {
+  compressImageForUpload,
+  IMAGE_COMPRESS_THRESHOLD_BYTES,
+  isCompressibleImage,
+  shouldCompressImage,
+} from '@/components/tasks/image-compress.js'
+import { ImageUploadSheet } from '@/components/tasks/image-upload-sheet.js'
 import type {
   InlineAttachmentActions,
   InlineAttachmentPreviewItem,
@@ -43,6 +51,8 @@ export interface TaskMessageEditorRef {
   insertImageAndUpload: (file: File, preview?: string) => string | null
   /** 用新图替换指定节点的图片（标注完成）；成功返回 true */
   replaceInlineImage: (key: string, file: File) => Promise<boolean>
+  /** 上传标注图并在光标处插入一张新图片（预览图标注完成）；成功返回 true */
+  insertAnnotatedImage: (file: File) => Promise<boolean>
   /** 主动收起输入焦点（截图后进标注页时用，避免键盘把内容区压小） */
   blur: () => void
   /** Insert an agent mention chip at the current cursor position */
@@ -172,6 +182,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const [uploadingAttachments, setUploadingAttachments] = useState<UploadingAttachment[]>([])
     const [failedUploads, setFailedUploads] = useState<FailedUploadAttachment[]>([])
+    // 选中的图片里有 >256KB 的 JPEG/PNG 时，先弹 sheet；确认前不插入、不上传
+    const [pendingUpload, setPendingUpload] = useState<File[] | null>(null)
+    const sheetSubmittingRef = useRef(false)
+    // 分类 / 解码探测是 async 的：占位还没插进去前也要算「上传中」，否则发送快捷键会抢跑。
+    const [inlinePreparing, setInlinePreparing] = useState(0)
 
     // ── 内联附件：上传状态机（inlineAttachments 时走这条，附件条那条不动）──
     const inlineActionsRef = useRef<InlineAttachmentActions | null>(null)
@@ -199,7 +214,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     useEffect(() => {
       const blocked = inlineAttachments
-        ? inlineCounts.uploading > 0 || inlineCounts.failed > 0
+        ? inlineCounts.uploading > 0 ||
+          inlineCounts.failed > 0 ||
+          inlinePreparing > 0 ||
+          pendingUpload !== null
         : uploading || (blockOnFailedUpload && failedUploads.length > 0)
       onUploadingChange?.(blocked)
     }, [
@@ -208,7 +226,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       inlineAttachments,
       inlineCounts.failed,
       inlineCounts.uploading,
+      inlinePreparing,
       onUploadingChange,
+      pendingUpload,
       uploading,
     ])
     const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
@@ -398,7 +418,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           // 已被标注图替换：原图结果作废，晚到的 src 不能盖掉标注图
           if (replacedKeysRef.current.has(key)) return
           inlineFailedRef.current.delete(key)
-          editorRef.current?.updateAttachment(key, { status: 'ready', src: result.attachmentRef })
+          // 压缩后扩展名可能从 .png 变 .jpg：名字跟 Server 返回的文件走，别让节点名和实际文件对不上。
+          editorRef.current?.updateAttachment(key, {
+            status: 'ready',
+            src: result.attachmentRef,
+            name: result.filename,
+          })
         } catch (err) {
           // 已被标注图替换：原图晚到的失败不能把标注图的 ready 覆盖成 failed
           if (replacedKeysRef.current.has(key)) return
@@ -424,13 +449,32 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     )
 
     const uploadInline = useCallback(
-      async (files: File[]) => {
+      async (files: File[], options?: { original?: boolean }) => {
         if (files.length === 0) return
         if (!getClient()) {
           toast.error('上传服务未就绪，请稍后重试')
           return
         }
-        const oversized = files.filter((file) => file.size > ATTACHMENT_MAX_BYTES)
+        const editor = editorRef.current
+        if (!editor) {
+          toast.error('输入区未就绪，请稍后重试')
+          return
+        }
+        const original = options?.original === true
+        const accepted: File[] = []
+        const oversized: File[] = []
+        for (const file of files) {
+          if (file.size <= ATTACHMENT_MAX_BYTES) {
+            accepted.push(file)
+            continue
+          }
+          // 超限的图如果会压缩，先放行；压完仍超限时由上传错误兜底。
+          if (!original && isCompressibleImage(file)) {
+            accepted.push(file)
+            continue
+          }
+          oversized.push(file)
+        }
         if (oversized.length > 0) {
           toast.error(
             oversized.length === 1
@@ -438,40 +482,66 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               : `${oversized.length} 个文件超过 25 MiB 上限`,
           )
         }
-        const accepted = files.filter((file) => file.size <= ATTACHMENT_MAX_BYTES)
         if (accepted.length === 0) return
 
-        const items = accepted.map((file) => {
-          const key = `inline-${Date.now()}-${inlineKeyRef.current++}`
-          inlineFilesRef.current.set(key, file)
-          const isImage = file.type.startsWith('image/') && file.size <= MAX_IMAGE_PREVIEW_BYTES
-          return { key, name: file.name, type: isImage ? ('image' as const) : ('file' as const) }
-        })
-
-        // 先登记成「在上传中」，再插占位：
-        // 对账插件在插入那次事务里就会检查「uploading 但上传表没有 → 标失败」，
-        // 顺序反了会把刚开始传的项立刻标成失败。
-        const editor = editorRef.current
-        if (!editor) {
-          for (const item of items) inlineFilesRef.current.delete(item.key)
-          toast.error('输入区未就绪，请稍后重试')
-          return
-        }
-        for (const item of items) inlineActiveRef.current.add(item.key)
-        syncInlineCounts()
-
-        // 不抢焦点：从工具栏选文件时键盘本来是收着的，插入不该把键盘弹出来
-        editor.insertAttachmentPlaceholders(items, { focus: false })
-        // 小图先挂本地缩略图，不等上传完成
-        for (const item of items) {
-          if (item.type !== 'image') continue
-          const file = inlineFilesRef.current.get(item.key)
-          if (!file) continue
-          void readImagePreview(file).then((preview) => {
-            if (preview) editorRef.current?.updateAttachment(item.key, { preview })
+        setInlinePreparing((count) => count + 1)
+        try {
+          // 只有能解码的图片才进图片节点；HEIC/TIFF/PSD 等走文件节点，避免点进白屏标注。
+          const classified = await Promise.all(
+            accepted.map(async (file) => ({
+              file,
+              type: (await isAnnotatableImage(file)) ? ('image' as const) : ('file' as const),
+            })),
+          )
+          const items = classified.map(({ file, type }) => {
+            const key = `inline-${Date.now()}-${inlineKeyRef.current++}`
+            inlineFilesRef.current.set(key, file)
+            return { key, name: file.name, type }
           })
+
+          // 先登记成「在上传中」，再插占位：
+          // 对账插件在插入那次事务里就会检查「uploading 但上传表没有 → 标失败」，
+          // 顺序反了会把刚开始传的项立刻标成失败。
+          for (const item of items) inlineActiveRef.current.add(item.key)
+          syncInlineCounts()
+
+          // 不抢焦点：从工具栏选文件时键盘本来是收着的，插入不该把键盘弹出来
+          editor.insertAttachmentPlaceholders(items, { focus: false })
+          // 小图先挂本地缩略图，不等上传完成
+          for (const item of items) {
+            if (item.type !== 'image') continue
+            const file = inlineFilesRef.current.get(item.key)
+            if (!file || file.size > MAX_IMAGE_PREVIEW_BYTES) continue
+            void readImagePreview(file).then((preview) => {
+              if (preview) editorRef.current?.updateAttachment(item.key, { preview })
+            })
+          }
+
+          // 压缩和上传流水线：每张压完就传，不等整批；并发上限 2，避免多张 4K 同时解码。
+          let compressionFailed = false
+          const queue = [...items]
+          const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
+            for (;;) {
+              const item = queue.shift()
+              if (!item) break
+              const file = inlineFilesRef.current.get(item.key)
+              if (item.type === 'image' && file && !original && shouldCompressImage(file)) {
+                const result = await compressImageForUpload(file)
+                if (result.failed) compressionFailed = true
+                if (result.file !== file) {
+                  inlineFilesRef.current.set(item.key, result.file)
+                  // 压缩可能把 PNG 改成 JPG，节点名先跟着换，上传完成再用 Server 文件名校准。
+                  editorRef.current?.updateAttachment(item.key, { name: result.file.name })
+                }
+              }
+              await uploadInlineOne(item.key)
+            }
+          })
+          await Promise.all(workers)
+          if (compressionFailed) toast.error('部分图片压缩失败，已上传原图')
+        } finally {
+          setInlinePreparing((count) => count - 1)
         }
-        await Promise.all(items.map((item) => uploadInlineOne(item.key)))
       },
       [syncInlineCounts, uploadInlineOne],
     )
@@ -581,6 +651,48 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [taskId, syncInlineCounts],
     )
 
+    /** 预览图标注完成：先上传，成功后在光标处插入一张新图片；失败不落失败节点。 */
+    const insertAnnotatedImage = useCallback(
+      async (file: File): Promise<boolean> => {
+        const editor = editorRef.current
+        const client = getClient()
+        if (!editor || !client) {
+          toast.error('输入区未就绪，请稍后重试')
+          return false
+        }
+        try {
+          const result = await client.attachment.upload({
+            ...(taskId ? { taskId } : {}),
+            file,
+          })
+          const key = `inline-${Date.now()}-${inlineKeyRef.current++}`
+          // 先登记在途，避免对账插件把刚插入的 uploading 节点标成失败；插完立刻转 ready。
+          inlineActiveRef.current.add(key)
+          syncInlineCounts()
+          try {
+            editor.insertAttachmentPlaceholders([{ key, name: result.filename, type: 'image' }], {
+              focus: false,
+            })
+            editor.updateAttachment(key, {
+              status: 'ready',
+              src: result.attachmentRef,
+              name: result.filename,
+              preview: null,
+            })
+          } finally {
+            inlineActiveRef.current.delete(key)
+            syncInlineCounts()
+          }
+          return true
+        } catch (err) {
+          console.error('[TaskMessageEditor] 插入标注图失败:', err)
+          toast.error('保存失败，请重试')
+          return false
+        }
+      },
+      [syncInlineCounts, taskId],
+    )
+
     const retryUpload = useCallback(
       async (failed: FailedUploadAttachment) => {
         if (retryingRef.current) return
@@ -606,12 +718,44 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const addFiles = useCallback(
       async (files: File[]) => {
         if (inlineAttachments) {
-          await uploadInline(files)
+          // 格式本身压不了（GIF/WebP/SVG/HEIC/TIFF/PSD 等）且 >256KB：只提示一次，仍传原图。
+          if (
+            files.some(
+              (file) =>
+                file.size > IMAGE_COMPRESS_THRESHOLD_BYTES &&
+                isImageFile(file) &&
+                !isCompressibleImage(file),
+            )
+          ) {
+            toast.info('此格式暂不支持压缩，已上传原图')
+          }
+          // 选中的图里有 >256KB 的 JPEG/PNG：先让用户确认压缩 / 原图，确认前不插节点。
+          if (files.some(shouldCompressImage)) {
+            sheetSubmittingRef.current = false
+            setPendingUpload(files)
+            return
+          }
+          await uploadInline(files, { original: false })
           return
         }
         await uploadFiles(files)
       },
       [inlineAttachments, uploadFiles, uploadInline],
+    )
+
+    const cancelPendingUpload = useCallback(() => {
+      sheetSubmittingRef.current = false
+      setPendingUpload(null)
+    }, [])
+    const confirmPendingUpload = useCallback(
+      (original: boolean) => {
+        if (sheetSubmittingRef.current) return
+        sheetSubmittingRef.current = true
+        const files = pendingUpload
+        setPendingUpload(null)
+        if (files) void uploadInline(files, { original })
+      },
+      [pendingUpload, uploadInline],
     )
 
     const handleImageChange = useCallback(
@@ -875,6 +1019,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     useImperativeHandle(ref, () => ({
       insertImageAndUpload,
       replaceInlineImage,
+      insertAnnotatedImage,
       insertMention: (agentId: number, label?: string) => {
         editorRef.current?.insertMention(agentId, label)
       },
@@ -1187,6 +1332,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           onClose={() => setCredentialPickerOpen(false)}
           emptyText="暂无可用凭证"
         />
+
+        {inlineAttachments && pendingUpload !== null && (
+          <ImageUploadSheet
+            open
+            files={pendingUpload}
+            onCancel={cancelPendingUpload}
+            onUpload={confirmPendingUpload}
+          />
+        )}
 
         {/* Repo Picker */}
         <RepoPicker

@@ -13,7 +13,7 @@ import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
 import { PullRequestDetailSheet } from '@/components/tasks/pull-request-detail-sheet'
 import { TaskDetailHeader } from '@/components/tasks/task-detail-header'
-import { TaskInputBar } from '@/components/tasks/task-input-bar'
+import { TaskInputBar, type TaskInputBarHandle } from '@/components/tasks/task-input-bar'
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
@@ -78,6 +78,7 @@ export function TaskDetail() {
     entries: PreviewEntry[]
   } | null>(null)
   const nextPreviewIdRef = useRef(1)
+  const inputBarRef = useRef<TaskInputBarHandle>(null)
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   // 仅当用户自己发送评论时，才在乐观事件插入后滚动到底部一次。
   // 用于替代 followOutput：避免展开最后一条评论 / Agent 回复 / 图片加载触发自动贴底。
@@ -101,6 +102,12 @@ export function TaskDetail() {
     setPreview((current) => {
       if (!current || current.entries.length <= 1) return null
       return { ...current, entries: current.entries.slice(0, -1) }
+    })
+  }, [])
+  const annotatePreviewImage = useCallback((item: { src: string; name: string }) => {
+    inputBarRef.current?.annotatePreviewImage({
+      ...item,
+      onInserted: () => setPreview(null),
     })
   }, [])
   const handlePreviewRequest = useCallback(
@@ -384,6 +391,7 @@ export function TaskDetail() {
                 onPreviewRequest={handlePreviewRequest}
                 onMentionClick={handleMentionClick}
                 onPullRequestClick={setPullRequestLink}
+                onAnnotateImage={annotatePreviewImage}
                 imageNavigation={active ? imageNavigation : undefined}
               />
             )
@@ -391,6 +399,7 @@ export function TaskDetail() {
         </div>
 
         <TaskInputBar
+          ref={inputBarRef}
           taskId={id!}
           onSend={handleSendAndScroll}
           onCloseTask={handleClose}

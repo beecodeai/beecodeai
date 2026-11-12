@@ -876,6 +876,46 @@ describe('ImagePreviewContent fallback state', () => {
     expect(mockGetMetadata).toHaveBeenCalledWith('mention://workfile/12/346.png')
   })
 
+  it('offers annotation only for hosted file refs and passes the resolved URL', async () => {
+    const onAnnotateImage = vi.fn()
+    render(
+      <ImagePreviewContent
+        url="mention://attachment/2.png"
+        attachmentSrc="mention://attachment/2.png"
+        filename="图.png"
+        alt="图"
+        onClose={vi.fn()}
+        onAnnotateImage={onAnnotateImage}
+      />,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByAltText('图').getAttribute('src')).toContain(
+        'https://server.test/api/attachment/2.png',
+      ),
+    )
+    fireEvent.load(screen.getByAltText('图'))
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(screen.getByText('图片标注'))
+    expect(onAnnotateImage).toHaveBeenCalledWith({
+      src: expect.stringContaining('https://server.test/api/attachment/2.png'),
+      name: '图.png',
+    })
+  })
+
+  it('does not offer annotation for an external HTTP image', async () => {
+    render(
+      <ImagePreviewContent
+        url="https://example.com/photo.png"
+        alt="外链"
+        onClose={vi.fn()}
+        onAnnotateImage={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    expect(screen.queryByText('图片标注')).not.toBeInTheDocument()
+  })
+
   it('leaves a non file-reference image untouched and never probes metadata', () => {
     render(<ImagePreviewContent url="https://example.com/photo.png" alt="外链" onClose={vi.fn()} />)
 
