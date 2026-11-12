@@ -117,6 +117,12 @@ json_num_or_null() {
   case "${1:-}" in ''|*[!0-9]*) printf 'null' ;; *) printf '%s' "$1" ;; esac
 }
 
+# 访问本机服务的 curl 必须绕代理：机器级 no_proxy 可能写成 127.*（curl 不支持这种通配），
+# 走代理会拿到 502，把健康的服务端误判为不可达。
+curl_local() {
+  curl --noproxy '*' "$@"
+}
+
 report_enabled() { [ -n "${INSTALL_API_ORIGIN:-}" ]; }
 
 # 原始错误：末 3 行、单行化、去控制字符、截 300 字符（v7 上限）。
@@ -814,7 +820,7 @@ PUBLIC_URL=${PUBLIC_URL%/}
 # 本次运行开始时服务端在跑的版本；读不到就看上次完整成功的版本。
 health_build_id() {
   local body
-  body=$(curl -fsS --max-time 2 -X POST -H 'content-type: application/json' --data '{}' \
+  body=$(curl_local -fsS --max-time 2 -X POST -H 'content-type: application/json' --data '{}' \
     "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || return 1
   json_get "$body" /buildId || return 1
   [ "${JSON_TYPE:-}" = "string" ] || return 1
@@ -1263,6 +1269,16 @@ ensure_image "$SERVER_REF" "beecodeai-server.docker" "Server"
 
 # ---- 起服务 -----------------------------------------------------------------
 
+# 上次启动失败（如端口被占用）会留下没挂网络的容器：compose 会复用它，起来后解析不到
+# PostgreSQL / Meilisearch（EAI_AGAIN）。没网络的同名容器先删掉，让 compose 重新创建。
+compose_up() {
+  local name="beecodeai-$1-$DEPLOYMENT"
+  if [ "$(docker_ inspect --format '{{len .NetworkSettings.Networks}}' "$name" 2>/dev/null || true)" = "0" ]; then
+    docker_ rm -f "$name" >/dev/null 2>&1 || true
+  fi
+  docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans "$1" >/dev/null
+}
+
 # 容器早退/不健康 → <stage>.start_failed；超时 → <stage>.ready_timeout。阶段名由调用方给。
 wait_ready() {
   local name="$1" timeout="${2:-240}" stage="${3:-server}" elapsed=0 status
@@ -1284,18 +1300,18 @@ wait_ready() {
 
 if [ "$ONLY_SERVER" -eq 0 ]; then
   log "启动 PostgreSQL…"
-  docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans postgres >/dev/null || fail database.start_failed "启动 PostgreSQL 失败"
+  compose_up postgres || fail database.start_failed "启动 PostgreSQL 失败"
   wait_ready "beecodeai-postgres-$DEPLOYMENT" 180 database
   log "PostgreSQL 就绪"
 
   log "启动 Meilisearch…"
-  docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans meilisearch >/dev/null || fail search.start_failed "启动 Meilisearch 失败"
+  compose_up meilisearch || fail search.start_failed "启动 Meilisearch 失败"
   wait_ready "beecodeai-meilisearch-$DEPLOYMENT" 180 search
   log "Meilisearch 就绪"
 fi
 
 log "启动 BeeCodeAI Server…"
-docker_ compose -f "$COMPOSE_FILE" -p "beecodeai-$DEPLOYMENT" up -d --remove-orphans server >/dev/null || fail server.start_failed "启动 Server 失败"
+compose_up server || fail server.start_failed "启动 Server 失败"
 wait_ready "beecodeai-server-$DEPLOYMENT" 300 server
 log "BeeCodeAI Server 就绪"
 
@@ -1304,7 +1320,7 @@ log "BeeCodeAI Server 就绪"
 wait_external_deps() {
   local timeout=120 elapsed=0 body=""
   while [ "$elapsed" -lt "$timeout" ]; do
-    body=$(curl -fsS --max-time 5 -X POST -H 'content-type: application/json' --data '{}' \
+    body=$(curl_local -fsS --max-time 5 -X POST -H 'content-type: application/json' --data '{}' \
       "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null || true)
     case "$body" in
       *'"ready":true'*)
@@ -1364,7 +1380,7 @@ daemon_service_active() {
 # 0=已认领，1=未认领，2=读不到
 server_initialized() {
   local body
-  body=$(curl -fsS --max-time 10 -X POST -H 'content-type: application/json' \
+  body=$(curl_local -fsS --max-time 10 -X POST -H 'content-type: application/json' \
     --data '{}' "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || return 2
   case "$body" in
     *'"initialized":true'*) return 0 ;;
@@ -1376,7 +1392,7 @@ server_initialized() {
 # 0=成功（stdout 是安装配置），2=已认领，1=其它失败
 fetch_daemon_config() {
   local response code body config
-  response=$(curl -sS --max-time 30 -X POST -H 'content-type: application/json' \
+  response=$(curl_local -sS --max-time 30 -X POST -H 'content-type: application/json' \
     --data "{\"bootstrapCode\":\"${BOOTSTRAP_CODE}\"}" -w '\n%{http_code}' \
     "http://127.0.0.1:$PORT/api/bootstrap/daemonInstallConfig" 2>/dev/null) || return 1
   code=${response##*$'\n'}
@@ -1398,7 +1414,7 @@ install_daemon_bootstrap() {
   local config="${1:-}" dir rc=0 response code body log raw
   dir=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-daemon.XXXXXX") || return 1
   RAW_ERROR=""
-  response=$(curl -sS --max-time 120 -w '\n%{http_code}' "http://127.0.0.1:$PORT/install.sh" 2>/dev/null) || {
+  response=$(curl_local -sS --max-time 120 -w '\n%{http_code}' "http://127.0.0.1:$PORT/install.sh" 2>/dev/null) || {
     raw="无法下载 http://127.0.0.1:$PORT/install.sh（检查地址与网络）"
     RAW_ERROR=$(printf '%s' "$raw" | trim_raw)
     printf '安装失败：%s\n' "$raw" >&2
@@ -1415,16 +1431,20 @@ install_daemon_bootstrap() {
     return 1
   fi
   printf '%s' "$body" >"$dir/install.sh"
+  # 引导脚本自己也用 curl 从 PUBLIC_URL 下载 daemon/desktop 二进制；PUBLIC_URL 常是本机地址
+  # （探测不到局域网地址时是 localhost）。把回环地址补进子进程的 no_proxy，避免被机器代理接走。
+  local no_proxy_value="${no_proxy:-${NO_PROXY:-}}"
+  no_proxy_value="${no_proxy_value:+$no_proxy_value,}localhost,127.0.0.1,::1"
   log="$dir/install.log"
   if [ -n "$config" ]; then
-    if bash "$dir/install.sh" --config "$config" 2>&1 | tee "$log"; then
+    if no_proxy="$no_proxy_value" NO_PROXY="$no_proxy_value" bash "$dir/install.sh" --config "$config" 2>&1 | tee "$log"; then
       rc=0
     else
       rc=${PIPESTATUS[0]}
       [ "$rc" -ne 0 ] || rc=1
     fi
   else
-    if bash "$dir/install.sh" 2>&1 | tee "$log"; then
+    if no_proxy="$no_proxy_value" NO_PROXY="$no_proxy_value" bash "$dir/install.sh" 2>&1 | tee "$log"; then
       rc=0
     else
       rc=${PIPESTATUS[0]}

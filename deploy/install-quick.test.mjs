@@ -105,7 +105,19 @@ case "$cmd" in
     fi
     exit 0
     ;;
-  inspect) printf '%s\n' "\${STUB_CONTAINER_STATUS:-healthy}" ;;
+  inspect)
+    fmt=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --format) fmt="\${2:-}"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    case "$fmt" in
+      *NetworkSettings.Networks*) printf '%s\n' "\${STUB_CONTAINER_NETWORKS:-1}" ;;
+      *) printf '%s\n' "\${STUB_CONTAINER_STATUS:-healthy}" ;;
+    esac
+    ;;
   *) exit 0 ;;
 esac
 `;
@@ -129,6 +141,31 @@ emit() {
   printf '%s' "$1"
   [ "$w_code" = "1" ] && printf '\n200'
 }
+# 模拟机器级代理：访问本机且命令行/环境都没绕代理时，请求被代理接走（代理到不了本机）。
+# 与真实 curl 一致：no_proxy 按 URL 的 host 匹配，localhost 只认 localhost，127.0.0.1 只认 127.0.0.1。
+if [ "\${STUB_LOOPBACK_PROXY:-0}" = "1" ]; then
+  case " $* " in
+    *" --noproxy "*) ;;
+    *)
+      hostport="\${url#*://}"
+      hostport="\${hostport%%/*}"
+      if [ "\${hostport:0:1}" = "[" ]; then
+        host="\${hostport:1}"
+        host="\${host%%]*}"
+      else
+        host="\${hostport%%:*}"
+      fi
+      case "$host" in
+        localhost|127.0.0.1|::1)
+          case ",\${no_proxy:-\${NO_PROXY:-}}," in
+            *",$host,"*) ;;
+            *) echo "curl: (7) Failed to connect to proxy" >&2; exit 7 ;;
+          esac
+          ;;
+      esac
+      ;;
+  esac
+fi
 case "$url" in
   *api/install/start)
     [ "\${STUB_START_FAIL:-0}" = "1" ] && exit 7
@@ -159,8 +196,17 @@ case "$url" in
       emit "$STUB_INSTALL_SH_BODY"
     else
       emit '#!/usr/bin/env bash
+set -euo pipefail
+SERVER="\${STUB_INSTALL_SH_SERVER:-}"
+if [ -n "$SERVER" ]; then
+  curl -fsSL -o /dev/null "$SERVER/dl/test/daemon"
+fi
 exit 0'
     fi
+    exit 0
+    ;;
+  */dl/*)
+    emit 'fake-binary'
     exit 0
     ;;
   *meta-data/public-ipv4)
@@ -276,6 +322,8 @@ function makeEnv(dir) {
 			PATH: bin + ":" + process.env.PATH,
 			STUB_LOG: join(dir, "calls.log"),
 			STUB_HEALTH_BODY: '{"ready":true,"initialized":false,"buildId":"test-build"}',
+			// 默认模拟机器级代理：本机请求没带 --noproxy 就会被代理接走并失败。
+			STUB_LOOPBACK_PROXY: "1",
 		},
 	};
 }
@@ -420,6 +468,18 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 			"Docker 可用时不应调用 sudo",
 		);
 		assert.match(result.stdout, /打不开？.*安全组放行入方向 TCP 9630/);
+
+		const loopbackCurls = log.filter((line) => line.startsWith("curl ") && line.includes("127.0.0.1"));
+		assert.ok(loopbackCurls.length > 0, "安装过程必须访问 127.0.0.1");
+		for (const line of loopbackCurls) assert.match(line, /--noproxy/, "本机请求必须绕代理：" + line);
+		for (const line of log.filter((line) => line.startsWith("curl ") && line.includes("/api/install/"))) {
+			assert.doesNotMatch(line, /--noproxy/, "上报必须走代理：" + line);
+		}
+		assert.deepEqual(
+			log.filter((line) => line.startsWith("docker rm -f ")),
+			[],
+			"容器健康时不能删除",
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -1052,4 +1112,63 @@ test("成功 end 的赋值在输出段之前、成功分支内", async () => {
 	assert.ok(output > endCall, "成功 end 必须在输出段之前");
 	assert.ok(endCall > guard, "成功 end 必须在成功分支内");
 	assert.doesNotMatch(TEMPLATE, /\/api\/install\/fail/);
+});
+
+
+test("--only-server 就绪检查也绕代理", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		mkdirSync(env.configDir, { recursive: true });
+		writeFileSync(
+			join(env.configDir, "server.env"),
+			[
+				"BEECODEAI_SERVER_DATABASE_URL=postgresql://u:p@db:5432/beecodeai",
+				"BEECODEAI_SERVER_MEILISEARCH_URL=http://meili:7700",
+				"BEECODEAI_SERVER_MEILISEARCH_API_KEY=k",
+			].join("\n") + "\n",
+			"utf8",
+		);
+		const result = await runInstaller(env, ["--only-server"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /外部 PostgreSQL \/ Meilisearch 连接正常/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("端口冲突残留：没挂网络的同名容器先删再起", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], { STUB_CONTAINER_NETWORKS: "0" });
+		assert.equal(result.code, 0, result.stderr);
+		const log = readLog(env);
+		const services = [
+			["postgres", "beecodeai-postgres-prod"],
+			["meilisearch", "beecodeai-meilisearch-prod"],
+			["server", "beecodeai-server-prod"],
+		];
+		for (const [service, name] of services) {
+			const rm = log.indexOf("docker rm -f " + name);
+			assert.ok(rm >= 0, name + " 没挂网络时必须先删除");
+			const up = log.findIndex((line) => line.startsWith("docker compose ") && line.endsWith(" " + service));
+			assert.ok(up > rm, service + " 必须在删除残留容器之后启动");
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("PUBLIC_URL 是本机地址时，守护进程引导脚本下载也绕代理", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedEnv(env, ["DEPLOYMENT=prod", "PORT=9630", "PUBLIC_URL=http://localhost:9630", "PUBLIC_URL_AUTO=0"]);
+		const result = await runInstaller(env, [], { STUB_INSTALL_SH_SERVER: "http://localhost:9630" });
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /已安装并运行/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
