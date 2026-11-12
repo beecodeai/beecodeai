@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { renderInstallScript } from "./build-install-script.mjs";
 
 /**
  * macOS 自带 /bin/bash 3.2 在 UTF-8 locale 下会把 `$VAR` 后中文字符的首字节当成
@@ -10,7 +11,9 @@ import test from "node:test";
  */
 
 // 只在 macOS 上执行的脚本；provision / backup 等服务器端脚本不在其列。
-const MACOS_SCRIPTS = ["installer/install-quick.sh"];
+// 构建会把 json.sh 内联进最终脚本，所以这里检查渲染后的完整脚本。
+const INSTALLER = readFileSync(new URL("./installer/install-quick.sh", import.meta.url), "utf8");
+const JSON_LIB = readFileSync(new URL("./installer/json.sh", import.meta.url), "utf8");
 
 /** 找出紧贴非 ASCII 字符的未加花括号变量。 */
 function unbracedVarsBeforeNonAscii(text) {
@@ -25,8 +28,17 @@ function unbracedVarsBeforeNonAscii(text) {
 }
 
 test("macOS 可达的脚本不把中文紧贴在未加花括号的变量后面", () => {
-	for (const name of MACOS_SCRIPTS) {
-		const text = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
-		assert.deepEqual(unbracedVarsBeforeNonAscii(text), [], `${name} 有变量紧贴中文，必须改成花括号写法`);
-	}
+	const text = renderInstallScript(INSTALLER, {
+		origin: "https://install.test",
+		buildId: "test-build",
+		registry: "registry.test",
+		postgresImage: "postgres:test",
+		meilisearchImage: "meilisearch:test",
+		jsonLib: JSON_LIB,
+	});
+	assert.deepEqual(
+		unbracedVarsBeforeNonAscii(text),
+		[],
+		"installer/install-quick.sh（含内联 json.sh）有变量紧贴中文，必须改成花括号写法",
+	);
 });

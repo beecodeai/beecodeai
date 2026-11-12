@@ -22,6 +22,8 @@ fi
 
 set -euo pipefail
 
+# __INCLUDE_JSON_LIB__
+
 # 构建时替换的常量（不要手工改）。
 BUILD_ID="__BUILD_ID__"
 IMAGE_REGISTRY="__IMAGE_REGISTRY__"
@@ -29,6 +31,7 @@ POSTGRES_IMAGE="__POSTGRES_IMAGE__"
 MEILISEARCH_IMAGE="__MEILISEARCH_IMAGE__"
 SERVER_IMAGE="beecodeai-server:${BUILD_ID}"
 INSTALL_API_ORIGIN="__INSTALL_API_ORIGIN__"
+SITE_URL="https://code.ezboti.com"
 
 usage() {
   cat <<USAGE
@@ -69,6 +72,7 @@ USAGE
 FAIL_EXIT_CODE=1
 REPORTED=0
 SUCCESS=0
+STARTED=0
 BEECODEAI_SERVER_ID=""
 PREVIOUS_BUILD_ID=""
 PLATFORM="linux"
@@ -81,16 +85,19 @@ DISK_FREE_GB=""
 PUBLIC_URL_SOURCE=""
 LAST_CODE=""
 LAST_ERROR=""
+RAW_ERROR=""
 
-log() { printf '%s
-' "$*"; }
-warn() { printf '提示：%s
-' "$*" >&2; }
+log() { printf '%s\n' "$*"; }
+warn() { printf '提示：%s\n' "$*" >&2; }
 
 # 失败给用户一个能执行的下一步：所有失败出口都经过这里（含空 ID 的早失败）。
 print_contact() {
-  printf '遇到问题：访问 https://code.ezboti.com/ 联系我们（把上面的错误信息发给我们）
-' >&2
+  printf '遇到问题：访问 %s/ 联系我们（把上面的错误信息发给我们）\n' "$SITE_URL" >&2
+}
+
+# 开始提示的本地默认：云端没给文案时也要告诉用户怎么联系。
+print_start_contact() {
+  printf '正在安装。遇到问题：访问 %s/ 联系我们\n' "$SITE_URL"
 }
 
 # 失败码必须是「阶段.原因」形状（点必须转义，否则 boguscode 也会通过）；形状不对兜底成 internal.missing_code。
@@ -112,24 +119,54 @@ json_num_or_null() {
 
 report_enabled() { [ -n "${INSTALL_API_ORIGIN:-}" ]; }
 
+# 原始错误：末 3 行、单行化、去控制字符、截 300 字符（v7 上限）。
+trim_raw() {
+  tail -n 3 | tr '\n\t' '  ' | tr -d '\001-\037\177' | cut -c1-300
+}
+
+# 顶层 displayMessage：字段存在但为空串也返回 0（值为空）；缺失/非法 JSON 返回 1。
+json_display_message() {
+  json_get "$1" /displayMessage || return 1
+  [ "${JSON_TYPE:-}" = "string" ] || return 1
+  printf '%s' "${JSON_VALUE:-}"
+}
+
+# start/end 共用：发 JSON 并取 displayMessage；10 秒超时。字段存在但为空串返回 0（输出为空）。
+post_report() {
+  local response
+  response=$(curl -fsS --max-time 10 -H 'content-type: application/json' --data "$2" "$INSTALL_API_ORIGIN$1" 2>/dev/null) || return 1
+  [ -n "$response" ] || return 1
+  json_display_message "$response"
+}
+
 report_start() {
   report_enabled || return 0
   [ -n "$BEECODEAI_SERVER_ID" ] || return 0
-  local body
+  STARTED=1
+  local body msg
   body=$(printf '{"serverId":"%s","previousBuildId":%s,"platform":"%s","arch":"%s","buildId":"%s","os":"%s","installUser":"%s","containerEngine":"%s","containerEngineVersion":%s,"containerComposeVersion":%s,"containerEngineUsable":%s,"diskFreeGb":%s,"publicUrlSource":%s}'     "$(json_escape "$BEECODEAI_SERVER_ID")" "$(json_str_or_null "$PREVIOUS_BUILD_ID")" "$PLATFORM" "$IMAGE_ARCH" "$BUILD_ID" "$(json_escape "$OS_VALUE")" "$(json_escape "$(id -un)")" "$ENGINE" "$(json_str_or_null "$ENGINE_VERSION")" "$(json_str_or_null "$COMPOSE_VERSION")" "$ENGINE_USABLE" "$(json_num_or_null "$DISK_FREE_GB")" "$(json_str_or_null "$PUBLIC_URL_SOURCE")")
-  curl -fsS --max-time 10 -H 'content-type: application/json' --data "$body"     "$INSTALL_API_ORIGIN/api/install/start" >/dev/null 2>&1 || true
+  msg=$(post_report /api/install/start "$body") || msg=""
+  if [ -n "$msg" ]; then printf '%s\n' "$msg"; else print_start_contact; fi
+  return 0
 }
 
-report_fail() {
-  local code="$1" msg="$2"
-  report_enabled || return 0
-  [ -n "$BEECODEAI_SERVER_ID" ] || return 0
-  curl -fsS --max-time 5 -H 'content-type: application/json'     --data "$(printf '{"serverId":"%s","errorCode":"%s","errorMessage":"%s"}'       "$(json_escape "$BEECODEAI_SERVER_ID")" "$(json_escape "$code")" "$(json_escape "$msg")")"     "$INSTALL_API_ORIGIN/api/install/fail" >/dev/null 2>&1 || true
+# 结束上报：返回本次 displayMessage（可能为空），不直接打印；请求失败返回 1。
+report_end() {
+  local code="$1" msg="${2:-}" body display
+  report_enabled || return 1
+  [ -n "$BEECODEAI_SERVER_ID" ] || return 1
+  body=$(printf '{"serverId":"%s","code":"%s"' "$(json_escape "$BEECODEAI_SERVER_ID")" "$(json_escape "$code")")
+  if [ -n "$msg" ]; then
+    body="$body$(printf ',"message":"%s"' "$(json_escape "$msg")")"
+  fi
+  body="$body}"
+  display=$(post_report /api/install/end "$body") || return 1
+  printf '%s' "$display"
 }
 
-# 唯一的失败处理入口：错误行由调用方先打，联系行在这里打；空 ID 时只本地报错。
+# 唯一的失败处理入口：错误行由调用方先打，联系行/云端失败文案在这里打；空 ID/start 之前只本地。
 report_failure() {
-  local code="$1" msg
+  local code="$1" msg detail display
   shift
   msg=$*
   case "${HOME:-}" in
@@ -139,7 +176,7 @@ report_failure() {
   msg=$(printf '%s' "$msg" | cut -c1-300)
   LAST_CODE="$code"
   LAST_ERROR="$msg"
-  if [ -z "$BEECODEAI_SERVER_ID" ]; then
+  if [ -z "$BEECODEAI_SERVER_ID" ] || [ "$STARTED" -eq 0 ]; then
     REPORTED=1
     print_contact
     return 0
@@ -147,15 +184,24 @@ report_failure() {
   valid_error_code "$code" || code=internal.missing_code
   LAST_CODE="$code"
   REPORTED=1
-  report_fail "$code" "$msg"
-  print_contact
+  # 只有 code 表达不了的原始错误才进 end.message；固定原因码不带。
+  case "$code" in
+    internal.crashed|internal.interrupted|internal.missing_code) detail=$msg ;;
+    daemon.bootstrap_failed|images.pull_failed|images.import_failed) detail=${RAW_ERROR:-} ;;
+    *) detail="" ;;
+  esac
+  display=$(report_end "$code" "$detail") || display=""
+  if [ -n "$display" ]; then
+    printf '%s\n' "$display" >&2
+  else
+    print_contact
+  fi
 }
 
 fail() {
   local code="$1"
   shift
-  printf '安装失败：%s
-' "$*" >&2
+  printf '安装失败：%s\n' "$*" >&2
   report_failure "$code" "$*"
   exit "$FAIL_EXIT_CODE"
 }
@@ -770,7 +816,9 @@ health_build_id() {
   local body
   body=$(curl -fsS --max-time 2 -X POST -H 'content-type: application/json' --data '{}' \
     "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || return 1
-  printf '%s' "$body" | sed -n 's/.*"buildId":"\([^"]*\)".*/\1/p'
+  json_get "$body" /buildId || return 1
+  [ "${JSON_TYPE:-}" = "string" ] || return 1
+  printf '%s' "${JSON_VALUE:-}"
 }
 PREVIOUS_BUILD_ID=""
 _health_build=$(health_build_id || true)
@@ -1182,7 +1230,7 @@ chmod 600 "$COMPOSE_FILE"
 # ---- 镜像：离线 load / 在线 pull --------------------------------------------
 
 ensure_image() {
-  local image="$1" archive_glob="$2" label="$3" archive
+  local image="$1" archive_glob="$2" label="$3" archive out
   if docker_ image inspect "$image" >/dev/null 2>&1; then
     return 0
   fi
@@ -1190,11 +1238,19 @@ ensure_image() {
     log "导入 ${label} 镜像…"
     archive=$(ls "$IMAGES_DIR"/$archive_glob 2>/dev/null | sed -n '1p')
     [ -n "$archive" ] || fail images.offline_missing "离线包缺少 $label 的镜像归档（$IMAGES_DIR/${archive_glob}）"
-    docker_ load -i "$archive" >/dev/null || fail images.import_failed "导入 $label 镜像失败：$archive"
+    if ! out=$(docker_ load -i "$archive" 2>&1); then
+      RAW_ERROR=$(printf '%s\n' "$out" | trim_raw)
+      if [ -n "$RAW_ERROR" ]; then printf '%s\n' "$RAW_ERROR" >&2; fi
+      fail images.import_failed "导入 $label 镜像失败：$archive"
+    fi
     docker_ image inspect "$image" >/dev/null 2>&1 || fail images.import_unusable "$label 镜像导入后仍不可用"
   else
     log "拉取 ${label} 镜像…"
-    docker_ pull "$image" >/dev/null || fail images.pull_failed "拉取 $label 镜像失败（${image}）"
+    if ! out=$(docker_ pull "$image" 2>&1); then
+      RAW_ERROR=$(printf '%s\n' "$out" | trim_raw)
+      if [ -n "$RAW_ERROR" ]; then printf '%s\n' "$RAW_ERROR" >&2; fi
+      fail images.pull_failed "拉取 $label 镜像失败（${image}）"
+    fi
   fi
 }
 
@@ -1290,7 +1346,11 @@ fi
 daemon_config_file() { printf '%s' "$HOME/.beecodeai-$DEPLOYMENT/daemon-config.json"; }
 
 daemon_config_server_url() {
-  sed -n 's/.*"serverUrl":"\([^"]*\)".*/\1/p' "$(daemon_config_file)" 2>/dev/null | sed -n '1p'
+  local body
+  body=$(cat "$(daemon_config_file)" 2>/dev/null) || return 0
+  json_get "$body" /serverUrl || return 0
+  [ "${JSON_TYPE:-}" = "string" ] || return 0
+  printf '%s' "${JSON_VALUE:-}"
 }
 
 daemon_service_active() {
@@ -1326,32 +1386,53 @@ fetch_daemon_config() {
     409) return 2 ;;
     *) return 1 ;;
   esac
-  config=$(printf '%s' "$body" | sed -n 's/.*"daemonInstallConfig":"\([A-Za-z0-9_-]*\)".*/\1/p')
+  json_get "$body" /daemonInstallConfig || return 1
+  [ "${JSON_TYPE:-}" = "string" ] || return 1
+  config="${JSON_VALUE:-}"
   [ -n "$config" ] || return 1
   printf '%s' "$config"
 }
 
 # $1 = 安装配置；空 = 用本机已有配置重装
 install_daemon_bootstrap() {
-  local config="${1:-}" dir rc=0 response code body
+  local config="${1:-}" dir rc=0 response code body log raw
   dir=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-daemon.XXXXXX") || return 1
+  RAW_ERROR=""
   response=$(curl -sS --max-time 120 -w '\n%{http_code}' "http://127.0.0.1:$PORT/install.sh" 2>/dev/null) || {
-    printf '安装失败：无法下载 http://127.0.0.1:%s/install.sh（检查地址与网络）\n' "$PORT" >&2
+    raw="无法下载 http://127.0.0.1:$PORT/install.sh（检查地址与网络）"
+    RAW_ERROR=$(printf '%s' "$raw" | trim_raw)
+    printf '安装失败：%s\n' "$raw" >&2
     rm -rf "$dir"
     return 1
   }
   code=${response##*$'\n'}
   body=${response%$'\n'*}
   if [ "$code" != "200" ]; then
-    printf '安装失败：下载引导脚本返回 HTTP %s：%s\n' "$code" "$body" >&2
+    raw="下载引导脚本返回 HTTP ${code}：$body"
+    RAW_ERROR=$(printf '%s' "$raw" | trim_raw)
+    printf '安装失败：%s\n' "$raw" >&2
     rm -rf "$dir"
     return 1
   fi
   printf '%s' "$body" >"$dir/install.sh"
+  log="$dir/install.log"
   if [ -n "$config" ]; then
-    bash "$dir/install.sh" --config "$config" || rc=$?
+    if bash "$dir/install.sh" --config "$config" 2>&1 | tee "$log"; then
+      rc=0
+    else
+      rc=${PIPESTATUS[0]}
+      [ "$rc" -ne 0 ] || rc=1
+    fi
   else
-    bash "$dir/install.sh" || rc=$?
+    if bash "$dir/install.sh" 2>&1 | tee "$log"; then
+      rc=0
+    else
+      rc=${PIPESTATUS[0]}
+      [ "$rc" -ne 0 ] || rc=1
+    fi
+  fi
+  if [ "$rc" -ne 0 ]; then
+    RAW_ERROR=$(tail -n 3 "$log" 2>/dev/null | trim_raw)
   fi
   rm -rf "$dir"
   return "$rc"
@@ -1455,9 +1536,12 @@ if [ "$INSTALL_DAEMON" -eq 1 ]; then
 fi
 
 # 全流程成功才算装成：标记在结果页之前落盘，用户停在结果页按 Ctrl-C 也仍是成功。
+SUCCESS_MESSAGE=""
 if [ "$INSTALL_DAEMON" -eq 0 ] || [ "$DAEMON_OK" -eq 1 ]; then
   env_set "$CONFIG_FILE" "INSTALLED_BUILD_ID=$BUILD_ID"
   SUCCESS=1
+  # 成功 end 在结果页之前发；失败分支不会走到这里，保证每次运行最多一条 end。
+  SUCCESS_MESSAGE=$(report_end success) || SUCCESS_MESSAGE=""
 fi
 
 # ---- 输出 -------------------------------------------------------------------
@@ -1473,7 +1557,7 @@ if [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_FATAL" -eq 1 ]; then
 elif [ "$INSTALL_DAEMON" -eq 1 ] && [ "$DAEMON_OK" -eq 0 ]; then
   log "服务端已就绪"
 else
-  log "安装完成"
+  log "${SUCCESS_MESSAGE:-安装完成}"
 fi
 log ""
 log "  访问地址  $PUBLIC_URL"

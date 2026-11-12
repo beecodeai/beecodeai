@@ -14,9 +14,11 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { renderInstallScript } from "./build-install-script.mjs";
 
 /**
- * 安装器行为回归：用一个临时 HOME 与 PATH 替身跑真实 install-quick.sh。
+ * 安装器行为回归：用构建同款 renderInstallScript 组装（内联 json_get）后，
+ * 用临时 HOME 与 PATH 替身跑真实安装脚本。
  *
  * 只改测试环境，不改被测脚本：docker / curl / systemctl / df / id / grep 都是
  * 模拟「机器状态」的替身（没有 Docker、没有权限、云厂商 metadata、WSL 内核…），
@@ -42,7 +44,8 @@ const START_FIELDS = [
 	"diskFreeGb",
 	"publicUrlSource",
 ];
-const FAIL_FIELDS = ["serverId", "errorCode", "errorMessage"];
+const END_FIELDS = ["serverId", "code"];
+const JSON_LIB = readFileSync(new URL("./installer/json.sh", import.meta.url), "utf8");
 
 const DOCKER_STUB = `#!/usr/bin/env bash
 # docker 替身：只实现安装器用到的子命令，并按需模拟故障。
@@ -88,7 +91,20 @@ case "$cmd" in
     if [ "\${1:-}" = "inspect" ] && [ "\${STUB_IMAGE_PRESENT:-1}" != "1" ]; then exit 1; fi
     exit 0
     ;;
-  pull) exit 0 ;;
+  pull)
+    if [ "\${STUB_PULL_FAIL:-0}" = "1" ]; then
+      printf 'Error response from daemon: pull access denied for test\n' >&2
+      exit 1
+    fi
+    exit 0
+    ;;
+  load)
+    if [ "\${STUB_LOAD_FAIL:-0}" = "1" ]; then
+      printf 'Error response from daemon: load failed for test\n' >&2
+      exit 1
+    fi
+    exit 0
+    ;;
   inspect) printf '%s\n' "\${STUB_CONTAINER_STATUS:-healthy}" ;;
   *) exit 0 ;;
 esac
@@ -114,13 +130,23 @@ emit() {
   [ "$w_code" = "1" ] && printf '\n200'
 }
 case "$url" in
-  *api/install/start|*api/install/fail)
-    [ "\${STUB_REPORT_FAIL:-0}" = "1" ] && exit 7
+  *api/install/start)
+    [ "\${STUB_START_FAIL:-0}" = "1" ] && exit 7
+    [ -n "\${STUB_START_BODY:-}" ] && emit "$STUB_START_BODY"
+    exit 0
+    ;;
+  *api/install/end)
+    [ "\${STUB_END_FAIL:-0}" = "1" ] && exit 7
+    [ -n "\${STUB_END_BODY:-}" ] && emit "$STUB_END_BODY"
     exit 0
     ;;
   *api/server/health)
     [ "\${STUB_HEALTH_FAIL:-0}" = "1" ] && exit 22
-    emit "\${STUB_HEALTH_BODY:-{\"ready\":true,\"initialized\":false}}"
+    if [ -n "\${STUB_HEALTH_BODY:-}" ]; then
+      emit "$STUB_HEALTH_BODY"
+    else
+      emit '{"ready":true,"initialized":false}'
+    fi
     exit 0
     ;;
   *api/bootstrap/daemonInstallConfig)
@@ -129,8 +155,12 @@ case "$url" in
     ;;
   */install.sh)
     [ "\${STUB_INSTALL_SH_FAIL:-0}" = "1" ] && exit 22
-    emit '#!/usr/bin/env bash
+    if [ -n "\${STUB_INSTALL_SH_BODY:-}" ]; then
+      emit "$STUB_INSTALL_SH_BODY"
+    else
+      emit '#!/usr/bin/env bash
 exit 0'
+    fi
     exit 0
     ;;
   *meta-data/public-ipv4)
@@ -196,14 +226,17 @@ esac
 exec /usr/bin/grep "$@"
 `;
 
-/** 渲染安装器模板：占位符换成测试值，避免把 __BUILD_ID__ 之类当真实值。 */
+/** 渲染安装器模板：与构建共用 renderInstallScript，内联 json_get 并替换占位符。 */
 function renderInstaller(dir) {
-	const text = TEMPLATE.replaceAll("__INSTALL_API_ORIGIN__", "https://install.test")
-		.replaceAll("__BUILD_ID__", "test-build")
-		.replaceAll("__IMAGE_REGISTRY__", "registry.test")
-		.replaceAll("__POSTGRES_IMAGE__", "postgres:test")
-		.replaceAll("__MEILISEARCH_IMAGE__", "meilisearch:test");
-	assert.doesNotMatch(text, /__[A-Z_]+__/, "安装器模板还有未替换的占位符");
+	const text = renderInstallScript(TEMPLATE, {
+		origin: "https://install.test",
+		buildId: "test-build",
+		registry: "registry.test",
+		postgresImage: "postgres:test",
+		meilisearchImage: "meilisearch:test",
+		jsonLib: JSON_LIB,
+	});
+	assert.match(text, /json_get\(\)/, "组装后的安装器缺少 json_get");
 	const file = join(dir, "install-quick.sh");
 	writeFileSync(file, text);
 	chmodSync(file, 0o755);
@@ -276,11 +309,11 @@ function startBodies(env) {
 		.filter((body) => body.containerEngine !== undefined);
 }
 
-function failBodies(env) {
+function endBodies(env) {
 	return readLog(env)
 		.filter((line) => line.startsWith("BODY "))
 		.map((line) => JSON.parse(line.slice(5)))
-		.filter((body) => body.errorCode !== undefined);
+		.filter((body) => body.code !== undefined);
 }
 
 function runInstaller(env, args = [], extraEnv = {}, options = {}) {
@@ -360,7 +393,12 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 		assert.equal(typeof body.diskFreeGb, "number");
 		assert.ok(body.diskFreeGb > 0);
 		assert.equal(body.publicUrlSource, "cloud-metadata");
-		assert.deepEqual(failBodies(env), []);
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.deepEqual(Object.keys(ends[0]).sort(), [...END_FIELDS].sort());
+		assert.equal(ends[0].code, "success");
+		assert.equal(ends[0].serverId, body.serverId);
+		assert.match(result.stdout, /正在安装。遇到问题：访问 https:\/\/code\.ezboti\.com\/ 联系我们/);
 
 		const log = readLog(env);
 		assert.ok(
@@ -415,7 +453,7 @@ test("上报排在 Docker 判定与安装之前", async () => {
 	}
 });
 
-test("失败上报只发 3 个字段，错误行在联系行之前", async () => {
+test("失败上报：固定码只发 serverId/code，错误行在联系行之前", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
@@ -423,12 +461,12 @@ test("失败上报只发 3 个字段，错误行在联系行之前", async () =>
 		assert.equal(result.code, 1);
 		assert.equal(startBodies(env).length, 1);
 
-		const fails = failBodies(env);
-		assert.equal(fails.length, 1);
-		assert.deepEqual(Object.keys(fails[0]).sort(), [...FAIL_FIELDS].sort());
-		assert.equal(fails[0].errorCode, "database.start_failed");
-		assert.match(fails[0].errorMessage, /没有正常启动/);
-		assert.equal(fails[0].serverId, startBodies(env)[0].serverId);
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.deepEqual(Object.keys(ends[0]).sort(), [...END_FIELDS].sort());
+		assert.equal(ends[0].code, "database.start_failed");
+		assert.equal(ends[0].message, undefined);
+		assert.equal(ends[0].serverId, startBodies(env)[0].serverId);
 
 		const errorLine = result.stderr.indexOf("安装失败：");
 		const contactLine = result.stderr.indexOf("联系我们");
@@ -578,7 +616,9 @@ test("Ctrl-C：上报 internal.interrupted 并退出 130", async () => {
 		process.kill(-child.pid, "SIGINT");
 		const code = await new Promise((resolve) => child.on("exit", (exitCode, signal) => resolve(exitCode ?? signal)));
 		assert.equal(code, 130, output);
-		assert.ok(failBodies(env).some((body) => body.errorCode === "internal.interrupted"));
+		const interrupted = endBodies(env).find((body) => body.code === "internal.interrupted");
+		assert.ok(interrupted, "没有上报中断");
+		assert.match(interrupted.message, /用户中断/);
 	} finally {
 		if (child && child.exitCode === null) {
 			try {
@@ -698,7 +738,9 @@ test("引导脚本下载失败：文案给的是 127.0.0.1，不是公网地址"
 		assert.equal(result.code, 2);
 		assert.match(result.stderr, /无法下载 http:\/\/127\.0\.0\.1:9630\/install\.sh/);
 		assert.doesNotMatch(result.stderr, /无法下载 http:\/\/203\.0\.113\.10/);
-		assert.ok(failBodies(env).some((body) => body.errorCode === "daemon.bootstrap_failed"));
+		const failed = endBodies(env).find((body) => body.code === "daemon.bootstrap_failed");
+		assert.ok(failed, "没有上报守护进程失败");
+		assert.match(failed.message, /无法下载/);
 		assert.match(result.stderr, /联系我们/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -745,8 +787,8 @@ test("podman 壳：如实上报 podman，缺 Compose 时给出 podman 的失败�
 		assert.equal(start.containerEngine, "podman");
 		assert.equal(start.containerEngineUsable, false);
 		assert.equal(start.containerComposeVersion, null);
-		assert.equal(failBodies(env).at(-1).errorCode, "docker.compose_missing");
-		assert.match(failBodies(env).at(-1).errorMessage, /podman/);
+		assert.equal(endBodies(env).at(-1).code, "docker.compose_missing");
+		assert.equal(endBodies(env).at(-1).message, undefined);
 		assert.match(result.stderr, /联系我们/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -763,7 +805,8 @@ test("有 Docker 但缺 Compose v2：usable=true、compose=null、docker.compose
 		assert.equal(start.containerEngine, "docker");
 		assert.equal(start.containerEngineUsable, true);
 		assert.equal(start.containerComposeVersion, null);
-		assert.equal(failBodies(env).at(-1).errorCode, "docker.compose_missing");
+		assert.equal(endBodies(env).at(-1).code, "docker.compose_missing");
+		assert.equal(endBodies(env).at(-1).message, undefined);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -775,7 +818,8 @@ test("服务端访问不到：server.unreachable + 退出码 1 + 联系行", asy
 		const env = makeEnv(dir);
 		const result = await runInstaller(env, [], { STUB_HEALTH_FAIL: "1" });
 		assert.equal(result.code, 1);
-		assert.equal(failBodies(env).at(-1).errorCode, "server.unreachable");
+		assert.equal(endBodies(env).at(-1).code, "server.unreachable");
+		assert.equal(endBodies(env).at(-1).message, undefined);
 		assert.match(result.stderr, /联系我们/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -788,7 +832,11 @@ test("守护进程装好但没运行：daemon.not_running + 退出码 2 + 联系
 		const env = makeEnv(dir);
 		const result = await runInstaller(env, [], { STUB_SYSTEMCTL_INACTIVE: "1" });
 		assert.equal(result.code, 2);
-		assert.equal(failBodies(env).at(-1).errorCode, "daemon.not_running");
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.equal(ends[0].code, "daemon.not_running");
+		assert.equal(ends[0].message, undefined);
+		assert.ok(!ends.some((body) => body.code === "success"), "守护进程失败不能先发 success");
 		assert.match(result.stderr, /联系我们/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -820,3 +868,188 @@ test("Docker 数据目录普通用户读不到：有免密 sudo 时仍能量到�
 	}
 });
 
+test("start 云端 displayMessage 打印在准备镜像之前", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], {
+			STUB_START_BODY: '{"displayMessage":"云端开始提示"}',
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /云端开始提示/);
+		const message = result.stdout.indexOf("云端开始提示");
+		const images = result.stdout.indexOf("准备镜像…");
+		assert.ok(images >= 0 && message >= 0 && message < images, "开始提示必须在准备镜像之前");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("start 非法 JSON：用本地默认开始提示", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], { STUB_START_BODY: "not json" });
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /正在安装。遇到问题：访问 https:\/\/code\.ezboti\.com\/ 联系我们/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("end 成功文案替换结果页标题，下面内容不变", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], {
+			STUB_END_BODY: '{"displayMessage":"云端成功提示"}',
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /云端成功提示/);
+		assert.doesNotMatch(result.stdout, /安装完成/);
+		assert.ok(result.stdout.indexOf("云端成功提示") < result.stdout.indexOf("访问地址"));
+		assert.equal(endBodies(env).at(-1).code, "success");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("end 失败文案替代本地联系行，顺序在错误行之后", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], {
+			STUB_CONTAINER_STATUS: "unhealthy",
+			STUB_END_BODY: '{"displayMessage":"云端失败提示"}',
+		});
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /云端失败提示/);
+		assert.doesNotMatch(result.stderr, /联系我们/);
+		assert.ok(result.stderr.indexOf("云端失败提示") > result.stderr.indexOf("安装失败："));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("end 请求失败：回落到本地联系行", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], {
+			STUB_CONTAINER_STATUS: "unhealthy",
+			STUB_END_FAIL: "1",
+		});
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /联系我们/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("start/end 上报带 content-type 与 10 秒超时", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		const log = readLog(env);
+		for (const path of ["/api/install/start", "/api/install/end"]) {
+			const line = log.find((entry) => entry.startsWith("curl ") && entry.includes(path));
+			assert.ok(line, "没有找到 " + path + " 请求");
+			assert.match(line, /content-type: application\/json/i);
+			assert.match(line, /--max-time 10( |$)/);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("start 之前失败：不发任何 start/end", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedEnv(env, ["DEPLOYMENT=prod", "BEECODEAI_SERVER_ID=0123456789abcdef0123456789abcdef"]);
+		const result = await runInstaller(env, ["--port", "70000"]);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /端口超出范围/);
+		assert.deepEqual(
+			readLog(env).filter((line) => line.includes("/api/install/")),
+			[],
+			"start 之前失败不应上报",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("images.pull_failed：docker 原始错误进 message 和 stderr", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], {
+			STUB_IMAGE_PRESENT: "0",
+			STUB_PULL_FAIL: "1",
+		});
+		assert.equal(result.code, 1);
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.equal(ends[0].code, "images.pull_failed");
+		assert.match(ends[0].message, /pull access denied/);
+		assert.match(result.stderr, /pull access denied/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("images.import_failed：docker 原始错误进 message 和 stderr", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const archDir = join(dir, "images", "amd64");
+		mkdirSync(archDir, { recursive: true });
+		writeFileSync(join(archDir, "beecodeai-server.docker"), "x");
+		writeFileSync(join(archDir, "postgres-17.docker"), "x");
+		const result = await runInstaller(env, [], {
+			STUB_IMAGE_PRESENT: "0",
+			STUB_LOAD_FAIL: "1",
+		});
+		assert.equal(result.code, 1);
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.equal(ends[0].code, "images.import_failed");
+		assert.match(ends[0].message, /load failed/);
+		assert.match(result.stderr, /load failed/);
+		assert.match(result.stderr, /导入 PostgreSQL 镜像失败/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("daemon.bootstrap_failed：引导脚本原始输出进 message，且不发 success", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], {
+			STUB_INSTALL_SH_BODY: '#!/usr/bin/env bash\necho "bootstrap failed: sha mismatch" >&2\nexit 1',
+		});
+		assert.equal(result.code, 2);
+		assert.match(result.stdout, /bootstrap failed: sha mismatch/);
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.equal(ends[0].code, "daemon.bootstrap_failed");
+		assert.match(ends[0].message, /bootstrap failed: sha mismatch/);
+		assert.ok(!ends.some((body) => body.code === "success"));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("成功 end 的赋值在输出段之前、成功分支内", async () => {
+	const endCall = TEMPLATE.indexOf('SUCCESS_MESSAGE=$(report_end success)');
+	const output = TEMPLATE.indexOf("# ---- 输出");
+	const guard = TEMPLATE.indexOf('if [ "$INSTALL_DAEMON" -eq 0 ] || [ "$DAEMON_OK" -eq 1 ]; then');
+	assert.ok(endCall >= 0, "找不到成功 end 调用");
+	assert.ok(output > endCall, "成功 end 必须在输出段之前");
+	assert.ok(endCall > guard, "成功 end 必须在成功分支内");
+	assert.doesNotMatch(TEMPLATE, /\/api\/install\/fail/);
+});

@@ -51,6 +51,37 @@ export function assertErrorCodes(template, codes) {
 	}
 }
 
+/** 主模板里的组装标记；构建时替换成 deploy/installer/json.sh。 */
+export const JSON_LIB_MARKER = "# __INCLUDE_JSON_LIB__";
+
+const JSON_LIB_HEADER =
+	"# ---- json_get：纯 bash JSON 解析（deploy/installer/json.sh，构建时内联）----";
+
+/**
+ * 把主模板渲染成最终安装脚本：先内联 json_get，再替换构建期占位符。
+ * 构建与测试共用这一个函数，避免两套组装逻辑。
+ */
+export function renderInstallScript(template, values) {
+	if (!template.includes(JSON_LIB_MARKER))
+		throw new Error("install-quick.sh is missing the include marker: " + JSON_LIB_MARKER);
+	const jsonLib = values.jsonLib.replace(/^#![^\n]*\n/, "");
+	if (jsonLib.trim() === "") throw new Error("deploy/installer/json.sh is empty");
+	const rendered = template
+		// 用函数替换：json.sh 里有 $'…' 等序列，字符串替换会被当成 $ 模式展开。
+		.replaceAll(JSON_LIB_MARKER, () => JSON_LIB_HEADER + "\n" + jsonLib)
+		.replaceAll("__INSTALL_API_ORIGIN__", values.origin)
+		.replaceAll("__BUILD_ID__", values.buildId)
+		.replaceAll("__IMAGE_REGISTRY__", values.registry)
+		.replaceAll("__POSTGRES_IMAGE__", values.postgresImage)
+		.replaceAll("__MEILISEARCH_IMAGE__", values.meilisearchImage);
+	const leftover = rendered.match(/__[A-Z_]+__/g);
+	if (leftover)
+		throw new Error(
+			"install-quick.sh placeholder was not replaced: " + [...new Set(leftover)].join(", "),
+		);
+	return rendered;
+}
+
 export function buildInstallScript(context) {
 	const installerDir = join(repoRoot, "deploy", "installer");
 	const backupDir = join(repoRoot, "deploy", "backup");
@@ -73,23 +104,22 @@ export function buildInstallScript(context) {
 	const registry = REGISTRY + "/" + NAMESPACE;
 	const quickTemplate = readFileSync(join(installerDir, "install-quick.sh"), "utf8");
 	assertErrorCodes(quickTemplate, readErrorCodes(installerDir));
+	const jsonLibPath = join(installerDir, "json.sh");
+	if (!existsSync(jsonLibPath)) throw new Error("installer asset is missing: " + jsonLibPath);
 
 	// 上报地址：显式环境变量 > prod 默认站点 > 非 prod 构建为空（不上报）。
 	const origin =
 		process.env.BEECODEAI_INSTALL_API_ORIGIN ??
 		(context.deployment === "prod" ? "https://code.ezboti.com" : "");
 
-	const quickRendered = quickTemplate
-		.replaceAll("__INSTALL_API_ORIGIN__", origin)
-		.replaceAll("__BUILD_ID__", context.buildId)
-		.replaceAll("__IMAGE_REGISTRY__", registry)
-		.replaceAll("__POSTGRES_IMAGE__", localImageRef(imageSpec("postgres"), context.buildId))
-		.replaceAll("__MEILISEARCH_IMAGE__", localImageRef(imageSpec("meilisearch"), context.buildId));
-	const leftover = quickRendered.match(/__[A-Z_]+__/g);
-	if (leftover)
-		throw new Error(
-			"install-quick.sh placeholder was not replaced: " + [...new Set(leftover)].join(", "),
-		);
+	const quickRendered = renderInstallScript(quickTemplate, {
+		origin,
+		buildId: context.buildId,
+		registry,
+		postgresImage: localImageRef(imageSpec("postgres"), context.buildId),
+		meilisearchImage: localImageRef(imageSpec("meilisearch"), context.buildId),
+		jsonLib: readFileSync(jsonLibPath, "utf8"),
+	});
 	writeFileSync(output, quickRendered);
 	chmodSync(output, 0o755);
 	return output;

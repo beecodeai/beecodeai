@@ -61,7 +61,7 @@
 
 ### 安装器验收（只验当前代码库）
 
-安装器（`deploy/installer/install-quick.sh`）的验收只验当前代码库：`deploy/install-quick.test.mjs` 用临时 HOME + PATH 替身跑仓库里的真实脚本，不连正式站点、不依赖云端或线上部署；上报 origin 覆盖到本地监听，接口不可用也要求安装成功。真实 Docker / systemd 行为在干净 VM 上用本机资源验（本地镜像仓库 + 当前代码构建的 daemon 制品）。
+安装器（`deploy/installer/install-quick.sh`）的验收只验当前代码库：`deploy/install-quick.test.mjs` 用构建同款 `renderInstallScript` 组装（内联 `json.sh`）后，用临时 HOME + PATH 替身跑真实脚本，不连正式站点、不依赖云端或线上部署；上报 origin 覆盖到本地监听，接口不可用也要求安装成功。真实 Docker / systemd 行为在干净 VM 上用本机资源验（本地镜像仓库 + 当前代码构建的 daemon 制品）。
 
 ## 前端
 
