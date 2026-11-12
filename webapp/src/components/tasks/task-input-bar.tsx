@@ -259,9 +259,7 @@ export function TaskInputBar({
     }
   }, [annotation, annotationSaving, closeAnnotation])
 
-  // 面板打开时的输入快照：只有面板里的操作真的往输入框写了内容，关闭后才需要回焦。
-  const sheetTextSnapshotRef = useRef<string | null>(null)
-  /** 打开面板那一刻，输入框是否持有焦点（决定关闭后要不要回焦、弹键盘）。 */
+  /** 打开流程面板那一刻，输入框是否持有焦点（决定手机端关闭后要不要回焦、弹键盘）。 */
   const editorHadFocusRef = useRef(false)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
   const [workflowSheetOpen, setWorkflowSheetOpen] = useState(false)
@@ -498,17 +496,20 @@ export function TaskInputBar({
   ])
 
   const restoreEditorFocus = useCallback(() => editorRef.current?.focus(), [])
-  const rememberSheetText = useCallback(() => {
-    sheetTextSnapshotRef.current = textRef.current
-    // 记下打开面板时输入框有没有焦点：有焦点说明键盘本来就开着，关面板才该回焦；
+  const rememberSheetFocus = useCallback(() => {
+    // 记下打开流程面板时输入框有没有焦点：有焦点说明键盘本来就开着，关面板才该回焦；
     // 没焦点说明用户是收着键盘点的按钮，这时再回焦等于替他弹出键盘。
     editorHadFocusRef.current = document.activeElement?.closest('.ProseMirror') != null
   }, [])
-  // 桌面端面板关闭后始终回焦（Ctrl/⌘+Enter 可直接发送）；
-  // 触摸设备按「打开时有没有焦点」决定，不靠文字是否变化判断。
+  // 流程面板：桌面端关闭后始终回焦（Ctrl/⌘+Enter 可直接发送）；
+  // 触摸设备按「打开时有没有焦点」决定。
   const restoreEditorFocusAfterSheet = useCallback(() => {
-    sheetTextSnapshotRef.current = null
     if (isTouchPrimary() && !editorHadFocusRef.current) return
+    restoreEditorFocus()
+  }, [restoreEditorFocus])
+  // @ 成员面板：只给桌面端回焦。手机端保持现有行为（选完引用不抢焦点、不弹软键盘）。
+  const restoreEditorFocusOnDesktop = useCallback(() => {
+    if (isTouchPrimary()) return
     restoreEditorFocus()
   }, [restoreEditorFocus])
   const closeAgentSheet = useCallback(() => setMentionPickerOpen(false), [])
@@ -528,7 +529,6 @@ export function TaskInputBar({
     [getUser],
   )
   const openMentionPicker = useCallback(() => {
-    rememberSheetText()
     setMentionPickerOpen(true)
     // 代码库的智能体只在 repo/get 详情里；打开选择器时按需拉取。
     if (task && task.repoId !== null)
@@ -536,11 +536,11 @@ export function TaskInputBar({
         .getState()
         .fetchRepo(task.repoId)
         .catch(() => undefined)
-  }, [rememberSheetText, task])
+  }, [task])
   const handleTriggeredMention = useCallback(() => {
     if (isClosed) return
     openMentionPicker()
-    // 先记录快照（此时 @ 还在），再删掉触发用的 @：取消选择后仍然回到输入状态。
+    // 先打开面板，再删掉触发用的 @：取消选择后输入框里不会留下孤立的 @。
     editorRef.current?.consumeMentionTrigger()
   }, [isClosed, openMentionPicker])
 
@@ -633,7 +633,7 @@ export function TaskInputBar({
             onTrigger={onTrigger}
             onOpenAgents={openMentionPicker}
             onOpenWorkflow={() => {
-              rememberSheetText()
+              rememberSheetFocus()
               setWorkflowSheetOpen(true)
             }}
             onCloseTask={onCloseTask}
@@ -736,7 +736,7 @@ export function TaskInputBar({
           pendingChanges={agentChanges}
           mentionedAgentIds={mentionedAgentIds}
           onClose={closeAgentSheet}
-          onAfterClose={restoreEditorFocusAfterSheet}
+          onAfterClose={restoreEditorFocusOnDesktop}
           onMention={handleMentionPick}
           onToggleChange={handleToggleAgentChange}
           onToggleMentionedRole={handleToggleMentionedRole}

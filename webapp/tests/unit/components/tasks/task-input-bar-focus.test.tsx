@@ -10,12 +10,47 @@ vi.mock('@/services/agent-client.js', () => ({
   }),
 }))
 
-// 只保留 WorkflowSheet 的关闭回调合同，验证 TaskInputBar 的关闭回焦判定。
+// 只保留面板的关闭回调合同，验证 TaskInputBar 的关闭回焦判定。
 vi.mock('@/components/tasks/workflow-sheet.js', () => ({
   WorkflowSheet: ({ onAfterClose }: { onAfterClose?: () => void }) => (
     <button type="button" data-testid="workflow-after-close" onClick={() => onAfterClose?.()} />
   ),
 }))
+
+vi.mock('@/components/tasks/task-agent-sheet.js', () => ({
+  TaskAgentSheet: ({ open, onAfterClose }: { open: boolean; onAfterClose?: () => void }) =>
+    open ? (
+      <button type="button" data-testid="agent-after-close" onClick={() => onAfterClose?.()} />
+    ) : null,
+}))
+
+const TASK = {
+  id: 44450,
+  repoId: null,
+  title: 'Task',
+  status: 'open' as const,
+  agentIds: [1],
+  pausedAgentIds: [],
+  executorAgentId: 1,
+  reviewerAgentId: 1,
+  workflowStage: 'discussing' as const,
+  privilegedMode: false,
+  lastEventId: 1,
+  parentTaskId: null,
+  parentTitle: null,
+  relatedIds: [],
+  createdAt: 1,
+  updatedAt: 1,
+  closedAt: null,
+  isRecurring: false,
+  recurrenceRule: null,
+  dtstart: null,
+  nextRunAt: null,
+  lastTriggeredAt: null,
+  recurringAgentIds: [],
+  ownerUserId: 1,
+  createdByUserId: 1,
+}
 
 const PROPS = {
   taskId: 44450,
@@ -85,5 +120,25 @@ describe('TaskInputBar 面板关闭回焦', () => {
     fireEvent.click(screen.getByTestId('workflow-after-close'))
 
     await waitFor(() => expect(document.activeElement).toBe(editorElement()))
+  })
+
+  it('桌面端：@ 成员面板关闭后把焦点交还编辑器', async () => {
+    stubPointer('fine')
+    render(<TaskInputBar {...PROPS} task={TASK} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    fireEvent.click(screen.getByTestId('agent-after-close'))
+
+    await waitFor(() => expect(document.activeElement).toBe(editorElement()))
+  })
+
+  it('手机端：@ 成员面板关闭后不回焦', () => {
+    stubPointer('coarse')
+    render(<TaskInputBar {...PROPS} task={TASK} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    fireEvent.click(screen.getByTestId('agent-after-close'))
+
+    expect(document.activeElement).not.toBe(editorElement())
   })
 })

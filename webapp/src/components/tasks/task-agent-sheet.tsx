@@ -167,17 +167,15 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   }, [open, task.status, onClose])
 
   return (
-    <Drawer
-      open={open}
-      onOpenChange={(next) => !next && onClose()}
-      onAnimationEnd={(nextOpen) => !nextOpen && onAfterClose?.()}
-    >
+    <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
       <DrawerContent
         aria-describedby={undefined}
         onCloseAutoFocus={(event) => {
-          // 回焦统一交给调用方的 onAfterClose：触摸设备只有操作写入内容才回焦；
-          // 默认回焦会把焦点还给输入框，让手机多弹一次软键盘。
+          // 回焦统一交给调用方的 onAfterClose：桌面端回焦，手机端不回焦（不弹软键盘）。
+          // 不能用 vaul 的 onAnimationEnd：行内选择是父组件直接改 open 关闭的，
+          // 不会触发 vaul 的 onOpenChange，那条回调收不到。
           event.preventDefault()
+          onAfterClose?.()
         }}
       >
         <DrawerTitle className="sr-only">@ 团队成员</DrawerTitle>

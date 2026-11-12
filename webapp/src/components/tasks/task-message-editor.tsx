@@ -34,6 +34,7 @@ import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 import { MAX_CREDENTIAL_FILE_BYTES } from '@/utils/credential-files'
 import { openFileRef } from '@/utils/open-file-ref'
+import { isTouchPrimary } from '@/utils/platform'
 import { ImageAnnotateIcon } from './image-annotate-icon'
 import { useCredentialCandidates } from './use-credential-candidates.js'
 
@@ -783,10 +784,21 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // ── Credential Picker ──
     // 候选（团队凭证在前、个人在后，带归属标签）统一由 useCredentialCandidates 从 store 派生。
 
-    const handleCredentialPick = useCallback((item: PickerItem) => {
-      if (typeof item.id === 'number')
-        editorRef.current?.insertCredentialMention(item.id, item.label)
+    // 插入引用后把焦点交还输入框（仅桌面端）：否则 Ctrl/⌘+Enter 收不到，用户得再点一下。
+    // 手机端保持现状，不主动回焦，避免选完引用又多弹一次软键盘。
+    const focusEditorAfterPicker = useCallback(() => {
+      if (isTouchPrimary()) return
+      editorRef.current?.focus()
     }, [])
+
+    const handleCredentialPick = useCallback(
+      (item: PickerItem) => {
+        if (typeof item.id !== 'number') return
+        editorRef.current?.insertCredentialMention(item.id, item.label)
+        focusEditorAfterPicker()
+      },
+      [focusEditorAfterPicker],
+    )
 
     // ── Repo Picker ──
 
@@ -795,8 +807,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         if (id === null) return
         const repo = repos.find((item) => item.id === id)
         editorRef.current?.insertRepoMention(id, repo?.name ?? '')
+        focusEditorAfterPicker()
       },
-      [repos],
+      [repos, focusEditorAfterPicker],
     )
 
     // Expose insertMention for parent (task-input-bar Agent picker)
