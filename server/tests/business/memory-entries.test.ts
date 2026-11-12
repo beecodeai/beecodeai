@@ -217,9 +217,123 @@ describe('memoryEntries record/review', () => {
       }),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
-  it('同一事件只能产一条 quote', async () => {
-    await createQuote()
-    await expect(createQuote()).rejects.toMatchObject({ code: 'MEMORY_EVENT_DUPLICATE' })
+  it('同一评论的不同原话可以各记一条 quote', async () => {
+    const first = await recordMemoryEntry(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      eventId: 1001,
+      content: '不要过度设计',
+      sourceText: '不要过度设计',
+      background: 'b',
+      exposition: 'r',
+      scope: 'user',
+    })
+    const second = await recordMemoryEntry(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      eventId: 1001,
+      content: '做最小有效的设计',
+      sourceText: '做最小有效的设计',
+      background: 'b',
+      exposition: 'r',
+      scope: 'team',
+    })
+    expect(first.id).not.toBe(second.id)
+    await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      id: first.id,
+      action: 'accept',
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      id: second.id,
+      action: 'accept',
+    })
+    const rendered = await renderSessionMemory(orm(), {
+      userId: 1,
+      teamId: target.defaultTeamId,
+    })
+    expect(rendered).toContain('不要过度设计')
+    expect(rendered).toContain('做最小有效的设计')
+  })
+  it('同一句原话重复提交返回已有草稿（幂等）', async () => {
+    const params = {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      eventId: 1001,
+      content: QUOTE_CONTENT,
+      sourceText: COMMENT_1,
+      background: 'b',
+      exposition: 'r',
+      scope: 'user' as const,
+    }
+    const first = await recordMemoryEntry(orm(), params)
+    const second = await recordMemoryEntry(orm(), params)
+    expect(second).toEqual({ id: first.id, kind: 'quote', status: 'draft' })
+    const list = await listMemoryEntries(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      kind: 'quote',
+      status: 'all',
+    })
+    expect(list.map((item) => item.id)).toEqual([first.id])
+  })
+  it('同一句原话换内容明确拒绝', async () => {
+    await recordMemoryEntry(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      eventId: 1001,
+      content: '不要过度设计',
+      sourceText: '不要过度设计',
+      background: 'b',
+      exposition: 'r',
+      scope: 'user',
+    })
+    await expect(
+      recordMemoryEntry(orm(), {
+        author: agent(10, 100),
+        actor: ACTOR_OWNER,
+        eventId: 1001,
+        content: '不要过度设计，做减法',
+        sourceText: '不要过度设计',
+        background: 'b',
+        exposition: 'r',
+        scope: 'user',
+      }),
+    ).rejects.toMatchObject({ code: 'MEMORY_EVENT_DUPLICATE' })
+  })
+  it('记错后遗忘，同一句原话可以重新记录', async () => {
+    const quote = await createQuote()
+    await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      id: quote.id,
+      action: 'accept',
+    })
+    const forget = await recordMemoryEntry(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      eventId: 1002,
+      content: FORGET_CONTENT,
+      sourceText: COMMENT_2,
+      background: 'b',
+      exposition: 'r',
+      forgetId: quote.id,
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      id: forget.id,
+      action: 'accept',
+    })
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.status).toBe(
+      'forgotten',
+    )
+    const again = await createQuote()
+    expect(again.id).not.toBe(quote.id)
+    expect(again.status).toBe('draft')
   })
   it('跨任务强化：accept 升 verified 并注入；同任务自强化拒绝', async () => {
     const quote = await createQuote()
@@ -767,14 +881,37 @@ describe('memoryEntries restore', () => {
     ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
   })
 
-  it('恢复 quote 时冲突镜像 quote_event', async () => {
+  it('同一句原话重新记录后，恢复旧 quote 被拒', async () => {
     const quote = await acceptQuote()
     await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
-    // 同一来源事件重新记录：旧记录已删，唯一索引允许
     await createQuote()
     await expect(
       restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
     ).rejects.toMatchObject({ code: 'MEMORY_EVENT_DUPLICATE' })
+  })
+
+  it('同一评论的不同原话重记后，删除的旧 quote 仍可恢复', async () => {
+    const quote = await acceptQuote()
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+    const second = await recordMemoryEntry(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      eventId: 1001,
+      content: '做最小有效的设计',
+      sourceText: '做最小有效的设计',
+      background: 'b',
+      exposition: 'r',
+      scope: 'user',
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
+    ).resolves.toMatchObject({ id: quote.id, kind: 'quote', status: 'unverified' })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.deletedAt,
+    ).toBeNull()
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: second.id })).entry.deletedAt,
+    ).toBeNull()
   })
 
   it('恢复强化时 child_event 覆盖 forgot 留痕', async () => {

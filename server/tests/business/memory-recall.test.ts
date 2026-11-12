@@ -166,7 +166,6 @@ async function insertFilledQuote(input: {
       background: '',
       exposition: '',
       tokenCount: input.tokenCount,
-      // 每个填充条用不同来源事件，避免撞 idx_memoryEntries_quote_event。
       sourceEventId: 100000 + input.id,
       sourceTaskId: 100,
       sourceText: COMMENT_2,

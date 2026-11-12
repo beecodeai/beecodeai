@@ -448,9 +448,11 @@ export const memoryEntries = pgTable(
         OR (${table.deletedAt} IS NOT NULL AND ${table.deletedByUserId} IS NOT NULL)
       `,
     ),
-    uniqueIndex('idx_memoryEntries_quote_event')
-      .on(table.sourceEventId)
-      .where(sql`${table.kind} = 'quote' AND ${table.deletedAt} IS NULL`),
+    uniqueIndex('idx_memoryEntries_quote_event_text')
+      .on(table.sourceEventId, table.sourceText)
+      .where(
+        sql`${table.kind} = 'quote' AND ${table.deletedAt} IS NULL AND ${table.status} <> 'forgotten'`,
+      ),
     uniqueIndex('idx_memoryEntries_child_event')
       .on(table.sourceEventId, table.parentId)
       .where(sql`${table.kind} IN ('reinforce','forgot') AND ${table.deletedAt} IS NULL`),

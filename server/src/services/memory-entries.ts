@@ -754,18 +754,38 @@ export async function recordMemoryEntry(
     const userId = scope === 'user' ? ownerUserId : null
     if (scope === 'user' && userId === null)
       throw new RpcError('MEMORY_TARGET_INVALID', '当前任务没有负责人，无法写入用户级记忆')
-    const [sameEvent] = await tx
-      .select({ id: memoryEntries.id })
+    // 一条记忆 = 一条评论里的一句原话：同一句原话只对应一条记忆。
+    // 完全相同的提交幂等返回已有草稿；有任何差异都明确报错，不静默覆盖。
+    const [sameQuote] = await tx
+      .select({
+        id: memoryEntries.id,
+        status: memoryEntries.status,
+        content: memoryEntries.content,
+        background: memoryEntries.background,
+        exposition: memoryEntries.exposition,
+        scope: memoryEntries.scope,
+      })
       .from(memoryEntries)
       .where(
         and(
-          eq(memoryEntries.sourceEventId, input.eventId),
           eq(memoryEntries.kind, 'quote'),
+          eq(memoryEntries.sourceEventId, input.eventId),
+          eq(memoryEntries.sourceText, input.sourceText),
           isNull(memoryEntries.deletedAt),
+          ne(memoryEntries.status, 'forgotten'),
         ),
       )
       .limit(1)
-    if (sameEvent) throw new RpcError('MEMORY_EVENT_DUPLICATE', '该事件已用于创建记忆')
+    if (sameQuote) {
+      const unchanged =
+        sameQuote.status === 'draft' &&
+        sameQuote.content === input.content &&
+        sameQuote.background === input.background &&
+        sameQuote.exposition === input.exposition &&
+        sameQuote.scope === scope
+      if (unchanged) return { id: Number(sameQuote.id), kind: 'quote', status: 'draft' }
+      throw new RpcError('MEMORY_EVENT_DUPLICATE', `该评论的这句原话已记录为记忆 ${sameQuote.id}`)
+    }
     const [row] = await tx
       .insert(memoryEntries)
       .values({
@@ -1316,7 +1336,7 @@ export interface RestoredMemory {
 /**
  * 恢复一条已生效的软删记忆：只清 deletedAt / deletedByUserId，不新建、不改来源。
  * - 强化先判父条可用（已删 / 已遗忘 → MEMORY_TARGET_GONE），再判幂等；
- * - 冲突预检查严格镜像部分唯一索引（quote_event / child_event / reinforce_task）；
+ * - 冲突预检查严格镜像部分唯一索引（quote_event_text / child_event / reinforce_task）；
  * - 恢复 quote / reinforce 时撤回容量驱逐留痕（active、未删、正文为空的 forgot）；
  * - 普通 Agent 只能恢复 `evicted`，范围仍按任务负责人 / 团队权限判定；
  * - 不做容量检查、不淘汰别的记忆；容量仍只在 accept 时执行。
@@ -1355,19 +1375,22 @@ export async function restoreMemoryEntry(
     if (entry.deletedAt === null)
       return { id: Number(entry.id), kind, status: entry.status as MemoryStatus }
     if (kind === 'quote') {
-      const [sameEvent] = await tx
+      // 镜像 idx_memoryEntries_quote_event_text：同评论同原话已有记忆时不能恢复。
+      const [sameQuote] = await tx
         .select({ id: memoryEntries.id })
         .from(memoryEntries)
         .where(
           and(
             eq(memoryEntries.kind, 'quote'),
             eq(memoryEntries.sourceEventId, entry.sourceEventId),
+            eq(memoryEntries.sourceText, entry.sourceText),
             isNull(memoryEntries.deletedAt),
+            ne(memoryEntries.status, 'forgotten'),
           ),
         )
         .limit(1)
-      if (sameEvent)
-        throw new RpcError('MEMORY_EVENT_DUPLICATE', '该来源已重新记录了一条记忆，无法恢复旧记录')
+      if (sameQuote)
+        throw new RpcError('MEMORY_EVENT_DUPLICATE', '该评论的这句原话已有记忆，无法恢复旧记录')
       await tx
         .update(memoryEntries)
         .set({ deletedAt: null, deletedByUserId: null, updatedAt: now })

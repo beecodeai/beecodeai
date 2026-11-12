@@ -29,6 +29,13 @@
       "when": 1794307949086,
       "tag": "0003_account_identifier",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794469763230,
+      "tag": "0004_memory_quote_source_idempotency",
+      "breakpoints": true
     }
   ]
 }
