@@ -1166,4 +1166,40 @@ describe('MarkdownRenderer', () => {
       expect(container.querySelector('details')).toHaveTextContent('内容')
     })
   })
+
+  describe('重渲染保持节点身份', () => {
+    it('props 变化后表格与 PR chip 原地更新，不整类卸载重挂', () => {
+      const href = 'https://github.com/acme/app/pull/42'
+      const link = {
+        href,
+        canonicalUrl: href,
+        platform: 'github',
+        host: 'github.com',
+        repositoryPath: 'acme/app',
+        number: 42,
+      }
+      const content = [
+        '| 列一 | 列二 |',
+        '| --- | --- |',
+        '| 1 | 2 |',
+        '',
+        `[Fix login](${href})`,
+      ].join('\n')
+      const { container, rerender } = render(
+        <MarkdownRenderer content={content} pullRequestLinks={[link]} />,
+      )
+      const table = container.querySelector('table')
+      const chip = screen.getByRole('button', { name: 'GitHub 变更 acme/app 42' })
+      expect(table).not.toBeNull()
+
+      rerender(
+        <MarkdownRenderer content={content} pullRequestLinks={[{ ...link, state: 'merged' }]} />,
+      )
+
+      // 组件身份稳定时 React 原地更新节点；重挂会丢滚动锚点与焦点，是预览跳动的根因。
+      expect(container.querySelector('table')).toBe(table)
+      expect(screen.getByRole('button', { name: 'GitHub 变更 acme/app 42' })).toBe(chip)
+      expect(chip).toHaveTextContent('已合并')
+    })
+  })
 })

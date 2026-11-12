@@ -17,6 +17,7 @@ import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethr
 import remarkMath from 'remark-math'
 import {
   type ActionSheetAction,
+  type ActionSheetTarget,
   useActionSheetStore,
 } from '@/components/attachment-preview/action-sheet-store'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
@@ -248,26 +249,34 @@ export const markdownSanitizeSchema = {
   },
 }
 
-export const MarkdownContent = memo(function MarkdownContent({
-  content,
-  className,
-  variant = 'compact',
-  enableMermaid = true,
-  enableImagePreview = false,
-  onMentionClick,
-  onPreviewRequest,
-  pullRequestLinks = [],
-  onPullRequestClick,
-  fileAccessPaths,
-  imagePreviewKeyPrefix,
-  readonly = false,
-  fileAttachmentMode = 'preview',
-  enableSvg = true,
-}: MarkdownContentProps) {
-  const requestActionSheet = useActionSheetStore((state) => state.request)
+interface MarkdownRenderContext {
+  readonly readonly: boolean
+  readonly enableMermaid: boolean
+  readonly enableSvg: boolean
+  readonly enableImagePreview: boolean
+  readonly onMentionClick?: (mention: MentionInfo) => void
+  readonly onPreviewRequest?: AttachmentPreviewRequestHandler
+  readonly pullRequestLinks: ProjectedPullRequestLink[]
+  readonly onPullRequestClick?: (link: PullRequestLink) => void
+  readonly fileAccessPaths?: Record<string, string>
+  readonly imagePreviewKeyPrefix?: string
+  readonly fileAttachmentMode: 'preview' | 'download'
+  readonly requestActionSheet: (target: ActionSheetTarget) => void
+}
 
-  const components = {
+/**
+ * 创建 markdown 元素组件映射。
+ *
+ * 必须在组件生命周期内只创建一次：React 按函数引用判断元素类型，每次渲染新建
+ * 这套映射会让 table/a/img/code 等节点被当成新组件整体卸载重挂。重挂发生在同一
+ * 次提交的删除阶段，焦点丢失会强制布局，滚动容器被临时缩短后 scrollTop 被夹紧；
+ * 滚动锚点节点同时被删，异步内容变高时浏览器无法用滚动锚定补偿，阅读位置就会跳。
+ * 会变化的入参统一从 read() 读取，保证组件身份稳定的同时不拿到过期值。
+ */
+function createMarkdownComponents(read: () => MarkdownRenderContext) {
+  return {
     code(props: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) {
+      const { readonly, enableMermaid, enableSvg, onPreviewRequest } = read()
       const { children, className: codeClassName, ...rest } = props
       const match = /language-([\w-]+)/.exec(codeClassName || '')
       const lang = match?.[1] || ''
@@ -296,6 +305,16 @@ export const MarkdownContent = memo(function MarkdownContent({
       return <>{props.children}</>
     },
     a(props: React.HTMLAttributes<HTMLAnchorElement> & { href?: string }) {
+      const {
+        readonly,
+        requestActionSheet,
+        onMentionClick,
+        fileAttachmentMode,
+        onPreviewRequest,
+        pullRequestLinks,
+        onPullRequestClick,
+        fileAccessPaths,
+      } = read()
       const { href, ...anchorProps } = props
       if (!href) return <a {...anchorProps}>{props.children}</a>
 
@@ -486,6 +505,8 @@ export const MarkdownContent = memo(function MarkdownContent({
       return <ol className="list-decimal pl-5 my-1 space-y-0.5">{props.children}</ol>
     },
     img(props: React.ImgHTMLAttributes<HTMLImageElement>) {
+      const { enableImagePreview, onPreviewRequest, fileAccessPaths, imagePreviewKeyPrefix } =
+        read()
       const offset = (
         props as React.ImgHTMLAttributes<HTMLImageElement> & {
           node?: { position?: { start?: { offset?: number } } }
@@ -532,6 +553,48 @@ export const MarkdownContent = memo(function MarkdownContent({
       )
     },
   }
+}
+
+export const MarkdownContent = memo(function MarkdownContent({
+  content,
+  className,
+  variant = 'compact',
+  enableMermaid = true,
+  enableImagePreview = false,
+  onMentionClick,
+  onPreviewRequest,
+  pullRequestLinks = [],
+  onPullRequestClick,
+  fileAccessPaths,
+  imagePreviewKeyPrefix,
+  readonly = false,
+  fileAttachmentMode = 'preview',
+  enableSvg = true,
+}: MarkdownContentProps) {
+  const requestActionSheet = useActionSheetStore((state) => state.request)
+
+  // 组件映射只创建一次（见 createMarkdownComponents 的说明）；props 通过 ref 提供最新值。
+  const renderContext: MarkdownRenderContext = {
+    readonly,
+    enableMermaid,
+    enableSvg,
+    enableImagePreview,
+    onMentionClick,
+    onPreviewRequest,
+    pullRequestLinks,
+    onPullRequestClick,
+    fileAccessPaths,
+    imagePreviewKeyPrefix,
+    fileAttachmentMode,
+    requestActionSheet,
+  }
+  const renderContextRef = useRef(renderContext)
+  renderContextRef.current = renderContext
+  const componentsRef = useRef<ReturnType<typeof createMarkdownComponents> | null>(null)
+  if (componentsRef.current === null) {
+    componentsRef.current = createMarkdownComponents(() => renderContextRef.current)
+  }
+  const components = componentsRef.current
 
   return (
     <div
