@@ -1,5 +1,5 @@
 /**
- * turn 终态候选：重置优先，其次按用量提醒（task 44793）。
+ * turn 终态候选：重置优先，其次按用量/压缩提醒（task 44793 / 44855）。
  * 判定抽在 services/context-reset-candidate.ts，这里直接测它的行为。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -28,11 +28,14 @@ function setup(
     usage?: RuntimeContextUsageResult | null
     resetRequested?: boolean
     resetError?: Error
+    contextCompactionPercent?: number
+    compactionCount?: number
   } = {},
 ) {
   let current: RuntimeContextUsageResult | null =
     options.usage === undefined ? usage(50) : options.usage
   let requested = options.resetRequested ?? false
+  let compactionCount = options.compactionCount ?? 0
   const enqueueSessionNotice = vi.fn()
   const reset = vi.fn(async () => {
     if (options.resetError) throw options.resetError
@@ -44,6 +47,9 @@ function setup(
     session: {
       getContextUsage: current === null ? undefined : async () => current,
     },
+    ...(options.contextCompactionPercent === undefined
+      ? {}
+      : { contextCompactionPercent: options.contextCompactionPercent }),
   }
   const candidate = createContextResetCandidateHandler({
     registry: {
@@ -51,6 +57,7 @@ function setup(
       isResetRequested: () => requested,
       clearResetRequested: cleared,
       enqueueSessionNotice,
+      compactionCount: () => compactionCount,
     },
     reset,
   })
@@ -61,6 +68,9 @@ function setup(
     enqueueSessionNotice,
     setUsage(next: RuntimeContextUsageResult | null) {
       current = next
+    },
+    setCompactionCount(next: number) {
+      compactionCount = next
     },
   }
 }
@@ -96,6 +106,30 @@ describe('context reset candidate', () => {
     )
   })
 
+  it('DSH 50% → 提醒阈值为 40%：39.9% 不提醒，40% 提醒', async () => {
+    const ctx = setup({ usage: usage(39.9), contextCompactionPercent: 50 })
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
+
+    ctx.setUsage(usage(40))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+  })
+
+  it('DSH 未配置（默认 60%）→ 提醒阈值为 48%', async () => {
+    const ctx = setup({ usage: usage(47.9), contextCompactionPercent: 60 })
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
+
+    ctx.setUsage(usage(48))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+  })
+
   it('出错的 turn 不提醒', async () => {
     const { candidate, enqueueSessionNotice } = setup({ usage: usage(60) })
     candidate.handle(SESSION_ID, 'turn-error')
@@ -126,7 +160,70 @@ describe('context reset candidate', () => {
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
   })
 
-  it('未到 50% 或用量不可得 → 不提醒', async () => {
+  it('主提醒后大幅回落，再涨回阈值 → 重新提醒', async () => {
+    const ctx = setup({ usage: usage(40), contextCompactionPercent: 50 })
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+
+    ctx.setUsage(usage(20))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+
+    ctx.setUsage(usage(40))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
+  })
+
+  it('6408 第 2 周期：37.76% 不提醒；压缩后无主提醒 → 兜底提醒；下一周期 40% 主提醒', async () => {
+    const ctx = setup({ usage: usage(37.76), contextCompactionPercent: 50 })
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
+
+    ctx.setUsage(usage(23.89))
+    ctx.setCompactionCount(1)
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+
+    ctx.setUsage(usage(24))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+
+    ctx.setUsage(usage(40))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
+
+    // 本周期已有主提醒，再压缩不重复兜底
+    ctx.setUsage(usage(23))
+    ctx.setCompactionCount(2)
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
+  })
+
+  it('重启/会话重开：当前压缩次数已为 4，第一次不补历史兜底；之后的增量才兜底', async () => {
+    const ctx = setup({
+      usage: usage(23),
+      contextCompactionPercent: 50,
+      compactionCount: 4,
+    })
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
+
+    ctx.setCompactionCount(5)
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+  })
+
+  it('未到阈值或用量不可得 → 不提醒', async () => {
     const low = setup({ usage: usage(49.9) })
     low.candidate.handle(SESSION_ID, 'completed')
     await flush()

@@ -50,10 +50,13 @@ interface ManagedRuntimeRegistry {
   discardOpeningSession(sessionId: number): void
   discardWorkerSetupSession(sessionId: number): void
   close(sessionId: number, options: { closeCause: string }): Promise<unknown>
-  get(
-    sessionId: number,
-  ):
-    | { status: string; turnQueue: TurnQueue<QueuedTaskEvent>; session: RuntimeSessionHandle }
+  get(sessionId: number):
+    | {
+        status: string
+        turnQueue: TurnQueue<QueuedTaskEvent>
+        session: RuntimeSessionHandle
+        contextCompactionPercent?: number
+      }
     | undefined
 }
 
@@ -237,6 +240,12 @@ export async function openManagedRuntime(
     published = true
     const entry = registry.get(sessionId)
     if (!entry) throw new Error(`managed Runtime ${sessionId} was not published`)
+    // DSH 的压缩阈值是 Agent 配置；提醒阈值按它的 80% 锚定（task 44855）。
+    // 其他 runtime 没有这个配置，context-reminder 回退 50%。
+    if (options.materialization.context.agent.runtimeType === 'deepseekharness') {
+      entry.contextCompactionPercent =
+        options.materialization.context.agent.contextCompactionPercent ?? 60
+    }
     options.bindSessionCheckpoint({
       sessionId,
       taskId: options.request.taskId,
