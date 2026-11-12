@@ -35,6 +35,7 @@ describe('TaskGroup', () => {
   it('renders group title and count', () => {
     render(
       <TaskGroup
+        timeBasis="read"
         title="进行中"
         count={2}
         tasks={[makeTask('i1', 'Task 1'), makeTask('i2', 'Task 2')]}
@@ -51,6 +52,7 @@ describe('TaskGroup', () => {
   it('shows task titles when expanded by default', () => {
     render(
       <TaskGroup
+        timeBasis="read"
         title="进行中"
         count={2}
         tasks={[makeTask('i1', 'Task 1'), makeTask('i2', 'Task 2')]}
@@ -67,6 +69,7 @@ describe('TaskGroup', () => {
   it('hides task titles after clicking header', () => {
     render(
       <TaskGroup
+        timeBasis="read"
         title="进行中"
         count={2}
         tasks={[makeTask('i1', 'Task 1'), makeTask('i2', 'Task 2')]}
@@ -88,6 +91,7 @@ describe('TaskGroup', () => {
       const navigate = useNavigate()
       return (
         <TaskGroup
+          timeBasis="read"
           title="进行中"
           count={1}
           tasks={[makeTask('task-qa', 'BPR 5 APK 验收')]}
@@ -114,6 +118,7 @@ describe('TaskGroup', () => {
   it('does not render a misleading count when count is not provided', () => {
     render(
       <TaskGroup
+        timeBasis="read"
         title="已关闭"
         tasks={[]}
         defaultOpen={false}
@@ -130,6 +135,7 @@ describe('TaskGroup', () => {
     const onRetry = vi.fn()
     render(
       <TaskGroup
+        timeBasis="read"
         title="已关闭"
         count={2}
         tasks={[makeTask('c1', 'Closed 1')]}
@@ -151,6 +157,7 @@ describe('TaskGroup', () => {
     const onOpen = vi.fn()
     render(
       <TaskGroup
+        timeBasis="read"
         title="已关闭"
         count={0}
         tasks={[]}
@@ -169,6 +176,7 @@ describe('TaskGroup', () => {
   it('shows a loading row while the lazy group is loading', () => {
     render(
       <TaskGroup
+        timeBasis="read"
         title="已关闭"
         count={0}
         tasks={[]}
@@ -186,6 +194,7 @@ describe('TaskGroup', () => {
     const onRetry = vi.fn()
     render(
       <TaskGroup
+        timeBasis="read"
         title="已关闭"
         count={0}
         tasks={[]}
@@ -205,6 +214,7 @@ describe('TaskGroup', () => {
   it('shows collapsed header when count is zero', () => {
     render(
       <TaskGroup
+        timeBasis="read"
         title="已关闭"
         count={0}
         tasks={[]}

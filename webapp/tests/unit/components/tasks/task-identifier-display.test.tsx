@@ -58,13 +58,21 @@ beforeEach(() => {
 
 describe('任务编号不显示团队前缀', () => {
   it('任务列表卡片和重复任务卡片只显示代码库#任务ID', () => {
-    const { container: card } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container: card } = render(
+      <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+    )
     expect(card.textContent).toContain('验收代码库')
     expect(card.textContent).toContain('#101')
     expect(card.textContent).not.toContain('验收团队')
 
     const { container: recurring } = render(
-      <RecurringTaskCard task={task} isUnread={false} onTrigger={vi.fn()} onClickTask={vi.fn()} />,
+      <RecurringTaskCard
+        timeBasis="read"
+        task={task}
+        isUnread={false}
+        onTrigger={vi.fn()}
+        onClickTask={vi.fn()}
+      />,
     )
     expect(recurring.textContent).toContain('验收代码库')
     expect(recurring.textContent).toContain('#101')

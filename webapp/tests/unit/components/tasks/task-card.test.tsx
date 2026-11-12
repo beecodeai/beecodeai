@@ -53,7 +53,12 @@ function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
 describe('TaskCard 负责人失权', () => {
   it('失权：换成可区分的状态图标 + 琥珀色，名称保留、不写文字', () => {
     const { container } = render(
-      <TaskCard task={task({ ownerAccessDenied: true })} isUnread={false} onClick={() => {}} />,
+      <TaskCard
+        timeBasis="read"
+        task={task({ ownerAccessDenied: true })}
+        isUnread={false}
+        onClick={() => {}}
+      />,
     )
 
     expect(container.querySelector('svg[aria-label="负责人已失权"]')).not.toBeNull()
@@ -65,7 +70,12 @@ describe('TaskCard 负责人失权', () => {
 
   it('正常：用负责人图标，不显示失权状态', () => {
     const { container } = render(
-      <TaskCard task={task({ ownerAccessDenied: false })} isUnread={false} onClick={() => {}} />,
+      <TaskCard
+        timeBasis="read"
+        task={task({ ownerAccessDenied: false })}
+        isUnread={false}
+        onClick={() => {}}
+      />,
     )
 
     expect(container.querySelector('svg[aria-label="负责人"]')).not.toBeNull()

@@ -13,17 +13,23 @@ function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
 describe('TaskCard parent marker', () => {
   it('shows the arrow marker only for a child Task', () => {
     const { container, rerender } = render(
-      <TaskCard task={task({ parentTaskId: 5 })} isUnread={false} onClick={vi.fn()} />,
+      <TaskCard
+        timeBasis="read"
+        task={task({ parentTaskId: 5 })}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
     )
     expect(container.querySelector('.lucide-corner-down-right')).not.toBeNull()
 
-    rerender(<TaskCard task={task()} isUnread={false} onClick={vi.fn()} />)
+    rerender(<TaskCard timeBasis="read" task={task()} isUnread={false} onClick={vi.fn()} />)
     expect(container.querySelector('.lucide-corner-down-right')).toBeNull()
   })
 
   it('owner 为空时显示「未指派」，不用创建人顶替', () => {
     const { rerender } = render(
       <TaskCard
+        timeBasis="read"
         task={task({ ownerUserId: null, createdByUserId: 7 })}
         isUnread={false}
         onClick={vi.fn()}
@@ -33,6 +39,7 @@ describe('TaskCard parent marker', () => {
 
     rerender(
       <TaskCard
+        timeBasis="read"
         task={task({ ownerUserId: 7, createdByUserId: 7 })}
         isUnread={false}
         onClick={vi.fn()}

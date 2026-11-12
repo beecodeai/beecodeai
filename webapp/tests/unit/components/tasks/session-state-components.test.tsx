@@ -77,7 +77,9 @@ describe('Session state components', () => {
   })
 
   it('renders an idle Task without an unread dot', () => {
-    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(
+      <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+    )
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
     expect(screen.queryByText(/目标运行/)).not.toBeInTheDocument()
     expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
@@ -85,13 +87,20 @@ describe('Session state components', () => {
 
   it('uses the blue Task dot only for unread state, including closed Tasks', () => {
     const { container, rerender } = render(
-      <TaskCard task={task} isUnread={true} onClick={vi.fn()} />,
+      <TaskCard timeBasis="read" task={task} isUnread={true} onClick={vi.fn()} />,
     )
     expect(container.querySelector('[data-testid="task-unread-dot"]')).toHaveStyle({
       backgroundColor: '#007aff',
     })
 
-    rerender(<TaskCard task={{ ...task, status: 'closed' }} isUnread={true} onClick={vi.fn()} />)
+    rerender(
+      <TaskCard
+        timeBasis="read"
+        task={{ ...task, status: 'closed' }}
+        isUnread={true}
+        onClick={vi.fn()}
+      />,
+    )
     expect(container.querySelector('[data-testid="task-unread-dot"]')).toHaveStyle({
       backgroundColor: '#007aff',
     })
@@ -110,7 +119,9 @@ describe('Session state components', () => {
         latestSummaryLoadedTaskIds: { 1: true },
       })
 
-      const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+      const { container } = render(
+        <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+      )
 
       expect(container.querySelector(`[data-state="${expectedState}"]`)).toHaveTextContent(
         'Agent A',
@@ -120,7 +131,12 @@ describe('Session state components', () => {
 
   it('omits the ordinary Task Agent row when the Task has no current members', () => {
     const { container } = render(
-      <TaskCard task={{ ...task, agentIds: [] }} isUnread={false} onClick={vi.fn()} />,
+      <TaskCard
+        timeBasis="read"
+        task={{ ...task, agentIds: [] }}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
     )
 
     expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
@@ -144,6 +160,7 @@ describe('Session state components', () => {
 
     const { container } = render(
       <TaskCard
+        timeBasis="read"
         task={{ ...task, agentIds: [], pausedAgentIds: [1] }}
         isUnread={false}
         onClick={vi.fn()}
@@ -185,6 +202,7 @@ describe('Session state components', () => {
 
     const { container } = render(
       <TaskCard
+        timeBasis="read"
         task={{ ...task, agentIds: [], pausedAgentIds: [1] }}
         isUnread={false}
         onClick={vi.fn()}
@@ -207,7 +225,9 @@ describe('Session state components', () => {
       taskErrors: {},
     })
 
-    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(
+      <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+    )
 
     expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
     expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
@@ -223,7 +243,9 @@ describe('Session state components', () => {
       taskErrors: { 1: 'network failed' },
     })
 
-    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(
+      <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+    )
 
     expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
     expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
@@ -248,7 +270,9 @@ describe('Session state components', () => {
       loadingTaskIds: { 1: false },
     })
 
-    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(
+      <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+    )
 
     expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
     expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
@@ -261,7 +285,9 @@ describe('Session state components', () => {
       latestSummaryLoadedTaskIds: {},
     })
 
-    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(
+      <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+    )
 
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
     expect(screen.queryByText(/Session (加载中|加载失败|数据异常)/)).not.toBeInTheDocument()
@@ -269,7 +295,13 @@ describe('Session state components', () => {
 
   it('renders RecurringTaskCard and AgentButtonRow from the same projected badge', () => {
     const { container, rerender } = render(
-      <RecurringTaskCard task={task} isUnread={false} onTrigger={vi.fn()} onClickTask={vi.fn()} />,
+      <RecurringTaskCard
+        timeBasis="read"
+        task={task}
+        isUnread={false}
+        onTrigger={vi.fn()}
+        onClickTask={vi.fn()}
+      />,
     )
     expect(container.querySelector('[data-state="idle"]')).toHaveTextContent('Agent A')
 
@@ -280,14 +312,26 @@ describe('Session state components', () => {
 
   it('uses the blue unread dot on recurring Tasks and hides it after reading', () => {
     const { container, rerender } = render(
-      <RecurringTaskCard task={task} isUnread={true} onTrigger={vi.fn()} onClickTask={vi.fn()} />,
+      <RecurringTaskCard
+        timeBasis="read"
+        task={task}
+        isUnread={true}
+        onTrigger={vi.fn()}
+        onClickTask={vi.fn()}
+      />,
     )
     expect(container.querySelector('[data-testid="task-unread-dot"]')).toHaveStyle({
       backgroundColor: '#007aff',
     })
 
     rerender(
-      <RecurringTaskCard task={task} isUnread={false} onTrigger={vi.fn()} onClickTask={vi.fn()} />,
+      <RecurringTaskCard
+        timeBasis="read"
+        task={task}
+        isUnread={false}
+        onTrigger={vi.fn()}
+        onClickTask={vi.fn()}
+      />,
     )
     expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
   })
@@ -306,6 +350,7 @@ describe('Session state components', () => {
 
     const { rerender } = render(
       <RecurringTaskCard
+        timeBasis="read"
         task={waitingTask}
         isUnread={false}
         onTrigger={onTrigger}
@@ -321,6 +366,7 @@ describe('Session state components', () => {
 
     rerender(
       <RecurringTaskCard
+        timeBasis="read"
         task={waitingTask}
         isUnread={false}
         onTrigger={onTrigger}
@@ -343,6 +389,7 @@ describe('Session state components', () => {
     })
     rerender(
       <RecurringTaskCard
+        timeBasis="read"
         task={task}
         isUnread={false}
         onTrigger={onTrigger}
@@ -393,7 +440,9 @@ describe('Session state components', () => {
     })
     useComputerStore.setState({ computers: [] })
 
-    const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
+    const { container } = render(
+      <TaskCard timeBasis="read" task={task} isUnread={false} onClick={vi.fn()} />,
+    )
     const badge = container.querySelector('[data-state="ended"]')
     expect(badge).toHaveTextContent('Agent A')
     expect(badge).not.toHaveTextContent('状态未知')
