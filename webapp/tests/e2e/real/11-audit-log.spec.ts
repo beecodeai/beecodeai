@@ -10,6 +10,7 @@ import {
   runPrefix,
   serverUrl,
   test,
+  webappUrl,
 } from './fixtures'
 
 type SessionResult = { token: string; user: { id: number; displayName: string } }
@@ -45,8 +46,8 @@ async function openWithSession(browser: Browser, token: string) {
     },
     [
       STORAGE_KEYS.SERVER_URL,
-      `beecodeai.humanSession:${new URL(serverUrl).origin}`,
-      serverUrl,
+      `beecodeai.humanSession:${new URL(webappUrl).origin}`,
+      webappUrl,
       token,
     ] as const,
   )

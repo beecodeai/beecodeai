@@ -1,16 +1,23 @@
-import { expect, serverUrl, test } from './fixtures'
+import type { Response } from '@playwright/test'
+import { expect, test, webappUrl } from './fixtures'
 
 test('the phase 1 Computer is online through one explicit refresh after full readiness', async ({
   page,
 }, testInfo) => {
   const computerId = process.env.ST5_COMPUTER_ID
   if (!computerId) throw new Error('ST5_COMPUTER_ID is required in phase 2')
+  // 壳层也会给离线的「管理员电脑」发 resource/runtimeInfo；只认 phase 1 这台电脑的请求。
+  const isPhase1Rpc = (response: Response, method: string) => {
+    if (response.url() !== `${webappUrl}/api/${method}`) return false
+    const body = response.request().postDataJSON() as { id?: number } | null
+    return body?.id === Number(computerId)
+  }
 
-  const initialResourcePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/resource`,
+  const initialResourcePromise = page.waitForResponse((response) =>
+    isPhase1Rpc(response, 'computer/resource'),
   )
-  const initialRuntimePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
+  const initialRuntimePromise = page.waitForResponse((response) =>
+    isPhase1Rpc(response, 'computer/runtimeInfo'),
   )
   await page.goto(`/resources/${computerId}`)
   const [initialResource, initialRuntime] = await Promise.all([
@@ -21,11 +28,11 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
   expect(initialRuntime.status()).toBe(200)
   await expect(page).toHaveURL(new RegExp(`/resources/${computerId}$`))
 
-  const refreshedResourcePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/resource`,
+  const refreshedResourcePromise = page.waitForResponse((response) =>
+    isPhase1Rpc(response, 'computer/resource'),
   )
-  const refreshedRuntimePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
+  const refreshedRuntimePromise = page.waitForResponse((response) =>
+    isPhase1Rpc(response, 'computer/runtimeInfo'),
   )
   await page.getByRole('button', { name: '刷新实时资源' }).click()
   const [refreshedResource, refreshedRuntime] = await Promise.all([

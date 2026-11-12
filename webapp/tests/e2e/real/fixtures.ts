@@ -2,10 +2,12 @@ import { type APIRequestContext, test as base, expect, type Page } from '@playwr
 import { STORAGE_KEYS } from '@/constants/config'
 
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
+// 浏览器侧统一走验收 Web 的同源代理（与生产同源一致）；serverUrl 只给 direct API 请求上下文用。
+const webappUrl = process.env.PLAYWRIGHT_BASE_URL
 const runPrefix = process.env.ST5_RUN_PREFIX
 export const humanAccount = process.env.ST5_HUMAN_ACCOUNT
 const humanPassword = process.env.ST5_HUMAN_PASSWORD
-if (!serverUrl || !runPrefix || !humanAccount || !humanPassword)
+if (!serverUrl || !webappUrl || !runPrefix || !humanAccount || !humanPassword)
   throw new Error('real E2E environment variables are required')
 
 let humanToken = ''
@@ -27,8 +29,8 @@ export const test = base.extend({
       },
       [
         STORAGE_KEYS.SERVER_URL,
-        `beecodeai.humanSession:${new URL(serverUrl).origin}`,
-        serverUrl,
+        `beecodeai.humanSession:${new URL(webappUrl).origin}`,
+        webappUrl,
         humanToken,
       ] as const,
     )
@@ -36,7 +38,7 @@ export const test = base.extend({
   },
 })
 
-export { expect, runPrefix, serverUrl }
+export { expect, runPrefix, serverUrl, webappUrl }
 
 export function currentHumanToken() {
   if (!humanToken) throw new Error('Human Session has not been established')
@@ -97,7 +99,7 @@ export async function selectTaskTeam(page: Page, teamName: string) {
 
 export async function expectMutation(page: Page, method: string, operation: () => Promise<void>) {
   const responsePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/${method}`,
+    (response) => response.url() === `${webappUrl}/api/${method}`,
   )
   await operation()
   const response = await responsePromise

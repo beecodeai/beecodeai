@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { APIResponse, Page } from '@playwright/test'
-import { anchorComputer, expect, postRpc, rpc, runPrefix, serverUrl, test } from './fixtures'
+import { anchorComputer, expect, postRpc, rpc, runPrefix, test, webappUrl } from './fixtures'
 
 let upstream: Server
 let upstreamUrl: string
@@ -79,7 +79,7 @@ interface ProviderListRow {
   id: number
   name: string
   modelApis: ModelApi[]
-  models: Array<{ id: string }>
+  models: Array<{ id: string; contextWindow: number | null }>
   order: number | null
   createdAt: number
   updatedAt: number
@@ -94,7 +94,7 @@ interface ProviderDetailRow extends ProviderListRow {
 
 async function captureMutation(page: Page, method: string, operation: () => Promise<void>) {
   const responsePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/${method}`,
+    (response) => response.url() === `${webappUrl}/api/${method}`,
   )
   await operation()
   const response = await responsePromise
@@ -139,19 +139,27 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   const anthropicUrl = upstreamUrl
   const openaiUrl = `${upstreamUrl}/v1`
   const models = [{ id: 'st5-real-model[128k]' }, { id: 'st5-secondary-model' }]
+  // 服务端会把 [128k] 解析成 contextWindow；请求只带 id，响应多这一列。
+  const modelRows = [
+    { id: 'st5-real-model[128k]', contextWindow: 128000 },
+    { id: 'st5-secondary-model', contextWindow: null },
+  ]
   const modelApis: ModelApi[] = ['anthropic.messages', 'openai.chat', 'openai.responses']
   const computer = await anchorComputer(request)
 
   const initialListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+    (response) => response.url() === `${webappUrl}/api/modelProvider/list`,
   )
   await page.goto('/models')
   const initialListResponse = await initialListPromise
   expect(initialListResponse.status()).toBe(200)
+  // 验收环境会播种 Provider；这里只确认本轮要创建的 Provider 还不存在。
   const initialListBody = await initialListResponse.json()
-  expect(initialListBody).toEqual({ items: [] })
-  await expect(page.getByText('还没有自己的模型，智能体会用内置模型')).toBeVisible()
-  await page.getByRole('button', { name: '创建模型配置' }).click()
+  expect(initialListBody.items).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ name })]),
+  )
+  // 播种环境里列表非空，空态里的「创建模型配置」按钮不存在；直接进创建页。
+  await page.goto('/models/create')
 
   await page.getByRole('textbox', { name: '名称*', exact: true }).fill(name)
   await page.locator('input[type="password"]').fill(apiKey)
@@ -263,7 +271,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     ownerUserId: expect.any(Number),
     ownerName: expect.any(String),
     modelApis,
-    models,
+    models: modelRows,
     order: 11,
     anthropicUrl,
     openaiUrl,
@@ -280,7 +288,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     id,
     name,
     modelApis,
-    models,
+    models: modelRows,
     order: 11,
     anthropicUrl,
     openaiUrl,
@@ -309,26 +317,27 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await page.getByRole('button', { name: '隐藏API Key' }).click()
 
   const createdListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+    (response) => response.url() === `${webappUrl}/api/modelProvider/list`,
   )
   await page.goto('/models')
   const createdListResponse = await createdListPromise
   const createdListBody = await createdListResponse.json()
-  expect(createdListBody).toEqual({
-    items: [
+  // 播种 Provider 与这条并存；只校验本轮 Provider 的完整投影。
+  expect(createdListBody.items).toEqual(
+    expect.arrayContaining([
       {
         id,
         name,
         ownerUserId: expect.any(Number),
         ownerName: expect.any(String),
         modelApis,
-        models,
+        models: modelRows,
         order: 11,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
-    ],
-  })
+    ]),
+  )
   await expect(page.getByRole('button', { name: `打开模型 ${name}`, exact: true })).toBeVisible()
   await expect(page.getByText('2 个模型', { exact: true })).toBeVisible()
   await expect(page.locator('.animate-page-enter')).toHaveCSS('opacity', '1')
@@ -338,7 +347,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
 
   const profileListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+    (response) => response.url() === `${webappUrl}/api/modelProvider/list`,
   )
   await page.goto('/home?tab=profile')
   const profileListResponse = await profileListPromise
@@ -347,14 +356,16 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     name: '模型',
     exact: true,
   })
-  await expect(profileModelsButton.getByText('1', { exact: true })).toBeVisible()
+  await expect(
+    profileModelsButton.getByText(String(createdListBody.items.length), { exact: true }),
+  ).toBeVisible()
   await testInfo.attach('profile-provider-count', {
     body: await page.screenshot(),
     contentType: 'image/png',
   })
 
   const agentSelectorListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+    (response) => response.url() === `${webappUrl}/api/modelProvider/list`,
   )
   await page.goto('/agents/create')
   const agentSelectorListResponse = await agentSelectorListPromise
@@ -390,7 +401,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     id,
     name,
     modelApis,
-    models: [models[0]],
+    models: [modelRows[0]],
     order: 7,
     anthropicUrl,
     openaiUrl,
@@ -401,25 +412,26 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await page.getByRole('button', { name: '返回' }).click()
   await expect(page).toHaveURL(/\/models$/)
   const persistedListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
+    (response) => response.url() === `${webappUrl}/api/modelProvider/list`,
   )
   await page.reload()
   const persistedListResponse = await persistedListPromise
-  expect(await persistedListResponse.json()).toEqual({
-    items: [
+  // 播种 Provider 与这条并存；只校验本轮 Provider 的完整投影。
+  expect((await persistedListResponse.json()).items).toEqual(
+    expect.arrayContaining([
       {
         id,
         name,
         ownerUserId: expect.any(Number),
         ownerName: expect.any(String),
         modelApis,
-        models: [models[0]],
+        models: [modelRows[0]],
         order: 7,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
-    ],
-  })
+    ]),
+  )
 
   await page.getByRole('button', { name: `打开模型 ${name}`, exact: true }).click()
   const brokenAgent = await rpc<{ id: number }>(request, 'agent/create', {
@@ -444,10 +456,10 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   await expect(page).toHaveURL(/\/models$/)
-  await expect(page.getByText('还没有自己的模型，智能体会用内置模型')).toBeVisible()
+  await expect(page.getByRole('button', { name: `打开模型 ${name}`, exact: true })).toHaveCount(0)
 
   const brokenAgentListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/list`,
+    (response) => response.url() === `${webappUrl}/api/agent/list`,
   )
   await page.goto(`/agents/${brokenAgent.id}`)
   expect((await brokenAgentListPromise).status()).toBe(200)
@@ -462,7 +474,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     await descriptionInput.fill('坏引用仍可编辑非模型字段')
     await expect(descriptionInput).toHaveValue('坏引用仍可编辑非模型字段')
     const updateResponse = page.waitForResponse(
-      (response) => response.url() === `${serverUrl}/api/agent/update`,
+      (response) => response.url() === `${webappUrl}/api/agent/update`,
       { timeout: 5_000 },
     )
     await saveButton.click({ timeout: 3_000 })

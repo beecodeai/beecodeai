@@ -3,7 +3,7 @@ import { promisify } from 'node:util'
 import type { APIRequestContext, APIResponse, BrowserContext } from '@playwright/test'
 import WebSocket from 'ws'
 import { STORAGE_KEYS } from '@/constants/config'
-import { expect, runPrefix, serverUrl, test } from './fixtures'
+import { expect, runPrefix, serverUrl, test, webappUrl } from './fixtures'
 
 type SessionResult = {
   token: string
@@ -139,8 +139,8 @@ async function setSession(context: BrowserContext, token: string): Promise<void>
     },
     [
       STORAGE_KEYS.SERVER_URL,
-      `beecodeai.humanSession:${new URL(serverUrl).origin}`,
-      serverUrl,
+      `beecodeai.humanSession:${new URL(webappUrl).origin}`,
+      webappUrl,
       token,
     ] as const,
   )
@@ -235,6 +235,8 @@ test('two Humans see canonical display names and per-Session file URLs in the re
   const memberEmail = `${runPrefix}-member@example.test`
   const memberPassword = 'member-password'
   const admin = await login(request, adminAccount, adminPassword)
+  // 管理员显示名由服务端预创建决定，不从测试里写死。
+  const adminName = admin.user.displayName
   const invite = await ok<{ inviteCode: string }>(
     await post(request, 'user/createInvite', { account: memberEmail }, admin.token),
     'user/createInvite',
@@ -298,7 +300,7 @@ test('two Humans see canonical display names and per-Session file URLs in the re
     ),
     'comment/create admin',
   )
-  expect(adminComment.authorDisplayName).toBe('ST5 Admin')
+  expect(adminComment.authorDisplayName).toBe(adminName)
   await ok(
     await post(
       request,
@@ -314,7 +316,7 @@ test('two Humans see canonical display names and per-Session file URLs in the re
       (frame) =>
         frame.type === 'task-event' &&
         frame.event.content === adminContent &&
-        frame.event.authorDisplayName === 'ST5 Admin' &&
+        frame.event.authorDisplayName === adminName &&
         frame.event.fileAccessPaths?.[attachment.attachmentRef],
     ),
   )
@@ -346,7 +348,7 @@ test('two Humans see canonical display names and per-Session file URLs in the re
   ])
   for (const [page, otherName] of [
     [adminPage, 'ST5 Member'],
-    [memberPage, 'ST5 Admin'],
+    [memberPage, adminName],
   ] as const) {
     const timeline = page.getByTestId('virtuoso-item-list')
     // 本人评论显示「我」，对方显示规范 displayName。

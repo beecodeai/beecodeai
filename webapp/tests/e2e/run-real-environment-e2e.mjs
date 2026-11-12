@@ -279,6 +279,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
         'environment',
         'start',
         '--defer-computer',
+        `--acceptance-env-file=${acceptanceEnvFile}`,
         ...(keepData ? ['--keep-data'] : []),
       ],
       cwd: webappRoot,

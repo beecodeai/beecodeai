@@ -1,6 +1,14 @@
 import type { APIRequestContext, APIResponse, Browser } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
-import { currentHumanToken, expect, postRpc, runPrefix, serverUrl, test } from './fixtures'
+import {
+  currentHumanToken,
+  expect,
+  postRpc,
+  runPrefix,
+  serverUrl,
+  test,
+  webappUrl,
+} from './fixtures'
 
 type SessionResult = { token: string; user: { id: number; displayName: string } }
 
@@ -47,8 +55,8 @@ async function openWithSession(browser: Browser, token: string) {
     },
     [
       STORAGE_KEYS.SERVER_URL,
-      `beecodeai.humanSession:${new URL(serverUrl).origin}`,
-      serverUrl,
+      `beecodeai.humanSession:${new URL(webappUrl).origin}`,
+      webappUrl,
       token,
     ] as const,
   )

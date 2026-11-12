@@ -10,6 +10,7 @@ import {
   runPrefix,
   serverUrl,
   test,
+  webappUrl,
 } from './fixtures'
 
 type SessionResult = { token: string; user: { id: number; displayName: string } }
@@ -41,8 +42,8 @@ async function setSession(context: BrowserContext, token: string): Promise<void>
     },
     [
       STORAGE_KEYS.SERVER_URL,
-      'beecodeai.humanSession:' + new URL(serverUrl).origin,
-      serverUrl,
+      'beecodeai.humanSession:' + new URL(webappUrl).origin,
+      webappUrl,
       token,
     ] as const,
   )
@@ -219,7 +220,7 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
     await targetPage.getByRole('button', { name: computer.name, exact: true }).click()
     await targetPage.getByRole('button', { name: '选择编程引擎' }).click()
     const modelOptions = targetPage.waitForResponse(
-      (response) => response.url() === serverUrl + '/api/agent/modelOptions',
+      (response) => response.url() === webappUrl + '/api/agent/modelOptions',
     )
     await targetPage.getByText('Claude Code', { exact: true }).click()
     await modelOptions

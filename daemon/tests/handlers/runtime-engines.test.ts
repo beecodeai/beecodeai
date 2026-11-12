@@ -115,7 +115,7 @@ describe('runtime engines / credential / probe', () => {
     })
   })
 
-  it('returns defaultModelApi from manifest profile and real builtin model', async () => {
+  it('returns defaultModelApi from manifest profile and the default builtin model', async () => {
     mocks.readCredential.mockResolvedValue({
       state: 'configured',
       origin: 'config',
@@ -130,7 +130,7 @@ describe('runtime engines / credential / probe', () => {
     }
     expect(result.defaultModelApi).toBe('anthropic.messages')
     expect(result.builtinModels.supported).toBe(true)
-    expect(result.builtinModels.items[0].value).toBe('deepseek-flash')
+    expect(result.builtinModels.items[0].value).toBe('')
   })
 
   it('returns supported=false when no local credential', async () => {

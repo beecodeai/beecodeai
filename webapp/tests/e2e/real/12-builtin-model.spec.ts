@@ -1,4 +1,4 @@
-import { expect, expectMutation, rpc, serverUrl, test } from './fixtures'
+import { anchorComputer, expect, expectMutation, rpc, test, webappUrl } from './fixtures'
 
 interface AgentWireBody {
   id: number
@@ -10,18 +10,15 @@ interface AgentWireBody {
   runtimeType: string
 }
 
-test('内置默认模型：非 CodeBuddy 引擎只暴露默认模型并隐藏接口协议/推理强度', async ({
+test('内置模型：非 CodeBuddy 引擎只暴露本机模型并隐藏接口协议/推理强度', async ({
   page,
   request,
 }, testInfo) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
 
-  const listed = await rpc<{
-    items: Array<{ id: number; name: string; deletedAt: number | null }>
-  }>(request, 'computer/list')
-  const computer = listed.items.find((item) => item.deletedAt === null)
-  expect(computer, 'real environment has no usable Computer').toBeTruthy()
+  // 环境里还有离线的「管理员电脑」；本用例必须用 setup 阶段创建的在线电脑。
+  const computer = await anchorComputer(request)
 
   await page.goto('/agents/create')
   await page.getByRole('button', { name: '选择电脑' }).click()
@@ -29,14 +26,14 @@ test('内置默认模型：非 CodeBuddy 引擎只暴露默认模型并隐藏接
   await page.getByPlaceholder('例如：代码助手').fill(`内置模型 ${Date.now()}`)
 
   const modelOptionsPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+    (response) => response.url() === `${webappUrl}/api/agent/modelOptions`,
   )
   await page.getByRole('button', { name: '选择编程引擎' }).click()
   await page.getByText('Claude Code', { exact: true }).click()
   const modelOptions = await (await modelOptionsPromise).json()
+  // 非 CodeBuddy 引擎只能用自身默认模型；本机配置的具体模型不进入可选值。
   expect(modelOptions.builtinModels).toMatchObject({
     supported: true,
-    loggedIn: false,
     items: [{ value: '', displayName: '默认模型' }],
   })
 

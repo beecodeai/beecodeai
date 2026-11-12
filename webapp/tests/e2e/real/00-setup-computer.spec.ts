@@ -87,20 +87,25 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   })
   await page.getByRole('button', { name: '设置密码并进入' }).click()
   await sameOriginWebSocketPromise
-  await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()
+  await expect(page.getByTestId('onboarding-page')).toBeVisible()
   expect(
     await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL),
   ).toBeNull()
 
+  // 同源连接会复用 bootstrap 的本地会话；清掉它模拟新浏览器，覆盖「连接后登录」。
+  await page.evaluate(
+    (key) => localStorage.removeItem(key),
+    `beecodeai.humanSession:${new URL(webappUrl).origin}`,
+  )
   await page.evaluate((key) => localStorage.setItem(key, 'invalid'), STORAGE_KEYS.SERVER_URL)
   await page.reload()
   // 连接和登录是两个界面：先连服务器，再到登录页填账号。
   await expect(page.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeVisible()
 
   const healthResponsePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/server/health`,
+    (response) => response.url() === `${webappUrl}/api/server/health`,
   )
-  await page.getByLabel('服务器地址').fill(`${serverUrl}/`)
+  await page.getByLabel('服务器地址').fill(`${webappUrl}/`)
   await page.getByRole('button', { name: '连接', exact: true }).click()
   const healthResponse = await healthResponsePromise
   expect(healthResponse.status()).toBe(200)
@@ -119,16 +124,16 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await page.getByPlaceholder('填写用户名或邮箱').fill(OWNER_ACCOUNT)
   await page.getByPlaceholder('填写登录密码').fill(humanPassword)
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()
+  await expect(page.getByTestId('onboarding-page')).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(
-    serverUrl,
+    webappUrl,
   )
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()
+  await expect(page.getByTestId('onboarding-page')).toBeVisible()
   const persistedPage = await page.context().newPage()
   await persistedPage.goto('/')
-  await expect(persistedPage.getByRole('heading', { name: /我的|全部任务/ })).toBeVisible()
+  await expect(persistedPage.getByTestId('onboarding-page')).toBeVisible()
   await persistedPage.close()
 
   await page.goto('/computers')
@@ -138,10 +143,10 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await page.getByLabel('添加电脑').click()
   await page.getByLabel('显示名称').fill(name)
   const createResponsePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/create`,
+    (response) => response.url() === `${webappUrl}/api/computer/create`,
   )
   const installResponsePromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/installConfig`,
+    (response) => response.url() === `${webappUrl}/api/computer/installConfig`,
   )
   await page.getByRole('button', { name: '创建', exact: true }).click()
   const createResponse = await createResponsePromise

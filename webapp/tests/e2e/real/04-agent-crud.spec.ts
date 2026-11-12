@@ -6,8 +6,8 @@ import {
   postRpc,
   rpc,
   runPrefix,
-  serverUrl,
   test,
+  webappUrl,
 } from './fixtures'
 
 interface AgentWireBody {
@@ -20,6 +20,7 @@ interface AgentWireBody {
   modelApi: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | null
   reasoningEffort: string | null
   toolsMode: 'native' | 'ptc' | null
+  contextCompactionPercent: number | null
   description: string
   runtimeType: string
   order: number | null
@@ -48,6 +49,7 @@ async function expectAgentResponse(
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     toolsMode: null,
+    contextCompactionPercent: null,
     runtimeType: 'claude',
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
@@ -81,18 +83,21 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const updatedDescription = 'ST-5 real Agent updated'
 
   const initialListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/list`,
+    (response) => response.url() === `${webappUrl}/api/agent/list`,
   )
   await page.goto('/agents')
   const initialListResponse = await initialListPromise
   expect(initialListResponse.status()).toBe(200)
-  expect(await initialListResponse.json()).toEqual({ items: [] })
-  await expect(page.getByText('还没有智能体，点击右上角创建')).toBeVisible()
+  // 验收环境会播种 Agent；这里只确认本轮要创建的 Agent 还不存在。
+  const initialListBody = (await initialListResponse.json()) as { items: Array<{ name: string }> }
+  expect(initialListBody.items).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ name })]),
+  )
 
   await page.getByRole('button', { name: '创建智能体' }).click()
   await page.getByRole('button', { name: '选择电脑' }).click()
   const runtimeInfoPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
+    (response) => response.url() === `${webappUrl}/api/computer/runtimeInfo`,
   )
   await page.getByRole('button', { name: computer.name, exact: true }).click()
   const runtimeInfoResponse = await runtimeInfoPromise
@@ -106,7 +111,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   await page.getByPlaceholder('可选，智能体的描述信息').fill(initialDescription)
   await page.getByRole('button', { name: '选择编程引擎' }).click()
   const modelOptionsPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+    (response) => response.url() === `${webappUrl}/api/agent/modelOptions`,
   )
   await page.getByText('Claude Code', { exact: true }).click()
   const modelOptionsResponse = await modelOptionsPromise
@@ -149,6 +154,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     toolsMode: null,
+    contextCompactionPercent: null,
     description: initialDescription,
     runtimeType: 'claude',
     order: null,
@@ -169,15 +175,15 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   await expect(page.getByRole('heading', { name })).toBeVisible()
 
   const createdListPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/list`,
+    (response) => response.url() === `${webappUrl}/api/agent/list`,
   )
   await page.goto('/agents')
   const createdListResponse = await createdListPromise
   expect(createdListResponse.status()).toBe(200)
   const createdListBody = await createdListResponse.json()
   // agent/list 在基础投影上追加 owner 状态与模型展示字段。
-  expect(createdListBody).toEqual({
-    items: [
+  expect(createdListBody.items).toEqual(
+    expect.arrayContaining([
       {
         ...createBody,
         ownerStatus: 'active',
@@ -185,8 +191,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
         modelName: providerConfig.modelId,
         modelProviderName: `${runPrefix} Agent Provider`,
       },
-    ],
-  })
+    ]),
+  )
   await expect(page.getByRole('button', { name: `打开智能体 ${name}` })).toBeVisible()
 
   const getResponse = await postRpc(request, 'agent/get', { id })
@@ -201,7 +207,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
 
   const detailModelOptionsPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+    (response) => response.url() === `${webappUrl}/api/agent/modelOptions`,
   )
   await page.getByRole('button', { name: `打开智能体 ${name}` }).click()
   await detailModelOptionsPromise
@@ -237,7 +243,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     rejectPersistedList = reject
   })
   await page.route(
-    `${serverUrl}/api/agent/list`,
+    `${webappUrl}/api/agent/list`,
     async (route) => {
       try {
         const upstream = await route.fetch()
@@ -260,8 +266,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(persistedListResponse.status).toBe(200)
   const persistedListBody = persistedListResponse.body
   // agent/list 在基础投影上追加 owner 状态与模型展示字段。
-  expect(persistedListBody).toEqual({
-    items: [
+  expect(persistedListBody.items).toEqual(
+    expect.arrayContaining([
       {
         ...updateBody,
         ownerStatus: 'active',
@@ -269,8 +275,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
         modelName: providerConfig.modelId,
         modelProviderName: `${runPrefix} Agent Provider`,
       },
-    ],
-  })
+    ]),
+  )
   // 保存后留在详情页，需显式回列表页再断言列表行
   await page.goto('/agents')
   await expect(page.getByRole('button', { name: `打开智能体 ${name}` })).toBeVisible()
@@ -287,7 +293,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
 
   const persistedDetailModelOptionsPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+    (response) => response.url() === `${webappUrl}/api/agent/modelOptions`,
   )
   await page.getByRole('button', { name: `打开智能体 ${name}` }).click()
   await persistedDetailModelOptionsPromise
@@ -299,15 +305,15 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   })
 
   const copiedModelOptionsPromise = page.waitForResponse(
-    (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
+    (response) => response.url() === `${webappUrl}/api/agent/modelOptions`,
   )
   await page.getByRole('button', { name: '复制智能体' }).click()
   await expect(page).toHaveURL(/\/agents\/create$/)
   const copiedModelOptionsResponse = await copiedModelOptionsPromise
   expect(copiedModelOptionsResponse.status()).toBe(200)
+  // 复制页先拉引擎能力；模型选择由 copySource 恢复，不再带 providerId 请求。
   expect(copiedModelOptionsResponse.request().postDataJSON()).toEqual({
     computerId: computer.id,
-    providerId,
     runtimeType: 'claude',
   })
 
@@ -337,6 +343,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     toolsMode: null,
+    contextCompactionPercent: null,
     description: updatedDescription,
     runtimeType: 'claude',
     order: null,
@@ -372,7 +379,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     rejectDeletedList = reject
   })
   await page.route(
-    `${serverUrl}/api/agent/list`,
+    `${webappUrl}/api/agent/list`,
     async (route) => {
       try {
         const upstream = await route.fetch()
@@ -393,8 +400,10 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   await page.reload()
   const deletedListResponse = await deletedListPromise
   expect(deletedListResponse.status).toBe(200)
-  expect(deletedListResponse.body).toEqual({ items: [] })
-  await expect(page.getByText('还没有智能体，点击右上角创建')).toBeVisible()
+  // 保留播种 Agent；本轮创建的两个都必须从列表消失。
+  const deletedNames = deletedListResponse.body.items.map((item) => item.name)
+  expect(deletedNames).not.toContain(name)
+  expect(deletedNames).not.toContain(copiedName)
 
   await rpc(request, 'modelProvider/delete', { id: providerId })
 

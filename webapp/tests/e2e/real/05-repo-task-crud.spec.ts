@@ -6,8 +6,8 @@ import {
   postRpc,
   runPrefix,
   selectTaskTeam,
-  serverUrl,
   test,
+  webappUrl,
 } from './fixtures'
 
 test('Repo and Task UI mutations read back from the real Server', async ({ page, request }) => {
@@ -24,7 +24,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     reject: (error: unknown) => void
   }
   const pageRpcWaiters = new Map<string, PageRpcWaiter[]>()
-  await page.route(`${serverUrl}/api/**`, async (route) => {
+  await page.route(`${webappUrl}/api/**`, async (route) => {
     const method = new URL(route.request().url()).pathname.slice('/api/'.length)
     const waiter = pageRpcWaiters.get(method)?.shift()
     if (!waiter) {

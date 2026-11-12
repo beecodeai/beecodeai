@@ -188,7 +188,8 @@ const buildAgentModelOptions: RpcHandler<
     return { ...base, builtinModels: NOT_SUPPORTED }
   }
 
-  // 除 CodeBuddy 外的引擎没有官方模型列表查询，只暴露本机配置里的真实模型。
+  // 除 CodeBuddy 外的引擎没有官方模型列表查询；内置模型只能用引擎自身默认模型，
+  // 本机配置的具体模型不进入可选值（服务端会拒绝非空 builtinModel）。
   if (params.runtimeType !== 'codebuddy') {
     const credential = await readEngineCredential(params.runtimeType)
     if (credential.state === 'none') {
@@ -209,15 +210,9 @@ const buildAgentModelOptions: RpcHandler<
         supported: true,
         loggedIn: credential.state === 'logged-in',
         account: null,
-        items: [
-          credential.modelId
-            ? {
-                value: credential.modelId,
-                displayName: credential.modelId,
-                description: '',
-              }
-            : DEFAULT_BUILTIN_MODEL,
-        ],
+        // 非 CodeBuddy 引擎只能用自身默认模型；具体模型只用于展示，不能作为可选值，
+        // 否则服务端按「该编程引擎只支持默认模型」拒绝创建。
+        items: [DEFAULT_BUILTIN_MODEL],
         emptyMessage: '',
       },
     }

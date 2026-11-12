@@ -280,7 +280,7 @@ Webapp 只连接一个完整 Server URL。首次打开在 Setup 输入地址，�
 npm run acceptance:webapp-e2e
 ```
 
-该命令需要验收 Provider 环境变量；它先通过 Webapp UI 创建 Computer，再启动 Daemon 并运行其余真实场景，最后复用同一进程组清理合同。
+该命令需要 0600 的验收 Provider env 文件；它先通过 Webapp UI 创建 Computer，把 Computer ID 交回环境启动 Daemon、播种示例数据，再运行其余真实场景，最后复用同一进程组清理合同。
 
 ### 自动化 E2E 验收
 

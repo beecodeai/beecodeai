@@ -311,7 +311,9 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         : undefined,
     })
     environment = await environmentPromise
-    if (options.seed && !options.deferComputer) {
+    // 机器流程（--defer-computer）也要播种：setup 用例只负责用 UI 建电脑并交接，
+    // 拿到电脑后这里补齐 Agent/团队/代码库/任务，business 用例才有已配置的基线。
+    if (options.seed) {
       await seedAcceptanceEnvironment({
         serverUrl: environment.network.serverUrl,
         humanToken: environment.humanToken,
@@ -325,6 +327,8 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         ? 'Provider=真实'
         : 'Provider=占位，Agent 不能运行'
       console.log(`Seeded:  验收示例数据（${providerNote} / Agent / 团队 / 代码库 / 凭证 / 多状态任务）`)
+    }
+    if (!options.deferComputer) {
       const routingEvidence = await runCliRoutingCheck({
         serverUrl: environment.network.serverUrl,
         daemonUrl: environment.network.daemonUrl,
