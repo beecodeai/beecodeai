@@ -10,7 +10,7 @@ interface AgentWireBody {
   runtimeType: string
 }
 
-test('内置模型：非 CodeBuddy 引擎只暴露本机模型并隐藏接口协议/推理强度', async ({
+test('内置默认模型：非 CodeBuddy 引擎只暴露默认模型并隐藏接口协议/推理强度', async ({
   page,
   request,
 }, testInfo) => {
