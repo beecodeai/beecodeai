@@ -45,6 +45,8 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'computer/gitKeyStatus', reason: '纯读：不改变状态' },
   // 只在本机生成一把 SSH 密钥，可逆且不改变任何平台状态；与 computer/rename 同类，不记审计。
   { method: 'computer/gitKeyGenerate', reason: '本机可逆动作：不改变平台状态' },
+  // 安装助手：只校验已签发的配置码并按请求地址重编码，不签发新码、不改变状态；装机由 enroll 记账。
+  { method: 'daemon/computer/prepareInstallConfig', reason: '纯读：重编码配置码，不改变状态' },
 ]
 
 export const device: AuditDomain = { audited, excluded }
