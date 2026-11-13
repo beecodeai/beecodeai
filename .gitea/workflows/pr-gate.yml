@@ -47,6 +47,10 @@ jobs:
           bun run typecheck
           bun run db:check
 
+      # 新增 RPC 漏登记审计分类时，在 PR 阶段就红，不用等夜间全量。
+      - name: 审计契约检查
+        run: (cd server && bunx --bun vitest run tests/kernel/audit-methods-contract.test.ts)
+
       - name: webapp 静态检查
         run: (cd webapp && npm run check:static)
 
