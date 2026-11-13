@@ -119,6 +119,44 @@ describe('createGooseWorkerSession', () => {
     expect(session.extSessionId).toBe('goose-native-id')
   })
 
+  it('passes the compaction threshold and thinking effort as session env', async () => {
+    await createGooseWorkerSession({
+      ...config,
+      contextCompactionPercent: 80,
+      reasoningEffort: 'high',
+    })
+
+    const env = mockCreateGooseConnection.mock.calls[0]?.[0]?.env as Record<string, string>
+    expect(env).toMatchObject({
+      GOOSE_AUTO_COMPACT_THRESHOLD: '0.8',
+      GOOSE_THINKING_EFFORT: 'high',
+    })
+  })
+
+  it('omits the tuning env when no threshold or effort is configured', async () => {
+    await createGooseWorkerSession(config)
+
+    const env = mockCreateGooseConnection.mock.calls[0]?.[0]?.env as Record<string, string>
+    expect(env).not.toHaveProperty('GOOSE_AUTO_COMPACT_THRESHOLD')
+    expect(env).not.toHaveProperty('GOOSE_THINKING_EFFORT')
+  })
+
+  it('applies the tuning env in builtin mode too', async () => {
+    await createGooseWorkerSession({
+      ...config,
+      providerEnv: {},
+      contextCompactionPercent: 70,
+      reasoningEffort: 'low',
+    })
+
+    const call = mockCreateGooseConnection.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(call).not.toHaveProperty('provider')
+    expect(call.env).toMatchObject({
+      GOOSE_AUTO_COMPACT_THRESHOLD: '0.7',
+      GOOSE_THINKING_EFFORT: 'low',
+    })
+  })
+
   it('loads the persisted Goose session inside the Worker', async () => {
     const conn = connection()
     mockCreateGooseConnection.mockResolvedValue(conn)

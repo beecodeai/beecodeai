@@ -135,6 +135,9 @@ describe('runtime-type 帮助与本地校验', () => {
     const { result, requests } = await run(['agent', 'create', '--help'], () => Response.json({}))
     expect(result.exitCode).toBe(0)
     for (const runtimeType of RUNTIME_TYPES) expect(result.stdout).toContain(runtimeType)
+    expect(result.stdout).toContain('30–90')
+    expect(result.stdout).toContain('daemon 默认')
+    expect(result.stdout).toContain('agent get 返回配置值')
     expect(requests).toEqual([])
   })
 

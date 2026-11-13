@@ -16,6 +16,22 @@ export type RuntimeModelInfo = z.infer<typeof RuntimeModelInfoSchema>
 
 export const ModelApiSchema = z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])
 
+export const ContextCompactionCapabilitySchema = z.discriminatedUnion('supported', [
+  z.object({
+    supported: z.literal(true),
+    defaultPercent: z.number().min(0).max(100),
+    minPercent: z.number().int().min(0).max(100),
+    maxPercent: z.number().int().min(0).max(100),
+    maxEffectivePercent: z.number().min(0).max(100),
+    maxEffectiveReserveTokens: z.number().int().positive().nullable(),
+    effectiveWindowLimitTokens: z.number().int().positive().nullable(),
+    maxPercentWithoutWindow: z.number().min(0).max(100).nullable(),
+    requiresContextWindow: z.boolean(),
+  }),
+  z.object({ supported: z.literal(false) }),
+])
+export type ContextCompactionCapabilityOut = z.infer<typeof ContextCompactionCapabilitySchema>
+
 /** agent/modelOptions 响应中的内置模型部分 */
 export const BuiltinModelsSchema = z.object({
   /** 该 Runtime 是否支持内置模型 */
@@ -50,6 +66,8 @@ export const AgentModelOptionsResponseSchema = z.object({
   ),
   builtinModels: BuiltinModelsSchema,
   reasoningEfforts: z.array(z.string().nullable()),
+  reasoningEffortModelApis: z.array(ModelApiSchema).optional(),
+  contextCompaction: ContextCompactionCapabilitySchema,
   toolsModes: z.array(z.enum(['native', 'ptc'])),
 })
 export type AgentModelOptionsResponse = z.infer<typeof AgentModelOptionsResponseSchema>

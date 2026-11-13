@@ -152,6 +152,35 @@ describe('createMimoWorkerSession', () => {
     expect(session.runtimeSessionId).toBe('mimo-new')
   })
 
+  it('passes compaction options with the product version when percent and window are set', async () => {
+    await createMimoWorkerSession({
+      ...config,
+      contextCompactionPercent: 80,
+      contextWindow: 128_000,
+    })
+
+    expect(mockCreateServer.mock.calls.at(-1)?.[2]).toMatchObject({
+      compaction: { percent: 80, contextWindow: 128_000, productVersion: 'mimo 0.1.5' },
+    })
+  })
+
+  it('omits compaction when the percent or window is missing', async () => {
+    await createMimoWorkerSession({ ...config, contextCompactionPercent: 80 })
+    expect(mockCreateServer.mock.calls.at(-1)?.[2]).not.toHaveProperty('compaction')
+  })
+
+  it('forwards reasoningEffort to the provider only for openai.chat', async () => {
+    await createMimoWorkerSession({ ...config, modelApi: 'openai.chat', reasoningEffort: 'low' })
+    expect(mockBuildProvider.mock.calls.at(-1)?.[2]).toEqual({ reasoningEffort: 'low' })
+
+    await createMimoWorkerSession({
+      ...config,
+      modelApi: 'openai.responses',
+      reasoningEffort: 'low',
+    })
+    expect(mockBuildProvider.mock.calls.at(-1)?.[2]).toEqual({})
+  })
+
   it('omits contextWindow when the model name has no window suffix', async () => {
     mockResolveProviderModelInfo.mockReturnValueOnce({
       format: 'openai',

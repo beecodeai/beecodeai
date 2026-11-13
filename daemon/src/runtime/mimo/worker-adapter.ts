@@ -30,6 +30,10 @@ export async function createMimoWorkerSession(
         officialProviderKey: isOfficialMimoBaseURL(config.originalBaseUrl)
           ? MIMO_OFFICIAL_PROVIDER_KEY
           : undefined,
+        // 只有 OpenAI Chat 协议透传推理强度；其余协议由引擎按模型能力决定。
+        ...(config.modelApi === 'openai.chat' && config.reasoningEffort
+          ? { reasoningEffort: config.reasoningEffort }
+          : {}),
       })
     : undefined
   if (providerID !== undefined && !providerConfig)
@@ -39,6 +43,18 @@ export async function createMimoWorkerSession(
   if (!product)
     throw new Error('MiMo Code is unavailable: mimo is not installed or could not be started')
 
+  // 阈值或窗口缺失时不下发：引擎按自身默认窗口与阈值处理。
+  const compaction =
+    config.contextCompactionPercent != null &&
+    config.contextWindow != null &&
+    config.contextWindow > 0
+      ? {
+          percent: config.contextCompactionPercent,
+          contextWindow: config.contextWindow,
+          productVersion: product.version,
+        }
+      : undefined
+
   let server: ServerInstance | undefined
   try {
     server = await createPerSessionServer('mimo', providerConfig ? [providerConfig] : [], {
@@ -46,6 +62,7 @@ export async function createMimoWorkerSession(
       executable: product.executable,
       ...(providerConfig ? {} : { baseEnv: stripRuntimeProviderEnv(config.runtimeEnv) }),
       ...(config.systemPromptFile ? { instructions: [config.systemPromptFile] } : {}),
+      ...(compaction ? { compaction } : {}),
     })
     await enableUnattendedMimoPermissions(server.url, config.workdir)
     const { createOpencodeClient } = await import('@opencode-ai/sdk')

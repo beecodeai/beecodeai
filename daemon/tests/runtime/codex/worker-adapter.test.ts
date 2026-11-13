@@ -234,7 +234,7 @@ describe('createCodexWorkerSession', () => {
     })
   })
 
-  it('uses bundled context semantics for auto compaction without generating a catalog', async () => {
+  it('omits auto compaction when only the bundled catalog declares a window', async () => {
     mocks.getBundledModel.mockResolvedValue({
       slug: 'gpt-5.6-terra',
       context_window: 272000,
@@ -249,7 +249,7 @@ describe('createCodexWorkerSession', () => {
     )
 
     const args = mocks.createClient.mock.calls[0][0].args as string[]
-    expect(args).toContain('model_auto_compact_token_limit=180880')
+    expect(args.some((arg) => arg.startsWith('model_auto_compact_token_limit='))).toBe(false)
     expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
   })
 
@@ -261,6 +261,7 @@ describe('createCodexWorkerSession', () => {
 
     await createCodexWorkerSession(
       config({
+        contextWindow: 100_000,
         providerEnv: {
           OPENAI_API_KEY: 'provider-key',
           OPENAI_MODEL: 'gpt-5.6-terra',
@@ -271,8 +272,82 @@ describe('createCodexWorkerSession', () => {
 
     const args = mocks.createClient.mock.calls[0][0].args as string[]
     expect(args).toContain('model_context_window=100000')
-    expect(args).toContain('model_auto_compact_token_limit=66500')
+    expect(args).toContain('model_auto_compact_token_limit=70000')
     expect(args.some((arg) => arg.startsWith('model_catalog_json='))).toBe(false)
+  })
+
+  it('defaults to 70% of the declared context window when the compaction percent is null or absent', async () => {
+    for (const contextCompactionPercent of [null, undefined]) {
+      mocks.createClient.mockClear()
+      await createCodexWorkerSession(
+        config({
+          contextWindow: 200_000,
+          ...(contextCompactionPercent === undefined ? {} : { contextCompactionPercent }),
+          providerEnv: { OPENAI_API_KEY: 'provider-key' },
+        }),
+      )
+
+      const args = mocks.createClient.mock.calls[0][0].args as string[]
+      expect(args).toContain('model_auto_compact_token_limit=140000')
+    }
+  })
+
+  it.each([
+    [30, 60_000],
+    [70, 140_000],
+    [80, 160_000],
+    [90, 180_000],
+  ])('maps %i%% of a declared 200K window to %i tokens', async (percent, expected) => {
+    await createCodexWorkerSession(
+      config({
+        contextWindow: 200_000,
+        contextCompactionPercent: percent,
+        providerEnv: { OPENAI_API_KEY: 'provider-key' },
+      }),
+    )
+
+    const args = mocks.createClient.mock.calls[0][0].args as string[]
+    expect(args).toContain(`model_auto_compact_token_limit=${expected}`)
+  })
+
+  it('floors fractional token limits', async () => {
+    await createCodexWorkerSession(
+      config({
+        contextWindow: 123_457,
+        contextCompactionPercent: 70,
+        providerEnv: { OPENAI_API_KEY: 'provider-key' },
+      }),
+    )
+
+    const args = mocks.createClient.mock.calls[0][0].args as string[]
+    expect(args).toContain('model_auto_compact_token_limit=86419')
+  })
+
+  it('does not derive a compaction window from the bundled catalog without a declared window', async () => {
+    mocks.getBundledModel.mockResolvedValue({
+      slug: 'gpt-5.6-terra',
+      context_window: 272_000,
+      max_context_window: 272_000,
+      effective_context_window_percent: 95,
+    })
+
+    await createCodexWorkerSession(
+      config({
+        contextCompactionPercent: 80,
+        providerEnv: { OPENAI_API_KEY: 'provider-key', OPENAI_MODEL: 'gpt-5.6-terra' },
+      }),
+    )
+
+    const args = mocks.createClient.mock.calls[0][0].args as string[]
+    expect(args.some((arg) => arg.startsWith('model_auto_compact_token_limit='))).toBe(false)
+  })
+
+  it('does not fabricate an auto-compaction threshold without a declared window', async () => {
+    await createCodexWorkerSession(config({ contextCompactionPercent: 80 }))
+
+    const args = mocks.createClient.mock.calls[0][0].args as string[]
+    expect(args.some((arg) => arg.startsWith('model_auto_compact_token_limit='))).toBe(false)
+    expect(args.some((arg) => arg === 'model_context_window=256000')).toBe(false)
   })
 
   it('preserves bundled fields while expanding only context-window fields', async () => {

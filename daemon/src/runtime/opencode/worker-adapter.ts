@@ -21,7 +21,13 @@ export async function createOpenCodeWorkerSession(
   // configured default model.
   const providerID = config.modelProviderId
   const providerConfig = providerID
-    ? buildOpencodeProviderFromEnv(providerID, providerEnv)
+    ? buildOpencodeProviderFromEnv(providerID, providerEnv, {
+        // 只有 OpenAI Chat 协议透传推理强度；anthropic/responses 的推理由引擎
+        // 自身模型能力决定，写入无关选项会改变其默认行为。
+        ...(config.modelApi === 'openai.chat' && config.reasoningEffort
+          ? { reasoningEffort: config.reasoningEffort }
+          : {}),
+      })
     : undefined
   const modelInfo = providerID ? resolveProviderModelInfo(providerEnv) : undefined
   const contextWindow = modelInfo?.parsed?.contextWindow
@@ -32,12 +38,25 @@ export async function createOpenCodeWorkerSession(
   if (!product)
     throw new Error('OpenCode is unavailable: opencode is not installed or could not be started')
 
+  // 阈值或窗口缺失时不下发：引擎按自身默认窗口与阈值处理。
+  const compaction =
+    config.contextCompactionPercent != null &&
+    config.contextWindow != null &&
+    config.contextWindow > 0
+      ? {
+          percent: config.contextCompactionPercent,
+          contextWindow: config.contextWindow,
+          productVersion: product.version,
+        }
+      : undefined
+
   let server: { url: string; close(): void } | undefined
   try {
     server = await createPerSessionServer('opencode', providerConfig ? [providerConfig] : [], {
       cwd: config.workdir,
       executable: product.executable,
       ...(providerConfig ? {} : { baseEnv: stripRuntimeProviderEnv(config.runtimeEnv) }),
+      ...(compaction ? { compaction } : {}),
     })
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
     const client = createOpencodeClient({ baseUrl: server.url, directory: config.workdir })

@@ -10,6 +10,7 @@ import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
+import { getContextCompactionCapability } from '../runtime/compaction-capability'
 import {
   resolveDshDefaultContextWindows,
   resolveRecommendedModelApi,
@@ -112,14 +113,14 @@ function defaultModelApiFor(type: ManagedRuntimeType) {
 const REASONING_EFFORTS = {
   claude: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
   codex: [null, 'minimal', 'low', 'medium', 'high', 'xhigh'],
-  opencode: [null],
-  codebuddy: [null],
-  goose: [null],
-  mimocode: [null],
-  qwencode: [null],
-  kimicode: [null],
+  opencode: [null, 'low', 'medium', 'high'],
+  codebuddy: [null, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  goose: [null, 'low', 'medium', 'high', 'max'],
+  mimocode: [null, 'low', 'medium', 'high'],
+  qwencode: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
+  kimicode: [null, 'low', 'medium', 'high'],
   deepseekharness: [null, 'low', 'high', 'max'],
-  pi: [null],
+  pi: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
 } as const
 
 // 数组顺序即 Agent 编辑页「模式」候选顺序与默认选中优先级（PTC 在前 = 新默认）。
@@ -164,6 +165,7 @@ const buildAgentModelOptions: RpcHandler<
   const params = parseInbound('daemon/agent/modelOptions', AgentModelOptionsParamsSchema, rawParams)
 
   const supportedModelApis = MODEL_APIS[params.runtimeType]
+  const compaction = getContextCompactionCapability(params.runtimeType)
   const base = {
     modelApis: [...supportedModelApis],
     defaultModelApi: defaultModelApiFor(params.runtimeType),
@@ -180,6 +182,23 @@ const buildAgentModelOptions: RpcHandler<
           : null,
     })),
     reasoningEfforts: [...REASONING_EFFORTS[params.runtimeType]],
+    reasoningEffortModelApis:
+      params.runtimeType === 'opencode' || params.runtimeType === 'mimocode'
+        ? (['openai.chat'] as Array<'anthropic.messages' | 'openai.chat' | 'openai.responses'>)
+        : undefined,
+    contextCompaction: compaction.supported
+      ? {
+          supported: true as const,
+          defaultPercent: compaction.defaultPercent,
+          minPercent: compaction.minPercent,
+          maxPercent: compaction.maxPercent,
+          maxEffectivePercent: compaction.maxEffectivePercent,
+          maxEffectiveReserveTokens: compaction.maxEffectiveReserveTokens,
+          effectiveWindowLimitTokens: compaction.effectiveWindowLimitTokens,
+          maxPercentWithoutWindow: compaction.maxPercentWithoutWindow,
+          requiresContextWindow: compaction.requiresContextWindow,
+        }
+      : { supported: false as const },
     toolsModes: [...TOOLS_MODES[params.runtimeType]],
   }
 

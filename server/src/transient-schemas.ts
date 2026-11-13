@@ -36,6 +36,25 @@ export const agentModelOptionsResponse = inbound({
     .optional(),
   builtinModels: builtinModelsResponse,
   reasoningEfforts: z.array(z.string().nullable()),
+  reasoningEffortModelApis: z
+    .array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']))
+    .optional(),
+  contextCompaction: z
+    .discriminatedUnion('supported', [
+      z.object({
+        supported: z.literal(true),
+        defaultPercent: z.number().min(0).max(100),
+        minPercent: z.number().int().min(0).max(100),
+        maxPercent: z.number().int().min(0).max(100),
+        maxEffectivePercent: z.number().min(0).max(100),
+        maxEffectiveReserveTokens: z.number().int().positive().nullable(),
+        effectiveWindowLimitTokens: z.number().int().positive().nullable(),
+        maxPercentWithoutWindow: z.number().min(0).max(100).nullable(),
+        requiresContextWindow: z.boolean(),
+      }),
+      z.object({ supported: z.literal(false) }),
+    ])
+    .optional(),
   // 老 Daemon 不返回该字段：缺省即「该 runtime 没有工具模式候选」，不能整体判失败。
   toolsModes: z.array(z.enum(['native', 'ptc'])).optional(),
 })

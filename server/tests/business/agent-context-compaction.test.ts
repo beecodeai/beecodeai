@@ -63,37 +63,30 @@ async function createAgent(runtimeType: string, contextCompactionPercent?: unkno
   })
 }
 
-it('stores explicit 0–100 values, leaves omitted as null, and rejects out-of-range', async () => {
+it('stores explicit 30–90 values, leaves omitted as null, and rejects out-of-range', async () => {
   await createComputer()
 
   const omitted = await createAgent('deepseekharness')
   expect(omitted.response.status).toBe(200)
   expect(omitted.body.contextCompactionPercent).toBeNull()
 
-  // 0 是下界；45 不是 5 的倍数，证明后端只有 0–100，没有 5% 步进校验。
-  const zero = await createAgent('deepseekharness', 0)
-  expect(zero.response.status).toBe(200)
-  expect(zero.body.contextCompactionPercent).toBe(0)
+  const thirty = await createAgent('deepseekharness', 30)
+  expect(thirty.response.status).toBe(200)
+  expect(thirty.body.contextCompactionPercent).toBe(30)
 
-  const fortyFive = await createAgent('deepseekharness', 45)
-  expect(fortyFive.response.status).toBe(200)
-  expect(fortyFive.body.contextCompactionPercent).toBe(45)
+  const fifty = await createAgent('deepseekharness', 50)
+  expect(fifty.response.status).toBe(200)
+  expect(fifty.body.contextCompactionPercent).toBe(50)
 
-  const forty = await createAgent('deepseekharness', 40)
-  expect(forty.response.status).toBe(200)
-  expect(forty.body.contextCompactionPercent).toBe(40)
-  const agentId = forty.body.id as number
-
-  const hundred = await rpc('agent/update', { id: agentId, contextCompactionPercent: 100 })
-  expect(hundred.body.contextCompactionPercent).toBe(100)
-  expect((await rpc('agent/get', { id: agentId })).body).toMatchObject({
-    contextCompactionPercent: 100,
-  })
+  const ninety = await createAgent('deepseekharness', 90)
+  expect(ninety.response.status).toBe(200)
+  expect(ninety.body.contextCompactionPercent).toBe(90)
+  const agentId = ninety.body.id as number
 
   const cleared = await rpc('agent/update', { id: agentId, contextCompactionPercent: null })
   expect(cleared.body.contextCompactionPercent).toBeNull()
 
-  for (const invalid of [-1, 101, 1.5, '40']) {
+  for (const invalid of [29, 91, -1, 101, 1.5, '40']) {
     const rejected = await createAgent('deepseekharness', invalid)
     expect(rejected.response.status, String(invalid)).toBe(400)
     expect(rejected.body.code, String(invalid)).toBe('InvalidParams')
@@ -102,7 +95,7 @@ it('stores explicit 0–100 values, leaves omitted as null, and rejects out-of-r
 
 it('stores the field for non-DSH agents without displaying it', async () => {
   await createComputer()
-  const created = await createAgent('claude', 40)
+  const created = await createAgent('claude', 50)
   expect(created.response.status).toBe(200)
-  expect(created.body.contextCompactionPercent).toBe(40)
+  expect(created.body.contextCompactionPercent).toBe(50)
 })

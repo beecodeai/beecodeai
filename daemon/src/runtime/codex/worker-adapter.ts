@@ -19,6 +19,7 @@ import {
   buildThreadStartParams,
   isMissingCodexRolloutError,
   parseCodexConfig,
+  resolveCodexAutoCompactTokenLimit,
 } from './config'
 import { type CodexModelCatalogEntry, getCodexBundledModel } from './model-catalog'
 import {
@@ -28,9 +29,7 @@ import {
 } from './server-request'
 import { stripCodexProviderEnv } from './shared'
 
-const AUTO_COMPACT_EFFECTIVE_RATIO_PERCENT = 70
 const DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW = 256_000
-const DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT = 95
 
 /**
  * 原生 app-server 的命令行：argv[0] 是 codex 二进制（不是 node .../codex.js
@@ -125,8 +124,8 @@ export async function createCodexWorkerSession(
     catalogPath,
     modelContextWindow,
     modelAutoCompactTokenLimit: resolveAutoCompactTokenLimit({
-      explicitContextWindow: config.catalogWindow,
-      bundledModel,
+      contextWindow: workerConfig.contextWindow,
+      contextCompactionPercent: workerConfig.contextCompactionPercent,
     }),
     useCustomProvider: !builtin,
   })
@@ -306,29 +305,19 @@ function positiveInteger(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
 }
 
-function effectiveContextWindowPercent(model?: CodexModelCatalogEntry): number {
-  const percent = positiveInteger(model?.effectiveContext_window_percent)
-  return percent && percent <= 100 ? percent : DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT
-}
-
 function resolveAutoCompactTokenLimit({
-  explicitContextWindow,
-  bundledModel,
+  contextWindow,
+  contextCompactionPercent,
 }: {
-  explicitContextWindow?: number
-  bundledModel?: CodexModelCatalogEntry
-}): number {
-  const contextWindow =
-    explicitContextWindow ??
-    positiveInteger(bundledModel?.context_window) ??
-    positiveInteger(bundledModel?.max_context_window) ??
-    DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW
-  return Math.floor(
-    (contextWindow *
-      effectiveContextWindowPercent(bundledModel) *
-      AUTO_COMPACT_EFFECTIVE_RATIO_PERCENT) /
-      10_000,
-  )
+  contextWindow?: number
+  contextCompactionPercent?: number | null
+}): number | undefined {
+  // contextWindow 是 daemon 解析后下传的声明窗口；未声明时不下发阈值，
+  // 交给 Codex 自身默认值，也不从环境窗口或内置 catalog 兜底伪造。
+  return resolveCodexAutoCompactTokenLimit({
+    contextWindow: positiveInteger(contextWindow),
+    contextCompactionPercent,
+  })
 }
 
 function generateModelCatalog(

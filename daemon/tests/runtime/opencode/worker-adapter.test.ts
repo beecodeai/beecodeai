@@ -143,6 +143,50 @@ describe('createOpenCodeWorkerSession', () => {
     expect(session.runtimeSessionId).toBe('ses-new')
   })
 
+  it('passes compaction options with the product version when percent and window are set', async () => {
+    await createOpenCodeWorkerSession({
+      ...config,
+      contextCompactionPercent: 75,
+      contextWindow: 200_000,
+    })
+
+    expect(mockCreateServer).toHaveBeenCalledWith(
+      'opencode',
+      [expect.objectContaining({ providerId: 480203 })],
+      expect.objectContaining({
+        compaction: { percent: 75, contextWindow: 200_000, productVersion: 'opencode 1.18.23' },
+      }),
+    )
+  })
+
+  it('omits compaction when the percent or window is missing', async () => {
+    await createOpenCodeWorkerSession({ ...config, contextCompactionPercent: 75 })
+    expect(mockCreateServer.mock.calls.at(-1)?.[2]).not.toHaveProperty('compaction')
+
+    await createOpenCodeWorkerSession({ ...config, contextWindow: 200_000 })
+    expect(mockCreateServer.mock.calls.at(-1)?.[2]).not.toHaveProperty('compaction')
+  })
+
+  it('forwards reasoningEffort to the provider only for openai.chat', async () => {
+    await createOpenCodeWorkerSession({
+      ...config,
+      modelApi: 'openai.chat',
+      reasoningEffort: 'high',
+    })
+    expect(mockBuildProvider.mock.calls.at(-1)).toEqual([
+      'provider-a',
+      config.providerEnv,
+      { reasoningEffort: 'high' },
+    ])
+
+    await createOpenCodeWorkerSession({
+      ...config,
+      modelApi: 'anthropic.messages',
+      reasoningEffort: 'high',
+    })
+    expect(mockBuildProvider.mock.calls.at(-1)).toEqual(['provider-a', config.providerEnv, {}])
+  })
+
   it('omits contextWindow when the model name has no window suffix', async () => {
     mockResolveProviderModelInfo.mockReturnValueOnce({
       format: 'openai',

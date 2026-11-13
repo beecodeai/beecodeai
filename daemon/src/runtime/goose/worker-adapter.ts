@@ -6,7 +6,7 @@ import {
   type RuntimeWorkerResumeInvalidReason,
 } from '../worker/worker-protocol'
 import { createGooseConnection, type GooseConnection } from './client-connection'
-import { mapGooseProviderEnv } from './config'
+import { mapGooseProviderEnv, resolveGooseSessionEnv } from './config'
 import { GooseRuntimeSession } from './GooseRuntimeSession'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
@@ -30,7 +30,12 @@ export async function createGooseWorkerSession(
   const connection = await createGooseConnection(
     {
       ...provider,
-      env: { ...stripRuntimeProviderEnv(config.runtimeEnv), ...provider.env },
+      // 压缩阈值与推理强度是会话级配置，provider 与内置两种模式都要下发。
+      env: {
+        ...stripRuntimeProviderEnv(config.runtimeEnv),
+        ...provider.env,
+        ...resolveGooseSessionEnv(config),
+      },
     },
     config.workdir,
     product.executable,

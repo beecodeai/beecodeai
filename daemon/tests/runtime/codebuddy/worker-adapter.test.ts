@@ -335,4 +335,60 @@ describe('createCodeBuddyWorkerSession', () => {
     expect(mockCreateSession).not.toHaveBeenCalled()
     expect(mockResumeSession).not.toHaveBeenCalled()
   })
+
+  it('maps the resolved compaction threshold to CODEBUDDY_AUTO_COMPACT_WINDOW', async () => {
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      contextWindow: 200_000,
+      contextCompactionPercent: 60,
+    })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'compact hello' })
+
+    const options = mockCreateSession.mock.calls[0][0] as {
+      env: Record<string, string>
+      extraArgs: { settings: string }
+    }
+    // floor(200000 * 60 / 100 / 0.7) = 171428
+    expect(options.env.CODEBUDDY_AUTO_COMPACT_WINDOW).toBe('171428')
+    expect(JSON.parse(options.extraArgs.settings).env.CODEBUDDY_AUTO_COMPACT_WINDOW).toBe('171428')
+    expect(options.env).not.toHaveProperty('CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE')
+    await session.close()
+  })
+
+  it('does not set CODEBUDDY_AUTO_COMPACT_WINDOW without percent or window', async () => {
+    const cases: Array<{ contextWindow?: number; contextCompactionPercent?: number | null }> = [
+      {},
+      { contextWindow: 200_000 },
+      { contextWindow: 200_000, contextCompactionPercent: null },
+      { contextCompactionPercent: 60 },
+      { contextWindow: 0, contextCompactionPercent: 60 },
+    ]
+    for (const compaction of cases) {
+      vi.clearAllMocks()
+      mockCreateSession.mockImplementation(() => sessionStub())
+      const session = await createCodeBuddyWorkerSession({ ...config, ...compaction })
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'no compaction' })
+      const options = mockCreateSession.mock.calls[0][0] as { env: Record<string, string> }
+      expect(options.env).not.toHaveProperty('CODEBUDDY_AUTO_COMPACT_WINDOW')
+      await session.close()
+    }
+  })
+
+  it('wires the resolved reasoning effort onto SDK Options.effort', async () => {
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      reasoningEffort: 'high',
+    })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'effort hello' })
+
+    expect(mockCreateSession).toHaveBeenCalledWith(expect.objectContaining({ effort: 'high' }))
+    await session.close()
+  })
+
+  it('rejects an unsupported reasoning effort instead of silently dropping it', async () => {
+    await expect(
+      createCodeBuddyWorkerSession({ ...config, reasoningEffort: 'turbo' }),
+    ).rejects.toThrow('unsupported reasoningEffort: turbo')
+    expect(mockCreateSession).not.toHaveBeenCalled()
+  })
 })

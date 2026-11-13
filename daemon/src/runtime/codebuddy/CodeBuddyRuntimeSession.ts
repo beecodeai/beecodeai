@@ -14,6 +14,7 @@ import {
   unstable_v2_createSession as createSdkSession,
   unstable_v2_resumeSession as resumeSdkSession,
 } from '@tencent-ai/agent-sdk'
+import type { RuntimeContextUsageResult } from '../interface'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
@@ -45,6 +46,10 @@ export interface CodeBuddySessionInit {
   baseOptions: Options
   codebuddySessionId: string
   initialMode: 'resume' | 'new'
+  /** 本会话声明的上下文窗口。 */
+  contextWindow?: number
+  /** daemon 解析后的压缩阈值。 */
+  contextCompactionPercent?: number | null
   /** Test-only override for the bounded agent-run readiness wait. */
   interruptReadyTimeoutMs?: number
 }
@@ -61,6 +66,9 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   private interruptReady: Promise<void> | null = null
   private markInterruptReady: (() => void) | null = null
   private initYielded = false
+  private readonly contextWindow: number | undefined
+  private readonly contextCompactionPercent: number | null | undefined
+  private lastInputTokens: number | null = null
 
   get runtimeSessionId(): string {
     return this.codebuddySessionId
@@ -72,6 +80,8 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     this.codebuddySessionId = init.codebuddySessionId
     this.interruptReadyTimeoutMs =
       init.interruptReadyTimeoutMs ?? CODEBUDDY_INTERRUPT_READY_TIMEOUT_MS
+    this.contextWindow = init.contextWindow
+    this.contextCompactionPercent = init.contextCompactionPercent
 
     const options = { ...init.baseOptions }
     delete (options as Record<string, unknown>).resume
@@ -80,6 +90,28 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
       init.initialMode === 'resume'
         ? resumeSdkSession(init.codebuddySessionId, options)
         : createSdkSession({ ...options, sessionId: init.codebuddySessionId })
+  }
+
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    if (!this.contextWindow || this.lastInputTokens === null) {
+      return { status: 'unavailable', reason: 'no_data', message: 'CodeBuddy 尚未上报上下文用量。' }
+    }
+    const percent = this.contextCompactionPercent
+    const maxTokens =
+      percent == null
+        ? this.contextWindow
+        : Math.min(Math.max(Math.floor((this.contextWindow * percent) / 70), 100_000), 1_000_000)
+    return {
+      status: 'available',
+      level: 'basic',
+      usage: {
+        totalTokens: this.lastInputTokens,
+        maxTokens,
+        rawMaxTokens: this.contextWindow,
+        percentage: (this.lastInputTokens / maxTokens) * 100,
+        source: 'codebuddy.result.usage',
+      },
+    }
   }
 
   async connect(): Promise<void> {
@@ -185,6 +217,10 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
     try {
       for await (const message of this.nativeSession.stream()) {
+        const inputTokens = (message as { usage?: { input_tokens?: number } }).usage?.input_tokens
+        if (typeof inputTokens === 'number' && inputTokens > 0) {
+          this.lastInputTokens = inputTokens
+        }
         const meta = message as {
           type: string
           subtype?: string

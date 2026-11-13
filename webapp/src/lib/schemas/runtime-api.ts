@@ -40,6 +40,20 @@ export interface CodeBuddyAuthStatusResult {
   error?: string
 }
 
+export type ContextCompactionCapability =
+  | {
+      supported: true
+      defaultPercent: number
+      minPercent: number
+      maxPercent: number
+      maxEffectivePercent: number
+      maxEffectiveReserveTokens: number | null
+      effectiveWindowLimitTokens: number | null
+      maxPercentWithoutWindow: number | null
+      requiresContextWindow: boolean
+    }
+  | { supported: false }
+
 export interface AgentModelOptions {
   modelApis: import('./provider-api').ModelApi[]
   /** 老 Daemon 不返回；缺省时回退 modelApis[0]。 */
@@ -52,6 +66,10 @@ export interface AgentModelOptions {
   }>
   builtinModels: BuiltinModels
   reasoningEfforts: Array<string | null>
+  /** 老 Daemon 不返回该字段；缺省即不限制协议。 */
+  reasoningEffortModelApis?: Array<import('./provider-api').ModelApi>
+  /** 老 Daemon 不返回该字段；缺省即不支持压缩阈值。 */
+  contextCompaction?: ContextCompactionCapability
   /** 老 Daemon 不返回该字段；缺省即没有工具模式候选。 */
   toolsModes?: Array<'native' | 'ptc'>
 }

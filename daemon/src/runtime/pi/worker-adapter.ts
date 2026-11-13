@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { v7 } from 'uuid'
 import { ensurePiShellPath } from '../../services/git-dependency'
@@ -62,7 +62,21 @@ export async function createPiWorkerSession(
         material.baseUrl,
         config.contextWindow,
       )
+      // 上下文压缩：pi 在 <agentDir>/settings.json 读 compaction.reserveTokens，
+      // 触发点 = window - reserveTokens。只在窗口与阈值都明确时下发，否则交给 pi 默认。
+      if (
+        config.contextCompactionPercent != null &&
+        config.contextWindow !== undefined &&
+        config.contextWindow > 0
+      ) {
+        writePiCompactionSettings(
+          config.piAgentDir,
+          config.contextWindow,
+          config.contextCompactionPercent,
+        )
+      }
       args.push('--provider', provider, '--model', modelId)
+      if (config.reasoningEffort) args.push('--thinking', config.reasoningEffort)
       await ensurePiShellPath(config.piAgentDir)
       env = { ...config.runtimeEnv, ...config.providerEnv, PI_CODING_AGENT_DIR: config.piAgentDir }
     } else {
@@ -178,6 +192,51 @@ function writePiModelsJson(
   }
   mkdirSync(piAgentDir, { recursive: true })
   writeFileSync(join(piAgentDir, 'models.json'), JSON.stringify(config, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readPiSettings(path: string): Record<string, unknown> {
+  let source: string
+  try {
+    source = readFileSync(path, 'utf8')
+  } catch {
+    return {}
+  }
+  try {
+    const parsed: unknown = JSON.parse(source)
+    return isRecord(parsed) ? parsed : {}
+  } catch {
+    // pi 自己也会忽略损坏的 settings 并以默认值继续；不要用一个坏文件阻断会话启动。
+    console.warn(`[pi] cannot parse ${path}; rewriting it with the session compaction budget`)
+    return {}
+  }
+}
+
+/**
+ * Pi 在 <agentDir>/settings.json 读 compaction.reserveTokens；压缩触发点 =
+ * 窗口 - reserveTokens，因此按 daemon 的百分比反推 reserveTokens 并合并已有设置。
+ * 只改 compaction 子项，保留其它会话/用户设置（resume 会复用同一 agent dir）。
+ */
+function writePiCompactionSettings(
+  piAgentDir: string,
+  contextWindow: number,
+  percent: number,
+): void {
+  const settingsPath = join(piAgentDir, 'settings.json')
+  const existing = readPiSettings(settingsPath)
+  const compaction = isRecord(existing.compaction) ? existing.compaction : {}
+  const reserveTokens = contextWindow - Math.floor((contextWindow * percent) / 100)
+  const merged = { ...existing, compaction: { ...compaction, reserveTokens } }
+  mkdirSync(piAgentDir, { recursive: true })
+  // 先删后建：writeFileSync 的 mode 只在新建文件时生效，重开的会话目录也要是 0600。
+  rmSync(settingsPath, { force: true })
+  writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`, {
     encoding: 'utf8',
     mode: 0o600,
   })

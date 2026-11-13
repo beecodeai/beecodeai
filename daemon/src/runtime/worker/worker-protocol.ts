@@ -31,6 +31,8 @@ export const WorkerStartConfigSchema = z
     modelId: z.string().min(1).optional(),
     /** 本会话模型声明的上下文窗口（tokens）；缺省表示未声明，由 Runtime 自身默认值决定。 */
     contextWindow: z.number().int().positive().safe().optional(),
+    /** daemon 解析后的上下文压缩阈值（百分比）；仅显式/默认生效时存在。 */
+    contextCompactionPercent: z.number().int().min(30).max(90).nullable().optional(),
     providerEnv: z.record(z.string(), z.string()).optional(),
     modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
     modelProviderId: z.number().int().positive().safe().optional(),

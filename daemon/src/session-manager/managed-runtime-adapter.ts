@@ -3,10 +3,12 @@ import {
   getActiveLocalModelGateway,
 } from '../local-model-gateway/service'
 import type { RuntimeResourceScope } from '../resources/interface'
+import { resolveContextCompactionPercent } from '../runtime/compaction-capability'
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import { getAgentWorkdirLoginEnvironment } from '../services/login-shell'
+import { parseModelWithContextWindow } from '../services/model-utils'
 import type { AgentContext } from '../services/system-prompt'
 import type { WorkerInitialization } from '../services/worker-initialization'
 import type { SessionRegistry } from '../session/registry'
@@ -199,6 +201,27 @@ export async function openManagedRuntime(
         )
       }
     }
+    const runtimeType = options.materialization.context.agent.runtimeType
+    const rawModel =
+      providerEnv.ANTHROPIC_MODEL ??
+      providerEnv.OPENAI_MODEL ??
+      providerEnv.CODEBUDDY_MODEL ??
+      providerEnv.CLAUDE_CODE_MODEL ??
+      ''
+    const parsedModel = parseModelWithContextWindow(rawModel)
+    const configuredWindow = Number(providerEnv.OPENAI_MODEL_CONTEXT_WINDOW ?? '')
+    const declaredWindow =
+      parsedModel?.contextWindow ??
+      (Number.isFinite(configuredWindow) && configuredWindow > 0 ? configuredWindow : undefined)
+    // Claude/CodeBuddy 内置模型通常 200K；没有后缀时用 200K 作为 autoCompactWindow 基准。
+    const windowTokens =
+      declaredWindow ??
+      (runtimeType === 'claude' || runtimeType === 'codebuddy' ? 200_000 : undefined)
+    const contextCompactionPercent = resolveContextCompactionPercent(
+      runtimeType,
+      options.materialization.context.agent.contextCompactionPercent ?? null,
+      windowTokens,
+    )
     const scope = await options.createScope(sessionId)
     throwIfAborted(options.signal)
     worker = await options.createWorker({
@@ -217,8 +240,8 @@ export async function openManagedRuntime(
       originalBaseUrl: originalBaseUrl ?? undefined,
       reasoningEffort: modelConfig.reasoningEffort,
       toolsMode: modelConfig.toolsMode,
-      contextCompactionPercent:
-        options.materialization.context.agent.contextCompactionPercent ?? null,
+      contextCompactionPercent,
+      ...(windowTokens ? { contextWindow: windowTokens } : {}),
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
       initialization: options.initialization,
@@ -240,11 +263,9 @@ export async function openManagedRuntime(
     published = true
     const entry = registry.get(sessionId)
     if (!entry) throw new Error(`managed Runtime ${sessionId} was not published`)
-    // DSH 的压缩阈值是 Agent 配置；提醒阈值按它的 80% 锚定（task 44855）。
-    // 其他 runtime 没有这个配置，context-reminder 回退 50%。
-    if (options.materialization.context.agent.runtimeType === 'deepseekharness') {
-      entry.contextCompactionPercent =
-        options.materialization.context.agent.contextCompactionPercent ?? 60
+    // 提醒阈值锚定 daemon 解析后的压缩阈值；未实际应用（Kimi/无窗口）保持 undefined，回退 50%。
+    if (contextCompactionPercent !== null) {
+      entry.contextCompactionPercent = contextCompactionPercent
     }
     options.bindSessionCheckpoint({
       sessionId,

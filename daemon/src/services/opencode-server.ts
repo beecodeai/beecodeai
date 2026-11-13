@@ -10,7 +10,9 @@
  */
 
 import { type ChildProcess, spawn } from 'node:child_process'
+import { resolveOpenCodeCompactionBuffer } from '../runtime/compaction-capability'
 import { buildExternalProductInvocation } from '../runtime/external-product'
+import { extractSemver } from '../runtime/version-utils'
 import {
   type ProviderFormat,
   type ResolvedModelInfo,
@@ -43,6 +45,28 @@ export interface OpencodeProviderConfig {
    * 真实能力（音频/图片/视频），避免我们手写能力位。
    */
   modalities?: { input: string[]; output: string[] }
+  /**
+   * OpenAI 兼容协议的推理强度，写入模型 `options.reasoningEffort`。
+   *
+   * 只在 daemon 声明 modelApi=openai.chat 且配置了 reasoningEffort 时下发；
+   * anthropic 协议与官方目录模型不写（避免无关选项改变引擎默认行为）。
+   */
+  reasoningEffort?: string
+}
+
+/**
+ * 上下文压缩配置：百分比阈值 + 模型窗口 + 产品版本。
+ *
+ * 引擎字段随产品版本变化，所以版本判断放在 buildConfig（同一处写 config 形状），
+ * adapter 只透传 daemon 解析出的事实。
+ */
+export interface OpencodeCompactionOptions {
+  /** 压缩触发阈值百分比（30–90）。 */
+  percent: number
+  /** 模型声明的上下文窗口（tokens）。 */
+  contextWindow: number
+  /** 外部产品 `--version` 输出；决定用 buffer 百分比还是 reserved tokens。 */
+  productVersion: string
 }
 
 export interface ServerInstance {
@@ -172,6 +196,8 @@ export interface CreatePerSessionServerOptions {
   baseEnv?: Record<string, string>
   /** 追加到 server config 的 instruction 文件路径（MiMo 用它交付系统提示词）。 */
   instructions?: string[]
+  /** 上下文压缩配置；阈值或窗口缺失时不下发，由引擎默认值决定。 */
+  compaction?: OpencodeCompactionOptions
 }
 
 export async function createPerSessionServer(
@@ -182,7 +208,7 @@ export async function createPerSessionServer(
   // 0 providers = builtin mode: the server keeps the session config (tools /
   // permissions) but omits the provider block, so the engine reads its own
   // configured providers/auth instead.
-  const config = buildConfig(providers, serveCommand === 'opencode', options.instructions)
+  const config = buildConfig(providers, serveCommand === 'opencode', options)
 
   // opencode → SDK 内联改写（保留 SDK 原版语义 + 增加 pid 返回）
   if (serveCommand === 'opencode') {
@@ -573,7 +599,7 @@ export async function createPerSessionServer(
 export function buildOpencodeProviderFromEnv(
   providerId: number,
   providerEnv: Record<string, string>,
-  options: { officialProviderKey?: string } = {},
+  options: { officialProviderKey?: string; reasoningEffort?: string } = {},
 ): OpencodeProviderConfig | undefined {
   const info: ResolvedModelInfo | undefined = resolveProviderModelInfo(providerEnv)
   if (!info) return undefined
@@ -610,6 +636,7 @@ export function buildOpencodeProviderFromEnv(
           // 未配置、无凭证的模型（实测目录模型 401）。
           modalities: { input: ['text', 'image'], output: ['text'] },
         }),
+    ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
   }
 }
 
@@ -642,7 +669,7 @@ function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals
 function buildConfig(
   providers: OpencodeProviderConfig[],
   unattendedPermissions: boolean,
-  instructions?: string[],
+  options: { instructions?: string[]; compaction?: OpencodeCompactionOptions } = {},
 ): Record<string, unknown> {
   const provider: Record<string, unknown> = {}
   for (const p of providers) {
@@ -664,6 +691,7 @@ function buildConfig(
           // models.dev 目录风格字段；实测只有它会被映射为
           // capabilities.input.image 等能力位（input 数组/capabilities 对象均无效）。
           ...(p.modalities ? { modalities: p.modalities } : {}),
+          ...(p.reasoningEffort ? { options: { reasoningEffort: p.reasoningEffort } } : {}),
         },
       },
     }
@@ -672,10 +700,42 @@ function buildConfig(
   // beecodeai comment create 与用户通信，用户看不到原生工具的输出。
   return {
     ...(providers.length > 0 ? { provider } : {}),
-    ...(instructions ? { instructions } : {}),
+    ...(options.instructions ? { instructions: options.instructions } : {}),
+    ...(options.compaction ? { compaction: buildCompactionConfig(options.compaction) } : {}),
     tools: { question: false },
     ...(unattendedPermissions ? { permission: { '*': 'allow', question: 'deny' } } : {}),
   }
+}
+
+/**
+ * 上下文压缩的引擎字段。
+ *
+ * opencode 1.20 起 `compaction.buffer` 是百分比字符串；1.19（及 MiMo 0.x）只有
+ * `compaction.reserved`（tokens）。两者语义相同（窗口里预留多少给压缩过程），
+ * 所以按版本二选一，绝不同时写。
+ */
+function buildCompactionConfig(compaction: OpencodeCompactionOptions): Record<string, unknown> {
+  const { bufferPercent, reservedTokens } = resolveOpenCodeCompactionBuffer(
+    compaction.contextWindow,
+    compaction.percent,
+  )
+  return usesCompactionBuffer(compaction.productVersion)
+    ? { auto: true, buffer: `${bufferPercent}%` }
+    : { auto: true, reserved: reservedTokens }
+}
+
+/**
+ * 产品版本是否使用 buffer 百分比（>= 1.20）。
+ *
+ * 只比较 major/minor：1.20.0-rc.1 已带新字段，按 semver 全量比较会被判成旧的。
+ * 版本无法解析时按当前 1.19 行为处理（reserved），保留压缩能力。
+ */
+function usesCompactionBuffer(productVersion: string): boolean {
+  const match = extractSemver(productVersion)?.match(/^(\d+)\.(\d+)/)
+  if (!match) return false
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  return major > 1 || (major === 1 && minor >= 20)
 }
 
 /** 从 stdout 解析 server 就绪 URL */

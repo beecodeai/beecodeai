@@ -1,4 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const { mockQuery, mockResolveExternalProduct } = vi.hoisted(() => ({
@@ -42,13 +53,20 @@ function queryStub(runtimeSessionId = config.sessionId) {
   }
 }
 
+let tempRoot: string
+
 describe('createQwenWorkerSession', () => {
   beforeEach(() => {
+    tempRoot = mkdtempSync(join(tmpdir(), 'qwen-adapter-test-'))
     vi.clearAllMocks()
     mockResolveExternalProduct.mockResolvedValue({
       executable: '/home/user/.local/bin/qwen',
       version: '0.22.0',
     })
+  })
+
+  afterEach(() => {
+    rmSync(tempRoot, { recursive: true, force: true })
   })
 
   it('passes the official Windows npm JavaScript entrypoint to the SDK', async () => {
@@ -292,5 +310,144 @@ describe('createQwenWorkerSession', () => {
       createQwenWorkerSession({ ...config, runtimeSessionId: config.sessionId }),
     ).rejects.toBe(fatal)
     expect(close).toHaveBeenCalledOnce()
+  })
+
+  describe('context compaction', () => {
+    const sessionId = config.sessionId
+    const storeDir = () => join(tempRoot, 'messages')
+
+    function systemSettingsFixture(content: string): string {
+      const path = join(tempRoot, 'etc', 'qwen', 'settings.json')
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, content)
+      return path
+    }
+
+    it('merges the machine system settings into a task-private file with the threshold', async () => {
+      mockQuery.mockReturnValue(queryStub())
+      const sourcePath = systemSettingsFixture(`{
+        // Qwen settings 支持 JSONC 注释
+        "endpoint": "https://provider.example/v1",
+        "model": { "name": "kept" },
+        "context": { "autoCompactThreshold": 0.5, "other": "kept" }
+      }`)
+
+      await createQwenWorkerSession({
+        ...config,
+        messageStorePath: join(storeDir(), 'a.sqlite'),
+        contextCompactionPercent: 42,
+        runtimeEnv: { PATH: '/managed/bin', QWEN_CODE_SYSTEM_SETTINGS_PATH: sourcePath },
+      })
+
+      const call = mockQuery.mock.calls.at(-1)?.[0] as {
+        options: { env: Record<string, string> }
+      }
+      const settingsPath = call.options.env.QWEN_CODE_SYSTEM_SETTINGS_PATH
+      expect(settingsPath).toBe(
+        join(storeDir(), `qwen-system-settings-${sessionId}`, 'settings.json'),
+      )
+      expect(JSON.parse(readFileSync(settingsPath!, 'utf8'))).toEqual({
+        endpoint: 'https://provider.example/v1',
+        model: { name: 'kept' },
+        context: { autoCompactThreshold: 0.42, other: 'kept' },
+      })
+      // 覆盖系统 settings 路径后仍指回原目录，机器级 system-defaults 不丢。
+      expect(call.options.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH).toBe(
+        join(dirname(sourcePath), 'system-defaults.json'),
+      )
+      if (process.platform !== 'win32') {
+        expect(statSync(settingsPath!).mode & 0o777).toBe(0o600)
+      }
+      // 全局/机器级文件保持原样，不被改写。
+      expect(readFileSync(sourcePath, 'utf8')).toContain('"autoCompactThreshold": 0.5')
+    })
+
+    it('applies the threshold in builtin mode too', async () => {
+      mockQuery.mockReturnValue(queryStub())
+
+      await createQwenWorkerSession({
+        ...config,
+        providerEnv: {},
+        messageStorePath: join(storeDir(), 'b.sqlite'),
+        contextCompactionPercent: 60,
+        runtimeEnv: {
+          PATH: '/managed/bin',
+          QWEN_CODE_SYSTEM_SETTINGS_PATH: join(tempRoot, 'missing', 'settings.json'),
+        },
+      })
+
+      const call = mockQuery.mock.calls.at(-1)?.[0] as {
+        options: { env: Record<string, string> }
+      }
+      const settingsPath = call.options.env.QWEN_CODE_SYSTEM_SETTINGS_PATH
+      expect(settingsPath).toBe(
+        join(storeDir(), `qwen-system-settings-${sessionId}`, 'settings.json'),
+      )
+      expect(JSON.parse(readFileSync(settingsPath!, 'utf8'))).toEqual({
+        context: { autoCompactThreshold: 0.6 },
+      })
+    })
+
+    it('removes the task-private settings when startup fails', async () => {
+      const query = queryStub()
+      query.initialized = Promise.reject(new Error('boom'))
+      mockQuery.mockReturnValue(query)
+
+      await expect(
+        createQwenWorkerSession({
+          ...config,
+          messageStorePath: join(storeDir(), 'd.sqlite'),
+          contextCompactionPercent: 80,
+          runtimeEnv: {
+            PATH: '/managed/bin',
+            QWEN_CODE_SYSTEM_SETTINGS_PATH: join(tempRoot, 'missing', 'settings.json'),
+          },
+        }),
+      ).rejects.toThrow('boom')
+
+      expect(existsSync(join(storeDir(), `qwen-system-settings-${sessionId}`))).toBe(false)
+    })
+
+    it('does not create a settings file when no threshold is configured', async () => {
+      mockQuery.mockReturnValue(queryStub())
+
+      await createQwenWorkerSession({
+        ...config,
+        messageStorePath: join(storeDir(), 'c.sqlite'),
+      })
+
+      const call = mockQuery.mock.calls.at(-1)?.[0] as {
+        options: { env: Record<string, string> }
+      }
+      expect(call.options.env).not.toHaveProperty('QWEN_CODE_SYSTEM_SETTINGS_PATH')
+      expect(existsSync(join(storeDir(), `qwen-system-settings-${sessionId}`))).toBe(false)
+    })
+  })
+
+  describe('reasoning effort', () => {
+    it('passes the configured effort to the SDK', async () => {
+      mockQuery.mockReturnValue(queryStub())
+
+      await createQwenWorkerSession({ ...config, reasoningEffort: 'high' })
+
+      const call = mockQuery.mock.calls.at(-1)?.[0] as { options: Record<string, unknown> }
+      expect(call.options.effort).toBe('high')
+    })
+
+    it('omits effort when no reasoning effort is configured', async () => {
+      mockQuery.mockReturnValue(queryStub())
+
+      await createQwenWorkerSession(config)
+
+      const call = mockQuery.mock.calls.at(-1)?.[0] as { options: Record<string, unknown> }
+      expect(call.options).not.toHaveProperty('effort')
+    })
+
+    it('rejects an unsupported effort before starting the SDK', async () => {
+      await expect(
+        createQwenWorkerSession({ ...config, reasoningEffort: 'minimal' }),
+      ).rejects.toThrow('unsupported reasoningEffort: minimal')
+      expect(mockQuery).not.toHaveBeenCalled()
+    })
   })
 })

@@ -15,6 +15,8 @@ describe('上下文用量提醒判定', () => {
     expect(CONTEXT_REMINDER_RESET_DROP_PERCENT).toBe(10)
     expect(resolveContextReminderPercent(50)).toBe(40)
     expect(resolveContextReminderPercent(60)).toBe(48)
+    expect(resolveContextReminderPercent(70)).toBe(56)
+    expect(resolveContextReminderPercent(80)).toBe(64)
     expect(resolveContextReminderPercent(null)).toBe(50)
     expect(resolveContextReminderPercent(undefined)).toBe(50)
     expect(shouldRemindContextUsage(39.9, null, 40)).toBe(false)

@@ -13,6 +13,7 @@ import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sd
 import { mergeEnv } from '../../env-utils'
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
+import { resolveClaudeAutoCompactWindow } from '../compaction-capability'
 import { buildExternalProductInvocation } from '../external-product'
 import { findClaudeCodePath } from './path'
 
@@ -76,6 +77,14 @@ export function resolveStaleEnvOverrides(
   return result
 }
 
+/** Worker 注入的上下文压缩参数；缺省表示不应用产品阈值。 */
+export interface ClaudeCompactionConfig {
+  /** daemon 解析后的上下文压缩阈值（百分比）。 */
+  contextCompactionPercent?: number | null
+  /** 本会话模型声明的上下文窗口（tokens）。 */
+  contextWindow?: number
+}
+
 /**
  * 构造 Agent SDK Options — 强制 bypassPermissions + 默认禁用交互式工具。
  *
@@ -103,6 +112,7 @@ export function resolveStaleEnvOverrides(
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook
  *  - isResume（必填）由上层 computeSdkResume() 计算后传入，直接决策 resume/sessionId
  *  - baseEnv（Worker 注入）作为 CLI 环境基底，保证 session PATH/工具环境隔离
+ *  - compaction（Worker 注入）按窗口百分比换算 Claude Code 的 autoCompactWindow
  */
 export async function buildAgentSdkOptions(
   workdir: string,
@@ -115,6 +125,7 @@ export async function buildAgentSdkOptions(
   hooks?: Partial<Record<string, HookCallbackMatcher[]>>,
   baseEnv?: Record<string, string>,
   systemPromptText?: string,
+  compaction?: ClaudeCompactionConfig,
 ): Promise<Options> {
   const user = overrides ?? {}
   const userDisabled = Array.isArray(user.disallowedTools) ? user.disallowedTools : []
@@ -187,6 +198,20 @@ export async function buildAgentSdkOptions(
   settings = {
     ...(settings ?? {}),
     attribution: { commit: '', pr: '' },
+  }
+
+  // 上下文压缩：Claude Code 的 autoCompactWindow 是"触发压缩时的有效窗口"，
+  // 它等于实际触发点 + 33K 压缩 buffer。产品按模型窗口的百分比配置触发点，
+  // 这里换算成 autoCompactWindow 交给引擎，由引擎自己执行压缩。
+  // 不使用 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE：它按引擎自身窗口取百分比，
+  // 无法表达产品配置的窗口与 buffer，且跨 CLI 版本行为不稳定。
+  const compactionPercent = compaction?.contextCompactionPercent
+  const compactionWindow = compaction?.contextWindow
+  if (compactionPercent != null && compactionWindow !== undefined && compactionWindow > 0) {
+    settings = {
+      ...(settings ?? {}),
+      autoCompactWindow: resolveClaudeAutoCompactWindow(compactionWindow, compactionPercent),
+    }
   }
 
   // Worker 路径直接使用已经 finalization 的 sessionEnv；非 Worker 调用保持 process.env。

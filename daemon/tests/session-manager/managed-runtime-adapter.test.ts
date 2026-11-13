@@ -729,3 +729,67 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
   manager.acknowledgeStatus(515501, 'failed')
   expect(manager.status([515501]).sessions[0].lastStatus).toBe('not_running')
 })
+
+it('writes the resolved compaction percent for all supported runtimes and skips no-window ones', async () => {
+  const run = async (
+    sessionId: number,
+    runtimeType: string,
+    contextCompactionPercent: number | null,
+  ) => {
+    const entry: Record<string, unknown> = { status: 'idle' }
+    const reg = registry()
+    reg.get = vi.fn(() => entry)
+    const worker = {
+      handle: { runtimeSessionId: `runtime-${sessionId}` },
+      messageStorePath: '/tmp/store',
+      activate: vi.fn(async () => undefined),
+      abort: vi.fn(async () => undefined),
+      warnings: [],
+    }
+    await openManagedRuntime({
+      registry: reg as never,
+      createWorker: vi.fn(async () => worker as never),
+      createScope: vi.fn(async () => ({}) as never),
+      unregisterScope: vi.fn(),
+      bindSessionCheckpoint: vi.fn(),
+      startEventDriver: vi.fn(),
+      request: { sessionId, taskId: 1013, agentId: 603396 },
+      materialization: {
+        context: {
+          agent: {
+            id: 603396,
+            name: 'Agent',
+            description: '',
+            runtimeType,
+            providerId: null,
+            contextCompactionPercent,
+          },
+          repo: {
+            id: 1,
+            repoType: 'git',
+            gitUrl: 'git@example/repo.git',
+            branch: 'main',
+            description: null,
+            subdirectory: null,
+            localPath: null,
+          },
+          task: { id: 1013 },
+          session: {},
+          agentMemory: '',
+        },
+        provider: null,
+        credentials: [],
+      } as never,
+      workdir: '/tmp/workdir',
+      runtimeSessionId: null,
+      signal: new AbortController().signal,
+      credentialRoot: '/tmp/credentials',
+    })
+    return entry
+  }
+
+  expect((await run(335201, 'deepseekharness', 50)).contextCompactionPercent).toBe(50)
+  expect((await run(335202, 'claude', 80)).contextCompactionPercent).toBe(80)
+  expect((await run(335203, 'goose', 80)).contextCompactionPercent).toBeUndefined()
+  expect((await run(335204, 'kimicode', 80)).contextCompactionPercent).toBeUndefined()
+})

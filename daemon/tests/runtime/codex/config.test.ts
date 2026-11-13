@@ -5,6 +5,7 @@ import {
   buildThreadStartParams,
   isMissingCodexRolloutError,
   parseCodexConfig,
+  resolveCodexAutoCompactTokenLimit,
 } from '../../../src/runtime/codex/config'
 
 describe('Codex runtime configuration', () => {
@@ -46,6 +47,35 @@ describe('Codex runtime configuration', () => {
         OPENAI_MODEL_CONTEXT_WINDOW: '128000',
       }),
     ).toMatchObject({ model: 'mimo-v2', catalogWindow: 128000 })
+  })
+
+  it('resolves the auto-compaction token limit from the declared window and percent', () => {
+    expect(
+      resolveCodexAutoCompactTokenLimit({
+        contextWindow: 200_000,
+        contextCompactionPercent: 80,
+      }),
+    ).toBe(160_000)
+    expect(
+      resolveCodexAutoCompactTokenLimit({
+        contextWindow: 200_000,
+        contextCompactionPercent: null,
+      }),
+    ).toBe(140_000)
+    expect(
+      resolveCodexAutoCompactTokenLimit({
+        contextWindow: 123_457,
+        contextCompactionPercent: 70,
+      }),
+    ).toBe(86_419)
+  })
+
+  it('omits the auto-compaction token limit when no window is declared', () => {
+    expect(
+      resolveCodexAutoCompactTokenLimit({
+        contextCompactionPercent: 80,
+      }),
+    ).toBeUndefined()
   })
 
   it('uses canonical Codex snake-case TOML keys and escapes string values', () => {

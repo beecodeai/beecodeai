@@ -10,7 +10,13 @@ import type { ChildProcess } from 'node:child_process'
 import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
-import type { InterruptOutcome, IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import type {
+  InterruptOutcome,
+  IRuntimeSession,
+  PromptResult,
+  RuntimeContextUsageResult,
+  RuntimeInput,
+} from '../interface'
 import { InputInbox, type QueuedInput } from '../shared/input-inbox'
 import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
@@ -58,6 +64,8 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private closeRequested = false
   private closePromise: Promise<void> | undefined
   private cleanupPromise: Promise<void> | undefined
+  /** ACP usage_update 的最近一次 used/size；getContextUsage 按有效窗口报百分比。 */
+  private lastContextUsage: { used: number; size: number } | null = null
 
   constructor(init: GooseSessionInit) {
     this.sessionId = init.sessionId
@@ -147,6 +155,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
             const u = update as Record<string, unknown>
             if (u.used !== undefined || u.size !== undefined) {
               usage = { inputTokens: u.used, total: u.size }
+              const used = Number(u.used)
+              const size = Number(u.size)
+              if (Number.isFinite(used) && Number.isFinite(size) && size > 0) {
+                this.lastContextUsage = { used, size }
+              }
             }
           }
         }
@@ -364,6 +377,25 @@ export class GooseRuntimeSession implements IRuntimeSession {
       return { settled: false }
     }
     return { settled: !activeTurn.finalizeRequested }
+  }
+
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    const current = this.lastContextUsage
+    if (!current) {
+      return { status: 'unavailable', reason: 'no_data', message: 'Goose 尚未上报上下文用量。' }
+    }
+    const maxTokens = Math.min(current.size, 225_000)
+    return {
+      status: 'available',
+      level: 'basic',
+      usage: {
+        totalTokens: current.used,
+        maxTokens,
+        rawMaxTokens: current.size,
+        percentage: (current.used / maxTokens) * 100,
+        source: 'goose.acp.usage_update',
+      },
+    }
   }
 
   async close(): Promise<void> {

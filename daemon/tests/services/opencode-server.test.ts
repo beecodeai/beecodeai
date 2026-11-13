@@ -197,6 +197,18 @@ describe('buildOpencodeProviderFromEnv', () => {
     expect(result?.apiKey).toBe('sk-openai')
     expect(result?.baseURL).toBe('https://api.openai.com/v1')
   })
+
+  it('reasoningEffort 透传到 provider config；未配置时不留空字段', () => {
+    const env = {
+      OPENAI_API_KEY: 'sk-openai',
+      OPENAI_BASE_URL: 'https://api.openai.com/v1',
+      OPENAI_MODEL: 'gpt-5.5',
+    }
+    expect(
+      buildOpencodeProviderFromEnv(11, env, { reasoningEffort: 'high' })?.reasoningEffort,
+    ).toBe('high')
+    expect(buildOpencodeProviderFromEnv(11, env)).not.toHaveProperty('reasoningEffort')
+  })
 })
 
 describe('buildRuntimeSpawnInvocation', () => {
@@ -607,6 +619,115 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
         id: 'mimo-v2.6-flash',
         name: 'mimo-v2.6-flash',
       })
+    })
+  })
+
+  describe('模型 reasoningEffort 与上下文压缩 config', () => {
+    it('模型 options 写入 reasoningEffort', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', [{ ...makeProviders()[0], reasoningEffort: 'high' }], {
+        executable: OPENCODE_EXECUTABLE,
+      })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent.provider['462068'].models.model.options).toEqual({
+        reasoningEffort: 'high',
+      })
+    })
+
+    it('未配置 reasoningEffort 时模型不写 options', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', makeProviders(), { executable: OPENCODE_EXECUTABLE })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent.provider['462068'].models.model).not.toHaveProperty('options')
+    })
+
+    it('1.19（当前版本）用 reserved tokens，不写 buffer', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+        compaction: { percent: 80, contextWindow: 200_000, productVersion: '1.19.0' },
+      })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent.compaction).toEqual({ auto: true, reserved: 40_000 })
+    })
+
+    it('>= 1.20 用 buffer 百分比，不写 reserved', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+        compaction: { percent: 80, contextWindow: 200_000, productVersion: '1.20.0' },
+      })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent.compaction).toEqual({ auto: true, buffer: '20%' })
+    })
+
+    it('1.20 prerelease 也按新字段处理', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', makeProviders(), {
+        executable: OPENCODE_EXECUTABLE,
+        compaction: { percent: 75, contextWindow: 128_000, productVersion: '1.20.0-rc.1' },
+      })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent.compaction).toEqual({ auto: true, buffer: '25%' })
+    })
+
+    it('MiMo 0.x 走 reserved tokens', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('mimo', makeProviders(), {
+        executable: MIMO_EXECUTABLE,
+        compaction: { percent: 75, contextWindow: 128_000, productVersion: 'mimo 0.1.15' },
+      })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
+      expect(configContent.compaction).toEqual({ auto: true, reserved: 32_000 })
+    })
+
+    it('未传 compaction 时 config 不写 compaction', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', makeProviders(), { executable: OPENCODE_EXECUTABLE })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent).not.toHaveProperty('compaction')
     })
   })
 

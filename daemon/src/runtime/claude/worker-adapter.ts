@@ -30,6 +30,10 @@ export async function createClaudeWorkerSession(
     {},
     stripClaudeProviderEnv(config.runtimeEnv),
     config.systemPrompt,
+    {
+      contextCompactionPercent: config.contextCompactionPercent,
+      contextWindow: config.contextWindow,
+    },
   )
   const forwardStderr = options.stderr
   options.stderr = (data: string): void => {

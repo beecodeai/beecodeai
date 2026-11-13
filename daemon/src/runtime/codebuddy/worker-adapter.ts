@@ -1,7 +1,8 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Options } from '@tencent-ai/agent-sdk'
+import type { Effort, Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
+import { resolveCodeBuddyAutoCompactWindow } from '../compaction-capability'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -10,6 +11,16 @@ import { CodeBuddyRuntimeSession } from './CodeBuddyRuntimeSession'
 import { applyCodeBuddyIdentityEnvironment } from './context'
 import { resolveCodeBuddyLaunch } from './launch'
 import { resolveCodeBuddyEnv, stripCodeBuddyProviderEnv } from './shared'
+
+/** CodeBuddy SDK Options.effort 的合法取值，与 runtime 能力声明的候选一致。 */
+const CODEBUDDY_REASONING_EFFORTS = new Set<Effort>([
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+])
 
 const CODEBUDDY_DISABLED_TOOLS = [
   'EnterPlanMode',
@@ -36,12 +47,24 @@ export async function createCodeBuddyWorkerSession(
   if (!providerEnv) throw new Error('CodeBuddy Worker start config is missing providerEnv')
   const { apiKey, baseUrl, cleanModel } = resolveCodeBuddyEnv(providerEnv)
   const isBuiltin = !apiKey && !baseUrl
+  const reasoningEffort = resolveReasoningEffort(config.reasoningEffort)
   if (!config.codebuddyIdentityEnv)
     throw new Error('CodeBuddy Worker start config is missing codebuddyIdentityEnv')
   const runtimeEnv = applyCodeBuddyIdentityEnvironment(
     stripCodeBuddyProviderEnv(config.runtimeEnv),
     config.codebuddyIdentityEnv,
   )
+  // 上下文压缩：CodeBuddy 的 autoCompactWindow 是"有效窗口"，引擎默认在它的 70%
+  // 触发压缩。产品按模型窗口的百分比配置触发点，因此要除掉 70% 换算回有效窗口。
+  // 不使用 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE / CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE：
+  // 引擎只认 autoCompactWindow，按百分比覆盖的变量不在其配置合同内。
+  const compactionPercent = config.contextCompactionPercent
+  const compactionWindow = config.contextWindow
+  if (compactionPercent != null && compactionWindow !== undefined && compactionWindow > 0) {
+    runtimeEnv.CODEBUDDY_AUTO_COMPACT_WINDOW = String(
+      resolveCodeBuddyAutoCompactWindow(compactionWindow, compactionPercent),
+    )
+  }
   if (!config.runtimeExecutable)
     throw new Error('CodeBuddy Worker start config is missing runtimeExecutable')
   if (!config.runtimeNodeExecutable)
@@ -72,6 +95,7 @@ export async function createCodeBuddyWorkerSession(
     extraArgs,
     hooks: {},
     includePartialMessages: false,
+    ...(reasoningEffort ? { effort: reasoningEffort } : {}),
     stderr: (data: string): void => {
       const text = data.endsWith('\n') ? data.slice(0, -1) : data
       for (const line of text.split('\n')) {
@@ -88,6 +112,8 @@ export async function createCodeBuddyWorkerSession(
     baseOptions,
     codebuddySessionId: runtimeSessionId,
     initialMode: config.runtimeSessionId ? 'resume' : 'new',
+    ...(config.contextWindow ? { contextWindow: config.contextWindow } : {}),
+    contextCompactionPercent: config.contextCompactionPercent,
   })
   // Keep the long-lived CodeBuddy CLI inside the Worker's startup lifecycle. Besides
   // surfacing launch failures before the first prompt is accepted, this makes command
@@ -99,6 +125,18 @@ export async function createCodeBuddyWorkerSession(
     throw error
   }
   return session
+}
+
+/** Maps the daemon-resolved reasoning effort onto the SDK's Effort union. */
+function resolveReasoningEffort(value: string | undefined): Effort | undefined {
+  if (value === undefined) return undefined
+  if (!CODEBUDDY_REASONING_EFFORTS.has(value as Effort)) {
+    throw new Error(
+      `CodeBuddy Worker start config has unsupported reasoningEffort: ${value}` +
+        ` (expected one of ${[...CODEBUDDY_REASONING_EFFORTS].join(', ')})`,
+    )
+  }
+  return value as Effort
 }
 
 /** Rejects a missing CodeBuddy transcript before the SDK's resume path can hang. */

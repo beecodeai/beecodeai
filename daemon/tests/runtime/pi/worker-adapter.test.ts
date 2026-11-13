@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -195,6 +203,81 @@ describe('Pi Worker adapter', () => {
     const modelsJson = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'models.json'), 'utf8'))
     expect(modelsJson.providers.deepseek.models[0].contextWindow).toBe(700_000)
     expect(modelsJson.providers.deepseek.models[0].maxTokens).toBe(32_768)
+  })
+
+  describe('context compaction', () => {
+    it('writes compaction.reserveTokens from the window and percent, merging existing settings', async () => {
+      const cfg = config({ contextWindow: 128_000, contextCompactionPercent: 80 })
+      mkdirSync(cfg.piAgentDir!, { recursive: true })
+      writeFileSync(
+        join(cfg.piAgentDir!, 'settings.json'),
+        JSON.stringify({
+          theme: 'dark',
+          compaction: { enabled: false, keepRecentTokens: 5_000 },
+        }),
+      )
+
+      const session = await createPiWorkerSession(cfg)
+
+      const settingsPath = join(cfg.piAgentDir!, 'settings.json')
+      expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual({
+        theme: 'dark',
+        compaction: { enabled: false, keepRecentTokens: 5_000, reserveTokens: 25_600 },
+      })
+      if (process.platform !== 'win32') {
+        expect(statSync(settingsPath).mode & 0o777).toBe(0o600)
+      }
+      await session.close()
+    })
+
+    it.each([
+      [200_000, 70, 60_000],
+      [123_457, 70, 37_038],
+      [1_000, 30, 700],
+    ])('writes reserveTokens for window=%i percent=%i', async (window, percent, expected) => {
+      const cfg = config({ contextWindow: window, contextCompactionPercent: percent })
+      const session = await createPiWorkerSession(cfg)
+      const settings = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'settings.json'), 'utf8'))
+      expect(settings.compaction.reserveTokens).toBe(expected)
+      await session.close()
+    })
+
+    it('does not write compaction settings without a window or percent', async () => {
+      const withoutWindow = config({ contextCompactionPercent: 80 })
+      const first = await createPiWorkerSession(withoutWindow)
+      expect(existsSync(join(withoutWindow.piAgentDir!, 'settings.json'))).toBe(false)
+      await first.close()
+
+      const withoutPercent = config({ contextWindow: 128_000 })
+      const second = await createPiWorkerSession(withoutPercent)
+      expect(existsSync(join(withoutPercent.piAgentDir!, 'settings.json'))).toBe(false)
+      await second.close()
+    })
+  })
+
+  describe('reasoning effort', () => {
+    it('passes --thinking in provider mode when an effort is configured', async () => {
+      const session = await createPiWorkerSession(config({ reasoningEffort: 'high' }))
+      const args = mocks.rpcOptions?.args as string[]
+      expect(args[args.indexOf('--thinking') + 1]).toBe('high')
+      await session.close()
+    })
+
+    it('omits --thinking when no effort is configured', async () => {
+      const session = await createPiWorkerSession(config())
+      const args = mocks.rpcOptions?.args as string[]
+      expect(args).not.toContain('--thinking')
+      await session.close()
+    })
+
+    it('does not pass --thinking in builtin mode', async () => {
+      const session = await createPiWorkerSession(
+        config({ provider: undefined, modelId: undefined, reasoningEffort: 'high' }),
+      )
+      const args = mocks.rpcOptions?.args as string[]
+      expect(args).not.toContain('--thinking')
+      await session.close()
+    })
   })
 
   it.each([

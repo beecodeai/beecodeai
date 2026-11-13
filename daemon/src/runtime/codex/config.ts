@@ -2,6 +2,9 @@ import { parseModelWithContextWindow } from '../../services/model-utils'
 
 const REASONING_EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh'])
 
+/** Codex 未收到显式阈值时使用的默认压缩百分比。 */
+export const DEFAULT_CODEX_CONTEXT_COMPACTION_PERCENT = 70
+
 export type CodexReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 
 export interface CodexConfig {
@@ -48,6 +51,24 @@ export function parseCodexConfig(env: Record<string, string>): CodexConfig {
 
 function tomlString(value: string): string {
   return JSON.stringify(value)
+}
+
+/**
+ * Codex 的 model_auto_compact_token_limit：窗口 × 百分比，向下取整。
+ *
+ * contextWindow 是调用方解析后的声明窗口；未知时不设阈值，交给 Codex 自身默认值，
+ * 不再用 256K 兜底伪造一个窗口。
+ */
+export function resolveCodexAutoCompactTokenLimit({
+  contextWindow,
+  contextCompactionPercent,
+}: {
+  contextWindow?: number
+  contextCompactionPercent?: number | null
+}): number | undefined {
+  if (contextWindow === undefined || contextWindow <= 0) return undefined
+  const percent = contextCompactionPercent ?? DEFAULT_CODEX_CONTEXT_COMPACTION_PERCENT
+  return Math.floor((contextWindow * percent) / 100)
 }
 
 export function buildCodexArgs({

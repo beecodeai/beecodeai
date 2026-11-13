@@ -72,6 +72,10 @@ function baseConfig(
     ...(options.modelApi ? { modelApi: options.modelApi } : {}),
     ...(options.originalBaseUrl ? { originalBaseUrl: options.originalBaseUrl } : {}),
     ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
+    ...(options.contextWindow ? { contextWindow: options.contextWindow } : {}),
+    ...(options.contextCompactionPercent !== undefined
+      ? { contextCompactionPercent: options.contextCompactionPercent }
+      : {}),
     ...(options.context ? { systemPrompt: buildSystemPrompt() } : {}),
     ...(options.runtimeSessionId ? { runtimeSessionId: options.runtimeSessionId } : {}),
     ...extra,

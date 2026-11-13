@@ -35,7 +35,7 @@ import { isRuntimeSelectable, runtimeAvailabilityText } from '@/lib/runtime-avai
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { ModelApi } from '@/lib/schemas/provider-api'
-import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
+import type { AgentModelOptions, ContextCompactionCapability } from '@/lib/schemas/runtime-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
 import { formatToolsMode, type ToolsMode } from '@/lib/tools-mode-labels'
@@ -71,6 +71,86 @@ function formatContextSummary(windowTokens: number, percent: number): string {
   return `上下文窗口 ${formatTokenCount(windowTokens)}，约 ${formatTokenCount(
     Math.floor((windowTokens * percent) / 100),
   )} 时自动压缩`
+}
+
+interface CompactionBounds {
+  min: number
+  max: number
+  defaultValue: number
+  effectiveWindow: number | null
+}
+
+export function resolveCompactionBounds(
+  runtimeType: string,
+  cap: Extract<ContextCompactionCapability, { supported: true }>,
+  windowTokens: number | null,
+): CompactionBounds | null {
+  let max =
+    windowTokens === null
+      ? (cap.maxPercentWithoutWindow ?? cap.maxPercent)
+      : Math.min(cap.maxPercent, cap.maxEffectivePercent)
+  if (
+    windowTokens !== null &&
+    cap.maxEffectiveReserveTokens !== null &&
+    windowTokens > cap.maxEffectiveReserveTokens
+  ) {
+    max = Math.min(
+      max,
+      Math.floor(((windowTokens - cap.maxEffectiveReserveTokens) / windowTokens) * 100),
+    )
+  }
+  let min = cap.minPercent
+  if (runtimeType === 'claude') {
+    min =
+      windowTokens === null
+        ? 34
+        : Math.max(30, Math.ceil(((100_000 - 33_000) / windowTokens) * 100))
+  } else if (runtimeType === 'codebuddy') {
+    min =
+      windowTokens === null ? 35 : Math.max(30, Math.ceil(((100_000 * 0.7) / windowTokens) * 100))
+  }
+  // 窗口低于 autoCompactWindow 100K 下限时，min 会大于 max：没有可生效区间，隐藏阈值，避免 UI 与实际不一致。
+  if (min > max) return null
+  const defaultValue = Math.min(Math.max(cap.defaultPercent, min), max)
+  let effectiveWindow = windowTokens
+  if (windowTokens !== null && runtimeType === 'goose') {
+    effectiveWindow = Math.min(windowTokens, cap.effectiveWindowLimitTokens ?? windowTokens)
+  } else if (windowTokens !== null && runtimeType === 'claude') {
+    effectiveWindow = Math.min(
+      Math.max(100_000, Math.floor((windowTokens * defaultValue) / 100) + 33_000),
+      1_000_000,
+    )
+  } else if (windowTokens !== null && runtimeType === 'codebuddy') {
+    effectiveWindow = Math.min(
+      Math.max(Math.floor((windowTokens * defaultValue) / 70), 100_000),
+      1_000_000,
+    )
+  }
+  return { min, max, defaultValue, effectiveWindow }
+}
+
+export function normalizeCompactionPercent(
+  raw: number | null,
+  bounds: CompactionBounds | null,
+): number | null {
+  if (raw === null || !bounds) return null
+  if (raw < 30 || raw > 90) return null
+  return Math.min(Math.max(raw, bounds.min), bounds.max)
+}
+
+export function formatCompactionSummary(
+  runtimeType: string,
+  windowTokens: number,
+  percent: number,
+  effectiveWindow: number,
+): string {
+  // Goose 的模型标称 1M，但本会话实际窗口 225K；CodeBuddy 超过 1M 会被引擎压到 1M。
+  // 其他 runtime 用模型/声明窗口，和用户对模型窗口的直觉一致。
+  const displayWindow =
+    runtimeType === 'goose' || (runtimeType === 'codebuddy' && windowTokens > 1_000_000)
+      ? effectiveWindow
+      : windowTokens
+  return formatContextSummary(displayWindow, percent)
 }
 
 /** 上下文窗口的展示：1M、700K、262K。 */
@@ -176,6 +256,7 @@ export function AgentForm() {
   )
   const [thresholdOpen, setThresholdOpen] = useState(false)
   const [thresholdDraft, setThresholdDraft] = useState(60)
+  const [thresholdTouched, setThresholdTouched] = useState(false)
   const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
   const modelRequestGeneration = useRef(0)
@@ -441,7 +522,6 @@ export function AgentForm() {
   const protocolInvalid = modelValue.type === 'provider' && (modelApi === null || protocolStale)
 
   const formRuntimeType = isEdit ? (agent?.runtimeType ?? '') : createRuntimeType
-  const isDshRuntime = formRuntimeType === 'deepseekharness'
   const selectedModel =
     modelValue.type === 'provider'
       ? selectedProvider?.models.find((model) => model.id === modelValue.modelId)
@@ -451,15 +531,40 @@ export function AgentForm() {
     ? (providerRecommendation?.defaultContextWindows?.[modelApi] ?? null)
     : null
   const windowTokens = declaredWindow ?? engineWindow
-  const effectiveCompactionPercent = contextCompactionPercent ?? 60
+  const compactionCap = modelOptions?.contextCompaction
+  const compactionSupported = compactionCap?.supported === true
+  const compactionVisible =
+    compactionSupported && (!compactionCap.requiresContextWindow || windowTokens !== null)
+  const compactionBounds =
+    compactionSupported && compactionVisible
+      ? resolveCompactionBounds(formRuntimeType, compactionCap, windowTokens)
+      : null
+  const effectiveCompactionPercent = compactionBounds
+    ? Math.min(
+        Math.max(contextCompactionPercent ?? compactionBounds.defaultValue, compactionBounds.min),
+        compactionBounds.max,
+      )
+    : null
+  const normalizedCompactionPercent = normalizeCompactionPercent(
+    contextCompactionPercent,
+    compactionBounds,
+  )
+  const compactionIsDefault = normalizedCompactionPercent === null
+  const compactionAdjustedFromCopy =
+    !isEdit &&
+    copySource?.contextCompactionPercent != null &&
+    normalizedCompactionPercent !== copySource.contextCompactionPercent
 
   function openThresholdSheet() {
-    setThresholdDraft(contextCompactionPercent ?? 60)
+    if (!compactionBounds) return
+    setThresholdDraft(effectiveCompactionPercent ?? compactionBounds.defaultValue)
+    setThresholdTouched(false)
     setThresholdOpen(true)
   }
 
   function confirmThreshold() {
-    setContextCompactionPercent(thresholdDraft)
+    if (!compactionBounds) return
+    if (thresholdTouched) setContextCompactionPercent(thresholdDraft)
     setThresholdOpen(false)
   }
 
@@ -495,8 +600,8 @@ export function AgentForm() {
             : {}),
           // 工具模式独立于模型选择：null 与 ptc 行为一致，归一化后比较，避免多发字段。
           ...((toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ? { toolsMode } : {}),
-          ...(contextCompactionPercent !== agent.contextCompactionPercent
-            ? { contextCompactionPercent }
+          ...(normalizedCompactionPercent !== (agent.contextCompactionPercent ?? null)
+            ? { contextCompactionPercent: normalizedCompactionPercent }
             : {}),
         })
         // 保存后留在本页；清掉 hydration 守卫，用服务端实体重灌表单以清除 dirty
@@ -529,7 +634,7 @@ export function AgentForm() {
         modelApi: modelValue.type === 'provider' ? modelApi : null,
         reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
         toolsMode,
-        contextCompactionPercent: isDshRuntime ? contextCompactionPercent : null,
+        contextCompactionPercent: normalizedCompactionPercent,
         runtimeType: createRuntimeType,
         order: order.trim() ? Number(order) : null,
       })
@@ -824,7 +929,7 @@ export function AgentForm() {
           </button>
         </div>
       )}
-      {isDshRuntime && (
+      {compactionVisible && compactionBounds && effectiveCompactionPercent !== null && (
         <div className="px-4 pb-3">
           <span className="mb-2 block text-xs text-muted-foreground">上下文压缩阈值</span>
           <button
@@ -832,17 +937,41 @@ export function AgentForm() {
             className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
             onClick={openThresholdSheet}
           >
-            <span className="truncate tabular-nums">{effectiveCompactionPercent}%</span>
+            <span className="truncate tabular-nums">
+              {effectiveCompactionPercent}%
+              {compactionIsDefault && (
+                <span className="ml-2 text-xs font-normal text-muted-foreground">默认</span>
+              )}
+            </span>
             <span aria-hidden="true">›</span>
           </button>
           {windowTokens !== null && (
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              {formatContextSummary(windowTokens, effectiveCompactionPercent)}
+              {formatCompactionSummary(
+                formRuntimeType,
+                windowTokens,
+                effectiveCompactionPercent,
+                compactionBounds.effectiveWindow ?? windowTokens,
+              )}
+            </p>
+          )}
+          {compactionAdjustedFromCopy && (
+            <p className="mt-2 text-xs leading-5 text-amber-600">
+              源 Agent 的 {copySource?.contextCompactionPercent}%
+              超出可调范围，已按当前上限/默认创建。
             </p>
           )}
         </div>
       )}
     </>
+  )
+
+  const allowedReasoningApis = modelOptions?.reasoningEffortModelApis
+  const availableReasoningEfforts = (modelOptions?.reasoningEfforts ?? [null]).filter(
+    (effort) =>
+      effort === null ||
+      !allowedReasoningApis ||
+      (modelApi !== null && allowedReasoningApis.includes(modelApi)),
   )
 
   const modelPickers = (
@@ -864,7 +993,7 @@ export function AgentForm() {
       <PickerModal
         visible={reasoningPickerOpen}
         title="选择推理强度"
-        items={(modelOptions?.reasoningEfforts ?? [null]).map((effort) => ({
+        items={availableReasoningEfforts.map((effort) => ({
           id: effort ?? 'default',
           label: effort ?? '默认',
         }))}
@@ -894,17 +1023,26 @@ export function AgentForm() {
             <div className="py-2 text-center text-5xl font-semibold tabular-nums">
               {thresholdDraft}%
             </div>
+            {contextCompactionPercent === null && !thresholdTouched && (
+              <div className="pb-1 text-center text-xs text-muted-foreground">默认</div>
+            )}
             {(thresholdDraft < 30 || thresholdDraft > 90) && (
               <p className="pb-1 text-center text-xs text-amber-600">
                 当前 {thresholdDraft}% 超出可调范围（30–90%）
               </p>
             )}
             <Slider
-              min={30}
-              max={90}
+              min={compactionBounds?.min ?? 30}
+              max={compactionBounds?.max ?? 90}
               step={5}
-              value={Math.min(90, Math.max(30, thresholdDraft))}
-              onValueChange={setThresholdDraft}
+              value={Math.min(
+                compactionBounds?.max ?? 90,
+                Math.max(compactionBounds?.min ?? 30, thresholdDraft),
+              )}
+              onValueChange={(value) => {
+                setThresholdTouched(true)
+                setThresholdDraft(value)
+              }}
               aria-label="上下文压缩阈值"
               aria-valuetext={
                 windowTokens === null
@@ -913,12 +1051,17 @@ export function AgentForm() {
               }
             />
             <div className="flex justify-between text-xs text-muted-foreground">
-              <span>30%</span>
-              <span>90%</span>
+              <span>{compactionBounds?.min ?? 30}%</span>
+              <span>{compactionBounds?.max ?? 90}%</span>
             </div>
-            {windowTokens !== null && (
+            {windowTokens !== null && compactionBounds && (
               <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
-                {formatContextSummary(windowTokens, thresholdDraft)}
+                {formatCompactionSummary(
+                  formRuntimeType,
+                  windowTokens,
+                  thresholdDraft,
+                  compactionBounds.effectiveWindow ?? windowTokens,
+                )}
               </p>
             )}
           </div>

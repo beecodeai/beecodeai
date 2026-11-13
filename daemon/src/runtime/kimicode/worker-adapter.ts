@@ -49,7 +49,12 @@ export async function createKimiWorkerSession(
     throw new Error('Kimi Code is unavailable: kimi is not installed or could not be started')
   }
   const connection = await createKimiConnection(
-    { ...stripRuntimeProviderEnv(config.runtimeEnv), ...mapKimiProviderEnv(config.providerEnv) },
+    {
+      ...stripRuntimeProviderEnv(config.runtimeEnv),
+      ...mapKimiProviderEnv(config.providerEnv),
+      // Kimi 没有百分比压缩阈值；只透传推理强度（内置模式同样生效）。
+      ...(config.reasoningEffort ? { KIMI_MODEL_THINKING_EFFORT: config.reasoningEffort } : {}),
+    },
     config.workdir,
     product.executable,
   )

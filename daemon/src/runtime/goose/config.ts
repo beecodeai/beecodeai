@@ -20,6 +20,23 @@ function gooseLimitEnv(parsed: ParsedModelName): Record<string, string> {
   }
 }
 
+/**
+ * 会话级调优环境，与 provider 无关（内置模式同样下发）：
+ * - GOOSE_AUTO_COMPACT_THRESHOLD 是 0-1 的触发分数，daemon 配置是 0-100 百分比；
+ * - GOOSE_THINKING_EFFORT 直接透传 daemon 解析后的推理强度。
+ */
+export function resolveGooseSessionEnv(options: {
+  contextCompactionPercent?: number | null
+  reasoningEffort?: string
+}): Record<string, string> {
+  return {
+    ...(options.contextCompactionPercent != null
+      ? { GOOSE_AUTO_COMPACT_THRESHOLD: String(options.contextCompactionPercent / 100) }
+      : {}),
+    ...(options.reasoningEffort ? { GOOSE_THINKING_EFFORT: options.reasoningEffort } : {}),
+  }
+}
+
 /** Maps the daemon provider envelope to Goose's provider-specific environment. */
 export function mapGooseProviderEnv(providerEnv: Record<string, string>): GooseConfig {
   // Builtin mode: no product provider env; goose reads its own configured provider.

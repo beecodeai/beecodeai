@@ -103,6 +103,31 @@ describe('createKimiWorkerSession', () => {
     expect(session.runtimeSessionId).toBe('kimi-native-id')
   })
 
+  it('passes the reasoning effort as Kimi thinking effort env', async () => {
+    await createKimiWorkerSession({ ...config, reasoningEffort: 'high' })
+
+    expect(mockCreateKimiConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ KIMI_MODEL_THINKING_EFFORT: 'high' }),
+      '/workspace/kimi',
+      '/home/user/.kimi-code/bin/kimi',
+    )
+  })
+
+  it('omits the thinking effort env when none is configured', async () => {
+    await createKimiWorkerSession(config)
+
+    const env = mockCreateKimiConnection.mock.calls[0]?.[0] as Record<string, string>
+    expect(env).not.toHaveProperty('KIMI_MODEL_THINKING_EFFORT')
+  })
+
+  it('applies the thinking effort env in builtin mode too', async () => {
+    await createKimiWorkerSession({ ...config, providerEnv: {}, reasoningEffort: 'low' })
+
+    const env = mockCreateKimiConnection.mock.calls[0]?.[0] as Record<string, string>
+    expect(env).toMatchObject({ KIMI_MODEL_THINKING_EFFORT: 'low' })
+    expect(env).not.toHaveProperty('KIMI_MODEL_PROVIDER_TYPE')
+  })
+
   it('passes an explicit provider max output override through the worker config', async () => {
     await createKimiWorkerSession({
       ...config,

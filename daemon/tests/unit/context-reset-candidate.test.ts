@@ -130,6 +130,18 @@ describe('context reset candidate', () => {
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
   })
 
+  it('Claude/80% → 提醒阈值为 64%：63.9% 不提醒，64% 提醒', async () => {
+    const ctx = setup({ usage: usage(63.9), contextCompactionPercent: 80 })
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
+
+    ctx.setUsage(usage(64))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+  })
+
   it('出错的 turn 不提醒', async () => {
     const { candidate, enqueueSessionNotice } = setup({ usage: usage(60) })
     candidate.handle(SESSION_ID, 'turn-error')
