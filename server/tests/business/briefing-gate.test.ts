@@ -269,6 +269,22 @@ describe('briefing authorization gate', () => {
     expect(viaClosed.response.status).toBe(403)
   })
 
+  it('重复任务触发不能当锚点：完成后的汇报走验收', async () => {
+    const triggered = await insertEvent({
+      taskId: 1,
+      type: 'task_triggered',
+      authorType: 'system',
+      authorId: null,
+    })
+    const denied = await agentRpc('comment/create', {
+      taskId: 1,
+      content: '[@boss](mention://user/1) 今日跟进',
+      reactionToEventId: triggered,
+    })
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('BRIEFING_NOT_ALLOWED')
+  })
+
   it('审查者不能借 accept / reject 的指针 @ 用户', async () => {
     const card = await insertEvent({
       taskId: 1,

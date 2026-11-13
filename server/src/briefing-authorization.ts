@@ -12,13 +12,14 @@ import type { Author, LockedTask, TaskTransaction } from './task-events.js'
  * - 任意流程动作事件（不限作者、不要求正文）——父子任务的阶段事件作者可能是 Agent，confirm 通常没有正文；
  * - 自动跟进提醒。
  * 任务创建、轻回复、任务关闭、PR 合并等都不能当锚点。
+ * 重复任务触发（task_triggered）也不在锚点里：完成后的汇报走验收呈报，不借触发事件发普通评论。
  *
  * 执行者是默认发言人，只要有锚点就能 @ 用户；审查者和其他 Agent 还要求锚点正文直接 @ 过它本人。
  * 非本任务会话的 Agent（分身是独立 Agent）不能对本任务的用户说话。
  * 提案/验收是流程发起，必须 @ 用户且只有执行者能提交，不走这里。
  */
 const BRIEFING_DENIED =
-  '要 @ 用户，请用 --reaction-to 回复一条用户说过的消息；执行者也可以回复流程动作或自动跟进。审查者和其他 Agent 还要求那条消息 @ 过自己。'
+  '要 @ 用户，请用 --reaction-to 锚定一条可回复消息（用户评论、流程动作、自动跟进）；提案/验收呈报不用锚点。审查者和其他 Agent 还要求那条消息 @ 过自己。'
 
 type Anchor = {
   type: string
