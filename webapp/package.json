@@ -83,7 +83,7 @@
     "dompurify": "^3.4.17",
     "immer": "^11.1.8",
     "jsonc-parser": "3.3.1",
-    "katex": "^0.18.11",
+    "katex": "^0.19.1",
     "lucide-react": "^0.511.0",
     "mdast-util-from-markdown": "^2.0.3",
     "mdast-util-gfm-footnote": "^2.1.0",
@@ -168,13 +168,13 @@
     "postcss-selector-parser": "6.1.5",
     "rimraf": "6.1.4",
     "rehype-katex": {
-      "katex": "0.18.11"
+      "katex": "0.19.1"
     },
     "micromark-extension-math": {
-      "katex": "0.18.11"
+      "katex": "0.19.1"
     },
     "mermaid": {
-      "katex": "0.18.11"
+      "katex": "0.19.1"
     },
     "document-schema.js": {
       "zod": "4.6.7"
