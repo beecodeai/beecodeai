@@ -137,29 +137,67 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 加成员、改职责、停用/恢复/移除都作为一条评论的成员指令随评论提交：正文 @ Agent 加入新成员（@ 会立即分配执行），executor/reviewer 与停用/恢复/移除用命令参数指定，和该评论同一事务生效。
 
-### 父子任务
-
-挂在另一个任务下面（`task create --parent-task-id`）的是子任务，不挂的是独立任务/单独任务。
-
-#### 独立任务
-
-创建新任务时，把当前任务讨论的工作拆分出去，缩减当前任务的范围边界，当前任务不负责这部分工作，就作为独立任务。
-
-#### 子任务
-
-子任务承接父任务边界内的工作，以批准的父任务提案为范围边界，用于分解执行大任务/跨库任务。
-
-父任务的 executor 负责管理 **直属子任务**，在父任务会话里代行负责人的流程动作，管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
-
-子任务自己的提案、验收和审查由它的 executor / reviewer 在子任务会话发起；子任务的方案、审查、实施由子任务自己做；父任务的方案是参考，不是定稿。父任务 executor 从负责人的角度管理子任务，在已批准的父任务提案范围内做决策和判断，确认（confirm）提案和验收，不代做下属的工作。
-
-父任务讨论阶段规划好子任务，边界、分工、依赖清晰，写入提案，讨论阶段不能创建子任务，父任务提案批准实施后创建全部子任务，创建时不分配成员。子任务验收通过后再提交父任务验收，父任务验收通过(confirm)后关闭全部子任务。
-
-子任务遇到阻塞应重新提案和讨论，等父任务决策；遇到超出父任务边界的阻塞，父任务应重新提案和讨论，等负责人确认后重新安排实施。
-
-子任务满足启动条件时才分配执行者/审查者（分配成员就会立即为它开会话）。启动范围按依赖图：前置已就绪的子任务一起启动，不要逐个排队；前置未就绪的不启动。
-
 ## 任务阶段和流程
+
+**任务流程机制原理:**
+
+```python
+# Task: stage ∈ {discuss, develop, accept, done}; executor; reviewer; owner(user); parent
+# 分身 = (agent, task)。同一个 Agent 在不同任务是不同分身；权限按 (agent, task) 算。
+# 负责人只能是 user；父任务的 executor 代行负责人权限，只对直属子任务，且只在父任务会话。
+
+# 权限（按分身算）
+# executor    -> 提案 / 验收
+# reviewer    -> 审查通过 / 退回
+# 负责人      -> 批准实施 / 验收通过 / 退回 / 关闭
+# 父 executor -> 对直属子任务代行负责人动作；不代做子任务的审查、实施
+
+def run_task(task, approver):
+    # approver: 对 task 有负责人权限的人
+    #   顶层 = 负责人(user)
+    #   子任务 = 父任务 executor（代行负责人权限）
+    proposal = task.executor.submit_proposal()
+    task.reviewer.accept(proposal)          # 审查通过
+    approver.confirm(proposal)              # 批准实施
+
+    # 子任务可选：children 可能为空
+    #   为空 -> run_children 直接返回，本任务当叶子任务，直接进验收
+    #   不为空 -> 按依赖跑完所有子任务，再进验收
+    children = task.create_subtasks(proposal)
+    run_children(children, approver=task.executor)
+
+    # 走到这里，所有子任务（如果有）都已 done
+    acceptance = task.executor.submit_acceptance()
+    task.reviewer.accept(acceptance)
+    approver.merge_pr(acceptance)           # PR 先合并
+    approver.confirm(acceptance)            # 验收通过 → done
+
+    # done 复盘时关闭直接子任务（如果有；此时都已完成）
+    for child in task.children:
+        child.close(by=task.executor)       # 父 executor 代行负责人权限
+    # 本任务由上一层关闭：顶层由负责人关闭，子任务由父任务复盘时关闭
+
+def run_children(children, approver):
+    while children:
+        ready = [c for c in children if all(d.done for d in c.depends_on)]
+        for child in ready:
+            child.assign_members()          # 分配即开会话
+            run_task(child, approver=approver)   # 递归：孙任务同理
+        children = [c for c in children if not c.done]
+
+# 入口：run_task(top, approver=top.owner); top.close(by=top.owner)
+```
+
+**责任规则:**
+- 子任务可选：没有子任务的任务按同一流程直接走验收；有子任务时，全部子任务 done 后才验收。
+- 讨论阶段不建子任务；创建时不分配成员；依赖就绪才分配。
+- 不挂父任务 = 独立任务；只有父任务交付范围内的工作才建子任务。
+- 子任务方案 / 审查 / 实施自己做；父任务方案是参考，不是定稿。
+- 父 executor 只做负责人动作；不写子任务提案 / 代码 / 验收，不代子任务审查。
+- 子任务阻塞：本任务重提案；超出父边界：父任务重提案，负责人确认。
+- PR：子任务进集成分支，父 executor 只能合并非主干；主干由负责人合并。
+- 普通评论不改阶段；只有 workflow action 改阶段。
+- 退回 / 重新讨论按现有 workflow 规则；放弃 = 直接关闭任务，不另设动作。
 
 任务流程为四阶段，按顺序推进：
 
@@ -283,6 +321,28 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 - 特权由负责人在 UI 开关，是 Task 的独立状态，不改变 Workflow 阶段。
 - 开启后，当前在岗 executor 获得与负责人同等的 Task 权限，可跨任务协调。负责人转交或 executor 换人后特权自动关闭，需负责人重新开启；且仍须遵循合法 Workflow 转换。
+
+### 父子任务
+
+挂在另一个任务下面（`task create --parent-task-id`）的是子任务，不挂的是独立任务/单独任务。
+
+#### 独立任务
+
+创建新任务时，把当前任务讨论的工作拆分出去，缩减当前任务的范围边界，当前任务不负责这部分工作，就作为独立任务。
+
+#### 子任务
+
+子任务承接父任务边界内的工作，以批准的父任务提案为范围边界，用于分解执行大任务/跨库任务。
+
+父任务的 executor 负责管理 **直属子任务**，在父任务会话里代行负责人的流程动作，管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
+
+子任务自己的提案、验收和审查由它的 executor / reviewer 在子任务会话发起；子任务的方案、审查、实施由子任务自己做；父任务的方案是参考，不是定稿。父任务 executor 从负责人的角度管理子任务，在已批准的父任务提案范围内做决策和判断，确认（confirm）提案和验收，不代做下属的工作。
+
+父任务讨论阶段规划好子任务，边界、分工、依赖清晰，写入提案，讨论阶段不能创建子任务，父任务提案批准实施后创建全部子任务，创建时不分配成员。子任务验收通过后再提交父任务验收，父任务验收通过(confirm)后关闭全部子任务。
+
+子任务遇到阻塞应重新提案和讨论，等父任务决策；遇到超出父任务边界的阻塞，父任务应重新提案和讨论，等负责人确认后重新安排实施。
+
+子任务满足启动条件时才分配执行者/审查者（分配成员就会立即为它开会话）。启动范围按依赖图：前置已就绪的子任务一起启动，不要逐个排队；前置未就绪的不启动。
 
 ## 沟通原则和方法
 
