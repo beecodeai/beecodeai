@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ContextCompactionCapability } from '@/lib/schemas/runtime-api'
 import {
@@ -66,6 +68,14 @@ describe('Agent compaction bounds', () => {
     const twoM = resolveCompactionBounds('codebuddy', codebuddy, 2_000_000)
     expect(twoM).toMatchObject({ min: 30, max: 70, defaultValue: 70, effectiveWindow: 1_000_000 })
     expect(formatCompactionSummary('codebuddy', 2_000_000, 70, 1_000_000)).toContain('700K')
+  })
+
+  it('drawer copy contains no implementation instructions', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/pages/agents/form.tsx'), 'utf8')
+    expect(source).not.toContain('确认只更新表单')
+    expect(source).not.toContain('保存落库')
+    expect(source).not.toContain('有效窗口')
+    expect(source).not.toContain('buffer')
   })
 
   it('Goose 1M uses 225K effective window', () => {
