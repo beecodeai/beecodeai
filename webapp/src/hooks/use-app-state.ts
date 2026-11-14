@@ -15,7 +15,13 @@ import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
 import { ensureLocalComputerAccess, sameLocalServer } from '@/services/local-computer'
-import { hasLocalRuntime, isLocalServerUrl, localRuntime } from '@/services/local-runtime'
+import {
+  hasLocalRuntime,
+  isLocalServerUrl,
+  LOCAL_SERVER_URL,
+  type LocalAddress,
+  localRuntime,
+} from '@/services/local-runtime'
 import { applyServerHealth } from '@/services/server-features-store'
 import {
   clearServerUrl,
@@ -108,7 +114,7 @@ async function detachLocalRuntime(): Promise<void> {
 
 async function readLocalRuntimeTarget(): Promise<{
   publicUrl?: string | null
-  address?: string | null
+  addresses?: LocalAddress[] | null
 } | null> {
   if (isTauri()) {
     const local = await controlPlane.localServerStatus().catch(() => null)
@@ -116,7 +122,7 @@ async function readLocalRuntimeTarget(): Promise<{
   }
   if (hasLocalRuntime()) {
     const local = await localRuntime.status().catch(() => null)
-    return local ? { address: local.server.address } : null
+    return local ? { addresses: local.server.addresses } : null
   }
   return null
 }
@@ -209,12 +215,12 @@ export function useAppState(): AppState {
         )
           await controlPlane.localServerStop()
       } else if (hasLocalRuntime()) {
+        // 主机版只连本机：服务在跑就固定回环地址（局域网地址只给其他设备看），
+        // 没跑就没有可连的地址，交给本机页启动。之前存的远端地址不再采纳。
         const local = await localRuntime.status()
-        if (!url && local.daemon.serverUrl) url = local.daemon.serverUrl
-        if (!url && local.server.state === 'running')
-          url = local.server.address ?? 'http://127.0.0.1:9630'
-        if (url && local.server.state === 'running' && !isLocalServerUrl(url, local.server.address))
-          await localRuntime.stopServer()
+        // 实测：进程被杀时同 UID 的运行环境子进程一起结束（force-stop / kill 都一样），
+        // 所以这里只看原生状态；没跑就交回本机页，让用户按自己的节奏启动。
+        url = local.server.state === 'running' ? LOCAL_SERVER_URL : null
       }
     } catch {
       // 对账失败不阻断启动；页面/设置页仍可重试。
@@ -237,6 +243,12 @@ export function useAppState(): AppState {
       const client = getClient()
       if (!client) throw new Error('服务器客户端初始化失败')
       if (!health.initialized) {
+        // 冷启动：登录码只在 handleSetupComplete 时进内存。设置管理员密码前杀掉 App 再打开，
+        // 要从控制面带回（管理员被认领后原生给 null，不会泄漏）。
+        if (hasLocalRuntime()) {
+          const local = await localRuntime.status().catch(() => null)
+          if (local?.server.bootstrapCode) setBootstrapCode(local.server.bootstrapCode)
+        }
         setStatus('bootstrap')
         return
       }
@@ -401,7 +413,7 @@ export function useAppState(): AppState {
       const isLocalTarget =
         isLocalServerUrl(url) ||
         Boolean(local?.publicUrl && isLocalBusinessUrl(url, local.publicUrl)) ||
-        Boolean(local?.address && isLocalServerUrl(url, local.address))
+        isLocalServerUrl(url, local?.addresses)
       if (!isLocalTarget) await detachLocalRuntime()
       const client = createClient({ url, requestTimeoutMs: 10_000 })
       try {

@@ -13,6 +13,15 @@ export type LocalServerState = 'idle' | 'installing' | 'running' | 'failed'
 export type LocalDaemonState = 'unconfigured' | 'starting' | 'running' | 'stopped'
 export type LocalAdbState = 'not_ready' | 'off' | 'waiting_pair' | 'connected' | 'disconnected'
 
+/** 地址按网络类型分类：蜂窝不出现，热点不靠地址段判断。 */
+export type LocalAddressType = 'wifi' | 'ethernet' | 'usb' | 'hotspot' | 'vpn' | 'unknown'
+
+export interface LocalAddress {
+  /** 形如 http://192.168.1.10:9630 */
+  url: string
+  type: LocalAddressType
+}
+
 export interface LocalRuntimeStatus {
   server: {
     state: LocalServerState
@@ -20,8 +29,8 @@ export interface LocalRuntimeStatus {
     installed: boolean
     /** 准备中的当前步骤或失败原因，直接展示给用户。 */
     detail: string
-    /** 局域网管理地址；运行中才有。 */
-    address: string | null
+    /** 其他设备可能连上的地址；空数组 = 仅本机。运行中才有。 */
+    addresses: LocalAddress[]
     /** 服务端未初始化时的部署引导码。 */
     bootstrapCode: string | null
     search: 'ok' | 'degraded'
@@ -72,17 +81,17 @@ export function hasLocalRuntime(): boolean {
 /**
  * 当前服务器是否就是本机服务端。
  *
- * 两路比较，复用桌面同一个 sameLocalServer（含端口）：
- * App 自己写的是回环地址；用户也可能手填插件上报的局域网地址，所以两路都要认。
- * 不按主机名硬判：那会把 127.0.0.1:8080 也当成自己的服务端。
+ * 复用桌面同一个 sameLocalServer（含端口）：App 自己写的是回环地址；
+ * 也可能命中插件上报的任一局域网 / 私有网络地址。不按主机名硬判，
+ * 那会把 127.0.0.1:8080 也当成自己的服务端。
  */
 export function isLocalServerUrl(
   url: string | null | undefined,
-  reportedAddress?: string | null,
+  addresses?: LocalAddress[] | null,
 ): boolean {
   if (!url) return false
   if (sameLocalServer(url, LOCAL_SERVER_URL)) return true
-  return reportedAddress ? sameLocalServer(url, reportedAddress) : false
+  return (addresses ?? []).some((address) => sameLocalServer(url, address.url))
 }
 
 function ensureAvailable(): void {

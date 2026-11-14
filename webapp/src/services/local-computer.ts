@@ -1,5 +1,6 @@
 import { getClient } from '@/services/agent-client'
 import { controlPlane, type LocalServerStatus } from '@/services/control-plane'
+import { hasLocalRuntime, LOCAL_SERVER_URL, localRuntime } from '@/services/local-runtime'
 import { isTauri } from '@/utils/platform'
 
 const CACHE_PREFIX = 'beecodeai.localComputerId:'
@@ -21,12 +22,58 @@ export function sameLocalServer(serverUrl: string, localUrl: string): boolean {
   }
 }
 
-async function readLocalServerStatus(): Promise<LocalServerStatus | null> {
-  if (!isTauri()) return null
-  try {
-    return await controlPlane.localServerStatus()
-  } catch {
+/**
+ * 本机守护进程的两端（桌面走 Tauri 命令、手机走 Capacitor 插件）。
+ *
+ * 只抽出「读现状 + 落配置」这两步：找哪台电脑、装哪份配置的逻辑两边完全一样，
+ * 不能在两个平台各写一份，否则多台电脑时的取舍迟早对不上。
+ */
+interface LocalDaemonTarget {
+  /** 控制面里已经配好的电脑编号；没有为 null。 */
+  computerId: number | null
+  configured: boolean
+  configuredServerUrl: string | null
+  /** 落配置并让它生效（手机是 connectDaemon：写码 + 立即拉起）。 */
+  applyConfig(code: string): Promise<void>
+}
+
+async function desktopTarget(serverUrl: string): Promise<LocalDaemonTarget | null> {
+  const local: LocalServerStatus | null = await controlPlane.localServerStatus().catch(() => null)
+  if (!local?.running || !local.publicUrl || !sameLocalServer(serverUrl, local.publicUrl))
     return null
+  const status = await controlPlane.status().catch(() => null)
+  return {
+    computerId: status?.computer_id ?? null,
+    configured: Boolean(status?.configured),
+    configuredServerUrl: status?.server_url ?? null,
+    async applyConfig(code: string) {
+      await controlPlane.saveConfig(code)
+      const next = await controlPlane.status().catch(() => null)
+      let healthy = false
+      if (next?.output) {
+        try {
+          healthy = (JSON.parse(next.output) as { health?: unknown }).health === true
+        } catch {
+          healthy = false
+        }
+      }
+      if (!healthy) await controlPlane.startDaemon()
+    },
+  }
+}
+
+async function androidTarget(serverUrl: string): Promise<LocalDaemonTarget | null> {
+  const local = await localRuntime.status().catch(() => null)
+  if (local?.server.state !== 'running') return null
+  // 主机版只连本机：业务地址恒为回环，局域网地址只用于给其他设备展示。
+  if (!sameLocalServer(serverUrl, LOCAL_SERVER_URL)) return null
+  return {
+    computerId: local.daemon.computerId,
+    configured: local.daemon.state !== 'unconfigured',
+    configuredServerUrl: local.daemon.serverUrl,
+    async applyConfig(code: string) {
+      await localRuntime.connectDaemon(code)
+    },
   }
 }
 
@@ -35,12 +82,15 @@ async function readLocalServerStatus(): Promise<LocalServerStatus | null> {
  *
  * 只在「当前服务器就是本机服务器」时执行；远程服务器不自动建电脑（D2）。
  * 不按名字查找电脑：优先复用本机缓存 / 控制面 computer_id / 唯一一台电脑；
- * 多台且没有缓存时不猜，回退本机页的配置码。
+ * 多台且没有缓存时不猜，界面显示「重新连接」，由用户决定。
  */
 export async function ensureLocalComputerAccess(serverUrl: string): Promise<void> {
-  if (!isTauri()) return
-  const local = await readLocalServerStatus()
-  if (!local?.running || !local.publicUrl || !sameLocalServer(serverUrl, local.publicUrl)) return
+  const target = isTauri()
+    ? await desktopTarget(serverUrl)
+    : hasLocalRuntime()
+      ? await androidTarget(serverUrl)
+      : null
+  if (!target) return
   const client = getClient()
   if (!client) return
 
@@ -56,11 +106,8 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
     }
   }
 
-  if (!computerId) {
-    const status = await controlPlane.status().catch(() => null)
-    if (status?.configured && status.server_url && sameLocalServer(status.server_url, serverUrl)) {
-      if (status.computer_id) computerId = status.computer_id
-    }
+  if (!computerId && target.configured && target.computerId && target.configuredServerUrl) {
+    if (sameLocalServer(target.configuredServerUrl, serverUrl)) computerId = target.computerId
   }
 
   if (!computerId) {
@@ -75,17 +122,6 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
   }
 
   const config = await client.computer.installConfig({ id: computerId })
-  await controlPlane.saveConfig(config.daemonInstallConfig)
-  const status = await controlPlane.status().catch(() => null)
-  let healthy = false
-  if (status?.output) {
-    try {
-      const parsed = JSON.parse(status.output) as { health?: unknown }
-      healthy = parsed.health === true
-    } catch {
-      healthy = false
-    }
-  }
-  if (!healthy) await controlPlane.startDaemon()
+  await target.applyConfig(config.daemonInstallConfig)
   localStorage.setItem(cacheKey, String(computerId))
 }

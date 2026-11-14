@@ -21,9 +21,10 @@ export function resolveNativeBackAction({
   setupCanGoBack = false,
 }: NativeBackInput): NativeBackAction {
   if (pathname === '/about' || pathname === '/version') return 'version-parent'
-  // 本机控制面是在非 ready 状态被推入的（开始使用 / 领取登录页），与 appStatus 无关：
+  // 本机控制面是在非 ready 状态被推入的（领取登录页 / 业务页），与 appStatus 无关：
   // 有历史就回上一屏；没有历史（重载后直接落在 /local）交回 gate，而不是最小化 App。
-  if (pathname === '/local' || pathname === '/local/leave') {
+  // 主机版的首屏不走这个路由（gate 直接渲染本机页），它的返回是根屏行为。
+  if (pathname === '/local') {
     return canGoBack ? 'history-back' : 'gate-entry'
   }
   // /diagnostics 和 /about 一样在非 ready 时也能进：有历史回上一屏，没有历史交回 gate（登录页）。

@@ -32,9 +32,30 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        refreshServerNotification();
+    }
+
+    @Override
     public void onDestroy() {
         setKeepAliveService(false);
         super.onDestroy();
+    }
+
+    /**
+     * 通知权限可能是服务起来之后才给（系统设置里打开，或权限弹窗发生在启动之后）：
+     * 那时前台通知已经被压掉了，回到 App 时让主机版服务把通知重新发一次。
+     * 服务类只在 server flavor 有，反射调用，标准版什么也不做。
+     */
+    private void refreshServerNotification() {
+        if (!BuildConfig.SERVER_EDITION) return;
+        try {
+            Class.forName("com.beecodeai.app.server.ServerRuntimeService")
+                    .getMethod("refreshNotification")
+                    .invoke(null);
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -64,9 +85,12 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    /** Android 13+ 发通知要用户授权；拒绝了也不影响保活，只是看不到通知。 */
+    /**
+     * Android 13+ 发通知要用户授权；拒绝了也不影响服务，只是看不到常驻通知。
+     * 主机版的前台通知在 ServerRuntimeService 里发，同样需要这个权限，所以两个版本都要请求。
+     */
     private void requestNotificationPermission() {
-        if (BuildConfig.SERVER_EDITION || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_REQUEST);
     }

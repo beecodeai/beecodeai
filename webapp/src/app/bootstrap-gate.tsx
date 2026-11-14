@@ -22,12 +22,13 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
   const controlPath = local ? '/local' : isTauri() ? '/desktop' : null
   const { status, error, retry } = runtime
   if (status === 'setup') {
-    // 手机服务端版复用桌面入口页，只把第一行的落点换成本机页，并隐藏本机守护进程那类连接方式。
+    // 主机版没有「选服务器」这一步：打开就是本机页，启动服务后自动进业务。
+    // 标准版没有本机能力，照旧进地址输入；桌面版保留本机 / 连接已有服务器两个入口。
+    if (local) return <LocalPage standalone />
     return (
       <SetupScreen
         onConnect={runtime.connectServer}
         onCancel={runtime.setupCanGoBack ? runtime.cancelServerSwitch : undefined}
-        onCreateLocal={local ? () => navigate('/local?autostart=1') : undefined}
       />
     )
   }

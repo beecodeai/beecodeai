@@ -159,7 +159,7 @@ export function AboutPage() {
         <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
           <BuildRow label="客户端" value={buildId ?? '开发构建'} copyValue={buildId} />
           <BuildRow
-            label="服务器"
+            label={hasLocalRuntime() ? '本机服务' : '服务器'}
             value={serverText}
             copyValue={serverBuild.state === 'ready' ? serverBuild.buildId : undefined}
             state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}

@@ -22,14 +22,12 @@ interface SetupScreenProps {
   /** 只负责连服务器；连上之后由 init 决定进登录页还是设置管理员密码。 */
   onConnect: (url: string) => Promise<void>
   onCancel?: () => void
-  /** 入口第一项的落点；默认进桌面本机控制面（/desktop）。 */
-  onCreateLocal?: () => void
 }
 
 type Mode = 'entry' | 'connect'
 type ConnectTab = 'user' | 'daemon'
 
-export function SetupScreen({ onConnect, onCancel, onCreateLocal }: SetupScreenProps) {
+export function SetupScreen({ onConnect, onCancel }: SetupScreenProps) {
   const navigate = useNavigate()
   // 两种「本机控制面」：桌面走 Tauri 命令，手机走 Capacitor 插件。
   // 能力判据各自归属，不合并，否则两种平台会共用同一套页面与落点。
@@ -159,7 +157,7 @@ export function SetupScreen({ onConnect, onCancel, onCreateLocal }: SetupScreenP
               <>
                 <button
                   type="button"
-                  onClick={() => (onCreateLocal ? onCreateLocal() : navigate('/desktop'))}
+                  onClick={() => navigate('/desktop')}
                   className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-accent active:bg-accent"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">

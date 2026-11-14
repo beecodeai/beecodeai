@@ -3,6 +3,7 @@ package com.beecodeai.app.server;
 import android.content.Intent;
 import android.util.Log;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -13,13 +14,8 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.nio.file.Files;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
-import java.util.List;
+import java.nio.file.Files;
 
 /**
  * 手机服务端版的控制面桥：WebView 里的「本机」页通过它读取/操作本机服务端与守护进程。
@@ -27,8 +23,8 @@ import java.util.List;
  * 只在 server flavor 里编译；MainActivity 用 Class.forName 反射注册，标准版没有这个类，
  * WebView 用 Capacitor.isPluginAvailable('LocalRuntime') 判断能力，不靠平台猜测。
  *
- * 状态读取是轮询（页面可见时 1s 一次），与改造前的原生控制面同频；不做事件推送，
- * 避免 WebView 生命周期暂停后的事件堆积。
+ * 状态不做整页轮询：本机页只在进入 / 操作后 / 回到前台读一次，「启动中」才按秒读；
+ * 设备控制的配对对话框自己做受控短轮询。这样既不丢状态变化，也不会一直唤醒页面。
  */
 @CapacitorPlugin(name = "LocalRuntime")
 public class LocalRuntimePlugin extends Plugin {
@@ -43,7 +39,7 @@ public class LocalRuntimePlugin extends Plugin {
         server.put("state", ServerRuntimeService.state);
         server.put("installed", runtimeInstalled());
         server.put("detail", ServerRuntimeService.detail == null ? "" : ServerRuntimeService.detail);
-        server.put("address", address());
+        server.put("addresses", addresses());
         server.put("bootstrapCode", ServerRuntimeService.bootstrapCode);
         server.put("search", ServerRuntimeService.searchDown() ? "degraded" : "ok");
         result.put("server", server);
@@ -91,11 +87,12 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void stopServer(PluginCall call) {
+        // 「停止」是停整个本机服务：先停守护进程，再停 PG / Server。
+        // stopRuntime 的 killChildren 明确把守护进程排除在外（它是独立进程），
+        // 不先停就会留下一份还在跑、还连着已停服务的守护进程。
+        ServerRuntimeService.stopDaemon();
         ServerRuntimeService.stopRuntime();
-        // 守护进程还配着就不要销毁服务：服务是它的宿主，停了会留下没有句柄的孤儿进程。
-        if (!ServerRuntimeService.hasDaemon()) {
-            getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
-        }
+        getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
         call.resolve();
     }
 
@@ -220,23 +217,16 @@ public class LocalRuntimePlugin extends Plugin {
         }
     }
 
-    /** 局域网 IPv4；取不到为 null（界面显示「仅本机」）。 */
-    private String address() {
-        if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) return null;
-        try {
-            List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
-            for (NetworkInterface network : interfaces) {
-                if (network.isLoopback() || !network.isUp()) continue;
-                for (InetAddress inet : Collections.list(network.getInetAddresses())) {
-                    if (inet instanceof Inet4Address && !inet.isLoopbackAddress() && inet.isSiteLocalAddress()) {
-                        return "http://" + inet.getHostAddress() + ":9630";
-                    }
-                }
-            }
-        } catch (Exception ignored) {
+    /** 可被其他设备访问的地址；空数组表示「仅本机」（界面不显示回环地址）。 */
+    private JSArray addresses() {
+        JSArray result = new JSArray();
+        if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) return result;
+        for (LocalAddresses.Address address : LocalAddresses.list(getContext())) {
+            JSObject item = new JSObject();
+            item.put("url", address.url);
+            item.put("type", address.type);
+            result.put(item);
         }
-        // 拿不到局域网 IPv4 时返回 null：界面显示「仅本机」，
-        // 不能把回环地址当成「其他设备用」。
-        return null;
+        return result;
     }
 }

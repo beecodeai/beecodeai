@@ -16,7 +16,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
 
-/** Copies the bundled server runtime from APK assets to the app private directory. */
+/**
+ * Copies the bundled server runtime from APK assets to the app private directory.
+ *
+ * 安装可能持续几十秒，调用方要能给出「还在动」的信号，也要能中途取消：所以按文件回调进度、
+ * 每个文件复制前检查取消标记。临时目录按代际命名（runtime.tmp-{generation}），
+ * 上一代被取消的残留不会和这一代写同一棵树。
+ */
 public final class RuntimeInstaller {
     private static final String TAG = "BeeServerRuntime";
     private static final String ASSET_ROOT = "runtime";
@@ -25,11 +31,29 @@ public final class RuntimeInstaller {
 
     private RuntimeInstaller() {}
 
+    /** 安装进度：每复制完一个文件回调一次（done 从 1 开始，total 是文件条目总数）。 */
+    public interface Progress {
+        void onProgress(int done, int total);
+    }
+
+    /** 取消标记：每复制一个文件前检查，返回 true 就用 {@link CancelledException} 退出。 */
+    public interface Cancelled {
+        boolean isCancelled();
+    }
+
+    /** 用户取消：不是安装失败，调用方静默回到「未运行」。 */
+    public static final class CancelledException extends IOException {
+        CancelledException() {
+            super("cancelled");
+        }
+    }
+
     public static File runtimeDir(Context context) {
         return new File(context.getFilesDir(), "runtime");
     }
 
-    public static synchronized File ensureInstalled(Context context) throws IOException {
+    public static synchronized File ensureInstalled(
+            Context context, int generation, Progress progress, Cancelled cancelled) throws IOException {
         File root = runtimeDir(context);
         File marker = new File(root, ".installed");
         File node = new File(root, "usr/bin/node");
@@ -38,10 +62,10 @@ public final class RuntimeInstaller {
             if (installed.equals(com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID)) return root;
         }
 
-        // 上一次安装中断会留下 runtime.tmp / runtime，必须先移走再装，否则删除残留失败时永远无法重试。
-        File tmp = new File(context.getFilesDir(), "runtime.tmp");
-        moveAside(context, tmp, "runtime.tmp");
-        if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
+        // 上一次安装中断会留下 runtime.tmp-* / runtime，必须先移走再装，否则删除残留失败时永远无法重试。
+        File tmp = new File(context.getFilesDir(), "runtime.tmp-" + generation);
+        cleanStaleTemps(context, tmp);
+        if (!tmp.mkdirs() && !tmp.isDirectory()) throw new IOException("cannot create " + tmp);
 
         AssetManager assets = context.getAssets();
         // 先读清单再逐条安装：需要 total 才能在失败时打出"装到第几个"，这是定位装包问题的主要证据。
@@ -54,9 +78,17 @@ public final class RuntimeInstaller {
                 if (!line.isEmpty() && !line.startsWith("#")) manifestLines.add(line);
             }
         }
-        int total = manifestLines.size();
-        int count = 0;
+        int total = 0;
         for (String line : manifestLines) {
+            if (!line.startsWith("LINK:")) total++;
+        }
+        int count = 0;
+        if (progress != null) progress.onProgress(0, total);
+        for (String line : manifestLines) {
+            if (cancelled != null && cancelled.isCancelled()) {
+                deleteTree(tmp);
+                throw new CancelledException();
+            }
             String[] parts = line.split("\t");
             String path = parts[0];
             if (path.startsWith("LINK:")) {
@@ -105,6 +137,7 @@ public final class RuntimeInstaller {
                 out.setExecutable(true, false);
             }
             count++;
+            if (progress != null) progress.onProgress(count, total);
         }
         // 装完再改 shebang：Termux 包里的包装脚本（df/egrep/gunzip/ping…共 100+ 个）
         // 头行写死 /data/data/com.termux/files/usr/bin/sh，直接执行会报 "No such file or directory"。
@@ -124,6 +157,18 @@ public final class RuntimeInstaller {
         }
         Log.i(TAG, "runtime installed: " + count + " files");
         return root;
+    }
+
+    /** 清掉上一代残留的临时目录（runtime.tmp / runtime.tmp-*），当前这一代不动。 */
+    private static void cleanStaleTemps(Context context, File current) {
+        File[] entries = context.getFilesDir().listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            String name = entry.getName();
+            if (!name.startsWith("runtime.tmp")) continue;
+            if (entry.equals(current)) continue;
+            deleteTree(entry);
+        }
     }
 
     /** Rename a stale install aside, then delete it best-effort. Rename rarely fails where delete does. */

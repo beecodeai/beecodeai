@@ -218,7 +218,7 @@ final class AdbController {
         final String host = pairHost;
         final int port = pairPort;
         if (host == null || port <= 0) {
-            lastError = "没发现配对服务，请在无线调试里点「使用配对码配对设备」";
+            lastError = "没发现配对服务，先点「使用配对码配对设备」";
             if (onDone != null) onDone.run();
             return;
         }
@@ -237,6 +237,10 @@ final class AdbController {
                 } else {
                     Log.w(TAG, "pair failed: " + pairOutput.trim());
                     lastError = "配对失败：配对码可能已过期，请重新打开配对弹窗";
+                    // 这一轮的配对端口已经消费掉，别让下一次重试拿着旧端口再失败一次；
+                    // 清掉后重试会等 mDNS 重新发现新弹窗的端口。
+                    pairPort = 0;
+                    pairHost = null;
                 }
             } catch (Exception error) {
                 lastError = String.valueOf(error);

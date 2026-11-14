@@ -15,13 +15,11 @@ import android.util.Log;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.Inet4Address;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
 
@@ -75,9 +73,39 @@ public class ServerRuntimeService extends Service {
     public static volatile String state = STATE_IDLE;
     public static volatile String detail = "";
 
+    /** 安装阶段「连续多久没有任何新文件」才判卡死：不是总时长，慢机不会被误杀。 */
+    private static final long INSTALL_STALL_TIMEOUT_MS = 5 * 60_000L;
+
+    /** 每次启动递增，用作安装临时目录的代际：上一代的残留不会和这一代写同一棵树。 */
+    private static volatile int generation;
+    /** 取消后 worker 还没退出时又点了启动：等它退出后自动再起一轮，这次点击不能丢。 */
+    private static volatile boolean pendingStart;
+    /** 安装阶段最后一次新进度的时间；0 表示安装已结束，看门狗不再看。 */
+    private static volatile long lastProgressAt;
+    /** 看门狗已判超时：取消标记不是用户操作，不能把失败改回未运行。 */
+    private static volatile boolean installTimedOut;
+
     public static void setFailure(String message) {
         state = STATE_FAILED;
         detail = message;
+    }
+
+    /**
+     * 失败：状态 + 通知 + 日志一次写全。
+     * updateNotification 是实例方法，所以它也是实例方法；watcher 没有日志句柄时传 null。
+     */
+    private void fail(FileOutputStream log, String message, String notification) {
+        setFailure(message);
+        updateNotification(notification);
+        if (log != null) writeLog(log, "FATAL " + message);
+    }
+
+    /** 没有日志句柄的调用点（catch 块里资源已出作用域、watcher 线程）单独开一次追加写。 */
+    private void failWithLog(File logFile, String message, String notification) {
+        try (FileOutputStream log = new FileOutputStream(logFile, true)) {
+            fail(log, message, notification);
+        } catch (Exception ignored) {
+        }
     }
 
     public static void markStopped() {
@@ -157,6 +185,12 @@ public class ServerRuntimeService extends Service {
     public static void stopRuntime() {
         cancelled = true;
         killChildren();
+        if (STATE_INSTALLING.equals(state)) {
+            // 还在解压 / 自检：先让用户看到「正在取消…」，worker 真正退出后再回未运行。
+            detail = "正在取消…";
+            refreshNotification();
+            return;
+        }
         markStopped();
         refreshNotification();
     }
@@ -243,7 +277,7 @@ public class ServerRuntimeService extends Service {
     }
 
     private PowerManager.WakeLock wakeLock;
-    private Thread worker;
+    private volatile Thread worker;
 
     public static void start(Context context) {
         Intent intent = new Intent(context, ServerRuntimeService.class);
@@ -289,17 +323,22 @@ public class ServerRuntimeService extends Service {
                 STATE_RUNNING.equals(state) ? "服务已启动"
                         : active && !detail.isEmpty() ? detail
                         : "正在准备运行环境…"));
-        if (active) return START_STICKY;
-        cancelled = false;
-        if (worker == null) {
-            worker = new Thread(this::runRuntime, "bee-server-runtime");
-            worker.start();
+        // 真的在跑（不是正在取消）才直接返回；取消中的那一轮等它退出后再起。
+        if (active && !cancelled) return START_STICKY;
+        if (worker != null) {
+            pendingStart = true;
+            return START_STICKY;
         }
+        cancelled = false;
+        startWorker();
         return START_STICKY;
     }
 
-    /** 按「服务器 + 守护进程」两个真实状态刷新前台通知，别让通知说谎。 */
-    private static void refreshNotification() {
+    /**
+     * 按「服务器 + 守护进程」两个真实状态刷新前台通知，别让通知说谎。
+     * 也用于「通知权限是服务起来之后才给」的情况：权限到手后把被压掉的通知补出来。
+     */
+    public static void refreshNotification() {
         ServerRuntimeService service = instance;
         if (service != null) service.updateNotification();
     }
@@ -343,13 +382,67 @@ public class ServerRuntimeService extends Service {
         manager.notify(NOTIFICATION_ID, notification(text));
     }
 
-    private void runRuntime() {
+    /** 起一轮 runtime；代际号只用于安装临时目录，上一代被取消的残留不会和这一代写同一棵树。 */
+    private void startWorker() {
+        pendingStart = false;
+        installTimedOut = false;
+        generation++;
+        int gen = generation;
+        worker = new Thread(() -> runRuntime(gen), "bee-server-runtime");
+        worker.start();
+    }
+
+    /**
+     * 安装阶段的无进度看门狗：连续 {@link #INSTALL_STALL_TIMEOUT_MS} 没有任何新文件才判卡住。
+     * 不是总时长——慢机只是慢，不该被误杀；真正卡住时用户也不必永远看着转圈。
+     * 判超时后置 cancelled，installer 在下一个文件前退出（最多等一个文件复制完）。
+     */
+    private void startInstallWatchdog(int gen, File logFile) {
+        lastProgressAt = System.currentTimeMillis();
+        Thread watchdog = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(5_000);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                long last = lastProgressAt;
+                if (last == 0 || gen != generation || cancelled) return;
+                if (System.currentTimeMillis() - last <= INSTALL_STALL_TIMEOUT_MS) continue;
+                installTimedOut = true;
+                cancelled = true;
+                failWithLog(logFile, "运行环境准备超时", "运行环境准备超时");
+                return;
+            }
+        }, "bee-install-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+    }
+
+    private void runRuntime(int gen) {
         state = STATE_INSTALLING;
         detail = "正在准备运行环境…";
         File logFile = new File(getFilesDir(), "runtime-spike.log");
         try (FileOutputStream log = new FileOutputStream(logFile, true)) {
             writeLog(log, "\n===== start " + now() + " =====");
-            File root = RuntimeInstaller.ensureInstalled(this);
+            startInstallWatchdog(gen, logFile);
+            File root;
+            try {
+                root = RuntimeInstaller.ensureInstalled(this, gen,
+                        (done, total) -> lastProgressAt = System.currentTimeMillis(),
+                        () -> cancelled);
+            } catch (RuntimeInstaller.CancelledException ignored) {
+                // 用户取消 / 看门狗中止：状态已由 stopRuntime 或看门狗写好。
+                return;
+            } catch (IOException installError) {
+                if (cancelled) return;
+                Log.e(TAG, "runtime install failed", installError);
+                fail(log, "运行环境安装失败", "运行环境安装失败");
+                return;
+            } finally {
+                // 安装结束（成功 / 取消 / 异常）看门狗就下岗，后面是数据库与服务阶段。
+                lastProgressAt = 0;
+            }
             File dataRoot = new File(getFilesDir(), "data");
             // npm/pip 的镜像配置跟着运行时走：升级 APK 后仍然生效，且不依赖 shell 环境。
             ensurePackageConfig(root, log);
@@ -370,8 +463,7 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             if (isPortOpen(9630)) {
                 writeLog(log, "server port 9630 already in use, abort");
-                setFailure("端口 9630 已被占用，重启手机后重试");
-                updateNotification("服务启动失败：端口被占用");
+                fail(log, "端口 9630 已被占用", "服务启动失败：端口被占用");
                 return;
             }
             updateNotification("运行环境已就绪，正在自检…");
@@ -415,8 +507,7 @@ public class ServerRuntimeService extends Service {
                 writeLog(log, "initdb exit=" + code);
                 if (cancelled) return;
                 if (code != 0) {
-                    setFailure("数据库初始化失败（PostgreSQL 在 Android 上无法启动）");
-                    updateNotification("数据库启动失败");
+                    fail(log, "数据库初始化失败", "数据库启动失败");
                     return;
                 }
             }
@@ -427,8 +518,7 @@ public class ServerRuntimeService extends Service {
             if (!waitForPort("127.0.0.1", 5432, 60_000)) {
                 // 同一约定：停止会让 waitForPort 提前返回，别把「未启动」改写成超时失败。
                 if (cancelled) return;
-                setFailure("数据库未能在 60 秒内就绪，请查看日志");
-                updateNotification("数据库启动超时");
+                fail(log, "数据库启动超时", "数据库启动超时");
                 return;
             }
             if (cancelled) return;
@@ -454,8 +544,8 @@ public class ServerRuntimeService extends Service {
             if (!waitForHealth(server, 9630, 90_000)) {
                 if (cancelled) return;
                 boolean alive = server.isAlive();
-                setFailure(alive ? "服务未能在 90 秒内就绪，请查看日志" : "服务进程已退出，请查看日志");
-                updateNotification(alive ? "服务启动超时" : "服务进程已退出");
+                fail(log, alive ? "服务启动超时" : "服务启动后退出",
+                        alive ? "服务启动超时" : "服务进程已退出");
                 return;
             }
             if (cancelled || failIfServerExited(server)) return;
@@ -474,14 +564,19 @@ public class ServerRuntimeService extends Service {
         } catch (Throwable error) {
             if (cancelled) return;
             Log.e(TAG, "runtime failed", error);
-            setFailure(String.valueOf(error));
-            try (FileOutputStream log = new FileOutputStream(logFile, true)) {
-                writeLog(log, "FATAL " + error);
-            } catch (Exception ignored) {
-            }
-            updateNotification("运行环境启动失败，请查看日志");
+            failWithLog(logFile, "启动时出现异常", "运行环境启动失败，请查看日志");
         } finally {
-            worker = null;
+            if (gen == generation) {
+                worker = null;
+                lastProgressAt = 0;
+                if (cancelled && !installTimedOut) markStopped();
+                refreshNotification();
+                if (pendingStart) {
+                    pendingStart = false;
+                    cancelled = false;
+                    startWorker();
+                }
+            }
         }
     }
 
@@ -605,8 +700,7 @@ public class ServerRuntimeService extends Service {
             }
             CHILDREN.remove(process);
             if (cancelled || !STATE_RUNNING.equals(state)) return;
-            setFailure("服务进程已退出，请查看日志");
-            updateNotification("服务进程已退出");
+            fail(null, "服务启动后退出", "服务进程已退出");
         }, "bee-server-watch");
         watcher.setDaemon(true);
         watcher.start();
@@ -839,20 +933,13 @@ public class ServerRuntimeService extends Service {
         return hex.toString();
     }
 
-    /** 局域网地址写进 PUBLIC_URL，避免笔记本打开页面后跳回手机自己的 127.0.0.1。 */
+    /**
+     * 局域网地址写进 PUBLIC_URL，避免笔记本打开页面后跳回手机自己的 127.0.0.1。
+     * 和本机页的控制面共用 {@link LocalAddresses}：两处各选一个地址会选出不同结果。
+     */
     private String publicUrl() {
-        try {
-            java.util.Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            for (NetworkInterface network : java.util.Collections.list(interfaces)) {
-                if (!network.isUp() || network.isLoopback()) continue;
-                for (InetAddress address : java.util.Collections.list(network.getInetAddresses())) {
-                    if (address instanceof Inet4Address && address.isSiteLocalAddress())
-                        return "http://" + address.getHostAddress() + ":9630";
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return "http://127.0.0.1:9630";
+        String url = LocalAddresses.primary(this);
+        return url == null ? "http://127.0.0.1:9630" : url;
     }
 
     private boolean waitForPort(String host, int port, long timeoutMs) throws InterruptedException {
@@ -895,8 +982,7 @@ public class ServerRuntimeService extends Service {
     /** server 进程已退出时落失败态，返回是否已判失败。 */
     private boolean failIfServerExited(Process server) {
         if (cancelled || server.isAlive()) return false;
-        setFailure("服务进程已退出，请查看日志");
-        updateNotification("服务进程已退出");
+        fail(null, "服务启动后退出", "服务进程已退出");
         return true;
     }
 

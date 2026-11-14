@@ -17,16 +17,13 @@ describe('native Android back policy', () => {
     },
   )
 
-  // /local 是在非 ready 状态被推入的（开始使用 / 领取登录页），返回要按推入页处理。
+  // /local 是「我的 → 本机」的推入页（主机版没有「离开服务器」页），返回按推入页处理。
   it.each(['setup', 'bootstrap', 'login', 'ready'] as const)(
     'goes back in history for /local while %s',
     (appStatus) => {
       expect(resolveNativeBackAction({ pathname: '/local', appStatus, canGoBack: true })).toBe(
         'history-back',
       )
-      expect(
-        resolveNativeBackAction({ pathname: '/local/leave', appStatus, canGoBack: true }),
-      ).toBe('history-back')
     },
   )
 
