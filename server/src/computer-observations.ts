@@ -42,6 +42,7 @@ export async function recordEngineStates(
       .set({ lastEngineStatesJson: states, updatedAt: at })
       .where(and(eq(computers.id, computerId), isNull(computers.deletedAt)))
   } catch (error) {
+    // best-effort：写库失败只 warn，只记 message，不打印快照/电脑 ID。
     console.warn(
       '[computer] 引擎状态快照写入失败',
       error instanceof Error ? error.message : 'unknown',
@@ -62,6 +63,7 @@ export async function recordModelTestStatus(
       .set({ lastModelTestStatus: status, updatedAt: at })
       .where(and(eq(computers.id, computerId), isNull(computers.deletedAt)))
   } catch (error) {
+    // best-effort：写库失败只 warn，只记 message，不打印状态/电脑 ID。
     console.warn(
       '[computer] 模型检测状态写入失败',
       error instanceof Error ? error.message : 'unknown',

@@ -250,6 +250,7 @@ export class CheckupService {
       await response.text().catch(() => undefined)
       if (!response.ok) console.info(`[checkup] 检查配置更新（HTTP ${response.status}），本次跳过`)
     } catch (error) {
+      // 云端同步可选：失败只记 info，不升级为告警。
       console.info(
         '[checkup] 检查配置更新失败，本次跳过',
         error instanceof Error ? error.message : 'unknown',

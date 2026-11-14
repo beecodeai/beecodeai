@@ -139,7 +139,7 @@ export class BeeCodeAIServer {
       this.database = null
       throw error
     }
-    // 站点上报只在构建期启用；开发/自建构建 origin 为空，完全不发请求。
+    // 云端同步是可选能力：未配置时静默（不发请求、不打日志）；失败只记 info。
     if (SITE_API_ORIGIN !== '' && serverId !== null) {
       this.checkup = new CheckupService({
         db: this.database,
