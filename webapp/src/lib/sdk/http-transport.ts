@@ -339,3 +339,31 @@ export class HttpClient {
     })
   }
 }
+
+/**
+ * 公共云端 JSON POST：用于不需要 Bearer 的站点 API（如 client/start）。
+ * 传输仍集中在 SDK transport，并统一超时与 Content-Type。
+ */
+export async function postPublicJson<T>(
+  url: string,
+  params: Record<string, unknown>,
+  timeoutMs = 10_000,
+): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-Id': generateRequestId(),
+      },
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    })
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+    return (await response.json()) as T
+  } finally {
+    clearTimeout(timer)
+  }
+}

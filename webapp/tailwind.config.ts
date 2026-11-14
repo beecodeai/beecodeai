@@ -24,6 +24,7 @@ export default {
         secondary: { DEFAULT: color('secondary'), foreground: color('secondary-foreground') },
         muted: { DEFAULT: color('muted'), foreground: color('muted-foreground') },
         accent: { DEFAULT: color('accent'), foreground: color('accent-foreground') },
+        announcement: color('announcement-surface'),
         destructive: {
           DEFAULT: color('destructive'),
           foreground: color('destructive-foreground'),

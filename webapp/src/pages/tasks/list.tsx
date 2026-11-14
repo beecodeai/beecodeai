@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMatch, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAppRuntime } from '@/app/app-controller'
+import { AnnouncementBanner } from '@/components/announcement-banner'
 import { ConnectionStatusText } from '@/components/connection-status-text'
 import { TaskGroup } from '@/components/tasks/task-group'
 import { Button } from '@/components/ui'
@@ -500,6 +501,7 @@ ${errorDetail || '无详细信息'}`
               {/* Task 分组列表 */}
               {canCreateTask && (
                 <div className="py-2">
+                  {hasTasks && <AnnouncementBanner />}
                   {grouped.pinned.length > 0 && (
                     <TaskGroup
                       title="置顶"

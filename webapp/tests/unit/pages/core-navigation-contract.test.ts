@@ -25,15 +25,15 @@ describe('APK core route parent contracts', () => {
 
   it('keeps the About page under the persistent runtime shell and outside the bootstrap gate', () => {
     const appSource = source('src/App.tsx')
-    expect(source('src/pages/profile.tsx')).toContain('label="关于·下载"')
-    expect(source('src/pages/profile.tsx')).toContain("go('/about')")
+    expect(source('src/pages/profile.tsx')).toContain('label="帮助中心"')
+    expect(source('src/pages/profile.tsx')).toContain("go('/help')")
     expect(appSource).toContain('path="/about"')
     expect(appSource).toContain('path="/version"')
     expect(appSource.indexOf('<BrowserRouter>')).toBeLessThan(appSource.indexOf('<AppController>'))
     expect(appSource.indexOf('<AppController>')).toBeLessThan(appSource.indexOf('<PlatformShell>'))
     expect(appSource.indexOf('<PlatformShell>')).toBeLessThan(appSource.indexOf('<AppRoutes />'))
     expect(appSource.indexOf('path="/about"')).toBeLessThan(appSource.indexOf('<BootstrapGate>'))
-    expect(source('src/pages/about.tsx')).toContain('backButtonReplace')
+    expect(source('src/pages/about.tsx')).toContain('backButton')
   })
 
   it('系统管理子页用默认返回（回上一屏），不写死父级', () => {

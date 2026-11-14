@@ -1,8 +1,6 @@
-import { Check, ChevronRight, Copy, Download, Loader2 } from 'lucide-react'
+import { Check, Copy, Loader2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Link } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
-import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
@@ -18,7 +16,6 @@ import { deploymentDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { buildId } from '@/lib/build-id'
 import { errorText } from '@/lib/sdk'
-import { getServerUrl } from '@/services/agent-client'
 import { controlPlane, type UpdateStatus } from '@/services/control-plane'
 import { hasLocalRuntime } from '@/services/local-runtime'
 import { isTauri } from '@/utils/platform'
@@ -94,18 +91,6 @@ export function AboutPage() {
         ? '不可用'
         : (serverBuild.buildId ?? '开发构建')
 
-  const downloadBase = (getServerUrl() ?? '').replace(/\/+$/, '')
-  const artifactBuildId = serverBuild.state === 'ready' ? serverBuild.buildId : undefined
-  // 磁盘路径是 ASCII 逻辑名；下载通道的文件名用中文并带 buildId（与 Server 的 Content-Disposition 同口径）。
-  const apkFilename = artifactBuildId ? `艺爪编程-正式版-${artifactBuildId}.apk` : undefined
-  const setupFilename = artifactBuildId ? `艺爪编程安装程序-${artifactBuildId}.exe` : undefined
-  const apkUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-app-android.apk`
-    : null
-  const setupExeUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-setup-windows-x64.exe`
-    : null
-
   let updateDescription = '点击检查更新，确认是否有新版本。'
   let updateAction: ReactNode = (
     <Button size="sm" variant="secondary" onClick={() => void checkUpdate()}>
@@ -154,7 +139,7 @@ export function AboutPage() {
 
   return (
     <PageLayout className="bg-muted/30">
-      <PageHeader title="关于·下载" backButton="/home?tab=profile" backButtonReplace />
+      <PageHeader title="关于" backButton fallbackPath="/help" />
       <div
         className="flex-1 overflow-auto space-y-4 px-4 py-4"
         style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
@@ -194,42 +179,6 @@ export function AboutPage() {
             </li>
           </ul>
         ) : null}
-
-        <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
-          <li>
-            <Link to="/diagnostics" className="flex items-center justify-between gap-4 px-4 py-4">
-              <span className="text-[17px] text-foreground">诊断日志</span>
-              <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
-            </Link>
-          </li>
-        </ul>
-
-        {/* 主机版没有制品目录，/dl/* 必然 404；下载入口等安装包任务落地后再按真实地址恢复。 */}
-        {!hasLocalRuntime() && (
-          <div className="space-y-2">
-            <h2 className="px-1 text-sm text-muted-foreground">下载</h2>
-            {apkUrl && setupExeUrl && apkFilename && setupFilename ? (
-              <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
-                <DownloadRow
-                  label="安卓 App"
-                  sublabel="艺爪编程-正式版.apk"
-                  url={apkUrl}
-                  filename={apkFilename}
-                />
-                <DownloadRow
-                  label="Windows 安装程序"
-                  sublabel="艺爪编程安装程序.exe"
-                  url={setupExeUrl}
-                  filename={setupFilename}
-                />
-              </ul>
-            ) : (
-              <p className="rounded-lg bg-background px-4 py-3 text-sm text-muted-foreground">
-                暂无可下载的安装包
-              </p>
-            )}
-          </div>
-        )}
       </div>
       <Dialog open={installOpen} onOpenChange={setInstallOpen}>
         <DialogContent>
@@ -313,52 +262,6 @@ function BuildRow({ label, value, copyValue, state = 'neutral' }: BuildRowProps)
         {value}
       </span>
       {copyButton}
-    </li>
-  )
-}
-
-/**
- * 下载入口行：整行可点，弹出操作面板（下载 / 复制链接），下载仍走 App 统一下载通道。
- * `sublabel` 是界面上的文件名说明，`filename` 是交给下载通道的实际文件名（含 buildId）。
- */
-function DownloadRow({
-  label,
-  sublabel,
-  url,
-  filename,
-}: {
-  label: string
-  sublabel: string
-  url: string
-  filename: string
-}) {
-  const requestActionSheet = useActionSheetStore((state) => state.request)
-  return (
-    <li>
-      <button
-        type="button"
-        className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-muted/50"
-        onClick={() =>
-          requestActionSheet({
-            kind: 'link',
-            href: url,
-            label,
-            filename,
-            actions: ['download', 'copy-link'],
-          })
-        }
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block text-[17px] text-foreground">{label}</span>
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{sublabel}</span>
-        </span>
-        <span
-          aria-hidden
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
-        >
-          <Download size={16} />
-        </span>
-      </button>
     </li>
   )
 }

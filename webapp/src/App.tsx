@@ -3,6 +3,7 @@ import { AppController, useAppRuntime } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { DesktopShell, readDesktopInitialRoute } from './app/desktop-shell'
 import { PlatformShell } from './app/platform-shell'
+import { CloudConfigBootstrap } from './components/cloud-config-bootstrap'
 import { AboutPage } from './pages/about'
 import { AccountDetail } from './pages/account-detail'
 import { AccountManagement } from './pages/account-management'
@@ -10,6 +11,7 @@ import { AdminPage } from './pages/admin'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
+import { AnnouncementsPage } from './pages/announcements'
 import { AuditLogPage } from './pages/audit-log'
 import { ChangePassword } from './pages/change-password'
 import { ComputerCreate } from './pages/computers/create'
@@ -22,6 +24,7 @@ import { CredentialsList } from './pages/credentials/list'
 import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { GitConfigPage } from './pages/git-config'
+import { HelpCenterPage } from './pages/help-center'
 import { LeaveServerPage } from './pages/local/leave'
 import { LocalPage } from './pages/local/page'
 import { MemoryDetailPage } from './pages/memories/detail'
@@ -36,6 +39,7 @@ import { RepoCreate } from './pages/repos/create'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
 import { SearchManagementPage } from './pages/search-management'
+import { SupportPage } from './pages/support'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
@@ -151,6 +155,27 @@ function DiagnosticRoute() {
   )
 }
 
+function HelpRoute() {
+  const { status } = useAppRuntime()
+  const page = <HelpCenterPage />
+  if (status !== 'ready') return page
+  return <TabsLayout>{page}</TabsLayout>
+}
+
+function SupportRoute() {
+  const { status } = useAppRuntime()
+  const page = <SupportPage />
+  if (status !== 'ready') return page
+  return <TabsLayout>{page}</TabsLayout>
+}
+
+function AnnouncementRoute() {
+  const { status } = useAppRuntime()
+  const page = <AnnouncementsPage />
+  if (status !== 'ready') return page
+  return <TabsLayout>{page}</TabsLayout>
+}
+
 export function AppRoutes() {
   if (isTauri()) {
     return (
@@ -158,6 +183,9 @@ export function AppRoutes() {
         <Route element={<DesktopShell />}>
           <Route path="/desktop" element={<ControlPanel />} />
           <Route path="/about" element={<AboutRoute />} />
+          <Route path="/help" element={<HelpRoute />} />
+          <Route path="/support" element={<SupportRoute />} />
+          <Route path="/announcements" element={<AnnouncementRoute />} />
           <Route path="/diagnostics" element={<DiagnosticRoute />} />
           <Route path="/version" element={<Navigate to="/about" replace />} />
           <Route
@@ -175,6 +203,9 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/about" element={<AboutRoute />} />
+      <Route path="/help" element={<HelpRoute />} />
+      <Route path="/support" element={<SupportRoute />} />
+      <Route path="/announcements" element={<AnnouncementRoute />} />
       <Route path="/diagnostics" element={<DiagnosticRoute />} />
       <Route path="/local" element={<LocalRoute />} />
       <Route path="/local/leave" element={<LocalRoute leave />} />
@@ -196,6 +227,7 @@ export default function App() {
     return (
       <BrowserRouter>
         <AppController>
+          <CloudConfigBootstrap />
           <PlatformShell>
             <AppRoutes />
           </PlatformShell>
@@ -206,6 +238,7 @@ export default function App() {
   return (
     <MemoryRouter initialEntries={[readDesktopInitialRoute()]}>
       <AppController>
+        <CloudConfigBootstrap />
         <PlatformShell>
           <AppRoutes />
         </PlatformShell>

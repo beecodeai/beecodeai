@@ -228,31 +228,27 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     })
   }, [navigate, runAction, runtime])
 
-  const serverAction = remote ? null : (
-    <>
-      {server?.state === 'running' ? (
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={busy !== null}
-          onClick={() => void runAction('stop', localRuntime.stopServer)}
-        >
-          停止服务器
-        </Button>
-      ) : server?.state === 'installing' ? null : server?.state === 'failed' ? (
-        <Button variant="primary" size="sm" disabled={busy !== null} onClick={start}>
-          {server.installed ? '启动服务器' : '重新安装'}
-        </Button>
-      ) : server?.installed ? (
-        <Button variant="primary" size="sm" disabled={busy !== null} onClick={start}>
-          启动服务器
-        </Button>
-      ) : (
-        <Button variant="primary" size="sm" disabled={busy !== null} onClick={start}>
-          一键安装
-        </Button>
-      )}
-    </>
+  const serverAction = remote ? null : server?.state === 'running' ? (
+    <Button
+      variant="primary"
+      size="sm"
+      disabled={busy !== null}
+      onClick={() => void runAction('stop', localRuntime.stopServer)}
+    >
+      停止服务器
+    </Button>
+  ) : server?.state === 'installing' ? null : server?.state === 'failed' ? (
+    <Button variant="primary" size="sm" disabled={busy !== null} onClick={start}>
+      {server.installed ? '启动服务器' : '重新安装'}
+    </Button>
+  ) : server?.installed ? (
+    <Button variant="primary" size="sm" disabled={busy !== null} onClick={start}>
+      启动服务器
+    </Button>
+  ) : (
+    <Button variant="primary" size="sm" disabled={busy !== null} onClick={start}>
+      一键安装
+    </Button>
   )
 
   return (

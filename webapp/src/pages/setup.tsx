@@ -1,6 +1,14 @@
-import { ArrowLeft, ChevronRight, KeyRound, Link2, Loader2, Server } from 'lucide-react'
+import {
+  ArrowLeft,
+  ChevronRight,
+  KeyRound,
+  Link2,
+  Loader2,
+  MessageCircle,
+  Server,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
 import { Button, Input } from '@/components/ui'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
@@ -343,6 +351,15 @@ export function SetupScreen({ onConnect, onCancel, onCreateLocal }: SetupScreenP
             </Button>
           </div>
         )}
+        <div className="mt-8 flex justify-center">
+          <Link
+            to="/help"
+            className="flex items-center gap-2 text-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          >
+            <MessageCircle size={18} />
+            <span>遇到问题？帮助中心</span>
+          </Link>
+        </div>
       </div>
     </main>
   )

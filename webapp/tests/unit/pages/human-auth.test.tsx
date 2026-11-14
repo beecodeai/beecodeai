@@ -74,9 +74,12 @@ describe('Human auth forms', () => {
     window.location.hash = ''
   })
 
-  it('links to the about page from the login footer', () => {
+  it('links to the help center from the login footer', () => {
     renderAuth()
-    expect(screen.getByRole('link', { name: '关于·下载' })).toHaveAttribute('href', '/about')
+    expect(screen.getByRole('link', { name: '遇到问题？帮助中心' })).toHaveAttribute(
+      'href',
+      '/help',
+    )
   })
 
   it('uses page-specific complete-code length messages', () => {

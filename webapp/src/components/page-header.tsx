@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
@@ -7,6 +7,8 @@ interface PageHeaderProps {
   title: string
   backButton?: boolean | string
   backButtonReplace?: boolean
+  /** 无历史（直接打开）时的返回落点；有历史仍走 history back。 */
+  fallbackPath?: string
   beforeBack?: () => Promise<boolean>
   rightAction?: React.ReactNode
   className?: string
@@ -16,17 +18,21 @@ export function PageHeader({
   title,
   backButton,
   backButtonReplace,
+  fallbackPath,
   beforeBack,
   rightAction,
   className,
 }: PageHeaderProps) {
   const navigate = useNavigate()
+  const location = useLocation()
 
   const handleBack = async () => {
     if (beforeBack && !(await beforeBack())) return
     if (typeof backButton === 'string') {
       if (backButtonReplace) navigate(backButton, { replace: true })
       else navigate(backButton)
+    } else if (fallbackPath && location.key === 'default') {
+      navigate(fallbackPath)
     } else {
       navigate(-1)
     }

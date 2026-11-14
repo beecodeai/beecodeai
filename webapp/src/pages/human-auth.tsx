@@ -1,4 +1,4 @@
-import { ChevronRight, CircleHelp, Eye, EyeOff, Info } from 'lucide-react'
+import { CircleHelp, Eye, EyeOff, MessageCircle } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
@@ -364,12 +364,15 @@ export function HumanAuthScreen({
               本机
             </button>
           ) : null}
-          <div className="my-3 h-px bg-border" />
-          <Link to="/about" className="flex h-12 items-center gap-3">
-            <Info className="shrink-0 text-muted-foreground" size={18} />
-            <span className="flex-1 text-[17px] text-foreground">关于·下载</span>
-            <ChevronRight className="shrink-0 text-muted-foreground/50" size={18} />
-          </Link>
+          <div className="mt-5 flex justify-center">
+            <Link
+              to="/help"
+              className="flex items-center gap-2 text-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+            >
+              <MessageCircle size={18} />
+              <span>遇到问题？帮助中心</span>
+            </Link>
+          </div>
         </div>
       </div>
     </main>

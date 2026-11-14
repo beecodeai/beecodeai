@@ -13,9 +13,9 @@ import {
   FolderOpen,
   GitBranch,
   GitFork,
-  Info,
   KeyRound,
   Loader2,
+  MessageCircle,
   Monitor,
   Server,
   Shield,
@@ -56,6 +56,7 @@ export type ProfileKey =
   | 'performance'
   | 'admin'
   | 'about'
+  | 'help'
 
 interface ProfileProps {
   active: boolean
@@ -275,10 +276,10 @@ export function Profile({ active, activeKey }: ProfileProps) {
           />
         )}
         <ListItem
-          icon={Info}
-          label="关于·下载"
-          active={activeKey === 'about'}
-          onClick={() => go('/about')}
+          icon={MessageCircle}
+          label="帮助中心"
+          active={activeKey === 'help'}
+          onClick={() => go('/help')}
         />
       </div>
     </main>

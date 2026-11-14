@@ -46,6 +46,8 @@ const PROFILE_PREFIXES: ReadonlyArray<readonly [ProfileKey, string]> = [
   ['admin', '/git-config'],
   ['admin', '/audit'],
   ['about', '/about'],
+  ['help', '/help'],
+  ['help', '/support'],
 ]
 
 function profileKeyFromPath(pathname: string): ProfileKey | undefined {
@@ -60,10 +62,22 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   const location = useLocation()
   const isHomePage = location.pathname === '/home'
   const isHomePath = isHomePage || location.pathname.startsWith('/home/')
-  // 路由推导导航态：/home?tab=profile 或任何非 /home/* 的设置页 = 我的
-  const activeTab: TabKey =
-    searchParams.get('tab') === 'profile' || !isHomePath ? 'profile' : 'tasks'
-  const activeProfileKey = profileKeyFromPath(location.pathname)
+  // 路由推导导航态：/home?tab=profile 或任何非 /home/* 的设置页 = 我的；
+  // 公告页按来源保留左栏/底部 tab：from=task → 任务，from=help → 我的。
+  const isAnnouncement = location.pathname === '/announcements'
+  const announcementFrom = searchParams.get('from')
+  const activeTab: TabKey = isAnnouncement
+    ? announcementFrom === 'help'
+      ? 'profile'
+      : 'tasks'
+    : searchParams.get('tab') === 'profile' || !isHomePath
+      ? 'profile'
+      : 'tasks'
+  const activeProfileKey = isAnnouncement
+    ? announcementFrom === 'help'
+      ? 'help'
+      : undefined
+    : profileKeyFromPath(location.pathname)
 
   // 首跑：只看助手；数据没加载完时只显示 spinner，不先渲染旧空态。
   const agents = useAgentStore((s) => s.agents)
