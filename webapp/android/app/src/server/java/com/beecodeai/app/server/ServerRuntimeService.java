@@ -94,16 +94,18 @@ public class ServerRuntimeService extends Service {
      * 失败：状态 + 通知 + 日志一次写全。
      * updateNotification 是实例方法，所以它也是实例方法；watcher 没有日志句柄时传 null。
      */
-    private void fail(FileOutputStream log, String message, String notification) {
+    private void fail(FileOutputStream log, String code, String message, String notification) {
         setFailure(message);
         updateNotification(notification);
         if (log != null) writeLog(log, "FATAL " + message);
+        InstallReporter.Attempt attempt = installAttempt;
+        if (attempt != null) attempt.fail(code, message);
     }
 
     /** 没有日志句柄的调用点（catch 块里资源已出作用域、watcher 线程）单独开一次追加写。 */
-    private void failWithLog(File logFile, String message, String notification) {
+    private void failWithLog(File logFile, String code, String message, String notification) {
         try (FileOutputStream log = new FileOutputStream(logFile, true)) {
-            fail(log, message, notification);
+            fail(log, code, message, notification);
         } catch (Exception ignored) {
         }
     }
@@ -111,6 +113,29 @@ public class ServerRuntimeService extends Service {
     public static void markStopped() {
         state = STATE_IDLE;
         detail = "";
+    }
+
+    /** 安装成功：先摘下 Attempt，再发结束，避免随后 watcher 的失败把成功覆盖成失败。 */
+    private void reportInstallSuccess() {
+        InstallReporter.Attempt attempt = installAttempt;
+        installAttempt = null;
+        if (attempt != null) attempt.success();
+    }
+
+    /** 未归类异常按当前阶段给码，保留 stage；都归到 internal.crashed 会丢掉阶段信息。 */
+    private static String phaseCode(String phase) {
+        switch (phase) {
+            case "database":
+                return "database.start_failed";
+            case "search":
+                return "search.start_failed";
+            case "server":
+                return "server.start_failed";
+            case "daemon":
+                return "daemon.bootstrap_failed";
+            default:
+                return "runtime.install_failed";
+        }
     }
 
     /**
@@ -278,6 +303,8 @@ public class ServerRuntimeService extends Service {
 
     private PowerManager.WakeLock wakeLock;
     private volatile Thread worker;
+    /** 本轮安装上报；运行时已就绪或上报已结束时为 null。 */
+    private volatile InstallReporter.Attempt installAttempt;
 
     public static void start(Context context) {
         Intent intent = new Intent(context, ServerRuntimeService.class);
@@ -411,7 +438,7 @@ public class ServerRuntimeService extends Service {
                 if (System.currentTimeMillis() - last <= INSTALL_STALL_TIMEOUT_MS) continue;
                 installTimedOut = true;
                 cancelled = true;
-                failWithLog(logFile, "运行环境准备超时", "运行环境准备超时");
+                failWithLog(logFile, "runtime.install_timeout", "运行环境准备超时", "运行环境准备超时");
                 return;
             }
         }, "bee-install-watchdog");
@@ -423,8 +450,18 @@ public class ServerRuntimeService extends Service {
         state = STATE_INSTALLING;
         detail = "正在准备运行环境…";
         File logFile = new File(getFilesDir(), "runtime-spike.log");
+        // 未归类异常按当前阶段落到 runtime/database/search/server/daemon，避免一律 internal.crashed。
+        String phase = "runtime";
         try (FileOutputStream log = new FileOutputStream(logFile, true)) {
             writeLog(log, "\n===== start " + now() + " =====");
+            File dataRoot = new File(getFilesDir(), "data");
+            String serverId = InstallReporter.ensureServerId(dataRoot);
+            File runtimeRoot = RuntimeInstaller.runtimeDir(this);
+            // 只有真的要解压/替换运行时时才算一次安装；用户只是再点启动不发上报。
+            if (!RuntimeInstaller.isCurrent(runtimeRoot)) {
+                installAttempt = InstallReporter.begin(this, serverId,
+                        RuntimeInstaller.installedBuildId(runtimeRoot));
+            }
             startInstallWatchdog(gen, logFile);
             File root;
             try {
@@ -437,13 +474,12 @@ public class ServerRuntimeService extends Service {
             } catch (IOException installError) {
                 if (cancelled) return;
                 Log.e(TAG, "runtime install failed", installError);
-                fail(log, "运行环境安装失败", "运行环境安装失败");
+                fail(log, "runtime.install_failed", "运行环境安装失败", "运行环境安装失败");
                 return;
             } finally {
                 // 安装结束（成功 / 取消 / 异常）看门狗就下岗，后面是数据库与服务阶段。
                 lastProgressAt = 0;
             }
-            File dataRoot = new File(getFilesDir(), "data");
             // npm/pip 的镜像配置跟着运行时走：升级 APK 后仍然生效，且不依赖 shell 环境。
             ensurePackageConfig(root, log);
             File home = new File(dataRoot, "home");
@@ -463,7 +499,7 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             if (isPortOpen(9630)) {
                 writeLog(log, "server port 9630 already in use, abort");
-                fail(log, "端口 9630 已被占用", "服务启动失败：端口被占用");
+                fail(log, "server.start_failed", "端口 9630 已被占用", "服务启动失败：端口被占用");
                 return;
             }
             updateNotification("运行环境已就绪，正在自检…");
@@ -494,6 +530,7 @@ public class ServerRuntimeService extends Service {
                 int code = run(check, root, log);
                 writeLog(log, "exit=" + code);
             }
+            phase = "database";
             File pgData = new File(dataRoot, "home/pgdata");
             if (!new File(pgData, "PG_VERSION").isFile()) {
                 String[] initdb = {
@@ -507,7 +544,7 @@ public class ServerRuntimeService extends Service {
                 writeLog(log, "initdb exit=" + code);
                 if (cancelled) return;
                 if (code != 0) {
-                    fail(log, "数据库初始化失败", "数据库启动失败");
+                    fail(log, "database.start_failed", "数据库初始化失败", "数据库启动失败");
                     return;
                 }
             }
@@ -518,12 +555,13 @@ public class ServerRuntimeService extends Service {
             if (!waitForPort("127.0.0.1", 5432, 60_000)) {
                 // 同一约定：停止会让 waitForPort 提前返回，别把「未启动」改写成超时失败。
                 if (cancelled) return;
-                fail(log, "数据库启动超时", "数据库启动超时");
+                fail(log, "database.ready_timeout", "数据库启动超时", "数据库启动超时");
                 return;
             }
             if (cancelled) return;
             writeLog(log, "postgres ready on 127.0.0.1:5432");
 
+            phase = "search";
             searchDown = false;
             updateNotification("正在启动搜索…");
             detail = "正在启动搜索…";
@@ -537,18 +575,21 @@ public class ServerRuntimeService extends Service {
             }
             if (cancelled) return;
 
+            phase = "server";
             updateNotification("正在启动服务…");
             detail = "正在启动服务…";
             bootstrapCode = bootstrapCode(dataRoot);
-            Process server = startServer(root, dataRoot, bootstrapCode, log);
+            Process server = startServer(root, dataRoot, bootstrapCode, serverId, log);
             if (!waitForHealth(server, 9630, 90_000)) {
                 if (cancelled) return;
                 boolean alive = server.isAlive();
-                fail(log, alive ? "服务启动超时" : "服务启动后退出",
+                fail(log, alive ? "server.ready_timeout" : "server.start_failed",
+                        alive ? "服务启动超时" : "服务启动后退出",
                         alive ? "服务启动超时" : "服务进程已退出");
                 return;
             }
             if (cancelled || failIfServerExited(server)) return;
+            phase = "daemon";
             startDaemon(root, dataRoot, log, true);
             state = STATE_RUNNING;
             detail = "服务已启动" + (searchReady && !searchDown ? "" : " · 搜索不可用");
@@ -557,6 +598,7 @@ public class ServerRuntimeService extends Service {
             // 放在最后：server 若在此前退出，watcher 已把状态和 detail 改成失败，
             // 这里再判一次，避免出现「启动失败」+「服务已启动 · 首次登录码 X」的自相矛盾。
             if (cancelled || failIfServerExited(server)) return;
+            reportInstallSuccess();
             // adb 随运行时一起解压，运行环境就绪后才可能可用。
             AdbController adb = AdbController.get(this);
             adb.startDiscovery();
@@ -564,9 +606,13 @@ public class ServerRuntimeService extends Service {
         } catch (Throwable error) {
             if (cancelled) return;
             Log.e(TAG, "runtime failed", error);
-            failWithLog(logFile, "启动时出现异常", "运行环境启动失败，请查看日志");
+            failWithLog(logFile, phaseCode(phase), "启动时出现异常", "运行环境启动失败，请查看日志");
         } finally {
             if (gen == generation) {
+                // 用户取消（或走到 finally 仍未结束的安装）：补一条中断；已结束的 Attempt 是 no-op。
+                InstallReporter.Attempt attempt = installAttempt;
+                installAttempt = null;
+                if (attempt != null) attempt.fail("internal.interrupted", "用户取消");
                 worker = null;
                 lastProgressAt = 0;
                 if (cancelled && !installTimedOut) markStopped();
@@ -654,8 +700,8 @@ public class ServerRuntimeService extends Service {
     }
 
     /** 启动 Server；日志写入 data/server.log，常驻。进程退出即把状态置为失败。 */
-    private Process startServer(File root, File dataRoot, String bootstrapCode, FileOutputStream log)
-            throws Exception {
+    private Process startServer(File root, File dataRoot, String bootstrapCode, String serverId,
+                                FileOutputStream log) throws Exception {
         File secretFile = new File(dataRoot, "server-secret");
         String secret = readOrCreateSecret(secretFile);
         File attachments = new File(dataRoot, "attachments");
@@ -678,6 +724,7 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_SECRET_KEY", secret);
         env.put("BEECODEAI_SERVER_ATTACHMENT_DIR", attachments.getAbsolutePath());
         env.put("BEECODEAI_SERVER_BOOTSTRAP_CODE", bootstrapCode);
+        env.put("BEECODEAI_SERVER_ID", serverId);
         env.put("BEECODEAI_SERVER_ENV", "prod");
         // 部署代号与制品来源：APK 里带的是本 build 的 metadata.json（没有二进制），
         // 安装包/守护进程按需从 CDN 拉进 artifacts-cache，缓存要持久化（不是临时目录）。
@@ -691,7 +738,7 @@ public class ServerRuntimeService extends Service {
         builder.environment().putAll(env);
         Process process = builder.start();
         CHILDREN.add(process);
-        writeLog(log, "server started");
+        writeLog(log, "server started, server id=" + serverId);
         Thread watcher = new Thread(() -> {
             try {
                 process.waitFor();
@@ -700,7 +747,7 @@ public class ServerRuntimeService extends Service {
             }
             CHILDREN.remove(process);
             if (cancelled || !STATE_RUNNING.equals(state)) return;
-            fail(null, "服务启动后退出", "服务进程已退出");
+            fail(null, "server.start_failed", "服务启动后退出", "服务进程已退出");
         }, "bee-server-watch");
         watcher.setDaemon(true);
         watcher.start();
@@ -982,7 +1029,7 @@ public class ServerRuntimeService extends Service {
     /** server 进程已退出时落失败态，返回是否已判失败。 */
     private boolean failIfServerExited(Process server) {
         if (cancelled || server.isAlive()) return false;
-        fail(null, "服务启动后退出", "服务进程已退出");
+        fail(null, "server.start_failed", "服务启动后退出", "服务进程已退出");
         return true;
     }
 

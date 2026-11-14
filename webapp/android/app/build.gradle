@@ -13,6 +13,9 @@ def serverName = '艺爪编程主机'
 // buildId 是这次构建的唯一标识：运行时版本（RUNTIME_BUILD_ID）和系统页的版本名都用它，
 // 不再分别编造 1.0 这类从没发生过的版本号。
 def buildIdForAndroid = System.getenv('BEECODEAI_BUILD_ID') ?: 'dev'
+// 安装上报地址：与安装器同一套规则（显式环境变量 > prod 默认站点 > 其它代号空=不上报）。
+// 只有手机服务端版引用这个常量，标准版不编译上报代码。
+def installApiOrigin = System.getenv('BEECODEAI_INSTALL_API_ORIGIN') ?: (appEnv == 'prod' ? 'https://code.ezboti.com' : '')
 
 android {
     // namespace 固定不随版本变化（切版本永不动）
@@ -67,6 +70,7 @@ android {
             applicationIdSuffix ".server"
             targetSdkVersion 28
             buildConfigField "boolean", "SERVER_EDITION", "true"
+            buildConfigField "String", "INSTALL_API_ORIGIN", "\"${installApiOrigin}\""
             resValue "string", "app_name", serverName
             resValue "string", "title_activity_main", serverName
         }

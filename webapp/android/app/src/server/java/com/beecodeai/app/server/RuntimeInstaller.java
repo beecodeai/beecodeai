@@ -52,15 +52,33 @@ public final class RuntimeInstaller {
         return new File(context.getFilesDir(), "runtime");
     }
 
+    /**
+     * `.installed` 里记录的 buildId；没有或读不到返回 null。
+     * 读取失败不抛：调用方据此判"需要重装"，和原来的早退判断一致。
+     */
+    static String installedBuildId(File root) {
+        File marker = new File(root, ".installed");
+        if (!marker.isFile()) return null;
+        try {
+            String installed = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim();
+            return installed.isEmpty() ? null : installed;
+        } catch (IOException error) {
+            return null;
+        }
+    }
+
+    /** 运行时已是当前 build 且 node 可用：ensureInstalled 和安装上报共用这一个判据。 */
+    static boolean isCurrent(File root) {
+        String installed = installedBuildId(root);
+        return installed != null
+                && installed.equals(com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID)
+                && new File(root, "usr/bin/node").isFile();
+    }
+
     public static synchronized File ensureInstalled(
             Context context, int generation, Progress progress, Cancelled cancelled) throws IOException {
         File root = runtimeDir(context);
-        File marker = new File(root, ".installed");
-        File node = new File(root, "usr/bin/node");
-        if (marker.isFile() && node.isFile()) {
-            String installed = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim();
-            if (installed.equals(com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID)) return root;
-        }
+        if (isCurrent(root)) return root;
 
         // 上一次安装中断会留下 runtime.tmp-* / runtime，必须先移走再装，否则删除残留失败时永远无法重试。
         File tmp = new File(context.getFilesDir(), "runtime.tmp-" + generation);
@@ -152,6 +170,7 @@ public final class RuntimeInstaller {
 
         moveAside(context, root, "runtime");
         if (!tmp.renameTo(root)) throw new IOException("cannot install runtime: " + tmp + " -> " + root);
+        File marker = new File(root, ".installed");
         try (FileOutputStream os = new FileOutputStream(marker)) {
             os.write((com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID + "\n").getBytes(StandardCharsets.UTF_8));
         }
