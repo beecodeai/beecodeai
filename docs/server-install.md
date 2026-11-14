@@ -4,7 +4,7 @@
 
 ## 一键安装
 
-Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack 已启动）都用这一行：
+Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentOS Server 3）与 macOS（Docker Desktop 或 OrbStack 已启动）都用这一行：
 
     curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh
 
@@ -19,7 +19,7 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
     --public-url <URL>    默认自动探测（Tailscale → 默认路由 IP → 网卡兜底 → localhost）
     --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
     --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机守护进程
-    --install-docker      只安装 Docker 并退出（macOS 不支持，会直接提示）
+    --install-docker      只安装 Docker 并退出（macOS 与 podman 壳环境不支持，会直接提示）
     --help
 
 退出码：0 服务端已就绪（默认装法还要求守护进程已装好；`--no-daemon`、`--only-server`，或已认领但本机从没装过守护进程时也是 0）；1 安装失败（服务端没就绪或访问不到）；2 服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）。
@@ -29,14 +29,25 @@ Linux（Ubuntu / Debian / CentOS 系）与 macOS（Docker Desktop 或 OrbStack �
 | 平台 | 前提 |
 | --- | --- |
 | Ubuntu / Debian | 没有 Docker 会自动装（阿里云 docker-ce 源） |
-| CentOS Stream / Rocky / AlmaLinux / RHEL | 同上（dnf / yum） |
-| 其他 Linux（含 Fedora） | 需先自己装好 Docker Engine + Compose v2；有 Docker 就能装 |
+| CentOS 7 / CentOS Stream / Rocky / AlmaLinux / RHEL | 同上（dnf / yum）；CentOS 7 用 el7 包（docker-ce 26.1，上游最后一批） |
+| Fedora | 同上（`fedora/<版本>` 源） |
+| Alibaba Cloud Linux 3 / TencentOS Server 3 | 同上（el8 包，docker-ce 26.1；依赖用系统自带源） |
+| 已有 podman + compose provider 的 Linux | 直接用 podman 承载，不另装 Docker；见下面「podman」 |
+| 其他 Linux | 先按 https://docs.docker.com/engine/install/ 自己装好 Docker Engine + Compose v2，再重跑 |
 | macOS | 需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
 | WSL2 的 Ubuntu | 与 Ubuntu 相同；systemd 是当前 Ubuntu 的默认值，不用手工开 |
 
 安装本机守护进程需要服务管理器：Linux 用 systemd（没有 systemd 的环境加 `--no-daemon`），macOS 用 launchd。服务端放在云主机、只把自己的电脑当电脑时，加 `--no-daemon`，不要在云主机上装一个用不到的守护进程。
 
-Docker 装不上时只提示，不给手工命令：自己装好 Docker 后重跑同一条命令即可。
+Docker 在跑但缺 Compose v2 插件时，安装器会自动补装；补装失败才提示先装好 `docker-compose-plugin` 再重跑。
+
+## podman
+
+已有可用的 `podman compose`（包括 `docker` 由 podman 提供的情况）时，安装器用 podman 承载，不另装 Docker，也不自动卸载 podman-docker。只有 podman 二进制、没有 compose provider 时不算可用引擎，安装器照常装 Docker（podman 保持不动）；只有 `docker` 是 podman 壳且没有 provider 时，安装器才停下并给出下面这条命令。
+
+- 用 rootful（非 root 时走 sudo）：rootless 的容器退出登录/重启后不会自己回来。
+- 需要 compose provider（`podman-compose`）：Fedora / Alibaba Cloud Linux 3 / TencentOS 3 用 `sudo dnf install -y podman-compose`（TencentOS 3 先装 `epel-release`）。
+- 与 Docker 的差异：`memswap_limit` 不生效（Meilisearch 的 swap 上限是内存的 2 倍）；日志按 max-size 截断（conmon < 2.2 不轮转）；重启机器由 `podman-restart.service` 拉起容器（安装器会启用它，所以 compose 里用 `restart: always`）。
 
 自动装 Docker 的**硬前提是能访问阿里云镜像**：docker-ce 包只有阿里云这一个来源，访问不到就装不了。系统的软件源只影响依赖（`ca-certificates` / `curl` / `gnupg`、docker-ce 的依赖包）装得快不快。
 
@@ -73,7 +84,7 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 - 部署根：~/deploy/beecodeai-<deployment>/
 - 配置：config/deploy.env（0600，含数据库口令与主密钥，别删）
 - 外部依赖：config/server.env（0600，只有 `--only-server` 才有，含外部数据库与搜索的连接信息，别删）
-- compose：compose.yaml（0600，值已写入，可直接 docker compose ps / logs）
+- compose：compose.yaml（0600，值已写入，可直接 `docker compose ps / logs`；podman 环境用 `podman compose ps / logs`）
 
 ## 升级 / 回滚
 
@@ -86,9 +97,10 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 | 端口占用 | 改 --port 重跑（例如 --port 9631） |
 | 地址不对 | 改 --public-url 重跑 |
 | 登录码无效 | 已经有管理员了；用原账号登录 |
-| Docker 相关报错 | 确认 docker info 与 docker compose version 在**当前用户**下都能跑通 |
+| Docker 相关报错 | 确认 `docker info` 与 `docker compose version` 在**当前用户**下都能跑通；podman 环境是 `podman info` 与 `podman compose version` |
+| 包管理器被占用 | 系统里另一个 dnf / yum / apt 还在跑：等它结束后重跑同一条命令（安装器最多等约 40 秒就停） |
 | 守护进程没起来 | 看安装结束给的日志：Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`。修好后重跑同一条命令补装 |
-| `--only-server` 报「服务端没有就绪」 | 看 `docker compose logs server`；数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对 |
+| `--only-server` 报「服务端没有就绪」 | 看 `docker compose logs server`（podman 环境 `podman compose logs server`）；数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对 |
 
 ## 离线包
 

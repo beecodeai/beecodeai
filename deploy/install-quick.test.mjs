@@ -14,7 +14,8 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { renderInstallScript } from "./build-install-script.mjs";
+import { fileURLToPath } from "node:url";
+import { readIncludeSources, renderInstallScript } from "./build-install-script.mjs";
 
 /**
  * 安装器行为回归：用构建同款 renderInstallScript 组装（内联 json_get）后，
@@ -45,7 +46,7 @@ const START_FIELDS = [
 	"publicUrlSource",
 ];
 const END_FIELDS = ["serverId", "code"];
-const JSON_LIB = readFileSync(new URL("./installer/json.sh", import.meta.url), "utf8");
+const INCLUDES = readIncludeSources(fileURLToPath(new URL("./installer/", import.meta.url)));
 
 const DOCKER_STUB = `#!/usr/bin/env bash
 # docker 替身：只实现安装器用到的子命令，并按需模拟故障。
@@ -218,6 +219,72 @@ esac
 exit 22
 `;
 
+const PODMAN_STUB = `#!/usr/bin/env bash
+# podman 替身：只实现安装器用到的子命令。
+log="\${STUB_LOG:?}"
+echo "podman $*" >>"$log"
+cmd="\${1:-}"
+shift || true
+case "$cmd" in
+  --version) printf 'podman version 4.9.4\\n' ;;
+  info)
+    fmt=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --format) fmt="\${2:-}"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ "\${STUB_INFO_FAIL:-0}" = "1" ] && [ -z "\${STUB_VIA_SUDO:-}" ]; then exit 1; fi
+    case "$fmt" in
+      *Host.MemTotal*) printf '8589934592\\n' ;;
+      *Host.CPUs*) printf '4\\n' ;;
+      *Store.GraphRoot*) printf '%s\\n' "\${HOME:?}" ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  compose)
+    if [ "\${STUB_COMPOSE_MISSING:-0}" = "1" ]; then exit 1; fi
+    exit 0
+    ;;
+  image)
+    if [ "\${1:-}" = "inspect" ] && [ "\${STUB_IMAGE_PRESENT:-1}" != "1" ]; then exit 1; fi
+    exit 0
+    ;;
+  inspect)
+    fmt=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --format) fmt="\${2:-}"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    case "$fmt" in
+      *NetworkSettings.Networks*) printf '%s\\n' "\${STUB_CONTAINER_NETWORKS:-1}" ;;
+      *) printf '%s\\n' "\${STUB_CONTAINER_STATUS:-healthy}" ;;
+    esac
+    ;;
+  *) exit 0 ;;
+esac
+`;
+
+const PODMAN_COMPOSE_STUB = `#!/usr/bin/env bash
+echo "podman-compose $*" >>"\${STUB_LOG:?}"
+case " $* " in
+  *" --version "*)
+    [ "\${STUB_COMPOSE_MISSING:-0}" = "1" ] && exit 1
+    printf 'podman-compose version: 1.0.6\\n'
+    ;;
+esac
+exit 0
+`;
+
+// 测试里绝不真的动系统包管理器：记录调用后失败（补装/安装都会落到失败提示）。
+const PKG_STUB = `#!/usr/bin/env bash
+echo "\${0##*/} $*" >>"\${STUB_LOG:?}"
+exit 1
+`;
+
 const SUDO_STUB = `#!/usr/bin/env bash
 # sudo 替身：默认不可用；STUB_SUDO_OK=1 时模拟免密提权。
 log="\${STUB_LOG:?}"
@@ -280,9 +347,11 @@ function renderInstaller(dir) {
 		registry: "registry.test",
 		postgresImage: "postgres:test",
 		meilisearchImage: "meilisearch:test",
-		jsonLib: JSON_LIB,
+		includes: INCLUDES,
 	});
 	assert.match(text, /json_get\(\)/, "组装后的安装器缺少 json_get");
+	assert.match(text, /install_docker\(\)/, "组装后的安装器缺少 install_docker");
+	assert.match(text, /start_stack\(\)/, "组装后的安装器缺少 start_stack");
 	const file = join(dir, "install-quick.sh");
 	writeFileSync(file, text);
 	chmodSync(file, 0o755);
@@ -305,6 +374,10 @@ function makeEnv(dir) {
 	const tmp = join(dir, "tmp");
 	for (const path of [home, bin, tmp]) mkdirSync(path, { recursive: true });
 	writeStub(bin, "docker", DOCKER_STUB);
+	writeStub(bin, "podman", PODMAN_STUB);
+	writeStub(bin, "podman-compose", PODMAN_COMPOSE_STUB);
+	// 测试机不能真的装包：包管理器一律记录后失败。
+	for (const name of ["apt-get", "dnf", "yum"]) writeStub(bin, name, PKG_STUB);
 	writeStub(bin, "curl", CURL_STUB);
 	writeStub(bin, "sudo", SUDO_STUB);
 	writeStub(bin, "systemctl", SYSTEMCTL_STUB);
@@ -387,14 +460,17 @@ function makeDir() {
 	return mkdtempSync(join(tmpdir(), "beecodeai-installer-"));
 }
 
-/** 从真实脚本里抽出一个函数（保持单一真源，避免测试复制一份实现）。 */
+/** 从真实脚本（主模板或任一内联源文件）里抽出一个函数（保持单一真源，避免测试复制一份实现）。 */
 function extractFunction(name) {
-	const lines = TEMPLATE.split("\n");
-	const start = lines.findIndex((line) => line.startsWith("" + name + "() {"));
-	assert.ok(start >= 0, "脚本里找不到函数 " + name);
-	const end = lines.indexOf("}", start);
-	assert.ok(end > start, "函数 " + name + " 没有闭合");
-	return lines.slice(start, end + 1).join("\n");
+	for (const text of [TEMPLATE, ...Object.values(INCLUDES)]) {
+		const lines = text.split("\n");
+		const start = lines.findIndex((line) => line.startsWith("" + name + "() {"));
+		if (start < 0) continue;
+		const end = lines.indexOf("}", start);
+		assert.ok(end > start, "函数 " + name + " 没有闭合");
+		return lines.slice(start, end + 1).join("\n");
+	}
+	assert.fail("脚本里找不到函数 " + name);
 }
 
 function runBash(dir, script) {
@@ -739,7 +815,7 @@ test("无 docker 权限、sudo 免密时，disk_free_gb 量的是 Docker 盘", a
 		mkdirSync(deployRoot);
 		mkdirSync(dockerRoot);
 		const script = extractFunction("disk_free_gb") + "\n" +
-			"ENGINE=docker ENGINE_USABLE=true SUDO=sudo DEPLOY_ROOT='" + deployRoot + "'\n" +
+			"ENGINE=docker ENGINE_BIN=docker ENGINE_USABLE=true SUDO=sudo DEPLOY_ROOT='" + deployRoot + "'\n" +
 			"disk_free_gb\n";
 		const result = await runBash(
 			dir,
@@ -837,18 +913,196 @@ test("信号退出：on_exit 先清理临时源，再上报中断", async () => 
 	}
 });
 
-test("podman 壳：如实上报 podman，缺 Compose 时给出 podman 的失败码", async () => {
+test("docker-ce 仓库映射：四个发行版与 el 派生版", async () => {
+	const dir = makeDir();
+	try {
+		const cases = [
+			["fedora", "41", "platform:f41", "", "fedora 41"],
+			["fedora", "rawhide", "", "", ""],
+			["centos", "7", "", "rhel fedora", "centos 7"],
+			["alinux", "3", "platform:al8", "rhel fedora centos", "centos 8"],
+			["tencentos", "3.3", "platform:el8", "", "centos 8"],
+			["rocky", "9.8", "platform:el9", "rhel centos fedora", "centos 9"],
+			["rhel", "9", "platform:el9", "fedora", "rhel 9"],
+			["anolis", "8.8", "platform:an8", "rhel centos fedora", "centos 8"],
+			["ubuntu", "24.04", "platform:ubuntu", "", ""],
+			["opensuse-leap", "15.5", "", "suse", ""],
+			["ultramarine", "41", "", "fedora", ""],
+		];
+		const script = [
+			extractFunction("docker_ce_repo_base"),
+			...cases.map(
+				(c) => "printf '%s\\n' \"$(docker_ce_repo_base '" + c[0] + "' '" + c[1] + "' '" + c[2] + "' '" + c[3] + "')\"",
+			),
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(
+			result.stdout.replace(/\n$/, "").split("\n"),
+			cases.map((c) => c[4]),
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("不支持的发行版：给官方安装入口与 podman 备选，不猜命令", async () => {
+	const dir = makeDir();
+	try {
+		const script = [
+			extractFunction("unsupported_autoinstall"),
+			'fail() { printf "FAIL %s %s\\n" "$1" "$2"; exit 0; }',
+			'unsupported_autoinstall "" opensuse-leap 15.5',
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /FAIL docker\.autoinstall_unsupported/);
+		assert.match(result.stdout, /https:\/\/docs\.docker\.com\/engine\/install\//);
+		assert.match(result.stdout, /opensuse-leap 15\.5/);
+		const plugin = await runBash(dir, [
+			extractFunction("unsupported_autoinstall"),
+			'fail() { printf "FAIL %s %s\\n" "$1" "$2"; exit 0; }',
+			'unsupported_autoinstall plugin ubuntu 24.04',
+		].join("\n"));
+		assert.match(plugin.stdout, /FAIL docker\.compose_missing/);
+		assert.doesNotMatch(plugin.stdout, /autoinstall_unsupported/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("pkg_run：真实锁文案（yum/dnf4）有界重试；包管理器在跑时不启动命令", async () => {
+	const dir = makeDir();
+	try {
+		const attempts = join(dir, "attempts");
+		const stub = join(dir, "pkg-stub");
+		writeFileSync(
+			stub,
+			[
+				"#!/usr/bin/env bash",
+				'echo "$1" >>"' + attempts + '"',
+				'if [ "$1" = "flaky" ]; then',
+				'  n=$(wc -l <"' + attempts + '")',
+				'  [ "$n" -ge 2 ] && exit 0',
+				'  echo "metadata already locked by 1234" >&2',
+				'  exit 1',
+				"fi",
+				'echo "Existing lock /var/run/yum.pid: another copy is running as pid 5455." >&2',
+				'echo "Another app is currently holding the yum lock; exiting as configured by exit_on_lock" >&2',
+				"exit 1",
+			].join("\n"),
+		);
+		chmodSync(stub, 0o755);
+		const script = [
+			extractFunction("pkg_run"),
+			extractFunction("pkg_lock_hit"),
+			extractFunction("pkg_busy"),
+			'warn() { printf "WARN %s\\n" "$*" >&2; }',
+			"sleep() { :; }",
+			'PKG_LOG=""',
+			"pgrep() { return 1; }",
+			'pkg_run "' + stub + '" flaky; printf "flaky=%s attempts=%s\\n" "$?" "$(wc -l <"' + attempts + '")"',
+			': >"' + attempts + '"',
+			'pkg_run "' + stub + '" locked; printf "locked=%s attempts=%s\\n" "$?" "$(wc -l <"' + attempts + '")"',
+			': >"' + attempts + '"',
+			'PKG_LOG=""',
+			"pgrep() { return 0; }",
+			'pkg_run "' + stub + '" busy; printf "busy=%s attempts=%s\\n" "$?" "$(wc -l <"' + attempts + '")"',
+			'head -1 "$PKG_LOG"',
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /flaky=0 attempts=2/);
+		assert.match(result.stdout, /locked=1 attempts=3/);
+		// 包管理器在跑时一次也不调用，重试 2 次后失败，并留下自己的说明行
+		assert.match(result.stdout, /busy=1 attempts=0/);
+		assert.match(result.stdout, /another package manager is running/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("pkg_fail：锁 / podman-docker 冲突 / 网络各自给对的码，其它保留真实输出", async () => {
+	const dir = makeDir();
+	try {
+		const cases = [
+			["Existing lock /var/run/yum.pid: another copy is running as pid 5455.", "docker.install_failed", /包管理器被占用/, null],
+			["metadata already locked by 4416", "docker.install_failed", /包管理器被占用/, null],
+			["package docker-ce-3:26.1.3-1.el8.x86_64 conflicts with docker provided by podman-docker-3.5.1-1.el8.noarch", "docker.install_failed", /podman-docker 冲突/, null],
+			// 其它包冲突不能归因成 podman-docker
+			["package docker-ce conflicts with containerd provided by containerd-1.6.32-1.el8", "docker.install_failed", /安装 docker-ce 失败/, /podman-docker 冲突/],
+			["Cannot download docker-ce: Connection refused", "docker.repo_unreachable", /网络或镜像不可达/, null],
+			["error: nothing provides libc.so.6", "docker.install_failed", /安装 docker-ce 失败/, null],
+		];
+		for (const [logText, code, expect, notExpect] of cases) {
+			const logFile = join(dir, "pkg.log");
+			writeFileSync(logFile, logText + "\n");
+			const script = [
+				extractFunction("pkg_lock_hit"),
+				extractFunction("pkg_fail"),
+				'PKG_LOG="' + logFile + '"',
+				'fail() { printf "FAIL %s %s\\n" "$1" "$2"; exit 0; }',
+				'pkg_fail docker.install_failed "安装 docker-ce"',
+			].join("\n");
+			const result = await runBash(dir, script);
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, new RegExp("FAIL " + code.replace(".", "\\.")), logText);
+			assert.match(result.stdout, expect, logText);
+			if (notExpect) assert.doesNotMatch(result.stdout, notExpect, logText);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("容器没有 healthcheck（旧版 podman-compose）：用服务端就绪接口判断", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], { STUB_ENGINE: "podman", STUB_CONTAINER_STATUS: "" });
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /BeeCodeAI Server 就绪/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("podman 壳 + provider：按 podman 承载，上报 podman 与 provider 版本", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
 		const result = await runInstaller(env, [], { STUB_ENGINE: "podman" });
+		assert.equal(result.code, 0, result.stderr);
+		const start = startBodies(env).at(-1);
+		assert.equal(start.containerEngine, "podman");
+		assert.equal(start.containerEngineVersion, "4.9.4");
+		assert.equal(start.containerComposeVersion, "1.0.6");
+		assert.equal(start.containerEngineUsable, true);
+		const compose = readFileSync(join(env.home, "deploy", "beecodeai-prod", "compose.yaml"), "utf8");
+		assert.match(compose, /restart: always/, "podman 下必须用 always，否则开机不会被拉起");
+		assert.doesNotMatch(compose, /^\s*memswap_limit:/m, "podman 不支持 memswap_limit");
+		assert.match(compose, /podman 不支持 memswap_limit/, "要留一行说明为什么没有 swap 上限");
+		assert.match(compose, /resources:/, "资源上限要保留");
+		assert.match(readLog(env).join("\n"), /podman compose -f .* up -d --remove-orphans/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("podman 壳缺 provider：docker.compose_missing，给可执行命令且不自动装", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], { STUB_ENGINE: "podman", STUB_COMPOSE_MISSING: "1" });
 		assert.equal(result.code, 1);
 		const start = startBodies(env).at(-1);
 		assert.equal(start.containerEngine, "podman");
-		assert.equal(start.containerEngineUsable, false);
 		assert.equal(start.containerComposeVersion, null);
 		assert.equal(endBodies(env).at(-1).code, "docker.compose_missing");
-		assert.equal(endBodies(env).at(-1).message, undefined);
+		assert.match(result.stderr, /podman compose 不可用/);
+		assert.match(result.stderr, /dnf install -y podman-compose/);
+		assert.match(result.stderr, /podman-docker/);
+		assert.doesNotMatch(readLog(env).join("\n"), /^(apt-get|dnf|yum) /m, "podman 缺 provider 时不该自动装包");
 		assert.match(result.stderr, /联系我们/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -867,6 +1121,7 @@ test("有 Docker 但缺 Compose v2：usable=true、compose=null、docker.compose
 		assert.equal(start.containerComposeVersion, null);
 		assert.equal(endBodies(env).at(-1).code, "docker.compose_missing");
 		assert.equal(endBodies(env).at(-1).message, undefined);
+		assert.match(readLog(env).join("\n"), /apt-get update/, "缺插件时应尝试补装");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -913,7 +1168,7 @@ test("Docker 数据目录普通用户读不到：有免密 sudo 时仍能量到�
 		mkdirSync(deployRoot);
 		mkdirSync(dockerRoot);
 		const script = extractFunction("disk_free_gb") + "\n" +
-			"ENGINE=docker ENGINE_USABLE=true SUDO=sudo DEPLOY_ROOT='" + deployRoot + "'\n" +
+			"ENGINE=docker ENGINE_BIN=docker ENGINE_USABLE=true SUDO=sudo DEPLOY_ROOT='" + deployRoot + "'\n" +
 			"disk_free_gb\n";
 		const result = await runBash(
 			dir,

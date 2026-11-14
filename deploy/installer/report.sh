@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# 上报与失败处理：失败码形状、上报请求、展示文案、联系行、唯一的失败出口。
+
+# 失败给用户一个能执行的下一步：所有失败出口都经过这里（含空 ID 的早失败）。
+print_contact() {
+  printf '遇到问题：访问 %s/ 联系我们（把上面的错误信息发给我们）\n' "$SITE_URL" >&2
+}
+
+# 开始提示的本地默认：云端没给文案时也要告诉用户怎么联系。
+print_start_contact() {
+  printf '正在安装。遇到问题：访问 %s/ 联系我们\n' "$SITE_URL"
+}
+
+# 失败码必须是「阶段.原因」形状（点必须转义，否则 boguscode 也会通过）；形状不对兜底成 internal.missing_code。
+valid_error_code() {
+  printf '%s' "$1" | grep -Eq '^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$'
+}
+
+json_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+json_str_or_null() {
+  if [ -n "${1:-}" ]; then printf '"%s"' "$(json_escape "$1")"; else printf 'null'; fi
+}
+
+json_num_or_null() {
+  case "${1:-}" in ''|*[!0-9]*) printf 'null' ;; *) printf '%s' "$1" ;; esac
+}
+
+# 访问本机服务的 curl 必须绕代理：机器级 no_proxy 可能写成 127.*（curl 不支持这种通配），
+# 走代理会拿到 502，把健康的服务端误判为不可达。
+curl_local() {
+  curl --noproxy '*' "$@"
+}
+
+report_enabled() { [ -n "${INSTALL_API_ORIGIN:-}" ]; }
+
+# 原始错误：末 3 行、单行化、去控制字符、截 300 字符（v7 上限）。
+trim_raw() {
+  tail -n 3 | tr '\n\t' '  ' | tr -d '\001-\037\177' | cut -c1-300
+}
+
+# 顶层 displayMessage：字段存在但为空串也返回 0（值为空）；缺失/非法 JSON 返回 1。
+json_display_message() {
+  json_get "$1" /displayMessage || return 1
+  [ "${JSON_TYPE:-}" = "string" ] || return 1
+  printf '%s' "${JSON_VALUE:-}"
+}
+
+# start/end 共用：发 JSON 并取 displayMessage；10 秒超时。字段存在但为空串返回 0（输出为空）。
+post_report() {
+  local response
+  response=$(curl -fsS --max-time 10 -H 'content-type: application/json' --data "$2" "$INSTALL_API_ORIGIN$1" 2>/dev/null) || return 1
+  [ -n "$response" ] || return 1
+  json_display_message "$response"
+}
+
+report_start() {
+  report_enabled || return 0
+  [ -n "$BEECODEAI_SERVER_ID" ] || return 0
+  STARTED=1
+  local body msg
+  body=$(printf '{"serverId":"%s","previousBuildId":%s,"platform":"%s","arch":"%s","buildId":"%s","os":"%s","installUser":"%s","containerEngine":"%s","containerEngineVersion":%s,"containerComposeVersion":%s,"containerEngineUsable":%s,"diskFreeGb":%s,"publicUrlSource":%s}'     "$(json_escape "$BEECODEAI_SERVER_ID")" "$(json_str_or_null "$PREVIOUS_BUILD_ID")" "$PLATFORM" "$IMAGE_ARCH" "$BUILD_ID" "$(json_escape "$OS_VALUE")" "$(json_escape "$(id -un)")" "$ENGINE" "$(json_str_or_null "$ENGINE_VERSION")" "$(json_str_or_null "$COMPOSE_VERSION")" "$ENGINE_USABLE" "$(json_num_or_null "$DISK_FREE_GB")" "$(json_str_or_null "$PUBLIC_URL_SOURCE")")
+  msg=$(post_report /api/install/start "$body") || msg=""
+  if [ -n "$msg" ]; then printf '%s\n' "$msg"; else print_start_contact; fi
+  return 0
+}
+
+# 结束上报：返回本次 displayMessage（可能为空），不直接打印；请求失败返回 1。
+report_end() {
+  local code="$1" msg="${2:-}" body display
+  report_enabled || return 1
+  [ -n "$BEECODEAI_SERVER_ID" ] || return 1
+  body=$(printf '{"serverId":"%s","code":"%s"' "$(json_escape "$BEECODEAI_SERVER_ID")" "$(json_escape "$code")")
+  if [ -n "$msg" ]; then
+    body="$body$(printf ',"message":"%s"' "$(json_escape "$msg")")"
+  fi
+  body="$body}"
+  display=$(post_report /api/install/end "$body") || return 1
+  printf '%s' "$display"
+}
+
+# 唯一的失败处理入口：错误行由调用方先打，联系行/云端失败文案在这里打；空 ID/start 之前只本地。
+report_failure() {
+  local code="$1" msg detail display
+  shift
+  msg=$*
+  case "${HOME:-}" in
+    '') : ;;
+    *) msg=$(printf '%s' "$msg" | sed -e "s|$HOME|~|g") ;;
+  esac
+  msg=$(printf '%s' "$msg" | cut -c1-300)
+  LAST_CODE="$code"
+  LAST_ERROR="$msg"
+  if [ -z "$BEECODEAI_SERVER_ID" ] || [ "$STARTED" -eq 0 ]; then
+    REPORTED=1
+    print_contact
+    return 0
+  fi
+  valid_error_code "$code" || code=internal.missing_code
+  LAST_CODE="$code"
+  REPORTED=1
+  # 只有 code 表达不了的原始错误才进 end.message；固定原因码不带。
+  case "$code" in
+    internal.crashed|internal.interrupted|internal.missing_code) detail=$msg ;;
+    daemon.bootstrap_failed|images.pull_failed|images.import_failed) detail=${RAW_ERROR:-} ;;
+    *) detail="" ;;
+  esac
+  display=$(report_end "$code" "$detail") || display=""
+  if [ -n "$display" ]; then
+    printf '%s\n' "$display" >&2
+  else
+    print_contact
+  fi
+}
+
+fail() {
+  local code="$1"
+  shift
+  printf '安装失败：%s\n' "$*" >&2
+  report_failure "$code" "$*"
+  exit "$FAIL_EXIT_CODE"
+}

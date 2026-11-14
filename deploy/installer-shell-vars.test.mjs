@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { renderInstallScript } from "./build-install-script.mjs";
+import { fileURLToPath } from "node:url";
+import { readIncludeSources, renderInstallScript } from "./build-install-script.mjs";
 
 /**
  * macOS 自带 /bin/bash 3.2 在 UTF-8 locale 下会把 `$VAR` 后中文字符的首字节当成
@@ -13,7 +14,7 @@ import { renderInstallScript } from "./build-install-script.mjs";
 // 只在 macOS 上执行的脚本；provision / backup 等服务器端脚本不在其列。
 // 构建会把 json.sh 内联进最终脚本，所以这里检查渲染后的完整脚本。
 const INSTALLER = readFileSync(new URL("./installer/install-quick.sh", import.meta.url), "utf8");
-const JSON_LIB = readFileSync(new URL("./installer/json.sh", import.meta.url), "utf8");
+const INCLUDES = readIncludeSources(fileURLToPath(new URL("./installer/", import.meta.url)));
 
 /** 找出紧贴非 ASCII 字符的未加花括号变量。 */
 function unbracedVarsBeforeNonAscii(text) {
@@ -34,7 +35,7 @@ test("macOS 可达的脚本不把中文紧贴在未加花括号的变量后面",
 		registry: "registry.test",
 		postgresImage: "postgres:test",
 		meilisearchImage: "meilisearch:test",
-		jsonLib: JSON_LIB,
+		includes: INCLUDES,
 	});
 	assert.deepEqual(
 		unbracedVarsBeforeNonAscii(text),

@@ -35,40 +35,67 @@ function readErrorCodes(installerDir) {
  * 安装器的码必须是字面量且来自码表；只有运行时动态取值的地方（fail 转发、
  * wait_ready 的阶段、守护进程的 DAEMON_CODE）用变量。注释行不参与校验。
  */
-export function assertErrorCodes(template, codes) {
+export function assertErrorCodes(template, codes, label = "install-quick.sh") {
 	for (const line of template.split("\n")) {
 		const trimmed = line.trim();
 		if (trimmed.startsWith("#")) continue;
 		if (/\bfail\s+"(?!\$)/.test(line))
-			throw new Error("install-quick.sh has a fail call without error code");
+			throw new Error(label + " has a fail call without error code");
 		for (const m of line.matchAll(/\b(?:fail|report_failure)\s+([^\s;]+)/g)) {
 			const arg = m[1];
 			if (arg.startsWith('"$') || arg.startsWith("$")) continue;
 			const code = arg.replace(/^"/, "");
 			if (!codes.has(code))
-				throw new Error("install-quick.sh uses unknown error code: " + code);
+				throw new Error(label + " uses unknown error code: " + code);
 		}
 	}
 }
 
-/** 主模板里的组装标记；构建时替换成 deploy/installer/json.sh。 */
-export const JSON_LIB_MARKER = "# __INCLUDE_JSON_LIB__";
+/**
+ * 主模板里的组装标记：构建时按顺序替换成 deploy/installer 下的对应文件。
+ * 被内联的文件只放定义（函数、全局初值），所有可执行流程留在主模板原位。
+ */
+export const INCLUDES = Object.freeze([
+	{ marker: "# __INCLUDE_JSON_LIB__", file: "json.sh", title: "json_get：纯 bash JSON 解析" },
+	{ marker: "# __INCLUDE_REPORT__", file: "report.sh", title: "上报与失败处理" },
+	{ marker: "# __INCLUDE_INSTALL_DOCKER__", file: "install-docker.sh", title: "容器引擎安装" },
+	{ marker: "# __INCLUDE_COMPOSE_STACK__", file: "compose-stack.sh", title: "镜像引用、compose 生成与起服务" },
+	{ marker: "# __INCLUDE_DAEMON_INSTALL__", file: "daemon-install.sh", title: "本机守护进程安装" },
+]);
 
-const JSON_LIB_HEADER =
-	"# ---- json_get：纯 bash JSON 解析（deploy/installer/json.sh，构建时内联）----";
+/** 读出全部内联源文件，按 marker 索引；构建与测试共用，避免各自维护一份清单。 */
+export function readIncludeSources(installerDir) {
+	const sources = {};
+	for (const include of INCLUDES) {
+		const file = join(installerDir, include.file);
+		if (!existsSync(file)) throw new Error("installer asset is missing: " + file);
+		sources[include.marker] = readFileSync(file, "utf8");
+	}
+	return sources;
+}
 
 /**
- * 把主模板渲染成最终安装脚本：先内联 json_get，再替换构建期占位符。
+ * 把主模板渲染成最终安装脚本：先内联各源文件，再替换构建期占位符。
  * 构建与测试共用这一个函数，避免两套组装逻辑。
  */
 export function renderInstallScript(template, values) {
-	if (!template.includes(JSON_LIB_MARKER))
-		throw new Error("install-quick.sh is missing the include marker: " + JSON_LIB_MARKER);
-	const jsonLib = values.jsonLib.replace(/^#![^\n]*\n/, "");
-	if (jsonLib.trim() === "") throw new Error("deploy/installer/json.sh is empty");
-	const rendered = template
-		// 用函数替换：json.sh 里有 $'…' 等序列，字符串替换会被当成 $ 模式展开。
-		.replaceAll(JSON_LIB_MARKER, () => JSON_LIB_HEADER + "\n" + jsonLib)
+	let rendered = template;
+	for (const include of INCLUDES) {
+		if (!template.includes(include.marker))
+			throw new Error("install-quick.sh is missing the include marker: " + include.marker);
+		const source = values.includes?.[include.marker];
+		if (typeof source !== "string")
+			throw new Error("include source is missing: " + include.file);
+		const body = source.replace(/^#![^\n]*\n/, "");
+		if (body.trim() === "") throw new Error("deploy/installer/" + include.file + " is empty");
+		rendered = rendered.replaceAll(
+			include.marker,
+			// 用函数替换：源文件里有 $'…' 等序列，字符串替换会被当成 $ 模式展开。
+			() =>
+				"# ---- " + include.title + "（deploy/installer/" + include.file + "，构建时内联）----\n" + body,
+		);
+	}
+	rendered = rendered
 		.replaceAll("__INSTALL_API_ORIGIN__", values.origin)
 		.replaceAll("__BUILD_ID__", values.buildId)
 		.replaceAll("__IMAGE_REGISTRY__", values.registry)
@@ -103,9 +130,10 @@ export function buildInstallScript(context) {
 
 	const registry = REGISTRY + "/" + NAMESPACE;
 	const quickTemplate = readFileSync(join(installerDir, "install-quick.sh"), "utf8");
-	assertErrorCodes(quickTemplate, readErrorCodes(installerDir));
-	const jsonLibPath = join(installerDir, "json.sh");
-	if (!existsSync(jsonLibPath)) throw new Error("installer asset is missing: " + jsonLibPath);
+	const codes = readErrorCodes(installerDir);
+	assertErrorCodes(quickTemplate, codes);
+	const sources = readIncludeSources(installerDir);
+	for (const include of INCLUDES) assertErrorCodes(sources[include.marker], codes, include.file);
 
 	// 上报地址：显式环境变量 > prod 默认站点 > 非 prod 构建为空（不上报）。
 	const origin =
@@ -118,7 +146,7 @@ export function buildInstallScript(context) {
 		registry,
 		postgresImage: localImageRef(imageSpec("postgres"), context.buildId),
 		meilisearchImage: localImageRef(imageSpec("meilisearch"), context.buildId),
-		jsonLib: readFileSync(jsonLibPath, "utf8"),
+		includes: sources,
 	});
 	writeFileSync(output, quickRendered);
 	chmodSync(output, 0o755);

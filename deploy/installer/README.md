@@ -25,7 +25,7 @@
 
 部署根：~/deploy/beecodeai-<deployment>/
 
-- `compose.yaml`：0600，值已写入，`docker compose ps/logs` 直接用
+- `compose.yaml`：0600，值已写入，`docker compose ps/logs`（podman 环境是 `podman compose`）直接用
 - `config/deploy.env`：0600，部署配置与登录码
 - `config/server.env`：0600，只有 `--only-server` 才有，放外部 PostgreSQL / Meilisearch / Gitea 连接信息
 

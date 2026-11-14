@@ -146,7 +146,7 @@ Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows
     images/amd64/  3 个 .docker
     images/arm64/  3 个 .docker
 
-`install-quick.sh` 由 `deploy/build-install-script.mjs` 生成，只替换 BUILD_ID、镜像仓库与两个依赖镜像 tag 四个常量；`cleanup` 与 `backup` 由同一步复制到 `build/deploy-assets`（分别来自 `deploy/installer` 和 `deploy/backup`），`deploy/release.mjs` 再从那里放进离线包根目录。安装器靠同目录有没有 `images/<arch>/` 判断在线还是离线（有就 load，没有就 pull），镜像目录固定 3 个归档：server、postgres、meilisearch。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
+`install-quick.sh` 由 `deploy/build-install-script.mjs` 生成：先按 `INCLUDES` 把 `deploy/installer/*.sh`（json/report/install-docker/compose-stack/daemon-install）内联进主模板，再替换 BUILD_ID、镜像仓库与两个依赖镜像 tag 四个常量；内联文件只放定义，可执行流程留在主模板；`cleanup` 与 `backup` 由同一步复制到 `build/deploy-assets`（分别来自 `deploy/installer` 和 `deploy/backup`），`deploy/release.mjs` 再从那里放进离线包根目录。安装器靠同目录有没有 `images/<arch>/` 判断在线还是离线（有就 load，没有就 pull），镜像目录固定 3 个归档：server、postgres、meilisearch。server 归档必须 tag `beecodeai-server:<buildId>`，从 `build/beecodeai-server-<arch>.docker` 复制，不重新 build。
 
 release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `FileName` 必须在 files 中；server 归档必须含 `manifest.json` 引用的全部 blob。任一失败终止，不产出半包。
 

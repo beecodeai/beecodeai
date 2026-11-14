@@ -33,7 +33,7 @@
 安装器做这些事：
 
 1. 以当前用户运行，**不需要 root**；只有「装 Docker」「Docker 权限不足改走 sudo docker」「安装本机守护进程」会用到 sudo。
-2. 检查 Docker / Compose v2；缺 Docker 且是 Ubuntu / Debian / CentOS 系时自动装，其他系统只提示。
+2. 检查 Docker / Compose v2；缺 Docker 且是 Ubuntu / Debian / CentOS / Fedora / Alibaba Cloud Linux 3 / TencentOS Server 3 时自动装；缺 Compose 插件时自动补装。已有 podman + compose provider 的机器用 podman 承载（rootful，见 server-install.md「podman」）。
 3. 按 uname -m 选 amd64/arm64；有 `images/<arch>/` 就 docker load，否则从镜像仓库 pull。
 4. 生成/复用 `config/deploy.env`（默认装法含 DB_PASSWORD、MEILI_MASTER_KEY；`--only-server` 不生成这两个）。
 5. 默认装法起 postgres → meilisearch → server，等 healthcheck 通过；`--only-server` 只起 server。
