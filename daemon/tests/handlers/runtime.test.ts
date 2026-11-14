@@ -85,7 +85,18 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
       modelApis: ['openai.chat'],
       defaultModelApi: 'openai.chat',
       providerRecommendations: [],
-      reasoningEfforts: [null],
+      reasoningEfforts: [null, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+      contextCompaction: {
+        supported: true,
+        defaultPercent: 70,
+        minPercent: 30,
+        maxPercent: 70,
+        maxEffectivePercent: 70,
+        maxEffectiveReserveTokens: null,
+        effectiveWindowLimitTokens: null,
+        maxPercentWithoutWindow: 70,
+        requiresContextWindow: false,
+      },
       toolsModes: [],
       builtinModels: {
         supported: true,
@@ -180,6 +191,17 @@ describe('handleAgentModelOptions — default builtin model', () => {
       defaultModelApi: 'anthropic.messages',
       providerRecommendations: [],
       reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
+      contextCompaction: {
+        supported: true,
+        defaultPercent: 80,
+        minPercent: 30,
+        maxPercent: 90,
+        maxEffectivePercent: 90,
+        maxEffectiveReserveTokens: 33_000,
+        effectiveWindowLimitTokens: null,
+        maxPercentWithoutWindow: 80,
+        requiresContextWindow: false,
+      },
       toolsModes: [],
       builtinModels: {
         supported: true,
@@ -300,21 +322,23 @@ describe('handleAgentModelOptions — model API order', () => {
     }
   })
 
-  it('exposes DeepSeek Harness reasoning efforts with the default first', async () => {
+  it('exposes reasoning efforts per runtime with the default first', async () => {
     const dsh = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
     expect(dsh.reasoningEfforts).toEqual([null, 'low', 'high', 'max'])
 
-    for (const runtimeType of [
-      'opencode',
-      'codebuddy',
-      'goose',
-      'mimocode',
-      'qwencode',
-      'kimicode',
-      'pi',
-    ]) {
+    const cases = [
+      ['opencode', [null, 'low', 'medium', 'high'], ['openai.chat']],
+      ['codebuddy', [null, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], undefined],
+      ['goose', [null, 'low', 'medium', 'high', 'max'], undefined],
+      ['mimocode', [null, 'low', 'medium', 'high'], ['openai.chat']],
+      ['qwencode', [null, 'low', 'medium', 'high', 'xhigh', 'max'], undefined],
+      ['kimicode', [null, 'low', 'medium', 'high'], undefined],
+      ['pi', [null, 'low', 'medium', 'high', 'xhigh', 'max'], undefined],
+    ] as const
+    for (const [runtimeType, reasoningEfforts, reasoningEffortModelApis] of cases) {
       const result = await handleAgentModelOptions(makeCtx(), { runtimeType })
-      expect(result.reasoningEfforts, runtimeType).toEqual([null])
+      expect(result.reasoningEfforts, runtimeType).toEqual(reasoningEfforts)
+      expect(result.reasoningEffortModelApis, runtimeType).toEqual(reasoningEffortModelApis)
     }
   })
 })
