@@ -120,6 +120,18 @@ if (identifier.stdout.trim() !== 'com.beecodeai.desktop.' + deployment) {
   throw new Error('bundle identifier 不符：' + identifier.stdout.trim())
 }
 
+// WKWebView 执行 ATS，而自托管 Server 支持 HTTP（与 iOS 客户端的 Info.plist 同口径）；
+// 不加例外时首次连接报 -1022「requires a secure connection」。局域网/专用网络里的
+// 服务器还会触发本地网络授权，用途说明与 iOS 保持一致。
+spawnSync(plistBuddy, ['-c', 'Delete :NSAppTransportSecurity', plist], { stdio: 'ignore' })
+run(plistBuddy, ['-c', 'Add :NSAppTransportSecurity dict', plist])
+run(plistBuddy, ['-c', 'Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true', plist])
+run(plistBuddy, [
+  '-c',
+  'Add :NSLocalNetworkUsageDescription string 用于连接您自行部署在电脑、局域网或专用网络中的艺爪编程服务器。',
+  plist,
+])
+
 run('codesign', ['--force', '--deep', '--sign', '-', app])
 run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
 
