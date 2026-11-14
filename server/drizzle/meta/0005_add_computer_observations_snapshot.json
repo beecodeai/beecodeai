@@ -1,6 +1,6 @@
 {
-  "id": "a14140a6-a414-44f3-8068-1d95c70a833b",
-  "prevId": "318508aa-4a07-47a1-a9e9-ddab257099f4",
+  "id": "57f42925-3a85-4151-bf65-60d665eb5fa1",
+  "prevId": "a14140a6-a414-44f3-8068-1d95c70a833b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -981,6 +981,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "lastEngineStatesJson": {
+          "name": "lastEngineStatesJson",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lastModelTestStatus": {
+          "name": "lastModelTestStatus",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "deletedAt": {
           "name": "deletedAt",
           "type": "bigint",
@@ -1034,6 +1046,10 @@
         "computers_daemonSyncStatus": {
           "name": "computers_daemonSyncStatus",
           "value": "\"computers\".\"daemonSyncStatus\" IS NULL OR \"computers\".\"daemonSyncStatus\" IN ('ok','installing','failed')"
+        },
+        "computers_lastModelTestStatus": {
+          "name": "computers_lastModelTestStatus",
+          "value": "\"computers\".\"lastModelTestStatus\" IS NULL OR \"computers\".\"lastModelTestStatus\" IN ('success','failed')"
         },
         "computers_enrollment_pair": {
           "name": "computers_enrollment_pair",

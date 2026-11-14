@@ -58,6 +58,7 @@ export interface AppDeps {
   webRoot?: string
   artifactsRoot?: string
   deployment?: string | null
+  serverId?: string | null
   projectHumanResult?: typeof projectHumanRpcResult
 }
 
@@ -91,6 +92,7 @@ export function buildApp({
   webRoot,
   artifactsRoot,
   deployment = readServerDeployment(),
+  serverId = null,
   projectHumanResult = projectHumanRpcResult,
 }: AppDeps): Hono {
   const app = new Hono()
@@ -389,6 +391,7 @@ export function buildApp({
           ready: true,
           ...(buildId ? { buildId } : {}),
           deployment: deployment ?? null,
+          serverId: serverId ?? null,
           search: deps.search.health(),
           initialized: await deps.humanAuth.isInitialized(),
           // 部署是否启用 Gitea：只认生效的 Gitea 地址（数据库 > 环境变量）。

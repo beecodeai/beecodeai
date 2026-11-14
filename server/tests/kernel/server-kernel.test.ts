@@ -67,6 +67,7 @@ it('does not write request bodies to structured logs', () => {
 })
 async function startHttp(
   buildId: string | undefined = '20260816051456-6a335a4155d9',
+  serverId: string | null = null,
 ): Promise<string> {
   const target = await createTestDatabase('server_kernel_http')
   const db = await openDatabase(target.appUrl)
@@ -74,7 +75,7 @@ async function startHttp(
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'http://127.0.0.1',
   })
-  const app = buildApp({ deps, router: createRouter(), buildId })
+  const app = buildApp({ deps, router: createRouter(), buildId, serverId })
   const server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   cleanup.push(async () => {
@@ -112,6 +113,7 @@ describe('minimal HTTP kernel', () => {
       ready: true,
       buildId: '20260816051456-6a335a4155d9',
       deployment: null,
+      serverId: null,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       initialized: false,
       giteaEnabled: false,
@@ -142,10 +144,19 @@ describe('minimal HTTP kernel', () => {
       service: 'beecodeai-server',
       ready: true,
       deployment: null,
+      serverId: null,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       initialized: false,
       giteaEnabled: false,
     })
+  })
+
+  it('exposes the deployment serverId from the injected env value', async () => {
+    const base = await startHttp(undefined, '0123456789abcdef0123456789abcdef')
+    const health = (await (
+      await fetch(`${base}/api/server/health`, { method: 'POST', body: '{}' })
+    ).json()) as { serverId?: string | null }
+    expect(health.serverId).toBe('0123456789abcdef0123456789abcdef')
   })
 
   it('reports giteaEnabled from the effective Gitea URL', async () => {

@@ -36,6 +36,13 @@
       "when": 1794469763230,
       "tag": "0004_memory_quote_source_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794647420619,
+      "tag": "0005_add_computer_observations",
+      "breakpoints": true
     }
   ]
 }

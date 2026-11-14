@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { buildApp } from './app-builder.js'
 import { buildId } from './build-id.js'
+import { CheckupService } from './checkup.js'
 import { parseClientIpMode } from './client-ip.js'
 import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
 import { DAEMON_TUNNEL_PATH } from './daemon-tunnel.js'
@@ -19,6 +20,8 @@ import { createRouter } from './router-setup.js'
 import { createSecretBox } from './secret-box.js'
 import { assertSecretCanaries } from './secret-canary.js'
 import { readServerDeployment } from './server-deployment.js'
+import { readServerId } from './server-id.js'
+import { assertReportBuildServerId, SITE_API_ORIGIN } from './site-api-origin.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
 import { createStreamUpgradeHandler } from './ws-stream.js'
 import { attachUpgradeDispatcher } from './ws-upgrade.js'
@@ -50,10 +53,14 @@ export class BeeCodeAIServer {
   private httpServer: Server | null = null
   private dependencies: ServerDependencies | null = null
   private closeWebSocket: (() => Promise<void>) | null = null
+  private checkup: CheckupService | null = null
   private stopPromise: Promise<void> | null = null
   constructor(private readonly config: ServerConfig = {}) {}
   async start(): Promise<{ host: string; port: number }> {
     if (this.httpServer) throw new Error('ServerAlreadyStarted')
+    // 报告构建（站点 origin 非空）缺部署身份直接失败：这是部署 bug，不能静默丢上报数据。
+    const serverId = readServerId()
+    assertReportBuildServerId(SITE_API_ORIGIN, serverId)
     const webRoot =
       this.config.webRoot ??
       process.env.BEECODEAI_SERVER_WEB_ROOT ??
@@ -132,6 +139,20 @@ export class BeeCodeAIServer {
       this.database = null
       throw error
     }
+    // 站点上报只在构建期启用；开发/自建构建 origin 为空，完全不发请求。
+    if (SITE_API_ORIGIN !== '' && serverId !== null) {
+      this.checkup = new CheckupService({
+        db: this.database,
+        serverId,
+        ...(buildId ? { buildId } : {}),
+        origin: SITE_API_ORIGIN,
+        isInitialized: () => dependencies.humanAuth.isInitialized(),
+        isComputerReachable: (computerId) => dependencies.daemonTransport.isReachable(computerId),
+      })
+    } else {
+      this.checkup = null
+      console.log('[checkup] 站点上报未启用（构建期 origin 为空）')
+    }
     const app = buildApp({
       deps: dependencies,
       router: createRouter(),
@@ -139,6 +160,7 @@ export class BeeCodeAIServer {
       ...(webRoot ? { webRoot } : {}),
       ...(artifactsRoot ? { artifactsRoot } : {}),
       deployment,
+      serverId,
     })
     // OIDC 路径（provider callback / interaction / sso）必须在 toNodeHandler 之前分流：
     // toNodeHandler 会先读完 body 并重建成 Request，而 provider 要从原始 req 读 body。
@@ -171,6 +193,7 @@ export class BeeCodeAIServer {
       await this.closeWebSocket?.()
       this.closeWebSocket = null
       this.httpServer = null
+      this.checkup = null
       this.dependencies = null
       await dependencies.search.stop()
       await dependencies.auditRetention.stop()
@@ -185,6 +208,7 @@ export class BeeCodeAIServer {
     dependencies.scheduler.start()
     dependencies.auditRetention.start()
     dependencies.giteaSyncWorker.start()
+    this.checkup?.start()
     console.log(`BeeCodeAI Server listening on http://${host}:${address.port}`)
     return { host, port: address.port }
   }
@@ -200,6 +224,8 @@ export class BeeCodeAIServer {
   private async stopInternal(): Promise<void> {
     const server = this.httpServer
     this.httpServer = null
+    this.checkup?.stop()
+    this.checkup = null
     await this.dependencies?.giteaSyncWorker.stop()
     await this.dependencies?.scheduler.stop()
     await this.dependencies?.search.stop()

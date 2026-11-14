@@ -210,9 +210,21 @@ export function buildWebappDist(context, deployment) {
 export function buildServerDist(context) {
 	const output = join(context.buildDir, "server-dist");
 	rmSync(output, { recursive: true, force: true });
-	run("bun", ["run", "--cwd", "server", "build:production", "--", "--output", output], {
-		env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId },
-	});
+	run(
+		"bun",
+		[
+			"run",
+			"--cwd",
+			"server",
+			"build:production",
+			"--",
+			"--output",
+			output,
+			"--deployment",
+			context.deployment ?? "prod",
+		],
+		{ env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId } },
+	);
 	return output;
 }
 

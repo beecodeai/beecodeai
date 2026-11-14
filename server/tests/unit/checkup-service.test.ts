@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CheckupService } from '../../src/checkup.js'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+let target: OpenTestDatabase
+beforeEach(async () => {
+  target = await openTestDatabase('checkup_service')
+})
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await target.cleanup()
+})
+
+function service(options: {
+  fetcher: typeof fetch
+  firstDelayMs?: number
+  intervalMs?: number
+  db?: ServerDatabase
+}) {
+  return new CheckupService({
+    db: options.db ?? target.database,
+    serverId: '0123456789abcdef0123456789abcdef',
+    buildId: '20261114120000-abcdef123456',
+    origin: 'https://code-qa.ezboti.com',
+    isInitialized: async () => false,
+    isComputerReachable: () => false,
+    fetcher: options.fetcher,
+    ...(options.firstDelayMs === undefined ? {} : { firstDelayMs: options.firstDelayMs }),
+    ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
+  })
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for condition')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+it('posts the 11-field payload to {origin}/api/server/checkup', async () => {
+  const calls: Array<{ url: string; init: RequestInit }> = []
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), init: init ?? {} })
+    return new Response('{}', { status: 200 })
+  }) as typeof fetch
+
+  await service({ fetcher }).reportOnce()
+
+  expect(calls).toHaveLength(1)
+  expect(calls[0]?.url).toBe('https://code-qa.ezboti.com/api/server/checkup')
+  expect(calls[0]?.init.method).toBe('POST')
+  expect(calls[0]?.init.headers).toEqual({ 'content-type': 'application/json' })
+  expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+    serverId: '0123456789abcdef0123456789abcdef',
+    buildId: '20261114120000-abcdef123456',
+    stage: 'uninitialized',
+    blockedBy: null,
+    computersCount: 0,
+    onlineComputersCount: 0,
+    tasksCount: 0,
+    usersCount: 0,
+    gitReposCount: 0,
+    lastTaskActiveAt: null,
+    runtimeTypes: null,
+  })
+})
+
+it('logs a non-2xx response without throwing', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const fetcher = (async () => new Response('', { status: 429 })) as unknown as typeof fetch
+  await expect(service({ fetcher }).reportOnce()).resolves.toBeUndefined()
+  expect(warn).toHaveBeenCalled()
+})
+
+it('drops the whole report when collection fails, without sending', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  let sent = 0
+  const fetcher = (async () => {
+    sent += 1
+    return new Response('{}')
+  }) as unknown as typeof fetch
+  const broken = {
+    orm: {
+      select() {
+        throw new Error('db down')
+      },
+    },
+  } as unknown as ServerDatabase
+
+  await service({ fetcher, db: broken }).reportOnce()
+
+  expect(sent).toBe(0)
+  expect(error).toHaveBeenCalled()
+})
+
+describe('scheduling', () => {
+  it('reports after the first delay, then on the interval, and stops cleanly', async () => {
+    let sent = 0
+    const fetcher = (async () => {
+      sent += 1
+      return new Response('{}', { status: 200 })
+    }) as unknown as typeof fetch
+    const checkup = service({ fetcher, firstDelayMs: 20, intervalMs: 40 })
+
+    checkup.start()
+    await waitFor(() => sent >= 1)
+    await waitFor(() => sent >= 3)
+    checkup.stop()
+    const atStop = sent
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(sent).toBe(atStop)
+  })
+
+  it('is idempotent: starting twice does not double the timer', async () => {
+    let sent = 0
+    const fetcher = (async () => {
+      sent += 1
+      return new Response('{}', { status: 200 })
+    }) as unknown as typeof fetch
+    const checkup = service({ fetcher, firstDelayMs: 20, intervalMs: 10_000 })
+
+    checkup.start()
+    checkup.start()
+    await waitFor(() => sent >= 1)
+    checkup.stop()
+    const atStop = sent
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(sent).toBe(atStop)
+  })
+})

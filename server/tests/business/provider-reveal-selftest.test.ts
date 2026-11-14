@@ -1,6 +1,7 @@
-import { sql as rawSql } from 'drizzle-orm'
+import { eq, sql as rawSql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { computers } from '../../src/db/schema.js'
 import { registerProviderRoutes } from '../../src/provider-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
@@ -27,6 +28,8 @@ let target: TestDatabase
 let database: ServerDatabase
 let ctx: HandlerCtx
 let transientCalls: Array<{ computerId: number; action: string; body: Record<string, unknown> }>
+let selfTestResult: Record<string, unknown> = OK_RESULT
+let probeResult: Record<string, unknown> = { ok: true, latencyMs: 1 }
 
 async function rpc(method: string, params: Record<string, unknown> = {}) {
   const handler = handlers.get(method)
@@ -64,7 +67,7 @@ beforeAll(async () => {
         health: async () => ({ computerId: 1 }),
         transient: async (computerId: number, action: string, body: unknown) => {
           transientCalls.push({ computerId, action, body: body as Record<string, unknown> })
-          return OK_RESULT
+          return action === 'runtime/probe' ? probeResult : selfTestResult
         },
       },
       coordinator: { enqueueComputer() {}, enqueueSession() {} },
@@ -82,7 +85,17 @@ beforeAll(async () => {
 
 beforeEach(() => {
   transientCalls = []
+  selfTestResult = OK_RESULT
+  probeResult = { ok: true, latencyMs: 1 }
 })
+
+async function lastModelTestStatus(): Promise<string | null> {
+  const [row] = await database.orm
+    .select({ status: computers.lastModelTestStatus })
+    .from(computers)
+    .where(eq(computers.id, 1))
+  return row?.status ?? null
+}
 
 afterAll(async () => {
   await database.close()
@@ -130,6 +143,48 @@ describe('REVEAL-01 provider reveal and selfTest by providerId', () => {
       modelId: 'o',
     })
     expect(JSON.stringify(result)).not.toContain('stored-secret')
+  })
+
+  it('selfTest 写入最后一次模型检测状态：任一成功即 success，全失败为 failed', async () => {
+    await rpc('modelProvider/selfTest', {
+      computerId: 1,
+      apiKey: 'k',
+      anthropicUrl: null,
+      openaiUrl: `${PROVIDER_URL}/v1`,
+      isSupportResponsesApi: false,
+      modelId: 'o',
+    })
+    expect(await lastModelTestStatus()).toBe('success')
+
+    selfTestResult = {
+      results: [
+        {
+          modelApi: 'openai.chat',
+          modelId: 'o',
+          status: 'failed',
+          latencyMs: 1,
+          error: { code: 'AuthFailed', message: 'bad key' },
+        },
+      ],
+    }
+    await rpc('modelProvider/selfTest', {
+      computerId: 1,
+      apiKey: 'k',
+      anthropicUrl: null,
+      openaiUrl: `${PROVIDER_URL}/v1`,
+      isSupportResponsesApi: false,
+      modelId: 'o',
+    })
+    expect(await lastModelTestStatus()).toBe('failed')
+  })
+
+  it('runtimeProbe 写入最后一次模型检测状态', async () => {
+    await rpc('computer/runtimeProbe', { id: 1, runtimeType: 'claude' })
+    expect(await lastModelTestStatus()).toBe('success')
+
+    probeResult = { ok: false, code: 'AuthFailed', latencyMs: 1 }
+    await rpc('computer/runtimeProbe', { id: 1, runtimeType: 'claude' })
+    expect(await lastModelTestStatus()).toBe('failed')
   })
 
   it('selfTest 的 apiKey 与 providerId 必须恰好一个', async () => {

@@ -2,9 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
+import { computers } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -978,6 +980,11 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
   expect(runtimeInfo.response.status).toBe(200)
   // 新 daemon 不出 name，Server 出站也不再提供 name
   expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude' }])
+  const [observation] = await db.orm
+    .select({ states: computers.lastEngineStatesJson })
+    .from(computers)
+    .where(eq(computers.id, 1))
+  expect(observation?.states).toEqual({ claude: 'available' })
 
   const resource = await rpc('computer/resource', { id: 1 })
   expect(resource.response.status).toBe(200)

@@ -75,7 +75,10 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'credential/usage', reason: '纯读：审计使用记录' },
   { method: 'modelProvider/get', reason: '纯读元数据；明文读取走对应的 reveal 方法' },
   { method: 'modelProvider/list', reason: '纯读：不改变状态' },
-  { method: 'modelProvider/selfTest', reason: '诊断/计算：无状态变更' },
+  {
+    method: 'modelProvider/selfTest',
+    reason: '诊断/计算：更新最后一次模型检测状态（best-effort）',
+  },
 ]
 
 export const credential: AuditDomain = { audited, excluded }

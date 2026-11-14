@@ -1,0 +1,258 @@
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
+import type { ServerDatabase } from './db/database.js'
+import {
+  agents,
+  computers,
+  type EngineObservation,
+  repos,
+  sessions,
+  taskEvents,
+  tasks,
+  teams,
+  users,
+} from './db/schema.js'
+
+/** 站点 checkup 的 11 个业务字段；字段口径见提案 3.4。 */
+export interface CheckupPayload {
+  serverId: string
+  buildId: string | null
+  stage: CheckupStage
+  blockedBy: CheckupBlockedBy | null
+  computersCount: number
+  onlineComputersCount: number
+  tasksCount: number
+  usersCount: number
+  gitReposCount: number
+  lastTaskActiveAt: number | null
+  runtimeTypes: string | null
+}
+
+export type CheckupStage = 'uninitialized' | 'initialized' | 'agentCreated' | 'firstRunPassed'
+export type CheckupBlockedBy =
+  | 'computer_offline'
+  | 'engine_failed'
+  | 'model_failed'
+  | 'first_run_failed'
+
+export interface CheckupInput {
+  readonly db: ServerDatabase
+  readonly serverId: string
+  readonly buildId?: string
+  readonly isInitialized: () => Promise<boolean>
+  readonly isComputerReachable: (computerId: number) => boolean
+}
+
+interface ComputerObservation {
+  id: number
+  lastEngineStatesJson: Record<string, EngineObservation> | null
+  lastModelTestStatus: string | null
+}
+
+function hasAvailable(states: Record<string, EngineObservation> | null): boolean {
+  return states !== null && Object.values(states).includes('available')
+}
+
+function hasFailed(states: Record<string, EngineObservation> | null): boolean {
+  return states !== null && Object.values(states).includes('failed')
+}
+
+/**
+ * 采集一次 checkup 快照。任何查询失败都直接抛出，由调用方整次放弃——
+ * 不发半截或全 null 的行，避免把站点报表里的 latest 覆盖成空值。
+ */
+export async function collectCheckup(input: CheckupInput): Promise<CheckupPayload> {
+  const db = input.db
+  const initialized = await input.isInitialized()
+
+  const computerRows: ComputerObservation[] = await db.orm
+    .select({
+      id: computers.id,
+      lastEngineStatesJson: computers.lastEngineStatesJson,
+      lastModelTestStatus: computers.lastModelTestStatus,
+    })
+    .from(computers)
+    .where(isNull(computers.deletedAt))
+    .orderBy(asc(computers.id))
+  const reachable = new Map(computerRows.map((row) => [row.id, input.isComputerReachable(row.id)]))
+  const onlineComputerIds = computerRows.filter((row) => reachable.get(row.id)).map((row) => row.id)
+
+  const agentRows = await db.orm
+    .select({ id: agents.id, computerId: agents.computerId, runtimeType: agents.runtimeType })
+    .from(agents)
+    .where(isNull(agents.deletedAt))
+    .orderBy(asc(agents.id))
+
+  const scope = and(isNull(repos.deletedAt), eq(teams.isSystem, false))
+  const [comment] = await db.orm
+    .select({ id: taskEvents.id })
+    .from(taskEvents)
+    .innerJoin(tasks, eq(tasks.id, taskEvents.taskId))
+    .innerJoin(repos, eq(repos.id, tasks.repoId))
+    .innerJoin(teams, eq(teams.id, tasks.teamId))
+    .where(and(scope, eq(taskEvents.type, 'comment'), eq(taskEvents.authorType, 'agent')))
+    .limit(1)
+
+  const stage: CheckupStage = !initialized
+    ? 'uninitialized'
+    : agentRows.length === 0
+      ? 'initialized'
+      : comment
+        ? 'firstRunPassed'
+        : 'agentCreated'
+
+  const [taskCountRow] = await db.orm
+    .select({ value: count() })
+    .from(tasks)
+    .innerJoin(repos, eq(repos.id, tasks.repoId))
+    .innerJoin(teams, eq(teams.id, tasks.teamId))
+    .where(scope)
+  const [latestTask] = await db.orm
+    .select({ updatedAt: tasks.updatedAt })
+    .from(tasks)
+    .innerJoin(repos, eq(repos.id, tasks.repoId))
+    .innerJoin(teams, eq(teams.id, tasks.teamId))
+    .where(scope)
+    .orderBy(desc(tasks.updatedAt))
+    .limit(1)
+  const [userCountRow] = await db.orm
+    .select({ value: count() })
+    .from(users)
+    .where(
+      and(eq(users.status, 'active'), isNotNull(users.passwordHash), eq(users.isReadOnly, false)),
+    )
+  const [gitRepoCountRow] = await db.orm
+    .select({ value: count() })
+    .from(repos)
+    .innerJoin(teams, eq(teams.id, repos.teamId))
+    .where(
+      and(
+        inArray(repos.repoType, ['git', 'builtin_gitea']),
+        isNull(repos.deletedAt),
+        isNull(repos.archivedAt),
+        eq(teams.isSystem, false),
+      ),
+    )
+
+  const scopeComputer =
+    stage === 'initialized' && onlineComputerIds.length > 0
+      ? computerRows.find((row) => row.id === onlineComputerIds[0])
+      : undefined
+  const scopeAgent = stage === 'agentCreated' && agentRows.length > 0 ? agentRows[0] : undefined
+
+  let blockedBy: CheckupBlockedBy | null = null
+  if (stage === 'initialized' || stage === 'agentCreated') {
+    const offline =
+      stage === 'initialized'
+        ? onlineComputerIds.length === 0
+        : scopeAgent !== undefined && !reachable.get(scopeAgent.computerId)
+    if (offline) blockedBy = 'computer_offline'
+    else if (stage === 'initialized' && scopeComputer) {
+      const states = scopeComputer.lastEngineStatesJson
+      if (!hasAvailable(states) && hasFailed(states)) blockedBy = 'engine_failed'
+      else if (scopeComputer.lastModelTestStatus === 'failed') blockedBy = 'model_failed'
+    } else if (stage === 'agentCreated' && scopeAgent) {
+      const states = computerRows.find(
+        (row) => row.id === scopeAgent.computerId,
+      )?.lastEngineStatesJson
+      const state = states?.[scopeAgent.runtimeType]
+      if (state === 'failed' || state === 'unavailable') blockedBy = 'engine_failed'
+      else {
+        const [failedSession] = await db.orm
+          .select({ id: sessions.id })
+          .from(sessions)
+          .innerJoin(teams, eq(teams.id, sessions.teamId))
+          .innerJoin(repos, eq(repos.id, sessions.repoId))
+          .where(
+            and(
+              eq(sessions.agentId, scopeAgent.id),
+              inArray(sessions.lastStatus, ['failed', 'turn_error']),
+              isNull(repos.deletedAt),
+              eq(teams.isSystem, false),
+            ),
+          )
+          .limit(1)
+        if (failedSession) blockedBy = 'first_run_failed'
+      }
+    }
+  }
+
+  const runtimeTypes = [...new Set(agentRows.map((row) => row.runtimeType))].sort().join(',')
+
+  return {
+    serverId: input.serverId,
+    buildId: input.buildId ?? null,
+    stage,
+    blockedBy,
+    computersCount: computerRows.length,
+    onlineComputersCount: onlineComputerIds.length,
+    tasksCount: Number(taskCountRow?.value ?? 0),
+    usersCount: Number(userCountRow?.value ?? 0),
+    gitReposCount: Number(gitRepoCountRow?.value ?? 0),
+    lastTaskActiveAt: latestTask ? latestTask.updatedAt : null,
+    runtimeTypes: runtimeTypes === '' ? null : runtimeTypes,
+  }
+}
+
+export interface CheckupServiceOptions extends CheckupInput {
+  readonly origin: string
+  readonly firstDelayMs?: number
+  readonly intervalMs?: number
+  readonly timeoutMs?: number
+  readonly fetcher?: typeof fetch
+}
+
+export const CHECKUP_FIRST_DELAY_MS = 60_000
+export const CHECKUP_INTERVAL_MS = 24 * 60 * 60 * 1000
+const CHECKUP_TIMEOUT_MS = 10_000
+
+/** 站点每日 checkup：启动后一次 + 每 24h 一次，失败只记日志、不重试、不阻塞启动。 */
+export class CheckupService {
+  private delayTimer: ReturnType<typeof setTimeout> | null = null
+  private intervalTimer: ReturnType<typeof setInterval> | null = null
+  private running = false
+
+  constructor(private readonly options: CheckupServiceOptions) {}
+
+  start(): void {
+    if (this.delayTimer !== null || this.intervalTimer !== null) return
+    const firstDelayMs = this.options.firstDelayMs ?? CHECKUP_FIRST_DELAY_MS
+    const intervalMs = this.options.intervalMs ?? CHECKUP_INTERVAL_MS
+    this.delayTimer = setTimeout(() => {
+      this.delayTimer = null
+      void this.reportOnce()
+      this.intervalTimer = setInterval(() => void this.reportOnce(), intervalMs)
+      this.intervalTimer.unref?.()
+    }, firstDelayMs)
+    this.delayTimer.unref?.()
+  }
+
+  stop(): void {
+    if (this.delayTimer !== null) clearTimeout(this.delayTimer)
+    if (this.intervalTimer !== null) clearInterval(this.intervalTimer)
+    this.delayTimer = null
+    this.intervalTimer = null
+  }
+
+  /** 单飞：上一次未完成不重入；DB 不可用/任一查询失败时整次放弃。 */
+  async reportOnce(): Promise<void> {
+    if (this.running) return
+    this.running = true
+    try {
+      const payload = await collectCheckup(this.options)
+      const fetcher = this.options.fetcher ?? fetch
+      const response = await fetcher(`${this.options.origin}/api/server/checkup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(this.options.timeoutMs ?? CHECKUP_TIMEOUT_MS),
+      })
+      // 响应本任务不消费；读掉 body 释放连接（manifest 由 44877 接手）。
+      await response.text().catch(() => undefined)
+      if (!response.ok) console.warn('[checkup] 站点返回非 2xx', { status: response.status })
+    } catch (error) {
+      console.error('[checkup] 采集或上报失败，本次放弃', error)
+    } finally {
+      this.running = false
+    }
+  }
+}

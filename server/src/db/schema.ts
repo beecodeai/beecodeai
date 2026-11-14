@@ -94,6 +94,9 @@ export const accountActions = pgTable(
   ],
 )
 
+/** 引擎最后一次观测状态：failed 表示 daemon 带回安装错误。 */
+export type EngineObservation = 'available' | 'unavailable' | 'failed'
+
 export const computers = pgTable(
   'computers',
   {
@@ -113,6 +116,10 @@ export const computers = pgTable(
     daemonSyncStatus: text('daemonSyncStatus'),
     daemonLastError: text('daemonLastError'),
     daemonLastSyncAt: timestamp('daemonLastSyncAt'),
+    // 最后一次 computer/runtimeInfo（manage 视图）观测到的引擎状态映射，只服务 checkup 的 blockedBy。
+    lastEngineStatesJson: jsonb('lastEngineStatesJson').$type<Record<string, EngineObservation>>(),
+    // 最后一次模型检测（modelProvider/selfTest 或 computer/runtimeProbe）的结果，同样只服务 checkup。
+    lastModelTestStatus: text('lastModelTestStatus'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
@@ -123,6 +130,10 @@ export const computers = pgTable(
     check(
       'computers_daemonSyncStatus',
       sql`${table.daemonSyncStatus} IS NULL OR ${table.daemonSyncStatus} IN ('ok','installing','failed')`,
+    ),
+    check(
+      'computers_lastModelTestStatus',
+      sql`${table.lastModelTestStatus} IS NULL OR ${table.lastModelTestStatus} IN ('success','failed')`,
     ),
     check(
       'computers_enrollment_pair',

@@ -11,6 +11,11 @@ import {
   type Register,
   sql,
 } from './business-shared.js'
+import {
+  recordEngineStates,
+  recordModelTestStatus,
+  toEngineStates,
+} from './computer-observations.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
 import { listDaemonBuildIds, resolveServerArtifactsDir } from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
@@ -238,16 +243,21 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     z.object({ id: IdSchema, view: z.enum(['status', 'manage', 'engines']).optional() }),
     raw,
   )
+  const target = await controlComputerTarget(ctx, p.id)
   const report = await call(
     ctx,
-    await controlComputerTarget(ctx, p.id),
+    target,
     'runtime/runtimeInfo',
     // 不传 view 时保持原样，旧 daemon 收到空参数照旧走 manage
     p.view === undefined ? {} : { view: p.view },
     runtimeInfoResponse,
     p.view === 'engines' ? 8_000 : undefined,
   )
-  return runtimeInfoClientResponse.parse(report)
+  const result = runtimeInfoClientResponse.parse(report)
+  // 只写完整快照：status/engines 是少字段视图，写进去会把 manage 的完整观测覆盖掉。
+  if (p.view === undefined || p.view === 'manage')
+    await recordEngineStates(ctx.deps.db, target.computerId, toEngineStates(result.items))
+  return result
 }
 const computerRuntimeCredential: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }), raw)
@@ -263,15 +273,18 @@ const computerRuntimeCredential: RpcHandler = async (ctx, raw) => {
 }
 const computerRuntimeProbe: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.enum(['codex', 'claude']) }), raw)
+  const target = await controlComputerTarget(ctx, p.id)
   const report = await call(
     ctx,
-    await controlComputerTarget(ctx, p.id),
+    target,
     'runtime/probe',
     { runtimeType: p.runtimeType },
     runtimeProbeResponse,
     25_000,
   )
-  return runtimeProbeClientResponse.parse(report)
+  const result = runtimeProbeClientResponse.parse(report)
+  await recordModelTestStatus(ctx.deps.db, target.computerId, result.ok ? 'success' : 'failed')
+  return result
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }), raw)
@@ -566,7 +579,7 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
   // 自检在用户选定的电脑上执行（Server 不出站）：先判电脑归属，再解析库存密钥。
   const target = await controlComputerTarget(ctx, p.computerId)
   const apiKey = p.apiKey !== undefined ? p.apiKey : await storedProviderApiKey(ctx, p.providerId!)
-  return providerSelfTestResponse.parse(
+  const result = providerSelfTestResponse.parse(
     await call(
       ctx,
       target,
@@ -581,6 +594,13 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
       providerSelfTestResponse,
     ),
   )
+  // 任一模型成功就算这次检测成功；全失败才是 failed。
+  await recordModelTestStatus(
+    ctx.deps.db,
+    target.computerId,
+    result.results.some((item) => item.status === 'success') ? 'success' : 'failed',
+  )
+  return result
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ agentId: IdSchema }), raw)

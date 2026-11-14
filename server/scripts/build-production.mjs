@@ -6,6 +6,18 @@ import { readBunVersion } from '../../deploy/tool-versions.mjs'
 const buildId = process.env.BEECODEAI_BUILD_ID
 const outputIndex = process.argv.indexOf('--output')
 const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : 'dist'
+// 站点 origin 在构建期确定：prod/qa 各自站点，其它代号为空（与安装器一致）。
+// 显式环境变量优先，验收包用它指向 QA/本地；不新开运行期配置。
+const deploymentIndex = process.argv.indexOf('--deployment')
+const deployment = deploymentIndex >= 0 ? process.argv[deploymentIndex + 1] : 'prod'
+const siteApiOrigin = (
+  process.env.BEECODEAI_SITE_API_ORIGIN ??
+  (deployment === 'prod'
+    ? 'https://code.ezboti.com'
+    : deployment === 'qa'
+      ? 'https://code-qa.ezboti.com'
+      : '')
+).replace(/\/+$/, '')
 if (!buildId) throw new Error('BEECODEAI_BUILD_ID is required')
 const outputPath = resolve(output)
 const binDir = join(outputPath, 'bin')
@@ -23,7 +35,10 @@ const result = await Bun.build({
   ],
   outdir: binDir,
   target: 'bun',
-  define: { __BEECODEAI_BUILD_ID__: JSON.stringify(buildId) },
+  define: {
+    __BEECODEAI_BUILD_ID__: JSON.stringify(buildId),
+    __BEECODEAI_SITE_API_ORIGIN__: JSON.stringify(siteApiOrigin),
+  },
 })
 if (!result.success) {
   for (const log of result.logs) console.error(log)
