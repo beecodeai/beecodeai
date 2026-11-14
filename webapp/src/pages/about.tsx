@@ -23,7 +23,7 @@ import { isTauri } from '@/utils/platform'
 
 export function AboutPage() {
   const { serverBuild } = useAppRuntime()
-  const { manifest } = useCloudConfig()
+  const { manifest, status } = useCloudConfig()
   const showUpdate = isTauri() && !hasLocalRuntime()
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
@@ -148,7 +148,9 @@ export function AboutPage() {
       ? compareBuildIds(currentServerBuildId, latestBuildId)
       : 'unknown'
   const showServerUpdate =
-    !hasLocalRuntime() && (serverUpdate === 'older' || serverUpdate === 'same')
+    status !== 'loading' &&
+    !hasLocalRuntime() &&
+    (serverUpdate === 'older' || serverUpdate === 'same')
 
   return (
     <PageLayout className="bg-muted/30">

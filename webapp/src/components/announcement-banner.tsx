@@ -6,9 +6,9 @@ import { useCloudConfig } from '@/services/cloud-config'
 /** 任务首页公告条：只在有任务、正常列表里由 TaskList 渲染。 */
 export function AnnouncementBanner() {
   const navigate = useNavigate()
-  const { manifest, phase } = useCloudConfig()
+  const { manifest, status } = useCloudConfig()
   const readId = useAnnouncementReadId()
-  if (phase === 'loading') return null
+  if (status === 'loading') return null
   const announcement = manifest?.announcement
   if (!announcement || readId === announcement.id || !isAnnouncementActive(announcement))
     return null

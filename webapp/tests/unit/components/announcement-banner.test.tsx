@@ -5,11 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   readId: null as string | null,
   active: true,
+  status: 'ready' as 'loading' | 'ready' | 'failed',
 }))
 
 vi.mock('@/services/cloud-config', () => ({
   useCloudConfig: () => ({
-    phase: 'ready',
+    status: state.status,
     manifest: {
       announcement: {
         id: 'a1',
@@ -32,6 +33,7 @@ describe('AnnouncementBanner', () => {
   beforeEach(() => {
     state.readId = null
     state.active = true
+    state.status = 'ready'
   })
 
   it('shows an unread announcement and has an accessible label', () => {
@@ -42,6 +44,16 @@ describe('AnnouncementBanner', () => {
     )
     expect(screen.getByRole('button', { name: '查看公告' })).toBeInTheDocument()
     expect(screen.getByText('重要版本：请升级到 20261113 构建')).toBeInTheDocument()
+  })
+
+  it('hides a cached announcement while the manifest is loading', () => {
+    state.status = 'loading'
+    render(
+      <MemoryRouter>
+        <AnnouncementBanner />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('button', { name: '查看公告' })).not.toBeInTheDocument()
   })
 
   it('hides read announcements', () => {

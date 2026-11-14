@@ -34,14 +34,14 @@ describe('cloud manifest cache', () => {
     expect(readCachedManifest()).toEqual({ announcement: { id: 'old' } })
   })
 
-  it('manifest:null 视为没有新数据，保留旧缓存', async () => {
+  it('manifest:null 清空旧缓存', async () => {
     window.localStorage.setItem(CACHE_KEY, JSON.stringify({ announcement: { id: 'old' } }))
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(null)))
     await refreshCloudConfig()
-    expect(readCachedManifest()).toEqual({ announcement: { id: 'old' } })
+    expect(readCachedManifest()).toBeNull()
   })
 
-  it('解析失败视为没有新数据，保留旧缓存', async () => {
+  it('解析失败视为请求失败，保留旧缓存', async () => {
     window.localStorage.setItem(CACHE_KEY, JSON.stringify({ announcement: { id: 'old' } }))
     vi.stubGlobal(
       'fetch',

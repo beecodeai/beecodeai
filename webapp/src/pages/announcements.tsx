@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, Megaphone, RefreshCw } from 'lucide-react'
+import { Loader2, Megaphone } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { PageHeader } from '@/components/page-header'
@@ -9,12 +9,12 @@ import {
   markAnnouncementRead,
   useAnnouncementReadId,
 } from '@/services/announcement'
-import { refreshCloudConfig, useCloudConfig } from '@/services/cloud-config'
+import { useCloudConfig } from '@/services/cloud-config'
 
 export function AnnouncementsPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const { manifest, phase } = useCloudConfig()
+  const { manifest, status } = useCloudConfig()
   const readId = useAnnouncementReadId()
   const from = searchParams.get('from')
   const announcement = manifest?.announcement
@@ -32,28 +32,12 @@ export function AnnouncementsPage() {
     back()
   }
 
-  if (phase === 'loading') {
+  if (status === 'loading') {
     return (
       <PageLayout>
         <PageHeader title="公告" backButton fallbackPath={from === 'help' ? '/help' : '/home'} />
-        <div className="flex flex-1 items-center justify-center">
+        <div className="flex flex-1 items-center justify-center" role="status" aria-label="加载中">
           <Loader2 className="size-5 animate-spin text-muted-foreground" />
-        </div>
-      </PageLayout>
-    )
-  }
-
-  if (phase === 'error' && !announcement) {
-    return (
-      <PageLayout>
-        <PageHeader title="公告" backButton fallbackPath={from === 'help' ? '/help' : '/home'} />
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <AlertCircle size={32} className="text-destructive" />
-          <p className="text-sm text-muted-foreground">公告加载失败，检查网络后重试。</p>
-          <Button variant="secondary" onClick={() => void refreshCloudConfig()}>
-            <RefreshCw size={16} className="mr-2" />
-            重试
-          </Button>
         </div>
       </PageLayout>
     )
@@ -65,7 +49,9 @@ export function AnnouncementsPage() {
         <PageHeader title="公告" backButton fallbackPath={from === 'help' ? '/help' : '/home'} />
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <Megaphone size={28} className="text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">暂无公告</p>
+          <p className="text-sm text-muted-foreground">
+            {status === 'failed' ? '未获取到公告' : '暂无公告'}
+          </p>
           <p className="text-xs text-muted-foreground/70">有新的产品通知时会显示在这里</p>
         </div>
       </PageLayout>

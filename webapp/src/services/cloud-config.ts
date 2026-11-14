@@ -23,11 +23,11 @@ export interface CloudManifest {
   latestBuildId?: string | null
 }
 
-type Phase = 'loading' | 'ready' | 'error'
+type CloudConfigStatus = 'loading' | 'ready' | 'failed'
 
 interface CloudConfigState {
   manifest: CloudManifest | null
-  phase: Phase
+  status: CloudConfigStatus
 }
 
 const CACHE_KEY = 'beecodeai.manifest.v1'
@@ -35,7 +35,7 @@ const CLIENT_ID_KEY = 'beecodeai.client-id'
 const CLOUD_API_BASE = import.meta.env.VITE_CLOUD_API_BASE ?? 'https://code.ezboti.com/api'
 const TIMEOUT_MS = 10_000
 
-let state: CloudConfigState = { manifest: readCachedManifest(), phase: 'loading' }
+let state: CloudConfigState = { manifest: readCachedManifest(), status: 'loading' }
 let started = false
 let inFlight: Promise<void> | null = null
 const listeners = new Set<() => void>()
@@ -79,6 +79,14 @@ function writeCachedManifest(manifest: CloudManifest) {
     window.localStorage.setItem(CACHE_KEY, JSON.stringify(manifest))
   } catch {
     // 隐私模式/配额满：本次仍使用内存里的 manifest。
+  }
+}
+
+function clearCachedManifest() {
+  try {
+    window.localStorage.removeItem(CACHE_KEY)
+  } catch {
+    // 存储不可用时只影响缓存，不影响页面。
   }
 }
 
@@ -130,21 +138,27 @@ export function startCloudConfig() {
   void refreshCloudConfig()
 }
 
-/** 公告页手动重试用；和启动请求共用同一个 in-flight。 */
+/**
+ * 启动时请求一次；并发调用共用同一个 in-flight。
+ * 加载中不使用缓存；加载结束（成功/失败/null）后再用结果或缓存。
+ */
 export async function refreshCloudConfig(): Promise<void> {
   if (inFlight) return inFlight
   inFlight = (async () => {
-    setState({ manifest: state.manifest, phase: 'loading' })
+    setState({ manifest: state.manifest, status: 'loading' })
     try {
       const manifest = await requestManifest()
       if (manifest === null) {
-        setState({ manifest: state.manifest, phase: 'ready' })
+        // null 是云端明确的「没有 live manifest」：清缓存，按正常空态展示。
+        clearCachedManifest()
+        setState({ manifest: null, status: 'ready' })
         return
       }
       writeCachedManifest(manifest)
-      setState({ manifest, phase: 'ready' })
-    } catch {
-      setState({ manifest: state.manifest, phase: 'error' })
+      setState({ manifest, status: 'ready' })
+    } catch (cause) {
+      console.warn('[cloud] manifest request failed', cause)
+      setState({ manifest: state.manifest, status: 'failed' })
     } finally {
       inFlight = null
     }

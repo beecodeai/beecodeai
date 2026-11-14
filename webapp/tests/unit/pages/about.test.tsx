@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   },
   cloud: {
     manifest: null as null | { latestBuildId?: string | null },
-    phase: 'ready' as 'loading' | 'ready' | 'error',
+    status: 'ready' as 'loading' | 'ready' | 'failed',
   },
   copy: vi.fn(),
   localRuntime: { enabled: false },
@@ -62,7 +62,7 @@ describe('About page', () => {
     vi.clearAllMocks()
     mocks.buildId = '20260816051456-6a335a4155d9'
     mocks.serverBuild = { state: 'ready', buildId: '20260816051456-7d3f2a91b4c8' }
-    mocks.cloud = { manifest: null, phase: 'ready' }
+    mocks.cloud = { manifest: null, status: 'ready' }
     // 用例中途失败也要复位，避免污染后续用例
     mocks.localRuntime.enabled = false
     mocks.isTauri.mockReturnValue(false)
@@ -185,7 +185,7 @@ describe('About page', () => {
   })
 
   it('shows the Server update row when the latest release is newer', () => {
-    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
     render(
       <MemoryRouter>
         <AboutPage />
@@ -197,8 +197,30 @@ describe('About page', () => {
     expect(screen.getByRole('button', { name: '如何更新服务器' })).toBeInTheDocument()
   })
 
+  it('hides the Server update row while the manifest is loading', () => {
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'loading' }
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.queryByText('服务器更新')).not.toBeInTheDocument()
+  })
+
+  it('uses cached latestBuildId after the manifest request failed', () => {
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'failed' }
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('服务器更新')).toBeInTheDocument()
+  })
+
   it('shows up-to-date when the Server build matches the latest release', () => {
-    mocks.cloud = { manifest: { latestBuildId: SERVER_BUILD }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: SERVER_BUILD }, status: 'ready' }
     render(
       <MemoryRouter>
         <AboutPage />
@@ -211,7 +233,7 @@ describe('About page', () => {
   })
 
   it('opens the Server update dialog with versions and admin guidance', async () => {
-    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
     render(
       <MemoryRouter>
         <AboutPage />
@@ -232,7 +254,7 @@ describe('About page', () => {
   })
 
   it('moves focus into the dialog and back to the trigger', async () => {
-    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
     render(
       <MemoryRouter>
         <AboutPage />
@@ -252,7 +274,7 @@ describe('About page', () => {
 
   it('shows both update rows in the desktop app', async () => {
     mocks.isTauri.mockReturnValue(true)
-    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
     render(
       <MemoryRouter>
         <AboutPage />
@@ -265,7 +287,7 @@ describe('About page', () => {
   })
 
   it('hides the Server update row when the comparison is not actionable', () => {
-    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
     const { rerender } = render(
       <MemoryRouter>
         <AboutPage />
@@ -274,7 +296,7 @@ describe('About page', () => {
     expect(screen.getByText('服务器更新')).toBeInTheDocument()
 
     // 当前构建比云端最新还新（自建/开发构建）：不提示落后
-    mocks.cloud = { manifest: { latestBuildId: '20260101000000-aaaaaaaaaaaa' }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: '20260101000000-aaaaaaaaaaaa' }, status: 'ready' }
     rerender(
       <MemoryRouter>
         <AboutPage />
@@ -283,7 +305,7 @@ describe('About page', () => {
     expect(screen.queryByText('服务器更新')).not.toBeInTheDocument()
 
     // latest 非 canonical：不比较
-    mocks.cloud = { manifest: { latestBuildId: '20261114095512-server' }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: '20261114095512-server' }, status: 'ready' }
     rerender(
       <MemoryRouter>
         <AboutPage />
@@ -292,7 +314,7 @@ describe('About page', () => {
     expect(screen.queryByText('服务器更新')).not.toBeInTheDocument()
 
     // 没有 latestBuildId：不显示
-    mocks.cloud = { manifest: {}, phase: 'ready' }
+    mocks.cloud = { manifest: {}, status: 'ready' }
     rerender(
       <MemoryRouter>
         <AboutPage />
@@ -302,7 +324,7 @@ describe('About page', () => {
   })
 
   it('hides the Server update row when serverBuild is unavailable or it is the host version', () => {
-    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, phase: 'ready' }
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
     mocks.serverBuild = { state: 'unavailable' }
     const { rerender } = render(
       <MemoryRouter>

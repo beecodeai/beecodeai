@@ -13,17 +13,17 @@ const HELP_DOCS_URL = 'https://code.ezboti.com/docs/'
 export function HelpCenterPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { manifest, phase } = useCloudConfig()
-  const announcement = phase === 'loading' ? null : manifest?.announcement
+  const { manifest, status } = useCloudConfig()
+  const announcement = status === 'loading' ? null : manifest?.announcement
   const announcementActive = Boolean(announcement && isAnnouncementActive(announcement))
-  const announcementClickable = phase === 'error' || announcementActive
+  const announcementClickable = announcementActive
   const announcementDesc =
-    phase === 'loading'
+    status === 'loading'
       ? '正在加载公告…'
-      : phase === 'error' && !announcement
-        ? '公告加载失败'
-        : announcement && isAnnouncementActive(announcement)
-          ? announcement.title
+      : announcementActive && announcement
+        ? announcement.title
+        : status === 'failed'
+          ? '未获取到公告'
           : '暂无公告'
 
   return (
