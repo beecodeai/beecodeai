@@ -25,16 +25,10 @@ import {
 } from './format'
 import { RequestDetailDrawer } from './request-detail'
 
-const MetricCell: FC<{ label: string; value: string; large?: boolean }> = ({
-  label,
-  value,
-  large = false,
-}) => (
+const MetricCell: FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="min-w-0 px-1 text-center">
-    <p className="truncate text-[10px] text-muted-foreground">{label}</p>
-    <p
-      className={`mt-1 whitespace-nowrap font-semibold tabular-nums text-foreground ${large ? 'text-[17px]' : 'text-[13px]'}`}
-    >
+    <p className="whitespace-nowrap text-[10.5px] leading-[1.35] text-muted-foreground">{label}</p>
+    <p className="mt-1 whitespace-nowrap font-semibold tabular-nums text-foreground text-[14px] min-[360px]:text-[16px]">
       {value}
     </p>
   </div>
@@ -138,20 +132,17 @@ export const PerformanceModelDetail: FC = () => {
 
           {summary && (
             <>
-              <div className="rounded-2xl bg-background p-4 shadow-sm">
-                <div className="grid grid-cols-3 gap-y-4">
+              <div className="rounded-2xl bg-background px-4 py-5 shadow-sm">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-5 min-[768px]:grid-cols-3">
                   <MetricCell
-                    large
                     label="首可见输出 P50/P95"
                     value={formatMsRange(summary.metrics.firstOutput)}
                   />
                   <MetricCell
-                    large
                     label="输出速度"
                     value={formatSpeed(summary.metrics.visibleTokensPerSecond)}
                   />
                   <MetricCell
-                    large
                     label="请求总时长 P50/P95"
                     value={formatMsRange(summary.metrics.requestTotal)}
                   />

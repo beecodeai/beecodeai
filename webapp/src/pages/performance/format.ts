@@ -28,6 +28,18 @@ export function formatMsRange(range: { p50: number | null; p95: number | null })
   return `${formatMs(range.p50)} - ${formatMs(range.p95)}`
 }
 
+/** P50–P95 同单位时只在末尾写一次单位，减少首页值宽度。 */
+export function formatMsCompactRange(range: { p50: number | null; p95: number | null }): string {
+  if (range.p50 === null || range.p95 === null) return '—'
+  const p50 = formatMs(range.p50)
+  const p95 = formatMs(range.p95)
+  const unit = p95.endsWith('ms') ? 'ms' : p95.endsWith('s') ? 's' : null
+  const sameUnit =
+    unit === 'ms' ? p50.endsWith('ms') : unit === 's' && p50.endsWith('s') && !p50.endsWith('ms')
+  if (unit && sameUnit) return `${p50.slice(0, -unit.length)} - ${p95}`
+  return `${p50} - ${p95}`
+}
+
 export function formatTokenRange(range: { p50: number | null; p95: number | null }): string {
   if (range.p50 === null || range.p95 === null) return '—'
   return `${formatTokens(range.p50)} - ${formatTokens(range.p95)}`

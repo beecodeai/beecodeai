@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatBytes,
+  formatMsCompactRange,
   formatPercent,
   formatTokens,
   OUTCOME_LABELS,
@@ -15,6 +16,13 @@ describe('performance format', () => {
     expect(formatBytes(2.3 * 1024 * 1024 * 1024)).toBe('2.3 GB')
     expect(formatBytes(300)).toBe('300 B')
     expect(formatBytes(null)).toBe('—')
+  })
+
+  it('P50–P95 同单位时只在末尾保留一次单位', () => {
+    expect(formatMsCompactRange({ p50: 381, p95: 381 })).toBe('381 - 381ms')
+    expect(formatMsCompactRange({ p50: 19_500, p95: 19_500 })).toBe('19.5 - 19.5s')
+    expect(formatMsCompactRange({ p50: 381, p95: 1_400 })).toBe('381ms - 1.4s')
+    expect(formatMsCompactRange({ p50: null, p95: 1_400 })).toBe('—')
   })
 
   it('客户端中断有独立文案，且与成功率口径一致', () => {

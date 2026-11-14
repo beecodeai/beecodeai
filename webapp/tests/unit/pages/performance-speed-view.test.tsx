@@ -103,9 +103,10 @@ describe('SpeedView 模型卡片', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('model-1')).toBeInTheDocument()
-    expect(screen.getByText('首可见输出 P50/P95')).toBeInTheDocument()
+    expect(screen.getByText('首可见输出')).toBeInTheDocument()
     expect(screen.getByText('输出速度')).toBeInTheDocument()
-    expect(screen.getByText('请求总时长 P50/P95')).toBeInTheDocument()
+    expect(screen.getByText('请求总时长')).toBeInTheDocument()
+    expect(screen.getByText(/P50–P95/)).toBeInTheDocument()
     expect(screen.getByText(/成功率/)).toBeInTheDocument()
   })
 

@@ -5,15 +5,19 @@ import type { PerformanceGroup, PerformanceSummary } from '@/lib/sdk/modules/mod
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { useProviderStore } from '@/services/provider-store'
 import { DataCompletenessNotice } from './data-completeness'
-import { formatMsRange, formatPercent, formatSpeed } from './format'
+import { formatMsCompactRange, formatPercent, formatSpeed } from './format'
 
 /** 概览默认只展示输出速度最高的这几个；超出部分可展开。 */
 const DEFAULT_VISIBLE = 5
 
-const Metric: FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div className="min-w-0">
-    <p className="text-[10px] leading-[1.25] text-muted-foreground">{label}</p>
-    <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-foreground">{value}</p>
+const Metric: FC<{ label: string; value: string; className?: string }> = ({
+  label,
+  value,
+  className,
+}) => (
+  <div className={`min-w-0 ${className ?? ''}`}>
+    <p className="whitespace-nowrap text-[10.5px] leading-[1.35] text-muted-foreground">{label}</p>
+    <p className="mt-1 text-[15px] font-semibold tabular-nums text-foreground">{value}</p>
   </div>
 )
 
@@ -26,24 +30,28 @@ const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () 
     <button
       type="button"
       onClick={onOpen}
-      className="relative w-full rounded-2xl bg-background p-4 pr-7 text-left shadow-sm active:bg-muted"
+      className="relative w-full rounded-2xl bg-background p-5 pr-7 text-left shadow-sm active:bg-muted"
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 text-scroll text-[15px] font-semibold text-foreground">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">
           {group.requestedModel ?? '未知模型'}
         </span>
         <span className="max-w-[45%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
           {providerName}
         </span>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2 text-left">
-        <Metric label="首可见输出 P50/P95" value={formatMsRange(group.metrics.firstOutput)} />
+      <div className="mt-3 grid grid-cols-2 gap-x-2 gap-y-4 text-left min-[360px]:grid-cols-3 min-[420px]:gap-x-4">
+        <Metric label="首可见输出" value={formatMsCompactRange(group.metrics.firstOutput)} />
         <Metric label="输出速度" value={formatSpeed(group.metrics.visibleTokensPerSecond)} />
-        <Metric label="请求总时长 P50/P95" value={formatMsRange(group.metrics.requestTotal)} />
+        <Metric
+          className="col-span-2 min-[360px]:col-span-1"
+          label="请求总时长"
+          value={formatMsCompactRange(group.metrics.requestTotal)}
+        />
       </div>
-      <p className="mt-3 text-scroll text-[11.5px] text-muted-foreground">
-        请求 {group.requests} · 成功率 {formatPercent(group.successRate)} · 首字延迟 P50/P95{' '}
-        {formatMsRange(group.firstModelEvent)}
+      <p className="mt-3 whitespace-nowrap text-[10px] leading-[1.4] text-muted-foreground min-[360px]:text-[11px]">
+        请求 {group.requests} · 成功率 {formatPercent(group.successRate)} · 首字延迟{' '}
+        {formatMsCompactRange(group.firstModelEvent)}
       </p>
       <ChevronRight
         size={16}
@@ -81,7 +89,7 @@ export const SpeedView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
         <section>
           <SectionLabel
             title="概览"
-            subtitle={`按输出速度排序 · 前 ${Math.min(DEFAULT_VISIBLE, models.length)}（共 ${models.length}）`}
+            subtitle={`P50–P95 · 按输出速度排序 · 前 ${Math.min(DEFAULT_VISIBLE, models.length)}（共 ${models.length}）`}
           />
           <div className="space-y-3">
             {visible.map((group) => (
