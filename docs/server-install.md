@@ -32,7 +32,7 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 | CentOS 7 / CentOS Stream / Rocky / AlmaLinux / RHEL | 同上（dnf / yum）；CentOS 7 用 el7 包（docker-ce 26.1，上游最后一批） |
 | Fedora | 同上（`fedora/<版本>` 源） |
 | Alibaba Cloud Linux 3 / TencentOS Server 3 | 同上（el8 包，docker-ce 26.1；依赖用系统自带源） |
-| 已有 podman + compose provider 的 Linux | 直接用 podman 承载，不另装 Docker；见下面「podman」 |
+| 只有 podman（+ compose provider）的 Linux | 用 podman 承载，不另装 Docker；见下面「podman」。同时有可用 Docker 时优先 Docker |
 | 其他 Linux | 先按 https://docs.docker.com/engine/install/ 自己装好 Docker Engine + Compose v2，再重跑 |
 | macOS | 需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
 | WSL2 的 Ubuntu | 与 Ubuntu 相同；systemd 是当前 Ubuntu 的默认值，不用手工开 |

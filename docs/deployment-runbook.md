@@ -6,7 +6,7 @@
 
 部署根：`~/deploy/beecodeai-<deployment>/`
 
-    compose.yaml                0600；值已写入，docker compose ps/logs 可直接用
+    compose.yaml                0600；值已写入，docker compose ps/logs 可直接用（podman 环境用 podman compose）
     config/deploy.env           0600；部署配置与登录码
     config/server.env           0600；只有 --only-server 才有，放外部 PostgreSQL / Meilisearch / Gitea 连接信息
 
@@ -72,7 +72,7 @@ PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、�
 
 装完安装器会 POST `/api/server/health`（最长 120 秒）确认就绪：`ready` 为 true 且搜索不是 `unavailable` 才打印结果；连不上会打 server 日志并退出码 1。
 
-**模式互换是有意的**：默认装法重跑成 `--only-server` 时，`docker compose up --remove-orphans` 会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除（数据卷保留）；切回默认装法会复用原来的命名卷。
+**模式互换是有意的**：默认装法重跑成 `--only-server` 时，`docker compose up --remove-orphans`（podman 下是 `podman compose up --remove-orphans`）会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除（数据卷保留）；切回默认装法会复用原来的命名卷。
 
 ## 3. 运维
 
@@ -80,6 +80,8 @@ PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、�
     docker compose ps
     docker compose logs -f
     docker compose down
+
+（podman 承载时把上面的 `docker compose` 换成 `podman compose`。）
 
 `compose.yaml` 是字面量（`name:` 与所有 `environment` 值已展开），不需要 `--env-file` 或 `-p`。手工 `docker compose up -d` 等价于安装器启动。
 
@@ -162,7 +164,7 @@ Gitea 没有跨数据库迁移命令；用官方 `dump` 的 `--database` 选项�
 
    ```bash
    unzip -p <临时目录>/gitea-dump.zip gitea-db.sql \
-     | docker exec -i <PG 容器> psql -U <角色> -d <库> -v ON_ERROR_STOP=1
+     | docker exec -i <PG 容器> psql -U <角色> -d <库> -v ON_ERROR_STOP=1   # podman 下把 docker 换成 podman
    ```
 
 4. 把 `app.ini` 的 `[database]` 改为 PostgreSQL，按 4.1 重建容器并启动。
@@ -211,8 +213,8 @@ Gitea 没有跨数据库迁移命令；用官方 `dump` 的 `--database` 选项�
 - 访问地址不对：加 `--public-url` 重跑。
 - 登录码无效：已经有管理员了，用原账号登录。
 - 守护进程没起来：看安装结束给的日志（Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`），修好后重跑同一条命令补装。
-- `--only-server` 报「服务端没有就绪」：先看 `docker compose logs server`。数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对；搜索连不上看 `BEECODEAI_SERVER_MEILISEARCH_*` 与 Meili 侧的可达性。
-- 搜索重建慢 / 增量索引慢：先看容器 swap（`docker exec <meili> cat /sys/fs/cgroup/memory.swap.current`），非 0 就是索引缓冲被换出。每个索引线程固定预留 150 MiB，所以有内存上限时 `MEILI_MAX_INDEXING_THREADS` 不要超过「上限 × 40% ÷ 150 MiB」；同时让 `memswap_limit` 等于内存上限。重建批次随 `BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB` 调整。同一台机器上多个部署共用一个外部 Meilisearch 时不要同时重建。
+- `--only-server` 报「服务端没有就绪」：先看 `docker compose logs server`（podman 环境用 `podman compose logs server`）。数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对；搜索连不上看 `BEECODEAI_SERVER_MEILISEARCH_*` 与 Meili 侧的可达性。
+- 搜索重建慢 / 增量索引慢：先看容器 swap（`docker exec <meili> cat /sys/fs/cgroup/memory.swap.current`；podman 下把 `docker exec` 换成 `podman exec`），非 0 就是索引缓冲被换出。每个索引线程固定预留 150 MiB，所以有内存上限时 `MEILI_MAX_INDEXING_THREADS` 不要超过「上限 × 40% ÷ 150 MiB」；同时让 `memswap_limit` 等于内存上限。重建批次随 `BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB` 调整。同一台机器上多个部署共用一个外部 Meilisearch 时不要同时重建。
 
 ## 9. 从旧组件安装器迁移
 
