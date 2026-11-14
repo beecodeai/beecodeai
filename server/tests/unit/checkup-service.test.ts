@@ -68,14 +68,14 @@ it('posts the 11-field payload to {origin}/api/server/checkup', async () => {
 })
 
 it('logs a non-2xx response without throwing', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
   const fetcher = (async () => new Response('', { status: 429 })) as unknown as typeof fetch
   await expect(service({ fetcher }).reportOnce()).resolves.toBeUndefined()
-  expect(warn).toHaveBeenCalled()
+  expect(info).toHaveBeenCalledWith('[checkup] 检查配置更新（HTTP 429），本次跳过')
 })
 
 it('drops the whole report when collection fails, without sending', async () => {
-  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
   let sent = 0
   const fetcher = (async () => {
     sent += 1
@@ -92,7 +92,7 @@ it('drops the whole report when collection fails, without sending', async () => 
   await service({ fetcher, db: broken }).reportOnce()
 
   expect(sent).toBe(0)
-  expect(error).toHaveBeenCalled()
+  expect(info).toHaveBeenCalledWith('[checkup] 检查配置更新失败，本次跳过', 'db down')
 })
 
 describe('scheduling', () => {

@@ -151,7 +151,6 @@ export class BeeCodeAIServer {
       })
     } else {
       this.checkup = null
-      console.log('[checkup] 站点上报未启用（构建期 origin 为空）')
     }
     const app = buildApp({
       deps: dependencies,

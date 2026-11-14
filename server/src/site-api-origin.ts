@@ -12,8 +12,6 @@ export const SITE_API_ORIGIN =
 export function assertReportBuildServerId(origin: string, serverId: string | null): void {
   if (origin === '' || serverId !== null) return
   throw new Error(
-    '报告构建必须由安装脚本/APP 注入 BEECODEAI_SERVER_ID：站点上报已启用（' +
-      origin +
-      '），但环境变量缺失或超长',
+    '缺少 BEECODEAI_SERVER_ID，服务无法启动：请用安装脚本/APP 重新安装，或补上该环境变量',
   )
 }

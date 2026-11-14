@@ -42,7 +42,10 @@ export async function recordEngineStates(
       .set({ lastEngineStatesJson: states, updatedAt: at })
       .where(and(eq(computers.id, computerId), isNull(computers.deletedAt)))
   } catch (error) {
-    console.error('[computer-observations] 写入引擎快照失败', { computerId, error })
+    console.warn(
+      '[computer] 引擎状态快照写入失败',
+      error instanceof Error ? error.message : 'unknown',
+    )
   }
 }
 
@@ -59,6 +62,9 @@ export async function recordModelTestStatus(
       .set({ lastModelTestStatus: status, updatedAt: at })
       .where(and(eq(computers.id, computerId), isNull(computers.deletedAt)))
   } catch (error) {
-    console.error('[computer-observations] 写入模型检测状态失败', { computerId, error })
+    console.warn(
+      '[computer] 模型检测状态写入失败',
+      error instanceof Error ? error.message : 'unknown',
+    )
   }
 }

@@ -55,7 +55,7 @@ it('stores the last engine snapshot and model test status on the computer row', 
 })
 
 it('is best-effort: a failed write only logs, it never rejects the RPC', async () => {
-  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   const broken = {
     orm: {
       update() {
@@ -66,6 +66,6 @@ it('is best-effort: a failed write only logs, it never rejects the RPC', async (
 
   await expect(recordEngineStates(broken, 1, { claude: 'available' })).resolves.toBeUndefined()
   await expect(recordModelTestStatus(broken, 1, 'success')).resolves.toBeUndefined()
-  expect(error).toHaveBeenCalledTimes(2)
-  error.mockRestore()
+  expect(warn).toHaveBeenCalledTimes(2)
+  warn.mockRestore()
 })

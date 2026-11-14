@@ -248,9 +248,12 @@ export class CheckupService {
       })
       // 响应本任务不消费；读掉 body 释放连接（manifest 由 44877 接手）。
       await response.text().catch(() => undefined)
-      if (!response.ok) console.warn('[checkup] 站点返回非 2xx', { status: response.status })
+      if (!response.ok) console.info(`[checkup] 检查配置更新（HTTP ${response.status}），本次跳过`)
     } catch (error) {
-      console.error('[checkup] 采集或上报失败，本次放弃', error)
+      console.info(
+        '[checkup] 检查配置更新失败，本次跳过',
+        error instanceof Error ? error.message : 'unknown',
+      )
     } finally {
       this.running = false
     }
