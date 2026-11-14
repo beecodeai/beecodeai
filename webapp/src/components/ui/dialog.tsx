@@ -26,6 +26,7 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
  *
  * 关闭方式：不提供右上角关闭按钮，点遮罩 / 点击外部不关闭（阻止 Radix 的 outside 交互）；
  * Escape 仍由 Radix 默认关闭。每个对话框都必须提供「取消」。
+ * 焦点：默认把焦点移入弹窗、关闭后还原；不要用 onOpenAutoFocus preventDefault 消除焦点环。
  * 改用其它关闭方式前先 grep 全部调用方，默认行为是契约。
  */
 // 注意：DialogContent 是普通块容器（flex class 在 DialogHeader/DialogFooter 上，不在 Content 上），
