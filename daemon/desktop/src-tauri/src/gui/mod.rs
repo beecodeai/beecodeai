@@ -1559,6 +1559,17 @@ pub fn run(start_hidden: bool) {
             let mut tray = tauri::tray::TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip(&app_name);
+            #[cfg(target_os = "macos")]
+            {
+                // 菜单栏用单色模板图；tray-icon 在 macOS 固定把图标高度设为 18pt，
+                // 36px 位图正好是 2x。
+                tray = tray
+                    .icon(tauri::image::Image::from_bytes(include_bytes!(
+                        "../../icons/tray-template.png"
+                    ))?)
+                    .icon_as_template(true);
+            }
+            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -1626,8 +1637,15 @@ pub fn run(start_hidden: bool) {
             local_server_sharing_disable,
             local_server_sharing_start_iphlpsvc
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running BeeCodeAI desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building BeeCodeAI desktop")
+        .run(|_app_handle, _event| {
+            // 关闭窗口只是 hide；点 Dock 图标时 macOS 发 Reopen，把它拉回前台。
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main_window(_app_handle);
+            }
+        });
 }
 
 #[cfg(test)]

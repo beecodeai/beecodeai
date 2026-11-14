@@ -28,6 +28,15 @@ export function isTauri(): boolean {
 }
 
 /**
+ * 是否 macOS 桌面壳。客户端更新只对 Windows 正式包开放；
+ * macOS 的 WKWebView UA 固定带 Macintosh，用来在壳内区分系统。
+ */
+export function isMacosTauri(): boolean {
+  if (!isTauri() || typeof navigator === 'undefined') return false
+  return navigator.userAgent.includes('Macintosh')
+}
+
+/**
  * 主指针是否为触摸（手机 / 平板）。
  *
  * 触摸设备聚焦文本输入会弹出软键盘，鼠标 / 触控板不会。

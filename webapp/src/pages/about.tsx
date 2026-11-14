@@ -19,12 +19,13 @@ import { errorText } from '@/lib/sdk'
 import { useCloudConfig } from '@/services/cloud-config'
 import { controlPlane, type UpdateStatus } from '@/services/control-plane'
 import { hasLocalRuntime } from '@/services/local-runtime'
-import { isTauri } from '@/utils/platform'
+import { isMacosTauri, isTauri } from '@/utils/platform'
 
 export function AboutPage() {
   const { serverBuild } = useAppRuntime()
   const { manifest, status } = useCloudConfig()
-  const showUpdate = isTauri() && !hasLocalRuntime()
+  // macOS 不提供客户端自动更新，整块不显示；Windows 正式包保留。
+  const showUpdate = isTauri() && !hasLocalRuntime() && !isMacosTauri()
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
