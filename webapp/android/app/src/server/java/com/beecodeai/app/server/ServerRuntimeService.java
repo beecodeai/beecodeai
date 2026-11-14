@@ -131,8 +131,6 @@ public class ServerRuntimeService extends Service {
                 return "search.start_failed";
             case "server":
                 return "server.start_failed";
-            case "daemon":
-                return "daemon.bootstrap_failed";
             default:
                 return "runtime.install_failed";
         }
@@ -450,7 +448,7 @@ public class ServerRuntimeService extends Service {
         state = STATE_INSTALLING;
         detail = "正在准备运行环境…";
         File logFile = new File(getFilesDir(), "runtime-spike.log");
-        // 未归类异常按当前阶段落到 runtime/database/search/server/daemon，避免一律 internal.crashed。
+        // 未归类异常按当前阶段落到 runtime/database/search/server，避免一律 internal.crashed。
         String phase = "runtime";
         try (FileOutputStream log = new FileOutputStream(logFile, true)) {
             writeLog(log, "\n===== start " + now() + " =====");
@@ -589,7 +587,6 @@ public class ServerRuntimeService extends Service {
                 return;
             }
             if (cancelled || failIfServerExited(server)) return;
-            phase = "daemon";
             startDaemon(root, dataRoot, log, true);
             state = STATE_RUNNING;
             detail = "服务已启动" + (searchReady && !searchDown ? "" : " · 搜索不可用");
