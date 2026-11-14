@@ -26,7 +26,6 @@ function summaryFixture(overrides: Partial<PerformanceSummary['totals']> = {}): 
       ...overrides,
     },
     firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
-    outputSpeed: { tokensPerSecond: null, sampleCount: 0 },
     traffic: {
       requestBytes: 0,
       responseBytes: 0,

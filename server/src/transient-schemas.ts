@@ -407,6 +407,26 @@ const performanceQuantiles = inbound({
   p99: z.number().nullable(),
   sampleCount: z.number().int().nonnegative(),
 })
+const performanceMetrics = inbound({
+  firstOutput: performanceQuantiles,
+  requestTotal: performanceQuantiles,
+  requestBodySent: performanceQuantiles,
+  requestSize: performanceQuantiles,
+  inputTokens: performanceQuantiles,
+  thinkingTokens: performanceQuantiles,
+  visibleTokens: performanceQuantiles,
+  visibleTokensPerSecond: z.number().nullable(),
+  thinkingShare: z.number().nullable(),
+  cacheHitRate: z.number().nullable(),
+})
+const performanceTokenTotals = inbound({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  thinkingTokens: z.number().nullable(),
+  visibleTokens: z.number(),
+  cacheReadTokens: z.number(),
+  cacheWriteTokens: z.number(),
+})
 const performanceGroup = inbound({
   key: z.string(),
   providerId: z.number().nullable(),
@@ -417,7 +437,7 @@ const performanceGroup = inbound({
   completed: z.number().int().nonnegative(),
   successRate: z.number().nullable(),
   firstModelEvent: performanceQuantiles,
-  tokensPerSecond: z.number().nullable(),
+  metrics: performanceMetrics,
   requestBytes: z.number(),
   responseBytes: z.number(),
   inputTokens: z.number().default(0),
@@ -439,10 +459,8 @@ export const performanceSummaryResponse = inbound({
     otherRequests: z.number().int().nonnegative(),
   }),
   firstModelEvent: performanceQuantiles,
-  outputSpeed: inbound({
-    tokensPerSecond: z.number().nullable(),
-    sampleCount: z.number().int().nonnegative(),
-  }),
+  metrics: performanceMetrics,
+  tokens: performanceTokenTotals,
   traffic: inbound({
     requestBytes: z.number(),
     responseBytes: z.number(),
@@ -476,7 +494,7 @@ export const performanceSummaryResponse = inbound({
       bucketStart: z.number(),
       requests: z.number().int().nonnegative(),
       failures: z.number().int().nonnegative(),
-      firstModelEventP95: z.number().nullable(),
+      firstOutputP50: z.number().nullable(),
     }),
   ),
 })
@@ -496,6 +514,7 @@ const performanceRecord = inbound({
   upstreamHeadersMs: z.number().nullable(),
   firstBodyByteMs: z.number().nullable(),
   firstModelEventMs: z.number().nullable(),
+  firstOutputEventMs: z.number().nullable(),
   generationMs: z.number().nullable(),
   totalMs: z.number().nullable(),
   streamGapMaxMs: z.number().nullable(),
@@ -515,6 +534,8 @@ const performanceRecord = inbound({
   cacheReadTokens: z.number().nullable(),
   cacheWriteTokens: z.number().nullable(),
   reasoningTokens: z.number().nullable(),
+  visibleOutputBytes: z.number().int().nonnegative(),
+  requestBodySentMs: z.number().nullable(),
   requestBytes: z.number(),
   responseBytes: z.number(),
   requestHeaderBytes: z.number(),

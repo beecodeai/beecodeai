@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS performance_records (
   upstreamHeadersMs      INTEGER,
   firstBodyByteMs        INTEGER,
   firstModelEventMs      INTEGER,
+  firstOutputEventMs     INTEGER,     -- 首个可见输出（不含 thinking）
   generationMs           INTEGER,
   totalMs                INTEGER,
   streamGapMaxMs         INTEGER,
@@ -33,6 +34,8 @@ CREATE TABLE IF NOT EXISTS performance_records (
   cacheReadTokens        INTEGER,
   cacheWriteTokens       INTEGER,
   reasoningTokens        INTEGER,
+  visibleOutputBytes     INTEGER NOT NULL DEFAULT 0, -- 可见输出 UTF-8 字节
+  requestBodySentMs      INTEGER,     -- 请求体交给 fetch 的时间（本地发出下限）
   requestBytes           INTEGER NOT NULL DEFAULT 0,
   responseBytes          INTEGER NOT NULL DEFAULT 0,
   requestHeaderBytes     INTEGER NOT NULL DEFAULT 0,

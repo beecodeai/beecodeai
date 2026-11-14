@@ -14,6 +14,34 @@ import { PerformanceModelDetail } from '@/pages/performance/model-detail'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
 
+const quantiles = (p50: number, p95: number, p99 = p95) => ({ p50, p95, p99, sampleCount: 4 })
+
+function metrics() {
+  return {
+    firstOutput: quantiles(100, 200),
+    requestTotal: quantiles(300, 500),
+    requestBodySent: quantiles(10, 30),
+    requestSize: quantiles(1000, 2000),
+    inputTokens: quantiles(100, 200),
+    thinkingTokens: quantiles(20, 40),
+    visibleTokens: quantiles(50, 80),
+    visibleTokensPerSecond: 10,
+    thinkingShare: 0.3,
+    cacheHitRate: 0.2,
+  }
+}
+
+function tokenTotals() {
+  return {
+    inputTokens: 1000,
+    outputTokens: 100,
+    thinkingTokens: 20,
+    visibleTokens: 80,
+    cacheReadTokens: 200,
+    cacheWriteTokens: 0,
+  }
+}
+
 function summaryFixture(compression: Record<string, number>): PerformanceSummary {
   return {
     since: 0,
@@ -29,7 +57,8 @@ function summaryFixture(compression: Record<string, number>): PerformanceSummary
       otherRequests: 0,
     },
     firstModelEvent: { p50: 100, p95: 200, p99: 300, sampleCount: 4 },
-    outputSpeed: { tokensPerSecond: 10, sampleCount: 4 },
+    metrics: metrics(),
+    tokens: tokenTotals(),
     traffic: {
       requestBytes: 4000,
       responseBytes: 20000,
@@ -49,7 +78,7 @@ function summaryFixture(compression: Record<string, number>): PerformanceSummary
         completed: 4,
         successRate: 1,
         firstModelEvent: { p50: 100, p95: 200, p99: 300, sampleCount: 4 },
-        tokensPerSecond: 10,
+        metrics: metrics(),
         requestBytes: 4000,
         responseBytes: 20000,
         inputTokens: 100,
@@ -72,7 +101,7 @@ beforeEach(() => {
 })
 
 describe('PerformanceModelDetail', () => {
-  it('Token 与流量展示压缩分布', async () => {
+  it('展示输出拆分、输入与请求发出，不再展示压缩', async () => {
     summary.mockResolvedValue(summaryFixture({ none: 2, br: 2 }))
     list.mockResolvedValue({ items: [], total: 0 })
     render(
@@ -84,7 +113,12 @@ describe('PerformanceModelDetail', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(await screen.findByText('压缩')).toBeInTheDocument()
-    expect(screen.getByText('无 2 · br 2')).toBeInTheDocument()
+    expect(await screen.findByText('首可见输出 P50/P95')).toBeInTheDocument()
+    expect(screen.getByText('请求发出 P50/P95')).toBeInTheDocument()
+    expect(screen.getByText('思考 tokens P50/P95')).toBeInTheDocument()
+    expect(screen.getByText('输入 Tokens P50/P95')).toBeInTheDocument()
+    expect(screen.getByText('思考 tokens（合计）')).toBeInTheDocument()
+    expect(screen.getByText('可见 tokens（合计）')).toBeInTheDocument()
+    expect(screen.queryByText('压缩')).not.toBeInTheDocument()
   })
 })

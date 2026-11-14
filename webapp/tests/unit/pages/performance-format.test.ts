@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  cacheHitRate,
   formatBytes,
   formatPercent,
   formatTokens,
@@ -16,13 +15,6 @@ describe('performance format', () => {
     expect(formatBytes(2.3 * 1024 * 1024 * 1024)).toBe('2.3 GB')
     expect(formatBytes(300)).toBe('300 B')
     expect(formatBytes(null)).toBe('—')
-  })
-
-  it('缓存命中率 = 缓存读 ÷ 输入，输入为 0 时返回 null', () => {
-    expect(cacheHitRate(400, 1000)).toBeCloseTo(0.4)
-    expect(cacheHitRate(0, 1000)).toBeNull()
-    expect(cacheHitRate(400, 0)).toBeNull()
-    expect(cacheHitRate(null, 1000)).toBeNull()
   })
 
   it('客户端中断有独立文案，且与成功率口径一致', () => {

@@ -45,6 +45,49 @@ export interface Quantiles {
   sampleCount: number
 }
 
+/** 旧性能库自举升级：CREATE TABLE IF NOT EXISTS 不会给已有库补列。 */
+const PERFORMANCE_COLUMN_MIGRATIONS: ReadonlyArray<{ name: string; ddl: string }> = [
+  { name: 'firstOutputEventMs', ddl: 'INTEGER' },
+  { name: 'visibleOutputBytes', ddl: 'INTEGER NOT NULL DEFAULT 0' },
+  { name: 'requestBodySentMs', ddl: 'INTEGER' },
+]
+
+function ensurePerformanceColumns(db: Database): void {
+  const existing = new Set(
+    (db.prepare('PRAGMA table_info(performance_records)').all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    ),
+  )
+  for (const migration of PERFORMANCE_COLUMN_MIGRATIONS) {
+    if (existing.has(migration.name)) continue
+    db.exec('ALTER TABLE performance_records ADD COLUMN ' + migration.name + ' ' + migration.ddl)
+    existing.add(migration.name)
+  }
+}
+
+export interface PerformanceMetrics {
+  firstOutput: Quantiles
+  requestTotal: Quantiles
+  requestBodySent: Quantiles
+  requestSize: Quantiles
+  inputTokens: Quantiles
+  thinkingTokens: Quantiles
+  visibleTokens: Quantiles
+  visibleTokensPerSecond: number | null
+  thinkingShare: number | null
+  cacheHitRate: number | null
+}
+
+export interface PerformanceTokenTotals {
+  inputTokens: number
+  outputTokens: number
+  /** 没有 Provider 拆分时为 null，不把未知当 0。 */
+  thinkingTokens: number | null
+  visibleTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
 export interface PerformanceGroup {
   key: string
   providerId: number | null
@@ -55,7 +98,7 @@ export interface PerformanceGroup {
   completed: number
   successRate: number | null
   firstModelEvent: Quantiles
-  tokensPerSecond: number | null
+  metrics: PerformanceMetrics
   requestBytes: number
   responseBytes: number
   inputTokens: number
@@ -67,7 +110,7 @@ export interface PerformanceTrendBucket {
   bucketStart: number
   requests: number
   failures: number
-  firstModelEventP95: number | null
+  firstOutputP50: number | null
 }
 
 export interface PerformanceSummary {
@@ -88,7 +131,8 @@ export interface PerformanceSummary {
     otherRequests: number
   }
   firstModelEvent: Quantiles
-  outputSpeed: { tokensPerSecond: number | null; sampleCount: number }
+  metrics: PerformanceMetrics
+  tokens: PerformanceTokenTotals
   traffic: {
     requestBytes: number
     responseBytes: number
@@ -125,6 +169,7 @@ interface PerformanceRow {
   upstreamHeadersMs: number | null
   firstBodyByteMs: number | null
   firstModelEventMs: number | null
+  firstOutputEventMs: number | null
   generationMs: number | null
   totalMs: number | null
   streamGapMaxMs: number | null
@@ -136,6 +181,8 @@ interface PerformanceRow {
   cacheReadTokens: number | null
   cacheWriteTokens: number | null
   reasoningTokens: number | null
+  visibleOutputBytes: number
+  requestBodySentMs: number | null
   requestBytes: number
   responseBytes: number
   requestHeaderBytes: number
@@ -156,6 +203,126 @@ function rowToRecord(row: PerformanceRow): PerformanceRecord {
     responseCompression: row.responseCompression as PerformanceRecord['responseCompression'],
     proxyMode: row.proxyMode as ProxyMode,
     isStream: row.isStream === null ? null : row.isStream === 1,
+    firstOutputEventMs: row.firstOutputEventMs ?? null,
+    visibleOutputBytes: row.visibleOutputBytes ?? 0,
+    requestBodySentMs: row.requestBodySentMs ?? null,
+  }
+}
+
+const PERF_BYTES_PER_TOKEN = 4.5
+
+/** 可见 tokens：Provider 拆分优先；否则按可见输出 UTF-8 字节 ÷ 4.5 估算。 */
+function visibleTokensOf(row: PerformanceRow): number | null {
+  if (row.outputTokens !== null && row.reasoningTokens !== null) {
+    return Math.max(0, row.outputTokens - row.reasoningTokens)
+  }
+  if (row.visibleOutputBytes > 0) return Math.round(row.visibleOutputBytes / PERF_BYTES_PER_TOKEN)
+  return null
+}
+
+/** 可见输出时长：请求结束 - 首个可见输出。 */
+function visibleDurationOf(row: PerformanceRow): number | null {
+  if (row.totalMs === null || row.firstOutputEventMs === null) return null
+  if (row.totalMs < row.firstOutputEventMs) return null
+  return row.totalMs - row.firstOutputEventMs
+}
+
+function inputTotalOf(row: PerformanceRow): number | null {
+  return row.inputTokens
+}
+
+/** 一次聚合里同时收集分位数、速度、占比与 token 总量，summary 与 byModel 共用。 */
+class MetricsAccumulator {
+  private readonly firstOutput: number[] = []
+  private readonly requestTotal: number[] = []
+  private readonly requestBodySent: number[] = []
+  private readonly requestSize: number[] = []
+  private readonly inputTokens: number[] = []
+  private readonly thinkingTokens: number[] = []
+  private readonly visibleTokens: number[] = []
+  private visibleMs = 0
+  private visibleTokenSum = 0
+  private thinkingSum = 0
+  private splitOutputSum = 0
+  private splitSamples = 0
+  private cacheReadSum = 0
+  private inputTotalSum = 0
+  private inputSampleCount = 0
+  private outputTotalSum = 0
+  private cacheWriteSum = 0
+  private thinkingTotalSum = 0
+  private thinkingTotalSamples = 0
+  private visibleTotalSum = 0
+
+  add(row: PerformanceRow): void {
+    if (row.outcome !== 'completed') return
+    const inputTotal = inputTotalOf(row)
+    if (row.firstOutputEventMs !== null) this.firstOutput.push(row.firstOutputEventMs)
+    if (row.totalMs !== null) this.requestTotal.push(row.totalMs)
+    if (row.requestBodySentMs !== null) this.requestBodySent.push(row.requestBodySentMs)
+    this.requestSize.push(row.requestBytes)
+    if (inputTotal !== null) {
+      this.inputTokens.push(inputTotal)
+      this.inputTotalSum += inputTotal
+      this.inputSampleCount += 1
+    }
+    if (row.reasoningTokens !== null) {
+      this.thinkingTokens.push(row.reasoningTokens)
+      this.thinkingSum += row.reasoningTokens
+      this.thinkingTotalSum += row.reasoningTokens
+      this.thinkingTotalSamples += 1
+    }
+    const visible = visibleTokensOf(row)
+    if (visible !== null) {
+      this.visibleTokens.push(visible)
+      this.visibleTotalSum += visible
+      const duration = visibleDurationOf(row)
+      if (duration !== null && duration > 0) {
+        this.visibleMs += duration
+        this.visibleTokenSum += visible
+      }
+    }
+    if (row.outputTokens !== null) {
+      this.outputTotalSum += row.outputTokens
+      if (row.reasoningTokens !== null) {
+        this.splitOutputSum += row.outputTokens
+        this.splitSamples += 1
+      }
+    }
+    this.cacheReadSum += row.cacheReadTokens ?? 0
+    this.cacheWriteSum += row.cacheWriteTokens ?? 0
+  }
+
+  finish(): { metrics: PerformanceMetrics; tokens: PerformanceTokenTotals } {
+    return {
+      metrics: {
+        firstOutput: computeQuantiles(this.firstOutput),
+        requestTotal: computeQuantiles(this.requestTotal),
+        requestBodySent: computeQuantiles(this.requestBodySent),
+        requestSize: computeQuantiles(this.requestSize),
+        inputTokens: computeQuantiles(this.inputTokens),
+        thinkingTokens: computeQuantiles(this.thinkingTokens),
+        visibleTokens: computeQuantiles(this.visibleTokens),
+        visibleTokensPerSecond:
+          this.visibleMs > 0 ? this.visibleTokenSum / (this.visibleMs / 1000) : null,
+        thinkingShare:
+          this.splitSamples > 0 && this.splitOutputSum > 0
+            ? this.thinkingSum / this.splitOutputSum
+            : null,
+        cacheHitRate:
+          this.inputTotalSum > 0 && this.inputSampleCount > 0
+            ? this.cacheReadSum / this.inputTotalSum
+            : null,
+      },
+      tokens: {
+        inputTokens: this.inputTotalSum,
+        outputTokens: this.outputTotalSum,
+        thinkingTokens: this.thinkingTotalSamples > 0 ? this.thinkingTotalSum : null,
+        visibleTokens: this.visibleTotalSum,
+        cacheReadTokens: this.cacheReadSum,
+        cacheWriteTokens: this.cacheWriteSum,
+      },
+    }
   }
 }
 
@@ -168,6 +335,25 @@ function computeQuantiles(values: number[]): Quantiles {
   if (sorted.length === 0) return { p50: null, p95: null, p99: null, sampleCount: 0 }
   const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * q))]
   return { p50: at(0.5), p95: at(0.95), p99: at(0.99), sampleCount: sorted.length }
+}
+
+function emptyQuantiles(): Quantiles {
+  return { p50: null, p95: null, p99: null, sampleCount: 0 }
+}
+
+function emptyMetrics(): PerformanceMetrics {
+  return {
+    firstOutput: emptyQuantiles(),
+    requestTotal: emptyQuantiles(),
+    requestBodySent: emptyQuantiles(),
+    requestSize: emptyQuantiles(),
+    inputTokens: emptyQuantiles(),
+    thinkingTokens: emptyQuantiles(),
+    visibleTokens: emptyQuantiles(),
+    visibleTokensPerSecond: null,
+    thinkingShare: null,
+    cacheHitRate: null,
+  }
 }
 
 function successRate(completed: number, denominator: number): number | null {
@@ -236,6 +422,7 @@ export class PerformanceStore {
       if (!this.readOnly) {
         this.db.exec(PERFORMANCE_WAL_PRAGMAS)
         this.db.exec(PERFORMANCE_TABLE_DDL)
+        ensurePerformanceColumns(this.db)
         this.db.exec(PERFORMANCE_INDEXES_DDL)
       }
     } catch (error) {
@@ -253,12 +440,13 @@ export class PerformanceStore {
           `INSERT INTO performance_records (
         startedAt, sessionId, taskId, agentId, runtimeType, providerId, modelApi,
         requestedModel, responseModel, endpointClass, isStream, upstreamHeadersMs, firstBodyByteMs,
-        firstModelEventMs, generationMs, totalMs, streamGapMaxMs, outcome, httpStatus, errorClass,
+        firstModelEventMs, firstOutputEventMs, generationMs, totalMs, streamGapMaxMs, outcome, httpStatus, errorClass,
         inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens,
+        visibleOutputBytes, requestBodySentMs,
         requestBytes, responseBytes, requestHeaderBytes, responseHeaderBytes, responseCompression,
         proxyMode, proxySource, requestPath, upstreamRequestId, timezone
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )`,
         )
   }
@@ -306,6 +494,7 @@ export class PerformanceStore {
       record.upstreamHeadersMs,
       record.firstBodyByteMs,
       record.firstModelEventMs,
+      record.firstOutputEventMs ?? null,
       record.generationMs,
       record.totalMs,
       record.streamGapMaxMs,
@@ -317,6 +506,8 @@ export class PerformanceStore {
       record.cacheReadTokens,
       record.cacheWriteTokens,
       record.reasoningTokens,
+      record.visibleOutputBytes ?? 0,
+      record.requestBodySentMs ?? null,
       record.requestBytes,
       record.responseBytes,
       record.requestHeaderBytes,
@@ -412,9 +603,8 @@ export class PerformanceStore {
   ): PerformanceGroup[] {
     type Accumulator = PerformanceGroup & {
       _firstEventValues: number[]
-      _outputTokens: number
-      _generationMs: number
       _cancelled: number
+      _metrics: MetricsAccumulator
     }
     const buckets = new Map<string, Accumulator>()
     for (const row of rows) {
@@ -431,21 +621,21 @@ export class PerformanceStore {
           completed: 0,
           successRate: null,
           firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
-          tokensPerSecond: null,
+          metrics: emptyMetrics(),
           requestBytes: 0,
           responseBytes: 0,
           inputTokens: 0,
           cacheReadTokens: 0,
           outputTokens: 0,
           _firstEventValues: [],
-          _outputTokens: 0,
-          _generationMs: 0,
           _cancelled: 0,
+          _metrics: new MetricsAccumulator(),
           ...listOf(row),
         }
         buckets.set(key, group)
       }
       group.requests += 1
+      group._metrics.add(row)
       if (row.outcome === 'completed') group.completed += 1
       if (row.outcome === 'cancelled') group._cancelled += 1
       group.requestBytes += row.requestBytes + row.requestHeaderBytes
@@ -455,19 +645,15 @@ export class PerformanceStore {
       group.outputTokens += row.outputTokens ?? 0
       if (row.outcome === 'completed' && row.firstModelEventMs !== null)
         group._firstEventValues.push(row.firstModelEventMs)
-      if (row.outputTokens !== null && row.generationMs !== null && row.generationMs > 0) {
-        group._outputTokens += row.outputTokens
-        group._generationMs += row.generationMs
-      }
     }
     const result: PerformanceGroup[] = []
     for (const group of buckets.values()) {
-      const { _firstEventValues, _outputTokens, _generationMs, _cancelled, ...rest } = group
+      const { _firstEventValues, _cancelled, _metrics, ...rest } = group
       result.push({
         ...rest,
         firstModelEvent: computeQuantiles(_firstEventValues),
+        metrics: _metrics.finish().metrics,
         successRate: successRate(group.completed, group.requests - _cancelled),
-        tokensPerSecond: _generationMs > 0 ? _outputTokens / (_generationMs / 1000) : null,
       })
     }
     return result
@@ -486,20 +672,17 @@ export class PerformanceStore {
     const completed = rows.filter((row) => row.outcome === 'completed').length
     const cancelled = rows.filter((row) => row.outcome === 'cancelled').length
     const firstEventValues: number[] = []
-    let outputTokens = 0
-    let generationMs = 0
+    const metricsAccumulator = new MetricsAccumulator()
+
     const compression: Record<string, number> = {}
     let requestBytes = 0
     let responseBytes = 0
     let requestHeaderBytes = 0
     let responseHeaderBytes = 0
     for (const row of rows) {
+      metricsAccumulator.add(row)
       if (row.outcome === 'completed' && row.firstModelEventMs !== null)
         firstEventValues.push(row.firstModelEventMs)
-      if (row.outputTokens !== null && row.generationMs !== null && row.generationMs > 0) {
-        outputTokens += row.outputTokens
-        generationMs += row.generationMs
-      }
       compression[row.responseCompression] = (compression[row.responseCompression] ?? 0) + 1
       requestBytes += row.requestBytes
       responseBytes += row.responseBytes
@@ -527,22 +710,26 @@ export class PerformanceStore {
 
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     const bucketMs = query.bucket === 'day' ? 86_400_000 : 3_600_000
-    const trendMap = new Map<number, { requests: number; failures: number; values: number[] }>()
+    const trendMap = new Map<
+      number,
+      { requests: number; failures: number; outputValues: number[] }
+    >()
     for (const row of rows) {
       const offset = tzOffsetMs(tz, row.startedAt)
       // 先换算到当地时刻取整，再换回 UTC：边界落在当地 00:00。
       const bucketStart = Math.floor((row.startedAt + offset) / bucketMs) * bucketMs - offset
       let bucket = trendMap.get(bucketStart)
       if (!bucket) {
-        bucket = { requests: 0, failures: 0, values: [] }
+        bucket = { requests: 0, failures: 0, outputValues: [] }
         trendMap.set(bucketStart, bucket)
       }
       bucket.requests += 1
       if (row.outcome !== 'completed' && row.outcome !== 'cancelled') bucket.failures += 1
-      if (row.outcome === 'completed' && row.firstModelEventMs !== null)
-        bucket.values.push(row.firstModelEventMs)
+      if (row.outcome === 'completed' && row.firstOutputEventMs !== null)
+        bucket.outputValues.push(row.firstOutputEventMs)
     }
 
+    const metricResult = metricsAccumulator.finish()
     return {
       since: query.since,
       until: query.until,
@@ -557,13 +744,8 @@ export class PerformanceStore {
         otherRequests,
       },
       firstModelEvent: computeQuantiles(firstEventValues),
-      outputSpeed: {
-        tokensPerSecond: generationMs > 0 ? outputTokens / (generationMs / 1000) : null,
-        sampleCount:
-          generationMs > 0
-            ? rows.filter((r) => r.outputTokens !== null && r.generationMs !== null).length
-            : 0,
-      },
+      metrics: metricResult.metrics,
+      tokens: metricResult.tokens,
       traffic: {
         requestBytes,
         responseBytes,
@@ -598,7 +780,7 @@ export class PerformanceStore {
           bucketStart,
           requests: bucket.requests,
           failures: bucket.failures,
-          firstModelEventP95: computeQuantiles(bucket.values).p95,
+          firstOutputP50: computeQuantiles(bucket.outputValues).p50,
         })),
     }
   }
@@ -741,7 +923,15 @@ export function emptyPerformanceSummary(
       otherRequests: 0,
     },
     firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
-    outputSpeed: { tokensPerSecond: null, sampleCount: 0 },
+    metrics: emptyMetrics(),
+    tokens: {
+      inputTokens: 0,
+      outputTokens: 0,
+      thinkingTokens: null,
+      visibleTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    },
     traffic: {
       requestBytes: 0,
       responseBytes: 0,

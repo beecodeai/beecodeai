@@ -9,6 +9,32 @@ const quantilesSchema = z
   })
   .strict()
 
+const metricsSchema = z
+  .object({
+    firstOutput: quantilesSchema,
+    requestTotal: quantilesSchema,
+    requestBodySent: quantilesSchema,
+    requestSize: quantilesSchema,
+    inputTokens: quantilesSchema,
+    thinkingTokens: quantilesSchema,
+    visibleTokens: quantilesSchema,
+    visibleTokensPerSecond: z.number().nullable(),
+    thinkingShare: z.number().nullable(),
+    cacheHitRate: z.number().nullable(),
+  })
+  .strict()
+
+const tokenTotalsSchema = z
+  .object({
+    inputTokens: z.number(),
+    outputTokens: z.number(),
+    thinkingTokens: z.number().nullable(),
+    visibleTokens: z.number(),
+    cacheReadTokens: z.number(),
+    cacheWriteTokens: z.number(),
+  })
+  .strict()
+
 const groupSchema = z
   .object({
     key: z.string(),
@@ -20,7 +46,7 @@ const groupSchema = z
     completed: z.number().int().nonnegative(),
     successRate: z.number().nullable(),
     firstModelEvent: quantilesSchema,
-    tokensPerSecond: z.number().nullable(),
+    metrics: metricsSchema,
     requestBytes: z.number(),
     responseBytes: z.number(),
     inputTokens: z.number(),
@@ -46,12 +72,8 @@ export const PerformanceSummarySchema = z
       })
       .strict(),
     firstModelEvent: quantilesSchema,
-    outputSpeed: z
-      .object({
-        tokensPerSecond: z.number().nullable(),
-        sampleCount: z.number().int().nonnegative(),
-      })
-      .strict(),
+    metrics: metricsSchema,
+    tokens: tokenTotalsSchema,
     traffic: z
       .object({
         requestBytes: z.number(),
@@ -88,7 +110,7 @@ export const PerformanceSummarySchema = z
           bucketStart: z.number(),
           requests: z.number().int().nonnegative(),
           failures: z.number().int().nonnegative(),
-          firstModelEventP95: z.number().nullable(),
+          firstOutputP50: z.number().nullable(),
         })
         .strict(),
     ),
@@ -112,6 +134,7 @@ const performanceRecordSchema = z
     upstreamHeadersMs: z.number().nullable(),
     firstBodyByteMs: z.number().nullable(),
     firstModelEventMs: z.number().nullable(),
+    firstOutputEventMs: z.number().nullable(),
     generationMs: z.number().nullable(),
     totalMs: z.number().nullable(),
     streamGapMaxMs: z.number().nullable(),
@@ -131,6 +154,8 @@ const performanceRecordSchema = z
     cacheReadTokens: z.number().nullable(),
     cacheWriteTokens: z.number().nullable(),
     reasoningTokens: z.number().nullable(),
+    visibleOutputBytes: z.number().int().nonnegative(),
+    requestBodySentMs: z.number().nullable(),
     requestBytes: z.number(),
     responseBytes: z.number(),
     requestHeaderBytes: z.number(),

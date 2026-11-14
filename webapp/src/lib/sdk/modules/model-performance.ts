@@ -26,6 +26,28 @@ export interface PerformanceQuantiles {
   sampleCount: number
 }
 
+export interface PerformanceMetrics {
+  firstOutput: PerformanceQuantiles
+  requestTotal: PerformanceQuantiles
+  requestBodySent: PerformanceQuantiles
+  requestSize: PerformanceQuantiles
+  inputTokens: PerformanceQuantiles
+  thinkingTokens: PerformanceQuantiles
+  visibleTokens: PerformanceQuantiles
+  visibleTokensPerSecond: number | null
+  thinkingShare: number | null
+  cacheHitRate: number | null
+}
+
+export interface PerformanceTokenTotals {
+  inputTokens: number
+  outputTokens: number
+  thinkingTokens: number | null
+  visibleTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
 export interface PerformanceGroup {
   key: string
   providerId: number | null
@@ -36,7 +58,7 @@ export interface PerformanceGroup {
   completed: number
   successRate: number | null
   firstModelEvent: PerformanceQuantiles
-  tokensPerSecond: number | null
+  metrics: PerformanceMetrics
   requestBytes: number
   responseBytes: number
   inputTokens: number
@@ -48,7 +70,7 @@ export interface PerformanceTrendBucket {
   bucketStart: number
   requests: number
   failures: number
-  firstModelEventP95: number | null
+  firstOutputP50: number | null
 }
 
 export interface PerformanceSummary {
@@ -70,7 +92,8 @@ export interface PerformanceSummary {
     otherRequests: number
   }
   firstModelEvent: PerformanceQuantiles
-  outputSpeed: { tokensPerSecond: number | null; sampleCount: number }
+  metrics: PerformanceMetrics
+  tokens: PerformanceTokenTotals
   traffic: {
     requestBytes: number
     responseBytes: number
@@ -109,6 +132,7 @@ export interface PerformanceRecord {
   upstreamHeadersMs: number | null
   firstBodyByteMs: number | null
   firstModelEventMs: number | null
+  firstOutputEventMs: number | null
   generationMs: number | null
   totalMs: number | null
   streamGapMaxMs: number | null
@@ -120,6 +144,8 @@ export interface PerformanceRecord {
   cacheReadTokens: number | null
   cacheWriteTokens: number | null
   reasoningTokens: number | null
+  visibleOutputBytes: number
+  requestBodySentMs: number | null
   requestBytes: number
   responseBytes: number
   requestHeaderBytes: number

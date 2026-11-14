@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -129,6 +130,45 @@ describe('StreamObserver', () => {
     expect(result.firstModelEventAt).not.toBeNull()
   })
 
+  it('treats response.custom_tool_call_input.delta as visible output', () => {
+    const observer = new StreamObserver({ modelApi: 'openai.responses' })
+    observer.push(
+      sse([
+        { type: 'response.reasoning_summary_text.delta', delta: 'thinking' },
+        { type: 'response.custom_tool_call_input.delta', delta: '{"path":"a"}' },
+      ]),
+    )
+    const result = observer.finish()
+    expect(result.firstModelEventAt).not.toBeNull()
+    expect(result.firstOutputAt).not.toBeNull()
+    expect(result.visibleOutputBytes).toBe(Buffer.byteLength('{"path":"a"}'))
+  })
+
+  it('does not count reasoning summary as visible output', () => {
+    const observer = new StreamObserver({ modelApi: 'openai.responses' })
+    observer.push(sse([{ type: 'response.reasoning_summary_text.delta', delta: 'thinking' }]))
+    const result = observer.finish()
+    expect(result.firstModelEventAt).not.toBeNull()
+    expect(result.firstOutputAt).toBeNull()
+    expect(result.visibleOutputBytes).toBe(0)
+  })
+
+  it('reads anthropic thinking_tokens from output_tokens_details', () => {
+    const observer = new StreamObserver({ modelApi: 'anthropic.messages' })
+    observer.push(
+      sse([
+        { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'why' } },
+        {
+          type: 'message_delta',
+          usage: { output_tokens: 12, output_tokens_details: { thinking_tokens: 7 } },
+        },
+      ]),
+    )
+    const result = observer.finish()
+    expect(result.reasoningTokens).toBe(7)
+    expect(result.firstOutputAt).toBeNull()
+  })
+
   it('reads openai.responses usage from response.completed', () => {
     const observer = new StreamObserver({ modelApi: 'openai.responses' })
     observer.push(
@@ -202,6 +242,7 @@ describe('PerformanceStore', () => {
     upstreamHeadersMs: 10,
     firstBodyByteMs: 20,
     firstModelEventMs: 30,
+    firstOutputEventMs: 35,
     generationMs: 70,
     totalMs: 100,
     streamGapMaxMs: 5,
@@ -213,6 +254,8 @@ describe('PerformanceStore', () => {
     cacheReadTokens: 20,
     cacheWriteTokens: null,
     reasoningTokens: null,
+    visibleOutputBytes: 100,
+    requestBodySentMs: 25,
     requestBytes: 1000,
     responseBytes: 500,
     requestHeaderBytes: 100,
@@ -252,6 +295,59 @@ describe('PerformanceStore', () => {
     // 数据生命周期与 Task 无关：删除 Task 不清理记录；只按保留期清理。
     expect(store.deleteOlderThan(2_000)).toBe(3)
     expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(1)
+    store.close()
+  })
+
+  it('adds new columns to an existing performance db', () => {
+    const path = join(dir, 'migrate.db')
+    const first = new PerformanceStore({ dbPath: path, now: () => 2_000 })
+    first.close()
+    const raw = new Database(path)
+    for (const column of ['firstOutputEventMs', 'visibleOutputBytes', 'requestBodySentMs']) {
+      raw.exec('ALTER TABLE performance_records DROP COLUMN ' + column)
+    }
+    raw.close()
+    const upgraded = new PerformanceStore({ dbPath: path, now: () => 2_000 })
+    upgraded.enqueue(record({ firstOutputEventMs: 40, requestBodySentMs: 25 }))
+    upgraded.flush()
+    const summary = upgraded.summary({ since: 0, until: 10_000 }, 0, 0)
+    expect(summary.totals.requests).toBe(1)
+    expect(summary.metrics.firstOutput.p50).toBe(40)
+    expect(summary.metrics.requestBodySent.p50).toBe(25)
+    upgraded.close()
+  })
+
+  it('aggregates visible speed, thinking share, cache hit and request sent', () => {
+    const store = new PerformanceStore({ dbPath: join(dir, 'metrics.db'), now: () => 2_000 })
+    store.enqueue(
+      record({
+        firstModelEventMs: 30,
+        firstOutputEventMs: 40,
+        totalMs: 100,
+        outputTokens: 50,
+        reasoningTokens: 20,
+        visibleOutputBytes: 100,
+        requestBodySentMs: 25,
+        cacheReadTokens: 30,
+      }),
+    )
+    store.flush()
+    const summary = store.summary({ since: 0, until: 10_000 }, 0, 0)
+    expect(summary.metrics.firstOutput.p50).toBe(40)
+    expect(summary.metrics.requestTotal.p50).toBe(100)
+    expect(summary.metrics.requestBodySent.p50).toBe(25)
+    expect(summary.metrics.visibleTokens.p50).toBe(30)
+    expect(summary.metrics.visibleTokensPerSecond).toBe(500)
+    expect(summary.metrics.thinkingShare).toBeCloseTo(0.4)
+    expect(summary.metrics.cacheHitRate).toBeCloseTo(0.3)
+    expect(summary.tokens).toMatchObject({
+      inputTokens: 100,
+      outputTokens: 50,
+      thinkingTokens: 20,
+      visibleTokens: 30,
+      cacheReadTokens: 30,
+    })
+    expect(summary.byModel[0].metrics.firstOutput.p50).toBe(40)
     store.close()
   })
 

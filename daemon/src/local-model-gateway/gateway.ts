@@ -308,6 +308,7 @@ export class LocalModelGateway {
 
     // ── 请求体：流式 tee + 有界捕获 ────────────────────────────────
     let requestBytes = 0
+    let requestBodySentAt: number | null = null
     const captured: Uint8Array[] = []
     let capturedLength = 0
     const requestBody = request.body
@@ -318,6 +319,7 @@ export class LocalModelGateway {
         async pull(controller) {
           const next = await reader.read()
           if (next.done) {
+            requestBodySentAt = nowFn()
             controller.close()
             return
           }
@@ -407,6 +409,9 @@ export class LocalModelGateway {
         responseCompression: 'none',
         upstreamHeadersMs: nowFn() - startedAt,
         firstBodyByteMs: null,
+        firstOutputEventMs: null,
+        visibleOutputBytes: 0,
+        requestBodySentMs: requestBodySentAt === null ? null : requestBodySentAt - startedAt,
         totalMs: nowFn() - startedAt,
         upstreamRequestId: null,
         isStream: requestMeta.stream,
@@ -536,6 +541,10 @@ export class LocalModelGateway {
         responseCompression,
         upstreamHeadersMs,
         firstBodyByteMs,
+        firstOutputEventMs:
+          performance.firstOutputAt === null ? null : performance.firstOutputAt - startedAt,
+        visibleOutputBytes: performance.visibleOutputBytes,
+        requestBodySentMs: requestBodySentAt === null ? null : requestBodySentAt - startedAt,
         totalMs,
         upstreamRequestId,
         isStream,
@@ -611,6 +620,9 @@ export class LocalModelGateway {
     responseCompression: ResponseCompression
     upstreamHeadersMs: number
     firstBodyByteMs: number | null
+    firstOutputEventMs: number | null
+    visibleOutputBytes: number
+    requestBodySentMs: number | null
     totalMs: number
     upstreamRequestId: string | null
     isStream: boolean | null
@@ -641,6 +653,7 @@ export class LocalModelGateway {
         upstreamHeadersMs: input.upstreamHeadersMs,
         firstBodyByteMs: input.firstBodyByteMs,
         firstModelEventMs,
+        firstOutputEventMs: input.firstOutputEventMs,
         generationMs:
           firstModelEventMs !== null && input.totalMs !== null
             ? input.totalMs - firstModelEventMs
@@ -655,6 +668,8 @@ export class LocalModelGateway {
         cacheReadTokens: observer?.cacheReadTokens ?? null,
         cacheWriteTokens: observer?.cacheWriteTokens ?? null,
         reasoningTokens: observer?.reasoningTokens ?? null,
+        visibleOutputBytes: input.visibleOutputBytes,
+        requestBodySentMs: input.requestBodySentMs,
         requestBytes: input.requestBytes,
         responseBytes: input.responseBytes,
         requestHeaderBytes: input.requestHeaderBytes,

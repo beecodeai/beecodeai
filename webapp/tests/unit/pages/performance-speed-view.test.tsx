@@ -5,6 +5,34 @@ import type { PerformanceGroup, PerformanceSummary } from '@/lib/sdk/modules/mod
 import { SpeedView } from '@/pages/performance/speed-view'
 import { useProviderStore } from '@/services/provider-store'
 
+const quantiles = (p50: number, p95: number, p99 = p95) => ({ p50, p95, p99, sampleCount: 4 })
+
+function metrics() {
+  return {
+    firstOutput: quantiles(120, 240),
+    requestTotal: quantiles(300, 500),
+    requestBodySent: quantiles(10, 30),
+    requestSize: quantiles(1000, 2000),
+    inputTokens: quantiles(100, 200),
+    thinkingTokens: quantiles(20, 40),
+    visibleTokens: quantiles(50, 80),
+    visibleTokensPerSecond: 10,
+    thinkingShare: 0.3,
+    cacheHitRate: 0.2,
+  }
+}
+
+function tokenTotals() {
+  return {
+    inputTokens: 1000,
+    outputTokens: 100,
+    thinkingTokens: 20,
+    visibleTokens: 80,
+    cacheReadTokens: 200,
+    cacheWriteTokens: 0,
+  }
+}
+
 function group(index: number, overrides: Partial<PerformanceGroup> = {}): PerformanceGroup {
   return {
     key: `1|model-${index}`,
@@ -16,7 +44,7 @@ function group(index: number, overrides: Partial<PerformanceGroup> = {}): Perfor
     completed: 100 - index,
     successRate: 1,
     firstModelEvent: { p50: 100, p95: 200, p99: 300, sampleCount: 10 },
-    tokensPerSecond: 10,
+    metrics: metrics(),
     requestBytes: 1,
     responseBytes: 1,
     inputTokens: 1000,
@@ -45,7 +73,8 @@ function summary(overrides: {
       otherRequests: 0,
     },
     firstModelEvent: { p50: 1, p95: 2, p99: 3, sampleCount: 4 },
-    outputSpeed: { tokensPerSecond: 10, sampleCount: 4 },
+    metrics: metrics(),
+    tokens: tokenTotals(),
     traffic: {
       requestBytes: 1,
       responseBytes: 1,
@@ -74,9 +103,10 @@ describe('SpeedView 模型卡片', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('model-1')).toBeInTheDocument()
-    expect(screen.getByText('首字延迟 P95')).toBeInTheDocument()
+    expect(screen.getByText('首可见输出 P50/P95')).toBeInTheDocument()
     expect(screen.getByText('输出速度')).toBeInTheDocument()
-    expect(screen.getByText('成功率')).toBeInTheDocument()
+    expect(screen.getByText('请求总时长 P50/P95')).toBeInTheDocument()
+    expect(screen.getByText(/成功率/)).toBeInTheDocument()
   })
 
   it('默认只显示前 5 个，展开后显示全部', () => {

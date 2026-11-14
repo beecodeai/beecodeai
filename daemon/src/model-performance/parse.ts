@@ -81,6 +81,8 @@ export function endpointClassForPath(path: string): EndpointClass {
 
 export interface StreamPerformance {
   firstModelEventAt: number | null
+  firstOutputAt: number | null
+  visibleOutputBytes: number
   lastModelEventAt: number | null
   streamGapMaxMs: number | null
   responseModel: string | null
@@ -101,6 +103,8 @@ interface MutablePerformance extends StreamPerformance {
 function emptyPerformance(): MutablePerformance {
   return {
     firstModelEventAt: null,
+    firstOutputAt: null,
+    visibleOutputBytes: 0,
     lastModelEventAt: null,
     streamGapMaxMs: null,
     responseModel: null,
@@ -139,6 +143,12 @@ export class StreamObserver {
       if (gap > this.performance.gapMax) this.performance.gapMax = gap
     }
     this.performance.lastModelEventAt = at
+  }
+
+  /** 可见输出：text / tool 入参；thinking/reasoning 不计入。 */
+  private markVisibleOutput(text: string): void {
+    if (this.performance.firstOutputAt === null) this.performance.firstOutputAt = this.now()
+    this.performance.visibleOutputBytes += Buffer.byteLength(text, 'utf8')
   }
 
   push(chunk: Uint8Array): void {
@@ -255,12 +265,11 @@ export class StreamObserver {
     if (type === 'content_block_delta') {
       const delta = asRecord(event.delta)
       const deltaType = delta ? asString(delta.type) : null
-      if (
-        deltaType === 'text_delta' ||
-        deltaType === 'thinking_delta' ||
-        deltaType === 'input_json_delta' ||
-        deltaType === 'signature_delta'
-      ) {
+      if (deltaType === 'text_delta' || deltaType === 'input_json_delta') {
+        this.markModelEvent()
+        const text = asString(delta?.text) ?? asString(delta?.partial_json)
+        if (text !== null) this.markVisibleOutput(text)
+      } else if (deltaType === 'thinking_delta' || deltaType === 'signature_delta') {
         this.markModelEvent()
       }
     }
@@ -286,9 +295,22 @@ export class StreamObserver {
       const hasReasoning =
         (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) ||
         (typeof delta.reasoning === 'string' && delta.reasoning.length > 0)
-      const hasToolCalls = Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0
-      const hasFunctionCall = delta.function_call !== undefined
-      if (hasText || hasReasoning || hasToolCalls || hasFunctionCall) this.markModelEvent()
+      const toolCallTexts: string[] = []
+      if (Array.isArray(delta.tool_calls)) {
+        for (const toolCall of delta.tool_calls) {
+          const args = asString(asRecord(asRecord(toolCall)?.function)?.arguments)
+          if (args !== null) toolCallTexts.push(args)
+        }
+      }
+      const functionArgs = asString(asRecord(delta.function_call)?.arguments)
+      const hasToolCalls = toolCallTexts.length > 0
+      const hasFunctionCall = functionArgs !== null
+      if (hasText || hasReasoning || hasToolCalls || hasFunctionCall) {
+        this.markModelEvent()
+        if (hasText) this.markVisibleOutput(delta.content as string)
+        for (const args of toolCallTexts) this.markVisibleOutput(args)
+        if (functionArgs !== null) this.markVisibleOutput(functionArgs)
+      }
     }
   }
 
@@ -321,12 +343,22 @@ export class StreamObserver {
     }
     if (
       type === 'response.output_text.delta' ||
-      type === 'response.reasoning_summary_text.delta' ||
-      type === 'response.reasoning_text.delta' ||
       type === 'response.function_call_arguments.delta' ||
-      type === 'response.refusal.delta'
+      type === 'response.custom_tool_call_input.delta' ||
+      type === 'response.refusal.delta' ||
+      type === 'response.reasoning_summary_text.delta' ||
+      type === 'response.reasoning_text.delta'
     ) {
       this.markModelEvent()
+      if (
+        type === 'response.output_text.delta' ||
+        type === 'response.function_call_arguments.delta' ||
+        type === 'response.custom_tool_call_input.delta' ||
+        type === 'response.refusal.delta'
+      ) {
+        const text = asString(event.delta)
+        if (text !== null) this.markVisibleOutput(text)
+      }
     }
   }
 
@@ -342,7 +374,8 @@ export class StreamObserver {
     const reasoning =
       usage.reasoning_tokens ??
       asRecord(usage.completion_tokens_details)?.reasoning_tokens ??
-      asRecord(usage.output_tokens_details)?.reasoning_tokens
+      asRecord(usage.output_tokens_details)?.reasoning_tokens ??
+      asRecord(usage.output_tokens_details)?.thinking_tokens
     // output/reasoning 在流式里是累计值：message_start 常先给 0，最终值在 message_delta，
     // 因此取最后一个非空值（覆盖），否则会把 0 当最终输出。
     const outputValue = asNumber(output)

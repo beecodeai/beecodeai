@@ -66,6 +66,8 @@ export interface PerformanceRecord {
   upstreamHeadersMs: number | null
   firstBodyByteMs: number | null
   firstModelEventMs: number | null
+  /** 首个可见输出（text/tool 入参，不含 thinking）相对请求开始的时间。 */
+  firstOutputEventMs: number | null
   generationMs: number | null
   totalMs: number | null
   streamGapMaxMs: number | null
@@ -77,6 +79,10 @@ export interface PerformanceRecord {
   cacheReadTokens: number | null
   cacheWriteTokens: number | null
   reasoningTokens: number | null
+  /** 可见输出（text/tool 入参）的 UTF-8 字节数，用于无 reasoning 拆分时估算可见 tokens。 */
+  visibleOutputBytes: number
+  /** 请求体交给上游 fetch 的时间（本地发出下限），无 body 为 null。 */
+  requestBodySentMs: number | null
   requestBytes: number
   responseBytes: number
   requestHeaderBytes: number

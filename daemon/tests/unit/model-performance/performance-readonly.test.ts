@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import {
   closeSync,
   mkdtempSync,
@@ -64,6 +65,7 @@ const record = (overrides: Partial<PerformanceRecord> = {}): PerformanceRecord =
   upstreamHeadersMs: 10,
   firstBodyByteMs: 20,
   firstModelEventMs: 30,
+  firstOutputEventMs: 35,
   generationMs: 70,
   totalMs: 100,
   streamGapMaxMs: 5,
@@ -75,6 +77,8 @@ const record = (overrides: Partial<PerformanceRecord> = {}): PerformanceRecord =
   cacheReadTokens: 20,
   cacheWriteTokens: null,
   reasoningTokens: null,
+  visibleOutputBytes: 100,
+  requestBodySentMs: 25,
   requestBytes: 1000,
   responseBytes: 500,
   requestHeaderBytes: 100,
@@ -296,6 +300,9 @@ describe('corrupt store handling', () => {
 
   it('self-heals deep page corruption that assertReadable misses', async () => {
     seedMany(5_000)
+    const raw = new Database(dbPath())
+    raw.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    raw.close()
     corruptRegion(dbPath(), 0.3)
     const probe = openPerformanceStoreReadOnly(dbPath())
     expect(probe).not.toBeNull()

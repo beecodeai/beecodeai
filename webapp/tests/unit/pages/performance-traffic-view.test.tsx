@@ -20,7 +20,6 @@ function group(
     completed: requests,
     successRate: 1,
     firstModelEvent: { p50: 100, p95: 200, p99: 300, sampleCount: requests },
-    tokensPerSecond: 10,
     requestBytes,
     responseBytes,
     inputTokens: 0,
@@ -48,7 +47,6 @@ function summary(options: {
       otherRequests: 0,
     },
     firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
-    outputSpeed: { tokensPerSecond: null, sampleCount: 0 },
     traffic: {
       requestBytes: 400,
       responseBytes: 60,
@@ -61,7 +59,7 @@ function summary(options: {
     byRuntime: [],
     byProxy: [],
     problemBreakdown: [],
-    trend: [{ bucketStart: 0, requests: 3, failures: 0, firstModelEventP95: 200 }],
+    trend: [{ bucketStart: 0, requests: 3, failures: 0, firstOutputP50: 200 }],
   }
 }
 

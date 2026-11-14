@@ -11,24 +11,32 @@ import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
 import { DataCompletenessNotice } from './data-completeness'
 import {
-  COMPRESSION_LABELS,
-  cacheHitRate,
   errorClassLabel,
+  formatByteRange,
   formatBytes,
   formatClock,
   formatMs,
+  formatMsRange,
   formatPercent,
   formatSpeed,
+  formatTokenRange,
   formatTokens,
   outcomeLabel,
 } from './format'
 import { RequestDetailDrawer } from './request-detail'
 
-const Stat: FC<{ label: string; value: string; sub: string }> = ({ label, value, sub }) => (
-  <div className="rounded-2xl bg-background p-4 shadow-sm">
-    <p className="text-xs text-muted-foreground">{label}</p>
-    <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{value}</p>
-    <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>
+const MetricCell: FC<{ label: string; value: string; large?: boolean }> = ({
+  label,
+  value,
+  large = false,
+}) => (
+  <div className="min-w-0 px-1 text-center">
+    <p className="truncate text-[10px] text-muted-foreground">{label}</p>
+    <p
+      className={`mt-1 whitespace-nowrap font-semibold tabular-nums text-foreground ${large ? 'text-[17px]' : 'text-[13px]'}`}
+    >
+      {value}
+    </p>
   </div>
 )
 
@@ -101,17 +109,8 @@ export const PerformanceModelDetail: FC = () => {
     }
   }, [computerId, days, decoded])
 
-  const inputTokens = summary?.byModel.reduce((sum, model) => sum + model.inputTokens, 0) ?? 0
-  const outputTokens = summary?.byModel.reduce((sum, model) => sum + model.outputTokens, 0) ?? 0
-  const cacheReadTokens =
-    summary?.byModel.reduce((sum, model) => sum + model.cacheReadTokens, 0) ?? 0
-  const hitRate = cacheHitRate(cacheReadTokens, inputTokens)
-  const compressionText = Object.entries(summary?.compression ?? {})
-    .sort((a, b) => b[1] - a[1])
-    .map(([kind, count]) => `${COMPRESSION_LABELS[kind] ?? kind} ${count}`)
-    .join(' · ')
   const trend = summary?.trend ?? []
-  const trendMax = Math.max(1, ...trend.map((bucket) => bucket.firstModelEventP95 ?? 0))
+  const trendMax = Math.max(1, ...trend.map((bucket) => bucket.firstOutputP50 ?? 0))
 
   return (
     <PageLayout className="bg-muted/30">
@@ -139,37 +138,66 @@ export const PerformanceModelDetail: FC = () => {
 
           {summary && (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <Stat
-                  label="首字延迟 P95"
-                  value={formatMs(summary.firstModelEvent.p95)}
-                  sub={`P50 ${formatMs(summary.firstModelEvent.p50)} · P99 ${formatMs(summary.firstModelEvent.p99)} · 样本 ${summary.firstModelEvent.sampleCount}`}
-                />
-                <Stat
-                  label="输出速度"
-                  value={formatSpeed(summary.outputSpeed.tokensPerSecond)}
-                  sub={`样本 ${summary.outputSpeed.sampleCount}`}
-                />
-                <Stat
-                  label="成功率"
-                  value={formatPercent(summary.totals.successRate)}
-                  sub={
-                    summary.totals.cancelled > 0
-                      ? `完成 ${summary.totals.completed} · 客户端中断 ${summary.totals.cancelled}（不计入成功率）`
-                      : `完成 ${summary.totals.completed} / ${summary.totals.requests}`
-                  }
-                />
-                <Stat
-                  label="请求数"
-                  value={String(summary.totals.requests)}
-                  sub={`未完成 ${Math.max(0, summary.totals.requests - summary.totals.completed)}`}
-                />
+              <div className="rounded-2xl bg-background p-4 shadow-sm">
+                <div className="grid grid-cols-3 gap-y-4">
+                  <MetricCell
+                    large
+                    label="首可见输出 P50/P95"
+                    value={formatMsRange(summary.metrics.firstOutput)}
+                  />
+                  <MetricCell
+                    large
+                    label="输出速度"
+                    value={formatSpeed(summary.metrics.visibleTokensPerSecond)}
+                  />
+                  <MetricCell
+                    large
+                    label="请求总时长 P50/P95"
+                    value={formatMsRange(summary.metrics.requestTotal)}
+                  />
+                  <MetricCell
+                    label="首字延迟 P50/P95"
+                    value={formatMsRange(summary.firstModelEvent)}
+                  />
+                  <MetricCell
+                    label="请求发出 P50/P95"
+                    value={formatMsRange(summary.metrics.requestBodySent)}
+                  />
+                  <MetricCell
+                    label="请求数 / 成功率"
+                    value={`${summary.totals.requests} · ${formatPercent(summary.totals.successRate)}`}
+                  />
+                  <MetricCell
+                    label="可见 tokens P50/P95"
+                    value={formatTokenRange(summary.metrics.visibleTokens)}
+                  />
+                  <MetricCell
+                    label="思考 tokens P50/P95"
+                    value={formatTokenRange(summary.metrics.thinkingTokens)}
+                  />
+                  <MetricCell
+                    label="思考占比"
+                    value={formatPercent(summary.metrics.thinkingShare)}
+                  />
+                  <MetricCell
+                    label="输入 Tokens P50/P95"
+                    value={formatTokenRange(summary.metrics.inputTokens)}
+                  />
+                  <MetricCell
+                    label="请求体 P50/P95"
+                    value={formatByteRange(summary.metrics.requestSize)}
+                  />
+                  <MetricCell
+                    label="缓存命中"
+                    value={formatPercent(summary.metrics.cacheHitRate)}
+                  />
+                </div>
               </div>
 
               <section>
                 <SectionLabel
-                  title="首字延迟趋势"
-                  subtitle={days === 1 ? 'P95 · 按小时' : 'P95 · 按天'}
+                  title="首可见输出 P50 趋势"
+                  subtitle={days === 1 ? '按小时' : '按天'}
                 />
                 <div className="rounded-2xl bg-background px-4 py-4 shadow-sm">
                   {trend.length === 0 ? (
@@ -182,10 +210,10 @@ export const PerformanceModelDetail: FC = () => {
                         {trend.map((bucket) => (
                           <div
                             key={bucket.bucketStart}
-                            className="min-w-0 flex-1 rounded-t bg-primary"
+                            className="min-w-0 max-w-[28px] flex-1 rounded-t bg-primary"
                             style={{
-                              height: `${((bucket.firstModelEventP95 ?? 0) / trendMax) * 100}%`,
-                              minHeight: bucket.firstModelEventP95 ? 2 : 0,
+                              height: `${((bucket.firstOutputP50 ?? 0) / trendMax) * 100}%`,
+                              minHeight: bucket.firstOutputP50 ? 2 : 0,
                             }}
                           />
                         ))}
@@ -209,7 +237,7 @@ export const PerformanceModelDetail: FC = () => {
                       <BreakdownRow
                         key={group.key}
                         label={getRuntimeLabel(group.runtimeType ?? group.key)}
-                        value={`${formatMs(group.firstModelEvent.p95)} · ${group.requests} 次`}
+                        value={`${formatMs(group.metrics.firstOutput.p50)} · ${group.requests} 次`}
                       />
                     ))
                   )}
@@ -241,17 +269,26 @@ export const PerformanceModelDetail: FC = () => {
               <section>
                 <SectionLabel title="Token 与流量" />
                 <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
-                  <BreakdownRow label="输入 tokens" value={formatTokens(inputTokens)} />
-                  <BreakdownRow label="输出 tokens" value={formatTokens(outputTokens)} />
+                  <BreakdownRow
+                    label="输入 tokens"
+                    value={formatTokens(summary.tokens.inputTokens)}
+                  />
+                  <BreakdownRow
+                    label="思考 tokens（合计）"
+                    value={formatTokens(summary.tokens.thinkingTokens)}
+                  />
+                  <BreakdownRow
+                    label="可见 tokens（合计）"
+                    value={formatTokens(summary.tokens.visibleTokens)}
+                  />
                   <BreakdownRow
                     label="缓存读 tokens"
-                    value={`${formatTokens(cacheReadTokens)}${hitRate !== null ? ` · 命中 ${formatPercent(hitRate)}` : ''}`}
+                    value={formatTokens(summary.tokens.cacheReadTokens)}
                   />
                   <BreakdownRow
                     label="上行 / 下行"
                     value={`${formatBytes(summary.traffic.requestBytes + summary.traffic.requestHeaderBytes)} / ${formatBytes(summary.traffic.responseBytes + summary.traffic.responseHeaderBytes)}`}
                   />
-                  <BreakdownRow label="压缩" value={compressionText || '—'} />
                 </div>
               </section>
 

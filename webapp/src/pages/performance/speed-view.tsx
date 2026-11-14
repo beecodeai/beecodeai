@@ -5,15 +5,15 @@ import type { PerformanceGroup, PerformanceSummary } from '@/lib/sdk/modules/mod
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { useProviderStore } from '@/services/provider-store'
 import { DataCompletenessNotice } from './data-completeness'
-import { formatMs, formatPercent, formatSpeed } from './format'
+import { formatMsRange, formatPercent, formatSpeed } from './format'
 
-/** 概览默认只展示用量最高的这几个；超出部分可展开。 */
+/** 概览默认只展示输出速度最高的这几个；超出部分可展开。 */
 const DEFAULT_VISIBLE = 5
 
 const Metric: FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="min-w-0">
-    <p className="truncate text-[11px] text-muted-foreground">{label}</p>
-    <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-foreground">{value}</p>
+    <p className="text-[10px] leading-[1.25] text-muted-foreground">{label}</p>
+    <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-foreground">{value}</p>
   </div>
 )
 
@@ -22,7 +22,6 @@ const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () 
   providerName,
   onOpen,
 }) => {
-  const incomplete = Math.max(0, group.requests - group.completed)
   return (
     <button
       type="button"
@@ -37,14 +36,14 @@ const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () 
           {providerName}
         </span>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Metric label="首字延迟 P95" value={formatMs(group.firstModelEvent.p95)} />
-        <Metric label="输出速度" value={formatSpeed(group.tokensPerSecond)} />
-        <Metric label="成功率" value={formatPercent(group.successRate)} />
+      <div className="mt-3 grid grid-cols-3 gap-2 text-left">
+        <Metric label="首可见输出 P50/P95" value={formatMsRange(group.metrics.firstOutput)} />
+        <Metric label="输出速度" value={formatSpeed(group.metrics.visibleTokensPerSecond)} />
+        <Metric label="请求总时长 P50/P95" value={formatMsRange(group.metrics.requestTotal)} />
       </div>
-      <p className="mt-3 text-[11.5px] text-muted-foreground">
-        请求 {group.requests} · P50 {formatMs(group.firstModelEvent.p50)}
-        {incomplete > 0 ? ` · 未完成 ${incomplete}` : ''}
+      <p className="mt-3 text-scroll text-[11.5px] text-muted-foreground">
+        请求 {group.requests} · 成功率 {formatPercent(group.successRate)} · 首字延迟 P50/P95{' '}
+        {formatMsRange(group.firstModelEvent)}
       </p>
       <ChevronRight
         size={16}
@@ -60,7 +59,12 @@ export const SpeedView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
   const providers = useProviderStore((state) => state.providers)
   const [expanded, setExpanded] = useState(false)
   const models = useMemo(
-    () => [...summary.byModel].sort((a, b) => b.requests - a.requests),
+    () =>
+      [...summary.byModel].sort(
+        (a, b) =>
+          (b.metrics.visibleTokensPerSecond ?? -1) - (a.metrics.visibleTokensPerSecond ?? -1) ||
+          b.requests - a.requests,
+      ),
     [summary.byModel],
   )
   const providerName = (id: number | null) =>
@@ -77,7 +81,7 @@ export const SpeedView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
         <section>
           <SectionLabel
             title="概览"
-            subtitle={`按请求数排序 · 前 ${Math.min(DEFAULT_VISIBLE, models.length)}（共 ${models.length}）`}
+            subtitle={`按输出速度排序 · 前 ${Math.min(DEFAULT_VISIBLE, models.length)}（共 ${models.length}）`}
           />
           <div className="space-y-3">
             {visible.map((group) => (

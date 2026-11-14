@@ -23,20 +23,27 @@ export function formatPercent(value: number | null | undefined): string {
   return `${(value * 100).toFixed(1)}%`
 }
 
+export function formatMsRange(range: { p50: number | null; p95: number | null }): string {
+  if (range.p50 === null || range.p95 === null) return '—'
+  return `${formatMs(range.p50)} - ${formatMs(range.p95)}`
+}
+
+export function formatTokenRange(range: { p50: number | null; p95: number | null }): string {
+  if (range.p50 === null || range.p95 === null) return '—'
+  return `${formatTokens(range.p50)} - ${formatTokens(range.p95)}`
+}
+
+export function formatByteRange(range: { p50: number | null; p95: number | null }): string {
+  if (range.p50 === null || range.p95 === null) return '—'
+  return `${formatBytes(range.p50)} - ${formatBytes(range.p95)}`
+}
+
 export function formatSpeed(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   return `${value.toFixed(1)} tok/s`
 }
 
-/** 缓存命中率 = 缓存读 ÷ 输入（观测口径：缓存读 ⊂ 输入）；输入为 0 时无意义返回 null。 */
-export function cacheHitRate(
-  cacheReadTokens: number | null | undefined,
-  inputTokens: number | null | undefined,
-): number | null {
-  if (!cacheReadTokens || !inputTokens || inputTokens <= 0) return null
-  return cacheReadTokens / inputTokens
-}
-
+/** 本地短时间：MM-DD HH:mm。 */
 export function formatClock(value: number): string {
   const date = new Date(value)
   const pad = (n: number) => String(n).padStart(2, '0')
