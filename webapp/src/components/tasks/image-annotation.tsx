@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { getStroke } from 'perfect-freehand'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { imageMaxScale } from '@/utils/image-zoom'
 import { safeEncode } from './canvas-to-jpeg'
 
 export interface ImageAnnotationHandle {
@@ -36,7 +37,6 @@ const STROKE_COLOR = '#ff3b30'
  * 和截图压缩参数一致，超出的等比缩到上限——笔画是归一化坐标，不受影响。
  */
 const MAX_CANVAS_EDGE = 2048
-const MAX_SCALE = 4
 
 /** perfect-freehand 返回轮廓点，转成可填充的 path。 */
 function outlineToPath(outline: number[][]): string {
@@ -155,7 +155,7 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
     paintStrokes(ctx, canvas.width, canvas.height)
   }, [paintStrokes])
 
-  /** 画布按（上限内的）原图分辨率建，CSS 缩放显示：放大 4 倍也不糊。 */
+  /** 画布按（上限内的）原图分辨率建，CSS 缩放显示：放大到原图 1:1 也不糊。 */
   const syncCanvas = useCallback(() => {
     const canvas = canvasRef.current
     const dims = canvasDims()
@@ -252,8 +252,10 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
     if (e.touches.length !== 2 || !start || !box) return
     const current = transformRef.current
     const mid = touchMid(e.touches)
+    // 最大缩放跟原图分辨率走（见 utils/image-zoom.ts），不再写死 4 倍。
+    const maxScale = imageMaxScale(imageRef.current?.naturalWidth ?? 0, size.width)
     const rawScale = Math.min(
-      MAX_SCALE,
+      maxScale,
       Math.max(1, (start.scale * touchDistance(e.touches)) / start.distance),
     )
     // 死区：相对变化小于 0.2% 当作手指抖动，沿用当前比例（累积够了会跨过去，不会卡死）

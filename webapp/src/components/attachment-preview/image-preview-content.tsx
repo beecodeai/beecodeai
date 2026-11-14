@@ -21,6 +21,7 @@ import {
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
+import { IMAGE_SCALE_FLOOR, imageMaxScale } from '@/utils/image-zoom'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
 import { MenuButton } from './preview-menu-button'
@@ -194,6 +195,9 @@ export function ImagePreviewContent({
       ? url
       : undefined
   const [failure, setFailure] = useState<ImageFailure | null>(null)
+  const imageRef = useRef<HTMLImageElement | null>(null)
+  // 最大缩放按原图分辨率算：整页大图能放到原图 1:1，小图仍保留 4 倍。
+  const [maxScale, setMaxScale] = useState(IMAGE_SCALE_FLOOR)
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(() =>
     isFileResourceUrl(url) ? null : url,
   )
@@ -238,6 +242,19 @@ export function ImagePreviewContent({
       active = false
     }
   }, [effectiveFilename, fileAccessPaths, url])
+
+  // 图片加载完成、预览区尺寸变化（转屏等）时重算最大缩放；图片还没量出尺寸时保持 4 倍。
+  useEffect(() => {
+    // resolvedUrl 决定 img 是否挂载，所以它变化时要重新挂观察器。
+    const image = resolvedUrl ? imageRef.current : null
+    if (!image) return
+    const update = () => setMaxScale(imageMaxScale(image.naturalWidth, image.clientWidth))
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(image)
+    return () => observer.disconnect()
+  }, [resolvedUrl])
 
   const probeMetadata = useCallback(
     (seq: number, ref: string) => {
@@ -360,7 +377,8 @@ export function ImagePreviewContent({
             key={resolvedUrl}
             initialScale={1}
             minScale={0.5}
-            maxScale={4}
+            // 上限跟原图分辨率走（见 utils/image-zoom.ts），不再写死 4 倍。
+            maxScale={maxScale}
             doubleClick={{ mode: 'toggle' }}
             pinch={{ step: 5 }}
             wheel={{ step: 0.1 }}
@@ -386,12 +404,19 @@ export function ImagePreviewContent({
                   }}
                 >
                   <img
+                    ref={imageRef}
                     src={resolvedUrl}
                     alt={alt ?? '预览'}
                     className="max-h-full max-w-full select-none object-contain"
                     draggable={false}
-                    onLoad={() => {
+                    onLoad={(event) => {
                       if (resolvedUrl) setLoadedUrl(resolvedUrl)
+                      setMaxScale(
+                        imageMaxScale(
+                          event.currentTarget.naturalWidth,
+                          event.currentTarget.clientWidth,
+                        ),
+                      )
                     }}
                     onError={fileRef ? handleLoadError : undefined}
                   />
