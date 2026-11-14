@@ -1,5 +1,5 @@
 import { Check, Copy, Loader2 } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -14,14 +14,16 @@ import {
 } from '@/components/ui/dialog'
 import { deploymentDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { buildId } from '@/lib/build-id'
+import { buildId, compareBuildIds } from '@/lib/build-id'
 import { errorText } from '@/lib/sdk'
+import { useCloudConfig } from '@/services/cloud-config'
 import { controlPlane, type UpdateStatus } from '@/services/control-plane'
 import { hasLocalRuntime } from '@/services/local-runtime'
 import { isTauri } from '@/utils/platform'
 
 export function AboutPage() {
   const { serverBuild } = useAppRuntime()
+  const { manifest } = useCloudConfig()
   const showUpdate = isTauri() && !hasLocalRuntime()
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
@@ -30,6 +32,8 @@ export function AboutPage() {
   const [downloadedVersion, setDownloadedVersion] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const [installOpen, setInstallOpen] = useState(false)
+  const [serverUpdateOpen, setServerUpdateOpen] = useState(false)
+  const serverUpdateTriggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!showUpdate) return
@@ -137,6 +141,15 @@ export function AboutPage() {
     updateDescription = '已是最新版本。'
   }
 
+  const latestBuildId = typeof manifest?.latestBuildId === 'string' ? manifest.latestBuildId : null
+  const currentServerBuildId = serverBuild.state === 'ready' ? serverBuild.buildId : undefined
+  const serverUpdate =
+    currentServerBuildId && latestBuildId
+      ? compareBuildIds(currentServerBuildId, latestBuildId)
+      : 'unknown'
+  const showServerUpdate =
+    !hasLocalRuntime() && (serverUpdate === 'older' || serverUpdate === 'same')
+
   return (
     <PageLayout className="bg-muted/30">
       <PageHeader title="关于" backButton fallbackPath="/help" />
@@ -166,17 +179,42 @@ export function AboutPage() {
           />
         </ul>
 
-        {showUpdate ? (
+        {showUpdate || showServerUpdate ? (
           <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
-            <li className="flex items-start justify-between gap-4 px-4 py-4">
-              <span className="min-w-0">
-                <span className="block text-[17px] text-foreground">客户端更新</span>
-                <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
-                  {updateDescription}
+            {showUpdate ? (
+              <li className="flex items-start justify-between gap-4 px-4 py-4">
+                <span className="min-w-0">
+                  <span className="block text-[17px] text-foreground">客户端更新</span>
+                  <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
+                    {updateDescription}
+                  </span>
                 </span>
-              </span>
-              <span className="shrink-0 pt-0.5">{updateAction}</span>
-            </li>
+                <span className="shrink-0 pt-0.5">{updateAction}</span>
+              </li>
+            ) : null}
+            {showServerUpdate ? (
+              <li className="flex items-start justify-between gap-4 px-4 py-4">
+                <span className="min-w-0">
+                  <span className="block text-[17px] text-foreground">服务器更新</span>
+                  <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
+                    {serverUpdate === 'older' ? '有新版本可用，需要管理员更新。' : '已是最新版本。'}
+                  </span>
+                </span>
+                {serverUpdate === 'older' ? (
+                  <span className="shrink-0 pt-0.5">
+                    <Button
+                      ref={serverUpdateTriggerRef}
+                      size="sm"
+                      variant="secondary"
+                      aria-label="如何更新服务器"
+                      onClick={() => setServerUpdateOpen(true)}
+                    >
+                      如何更新
+                    </Button>
+                  </span>
+                ) : null}
+              </li>
+            ) : null}
           </ul>
         ) : null}
       </div>
@@ -202,6 +240,44 @@ export function AboutPage() {
               onClick={() => void installUpdate()}
             >
               安装并重启
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={serverUpdateOpen} onOpenChange={setServerUpdateOpen}>
+        <DialogContent
+          className="w-[calc(100%-2rem)] sm:w-full"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            serverUpdateTriggerRef.current?.focus()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>更新服务器</DialogTitle>
+            <DialogDescription className="mt-2 leading-6">服务器有新版本可用。</DialogDescription>
+          </DialogHeader>
+          <ul className="mt-4 divide-y divide-border rounded-lg bg-muted/60 px-4">
+            <li className="flex items-center justify-between gap-3 py-3">
+              <span className="shrink-0 text-sm text-muted-foreground">当前版本</span>
+              <span className="text-scroll min-w-0 font-mono text-xs leading-6 text-foreground">
+                {currentServerBuildId}
+              </span>
+            </li>
+            <li className="flex items-center justify-between gap-3 py-3">
+              <span className="shrink-0 text-sm text-muted-foreground">最新版本</span>
+              <span className="text-scroll min-w-0 font-mono text-xs leading-6 text-foreground">
+                {latestBuildId}
+              </span>
+            </li>
+          </ul>
+          <div className="mt-4 space-y-2 text-sm leading-6 text-muted-foreground">
+            <p>服务器是自行部署的，客户端不能直接升级。请联系服务器管理员更新。</p>
+            <p>管理员下载新版本安装程序并重新运行即可，配置和数据会保留。</p>
+            <p>更新会重启服务，运行中的任务会短暂中断。</p>
+          </div>
+          <DialogFooter className="mt-6">
+            <Button variant="secondary" onClick={() => setServerUpdateOpen(false)}>
+              知道了
             </Button>
           </DialogFooter>
         </DialogContent>
