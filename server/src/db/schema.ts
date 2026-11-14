@@ -825,3 +825,16 @@ export const giteaSyncOutbox = pgTable(
     index('idx_giteaSyncOutbox_due').on(table.availableAt, table.id),
   ],
 )
+
+/**
+ * 云端 checkup 下发的服务端视图暂存：单行（id=1），每次成功上报整体替换。
+ *
+ * 与 serverConfigs 分开：那张表是用户可编辑、加密、需审计的运行时配置；
+ * 这里是机器写入的云端状态，没有人工编辑、审计、回显需求。
+ * 不建历史：发布与回滚在站点 manifestVersions，server 只保留最后一次。
+ */
+export const cloudManifest = pgTable('cloudManifest', {
+  id: integer('id').primaryKey(),
+  body: jsonb('body').notNull(),
+  updatedAt: timestamp('updatedAt').notNull(),
+})

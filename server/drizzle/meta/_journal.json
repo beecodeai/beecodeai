@@ -43,6 +43,13 @@
       "when": 1794647420619,
       "tag": "0005_add_computer_observations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794654533319,
+      "tag": "0006_cloud_manifest",
+      "breakpoints": true
     }
   ]
 }

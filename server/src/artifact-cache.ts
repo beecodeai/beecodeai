@@ -14,7 +14,14 @@ import { join } from 'node:path'
  * 这里再做一次兜底，避免缓存被任意路径填充。
  */
 
-const DEFAULT_REMOTE_BASE = 'https://dl2.ezboti.com/beecodeai'
+/** 需要远端拉取但没有基址（这台 server 没有云端上报数据）时抛这个错误，路由据此返回 503。 */
+export class ArtifactsUnavailableError extends Error {
+  constructor() {
+    super('artifacts base url is not configured')
+    this.name = 'ArtifactsUnavailableError'
+  }
+}
+
 /** 单次下载的最短预算；按 512KB/s 的保守吞吐给上界，慢网下也不至于无界等待。 */
 const MIN_DOWNLOAD_TIMEOUT_MS = 60_000
 const CONSERVATIVE_BYTES_PER_SEC = 512 * 1024
@@ -23,12 +30,6 @@ const CONSERVATIVE_BYTES_PER_SEC = 512 * 1024
 export function resolveArtifactsCacheDir(): string | null {
   const value = process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR?.trim()
   return value ? value : null
-}
-
-/** 远端基址；换域名/CDN 用部署配置覆盖，不改代码。 */
-export function resolveArtifactsRemoteBase(): string {
-  const value = process.env.BEECODEAI_SERVER_ARTIFACTS_REMOTE_BASE?.trim()
-  return (value || DEFAULT_REMOTE_BASE).replace(/\/+$/, '')
 }
 
 /** 同一次运行内，同一个文件只下载一次。 */
@@ -69,11 +70,12 @@ async function download(
   file: string,
   expectedSha256: string,
   size: number,
+  baseUrl: string,
 ): Promise<string> {
   const dir = join(cacheDir, buildId)
   const target = join(dir, file)
   const part = target + '.part'
-  const url = `${resolveArtifactsRemoteBase()}/${buildId}/${encodeURIComponent(file)}`
+  const url = `${baseUrl}/${buildId}/${encodeURIComponent(file)}`
   const response = await fetch(url, { signal: AbortSignal.timeout(downloadTimeoutMs(size)) })
   if (!response.ok || !response.body) {
     throw new ArtifactFetchError(`下载失败（HTTP ${response.status}）：${file}`)
@@ -117,6 +119,7 @@ export async function ensureArtifactFile(
   file: string,
   expectedSha256: string,
   size: number,
+  baseUrl: string | null,
 ): Promise<string | null> {
   const local = join(artifactsRoot, buildId, file)
   if (existsSync(local)) return local
@@ -124,11 +127,13 @@ export async function ensureArtifactFile(
   if (!cacheDir) return null
   const cached = join(cacheDir, buildId, file)
   if (existsSync(cached)) return cached
+  // 本机/缓存都没有，才需要云端基址；没有上报数据就不给用云端制品。
+  if (baseUrl === null) throw new ArtifactsUnavailableError()
   prepareCacheBuild(cacheDir, buildId)
   const key = `${buildId}/${file}`
   const existing = inflight.get(key)
   if (existing) return existing
-  const task = download(cacheDir, buildId, file, expectedSha256, size)
+  const task = download(cacheDir, buildId, file, expectedSha256, size, baseUrl)
   inflight.set(key, task)
   try {
     return await task

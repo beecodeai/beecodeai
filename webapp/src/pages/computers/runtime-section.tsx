@@ -46,6 +46,12 @@ function installElapsedText(installElapsedMs: number | undefined): string {
   return `（已 ${text}）`
 }
 
+/** 已装版本高于云端适配上限：只说事实，给可装回的目标版本在按钮上。 */
+function compatOutOfRangeText(info: RuntimeInfo): string {
+  const current = info.version ? `当前 v${info.version}` : '当前版本未知'
+  return `${current} · 超出适配范围`
+}
+
 function installButtonText(info: RuntimeInfo): string {
   return info.installPhase === 'queued' ? '排队中' : '安装中'
 }
@@ -248,11 +254,13 @@ export function RuntimeSection({
                     className={
                       info.error
                         ? 'mt-0.5 text-xs text-destructive'
-                        : info.availability === 'available' &&
-                            !info.installing &&
-                            !info.blockedByDependency
-                          ? 'mt-0.5 text-xs text-emerald-600'
-                          : 'mt-0.5 text-xs text-muted-foreground'
+                        : info.compatOutOfRange
+                          ? 'mt-0.5 text-xs text-amber-600'
+                          : info.availability === 'available' &&
+                              !info.installing &&
+                              !info.blockedByDependency
+                            ? 'mt-0.5 text-xs text-emerald-600'
+                            : 'mt-0.5 text-xs text-muted-foreground'
                     }
                   >
                     {info.installing &&
@@ -261,7 +269,13 @@ export function RuntimeSection({
                       ) : (
                         <Loader2 size={12} className="mr-1 inline animate-spin" />
                       ))}
-                    {info.installing ? installStatusText(info) : runtimeAvailabilityText(info)}
+                    {info.installing
+                      ? installStatusText(info)
+                      : info.error
+                        ? runtimeAvailabilityText(info)
+                        : info.compatOutOfRange
+                          ? compatOutOfRangeText(info)
+                          : runtimeAvailabilityText(info)}
                     {!info.installing && info.error && info.errorDetail && (
                       <>
                         {' · '}
@@ -299,9 +313,11 @@ export function RuntimeSection({
                         : info.error
                           ? '重试'
                           : info.availability === 'available'
-                            ? info.updateAvailable
-                              ? '升级'
-                              : '重装'
+                            ? info.compatOutOfRange && info.latestVersion
+                              ? `安装 v${info.latestVersion}`
+                              : info.updateAvailable
+                                ? '升级'
+                                : '重装'
                             : '安装'}
                     </Button>
                   )}

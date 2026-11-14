@@ -33,6 +33,8 @@ export const RuntimeInfoSchema = z.object({
   version: z.string().optional(),
   latestVersion: z.string().optional(),
   updateAvailable: z.boolean().optional(),
+  /** 已装版本高于云端 compat.max：只提示，不阻断；latestVersion 同时给出可装回的目标版本。 */
+  compatOutOfRange: z.boolean().optional(),
   blockedByDependency: z.literal('git-for-windows').optional(),
   /** 只在 view=engines 时出现；status / manage 不带。 */
   credential: EngineCredentialSchema.nullable().optional(),

@@ -368,6 +368,34 @@ describe('handleRuntimeInfo — wire contract', () => {
 })
 
 describe('handleRuntimeInstall — wire contract', () => {
+  it('installs the compat.max target for engines that accept a version', async () => {
+    const install = vi.fn(() => ({ installing: true }))
+    setToolInstaller({ install } as unknown as ToolInstaller)
+    try {
+      await handleRuntimeInstall(makeCtx(), {
+        runtimeType: 'claude',
+        compat: { min: null, max: '2.1.289' },
+      })
+      expect(install).toHaveBeenCalledWith('claude', { version: '2.1.289' })
+    } finally {
+      setToolInstaller(undefined)
+    }
+  })
+
+  it('ignores compat.max for engines that cannot pin a version', async () => {
+    const install = vi.fn(() => ({ installing: true }))
+    setToolInstaller({ install } as unknown as ToolInstaller)
+    try {
+      await handleRuntimeInstall(makeCtx(), {
+        runtimeType: 'codebuddy',
+        compat: { min: null, max: '2.1.289' },
+      })
+      expect(install).toHaveBeenCalledWith('codebuddy', undefined)
+    } finally {
+      setToolInstaller(undefined)
+    }
+  })
+
   it('returns only installing and drops phase / elapsed / detail fields', async () => {
     setToolInstaller({
       install: () => ({ installing: true, phase: 'preparing', elapsedMs: 3 }),

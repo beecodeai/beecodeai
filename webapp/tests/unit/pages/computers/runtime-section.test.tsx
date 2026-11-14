@@ -4,7 +4,7 @@
  * daemon 下发的 unavailableReason 是中文技术串，展示层只做人话化收敛。
  */
 
-import { cleanup, fireEvent } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   dependencyAvailabilityText,
@@ -13,6 +13,7 @@ import {
   runtimeAvailabilityText,
 } from '@/lib/runtime-availability'
 import type { RuntimeInfo, SystemDependencyInfo } from '@/lib/schemas/computer-capabilities'
+import { RuntimeSection } from '@/pages/computers/runtime-section'
 
 const clipboardCopy = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/use-clipboard', () => ({
@@ -43,6 +44,54 @@ function makeDependency(over: Partial<SystemDependencyInfo> = {}): SystemDepende
     ...over,
   }
 }
+
+describe('RuntimeSection compat hint', () => {
+  it('已装高于适配上限时显示琥珀色提示与带目标版本的安装按钮', () => {
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({
+            version: '2.1.300',
+            latestVersion: '2.1.289',
+            compatOutOfRange: true,
+          }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+        onInstallDependency={() => {}}
+      />,
+    )
+    const text = screen.getByText('当前 v2.1.300 · 超出适配范围')
+    expect(text.className).toContain('text-amber-600')
+    expect(screen.getByRole('button', { name: '安装 v2.1.289' })).toBeInTheDocument()
+  })
+
+  it('安装失败时行内显示错误原因，不被超范围提示盖掉', () => {
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({
+            version: '2.1.300',
+            latestVersion: '2.1.289',
+            compatOutOfRange: true,
+            error: '安装失败：网络中断',
+          }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+        onInstallDependency={() => {}}
+      />,
+    )
+    const text = screen.getByText('安装失败：网络中断')
+    expect(text.className).toContain('text-destructive')
+    expect(screen.queryByText('当前 v2.1.300 · 超出适配范围')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+})
 
 describe('runtimeAvailabilityText', () => {
   it('可用 → 版本号，无版本则「可用」', () => {

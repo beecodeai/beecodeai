@@ -11,6 +11,7 @@ import {
   type Register,
   sql,
 } from './business-shared.js'
+import { readCloudManifest } from './cloud-manifest.js'
 import {
   recordEngineStates,
   recordModelTestStatus,
@@ -244,12 +245,17 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const target = await controlComputerTarget(ctx, p.id)
+  // 云端下发的引擎顺序/兼容范围随请求带给 daemon；没有暂存就不传，daemon 保持现状。
+  const manifest = await readCloudManifest(ctx.deps.db.orm)
   const report = await call(
     ctx,
     target,
     'runtime/runtimeInfo',
-    // 不传 view 时保持原样，旧 daemon 收到空参数照旧走 manage
-    p.view === undefined ? {} : { view: p.view },
+    {
+      // 不传 view 时保持原样，旧 daemon 收到空参数照旧走 manage
+      ...(p.view === undefined ? {} : { view: p.view }),
+      ...(manifest !== null && manifest.engines.length > 0 ? { engines: manifest.engines } : {}),
+    },
     runtimeInfoResponse,
     p.view === 'engines' ? 8_000 : undefined,
   )
@@ -290,11 +296,13 @@ const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }), raw)
   const actor = await requireAuditActor(ctx)
   const target = await controlComputerTarget(ctx, p.id)
+  const manifest = await readCloudManifest(ctx.deps.db.orm)
+  const compat = manifest?.engines.find((engine) => engine.type === p.runtimeType)?.compat ?? null
   const result = await call(
     ctx,
     target,
     'runtime/install',
-    { runtimeType: p.runtimeType },
+    { runtimeType: p.runtimeType, ...(compat === null ? {} : { compat }) },
     toolInstallResponse,
   )
   // B 类：Server→Daemon 代理无 Server 事务，成功审计独立写；写失败 fail-closed 报错、不降级。

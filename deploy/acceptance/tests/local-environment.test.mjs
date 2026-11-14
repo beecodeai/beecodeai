@@ -169,6 +169,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       ready: true,
       initialized: false,
       giteaEnabled: false,
+      serverId: null,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     }),
     {
@@ -178,6 +179,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       ready: true,
       initialized: false,
       giteaEnabled: false,
+      serverId: null,
       search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
     },
   )
@@ -188,6 +190,7 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
       ready: true,
       initialized: true,
       giteaEnabled: true,
+      serverId: '0123456789abcdef0123456789abcdef',
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
     }).initialized,
     true,
@@ -200,6 +203,33 @@ test('assertServerHealth accepts only the canonical readiness response', () => {
         ready: true,
         initialized: true,
         giteaEnabled: false,
+        serverId: '',
+        search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
+      }),
+    /Server health response is not canonical/,
+  )
+  assert.throws(
+    () =>
+      assertServerHealth({
+        service: 'beecodeai-server',
+        deployment: null,
+        ready: true,
+        initialized: true,
+        giteaEnabled: false,
+        serverId: 'x'.repeat(65),
+        search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
+      }),
+    /Server health response is not canonical/,
+  )
+  assert.throws(
+    () =>
+      assertServerHealth({
+        service: 'beecodeai-server',
+        deployment: null,
+        ready: true,
+        initialized: true,
+        giteaEnabled: false,
+        serverId: null,
         search: { state: 'normal', pendingDocuments: 0, oldestPendingAt: null },
         extra: 1,
       }),

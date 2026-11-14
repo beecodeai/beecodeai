@@ -46,13 +46,17 @@ export function assertServerHealth(value) {
     typeof value !== 'object' ||
     Array.isArray(value) ||
     ![
-      'deployment,giteaEnabled,initialized,ready,search,service',
-      'buildId,deployment,giteaEnabled,initialized,ready,search,service',
+      'deployment,giteaEnabled,initialized,ready,search,serverId,service',
+      'buildId,deployment,giteaEnabled,initialized,ready,search,serverId,service',
     ].includes(Object.keys(value).sort().join(',')) ||
     value.service !== 'beecodeai-server' ||
     value.ready !== true ||
     typeof value.initialized !== 'boolean' ||
     typeof value.giteaEnabled !== 'boolean' ||
+    (value.serverId !== null &&
+      (typeof value.serverId !== 'string' ||
+        value.serverId.length === 0 ||
+        value.serverId.length > 64)) ||
     (value.deployment !== null &&
       (typeof value.deployment !== 'string' || value.deployment.length === 0)) ||
     (value.buildId !== undefined && !isCanonicalBuildId(value.buildId)) ||

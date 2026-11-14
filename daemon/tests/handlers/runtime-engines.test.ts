@@ -94,6 +94,28 @@ describe('runtime engines / credential / probe', () => {
     expect(mocks.readCredential).not.toHaveBeenCalled()
   })
 
+  it('orders items by the engines policy for every view', async () => {
+    mocks.listInstalledInfos.mockReturnValue([
+      { ...baseItem, type: 'codex' },
+      { ...baseItem, type: 'goose' },
+    ])
+    const params = {
+      engines: [
+        { type: 'goose', order: 1 },
+        { type: 'codex', order: 2 },
+      ],
+    }
+    const engines = (await handleRuntimeInfo({}, { view: 'engines', ...params })) as {
+      items: Array<{ type: string }>
+    }
+    expect(engines.items.map((item) => item.type)).toEqual(['goose', 'codex'])
+
+    const status = (await handleRuntimeInfo({}, { view: 'status', ...params })) as {
+      items: Array<{ type: string }>
+    }
+    expect(status.items.map((item) => item.type)).toEqual(['goose', 'codex'])
+  })
+
   it('does not read credentials for engines that are not installed', async () => {
     mocks.listInstalledInfos.mockReturnValue([
       baseItem,

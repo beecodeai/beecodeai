@@ -1,6 +1,6 @@
 {
-  "id": "57f42925-3a85-4151-bf65-60d665eb5fa1",
-  "prevId": "a14140a6-a414-44f3-8068-1d95c70a833b",
+  "id": "623e801f-effb-4c79-a643-dad4a1e97829",
+  "prevId": "57f42925-3a85-4151-bf65-60d665eb5fa1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -862,6 +862,37 @@
           "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.cloudManifest": {
+      "name": "cloudManifest",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

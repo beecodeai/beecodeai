@@ -63,7 +63,8 @@ beforeEach(async () => {
   const address = cdn.address()
   if (!address || typeof address === 'string') throw new Error('cdn address')
   vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR', cache)
-  vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_REMOTE_BASE', `http://127.0.0.1:${address.port}`)
+  // 本地测试用 env 覆盖基址；生产只认云端下发的 manifest。
+  vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_BASE_URL', `http://127.0.0.1:${address.port}`)
 })
 
 afterEach(async () => {
@@ -73,8 +74,25 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-function app() {
-  return buildApp({ deps: {} as never, router: createRouter(), artifactsRoot: root })
+/** 只给 /dl 读取云端基址用的最小 db 替身（有/没有暂存两种）。 */
+function depsWithManifest(body: unknown | null) {
+  return {
+    db: {
+      orm: {
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              limit: async () => (body === null ? [] : [{ body }]),
+            }),
+          }),
+        }),
+      },
+    },
+  } as never
+}
+
+function app(deps: never = depsWithManifest(null) as never) {
+  return buildApp({ deps, router: createRouter(), artifactsRoot: root })
 }
 
 describe('/dl 远端回落', () => {
@@ -86,6 +104,27 @@ describe('/dl 远端回落', () => {
 
     const again = await app().request(`/dl/${BUILD_ID}/${FILE}`)
     expect(again.status).toBe(200)
+    expect(hits).toBe(1)
+  })
+
+  it('没有云端基址时 503 且不请求远端', async () => {
+    vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_BASE_URL', '')
+    const response = await app(depsWithManifest(null)).request(`/dl/${BUILD_ID}/${FILE}`)
+    expect(response.status).toBe(503)
+    expect((await response.json()) as { code: string }).toMatchObject({
+      code: 'ArtifactsUnavailable',
+    })
+    expect(hits).toBe(0)
+  })
+
+  it('云端暂存的 artifactsBaseUrl 可以拉取制品', async () => {
+    const base = process.env.BEECODEAI_SERVER_ARTIFACTS_BASE_URL
+    vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_BASE_URL', '')
+    const response = await app(depsWithManifest({ engines: [], artifactsBaseUrl: base })).request(
+      `/dl/${BUILD_ID}/${FILE}`,
+    )
+    expect(response.status).toBe(200)
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(BODY)
     expect(hits).toBe(1)
   })
 

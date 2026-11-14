@@ -22,13 +22,14 @@ import {
   readEngineCredentialSecret,
 } from '../runtime/engine-credentials'
 import { assertEngineInstallSupported } from '../runtime/engine-install-support'
+import { buildEnginePolicy, compatMaxFor } from '../runtime/engine-policy'
 import {
   MANAGED_RUNTIME_MANIFEST,
   type ManagedRuntimeType,
 } from '../runtime/managed-runtime-manifest'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
-import { isNewerVersion } from '../runtime/version-utils'
+import { compareSemver, isNewerVersion } from '../runtime/version-utils'
 import {
   AgentModelOptionsParamsSchema,
   DependencyInstallParamsSchema,
@@ -360,6 +361,8 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
   rawParams,
 ) => {
   const params = parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
+  // 三个视图共用同一份排序：电脑详情、首跑页、Agent 表单看到的引擎顺序一致。
+  const policy = buildEnginePolicy(params.engines)
   if (params.view === 'engines') {
     const items = await listInstalledRuntimeInfos()
     const withCredential = await Promise.all(
@@ -372,10 +375,10 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
             : EMPTY_CREDENTIAL,
       })),
     )
-    return { items: RuntimeInfoSchema.array().parse(withCredential) }
+    return { items: policy.order(RuntimeInfoSchema.array().parse(withCredential)) }
   }
   if (params.view === 'status') {
-    return { items: await listInstalledRuntimeInfos() }
+    return { items: policy.order(await listInstalledRuntimeInfos()) }
   }
   const installer = getToolInstaller()
   const dependency =
@@ -389,11 +392,20 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         return { ...info, installable: false, installing: false }
       }
       const status = installer.getState(info.type)
+      // 云端 compat.max 是安装/升级目标；只对能指定版本的引擎生效，其它保持现状。
+      const compatMax = compatMaxFor(policy.compatFor(info.type), info.type, process.platform)
       const rawLatest =
-        info.availability === 'available' ? await installer.latestVersion(info.type) : undefined
+        compatMax ??
+        (info.availability === 'available' ? await installer.latestVersion(info.type) : undefined)
       // T clamp / 缓存窗口保护只在 macOS DSH 内生效，其它 runtime 保持原 latest 语义。
       const target = installer.runtimeTarget(info.type, info.version, rawLatest)
-      const { latestVersion, installable } = target
+      const latestVersion = compatMax ?? target.latestVersion
+      const { installable } = target
+      // 已装高于 max：只提示，由用户决定是否装回；不自动降级、不阻断。
+      const compatOutOfRange =
+        compatMax !== null &&
+        info.version !== undefined &&
+        compareSemver(info.version, compatMax) > 0
       // 桌面版当前且没有 npm 升级目标时，旧的安装失败不能盖在可用的桌面版上。
       const showInstallError =
         !installer.isMacDeepSeekHarness(info.type) ||
@@ -411,6 +423,7 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         ...(latestVersion && info.version && isNewerVersion(latestVersion, info.version)
           ? { updateAvailable: true }
           : {}),
+        ...(compatOutOfRange ? { compatOutOfRange: true } : {}),
         ...(dependencyBlocksEngines && isGitBashRequiredRuntime(info.type)
           ? { blockedByDependency: 'git-for-windows' as const }
           : {}),
@@ -418,7 +431,7 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
     }),
   )
   return {
-    items: RuntimeInfoSchema.array().parse(items),
+    items: policy.order(RuntimeInfoSchema.array().parse(items)),
     ...(dependency ? { dependencies: [SystemDependencySchema.parse(dependency)] } : {}),
   }
 }
@@ -451,8 +464,15 @@ export const handleRuntimeInstall: RpcHandler<
   // 手机服务端版只预装 Pi：引擎安装依赖 npm 全局安装和常规 Android 之外的路径假设，
   // 产品不提供（44613 决策）。明确报错，避免用户以为“点了没反应”。
   assertEngineInstallSupported(params.runtimeType)
+  // max 是目标版本；不支持指定版本的引擎忽略 compat，按现状安装。
+  const version = compatMaxFor(params.compat, params.runtimeType, process.platform)
   // 线上合同只回 installing；阶段与失败详情由 runtimeInfo 轮询下发。
-  return { installing: getToolInstaller().install(params.runtimeType).installing }
+  return {
+    installing: getToolInstaller().install(
+      params.runtimeType,
+      version === null ? undefined : { version },
+    ).installing,
+  }
 }
 
 export const handleDependencyInstall: RpcHandler<

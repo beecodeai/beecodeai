@@ -18,6 +18,15 @@ export const AgentModelOptionsParamsSchema = z.object({
     .optional(),
 })
 
+/** 云端下发的兼容范围（可选）；非法值由 daemon 按「不受限」处理。 */
+const EngineCompatParamsSchema = z
+  .object({
+    min: z.string().nullable().optional(),
+    max: z.string().nullable().optional(),
+  })
+  .nullable()
+  .optional()
+
 export const RuntimeInfoParamsSchema = z.object({
   /**
    * status：只回答"这台电脑装没装"，不起进程、不联网（Agent 配置页用）；
@@ -25,6 +34,16 @@ export const RuntimeInfoParamsSchema = z.object({
    * 缺省 manage，保证旧客户端行为不变。
    */
   view: z.enum(['status', 'manage', 'engines']).optional(),
+  /** 云端下发的引擎顺序与兼容范围；不传 = 保持本地顺序、不受限。 */
+  engines: z
+    .array(
+      z.object({
+        type: z.string().min(1),
+        order: z.number().int().nullable().optional(),
+        compat: EngineCompatParamsSchema,
+      }),
+    )
+    .optional(),
 })
 export const RuntimeCredentialParamsSchema = z.object({
   runtimeType: z.enum(RUNTIME_TYPES),
@@ -36,6 +55,8 @@ export const RuntimeProbeParamsSchema = z.object({
 
 export const RuntimeInstallParamsSchema = z.object({
   runtimeType: z.enum(RUNTIME_TYPES),
+  /** 目标引擎的兼容范围；max 是安装/升级目标（仅支持指定版本的引擎生效）。 */
+  compat: EngineCompatParamsSchema,
 })
 export const DependencyInstallParamsSchema = z.object({
   dependencyId: z.literal('git-for-windows'),

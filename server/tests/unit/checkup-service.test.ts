@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CheckupService } from '../../src/checkup.js'
+import { readCloudManifest } from '../../src/cloud-manifest.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -93,6 +94,59 @@ it('drops the whole report when collection fails, without sending', async () => 
 
   expect(sent).toBe(0)
   expect(info).toHaveBeenCalledWith('[checkup] 检查配置更新失败，本次跳过', 'db down')
+})
+
+it('stages the engine policy returned by a 2xx response', async () => {
+  const fetcher = (async () =>
+    new Response(
+      JSON.stringify({
+        manifest: {
+          engines: [{ type: 'claude', order: 10, compat: { min: null, max: '2.1.300' } }],
+          artifactsBaseUrl: 'https://dl2.ezboti.com/beecodeai',
+        },
+      }),
+      { status: 200 },
+    )) as unknown as typeof fetch
+
+  await service({ fetcher }).reportOnce()
+
+  expect(await readCloudManifest(target.database.orm)).toEqual({
+    engines: [{ type: 'claude', order: 10, compat: { min: null, max: '2.1.300' } }],
+    artifactsBaseUrl: 'https://dl2.ezboti.com/beecodeai',
+  })
+})
+
+it('keeps the last staged manifest for null/invalid/non-2xx responses', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  vi.spyOn(console, 'info').mockImplementation(() => undefined)
+  const responses = [
+    new Response(
+      JSON.stringify({
+        manifest: { engines: [], artifactsBaseUrl: 'https://dl2.ezboti.com/beecodeai' },
+      }),
+      { status: 200 },
+    ),
+    new Response(JSON.stringify({ manifest: null }), { status: 200 }),
+    new Response('not-json', { status: 200 }),
+    new Response('', { status: 500 }),
+  ]
+  let index = 0
+  const fetcher = (async () => {
+    const response = responses[index]
+    index += 1
+    if (response === undefined) throw new Error('too many checkups')
+    return response
+  }) as unknown as typeof fetch
+  const checkup = service({ fetcher })
+
+  await checkup.reportOnce()
+  for (let call = 1; call < responses.length; call += 1) {
+    await checkup.reportOnce()
+    expect(await readCloudManifest(target.database.orm)).toEqual({
+      engines: [],
+      artifactsBaseUrl: 'https://dl2.ezboti.com/beecodeai',
+    })
+  }
 })
 
 describe('scheduling', () => {

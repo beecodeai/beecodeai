@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { applyCheckupManifest } from '../../src/cloud-manifest.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { computers } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
@@ -726,6 +727,29 @@ it('uses the shared Daemon timeout for runtimeInfo without a route override', as
   expect(result.response.status).toBe(504)
   expect(result.body.code).toBe('OutcomeUnknown')
   expect(calls).toHaveLength(1)
+})
+
+it('forwards the staged engine policy to the Daemon', async () => {
+  const engines = [{ type: 'claude', order: 10, compat: { min: null, max: '2.1.289' } }]
+  await applyCheckupManifest(db.orm, {
+    manifest: { engines, artifactsBaseUrl: 'https://dl2.ezboti.com/beecodeai' },
+  })
+  daemonHandler = (path) => {
+    if (path === '/api/daemon/runtime/runtimeInfo') return { body: { items: [] } }
+    if (path === '/api/daemon/runtime/install') return { body: { installing: true } }
+    return { body: {} }
+  }
+
+  const info = await rpc('computer/runtimeInfo', { id: 1 })
+  expect(info.response.status).toBe(200)
+  expect(calls.at(-1)?.body).toEqual({ engines })
+
+  const install = await rpc('computer/runtimeInstall', { id: 1, runtimeType: 'claude' })
+  expect(install.response.status).toBe(200)
+  expect(calls.at(-1)?.body).toEqual({
+    runtimeType: 'claude',
+    compat: { min: null, max: '2.1.289' },
+  })
 })
 
 it('forwards the Computer Skill list and SKILL.md body without inventing metadata', async () => {

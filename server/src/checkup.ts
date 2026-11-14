@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
+import { applyCheckupManifest } from './cloud-manifest.js'
 import type { ServerDatabase } from './db/database.js'
 import {
   agents,
@@ -246,9 +247,30 @@ export class CheckupService {
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? CHECKUP_TIMEOUT_MS),
       })
-      // 响应本任务不消费；读掉 body 释放连接（manifest 由 44877 接手）。
-      await response.text().catch(() => undefined)
-      if (!response.ok) console.info(`[checkup] 检查配置更新（HTTP ${response.status}），本次跳过`)
+      if (!response.ok) {
+        // 非 2xx 视为本次没有配置；读掉 body 释放连接。
+        await response.text().catch(() => undefined)
+        console.info(`[checkup] 检查配置更新（HTTP ${response.status}），本次跳过`)
+        return
+      }
+      // 响应只用于暂存云端下发的服务端配置；解析或暂存失败只记 info，不算上报失败。
+      let responseBody: unknown
+      try {
+        responseBody = await response.json()
+      } catch {
+        console.info('[checkup] 检查配置更新响应不合法，本次跳过')
+        return
+      }
+      try {
+        if (!(await applyCheckupManifest(this.options.db.orm, responseBody))) {
+          console.info('[checkup] 检查配置更新：本次没有可用的服务端配置')
+        }
+      } catch (error) {
+        console.info(
+          '[checkup] 检查配置更新暂存失败，本次跳过',
+          error instanceof Error ? error.message : 'unknown',
+        )
+      }
     } catch (error) {
       // 云端同步可选：失败只记 info，不升级为告警。
       console.info(

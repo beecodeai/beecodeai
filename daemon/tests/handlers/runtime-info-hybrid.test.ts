@@ -66,6 +66,37 @@ describe('handleRuntimeInfo — macOS DSH target', () => {
     expect(mocks.runtimeTarget).toHaveBeenCalledWith('claude', '1.0.0', undefined)
   })
 
+  it('uses compat.max as the install target and flags installed engines above it', async () => {
+    mocks.listRuntimeInfos.mockResolvedValue([
+      { ...dshInfo, type: 'claude', version: '2.1.300', error: undefined },
+    ])
+    mocks.getState.mockReturnValue({ installing: false })
+    mocks.runtimeTarget.mockReturnValue({ latestVersion: '2.1.400', installable: true })
+    mocks.isMacDeepSeekHarness.mockReturnValue(false)
+
+    const above = (await handleRuntimeInfo({} as never, {
+      engines: [{ type: 'claude', order: 10, compat: { min: null, max: '2.1.289' } }],
+    })) as { items: Array<Record<string, unknown>> }
+    expect(above.items[0]).toMatchObject({
+      type: 'claude',
+      latestVersion: '2.1.289',
+      compatOutOfRange: true,
+    })
+    expect(above.items[0].updateAvailable).toBeUndefined()
+
+    mocks.listRuntimeInfos.mockResolvedValue([
+      { ...dshInfo, type: 'claude', version: '2.1.200', error: undefined },
+    ])
+    const below = (await handleRuntimeInfo({} as never, {
+      engines: [{ type: 'claude', order: 10, compat: { min: null, max: '2.1.289' } }],
+    })) as { items: Array<Record<string, unknown>> }
+    expect(below.items[0]).toMatchObject({
+      latestVersion: '2.1.289',
+      updateAvailable: true,
+    })
+    expect(below.items[0].compatOutOfRange).toBeUndefined()
+  })
+
   it('hides a stale install error when the macOS desktop is current', async () => {
     mocks.listRuntimeInfos.mockResolvedValue([dshInfo])
     mocks.getState.mockReturnValue({ installing: false, error: 'install failed', errorDetail: 'd' })

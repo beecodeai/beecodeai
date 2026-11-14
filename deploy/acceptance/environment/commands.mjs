@@ -34,8 +34,11 @@ export async function buildProducts() {
     ['webapp', webappRoot, 'build'],
   ]) {
     const env = buildProductEnvironment(directory)
-    if (directory === 'server')
+    if (directory === 'server') {
       env.BEECODEAI_BUILD_ID ??= '20260101000000-000000000000'
+      // 本地验收默认不接站点：显式设置 origin（配合 serverId）时才启用上报与 checkup。
+      env.BEECODEAI_SITE_API_ORIGIN ??= ''
+    }
     await runCommand(productBuildCommand(directory), ['run', script], { cwd: root, env })
   }
 }

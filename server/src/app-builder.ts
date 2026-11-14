@@ -4,6 +4,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import {
   ArtifactFetchError,
+  ArtifactsUnavailableError,
   ensureArtifactFile,
   resolveArtifactsCacheDir,
 } from './artifact-cache.js'
@@ -11,6 +12,7 @@ import { readAttachmentBinary } from './attachment-binary.js'
 import { recordAuditFailure } from './audit.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import { CLIENT_IP_HEADER } from './client-ip.js'
+import { resolveArtifactsBaseUrl } from './cloud-manifest.js'
 import { apiCors } from './cors-origin.js'
 import {
   listDaemonBuildIds,
@@ -498,6 +500,8 @@ export function buildApp({
                 'x-request-id': requestId,
               })
             }
+            // 基址只来自云端下发的 manifest（本地测试可用 env 覆盖）；没有上报数据就不给用。
+            const baseUrl = await resolveArtifactsBaseUrl(deps.db.orm)
             try {
               await ensureArtifactFile(
                 artifactsRoot,
@@ -505,8 +509,19 @@ export function buildApp({
                 entry.file,
                 entry.sha256,
                 entry.size,
+                baseUrl,
               )
             } catch (error) {
+              if (error instanceof ArtifactsUnavailableError) {
+                return ctx.json(
+                  {
+                    code: 'ArtifactsUnavailable',
+                    message: '制品下载不可用：尚未获取云端下发的制品地址',
+                  },
+                  503,
+                  { 'x-request-id': requestId },
+                )
+              }
               const message =
                 error instanceof ArtifactFetchError ? error.message : '安装包下载失败，请稍后重试'
               return ctx.json({ code: 'ArtifactFetchFailed', message }, 502, {
