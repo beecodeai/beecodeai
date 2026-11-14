@@ -36,7 +36,7 @@ export function NativeBackCoordinator() {
             return
           }
           if (action === 'gate-entry') {
-            // 没有历史可回：交回 gate，由当前状态决定显示开始使用、领取/登录页。
+            // 没有历史可回：交回 gate，由当前状态决定显示本机页 / 开始使用 / 领取/登录页。
             current.navigate('/', { replace: true })
             return
           }
