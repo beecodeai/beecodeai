@@ -10,6 +10,7 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { Button } from '@/components/ui'
+import { hasLocalRuntime } from '@/services/local-runtime'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useComputerDetailData } from './detail-data'
 import { resolveBackTarget } from './detail-navigation'
@@ -86,6 +87,8 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
           )}
           <ResourceSection
             resource={resource}
+            // computer/status 的 platform 会把 android 归一成 null；主机版直接按本机识别。
+            platform={hasLocalRuntime() ? 'android' : data.daemonStatus?.platform}
             closingSessionId={data.closingSessionId}
             onOpenSession={(taskId, sessionId) =>
               navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)

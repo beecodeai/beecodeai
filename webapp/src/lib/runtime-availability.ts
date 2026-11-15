@@ -24,7 +24,7 @@ export function runtimeAvailabilityText(info: RuntimeInfo): string {
   if (info.error) return info.error
   if (info.blockedByDependency === 'git-for-windows') return '需要 Git for Windows'
   if (info.availability === 'available') {
-    if (info.updateAvailable && info.latestVersion) {
+    if (info.installable && info.updateAvailable && info.latestVersion) {
       const current = info.version ? `当前 v${info.version}` : '当前版本未知'
       return `${current} · 可升级到 v${info.latestVersion}`
     }

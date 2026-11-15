@@ -107,6 +107,19 @@ describe('runtimeAvailabilityText', () => {
     ).toBe('当前 v1.0.0 · 可升级到 v2.0.0')
   })
 
+  it('不能单独升级时不提示可升级版本（手机主机版引擎随 APK 更新）', () => {
+    expect(
+      runtimeAvailabilityText(
+        makeRuntimeInfo({
+          version: '1.4.0',
+          latestVersion: '1.5.2',
+          updateAvailable: true,
+          installable: false,
+        }),
+      ),
+    ).toBe('v1.4.0')
+  })
+
   it('daemon 报告未安装 → 「未安装」', () => {
     expect(
       runtimeAvailabilityText(

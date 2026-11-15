@@ -61,6 +61,7 @@ export async function createPiWorkerSession(
         modelId,
         material.baseUrl,
         config.contextWindow,
+        config.modelApi,
       )
       // 上下文压缩：pi 在 <agentDir>/settings.json 读 compaction.reserveTokens，
       // 触发点 = window - reserveTokens。只在窗口与阈值都明确时下发，否则交给 pi 默认。
@@ -168,8 +169,9 @@ function writePiModelsJson(
   modelId: string,
   baseUrl: string,
   contextWindow: number | undefined,
+  modelApi: ResolvedWorkerConfig['modelApi'],
 ): void {
-  const api = provider === 'anthropic' ? 'anthropic-messages' : 'openai-completions'
+  const api = modelApi === 'anthropic.messages' ? 'anthropic-messages' : 'openai-completions'
   const config = {
     providers: {
       [provider]: {

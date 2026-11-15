@@ -1,4 +1,4 @@
-import { CircleHelp, Eye, EyeOff, MessageCircle } from 'lucide-react'
+import { CircleHelp, Eye, EyeOff, MessageCircle, Monitor } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
@@ -353,26 +353,25 @@ export function HumanAuthScreen({
             )}
           </div>
         )}
-        {/* 信息分组用分割线，不做卡片/边框；输入框、按钮、任务卡状态这类语义边框保留。 */}
-        <div className="mt-5">
+        {/* 登录前入口与帮助中心同一行居中；每个入口保留 44px 触控高度。 */}
+        <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-primary">
           {local && onOpenLocal ? (
             <button
               type="button"
               onClick={onOpenLocal}
-              className="flex h-12 w-full items-center gap-3 text-left text-sm text-primary"
+              className="flex min-h-[var(--touch-target-min)] items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
             >
-              本机
+              <Monitor size={18} />
+              <span>本机</span>
             </button>
           ) : null}
-          <div className="mt-5 flex justify-center">
-            <Link
-              to="/help"
-              className="flex items-center gap-2 text-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
-            >
-              <MessageCircle size={18} />
-              <span>遇到问题？帮助中心</span>
-            </Link>
-          </div>
+          <Link
+            to="/help"
+            className="flex min-h-[var(--touch-target-min)] items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+          >
+            <MessageCircle size={18} />
+            <span>遇到问题？帮助中心</span>
+          </Link>
         </div>
       </div>
     </main>

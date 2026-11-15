@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   copy: vi.fn(),
   localRuntime: { enabled: false },
   isTauri: vi.fn(),
+  isMacosTauri: vi.fn(() => false),
   updateStatus: vi.fn(),
 }))
 
@@ -45,7 +46,10 @@ vi.mock('@/services/cloud-config', () => ({
 vi.mock('@/services/local-runtime', () => ({
   hasLocalRuntime: () => mocks.localRuntime.enabled,
 }))
-vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
+vi.mock('@/utils/platform', () => ({
+  isTauri: mocks.isTauri,
+  isMacosTauri: mocks.isMacosTauri,
+}))
 vi.mock('@/services/control-plane', () => ({
   controlPlane: {
     updateStatus: mocks.updateStatus,
@@ -66,6 +70,7 @@ describe('About page', () => {
     // 用例中途失败也要复位，避免污染后续用例
     mocks.localRuntime.enabled = false
     mocks.isTauri.mockReturnValue(false)
+    mocks.isMacosTauri.mockReturnValue(false)
     mocks.updateStatus.mockResolvedValue({
       supported: true,
       feedConfigured: true,

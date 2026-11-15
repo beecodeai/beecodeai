@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { hasLocalRuntime } from '@/services/local-runtime'
 import { useReadOnlyNoticeStore } from '@/services/read-only-notice-store'
 import { useRepoStore } from '@/services/repo-store'
 
@@ -46,6 +47,8 @@ type EngineRow = {
   installed: boolean
   installing: boolean
   credential: EngineCredential | null
+  /** daemon 的不可用原因；只在内置引擎错误态展示。 */
+  reason: string | null
 }
 
 /**
@@ -154,6 +157,7 @@ export function OnboardingPage({ className }: { className?: string }) {
 
   const [engines, setEngines] = useState<EngineRow[] | null>(null)
   const [enginesError, setEnginesError] = useState('')
+  const host = hasLocalRuntime()
   const [sheet, setSheet] = useState<SheetState | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [failure, setFailure] = useState('')
@@ -170,8 +174,15 @@ export function OnboardingPage({ className }: { className?: string }) {
   )
   const taskIdRef = useRef<number | null>(null)
   const commentSentRef = useRef(false)
+  const hostOpenedRef = useRef<string | null>(null)
 
   const computer = useMemo(() => pickComputer(computers), [computers])
+  const hostRow = useMemo(
+    () => (host ? engines?.find((row) => row.type === 'pi') : undefined),
+    [host, engines],
+  )
+  const hostHasCredential =
+    hostRow?.credential?.state === 'configured' || hostRow?.credential?.state === 'logged-in'
   const repo = useMemo(() => {
     const usable = repos.filter((item) => !item.archivedAt)
     return (
@@ -190,6 +201,7 @@ export function OnboardingPage({ className }: { className?: string }) {
   const loadEngines = useCallback(async (target: Computer) => {
     const client = getClient()
     if (!client) return
+    hostOpenedRef.current = null
     setEngines(null)
     setEnginesError('')
     try {
@@ -202,6 +214,7 @@ export function OnboardingPage({ className }: { className?: string }) {
           installed: item.availability === 'available',
           installing: Boolean(item.installing),
           credential: item.credential ?? null,
+          reason: item.unavailableReason ?? item.error ?? null,
         }))
       setEngines(
         list
@@ -258,7 +271,7 @@ export function OnboardingPage({ className }: { className?: string }) {
   const busy =
     phase === 'installing' || phase === 'checking' || phase === 'creating' || phase === 'success'
 
-  const openConfig = (row: EngineRow) => {
+  const openConfig = useCallback((row: EngineRow) => {
     setSheet(null)
     setConfigRow(row)
     setConfigOptions(null)
@@ -268,26 +281,39 @@ export function OnboardingPage({ className }: { className?: string }) {
     setModelId('')
     setPhase('idle')
     setFailure('')
-  }
+  }, [])
 
-  const openRow = (row: EngineRow) => {
-    if (row.credential?.state === 'configured' || row.credential?.state === 'logged-in') {
-      setSheet({
-        row,
-        detail: {
-          modelId: row.credential.modelId ?? '',
-          source: sheetSource(row),
-          modelApi: row.credential.modelApi ?? 'openai.chat',
-          baseUrl: row.credential.baseUrl,
-        },
-        fromConfig: false,
-      })
-      setPhase('detail')
-      setFailure('')
-      return
-    }
-    openConfig(row)
-  }
+  const openRow = useCallback(
+    (row: EngineRow) => {
+      if (row.credential?.state === 'configured' || row.credential?.state === 'logged-in') {
+        setSheet({
+          row,
+          detail: {
+            modelId: row.credential.modelId ?? '',
+            source: sheetSource(row),
+            modelApi: row.credential.modelApi ?? 'openai.chat',
+            baseUrl: row.credential.baseUrl,
+          },
+          fromConfig: false,
+        })
+        setPhase('detail')
+        setFailure('')
+        return
+      }
+      openConfig(row)
+    },
+    [openConfig],
+  )
+
+  // 手机主机版只有 Pi：加载后复用 openRow 的分支自动进入（未配置→配置页，已配置→详情 sheet）。
+  // ref 只触发一次，用户关掉 sheet 后不会再次自动弹开。
+  useEffect(() => {
+    if (!host || !hostRow?.installed) return
+    const signature = hostRow.credential?.state ?? 'none'
+    if (hostOpenedRef.current === signature) return
+    hostOpenedRef.current = signature
+    openRow(hostRow)
+  }, [host, hostRow, openRow])
 
   const upsertProvider = useCallback(
     async (
@@ -618,7 +644,9 @@ export function OnboardingPage({ className }: { className?: string }) {
   const noComputer = computersLoaded && !computersFailed && !computer
   const offline = computer !== undefined && computer.reachability !== 'online'
   const readError = enginesError.length > 0
-  const noEngines = engines !== null && engines.length === 0
+  const noEngines = !host && engines !== null && engines.length === 0
+  const hostUnavailable = host && engines !== null && !hostRow?.installed
+  const visibleEngines = host ? engines?.filter((row) => row.type === 'pi') : engines
 
   return (
     <div
@@ -629,7 +657,7 @@ export function OnboardingPage({ className }: { className?: string }) {
         <>
           <PageHeader
             title={'配置 ' + configRow.label}
-            backButton
+            backButton={!host || hostHasCredential}
             beforeBack={async () => {
               setConfigRow(null)
               setPhase('idle')
@@ -748,7 +776,7 @@ export function OnboardingPage({ className }: { className?: string }) {
               <BrandMark className="size-8 text-brand" aria-hidden />
               <h1 className="text-lg font-semibold text-foreground">艺爪编程</h1>
             </div>
-            <p className="mt-3 text-sm text-muted-foreground">选择一个编程引擎开始</p>
+            {!host && <p className="mt-3 text-sm text-muted-foreground">选择一个编程引擎开始</p>}
           </div>
 
           {!pageReady ? (
@@ -787,8 +815,28 @@ export function OnboardingPage({ className }: { className?: string }) {
             </div>
           ) : offline || readError ? (
             <div className="flex flex-col items-center gap-2 py-20 text-center">
-              <p className="text-sm text-foreground">读不到这台电脑上的引擎配置</p>
-              <p className="text-xs text-muted-foreground">检查电脑是否开机、艺爪编程是否在运行</p>
+              <p className="text-sm text-foreground">
+                {host ? '读不到本机的编程引擎信息' : '读不到这台电脑上的引擎配置'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {host ? '确认本机服务在运行，然后重新检测' : '检查电脑是否开机、艺爪编程是否在运行'}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => computer && void loadEngines(computer)}
+              >
+                重新检测
+              </Button>
+            </div>
+          ) : hostUnavailable ? (
+            <div className="flex flex-col items-center gap-2 py-20 text-center">
+              <p className="text-sm text-foreground">内置编程引擎不可用</p>
+              <p className="text-xs text-muted-foreground">
+                {hostRow ? (hostRow.reason ?? '状态不可用') : '没有读到这台设备的编程引擎'}
+              </p>
+              <p className="text-xs text-muted-foreground">请重新安装 App，或点下面重新检测。</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -816,7 +864,7 @@ export function OnboardingPage({ className }: { className?: string }) {
             </div>
           ) : (
             <div className="mt-5 grid grid-cols-1 gap-x-12 md:mt-10 md:grid-cols-2">
-              {engines?.map((row) => (
+              {visibleEngines?.map((row) => (
                 <button
                   type="button"
                   key={row.type}
@@ -849,7 +897,7 @@ export function OnboardingPage({ className }: { className?: string }) {
             </div>
           )}
 
-          {pageReady && !noComputer && !offline && !readError && !noEngines && (
+          {!host && pageReady && !noComputer && !offline && !readError && !noEngines && (
             <p className="mt-5 text-center text-xs text-muted-foreground md:mt-10">
               会读取这台电脑上已配置的引擎凭据，只用于创建模型配置。
             </p>

@@ -6,7 +6,8 @@ import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 
-const { mockClient } = vi.hoisted(() => ({
+const { mockClient, hostState } = vi.hoisted(() => ({
+  hostState: { enabled: false },
   mockClient: {
     computer: {
       runtimeInfo: vi.fn(),
@@ -42,6 +43,10 @@ vi.mock('react-router', async (importOriginal) => ({
   useNavigate: () => vi.fn(),
 }))
 vi.mock('@/services/agent-client', () => ({ getClient: () => mockClient }))
+vi.mock('@/services/local-runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/local-runtime')>()),
+  hasLocalRuntime: () => hostState.enabled,
+}))
 
 type State = 'configured' | 'logged-in' | 'none'
 
@@ -127,6 +132,7 @@ describe('pickComputer', () => {
 describe('OnboardingPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    hostState.enabled = false
     seedStores()
     mockClient.computer.runtimeInfo.mockResolvedValue({ items: [] })
     mockClient.agent.modelOptions.mockResolvedValue({
@@ -278,6 +284,54 @@ describe('OnboardingPage', () => {
     renderPage()
 
     await screen.findByText('读不到这台电脑上的引擎配置')
+    expect(screen.getByRole('button', { name: '重新检测' })).toBeTruthy()
+  })
+
+  it('手机主机版首跑直接进 Pi 配置页，不再选引擎', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    renderPage()
+
+    await screen.findByText('配置 Pi Coding Agent')
+    expect(screen.queryByTestId('onboarding-row-pi')).toBeNull()
+    expect(screen.queryByText('选择一个编程引擎开始')).toBeNull()
+  })
+
+  it('手机主机版 Pi 已配置时进详情 sheet，不要求重填 Key', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [runtimeItem('pi', 'configured')],
+    })
+    renderPage()
+
+    await screen.findByText('来源')
+    expect(screen.queryByText('模型来源')).toBeNull()
+    expect(screen.getByRole('button', { name: '配置 API Key' })).toBeTruthy()
+  })
+
+  it('手机主机版关闭已配置 sheet 后不会再次自动弹开', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [runtimeItem('pi', 'configured')],
+    })
+    renderPage()
+
+    await screen.findByText('来源')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('来源')).not.toBeInTheDocument())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByText('来源')).not.toBeInTheDocument()
+    expect(screen.getByTestId('onboarding-row-pi')).toBeInTheDocument()
+  })
+
+  it('手机主机版 Pi 不可用时显示错误态', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [runtimeItem('pi', 'none', 'unavailable')],
+    })
+    renderPage()
+
+    await screen.findByText('内置编程引擎不可用')
     expect(screen.getByRole('button', { name: '重新检测' })).toBeTruthy()
   })
 })

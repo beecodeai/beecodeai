@@ -27,6 +27,12 @@ const computer = {
   daemonLatestBuildId: null as string | null,
 }
 
+const hostMode = vi.hoisted(() => ({ enabled: false }))
+
+vi.mock('@/services/local-runtime', () => ({
+  hasLocalRuntime: () => hostMode.enabled,
+}))
+
 const status = {
   ok: true as const,
   computerId: 1,
@@ -169,6 +175,7 @@ function renderComputerList() {
 describe('Computer health pages', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    hostMode.enabled = false
     statusCallback = null
     useComputerStore.getState().reset()
     useRuntimeInfoStore.getState().reset()
@@ -385,6 +392,28 @@ describe('Computer health pages', () => {
     expect(screen.getByText(/IO 读 100 B\/s/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开对话 Resource task' }))
     expect(await screen.findByText('Session destination')).toBeInTheDocument()
+  })
+
+  it('hides the disk path on Android and keeps it on desktop', async () => {
+    api.status.mockResolvedValue({ ...status, platform: 'android' })
+    const android = renderComputerPage('/resources/1')
+    expect(await screen.findByText('运行中 · 3 秒')).toBeInTheDocument()
+    expect(screen.queryByText('磁盘路径')).not.toBeInTheDocument()
+    android.unmount()
+
+    api.status.mockResolvedValue({ ...status, platform: 'linux' })
+    renderComputerPage('/resources/1')
+    expect(await screen.findByText('磁盘路径')).toBeInTheDocument()
+  })
+
+  it('hides the disk path in host mode even when status platform is null', async () => {
+    hostMode.enabled = true
+    api.status.mockResolvedValue({ ...status, platform: null })
+    renderComputerPage('/resources/1')
+
+    expect(await screen.findByText('运行中 · 3 秒')).toBeInTheDocument()
+    expect(screen.queryByText('磁盘路径')).not.toBeInTheDocument()
+    hostMode.enabled = false
   })
 
   it('shows the target Daemon buildId from computer/status', async () => {

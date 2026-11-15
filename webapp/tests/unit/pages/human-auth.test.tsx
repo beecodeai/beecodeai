@@ -11,12 +11,14 @@ const mocks = vi.hoisted(() => ({
   completeInvite: vi.fn(),
   completePasswordReset: vi.fn(),
   getServerUrl: vi.fn(() => 'https://server.example.com:9630/full'),
+  localEnabled: false,
 }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ auth: mocks }),
 }))
 vi.mock('@/services/server-url', () => ({ getServerUrl: mocks.getServerUrl }))
+vi.mock('@/services/local-runtime', () => ({ hasLocalRuntime: () => mocks.localEnabled }))
 
 function runtime(status: AppState['status'] = 'login'): AppState {
   return {
@@ -80,6 +82,20 @@ describe('Human auth forms', () => {
       'href',
       '/help',
     )
+  })
+
+  it('keeps the local entry next to help on the login footer', () => {
+    mocks.localEnabled = true
+    const onOpenLocal = vi.fn()
+    render(
+      <MemoryRouter>
+        <HumanAuthScreen runtime={runtime()} onOpenLocal={onOpenLocal} />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '本机' }))
+    expect(onOpenLocal).toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: '遇到问题？帮助中心' })).toBeInTheDocument()
+    mocks.localEnabled = false
   })
 
   it('uses page-specific complete-code length messages', () => {

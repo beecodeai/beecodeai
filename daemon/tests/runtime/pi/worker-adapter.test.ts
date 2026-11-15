@@ -72,6 +72,7 @@ function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerCo
     messageStorePath: '/messages/s1.sqlite',
     provider: 'deepseek',
     modelId: 'deepseek-v4-pro',
+    modelApi: 'openai.chat',
     providerEnv: {
       DEEPSEEK_API_KEY: 'secret',
       DEEPSEEK_BASE_URL: 'https://provider.example/v1',
@@ -283,18 +284,20 @@ describe('Pi Worker adapter', () => {
   it.each([
     {
       provider: 'anthropic',
+      modelApi: 'anthropic.messages' as const,
       providerEnv: { ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'https://a.example' },
       expectedApi: 'anthropic-messages',
     },
     {
       provider: 'openai',
+      modelApi: 'openai.chat' as const,
       providerEnv: { OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'https://o.example/v1' },
       expectedApi: 'openai-completions',
     },
   ])(
     'writes $provider models.json with $expectedApi api',
-    async ({ provider, providerEnv, expectedApi }) => {
-      const cfg = config({ provider, modelId: 'test-model', providerEnv })
+    async ({ provider, modelApi, providerEnv, expectedApi }) => {
+      const cfg = config({ provider, modelApi, modelId: 'test-model', providerEnv })
       await createPiWorkerSession(cfg)
       const modelsJson = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'models.json'), 'utf8'))
       expect(modelsJson.providers[provider].api).toBe(expectedApi)
@@ -303,6 +306,22 @@ describe('Pi Worker adapter', () => {
       )
     },
   )
+
+  it('writes anthropic-messages for DeepSeek when the session uses the Anthropic protocol', async () => {
+    const cfg = config({
+      provider: 'deepseek',
+      modelId: 'deepseek-flash',
+      modelApi: 'anthropic.messages',
+      providerEnv: {
+        DEEPSEEK_API_KEY: 'secret',
+        DEEPSEEK_BASE_URL: 'https://api.deepseek.com/anthropic',
+      },
+    })
+    await createPiWorkerSession(cfg)
+    const modelsJson = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'models.json'), 'utf8'))
+    expect(modelsJson.providers.deepseek.api).toBe('anthropic-messages')
+    expect(modelsJson.providers.deepseek.baseUrl).toBe('https://api.deepseek.com/anthropic')
+  })
 
   it('does not inject model-name image-read guards', async () => {
     await createPiWorkerSession(config({ modelId: 'deepseek-v4-pro' }))
