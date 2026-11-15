@@ -1,7 +1,25 @@
 import { X } from 'lucide-react'
 import { getStroke } from 'perfect-freehand'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { imageMaxScale } from '@/utils/image-zoom'
+import {
+  forwardRef,
+  type MouseEvent as ReactMouseEvent,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react'
+import { ZoomControls } from '@/components/attachment-preview/zoom-controls'
+import { cn } from '@/lib/utils'
+import {
+  clampImageScale,
+  IMAGE_ZOOM_BUTTON_STEP,
+  imageMaxScale,
+  nextDoubleClickScale,
+  wheelZoomFactor,
+  zoomTransformAtPoint,
+} from '@/utils/image-zoom'
+import { isTouchPrimary } from '@/utils/platform'
 import { safeEncode } from './canvas-to-jpeg'
 
 export interface ImageAnnotationHandle {
@@ -72,15 +90,37 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
   const transformRef = useRef({ scale: 1, x: 0, y: 0 })
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 })
   const [size, setSize] = useState({ width: 0, height: 0 })
+  // 桌面端（鼠标 / 触控板）才显示缩放控件、支持滚轮缩放和空格拖动平移。
+  const desktopControls = !isTouchPrimary()
+  const [spaceHeld, setSpaceHeld] = useState(false)
+  const spaceRef = useRef(false)
+  const panRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    baseX: number
+    baseY: number
+  } | null>(null)
+  // 最大缩放按原图分辨率算（utils/image-zoom.ts）；原图 1:1 对应 nativeScale。
+  const naturalWidth = imageRef.current?.naturalWidth ?? 0
+  const maxScale = imageMaxScale(naturalWidth, size.width)
+  const nativeScale = size.width > 0 && naturalWidth > 0 ? naturalWidth / size.width : 1
+  const maxScaleRef = useRef(maxScale)
+  const nativeScaleRef = useRef(nativeScale)
+  const rootRef = useRef<HTMLDivElement | null>(null)
 
   const frameRef = useRef(0)
   const applyTransform = useCallback((next: { scale: number; x: number; y: number }) => {
-    // 平移边界：放大后内容最多能移动 (scale-1)*尺寸/2，超出就贴边。
-    // 之前完全没限制，手指一甩就把画面推出可视区，下一个手势从越界位置继续，看起来就是「跳位」。
+    // 平移边界：图片放大后的溢出部分两边各一半，超出就贴边。
+    // 之前完全没限制，手指一甩就把画面推出可视区，下一个手势从越界位置继续，看起来就是「跳位」；
+    // 也不能按图片适配宽度算：整页图适配宽 112、100% 时 1440，可视区 857，
+    // 两边各能移 (1440-857)/2 ≈ 291，而不是 (12.86-1)*112/2。
     const contentW = imageRef.current?.clientWidth ?? 0
     const contentH = imageRef.current?.clientHeight ?? 0
-    const maxX = Math.max(0, ((next.scale - 1) * contentW) / 2)
-    const maxY = Math.max(0, ((next.scale - 1) * contentH) / 2)
+    const viewW = boxRef.current?.clientWidth ?? 0
+    const viewH = boxRef.current?.clientHeight ?? 0
+    const maxX = Math.max(0, (contentW * next.scale - viewW) / 2)
+    const maxY = Math.max(0, (contentH * next.scale - viewH) / 2)
     transformRef.current = {
       scale: next.scale,
       x: Math.min(maxX, Math.max(-maxX, next.x)),
@@ -99,6 +139,128 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
       if (frameRef.current) cancelAnimationFrame(frameRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    maxScaleRef.current = maxScale
+    nativeScaleRef.current = nativeScale
+  }, [maxScale, nativeScale])
+
+  // 桌面端打开标注时把焦点收到标注层：否则从草稿内联图进来时编辑器还有焦点，
+  // 空格 / +− 会落进草稿。移动端刻意不移焦（保留键盘），手势本来也不用键盘。
+  useEffect(() => {
+    if (isTouchPrimary()) return
+    rootRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  /** 指针位置换成「相对盒子中心」的坐标（标注变换以中心为原点）。 */
+  const pointFromClient = useCallback((clientX: number, clientY: number) => {
+    const box = boxRef.current
+    if (!box) return { x: 0, y: 0 }
+    const rect = box.getBoundingClientRect()
+    return {
+      x: clientX - (rect.left + rect.width / 2),
+      y: clientY - (rect.top + rect.height / 2),
+    }
+  }, [])
+
+  /** 以 point（相对盒子中心）为中心缩放到 targetScale，边界交给 applyTransform。 */
+  const zoomAtPoint = useCallback(
+    (targetScale: number, point: { x: number; y: number }) => {
+      const current = transformRef.current
+      const target = clampImageScale(targetScale, maxScaleRef.current)
+      if (Math.abs(target - current.scale) < 0.0001) return
+      applyTransform(zoomTransformAtPoint(current, point, target))
+    },
+    [applyTransform],
+  )
+
+  // 桌面滚轮 / 触控板捏合：以光标为中心连续缩放，拦住页面滚动和浏览器缩放。
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const onWheel = (event: WheelEvent) => {
+      // 按 deltaY 归一、单次夹到 ±120：鼠标一格 100 ≈ ×1.2，触控板按累计滚动量连续缩放。
+      const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
+      if (factor === 1) return
+      event.preventDefault()
+      const rect = box.getBoundingClientRect()
+      const point = {
+        x: event.clientX - (rect.left + rect.width / 2),
+        y: event.clientY - (rect.top + rect.height / 2),
+      }
+      const current = transformRef.current
+      zoomAtPoint(current.scale * factor, point)
+    }
+    box.addEventListener('wheel', onWheel, { passive: false })
+    return () => box.removeEventListener('wheel', onWheel)
+  }, [zoomAtPoint])
+
+  // 桌面键盘：空格按住拖动平移；+ / − 缩放，0 适应窗口，1 实际大小。
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) => {
+      const element = target as HTMLElement | null
+      return Boolean(
+        element &&
+          (element.isContentEditable ||
+            element.tagName === 'INPUT' ||
+            element.tagName === 'TEXTAREA'),
+      )
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTypingTarget(event.target)) return
+      if (event.code === 'Space') {
+        if (event.repeat) return
+        event.preventDefault()
+        spaceRef.current = true
+        setSpaceHeld(true)
+        return
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const box = boxRef.current
+      if (!box || box.closest('[inert]')) return
+      const scale = transformRef.current.scale
+      if (event.key === '+' || event.key === '=') {
+        event.preventDefault()
+        zoomAtPoint(scale * IMAGE_ZOOM_BUTTON_STEP, { x: 0, y: 0 })
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault()
+        zoomAtPoint(scale / IMAGE_ZOOM_BUTTON_STEP, { x: 0, y: 0 })
+      } else if (event.key === '0') {
+        event.preventDefault()
+        zoomAtPoint(1, { x: 0, y: 0 })
+      } else if (event.key === '1') {
+        event.preventDefault()
+        zoomAtPoint(nativeScaleRef.current, { x: 0, y: 0 })
+      }
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return
+      spaceRef.current = false
+      setSpaceHeld(false)
+    }
+    const resetSpace = () => {
+      spaceRef.current = false
+      setSpaceHeld(false)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('blur', resetSpace)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', resetSpace)
+    }
+  }, [zoomAtPoint])
+
+  // 双击 / 双击触摸：适应窗口 ↔ 100%，以点击位置为中心。
+  const handleDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = nextDoubleClickScale(
+      transformRef.current.scale,
+      nativeScaleRef.current,
+      maxScaleRef.current,
+    )
+    zoomAtPoint(target, pointFromClient(event.clientX, event.clientY))
+  }
 
   /** 画布像素尺寸：原图按长边上限等比缩放，避免大图把内存顶爆。 */
   const canvasDims = useCallback(() => {
@@ -339,6 +501,23 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
   }
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // 桌面平移：按住空格用左键拖，或直接用鼠标中键拖；都不落笔。
+    if (e.button === 1 || (spaceRef.current && e.button === 0)) {
+      // 中键在 Windows 上会触发自动滚动，必须拦掉。
+      e.preventDefault()
+      // 捕获指针：拖出图片区域后还能继续平移，pointerup 也不会丢。
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+      panRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        baseX: transformRef.current.x,
+        baseY: transformRef.current.y,
+      }
+      return
+    }
+    // 只有左键落笔；右键留给系统菜单，中键已走平移。
+    if (e.button !== 0) return
     activePointersRef.current.add(e.pointerId)
     if (activePointersRef.current.size > 1) {
       // 第二指落下：只放弃「还没成笔」的待定笔画；已经画出来的保留
@@ -350,6 +529,15 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
   }
 
   const onPointerMove = (e: React.PointerEvent) => {
+    const pan = panRef.current
+    if (pan && pan.pointerId === e.pointerId) {
+      applyTransform({
+        scale: transformRef.current.scale,
+        x: pan.baseX + (e.clientX - pan.startX),
+        y: pan.baseY + (e.clientY - pan.startY),
+      })
+      return
+    }
     // 双指缩放/平移期间不画
     if (activePointersRef.current.size > 1) return
     if (!activePointersRef.current.has(e.pointerId)) return
@@ -371,37 +559,76 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
   }
 
   const onPointerEnd = (e: React.PointerEvent) => {
+    if (panRef.current?.pointerId === e.pointerId) {
+      panRef.current = null
+      return
+    }
     activePointersRef.current.delete(e.pointerId)
     pendingRef.current = null
     drawingRef.current = null
   }
 
+  // pointerleave 只结束画线，不结束平移：平移已经捕获指针，拖出画布也要继续。
+  const onPointerLeave = (e: React.PointerEvent) => {
+    if (panRef.current?.pointerId === e.pointerId) return
+    onPointerEnd(e)
+  }
+
   return (
     <div
-      className="absolute inset-0 z-40 flex flex-col bg-white"
+      ref={rootRef}
+      tabIndex={-1}
+      className="absolute inset-0 z-40 flex flex-col bg-white outline-none"
       // 浮层从视口顶开始盖（含状态栏区域），标题栏要让开安全区
       style={{ paddingTop: 'var(--safe-area-top)' }}
     >
       <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-[#F0F0F0] px-4">
-        <button
-          type="button"
-          aria-label="关闭"
-          // 不抢焦点：点 ✕ 不该顺手把键盘收起来
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onClose}
-          className="flex h-8 w-8 items-center justify-center"
-        >
-          <X size={20} />
-        </button>
+        <div className={cn('flex h-9 items-center', desktopControls ? 'w-[10.5rem]' : 'w-8')}>
+          <button
+            type="button"
+            aria-label="关闭"
+            // 不抢焦点：点 ✕ 不该顺手把键盘收起来
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center"
+          >
+            <X size={20} />
+          </button>
+        </div>
         <div className="min-w-0 flex-1 truncate px-3 text-center text-[15px] font-semibold">
           {title}
         </div>
-        <span className="w-8" />
+        <div
+          className={cn(
+            'flex h-9 items-center justify-end',
+            desktopControls ? 'w-[10.5rem]' : 'w-8',
+          )}
+        >
+          {desktopControls && size.width > 0 ? (
+            <ZoomControls
+              scale={transform.scale}
+              maxScale={maxScale}
+              nativeScale={nativeScale}
+              onZoomIn={() =>
+                zoomAtPoint(transformRef.current.scale * IMAGE_ZOOM_BUTTON_STEP, { x: 0, y: 0 })
+              }
+              onZoomOut={() =>
+                zoomAtPoint(transformRef.current.scale / IMAGE_ZOOM_BUTTON_STEP, { x: 0, y: 0 })
+              }
+              onFit={() => zoomAtPoint(1, { x: 0, y: 0 })}
+              onActualSize={() => zoomAtPoint(nativeScale, { x: 0, y: 0 })}
+            />
+          ) : null}
+        </div>
       </div>
       <div
         ref={boxRef}
         // 和图片预览保持同一套展示逻辑：白底、图片贴满内容区（等价于 object-contain）
-        className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden bg-white"
+        className={cn(
+          'relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden bg-white',
+          spaceHeld ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair',
+        )}
+        onDoubleClick={desktopControls ? handleDoubleClick : undefined}
         onTouchStart={onBoxTouchStart}
         onTouchMove={onBoxTouchMove}
         onTouchEnd={() => {
@@ -436,7 +663,7 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
             onPointerMove={onPointerMove}
             onPointerUp={onPointerEnd}
             onPointerCancel={onPointerEnd}
-            onPointerLeave={onPointerEnd}
+            onPointerLeave={onPointerLeave}
           />
         </div>
       </div>

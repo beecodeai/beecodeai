@@ -8,12 +8,24 @@ import {
   FileWarning,
   MoreHorizontal,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
+import {
+  type MouseEvent as ReactMouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import {
+  type ReactZoomPanPinchRef,
+  TransformComponent,
+  TransformWrapper,
+} from 'react-zoom-pan-pinch'
 import { toast } from 'sonner'
 import { ImageAnnotateIcon } from '@/components/tasks/image-annotate-icon'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
+import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import {
   fileResourceKind,
@@ -21,11 +33,20 @@ import {
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
-import { IMAGE_SCALE_FLOOR, imageMaxScale } from '@/utils/image-zoom'
+import {
+  clampImageScale,
+  IMAGE_ZOOM_BUTTON_STEP,
+  imageMaxScale,
+  nextDoubleClickScale,
+  wheelZoomFactor,
+  zoomTransformAtPoint,
+} from '@/utils/image-zoom'
+import { isTouchPrimary } from '@/utils/platform'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
 import { MenuButton } from './preview-menu-button'
 import { buildFileReferenceMarkdown } from './reference-markdown'
+import { ZoomControls } from './zoom-controls'
 
 interface ImagePreviewContentProps {
   url: string
@@ -195,9 +216,43 @@ export function ImagePreviewContent({
       ? url
       : undefined
   const [failure, setFailure] = useState<ImageFailure | null>(null)
-  const imageRef = useRef<HTMLImageElement | null>(null)
-  // 最大缩放按原图分辨率算：整页大图能放到原图 1:1，小图仍保留 4 倍。
-  const [maxScale, setMaxScale] = useState(IMAGE_SCALE_FLOOR)
+  const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 })
+  const [wrapperSize, setWrapperSize] = useState({ width: 0, height: 0 })
+  const wrapperRef = useRef<HTMLDivElement | null>(null)
+  // 图片适配后的显示尺寸：内容区按它建，平移边界才是图片边界而不是预览区边界。
+  const fit = useMemo(() => {
+    if (
+      !(naturalSize.width > 0) ||
+      !(naturalSize.height > 0) ||
+      !(wrapperSize.width > 0) ||
+      !(wrapperSize.height > 0)
+    ) {
+      return { width: 0, height: 0 }
+    }
+    const ratio = Math.min(
+      1,
+      wrapperSize.width / naturalSize.width,
+      wrapperSize.height / naturalSize.height,
+    )
+    return {
+      width: Math.max(1, naturalSize.width * ratio),
+      height: Math.max(1, naturalSize.height * ratio),
+    }
+  }, [naturalSize, wrapperSize])
+  const maxScale = useMemo(
+    () => imageMaxScale(naturalSize.width, fit.width),
+    [naturalSize.width, fit.width],
+  )
+  // 原图 1:1 对应的缩放倍数；小图适应窗口时就是 1（100%）。
+  const nativeScale = fit.width > 0 ? naturalSize.width / fit.width : 1
+  // 桌面端（鼠标 / 触控板）才显示缩放控件和快捷键；触摸设备保持手势。
+  const desktopControls = !isTouchPrimary()
+  const maxScaleRef = useRef(maxScale)
+  const nativeScaleRef = useRef(nativeScale)
+  const fitRef = useRef(fit)
+  const zoomRef = useRef<ReactZoomPanPinchRef | null>(null)
+  const viewRef = useRef({ scale: 1, x: 0, y: 0 })
+  const [viewScale, setViewScale] = useState(1)
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(() =>
     isFileResourceUrl(url) ? null : url,
   )
@@ -211,6 +266,8 @@ export function ImagePreviewContent({
   const canPrevious = Boolean(navigation && navigation.index > 0)
   const canNext = Boolean(navigation && navigation.index < navigation.count - 1)
   const imageLoaded = resolvedUrl !== null && loadedUrl === resolvedUrl
+  // 桌面端、图片真正加载出来后才有缩放控件；失败 / 加载中都显示不了百分比。
+  const showZoomControls = desktopControls && imageLoaded && !failure
   const annotate =
     onAnnotateImage && fileRef && resolvedUrl && imageLoaded && !failure
       ? () =>
@@ -224,6 +281,10 @@ export function ImagePreviewContent({
     requestSeq.current += 1
     retried.current = false
     setFailure(null)
+    // 换图时同步重置本地视图状态（TransformWrapper 会按 resolvedUrl 重新挂载）。
+    viewRef.current = { scale: 1, x: 0, y: 0 }
+    setViewScale(1)
+    setNaturalSize({ width: 0, height: 0 })
     if (!isFileResourceUrl(url)) {
       setResolvedUrl(url)
       return
@@ -243,18 +304,145 @@ export function ImagePreviewContent({
     }
   }, [effectiveFilename, fileAccessPaths, url])
 
-  // 图片加载完成、预览区尺寸变化（转屏等）时重算最大缩放；图片还没量出尺寸时保持 4 倍。
+  // 预览区尺寸（转屏、窗口缩放）：图片适配尺寸和最大缩放都跟着它走。
   useEffect(() => {
-    // resolvedUrl 决定 img 是否挂载，所以它变化时要重新挂观察器。
-    const image = resolvedUrl ? imageRef.current : null
-    if (!image) return
-    const update = () => setMaxScale(imageMaxScale(image.naturalWidth, image.clientWidth))
+    const wrapper = wrapperRef.current
+    if (!wrapper) return
+    const update = () =>
+      setWrapperSize({ width: wrapper.clientWidth, height: wrapper.clientHeight })
     update()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(update)
-    observer.observe(image)
+    observer.observe(wrapper)
     return () => observer.disconnect()
-  }, [resolvedUrl])
+  }, [])
+
+  useEffect(() => {
+    maxScaleRef.current = maxScale
+    nativeScaleRef.current = nativeScale
+    fitRef.current = fit
+  }, [fit, maxScale, nativeScale])
+
+  // 尺寸变化后如果还在适应窗口，重新居中；放大状态保持用户的位置（边界会重新钳制）。
+  useEffect(() => {
+    if (fit.width <= 0 || fit.height <= 0) return
+    if (viewRef.current.scale > 1.001) return
+    zoomRef.current?.centerView(1, 0)
+  }, [fit])
+
+  const handleTransform = useCallback(
+    (
+      _ref: ReactZoomPanPinchRef,
+      state: { scale: number; positionX: number; positionY: number },
+    ) => {
+      viewRef.current = { scale: state.scale, x: state.positionX, y: state.positionY }
+      setViewScale((previous) =>
+        Math.abs(previous - state.scale) < 0.001 ? previous : state.scale,
+      )
+    },
+    [],
+  )
+
+  const applyZoom = useCallback(
+    (nextScale: number, point: { x: number; y: number }, animationTime = 0) => {
+      const wrapper = wrapperRef.current
+      const zoom = zoomRef.current
+      if (!wrapper || !zoom || !(fitRef.current.width > 0)) return
+      const target = clampImageScale(nextScale, maxScaleRef.current)
+      const current = viewRef.current
+      if (Math.abs(target - current.scale) < 0.0001) return
+      const next = zoomTransformAtPoint(current, point, target)
+      // 内容区按图片适配尺寸建，平移边界就是图片边界：放大后最多贴到图片边缘。
+      const clampAxis = (value: number, wrapperLength: number, contentLength: number) => {
+        const scaled = contentLength * target
+        if (scaled <= wrapperLength) return (wrapperLength - scaled) / 2
+        return Math.min(0, Math.max(wrapperLength - scaled, value))
+      }
+      zoom.setTransform(
+        clampAxis(next.x, wrapper.clientWidth, fitRef.current.width),
+        clampAxis(next.y, wrapper.clientHeight, fitRef.current.height),
+        target,
+        animationTime,
+      )
+    },
+    [],
+  )
+
+  const zoomAboutCenter = useCallback(
+    (target: number, animationTime = 120) => {
+      const wrapper = wrapperRef.current
+      if (!wrapper) return
+      applyZoom(target, { x: wrapper.clientWidth / 2, y: wrapper.clientHeight / 2 }, animationTime)
+    },
+    [applyZoom],
+  )
+
+  // 滚轮 / 触控板捏合：按滚动量连续缩放，以光标为中心；拦住页面滚动和浏览器缩放。
+  useEffect(() => {
+    const wrapper = wrapperRef.current
+    if (!wrapper) return
+    const onWheel = (event: WheelEvent) => {
+      // 触控板一次滑动是几十个像素级 wheel 事件：按 deltaY 归一、单次夹到 ±120。
+      const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
+      if (factor === 1) return
+      event.preventDefault()
+      const rect = wrapper.getBoundingClientRect()
+      applyZoom(viewRef.current.scale * factor, {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      })
+    }
+    wrapper.addEventListener('wheel', onWheel, { passive: false })
+    return () => wrapper.removeEventListener('wheel', onWheel)
+  }, [applyZoom])
+
+  // 桌面快捷键：+ / − 缩放，0 适应窗口，1 实际大小；不拦 Ctrl / ⌘（那是浏览器缩放）。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      const wrapper = wrapperRef.current
+      if (!wrapper || wrapper.closest('[inert]')) return
+      const target = event.target as HTMLElement | null
+      if (
+        target &&
+        (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+      ) {
+        return
+      }
+      const scale = viewRef.current.scale
+      if (event.key === '+' || event.key === '=') {
+        event.preventDefault()
+        zoomAboutCenter(scale * IMAGE_ZOOM_BUTTON_STEP)
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault()
+        zoomAboutCenter(scale / IMAGE_ZOOM_BUTTON_STEP)
+      } else if (event.key === '0') {
+        event.preventDefault()
+        zoomAboutCenter(1, 150)
+      } else if (event.key === '1') {
+        event.preventDefault()
+        zoomAboutCenter(nativeScaleRef.current, 150)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [zoomAboutCenter])
+
+  // 双击 / 双击触摸：在适应窗口和 100% 之间切换，以点击位置为中心。
+  const handleDoubleClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      const wrapper = wrapperRef.current
+      if (!wrapper) return
+      const rect = wrapper.getBoundingClientRect()
+      const next = nextDoubleClickScale(
+        viewRef.current.scale,
+        nativeScaleRef.current,
+        maxScaleRef.current,
+      )
+      applyZoom(next, { x: event.clientX - rect.left, y: event.clientY - rect.top }, 150)
+    },
+    [applyZoom],
+  )
 
   const probeMetadata = useCallback(
     (seq: number, ref: string) => {
@@ -348,6 +536,20 @@ export function ImagePreviewContent({
         onClose={onClose}
         nested={nested}
         tone="white"
+        trailing={
+          showZoomControls ? (
+            <ZoomControls
+              scale={viewScale}
+              maxScale={maxScale}
+              nativeScale={nativeScale}
+              onZoomIn={() => zoomAboutCenter(viewScale * IMAGE_ZOOM_BUTTON_STEP)}
+              onZoomOut={() => zoomAboutCenter(viewScale / IMAGE_ZOOM_BUTTON_STEP)}
+              onFit={() => zoomAboutCenter(1, 150)}
+              onActualSize={() => zoomAboutCenter(nativeScale, 150)}
+            />
+          ) : undefined
+        }
+        balancedSlotClass={showZoomControls ? 'h-9 w-[10.5rem]' : undefined}
         actions={
           <ImagePreviewActions
             url={url}
@@ -357,7 +559,15 @@ export function ImagePreviewContent({
           />
         }
       />
-      <div data-capture-region className="relative flex min-h-0 flex-1 items-center justify-center">
+      <div
+        ref={wrapperRef}
+        data-capture-region
+        className={cn(
+          'relative flex min-h-0 flex-1 items-center justify-center',
+          viewScale > 1.01 && 'cursor-grab active:cursor-grabbing',
+        )}
+        onDoubleClick={desktopControls ? handleDoubleClick : undefined}
+      >
         {failure ? (
           failure.status === 'probing' ? (
             <p className="text-sm text-slate-500">正在确认原因…</p>
@@ -375,13 +585,19 @@ export function ImagePreviewContent({
         ) : (
           <TransformWrapper
             key={resolvedUrl}
+            ref={zoomRef}
             initialScale={1}
+            // 移动端保留 0.5 下限（捏合可以缩小看全图）；桌面的滚轮 / 按钮自己钳在适应窗口。
             minScale={0.5}
             // 上限跟原图分辨率走（见 utils/image-zoom.ts），不再写死 4 倍。
             maxScale={maxScale}
-            doubleClick={{ mode: 'toggle' }}
+            centerOnInit
+            centerZoomedOut
+            // 桌面走自己的滚轮 / 双击（以光标为中心、按原图 1:1 封顶）；触摸端保留库的双击。
+            doubleClick={desktopControls ? { disabled: true } : { mode: 'toggle' }}
+            wheel={{ disabled: true }}
             pinch={{ step: 5 }}
-            wheel={{ step: 0.1 }}
+            onTransform={handleTransform}
           >
             {({ resetTransform }) => (
               <div
@@ -395,28 +611,35 @@ export function ImagePreviewContent({
               >
                 <TransformComponent
                   wrapperStyle={{ width: '100%', height: '100%' }}
-                  contentStyle={{
-                    width: '100%',
-                    height: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
+                  // 图片尺寸量出来后内容区就是适配尺寸：库的平移边界按图片算，放大后拖不到图片外。
+                  // 量出来之前先按 100% 内容居中，图片才能加载、拿 naturalWidth。
+                  contentStyle={
+                    fit.width > 0
+                      ? { width: fit.width, height: fit.height }
+                      : {
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }
+                  }
                 >
                   <img
-                    ref={imageRef}
                     src={resolvedUrl}
                     alt={alt ?? '预览'}
-                    className="max-h-full max-w-full select-none object-contain"
+                    className={cn(
+                      'block select-none',
+                      fit.width === 0 && 'max-h-full max-w-full object-contain',
+                    )}
+                    style={fit.width > 0 ? { width: fit.width, height: fit.height } : undefined}
                     draggable={false}
                     onLoad={(event) => {
                       if (resolvedUrl) setLoadedUrl(resolvedUrl)
-                      setMaxScale(
-                        imageMaxScale(
-                          event.currentTarget.naturalWidth,
-                          event.currentTarget.clientWidth,
-                        ),
-                      )
+                      setNaturalSize({
+                        width: event.currentTarget.naturalWidth,
+                        height: event.currentTarget.naturalHeight,
+                      })
                     }}
                     onError={fileRef ? handleLoadError : undefined}
                   />

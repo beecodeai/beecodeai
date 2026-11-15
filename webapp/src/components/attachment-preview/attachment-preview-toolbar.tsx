@@ -14,6 +14,13 @@ interface AttachmentPreviewToolbarProps {
    * （外链预览的刷新 / 更多）才需要放宽。
    */
   actionSlots?: 1 | 2
+  /** 右侧动作前的附加控件（例如图片预览的缩放控件）。 */
+  trailing?: React.ReactNode
+  /**
+   * 桌面端给左右两侧同一个固定宽度，标题才能在工具栏正中。
+   * 图片预览加了缩放控件时传入；不传时沿用 actionSlots 的窄槽。
+   */
+  balancedSlotClass?: string
 }
 
 export function AttachmentPreviewToolbar({
@@ -24,10 +31,12 @@ export function AttachmentPreviewToolbar({
   tone = 'light',
   nested = false,
   actionSlots = 1,
+  trailing,
+  balancedSlotClass,
 }: AttachmentPreviewToolbarProps) {
   const dark = tone === 'dark'
   const white = tone === 'white'
-  const sideSlot = actionSlots === 2 ? 'min-w-[4.5rem]' : 'size-9'
+  const sideSlot = balancedSlotClass ?? (actionSlots === 2 ? 'min-w-[4.5rem]' : 'size-9')
 
   return (
     <div
@@ -65,7 +74,10 @@ export function AttachmentPreviewToolbar({
           </div>
         )}
       </div>
-      <div className={cn('flex shrink-0 items-center justify-center', sideSlot)}>{actions}</div>
+      <div className={cn('flex shrink-0 items-center justify-end gap-2', sideSlot)}>
+        {trailing}
+        {actions}
+      </div>
     </div>
   )
 }

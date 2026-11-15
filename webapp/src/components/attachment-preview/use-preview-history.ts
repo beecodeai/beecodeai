@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { isCapacitor } from '@/utils/platform'
+import { hasVisibleDialog } from '@/utils/visible-dialog'
 
 export function usePreviewHistory(depth: number, onClose: () => void): () => void {
   const pushedDepthRef = useRef(0)
@@ -50,13 +51,7 @@ export function usePreviewHistory(depth: number, onClose: () => void): () => voi
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return
       // Visible drawers/dialogs above the attachment own their own Escape action.
-      const hasVisibleDialog = Array.from(document.querySelectorAll('[role="dialog"]')).some(
-        (element) => {
-          const style = window.getComputedStyle(element)
-          return style.display !== 'none' && style.visibility !== 'hidden'
-        },
-      )
-      if (hasVisibleDialog) return
+      if (hasVisibleDialog()) return
       event.preventDefault()
       close()
     }

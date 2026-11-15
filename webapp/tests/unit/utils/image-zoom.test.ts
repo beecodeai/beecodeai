@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { IMAGE_SCALE_FLOOR, imageMaxScale } from '@/utils/image-zoom'
+import {
+  clampImageScale,
+  IMAGE_SCALE_FLOOR,
+  imageMaxScale,
+  imageZoomPercent,
+  nextDoubleClickScale,
+  wheelZoomFactor,
+  zoomTransformAtPoint,
+} from '@/utils/image-zoom'
 
 describe('imageMaxScale', () => {
   it('整页大图按原图 1:1 算上限', () => {
@@ -18,5 +26,85 @@ describe('imageMaxScale', () => {
     expect(imageMaxScale(0, 108)).toBe(IMAGE_SCALE_FLOOR)
     expect(imageMaxScale(1440, 0)).toBe(IMAGE_SCALE_FLOOR)
     expect(imageMaxScale(Number.NaN, 108)).toBe(IMAGE_SCALE_FLOOR)
+  })
+})
+
+describe('clampImageScale', () => {
+  it('桌面缩放始终落在适应窗口和上限之间', () => {
+    expect(clampImageScale(0.5, 12.86)).toBe(1)
+    expect(clampImageScale(1.2, 12.86)).toBe(1.2)
+    expect(clampImageScale(99, 12.86)).toBeCloseTo(12.86, 2)
+    expect(clampImageScale(Number.NaN, 4)).toBe(1)
+  })
+})
+
+describe('imageZoomPercent', () => {
+  it('比例相对原图：整页图适应窗口约 8%，放到 1:1 是 100%', () => {
+    expect(imageZoomPercent(1, 1440 / 112)).toBe(8)
+    expect(imageZoomPercent(1440 / 112, 1440 / 112)).toBe(100)
+  })
+
+  it('小图适应窗口就是 100%，4 倍下限到 400%', () => {
+    expect(imageZoomPercent(1, 1)).toBe(100)
+    expect(imageZoomPercent(2, 1)).toBe(200)
+    expect(imageZoomPercent(4, 1)).toBe(400)
+  })
+
+  it('还没量出尺寸时按 100% 显示，不出现负数或 NaN', () => {
+    expect(imageZoomPercent(1, 0)).toBe(100)
+    expect(imageZoomPercent(1, Number.NaN)).toBe(100)
+  })
+})
+
+describe('zoomTransformAtPoint', () => {
+  it('缩放前后光标下的内容点不动', () => {
+    const next = zoomTransformAtPoint({ scale: 1, x: 0, y: 0 }, { x: 100, y: 50 }, 2)
+    expect(next.scale).toBe(2)
+    // 内容点 (100, 50) 在缩放前后都映射到同一个屏幕点。
+    expect(next.x + (100 / 1) * 2).toBe(100)
+    expect(next.y + (50 / 1) * 2).toBe(50)
+  })
+
+  it('已有平移时同样保持光标锚点', () => {
+    const next = zoomTransformAtPoint({ scale: 2, x: 40, y: -20 }, { x: 100, y: 50 }, 4)
+    // 当前光标下的内容点：((100-40)/2, (50+20)/2) = (30, 35)
+    expect(next.x + 30 * 4).toBe(100)
+    expect(next.y + 35 * 4).toBe(50)
+  })
+})
+
+describe('wheelZoomFactor', () => {
+  it('鼠标一格 deltaY=100 约 ×1.2', () => {
+    expect(wheelZoomFactor(-100, 0)).toBeCloseTo(1.1972, 3)
+    expect(wheelZoomFactor(100, 0)).toBeCloseTo(1 / 1.1972, 3)
+  })
+
+  it('触控板小步滚动按累计量放大', () => {
+    expect(wheelZoomFactor(-10, 0)).toBeCloseTo(1.0181, 3)
+    expect(wheelZoomFactor(0, 0)).toBe(1)
+    expect(wheelZoomFactor(Number.NaN, 0)).toBe(1)
+  })
+
+  it('行 / 页模式换算成像素，单次夹到 ±120', () => {
+    expect(wheelZoomFactor(-3, 1)).toBeCloseTo(1.1951, 3)
+    expect(wheelZoomFactor(-0.125, 2)).toBeCloseTo(1.1972, 3)
+    expect(wheelZoomFactor(-1000, 0)).toBeCloseTo(1.2412, 3)
+    expect(wheelZoomFactor(1000, 0)).toBeCloseTo(1 / 1.2412, 3)
+  })
+})
+
+describe('nextDoubleClickScale', () => {
+  it('大图在适应窗口和原图 1:1 之间切换', () => {
+    expect(nextDoubleClickScale(1, 12.86, 12.86)).toBeCloseTo(12.86, 2)
+    expect(nextDoubleClickScale(12.86, 12.86, 12.86)).toBe(1)
+  })
+
+  it('小图适应窗口就是 100% 时退到 2 倍，再双击回适应窗口', () => {
+    expect(nextDoubleClickScale(1, 1, 4)).toBe(2)
+    expect(nextDoubleClickScale(2, 1, 4)).toBe(1)
+  })
+
+  it('上限不足 2 倍时不超过上限', () => {
+    expect(nextDoubleClickScale(1, 1, 1.5)).toBe(1.5)
   })
 })

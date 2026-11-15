@@ -74,6 +74,7 @@ import { useTaskStore } from '@/services/task-store.js'
 import { useUserStore } from '@/services/user-store.js'
 import { bytesToBase64 } from '@/utils/credential-files'
 import { isTouchPrimary } from '@/utils/platform'
+import { hasVisibleDialog } from '@/utils/visible-dialog'
 
 export interface TaskInputBarHandle {
   /** 用当前预览的图进入标注；完成时插入评论输入框，onInserted 用来关掉预览栈 */
@@ -253,6 +254,8 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     if (!annotation) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return
+      // 缩放比例菜单等弹层开着时，Esc 只关弹层，不动标注（否则笔画全丢）。
+      if (hasVisibleDialog()) return
       event.preventDefault()
       event.stopPropagation()
       closeAnnotation()
@@ -650,7 +653,9 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             {annotationStrokes === 0 ? (
               // 空态没有任何要确认的东西：只给提示，退出走 ✕，要发就直接点发送
               <span className="w-full text-center text-[14px] text-[#8A9199]">
-                单指圈画标注，双指缩放移动
+                {isTouchPrimary()
+                  ? '单指圈画标注，双指缩放移动'
+                  : '滚轮缩放 · 按住空格拖动平移 · 拖动标注'}
               </span>
             ) : (
               <>
