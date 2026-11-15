@@ -47,12 +47,13 @@ describe('taskCleanupView', () => {
     ).toEqual({ value: '正常 · 上次扫描 2 小时前', reason: null, warning: false })
   })
 
-  it('ok 但从未扫描过时只显示正常', () => {
-    expect(taskCleanupView({ ...base, status: 'ok', lastRunAt: null }, 1000)).toEqual({
-      value: '正常',
-      reason: null,
-      warning: false,
-    })
+  it('首扫前显示等待首次扫描且不标红', () => {
+    expect(
+      taskCleanupView(
+        { ...base, status: 'unavailable', lastRunAt: null, reasonMessage: '清理扫描尚未运行' },
+        1000,
+      ),
+    ).toEqual({ value: '等待首次扫描', reason: null, warning: false })
   })
 
   it('blocked 显示待清理数、滞留时长与原因', () => {
