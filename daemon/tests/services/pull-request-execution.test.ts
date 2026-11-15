@@ -569,9 +569,11 @@ describe('pull request token anchor', () => {
         },
       },
     )
-    await expect(operations.view(1, { ...gitlabRef, host: 'evil.test' })).rejects.toMatchObject({
+    await expect(
+      operations.view(1, { ...gitlabRef, host: 'evil.test:13300' }),
+    ).rejects.toMatchObject({
       code: 'UnsupportedPullRequestPlatform',
-      message: '该变更所在主机不在目标电脑已登录的代码托管平台中',
+      message: '该变更所在主机 evil.test:13300 不在目标电脑已登录的代码托管平台中',
     })
     expect(command).not.toHaveBeenCalled()
   })

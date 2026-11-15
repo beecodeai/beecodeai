@@ -132,7 +132,7 @@ export function createPullRequestExecutionOperations(
           throw new RpcError('UnsupportedPullRequestPlatform', error.message)
         throw new RpcError(
           'UnsupportedPullRequestPlatform',
-          '该变更所在主机不在目标电脑已登录的代码托管平台中',
+          `该变更所在主机 ${ref.host} 不在目标电脑已登录的代码托管平台中`,
         )
       }
     }
