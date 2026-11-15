@@ -469,6 +469,18 @@ it('forwards a canonical Daemon buildId and omits a malformed optional value', a
   })
 })
 
+it('projects the android daemon platform instead of null', async () => {
+  await target.client.query(`UPDATE "computers" SET "platform"=$1,"arch"=$2 WHERE id=1`, [
+    'android',
+    'arm64',
+  ])
+  const status = await rpc('computer/status', { id: 1 })
+  expect(status.response.status).toBe(200)
+  expect(status.body).toMatchObject({ platform: 'android', arch: 'arm64' })
+  const get = await rpc('computer/get', { id: 1 })
+  expect(get.body).toMatchObject({ platform: 'android', arch: 'arm64' })
+})
+
 it('normalizes legacy ccusage source ids from an older Daemon in both usage return branches', async () => {
   const base = daemonHandler
   daemonHandler = (path, body) => {

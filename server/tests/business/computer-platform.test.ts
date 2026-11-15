@@ -8,6 +8,7 @@ describe('canonicalComputerPlatform', () => {
     ['macos', 'macos'],
     ['win32', 'windows'],
     ['windows', 'windows'],
+    ['android', 'android'],
   ])('maps %s to %s', (input, expected) => {
     expect(canonicalComputerPlatform(input)).toBe(expected)
   })

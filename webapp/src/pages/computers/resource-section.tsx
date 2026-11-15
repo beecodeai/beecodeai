@@ -27,14 +27,11 @@ import { SessionResourceRow } from './session-resource-row'
 
 export function ResourceSection({
   resource,
-  platform,
   closingSessionId,
   onOpenSession,
   onCloseSession,
 }: {
   resource: ComputerResource
-  /** 电脑平台；只有明确为 android 时才隐藏磁盘路径（加载中/null 按桌面处理）。 */
-  platform?: string | null
   closingSessionId: number | null
   onOpenSession(taskId: number, sessionId: number): void
   onCloseSession(sessionId: number): void
@@ -88,14 +85,7 @@ export function ResourceSection({
           mono={false}
         />
         <InfoRow icon={HardDrive} label="磁盘" value={diskValue} className={diskTone} />
-        {platform !== 'android' && (
-          <InfoRow
-            icon={HardDrive}
-            label="磁盘路径"
-            value={resource.disk.path || '—'}
-            align="left"
-          />
-        )}
+        <InfoRow icon={HardDrive} label="磁盘路径" value={resource.disk.path || '—'} align="left" />
         <InfoRow
           icon={Layers}
           label="文件系统"
