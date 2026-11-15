@@ -291,6 +291,21 @@ describe('About page', () => {
     expect(screen.getByText('如何更新')).toBeInTheDocument()
   })
 
+  it('hides the client update row on macOS desktop but keeps the Server update row', () => {
+    mocks.isTauri.mockReturnValue(true)
+    mocks.isMacosTauri.mockReturnValue(true)
+    mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.queryByText('客户端更新')).not.toBeInTheDocument()
+    expect(screen.getByText('服务器更新')).toBeInTheDocument()
+    expect(mocks.updateStatus).not.toHaveBeenCalled()
+  })
+
   it('hides the Server update row when the comparison is not actionable', () => {
     mocks.cloud = { manifest: { latestBuildId: LATEST_BUILD }, status: 'ready' }
     const { rerender } = render(
