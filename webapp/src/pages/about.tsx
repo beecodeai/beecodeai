@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { deploymentDisplayName } from '@/constants/env'
+import { APP_ENV, deploymentDisplayName, hostDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { buildId, compareBuildIds } from '@/lib/build-id'
 import { errorText } from '@/lib/sdk'
@@ -164,7 +164,7 @@ export function AboutPage() {
           <img src="/favicon.svg" alt="" className="h-[76px] w-[76px] rounded-[17px] shadow-sm" />
           <p className="mt-3.5 text-xl font-bold text-foreground">
             {hasLocalRuntime()
-              ? '艺爪编程主机'
+              ? hostDisplayName(APP_ENV)
               : deploymentDisplayName(
                   serverBuild.state === 'ready' ? (serverBuild.deployment ?? null) : null,
                 )}

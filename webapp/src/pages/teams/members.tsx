@@ -12,6 +12,7 @@ import type { TeamGiteaAccess, TeamResponse } from '@/lib/schemas/teams-api'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useUserStore } from '@/services/user-store'
 
 type GiteaIssue = { message: string; retry: 'sync' | 'reload' | null }
@@ -44,6 +45,7 @@ export function TeamMembers() {
   const [pending, setPending] = useState(false)
   const [memberPickerOpen, setMemberPickerOpen] = useState(false)
   const [agentPickerOpen, setAgentPickerOpen] = useState(false)
+  const giteaEnabled = useServerFeaturesStore((s) => s.giteaEnabled)
   const [giteaAccess, setGiteaAccess] = useState<TeamGiteaAccess | null>(null)
   const [giteaError, setGiteaError] = useState('')
   const [giteaSyncing, setGiteaSyncing] = useState(false)
@@ -76,6 +78,7 @@ export function TeamMembers() {
   }
 
   async function loadGiteaAccess() {
+    if (!useServerFeaturesStore.getState().giteaEnabled) return
     const client = getClient()
     if (!client) return
     const seq = ++giteaRequestSeq.current
@@ -100,8 +103,8 @@ export function TeamMembers() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: load/loadGiteaAccess/fetchAgents/fetchOverviews 都是组件内定义、每次渲染重新创建，加进依赖会让 effect 每次渲染都重跑（请求风暴）；这里只在团队 id 变化时重新拉取
   useEffect(() => {
+    setGiteaAccess(null)
     void load()
-    void loadGiteaAccess()
     void fetchAgents()
     void fetchOverviews()
     return () => {
@@ -110,6 +113,12 @@ export function TeamMembers() {
       giteaRequestSeq.current += 1
     }
   }, [id])
+
+  // 部署能力可能晚于成员页返回；Gitea 打开后再补一次读取。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadGiteaAccess 每次渲染重建，只在开关变化时补读
+  useEffect(() => {
+    if (giteaEnabled) void loadGiteaAccess()
+  }, [giteaEnabled, id])
 
   async function run(action: () => Promise<unknown>) {
     if (pending) return
@@ -311,7 +320,7 @@ export function TeamMembers() {
           </div>
         )}
 
-        {giteaFailure ? (
+        {giteaEnabled && giteaFailure ? (
           <>
             <div className="flex items-center justify-between px-4 pb-1 pt-5">
               <span className="text-xs font-medium text-muted-foreground">Gitea 访问</span>

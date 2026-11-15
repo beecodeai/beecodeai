@@ -507,6 +507,7 @@ export function assemble({
 	webDir,
 	assetsDir = DEFAULT_ASSETS_DIR,
 	buildId = process.env.BEECODEAI_BUILD_ID,
+	deployment = process.env.BEECODEAI_APP_ENV || 'prod',
 	lock = readLock(),
 }) {
 	if (!buildId) fail('缺少 buildId（环境变量 BEECODEAI_BUILD_ID 或 --build-id）')
@@ -519,7 +520,7 @@ export function assemble({
 	mkdirSync(runtimeRoot, { recursive: true })
 
 	log('构建 server（bun bundle）')
-	run('bun', ['scripts/build-production.mjs', '--output', join(runtimeRoot, 'server/dist')], {
+	run('bun', ['scripts/build-production.mjs', '--output', join(runtimeRoot, 'server/dist'), '--deployment', deployment], {
 		cwd: join(REPO_ROOT, 'server'),
 		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
 	})
@@ -604,7 +605,8 @@ function main() {
 	const webDir = resolve(arg(argv, '--web') ?? fail('缺少 --web <webapp 构建产物目录>'))
 	const assetsDir = resolve(arg(argv, '--assets-dir', process.env.BEECODEAI_ANDROID_RUNTIME_DIR ?? DEFAULT_ASSETS_DIR))
 	const buildId = arg(argv, '--build-id', process.env.BEECODEAI_BUILD_ID)
-	assemble({ runtimeRoot, webDir, assetsDir, buildId })
+	const deployment = arg(argv, '--deployment', process.env.BEECODEAI_APP_ENV || 'prod')
+	assemble({ runtimeRoot, webDir, assetsDir, buildId, deployment })
 	log('完成')
 }
 

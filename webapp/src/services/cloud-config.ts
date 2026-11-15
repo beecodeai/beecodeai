@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { v4 as uuidv4 } from 'uuid'
+import { APP_ENV, siteOrigin } from '@/constants/env'
 import { buildId } from '@/lib/build-id'
 import { postPublicJson } from '@/lib/sdk/http-transport'
 import { isCapacitor, isTauri } from '@/utils/platform'
@@ -30,9 +31,11 @@ interface CloudConfigState {
   status: CloudConfigStatus
 }
 
-const CACHE_KEY = 'beecodeai.manifest.v1'
+const CACHE_KEY = 'beecodeai.manifest.v1.' + APP_ENV
 const CLIENT_ID_KEY = 'beecodeai.client-id'
-const CLOUD_API_BASE = import.meta.env.VITE_CLOUD_API_BASE ?? 'https://code.ezboti.com/api'
+const SITE_ORIGIN = siteOrigin(APP_ENV)
+const CLOUD_API_BASE =
+  import.meta.env.VITE_CLOUD_API_BASE ?? (SITE_ORIGIN ? SITE_ORIGIN + '/api' : '')
 const TIMEOUT_MS = 10_000
 
 let state: CloudConfigState = { manifest: readCachedManifest(), status: 'loading' }
@@ -135,6 +138,11 @@ async function requestManifest(): Promise<CloudManifest | null> {
 export function startCloudConfig() {
   if (started) return
   started = true
+  if (!CLOUD_API_BASE) {
+    clearCachedManifest()
+    setState({ manifest: null, status: 'ready' })
+    return
+  }
   void refreshCloudConfig()
 }
 
@@ -143,6 +151,11 @@ export function startCloudConfig() {
  * 加载中不使用缓存；加载结束（成功/失败/null）后再用结果或缓存。
  */
 export async function refreshCloudConfig(): Promise<void> {
+  if (!CLOUD_API_BASE) {
+    clearCachedManifest()
+    setState({ manifest: null, status: 'ready' })
+    return
+  }
   if (inFlight) return inFlight
   inFlight = (async () => {
     setState({ manifest: state.manifest, status: 'loading' })

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const CACHE_KEY = 'beecodeai.manifest.v1'
+const CACHE_KEY = 'beecodeai.manifest.v1.prod'
 
 function response(manifest: unknown): Response {
   return {

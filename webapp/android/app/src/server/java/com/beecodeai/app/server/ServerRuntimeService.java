@@ -320,8 +320,8 @@ public class ServerRuntimeService extends Service {
         instance = this;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "艺爪编程主机", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("保持艺爪编程主机运行");
+                    CHANNEL_ID, getString(com.beecodeai.app.R.string.app_name), NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("保持" + getString(com.beecodeai.app.R.string.app_name) + "运行");
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -496,8 +496,23 @@ public class ServerRuntimeService extends Service {
             // 清理最多等 3 秒，期间用户可能点停止：同样不要把「未启动」改写成失败。
             if (cancelled) return;
             if (isPortOpen(9630)) {
-                writeLog(log, "server port 9630 already in use, abort");
-                fail(log, "server.start_failed", "端口 9630 已被占用", "服务启动失败：端口被占用");
+                String existingServerId = probeServerId(9630);
+                if (existingServerId != null && existingServerId.equals(serverId)) {
+                    // 上一轮自己的 server 还在跑：接管，不再启动第二个进程。
+                    writeLog(log, "server port 9630 already in use by this app, adopt");
+                    state = STATE_RUNNING;
+                    detail = "服务已启动";
+                    updateNotification("服务已启动");
+                    return;
+                }
+                writeLog(log, "server port 9630 already in use by "
+                        + (existingServerId == null ? "unknown" : existingServerId));
+                if (existingServerId == null) {
+                    fail(log, "server.start_failed", "端口 9630 被其它应用占用", "服务启动失败：端口被占用");
+                } else {
+                    fail(log, "server.start_failed", "另一个艺爪编程版本正在使用本机服务",
+                            "服务启动失败：另一个艺爪编程版本正在使用本机服务，先停掉它再试");
+                }
                 return;
             }
             updateNotification("运行环境已就绪，正在自检…");
@@ -513,7 +528,7 @@ public class ServerRuntimeService extends Service {
                     {"usr/bin/git", "--version"},
                     // npm 是 symlink → lib/node_modules/npm/bin/npm-cli.js（#!/usr/bin/env node），
                     // 直接执行依赖 termux-exec 拦截，这里用 node 显式跑，只验包在不在。
-                    {"usr/bin/node", "lib/node_modules/npm/bin/npm-cli.js", "--version"},
+                    {"usr/bin/node", "usr/lib/node_modules/npm/bin/npm-cli.js", "--version"},
                     {"usr/bin/python3", "-m", "pip", "--version"},
                     {"usr/bin/ssh", "-V"},
                     {"usr/bin/gh", "--version"},
@@ -725,7 +740,7 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_ENV", "prod");
         // 部署代号与制品来源：APK 里带的是本 build 的 metadata.json（没有二进制），
         // 安装包/守护进程按需从 CDN 拉进 artifacts-cache，缓存要持久化（不是临时目录）。
-        env.put("BEECODEAI_SERVER_DEPLOYMENT", "prod");
+        env.put("BEECODEAI_SERVER_DEPLOYMENT", com.beecodeai.app.BuildConfig.DEPLOYMENT);
         env.put("BEECODEAI_SERVER_ARTIFACTS_DIR", new File(root, "server-artifacts").getAbsolutePath());
         env.put("BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR", new File(dataRoot, "artifacts-cache").getAbsolutePath());
         // 内置 Meilisearch：始终注入，进程没起来时 Server 自己把搜索标成不可用，不影响主流程。
@@ -1000,7 +1015,44 @@ public class ServerRuntimeService extends Service {
         return false;
     }
 
+    /** 读已有 9630 服务的 serverId；拿不到返回 null，不能把「有响应」当成「自己的服务」。 */
+    private String probeServerId(int port) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:" + port + "/api/server/health").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(1500);
+            connection.setReadTimeout(1500);
+            connection.setDoOutput(true);
+            // health 会解析 JSON body：空 body 返回 ParseError，会被误判成「其它应用」，要发 {}。
+            connection.setRequestProperty("content-type", "application/json");
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write("{}".getBytes(StandardCharsets.UTF_8));
+            }
+            if (connection.getResponseCode() != 200) return null;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    body.append(line);
+                    if (body.length() > 64 * 1024) break;
+                }
+            }
+            JSONObject json = new JSONObject(body.toString());
+            String id = json.optString("serverId", "");
+            return id.isEmpty() ? null : id;
+        } catch (Exception error) {
+            Log.w(TAG, "probe existing server failed", error);
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     private boolean waitForHealth(Process server, int port, long timeoutMs) throws InterruptedException {
+
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             if (cancelled || !server.isAlive()) return false;

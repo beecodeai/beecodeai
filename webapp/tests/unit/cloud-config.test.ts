@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readCachedManifest, refreshCloudConfig } from '@/services/cloud-config'
 
-const CACHE_KEY = 'beecodeai.manifest.v1'
+const CACHE_KEY = 'beecodeai.manifest.v1.prod'
 
 function response(manifest: unknown): Response {
   return {

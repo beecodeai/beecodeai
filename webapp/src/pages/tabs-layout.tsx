@@ -13,8 +13,10 @@ import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
 import { cn } from '@/lib/utils'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
 import { useAgentStore } from '@/services/agent-store'
+import { hasLocalRuntime } from '@/services/local-runtime'
+import { useProviderStore } from '@/services/provider-store'
 import { isTauri } from '@/utils/platform'
-import { shouldShowOnboarding } from './onboarding/first-run'
+import { shouldHideTabBar, shouldShowOnboarding } from './onboarding/first-run'
 import { OnboardingPage } from './onboarding/onboarding-page'
 import { Profile, type ProfileKey } from './profile'
 import { TaskList } from './tasks/list'
@@ -83,6 +85,9 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   const agents = useAgentStore((s) => s.agents)
   const agentsLoaded = useAgentStore((s) => s.loaded)
   const agentsError = useAgentStore((s) => s.error)
+  const providers = useProviderStore((s) => s.providers)
+  const providersLoaded = useProviderStore((s) => s.loaded)
+  const providersError = useProviderStore((s) => s.error)
   const readOnly = useOptionalAppRuntime()?.user?.isReadOnly === true
   const firstRun =
     isHomePage &&
@@ -90,11 +95,26 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
     shouldShowOnboarding({
       agentsLoaded,
       agentsError,
+      providersLoaded,
+      providersError,
       readOnly,
       agentCount: agents.length,
+      providerCount: providers.length,
     })
   const onboardingPending =
-    isHomePage && activeTab === 'tasks' && !agentsLoaded && agentsError === null && !readOnly
+    isHomePage &&
+    activeTab === 'tasks' &&
+    (!agentsLoaded || !providersLoaded) &&
+    agentsError === null &&
+    providersError === null &&
+    !readOnly
+  const hostFirstRun = shouldHideTabBar({
+    host: hasLocalRuntime(),
+    isHomePage,
+    activeTab,
+    firstRun,
+    onboardingPending,
+  })
 
   const setActiveTab = async (tab: TabKey) => {
     if (!(await confirmLeaveIfDirty())) return
@@ -164,7 +184,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
         </div>
 
         {/* 手机底部 Tab — 仅首页显示；桌面由壳层 AppNav 承担，不渲染 */}
-        {!isTauri() && isHomePage && (
+        {!isTauri() && isHomePage && !hostFirstRun && (
           <nav
             data-testid="mobile-tab-bar"
             className="flex shrink-0 border-t border-border bg-background lg:hidden"

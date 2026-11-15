@@ -108,6 +108,8 @@ if (edition === 'server') {
     join(webappRoot, 'android', 'app', 'src', 'server', 'assets', 'runtime'),
     '--web',
     webOutput,
+    '--deployment',
+    deployment,
   ]
   if (assetsDir) runtimeArgs.push('--assets-dir', assetsDir)
   run(process.execPath, runtimeArgs, webappRoot)

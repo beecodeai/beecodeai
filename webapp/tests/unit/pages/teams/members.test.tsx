@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TeamMembers } from '@/pages/teams/members'
 import { useAgentStore } from '@/services/agent-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
 
@@ -83,8 +84,35 @@ function renderMembers() {
   )
 }
 
+function renderSwitchableMembers() {
+  function SwitchTeam() {
+    const navigate = useNavigate()
+    return (
+      <button type="button" onClick={() => navigate('/teams/2/members')}>
+        切换团队
+      </button>
+    )
+  }
+  return render(
+    <MemoryRouter initialEntries={['/teams/1/members']}>
+      <Routes>
+        <Route
+          path="/teams/:id/members"
+          element={
+            <>
+              <SwitchTeam />
+              <TeamMembers />
+            </>
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 describe('TeamMembers 治理入口', () => {
   beforeEach(() => {
+    useServerFeaturesStore.setState({ giteaEnabled: true })
     vi.clearAllMocks()
     addMemberMock.mockResolvedValue({})
     removeMemberMock.mockResolvedValue({})
@@ -317,5 +345,37 @@ describe('TeamMembers 治理入口', () => {
     fireEvent.click(await screen.findByRole('button', { name: '移除成员 成员甲' }))
     await waitFor(() => expect(giteaAccessMock.mock.calls.length).toBeGreaterThanOrEqual(2))
     expect(await screen.findByText('第二次失败')).toBeInTheDocument()
+  })
+
+  it('Gitea 关闭时不显示入口，也不请求 Gitea 状态', async () => {
+    useServerFeaturesStore.setState({ giteaEnabled: false })
+    getMock.mockResolvedValue(team())
+    renderMembers()
+
+    await screen.findByText('成员甲')
+    expect(screen.queryByText('Gitea 访问')).toBeNull()
+    expect(giteaAccessMock).not.toHaveBeenCalled()
+  })
+
+  it('切换团队时重新读取新团队的 Gitea 状态', async () => {
+    getMock.mockResolvedValue(team())
+    giteaAccessMock.mockResolvedValue({
+      state: 'enabled',
+      enabledCount: 0,
+      pendingLogins: [],
+      unsyncedCount: 0,
+      syncError: null,
+      message: null,
+    })
+    renderSwitchableMembers()
+
+    await screen.findByText('成员甲')
+    await waitFor(() => expect(giteaAccessMock).toHaveBeenCalled())
+    giteaAccessMock.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: '切换团队' }))
+
+    await waitFor(() =>
+      expect(giteaAccessMock.mock.calls.some(([arg]) => arg.teamId === 2)).toBe(true),
+    )
   })
 })

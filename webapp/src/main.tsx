@@ -3,10 +3,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import 'katex/dist/katex.min.css'
 import './index.css'
+import { APP_ENV, hostDisplayName } from '@/constants/env'
+import { hasLocalRuntime } from '@/services/local-runtime'
 import { installAppDiagnostics, reportError } from '@/utils/app-diagnostics.js'
 import App from './App'
 
-// 页面标题：Web 由 Server 运行期注入 <title>；APP 固定使用静态 index.html 的「艺爪编程」。
+// 页面标题：Web 由 Server 运行期注入 <title>；主机版启动后覆盖为「艺爪编程主机<代号>」。
+if (hasLocalRuntime()) document.title = hostDisplayName(APP_ENV)
 
 // 启用 Immer 的 Map/Set 支持（AgentCoreData 使用 Map/Set 存储状态机上下文）
 enableMapSet()

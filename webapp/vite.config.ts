@@ -24,9 +24,22 @@ function pdfjsViewerAssets(): Plugin {
 // 开发代理目标：默认本机 Server 开发端口；连别的 Server 时用同一个变量覆盖。
 const serverUrl = process.env.BEECODEAI_SERVER_URL?.trim() || 'http://127.0.0.1:9630'
 
+/** 静态 index.html 的 title 也按部署代号生成；host 启动后由 main.tsx 覆盖为「主机<代号>」。 */
+function deploymentTitle(): Plugin {
+  return {
+    name: 'deployment-title',
+    transformIndexHtml(html) {
+      const deployment = process.env.BEECODEAI_APP_ENV || 'prod'
+      const title = deployment === 'prod' ? '艺爪编程' : `艺爪编程${deployment.toUpperCase()}`
+      return html.replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     pdfjsViewerAssets(),
+    deploymentTitle(),
     babel({
       presets: [reactCompilerPreset()],
     }),

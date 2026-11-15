@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import { computerImpact } from '@/services/deletion-impact'
 import { useRepoStore } from '@/services/repo-store'
+import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { computerPresence, computerPresenceLabel } from './computer-presence'
@@ -111,6 +112,8 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   // 与列表 pill 共用同一套状态色调，保证同一状态同色
   const presenceTone: StatusTone =
     presence === 'online' ? 'ok' : presence === 'uninstalled' ? 'attention' : 'offline'
+
+  const giteaEnabled = useServerFeaturesStore((s) => s.giteaEnabled)
 
   if (data.deleted) {
     // 删除通知已由加载门展示，不再渲染管理操作
@@ -298,14 +301,16 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
 
           {canManage && !uninstalled && (
             <GitSection computerId={data.computerId} online={giteaOnline}>
-              <GiteaSection
-                computerId={data.computerId}
-                ownerUserId={data.computer.ownerUserId}
-                myUserId={myUserId}
-                isSuperAdmin={isSuperAdmin}
-                ownerDisplayName={data.computer.ownerDisplayName}
-                online={giteaOnline}
-              />
+              {giteaEnabled ? (
+                <GiteaSection
+                  computerId={data.computerId}
+                  ownerUserId={data.computer.ownerUserId}
+                  myUserId={myUserId}
+                  isSuperAdmin={isSuperAdmin}
+                  ownerDisplayName={data.computer.ownerDisplayName}
+                  online={giteaOnline}
+                />
+              ) : null}
             </GitSection>
           )}
 
@@ -335,8 +340,8 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             </DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
               删除后无法恢复，这台电脑上的智能体会一并删除；历史任务和对话
-              保留，关联代码库仍保留原电脑配置。若配置过 Gitea 身份，请先清除，
-              否则旧访问令牌仍然有效。
+              保留，关联代码库仍保留原电脑配置。
+              {giteaEnabled ? '若配置过 Gitea 身份，请先清除，否则旧访问令牌仍然有效。' : ''}
             </DrawerDescription>
           </DrawerHeader>
           <div className="px-4">

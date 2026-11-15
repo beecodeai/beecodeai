@@ -654,6 +654,12 @@ export function AgentForm() {
     try {
       await removeAgent(agent.id)
       toast.success('智能体已删除')
+      const remaining = agents.filter((item) => item.id !== agent.id)
+      if (remaining.length === 0) {
+        // 最后一个智能体：有模型配置回任务页用“添加智能体”，没有配置才进首跑。
+        navigate(providers.length > 0 ? '/home/tasks' : '/home', { replace: true })
+        return
+      }
       navigate('/agents', { replace: true })
     } catch (e) {
       setError(errorText(e))

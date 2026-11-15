@@ -43,6 +43,8 @@ Webapp 不保存或访问 daemon URL，也不在 Server 失败后直连电脑。
 | **standard** | `com.beecodeai.app.<代号>` | 艺爪编程<代号大写>（prod → 艺爪编程） |
 | **server**（手机服务端版） | `com.beecodeai.app.<代号>.server` | 艺爪编程主机 |
 
+非 prod 的 applicationId 必须带部署代号；手机服务端版再加 `.server`。构建不得写死包名或注入空代号。
+
 包名和应用名由打包参数 `--deployment <代号>` 注入：`src/constants/env.ts` 的 APP_ENV 与 Gradle `beecodeaiDeployment` 同源。
 
 ### 统一构建

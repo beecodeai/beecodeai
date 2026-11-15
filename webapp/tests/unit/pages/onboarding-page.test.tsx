@@ -1,9 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { shouldShowOnboarding } from '@/pages/onboarding/first-run'
+import {
+  getHostOnboardingRun,
+  resetHostOnboardingDraft,
+  resetHostOnboardingRun,
+} from '@/pages/onboarding/host-onboarding-draft'
 import { OnboardingPage, pickComputer } from '@/pages/onboarding/onboarding-page'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 
 const { mockClient, hostState } = vi.hoisted(() => ({
@@ -21,6 +28,7 @@ const { mockClient, hostState } = vi.hoisted(() => ({
       update: vi.fn(),
       delete: vi.fn(),
       fetchAll: vi.fn(),
+      list: vi.fn(),
     },
     task: {
       create: vi.fn(),
@@ -111,6 +119,38 @@ function renderPage() {
   )
 }
 
+/**
+ * 复刻 TabsLayout 的首跑门：providerCount 一变成 1 就卸掉首跑页。
+ * 用真实的 shouldShowOnboarding，避免测试只验证组件、漏掉父级卸载。
+ */
+function FirstRunGate() {
+  const agents = useAgentStore((s) => s.agents)
+  const agentsLoaded = useAgentStore((s) => s.loaded)
+  const agentsError = useAgentStore((s) => s.error)
+  const providers = useProviderStore((s) => s.providers)
+  const providersLoaded = useProviderStore((s) => s.loaded)
+  const providersError = useProviderStore((s) => s.error)
+  if (!agentsLoaded || !providersLoaded) return <div>加载中</div>
+  const firstRun = shouldShowOnboarding({
+    agentsLoaded,
+    agentsError,
+    providersLoaded,
+    providersError,
+    readOnly: false,
+    agentCount: agents.length,
+    providerCount: providers.length,
+  })
+  return firstRun ? <OnboardingPage /> : <div>任务页</div>
+}
+
+function renderGate() {
+  return render(
+    <MemoryRouter>
+      <FirstRunGate />
+    </MemoryRouter>,
+  )
+}
+
 describe('pickComputer', () => {
   it('管理员电脑离线、另一台在线时选在线那台', () => {
     const picked = pickComputer([
@@ -132,6 +172,8 @@ describe('pickComputer', () => {
 describe('OnboardingPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    resetHostOnboardingDraft()
+    resetHostOnboardingRun()
     hostState.enabled = false
     seedStores()
     mockClient.computer.runtimeInfo.mockResolvedValue({ items: [] })
@@ -148,6 +190,7 @@ describe('OnboardingPage', () => {
       },
       reasoningEfforts: [null],
     })
+    mockClient.agent.list.mockResolvedValue([])
     mockClient.task.listPage.mockResolvedValue({ items: [], total: 0 })
   })
 
@@ -292,36 +335,21 @@ describe('OnboardingPage', () => {
     mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
     renderPage()
 
-    await screen.findByText('配置 Pi Coding Agent')
+    await screen.findByText('开始使用艺爪编程')
     expect(screen.queryByTestId('onboarding-row-pi')).toBeNull()
     expect(screen.queryByText('选择一个编程引擎开始')).toBeNull()
   })
 
-  it('手机主机版 Pi 已配置时进详情 sheet，不要求重填 Key', async () => {
+  it('手机主机版 Pi 已配置时不显示详情 sheet，直接创建/加载', async () => {
     hostState.enabled = true
     mockClient.computer.runtimeInfo.mockResolvedValue({
       items: [runtimeItem('pi', 'configured')],
     })
     renderPage()
 
-    await screen.findByText('来源')
-    expect(screen.queryByText('模型来源')).toBeNull()
-    expect(screen.getByRole('button', { name: '配置 API Key' })).toBeTruthy()
-  })
-
-  it('手机主机版关闭已配置 sheet 后不会再次自动弹开', async () => {
-    hostState.enabled = true
-    mockClient.computer.runtimeInfo.mockResolvedValue({
-      items: [runtimeItem('pi', 'configured')],
-    })
-    renderPage()
-
-    await screen.findByText('来源')
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByText('来源')).not.toBeInTheDocument())
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(screen.queryByText('来源')).not.toBeInTheDocument()
-    expect(screen.getByTestId('onboarding-row-pi')).toBeInTheDocument()
+    await screen.findByTestId('host-onboarding')
+    expect(screen.queryByText('来源')).toBeNull()
+    expect(screen.queryByRole('button', { name: '配置 API Key' })).toBeNull()
   })
 
   it('手机主机版 Pi 不可用时显示错误态', async () => {
@@ -331,7 +359,275 @@ describe('OnboardingPage', () => {
     })
     renderPage()
 
-    await screen.findByText('内置编程引擎不可用')
+    await screen.findByText('内置模型暂时不可用')
     expect(screen.getByRole('button', { name: '重新检测' })).toBeTruthy()
+  })
+
+  it('host 首跑重复点击只创建一个 agent', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    mockClient.computer.runtimeInstall.mockResolvedValue({})
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'anthropic.messages', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.fetchAll.mockResolvedValue([])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    renderPage()
+
+    const start = await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(start)
+    fireEvent.click(start)
+
+    await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalledTimes(1))
+  })
+
+  it('只有 Responses 成功时不为 Pi 创建 provider/agent', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    mockClient.computer.runtimeInstall.mockResolvedValue({})
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'openai.responses', status: 'success' }],
+    })
+    renderPage()
+
+    const start = await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(start)
+
+    await waitFor(() => expect(mockClient.agent.create).not.toHaveBeenCalled())
+    expect(mockClient.modelProvider.create).not.toHaveBeenCalled()
+  })
+
+  it('Anthropic 失败、OpenAI Chat 成功时 agent 用 openai.chat', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    mockClient.computer.runtimeInstall.mockResolvedValue({})
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [
+        { modelApi: 'anthropic.messages', status: 'failed' },
+        { modelApi: 'openai.chat', status: 'success' },
+      ],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.fetchAll.mockResolvedValue([])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    renderPage()
+
+    const start = await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(start)
+
+    await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalledTimes(1))
+    expect(mockClient.agent.create.mock.calls[0][0]).toMatchObject({ modelApi: 'openai.chat' })
+  })
+
+  it('Other 只填另一个协议地址时不能开始，补当前协议后才可以', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '其他' }))
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'test-model' } })
+    // 当前选 Anthropic，只填 OpenAI 地址：按钮必须不可点。
+    fireEvent.click(screen.getByRole('button', { name: 'OpenAI' }))
+    fireEvent.change(screen.getByLabelText('OpenAI API 地址'), {
+      target: { value: 'https://o.example' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Anthropic' }))
+    expect((screen.getByRole('button', { name: '开始使用' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+
+    // 补当前 Anthropic 地址后可点，并且切回 OpenAI 时地址仍保留。
+    fireEvent.change(screen.getByLabelText('Anthropic API 地址'), {
+      target: { value: 'https://a.example' },
+    })
+    expect((screen.getByRole('button', { name: '开始使用' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'OpenAI' }))
+    expect((screen.getByLabelText('OpenAI API 地址') as HTMLInputElement).value).toBe(
+      'https://o.example',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Anthropic' }))
+    expect((screen.getByLabelText('Anthropic API 地址') as HTMLInputElement).value).toBe(
+      'https://a.example',
+    )
+  })
+
+  it('host 离开后重挂仍从内存草稿恢复字段', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    const first = renderPage()
+    await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'draft-key' } })
+    fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'draft-model' } })
+    first.unmount()
+
+    renderPage()
+    await screen.findByRole('button', { name: '开始使用' })
+    expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('draft-key')
+    expect((screen.getByLabelText('模型 ID') as HTMLInputElement).value).toBe('draft-model')
+  })
+
+  it('host 已配置自动创建后重挂不重复创建 agent', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [runtimeItem('pi', 'configured')],
+    })
+    mockClient.computer.runtimeCredential.mockResolvedValue({
+      credential: {
+        state: 'configured',
+        origin: 'config',
+        modelId: 'deepseek-v4-flash',
+        modelApi: 'anthropic.messages',
+        baseUrl: null,
+        apiKey: 'sk-test',
+        canFetchKey: true,
+      },
+    })
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'anthropic.messages', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.list.mockResolvedValueOnce([]).mockResolvedValue([{ id: 7, name: '小爪' }])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+
+    const first = renderPage()
+    await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalledTimes(1))
+    first.unmount()
+    renderPage()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(mockClient.agent.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('creating 中重挂且创建失败后回到可重试表单', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    let rejectSelfTest!: (error: Error) => void
+    mockClient.modelProvider.selfTest.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectSelfTest = reject
+        }),
+    )
+    const first = renderPage()
+    const start = await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(start)
+    await waitFor(() => expect(mockClient.modelProvider.selfTest).toHaveBeenCalled())
+    expect(getHostOnboardingRun().status).toBe('creating')
+
+    first.unmount()
+    rejectSelfTest(new Error('boom'))
+    await waitFor(() => expect(getHostOnboardingRun().status).toBe('idle'))
+
+    renderPage()
+    await screen.findByRole('button', { name: '开始使用' })
+    expect(screen.queryByText('正在创建智能体…')).toBeNull()
+  })
+
+  it('首跑先建 agent 再刷新 provider store，provider 建好时首跑页不会被卸掉', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    mockClient.modelProvider.list.mockResolvedValueOnce([]).mockResolvedValue([
+      {
+        id: 1,
+        name: 'Pi · deepseek-flash',
+        ownerUserId: 1,
+        modelApis: ['anthropic.messages', 'openai.chat', 'openai.responses'],
+        models: [{ id: 'deepseek-flash', contextWindow: null }],
+        order: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'anthropic.messages', status: 'success' }],
+    })
+    let resolveAgent!: (value: { id: number }) => void
+    mockClient.agent.create.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAgent = resolve
+        }),
+    )
+    mockClient.agent.list.mockResolvedValue([{ id: 7, name: '小爪' }])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    useProviderStore.setState({ providers: [], loaded: true, loading: false, error: null })
+    useAgentStore.setState({ agents: [], loaded: true, error: null })
+    // providerCount 变 1 的那一刻，agent store 里必须已经有新 Agent。
+    let agentsWhenProvidersOne = -1
+    const unsubscribe = useProviderStore.subscribe((state) => {
+      if (state.providers.length === 1 && agentsWhenProvidersOne < 0) {
+        agentsWhenProvidersOne = useAgentStore.getState().agents.length
+      }
+    })
+    renderGate()
+
+    const start = await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(start)
+    await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalled())
+
+    // agent 还没建完：provider store 不能先变成 1，否则首跑门会卸掉页面、用户再点添加会重复建。
+    await waitFor(() => expect(screen.getByText('正在创建智能体…')).toBeTruthy())
+    expect(screen.queryByText('任务页')).toBeNull()
+    expect(useProviderStore.getState().providers).toHaveLength(0)
+    expect(useAgentStore.getState().agents).toHaveLength(0)
+
+    resolveAgent({ id: 7 })
+    await waitFor(() => expect(useProviderStore.getState().providers).toHaveLength(1))
+    // providerCount 变 1 的那一刻，agent store 必须已经有新 Agent，任务页不能是 0 个 Agent 的空态。
+    expect(useAgentStore.getState().agents).toHaveLength(1)
+    expect(agentsWhenProvidersOne).toBe(1)
+    unsubscribe()
+    await screen.findByText('任务页')
+  })
+
+  it('fetchAgents 失败时也不会留下 0 个 Agent 的添加态', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    mockClient.modelProvider.list.mockResolvedValueOnce([]).mockResolvedValue([
+      {
+        id: 1,
+        name: 'Pi · deepseek-flash',
+        ownerUserId: 1,
+        modelApis: ['anthropic.messages'],
+        models: [{ id: 'deepseek-flash', contextWindow: null }],
+        order: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'anthropic.messages', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7, name: '小爪' })
+    // 创建成功后的全量刷新失败：不能因此把首跑页卸成“0 个 Agent + 添加智能体”。
+    mockClient.agent.list.mockRejectedValue(new Error('list failed'))
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    useProviderStore.setState({ providers: [], loaded: true, loading: false, error: null })
+    useAgentStore.setState({ agents: [], loaded: true, error: null })
+    renderGate()
+
+    const start = await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(start)
+
+    await waitFor(() => expect(useProviderStore.getState().providers).toHaveLength(1))
+    expect(useAgentStore.getState().agents.map((agent) => agent.id)).toEqual([7])
   })
 })

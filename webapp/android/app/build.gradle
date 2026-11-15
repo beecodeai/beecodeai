@@ -9,13 +9,13 @@ def appEnv = project.property('beecodeaiDeployment')
 // prod 是生产交付代号：显示名固定「艺爪编程」，不加后缀；其余代号显示艺爪编程<代号大写>。
 def standardName = appEnv == 'prod' ? '艺爪编程' : "艺爪编程${appEnv.toUpperCase()}"
 // 手机服务端版要和标准版在启动器里能分开：名称和图标都单独给（图标见 src/server/res）。
-def serverName = '艺爪编程主机'
+def serverName = appEnv == 'prod' ? '艺爪编程主机' : "艺爪编程主机${appEnv.toUpperCase()}"
 // buildId 是这次构建的唯一标识：运行时版本（RUNTIME_BUILD_ID）和系统页的版本名都用它，
 // 不再分别编造 1.0 这类从没发生过的版本号。
 def buildIdForAndroid = System.getenv('BEECODEAI_BUILD_ID') ?: 'dev'
 // 安装上报地址：与安装器同一套规则（显式环境变量 > prod 默认站点 > 其它代号空=不上报）。
 // 只有手机服务端版引用这个常量，标准版不编译上报代码。
-def installApiOrigin = System.getenv('BEECODEAI_INSTALL_API_ORIGIN') ?: (appEnv == 'prod' ? 'https://code.ezboti.com' : '')
+def installApiOrigin = System.getenv('BEECODEAI_INSTALL_API_ORIGIN') ?: (appEnv == 'prod' ? 'https://code.ezboti.com' : appEnv == 'qa' ? 'https://code-qa.ezboti.com' : '')
 
 android {
     // namespace 固定不随版本变化（切版本永不动）
@@ -37,6 +37,7 @@ android {
     }
     defaultConfig {
         applicationId "com.beecodeai.app.${appEnv}"
+        buildConfigField "String", "DEPLOYMENT", "\"${appEnv}\""
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // versionCode 只表达「哪一次构建更新」：由构建入口按 buildId 的时间戳派生（UTC 分钟数），

@@ -50,8 +50,9 @@ final class AdbController {
     private final SharedPreferences prefs;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
-    private DiscoveryListener pairingListener;
-    private DiscoveryListener connectListener;
+    // 发现器会在主线程回调和 worker 重启之间交叉读写，volatile 保证过期回调能看到新实例。
+    private volatile DiscoveryListener pairingListener;
+    private volatile DiscoveryListener connectListener;
     private volatile String pairHost;
     private volatile int pairPort;
     private volatile long pairSeenAt;
@@ -59,8 +60,12 @@ final class AdbController {
     private volatile int connectPort;
     private volatile long lastConnectAttempt;
     private volatile long lastStateCheck;
+    private volatile long lastDiscoveryRestart;
     private volatile String lastError = "";
     private volatile boolean connected;
+    /** 已确认连上的目标（127.0.0.1:端口）。无线调试重开后 adb server 里会残留旧连接，
+     *  不带 -s 的 get-state 会因多个设备失败，所以状态检查要认准这一个目标。 */
+    private volatile String connectedTarget;
     private volatile boolean busy;
 
     static volatile String state = STATE_OFF;
@@ -141,6 +146,7 @@ final class AdbController {
             state = STATE_OFF;
             lastError = "";
             connected = false;
+            connectedTarget = null;
             return;
         }
         if (!connected) checkState(force);
@@ -174,8 +180,10 @@ final class AdbController {
         busy = true;
         worker.execute(() -> {
             try {
-                boolean ok = "device".equals(exec("get-state").trim());
+                String target = connectedTarget;
+                boolean ok = target != null ? isDevice(target) : "device".equals(exec("get-state").trim());
                 connected = ok;
+                if (!ok) connectedTarget = null;
                 if (ok) {
                     lastError = "";
                     prefs.edit().putBoolean("paired", true).apply();
@@ -194,28 +202,64 @@ final class AdbController {
         if (!force && now - lastConnectAttempt < RETRY_INTERVAL_MS) return;
         lastConnectAttempt = now;
         busy = true;
-        final String target = connectHost + ":" + connectPort;
+        final String target = "127.0.0.1:" + connectPort;
         worker.execute(() -> {
             try {
                 String connectOutput = exec("connect", target);
-                if ("device".equals(exec("get-state").trim())) {
+                if (isDevice(target)) {
                     connected = true;
+                    connectedTarget = target;
                     AdbController.state = STATE_CONNECTED;
                     lastError = "";
                 } else {
                     connected = false;
-                    lastError = connectOutput.trim();
+                    connectedTarget = null;
+                    // 原始 adb 输出只进日志；界面看到的应该是能行动的状态。
+                    Log.w(TAG, "connect failed: " + connectOutput.trim());
+                    lastError = "连接服务未就绪，正在重试…";
+                    restartConnectDiscovery();
                 }
             } catch (Exception error) {
-                lastError = String.valueOf(error);
+                Log.w(TAG, "connect threw", error);
+                lastError = "连接服务未就绪，正在重试…";
+                restartConnectDiscovery();
             } finally {
                 busy = false;
             }
         });
     }
 
+    /**
+     * 无线调试重新打开后端口会变，而 NsdManager 可能还拿着上一轮的解析结果。
+     * 连接失败时丢掉旧端口、重启一次发现，避免一直拿过期端口重试。
+     */
+    private void restartConnectDiscovery() {
+        long now = System.currentTimeMillis();
+        if (nsdManager == null || now - lastDiscoveryRestart < 3000L) return;
+        lastDiscoveryRestart = now;
+        DiscoveryListener previous = connectListener;
+        connectListener = null;
+        connectHost = null;
+        connectPort = 0;
+        if (previous != null) {
+            try {
+                nsdManager.stopServiceDiscovery(previous);
+            } catch (Exception error) {
+                Log.w(TAG, "stop connect discovery failed", error);
+            }
+        }
+        DiscoveryListener next = new DiscoveryListener(CONNECT_SERVICE, false);
+        connectListener = next;
+        try {
+            nsdManager.discoverServices(CONNECT_SERVICE, NsdManager.PROTOCOL_DNS_SD, next);
+        } catch (Exception error) {
+            Log.w(TAG, "restart connect discovery failed", error);
+            if (connectListener == next) connectListener = null;
+        }
+    }
+
     void pair(String code, Runnable onDone) {
-        final String host = pairHost;
+        final String host = "127.0.0.1";
         final int port = pairPort;
         if (host == null || port <= 0) {
             lastError = "没发现配对服务，先点「使用配对码配对设备」";
@@ -228,12 +272,35 @@ final class AdbController {
                 String pairOutput = exec("pair", host + ":" + port, code);
                 if (pairOutput.contains("Successfully paired")) {
                     prefs.edit().putBoolean("paired", true).apply();
-                    lastError = "";
                     pairPort = 0;
                     pairHost = null;
-                    String connectOutput = exec("connect", connectHost + ":" + connectPort);
-                    connected = "device".equals(exec("get-state").trim());
-                    lastError = connected ? "" : connectOutput.trim();
+                    lastError = "配对成功，正在连接…";
+                    // 配对握手成功后还要连上调试端口：旧解析结果可能已被无线调试重开作废，
+                    // 这里重新发现一次，再等解析到新端口后立刻连接。
+                    restartConnectDiscovery();
+                    for (int i = 0; i < 12 && !connected; i++) {
+                        int connectPortNow = connectPort;
+                        if (connectPortNow > 0) {
+                            String target = "127.0.0.1:" + connectPortNow;
+                            String connectOutput = exec("connect", target);
+                            if (isDevice(target)) {
+                                connected = true;
+                                connectedTarget = target;
+                                AdbController.state = STATE_CONNECTED;
+                                lastError = "";
+                                break;
+                            }
+                            Log.w(TAG, "connect after pair failed: " + connectOutput.trim());
+                            restartConnectDiscovery();
+                        }
+                        try {
+                            Thread.sleep(300);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                    if (!connected) lastError = "配对成功，连接服务未就绪，正在重试…";
                 } else {
                     Log.w(TAG, "pair failed: " + pairOutput.trim());
                     lastError = "配对失败：配对码可能已过期，请重新打开配对弹窗";
@@ -251,6 +318,12 @@ final class AdbController {
         });
     }
 
+    /** 只认这一个传输的「device」态：adb server 里可能同时留着旧端口的连接。 */
+    private boolean isDevice(String target) {
+        return "device".equals(exec("-s", target, "get-state").trim());
+    }
+
+    /** 读线程先启动，主线程只等 waitFor；adb 不退出时不会先卡在 readAll。 */
     private String exec(String... args) {
         String[] command = new String[args.length + 1];
         command[0] = adbBinary.getAbsolutePath();
@@ -263,31 +336,38 @@ final class AdbController {
             Map<String, String> env = builder.environment();
             env.putAll(ServerRuntimeService.runtimeEnvironment(runtimeRoot, dataRoot));
             process = builder.start();
-            String output = readAll(process.getInputStream());
+            final Process running = process;
+            final ByteArrayOutputStream output = new ByteArrayOutputStream();
+            Thread reader = new Thread(() -> {
+                try (InputStream in = running.getInputStream()) {
+                    byte[] buffer = new byte[8 * 1024];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) {
+                        synchronized (output) {
+                            output.write(buffer, 0, n);
+                            if (output.size() > 16 * 1024) break;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }, "bee-adb-reader");
+            reader.setDaemon(true);
+            reader.start();
             if (!process.waitFor(20, TimeUnit.SECONDS)) {
                 process.destroy();
+                reader.join(500);
                 return "adb 命令超时";
             }
-            return output;
+            reader.join(1000);
+            synchronized (output) {
+                return output.toString("UTF-8");
+            }
         } catch (Exception error) {
             if (process != null) process.destroy();
             return String.valueOf(error);
         }
     }
 
-    private static String readAll(InputStream input) {
-        try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8 * 1024];
-            int n;
-            while ((n = in.read(buffer)) > 0) {
-                out.write(buffer, 0, n);
-                if (out.size() > 16 * 1024) break;
-            }
-            return out.toString("UTF-8");
-        } catch (Exception error) {
-            return "";
-        }
-    }
 
     /** 每条 mDNS 服务一个发现器；解析出来的 host/port 按服务类型存。 */
     private final class DiscoveryListener implements NsdManager.DiscoveryListener {
@@ -315,9 +395,12 @@ final class AdbController {
 
                     @Override
                     public void onServiceResolved(NsdServiceInfo resolved) {
+                        // 被重启掉的旧发现器仍可能回调，别拿过期结果覆盖新端口。
+                        if (!pairing && connectListener != DiscoveryListener.this) return;
                         InetAddress address = resolved.getHost();
                         if (address == null) return;
-                        String host = address.getHostAddress();
+                        String actualHost = address.getHostAddress();
+                        String host = "127.0.0.1";
                         int port = resolved.getPort();
                         if (pairing) {
                             pairHost = host;
@@ -330,7 +413,7 @@ final class AdbController {
                             connectPort = port;
                             connectIfPossible(true);
                         }
-                        Log.i(TAG, "resolved " + serviceType + " " + host + ":" + port);
+                        Log.i(TAG, "resolved " + serviceType + " " + actualHost + ":" + port);
                     }
                 });
             } catch (Exception error) {
@@ -351,7 +434,7 @@ final class AdbController {
         public void onStartDiscoveryFailed(String type, int errorCode) {
             Log.w(TAG, "start discovery failed " + type + " code=" + errorCode);
             if (pairing) pairingListener = null;
-            else connectListener = null;
+            else if (connectListener == this) connectListener = null;
         }
 
         @Override

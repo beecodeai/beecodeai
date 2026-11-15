@@ -34,6 +34,7 @@ export interface ProviderConfig {
 
 interface ProviderState {
   providers: ProviderConfig[]
+  loaded: boolean
   loading: boolean
   error: string | null
 }
@@ -88,6 +89,7 @@ function fromApi(api: ProviderResponse): ProviderConfig {
 
 export const useProviderStore = create<ProviderStore>()((set, get) => ({
   providers: [],
+  loaded: false,
   loading: false,
   error: null,
 
@@ -101,11 +103,12 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
     try {
       const list = await client.modelProvider.list()
       if (options?.shouldCommit?.() !== false)
-        set({ providers: list.map((api) => fromApi(api)), loading: false })
+        set({ providers: list.map((api) => fromApi(api)), loading: false, loaded: true })
     } catch (e) {
       if (options?.shouldCommit?.() !== false)
         set({
           loading: false,
+          loaded: true,
           error: errorText(e),
         })
       if (options?.throwOnError) throw e

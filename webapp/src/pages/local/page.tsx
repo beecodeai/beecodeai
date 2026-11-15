@@ -5,6 +5,7 @@ import { BrandMark } from '@/components/brand-mark'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { APP_ENV, hostDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
 import { errorText } from '@/lib/sdk'
@@ -594,7 +595,9 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       {header}
       <HeroShell>
         <Brand />
-        <h1 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">艺爪编程主机</h1>
+        <h1 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">
+          {hostDisplayName(APP_ENV)}
+        </h1>
         <p className="mt-4 max-w-[310px] text-[15px] leading-[25px] text-muted-foreground">
           服务就在这台手机上，数据也保存在本机
           <br />

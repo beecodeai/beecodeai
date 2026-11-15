@@ -14,3 +14,16 @@ export function deploymentDisplayName(deployment: string | null): string {
   if (deployment === null || deployment === 'prod') return '艺爪编程'
   return `艺爪编程${deployment.toUpperCase()}`
 }
+
+/** 主机版显示名：prod 无后缀；其余为艺爪编程主机<代号大写>。 */
+export function hostDisplayName(deployment: string | null): string {
+  if (deployment === null || deployment === 'prod') return '艺爪编程主机'
+  return `艺爪编程主机${deployment.toUpperCase()}`
+}
+
+/** 站点根地址：prod/qa 有云端，其它代号默认不连云端。 */
+export function siteOrigin(deployment: string): string {
+  if (deployment === 'prod') return 'https://code.ezboti.com'
+  if (deployment === 'qa') return 'https://code-qa.ezboti.com'
+  return ''
+}

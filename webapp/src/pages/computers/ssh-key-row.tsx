@@ -240,13 +240,13 @@ export function GitSection({
 }: {
   computerId: number
   online: boolean | null
-  /** Gitea 那一行（原 GiteaSection，embedded 模式）。 */
-  children: React.ReactNode
+  /** Gitea 那一行（原 GiteaSection，embedded 模式）；未启用时不传。 */
+  children?: React.ReactNode
 }) {
   return (
     <section className="rounded-2xl bg-background shadow-sm">
       <SshKeyRow computerId={computerId} online={online} />
-      <div className="border-t border-border">{children}</div>
+      {children ? <div className="border-t border-border">{children}</div> : null}
     </section>
   )
 }

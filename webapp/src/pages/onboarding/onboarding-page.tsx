@@ -21,14 +21,27 @@ import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
-import { useAgentStore } from '@/services/agent-store'
+import { fromApi, useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { hasLocalRuntime } from '@/services/local-runtime'
+import { useProviderStore } from '@/services/provider-store'
 import { useReadOnlyNoticeStore } from '@/services/read-only-notice-store'
 import { useRepoStore } from '@/services/repo-store'
+import { HostConfigPage, HostStartingPage } from './host-config-page'
+import {
+  beginHostOnboardingRun,
+  completeHostOnboardingRun,
+  failHostOnboardingRun,
+  type HostOnboardingTab,
+  hostOnboardingDraft,
+  isHostProtocol,
+  resetHostOnboardingDraft,
+  resetHostOnboardingRun,
+  useHostOnboardingRun,
+} from './host-onboarding-draft'
 
 const DEEPSEEK_ANTHROPIC_URL = 'https://api.deepseek.com/anthropic'
-const DEEPSEEK_OPENAI_URL = 'https://api.deepseek.com/v1'
+const DEEPSEEK_OPENAI_URL = 'https://api.deepseek.com'
 const DEEPSEEK_MODEL = 'deepseek-flash'
 const FIRST_TASK_TITLE = '欢迎使用艺爪编程！'
 const FIRST_COMMENT = '你好，我是你的负责人。简单介绍一下你自己，再说说你能帮我做什么。'
@@ -77,13 +90,38 @@ type SheetState = {
   fromConfig: boolean
 }
 
-type SelfTestResult = { status: string; error?: { httpStatus?: number } }
+type SelfTestResult = {
+  modelApi: ModelApi
+  status: string
+  error?: { httpStatus?: number }
+}
 
 function selfTestFailureReason(results: readonly SelfTestResult[]): string {
   const status = results.find((result) => result.status !== 'success')?.error?.httpStatus
   return status === undefined
     ? '模型不可用，检查 API Key、地址与模型 ID'
     : '模型不可用（HTTP ' + status + '），检查 API Key 与地址'
+}
+
+function successfulAllowedApis(
+  results: readonly SelfTestResult[],
+  allowed: readonly ModelApi[],
+): ModelApi[] {
+  const succeeded = new Set(
+    results.filter((result) => result.status === 'success').map((result) => result.modelApi),
+  )
+  return allowed.filter((api) => succeeded.has(api))
+}
+
+function pickSuccessfulModelApi(
+  results: readonly SelfTestResult[],
+  allowed: readonly ModelApi[],
+  preferred: ModelApi | null | undefined,
+): ModelApi | null {
+  const successful = successfulAllowedApis(results, allowed)
+  if (successful.length === 0) return null
+  if (preferred && successful.includes(preferred)) return preferred
+  return successful[0]
 }
 
 function probeFailureReason(label: string, code: string): string {
@@ -95,7 +133,13 @@ function probeFailureReason(label: string, code: string): string {
   return label + ' 检测失败，请重试'
 }
 
-function urlsFor(api: ModelApi, baseUrl: string | null) {
+type ProviderUrls = {
+  anthropicUrl: string | null
+  openaiUrl: string | null
+  isSupportResponsesApi: boolean
+}
+
+function urlsFor(api: ModelApi, baseUrl: string | null): ProviderUrls {
   if (api === 'anthropic.messages') {
     return {
       anthropicUrl: baseUrl ?? 'https://api.anthropic.com',
@@ -154,27 +198,37 @@ export function OnboardingPage({ className }: { className?: string }) {
   const reposLoaded = useRepoStore((s) => s.loaded)
   const fetchRepos = useRepoStore((s) => s.fetchRepos)
   const fetchAgents = useAgentStore((s) => s.fetchAgents)
+  const agents = useAgentStore((s) => s.agents)
+  const agentsLoaded = useAgentStore((s) => s.loaded)
 
+  const host = hasLocalRuntime()
   const [engines, setEngines] = useState<EngineRow[] | null>(null)
   const [enginesError, setEnginesError] = useState('')
-  const host = hasLocalRuntime()
   const [sheet, setSheet] = useState<SheetState | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [failure, setFailure] = useState('')
   const [configRow, setConfigRow] = useState<EngineRow | null>(null)
   const [configOptions, setConfigOptions] = useState<AgentModelOptions | null>(null)
   const [configError, setConfigError] = useState('')
-  const [tab, setTab] = useState<'deepseek' | 'other'>('deepseek')
-  const [apiKey, setApiKey] = useState('')
+  const [tab, setTab] = useState<HostOnboardingTab>(host ? hostOnboardingDraft.tab : 'deepseek')
+  const [apiKey, setApiKey] = useState(host ? hostOnboardingDraft.apiKey : '')
   const [apiUrl, setApiUrl] = useState('')
-  const [modelId, setModelId] = useState('')
-  const [protocol, setProtocol] = useState<ModelApi>('anthropic.messages')
+  const [anthropicUrl, setAnthropicUrl] = useState(host ? hostOnboardingDraft.anthropicUrl : '')
+  const [openaiUrl, setOpenaiUrl] = useState(host ? hostOnboardingDraft.openaiUrl : '')
+  const [modelId, setModelId] = useState(host ? hostOnboardingDraft.modelId : '')
+  const [protocol, setProtocol] = useState<ModelApi>(
+    host ? hostOnboardingDraft.protocol : 'anthropic.messages',
+  )
+  const hostRun = useHostOnboardingRun()
+  const hostRunStatus = hostRun.status
   const createdAgentRef = useRef<{ signature: string; id: number; runtimeType: string } | null>(
     null,
   )
   const taskIdRef = useRef<number | null>(null)
   const commentSentRef = useRef(false)
   const hostOpenedRef = useRef<string | null>(null)
+  const enginesComputerIdRef = useRef<number | null>(null)
+  const configRowTypeRef = useRef<string | null>(null)
 
   const computer = useMemo(() => pickComputer(computers), [computers])
   const hostRow = useMemo(
@@ -192,6 +246,17 @@ export function OnboardingPage({ className }: { className?: string }) {
   }, [repos])
 
   useEffect(() => {
+    if (!host) return
+    hostOnboardingDraft.tab = tab
+    hostOnboardingDraft.apiKey = apiKey
+    hostOnboardingDraft.anthropicUrl = anthropicUrl
+    hostOnboardingDraft.openaiUrl = openaiUrl
+    hostOnboardingDraft.modelId = modelId
+    hostOnboardingDraft.protocol = isHostProtocol(protocol) ? protocol : 'anthropic.messages'
+    hostOnboardingDraft.rowType = configRow?.type ?? hostOnboardingDraft.rowType
+  }, [host, tab, apiKey, anthropicUrl, openaiUrl, modelId, protocol, configRow?.type])
+
+  useEffect(() => {
     if (!computersLoaded) void fetchComputers()
   }, [computersLoaded, fetchComputers])
   useEffect(() => {
@@ -201,7 +266,10 @@ export function OnboardingPage({ className }: { className?: string }) {
   const loadEngines = useCallback(async (target: Computer) => {
     const client = getClient()
     if (!client) return
-    hostOpenedRef.current = null
+    if (enginesComputerIdRef.current !== target.id) {
+      enginesComputerIdRef.current = target.id
+      hostOpenedRef.current = null
+    }
     setEngines(null)
     setEnginesError('')
     try {
@@ -242,14 +310,19 @@ export function OnboardingPage({ className }: { className?: string }) {
     if (!configRow || !computer) return
     const client = getClient()
     if (!client) return
+    const rowChanged = configRowTypeRef.current !== configRow.type
+    if (rowChanged) configRowTypeRef.current = configRow.type
     let cancelled = false
-    setConfigOptions(null)
-    setConfigError('')
+    if (rowChanged) {
+      setConfigOptions(null)
+      setConfigError('')
+    }
     void client.agent
       .modelOptions({ computerId: computer.id, runtimeType: configRow.type })
       .then((options) => {
         if (cancelled) return
         setConfigOptions(options)
+        if (host || !rowChanged) return
         const usable =
           options.modelApis.includes('anthropic.messages') ||
           options.modelApis.includes('openai.chat')
@@ -266,22 +339,47 @@ export function OnboardingPage({ className }: { className?: string }) {
     return () => {
       cancelled = true
     }
-  }, [computer, configRow])
+  }, [computer, configRow, host])
 
   const busy =
     phase === 'installing' || phase === 'checking' || phase === 'creating' || phase === 'success'
 
-  const openConfig = useCallback((row: EngineRow) => {
-    setSheet(null)
-    setConfigRow(row)
-    setConfigOptions(null)
-    setConfigError('')
-    setApiKey('')
-    setApiUrl('')
-    setModelId('')
-    setPhase('idle')
-    setFailure('')
-  }, [])
+  const openConfig = useCallback(
+    (row: EngineRow) => {
+      setSheet(null)
+      setConfigRow(row)
+      setConfigOptions(null)
+      setConfigError('')
+      setPhase('idle')
+      setFailure('')
+      setApiUrl('')
+      if (!host) {
+        setApiKey('')
+        setModelId('')
+        return
+      }
+      const draft = hostOnboardingDraft
+      if (draft.rowType === row.type) {
+        setTab(draft.tab)
+        setApiKey(draft.apiKey)
+        setAnthropicUrl(draft.anthropicUrl)
+        setOpenaiUrl(draft.openaiUrl)
+        setModelId(draft.tab === 'deepseek' ? draft.modelId || DEEPSEEK_MODEL : draft.modelId)
+        setProtocol(isHostProtocol(draft.protocol) ? draft.protocol : 'anthropic.messages')
+        return
+      }
+      resetHostOnboardingDraft()
+      resetHostOnboardingRun()
+      hostOnboardingDraft.rowType = row.type
+      setTab('deepseek')
+      setApiKey('')
+      setAnthropicUrl('')
+      setOpenaiUrl('')
+      setModelId(DEEPSEEK_MODEL)
+      setProtocol('anthropic.messages')
+    },
+    [host],
+  )
 
   const openRow = useCallback(
     (row: EngineRow) => {
@@ -305,22 +403,12 @@ export function OnboardingPage({ className }: { className?: string }) {
     [openConfig],
   )
 
-  // 手机主机版只有 Pi：加载后复用 openRow 的分支自动进入（未配置→配置页，已配置→详情 sheet）。
-  // ref 只触发一次，用户关掉 sheet 后不会再次自动弹开。
-  useEffect(() => {
-    if (!host || !hostRow?.installed) return
-    const signature = hostRow.credential?.state ?? 'none'
-    if (hostOpenedRef.current === signature) return
-    hostOpenedRef.current = signature
-    openRow(hostRow)
-  }, [host, hostRow, openRow])
-
   const upsertProvider = useCallback(
     async (
       client: NonNullable<ReturnType<typeof getClient>>,
       name: string,
       key: string,
-      urls: ReturnType<typeof urlsFor>,
+      urls: ProviderUrls,
       model: string,
     ) => {
       const existing = await client.modelProvider.list()
@@ -379,7 +467,7 @@ export function OnboardingPage({ className }: { className?: string }) {
       let agentId: number
       if (createdAgentRef.current === null) {
         const agent = await client.agent.create({
-          name: '助手',
+          name: '小爪',
           computerId: computer!.id,
           runtimeType: row.type,
           providerId: agentConfig.providerId ?? undefined,
@@ -389,6 +477,13 @@ export function OnboardingPage({ className }: { className?: string }) {
         })
         agentId = agent.id
         createdAgentRef.current = { signature, id: agent.id, runtimeType: row.type }
+        // 先把新 Agent 写进 store：随后 fetchAgents 万一失败，首跑门也不会卸成“0 个 Agent + 添加智能体”。
+        useAgentStore.setState((state) => ({
+          agents: [...state.agents.filter((item) => item.id !== agent.id), fromApi(agent)],
+          loaded: true,
+          loading: false,
+          error: null,
+        }))
       } else {
         const keep = createdAgentRef.current
         agentId = keep.id
@@ -404,9 +499,17 @@ export function OnboardingPage({ className }: { className?: string }) {
         }
       }
 
+      // 先把新 Agent 写进 agent store，再刷新 provider store：首跑门同时看这两个计数，
+      // 谁先变成“非首跑”都会卸页；顺序反了会短暂出现 0 个 Agent 的任务页，
+      // 用户这时点“添加智能体”就可能重复创建。
+      await fetchAgents()
+      await useProviderStore.getState().fetchProviders()
+      if (host) {
+        completeHostOnboardingRun(agentId)
+      }
       const page = await client.task.listPage({ status: 'open', limit: 1 })
       if (page.total > 0) {
-        await fetchAgents()
+        if (host) resetHostOnboardingDraft()
         navigate('/home/tasks')
         return
       }
@@ -418,25 +521,31 @@ export function OnboardingPage({ className }: { className?: string }) {
       if (!commentSentRef.current) {
         await client.comment.create({
           taskId: taskIdRef.current,
-          content: '[@助手](mention://agent/' + agentId + ') ' + FIRST_COMMENT,
+          content: '[@小爪](mention://agent/' + agentId + ') ' + FIRST_COMMENT,
         })
         commentSentRef.current = true
       }
-      await fetchAgents()
+      if (host) resetHostOnboardingDraft()
       navigate('/home/tasks/' + taskIdRef.current)
     },
-    [computer, fetchAgents, navigate, repo],
+    [computer, fetchAgents, host, navigate, repo],
   )
 
-  const fail = useCallback((error: unknown) => {
-    if (isSdkError(error) && error.code === 'ReadOnlyAccount') {
-      useReadOnlyNoticeStore.getState().show(error)
-      setPhase('idle')
-      return
-    }
-    setFailure(errorText(error))
-    setPhase('error')
-  }, [])
+  const fail = useCallback(
+    (error: unknown) => {
+      if (host) {
+        failHostOnboardingRun()
+      }
+      if (isSdkError(error) && error.code === 'ReadOnlyAccount') {
+        useReadOnlyNoticeStore.getState().show(error)
+        setPhase('idle')
+        return
+      }
+      setFailure(errorText(error))
+      setPhase('error')
+    },
+    [host],
+  )
 
   const install = useCallback(
     async (client: NonNullable<ReturnType<typeof getClient>>, row: EngineRow) => {
@@ -466,16 +575,22 @@ export function OnboardingPage({ className }: { className?: string }) {
 
   const startWithCredential = useCallback(
     async (client: NonNullable<ReturnType<typeof getClient>>, row: EngineRow) => {
+      if (host) {
+        if (!beginHostOnboardingRun()) return
+      }
       setFailure('')
       setPhase('checking')
       const secret = await client.computer.runtimeCredential({
         id: computer!.id,
         runtimeType: row.type,
       })
-      if (!secret.credential) throw new Error('读不到这个引擎的 Key，改用 API Key')
+      if (!secret?.credential) throw new Error('读不到这个引擎的 Key，改用 API Key')
       const credential = secret.credential
-      const modelApi = credential.modelApi as ModelApi
-      const urls = urlsFor(modelApi, credential.baseUrl)
+      const preferred = credential.modelApi as ModelApi
+      const urls = urlsFor(preferred, credential.baseUrl)
+      const runtimeOptions =
+        configOptions ??
+        (await client.agent.modelOptions({ computerId: computer!.id, runtimeType: row.type }))
       const test = await client.modelProvider.selfTest({
         computerId: computer!.id,
         apiKey: credential.apiKey,
@@ -484,9 +599,8 @@ export function OnboardingPage({ className }: { className?: string }) {
         isSupportResponsesApi: urls.isSupportResponsesApi,
         modelId: credential.modelId,
       })
-      if (!test.results.some((result) => result.status === 'success')) {
-        throw new Error(selfTestFailureReason(test.results))
-      }
+      const firstPick = pickSuccessfulModelApi(test.results, runtimeOptions.modelApis, preferred)
+      if (!firstPick) throw new Error(selfTestFailureReason(test.results))
       setPhase('success')
       await new Promise((resolve) => setTimeout(resolve, 600))
       const name = row.label + ' · ' + credential.modelId
@@ -504,18 +618,27 @@ export function OnboardingPage({ className }: { className?: string }) {
       const recommended = options.providerRecommendations?.find(
         (item) => item.providerId === providerId,
       )?.modelApi
+      const chosen = pickSuccessfulModelApi(
+        test.results,
+        options.modelApis,
+        recommended ?? firstPick,
+      )
+      if (!chosen) throw new Error(selfTestFailureReason(test.results))
       setPhase('creating')
       await finish(client, row, {
         providerId,
         modelId: credential.modelId,
-        modelApi: (recommended ?? modelApi) as ModelApi,
+        modelApi: chosen,
       })
     },
-    [computer, finish, upsertProvider],
+    [computer, configOptions, finish, host, upsertProvider],
   )
 
   const startWithProbe = useCallback(
     async (client: NonNullable<ReturnType<typeof getClient>>, row: EngineRow) => {
+      if (host) {
+        if (!beginHostOnboardingRun()) return
+      }
       setFailure('')
       setPhase('checking')
       const result = await client.computer.runtimeProbe({
@@ -533,7 +656,7 @@ export function OnboardingPage({ className }: { className?: string }) {
         builtinModel: row.credential?.modelId ?? '',
       })
     },
-    [computer, finish],
+    [computer, finish, host],
   )
 
   const runRow = useCallback(
@@ -550,33 +673,98 @@ export function OnboardingPage({ className }: { className?: string }) {
     [fail, startWithCredential, startWithProbe],
   )
 
+  // 手机主机版只有 Pi：未配置→首跑配置页；已配置/已登录→直接创建智能体，不显示详情页。
+  useEffect(() => {
+    if (!host || !hostRow?.installed) return
+    if (hostRunStatus !== 'idle' || hostRun.agentId !== null) return
+    if (configRow?.type === hostRow.type) return
+    const signature = hostRow.credential?.state ?? 'none'
+    if (hostOpenedRef.current === signature) return
+    hostOpenedRef.current = signature
+    if (hostRow.credential?.state === 'configured' || hostRow.credential?.state === 'logged-in') {
+      void runRow(hostRow)
+      return
+    }
+    openConfig(hostRow)
+  }, [host, hostRow, runRow, openConfig, configRow?.type, hostRunStatus, hostRun.agentId])
+
+  useEffect(() => {
+    if (!host || hostRun.agentId === null || !agentsLoaded) return
+    if (agents.length > 0) {
+      navigate('/home/tasks')
+      return
+    }
+    // 上一次创建过 agent，但现在 agent 已被删除，回到首跑；重置锁。
+    resetHostOnboardingRun()
+  }, [host, hostRun.agentId, agentsLoaded, agents.length, navigate])
+
+  // 重挂后把组件外已创建的 agent 接回 ref，后续重试只 update，不再 create。
+  useEffect(() => {
+    if (!host || hostRun.agentId === null || createdAgentRef.current !== null) return
+    createdAgentRef.current = {
+      signature: '',
+      id: hostRun.agentId,
+      runtimeType: hostRow?.type ?? 'pi',
+    }
+  }, [host, hostRow?.type, hostRun.agentId])
+
   const startFromConfig = useCallback(async () => {
     const client = getClient()
     if (!client || !configRow || !configOptions || !computer) return
-    const nextProtocol = defaultProtocol(tab, configOptions)
-    const nextUrl =
-      tab === 'deepseek'
-        ? nextProtocol === 'anthropic.messages'
-          ? DEEPSEEK_ANTHROPIC_URL
-          : DEEPSEEK_OPENAI_URL
-        : apiUrl.trim()
+    const deepseek = tab === 'deepseek'
     const nextModel = modelId.trim()
-    setSheet({
-      row: configRow,
-      detail: {
-        modelId: nextModel,
-        source: '你填的 API Key',
-        modelApi: nextProtocol,
-        baseUrl: nextUrl || null,
-      },
-      fromConfig: true,
-    })
+    if (!nextModel) throw new Error('请填写模型 ID')
+    if (host && !deepseek && !anthropicUrl.trim() && !openaiUrl.trim()) {
+      throw new Error('至少填写一个 API 地址')
+    }
+    if (host) {
+      if (!beginHostOnboardingRun()) return
+    }
+    const preferred: ModelApi = host
+      ? deepseek
+        ? 'anthropic.messages'
+        : isHostProtocol(protocol)
+          ? protocol
+          : 'anthropic.messages'
+      : defaultProtocol(tab, configOptions)
+    const urls = host
+      ? deepseek
+        ? {
+            anthropicUrl: DEEPSEEK_ANTHROPIC_URL,
+            openaiUrl: DEEPSEEK_OPENAI_URL,
+            isSupportResponsesApi: true,
+          }
+        : {
+            anthropicUrl: anthropicUrl.trim() || null,
+            openaiUrl: openaiUrl.trim() || null,
+            isSupportResponsesApi: false,
+          }
+      : urlsFor(
+          preferred,
+          tab === 'deepseek'
+            ? preferred === 'anthropic.messages'
+              ? DEEPSEEK_ANTHROPIC_URL
+              : DEEPSEEK_OPENAI_URL
+            : apiUrl.trim(),
+        )
+    const nextUrl = urls.anthropicUrl ?? urls.openaiUrl
+    if (!host) {
+      setSheet({
+        row: configRow,
+        detail: {
+          modelId: nextModel,
+          source: '你填的 API Key',
+          modelApi: preferred,
+          baseUrl: nextUrl || null,
+        },
+        fromConfig: true,
+      })
+    }
     setFailure('')
     setPhase('idle')
     try {
       await install(client, configRow)
       setPhase('checking')
-      const urls = urlsFor(nextProtocol, nextUrl || null)
       const test = await client.modelProvider.selfTest({
         computerId: computer.id,
         apiKey: apiKey.trim(),
@@ -585,9 +773,8 @@ export function OnboardingPage({ className }: { className?: string }) {
         isSupportResponsesApi: urls.isSupportResponsesApi,
         modelId: nextModel,
       })
-      if (!test.results.some((result) => result.status === 'success')) {
-        throw new Error(selfTestFailureReason(test.results))
-      }
+      const firstPick = pickSuccessfulModelApi(test.results, configOptions.modelApis, preferred)
+      if (!firstPick) throw new Error(selfTestFailureReason(test.results))
       setPhase('success')
       await new Promise((resolve) => setTimeout(resolve, 600))
       const name = configRow.label + ' · ' + nextModel
@@ -599,16 +786,23 @@ export function OnboardingPage({ className }: { className?: string }) {
       const recommended = options.providerRecommendations?.find(
         (item) => item.providerId === providerId,
       )?.modelApi
+      const chosen = pickSuccessfulModelApi(
+        test.results,
+        options.modelApis,
+        recommended ?? firstPick,
+      )
+      if (!chosen) throw new Error(selfTestFailureReason(test.results))
       setPhase('creating')
       await finish(client, configRow, {
         providerId,
         modelId: nextModel,
-        modelApi: (recommended ?? nextProtocol) as ModelApi,
+        modelApi: chosen,
       })
     } catch (error) {
       fail(error)
     }
   }, [
+    anthropicUrl,
     apiKey,
     apiUrl,
     computer,
@@ -616,14 +810,26 @@ export function OnboardingPage({ className }: { className?: string }) {
     configRow,
     fail,
     finish,
+    host,
     install,
     modelId,
+    openaiUrl,
+    protocol,
     tab,
     upsertProvider,
   ])
 
   const onTab = (next: 'deepseek' | 'other') => {
     setTab(next)
+    if (host) {
+      if (next === 'deepseek') {
+        setModelId(DEEPSEEK_MODEL)
+        setProtocol('anthropic.messages')
+      } else if (modelId === DEEPSEEK_MODEL) {
+        setModelId('')
+      }
+      return
+    }
     if (!configOptions) return
     const nextProtocol = defaultProtocol(next, configOptions)
     setProtocol(nextProtocol)
@@ -632,11 +838,19 @@ export function OnboardingPage({ className }: { className?: string }) {
   }
 
   const canStartConfig =
-    phase === 'idle' &&
+    (phase === 'idle' || phase === 'error') &&
     Boolean(configOptions) &&
     apiKey.trim().length > 0 &&
     modelId.trim().length > 0 &&
-    (tab === 'deepseek' || apiUrl.trim().length > 0)
+    (host
+      ? hostRunStatus === 'idle' &&
+        (tab === 'deepseek'
+          ? true
+          : isHostProtocol(protocol) &&
+            (protocol === 'anthropic.messages'
+              ? anthropicUrl.trim().length > 0
+              : openaiUrl.trim().length > 0))
+      : tab === 'deepseek' || apiUrl.trim().length > 0)
 
   const pageReady = computersLoaded && reposLoaded && (engines !== null || enginesError.length > 0)
   // 列表加载失败与「真的没有电脑」是两件事：前者要如实报错，不能显示成空态。
@@ -647,6 +861,65 @@ export function OnboardingPage({ className }: { className?: string }) {
   const noEngines = !host && engines !== null && engines.length === 0
   const hostUnavailable = host && engines !== null && !hostRow?.installed
   const visibleEngines = host ? engines?.filter((row) => row.type === 'pi') : engines
+
+  if (host) {
+    const hostPhase: Phase = hostRunStatus === 'creating' && phase === 'idle' ? 'creating' : phase
+    const retryHost = () => {
+      if (configRow) {
+        void startFromConfig().catch(fail)
+        return
+      }
+      if (hostUnavailable) {
+        if (computer) void loadEngines(computer)
+        return
+      }
+      if (hostRow) {
+        void runRow(hostRow)
+        return
+      }
+      if (computer) void loadEngines(computer)
+      else void fetchComputers()
+    }
+    return (
+      <div
+        data-testid="onboarding-page"
+        className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto bg-background', className)}
+      >
+        {configRow ? (
+          <HostConfigPage
+            tab={tab}
+            protocol={isHostProtocol(protocol) ? protocol : 'anthropic.messages'}
+            apiKey={apiKey}
+            anthropicUrl={anthropicUrl}
+            openaiUrl={openaiUrl}
+            modelId={modelId}
+            phase={hostPhase}
+            failure={failure || configError}
+            canStart={canStartConfig}
+            onTab={(value) => onTab(value)}
+            onProtocol={(value) => setProtocol(value)}
+            onApiKey={setApiKey}
+            onAnthropicUrl={setAnthropicUrl}
+            onOpenaiUrl={setOpenaiUrl}
+            onModelId={setModelId}
+            onStart={() => void startFromConfig().catch(fail)}
+          />
+        ) : (
+          <HostStartingPage
+            phase={hostPhase}
+            failure={
+              failure ||
+              enginesError ||
+              computersError ||
+              (computersLoaded && !computer ? '还没有连接电脑' : '')
+            }
+            unavailable={hostUnavailable}
+            onRetry={retryHost}
+          />
+        )}
+      </div>
+    )
+  }
 
   return (
     <div

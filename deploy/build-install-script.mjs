@@ -138,7 +138,11 @@ export function buildInstallScript(context) {
 	// 上报地址：显式环境变量 > prod 默认站点 > 非 prod 构建为空（不上报）。
 	const origin =
 		process.env.BEECODEAI_INSTALL_API_ORIGIN ??
-		(context.deployment === "prod" ? "https://code.ezboti.com" : "");
+		(context.deployment === "prod"
+			? "https://code.ezboti.com"
+			: context.deployment === "qa"
+				? "https://code-qa.ezboti.com"
+				: "");
 
 	const quickRendered = renderInstallScript(quickTemplate, {
 		origin,
