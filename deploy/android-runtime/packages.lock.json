@@ -903,10 +903,10 @@
     ]
   },
   "pi": {
-    "version": "1.4.0",
-    "file": "pi-1.4.0-node_modules.tar.zst",
-    "size": 15761969,
-    "sha256": "086cae056cb71c7028c1d6114a2425502b577db6ddb6f47323bb9686b9c4bce4"
+    "version": "1.5.2",
+    "file": "pi-1.5.2-node_modules.tar.zst",
+    "size": 16348739,
+    "sha256": "8bdcf5944d6fe74e1034f24cecad5ef56a217dddaf52307939e74354e2ee0f27"
   },
   "meilisearch": {
     "version": "v1.56.1",

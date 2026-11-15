@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   listComputers: vi.fn(),
   createComputer: vi.fn(),
   installConfig: vi.fn(),
+  hasLocalRuntime: vi.fn(),
+  localStatus: vi.fn(),
+  connectDaemon: vi.fn(),
 }))
 
 vi.mock('@/utils/platform', () => ({ isTauri: mocks.isTauri }))
@@ -24,6 +27,14 @@ vi.mock('@/services/control-plane', () => ({
     localServerStatus: mocks.invoke,
   },
 }))
+vi.mock('@/services/local-runtime', () => ({
+  hasLocalRuntime: mocks.hasLocalRuntime,
+  LOCAL_SERVER_URL: 'http://127.0.0.1:9630',
+  localRuntime: {
+    status: mocks.localStatus,
+    connectDaemon: mocks.connectDaemon,
+  },
+}))
 
 import { ensureLocalComputerAccess } from '@/services/local-computer'
 
@@ -32,6 +43,9 @@ describe('ensureLocalComputerAccess', () => {
     vi.clearAllMocks()
     localStorage.clear()
     mocks.isTauri.mockReturnValue(true)
+    mocks.hasLocalRuntime.mockReturnValue(false)
+    mocks.localStatus.mockResolvedValue(null)
+    mocks.connectDaemon.mockResolvedValue(undefined)
     mocks.invoke.mockResolvedValue({ running: true, publicUrl: 'http://localhost:9630' })
     mocks.getClient.mockReturnValue({
       computer: {
@@ -71,6 +85,21 @@ describe('ensureLocalComputerAccess', () => {
     expect(mocks.startDaemon).toHaveBeenCalledOnce()
   })
 
+  it('reconfigures when the daemon points at another server', async () => {
+    localStorage.setItem('beecodeai.localComputerId:http://localhost:9630', '3')
+    mocks.status.mockResolvedValue({
+      configured: true,
+      server_url: 'http://other.example.test:9630',
+      computer_id: 3,
+      output: '',
+    })
+
+    await ensureLocalComputerAccess('http://localhost:9630')
+
+    expect(mocks.installConfig).toHaveBeenCalledWith({ id: 3 })
+    expect(mocks.saveConfig).toHaveBeenCalledWith('beecodeai_cfg')
+  })
+
   it('uses the only existing computer when there is no cache', async () => {
     mocks.listComputers.mockResolvedValue([{ id: 7 }])
     mocks.status.mockResolvedValue({
@@ -99,6 +128,25 @@ describe('ensureLocalComputerAccess', () => {
 
     expect(mocks.installConfig).toHaveBeenCalledWith({ id: 3 })
     expect(mocks.startDaemon).not.toHaveBeenCalled()
+  })
+
+  it('does not reconfigure a configured Android daemon for the same server', async () => {
+    mocks.isTauri.mockReturnValue(false)
+    mocks.hasLocalRuntime.mockReturnValue(true)
+    mocks.localStatus.mockResolvedValue({
+      server: {
+        state: 'running',
+        addresses: [{ url: 'http://192.168.1.10:9630', type: 'wifi' }],
+      },
+      daemon: { state: 'running', computerId: 3, serverUrl: 'http://192.168.1.10:9630' },
+    })
+    localStorage.setItem('beecodeai.localComputerId:http://127.0.0.1:9630', '3')
+
+    await ensureLocalComputerAccess('http://127.0.0.1:9630')
+
+    expect(mocks.getComputer).toHaveBeenCalledWith({ id: 3 })
+    expect(mocks.installConfig).not.toHaveBeenCalled()
+    expect(mocks.connectDaemon).not.toHaveBeenCalled()
   })
 
   it('does not guess when several computers exist without a cache', async () => {

@@ -9,7 +9,7 @@
 | 目录 | 来源 |
 | --- | --- |
 | `usr/` | Termux aarch64 包解包 + `patchelf` 重写 RUNPATH |
-| `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.4.0，离线） |
+| `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线） |
 | `server/` | 本仓库 server 构建产物 + `drizzle` 迁移 |
 | `web/` | 本仓库 webapp 构建产物 |
 | `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
@@ -28,7 +28,7 @@
 ```text
 <assets-dir>/
 ├─ debs/                              112 个 Termux aarch64 包
-├─ pi/pi-1.4.0-node_modules.tar.zst   Pi 运行时（15 MiB）
+├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
 └─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
 ```
 
@@ -103,6 +103,20 @@ node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtim
 3. 上传新文件：`cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/debs`；
 4. 更新 `packages.lock.json`：`node deploy/android-runtime/update-lock.mjs`（按本地目录重算版本、大小、sha256）；
 5. 跑一次打包命令，校验不过会直接失败并列出全部问题。
+
+### 升级 Pi 运行时
+
+Pi 归档的结构是 `pi/node_modules`，版本与 sha256 固定在 lock 的 `pi` 段：
+
+1. 在空目录安装指定版本（只装生产依赖、不跑安装脚本）：
+   `npm install --prefix <stage>/pi --omit=dev --ignore-scripts --no-fund --no-audit --min-release-age=0 --registry=https://registry.npmmirror.com @earendil-works/pi-coding-agent@<version>`
+2. 打归档（保留 `pi/` 前缀，zstd 级别 11）：
+   `tar -cf - -C <stage> pi/node_modules | zstd -11 -T0 -q -o pi-<version>-node_modules.tar.zst`
+3. 上传到云盘 `pi/` 目录；旧版本归档保留，便于回滚。
+4. 先改 lock 的 `pi.version` / `pi.file`，再跑 `node deploy/android-runtime/update-lock.mjs` 填 `size` / `sha256`（它会沿用现有 `pi.file`）。
+5. 跑打包命令，校验不过会直接失败。
+
+Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `nodejs-lts` deb 满足要求。
 
 ## 构建时的校验（防复发）
 

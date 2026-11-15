@@ -33,6 +33,8 @@ interface LocalDaemonTarget {
   computerId: number | null
   configured: boolean
   configuredServerUrl: string | null
+  /** 手机版：守护进程是否已经在跑并指向当前这个本机服务器（允许回环/局域网地址不同）。 */
+  configuredForThisServer?: boolean
   /** 落配置并让它生效（手机是 connectDaemon：写码 + 立即拉起）。 */
   applyConfig(code: string): Promise<void>
 }
@@ -67,10 +69,16 @@ async function androidTarget(serverUrl: string): Promise<LocalDaemonTarget | nul
   if (local?.server.state !== 'running') return null
   // 主机版只连本机：业务地址恒为回环，局域网地址只用于给其他设备展示。
   if (!sameLocalServer(serverUrl, LOCAL_SERVER_URL)) return null
+  const configuredServerUrl = local.daemon.serverUrl
+  const serverUrls = [LOCAL_SERVER_URL, ...(local.server.addresses ?? []).map((item) => item.url)]
   return {
     computerId: local.daemon.computerId,
     configured: local.daemon.state !== 'unconfigured',
-    configuredServerUrl: local.daemon.serverUrl,
+    configuredServerUrl,
+    configuredForThisServer:
+      (local.daemon.state === 'running' || local.daemon.state === 'starting') &&
+      configuredServerUrl != null &&
+      serverUrls.some((url) => sameLocalServer(configuredServerUrl, url)),
     async applyConfig(code: string) {
       await localRuntime.connectDaemon(code)
     },
@@ -119,6 +127,20 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
     } else {
       return
     }
+  }
+
+  // 本机守护进程已经配置到这台电脑和这个服务器时，不要重新下发配置：
+  // 手机版的 connectDaemon 会先停掉运行中的守护进程再起新的，而服务端在旧实例
+  // 断开前会以 4409 拒绝新实例，升级后会出现「已配置但守护进程离线」。
+  const alreadyConfigured =
+    hasLocalRuntime() &&
+    target.configured &&
+    target.computerId !== null &&
+    target.computerId === computerId &&
+    target.configuredForThisServer === true
+  if (alreadyConfigured) {
+    localStorage.setItem(cacheKey, String(computerId))
+    return
   }
 
   const config = await client.computer.installConfig({ id: computerId })
