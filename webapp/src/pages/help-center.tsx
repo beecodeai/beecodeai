@@ -16,7 +16,6 @@ export function HelpCenterPage() {
   const { manifest, status } = useCloudConfig()
   const announcement = status === 'loading' ? null : manifest?.announcement
   const announcementActive = Boolean(announcement && isAnnouncementActive(announcement))
-  const announcementClickable = announcementActive
   const announcementDesc =
     status === 'loading'
       ? '正在加载公告…'
@@ -57,7 +56,6 @@ export function HelpCenterPage() {
             <HelpRow
               title="公告"
               desc={announcementDesc}
-              disabled={!announcementClickable}
               onClick={() => navigate('/announcements?from=help')}
             />
             <HelpRow
@@ -78,24 +76,12 @@ export function HelpCenterPage() {
   )
 }
 
-function HelpRow({
-  title,
-  desc,
-  disabled = false,
-  onClick,
-}: {
-  title: string
-  desc: string
-  disabled?: boolean
-  onClick: () => void
-}) {
+function HelpRow({ title, desc, onClick }: { title: string; desc: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
-      aria-disabled={disabled || undefined}
-      className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-muted/50 disabled:cursor-default disabled:active:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-inset"
+      className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-inset"
     >
       <span className="min-w-0 flex-1">
         <span className="block text-[17px] text-foreground">{title}</span>

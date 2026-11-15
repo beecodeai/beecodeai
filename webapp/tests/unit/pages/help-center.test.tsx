@@ -42,7 +42,7 @@ describe('Help center announcement row', () => {
         <HelpCenterPage />
       </MemoryRouter>,
     )
-    expect(announcementRow()).toBeDisabled()
+    expect(announcementRow()).not.toBeDisabled()
     expect(announcementRow()).toHaveTextContent('正在加载公告…')
     expect(screen.queryByText('Docker 版本要求')).not.toBeInTheDocument()
   })
@@ -55,7 +55,7 @@ describe('Help center announcement row', () => {
         <HelpCenterPage />
       </MemoryRouter>,
     )
-    expect(announcementRow()).toBeDisabled()
+    expect(announcementRow()).not.toBeDisabled()
     expect(announcementRow()).toHaveTextContent('暂无公告')
   })
 
@@ -67,7 +67,7 @@ describe('Help center announcement row', () => {
         <HelpCenterPage />
       </MemoryRouter>,
     )
-    expect(announcementRow()).toBeDisabled()
+    expect(announcementRow()).not.toBeDisabled()
     expect(announcementRow()).toHaveTextContent('未获取到公告')
   })
 
