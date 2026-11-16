@@ -264,6 +264,17 @@ describe('Windows desktop build (Velopack)', () => {
     assert.ok(script.includes("join(stage, 'daemon', 'beecodeai.exe')"))
   })
 
+  test('bundles the non-prod install script as a sidecar and asserts the nupkg member', () => {
+    assert.ok(script.includes("const installScriptName = 'install-server.sh'"))
+    assert.ok(script.includes("join(repoRoot, 'build', 'install-quick.sh')"))
+    assert.ok(script.includes("deployment !== 'prod'"))
+    assert.ok(script.includes(`script.includes('BUILD_ID="' + buildId + '"')`))
+    assert.ok(script.includes("requiredMembers.push('lib/app/' + installScriptName)"))
+    assert.ok(script.includes('await chmod(sidecar, 0o644)'))
+    // prod 不复制 sidecar，仍走站点脚本。
+    assert.ok(script.includes("requiredMembers = ["))
+  })
+
   test('asserts the nupkg has no execution stub and webview2 runtime dependency', () => {
     assert.ok(script.includes("_ExecutionStub.exe"))
     assert.ok(script.includes("'<mainExe>beecodeai-desktop.exe</mainExe>'"))

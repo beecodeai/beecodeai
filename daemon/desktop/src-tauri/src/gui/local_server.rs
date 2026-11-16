@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 #[cfg(windows)]
 use std::io::Write;
 use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,12 +19,16 @@ use tauri::Emitter;
 #[cfg(windows)]
 use crate::platform::hidden_command;
 
-/// 与用户手敲的安装命令同一条（服务端 + PostgreSQL + Meilisearch）。
+/// prod 桌面从正式站点下载最新安装脚本（与用户手敲的安装命令同一条）。
 ///
 /// 指向的是本仓库 `deploy/installer/install-quick.sh` 的发布形态：发版后线上这份就是它的渲染结果，
 /// 仓库是唯一真源；线上落后只说明新版本还没发版，不代表有两份脚本。
+///
+/// 非 prod 桌面不访问这个地址：构建期把本次 `build/install-quick.sh` 复制成包内 sidecar
+/// `install-server.sh`，安装脚本里的 buildId、镜像 tag、上报 origin 都与桌面构建一致。
 const INSTALL_URL: &str = "https://code.ezboti.com/install.sh";
-const DEPLOYMENT: &str = "prod";
+/// 非 prod 桌面包随包携带的安装脚本文件名（Windows/Linux 在可执行文件同目录，macOS 在 Contents/Resources）。
+const INSTALL_SCRIPT_FILE: &str = "install-server.sh";
 /// 服务端发布端口（容器内部仍是 9630）。
 ///
 /// Windows 上共享要在 9630 监听，两者必须错开：否则 iphlpsvc 的 0.0.0.0:9630
@@ -93,19 +98,32 @@ impl LocalServerStatus {
             public_url: None,
             local_only: false,
             bootstrap_code: None,
-            deployment: DEPLOYMENT.to_owned(),
+            deployment: deployment(),
             error: None,
         }
     }
 }
 
+/// 本构建的部署代号。prod 构建仍是 prod；非 prod 构建装到自己的部署目录。
+fn deployment() -> String {
+    crate::desktop::paths::deployment_or_prod()
+}
+
+fn deploy_dir_for(deployment: &str) -> String {
+    format!("~/deploy/beecodeai-{deployment}")
+}
+
 fn deploy_dir() -> String {
-    format!("~/deploy/beecodeai-{DEPLOYMENT}")
+    deploy_dir_for(&deployment())
 }
 
 /// 安装器唯一的配置位置：`deploy/installer/install-quick.sh` 只写这里。
+fn deploy_env_path_for(deployment: &str) -> String {
+    format!("{}/config/deploy.env", deploy_dir_for(deployment))
+}
+
 fn deploy_env_path() -> String {
-    format!("{}/config/deploy.env", deploy_dir())
+    deploy_env_path_for(&deployment())
 }
 
 /// 能否一键安装。
@@ -392,9 +410,14 @@ fn read_env_text() -> Option<String> {
 ///
 /// 这个分支在 Windows 上不会执行（那边走 `wsl cat`），所以只在非 Windows 编译。
 #[cfg(not(windows))]
-fn read_env_text_at(home: &str) -> Option<String> {
-    let path = deploy_env_path().replacen('~', home, 1);
+fn read_env_text_at_for(home: &str, deployment: &str) -> Option<String> {
+    let path = deploy_env_path_for(deployment).replacen('~', home, 1);
     std::fs::read_to_string(path).ok()
+}
+
+#[cfg(not(windows))]
+fn read_env_text_at(home: &str) -> Option<String> {
+    read_env_text_at_for(home, &deployment())
 }
 
 /// 从 deploy.env 文本读服务端发布端口；缺 `PORT` 或值非法时回落 `default`。
@@ -568,6 +591,54 @@ fn download_install_script() -> Result<String, String> {
     Ok(script)
 }
 
+/// 非 prod 桌面包内的安装脚本路径。
+///
+/// Windows/Linux 在可执行文件同目录；macOS 在 App bundle 的 `Contents/Resources`。
+/// 文件名固定 `install-server.sh`，与构建脚本复制时使用的名字一致。
+fn sidecar_path_for(exe: &Path, macos_bundle: bool) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    if macos_bundle {
+        return Some(dir.parent()?.join("Resources").join(INSTALL_SCRIPT_FILE));
+    }
+    Some(dir.join(INSTALL_SCRIPT_FILE))
+}
+
+fn packaged_install_script() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let path = sidecar_path_for(&exe, cfg!(target_os = "macos"))?;
+    std::fs::read_to_string(path).ok()
+}
+
+/// 选择安装脚本：prod 用站点最新脚本；非 prod 用随包 sidecar。
+///
+/// 抽成纯函数是为了覆盖「非 prod 缺脚本时不联网、不回退正式站点」的分支。
+fn resolve_install_script(
+    deployment: &str,
+    packaged: Option<String>,
+    download_site: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    if deployment == "prod" {
+        return download_site();
+    }
+    let script = packaged.ok_or_else(|| {
+        format!("当前桌面构建没有携带安装脚本（缺少 {INSTALL_SCRIPT_FILE}），无法安装服务器")
+    })?;
+    if !is_install_script(&script) {
+        return Err(format!(
+            "安装脚本内容不对（{INSTALL_SCRIPT_FILE}），请重新安装桌面端"
+        ));
+    }
+    Ok(script)
+}
+
+fn install_script() -> Result<String, String> {
+    resolve_install_script(
+        &deployment(),
+        packaged_install_script(),
+        download_install_script,
+    )
+}
+
 /// Windows 宿主当前走默认路由的局域网地址（UDP connect 只查路由，不发包）。
 ///
 /// 44588 复盘时按「无调用点」删过它——那个前提在共享开关（本分支）合入后不成立：
@@ -584,12 +655,12 @@ pub(crate) fn windows_lan_ip() -> Option<String> {
 /// 安装器参数。`existing` = 部署根下已经有 `config/deploy.env`：
 /// 这时端口与访问地址**以配置为准**（不带 `--port`/`--public-url`，安装器沿用配置里的值），
 /// 避免 App 把用户改过的端口或对外地址覆盖回去；只有首次安装才给平台默认值。
-fn install_args(existing: bool) -> Vec<String> {
+fn install_args_for(deployment: &str, existing: bool) -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![
         "--no-daemon".to_owned(),
         "--deployment".to_owned(),
-        DEPLOYMENT.to_owned(),
+        deployment.to_owned(),
     ];
     if !existing {
         args.push("--port".to_owned());
@@ -603,6 +674,10 @@ fn install_args(existing: bool) -> Vec<String> {
         }
     }
     args
+}
+
+fn install_args(existing: bool) -> Vec<String> {
+    install_args_for(&deployment(), existing)
 }
 
 fn spawn_installer(
@@ -661,7 +736,7 @@ fn tail_text(lines: &[String]) -> String {
 }
 
 fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
-    let script = download_install_script()?;
+    let script = install_script()?;
     // 已有部署时端口/地址以配置为准：不带 --port/--public-url，安装器沿用 config/deploy.env 里的值。
     let existing = read_env_text().is_some();
     emit_line(app, "开始安装本机服务端…");
@@ -727,9 +802,9 @@ pub async fn local_server_install(app: tauri::AppHandle) -> Result<LocalServerSt
 }
 
 /// 停/启用的 compose 脚本：与安装脚本同一条调用；环境文件、部署代号与 read_status 一致。
-fn compose_script(action: &str) -> String {
+fn compose_script_for(deployment: &str, action: &str) -> String {
     format!(
-        r#"DIR="$HOME/deploy/beecodeai-{DEPLOYMENT}"
+        r#"DIR="$HOME/deploy/beecodeai-{deployment}"
 COMPOSE="$DIR/compose.yaml"
 ENV="$DIR/config/deploy.env"
 if [ ! -f "$COMPOSE" ] || [ ! -f "$ENV" ]; then
@@ -749,9 +824,13 @@ if [ -z "$DOCKER" ]; then
   echo "Docker 不可用（等了 30 秒）：可能没有启动，或当前用户没有权限" >&2
   exit 4
 fi
-$DOCKER compose --project-directory "$DIR" --env-file "$ENV" -p "beecodeai-{DEPLOYMENT}" -f "$COMPOSE" {action}
+$DOCKER compose --project-directory "$DIR" --env-file "$ENV" -p "beecodeai-{deployment}" -f "$COMPOSE" {action}
 "#
     )
+}
+
+fn compose_script(action: &str) -> String {
+    compose_script_for(&deployment(), action)
 }
 
 #[derive(PartialEq)]
@@ -853,35 +932,89 @@ mod tests {
     }
 
     #[test]
+    fn sidecar_path_uses_exe_dir_except_macos_bundle() {
+        assert_eq!(
+            sidecar_path_for(Path::new("/opt/app/beecodeai-desktop"), false),
+            Some(PathBuf::from("/opt/app/install-server.sh"))
+        );
+        assert_eq!(
+            sidecar_path_for(
+                Path::new("/Applications/App.app/Contents/MacOS/beecodeai-desktop"),
+                true
+            ),
+            Some(PathBuf::from(
+                "/Applications/App.app/Contents/Resources/install-server.sh"
+            ))
+        );
+        assert_eq!(
+            sidecar_path_for(Path::new("beecodeai-desktop"), false),
+            Some(PathBuf::from("install-server.sh"))
+        );
+    }
+
+    #[test]
+    fn resolve_install_script_prefers_packaged_for_non_prod() {
+        let script = "#!/usr/bin/env bash\n# BeeCodeAI\n";
+        let result = resolve_install_script("qa", Some(script.to_owned()), || {
+            panic!("非 prod 不应下载站点脚本")
+        });
+        assert_eq!(result.unwrap(), script);
+    }
+
+    #[test]
+    fn resolve_install_script_requires_packaged_for_non_prod() {
+        let result = resolve_install_script("qa", None, || panic!("非 prod 不应下载站点脚本"));
+        assert!(result.unwrap_err().contains("install-server.sh"));
+    }
+
+    #[test]
+    fn resolve_install_script_rejects_invalid_packaged() {
+        let result =
+            resolve_install_script("qa", Some("<html>BeeCodeAI</html>".to_owned()), || {
+                panic!("非 prod 不应下载站点脚本")
+            });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn resolve_install_script_uses_site_for_prod() {
+        let site = "#!/usr/bin/env bash\n# BeeCodeAI\n";
+        let result =
+            resolve_install_script("prod", Some("<html>".to_owned()), || Ok(site.to_owned()));
+        assert_eq!(result.unwrap(), site);
+    }
+
+    #[test]
     fn install_args_only_give_defaults_on_first_install() {
-        let first = install_args(false);
+        let first = install_args_for("qa", false);
         assert_eq!(first[0], "--no-daemon");
         assert_eq!(first[1], "--deployment");
-        assert_eq!(first[2], DEPLOYMENT);
+        assert_eq!(first[2], "qa");
         assert!(first
             .windows(2)
             .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
         // 已有配置：不带 --port/--public-url，端口与地址由 config/deploy.env 说了算。
         assert_eq!(
-            install_args(true),
+            install_args_for("qa", true),
             vec![
                 "--no-daemon".to_owned(),
                 "--deployment".to_owned(),
-                DEPLOYMENT.to_owned()
+                "qa".to_owned()
             ]
         );
+        assert_eq!(install_args_for("prod", true)[2], "prod");
     }
 
     #[cfg(windows)]
     #[test]
     fn install_args_pass_public_url_only_on_first_install() {
-        let first = install_args(false);
+        let first = install_args_for("qa", false);
         let url = format!("http://localhost:{PORT}");
         assert!(first
             .windows(2)
             .any(|pair| pair[0] == "--public-url" && pair[1] == url));
         assert!(!first.iter().any(|arg| arg.starts_with("--public-url=")));
-        assert!(install_args(true)
+        assert!(install_args_for("qa", true)
             .iter()
             .all(|arg| arg != "--public-url" && arg != "--port"));
     }
@@ -900,24 +1033,22 @@ mod tests {
         // 非 Windows 的 std::fs 读取分支在 Windows 机器上跑不到（那边走 wsl cat），用临时 HOME 覆盖。
         let home =
             std::env::temp_dir().join(format!("beecodeai-deploy-test-{}", std::process::id()));
-        let config = home
-            .join("deploy")
-            .join(format!("beecodeai-{DEPLOYMENT}"))
-            .join("config");
+        let config = home.join("deploy").join("beecodeai-qa").join("config");
         std::fs::create_dir_all(&config).expect("create config dir");
         std::fs::write(
             config.join("deploy.env"),
             "PORT=9631\nPUBLIC_URL=http://localhost:9631\n",
         )
         .expect("write deploy.env");
-        let text = read_env_text_at(home.to_str().expect("utf8 home")).expect("read deploy.env");
+        let text =
+            read_env_text_at_for(home.to_str().expect("utf8 home"), "qa").expect("read deploy.env");
         assert_eq!(deploy_port_from(&text, PORT), 9631);
         assert!(text.contains("PUBLIC_URL=http://localhost:9631"));
         let _ = std::fs::remove_dir_all(&home);
         // 没有配置文件时不臆造：读不到就是 None。
         let empty =
             std::env::temp_dir().join(format!("beecodeai-deploy-empty-{}", std::process::id()));
-        assert!(read_env_text_at(empty.to_str().expect("utf8 home")).is_none());
+        assert!(read_env_text_at_for(empty.to_str().expect("utf8 home"), "qa").is_none());
     }
 
     #[test]
@@ -976,20 +1107,21 @@ mod tests {
 
     #[test]
     fn deploy_env_path_is_quick_installer_layout() {
-        let path = deploy_env_path();
+        let path = deploy_env_path_for("qa");
         assert!(path.ends_with("config/deploy.env"));
-        assert!(path.contains(&format!("beecodeai-{DEPLOYMENT}")));
+        assert!(path.contains("beecodeai-qa"));
+        assert_eq!(deploy_dir_for("qa"), "~/deploy/beecodeai-qa");
     }
 
     #[test]
     fn compose_script_matches_install_layout() {
-        let script = compose_script("stop");
+        let script = compose_script_for("qa", "stop");
         // 环境文件只有 config/deploy.env 一处，不再有部署根 .env 兜底。
         assert!(script.contains("ENV=\"$DIR/config/deploy.env\""));
         assert!(!script.contains("$DIR/.env"));
-        assert!(script.contains("beecodeai-prod"));
+        assert!(script.contains("beecodeai-qa"));
         assert!(script.ends_with("stop\n"));
-        assert!(compose_script("up -d").ends_with("up -d\n"));
+        assert!(compose_script_for("qa", "up -d").ends_with("up -d\n"));
     }
 
     #[test]

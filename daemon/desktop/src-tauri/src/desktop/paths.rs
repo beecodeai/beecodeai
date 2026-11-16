@@ -21,6 +21,13 @@ pub fn set_deployment_override(code: &str) {
     let _ = DEPLOYMENT_OVERRIDE.set(code.to_owned());
 }
 
+/// 当前部署代号；解析失败时按 prod 处理（与桌面控制面现有兜底一致）。
+///
+/// 正常启动时 `main` 会先校验部署代号；这里的兜底只服务测试/开发环境的调用。
+pub fn deployment_or_prod() -> String {
+    deployment().unwrap_or_else(|_| "prod".to_owned())
+}
+
 pub fn app_root() -> PathBuf {
     env::current_exe()
         .expect("desktop executable path is available")

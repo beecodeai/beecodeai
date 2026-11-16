@@ -33,6 +33,7 @@ const toolRoot = join(here, '.tools')
 const harnessSaveDir = process.env.BEECODEAI_DESKTOP_HARNESS_SAVE_DIR ?? ''
 const harnessBuildId =
   process.env.BEECODEAI_GUI_HARNESS_BUILD_ID ?? process.env.BEECODEAI_GUI_BUILD_ID ?? ''
+const localServerPort = process.env.BEECODEAI_GUI_LOCAL_SERVER_PORT ?? '9630'
 const runMeta = { buildId: harnessBuildId || null, screen: screenWidth + 'x' + screenHeight }
 const execFileAsync = promisify(execFile)
 let display = ''
@@ -331,6 +332,62 @@ try {
     check('「本机」距 nav 底 = 8px（pb-2）（' + state + '）', Math.abs(bottomGap - 8) <= 1, bottomDetail)
   }
 
+  // 本机服务端 sidecar 验收：直接进 /desktop，点「一键安装」，等 health 就绪后核对部署代号/buildId 并截图。
+  async function runLocalServerFlow() {
+    await waitClickable('[data-testid="desktop-nav"]', 30000)
+    await waitClickable("//h1[contains(., '本机')]", 30000)
+    const localHealth = async () => {
+      try {
+        const response = await fetch('http://127.0.0.1:' + localServerPort + '/api/server/health', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        })
+        return response.ok ? await response.json() : null
+      } catch {
+        return null
+      }
+    }
+    await art.screenshot(browser, '20-local-before-install')
+    const installButton = await browser.$("//button[contains(., '一键安装')]")
+    check('本机页显示一键安装', await installButton.isExisting())
+    await installButton.click()
+    let healthBody = null
+    const deadline = Date.now() + 420000
+    while (Date.now() < deadline) {
+      healthBody = await localHealth()
+      if (healthBody?.ready) break
+      const pageText = await browser.execute(() => document.body.innerText)
+      if (pageText.includes('安装失败') || pageText.includes('退出码')) {
+        throw new Error('安装失败：' + pageText.slice(-1500))
+      }
+      await sleep(1000)
+    }
+    check('本机服务端 health ready', Boolean(healthBody?.ready), JSON.stringify(healthBody))
+    check('本机服务端 deployment 一致', healthBody?.deployment === deployment, JSON.stringify(healthBody))
+    if (harnessBuildId) {
+      check('本机服务端 buildId 一致', healthBody?.buildId === harnessBuildId, JSON.stringify(healthBody))
+    }
+    const deployEnv = readFileSync(
+      join(process.env.HOME ?? '', 'deploy', 'beecodeai-' + deployment, 'config', 'deploy.env'),
+      'utf8',
+    )
+    // 只把选中的非敏感字段写进报告：deploy.env 里还有数据库口令等本机秘密。
+    const deployEnvDetail = deployEnv
+      .split('\n')
+      .filter((line) => /^(DEPLOYMENT|PORT|SERVER_BUILD_ID)=/.test(line))
+      .join('\n')
+    check('部署配置 DEPLOYMENT 一致', deployEnv.includes('DEPLOYMENT=' + deployment), deployEnvDetail)
+    if (harnessBuildId) {
+      check('部署配置 SERVER_BUILD_ID 一致', deployEnv.includes('SERVER_BUILD_ID=' + harnessBuildId), deployEnvDetail)
+    }
+    await browser.execute(() => localStorage.setItem('beecodeai.desktop.last-route', '/desktop'))
+    await browser.refresh()
+    await waitClickable("//h1[contains(., '本机')]", 15000)
+    await waitText('运行中', 30000)
+    await art.screenshot(browser, '21-local-running')
+  }
+
   if (process.env.BEECODEAI_GUI_AUTOSTART === '1') {
     // app 由 tauri-driver 带 --autostart 启动：首启必须隐藏；第二实例显示 + 消费哨兵最大化。
     await sleep(2000)
@@ -365,6 +422,11 @@ try {
     throw MIN_ONLY_COMPLETE
   }
 
+  if (process.env.BEECODEAI_GUI_LOCAL_SERVER === '1') {
+    await runLocalServerFlow()
+    throw MIN_ONLY_COMPLETE
+  }
+
   await waitClickable('[data-testid="desktop-nav"]')
   // 干净态：清掉上一轮 WebView 持久化，重载得到真正的 SetupScreen。
   await browser.execute(() => localStorage.clear())
@@ -388,6 +450,8 @@ try {
     const localButton = await browser.$('[data-testid="desktop-nav"] button[aria-label="本机"]')
     await localButton.click()
     await waitClickable("//h1[contains(., '本机')]", 15000)
+
+
     const tasksButton = await browser.$('[data-testid="desktop-nav"] button[aria-label="任务"]')
     await tasksButton.click()
     await waitClickable('input[placeholder="http://server.example.com:9630"]', 15000)

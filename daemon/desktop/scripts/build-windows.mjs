@@ -3,7 +3,7 @@
 // 改桌面端（尤其 `#[cfg(windows)]` 代码）后，必须跑一次本脚本或 `deploy/build-all.mjs`：
 // 本机 `cargo check --features gui` 走的是 `cfg(not(windows))` 分支，看不到 Windows 专属的
 // 编译错误——历史上就有过“Linux check 通过、主干 Windows 目标编不过”的回归。
-import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { delimiter, join, resolve } from 'node:path'
@@ -50,6 +50,9 @@ if (deployment === 'acceptance') {
 }
 const root = resolve(import.meta.dirname, '..')
 const repoRoot = resolve(root, '../..')
+/** 非 prod 桌面包随包携带的安装脚本 sidecar（与 exe 同级）；prod 走正式站点，不复制。 */
+const installScriptName = 'install-server.sh'
+const installScriptPath = join(repoRoot, 'build', 'install-quick.sh')
 
 /**
  * 期望的 vpk 版本跟随桌面 Rust 依赖（src-tauri/Cargo.toml 的 velopack 精确 pin），
@@ -235,6 +238,24 @@ await mkdir(velopackOut, { recursive: true })
 await cp(desktopExe, join(stage, 'beecodeai-desktop.exe'))
 await cp(webView2Loader, join(stage, 'WebView2Loader.dll'))
 await cp(daemon, join(stage, 'daemon', 'beecodeai.exe'))
+if (deployment !== 'prod') {
+  let script
+  try {
+    script = await readFile(installScriptPath, 'utf8')
+  } catch (error) {
+    throw new Error(
+      '缺少 ' + installScriptPath + '：请通过 deploy/build-desktop.mjs 或 deploy/build-all.mjs 构建',
+      { cause: error },
+    )
+  }
+  if (!script.includes('BUILD_ID="' + buildId + '"')) {
+    throw new Error('安装脚本 buildId 与桌面构建不一致：' + installScriptPath)
+  }
+  const sidecar = join(stage, installScriptName)
+  await cp(installScriptPath, sidecar)
+  // 只读 sidecar：运行时读内容再交给 bash，不需要可执行位；也避免被当成代码文件。
+  await chmod(sidecar, 0o644)
+}
 
 await run(vpk, [
   '[win]',
@@ -284,11 +305,13 @@ const members = execFileSync('unzip', ['-Z1', nupkgPath], { encoding: 'utf8' })
   .split('\n')
   .map((line) => line.trim())
   .filter(Boolean)
-for (const required of [
+const requiredMembers = [
   'lib/app/beecodeai-desktop.exe',
   'lib/app/WebView2Loader.dll',
   'lib/app/daemon/beecodeai.exe',
-]) {
+]
+if (deployment !== 'prod') requiredMembers.push('lib/app/' + installScriptName)
+for (const required of requiredMembers) {
   if (!members.includes(required)) {
     throw new Error('nupkg is missing ' + required + ': ' + members.join(', '))
   }

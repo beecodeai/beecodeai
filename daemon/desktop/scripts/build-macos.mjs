@@ -107,6 +107,25 @@ const macosDir = join(app, 'Contents', 'MacOS')
 cpSync(daemon, join(macosDir, 'beecodeai'))
 chmodSync(join(macosDir, 'beecodeai'), 0o755)
 
+// 非 prod 桌面把本次安装脚本作为 sidecar 放进 Contents/Resources。
+// 不放 Contents/MacOS：普通文件会被当作嵌套代码，DMG 挂载后 codesign 校验失败（task 44661 踩过）。
+if (deployment !== 'prod') {
+  const installScript = join(repoRoot, 'build', 'install-quick.sh')
+  if (!existsSync(installScript)) {
+    throw new Error('缺少 ' + installScript + '：请通过 deploy/build-desktop.mjs 构建')
+  }
+  const script = readFileSync(installScript, 'utf8')
+  if (!script.includes('BUILD_ID="' + buildId + '"')) {
+    throw new Error('安装脚本 buildId 与桌面构建不一致：' + installScript)
+  }
+  const resourcesDir = join(app, 'Contents', 'Resources')
+  mkdirSync(resourcesDir, { recursive: true })
+  const sidecar = join(resourcesDir, 'install-server.sh')
+  cpSync(installScript, sidecar)
+  // 只读 sidecar：不原地执行，不需要可执行位；避免被 codesign 当成嵌套代码。
+  chmodSync(sidecar, 0o644)
+}
+
 const plist = join(app, 'Contents', 'Info.plist')
 // 幂等：上一次构建留下的 LSEnvironment 先删掉，再按当前代号写入。
 spawnSync(plistBuddy, ['-c', 'Delete :LSEnvironment', plist], { stdio: 'ignore' })

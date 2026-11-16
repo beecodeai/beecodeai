@@ -58,6 +58,8 @@ const context = prepareBuild({
 	deployment,
 	requireClean: !argv.includes("--allow-dirty"),
 });
+// 非 prod 桌面要把本次脚本作为 sidecar 打进安装包；prod 也在这里生成，后面 release 包直接用。
+buildInstallScript(context);
 
 const targets = Object.keys(DAEMON_TARGETS);
 const rawDir = buildDaemonRaw(context, targets);
@@ -85,7 +87,6 @@ if (withAppServer) {
 	appendAppServerArtifact(context, serverApk);
 }
 await buildServer(context, serverArches, { webappDist });
-buildInstallScript(context);
 buildRuntimeTestBundle(context);
 console.log(
 	`Build completed: ${context.buildId} (${deployment})${skipWindowsDesktop ? " (windows desktop skipped)" : ""}`,
