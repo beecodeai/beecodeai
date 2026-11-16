@@ -48,6 +48,8 @@ export interface LocalRuntimeStatus {
     detail: string
     paired: boolean
   }
+  /** 系统是否已对本应用关闭电池优化；「后台运行」卡「已设置」的唯一判据。 */
+  battery: { ignoring: boolean }
   /** 内置运行环境构建号。 */
   version: string
 }
@@ -63,6 +65,8 @@ export interface LocalRuntimePlugin {
   uninstallDaemon(): Promise<void>
   refreshAdb(): Promise<void>
   openDeveloperSettings(): Promise<void>
+  /** 打开本应用的电池优化设置页（MIUI 落在「电量详情 → 省电策略」）。 */
+  openBatterySettings(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
   readLog(): Promise<{ text: string; truncated: boolean }>
 }
@@ -134,6 +138,10 @@ export const localRuntime = {
   openDeveloperSettings: async (): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.openDeveloperSettings()
+  },
+  openBatterySettings: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.openBatterySettings()
   },
   pairAdb: async (code: string): Promise<void> => {
     ensureAvailable()

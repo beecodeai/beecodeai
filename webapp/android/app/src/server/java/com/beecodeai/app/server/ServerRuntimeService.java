@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
+import android.net.wifi.WifiManager;
 import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
@@ -300,6 +301,7 @@ public class ServerRuntimeService extends Service {
     }
 
     private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
     private volatile Thread worker;
     /** 本轮安装上报；运行时已就绪或上报已结束时为 null。 */
     private volatile InstallReporter.Attempt installAttempt;
@@ -328,6 +330,12 @@ public class ServerRuntimeService extends Service {
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BeeCodeAI:ServerRuntime");
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();
+        // WiFi 锁和 Termux 对齐：Android 14+ 会被系统降级成 LOW_LATENCY（仅亮屏 + 前台生效），
+        // 锁屏场景靠上面的 CPU 唤醒锁，不把 WiFi 锁当保活依据。
+        WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "BeeCodeAI:ServerWifi");
+        wifiLock.setReferenceCounted(false);
+        wifiLock.acquire();
     }
 
     @Override
@@ -1335,6 +1343,7 @@ public class ServerRuntimeService extends Service {
         }
         worker = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
         super.onDestroy();
     }
 

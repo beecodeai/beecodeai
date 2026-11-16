@@ -1,6 +1,9 @@
 package com.beecodeai.app.server;
 
 import android.content.Intent;
+import android.net.Uri;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Log;
 
 import com.getcapacitor.JSArray;
@@ -74,6 +77,12 @@ public class LocalRuntimePlugin extends Plugin {
         adbStatus.put("paired", adb.paired());
         result.put("adb", adbStatus);
 
+        // 电池优化白名单：引导卡「已设置」的唯一判据。
+        PowerManager power = getContext().getSystemService(PowerManager.class);
+        JSObject battery = new JSObject();
+        battery.put("ignoring", power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        result.put("battery", battery);
+
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
 
         call.resolve(result);
@@ -138,6 +147,20 @@ public class LocalRuntimePlugin extends Plugin {
     @PluginMethod
     public void openDeveloperSettings(PluginCall call) {
         AdbController.get(getContext()).openDeveloperSettings();
+        call.resolve();
+    }
+
+    /** 打开本应用的电池优化设置页；MIUI 落在「电量详情 → 省电策略」。 */
+    @PluginMethod
+    public void openBatterySettings(PluginCall call) {
+        String pkg = getContext().getPackageName();
+        Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + pkg));
+        // 个别 ROM 移除了按包名的页面；不兜底会 ActivityNotFoundException 崩溃。
+        if (intent.resolveActivity(getContext().getPackageManager()) == null) {
+            intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        }
+        getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         call.resolve();
     }
 

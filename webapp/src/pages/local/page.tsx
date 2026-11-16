@@ -1,10 +1,27 @@
-import { AlertTriangle, Check, ChevronRight, Copy, Loader2, RefreshCw, Square } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  Copy,
+  Loader2,
+  Plug,
+  RefreshCw,
+  ShieldCheck,
+  Square,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppRuntime } from '@/app/app-controller'
 import { BrandMark } from '@/components/brand-mark'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui'
 import { APP_ENV, hostDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
@@ -78,6 +95,28 @@ function ServiceRow({
       <p className="shrink-0 text-[17px] leading-6 text-foreground">{label}</p>
       <div className="flex min-w-0 items-center gap-1.5">{children}</div>
       {action ? <div className="ml-auto shrink-0">{action}</div> : null}
+    </div>
+  )
+}
+
+function KeepAliveStep({
+  icon,
+  title,
+  description,
+}: {
+  icon: React.ReactNode
+  title: string
+  description: string
+}) {
+  return (
+    <div className="flex gap-3">
+      <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        {icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[17px] leading-6 font-medium text-foreground">{title}</p>
+        <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{description}</p>
+      </div>
     </div>
   )
 }
@@ -185,6 +224,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const [actionError, setActionError] = useState<string | null>(null)
   const [logOpen, setLogOpen] = useState(false)
   const [deviceOpen, setDeviceOpen] = useState(false)
+  const [keepAliveOpen, setKeepAliveOpen] = useState(false)
   const retryAfterRestartRef = useRef(false)
   const autoEnterRef = useRef(false)
 
@@ -246,6 +286,14 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       await waitForStateChange(before)
     })
   }, [runAction, waitForStateChange])
+
+  const openBatterySettings = useCallback(() => {
+    // 先收起引导层，返回 App 时直接看到卡片状态刷新。
+    setKeepAliveOpen(false)
+    void localRuntime.openBatterySettings().catch((cause) => {
+      setActionError(errorText(cause))
+    })
+  }, [])
 
   const reconnectDaemon = useCallback(() => {
     void runAction('daemon', async () => {
@@ -493,6 +541,31 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             </Card>
           </Section>
 
+          <Section title="后台运行">
+            <Card>
+              <div className="px-4 py-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-1.5">
+                    <Dot tone={status.battery.ignoring ? 'ok' : 'warn'} />
+                    <span className="text-[14px] leading-5 text-muted-foreground">
+                      {status.battery.ignoring ? '已设置' : '未设置'}
+                    </span>
+                  </span>
+                  <div className="ml-auto shrink-0">
+                    <Button variant="secondary" onClick={() => setKeepAliveOpen(true)}>
+                      {status.battery.ignoring ? '查看设置' : '去设置'}
+                    </Button>
+                  </div>
+                </div>
+                <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                  {status.battery.ignoring
+                    ? '锁屏后，任务不停，其他设备照常连'
+                    : '锁屏后，任务可能停，其他设备也可能连不上'}
+                </p>
+              </div>
+            </Card>
+          </Section>
+
           <Section title="设备控制">
             <Card>
               <div className="px-4 py-4">
@@ -578,6 +651,33 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
           </Section>
         </main>
         {logs}
+        <Drawer open={keepAliveOpen} onOpenChange={setKeepAliveOpen}>
+          <DrawerContent>
+            <DrawerHeader>
+              <DrawerTitle className="text-[18px] leading-7">保持后台运行</DrawerTitle>
+              <DrawerDescription className="mt-1 text-[14px] leading-5">
+                锁屏时，任务不停、其他设备照常连。
+              </DrawerDescription>
+            </DrawerHeader>
+            <div className="space-y-8 px-4 pt-8">
+              <KeepAliveStep
+                icon={<Plug size={18} />}
+                title="保持插电"
+                description="长期运行请插电，避免手机进入休眠。"
+              />
+              <KeepAliveStep
+                icon={<ShieldCheck size={18} />}
+                title="关闭省电限制"
+                description="在系统设置里允许本应用「无限制」运行。"
+              />
+            </div>
+            <div className="px-4 pb-5 pt-9">
+              <Button size="lg" className="w-full" onClick={openBatterySettings}>
+                去设置
+              </Button>
+            </div>
+          </DrawerContent>
+        </Drawer>
         <DeviceControlSheet
           open={deviceOpen}
           adb={adb ? { state: adb.state, detail: adb.detail } : null}
