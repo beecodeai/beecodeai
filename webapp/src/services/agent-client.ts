@@ -89,6 +89,9 @@ function ensureLifecycleInitialized(): void {
   _lifecycleInitialized = true
   initAppLifecycle({
     onForeground: () => {
+      // 标准版没有常驻前台服务：后台期间 WS 可能随进程冻结而断开。
+      // 回前台立即换代重连；用 Tailscale 访问时，Android 的 VPN 路由可能晚于 App 恢复，
+      // 首个 3 秒尝试会失败，随后由 ws-transport 的退避重试接上，界面短暂显示「重连中」。
       if (!_client) return
       _client.reconnectNow('foreground').catch((e) => {
         console.warn('[AgentClient] foreground reconnect failed:', e)

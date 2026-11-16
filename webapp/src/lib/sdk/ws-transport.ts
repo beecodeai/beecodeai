@@ -109,6 +109,8 @@ interface TerminateOptions {
 const DEFAULT_BASE_DELAY_MS = 1000
 const DEFAULT_MAX_DELAY_MS = 30_000
 const DEFAULT_CONNECT_TIMEOUT_MS = 8_000
+// 非 initial（retry/foreground/online）建连超时：链路黑洞时尽快失败重试。
+// 标准版回前台时 Tailscale 的 VPN 路由可能还没就绪，首轮失败后由退避重试接上。
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 3_000
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
 const DEFAULT_PONG_TIMEOUT_MS = 10_000

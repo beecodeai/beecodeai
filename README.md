@@ -94,6 +94,7 @@ cd webapp && npm install --include=dev && npm run dev
 | [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) | 第三方组件与许可 |
 | [`docs/http-api.md`](./docs/http-api.md) | 第一方 HTTP API 规范 |
 | [`docs/release-build.md`](./docs/release-build.md) | 正式制品构建、打包与发布 |
+| [`docs/android-app.md`](./docs/android-app.md) | 安卓客户端后台策略与 Tailscale 网络 |
 | [`docs/deploy-daemon.md`](./docs/deploy-daemon.md) | Daemon 部署手册 |
 | [`docs/deployment-runbook.md`](./docs/deployment-runbook.md) | 部署与运维手册 |
 | [`docs/acceptance-runtime.md`](./docs/acceptance-runtime.md) | Runtime 验收 runbook |

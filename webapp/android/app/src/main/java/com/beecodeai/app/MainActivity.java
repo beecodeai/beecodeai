@@ -1,7 +1,7 @@
 package com.beecodeai.app;
 
 import android.Manifest;
-import android.content.Intent;
+import android.app.NotificationManager;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,6 +12,7 @@ import com.getcapacitor.Plugin;
 
 public class MainActivity extends BridgeActivity {
     private static final int NOTIFICATION_PERMISSION_REQUEST = 1001;
+    private static final String LEGACY_KEEPALIVE_CHANNEL = "beecodeai-keepalive";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -26,21 +27,21 @@ public class MainActivity extends BridgeActivity {
         // Used by @capacitor-community/safe-area to handle safe area insets
         EdgeToEdge.enable(this);
 
-        // 常驻：App 活着就挂着前台服务，让 WebSocket 活过后台（进程不被冻结/回收）。
-        requestNotificationPermission();
-        setKeepAliveService(true);
+        // 标准版是纯客户端：后台没有要持续执行的工作，不挂前台服务。
+        // 进程可能被冻结、WebSocket 断开；回到前台由 Web 侧 resume ->
+        // reconnectNow('foreground') 重连（services/app-lifecycle.ts、agent-client.ts）。
+        // 主机版的内置服务器有自己的前台服务，需要通知权限。
+        if (BuildConfig.SERVER_EDITION) {
+            requestNotificationPermission();
+        } else {
+            removeLegacyKeepAliveChannel();
+        }
     }
 
     @Override
     public void onResume() {
         super.onResume();
         refreshServerNotification();
-    }
-
-    @Override
-    public void onDestroy() {
-        setKeepAliveService(false);
-        super.onDestroy();
     }
 
     /**
@@ -58,36 +59,14 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        // 通知权限是启动之后才给的：服务已经在跑，但通知被压掉了；再 start 一次把通知补出来。
-        if (requestCode == NOTIFICATION_PERMISSION_REQUEST
-                && grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            setKeepAliveService(true);
-        }
+    /** 标准版旧版本用这个渠道发常驻通知；新版不再常驻，启动时删掉，避免设置里留空渠道。 */
+    private void removeLegacyKeepAliveChannel() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        manager.deleteNotificationChannel(LEGACY_KEEPALIVE_CHANNEL);
     }
 
     /**
-     * 挂/撤前台服务。服务类只在 standard flavor 里编译，这里用反射取（与 registerServerPlugins 同一套做法），
-     * 主机版有自己的常驻服务，直接跳过。
-     */
-    private void setKeepAliveService(boolean on) {
-        if (BuildConfig.SERVER_EDITION) return;
-        try {
-            Class<?> service = Class.forName("com.beecodeai.app.keepalive.KeepAliveService");
-            Intent intent = new Intent(this, service);
-            if (on) startForegroundService(intent);
-            else stopService(intent);
-        } catch (ClassNotFoundException error) {
-            Log.w("BeeKeepAlive", "keep-alive service missing", error);
-        }
-    }
-
-    /**
-     * Android 13+ 发通知要用户授权；拒绝了也不影响服务，只是看不到常驻通知。
-     * 主机版的前台通知在 ServerRuntimeService 里发，同样需要这个权限，所以两个版本都要请求。
+     * 主机版的前台服务需要通知权限；标准版是纯客户端，不申请。
      */
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
