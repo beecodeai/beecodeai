@@ -89,6 +89,7 @@ try {
       'tests/e2e/desktop-layout.spec.ts',
       'tests/e2e/goose-message-consistency.spec.ts',
       'tests/e2e/dsh-run-code.spec.ts',
+      'tests/e2e/pi-file-tools.spec.ts',
       'tests/e2e/markdown-typography.spec.ts',
       ...process.argv.slice(2),
     ],

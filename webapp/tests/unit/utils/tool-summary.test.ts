@@ -16,6 +16,11 @@ describe('getToolSummary', () => {
       const summary = getToolSummary('Read', '{"file_path": "/src/app.ts"}')
       expect(summary).toBe('/src/app.ts')
     })
+
+    it('shows the pi path', () => {
+      const summary = getToolSummary('Read', '{"path": "./tmp/proposal-v10.md"}')
+      expect(summary).toBe('./tmp/proposal-v10.md')
+    })
   })
 
   describe('Write', () => {
@@ -32,6 +37,12 @@ describe('getToolSummary', () => {
       const summary = getToolSummary('Write', '{"file_path": "/src/app.ts", "content": "single"}')
       expect(summary).toContain('写入 1 行')
     })
+
+    it('shows the pi path with line count', () => {
+      const summary = getToolSummary('Write', '{"path": "/src/app.ts", "content": "line1\\nline2"}')
+      expect(summary).toContain('app.ts')
+      expect(summary).toContain('写入 2 行')
+    })
   })
 
   describe('Edit', () => {
@@ -44,6 +55,24 @@ describe('getToolSummary', () => {
     it('shows single line edit correctly', () => {
       const summary = getToolSummary('Edit', '{"file_path": "/src/app.ts", "old_string": "a"}')
       expect(summary).toContain('编辑 1 行')
+    })
+
+    it('shows a pi edit with path and line count', () => {
+      const summary = getToolSummary(
+        'Edit',
+        '{"path": "/src/app.ts", "edits": [{"oldText": "a", "newText": "b"}]}',
+      )
+      expect(summary).toContain('app.ts')
+      expect(summary).toContain('编辑 1 行')
+    })
+
+    it('counts lines across multiple pi edits', () => {
+      const summary = getToolSummary(
+        'Edit',
+        '{"path": "/src/app.ts", "edits": [{"oldText": "a", "newText": "b"}, {"oldText": "c", "newText": "d"}]}',
+      )
+      expect(summary).toContain('app.ts')
+      expect(summary).toContain('编辑 2 行')
     })
   })
 

@@ -120,6 +120,7 @@ const skillVisuals = process.env.FAKE_SKILL_VISUALS === '1'
 let pinnedVisualTaskIds = new Set([81, 82, 85])
 let gooseMessages = false
 let dshMessages = false
+let piMessages = false
 let circuitBreakerNotice = false
 let codeBuddyAuthenticated = false
 let taskEventVersion = 1
@@ -500,6 +501,84 @@ const dshMessageEvents = [
 ].map((event) => ({
   ...event,
   timestamp: Date.UTC(2026, 8, 17, 9, 0, 0) + event.seq * 1000,
+}))
+
+const piMessageEvents = [
+  {
+    type: 'UserPrompt',
+    sessionId: 41,
+    seq: 1,
+    data: { text: '读一下计划文件，再改两处代码。' },
+  },
+  sdkEvent(2, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'pi-read-1',
+          name: 'read',
+          input: { path: '/home/ubuntu/project/docs/plan.md' },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(3, toolResult('pi-read-1', '# 计划\n\n第一步：读代码\n第二步：改配置', false)),
+  sdkEvent(4, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'pi-write-1',
+          name: 'write',
+          input: {
+            path: '/home/ubuntu/project/src/answer.ts',
+            content: 'const answer = 42\n',
+          },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(
+    5,
+    toolResult('pi-write-1', 'Successfully wrote to /home/ubuntu/project/src/answer.ts', false),
+  ),
+  sdkEvent(6, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'pi-edit-1',
+          name: 'edit',
+          input: {
+            path: '/home/ubuntu/project/src/config.ts',
+            edits: [
+              { oldText: 'const oldA = 1', newText: 'const newA = 2' },
+              { oldText: 'const oldB = 3', newText: 'const newB = 4' },
+            ],
+          },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(7, toolResult('pi-edit-1', 'Edited /home/ubuntu/project/src/config.ts', false)),
+  {
+    type: 'TurnEnded',
+    sessionId: 41,
+    seq: 8,
+    data: { outcome: 'completed' },
+  },
+].map((event) => ({
+  ...event,
+  timestamp: Date.UTC(2026, 10, 16, 4, 0, 0) + event.seq * 1000,
 }))
 
 function sdkEvent(seq, data) {
@@ -907,6 +986,7 @@ const server = http
       pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
       dshMessages = false
+      piMessages = false
       circuitBreakerNotice = false
       codeBuddyAuthenticated = false
       taskEventVersion = 1
@@ -1084,6 +1164,10 @@ const server = http
     }
     if (req.url === '/__test/dsh-messages') {
       dshMessages = true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/pi-messages') {
+      piMessages = true
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/circuit-breaker-notice') {
@@ -2629,6 +2713,13 @@ wsServer.on('connection', (socket, request) => {
       }
       if (dshMessages && frame.sessionId === 41) {
         for (const event of dshMessageEvents) {
+          if (event.seq > (frame.lastSeq ?? 0)) {
+            socket.send(JSON.stringify({ type: 'session-event', event }))
+          }
+        }
+      }
+      if (piMessages && frame.sessionId === 41) {
+        for (const event of piMessageEvents) {
           if (event.seq > (frame.lastSeq ?? 0)) {
             socket.send(JSON.stringify({ type: 'session-event', event }))
           }

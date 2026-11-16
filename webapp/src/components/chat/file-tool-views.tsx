@@ -234,12 +234,24 @@ interface EditToolViewProps {
 export function EditToolView({ input }: EditToolViewProps) {
   const parsed = parseEditInput(input)
   if (!parsed) return null
-  const diff = generateUnifiedDiff(parsed.oldString, parsed.newString, parsed.filePath)
+  const diffs = parsed.edits.map((edit) =>
+    generateUnifiedDiff(edit.oldString, edit.newString, parsed.filePath),
+  )
 
   return (
     <div>
       <FilePathHeader icon={FilePen} filePath={parsed.filePath} badge="编辑" />
-      <ShikiCodeBlock code={diff} lang="diff" filename={parsed.filePath} />
+      <div className="space-y-2">
+        {diffs.map((diff, index) => (
+          <ShikiCodeBlock
+            // biome-ignore lint/suspicious/noArrayIndexKey: 编辑片段只读且顺序固定
+            key={index}
+            code={diff}
+            lang="diff"
+            filename={parsed.filePath}
+          />
+        ))}
+      </div>
     </div>
   )
 }

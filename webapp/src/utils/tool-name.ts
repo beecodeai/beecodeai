@@ -1,12 +1,13 @@
 /**
- * DSH（deepseekharness）原生工具名 → 既有 canonical 工具名。
+ * DSH（deepseekharness）与 Pi 原生工具名 → 既有 canonical 工具名。
  *
- * DSH 暴露的工具名是小写（`bash`/`read`/`write`/`edit`/...），而 webapp 的专用
- * 视图与摘要按 Claude canonical 名（`Bash`/`Read`/...）分支；不归一的话 DSH 工具
- * 只会落到通用 JSON 兜底。
+ * 两者暴露的工具名都是小写（`bash`/`read`/`write`/`edit`/...），而 webapp 的专用
+ * 视图与摘要按 Claude canonical 名（`Bash`/`Read`/...）分支；不归一的话只会落到
+ * 通用 JSON 兜底。
  *
- * 只映射「现有视图/摘要能正确消费」的工具：其输入字段与 canonical 工具一致。
- * `run_code` 及 DSH 专有工具保留原名（`run_code` 有独立视图）。
+ * 参数格式由各 runtime 自己决定（例如 `read` 在 DSH 用 `file_path`、在 Pi 用 `path`），
+ * 由 tool-result-parser / tool-summary 统一兼容，不在这里改写参数。
+ * `run_code` 及专有工具保留原名（`run_code` 有独立视图）。
  */
 const DSH_TOOL_ALIASES: Record<string, string> = {
   bash: 'Bash',

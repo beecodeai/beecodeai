@@ -5,6 +5,8 @@
  * 路径截断策略：从后往前保留，保留文件名和最近目录，前面用 ... 省略
  */
 
+import { resolveEditOperations, resolveToolFilePath } from '@/utils/tool-result-parser'
+
 const MAX_PATH_LENGTH = 50
 
 /** 计算文本行数（空文本为 0 行，单个字符无换行为 1 行） */
@@ -52,16 +54,19 @@ function tryParseJSON(input: string): Record<string, unknown> | null {
   }
 }
 
+/** 折叠态兜底预览：把 input 压成一行并截断 */
+function previewInput(input: string): string {
+  const preview = input.replace(/\n/g, ' ').trim()
+  if (preview.length <= MAX_PATH_LENGTH) return preview
+  return `${preview.slice(0, MAX_PATH_LENGTH)}...`
+}
+
 /** 从工具名和 input JSON 提取关键字段，返回一行摘要 */
 export function getToolSummary(toolName: string, input: string): string {
   const parsed = tryParseJSON(input)
 
   // JSON 解析失败时 fallback 到原始文本
-  if (!parsed) {
-    const preview = input.replace(/\n/g, ' ').trim()
-    if (preview.length <= MAX_PATH_LENGTH) return preview
-    return `${preview.slice(0, MAX_PATH_LENGTH)}...`
-  }
+  if (!parsed) return previewInput(input)
 
   switch (toolName) {
     case 'Bash': {
@@ -71,27 +76,28 @@ export function getToolSummary(toolName: string, input: string): string {
     }
 
     case 'Read': {
-      const filePath = typeof parsed.file_path === 'string' ? parsed.file_path : ''
-      const displayPath = truncatePath(filePath || '')
+      const displayPath = truncatePath(resolveToolFilePath(parsed) ?? '')
       return displayPath
     }
 
     case 'Write': {
-      const filePath = typeof parsed.file_path === 'string' ? parsed.file_path : ''
       const content = typeof parsed.content === 'string' ? parsed.content : ''
-      const displayPath = truncatePath(filePath || '')
+      const displayPath = truncatePath(resolveToolFilePath(parsed) ?? '')
       const lines = countLines(content)
       return `${displayPath}（写入 ${lines} 行）`
     }
 
     case 'Edit': {
-      const filePath = typeof parsed.file_path === 'string' ? parsed.file_path : ''
-      const oldString = typeof parsed.old_string === 'string' ? parsed.old_string : ''
-      const newString = typeof parsed.new_string === 'string' ? parsed.new_string : ''
-      const displayPath = truncatePath(filePath || '')
-      const removed = countLines(oldString)
-      const added = countLines(newString)
-      // new_string 缺失时（测试或异常场景），按 old_string 行数展示为 edit
+      const operations = resolveEditOperations(parsed)
+      if (!operations) return previewInput(input)
+      const displayPath = truncatePath(resolveToolFilePath(parsed) ?? '')
+      let removed = 0
+      let added = 0
+      for (const operation of operations) {
+        removed += countLines(operation.oldString)
+        added += countLines(operation.newString)
+      }
+      // new_string 缺失或为空字符串时（删除内容），按 old_string 行数展示为 edit
       if (added === 0 && removed > 0) {
         return `${displayPath}（编辑 ${removed} 行）`
       }
@@ -152,10 +158,7 @@ export function getToolSummary(toolName: string, input: string): string {
     }
 
     default: {
-      const preview = input.replace(/\n/g, ' ').trim()
-      const suffix =
-        preview.length <= MAX_PATH_LENGTH ? preview : `${preview.slice(0, MAX_PATH_LENGTH)}...`
-      return `${toolName}: ${suffix}`
+      return `${toolName}: ${previewInput(input)}`
     }
   }
 }

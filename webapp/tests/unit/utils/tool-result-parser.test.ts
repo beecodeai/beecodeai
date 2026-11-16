@@ -16,6 +16,16 @@ describe('parseReadInput', () => {
     expect(result).toEqual({ filePath: '/src/app.ts' })
   })
 
+  it('extracts pi path from valid JSON', () => {
+    const result = parseReadInput('{"path": "./tmp/proposal.md"}')
+    expect(result).toEqual({ filePath: './tmp/proposal.md' })
+  })
+
+  it('prefers file_path when both shapes are present', () => {
+    const result = parseReadInput('{"file_path": "/claude.ts", "path": "/pi.ts"}')
+    expect(result).toEqual({ filePath: '/claude.ts' })
+  })
+
   it('returns null for invalid JSON', () => {
     expect(parseReadInput('not json')).toBeNull()
   })
@@ -35,21 +45,47 @@ describe('parseWriteInput', () => {
     expect(result).toEqual({ filePath: '/src/app.ts', content: 'const x = 1' })
   })
 
+  it('extracts pi path and content', () => {
+    const result = parseWriteInput('{"path": "/src/app.ts", "content": "const x = 1"}')
+    expect(result).toEqual({ filePath: '/src/app.ts', content: 'const x = 1' })
+  })
+
   it('returns null when file_path is missing', () => {
     expect(parseWriteInput('{"content": "hello"}')).toBeNull()
   })
 })
 
 describe('parseEditInput', () => {
-  it('extracts file_path, old_string, new_string', () => {
+  it('extracts a canonical single edit', () => {
     const result = parseEditInput(
       '{"file_path": "/src/app.ts", "old_string": "a", "new_string": "b"}',
     )
-    expect(result).toEqual({ filePath: '/src/app.ts', oldString: 'a', newString: 'b' })
+    expect(result).toEqual({
+      filePath: '/src/app.ts',
+      edits: [{ oldString: 'a', newString: 'b' }],
+    })
+  })
+
+  it('extracts pi edits', () => {
+    const result = parseEditInput(
+      '{"path": "/src/app.ts", "edits": [{"oldText": "a", "newText": "b"}, {"oldText": "c", "newText": "d"}]}',
+    )
+    expect(result).toEqual({
+      filePath: '/src/app.ts',
+      edits: [
+        { oldString: 'a', newString: 'b' },
+        { oldString: 'c', newString: 'd' },
+      ],
+    })
   })
 
   it('returns null when file_path is missing', () => {
     expect(parseEditInput('{"old_string": "a", "new_string": "b"}')).toBeNull()
+  })
+
+  it('returns null for malformed pi edits', () => {
+    expect(parseEditInput('{"path": "/src/app.ts", "edits": []}')).toBeNull()
+    expect(parseEditInput('{"path": "/src/app.ts", "edits": [{"oldText": "a"}]}')).toBeNull()
   })
 })
 

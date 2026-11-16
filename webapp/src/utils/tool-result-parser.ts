@@ -1,9 +1,12 @@
 /**
  * 工具 input/result JSON 安全解析
  *
- * - 从 input JSON 中提取 tool-specific 字段（file_path, content, command 等）
+ * - 从 input JSON 中提取 tool-specific 字段（file_path/path, content, command 等）
  * - 从 result 字符串中提取结构化信息
  * - 所有解析失败时返回 null，调用方需自行 fallback
+ *
+ * 各 runtime 的文件工具参数不同：Claude canonical 用 file_path /
+ * old_string+new_string，pi 用 path / edits[{oldText,newText}]。这里统一兼容。
  */
 
 export interface ReadInput {
@@ -15,10 +18,14 @@ export interface WriteInput {
   content: string
 }
 
-export interface EditInput {
-  filePath: string
+export interface EditOperation {
   oldString: string
   newString: string
+}
+
+export interface EditInput {
+  filePath: string
+  edits: EditOperation[]
 }
 
 export interface BashInput {
@@ -39,37 +46,56 @@ function tryParseJSON(input: string): Record<string, unknown> | null {
   }
 }
 
+/** 文件工具路径：Claude canonical 用 file_path，pi 用 path。 */
+export function resolveToolFilePath(args: Record<string, unknown>): string | undefined {
+  if (typeof args.file_path === 'string') return args.file_path
+  if (typeof args.path === 'string') return args.path
+  return undefined
+}
+
+/** 编辑操作：Claude canonical 用 old_string/new_string，pi 用 edits[{oldText,newText}]。 */
+export function resolveEditOperations(args: Record<string, unknown>): EditOperation[] | null {
+  if (typeof args.old_string === 'string') {
+    // canonical 的部分输入（new_string 缺失）按空新内容展示，保留原有摘要行为。
+    const newString = typeof args.new_string === 'string' ? args.new_string : ''
+    return [{ oldString: args.old_string, newString }]
+  }
+  const edits = args.edits
+  if (!Array.isArray(edits) || edits.length === 0) return null
+  const operations: EditOperation[] = []
+  for (const edit of edits) {
+    if (typeof edit !== 'object' || edit === null) return null
+    const block = edit as Record<string, unknown>
+    if (typeof block.oldText !== 'string' || typeof block.newText !== 'string') return null
+    operations.push({ oldString: block.oldText, newString: block.newText })
+  }
+  return operations
+}
+
 export function parseReadInput(input: string): ReadInput | null {
   const parsed = tryParseJSON(input)
   if (!parsed) return null
-  const filePath = parsed.file_path
-  if (typeof filePath !== 'string') return null
+  const filePath = resolveToolFilePath(parsed)
+  if (filePath === undefined) return null
   return { filePath }
 }
 
 export function parseWriteInput(input: string): WriteInput | null {
   const parsed = tryParseJSON(input)
   if (!parsed) return null
-  const filePath = parsed.file_path
+  const filePath = resolveToolFilePath(parsed)
   const content = parsed.content
-  if (typeof filePath !== 'string' || typeof content !== 'string') return null
+  if (filePath === undefined || typeof content !== 'string') return null
   return { filePath, content }
 }
 
 export function parseEditInput(input: string): EditInput | null {
   const parsed = tryParseJSON(input)
   if (!parsed) return null
-  const filePath = parsed.file_path
-  const oldString = parsed.old_string
-  const newString = parsed.new_string
-  if (
-    typeof filePath !== 'string' ||
-    typeof oldString !== 'string' ||
-    typeof newString !== 'string'
-  ) {
-    return null
-  }
-  return { filePath, oldString, newString }
+  const filePath = resolveToolFilePath(parsed)
+  const edits = resolveEditOperations(parsed)
+  if (filePath === undefined || edits === null) return null
+  return { filePath, edits }
 }
 
 export function parseBashInput(input: string): BashInput | null {
