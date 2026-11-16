@@ -116,14 +116,12 @@ export function apply(ctx, config) {
     return hasProvider && hasModel
   }
 
-  // Builtin mode: the daemon creates agents without an explicit provider/model,
-  // but DSH's ACP surface does not apply the profile's agent-default-model on
-  // its own. Bridge that default into prompt assembly and the model request so
-  // a user who only configured DSH's own credentials still gets a usable agent.
-  const installDefaultModelRoute = (handle) => {
-    if (hasExplicitRoute()) return
-    const agent = handle && handle.agent
-    if (!agent || !agent.ctx || routedAgents.has(agent)) return
+  // 产品配置的 Provider/Model 是会话路线的唯一真源：显式路由取 Agent 配置，内置模式取
+  // DSH 自己的默认模型。DSH 会优先用会话记录里的上一次模型（agentOptions 只是没有记录时
+  // 的兜底），换模型后必须先用 model.select() 在 step 准备前把会话切过来，否则请求仍带
+  // 旧模型名，pi-ai 找不到就整轮失败；在 agent/request 事后改路线会被 DSH 拒绝。
+  const desiredModelSelection = () => {
+    if (hasExplicitRoute()) return { provider: provider, model: model }
     const service = ctx.agentDefaultModel
     let selection
     try {
@@ -134,8 +132,40 @@ export function apply(ctx, config) {
     } catch (_selectionError) {
       selection = undefined
     }
-    if (!selection || !selection.provider || !selection.model) return
+    if (!selection || !selection.provider || !selection.model) return undefined
+    return selection
+  }
+
+  // Builtin mode: the daemon creates agents without an explicit provider/model,
+  // but DSH's ACP surface does not apply the profile's agent-default-model on
+  // its own. Bridge that default into prompt assembly and the model request so
+  // a user who only configured DSH's own credentials still gets a usable agent.
+  const installModelRoute = (handle) => {
+    const agent = handle && handle.agent
+    if (!agent || !agent.ctx) return
+    const desired = desiredModelSelection()
+    if (desired) {
+      const modelApi = agent.model
+      if (
+        modelApi &&
+        typeof modelApi.current === 'function' &&
+        typeof modelApi.select === 'function'
+      ) {
+        const current = modelApi.current()
+        if (
+          !current ||
+          current.provider !== desired.provider ||
+          current.model !== desired.model
+        ) {
+          modelApi.select(desired)
+        }
+      }
+    }
+    if (hasExplicitRoute()) return
+    if (!desired) return
+    if (routedAgents.has(agent)) return
     routedAgents.add(agent)
+    const selection = desired
     agent.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
       const assembled = await next()
       return {
@@ -175,7 +205,7 @@ export function apply(ctx, config) {
         'beecodeai-dsh capability self-check failed: agent.followup/steer/cancel unavailable',
       )
     }
-    installDefaultModelRoute(handle)
+    installModelRoute(handle)
     return handle
   }
 

@@ -46,9 +46,12 @@ describe('DSH app plugin source', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).not.toContain('childParents.get(sessionId)')
   })
 
-  it('bridges the DSH default model for agents created without an explicit route', () => {
+  it('syncs the session model selection before bridging the DSH default model', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('agentDefaultModel')
-    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('installDefaultModelRoute')
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('desiredModelSelection')
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('installModelRoute')
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('modelApi.select(desired)')
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).not.toContain('installDefaultModelRoute')
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('system-prompt/assemble')
   })
 
