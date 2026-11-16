@@ -18,7 +18,11 @@ const uniqueTaskIds = z.array(taskId).superRefine((values, ctx) => {
     ctx.addIssue({ code: 'custom', message: 'duplicate Task ID' })
 })
 
-export const cleanupCandidatesResponseSchema = z.object({ cleanableTaskIds: z.array(taskId) })
+export const cleanupCandidatesResponseSchema = z.object({
+  cleanableTaskIds: z.array(taskId),
+  // additive：老 Server 不投影会话库集合时缺省为空，这一轮不清会话，不影响任务根清理。
+  cleanableSessionStoreTaskIds: z.array(taskId).optional(),
+})
 
 const sessionSchema = z.object({ id, taskId, agentId: id, computerId: id })
 export const sessionBindingSchema = z.object({ sessionId: id, taskId, agentId: id, computerId: id })

@@ -16,9 +16,8 @@
  */
 
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import type { Command } from 'commander'
-import { taskSessionsDir, taskWorkdir } from '../../services/task-paths'
+import { sessionStorePath, taskWorkdir } from '../../services/task-paths'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import {
@@ -175,7 +174,7 @@ function localSessionPaths(
   const { taskId, agentId } = detail
   if (typeof taskId !== 'number' || typeof agentId !== 'number') return {}
   const workdir = taskWorkdir(taskId, agentId)
-  const storePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)
+  const storePath = sessionStorePath(taskId, sessionId)
   return {
     ...(existsSync(workdir) ? { workdir } : {}),
     ...(existsSync(storePath) ? { storePath } : {}),

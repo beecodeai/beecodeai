@@ -29,7 +29,7 @@ vi.mock('../../../src/services/login-shell', () => ({
 }))
 vi.mock('../../../src/services/task-paths.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/task-paths.js')>()),
-  taskSessionsDir: () => '/sessions/task-a',
+  sessionStorePath: (_taskId, sessionId) => `/session-stores/task-a/${sessionId}.sqlite`,
   taskSessionWrappersDir: () => '/sessions/task-a/wrappers',
 }))
 vi.mock('../../../src/runtime/deepseekharness/config.js', async (importOriginal) => ({

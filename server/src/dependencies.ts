@@ -20,7 +20,7 @@ import { createSecretBox, type SecretBox } from './secret-box.js'
 import { readServerConfigRows, resolveServerConfigValue } from './server-config.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
-import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
+import { DEFAULT_TASK_TTL_SECONDS, SESSION_STORE_RETENTION_SECONDS } from './task-cleanup-routes.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
 
 /** 单次等待 Meilisearch bulk 索引任务的固定上限（10 小时）；足够长，正常重建不会触发。 */
@@ -39,6 +39,8 @@ export interface ServerDependencyOptions {
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
   taskTtlSeconds?: number
+  /** 会话消息保留期（秒）；缺省 365 天。测试注入小值用。 */
+  sessionStoreRetentionSeconds?: number
   search?: SearchSystem
   meilisearchUrl?: string
   meilisearchApiKey?: string
@@ -72,6 +74,7 @@ export interface ServerDependencies {
   readonly scheduler: Scheduler
   readonly committedChanges: CommittedChangePublisher
   readonly taskCleanupTtlSeconds: number
+  readonly sessionStoreRetentionSeconds: number
   readonly search: SearchSystem
   readonly humanAuth: HumanAuthService
   readonly humanSessionRevocations: HumanSessionRevocations
@@ -157,6 +160,8 @@ export function createServerDependencies(
       : { intervalMs: options.schedulerIntervalMs }),
   })
   const taskCleanupTtlSeconds = options.taskTtlSeconds ?? DEFAULT_TASK_TTL_SECONDS
+  const sessionStoreRetentionSeconds =
+    options.sessionStoreRetentionSeconds ?? SESSION_STORE_RETENTION_SECONDS
   const search =
     options.search ??
     new SearchService(db.orm, {
@@ -200,6 +205,7 @@ export function createServerDependencies(
     scheduler,
     committedChanges,
     taskCleanupTtlSeconds,
+    sessionStoreRetentionSeconds,
     search,
     humanAuth,
     humanSessionRevocations,

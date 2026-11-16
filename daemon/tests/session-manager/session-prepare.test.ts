@@ -33,7 +33,6 @@ describe('createSessionPrepare', () => {
         materializeCredential: vi.fn(),
         materializeProvider: vi.fn(),
       },
-      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(),
       openRuntime,
     })
@@ -69,7 +68,6 @@ describe('createSessionPrepare', () => {
         materializeCredential: vi.fn(),
         materializeProvider,
       },
-      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(),
       openRuntime,
     })
@@ -110,7 +108,6 @@ describe('createSessionPrepare', () => {
           }
         }),
       },
-      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(async () => {
         calls.push('local-materialize')
       }),
@@ -136,7 +133,6 @@ describe('createSessionPrepare', () => {
         materializeCredential: vi.fn(),
         materializeProvider: vi.fn(),
       },
-      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(),
       openRuntime,
     })
@@ -146,8 +142,8 @@ describe('createSessionPrepare', () => {
     expect(openRuntime).not.toHaveBeenCalled()
   })
 
-  it('rolls back when Runtime opening fails', async () => {
-    const rollback = vi.fn(async () => undefined)
+  it('surfaces Runtime opening failures without a session-level credential rollback', async () => {
+    // 凭证归 Task Agent：prepare 失败不按会话回滚，避免误删同 Agent 其他会话在用的文件。
     const prepare = createSessionPrepare({
       server: {
         getExecutionContext: async () => context,
@@ -155,7 +151,6 @@ describe('createSessionPrepare', () => {
         materializeProvider: vi.fn(),
       },
       materialize: vi.fn(async () => undefined),
-      rollback,
       openRuntime: async () => {
         throw new Error('Runtime open failed')
       },
@@ -163,7 +158,6 @@ describe('createSessionPrepare', () => {
     await expect(
       prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).rejects.toThrow('Runtime open failed')
-    expect(rollback).toHaveBeenCalledWith(335153)
   })
 
   it('keeps the underlying execution context error as the failure cause for diagnostics', async () => {
@@ -177,7 +171,6 @@ describe('createSessionPrepare', () => {
         materializeCredential: vi.fn(),
         materializeProvider: vi.fn(),
       },
-      rollback: vi.fn(async () => undefined),
       materialize: vi.fn(),
       openRuntime: vi.fn(),
     })

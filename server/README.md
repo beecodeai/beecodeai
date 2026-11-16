@@ -39,7 +39,7 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS` | `30000` | single direct Daemon request deadline |
 | `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |
 | `BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS` | `900000` | inactivity window |
-| `BEECODEAI_SERVER_TASK_TTL` | `259200` | closed Task daemon-materialization cleanup delay in seconds (default 3 days); zero disables cleanup |
+| `BEECODEAI_SERVER_TASK_TTL` | `600` | closed Task work-directory cleanup delay in seconds (default 10 minutes); zero disables cleanup. Session messages (Daemon `session-stores`) are kept for 365 days after the task closes (fixed policy) |
 | `BEECODEAI_SERVER_CLIENT_IP_MODE` | `direct` | 来源 IP 解析模式：`direct`=只信 TCP 对端；`internal-proxy`=信前置代理**覆盖**的 `X-Forwarded-For` 最左有效 IP（保留内网/Tailscale）。非法/缺省值 fail-closed 为 `direct` |
 | `BEECODEAI_SERVER_CORS_ORIGINS` | none | `/api/*` 在客户端壳固定 Origin 之外额外允许的跨源 Origin（逗号分隔 http(s) origin），仅跨服务器 Web 需要；配置为 `*` 时放开为通配（等价改动前行为），与具体 Origin 混配时由 `*` 覆盖。非法值启动失败 |
 

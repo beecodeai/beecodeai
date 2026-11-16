@@ -506,6 +506,7 @@ main() {
 		--tag "$DEPLOYMENT" \
 		--exclude "$DATA_ROOT/bin" \
 		--exclude "$DATA_ROOT/tasks" \
+		--exclude "$DATA_ROOT/session-stores" \
 		--exclude "$DATA_ROOT/logs" \
 		--exclude "$GITEA_DATA_DIR/gitea/log" \
 		--exclude "$GITEA_DATA_DIR/gitea/tmp" \

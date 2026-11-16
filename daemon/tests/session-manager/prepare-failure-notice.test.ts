@@ -38,7 +38,7 @@ describe('persistPrepareFailureNotice', () => {
       error: new ResourceMaterializationError('network', false, { cause: new Error(detail) }),
     })
 
-    const storePath = join(dir, 'tasks', '1013', 'sessions', '335153.sqlite')
+    const storePath = join(dir, 'session-stores', '1013', '335153.sqlite')
     const manager = new SessionManager({
       prepare: vi.fn(),
       resolveMessageStorePath: async () => storePath,
@@ -72,7 +72,7 @@ describe('persistPrepareFailureNotice', () => {
       error: new Error('Runtime open failed'),
     })
 
-    const storePath = join(dir, 'tasks', '1013', 'sessions', '335153.sqlite')
+    const storePath = join(dir, 'session-stores', '1013', '335153.sqlite')
     const manager = new SessionManager({
       prepare: vi.fn(),
       resolveMessageStorePath: async () => storePath,
@@ -95,7 +95,7 @@ describe('persistPrepareFailureNotice', () => {
     const dir = await mkdtemp(join(tmpdir(), 'prepare-failure-crash-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_DIR', dir)
-    const storePath = join(dir, 'tasks', '1013', 'sessions', '335153.sqlite')
+    const storePath = join(dir, 'session-stores', '1013', '335153.sqlite')
 
     // 硬崩溃现场：只有一个未收口的 TurnStarted，没有任何终态事实。
     const seedWriter = new SessionMessageWriter(335153, storePath)
@@ -158,7 +158,7 @@ describe('persistRepoPreparationNotice', () => {
       text,
     })
 
-    const storePath = join(dir, 'tasks', '44544', 'sessions', '44545.sqlite')
+    const storePath = join(dir, 'session-stores', '44544', '44545.sqlite')
     const manager = new SessionManager({
       prepare: vi.fn(),
       resolveMessageStorePath: async () => storePath,
@@ -184,7 +184,7 @@ describe('persistRepoPreparationNotice', () => {
     const dir = await mkdtemp(join(tmpdir(), 'repo-not-ready-continuation-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_DIR', dir)
-    const storePath = join(dir, 'tasks', '44544', 'sessions', '44545.sqlite')
+    const storePath = join(dir, 'session-stores', '44544', '44545.sqlite')
 
     const seedWriter = new SessionMessageWriter(44545, storePath)
     seedWriter.append(

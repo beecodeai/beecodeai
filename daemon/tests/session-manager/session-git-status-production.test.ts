@@ -122,8 +122,6 @@ async function start(root: string, response: object | Promise<never>, deadlineMs
     registry,
     getComputerConfig: () => computerConfig,
     materialize: vi.fn(),
-    rollback: vi.fn(),
-    credentialRoot: join(root, 'materializations'),
     createWorker: vi.fn(),
     prepareWorkdir: vi.fn(),
     operationDeadlineMs: deadlineMs,

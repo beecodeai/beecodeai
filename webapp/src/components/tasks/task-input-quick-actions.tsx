@@ -140,8 +140,8 @@ export function TaskInputQuickActions({
   }, [closeSheet, onCloseTask])
 
   const closeDescription = isRecurring
-    ? '关闭后将停止智能体，并清除临时凭证，同时生成下一个重复任务。'
-    : '关闭后将停止智能体，并清除临时凭证。'
+    ? '关闭后将停止智能体、清除凭证文件，约 10 分钟后删除任务工作目录，同时生成下一个重复任务。'
+    : '关闭后将停止智能体、清除凭证文件，约 10 分钟后删除任务工作目录。'
 
   return (
     <>

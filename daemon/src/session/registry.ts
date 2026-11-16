@@ -5,13 +5,12 @@
  * 类型定义见 types.ts，sink/工厂见 sink-factory.ts，idle 定时器见 idle-timer.ts。
  */
 
-import { join } from 'node:path'
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { RuntimeSessionCloseContext } from '../runtime/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
-import { taskSessionsDir } from '../services/task-paths'
+import { sessionStorePath } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { SESSION_TERMINATED } from './control-facts'
 import { IdleTimerManager } from './idle-timer'
@@ -773,7 +772,7 @@ export class SessionRegistry {
     }
     // 创建 per-session message store
     if (entry.taskId && !entry.messageWriter) {
-      const storePath = join(taskSessionsDir(entry.taskId), `${entry.sessionId}.sqlite`)
+      const storePath = sessionStorePath(entry.taskId, entry.sessionId)
       const writer = new SessionMessageWriter(entry.sessionId, storePath)
       try {
         entry.messageReader = new SessionMessageReader(entry.sessionId, storePath)

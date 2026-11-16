@@ -420,7 +420,7 @@ const credential: RpcHandler = async (ctx, raw) => {
     envText.length === 0 &&
     files.every((file) => file.content.length === 0)
   )
-    throw new RpcError('InvalidParams', '该凭证内容已清除，无法物化')
+    throw new RpcError('InvalidParams', '该凭证内容已清除，无法使用')
   const payload = {
     credentialId: credential.id,
     name: credential.name,

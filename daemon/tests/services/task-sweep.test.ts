@@ -13,6 +13,11 @@ function permissionDenied(): Error {
   })
 }
 
+/** Server 判定结果；多数用例只关心任务根集合。 */
+function judged(taskIds: number[], sessionStoreTaskIds: number[] = []) {
+  return { cleanableTaskIds: taskIds, cleanableSessionStoreTaskIds: sessionStoreTaskIds }
+}
+
 function fakeQueue(initial: TaskCleanupMarker[] = []) {
   const markers = new Map<number, TaskCleanupMarker>(
     initial.map((marker) => [marker.taskId, marker]),
@@ -38,7 +43,7 @@ describe('TaskSweep', () => {
       itemTimeoutMs: 50,
       roundTimeoutMs: 200,
       listTaskIds: async () => [1, 2, 3],
-      requestCandidates: async () => [2],
+      requestCandidates: async () => judged([2]),
       cleanupTask: async (id) => {
         cleaned.push(id)
       },
@@ -93,7 +98,7 @@ describe('TaskSweep', () => {
         concurrentList -= 1
         return []
       },
-      requestCandidates: async () => [],
+      requestCandidates: async () => judged([]),
       cleanupTask: async () => undefined,
       taskCleanups: fakeQueue(),
       logger: () => undefined,
@@ -118,7 +123,7 @@ describe('TaskSweep', () => {
       listTaskIds: async () => [1, 2],
       requestCandidates: async (ids) => {
         requests += 1
-        return ids
+        return judged(ids)
       },
       cleanupTask: (id) => {
         cleaned.push(id)
@@ -145,7 +150,7 @@ describe('TaskSweep', () => {
       itemTimeoutMs: 50,
       roundTimeoutMs: 200,
       listTaskIds: async () => [1, 2],
-      requestCandidates: async () => [1, 2],
+      requestCandidates: async () => judged([1, 2]),
       cleanupTask: async (id) => {
         if (id === 1) throw permissionDenied()
         throw new Error('busy')
@@ -169,7 +174,7 @@ describe('TaskSweep', () => {
       itemTimeoutMs: 50,
       roundTimeoutMs: 200,
       listTaskIds: async () => [9],
-      requestCandidates: async () => [9],
+      requestCandidates: async () => judged([9]),
       cleanupTask: async (id) => {
         cleaned.push(id)
       },
@@ -193,7 +198,7 @@ describe('TaskSweep', () => {
       itemTimeoutMs: 50,
       roundTimeoutMs: 200,
       listTaskIds: async () => ids,
-      requestCandidates: async () => ids,
+      requestCandidates: async () => judged(ids),
       cleanupTask: async () => undefined,
       taskCleanups: queue,
       logger: (event) => logs.push(event),
@@ -236,7 +241,7 @@ describe('TaskSweep', () => {
       itemTimeoutMs: 50,
       roundTimeoutMs: 200,
       listTaskIds: async () => [9],
-      requestCandidates: async () => [],
+      requestCandidates: async () => judged([]),
       cleanupTask: async () => undefined,
       taskCleanups: queue,
       logger: () => undefined,
@@ -254,7 +259,7 @@ describe('TaskSweep', () => {
       itemTimeoutMs: 50,
       roundTimeoutMs: 200,
       listTaskIds: async () => [7],
-      requestCandidates: async () => [7],
+      requestCandidates: async () => judged([7]),
       cleanupTask: async () => {
         throw permissionDenied()
       },
@@ -281,7 +286,7 @@ describe('TaskSweep', () => {
       itemTimeoutMs: 50,
       roundTimeoutMs: 200,
       listTaskIds: async () => candidates,
-      requestCandidates: async () => candidates,
+      requestCandidates: async () => judged(candidates),
       cleanupTask: async () => {
         throw permissionDenied()
       },

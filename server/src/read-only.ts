@@ -83,7 +83,7 @@ const HUMAN_ALLOWED: ReadonlySet<string> = new Set(READ_ONLY_ALLOWED_METHODS)
  * 只读账号名下电脑仍可调用的状态接口。其余 Agent/Computer 业务 RPC 一律拒绝。
  *
  * 这是电脑/Agent 侧的 fail-closed：新增接口默认落拒绝，只有显式列在这里的状态上报
- * 才放行。心跳与版本上报用于维持在线状态，cleanupCandidates 只回传已关闭 taskId。
+ * 才放行。心跳与版本上报用于维持在线状态，cleanupCandidates 只回传可清理的 taskId。
  */
 const COMPUTER_ALLOWED: ReadonlySet<string> = new Set([
   'daemon/computer/heartbeat',

@@ -23,6 +23,10 @@ describe('task-paths 正向构造', () => {
     expect(paths.taskWorkdir(1013, 11)).toBe(`${dir}/tasks/1013/workdirs/11`)
     expect(paths.taskSessionsDir(1013)).toBe(`${dir}/tasks/1013/sessions`)
     expect(paths.taskReferencedReposDir(1013)).toBe(`${dir}/tasks/1013/referenced-repos`)
+    expect(paths.sessionStorePath(1013, 335153)).toBe(`${dir}/session-stores/1013/335153.sqlite`)
+    expect(paths.taskAgentCredentialsDir(1013, 603396)).toBe(
+      `${dir}/tasks/1013/agents/603396/credentials`,
+    )
     expect(paths.taskReferencedRepoDir(1013, 31)).toBe(`${dir}/tasks/1013/referenced-repos/31`)
   })
 })

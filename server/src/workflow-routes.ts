@@ -11,7 +11,7 @@ import {
   type Register,
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { repos, taskEvents, tasks } from './db/schema.js'
+import { repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
@@ -27,7 +27,7 @@ import {
   resolveRequestAuthor,
 } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
-import { RpcError, type RpcHandler } from './rpc.js'
+import { type HandlerCtx, RpcError, type RpcHandler } from './rpc.js'
 import {
   enqueueSearchRefresh,
   enqueueSearchRefreshes,
@@ -551,6 +551,44 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
   return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
 }
 
+/**
+ * 任务关闭后异步通知该任务的电脑清掉本机凭证文件（best effort）。
+ *
+ * 复用删除单个凭证时就有的 session/credentialCleanup：Server 侧凭证已在关闭事务里软删，
+ * 这里只是尽快清掉本机明文副本；Daemon 离线或失败由 10 分钟后的任务清理兜底。
+ */
+function notifyClosedTaskCredentialCleanup(
+  ctx: HandlerCtx,
+  taskId: number,
+  credentialIds: readonly number[],
+): void {
+  void (async () => {
+    const rows = await ctx.deps.db.orm
+      .select({ computerId: sessions.computerId })
+      .from(sessions)
+      .where(eq(sessions.taskId, taskId))
+    const computerIds = [...new Set(rows.map((row) => Number(row.computerId)))]
+    for (const computerId of computerIds) {
+      for (const credentialId of credentialIds) {
+        void ctx.deps.daemonClient
+          .credentialCleanup(computerId, taskId, credentialId, ctx.requestId)
+          .catch((error) => {
+            console.error('[task/close] daemon credential cleanup failed', {
+              computerId,
+              credentialId,
+              error: String(error),
+            })
+          })
+      }
+    }
+  })().catch((error) => {
+    console.error('[task/close] daemon credential cleanup fan-out failed', {
+      taskId,
+      error: String(error),
+    })
+  })
+}
+
 const taskLifecycle =
   (kind: 'close' | 'reopen'): RpcHandler =>
   async (ctx, raw) => {
@@ -563,7 +601,7 @@ const taskLifecycle =
     )
     const author = await Promise.resolve(resolveRequestAuthor(ctx))
     const actor = await requireResourceActor(ctx)
-    const task = await ctx.deps.committedChanges.transaction(
+    const { task, deletedCredentialIds } = await ctx.deps.committedChanges.transaction(
       ctx.deps.db.orm,
       async (tx, changes) => {
         const current = await requiredTask(tx, input.id)
@@ -598,8 +636,9 @@ const taskLifecycle =
         if (kind === 'reopen' && (await taskRepoDeleted(tx, current.repoId)))
           throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
         const at = Date.now()
+        let deletedCredentialIds: number[] = []
         if (kind === 'close') {
-          await deleteTaskCredentials(tx, input.id, at)
+          deletedCredentialIds = await deleteTaskCredentials(tx, input.id, at)
           await closeTaskAndChainRecurring(
             tx,
             changes,
@@ -615,10 +654,12 @@ const taskLifecycle =
             changes,
           )
         }
-        return requiredTask(tx, input.id)
+        return { task: await requiredTask(tx, input.id), deletedCredentialIds }
       },
     )
     ctx.deps.coordinator.enqueueTask(input.id)
+    if (deletedCredentialIds.length > 0)
+      notifyClosedTaskCredentialCleanup(ctx, input.id, deletedCredentialIds)
     return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
   }
 

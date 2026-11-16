@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionRegistry } from '../../src/session/registry'
 
@@ -155,8 +155,6 @@ describe('Session composition restart boundary', () => {
         serverUrl: 'https://server.invalid',
       }),
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -227,8 +225,6 @@ describe('Session composition restart boundary', () => {
         serverUrl: 'https://server.example',
       }),
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -258,7 +254,7 @@ describe('Session composition restart boundary', () => {
     vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
     const database = await import('../../src/db/database')
     const checkpoints = await import('../../src/db/session-checkpoints')
-    const { taskSessionsDir } = await import('../../src/services/task-paths')
+    const { sessionStorePath } = await import('../../src/services/task-paths')
     const { createSessionComposition } = await import(
       '../../src/session-manager/session-composition'
     )
@@ -271,9 +267,9 @@ describe('Session composition restart boundary', () => {
       runtimeSessionId: 'runtime-1',
     })
     checkpoints.advanceConsumedEventId(db, 335153, 12)
-    const sessionsDir = taskSessionsDir(1013)
-    await mkdir(sessionsDir, { recursive: true })
-    await writeFile(join(sessionsDir, '335153.sqlite'), '')
+    const storePath = sessionStorePath(1013, 335153)
+    await mkdir(dirname(storePath), { recursive: true })
+    await writeFile(storePath, '')
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
     const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
       expect(options.runtimeSessionId).toBe('runtime-1')
@@ -293,8 +289,6 @@ describe('Session composition restart boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -384,8 +378,6 @@ describe('Session composition restart boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -406,7 +398,7 @@ describe('Session composition restart boundary', () => {
     vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
     const database = await import('../../src/db/database')
     const checkpoints = await import('../../src/db/session-checkpoints')
-    const { taskSessionsDir } = await import('../../src/services/task-paths')
+    const { sessionStorePath } = await import('../../src/services/task-paths')
     const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
     const { RESTART_CONTINUATION_PROMPT } = await import('../../src/session/restart-continuation')
     const { createSessionComposition } = await import(
@@ -424,9 +416,8 @@ describe('Session composition restart boundary', () => {
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
 
     // 上一代被 daemon 停机中断：TurnEnded(interrupted) + daemon_shutdown 且 closeInfo.status=turn-running。
-    const sessionsDir = taskSessionsDir(1013)
-    await mkdir(sessionsDir, { recursive: true })
-    const storePath = join(sessionsDir, '335153.sqlite')
+    const storePath = sessionStorePath(1013, 335153)
+    await mkdir(dirname(storePath), { recursive: true })
     const writer = new SessionMessageWriter(335153, storePath)
     for (const fact of [
       { type: 'TurnStarted', turnId: 1 },
@@ -463,8 +454,6 @@ describe('Session composition restart boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -484,7 +473,7 @@ describe('Session composition restart boundary', () => {
     vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
     const database = await import('../../src/db/database')
     const checkpoints = await import('../../src/db/session-checkpoints')
-    const { taskSessionsDir } = await import('../../src/services/task-paths')
+    const { sessionStorePath } = await import('../../src/services/task-paths')
     const { createSessionComposition } = await import(
       '../../src/session-manager/session-composition'
     )
@@ -496,9 +485,9 @@ describe('Session composition restart boundary', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
     })
-    const sessionsDir = taskSessionsDir(1013)
-    await mkdir(sessionsDir, { recursive: true })
-    await writeFile(join(sessionsDir, '335153.sqlite'), '')
+    const storePath = sessionStorePath(1013, 335153)
+    await mkdir(dirname(storePath), { recursive: true })
+    await writeFile(storePath, '')
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
     const createWorker = vi.fn()
     const built = createSessionComposition({
@@ -506,8 +495,6 @@ describe('Session composition restart boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -558,8 +545,6 @@ describe('Session composition restart boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -746,8 +731,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry,
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -818,8 +801,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry,
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -918,8 +899,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry,
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -987,8 +966,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry,
       getComputerConfig: configuredComputer,
       materialize,
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -1028,8 +1005,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry: restartedRegistry,
       getComputerConfig: configuredComputer,
       materialize,
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -1094,8 +1069,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry,
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -1120,8 +1093,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry: restartedRegistry,
       getComputerConfig: configuredComputer,
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -1166,8 +1137,6 @@ describe('Session composition accepted checkpoint boundary', () => {
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
       getComputerConfig: configuredComputer,
       materialize,
-      rollback: vi.fn(),
-      credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
     })
@@ -1180,7 +1149,17 @@ describe('Session composition accepted checkpoint boundary', () => {
       name: 'Fixture credential',
       instructions: '',
       envKeys: ['TOKEN'],
-      envFile: join(dir, 'credentials', '335153', '138918', 'credential.env'),
+      envFile: join(
+        dir,
+        'data',
+        'tasks',
+        '1013',
+        'agents',
+        '603396',
+        'credentials',
+        '138918',
+        'credential.env',
+      ),
       files: [],
     })
     expect(materialize).toHaveBeenCalledTimes(1)

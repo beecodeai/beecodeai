@@ -14,7 +14,7 @@ vi.mock('../../../src/services/login-shell', () => ({
   })),
 }))
 vi.mock('../../../src/services/task-paths.js', () => ({
-  taskSessionsDir: () => '/sessions/task-a',
+  sessionStorePath: (_taskId, sessionId) => `/session-stores/task-a/${sessionId}.sqlite`,
   taskSessionWrappersDir: () => '/sessions/task-a/wrappers',
 }))
 vi.mock('../../../src/runtime/worker/runtime-worker-registry.js', () => ({

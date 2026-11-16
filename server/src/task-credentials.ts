@@ -92,17 +92,19 @@ export async function softDeleteCredentials(
 /**
  * 任务关闭时清空任务作用域凭证：清 envText、文件 content、sizeBytes=0、软删。
  * 不回写 tasks.credentialIds（读侧按 deletedAt 过滤）。无文件 IO。
+ *
+ * 返回本次实际软删的凭证 id：关闭事务提交后据此通知 Daemon 清本机落盘副本。
  */
 export async function deleteTaskCredentials(
   tx: CredentialTx,
   taskId: number,
   at: number,
-): Promise<void> {
+): Promise<number[]> {
   const rows = await tx
     .select({ id: credentials.id })
     .from(credentials)
     .where(and(eq(credentials.taskId, taskId), isNull(credentials.deletedAt)))
-  await softDeleteCredentials(
+  return await softDeleteCredentials(
     tx,
     rows.map((row) => Number(row.id)),
     at,

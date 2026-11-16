@@ -3,6 +3,12 @@ import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { DrizzleDb } from './database'
 import { sessionCheckpoints } from './schema'
 
+/**
+ * 本机 resume 事实，永久保留（不随任务关闭清理）。
+ *
+ * 注意：会话消息库（session-stores）会在任务关闭满 365 天后过期删除，所以**行可能指向
+ * 已经不存在的 session / 消息库**——读取方不得假设 store 存在，也不要据此反推可读性。
+ */
 export interface SessionCheckpoint {
   sessionId: number
   taskId: number | null

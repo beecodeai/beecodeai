@@ -306,13 +306,7 @@ export class RuntimeVerificationHost {
       this.options.unregisterScope(sessionId)
       const messageStorePath =
         worker?.messageStorePath ??
-        join(
-          this.options.root,
-          'tasks',
-          String(workspace.taskId),
-          'sessions',
-          `${sessionId}.sqlite`,
-        )
+        join(this.options.root, 'session-stores', String(workspace.taskId), `${sessionId}.sqlite`)
       return {
         status: 'failed',
         sessionId,

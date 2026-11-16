@@ -142,7 +142,7 @@ describe('session CLI', () => {
     const agentId = 53
     const sessionId = 3250
     const workdir = join(root, 'tasks', String(taskId), 'workdirs', String(agentId))
-    const sessionsDir = join(root, 'tasks', String(taskId), 'sessions')
+    const sessionsDir = join(root, 'session-stores', String(taskId))
     mkdirSync(workdir, { recursive: true })
     mkdirSync(sessionsDir, { recursive: true })
     writeFileSync(join(sessionsDir, `${sessionId}.sqlite`), '')

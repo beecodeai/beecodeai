@@ -192,12 +192,18 @@ export class SessionServerClient {
     return parsed.data
   }
 
-  async cleanupCandidates(taskIds: number[], signal?: AbortSignal): Promise<number[]> {
+  async cleanupCandidates(
+    taskIds: number[],
+    signal?: AbortSignal,
+  ): Promise<{ cleanableTaskIds: number[]; cleanableSessionStoreTaskIds: number[] }> {
     const parsed = cleanupCandidatesResponseSchema.safeParse(
       await this.post('/api/daemon/task/cleanupCandidates', { taskIds }, signal),
     )
     if (!parsed.success) throw new Error('Invalid cleanup candidates response')
-    return parsed.data.cleanableTaskIds
+    return {
+      cleanableTaskIds: parsed.data.cleanableTaskIds,
+      cleanableSessionStoreTaskIds: parsed.data.cleanableSessionStoreTaskIds ?? [],
+    }
   }
 
   async heartbeat(

@@ -110,6 +110,7 @@ export class DaemonLifecycle {
 }
 
 import { randomUUID } from 'node:crypto'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Hono } from 'hono'
 import { buildApp } from './app-builder'
@@ -156,6 +157,18 @@ export interface DaemonConfig {
 }
 
 const DEFAULT_CONFIG: Pick<DaemonConfig, 'port' | 'host'> = { port: 0, host: '127.0.0.1' }
+
+/**
+ * 上一版把凭证按会话落盘在 {dataRoot}/session-materializations（明文，会话终态删）。
+ * 现在凭证归 Task Agent、落在任务根内，这个根不再使用；启动时清掉历史明文残留。
+ */
+function purgeLegacySessionMaterializations(): void {
+  try {
+    rmSync(join(getBeecodeaiDir(), 'session-materializations'), { recursive: true, force: true })
+  } catch (error) {
+    console.error('[credential] failed to purge legacy session-materializations:', error)
+  }
+}
 /** 停机时等待状态上报 flush 的显式上限；超时放弃，由 P0/P2 兜底。 */
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 5_000
 
@@ -219,8 +232,8 @@ export class Daemon {
         }
       },
     })
-    const credentialRoot = join(getBeecodeaiDir(), 'session-materializations')
-    const credentials = new SessionCredentialWriter(credentialRoot)
+    purgeLegacySessionMaterializations()
+    const credentials = new SessionCredentialWriter()
     sessionManager = createSessionComposition({
       db: getDatabase(),
       registry: runtimeHost.registry,
@@ -229,11 +242,9 @@ export class Daemon {
       },
       materialize: (request, credential, signal) =>
         credentials.materialize(request, credential, signal),
-      rollback: (sessionId) => credentials.rollback(sessionId),
-      cleanupCredential: (sessionId, credentialId) =>
-        credentials.cleanupCredential(sessionId, credentialId),
-      pruneCredentials: (sessionId, declaredIds) => credentials.prune(sessionId, declaredIds),
-      credentialRoot,
+      cleanupCredential: (taskId, credentialId) =>
+        credentials.cleanupCredential(taskId, credentialId),
+      pruneCredentials: (request, declaredIds) => credentials.prune(request, declaredIds),
       onStatusChanged: () => statusReporter.changed(),
     }).manager
     const serverClient = (): SessionServerClient => {

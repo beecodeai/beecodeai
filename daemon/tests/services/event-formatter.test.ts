@@ -1095,6 +1095,12 @@ describe('formatTaskEvent — XML 格式化', () => {
       ]) {
         expect(out).toContain(section)
       }
+      // done 收尾清理：先清外部残留再复盘，工作区必须干净；不做全局 / 批量清理。
+      expect(out).toContain('**收尾清理（先做）**')
+      expect(out).toContain('git status')
+      expect(out).toContain('docker prune')
+      expect(out).toContain('外部残留已清理，工作区 `git status` 干净')
+      expect(out).toContain('包括需要你决策或知悉的清理项')
       expect(out).toContain('beecodeai memory list --kind all --status draft')
       expect(out).toContain('beecodeai memory record --event')
       expect(out).toContain('--source-text')

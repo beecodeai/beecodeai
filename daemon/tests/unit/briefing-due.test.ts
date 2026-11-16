@@ -253,8 +253,6 @@ describe('briefing due candidate', () => {
         computerToken: '1.AAAA',
       }),
       materialize: vi.fn(),
-      rollback: vi.fn(),
-      credentialRoot: '/unused',
       createWorker: vi.fn(),
       prepareWorkdir: vi.fn(),
     })

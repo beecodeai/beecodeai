@@ -14,7 +14,7 @@
 | 附件 | `ATTACHMENTS_DIR`（命名卷的宿主路径） |
 | 部署配置 | `DEPLOY_ROOT/compose.yaml`、`DEPLOY_ROOT/config/`（含数据库口令与主密钥） |
 | Gitea | 停容器约 5–30 秒，`/data` 一致快照 + `pg_dump` Gitea 库（SQLite 时 `/data` 已含库） |
-| 守护进程状态 | `DATA_ROOT` 的 DB 与配置（排除 `bin/`、`tasks/`、`logs/`） |
+| 守护进程状态 | `DATA_ROOT` 的 DB 与配置（排除 `bin/`、`tasks/`、`session-stores/`、`logs/`） |
 
 然后 `restic forget --group-by host,tags --keep-daily 7 --keep-weekly 4 --prune`，写一份 `latest.json`，可选地把仓镜像到网盘。
 

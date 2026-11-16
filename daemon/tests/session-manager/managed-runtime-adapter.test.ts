@@ -470,7 +470,6 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
         workdir: dir,
         runtimeSessionId: null,
         signal,
-        credentialRoot: join(dir, 'credentials'),
       }),
     now: () => 456,
     onStatusChanged: (sessionId, status) => changes.push([sessionId, status]),
@@ -555,7 +554,6 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
     workdir: dir,
     runtimeSessionId: null,
     signal: new AbortController().signal,
-    credentialRoot: join(dir, 'credentials'),
   })
 
   await expect(runtime.close('stopped')).rejects.toMatchObject({ cause: closeError })
@@ -688,7 +686,6 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
         workdir: dir,
         runtimeSessionId: null,
         signal,
-        credentialRoot: join(dir, 'credentials'),
       })
     },
     now: () => 456,
@@ -783,7 +780,6 @@ it('writes the resolved compaction percent for all supported runtimes and skips 
       workdir: '/tmp/workdir',
       runtimeSessionId: null,
       signal: new AbortController().signal,
-      credentialRoot: '/tmp/credentials',
     })
     return entry
   }

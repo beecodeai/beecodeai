@@ -26,9 +26,7 @@ export interface SessionPrepareOptions<TPreflight = void> {
     SessionServerClient,
     'getExecutionContext' | 'materializeCredential' | 'materializeProvider'
   >
-  rollback(sessionId: number): Promise<void>
-  cleanupCredential?(sessionId: number, credentialId: number): Promise<void>
-  pruneCredentials?(sessionId: number, declaredIds: readonly number[]): Promise<void>
+  pruneCredentials?(request: EnsureSessionRequest, declaredIds: readonly number[]): Promise<void>
   materialize(
     request: EnsureSessionRequest,
     credential: CredentialMaterialization,
@@ -72,49 +70,37 @@ export function createSessionPrepare<TPreflight = void>(
   options: SessionPrepareOptions<TPreflight>,
 ): (request: EnsureSessionRequest, signal: AbortSignal) => Promise<PreparedRuntime> {
   return async (request, signal) => {
-    try {
-      throwIfAborted(signal)
-      const preflight = options.preflight ? await options.preflight(request, signal) : undefined
-      throwIfAborted(signal)
-      const context = await materializeRequiredResource(
-        () => options.server.getExecutionContext(request),
-        signal,
-      )
-      throwIfAborted(signal)
+    throwIfAborted(signal)
+    const preflight = options.preflight ? await options.preflight(request, signal) : undefined
+    throwIfAborted(signal)
+    const context = await materializeRequiredResource(
+      () => options.server.getExecutionContext(request),
+      signal,
+    )
+    throwIfAborted(signal)
 
-      // 上次准备时落盘的副本按当前 tasks.credentialIds 裁剪：撤回后即使 daemon 离线，下次准备也清掉。
-      await options.pruneCredentials?.(request.sessionId, context.task.credentialIds)
+    // 上次准备时落盘的副本按当前 tasks.credentialIds 裁剪：撤回后即使 daemon 离线，下次准备也清掉。
+    await options.pruneCredentials?.(request, context.task.credentialIds)
 
-      // 目标 C：会话启动不预载任何凭证（库级/任务级都不预载）。
-      // 凭证只在 Agent 执行 credential use 时按需物化；未使用不落盘。
-      const credentials: CredentialMaterialization[] = []
-      const credentialFailures = new Map<number, ResourceFailureReason>()
+    // 目标 C：会话启动不预载任何凭证（库级/任务级都不预载）。
+    // 凭证只在 Agent 执行 credential use 时按需物化；未使用不落盘。
+    const credentials: CredentialMaterialization[] = []
+    const credentialFailures = new Map<number, ResourceFailureReason>()
 
-      const providerId = context.agent.providerId
-      const provider = providerId
-        ? await materializeRequiredResource(
-            () => options.server.materializeProvider(request.sessionId, providerId),
-            signal,
-          )
-        : null
-      throwIfAborted(signal)
-      return await options.openRuntime(
-        request,
-        { context, credentials, credentialFailures, provider },
-        signal,
-        preflight as TPreflight,
-      )
-    } catch (error) {
-      // 目标 C 无凭证预载，但 openRuntime 可能已准备 workdir；prepare 失败一律回滚会话产物。
-      try {
-        await options.rollback(request.sessionId)
-      } catch (rollbackError) {
-        throw new AggregateError(
-          [error, rollbackError],
-          `session materialization failed for ${request.sessionId}; rollback also failed`,
+    const providerId = context.agent.providerId
+    const provider = providerId
+      ? await materializeRequiredResource(
+          () => options.server.materializeProvider(request.sessionId, providerId),
+          signal,
         )
-      }
-      throw error
-    }
+      : null
+    throwIfAborted(signal)
+    // prepare 失败直接上抛：凭证归 Task Agent，不按会话回滚（失败时也没有本会话写入的凭证）。
+    return await options.openRuntime(
+      request,
+      { context, credentials, credentialFailures, provider },
+      signal,
+      preflight as TPreflight,
+    )
   }
 }

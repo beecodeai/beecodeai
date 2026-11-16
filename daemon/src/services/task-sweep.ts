@@ -10,8 +10,9 @@
  * 内存只留 lastRunAt/lastSuccessAt 等观测秒表。
  */
 
-import type { Dirent } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { type Dirent, existsSync } from 'node:fs'
+import { readdir, rm, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
 import {
   enqueueTaskCleanup,
@@ -19,7 +20,7 @@ import {
   removeTaskCleanup,
   type TaskCleanupMarker,
 } from './task-cleanup-queue'
-import { tasksRoot } from './task-paths'
+import { sessionStoresRoot, taskRoot, tasksRoot } from './task-paths'
 
 export const DEFAULT_TASK_SWEEP_INTERVAL_MS = 5 * 60_000
 /** 单轮整体上限；到点后在循环边界停止并重排下一轮。 */
@@ -27,6 +28,12 @@ export const TASK_SWEEP_ROUND_TIMEOUT_MS = 2 * 60_000
 /** 单个 root 删除的等待上限；超时只停止等待，底层操作仍留在 in-flight 集合内。 */
 export const TASK_SWEEP_ITEM_TIMEOUT_MS = 60_000
 export const TASK_SWEEP_BATCH_SIZE = 200
+/**
+ * 会话库保留期：与 Server 的 SESSION_STORE_RETENTION_SECONDS 必须一致（365 天）。
+ *
+ * 这里只做候选粗筛（静默满一年），是否真过期由 Server 按 closedAt 判定。
+ */
+export const SESSION_STORE_RETENTION_MS = 365 * 24 * 60 * 60 * 1000
 
 /** 标记队列的 pending 原因固定为 root 属主残留。 */
 const PERMISSION_DENIED_MESSAGE = '删除失败：目录内有 root 属主残留（权限不足）'
@@ -105,6 +112,12 @@ function extractCleanupFailure(
   return { reasonCode: 'unknown', reasonMessage: errorMessage(error) }
 }
 
+/** Server 对一批候选的判定结果：任务根 / 会话库各自的可删集合。 */
+export interface CleanupCandidates {
+  cleanableTaskIds: number[]
+  cleanableSessionStoreTaskIds: number[]
+}
+
 export interface TaskSweepDependencies {
   /** 扫描周期；默认 5min。 */
   intervalMs?: number
@@ -114,9 +127,13 @@ export interface TaskSweepDependencies {
   itemTimeoutMs?: number
   batchSize?: number
   listTaskIds?: () => Promise<number[]>
+  /** 会话库候选本地粗筛（任务根已不在 + 静默满保留期）；默认扫 session-stores。 */
+  listSessionStoreCandidateIds?: () => Promise<number[]>
   /** Server 判定；signal 由本轮 deadline 触发。 */
-  requestCandidates: (taskIds: number[], signal: AbortSignal) => Promise<number[]>
+  requestCandidates: (taskIds: number[], signal: AbortSignal) => Promise<CleanupCandidates>
   cleanupTask: (taskId: number) => Promise<unknown>
+  /** 删一个任务的会话库目录；默认 rm -rf session-stores/{taskId}。 */
+  cleanupSessionStore?: (taskId: number) => Promise<void>
   taskCleanups?: TaskCleanupQueueDeps
   now?: () => number
   logger?: (event: Record<string, unknown>) => void
@@ -139,6 +156,63 @@ function defaultTaskCleanups(): TaskCleanupQueueDeps {
 
 function isSafeTaskId(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0
+}
+
+/** 目录内最新文件 mtime；目录不存在返回 null，空目录返回 0（可视为静默）。 */
+async function newestFileMtimeMs(dir: string): Promise<number | null> {
+  let entries: Dirent[]
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return null
+    throw error
+  }
+  let newest = 0
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    try {
+      const info = await stat(join(dir, entry.name))
+      if (info.mtimeMs > newest) newest = info.mtimeMs
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ENOENT') continue
+      throw error
+    }
+  }
+  return newest
+}
+
+/**
+ * 会话库候选本地粗筛：任务根已不存在（说明任务关闭并完成回收）+ 目录内最新写入早于保留期。
+ *
+ * 目的只是把请求里的 id 收敛到「确实可能过期」的少量任务，避免把全部历史任务 id 每轮发给 Server；
+ * 是否真过期由 Server 按 closedAt 判定。mtime 被 touch / 拷贝 / 恢复改晚只会多留，不会早删。
+ */
+export async function listSessionStoreCandidateIds(now: number): Promise<number[]> {
+  let entries: Dirent[]
+  try {
+    entries = await readdir(sessionStoresRoot(), { withFileTypes: true })
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return []
+    throw error
+  }
+  const cutoff = now - SESSION_STORE_RETENTION_MS
+  const ids: number[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !/^[1-9][0-9]*$/.test(entry.name)) continue
+    const taskId = Number(entry.name)
+    if (!isSafeTaskId(taskId)) continue
+    // 任务根还在：任务可能还开着，或刚关闭尚未回收——都不参与会话清理。
+    if (existsSync(taskRoot(taskId))) continue
+    const newest = await newestFileMtimeMs(join(sessionStoresRoot(), entry.name))
+    if (newest !== null && newest > cutoff) continue
+    ids.push(taskId)
+  }
+  return ids.sort((a, b) => a - b)
+}
+
+/** 删一个任务的会话库目录；不存在视为成功（幂等）。 */
+export async function cleanupSessionStoreDir(taskId: number): Promise<void> {
+  await rm(join(sessionStoresRoot(), String(taskId)), { recursive: true, force: true })
 }
 
 /** 枚举本机 tasks 根下的数字目录（Btrfs 子卷或普通目录）。 */
@@ -166,8 +240,10 @@ export class TaskSweep {
   private readonly itemTimeoutMs: number
   private readonly batchSize: number
   private readonly listTaskIds: () => Promise<number[]>
+  private readonly listSessionStoreCandidates: () => Promise<number[]>
   private readonly requestCandidates: TaskSweepDependencies['requestCandidates']
   private readonly cleanupTask: TaskSweepDependencies['cleanupTask']
+  private readonly cleanupSessionStore: (taskId: number) => Promise<void>
   private readonly taskCleanups: TaskCleanupQueueDeps
   private readonly now: () => number
   private readonly logger: (event: Record<string, unknown>) => void
@@ -196,10 +272,13 @@ export class TaskSweep {
     this.batchSize = deps.batchSize ?? TASK_SWEEP_BATCH_SIZE
     this.stuckGraceMs = this.intervalMs * 3
     this.listTaskIds = deps.listTaskIds ?? listLocalTaskIds
+    this.now = deps.now ?? Date.now
+    this.listSessionStoreCandidates =
+      deps.listSessionStoreCandidateIds ?? (() => listSessionStoreCandidateIds(this.now()))
     this.requestCandidates = deps.requestCandidates
     this.cleanupTask = deps.cleanupTask
+    this.cleanupSessionStore = deps.cleanupSessionStore ?? cleanupSessionStoreDir
     this.taskCleanups = deps.taskCleanups ?? defaultTaskCleanups()
-    this.now = deps.now ?? Date.now
     this.logger =
       deps.logger ??
       ((event) => {
@@ -355,20 +434,35 @@ export class TaskSweep {
       scanned = ids.length
       this.markers = await this.taskCleanups.list()
       const markerIds = new Set(this.markers.map((marker) => marker.taskId))
-      for (let offset = 0; offset < ids.length; offset += this.batchSize) {
+      const rootIds = new Set(ids)
+      // 会话库候选只做本地粗筛；粗筛失败不影响任务根清理，下一轮重试。
+      let storeCandidateIds: number[] = []
+      try {
+        storeCandidateIds = await this.listSessionStoreCandidates()
+      } catch (error) {
+        this.logger({
+          level: 'warn',
+          component: 'daemon-task-sweep',
+          phase: 'session-store',
+          error: errorMessage(error),
+        })
+      }
+      const storeCandidates = new Set(storeCandidateIds)
+      const allIds = [...new Set([...ids, ...storeCandidateIds])].sort((a, b) => a - b)
+      for (let offset = 0; offset < allIds.length; offset += this.batchSize) {
         if (this.stopped || roundAbort.signal.aborted) break
-        const batch = ids.slice(offset, offset + this.batchSize)
-        let cleanable: number[]
+        const batch = allIds.slice(offset, offset + this.batchSize)
+        let candidates: CleanupCandidates
         try {
-          cleanable = await this.requestCandidates(batch, roundAbort.signal)
+          candidates = await this.requestCandidates(batch, roundAbort.signal)
         } catch (error) {
           throw new TaskSweepRoundError(error)
         }
-        const allowed = new Set(cleanable)
-        for (const id of allowed) allowedIds.add(id)
+        const allowed = new Set(candidates.cleanableTaskIds)
+        for (const id of allowed) if (rootIds.has(id)) allowedIds.add(id)
         for (const id of batch) {
           if (this.stopped || roundAbort.signal.aborted) break
-          if (!allowed.has(id)) continue
+          if (!rootIds.has(id) || !allowed.has(id)) continue
           // 已有待 root 回收的标记：不抢（避免与 root-tick 并发删同一子卷）。
           if (markerIds.has(id)) {
             pending += 1
@@ -410,6 +504,28 @@ export class TaskSweep {
           if (result === 'cleaned') cleaned += 1
           else if (result === 'failed') failed += 1
           else pending += 1
+        }
+        // 会话库：整目录删除。只删本地粗筛出来的候选（任务根已回收），
+        // 避免任务根还没删就丢消息；删除失败只记日志，下一轮重试。
+        for (const id of candidates.cleanableSessionStoreTaskIds) {
+          if (!storeCandidates.has(id)) continue
+          try {
+            await this.cleanupSessionStore(id)
+            this.logger({
+              level: 'info',
+              component: 'daemon-task-sweep',
+              phase: 'session-store',
+              taskId: id,
+            })
+          } catch (error) {
+            this.logger({
+              level: 'warn',
+              component: 'daemon-task-sweep',
+              phase: 'session-store',
+              taskId: id,
+              error: errorMessage(error),
+            })
+          }
         }
       }
     } catch (error) {

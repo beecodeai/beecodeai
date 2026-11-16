@@ -8,7 +8,7 @@ import { getAgentWorkdirLoginEnvironment } from '../../services/login-shell'
 import { renderGuardWrappers } from '../../services/real-bin'
 import { resolveSelfInvocation } from '../../services/self-invocation'
 import type { AgentContext } from '../../services/system-prompt'
-import { taskSessionsDir, taskSessionWrappersDir } from '../../services/task-paths'
+import { sessionStorePath, taskSessionWrappersDir } from '../../services/task-paths'
 import { WORKER_INITIALIZATION_TIMEOUT_MS } from '../../services/worker-initialization'
 import type { SessionRegistry } from '../../session/registry'
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
@@ -87,7 +87,7 @@ export async function createRuntimeWorkerSession(
   await assertGitDependencyReady(runtimeType)
   const workerInstanceId = randomUUID()
   const definition = getManagedRuntimeWorkerDefinition(runtimeType)
-  const messageStorePath = `${taskSessionsDir(options.taskId)}/${options.sessionId}.sqlite`
+  const messageStorePath = sessionStorePath(options.taskId, options.sessionId)
   const loginEnvironment = await getAgentWorkdirLoginEnvironment(
     options.taskId,
     options.agentId,

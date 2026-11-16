@@ -71,8 +71,6 @@ async function startProductionComposition(serverResponse: () => Response) {
       computerToken,
     }),
     materialize: vi.fn(),
-    rollback: vi.fn(),
-    credentialRoot: '/unused',
     createWorker: vi.fn(),
     prepareWorkdir: vi.fn(),
   })
@@ -259,7 +257,7 @@ describe('daemon session messages HTTP', () => {
     const dir = await mkdtemp(join(tmpdir(), 'message-http-composition-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_DIR', dir)
-    const storeDir = join(dir, 'tasks', '1013', 'sessions')
+    const storeDir = join(dir, 'session-stores', '1013')
     await mkdir(storeDir, { recursive: true })
     const writer = new SessionMessageWriter(335153, join(storeDir, '335153.sqlite'))
     writer.append(

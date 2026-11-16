@@ -37,9 +37,10 @@ import {
 } from '../services/reply-reminder'
 import { startDriver } from '../services/runtime-session-factory'
 import {
+  sessionStorePath,
+  taskAgentCredentialsDir,
   taskReferencedRepoDir,
   taskReferencedReposDir,
-  taskSessionsDir,
   taskWorkdir,
 } from '../services/task-paths'
 import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
@@ -92,10 +93,9 @@ export interface SessionCompositionOptions {
   registry: SessionRegistry
   getComputerConfig(): ComputerConfig | null
   materialize: Parameters<typeof createSessionPrepare>[0]['materialize']
-  rollback: Parameters<typeof createSessionPrepare>[0]['rollback']
-  cleanupCredential?: Parameters<typeof createSessionPrepare>[0]['cleanupCredential']
+  /** 按 (taskId, credentialId) 删掉所有 Agent 的落盘副本，返回删除数。 */
+  cleanupCredential?(taskId: number, credentialId: number): Promise<number>
   pruneCredentials?: Parameters<typeof createSessionPrepare>[0]['pruneCredentials']
-  credentialRoot: string
   createWorker?: typeof createRuntimeWorkerSession
   prepareWorkdir?: (
     ...args: Parameters<typeof prepareExecutionWorkdir>
@@ -201,7 +201,7 @@ function resumableRuntimeId(options: SessionCompositionOptions, sessionId: numbe
  * 读失败按需要续跑处理：宁可多拉起一次 runtime，也不要把已经受理的工作丢掉。
  */
 function shouldContinueAfterRestart(sessionId: number, taskId: number): boolean {
-  const storePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)
+  const storePath = sessionStorePath(taskId, sessionId)
   if (!existsSync(storePath)) return false
   let reader: SessionMessageReader | undefined
   try {
@@ -350,7 +350,7 @@ export function persistPrepareFailureNotice(params: {
     const timestamp = Date.now()
     const writer = new SessionMessageWriter(
       params.sessionId,
-      join(taskSessionsDir(params.taskId), `${params.sessionId}.sqlite`),
+      sessionStorePath(params.taskId, params.sessionId),
     )
     try {
       writer.append(
@@ -408,7 +408,7 @@ export function persistRepoPreparationNotice(params: {
     const runtimeType = params.runtimeType
     const writer = new SessionMessageWriter(
       params.sessionId,
-      join(taskSessionsDir(params.taskId), `${params.sessionId}.sqlite`),
+      sessionStorePath(params.taskId, params.sessionId),
     )
     try {
       writer.append(
@@ -696,7 +696,10 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     if (!active) throw new RpcError('SessionNotFound', `会话 ${sessionId} 未运行，无法取用凭证`)
     const fetched = await configuredClient(options).materializeCredential(sessionId, credentialId)
     await options.materialize(active.request, fetched, active.signal)
-    const credentialRoot = join(options.credentialRoot, String(sessionId), String(credentialId))
+    const credentialRoot = join(
+      taskAgentCredentialsDir(active.request.taskId, active.request.agentId),
+      String(credentialId),
+    )
     return {
       credentialId: fetched.credentialId,
       name: fetched.name,
@@ -711,14 +714,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   }
 
   const credentialCleanup = async (taskId: number, credentialId: number): Promise<number> => {
-    let cleaned = 0
-    for (const sessionId of options.registry.listActiveIds()) {
-      const entry = options.registry.get(sessionId)
-      if (entry?.taskId !== taskId) continue
-      await options.cleanupCredential?.(sessionId, credentialId)
-      cleaned += 1
-    }
-    return cleaned
+    if (!options.cleanupCredential) return 0
+    return await options.cleanupCredential(taskId, credentialId)
   }
 
   // 引用库按需物化：每次调用都物化（同源已克隆则直接复用），不做回收。
@@ -758,8 +755,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       server,
       preflight: (request) => resumableRuntimeId(options, request.sessionId),
       materialize: options.materialize,
-      rollback: options.rollback,
-      cleanupCredential: options.cleanupCredential,
       pruneCredentials: options.pruneCredentials,
       openRuntime: async (request, materialization, signal, runtimeSessionId) => {
         assertSessionCheckpointOwnership(options.db, {
@@ -923,11 +918,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
       contextResetCandidate?.forget(sessionId)
-      // 会话终态清理物化目录；resume 后需重新 credential use。
-      void rm(join(options.credentialRoot, String(sessionId)), {
-        recursive: true,
-        force: true,
-      }).catch(() => undefined)
+      // 凭证归 Task Agent，不随会话终态删除；只有任务关闭 / 删任务根 / 撤销时才清。
       void coordinator.close(sessionId)
     },
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
@@ -978,7 +969,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         )
           throw new Error(`Session binding relationship mismatch for session ${sessionId}`)
       }
-      return join(taskSessionsDir(binding.taskId), `${sessionId}.sqlite`)
+      return sessionStorePath(binding.taskId, sessionId)
     },
   })
   options.registry.setReplyReminderCandidateHandler(
