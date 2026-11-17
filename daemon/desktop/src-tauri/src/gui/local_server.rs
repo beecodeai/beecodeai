@@ -113,10 +113,6 @@ fn deploy_dir_for(deployment: &str) -> String {
     format!("~/deploy/beecodeai-{deployment}")
 }
 
-fn deploy_dir() -> String {
-    deploy_dir_for(&deployment())
-}
-
 /// 安装器唯一的配置位置：`deploy/installer/install-quick.sh` 只写这里。
 fn deploy_env_path_for(deployment: &str) -> String {
     format!("{}/config/deploy.env", deploy_dir_for(deployment))
