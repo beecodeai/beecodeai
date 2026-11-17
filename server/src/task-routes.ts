@@ -1,4 +1,18 @@
-import { and, count, desc, eq, exists, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import {
+  and,
+  count,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { assertOrphanAttachmentReadable } from './attachment-access.js'
@@ -111,6 +125,18 @@ async function requiredTask(tx: TaskTransaction, taskId: number) {
   return task
 }
 
+/** 替代时的凭证继承：只保留仍存在、且不是任务作用域的凭证（任务临时凭证随旧任务关闭清理）。 */
+async function liveCredentialIds(tx: TaskTransaction, ids: number[]): Promise<number[]> {
+  if (ids.length === 0) return []
+  const rows = await tx
+    .select({ id: credentials.id })
+    .from(credentials)
+    .where(
+      and(inArray(credentials.id, ids), isNull(credentials.deletedAt), isNull(credentials.taskId)),
+    )
+  return rows.map((row) => Number(row.id))
+}
+
 /**
  * 任务归属解析（创建）：repoId 必填，teamId 可省略、由库推导；
  * 显式 teamId 与库不一致 -> RepoNotInTeam。校验只在这里做一次。
@@ -154,10 +180,12 @@ async function resolveCreatePlacement(
 const taskCreate: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
-      // repoId 必填；teamId 可省略（由库推导）
+      // repoId/title 在有 replaceTaskId 时可省略（取被替代的重复任务），否则必填；teamId 可省略（由库推导）。
       teamId: IdSchema.optional(),
-      repoId: IdSchema,
-      title: z.string().trim().min(1),
+      repoId: IdSchema.optional(),
+      title: z.string().trim().min(1).optional(),
+      // 用一个新任务替代这个未关闭的重复任务：新任务继承它的调度与协作配置。
+      replaceTaskId: IdSchema.optional(),
       description: z.string().optional(),
       // 仅重复任务创建时由客户端显式传入；普通任务不传，由服务端播种本库自动授权。
       credentialIds: z.array(IdSchema).optional(),
@@ -185,8 +213,33 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
   const sourceEventId = input.sourceEventId ?? null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
-    const placement = await resolveCreatePlacement(tx, actor, input)
+    // 替代：先读到被替代任务的仓库，按它的仓库做创建权限校验（与 task/update 的锁序一致：先库后任务）。
+    const preview =
+      input.replaceTaskId === undefined ? null : await requiredTask(tx, input.replaceTaskId)
+    const repoId = preview ? Number(preview.repoId) : input.repoId
+    if (repoId === undefined) throw new RpcError('InvalidParams', '创建任务必须提供 repoId')
+    const placement = await resolveCreatePlacement(tx, actor, {
+      repoId,
+      ...(preview ? {} : { teamId: input.teamId }),
+    })
     const teamId = placement.teamId
+    // 被替代的任务和锚点任务一起按 id 序加锁，避免两个方向互相替代时锁序交错。
+    const lockedTasks = await lockTaskRows(tx, [
+      ...(input.replaceTaskId === undefined ? [] : [input.replaceTaskId]),
+      ...(author.type === 'agent' ? [author.taskId] : []),
+    ])
+    const lockedById = new Map(lockedTasks.map((row) => [Number(row.id), row]))
+    // 只有未关闭的重复任务可以被替代，否则会出现两条并行的重复任务。
+    let replaceTarget: (typeof lockedTasks)[number] | null = null
+    if (input.replaceTaskId !== undefined) {
+      const locked = lockedById.get(input.replaceTaskId)
+      if (!locked) objectNotFound('task', input.replaceTaskId)
+      if (Number(locked.repoId) !== placement.repoId)
+        throw new RpcError('InvalidParams', '任务代码库已变更，请重试')
+      if (locked.status !== 'open' || !locked.isRecurring)
+        throw new RpcError('InvalidParams', '只能替代未关闭的重复任务')
+      replaceTarget = locked
+    }
     // Agent 建任务必须锚定触发它的事件；负责人 = 事件 @ 的在岗成员，没 @ 则当前在岗 executor。
     if (author.type === 'agent') {
       if (sourceEventId === null)
@@ -200,7 +253,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         throw new RpcError('TASK_SOURCE_EVENT_INVALID', '锚定事件不存在或不属于当前任务', {
           sourceEventId,
         })
-      const [authorTask] = await lockTaskRows(tx, [author.taskId])
+      const authorTask = lockedById.get(author.taskId)
       if (!authorTask) objectNotFound('task', author.taskId)
       const mentioned = extractMentions(sourceEvent.content ?? '').agentIds
       const eligible =
@@ -220,7 +273,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
           },
         )
     }
-    if (isRecurring) {
+    if (isRecurring && replaceTarget === null) {
       await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
       await assertAllowedTaskAgentIds(tx, {
         actor,
@@ -250,11 +303,13 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
     const firstMentionUserId = mentionedUserIds[0]
     // 负责人创建时留空：描述 @ 了本库成员才写该成员，否则等首次引入 Agent 时推断。
-    const ownerUserId =
+    // 替代时沿用被替代任务的负责人，不按新描述的 @ 重推。
+    const derivedOwnerUserId =
       firstMentionUserId !== undefined &&
       (await isTaskOwnerCandidate(tx, teamId, firstMentionUserId))
         ? firstMentionUserId
         : null
+    const ownerUserId = replaceTarget === null ? derivedOwnerUserId : replaceTarget.ownerUserId
     const createdByUserId = author.type === 'user' ? author.id : actorUserId
     // 描述不声明凭证（Boss 218140/218141）：描述里出现的凭证 mention 一律忽略，当普通文本。
     // 显式集合仅 user 可设（与「评论声明凭证」同规则）；未传 → 仅按团队 autoMaterialize 播种，不再看代码库。
@@ -283,7 +338,39 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
               )
           ).map((row) => Number(row.id))
         : []
-    const credentialIds = explicitCredentialIds ?? autoCredentialIds
+    const credentialIds =
+      replaceTarget === null
+        ? (explicitCredentialIds ?? autoCredentialIds)
+        : await liveCredentialIds(tx, replaceTarget.credentialIds)
+    const title = input.title ?? replaceTarget?.title
+    if (title === undefined) throw new RpcError('InvalidParams', '创建任务必须提供标题')
+    const effectiveDescription = input.description ?? replaceTarget?.description ?? ''
+    // 替代时描述省略就是沿用旧任务，引用的库也沿用旧值；给了新描述则按新描述的 mention 重算，
+    // 避免把旧描述的引用带到新内容里。与链式继任复制旧值的口径一致；若一律重算，描述沿用旧任务时
+    // 引用库会被静默清掉（跨团队替代时新操作者可能读不到旧描述引用的库）。
+    let referencedRepoIds: number[]
+    if (replaceTarget !== null && input.description === undefined) {
+      referencedRepoIds = replaceTarget.referencedRepoIds
+    } else {
+      referencedRepoIds = await resolveReferencedRepoIds(tx, actor, mentions.repoIds)
+    }
+    // 替代时继承旧任务的调度配置；普通创建用入参算出来的值。
+    const schedule =
+      replaceTarget === null
+        ? {
+            isRecurring,
+            recurrenceRule,
+            dtstart,
+            recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
+            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
+          }
+        : {
+            isRecurring: true,
+            recurrenceRule: replaceTarget.recurrenceRule,
+            dtstart: replaceTarget.dtstart,
+            recurringAgentIds: replaceTarget.recurringAgentIds,
+            nextRunAt: replaceTarget.nextRunAt,
+          }
     const [created] = await tx
       .insert(tasks)
       .values({
@@ -291,24 +378,26 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         teamId,
         ownerUserId,
         createdByUserId,
-        title: input.title,
-        description,
-        parentTaskId: input.parentTaskId ?? null,
+        title,
+        description: effectiveDescription,
+        parentTaskId: replaceTarget === null ? (input.parentTaskId ?? null) : null,
         sourceEventId: author.type === 'agent' ? sourceEventId : null,
         status: 'open',
         createdAt: at,
         updatedAt: at,
-        isRecurring,
-        recurrenceRule,
-        dtstart,
-        recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
-        nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
+        ...schedule,
+        relatedIds: replaceTarget === null ? [] : [replaceTarget.id],
         credentialIds,
-        referencedRepoIds: await resolveReferencedRepoIds(tx, actor, mentions.repoIds),
+        referencedRepoIds,
       })
       .returning()
     if (!created) throw new Error('Task insert returned no row')
-    await assertValidParentLink(tx, actor, created.id, input.parentTaskId ?? null)
+    await assertValidParentLink(
+      tx,
+      actor,
+      created.id,
+      replaceTarget === null ? (input.parentTaskId ?? null) : null,
+    )
     await enqueueSearchRefresh(tx, 'task', created.id, at)
     if (attachmentIds.length > 0)
       await tx
@@ -333,6 +422,68 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         watching: true,
         ...(mentionedUserIds.includes(userId) ? { lastMentionEventId: createdEventId } : {}),
       })
+    }
+    if (replaceTarget !== null) {
+      // 旧任务只停止重复，保持 open，由使用者按正常流程关闭（不自动关闭、不判断是否有活跃运行）。
+      const [stopped] = await tx
+        .update(tasks)
+        .set({
+          isRecurring: false,
+          recurrenceRule: null,
+          dtstart: null,
+          recurringAgentIds: [],
+          nextRunAt: null,
+          relatedIds: replaceTarget.relatedIds.includes(created.id)
+            ? replaceTarget.relatedIds
+            : [...replaceTarget.relatedIds, created.id],
+          updatedAt: at,
+        })
+        .where(eq(tasks.id, replaceTarget.id))
+        .returning()
+      if (!stopped) throw new Error('TaskNotFound')
+      recordTaskChange(changes, 'updated', stopped)
+      // 置顶/关注带到新任务；读水位重置。
+      const carriedStates = await tx
+        .select()
+        .from(taskUserStates)
+        .where(
+          and(
+            eq(taskUserStates.taskId, replaceTarget.id),
+            or(isNotNull(taskUserStates.pinnedAt), eq(taskUserStates.watching, true)),
+          ),
+        )
+      for (const state of carriedStates)
+        await upsertTaskUserState(tx, state.userId, created.id, {
+          pinnedAt: state.pinnedAt,
+          watching: state.watching,
+        })
+      // 旧任务置顶清掉、watching 保留：与链式继任关闭旧实例时同口径。
+      await tx
+        .update(taskUserStates)
+        .set({ pinnedAt: null, updatedAt: at })
+        .where(and(eq(taskUserStates.taskId, replaceTarget.id), isNotNull(taskUserStates.pinnedAt)))
+      await recordTaskEvent(
+        tx,
+        {
+          taskId: created.id,
+          type: 'tasks_linked',
+          relatedTaskId: replaceTarget.id,
+          author: { type: 'system', id: null, taskId: null },
+          at: at + 1,
+        },
+        changes,
+      )
+      await recordTaskEvent(
+        tx,
+        {
+          taskId: replaceTarget.id,
+          type: 'tasks_linked',
+          relatedTaskId: created.id,
+          author: { type: 'system', id: null, taskId: null },
+          at: at + 2,
+        },
+        changes,
+      )
     }
     return (await lockTaskRows(tx, [created.id]))[0] ?? created
   })

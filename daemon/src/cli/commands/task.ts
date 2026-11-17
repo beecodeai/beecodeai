@@ -260,8 +260,17 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .command('create')
     .description('创建任务')
     .option('--team-id <team>', '归属团队 ID；可选，必须与代码库所属团队一致', parsePositiveId)
-    .requiredOption('--repo-id <repo>', '项目 ID', parsePositiveId)
-    .requiredOption('--title <title>', '任务标题')
+    .option(
+      '--repo-id <repo>',
+      '项目 ID（用 --replace 时可省略，取被替代的重复任务）',
+      parsePositiveId,
+    )
+    .option('--title <title>', '任务标题（用 --replace 时可省略，取被替代的重复任务）')
+    .option(
+      '--replace <id>',
+      '创建新任务替代一个未关闭的重复任务：新任务沿用其重复规则、默认执行智能体、凭证和负责人；旧任务不再是重复任务，由使用者按正常流程关闭',
+      parsePositiveId,
+    )
     .option(
       '--description <description>',
       '任务描述；描述里的 @ 不会分配成员（加成员请在评论里 @）',
@@ -291,7 +300,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           opts: {
             teamId?: number
             repoId?: number
-            title: string
+            title?: string
+            replace?: number
             description?: string
             descriptionFile?: string
             parentTaskId?: number
@@ -301,13 +311,22 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw invalidParams('不能同时指定 --description 和 --description-file')
           }
+          if (
+            opts.replace === undefined &&
+            (opts.repoId === undefined || opts.title === undefined)
+          ) {
+            throw invalidParams(
+              '创建任务必须提供 --repo-id 和 --title；替代重复任务时用 --replace <id>',
+            )
+          }
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
           const params: Record<string, unknown> = {
             ...(opts.teamId === undefined ? {} : { teamId: opts.teamId }),
             ...(opts.repoId === undefined ? {} : { repoId: opts.repoId }),
-            title: opts.title,
+            ...(opts.title === undefined ? {} : { title: opts.title }),
+            ...(opts.replace === undefined ? {} : { replaceTaskId: opts.replace }),
             ...currentAuthor(),
             ...recurringParams(opts),
           }

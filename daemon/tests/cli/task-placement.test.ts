@@ -45,6 +45,21 @@ describe('task CLI placement', () => {
     })
   })
 
+  it('creates a replacement with only --replace and a new description', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'create', '--replace', '12', '--description', '新标准', '--source-event', '42'],
+      { id: 1 },
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toEqual({
+      replaceTaskId: 12,
+      description: '新标准',
+      sourceEventId: 42,
+      ...author,
+    })
+  })
+
   it('requires --repo-id before any request', async () => {
     const { result, requests } = await runWithJsonResponse(
       ['task', 'create', '--title', '缺归属', '--source-event', '42'],
