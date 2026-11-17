@@ -26,7 +26,7 @@ cd daemon/desktop && cargo build --release --features gui,devtools,tauri/custom-
 
 > 必须带 `tauri/custom-protocol`，否则 tauri 的 `dev` cfg 生效、webview 会走 `devUrl` 而不是内嵌产物。
 >
-> 非 prod 构建验证「本机创建服务器」时，把 `build/install-quick.sh` 复制为可执行文件同目录的 `install-server.sh`（macOS App bundle 放 `Contents/Resources/install-server.sh`，0644），并设置 `BEECODEAI_ENV=<非 prod 代号>`；否则安装入口会提示缺少安装脚本。
+> 非 prod 构建验证「本机创建服务器」时，把 `build/install-quick.sh` 复制为可执行文件同目录的 `install-server.sh`（macOS App bundle 放 `Contents/Resources/install-server.sh`，0644），并设置 `BEECODEAI_ENV=<非 prod 代号>`；否则安装入口会提示缺少安装脚本。验收取证时把当次运行用的那份另存为带 buildId 的独立文件（如 `install-server-<buildId>.sh`）再引用：`build/` 下的文件会被后续构建重渲染覆盖。
 >
 > `npm run test:e2e`（内部先跑 `npm run build`）会用不带 `BEECODEAI_BUILD_ID` 的方式重建 `webapp/dist`；
 > 跑完 e2e 后必须重新带 `BEECODEAI_BUILD_ID` 构建 webapp，再 `cargo build`，否则桌面 About 页 buildId
