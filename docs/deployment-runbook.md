@@ -46,8 +46,8 @@ PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、�
 
 连接信息写在 `config/server.env`（0600），变量名就是 server 自己的键名，安装器原样透传给容器：
 
-    BEECODEAI_SERVER_DATABASE_URL=postgresql://beecodeai:<口令>@pg17prod:5432/beecodeai_qa
-    BEECODEAI_SERVER_MEILISEARCH_URL=http://meilisearchprod:7700
+    BEECODEAI_SERVER_DATABASE_URL=postgresql://beecodeai:<口令>@pg17dev:5432/beecodeai_qa
+    BEECODEAI_SERVER_MEILISEARCH_URL=http://meilisearchdev:7700
     BEECODEAI_SERVER_MEILISEARCH_API_KEY=<密钥>
     BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks_qa
     BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB=8192
