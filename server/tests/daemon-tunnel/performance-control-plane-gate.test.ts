@@ -9,7 +9,7 @@ import { type DaemonSeamHarness, daemonSeamFixture, startDaemonSeamHarness } fro
  * 各发 ≥100 次控制面 RPC（`/api/daemon/computer/verify`），p95 增量 < 50ms 且相对增幅 < 10%。
  *
  * 复算（10 分钟）：
- *   cd server && set -a && source <PG17 env> && set +a && \
+ *   cd server && set -a && source <PG env> && set +a && \
  *     GATE_TUNNEL=1 GATE_LOAD_MS=600000 GATE_RPC_COUNT=120 \
  *     npx vitest run tests/daemon-tunnel/performance-control-plane-gate.test.ts
  * 长流含 gzip 压缩 SSE 大响应（网关需异步解压 + 逐事件 JSON 解析），覆盖 CPU 密集路径。

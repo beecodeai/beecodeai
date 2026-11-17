@@ -17,7 +17,7 @@ bun run build
 bun run start
 ```
 
-Health RPC: `POST /api/server/health`. The default development listener is `0.0.0.0:9630`. Server startup requires an external PostgreSQL 17 database URL.
+Health RPC: `POST /api/server/health`. The default development listener is `0.0.0.0:9630`. Server startup requires an external PostgreSQL database URL (17 or 18).
 
 ## Configuration
 
@@ -28,7 +28,7 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_PUBLIC_URL` | derived listener URL | external URL used by App and execution context |
 | `BEECODEAI_SERVER_INTERNAL_URL` | public URL | Tailscale/MagicDNS URL embedded in Computer install commands for Daemon access |
 | `BEECODEAI_SERVER_HOST` / `BEECODEAI_SERVER_PORT` | `0.0.0.0` / `9630` | HTTP listener |
-| `BEECODEAI_SERVER_DATABASE_URL` | required | canonical PostgreSQL 17 connection URL |
+| `BEECODEAI_SERVER_DATABASE_URL` | required | canonical PostgreSQL connection URL (17 or 18) |
 | `BEECODEAI_SERVER_SECRET_KEY` | non-prod: built-in dev key; prod: required | read-only 主密钥；任意非空字符串经 HKDF-SHA256 派生 32B，用于凭据类字段静态加密（SEC-01）；prod 缺失或等于内置默认值即启动失败 |
 | `BEECODEAI_SERVER_DATABASE_POOL_MAX` | `5` | maximum PostgreSQL connections per Server process |
 | `BEECODEAI_SERVER_MEILISEARCH_URL` | none | internal Meilisearch URL; search is unavailable when omitted |
@@ -74,4 +74,4 @@ node deploy/build-server.mjs  # or: just the base image (no /dl), building the h
 
 A bare `docker build -f server/Dockerfile .` therefore does not work on its own: the build context has no `build/server-dist` / `webapp/dist` until the host build has run. After the host build, a manual `docker build` must also pass `--build-arg BUN_VERSION=<version from .mise.toml>`; the regular `deploy/build-*.mjs` entries pass it automatically.
 
-For a local image without the `/dl` payload use `node deploy/build-server.mjs` (target `server`); the deployable image uses target `server-with-artifacts`. Deploy through the generated package installer [`deploy/installer/install-quick.sh`](../deploy/installer/install-quick.sh): it starts PostgreSQL 17, Meilisearch and Server by default, or only Server when PostgreSQL / Meilisearch are maintained elsewhere (`--only-server`). See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.
+For a local image without the `/dl` payload use `node deploy/build-server.mjs` (target `server`); the deployable image uses target `server-with-artifacts`. Deploy through the generated package installer [`deploy/installer/install-quick.sh`](../deploy/installer/install-quick.sh): it starts PostgreSQL 18, Meilisearch and Server by default, or only Server when PostgreSQL / Meilisearch are maintained elsewhere (`--only-server`). See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md) §2.

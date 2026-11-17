@@ -69,12 +69,12 @@ jobs:
       - name: 全量门禁
         if: always()
         env:
-          PG17_DATABASE_URL: ${{ secrets.PG17_DATABASE_URL }}
-          PG17_APP_DATABASE_URL: ${{ secrets.PG17_APP_DATABASE_URL }}
+          PG_DATABASE_URL: ${{ secrets.PG_DATABASE_URL }}
+          PG_APP_DATABASE_URL: ${{ secrets.PG_APP_DATABASE_URL }}
         run: |
           # 本机 PG 只监听回环，把连接串的 host 换成本机回环
-          export PG17_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG17_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
-          export PG17_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG17_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          export PG_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          export PG_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
           node deploy/test-metrics.mjs run
 
       - name: 死代码门禁（knip）

@@ -48,7 +48,7 @@ monorepo，包含三个独立可构建的组件：
 
 | 组件 | 定位 | 技术 |
 |------|------|------|
-| [`server`](./server) | 中心服务器 | TypeScript + Hono + PostgreSQL 17 |
+| [`server`](./server) | 中心服务器 | TypeScript + Hono + PostgreSQL 18 |
 | [`daemon`](./daemon) | 设备端守护进程 | TypeScript + Hono + claude-agent-sdk + SQLite |
 | [`webapp`](./webapp) | 手机客户端（Android APK） | React 19 + Capacitor |
 

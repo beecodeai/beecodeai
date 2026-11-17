@@ -258,7 +258,7 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 npm run acceptance:local
 ```
 
-本地验收会创建临时 PostgreSQL 库；宿主机先按 [开发指南](../docs/development.md) 的「测试凭据」加载 PostgreSQL 17 credential（`set -a; source <env>; set +a`），否则 `db:provision` 会报 `PG17_DATABASE_URL is required`。
+本地验收会创建临时 PostgreSQL 库；宿主机先按 [开发指南](../docs/development.md) 的「测试凭据」加载 PostgreSQL credential（`set -a; source <env>; set +a`），否则 `db:provision` 会报 `PG_DATABASE_URL is required`。
 
 命令使用随机 loopback 端口，输出本轮 Webapp、Server、Daemon URL 和父进程 PID。按 Ctrl-C 或向该 PID 发送 `SIGTERM` 会停止本轮全部子进程并删除临时数据。
 

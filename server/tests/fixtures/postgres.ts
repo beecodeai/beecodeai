@@ -30,8 +30,8 @@ export async function createTestDatabase(prefix: string): Promise<TestDatabase> 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const databaseName = `${prefix.slice(0, 63 - suffix.length - 1)}_${suffix}`
   if (!/^[a-z][a-z0-9_]+$/.test(databaseName)) throw new Error('Invalid test database name')
-  const adminUrl = required('PG17_DATABASE_URL')
-  const appBaseUrl = required('PG17_APP_DATABASE_URL')
+  const adminUrl = required('PG_DATABASE_URL')
+  const appBaseUrl = required('PG_APP_DATABASE_URL')
   const appRole = new URL(appBaseUrl).username
   const admin = new Client({ connectionString: adminUrl })
   await admin.connect()

@@ -515,6 +515,13 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 		assert.equal(body.containerComposeVersion, "2.29.7");
 		assert.equal(body.containerEngineUsable, true);
 		assert.equal(typeof body.diskFreeGb, "number");
+
+		// 18+ 镜像的数据目录在卷内 18/docker，卷必须挂到 /var/lib/postgresql；
+		// 还挂 /var/lib/postgresql/data 的话数据会落到匿名卷，容器重建就丢。
+		const compose = readFileSync(join(env.home, "deploy", "beecodeai-prod", "compose.yaml"), "utf8");
+		assert.match(compose, /postgres-data:\/var\/lib\/postgresql\s*$/m);
+		assert.doesNotMatch(compose, /\/var\/lib\/postgresql\/data/);
+		assert.doesNotMatch(compose, /PGDATA:/);
 		assert.ok(body.diskFreeGb > 0);
 		assert.equal(body.publicUrlSource, "cloud-metadata");
 		const ends = endBodies(env);

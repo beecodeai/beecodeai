@@ -30,9 +30,9 @@ export const IMAGES = Object.freeze([
 	{
 		key: "postgres",
 		ref: "postgres",
-		tag: "17.11-bookworm",
-		source: "docker.io/library/postgres:17.11-bookworm",
-		archive: "postgres-17.11-bookworm.docker",
+		tag: "18.7-bookworm",
+		source: "docker.io/library/postgres:18.7-bookworm",
+		archive: "postgres-18.7-bookworm.docker",
 	},
 	{
 		key: "meilisearch",

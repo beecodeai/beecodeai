@@ -489,8 +489,8 @@ async function run(argv) {
   for (const module of requested) {
     if (!MODULES.includes(module)) throw new Error('unknown module: ' + module + ' (expected: ' + MODULES.join(', ') + ')')
   }
-  if (requested.includes('server') && (!process.env.PG17_DATABASE_URL || !process.env.PG17_APP_DATABASE_URL)) {
-    throw new Error('server tests require PG17_DATABASE_URL and PG17_APP_DATABASE_URL (source the local PostgreSQL credential first)')
+  if (requested.includes('server') && (!process.env.PG_DATABASE_URL || !process.env.PG_APP_DATABASE_URL)) {
+    throw new Error('server tests require PG_DATABASE_URL and PG_APP_DATABASE_URL (source the local PostgreSQL credential first)')
   }
   const sha = git(['rev-parse', 'HEAD']) || 'unknown'
   const dirty = git(['status', '--porcelain']) !== ''

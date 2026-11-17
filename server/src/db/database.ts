@@ -60,7 +60,7 @@ export async function openDatabase(
       const result = await client.query<{ major: number }>(
         "SELECT current_setting('server_version_num')::integer / 10000 AS major",
       )
-      // 手机端运行时是 PostgreSQL 18，桌面/容器仍是 17；两个大版本都在支持范围内。
+      // 桌面/容器与服务端镜像已统一到 18；外部部署（--only-server）可能仍是 17，两个大版本都在支持范围内。
       const major = result.rows[0]?.major
       if (major !== 17 && major !== 18)
         throw new Error(

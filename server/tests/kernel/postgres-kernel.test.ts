@@ -57,14 +57,15 @@ describe('PostgreSQL database kernel', () => {
     }
   })
 
-  it('migrates a fresh PostgreSQL 17 database with quoted camelCase schema', async () => {
+  it('migrates a fresh PostgreSQL database with quoted camelCase schema', async () => {
     const target = await isolatedDatabase()
     const database = await openDatabase(target.appUrl)
     try {
       const version = await database.orm.execute<{ major: number }>(
         sql`SELECT current_setting('server_version_num')::integer / 10000 AS major`,
       )
-      expect(version.rows).toEqual([{ major: 17 }])
+      // 本机开发库固定在 18，CI/其他环境可能还是 17；两个大版本都在支持范围内。
+      expect([17, 18]).toContain(version.rows[0]?.major)
 
       const workdirCacheColumn = await database.orm.execute<{ dataType: string }>(sql`
         SELECT data_type AS "dataType"
@@ -244,7 +245,7 @@ describe('PostgreSQL database kernel', () => {
       .mockImplementation((...args: unknown[]) => void logged.push(format(...args)))
     try {
       await opened.orm.execute(sql`SELECT 1`)
-      const admin = new Client({ connectionString: process.env.PG17_DATABASE_URL })
+      const admin = new Client({ connectionString: process.env.PG_DATABASE_URL })
       await admin.connect()
       try {
         await admin.query(
@@ -258,7 +259,7 @@ describe('PostgreSQL database kernel', () => {
       expect(uncaught).toEqual([])
       expect(logged.length).toBeGreaterThan(0)
       // 用布尔断言：断言失败时不要把口令本身打进测试输出。
-      const secret = decodeURIComponent(new URL(process.env.PG17_APP_DATABASE_URL ?? '').password)
+      const secret = decodeURIComponent(new URL(process.env.PG_APP_DATABASE_URL ?? '').password)
       if (secret) expect(logged.join('\n').includes(secret)).toBe(false)
       // 池子自愈：下一次查询重新建连接，Server 继续可用。
       await expect(opened.orm.execute(sql`SELECT 1`)).resolves.toBeDefined()

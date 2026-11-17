@@ -8,7 +8,7 @@
 
 ### 测试指标
 
-- 全量门禁并采集指标：`node deploy/test-metrics.mjs run`（server 段需要先 source 本地 PostgreSQL 17 凭据）。默认 daemon → server → webapp → deploy 串行执行，产物在 `tmp/test-metrics/<时间>-<sha>/`：`phases.json`、`tests.jsonl`、`files.jsonl`、`tests.csv`、`report.md`。
+- 全量门禁并采集指标：`node deploy/test-metrics.mjs run`（server 段需要先 source 本地 PostgreSQL 凭据）。默认 daemon → server → webapp → deploy 串行执行，产物在 `tmp/test-metrics/<时间>-<sha>/`：`phases.json`、`tests.jsonl`、`files.jsonl`、`tests.csv`、`report.md`。
 - 重新生成报告 / 与上次对比：`node deploy/test-metrics.mjs report --run <目录> [--compare <目录>]`；对比列出状态翻转（flaky 候选）与耗时变化超过 max(200ms, 20%) 的用例。
 - 口径：一个用例一行（模块/层/领域/文件/套件/用例/状态/耗时）；阶段记录墙钟、退出码、CPU、峰值内存（Linux）。不改变任何测试行为。
 
@@ -25,9 +25,9 @@
 - 缺口与孤儿：没有任何测试覆盖的源码不折算成金额，只列零覆盖文件与行数；标签 id 对不上本次基线用例清单的，列为「孤儿标签」——基线之后改名/删除的用例会落到这里，需要重跑基线再合并。
 - 已知近似：覆盖按测试文件采集，同一文件内的用例共享同一批覆盖行；覆盖 ≠ 断言，顺带执行会被计入；B、年门禁次数、机器单价是可调假设，只影响金额、不影响排序。标签本身有误差：全量双标完全一致 74.7%、独立 holdout 86.0%（±1 均 ≥98%），中间行可能差一档，头尾结论比中间行可靠。
 
-### server（PostgreSQL 17）
+### server（PostgreSQL 18）
 
-- 测试凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）；env 文件变量不带 export，须 `set -a; source <env>; set +a`。缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
+- 测试凭据来自 credential `BeeCodeAI 本地 PostgreSQL`（PG_DATABASE_URL 管理 / PG_APP_DATABASE_URL 宿主 app / PG_SHARED_APP_DATABASE_URL 容器 app）；env 文件变量不带 export，须 `set -a; source <env>; set +a`。缺 PG_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
 - 建/删库：`bun run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
 - `tests/business/*` 的 `rpc()` 是真实集成（随机端口 listen + fetch + 每用例隔离 PG 库），复核真实链路可直接跑 focused business 测试，不必另起完整 Server。
 - webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）；部署模块回归（仓库根运行）：`node --test deploy/*.test.mjs deploy/acceptance/tests/*.test.mjs`；人侧 RPC 合同 `node deploy/check-rpc-contract.mjs`。部署 shell 不写 mock 单测，按 docs/deployment-runbook.md 在真实 VM/Docker 验收。
@@ -103,7 +103,7 @@
 - 折叠进基线的迁移必须是所有在部署环境都已应用的；基线 `_journal.json` 的 `when` 要固定为被折叠迁移最后一条的 `when`（本次 `1793794945431`，即原 `0015`）。`when` 取新值会让已部署库重放基线（建表冲突、启动失败），取更小值会让尚未应用的迁移被永久跳过。
 - 已应用迁移不可变由 `bun run db:check` 机械守护：以默认分支（`origin/main`）为「已应用」锚点，该分支上已存在的 `server/drizzle/*.sql` 逐字节比对、`_journal.json` 既有条目前缀比对，被改/删即 fail——纯仓库/git 校验，不读任何已部署数据库（需本地已有 `origin/main`）。新增迁移文件、追加 journal 条目、替换链尾快照正常放行；一次性「基线整合/重建」用 `bun run db:check -- --allow-rebaseline` 显式放行（需 review）。
 - `generate` 以 `meta/` 链尾快照为基线做增量 diff；例行结构变更直接 generate 即可。只有做「基线整合/重建」时才把 `server/drizzle/` 清空后再 generate 以得到全量基线（一次性动作，需 review）。`meta/` 只保留链尾一份快照：generate 后删掉上一版，避免每次迁移多出约 3k 行全量 diff。
-- 仅「对账 / 数据迁移」允许手写 SQL，且必须 `bun run db:check` 全绿并经 review 认可；`bun run db:check`（属于 `bun run check`；命令 `set -a; source <PG17 env>; set +a; bun run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
+- 仅「对账 / 数据迁移」允许手写 SQL，且必须 `bun run db:check` 全绿并经 review 认可；`bun run db:check`（属于 `bun run check`；命令 `set -a; source <PG env>; set +a; bun run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
 - **纯数据迁移（结构不变）不重新生成快照**：复制上一版快照并改名为 `${新 tag}_snapshot.json`，只改 `id`（新 UUID）与 `prevId`（上一版 id），删除旧快照；不要重新序列化生成，否则键序变化会带来几百行无关 diff、掩盖真正的改动。迁移按 `_journal.json` 的 `when` 与 `__drizzle_migrations` 比较，同一个库只执行一次；迁移本身仍应可重复执行，作为安全网。
 - **破坏性迁移（DROP TABLE / DROP COLUMN）回滚要实测 ORM 生成的 SQL**：旧 binary 回退依赖部署前 DB 备份——drizzle 会把 `select({ agent: agents })` 展开成含被删列的显式清单，未恢复备份即 `42703`（删表 `42P01`）；回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，判据用 `.toSQL()` 实测，不凭印象。
 - **「清理残留」类验收的 grep 口径**：覆盖英文标识符、语义等价的本地词与大小写变体（例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言 / fixture）写死在提案里。

@@ -72,7 +72,9 @@ fi
       POSTGRES_PASSWORD: $DB_PASSWORD
       POSTGRES_DB: beecodeai
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # 18+ 镜像的卷挂载点是 /var/lib/postgresql（数据落在卷内 18/docker）。
+      # 不设 PGDATA：卷里是旧大版本数据时，镜像会拒绝启动并提示迁移，不会静默起空库。
+      - postgres-data:/var/lib/postgresql
     logging:
       driver: json-file
       options:

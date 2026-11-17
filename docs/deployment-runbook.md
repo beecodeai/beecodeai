@@ -15,7 +15,7 @@
 | 文件 | 镜像 |
 | --- | --- |
 | `beecodeai-server.docker` | `beecodeai-server:<buildId>` |
-| `postgres-17.11-bookworm.docker` | `postgres:17.11-bookworm` |
+| `postgres-18.7-bookworm.docker` | `postgres:18.7-bookworm` |
 | `meilisearch-<version>.docker` | `meilisearch:<version>`（版本见 `deploy/meilisearch-android/version.txt`） |
 
 ## 2. 安装
@@ -46,7 +46,7 @@ PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、�
 
 连接信息写在 `config/server.env`（0600），变量名就是 server 自己的键名，安装器原样透传给容器：
 
-    BEECODEAI_SERVER_DATABASE_URL=postgresql://beecodeai:<口令>@pg17dev:5432/beecodeai_qa
+    BEECODEAI_SERVER_DATABASE_URL=postgresql://beecodeai:<口令>@pg18dev:5432/beecodeai_qa
     BEECODEAI_SERVER_MEILISEARCH_URL=http://meilisearchdev:7700
     BEECODEAI_SERVER_MEILISEARCH_API_KEY=<密钥>
     BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks_qa
@@ -181,6 +181,8 @@ Gitea 没有跨数据库迁移命令；用官方 `dump` 的 `--database` 选项�
 
 升级：用新构建离线包里的 `./install-quick.sh` 重跑（在线装法就是重跑下载的那条命令）。`config/` 与命名卷保留，`compose.yaml` 重新生成。
 
+PostgreSQL 大版本变更（17 → 18）不属于"重跑安装器"：数据目录格式不兼容，必须按 §5.1 手工迁移。18 打开卷里的 17 数据会直接拒绝启动，不会起一个空库。
+
 注意 `SERVER_BUILD_ID` 是在启动容器**之前**写进 `config/deploy.env` 的（`install-quick.sh` 的配置生成段），所以升级失败时它已经是新 buildId，不能拿它当「最后成功版本」。回滚以镜像和离线包为准。
 
 本机守护进程：`--only-server` 重跑不装也不升级它。要升级就用服务端下发的引导脚本（已装过 = 用现有配置重装，等于升级）：
@@ -188,6 +190,29 @@ Gitea 没有跨数据库迁移命令；用官方 `dump` 的 `--database` 选项�
     curl -fsSL <访问地址>/install.sh -o /tmp/beecodeai-daemon.sh && bash /tmp/beecodeai-daemon.sh
 
 回滚：用上一个离线包重跑。server 镜像、daemon 制品、APK 都随包回退；数据库迁移不做自动降级，跨迁移回滚必须用备份恢复。Meilisearch 数据目录在容器启动时随镜像升级（`MEILI_UPGRADE_DB`），升级后旧镜像无法打开；搜索索引可重建，回滚时删除 `beecodeai-<deployment>_meilisearch-data` 卷，再从搜索管理页重建索引（外部 Meili 由维护方处理，索引名不变即可重建）。
+
+### 5.1 PostgreSQL 大版本升级（17 → 18）
+
+镜像大版本变了，数据目录格式不兼容，必须手工迁移；安装器不做迁移，也不做检测。
+
+1. 17 还在运行时导出（`pg_dump` 自带一致性快照）：
+
+       docker exec beecodeai-postgres-<部署代号> pg_dump -U beecodeai -Fc beecodeai > pre-pg18.dump
+
+   确认非空；宿主没有 PG 客户端时用容器校验：
+
+       ls -l pre-pg18.dump
+       docker run --rm -i postgres:18.7-bookworm pg_restore -l < pre-pg18.dump | head
+
+2. 停服务：`docker compose down`
+3. 确认 dump 可用后删旧卷：`docker volume rm beecodeai-<部署代号>_postgres-data`
+4. 用新离线包重跑安装器：18 新库建在卷内 `18/docker`
+5. 灌数据：
+
+       docker exec -i beecodeai-postgres-<部署代号> pg_restore -U beecodeai -d beecodeai --clean --if-exists < pre-pg18.dump
+
+6. 验证：登录、任务与评论条数、附件下载、搜索重建。
+7. 回滚：先 `docker volume rm beecodeai-<部署代号>_postgres-data`（不删 18 卷，17 装不进去，会报 `initdb: directory ... exists but is not empty`），再用上一个离线包重装并灌回 dump。
 
 ## 6. 旧镜像清理
 

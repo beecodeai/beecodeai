@@ -26,10 +26,9 @@ if (process.argv.includes('--allow-rebaseline')) {
   }
 }
 
-const adminUrl = process.env.PG17_DATABASE_URL
-const appUrl = process.env.PG17_APP_DATABASE_URL
-if (!adminUrl || !appUrl)
-  throw new Error('PG17_DATABASE_URL and PG17_APP_DATABASE_URL are required')
+const adminUrl = process.env.PG_DATABASE_URL
+const appUrl = process.env.PG_APP_DATABASE_URL
+if (!adminUrl || !appUrl) throw new Error('PG_DATABASE_URL and PG_APP_DATABASE_URL are required')
 
 const schemaModule = schema as unknown as Record<string, unknown>
 
@@ -53,6 +52,9 @@ SELECT kind, table_name, name, detail, extra FROM (
   JOIN pg_class c ON c.oid = con.conrelid
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relname <> '__drizzle_migrations'
+    -- NOT NULL 约束从 PG18 起才写入 pg_constraint，且改列名时约束名不跟随；
+    -- 可空性已由上面的 attnotnull 覆盖，这里只比有语义的约束。
+    AND con.contype <> 'n'
   UNION ALL
   SELECT 'index', tablename, indexname, indexdef, ''
   FROM pg_indexes

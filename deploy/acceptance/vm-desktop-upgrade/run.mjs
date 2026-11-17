@@ -4,7 +4,7 @@
 // An optional second package drives the upgrade + interruption recovery leg.
 //
 // Prereqs: KVM + libvirt (qemu:///system), passwordless sudo, cloud-localds, /usr/bin/qemu-img,
-// virt-install, ssh key; PG17_DATABASE_URL + PG17_APP_DATABASE_URL in the environment.
+// virt-install, ssh key; PG_DATABASE_URL + PG_APP_DATABASE_URL in the environment.
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -89,8 +89,8 @@ function readPackage(dir, sha) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
-  requireEnv('PG17_DATABASE_URL')
-  requireEnv('PG17_APP_DATABASE_URL')
+  requireEnv('PG_DATABASE_URL')
+  requireEnv('PG_APP_DATABASE_URL')
   assertLocalBridge(args.bridge)
   const pkg = readPackage(args.packageDir, args.sha)
   const nextPkg = args.nextPackageDir ? readPackage(args.nextPackageDir, args.sha) : null

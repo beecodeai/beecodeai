@@ -11,7 +11,7 @@ const meiliVersion = readFileSync(
 test("upstream pins exact tags in the public namespace", () => {
 	assert.deepEqual(
 		upstream.map((image) => image.name + ":" + image.tag),
-		["postgres:17.11-bookworm", "meilisearch:" + meiliVersion],
+		["postgres:18.7-bookworm", "meilisearch:" + meiliVersion],
 	);
 });
 

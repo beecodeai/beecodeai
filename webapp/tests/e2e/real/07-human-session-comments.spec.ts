@@ -147,7 +147,7 @@ async function setSession(context: BrowserContext, token: string): Promise<void>
 }
 
 async function seedLegacyBossComment(taskId: number): Promise<void> {
-  const source = process.env.PG17_APP_DATABASE_URL
+  const source = process.env.PG_APP_DATABASE_URL
   const databaseName = process.env.ST5_DATABASE_NAME
   if (!source || !databaseName) throw new Error('Acceptance database environment is required')
   if (!Number.isInteger(taskId) || taskId <= 0) throw new Error('Invalid acceptance task id')

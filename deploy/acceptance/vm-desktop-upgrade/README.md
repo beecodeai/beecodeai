@@ -8,7 +8,7 @@
 
 - KVM + libvirt（qemu:///system）+ passwordless sudo；cloud-localds、/usr/bin/qemu-img、virt-install。
 - SSH key：`/.ssh/id_ed25519（公钥注入 VM）。
-- PostgreSQL 17 凭据已导出：PG17_DATABASE_URL、PG17_APP_DATABASE_URL。
+- PostgreSQL 18 凭据已导出：PG_DATABASE_URL、PG_APP_DATABASE_URL。
 - 一个构建目录：包含 daemon（beecodeai-linux-x64）、桌面端（beecodeai-desktop-linux-x64）与 metadata.json。
   可选第二个更新的构建目录，用于升级与中断恢复。
 

@@ -8,8 +8,8 @@ export function buildDatabaseName(environmentId) {
   return `${databasePrefix}${suffix}`
 }
 
-export function acceptanceDatabaseUrl(databaseName, source = process.env.PG17_APP_DATABASE_URL) {
-  if (!source) throw new Error('PG17_APP_DATABASE_URL is required for local runtime testing')
+export function acceptanceDatabaseUrl(databaseName, source = process.env.PG_APP_DATABASE_URL) {
+  if (!source) throw new Error('PG_APP_DATABASE_URL is required for local runtime testing')
   const url = new URL(source)
   url.pathname = `/${databaseName}`
   return url.toString()

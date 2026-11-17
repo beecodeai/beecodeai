@@ -184,8 +184,8 @@ restic 快照里存的是绝对路径，先整仓恢复到临时目录：
 
 1. 数据库：建空库，再 `pg_restore`。
 
-       docker exec pg17prod createdb -U postgres restored
-       docker exec -i pg17prod pg_restore -U postgres -d restored --clean --if-exists \
+       docker exec beecodeai-postgres-<部署代号> createdb -U postgres restored
+       docker exec -i beecodeai-postgres-<部署代号> pg_restore -U postgres -d restored --clean --if-exists \
          < /tmp/restore/var/lib/beecodeai-backup/stage/prod/server-db.dump
 
    恢复演练或就地恢复前先停 Server，避免两边同时写。
