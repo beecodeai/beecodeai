@@ -346,24 +346,24 @@ acquire_lock() {
 	fi
 }
 
-# ---------- 云端镜像：一条 cloud139 mirror 调用 ----------
+# ---------- 云端镜像：一条 cloud139 sync --verify 调用 ----------
 # 列目录、差集、上传、size+contentHash 校验、内容寻址对象自愈、失败重试都在命令内部；
 # 脚本只调用一次并解析 JSON。远端保持标准 restic 仓布局（可直接 restic -r）。
 
-# 云端镜像：让远端与本地一致（mirror --delete）。校验在命令内部完成：
+# 云端镜像：让远端与本地一致（sync --delete --verify）。校验在命令内部完成：
 # 扫描时已存在的对象用返回的 size+contentHash 比对；本轮上传的对象上传后当场复核；
 # 任一校验失败则整轮失败，不进入删除阶段。
 #
-# 依赖：mirror 必须放在 forget --prune 之后——prune 要读旧 pack 重新打包，
+# 依赖：sync 必须放在 forget --prune 之后——prune 要读旧 pack 重新打包，
 # 仓库不完整（例如 data 没挂上）时它会先失败，等于删除前的一道闸。
 # 如果以后去掉 prune，必须另加「本地对象数相对上轮骤降就中止」的保护。
-remote_mirror() {
-	local json="$WORKDIR/mirror.json" err="$WORKDIR/mirror.err" rc=0 started_at failures
+remote_sync() {
+	local json="$WORKDIR/sync.json" err="$WORKDIR/sync.err" rc=0 started_at failures
 	[[ -r "$RESTIC_REPOSITORY/config" ]] || die "本地仓 config 不可读，拒绝执行带删除的镜像：$RESTIC_REPOSITORY/config"
 	started_at="$(date +%s)"
-	PHASE=mirror
+	PHASE=sync
 	log "镜像到云端 $CLOUD139_ROOT（远端将与本地一致）"
-	cloud139_run mirror --json --delete "$RESTIC_REPOSITORY" "cloud:$CLOUD139_ROOT" >"$json" 2>"$err" || rc=$?
+	cloud139_run sync -r --verify --json --delete "$RESTIC_REPOSITORY" "cloud:$CLOUD139_ROOT" >"$json" 2>"$err" || rc=$?
 	REMOTE_SECONDS=$(( $(date +%s) - started_at ))
 	REMOTE_RESULT=success
 	# 契约：--json 时 stdout 只有一份 JSON；旧版 CLI 会混入告警，退一步取最后一个顶格 { 起。
@@ -373,7 +373,7 @@ remote_mirror() {
 		[[ -n "$ln" ]] && payload="$(tail -n +"$ln" "$json")"
 		if [[ -z "$payload" ]] || ! jq -e . >/dev/null 2>&1 <<<"$payload"; then
 			REMOTE_RESULT=failure
-			REMOTE_MESSAGE="mirror 未输出可解析的 JSON（退出码 $rc）：$(head -c 200 "$json" 2>/dev/null | tr '\n' ' ') $(tail -c 200 "$err" 2>/dev/null | tr '\n' ' ')"
+			REMOTE_MESSAGE="sync 未输出可解析的 JSON（退出码 $rc）：$(head -c 200 "$json" 2>/dev/null | tr '\n' ' ') $(tail -c 200 "$err" 2>/dev/null | tr '\n' ' ')"
 			die "$REMOTE_MESSAGE"
 		fi
 		printf '%s\n' "$payload" >"$json"
@@ -387,7 +387,7 @@ remote_mirror() {
 	if [[ "$failures" -gt 0 || "$rc" -ne 0 ]]; then
 		REMOTE_RESULT=failure
 		REMOTE_MESSAGE="$(jq -r '.failures[0].path + ": " + .failures[0].error' "$json" 2>/dev/null | head -1)"
-		[[ -n "$REMOTE_MESSAGE" && "$REMOTE_MESSAGE" != null ]] || REMOTE_MESSAGE="mirror 退出码 $rc"
+		[[ -n "$REMOTE_MESSAGE" && "$REMOTE_MESSAGE" != null ]] || REMOTE_MESSAGE="sync 退出码 $rc"
 	fi
 	if [[ "$REMOTE_RESULT" == failure ]]; then
 		if [[ "$rc" -eq 2 ]]; then
@@ -533,7 +533,7 @@ main() {
 	REPOSITORY_BYTES="$(dir_bytes "$RESTIC_REPOSITORY")"
 
 	PHASE=upload
-	remote_mirror
+	remote_sync
 
 	PHASE=finished
 	write_status success finished ""
