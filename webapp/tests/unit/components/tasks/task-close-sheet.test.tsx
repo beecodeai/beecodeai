@@ -45,7 +45,9 @@ describe('Task close sheet interaction', () => {
 
     const sheet = screen.getByRole('dialog')
     expect(within(sheet).getByRole('heading', { name: '关闭任务' })).toBeInTheDocument()
-    expect(within(sheet).getByText('关闭后将停止智能体，并清除临时凭证。')).toBeInTheDocument()
+    expect(
+      within(sheet).getByText('关闭后将停止智能体、清除凭证文件，约 10 分钟后删除任务工作目录。'),
+    ).toBeInTheDocument()
     expect(within(sheet).getAllByRole('button')).toHaveLength(1)
     expect(within(sheet).queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
     expect(baseProps.onCloseTask).not.toHaveBeenCalled()
@@ -58,7 +60,9 @@ describe('Task close sheet interaction', () => {
 
     const sheet = screen.getByRole('dialog')
     expect(
-      within(sheet).getByText('关闭后将停止智能体，并清除临时凭证，同时生成下一个重复任务。'),
+      within(sheet).getByText(
+        '关闭后将停止智能体、清除凭证文件，约 10 分钟后删除任务工作目录，同时生成下一个重复任务。',
+      ),
     ).toBeInTheDocument()
     expect(within(sheet).getAllByRole('button')).toHaveLength(1)
   })
