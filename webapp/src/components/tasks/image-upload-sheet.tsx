@@ -16,7 +16,7 @@ interface ImageUploadSheetProps {
   open: boolean
   files: File[]
   onCancel: () => void
-  /** original=true 时按原文件上传；否则 >256KB 的 JPEG/PNG 压缩。 */
+  /** original=true 时按原文件上传；否则 >1MiB 的 JPEG/PNG 压缩。 */
   onUpload: (original: boolean) => void
 }
 
@@ -28,7 +28,7 @@ function formatSize(bytes: number): string {
 /**
  * 上传前确认：默认压缩，可勾原图。
  *
- * 只在选中的图片里有 >256KB 的 JPEG/PNG 时打开，所以不是每张图都多一步。
+ * 只在选中的图片里有 >1MiB 的 JPEG/PNG 时打开，所以不是每张图都多一步。
  * 「原图」行只放勾选，提示文案在右侧同一行；负责人确认的文案保留，320 宽实测放得下。
  * 底部只留全宽上传，取消走下滑 / 遮罩 / 返回 / Esc（Drawer 自带）。
  */

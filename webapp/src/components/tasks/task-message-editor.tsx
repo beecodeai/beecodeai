@@ -182,7 +182,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const [uploadingAttachments, setUploadingAttachments] = useState<UploadingAttachment[]>([])
     const [failedUploads, setFailedUploads] = useState<FailedUploadAttachment[]>([])
-    // 选中的图片里有 >256KB 的 JPEG/PNG 时，先弹 sheet；确认前不插入、不上传
+    // 选中的图片里有 >1MiB 的 JPEG/PNG 时，先弹 sheet；确认前不插入、不上传
     const [pendingUpload, setPendingUpload] = useState<File[] | null>(null)
     const sheetSubmittingRef = useRef(false)
     // 分类 / 解码探测是 async 的：占位还没插进去前也要算「上传中」，否则发送快捷键会抢跑。
@@ -718,7 +718,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const addFiles = useCallback(
       async (files: File[]) => {
         if (inlineAttachments) {
-          // 格式本身压不了（GIF/WebP/SVG/HEIC/TIFF/PSD 等）且 >256KB：只提示一次，仍传原图。
+          // 格式本身压不了（GIF/WebP/SVG/HEIC/TIFF/PSD 等）且 >1MiB：只提示一次，仍传原图。
           if (
             files.some(
               (file) =>
@@ -729,7 +729,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           ) {
             toast.info('此格式暂不支持压缩，已上传原图')
           }
-          // 选中的图里有 >256KB 的 JPEG/PNG：先让用户确认压缩 / 原图，确认前不插节点。
+          // 选中的图里有 >1MiB 的 JPEG/PNG：先让用户确认压缩 / 原图，确认前不插节点。
           if (files.some(shouldCompressImage)) {
             sheetSubmittingRef.current = false
             setPendingUpload(files)

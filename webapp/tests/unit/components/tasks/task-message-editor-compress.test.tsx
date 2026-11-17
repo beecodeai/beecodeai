@@ -9,9 +9,9 @@ import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
 vi.mock('@/components/picker-modal.js', () => ({ PickerModal: () => null }))
 vi.mock('@/components/tasks/image-compress.js', () => ({
-  IMAGE_COMPRESS_THRESHOLD_BYTES: 256 * 1024,
+  IMAGE_COMPRESS_THRESHOLD_BYTES: 1024 * 1024,
   isCompressibleImage: (file: File) => file.type === 'image/jpeg' || file.type === 'image/png',
-  shouldCompressImage: (file: File) => file.size > 256 * 1024 && file.type === 'image/jpeg',
+  shouldCompressImage: (file: File) => file.size > 1024 * 1024 && file.type === 'image/jpeg',
   compressImageForUpload: async () => ({
     file: new File(['small'], 'a.jpg', { type: 'image/jpeg' }),
     compressed: true,
@@ -79,9 +79,9 @@ describe('TaskMessageEditor 大图压缩确认', () => {
     upload.mockResolvedValue(uploaded(new File(['small'], 'a.jpg', { type: 'image/jpeg' })))
   })
 
-  it('hints once for a >256KB format that cannot be compressed, then uploads it as-is', async () => {
+  it('hints once for a >1MiB format that cannot be compressed, then uploads it as-is', async () => {
     const onText = vi.fn()
-    const gif = new File([new Uint8Array(300 * 1024)], 'a.gif', { type: 'image/gif' })
+    const gif = new File([new Uint8Array(1024 * 1024 + 1)], 'a.gif', { type: 'image/gif' })
     upload.mockResolvedValue(uploaded(gif))
     render(<Harness onText={onText} />)
 
@@ -95,11 +95,11 @@ describe('TaskMessageEditor 大图压缩确认', () => {
     )
   })
 
-  it('opens the sheet for a >256KB JPEG, then uploads the compressed file', async () => {
+  it('opens the sheet for a >1MiB JPEG, then uploads the compressed file', async () => {
     const onText = vi.fn()
     render(<Harness onText={onText} />)
 
-    chooseImage(new File([new Uint8Array(300 * 1024)], 'a.jpg', { type: 'image/jpeg' }))
+    chooseImage(new File([new Uint8Array(1024 * 1024 + 1)], 'a.jpg', { type: 'image/jpeg' }))
 
     expect(await screen.findByText('上传图片')).toBeInTheDocument()
     expect(screen.getByText('默认压缩后上传，更快、更省空间。')).toBeInTheDocument()

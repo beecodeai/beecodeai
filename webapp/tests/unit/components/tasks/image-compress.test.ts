@@ -19,7 +19,7 @@ describe('image upload compression rules', () => {
     expect(isCompressibleImage(file('a.tiff', 'image/tiff'))).toBe(false)
   })
 
-  it('uses the 256KB threshold', () => {
+  it('uses the 1MiB threshold', () => {
     expect(shouldCompressImage(file('a.jpg', 'image/jpeg', IMAGE_COMPRESS_THRESHOLD_BYTES))).toBe(
       false,
     )

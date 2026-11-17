@@ -1,5 +1,5 @@
 /**
- * 图片上传压缩：>256KB 的 JPEG / PNG 默认压到长边 2048、JPEG 0.8。
+ * 图片上传压缩：>1MiB 的 JPEG / PNG 默认压到长边 4096、JPEG 0.9。
  *
  * 只处理 JPEG / PNG：其它格式要么浏览器解不了（HEIC/TIFF/PSD），要么已经是压缩格式
  * （WebP/GIF），不在客户端转码。PNG 先读 IHDR / tRNS 判断有没有透明能力；有 alpha 通道
@@ -9,9 +9,9 @@
  * 编码走 canvas.toDataURL：Android WebView 上 toBlob 实测病态慢（见 canvas-to-jpeg.ts）。
  */
 
-export const IMAGE_COMPRESS_THRESHOLD_BYTES = 256 * 1024
-export const IMAGE_COMPRESS_MAX_EDGE = 2048
-export const IMAGE_COMPRESS_JPEG_QUALITY = 0.8
+export const IMAGE_COMPRESS_THRESHOLD_BYTES = 1024 * 1024
+export const IMAGE_COMPRESS_MAX_EDGE = 4096
+export const IMAGE_COMPRESS_JPEG_QUALITY = 0.9
 
 export interface CompressImageResult {
   /** 压缩后的文件；失败 / 不值得压时就是原文件 */
