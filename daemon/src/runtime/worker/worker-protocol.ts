@@ -23,6 +23,7 @@ export const WorkerStartConfigSchema = z
     wrappersDir: z.string().min(1),
     codexCatalogDir: z.string().min(1).optional(),
     piAgentDir: z.string().min(1).optional(),
+    piSessionsRoot: z.string().min(1).optional(),
     workdir: z.string().min(1),
     messageStorePath: z.string().min(1),
     deepseekHarnessDir: z.string().min(1).optional(),

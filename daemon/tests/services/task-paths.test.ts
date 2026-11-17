@@ -24,6 +24,7 @@ describe('task-paths 正向构造', () => {
     expect(paths.taskSessionsDir(1013)).toBe(`${dir}/tasks/1013/sessions`)
     expect(paths.taskReferencedReposDir(1013)).toBe(`${dir}/tasks/1013/referenced-repos`)
     expect(paths.sessionStorePath(1013, 335153)).toBe(`${dir}/session-stores/1013/335153.sqlite`)
+    expect(paths.taskPiSessionsDir(1013)).toBe(`${dir}/session-stores/1013/pi`)
     expect(paths.taskAgentCredentialsDir(1013, 603396)).toBe(
       `${dir}/tasks/1013/agents/603396/credentials`,
     )
@@ -41,6 +42,7 @@ describe('task-paths input validation', () => {
       expect(() => paths.taskRoot(id)).toThrow()
       expect(() => paths.taskWorkdir(id, 'a1')).toThrow()
       expect(() => paths.taskReferencedReposDir(id)).toThrow()
+      expect(() => paths.taskPiSessionsDir(id)).toThrow()
     }
   })
 

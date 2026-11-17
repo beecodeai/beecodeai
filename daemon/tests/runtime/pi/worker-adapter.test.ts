@@ -80,11 +80,15 @@ function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerCo
     runtimeEnv: { PATH: '/daemon/bin:/usr/bin' },
     ...overrides,
   }
-  return { ...merged, piAgentDir: join(tempRoot, `pi-agent-${merged.sessionId}`) }
+  return {
+    ...merged,
+    piAgentDir: join(tempRoot, `pi-agent-${merged.sessionId}`),
+    piSessionsRoot: join(tempRoot, 'session-stores', String(merged.taskId), 'pi'),
+  }
 }
 
-function writePiSessionFile(piAgentDir: string, runtimeSessionId: string): string {
-  const dir = join(piAgentDir, 'sessions', '--work--')
+function writePiSessionFile(piSessionsRoot: string, runtimeSessionId: string): string {
+  const dir = join(piSessionsRoot, runtimeSessionId)
   mkdirSync(dir, { recursive: true })
   const path = join(dir, `2026-09-01T00-00-00-000Z_${runtimeSessionId}.jsonl`)
   writeFileSync(path, `${JSON.stringify({ id: runtimeSessionId, cwd: '/work' })}\n{}\n`)
@@ -145,6 +149,21 @@ describe('Pi Worker adapter', () => {
       DEEPSEEK_API_KEY: 'secret',
       DEEPSEEK_BASE_URL: 'https://provider.example/v1',
       PI_CODING_AGENT_DIR: cfg.piAgentDir,
+      PI_CODING_AGENT_SESSION_DIR: join(cfg.piSessionsRoot!, session.runtimeSessionId),
+    })
+    await session.close()
+  })
+
+  it('uses the product session store in builtin mode without overriding the agent dir', async () => {
+    const cfg = config({ provider: undefined, modelId: undefined, providerEnv: undefined })
+    const session = await createPiWorkerSession(cfg)
+
+    const args = mocks.rpcOptions?.args as string[]
+    expect(args).not.toContain('--session-dir')
+    expect(args).not.toContain('--provider')
+    expect(mocks.rpcOptions?.env).toEqual({
+      PATH: '/daemon/bin:/usr/bin',
+      PI_CODING_AGENT_SESSION_DIR: join(cfg.piSessionsRoot!, session.runtimeSessionId),
     })
     await session.close()
   })
@@ -353,7 +372,7 @@ describe('Pi Worker adapter', () => {
   describe('resume', () => {
     it('resumes by locating the persisted JSONL and passing --session', async () => {
       const cfg = config({ runtimeSessionId: '0198dead-0000-7000-8000-000000000001' })
-      const sessionFile = writePiSessionFile(cfg.piAgentDir!, cfg.runtimeSessionId!)
+      const sessionFile = writePiSessionFile(cfg.piSessionsRoot!, cfg.runtimeSessionId!)
       mocks.rpcEchoSessionId = cfg.runtimeSessionId
 
       const session = await createPiWorkerSession(cfg)
@@ -378,7 +397,7 @@ describe('Pi Worker adapter', () => {
 
     it('classifies handshake failures on resumed sessions as resume-invalid', async () => {
       const cfg = config({ runtimeSessionId: '0198dead-0000-7000-8000-000000000003' })
-      writePiSessionFile(cfg.piAgentDir!, cfg.runtimeSessionId!)
+      writePiSessionFile(cfg.piSessionsRoot!, cfg.runtimeSessionId!)
       mocks.rpcRequestOverride = true
       mocks.rpcRequest.mockRejectedValue(
         new Error('pi rpc command get_state failed: Session file is not a valid pi session'),

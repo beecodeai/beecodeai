@@ -5,9 +5,10 @@
  *   {beecodeaiDir}/tasks/{taskId}/
  *     workdirs/{agentId}/               daemon 管的 git/test clone workdir
  *     agents/{agentId}/credentials/     任务 Agent 的凭证文件（任务关闭即删）
- *     sessions/                         session 运行期文件（wrappers / PI 目录等一次性数据）
+ *     sessions/                         session 运行期文件（wrappers / PI 配置 overlay 等临时数据）
  *   {beecodeaiDir}/session-stores/{taskId}/
  *     {sessionId}.sqlite                会话消息库，跨任务关闭保留（Server 判定过期）
+ *     pi/                               PI 原生会话文件，随该任务会话存储一起过期
  *
  * 设计要点：
  * - 路径段位顺序只活在本文件的正向构造函数中，避免调用方自行拼接。
@@ -86,6 +87,17 @@ export function sessionStoresRoot(): string {
 /** task 的消息库目录：{beecodeaiDir}/session-stores/{taskId} */
 export function taskSessionStoreDir(taskId: number): string {
   return join(sessionStoresRoot(), taskSegment(taskId))
+}
+
+/**
+ * PI 原生会话根目录：{beecodeaiDir}/session-stores/{taskId}/pi
+ *
+ * 放在 session-stores 而不是任务根：任务关闭只回收任务目录，会话文件要跟消息库
+ * 一起跨任务关闭保留；关闭满保留期时随整个任务会话存储一起删除。每个 PI 会话在
+ * 其下用 runtimeSessionId 建独立目录。
+ */
+export function taskPiSessionsDir(taskId: number): string {
+  return join(taskSessionStoreDir(taskId), 'pi')
 }
 
 /** 会话消息库：{beecodeaiDir}/session-stores/{taskId}/{sessionId}.sqlite */

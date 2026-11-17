@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { v7 } from 'uuid'
 import { ensurePiShellPath } from '../../services/git-dependency'
 import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
@@ -31,10 +31,16 @@ export async function createPiWorkerSession(
   if (!config.piAgentDir) {
     throw new Error('Pi Worker start config is missing piAgentDir')
   }
+  if (!config.piSessionsRoot) {
+    throw new Error('Pi Worker start config is missing piSessionsRoot')
+  }
 
   const provider = config.provider
   const modelId = config.modelId
   const runtimeSessionId = config.runtimeSessionId ?? v7()
+  // 会话文件放 session-stores，跟消息库同任务生命周期；agent dir 只放本次会话的
+  // models.json/settings.json overlay，仍随任务目录清理。
+  const piSessionDir = join(config.piSessionsRoot, runtimeSessionId)
   try {
     const product = await resolveExternalProduct('pi')
     if (!product) {
@@ -42,7 +48,7 @@ export async function createPiWorkerSession(
     }
 
     const sessionFilePath = config.runtimeSessionId
-      ? findSessionFileById(config.piAgentDir, config.runtimeSessionId)
+      ? findSessionFileById(piSessionDir, config.runtimeSessionId)
       : undefined
     if (config.runtimeSessionId && !sessionFilePath) {
       throw new RuntimeWorkerResumeInvalidError(
@@ -79,13 +85,20 @@ export async function createPiWorkerSession(
       args.push('--provider', provider, '--model', modelId)
       if (config.reasoningEffort) args.push('--thinking', config.reasoningEffort)
       await ensurePiShellPath(config.piAgentDir)
-      env = { ...config.runtimeEnv, ...config.providerEnv, PI_CODING_AGENT_DIR: config.piAgentDir }
+      env = {
+        ...config.runtimeEnv,
+        ...config.providerEnv,
+        PI_CODING_AGENT_DIR: config.piAgentDir,
+        PI_CODING_AGENT_SESSION_DIR: piSessionDir,
+      }
     } else {
-      // Builtin mode: reuse the user's own pi config/login (default agent dir),
-      // keep this session's files in the task-private session dir, and let pi
-      // pick its configured default model.
-      args.push('--session-dir', config.piAgentDir)
-      env = { ...stripRuntimeProviderEnv(config.runtimeEnv) }
+      // Builtin mode: reuse the user's own pi config/login (default agent dir) and let
+      // pi pick its configured default model. Session files still go to the product
+      // session store so they share the message store's lifecycle.
+      env = {
+        ...stripRuntimeProviderEnv(config.runtimeEnv),
+        PI_CODING_AGENT_SESSION_DIR: piSessionDir,
+      }
     }
     if (config.systemPromptFile) args.push('--append-system-prompt', config.systemPromptFile)
     if (sessionFilePath) args.push('--session', sessionFilePath)
@@ -245,62 +258,42 @@ function writePiCompactionSettings(
 }
 
 /**
- * 恢复预检：在 pi agent dir（及同任务下其他 pi-agent-* 目录）的 sessions 中，
- * 按 JSONL 首行 header 的 id 定位会话文件。
+ * 恢复预检：在本会话的 session 目录中，按 JSONL 首行 header 的 id 定位会话文件。
  *
  * pi 对 `--session <path>` 缺文件的处理不构成诚实失败，`--session-id` 未命中时会
  * 静默新建空会话；两者都不能作为 resume-invalid 的判定依据，因此由适配器预检并
  * 显式分类，未命中即 not_found，不让静默丢历史发生。
  *
- * 扫描同任务的全部 pi-agent-* 目录：resume 的业务 sessionId 可能不同于创建时
- * （daemon 重排），runtime 会话文件的实际归属以 header id 为准。
+ * 目录由 session-stores/{taskId}/pi/<runtimeSessionId> 固定，一个会话最多一个文件；
+ * 不递归扫描，也不依赖 pi 的文件名格式。
  */
 export function findSessionFileById(
-  piAgentDir: string,
+  sessionDir: string,
   runtimeSessionId: string,
 ): string | undefined {
-  // Provider mode stores sessions under <agentDir>/sessions; builtin mode passes
-  // the task-private dir as --session-dir, whose layout is owned by pi. Scan the
-  // agent dir recursively (plus sibling task dirs for cross-session resume) so
-  // both layouts are found by the JSONL header id.
-  const scanRoots = [piAgentDir]
-  const siblingRoot = dirname(piAgentDir)
-  let siblings: string[] = []
+  let entries: string[]
   try {
-    siblings = readdirSync(siblingRoot, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name.startsWith('pi-agent-'))
-      .map((entry) => entry.name)
-      .filter((name) => join(siblingRoot, name) !== piAgentDir)
-      .map((name) => join(siblingRoot, name))
+    entries = readdirSync(sessionDir)
   } catch {
-    // 父目录不可读时只扫描本会话目录
+    return undefined
   }
-  scanRoots.push(...siblings)
-  for (const sessionsRoot of scanRoots) {
-    let entries: string[]
+  for (const entry of entries) {
+    if (!entry.endsWith('.jsonl')) continue
+    const filePath = join(sessionDir, entry)
+    let header: unknown
     try {
-      entries = readdirSync(sessionsRoot, { recursive: true }).map((entry) => String(entry))
+      const firstLine = readFileSync(filePath, 'utf8').split('\n', 1)[0] ?? ''
+      header = JSON.parse(firstLine)
     } catch {
+      // 无法解析的文件不属于目标 id；跳过，不放大为 corrupt。
       continue
     }
-    for (const entry of entries) {
-      if (!entry.endsWith('.jsonl')) continue
-      const filePath = join(sessionsRoot, entry)
-      let header: unknown
-      try {
-        const firstLine = readFileSync(filePath, 'utf8').split('\n', 1)[0] ?? ''
-        header = JSON.parse(firstLine)
-      } catch {
-        // 无法解析的文件不属于目标 id；跳过，不放大为 corrupt。
-        continue
-      }
-      if (
-        header !== null &&
-        typeof header === 'object' &&
-        (header as Record<string, unknown>).id === runtimeSessionId
-      ) {
-        return filePath
-      }
+    if (
+      header !== null &&
+      typeof header === 'object' &&
+      (header as Record<string, unknown>).id === runtimeSessionId
+    ) {
+      return filePath
     }
   }
   return undefined

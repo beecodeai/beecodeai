@@ -1,7 +1,7 @@
 /** Verify the managed Pi Worker persists and resumes a completed turn by runtime session ID. */
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -105,10 +105,31 @@ try {
   const runtimeSessionId = fresh.handle.runtimeSessionId
   await registry.close(fresh.sessionId)
 
-  assert(
-    findPiSessionFilePath(tempRoot, runtimeSessionId) !== undefined,
-    `Pi session file was not persisted for ${runtimeSessionId}`,
+  const sessionFile = findPiSessionFilePath(tempRoot, runtimeSessionId)
+  assert(sessionFile !== undefined, `Pi session file was not persisted for ${runtimeSessionId}`)
+  const configOverlay = join(
+    tempRoot,
+    'tasks',
+    String(taskId),
+    'sessions',
+    `pi-agent-${fresh.sessionId}`,
+    'models.json',
   )
+  assert(
+    configOverlay.startsWith(join(tempRoot, 'tasks')),
+    'config overlay must stay in the task dir',
+  )
+  assert(existsSync(configOverlay), 'config overlay models.json was not written in the task dir')
+  console.log(JSON.stringify({ sessionFile, configOverlay }))
+
+  // 模拟任务关闭后的任务目录回收：会话文件在 session-stores，不应被删。
+  rmSync(join(tempRoot, 'tasks', String(taskId)), { recursive: true, force: true })
+  const sessionFileAfterTaskRootCleanup = findPiSessionFilePath(tempRoot, runtimeSessionId)
+  assert(
+    sessionFileAfterTaskRootCleanup !== undefined,
+    `Pi session file was removed with the task root: ${runtimeSessionId}`,
+  )
+  console.log(JSON.stringify({ sessionFileAfterTaskRootCleanup }))
 
   const resumed = await openWorker(900004, runtimeSessionId)
   assert.equal(resumed.handle.runtimeSessionId, runtimeSessionId)
@@ -130,18 +151,18 @@ try {
   rmSync(tempRoot, { recursive: true, force: true })
 }
 
-/** 外置 pi 的会话文件位于 <BEECODEAI_DIR>/tasks/<taskId>/sessions/pi-agent-<sessionId>/ 下的 JSONL。 */
+/** 外置 pi 的会话文件位于 <BEECODEAI_DIR>/session-stores/<taskId>/pi/<runtimeSessionId>/ 下。 */
 function findPiSessionFilePath(beecodeaiDir: string, runtimeSessionId: string): string | undefined {
-  const sessionsRoot = join(beecodeaiDir, 'tasks', String(taskId), 'sessions')
+  const sessionDir = join(beecodeaiDir, 'session-stores', String(taskId), 'pi', runtimeSessionId)
   let entries: string[]
   try {
-    entries = readdirSync(sessionsRoot, { recursive: true }).map((entry) => String(entry))
+    entries = readdirSync(sessionDir)
   } catch {
     return undefined
   }
   for (const entry of entries) {
     if (!entry.endsWith('.jsonl')) continue
-    const filePath = join(sessionsRoot, entry)
+    const filePath = join(sessionDir, entry)
     try {
       const header = JSON.parse(readFileSync(filePath, 'utf8').split('\n', 1)[0] ?? '')
       if (header && typeof header === 'object' && header.id === runtimeSessionId) return filePath

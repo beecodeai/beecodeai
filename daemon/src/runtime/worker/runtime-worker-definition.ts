@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import { buildSystemPrompt } from '../../services/system-prompt'
-import { taskSessionsDir } from '../../services/task-paths'
+import { taskPiSessionsDir, taskSessionsDir } from '../../services/task-paths'
 import { resolveCodeBuddyIdentity } from '../codebuddy/context'
 import { materializeDeepSeekHarnessLaunch } from '../deepseekharness/config'
 import type { IRuntimeSession } from '../interface'
@@ -144,16 +144,21 @@ function buildPi(
   messageStorePath: string,
   context: WorkerDefinitionContext,
 ): WorkerStartConfig {
-  // pi 会话文件与会话 message store 同区（task root 内），生命周期由 task 清理统一收口，
-  // 不做 scope cleanup 删除，保证 pause→resume 与 daemon 重启后可续。
+  // PI 的 models.json / settings.json 是本次会话的产品注入，留任务目录随任务清理。
+  // 会话 JSONL 是引擎原生数据，放 session-stores（与消息库同任务生命周期）：
+  // 任务关闭回收任务目录不影响 resume，关闭满保留期时随任务会话存储一起删除。
   const piAgentDir = join(taskSessionsDir(options.taskId), `pi-agent-${options.sessionId}`)
+  const piSessionsRoot = taskPiSessionsDir(options.taskId)
   const providerEnv = options.providerEnv ?? {}
   const hasProvider = Boolean(providerEnv.ANTHROPIC_AUTH_TOKEN || providerEnv.OPENAI_API_KEY)
   let config: WorkerStartConfig
   if (!hasProvider) {
-    // Builtin: pi reads its own config/login from the user's default agent dir and
-    // stores this session under the task-private dir (--session-dir).
-    config = baseConfig('pi', options, messageStorePath, context, { piAgentDir })
+    // Builtin: pi reads its own config/login from the user's default agent dir;
+    // session files still go to the product session store (piSessionsRoot).
+    config = baseConfig('pi', options, messageStorePath, context, {
+      piAgentDir,
+      piSessionsRoot,
+    })
   } else {
     const model = resolvePiModel(providerEnv)
     config = baseConfig('pi', options, messageStorePath, context, {
@@ -161,6 +166,7 @@ function buildPi(
       modelId: model.modelId,
       providerEnv: model.extraEnv,
       piAgentDir,
+      piSessionsRoot,
       ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
     })
   }

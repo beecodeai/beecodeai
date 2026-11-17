@@ -224,6 +224,7 @@ describe('Goose daemon-owned session path', () => {
       for (const key of [
         'codexCatalogDir',
         'piAgentDir',
+        'piSessionsRoot',
         'deepseekHarnessDir',
         'deepseekHarnessPatch',
         'runtimeExecutable',

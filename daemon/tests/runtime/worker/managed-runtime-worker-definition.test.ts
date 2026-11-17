@@ -81,6 +81,20 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
     expect(withoutContext.systemPromptFile).toBeUndefined()
   })
 
+  it('keeps the PI config overlay in the task dir and sessions in session-stores', () => {
+    const dataDir = `/tmp/beecodeai-pi-definition-${process.pid}-${Date.now()}`
+    vi.stubEnv('BEECODEAI_DIR', dataDir)
+
+    const config = managedRuntimeWorkerDefinitions.pi.buildStartConfig(
+      { ...buildOptions, runtimeType: 'pi', providerEnv: {} },
+      '/stores/session.sqlite',
+      definitionContext,
+    )
+
+    expect(config.piAgentDir).toBe(`${dataDir}/tasks/1019/sessions/pi-agent-586789`)
+    expect(config.piSessionsRoot).toBe(`${dataDir}/session-stores/1019/pi`)
+  })
+
   it('materializes and cleans DeepSeek Harness Worker-private launch files', async () => {
     vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-definition-${process.pid}-${Date.now()}`)
     const definition = managedRuntimeWorkerDefinitions.deepseekharness
