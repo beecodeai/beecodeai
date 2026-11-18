@@ -1,4 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { tauriInvoke } from '@/services/tauri-invoke'
+import { isTauri } from '@/utils/platform'
 import { IMAGE_COMPRESS_JPEG_QUALITY, IMAGE_COMPRESS_MAX_EDGE } from './image-compress'
 
 /**
@@ -104,6 +106,45 @@ async function captureWithNativePlugin(region: HTMLElement): Promise<string> {
   return `data:image/jpeg;base64,${shot.data}`
 }
 
+/**
+ * 桌面端：Tauri 命令在原生侧一次完成裁切 / 缩放 / JPEG，回原始字节（ArrayBuffer）。
+ * 与 Android 插件返回的 data URL 同形，后面的 file / preview 处理不分叉。
+ */
+async function captureWithTauri(region: HTMLElement): Promise<ArrayBuffer> {
+  const rect = region.getBoundingClientRect()
+  return await tauriInvoke<ArrayBuffer>('capture_webview', {
+    rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
+    viewportWidth: window.innerWidth,
+    maxEdge: IMAGE_COMPRESS_MAX_EDGE,
+    quality: Math.round(IMAGE_COMPRESS_JPEG_QUALITY * 100),
+  })
+}
+
+/**
+ * 截图文件名用本地时间：toISOString() 是 UTC，会比本地慢 8 小时，标题/预览/Agent 读到的 alt
+ * 都会跟着错，看起来像上午拍的。逐段拼，别用 toLocale*（格式随环境变）。
+ */
+function screenshotFileName(): string {
+  const now = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
+  return `图片标注-${stamp}.jpg`
+}
+
+function dataUrlToFile(dataUrl: string, name: string): File {
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  return new File([base64ToBytes(base64)], name, { type: 'image/jpeg' })
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error ?? new Error('读取截图失败'))
+    reader.readAsDataURL(blob)
+  })
+}
+
 async function captureWithDom(region: HTMLElement): Promise<string> {
   if (hasUnreadableIframe(region)) {
     throw new ScreenshotUnsupportedError('当前预览暂不支持截图')
@@ -131,18 +172,25 @@ async function captureWithDom(region: HTMLElement): Promise<string> {
  */
 export async function captureContentRegion(): Promise<{ file: File; preview: string }> {
   const region = findCaptureRegion()
+  const name = screenshotFileName()
+
+  // 桌面壳：像素来自 WebView 原生截图（原生一次完成裁切 / 缩放 / JPEG）。
+  // 只有原生失败才回退光栅化；回退后跨域 iframe 仍是「不支持」。
+  if (isTauri()) {
+    try {
+      const bytes = await captureWithTauri(region)
+      const blob = new Blob([bytes], { type: 'image/jpeg' })
+      return {
+        file: new File([blob], name, { type: 'image/jpeg' }),
+        preview: await blobToDataUrl(blob),
+      }
+    } catch (err) {
+      console.error('[图片标注] 原生截图失败，回退 html2canvas', err)
+    }
+  }
+
   const dataUrl = isAndroidNative()
     ? await captureWithNativePlugin(region)
     : await captureWithDom(region)
-
-  // 文件名用本地时间：toISOString() 是 UTC，会比本地慢 8 小时，标题/预览/Agent 读到的 alt
-  // 都会跟着错，看起来像上午拍的。逐段拼，别用 toLocale*（格式随环境变）。
-  const now = new Date()
-  const p = (n: number) => String(n).padStart(2, '0')
-  const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
-  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
-  return {
-    file: new File([base64ToBytes(base64)], `图片标注-${stamp}.jpg`, { type: 'image/jpeg' }),
-    preview: dataUrl,
-  }
+  return { file: dataUrlToFile(dataUrl, name), preview: dataUrl }
 }

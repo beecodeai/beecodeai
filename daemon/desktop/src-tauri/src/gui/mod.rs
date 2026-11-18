@@ -21,6 +21,7 @@ use crate::desktop::settings;
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
+mod capture;
 mod local_server;
 // cli 的 sharing 子命令与 GUI 命令共用这一份实现。
 pub(crate) mod sharing;
@@ -1628,6 +1629,7 @@ pub fn run(start_hidden: bool) {
             open_external,
             print_export_html,
             print_ready,
+            capture::capture_webview,
             local_server::local_server_status,
             local_server::local_server_install,
             local_server::local_server_stop,

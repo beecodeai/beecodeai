@@ -8,7 +8,7 @@ edition = "2021"
 [features]
 default = []
 # GUI：Windows 发布与 Linux 测试构建显式开启；headless（Linux/macOS 发布）关闭。
-gui = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build", "dep:rfd", "dep:open", "dep:velopack"]
+gui = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build", "dep:rfd", "dep:open", "dep:velopack", "dep:image", "dep:webkit2gtk", "dep:cairo-rs", "dep:objc2", "dep:objc2-web-kit", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:block2"]
 # 仅 GUI harness 构建开启：Tauri release 默认关 devtools，WebView2 WebDriver attach 需要它。
 # 生产 setup 包不带此 feature。
 devtools = ["gui", "tauri/devtools"]
@@ -30,6 +30,23 @@ tauri-plugin-single-instance = { version = "2", optional = true }
 rfd = { version = "0.16", default-features = false, features = ["gtk3", "common-controls-v6"], optional = true }
 # 系统默认浏览器打开 URL；与官方 opener 插件同口径（shellexecute-on-windows）。
 open = { version = "5", features = ["shellexecute-on-windows"], optional = true }
+# 截图原生裁切 / 缩放 / JPEG：image 已是 tauri(image-png) 的传递依赖，这里额外打开 jpeg。
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
+
+# 截图命令用：与 wry 解析到同一份上游类型，锁到 Cargo.lock 的版本。
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+webkit2gtk = { version = "=2.0.2", optional = true }
+# map_to_image / with_data 无 feature 门槛，不需要 png feature。
+cairo-rs = { version = "=0.18.5", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# NSBitmapImageRep::alloc 需要 AnyThread trait，故直接依赖 objc2（已在 Cargo.lock）。
+objc2 = { version = "=0.6.4", optional = true }
+objc2-web-kit = { version = "=0.3.2", features = ["WKWebView", "WKSnapshotConfiguration", "block2"], optional = true }
+# CGImageForProposedRect / initWithCGImage 需要 NSImageRep + NSGraphicsContext + objc2-core-graphics。
+objc2-app-kit = { version = "=0.3.2", features = ["NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "objc2-core-graphics"], optional = true }
+objc2-foundation = { version = "=0.3.2", features = ["NSData", "NSError"], optional = true }
+block2 = { version = "=0.6.2", optional = true }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }

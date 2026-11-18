@@ -10,6 +10,9 @@ import {
 const platform = vi.hoisted(() => ({ current: 'web' }))
 const take = vi.hoisted(() => vi.fn())
 const toDataURL = vi.hoisted(() => vi.fn(() => 'data:image/jpeg;base64,AAAA'))
+const tauri = vi.hoisted(() => ({ invoke: vi.fn() }))
+
+vi.mock('@/services/tauri-invoke', () => ({ tauriInvoke: tauri.invoke }))
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { getPlatform: () => platform.current },
@@ -44,6 +47,8 @@ function mockRect() {
 beforeEach(() => {
   vi.clearAllMocks()
   platform.current = 'web'
+  tauri.invoke.mockReset()
+  ;(globalThis as { isTauri?: boolean }).isTauri = false
 })
 
 afterEach(() => {
@@ -69,6 +74,34 @@ describe('captureContentRegion', () => {
     expect(take).toHaveBeenCalledOnce()
     expect(preview).toBe('data:image/jpeg;base64,AAAA')
     expect(file.name).toMatch(/^图片标注-\d{14}\.jpg$/)
+  })
+
+  it('桌面 Tauri 走原生命令，回原始字节直接构造文件', async () => {
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    mockRect()
+    document.body.innerHTML = '<div data-capture-region></div>'
+    tauri.invoke.mockResolvedValue(new Uint8Array([1, 2, 3]).buffer)
+    const { file, preview } = await captureContentRegion()
+    expect(tauri.invoke).toHaveBeenCalledWith('capture_webview', {
+      rect: { x: 0, y: 0, w: 100, h: 50 },
+      viewportWidth: window.innerWidth,
+      maxEdge: IMAGE_COMPRESS_MAX_EDGE,
+      quality: 90,
+    })
+    expect(file.type).toBe('image/jpeg')
+    expect(file.name).toMatch(/^图片标注-\d{14}\.jpg$/)
+    expect(preview.startsWith('data:image/jpeg;base64,')).toBe(true)
+    expect(toDataURL).not.toHaveBeenCalled()
+  })
+
+  it('原生截图失败回退 html2canvas', async () => {
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    mockRect()
+    document.body.innerHTML = '<div data-capture-region></div>'
+    tauri.invoke.mockRejectedValue(new Error('原生截图失败'))
+    const { preview } = await captureContentRegion()
+    expect(preview.startsWith('data:image/jpeg;base64,')).toBe(true)
+    expect(toDataURL).toHaveBeenCalledWith('image/jpeg', IMAGE_COMPRESS_JPEG_QUALITY)
   })
 
   it('web 端用 html2canvas 光栅化，长边上限与质量跟上传共用', async () => {
