@@ -18,6 +18,7 @@ import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
 import { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
+import { terminalNotice } from './restart-continuation'
 import { attachMessageProjection, createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import type {
@@ -1058,23 +1059,19 @@ export class SessionRegistry {
   /**
    * 上一代终态携带的熔断诊断（Task 43445）。
    *
-   * 次代在 `startEventDriver` 之前不写 normalized 行，因此最近一条
-   * `SessionTerminated` 就是上一代的结束原因；只读取它、不回退到更早的终态，
-   * 避免把陈旧 notice 当成本次熔断。读取失败按 best-effort 返回 null。
+   * 只读 durable 的 raw `control_fact`：最近一条 `SessionTerminated` 就是上一代的
+   * 结束原因，normalized 行只是界面投影，不参与判定。读取失败按 best-effort 返回 null。
    */
   lastTerminalNotice(sessionId: number): string | null {
     const entry = this.entries.get(sessionId)
     const reader = entry?.messageReader
     if (!reader) return null
     try {
-      const page = reader.listNormalizedPage({ beforeSeq: reader.maxSeq() + 1, limit: 5 })
-      for (let i = page.messages.length - 1; i >= 0; i -= 1) {
-        const message = page.messages[i]
-        if (message.contentType !== SESSION_TERMINATED) continue
-        const content = message.content as { notice?: unknown } | null
-        return typeof content?.notice === 'string' && content.notice.length > 0
-          ? content.notice
-          : null
+      const facts = reader.listControlFacts(0)
+      for (let i = facts.length - 1; i >= 0; i -= 1) {
+        const content = facts[i].content as { type?: unknown } | null
+        if (content?.type !== SESSION_TERMINATED) continue
+        return terminalNotice(content)
       }
       return null
     } catch (error) {

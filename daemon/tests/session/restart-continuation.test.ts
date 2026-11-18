@@ -285,7 +285,31 @@ describe('shouldRecoverResourceKillFromFacts', () => {
     ).toBe(false)
   })
 
-  it('uses the normalized terminal notice when the raw terminal has none', async () => {
+  it('reads the notice from details of the same raw terminal fact', async () => {
+    expect(
+      await decide(
+        [
+          started,
+          {
+            rawContentType: 'control_fact',
+            rawContent: {
+              type: 'SessionTerminated',
+              reason: 'closed',
+              closeInfo: { closeCause: 'resource_killed', status: 'turn-running' },
+              details: {
+                closeCause: 'resource_killed',
+                dimension: 'memory',
+                notice: '⚠️ 资源熔断 notice',
+              },
+            },
+          },
+        ],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(true)
+  })
+
+  it('ignores normalized display rows when the raw terminal has no notice', async () => {
     expect(
       await decide(
         [
@@ -302,7 +326,7 @@ describe('shouldRecoverResourceKillFromFacts', () => {
         ],
         shouldRecoverResourceKillFromFacts,
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('second resource kill before a completed turn -> do not recover', async () => {

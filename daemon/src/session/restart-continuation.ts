@@ -38,13 +38,33 @@ interface RawLifecycleFact {
 
 const RESOURCE_KILL_CAUSES = new Set(['resource_killed', 'stalled'])
 
+/**
+ * 终态控制事实携带的熔断诊断：
+ * - worker 正常关闭路径写在 `details.notice`；
+ * - worker 异常退出的兜底路径写在顶层 `notice`。
+ *
+ * 只读控制事实本身，不读 normalized 展示投影。
+ */
+export function terminalNotice(content: unknown): string | null {
+  if (content === null || typeof content !== 'object' || Array.isArray(content)) return null
+  const record = content as Record<string, unknown>
+  const details =
+    record.details !== null && typeof record.details === 'object' && !Array.isArray(record.details)
+      ? (record.details as Record<string, unknown>)
+      : undefined
+  for (const candidate of [record.notice, details?.notice]) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) return candidate
+  }
+  return null
+}
+
 function isResourceKill(fact: RawLifecycleFact): boolean {
   return fact.closeCause !== undefined && RESOURCE_KILL_CAUSES.has(fact.closeCause)
 }
 
 /**
- * 生命周期判定消费 raw `control_fact` 行；notice 以同 refSeq 的 normalized
- * `SessionTerminated` 为准（raw 终态不携带 notice）。
+ * 生命周期判定与 notice 都只消费 raw `control_fact`（durable 事实）；
+ * normalized 行是给界面的事件投影，不参与恢复判定。
  */
 function readRawLifecycleFacts(messages: readonly SessionMessage[]): RawLifecycleFact[] {
   const facts: RawLifecycleFact[] = []
@@ -68,21 +88,28 @@ function readRawLifecycleFacts(messages: readonly SessionMessage[]): RawLifecycl
       !Array.isArray(record.closeInfo)
         ? (record.closeInfo as Record<string, unknown>)
         : undefined
+    const details =
+      record.details !== null &&
+      typeof record.details === 'object' &&
+      !Array.isArray(record.details)
+        ? (record.details as Record<string, unknown>)
+        : undefined
     const closeCause =
       typeof record.closeCause === 'string'
         ? record.closeCause
         : typeof closeInfo?.closeCause === 'string'
           ? closeInfo.closeCause
-          : undefined
+          : typeof details?.closeCause === 'string'
+            ? details.closeCause
+            : undefined
+    const notice = terminalNotice(record)
     facts.push({
       seq: message.seq,
       type,
       ...(typeof record.reason === 'string' ? { reason: record.reason } : {}),
       ...(closeCause === undefined ? {} : { closeCause }),
       ...(typeof closeInfo?.status === 'string' ? { closeStatus: closeInfo.status } : {}),
-      ...(typeof record.notice === 'string' && record.notice.length > 0
-        ? { notice: record.notice }
-        : {}),
+      ...(notice === null ? {} : { notice }),
       ...(record.interrupted === true ? { interrupted: true } : {}),
     })
   }
@@ -147,7 +174,7 @@ export function shouldContinueFromFacts(messages: readonly SessionMessage[]): bo
  * - 完成一轮之前只自动重启 1 次：从尾部向前扫，遇到第一个正常 TurnEnded 停止，
  *   途中已经出现过 1 条资源熔断终态就返回 false。
  *
- * notice 从同 refSeq 的 normalized SessionTerminated 读取：raw 终态不携带 notice。
+ * notice 从同一条控制事实读取（顶层 notice 或 details.notice），不读 normalized 投影。
  * 读失败在调用方按“不恢复”处理。
  */
 export function shouldRecoverResourceKillFromFacts(messages: readonly SessionMessage[]): boolean {
@@ -155,8 +182,7 @@ export function shouldRecoverResourceKillFromFacts(messages: readonly SessionMes
   const terminals = facts.filter((fact) => fact.type === SESSION_TERMINATED)
   const last = terminals[terminals.length - 1]
   if (!last || !isResourceKill(last)) return false
-  const notice = last.notice ?? normalizedTerminalNotice(messages, last.seq)
-  if (!notice) return false
+  if (!last.notice) return false
 
   const previousTerminal = terminals[terminals.length - 2]
   const generation = facts.filter(
@@ -179,25 +205,6 @@ export function shouldRecoverResourceKillFromFacts(messages: readonly SessionMes
   return resourceTerminals <= 1
 }
 
-function normalizedTerminalNotice(
-  messages: readonly SessionMessage[],
-  terminalSeq: number,
-): string | undefined {
-  for (const message of messages) {
-    if (
-      message.kind !== 'normalized' ||
-      message.contentType !== SESSION_TERMINATED ||
-      message.refSeq !== terminalSeq
-    )
-      continue
-    const content = message.content
-    if (content === null || typeof content !== 'object' || Array.isArray(content)) continue
-    const notice = (content as Record<string, unknown>).notice
-    if (typeof notice === 'string' && notice.trim().length > 0) return notice
-  }
-  return undefined
-}
-
 /** 读本机 Message Store 判断该会话是否应自动重启；读失败按不恢复处理。 */
 export function shouldRecoverResourceKill(sessionId: number, taskId: number): boolean {
   const storePath = sessionStorePath(taskId, sessionId)
@@ -205,7 +212,7 @@ export function shouldRecoverResourceKill(sessionId: number, taskId: number): bo
   let reader: SessionMessageReader | undefined
   try {
     reader = new SessionMessageReader(sessionId, storePath)
-    return shouldRecoverResourceKillFromFacts(reader.listAfterUnbounded(0))
+    return shouldRecoverResourceKillFromFacts(reader.listControlFacts(0))
   } catch (error) {
     console.error(`[recovery] resource kill classification failed for ${sessionId}:`, error)
     return false
