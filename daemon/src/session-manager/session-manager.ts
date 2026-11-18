@@ -16,8 +16,10 @@ import { ControlFactSchema } from '../session/message-projector'
 import { SessionMessageReader } from '../session/message-store/sqlite-store'
 import type { NormalizedSessionMessage } from '../session/message-store/types'
 import { normalizedSessionMessageToSequencedEvent } from '../session/normalized-message-event'
+import { shouldRecoverResourceKill } from '../session/restart-continuation'
 import type { RepoType } from '../utils/repo-type'
 import { ManagedRuntimeTerminatedError } from './managed-runtime-adapter'
+import { RecoveryTargetEndedError } from './session-prepare'
 
 export type PublicSessionStatus =
   | 'not_running'
@@ -46,6 +48,13 @@ export interface EnsureSessionRequest {
   sessionId: number
   taskId: number
   agentId: number
+  /** Daemon 本地资源熔断恢复：prepare 时校验任务/Agent 仍有效（内部字段，不走服务端协议）。 */
+  recovery?: boolean
+}
+
+export interface EnsureSessionOptions {
+  /** 跳过恢复分类，直接物化 runtime（Daemon 本地资源熔断恢复用）。 */
+  force?: boolean
 }
 
 export interface StopSessionRequest {
@@ -64,6 +73,8 @@ interface SessionEntry extends EnsureSessionRequest {
     lastStatus: 'ended' | 'failed'
     endedAt: number
     endedReason: string
+    /** 资源熔断/停滞恢复中：status() 对外报 preparing，直到重启或收敛。 */
+    recoveryPending?: boolean
   }
 }
 
@@ -141,6 +152,8 @@ function isSqliteLockError(error: unknown): boolean {
 export class SessionManager {
   private readonly entries = new Map<number, SessionEntry>()
   private readonly messageUsers = new Map<number, number>()
+  /** 服务端已请求停止的会话；只用于拦截资源熔断后的自动重启，不拦正常 ensure。 */
+  private readonly stoppedSessions = new Set<number>()
   private readonly operationLanes = new Map<number, Promise<void>>()
   private readonly prepare: SessionManagerOptions['prepare']
   private readonly now: () => number
@@ -186,7 +199,10 @@ export class SessionManager {
     this.messageStoreBusyTimeoutMs = options.messageStoreBusyTimeoutMs ?? 250
   }
 
-  async ensure(request: EnsureSessionRequest): Promise<
+  async ensure(
+    request: EnsureSessionRequest,
+    options: EnsureSessionOptions = {},
+  ): Promise<
     | {
         status: 'accepted'
         lastStatus: 'preparing' | 'idle'
@@ -223,16 +239,23 @@ export class SessionManager {
 
     // 没有 entry：可能只是 daemon 重启后的一次目标态恢复。只有确实有工作
     // （未收口 turn 或未消费 Task Event）才物化 runtime，否则直接确认，保持 idle。
-    const hasWork = this.classifyRecovery
-      ? await this.classifyRecovery(request).catch((error) => {
-          console.error(
-            `[session-manager] recovery classification failed for ${request.sessionId}:`,
-            error,
-          )
-          return true
-        })
-      : true
+    // force 是 Daemon 本地资源熔断恢复的显式意图，跳过这个分类。
+    const hasWork = options.force
+      ? true
+      : this.classifyRecovery
+        ? await this.classifyRecovery(request).catch((error) => {
+            console.error(
+              `[session-manager] recovery classification failed for ${request.sessionId}:`,
+              error,
+            )
+            return true
+          })
+        : true
     if (!hasWork) return { status: 'accepted', lastStatus: 'idle', disposition: 'noop' }
+
+    // 普通 ensure 是新的运行意图，清掉历史 stop 标记；recovery ensure 保留标记，
+    // 由 restartAfterResourceKill 在 ensure 之后再次检查，避免「检查后、ensure 前」漏 stop。
+    if (!request.recovery) this.stoppedSessions.delete(request.sessionId)
 
     const abort = new AbortController()
     const entry: SessionEntry = {
@@ -738,6 +761,8 @@ export class SessionManager {
   private stopDirect(
     request: StopSessionRequest,
   ): Promise<{ status: 'stopped' | 'already_stopped' }> {
+    // 停机/手工关闭都是最终意图：记下标记，资源熔断的自动重启看到就收敛为 ended。
+    this.stoppedSessions.add(request.sessionId)
     const entry = this.entries.get(request.sessionId)
     if (!entry) return Promise.resolve({ status: 'already_stopped' })
     if (entry.state === 'terminal') return Promise.resolve({ status: 'already_stopped' })
@@ -770,8 +795,10 @@ export class SessionManager {
       lastStatus: failed || protectedTermination ? 'failed' : 'ended',
       endedAt: this.now(),
       endedReason: failed || protectedTermination ? 'runtime_failed' : 'runtime_ended',
+      ...(protectedTermination ? { recoveryPending: true } : {}),
     }
-    this.onStatusChanged(sessionId, entry.terminal.lastStatus)
+    // 资源熔断/停滞先对外报 preparing：会话正在自动重启；收敛结束或放弃恢复时再报 ended/failed。
+    this.onStatusChanged(sessionId, protectedTermination ? 'preparing' : entry.terminal.lastStatus)
   }
 
   async failRuntime(sessionId: number): Promise<void> {
@@ -830,7 +857,7 @@ export class SessionManager {
           return {
             sessionId: sessionId,
             runtimePresent: false,
-            lastStatus: entry.terminal.lastStatus,
+            lastStatus: entry.terminal.recoveryPending ? 'preparing' : entry.terminal.lastStatus,
             endedAt: entry.terminal.endedAt,
             endedReason: entry.terminal.endedReason,
             checkpoint,
@@ -876,6 +903,94 @@ export class SessionManager {
     this.entries.delete(sessionId)
   }
 
+  /**
+   * 资源熔断/停滞关闭完成后，由 Daemon 本地决定是否自动重启。
+   *
+   * candidate 的 task/agent 来自关闭前捕获的 registry entry，不依赖 terminal entry
+   * 是否还在（preparing 不会被 ack，但保留防御）。判定只读本机 Message Store；
+   * 不恢复或 ensure 失败收敛 failed；已请求停止收敛 ended。
+   */
+  async restartAfterResourceKill(candidate: EnsureSessionRequest): Promise<void> {
+    const { sessionId, taskId, agentId } = candidate
+    if (this.stoppedSessions.delete(sessionId)) {
+      this.convergeTerminal(sessionId, taskId, agentId, 'ended', 'stopped')
+      return
+    }
+    const existing = this.entries.get(sessionId)
+    if (existing && existing.state !== 'terminal') return
+
+    let recover = false
+    try {
+      recover = shouldRecoverResourceKill(sessionId, taskId)
+    } catch (error) {
+      console.error(
+        `[session-manager] resource recovery classification failed for ${sessionId}:`,
+        error,
+      )
+      recover = false
+    }
+    if (!recover) {
+      this.convergeTerminal(sessionId, taskId, agentId, 'failed', 'runtime_failed')
+      return
+    }
+
+    if (existing) this.entries.delete(sessionId)
+    try {
+      await this.ensure({ sessionId, taskId, agentId, recovery: true }, { force: true })
+    } catch (error) {
+      console.error(`[session-manager] resource recovery failed for ${sessionId}:`, error)
+      this.convergeTerminal(sessionId, taskId, agentId, 'failed', 'runtime_failed')
+      return
+    }
+
+    // stop 可能落在「检查标记 → ensure」之间；ensure 后再次检查，停掉刚起来的 entry。
+    if (this.stoppedSessions.delete(sessionId)) {
+      try {
+        await this.stopDirect({ sessionId, reason: 'close' })
+      } catch {
+        /* best-effort */
+      }
+    }
+  }
+
+  private convergeTerminal(
+    sessionId: number,
+    taskId: number,
+    agentId: number,
+    status: 'ended' | 'failed',
+    reason: string,
+  ): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) {
+      // ensure 抛错时 entry 已被移除；补一个 terminal entry，让状态上报/ack 正常收口。
+      this.entries.set(sessionId, {
+        sessionId,
+        taskId,
+        agentId,
+        state: 'terminal',
+        runtime: null,
+        background: Promise.resolve(),
+        stopPromise: null,
+        abort: new AbortController(),
+        stoppingTerminal: null,
+        terminal: {
+          lastStatus: status,
+          endedAt: this.now(),
+          endedReason: reason,
+        },
+      })
+    } else if (entry.terminal) {
+      entry.terminal = {
+        lastStatus: status,
+        endedAt: entry.terminal.endedAt,
+        endedReason: reason,
+      }
+    } else {
+      return
+    }
+    this.onStatusChanged(sessionId, status)
+  }
+
   waitForBackground(sessionId: number): Promise<void> {
     return this.entries.get(sessionId)?.background ?? Promise.resolve()
   }
@@ -887,6 +1002,7 @@ export class SessionManager {
           sessionId: entry.sessionId,
           taskId: entry.taskId,
           agentId: entry.agentId,
+          ...(entry.recovery ? { recovery: true } : {}),
         },
         signal,
       )
@@ -904,6 +1020,16 @@ export class SessionManager {
       })
     } catch (error) {
       if (entry.state === 'stopping' && signal.aborted) return
+      if (error instanceof RecoveryTargetEndedError) {
+        entry.state = 'terminal'
+        entry.terminal = {
+          lastStatus: 'ended',
+          endedAt: this.now(),
+          endedReason: 'stopped',
+        }
+        this.onStatusChanged(entry.sessionId, 'ended')
+        return
+      }
       entry.state = 'terminal'
       entry.terminal = {
         lastStatus: 'failed',

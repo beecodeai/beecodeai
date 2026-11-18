@@ -6,7 +6,10 @@ import {
   SessionMessageReader,
   SessionMessageWriter,
 } from '../../src/session/message-store/sqlite-store'
-import { shouldContinueFromFacts } from '../../src/session/restart-continuation'
+import {
+  shouldContinueFromFacts,
+  shouldRecoverResourceKillFromFacts,
+} from '../../src/session/restart-continuation'
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -14,16 +17,39 @@ afterEach(async () => {
 })
 
 type Fact = Record<string, unknown>
-type RawEntry = { rawContentType: string; rawContent: unknown }
+type RawEntry = {
+  rawContentType: string
+  rawContent: unknown
+  normalizedNotice?: string
+}
 type Entry = Fact | RawEntry
 
-async function decide(facts: Entry[]): Promise<boolean> {
+async function decide(
+  facts: Entry[],
+  classify: typeof shouldContinueFromFacts = shouldContinueFromFacts,
+): Promise<boolean> {
   const dir = await mkdtemp(join(tmpdir(), 'restart-continuation-'))
   dirs.push(dir)
   const path = join(dir, 'store.sqlite')
   const writer = new SessionMessageWriter(1, path)
   for (const fact of facts) {
     const isRaw = 'rawContentType' in fact
+    const normalized =
+      isRaw && fact.normalizedNotice
+        ? [
+            {
+              runtimeType: 'test',
+              kind: 'normalized' as const,
+              contentType: 'SessionTerminated' as const,
+              refSeq: null,
+              content: JSON.stringify({
+                reason: 'closed',
+                closeCause: 'resource_killed',
+                notice: fact.normalizedNotice,
+              }),
+            },
+          ]
+        : []
     writer.append(
       {
         runtimeType: 'test',
@@ -32,13 +58,13 @@ async function decide(facts: Entry[]): Promise<boolean> {
         refSeq: null,
         content: JSON.stringify(isRaw ? fact.rawContent : fact),
       },
-      [],
+      normalized,
     )
   }
   writer.close()
   const reader = new SessionMessageReader(1, path)
   try {
-    return shouldContinueFromFacts(reader.listAfterUnbounded(0))
+    return classify(reader.listAfterUnbounded(0))
   } finally {
     reader.close()
   }
@@ -195,6 +221,117 @@ describe('shouldContinueFromFacts', () => {
         terminated('closed', 'daemon_shutdown', 'turn-running'),
         { rawContentType: 'user_prompt', rawContent: { role: 'user', content: 'continue' } },
       ]),
+    ).toBe(true)
+  })
+})
+
+function resourceTerminated(
+  closeCause: 'resource_killed' | 'stalled',
+  options: { status?: string; notice?: string | null; dead?: boolean } = {},
+): Fact {
+  const notice = options.notice === undefined ? '⚠️ 资源熔断' : options.notice
+  if (options.dead)
+    return {
+      type: 'SessionTerminated',
+      reason: 'dead',
+      closeCause,
+      ...(notice === null ? {} : { notice }),
+    }
+  return {
+    type: 'SessionTerminated',
+    reason: 'closed',
+    closeInfo: {
+      closeCause,
+      ...(options.status === undefined ? {} : { status: options.status }),
+    },
+    ...(notice === null ? {} : { notice }),
+  }
+}
+
+describe('shouldRecoverResourceKillFromFacts', () => {
+  it('resource kill during an open turn -> recover', async () => {
+    expect(
+      await decide(
+        [started, resourceTerminated('resource_killed', { status: 'turn-running' })],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(true)
+  })
+
+  it('dead close failure with top-level closeCause and open turn -> recover', async () => {
+    expect(
+      await decide(
+        [started, resourceTerminated('resource_killed', { dead: true })],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(true)
+  })
+
+  it('idle kill with a completed turn -> do not recover', async () => {
+    expect(
+      await decide(
+        [started, completed, resourceTerminated('resource_killed', { status: 'idle' })],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(false)
+  })
+
+  it('missing notice -> do not recover', async () => {
+    expect(
+      await decide(
+        [started, resourceTerminated('resource_killed', { notice: null })],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(false)
+  })
+
+  it('uses the normalized terminal notice when the raw terminal has none', async () => {
+    expect(
+      await decide(
+        [
+          started,
+          {
+            rawContentType: 'control_fact',
+            rawContent: {
+              type: 'SessionTerminated',
+              reason: 'closed',
+              closeInfo: { closeCause: 'resource_killed', status: 'turn-running' },
+            },
+            normalizedNotice: '⚠️ 资源熔断 notice',
+          },
+        ],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(true)
+  })
+
+  it('second resource kill before a completed turn -> do not recover', async () => {
+    expect(
+      await decide(
+        [
+          started,
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+        ],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(false)
+  })
+
+  it('resource kill after a completed turn resets the one-restart budget -> recover', async () => {
+    expect(
+      await decide(
+        [
+          started,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+          completed,
+          started,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+        ],
+        shouldRecoverResourceKillFromFacts,
+      ),
     ).toBe(true)
   })
 })

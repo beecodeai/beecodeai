@@ -324,6 +324,7 @@ describe('ResourceMonitor', () => {
 
     it('queues an interrupt warning and carries a kill notice into close details', async () => {
       const interrupts: Array<{ sessionId: number; dimension: string; notice: string }> = []
+      const killed: Array<{ sessionId: number; taskId: number; agentId: number }> = []
       let lastCpuUsec = 0
       const scope: RuntimeResourceScope = {
         sessionId: 434160,
@@ -354,7 +355,11 @@ describe('ResourceMonitor', () => {
           cpuSaturationRatio: 0.9,
           cpuOutputStallMs: 10,
         },
-        { onLog: () => {}, onInterrupt: (info) => interrupts.push(info) },
+        {
+          onLog: () => {},
+          onInterrupt: (info) => interrupts.push(info),
+          onKilled: (info) => killed.push(info),
+        },
       )
 
       await driveRounds(monitor, {
@@ -373,6 +378,7 @@ describe('ResourceMonitor', () => {
       expect(killCall.details?.closeCause).toBe('resource_killed')
       expect(String(killCall.details?.notice)).toContain('CPU 持续满载')
       expect(String(killCall.details?.notice)).toContain('被资源熔断终止')
+      expect(killed).toEqual([{ sessionId: 434160, taskId: 1013, agentId: 603396 }])
     })
 
     it('selects top consumer when multiple sessions are saturated', async () => {

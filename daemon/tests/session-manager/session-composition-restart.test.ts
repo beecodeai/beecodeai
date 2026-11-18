@@ -390,6 +390,88 @@ describe('Session composition restart boundary', () => {
     database.closeDatabase()
   })
 
+  it('force recovery opens the same session and injects the resource-kill notice without a new event', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-force-recovery-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
+    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
+
+    const storePath = join(dir, 'recovery-generation.sqlite')
+    const notice = '⚠️ 系统提醒：你的会话因「CPU 持续满载」被资源熔断终止。'
+    const writer = new SessionMessageWriter(335153, storePath)
+    writer.append(
+      {
+        runtimeType: 'claude',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({
+          type: 'SessionTerminated',
+          reason: 'closed',
+          closeInfo: { closeCause: 'resource_killed', status: 'turn-running' },
+          notice,
+        }),
+      },
+      [
+        {
+          runtimeType: 'claude',
+          kind: 'normalized',
+          contentType: 'SessionTerminated',
+          refSeq: null,
+          content: JSON.stringify({
+            reason: 'closed',
+            closeCause: 'resource_killed',
+            notice,
+          }),
+        },
+      ],
+    )
+    writer.close()
+
+    const prompt = vi.fn(async () => ({ disposition: 'accepted' as const }))
+    const createWorker = vi.fn(async () => ({
+      handle: { runtimeSessionId: 'runtime-1', prompt, close: vi.fn(async () => undefined) },
+      messageStorePath: storePath,
+      activate: vi.fn(async () => undefined),
+      abort: vi.fn(async () => undefined),
+      warnings: [],
+    }))
+    const built = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await built.manager.ensure(
+      { sessionId: 335153, taskId: 1013, agentId: 603396, recovery: true },
+      { force: true },
+    )
+    await built.manager.waitForBackground(335153)
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalled())
+    expect(prompt.mock.calls[0][0].text).toContain(notice)
+    database.closeDatabase()
+  })
+
   it('injects the restart continuation prompt when the previous generation was interrupted in flight', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-continuation-'))
     dirs.push(dir)

@@ -1,5 +1,16 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const recoveryMock = vi.hoisted(() => ({
+  shouldRecoverResourceKill: vi.fn(),
+}))
+
+vi.mock('../../src/session/restart-continuation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/session/restart-continuation')>()
+  return { ...actual, shouldRecoverResourceKill: recoveryMock.shouldRecoverResourceKill }
+})
+
 import { SessionManager } from '../../src/session-manager/session-manager'
+import { RecoveryTargetEndedError } from '../../src/session-manager/session-prepare'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -439,7 +450,7 @@ describe('SessionManager runtime observations', () => {
   })
 
   it.each(['resource_killed', 'stalled'] as const)(
-    'classifies protected termination %s as failed',
+    'reports protected termination %s as recovering preparing',
     async (reason) => {
       const manager = new SessionManager({
         prepare: async () => ({ status: () => 'idle', close: async () => undefined }),
@@ -447,7 +458,11 @@ describe('SessionManager runtime observations', () => {
       await manager.ensure({ sessionId: 990001, taskId: 1013, agentId: 603396 })
       await manager.waitForBackground(990001)
       manager.observeRuntimeTerminal(990001, reason)
-      expect(manager.status([990001]).sessions[0]?.lastStatus).toBe('failed')
+      expect(manager.status([990001]).sessions[0]).toMatchObject({
+        runtimePresent: false,
+        lastStatus: 'preparing',
+        endedReason: 'runtime_failed',
+      })
     },
   )
 
@@ -563,5 +578,99 @@ describe('SessionManager event wake ownership', () => {
     expect(wakeEvents).toHaveBeenCalledWith({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     expect(manager.eventsAvailable(335153)).toEqual({ status: 'accepted' })
     expect(wakeEvents).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('SessionManager resource kill recovery', () => {
+  beforeEach(() => {
+    recoveryMock.shouldRecoverResourceKill.mockReset()
+  })
+
+  async function managerWithTerminatedSession(
+    prepare = vi.fn(async () => ({
+      status: () => 'idle' as const,
+      close: async () => undefined,
+    })),
+  ) {
+    const manager = new SessionManager({ prepare })
+    await manager.ensure({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+    await manager.waitForBackground(990001)
+    manager.observeRuntimeTerminal(990001, 'resource_killed')
+    return { manager, prepare }
+  }
+
+  it('restarts the same session with recovery intent when classification says recover', async () => {
+    recoveryMock.shouldRecoverResourceKill.mockReturnValue(true)
+    const { manager, prepare } = await managerWithTerminatedSession()
+    await manager.restartAfterResourceKill({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+    await manager.waitForBackground(990001)
+    expect(prepare).toHaveBeenCalledTimes(2)
+    expect(prepare.mock.calls.at(-1)?.[0]).toMatchObject({
+      sessionId: 990001,
+      taskId: 1013,
+      agentId: 603396,
+      recovery: true,
+    })
+    expect(manager.status([990001]).sessions[0]?.lastStatus).toBe('idle')
+  })
+
+  it('converges failed when classification says not to recover', async () => {
+    recoveryMock.shouldRecoverResourceKill.mockReturnValue(false)
+    const { manager, prepare } = await managerWithTerminatedSession()
+    await manager.restartAfterResourceKill({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(manager.status([990001]).sessions[0]).toMatchObject({
+      runtimePresent: false,
+      lastStatus: 'failed',
+      endedReason: 'runtime_failed',
+    })
+    manager.acknowledgeStatus(990001, 'failed')
+    expect(manager.status([990001]).sessions[0]?.lastStatus).toBe('not_running')
+  })
+
+  it('converges ended when a stop was requested before the restart', async () => {
+    recoveryMock.shouldRecoverResourceKill.mockReturnValue(true)
+    const { manager, prepare } = await managerWithTerminatedSession()
+    await manager.stop({ sessionId: 990001, reason: 'close' })
+    await manager.restartAfterResourceKill({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(manager.status([990001]).sessions[0]).toMatchObject({
+      runtimePresent: false,
+      lastStatus: 'ended',
+      endedReason: 'stopped',
+    })
+  })
+
+  it('converges failed when ensure throws', async () => {
+    recoveryMock.shouldRecoverResourceKill.mockReturnValue(true)
+    const { manager, prepare } = await managerWithTerminatedSession()
+    manager.beginDrain()
+    await manager.restartAfterResourceKill({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(manager.status([990001]).sessions[0]).toMatchObject({
+      runtimePresent: false,
+      lastStatus: 'failed',
+      endedReason: 'runtime_failed',
+    })
+  })
+
+  it('converges ended when the recovery prepare guard ends the target', async () => {
+    recoveryMock.shouldRecoverResourceKill.mockReturnValue(true)
+    const prepare = vi
+      .fn()
+      .mockResolvedValueOnce({ status: () => 'idle' as const, close: async () => undefined })
+      .mockRejectedValueOnce(new RecoveryTargetEndedError('task closed'))
+    const manager = new SessionManager({ prepare })
+    await manager.ensure({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+    await manager.waitForBackground(990001)
+    manager.observeRuntimeTerminal(990001, 'resource_killed')
+    await manager.restartAfterResourceKill({ sessionId: 990001, taskId: 1013, agentId: 603396 })
+    await manager.waitForBackground(990001)
+    expect(prepare).toHaveBeenCalledTimes(2)
+    expect(manager.status([990001]).sessions[0]).toMatchObject({
+      runtimePresent: false,
+      lastStatus: 'ended',
+      endedReason: 'stopped',
+    })
   })
 })

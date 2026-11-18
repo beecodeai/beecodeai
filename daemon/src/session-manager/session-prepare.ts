@@ -12,6 +12,14 @@ import type {
 } from './server-client'
 import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
 
+/** 资源熔断恢复时，任务已关闭或 Agent 已停用：收敛 ended，不按 prepare 失败处理。 */
+export class RecoveryTargetEndedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'RecoveryTargetEndedError'
+  }
+}
+
 export interface SessionMaterialization {
   context: ExecutionContext
   credentials: CredentialMaterialization[]
@@ -78,6 +86,17 @@ export function createSessionPrepare<TPreflight = void>(
       signal,
     )
     throwIfAborted(signal)
+
+    // 资源熔断恢复专用：任务已关闭或 Agent 已停用时，不再物化 runtime；
+    // 由 SessionManager 收敛 ended（不是 prepare 失败）。
+    if (
+      request.recovery &&
+      (context.task.status !== 'open' || !context.task.agentIds.includes(request.agentId))
+    ) {
+      throw new RecoveryTargetEndedError(
+        `recovery target ended: task=${context.task.status} agentActive=${context.task.agentIds.includes(request.agentId)}`,
+      )
+    }
 
     // 上次准备时落盘的副本按当前 tasks.credentialIds 裁剪：撤回后即使 daemon 离线，下次准备也清掉。
     await options.pruneCredentials?.(request, context.task.credentialIds)

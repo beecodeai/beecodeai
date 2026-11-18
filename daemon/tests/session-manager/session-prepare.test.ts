@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ResourceMaterializationError } from '../../src/session-manager/resource-materialization'
-import { createSessionPrepare } from '../../src/session-manager/session-prepare'
+import {
+  createSessionPrepare,
+  RecoveryTargetEndedError,
+} from '../../src/session-manager/session-prepare'
 
 const context = {
   session: { id: 335153, taskId: 1013, agentId: 603396, computerId: 859458 },
@@ -183,5 +186,35 @@ describe('createSessionPrepare', () => {
     expect(error).toBeInstanceOf(ResourceMaterializationError)
     expect((error as Error).cause).toBeInstanceOf(Error)
     expect(((error as Error).cause as Error).message).toBe(detail)
+  })
+
+  it.each([
+    ['task closed', { status: 'closed', agentIds: [603396] }],
+    ['agent inactive', { status: 'open', agentIds: [] }],
+  ] as const)('recovery guard converges ended when %s', async (_name, task) => {
+    const openRuntime = vi.fn()
+    const prepare = createSessionPrepare({
+      server: {
+        getExecutionContext: async () => ({
+          ...context,
+          agent: { ...context.agent, providerId: null },
+          task: { credentialIds: [], ...task },
+          repo: { ...context.repo, credentialIds: [] },
+          referencedRepos: [],
+        }),
+        materializeCredential: vi.fn(),
+        materializeProvider: vi.fn(),
+      },
+      materialize: vi.fn(),
+      openRuntime,
+    })
+
+    await expect(
+      prepare(
+        { sessionId: 335153, taskId: 1013, agentId: 603396, recovery: true },
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(RecoveryTargetEndedError)
+    expect(openRuntime).not.toHaveBeenCalled()
   })
 })

@@ -22,6 +22,9 @@ export class DaemonRuntimeHost {
   private resourceMonitor: ResourceMonitor | null = null
   private coordinator: CircuitBreakerCoordinator | null = null
   private stallDetector: StallDetector | null = null
+  private resourceKilledHandler:
+    | ((info: { sessionId: number; taskId: number; agentId: number }) => void)
+    | undefined
 
   constructor(idleTimeoutMs?: number) {
     const registryOpts: SessionRegistryOptions = {}
@@ -53,6 +56,13 @@ ${error.stack}`
 
   setDaemonBaseUrl(port: number): void {
     setRuntimeWorkerDaemonBaseUrl(`http://127.0.0.1:${port}`)
+  }
+
+  /** 资源监控/停滞检测关闭尝试结束后的本地恢复入口（Daemon composition 注入）。 */
+  setResourceKilledHandler(
+    handler: (info: { sessionId: number; taskId: number; agentId: number }) => void,
+  ): void {
+    this.resourceKilledHandler = handler
   }
 
   async prepareResources(): Promise<void> {
@@ -124,6 +134,7 @@ ${error.stack}`
         getRuntimeType: (sessionId) => this.getRuntimeType(sessionId),
         onInterrupt: ({ sessionId, notice }) =>
           this.registry.enqueueSessionNotice(sessionId, notice),
+        onKilled: (info) => this.resourceKilledHandler?.(info),
       },
     )
 
@@ -137,6 +148,7 @@ ${error.stack}`
     this.stallDetector.setOnInterrupt(({ sessionId, notice }) => {
       this.registry.enqueueSessionNotice(sessionId, notice)
     })
+    this.stallDetector.setOnKilled((info) => this.resourceKilledHandler?.(info))
 
     // 创建 Coordinator 并注册两个检测器
     this.coordinator = new CircuitBreakerCoordinator(this.registry, {

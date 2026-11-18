@@ -177,6 +177,11 @@ export interface ResourceMonitorCallbacks {
     dimension: CircuitBreakerDimension
     notice: string
   }) => void
+  /**
+   * kill 的关闭尝试结束（成功或抛错）后回调；task/agent 来自关闭前捕获的 entry。
+   * 只用于 Daemon 本地资源熔断恢复，best-effort。
+   */
+  onKilled?: (info: { sessionId: number; taskId: number; agentId: number }) => void
 }
 
 // ─── 纯函数 ────────────────────────────────────────────────────────
@@ -1101,6 +1106,17 @@ export class ResourceMonitor {
       })
     } catch {
       cleanupOutcome = undefined
+    }
+    if (entry) {
+      try {
+        this.callbacks.onKilled?.({
+          sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
+        })
+      } catch {
+        /* best-effort */
+      }
     }
     if (entry && this.callbacks.onAudit) {
       await this.callbacks

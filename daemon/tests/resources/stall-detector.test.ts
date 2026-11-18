@@ -343,6 +343,8 @@ describe('StallDetector', () => {
         makeFakeGuard(),
         makeTestConfig({ quietHotOutputStallMs: 1, graceMs: 10_000 }),
       )
+      const killed: number[] = []
+      sd.setOnKilled((info) => killed.push(info.sessionId))
       await sd.evaluate()
       await new Promise((r) => setTimeout(r, 10))
       const proposals = await sd.evaluate()
@@ -354,6 +356,7 @@ describe('StallDetector', () => {
       expect(call?.details?.closeCause).toBe('stalled')
       expect(String(call?.details?.notice)).toContain('长时间无新输出但持续占用 CPU')
       expect(String(call?.details?.notice)).toContain('被资源熔断终止')
+      expect(killed).toEqual([335153])
     })
   })
 

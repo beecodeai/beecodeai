@@ -247,6 +247,14 @@ export class Daemon {
       pruneCredentials: (request, declaredIds) => credentials.prune(request, declaredIds),
       onStatusChanged: () => statusReporter.changed(),
     }).manager
+    runtimeHost.setResourceKilledHandler((candidate) => {
+      void sessionManager.restartAfterResourceKill(candidate).catch((error) => {
+        console.error(
+          `[daemon] resource recovery dispatch failed for ${candidate.sessionId}:`,
+          error,
+        )
+      })
+    })
     const serverClient = (): SessionServerClient => {
       if (!startupComputerConfig.valid) throw new Error('Computer configuration is unavailable')
       return new SessionServerClient({
@@ -298,7 +306,11 @@ export class Daemon {
       if (event.type !== 'SessionTerminated') return
       const fact = event.fact
       if (fact.reason === 'dead') {
-        sessionManager.observeRuntimeTerminal(event.sessionId, fact.code ?? 'runtime_failed', true)
+        sessionManager.observeRuntimeTerminal(
+          event.sessionId,
+          fact.closeCause ?? fact.closeInfo?.closeCause ?? fact.code ?? 'runtime_failed',
+          true,
+        )
         return
       }
       sessionManager.observeRuntimeTerminal(event.sessionId, fact.closeInfo?.closeCause ?? 'closed')

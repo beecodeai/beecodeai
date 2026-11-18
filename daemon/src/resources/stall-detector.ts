@@ -72,6 +72,8 @@ export class StallDetector {
   private onKillAudit?: (sessionId: number, metrics: Record<string, number | string>) => void
   /** interrupt 已执行时投递预警（Task 43445）；best-effort。 */
   private onInterrupt?: (info: { sessionId: number; notice: string }) => void
+  /** kill 的关闭尝试结束后通知 Daemon 本地恢复；task/agent 来自关闭前捕获的 entry。 */
+  private onKilled?: (info: { sessionId: number; taskId: number; agentId: number }) => void
 
   constructor(
     registry: SessionRegistry,
@@ -114,6 +116,11 @@ export class StallDetector {
   /** 设置 interrupt 预警回调（Task 43445）。 */
   setOnInterrupt(cb: (info: { sessionId: number; notice: string }) => void): void {
     this.onInterrupt = cb
+  }
+
+  /** 设置关闭尝试结束后的本地恢复回调。 */
+  setOnKilled(cb: (info: { sessionId: number; taskId: number; agentId: number }) => void): void {
+    this.onKilled = cb
   }
 
   stop(): void {
@@ -354,6 +361,17 @@ export class StallDetector {
       })
     } catch {
       cleanupOutcome = undefined
+    }
+    if (entry) {
+      try {
+        this.onKilled?.({
+          sessionId,
+          taskId: entry.taskId,
+          agentId: entry.agentId,
+        })
+      } catch {
+        /* best-effort */
+      }
     }
     this.sessionStates.delete(sessionId)
     this.log(`[StallDetector] killed session ${sessionId} (type=${type})`)

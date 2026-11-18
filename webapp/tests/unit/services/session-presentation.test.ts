@@ -27,6 +27,19 @@ describe('canonical Session presentation', () => {
     expect(presentation.label).toBe(label)
   })
 
+  it('explains preparing as starting, not as waiting for the next message', () => {
+    const presentation = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: 'preparing',
+      lastStatusAt: 100,
+      reachability: 'online',
+    })
+    expect(presentation.label).toBe('启动中')
+    expect(presentation.detail).toContain('正在启动')
+    expect(presentation.detail).not.toContain('下一条消息')
+  })
+
   it.each(['not_running', 'ended'] as const)(
     'explains that active + online + %s will resume instead of calling it closed',
     (lastStatus) => {

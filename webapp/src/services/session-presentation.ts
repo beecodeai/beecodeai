@@ -109,7 +109,7 @@ function stateDetail(
   if (state === 'closed' && lastStatus === 'ended')
     return `编程引擎已结束，后续消息可重新启动 · ${lastKnownText}`
   if (state === 'starting' && lastStatus === 'preparing')
-    return `编程引擎当前未运行，下一条消息会重新启动 · ${lastKnownText}`
+    return `编程引擎正在启动 · ${lastKnownText}`
   return lastKnownText
 }
 
