@@ -46,6 +46,12 @@ describe('DSH app plugin source', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).not.toContain('childParents.get(sessionId)')
   })
 
+  it('kills active background jobs on cancel', () => {
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain("ctx.get('jobs')")
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('jobs.list(sessionId)')
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain("jobs.kill(job.id, sessionId, 'user')")
+  })
+
   it('syncs the session model selection before bridging the DSH default model', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('agentDefaultModel')
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('desiredModelSelection')

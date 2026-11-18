@@ -355,6 +355,31 @@ export function apply(ctx, config) {
           }
         }
       }
+      // 后台命令：agent.cancel 触及不到 job，按本会话活跃 job 逐个 kill。
+      if (typeof ctx.get === 'function') {
+        let jobs
+        try {
+          jobs = ctx.get('jobs')
+        } catch (_jobsError) {
+          jobs = undefined
+        }
+        if (jobs && typeof jobs.list === 'function' && typeof jobs.kill === 'function') {
+          let owned
+          try {
+            owned = jobs.list(sessionId)
+          } catch (_listError) {
+            owned = []
+          }
+          for (const job of owned) {
+            if (!job || (job.status !== 'running' && job.status !== 'stopping')) continue
+            try {
+              jobs.kill(job.id, sessionId, 'user')
+            } catch (_killError) {
+              // 单个 job 取消失败不阻塞其余 job。
+            }
+          }
+        }
+      }
       return { sessionId: sessionId, cancelled: true }
     },
     shutdown: async () => {

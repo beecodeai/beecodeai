@@ -8,6 +8,8 @@
  * - `ContinuationRequested`：本 turn 终态后要入队的合成 prompt；框架缓存后并入 `TurnEnded`。
  * - `SubagentActivityChanged`：会话是否有活跃后台子代理；框架据此在有子代理时保持「运行中」，
  *   并让无 turn 时的中断能投递给子代理。
+ * - `JobActivityChanged`：会话是否有活跃后台命令（DSH job）；框架据此在有命令时保持「运行中」，
+ *   并让无 turn 时的中断能投递给后台命令。
  *
  * **不要给 RuntimeOutput 加字段**（历史教训：turnStarted / continuationPrompt 曾作为信封字段）。
  */
@@ -15,6 +17,7 @@
 import {
   CONTINUATION_REQUESTED,
   INPUT_CONSUMED,
+  JOB_ACTIVITY_CHANGED,
   SUBAGENT_ACTIVITY_CHANGED,
   TURN_STARTED,
 } from '../../session/control-facts'
@@ -39,6 +42,14 @@ export function inputConsumedOutput(inputId: string): RuntimeOutput {
 export function subagentActivityOutput(active: boolean): RuntimeOutput {
   return {
     raw: { type: SUBAGENT_ACTIVITY_CHANGED, active },
+    normalized: [],
+    rawContentType: 'control_fact',
+  }
+}
+
+export function jobActivityOutput(active: boolean): RuntimeOutput {
+  return {
+    raw: { type: JOB_ACTIVITY_CHANGED, active },
     normalized: [],
     rawContentType: 'control_fact',
   }

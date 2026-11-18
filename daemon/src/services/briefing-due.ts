@@ -16,7 +16,7 @@ export function createBriefingDueCandidateHandler(options: {
   return (sessionId) => {
     const entry = options.registry.get(sessionId)
     if (!entry || entry.turnQueue.isClosed()) return
-    if (entry.turnActive || entry.subagentActive) return
+    if (entry.turnActive || entry.subagentActive || entry.jobActive) return
     if (!entry.turnQueue.isEmpty()) return
     const batchesDrained = entry.batchesDrained
     void options

@@ -19,6 +19,8 @@ function makeFakeRegistry() {
       taskId: number
       agentId: number
       status: string
+      turnActive: boolean
+      subagentActive: boolean
       lastActiveAt: number
       lastTurnAt?: number
       lastRuntimeOutputAt: number
@@ -66,6 +68,8 @@ function makeFakeRegistry() {
         appendCount?: number
         taskId?: number
         agentId?: string
+        turnActive?: boolean
+        subagentActive?: boolean
       } = {},
     ) {
       const now = Date.now()
@@ -74,6 +78,8 @@ function makeFakeRegistry() {
         taskId: opts.taskId ?? 'task-1',
         agentId: opts.agentId ?? 'agent-1',
         status: opts.status ?? 'turn-running',
+        turnActive: opts.turnActive ?? true,
+        subagentActive: opts.subagentActive ?? false,
         lastActiveAt: now,
         lastTurnAt: opts.lastTurnAt ?? now - 900_000, // 15min ago
         lastRuntimeOutputAt: opts.lastRuntimeOutputAt ?? 0,
@@ -221,6 +227,48 @@ describe('StallDetector', () => {
       const sd = new StallDetector(registry, null, makeTestConfig())
       const proposals = await sd.evaluate()
       expect(proposals).toHaveLength(0)
+    })
+
+    it('excludes a session kept running only by a background job', async () => {
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(335153, {
+        status: 'turn-running',
+        turnActive: false,
+        subagentActive: false,
+        lastTurnAt: Date.now() - 900_000,
+        lastAppendAt: 0,
+      })
+      const guard = makeFakeGuard()
+      const sd = new StallDetector(
+        registry,
+        guard,
+        makeTestConfig({ quietHotOutputStallMs: 1, graceMs: 10000 }),
+      )
+      await sd.evaluate()
+      await new Promise((r) => setTimeout(r, 10))
+      const proposals = await sd.evaluate()
+      expect(proposals).toHaveLength(0)
+    })
+
+    it('still detects a session kept running by an active subagent', async () => {
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(335153, {
+        status: 'turn-running',
+        turnActive: false,
+        subagentActive: true,
+        lastTurnAt: Date.now() - 900_000,
+        lastAppendAt: 0,
+      })
+      const guard = makeFakeGuard()
+      const sd = new StallDetector(
+        registry,
+        guard,
+        makeTestConfig({ quietHotOutputStallMs: 1, graceMs: 10000 }),
+      )
+      await sd.evaluate()
+      await new Promise((r) => setTimeout(r, 10))
+      const proposals = await sd.evaluate()
+      expect(proposals.filter((p) => p.metrics.stallType === 'quiet-hot').length).toBeGreaterThan(0)
     })
 
     it('does not trigger when lastTurnAt is missing', async () => {

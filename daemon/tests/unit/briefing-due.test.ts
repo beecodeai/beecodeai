@@ -25,6 +25,7 @@ function makeEntry(): SessionEntry {
     lastActiveAt: Date.now(),
     turnActive: false,
     subagentActive: false,
+    jobActive: false,
     batchesDrained: 0,
   }
 }

@@ -118,6 +118,8 @@ export interface SessionEntry {
   turnActive: boolean
   /** 是否有活跃后台子代理（只有 DSH 会置 true）；有子代理时不显示空闲。 */
   subagentActive: boolean
+  /** 是否有活跃后台命令（DSH job）；有命令时不显示空闲。 */
+  jobActive: boolean
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
   openingPromise?: Promise<void>
   /** First close owns the durable cause and cleanup; concurrent callers share this promise. */

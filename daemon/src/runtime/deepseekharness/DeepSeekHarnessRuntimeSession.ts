@@ -9,6 +9,7 @@ import type {
 } from '../interface'
 import {
   inputConsumedOutput,
+  jobActivityOutput,
   subagentActivityOutput,
   turnStartedOutput,
 } from '../shared/turn-started'
@@ -78,6 +79,11 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
    * 首个启动和最后结束的往往不是同一个，按 childId 记账会漏掉归零，会话就永久「运行中」。
    */
   private subagentActive = false
+  /**
+   * 活跃的后台命令（DSH job）id 集合；由 `job/registered` / `job/settled` 维护。
+   * 用集合而不是布尔，逐条消费所有命令的起止；0 ↔ >0 跃迁时产一条 `JobActivityChanged`。
+   */
+  private readonly activeJobs = new Set<string>()
   /** 已产过 `InputConsumed` 的 inputId，保证同一输入只落一条 durable 回执。 */
   private readonly consumedInputIds = new Set<string>()
   /** 等「这条 inputId 已受理」的 settle 函数：prompt() 用它和回包竞速。 */
@@ -187,9 +193,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (this.status === 'closing' || this.status === 'dead') return { settled: true }
     const active = this.activeTurn
     if (active === null) {
-      // 父 turn 已结束、后台子代理仍在跑：本轮没有终态可等，投递取消后立即返回；
-      // 子代理结束后状态由 `subagent/end` 自然回落。
-      if (!this.subagentActive) return { settled: true }
+      // 父 turn 已结束、仍有后台子代理或后台命令在跑：本轮没有终态可等，投递取消后立即返回；
+      // 子代理 / 命令结束后状态自然回落。
+      if (!this.subagentActive && this.activeJobs.size === 0) return { settled: true }
       try {
         await withDeepSeekHarnessTimeout(
           this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
@@ -344,6 +350,14 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         case 'tool/result':
           this.pushToolResult(data, raw)
           return
+        case 'job/registered':
+          this.onJobEvent(data, true)
+          this.pushRawOnly(raw)
+          return
+        case 'job/settled':
+          this.onJobEvent(data, false)
+          this.pushRawOnly(raw)
+          return
         case 'request/context':
           if (typeof data.contextWindow === 'number') this.contextWindow = data.contextWindow
           this.pushRawOnly(raw)
@@ -418,6 +432,18 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (active === this.subagentActive) return
     this.subagentActive = active
     this.push(subagentActivityOutput(active))
+  }
+
+  /** 后台命令起止：维护活跃集合，只在 0 ↔ >0 跃迁时产一条状态信号。 */
+  private onJobEvent(data: Record<string, unknown>, active: boolean): void {
+    const jobId = data.jobId
+    if (typeof jobId !== 'string' || jobId.length === 0) return
+    const wasEmpty = this.activeJobs.size === 0
+    if (active) this.activeJobs.add(jobId)
+    else this.activeJobs.delete(jobId)
+    const isEmpty = this.activeJobs.size === 0
+    if (wasEmpty === isEmpty) return
+    this.push(jobActivityOutput(!isEmpty))
   }
 
   private onStatus(params: Record<string, unknown>): void {
@@ -548,6 +574,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   private onProcessClosed(error: Error | undefined): void {
     this.dead = true
     this.subagentActive = false
+    this.activeJobs.clear()
     if (this.status !== 'closing') this.status = 'dead'
     if (error && !this.closeRequested && this.interruptFailure === undefined) {
       this.runtimeFailure = error

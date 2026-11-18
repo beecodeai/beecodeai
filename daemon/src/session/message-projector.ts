@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import {
   INPUT_CONSUMED,
+  JOB_ACTIVITY_CHANGED,
   LIFECYCLE_CONTENT_TYPE,
   SESSION_TERMINATED,
   SUBAGENT_ACTIVITY_CHANGED,
@@ -80,12 +81,20 @@ const SubagentActivityChangedFactSchema = z
   })
   .strict()
 
+const JobActivityChangedFactSchema = z
+  .object({
+    type: z.literal(JOB_ACTIVITY_CHANGED),
+    active: z.boolean(),
+  })
+  .strict()
+
 export const ControlFactSchema = z.discriminatedUnion('type', [
   TurnStartedFactSchema,
   TurnEndedFactSchema,
   SessionTerminalFactSchema,
   InputConsumedFactSchema,
   SubagentActivityChangedFactSchema,
+  JobActivityChangedFactSchema,
 ])
 
 export type TurnStartedFact = z.infer<typeof TurnStartedFactSchema>
@@ -93,6 +102,7 @@ export type TurnEndedFact = z.infer<typeof TurnEndedFactSchema>
 export type SessionTerminalFact = z.infer<typeof SessionTerminalFactSchema>
 export type InputConsumedFact = z.infer<typeof InputConsumedFactSchema>
 export type SubagentActivityChangedFact = z.infer<typeof SubagentActivityChangedFactSchema>
+export type JobActivityChangedFact = z.infer<typeof JobActivityChangedFactSchema>
 
 export interface ProjectionEffects {
   broadcast(message: NormalizedSessionMessage): void
@@ -102,13 +112,15 @@ export interface ProjectionEffects {
   onTerminal(fact: SessionTerminalFact): void
   onInputConsumed?(fact: InputConsumedFact): void
   onSubagentActivity(fact: SubagentActivityChangedFact): void
+  onJobActivity(fact: JobActivityChangedFact): void
   onControlFact?(
     fact:
       | TurnStartedFact
       | TurnEndedFact
       | SessionTerminalFact
       | InputConsumedFact
-      | SubagentActivityChangedFact,
+      | SubagentActivityChangedFact
+      | JobActivityChangedFact,
     seq: number,
   ): void
 }
@@ -184,6 +196,8 @@ export class MessageProjector {
         this.effects.onInputConsumed?.(fact)
       } else if (fact.type === SUBAGENT_ACTIVITY_CHANGED) {
         this.effects.onSubagentActivity(fact)
+      } else if (fact.type === JOB_ACTIVITY_CHANGED) {
+        this.effects.onJobActivity(fact)
       } else {
         // 只剩 SessionTerminated；以后新增事实必须先显式分支，禁止落到终态
         this.effects.onTerminal(fact)

@@ -10,6 +10,7 @@ import { buildReplyReminder } from '../services/reply-reminder'
 import {
   CONTINUATION_REQUESTED,
   INPUT_CONSUMED,
+  JOB_ACTIVITY_CHANGED,
   SESSION_TERMINATED,
   SUBAGENT_ACTIVITY_CHANGED,
   TURN_ENDED,
@@ -18,6 +19,7 @@ import {
 } from './control-facts'
 import {
   type InputConsumedFact,
+  type JobActivityChangedFact,
   MessageProjector,
   type ProjectionEffects,
   type SessionTerminalFact,
@@ -96,6 +98,11 @@ function controlFactText(output: { raw: unknown }): string | undefined {
   return typeof text === 'string' && text.length > 0 ? text : undefined
 }
 
+/** 会话是否还有后台工作在跑（后台子代理或后台命令）；有则不显示空闲。 */
+function hasBackgroundWork(entry: SessionEntry): boolean {
+  return entry.subagentActive || entry.jobActive
+}
+
 /** 一个 turn 真正开始：状态、活跃时间与空闲计时都从这里推进（唯一的 turn 开始驱动）。 */
 function applyTurnStarted(
   entry: SessionEntry,
@@ -130,8 +137,8 @@ function applyTurnEnded(
   // push 之后执行，driver 被唤醒时这些 prompt 已在 TurnQueue 里。
   try {
     if (fact.outcome === 'turn-error') {
-      // 有活跃子代理时顶部仍显示「运行中」；错误由结果消息 / onTurnError 呈现。
-      entry.status = entry.subagentActive ? 'turn-running' : 'turn-error'
+      // 还有后台工作（子代理 / 后台命令）时顶部仍显示「运行中」；错误由结果消息 / onTurnError 呈现。
+      entry.status = hasBackgroundWork(entry) ? 'turn-running' : 'turn-error'
       cleanup.onStatusChange?.(entry.sessionId, entry.status)
       cleanup.scheduleIdleTimer?.(entry.sessionId)
       if (fact.errorMessage) {
@@ -143,7 +150,7 @@ function applyTurnEnded(
       return
     }
 
-    entry.status = entry.subagentActive ? 'turn-running' : 'idle'
+    entry.status = hasBackgroundWork(entry) ? 'turn-running' : 'idle'
     cleanup.onStatusChange?.(entry.sessionId, entry.status)
     cleanup.scheduleIdleTimer?.(entry.sessionId)
 
@@ -174,7 +181,7 @@ function applyTurnEnded(
     }
 
     // 收口检查与回复提醒独立：两者各自入队，由 driver 合并成一条 prompt。
-    if (!entry.turnQueue.isClosed() && !entry.subagentActive) {
+    if (!entry.turnQueue.isClosed() && !hasBackgroundWork(entry)) {
       try {
         cleanup.onBriefingDueCandidate?.(entry.sessionId)
       } catch (error) {
@@ -201,10 +208,40 @@ function applySubagentActivity(
       entry.status = 'turn-running'
       cleanup.onStatusChange?.(entry.sessionId, entry.status)
     }
-  } else if (!entry.turnActive && entry.status === 'turn-running') {
+  } else if (!entry.turnActive && !entry.jobActive && entry.status === 'turn-running') {
     entry.status = 'idle'
     cleanup.onStatusChange?.(entry.sessionId, entry.status)
-    // 最后一个后台子代理结束、父 turn 已经不在跑：这也是一个真正的「停下」。
+    // 最后一个后台子代理结束、父 turn 与后台命令都不在跑：这也是一个真正的「停下」。
+    if (!entry.turnQueue.isClosed()) {
+      try {
+        cleanup.onBriefingDueCandidate?.(entry.sessionId)
+      } catch (error) {
+        console.error('[buffer-sink] briefing due candidate failed', error)
+      }
+    }
+  }
+  cleanup.scheduleIdleTimer?.(entry.sessionId)
+}
+
+/**
+ * 后台命令活跃性跃迁：有命令就不显示空闲（idle / turn-error 都切到运行中）；
+ * 最后一个命令结束、且没有在跑 turn、也没有活跃子代理时回 idle。
+ */
+function applyJobActivity(
+  entry: SessionEntry,
+  cleanup: BufferSinkCleanup,
+  fact: JobActivityChangedFact,
+): void {
+  entry.jobActive = fact.active
+  if (fact.active) {
+    if (entry.status === 'idle' || entry.status === 'turn-error') {
+      entry.status = 'turn-running'
+      cleanup.onStatusChange?.(entry.sessionId, entry.status)
+    }
+  } else if (!entry.turnActive && !entry.subagentActive && entry.status === 'turn-running') {
+    entry.status = 'idle'
+    cleanup.onStatusChange?.(entry.sessionId, entry.status)
+    // 最后一个后台命令结束、父 turn 与子代理都不在跑：也是一个真正的「停下」。
     if (!entry.turnQueue.isClosed()) {
       try {
         cleanup.onBriefingDueCandidate?.(entry.sessionId)
@@ -273,9 +310,10 @@ function createProjectionEffects(
     onInputConsumed: (fact: InputConsumedFact) =>
       cleanup.onInputConsumed?.(entry.sessionId, fact.inputId),
     onSubagentActivity: (fact) => applySubagentActivity(entry, cleanup, fact),
+    onJobActivity: (fact) => applyJobActivity(entry, cleanup, fact),
     onControlFact: (fact, seq) => {
-      // InputConsumed 是内部回执，不进 Webapp 消息流；SubagentActivityChanged 要投影成时间线事件。
-      if (fact.type !== INPUT_CONSUMED) {
+      // InputConsumed / JobActivityChanged 是内部事实，不进 Webapp 消息流；SubagentActivityChanged 要投影成时间线事件。
+      if (fact.type !== INPUT_CONSUMED && fact.type !== JOB_ACTIVITY_CHANGED) {
         entry.buffer.broadcast({
           sessionId: entry.sessionId,
           seq,
@@ -348,6 +386,12 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         if (controlFactType(output) === SUBAGENT_ACTIVITY_CHANGED) {
           const active = (output.raw as { active?: unknown } | null)?.active === true
           applySubagentActivity(entry, cleanup, { type: SUBAGENT_ACTIVITY_CHANGED, active })
+          return
+        }
+        // 后台命令活跃性同样只驱动会话状态。
+        if (controlFactType(output) === JOB_ACTIVITY_CHANGED) {
+          const active = (output.raw as { active?: unknown } | null)?.active === true
+          applyJobActivity(entry, cleanup, { type: JOB_ACTIVITY_CHANGED, active })
           return
         }
         // 续跑信号无落点，忽略（该路径不支持合成续跑）。

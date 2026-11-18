@@ -19,6 +19,7 @@ function makeEntry(): SessionEntry {
     status: 'turn-running',
     turnActive: false,
     subagentActive: false,
+    jobActive: false,
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,
     lastActiveAt: Date.now(),

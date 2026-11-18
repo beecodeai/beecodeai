@@ -149,6 +149,12 @@ export class StallDetector {
     const turnRunningEntries = this.registry.listTurnRunningEntries()
 
     for (const entry of turnRunningEntries) {
+      // 排除「仅后台命令撑起的运行中」：它不是 turn 进度停滞，避免 CPU 密的后台命令被
+      // quiet-hot 误判 kill；真实 turn 与活跃子代理仍进入检测（子代理卡死靠这里救援）。
+      if (!entry.turnActive && !entry.subagentActive) {
+        this.sessionStates.delete(entry.sessionId)
+        continue
+      }
       const sessionId = entry.sessionId
       const turnAge = entry.lastTurnAt ? now - entry.lastTurnAt : -1
 

@@ -33,6 +33,7 @@ interface ControlFactEvent {
     | import('./message-projector').SessionTerminalFact
     | import('./message-projector').InputConsumedFact
     | import('./message-projector').SubagentActivityChangedFact
+    | import('./message-projector').JobActivityChangedFact
 }
 
 interface UserPromptEvent {

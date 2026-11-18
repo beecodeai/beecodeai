@@ -316,6 +316,56 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await done
   })
 
+  it('emits one JobActivityChanged fact per job-activity transition and keeps the raw events', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+
+    f.emitEvent({ type: 'job/registered', data: { jobId: 'job-a' } })
+    f.emitEvent({ type: 'job/registered', data: { jobId: 'job-a' } }) // duplicate registered
+    f.emitEvent({ type: 'job/registered', data: { jobId: 'job-b' } }) // second job: no transition
+    f.emitEvent({ type: 'job/settled', data: { jobId: 'job-a' } }) // still one job active
+    f.emitEvent({ type: 'job/settled', data: { jobId: 'job-b' } }) // last job settles
+    f.emitEvent({ type: 'job/settled', data: { jobId: 'job-b' } }) // duplicate settled
+
+    await vi.waitFor(() => {
+      const facts = outputs
+        .map((output) => output.raw as { type?: string; active?: boolean })
+        .filter((raw) => raw?.type === 'JobActivityChanged')
+      expect(facts).toEqual([
+        { type: 'JobActivityChanged', active: true },
+        { type: 'JobActivityChanged', active: false },
+      ])
+    })
+    // job 事件同时保留 raw，不丢会话日志。
+    expect(outputs.map((output) => output.raw)).toContainEqual({
+      type: 'job/registered',
+      data: { jobId: 'job-a' },
+    })
+
+    await f.session.close()
+    await done
+  })
+
+  it('cancels background jobs when no turn is active, without waiting for a turn end', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+
+    f.emitEvent({ type: 'job/registered', data: { jobId: 'job-a' } })
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual({
+        type: 'JobActivityChanged',
+        active: true,
+      })
+    })
+
+    // 本轮已结束，只剩后台命令：没有 turn 终态可等，中断必须立即返回并发出 session/cancel。
+    await expect(f.session.interrupt()).resolves.toEqual({ settled: true })
+    expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
+
+    await f.session.close()
+    await done
+  })
+
   it('cancels background subagents when no turn is active, without waiting for a turn end', async () => {
     const f = makeSession()
     const { outputs, done } = drain(f.session)

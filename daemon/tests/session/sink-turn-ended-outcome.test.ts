@@ -33,6 +33,7 @@ function makeEntry(writer: SessionMessageWriter, reader: SessionMessageReader): 
     status: 'idle',
     turnActive: false,
     subagentActive: false,
+    jobActive: false,
     lastActiveAt: Date.now(),
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,

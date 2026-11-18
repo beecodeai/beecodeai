@@ -10,6 +10,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BufferEvent, SequencedEvent } from './buffer'
 import {
   INPUT_CONSUMED,
+  JOB_ACTIVITY_CHANGED,
   SESSION_TERMINATED,
   SUBAGENT_ACTIVITY_CHANGED,
   TURN_ENDED,
@@ -96,6 +97,8 @@ export function bufferEventToSessionMessageEvent(
         return { ...base, type: SUBAGENT_ACTIVITY_CHANGED, data: fact as never }
       // 消费回执是内部事实，不投影成 client 事件（也不告警）。
       if (contentType === INPUT_CONSUMED) return null
+      // 后台命令活跃性只驱动会话状态，不进会话时间线（内部事实，不告警）。
+      if (contentType === JOB_ACTIVITY_CHANGED) return null
       warnUnknownControlFact(fact.type)
       return null
     }

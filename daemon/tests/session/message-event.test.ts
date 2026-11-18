@@ -69,6 +69,22 @@ describe('session message event projection', () => {
     }
   })
 
+  it('does not project job activity into the timeline and does not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(
+        bufferEventToSessionMessageEvent(
+          controlFactEvent({ type: 'JobActivityChanged', active: true }),
+          1,
+          16,
+        ),
+      ).toBeNull()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('drops an unknown control fact type instead of calling it a terminal', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {

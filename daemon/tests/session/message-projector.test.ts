@@ -84,6 +84,37 @@ describe('MessageProjector', () => {
     expect(projector.observedThrough).toBe(3)
   })
 
+  it('dispatches job activity to its effect without broadcasting it to the client', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const committed = fixture.store.append(
+      {
+        runtimeType: 'deepseekharness',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'JobActivityChanged', active: true }),
+      },
+      [],
+    )
+    const broadcast = vi.fn()
+    const onJobActivity = vi.fn()
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast,
+        onRawActivity: vi.fn(),
+        onTurnEnded: vi.fn(),
+        onTerminal: vi.fn(),
+        onJobActivity,
+      },
+    })
+
+    projector.projectThrough(committed.committedThrough)
+    expect(onJobActivity).toHaveBeenCalledWith({ type: 'JobActivityChanged', active: true })
+    expect(broadcast).not.toHaveBeenCalled()
+  })
+
   it('fails closed on an illegal control fact without advancing its watermark', () => {
     const fixture = makeStore()
     stores.push(fixture)
