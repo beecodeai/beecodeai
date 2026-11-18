@@ -822,15 +822,10 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder(335153, placeholderIdentity)
     registry.get(335153)!.messageReader = {
-      maxSeq: () => 30,
-      listNormalizedPage: () => ({
-        messages: [
-          { contentType: 'user_prompt', content: { text: 'hi' } },
-          { contentType: 'SessionTerminated', content: { reason: 'closed' } },
-          { contentType: 'SessionTerminated', content: { reason: 'dead', notice: 'BOOM' } },
-        ],
-        hasMore: false,
-      }),
+      listControlFacts: () => [
+        { content: { type: 'SessionTerminated', reason: 'closed' } },
+        { content: { type: 'SessionTerminated', reason: 'dead', notice: 'BOOM' } },
+      ],
     } as any
 
     expect(registry.lastTerminalNotice(335153)).toBe('BOOM')
@@ -840,14 +835,10 @@ describe('SessionRegistry (Route S)', () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder(335153, placeholderIdentity)
     registry.get(335153)!.messageReader = {
-      maxSeq: () => 30,
-      listNormalizedPage: () => ({
-        messages: [
-          { contentType: 'SessionTerminated', content: { reason: 'dead', notice: 'OLD' } },
-          { contentType: 'SessionTerminated', content: { reason: 'closed' } },
-        ],
-        hasMore: false,
-      }),
+      listControlFacts: () => [
+        { content: { type: 'SessionTerminated', reason: 'dead', notice: 'OLD' } },
+        { content: { type: 'SessionTerminated', reason: 'closed' } },
+      ],
     } as any
 
     expect(registry.lastTerminalNotice(335153)).toBeNull()
