@@ -100,6 +100,8 @@ export interface ApplyWorkflowInput {
         task: TaskAgentSnapshot
       }
     | undefined
+  /** 凭证 mention 是否允许并入任务（人类作者或特权执行者，由调用方判定一次）。 */
+  credentialMentionAllowed?: boolean
   /** 写入门用的 actor（流程动作发起人解析后的身份）；缺省视为无权限。 */
   repoReadActor?: RepoReadActor | null | undefined
 }
@@ -151,6 +153,7 @@ export async function applyWorkflow(
         newStage: task.workflowStage,
         content: input.content,
         author,
+        ...(input.credentialMentionAllowed ? { credentialMentionAllowed: true } : {}),
         referencedRepoActor: input.repoReadActor ?? null,
         ...(input.agentUpdate ? { agentUpdate: input.agentUpdate } : {}),
       },
@@ -272,6 +275,7 @@ export async function applyWorkflow(
     newStage: toStage,
     content: input.content,
     author,
+    ...(input.credentialMentionAllowed ? { credentialMentionAllowed: true } : {}),
     referencedRepoActor: input.repoReadActor ?? null,
     // accept(reaction/comment) / reviewer reject(comment) 带指针；proposal / acceptance / owner 动作无指针。
     ...(eventType !== 'workflow_action' && input.reactionToEventId !== undefined

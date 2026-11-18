@@ -41,6 +41,7 @@ import {
 import { authorizeFileAccess } from './human-file-access.js'
 import { projectHumanRpcResult } from './human-projection.js'
 import { authenticateComputerToken, authenticateRpcRequest } from './human-request-auth.js'
+import { audienceOf } from './method-policy.js'
 import { assertActorNotReadOnly } from './read-only.js'
 import { type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
@@ -233,6 +234,8 @@ export function buildApp({
           ctx.req.header(CLIENT_IP_HEADER),
           ctx.req.header(REQUEST_ORIGIN_HEADER),
         )
+        if (audienceOf('workfile/read') !== 'computer')
+          throw new RpcError('InternalError', 'workfile/read 访问策略配置错误')
         assertActorNotReadOnly(computerCtx, 'workfile/read')
         actor = (await resolveRepoReadActor(computerCtx)) ?? undefined
       }

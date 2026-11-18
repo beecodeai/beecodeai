@@ -8,8 +8,8 @@ import { createServerDependencies, type ServerDependencies } from '../../src/dep
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { HumanAuthService } from '../../src/human-auth.js'
 import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
+import { METHOD_POLICY } from '../../src/method-policy.js'
 import { provisionInitialOwner } from '../../src/owner-provisioning.js'
-import { SUPERADMIN, serverAudienceEntries } from '../../src/route-audience.js'
 import { createRouter } from '../../src/router-setup.js'
 import type { SearchSystem } from '../../src/search/search-service.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
@@ -18,7 +18,7 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 const BOOTSTRAP_CODE = 'TESTCODE'
 const PASSWORD = 'password'
 
-// 授权合同不依赖真实 Meilisearch：search 面放行与否由 route-audience 决定，这里给一个可观测的桩。
+// 授权合同不依赖真实 Meilisearch：search 面放行与否由 METHOD_POLICY 决定，这里给一个可观测的桩。
 const searchStub = {
   configured: true,
   reloadConfig: async () => undefined,
@@ -75,8 +75,14 @@ const SUPERADMIN_METHODS = [
 ]
 
 it('classifies exactly the thirteen superadmin methods and leaves the rest open', () => {
-  expect([...SUPERADMIN].sort()).toEqual([...SUPERADMIN_METHODS].sort())
-  const entries = new Map(serverAudienceEntries())
+  const entries = new Map(
+    Object.entries(METHOD_POLICY).map(([method, policy]) => [method, policy.audience] as const),
+  )
+  const classified = [...entries.entries()]
+    .filter(([, audience]) => audience === 'superadmin')
+    .map(([method]) => method)
+    .sort()
+  expect(classified).toEqual([...SUPERADMIN_METHODS].sort())
   for (const method of SUPERADMIN_METHODS) expect(entries.get(method)).toBe('superadmin')
   for (const method of [
     'user/list',

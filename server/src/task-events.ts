@@ -41,6 +41,8 @@ export type TaskEventInput =
       type: 'comment'
       author: Author
       content: string
+      /** 凭证 mention 是否允许并入任务（人类作者或特权执行者，由调用方判定一次）。 */
+      credentialMentionAllowed?: boolean
       /** 写入门用的 actor（评论发起人解析后的身份）；缺省视为无权限。 */
       referencedRepoActor?: RepoReadActor | null
       agentUpdate?: {
@@ -63,6 +65,8 @@ export type TaskEventInput =
       workflowAction: string
       oldStage: string
       newStage: string
+      /** 凭证 mention 是否允许并入任务（人类作者或特权执行者，由调用方判定一次）。 */
+      credentialMentionAllowed?: boolean
       /** 写入门用的 actor（动作发起人解析后的身份）；缺省视为无权限。 */
       referencedRepoActor?: RepoReadActor | null
       agentUpdate?: {
@@ -376,7 +380,10 @@ export async function recordTaskEvent(
       now: at,
     })
     // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
-    if (input.author.type === 'user' && mentions.credentialIds.length > 0) {
+    if (
+      (input.author.type === 'user' || input.credentialMentionAllowed === true) &&
+      mentions.credentialIds.length > 0
+    ) {
       if (!input.referencedRepoActor)
         throw new RpcError('PermissionDenied', '无法解析评论发起人身份')
       const resolvedCredentialIds = await resolveAuthorizableCredentialIds(tx, {

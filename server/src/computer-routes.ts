@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
 import { recordAudit, requireAuditActor } from './audit.js'
 import {
+  assertComputer,
   sql as db,
   IdSchema,
   NameSchema,
@@ -29,11 +30,7 @@ import { agents, computers, sessions, users } from './db/schema.js'
 import { enqueueGiteaSync } from './gitea-sync-outbox.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { resolveInstallOrigin } from './request-origin.js'
-import {
-  assertComputerControl,
-  assertHumanOrPrivileged,
-  requireResourceActor,
-} from './resource-access.js'
+import { assertComputerControl, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { readServerDeployment } from './server-deployment.js'
@@ -591,7 +588,6 @@ const gitKeyStatusSchema = z.object({
 })
 
 async function gitKeyTarget(ctx: Parameters<RpcHandler>[0], computerId: number) {
-  await assertHumanOrPrivileged(ctx, GIT_KEY_PERMISSION_MESSAGE)
   const actor = await requireResourceActor(ctx)
   return assertComputerControl(sql(ctx), actor, computerId, GIT_KEY_PERMISSION_MESSAGE)
 }
@@ -608,9 +604,18 @@ function rpcErrorFromDaemonForGitKey(error: unknown): never {
   throw error
 }
 
+/** 只读路径：Agent 读自己所在的电脑只校验存在；其他电脑仍按 owner/超管。写接口继续用 gitKeyTarget。 */
+async function gitKeyReadTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<void> {
+  if (ctx.agentPrincipal?.computerId === computerId) {
+    await assertComputer(sql(ctx), computerId)
+    return
+  }
+  await gitKeyTarget(ctx, computerId)
+}
+
 const gitKeyStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
-  await gitKeyTarget(ctx, p.computerId)
+  await gitKeyReadTarget(ctx, p.computerId)
   try {
     return await ctx.deps.daemonClient.transient(
       p.computerId,

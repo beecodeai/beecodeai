@@ -15,6 +15,7 @@ import { errorCodeToHttpStatus } from './errors.js'
 import { publicRpcError } from './http-observability.js'
 import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
+import { audienceOf } from './method-policy.js'
 import { assertActorNotReadOnly } from './read-only.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
@@ -58,14 +59,19 @@ export function toNodeHandler(
       if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
         let actor: RepoReadActor
         try {
-          const auth = await authenticateRpcRequest(deps, 'attachment/upload', 'human-or-agent', {
-            ...(typeof req.headers.authorization === 'string'
-              ? { authorization: req.headers.authorization }
-              : {}),
-            ...(typeof req.headers['x-beecodeai-caller-session-id'] === 'string'
-              ? { callerSession: req.headers['x-beecodeai-caller-session-id'] }
-              : {}),
-          })
+          const auth = await authenticateRpcRequest(
+            deps,
+            'attachment/upload',
+            audienceOf('attachment/upload'),
+            {
+              ...(typeof req.headers.authorization === 'string'
+                ? { authorization: req.headers.authorization }
+                : {}),
+              ...(typeof req.headers['x-beecodeai-caller-session-id'] === 'string'
+                ? { callerSession: req.headers['x-beecodeai-caller-session-id'] }
+                : {}),
+            },
+          )
           // 附件上传绕过 Router.dispatch，只读判定要在这里补一次（同一条规则）。
           const uploadCtx = makeHandlerCtx(deps, requestId, auth)
           assertActorNotReadOnly(uploadCtx, 'attachment/upload')

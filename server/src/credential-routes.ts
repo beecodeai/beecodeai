@@ -8,7 +8,6 @@ import {
   requireAuditActor,
 } from './audit.js'
 import {
-  assertComputer,
   getRow,
   IdSchema,
   NameSchema,
@@ -42,9 +41,9 @@ import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import { canReadTeam, resolveRepoReadActor, visibleTeamIds } from './repo-visibility.js'
 import {
-  assertHumanOrPrivileged,
   assertHumanOrPrivilegedOrDeclared,
   assertTaskAccess,
+  canActorReadCredential,
 } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
@@ -363,13 +362,6 @@ async function requireActor(ctx: HandlerCtx): Promise<RepoReadActor> {
   return actor
 }
 
-async function actorUserId(ctx: HandlerCtx, orm: ServerOrm): Promise<number | null> {
-  if (ctx.humanPrincipal) return ctx.humanPrincipal.userId
-  if (ctx.agentPrincipal)
-    return Number((await assertComputer(orm, ctx.agentPrincipal.computerId)).ownerUserId)
-  return null
-}
-
 function scopeOf(credential: CredentialRow): 'personal' | 'team' | 'task' {
   if (credential.taskId !== null && credential.taskId !== undefined) return 'task'
   return credential.teamId === null || credential.teamId === undefined ? 'personal' : 'team'
@@ -642,12 +634,7 @@ async function assertCanReadCredential(orm: ServerOrm, actor: RepoReadActor, row
     await assertTaskAccess(orm, actor, Number(row.taskId))
     return
   }
-  if (scope === 'personal') {
-    if (Number(row.ownerUserId) !== actor.userId)
-      throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
-    return
-  }
-  if (!(await canReadTeam(orm, actor, Number(row.teamId))))
+  if (!(await canActorReadCredential(orm, actor, row)))
     throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
 }
 
@@ -764,8 +751,11 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   )
   validateEnvText(p.envText)
   const scope = p.scope
+  const orm = sql(ctx)
+  const actor = await requireActor(ctx)
   if (scope === 'personal') {
-    if (!ctx.humanPrincipal) throw new RpcError('InvalidParams', 'Agent 不能创建个人凭证')
+    if (!ctx.humanPrincipal && actor.privileged !== true)
+      throw new RpcError('InvalidParams', 'Agent 不能创建个人凭证')
     if (p.teamId !== undefined || p.taskId !== undefined)
       throw new RpcError('InvalidParams', '个人凭证不能同时指定 teamId/taskId')
   } else if (scope === 'team') {
@@ -777,11 +767,9 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
     if (ctx.agentPrincipal && p.taskId !== ctx.agentPrincipal.taskId)
       throw new RpcError('PermissionDenied', '只能为当前任务创建临时凭证')
   }
-  const orm = sql(ctx)
-  const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
   const auditActor = await requireAuditActor(ctx)
-  const creatorUserId = await actorUserId(ctx, orm)
+  const creatorUserId = actor.userId
   const displayName = normalizeDisplayName(String(p.name ?? ''))
   const time = stamp()
   let credentialId: number
@@ -1035,7 +1023,6 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
-  await assertHumanOrPrivileged(ctx)
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
@@ -1125,7 +1112,7 @@ const credentialCreateTemporary: RpcHandler = async (ctx, raw) => {
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
   const auditActor = await requireAuditActor(ctx)
-  const creatorUserId = await actorUserId(ctx, orm)
+  const creatorUserId = actor.userId
   const time = stamp()
   let credentialId: number
   try {

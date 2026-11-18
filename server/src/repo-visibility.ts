@@ -9,7 +9,12 @@ import { type HandlerCtx, RpcError } from './rpc.js'
  * actor = { userId, isSuperAdmin }：Human 取本人；普通 Agent 取其 Computer owner（不继承超管）；
  * 特权执行者镜像任务负责人。可见团队 = owner ∪ teamMembers；system 团队对任何 actor 都不可见。
  */
-export type RepoReadActor = { userId: number; isSuperAdmin: boolean }
+export type RepoReadActor = {
+  userId: number
+  isSuperAdmin: boolean
+  /** 特权执行者（镜像任务负责人）；Human 与普通 Agent / Computer 为 false。 */
+  privileged?: boolean
+}
 
 /**
  * 允许在事务内做团队/库读/管理判定的 db 类型：ServerOrm 或事务句柄。
@@ -67,7 +72,7 @@ function cacheWrite(key: string, value: Promise<Set<number>>): void {
 }
 
 export function repoReadActorForHuman(userId: number, isSuperAdmin: boolean): RepoReadActor {
-  return { userId, isSuperAdmin }
+  return { userId, isSuperAdmin, privileged: false }
 }
 
 /** 读取用户的登录态行；不存在返回 undefined。active 语义的单一来源。 */
@@ -106,7 +111,7 @@ export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
     const state = await resolvePrivilegedExecutorState(ctx.deps.db.orm, agent.agentId, agent.taskId)
     if (state.privileged) {
       const owner = await resolveRepoReadActorForUser(ctx.deps.db.orm, state.ownerUserId)
-      return { userId: owner.userId, isSuperAdmin: owner.isSuperAdmin }
+      return { userId: owner.userId, isSuperAdmin: owner.isSuperAdmin, privileged: true }
     }
     const [row] = await ctx.deps.db.orm
       .select({ ownerUserId: computers.ownerUserId })
@@ -116,7 +121,7 @@ export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
     if (!row) return null
     const owner = await resolveRepoReadActorForUser(ctx.deps.db.orm, Number(row.ownerUserId))
     // 普通 Agent 不继承电脑 owner 的 isSuperAdmin（既有口径，保持不变）。
-    return { userId: owner.userId, isSuperAdmin: false }
+    return { userId: owner.userId, isSuperAdmin: false, privileged: false }
   }
   const computerId = ctx.computerPrincipal?.computerId
   if (computerId !== undefined) {

@@ -14,6 +14,7 @@ function io(overrides: Record<string, unknown> = {}) {
     resolvePushTargets: () => ['feature/x'],
     getPrivilegeAuthorization: vi.fn(async () => ({
       taskStatus: 'open',
+      privilegedExecutor: true,
       privilegedMode: true,
       agentId: 432914,
       activeAgentIds: [432914, 579047],
@@ -37,6 +38,7 @@ describe('runGuard — 危险命令实时检查特权', () => {
       resolvePushTargets: () => ['main'],
       getPrivilegeAuthorization: vi.fn(async () => ({
         taskStatus: 'open',
+        privilegedExecutor: false,
         privilegedMode: false,
         agentId: 432914,
         activeAgentIds: [432914],
@@ -45,7 +47,7 @@ describe('runGuard — 危险命令实时检查特权', () => {
     })
     const r = await runGuard('git', ['push'], deps)
     expect(r.code).toBe(126)
-    expect(r.stderr).toContain('未开启特权')
+    expect(r.stderr).toContain('不是特权执行者')
   })
 
   it('裸 push 目标解析失败时 privileged executor 仍可放行', async () => {
@@ -67,6 +69,7 @@ describe('runGuard — 危险命令实时检查特权', () => {
       .fn()
       .mockResolvedValueOnce({
         taskStatus: 'open',
+        privilegedExecutor: false,
         privilegedMode: true,
         agentId: 867179,
         activeAgentIds: [867179, 266156],
@@ -74,6 +77,7 @@ describe('runGuard — 危险命令实时检查特权', () => {
       })
       .mockResolvedValueOnce({
         taskStatus: 'open',
+        privilegedExecutor: true,
         privilegedMode: true,
         agentId: 266156,
         activeAgentIds: [867179, 266156],
@@ -117,6 +121,7 @@ describe('runGuard — 平台 merge 使用同一特权授权', () => {
     const deps = io({
       getPrivilegeAuthorization: vi.fn(async () => ({
         taskStatus: 'open',
+        privilegedExecutor: false,
         privilegedMode: true,
         agentId: 378036,
         activeAgentIds: [432914, 579047],
@@ -125,7 +130,7 @@ describe('runGuard — 平台 merge 使用同一特权授权', () => {
     })
     const r = await runGuard('gh', ['pr', 'merge'], deps)
     expect(r.code).toBe(126)
-    expect(r.stderr).toContain('不是任务执行者')
+    expect(r.stderr).toContain('不是特权执行者')
   })
 
   it('上下文不可用时使用清楚文案 fail-closed', async () => {

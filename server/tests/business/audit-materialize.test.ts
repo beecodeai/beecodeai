@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -123,6 +124,9 @@ describe.sequential('audit daemon materialize', () => {
 
   beforeEach(async () => {
     await target.query('DELETE FROM "auditEvents"')
+    await target.query(
+      'UPDATE "tasks" SET "ownerUserId"=NULL,"executorAgentId"=NULL,"agentIds"=$$[1]$$::jsonb,"privilegedMode"=false WHERE "id"=1',
+    )
     // 失败用例会把 provider owner 改成 2；复位，保证后续成功路径用例真实命中。
     await target.query('UPDATE "modelProviders" SET "ownerUserId" = 1 WHERE "id" = 1')
   })
@@ -159,6 +163,41 @@ describe.sequential('audit daemon materialize', () => {
 
     const cross = await rpc('daemon/credential/materialize', { sessionId: 1, credentialId: 11 })
     expect(cross.body.code).toBe('PermissionDenied')
+  })
+
+  it('lets a privileged executor use an undeclared team credential (task 44960)', async () => {
+    await target.query(
+      `INSERT INTO "teams" ("id","ownerUserId","name","agentIds","createdAt","updatedAt") VALUES (100,1,'cred-team','[1]'::jsonb,1,1) ON CONFLICT DO NOTHING`,
+    )
+    await target.query(
+      `INSERT INTO "credentials" ("id","name","description","instructions","envText","teamId","autoMaterialize","createdAt","updatedAt") VALUES (20,'PrivCred','','','TOKEN=privileged-canary',100,false,1,1)`,
+    )
+    await encryptSeededSecrets(target.database.orm)
+    clearRepoVisibilityCache(1)
+
+    // 未开特权：凭证不在 tasks.credentialIds → 403
+    const denied = await rpc('daemon/credential/materialize', { sessionId: 1, credentialId: 20 })
+    expect(denied.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+
+    // 开特权：actor = 任务负责人（user 1，团队 100 owner），未声明也可读
+    await target.query(
+      `UPDATE "tasks" SET "ownerUserId"=1,"executorAgentId"=1,"agentIds"='[1]'::jsonb,"privilegedMode"=true WHERE "id"=1`,
+    )
+    const ok = await rpc('daemon/credential/materialize', { sessionId: 1, credentialId: 20 })
+    expect(ok.status).toBe(200)
+    expect(ok.body.envText).toBe('TOKEN=privileged-canary')
+    expect(ok.body.envKeys).toEqual(['TOKEN'])
+
+    // 关掉特权：回到 declared-only
+    await target.query('UPDATE "tasks" SET "privilegedMode"=false WHERE "id"=1')
+    const again = await rpc('daemon/credential/materialize', { sessionId: 1, credentialId: 20 })
+    expect(again.status).toBe(403)
+
+    // 复位任务行，避免影响后续用例
+    await target.query(
+      `UPDATE "tasks" SET "ownerUserId"=NULL,"executorAgentId"=NULL,"agentIds"='[1]'::jsonb,"privilegedMode"=false WHERE "id"=1`,
+    )
   })
 
   it('records a failure row when the credential is not shared to the task repo', async () => {

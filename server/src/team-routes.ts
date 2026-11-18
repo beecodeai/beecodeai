@@ -49,7 +49,7 @@ import {
   teamPermissionDenied,
   visibleTeamIds,
 } from './repo-visibility.js'
-import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
+import { requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { teamMemoryCount } from './services/memory-entries.js'
 import { softDeleteCredentials } from './task-credentials.js'
@@ -235,7 +235,6 @@ const teamUpdate: RpcHandler = async (ctx, raw) => {
   const actor = await requireRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (!(await canGovernTeam(orm, actor, p.id))) teamPermissionDenied()
-  await assertHumanOrPrivileged(ctx)
   const [current] = await orm.select().from(teams).where(eq(teams.id, p.id)).limit(1)
   if (!current || current.deletedAt !== null || current.isSystem) objectNotFound('team', p.id)
   const changesOwner = p.ownerUserId !== undefined && p.ownerUserId !== Number(current.ownerUserId)
@@ -333,7 +332,6 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
   const actor = await requireRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (!(await canGovernTeam(orm, actor, p.id))) teamPermissionDenied()
-  await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   const at = now()
   let outboxRevision: number | null = null
@@ -414,7 +412,6 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
   const actor = await requireRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
-  await assertHumanOrPrivileged(ctx)
   const [team] = await orm.select().from(teams).where(eq(teams.id, p.teamId)).limit(1)
   if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.teamId)
   if (p.userId === Number(team.ownerUserId))
@@ -490,7 +487,6 @@ const teamRemoveMember: RpcHandler = async (ctx, raw) => {
   } else {
     if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
   }
-  await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   let outboxRevision: number | null = null
   const result = await ctx.deps.committedChanges.transaction(orm, async (tx, changes) => {
@@ -626,7 +622,8 @@ const teamRemoveAgent: RpcHandler = async (ctx, raw) => {
   if (!agentOwner) objectNotFound('agent', p.agentId)
   if (Number(agentOwner.ownerUserId) !== actor.userId) {
     if (!(await canGovernTeam(orm, actor, p.teamId))) teamPermissionDenied()
-    await assertHumanOrPrivileged(ctx)
+    if (!ctx.humanPrincipal && actor.privileged !== true)
+      throw new RpcError('PermissionDenied', '该操作需要用户成员或特权执行者')
   }
   const auditActor = await requireAuditActor(ctx)
   const removed = await orm.transaction(async (tx) => {

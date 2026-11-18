@@ -2,7 +2,7 @@ import { and, count, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { accountToEmail } from './account-email.js'
 import { recordAuditStandalone, requireAuditActor } from './audit.js'
-import { IdSchema, parse, type Register, sql } from './business-shared.js'
+import { assertComputer, IdSchema, parse, type Register, sql } from './business-shared.js'
 import { DaemonClientError } from './daemon-client.js'
 import { computers, giteaSyncOutbox, repos, teams, users } from './db/schema.js'
 import {
@@ -28,11 +28,7 @@ import { GITEA_SYNC_BUDGET_MS } from './gitea-repo.js'
 import { preflightBuiltinGitea } from './gitea-sync.js'
 import { enqueueGiteaSync, syncableLiveRepoPredicate } from './gitea-sync-outbox.js'
 import { syncSelf as runSyncSelf } from './gitea-team-sync.js'
-import {
-  assertComputerControl,
-  assertHumanOrPrivileged,
-  requireResourceActor,
-} from './resource-access.js'
+import { assertComputerControl, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 /**
@@ -93,14 +89,23 @@ function mergeServerMessage(base: GiteaStatus, message: GiteaMessage): GiteaStat
   }
 }
 
-/** 两道门：Human 放行；Agent 必须是特权执行者；再判设备 owner/超管。 */
+/** Human 放行；Agent 的特权门由 METHOD_POLICY 的 gate 在 Router 判；这里只判设备 owner/超管。 */
 async function giteaTarget(
   ctx: Parameters<RpcHandler>[0],
   computerId: number,
 ): Promise<typeof computers.$inferSelect> {
-  await assertHumanOrPrivileged(ctx, GITEA_PERMISSION_MESSAGE)
   const actor = await requireResourceActor(ctx)
   return assertComputerControl(sql(ctx), actor, computerId, GITEA_PERMISSION_MESSAGE)
+}
+
+/** 只读路径：Agent 读自己所在的电脑只校验存在；其他电脑仍按 owner/超管。写接口继续用 giteaTarget。 */
+async function giteaReadTarget(
+  ctx: Parameters<RpcHandler>[0],
+  computerId: number,
+): Promise<typeof computers.$inferSelect> {
+  if (ctx.agentPrincipal?.computerId === computerId)
+    return (await assertComputer(sql(ctx), computerId)) as typeof computers.$inferSelect
+  return giteaTarget(ctx, computerId)
 }
 
 async function readOwner(
@@ -277,7 +282,7 @@ const testConnection: RpcHandler = async (ctx) => {
 
 /**
  * 组织检查：只读。失败不抛业务错误，返回状态让页面渲染「未配置 / 无法连接 / 令牌无效」。
- * 超管鉴权由 route-audience 的 superadmin 档完成。
+ * 超管鉴权由 METHOD_POLICY 的 superadmin 档完成。
  */
 const orgStatus: RpcHandler = async (ctx) => {
   const config = await readGiteaOrgConfig(ctx.deps.db.orm, ctx.deps.secretBox)
@@ -410,7 +415,7 @@ const giteaConfigure: RpcHandler = async (ctx, raw) => {
 
 const giteaStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
-  const computer = await giteaTarget(ctx, p.computerId)
+  const computer = await giteaReadTarget(ctx, p.computerId)
   const config = await readGiteaDeviceConnectionConfig(ctx.deps.db.orm, ctx.deps.secretBox)
   const issue = config.giteaUrl ? validateGiteaBaseUrl(config.giteaUrl) : null
   const baseUrl = config.giteaUrl && !issue ? normalizeGiteaBaseUrl(config.giteaUrl) : null

@@ -132,7 +132,10 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
     modelApi: providerConfig.modelApi,
   })
   if (!Number.isSafeInteger(agent.id)) throw new AcceptanceInvalidError('Agent has no canonical id')
+  const team = await client.createTeam({ name: `Runtime test team ${suffix}` })
+  if (!Number.isSafeInteger(team.id)) throw new AcceptanceInvalidError('Team has no canonical id')
   const repo = await client.createRepo({
+    teamId: team.id,
     name: `Runtime test repo ${suffix}`,
     computerId,
     localPath: fixtureRepoRoot,

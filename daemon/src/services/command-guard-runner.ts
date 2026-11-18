@@ -28,6 +28,8 @@ export interface GuardIO {
 
 export interface PrivilegeAuthorizationContext {
   taskStatus: string
+  /** 服务端 task/get 返回的判定：open + 有负责人 + executor + 在册 + 开封特权。 */
+  privilegedExecutor: boolean
   privilegedMode: boolean
   agentId: number | null
   activeAgentIds: number[]
@@ -63,14 +65,9 @@ export async function runGuard(
     if (authorization?.taskStatus !== 'open' || !authorization?.agentId) {
       return { code: 126, stderr: '无法确认当前任务权限，危险操作已拒绝。' }
     }
-    if (
-      authorization.executorAgentId !== authorization.agentId ||
-      !authorization.activeAgentIds.includes(authorization.agentId)
-    ) {
-      return { code: 126, stderr: '当前Agent不是任务执行者，危险操作已拒绝。' }
-    }
-    if (!authorization.privilegedMode) {
-      return { code: 126, stderr: '当前任务未开启特权，危险操作已拒绝。' }
+    // 规则只由服务端算一次；字段缺失 / 非 boolean / false 一律拒绝。
+    if (authorization.privilegedExecutor !== true) {
+      return { code: 126, stderr: '当前任务不是特权执行者，危险操作已拒绝。' }
     }
   }
 

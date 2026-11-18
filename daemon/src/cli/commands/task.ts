@@ -115,6 +115,7 @@ const TASK_VIEW_FIELDS = [
   'creatorDisplayName',
   'agents',
   'privilegedMode',
+  'privilegedExecutor',
   'autoFollowUpEnabled',
   'credentials',
   'referencedRepos',

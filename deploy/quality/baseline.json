@@ -73,7 +73,6 @@
     "src/gitea-push-mirror.ts#awaitPushMirrorSyncs",
     "src/gitea-team-sync.ts#awaitTeamSyncs",
     "src/methods.ts#DAEMON_EXECUTION_METHODS",
-    "src/route-audience.ts#serverAudienceEntries",
     "src/services/memory-recall.ts#resetAttachmentRecallCache",
     "src/session-planner.ts#planSessionTarget",
     "src/task-agent-changes.ts#applyAgentChanges",

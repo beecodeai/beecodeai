@@ -105,15 +105,18 @@ async function fetchPrivilegeAuthorization(services: ReturnType<typeof createCli
     const task = (await services.serverApiCall('task/get', { id })) as {
       status?: string
       privilegedMode?: boolean
+      privilegedExecutor?: boolean
       agentIds?: number[]
       executorAgentId?: number | null
     }
     return {
       taskStatus: task.status ?? 'unknown',
-      privilegedMode: task.privilegedMode === true,
+      // 服务端算好的唯一判定（open + 有负责人 + executor + 在册 + 开特权），daemon 不再复刻规则。
+      privilegedExecutor: task.privilegedExecutor === true,
       agentId: services.getAgentId(),
       activeAgentIds: Array.isArray(task.agentIds) ? task.agentIds : [],
       executorAgentId: task.executorAgentId ?? null,
+      privilegedMode: task.privilegedMode === true,
     }
   } catch {
     return null

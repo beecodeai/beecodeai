@@ -10,7 +10,11 @@ import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
-import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
+import {
+  isParentExecutorOf,
+  isPrivilegedExecutor,
+  resolveRequestAuthor,
+} from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordConfirmedProposalCitations } from './services/memory-entries.js'
@@ -97,6 +101,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   )
   const author = await resolveRequestAuthor(ctx)
   const actor = await resolveRepoReadActor(ctx)
+  // 凭证 mention 并入任务：人类作者，或特权执行者。只在这里判一次，随事件输入下传。
+  const credentialMentionAllowed = await isPrivilegedExecutor(ctx.deps.db.orm, author)
   const hasAgentChanges = input.agentChanges !== undefined
   const isAccept = input.workflowAction === 'accept'
   // 带指针且无流程动作：短正文是轻回复，长正文是回复评论。附件/成员变更互斥、空白正文拒绝，行为不变。
@@ -139,7 +145,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const mentions = isPlainReaction ? extractMentions('') : extractMentions(input.content)
   // A11：评论 mention 的授权校验放在写事务之前；失败用独立事务写 failure 审计，
   // 避免审计跟随后续评论事务回滚。
-  if (author.type === 'user' && mentions.credentialIds.length > 0) {
+  if ((author.type === 'user' || credentialMentionAllowed) && mentions.credentialIds.length > 0) {
     const [currentTask] = await ctx.deps.db.orm
       .select({ credentialIds: tasks.credentialIds })
       .from(tasks)
@@ -411,6 +417,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             ? { authorTaskSnapshot: taskById.get(author.taskId) }
             : {}),
           ...(agentUpdate ? { agentUpdate } : {}),
+          ...(credentialMentionAllowed ? { credentialMentionAllowed: true } : {}),
           repoReadActor: accessActor,
         })
         eventId = applied.eventId
@@ -435,6 +442,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 content: input.content,
                 author,
                 referencedRepoActor: accessActor,
+                ...(credentialMentionAllowed ? { credentialMentionAllowed: true } : {}),
                 ...(input.reactionToEventId === undefined
                   ? {}
                   : { reactionToEventId: input.reactionToEventId }),

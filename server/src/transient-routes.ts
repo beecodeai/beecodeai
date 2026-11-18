@@ -80,6 +80,20 @@ async function controlComputerTarget(
   await assertComputerControl(sql(ctx), await requireResourceActor(ctx), computerId)
   return computerTarget(ctx, computerId)
 }
+
+/**
+ * 读路径：Agent 读自己所在的电脑只校验存在，不再要求 owner（任务负责人 ≠ 电脑 owner 时也要能读）。
+ * 写路径继续用 controlComputerTarget，旁路不外溢。
+ */
+async function readComputerTarget(
+  ctx: Parameters<RpcHandler>[0],
+  computerId: number,
+): Promise<Target> {
+  const orm = sql(ctx)
+  if (ctx.agentPrincipal?.computerId === computerId) await assertComputer(orm, computerId)
+  else await assertComputerControl(orm, await requireResourceActor(ctx), computerId)
+  return computerTarget(ctx, computerId)
+}
 async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number): Promise<Target> {
   const [row] = await sql(ctx)
     .select({
@@ -190,7 +204,7 @@ const computerSkillList: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   return call(
     ctx,
-    await controlComputerTarget(ctx, p.id),
+    await readComputerTarget(ctx, p.id),
     'skill/list',
     {},
     z.object({
@@ -205,7 +219,7 @@ const computerSkillList: RpcHandler = async (ctx, raw) => {
 }
 const computerSkillRead: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, skillName: z.string().min(1).max(200) }), raw)
-  const target = await controlComputerTarget(ctx, p.id)
+  const target = await readComputerTarget(ctx, p.id)
   try {
     const response = await ctx.deps.daemonClient.stream(
       target.computerId,
@@ -237,14 +251,14 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
-  return call(ctx, await controlComputerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
+  return call(ctx, await readComputerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({ id: IdSchema, view: z.enum(['status', 'manage', 'engines']).optional() }),
     raw,
   )
-  const target = await controlComputerTarget(ctx, p.id)
+  const target = await readComputerTarget(ctx, p.id)
   // 云端下发的引擎顺序/兼容范围随请求带给 daemon；没有暂存就不传，daemon 保持现状。
   const manifest = await readCloudManifest(ctx.deps.db.orm)
   const report = await call(

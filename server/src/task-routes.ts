@@ -50,6 +50,7 @@ import {
   encodePageCursor,
   MAX_PAGE_SIZE,
 } from './page-cursor.js'
+import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import {
@@ -537,6 +538,14 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
 
 export const taskGet: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive() }), raw)
+  // 当前调用者是否是所在任务的特权执行者；daemon 侧据此决定是否放行特权动作（缺字段即拒绝）。
+  const privilegedExecutor = ctx.agentPrincipal
+    ? await isPrivilegedExecutorByTask(
+        ctx.deps.db.orm,
+        ctx.agentPrincipal.agentId,
+        ctx.agentPrincipal.taskId,
+      )
+    : false
   const [task] = await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, input.id)).limit(1)
   if (!task) objectNotFound('task', input.id)
   const [parent] =
@@ -554,6 +563,7 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
   const names = await userDisplayNames(ctx.deps, [task.ownerUserId, task.createdByUserId])
   return {
     ...snapshot,
+    privilegedExecutor,
     parentTitle: parent?.title ?? null,
     childTasks,
     ownerDisplayName:
@@ -1054,7 +1064,6 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
 }
 
 const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
-  if (!ctx.humanPrincipal) throw new RpcError('PermissionDenied', '只有人可以授权任务凭证')
   const input = parse(z.object({ taskId: IdSchema, credentialId: IdSchema }), raw)
   const orm = ctx.deps.db.orm
   const actor = await requireResourceActor(ctx)
@@ -1100,7 +1109,6 @@ const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
 }
 
 const taskRevokeCredential: RpcHandler = async (ctx, raw) => {
-  if (!ctx.humanPrincipal) throw new RpcError('PermissionDenied', '只有人可以撤回任务凭证')
   const input = parse(z.object({ taskId: IdSchema, credentialId: IdSchema }), raw)
   const orm = ctx.deps.db.orm
   const actor = await requireResourceActor(ctx)

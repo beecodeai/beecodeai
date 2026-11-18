@@ -190,6 +190,21 @@ describe('特权镜像任务负责人', () => {
     ).toBe(403)
   })
 
+  it('计算机读接口走自身电脑旁路，写接口仍按 owner 拒绝（task 44960）', async () => {
+    // 任务 1 负责人是 u2，executor agent 1 跑在 u1 的电脑 1 上：特权 actor = u2，不是电脑 owner。
+    expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
+    expect(await privilegedModeOf(1)).toBe(true)
+
+    // 读：自身电脑旁路，不因 owner 不符被 403（daemon 离线是 503，不是权限拒绝）
+    const read = await agentRpc('computer/giteaStatus', { computerId: 1 }, c1Token, 1)
+    expect(read.response.status).not.toBe(403)
+
+    // 写：不走旁路，仍按电脑 owner 拒绝
+    const write = await agentRpc('computer/giteaClear', { computerId: 1 }, c1Token, 1)
+    expect(write.response.status).toBe(403)
+    expect(write.body.code).toBe('PermissionDenied')
+  })
+
   it('非负责人不能开启特权', async () => {
     const denied = await enterPrivilege(tokenU3)
     expect(denied.response.status).toBe(403)

@@ -33,6 +33,9 @@ import {
   users,
 } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
+import { isPrivilegedExecutorByTask } from './privileged-executor.js'
+import { resolveRepoReadActorForUser } from './repo-visibility.js'
+import { canActorReadCredential } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
@@ -387,8 +390,17 @@ const credential: RpcHandler = async (ctx, raw) => {
           .from(teams)
           .where(eq(teams.id, teamId))
           .limit(1)
+  // 特权执行者按任务负责人的可读性判定；task 凭证创建即声明，helper 返回 false，仍只靠声明。
+  const privileged = await isPrivilegedExecutorByTask(db, Number(authority.agent.id), taskId)
+  const readableByActor =
+    privileged &&
+    (await canActorReadCredential(
+      db,
+      await resolveRepoReadActorForUser(db, Number(authority.task.ownerUserId)),
+      credential,
+    ))
   const verdict = judgeCredentialAccess(credential, {
-    declared: declaredIds.includes(p.credentialId),
+    declared: declaredIds.includes(p.credentialId) || readableByActor,
     taskId,
     taskOpen: authority.task.status === 'open',
     teamDeleted: teamId !== null && (team === undefined || team.deletedAt !== null),

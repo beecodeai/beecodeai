@@ -43,7 +43,6 @@ import {
   visibleRepoIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
-import { assertHumanOrPrivileged } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueRepoSearchRefresh } from './search/search-outbox.js'
 import { deleteTaskCredentials } from './task-credentials.js'
@@ -432,7 +431,6 @@ const repoSetArchived: RpcHandler = async (ctx, raw) => {
   // 归档改变的是整个团队「还能不能在这个库上开新任务」：与删除、换团队同一档治理动作。
   if (!(await canGovernRepo(orm, actor, p.id)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-  await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   const at = now()
   const archiveEvent: { value: { repoId: number; teamId: number } | null } = { value: null }
@@ -511,7 +509,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     // 迁移代码库是治理动作：当前团队负责人 + 目标团队负责人。
     if (!(await canGovernRepo(orm, actor, p.id)))
       throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-    await assertHumanOrPrivileged(ctx)
+    if (!ctx.humanPrincipal && actor.privileged !== true)
+      throw new RpcError('PermissionDenied', '该操作需要用户成员或特权执行者')
     if (!(await canGovernTeam(orm, actor, nextTeamId))) teamPermissionDenied()
     const [target] = await orm
       .select({ id: teams.id, isSystem: teams.isSystem })
@@ -798,10 +797,9 @@ async function requireMirrorRepo(ctx: Parameters<RpcHandler>[0], repoId: number)
   const row = await visibleRepoRow(orm, repoId)
   if (row.repo.repoType !== 'builtin_gitea')
     throw new RpcError('InvalidParams', '只有内置 Gitea 代码库支持代码同步')
-  // 代码同步是成员可用的配置动作：只要能使用该代码库即可；Agent 普通凭证拒绝。
+  // 代码同步是成员可用的配置动作：只要能使用该代码库即可；要求人类或特权由 METHOD_POLICY 的 gate 表达。
   if (!(await canUseRepo(orm, actor, repoId)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-  await assertHumanOrPrivileged(ctx)
   return row.repo
 }
 
@@ -895,7 +893,6 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   await visibleRepoRow(orm, p.id)
   if (!(await canGovernRepo(orm, actor, p.id)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-  await assertHumanOrPrivileged(ctx)
   const auditActor = await requireAuditActor(ctx)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()

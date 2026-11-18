@@ -146,7 +146,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
   ds.command('create')
     .description('创建 Credential；必须显式指定 --personal / --team-id / --task-id 之一')
     .requiredOption('--name <name>', '名称')
-    .option('--personal', '归属个人（仅人类）')
+    .option('--personal', '归属个人（人类或特权 Agent，owner 为负责人）')
     .option('--team-id <id>', '归属团队 ID', parsePositiveId)
     .option('--task-id <id>', '归属任务临时（Agent 只能是当前任务）', parsePositiveId)
     .option('--description <desc>', '描述')

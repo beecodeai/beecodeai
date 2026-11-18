@@ -4,6 +4,7 @@ import { buildApp } from '../../src/app-builder.js'
 import { repos, teamMembers, teams } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { awaitPushMirrorSyncs } from '../../src/gitea-push-mirror.js'
+import { METHOD_POLICY } from '../../src/method-policy.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { FakeGitea, type FakeGiteaRepo } from '../fixtures/fake-gitea.js'
@@ -460,10 +461,14 @@ describe('permissions', () => {
       },
       body: JSON.stringify({ repoId: repo.id }),
     })
+    // pushMirror* 的 audience 已放开给 Agent（human-or-agent），由方法策略的 gate 要求人类或特权。
+    // 这里是伪造的 Computer 凭证，认证阶段就按无效凭证拒绝。
     expect(agent.status).toBe(401)
-    expect(((await agent.json()) as Record<string, unknown>).code).toBe(
-      'CredentialAudienceMismatch',
-    )
+    expect(((await agent.json()) as Record<string, unknown>).code).toBe('ComputerTokenInvalid')
+    expect(METHOD_POLICY['repo/pushMirrorGet']).toEqual({
+      audience: 'human-or-agent',
+      gate: 'human-or-privileged',
+    })
   })
 })
 

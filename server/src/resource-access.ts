@@ -149,24 +149,21 @@ export async function assertSessionAccess(
 }
 
 /**
- * 受限操作的 Agent 门：Human 放行；Agent principal 仅「特权执行者」放行，其余 403。
- * 特权门 = isPrivilegedExecutorByTask（任务态单一真源），与 actor 的镜像范围解耦；
- * 通过后由各 handler 用镜像任务负责人的 actor 判定具体范围。用于凭证管理/共享与库治理。
+ * personal / team 凭证：这个 actor 能不能读（与 credential-routes.assertCanReadCredential 同一规则）。
+ * task 凭证创建即并入任务声明，由 judgeCredentialAccess 的 declared 判定，不走这里。
  */
-export async function assertHumanOrPrivileged(
-  ctx: HandlerCtx,
-  message = '该操作需要用户成员或特权执行者',
-): Promise<void> {
-  if (!ctx.agentPrincipal) return
-  if (
-    await isPrivilegedExecutorByTask(
-      ctx.deps.db.orm,
-      ctx.agentPrincipal.agentId,
-      ctx.agentPrincipal.taskId,
-    )
-  )
-    return
-  throw new RpcError('PermissionDenied', message)
+export async function canActorReadCredential(
+  db: ResourceDb,
+  actor: ResourceActor,
+  row: Record<string, unknown>,
+): Promise<boolean> {
+  if (row.taskId !== null && row.taskId !== undefined) return false
+  if (actor.isSuperAdmin) return true
+  const teamId = row.teamId === null || row.teamId === undefined ? null : Number(row.teamId)
+  if (teamId !== null) return canReadTeam(db, actor, teamId)
+  const ownerUserId =
+    row.ownerUserId === null || row.ownerUserId === undefined ? null : Number(row.ownerUserId)
+  return ownerUserId !== null && ownerUserId === actor.userId
 }
 
 /**
