@@ -51,7 +51,8 @@ usage() {
   --public-url <URL>    对外访问地址，默认自动探测
   --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
   --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里配置的现有服务；
-                        也不安装本机守护进程（隐含 --no-daemon）
+                        也不安装本机守护进程（隐含 --no-daemon）。外部数据库模式；重跑要继续用它，
+                        必须照样带这个参数。
   --install-docker      只安装 Docker 并退出（macOS、podman 壳环境不适用）
   -h, --help            显示本帮助
 
@@ -63,9 +64,11 @@ usage() {
 说明：
   不需要 root；只有装 Docker、安装本机守护进程（systemd / launchd 服务）、或 Docker 权限不足时会用到 sudo。
   以 root 直接运行也支持（服务与守护进程会以 root 身份运行）；非 root 时提权走 sudo。
-  带参数重跑 = 升级/重配置；不带参数重跑沿用 config/deploy.env 里的值。
+  带参数重跑 = 升级/重配置；不带参数重跑沿用 config/deploy.env 里的端口、地址与密钥。
+  安装模式由本次是否带 --only-server 决定；外部数据库部署重跑时必须照样带 --only-server，
+  不带参数会切回默认装法（内置数据库）。切换会改变数据源，安装器会打印提示。
   已装过守护进程时重跑 = 重装/升级守护进程（不改配置，重新拉起服务）。
-  默认装法与 --only-server 互换时，会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除
+  切换模式时会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除
   （命名数据卷保留；切回默认装法会复用原卷）。
   --only-server 装完会等 /api/server/health 就绪再打印结果；数据库或搜索连不上时直接失败。
 USAGE
@@ -143,7 +146,7 @@ esac
 
 if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
   # 习惯性 sudo 进来的，切回真实用户跑，避免部署目录落在 /root。
-  exec sudo -u "$SUDO_USER" -H bash "$0" "${ORIG_ARGS[@]}"
+  exec sudo -u "$SUDO_USER" -H bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
 fi
 # root 也允许装：只提示不禁止；守护进程按 root 账户解析（daemon 侧同步改）。
 if [ "$(id -u)" -eq 0 ] && [ -z "${SUDO_USER:-}" ]; then
@@ -218,7 +221,7 @@ warn_engine_sudo() {
   if [ "$ENGINE" = "podman" ]; then
     warn "本次用 sudo 运行 podman（rootful）：容器会在开机时由 podman-restart.service 拉起"
   else
-    warn "当前用户没有 Docker 权限，本次用 sudo 运行 Docker；以后想免 sudo，执行 sudo usermod -aG docker $USER 后重新登录"
+    warn "当前用户没有 Docker 权限，本次用 sudo 运行 Docker；以后想免 sudo，执行 sudo usermod -aG docker $(id -un) 后重新登录"
   fi
 }
 
@@ -463,6 +466,27 @@ if [ "$ONLY_SERVER" -eq 1 ]; then
   EXTERNAL_NETWORK=$(env_get "$CONFIG_FILE" EXTERNAL_NETWORK)
 fi
 
+# 模式互换是允许的：只在检测到切换时提示数据源会变，由用户决定是否继续（不阻断）。
+if [ -f "$COMPOSE_FILE" ]; then
+  MODE_PREVIOUS=""
+  if grep -q '^  postgres:$' "$COMPOSE_FILE" 2>/dev/null; then
+    MODE_PREVIOUS=full
+  elif grep -q 'config/server.env' "$COMPOSE_FILE" 2>/dev/null; then
+    MODE_PREVIOUS=only-server
+  fi
+  MODE_CURRENT=full
+  [ "$ONLY_SERVER" -eq 1 ] && MODE_CURRENT=only-server
+  if [ -n "$MODE_PREVIOUS" ] && [ "$MODE_PREVIOUS" != "$MODE_CURRENT" ]; then
+    if [ "$MODE_PREVIOUS" = "only-server" ]; then
+      warn "这个部署上次是用 --only-server（外部数据库）装的，本次会切换到默认装法（内置数据库）；数据源会改变，原数据不会迁移。"
+      warn "如果不打算切换，请带上 --only-server 重跑。"
+    else
+      warn "这个部署上次是用默认装法（内置数据库）装的，本次会切换到 --only-server（外部数据库）；数据源会改变，原数据不会迁移。"
+      warn "如果不打算切换，请不带 --only-server 重跑。"
+    fi
+  fi
+fi
+
 # 身份：首装生成，之后复用；每次运行都不会变。
 BEECODEAI_SERVER_ID=$(env_get "$CONFIG_FILE" BEECODEAI_SERVER_ID)
 [ -n "$BEECODEAI_SERVER_ID" ] || BEECODEAI_SERVER_ID=$(random_hex 16)
@@ -649,6 +673,12 @@ docker_usable() {
 
 no_docker_message() {
   if docker_bin_ok; then
+    if [ "$OS" = "Darwin" ]; then
+      fail docker.not_running "有 docker 命令但连不上（Docker Desktop 或 OrbStack 没启动）。启动后重跑这条命令"
+    fi
+    if [ "$ENGINE" = "docker" ]; then
+      fail docker.not_running "有 docker 命令但连不上（没启动或没权限）。启动 Docker；如果权限不足，执行 sudo usermod -aG docker $(id -un) 后重新登录，再重跑这条命令"
+    fi
     fail docker.not_running "有 ${ENGINE_BIN} 命令但连不上（没启动或没权限）。启动后重跑这条命令"
   fi
   if [ "$OS" = "Darwin" ]; then
@@ -685,6 +715,11 @@ if ! docker_usable; then
   fi
 fi
 docker_usable || { [ "$DOCKER_SUDO" -eq 1 ] && sudo_docker_ok; } || no_docker_message
+
+# podman 只在能用 sudo 时切到 rootful；rootless 时重启后容器不会自动恢复，必须让用户知道。
+if [ "$ENGINE" = "podman" ] && [ "$DOCKER_SUDO" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+  warn "当前使用的是 rootless podman（没有用 sudo 切到 rootful）：退出登录或重启后容器不会自动恢复。需要开机恢复请配置 sudo 以 rootful 运行，或按文档手工配置 systemd 用户服务。"
+fi
 
 # ---- 容器配额 ---------------------------------------------------------------
 # 用 docker_ 而不是直接调用：没有引擎权限时脚本走 sudo（DOCKER_SUDO=1）。

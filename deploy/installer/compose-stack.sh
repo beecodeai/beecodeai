@@ -5,6 +5,15 @@
 prepare_compose_file() {
 SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd -P)
 IMAGES_DIR="$SCRIPT_DIR/images/$IMAGE_ARCH"
+# 离线包内一定有 images/；包里有别的架构归档、却没有当前架构时，不要静默转在线
+# （断网机器上只会报“拉取失败”）。没有其他架构归档时按普通在线安装处理，避免误判无关的 images/ 目录。
+if [ -d "$SCRIPT_DIR/images" ] && [ ! -f "$IMAGES_DIR/beecodeai-server.docker" ]; then
+  other_server=""
+  other_server=$(ls "$SCRIPT_DIR"/images/*/beecodeai-server.docker 2>/dev/null | sed -n '1p' || true)
+  if [ -n "$other_server" ]; then
+    fail images.offline_missing "离线包不含当前架构（${IMAGE_ARCH}）的镜像；请换对应架构的离线包，或改用在线安装"
+  fi
+fi
 OFFLINE=0
 [ -f "$IMAGES_DIR/beecodeai-server.docker" ] && OFFLINE=1
 
@@ -243,15 +252,25 @@ server_http_ready() {
 }
 
 wait_ready() {
-  local name="$1" timeout="${2:-240}" stage="${3:-server}" elapsed=0 status
-  while [ "$elapsed" -lt "$timeout" ]; do
+  local name="$1" timeout="${2:-240}" stage="${3:-server}" start_elapsed=$SECONDS status waited
+  while :; do
+    waited=$((SECONDS - start_elapsed))
+    [ "$waited" -lt "$timeout" ] || break
     status=$(docker_ inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$name" 2>/dev/null || printf '')
     case "$status" in
-      healthy|running) return 0 ;;
-      "")
+      healthy) return 0 ;;
+      running)
+        # 没有 Health 字段的引擎（旧版 podman-compose）会返回 running：依赖容器先放行，
+        # 服务端必须再确认 HTTP 就绪，不能把“容器在跑”当成“服务可用”。
         case "$name" in
           beecodeai-server-*) server_http_ready && return 0 ;;
-          *) return 0 ;; # 没有 healthcheck 的依赖服务：容器在跑就算起来了
+          *) return 0 ;;
+        esac
+        ;;
+      "")
+        # inspect 读不到（容器还没建出来或名字不对）：不能当成就绪，服务端再试 HTTP。
+        case "$name" in
+          beecodeai-server-*) server_http_ready && return 0 ;;
         esac
         ;;
       unhealthy|exited|dead)
@@ -260,10 +279,10 @@ wait_ready() {
         ;;
     esac
     sleep 2
-    elapsed=$((elapsed + 2))
   done
+  waited=$((SECONDS - start_elapsed))
   docker_ logs --tail 60 "$name" >&2 2>/dev/null || true
-  fail "$stage.ready_timeout" "$name 在 ${timeout} 秒内没有就绪"
+  fail "$stage.ready_timeout" "$name 在 ${timeout} 秒内没有就绪（实际等待 ${waited} 秒）"
 }
 
 # --only-server 的外部依赖是唯一的失败源。镜像自带的 HEALTHCHECK 只保证 ready / buildId，

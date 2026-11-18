@@ -51,9 +51,20 @@ fetch_daemon_config() {
   printf '%s' "$config"
 }
 
+# SELinux enforcing（RHEL 系默认）时，systemd 不能执行用户主目录下的 user_home_t。
+# 先把守护进程的 bin 目录标成 bin_t：之后写入的二进制会继承目录标签，升级替换也不用再标。
+# $1 = SELinux 状态文件（默认 /sys/fs/selinux/enforce，测试可传临时文件）
+label_daemon_bin_dir() {
+  local dir="$HOME/.beecodeai-$DEPLOYMENT/bin" enforce_file="${1:-/sys/fs/selinux/enforce}"
+  [ -r "$enforce_file" ] && [ "$(cat "$enforce_file" 2>/dev/null)" = "1" ] || return 0
+  mkdir -p "$dir" || return 0
+  chcon -R -t bin_t "$dir" 2>/dev/null || printf '提示：无法为 %s 设置 SELinux 标签（bin_t），守护进程可能无法启动\n' "$dir" >&2
+}
+
 # $1 = 安装配置；空 = 用本机已有配置重装
 install_daemon_bootstrap() {
   local config="${1:-}" dir rc=0 response code body log raw
+  label_daemon_bin_dir
   dir=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-daemon.XXXXXX") || return 1
   RAW_ERROR=""
   response=$(curl_local -sS --max-time 120 -w '\n%{http_code}' "http://127.0.0.1:$PORT/install.sh" 2>/dev/null) || {
@@ -126,8 +137,8 @@ install_local_daemon() {
   case "$state" in
     0|1) ;;
     *)
-      DAEMON_STATUS="读取服务端状态失败（服务端容器已启动，但 $PUBLIC_URL 访问不到）"
-      DAEMON_HINT="检查 --public-url 和服务端日志后重跑本命令"
+      DAEMON_STATUS="读取服务端状态失败（服务端容器已启动，但 127.0.0.1:$PORT 访问不到）"
+      DAEMON_HINT="检查服务端日志和端口后重跑本命令"
       DAEMON_LOG="$DAEMON_SERVER_LOG"
       DAEMON_CODE=server.unreachable
       DAEMON_FATAL=1

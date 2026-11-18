@@ -43,3 +43,11 @@ test("macOS 可达的脚本不把中文紧贴在未加花括号的变量后面",
 		"installer/install-quick.sh（含内联 json.sh）有变量紧贴中文，必须改成花括号写法",
 	);
 });
+
+test("bash 3.2：sudo 重入的空数组展开带 + 守卫", () => {
+	const dollar = "$";
+	const safe = dollar + "{ORIG_ARGS[@]+\"" + dollar + "{ORIG_ARGS[@]}\"" + "}";
+	const unsafe = 'exec sudo -u "$SUDO_USER" -H bash "$0" "' + dollar + '{ORIG_ARGS[@]}"';
+	assert.ok(INSTALLER.includes(safe), "缺少 bash 3.2 安全的空数组展开");
+	assert.ok(!INSTALLER.includes(unsafe), "仍有未守卫的空数组展开，macOS bash 3.2 会 unbound");
+});

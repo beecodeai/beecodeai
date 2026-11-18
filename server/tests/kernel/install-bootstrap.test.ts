@@ -140,3 +140,11 @@ it('keeps the request origin in the bootstrap script when it is reachable elsewh
   expect(response.body).toContain("SERVER='http://203.0.113.9:9630'")
   expect(response.body).not.toContain(internalUrl)
 })
+
+it('bounds artifact downloads with connect and speed limits', async () => {
+  const response = await getWithHost('/install.sh', 'localhost:9630')
+  expect(response.status).toBe(200)
+  const matches =
+    response.body.match(/curl -fsSL --connect-timeout 15 --speed-limit 1024 --speed-time 60/g) ?? []
+  expect(matches.length).toBe(2)
+})

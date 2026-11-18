@@ -33,7 +33,7 @@
 安装器做这些事：
 
 1. 以当前用户运行，**不需要 root**；只有「装 Docker」「Docker 权限不足改走 sudo docker」「安装本机守护进程」会用到 sudo。
-2. 检查 Docker / Compose v2；缺 Docker 且是 Ubuntu / Debian / CentOS / Fedora / Alibaba Cloud Linux 3 / TencentOS Server 3 时自动装；缺 Compose 插件时自动补装。已有 podman + compose provider 的机器用 podman 承载（rootful，见 server-install.md「podman」）。
+2. 检查 Docker / Compose v2；缺 Docker 且是 Ubuntu / Debian / CentOS / Fedora / RHEL 8–10 / Alibaba Cloud Linux 3 / TencentOS Server 3 时自动装（RHEL 7 不自动装）；缺 Compose 插件时自动补装。已有 podman + compose provider 的机器用 podman 承载（rootful，见 server-install.md「podman」）。
 3. 按 uname -m 选 amd64/arm64；有 `images/<arch>/` 就 docker load，否则从镜像仓库 pull。
 4. 生成/复用 `config/deploy.env`（默认装法含 DB_PASSWORD、MEILI_MASTER_KEY；`--only-server` 不生成这两个）。
 5. 默认装法起 postgres → meilisearch → server，等 healthcheck 通过；`--only-server` 只起 server。
@@ -72,7 +72,7 @@ PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、�
 
 装完安装器会 POST `/api/server/health`（最长 120 秒）确认就绪：`ready` 为 true 且搜索不是 `unavailable` 才打印结果；连不上会打 server 日志并退出码 1。
 
-**模式互换是有意的**：默认装法重跑成 `--only-server` 时，`docker compose up --remove-orphans`（podman 下是 `podman compose up --remove-orphans`）会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除（数据卷保留）；切回默认装法会复用原来的命名卷。
+**模式由本次命令决定**：不带参数是默认装法（内置数据库），带 `--only-server` 是外部数据库。外部数据库部署升级时必须照样带 `--only-server`；不带参数会切回默认装法，数据源改变、原数据不会迁移。安装器检测到模式切换时会打印提示，但不会阻断。切换时 `docker compose up --remove-orphans`（podman 下是 `podman compose up --remove-orphans`）会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除（数据卷保留）；切回默认装法会复用原来的命名卷。
 
 ## 3. 运维
 
@@ -179,7 +179,7 @@ Gitea 没有跨数据库迁移命令；用官方 `dump` 的 `--database` 选项�
 
 ## 5. 升级与回滚
 
-升级：用新构建离线包里的 `./install-quick.sh` 重跑（在线装法就是重跑下载的那条命令）。`config/` 与命名卷保留，`compose.yaml` 重新生成。
+升级：用新构建离线包里的 `./install-quick.sh` 重跑（在线装法就是重跑下载的那条命令）。`config/` 与命名卷保留，`compose.yaml` 重新生成。外部数据库部署重跑时必须照样带 `--only-server`；不带参数会切回默认装法（内置数据库），安装器会提示数据源变化，原数据不会自动迁移。
 
 PostgreSQL 大版本变更（17 → 18）不属于"重跑安装器"：数据目录格式不兼容，必须按 §5.1 手工迁移。18 打开卷里的 17 数据会直接拒绝启动，不会起一个空库。
 

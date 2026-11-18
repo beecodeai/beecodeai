@@ -4,7 +4,7 @@
 
 ## 一键安装
 
-Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentOS Server 3）与 macOS（Docker Desktop 或 OrbStack 已启动）都用这一行：
+Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentOS Server 3）与 macOS 13.0 及以上（Docker Desktop 或 OrbStack 已启动）都用这一行：
 
     curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh
 
@@ -18,7 +18,8 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
     --port <端口>         默认 9630
     --public-url <URL>    默认自动探测（Tailscale → 默认路由 IP → 网卡兜底 → localhost）
     --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
-    --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机守护进程
+    --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机守护进程。
+                          外部数据库模式；重跑要继续用它，必须照样带这个参数
     --install-docker      只安装 Docker 并退出（macOS 与 podman 壳环境不支持，会直接提示）
     --help
 
@@ -29,15 +30,26 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 | 平台 | 前提 |
 | --- | --- |
 | Ubuntu / Debian | 没有 Docker 会自动装（阿里云 docker-ce 源） |
-| CentOS 7 / CentOS Stream / Rocky / AlmaLinux / RHEL | 同上（dnf / yum）；CentOS 7 用 el7 包（docker-ce 26.1，上游最后一批） |
+| CentOS 7 / CentOS Stream / Rocky / AlmaLinux / Oracle Linux | 同上（dnf / yum）；CentOS 7 用 el7 包（docker-ce 26.1，上游最后一批） |
+| RHEL 8 / 9 / 10 | 同上（dnf / yum）；需要系统订阅源可用 |
+| RHEL 7 | 不自动装（已 EOL；docker-ce 没有 rhel/7 仓库）。先按官方文档装好 Docker Engine + Compose v2，或升级系统 |
 | Fedora | 同上（`fedora/<版本>` 源） |
 | Alibaba Cloud Linux 3 / TencentOS Server 3 | 同上（el8 包，docker-ce 26.1；依赖用系统自带源） |
 | 只有 podman（+ compose provider）的 Linux | 用 podman 承载，不另装 Docker；见下面「podman」。同时有可用 Docker 时优先 Docker |
 | 其他 Linux | 先按 https://docs.docker.com/engine/install/ 自己装好 Docker Engine + Compose v2，再重跑 |
-| macOS | 需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
+| macOS | 13.0 及以上；低于 13.0 不在支持范围（安装器不校验版本，但桌面端二进制的 minos 是 13.0，可能无法运行）。需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
 | WSL2 的 Ubuntu | 与 Ubuntu 相同；systemd 是当前 Ubuntu 的默认值，不用手工开 |
 
 安装本机守护进程需要服务管理器：Linux 用 systemd（没有 systemd 的环境加 `--no-daemon`），macOS 用 launchd。服务端放在云主机、只把自己的电脑当电脑时，加 `--no-daemon`，不要在云主机上装一个用不到的守护进程。
+
+平台边界：
+
+- 安装器只提供 HTTP。需要 HTTPS 请自备反向代理，并把 `--public-url` 填成外部可达地址。
+- 默认自动探测是 IPv4；IPv6-only 网络请显式传 `--public-url`。
+- WSL2 的自动探测地址可能是 NAT 内网，跨设备访问也请显式传 `--public-url`。
+- 不支持 `DOCKER_HOST` / 远程 Docker context；安装器只操作本机 Docker。
+- 没有实测最低配置；1 GiB 以下不保证可用（脚本会把 Meilisearch 与数据库压到最低配额）。
+- 机器设置了 `http_proxy` 时，守护进程下载会走代理；`PUBLIC_URL` 是内网地址时，把该主机加入 `no_proxy`。
 
 Docker 在跑但缺 Compose v2 插件时，安装器会自动补装；补装失败才提示先装好 `docker-compose-plugin` 再重跑。
 
@@ -88,7 +100,7 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 
 ## 升级 / 回滚
 
-用新下载的安装脚本重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机守护进程用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 `--no-daemon` 则不动它）。已认领但本机从没装过守护进程的部署（例如云主机）重跑只升级服务端，输出会写「守护进程 未安装（需要在「电脑」页添加这台机器）」，不算失败。`--only-server` 不装也不升级守护进程。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
+用新下载的安装脚本重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机守护进程用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 `--no-daemon` 则不动它）。**外部数据库部署重跑时必须照样带 `--only-server`**；不带参数会切回默认装法（内置数据库），安装器会提示数据源变化，原数据不会自动迁移。已认领但本机从没装过守护进程的部署（例如云主机）重跑只升级服务端，输出会写「守护进程 未安装（需要在「电脑」页添加这台机器）」，不算失败。`--only-server` 不装也不升级守护进程。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
 
 ## 排障
 
@@ -100,6 +112,7 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 | Docker 相关报错 | 确认 `docker info` 与 `docker compose version` 在**当前用户**下都能跑通；podman 环境是 `podman info` 与 `podman compose version` |
 | 包管理器被占用 | 系统里另一个 dnf / yum / apt 还在跑：等它结束后重跑同一条命令（安装器最多等约 40 秒就停） |
 | 守护进程没起来 | 看安装结束给的日志：Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`。修好后重跑同一条命令补装 |
+| 守护进程报 `status=203/EXEC`（RHEL 系 SELinux） | systemd 不能执行用户主目录下的 `user_home_t`。安装器会把 `~/.beecodeai-<代号>/bin` 标成 `bin_t`（新写入的二进制继承该标签）；`ls -Z` 看到还是 `user_home_t` 时重跑同一条命令即可重新打标 |
 | `--only-server` 报「服务端没有就绪」 | 看 `docker compose logs server`（podman 环境 `podman compose logs server`）；数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对 |
 
 ## 离线包

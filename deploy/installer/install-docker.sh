@@ -83,6 +83,8 @@ docker_ce_repo_base() {
       ;;
   esac
   case "$el" in 7|8|9|10) ;; *) return 0 ;; esac
+  # Docker 没有发布 rhel/7 仓库（上游也 404）；不要把 CentOS 7 的包当成 RHEL 7 的已验证支持。
+  if [ "$id" = "rhel" ] && [ "$el" = "7" ]; then return 0; fi
   if [ "$id" = "rhel" ]; then printf 'rhel %s' "$el"; else printf 'centos %s' "$el"; fi
 }
 
@@ -145,6 +147,16 @@ ensure_compose_plugin() {
 
 APT_TMP_SOURCE=""
 DNF_TMP_REPODIR=""
+# 本次运行独有的 apt 请求标记：只用来定位自己启动的 apt-get，避免按 "apt-get update" 全局匹配。
+APT_UA_MARKER="beecodeai-installer-$$"
+
+# 只终止本次运行启动的 apt-get：按标记匹配，并锚定命令行开头，避免误杀用户/系统的更新进程。
+kill_apt_update() {
+  local pid
+  for pid in $(pgrep -f "^(/usr/bin/)?apt-get .*${APT_UA_MARKER}" 2>/dev/null || true); do
+    $SUDO kill "$pid" 2>/dev/null || true
+  done
+}
 
 cleanup_temp_sources() {
   [ -n "${APT_TMP_SOURCE:-}" ] && rm -f "$APT_TMP_SOURCE" 2>/dev/null
@@ -156,12 +168,17 @@ cleanup_temp_sources() {
 
 # 生成 apt 临时源文件：$1=发行版id $2=codename $3=是否带 docker 源 $4=docker keyring
 apt_temp_source() {
-  local id="$1" codename="$2" with_docker="$3" keyring="$4" file="${5:-}"
+  local id="$1" codename="$2" with_docker="$3" keyring="$4" file="${5:-}" ubuntu_base
   [ -n "$file" ] || file=$(mktemp "${TMPDIR:-/tmp}/beecodeai-apt.XXXXXX")
   case "$id" in
     ubuntu)
-      printf "deb https://mirrors.aliyun.com/ubuntu %s main universe\n" "$codename" >"$file"
-      printf "deb https://mirrors.aliyun.com/ubuntu %s-updates main universe\n" "$codename" >>"$file"
+      # Ubuntu 的 arm64/armhf 等架构在 ports 仓库；/ubuntu 只有 amd64 的包索引。
+      ubuntu_base=https://mirrors.aliyun.com/ubuntu
+      if [ "$(dpkg --print-architecture)" != "amd64" ]; then
+        ubuntu_base=https://mirrors.aliyun.com/ubuntu-ports
+      fi
+      printf "deb %s %s main universe\n" "$ubuntu_base" "$codename" >"$file"
+      printf "deb %s %s-updates main universe\n" "$ubuntu_base" "$codename" >>"$file"
       ;;
     *)
       printf "deb https://mirrors.aliyun.com/debian %s main\n" "$codename" >"$file"
@@ -210,9 +227,10 @@ install_docker_apt() {
   log "更新软件源索引…"
   if ! timeout -k 5 45 $SUDO env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get update -qq \
     -o APT::Update::Error-Mode=any \
-    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1; then
-    # timeout 杀的是 sudo，apt-get 可能是它的子进程；确认没有残留，避免占着 dpkg 锁
-    $SUDO pkill -f "apt-get update" >/dev/null 2>&1 || true
+    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 \
+    -o Acquire::http::User-Agent="$APT_UA_MARKER"; then
+    # timeout 自己被终止时 sudo 可能留下 apt-get 子进程，会占着 dpkg 锁；只终止本次运行自己的 apt-get。
+    kill_apt_update
     sleep 1
     log "提示：系统软件源较慢，改用备用镜像…"
     # 阿里云是硬依赖（docker-ce 只有它有），这条不通就直接失败，不再回退用户源

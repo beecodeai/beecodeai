@@ -116,7 +116,7 @@ case "$cmd" in
     done
     case "$fmt" in
       *NetworkSettings.Networks*) printf '%s\n' "\${STUB_CONTAINER_NETWORKS:-1}" ;;
-      *) printf '%s\n' "\${STUB_CONTAINER_STATUS:-healthy}" ;;
+      *) printf '%s\n' "\${STUB_CONTAINER_STATUS-healthy}" ;;
     esac
     ;;
   *) exit 0 ;;
@@ -261,7 +261,7 @@ case "$cmd" in
     done
     case "$fmt" in
       *NetworkSettings.Networks*) printf '%s\\n' "\${STUB_CONTAINER_NETWORKS:-1}" ;;
-      *) printf '%s\\n' "\${STUB_CONTAINER_STATUS:-healthy}" ;;
+      *) printf '%s\\n' "\${STUB_CONTAINER_STATUS-healthy}" ;;
     esac
     ;;
   *) exit 0 ;;
@@ -931,6 +931,7 @@ test("docker-ce 仓库映射：四个发行版与 el 派生版", async () => {
 			["tencentos", "3.3", "platform:el8", "", "centos 8"],
 			["rocky", "9.8", "platform:el9", "rhel centos fedora", "centos 9"],
 			["rhel", "9", "platform:el9", "fedora", "rhel 9"],
+			["rhel", "7.9", "platform:el7", "", ""],
 			["anolis", "8.8", "platform:an8", "rhel centos fedora", "centos 8"],
 			["ubuntu", "24.04", "platform:ubuntu", "", ""],
 			["opensuse-leap", "15.5", "", "suse", ""],
@@ -1062,11 +1063,11 @@ test("pkg_fail：锁 / podman-docker 冲突 / 网络各自给对的码，其它�
 	}
 });
 
-test("容器没有 healthcheck（旧版 podman-compose）：用服务端就绪接口判断", async () => {
+test("容器没有 healthcheck（旧版 podman-compose）：running 时用服务端就绪接口判断", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
-		const result = await runInstaller(env, [], { STUB_ENGINE: "podman", STUB_CONTAINER_STATUS: "" });
+		const result = await runInstaller(env, [], { STUB_ENGINE: "podman", STUB_CONTAINER_STATUS: "running" });
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stdout, /BeeCodeAI Server 就绪/);
 	} finally {
@@ -1080,6 +1081,7 @@ test("podman 壳 + provider：按 podman 承载，上报 podman 与 provider 版
 		const env = makeEnv(dir);
 		const result = await runInstaller(env, [], { STUB_ENGINE: "podman" });
 		assert.equal(result.code, 0, result.stderr);
+		if (process.getuid?.() !== 0) assert.match(result.stderr, /rootless podman/);
 		const start = startBodies(env).at(-1);
 		assert.equal(start.containerEngine, "podman");
 		assert.equal(start.containerEngineVersion, "4.9.4");
@@ -1143,6 +1145,7 @@ test("服务端访问不到：server.unreachable + 退出码 1 + 联系行", asy
 		assert.equal(endBodies(env).at(-1).code, "server.unreachable");
 		assert.equal(endBodies(env).at(-1).message, undefined);
 		assert.match(result.stderr, /联系我们/);
+		assert.match(result.stdout, /127\.0\.0\.1:9630/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -1430,6 +1433,256 @@ test("PUBLIC_URL 是本机地址时，守护进程引导脚本下载也绕代理
 		const result = await runInstaller(env, [], { STUB_INSTALL_SH_SERVER: "http://localhost:9630" });
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stdout, /已安装并运行/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("wait_ready：running 或 inspect 为空且 HTTP 不可达时不能判定就绪", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const script = [
+			extractFunction("server_http_ready"),
+			extractFunction("wait_ready"),
+			'docker_() { command docker "$@"; }',
+			'curl_local() { curl --noproxy "*" "$@"; }',
+			'fail() { printf "FAIL %s %s\\n" "$1" "$2"; exit 1; }',
+			"wait_ready beecodeai-server-prod 4 server",
+		].join("\n");
+		for (const status of ["running", ""]) {
+			const result = await runBash(
+				dir,
+				'export PATH="' + env.bin + ':$PATH"\n' +
+					'export STUB_LOG="' + env.env.STUB_LOG + '"\n' +
+					"export STUB_CONTAINER_STATUS='" + status + "'\n" +
+					"export STUB_HEALTH_FAIL=1\n" +
+					script,
+			);
+			assert.notEqual(result.code, 0, "status=" + status);
+			assert.match(result.stdout + result.stderr, /FAIL server\.ready_timeout/, "status=" + status);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("模式切换提示：两个方向都提示，同模式不提示", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		let result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.doesNotMatch(result.stderr, /会切换到/);
+
+		mkdirSync(env.configDir, { recursive: true });
+		writeFileSync(
+			join(env.configDir, "server.env"),
+			"BEECODEAI_SERVER_DATABASE_URL=postgresql://u:p@h:5432/db\n" +
+				"BEECODEAI_SERVER_MEILISEARCH_URL=http://h:7700\n" +
+				"BEECODEAI_SERVER_MEILISEARCH_API_KEY=k\n",
+		);
+		result = await runInstaller(env, ["--only-server"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stderr, /会切换到 --only-server/);
+		assert.match(result.stderr, /请不带 --only-server 重跑/);
+
+		result = await runInstaller(env, ["--only-server"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.doesNotMatch(result.stderr, /会切换到/);
+
+		result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stderr, /会切换到默认装法/);
+		assert.match(result.stderr, /请带上 --only-server 重跑/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("离线包缺当前架构镜像：明确失败，不静默转在线", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const otherArch = process.arch === "arm64" ? "amd64" : "arm64";
+		const bundle = join(dir, "bundle");
+		mkdirSync(join(bundle, "images", otherArch), { recursive: true });
+		const script = join(bundle, "install-quick.sh");
+		writeFileSync(script, readFileSync(env.script));
+		chmodSync(script, 0o755);
+		writeFileSync(join(bundle, "images", otherArch, "beecodeai-server.docker"), "x");
+		const result = await new Promise((resolve) => {
+			execFile(
+				"bash",
+				[script, "--no-daemon"],
+				{ cwd: bundle, env: env.env, timeout: 60_000, encoding: "utf8" },
+				(error, stdout, stderr) =>
+					resolve({
+						code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+						stdout,
+						stderr,
+					}),
+			);
+		});
+		assert.notEqual(result.code, 0);
+		assert.match(result.stderr, /离线包不含当前架构/);
+		assert.doesNotMatch(readLog(env).join("\n"), /^docker pull/m);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("apt 临时源按架构选择 /ubuntu 或 /ubuntu-ports", async () => {
+	const dir = makeDir();
+	try {
+		const makeBin = (arch) => {
+			const bin = join(dir, "bin-" + arch);
+			mkdirSync(bin, { recursive: true });
+			writeStub(bin, "dpkg", '#!/usr/bin/env bash\nprintf "' + arch + '"\n');
+			return bin;
+		};
+		const run = async (arch) => {
+			const file = join(dir, "apt-" + arch + ".list");
+			const script = [
+				extractFunction("apt_temp_source"),
+				'apt_temp_source ubuntu noble 0 "" "' + file + '" >/dev/null',
+				'cat "' + file + '"',
+			].join("\n");
+			return runBash(dir, 'export PATH="' + makeBin(arch) + ':$PATH"\n' + script);
+		};
+		const amd64 = await run("amd64");
+		assert.equal(amd64.code, 0, amd64.stderr);
+		assert.match(amd64.stdout, /mirrors\.aliyun\.com\/ubuntu /);
+		assert.doesNotMatch(amd64.stdout, /ubuntu-ports/);
+		const arm64 = await run("arm64");
+		assert.equal(arm64.code, 0, arm64.stderr);
+		assert.match(arm64.stdout, /mirrors\.aliyun\.com\/ubuntu-ports/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("apt 超时只终止本次运行的 apt-get，不做全局匹配", () => {
+	const text = Object.values(INCLUDES).join("\n");
+	assert.doesNotMatch(text, /pkill -f "apt-get update"/);
+	assert.ok(text.includes("APT_UA_MARKER"), "必须用本次运行独有的标记定位 apt-get");
+	assert.ok(text.includes('pgrep -f "^(/usr/bin/)?apt-get'), "只匹配 apt-get 命令行");
+});
+
+test("非法端口失败后重跑：模式提示不影响重试", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const first = await runInstaller(env, ["--port", "99999", "--no-daemon"]);
+		assert.equal(first.code, 1);
+		assert.match(first.stderr, /端口超出范围/);
+		assert.ok(existsSync(join(env.configDir, "deploy.env")), "失败后要留下配置（空文件）");
+		assert.ok(
+			!existsSync(join(env.home, "deploy", "beecodeai-prod", "compose.yaml")),
+			"失败在 compose 之前，不应有 compose",
+		);
+		assert.doesNotMatch(first.stderr, /会切换到/);
+
+		const second = await runInstaller(env, ["--port", "9631", "--no-daemon"]);
+		assert.equal(second.code, 0, second.stderr);
+		assert.doesNotMatch(second.stderr, /会切换到/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("Docker 权限不足：提示加入 docker 组", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, [], { STUB_INFO_FAIL: "1" });
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /usermod -aG docker/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("macOS 的 Docker 提示不引导 Linux usermod", async () => {
+	const dir = makeDir();
+	try {
+		const script = [
+			extractFunction("no_docker_message"),
+			'docker_bin_ok() { return 0; }',
+			'fail() { printf "FAIL %s %s\\n" "$1" "$2"; exit 0; }',
+			'OS=Darwin ENGINE=docker ENGINE_BIN=docker no_docker_message',
+		].join("\n");
+		const mac = await runBash(dir, script);
+		assert.equal(mac.code, 0, mac.stderr);
+		assert.match(mac.stdout, /Docker Desktop 或 OrbStack 没启动/);
+		assert.doesNotMatch(mac.stdout, /usermod/);
+
+		const linuxScript = [
+			extractFunction("no_docker_message"),
+			'docker_bin_ok() { return 0; }',
+			'fail() { printf "FAIL %s %s\\n" "$1" "$2"; exit 0; }',
+			'OS=Linux ENGINE=docker ENGINE_BIN=docker no_docker_message',
+		].join("\n");
+		const linux = await runBash(dir, linuxScript);
+		assert.match(linux.stdout, /usermod -aG docker/);
+		assert.doesNotMatch(linux.stdout, /Docker Desktop/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+	test("label_daemon_bin_dir：SELinux enforcing 时把守护进程 bin 目录标成 bin_t", async () => {
+		const dir = makeDir();
+		try {
+			const home = join(dir, "home");
+			const bin = join(dir, "bin");
+			mkdirSync(home, { recursive: true });
+			mkdirSync(bin, { recursive: true });
+			const chconLog = join(dir, "chcon.log");
+			writeFileSync(join(bin, "chcon"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CHCON_LOG\"\n", { mode: 0o755 });
+			writeFileSync(join(dir, "enforce"), "1\n");
+			writeFileSync(join(dir, "permissive"), "0\n");
+			const script = [
+				extractFunction("label_daemon_bin_dir"),
+				'export HOME="' + home + '"',
+				'export CHCON_LOG="' + chconLog + '"',
+				'export PATH="' + bin + ':$PATH"',
+				'DEPLOYMENT=demo label_daemon_bin_dir "' + join(dir, "enforce") + '"',
+				"echo enforcing_done",
+				'DEPLOYMENT=demo label_daemon_bin_dir "' + join(dir, "permissive") + '"',
+				'DEPLOYMENT=demo label_daemon_bin_dir "' + join(dir, "absent") + '"',
+				"echo all_done",
+			].join("\n");
+			const result = await runBash(dir, script);
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, /enforcing_done/);
+			assert.equal(readFileSync(chconLog, "utf8").trim(), "-R -t bin_t " + join(home, ".beecodeai-demo", "bin"));
+			assert.ok(existsSync(join(home, ".beecodeai-demo", "bin")));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+test("kill_apt_update：只终止本次标记的 apt-get，无关进程保留", async () => {
+	const dir = makeDir();
+	try {
+		const script = [
+			extractFunction("kill_apt_update"),
+			"touch /tmp/beecodeai-installer-probe",
+			"bash -c 'exec -a apt-get tail -f /dev/null /tmp/beecodeai-installer-probe' & marked=$!",
+			"bash -c 'exec -a apt-get tail -f /dev/null' & other=$!",
+			"sleep 0.3",
+			"APT_UA_MARKER=beecodeai-installer-probe SUDO= kill_apt_update",
+			"sleep 0.2",
+			'kill -0 "$marked" 2>/dev/null && echo MARKED_ALIVE || echo MARKED_GONE',
+			'kill -0 "$other" 2>/dev/null && echo OTHER_ALIVE || echo OTHER_DEAD',
+			'kill "$other" 2>/dev/null || true',
+			"rm -f /tmp/beecodeai-installer-probe",
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /MARKED_GONE/);
+		assert.match(result.stdout, /OTHER_ALIVE/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

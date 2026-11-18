@@ -23,6 +23,8 @@
     --only-server         只装服务端；PostgreSQL / Meilisearch 用 config/server.env 里的现有服务
     --help
 
+macOS 需要 13.0 及以上；安装器不校验系统版本，低于 13.0 时桌面端二进制可能无法运行。
+
 部署根：~/deploy/beecodeai-<deployment>/
 
 - `compose.yaml`：0600，值已写入，`docker compose ps/logs`（podman 环境是 `podman compose`）直接用
@@ -41,7 +43,7 @@ PostgreSQL 与 Meilisearch 由外面维护时：先在 `config/server.env` 写 `
 
 ## 升级
 
-用新构建的 `install-quick.sh` 重跑。`config/` 保留，`compose.yaml` 重新生成；命名数据卷不动。回滚用上一个离线包；跨数据库迁移的回滚必须用备份恢复。
+用新构建的 `install-quick.sh` 重跑。`config/` 保留，`compose.yaml` 重新生成；命名数据卷不动。外部数据库部署重跑时必须照样带 `--only-server`；不带参数会切回默认装法（内置数据库），安装器会提示数据源变化，原数据不会自动迁移。回滚用上一个离线包；跨数据库迁移的回滚必须用备份恢复。
 
 ## 独立工具（不在安装流程里）
 
