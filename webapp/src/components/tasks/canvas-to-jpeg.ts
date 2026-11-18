@@ -1,3 +1,5 @@
+import { IMAGE_COMPRESS_JPEG_QUALITY } from './image-compress'
+
 /**
  * canvas → JPEG Blob。
  *
@@ -7,7 +9,7 @@
  */
 export async function canvasToJpegBlob(
   canvas: HTMLCanvasElement,
-  quality = 0.8,
+  quality = IMAGE_COMPRESS_JPEG_QUALITY,
 ): Promise<Blob | null> {
   const dataUrl = canvas.toDataURL('image/jpeg', quality)
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
@@ -25,7 +27,10 @@ export async function canvasToJpegBlob(
  * 用户只看到一句「标注图生成失败」，查不出是跨域还是编码器异常。这里统一打一条日志
  * 再返回 null：调用方的行为不变（null 即失败），诊断日志里能看到原因。
  */
-export async function safeEncode(canvas: HTMLCanvasElement, quality = 0.8): Promise<Blob | null> {
+export async function safeEncode(
+  canvas: HTMLCanvasElement,
+  quality = IMAGE_COMPRESS_JPEG_QUALITY,
+): Promise<Blob | null> {
   try {
     return await canvasToJpegBlob(canvas, quality)
   } catch (err) {

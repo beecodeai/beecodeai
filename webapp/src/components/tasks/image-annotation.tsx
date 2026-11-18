@@ -21,6 +21,7 @@ import {
 } from '@/utils/image-zoom'
 import { isTouchPrimary } from '@/utils/platform'
 import { safeEncode } from './canvas-to-jpeg'
+import { IMAGE_COMPRESS_JPEG_QUALITY, IMAGE_COMPRESS_MAX_EDGE } from './image-compress'
 
 export interface ImageAnnotationHandle {
   /** 撤销最后一笔；返回剩余笔画数 */
@@ -51,10 +52,10 @@ interface Stroke {
 const STROKE_WIDTH = 4
 const STROKE_COLOR = '#ff3b30'
 /**
- * 画布长边上限：相册照片可能 4000×3000（48MB 画布）甚至更大，运行时和每次重绘都吃不消。
- * 和截图压缩参数一致，超出的等比缩到上限——笔画是归一化坐标，不受影响。
+ * 画布长边上限：和图片上传 / 截图压缩共用一处常量（4096），超出的等比缩到上限——
+ * 笔画是归一化坐标，不受影响。
  */
-const MAX_CANVAS_EDGE = 2048
+const MAX_CANVAS_EDGE = IMAGE_COMPRESS_MAX_EDGE
 
 /** perfect-freehand 返回轮廓点，转成可填充的 path。 */
 function outlineToPath(outline: number[][]): string {
@@ -484,7 +485,7 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
         paintStrokes(ctx, base.width, base.height)
         // 任何失败都必须让 Promise 落地：跨域图会污染画布，toDataURL 抛 SecurityError，
         // 若只挂 .then(resolve) 就会永久挂起（按钮一直是「保存中…」且关不掉）。
-        void safeEncode(base, 0.8).then(resolve)
+        void safeEncode(base, IMAGE_COMPRESS_JPEG_QUALITY).then(resolve)
       }),
   }))
 

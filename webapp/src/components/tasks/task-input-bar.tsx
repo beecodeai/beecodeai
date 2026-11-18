@@ -8,7 +8,6 @@
  * 使用 TaskMessageEditor 共享组件复用详情页输入能力。
  */
 
-import { Capacitor } from '@capacitor/core'
 import {
   ClipboardCheck,
   Hammer,
@@ -36,7 +35,10 @@ import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types.js'
 import { getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
 import { ImageAnnotation, type ImageAnnotationHandle } from '@/components/tasks/image-annotation.js'
-import { captureContentRegion } from '@/components/tasks/screenshot-capture.js'
+import {
+  captureContentRegion,
+  ScreenshotUnsupportedError,
+} from '@/components/tasks/screenshot-capture.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
@@ -279,7 +281,12 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     } catch (err) {
       // 截图/进标注失败：只弹 toast 的话事后无从查起
       console.error('[图片标注] 截图或进入标注失败', err)
-      toast.error(errorText(err, '图片标注失败'))
+      // 预览里读不到内容（跨域 iframe）：这是已知的不可用，按原话提示，不套「图片标注失败」
+      if (err instanceof ScreenshotUnsupportedError) {
+        toast.error(errorText(err))
+      } else {
+        toast.error(errorText(err, '图片标注失败'))
+      }
     } finally {
       screenshotBusyRef.current = false
       setScreenshotBusy(false)
@@ -727,9 +734,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             onUploadingChange={handleUploadingChange}
             onSubmitShortcut={handleSubmitShortcut}
             inlineAttachments
-            onScreenshot={
-              Capacitor.getPlatform() === 'android' ? () => void handleScreenshot() : undefined
-            }
+            onScreenshot={() => void handleScreenshot()}
             annotating={annotation !== null || screenshotBusy}
             onInlineImageAnnotate={openAnnotation}
             onAttachmentPreview={onAttachmentPreview}

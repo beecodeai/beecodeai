@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { IMAGE_COMPRESS_JPEG_QUALITY, IMAGE_COMPRESS_MAX_EDGE } from './image-compress'
 
 /**
  * 本地原生插件：PixelCopy 截当前窗口（含图片 / iframe / transform 合成层），
@@ -17,6 +18,17 @@ interface ScreenshotCapturePlugin {
 
 const ScreenshotCapture = registerPlugin<ScreenshotCapturePlugin>('ScreenshotCapture')
 
+/** 只有 Android 有原生截屏插件；iOS 也是 Capacitor 原生，但走 web 光栅化。 */
+function isAndroidNative(): boolean {
+  return Capacitor.getPlatform() === 'android'
+}
+
+/**
+ * 内容区在预览里读不到时抛这个：调用方要把它当「已知的不可用」，不要当程序错误吞掉。
+ * 典型场景是跨域 / CSP sandbox 的 iframe 预览，光栅化出来只能是一块空白。
+ */
+export class ScreenshotUnsupportedError extends Error {}
+
 function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64)
   // 显式用 ArrayBuffer 承载：new Uint8Array(length) 的 buffer 类型是 ArrayBufferLike，不能直接当 BlobPart
@@ -26,31 +38,52 @@ function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * 截取内容区（data-capture-region），裁掉标题栏，长边压到 2048 / q0.8。
- * 只在 Capacitor 原生环境可用。
- *
- * 同时回文件和预览 data URL：同一张图只需要过桥一次，
- * 调用方不用再读一遍（截图要比粘贴图片更早出图，因为它后面紧跟着标注页）。
+ * 取最后一个有尺寸的 `[data-capture-region]`：
+ * 消息列表在前，打开的预览浮层在后（门户追加到 body），后一个才是用户当前看的那块。
+ * 新增预览类型时，内容区必须带 data-capture-region，否则会回退截到消息列表。
  */
-export async function captureContentRegion(): Promise<{ file: File; preview: string }> {
-  if (!Capacitor.isNativePlatform()) throw new Error('当前环境不支持截图')
-  // 同一时刻可能有多个区域：消息列表在前，打开的预览浮层在后（门户追加到 body）。
-  // 取最后一个有尺寸的，才截到用户当前看的那块。
-  // 新增预览类型时，内容区必须带 data-capture-region，否则会回退截到消息列表。
-  // 预览浮层里只标内容区（工具条不标），截图才能不含 App 导航按钮。
+function findCaptureRegion(): HTMLElement {
   const regions = Array.from(document.querySelectorAll<HTMLElement>('[data-capture-region]'))
-  let region: HTMLElement | undefined
   for (let i = regions.length - 1; i >= 0; i -= 1) {
     const candidate = regions[i].getBoundingClientRect()
-    if (candidate.width > 0 && candidate.height > 0) {
-      region = regions[i]
-      break
+    if (candidate.width > 0 && candidate.height > 0) return regions[i]
+  }
+  throw new Error('找不到可截图区域')
+}
+
+/**
+ * 预览里的网页 / PDF / HTML 附件在 iframe 里；跨域或 CSP sandbox（不透明源）时父页面读不到
+ * contentDocument，Web 端只能光栅化出一块空白。这种直接当「不支持」提示，不生成空白图。
+ * Android 原生截屏是抓屏，不受此限，不走这里。
+ */
+function hasUnreadableIframe(region: HTMLElement): boolean {
+  for (const frame of Array.from(region.querySelectorAll('iframe'))) {
+    try {
+      if (frame.contentDocument === null) return true
+    } catch {
+      return true
     }
   }
-  if (!region) throw new Error('找不到可截图区域')
+  return false
+}
 
-  // 直接按当前布局截：不再等区域尺寸稳定——那个等待是为「点截图先收键盘」加的，
-  // 收键盘已去掉（见 handleScreenshot），量到的就是用户按下按钮时看到的那块。
+/** 长边上限与编码质量和图片上传共用一处常量（image-compress.ts）。 */
+function downscaleToMaxEdge(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const maxEdge = Math.max(canvas.width, canvas.height)
+  if (maxEdge <= IMAGE_COMPRESS_MAX_EDGE) return canvas
+  const ratio = IMAGE_COMPRESS_MAX_EDGE / maxEdge
+  const output = document.createElement('canvas')
+  output.width = Math.max(1, Math.round(canvas.width * ratio))
+  output.height = Math.max(1, Math.round(canvas.height * ratio))
+  const context = output.getContext('2d')
+  if (!context) return canvas
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(canvas, 0, 0, output.width, output.height)
+  return output
+}
+
+async function captureWithNativePlugin(region: HTMLElement): Promise<string> {
   const rect = region.getBoundingClientRect()
   const shot = await ScreenshotCapture.take({
     rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
@@ -68,14 +101,48 @@ export async function captureContentRegion(): Promise<{ file: File; preview: str
       dpr: window.devicePixelRatio,
     })
   }
+  return `data:image/jpeg;base64,${shot.data}`
+}
+
+async function captureWithDom(region: HTMLElement): Promise<string> {
+  if (hasUnreadableIframe(region)) {
+    throw new ScreenshotUnsupportedError('当前预览暂不支持截图')
+  }
+  // 动态 import：截图库只在真正截图时加载，不进首屏；Android 原生路径也不会加载它。
+  const { default: html2canvas } = await import('html2canvas-pro')
+  const canvas = await html2canvas(region, {
+    // 允许跨域图片（桌面壳里 Server 与页面不同源，Server 已对壳 Origin 放行 CORS）；
+    // 加载不到的图片会被跳过，不拖垮整张截图。
+    useCORS: true,
+    backgroundColor: '#ffffff',
+    logging: false,
+    // 按设备像素截：和 Android 原生的「WebView 像素宽」口径一致，不做额外放大。
+    scale: window.devicePixelRatio,
+  })
+  return downscaleToMaxEdge(canvas).toDataURL('image/jpeg', IMAGE_COMPRESS_JPEG_QUALITY)
+}
+
+/**
+ * 截取内容区（data-capture-region），裁掉标题栏，长边压到 IMAGE_COMPRESS_MAX_EDGE、
+ * 编码 JPEG IMAGE_COMPRESS_JPEG_QUALITY。Android 走原生 PixelCopy，其余端走 DOM 光栅化。
+ *
+ * 同时回文件和预览 data URL：同一张图只需要过桥一次，
+ * 调用方不用再读一遍（截图要比粘贴图片更早出图，因为它后面紧跟着标注页）。
+ */
+export async function captureContentRegion(): Promise<{ file: File; preview: string }> {
+  const region = findCaptureRegion()
+  const dataUrl = isAndroidNative()
+    ? await captureWithNativePlugin(region)
+    : await captureWithDom(region)
 
   // 文件名用本地时间：toISOString() 是 UTC，会比本地慢 8 小时，标题/预览/Agent 读到的 alt
   // 都会跟着错，看起来像上午拍的。逐段拼，别用 toLocale*（格式随环境变）。
   const now = new Date()
   const p = (n: number) => String(n).padStart(2, '0')
   const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
   return {
-    file: new File([base64ToBytes(shot.data)], `图片标注-${stamp}.jpg`, { type: 'image/jpeg' }),
-    preview: `data:image/jpeg;base64,${shot.data}`,
+    file: new File([base64ToBytes(base64)], `图片标注-${stamp}.jpg`, { type: 'image/jpeg' }),
+    preview: dataUrl,
   }
 }

@@ -28,9 +28,12 @@ import java.io.ByteArrayOutputStream;
 @CapacitorPlugin(name = "ScreenshotCapture")
 public class ScreenshotCapturePlugin extends Plugin {
 
-    /** 长边上限：实测 2048 + q0.8 在真机上约 100 KB，再大不提升可读性、只增加内存和上传时间。 */
-    private static final int MAX_EDGE = 2048;
-    private static final int JPEG_QUALITY = 80;
+    /**
+     * 与 webapp 的上传 / 标注压缩共用同一组参数（webapp/src/components/tasks/image-compress.ts：
+     * IMAGE_COMPRESS_MAX_EDGE = 4096、IMAGE_COMPRESS_JPEG_QUALITY = 0.9），改一处要一起改。
+     */
+    private static final int MAX_EDGE = 4096;
+    private static final int JPEG_QUALITY = 90;
 
     @PluginMethod
     public void take(PluginCall call) {

@@ -19,9 +19,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 
 同名同版本的组件只列一次。
 
-## npm 依赖（696 个）
+## npm 依赖（697 个）
 
-### MIT（579）
+### MIT（580）
 
 - `@antfu/install-pkg@1.1.0`
 - `@anthropic-ai/sdk@0.112.5`
@@ -331,6 +331,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `hono@4.13.16`
 - `html-url-attributes@3.0.1`
 - `html-void-elements@3.0.0`
+- `html2canvas-pro@2.6.4`
 - `http-assert@1.5.0`
 - `http-errors@1.8.1`
 - `http-errors@2.0.1`

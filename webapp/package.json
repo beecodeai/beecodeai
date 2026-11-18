@@ -81,6 +81,7 @@
     "doc-codec": "6.1.24",
     "docx-preview": "0.4.1",
     "dompurify": "^3.4.17",
+    "html2canvas-pro": "^2.6.4",
     "immer": "^11.1.8",
     "jsonc-parser": "3.3.1",
     "katex": "^0.19.1",
