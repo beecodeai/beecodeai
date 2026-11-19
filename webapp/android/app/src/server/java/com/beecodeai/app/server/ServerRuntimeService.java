@@ -1221,6 +1221,10 @@ public class ServerRuntimeService extends Service {
         env.put("SSL_CERT_FILE", cert);
         env.put("CURL_CA_BUNDLE", cert);
         env.put("GIT_SSL_CAINFO", cert);
+        // Node 的 OpenSSL 在 Android 上把默认配置目录编译死成 Termux 私有路径；设备装过
+        // com.termux 时该目录存在但 App 不可读，require('crypto') 直接退出 13（pi --version /
+        // npm 全挂）。显式指向随包 openssl.cnf，别去读那个不可读的默认路径。
+        env.put("OPENSSL_CONF", new File(prefix, "etc/tls/openssl.cnf").getAbsolutePath());
         // Termux 的 git 编译时把 exec-path 写死成 /data/data/com.termux/files/usr/libexec/git-core，
         // 不改会让 git-remote-https 等外部子命令找不到（实测报 "'remote-https' is not a git command"）。
         env.put("GIT_EXEC_PATH", prefix + "/libexec/git-core");

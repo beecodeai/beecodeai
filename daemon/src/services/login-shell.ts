@@ -126,6 +126,9 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
     copyIfPresent(source, seed, key)
   }
   for (const key of RUNTIME_ENV_KEYS) copyIfPresent(source, seed, key)
+  // OPENSSL_CONF 只由 Android 运行时（ServerRuntimeService）注入，用来绕开 Node 被编译死的
+  // Termux 默认配置目录；只对 Android 透传，其它平台登录 shell 环境与改动前完全一致。
+  if (platform === 'android') copyIfPresent(source, seed, 'OPENSSL_CONF')
   return seed
 }
 

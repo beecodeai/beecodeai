@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { shouldShowOnboarding } from '@/pages/onboarding/first-run'
 import {
+  completeHostOnboardingRun,
+  failHostOnboardingRun,
   getHostOnboardingRun,
   resetHostOnboardingDraft,
   resetHostOnboardingRun,
@@ -13,8 +15,9 @@ import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 
-const { mockClient, hostState } = vi.hoisted(() => ({
+const { mockClient, hostState, navigateMock } = vi.hoisted(() => ({
   hostState: { enabled: false },
+  navigateMock: vi.fn(),
   mockClient: {
     computer: {
       runtimeInfo: vi.fn(),
@@ -48,7 +51,7 @@ const { mockClient, hostState } = vi.hoisted(() => ({
 
 vi.mock('react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-router')>()),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigateMock,
 }))
 vi.mock('@/services/agent-client', () => ({ getClient: () => mockClient }))
 vi.mock('@/services/local-runtime', async (importOriginal) => ({
@@ -501,7 +504,8 @@ describe('OnboardingPage', () => {
     })
     mockClient.agent.create.mockResolvedValue({ id: 7 })
     mockClient.agent.list.mockResolvedValueOnce([]).mockResolvedValue([{ id: 7, name: '小爪' }])
-    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 0 })
+    mockClient.task.create.mockResolvedValue({ id: 99 })
 
     const first = renderPage()
     await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalledTimes(1))
@@ -509,6 +513,8 @@ describe('OnboardingPage', () => {
     renderPage()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(mockClient.agent.create).toHaveBeenCalledTimes(1)
+    // 收尾交接有 800ms 最短停留；等它走完再结束，避免 pending 流程串到下一个用例。
+    await new Promise((resolve) => setTimeout(resolve, 900))
   })
 
   it('creating 中重挂且创建失败后回到可重试表单', async () => {
@@ -629,5 +635,36 @@ describe('OnboardingPage', () => {
 
     await waitFor(() => expect(useProviderStore.getState().providers).toHaveLength(1))
     expect(useAgentStore.getState().agents.map((agent) => agent.id)).toEqual([7])
+  })
+
+  it('收尾失败（idle）不恢复导航：错误页与重试不被抢走', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [] })
+    useAgentStore.setState({
+      agents: [{ id: 7, name: '小爪' } as never],
+      loaded: true,
+      error: null,
+    })
+    completeHostOnboardingRun(7)
+    // 已创建 agent 但本轮收尾失败：运行态回到 idle，不能因为 agent 已存在就跳任务列表。
+    failHostOnboardingRun()
+    renderPage()
+
+    await waitFor(() => expect(screen.getByTestId('onboarding-page')).toBeInTheDocument())
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('上一轮已完成创建（created）才恢复导航', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [] })
+    useAgentStore.setState({
+      agents: [{ id: 7, name: '小爪' } as never],
+      loaded: true,
+      error: null,
+    })
+    completeHostOnboardingRun(7)
+    renderPage()
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/home/tasks'))
   })
 })

@@ -151,6 +151,22 @@ describe('buildLoginSeed', () => {
     expect(seed.HTTPS_PROXY).toBeUndefined()
   })
 
+  it('OPENSSL_CONF 只对 Android 透传，其它平台保持原白名单', () => {
+    const runtime = '/data/user/0/app/files/runtime/usr'
+    const sourceEnv = {
+      HOME: '/data/user/0/app/files/data/home',
+      USER: 'beecodeai',
+      LOGNAME: 'beecodeai',
+      SHELL: runtime + '/bin/bash',
+      PATH: '/system/bin',
+      OPENSSL_CONF: runtime + '/etc/tls/openssl.cnf',
+    }
+    const android = buildLoginSeed({ platform: 'android', sourceEnv })
+    expect(android.OPENSSL_CONF).toBe(runtime + '/etc/tls/openssl.cnf')
+    const darwin = buildLoginSeed({ platform: 'darwin', sourceEnv })
+    expect(darwin.OPENSSL_CONF).toBeUndefined()
+  })
+
   it('constructs an exact case-insensitive Windows seed with the native host requirements', () => {
     const seed = buildLoginSeed({
       platform: 'win32',

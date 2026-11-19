@@ -32,7 +32,7 @@ import java.nio.file.Files;
 @CapacitorPlugin(name = "LocalRuntime")
 public class LocalRuntimePlugin extends Plugin {
     private static final String TAG = "BeeLocalRuntime";
-    private static final int LOG_TAIL_LINES = 300;
+    private static final int HOST_LOG_CAP_BYTES = 5 * 1024 * 1024;
 
     @PluginMethod
     public void getStatus(PluginCall call) {
@@ -175,7 +175,7 @@ public class LocalRuntimePlugin extends Plugin {
                 () -> getActivity().runOnUiThread(call::resolve));
     }
 
-    /** 运行日志尾部；只读最后 300 行，和改造前原生控制面一致。 */
+    /** 完整运行日志（上限 5MB；超出保留最近 5MB，最新错误在尾部）；预览 / 复制 / 导出共用同一份。 */
     @PluginMethod
     public void readLog(PluginCall call) {
         File file = new File(getContext().getFilesDir(), "runtime-spike.log");
@@ -187,23 +187,23 @@ public class LocalRuntimePlugin extends Plugin {
             return;
         }
         String text;
-        try (FileInputStream in = new FileInputStream(file)) {
-            byte[] buffer = new byte[16 * 1024];
+        boolean truncated;
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
+            long length = raf.length();
+            long start = Math.max(0, length - HOST_LOG_CAP_BYTES);
+            truncated = start > 0;
+            raf.seek(start);
+            byte[] buffer = new byte[64 * 1024];
+            java.io.ByteArrayOutputStream tail = new java.io.ByteArrayOutputStream();
             int n;
-            StringBuilder all = new StringBuilder();
-            while ((n = in.read(buffer)) > 0) all.append(new String(buffer, 0, n, StandardCharsets.UTF_8));
-            text = all.toString();
+            while ((n = raf.read(buffer)) > 0) tail.write(buffer, 0, n);
+            text = new String(tail.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception error) {
             Log.w(TAG, "read log failed", error);
             call.reject("读取日志失败：" + error, "ReadLogFailed");
             return;
         }
-        String[] lines = text.split("\n");
-        boolean truncated = lines.length > LOG_TAIL_LINES;
-        int from = Math.max(0, lines.length - LOG_TAIL_LINES);
-        StringBuilder tail = new StringBuilder();
-        for (int i = from; i < lines.length; i++) tail.append(lines[i]).append('\n');
-        result.put("text", tail.toString());
+        result.put("text", text);
         result.put("truncated", truncated);
         call.resolve(result);
     }

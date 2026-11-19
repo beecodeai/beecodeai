@@ -4,12 +4,14 @@ import {
   ChevronRight,
   Copy,
   Loader2,
+  MessageCircle,
   Plug,
   RefreshCw,
   ShieldCheck,
   Square,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { BrandMark } from '@/components/brand-mark'
 import { PageHeader } from '@/components/page-header'
@@ -39,7 +41,6 @@ import {
 } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
 import { DeviceControlSheet } from './device-control-sheet'
-import { LogDrawer } from './log-drawer'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'idle'
 
@@ -218,11 +219,11 @@ function Brand() {
 
 export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const runtime = useAppRuntime()
+  const navigate = useNavigate()
   const local = hasLocalRuntime()
   const { status, error, refresh } = useLocalRuntimeStatus(local)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [logOpen, setLogOpen] = useState(false)
   const [deviceOpen, setDeviceOpen] = useState(false)
   const [keepAliveOpen, setKeepAliveOpen] = useState(false)
   const retryAfterRestartRef = useRef(false)
@@ -367,8 +368,6 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     </>
   )
 
-  const logs = local ? <LogDrawer open={logOpen} onOpenChange={setLogOpen} /> : null
-
   if (state === 'installing') {
     const cancelling = detail === '正在取消…'
     return (
@@ -391,7 +390,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
           <Button
             variant="secondary"
             size="lg"
-            className="mt-[72px] w-full max-w-[300px]"
+            className="mt-[72px] w-full max-w-[300px] gap-1.5"
             disabled={busy !== null || cancelling}
             onClick={stop}
           >
@@ -406,7 +405,6 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
           </Button>
         </HeroShell>
         {alert}
-        {logs}
       </PageLayout>
     )
   }
@@ -449,13 +447,20 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               variant="secondary"
               size="lg"
               className="w-full"
-              onClick={() => setLogOpen(true)}
+              onClick={() => navigate('/diagnostics')}
             >
               查看运行日志
             </Button>
           </div>
+          <button
+            type="button"
+            className="mt-8 flex items-center gap-2 text-sm text-primary"
+            onClick={() => navigate('/help')}
+          >
+            <MessageCircle size={18} />
+            遇到问题？帮助中心
+          </button>
         </div>
-        {logs}
       </PageLayout>
     )
   }
@@ -637,12 +642,12 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               <button
                 type="button"
                 className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left hover:bg-muted/50"
-                onClick={() => setLogOpen(true)}
+                onClick={() => navigate('/diagnostics')}
               >
                 <span>
                   <span className="block text-[17px] leading-6 text-foreground">运行日志</span>
                   <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
-                    出问题时，复制给技术支持
+                    出问题时，查看并导出诊断日志
                   </span>
                 </span>
                 <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
@@ -650,7 +655,6 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             </Card>
           </Section>
         </main>
-        {logs}
         <Drawer open={keepAliveOpen} onOpenChange={setKeepAliveOpen}>
           <DrawerContent>
             <DrawerHeader>
@@ -712,9 +716,16 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
         >
           {busy === 'start' ? <Loader2 className="size-4 animate-spin" /> : '启动服务'}
         </Button>
+        <button
+          type="button"
+          className="mt-8 flex items-center gap-2 text-sm text-primary"
+          onClick={() => navigate('/help')}
+        >
+          <MessageCircle size={18} />
+          遇到问题？帮助中心
+        </button>
       </HeroShell>
       {alert}
-      {logs}
     </PageLayout>
   )
 }

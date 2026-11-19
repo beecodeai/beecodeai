@@ -65,7 +65,7 @@ export function HelpCenterPage() {
             />
             <HelpRow
               title="诊断日志"
-              desc="查看客户端与连接记录"
+              desc="导出日志发给开发者"
               onClick={() => navigate('/diagnostics')}
             />
             <HelpRow title="关于" desc="版本信息" onClick={() => navigate('/about')} />

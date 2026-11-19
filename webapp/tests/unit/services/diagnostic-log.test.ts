@@ -38,8 +38,11 @@ vi.mock('@capacitor/filesystem', () => ({
 }))
 
 import {
+  appendHostSection,
+  buildDiagnosticExcerpt,
   DiagnosticLog,
   type DiagnosticStorage,
+  EXCERPT_BUDGET_BYTES,
   escapeNewlines,
   formatErrorLine,
   formatLogLine,
@@ -275,5 +278,76 @@ describe('native 文件 sink', () => {
     const summary = await log.getSummary()
     expect(summary.available).toBe(false)
     expect(summary.count).toBe(1)
+  })
+})
+
+describe('buildDiagnosticExcerpt', () => {
+  function bigLog(prefix: string, lines: number, errorAt: number): string {
+    const out: string[] = []
+    for (let index = 0; index < lines; index += 1) {
+      const stamp = `[2026-10-04T08:00:${String(index % 60).padStart(2, '0')}.000Z] [${prefix}:`
+      if (index === errorAt) out.push(`${stamp}error] boom-${index}`)
+      else out.push(`${stamp}info] line-${index} ${'x'.repeat(200)}`)
+    }
+    return `${out.join('\n')}\n`
+  }
+
+  it('10MB 级日志：节选 ≤64KB，且客户端段/主机段/异常/首尾都在', () => {
+    const client = bigLog('app', 20000, 9000)
+    const host = bigLog('host', 12000, 5000)
+    const excerpt = buildDiagnosticExcerpt({
+      client,
+      host: { status: 'included', text: host, truncated: false },
+    })
+    expect(excerpt.bytes).toBeLessThanOrEqual(EXCERPT_BUDGET_BYTES)
+    expect(excerpt.text).toContain('===== 客户端日志（节选）=====')
+    expect(excerpt.text).toContain('===== 主机日志（节选）=====')
+    expect(excerpt.text).toContain('boom-9000')
+    expect(excerpt.text).toContain('boom-5000')
+    expect(excerpt.text).toContain('line-0 ')
+    expect(excerpt.text).toContain('line-19999 ')
+    expect(excerpt.text).toContain('line-11999 ')
+  })
+
+  it('主机日志缺失：写原因且不超预算', () => {
+    const excerpt = buildDiagnosticExcerpt({
+      client: bigLog('app', 100, 50),
+      host: { status: 'missing', reason: '运行时日志尚未生成' },
+    })
+    expect(excerpt.text).toContain('===== 主机日志 =====')
+    expect(excerpt.text).toContain('运行时日志尚未生成')
+    expect(excerpt.bytes).toBeLessThanOrEqual(EXCERPT_BUDGET_BYTES)
+  })
+
+  it('无主机端的端（web/桌面）不追加主机段', () => {
+    const excerpt = buildDiagnosticExcerpt({
+      client: bigLog('app', 100, 50),
+      host: { status: 'unsupported' },
+    })
+    expect(excerpt.text).not.toContain('主机日志')
+    expect(excerpt.bytes).toBeLessThanOrEqual(EXCERPT_BUDGET_BYTES)
+  })
+})
+
+describe('appendHostSection', () => {
+  it('追加主机段，截断写明「最近 5 MB」', () => {
+    const text = appendHostSection('client body\n', {
+      status: 'included',
+      text: 'host line\n',
+      truncated: true,
+    })
+    expect(text).toContain('client body')
+    expect(text).toContain('===== 主机日志 =====')
+    expect(text).toContain('host line')
+    expect(text).toContain('最近 5 MB')
+  })
+
+  it('读不到主机日志时写明原因', () => {
+    const text = appendHostSection('client body\n', { status: 'missing', reason: '读取失败' })
+    expect(text).toContain('（主机日志读不到：读取失败）')
+  })
+
+  it('无主机端的端原样返回，不追加主机段', () => {
+    expect(appendHostSection('client body\n', { status: 'unsupported' })).toBe('client body\n')
   })
 })

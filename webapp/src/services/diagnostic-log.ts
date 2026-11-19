@@ -541,3 +541,137 @@ export function getSummary(): Promise<DiagnosticSummary> {
 export function exportText(): Promise<string> {
   return defaultLog.exportText()
 }
+
+// ─── 诊断日志节选 / 导出拼接 ────────────────────────────────────────────────
+
+/** 预览与复制共用的节选预算：一次只取 64KB，剪贴板不会整包 10MB+ 日志。 */
+export const EXCERPT_BUDGET_BYTES = 64 * 1024
+
+/** 单段节选上限（客户端段 / 主机段各一半），保证两段都存在时都出现。 */
+const SECTION_BUDGET_BYTES = EXCERPT_BUDGET_BYTES / 2
+const ERROR_QUOTA_BYTES = 16 * 1024
+const EDGE_QUOTA_BYTES = 8 * 1024
+const CONTEXT_LINES = 2
+const ERROR_LINE_PATTERN = /(error|warn|failed|exception|失败|异常)/i
+const GAP_MARKER = '…（节选，完整内容请用「导出日志」）'
+
+export interface DiagnosticHostSection {
+  text: string
+  truncated: boolean
+}
+
+export interface DiagnosticExcerpt {
+  text: string
+  bytes: number
+}
+
+/**
+ * 单段节选：异常行 + 前后各 2 行上下文优先（≤16KB），其余留给首 8KB + 尾 8KB。
+ * 整段（含标题与省略标记）不超过 SECTION_BUDGET_BYTES。
+ */
+function excerptSection(header: string, lines: string[]): string {
+  const selected = new Set<number>()
+  const lineBytes = (index: number): number => utf8Bytes(lines[index]) + 1
+  let used = utf8Bytes(header) + 1
+
+  const errorIndexes: number[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    if (ERROR_LINE_PATTERN.test(lines[index])) errorIndexes.push(index)
+  }
+  // 从最近的异常往前取；放不下的整块跳过。
+  let errorBytes = 0
+  for (let cursor = errorIndexes.length - 1; cursor >= 0; cursor -= 1) {
+    const center = errorIndexes[cursor]
+    const block: number[] = []
+    for (
+      let index = Math.max(0, center - CONTEXT_LINES);
+      index <= Math.min(lines.length - 1, center + CONTEXT_LINES);
+      index += 1
+    ) {
+      if (!selected.has(index)) block.push(index)
+    }
+    let need = 0
+    for (const index of block) need += lineBytes(index)
+    if (errorBytes + need > ERROR_QUOTA_BYTES || used + need > SECTION_BUDGET_BYTES) continue
+    for (const index of block) {
+      selected.add(index)
+      errorBytes += lineBytes(index)
+      used += lineBytes(index)
+    }
+  }
+
+  let headBytes = 0
+  for (let index = 0; index < lines.length && headBytes < EDGE_QUOTA_BYTES; index += 1) {
+    if (selected.has(index)) continue
+    const size = lineBytes(index)
+    if (headBytes + size > EDGE_QUOTA_BYTES || used + size > SECTION_BUDGET_BYTES) break
+    selected.add(index)
+    headBytes += size
+    used += size
+  }
+
+  let tailBytes = 0
+  for (let index = lines.length - 1; index >= 0 && tailBytes < EDGE_QUOTA_BYTES; index -= 1) {
+    if (selected.has(index)) continue
+    const size = lineBytes(index)
+    if (tailBytes + size > EDGE_QUOTA_BYTES || used + size > SECTION_BUDGET_BYTES) break
+    selected.add(index)
+    tailBytes += size
+    used += size
+  }
+
+  const out: string[] = [header]
+  let gap = false
+  for (let index = 0; index < lines.length; index += 1) {
+    if (selected.has(index)) {
+      if (gap) {
+        const markerBytes = utf8Bytes(GAP_MARKER) + 1
+        if (used + markerBytes <= SECTION_BUDGET_BYTES) {
+          out.push(GAP_MARKER)
+          used += markerBytes
+        }
+        gap = false
+      }
+      out.push(lines[index])
+    } else {
+      gap = true
+    }
+  }
+  return out.join('\n')
+}
+
+/** 主机日志的三种输入：包含 / 读不到 / 该端没有主机日志（web、桌面）。 */
+export type DiagnosticHostInput =
+  | { status: 'included'; text: string; truncated: boolean }
+  | { status: 'missing'; reason: string }
+  | { status: 'unsupported' }
+
+/** 生成预览 / 复制共用的 64KB 节选：客户端段与主机段各 32KB；无主机端的端不追加主机段。 */
+export function buildDiagnosticExcerpt(input: {
+  client: string
+  host: DiagnosticHostInput
+}): DiagnosticExcerpt {
+  const client = excerptSection('===== 客户端日志（节选）=====', splitLines(input.client))
+  const host = (() => {
+    if (input.host.status === 'unsupported') return ''
+    if (input.host.status === 'missing') {
+      return ['===== 主机日志 =====', `（主机日志读不到：${input.host.reason}）`].join('\n')
+    }
+    return excerptSection('===== 主机日志（节选）=====', splitLines(input.host.text))
+  })()
+  const text = host ? `${client}\n${host}\n` : `${client}\n`
+  return { text, bytes: utf8Bytes(text) }
+}
+
+/** 导出拼接：客户端全量（exportText 已含 header）+ 主机段（保留最近 5MB，带截断说明）。 */
+export function appendHostSection(base: string, host: DiagnosticHostInput): string {
+  if (host.status === 'unsupported') return base
+  const parts = [base.trimEnd(), '', '===== 主机日志 =====']
+  if (host.status === 'missing') {
+    parts.push(`（主机日志读不到：${host.reason}）`)
+  } else {
+    parts.push(host.text.trimEnd())
+    if (host.truncated) parts.push('（主机日志已截断：仅保留最近 5 MB）')
+  }
+  return `${parts.join('\n')}\n`
+}

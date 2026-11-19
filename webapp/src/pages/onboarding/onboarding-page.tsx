@@ -27,10 +27,13 @@ import { hasLocalRuntime } from '@/services/local-runtime'
 import { useProviderStore } from '@/services/provider-store'
 import { useReadOnlyNoticeStore } from '@/services/read-only-notice-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useTaskStore } from '@/services/task-store'
 import { HostConfigPage, HostStartingPage } from './host-config-page'
 import {
+  beginHostOnboardingHandoff,
   beginHostOnboardingRun,
   completeHostOnboardingRun,
+  endHostOnboardingHandoff,
   failHostOnboardingRun,
   type HostOnboardingTab,
   hostOnboardingDraft,
@@ -210,6 +213,8 @@ export function OnboardingPage({ className }: { className?: string }) {
   const [configRow, setConfigRow] = useState<EngineRow | null>(null)
   const [configOptions, setConfigOptions] = useState<AgentModelOptions | null>(null)
   const [configError, setConfigError] = useState('')
+  const [configConnecting, setConfigConnecting] = useState(false)
+  const [configRetry, setConfigRetry] = useState(0)
   const [tab, setTab] = useState<HostOnboardingTab>(host ? hostOnboardingDraft.tab : 'deepseek')
   const [apiKey, setApiKey] = useState(host ? hostOnboardingDraft.apiKey : '')
   const [apiUrl, setApiUrl] = useState('')
@@ -229,6 +234,8 @@ export function OnboardingPage({ className }: { className?: string }) {
   const hostOpenedRef = useRef<string | null>(null)
   const enginesComputerIdRef = useRef<number | null>(null)
   const configRowTypeRef = useRef<string | null>(null)
+  const creatingStartedAtRef = useRef(0)
+  const aliveRef = useRef(true)
 
   const computer = useMemo(() => pickComputer(computers), [computers])
   const hostRow = useMemo(
@@ -306,6 +313,7 @@ export function OnboardingPage({ className }: { className?: string }) {
     void loadEngines(computer)
   }, [computer, computersLoaded, loadEngines])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: configRetry 只是手动「重试」的触发键，不参与 effect 逻辑
   useEffect(() => {
     if (!configRow || !computer) return
     const client = getClient()
@@ -316,12 +324,16 @@ export function OnboardingPage({ className }: { className?: string }) {
     if (rowChanged) {
       setConfigOptions(null)
       setConfigError('')
+      setConfigConnecting(false)
     }
     void client.agent
       .modelOptions({ computerId: computer.id, runtimeType: configRow.type })
       .then((options) => {
         if (cancelled) return
         setConfigOptions(options)
+        // 成功即清掉上一次失败：连接类错误不写死、可恢复。
+        setConfigError('')
+        setConfigConnecting(false)
         if (host || !rowChanged) return
         const usable =
           options.modelApis.includes('anthropic.messages') ||
@@ -334,12 +346,21 @@ export function OnboardingPage({ className }: { className?: string }) {
         setApiUrl(nextTab === 'deepseek' ? DEEPSEEK_ANTHROPIC_URL : '')
       })
       .catch((error) => {
-        if (!cancelled) setConfigError(errorText(error))
+        if (cancelled) return
+        // 守护进程短暂不可达是可恢复状态：不写表单红字，显示「连接中」+ 重试。
+        if (isSdkError(error) && error.code === 'ComputerOffline') {
+          setConfigConnecting(true)
+          setConfigError('')
+          return
+        }
+        // 非连接类错误（Key/模型等）必须清掉「连接中」，否则会被它永久盖住。
+        setConfigConnecting(false)
+        setConfigError(errorText(error))
       })
     return () => {
       cancelled = true
     }
-  }, [computer, configRow, host])
+  }, [computer, configRow, host, configRetry])
 
   const busy =
     phase === 'installing' || phase === 'checking' || phase === 'creating' || phase === 'success'
@@ -350,6 +371,7 @@ export function OnboardingPage({ className }: { className?: string }) {
       setConfigRow(row)
       setConfigOptions(null)
       setConfigError('')
+      setConfigConnecting(false)
       setPhase('idle')
       setFailure('')
       setApiUrl('')
@@ -447,6 +469,8 @@ export function OnboardingPage({ className }: { className?: string }) {
         builtinModel?: string
       },
     ) => {
+      // 最终阶段（正在创建智能体…）从这一刻起算，进入对话前保证可见 ≥800ms。
+      creatingStartedAtRef.current = Date.now()
       const signature = [
         row.type,
         agentConfig.providerId === null
@@ -499,17 +523,49 @@ export function OnboardingPage({ className }: { className?: string }) {
         }
       }
 
+      if (host) {
+        // 智能体一建出来就标记「已创建 + 交接中」：翻新页面不会重跑自动创建，也不会闪出任务列表。
+        completeHostOnboardingRun(agentId)
+        beginHostOnboardingHandoff()
+      }
       // 先把新 Agent 写进 agent store，再刷新 provider store：首跑门同时看这两个计数，
       // 谁先变成“非首跑”都会卸页；顺序反了会短暂出现 0 个 Agent 的任务页，
       // 用户这时点“添加智能体”就可能重复创建。
       await fetchAgents()
       await useProviderStore.getState().fetchProviders()
-      if (host) {
-        completeHostOnboardingRun(agentId)
-      }
       const page = await client.task.listPage({ status: 'open', limit: 1 })
+      if (host) {
+        const elapsed = Date.now() - creatingStartedAtRef.current
+        if (elapsed < 800) await new Promise((resolve) => setTimeout(resolve, 800 - elapsed))
+        // 页面已卸载（用户离开/测试清理）：不再继续建任务与导航，也不要改动共享运行态。
+        if (!aliveRef.current) return
+        // 主机首跑只切一次到对话：有任务就打开最近一条，没有就建首条并预置进 store。
+        let targetId: number
+        const latest = page.items[0]
+        if (latest) {
+          targetId = latest.id
+          useTaskStore.getState().addTaskFromApi(latest)
+        } else {
+          if (!repo) throw new Error('缺少可用的代码库，去「我的 → 代码库」创建一个')
+          if (taskIdRef.current === null) {
+            const task = await client.task.create({ repoId: repo.id, title: FIRST_TASK_TITLE })
+            taskIdRef.current = task.id
+            useTaskStore.getState().addTaskFromApi(task)
+          }
+          if (!commentSentRef.current) {
+            await client.comment.create({
+              taskId: taskIdRef.current,
+              content: '[@小爪](mention://agent/' + agentId + ') ' + FIRST_COMMENT,
+            })
+            commentSentRef.current = true
+          }
+          targetId = taskIdRef.current
+        }
+        resetHostOnboardingDraft()
+        navigate('/home/tasks/' + targetId)
+        return
+      }
       if (page.total > 0) {
-        if (host) resetHostOnboardingDraft()
         navigate('/home/tasks')
         return
       }
@@ -525,7 +581,6 @@ export function OnboardingPage({ className }: { className?: string }) {
         })
         commentSentRef.current = true
       }
-      if (host) resetHostOnboardingDraft()
       navigate('/home/tasks/' + taskIdRef.current)
     },
     [computer, fetchAgents, host, navigate, repo],
@@ -535,6 +590,7 @@ export function OnboardingPage({ className }: { className?: string }) {
     (error: unknown) => {
       if (host) {
         failHostOnboardingRun()
+        endHostOnboardingHandoff()
       }
       if (isSdkError(error) && error.code === 'ReadOnlyAccount') {
         useReadOnlyNoticeStore.getState().show(error)
@@ -690,13 +746,35 @@ export function OnboardingPage({ className }: { className?: string }) {
 
   useEffect(() => {
     if (!host || hostRun.agentId === null || !agentsLoaded) return
+    // 收尾交接期间不抢导航：由 finish 统一切到对话。
+    if (hostRun.handoff) return
+    // 只有「上一轮已完成创建」才恢复导航；本轮收尾失败（idle）不能抢走错误页/重试。
+    if (hostRun.status !== 'created') return
     if (agents.length > 0) {
       navigate('/home/tasks')
       return
     }
-    // 上一次创建过 agent，但现在 agent 已被删除，回到首跑；重置锁。
+    // 已完成创建但 agent 被删除：回到首跑；重置锁。
     resetHostOnboardingRun()
-  }, [host, hostRun.agentId, agentsLoaded, agents.length, navigate])
+  }, [
+    host,
+    hostRun.agentId,
+    hostRun.handoff,
+    hostRun.status,
+    agentsLoaded,
+    agents.length,
+    navigate,
+  ])
+
+  // 首跑页卸载（已切到对话或用户离开）时结束交接；同时标记实例失效，
+  // 让还在等待的异步流程不再改动共享运行态或触发导航。
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+      if (host) endHostOnboardingHandoff()
+    }
+  }, [host])
 
   // 重挂后把组件外已创建的 agent 接回 ref，后续重试只 update，不再 create。
   useEffect(() => {
@@ -895,7 +973,12 @@ export function OnboardingPage({ className }: { className?: string }) {
             modelId={modelId}
             phase={hostPhase}
             failure={failure || configError}
+            connecting={configConnecting}
             canStart={canStartConfig}
+            onRetry={() => {
+              setConfigConnecting(true)
+              setConfigRetry((value) => value + 1)
+            }}
             onTab={(value) => onTab(value)}
             onProtocol={(value) => setProtocol(value)}
             onApiKey={setApiKey}

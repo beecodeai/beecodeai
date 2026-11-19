@@ -17,6 +17,7 @@ import { hasLocalRuntime } from '@/services/local-runtime'
 import { useProviderStore } from '@/services/provider-store'
 import { isTauri } from '@/utils/platform'
 import { shouldHideTabBar, shouldShowOnboarding } from './onboarding/first-run'
+import { useHostOnboardingRun } from './onboarding/host-onboarding-draft'
 import { OnboardingPage } from './onboarding/onboarding-page'
 import { Profile, type ProfileKey } from './profile'
 import { TaskList } from './tasks/list'
@@ -89,18 +90,22 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   const providersLoaded = useProviderStore((s) => s.loaded)
   const providersError = useProviderStore((s) => s.error)
   const readOnly = useOptionalAppRuntime()?.user?.isReadOnly === true
+  // 收尾交接期间：智能体已写进 store，但还没切到对话，首跑页必须继续挂载，不能闪出任务列表。
+  const hostRun = useHostOnboardingRun()
+  const hostHandoff = hasLocalRuntime() && hostRun.handoff
   const firstRun =
     isHomePage &&
     activeTab === 'tasks' &&
-    shouldShowOnboarding({
-      agentsLoaded,
-      agentsError,
-      providersLoaded,
-      providersError,
-      readOnly,
-      agentCount: agents.length,
-      providerCount: providers.length,
-    })
+    (hostHandoff ||
+      shouldShowOnboarding({
+        agentsLoaded,
+        agentsError,
+        providersLoaded,
+        providersError,
+        readOnly,
+        agentCount: agents.length,
+        providerCount: providers.length,
+      }))
   const onboardingPending =
     isHomePage &&
     activeTab === 'tasks' &&

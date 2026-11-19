@@ -1,3 +1,4 @@
+import { Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import type { VirtuosoHandle } from 'react-virtuoso'
@@ -17,6 +18,7 @@ import { TaskInputBar, type TaskInputBarHandle } from '@/components/tasks/task-i
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
+import { errorText, isSdkError } from '@/lib/sdk'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useAgentStore } from '@/services/agent-store'
@@ -72,6 +74,10 @@ export function TaskDetail() {
   const { agents, fetchAgents } = useAgentStore()
 
   const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
+  // 已拉过详情的任务 id：区分「加载中」与「确实不存在」，避免刚导航过来闪出「任务不存在」。
+  const [loadedTaskId, setLoadedTaskId] = useState<number | null>(null)
+  const [taskLoadError, setTaskLoadError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
   const [preview, setPreview] = useState<{
     taskId: number
@@ -143,13 +149,32 @@ export function TaskDetail() {
   } = useTaskDetailActions(id)
   const runtime = useOptionalAppRuntime()
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey 只是「重试」的触发键，不参与 effect 逻辑
   useEffect(() => {
     if (!id) return
-    loadTask(id)
+    let cancelled = false
+    setTaskLoadError(null)
+    void Promise.resolve(loadTask(id, { throwOnError: true }))
+      .then(() => {
+        // 同一 id 重复 set 会被 React 忽略，不会触发生成中的 effect 自循环。
+        if (!cancelled) setLoadedTaskId(id)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        // 真不存在：按「任务不存在」展示；网络/守护进程失败要显示错误与重试，不能混为一谈。
+        if (isSdkError(error) && error.code === 'ObjectNotFound') {
+          setLoadedTaskId(id)
+          return
+        }
+        setTaskLoadError(errorText(error))
+      })
     fetchAgents()
     fetchSessions(id)
     markAsRead(id)
-  }, [id, loadTask, fetchAgents, fetchSessions, markAsRead])
+    return () => {
+      cancelled = true
+    }
+  }, [id, loadTask, fetchAgents, fetchSessions, markAsRead, reloadKey])
 
   // 记录「当前打开的任务详情」；重连后 App 只对它补拉一次 Task Event。
   useEffect(() => {
@@ -332,6 +357,28 @@ export function TaskDetail() {
   }, [])
 
   if (!task) {
+    if (taskLoadError) {
+      return (
+        <PageLayout>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
+            <p className="text-muted-foreground text-sm">任务加载失败</p>
+            <p className="text-muted-foreground text-xs">{taskLoadError}</p>
+            <Button variant="outline" size="sm" onClick={() => setReloadKey((value) => value + 1)}>
+              重试
+            </Button>
+          </div>
+        </PageLayout>
+      )
+    }
+    if (id !== undefined && loadedTaskId !== id) {
+      return (
+        <PageLayout>
+          <div className="flex flex-1 items-center justify-center">
+            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          </div>
+        </PageLayout>
+      )
+    }
     return (
       <PageLayout>
         <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">

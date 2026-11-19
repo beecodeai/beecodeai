@@ -31,10 +31,10 @@ function HostShell({ children }: { children: ReactNode }) {
       data-testid="host-onboarding"
       className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background"
     >
-      <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col px-6 pb-10 pt-14">
-        <BrandMark className="mx-auto size-16 text-brand" aria-hidden />
-        <h1 className="mt-5 text-center text-2xl font-bold text-foreground">开始使用艺爪编程</h1>
-        <p className="mt-2 text-center text-sm text-muted-foreground">
+      <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col px-6 pb-10 pt-8">
+        <BrandMark className="mx-auto size-12 text-brand" aria-hidden />
+        <h1 className="mt-3 text-center text-2xl font-bold text-foreground">开始使用艺爪编程</h1>
+        <p className="mt-1.5 text-center text-sm text-muted-foreground">
           配置模型服务，创建你的第一位智能体
         </p>
         {children}
@@ -62,7 +62,10 @@ interface HostConfigPageProps {
   modelId: string
   phase: HostPhase
   failure: string
+  /** 守护进程短暂不可达：显示可恢复的「连接中」而不是把失败永久写进表单。 */
+  connecting: boolean
   canStart: boolean
+  onRetry: () => void
   onTab: (value: HostOnboardingTab) => void
   onProtocol: (value: HostProtocol) => void
   onApiKey: (value: string) => void
@@ -81,7 +84,9 @@ export function HostConfigPage({
   modelId,
   phase,
   failure,
+  connecting,
   canStart,
+  onRetry,
   onTab,
   onProtocol,
   onApiKey,
@@ -100,7 +105,7 @@ export function HostConfigPage({
 
   return (
     <HostShell>
-      <div className="mt-6 rounded-2xl bg-card p-5 shadow-sm">
+      <div className="mt-6">
         <p className="mb-2 text-xs text-muted-foreground">模型来源</p>
         <div className="flex rounded-[var(--radius)] bg-muted p-0.5">
           {sourceTabs.map((item) => (
@@ -204,11 +209,21 @@ export function HostConfigPage({
           />
         </div>
 
-        {failure && (
+        {failure ? (
           <p className="mt-4 text-sm text-destructive" role="alert">
             {failure}
           </p>
-        )}
+        ) : connecting ? (
+          <div className="mt-4 flex items-center justify-between rounded-[var(--radius)] bg-muted px-3 py-2.5">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              <span>本机服务连接中…</span>
+            </div>
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              重试
+            </Button>
+          </div>
+        ) : null}
 
         <Button
           variant="primary"
@@ -236,7 +251,7 @@ export function HostStartingPage({ phase, failure, unavailable, onRetry }: HostS
   const showError = unavailable || phase === 'error' || Boolean(failure)
   return (
     <HostShell>
-      <div className="mt-6 flex flex-col items-center rounded-2xl bg-card px-5 py-10 shadow-sm">
+      <div className="mt-6 flex flex-col items-center px-5 py-10">
         {busy ? (
           <>
             <Loader2 className="size-6 animate-spin text-muted-foreground" />

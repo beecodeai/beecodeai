@@ -9,12 +9,35 @@ const mocks = vi.hoisted(() => ({
   saveLocalText: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
+  buildDiagnosticExcerpt: vi.fn(),
+  appendHostSection: vi.fn(),
+  readLog: vi.fn(),
+  copy: vi.fn(),
 }))
 
 vi.mock('@/services/diagnostic-log', () => ({
   getSummary: mocks.getSummary,
   exportText: mocks.exportText,
+  buildDiagnosticExcerpt: mocks.buildDiagnosticExcerpt,
+  appendHostSection: mocks.appendHostSection,
 }))
+vi.mock('@/services/local-runtime', () => ({
+  hasLocalRuntime: () => mocks.native,
+  localRuntime: { readLog: mocks.readLog },
+}))
+vi.mock('@/hooks/use-clipboard', async () => {
+  const { useCallback, useState } = await import('react')
+  return {
+    useClipboard: () => {
+      const [copied, setCopied] = useState(false)
+      const copy = useCallback(async (text: string) => {
+        mocks.copy(text)
+        setCopied(true)
+      }, [])
+      return { copy, copied }
+    },
+  }
+})
 vi.mock('@/plugins/file-download', () => ({
   saveLocalText: mocks.saveLocalText,
   localBinaryLocationLabel: () => '「下载」',
@@ -52,6 +75,12 @@ beforeEach(() => {
   mocks.getSummary.mockResolvedValue(SUMMARY)
   mocks.exportText.mockResolvedValue('===== header =====\nlog line\n')
   mocks.saveLocalText.mockResolvedValue('beecodeai-diagnostics-x.txt')
+  mocks.buildDiagnosticExcerpt.mockReturnValue({ text: 'excerpt', bytes: 7 })
+  mocks.appendHostSection.mockImplementation(
+    (base: string, host: { status: string; text?: string }) =>
+      host?.status === 'included' && host.text ? base + host.text : base,
+  )
+  mocks.readLog.mockResolvedValue({ text: '', truncated: false })
 })
 
 afterEach(() => {
@@ -146,6 +175,30 @@ describe('DiagnosticLogPage', () => {
     await waitFor(() => expect(mocks.saveLocalText).toHaveBeenCalledTimes(1))
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  it('预览：打开浮层展示节选，复制全文按实际字节提示', async () => {
+    mocks.native = false
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '预览' }))
+    await waitFor(() => expect(mocks.buildDiagnosticExcerpt).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('excerpt')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '复制全文' }))
+    await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith('excerpt'))
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制 7 B'))
+  })
+
+  it('客户端 0 条但主机日志存在时仍可导出', async () => {
+    mocks.native = true
+    mocks.getSummary.mockResolvedValue({ ...SUMMARY, count: 0, oldest: null, newest: null })
+    mocks.readLog.mockResolvedValue({ text: 'host-only-line\n', truncated: false })
+    renderPage()
+
+    const button = await screen.findByRole('button', { name: '导出日志' })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.saveLocalText).toHaveBeenCalledTimes(1))
+    expect(mocks.saveLocalText.mock.calls[0][0]).toContain('host-only-line')
   })
 
   it('导出失败：toast 报错', async () => {

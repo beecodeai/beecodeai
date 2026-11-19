@@ -174,6 +174,23 @@ beforeEach(() => {
 })
 
 describe('TaskDetail send passthrough', () => {
+  it('加载失败显示错误与重试，不显示「任务不存在」', async () => {
+    taskStore.taskById = {}
+    taskStore.eventLogs = {}
+    taskStore.loadTask.mockRejectedValue(new Error('network down'))
+    render(
+      <MemoryRouter initialEntries={['/home/tasks/101']}>
+        <Routes>
+          <Route path="/home/tasks/:id" element={<TaskDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('任务加载失败')).toBeInTheDocument()
+    expect(screen.getByText('network down')).toBeInTheDocument()
+    expect(screen.queryByText('任务不存在')).toBeNull()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+
   it('纯操作发送：wrapper 把 agentChanges 透传到 addComment', async () => {
     renderDetail(101)
     await waitFor(() => expect(screen.getByRole('button', { name: '@ 成员' })).toBeEnabled())
