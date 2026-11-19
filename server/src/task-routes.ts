@@ -51,7 +51,7 @@ import {
   encodePageCursor,
   MAX_PAGE_SIZE,
 } from './page-cursor.js'
-import { isPrivilegedExecutorByTask } from './privileged-executor.js'
+import { isPrivilegedExecutorByTask, isPrivilegedExecutorTask } from './privileged-executor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import {
@@ -64,7 +64,7 @@ import {
   taskReadTarget,
   visibleTeamIds,
 } from './repo-visibility.js'
-import { resolveRequestAuthor } from './request-author-context.js'
+import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { type HandlerCtx, RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
@@ -1108,6 +1108,46 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
   return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
 }
 
+/**
+ * Agent 改任务凭证声明的授权判定（单一实现）。
+ *
+ * - 特权执行者：沿用既有权限（任务负责人范围），可跨任务；
+ * - 父任务在岗 executor：只能改直属、open 子任务的声明，且凭证必须已在父任务声明；
+ * - 其余 Agent：拒绝。
+ *
+ * Human 不经过这里；方法级 gate 已放开，角色判定必须在本函数里兜住。
+ */
+async function assertAgentMayChangeTaskCredential(
+  tx: TaskTransaction,
+  ctx: HandlerCtx,
+  targetTask: typeof tasks.$inferSelect,
+  credentialId: number,
+  action: 'authorize' | 'revoke',
+): Promise<void> {
+  const agent = ctx.agentPrincipal
+  if (!agent) return
+  const [authorTask] = await tx.select().from(tasks).where(eq(tasks.id, agent.taskId)).limit(1)
+  if (!authorTask) objectNotFound('task', agent.taskId)
+  if (isPrivilegedExecutorTask(authorTask, agent.agentId)) return
+  const author = { type: 'agent' as const, id: agent.agentId, taskId: agent.taskId }
+  if (!isParentExecutorOf(author, authorTask, targetTask)) {
+    throw new RpcError(
+      'PermissionDenied',
+      action === 'authorize'
+        ? '只有用户、特权执行者或父任务执行者可以授权凭证'
+        : '只有用户、特权执行者或父任务执行者可以撤回凭证',
+    )
+  }
+  if (!authorTask.credentialIds.includes(credentialId)) {
+    throw new RpcError(
+      'PermissionDenied',
+      action === 'authorize'
+        ? '该凭证未授权给父任务，不能授权给子任务'
+        : '该凭证未授权给父任务，不能从子任务撤回',
+    )
+  }
+}
+
 const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ taskId: IdSchema, credentialId: IdSchema }), raw)
   const orm = ctx.deps.db.orm
@@ -1124,6 +1164,7 @@ const taskAuthorizeCredential: RpcHandler = async (ctx, raw) => {
     if (!credential) objectNotFound('credential', input.credentialId)
     if (credential.taskId !== null)
       throw new RpcError('InvalidParams', '任务临时凭证创建即授权，不能再次授权')
+    await assertAgentMayChangeTaskCredential(tx, ctx, task, input.credentialId, 'authorize')
     await resolveAuthorizableCredentialIds(tx, {
       taskId: input.taskId,
       ids: [input.credentialId],
@@ -1168,6 +1209,7 @@ const taskRevokeCredential: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (credential && credential.taskId !== null)
       throw new RpcError('InvalidParams', '任务临时凭证请使用 credential/delete 删除')
+    await assertAgentMayChangeTaskCredential(tx, ctx, task, input.credentialId, 'revoke')
     const [locked] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId)).for('update')
     if (!locked) objectNotFound('task', input.taskId)
     if (!locked.credentialIds.includes(input.credentialId)) return

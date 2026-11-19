@@ -391,3 +391,154 @@ describe('parent executor delegation', () => {
     expect(allowed.body.outcome).toBe('merged')
   })
 })
+
+async function insertCredential(input: {
+  id: number
+  ownerUserId?: number | null
+  taskId?: number | null
+}): Promise<void> {
+  await target.client.query(
+    'INSERT INTO "credentials" ("id","name","ownerUserId","taskId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,1,1)',
+    [
+      input.id,
+      'cred-' + String(input.id),
+      input.ownerUserId === undefined ? 1 : input.ownerUserId,
+      input.taskId ?? null,
+    ],
+  )
+}
+
+async function setTaskCredentialIds(taskId: number, ids: number[]): Promise<void> {
+  await target.client.query('UPDATE "tasks" SET "credentialIds"=$1::jsonb WHERE "id"=$2', [
+    JSON.stringify(ids),
+    taskId,
+  ])
+}
+
+async function getTaskCredentialIds(taskId: number): Promise<number[]> {
+  const row = await target.one<{ credentialIds: number[] }>(
+    'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+    [taskId],
+  )
+  return (row?.credentialIds ?? []).map(Number)
+}
+
+async function computerRpc(method: string, params: unknown) {
+  const response = await fetch(base + '/api/' + method, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Computer ' + computerToken,
+    },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, any> }
+}
+
+describe('parent executor credential delegation', () => {
+  beforeEach(async () => {
+    await insertCredential({ id: 9001 })
+    await setTaskCredentialIds(1, [9001])
+    await setTaskCredentialIds(2, [])
+    await setTaskCredentialIds(3, [])
+  })
+
+  it('authorizes a parent-declared credential on a direct child', async () => {
+    const res = await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 1)
+    expect(res.response.status).toBe(200)
+    expect(res.body).toEqual({ taskId: 2, credentialId: 9001, authorized: true })
+    expect(await getTaskCredentialIds(2)).toEqual([9001])
+  })
+
+  it('revokes the same grant', async () => {
+    await setTaskCredentialIds(2, [9001])
+    const res = await agentRpc('task/revokeCredential', { taskId: 2, credentialId: 9001 }, 1)
+    expect(res.response.status).toBe(200)
+    expect(res.body).toEqual({ taskId: 2, credentialId: 9001, revoked: true })
+    expect(await getTaskCredentialIds(2)).toEqual([])
+  })
+
+  it('denies a credential not declared on the parent task', async () => {
+    await insertCredential({ id: 9002 })
+    const res = await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9002 }, 1)
+    expect(res.response.status).toBe(403)
+    expect(res.body.code).toBe('PermissionDenied')
+    expect(res.body.message).toBe('该凭证未授权给父任务，不能授权给子任务')
+    expect(await getTaskCredentialIds(2)).toEqual([])
+  })
+
+  it('denies grandchild and unrelated tasks', async () => {
+    for (const taskId of [3, 4]) {
+      const res = await agentRpc('task/authorizeCredential', { taskId, credentialId: 9001 }, 1)
+      expect(res.response.status, String(taskId)).toBe(403)
+      expect(res.body.message).toBe('只有用户、特权执行者或父任务执行者可以授权凭证')
+    }
+  })
+
+  it('denies the child executor authorizing its own task', async () => {
+    const res = await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 2)
+    expect(res.response.status).toBe(403)
+    expect(res.body.message).toBe('只有用户、特权执行者或父任务执行者可以授权凭证')
+  })
+
+  it('denies once the parent is closed, executor changed or author removed', async () => {
+    await target.client.query(`UPDATE "tasks" SET "status"='closed' WHERE "id"=1`)
+    expect(
+      (await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 1)).response
+        .status,
+    ).toBe(403)
+
+    await target.client.query(`UPDATE "tasks" SET "status"='open',"executorAgentId"=2 WHERE "id"=1`)
+    expect(
+      (await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 1)).response
+        .status,
+    ).toBe(403)
+
+    await target.client.query(
+      `UPDATE "tasks" SET "executorAgentId"=1,"agentIds"='[]'::jsonb WHERE "id"=1`,
+    )
+    expect(
+      (await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 1)).response
+        .status,
+    ).toBe(403)
+  })
+
+  it('rejects a closed child and task-scoped temporary credentials', async () => {
+    await target.client.query(`UPDATE "tasks" SET "status"='closed' WHERE "id"=2`)
+    const closed = await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 1)
+    expect(closed.response.status).toBe(400)
+    expect(closed.body.message).toBe('任务已关闭，不能授权凭证')
+
+    await target.client.query(`UPDATE "tasks" SET "status"='open' WHERE "id"=2`)
+    await insertCredential({ id: 9003, ownerUserId: null, taskId: 1 })
+    await setTaskCredentialIds(1, [9001, 9003])
+    const temp = await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9003 }, 1)
+    expect(temp.response.status).toBe(400)
+    expect(temp.body.message).toBe('任务临时凭证创建即授权，不能再次授权')
+  })
+
+  it('keeps the privileged executor path intact', async () => {
+    await target.client.query(
+      `UPDATE "tasks" SET "ownerUserId"=1,"privilegedMode"=true WHERE "id"=1`,
+    )
+    await setTaskCredentialIds(1, [])
+    const res = await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 1)
+    expect(res.response.status).toBe(200)
+    expect(await getTaskCredentialIds(2)).toEqual([9001])
+  })
+
+  it('exposes the delegated credential in the child execution context', async () => {
+    expect(
+      (await agentRpc('task/authorizeCredential', { taskId: 2, credentialId: 9001 }, 1)).response
+        .status,
+    ).toBe(200)
+    const context = await computerRpc('daemon/executionContext/get', { sessionId: 2 })
+    expect(context.response.status).toBe(200)
+    expect((context.body.task as { credentialIds: number[] }).credentialIds).toContain(9001)
+    expect(
+      (context.body.credentialCatalog as Array<{ credentialId: number }>).map(
+        (entry) => entry.credentialId,
+      ),
+    ).toContain(9001)
+  })
+})

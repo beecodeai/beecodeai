@@ -90,6 +90,40 @@ describe('credential default output 安全边界', () => {
     })
   })
 
+  it('credential authorize 映射 task/authorizeCredential', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['credential', 'authorize', '--task-id', '42', '--id', '65'],
+      { taskId: 42, credentialId: 65, authorized: true },
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests.at(-1)?.request.url).toBe(
+      'https://server.example.test/control/api/task/authorizeCredential',
+    )
+    expect(requests.at(-1)?.body).toEqual({ taskId: 42, credentialId: 65 })
+    expect(decode(result.stdout.trim())).toEqual({
+      taskId: 42,
+      credentialId: 65,
+      authorized: true,
+    })
+  })
+
+  it('credential revoke 映射 task/revokeCredential', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['credential', 'revoke', '--task-id', '42', '--id', '65'],
+      { taskId: 42, credentialId: 65, revoked: true },
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests.at(-1)?.request.url).toBe(
+      'https://server.example.test/control/api/task/revokeCredential',
+    )
+    expect(requests.at(-1)?.body).toEqual({ taskId: 42, credentialId: 65 })
+    expect(decode(result.stdout.trim())).toEqual({
+      taskId: 42,
+      credentialId: 65,
+      revoked: true,
+    })
+  })
+
   it('credential list 用 envConfigured，且即使响应带 envText 也不输出', async () => {
     const { result } = await runWithJsonResponse(['credential', 'list'], {
       items: [

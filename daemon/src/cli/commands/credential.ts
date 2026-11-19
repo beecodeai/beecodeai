@@ -9,6 +9,8 @@
  *   [--name <name>] [--description <desc>] [--instructions <text>]
  *   [--env-file <path>] [--file <path>...] [--delete-file <name>...]
  * beecodeai credential copy --id <id> --repo-id <id> --name <name> [--auto-materialize true|false]
+ * beecodeai credential authorize --task-id <id> --id <id>
+ * beecodeai credential revoke    --task-id <id> --id <id>
  *
  * 安全边界：
  * - 文件内容只从本地文件读取（--file），不经过 argv；CLI 不向终端输出文件内容
@@ -21,7 +23,12 @@ import type { CliFileInput } from '../credential-files'
 import { loadCredentialFile } from '../credential-files'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
+import {
+  type CliCommandServices,
+  invalidParams,
+  parsePositiveId,
+  parseTaskId,
+} from '../runtime-services'
 
 /** commander 收集重复选项为数组 */
 function collect(value: string, previous: string[]): string[] {
@@ -140,6 +147,43 @@ export function registerCredentialCommands(program: Command, services: CliComman
           hint: '直接读取上面的 env 文件/文件路径；已取用且未更新时无需重复执行；凭证更新后再执行一次即可。',
         })
       }),
+    )
+
+  // credential authorize / revoke：把凭证授权给任务（父任务 executor 可给直属子任务）
+  ds.command('authorize')
+    .description('把凭证授权给任务')
+    .requiredOption('--task-id <id>', '目标任务 ID', parseTaskId)
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { taskId: number; id: number }) => {
+        const result = await serverApiCall('task/authorizeCredential', {
+          taskId: opts.taskId,
+          credentialId: opts.id,
+        })
+        output(result)
+      }),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：父任务的 executor 可把本任务已声明的凭证授权给直属子任务；建议在分配子任务执行者前完成，子任务首条上下文即带上。',
+    )
+
+  ds.command('revoke')
+    .description('撤回凭证在任务上的授权')
+    .requiredOption('--task-id <id>', '目标任务 ID', parseTaskId)
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { taskId: number; id: number }) => {
+        const result = await serverApiCall('task/revokeCredential', {
+          taskId: opts.taskId,
+          credentialId: opts.id,
+        })
+        output(result)
+      }),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：父任务的 executor 可撤回其给直属子任务的授权；撤回只影响该任务的声明，不删除凭证本身。',
     )
 
   // credential create
