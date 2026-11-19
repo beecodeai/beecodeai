@@ -66,7 +66,7 @@ Docker 在跑但缺 Compose v2 插件时，安装器会自动补装；补装失�
 源很慢或不可用时，安装器会自动改用阿里云镜像，不需要你干预：
 
 1. 先用自己的系统源；超过 45 秒还没完成索引更新，就改用阿里云镜像（只对这次安装生效，不改你的 `/etc/apt`、`/etc/yum.repos.d`）；
-2. 阿里云镜像也装不上，就直接报「无法访问阿里云镜像（docker-ce 源），Docker 装不上」，不会静默卡住、也不会退回去慢慢等。
+2. 阿里云镜像也装不上，就按失败时正在用的那份源报错：「更新阿里云镜像（系统软件源） 失败（网络或镜像不可达）」或「更新 docker-ce 源索引 失败（网络或镜像不可达）」，不会静默卡住、也不会退回去慢慢等。
 
 日志里会打「提示：系统软件源较慢，改用备用镜像…」，看到这行不是错误。
 
@@ -110,7 +110,7 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 | 地址不对 | 改 --public-url 重跑 |
 | 登录码无效 | 已经有管理员了；用原账号登录 |
 | Docker 相关报错 | 确认 `docker info` 与 `docker compose version` 在**当前用户**下都能跑通；podman 环境是 `podman info` 与 `podman compose version` |
-| 包管理器被占用 | 系统里另一个 dnf / yum / apt 还在跑：等它结束后重跑同一条命令（安装器最多等约 40 秒就停） |
+| 包管理器被占用 | 系统里另一个 dnf / yum / apt 还在跑（典型是首次开机 cloud-init 的系统更新）：等它结束后重跑同一条命令（安装器最多等约 40 秒就停，不会改用备用镜像、也不会报成网络错误） |
 | 守护进程没起来 | 看安装结束给的日志：Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`。修好后重跑同一条命令补装 |
 | 守护进程报 `status=203/EXEC`（RHEL 系 SELinux） | systemd 不能执行用户主目录下的 `user_home_t`。安装器会把 `~/.beecodeai-<代号>/bin` 标成 `bin_t`（新写入的二进制继承该标签）；`ls -Z` 看到还是 `user_home_t` 时重跑同一条命令即可重新打标 |
 | `--only-server` 报「服务端没有就绪」 | 看 `docker compose logs server`（podman 环境 `podman compose logs server`）；数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对 |

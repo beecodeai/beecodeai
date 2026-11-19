@@ -50,7 +50,7 @@ pkg_fail() { # $1=默认错误码 $2=动作名
     fail docker.install_failed "docker-ce 与已装的 podman-docker 冲突：先 sudo dnf remove -y podman-docker 再重跑（安装器不会自动卸载它）"
   fi
   if grep -Eqi 'cannot download|could not resolve|temporary failure|connection refused|timed out|timeout was reached' "$PKG_LOG" 2>/dev/null; then
-    fail docker.repo_unreachable "下载 docker-ce 依赖失败（网络或镜像不可达）：${tail3}"
+    fail docker.repo_unreachable "$2 失败（网络或镜像不可达）：${tail3}"
   fi
   fail "$1" "$2 失败：${tail3}"
 }
@@ -223,25 +223,25 @@ install_docker_apt() {
   [ -n "$codename" ] || unsupported_autoinstall "$mode" "$id" "${VERSION_ID:-}"
   mirror="https://mirrors.aliyun.com/docker-ce/linux/${id}"
 
-  # 1) 先用用户自己的源，45 秒总时长上限；慢或卡住就切阿里云临时补充源
+  # 1) 先用用户自己的源，45 秒总时长上限；慢或卡住就切阿里云临时补充源。
+  #    撞锁不是源慢：走 pkg_run 有界重试，等不到锁就按锁冲突收口，不切镜像。
   log "更新软件源索引…"
-  if ! timeout -k 5 45 $SUDO env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get update -qq \
+  if ! pkg_run timeout -k 5 45 $SUDO env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get update -qq \
     -o APT::Update::Error-Mode=any \
     -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 \
     -o Acquire::http::User-Agent="$APT_UA_MARKER"; then
     # timeout 自己被终止时 sudo 可能留下 apt-get 子进程，会占着 dpkg 锁；只终止本次运行自己的 apt-get。
     kill_apt_update
+    if pkg_lock_hit; then pkg_fail docker.install_failed "更新系统软件源索引"; fi
     sleep 1
     log "提示：系统软件源较慢，改用备用镜像…"
     # 阿里云是硬依赖（docker-ce 只有它有），这条不通就直接失败，不再回退用户源
     APT_TMP_SOURCE=$(apt_temp_source "$id" "$codename" 0 "")
-    apt_run update -qq || fail docker.repo_unreachable "无法访问阿里云镜像（docker-ce 源），Docker 装不上。请检查网络后重跑"
+    pkg_run apt_run update -qq || pkg_fail docker.repo_unreachable "更新阿里云镜像（系统软件源）"
   fi
 
   # 2) 前置包
-  if ! apt_run install -y -qq ca-certificates curl gnupg; then
-    fail docker.deps_failed "安装 ca-certificates / curl / gnupg 失败。请检查网络（系统软件源或阿里云镜像）后重跑"
-  fi
+  pkg_run apt_run install -y -qq ca-certificates curl gnupg || pkg_fail docker.deps_failed "安装 ca-certificates / curl / gnupg"
 
   # 3) docker key → keyring（签名校验不关）
   key=$(mktemp)
@@ -259,7 +259,7 @@ install_docker_apt() {
   if [ -n "${APT_TMP_SOURCE:-}" ]; then
     apt_temp_source "$id" "$codename" 1 /etc/apt/keyrings/docker.gpg "$APT_TMP_SOURCE" >/dev/null
   fi
-  apt_run update -qq || fail docker.repo_unreachable "添加 docker-ce 源后 apt-get update 失败（阿里云镜像不可达？）。请检查网络后重跑"
+  pkg_run apt_run update -qq || pkg_fail docker.repo_unreachable "更新 docker-ce 源索引"
 
   pkgs="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
   action="安装 docker-ce"

@@ -47,6 +47,7 @@ const START_FIELDS = [
 ];
 const END_FIELDS = ["serverId", "code"];
 const INCLUDES = readIncludeSources(fileURLToPath(new URL("./installer/", import.meta.url)));
+const INSTALL_DOCKER = INCLUDES["# __INCLUDE_INSTALL_DOCKER__"];
 
 const DOCKER_STUB = `#!/usr/bin/env bash
 # docker 替身：只实现安装器用到的子命令，并按需模拟故障。
@@ -280,8 +281,34 @@ exit 0
 `;
 
 // 测试里绝不真的动系统包管理器：记录调用后失败（补装/安装都会落到失败提示）。
+// STUB_APT_FAIL 模拟指定阶段的失败：lock-update / lock-install / net-update。
 const PKG_STUB = `#!/usr/bin/env bash
 echo "\${0##*/} $*" >>"\${STUB_LOG:?}"
+kind=other
+case " $* " in
+  *" update "*) kind=update ;;
+  *" install "*) kind=install ;;
+esac
+lock() {
+  printf 'E: Could not get lock %s. It is held by process 1180 (apt-get)\\n' "$1" >&2
+  printf 'E: Unable to lock directory %s\\n' "$2" >&2
+  exit 100
+}
+case "\${STUB_APT_FAIL:-}" in
+  lock-update)
+    [ "$kind" = update ] && lock /var/lib/apt/lists/lock /var/lib/apt/lists/
+    ;;
+  lock-install)
+    [ "$kind" = update ] && exit 0
+    [ "$kind" = install ] && lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/
+    ;;
+  net-update)
+    if [ "$kind" = update ]; then
+      echo "E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble/InRelease  Connection timed out" >&2
+      exit 100
+    fi
+    ;;
+esac
 exit 1
 `;
 
@@ -479,6 +506,46 @@ function runBash(dir, script) {
 			resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr });
 		});
 	});
+}
+
+/**
+ * 直接跑真实的 install-docker.sh（构建时内联的就是这一份），只替身 apt-get 与外部副作用。
+ * 开发机/CI 通常装了 Docker，没法靠 PATH 模拟「本机没有 Docker」，所以这里只验
+ * install_docker_apt 的包管理器处理（锁重试、归因、换源）；完整安装流程由其他用例覆盖。
+ */
+async function runInstallDockerApt(dir, aptFail) {
+	const bin = join(dir, "bin");
+	const tmp = join(dir, "tmp");
+	const logFile = join(dir, "calls.log");
+	mkdirSync(bin, { recursive: true });
+	mkdirSync(tmp, { recursive: true });
+	writeStub(bin, "apt-get", PKG_STUB);
+	const script = [
+		"set -euo pipefail",
+		'export PATH="' + bin + ':$PATH"',
+		'export TMPDIR="' + tmp + '"',
+		'export STUB_LOG="' + logFile + '"',
+		'export STUB_APT_FAIL="' + aptFail + '"',
+		'fail() { printf "FAIL %s %s\\n" "$1" "$2" >&2; exit 9; }',
+		'log() { printf "LOG %s\\n" "$*" >&2; }',
+		'warn() { printf "WARN %s\\n" "$*" >&2; }',
+		"sleep() { :; }",
+		'SUDO=""',
+		"OS=Linux",
+		"DOCKER_SHELL=0",
+		"ENGINE=none",
+		"ENGINE_BIN=docker",
+		INSTALL_DOCKER,
+		"install_docker_apt",
+	].join("\n");
+	const result = await runBash(dir, script);
+	const calls = existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : [];
+	return { ...result, calls };
+}
+
+/** 数替身被调用的次数：用于确认锁冲突确实走了有界重试，而不是一次就失败。 */
+function countAptCalls(calls, action) {
+	return calls.filter((line) => line.startsWith("apt-get " + action + " ")).length;
 }
 
 test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BUILD_ID", { skip: process.platform !== "linux" }, async () => {
@@ -1058,6 +1125,47 @@ test("pkg_fail：锁 / podman-docker 冲突 / 网络各自给对的码，其它�
 			assert.match(result.stdout, expect, logText);
 			if (notExpect) assert.doesNotMatch(result.stdout, notExpect, logText);
 		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("apt 首次索引撞锁：不切备用镜像，按锁冲突收口", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const result = await runInstallDockerApt(dir, "lock-update");
+		assert.equal(result.code, 9, result.stderr);
+		assert.match(result.stderr, /包管理器被占用，20 秒后重试/);
+		assert.match(result.stderr, /FAIL docker\.install_failed 包管理器被占用（等锁超时）/, result.stderr);
+		assert.doesNotMatch(result.stderr, /系统软件源较慢/, result.stderr);
+		assert.equal(countAptCalls(result.calls, "update"), 3, "锁冲突要有界重试");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("apt 前置包撞锁：按锁冲突收口，不报网络", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const result = await runInstallDockerApt(dir, "lock-install");
+		assert.equal(result.code, 9, result.stderr);
+		assert.match(result.stderr, /FAIL docker\.install_failed 包管理器被占用（等锁超时）/, result.stderr);
+		assert.doesNotMatch(result.stderr, /检查网络|改用备用镜像/, result.stderr);
+		assert.equal(countAptCalls(result.calls, "install"), 3, "前置包撞锁也要有界重试");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("apt 非锁失败仍切备用镜像，失败文案指向系统软件源", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const result = await runInstallDockerApt(dir, "net-update");
+		assert.equal(result.code, 9, result.stderr);
+		assert.match(result.stderr, /改用备用镜像/, result.stderr);
+		assert.match(result.stderr, /FAIL docker\.repo_unreachable 更新阿里云镜像（系统软件源） 失败（网络或镜像不可达）/, result.stderr);
+		assert.doesNotMatch(result.stderr, /docker-ce 源/, result.stderr);
+		assert.equal(countAptCalls(result.calls, "update"), 2, "第一次失败后应改用备用镜像");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
