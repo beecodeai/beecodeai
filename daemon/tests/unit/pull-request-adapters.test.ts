@@ -578,7 +578,65 @@ describe('pull request adapter registry', () => {
     expect(calls).toEqual([
       {
         binary: 'gh',
-        args: ['pr', 'merge', 'https://github.com/acme/mobile/pull/42', '--squash'],
+        args: [
+          'pr',
+          'merge',
+          'https://github.com/acme/mobile/pull/42',
+          '--squash',
+          '--repo',
+          'github.com/acme/mobile',
+          '--delete-branch',
+        ],
+      },
+    ])
+  })
+
+  it('retries the GitHub merge without --delete-branch when a merge queue forbids it', async () => {
+    const calls: Array<{ binary: string; args: string[] }> = []
+    let attempt = 0
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: (tool) => (tool === 'gh' ? 'gh' : null),
+      command: async (binary, args) => {
+        calls.push({ binary, args })
+        attempt += 1
+        return attempt === 1
+          ? {
+              succeeded: false,
+              exit_code: 1,
+              stdout: '',
+              stderr: 'Cannot use `-d` or `--delete-branch` when merge queue enabled',
+              diagnostic: null,
+              failure_reason: 'rejected',
+            }
+          : success
+      },
+    })
+
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+    await expect(resolved?.adapter.merge(resolved.ref)).resolves.toEqual(success)
+    expect(calls).toEqual([
+      {
+        binary: 'gh',
+        args: [
+          'pr',
+          'merge',
+          'https://github.com/acme/mobile/pull/42',
+          '--squash',
+          '--repo',
+          'github.com/acme/mobile',
+          '--delete-branch',
+        ],
+      },
+      {
+        binary: 'gh',
+        args: [
+          'pr',
+          'merge',
+          'https://github.com/acme/mobile/pull/42',
+          '--squash',
+          '--repo',
+          'github.com/acme/mobile',
+        ],
       },
     ])
   })
@@ -614,6 +672,7 @@ describe('pull request adapter registry', () => {
         '--yes',
         '--auto-merge=false',
         '--squash',
+        '--remove-source-branch',
       ],
       options: {
         env: expect.objectContaining({ GITLAB_HOST: 'gitlab.example.test', NO_COLOR: '1' }),
@@ -1353,7 +1412,7 @@ describe('pull request adapter registry', () => {
           'call',
           'gitee.merge_pull',
           '--args',
-          '{"owner":"acme","repo":"mobile","number":42,"merge_method":"squash","prune_source_branch":false,"close_related_issue":false}',
+          '{"owner":"acme","repo":"mobile","number":42,"merge_method":"squash","prune_source_branch":true,"close_related_issue":false}',
           '--output',
           'json',
         ],

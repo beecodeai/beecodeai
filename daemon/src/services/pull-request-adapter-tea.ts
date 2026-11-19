@@ -77,7 +77,11 @@ function parseTeaView(raw: Record<string, unknown>): TeaView {
     title: requiredString(raw.title, 'Gitea title'),
     state,
     isDraft,
-    headLabel: requiredString(head?.ref, 'Gitea head.ref'),
+    // 源分支删除后 head.ref 变成内部引用 refs/pull/N/head，head.label 始终保留原分支名。
+    headLabel:
+      stringValue(head?.label) ??
+      stringValue(head?.ref) ??
+      invalidRequiredField('Gitea head.label', head),
     headSha: requiredString(head?.sha, 'Gitea head.sha'),
     baseLabel: requiredString(base?.ref, 'Gitea base.ref'),
     updatedAt: requiredTimestamp(raw.updated_at, 'Gitea updated_at'),
@@ -160,9 +164,12 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
       // actor's git signature differs from the squashed author
       // (`[repository.pull-request] ADD_CO_COMMITTER_TRAILERS`, default true).
       // These Gitea-added trailers come from the merge, not from the agent runtime.
+      // 任务分支一次性：合并后按平台原生选项删除源分支。Gitea 只对 GitHub flow
+      // （真实分支）生效，且会在「同一分支还有打开的变更」「分支合并后又有新提交」
+      // 「受保护 / 无权限」时保留分支；删分支失败只记日志，不影响合并结果。
       result = await this.run(ref.host, `/repos/${repositoryPath(ref)}/pulls/${ref.number}/merge`, {
         method: 'POST',
-        body: JSON.stringify({ Do: 'squash' }),
+        body: JSON.stringify({ Do: 'squash', delete_branch_after_merge: true }),
       })
     } catch (error) {
       const reason = error instanceof PullRequestCommandError ? error.reason : 'unavailable'
@@ -423,7 +430,10 @@ function giteaListItem(entry: unknown): PullRequestListItem {
     state: giteaState(row),
     isDraft: requiredBoolean(row.draft, 'Gitea draft'),
     author: objectString(row.user, 'login') ?? objectString(row.user, 'full_name'),
-    headLabel: requiredString(head?.ref, 'Gitea head.ref'),
+    headLabel:
+      stringValue(head?.label) ??
+      stringValue(head?.ref) ??
+      invalidRequiredField('Gitea head.label', head),
     baseLabel: requiredString(base?.ref, 'Gitea base.ref'),
     updatedAt: requiredTimestamp(row.updated_at, 'Gitea updated_at'),
   }

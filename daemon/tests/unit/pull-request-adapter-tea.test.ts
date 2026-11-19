@@ -152,6 +152,21 @@ describe('TeaPullRequestAdapter', () => {
     expect(calls[0]).toEqual(['tea', 'api', '--include', '--login', 'example', DETAIL])
   })
 
+  it('prefers head.label so a deleted source branch still shows its branch name', async () => {
+    const { adapter } = build({
+      [DETAIL]: ok(
+        detail({ head: { ref: 'refs/pull/42/head', label: 'feature/x', sha: 'abc123' } }),
+      ),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: 'pending', total_count: 0 }),
+    })
+
+    const snapshot = await adapter.view(ref)
+
+    expect(snapshot.head).toEqual({ label: 'feature/x', sha: 'abc123' })
+  })
+
   it('derives change stats from the files page when Gitea omits the detail counts (AGit flow)', async () => {
     const { adapter } = build({
       [DETAIL]: ok(
@@ -446,7 +461,7 @@ describe('TeaPullRequestAdapter', () => {
       '-X',
       'POST',
       '-d',
-      '{"Do":"squash"}',
+      '{"Do":"squash","delete_branch_after_merge":true}',
       MERGE,
     ])
   })

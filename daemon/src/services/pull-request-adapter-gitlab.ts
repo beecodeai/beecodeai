@@ -186,6 +186,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         '--yes',
         '--auto-merge=false',
         '--squash',
+        '--remove-source-branch',
       ],
       { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } },
     )

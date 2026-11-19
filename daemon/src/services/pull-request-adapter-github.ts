@@ -94,6 +94,16 @@ function parseGithubView(raw: Record<string, unknown>): GithubView {
   }
 }
 
+/**
+ * gh 在启用 merge queue 的仓库上带 `--delete-branch` 时的固定报错；
+ * 报错发生在合并动作之前，可安全去掉删除参数重试。
+ */
+function isMergeQueueDeleteBranchError(result: PullRequestCommandResult): boolean {
+  if (result.succeeded) return false
+  const text = `${result.stderr}\n${result.diagnostic ?? ''}`
+  return /merge queue/i.test(text) && /delete-branch/i.test(text)
+}
+
 export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'github' as const
   readonly supportedListFilters: ReadonlySet<PullRequestListFilter> = new Set([
@@ -200,12 +210,25 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
     // 与在 GitHub 界面点「Squash and merge」一致：不额外读标题、不覆盖默认提交信息，
     // 交给平台按仓库设置生成（多提交 PR 默认是「PR 标题 (#N)」）。
-    return this.dependencies.command(this.requireBinary(), [
+    // 合并后删源分支；--delete-branch 默认连本地分支一起删，带 --repo 让 gh 只删远端，
+    // 不动会话工作区当前分支。
+    const baseArgs = [
       'pr',
       'merge',
       ref.canonicalUrl,
       '--squash',
+      '--repo',
+      `${ref.host}/${ref.repositoryPath}`,
+    ]
+    const result = await this.dependencies.command(this.requireBinary(), [
+      ...baseArgs,
+      '--delete-branch',
     ])
+    // 启用 merge queue 的仓库不允许带 --delete-branch；去掉删除参数重试一次，
+    // 保住合并能力（分支留下，等价改动前行为）。
+    return isMergeQueueDeleteBranchError(result)
+      ? this.dependencies.command(this.requireBinary(), baseArgs)
+      : result
   }
 
   async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {
