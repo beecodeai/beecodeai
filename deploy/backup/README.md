@@ -120,6 +120,8 @@
 
 状态：备份的 `latest.json` 写到 `CLOUD139_ROOT` 的父目录（先 `rm || true` 再 `upload`，避免同名冲突），字段见 `backup.sh` 的 `write_status`：`result`/`phase`/`message`/`snapshotId`，以及 `remote`（本轮 `sync --verify` 的结果）。演练的 `latest-drill.json` 只落本地，不上传。
 
+sync 过程日志：`$STAGE_DIR/sync.json`（stdout 的单行 JSON）与 `$STAGE_DIR/sync.err`（stderr：阶段 step、逐对象结果、重试与错误）在整轮结束后**保留**，直到下一次运行开始时随 `$STAGE_DIR` 一起清空。所以跑完可以立即查看上一轮；需要跨轮对比时自行拷贝。其余临时文件（DB dump 等）仍在结束时删除。
+
 token 续期内置在 CLI 里，**不需要 cron，也不做额外预检**：连续 30 天不调用才会过期；真过期时 `sync` 报错、整轮写 `failure`，看日志重新登录即可。
 
 ## 每周恢复演练

@@ -267,7 +267,8 @@ cleanup() {
 			upload_status_file || true
 		fi
 	fi
-	[[ -n "$WORKDIR" ]] && find "$WORKDIR" -mindepth 1 -delete 2>/dev/null
+	# 本轮 sync 日志保留到下一次运行前（run_backup 开始时整目录清理）；其余临时文件照旧删除。
+	[[ -n "$WORKDIR" ]] && find "$WORKDIR" -mindepth 1 ! -name 'sync.json' ! -name 'sync.err' -delete 2>/dev/null
 	exit "$code"
 }
 
