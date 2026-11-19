@@ -112,6 +112,21 @@ async function userSays(content: string): Promise<number> {
   return Number(result.body.id)
 }
 
+/** 给任务 1 传一个真实附件，拿它的正文引用（mention://attachment/...）。 */
+async function uploadTaskAttachment(): Promise<string> {
+  const form = new FormData()
+  form.set('file', new File([new Uint8Array([1, 2, 3])], 'shot.png', { type: 'image/png' }))
+  form.set('taskId', '1')
+  const response = await fetch(base + '/api/attachment/upload', {
+    method: 'POST',
+    headers: humanHeaders(humanToken),
+    body: form,
+  })
+  expect(response.status).toBe(200)
+  const body = (await response.json()) as { attachmentRef: string }
+  return body.attachmentRef
+}
+
 /** 发卡；用 attachmentRefs 越过卡附件机械校验（本测试只关心状态机）。 */
 async function postCard(action: 'proposal' | 'acceptance'): Promise<number> {
   const result = await agentRpc('comment/create', {
@@ -369,6 +384,51 @@ describe('呈报审查门禁', () => {
     expect(row?.type).toBe('comment')
     expect(String(row?.content)).toContain('136/136')
     expect(Number(row?.reactionToEventId)).toBe(Number(report.body.id))
+  })
+
+  it('回复可以带附件：落 comment，附件引用保留', async () => {
+    const ref = await uploadTaskAttachment()
+    const anchor = await userSays('回复里带一张图')
+    const result = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `![shot](${ref}) ${mentionUser(humanId)}`,
+      reactionToEventId: anchor,
+    })
+    expect(result.response.status).toBe(200)
+
+    const row = await target.one(
+      'SELECT "type", "content", "reactionToEventId" FROM "taskEvents" ORDER BY "id" DESC LIMIT 1',
+    )
+    expect(row?.type).toBe('comment')
+    expect(String(row?.content)).toContain(ref)
+    expect(Number(row?.reactionToEventId)).toBe(anchor)
+  })
+
+  it('accept 可以带附件', async () => {
+    const ref = await uploadTaskAttachment()
+    const anchor = await userSays('进展怎么样')
+    const report = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `汇报 ${mentionUser(humanId)}`,
+      reactionToEventId: anchor,
+    })
+    expect(report.response.status).toBe(200)
+
+    // webapp 与 CLI 两条路径都带上：正文引用 + attachmentRefs 入参
+    const result = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `![shot](${ref})`,
+      workflowAction: 'accept',
+      reactionToEventId: Number(report.body.id),
+      attachmentRefs: [ref],
+    })
+    expect(result.response.status).toBe(200)
+
+    const row = await target.one(
+      'SELECT "type", "content" FROM "taskEvents" ORDER BY "id" DESC LIMIT 1',
+    )
+    expect(row?.type).toBe('comment')
+    expect(String(row?.content)).toContain(ref)
   })
 
   it('accept 短正文按轻回复落成 reaction，保留正文', async () => {

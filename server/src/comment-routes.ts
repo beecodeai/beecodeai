@@ -132,22 +132,21 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const credentialMentionAllowed = await isPrivilegedExecutor(ctx.deps.db.orm, author)
   const hasAgentChanges = input.agentChanges !== undefined
   const isAccept = input.workflowAction === 'accept'
-  // 带指针且无流程动作：短正文是轻回复，长正文是回复评论。附件/成员变更互斥、空白正文拒绝，行为不变。
+  // 带指针且无流程动作：短正文是轻回复，长正文是回复评论。成员变更互斥、空白正文拒绝，行为不变。
   const hasReactionTarget =
     input.reactionToEventId !== undefined && input.workflowAction === undefined
   // 附件两条路径：API 传 attachmentRefs，CLI 把 --attach 的引用拼进正文。
   const inlineAttachmentRefs = extractAttachmentRefs(input.content)
   if (hasReactionTarget) {
-    if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0 || inlineAttachmentRefs.size > 0)
-      throw new RpcError('InvalidParams', '回复不能与智能体变更或附件同时提交')
+    if (hasAgentChanges) throw new RpcError('InvalidParams', '回复不能与智能体变更同时提交')
     if (!input.content.trim()) throw new RpcError('InvalidParams', '回复评论必须填写内容')
   }
+  // 带附件的正文必然含 mention://attachment 引用（远超 8 字节），本来就不会落成轻回复。
   const isPlainReaction =
     hasReactionTarget && Buffer.byteLength(input.content, 'utf8') <= LIGHT_REPLY_MAX_BYTES
   if (isAccept) {
     // accept 正文按轻回复上限分类：≤8 字节落 reaction，较长落 comment；正文正常展示。
-    if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
-      throw new RpcError('InvalidParams', '审查通过不能与智能体变更或附件同时提交')
+    if (hasAgentChanges) throw new RpcError('InvalidParams', '审查通过不能与智能体变更同时提交')
   }
   const humanMayOmitWorkflowContent = author.type === 'user' && input.workflowAction !== undefined
   // 纯成员指令（agentChanges）允许空正文；用户的 workflow 动作正文可选，Agent 仍必填；accept 例外。

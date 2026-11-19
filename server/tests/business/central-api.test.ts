@@ -383,11 +383,10 @@ describe('central business HTTP API', () => {
     expect(reactionToTaskCreated.response.status).toBe(400)
     expect(reactionToTaskCreated.body.code).toBe('InvalidParams')
 
-    // 与流程动作 / 成员指令 / 附件互斥
+    // 与流程动作 / 成员指令互斥（附件不再互斥：回复可以带附件）
     for (const extra of [
       { workflowAction: 'request-review' },
       { agentChanges: [{ action: 'pause_agent', agentId: 1 }] },
-      { attachmentRefs: ['x'] },
     ]) {
       const result = await rpc('comment/create', {
         taskId: task.id,
