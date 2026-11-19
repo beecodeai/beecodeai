@@ -38,12 +38,13 @@ import {
   parseTaskId,
 } from '../runtime-services'
 
-/** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
+/** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文）；程序令牌模式不填。 */
 function author(services: CliCommandServices): {
-  authorId: number
-  authorType: 'agent'
-  authorTaskId: number
+  authorId?: number
+  authorType?: 'agent'
+  authorTaskId?: number
 } {
+  if (services.runtime.programMode()) return {}
   return {
     authorId: services.requireAgentId(),
     authorType: 'agent',
@@ -94,6 +95,7 @@ function projectTaskList(data: unknown): Record<string, unknown> {
 
 const TASK_VIEW_FIELDS = [
   'id',
+  'created',
   'title',
   'status',
   'workflowStage',
@@ -107,6 +109,7 @@ const TASK_VIEW_FIELDS = [
   'relatedTasks',
   'sourceTaskId',
   'sourceEventId',
+  'externalSourceKey',
   'ownerUserId',
   'ownerDisplayName',
   'pinnedAt',
@@ -278,7 +281,15 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     )
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .option('--parent-task-id <id>', '父任务 ID', parsePositiveId)
-    .requiredOption('--source-event <id>', '触发本次创建的事件 ID', parsePositiveId)
+    .option(
+      '--source-event <id>',
+      '触发本次创建的事件 ID（Agent 创建时必填；程序令牌模式不需要）',
+      parsePositiveId,
+    )
+    .option(
+      '--external-source-key <key>',
+      '外部对象的键（URL / Message-ID / 告警指纹等）；同一个 key 重复调用返回原任务，不假设是 URL',
+    )
     .option('--is-recurring', '设为重复任务')
     .option('--no-recurring', '设为普通任务（默认）')
     .option(
@@ -306,7 +317,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             description?: string
             descriptionFile?: string
             parentTaskId?: number
-            sourceEvent: number
+            sourceEvent?: number
+            externalSourceKey?: string
           } & RecurringCliOptions,
         ) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
@@ -320,6 +332,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
               '创建任务必须提供 --repo-id 和 --title；替代重复任务时用 --replace <id>',
             )
           }
+          if (!services.runtime.programMode() && opts.sourceEvent === undefined)
+            throw invalidParams('Agent 创建任务必须提供 --source-event')
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
@@ -330,6 +344,9 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             ...(opts.replace === undefined ? {} : { replaceTaskId: opts.replace }),
             ...currentAuthor(),
             ...recurringParams(opts),
+            ...(opts.externalSourceKey === undefined
+              ? {}
+              : { externalSourceKey: opts.externalSourceKey }),
           }
           if (description !== undefined) {
             params.description = description
@@ -337,7 +354,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           if (opts.parentTaskId !== undefined) {
             params.parentTaskId = opts.parentTaskId
           }
-          params.sourceEventId = opts.sourceEvent
+          if (opts.sourceEvent !== undefined) params.sourceEventId = opts.sourceEvent
           const result = await serverApiCall('task/create', params)
           output(taskView(result))
         },

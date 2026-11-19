@@ -13,6 +13,7 @@ import { registerGiteaRoutes } from './gitea-routes.js'
 import { registerHumanAuthRoutes } from './human-auth-routes.js'
 import { registerMemoryRoutes } from './memory-routes.js'
 import { registerOidcRoutes } from './oidc/oidc-routes.js'
+import { registerProgramTokenRoutes } from './program-token-routes.js'
 import { registerProviderRoutes } from './provider-routes.js'
 import { registerPullRequestRoutes } from './pull-request-routes.js'
 import { registerRepoRoutes } from './repo-routes.js'
@@ -47,6 +48,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerTaskCleanupRoutes,
     registerSessionRoutes,
     registerCredentialRoutes,
+    registerProgramTokenRoutes,
     registerProviderRoutes,
     registerMemoryRoutes,
     registerOidcRoutes,

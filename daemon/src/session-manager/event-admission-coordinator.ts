@@ -11,6 +11,7 @@ export interface CatchUpPageIdentities {
   agentIds: number[]
   agentIdentities?: Array<{ id: number; name: string }>
   userIdentities?: Array<{ id: number; name: string }>
+  programTokenIdentities?: Array<{ id: number; name: string }>
   taskIdentities?: Array<{ id: number; title: string }>
   ownerUserId?: number | null
   createdByUserId?: number | null
@@ -33,6 +34,10 @@ export interface EventAdmissionCoordinatorOptions {
   onAgentIds?(sessionId: number, agentIds: number[]): void
   onAgentIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
   onUserIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
+  onProgramTokenIdentities?(
+    sessionId: number,
+    identities: Array<{ id: number; name: string }>,
+  ): void
   onTaskIdentities?(sessionId: number, identities: Array<{ id: number; title: string }>): void
   onTaskUsers?(
     sessionId: number,
@@ -151,6 +156,7 @@ export class EventAdmissionCoordinator {
     this.options.onAgentIds?.(sessionId, page.agentIds)
     this.options.onAgentIdentities?.(sessionId, page.agentIdentities ?? [])
     this.options.onUserIdentities?.(sessionId, page.userIdentities ?? [])
+    this.options.onProgramTokenIdentities?.(sessionId, page.programTokenIdentities ?? [])
     this.options.onTaskIdentities?.(sessionId, page.taskIdentities ?? [])
     this.options.onTaskUsers?.(sessionId, {
       ownerUserId: page.ownerUserId ?? null,

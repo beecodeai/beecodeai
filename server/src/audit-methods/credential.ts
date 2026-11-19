@@ -48,6 +48,9 @@ const audited: readonly AuditMethod[] = [
     failureAudited: true,
   },
   { method: 'credential/delete', targetType: 'credential', failureAudited: true },
+  { method: 'programToken/create', targetType: 'programToken', failureAudited: true },
+  { method: 'programToken/reveal', targetType: 'programToken', failureAudited: true },
+  { method: 'programToken/revoke', targetType: 'programToken', failureAudited: true },
   { method: 'credential/reveal', targetType: 'credential', failureAudited: true },
   {
     method: 'daemon/credential/materialize',
@@ -73,6 +76,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'credential/get', reason: '纯读元数据；明文读取走对应的 reveal 方法' },
   { method: 'credential/list', reason: '纯读：不改变状态' },
   { method: 'credential/usage', reason: '纯读：审计使用记录' },
+  { method: 'programToken/list', reason: '纯读：不改变状态' },
   { method: 'modelProvider/get', reason: '纯读元数据；明文读取走对应的 reveal 方法' },
   { method: 'modelProvider/list', reason: '纯读：不改变状态' },
   {

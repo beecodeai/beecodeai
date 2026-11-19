@@ -1,9 +1,15 @@
-import { eq } from 'drizzle-orm'
-import { computers, sessions, users } from './db/schema.js'
+import { and, eq, isNull } from 'drizzle-orm'
+import { computers, programTokens, sessions, users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
+import { sha256 } from './hash.js'
 import { humanFileSigner } from './human-file-access.js'
-import type { RouteAudience } from './method-policy.js'
-import { type AgentSessionPrincipal, type ComputerPrincipal, RpcError } from './rpc.js'
+import { isProgramTokenMethod, type RouteAudience } from './method-policy.js'
+import {
+  type AgentSessionPrincipal,
+  type ComputerPrincipal,
+  type HumanPrincipal,
+  RpcError,
+} from './rpc.js'
 import { constantTimeEqual } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
 
@@ -45,9 +51,11 @@ async function humanAuth(
   if (!parsed) throw new RpcError('AuthenticationRequired', '需要用户账号登录', undefined, 401)
   if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
   const humanPrincipal = await deps.humanAuth.authenticateHumanToken(parsed.value)
+  if (humanPrincipal.authSessionId === undefined)
+    throw new RpcError('AuthenticationRequired', '需要登录会话', undefined, 401)
   return {
     humanPrincipal,
-    humanFileSigner: humanFileSigner(humanPrincipal),
+    humanFileSigner: humanFileSigner(humanPrincipal.authSessionId),
     rawHumanToken: parsed.value,
   }
 }
@@ -159,12 +167,85 @@ async function agentAuth(
   }
 }
 
+const PROGRAM_TOKEN_PATTERN = /^bcpt\.([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/
+
+function programTokenInvalid(): never {
+  throw new RpcError('ProgramTokenInvalid', '程序令牌无效', undefined, 401)
+}
+
+/**
+ * 程序令牌 → owner 用户的 Human 主体（多一个 `programTokenId`）。
+ *
+ * 只比对 secret 的 sha256 摘要，日常请求不解密；`secretEnc` 只在"查看令牌"时用。
+ * 不继承超管：`isSuperAdmin` 恒为 false（和普通 Agent 同口径）。
+ */
+async function programTokenAuth(
+  deps: ServerDependencies,
+  authorization: string | undefined,
+): Promise<HumanPrincipal> {
+  const parsed = parseAuthorization(authorization)
+  if (!parsed) throw new RpcError('AuthenticationRequired', '需要程序令牌', undefined, 401)
+  if (!isScheme(parsed, 'Program')) audienceMismatch('Program', parsed.scheme)
+  const match = PROGRAM_TOKEN_PATTERN.exec(parsed.value)
+  const programTokenId = match?.[1] === undefined ? Number.NaN : Number(match[1])
+  if (!match?.[2] || !Number.isSafeInteger(programTokenId)) programTokenInvalid()
+  const [row] = await deps.db.orm
+    .select({
+      secretHash: programTokens.secretHash,
+      userId: users.id,
+      status: users.status,
+      isReadOnly: users.isReadOnly,
+    })
+    .from(programTokens)
+    .innerJoin(users, eq(users.id, programTokens.ownerUserId))
+    .where(and(eq(programTokens.id, programTokenId), isNull(programTokens.revokedAt)))
+    .limit(1)
+  if (row?.status !== 'active') programTokenInvalid()
+  if (
+    !constantTimeEqual(
+      sha256(match[2]).toString('hex'),
+      Buffer.from(row.secretHash).toString('hex'),
+    )
+  )
+    programTokenInvalid()
+  // 最近使用：best-effort，写失败不影响鉴权。
+  await deps.db.orm
+    .update(programTokens)
+    .set({ lastUsedAt: Date.now() })
+    .where(eq(programTokens.id, programTokenId))
+    .catch(() => undefined)
+  return {
+    audience: 'human',
+    userId: row.userId,
+    isSuperAdmin: false,
+    isReadOnly: row.isReadOnly,
+    programTokenId,
+  }
+}
+
+/** 二进制附件读取等旁路：判断请求头是不是程序令牌。 */
+export function isProgramAuthorization(authorization: string | undefined): boolean {
+  return isScheme(parseAuthorization(authorization), 'Program')
+}
+
+/** 程序令牌鉴权（二进制旁路用；RPC 主路径走 authenticateRpcRequest 的白名单分支）。 */
+export { programTokenAuth as authenticateProgramToken }
+
 export async function authenticateRpcRequest(
   deps: ServerDependencies,
   method: string,
   audience: RouteAudience,
   headers: { authorization?: string; callerSession?: string },
 ): Promise<RequestAuth> {
+  // 程序令牌先于档位分派：任何档位（public / human / superadmin / computer / enrollment）都只接受
+  // 白名单方法，其余一律 403，而不是各档位自己的 401。
+  const scheme = parseAuthorization(headers.authorization)
+  if (isScheme(scheme, 'Program')) {
+    const humanPrincipal = await programTokenAuth(deps, headers.authorization)
+    if (!isProgramTokenMethod(method))
+      throw new RpcError('ProgramScopeDenied', '程序令牌不能调用该接口', { method }, 403)
+    return { humanPrincipal }
+  }
   if (audience === 'public') {
     if (method !== 'auth/logout') return {}
     const parsed = parseAuthorization(headers.authorization)

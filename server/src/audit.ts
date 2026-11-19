@@ -5,7 +5,7 @@ import { device } from './audit-methods/device.js'
 import { repo } from './audit-methods/repo.js'
 import { system } from './audit-methods/system.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, auditEvents, computers, users } from './db/schema.js'
+import { agents, auditEvents, computers, programTokens, users } from './db/schema.js'
 import { RpcError } from './errors.js'
 import { mapPostgresError } from './postgres-errors.js'
 import type { HandlerCtx } from './rpc.js'
@@ -19,7 +19,7 @@ const ERROR_MESSAGE_MAX_LENGTH = 200
 export type AuditScalar = string | number | boolean | null
 export type AuditFields = Record<string, AuditScalar | AuditScalar[]>
 export type AuditActor =
-  | { type: 'user'; userId: number; name: string | null }
+  | { type: 'user'; userId: number; name: string | null; programTokenId?: number }
   | {
       type: 'agent'
       agentId: number
@@ -157,6 +157,7 @@ function actorColumns(actor: AuditActor): {
   actorUserId: number | null
   actorAgentId: number | null
   actorTaskId: number | null
+  actorProgramTokenId: number | null
   actorName: string | null
 } {
   if (actor.type === 'user')
@@ -164,6 +165,7 @@ function actorColumns(actor: AuditActor): {
       actorUserId: actor.userId,
       actorAgentId: null,
       actorTaskId: null,
+      actorProgramTokenId: actor.programTokenId ?? null,
       actorName: actor.name,
     }
   if (actor.type === 'agent')
@@ -171,9 +173,16 @@ function actorColumns(actor: AuditActor): {
       actorUserId: actor.ownerUserId,
       actorAgentId: actor.agentId,
       actorTaskId: actor.taskId,
+      actorProgramTokenId: null,
       actorName: actor.name,
     }
-  return { actorUserId: null, actorAgentId: null, actorTaskId: null, actorName: null }
+  return {
+    actorUserId: null,
+    actorAgentId: null,
+    actorTaskId: null,
+    actorProgramTokenId: null,
+    actorName: null,
+  }
 }
 
 function truncateErrorMessage(message: string | undefined): string | null {
@@ -247,7 +256,21 @@ export async function resolveAuditActor(ctx: HandlerCtx): Promise<AuditActor | n
       .from(users)
       .where(eq(users.id, ctx.humanPrincipal.userId))
       .limit(1)
-    return { type: 'user', userId: ctx.humanPrincipal.userId, name: row?.displayName ?? null }
+    const programTokenId = ctx.humanPrincipal.programTokenId
+    if (programTokenId === undefined)
+      return { type: 'user', userId: ctx.humanPrincipal.userId, name: row?.displayName ?? null }
+    // 程序令牌：actorName 写"令牌名（程序）"，actorUserId 仍是授权人，另记令牌 id。
+    const [token] = await ctx.deps.db.orm
+      .select({ name: programTokens.name })
+      .from(programTokens)
+      .where(eq(programTokens.id, programTokenId))
+      .limit(1)
+    return {
+      type: 'user',
+      userId: ctx.humanPrincipal.userId,
+      name: token ? `${token.name}（程序）` : '程序令牌',
+      programTokenId,
+    }
   }
   if (ctx.agentPrincipal) {
     const [row] = await ctx.deps.db.orm

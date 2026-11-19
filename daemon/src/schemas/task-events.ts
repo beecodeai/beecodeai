@@ -7,7 +7,7 @@ interface BaseEvent {
   id: number
   taskId: number
   authorId: number | null
-  authorType: 'user' | 'agent' | 'system'
+  authorType: 'user' | 'agent' | 'programToken' | 'system'
   authorTaskId: number | null
   createdAt: number
 }

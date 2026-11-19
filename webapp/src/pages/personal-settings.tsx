@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Copy, LockKeyhole, LogOut, RefreshCw } from 'lucide-react'
+import { Check, ChevronRight, Copy, LockKeyhole, LogOut, Puzzle, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
@@ -37,6 +37,7 @@ export function PersonalSettings() {
             label="修改密码"
             onClick={() => navigate('/account/change-password')}
           />
+          <ActionRow icon={Puzzle} label="程序令牌" onClick={() => navigate('/program-tokens')} />
           <ActionRow
             icon={LogOut}
             label="退出登录"

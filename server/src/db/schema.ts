@@ -63,6 +63,33 @@ export const authSessions = pgTable(
   ],
 )
 
+/**
+ * 程序令牌：一把长期令牌，以 owner 用户的身份调用 Server，署名是令牌自己。
+ *
+ * 只存最后那段 secret 的摘要（鉴权比对，不解密）和密文（查看时按需解密）；
+ * `bcpt` 前缀与 id 都不落库。撤销不删行：历史事件还要显示名字。
+ */
+export const programTokens = pgTable(
+  'programTokens',
+  {
+    id: id(),
+    ownerUserId: integer('ownerUserId').notNull(),
+    name: text('name').notNull(),
+    secretHash: bytes('secretHash').notNull(),
+    secretEnc: text('secretEnc').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    lastUsedAt: timestamp('lastUsedAt'),
+    revokedAt: timestamp('revokedAt'),
+  },
+  (table) => [
+    check('programTokens_name_nonempty', sql`length(trim(${table.name})) > 0`),
+    check('programTokens_secretEnc', sql`${table.secretEnc} LIKE 'enc:%'`),
+    uniqueIndex('idx_programTokens_owner_name')
+      .on(table.ownerUserId, sql`lower(${table.name})`)
+      .where(sql`${table.revokedAt} IS NULL`),
+  ],
+)
+
 export const accountActions = pgTable(
   'accountActions',
   {
@@ -512,6 +539,8 @@ export const tasks = pgTable(
     parentTaskId: integer('parentTaskId'),
     // Agent 建任务锚定的触发事件（评论等）；用户/系统创建为 null。
     sourceEventId: integer('sourceEventId'),
+    // 外部对象键（幂等 + 来源）：不一定是 URL，原样存。
+    externalSourceKey: text('externalSourceKey'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
     closedAt: timestamp('closedAt'),
@@ -543,6 +572,10 @@ export const tasks = pgTable(
       table.id,
     ),
     index('idx_tasks_parentTaskId').on(table.parentTaskId),
+    // 外部对象键（幂等 + 来源）：不一定是 URL，原样存。
+    uniqueIndex('idx_tasks_repo_externalSourceKey')
+      .on(table.repoId, table.externalSourceKey)
+      .where(sql`${table.externalSourceKey} IS NOT NULL`),
   ],
 )
 
@@ -564,8 +597,17 @@ export const taskEvents = pgTable(
     newStage: text('newStage'),
     // 指向被回复的事件：轻回复、回复评论、审查退回都会写。
     reactionToEventId: integer('reactionToEventId'),
+    // 外部对象键（评论/轻回复/流程动作的幂等键）；系统事件与 task_created 不写。
+    externalSourceKey: text('externalSourceKey'),
+    // 署名：这条事件由哪把程序令牌写入（人工写入为 null）。授权身份仍是 authorId 的用户。
+    programTokenId: integer('programTokenId'),
   },
-  (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
+  (table) => [
+    index('idx_taskEvents_taskId_id').on(table.taskId, table.id),
+    uniqueIndex('idx_taskEvents_task_externalSourceKey')
+      .on(table.taskId, table.externalSourceKey)
+      .where(sql`${table.externalSourceKey} IS NOT NULL`),
+  ],
 )
 
 export const taskUserStates = pgTable(
@@ -749,6 +791,8 @@ export const auditEvents = pgTable(
     actorUserId: integer('actorUserId'),
     actorAgentId: integer('actorAgentId'),
     actorTaskId: integer('actorTaskId'),
+    // 由程序令牌执行时记录令牌 id；actorType 仍是 user（授权身份是 owner 用户）。
+    actorProgramTokenId: integer('actorProgramTokenId'),
     actorName: text('actorName'), // 事件时操作人名称快照
     action: text('action').notNull(), // = RPC method
     targetType: text('targetType').notNull(),

@@ -130,6 +130,8 @@ export function taskRow(row: Record<string, unknown>) {
     relatedIds: numberArray(row.relatedIds),
     parentTaskId: row.parentTaskId == null ? null : Number(row.parentTaskId),
     sourceEventId: row.sourceEventId == null ? null : Number(row.sourceEventId),
+    // 外部对象键（来源 + 幂等）：不一定像 URL，原样返回。
+    externalSourceKey: row.externalSourceKey == null ? null : String(row.externalSourceKey),
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
     closedAt: row.closedAt === null ? null : Number(row.closedAt),

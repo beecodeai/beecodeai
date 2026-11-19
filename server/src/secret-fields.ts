@@ -11,6 +11,7 @@ export const SECRET_AAD = {
   serverConfigsValue: 'serverConfigs:value',
   computersComputerToken: 'computers:computerToken',
   computersEnrollmentCode: 'computers:enrollmentCode',
+  programTokensSecret: 'programTokens:secretEnc',
 } as const
 
 export type SecretColumn = {

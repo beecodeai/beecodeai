@@ -123,6 +123,10 @@ export const METHOD_POLICY = {
   'modelProvider/reveal': { audience: 'human-or-agent', gate: 'none' },
   'modelProvider/update': { audience: 'human-or-agent', gate: 'none' },
   'modelProvider/selfTest': { audience: 'human', gate: 'human' },
+  'programToken/create': { audience: 'human', gate: 'human' },
+  'programToken/list': { audience: 'human', gate: 'human' },
+  'programToken/reveal': { audience: 'human', gate: 'human' },
+  'programToken/revoke': { audience: 'human', gate: 'human' },
   'pullRequest/create': { audience: 'human-or-agent', gate: 'none' },
   'pullRequest/list': { audience: 'human-or-agent', gate: 'none' },
   'pullRequest/listComputers': { audience: 'human', gate: 'human' },
@@ -205,6 +209,50 @@ export const METHOD_POLICY = {
   'attachment/upload': { audience: 'human-or-agent', gate: 'none' },
   'workfile/read': { audience: 'computer', gate: 'none' },
 } satisfies Record<MethodKey, MethodPolicy>
+
+/**
+ * 程序令牌能调用的方法（穷举白名单）。
+ *
+ * - **未列出的方法一律 `ProgramScopeDenied` 403**，包括 `user/list`（全局账号目录；人员解析用
+ *   `team/get` 的 `owner` + `members[{userId, displayName, account, status}]`）。
+ * - 只放"外部事件 → 任务 → Agent 接手 → 回写"这条链路上的方法；凭证、账号、平台治理、
+ *   团队/仓库创建都不在链路上。
+ * - **新增业务方法默认不可用**；确实需要程序用时，在这里加一行，并在提案/注释写清场景，单独 review。
+ */
+export const PROGRAM_TOKEN_METHODS: ReadonlySet<MethodKey> = new Set([
+  'task/create',
+  'task/get',
+  'task/getEvents',
+  'task/list',
+  'task/search',
+  'task/update',
+  'task/close',
+  'task/reopen',
+  'task/trigger',
+  'task/setOwner',
+  'task/setParent',
+  'task/setPinned',
+  'task/setWatching',
+  'task/setAutoFollowUp',
+  'comment/create',
+  'attachment/upload',
+  'attachment/get',
+  'team/list',
+  'team/get',
+  'repo/list',
+  'repo/get',
+  'agent/list',
+  'agent/get',
+  'computer/list',
+  'computer/get',
+  'pullRequest/list',
+  'pullRequest/view',
+])
+
+/** 程序令牌白名单判定（入口校验用；`method` 是运行时字符串）。 */
+export function isProgramTokenMethod(method: string): boolean {
+  return PROGRAM_TOKEN_METHODS.has(method as MethodKey)
+}
 
 export function methodPolicyOf(method: string): MethodPolicy {
   const policy = (METHOD_POLICY as Record<string, MethodPolicy | undefined>)[method]

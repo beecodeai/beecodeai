@@ -39,6 +39,7 @@ export async function closeTaskAndChainRecurring(
   at: number,
   author: Author,
   permanent = false,
+  programTokenId?: number,
 ): Promise<number | null> {
   const [task] = await lockTaskRows(tx, [taskId])
   if (!task) throw new Error('TaskNotFound')
@@ -57,7 +58,17 @@ export async function closeTaskAndChainRecurring(
             ),
           )
       : []
-  await recordTaskEvent(tx, { taskId, type: 'task_closed', author, at }, changes)
+  await recordTaskEvent(
+    tx,
+    {
+      taskId,
+      type: 'task_closed',
+      author,
+      at,
+      ...(programTokenId === undefined ? {} : { programTokenId }),
+    },
+    changes,
+  )
   // 任务关闭即取消 per-user 置顶（watching 保留）；重复任务的置顶已在上方捕获。
   await tx
     .update(taskUserStates)
@@ -143,6 +154,7 @@ export async function closeTaskAndChainRecurring(
       type: 'task_created',
       author: creator,
       at: at + 1,
+      ...(programTokenId === undefined ? {} : { programTokenId }),
     },
     changes,
   )

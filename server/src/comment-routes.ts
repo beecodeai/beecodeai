@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
+import { claimAttachments } from './attachment-claim.js'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { assertAttachmentRefMatches } from './attachment-resolve.js'
 import { recordAuditStandalone, requireAuditActor } from './audit.js'
@@ -96,9 +97,35 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       agentChanges: z.array(taskAgentChangeSchema).min(1).optional(),
       // 带此字段：正文 ≤8 字节为轻回复（type='reaction'），更长是回复评论（type='comment'）。
       reactionToEventId: z.number().int().positive().optional(),
+      // 外部对象键（幂等 + 来源）：不一定是 URL，原样存。
+      externalSourceKey: z.string().min(1).optional(),
     }),
     raw,
   )
+  const programTokenId = ctx.humanPrincipal?.programTokenId
+  const externalSourceKey = input.externalSourceKey ?? null
+  // 程序令牌：治理开关不能由它打开；带指针的审查退回只属于 reviewer。
+  if (
+    programTokenId !== undefined &&
+    (input.workflowAction === 'enter-privileged' || input.workflowAction === 'exit-privileged')
+  )
+    throw new RpcError(
+      'ProgramScopeDenied',
+      '程序令牌不能开关特权模式',
+      { method: 'comment/create' },
+      403,
+    )
+  if (
+    programTokenId !== undefined &&
+    input.workflowAction === 'reject' &&
+    input.reactionToEventId !== undefined
+  )
+    throw new RpcError(
+      'ProgramScopeDenied',
+      '程序令牌不能发起带指针的审查退回',
+      { method: 'comment/create' },
+      403,
+    )
   const author = await resolveRequestAuthor(ctx)
   const actor = await resolveRepoReadActor(ctx)
   // 凭证 mention 并入任务：人类作者，或特权执行者。只在这里判一次，随事件输入下传。
@@ -143,6 +170,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('InvalidParams', `呈报正文不能超过 ${maxTokens} tokens`)
   }
   const mentions = isPlainReaction ? extractMentions('') : extractMentions(input.content)
+  // 程序令牌：搬运外部内容时不触发凭证授权（评论正文是不可信输入）。
+  if (programTokenId !== undefined && mentions.credentialIds.length > 0)
+    throw new RpcError(
+      'ProgramScopeDenied',
+      '程序令牌不能授权任务凭证',
+      { method: 'comment/create' },
+      403,
+    )
   // A11：评论 mention 的授权校验放在写事务之前；失败用独立事务写 failure 审计，
   // 避免审计跟随后续评论事务回滚。
   if ((author.type === 'user' || credentialMentionAllowed) && mentions.credentialIds.length > 0) {
@@ -237,6 +272,47 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
               attachmentRef: item.ref,
             })
           assertAttachmentRefMatches(row, item)
+        }
+      }
+      // 评论引用的附件认领给任务：程序模式上传时可能没带 taskId，不认领就会留孤儿。
+      if (attachmentRefs.length > 0)
+        await claimAttachments(
+          tx,
+          attachmentRefs.map((item) => item.id),
+          input.taskId,
+          Date.now(),
+        )
+
+      // 幂等早返回：访问与附件就绪校验之后、任何写入与副作用之前。
+      // 同一任务的并发请求先在 lockTaskRows 的 FOR UPDATE 上串行，后到者能读到这里。
+      if (externalSourceKey !== null) {
+        const [existing] = await tx
+          .select({ id: taskEvents.id })
+          .from(taskEvents)
+          .where(
+            and(
+              eq(taskEvents.taskId, input.taskId),
+              eq(taskEvents.externalSourceKey, externalSourceKey),
+            ),
+          )
+          .limit(1)
+        if (existing) {
+          // 重试带的附件认领到任务，不留孤儿。
+          await claimAttachments(
+            tx,
+            attachmentRefs.map((item) => item.id),
+            input.taskId,
+            Date.now(),
+          )
+          return {
+            eventId: Number(existing.id),
+            reactionToWorkflowAction: null,
+            membershipChanged: false,
+            wakeTaskIds: [],
+            pureAgentOps: false,
+            confirmFromDiscussing: false,
+            created: false,
+          }
         }
       }
 
@@ -419,6 +495,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           ...(agentUpdate ? { agentUpdate } : {}),
           ...(credentialMentionAllowed ? { credentialMentionAllowed: true } : {}),
           repoReadActor: accessActor,
+          ...(programTokenId === undefined ? {} : { programTokenId }),
+          ...(externalSourceKey === null ? {} : { externalSourceKey }),
         })
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
@@ -435,6 +513,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 content: input.content,
                 author,
                 reactionToEventId: input.reactionToEventId!,
+                ...(programTokenId === undefined ? {} : { programTokenId }),
+                ...(externalSourceKey === null ? {} : { externalSourceKey }),
               }
             : {
                 taskId: input.taskId,
@@ -447,6 +527,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                   ? {}
                   : { reactionToEventId: input.reactionToEventId }),
                 ...(agentUpdate ? { agentUpdate } : {}),
+                ...(programTokenId === undefined ? {} : { programTokenId }),
+                ...(externalSourceKey === null ? {} : { externalSourceKey }),
               },
           changes,
         )
@@ -510,17 +592,21 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         // 讨论 → 实施的 confirm 才计提案引用；验收 confirm 不计。
         confirmFromDiscussing:
           input.workflowAction === 'confirm' && refreshedRoot.workflowStage === 'discussing',
+        created: true,
       }
     },
   )
-  if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(input.taskId)
-  else ctx.deps.coordinator.wakeTask(input.taskId)
-  for (const taskId of result.wakeTaskIds)
-    if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
+  // 幂等重试不再触发唤醒 / 引用计数 / 召回。
+  if (result.created) {
+    if (result.membershipChanged) ctx.deps.coordinator.enqueueTask(input.taskId)
+    else ctx.deps.coordinator.wakeTask(input.taskId)
+    for (const taskId of result.wakeTaskIds)
+      if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
+  }
 
   // 负责人 confirm 提案：给提案正文和 .md 附件里引用的记忆 +1。
   // confirm 已提交：读盘/落库失败只记日志，不让引用计数把成功的 confirm 变成失败。
-  if (result.confirmFromDiscussing && result.eventId > 0) {
+  if (result.created && result.confirmFromDiscussing && result.eventId > 0) {
     try {
       await recordConfirmedProposalCitations(ctx.deps.db.orm, {
         taskId: input.taskId,
@@ -538,7 +624,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
   // 召回：评论引用的 .md 附件正文里出现的 mention://memory 也算被引用。
   // 评论事务已提交：读盘/落库失败只记日志，绝不让召回问题把成功的评论变成失败。
-  if (attachmentRefs.length > 0) {
+  if (result.created && attachmentRefs.length > 0) {
     try {
       await recordMemoryRecallFromAttachments(ctx.deps.db.orm, {
         attachmentIds: attachmentRefs.map((item) => item.id),
@@ -557,9 +643,11 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const row = await commentRow(ctx.deps.db.orm, result.eventId, true)
   // reactionToWorkflowAction 与 reactionToEventId 成对：我回复的那条事件的 workflowAction，
   // 不是本条评论自己的 workflowAction（accept / reject）。
-  return result.reactionToWorkflowAction === null
-    ? row
-    : { ...row, reactionToWorkflowAction: result.reactionToWorkflowAction }
+  const response =
+    result.reactionToWorkflowAction === null
+      ? row
+      : { ...row, reactionToWorkflowAction: result.reactionToWorkflowAction }
+  return { ...response, created: result.created }
 }
 
 export function registerCommentRoutes(register: Register) {

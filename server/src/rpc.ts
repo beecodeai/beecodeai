@@ -19,10 +19,13 @@ export interface HandlerCtx {
 export interface HumanPrincipal {
   readonly audience: 'human'
   readonly userId: number
-  readonly authSessionId: number
+  /** 登录会话 id；程序令牌没有会话，为 undefined。 */
+  readonly authSessionId?: number
   readonly isSuperAdmin: boolean
   /** 只读演示账号：只允许浏览（判定在 Router.dispatch，见 read-only.ts）。 */
   readonly isReadOnly: boolean
+  /** 程序令牌：本次调用由哪把令牌发起；人工会话为 undefined。 */
+  readonly programTokenId?: number
 }
 export interface ComputerPrincipal {
   readonly audience: 'computer'

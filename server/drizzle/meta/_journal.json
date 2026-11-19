@@ -50,6 +50,13 @@
       "when": 1794654533319,
       "tag": "0006_cloud_manifest",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795019870480,
+      "tag": "0007_program_tokens",
+      "breakpoints": true
     }
   ]
 }

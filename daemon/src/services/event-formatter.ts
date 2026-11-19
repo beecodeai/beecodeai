@@ -111,8 +111,16 @@ function formatTaskReference(taskId: number, taskTitles?: ReadonlyMap<number, st
 function formatAuthor(
   event: TaskEvent,
   selfAgentId: number,
-  ctx?: Pick<EventDeliveryContext, 'agentNames' | 'userNames' | 'ownerUserId' | 'creatorUserId'>,
+  ctx?: Pick<
+    EventDeliveryContext,
+    'agentNames' | 'userNames' | 'programTokenNames' | 'ownerUserId' | 'creatorUserId'
+  >,
 ): string {
+  if (event.authorType === 'programToken') {
+    // 纯文本"令牌名（程序）"：不新增 mention://programToken 协议。
+    const name = event.authorId === null ? null : ctx?.programTokenNames?.get(event.authorId)
+    return escapeAttr(`${name ?? '未知程序'}（程序）`)
+  }
   if (event.authorType === 'user') {
     // user 的 authorId 类型可空（server Author）；无 id 时不给链接、不加标记
     if (event.authorId === null) return '未知用户'
@@ -298,7 +306,12 @@ export function formatTaskEvent(
   isSoleAgent = false,
   userContext?: Pick<
     EventDeliveryContext,
-    'agentNames' | 'userNames' | 'taskTitles' | 'ownerUserId' | 'creatorUserId'
+    | 'agentNames'
+    | 'userNames'
+    | 'programTokenNames'
+    | 'taskTitles'
+    | 'ownerUserId'
+    | 'creatorUserId'
   >,
 ): string {
   const event = normalizeTaskEvent(rawEvent)

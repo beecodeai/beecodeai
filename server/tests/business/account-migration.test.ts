@@ -67,6 +67,14 @@ describe.sequential('0003 account migration data transform', () => {
       await client.query('BEGIN')
       await applySql(client, '0003_account_identifier.sql')
       await client.query('COMMIT')
+      // 服务层用的是最新 schema：0003 之后的迁移也要应用（例如 auditEvents 后来加的程序令牌列）。
+      for (const file of [
+        '0004_memory_quote_source_idempotency.sql',
+        '0005_add_computer_observations.sql',
+        '0006_cloud_manifest.sql',
+        '0007_program_tokens.sql',
+      ])
+        await applySql(client, file)
 
       const accounts = await client.query<{ account: string }>(
         'SELECT account FROM users ORDER BY account',

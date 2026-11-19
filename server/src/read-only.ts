@@ -71,6 +71,7 @@ const READ_ONLY_ALLOWED_METHODS = [
   'computer/gitKeyStatus',
   'credential/list',
   'credential/get',
+  'programToken/list',
   'credential/usage',
   'usage/generate',
   'usage/ccusageStatus',

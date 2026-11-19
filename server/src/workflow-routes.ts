@@ -104,6 +104,10 @@ export interface ApplyWorkflowInput {
   credentialMentionAllowed?: boolean
   /** 写入门用的 actor（流程动作发起人解析后的身份）；缺省视为无权限。 */
   repoReadActor?: RepoReadActor | null | undefined
+  /** 署名：本次流程动作由哪把程序令牌发起。 */
+  programTokenId?: number | undefined
+  /** 外部对象键（幂等）；落在本次生成的 comment / reaction / workflow_action 事件上。 */
+  externalSourceKey?: string | undefined
 }
 
 export interface AppliedWorkflow {
@@ -277,6 +281,10 @@ export async function applyWorkflow(
     author,
     ...(input.credentialMentionAllowed ? { credentialMentionAllowed: true } : {}),
     referencedRepoActor: input.repoReadActor ?? null,
+    ...(input.programTokenId === undefined ? {} : { programTokenId: input.programTokenId }),
+    ...(input.externalSourceKey === undefined
+      ? {}
+      : { externalSourceKey: input.externalSourceKey }),
     // accept(reaction/comment) / reviewer reject(comment) 带指针；proposal / acceptance / owner 动作无指针。
     ...(eventType !== 'workflow_action' && input.reactionToEventId !== undefined
       ? { reactionToEventId: input.reactionToEventId }
@@ -650,11 +658,20 @@ const taskLifecycle =
             at,
             author,
             input.permanent === true,
+            ctx.humanPrincipal?.programTokenId,
           )
         } else {
           await recordTaskEvent(
             tx,
-            { taskId: input.id, type: 'task_reopened', author, at },
+            {
+              taskId: input.id,
+              type: 'task_reopened',
+              author,
+              at,
+              ...(ctx.humanPrincipal?.programTokenId === undefined
+                ? {}
+                : { programTokenId: ctx.humanPrincipal.programTokenId }),
+            },
             changes,
           )
         }

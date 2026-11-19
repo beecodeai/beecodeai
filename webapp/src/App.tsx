@@ -32,6 +32,8 @@ import { Models } from './pages/models'
 import { PerformancePage } from './pages/performance'
 import { PerformanceModelDetail } from './pages/performance/model-detail'
 import { PersonalSettings } from './pages/personal-settings'
+import { ProgramTokenDetail } from './pages/program-tokens/detail'
+import { ProgramTokensList } from './pages/program-tokens/list'
 import { ProviderCreate } from './pages/providers/create'
 import { ProviderEdit } from './pages/providers/edit'
 import { RepoCreate } from './pages/repos/create'
@@ -109,6 +111,8 @@ export function ProductRoutes() {
         <Route path="/account/:userId" element={<AccountDetail />} />
         <Route path="/account/change-password" element={<ChangePassword />} />
         <Route path="/settings" element={<PersonalSettings />} />
+        <Route path="/program-tokens" element={<ProgramTokensList />} />
+        <Route path="/program-tokens/:id" element={<ProgramTokenDetail />} />
       </Route>
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>

@@ -155,7 +155,10 @@ export function createStreamUpgradeHandler(
         pending.revoked = true
     for (const ws of wss.clients) {
       const connection = connections.get(ws)
-      if (connection && revoked.has(connection.principal.authSessionId))
+      if (
+        connection?.principal.authSessionId !== undefined &&
+        revoked.has(connection.principal.authSessionId)
+      )
         ws.close(4001, 'Human session revoked')
     }
     pruneRevocations()
@@ -215,22 +218,27 @@ export function createStreamUpgradeHandler(
     void deps.humanAuth
       .authenticateHumanToken(rawToken)
       .then((principal) => {
+        const authSessionId = principal.authSessionId
+        if (authSessionId === undefined) {
+          finishPendingUpgrade()
+          socket.destroy()
+          return
+        }
         logWsAuthOut(requestId, 'ok', Date.now() - startedAt, {
           userId: principal.userId,
-          authSessionId: principal.authSessionId,
+          authSessionId,
         })
-        pending.authSessionId = principal.authSessionId
+        pending.authSessionId = authSessionId
         pending.revoked ||= revocations.some(
           (event) =>
-            event.generation > pending.startGeneration &&
-            event.authSessionIds.has(principal.authSessionId),
+            event.generation > pending.startGeneration && event.authSessionIds.has(authSessionId),
         )
         if (socket.destroyed || pending.revoked) {
           finishPendingUpgrade()
           socket.destroy()
           return
         }
-        const signer = humanFileSigner(principal)
+        const signer = humanFileSigner(authSessionId)
         wss.handleUpgrade(req, socket, head, (ws) => {
           connections.set(ws, { principal, signer, requestId, clientIp, connectedAt: Date.now() })
           logWsHandshakeOut(requestId, 101, Date.now() - startedAt)

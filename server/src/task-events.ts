@@ -23,7 +23,14 @@ export type Author =
   | { type: 'system'; id: null; taskId: null }
   | { type: 'agent'; id: number; taskId: number }
 
-type Base = { taskId: number; at?: number }
+type Base = {
+  taskId: number
+  at?: number
+  /** 署名：这条事件由哪把程序令牌写入（人工写入不传）。授权身份仍是 author。 */
+  programTokenId?: number
+  /** 外部对象键（幂等）；只有 comment / reaction / workflow_action 写，系统事件与 task_created 不写。 */
+  externalSourceKey?: string
+}
 export type TaskEventInput =
   | (Base & { type: 'task_created'; author: Author })
   | (Base & {
@@ -209,12 +216,16 @@ export async function recordTaskEvent(
     oldStage?: string
     newStage?: string
     reactionToEventId?: number
+    externalSourceKey?: string
   }
   const carriesWorkflow =
     input.type === 'comment' ||
     input.type === 'reaction' ||
     input.type === 'workflow_action' ||
     input.type === 'child_event'
+  // 幂等键只落在「一次写调用产生的那条事件」上：task_created 与系统事件不写，避免和评论抢同一把锁。
+  const carriesExternalKey =
+    input.type === 'comment' || input.type === 'reaction' || input.type === 'workflow_action'
   const [event] = await tx
     .insert(taskEvents)
     .values({
@@ -244,6 +255,8 @@ export async function recordTaskEvent(
               ? (workflowFields.reactionToEventId ?? null)
               : (input.reactionToEventId ?? null)
             : null,
+      externalSourceKey: carriesExternalKey ? (workflowFields.externalSourceKey ?? null) : null,
+      programTokenId: input.programTokenId ?? null,
     })
     .returning()
   if (!event) throw new Error('Task event insert returned no row')
@@ -510,13 +523,19 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
     row.reactionToEventId === undefined
       ? null
       : Number(row.reactionToEventId)
+  const programTokenId =
+    row.programTokenId === null || row.programTokenId === undefined
+      ? null
+      : Number(row.programTokenId)
   return {
     id: Number(row.id),
     taskId: Number(row.taskId),
     type,
-    authorId: author.id,
-    authorType: author.type,
-    authorTaskId: author.taskId,
+    // 署名：库里作者始终是用户（授权身份）；读投影按 programTokenId 变成"程序令牌"。
+    authorId: programTokenId ?? author.id,
+    authorType: programTokenId === null ? author.type : 'programToken',
+    authorTaskId: programTokenId === null ? author.taskId : null,
+    ...(programTokenId === null ? {} : { programTokenId }),
     createdAt: Number(row.createdAt),
     ...(row.content === null ? {} : { content: String(row.content) }),
     ...(agentChanges === null
@@ -525,6 +544,9 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
         ? { agentChanges }
         : { changes: agentChanges }),
     ...(row.relatedTaskId === null ? {} : { relatedTaskId: Number(row.relatedTaskId) }),
+    ...(row.externalSourceKey === null || row.externalSourceKey === undefined
+      ? {}
+      : { externalSourceKey: String(row.externalSourceKey) }),
     ...(workflowAction === null ? {} : { workflowAction }),
     ...(row.oldStage === null ? {} : { oldStage: String(row.oldStage) }),
     ...(row.newStage === null ? {} : { newStage: String(row.newStage) }),

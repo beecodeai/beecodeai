@@ -308,6 +308,7 @@ export async function materializeRepoUse(
 interface MutableDeliveryContext {
   agentNames: Map<number, string>
   userNames: Map<number, string>
+  programTokenNames: Map<number, string>
   taskTitles: Map<number, string>
   ownerUserId: number | null
   creatorUserId: number | null
@@ -610,6 +611,12 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       if (!active) return
       for (const identity of identities) active.context.userNames.set(identity.id, identity.name)
     },
+    onProgramTokenIdentities: (sessionId, identities) => {
+      const active = deliveryContexts.get(sessionId)
+      if (!active) return
+      for (const identity of identities)
+        active.context.programTokenNames.set(identity.id, identity.name)
+    },
     onTaskIdentities: (sessionId, identities) => {
       const active = deliveryContexts.get(sessionId)
       if (!active) return
@@ -797,6 +804,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             const deliveryContext: MutableDeliveryContext = {
               agentNames: new Map([[context.agent.id, context.agent.name]]),
               userNames: new Map(),
+              programTokenNames: new Map(),
               taskTitles: new Map(),
               ownerUserId: null,
               creatorUserId: null,

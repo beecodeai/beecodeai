@@ -246,6 +246,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     lastEventId: r.lastEventId ?? null,
     parentTaskId: r.parentTaskId ?? null,
     parentTitle: r.parentTitle ?? null,
+    externalSourceKey: r.externalSourceKey ?? null,
     relatedIds: r.relatedIds ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,

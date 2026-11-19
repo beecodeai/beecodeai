@@ -390,6 +390,7 @@ export class HumanAuthService {
   }
 
   async me(principal: HumanPrincipal) {
+    if (principal.authSessionId === undefined) return sessionInvalid()
     const [row] = await this.db
       .select({ session: authSessions, user: users })
       .from(authSessions)
@@ -484,7 +485,7 @@ export class HumanAuthService {
         .where(
           and(
             eq(authSessions.userId, user.id),
-            ne(authSessions.id, principal.authSessionId),
+            ne(authSessions.id, principal.authSessionId ?? 0),
             isNull(authSessions.revokedAt),
           ),
         )

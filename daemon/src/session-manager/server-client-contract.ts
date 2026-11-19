@@ -199,7 +199,7 @@ const taskEventBaseSchema = z.object({
   id: z.number().int().positive().safe(),
   taskId,
   authorId: nullableId,
-  authorType: z.enum(['user', 'agent', 'system']),
+  authorType: z.enum(['user', 'agent', 'programToken', 'system']),
   authorTaskId: taskId.nullable(),
   createdAt: timestamp,
 })
@@ -262,6 +262,14 @@ function validateTaskEventAuthor(value: TaskEventCommon, ctx: z.RefinementCtx): 
   if (value.authorType === 'user') {
     if (value.authorTaskId !== null)
       ctx.addIssue({ code: 'custom', message: 'user author cannot identify an Agent Task' })
+    return
+  }
+  if (value.authorType === 'programToken') {
+    if (value.authorId === null || value.authorTaskId !== null)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'program token author requires authorId and no Agent Task',
+      })
     return
   }
   if (value.authorId !== null || value.authorTaskId !== null)
@@ -355,6 +363,7 @@ export const catchUpPageSchema = z.object({
   agentIdentities: z.array(identitySchema).optional().default([]),
   // 新字段对旧 Server 可选：Server 先升级，daemon 缺席时按空处理
   userIdentities: z.array(identitySchema).optional(),
+  programTokenIdentities: z.array(identitySchema).optional(),
   // 本批事件引用到的任务标题；缺席时投递侧退化为「未知任务」，链接仍带 id
   taskIdentities: z.array(taskIdentitySchema).optional(),
   ownerUserId: nullableId.optional(),

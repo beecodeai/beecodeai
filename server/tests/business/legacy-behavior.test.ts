@@ -167,6 +167,8 @@ describe('legacy center API behavior', () => {
         'authorType',
         'content',
         'createdAt',
+        // 幂等：本次调用是否新建（重复 key 返回 created:false）。
+        'created',
         'pullRequestLinks',
         'fileAccessPaths',
       ].sort(),
@@ -197,6 +199,7 @@ describe('legacy center API behavior', () => {
         'authorType',
         'content',
         'createdAt',
+        'created',
         'pullRequestLinks',
         'fileAccessPaths',
         'workflowAction',

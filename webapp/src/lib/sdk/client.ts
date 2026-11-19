@@ -22,6 +22,7 @@ import { FileModule } from './modules/file.js'
 import { GiteaModule } from './modules/gitea.js'
 import { MemoryModule } from './modules/memory.js'
 import { ModelPerformanceModule } from './modules/model-performance.js'
+import { ProgramTokenModule } from './modules/program-token.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { PullRequestModule } from './modules/pull-request.js'
 import { RepoModule } from './modules/repo.js'
@@ -92,6 +93,7 @@ export class SdkClient {
   readonly comment: CommentModule
   readonly team: TeamModule
   readonly credential: CredentialModule
+  readonly programToken: ProgramTokenModule
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
   readonly memory: MemoryModule
@@ -142,6 +144,7 @@ export class SdkClient {
     this.comment = new CommentModule(http)
     this.team = new TeamModule(http)
     this.credential = new CredentialModule(http)
+    this.programToken = new ProgramTokenModule(http)
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)
     this.memory = new MemoryModule(http)

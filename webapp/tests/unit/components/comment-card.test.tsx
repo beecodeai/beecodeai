@@ -3,13 +3,31 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, matchPath, useLocation } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CommentCard } from '@/components/tasks/comment-card'
 import type { CommentEvent } from '@/lib/schemas/task-events'
+
+const runtimeState = vi.hoisted(() => ({ userId: 1 as number | undefined }))
+vi.mock('@/app/app-controller', () => ({
+  useOptionalAppRuntime: () =>
+    runtimeState.userId === undefined ? null : { user: { id: runtimeState.userId } },
+}))
 
 /** 辅助组件 — 显示当前路由 pathname */
 function LocationDisplay() {
   return <span data-testid="location">{useLocation().pathname}</span>
+}
+
+const programComment: CommentEvent = {
+  type: 'comment',
+  id: 4,
+  taskId: 1,
+  authorId: 7,
+  authorType: 'programToken',
+  authorDisplayName: 'GitHub 消息轮询',
+  programTokenOwnerUserId: 1,
+  content: '程序写入的消息',
+  createdAt: 1,
 }
 
 const humanComment: CommentEvent = {
@@ -239,5 +257,30 @@ describe('CommentCard', () => {
       </MemoryRouter>,
     )
     expect(screen.queryByText(/^via #/)).toBeNull()
+  })
+})
+describe('CommentCard 程序令牌署名', () => {
+  it('显示令牌名与 Puzzle 图标，owner 点击进入令牌详情', () => {
+    runtimeState.userId = 1
+    render(
+      <MemoryRouter>
+        <CommentCard comment={programComment} />
+        <LocationDisplay />
+      </MemoryRouter>,
+    )
+    const name = screen.getByRole('button', { name: 'GitHub 消息轮询' })
+    fireEvent.click(name)
+    expect(screen.getByTestId('location').textContent).toBe('/program-tokens/7')
+  })
+
+  it('非 owner 渲染纯文本，不可点', () => {
+    runtimeState.userId = 2
+    render(
+      <MemoryRouter>
+        <CommentCard comment={programComment} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('GitHub 消息轮询')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'GitHub 消息轮询' })).toBeNull()
   })
 })

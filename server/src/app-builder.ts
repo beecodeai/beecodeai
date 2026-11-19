@@ -40,14 +40,19 @@ import {
 } from './http-observability.js'
 import { authorizeFileAccess } from './human-file-access.js'
 import { projectHumanRpcResult } from './human-projection.js'
-import { authenticateComputerToken, authenticateRpcRequest } from './human-request-auth.js'
+import {
+  authenticateComputerToken,
+  authenticateProgramToken,
+  authenticateRpcRequest,
+  isProgramAuthorization,
+} from './human-request-auth.js'
 import { audienceOf } from './method-policy.js'
 import { assertActorNotReadOnly } from './read-only.js'
 import { type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import { REQUEST_ORIGIN_HEADER, resolveInstallOrigin } from './request-origin.js'
 import type { Router } from './router.js'
-import { type ComputerPrincipal, makeHandlerCtx } from './rpc.js'
+import { type ComputerPrincipal, type HumanPrincipal, makeHandlerCtx } from './rpc.js'
 import {
   deploymentDisplayTitle,
   injectWebTitle,
@@ -145,6 +150,7 @@ export function buildApp({
     try {
       const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
       let computerPrincipal: ComputerPrincipal | undefined
+      let humanPrincipal: HumanPrincipal | undefined
       let actor: RepoReadActor | undefined
       if (tokens.length > 0)
         actor = await authorizeFileAccess(
@@ -152,7 +158,19 @@ export function buildApp({
           tokens.length === 1 ? tokens[0] : undefined,
           `mention://attachment/${value}`,
         )
-      else {
+      else if (isProgramAuthorization(ctx.req.header('authorization'))) {
+        // 程序令牌：以 owner 的 Human 主体读附件（无会话，不走文件访问签名）。
+        humanPrincipal = await authenticateProgramToken(deps, ctx.req.header('authorization'))
+        const programCtx = makeHandlerCtx(
+          deps,
+          requestId,
+          { humanPrincipal },
+          ctx.req.header(CLIENT_IP_HEADER),
+          ctx.req.header(REQUEST_ORIGIN_HEADER),
+        )
+        assertActorNotReadOnly(programCtx, 'attachment/get')
+        actor = (await resolveRepoReadActor(programCtx)) ?? undefined
+      } else {
         computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
         const computerCtx = makeHandlerCtx(
           deps,
@@ -170,7 +188,11 @@ export function buildApp({
         makeHandlerCtx(
           deps,
           requestId,
-          computerPrincipal ? { computerPrincipal } : undefined,
+          computerPrincipal
+            ? { computerPrincipal }
+            : humanPrincipal
+              ? { humanPrincipal }
+              : undefined,
           ctx.req.header(CLIENT_IP_HEADER),
           ctx.req.header(REQUEST_ORIGIN_HEADER),
         ),
@@ -414,7 +436,8 @@ export function buildApp({
         )
         return binaryResponse(result, requestId)
       }
-      if (requestAuth.humanFileSigner)
+      // 程序令牌没有会话（无 signer），但仍要投影作者名与空的 fileAccessPaths。
+      if (requestAuth.humanFileSigner || requestAuth.humanPrincipal?.programTokenId !== undefined)
         result = await projectHumanResult(deps, requestAuth.humanFileSigner, method, result)
       const response = jsonResult(
         result,

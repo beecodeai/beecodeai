@@ -7,7 +7,7 @@
  * - 已关闭：全部只读（重新打开在任务对话输入栏）。
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
-import { Check, ChevronRight, Info, Pencil } from 'lucide-react'
+import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -123,6 +123,9 @@ export function TaskDetailSettings({
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id
   const { copy, copied } = useClipboard()
+  const sourceKey = task.externalSourceKey ?? null
+  const sourceIsHttp =
+    sourceKey !== null && (sourceKey.startsWith('http://') || sourceKey.startsWith('https://'))
 
   const setOwner = useTaskStore((state) => state.setOwner)
   const setWatching = useTaskStore((state) => state.setWatching)
@@ -538,6 +541,33 @@ export function TaskDetailSettings({
 
         {/* 任务记录 */}
         <FormCard className="mt-5">
+          {sourceKey !== null && (
+            <>
+              <LabelValue
+                label="来源"
+                value={
+                  sourceIsHttp ? (
+                    <a href={sourceKey} target="_blank" rel="noreferrer" className="text-primary">
+                      {sourceKey}
+                    </a>
+                  ) : (
+                    <span className="font-mono">{sourceKey}</span>
+                  )
+                }
+                action={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="复制来源"
+                    onClick={() => void copy(sourceKey)}
+                  >
+                    {copied ? <Check size={14} /> : <Copy size={14} />}
+                  </Button>
+                }
+              />
+              <Separator />
+            </>
+          )}
           <LabelValue label="评论 / 事件" value={activityText} />
           <Separator />
           <LabelValue label="创建于" value={formatDateTime(task.createdAt)} />
@@ -658,7 +688,17 @@ function Separator() {
   return <div className="h-px bg-border mx-4" />
 }
 
-function LabelValue({ label, value, warn }: { label: string; value: ReactNode; warn?: boolean }) {
+function LabelValue({
+  label,
+  value,
+  warn,
+  action,
+}: {
+  label: string
+  value: ReactNode
+  warn?: boolean
+  action?: ReactNode
+}) {
   return (
     <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
       <span className="shrink-0 text-[15px] text-[#344054]">{label}</span>
@@ -670,6 +710,7 @@ function LabelValue({ label, value, warn }: { label: string; value: ReactNode; w
       >
         {value}
       </span>
+      {action !== undefined && <span className="shrink-0">{action}</span>}
     </div>
   )
 }

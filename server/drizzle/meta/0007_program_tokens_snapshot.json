@@ -1,6 +1,6 @@
 {
-  "id": "623e801f-effb-4c79-a643-dad4a1e97829",
-  "prevId": "57f42925-3a85-4151-bf65-60d665eb5fa1",
+  "id": "79e10543-2eef-4268-ae60-38ebe0faa6ae",
+  "prevId": "623e801f-effb-4c79-a643-dad4a1e97829",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -476,6 +476,12 @@
         },
         "actorTaskId": {
           "name": "actorTaskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actorProgramTokenId": {
+          "name": "actorProgramTokenId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -2054,6 +2060,110 @@
       },
       "isRLSEnabled": false
     },
+    "public.programTokens": {
+      "name": "programTokens",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "programTokens_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "ownerUserId": {
+          "name": "ownerUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secretHash": {
+          "name": "secretHash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secretEnc": {
+          "name": "secretEnc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lastUsedAt": {
+          "name": "lastUsedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revokedAt": {
+          "name": "revokedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_programTokens_owner_name": {
+          "name": "idx_programTokens_owner_name",
+          "columns": [
+            {
+              "expression": "ownerUserId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"programTokens\".\"revokedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "programTokens_name_nonempty": {
+          "name": "programTokens_name_nonempty",
+          "value": "length(trim(\"programTokens\".\"name\")) > 0"
+        },
+        "programTokens_secretEnc": {
+          "name": "programTokens_secretEnc",
+          "value": "\"programTokens\".\"secretEnc\" LIKE 'enc:%'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.pullRequests": {
       "name": "pullRequests",
       "schema": "",
@@ -3013,6 +3123,18 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "externalSourceKey": {
+          "name": "externalSourceKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "programTokenId": {
+          "name": "programTokenId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3033,6 +3155,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_taskEvents_task_externalSourceKey": {
+          "name": "idx_taskEvents_task_externalSourceKey",
+          "columns": [
+            {
+              "expression": "taskId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "externalSourceKey",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"taskEvents\".\"externalSourceKey\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3256,6 +3400,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "externalSourceKey": {
+          "name": "externalSourceKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "bigint",
@@ -3459,6 +3609,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tasks_repo_externalSourceKey": {
+          "name": "idx_tasks_repo_externalSourceKey",
+          "columns": [
+            {
+              "expression": "repoId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "externalSourceKey",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tasks\".\"externalSourceKey\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

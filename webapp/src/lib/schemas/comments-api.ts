@@ -7,10 +7,12 @@ export interface CommentResponse {
   repoId: number | null
   taskId: number
   authorId: number | null
-  authorType: 'agent' | 'user' | 'system'
+  authorType: 'agent' | 'user' | 'system' | 'programToken'
   content: string
   createdAt: number
   authorDisplayName?: string | null
+  /** 程序令牌作者：令牌 owner 的 userId（只有 owner 把名字做成链接）。 */
+  programTokenOwnerUserId?: number
   fileAccessPaths?: Record<string, string>
   workflowAction?: import('../task-workflow.js').WorkflowAction
   oldStage?: import('../task-workflow.js').AnyWorkflowStage | string | null

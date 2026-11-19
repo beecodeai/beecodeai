@@ -14,7 +14,7 @@
  * - failed：时间行左侧显示红色圆圈感叹号，点击重试
  */
 
-import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2, Puzzle } from 'lucide-react'
 import { memo, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -96,17 +96,26 @@ export const CommentCard = memo(function CommentCard({
   const isUser = comment.authorType === 'user'
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
+  const isProgram = comment.authorType === 'programToken'
   // 用户消息统一右对齐；Agent/系统消息左对齐。
   const alignEnd = isUser
   // 只有 Agent 消息折叠；用户/系统消息全展开。
-  const isCollapsible = isAgent
+  const isCollapsible = isAgent || isProgram
   const authorName = isUser
     ? comment.authorId === currentUserId
       ? '我'
       : (comment.authorDisplayName ?? '未知用户')
     : isSystem
       ? '系统'
-      : (agentName ?? comment.authorId ?? '智能体')
+      : isProgram
+        ? (comment.authorDisplayName ?? '未知程序')
+        : (agentName ?? comment.authorId ?? '智能体')
+  // 程序令牌详情只对 owner 可读；其他人渲染纯文本，避免死链。
+  const canOpenProgram =
+    isProgram &&
+    comment.authorId !== null &&
+    comment.programTokenOwnerUserId !== undefined &&
+    comment.programTokenOwnerUserId === currentUserId
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
   const displayedChanges = comment.pendingAgentChanges ?? comment.agentChanges ?? []
@@ -188,7 +197,29 @@ export const CommentCard = memo(function CommentCard({
         <div className={cn('flex flex-col w-full min-w-0', alignEnd ? 'items-end' : 'items-start')}>
           {/* 发送者名称 + 时间 + 状态图标 */}
           <div className={cn('flex items-center gap-2 mb-1', alignEnd && 'flex-row-reverse')}>
-            <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
+            {isProgram ? (
+              <>
+                {canOpenProgram ? (
+                  <button
+                    type="button"
+                    className="text-[16px] font-medium leading-none text-slate-600 transition-colors hover:text-primary"
+                    onClick={() => navigate(`/program-tokens/${comment.authorId}`)}
+                  >
+                    {authorName}
+                  </button>
+                ) : (
+                  <span className="text-[16px] font-medium leading-none text-slate-600">
+                    {authorName}
+                  </span>
+                )}
+                {/* 图标用自己的 12px 盒，跟随行 flex 居中；不要继承名称的 16px 行高盒。 */}
+                <span className="flex h-3 w-3 shrink-0 -translate-y-[1.5px] items-center justify-center">
+                  <Puzzle size={11} className="text-muted-foreground" aria-label="程序" />
+                </span>
+              </>
+            ) : (
+              <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
+            )}
             {showCrossTaskTag && (
               <button
                 type="button"
@@ -209,7 +240,9 @@ export const CommentCard = memo(function CommentCard({
                 })()}
               </button>
             )}
-            <span className="text-[12px] text-slate-400">{formatDateTime(comment.createdAt)}</span>
+            <span className="-translate-y-[1px] text-[12px] leading-none text-slate-400">
+              {formatDateTime(comment.createdAt)}
+            </span>
             {/* 发送状态图标（仅 user 评论，放在时间左边） */}
             {isUser && isPending && (
               <Loader2 size={16} className="animate-spin text-slate-400 shrink-0" />

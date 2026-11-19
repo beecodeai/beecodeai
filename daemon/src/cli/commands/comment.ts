@@ -22,6 +22,7 @@ import { type CliCommandServices, cliError, invalidParams, parseTaskId } from '.
 export const COMMENT_CREATE_FIELDS = [
   'id',
   'taskId',
+  'created',
   'workflowAction',
   'oldStage',
   'newStage',
@@ -157,6 +158,10 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .description('创建评论；可在同一条评论里提交成员/职责指令')
     .option('--task-id <id>', 'Task ID（默认当前任务）', parseTaskId)
     .option(
+      '--external-source-key <key>',
+      '外部对象的键（URL / Message-ID / 告警指纹等）；同一个 key 重复调用返回原评论，不假设是 URL',
+    )
+    .option(
       '--content <content>',
       '评论正文（短内容）。普通评论、提案、验收必填；accept 没有审查意见时可省略',
     )
@@ -205,6 +210,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           resume?: string
           remove?: string
           reactionTo?: string
+          externalSourceKey?: string
         }) => {
           const taskId = opts.taskId ?? requireTaskId()
           if (opts.content !== undefined && opts.contentFile !== undefined) {
@@ -221,12 +227,20 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             if (filePath.length === 0)
               throw invalidParams('--attach 缺少文件路径（写法：<path>=<链接文字>）')
           }
+          const programMode = services.runtime.programMode()
           const params: Record<string, unknown> = {
             taskId,
             content,
-            authorId: requireAgentId(),
-            authorType: 'agent' as const,
-            authorTaskId: requireTaskId(),
+            ...(programMode
+              ? {}
+              : {
+                  authorId: requireAgentId(),
+                  authorType: 'agent' as const,
+                  authorTaskId: requireTaskId(),
+                }),
+            ...(opts.externalSourceKey === undefined
+              ? {}
+              : { externalSourceKey: opts.externalSourceKey }),
           }
           if (opts.workflowAction) {
             params.workflowAction = opts.workflowAction
@@ -248,6 +262,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           const isReaction = opts.reactionTo !== undefined
           const hasPublishSideEffect = opts.workflowAction !== undefined || agentChanges.length > 0
           if (
+            !programMode &&
             !isReaction &&
             !hasPublishSideEffect &&
             (content.trim().length > 0 || attachments.length > 0) &&

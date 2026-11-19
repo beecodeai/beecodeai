@@ -80,6 +80,7 @@ function auditEventResponse(row: typeof auditEvents.$inferSelect) {
     actorUserId: row.actorUserId === null ? null : Number(row.actorUserId),
     actorAgentId: row.actorAgentId === null ? null : Number(row.actorAgentId),
     actorTaskId: row.actorTaskId === null ? null : Number(row.actorTaskId),
+    actorProgramTokenId: row.actorProgramTokenId === null ? null : Number(row.actorProgramTokenId),
     actorName: row.actorName,
     action: row.action,
     targetType: row.targetType,

@@ -24,6 +24,8 @@ export interface TaskResponse {
   /** 已读水位那条事件的 createdAt；null = 从未读过。仅 Human 快照返回。 */
   lastReadEventAt?: number | null
   parentTaskId?: number | null
+  /** 外部对象键（来源 + 幂等）；不一定像 URL，原样展示。 */
+  externalSourceKey?: string | null
   /** 仅 task/get 返回；task/list 不返回（v19 §5.3） */
   parentTitle?: string | null
   relatedIds?: number[]

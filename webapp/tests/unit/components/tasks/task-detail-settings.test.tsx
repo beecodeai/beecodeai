@@ -434,3 +434,24 @@ describe('TaskDetailSettings 负责人失权', () => {
     expect(screen.queryByText(/已失权/)).not.toBeInTheDocument()
   })
 })
+describe('TaskDetailSettings 来源行', () => {
+  it('URL 来源渲染可点链接 + 复制按钮', () => {
+    renderSettings({ externalSourceKey: 'https://github.com/o/r/pull/9#discussion_r1' })
+    const link = screen.getByRole('link', {
+      name: 'https://github.com/o/r/pull/9#discussion_r1',
+    })
+    expect(link).toHaveAttribute('href', 'https://github.com/o/r/pull/9#discussion_r1')
+    expect(screen.getByLabelText('复制来源')).toBeInTheDocument()
+  })
+
+  it('非 URL 来源渲染等宽文本，不是链接', () => {
+    renderSettings({ externalSourceKey: 'alert:checkout-eu-1#hash-abc' })
+    expect(screen.getByText('alert:checkout-eu-1#hash-abc')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('没有来源时不渲染该行', () => {
+    renderSettings()
+    expect(screen.queryByText('来源')).toBeNull()
+  })
+})

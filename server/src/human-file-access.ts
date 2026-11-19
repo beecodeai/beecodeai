@@ -2,7 +2,7 @@ import { attachmentWirePath, parseAttachmentRef } from './attachment-ref.js'
 import type { ServerDependencies } from './dependencies.js'
 import { getActiveHumanSession } from './human-auth.js'
 import type { RepoReadActor } from './repo-visibility.js'
-import { type HumanPrincipal, RpcError } from './rpc.js'
+import { RpcError } from './rpc.js'
 import { deriveServerKey, resolveServerSecret } from './secret-box.js'
 import { formatToken, nowSeconds, parseToken, signatureEquals, tokenSignature } from './token.js'
 import { createWorkfileRef, parseWorkfileRef } from './workfile-ref.js'
@@ -20,8 +20,8 @@ export function deriveFileAccessKey(secret: string = resolveServerSecret()): Buf
 /** 签发只需要登录会话 id；不再需要 raw Bearer / tokenHash。 */
 export type HumanFileSigner = { id: number }
 
-export function humanFileSigner(principal: HumanPrincipal): HumanFileSigner {
-  return { id: principal.authSessionId }
+export function humanFileSigner(authSessionId: number): HumanFileSigner {
+  return { id: authSessionId }
 }
 
 function canonicalResource(ref: string): { ref: string; accessPath: string } {

@@ -27,8 +27,10 @@ interface BaseEvent {
   id: number
   taskId: number
   authorId: number | null
-  authorType: 'user' | 'agent' | 'system'
+  authorType: 'user' | 'agent' | 'system' | 'programToken'
   authorDisplayName?: string | null
+  /** 程序令牌作者：令牌 owner 的 userId（只有 owner 把名字做成链接）。 */
+  programTokenOwnerUserId?: number
   fileAccessPaths?: Record<string, string>
   authorTaskId?: number | null
   createdAt: number
@@ -130,6 +132,8 @@ export interface TaskConfig {
   privilegedMode: boolean
   lastEventId: number | null
   parentTaskId: number | null
+  /** 外部对象键（来源 + 幂等）；不一定像 URL，原样展示。 */
+  externalSourceKey?: string | null
   /** 仅 task/get 提供；由 preserveParentTitle 跨列表刷新保留 */
   parentTitle: string | null
   relatedIds: number[]

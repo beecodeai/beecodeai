@@ -1,4 +1,9 @@
 import { parseSessionContext, SESSION_CONTEXT_ENV, type SessionContext } from '../session-context'
+
+/** 程序令牌模式：设了 token 就优先于 session context（Agent 用程序令牌调试程序是常见场景）。 */
+export const PROGRAM_TOKEN_ENV = 'BEECODEAI_PROGRAM_TOKEN'
+export const PROGRAM_SERVER_URL_ENV = 'BEECODEAI_SERVER_URL'
+
 import { encodeOutput } from './formatter'
 import type { AttachmentFetchResponse } from './runtime-services'
 
@@ -91,6 +96,8 @@ export class CliRuntime {
   readonly stderr: CliWriter
   readonly requests: CliRequestRecord[] = []
   private context: SessionContext | null | undefined
+  private programToken: string | null | undefined
+  private programServerUrl: string | null | undefined
   private code = 0
 
   constructor(invocation: CliInvocation) {
@@ -135,7 +142,17 @@ export class CliRuntime {
     return context
   }
 
+  /** 程序模式不支持依赖本机会话/daemon 的命令：给明确错误，不抛 CallerSessionMissing。 */
+  private assertSessionCommand(): void {
+    if (this.programMode())
+      throw cliError(
+        'ProgramModeUnsupported',
+        '程序令牌模式不支持该命令：它依赖本机 daemon 或会话上下文',
+      )
+  }
+
   requireAgentId(): number {
+    this.assertSessionCommand()
     const id = this.contextOrNull()?.agentId
     if (!id)
       throw cliError(CliErrorCode.CallerSessionMissing, '无法确定 Agent 身份：缺少 session context')
@@ -143,6 +160,7 @@ export class CliRuntime {
   }
 
   requireTaskId(): number {
+    this.assertSessionCommand()
     const id = this.contextOrNull()?.taskId
     if (!id)
       throw cliError(
@@ -153,6 +171,7 @@ export class CliRuntime {
   }
 
   requireSessionId(): number {
+    this.assertSessionCommand()
     const id = this.contextOrNull()?.sessionId
     if (!id)
       throw cliError(
@@ -171,6 +190,7 @@ export class CliRuntime {
   }
 
   resolveServerBaseUrl(): string {
+    if (this.programMode()) return this.programServerUrlValue()
     const value = this.contextOrNull()?.serverUrl
     if (!value)
       throw cliError(
@@ -198,17 +218,50 @@ export class CliRuntime {
     return this.context
   }
 
+  /** 程序令牌模式：显式 token 优先；同时有 session context 也不报错。 */
+  programMode(): boolean {
+    return this.programTokenValue() !== null
+  }
+
+  private programTokenValue(): string | null {
+    if (this.programToken === undefined) {
+      const raw = this.env[PROGRAM_TOKEN_ENV]?.trim()
+      this.programToken = raw ? raw : null
+    }
+    return this.programToken
+  }
+
+  private programServerUrlValue(): string {
+    if (this.programServerUrl === undefined) {
+      const raw = this.env[PROGRAM_SERVER_URL_ENV]?.trim()
+      this.programServerUrl = raw ? raw : null
+    }
+    if (!this.programServerUrl)
+      throw cliError(CliErrorCode.InvalidParams, `程序模式缺少 ${PROGRAM_SERVER_URL_ENV}`)
+    return this.programServerUrl
+  }
+
+  private programAuthorization(): string {
+    return `Program ${this.programTokenValue() ?? ''}`
+  }
+
   async serverApiCall(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     return this.endpointApiCall(this.resolveServerBaseUrl(), method, params, true)
   }
 
   async daemonApiCall(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    // 程序模式没有本机 daemon：先给明确错误，走到 daemonUrl 解析只会报"缺 session context"。
+    this.assertSessionCommand()
     return this.endpointApiCall(this.resolveDaemonBaseUrl(), method, params, false)
   }
 
   async serverFetch(path: string, init?: RequestInit): Promise<Response> {
-    const context = this.requireContext()
     const headers = new Headers(init?.headers)
+    if (this.programMode()) {
+      headers.set('authorization', this.programAuthorization())
+      return this.fetch(`${this.resolveServerBaseUrl()}${path}`, { ...init, headers })
+    }
+    const context = this.requireContext()
     headers.set('authorization', `Computer ${context.computerToken}`)
     headers.set('x-beecodeai-caller-session-id', String(context.sessionId))
     return this.fetch(`${this.resolveServerBaseUrl()}${path}`, { ...init, headers })
@@ -219,11 +272,14 @@ export class CliRuntime {
     init: RequestInit | undefined,
     consume: (response: AttachmentFetchResponse) => Promise<T>,
   ): Promise<T> {
-    const context = this.requireContext()
     const headers = new Headers(init?.headers)
-    headers.set('authorization', `Computer ${context.computerToken}`)
-    if ((init?.method ?? 'GET').toUpperCase() !== 'GET')
-      headers.set('x-beecodeai-caller-session-id', String(context.sessionId))
+    if (this.programMode()) headers.set('authorization', this.programAuthorization())
+    else {
+      const context = this.requireContext()
+      headers.set('authorization', `Computer ${context.computerToken}`)
+      if ((init?.method ?? 'GET').toUpperCase() !== 'GET')
+        headers.set('x-beecodeai-caller-session-id', String(context.sessionId))
+    }
     const url = `${this.resolveServerBaseUrl()}${path}`
     const signals = [init?.signal, this.signal].filter(
       (signal): signal is AbortSignal => signal !== null && signal !== undefined,
@@ -254,16 +310,30 @@ export class CliRuntime {
     params: Record<string, unknown>,
     callerSession: boolean,
   ): Promise<unknown> {
-    const context = this.requireContext()
+    let headers: Record<string, string>
+    if (this.programMode()) {
+      if (!callerSession)
+        throw cliError(
+          'ProgramModeUnsupported',
+          '程序令牌模式不支持该命令：它依赖本机 daemon 或会话上下文',
+        )
+      headers = {
+        Authorization: this.programAuthorization(),
+        'Content-Type': 'application/json',
+      }
+    } else {
+      const context = this.requireContext()
+      headers = {
+        Authorization: `Computer ${context.computerToken}`,
+        'Content-Type': 'application/json',
+        ...(callerSession ? { 'X-BeeCodeAI-Caller-Session-Id': String(context.sessionId) } : {}),
+      }
+    }
     let response: Response
     try {
       response = await this.fetch(`${baseUrl}/api/${method}`, {
         method: 'POST',
-        headers: {
-          Authorization: `Computer ${context.computerToken}`,
-          'Content-Type': 'application/json',
-          ...(callerSession ? { 'X-BeeCodeAI-Caller-Session-Id': String(context.sessionId) } : {}),
-        },
+        headers,
         body: JSON.stringify(params),
       })
     } catch {

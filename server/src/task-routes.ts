@@ -16,6 +16,7 @@ import {
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { assertOrphanAttachmentReadable } from './attachment-access.js'
+import { claimAttachments } from './attachment-claim.js'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { assertAttachmentRefMatches } from './attachment-resolve.js'
 import { recordAudit, requireAuditActor } from './audit.js'
@@ -66,8 +67,7 @@ import {
 import { resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { type HandlerCtx, RpcError, type RpcHandler } from './rpc.js'
-import { isIndexableAttachment } from './search/attachment-text.js'
-import { enqueueSearchRefresh, enqueueSearchRefreshes } from './search/search-outbox.js'
+import { enqueueSearchRefresh } from './search/search-outbox.js'
 import {
   activeUserIdsInOrder,
   assertAllowedTaskAgentIds,
@@ -196,9 +196,24 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
       recurringAgentIds: z.array(IdSchema).optional(),
+      // 外部对象键（幂等 + 来源）：不一定是 URL，原样存。
+      externalSourceKey: z.string().min(1).optional(),
     }),
     raw,
   )
+  // 外部来源键只用于"新建"：替代重复任务不是外部对象的新建，语义冲突直接拒绝。
+  if (input.replaceTaskId !== undefined && input.externalSourceKey !== undefined)
+    throw new RpcError('InvalidParams', '替代重复任务时不能传 externalSourceKey')
+  // 程序令牌：凭证授权是人的动作（团队 autoMaterialize 已覆盖"这类任务都带该凭证"）。
+  if (input.credentialIds !== undefined && ctx.humanPrincipal?.programTokenId !== undefined)
+    throw new RpcError(
+      'ProgramScopeDenied',
+      '程序令牌不能授权任务凭证',
+      { method: 'task/create' },
+      403,
+    )
+  const programTokenId = ctx.humanPrincipal?.programTokenId
+  const externalSourceKey = input.externalSourceKey ?? null
   const author = await resolveRequestAuthor(ctx)
   const actor = await resolveRepoReadActor(ctx)
   const actorUserId = actor?.userId ?? null
@@ -224,6 +239,22 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       ...(preview ? {} : { teamId: input.teamId }),
     })
     const teamId = placement.teamId
+    // 幂等早返回：访问判定（resolveCreatePlacement 已校验团队/库可读）之后、任何写入之前。
+    // 猜 repoId + key 拿不到别的团队的任务：不可读时上面已经 403/404。
+    if (externalSourceKey !== null && input.replaceTaskId === undefined) {
+      const [existing] = await tx
+        .select()
+        .from(tasks)
+        .where(
+          and(eq(tasks.repoId, placement.repoId), eq(tasks.externalSourceKey, externalSourceKey)),
+        )
+        .limit(1)
+      if (existing) {
+        // 重试带的附件认领到已有任务，不留孤儿。
+        await claimAttachments(tx, attachmentIds, Number(existing.id), at)
+        return { task: existing, created: false }
+      }
+    }
     // 被替代的任务和锚点任务一起按 id 序加锁，避免两个方向互相替代时锁序交错。
     const lockedTasks = await lockTaskRows(tx, [
       ...(input.replaceTaskId === undefined ? [] : [input.replaceTaskId]),
@@ -390,9 +421,24 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         relatedIds: replaceTarget === null ? [] : [replaceTarget.id],
         credentialIds,
         referencedRepoIds,
+        externalSourceKey,
       })
+      // 并发同 key：唯一索引兜底，插入方拿到行，落败方回读已提交的那条（created:false）。
+      .onConflictDoNothing()
       .returning()
-    if (!created) throw new Error('Task insert returned no row')
+    if (!created) {
+      if (externalSourceKey === null) throw new Error('Task insert returned no row')
+      const [existing] = await tx
+        .select()
+        .from(tasks)
+        .where(
+          and(eq(tasks.repoId, placement.repoId), eq(tasks.externalSourceKey, externalSourceKey)),
+        )
+        .limit(1)
+      if (!existing) throw new Error('Task insert returned no row')
+      await claimAttachments(tx, attachmentIds, Number(existing.id), at)
+      return { task: existing, created: false }
+    }
     await assertValidParentLink(
       tx,
       actor,
@@ -400,20 +446,16 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       replaceTarget === null ? (input.parentTaskId ?? null) : null,
     )
     await enqueueSearchRefresh(tx, 'task', created.id, at)
-    if (attachmentIds.length > 0)
-      await tx
-        .update(attachments)
-        .set({ taskId: sql`COALESCE(${attachments.taskId}, ${created.id})` })
-        .where(inArray(attachments.id, attachmentIds))
-    // 只入队本次真正从孤儿变成该任务附件的 Markdown；跨任务引用不动、不重复入队。
-    const newlyClaimed = claimed.filter((attachment) => attachment.taskId === null)
-    const claimedSearchSources = newlyClaimed
-      .filter((attachment) => isIndexableAttachment(attachment.filename))
-      .map((attachment) => ({ kind: 'attachment' as const, sourceId: attachment.id }))
-    if (claimedSearchSources.length > 0) await enqueueSearchRefreshes(tx, claimedSearchSources, at)
+    await claimAttachments(tx, attachmentIds, Number(created.id), at)
     const createdEventId = await recordTaskEvent(
       tx,
-      { taskId: created.id, type: 'task_created', author, at },
+      {
+        taskId: created.id,
+        type: 'task_created',
+        author,
+        at,
+        ...(programTokenId === undefined ? {} : { programTokenId }),
+      },
       changes,
     )
     const watchingUserIds = new Set<number>(mentionedUserIds)
@@ -486,10 +528,13 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         changes,
       )
     }
-    return (await lockTaskRows(tx, [created.id]))[0] ?? created
+    return { task: (await lockTaskRows(tx, [created.id]))[0] ?? created, created: true }
   })
-  ctx.deps.coordinator.wakeTask(task.id)
-  return taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task)
+  if (task.created) ctx.deps.coordinator.wakeTask(task.task.id)
+  return {
+    ...(await taskUserSnapshot(ctx.deps.db.orm, taskStatePrincipal(ctx), task.task)),
+    created: task.created,
+  }
 }
 
 const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {

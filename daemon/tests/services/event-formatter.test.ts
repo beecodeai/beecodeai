@@ -41,6 +41,20 @@ describe('formatTaskEvent — XML 格式化', () => {
     expect(formatTaskEvent(event, 529838)).toContain('<user-comment id="123" author="未知用户"')
   })
 
+  it('程序令牌作者渲染为"令牌名（程序）"，不新增 mention 协议', () => {
+    const event = makeEvent({
+      type: 'comment',
+      authorId: 7,
+      authorType: 'programToken',
+      content: '外部程序写入',
+    })
+    const text = formatTaskEvent(event, 529838, false, {
+      programTokenNames: new Map([[7, 'GitHub 消息轮询']]),
+    })
+    expect(text).toContain('author="GitHub 消息轮询（程序）"')
+    expect(text).not.toContain('mention://programToken')
+  })
+
   it('所有事件类型的根节点都透传各自的 TaskEvent.id', () => {
     const events: Array<{ event: TaskEvent; tag: string }> = [
       {

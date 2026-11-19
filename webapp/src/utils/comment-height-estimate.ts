@@ -96,7 +96,10 @@ export function estimateEventHeights(
     if (!hasCommentCard) return 56
     const height = estimateCommentHeight(e.content ?? '')
     // Agent 长评论默认折叠，预估高度不超过折叠上限
-    if (e.authorType === 'agent' && height > AGENT_COLLAPSED_MAX_HEIGHT) {
+    if (
+      (e.authorType === 'agent' || e.authorType === 'programToken') &&
+      height > AGENT_COLLAPSED_MAX_HEIGHT
+    ) {
       return AGENT_COLLAPSED_MAX_HEIGHT
     }
     return e.type === 'comment' || e.type === 'task_created' ? height : height + 40

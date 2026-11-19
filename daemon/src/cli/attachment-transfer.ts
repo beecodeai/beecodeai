@@ -56,7 +56,7 @@ export async function parseAttachmentError(
 export async function uploadAttachment(
   filePath: string,
   services: CliCommandServices,
-  taskId: number,
+  taskId: number | undefined,
 ): Promise<Record<string, unknown>> {
   const fileName = basename(filePath)
   const fileStat = await stat(filePath)
@@ -64,7 +64,7 @@ export async function uploadAttachment(
   if (fileStat.size > ATTACHMENT_MAX_BYTES)
     throw cliError('PayloadTooLarge', attachmentTooLargeMessage())
   const form = new FormData()
-  form.set('taskId', String(taskId))
+  if (taskId !== undefined) form.set('taskId', String(taskId))
   // Bun 的 openAsBlob 返回 File，FormData.set 的第三个参数会被忽略，上传名会变成路径；
   // 用 File 包一层，保证 Server 拿到的是 basename（引用链接的可见文字也用它）。
   form.set('file', new File([await openAsBlob(filePath)], fileName))

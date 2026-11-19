@@ -25,6 +25,7 @@ import {
   credentialFiles,
   credentials,
   modelProviders,
+  programTokens,
   repos,
   sessions,
   taskEvents,
@@ -186,11 +187,24 @@ const catchUp: RpcHandler = async (ctx, raw) => {
             .select({ id: tasks.id, title: tasks.title })
             .from(tasks)
             .where(and(inArray(tasks.id, [...referencedTaskIds]), taskRepoNotDeleted(tx)))
+    // 程序令牌作者名（含已撤销）：和 user/agent 身份一起下发，formatter 不串名字表。
+    const programTokenIdSet = new Set<number>()
+    for (const item of items)
+      if (item.authorType === 'programToken' && typeof item.authorId === 'number')
+        programTokenIdSet.add(item.authorId)
+    const programTokenIdentities =
+      programTokenIdSet.size === 0
+        ? []
+        : await tx
+            .select({ id: programTokens.id, name: programTokens.name })
+            .from(programTokens)
+            .where(inArray(programTokens.id, [...programTokenIdSet]))
     return {
       items,
       agentIds: task.agentIds,
       agentIdentities: identities,
       userIdentities,
+      programTokenIdentities,
       taskIdentities,
       ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
       createdByUserId: task.createdByUserId == null ? null : Number(task.createdByUserId),

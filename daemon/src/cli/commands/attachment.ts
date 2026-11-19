@@ -19,11 +19,15 @@ import { type CliCommandServices, cliError } from '../runtime-services'
 
 /** 上传文件的通用实现 */
 async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
-  const result = await uploadAttachment(filePath, services, services.requireTaskId())
+  // 程序令牌模式允许不带 taskId（孤儿附件由后续任务/评论认领）。
+  const taskId = services.runtime.programMode() ? undefined : services.requireTaskId()
+  const result = await uploadAttachment(filePath, services, taskId)
   services.output(withMarkdownReference(result, 'attachmentRef'))
 }
 
-function attachmentContext(services: CliCommandServices): { sessionId: number; taskId: number } {
+function attachmentContext(services: CliCommandServices): Record<string, number> {
+  // attachment/get 只认 id；sessionId/taskId 是历史参数，程序令牌模式不需要会话。
+  if (services.runtime.programMode()) return {}
   return { sessionId: services.requireSessionId(), taskId: services.requireTaskId() }
 }
 
