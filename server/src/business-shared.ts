@@ -1,6 +1,5 @@
 import { and, asc, sql as drizzleSql, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { computerSafeColumns } from './computer-columns.js'
 import type { ServerOrm } from './db/database.js'
 import {
   agents,
@@ -65,11 +64,7 @@ export async function getRow(
   id: number,
 ): Promise<Record<string, unknown> | undefined> {
   if (tableName === 'computers') {
-    const rows = await db
-      .select(computerSafeColumns)
-      .from(computers)
-      .where(eq(computers.id, id))
-      .limit(1)
+    const rows = await db.select().from(computers).where(eq(computers.id, id)).limit(1)
     return rows[0] as Record<string, unknown> | undefined
   }
   const table = rowTables[tableName]

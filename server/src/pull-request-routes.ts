@@ -1,7 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
-import { computerSafeColumns } from './computer-columns.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
@@ -156,7 +155,7 @@ async function humanTarget(
 
   if (explicitComputerId !== undefined) {
     const [computer] = await ctx.deps.db.orm
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(eq(computers.id, explicitComputerId))
       .limit(1)
@@ -241,7 +240,7 @@ async function humanTarget(
 
   const preferenceComputerId = await readPreference(ctx, userId)
   const owned = await ctx.deps.db.orm
-    .select(computerSafeColumns)
+    .select()
     .from(computers)
     .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
     .orderBy(asc(computers.id))
@@ -797,7 +796,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
   if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const preferenceComputerId = await readPreference(ctx, userId)
   const rows = await ctx.deps.db.orm
-    .select(computerSafeColumns)
+    .select()
     .from(computers)
     .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
     .orderBy(asc(computers.id))

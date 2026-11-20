@@ -93,7 +93,7 @@ function mergeServerMessage(base: GiteaStatus, message: GiteaMessage): GiteaStat
 async function giteaTarget(
   ctx: Parameters<RpcHandler>[0],
   computerId: number,
-): Promise<Omit<typeof computers.$inferSelect, 'computerToken'>> {
+): Promise<typeof computers.$inferSelect> {
   const actor = await requireResourceActor(ctx)
   return assertComputerControl(sql(ctx), actor, computerId, GITEA_PERMISSION_MESSAGE)
 }
@@ -102,12 +102,9 @@ async function giteaTarget(
 async function giteaReadTarget(
   ctx: Parameters<RpcHandler>[0],
   computerId: number,
-): Promise<Omit<typeof computers.$inferSelect, 'computerToken'>> {
+): Promise<typeof computers.$inferSelect> {
   if (ctx.agentPrincipal?.computerId === computerId)
-    return (await assertComputer(sql(ctx), computerId)) as Omit<
-      typeof computers.$inferSelect,
-      'computerToken'
-    >
+    return (await assertComputer(sql(ctx), computerId)) as typeof computers.$inferSelect
   return giteaTarget(ctx, computerId)
 }
 
@@ -149,7 +146,7 @@ async function callDaemonStatus(
 
 async function auditGiteaConfigure(
   ctx: Parameters<RpcHandler>[0],
-  computer: Omit<typeof computers.$inferSelect, 'computerToken'>,
+  computer: typeof computers.$inferSelect,
   computerId: number,
   status: GiteaStatus,
 ): Promise<void> {
@@ -174,7 +171,7 @@ async function auditGiteaConfigure(
 
 async function auditGiteaClear(
   ctx: Parameters<RpcHandler>[0],
-  computer: Omit<typeof computers.$inferSelect, 'computerToken'>,
+  computer: typeof computers.$inferSelect,
   computerId: number,
   status: GiteaStatus,
 ): Promise<void> {

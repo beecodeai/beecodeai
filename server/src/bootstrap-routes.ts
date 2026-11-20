@@ -2,7 +2,6 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { recordAudit } from './audit.js'
 import { sql as db, stamp as now, parse, type Register } from './business-shared.js'
-import { computerSafeColumns } from './computer-columns.js'
 import { issueComputerEnrollmentCode } from './computer-enrollment.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { computers } from './db/schema.js'
@@ -37,7 +36,7 @@ const daemonInstallConfig: RpcHandler = async (ctx, raw) => {
   const time = now()
   const issued = await orm.transaction(async (tx) => {
     const rows = await tx
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(and(eq(computers.ownerUserId, owner.id), isNull(computers.deletedAt)))
       .orderBy(asc(computers.id))
@@ -46,7 +45,7 @@ const daemonInstallConfig: RpcHandler = async (ctx, raw) => {
     if (rows.length !== 1)
       throw new RpcError('ComputerNotFound', '管理员电脑不存在', undefined, 404)
     const [computer] = await tx
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(eq(computers.id, rows[0]!.id))
       .for('update')

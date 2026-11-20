@@ -64,6 +64,13 @@
       "when": 1795160486953,
       "tag": "0008_computer_token_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795162459472,
+      "tag": "0009_drop_computer_token",
+      "breakpoints": true
     }
   ]
 }

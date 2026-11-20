@@ -1,6 +1,6 @@
 {
-  "id": "db7f7e17-6dae-4169-a6da-7475bdc55a91",
-  "prevId": "79e10543-2eef-4268-ae60-38ebe0faa6ae",
+  "id": "96c80e31-2142-413f-87fa-22720bdc9ec5",
+  "prevId": "db7f7e17-6dae-4169-a6da-7475bdc55a91",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -951,12 +951,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "computerToken": {
-          "name": "computerToken",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "tokenHash": {
           "name": "tokenHash",
           "type": "bytea",
@@ -1101,14 +1095,6 @@
         "computers_enrollmentCode": {
           "name": "computers_enrollmentCode",
           "value": "\"computers\".\"enrollmentCode\" IS NULL OR \"computers\".\"enrollmentCode\" LIKE 'enc:%' OR \"computers\".\"enrollmentCode\" ~ '^[A-Za-z0-9_-]{12}$'"
-        },
-        "computers_computerToken": {
-          "name": "computers_computerToken",
-          "value": "\"computers\".\"computerToken\" IS NULL OR \"computers\".\"computerToken\" LIKE 'enc:%' OR \"computers\".\"computerToken\" ~ '^[1-9][0-9]*\\.[A-Za-z0-9_-]{43}$'"
-        },
-        "computers_computerToken_identity": {
-          "name": "computers_computerToken_identity",
-          "value": "\"computers\".\"computerToken\" IS NULL OR \"computers\".\"computerToken\" LIKE 'enc:%' OR CASE WHEN split_part(\"computers\".\"computerToken\", '.', 1) ~ '^[0-9]+$' THEN split_part(\"computers\".\"computerToken\", '.', 1)::integer = \"computers\".\"id\" ELSE true END"
         },
         "computers_tokenHash": {
           "name": "computers_tokenHash",

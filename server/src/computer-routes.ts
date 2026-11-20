@@ -14,7 +14,6 @@ import {
   sql,
 } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
-import { computerSafeColumns } from './computer-columns.js'
 import { issueComputerEnrollmentCode } from './computer-enrollment.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
 import { requireComputerPrincipal } from './computer-principal.js'
@@ -38,7 +37,7 @@ import { SECRET_AAD } from './secret-fields.js'
 import { readServerDeployment } from './server-deployment.js'
 
 function computerResponse(
-  row: Omit<typeof computers.$inferSelect, 'computerToken'>,
+  row: typeof computers.$inferSelect,
   tunnelReachable: boolean,
   ownerDisplayName: string | null = null,
   daemonLatestBuildId: string | null = null,
@@ -97,7 +96,7 @@ const computerList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}), raw)
   // 软删=删除：列表始终排除已删电脑，不提供 includeDeleted 旁路。
   const rows = await db(ctx)
-    .select({ computer: computerSafeColumns, ownerDisplayName: users.displayName })
+    .select({ computer: computers, ownerDisplayName: users.displayName })
     .from(computers)
     .leftJoin(users, eq(users.id, computers.ownerUserId))
     .where(isNull(computers.deletedAt))
@@ -118,7 +117,7 @@ const computerList: RpcHandler = async (ctx, raw) => {
 const computerGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const [row] = await db(ctx)
-    .select({ computer: computerSafeColumns, ownerDisplayName: users.displayName })
+    .select({ computer: computers, ownerDisplayName: users.displayName })
     .from(computers)
     .leftJoin(users, eq(users.id, computers.ownerUserId))
     .where(and(eq(computers.id, p.id), isNull(computers.deletedAt)))
@@ -164,7 +163,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
   const actor = await requireAuditActor(ctx)
   const result = await db(ctx).transaction(async (tx) => {
     const [computer] = await tx
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(eq(computers.id, p.id))
       .for('update')
@@ -218,7 +217,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
   const box = ctx.deps.secretBox
   const result = await db(ctx).transaction(async (tx) => {
     const [computer] = await tx
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(eq(computers.id, p.computerId))
       .for('update')
@@ -305,7 +304,7 @@ const prepareInstallConfig: RpcHandler = async (ctx, raw) => {
 
   const box = ctx.deps.secretBox
   const [computer] = await db(ctx)
-    .select(computerSafeColumns)
+    .select()
     .from(computers)
     .where(eq(computers.id, decoded.computerId))
     .limit(1)
@@ -354,7 +353,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
   const auditActor = await requireAuditActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
     const [computer] = await tx
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(eq(computers.id, p.id))
       .for('update')
@@ -443,7 +442,7 @@ const daemonDesktopSync: RpcHandler = async (ctx, raw) => {
   const root = resolveServerArtifactsDir()
   return db(ctx).transaction(async (tx) => {
     const [row] = await tx
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(and(eq(computers.id, principal.computerId), isNull(computers.deletedAt)))
       .for('update')
@@ -509,7 +508,7 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
   // 事务内 return（而非 throw）才会提交；AlreadyUpToDate 的陈旧失败清理必须提交，所以先返回结果、提交后再抛错。
   const outcome = await db(ctx).transaction(async (tx) => {
     const [row] = await tx
-      .select(computerSafeColumns)
+      .select()
       .from(computers)
       .where(eq(computers.id, p.id))
       .for('update')

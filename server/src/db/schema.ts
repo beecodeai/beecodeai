@@ -132,8 +132,6 @@ export const computers = pgTable(
     name: text('name').notNull(),
     enrollmentCode: text('enrollmentCode'),
     enrollmentExpiresAt: timestamp('enrollmentExpiresAt'),
-    // 过渡列：PR1 只保留列定义供 Drizzle 快照与一次性回填脚本使用，代码不读不写；PR2 删除。
-    computerToken: text('computerToken'),
     // 电脑令牌只存 sha256 摘要；NULL = 未注册。
     tokenHash: bytes('tokenHash'),
     instanceId: text('instanceId'),
@@ -172,14 +170,6 @@ export const computers = pgTable(
     check(
       'computers_enrollmentCode',
       sql`${table.enrollmentCode} IS NULL OR ${table.enrollmentCode} LIKE 'enc:%' OR ${table.enrollmentCode} ~ '^[A-Za-z0-9_-]{12}$'`,
-    ),
-    check(
-      'computers_computerToken',
-      sql`${table.computerToken} IS NULL OR ${table.computerToken} LIKE 'enc:%' OR ${table.computerToken} ~ '^[1-9][0-9]*\\.[A-Za-z0-9_-]{43}$'`,
-    ),
-    check(
-      'computers_computerToken_identity',
-      sql`${table.computerToken} IS NULL OR ${table.computerToken} LIKE 'enc:%' OR CASE WHEN split_part(${table.computerToken}, '.', 1) ~ '^[0-9]+$' THEN split_part(${table.computerToken}, '.', 1)::integer = ${table.id} ELSE true END`,
     ),
     check(
       'computers_tokenHash',

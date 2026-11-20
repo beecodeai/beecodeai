@@ -9,8 +9,6 @@ export const SECRET_AAD = {
   credentialFilesContent: 'credentialFiles:content',
   modelProvidersApiKey: 'modelProviders:apiKey',
   serverConfigsValue: 'serverConfigs:value',
-  /** 仅一次性运维脚本回填旧密文使用；PR2 删除旧列时一并删除。 */
-  computersComputerToken: 'computers:computerToken',
   computersEnrollmentCode: 'computers:enrollmentCode',
   programTokensSecret: 'programTokens:secretEnc',
 } as const

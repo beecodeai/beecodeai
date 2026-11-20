@@ -1,5 +1,4 @@
 import { eq } from 'drizzle-orm'
-import { computerSafeColumns } from './computer-columns.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, sessions, tasks, teams } from './db/schema.js'
 import { RpcError } from './rpc.js'
@@ -17,7 +16,7 @@ export async function sessionAuthority(db: ServerOrm, id: number): Promise<Sessi
   const [row] = await db
     .select({
       session: sessions,
-      computer: computerSafeColumns,
+      computer: computers,
       task: tasks,
       agent: agents,
       repo: repos,
