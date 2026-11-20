@@ -78,6 +78,32 @@ describe('程序令牌列表页', () => {
       expect(screen.getByTestId('location').textContent).toBe('/program-tokens/9'),
     )
   })
+
+  it('创建失败时在弹窗内显示错误并保留输入', async () => {
+    mocks.create.mockRejectedValue(new Error('同名程序令牌已存在'))
+    renderList()
+    await screen.findByText('GitHub 消息轮询')
+    fireEvent.click(screen.getByRole('button', { name: '新建程序令牌' }))
+    const input = screen.getByPlaceholderText('例如：GitHub 消息轮询')
+    fireEvent.change(input, { target: { value: 'CI 回写' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    expect(await screen.findByText('同名程序令牌已存在')).toBeInTheDocument()
+    expect(input).toHaveValue('CI 回写')
+    expect(screen.getByTestId('location').textContent).toBe('/program-tokens')
+  })
+
+  it('取消后重新打开会清空输入', async () => {
+    renderList()
+    await screen.findByText('GitHub 消息轮询')
+    fireEvent.click(screen.getByRole('button', { name: '新建程序令牌' }))
+    fireEvent.change(screen.getByPlaceholderText('例如：GitHub 消息轮询'), {
+      target: { value: 'CI 回写' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByPlaceholderText('例如：GitHub 消息轮询')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '新建程序令牌' }))
+    expect(screen.getByPlaceholderText('例如：GitHub 消息轮询')).toHaveValue('')
+  })
 })
 
 describe('程序令牌详情页', () => {

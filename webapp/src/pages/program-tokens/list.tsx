@@ -1,7 +1,6 @@
 import { ChevronRight, Loader2, Plus, Puzzle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import {
@@ -32,6 +31,7 @@ export function ProgramTokensList() {
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoadError(null)
@@ -47,18 +47,34 @@ export function ProgramTokensList() {
     void load()
   }, [load])
 
+  const closeCreate = () => {
+    setCreateOpen(false)
+    setName('')
+    setCreateError(null)
+  }
+
+  const handleCreateOpenChange = (open: boolean) => {
+    if (open) {
+      setCreateOpen(true)
+      return
+    }
+    // 创建请求进行中不允许关闭，避免请求成功时页面已被取消。
+    if (creating) return
+    closeCreate()
+  }
+
   const create = async () => {
     const trimmed = name.trim()
     if (trimmed.length === 0 || creating) return
     setCreating(true)
+    setCreateError(null)
     try {
       const created = await requireClient().programToken.create({ name: trimmed })
-      setCreateOpen(false)
-      setName('')
+      closeCreate()
       // 刚创建的令牌只显示这一次；详情页从路由 state 拿，刷新后走「查看令牌」。
       navigate(`/program-tokens/${created.id}`, { state: { token: created.token } })
     } catch (error) {
-      toast.error(errorText(error))
+      setCreateError(errorText(error))
     } finally {
       setCreating(false)
     }
@@ -72,8 +88,9 @@ export function ProgramTokensList() {
         backButtonReplace
         rightAction={
           <Button
-            variant="ghost"
+            variant="primary"
             size="icon"
+            className="rounded-full"
             aria-label="新建程序令牌"
             onClick={() => setCreateOpen(true)}
           >
@@ -83,28 +100,28 @@ export function ProgramTokensList() {
       />
       <main className="flex-1 overflow-auto pb-6">
         {loadError !== null && (
-          <div className="p-4">
-            <div className="rounded-xl bg-background p-4 text-sm text-destructive">
-              <p>{loadError}</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>
-                重试
-              </Button>
-            </div>
+          <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 px-6 text-center">
+            <p className="text-sm text-destructive">{loadError}</p>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              重试
+            </Button>
           </div>
         )}
 
         {loadError === null && items === null && (
-          <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
+          <div className="flex min-h-[50vh] items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={16} className="animate-spin" />
             加载中…
           </div>
         )}
 
         {loadError === null && items !== null && items.length === 0 && (
-          <div className="flex flex-col items-center gap-3 p-10 text-center">
-            <Puzzle size={32} className="text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">还没有程序令牌</p>
-            <Button variant="outline" onClick={() => setCreateOpen(true)}>
+          <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 px-6 text-center text-muted-foreground">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-background shadow-sm">
+              <Puzzle size={32} />
+            </div>
+            <p className="text-sm">还没有程序令牌</p>
+            <Button variant="primary" onClick={() => setCreateOpen(true)}>
               新建程序令牌
             </Button>
           </div>
@@ -138,30 +155,42 @@ export function ProgramTokensList() {
         )}
       </main>
 
-      <Dialog
-        open={createOpen}
-        onOpenChange={(open) => (open ? setCreateOpen(true) : setCreateOpen(false))}
-      >
-        <DialogContent className="top-[12%] max-w-sm translate-y-0">
-          <DialogHeader>
+      <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
+        <DialogContent className="top-[12%] w-[calc(100%_-_2rem)] max-w-sm translate-y-0">
+          <DialogHeader className="space-y-2">
             <DialogTitle>新建程序令牌</DialogTitle>
             <DialogDescription>名称用来区分是哪段程序在调用。</DialogDescription>
           </DialogHeader>
-          <Input
-            autoFocus
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="例如：GitHub 消息轮询"
-            maxLength={100}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') void create()
-            }}
-          />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+          <div className="mt-4">
+            <Input
+              aria-label="名称"
+              autoFocus
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                if (createError !== null) setCreateError(null)
+              }}
+              placeholder="例如：GitHub 消息轮询"
+              maxLength={100}
+              error={createError ?? undefined}
+              onKeyDown={(event) => {
+                // 中文输入法选词时的 Enter 不是提交。
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'Enter') void create()
+              }}
+            />
+          </div>
+          <DialogFooter className="mt-4 gap-2">
+            <Button variant="outline" size="lg" disabled={creating} onClick={closeCreate}>
               取消
             </Button>
-            <Button disabled={name.trim().length === 0 || creating} onClick={() => void create()}>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={name.trim().length === 0 || creating}
+              onClick={() => void create()}
+            >
+              {creating && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {creating ? '创建中…' : '创建'}
             </Button>
           </DialogFooter>
