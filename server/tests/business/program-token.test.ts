@@ -25,7 +25,6 @@ let otherId = 0
 let ownerTeamId = 0
 let otherTeamId = 0
 let ownerRepoId = 0
-let otherRepoId = 0
 let secondTeamId = 0
 let secondRepoId = 0
 
@@ -88,7 +87,6 @@ beforeEach(async () => {
     .then((rows) => rows)
   if (!ownerRepo || !otherRepo) throw new Error('failed to seed repos')
   ownerRepoId = Number(ownerRepo.id)
-  otherRepoId = Number(otherRepo.id)
   // 第二个可读团队/库：task/update 换团队用例（放在任何可见性查询之前，避开 1 秒缓存）。
   const [secondTeam] = await target.query<{ id: number }>(
     'INSERT INTO "teams" ("ownerUserId","name","description","createdAt","updatedAt") VALUES ($1,$2,$3,1,1) RETURNING "id"',
