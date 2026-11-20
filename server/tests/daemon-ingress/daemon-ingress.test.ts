@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -53,7 +54,7 @@ async function rpc(method: string, body: unknown) {
 async function fixture() {
   await target.client.query(`
     INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'device-owner@test','Device Owner','active','x',false,1,1),(2,'repo-owner@test','Repo Owner','active','x',false,1,1);
-    INSERT INTO "computers" ("id","ownerUserId","name","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','${computerToken}',NULL,1,1);
+    INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","deletedAt","createdAt","updatedAt") VALUES (1,1,'C',decode('${computerTokenHash(computerToken).toString('hex')}','hex'),NULL,1,1);
     INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,1,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","teamId","autoMaterialize","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,true,1,1),(2,'Referenced','','','TOKEN=referenced-canary',1,true,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',1,false,1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);

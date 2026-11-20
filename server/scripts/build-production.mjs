@@ -32,6 +32,7 @@ const result = await Bun.build({
     'src/container-healthcheck.ts',
     'src/auth-recovery.ts',
     'src/gitea-runner-token.ts',
+    'src/backfill-computer-token-hash.ts',
   ],
   outdir: binDir,
   target: 'bun',

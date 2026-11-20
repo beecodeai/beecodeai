@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -128,8 +129,8 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'pull-request')
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt") VALUES (1,(SELECT "id" FROM "users" LIMIT 1),'C',$1,$2,1,1)`,
-    [computerToken, Date.now()],
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","lastSeenAt","createdAt","updatedAt") VALUES (1,(SELECT "id" FROM "users" LIMIT 1),'C',$1,$2,1,1)`,
+    [computerTokenHash(computerToken), Date.now()],
   )
   setTestDaemonEndpoint(1, daemonBase)
   await encryptSeededSecrets(target.database.orm)
@@ -325,8 +326,8 @@ it('never uses another Human executor Session and falls back to the current Huma
     `UPDATE "computers" SET "ownerUserId"=(SELECT "id" FROM "users" WHERE "account"='other@example.test') WHERE "id"=1`,
   )
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Mine','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Mine',decode('332782e292b98b96e937cc2b863d423fb63f7f9056adb9972ca5dd1c21a033d1','hex'),$1,1,1)`,
     [Date.now()],
   )
   setTestDaemonEndpoint(2, daemonBase)
@@ -347,8 +348,8 @@ it('requires a choice for multiple owned online Computers and persists the expli
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
   )
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Second','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Second',decode('332782e292b98b96e937cc2b863d423fb63f7f9056adb9972ca5dd1c21a033d1','hex'),$1,1,1)`,
     [Date.now()],
   )
   setTestDaemonEndpoint(2, daemonBase)
@@ -417,8 +418,8 @@ it('shares the user preference across repos and only writes it on explicit selec
 
   // 第二台在线 → 多台歧义 → 显式选择：写入用户全局偏好并推进 updatedAt
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "id" FROM "users" LIMIT 1),'Second','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "id" FROM "users" LIMIT 1),'Second',decode('332782e292b98b96e937cc2b863d423fb63f7f9056adb9972ca5dd1c21a033d1','hex'),$1,1,1)`,
     [Date.now()],
   )
   setTestDaemonEndpoint(2, daemonBase)
@@ -452,8 +453,8 @@ it('rejects cross-owner Human selection and Agent Computer override before Daemo
     `INSERT INTO "users" ("account","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "id" FROM "users" WHERE "account"='other@example.test'),'Other','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "id" FROM "users" WHERE "account"='other@example.test'),'Other',decode('332782e292b98b96e937cc2b863d423fb63f7f9056adb9972ca5dd1c21a033d1','hex'),$1,1,1)`,
     [Date.now()],
   )
   setTestDaemonEndpoint(2, daemonBase)

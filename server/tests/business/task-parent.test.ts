@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -294,8 +295,8 @@ describe('task parent relationship', () => {
     const humanId = await userIdByLabel('task-parent')
     const computerToken = `1.${Buffer.alloc(32, 0x52).toString('base64url')}`
     await target.client.query(
-      'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
-      [humanId, 'Agent C', computerToken],
+      'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
+      [humanId, 'Agent C', computerTokenHash(computerToken)],
     )
     await encryptSeededSecrets(target.database.orm)
     await target.client.query(

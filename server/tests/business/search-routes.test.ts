@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { agents, computers, repos, sessions, tasks, teams } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -326,7 +327,7 @@ describe('search management API', () => {
       id: 1,
       ownerUserId: 1,
       name: 'Search Computer',
-      computerToken,
+      tokenHash: computerTokenHash(computerToken),
       createdAt: 1,
       updatedAt: 1,
     })

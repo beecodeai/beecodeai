@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -139,8 +140,8 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'host-sync-contract')
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","platform","arch","computerToken","createdAt","updatedAt") VALUES (1,1,'C1','linux','x64',$1,1,1)`,
-    [TOKEN],
+    `INSERT INTO "computers" ("id","ownerUserId","name","platform","arch","tokenHash","createdAt","updatedAt") VALUES (1,1,'C1','linux','x64',$1,1,1)`,
+    [computerTokenHash(TOKEN)],
   )
   await encryptSeededSecrets(target.database.orm)
   const deps = createServerDependencies(db, {

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
@@ -126,8 +127,8 @@ describe.sequential('audit device & agent end-to-end', () => {
   async function createEnrolledComputer(name: string): Promise<number> {
     const id = await createComputer(name)
     await target.query(
-      'UPDATE "computers" SET "instanceId"=$1, "computerToken"=$2, "platform"=$3, "arch"=$4 WHERE id=$5',
-      [INSTANCE_ID, id + '.' + TOKEN_SUFFIX, 'linux', 'x64', id],
+      'UPDATE "computers" SET "instanceId"=$1, "tokenHash"=$2, "platform"=$3, "arch"=$4 WHERE id=$5',
+      [INSTANCE_ID, computerTokenHash(id + '.' + TOKEN_SUFFIX), 'linux', 'x64', id],
     )
     setTestDaemonEndpoint(id, daemonBase)
     await encryptSeededSecrets(target.database.orm)

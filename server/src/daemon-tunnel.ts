@@ -10,10 +10,9 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { createWebSocketStream, WebSocket, WebSocketServer } from 'ws'
 import { type CommittedChangePublisher, recordSessionChange } from './committed-changes.js'
 import type { ComputerReachabilityService } from './computer-reachability.js'
+import { COMPUTER_TOKEN_PATTERN, computerTokenMatches } from './computer-token.js'
 import type { ServerDatabase } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
-import { constantTimeEqual, type SecretBox } from './secret-box.js'
-import { SECRET_AAD } from './secret-fields.js'
 
 /** Daemon 反向隧道固定路径；升级分发器按此路径把 socket 交给本模块。 */
 export const DAEMON_TUNNEL_PATH = '/api/ws/daemon'
@@ -363,7 +362,7 @@ function releaseOnConsume(
 interface TunnelComputerRow {
   readonly id: number
   readonly instanceId: string | null
-  readonly computerToken: string | null
+  readonly tokenHash: Buffer | null
   readonly platform: string | null
   readonly arch: string | null
   readonly lastReportSeq: number
@@ -391,7 +390,6 @@ interface TunnelEntry {
 
 export interface DaemonTunnelDependencies {
   readonly db: ServerDatabase
-  readonly secretBox: SecretBox
   readonly committedChanges: CommittedChangePublisher
   readonly computerReachability: ComputerReachabilityService
   /** 注册成功后补发 desiredState=ended 会话的 stop（best-effort；未注入时不做）。 */
@@ -747,14 +745,14 @@ export class DaemonTunnelRegistry {
   private async authenticate(authorization: string | undefined): Promise<AuthResult> {
     const match = /^([^\s]+)[ \t]+([^\s]+)$/.exec(authorization ?? '')
     if (match?.[1]?.toLowerCase() !== 'computer') return { ok: false, code: 'ComputerTokenInvalid' }
-    const token = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(match[2] ?? '')
+    const token = COMPUTER_TOKEN_PATTERN.exec(match[2] ?? '')
     if (!token) return { ok: false, code: 'ComputerTokenInvalid' }
     const computerId = Number(token[1])
     const [row] = await this.deps.db.orm
       .select({
         id: computers.id,
         instanceId: computers.instanceId,
-        computerToken: computers.computerToken,
+        tokenHash: computers.tokenHash,
         platform: computers.platform,
         arch: computers.arch,
         lastReportSeq: computers.lastReportSeq,
@@ -765,14 +763,10 @@ export class DaemonTunnelRegistry {
       .limit(1)
     if (!row) return { ok: false, code: 'ComputerTokenInvalid' }
     if (row.deletedAt !== null) return { ok: false, code: 'ComputerDeleted' }
-    if (!row.computerToken) return { ok: false, code: 'ComputerTokenInvalid' }
-    const storedToken = this.deps.secretBox.open(
-      SECRET_AAD.computersComputerToken,
-      row.computerToken,
-    )
-    if (!constantTimeEqual(storedToken, token[0]!))
+    if (!computerTokenMatches(row.tokenHash, token[0]!))
       return { ok: false, code: 'ComputerTokenInvalid' }
-    return { ok: true, computerId, computerToken: storedToken, row }
+    // 连接内后续请求要继续带这个 token 给 Daemon；用本次升级请求带来的原始值，不再读库。
+    return { ok: true, computerId, computerToken: token[0]!, row }
   }
 
   private async persistRegistration(input: {

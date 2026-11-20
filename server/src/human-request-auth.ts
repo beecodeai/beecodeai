@@ -1,4 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm'
+import { COMPUTER_TOKEN_PATTERN, computerTokenMatches } from './computer-token.js'
 import { computers, programTokens, sessions, users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { sha256 } from './hash.js'
@@ -11,7 +12,6 @@ import {
   RpcError,
 } from './rpc.js'
 import { constantTimeEqual } from './secret-box.js'
-import { SECRET_AAD } from './secret-fields.js'
 
 export interface RequestAuth {
   humanPrincipal?: Awaited<ReturnType<ServerDependencies['humanAuth']['authenticateHumanToken']>>
@@ -68,7 +68,7 @@ export async function authenticateComputerToken(
   const [computer] = await deps.db.orm
     .select({
       id: computers.id,
-      computerToken: computers.computerToken,
+      tokenHash: computers.tokenHash,
       deletedAt: computers.deletedAt,
       ownerIsReadOnly: users.isReadOnly,
     })
@@ -79,13 +79,7 @@ export async function authenticateComputerToken(
   if (!computer) throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', '电脑已被删除', { computerId: computer.id })
-  if (
-    computer.computerToken === null ||
-    !constantTimeEqual(
-      deps.secretBox.open(SECRET_AAD.computersComputerToken, computer.computerToken),
-      token.raw,
-    )
-  )
+  if (!computerTokenMatches(computer.tokenHash, token.raw))
     throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
   return {
     audience: 'computer',
@@ -103,7 +97,7 @@ function parseComputerCredential(authorization: string | undefined): {
   const parsed = parseAuthorization(authorization)
   if (!parsed) throw new RpcError('CredentialMalformed', '认证请求头格式错误', undefined, 401)
   if (!isScheme(parsed, 'Computer')) audienceMismatch('Computer', parsed.scheme)
-  const match = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(parsed.value)
+  const match = COMPUTER_TOKEN_PATTERN.exec(parsed.value)
   const computerId = match ? Number(match[1]) : Number.NaN
   if (!match || !Number.isSafeInteger(computerId))
     throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)

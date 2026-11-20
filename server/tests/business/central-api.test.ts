@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -28,8 +29,8 @@ function computerToken(computerId: number, byte: number): string {
 
 async function _enrollComputer(computerId: number, byte: number): Promise<string> {
   const token = computerToken(computerId, byte)
-  await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
-    token,
+  await target.client.query('UPDATE "computers" SET "tokenHash"=$1 WHERE "id"=$2', [
+    computerTokenHash(token),
     computerId,
   ])
   await encryptSeededSecrets(target.database.orm)
@@ -156,10 +157,10 @@ function _uploadAttachment(form: FormData) {
 }
 async function _getAttachment(path: string, range?: string) {
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt")
      VALUES (2147483000,1,'Attachment reader',$1,1,1)
-     ON CONFLICT ("id") DO UPDATE SET "computerToken"=EXCLUDED."computerToken"`,
-    [attachmentComputerToken],
+     ON CONFLICT ("id") DO UPDATE SET "tokenHash"=EXCLUDED."tokenHash"`,
+    [computerTokenHash(attachmentComputerToken)],
   )
   await encryptSeededSecrets(target.database.orm)
   return fetch(`${base}/api/attachment/${path}`, {
@@ -588,7 +589,8 @@ describe('central business HTTP API', () => {
     })
   })
 
-  it('issues one stable Computer token and allows enrollment retries while the code is valid', async () => {
+  it('rotates the Computer token on every enrollment and rejects the stale token', async () => {
+    const disconnect = vi.spyOn(deps.daemonTunnel, 'disconnect')
     const computerId = (await rpc('computer/create', { name: 'Token identity' })).body
       .computerId as number
     const installed = await rpc('computer/installConfig', { id: computerId })
@@ -609,9 +611,11 @@ describe('central business HTTP API', () => {
       return (await response.json()) as { computerToken: string }
     }
     const first = await enroll(config.enrollmentCode)
+    expect(disconnect).toHaveBeenCalledWith(computerId)
     const retry = await enroll(config.enrollmentCode)
+    expect(disconnect).toHaveBeenCalledTimes(2)
     expect(first.computerToken).toMatch(new RegExp(`^${computerId}\\.[A-Za-z0-9_-]{43}$`))
-    expect(retry.computerToken).toBe(first.computerToken)
+    expect(retry.computerToken).not.toBe(first.computerToken)
     const storedEnrollment = await target.client.query(
       'SELECT "enrollmentCode" FROM "computers" WHERE "id"=$1',
       [computerId],
@@ -629,13 +633,17 @@ describe('central business HTTP API', () => {
       enrollmentCode: string
     }
     expect(reconfig.enrollmentCode).not.toBe(config.enrollmentCode)
-    expect((await enroll(reconfig.enrollmentCode)).computerToken).toBe(first.computerToken)
-    await expect(
-      target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
-        `${computerId + 1}.${'A'.repeat(43)}`,
-        computerId,
-      ]),
-    ).rejects.toMatchObject({ code: '23514', constraint: 'computers_computerToken_identity' })
+    expect((await enroll(reconfig.enrollmentCode)).computerToken).not.toBe(retry.computerToken)
+    // Enroll 成功即旧 token 失效：旧 token 不能再通过电脑认证。
+    const stale = await fetch(`${base}/api/daemon/computer/heartbeat`, {
+      method: 'POST',
+      headers: {
+        authorization: `Computer ${first.computerToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ computerId, instanceId: 'stale' }),
+    })
+    expect(stale.status).toBe(401)
   })
 
   it('reports ComputerDeleted before validating a deleted Computer enrollment code', async () => {

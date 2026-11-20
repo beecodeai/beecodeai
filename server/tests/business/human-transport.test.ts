@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -170,9 +171,9 @@ describe('Human transport authentication and projections', () => {
 
     const computerToken = `91.${Buffer.alloc(32, 0x91).toString('base64url')}`
     await target.client.query(
-      `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
+      `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt")
        VALUES (91,1,'Computer auth',$1,1,1)`,
-      [computerToken],
+      [computerTokenHash(computerToken)],
     )
     await encryptSeededSecrets(target.database.orm)
     const missingCaller = await rpc('task/list', {}, { authorization: `Computer ${computerToken}` })
@@ -461,9 +462,9 @@ describe('Human transport authentication and projections', () => {
     if (!address || typeof address === 'string') throw new Error('missing daemon address')
     const computerToken = `91.${Buffer.alloc(32, 0x93).toString('base64url')}`
     await target.client.query(
-      `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
+      `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt")
        VALUES (91,1,'Workfile computer',$1,1,1)`,
-      [computerToken],
+      [computerTokenHash(computerToken)],
     )
     setTestDaemonEndpoint(91, `http://127.0.0.1:${address.port}`)
     await encryptSeededSecrets(target.database.orm)

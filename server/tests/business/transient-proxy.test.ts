@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { applyCheckupManifest } from '../../src/cloud-manifest.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { computers } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
@@ -244,8 +245,8 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'transient-proxy')
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","instanceId","computerToken","createdAt","updatedAt") VALUES (1,1,'C1',$1,$2,1,1),(2,1,'C2',NULL,NULL,1,1)`,
-    [INSTANCE_ID, COMPUTER_TOKEN],
+    `INSERT INTO "computers" ("id","ownerUserId","name","instanceId","tokenHash","createdAt","updatedAt") VALUES (1,1,'C1',$1,$2,1,1),(2,1,'C2',NULL,NULL,1,1)`,
+    [INSTANCE_ID, computerTokenHash(COMPUTER_TOKEN)],
   )
   setTestDaemonEndpoint(1, daemonBase)
   await target.client.query(

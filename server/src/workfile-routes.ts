@@ -39,8 +39,7 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
     await assertSessionBelongsToComputer(ctx, input.sessionId, ctx.agentPrincipal.computerId)
   const authority = await sessionAuthority(ctx.deps.db.orm, input.sessionId)
   const computerId = Number(authority.computer.id)
-  const computerToken = authority.computer.computerToken
-  if (typeof computerToken !== 'string') throw new RpcError('ComputerOffline', '电脑未注册')
+  if (authority.computer.tokenHash === null) throw new RpcError('ComputerOffline', '电脑未注册')
 
   let validated: z.infer<typeof validatedWorkfile>
   try {

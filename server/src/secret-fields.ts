@@ -9,6 +9,7 @@ export const SECRET_AAD = {
   credentialFilesContent: 'credentialFiles:content',
   modelProvidersApiKey: 'modelProviders:apiKey',
   serverConfigsValue: 'serverConfigs:value',
+  /** 仅一次性运维脚本回填旧密文使用；PR2 删除旧列时一并删除。 */
   computersComputerToken: 'computers:computerToken',
   computersEnrollmentCode: 'computers:enrollmentCode',
   programTokensSecret: 'programTokens:secretEnc',
@@ -55,13 +56,6 @@ export const SECRET_COLUMNS: readonly SecretColumn[] = [
     primaryKey: 'key',
     numericKey: false,
     aad: SECRET_AAD.serverConfigsValue,
-  },
-  {
-    table: 'computers',
-    column: 'computerToken',
-    primaryKey: 'id',
-    numericKey: true,
-    aad: SECRET_AAD.computersComputerToken,
   },
   {
     table: 'computers',

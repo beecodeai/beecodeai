@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { computerSafeColumns } from './computer-columns.js'
 import { CREDENTIAL_NOT_DECLARED_MESSAGE } from './credential-access.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, sessions, tasks, teams } from './db/schema.js'
@@ -38,8 +39,12 @@ export async function assertComputerControl(
   actor: ResourceActor,
   computerId: number,
   message = '你没有权限操作该电脑',
-): Promise<typeof computers.$inferSelect> {
-  const [row] = await db.select().from(computers).where(eq(computers.id, computerId)).limit(1)
+): Promise<Omit<typeof computers.$inferSelect, 'computerToken'>> {
+  const [row] = await db
+    .select(computerSafeColumns)
+    .from(computers)
+    .where(eq(computers.id, computerId))
+    .limit(1)
   if (!row || row.deletedAt !== null)
     throw new RpcError('ComputerNotFound', '电脑不存在', { computerId })
   if (!actor.isSuperAdmin && Number(row.ownerUserId) !== actor.userId)

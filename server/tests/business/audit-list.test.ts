@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { AUDITED_METHODS } from '../../src/audit.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { auditEvents } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -47,14 +48,14 @@ beforeEach(async () => {
     ['Super Repo', 'git', superId, 'Member Repo', memberId],
   )
   await target.client.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',
+    'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',
     [
       superId,
       'Super Computer',
-      SUPER_COMPUTER_TOKEN,
+      computerTokenHash(SUPER_COMPUTER_TOKEN),
       memberId,
       'Member Computer',
-      MEMBER_COMPUTER_TOKEN,
+      computerTokenHash(MEMBER_COMPUTER_TOKEN),
     ],
   )
   await target.client.query(

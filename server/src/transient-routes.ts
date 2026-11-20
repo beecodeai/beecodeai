@@ -61,8 +61,7 @@ import {
 type Target = { computerId: number; instanceId?: string; name?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
-  if (typeof row.computerToken !== 'string')
-    throw new RpcError('ComputerOffline', '电脑未注册', { computerId })
+  if (row.tokenHash === null) throw new RpcError('ComputerOffline', '电脑未注册', { computerId })
   return {
     computerId,
     ...(typeof row.name === 'string' ? { name: row.name } : {}),
@@ -98,7 +97,7 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
   const [row] = await sql(ctx)
     .select({
       computerId: sessions.computerId,
-      computerToken: computers.computerToken,
+      tokenHash: computers.tokenHash,
       deletedAt: computers.deletedAt,
     })
     .from(sessions)
@@ -109,7 +108,7 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     throw new RpcError('ComputerDeleted', '电脑已删除', {
       computerId: row.computerId,
     })
-  if (!row.computerToken)
+  if (!row.tokenHash)
     throw new RpcError('ComputerOffline', '电脑未注册', {
       computerId: row.computerId,
     })
@@ -155,14 +154,14 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   const latestBuildId = versions[0] ?? null
   const installedBuildId =
     row.daemonInstalledBuildId === null ? null : String(row.daemonInstalledBuildId)
-  const computerToken = typeof row.computerToken === 'string' ? row.computerToken : null
+  const registered = row.tokenHash !== null
   const registeredInstanceId = typeof row.instanceId === 'string' ? row.instanceId : null
 
   // online 由经传输（生产为反向隧道）的就绪 probe 判定；buildId 经 daemon/status 读取。
   let online = false
   let instanceId: string | undefined
   let buildId: string | undefined
-  if (computerToken !== null && registeredInstanceId !== null) {
+  if (registered && registeredInstanceId !== null) {
     try {
       await ctx.deps.daemonClient.verify(
         p.id,

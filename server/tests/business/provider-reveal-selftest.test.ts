@@ -1,5 +1,6 @@
 import { eq, sql as rawSql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { computers } from '../../src/db/schema.js'
 import { registerProviderRoutes } from '../../src/provider-routes.js'
@@ -55,7 +56,7 @@ beforeAll(async () => {
     rawSql`INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (99,'other@example.test','Other','active','hash',false,1,1)`,
   )
   await database.orm.execute(
-    rawSql`INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,'C1','1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',1,1)`,
+    rawSql`INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,1,'C1',${computerTokenHash('1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')},1,1)`,
   )
   await encryptSeededSecrets(database.orm)
   ctx = {

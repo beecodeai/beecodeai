@@ -279,7 +279,7 @@ export async function readWorkfileBinary(
   const [row] = await ctx.deps.db.orm
     .select({
       workfile: workfiles,
-      computerToken: computers.computerToken,
+      tokenHash: computers.tokenHash,
       deletedAt: computers.deletedAt,
       ownerUserId: computers.ownerUserId,
     })
@@ -295,7 +295,7 @@ export async function readWorkfileBinary(
   )
   if (!workfileLocationMatches(row.workfile, location))
     throw new RpcError('WorkfileReferenceMismatch', '工作区文件引用与元数据不一致')
-  if (row.deletedAt !== null || !row.computerToken)
+  if (row.deletedAt !== null || !row.tokenHash)
     throw new RpcError('ComputerOffline', '工作区文件所在电脑离线')
 
   const filename = row.workfile.filename

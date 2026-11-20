@@ -1,0 +1,2 @@
+ALTER TABLE "computers" ADD COLUMN "tokenHash" "bytea";--> statement-breakpoint
+ALTER TABLE "computers" ADD CONSTRAINT "computers_tokenHash" CHECK ("computers"."tokenHash" IS NULL OR octet_length("computers"."tokenHash") = 32);

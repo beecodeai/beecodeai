@@ -128,7 +128,6 @@ export function createServerDependencies(
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
   const daemonTunnel = new DaemonTunnelRegistry({
     db,
-    secretBox,
     committedChanges,
     computerReachability,
     enqueueComputer: (computerId) => coordinator.enqueueComputer(computerId),

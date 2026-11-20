@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
 import {
   agents,
@@ -53,7 +54,7 @@ beforeAll(async () => {
     .values({
       ownerUserId: 1,
       name: 'Workfile computer',
-      computerToken,
+      tokenHash: computerTokenHash(computerToken),
       createdAt: now,
       updatedAt: now,
     })
@@ -869,12 +870,12 @@ describe('Workfile byte ranges', () => {
       },
     })
     const [before] = await target.database.orm
-      .select({ token: computers.computerToken })
+      .select({ token: computers.tokenHash })
       .from(computers)
       .where(eq(computers.id, row.computerId))
     await target.database.orm
       .update(computers)
-      .set({ computerToken: null })
+      .set({ tokenHash: null })
       .where(eq(computers.id, row.computerId))
     try {
       await expect(
@@ -885,7 +886,7 @@ describe('Workfile byte ranges', () => {
     } finally {
       await target.database.orm
         .update(computers)
-        .set({ computerToken: before?.token ?? null })
+        .set({ tokenHash: before?.token ?? null })
         .where(eq(computers.id, row.computerId))
     }
   })

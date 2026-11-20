@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { computerTokenHash } from '../../src/computer-token.js'
 import {
   DaemonClient,
   DaemonClientError,
@@ -343,7 +344,7 @@ async function coordinatorFixture(): Promise<CoordinatorFixture> {
   const target = await openTestDatabase('session_coordinator')
   databases.push(target)
   await target.client.query(`
-    INSERT INTO "computers" ("id","ownerUserId","name","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','${computerToken}',NULL,1,1);
+    INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","deletedAt","createdAt","updatedAt") VALUES (1,1,'C',decode('${computerTokenHash(computerToken).toString('hex')}','hex'),NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1);
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1);

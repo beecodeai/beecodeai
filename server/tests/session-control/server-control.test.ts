@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -79,8 +80,8 @@ async function rpc(method: string, params: unknown = {}, headers: Record<string,
     const token = computerToken(computerId)
     const at = Date.now()
     await target.client.query(
-      `UPDATE "computers" SET "computerToken"=COALESCE("computerToken",$1),"instanceId"=$2,"platform"=COALESCE($3,"platform"),"arch"=COALESCE($4,"arch"),"lastSeenAt"=$6,"updatedAt"=$6 WHERE "id"=$5`,
-      [token, p.instanceId, p.platform ?? null, p.arch ?? null, computerId, at],
+      `UPDATE "computers" SET "tokenHash"=COALESCE("tokenHash",$1),"instanceId"=$2,"platform"=COALESCE($3,"platform"),"arch"=COALESCE($4,"arch"),"lastSeenAt"=$6,"updatedAt"=$6 WHERE "id"=$5`,
+      [computerTokenHash(token), p.instanceId, p.platform ?? null, p.arch ?? null, computerId, at],
     )
     setTestDaemonEndpoint(computerId, p.daemonUrl)
     await encryptSeededSecrets(target.database.orm)
@@ -89,8 +90,8 @@ async function rpc(method: string, params: unknown = {}, headers: Record<string,
   if (method === 'daemon/computer/heartbeat' && typeof computerId === 'number') {
     const token = computerToken(computerId)
     await target.client.query(
-      'UPDATE "computers" SET "computerToken"=COALESCE("computerToken",$1) WHERE "id"=$2',
-      [token, computerId],
+      'UPDATE "computers" SET "tokenHash"=COALESCE("tokenHash",$1) WHERE "id"=$2',
+      [computerTokenHash(token), computerId],
     )
     await encryptSeededSecrets(target.database.orm)
     headers = { ...headers, authorization: `Computer ${token}` }
@@ -363,7 +364,7 @@ describe('server session control', () => {
       name: `C #${c}`,
       enrollmentCode: null,
       enrollmentExpiresAt: null,
-      computerToken: null,
+      tokenHash: null,
       lastSeenAt: expect.any(String),
       deletedAt: expect.any(String),
     })

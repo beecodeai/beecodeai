@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
@@ -97,7 +98,10 @@ async function insertComputer(ownerUserId: number, byte: number) {
   )
   const id = row?.id
   const token = computerToken(id as number, byte)
-  await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [token, id])
+  await target.client.query('UPDATE "computers" SET "tokenHash"=$1 WHERE "id"=$2', [
+    computerTokenHash(token),
+    id,
+  ])
   await encryptSeededSecrets(target.database.orm)
   return { id: id as number, token }
 }
@@ -419,7 +423,7 @@ describe('attachment ownership', () => {
     const sourceTask = (await rpc('task/create', { repoId: repoB, title: 'WF metadata' }, tokenB))
       .body as { id: number }
     const computerOffline = await insertComputer(userB, 0x83)
-    await target.client.query('UPDATE "computers" SET "computerToken"=NULL WHERE "id"=$1', [
+    await target.client.query('UPDATE "computers" SET "tokenHash"=NULL WHERE "id"=$1', [
       computerOffline.id,
     ])
     const stored = await target.one<{ id: number }>(

@@ -166,12 +166,14 @@ describe('SEC-01 secret encryption', () => {
     }
     const first = await enroll()
     expect(first.computerToken).toMatch(new RegExp(`^${computerId}\\.[A-Za-z0-9_-]{43}$`))
-    expect((await enroll()).computerToken).toBe(first.computerToken)
-    const storedToken = await target.one<{ computerToken: string }>(
-      'SELECT "computerToken" FROM "computers" WHERE "id"=$1',
+    const second = await enroll()
+    expect(second.computerToken).not.toBe(first.computerToken)
+    const storedToken = await target.one<{ tokenHash: Buffer }>(
+      'SELECT "tokenHash" FROM "computers" WHERE "id"=$1',
       [computerId],
     )
-    expect(storedToken?.computerToken).toMatch(/^enc:aes:/)
+    expect(Buffer.from(storedToken!.tokenHash)).toHaveLength(32)
+    expect(Buffer.from(storedToken!.tokenHash).toString('hex')).toMatch(/^[0-9a-f]{64}$/)
   })
 
   it('does not re-encrypt an unchanged value but keeps optimistic concurrency', async () => {

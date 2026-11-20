@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
+import { computerSafeColumns } from './computer-columns.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
@@ -79,7 +80,7 @@ async function callerTarget(
       desiredState: sessions.desiredState,
       computerId: computers.id,
       computerName: computers.name,
-      computerToken: computers.computerToken,
+      tokenHash: computers.tokenHash,
       deletedAt: computers.deletedAt,
     })
     .from(sessions)
@@ -90,7 +91,7 @@ async function callerTarget(
       sessionId: ctx.agentPrincipal.sessionId,
     })
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', '电脑已删除')
-  if (!row.computerToken) throw new RpcError('ComputerOffline', '电脑离线')
+  if (!row.tokenHash) throw new RpcError('ComputerOffline', '电脑离线')
   if (row.taskId !== current.task.id) {
     const author = await resolveRequestAuthor(ctx)
     const [authorTask] = await ctx.deps.db.orm
@@ -122,8 +123,8 @@ function isOnline(lastSeenAt: number | null, tunnelReachable: boolean): boolean 
   return deriveComputerReachability(lastSeenAt, tunnelReachable) === 'online'
 }
 
-function isEnrolled(row: { computerToken: string | null }): row is { computerToken: string } {
-  return Boolean(row.computerToken)
+function isEnrolled(row: { tokenHash: Buffer | null }): row is { tokenHash: Buffer } {
+  return row.tokenHash !== null
 }
 
 async function savePreference(ctx: Parameters<RpcHandler>[0], userId: number, computerId: number) {
@@ -155,7 +156,7 @@ async function humanTarget(
 
   if (explicitComputerId !== undefined) {
     const [computer] = await ctx.deps.db.orm
-      .select()
+      .select(computerSafeColumns)
       .from(computers)
       .where(eq(computers.id, explicitComputerId))
       .limit(1)
@@ -201,7 +202,7 @@ async function humanTarget(
         computerId: computers.id,
         computerName: computers.name,
         ownerUserId: computers.ownerUserId,
-        computerToken: computers.computerToken,
+        tokenHash: computers.tokenHash,
         lastSeenAt: computers.lastSeenAt,
         deletedAt: computers.deletedAt,
       })
@@ -240,7 +241,7 @@ async function humanTarget(
 
   const preferenceComputerId = await readPreference(ctx, userId)
   const owned = await ctx.deps.db.orm
-    .select()
+    .select(computerSafeColumns)
     .from(computers)
     .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
     .orderBy(asc(computers.id))
@@ -796,7 +797,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
   if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const preferenceComputerId = await readPreference(ctx, userId)
   const rows = await ctx.deps.db.orm
-    .select()
+    .select(computerSafeColumns)
     .from(computers)
     .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
     .orderBy(asc(computers.id))

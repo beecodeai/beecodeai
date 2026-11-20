@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { type CommittedChangePublisher, recordSessionChange } from './committed-changes.js'
+import { computerSafeColumns } from './computer-columns.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
 import { RpcError } from './rpc.js'
@@ -30,7 +31,7 @@ export class StatusProjector {
   async applyReport(report: ComputerStatusReport): Promise<void> {
     const result = await this.committedChanges.transaction(this.db, async (tx, changes) => {
       const [computer] = await tx
-        .select()
+        .select(computerSafeColumns)
         .from(computers)
         .where(eq(computers.id, report.computerId))
         .for('update')

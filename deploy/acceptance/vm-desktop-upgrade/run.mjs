@@ -207,9 +207,9 @@ async function main() {
     assertContains(c4, 'C4_UNIT_CONTENT_IDENTICAL', 'C4 unit == inspect service.content')
     log('C interfaces OK')
 
-    // ---- D 幂等重装 ----
+    // ---- D 幂等重装（不带 --config：保留配置，不 Enroll）----
     const beforeD = ssh(ip, 'echo M SHA; sudo sha256sum ' + libexec + '; echo M CONFIG; sha256sum ' + dataRoot + '/daemon-config.json; echo M END')
-    ssh(ip, 'sudo /home/ubuntu/beecodeai daemon install --deployment ' + dep + ' --config ' + JSON.stringify(configCode))
+    ssh(ip, 'sudo /home/ubuntu/beecodeai daemon install --deployment ' + dep)
     const afterD = ssh(ip, 'echo M SHA; sudo sha256sum ' + libexec + '; echo M CONFIG; sha256sum ' + dataRoot + '/daemon-config.json; echo M TIMER; systemctl is-active ' + unitBase + '.timer; echo M UNITS; systemctl list-timers "' + unitBase + '.timer" --no-pager; echo M END')
     record('D-reinstall.txt', 'BEFORE\n' + beforeD + '\nAFTER\n' + afterD)
     const dShaBefore = between(beforeD, 'M SHA', 'M CONFIG').trim().split(/\s+/)[0]
@@ -221,6 +221,36 @@ async function main() {
     if (dConfigBefore !== dConfigAfter) throw new Error('D reinstall changed daemon-config.json')
     if (dTimer !== 'active') throw new Error('D timer not active after reinstall')
     log('D idempotent reinstall OK')
+
+    // ---- D2 带 --config 重新配置：轮换 token、旧 token 401、旧隧道实例被替换 ----
+    const beforeD2 = await rpc('computer/status', { id: computerId })
+    if (beforeD2.online !== true) throw new Error('D2 computer must be online before reconfigure')
+    const d2 = sshScript(ip, [
+      'set -e',
+      "python3 - <<'PY' > /tmp/old-token",
+      'import json',
+      "d = json.load(open('" + dataRoot + "/daemon-config.json'))",
+      "print(d['computerToken'])",
+      'PY',
+      'chmod 600 /tmp/old-token',
+      'sudo /home/ubuntu/beecodeai daemon install --deployment ' + dep + ' --config ' + JSON.stringify(configCode),
+      'OLD=$(cat /tmp/old-token)',
+      "STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST '" + serverUrl + "/api/daemon/computer/heartbeat' -H \"authorization: Computer $OLD\" -H 'content-type: application/json' -d '{\"computerId\":" + computerId + ",\"instanceId\":\"stale\"}')",
+      'rm -f /tmp/old-token',
+      'echo M TOKEN_STATUS=$STATUS',
+      'echo M CONFIG; sha256sum ' + dataRoot + '/daemon-config.json',
+      'echo M END',
+    ].join('\n'))
+    record('D2-reconfigure.txt', d2)
+    const d2TokenStatus = between(d2, 'M TOKEN_STATUS=', 'M CONFIG').trim()
+    if (d2TokenStatus !== '401') throw new Error('D2 old token status ' + d2TokenStatus)
+    const d2Config = between(d2, 'M CONFIG', 'M END').trim().split(/\s+/)[0]
+    if (d2Config === dConfigAfter) throw new Error('D2 reconfigure did not change daemon-config.json')
+    await until(async () => {
+      const status = await rpc('computer/status', { id: computerId })
+      return status.online === true && status.instanceId !== beforeD2.instanceId
+    }, { label: 'D2 daemon online with new instance', timeoutMs: 120000, intervalMs: 3000 })
+    log('D2 reconfigure rotation OK (old token 401, instance replaced)')
 
     // ---- E 升级 + 中断恢复（可选，需要第二个包）----
     if (nextPkg) {

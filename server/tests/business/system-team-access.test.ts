@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { authSessions } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
@@ -41,8 +42,8 @@ beforeEach(async () => {
     `
     INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
       VALUES (1,'owner@test','Owner','active','x',false,1,1);
-    INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
-      VALUES (1,1,'C','${computerToken}',1,1);
+    INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt")
+      VALUES (1,1,'C',decode('${computerTokenHash(computerToken).toString('hex')}','hex'),1,1);
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt")
       VALUES (1,'Agent 1',1,'claude',1,1);
     INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (2,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING;

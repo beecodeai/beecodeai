@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -49,8 +50,18 @@ beforeEach(async () => {
   userB = await userIdByLabel('ctl-b')
   userS = await userIdByLabel('ctl-s')
   await target.client.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1),(3,$7,$8,$9,1,1)',
-    [userA, 'CA', computerAToken, userB, 'CB', computerBToken, userS, 'CS', computerSToken],
+    'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1),(3,$7,$8,$9,1,1)',
+    [
+      userA,
+      'CA',
+      computerTokenHash(computerAToken),
+      userB,
+      'CB',
+      computerTokenHash(computerBToken),
+      userS,
+      'CS',
+      computerTokenHash(computerSToken),
+    ],
   )
   await encryptSeededSecrets(target.database.orm)
   await target.client.query(

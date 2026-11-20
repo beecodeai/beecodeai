@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -98,8 +99,8 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'daemon-upgrade')
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","platform","arch","computerToken","createdAt","updatedAt") VALUES (1,1,'C1','linux','x64',$1,1,1),(2,1,'C2','linux','x64',$2,1,1)`,
-    [COMPUTER_TOKEN, COMPUTER_TOKEN_2],
+    `INSERT INTO "computers" ("id","ownerUserId","name","platform","arch","tokenHash","createdAt","updatedAt") VALUES (1,1,'C1','linux','x64',$1,1,1),(2,1,'C2','linux','x64',$2,1,1)`,
+    [computerTokenHash(COMPUTER_TOKEN), computerTokenHash(COMPUTER_TOKEN_2)],
   )
   await encryptSeededSecrets(target.database.orm)
   const deps = createServerDependencies(db, {

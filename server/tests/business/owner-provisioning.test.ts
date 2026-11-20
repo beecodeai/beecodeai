@@ -64,6 +64,7 @@ describe.sequential('owner provisioning and claim', () => {
       search: {
         health: () => ({ state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null }),
       },
+      daemonTunnel: { disconnect: () => undefined },
     } as unknown as ServerDependencies
     router = createRouter()
   })

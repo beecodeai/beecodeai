@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -129,7 +130,10 @@ async function insertComputer(ownerUserId: number, byte: number) {
   )
   const id = Number(row!.id)
   const token = `${id}.${Buffer.alloc(32, byte).toString('base64url')}`
-  await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [token, id])
+  await target.client.query('UPDATE "computers" SET "tokenHash"=$1 WHERE "id"=$2', [
+    computerTokenHash(token),
+    id,
+  ])
   return { id, token }
 }
 

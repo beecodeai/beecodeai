@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -29,8 +30,8 @@ beforeEach(async () => {
   otherHumanToken = await seedHumanSession(target.database, 'workflow-child-event-other')
   otherHumanId = Number((await target.one('SELECT max("id")::int AS id FROM "users"')).id)
   await target.client.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,1,1)',
-    [computerToken],
+    'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,1,1)',
+    [computerTokenHash(computerToken)],
   )
   setTestDaemonEndpoint(1, 'http://127.0.0.1:1')
   await encryptSeededSecrets(target.database.orm)

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -157,8 +158,8 @@ describe('WS global event visibility', () => {
     )
     // 电脑属于 B（团队外的人）：验证会话的设备 owner 豁免与电脑删除通知。
     await target.query(
-      'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
-      [b.userId, 'B-PC', '1.' + Buffer.alloc(32, 0x71).toString('base64url')],
+      'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
+      [b.userId, 'B-PC', computerTokenHash('1.' + Buffer.alloc(32, 0x71).toString('base64url'))],
     )
     setTestDaemonEndpoint(1, 'http://127.0.0.1:1')
     await target.query(

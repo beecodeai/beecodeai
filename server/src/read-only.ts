@@ -16,7 +16,7 @@ type ServerMethod = (typeof SERVER_METHODS)[number]
  * 不放行它们会让正常浏览就弹窗，违背「界面与普通账号一致」。
  *
  * 不要放行 computer/installConfig：它会签发/续期注册码，安装命令内嵌的注册码
- * 可以换回既有 computerToken（daemon/computer/enroll），等于发放电脑控制凭证。
+ * 可以通过 daemon/computer/enroll 换取/轮换电脑令牌，等于发放电脑控制凭证。
  */
 const READ_ONLY_ALLOWED_METHODS = [
   'auth/me',

@@ -122,11 +122,11 @@ export async function runAgentSelfTest(
     .limit(1)
   if (!agent) throw new RpcError('ObjectNotFound', '智能体不存在')
   const [computer] = await db
-    .select({ computerToken: computers.computerToken, ownerUserId: computers.ownerUserId })
+    .select({ tokenHash: computers.tokenHash, ownerUserId: computers.ownerUserId })
     .from(computers)
     .where(and(eq(computers.id, agent.computerId), isNull(computers.deletedAt)))
     .limit(1)
-  if (!computer?.computerToken) throw new RpcError('ComputerOffline', '电脑离线')
+  if (!computer?.tokenHash) throw new RpcError('ComputerOffline', '电脑离线')
   const computerId = agent.computerId
   const { repoId: systemRepoId, teamId: systemTeamId } = await ensureSystemTestRepo(db)
   const at = Date.now()

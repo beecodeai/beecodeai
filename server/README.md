@@ -49,7 +49,9 @@ The three `BEECODEAI_SERVER_MEILISEARCH_*` values can also be changed at runtime
 
 ## Secret 静态加密（SEC-01）
 
-`credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密落库，信封为 `enc:aes:<iv>:<tag>:<ct>`（列级 AAD `"<table>:<column>"`）。
+`credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.enrollmentCode` 静态加密落库，信封为 `enc:aes:<iv>:<tag>:<ct>`（列级 AAD `"<table>:<column>"`）。
+
+电脑令牌只存 `computers.tokenHash`（`sha256(token)` 的 32 字节摘要）。PR1 期间保留旧 `computers.computerToken` 列（代码不读不写），由一次性脚本 `backfill-computer-token-hash` 回填摘要；PR2 删除旧列与脚本。
 
 - 主密钥只从只读 `BEECODEAI_SERVER_SECRET_KEY` 读取；程序不生成、不写 `deploy.env`。
 - Server 启动、`listen` 之前做 wrong-key canary：每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy。启动路径不含明文迁移。

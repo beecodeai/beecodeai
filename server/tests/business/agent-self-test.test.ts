@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { runAgentSelfTest } from '../../src/agent-self-test.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
 import { tasks } from '../../src/db/schema.js'
 import type { HandlerCtx } from '../../src/rpc.js'
@@ -49,8 +50,8 @@ async function setupTestDatabase(prefix: string) {
     INSERT INTO "users" ("id","account","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
     VALUES (1,'self-test@test','Self Test','active','x',true,1,1);
     INSERT INTO "computers"
-      ("id", "ownerUserId", "name", "computerToken", "createdAt", "updatedAt")
-    VALUES (1, 1, 'C', '1.${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
+      ("id", "ownerUserId", "name", "tokenHash", "createdAt", "updatedAt")
+    VALUES (1, 1, 'C', decode('${computerTokenHash('1.' + Buffer.alloc(32, 0x71).toString('base64url')).toString('hex')}','hex'), 1, 1);
     INSERT INTO "agents"
       ("id", "computerId", "name", "description", "providerId", "runtimeType",
        "builtinModel", "order", "createdAt", "updatedAt")

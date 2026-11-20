@@ -31,7 +31,7 @@ BEECODEAI_ENV=dev bun run dev:configure -- \
   --server-url 'http://server.tailnet-name.ts.net:9630'
 ```
 
-安装时 Daemon 用配置码调用 Server `POST /api/daemon/computer/enroll` 完成一次性 enrollment；启动后 Daemon 主动出站连接 Server `/api/ws/daemon` 建立反向 WS 控制隧道，并以 `/api/daemon/computer/verify` 就绪探测与 `daemon/computer/heartbeat` 心跳维护注册态。Server 不回调本机地址，因此不需要固定的 `daemonUrl`。`serverUrl` 应使用 Server 的 Tailscale IPv4 或 MagicDNS 地址，不能在容器部署中使用 `127.0.0.1`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
+安装时 Daemon 用配置码调用 Server `POST /api/daemon/computer/enroll` 完成 enrollment；每次 enrollment 都签发新 Token，旧 Token 立即失效、旧隧道断开；启动后 Daemon 主动出站连接 Server `/api/ws/daemon` 建立反向 WS 控制隧道，并以 `/api/daemon/computer/verify` 就绪探测与 `daemon/computer/heartbeat` 心跳维护注册态。Server 不回调本机地址，因此不需要固定的 `daemonUrl`。`serverUrl` 应使用 Server 的 Tailscale IPv4 或 MagicDNS 地址，不能在容器部署中使用 `127.0.0.1`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
 
 ## API
 

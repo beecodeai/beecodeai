@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -156,8 +157,8 @@ beforeEach(async () => {
   if (!daemonAddress || typeof daemonAddress === 'string') throw new Error('missing daemon address')
 
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,'C',$2,1,1)`,
-    [owner.id, computerToken],
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,'C',$2,1,1)`,
+    [owner.id, computerTokenHash(computerToken)],
   )
   setTestDaemonEndpoint(1, `http://127.0.0.1:${daemonAddress.port}`)
   await target.client.query(

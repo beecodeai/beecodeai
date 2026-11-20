@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { provisionInitialOwner } from '../../src/owner-provisioning.js'
@@ -251,9 +252,14 @@ describe.sequential('read-only demo account', () => {
     const ownerComputerToken = `9002.${Buffer.alloc(32, 0x92).toString('base64url')}`
 
     await target.client.query(
-      `INSERT INTO "computers" ("id","ownerUserId","name","instanceId","computerToken","createdAt","updatedAt")
+      `INSERT INTO "computers" ("id","ownerUserId","name","instanceId","tokenHash","createdAt","updatedAt")
        VALUES (9001,$1,'Reader PC','reader-inst',$2,1,1),(9002,$3,'Owner PC','owner-inst',$4,1,1)`,
-      [readerId, readerComputerToken, ownerId, ownerComputerToken],
+      [
+        readerId,
+        computerTokenHash(readerComputerToken),
+        ownerId,
+        computerTokenHash(ownerComputerToken),
+      ],
     )
     await target.client.query(
       `INSERT INTO "agents" ("id","computerId","name","runtimeType","createdAt","updatedAt")

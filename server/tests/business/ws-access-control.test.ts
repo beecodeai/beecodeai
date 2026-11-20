@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { AccessChanges } from '../../src/access-changes.js'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -110,8 +111,8 @@ describe('WS subscription access control', () => {
 
   const seedWorld = async (endpoint: string, computerOwner: number, repoOwner: number) => {
     await target.query(
-      'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
-      [computerOwner, 'C', `1.${Buffer.alloc(32, 0x71).toString('base64url')}`],
+      'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
+      [computerOwner, 'C', computerTokenHash(`1.${Buffer.alloc(32, 0x71).toString('base64url')}`)],
     )
     setTestDaemonEndpoint(1, endpoint)
     await target.query(

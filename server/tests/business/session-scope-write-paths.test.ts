@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runAgentSelfTest } from '../../src/agent-self-test.js'
 import { CommittedChangePublisher } from '../../src/committed-changes.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { agents, computers, repos, sessions, tasks, teams, users } from '../../src/db/schema.js'
 import { GlobalEventPublisher } from '../../src/global-events.js'
@@ -69,7 +70,7 @@ describe('Session scope is written by production paths (no fixture trigger)', ()
       .values({
         ownerUserId: ownerId,
         name: 'scope-pc',
-        computerToken: '1.' + 'a'.repeat(43),
+        tokenHash: computerTokenHash('1.' + 'a'.repeat(43)),
         createdAt: now,
         updatedAt: now,
       })

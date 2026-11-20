@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -255,8 +256,8 @@ describe('referenced repo write authorization', () => {
     const computerTokenA = '1.' + 'A'.repeat(43)
     const computerTokenB = '2.' + 'B'.repeat(43)
     await target.client.query(
-      `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,'CA',$2,1,1),(2,$3,'CB',$4,1,1)`,
-      [A.id, computerTokenA, B.id, computerTokenB],
+      `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,'CA',$2,1,1),(2,$3,'CB',$4,1,1)`,
+      [A.id, computerTokenHash(computerTokenA), B.id, computerTokenHash(computerTokenB)],
     )
     await target.client.query(
       `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'AgentA',1,'claude',1,1),(2,'AgentB',2,'claude',1,1)`,

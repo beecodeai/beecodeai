@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -51,8 +52,15 @@ beforeEach(async () => {
   computerTokenA = computerToken(1, 0xa1)
   computerTokenB = computerToken(2, 0xb2)
   await target.client.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',
-    [idA, 'Computer A', computerTokenA, idB, 'Computer B', computerTokenB],
+    'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',
+    [
+      idA,
+      'Computer A',
+      computerTokenHash(computerTokenA),
+      idB,
+      'Computer B',
+      computerTokenHash(computerTokenB),
+    ],
   )
   await target.client.query(
     'INSERT INTO "agents" ("id","computerId","name","runtimeType","createdAt","updatedAt") VALUES (1,1,$1,$4,1,1),(2,2,$2,$4,1,1),(3,2,$3,$4,1,1)',

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import { ComputerReachabilityService } from '../../src/computer-reachability.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import {
   DAEMON_TUNNEL_PATH,
   type DaemonTunnelOptions,
@@ -119,11 +120,11 @@ export async function startDaemonSeamHarness(
   const target = await openTestDatabase('daemon_tunnel')
   const db = target.database
   await target.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","instanceId","lastReportSeq","createdAt","updatedAt") VALUES ($1,1,$2,$3,$4,$5,1,1)',
+    'INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","instanceId","lastReportSeq","createdAt","updatedAt") VALUES ($1,1,$2,$3,$4,$5,1,1)',
     [
       computerId,
       'Seam Computer',
-      token,
+      computerTokenHash(token),
       options.initialInstanceId ?? null,
       options.initialLastReportSeq ?? 0,
     ],

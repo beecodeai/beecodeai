@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { computerSafeColumns } from './computer-columns.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, repos, users } from './db/schema.js'
 import { normalizeGiteaBaseUrl, readGiteaOrgConfig, validateGiteaBaseUrl } from './gitea-config.js'
@@ -91,7 +92,11 @@ export async function convergeComputer(
   box: SecretBox,
   computerId: number,
 ): Promise<void> {
-  const [computer] = await orm.select().from(computers).where(eq(computers.id, computerId)).limit(1)
+  const [computer] = await orm
+    .select(computerSafeColumns)
+    .from(computers)
+    .where(eq(computers.id, computerId))
+    .limit(1)
   if (!computer || computer.deletedAt === null) return
   const access = await giteaAccess(orm, box)
   const owner = await findGiteaUser(access.baseUrl, access.token, String(computer.ownerUserId))

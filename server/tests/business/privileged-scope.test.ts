@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { computerTokenHash } from '../../src/computer-token.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -56,8 +57,15 @@ beforeEach(async () => {
   u2 = await userIdByLabel('ps-u2')
   u3 = await userIdByLabel('ps-u3')
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,'C1',$4,1,1),(2,$2,'C2',$5,1,1),(3,$3,'C3',$6,1,1)`,
-    [u1, u2, u3, c1Token, c2Token, c3Token],
+    `INSERT INTO "computers" ("id","ownerUserId","name","tokenHash","createdAt","updatedAt") VALUES (1,$1,'C1',$4,1,1),(2,$2,'C2',$5,1,1),(3,$3,'C3',$6,1,1)`,
+    [
+      u1,
+      u2,
+      u3,
+      computerTokenHash(c1Token),
+      computerTokenHash(c2Token),
+      computerTokenHash(c3Token),
+    ],
   )
   setTestDaemonEndpoint(1, 'http://127.0.0.1:1')
   setTestDaemonEndpoint(2, 'http://127.0.0.1:1')
