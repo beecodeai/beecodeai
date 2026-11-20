@@ -692,7 +692,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
   // task trigger
   task
     .command('trigger')
-    .description('手动触发重复任务（创建下一个实例）')
+    .description('手动触发重复任务')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {

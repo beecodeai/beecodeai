@@ -40,9 +40,12 @@ export type TaskEventInput =
       task: TaskAgentSnapshot
       endReason?: 'agent_paused' | 'abandon' | 'computer_deleted'
     })
+  | (Base & { type: 'task_closed' | 'task_reopened'; author: Author })
   | (Base & {
-      type: 'task_closed' | 'task_reopened' | 'task_triggered'
+      type: 'task_triggered'
       author: Author
+      content?: string
+      agentUpdate?: { changes: AppliedTaskAgentChange[]; task: TaskAgentSnapshot }
     })
   | (Base & {
       type: 'comment'
@@ -239,7 +242,9 @@ export async function recordTaskEvent(
       agentChanges:
         input.type === 'agents_updated'
           ? input.changes
-          : input.type === 'comment' || input.type === 'workflow_action'
+          : input.type === 'comment' ||
+              input.type === 'workflow_action' ||
+              input.type === 'task_triggered'
             ? (input.agentUpdate?.changes ?? null)
             : null,
       relatedTaskId:
@@ -275,12 +280,17 @@ export async function recordTaskEvent(
   const agentTask =
     input.type === 'agents_updated'
       ? input.task
-      : input.type === 'comment' || input.type === 'workflow_action'
+      : input.type === 'comment' ||
+          input.type === 'workflow_action' ||
+          input.type === 'task_triggered'
         ? input.agentUpdate?.task
         : undefined
-  // 这三类事件都带 author；单独取出来做类型收窄（agentTask 为真无法收窄 input）。
+  // 这几类事件都带 author；单独取出来做类型收窄（agentTask 为真无法收窄 input）。
   const agentChangeAuthor =
-    input.type === 'agents_updated' || input.type === 'comment' || input.type === 'workflow_action'
+    input.type === 'agents_updated' ||
+    input.type === 'comment' ||
+    input.type === 'workflow_action' ||
+    input.type === 'task_triggered'
       ? input.author
       : null
   if (agentTask) {
@@ -298,7 +308,9 @@ export async function recordTaskEvent(
       const appliedChanges =
         input.type === 'agents_updated'
           ? input.changes
-          : input.type === 'comment' || input.type === 'workflow_action'
+          : input.type === 'comment' ||
+              input.type === 'workflow_action' ||
+              input.type === 'task_triggered'
             ? (input.agentUpdate?.changes ?? [])
             : []
       const inferredOwnerUserId = await inferTaskOwnerOnAgentAssignment(
@@ -359,8 +371,9 @@ export async function recordTaskEvent(
         ? task.reviewerAgentId
         : null
     updates.recurringAgentIds = recurringAgentIds
-
-    if (task.isRecurring && recurringAgentIds.length === 0) {
+    // 非迁移策略：历史 closed 重复任务可能仍带 isRecurring=true；
+    // 重开时统一归一为普通任务，避免重新进入定时调度、和继任实例双跑。
+    if (task.isRecurring) {
       updates.isRecurring = false
       updates.nextRunAt = null
     }
@@ -540,7 +553,7 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
     ...(row.content === null ? {} : { content: String(row.content) }),
     ...(agentChanges === null
       ? {}
-      : type === 'comment' || type === 'workflow_action'
+      : type === 'comment' || type === 'workflow_action' || type === 'task_triggered'
         ? { agentChanges }
         : { changes: agentChanges }),
     ...(row.relatedTaskId === null ? {} : { relatedTaskId: Number(row.relatedTaskId) }),

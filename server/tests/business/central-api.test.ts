@@ -1127,14 +1127,10 @@ describe('central business HTTP API', () => {
     })
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
-    expect(events.map((event) => event.type)).toEqual([
-      'task_created',
-      'task_triggered',
-      'agents_updated',
-    ])
+    expect(events.map((event) => event.type)).toEqual(['task_created', 'task_triggered'])
     expect(events.at(-1)).toMatchObject({
       authorType: 'user',
-      changes: expect.arrayContaining([
+      agentChanges: expect.arrayContaining([
         { action: 'assign_agent', agentId: 1 },
         {
           action: 'assign_role',
@@ -1215,7 +1211,11 @@ describe('central business HTTP API', () => {
     })
     expect(second.body.id).not.toBe(task.id)
     expect(enqueued.mock.calls.map(([id]) => id)).toEqual([task.id, second.body.id])
-    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({ status: 'closed' })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      status: 'closed',
+      isRecurring: false,
+      nextRunAt: null,
+    })
     enqueued.mockRestore()
   })
 

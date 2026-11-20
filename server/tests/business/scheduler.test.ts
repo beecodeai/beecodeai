@@ -7,7 +7,7 @@ import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import { DaemonClient } from '../../src/daemon-client.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { GlobalEventPublisher } from '../../src/global-events.js'
-import { triggerRecurringTask } from '../../src/recurring-task.js'
+import { triggerRecurringOccurrence, triggerRecurringTask } from '../../src/recurring-task.js'
 import { Scheduler } from '../../src/scheduler.js'
 import { SessionCoordinator } from '../../src/session-coordinator.js'
 import { TaskEventPublisher } from '../../src/task-event-publisher.js'
@@ -83,9 +83,8 @@ it('triggers a due recurring Task once with canonical applied membership and rol
   expect(
     await target.query('SELECT "type","agentChanges" FROM "taskEvents" ORDER BY "id"'),
   ).toEqual([
-    { type: 'task_triggered', agentChanges: null },
     {
-      type: 'agents_updated',
+      type: 'task_triggered',
       agentChanges: [
         { action: 'assign_agent', agentId: 1 },
         { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 1 },
@@ -126,7 +125,7 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
   await scheduler().tick()
 
   const tasks = await target.query(
-    'SELECT "id","status","relatedIds","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt","agentIds","executorAgentId","reviewerAgentId","workflowStage" FROM "tasks" ORDER BY "id"',
+    'SELECT "id","status","isRecurring","relatedIds","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt","agentIds","executorAgentId","reviewerAgentId","workflowStage" FROM "tasks" ORDER BY "id"',
   )
   const nextId = Number((tasks[1] as { id: number } | undefined)?.id)
   expect(nextId).toBeGreaterThan(1)
@@ -134,9 +133,10 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
     {
       id: 1,
       status: 'closed',
+      isRecurring: false,
       relatedIds: [nextId],
       lastTriggeredAt: 950000,
-      nextRunAt: 999999,
+      nextRunAt: null,
       agentIds: [1],
       executorAgentId: 1,
       reviewerAgentId: 1,
@@ -145,6 +145,7 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
     {
       id: nextId,
       status: 'open',
+      isRecurring: true,
       relatedIds: [1],
       lastTriggeredAt: now,
       nextRunAt: 1010000,
@@ -161,8 +162,16 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
     { taskId: 1, type: 'tasks_linked' },
     { taskId: nextId, type: 'tasks_linked' },
     { taskId: nextId, type: 'task_triggered' },
-    { taskId: nextId, type: 'agents_updated' },
   ])
+  expect(
+    await target.one(
+      `SELECT "content" FROM "taskEvents" WHERE "taskId"=$1 AND "type"='task_triggered'`,
+      [nextId],
+    ),
+  ).toEqual({
+    content:
+      '提示：先检查[上一任务实例](mention://task/1)的遗留事项，纳入当前任务一并处理；需要负责人决定的，在本任务重新呈报；',
+  })
   expect(
     await target.query(
       `SELECT "authorType","authorId","authorTaskId" FROM "taskEvents" WHERE "taskId"=$1 AND "type"='task_created'`,
@@ -329,7 +338,7 @@ it('triggers a never-triggered recurring Task in place even when an Agent is alr
   expect(wakes).toEqual([1])
 })
 
-it('does not overwrite an explicit non-discussing stage when a never-triggered recurring occurrence fires', async () => {
+it('resets an explicit non-discussing stage when a never-triggered recurring occurrence fires', async () => {
   await target.client.query(
     `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","executorAgentId","reviewerAgentId","workflowStage","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]'::jsonb,'[1]'::jsonb,1,1,'reviewing',1,1)`,
   )
@@ -337,7 +346,7 @@ it('does not overwrite an explicit non-discussing stage when a never-triggered r
   await scheduler().tick()
 
   expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=1')).toEqual({
-    workflowStage: 'reviewing',
+    workflowStage: 'developing',
   })
 })
 
@@ -427,8 +436,14 @@ it('closing a recurring instance atomically creates and links an empty next inst
     }),
   )
   expect(nextId).toBeGreaterThan(1)
-  expect(await target.one('SELECT "status","relatedIds" FROM "tasks" WHERE "id"=1')).toEqual({
+  expect(
+    await target.one(
+      'SELECT "status","isRecurring","nextRunAt"::float8 AS "nextRunAt","relatedIds" FROM "tasks" WHERE "id"=1',
+    ),
+  ).toEqual({
     status: 'closed',
+    isRecurring: false,
+    nextRunAt: null,
     relatedIds: [nextId],
   })
   expect(
@@ -479,6 +494,26 @@ it('closing a recurring instance atomically creates and links an empty next inst
     { type: 'tasks_linked', taskId: 1 },
     { type: 'tasks_linked', taskId: nextId },
   ])
+
+  // 手动关闭后的新实例第一次触发：从 relatedIds 找回上一实例并补提示。
+  expect(
+    await committedChanges.transaction(db.orm, (tx, changes) =>
+      triggerRecurringOccurrence(tx, changes, nextId, now + 1, {
+        type: 'user',
+        id: null,
+        taskId: null,
+      }),
+    ),
+  ).toBe(nextId)
+  expect(
+    await target.one(
+      `SELECT "content" FROM "taskEvents" WHERE "taskId"=$1 AND "type"='task_triggered'`,
+      [nextId],
+    ),
+  ).toEqual({
+    content:
+      '提示：先检查[上一任务实例](mention://task/1)的遗留事项，纳入当前任务一并处理；需要负责人决定的，在本任务重新呈报；',
+  })
 })
 
 it('resets auto-follow-up activity from canonical activity Events and clears it on close', async () => {
@@ -551,6 +586,31 @@ it('permanently closes a recurring Task without chaining another instance', asyn
       'SELECT "pinnedAt"::float8 AS "pinnedAt","watching" FROM "taskUserStates" WHERE "taskId"=2',
     ),
   ).toEqual({ pinnedAt: null, watching: true })
+})
+
+it('reopening a historical closed recurring Task makes it ordinary', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","nextRunAt","recurringAgentIds","createdAt","updatedAt") VALUES (2,1,'Historical recurring','closed',true,123,'[1]'::jsonb,1,1)`,
+  )
+  const { recordTaskEvent } = await import('../../src/task-events.js')
+  await committedChanges.transaction(db.orm, (tx, changes) =>
+    recordTaskEvent(
+      tx,
+      {
+        taskId: 2,
+        type: 'task_reopened',
+        author: { type: 'user', id: null, taskId: null },
+        at: now,
+      },
+      changes,
+    ),
+  )
+
+  expect(
+    await target.one(
+      'SELECT "status","isRecurring","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=2',
+    ),
+  ).toEqual({ status: 'open', isRecurring: false, nextRunAt: null })
 })
 
 it('closing an ordinary Task clears per-user pinned state', async () => {

@@ -15,7 +15,12 @@ import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { CommentCard } from '@/components/tasks/comment-card.js'
 import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { formatTaskReference, formatTaskReferenceFor } from '@/lib/display-labels'
-import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
+import type {
+  AppliedTaskAgentChange,
+  CommentEvent,
+  PullRequestLink,
+  TaskEvent,
+} from '@/lib/schemas/task-events.js'
 import {
   WORKFLOW_STAGE_LABELS,
   type WorkflowAction,
@@ -68,22 +73,8 @@ function formatEventText(
       const newLabel = event.newStage ? WORKFLOW_STAGE_LABELS[event.newStage] : '?'
       return `${workflowActionLabel(action, event.oldStage)}：${oldLabel} → ${newLabel}`
     }
-    case 'agents_updated': {
-      const parts: string[] = []
-      for (const change of event.changes) {
-        if (change.action === 'assign_agent')
-          parts.push(`分配了智能体：${getAgentName(change.agentId)}`)
-        if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agentId)} 已停用`)
-        if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agentId)} 恢复`)
-        if (change.action === 'remove_agent')
-          parts.push(`移除了智能体：${getAgentName(change.agentId)}`)
-        if (change.action === 'assign_role') {
-          const target = change.toAgentId === null ? '未设置' : getAgentName(change.toAgentId)
-          parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
-        }
-      }
-      return parts.join('；')
-    }
+    case 'agents_updated':
+      return formatAgentChanges(event.changes, getAgentName)
     case 'task_closed':
       return '关闭了任务'
     case 'task_reopened':
@@ -103,6 +94,26 @@ function formatEventText(
     default:
       return assertNever(event)
   }
+}
+
+function formatAgentChanges(
+  changes: AppliedTaskAgentChange[],
+  getAgentName: (id: number) => string,
+): string {
+  const parts: string[] = []
+  for (const change of changes) {
+    if (change.action === 'assign_agent')
+      parts.push(`分配了智能体：${getAgentName(change.agentId)}`)
+    if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agentId)} 已停用`)
+    if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agentId)} 恢复`)
+    if (change.action === 'remove_agent')
+      parts.push(`移除了智能体：${getAgentName(change.agentId)}`)
+    if (change.action === 'assign_role') {
+      const target = change.toAgentId === null ? '未设置' : getAgentName(change.toAgentId)
+      parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
+    }
+  }
+  return parts.join('；')
 }
 
 function assertNever(event: never): never {
@@ -137,22 +148,31 @@ export const SystemEventCard = memo(function SystemEventCard({
   const text = formatEventText(event, getAgentName, getStageName, getTaskReference)
   const content = hasTaskEventContent(event) ? event.content : null
 
-  // 构造 CommentEvent 对象用于 CommentCard 展示
+  // 构造 CommentEvent 对象用于 CommentCard 展示。
+  // task_triggered 的 content 是触发时带给 Agent 的系统提示：作者按 system 展示，
+  // 避免手动触发时显示成“我”或某个 Agent；成员变更仍复用 agentChanges 的展示。
   const contentAsComment: CommentEvent | null =
     content ||
     (event.type === 'workflow_action' &&
-      ((event.agentChanges?.length ?? 0) > 0 || (event.pendingAgentChanges?.length ?? 0) > 0))
+      ((event.agentChanges?.length ?? 0) > 0 || (event.pendingAgentChanges?.length ?? 0) > 0)) ||
+    (event.type === 'task_triggered' && (event.agentChanges?.length ?? 0) > 0)
       ? {
           id: event.id,
           taskId: event.taskId,
           type: 'comment',
-          authorId: event.authorId,
-          authorType: event.authorType,
-          authorTaskId: (event as { authorTaskId?: number | null }).authorTaskId,
+          authorId: event.type === 'task_triggered' ? null : event.authorId,
+          authorType: event.type === 'task_triggered' ? 'system' : event.authorType,
+          authorTaskId:
+            event.type === 'task_triggered'
+              ? null
+              : (event as { authorTaskId?: number | null }).authorTaskId,
           createdAt: event.createdAt,
           content: content ?? '',
           fileAccessPaths: event.fileAccessPaths,
-          agentChanges: event.type === 'workflow_action' ? event.agentChanges : undefined,
+          agentChanges:
+            event.type === 'workflow_action' || event.type === 'task_triggered'
+              ? event.agentChanges
+              : undefined,
           pendingAgentChanges:
             event.type === 'workflow_action' ? event.pendingAgentChanges : undefined,
           pullRequestLinks: 'pullRequestLinks' in event ? event.pullRequestLinks : undefined,

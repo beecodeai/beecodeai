@@ -487,8 +487,18 @@ export function formatTaskEvent(
       return body ? `${open}>${cdata(body)}</reaction>` : `${open} />`
     }
 
-    case 'task_triggered':
-      return `<task-triggered id="${id}"${authorPart} time="${escapeAttr(time)}"${authorTaskAttrPart} />`
+    case 'task_triggered': {
+      const attrs: string[] = [
+        `id="${id}"`,
+        ...(authorValue ? [authorValue] : []),
+        ...formatAgentChangeAttrs(event.agentChanges ?? [], selfAgentId, userContext?.agentNames),
+      ]
+      attrs.push(`time="${escapeAttr(time)}"`)
+      if (authorTaskAttr) attrs.push(authorTaskAttr)
+      const open = `<task-triggered ${attrs.join(' ')}`
+      const body = event.content ? formatContentNode(event.content) : ''
+      return body ? `${open}>${body}</task-triggered>` : `${open} />`
+    }
 
     default: {
       // 宽进：Server 先升级、daemon 还不认识的新类型不能让整页/整个 session 失败。

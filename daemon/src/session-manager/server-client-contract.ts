@@ -337,7 +337,11 @@ const knownTaskEventSchema = z
       oldStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
       newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
     }),
-    taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
+    taskEventBaseSchema.extend({
+      type: z.literal('task_triggered'),
+      content: z.string().optional(),
+      agentChanges: z.array(appliedAgentChangeSchema).optional(),
+    }),
   ])
   .superRefine(validateTaskEventAuthor)
 

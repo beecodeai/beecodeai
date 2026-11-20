@@ -32,6 +32,53 @@ async function taskCreatorAuthor(tx: TaskTransaction, taskId: number): Promise<A
   return created ? taskEventAuthor(created) : { type: 'system', id: null, taskId: null }
 }
 
+/**
+ * 旧实例关闭后变成普通任务：只摘掉重复标记和下一次触发时间，
+ * recurrence 配置保留作历史，不再参与调度。
+ */
+async function detachRecurringInstance(
+  tx: TaskTransaction,
+  changes: CommittedChangeSet,
+  taskId: number,
+  at: number,
+): Promise<void> {
+  const [updated] = await tx
+    .update(tasks)
+    .set({ isRecurring: false, nextRunAt: null, updatedAt: at })
+    .where(eq(tasks.id, taskId))
+    .returning()
+  if (!updated) throw new Error('TaskNotFound')
+  recordTaskChange(changes, 'updated', updated)
+}
+
+/** 新实例第一次触发时给 Agent 的跟进提示；上一实例写成任务链接。 */
+function recurringFollowUpContent(previousTaskId: number): string {
+  return `提示：先检查[上一任务实例](mention://task/${previousTaskId})的遗留事项，纳入当前任务一并处理；需要负责人决定的，在本任务重新呈报；`
+}
+
+/**
+ * 找出当前实例的上一实例：关闭滚动时 relatedIds 的第一条就是旧实例。
+ * 手动关闭后的新实例在第一次触发时用它补跟进提示；找不到就不写，不阻塞触发。
+ */
+async function previousRecurringInstanceId(
+  tx: TaskTransaction,
+  task: { relatedIds: number[] },
+): Promise<number | null> {
+  if (task.relatedIds.length === 0) return null
+  const rows = await tx
+    .select({ id: tasks.id, status: tasks.status })
+    .from(tasks)
+    .where(inArray(tasks.id, task.relatedIds))
+  const closedIds = new Set(
+    rows.filter((row) => row.status === 'closed').map((row) => Number(row.id)),
+  )
+  for (const relatedId of task.relatedIds) {
+    const id = Number(relatedId)
+    if (closedIds.has(id)) return id
+  }
+  return null
+}
+
 export async function closeTaskAndChainRecurring(
   tx: TaskTransaction,
   changes: CommittedChangeSet,
@@ -75,18 +122,18 @@ export async function closeTaskAndChainRecurring(
     .set({ pinnedAt: null, updatedAt: at })
     .where(and(eq(taskUserStates.taskId, taskId), isNotNull(taskUserStates.pinnedAt)))
   if (!task.isRecurring) return null
+  // 永久关闭：旧实例变普通，不再产生继任实例。
   if (permanent) {
-    const [updated] = await tx
-      .update(tasks)
-      .set({ isRecurring: false, nextRunAt: null, updatedAt: at })
-      .where(eq(tasks.id, taskId))
-      .returning()
-    if (!updated) throw new Error('TaskNotFound')
-    recordTaskChange(changes, 'updated', updated)
+    await detachRecurringInstance(tx, changes, taskId, at)
     return null
   }
-  // 归档库不产生继任实例：本实例照常关闭，恢复后由下一次定时触发继续。
-  if (await repoIsArchived(tx, Number(task.repoId))) return null
+  // 归档库不产生继任实例：旧实例变普通，系列停止；恢复后由用户新建。
+  if (await repoIsArchived(tx, Number(task.repoId))) {
+    await detachRecurringInstance(tx, changes, taskId, at)
+    return null
+  }
+  // 正常关闭滚动：旧实例变成普通任务，recurrence 配置保留作历史。
+  await detachRecurringInstance(tx, changes, taskId, at)
   const creator = await taskCreatorAuthor(tx, taskId)
 
   // 继任实例只继承存活、非任务作用域的凭证：已删凭证不复制，任务临时凭证随原任务关闭清理。
@@ -237,6 +284,7 @@ export async function triggerRecurringTask(
   taskId: number,
   at: number,
   author: Author,
+  content?: string,
 ): Promise<boolean> {
   const [task] = await lockTaskRows(tx, [taskId])
   if (!task) throw new RpcError('ObjectNotFound', '任务不存在')
@@ -275,30 +323,29 @@ export async function triggerRecurringTask(
   )
   const [updated] = await tx
     .update(tasks)
-    // 重复任务触发即进入实施：本实例若仍是默认 discussing，则切到 developing；
-    // 已是其它显式阶段的（如 reviewing/acceptance）不覆盖，避免打断进行中的实例。
-    .set({
-      nextRunAt,
-      ...(task.workflowStage === 'discussing' ? { workflowStage: 'developing' as const } : {}),
-    })
+    // 重复任务的描述就是常设提案：触发即执行。
+    // 历史 43603 曾只把默认 discussing 切成 developing，是为了不覆盖显式
+    // reviewing/acceptance；现在产品规则改为触发统一 developing。
+    .set({ nextRunAt, workflowStage: 'developing' })
     .where(eq(tasks.id, taskId))
     .returning()
   if (!updated) throw new Error('TaskNotFound')
   recordTaskChange(changes, 'updated', updated)
-  await recordTaskEvent(tx, { taskId, type: 'task_triggered', author, at }, changes)
-  if (planned.changes.length > 0)
-    await recordTaskEvent(
-      tx,
-      {
-        taskId,
-        type: 'agents_updated',
-        author,
-        changes: planned.changes,
-        task: planned.task,
-        at: at + 1,
-      },
-      changes,
-    )
+  await recordTaskEvent(
+    tx,
+    {
+      taskId,
+      type: 'task_triggered',
+      author,
+      at,
+      ...(content === undefined ? {} : { content }),
+      // 成员变更并进触发事件：只规划一次会话，事件流少一条 agents_updated。
+      ...(planned.changes.length === 0
+        ? {}
+        : { agentUpdate: { changes: planned.changes, task: planned.task } }),
+    },
+    changes,
+  )
   return true
 }
 
@@ -337,12 +384,22 @@ export async function triggerRecurringOccurrence(
   }
 
   if (task.lastTriggeredAt === null || (await hasActiveRun(tx, taskId))) {
-    const emitted = await triggerRecurringTask(tx, changes, taskId, at, author)
+    // 手动关闭后的新实例第一次触发：补上上一实例的跟进提示。
+    const previousId =
+      task.lastTriggeredAt === null ? await previousRecurringInstanceId(tx, task) : null
+    const emitted = await triggerRecurringTask(
+      tx,
+      changes,
+      taskId,
+      at,
+      author,
+      previousId === null ? undefined : recurringFollowUpContent(previousId),
+    )
     return emitted ? taskId : null
   }
 
   const nextId = await closeTaskAndChainRecurring(tx, changes, taskId, at, author)
   if (nextId === null) return null
-  await triggerRecurringTask(tx, changes, nextId, at, author)
+  await triggerRecurringTask(tx, changes, nextId, at, author, recurringFollowUpContent(taskId))
   return nextId
 }

@@ -691,6 +691,20 @@ describe('formatTaskEvent — XML 格式化', () => {
     expect(out).toBe(`<task-triggered id="1" time="${BASE_TIME_STR}" />`)
   })
 
+  it('task_triggered 输出 content 和 agentChanges', () => {
+    const event = makeEvent({
+      type: 'task_triggered',
+      authorId: null,
+      authorType: 'system',
+      content: '提示：先检查上一任务实例的遗留事项，纳入当前任务一并处理；',
+      agentChanges: [{ action: 'assign_agent', agentId: 346360 }],
+    })
+    const out = formatTaskEvent(event, 529838)
+    expect(out).toContain('<task-triggered')
+    expect(out).toContain('added="[未知 Agent](mention://agent/346360)"')
+    expect(out).toContain('提示：先检查上一任务实例的遗留事项')
+  })
+
   it('未知事件类型 → <unknown-event>，不 fail closed', () => {
     const event = makeEvent({ type: 'unknown_type' as TaskEvent['type'] })
     expect(formatTaskEvent(event, 529838)).toBe(

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { TaskEvent } from '../../src/schemas/task-events'
+import { formatTaskEvent } from '../../src/services/event-formatter'
 import { catchUpPageSchema } from '../../src/session-manager/server-client-contract'
 
 const baseEvent = {
@@ -95,6 +97,36 @@ describe('catchUpPageSchema taskIdentities', () => {
     const parsed = catchUpPageSchema.safeParse(page(baseEvent))
     expect(parsed.success).toBe(true)
     if (parsed.success) expect(parsed.data.taskIdentities).toBeUndefined()
+  })
+})
+
+describe('catchUpPageSchema task_triggered', () => {
+  const triggered = {
+    id: 10,
+    taskId: 1,
+    authorId: null,
+    authorType: 'system',
+    authorTaskId: null,
+    createdAt: 1,
+    type: 'task_triggered',
+    content:
+      '提示：先检查[上一任务实例](mention://task/2)的遗留事项，纳入当前任务一并处理；需要负责人决定的，在本任务重新呈报；',
+    agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+  }
+
+  it('保留 content/agentChanges 并交给 formatter', () => {
+    const parsed = catchUpPageSchema.safeParse(page(triggered))
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    const event = parsed.data.items[0] as TaskEvent
+    expect(event).toMatchObject({
+      type: 'task_triggered',
+      content: triggered.content,
+      agentChanges: triggered.agentChanges,
+    })
+    const out = formatTaskEvent(event, 75)
+    expect(out).toContain('提示：先检查')
+    expect(out).toContain('mention://task/2')
   })
 })
 

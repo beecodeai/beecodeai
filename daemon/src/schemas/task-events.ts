@@ -63,4 +63,8 @@ export type TaskEvent =
       oldStage?: AnyWorkflowStage
       newStage?: AnyWorkflowStage
     })
-  | (BaseEvent & { type: 'task_triggered' })
+  | (BaseEvent & {
+      type: 'task_triggered'
+      content?: string
+      agentChanges?: AppliedTaskAgentChange[]
+    })

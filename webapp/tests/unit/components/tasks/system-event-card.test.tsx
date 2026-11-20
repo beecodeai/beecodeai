@@ -84,6 +84,26 @@ describe('SystemEventCard', () => {
     expect(screen.getAllByText('2026-01-02 03:04:05').length).toBeGreaterThan(0)
   })
 
+  it('task_triggered 显示跟进正文和成员变更摘要', () => {
+    renderEvent({
+      ...baseEvent,
+      authorType: 'user',
+      authorId: 7,
+      type: 'task_triggered',
+      content:
+        '提示：先检查[上一任务实例](mention://task/2)的遗留事项，纳入当前任务一并处理；需要负责人决定的，在本任务重新呈报；',
+      agentChanges: [{ action: 'assign_agent', agentId: 'agent-1' }],
+    } as TaskEvent)
+
+    expect(screen.getByText('触发了任务')).toBeInTheDocument()
+    expect(screen.getByText(/分配了智能体：.*agent-1/)).toBeInTheDocument()
+    expect(screen.getByText('上一任务实例')).toBeInTheDocument()
+    expect(screen.getByText(/纳入当前任务一并处理/)).toBeInTheDocument()
+    // 触发人是 user，但提示正文是系统消息，不能显示成“我”/右对齐。
+    expect(screen.getByText('系统')).toBeInTheDocument()
+    expect(screen.queryByText('我')).not.toBeInTheDocument()
+  })
+
   it.each([
     [{ ...baseEvent, type: 'task_created' as const }],
     [{ ...baseEvent, type: 'comment' as const, content: 'Comment' }],

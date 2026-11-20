@@ -243,6 +243,10 @@ describe('repo archive', () => {
     const closed = await rpc('task/close', { id: 3 }, A.token)
     expect(closed.response.status).toBe(200)
     expect(closed.body.status).toBe('closed')
+    expect(await target.one('SELECT "isRecurring","nextRunAt" FROM "tasks" WHERE "id"=3')).toEqual({
+      isRecurring: false,
+      nextRunAt: null,
+    })
     expect(await taskCount(3)).toBe(before)
   })
 

@@ -81,3 +81,44 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 - daemon - server 改成 websocket 长连接的内部讨论。
 - [HTTP API 规范](http-api.md) §6、[Daemon 部署手册](deploy-daemon.md)「监听地址与端口」
+
+## ADR-003: 重复任务关闭滚动与跟进提示
+
+**日期**: 2026-11-20
+**状态**: 已采纳
+
+### 背景
+
+重复任务到点触发时，旧实现已触发且空闲会关闭旧实例并创建继任，但旧实例仍保留 `isRecurring=true`；关闭后重开可能与继任实例形成两条重复任务。另一个问题是新实例启动时不知道上一实例还有未处理评论、未验收呈报或未完成事项，容易漏事。
+
+曾考虑让旧实例保持 open、另开新实例（fork），但“一周不看”时 acceptance/done 会每天留下一个 open 普通任务，活动列表大量堆积。周期工作更适合关闭归档。
+
+### 决策
+
+1. **重复任务的描述就是常设提案**。首次触发在当前实例上执行；已触发且空闲时关闭旧实例、创建并触发继任实例。正在跑时定时只推进 `nextRunAt` 跳过，人工触发报 `RunAlreadyActive`，不杀正在跑的 turn。
+2. **旧实例关闭后变成普通任务**：`isRecurring=false`、`nextRunAt=null`；`recurrenceRule`/`dtstart`/`recurringAgentIds` 保留作历史，不参与调度。永久关闭和归档库关闭同样归一，不产生继任。
+3. **触发统一进入实施阶段**：不再只把默认 `discussing` 改成 `developing`。历史 43603 的 guard 是为了不覆盖显式 reviewing/acceptance；现在产品规则改为“触发即执行”，触发统一 `developing`。
+4. **新实例第一次触发带跟进提示**：`task_triggered.content` 写
+   `提示：先检查[上一任务实例](mention://task/<旧ID>)的遗留事项，纳入当前任务一并处理；需要负责人决定的，在本任务重新呈报；`
+   只在新实例第一次触发且存在上一实例时写；当前实例待办触发不写。该 content 由 Webapp 现有事件展示逻辑展示，不做特殊处理。
+5. **成员变更并进触发事件**：`agents_updated` 合并为 `task_triggered.agentChanges`，触发路径不再单独写一条成员事件；用户手动分配/暂停/换角色仍使用 `agents_updated`。
+6. **不做数据迁移**：历史 closed 重复任务不批量改；在该任务 `reopen` 时归一为普通任务（`isRecurring=false`、`nextRunAt=null`），避免重开双跑。
+
+### 理由
+
+- 一个系列始终只有一个 open 任务，关闭实例进 closed 归档，不堆活动列表。
+- 跟进提示让新实例先处理旧实例遗留，减少“关掉就忘”的遗漏。
+- 合并成员事件后，触发只产生一条 `task_triggered`，会话规划只跑一次；事件数从 6 降到 5。
+- 不批量迁移历史数据，重开时收敛，避免一次不可逆的批量改数据。
+
+### 已知取舍
+
+- 旧实例的待验收会归档，不能原地确认；由新实例的跟进提示重新呈报。
+- 跟进 content 会进入时间线和搜索索引，用户可见；这是现有 content 展示逻辑的自然结果。
+- 历史 closed 重复任务在重开前可能仍显示重复标记；不调度，重开后归一。
+- 忙时跳过意味着正在跑的那一轮不额外排队；人工触发会明确报错。
+
+### 参考
+
+- 任务 45009「关于重复任务的重开机制问题」；任务 43603「重复任务触发后应当进入实施阶段」。
+- 代码：`server/src/recurring-task.ts`、`server/src/task-events.ts`、`daemon/src/services/event-formatter.ts`、`webapp/src/components/tasks/system-event-card.tsx`。

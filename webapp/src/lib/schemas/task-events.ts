@@ -88,7 +88,11 @@ export type ReactionEvent = BaseEvent & {
   /** accept 是压在被审评论上的轻信号。 */
   workflowAction?: WorkflowAction
 }
-export type TaskTriggeredEvent = BaseEvent & { type: 'task_triggered' }
+export type TaskTriggeredEvent = BaseEvent & {
+  type: 'task_triggered'
+  content?: string
+  agentChanges?: AppliedTaskAgentChange[]
+}
 export type ChildEvent = BaseEvent &
   ContentEvent & {
     type: 'child_event'
