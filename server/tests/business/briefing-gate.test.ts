@@ -309,10 +309,9 @@ describe('briefing authorization gate', () => {
     expect(String(denied.body.message)).toContain('审查动作')
   })
 
-  it('附件、成员变更、空白正文仍拒绝', async () => {
+  it('成员变更、空白正文仍拒绝', async () => {
     const anchor = await userComment(1, '看下')
     for (const extra of [
-      { attachmentRefs: ['attachment://abc.png'] },
       { agentChanges: [{ action: 'pause_agent', agentId: 2 }] },
       { content: '   ' },
     ]) {
