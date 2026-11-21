@@ -91,6 +91,13 @@ daemon **不再**在提交 prompt 时乐观置 running（旧的 `registry.markTu
 `TurnEnded.outcome`（`completed` / `turn-error`）和 runtime 适配器内部 status 是另外两类值，
 不使用这套命名。旧 Message Store 的 `closeInfo.status` 横线值在读取时归一。
 
+## 改状态值时的检查方法
+
+改会话状态取值（新增、改名、删除）时，先列出这个值的全部消费者：
+`status ===` 判定、出站/入站 schema、心跳与资源接口映射、生命周期决策
+（空闲回收、自动重置、停滞检测、收口触发）。逐个推演每个新取值下的行为，再补组合用例；
+不要只扫字符串出现的位置。`turn_error + 后台任务` 这类组合只有按消费者推演才会出现。
+
 ## 按代不变式（`lifecycle_invariant_check` 的口径）
 
 同一个 `sessionId` 的 Message Store 可以包含**多代**：会话 ended 后可被再次唤醒（同 sid 重新 ensure），
