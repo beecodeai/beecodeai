@@ -20,7 +20,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { TaskEvent } from '../schemas/task-events'
-import { extractMentionedAgentIds } from '../utils/markdown-mentions'
+import { extractMentionedAgentIds, extractMentionedUserIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 import { requiresCommentReply } from './reply-reminder'
@@ -217,6 +217,22 @@ function formatContentNode(content: string): string {
   return content ? `<content>${cdata(content)}</content>` : ''
 }
 
+const BRIEFING_HINT =
+  '这是一条呈报，由审查者审查，结果用 accept/reject 流程动作回复，不要另发评论。'
+
+/** 和 Server 判断呈报的口径一致：没有 workflowAction，或 proposal/acceptance。 */
+function isBriefingComment(event: TaskEvent): boolean {
+  if (event.type !== 'comment' || event.authorType !== 'agent') return false
+  if (
+    event.workflowAction !== undefined &&
+    event.workflowAction !== 'proposal' &&
+    event.workflowAction !== 'acceptance'
+  ) {
+    return false
+  }
+  return extractMentionedUserIds(event.content ?? '').length > 0
+}
+
 /**
  * 构建 mention-targets 节点：列出这条评论/流程动作明确 @ 的 agent。
  *
@@ -230,6 +246,8 @@ function formatContentNode(content: string): string {
  *  - 其余：`未 @ 任何人`，按分工/上下文/SOFT 提醒判断
  *
  * 作者是自己时不隐式 @ 自己：reply-reminder 对本人事件清零，两边信号必须一致。
+ *
+ * 呈报（briefing）时，mention-targets 的内容换成审查提示，不再写「未 @ 任何人」。
  */
 function buildMentionTargetsNode(
   content: string,
@@ -237,16 +255,20 @@ function buildMentionTargetsNode(
   isSoleAgent = false,
   agentNames?: ReadonlyMap<number, string>,
   implicitSelf = true,
+  briefing = false,
 ): string {
   const ids = extractMentionedAgentIds(content)
+  const hint = briefing ? BRIEFING_HINT : ''
   if (ids.length === 0) {
+    if (hint) return `\n<mention-targets>${hint}</mention-targets>`
     if (content.trim().length === 0) return ''
     if (isSoleAgent && implicitSelf) {
       return `\n<mention-targets>${escapeAttr(formatIdentity('agent', selfAgentId, selfAgentId, agentNames, true))}</mention-targets>`
     }
     return '\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>'
   }
-  return `\n<mention-targets>${formatAgentIds(ids, selfAgentId, agentNames, true)}</mention-targets>`
+  const agents = formatAgentIds(ids, selfAgentId, agentNames, true)
+  return `\n<mention-targets>${agents}${hint ? `；${hint}` : ''}</mention-targets>`
 }
 
 /**
@@ -335,6 +357,7 @@ export function formatTaskEvent(
           isSoleAgent,
           userContext?.agentNames,
           implicitSelf,
+          isBriefingComment(event),
         )
       : ''
 

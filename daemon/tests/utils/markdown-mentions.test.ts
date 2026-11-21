@@ -7,6 +7,7 @@ import {
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
   extractMentionedTaskIds,
+  extractMentionedUserIds,
   extractMentionLinks,
   extractMentions,
 } from '../../src/utils/markdown-mentions'
@@ -54,6 +55,7 @@ describe('extractMentions', () => {
   it('handles empty content', () => {
     expect(extractMentions('')).toEqual({
       agentIds: [],
+      userIds: [],
       task_ids: [],
       credentialIds: [],
       repoIds: [],
@@ -64,6 +66,7 @@ describe('extractMentions', () => {
     const content = 'Hello world, no mentions here'
     expect(extractMentions(content)).toEqual({
       agentIds: [],
+      userIds: [],
       task_ids: [],
       credentialIds: [],
       repoIds: [],
@@ -81,6 +84,7 @@ describe('extractMentions', () => {
     const content = '[x](mention://unknown/id)'
     expect(extractMentions(content)).toEqual({
       agentIds: [],
+      userIds: [],
       task_ids: [],
       credentialIds: [],
       repoIds: [],
@@ -91,6 +95,7 @@ describe('extractMentions', () => {
     const content = '[x](mention://) [y](mention://agent/) [z](mention://task/)'
     expect(extractMentions(content)).toEqual({
       agentIds: [],
+      userIds: [],
       task_ids: [],
       credentialIds: [],
       repoIds: [],
@@ -147,6 +152,7 @@ describe('extractMentions', () => {
     const content = '```\n[@agent-a](mention://agent/1)\n```'
     expect(extractMentions(content)).toEqual({
       agentIds: [],
+      userIds: [],
       task_ids: [],
       credentialIds: [],
       repoIds: [],
@@ -157,6 +163,7 @@ describe('extractMentions', () => {
     const content = '`[@agent-a](mention://agent/1)`'
     expect(extractMentions(content)).toEqual({
       agentIds: [],
+      userIds: [],
       task_ids: [],
       credentialIds: [],
       repoIds: [],
@@ -238,5 +245,26 @@ describe('@ 才算 mention', () => {
   it('不带 @ 的普通 agent 引用不分配', () => {
     const result = extractMentions('[agent](mention://agent/1)')
     expect(result.agentIds).toEqual([])
+  })
+
+  it('带 @ 的 user 引用被收录', () => {
+    const result = extractMentions('[@boss](mention://user/1)')
+    expect(result.userIds).toEqual([1])
+  })
+
+  it('不带 @ 的普通 user 引用不收录', () => {
+    const result = extractMentions('[boss](mention://user/1)')
+    expect(result.userIds).toEqual([])
+  })
+
+  it('user 重复只保留一个', () => {
+    const result = extractMentions('[@boss](mention://user/1) [@boss](mention://user/1)')
+    expect(result.userIds).toEqual([1])
+  })
+
+  it('extractMentionedUserIds 只返回 user id', () => {
+    expect(
+      extractMentionedUserIds('[@boss](mention://user/1) [@agent](mention://agent/2)'),
+    ).toEqual([1])
   })
 })

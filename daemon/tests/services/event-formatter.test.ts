@@ -1011,7 +1011,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         newStage: 'discussing',
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="proposal" stage="discussing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 提案正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="proposal" stage="discussing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 提案正文]]></content></agent-comment>\n<mention-targets>这是一条呈报，由审查者审查，结果用 accept/reject 流程动作回复，不要另发评论。</mention-targets>`,
       )
     })
 
@@ -1026,8 +1026,58 @@ describe('formatTaskEvent — XML 格式化', () => {
         newStage: 'developing',
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="acceptance" stage="developing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 验收正文]]></content></agent-comment>\n<mention-targets>未 @ 任何人（本任务在岗 Agent 都收到这条）</mention-targets>`,
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" action="acceptance" stage="developing" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 验收正文]]></content></agent-comment>\n<mention-targets>这是一条呈报，由审查者审查，结果用 accept/reject 流程动作回复，不要另发评论。</mention-targets>`,
       )
+    })
+
+    it('汇报卡 @ 用户 → mention-targets 是审查提示', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '[@boss](mention://user/1) 进展同步',
+      })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 进展同步]]></content></agent-comment>\n<mention-targets>这是一条呈报，由审查者审查，结果用 accept/reject 流程动作回复，不要另发评论。</mention-targets>`,
+      )
+    })
+
+    it('呈报同时 @ agent → 列表 + 审查提示', () => {
+      const event = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '[@boss](mention://user/1) [@529838](mention://agent/529838) 需要你确认',
+      })
+      expect(formatTaskEvent(event, 529838)).toContain(
+        '<mention-targets>[@未知 Agent](mention://agent/529838)(你)；这是一条呈报，由审查者审查，结果用 accept/reject 流程动作回复，不要另发评论。</mention-targets>',
+      )
+    })
+
+    it('accept / reject 不是呈报 → 不加提示', () => {
+      const accept = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '[@boss](mention://user/1) 审查通过',
+        workflowAction: 'accept',
+        reactionToEventId: 248777,
+      })
+      const acceptOut = formatTaskEvent(accept, 529838)
+      expect(acceptOut).not.toContain('这是一条呈报')
+      expect(acceptOut).not.toContain('<mention-targets>')
+
+      const reject = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '[@boss](mention://user/1) 退回：缺证据',
+        workflowAction: 'reject',
+        reactionToEventId: 248777,
+      })
+      const rejectOut = formatTaskEvent(reject, 529838)
+      expect(rejectOut).not.toContain('这是一条呈报')
+      expect(rejectOut).toContain('未 @ 任何人')
     })
 
     it('reviewer 退回评论渲染 action 与阶段迁移', () => {

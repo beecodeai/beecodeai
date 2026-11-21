@@ -1,5 +1,5 @@
 import { lexer, walkTokens } from 'marked'
-export type MentionKind = 'agent' | 'task' | 'credential' | 'repo'
+export type MentionKind = 'agent' | 'user' | 'task' | 'credential' | 'repo'
 export interface MentionLink {
   kind: MentionKind
   id: string
@@ -7,6 +7,7 @@ export interface MentionLink {
 }
 export interface ExtractedMentions {
   agentIds: number[]
+  userIds: number[]
   task_ids: number[]
   credentialIds: number[]
   repoIds: number[]
@@ -19,9 +20,16 @@ function numericId(id: string): number | undefined {
 }
 
 export function extractMentions(content: string): ExtractedMentions {
-  const result: ExtractedMentions = { agentIds: [], task_ids: [], credentialIds: [], repoIds: [] }
+  const result: ExtractedMentions = {
+    agentIds: [],
+    userIds: [],
+    task_ids: [],
+    credentialIds: [],
+    repoIds: [],
+  }
   if (!content) return result
   const agentIds = new Set<number>(),
+    userIds = new Set<number>(),
     taskIds = new Set<number>(),
     credentialIds = new Set<number>(),
     repoIds = new Set<number>()
@@ -29,12 +37,14 @@ export function extractMentions(content: string): ExtractedMentions {
     const id = numericId(mention.id)
     if (id === undefined) continue
     if (mention.kind === 'agent') agentIds.add(id)
+    if (mention.kind === 'user') userIds.add(id)
     if (mention.kind === 'task') taskIds.add(id)
     if (mention.kind === 'credential') credentialIds.add(id)
     if (mention.kind === 'repo') repoIds.add(id)
   }
   return {
     agentIds: [...agentIds],
+    userIds: [...userIds],
     task_ids: [...taskIds],
     credentialIds: [...credentialIds],
     repoIds: [...repoIds],
@@ -48,7 +58,10 @@ export function extractMentionLinks(content: string): MentionLink[] {
     if (token.type !== 'link' || !token.href) return
     const parsed = parseMentionUrl(token.href)
     // 只有链接文字以 @ 开头才算真正的 @；[名称](mention://agent/<id>) 是普通引用，不分配/不通知
-    if (parsed && (parsed.kind !== 'agent' || (token.text ?? '').trimStart().startsWith('@')))
+    if (
+      parsed &&
+      (!['agent', 'user'].includes(parsed.kind) || (token.text ?? '').trimStart().startsWith('@'))
+    )
       mentions.push(parsed)
   })
   return mentions
@@ -56,6 +69,9 @@ export function extractMentionLinks(content: string): MentionLink[] {
 
 export function extractMentionedAgentIds(content: string): number[] {
   return extractMentions(content).agentIds
+}
+export function extractMentionedUserIds(content: string): number[] {
+  return extractMentions(content).userIds
 }
 export function extractMentionedTaskIds(content: string): number[] {
   return extractMentions(content).task_ids
@@ -77,6 +93,6 @@ function parseMentionUrl(href: string): MentionLink | null {
   if (url.protocol !== 'mention:') return null
   const kind = url.hostname,
     id = decodeURIComponent(url.pathname.slice(1))
-  if (!id || !['agent', 'task', 'credential', 'repo'].includes(kind)) return null
+  if (!id || !['agent', 'user', 'task', 'credential', 'repo'].includes(kind)) return null
   return { kind: kind as MentionKind, id, query: [...url.searchParams.entries()] }
 }
