@@ -1,9 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import { CODEBUDDY_CLI_VERSION, installCommandFor } from '../../src/runtime/engine-install-catalog'
+import { installCommandFor } from '../../src/runtime/engine-install-catalog'
 import { LoginShellCommandError } from '../../src/services/login-shell'
 import {
   NODE_VERSION,
@@ -11,8 +10,6 @@ import {
   ToolInstaller,
   type ToolInstallerDependencies,
 } from '../../src/services/tool-installer'
-
-const daemonRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 function makeDesktopFixture(version = '0.2.1-rc.3'): string {
   const localAppData = mkdtempSync(join(tmpdir(), 'dsh-desktop-'))
@@ -190,7 +187,7 @@ describe('ToolInstaller', () => {
 
   it('rejects a version for engines that cannot honor it', () => {
     const installer = new ToolInstaller(createDependencies())
-    for (const toolId of ['codebuddy', 'kimicode', 'mimocode', 'qwencode'] as const) {
+    for (const toolId of ['kimicode', 'mimocode', 'qwencode'] as const) {
       expect(() => installer.install(toolId, { version: '1.2.3' })).toThrowError(
         expect.objectContaining({ code: 'InvalidParams' }),
       )
@@ -679,14 +676,15 @@ describe('ToolInstaller', () => {
     )
   })
 
-  it('uses the pinned CodeBuddy CLI version without querying npm latest', async () => {
-    const fetchJson = vi.fn(async () => {
-      throw new Error('should not query npm for a pinned runtime')
-    })
+  it('reads the CodeBuddy latest version from npm', async () => {
+    const fetchJson = vi.fn(async () => ({ version: '2.185.0' }))
     const installer = new ToolInstaller(createDependencies({ fetchJson }))
 
-    await expect(installer.latestVersion('codebuddy')).resolves.toBe('2.168.2')
-    expect(fetchJson).not.toHaveBeenCalled()
+    await expect(installer.latestVersion('codebuddy')).resolves.toBe('2.185.0')
+    expect(fetchJson).toHaveBeenCalledWith(
+      'https://registry.npmmirror.com/@tencent-ai/codebuddy-code/latest',
+      5_000,
+    )
   })
 
   it('keeps qwencode latest detection on its npm package', async () => {
@@ -698,14 +696,6 @@ describe('ToolInstaller', () => {
       'https://registry.npmmirror.com/@qwen-code/qwen-code/latest',
       5_000,
     )
-  })
-
-  it('keeps the pinned CodeBuddy CLI version in sync with the SDK bundled CLI', () => {
-    const bundled = JSON.parse(
-      readFileSync(`${daemonRoot}/node_modules/@tencent-ai/agent-sdk/cli/package.json`, 'utf8'),
-    ) as { version: string }
-
-    expect(CODEBUDDY_CLI_VERSION).toBe(bundled.version)
   })
 
   it('re-reads the latest version after the short success TTL', async () => {

@@ -245,6 +245,39 @@ describe('createBufferSink onRuntimeOutput → store contentType', () => {
     expect(entry.lastRuntimeOutputAt).toBe(previousOutputAt)
   })
 
+  it('stores original CodeBuddy usage_update and unknown payloads as raw rows', () => {
+    const sink = createBufferSink(entry, {
+      entries: new Map(),
+      buffers: { remove: () => {} },
+      clearIdleTimer: () => {},
+    })
+    const usageUpdate = {
+      type: 'system',
+      subtype: 'usage_update',
+      uuid: 'uuid-usage',
+      session_id: 'cb-sess-1',
+      _meta: {
+        'codebuddy.ai/turnUsage': {
+          version: 1,
+          scope: 'turn',
+          kind: 'stage',
+          requestId: 'req-1',
+          stage: { id: 'model:m1', source: 'model', usage: { input_tokens: 1200 } },
+          total: { usage: { input_tokens: 1200 }, creditStatus: 'known' },
+        },
+      },
+    }
+    const unknownMessage = { type: 'keepalive', ts: 123 }
+
+    sink.onRuntimeOutput({ raw: usageUpdate, normalized: [], rawContentType: 'sdk_message' })
+    sink.onRuntimeOutput({ raw: unknownMessage, normalized: [], rawContentType: 'sdk_message' })
+
+    const rawRows = reader.listAfter(0, reader.maxSeq()).filter((row) => row.kind === 'raw')
+    expect(rawRows).toHaveLength(2)
+    expect(rawRows[0].content).toEqual(usageUpdate)
+    expect(rawRows[1].content).toEqual(unknownMessage)
+  })
+
   function feedAndVerify(
     rawContentType: string,
     rawData: unknown,

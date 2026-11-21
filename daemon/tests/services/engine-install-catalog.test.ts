@@ -22,7 +22,7 @@ const POSIX_COMMANDS = {
   codex:
     'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @openai/codex@latest',
   codebuddy:
-    'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@2.168.2',
+    'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@latest',
   opencode:
     'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest',
   goose:
@@ -44,7 +44,7 @@ const WINDOWS_COMMANDS = {
   codex:
     'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @openai/codex@latest',
   codebuddy:
-    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@2.168.2',
+    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@latest',
   opencode:
     'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest',
   goose:
@@ -82,7 +82,7 @@ describe('engine install catalog', () => {
   it('keeps the default version when none is requested', () => {
     expect(installCommandFor('linux', 'claude')).toContain('@anthropic-ai/claude-code@latest')
     expect(installCommandFor('linux', 'deepseekharness')).toContain('@deepseek-ai/dsh@next')
-    expect(installCommandFor('linux', 'codebuddy')).toContain('@tencent-ai/codebuddy-code@2.168.2')
+    expect(installCommandFor('linux', 'codebuddy')).toContain('@tencent-ai/codebuddy-code@latest')
   })
 
   it('replaces the version for replaceable npm engines on both platforms', () => {
@@ -95,17 +95,20 @@ describe('engine install catalog', () => {
     expect(installCommandFor('linux', 'deepseekharness', '0.9.4')).toContain(
       '@deepseek-ai/dsh@0.9.4',
     )
+    expect(installCommandFor('linux', 'codebuddy', '2.185.0')).toContain(
+      '@tencent-ai/codebuddy-code@2.185.0',
+    )
   })
 
   it('rejects versions for engines that cannot honor them', () => {
-    for (const toolId of ['codebuddy', 'kimicode', 'mimocode', 'qwencode'] as const) {
+    for (const toolId of ['kimicode', 'mimocode', 'qwencode'] as const) {
       expect(() => installCommandFor('linux', toolId, '1.2.3')).toThrow()
     }
     // Windows 的 DSH 走官方桌面安装包，不走 npm 命令；传版本必须明确拒绝。
     expect(() => installCommandFor('win32', 'deepseekharness', '1.2.3')).toThrow()
     expect(supportsInstallVersion('deepseekharness', 'win32')).toBe(false)
     expect(supportsInstallVersion('deepseekharness', 'linux')).toBe(true)
-    expect(supportsInstallVersion('codebuddy', 'linux')).toBe(false)
+    expect(supportsInstallVersion('codebuddy', 'linux')).toBe(true)
     expect(supportsInstallVersion('qwencode', 'linux')).toBe(false)
   })
 
@@ -123,11 +126,12 @@ describe('engine install catalog', () => {
     })
   })
 
-  it('marks pinned, tag and text latest sources', () => {
-    expect(latestSourceFor('codebuddy')).toMatchObject({
+  it('marks tag and text latest sources', () => {
+    expect(latestSourceFor('codebuddy')).toEqual({
       kind: 'npm',
       package: '@tencent-ai/codebuddy-code',
-      pinnedVersion: '2.168.2',
+      registry: 'https://registry.npmmirror.com',
+      tag: 'latest',
     })
     expect(latestSourceFor('deepseekharness')).toMatchObject({ kind: 'npm', tag: 'next' })
     expect(latestSourceFor('kimicode')).toEqual({

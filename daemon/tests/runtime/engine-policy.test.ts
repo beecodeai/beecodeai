@@ -45,7 +45,7 @@ describe('compat normalization', () => {
 describe('compatMaxFor', () => {
   it('applies max only to engines that accept an install version', () => {
     expect(compatMaxFor({ max: '2.1.289' }, 'claude', 'linux')).toBe('2.1.289')
-    expect(compatMaxFor({ max: '2.1.289' }, 'codebuddy', 'linux')).toBeNull()
+    expect(compatMaxFor({ max: '2.1.289' }, 'codebuddy', 'linux')).toBe('2.1.289')
     expect(compatMaxFor({ max: '2.1.289' }, 'deepseekharness', 'win32')).toBeNull()
     expect(compatMaxFor({ max: '2.1.289' }, 'deepseekharness', 'linux')).toBe('2.1.289')
   })

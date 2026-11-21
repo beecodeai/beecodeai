@@ -3,22 +3,27 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
- * Temporary authentication lifecycle patch for @tencent-ai/agent-sdk@0.3.282.
+ * Temporary patch for @tencent-ai/agent-sdk@0.3.305.
  *
- * The published implementation exposes no cancellation signal, so callers cannot
- * close the official CLI after a user cancels an OAuth attempt. Logout has the
- * same cancellation gap. Keep exact-version and source-anchor checks fail-closed;
- * remove this patch after the official SDK supports these behaviors and the real
- * OAuth regression passes without it.
+ * 1. Authentication lifecycle: the published implementation exposes no cancellation
+ *    signal, so callers cannot close the official CLI after a user cancels an OAuth
+ *    attempt. Logout has the same cancellation gap.
+ * 2. Message guard: isMessage() only accepts a fixed type whitelist, so future regular
+ *    message types are dropped before CodeBuddyRuntimeSession can persist their raw
+ *    payload. Broaden the guard to any object with a string type; control requests are
+ *    routed separately and never reach this guard.
+ *
+ * Keep exact-version and source-anchor checks fail-closed; remove each patch after the
+ * official SDK supports the behavior and the real regression passes without it.
  *
  * Do not pass requestTimeoutMs to the process transport: the SDK would forward it
  * to the CLI as --request-timeout-ms, which the observed CodeBuddy Code CLI
- * versions (tested 2.137.1, 2.164.0 and 2.168.2) reject (unknown option), closing the CLI
+ * versions (tested 2.137.1, 2.164.0, 2.168.2 and 2.185.0) reject (unknown option), closing the CLI
  * stdout and failing authStart. The transport
  * keeps its built-in 60s default; the five-minute login timeout and cancellation
  * still come from the SDK timeout and the signal.
  */
-const EXPECTED_VERSION = '0.3.282'
+const EXPECTED_VERSION = '0.3.305'
 const DESTRUCTURE_ANCHOR = `const { environment, endpoint, methodId = 'external', onAuthUrl, timeout = 300000, pathToCodebuddyCode, env, executable, executableArgs, } = options;`
 const DESTRUCTURE_REPLACEMENT = `const { environment, endpoint, methodId = 'external', onAuthUrl, timeout = 300000, pathToCodebuddyCode, env, executable, executableArgs, signal, } = options;`
 const INITIALIZE_ANCHOR = `    transport.start();
@@ -120,6 +125,31 @@ const LOGOUT_REQUEST_REPLACEMENT = `    transport.start();
         signal?.removeEventListener('abort', onLogoutAbort);
         transport.close();
     }`
+const IS_MESSAGE_ANCHOR = `function isMessage(message) {
+    if (typeof message !== 'object' || message === null) {
+        return false;
+    }
+    const type = message.type;
+    return (type === 'system' ||
+        type === 'user' ||
+        type === 'assistant' ||
+        type === 'stream_event' ||
+        type === 'result' ||
+        type === 'tool_progress' ||
+        type === 'error' ||
+        type === 'topic' ||
+        type === 'ai-title' ||
+        type === 'image' ||
+        type === 'file-history-snapshot');
+}`
+const IS_MESSAGE_REPLACEMENT = `function isMessage(message) {
+    if (typeof message !== 'object' || message === null) {
+        return false;
+    }
+    // Unknown regular message types are forward-compatible; Sessions surface them as
+    // raw events. Control requests are routed separately and never reach this guard.
+    return typeof message.type === 'string';
+}`
 const TYPES_ANCHOR = `export interface AuthenticateOptions extends AuthenticateParams {
     /** Path to codebuddy-code executable */
     pathToCodebuddyCode?: string;
@@ -217,6 +247,16 @@ typesSource = replaceOnce(
   'logout timeout type',
 )
 await writeFile(typesPath, typesSource)
+
+const typeGuardsPath = join(sdkDir, 'lib', 'utils', 'type-guards.js')
+let typeGuardsSource = await readFile(typeGuardsPath, 'utf8')
+typeGuardsSource = replaceOnce(
+  typeGuardsSource,
+  IS_MESSAGE_ANCHOR,
+  IS_MESSAGE_REPLACEMENT,
+  'message type guard',
+)
+await writeFile(typeGuardsPath, typeGuardsSource)
 
 function replaceOnce(source, anchor, replacement, label) {
   if (source.includes(replacement)) return source

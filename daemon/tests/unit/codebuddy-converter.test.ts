@@ -51,7 +51,7 @@ describe('system messages', () => {
     expect(sys.subtype).toBe('context_compaction')
   })
 
-  it('status → null (skip, compacting 通知不对外暴露)', () => {
+  it('status → null (raw-only, compacting 状态不进 normalized)', () => {
     const result = convertCodeBuddyMessage({
       type: 'system',
       subtype: 'status',
@@ -441,9 +441,9 @@ describe('error messages', () => {
   })
 })
 
-// ─── skipped messages (return null) ────────────────────────────────────
+// ─── normalized-skipped messages (raw still stored) ────────────────────
 
-describe('skipped messages', () => {
+describe('normalized-skipped messages', () => {
   it('stream_event → null (includePartialMessages=false)', () => {
     const result = convertCodeBuddyMessage({
       type: 'stream_event',
@@ -492,8 +492,8 @@ describe('skipped messages', () => {
     expect(result).toBeNull()
   })
 
-  it('unknown future type → null (不抛异常, 降级)', () => {
-    // 上游 SDK 新增消息类型时，不抛异常，静默跳过
+  it('unknown future type → null (normalized 为空，raw 由 session 落库)', () => {
+    // 上游 SDK 新增消息类型时，normalized 不产出；raw payload 仍由 session 写入存储。
     const result = convertCodeBuddyMessage({
       type: 'some-future-event',
       data: 'whatever',

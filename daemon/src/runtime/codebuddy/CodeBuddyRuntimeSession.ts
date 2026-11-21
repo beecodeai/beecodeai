@@ -54,6 +54,10 @@ export interface CodeBuddySessionInit {
   interruptReadyTimeoutMs?: number
 }
 
+function positiveNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
 export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   readonly sessionId: number
   readonly codebuddySessionId: string
@@ -66,7 +70,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   private interruptReady: Promise<void> | null = null
   private markInterruptReady: (() => void) | null = null
   private initYielded = false
-  private readonly contextWindow: number | undefined
+  private contextWindow: number | undefined
   private readonly contextCompactionPercent: number | null | undefined
   private lastInputTokens: number | null = null
 
@@ -109,7 +113,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         maxTokens,
         rawMaxTokens: this.contextWindow,
         percentage: (this.lastInputTokens / maxTokens) * 100,
-        source: 'codebuddy.result.usage',
+        source: 'codebuddy.result.contextUsed',
       },
     }
   }
@@ -185,6 +189,28 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     })
   }
 
+  /**
+   * 从 result._meta 读取上下文占用，不使用 usage_update/turnUsage/result.usage 的计费 token。
+   *
+   * CodeBuddy 在 result._meta['codebuddy.ai/contextUsed'] 给出当前上下文占用；
+   * 分母沿用会话已有的 contextWindow，缺失时退到 result.modelUsage[].contextWindow。
+   * 没有 contextUsed 时保留上一轮值，避免把计费累计值误当上下文占用。
+   */
+  private applyUsage(message: Message): void {
+    if ((message as { type?: unknown }).type !== 'result') return
+    const record = message as {
+      _meta?: Record<string, unknown> | null
+      modelUsage?: Record<string, { contextWindow?: unknown }>
+    }
+    const contextUsed = positiveNumber(record._meta?.['codebuddy.ai/contextUsed'])
+    if (contextUsed !== undefined) this.lastInputTokens = contextUsed
+    if (this.contextWindow !== undefined) return
+    const modelWindow = Object.values(record.modelUsage ?? {})
+      .map((usage) => positiveNumber(usage.contextWindow))
+      .find((window) => window !== undefined)
+    if (modelWindow !== undefined) this.contextWindow = modelWindow
+  }
+
   private async drainTurn(turn: number): Promise<void> {
     let pendingAssistant: Message | null = null
     let pendingResult: Message | null = null
@@ -217,10 +243,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
     try {
       for await (const message of this.nativeSession.stream()) {
-        const inputTokens = (message as { usage?: { input_tokens?: number } }).usage?.input_tokens
-        if (typeof inputTokens === 'number' && inputTokens > 0) {
-          this.lastInputTokens = inputTokens
-        }
+        this.applyUsage(message)
         const meta = message as {
           type: string
           subtype?: string

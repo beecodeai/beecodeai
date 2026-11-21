@@ -25,10 +25,14 @@ describe('Runtime Worker verification scripts', () => {
       `${daemonRoot}/node_modules/@tencent-ai/agent-sdk/lib/auth.d.ts`,
       'utf8',
     )
+    const typeGuards = readFileSync(
+      `${daemonRoot}/node_modules/@tencent-ai/agent-sdk/lib/utils/type-guards.js`,
+      'utf8',
+    )
 
-    expect(pkg.dependencies['@tencent-ai/agent-sdk']).toBe('0.3.282')
+    expect(pkg.dependencies['@tencent-ai/agent-sdk']).toBe('0.3.305')
     expect(pkg.scripts.postinstall).toContain('bun scripts/patch-codebuddy-sdk.mjs')
-    expect(patch).toContain("const EXPECTED_VERSION = '0.3.282'")
+    expect(patch).toContain("const EXPECTED_VERSION = '0.3.305'")
     expect(patch).toContain('expected one anchor')
     // 不把 timeout 透传给 process transport：SDK 会转发成 CLI 不支持的 --request-timeout-ms。
     expect(auth).not.toContain('requestTimeoutMs')
@@ -38,6 +42,9 @@ describe('Runtime Worker verification scripts', () => {
     expect(auth).toContain('rejectLogoutAbort')
     expect(auth).toContain("signal?.removeEventListener('abort', onLogoutAbort)")
     expect(authTypes).toContain('Cancels logout and closes the CLI transport.')
+    // 未知 regular message 不能被 SDK 的 type 白名单提前丢掉；raw 才能落库。
+    expect(typeGuards).toContain("return typeof message.type === 'string';")
+    expect(typeGuards).not.toContain("type === 'file-history-snapshot'")
   })
 
   it('uses the managed runtime factory rather than a runtime-specific compatibility export', () => {

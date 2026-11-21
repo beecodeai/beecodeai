@@ -95,7 +95,11 @@ beforeEach(() => {
 })
 
 function makeSession(
-  options: { initialMode?: 'new' | 'resume'; interruptReadyTimeoutMs?: number } = {},
+  options: {
+    initialMode?: 'new' | 'resume'
+    interruptReadyTimeoutMs?: number
+    contextWindow?: number
+  } = {},
 ): CodeBuddyRuntimeSession {
   return new CodeBuddyRuntimeSession({
     sessionId: 754848,
@@ -103,6 +107,7 @@ function makeSession(
     codebuddySessionId: 'cb-sess-1',
     initialMode: options.initialMode ?? 'new',
     interruptReadyTimeoutMs: options.interruptReadyTimeoutMs,
+    contextWindow: options.contextWindow,
   })
 }
 
@@ -272,6 +277,103 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
         .flatMap((output) => output.normalized)
         .filter((message) => (message as { type?: string }).type === 'assistant'),
     ).toHaveLength(1)
+  })
+
+  it('keeps usage_update and unknown messages raw-only, then reads contextUsed from result', async () => {
+    const usageUpdate = {
+      type: 'system',
+      subtype: 'usage_update',
+      uuid: 'uuid-usage',
+      session_id: 'cb-sess-1',
+      _meta: {
+        'codebuddy.ai/turnUsage': {
+          version: 1,
+          scope: 'turn',
+          kind: 'stage',
+          requestId: 'req-1',
+          stage: {
+            id: 'model:m1',
+            source: 'model',
+            usage: {
+              input_tokens: 1200,
+              output_tokens: 10,
+              cache_read_input_tokens: 0,
+              cache_creation_input_tokens: 0,
+            },
+          },
+          total: {
+            usage: {
+              input_tokens: 1200,
+              output_tokens: 10,
+              cache_read_input_tokens: 0,
+              cache_creation_input_tokens: 0,
+            },
+            creditStatus: 'known',
+          },
+        },
+      },
+    }
+    const unknownMessage = { type: 'keepalive', ts: 123 }
+    config.turns = [
+      [
+        usageUpdate,
+        unknownMessage,
+        {
+          type: 'result',
+          subtype: 'success',
+          result: 'ok',
+          is_error: false,
+          _meta: { 'codebuddy.ai/contextUsed': 1234 },
+          modelUsage: { model: { contextWindow: 200_000 } },
+        },
+      ],
+    ]
+    const session = makeSession({ contextWindow: 100_000 })
+    const drained = drainOutputs(session)
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'usage' })
+    await tick()
+    await session.close()
+    const outputs = (await drained) as Array<{
+      raw: Record<string, unknown>
+      normalized: Array<Record<string, unknown>>
+    }>
+
+    const usageOutput = outputs.find((output) => output.raw.subtype === 'usage_update')
+    expect(usageOutput?.normalized).toEqual([])
+    expect(usageOutput?.raw).toEqual(usageUpdate)
+    const unknownOutput = outputs.find((output) => output.raw.type === 'keepalive')
+    expect(unknownOutput?.normalized).toEqual([])
+    expect(unknownOutput?.raw).toEqual(unknownMessage)
+    await expect(session.getContextUsage()).resolves.toMatchObject({
+      status: 'available',
+      usage: { totalTokens: 1234, maxTokens: 100_000 },
+    })
+  })
+
+  it('falls back to result modelUsage contextWindow when the session has no window', async () => {
+    config.turns = [
+      [
+        {
+          type: 'result',
+          subtype: 'success',
+          result: 'ok',
+          is_error: false,
+          _meta: { 'codebuddy.ai/contextUsed': 1234 },
+          modelUsage: { model: { contextWindow: 200_000 } },
+        },
+      ],
+    ]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'usage' })
+    await tick()
+    await session.close()
+    await drained
+
+    await expect(session.getContextUsage()).resolves.toMatchObject({
+      status: 'available',
+      usage: { totalTokens: 1234, maxTokens: 200_000 },
+    })
   })
 
   it.each([

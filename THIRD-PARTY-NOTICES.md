@@ -117,7 +117,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `@shikijs/types@4.2.0`
 - `@shikijs/vscode-textmate@10.0.2`
 - `@stablelib/base64@1.0.1`
-- `@tencent-ai/agent-sdk@0.3.282`
+- `@tencent-ai/agent-sdk@0.3.305`
 - `@tiptap/core@3.33.0`
 - `@tiptap/extension-blockquote@3.33.0`
 - `@tiptap/extension-bold@3.33.0`
@@ -661,7 +661,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 ### Apache-2.0（25）
 
 - `@agentclientprotocol/sdk@1.4.0`
-- `@agentclientprotocol/sdk@1.7.0`
+- `@agentclientprotocol/sdk@1.9.0`
 - `@chevrotain/types@11.1.2`
 - `@e965/xlsx@0.20.3`
 - `@qwen-code/sdk@0.1.8`

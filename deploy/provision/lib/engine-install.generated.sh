@@ -20,7 +20,7 @@ declare -A ENGINE_INSTALL_COMMAND=(
   [pi]='npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=https://registry.npmmirror.com --force @earendil-works/pi-coding-agent@latest'
   [claude]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @anthropic-ai/claude-code@latest'
   [codex]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @openai/codex@latest'
-  [codebuddy]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@2.168.2'
+  [codebuddy]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@latest'
   [opencode]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest'
   [goose]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmjs.org --dangerously-allow-all-scripts --force @aaif/goose-acp@latest'
   [kimicode]='curl -fsSL --max-time 60 https://code.kimi.com/kimi-code/install.sh | bash'

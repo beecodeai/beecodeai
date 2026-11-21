@@ -23,10 +23,11 @@
 
 ### `patch-codebuddy-sdk.mjs`
 
-- 目标版本：`@tencent-ai/agent-sdk@0.3.282`。
+- 目标版本：`@tencent-ai/agent-sdk@0.3.305`。
 - 上游缺口：公开的 authenticate API 声明了五分钟超时，但发布实现没有把该超时传给进程 transport，也没有暴露取消信号；用户取消 OAuth 尝试后调用方无法关闭官方 CLI，logout 有同样的取消缺口。
 - 补丁行为：保留 authenticate 自身的五分钟登录超时；给 authenticate/logout 接入调用方 `signal`，取消时关闭 CLI transport；logout 使用 transport 默认请求超时（60s）。不把 timeout 传给 transport——SDK 会因此给 CLI 传 CLI 不支持的 `--request-timeout-ms`。
-- 移除条件：官方 SDK 支持登录超时与取消信号，且未修改的官方包通过真实 OAuth 回归。
+- 另一处上游缺口：`lib/utils/type-guards.js` 的 `isMessage()` 用固定 type 白名单，未来新增的 regular message 会在 Session 之前被丢弃，raw 无法落库。补丁把它放宽为 `typeof message.type === 'string'`；control request 仍由 transport 单独处理。
+- 移除条件：官方 SDK 支持登录超时与取消信号，且 `isMessage()` 不再丢弃未知 regular message；未修改的官方包通过真实 OAuth 与未知消息 transport 回归。
 
 ## 脚本
 

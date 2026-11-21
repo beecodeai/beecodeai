@@ -55,9 +55,6 @@ const VERSION_PATTERN = /^(?:latest|next|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
  * @typedef {NpmInstallEntry | ScriptInstallEntry} InstallEntry
  */
 
-/** 必须等于内置 @tencent-ai/agent-sdk 的 CLI 版本（有测试断言）。 */
-export const CODEBUDDY_CLI_VERSION = '2.168.2'
-
 /** @type {Readonly<Record<string, InstallEntry>>} */
 export const ENGINE_INSTALL_CATALOG = Object.freeze({
   deepseekharness: {
@@ -102,8 +99,8 @@ export const ENGINE_INSTALL_CATALOG = Object.freeze({
     kind: 'npm',
     package: '@tencent-ai/codebuddy-code',
     registry: NPM_REGISTRY,
-    // 必须等于内置 @tencent-ai/agent-sdk 的 CLI 版本（有测试断言），不能接受版本替换。
-    version: { default: CODEBUDDY_CLI_VERSION, replaceable: false },
+    // CLI 跟随 npm latest 独立升级，不再绑定 SDK 自带的 cli/ 版本。
+    version: { default: 'latest', replaceable: true },
     posixArgs: `--registry={registry} ${ALLOW_ALL_SCRIPTS}`,
     windowsArgs: `--registry={registry} ${ALLOW_ALL_SCRIPTS}`,
     remediation: 'Install CodeBuddy Code and sign in',
@@ -187,7 +184,7 @@ function entryFor(toolId) {
  * 该引擎能否接受指定版本。
  *
  * Windows 的 DSH 走官方桌面安装包，不走 npm 命令；传版本会被忽略，所以明确拒绝。
- * CodeBuddy 固定等于内置 SDK；脚本式安装没有版本参数。其余 npm 引擎可以替换。
+ * 脚本式安装没有版本参数；其余 npm 引擎可以替换。
  *
  * @param {string} toolId
  * @param {NodeJS.Platform} platform

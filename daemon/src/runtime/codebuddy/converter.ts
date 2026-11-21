@@ -12,8 +12,9 @@ import type { Message } from '@tencent-ai/agent-sdk'
 type Raw = Record<string, unknown>
 
 /**
- * 将 CodeBuddy Message 转换为 SDKMessage。
- * 返回 null 表示该消息应被跳过（内部消息类型、file-history-snapshot 等）。
+ * 将 CodeBuddy Message 转换为 SDKMessage（normalized 视图）。
+ * 返回 null 表示不产出 normalized UI 消息；原始 message 仍由 CodeBuddyRuntimeSession
+ * 无条件写入 raw 存储，未知消息不会因此丢失。
  */
 export function convertCodeBuddyMessage(msg: Message): SDKMessage | null {
   const m = msg as unknown as Raw
@@ -31,9 +32,17 @@ export function convertCodeBuddyMessage(msg: Message): SDKMessage | null {
       return null
     case 'error':
       return withRequestId(convertErrorMessage(m), m._requestId)
+    // 已知的内部元数据/进度消息：不进 normalized，raw 仍由 session 落库。
+    case 'file-history-snapshot':
+    case 'topic':
+    case 'ai-title':
+    case 'tool_progress':
+      return null
     default:
-      // 上游 SDK 新增的消息类型 → 记录日志，不静默丢弃
-      console.warn(`[codebuddy-converter] Unknown message type: "${m.type}", skipping`)
+      // 上游 SDK 新增的消息类型：normalized 为空，raw 已落库；日志标记但不丢弃数据。
+      console.warn(
+        `[codebuddy-converter] Unknown message type: "${m.type}" (raw-only, not dropped)`,
+      )
       return null
   }
 }
@@ -88,9 +97,16 @@ function convertSystemMessage(msg: Raw): SDKMessage | null {
   if (msg.subtype === 'task_started' || msg.subtype === 'task_progress') {
     return null
   }
-  // 其他未知 subtype → 跳过并记录日志
+  // status/usage_update 是内部状态/计费事件：normalized 不产出 UI 消息，
+  // 原始 payload 仍由 CodeBuddyRuntimeSession 无条件写入 raw 存储。
+  if (msg.subtype === 'status' || msg.subtype === 'usage_update') {
+    return null
+  }
+  // 其他未知 subtype：不丢弃数据，raw 已落库；normalized 为空并由日志标记。
   if (msg.subtype != null) {
-    console.warn(`[codebuddy-converter] Unknown system subtype: "${msg.subtype}", skipping`)
+    console.warn(
+      `[codebuddy-converter] Unknown system subtype: "${msg.subtype}" (raw-only, not dropped)`,
+    )
   }
   return null
 }
