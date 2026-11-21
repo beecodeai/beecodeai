@@ -16,7 +16,7 @@ function makeEntry(): SessionEntry {
     session: null as never,
     turnQueue: new TurnQueue<QueuedTaskEvent>(),
     buffer: { broadcast: vi.fn(), markCompleted: vi.fn() } as never,
-    status: 'turn-running',
+    status: 'idle',
     turnActive: false,
     subagentActive: false,
     jobActive: false,
@@ -218,7 +218,7 @@ describe('background command continuation queue', () => {
     ])
     expect(entry.replyReminder).toEqual({ agentIds: [282554], pending: [] })
 
-    entry.status = 'turn-running'
+    entry.status = 'turn_running'
     const continued = store.writer.append(
       {
         runtimeType: 'pi',
@@ -353,7 +353,7 @@ describe('background command continuation queue', () => {
     const sink = createBufferSink(entry, makeCleanup())
 
     sink.onRuntimeOutput(turnStartedSignal)
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('turn_running')
     sink.onRuntimeOutput(outputWithContinuation)
 
     sink.onTerminal({ status: 'completed' })
