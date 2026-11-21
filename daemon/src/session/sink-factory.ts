@@ -32,7 +32,7 @@ import { normalizedSessionMessageToSequencedEvent } from './normalized-message-e
 import { LongLivedSession } from './sdk-adapter'
 import type { TurnSink } from './turn-executor'
 import { makeSinkEvents } from './turn-executor'
-import type { ProjectedSessionLifecycleEvent, SessionEntry } from './types'
+import { hasActiveWork, type ProjectedSessionLifecycleEvent, type SessionEntry } from './types'
 
 /** createLongLivedSession 的参数 */
 interface SessionCreationArgs {
@@ -112,11 +112,12 @@ function applyTurnStarted(
   entry.turnActive = true
   if (
     entry.status === 'idle' ||
-    entry.status === 'turn-error' ||
+    entry.status === 'turn_error' ||
+    entry.status === 'background_running' ||
     entry.status === 'opening' ||
     entry.status === 'preparing'
   ) {
-    entry.status = 'turn-running'
+    entry.status = 'turn_running'
     entry.lastTurnAt = Date.now()
   }
   entry.lastActiveAt = Date.now()
@@ -137,8 +138,8 @@ function applyTurnEnded(
   // push 之后执行，driver 被唤醒时这些 prompt 已在 TurnQueue 里。
   try {
     if (fact.outcome === 'turn-error') {
-      // 还有后台工作（子代理 / 后台命令）时顶部仍显示「运行中」；错误由结果消息 / onTurnError 呈现。
-      entry.status = hasBackgroundWork(entry) ? 'turn-running' : 'turn-error'
+      // 失败优先：即使还有后台任务在跑也显示「异常」，错误由结果消息 / onTurnError 呈现。
+      entry.status = 'turn_error'
       cleanup.onStatusChange?.(entry.sessionId, entry.status)
       cleanup.scheduleIdleTimer?.(entry.sessionId)
       if (fact.errorMessage) {
@@ -150,7 +151,7 @@ function applyTurnEnded(
       return
     }
 
-    entry.status = hasBackgroundWork(entry) ? 'turn-running' : 'idle'
+    entry.status = hasBackgroundWork(entry) ? 'background_running' : 'idle'
     cleanup.onStatusChange?.(entry.sessionId, entry.status)
     cleanup.scheduleIdleTimer?.(entry.sessionId)
 
@@ -194,8 +195,8 @@ function applyTurnEnded(
 }
 
 /**
- * 子代理活跃性跃迁：有子代理就不显示空闲（idle / turn-error 都切到运行中）；
- * 最后一个子代理结束且没有在跑 turn 时回 idle。turn 运行中结束时**不改**状态。
+ * 子代理活跃性跃迁：只有空闲时进入「后台任务」；turn 运行中/失败时状态不变。
+ * 最后一个子代理结束、且没有任何活动工作时触发收口；状态只在「后台任务」时回空闲。
  */
 function applySubagentActivity(
   entry: SessionEntry,
@@ -204,13 +205,15 @@ function applySubagentActivity(
 ): void {
   entry.subagentActive = fact.active
   if (fact.active) {
-    if (entry.status === 'idle' || entry.status === 'turn-error') {
-      entry.status = 'turn-running'
+    if (entry.status === 'idle') {
+      entry.status = 'background_running'
       cleanup.onStatusChange?.(entry.sessionId, entry.status)
     }
-  } else if (!entry.turnActive && !entry.jobActive && entry.status === 'turn-running') {
-    entry.status = 'idle'
-    cleanup.onStatusChange?.(entry.sessionId, entry.status)
+  } else if (!hasActiveWork(entry)) {
+    if (entry.status === 'background_running') {
+      entry.status = 'idle'
+      cleanup.onStatusChange?.(entry.sessionId, entry.status)
+    }
     // 最后一个后台子代理结束、父 turn 与后台命令都不在跑：这也是一个真正的「停下」。
     if (!entry.turnQueue.isClosed()) {
       try {
@@ -224,8 +227,8 @@ function applySubagentActivity(
 }
 
 /**
- * 后台命令活跃性跃迁：有命令就不显示空闲（idle / turn-error 都切到运行中）；
- * 最后一个命令结束、且没有在跑 turn、也没有活跃子代理时回 idle。
+ * 后台命令活跃性跃迁：只有空闲时进入「后台任务」；turn 运行中/失败时状态不变。
+ * 最后一个命令结束、且没有任何活动工作时触发收口；状态只在「后台任务」时回空闲。
  */
 function applyJobActivity(
   entry: SessionEntry,
@@ -234,13 +237,15 @@ function applyJobActivity(
 ): void {
   entry.jobActive = fact.active
   if (fact.active) {
-    if (entry.status === 'idle' || entry.status === 'turn-error') {
-      entry.status = 'turn-running'
+    if (entry.status === 'idle') {
+      entry.status = 'background_running'
       cleanup.onStatusChange?.(entry.sessionId, entry.status)
     }
-  } else if (!entry.turnActive && !entry.subagentActive && entry.status === 'turn-running') {
-    entry.status = 'idle'
-    cleanup.onStatusChange?.(entry.sessionId, entry.status)
+  } else if (!hasActiveWork(entry)) {
+    if (entry.status === 'background_running') {
+      entry.status = 'idle'
+      cleanup.onStatusChange?.(entry.sessionId, entry.status)
+    }
     // 最后一个后台命令结束、父 turn 与子代理都不在跑：也是一个真正的「停下」。
     if (!entry.turnQueue.isClosed()) {
       try {

@@ -173,6 +173,7 @@ function formatLastStatus(value: SessionLastStatus | undefined): string {
   if (value === 'idle') return '空闲'
   if (value === 'turn_running') return '执行中'
   if (value === 'turn_error') return '上一轮失败'
+  if (value === 'background_running') return '后台任务'
   if (value === 'ended') return '已结束'
   if (value === 'failed') return '故障'
   return '暂无'

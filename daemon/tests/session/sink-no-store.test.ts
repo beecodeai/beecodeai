@@ -67,9 +67,9 @@ describe('createBufferSink without a store', () => {
 
     sink.onRuntimeOutput(turnStarted)
 
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('turn_running')
     expect(entry.lastTurnAt).toBeDefined()
-    expect(cleanup.onStatusChange).toHaveBeenCalledWith(43439, 'turn-running')
+    expect(cleanup.onStatusChange).toHaveBeenCalledWith(43439, 'turn_running')
   })
 
   it('forwards InputConsumed to the registry instead of dropping it', () => {

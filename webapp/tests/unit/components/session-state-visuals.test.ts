@@ -10,6 +10,7 @@ const STATES: SessionPresentationState[] = [
   'starting',
   'idle',
   'running',
+  'background',
   'stopping',
   'closed',
   'ended',

@@ -136,7 +136,15 @@ export interface DaemonResourceSession {
     since: number | null
   }
   activity: {
-    status: 'preparing' | 'opening' | 'idle' | 'turn-running' | 'turn-error' | 'closing' | null
+    status:
+      | 'preparing'
+      | 'opening'
+      | 'idle'
+      | 'turn_running'
+      | 'turn_error'
+      | 'background_running'
+      | 'closing'
+      | null
     runtimeOutputAgeMs: number | null
     turnAgeMs: number | null
     idleDeadlineMs: number | null
@@ -361,7 +369,15 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
       }),
       activity: z.object({
         status: z
-          .enum(['preparing', 'opening', 'idle', 'turn-running', 'turn-error', 'closing'])
+          .enum([
+            'preparing',
+            'opening',
+            'idle',
+            'turn_running',
+            'turn_error',
+            'background_running',
+            'closing',
+          ])
           .nullable(),
         runtimeOutputAgeMs: z.number().nullable(),
         turnAgeMs: z.number().nullable(),

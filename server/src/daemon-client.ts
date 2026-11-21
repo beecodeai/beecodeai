@@ -72,7 +72,7 @@ const ensureResponse = z.discriminatedUnion('status', [
   }),
   z.object({
     status: z.literal('already_exists'),
-    lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+    lastStatus: z.enum(['idle', 'turn_running', 'turn_error', 'background_running']),
     disposition: z.enum(['started', 'noop']),
   }),
 ])

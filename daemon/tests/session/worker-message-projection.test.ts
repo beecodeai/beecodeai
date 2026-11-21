@@ -552,7 +552,7 @@ describe('Pi Worker committed message projection', () => {
       [],
     )
     registry.projectWorkerMessages(335153, started.committedThrough)
-    expect(registry.get(335153)?.status).toBe('turn-running')
+    expect(registry.get(335153)?.status).toBe('turn_running')
     expect(registry.get(335153)?.lastTurnAt).toBeGreaterThan(0)
 
     const ended = writer.append(
@@ -567,7 +567,7 @@ describe('Pi Worker committed message projection', () => {
     )
     registry.projectWorkerMessages(335153, ended.committedThrough)
     expect(registry.get(335153)?.status).toBe('idle')
-    expect(statuses).toEqual(['turn-running', 'idle'])
+    expect(statuses).toEqual(['turn_running', 'idle'])
   })
 
   it('does not use the terminal fallback when the dead-terminal fact is already committed', () => {

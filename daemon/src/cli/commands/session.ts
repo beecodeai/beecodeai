@@ -71,7 +71,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .option('--agent-id <id>', '按 Agent ID 筛选', parsePositiveId)
     .option(
       '--status <status>',
-      '按最近状态 lastStatus 筛选: not-running|preparing|idle|turn-running|turn-error|ended|failed',
+      '按最近状态 lastStatus 筛选: not_running|preparing|idle|turn_running|turn_error|background_running|ended|failed',
     )
     .action(
       withErrorHandling(async (opts: { taskId?: number; agentId?: number; status?: string }) => {

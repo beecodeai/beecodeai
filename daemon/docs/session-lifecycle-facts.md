@@ -68,14 +68,28 @@ steer 型 runtime 不等。
 
 会话状态只由事实驱动（`src/session/sink-factory.ts`）：
 
-- `TurnStarted` → `entry.status = 'turn-running'`，更新 `lastTurnAt`
-- `TurnEnded` → `'idle'`（`turn-error` 时 `'turn-error'`）
+- `TurnStarted` → `entry.status = 'turn_running'`，更新 `lastTurnAt`
+- `TurnEnded`：
+  - 成功且没有后台子代理/命令 → `'idle'`
+  - 成功且仍有后台子代理/命令 → `'background_running'`
+  - `outcome=turn-error` → `'turn_error'`（失败优先，后台任务不覆盖）
+- `SubagentActivityChanged` / `JobActivityChanged`：
+  - 空闲时进入 `'background_running'`
+  - 最后一个后台任务结束、且没有 turn / 子代理 / 命令时回 `'idle'` 并触发收口检查
 - `InputConsumed` → 内部回执，只推进事件水位，**不进 Webapp 消息流**
 - `SessionTerminated` 事实 → `SessionManager.observeRuntimeTerminal`（`src/daemon.ts` 的 `subscribeProjectedLifecycle`）；
   daemon 主动 stop 的路径仍由 `SessionManager.performStop` 收口
 
 daemon **不再**在提交 prompt 时乐观置 running（旧的 `registry.markTurnRunning` 已删除）；
 代价是连续 turn 之间有毫秒级 `idle` 空窗，换状态与事实严格一致。
+
+生命周期判定（空闲回收、自动上下文重置、停滞检测、收口触发）用
+`turnActive || subagentActive || jobActive`（`SessionEntry` 的 `hasActiveWork`），
+不要用展示状态：`turn_error` 时仍可能有后台任务在跑。
+
+命名：会话状态统一 snake_case（`turn_running` / `turn_error` / `background_running`）；
+`TurnEnded.outcome`（`completed` / `turn-error`）和 runtime 适配器内部 status 是另外两类值，
+不使用这套命名。旧 Message Store 的 `closeInfo.status` 横线值在读取时归一。
 
 ## 按代不变式（`lifecycle_invariant_check` 的口径）
 
@@ -85,7 +99,9 @@ daemon **不再**在提交 prompt 时乐观置 running（旧的 `registry.markTu
 1. `turnId` 在代内严格单调；每个 id 恰好一对 `TurnStarted` / `TurnEnded`，且 started.seq < ended.seq
 2. `closed` 终态前在途 turn 必须已收口；`dead` 终态来不及收口时用事实里的 `inFlightTurnId` 标注
 3. 该代最后一条终态之后，同代内不得再有输出或 turn 事实
-4. 状态与事实一致：`turn_running` ⇔ 存在 started 未 ended；`idle` ⇔ 无未结束 turn 且未终态
+4. 状态与事实一致：`turn_running` / `background_running` / `turn_error` 的切换只由
+   `TurnStarted`、`TurnEnded`、`SubagentActivityChanged`、`JobActivityChanged` 驱动；
+   生命周期判定另用活动标志（见上）
 
 ## 客户端事件与 fail-closed
 

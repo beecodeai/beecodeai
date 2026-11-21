@@ -11,6 +11,7 @@ describe('canonical Session presentation', () => {
     ['preparing', 'starting', '启动中'],
     ['idle', 'idle', '空闲'],
     ['turn_running', 'running', '运行中'],
+    ['background_running', 'background', '后台任务'],
     ['turn_error', 'failed', '异常'],
     ['failed', 'failed', '异常'],
     ['not_running', 'ended', '已结束'],
@@ -25,6 +26,21 @@ describe('canonical Session presentation', () => {
     })
     expect(presentation.state).toBe(state)
     expect(presentation.label).toBe(label)
+  })
+
+  it('describes background work as turn ended and allows interrupt', () => {
+    const presentation = deriveSessionPresentation({
+      desiredState: 'active',
+      desiredReason: null,
+      lastStatus: 'background_running',
+      lastStatusAt: 100,
+      reachability: 'online',
+    })
+    expect(presentation.state).toBe('background')
+    expect(presentation.label).toBe('后台任务')
+    expect(presentation.detail).toContain('后台任务仍在运行')
+    expect(presentation.canInterrupt).toBe(true)
+    expect(presentation.isObservedActive).toBe(false)
   })
 
   it('explains preparing as starting, not as waiting for the next message', () => {

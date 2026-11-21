@@ -27,6 +27,7 @@ export type PublicSessionStatus =
   | 'idle'
   | 'turn_running'
   | 'turn_error'
+  | 'background_running'
   | 'ended'
   | 'failed'
 
@@ -39,7 +40,7 @@ export interface PreparedRuntime {
   interrupt?(): Promise<void>
   getContextUsage?(): Promise<RuntimeContextUsageResult>
   getRuntimeInfo?(): Promise<SessionRuntimeInfo>
-  status(): 'idle' | 'turn_running' | 'turn_error'
+  status(): 'idle' | 'turn_running' | 'turn_error' | 'background_running'
   /** Runtime 已进入不可逆的关闭边界；此时 ensure 不能回答 already_exists。 */
   isClosing?(): boolean
 }
@@ -210,7 +211,7 @@ export class SessionManager {
       }
     | {
         status: 'already_exists'
-        lastStatus: 'idle' | 'turn_running' | 'turn_error'
+        lastStatus: 'idle' | 'turn_running' | 'turn_error' | 'background_running'
         disposition: 'started'
       }
   > {
@@ -323,7 +324,10 @@ export class SessionManager {
       const entry = this.entries.get(sessionId)
       if (entry?.state !== 'active' || !entry.runtime)
         throw new RpcError('SessionUnavailable', `会话 ${sessionId} 未在运行`)
-      if (entry.runtime.status() !== 'turn_running')
+      const status = entry.runtime.status()
+      // 后台任务（父 turn 已结束、后台命令/子代理仍在跑）也要允许中断；
+      // DSH 适配器的 interrupt 已专门处理这种情况。
+      if (status !== 'turn_running' && status !== 'background_running')
         throw new RpcError('SessionUnavailable', `会话 ${sessionId} 没有正在执行的回合`)
       if (!entry.runtime.interrupt)
         throw new RpcError('SessionUnavailable', `会话 ${sessionId} 无法中断`)
@@ -778,7 +782,10 @@ export class SessionManager {
     return stopping
   }
 
-  observeRuntimeStatus(sessionId: number, status: 'idle' | 'turn_running' | 'turn_error'): void {
+  observeRuntimeStatus(
+    sessionId: number,
+    status: 'idle' | 'turn_running' | 'turn_error' | 'background_running',
+  ): void {
     const entry = this.entries.get(sessionId)
     if (entry?.state !== 'active' || !entry.runtime) return
     this.onStatusChanged(sessionId, status)
@@ -819,7 +826,7 @@ export class SessionManager {
       | {
           sessionId: number
           runtimePresent: true
-          lastStatus: 'idle' | 'turn_running' | 'turn_error'
+          lastStatus: 'idle' | 'turn_running' | 'turn_error' | 'background_running'
           workdir: string
           checkpoint: SessionStatusCheckpoint
         }

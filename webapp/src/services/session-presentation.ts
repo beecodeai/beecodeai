@@ -12,6 +12,7 @@ const LAST_STATUS_LABELS: Record<NonNullable<SessionLastStatus>, string> = {
   idle: '空闲',
   turn_running: '执行中',
   turn_error: '上一轮失败',
+  background_running: '后台任务',
   ended: '编程引擎已结束',
   failed: '编程引擎故障',
 }
@@ -20,6 +21,7 @@ const PRESENTATION_LABELS = {
   starting: '启动中',
   idle: '空闲',
   running: '运行中',
+  background: '后台任务',
   stopping: '停止中',
   closed: '已关闭',
   ended: '已结束',
@@ -69,6 +71,8 @@ function activeOnlineState(lastStatus: SessionLastStatus): SessionPresentationSt
       return 'idle'
     case 'turn_running':
       return 'running'
+    case 'background_running':
+      return 'background'
     case 'turn_error':
     case 'failed':
       return 'failed'
@@ -100,6 +104,8 @@ function stateDetail(
 ): string {
   if (state === 'unknown' && desiredReason === null)
     return `结束原因缺失 · 最后观测：${lastKnownText}`
+  if (state === 'background' && lastStatus === 'background_running')
+    return `回合已结束，后台任务仍在运行 · ${lastKnownText}`
   if (state === 'failed' && lastStatus === 'turn_error')
     return `上一轮失败，编程引擎仍可继续 · ${lastKnownText}`
   if (state === 'failed' && lastStatus === 'failed')
@@ -151,7 +157,10 @@ export function deriveSessionPresentation(input: {
       input.desiredState === 'active' &&
       input.reachability === 'online' &&
       (input.lastStatus === 'preparing' || input.lastStatus === 'turn_running'),
-    canInterrupt: canControl && input.desiredState === 'active' && state === 'running',
+    canInterrupt:
+      canControl &&
+      input.desiredState === 'active' &&
+      (state === 'running' || state === 'background'),
     canClose: input.desiredState === 'active',
     canAbandon: input.desiredReason !== 'abandon' && input.desiredReason !== 'computer_deleted',
     canControl,

@@ -105,7 +105,7 @@ describe('job activity keeps the session running', () => {
     rmSync(tempDirPath, { recursive: true, force: true })
   })
 
-  it('stays running after the parent turn ends, then returns to idle when the last job settles', () => {
+  it('shows background task after the parent turn ends, then returns to idle when the last job settles', () => {
     const statuses: string[] = []
     const sink = createBufferSink(entry, {
       entries: new Map(),
@@ -116,19 +116,20 @@ describe('job activity keeps the session running', () => {
     })
 
     sink.onRuntimeOutput(jobActivity(true))
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('background_running')
 
     sink.onRuntimeOutput(turnStarted())
     expect(entry.turnActive).toBe(true)
+    expect(entry.status).toBe('turn_running')
 
     sink.onRuntimeOutput(turnEnded('completed'))
     expect(entry.turnActive).toBe(false)
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('background_running')
 
     sink.onRuntimeOutput(jobActivity(false))
     expect(entry.status).toBe('idle')
     expect(entry.jobActive).toBe(false)
-    expect(statuses).toEqual(['turn-running', 'turn-running', 'turn-running', 'idle'])
+    expect(statuses).toEqual(['background_running', 'turn_running', 'background_running', 'idle'])
   })
 
   it('does not return to idle while a subagent is still active after the last job settles', () => {
@@ -143,17 +144,17 @@ describe('job activity keeps the session running', () => {
     sink.onRuntimeOutput(jobActivity(true))
     sink.onRuntimeOutput(turnStarted())
     sink.onRuntimeOutput(turnEnded('completed'))
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('background_running')
 
     sink.onRuntimeOutput(jobActivity(false))
     expect(entry.jobActive).toBe(false)
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('background_running')
 
     sink.onRuntimeOutput(subagentActivity(false))
     expect(entry.status).toBe('idle')
   })
 
-  it('shows running instead of the previous turn error while a job is still active', () => {
+  it('keeps the previous turn error while a job is still active', () => {
     const onTurnError = vi.fn()
     const sink = createBufferSink(entry, {
       entries: new Map(),
@@ -164,14 +165,16 @@ describe('job activity keeps the session running', () => {
     })
 
     sink.onRuntimeOutput(jobActivity(true))
+    expect(entry.status).toBe('background_running')
     sink.onRuntimeOutput(turnStarted())
     sink.onRuntimeOutput(turnEnded('turn-error'))
 
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('turn_error')
     expect(onTurnError).toHaveBeenCalledWith(44974, { code: 'TURN_ERROR', message: 'provider 400' })
 
     sink.onRuntimeOutput(jobActivity(false))
-    expect(entry.status).toBe('idle')
+    expect(entry.status).toBe('turn_error')
+    expect(entry.jobActive).toBe(false)
   })
 
   it('stores the fact but does not broadcast job activity into the client timeline', () => {

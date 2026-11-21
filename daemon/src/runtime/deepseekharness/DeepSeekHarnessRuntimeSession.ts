@@ -204,9 +204,15 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       } catch (error) {
         return this.failInterrupt(error)
       }
+      // cancel 后 DSH 可能只结束 turn，不再补 job/settled；给 settle 一个短窗口，超时主动收口。
+      this.settleBackgroundAfterInterrupt()
       return { settled: true }
     }
-    if (this.status !== 'turn-running') return { settled: true }
+    if (this.status !== 'turn-running') {
+      // turn 已结束但 activeTurn 还没清：同样要把后台活动收口，否则状态会卡住。
+      this.settleBackgroundAfterInterrupt()
+      return { settled: true }
+    }
     try {
       await withDeepSeekHarnessTimeout(
         this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
@@ -232,6 +238,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       // continuation instead of fail-closing it after the settle timeout.
       this.finalizeInterruptedTurn(active)
     }
+    // turn 已收口，但中断前启动的后台命令/子代理可能没有 settle 事件；同步收口避免状态卡住。
+    this.settleBackgroundAfterInterrupt()
     return { settled: true }
   }
 
@@ -425,6 +433,22 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       settle()
     }
     this.push(inputConsumedOutput(inputId))
+  }
+
+  /**
+   * 中断后 DSH 可能只结束 turn、不再补 job/settled 或子代理结束事件。
+   * cancel 已成功时同步收口，避免会话永久停在「后台任务」；
+   * 之后真的到达的 settle 事件不会重复发信号（集合已空，0↔0 不跃迁）。
+   */
+  private settleBackgroundAfterInterrupt(): void {
+    if (this.subagentActive) {
+      this.subagentActive = false
+      this.push(subagentActivityOutput(false))
+    }
+    if (this.activeJobs.size > 0) {
+      this.activeJobs.clear()
+      this.push(jobActivityOutput(false))
+    }
   }
 
   private onSubagentActivity(params: Record<string, unknown>): void {

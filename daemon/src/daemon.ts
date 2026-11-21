@@ -293,11 +293,9 @@ export class Daemon {
       onDeleted: () => computerControl.markDeleted(),
     })
     runtimeHost.registry.subscribeStatus((sessionId, status) => {
-      if (status === 'idle' || status === 'turn-running')
-        sessionManager.observeRuntimeStatus(
-          sessionId,
-          status === 'turn-running' ? 'turn_running' : 'idle',
-        )
+      // 会话状态统一 snake，直接透传；turn_error 由 subscribeTurnError 单独处理。
+      if (status === 'idle' || status === 'turn_running' || status === 'background_running')
+        sessionManager.observeRuntimeStatus(sessionId, status)
     })
     // 终态的唯一驱动是已提交的 SessionTerminated 事实（worker 落库或 daemon 在 worker
     // 死亡时落库），不再由 registry 的 in-process close/dead 事件直接推进状态。

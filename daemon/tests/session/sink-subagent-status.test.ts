@@ -97,7 +97,7 @@ describe('subagent activity keeps the session running', () => {
     rmSync(tempDirPath, { recursive: true, force: true })
   })
 
-  it('stays running after the parent turn ends, then returns to idle when the last subagent ends', () => {
+  it('shows background task after the parent turn ends, then returns to idle when the last subagent ends', () => {
     const statuses: string[] = []
     const sink = createBufferSink(entry, {
       entries: new Map(),
@@ -108,18 +108,19 @@ describe('subagent activity keeps the session running', () => {
     })
 
     sink.onRuntimeOutput(activity(true))
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('background_running')
 
     sink.onRuntimeOutput(turnStarted())
     expect(entry.turnActive).toBe(true)
+    expect(entry.status).toBe('turn_running')
 
     sink.onRuntimeOutput(turnEnded('completed'))
     expect(entry.turnActive).toBe(false)
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('background_running')
 
     sink.onRuntimeOutput(activity(false))
     expect(entry.status).toBe('idle')
-    expect(statuses).toEqual(['turn-running', 'turn-running', 'turn-running', 'idle'])
+    expect(statuses).toEqual(['background_running', 'turn_running', 'background_running', 'idle'])
   })
 
   it('does not change the status when a subagent ends while the parent turn is still running', () => {
@@ -134,11 +135,11 @@ describe('subagent activity keeps the session running', () => {
     sink.onRuntimeOutput(activity(true))
     sink.onRuntimeOutput(activity(false))
 
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('turn_running')
     expect(entry.subagentActive).toBe(false)
   })
 
-  it('shows running instead of the previous turn error while a subagent is still active', () => {
+  it('keeps the previous turn error while a subagent is still active', () => {
     const onTurnError = vi.fn()
     const sink = createBufferSink(entry, {
       entries: new Map(),
@@ -149,17 +150,19 @@ describe('subagent activity keeps the session running', () => {
     })
 
     sink.onRuntimeOutput(activity(true))
+    expect(entry.status).toBe('background_running')
     sink.onRuntimeOutput(turnStarted())
     sink.onRuntimeOutput(turnEnded('turn-error'))
 
-    expect(entry.status).toBe('turn-running')
+    expect(entry.status).toBe('turn_error')
     expect(onTurnError).toHaveBeenCalledWith(44249, {
       code: 'TURN_ERROR',
       message: 'provider 400',
     })
 
     sink.onRuntimeOutput(activity(false))
-    expect(entry.status).toBe('idle')
+    expect(entry.status).toBe('turn_error')
+    expect(entry.subagentActive).toBe(false)
   })
 
   it('stores and broadcasts the signal so the session timeline can show it', () => {

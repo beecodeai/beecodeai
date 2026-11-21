@@ -814,7 +814,7 @@ export class DaemonTunnelRegistry {
           and(
             eq(sessions.computerId, input.computerId),
             eq(sessions.desiredState, 'active'),
-            inArray(sessions.lastStatus, ['preparing', 'turn_running']),
+            inArray(sessions.lastStatus, ['preparing', 'turn_running', 'background_running']),
           ),
         )
         .returning()

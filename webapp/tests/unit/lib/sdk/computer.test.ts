@@ -234,7 +234,7 @@ describe('Computer SDK HTTP contract', () => {
           pids: { current: 3, max: 4 },
           breaker: { state: 'normal', dimension: null, since: null },
           activity: {
-            status: 'turn-running',
+            status: 'turn_running',
             runtimeOutputAgeMs: 1200,
             turnAgeMs: 3400,
             idleDeadlineMs: null,

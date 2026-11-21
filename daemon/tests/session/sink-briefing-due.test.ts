@@ -53,6 +53,14 @@ function activity(active: boolean) {
   }
 }
 
+function jobActivity(active: boolean) {
+  return {
+    raw: { type: 'JobActivityChanged', active },
+    normalized: [],
+    rawContentType: 'control_fact' as const,
+  }
+}
+
 function turnStarted() {
   return { raw: { type: 'TurnStarted' }, normalized: [], rawContentType: 'control_fact' as const }
 }
@@ -126,6 +134,34 @@ describe('briefing due trigger', () => {
     target.onRuntimeOutput(turnEnded('turn-error'))
 
     expect(onBriefingDueCandidate).not.toHaveBeenCalled()
+  })
+
+  it('checks when the last subagent ends after a failed turn', () => {
+    const onBriefingDueCandidate = vi.fn()
+    const target = sink(onBriefingDueCandidate)
+
+    target.onRuntimeOutput(activity(true))
+    target.onRuntimeOutput(turnStarted())
+    target.onRuntimeOutput(turnEnded('turn-error'))
+    expect(onBriefingDueCandidate).not.toHaveBeenCalled()
+
+    target.onRuntimeOutput(activity(false))
+    expect(onBriefingDueCandidate).toHaveBeenCalledTimes(1)
+    expect(entry.status).toBe('turn_error')
+  })
+
+  it('checks when the last job ends after a failed turn', () => {
+    const onBriefingDueCandidate = vi.fn()
+    const target = sink(onBriefingDueCandidate)
+
+    target.onRuntimeOutput(jobActivity(true))
+    target.onRuntimeOutput(turnStarted())
+    target.onRuntimeOutput(turnEnded('turn-error'))
+    expect(onBriefingDueCandidate).not.toHaveBeenCalled()
+
+    target.onRuntimeOutput(jobActivity(false))
+    expect(onBriefingDueCandidate).toHaveBeenCalledTimes(1)
+    expect(entry.status).toBe('turn_error')
   })
 
   it('does not check when a subagent keeps the session running after the turn ends', () => {

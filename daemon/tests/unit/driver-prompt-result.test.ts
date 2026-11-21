@@ -380,7 +380,41 @@ describe('startPromptDriver (production)', () => {
   it('计数达阈值但 turn 运行中（非 idle）→ 不拦截，避免打断在途 turn', async () => {
     vi.stubEnv(AUTOMATIC_CONTEXT_RESET_ENV, '1')
     const registry = makeMockRegistry({
-      get: vi.fn(() => ({ status: 'turn-running' })),
+      get: vi.fn(() => ({
+        status: 'turn_running',
+        turnActive: true,
+        subagentActive: false,
+        jobActive: false,
+      })),
+      compactionCount: vi.fn(() => 2),
+    })
+    const requestContextReset = vi.fn(async () => ({ kind: 'reset' as const }))
+    session.prompt.mockResolvedValue({ disposition: 'accepted' })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      undefined,
+      false,
+      requestContextReset,
+    )
+    await handle.done
+
+    expect(requestContextReset).not.toHaveBeenCalled()
+    expect(session.prompt).toHaveBeenCalledTimes(1)
+  })
+
+  it('计数达阈值但 turn_error + 后台命令 → 不拦截，避免 reset 杀掉后台任务', async () => {
+    vi.stubEnv(AUTOMATIC_CONTEXT_RESET_ENV, '1')
+    const registry = makeMockRegistry({
+      get: vi.fn(() => ({
+        status: 'turn_error',
+        turnActive: false,
+        subagentActive: false,
+        jobActive: true,
+      })),
       compactionCount: vi.fn(() => 2),
     })
     const requestContextReset = vi.fn(async () => ({ kind: 'reset' as const }))

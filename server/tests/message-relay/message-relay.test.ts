@@ -180,7 +180,7 @@ describe('message relay', () => {
       type: 'subscribe-response',
       requestId: 'turn-error',
       ok: true,
-      result: { status: 'turn-error' },
+      result: { status: 'turn_error' },
     })
   })
   it('relays a SessionTerminated notice through the passthrough schema', async () => {

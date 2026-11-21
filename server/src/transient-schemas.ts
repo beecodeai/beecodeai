@@ -82,7 +82,7 @@ export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', 
   inbound({
     sessionId: z.number().int().positive(),
     runtimePresent: z.literal(true),
-    lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+    lastStatus: z.enum(['idle', 'turn_running', 'turn_error', 'background_running']),
     workdir: z.string().min(1),
     checkpoint: sessionCheckpointResponse,
   }),
@@ -681,9 +681,26 @@ export const resourceResponse = inbound({
         since: z.number().nullable(),
       }),
       activity: inbound({
+        // 旧 Daemon 发横线值（turn-running / turn-error），在这里一处归一成 snake；
+        // Webapp 只认 snake，下个版本删除横线兼容。
         status: z
-          .enum(['preparing', 'opening', 'idle', 'turn-running', 'turn-error', 'closing'])
-          .nullable(),
+          .enum([
+            'preparing',
+            'opening',
+            'idle',
+            'turn_running',
+            'turn_error',
+            'background_running',
+            'closing',
+            'turn-running',
+            'turn-error',
+          ])
+          .nullable()
+          .transform((value) => {
+            if (value === 'turn-running') return 'turn_running' as const
+            if (value === 'turn-error') return 'turn_error' as const
+            return value
+          }),
         runtimeOutputAgeMs: z.number().nullable(),
         turnAgeMs: z.number().nullable(),
         idleDeadlineMs: z.number().nullable(),

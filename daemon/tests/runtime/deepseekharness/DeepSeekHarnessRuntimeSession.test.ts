@@ -362,6 +362,12 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await expect(f.session.interrupt()).resolves.toEqual({ settled: true })
     expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
 
+    // DSH 只结束 turn、不再补 job/settled 时，中断返回前同步收口，避免会话停在后台任务。
+    expect(outputs.map((output) => output.raw)).toContainEqual({
+      type: 'JobActivityChanged',
+      active: false,
+    })
+
     await f.session.close()
     await done
   })

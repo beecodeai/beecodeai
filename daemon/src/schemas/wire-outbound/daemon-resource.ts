@@ -42,7 +42,15 @@ const SessionResourceSchema = z.object({
   }),
   activity: z.object({
     status: z
-      .enum(['preparing', 'opening', 'idle', 'turn-running', 'turn-error', 'closing'])
+      .enum([
+        'preparing',
+        'opening',
+        'idle',
+        'turn_running',
+        'turn_error',
+        'background_running',
+        'closing',
+      ])
       .nullable(),
     runtimeOutputAgeMs: z.number().nullable(),
     turnAgeMs: z.number().nullable(),

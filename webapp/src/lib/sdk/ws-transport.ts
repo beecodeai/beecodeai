@@ -49,8 +49,9 @@ export interface WsTransportConfig {
 export type SessionRelayStatus =
   | 'preparing'
   | 'idle'
-  | 'turn-running'
-  | 'turn-error'
+  | 'turn_running'
+  | 'turn_error'
+  | 'background_running'
   | 'ended'
   | 'failed'
 

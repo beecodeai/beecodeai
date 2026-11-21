@@ -85,13 +85,24 @@ function terminated(reason: string, closeCause?: string, status?: string): Fact 
 }
 
 describe('shouldContinueFromFacts', () => {
-  it('graceful-turn-running -> continue', async () => {
+  // 旧 Daemon 写进 Message Store 的是横线值；归一后按 turn_running 处理，仍要续跑。
+  it('legacy graceful-turn-running -> continue after normalization', async () => {
     expect(
       await decide([
         started,
         consumed,
         interrupted,
         terminated('closed', 'daemon_shutdown', 'turn-running'),
+      ]),
+    ).toBe(true)
+  })
+  it('graceful-turn_running -> continue', async () => {
+    expect(
+      await decide([
+        started,
+        consumed,
+        interrupted,
+        terminated('closed', 'daemon_shutdown', 'turn_running'),
       ]),
     ).toBe(true)
   })

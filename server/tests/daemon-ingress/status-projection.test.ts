@@ -106,6 +106,20 @@ beforeEach(async () => {
       createdAt: 1,
       updatedAt: 1,
     },
+    {
+      id: 7,
+      taskId: 7,
+      agentId: 7,
+      computerId: 1,
+      teamId: 1,
+      ownerUserId: 1,
+      repoId: 1,
+      desiredState: 'active',
+      lastStatus: 'background_running',
+      lastStatusAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    },
   ])
 })
 
@@ -142,13 +156,15 @@ describe('Computer status projection', () => {
       { id: 4, lastStatus: 'ended' },
       { id: 5, lastStatus: 'failed' },
       { id: 6, lastStatus: 'failed' },
+      { id: 7, lastStatus: 'failed' },
     ])
-    expect(published).toHaveLength(3)
+    expect(published).toHaveLength(4)
     expect(published).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'session.updated', sessionId: 3, taskId: 3 }),
         expect.objectContaining({ type: 'session.updated', sessionId: 5, taskId: 5 }),
         expect.objectContaining({ type: 'session.updated', sessionId: 6, taskId: 6 }),
+        expect.objectContaining({ type: 'session.updated', sessionId: 7, taskId: 7 }),
       ]),
     )
   })

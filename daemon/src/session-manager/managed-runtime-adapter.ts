@@ -53,6 +53,7 @@ interface ManagedRuntimeRegistry {
   discardOpeningSession(sessionId: number): void
   discardWorkerSetupSession(sessionId: number): void
   close(sessionId: number, options: { closeCause: string }): Promise<unknown>
+  settleBackgroundAfterInterrupt(sessionId: number): void
   get(sessionId: number):
     | {
         status: string
@@ -321,9 +322,11 @@ export async function openManagedRuntime(
     workdir: options.workdir,
     runtimeType: options.materialization.context.agent.runtimeType,
     status: () => {
+      // 会话状态统一 snake；运行时适配器内部的 status 是另一套生命周期值，不在这里暴露。
       const status = registry.get(sessionId)?.status
-      if (status === 'turn-running') return 'turn_running'
-      if (status === 'turn-error') return 'turn_error'
+      if (status === 'turn_running') return 'turn_running'
+      if (status === 'turn_error') return 'turn_error'
+      if (status === 'background_running') return 'background_running'
       return 'idle'
     },
     isClosing: () => registry.get(sessionId)?.status === 'closing',
@@ -331,6 +334,8 @@ export async function openManagedRuntime(
       const entry = registry.get(sessionId)
       if (!entry) throw new Error(`managed Runtime ${sessionId} is unavailable`)
       await entry.session.interrupt()
+      // 中断已受理：worker 可能不再补后台活动的结束事实，这里直接收口状态。
+      registry.settleBackgroundAfterInterrupt(sessionId)
     },
     getContextUsage: async () => {
       const entry = registry.get(sessionId)

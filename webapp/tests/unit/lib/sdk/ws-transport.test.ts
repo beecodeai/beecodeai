@@ -624,11 +624,11 @@ describe('WsTransport — subscribe RPC (v4.2)', () => {
       type: 'subscribe-response',
       requestId,
       ok: true,
-      result: { status: 'turn-running' },
+      result: { status: 'turn_running' },
     })
 
     const result: SubscribeResult = await promise
-    expect(result).toEqual({ status: 'turn-running' })
+    expect(result).toEqual({ status: 'turn_running' })
   })
 
   it('subscribe-response ok:false 时 Promise reject 为 SdkError，code/message 正确', async () => {
@@ -910,10 +910,10 @@ describe('WsTransport — response 路由', () => {
       type: 'subscribe-response',
       requestId: idA,
       ok: true,
-      result: { status: 'turn-running' },
+      result: { status: 'turn_running' },
     })
 
-    await expect(pA).resolves.toEqual({ status: 'turn-running' })
+    await expect(pA).resolves.toEqual({ status: 'turn_running' })
     await expect(pB).resolves.toEqual({ status: 'idle' })
     await expect(pC).resolves.toBeUndefined()
   })

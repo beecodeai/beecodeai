@@ -4,6 +4,7 @@ const states = [
   'starting',
   'idle',
   'running',
+  'background',
   'stopping',
   'closed',
   'ended',
@@ -16,7 +17,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post(`${process.env.PLAYWRIGHT_SERVER_URL}/__test/session-visuals`)
 })
 
-test('renders eight icon-only Session states and keeps long names inside narrow layouts', async ({
+test('renders nine icon-only Session states and keeps long names inside narrow layouts', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 760 })
@@ -61,9 +62,17 @@ test('renders eight icon-only Session states and keeps long names inside narrow 
 
   const visibleCanonicalLabels = await indicators.evaluateAll((items) =>
     items.flatMap((item) =>
-      ['启动中', '空闲', '运行中', '停止中', '已关闭', '已结束', '异常', '状态未知'].filter(
-        (label) => item.textContent?.includes(label),
-      ),
+      [
+        '启动中',
+        '空闲',
+        '运行中',
+        '后台任务',
+        '停止中',
+        '已关闭',
+        '已结束',
+        '异常',
+        '状态未知',
+      ].filter((label) => item.textContent?.includes(label)),
     ),
   )
   expect(visibleCanonicalLabels).toEqual([])

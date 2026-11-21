@@ -217,6 +217,7 @@ export class SessionServerClient {
         | 'idle'
         | 'turn_running'
         | 'turn_error'
+        | 'background_running'
         | 'ended'
         | 'failed'
     }>,

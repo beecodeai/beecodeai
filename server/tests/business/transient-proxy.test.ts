@@ -1036,6 +1036,54 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
   expect(calls.find((call) => call.path.endsWith('/runtime/resource'))?.body).toEqual({})
 })
 
+it('normalizes the legacy kebab activity status from an old Daemon', async () => {
+  daemonHandler = (path) => {
+    if (path === '/api/daemon/runtime/resource')
+      return {
+        body: {
+          isolation: 'noop',
+          fallbackReason: null,
+          guard: {
+            psi: { memory: 'unavailable', io: 'unavailable' },
+            limits: { cpuCores: 1, memoryHighBytes: 2, memoryMaxBytes: 3 },
+          },
+          disk: { status: 'unavailable', path: '', error: 'unavailable' },
+          btrfs: { health: { status: 'not_btrfs', path: '/data/tasks' } },
+          thermal: { sensors: [] },
+          activeSessionCount: 1,
+          sessions: [
+            {
+              sessionId: 1,
+              taskId: 1,
+              agentId: 1,
+              runtimeType: 'claude',
+              taskTitle: null,
+              agentName: null,
+              isolation: 'noop',
+              cpu: { cores: 0, quotaCores: 1, throttleRatio: 0 },
+              memory: { currentBytes: 0, peakBytes: 0, maxBytes: 1, oomKilled: false },
+              io: { readBps: 0, writeBps: 0 },
+              pids: { current: 0, max: 1 },
+              breaker: { state: 'normal', dimension: null, since: null },
+              activity: {
+                status: 'turn-running',
+                runtimeOutputAgeMs: 100,
+                turnAgeMs: 200,
+                idleDeadlineMs: null,
+              },
+            },
+          ],
+          heavyWorkloads: [],
+        },
+      }
+    return { status: 404, body: { code: 'MethodNotFound', message: 'missing' } }
+  }
+
+  const resource = await rpc('computer/resource', { id: 1 })
+  expect(resource.response.status).toBe(200)
+  expect(resource.body.sessions[0].activity.status).toBe('turn_running')
+})
+
 it('keeps the usage report when the daemon exceeds the shared default budget', async () => {
   const original = daemonHandler
   daemonHandler = async (path, body) => {

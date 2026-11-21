@@ -16,7 +16,7 @@ const session = {
   pids: { current: 3, max: 10 },
   breaker: { state: 'interrupted' as const, dimension: 'cpu', since: 1 },
   activity: {
-    status: 'turn-running' as const,
+    status: 'turn_running' as const,
     runtimeOutputAgeMs: 1200,
     turnAgeMs: 3400,
     idleDeadlineMs: null,
@@ -53,6 +53,28 @@ describe('SessionResourceRow', () => {
     fireEvent.click(screen.getByTitle('关闭对话并释放资源'))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows background task with the last output age', () => {
+    render(
+      <SessionResourceRow
+        session={{
+          ...session,
+          activity: {
+            status: 'background_running',
+            runtimeOutputAgeMs: 30_000,
+            turnAgeMs: null,
+            idleDeadlineMs: null,
+          },
+        }}
+        taskReference="BeeCodeAI#201"
+        agentName="Builder Agent"
+        closing={false}
+        onClick={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('后台任务 · 输出 30 秒前')).toBeInTheDocument()
   })
 
   it('prioritizes the idle deadline over old output age', () => {

@@ -102,6 +102,20 @@ describe('daemon Session local operations HTTP', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
+  it('interrupts a session while background work is still running', async () => {
+    const interrupt = vi.fn(async () => undefined)
+    const { port } = await start(
+      { status: () => 'background_running', interrupt, close: async () => undefined },
+      { deadlineMs: 100 },
+    )
+
+    await expect(post(port, 'daemon/session/interrupt')).resolves.toMatchObject({
+      status: 200,
+      body: { interrupted: true },
+    })
+    expect(interrupt).toHaveBeenCalledTimes(1)
+  })
+
   it('checks turn_running inside the lane instead of reporting a stale interrupt success', async () => {
     let status: 'idle' | 'turn_running' = 'turn_running'
     let release!: () => void

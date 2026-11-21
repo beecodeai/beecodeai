@@ -10,6 +10,7 @@ type Status =
   | 'idle'
   | 'turn_running'
   | 'turn_error'
+  | 'background_running'
   | 'ended'
   | 'failed'
 
@@ -76,8 +77,12 @@ export class StatusProjector {
           continue
         }
         // 当前实例心跳缺席且中心认为仍在途：旧 Runtime 已不存在，收口为 failed。
-        // 其余（idle/failed/turn_error/ended/null）保留中心已确认状态。
-        if (row.lastStatus === 'preparing' || row.lastStatus === 'turn_running') {
+        // 后台任务也随 Daemon 中断，按在途处理；其余（idle/failed/turn_error/ended/null）保留中心已确认状态。
+        if (
+          row.lastStatus === 'preparing' ||
+          row.lastStatus === 'turn_running' ||
+          row.lastStatus === 'background_running'
+        ) {
           nextStatus.set(row.id, 'failed')
         }
       }

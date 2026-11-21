@@ -17,8 +17,9 @@ const ACTIVITY_LABEL = {
   preparing: '准备中',
   opening: '启动中',
   idle: '空闲',
-  'turn-running': '运行中',
-  'turn-error': '运行异常',
+  turn_running: '运行中',
+  turn_error: '运行异常',
+  background_running: '后台任务',
   closing: '关闭中',
 } as const
 
@@ -26,7 +27,7 @@ function activityText(session: DaemonResourceSession): string | null {
   const { activity } = session
   if (activity.status === null) return null
   let suffix: string | null = null
-  if (activity.status === 'turn-running' && activity.turnAgeMs !== null) {
+  if (activity.status === 'turn_running' && activity.turnAgeMs !== null) {
     suffix = `${Math.max(0, Math.floor(activity.turnAgeMs / 1000))} 秒`
   } else if (activity.status === 'idle' && activity.idleDeadlineMs !== null) {
     suffix = `剩余 ${Math.max(0, Math.ceil((activity.idleDeadlineMs - Date.now()) / 1000))} 秒`

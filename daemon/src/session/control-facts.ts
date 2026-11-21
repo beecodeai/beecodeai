@@ -12,12 +12,14 @@ export const SESSION_TERMINATED = 'SessionTerminated' as const
 export const INPUT_CONSUMED = 'InputConsumed' as const
 /**
  * 会话是否有活跃后台子代理（durable control fact，内部状态信号）。
- * 只在 0 → >0 / >0 → 0 跃迁时各产一条；不投影给客户端，只驱动会话状态。
+ * 只在 0 → >0 / >0 → 0 跃迁时各产一条；不投影给客户端，用于在回合结束后
+ * 进入 / 退出 background_running。
  */
 export const SUBAGENT_ACTIVITY_CHANGED = 'SubagentActivityChanged' as const
 /**
  * 会话是否有活跃的后台命令（DSH job；durable control fact，内部状态信号）。
- * 只在 0 → >0 / >0 → 0 跃迁时各产一条；不投影给客户端，只驱动会话状态。
+ * 只在 0 → >0 / >0 → 0 跃迁时各产一条；不投影给客户端，用于在回合结束后
+ * 进入 / 退出 background_running。
  */
 export const JOB_ACTIVITY_CHANGED = 'JobActivityChanged' as const
 /**

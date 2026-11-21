@@ -5,7 +5,7 @@
  *   TurnStarted / InputConsumed / TurnEnded / SessionTerminated。
  * 规则（任务 43964 提案 3.3，v12 起为防遮蔽的扫描版）：
  *   A. 最后一条终态之后又开了新一代：该代存在未收口 turn 则续跑；
- *   B. 从新到旧扫描每一条 daemon_shutdown 终态：它关闭时正在跑（closeInfo.status=turn-running）
+ *   B. 从新到旧扫描每一条 daemon_shutdown 终态：它关闭时正在跑（closeInfo.status=turn_running）
  *      或它那一代存在未收口输入，且它之后没有出现过任何 TurnEnded（中断未被恢复后的
  *      turn 收口）→ 续跑。B 覆盖被后续终态遮蔽的中断（双重优雅停机、恢复期 OOM、
  *      续跑提示已写但 InputConsumed 未落）；
@@ -58,6 +58,19 @@ export function terminalNotice(content: unknown): string | null {
   return null
 }
 
+/**
+ * 旧 Daemon 写进 Message Store 的 closeInfo.status 是横线值；读取时归一成当前 snake 值。
+ *
+ * 旧的 `turn-running` 同时覆盖两种情况：关闭时 turn 在跑，或旧版本把「turn 已结束、
+ * 后台命令/子代理在跑」也撑成了 turn-running。迁移期统一按旧行为续跑一次，接受这次
+ * 多余续跑；要精确区分得读旧事实里的 TurnEnded.interrupted，成本更高，不做。
+ */
+function normalizeCloseStatus(status: string): string {
+  if (status === 'turn-running') return 'turn_running'
+  if (status === 'turn-error') return 'turn_error'
+  return status
+}
+
 function isResourceKill(fact: RawLifecycleFact): boolean {
   return fact.closeCause !== undefined && RESOURCE_KILL_CAUSES.has(fact.closeCause)
 }
@@ -108,7 +121,9 @@ function readRawLifecycleFacts(messages: readonly SessionMessage[]): RawLifecycl
       type,
       ...(typeof record.reason === 'string' ? { reason: record.reason } : {}),
       ...(closeCause === undefined ? {} : { closeCause }),
-      ...(typeof closeInfo?.status === 'string' ? { closeStatus: closeInfo.status } : {}),
+      ...(typeof closeInfo?.status === 'string'
+        ? { closeStatus: normalizeCloseStatus(closeInfo.status) }
+        : {}),
       ...(notice === null ? {} : { notice }),
       ...(record.interrupted === true ? { interrupted: true } : {}),
     })
@@ -156,7 +171,7 @@ export function shouldContinueFromFacts(messages: readonly SessionMessage[]): bo
         (previousTerminal === undefined || fact.seq > previousTerminal.seq) &&
         fact.seq <= terminal.seq,
     )
-    const interrupted = terminal.closeStatus === 'turn-running' || isOpen(generation)
+    const interrupted = terminal.closeStatus === 'turn_running' || isOpen(generation)
     if (!interrupted) continue
     // 只要之后出现过任何 TurnEnded，就说明这次中断已被一轮（恢复后的）turn 收口。
     const closedAfter = facts.some((fact) => fact.type === TURN_ENDED && fact.seq > terminal.seq)
@@ -191,7 +206,7 @@ export function shouldRecoverResourceKillFromFacts(messages: readonly SessionMes
   )
   const lastEnded = [...generation].reverse().find((fact) => fact.type === TURN_ENDED)
   const interrupted =
-    last.closeStatus === 'turn-running' || isOpen(generation) || lastEnded?.interrupted === true
+    last.closeStatus === 'turn_running' || isOpen(generation) || lastEnded?.interrupted === true
   if (!interrupted) return false
 
   let resourceTerminals = 0

@@ -43,8 +43,10 @@ export type SessionEntryStatus =
   | 'preparing'
   | 'opening'
   | 'idle'
-  | 'turn-running'
-  | 'turn-error'
+  | 'turn_running'
+  | 'turn_error'
+  /** 回合已结束，后台命令或后台子代理仍在跑。 */
+  | 'background_running'
   | 'closing'
 
 export type ProjectedSessionLifecycleEvent =
@@ -116,9 +118,9 @@ export interface SessionEntry {
   status: SessionEntryStatus
   /** 主会话自己的 turn 是否在跑；与后台子代理活跃性分开记账。 */
   turnActive: boolean
-  /** 是否有活跃后台子代理（只有 DSH 会置 true）；有子代理时不显示空闲。 */
+  /** 是否有活跃后台子代理（只有 DSH 会置 true）；回合结束后仍有子代理时显示 background_running。 */
   subagentActive: boolean
-  /** 是否有活跃后台命令（DSH job）；有命令时不显示空闲。 */
+  /** 是否有活跃后台命令（DSH job）；回合结束后仍有命令时显示 background_running。 */
   jobActive: boolean
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
   openingPromise?: Promise<void>
@@ -180,6 +182,18 @@ export interface OpenSessionArgs {
   agentId: number
   taskId: number
   firstPromptContext?: FirstPromptContext
+}
+
+/**
+ * 会话是否有开展中的工作：回合、后台子代理、后台命令。
+ *
+ * 生命周期判定（空闲回收、自动上下文重置、停滞检测、收口触发）用它，
+ * 不要用展示状态：turn_error 时仍可能有后台工作在跑。
+ */
+export function hasActiveWork(
+  entry: Pick<SessionEntry, 'turnActive' | 'subagentActive' | 'jobActive'>,
+): boolean {
+  return entry.turnActive || entry.subagentActive || entry.jobActive
 }
 
 export interface OpenWorkerSessionArgs {

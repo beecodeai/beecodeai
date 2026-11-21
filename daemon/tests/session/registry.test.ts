@@ -1044,3 +1044,71 @@ describe('message resource failure cleanup', () => {
     )
   })
 })
+
+describe('background work lifecycle decisions', () => {
+  it('lists sessions with an active turn or subagent even when the status is turn_error', () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const entry = registry.openSession({
+      sessionId: 500001,
+      runtimeSession: makeMockRuntimeSession(),
+    })
+
+    entry.status = 'turn_error'
+    entry.subagentActive = true
+    expect(registry.listTurnRunningEntries()).toContain(entry)
+
+    entry.subagentActive = false
+    expect(registry.listTurnRunningEntries()).not.toContain(entry)
+
+    entry.turnActive = true
+    entry.status = 'turn_running'
+    expect(registry.listTurnRunningEntries()).toContain(entry)
+  })
+
+  it('settles background activity after an accepted interrupt', () => {
+    const onStatusChange = vi.fn()
+    const registry = new SessionRegistry({ idleTimeoutMs: 0, onStatusChange })
+    const entry = registry.openSession({
+      sessionId: 500003,
+      runtimeSession: makeMockRuntimeSession(),
+    })
+    entry.status = 'background_running'
+    entry.jobActive = true
+    entry.subagentActive = true
+
+    registry.settleBackgroundAfterInterrupt(500003)
+
+    expect(entry.status).toBe('idle')
+    expect(entry.jobActive).toBe(false)
+    expect(entry.subagentActive).toBe(false)
+    expect(onStatusChange).toHaveBeenCalledWith(500003, 'idle')
+  })
+
+  it('does not arm the idle timeout while a background command is active', () => {
+    vi.useFakeTimers()
+    try {
+      const registry = new SessionRegistry({ idleTimeoutMs: 100 })
+      const entry = registry.openSession({
+        sessionId: 500002,
+        runtimeSession: makeMockRuntimeSession(),
+      })
+      const closeSpy = vi.spyOn(registry, 'close').mockResolvedValue(undefined)
+      const scheduleIdleCheck = (
+        registry as unknown as { scheduleIdleCheck(sessionId: number): void }
+      ).scheduleIdleCheck.bind(registry)
+
+      entry.status = 'idle'
+      entry.jobActive = true
+      scheduleIdleCheck(500002)
+      vi.advanceTimersByTime(500)
+      expect(closeSpy).not.toHaveBeenCalled()
+
+      entry.jobActive = false
+      scheduleIdleCheck(500002)
+      vi.advanceTimersByTime(500)
+      expect(closeSpy).toHaveBeenCalledWith(500002, { closeCause: 'idle_timeout' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

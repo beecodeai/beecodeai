@@ -296,6 +296,7 @@ const visualSessions = [
   ['ended', 'ended', 'abandon', 1],
   ['failed', 'active', 'task_lifecycle', 1],
   ['idle', 'active', 'task_lifecycle', 2],
+  ['background_running', 'active', 'task_lifecycle', 1],
 ].map(([lastStatus, desiredState, desiredReason, computerId], index) => ({
   id: 201 + index,
   taskId: 81,
@@ -2215,7 +2216,9 @@ const server = http
     if (sessionVisuals && req.url === '/api/session/status') {
       const session = visualSessions.find((item) => item.id === params.sessionId)
       if (!session) return send(res, 404, { code: 'SessionNotFound', message: 'not found' })
-      if (['idle', 'turn_running', 'turn_error'].includes(session.lastStatus)) {
+      if (
+        ['idle', 'turn_running', 'turn_error', 'background_running'].includes(session.lastStatus)
+      ) {
         return send(res, 200, {
           sessionId: session.id,
           runtimePresent: true,

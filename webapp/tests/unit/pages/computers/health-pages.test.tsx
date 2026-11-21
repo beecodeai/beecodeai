@@ -58,7 +58,7 @@ const session = {
   pids: { current: 3, max: 10 },
   breaker: { state: 'closed' as const, dimension: null, since: null },
   activity: {
-    status: 'turn-running' as const,
+    status: 'turn_running' as const,
     runtimeOutputAgeMs: 1200,
     turnAgeMs: 3400,
     idleDeadlineMs: null,

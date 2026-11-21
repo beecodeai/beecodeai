@@ -21,15 +21,16 @@ import { normalizedSessionMessageToSequencedEvent } from './normalized-message-e
 import { terminalNotice } from './restart-continuation'
 import { attachMessageProjection, createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
-import type {
-  OpenSessionArgs,
-  OpenWorkerSessionArgs,
-  ProjectedSessionLifecycleEvent,
-  SessionCloseCause,
-  SessionCloseInfo,
-  SessionEntry,
-  SessionEntryStatus,
-  SessionRegistryOptions,
+import {
+  hasActiveWork,
+  type OpenSessionArgs,
+  type OpenWorkerSessionArgs,
+  type ProjectedSessionLifecycleEvent,
+  type SessionCloseCause,
+  type SessionCloseInfo,
+  type SessionEntry,
+  type SessionEntryStatus,
+  type SessionRegistryOptions,
 } from './types'
 
 export type { SessionRegistryOptions } from './types'
@@ -38,8 +39,9 @@ const SESSION_STATUS_LABELS: Record<SessionEntryStatus, string> = {
   preparing: '准备中',
   opening: '启动中',
   idle: '空闲',
-  'turn-running': '轮次执行中',
-  'turn-error': '轮次出错',
+  turn_running: '轮次执行中',
+  turn_error: '轮次出错',
+  background_running: '后台任务运行中',
   closing: '关闭中',
 }
 
@@ -341,11 +343,34 @@ export class SessionRegistry {
     return () => this.projectedLifecycleListeners.delete(listener)
   }
 
-  /** 列出所有 status === 'turn-running' 的 entry（供 StallDetector 遍历） */
+  /**
+   * 中断已受理：worker/adapter 可能不再补 job/settled 或子代理结束事件，
+   * 直接收口后台活动，避免会话永久停在 background_running。
+   */
+  settleBackgroundAfterInterrupt(sessionId: number): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry) return
+    if (!entry.jobActive && !entry.subagentActive) return
+    entry.jobActive = false
+    entry.subagentActive = false
+    if (entry.status === 'background_running') {
+      entry.status = 'idle'
+      this.publishStatus(sessionId, 'idle')
+    }
+    this.scheduleIdleCheck(sessionId)
+  }
+
+  /**
+   * 列出有活动工作（回合或后台子代理）的 entry，供 StallDetector 遍历。
+   *
+   * 按活动标志取，不按展示状态取：turn_error 时仍可能有子代理在跑；
+   * 正在关闭的 session 排除，避免对已进入关闭流程的会话动手。
+   */
   listTurnRunningEntries(): SessionEntry[] {
     const result: SessionEntry[] = []
     for (const entry of this.entries.values()) {
-      if (entry.status === 'turn-running') result.push(entry)
+      if (entry.status === 'closing') continue
+      if (entry.turnActive || entry.subagentActive) result.push(entry)
     }
     return result
   }
@@ -442,14 +467,14 @@ export class SessionRegistry {
   /** 创建并启动一个新 session（复用占位 entry 或新建）。 */
   openSession(args: OpenSessionArgs): SessionEntry {
     const existing = this.entries.get(args.sessionId)
-    // 如果有占位 entry（status 为 preparing / opening / turn-running），复用它。
+    // 如果有占位 entry（status 为 preparing / opening / turn_running），复用它。
     // turnQueue 必须已由 attachTurnQueue 挂载 —— startSession 会断言，未挂载则抛错。
-    // turn-running 状态：SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景竞态）。
+    // turn_running 状态：SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景竞态）。
     if (
       existing &&
       (existing.status === 'preparing' ||
         existing.status === 'opening' ||
-        existing.status === 'turn-running')
+        existing.status === 'turn_running')
     ) {
       existing.agentId = args.agentId
       existing.taskId = args.taskId
@@ -796,7 +821,7 @@ export class SessionRegistry {
     )
     entry.session = session
     // 如果 Runtime 在 createSession 期间已经宣告 turn 开始（reopen 竞态），不要覆盖为 idle。
-    if (entry.status !== 'turn-running') {
+    if (entry.status !== 'turn_running') {
       entry.status = 'idle'
     }
     this.scheduleIdleCheck(args.sessionId)
@@ -1374,8 +1399,8 @@ export class SessionRegistry {
     if (
       entry.status === 'preparing' ||
       entry.status === 'opening' ||
-      entry.status === 'turn-running' ||
-      entry.status === 'closing'
+      entry.status === 'closing' ||
+      hasActiveWork(entry)
     ) {
       this.idleTimers.cancel(sessionId)
       return
@@ -1387,7 +1412,7 @@ export class SessionRegistry {
         current.status === 'preparing' ||
         current.status === 'opening' ||
         current.status === 'closing' ||
-        current.status === 'turn-running'
+        hasActiveWork(current)
       ) {
         return
       }

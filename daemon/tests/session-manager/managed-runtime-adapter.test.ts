@@ -132,7 +132,7 @@ describe('openManagedRuntime', () => {
       reg.openWorkerSession.mock.invocationCallOrder[0]!,
     )
     expect(runtime.workdir).toBe('/tmp/workdir')
-    reg.get.mockReturnValue({ status: 'turn-error' })
+    reg.get.mockReturnValue({ status: 'turn_error' })
     expect(runtime.status()).toBe('turn_error')
     reg.get.mockReturnValue({
       status: 'idle',

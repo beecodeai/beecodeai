@@ -202,8 +202,9 @@ export async function openRelay(
       {
         preparing: 'preparing',
         idle: 'idle',
-        turn_running: 'turn-running',
-        turn_error: 'turn-error',
+        turn_running: 'turn_running',
+        turn_error: 'turn_error',
+        background_running: 'background_running',
         ended: 'ended',
         failed: 'failed',
         not_running: 'idle',
