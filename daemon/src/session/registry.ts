@@ -153,7 +153,7 @@ export class SessionRegistry {
   /**
    * 本 active run 已成功压缩次数。物化时从 message store 重建（部分索引，O(1)），
    * 之后每投影到一条 context_compaction 标记 +1（sink 的 broadcast 单点）。
-   * driver 在 turn 启动前据此判断是否请求上下文重置。
+   * 用量提醒据此识别压缩周期，重置请求据此记录压缩次数。
    */
   compactionCount(sessionId: number): number {
     return this.entries.get(sessionId)?.compactionCount ?? 0

@@ -1,14 +1,8 @@
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager } from '../runtime/manager'
-import {
-  CONTEXT_RESET_THRESHOLD,
-  type ContextResetOutcome,
-  isAutomaticContextResetEnabled,
-} from '../session/context-reset'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
-import { hasActiveWork } from '../session/types'
 import { consumeEvents, type EventBatch } from './event-consumer'
 import type { FirstPromptContext } from './event-first-prompt'
 
@@ -23,7 +17,6 @@ export function startDriver(
   onCommitted?: (maxEventId: number) => void,
   onFailure?: (error: unknown) => void | Promise<void>,
   runtimeSupportsSteer = false,
-  requestContextReset?: (sessionId: number) => Promise<ContextResetOutcome>,
 ): void {
   const promptStream = consumeEvents({
     sessionId,
@@ -40,7 +33,6 @@ export function startDriver(
     writeUserPrompt,
     onFailure,
     runtimeSupportsSteer,
-    requestContextReset,
   )
   registry.setPromptDriver(sessionId, driverHandle)
   void driverHandle.done.catch(async (err) => {
@@ -78,7 +70,6 @@ export function startPromptDriver(
   writeUserPrompt = true,
   onFailure?: (error: unknown) => void | Promise<void>,
   runtimeSupportsSteer = false,
-  requestContextReset?: (sessionId: number) => Promise<ContextResetOutcome>,
 ): PromptDriverHandle {
   let cancelled = false
   const abort = new AbortController()
@@ -96,33 +87,7 @@ export function startPromptDriver(
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
-        // 自动上下文重置（默认关闭，见 isAutomaticContextResetEnabled()，
-        // 环境变量 BEECODEAI_AUTOMATIC_CONTEXT_RESET=1 才启用）：只在没有活动工作
-        // （turn、子代理、后台命令都不在跑）、且本 active run 成功压缩次数达到阈值时触发。
-        // 命中则不消费该 batch、不 writeUserPrompt、不 prompt、不 commit；由 Server 结束旧
-        // Session 并强制新建。
-        // 不能只看 turn_running：turn_error + 后台任务时 reset 会杀掉后台命令/子代理。
-        const gateEntry = registry.get(sessionId)
-        if (
-          isAutomaticContextResetEnabled() &&
-          gateEntry !== undefined &&
-          // 关闭中的会话不重置；按活动标志判断，turn_error + 后台任务也不能被 reset 杀掉。
-          gateEntry.status !== 'closing' &&
-          !hasActiveWork(gateEntry) &&
-          registry.compactionCount(sessionId) >= CONTEXT_RESET_THRESHOLD
-        ) {
-          const outcome: ContextResetOutcome = requestContextReset
-            ? await requestContextReset(sessionId)
-            : { kind: 'failed', reason: 'context reset handler is not configured' }
-          if (outcome.kind === 'failed') {
-            await fail(`context reset failed: ${outcome.reason}`, new Error(outcome.reason))
-          }
-          // reset / already_ended / not_applicable：停止持有该 turn，批量保持未消费、未提交。
-          return
-        }
-
         // 批次已取走，说明即将开启新 turn：让在途的回复提醒判定作废。
-        // 必须在上下文重置门之后——重置门命中时 batch 不消费、driver 直接返回，不算新 turn。
         registry.recordBatchDrained(sessionId)
 
         const settledBefore = registry.turnSettledCount(sessionId)

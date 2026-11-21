@@ -187,7 +187,7 @@ export interface OpenSessionArgs {
 /**
  * 会话是否有开展中的工作：回合、后台子代理、后台命令。
  *
- * 生命周期判定（空闲回收、自动上下文重置、停滞检测、收口触发）用它，
+ * 生命周期判定（空闲回收、停滞检测、收口触发）用它，
  * 不要用展示状态：turn_error 时仍可能有后台工作在跑。
  */
 export function hasActiveWork(

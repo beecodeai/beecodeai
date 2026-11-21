@@ -707,7 +707,7 @@ it('materializes assets by ID and redacts their secrets from logs', async () => 
 })
 
 describe('daemon/session/contextReset', () => {
-  // task/agent 由服务端从会话行推导，调用方不再传；观测三项可选。
+  // task/agent 由服务端从会话行推导，调用方不再传；观测字段（压缩次数）可选。
   const request = (overrides: Record<string, unknown> = {}) => ({
     sessionId: 1,
     compactionCount: 2,

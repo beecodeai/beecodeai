@@ -4,11 +4,7 @@ import { ServerRequestError } from '../../src/session-manager/server-client'
 
 const params = {
   sessionId: 1,
-  taskId: 1,
-  agentId: 1,
   compactionCount: 2,
-  contextWindow: null,
-  reloadEstimate: null,
 }
 
 describe('requestContextReset', () => {

@@ -83,7 +83,7 @@ steer 型 runtime 不等。
 daemon **不再**在提交 prompt 时乐观置 running（旧的 `registry.markTurnRunning` 已删除）；
 代价是连续 turn 之间有毫秒级 `idle` 空窗，换状态与事实严格一致。
 
-生命周期判定（空闲回收、自动上下文重置、停滞检测、收口触发）用
+生命周期判定（空闲回收、停滞检测、收口触发）用
 `turnActive || subagentActive || jobActive`（`SessionEntry` 的 `hasActiveWork`），
 不要用展示状态：`turn_error` 时仍可能有后台任务在跑。
 
@@ -95,7 +95,7 @@ daemon **不再**在提交 prompt 时乐观置 running（旧的 `registry.markTu
 
 改会话状态取值（新增、改名、删除）时，先列出这个值的全部消费者：
 `status ===` 判定、出站/入站 schema、心跳与资源接口映射、生命周期决策
-（空闲回收、自动重置、停滞检测、收口触发）。逐个推演每个新取值下的行为，再补组合用例；
+（空闲回收、停滞检测、收口触发）。逐个推演每个新取值下的行为，再补组合用例；
 不要只扫字符串出现的位置。`turn_error + 后台任务` 这类组合只有按消费者推演才会出现。
 
 ## 按代不变式（`lifecycle_invariant_check` 的口径）

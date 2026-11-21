@@ -532,10 +532,8 @@ const contextReset: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       sessionId: IdSchema,
-      // 以下三项只用于重置记录，不参与决策；缺省记 null。
+      // 只用于重置记录，不参与决策；缺省记 null。
       compactionCount: z.number().int().nonnegative().optional(),
-      contextWindow: z.number().int().positive().nullable().optional(),
-      reloadEstimate: z.number().int().nonnegative().nullable().optional(),
     }),
     raw,
   )
@@ -605,9 +603,8 @@ const contextReset: RpcHandler = async (ctx, raw) => {
   })
   // 结构化观测记录（校准 N、排查）；S 是本 handler 自己置 ended 的，planner 的 active 看不到它，
   // 因此必须显式 enqueue，才会 stop 旧 runtime、ensure 新会话。
-  // reloadBudget 当前为首屏重载 token 预算（upper bound），不是逐次实测；不可得的三项记 null。
   console.log(
-    `[context-reset] session=${p.sessionId} task=${resolvedTaskId} status=${outcome.status} count=${p.compactionCount ?? null} window=${p.contextWindow ?? null} reloadBudget=${p.reloadEstimate ?? null}`,
+    `[context-reset] session=${p.sessionId} task=${resolvedTaskId} status=${outcome.status} count=${p.compactionCount ?? null}`,
   )
   // reset 与 already_ended 都显式 enqueue（幂等）：S 是本 handler 自己置 ended 的，
   // planner 的 active 看不到它，不 enqueue 旧 runtime 不会被 stop；not_applicable 交给生命周期。

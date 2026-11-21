@@ -410,12 +410,8 @@ export type ReportAcknowledgement = z.infer<typeof reportAcknowledgementSchema>
 // ─── 上下文重置（daemon/session/contextReset，task 43979）─────────────────
 export const contextResetRequestSchema = z.object({
   sessionId: id,
-  // 以下三项只用于 Server 侧重置记录，不参与决策；缺省记 null。
-  // reloadEstimate 当前是 opening-history selector 的 token 预算（upper bound），不是逐次实测；
-  // 估算函数为 Buffer.byteLength/4，对中文 token 偏小，实际首屏 token 可能显著更大。
+  // 只用于 Server 侧重置记录，不参与决策；缺省记 null。
   compactionCount: z.number().int().nonnegative().optional(),
-  contextWindow: z.number().int().positive().nullable().optional(),
-  reloadEstimate: z.number().int().nonnegative().nullable().optional(),
 })
 export const contextResetResponseSchema = z.object({
   status: z.enum(['reset', 'already_ended', 'not_applicable']),

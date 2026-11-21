@@ -45,7 +45,6 @@ import {
 } from '../services/task-paths'
 import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
 import { buildWorkerInitialization } from '../services/worker-initialization'
-import { CONTEXT_RELOAD_TOKEN_BUDGET } from '../session/context-reset'
 import { SESSION_TERMINATED } from '../session/control-facts'
 import { SessionMessageReader, SessionMessageWriter } from '../session/message-store/sqlite-store'
 import type { SessionRegistry } from '../session/registry'
@@ -888,17 +887,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               (maxEventId) => coordinator.committed(sessionId, maxEventId),
               () => manager.failRuntime(sessionId),
               runtimeSupportsMidTurnInput(materialization.context.agent.runtimeType),
-              async (resetSessionId) => {
-                const entry = options.registry.get(resetSessionId)
-                if (!entry) return { kind: 'failed', reason: 'session entry missing' }
-                return requestContextReset(configuredClient(options), {
-                  sessionId: resetSessionId,
-                  compactionCount: options.registry.compactionCount(resetSessionId),
-                  // runtime/model 窗口未在本 seam 暴露，暂为 null（见 PR 说明）。
-                  contextWindow: null,
-                  reloadEstimate: CONTEXT_RELOAD_TOKEN_BUDGET,
-                })
-              },
             )
           },
           request,

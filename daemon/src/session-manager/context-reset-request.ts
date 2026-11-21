@@ -52,15 +52,13 @@ async function retryRpc<T>(operation: () => Promise<T>): Promise<T> {
 
 export interface ContextResetParams {
   sessionId: number
-  /** 以下三项只用于 Server 侧重置记录，不参与决策；不可得时省略，日志记 null。 */
+  /** 只用于 Server 侧重置记录，不参与决策；不可得时省略，日志记 null。 */
   compactionCount?: number
-  contextWindow?: number | null
-  reloadEstimate?: number | null
 }
 
 /**
  * 请求 Server 重置会话。成功返回 reset/already_ended/not_applicable；
- * 有界重试耗尽或不可重试错误返回 failed（driver 据此 markSessionFailed，不静默）。
+ * 有界重试耗尽或不可重试错误返回 failed（调用方记录失败，不静默）。
  */
 export async function requestContextReset(
   client: SessionServerClient,

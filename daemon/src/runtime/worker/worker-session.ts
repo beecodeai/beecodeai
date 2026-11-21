@@ -80,7 +80,7 @@ export type WorkerFailureCode =
   | 'RUNTIME_WORKER_EVENT_STREAM_FAILED'
   | 'RUNTIME_WORKER_INTERRUPT_FAILED'
   | 'RUNTIME_WORKER_START_FAILED'
-  /** 会话级失败（受理超时、上下文重置失败、driver 报错等），message 携带真实根因。 */
+  /** 会话级失败（受理超时、driver 报错等），message 携带真实根因。 */
   | 'RUNTIME_WORKER_SESSION_FAILED'
 
 export function appendWorkerFailureTerminal(options: {
