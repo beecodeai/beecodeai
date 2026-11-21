@@ -153,7 +153,7 @@ describe('SessionRegistry (Route S)', () => {
     expect(onStatusChange).toHaveBeenCalledWith(335153, 'idle')
   })
 
-  it('Runtime 宣告 turn 开始后状态推进到 turn-running 并广播 onStatusChange', async () => {
+  it('Runtime 宣告 turn 开始后状态推进到 turn_running 并广播 onStatusChange', async () => {
     const onStatusChange = vi.fn()
     const registry = new SessionRegistry({ idleTimeoutMs: 0, onStatusChange })
     registry.openSession({
@@ -162,8 +162,8 @@ describe('SessionRegistry (Route S)', () => {
     })
     onStatusChange.mockClear()
 
-    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn-running'))
-    expect(onStatusChange).toHaveBeenCalledWith(335153, 'turn-running')
+    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn_running'))
+    expect(onStatusChange).toHaveBeenCalledWith(335153, 'turn_running')
     expect(registry.get(335153)!.lastTurnAt).toBeDefined()
   })
 
@@ -205,7 +205,7 @@ describe('SessionRegistry (Route S)', () => {
       }),
     })
 
-    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn-running'))
+    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn_running'))
     const settled = registry.waitForTurnSettled(335153, 0)
     endTurn()
     await expect(settled).resolves.toBeUndefined()
@@ -434,9 +434,9 @@ describe('SessionRegistry (Route S)', () => {
     )
     // 不应走 SDK 死亡路径
     expect(onSessionDead).not.toHaveBeenCalled()
-    // session 仍保留在 registry（本次不关闭），状态为 turn-error
+    // session 仍保留在 registry（本次不关闭），状态为 turn_error
     expect(registry.get(335153)).toBeDefined()
-    expect(registry.get(335153)!.status).toBe('turn-error')
+    expect(registry.get(335153)!.status).toBe('turn_error')
   })
 
   it('onTurnError NOT invoked on a successful (completed) turn', async () => {
@@ -678,14 +678,14 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.get(335153)).toBeUndefined()
   })
 
-  it('does not close a turn-running session when the idle TTL elapses', async () => {
+  it('does not close a turn_running session when the idle TTL elapses', async () => {
     const running = new SessionRegistry({ idleTimeoutMs: 50 })
     running.openSession({ sessionId: 335153, runtimeSession: makeTurnStartingRuntimeSession() })
-    await vi.waitFor(() => expect(running.get(335153)!.status).toBe('turn-running'))
+    await vi.waitFor(() => expect(running.get(335153)!.status).toBe('turn_running'))
     await new Promise((resolve) => setTimeout(resolve, 80))
 
     expect(running.get(335153)).toBeDefined()
-    expect(running.get(335153)!.status).toBe('turn-running')
+    expect(running.get(335153)!.status).toBe('turn_running')
   })
 
   it('starts idle TTL after a turn completes rather than when the turn starts', async () => {
@@ -709,7 +709,7 @@ describe('SessionRegistry (Route S)', () => {
       }),
     })
 
-    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn-running'))
+    await vi.waitFor(() => expect(registry.get(335153)!.status).toBe('turn_running'))
     await new Promise((resolve) => setTimeout(resolve, 30))
     completeTurn()
     await new Promise((resolve) => setTimeout(resolve, 30))

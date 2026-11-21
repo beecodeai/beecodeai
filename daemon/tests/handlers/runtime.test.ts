@@ -387,10 +387,10 @@ describe('handleRuntimeInstall — wire contract', () => {
     setToolInstaller({ install } as unknown as ToolInstaller)
     try {
       await handleRuntimeInstall(makeCtx(), {
-        runtimeType: 'codebuddy',
+        runtimeType: 'qwencode',
         compat: { min: null, max: '2.1.289' },
       })
-      expect(install).toHaveBeenCalledWith('codebuddy', undefined)
+      expect(install).toHaveBeenCalledWith('qwencode', undefined)
     } finally {
       setToolInstaller(undefined)
     }
