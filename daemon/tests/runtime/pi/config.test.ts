@@ -8,7 +8,12 @@ vi.mock('../../../src/runtime/external-product', () => ({
   resolveExternalProduct: mocks.resolveExternalProduct,
 }))
 
-import { getPiVersion, resolvePiModel } from '../../../src/runtime/pi/config'
+import {
+  getPiVersion,
+  isOfficialDeepSeekBaseUrl,
+  resolvePiContextWindow,
+  resolvePiModel,
+} from '../../../src/runtime/pi/config'
 
 describe('Pi daemon-safe configuration', () => {
   it('resolves the installed pi product via the login PATH probe', async () => {
@@ -19,6 +24,26 @@ describe('Pi daemon-safe configuration', () => {
     await expect(getPiVersion()).resolves.toBe('0.84.4')
     mocks.resolveExternalProduct.mockResolvedValueOnce(undefined)
     await expect(getPiVersion()).resolves.toBeUndefined()
+  })
+
+  it('official DeepSeek defaults to 1M, third-party and non-DeepSeek do not', () => {
+    expect(
+      resolvePiContextWindow({ modelId: 'deepseek-flash', baseUrl: 'https://api.deepseek.com' }),
+    ).toBe(1_000_000)
+    expect(
+      resolvePiContextWindow({
+        modelId: 'deepseek-flash',
+        baseUrl: 'https://api.deepseek.com/anthropic',
+      }),
+    ).toBe(1_000_000)
+    expect(
+      resolvePiContextWindow({ modelId: 'deepseek-flash', baseUrl: 'https://proxy.test/v1' }),
+    ).toBeUndefined()
+    expect(resolvePiContextWindow({ modelId: 'deepseek-flash', baseUrl: null })).toBeUndefined()
+    expect(
+      resolvePiContextWindow({ modelId: 'gpt-5', baseUrl: 'https://api.deepseek.com' }),
+    ).toBeUndefined()
+    expect(isOfficialDeepSeekBaseUrl('https://api.deepseek.com.evil.test')).toBe(false)
   })
 
   it('maps OpenAI-compatible DeepSeek credentials without loading the Pi SDK', () => {

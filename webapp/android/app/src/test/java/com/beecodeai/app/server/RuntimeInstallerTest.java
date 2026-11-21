@@ -69,6 +69,42 @@ public class RuntimeInstallerTest {
     }
 
     @Test
+    public void copySkillsCopiesNestedFilesAndOverwritesBuiltin() throws Exception {
+        File runtime = folder.newFolder();
+        File skill = new File(runtime, "skills/android-device-control/references");
+        assertTrue(skill.mkdirs());
+        Files.write(new File(runtime, "skills/android-device-control/SKILL.md").toPath(),
+                "v2".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(skill, "device-control.md").toPath(),
+                "doc".getBytes(StandardCharsets.UTF_8));
+
+        File home = folder.newFolder();
+        File old = new File(home, ".agents/skills/android-device-control/SKILL.md");
+        assertTrue(old.getParentFile().mkdirs());
+        Files.write(old.toPath(), "old".getBytes(StandardCharsets.UTF_8));
+        File userSkill = new File(home, ".agents/skills/my-skill");
+        assertTrue(userSkill.mkdirs());
+
+        RuntimeInstaller.copySkills(runtime, home);
+
+        assertEquals("v2", read(new File(home, ".agents/skills/android-device-control/SKILL.md")));
+        assertEquals("doc", read(new File(home, ".agents/skills/android-device-control/references/device-control.md")));
+        assertTrue(userSkill.isDirectory());
+    }
+
+    @Test
+    public void copySkillsSkipsWhenRuntimeHasNoSkills() throws Exception {
+        File runtime = folder.newFolder();
+        File home = folder.newFolder();
+        RuntimeInstaller.copySkills(runtime, home);
+        assertFalse(new File(home, ".agents/skills").exists());
+    }
+
+    private String read(File file) throws Exception {
+        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+    }
+
+    @Test
     public void serverIdIsStable32LowerHex() throws Exception {
         File data = folder.newFolder();
         String first = InstallReporter.ensureServerId(data);

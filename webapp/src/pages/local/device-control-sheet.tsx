@@ -10,8 +10,8 @@ import { type LocalAdbState, localRuntime } from '@/services/local-runtime'
 const SEARCH_TIMEOUT_MS = 30_000
 
 const STEPS = [
-  '在「设置 → 开发者选项」里打开「无线调试」',
-  '点「使用配对码配对设备」',
+  '在「设置 → 开发者选项」里打开「USB 调试」',
+  '打开「无线调试」，点「使用配对码配对设备」',
   '把配对弹窗和这个页面分屏（或开小窗）',
 ]
 

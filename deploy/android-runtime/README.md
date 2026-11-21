@@ -13,6 +13,7 @@
 | `server/` | 本仓库 server 构建产物 + `drizzle` 迁移 |
 | `web/` | 本仓库 webapp 构建产物 |
 | `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
+| `skills/` | 内置技能（`deploy/android-runtime/skills/`），启动时复制到 `data/home/.agents/skills` |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
 

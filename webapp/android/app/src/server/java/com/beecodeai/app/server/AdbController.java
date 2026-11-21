@@ -30,6 +30,8 @@ final class AdbController {
     static final String STATE_WAITING_PAIR = "waiting_pair";
     static final String STATE_CONNECTED = "connected";
     static final String STATE_DISCONNECTED = "disconnected";
+    /** 用户在本机页主动关闭设备控制；重启后保持关闭，直到用户再开启。 */
+    static final String STATE_DISABLED = "disabled";
 
     private static final String PAIRING_SERVICE = "_adb-tls-pairing._tcp";
     private static final String CONNECT_SERVICE = "_adb-tls-connect._tcp";
@@ -63,6 +65,8 @@ final class AdbController {
     private volatile long lastDiscoveryRestart;
     private volatile String lastError = "";
     private volatile boolean connected;
+    /** 用户主动关闭：断连且不自动重连，状态持久化。 */
+    private volatile boolean disabled;
     /** 已确认连上的目标（127.0.0.1:端口）。无线调试重开后 adb server 里会残留旧连接，
      *  不带 -s 的 get-state 会因多个设备失败，所以状态检查要认准这一个目标。 */
     private volatile String connectedTarget;
@@ -77,6 +81,7 @@ final class AdbController {
         this.adbBinary = new File(runtimeRoot, "usr/bin/adb");
         this.nsdManager = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
         this.prefs = context.getSharedPreferences("beecodeai_adb", Context.MODE_PRIVATE);
+        this.disabled = prefs.getBoolean("disabled", false);
     }
 
     boolean available() {
@@ -109,7 +114,7 @@ final class AdbController {
     }
 
     void startDiscovery() {
-        if (!available() || nsdManager == null) return;
+        if (!available() || nsdManager == null || disabled) return;
         if (pairingListener == null) {
             pairingListener = new DiscoveryListener(PAIRING_SERVICE, true);
             try {
@@ -137,6 +142,11 @@ final class AdbController {
             lastError = "";
             return;
         }
+        if (disabled) {
+            state = STATE_DISABLED;
+            lastError = "";
+            return;
+        }
         if (pairPort > 0 && System.currentTimeMillis() - pairSeenAt > 300_000L) {
             pairPort = 0;
             pairHost = null;
@@ -161,6 +171,39 @@ final class AdbController {
         }
         state = STATE_DISCONNECTED;
         connectIfPossible(force);
+    }
+
+    /** 用户关闭设备控制：断开当前连接，停止自动重连，并记住关闭状态。 */
+    void disable() {
+        final String target = connectedTarget;
+        disabled = true;
+        prefs.edit().putBoolean("disabled", true).apply();
+        pairPort = 0;
+        pairHost = null;
+        connected = false;
+        connectedTarget = null;
+        state = STATE_DISABLED;
+        lastError = "";
+        if (target != null) {
+            busy = true;
+            worker.execute(() -> {
+                try {
+                    exec("disconnect", target);
+                } finally {
+                    busy = false;
+                }
+            });
+        }
+    }
+
+    /** 用户重新开启设备控制：允许自动重连；配对密钥还在，通常不用重新配对。 */
+    void enable() {
+        disabled = false;
+        prefs.edit().putBoolean("disabled", false).apply();
+        lastStateCheck = 0;
+        lastConnectAttempt = 0;
+        startDiscovery();
+        refresh(true);
     }
 
     private boolean wirelessDebuggingEnabled() {
@@ -197,7 +240,7 @@ final class AdbController {
     }
 
     private void connectIfPossible(boolean force) {
-        if (connectPort <= 0 || connectHost == null || busy) return;
+        if (disabled || connectPort <= 0 || connectHost == null || busy) return;
         long now = System.currentTimeMillis();
         if (!force && now - lastConnectAttempt < RETRY_INTERVAL_MS) return;
         lastConnectAttempt = now;
@@ -259,6 +302,7 @@ final class AdbController {
     }
 
     void pair(String code, Runnable onDone) {
+        if (disabled) return;
         final String host = "127.0.0.1";
         final int port = pairPort;
         if (host == null || port <= 0) {
@@ -397,6 +441,7 @@ final class AdbController {
                     public void onServiceResolved(NsdServiceInfo resolved) {
                         // 被重启掉的旧发现器仍可能回调，别拿过期结果覆盖新端口。
                         if (!pairing && connectListener != DiscoveryListener.this) return;
+                        if (disabled) return;
                         InetAddress address = resolved.getHost();
                         if (address == null) return;
                         String actualHost = address.getHostAddress();

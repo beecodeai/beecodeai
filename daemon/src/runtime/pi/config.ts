@@ -82,6 +82,28 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
   throw new Error('No supported provider API key found. Set ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY')
 }
 
+/** DeepSeek 官方端点：只有这个主机名才默认 1M，第三方代理保持 Pi 自己的 128K 默认。 */
+export function isOfficialDeepSeekBaseUrl(baseUrl: string | null | undefined): boolean {
+  if (!baseUrl) return false
+  try {
+    return new URL(baseUrl).hostname === 'api.deepseek.com'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Pi + 官方 DeepSeek、模型名没有 [..] 窗口后缀时，用 1M 作为压缩和会话窗口基准。
+ * 网关改写后的地址不能用来判断，调用方要传原始 baseUrl。
+ */
+export function resolvePiContextWindow(input: {
+  modelId: string
+  baseUrl?: string | null
+}): number | undefined {
+  if (!input.modelId.toLowerCase().includes('deepseek')) return undefined
+  return isOfficialDeepSeekBaseUrl(input.baseUrl) ? 1_000_000 : undefined
+}
+
 export async function getPiVersion(): Promise<string | undefined> {
   const { resolveExternalProduct } = await import('../external-product')
   return extractSemver((await resolveExternalProduct('pi'))?.version)

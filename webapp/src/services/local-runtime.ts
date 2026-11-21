@@ -11,7 +11,13 @@ import { sameLocalServer } from '@/services/local-computer'
 
 export type LocalServerState = 'idle' | 'installing' | 'running' | 'failed'
 export type LocalDaemonState = 'unconfigured' | 'starting' | 'running' | 'stopped'
-export type LocalAdbState = 'not_ready' | 'off' | 'waiting_pair' | 'connected' | 'disconnected'
+export type LocalAdbState =
+  | 'not_ready'
+  | 'off'
+  | 'waiting_pair'
+  | 'connected'
+  | 'disconnected'
+  | 'disabled'
 
 /** 地址按网络类型分类：蜂窝不出现，热点不靠地址段判断。 */
 export type LocalAddressType = 'wifi' | 'ethernet' | 'usb' | 'hotspot' | 'vpn' | 'unknown'
@@ -68,6 +74,8 @@ export interface LocalRuntimePlugin {
   /** 打开本应用的电池优化设置页（MIUI 落在「电量详情 → 省电策略」）。 */
   openBatterySettings(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
+  enableAdb(): Promise<void>
+  disableAdb(): Promise<void>
   readLog(): Promise<{ text: string; truncated: boolean }>
 }
 
@@ -146,6 +154,14 @@ export const localRuntime = {
   pairAdb: async (code: string): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.pairAdb({ code })
+  },
+  enableAdb: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.enableAdb()
+  },
+  disableAdb: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.disableAdb()
   },
   readLog: async (): Promise<{ text: string; truncated: boolean }> => {
     ensureAvailable()

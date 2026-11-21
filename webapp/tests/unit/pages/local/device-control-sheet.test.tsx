@@ -75,6 +75,16 @@ describe('DeviceControlSheet', () => {
     await closeSheet(view)
   })
 
+  it('三步文案补齐 USB 调试，不出现厂商名', async () => {
+    const view = renderSheet()
+    await advance(0)
+    expect(screen.getByText('在「设置 → 开发者选项」里打开「USB 调试」')).toBeInTheDocument()
+    expect(screen.getByText('打开「无线调试」，点「使用配对码配对设备」')).toBeInTheDocument()
+    expect(screen.getByText('把配对弹窗和这个页面分屏（或开小窗）')).toBeInTheDocument()
+    expect(screen.queryByText(/小米|红米|安全设置/)).toBeNull()
+    await closeSheet(view)
+  })
+
   it('点「重新查找」重新开始一轮，状态回到查找中', async () => {
     mocks.status.mockResolvedValue({ adb: { state: 'disconnected', detail: '' } })
     const view = renderSheet()

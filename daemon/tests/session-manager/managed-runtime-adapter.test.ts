@@ -156,6 +156,58 @@ describe('openManagedRuntime', () => {
     expect(reg.close).toHaveBeenCalledWith(335153, { closeCause: 'stop' })
   })
 
+  it('Pi + official DeepSeek baseUrl defaults to a 1M context window', async () => {
+    const reg = registry()
+    const worker = {
+      handle: { runtimeSessionId: 'runtime-2' },
+      messageStorePath: '/tmp/store',
+      activate: vi.fn(async () => undefined),
+      abort: vi.fn(async () => undefined),
+      warnings: [],
+    }
+    const createWorker = vi.fn(async () => worker as never)
+    await openManagedRuntime({
+      registry: reg as never,
+      createWorker,
+      createScope: vi.fn(async () => ({}) as never),
+      unregisterScope: vi.fn(),
+      bindSessionCheckpoint: vi.fn(),
+      startEventDriver: vi.fn(),
+      request: { sessionId: 335153, taskId: 1013, agentId: 603396 },
+      materialization: {
+        context: {
+          agent: { id: 603396, name: 'Agent', description: '', runtimeType: 'pi', providerId: 1 },
+          repo: {
+            id: 44,
+            repoType: 'git',
+            gitUrl: 'git@example/repo.git',
+            branch: 'main',
+            description: null,
+            subdirectory: null,
+            localPath: null,
+          },
+          task: { id: 1013 },
+          agentMemory: '',
+          session: {},
+        },
+        credentials: [],
+        provider: {
+          providerId: 1,
+          apiKey: 'key',
+          baseUrl: 'https://api.deepseek.com',
+          modelId: 'deepseek-flash',
+          modelApi: 'openai.chat',
+          reasoningEffort: null,
+        },
+      } as never,
+      workdir: '/tmp/workdir',
+      initialization: { cloneRoot: '/tmp/workdir', allowInitScript: true, dbCommand: 'echo init' },
+      runtimeSessionId: 'runtime-1',
+      signal: new AbortController().signal,
+    })
+    expect(createWorker).toHaveBeenCalledWith(expect.objectContaining({ contextWindow: 1_000_000 }))
+  })
+
   it('does not persist a runtime hint when activation fails', async () => {
     const reg = registry()
     const bindCheckpoint = vi.fn()

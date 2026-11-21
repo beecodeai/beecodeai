@@ -164,6 +164,20 @@ public class LocalRuntimePlugin extends Plugin {
         call.resolve();
     }
 
+    /** 重新开启设备控制：允许自动重连。 */
+    @PluginMethod
+    public void enableAdb(PluginCall call) {
+        AdbController.get(getContext()).enable();
+        call.resolve();
+    }
+
+    /** 关闭设备控制：断开当前连接，重启后也不自动连。 */
+    @PluginMethod
+    public void disableAdb(PluginCall call) {
+        AdbController.get(getContext()).disable();
+        call.resolve();
+    }
+
     @PluginMethod
     public void pairAdb(PluginCall call) {
         String code = call.getString("code");

@@ -6,6 +6,7 @@ import type { RuntimeResourceScope } from '../resources/interface'
 import { resolveContextCompactionPercent } from '../runtime/compaction-capability'
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
+import { resolvePiContextWindow } from '../runtime/pi/config'
 import { runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import { getAgentWorkdirLoginEnvironment } from '../services/login-shell'
 import { parseModelWithContextWindow } from '../services/model-utils'
@@ -213,9 +214,22 @@ export async function openManagedRuntime(
     const declaredWindow =
       parsedModel?.contextWindow ??
       (Number.isFinite(configuredWindow) && configuredWindow > 0 ? configuredWindow : undefined)
+    // 自配 Provider 走本机网关，只有原始 baseUrl 能判断是不是官方端点；没有网关时用 provider env。
+    const piWindow =
+      runtimeType === 'pi'
+        ? resolvePiContextWindow({
+            modelId: parsedModel?.clean ?? rawModel,
+            baseUrl:
+              originalBaseUrl ??
+              providerEnv.OPENAI_BASE_URL ??
+              providerEnv.ANTHROPIC_BASE_URL ??
+              providerEnv.DEEPSEEK_BASE_URL,
+          })
+        : undefined
     // Claude/CodeBuddy 内置模型通常 200K；没有后缀时用 200K 作为 autoCompactWindow 基准。
     const windowTokens =
       declaredWindow ??
+      piWindow ??
       (runtimeType === 'claude' || runtimeType === 'codebuddy' ? 200_000 : undefined)
     const contextCompactionPercent = resolveContextCompactionPercent(
       runtimeType,

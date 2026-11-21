@@ -494,6 +494,13 @@ public class ServerRuntimeService extends Service {
             home.setReadable(true, true); home.setWritable(true, true); home.setExecutable(true, true);
             tmp.setReadable(true, true); tmp.setWritable(true, true); tmp.setExecutable(true, true);
             writeLog(log, "runtime=" + root.getAbsolutePath());
+            // 内置技能是辅助资产：复制失败只记日志，不阻断服务启动。
+            try {
+                RuntimeInstaller.copySkills(root, home);
+                writeLog(log, "skills copied");
+            } catch (Throwable skillsError) {
+                writeLog(log, "skills copy failed: " + skillsError);
+            }
             // 9630 已经在监听，说明有进程（上一轮遗留的 server，或另一个 App）占着端口：
             // 直接判失败，不能把「别人在应答」当成「我们的服务已就绪」，也不再空等 90 秒。
             // 安装阶段用户仍可以点停止：已取消就不要再把「未启动」改写成失败。

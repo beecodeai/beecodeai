@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { useAppRuntime } from '@/app/app-controller'
 import { BrandMark } from '@/components/brand-mark'
 import { PageHeader } from '@/components/page-header'
@@ -143,10 +144,10 @@ function Addresses({ addresses }: { addresses: LocalAddress[] }) {
             <p className="text-scroll font-mono text-[16px] leading-6 text-foreground">
               {address.url}
             </p>
-            {addresses.length > 1 || address.type === 'vpn' ? (
+            {addresses.length > 1 || addressHint(address.type) ? (
               <p className="mt-0.5 text-[14px] leading-5 text-muted-foreground">
                 {ADDRESS_LABEL[address.type]}
-                {address.type === 'vpn' ? ' · 需要对方也在同一私有网络' : ''}
+                {addressHint(address.type)}
               </p>
             ) : null}
           </div>
@@ -177,7 +178,7 @@ const DAEMON_LABEL: Record<LocalDaemonState, { label: string; tone: Tone }> = {
   unconfigured: { label: '未连接', tone: 'warn' },
 }
 
-function adbInfo(state: LocalAdbState): { label: string; tone: Tone } {
+export function adbInfo(state: LocalAdbState): { label: string; tone: Tone } {
   switch (state) {
     case 'connected':
       return { label: '已连接', tone: 'ok' }
@@ -185,11 +186,38 @@ function adbInfo(state: LocalAdbState): { label: string; tone: Tone } {
       return { label: '等待配对', tone: 'warn' }
     case 'off':
       return { label: '未开启', tone: 'idle' }
+    case 'disabled':
+      return { label: '已关闭', tone: 'idle' }
     case 'not_ready':
       return { label: '不可用', tone: 'warn' }
     default:
       return { label: '未连接', tone: 'warn' }
   }
+}
+
+/** 设备控制状态对应的说明；状态多，不用嵌套三元。 */
+export function adbDescription(state: LocalAdbState): string {
+  switch (state) {
+    case 'not_ready':
+      return '先启动本机服务，运行环境就绪后才能用设备控制。'
+    case 'off':
+      return '开启后，智能体可以操作这台手机：截图、点按、安装应用。'
+    case 'connected':
+      return '智能体可以操作这台手机：截图、点按、安装应用。'
+    case 'disabled':
+      return '智能体不能操作这台手机。'
+    case 'waiting_pair':
+      return '无线调试的配对弹窗已经打开，接着填 6 位配对码。'
+    default:
+      return '无线调试已开启，但还没连上；关闭再重新开启无线调试后点检测。'
+  }
+}
+
+/** 地址类型的补充说明；只有需要对方网络条件一致的类型才有。 */
+export function addressHint(type: LocalAddressType): string {
+  if (type === 'vpn') return ' · 需要对方也在同一私有网络'
+  if (type === 'wifi') return ' · 需要对方也在同一个 Wi-Fi'
+  return ''
 }
 
 /**
@@ -228,6 +256,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const [keepAliveOpen, setKeepAliveOpen] = useState(false)
   const retryAfterRestartRef = useRef(false)
   const autoEnterRef = useRef(false)
+  const [refreshing, setRefreshing] = useState(false)
 
   const server = status?.server
   const daemon = status?.daemon
@@ -248,6 +277,21 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       await new Promise((resolve) => setTimeout(resolve, 400))
     }
   }, [])
+
+  /**
+   * 连接也在原生动：enableAdb/refreshAdb 返回时 adb 还没连上，读一次只能拿到旧状态。
+   * 开启/检测后等到真的连上；连不上最多等 12 秒，按钮恢复可点、状态如实显示。
+   */
+  const waitForAdbConnected = useCallback(async () => {
+    const deadline = Date.now() + 12_000
+    while (Date.now() < deadline) {
+      const next = await localRuntime.status().catch(() => null)
+      // 卡片跟着刷：转圈期间也能看到真实状态，不是一直停在旧值。
+      void refresh()
+      if (next?.adb.state === 'connected') return
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }, [refresh])
 
   const runAction = useCallback(
     async (name: string, action: () => Promise<void>) => {
@@ -288,6 +332,29 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     })
   }, [runAction, waitForStateChange])
 
+  const setDeviceControl = useCallback(
+    (enabled: boolean) => {
+      void runAction('adb', async () => {
+        if (enabled) {
+          await localRuntime.enableAdb()
+          toast.success('设备控制已开启')
+          await waitForAdbConnected()
+          return
+        }
+        await localRuntime.disableAdb()
+        toast.success('设备控制已关闭')
+      })
+    },
+    [runAction, waitForAdbConnected],
+  )
+
+  const checkDeviceControl = useCallback(() => {
+    void runAction('adb', async () => {
+      await localRuntime.refreshAdb()
+      await waitForAdbConnected()
+    })
+  }, [runAction, waitForAdbConnected])
+
   const openBatterySettings = useCallback(() => {
     // 先收起引导层，返回 App 时直接看到卡片状态刷新。
     setKeepAliveOpen(false)
@@ -295,6 +362,18 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       setActionError(errorText(cause))
     })
   }, [])
+
+  // 刷新要有反馈：按钮转圈，成功/失败都给提示。
+  const refreshWithFeedback = useCallback(async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      if (await refresh()) toast.success('已刷新')
+      else toast.error('刷新失败，请重试')
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refresh, refreshing])
 
   const reconnectDaemon = useCallback(() => {
     void runAction('daemon', async () => {
@@ -333,10 +412,10 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
           variant="ghost"
           size="icon"
           aria-label="刷新"
-          disabled={busy !== null}
-          onClick={refresh}
+          disabled={busy !== null || refreshing}
+          onClick={() => void refreshWithFeedback()}
         >
-          <RefreshCw size={18} />
+          {refreshing ? <Loader2 className="size-[18px] animate-spin" /> : <RefreshCw size={18} />}
         </Button>
       }
     />
@@ -582,7 +661,23 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                     </span>
                   </span>
                   <div className="ml-auto shrink-0">
-                    {canPair ? (
+                    {adbState === 'connected' ? (
+                      <Button
+                        variant="secondary"
+                        disabled={busy !== null}
+                        onClick={() => setDeviceControl(false)}
+                      >
+                        关闭
+                      </Button>
+                    ) : adbState === 'disabled' ? (
+                      <Button
+                        variant="secondary"
+                        disabled={busy !== null}
+                        onClick={() => setDeviceControl(true)}
+                      >
+                        {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '开启'}
+                      </Button>
+                    ) : canPair ? (
                       <Button
                         variant="secondary"
                         disabled={busy !== null}
@@ -590,27 +685,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                       >
                         {adbState === 'off' ? '开启无线调试' : '继续配对'}
                       </Button>
-                    ) : adbState === 'connected' ? (
-                      <Button
-                        variant="secondary"
-                        disabled={busy !== null}
-                        onClick={() =>
-                          void runAction('adb', async () => {
-                            await localRuntime.refreshAdb()
-                          })
-                        }
-                      >
-                        {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '检测'}
-                      </Button>
                     ) : adbState === 'disconnected' ? (
                       <Button
                         variant="secondary"
                         disabled={busy !== null}
-                        onClick={() =>
-                          void runAction('adb', async () => {
-                            await localRuntime.refreshAdb()
-                          })
-                        }
+                        onClick={() => checkDeviceControl()}
                       >
                         {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '检测'}
                       </Button>
@@ -620,15 +699,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                   </div>
                 </div>
                 <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                  {adbState === 'not_ready'
-                    ? '先启动本机服务，运行环境就绪后才能用设备控制。'
-                    : adbState === 'off'
-                      ? '开启后，智能体可以操作这台手机：截图、点按、安装应用。'
-                      : adbState === 'connected'
-                        ? '智能体可以操作这台手机：截图、点按、安装应用。'
-                        : adbState === 'waiting_pair'
-                          ? '无线调试的配对弹窗已经打开，接着填 6 位配对码。'
-                          : '无线调试已开启，但还没连上；关闭再重新开启无线调试后点检测。'}
+                  {adbDescription(adbState)}
                 </p>
                 {adbState === 'disconnected' && adb?.detail ? (
                   <p className="mt-1 text-[14px] leading-5 text-destructive">{adb.detail}</p>

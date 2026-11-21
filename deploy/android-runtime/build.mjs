@@ -463,6 +463,14 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 
 	// 手机服务端版 Agent 的首批工具链（44613）：缺任何一个，手机上都干不了活。
 	// 符号链接（npm/python3/pip）在清单里是 LINK 行，普通文件是路径行，两种都接受。
+	// 内置技能：SKILL.md 是入口，参考文档由 Agent 按需加载；缺一个都算打包漏文件。
+	for (const path of [
+		'skills/android-device-control/SKILL.md',
+		'skills/android-device-control/references/device-control.md',
+	]) {
+		if (!existsSync(join(runtimeRoot, path))) problems.push(`缺少内置技能文件：${path}`)
+	}
+
 	for (const required of [
 		'usr/bin/npm',
 		'usr/bin/python3',
@@ -552,6 +560,10 @@ export function assemble({
 
 	log('复制 webapp 构建产物')
 	cpSync(webDir, join(runtimeRoot, 'web'), { recursive: true })
+
+	// 内置技能随 runtime 一起进 APK；ServerRuntimeService 在 data/home 建好后复制到 ~/.agents/skills。
+	log('复制内置技能')
+	cpSync(join(REPO_ROOT, 'deploy/android-runtime/skills'), join(runtimeRoot, 'skills'), { recursive: true })
 
 	const prefixRoot = extractPrefix({ debs: assets.debs, lock, cacheRoot: join(REPO_ROOT, '.cache/android-runtime') })
 	// android-tools 整包只取 bin/adb（fastboot/lpmake 等在手机上用不到，notices 也只登记 bin/adb）。

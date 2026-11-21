@@ -1,0 +1,118 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  status: vi.fn(),
+  enableAdb: vi.fn(),
+  disableAdb: vi.fn(),
+  refreshAdb: vi.fn(),
+}))
+
+vi.mock('@/app/app-controller', () => ({
+  useAppRuntime: () => ({
+    status: 'ready',
+    handleSetupComplete: vi.fn(),
+    retry: vi.fn(),
+  }),
+}))
+vi.mock('@/services/local-runtime', () => ({
+  hasLocalRuntime: () => true,
+  LOCAL_SERVER_URL: 'http://127.0.0.1:9630',
+  localRuntime: {
+    status: mocks.status,
+    enableAdb: mocks.enableAdb,
+    disableAdb: mocks.disableAdb,
+    refreshAdb: mocks.refreshAdb,
+  },
+}))
+vi.mock('@/services/local-computer', () => ({
+  ensureLocalComputerAccess: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('@/services/server-url', () => ({ getServerUrl: () => 'http://127.0.0.1:9630' }))
+
+import { adbDescription, adbInfo, addressHint, LocalPage } from '@/pages/local/page'
+
+function localStatus(adbState: string) {
+  return {
+    server: {
+      state: 'running',
+      installed: true,
+      detail: '',
+      addresses: [{ url: 'http://127.0.0.1:9630', type: 'wifi' }],
+      bootstrapCode: null,
+      search: 'ok',
+    },
+    daemon: { state: 'running', detail: '', computerId: 1, serverUrl: 'http://127.0.0.1:9630' },
+    adb: { available: true, state: adbState, detail: '', paired: true },
+    battery: { ignoring: true },
+    version: 'test',
+  }
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/local']}>
+      <LocalPage />
+    </MemoryRouter>,
+  )
+}
+
+describe('本机页设备控制与地址文案', () => {
+  it('已关闭状态有独立标签和说明', () => {
+    expect(adbInfo('disabled')).toEqual({ label: '已关闭', tone: 'idle' })
+    expect(adbDescription('disabled')).toBe('智能体不能操作这台手机。')
+  })
+
+  it('Wi-Fi 和私有网络地址说明对方网络条件', () => {
+    expect(addressHint('wifi')).toBe(' · 需要对方也在同一个 Wi-Fi')
+    expect(addressHint('vpn')).toBe(' · 需要对方也在同一私有网络')
+    expect(addressHint('ethernet')).toBe('')
+  })
+})
+
+describe('设备控制按钮', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.status.mockResolvedValue(localStatus('connected'))
+    mocks.enableAdb.mockResolvedValue(undefined)
+    mocks.disableAdb.mockResolvedValue(undefined)
+    mocks.refreshAdb.mockResolvedValue(undefined)
+  })
+
+  it('已连接时点「关闭」调用 disableAdb 并刷新', async () => {
+    renderPage()
+    expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
+
+    const callsBefore = mocks.status.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+
+    await waitFor(() => expect(mocks.disableAdb).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.status.mock.calls.length).toBeGreaterThan(callsBefore))
+    expect(mocks.enableAdb).not.toHaveBeenCalled()
+  })
+
+  it('已关闭时点「开启」调用 enableAdb，并在状态变化后显示已连接', async () => {
+    mocks.status.mockResolvedValue(localStatus('disabled'))
+    renderPage()
+
+    const button = await screen.findByRole('button', { name: '开启' })
+    mocks.status.mockResolvedValue(localStatus('connected'))
+    fireEvent.click(button)
+
+    await waitFor(() => expect(mocks.enableAdb).toHaveBeenCalledTimes(1))
+    expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+
+  it('未连接时点「检测」调用 refreshAdb 并等到连接', async () => {
+    mocks.status.mockResolvedValue(localStatus('disconnected'))
+    renderPage()
+
+    const button = await screen.findByRole('button', { name: '检测' })
+    mocks.status.mockResolvedValue(localStatus('connected'))
+    fireEvent.click(button)
+
+    await waitFor(() => expect(mocks.refreshAdb).toHaveBeenCalledTimes(1))
+    expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+})

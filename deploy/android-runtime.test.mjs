@@ -198,6 +198,16 @@ test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot }))
 })
 
+test('verifyRuntime 拦下缺失的内置技能文件', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		rmSync(join(root, 'skills/android-device-control/references/device-control.md'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot }),
+		/缺少内置技能文件：skills\/android-device-control\/references\/device-control.md/,
+	)
+})
+
 function statMode(path) {
 	return statSync(path).mode & 0o777
 }
@@ -224,6 +234,8 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/lib/libc++_shared.so'), 'lib')
 	write(join(runtimeRoot, 'daemon/index.js'), 'daemon')
 	write(join(runtimeRoot, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
+	write(join(runtimeRoot, 'skills/android-device-control/SKILL.md'), '---\nname: android-device-control\n---\n')
+	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
 	write(join(runtimeRoot, 'manifest.txt'), manifestLines(runtimeRoot))
 	mutate?.(runtimeRoot)
 	return { root, runtimeRoot }

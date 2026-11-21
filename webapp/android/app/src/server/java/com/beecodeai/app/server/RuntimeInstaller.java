@@ -53,6 +53,48 @@ public final class RuntimeInstaller {
     }
 
     /**
+     * 把 runtime/skills/* 复制到 data/home/.agents/skills/*。
+     *
+     * 每次启动整体覆盖内置技能，APK 升级能带上技能修正；用户自己的其它技能不动。
+     * 失败抛 IOException，由调用方决定「只记日志、不阻断服务」。
+     */
+    static void copySkills(File runtimeRoot, File home) throws IOException {
+        File source = new File(runtimeRoot, "skills");
+        if (!source.isDirectory()) return;
+        File target = new File(new File(home, ".agents"), "skills");
+        if (!target.isDirectory() && !target.mkdirs()) {
+            throw new IOException("cannot create " + target);
+        }
+        File[] skills = source.listFiles();
+        if (skills == null) return;
+        for (File skill : skills) {
+            if (!skill.isDirectory()) continue;
+            copyTree(skill, new File(target, skill.getName()));
+        }
+    }
+
+    private static void copyTree(File source, File target) throws IOException {
+        if (!target.isDirectory() && !target.mkdirs()) {
+            throw new IOException("cannot create " + target);
+        }
+        File[] entries = source.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            File out = new File(target, entry.getName());
+            if (entry.isDirectory()) {
+                copyTree(entry, out);
+            } else {
+                try (InputStream in = Files.newInputStream(entry.toPath());
+                     OutputStream stream = new FileOutputStream(out)) {
+                    byte[] buffer = new byte[8 * 1024];
+                    int count;
+                    while ((count = in.read(buffer)) > 0) stream.write(buffer, 0, count);
+                }
+            }
+        }
+    }
+
+    /**
      * `.installed` 里记录的 buildId；没有或读不到返回 null。
      * 读取失败不抛：调用方据此判"需要重装"，和原来的早退判断一致。
      */
