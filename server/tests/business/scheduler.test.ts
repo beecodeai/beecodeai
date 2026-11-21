@@ -394,14 +394,17 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     {
       type: 'auto_follow_up',
       content:
-        '请按系统提示词的要求汇报进展或阻塞，并继续推进任务。若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、确实没有 Agent 还能做的事，只剩负责人处理；再呈报「只剩负责人处理：X」，并请 reviewer 核验后关闭自动跟进。',
+        '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞（实施完成就提交验收），并继续推进任务；若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、呈报内容合格、确实没有 Agent 还能做的事，只剩负责人处理；把「只剩负责人处理：X」写进呈报。审查者审查通过后关闭自动跟进。',
     },
   ])
+  expect(rows[0]?.content).toContain('请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞')
+  expect(rows[0]?.content).toContain('实施完成就提交验收')
+  expect(rows[0]?.content).toContain('呈报内容合格')
   expect(rows[0]?.content).toContain('若你判断已无任何 Agent 可执行的事项')
   expect(rows[0]?.content).toContain('确认 Agent 侧交付合格')
   expect(rows[0]?.content).toContain('确实没有 Agent 还能做的事')
-  expect(rows[0]?.content).toContain('再呈报')
-  expect(rows[0]?.content).toContain('并请 reviewer 核验后关闭自动跟进')
+  expect(rows[0]?.content).toContain('把「只剩负责人处理：X」写进呈报')
+  expect(rows[0]?.content).toContain('审查者审查通过后关闭自动跟进')
   expect(rows[0]?.content).not.toContain('mention://agent/')
   expect(rows[0]?.content).not.toContain('beecodeai task auto-follow-up')
   expect(
