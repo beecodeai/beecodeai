@@ -39,6 +39,11 @@ export interface SessionCloseInfo {
   lastRuntimeOutputAt: number
 }
 
+/**
+ * 改这些状态取值（新增、改名、删除）时，同步检查测试里的对象字面量与
+ * `deploy/test-values.jsonl` 的 `fullName` 标签：tests 不在 typecheck 范围，
+ * 旧值不会让门禁变红。
+ */
 export type SessionEntryStatus =
   | 'preparing'
   | 'opening'
