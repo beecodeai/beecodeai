@@ -14,6 +14,9 @@ import {
 	verifyRuntime,
 } from './android-runtime/build.mjs'
 
+/** verifyRuntime 的 lock 最小夹具：这一组用例只关心其它校验，vision 模型用空列表。 */
+const EMPTY_VISION_LOCK = { vision: { models: [] } }
+
 function workspace(t) {
 	const root = mkdtempSync(join(tmpdir(), 'android-runtime-'))
 	t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -39,6 +42,7 @@ function makeAssets(t) {
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
 		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
+		vision: { models: [] },
 	}
 	return { root, assetsDir, lock }
 }
@@ -152,18 +156,18 @@ test('verifyRuntime 拦下漏登记的迁移、可执行位不一致与断链', 
 		write(join(root, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
 		write(join(root, 'manifest.txt'), manifestLines(root, { skipDrizzle: true }))
 	})
-	assert.throws(() => verifyRuntime({ runtimeRoot }), /清单缺迁移：server\/drizzle\/0014_brave_legion\.sql/)
+	assert.throws(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }), /清单缺迁移：server\/drizzle\/0014_brave_legion\.sql/)
 
 	const badMode = makeRuntime(t, (root) => {
 		chmodSync(join(root, 'usr/bin/bun'), 0o644)
 	})
-	assert.throws(() => verifyRuntime({ runtimeRoot: badMode.runtimeRoot }), /清单标了可执行但磁盘没有 \+x：usr\/bin\/bun/)
+	assert.throws(() => verifyRuntime({ runtimeRoot: badMode.runtimeRoot, lock: EMPTY_VISION_LOCK }), /清单标了可执行但磁盘没有 \+x：usr\/bin\/bun/)
 
 	const brokenLink = makeRuntime(t, (root) => {
 		rmSync(join(root, 'daemon/index.js'))
 	})
 	assert.throws(
-		() => verifyRuntime({ runtimeRoot: brokenLink.runtimeRoot }),
+		() => verifyRuntime({ runtimeRoot: brokenLink.runtimeRoot, lock: EMPTY_VISION_LOCK }),
 		/清单里的符号链接目标不存在：cli\/index\.js/,
 	)
 })
@@ -177,7 +181,7 @@ test('verifyRuntime 支持链式解析：链接指向的目录本身也是清单
 				'usr/lib/icu/Makefile.inc\t0\nLINK:usr/lib/icu/current\t78.3\nLINK:usr/lib/icu/Makefile.inc\tcurrent/Makefile.inc\n',
 		)
 	})
-	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot }))
+	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
 })
 
 test('verifyRuntime 不受 prefix 影响：目标被裁掉就失败', (t) => {
@@ -188,14 +192,14 @@ test('verifyRuntime 不受 prefix 影响：目标被裁掉就失败', (t) => {
 		)
 	})
 	assert.throws(
-		() => verifyRuntime({ runtimeRoot }),
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
 		/清单里的符号链接目标不存在：usr\/bin\/doc-link/,
 	)
 })
 
 test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析', (t) => {
 	const { runtimeRoot } = makeRuntime(t, () => {})
-	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot }))
+	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
 })
 
 test('verifyRuntime 拦下缺失的内置技能文件', (t) => {
@@ -203,7 +207,7 @@ test('verifyRuntime 拦下缺失的内置技能文件', (t) => {
 		rmSync(join(root, 'skills/android-device-control/references/device-control.md'))
 	})
 	assert.throws(
-		() => verifyRuntime({ runtimeRoot }),
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
 		/缺少内置技能文件：skills\/android-device-control\/references\/device-control.md/,
 	)
 })
@@ -222,6 +226,7 @@ function makeRuntime(t, mutate) {
 		'usr/bin/adb',
 		'usr/bin/meilisearch',
 		'usr/bin/pi',
+		'usr/bin/vision',
 		'usr/bin/ssh',
 		'usr/bin/gh',
 		'usr/bin/dig',
@@ -241,6 +246,16 @@ function makeRuntime(t, mutate) {
 	return { root, runtimeRoot }
 }
 
+test('verifyRuntime 校验 vision 模型：缺失或大小不符都失败', (t) => {
+	const { runtimeRoot } = makeRuntime(t)
+	const lock = { vision: { models: [{ file: 'det.onnx', size: 3 }] } }
+	assert.throws(() => verifyRuntime({ runtimeRoot, lock }), /缺少模型：usr\/share\/vision\/models\/det\.onnx/)
+	write(join(runtimeRoot, 'usr/share/vision/models/det.onnx'), 'abc')
+	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock }))
+	write(join(runtimeRoot, 'usr/share/vision/models/det.onnx'), 'abcd')
+	assert.throws(() => verifyRuntime({ runtimeRoot, lock }), /模型大小不符：det\.onnx/)
+})
+
 function manifestLines(root, options = {}) {
 	const lines = [
 		'usr/bin/node\t1',
@@ -248,6 +263,7 @@ function manifestLines(root, options = {}) {
 		'usr/bin/adb\t1',
 		'usr/bin/meilisearch\t1',
 		'usr/bin/pi\t1',
+		'usr/bin/vision\t1',
 		'usr/bin/ssh\t1',
 		'usr/bin/gh\t1',
 		'usr/bin/dig\t1',

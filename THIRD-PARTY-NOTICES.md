@@ -7,6 +7,8 @@ Server 运行时 Bun（版本见 `.mise.toml`）按 MIT 分发；完整许可见
 
 手机服务端内置 Meilisearch（版本见 `deploy/meilisearch-android/version.txt`，community 构建，未启用 `enterprise` feature）按 MIT 分发；完整许可见 `deploy/meilisearch-android/LICENSE.md`，安装后随 runtime 位于 `usr/share/licenses/meilisearch/LICENSE.md`。
 
+手机服务端内置 PP-OCRv6（PaddleOCR）det/rec 模型（Apache-2.0），随 runtime 位于 `usr/share/vision/models/`，许可文本在 `usr/share/licenses/ppocr/LICENSE`。RapidOCR 只用于开发期对照，不进包。
+
 生成命令：
 
 ```bash
@@ -1367,12 +1369,18 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `findutils` | 4.11.0 | https://www.gnu.org/software/findutils/ |
 | `flex` | 2.6.4-5 | https://github.com/westes/flex |
 | `fmt` | 1:12.2.0 | https://fmt.dev |
+| `fontconfig` | 2.18.4 | https://www.freedesktop.org/wiki/Software/fontconfig/ |
+| `freetype` | 2.15.0 | https://www.freetype.org |
+| `fribidi` | 1.0.18 | https://github.com/fribidi/fribidi/ |
 | `gawk` | 5.4.1 | https://www.gnu.org/software/gawk/ |
 | `gdbm` | 1.26-1 | https://www.gnu.org.ua/software/gdbm/ |
 | `gh` | 2.103.3 | https://cli.github.com/ |
+| `giflib` | 6.1.3 | https://giflib.sourceforge.net/ |
 | `git` | 2.56.0 | https://git-scm.com/ |
+| `glib` | 2.90.1 | https://developer.gnome.org/glib/ |
 | `grep` | 3.12-3 | https://www.gnu.org/software/grep/ |
 | `gzip` | 1.15 | https://www.gnu.org/software/gzip/ |
+| `harfbuzz` | 15.2.0 | https://www.freedesktop.org/wiki/Software/HarfBuzz/ |
 | `jq` | 1.8.2 | https://jqlang.org/ |
 | `json-c` | 0.19 | https://github.com/json-c/json-c/wiki |
 | `krb5` | 1.22.2 | https://web.mit.edu/kerberos |
@@ -1386,39 +1394,62 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `libandroid-shmem` | 0.7 | https://github.com/termux/libandroid-shmem |
 | `libandroid-spawn` | 0.3 | https://man7.org/linux/man-pages/man3/posix_spawn.3.html |
 | `libandroid-support` | 29-1 | https://github.com/termux/libandroid-support |
+| `libaom` | 3.15.3 | https://aomedia.org/ |
+| `libavif` | 1.4.2 | https://github.com/AOMediaCodec/libavif |
 | `libbsd` | 0.12.2 | https://libbsd.freedesktop.org |
 | `libbz2` | 1.0.8-8 | http://www.bzip.org/ |
 | `libc++` | 30 | https://libcxx.llvm.org/ |
+| `libcairo` | 1.18.6 | https://cairographics.org |
 | `libcap` | 2.78 | https://sites.google.com/site/fullycapable/ |
 | `libcap-ng` | 2:0.9.6 | https://people.redhat.com/sgrubb/libcap-ng/ |
 | `libcrypt` | 0.2-6 | http://michael.dipperstein.com/crypt/ |
 | `libcurl` | 8.23.0 | https://curl.se/ |
+| `libdav1d` | 1.5.5 | https://code.videolan.org/videolan/dav1d/ |
 | `libdb` | 18.1.40-6 | https://www.oracle.com/database/berkeley-db |
 | `libedit` | 20260512-3.1-0 | https://thrysoee.dk/editline/ |
 | `libexpat` | 2.9.0 | https://libexpat.github.io/ |
 | `libffi` | 3.8.0 | https://sourceware.org/libffi/ |
 | `libgmp` | 6.3.0-2 | https://gmplib.org/ |
+| `libgraphite` | 1.3.15 | https://github.com/silnrsi/graphite |
 | `libiconv` | 1.19 | https://www.gnu.org/software/libiconv/ |
 | `libicu` | 78.3 | http://site.icu-project.org/home |
+| `libimagequant` | 4.4.1 | https://pngquant.org/lib/ |
+| `libjpeg-turbo` | 3.2.1 | https://libjpeg-turbo.virtualgl.org |
 | `liblz4` | 1.10.0-1 | https://github.com/lz4/lz4 |
 | `liblzma` | 5.8.4 | https://tukaani.org/xz/ |
+| `liblzo` | 2.10-5 | http://www.oberhumer.com/opensource/lzo |
 | `libmagic` | 5.48-3 | https://darwinsys.com/file/ |
 | `libmd` | 1.3.0 | https://www.hadrons.org/software/libmd/ |
 | `libmpfr` | 4.2.2 | https://www.mpfr.org/ |
 | `libnghttp2` | 1.70.0 | https://nghttp2.org/ |
 | `libnghttp3` | 1.18.0 | https://nghttp2.org/nghttp3/ |
 | `libngtcp2` | 1.25.0 | https://github.com/ngtcp2/ngtcp2 |
+| `libopenblas` | 0.3.34 | https://www.openblas.net |
+| `libpixman` | 0.46.4-1 | https://www.pixman.org/ |
+| `libpng` | 1.6.59 | http://www.libpng.org/pub/png/libpng.html |
 | `libpq` | 18.6 | https://www.postgresql.org |
 | `libprotobuf` | 2:36.2-1 | https://protobuf.dev |
+| `libraqm` | 0.11.0 | https://github.com/HOST-Oman/libraqm |
+| `librav1e` | 0.8.1 | https://github.com/xiph/rav1e/ |
+| `libre2` | 2025-11-05-3 | https://github.com/google/re2 |
 | `libresolv-wrapper` | 1.1.8 | https://cwrap.org/resolv_wrapper.html |
 | `libsmartcols` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
 | `libsqlite` | 3.54.1 | https://www.sqlite.org |
 | `libssh2` | 1.11.1-2 | https://www.libssh2.org |
+| `libtiff` | 4.7.2 | http://www.simplesystems.org/libtiff/ |
 | `libtirpc` | 1.3.8 | http://git.linux-nfs.org/?p=steved/libtirpc.git |
 | `liburcu` | 0.15.7 | https://liburcu.org/ |
 | `libuuid` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
 | `libuv` | 1.53.0 | https://libuv.org |
+| `libwebp` | 1.6.0.0.0.1+really1.6.0 | https://github.com/webmproject/libwebp |
+| `libx11` | 1.8.14 | https://xorg.freedesktop.org/ |
+| `libxau` | 1.0.12-2 | https://xorg.freedesktop.org/ |
+| `libxcb` | 1.17.0-1 | https://xcb.freedesktop.org/ |
+| `libxdmcp` | 1.1.5-2 | https://xorg.freedesktop.org/ |
+| `libxext` | 1.3.7 | https://xorg.freedesktop.org/ |
 | `libxml2` | 2.15.4-1 | https://gitlab.gnome.org/GNOME/libxml2/-/wikis/home |
+| `libxrender` | 0.9.13 | https://xorg.freedesktop.org/ |
+| `littlecms` | 2.20 | http://www.littlecms.com/ |
 | `lsof` | 4.99.7 | https://github.com/lsof-org/lsof |
 | `m4` | 1.4.21 | https://www.gnu.org/software/m4/m4.html |
 | `make` | 4.4.1-1 | https://www.gnu.org/software/make/ |
@@ -1428,6 +1459,8 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `nodejs-lts` | 24.22.1 | https://nodejs.org/ |
 | `npm` | 12.2.1 | https://docs.npmjs.com/cli/ |
 | `oniguruma` | 6.9.10-1 | https://github.com/kkos/oniguruma |
+| `onnxruntime` | 1.32.0 | https://onnxruntime.ai/ |
+| `openjpeg` | 2.5.4 | https://www.openjpeg.org/ |
 | `openssh` | 10.6p1-3 | https://www.openssh.com/ |
 | `openssh-sftp-server` | 10.6p1-3 | https://www.openssh.com/ |
 | `openssl` | 1:3.6.5 | https://www.openssl.org/ |
@@ -1435,14 +1468,19 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `pcre2` | 10.49 | https://pcre2project.github.io/pcre2/ |
 | `postgresql` | 18.6 | https://www.postgresql.org |
 | `procps` | 4.0.7-2 | https://gitlab.com/procps-ng/procps |
+| `protobuf` | 2:36.2-1 | https://github.com/protocolbuffers/protobuf |
 | `psmisc` | 23.7-1 | https://gitlab.com/psmisc/psmisc |
 | `python` | 3.14.8 | https://python.org/ |
+| `python-numpy` | 2.5.5 | https://numpy.org/ |
+| `python-onnxruntime` | 1.32.0 | https://onnxruntime.ai/ |
+| `python-pillow` | 13.0.0 | https://python-pillow.org/ |
 | `python-pip` | 26.3 | https://pip.pypa.io/ |
 | `readline` | 8.3.6 | https://tiswww.case.edu/php/chet/readline/rltop.html |
 | `resolv-conf` | 1.3 | https://man7.org/linux/man-pages/man5/resolv.conf.5.html |
 | `ripgrep` | 15.2.0 | https://github.com/BurntSushi/ripgrep |
 | `sed` | 4.10 | https://www.gnu.org/software/sed/ |
 | `sqlite` | 3.54.1-1 | https://www.sqlite.org |
+| `svt-av1` | 4.3.0 | https://gitlab.com/AOMediaCodec/SVT-AV1 |
 | `tar` | 1.35-3 | https://www.gnu.org/software/tar/ |
 | `termux-am` | 0.8.1 | https://github.com/termux/TermuxAm |
 | `termux-am-socket` | 1.5.0-1 | https://github.com/termux/termux-am-socket |
@@ -1452,9 +1490,14 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `termux-licenses` | 2.2 | https://github.com/termux/termux-packages |
 | `termux-tools` | 1.46.0+really1.45.0-1 | https://termux.dev/ |
 | `traceroute` | 2.1.6-1 | https://traceroute.sourceforge.net/ |
+| `ttf-dejavu` | 2.37-8 | https://dejavu-fonts.github.io/ |
 | `unzip` | 6.0-10 | https://sourceforge.net/projects/infozip/ |
 | `util-linux` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
+| `xorg-util-macros` | 1.20.2 | https://xorg.freedesktop.org/ |
+| `xorgproto` | 2026.1 | https://xorg.freedesktop.org/ |
 | `xz-utils` | 5.8.4 | https://tukaani.org/xz/ |
 | `zip` | 3.0-7 | https://sourceforge.net/projects/infozip/ |
 | `zlib` | 1.3.2 | https://www.zlib.net/ |
 | `zstd` | 1.5.7-1 | https://github.com/facebook/zstd |
+
+本次新增的 39 个包中，`python-numpy` 为 BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0，`python-pillow` 为 MIT-CMU（旧称 HPND），`onnxruntime` / `python-onnxruntime` 为 MIT，`glib` 为 LGPL-2.1-or-later，`libimagequant` 为 GPL（上游另提供商业许可）；其余包以上游项目为准。GPL 组件按本节开头提供对应源码或书面要约；完整许可证文本可从各 deb 的 `usr/share/doc/<包>/copyright` 取得。

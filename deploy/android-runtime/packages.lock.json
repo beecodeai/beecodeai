@@ -173,6 +173,30 @@
         "sha256": "4a2cb43ab167b32daf0d7978f21c5391d17bce47dae6aa2a8b3a8f958e663ce7"
       },
       {
+        "package": "fontconfig",
+        "version": "2.18.4",
+        "arch": "aarch64",
+        "file": "fontconfig_2.18.4_aarch64.deb",
+        "size": 141012,
+        "sha256": "c0e36ace6e698259bb362925f377e0c3d728079ee124d7c3655de6900da43b10"
+      },
+      {
+        "package": "freetype",
+        "version": "2.15.0",
+        "arch": "aarch64",
+        "file": "freetype_2.15.0_aarch64.deb",
+        "size": 422056,
+        "sha256": "fe217807b22aa40029874eb1d9e01b89a01b5f1e4f0556c4de9c8e83c4db4256"
+      },
+      {
+        "package": "fribidi",
+        "version": "1.0.18",
+        "arch": "aarch64",
+        "file": "fribidi_1.0.18_aarch64.deb",
+        "size": 67172,
+        "sha256": "6d9a4f6403a1450d22514dc7dc4de2b2358bec28afbce4576e37a3b224beae4b"
+      },
+      {
         "package": "gawk",
         "version": "5.4.1",
         "arch": "aarch64",
@@ -197,12 +221,28 @@
         "sha256": "b94190b38c5c6aa4174d0ed252e9096b2b2f243c16491413b83cf3f769c71842"
       },
       {
+        "package": "giflib",
+        "version": "6.1.3",
+        "arch": "aarch64",
+        "file": "giflib_6.1.3_aarch64.deb",
+        "size": 43832,
+        "sha256": "c46823a7a9cb07f1f833392e36d0ead162f9972a4d3881a6e4b5700ec55b2534"
+      },
+      {
         "package": "git",
         "version": "2.56.0",
         "arch": "aarch64",
         "file": "git_2.56.0_aarch64.deb",
         "size": 4541040,
         "sha256": "dcdd22c5fdf7bdb5b825a03a17441d43858ed8515fea57fbb37eb42e733ca82f"
+      },
+      {
+        "package": "glib",
+        "version": "2.90.1",
+        "arch": "aarch64",
+        "file": "glib_2.90.1_aarch64.deb",
+        "size": 2573108,
+        "sha256": "132d8ce961d96a7252fd4bc2228bddd385b1b17b706a46caae6d541ae0e4b2c0"
       },
       {
         "package": "grep",
@@ -219,6 +259,14 @@
         "file": "gzip_1.15_aarch64.deb",
         "size": 75552,
         "sha256": "0c9806c03dedf51a753f1dc7d93e016fb9e6c8d522d0b1418fd2209244985c84"
+      },
+      {
+        "package": "harfbuzz",
+        "version": "15.2.0",
+        "arch": "aarch64",
+        "file": "harfbuzz_15.2.0_aarch64.deb",
+        "size": 994440,
+        "sha256": "956483c3f898fe522d10a494b2c33c221c0c9e9a4c8fc218c142e004f4e4385d"
       },
       {
         "package": "jq",
@@ -325,6 +373,22 @@
         "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517"
       },
       {
+        "package": "libaom",
+        "version": "3.15.3",
+        "arch": "aarch64",
+        "file": "libaom_3.15.3_aarch64.deb",
+        "size": 2081952,
+        "sha256": "942fa9a844e77a5a0bd73da4928261538f08cf79109c0608d28f0243eaeba1a2"
+      },
+      {
+        "package": "libavif",
+        "version": "1.4.2",
+        "arch": "aarch64",
+        "file": "libavif_1.4.2_aarch64.deb",
+        "size": 385324,
+        "sha256": "98d2b89c5547d07191c55c7a4efe4a0906c600953b62504056ebe96baafce52e"
+      },
+      {
         "package": "libbsd",
         "version": "0.12.2",
         "arch": "aarch64",
@@ -347,6 +411,14 @@
         "file": "libc++_30_aarch64.deb",
         "size": 341604,
         "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
+      },
+      {
+        "package": "libcairo",
+        "version": "1.18.6",
+        "arch": "aarch64",
+        "file": "libcairo_1.18.6_aarch64.deb",
+        "size": 487700,
+        "sha256": "c2caebbd7a5e2c778729868fdbae54f87a324cccb5ad254bcae050a412d9cd57"
       },
       {
         "package": "libcap",
@@ -379,6 +451,14 @@
         "file": "libcurl_8.23.0_aarch64.deb",
         "size": 1043340,
         "sha256": "2011bb9709261bb3d5ecaa6672faa333be14cf48ad4af37031e3e365309557ac"
+      },
+      {
+        "package": "libdav1d",
+        "version": "1.5.5",
+        "arch": "aarch64",
+        "file": "libdav1d_1.5.5_aarch64.deb",
+        "size": 266264,
+        "sha256": "18716edc2e9caf2e71a6be7702e66517fbc069b8e24d6a7b6fa00bda6e6d241b"
       },
       {
         "package": "libdb",
@@ -421,6 +501,14 @@
         "sha256": "5a3c1325638946ca212ddcb89bffb2c4459b4c90757d6e69f820e176534037fa"
       },
       {
+        "package": "libgraphite",
+        "version": "1.3.15",
+        "arch": "aarch64",
+        "file": "libgraphite_1.3.15_aarch64.deb",
+        "size": 82208,
+        "sha256": "15ac85737a35150cecb9e46ecb32567ae2a4fc28071cdf58fb95e1b77d7889d9"
+      },
+      {
         "package": "libiconv",
         "version": "1.19",
         "arch": "aarch64",
@@ -437,6 +525,22 @@
         "sha256": "f536403f65a08fe0df6e7304184e902d54def77d5c3bd5edfd9109d57601d276"
       },
       {
+        "package": "libimagequant",
+        "version": "4.4.1",
+        "arch": "aarch64",
+        "file": "libimagequant_4.4.1_aarch64.deb",
+        "size": 225132,
+        "sha256": "fdbb4f1eb6c62d76fd47bbc0d7773ba9e548eddcdf6cba0809f0b76e15da4b99"
+      },
+      {
+        "package": "libjpeg-turbo",
+        "version": "3.2.1",
+        "arch": "aarch64",
+        "file": "libjpeg-turbo_3.2.1_aarch64.deb",
+        "size": 455972,
+        "sha256": "3e46721f2fbb10d5f53a45b99e2549d18a34ca3751aa4b704b3404fcdea5f8e7"
+      },
+      {
         "package": "liblz4",
         "version": "1.10.0-1",
         "arch": "aarch64",
@@ -451,6 +555,14 @@
         "file": "liblzma_5.8.4_aarch64.deb",
         "size": 194796,
         "sha256": "44e95e6e60dddb3705e60a344a4f009a1085a210797342b721eaff41b44033c0"
+      },
+      {
+        "package": "liblzo",
+        "version": "2.10-5",
+        "arch": "aarch64",
+        "file": "liblzo_2.10-5_aarch64.deb",
+        "size": 69560,
+        "sha256": "b8a6d232d592dcd6529589c817927cca3254f3ab40a85fce873d997ace7d1ca2"
       },
       {
         "package": "libmagic",
@@ -501,6 +613,30 @@
         "sha256": "f471bad7f4329b6b0b4aedf124e0a23a35f6ac99bfbae73304136f8bfd570fc3"
       },
       {
+        "package": "libopenblas",
+        "version": "0.3.34",
+        "arch": "aarch64",
+        "file": "libopenblas_0.3.34_aarch64.deb",
+        "size": 2596208,
+        "sha256": "c110b2925318d49e1d95adc13b6931ad57e08661427c5adca6ff0f2af35e8d27"
+      },
+      {
+        "package": "libpixman",
+        "version": "0.46.4-1",
+        "arch": "aarch64",
+        "file": "libpixman_0.46.4-1_aarch64.deb",
+        "size": 157712,
+        "sha256": "364b8c82ff68f8513930e5d413459fb7c52eccc7ba75a97a8c5a38760eee8d33"
+      },
+      {
+        "package": "libpng",
+        "version": "1.6.59",
+        "arch": "aarch64",
+        "file": "libpng_1.6.59_aarch64.deb",
+        "size": 195892,
+        "sha256": "32d61f0b1a60cf7283aa3a80e288737493df2c6b84c8c749606b77c94a10f2b2"
+      },
+      {
         "package": "libpq",
         "version": "18.6",
         "arch": "aarch64",
@@ -515,6 +651,30 @@
         "file": "libprotobuf_2_36.2-1_aarch64.deb",
         "size": 1433000,
         "sha256": "daa3b9169e094644ba95c35d40a5cc283473144decc7dae8396c49cc51440815"
+      },
+      {
+        "package": "libraqm",
+        "version": "0.11.0",
+        "arch": "aarch64",
+        "file": "libraqm_0.11.0_aarch64.deb",
+        "size": 15020,
+        "sha256": "72e907ef7bc7a5d54b042df4602f49c4309b2e128e49618616795e3d5bc4a174"
+      },
+      {
+        "package": "librav1e",
+        "version": "0.8.1",
+        "arch": "aarch64",
+        "file": "librav1e_0.8.1_aarch64.deb",
+        "size": 695340,
+        "sha256": "ac7842a5896bdff1b4d4974d9c02e60f7d4a587b8618df691118a8591f8dbccf"
+      },
+      {
+        "package": "libre2",
+        "version": "2025-11-05-3",
+        "arch": "aarch64",
+        "file": "libre2_2025-11-05-3_aarch64.deb",
+        "size": 166212,
+        "sha256": "a278604c6518bfe87f49f5f2f82e4924d91278a5975d5cd95aafb32b76237324"
       },
       {
         "package": "libresolv-wrapper",
@@ -549,6 +709,14 @@
         "sha256": "1add4e0a926b848814e7e2f1817ea28b123c54cabd5bbc4e5cfd65291cbad84e"
       },
       {
+        "package": "libtiff",
+        "version": "4.7.2",
+        "arch": "aarch64",
+        "file": "libtiff_4.7.2_aarch64.deb",
+        "size": 869912,
+        "sha256": "998c583d65d7d42dcb177548a218545661f02385a51bb9f5c24f0da4fd046574"
+      },
+      {
         "package": "libtirpc",
         "version": "1.3.8",
         "arch": "aarch64",
@@ -581,12 +749,76 @@
         "sha256": "781b74829af29e16f054de5b469ef1816b66d82d11baeb8beb98749d2f1de2dd"
       },
       {
+        "package": "libwebp",
+        "version": "1.6.0.0.0.1+really1.6.0",
+        "arch": "aarch64",
+        "file": "libwebp_1.6.0.0.0.1+really1.6.0_aarch64.deb",
+        "size": 329548,
+        "sha256": "8ba7fcfadd1a9957a7632c6407d6ef3e41d34dbd96a41769b245592ed4559045"
+      },
+      {
+        "package": "libx11",
+        "version": "1.8.14",
+        "arch": "aarch64",
+        "file": "libx11_1.8.14_aarch64.deb",
+        "size": 1910512,
+        "sha256": "c5206ee9cc26a63985d110b57bc24f23c7c97505e6100c4d6a8547a1aeed5532"
+      },
+      {
+        "package": "libxau",
+        "version": "1.0.12-2",
+        "arch": "aarch64",
+        "file": "libxau_1.0.12-2_aarch64.deb",
+        "size": 9120,
+        "sha256": "2d86bed61ce89dd8fdb55e565aede10155f2ce3adaccb61d5f1375aec3314083"
+      },
+      {
+        "package": "libxcb",
+        "version": "1.17.0-1",
+        "arch": "aarch64",
+        "file": "libxcb_1.17.0-1_aarch64.deb",
+        "size": 913948,
+        "sha256": "191c3642b6a8c754bc75b69b94a81858ecb5f18766dc085aff55559b8087ad34"
+      },
+      {
+        "package": "libxdmcp",
+        "version": "1.1.5-2",
+        "arch": "aarch64",
+        "file": "libxdmcp_1.1.5-2_aarch64.deb",
+        "size": 24460,
+        "sha256": "caea0cf5c0028af0840774094b8900ef7afffd8f9bbd7b1abfbe66851f0d6077"
+      },
+      {
+        "package": "libxext",
+        "version": "1.3.7",
+        "arch": "aarch64",
+        "file": "libxext_1.3.7_aarch64.deb",
+        "size": 98008,
+        "sha256": "6e98a24e0d1996d25f7db8d70ecae02cfe5fc146343428a065149003454c7fc9"
+      },
+      {
         "package": "libxml2",
         "version": "2.15.4-1",
         "arch": "aarch64",
         "file": "libxml2_2.15.4-1_aarch64.deb",
         "size": 442652,
         "sha256": "d315861bbcf716cfb088f53cddab9fb6a96430cc66769f79774cc69c2f53bcff"
+      },
+      {
+        "package": "libxrender",
+        "version": "0.9.13",
+        "arch": "aarch64",
+        "file": "libxrender_0.9.13_aarch64.deb",
+        "size": 24728,
+        "sha256": "66b96ac572a9133836b638fb773b0dde4980541d9c49279a75a9ebace8f827c8"
+      },
+      {
+        "package": "littlecms",
+        "version": "2.20",
+        "arch": "aarch64",
+        "file": "littlecms_2.20_aarch64.deb",
+        "size": 144508,
+        "sha256": "20be10d39b67e50366e172d11e7f3895fa2a71b5a86139713a101fa1d3b8d015"
       },
       {
         "package": "lsof",
@@ -661,6 +893,22 @@
         "sha256": "93675574c560cd2f75b32f0bd2fdaa693419dd6ac0e6c71c26ce5fd928cae1c5"
       },
       {
+        "package": "onnxruntime",
+        "version": "1.32.0",
+        "arch": "aarch64",
+        "file": "onnxruntime_1.32.0_aarch64.deb",
+        "size": 5504004,
+        "sha256": "694fd0081f5c0bd05df3409697d29cdca6eb5aab6f6495ce3a826072135172b4"
+      },
+      {
+        "package": "openjpeg",
+        "version": "2.5.4",
+        "arch": "aarch64",
+        "file": "openjpeg_2.5.4_aarch64.deb",
+        "size": 149728,
+        "sha256": "93ad32c8caa0eb8943e2dd86b5c2eaf48a767709a3fa069a5b670d948656c7d8"
+      },
+      {
         "package": "openssh",
         "version": "10.6p1-3",
         "arch": "aarch64",
@@ -717,6 +965,14 @@
         "sha256": "4dbc101282481bba10499c1f449bcf8d6ae2986872155dc09b643a70326fa1ad"
       },
       {
+        "package": "protobuf",
+        "version": "2:36.2-1",
+        "arch": "aarch64",
+        "file": "protobuf_2_36.2-1_aarch64.deb",
+        "size": 1219140,
+        "sha256": "c4a26ae4dc1feb6516c2fc4db7d574890999c9ce181e438b96cd11252e00f241"
+      },
+      {
         "package": "psmisc",
         "version": "23.7-1",
         "arch": "aarch64",
@@ -731,6 +987,30 @@
         "file": "python_3.14.8_aarch64.deb",
         "size": 4852092,
         "sha256": "55fcd7c23a603ba0caeca3ef9e670ec88ff71c1a480101de4983629792563b5e"
+      },
+      {
+        "package": "python-numpy",
+        "version": "2.5.5",
+        "arch": "aarch64",
+        "file": "python-numpy_2.5.5_aarch64.deb",
+        "size": 3626096,
+        "sha256": "c303db302f679ac1452ffd82da4cecdd9af234a1575533cffe83a61ab4aba4b5"
+      },
+      {
+        "package": "python-onnxruntime",
+        "version": "1.32.0",
+        "arch": "aarch64",
+        "file": "python-onnxruntime_1.32.0_aarch64.deb",
+        "size": 6345220,
+        "sha256": "4732ba06c9b893af6ce68fcc0c68a0c3a8ccb024cbec632821e3abc0838b67c0"
+      },
+      {
+        "package": "python-pillow",
+        "version": "13.0.0",
+        "arch": "aarch64",
+        "file": "python-pillow_13.0.0_aarch64.deb",
+        "size": 410296,
+        "sha256": "6aabed29cc98cec8ea380214194297d95f861f9a27c0f5486b0a82c6a4799050"
       },
       {
         "package": "python-pip",
@@ -779,6 +1059,14 @@
         "file": "sqlite_3.54.1-1_aarch64.deb",
         "size": 675668,
         "sha256": "d20026cd0c91e1078e429dd93774e90b412e7b60549948fb378c62e43476d1bf"
+      },
+      {
+        "package": "svt-av1",
+        "version": "4.3.0",
+        "arch": "aarch64",
+        "file": "svt-av1_4.3.0_aarch64.deb",
+        "size": 1520712,
+        "sha256": "3a9459c012dbe3bf9484ee200ff962a49499c05d3cf2829ac278d37973d03cc0"
       },
       {
         "package": "tar",
@@ -853,6 +1141,14 @@
         "sha256": "dcb18eced197f4611d2af94710033e0c278782dc386a5632080043174d3417a0"
       },
       {
+        "package": "ttf-dejavu",
+        "version": "2.37-8",
+        "arch": "all",
+        "file": "ttf-dejavu_2.37-8_all.deb",
+        "size": 2468280,
+        "sha256": "3fa9352d528cb19aebcdd2de5d1fb0cb67b201be3ae264207fc1a277d2cfd6da"
+      },
+      {
         "package": "unzip",
         "version": "6.0-10",
         "arch": "aarch64",
@@ -867,6 +1163,22 @@
         "file": "util-linux_2.42.4_aarch64.deb",
         "size": 779936,
         "sha256": "c670b2ef280c2be220c720faff335da2e91de95deddaeffecd482392e4d781a1"
+      },
+      {
+        "package": "xorg-util-macros",
+        "version": "1.20.2",
+        "arch": "all",
+        "file": "xorg-util-macros_1.20.2_all.deb",
+        "size": 21948,
+        "sha256": "11765ad1a6f181e36f807464f7b4360593d847dce245202a393eb2ca156520d0"
+      },
+      {
+        "package": "xorgproto",
+        "version": "2026.1",
+        "arch": "all",
+        "file": "xorgproto_2026.1_all.deb",
+        "size": 249848,
+        "sha256": "2463651143a386eba0d7baebac87ca5d2db5239d36cf38f9b2086f3c1bfdcbce"
       },
       {
         "package": "xz-utils",
@@ -913,5 +1225,21 @@
     "binary": "meilisearch-android-aarch64",
     "size": 48084536,
     "sha256": "9db625f0d0d0aa24ca43f4d2bed3c3b9d7985e964cb555b5cca68fb3b3d32bd0"
+  },
+  "vision": {
+    "version": "PP-OCRv6",
+    "license": "Apache-2.0",
+    "models": [
+      {
+        "file": "det.onnx",
+        "size": 9929594,
+        "sha256": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f"
+      },
+      {
+        "file": "rec.onnx",
+        "size": 21234383,
+        "sha256": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884"
+      }
+    ]
   }
 }

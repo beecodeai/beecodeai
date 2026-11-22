@@ -1,0 +1,22 @@
+#!/system/bin/sh
+# vision 入口：用自身位置定位 runtime 根，支持从任意工作目录调用。
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+BIN=$(cd "$(dirname "$SELF")" && pwd)
+PATH="$BIN:$PATH"
+export PATH
+
+# 共享 adb server 里可能残留其它设备（如 emulator-5554）；优先 App 的无线调试连接，
+# 否则不带 -s 的 adb 命令会因「more than one device」失败。
+case "$1" in
+	screenshot|tree)
+		if [ -z "$ANDROID_SERIAL" ]; then
+			SERIAL=$("$BIN/adb" devices 2>/dev/null | awk '$2 == "device" && $1 ~ /^127\.0\.0\.1:/ { print $1; exit }')
+			if [ -n "$SERIAL" ]; then
+				ANDROID_SERIAL=$SERIAL
+				export ANDROID_SERIAL
+			fi
+		fi
+		;;
+esac
+
+exec "$BIN/python3" "$BIN/../lib/vision/main.py" "$@"

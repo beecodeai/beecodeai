@@ -122,16 +122,23 @@ function main() {
 	const meili = { ...previousMeili, version, binary }
 	const meiliStat = readSingle(join(assetsDir, 'meilisearch', version), binary)
 
+	// vision 模型：固定两个文件名，版本与许可写在 lock 里，便于 build 校验。
+	const visionModels = ['det.onnx', 'rec.onnx'].map((file) => ({
+		file,
+		...readSingle(join(assetsDir, 'vision'), file),
+	}))
+
 	const lock = {
 		schemaVersion: 1,
 		termux: { source: previous.termux?.source ?? 'https://packages.termux.dev/apt/termux-main', architecture: 'aarch64', packages },
 		pi,
 		meilisearch: { ...meili, ...meiliStat },
+		vision: { ...(previous.vision ?? { version: 'PP-OCRv6', license: 'Apache-2.0' }), models: visionModels },
 	}
 	const target = join(REPO_ROOT, 'deploy/android-runtime/packages.lock.json')
 	// 与仓库里既有的 2 空格缩进保持一致，否则每次重算都会产生整文件 diff。
 	writeFileSync(target, `${JSON.stringify(lock, null, 2)}\n`)
-	console.log(`已更新 ${target}：deb ${packages.length} 个，Pi ${pi.size} 字节，Meilisearch ${meiliStat.size} 字节`)
+	console.log(`已更新 ${target}：deb ${packages.length} 个，Pi ${pi.size} 字节，Meilisearch ${meiliStat.size} 字节，vision 模型 ${visionModels.length} 个`)
 }
 
 try {

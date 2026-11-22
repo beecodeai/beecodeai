@@ -1,0 +1,45 @@
+# vision
+
+手机运行时里的"读屏幕"命令，三条命令互相独立：
+
+    vision screenshot [--out <path>]      # 截屏成 PNG（默认 ./tmp/screen.png）
+    vision tree                           # 无障碍元素树 JSON
+    vision ocr --image <path> [--annotate <out.png>]   # 图片里的文字 + 图标候选
+
+stdout 只输出一行紧凑 JSON；诊断信息走 stderr。
+
+## 退出码
+
+| 码 | 含义 |
+| --- | --- |
+| 0 | 成功（空结果也是 0） |
+| 2 | 参数错误 |
+| 3 | 环境错误（adb/截屏/模型/锁屏） |
+| 4 | 输入错误（图片打不开） |
+
+## ocr 输出
+
+    {"width":1080,"height":496,"nodes":[
+      {"id":1,"type":"text","text":"@成员","box":[56,74,214,111],"score":1.0},
+      {"id":2,"type":"icon","box":[75,77,108,109]}
+    ]}
+
+- text 节点：OCR 识别出的文字、框、置信度；
+- icon 节点：纯几何候选，没有文字和语义；
+- 编号按阅读顺序（先分行，再从左到右）；
+- `--annotate` 时额外写一张带框和编号的 PNG，并在 JSON 里给出 `annotated` 路径。
+
+## 依赖与资产
+
+- 运行时：Termux Python 3.14 + python-numpy 2.5.5 + python-onnxruntime 1.32.0 + python-pillow 13.0.0，及全部传递依赖；版本、大小与 sha256 在 packages.lock.json 的 termux 段（共 151 个包）；
+- 模型：PP-OCRv6 det/rec（Apache-2.0），构建时从资产目录 `vision/` 复制到
+  `usr/share/vision/models/{det,rec}.onnx`，sha256 与大小在 lock 的 `vision` 段校验；
+- 许可文本：`usr/share/licenses/ppocr/LICENSE`。
+
+## 本地开发
+
+    VISION_MODELS_DIR=<含 det.onnx / rec.onnx 的目录> python3 deploy/android-runtime/vision/main.py ocr --image shot.png
+
+单元测试不依赖模型：
+
+    python3 -m unittest discover -s deploy/android-runtime/vision/tests -v

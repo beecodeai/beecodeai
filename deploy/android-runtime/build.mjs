@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 export class RuntimeBuildError extends Error {}
 
 const HERE = dirname(fileURLToPath(import.meta.url))
+const VISION_SOURCE_DIR = join(HERE, 'vision')
 const REPO_ROOT = resolve(HERE, '../..')
 
 /** 中国移动云盘上的固定位置，只用于错误提示与文档对齐。 */
@@ -43,6 +44,7 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/adb',
 	'usr/bin/meilisearch',
 	'usr/bin/pi',
+	'usr/bin/vision',
 ]
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
@@ -81,7 +83,11 @@ const SKIPPED_LIB_FILE_PATTERN = /\.(a|h)$/
  * 设备上没有编译原生代码的场景（daemon 构建也禁止 native addon），进包只增体积；
  * 而且 python.o 是 ET_REL，patchelf 会直接报 wrong ELF type。
  */
-const SKIPPED_PREFIX_PATTERNS = []
+const SKIPPED_PREFIX_PATTERNS = [
+	// 第三方包的测试套件不是运行时依赖；其中 numpy 的 .pkl.gz 会被 AGP 解压并去掉 .gz 扩展名，
+	// 与按源树生成的 manifest 对不上（44613 同类问题），APK 资产校验会直接失败。
+	/^lib\/python[^/]*\/site-packages\/.+\/tests\//,
+]
 
 function fail(message) {
 	throw new RuntimeBuildError(message)
@@ -118,7 +124,7 @@ export function readLock(repoRoot = REPO_ROOT) {
 	const path = join(repoRoot, 'deploy/android-runtime/packages.lock.json')
 	const lock = JSON.parse(readFileSync(path, 'utf8'))
 	if (lock.schemaVersion !== 1) fail(`packages.lock.json schemaVersion 不支持：${lock.schemaVersion}`)
-	for (const key of ['termux', 'pi', 'meilisearch']) {
+	for (const key of ['termux', 'pi', 'meilisearch', 'vision']) {
 		if (!lock[key]) fail(`packages.lock.json 缺少 ${key} 段`)
 	}
 	return lock
@@ -172,6 +178,26 @@ export function verifyAssets({ assetsDir, lock }) {
 		problems.push(`缺少 meilisearch/${lock.meilisearch.version}/build-info.json（install.mjs 需要它）`)
 	}
 
+	const visionModels = []
+	for (const entry of lock.vision.models) {
+		const path = join(assetsDir, 'vision', entry.file)
+		if (!existsSync(path)) {
+			problems.push(`缺少 vision 模型：vision/${entry.file}`)
+			continue
+		}
+		const size = statSync(path).size
+		if (size !== entry.size) {
+			problems.push(`vision 模型大小不符：vision/${entry.file} 期望 ${entry.size} 实际 ${size}`)
+			continue
+		}
+		const digest = sha256File(path)
+		if (digest !== entry.sha256) {
+			problems.push(`vision 模型 sha256 不符：vision/${entry.file} 期望 ${entry.sha256} 实际 ${digest}`)
+			continue
+		}
+		visionModels.push({ ...entry, path })
+	}
+
 	if (problems.length > 0) {
 		fail(
 			[
@@ -184,7 +210,7 @@ export function verifyAssets({ assetsDir, lock }) {
 			].join('\n'),
 		)
 	}
-	return { debs, piPath, meiliBinary }
+	return { debs, piPath, meiliBinary, visionModels }
 }
 
 function run(command, args, options = {}) {
@@ -282,6 +308,30 @@ export function androidToolsSkipList({ debPath }) {
 		skip.add(path)
 	}
 	return skip
+}
+
+/** 安装 vision：代码、入口脚本、模型与许可文本。放在生成清单之前，清单会自动收录。 */
+function installVision({ runtimeRoot, visionModels }) {
+	const libDir = join(runtimeRoot, 'usr/lib/vision')
+	mkdirSync(libDir, { recursive: true })
+	for (const entry of readdirSync(VISION_SOURCE_DIR)) {
+		if (!entry.endsWith('.py')) continue
+		cpSync(join(VISION_SOURCE_DIR, entry), join(libDir, entry))
+	}
+	const binDir = join(runtimeRoot, 'usr/bin')
+	mkdirSync(binDir, { recursive: true })
+	const launcher = join(binDir, 'vision')
+	cpSync(join(VISION_SOURCE_DIR, 'vision'), launcher)
+	chmodSync(launcher, 0o755)
+	const modelsDir = join(runtimeRoot, 'usr/share/vision/models')
+	mkdirSync(modelsDir, { recursive: true })
+	for (const model of visionModels) {
+		cpSync(model.path, join(modelsDir, model.file))
+	}
+	const licenseDir = join(runtimeRoot, 'usr/share/licenses/ppocr')
+	mkdirSync(licenseDir, { recursive: true })
+	cpSync(join(VISION_SOURCE_DIR, 'LICENSE'), join(licenseDir, 'LICENSE'))
+	log(`vision: 代码 ${readdirSync(libDir).length} 个文件，模型 ${visionModels.length} 个`)
 }
 
 /** 把 prefix 里的普通文件按原 mode 复制进 assets 树；符号链接不进 assets（改由清单的 LINK 行重建）。 */
@@ -459,6 +509,15 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`文件不可执行：${path}`)
 	}
 
+	if (!lock || !lock.vision || !Array.isArray(lock.vision.models)) {
+		throw new Error('verifyRuntime 需要 lock.vision.models：不允许跳过模型校验')
+	}
+	for (const model of lock.vision.models) {
+		const absolute = join(runtimeRoot, 'usr/share/vision/models', model.file)
+		if (!existsSync(absolute)) problems.push(`缺少模型：usr/share/vision/models/${model.file}`)
+		else if (statSync(absolute).size !== model.size) problems.push(`模型大小不符：${model.file}`)
+	}
+
 	if (!entries.has('LINK:cli/index.js')) problems.push('清单缺少 LINK:cli/index.js（daemon 的 resolveSelfInvocation 需要）')
 
 	// 手机服务端版 Agent 的首批工具链（44613）：缺任何一个，手机上都干不了活。
@@ -575,6 +634,9 @@ export function assemble({
 
 	log('解包 Pi 运行时')
 	run('tar', ['--zstd', '-xf', assets.piPath, '-C', runtimeRoot])
+
+	log('安装 vision 命令与模型')
+	installVision({ runtimeRoot, visionModels: assets.visionModels })
 
 	log('生成安装清单')
 	const manifestOutput = runCapture(process.execPath, [

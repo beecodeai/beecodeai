@@ -14,12 +14,15 @@ description: 通过 adb 操作这台安卓手机：截图、查看界面、点�
 ## 看屏幕
 
 ```bash
-adb exec-out screencap -p > ./tmp/screen.png
-adb exec-out uiautomator dump --compressed /dev/tty > ./tmp/ui.xml
+vision screenshot            # 存到 ./tmp/screen.png
+vision tree                  # 界面节点 JSON
+vision ocr --image <path>    # 图片里的文字 + 图标候选；可加 --annotate
 ```
 
-- 有控件树时，从节点里读 `bounds` 和文字，点 `bounds` 的中心。
-- 没有控件树或节点不可信时，用截图定位；要点的位置要在图上量出来，不要凭目测乘缩放比例。
+- 需要节点/坐标：`vision tree`，点 `bounds` 中心。
+- 需要图片上的文字，或需要图标的位置：`vision ocr --image`（图片可来自 `vision screenshot`，也可来自任务附件）。
+- 三条命令互不相关，不要写成“先查树、没有再 OCR”的先后关系。
+- 图片处理（裁剪/放大/旋转）用 Python + Pillow 现写，不提供 crop 命令。
 - 屏幕没亮先 `adb shell input keyevent KEYCODE_WAKEUP`；有安全锁时请用户解锁。
 
 ## 点按、滑动、输入

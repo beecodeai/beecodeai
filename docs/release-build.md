@@ -69,7 +69,7 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 
 ## 手机服务端版 APK
 
-手机服务端版（主机版）需要一份约 164 MiB 的离线运行时资产（112 个 Termux aarch64 包、Pi 运行时归档、Meilisearch 二进制与 build-info），
+手机服务端版（主机版）需要一份约 229 MiB 的离线运行时资产（151 个 Termux aarch64 包、Pi 运行时归档、Meilisearch 二进制与 build-info、PP-OCRv6 模型），
 所以默认不跟着 `build-all` 跑。它有两种构建方式：
 
     # 同批构建（推荐，发布用）：一次 buildId 同时产出 14 条元数据的制品目录与主机版 APK

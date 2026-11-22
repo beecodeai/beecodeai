@@ -28,7 +28,7 @@
 
 ```text
 <assets-dir>/
-├─ debs/                              112 个 Termux aarch64 包
+├─ debs/                              151 个 Termux aarch64 包
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
 └─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
 ```
