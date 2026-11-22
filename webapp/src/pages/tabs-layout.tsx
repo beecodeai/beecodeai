@@ -29,7 +29,7 @@ const tabs: ReadonlyArray<{ key: TabKey; label: string; icon: typeof ListTodo }>
   { key: 'profile', label: '我的', icon: User },
 ]
 
-/** 「我的」条目高亮：路径前缀 → ProfileKey。关于（/about）全屏打开，不在此列。 */
+/** 「我的」条目高亮：路径前缀 → ProfileKey。 */
 const PROFILE_PREFIXES: ReadonlyArray<readonly [ProfileKey, string]> = [
   ['local', '/local'],
   ['settings', '/settings'],
