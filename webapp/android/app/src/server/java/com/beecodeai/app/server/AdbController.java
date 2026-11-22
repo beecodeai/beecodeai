@@ -72,8 +72,9 @@ final class AdbController {
     private volatile boolean connected;
     /** 用户主动关闭：断连且不自动重连，状态持久化。 */
     private volatile boolean disabled;
-    /** 已确认连上的目标（127.0.0.1:端口）。无线调试重开后 adb server 里会残留旧连接，
-     *  不带 -s 的 get-state 会因多个设备失败，所以状态检查要认准这一个目标。 */
+    /** 已确认连上的目标（127.0.0.1:端口）。这是唯一可信的连接依据：adb server 里可能同时有
+     *  其它 transport（手机自身 adbd 在 5555 被扫成 emulator-5554），只有 App 自己 connect 过的
+     *  这个目标才算连上，也只把它写进 adb-target。 */
     private volatile String connectedTarget;
     /** 已经写进 adbTargetFile 的目标；和 connectedTarget 不同才落盘。 */
     private String publishedTarget;
@@ -174,7 +175,8 @@ final class AdbController {
             connectedTarget = null;
             return;
         }
-        if (!connected) checkState(force);
+        // 连上也要周期性复核：adb server 重启或无线调试重开后，目标会没掉，不复核就一直是假连接。
+        checkState(force);
         if (connected) {
             state = STATE_CONNECTED;
             lastError = "";
@@ -239,21 +241,18 @@ final class AdbController {
         busy = true;
         worker.execute(() -> {
             try {
+                // 只认 App 自己 connect 过的目标：不带 -s 的 get-state/get-serialno 会被 adb server
+                // 里其它 transport（例如手机自身 adbd 在 5555 被扫出来的 emulator-5554）顶成 device，
+                // 把「目标已断」误判成「已连接」，还会把别的 serial 写进 adb-target。
                 String target = connectedTarget;
-                boolean ok = target != null ? isDevice(target) : "device".equals(exec("get-state").trim());
-                connected = ok;
-                if (!ok) connectedTarget = null;
-                if (ok) {
-                    if (connectedTarget == null) {
-                        // 有时只有 get-state 能查到 device、没有记录 target；补一次 serial，
-                        // 否则技能拿不到 -s 参数。带空格的错误输出不当作 serial。
-                        String serial = exec("get-serialno").trim();
-                        if (!serial.isEmpty() && serial.indexOf(' ') < 0 && !"unknown".equals(serial)) {
-                            connectedTarget = serial;
-                        }
-                    }
+                connected = target != null && isDevice(target);
+                if (connected) {
                     lastError = "";
                     prefs.edit().putBoolean("paired", true).apply();
+                } else if (target != null) {
+                    // 目标断了：清掉旧目标并立刻允许重连，不等 RETRY_INTERVAL。
+                    connectedTarget = null;
+                    lastConnectAttempt = 0;
                 }
             } catch (Exception error) {
                 lastError = String.valueOf(error);

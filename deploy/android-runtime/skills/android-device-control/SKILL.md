@@ -7,7 +7,7 @@ description: 通过 adb 操作这台安卓手机：截图、查看界面、点�
 
 用 `adb` 操作当前这台手机。只认这一台设备；不要连接其他地址、不要重启手机。
 
-所有操作设备的 adb 命令都用 `sh ~/.agents/skills/android-device-control/scripts/adb-device.sh`：它只连 App 记录的当前设备（`~/.beecodeai/adb-target`），不会选到 adb server 里的其它设备。`adb devices` 只用于诊断，不算操作。
+所有操作设备的 adb 命令都用 `sh ~/.agents/skills/android-device-control/scripts/adb-device.sh`：它只连 App 记录的当前设备（`~/.beecodeai/adb-target`），不会选到 adb server 里的其它设备。`adb devices` 只用于诊断，不算操作；它可能同时列出这台手机的多个 transport（如 `emulator-5554`、`127.0.0.1:<端口>`），不要按列表挑设备，操作一律用上面的脚本。
 
 ## 设备控制没开时
 
