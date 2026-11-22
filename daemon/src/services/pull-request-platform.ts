@@ -11,9 +11,14 @@ const KNOWN_HOSTS: Record<string, PullRequestPlatform> = {
   'gitee.com': 'gitee',
 }
 
+/** Case-insensitive host, keeping its port when present. */
+function normalizeHost(host: string): string {
+  return host.trim().toLowerCase()
+}
+
 /** Compares hostnames, never host:port: a git SSH port differs from the platform HTTP port. */
 export function normalizeHostname(host: string): string {
-  return host.trim().toLowerCase().replace(/:\d+$/, '')
+  return normalizeHost(host).replace(/:\d+$/, '')
 }
 
 export interface CliHosts {
@@ -22,31 +27,56 @@ export interface CliHosts {
   gitea: string[]
 }
 
+export interface PlatformMatch {
+  platform: PullRequestPlatform
+  host: string
+}
+
 export type PlatformSelection =
-  | { kind: 'resolved'; platform: PullRequestPlatform; host: string }
+  | ({ kind: 'resolved' } & PlatformMatch)
   | { kind: 'unknown' }
-  | { kind: 'ambiguous'; platforms: PullRequestPlatform[] }
+  | { kind: 'ambiguous'; matches: PlatformMatch[] }
 
 /**
- * Resolves platform and API host for a git remote host. Known public hosts are
- * fixed; a self-hosted host must match exactly one logged-in CLI (gh/glab/tea)
- * by hostname. The returned host comes from the matching login entry, because a
- * git SSH port (e.g. gitea:13322) differs from the platform HTTP port (13300).
+ * Resolves platform and API host for a git remote or change URL.
+ *
+ * Known public hosts are fixed. A self-hosted host must match exactly one
+ * logged-in CLI (gh/glab/tea): an exact host:port match wins, because a change
+ * URL carries the instance port; falling back to the hostname keeps git SSH
+ * remotes working when their port differs from the platform HTTP port. Several
+ * instances on one hostname without a matching port are ambiguous, never
+ * "first wins". The returned host comes from the matching login entry.
  */
 export function selectPlatform(host: string, hosts: CliHosts): PlatformSelection {
-  const normalized = normalizeHostname(host)
-  const known = KNOWN_HOSTS[normalized]
-  if (known) return { kind: 'resolved', platform: known, host: normalized }
-  const matches: Array<{ platform: PullRequestPlatform; host: string }> = []
-  const github = hosts.github.find((entry) => normalizeHostname(entry) === normalized)
-  if (github) matches.push({ platform: 'github', host: github })
-  const gitlab = hosts.gitlab.find((entry) => normalizeHostname(entry) === normalized)
-  if (gitlab) matches.push({ platform: 'gitlab', host: gitlab })
-  const gitea = hosts.gitea.find((entry) => normalizeHostname(entry) === normalized)
-  if (gitea) matches.push({ platform: 'gitea', host: gitea })
+  const hostWithPort = normalizeHost(host)
+  const hostname = normalizeHostname(host)
+  const known = KNOWN_HOSTS[hostname]
+  if (known) return { kind: 'resolved', platform: known, host: hostname }
+  const matches = uniqueMatches([
+    ...hosts.github.map((entry) => ({ platform: 'github' as const, host: entry })),
+    ...hosts.gitlab.map((entry) => ({ platform: 'gitlab' as const, host: entry })),
+    ...hosts.gitea.map((entry) => ({ platform: 'gitea' as const, host: entry })),
+  ])
+  const exact = matches.filter((match) => normalizeHost(match.host) === hostWithPort)
+  if (exact.length > 0) return resolveMatches(exact)
+  return resolveMatches(matches.filter((match) => normalizeHostname(match.host) === hostname))
+}
+
+/** Duplicate logins for the same platform and host are one instance. */
+function uniqueMatches(matches: PlatformMatch[]): PlatformMatch[] {
+  const seen = new Set<string>()
+  return matches.filter((match) => {
+    const key = `${match.platform} ${normalizeHost(match.host)}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function resolveMatches(matches: PlatformMatch[]): PlatformSelection {
   if (matches.length === 1) return { kind: 'resolved', ...matches[0] }
   if (matches.length === 0) return { kind: 'unknown' }
-  return { kind: 'ambiguous', platforms: matches.map((match) => match.platform) }
+  return { kind: 'ambiguous', matches }
 }
 
 export function parseGhHosts(raw: string): string[] {
@@ -121,7 +151,9 @@ export async function resolvePlatformForHost(
       'unauthenticated',
     )
   throw new PullRequestCommandError(
-    `${host} 同时匹配多个 Git CLI 登录（${selection.platforms.join('、')}），请清理登录态`,
+    `${host} 同时匹配多个 Git CLI 登录（${selection.matches
+      .map((match) => `${match.platform} ${match.host}`)
+      .join('、')}），请在地址中带上端口，或只保留一个登录`,
     'invalid_output',
   )
 }

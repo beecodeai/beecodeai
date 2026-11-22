@@ -49,7 +49,59 @@ describe('pull request platform resolution', () => {
     ).toEqual({ kind: 'resolved', platform: 'gitea', host: 'example.example.test:13300' })
   })
 
-  it('reports unknown and ambiguous hosts instead of guessing', () => {
+  it('prefers an exact host:port login when the hostname has several instances', () => {
+    expect(
+      selectPlatform('example.example.test:13300', {
+        github: [],
+        gitlab: [],
+        gitea: ['example.example.test:13310', 'example.example.test:13300'],
+      }),
+    ).toEqual({ kind: 'resolved', platform: 'gitea', host: 'example.example.test:13300' })
+  })
+
+  it('prefers the exact host without port over instances on other ports', () => {
+    expect(
+      selectPlatform('example.example.test', {
+        github: [],
+        gitlab: [],
+        gitea: ['example.example.test:13300', 'example.example.test'],
+      }),
+    ).toEqual({ kind: 'resolved', platform: 'gitea', host: 'example.example.test' })
+  })
+
+  it('reports every instance when the host omits the port', () => {
+    const hosts = {
+      github: [],
+      gitlab: [],
+      gitea: ['example.example.test:13310', 'example.example.test:13300'],
+    }
+    expect(selectPlatform('example.example.test', hosts)).toEqual({
+      kind: 'ambiguous',
+      matches: [
+        { platform: 'gitea', host: 'example.example.test:13310' },
+        { platform: 'gitea', host: 'example.example.test:13300' },
+      ],
+    })
+    expect(selectPlatform('example.example.test:13322', hosts)).toEqual({
+      kind: 'ambiguous',
+      matches: [
+        { platform: 'gitea', host: 'example.example.test:13310' },
+        { platform: 'gitea', host: 'example.example.test:13300' },
+      ],
+    })
+  })
+
+  it('treats duplicate logins for the same host:port as one instance', () => {
+    expect(
+      selectPlatform('example.example.test:13300', {
+        github: [],
+        gitlab: [],
+        gitea: ['example.example.test:13300', 'example.example.test:13300'],
+      }),
+    ).toEqual({ kind: 'resolved', platform: 'gitea', host: 'example.example.test:13300' })
+  })
+
+  it('reports unknown and cross-platform ambiguous hosts instead of guessing', () => {
     expect(selectPlatform('unknown.example.test', noHosts)).toEqual({ kind: 'unknown' })
     expect(
       selectPlatform('shared.example.test', {
@@ -57,7 +109,13 @@ describe('pull request platform resolution', () => {
         gitlab: ['shared.example.test'],
         gitea: [],
       }),
-    ).toEqual({ kind: 'ambiguous', platforms: ['github', 'gitlab'] })
+    ).toEqual({
+      kind: 'ambiguous',
+      matches: [
+        { platform: 'github', host: 'shared.example.test' },
+        { platform: 'gitlab', host: 'shared.example.test' },
+      ],
+    })
   })
 
   it('parses each CLI login store into hosts', () => {
