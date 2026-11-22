@@ -269,8 +269,9 @@ public class LocalRuntimePlugin extends Plugin {
     }
 
     /**
-     * 没有服务端在线结论时的本地判断：registering / retrying 是还在连，blocked 是被拒；
-     * 刚拉起接入器的宽限期内按连接中显示，不把「还没连上」误报成「连不上」。
+     * 没有服务端在线结论时的本地判断：registering 是还在连，retrying 是上次失败、等下次
+     * 重试（按未连接展示），blocked 是被拒；刚拉起接入器的宽限期内按连接中显示，不把
+     * 「还没连上」误报成「连不上」。
      */
     private String localLink() {
         String register = localRegisterState();
