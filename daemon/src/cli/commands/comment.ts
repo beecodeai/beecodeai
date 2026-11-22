@@ -174,11 +174,11 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--reaction-to <eventId>',
-      '回复某条任务事件：正文 ≤8 字节为轻回复，更长是回复评论；accept/reject 配合 --workflow-action 回复被审呈报。不能回复轻回复或任务创建事件。要 @ 用户必须用它锚定一条可回复的消息（用户评论、流程动作、自动跟进）：执行者任意一条均可，审查者和其他 Agent 还要求那条消息 @ 过自己。提案/验收是例外：proposal/acceptance 直接 @ 用户，不用 --reaction-to；只有执行者能发',
+      '回复某条任务事件：评论正文 ≤8 字节为轻回复，更长是回复评论；accept/reject 配合 --workflow-action 回复被审呈报。不能回复轻回复或任务创建事件。要 @ 用户必须用它锚定一条可回复的消息（用户评论、流程动作、自动跟进）：执行者任意一条均可，审查者和其他 Agent 还要求那条消息 @ 过自己。提案/验收是例外：proposal/acceptance 直接 @ 用户，不用 --reaction-to；只有执行者能发',
     )
     .option(
       '--workflow-action <action>',
-      '提交流程动作：proposal/acceptance（executor 呈报，必带附件且 @ 用户）；accept（reviewer 审查通过：配 --reaction-to 回复呈报；正文可写审查范围、保留意见和后续要求，没有审查意见请省略 --content）；reject（reviewer 配 --reaction-to + 原因，回复呈报；负责人/父任务任务级）；confirm/rediscuss（任务级）',
+      '提交流程动作：proposal/acceptance（executor 呈报，必带 Markdown 文档附件且 @ 用户）；accept（reviewer 审查通过：配 --reaction-to 回复呈报；正文可写审查范围、保留意见和后续要求，没有审查意见请省略 --content）；reject（reviewer 配 --reaction-to + 原因，回复呈报；负责人/父任务任务级）；confirm/rediscuss（任务级）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')

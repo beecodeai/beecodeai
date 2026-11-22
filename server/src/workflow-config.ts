@@ -5,10 +5,5 @@
 /** 轻回复正文上限（UTF-8 字节）；普通 reaction 和 accept 的短正文共用。 */
 export const LIGHT_REPLY_MAX_BYTES = 8
 
-/** 卡正文 token 上限（约一屏，复用 token-estimator 的估算）。可用环境变量覆盖。 */
-export function cardMaxTokens(): number {
-  const raw = process.env.BEECODEAI_SERVER_CARD_MAX_TOKENS
-  if (raw === undefined) return 400
-  const parsed = Number(raw)
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 400
-}
+/** 呈报评论正文 token 上限（约一屏，按 token-estimator 估算）。 */
+export const CARD_MAX_TOKENS = 400

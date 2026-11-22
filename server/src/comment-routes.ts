@@ -35,7 +35,7 @@ import {
 } from './task-collaboration.js'
 import { resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { inferTaskOwnerOnAgentAssignment, lockTaskRows, recordTaskEvent } from './task-events.js'
-import { cardMaxTokens, LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
+import { CARD_MAX_TOKENS, LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
 
@@ -159,14 +159,15 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
   const refs = isPlainReaction ? new Set<string>() : inlineAttachmentRefs
   const attachmentRefs = [...refs].map((ref) => ({ ref, ...parseAttachmentRef(ref) }))
-  // proposal / acceptance 呈报必须带附件且正文不超 token 上限；其余动作与普通评论不校验。
+  // proposal / acceptance 呈报必须带 Markdown 文档附件，呈报评论正文不超 token 上限；其余动作与普通评论不校验。
   if (input.workflowAction === 'proposal' || input.workflowAction === 'acceptance') {
-    const cardAttachmentRefs = new Set([...refs, ...(input.attachmentRefs ?? [])])
-    if (cardAttachmentRefs.size === 0)
+    const cardAttachmentRefs = [...new Set([...refs, ...(input.attachmentRefs ?? [])])]
+    if (cardAttachmentRefs.length === 0)
       throw new RpcError('InvalidParams', '提案/验收必须带至少一个附件')
-    const maxTokens = cardMaxTokens()
-    if (estimateTokens(input.content) > maxTokens)
-      throw new RpcError('InvalidParams', `呈报正文不能超过 ${maxTokens} tokens`)
+    if (!cardAttachmentRefs.some((ref) => parseAttachmentRef(ref).extension === 'md'))
+      throw new RpcError('InvalidParams', '提案/验收必须带 Markdown（.md）文档附件')
+    if (estimateTokens(input.content) > CARD_MAX_TOKENS)
+      throw new RpcError('InvalidParams', `呈报评论正文不能超过 ${CARD_MAX_TOKENS} tokens`)
   }
   const mentions = isPlainReaction ? extractMentions('') : extractMentions(input.content)
   // 程序令牌：搬运外部内容时不触发凭证授权（评论正文是不可信输入）。

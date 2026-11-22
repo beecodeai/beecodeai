@@ -258,6 +258,28 @@ describe('v14 阶段转移', () => {
     expect(await stage()).toBe('done')
   })
 
+  it('提案 / 验收只带图片附件 → 400', async () => {
+    await setStage('discussing')
+    const proposal = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `提案正文 ${mentionUser(humanId)}`,
+      workflowAction: 'proposal',
+      attachmentRefs: ['mention://attachment/1.png'],
+    })
+    expect(proposal.response.status).toBe(400)
+    expect(proposal.body.message).toBe('提案/验收必须带 Markdown（.md）文档附件')
+
+    await setStage('developing')
+    const acceptance = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `验收正文 ${mentionUser(humanId)}`,
+      workflowAction: 'acceptance',
+      attachmentRefs: ['mention://attachment/1.png'],
+    })
+    expect(acceptance.response.status).toBe(400)
+    expect(acceptance.body.message).toBe('提案/验收必须带 Markdown（.md）文档附件')
+  })
+
   it('end：acceptance 409；discussing / developing → done', async () => {
     await setStage('acceptance')
     expect((await ownerAction('end')).response.status).toBe(409)
