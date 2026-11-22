@@ -22,7 +22,8 @@ vision ocr --image <path>    # 图片里的文字 + 图标候选；可加 --anno
 - 需要节点/坐标：`vision tree`，点 `bounds` 中心。
 - 需要图片上的文字，或需要图标的位置：`vision ocr --image`（图片可来自 `vision screenshot`，也可来自任务附件）。
 - 三条命令互不相关，不要写成“先查树、没有再 OCR”的先后关系。
-- 图片处理（裁剪/放大/旋转）用 Python + Pillow 现写，不提供 crop 命令。
+- 图片处理（裁剪/放大/旋转）用 Python + Pillow 现写，不提供 crop 命令。小字/密集文字（列表项、表格、缩小图）先裁目标区域再放大：外扩约 10%，按文字高度放大到约 24–40px（一般 1.5–3 倍）。不知道目标在哪时才整图放大；整图放大 3 倍以上会变差。
+- 裁剪放大后仍拿不到文字就报“未找到”，不要猜。
 - 屏幕没亮先 `adb shell input keyevent KEYCODE_WAKEUP`；有安全锁时请用户解锁。
 
 ## 点按、滑动、输入
