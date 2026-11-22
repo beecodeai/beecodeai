@@ -11,6 +11,7 @@ import {
 	DAEMON_TARGETS,
 	packageBuiltDaemon,
 	parseServerArch,
+	preflightAndroidSigning,
 	prepareBuild,
 } from "./build-products.mjs";
 import { resolve } from "node:path";
@@ -53,6 +54,9 @@ console.log(
 			: ""
 	}`,
 );
+
+// 缺安卓签名配置时在清 build/、开始编译之前就失败；与真实 APK 构建共用同一个检查入口。
+preflightAndroidSigning(deployment);
 
 const context = prepareBuild({
 	deployment,

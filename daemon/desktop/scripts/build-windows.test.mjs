@@ -227,11 +227,10 @@ describe('Windows desktop build (Velopack)', () => {
   test('uses vpk pack with the crate-pinned version and no stub', () => {
     assert.ok(script.includes('const vpkVersion = readVpkVersion()'))
     assert.ok(script.includes('const vpk = resolveVpk(vpkVersion)'))
-    assert.ok(script.includes("join(root, '.toolchain', 'vpk'"))
-    assert.ok(script.includes('BEECODEAI_VPK'))
+    assert.ok(!script.includes('.toolchain'))
+    assert.ok(!script.includes('BEECODEAI_VPK'))
     assert.ok(script.includes('pathVpkCandidates'))
-    assert.ok(script.includes("'dotnet'"))
-    assert.ok(script.includes("'tool', 'install', '--tool-path'"))
+    assert.ok(script.includes('dotnet tool install --global vpk --version'))
     for (const flag of [
       "'[win]'",
       "'pack'",

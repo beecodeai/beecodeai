@@ -755,6 +755,23 @@ export async function buildBaseServerImage(context) {
 }
 
 /**
+ * 构建前的安卓签名预检：与真实 APK 构建共用 build-android 的 --check-signing 入口，
+ * 缺配置时在 daemon/桌面编译之前失败，不复制一份变量清单。
+ */
+export function preflightAndroidSigning(deployment, env = process.env) {
+	run(
+		node,
+		[
+			join(repoRoot, "webapp/scripts/build-android.mjs"),
+			"--check-signing",
+			"--deployment",
+			deployment,
+		],
+		{ env },
+	);
+}
+
+/**
  * 构建 Android APK。
  *
  * edition=standard 是现有客户端（build-app / build-all 走这条，行为不变）；

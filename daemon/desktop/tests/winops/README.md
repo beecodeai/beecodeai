@@ -126,7 +126,7 @@ UIA harness 适合整窗/安装/多步流程；CDP 适合页面内部状态的�
     set WINOP_HARNESS_SHA256=<acceptance.py/run.cmd sha256（最终 head 口径）>
     set WINOP_APP_BUILD_COMMIT=<app 构建 commit（buildId 后缀）>
     set WINOP_APP_BUILD_COMMIT_IS_ANCESTOR=true
-    set WINOP_VPK_PATH=daemon/desktop/.toolchain/vpk/vpk
+    set WINOP_VPK_PATH=<预装 vpk 的绝对路径>（构建机按 docs/release-build.md 预装）
     set WINOP_VPK_VERSION=<vpk --help 首行>
     set WINOP_VPK_SHA256=<vpk sha256>
     set WINOP_START_DEPLOYMENT=t4llm

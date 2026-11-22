@@ -84,7 +84,7 @@ function vpkVersionAt(binary) {
   }
 }
 
-/** PATH 里的 vpk（可能已被全局 dotnet tool 安装）；显式路径优先于 PATH。 */
+/** PATH 里的 vpk（全局 dotnet tool 预装）。 */
 function pathVpkCandidates(env) {
   const name = process.platform === 'win32' ? 'vpk.exe' : 'vpk'
   return (env.PATH ?? '')
@@ -94,51 +94,20 @@ function pathVpkCandidates(env) {
 }
 
 /**
- * 解析顺序：BEECODEAI_VPK → 仓库内 .toolchain → PATH。
- * 版本必须等于 Rust 依赖 pin；显式路径版本不符直接报错，其余情况缺失时自动安装同一版本。
+ * vpk 是构建机的预装工具，构建只从 PATH 解析，不自动安装、不写工作区。
+ * 版本必须等于 Rust 依赖 pin；找不到或版本不符直接失败，并给出预装命令。
  */
 function resolveVpk(version, env = process.env) {
-  const explicit = env.BEECODEAI_VPK && env.BEECODEAI_VPK.trim()
-  if (explicit) {
-    const found = vpkVersionAt(explicit)
-    if (found === version) return explicit
-    throw new Error(
-      `BEECODEAI_VPK 指向的 vpk 版本不符：期望 ${version}，实际 ${found ?? '不可执行'}（${explicit}）`,
-    )
+  let detected = null
+  for (const candidate of pathVpkCandidates(env)) {
+    const found = vpkVersionAt(candidate)
+    if (found === version) return candidate
+    if (found) detected = `${candidate}（版本 ${found}）`
   }
-  const installPath = join(
-    root,
-    '.toolchain',
-    'vpk',
-    process.platform === 'win32' ? 'vpk.exe' : 'vpk',
+  const detail = detected ? `PATH 中的 vpk 版本不符：${detected}` : 'PATH 中没有 vpk'
+  throw new Error(
+    `vpk ${version} 不可用：${detail}。请先预装：dotnet tool install --global vpk --version ${version}，并确认 vpk 所在目录在 PATH（见 docs/release-build.md）`,
   )
-  for (const candidate of [installPath, ...pathVpkCandidates(env)]) {
-    if (vpkVersionAt(candidate) === version) return candidate
-  }
-  return installVpk(version, installPath)
-}
-
-/** 缺失时安装 Rust 依赖 pin 的同一版本（需要 dotnet 与 NuGet 访问）；装不上明确失败，不降级。 */
-function installVpk(version, binary) {
-  const target = join(root, '.toolchain', 'vpk')
-  console.error(`[vpk] 未找到 vpk ${version}，安装到 ${target} …`)
-  try {
-    execFileSync(
-      'dotnet',
-      ['tool', 'install', '--tool-path', target, 'vpk', '--version', version],
-      { stdio: 'inherit', timeout: 600_000 },
-    )
-  } catch (error) {
-    throw new Error(
-      `vpk ${version} 不可用，自动安装也失败（需要 dotnet 与 NuGet 访问）；请手动执行：dotnet tool install --tool-path ${target} vpk --version ${version}`,
-      { cause: error },
-    )
-  }
-  const found = vpkVersionAt(binary)
-  if (found !== version) {
-    throw new Error(`vpk 安装后版本不符：期望 ${version}，实际 ${found ?? '不可执行'}`)
-  }
-  return binary
 }
 
 function run(command, args, env = process.env, cwd = root) {

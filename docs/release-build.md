@@ -19,7 +19,13 @@
 
 代号规则：部署代号不能是 `dev`（本地运行时身份，数据根在仓库 `data/`）；`acceptance` 是普通代号，服务端、APP、桌面都能用。验收环境的数据根由 `BEECODEAI_DIR` 指定，不占用 `~/.beecodeai-acceptance`。
 
-Windows 首次安装器依赖 Velopack vpk，版本跟随 `daemon/desktop/src-tauri/Cargo.toml` 的 `velopack` pin；解析顺序 `BEECODEAI_VPK` → `daemon/desktop/.toolchain/vpk` → `PATH`，缺失时按同一版本自动安装到 `.toolchain/vpk`。演示环境可加 `--skip-windows-desktop` 跳过 Setup；这种构建不能用于正式离线包。
+Windows 首次安装器依赖 Velopack vpk。vpk 是构建机的预装工具，构建只从 `PATH` 解析，不自动安装、不写工作区；版本必须等于 `daemon/desktop/src-tauri/Cargo.toml` 的 `velopack` pin，找不到或版本不符直接失败。
+
+前置：dotnet 8（用户级安装时设置 `DOTNET_ROOT`），并把 vpk 所在目录加进 `PATH`。预装：
+
+    dotnet tool install --global vpk --version <Cargo.toml 的 velopack pin>
+
+演示环境可加 `--skip-windows-desktop` 跳过 Setup；这种构建不能用于正式离线包。
 
 Server 镜像架构由 `--server-arch` 决定，缺省 `all`（= `amd64,arm64`，与改动前的固定行为一致），取值 `all`、`amd64`、`arm64` 或逗号组合：
 
@@ -49,14 +55,21 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 用户必须先卸载，而卸载会清空手机上的服务端数据（数据库、附件、配置）。
 
 密钥库是团队凭证 `app-android-keystore`（凭证 id 37）：别名、口令、证书信息都在凭证说明里，仓库不写这些值。
-先用 `beecodeai credential use --id 37` 物化到本机，再用四个环境变量指过去：
+凭证按任务授权：每个任务先 `beecodeai credential use --id 37` 物化到本任务凭证目录，不要复制到系统全局。
 
-    BEECODEAI_ANDROID_KEYSTORE=<凭证物化出来的密钥库文件路径>
+再用本任务凭证目录里的路径生成「安卓签名 env 文件」（0600）：
+
+    BEECODEAI_ANDROID_KEYSTORE=<本任务凭证目录>/files/<凭证提供的密钥库文件>
     BEECODEAI_ANDROID_KEYSTORE_PASSWORD=<口令>
     BEECODEAI_ANDROID_KEY_ALIAS=<凭证里登记的别名>
     BEECODEAI_ANDROID_KEY_PASSWORD=<口令>
 
-`prod` 代号的 APK 打 release 变体，上面四个变量缺任一项直接构建失败，不回退调试签名——调试签名的包装不进
+构建只从这个环境变量读文件路径，没有默认值：
+
+    BEECODEAI_ANDROID_SIGNING_ENV_FILE=<本任务凭证目录>/android-signing.env
+
+`build-android` 启动时加载文件，已显式设置的变量优先；`build-all` 启动先跑同一检查，路径没设、文件不存在或缺键都立即失败。
+`prod` 代号的 APK 打 release 变体，缺任一项直接失败，不回退调试签名——调试签名的包装不进
 用户已装的正式包，等于发了一个装不上的版本。其它代号的 APK 仍打 debug 变体，方便验收时
 `run-as` 读文件、开 WebView 远程调试。
 
