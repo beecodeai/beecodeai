@@ -116,7 +116,7 @@
 - **退出码**：0 成功 / 1 有对象失败（JSON 的 `failures` 带路径与原因）/ 2 参数或配置错误。
 - `--verify` 必须串行：不指定 `-j` 时按 1，显式 `-j>1` → exit 2。
 
-**为什么不用 `mirror`**：mirror 是这套能力的早期实现，`sync --verify` 已把校验、安全替换、删除闸门、JSON 契约并进同一条命令；mirror 在 fork 保留到本次切换观察通过后删除。旧稿说「sync 每次重新列全部目录（实测 415 秒）」是错误归因：415 秒是首轮整轮（上传带宽 + 建目录 + 分页失败），纯扫描约 60 秒；演练的 463 秒慢在逐文件路径解析，已由「执行阶段复用扫描 fileId」修掉。
+**为什么不用 `mirror`**：mirror 是这套能力的早期实现，`sync --verify` 已把校验、安全替换、删除闸门、JSON 契约并进同一条命令；mirror 已退场——[PR #9](https://github.com/Cnotech/cloud139/pull/9) 关闭，fork 的 `feat/mirror` 与镜像构建分支已删除，当前构建不含 mirror。旧稿说「sync 每次重新列全部目录（实测 415 秒）」是错误归因：415 秒是首轮整轮（上传带宽 + 建目录 + 分页失败），纯扫描约 60 秒；演练的 463 秒慢在逐文件路径解析，已由「执行阶段复用扫描 fileId」修掉。
 
 状态：备份的 `latest.json` 写到 `CLOUD139_ROOT` 的父目录（先 `rm || true` 再 `upload`，避免同名冲突），字段见 `backup.sh` 的 `write_status`：`result`/`phase`/`message`/`snapshotId`，以及 `remote`（本轮 `sync --verify` 的结果）。演练的 `latest-drill.json` 只落本地，不上传。
 
