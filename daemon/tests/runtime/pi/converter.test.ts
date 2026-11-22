@@ -60,6 +60,33 @@ describe('piEventToRuntimeMessages', () => {
       ])
     })
 
+    it('skips a signature-only thinking block instead of projecting an empty card', () => {
+      const event: PiEvent = {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: '', thinkingSignature: 'sig-only' },
+            { type: 'text', text: '正常回复' },
+          ],
+        },
+      }
+
+      expect(piEventToRuntimeMessages(event)).toEqual([{ type: 'text', content: '正常回复' }])
+    })
+
+    it('skips a whitespace-only thinking block', () => {
+      const event: PiEvent = {
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'thinking', thinking: '  \n ', thinkingSignature: 'sig-only' }],
+        },
+      }
+
+      expect(piEventToRuntimeMessages(event)).toEqual([])
+    })
+
     it('skips assistant toolCall blocks because tool_execution_start owns tool_use', () => {
       const event: PiEvent = {
         type: 'message_end',

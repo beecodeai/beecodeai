@@ -203,6 +203,9 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
  * Pi 的 message_end 携带完整 AssistantMessage（content 含完整 TextContent/ThinkingContent）。
  * 投影完整的 text/thinking block，让前端展示完整消息而非逐 token delta 碎片。
  *
+ * 空 thinking 跳过：模型只回思考签名、没有正文时，pi 仍会保留 thinking block；
+ * 这里不投影，否则前端会出现一张没有内容的「思考过程」卡片。
+ *
  * toolCall 跳过：实测 toolCall 与 tool_execution_start 一一对应，tool_use 已由
  * tool_execution_start 投影，这里再投影会重复。
  */
@@ -214,7 +217,11 @@ function convertMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] {
   for (const block of blocks) {
     if (block.type === 'text' && typeof block.text === 'string') {
       result.push({ type: 'text', content: block.text })
-    } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
+    } else if (
+      block.type === 'thinking' &&
+      typeof block.thinking === 'string' &&
+      block.thinking.trim() !== ''
+    ) {
       result.push({
         type: 'thinking',
         content: block.thinking,
