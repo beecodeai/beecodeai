@@ -17,7 +17,7 @@ npm --prefix deploy/acceptance ci
 
 ## 界面与原型
 
-涉及 webapp / 桌面 / 手机界面的改动，先读 [docs/prototype-design.md](./docs/prototype-design.md)：原型在真实 webapp 里做 1:1 POC，独立 HTML 只能做方向草图；POC 覆盖、评审清单和证据要求见该文档。
+涉及 webapp / 桌面 / 手机界面的改动，按 `beecodeai-design` 技能的原型规范：原型在真实前端里做 1:1 POC，独立 HTML 只能做方向草图；覆盖、评审清单和证据要求见该技能。
 
 ## 本地 pre-commit 门禁
 

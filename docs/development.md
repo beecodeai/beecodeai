@@ -2,7 +2,7 @@
 
 测试环境、提交惯例与日常开发约定。部署与发布见 [release-build.md](./release-build.md)、[deployment-runbook.md](./deployment-runbook.md)、[deploy-daemon.md](./deploy-daemon.md)。
 
-界面 / 原型改动先读 [prototype-design.md](./prototype-design.md)。
+界面 / 原型改动按 `beecodeai-design` 技能的原型规范。
 
 ## 测试
 
@@ -172,6 +172,6 @@ reviewer 审查与 executor 设计自查共用；review 的默认立场是**做�
 
 ## 原型设计
 
-做界面改版/新页面的原型与 POC，先看 [prototype-design.md](./prototype-design.md) 的标准、流程、覆盖范围与评审清单。
+做界面改版/新页面的原型与 POC，按 `beecodeai-design` 技能的原型规范：真实前端 1:1 POC、按改动大小裁剪、截图与评审清单。本仓库 POC 放 `webapp/poc/<flow>.html` + `webapp/src/poc/<flow>.tsx`（均已 gitignore）。
 
 截图、图标、token、360 手机框与量化验证等技术细节见 [ui-mockup.md](./ui-mockup.md)。
