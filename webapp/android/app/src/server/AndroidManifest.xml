@@ -26,5 +26,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="phone_server_runtime" />
         </service>
+
+        <!-- Agent 通过 adb shell am broadcast -p <应用包名> 触发；见技能 scripts/type-text.sh。
+             exported 不额外加权限：任何 App 本来就能写自己的剪贴板，这里只是给 Agent 一个入口。 -->
+        <receiver
+            android:name=".server.ClipboardReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.beecodeai.app.action.SET_CLIPBOARD" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

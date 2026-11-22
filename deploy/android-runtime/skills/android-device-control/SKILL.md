@@ -7,6 +7,8 @@ description: 通过 adb 操作这台安卓手机：截图、查看界面、点�
 
 用 `adb` 操作当前这台手机。只认这一台设备；不要连接其他地址、不要重启手机。
 
+所有操作设备的 adb 命令都用 `sh ~/.agents/skills/android-device-control/scripts/adb-device.sh`：它只连 App 记录的当前设备（`~/.beecodeai/adb-target`），不会选到 adb server 里的其它设备。`adb devices` 只用于诊断，不算操作。
+
 ## 设备控制没开时
 
 先跑 `adb devices`；没有 `device` 行就按 `references/device-control.md` 的步骤带用户开启，不要自己猜端口。
@@ -24,15 +26,15 @@ vision ocr --image <path>    # 图片里的文字 + 图标候选；可加 --anno
 - 三条命令互不相关，不要写成“先查树、没有再 OCR”的先后关系。
 - 图片处理（裁剪/放大/旋转）用 Python + Pillow 现写，不提供 crop 命令。小字/密集文字（列表项、表格、缩小图）先裁目标区域再放大：外扩约 10%，按文字高度放大到约 24–40px（一般 1.5–3 倍）。不知道目标在哪时才整图放大；整图放大 3 倍以上会变差。
 - 裁剪放大后仍拿不到文字就报“未找到”，不要猜。
-- 屏幕没亮先 `adb shell input keyevent KEYCODE_WAKEUP`；有安全锁时请用户解锁。
+- 屏幕没亮先 `sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input keyevent KEYCODE_WAKEUP`；有安全锁时请用户解锁。
 
 ## 点按、滑动、输入
 
 ```bash
-adb shell input tap <x> <y>
-adb shell input swipe <x1> <y1> <x2> <y2> <毫秒>
-adb shell input text 'hello%sworld'
-adb shell input keyevent KEYCODE_BACK
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input tap <x> <y>
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input swipe <x1> <y1> <x2> <y2> <毫秒>
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input text 'hello%sworld'
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input keyevent KEYCODE_BACK
 ```
 
 - 一次只做一个会改变页面的动作，做完截图确认，再继续；不要写「点按 → 截图 → 返回」的复合命令。
@@ -41,17 +43,31 @@ adb shell input keyevent KEYCODE_BACK
 
 ## 中文输入
 
-`input text '你好'` 会失败，这台设备也没有可用的剪贴板命令。先用 ASCII 或让用户自己输入；需要程序化中文输入时，先看有没有可用的输入法或剪贴板能力，不要改系统输入法。
+`input text '你好'` 会失败。用 App 的剪贴板通道：
+
+```bash
+sh ~/.agents/skills/android-device-control/scripts/type-text.sh '你好，世界'
+```
+
+脚本会把文字写进手机剪贴板，再发 `KEYCODE_PASTE`。粘贴前后都用 `vision tree`（或 OCR）读焦点输入框的文本，确认新文字出现。
+
+- 先把光标点进目标输入框（`vision tree` 里 `cls` 是 EditText 的节点，或截图/OCR 找输入框位置）；找不到就先报错，不要写剪贴板。
+- 如果脚本报「剪贴板写入失败」，照实报错，不要继续尝试粘贴。
+- 脚本成功后没出现新文字：先试 `sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input keycombination 113 50`（Ctrl+V），再读一次。
+- 仍未出现：不要请用户代粘贴，也不要建议用户自己粘贴。直接报错，至少说明目标 App/字段（包名、类名、bounds）、焦点状态、已试过 `KEYCODE_PASTE` 和 Ctrl+V、剪贴板广播成功但输入框没变化。
+- 原因：有些自定义输入框（例如浏览器地址栏）不把系统粘贴键交给标准 Editor；adb 只能注入按键，不能调用目标 App 的 InputConnection，所以没有 adb-only 的替代粘贴方式。系统输入法/无障碍被排除后，这种情况只能报错。
+- 需要替换已有内容时，先全选（`sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input keycombination 113 29`）再删除，再粘贴。
+- 不要改系统输入法、不要装输入法、不要开无障碍。
 
 ## 启动应用
 
 ```bash
 # 不知道入口 Activity 时，按包名打开桌面入口
-adb shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
 
 # 需要打开指定页面时
-adb shell cmd package resolve-activity --brief <包名>
-adb shell am start -n <包名>/<Activity>
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell cmd package resolve-activity --brief <包名>
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell am start -n <包名>/<Activity>
 ```
 
 `am` 是 Android 的 Activity Manager，只能通过 `adb shell` 调用；在 App 里直接跑会没有权限。不要用 `am broadcast`、`am startservice` 绕过正常界面操作。

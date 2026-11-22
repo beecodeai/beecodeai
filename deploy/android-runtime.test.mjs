@@ -212,6 +212,16 @@ test('verifyRuntime 拦下缺失的内置技能文件', (t) => {
 	)
 })
 
+test('verifyRuntime 拦下缺失的中文输入脚本', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		rmSync(join(root, 'skills/android-device-control/scripts/type-text.sh'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少内置技能文件：skills\/android-device-control\/scripts\/type-text.sh/,
+	)
+})
+
 function statMode(path) {
 	return statSync(path).mode & 0o777
 }
@@ -241,6 +251,8 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
 	write(join(runtimeRoot, 'skills/android-device-control/SKILL.md'), '---\nname: android-device-control\n---\n')
 	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
+	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-device.sh'), '#!/bin/sh\nexit 1\n')
+	write(join(runtimeRoot, 'skills/android-device-control/scripts/type-text.sh'), '#!/bin/sh\nexit 1\n')
 	write(join(runtimeRoot, 'manifest.txt'), manifestLines(runtimeRoot))
 	mutate?.(runtimeRoot)
 	return { root, runtimeRoot }

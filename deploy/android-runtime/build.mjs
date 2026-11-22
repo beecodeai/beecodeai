@@ -526,6 +526,8 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	for (const path of [
 		'skills/android-device-control/SKILL.md',
 		'skills/android-device-control/references/device-control.md',
+		'skills/android-device-control/scripts/adb-device.sh',
+		'skills/android-device-control/scripts/type-text.sh',
 	]) {
 		if (!existsSync(join(runtimeRoot, path))) problems.push(`缺少内置技能文件：${path}`)
 	}

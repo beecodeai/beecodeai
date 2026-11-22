@@ -9,8 +9,11 @@ import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -48,6 +51,8 @@ final class AdbController {
     private final File runtimeRoot;
     private final File dataRoot;
     private final File adbBinary;
+    /** 技能脚本和 vision 读这个文件拿当前 adb 目标；只由 AdbController 写。 */
+    private final File adbTargetFile;
     private final NsdManager nsdManager;
     private final SharedPreferences prefs;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -70,6 +75,8 @@ final class AdbController {
     /** 已确认连上的目标（127.0.0.1:端口）。无线调试重开后 adb server 里会残留旧连接，
      *  不带 -s 的 get-state 会因多个设备失败，所以状态检查要认准这一个目标。 */
     private volatile String connectedTarget;
+    /** 已经写进 adbTargetFile 的目标；和 connectedTarget 不同才落盘。 */
+    private String publishedTarget;
     private volatile boolean busy;
 
     static volatile String state = STATE_OFF;
@@ -82,6 +89,9 @@ final class AdbController {
         this.nsdManager = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
         this.prefs = context.getSharedPreferences("beecodeai_adb", Context.MODE_PRIVATE);
         this.disabled = prefs.getBoolean("disabled", false);
+        this.adbTargetFile = new File(new File(dataRoot, "home/.beecodeai"), "adb-target");
+        // 进程重启后旧目标可能已经失效，先清掉；真正连上后再写。
+        syncTarget();
     }
 
     boolean available() {
@@ -137,6 +147,11 @@ final class AdbController {
 
     /** 由界面每秒调用；force=true 时立即尝试连接。 */
     void refresh(boolean force) {
+        refreshState(force);
+        syncTarget();
+    }
+
+    private void refreshState(boolean force) {
         if (!available()) {
             state = STATE_NOT_READY;
             lastError = "";
@@ -184,6 +199,7 @@ final class AdbController {
         connectedTarget = null;
         state = STATE_DISABLED;
         lastError = "";
+        syncTarget();
         if (target != null) {
             busy = true;
             worker.execute(() -> {
@@ -228,12 +244,21 @@ final class AdbController {
                 connected = ok;
                 if (!ok) connectedTarget = null;
                 if (ok) {
+                    if (connectedTarget == null) {
+                        // 有时只有 get-state 能查到 device、没有记录 target；补一次 serial，
+                        // 否则技能拿不到 -s 参数。带空格的错误输出不当作 serial。
+                        String serial = exec("get-serialno").trim();
+                        if (!serial.isEmpty() && serial.indexOf(' ') < 0 && !"unknown".equals(serial)) {
+                            connectedTarget = serial;
+                        }
+                    }
                     lastError = "";
                     prefs.edit().putBoolean("paired", true).apply();
                 }
             } catch (Exception error) {
                 lastError = String.valueOf(error);
             } finally {
+                syncTarget();
                 busy = false;
             }
         });
@@ -267,6 +292,7 @@ final class AdbController {
                 lastError = "连接服务未就绪，正在重试…";
                 restartConnectDiscovery();
             } finally {
+                syncTarget();
                 busy = false;
             }
         });
@@ -356,10 +382,52 @@ final class AdbController {
             } catch (Exception error) {
                 lastError = String.valueOf(error);
             } finally {
+                syncTarget();
                 busy = false;
                 if (onDone != null) onDone.run();
             }
         });
+    }
+
+    /**
+     * 把当前 adb 目标投影到运行时文件：技能脚本和 vision 只认这个文件，不猜 adb devices
+     * 的第一台。文件只由这里写；断开、关闭、启动时清掉，避免 Skill 连到旧目标。
+     */
+    private synchronized void syncTarget() {
+        String target = connected ? connectedTarget : null;
+        if (target == null || target.isEmpty()) {
+            if (publishedTarget != null || adbTargetFile.exists()) {
+                if (adbTargetFile.exists() && !adbTargetFile.delete()) {
+                    Log.w(TAG, "cannot delete adb target file");
+                }
+            }
+            publishedTarget = null;
+            return;
+        }
+        if (target.equals(publishedTarget) && adbTargetFile.isFile()) return;
+        File directory = adbTargetFile.getParentFile();
+        if (directory != null && !directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+            Log.w(TAG, "cannot create adb target directory");
+            return;
+        }
+        File temporary = new File(adbTargetFile.getPath() + ".tmp");
+        try (FileOutputStream output = new FileOutputStream(temporary)) {
+            output.write(target.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException error) {
+            Log.w(TAG, "cannot write adb target", error);
+            temporary.delete();
+            return;
+        }
+        if (!temporary.renameTo(adbTargetFile)) {
+            // renameTo 对已存在的目标不一定覆盖；删掉再试一次，失败就保留旧目标不动。
+            adbTargetFile.delete();
+            if (!temporary.renameTo(adbTargetFile)) {
+                Log.w(TAG, "cannot replace adb target");
+                temporary.delete();
+                return;
+            }
+        }
+        publishedTarget = target;
     }
 
     /** 只认这一个传输的「device」态：adb server 里可能同时留着旧端口的连接。 */

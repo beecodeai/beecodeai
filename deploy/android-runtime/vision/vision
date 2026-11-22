@@ -5,17 +5,21 @@ BIN=$(cd "$(dirname "$SELF")" && pwd)
 PATH="$BIN:$PATH"
 export PATH
 
-# 共享 adb server 里可能残留其它设备（如 emulator-5554）；优先 App 的无线调试连接，
-# 否则不带 -s 的 adb 命令会因「more than one device」失败。
+# 共享 adb server 里可能残留其它设备（如 emulator-5554）；所有 adb 都只认
+# App 的 connectedTarget（~/.beecodeai/adb-target），不猜端口，也不取第一台。
 case "$1" in
 	screenshot|tree)
-		if [ -z "$ANDROID_SERIAL" ]; then
-			SERIAL=$("$BIN/adb" devices 2>/dev/null | awk '$2 == "device" && $1 ~ /^127\.0\.0\.1:/ { print $1; exit }')
-			if [ -n "$SERIAL" ]; then
-				ANDROID_SERIAL=$SERIAL
-				export ANDROID_SERIAL
-			fi
+		TARGET_FILE="$HOME/.beecodeai/adb-target"
+		if [ ! -s "$TARGET_FILE" ]; then
+			echo '设备控制未连接：没有 App 的 adb 目标（先在本机页开启设备控制）' >&2
+			exit 3
 		fi
+		ANDROID_SERIAL=$(tr -d '\r\n' < "$TARGET_FILE")
+		if [ -z "$ANDROID_SERIAL" ]; then
+			echo '设备控制未连接：App 的 adb 目标为空' >&2
+			exit 3
+		fi
+		export ANDROID_SERIAL
 		;;
 esac
 
