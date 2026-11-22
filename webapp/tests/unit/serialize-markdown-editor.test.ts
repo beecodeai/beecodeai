@@ -118,6 +118,32 @@ describe('CustomMention — TipTap Editor 真实往返', () => {
   })
 })
 
+describe('输入区 chip 前缀 — 按类别区分', () => {
+  function chipHTML(markdown: string): string {
+    const editor = createEditor(markdown)
+    const html = editor.getHTML()
+    editor.destroy()
+    return html
+  }
+
+  it('凭证显示 🔑、代码库显示 📚、智能体仍是 @', () => {
+    const html = chipHTML(
+      '[@LLM API Key](mention://credential/llm-apikey) [@example-repo](mention://repo/67) [@Claude](mention://agent/agent-1)',
+    )
+
+    // 不换行空格在 HTML 序列化里是 &nbsp;：emoji 和名称不会被折到两行
+    expect(html).toContain('>🔑&nbsp;LLM API Key<')
+    expect(html).toContain('>📚&nbsp;example-repo<')
+    expect(html).toContain('>@Claude<')
+  })
+
+  it('带 emoji 前缀的历史内容解析后不会叠加前缀', () => {
+    expect(editorRoundTrip('[🔑 LLM API Key](mention://credential/llm-apikey)')).toBe(
+      '[🔑 LLM API Key](mention://credential/llm-apikey)',
+    )
+  })
+})
+
 describe('评论发送快捷键 — TipTap 真实键盘处理', () => {
   function createShortcutEditor(onSubmitShortcut?: () => void): Editor {
     const element = document.createElement('div')

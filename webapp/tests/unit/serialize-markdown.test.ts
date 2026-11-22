@@ -198,6 +198,11 @@ describe('parse → serialize 往返', () => {
     expect(result).toBe('[🔑 LLM API Key](mention://credential/llm-apikey)')
   })
 
+  it('repo mention 往返使用 📚 前缀', () => {
+    const result = roundTrip('[@example-repo](mention://repo/67)')
+    expect(result).toBe('[📚 example-repo](mention://repo/67)')
+  })
+
   it('混合 agent 和 credential mention 往返使用新前缀', () => {
     const input =
       '[@Claude](mention://agent/agent-1) 负责代码，[@LLM API Key](mention://credential/llm-apikey) 负责密钥'

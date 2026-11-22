@@ -8,8 +8,8 @@
  * - Integration with existing draft store
  */
 
-import { Extension } from '@tiptap/core'
-import Mention from '@tiptap/extension-mention'
+import { Extension, mergeAttributes } from '@tiptap/core'
+import Mention, { type MentionOptions } from '@tiptap/extension-mention'
 import { Placeholder } from '@tiptap/extensions'
 import { Plugin } from '@tiptap/pm/state'
 import { type Editor, EditorContent, useEditor } from '@tiptap/react'
@@ -24,6 +24,39 @@ import {
   isInlineAttachmentType,
 } from '@/components/tasks/inline-attachment-extensions.js'
 import { restoreLinkText, sanitizeLinkText } from '@/utils/markdown-link-text'
+
+type MentionCategory = 'agent' | 'credential' | 'repo' | 'user'
+
+/**
+ * 引用在会话里的类别前缀。写进正文的链接文字和输入区 chip 上的文字共用这张表：
+ * 凭证 🔑、代码库 📚，成员 / 智能体保持 @。解析历史内容时按同一批前缀剥掉
+ * （见 parseMarkdownToNodes），改这里时两处一起看。
+ */
+const MENTION_PREFIX: Record<MentionCategory, string> = {
+  agent: '@',
+  user: '@',
+  credential: '🔑',
+  repo: '📚',
+}
+
+/**
+ * 引用的显示文字。sep 是前缀与名称之间的分隔：正文里用普通空格；输入区 chip
+ * 用不换行空格——ProseMirror 会把 chip 的 white-space 改回 normal，普通空格会
+ * 让 emoji 和名称在窄屏上折成两行，emoji 单独留在上一行。
+ */
+function mentionLabel(category: string, label: string, sep: string): string {
+  const prefix = MENTION_PREFIX[category as MentionCategory] ?? '@'
+  return prefix === '@' ? `@${label}` : `${prefix}${sep}${label}`
+}
+
+/** 输入区 chip 上的文字（emoji 与名称之间用不换行空格）。 */
+function mentionChipText(attrs: Record<string, unknown>): string {
+  return mentionLabel(
+    String(attrs.category ?? 'agent'),
+    String(attrs.label ?? attrs.id ?? ''),
+    '\u00A0',
+  )
+}
 
 /**
  * 扩展 Mention 注册 `category` 属性。
@@ -46,6 +79,19 @@ export const CustomMention = Mention.extend({
           'data-category': attrs.category,
         }),
       },
+    }
+  },
+  addOptions(): MentionOptions {
+    const parent = this.parent?.() ?? ({} as MentionOptions)
+    return {
+      ...parent,
+      // chip 上的前缀按类别渲染，不跟 suggestion.char（@）走：三类引用都用 @ 就分不出来。
+      renderText: ({ node }) => mentionChipText(node.attrs),
+      renderHTML: ({ options, node }) => [
+        'span',
+        mergeAttributes(options.HTMLAttributes, { 'data-category': node.attrs.category }),
+        mentionChipText(node.attrs),
+      ],
     }
   },
 })
@@ -213,12 +259,8 @@ export function serializeToMarkdown(json: TipTapJSON): string {
         const category = String(node.attrs?.category || 'agent')
         const url = `mention://${category}/${String(node.attrs?.id ?? '')}`
         const label = String(node.attrs?.label || node.attrs?.id || '')
-        if (category === 'agent' || category === 'user') {
-          parts.push(`[@${label}](${url})`)
-        } else if (category === 'credential') {
-          parts.push(`[🔑 ${label}](${url})`)
-        } else if (category === 'repo') {
-          parts.push(`[📚 ${label}](${url})`)
+        if (category in MENTION_PREFIX) {
+          parts.push(`[${mentionLabel(category, label, ' ')}](${url})`)
         }
       } else if (isInlineAttachmentType(node.type)) {
         // 上传中 / 失败不写进 Markdown：正文只表达已就绪的内容
