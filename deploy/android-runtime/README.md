@@ -28,13 +28,18 @@
 
 ```text
 <assets-dir>/
-├─ debs/                              151 个 Termux aarch64 包
+├─ debs/                              152 个 Termux aarch64 包
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
 └─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
 ```
 
 三类产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
 缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
+
+`debs/` 里的 `tea`（Gitea CLI）必须用 Termux 的构建，不能用 Gitea 官方的 `linux-arm64`
+制品：官方是关闭 CGO 的静态 Go 二进制，Android 没有 `/etc/resolv.conf`，主机名解析直接
+失败（`lookup ... [::1]:53: connection refused`）；Termux 的构建走 bionic DNS，主机名部署的
+Gitea 才能连上。
 
 > 文件名必须与 lock 的 `file` 字段一致（例如 `termux-licenses_2.2_all.deb`，
 > 不是 `termux-licenses.deb`）。移动云盘不收 ASCII 冒号，deb 文件名里的 epoch 冒号写成

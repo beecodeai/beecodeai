@@ -31,7 +31,7 @@ stdout 只输出一行紧凑 JSON；诊断信息走 stderr。
 
 ## 依赖与资产
 
-- 运行时：Termux Python 3.14 + python-numpy 2.5.5 + python-onnxruntime 1.32.0 + python-pillow 13.0.0，及全部传递依赖；版本、大小与 sha256 在 packages.lock.json 的 termux 段（共 151 个包）；
+- 运行时：Termux Python 3.14 + python-numpy 2.5.5 + python-onnxruntime 1.32.0 + python-pillow 13.0.0，及全部传递依赖；版本、大小与 sha256 在 packages.lock.json 的 termux 段（共 152 个包）；
 - 模型：PP-OCRv6 det/rec（Apache-2.0），构建时从资产目录 `vision/` 复制到
   `usr/share/vision/models/{det,rec}.onnx`，sha256 与大小在 lock 的 `vision` 段校验；
 - 许可文本：`usr/share/licenses/ppocr/LICENSE`。

@@ -176,7 +176,7 @@ GiteaStatus = {
   - 两项都存在 → 一个字节都不写，产出 info `gitea_git_identity_kept`；
   - 任一缺失 → 只补缺失项（用设备 owner 的 displayName / email）；
   - 写后重读，映射为 `gitIdentity` 三态。
-- tea：先查 PATH；缺失时从 Gitea 官方 `https://dl.gitea.com/tea/version.json` 取最新版本，按平台/架构下载 `https://dl.gitea.com/tea/<version>/tea-<version>-<os>-<arch>[.exe]`，不校验哈希，直接原子落到产品 bin（Linux/macOS `~/.local/bin`、Windows `%USERPROFILE%\.local`，可执行）。安全模型是信任 HTTPS + 官方源。然后用官方 `tea login add` 写入，**不调用 `tea login default`**，不改用户其它登录。
+- tea：先查 PATH；缺失时从 Gitea 官方 `https://dl.gitea.com/tea/version.json` 取最新版本，按平台/架构下载 `https://dl.gitea.com/tea/<version>/tea-<version>-<os>-<arch>[.exe]`，不校验哈希，直接原子落到产品 bin（Linux/macOS `~/.local/bin`、Windows `%USERPROFILE%\.local`，可执行）。安全模型是信任 HTTPS + 官方源。Android 例外：`tea` 随手机运行时发布（Termux 包），daemon 在 PATH 里直接命中，不走这条下载。然后用官方 `tea login add` 写入，**不调用 `tea login default`**，不改用户其它登录。
 
 ### 命名空间
 
