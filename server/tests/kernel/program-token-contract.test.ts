@@ -7,8 +7,8 @@ import {
 import { SERVER_METHODS } from '../../src/methods.js'
 
 describe('程序令牌白名单契约', () => {
-  it('是穷举的 27 个任务协作方法', () => {
-    expect(PROGRAM_TOKEN_METHODS.size).toBe(27)
+  it('是穷举的 28 个任务协作方法', () => {
+    expect(PROGRAM_TOKEN_METHODS.size).toBe(28)
     expect([...PROGRAM_TOKEN_METHODS].sort()).toEqual(
       [
         'agent/get',
@@ -25,6 +25,7 @@ describe('程序令牌白名单契约', () => {
         'task/close',
         'task/create',
         'task/get',
+        'task/getLatestRecurringInstance',
         'task/getEvents',
         'task/list',
         'task/reopen',

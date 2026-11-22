@@ -143,6 +143,7 @@ export async function projectHumanRpcResult(
   }
   if (
     method === 'task/get' ||
+    method === 'task/getLatestRecurringInstance' ||
     method === 'task/create' ||
     method === 'task/update' ||
     method === 'task/setOwner'

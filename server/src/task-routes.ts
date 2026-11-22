@@ -419,6 +419,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         updatedAt: at,
         ...schedule,
         relatedIds: replaceTarget === null ? [] : [replaceTarget.id],
+        // 替代是系列延续：新任务继承被替代实例的系列标识。
+        recurringSeriesId:
+          replaceTarget === null
+            ? null
+            : (replaceTarget.recurringSeriesId ?? Number(replaceTarget.id)),
         credentialIds,
         referencedRepoIds,
         externalSourceKey,
@@ -438,6 +443,15 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       if (!existing) throw new Error('Task insert returned no row')
       await claimAttachments(tx, attachmentIds, Number(existing.id), at)
       return { task: existing, created: false }
+    }
+    // 新建重复任务：系列 ID = 自身任务 ID（系列首实例）；替代路径已在插入时继承。
+    if (replaceTarget === null && isRecurring) {
+      const [withSeries] = await tx
+        .update(tasks)
+        .set({ recurringSeriesId: created.id })
+        .where(eq(tasks.id, created.id))
+        .returning()
+      if (!withSeries) throw new Error('Task insert returned no row')
     }
     await assertValidParentLink(
       tx,
@@ -581,8 +595,8 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
   return { taskId: input.taskId, lastReadEventId, lastReadEventAt }
 }
 
-export const taskGet: RpcHandler = async (ctx, raw) => {
-  const input = parse(z.object({ id: z.number().int().positive() }), raw)
+/** 任务详情读视图：task/get 与按系列定位共用，保证返回形状一致。 */
+async function taskDetailView(ctx: HandlerCtx, task: typeof tasks.$inferSelect) {
   // 当前调用者是否是所在任务的特权执行者；daemon 侧据此决定是否放行特权动作（缺字段即拒绝）。
   const privilegedExecutor = ctx.agentPrincipal
     ? await isPrivilegedExecutorByTask(
@@ -591,8 +605,6 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
         ctx.agentPrincipal.taskId,
       )
     : false
-  const [task] = await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, input.id)).limit(1)
-  if (!task) objectNotFound('task', input.id)
   const [parent] =
     task.parentTaskId === null
       ? []
@@ -616,6 +628,38 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
     creatorDisplayName:
       task.createdByUserId === null ? null : (names.get(Number(task.createdByUserId)) ?? null),
   }
+}
+
+export const taskGet: RpcHandler = async (ctx, raw) => {
+  const input = parse(z.object({ id: z.number().int().positive() }), raw)
+  const [task] = await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, input.id)).limit(1)
+  if (!task) objectNotFound('task', input.id)
+  return taskDetailView(ctx, task)
+}
+
+/**
+ * 定位任务所属重复任务系列的最新实例（id 最大的实例）。
+ * 系列里任意实例都可以作为入口：全体实例共享 recurringSeriesId，一次查询即可，
+ * 不沿 relatedIds / 事件逐代追踪。
+ */
+export const taskLatestRecurringInstance: RpcHandler = async (ctx, raw) => {
+  const input = parse(z.object({ id: z.number().int().positive() }), raw)
+  const db = ctx.deps.db.orm
+  const [anchor] = await db.select().from(tasks).where(eq(tasks.id, input.id)).limit(1)
+  if (!anchor) objectNotFound('task', input.id)
+  if (anchor.recurringSeriesId === null && !anchor.isRecurring && anchor.recurrenceRule === null)
+    throw new RpcError('InvalidParams', '该任务不是重复任务实例')
+  const seriesId = anchor.recurringSeriesId ?? Number(anchor.id)
+  const [latest] = await db
+    .select()
+    .from(tasks)
+    .where(or(eq(tasks.recurringSeriesId, seriesId), eq(tasks.id, seriesId)))
+    .orderBy(desc(tasks.id))
+    .limit(1)
+  if (!latest) throw new Error('Recurring series has no instance')
+  // 系列可能跨团队（历史实例换过库）：返回对象必须仍可读。
+  await assertTaskAccess(db, await requireResourceActor(ctx), Number(latest.id))
+  return taskDetailView(ctx, latest)
 }
 
 type TaskCredentialSource = 'auto' | 'team' | 'personal' | 'task'
@@ -1258,6 +1302,7 @@ const taskRevokeCredential: RpcHandler = async (ctx, raw) => {
 export function registerTaskRoutes(register: Register) {
   register('task/create', taskCreate)
   register('task/get', taskGet)
+  register('task/getLatestRecurringInstance', taskLatestRecurringInstance)
   register('task/getCredentials', taskGetCredentials)
   register('task/authorizeCredential', taskAuthorizeCredential)
   register('task/revokeCredential', taskRevokeCredential)

@@ -138,6 +138,7 @@ export const SERVER_METHODS = [
   'team/addAgent',
   'team/removeAgent',
   'task/get',
+  'task/getLatestRecurringInstance',
   'task/getCredentials',
   'task/getEvents',
   'task/authorizeCredential',

@@ -542,6 +542,9 @@ export const tasks = pgTable(
     updatedAt: timestamp('updatedAt').notNull(),
     closedAt: timestamp('closedAt'),
     isRecurring: boolean('isRecurring').notNull().default(false),
+    // 重复任务系列 ID：等于该系列第一个实例的任务 ID；普通任务为 null。
+    // 同一系列的每个实例（含已关闭的历史实例）共享这个值，用于一步定位最新实例。
+    recurringSeriesId: integer('recurringSeriesId'),
     recurrenceRule: text('recurrenceRule'),
     dtstart: timestamp('dtstart'),
     lastTriggeredAt: timestamp('lastTriggeredAt'),
@@ -569,6 +572,10 @@ export const tasks = pgTable(
       table.id,
     ),
     index('idx_tasks_parentTaskId').on(table.parentTaskId),
+    // 按系列取最新实例：recurringSeriesId 等值 + id 倒序。
+    index('idx_tasks_recurringSeriesId_id')
+      .on(table.recurringSeriesId, table.id)
+      .where(sql`${table.recurringSeriesId} IS NOT NULL`),
     // 外部对象键（幂等 + 来源）：不一定是 URL，原样存。
     uniqueIndex('idx_tasks_repo_externalSourceKey')
       .on(table.repoId, table.externalSourceKey)

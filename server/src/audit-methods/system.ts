@@ -88,6 +88,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'task/close', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'task/create', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'task/get', reason: '纯读：不改变状态' },
+  { method: 'task/getLatestRecurringInstance', reason: '纯读：不改变状态' },
   { method: 'task/getCredentials', reason: '纯读：不改变状态' },
   { method: 'task/getEvents', reason: '纯读：不改变状态' },
   { method: 'task/list', reason: '纯读：不改变状态' },

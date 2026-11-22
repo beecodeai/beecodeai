@@ -175,6 +175,7 @@ export const METHOD_POLICY = {
   'team/addAgent': { audience: 'human-or-agent', gate: 'none' },
   'team/removeAgent': { audience: 'human-or-agent', gate: 'none' },
   'task/get': { audience: 'human-or-agent', gate: 'none' },
+  'task/getLatestRecurringInstance': { audience: 'human-or-agent', gate: 'none' },
   'task/getCredentials': { audience: 'human', gate: 'human' },
   'task/getEvents': { audience: 'human-or-agent', gate: 'none' },
   'task/authorizeCredential': { audience: 'human-or-agent', gate: 'none' },
@@ -223,6 +224,7 @@ export const METHOD_POLICY = {
 export const PROGRAM_TOKEN_METHODS: ReadonlySet<MethodKey> = new Set([
   'task/create',
   'task/get',
+  'task/getLatestRecurringInstance',
   'task/getEvents',
   'task/list',
   'task/search',

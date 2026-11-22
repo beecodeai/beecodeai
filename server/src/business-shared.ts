@@ -140,6 +140,8 @@ export function taskRow(row: Record<string, unknown>) {
     updatedAt: Number(row.updatedAt),
     closedAt: row.closedAt === null ? null : Number(row.closedAt),
     isRecurring: row.isRecurring === true,
+    // 重复任务系列 ID；普通任务为 null。
+    recurringSeriesId: row.recurringSeriesId == null ? null : Number(row.recurringSeriesId),
     recurrenceRule: row.recurrenceRule === null ? null : String(row.recurrenceRule),
     dtstart: row.dtstart === null ? null : Number(row.dtstart),
     lastTriggeredAt: row.lastTriggeredAt === null ? null : Number(row.lastTriggeredAt),

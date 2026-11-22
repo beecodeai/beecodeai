@@ -456,6 +456,10 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       const recurring = recurringChanged
         ? {
             isRecurring,
+            // 首次打开重复时写入系列 ID = 自身任务 ID；关闭重复时保留历史归属。
+            recurringSeriesId: isRecurring
+              ? (current.recurringSeriesId ?? Number(current.id))
+              : current.recurringSeriesId,
             recurrenceRule,
             dtstart,
             recurringAgentIds: isRecurring

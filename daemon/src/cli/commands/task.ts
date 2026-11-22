@@ -4,6 +4,7 @@
  * beecodeai task create --repo-id <repo> [--team-id <team>] --title <title> [--parent-task-id <id>]
  * beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>]
  * beecodeai task get --id <id>
+ * beecodeai task latest-recurring-instance --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
  * beecodeai task update --id <id> [--team-id <team>] [--repo-id <repo>] [--title <title>]
  *   [--parent-task-id <parent> | --clear-parent]
@@ -123,6 +124,7 @@ const TASK_VIEW_FIELDS = [
   'credentials',
   'referencedRepos',
   'isRecurring',
+  'recurringSeriesId',
   'recurrenceRule',
   'dtstart',
   'recurringAgents',
@@ -412,6 +414,22 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
       'after',
       '\n说明：lastEventId 是任务最新事件 ID（快照水位），不是已读位置；取新事件用 task events --from-id <lastEventId+1>。' +
         '\ncreatedEventId 是任务创建事件 ID；任务描述在它的 content 里，用 task events --from-id <createdEventId> --to-id <createdEventId> 取。为 null 表示没有创建事件。',
+    )
+
+  // task latest-recurring-instance
+  task
+    .command('latest-recurring-instance')
+    .description('定位重复任务系列的最新实例')
+    .requiredOption('--id <id>', '系列中任意一个实例的任务 ID（含已关闭实例）', parseTaskId)
+    .action(
+      withErrorHandling(async (opts: { id: number }) => {
+        const result = await serverApiCall('task/getLatestRecurringInstance', { id: opts.id })
+        output(taskView(result))
+      }),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：返回系列里最新的实例，可能已关闭；系列还没停止时，这个实例是 open 且 isRecurring=true。',
     )
 
   // task search

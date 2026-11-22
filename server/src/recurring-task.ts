@@ -167,6 +167,8 @@ export async function closeTaskAndChainRecurring(
       createdAt: at,
       updatedAt: at,
       isRecurring: true,
+      // 继任实例沿用同一系列；旧实例没有系列标识时，它自己就是系列首实例。
+      recurringSeriesId: task.recurringSeriesId ?? Number(task.id),
       ownerUserId: task.ownerUserId,
       createdByUserId: task.createdByUserId,
       recurrenceRule: task.recurrenceRule,

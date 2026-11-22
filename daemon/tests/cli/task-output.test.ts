@@ -52,7 +52,7 @@ describe('task human output', () => {
     expect(decoded).not.toHaveProperty('pausedAgentIds')
   })
 
-  it('task get 默认 TOON 与 --json 是同一个 35 字段视图', async () => {
+  it('task get 默认 TOON 与 --json 是同一个 36 字段视图', async () => {
     const fixture = {
       id: 9,
       title: 'Test',
@@ -80,6 +80,7 @@ describe('task human output', () => {
       credentials: [{ id: 3, name: 'Credential A' }],
       referencedRepos: [{ id: 4, name: 'Referenced Repo' }],
       isRecurring: false,
+      recurringSeriesId: null,
       recurrenceRule: null,
       dtstart: null,
       recurringAgents: [],
@@ -105,7 +106,7 @@ describe('task human output', () => {
     const jsonView = JSON.parse(json.result.stdout) as Record<string, unknown>
 
     expect(Object.keys(toonView).sort()).toEqual(Object.keys(jsonView).sort())
-    expect(Object.keys(toonView)).toHaveLength(35)
+    expect(Object.keys(toonView)).toHaveLength(36)
     for (const removed of [
       'description',
       'agentIds',

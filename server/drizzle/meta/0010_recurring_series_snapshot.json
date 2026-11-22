@@ -1,6 +1,6 @@
 {
-  "id": "96c80e31-2142-413f-87fa-22720bdc9ec5",
-  "prevId": "db7f7e17-6dae-4169-a6da-7475bdc55a91",
+  "id": "dbb3034a-41ec-45ae-abe3-7d3bba525c92",
+  "prevId": "96c80e31-2142-413f-87fa-22720bdc9ec5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3427,6 +3427,12 @@
           "notNull": true,
           "default": false
         },
+        "recurringSeriesId": {
+          "name": "recurringSeriesId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "recurrenceRule": {
           "name": "recurrenceRule",
           "type": "text",
@@ -3605,6 +3611,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tasks_recurringSeriesId_id": {
+          "name": "idx_tasks_recurringSeriesId_id",
+          "columns": [
+            {
+              "expression": "recurringSeriesId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"tasks\".\"recurringSeriesId\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
