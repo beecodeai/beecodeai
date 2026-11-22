@@ -46,18 +46,18 @@ describe('NativeBackCoordinator', () => {
     mocks.addListener.mockResolvedValue({ remove: vi.fn() })
   })
 
-  it('replaces the About page with its explicit parent without registering again', async () => {
+  it('falls back from the About page to the help center without history', async () => {
     render(
-      <MemoryRouter initialEntries={['/home?tab=profile', '/about']} initialIndex={1}>
+      <MemoryRouter initialEntries={['/about']}>
         <NativeBackCoordinator />
         <LocationProbe />
       </MemoryRouter>,
     )
     const backHandler = await registeredBackHandler()
 
-    act(() => backHandler({ canGoBack: true }))
+    act(() => backHandler({ canGoBack: false }))
 
-    expect(screen.getByText('/home?tab=profile:REPLACE')).toBeInTheDocument()
+    expect(screen.getByText('/help:REPLACE')).toBeInTheDocument()
     expect(mocks.addListener).toHaveBeenCalledOnce()
   })
 

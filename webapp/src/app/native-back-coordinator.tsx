@@ -31,8 +31,8 @@ export function NativeBackCoordinator() {
             canGoBack,
             setupCanGoBack: current.setupCanGoBack,
           })
-          if (action === 'version-parent') {
-            current.navigate('/home?tab=profile', { replace: true })
+          if (action === 'about-parent') {
+            current.navigate('/help', { replace: true })
             return
           }
           if (action === 'gate-entry') {

@@ -2,11 +2,27 @@ import { describe, expect, it } from 'vitest'
 import { resolveNativeBackAction, resolveRootBackAction } from '@/navigation/native-back-policy'
 
 describe('native Android back policy', () => {
-  it.each(['/about', '/version'])('returns from %s to its explicit product parent', (pathname) => {
+  // 关于页从帮助中心推入：有历史回帮助中心，没有历史也落到帮助中心，不回「我的」。
+  it.each(['/about', '/version'])('goes back in history from %s', (pathname) => {
     expect(resolveNativeBackAction({ pathname, appStatus: 'ready', canGoBack: true })).toBe(
-      'version-parent',
+      'history-back',
+    )
+    expect(resolveNativeBackAction({ pathname, appStatus: 'login', canGoBack: true })).toBe(
+      'history-back',
     )
   })
+
+  it.each(['/about', '/version'])(
+    'falls back to the help center from %s without history',
+    (pathname) => {
+      expect(resolveNativeBackAction({ pathname, appStatus: 'ready', canGoBack: false })).toBe(
+        'about-parent',
+      )
+      expect(resolveNativeBackAction({ pathname, appStatus: 'login', canGoBack: false })).toBe(
+        'about-parent',
+      )
+    },
+  )
 
   it.each(['init', 'setup', 'loading', 'error'] as const)(
     'treats the %s bootstrap screen as a root screen',

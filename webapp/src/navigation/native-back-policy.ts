@@ -1,7 +1,7 @@
 import type { AppStatus } from '@/hooks/use-app-state'
 
 export type NativeBackAction =
-  | 'version-parent'
+  | 'about-parent'
   | 'gate-entry'
   | 'setup-cancel'
   | 'history-back'
@@ -20,7 +20,11 @@ export function resolveNativeBackAction({
   canGoBack,
   setupCanGoBack = false,
 }: NativeBackInput): NativeBackAction {
-  if (pathname === '/about' || pathname === '/version') return 'version-parent'
+  // 关于页的产品父级是帮助中心：有历史就回上一屏（帮助中心），
+  // 没有历史（直接打开/重载）也落到帮助中心，不再回「我的」。
+  if (pathname === '/about' || pathname === '/version') {
+    return canGoBack ? 'history-back' : 'about-parent'
+  }
   // 本机控制面是在非 ready 状态被推入的（领取登录页 / 业务页），与 appStatus 无关：
   // 有历史就回上一屏；没有历史（重载后直接落在 /local）交回 gate，而不是最小化 App。
   // 主机版的首屏不走这个路由（gate 直接渲染本机页），它的返回是根屏行为。
