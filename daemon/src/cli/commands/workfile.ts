@@ -1,5 +1,5 @@
 import { createWriteStream } from 'node:fs'
-import { link, open, unlink } from 'node:fs/promises'
+import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -11,6 +11,7 @@ import {
   type AttachmentFetchResponse,
   type CliCommandServices,
   cliError,
+  invalidParams,
 } from '../runtime-services'
 
 class WorkfileResponseError extends Error {
@@ -45,6 +46,11 @@ async function downloadWorkfile(
     dirname(target),
     `.${basename(target)}.beecodeai-${crypto.randomUUID()}.tmp`,
   )
+  await mkdir(dirname(target), { recursive: true })
+  // Android 的 SELinux 禁止 link（EACCES），用「查存在 + rename」保持 --output 必须是新文件。
+  if (await lstat(target).catch(() => null)) {
+    throw invalidParams(`输出文件已存在，请换一个路径：${target}`)
+  }
   try {
     const result = await services.withServerBinaryFetch(
       workfileDownloadPath(workfileRef),
@@ -78,11 +84,7 @@ async function downloadWorkfile(
     } finally {
       await handle.close()
     }
-    try {
-      await link(tempPath, target)
-    } finally {
-      await unlink(tempPath).catch(() => undefined)
-    }
+    await rename(tempPath, target)
     services.output({ path: target, ...result })
   } catch (error) {
     await unlink(tempPath).catch(() => undefined)
@@ -109,7 +111,7 @@ export function registerWorkfileCommands(program: Command, services: CliCommandS
     .command('download')
     .description('下载工作区文件的当前内容')
     .requiredOption('--ref <ref>', 'mention://workfile 引用')
-    .requiredOption('--output <path>', '输出文件路径（不得已存在）')
+    .requiredOption('--output <path>', '输出文件路径（必须是新文件）')
     .action(
       services.withErrorHandling(async (options: { ref: string; output: string }) => {
         await downloadWorkfile(options.ref, options.output, services)

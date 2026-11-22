@@ -5,7 +5,7 @@
  */
 
 import { createWriteStream } from 'node:fs'
-import { link, mkdir, open, unlink } from 'node:fs/promises'
+import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -15,7 +15,7 @@ import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/atta
 import { parseAttachmentError, uploadAttachment } from '../attachment-transfer'
 import { withMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, cliError } from '../runtime-services'
+import { type CliCommandServices, cliError, invalidParams } from '../runtime-services'
 
 /** 上传文件的通用实现 */
 async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
@@ -41,6 +41,10 @@ async function downloadAttachment(
   const targetDir = dirname(outputPath)
   const tempPath = join(targetDir, `.${basename(outputPath)}.beecodeai-${crypto.randomUUID()}.tmp`)
   await mkdir(targetDir, { recursive: true })
+  // Android 的 SELinux 禁止 link（EACCES），用「查存在 + rename」保持 --output 必须是新文件。
+  if (await lstat(outputPath).catch(() => null)) {
+    throw invalidParams(`输出文件已存在，请换一个路径：${outputPath}`)
+  }
   try {
     const result = await services.withServerBinaryFetch(
       attachmentDownloadPath(attachmentRef),
@@ -91,11 +95,7 @@ async function downloadAttachment(
     } finally {
       await handle.close()
     }
-    try {
-      await link(tempPath, outputPath)
-    } finally {
-      await unlink(tempPath).catch(() => undefined)
-    }
+    await rename(tempPath, outputPath)
     services.output({ path: outputPath, filename, ...result })
   } catch (error) {
     await unlink(tempPath).catch(() => undefined)

@@ -377,6 +377,8 @@ describe('attachment CLI', () => {
     })
 
     expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('输出文件已存在')
+    expect(result.requests).toEqual([])
     expect(readFileSync(target, 'utf8')).toBe('keep')
   })
 })

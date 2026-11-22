@@ -98,6 +98,21 @@ describe('workfile CLI', () => {
 
     const second = await download()
     expect(second.exitCode).toBe(1)
+    expect(second.stderr).toContain('输出文件已存在')
+    expect(second.requests).toEqual([])
+    expect(readFileSync(target, 'utf8')).toBe('current')
+  })
+
+  it('creates a missing output directory before writing the download', async () => {
+    const target = join(tempDir, 'nested', 'deep', 'latest.md')
+    const result = await runCli({
+      argv: ['workfile', 'download', '--ref', 'mention://workfile/12/345.md', '--output', target],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: tempDir,
+      attachmentFetch: async () => new Response('current', { headers: { 'content-length': '7' } }),
+    })
+
+    expect(result.exitCode).toBe(0)
     expect(readFileSync(target, 'utf8')).toBe('current')
   })
 
