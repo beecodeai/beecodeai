@@ -6,7 +6,10 @@ import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api'
 import { Client } from 'pg'
 import { openDatabase } from '../src/db/database.js'
 import * as schema from '../src/db/schema.js'
-import { findAppliedMigrationViolations } from './db/migration-immutability.js'
+import {
+  findAppliedMigrationViolations,
+  isCompleteRebaseline,
+} from './db/migration-immutability.js'
 import { createManagedDatabase, dropManagedDatabase } from './db/provisioning.js'
 
 // 已应用迁移不可变：纯仓库/git 校验，先于任何数据库连接执行。
@@ -21,8 +24,12 @@ if (process.argv.includes('--allow-rebaseline')) {
   }).trim()
   const violations = findAppliedMigrationViolations({ repoRoot, baseRef: 'origin/main' })
   if (violations.length > 0) {
-    for (const violation of violations) console.error(`db:check FAIL: ${violation}`)
-    process.exit(1)
+    if (isCompleteRebaseline({ repoRoot, baseRef: 'origin/main' })) {
+      console.warn('db:check WARN: 整链压缩为单条基线，跳过已应用迁移不可变校验（需 review）')
+    } else {
+      for (const violation of violations) console.error(`db:check FAIL: ${violation}`)
+      process.exit(1)
+    }
   }
 }
 

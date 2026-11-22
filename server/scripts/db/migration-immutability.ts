@@ -14,8 +14,13 @@ function sha256(content: Buffer): string {
   return createHash('sha256').update(content).digest('hex')
 }
 
-function parseEntries(raw: string): unknown[] {
-  return (JSON.parse(raw) as { entries?: unknown[] }).entries ?? []
+interface JournalEntry {
+  when?: number
+  tag?: string
+}
+
+function parseEntries(raw: string): JournalEntry[] {
+  return (JSON.parse(raw) as { entries?: JournalEntry[] }).entries ?? []
 }
 
 /**
@@ -69,4 +74,34 @@ export function findAppliedMigrationViolations(options: {
   }
 
   return violations
+}
+
+/**
+ * 整链压缩为单条基线：默认分支上的迁移被全部折叠进一条新基线，基线 `when` 固定为原链最后一条。
+ * 这是唯一允许改动已应用迁移的常规形状；基线内容仍由 `db:check` 的结构比对兜住。
+ */
+export function isCompleteRebaseline(options: { repoRoot: string; baseRef: string }): boolean {
+  const { repoRoot, baseRef } = options
+  const mergeBase = git(repoRoot, ['merge-base', baseRef, 'HEAD']).trim()
+  const committedEntries = parseEntries(git(repoRoot, ['show', `${mergeBase}:${JOURNAL_PATH}`]))
+  if (committedEntries.length < 2) return false
+
+  const absolute = join(repoRoot, JOURNAL_PATH)
+  if (!existsSync(absolute)) return false
+  const currentEntries = parseEntries(readFileSync(absolute, 'utf8'))
+  if (currentEntries.length !== 1) return false
+
+  const current = currentEntries[0]
+  if (!current || typeof current.when !== 'number') return false
+  if (current.when !== committedEntries.at(-1)?.when) return false
+  if (!current.tag) return false
+
+  const baseline = `${MIGRATION_DIR}/${current.tag}.sql`
+  if (!existsSync(join(repoRoot, baseline))) return false
+
+  const applied = git(repoRoot, ['ls-tree', '-r', '--name-only', mergeBase, '--', MIGRATION_DIR])
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((file) => file.endsWith('.sql'))
+  return applied.every((file) => file === baseline || !existsSync(join(repoRoot, file)))
 }

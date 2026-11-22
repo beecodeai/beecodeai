@@ -1,2 +1,0 @@
-DROP INDEX "idx_memoryEntries_quote_event";--> statement-breakpoint
-CREATE UNIQUE INDEX "idx_memoryEntries_quote_event_text" ON "memoryEntries" USING btree ("sourceEventId","sourceText") WHERE "memoryEntries"."kind" = 'quote' AND "memoryEntries"."deletedAt" IS NULL AND "memoryEntries"."status" <> 'forgotten';
