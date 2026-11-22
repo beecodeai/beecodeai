@@ -149,6 +149,25 @@ describe('ensureLocalComputerAccess', () => {
     expect(mocks.connectDaemon).not.toHaveBeenCalled()
   })
 
+  it('配置本机守护进程时不把手机切成接入模式', async () => {
+    mocks.isTauri.mockReturnValue(false)
+    mocks.hasLocalRuntime.mockReturnValue(true)
+    mocks.localStatus.mockResolvedValue({
+      server: {
+        state: 'running',
+        addresses: [{ url: 'http://192.168.1.10:9630', type: 'wifi' }],
+      },
+      daemon: { state: 'unconfigured', computerId: null, serverUrl: null },
+    })
+    mocks.listComputers.mockResolvedValue([{ id: 7 }])
+    mocks.installConfig.mockResolvedValue({ daemonInstallConfig: 'beecodeai_cfg' })
+
+    await ensureLocalComputerAccess('http://127.0.0.1:9630')
+
+    // host=server：只写本机服务器自己的守护进程配置，不能切接入模式。
+    expect(mocks.connectDaemon).toHaveBeenCalledWith('beecodeai_cfg', 'server')
+  })
+
   it('does not guess when several computers exist without a cache', async () => {
     mocks.listComputers.mockResolvedValue([{ id: 7 }, { id: 8 }])
     mocks.status.mockResolvedValue({

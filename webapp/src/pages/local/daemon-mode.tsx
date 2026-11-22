@@ -1,0 +1,558 @@
+import { ChevronRight, Copy, Loader2, RefreshCw, Square } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
+import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
+import { errorText } from '@/lib/sdk'
+import { type LocalAdbState, type LocalRuntimeStatus, localRuntime } from '@/services/local-runtime'
+import { DeviceControlSheet } from './device-control-sheet'
+import { adbDescription, adbInfo, Card, Dot, KeepAliveDrawer, Section, type Tone } from './shared'
+
+interface DaemonView {
+  tone: Tone
+  label: string
+  title: string
+  description: string
+  /** 停止态显示启动按钮；其余显示停止。 */
+  stopped: boolean
+}
+
+/**
+ * 接入模式的顶部结论：进程在不在跑 + 服务器能不能看到它，合成一句话。
+ *
+ * 进程活着不等于在干活：网络断了、凭证失效、电脑在服务器上被删，进程都还在。
+ * 「连接中」和「连不上」分开，是因为前者要等、后者要用户退出后重来。
+ */
+function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
+  if (status.state === 'stopped' || status.state === 'unconfigured') {
+    return {
+      tone: 'idle',
+      label: '已停止',
+      title: '接入器已停止',
+      // 自己退出时原生会带原因（例如「接入器已退出」），不要用通用句子盖掉。
+      description: status.detail || '启动后，服务器可以继续给这台手机派任务。',
+      stopped: true,
+    }
+  }
+  if (status.state === 'starting') {
+    return {
+      tone: 'warn',
+      label: '正在启动',
+      title: '正在启动接入器',
+      // 原生按真实阶段给 detail（准备运行环境 / 正在连接服务器），不再写死「首次」。
+      description: status.detail || '正在准备运行环境…',
+      stopped: false,
+    }
+  }
+  switch (status.link) {
+    case 'online':
+      return {
+        tone: 'ok',
+        label: '运行中 · 已连接',
+        title: '已接入服务器',
+        description: '这台手机正在为服务器运行任务。',
+        stopped: false,
+      }
+    case 'connecting':
+      return {
+        tone: 'warn',
+        label: '运行中 · 连接中',
+        title: '正在接入服务器',
+        description: '正在连接服务器…',
+        stopped: false,
+      }
+    case 'deleted':
+      return {
+        tone: 'bad',
+        label: '运行中 · 未连接',
+        title: '电脑已被删除',
+        description: status.linkDetail ?? '这台电脑已在服务器上删除，退出后重新添加接入。',
+        stopped: false,
+      }
+    case 'credential':
+      return {
+        tone: 'bad',
+        label: '运行中 · 未连接',
+        title: '接入凭证已失效',
+        description: status.linkDetail ?? '接入凭证已失效，退出后重新接入。',
+        stopped: false,
+      }
+    case 'superseded':
+      return {
+        tone: 'warn',
+        label: '运行中 · 未连接',
+        title: '接入器需要重启',
+        description: status.linkDetail ?? '接入器没有接管成功，停止后再启动即可恢复。',
+        stopped: false,
+      }
+    case 'blocked':
+      return {
+        tone: 'bad',
+        label: '运行中 · 未连接',
+        title: '连不上服务器',
+        description: status.linkDetail ?? '接入器被服务器拒绝，请退出后重新接入。',
+        stopped: false,
+      }
+    case 'unknown':
+      // 旧服务端没有自读方法：只说在运行，不给连接结论（提案 §3.8）。
+      return {
+        tone: 'idle',
+        label: '运行中',
+        title: '接入器运行中',
+        description: '这台手机正在运行接入器。',
+        stopped: false,
+      }
+    default:
+      return {
+        tone: 'warn',
+        label: '运行中 · 未连接',
+        title: '未连上服务器',
+        description: '检查网络后会自动重连，也可以点右上角刷新重试。',
+        stopped: false,
+      }
+  }
+}
+
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid min-h-14 grid-cols-[100px_1fr] items-center gap-3 px-4 py-3.5">
+      <p className="text-[17px] leading-6 text-foreground">{label}</p>
+      <div className="flex min-w-0 items-center gap-1.5">{children}</div>
+    </div>
+  )
+}
+
+function adbAction(state: LocalAdbState) {
+  if (state === 'connected') return '关闭'
+  if (state === 'disabled') return '开启'
+  if (state === 'off') return '开启无线调试'
+  if (state === 'waiting_pair') return '继续配对'
+  if (state === 'disconnected') return '检测'
+  return null
+}
+
+interface DaemonModePageProps {
+  status: LocalRuntimeStatus
+  refresh: () => Promise<boolean>
+}
+
+/**
+ * 接入模式的「本机」页：只回答四件事——在不在跑、连没连上、设备能不能被操作、怎么退出。
+ *
+ * 刷新节拍按状态定：启动中每秒、连接中两秒、已连接三十秒；不可见时不查，停止后不查。
+ */
+export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
+  const navigate = useNavigate()
+  const daemon = status.daemon
+  const adb = status.adb
+  const [busy, setBusy] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [deviceOpen, setDeviceOpen] = useState(false)
+  const [keepAliveOpen, setKeepAliveOpen] = useState(false)
+  const [exitOpen, setExitOpen] = useState(false)
+  const { copy } = useClipboard()
+  const view = daemonView(daemon)
+
+  const runAction = useCallback(
+    async (name: string, action: () => Promise<void>) => {
+      if (busy) return
+      setBusy(name)
+      setActionError(null)
+      try {
+        await action()
+      } catch (cause) {
+        setActionError(errorText(cause))
+      } finally {
+        setBusy(null)
+      }
+    },
+    [busy],
+  )
+
+  // 定时复查与手动刷新共用：在途时直接跳过，避免服务器不可达时堆请求。
+  const inflightRef = useRef(false)
+  const daemonStateRef = useRef(daemon.state)
+  daemonStateRef.current = daemon.state
+
+  /**
+   * 名称和连接结论都要从服务器拿：status 只带缓存。
+   *
+   * 启动中（装运行环境）还没有接入器进程，查服务端没有意义，只读本地状态。
+   * checked 表示服务端这次有没有真的查到；false 时界面不能报「已刷新」。
+   */
+  const refreshInfo = useCallback(async () => {
+    if (inflightRef.current) return null
+    inflightRef.current = true
+    try {
+      let checked = false
+      if (daemonStateRef.current !== 'starting') {
+        const info = await localRuntime.refreshComputerInfo().catch(() => null)
+        checked = info?.checked ?? false
+      }
+      const refreshed = await refresh()
+      return { checked, refreshed }
+    } finally {
+      inflightRef.current = false
+    }
+  }, [refresh])
+
+  const refreshWithFeedback = useCallback(async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      const result = await refreshInfo()
+      if (!result?.refreshed) toast.error('刷新失败，请重试')
+      else if (daemonStateRef.current !== 'starting' && !result.checked)
+        toast.error('刷新失败，请检查网络')
+      else toast.success('已刷新')
+    } catch (cause) {
+      toast.error(errorText(cause))
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refreshInfo, refreshing])
+
+  const start = useCallback(() => {
+    void runAction('start', async () => {
+      await localRuntime.startDaemon()
+      await refresh()
+    })
+  }, [runAction, refresh])
+
+  const stop = useCallback(() => {
+    void runAction('stop', async () => {
+      await localRuntime.stopDaemon()
+      await refreshInfo()
+    })
+  }, [runAction, refreshInfo])
+
+  const exitServer = useCallback(() => {
+    void runAction('exit', async () => {
+      await localRuntime.uninstallDaemon()
+      setExitOpen(false)
+      await refresh()
+      navigate('/local')
+    })
+  }, [runAction, refresh, navigate])
+
+  const openBatterySettings = useCallback(() => {
+    setKeepAliveOpen(false)
+    void localRuntime.openBatterySettings().catch((cause) => {
+      setActionError(errorText(cause))
+    })
+  }, [])
+
+  const deviceControl = useCallback(() => {
+    if (busy) return
+    if (adb.state === 'connected' || adb.state === 'disabled') {
+      const enable = adb.state === 'disabled'
+      void runAction('adb', async () => {
+        if (enable) {
+          await localRuntime.enableAdb()
+          toast.success('设备控制已开启')
+        } else {
+          await localRuntime.disableAdb()
+          toast.success('设备控制已关闭')
+        }
+        await refresh()
+      })
+      return
+    }
+    if (adb.state === 'disconnected') {
+      void runAction('adb', async () => {
+        await localRuntime.refreshAdb()
+        await refresh()
+      })
+      return
+    }
+    setDeviceOpen(true)
+  }, [adb.state, busy, runAction, refresh])
+
+  // 首次进入、回到前台、以及按状态定的复查节拍：连接中要快，稳定后放慢。
+  useEffect(() => {
+    void refreshInfo()
+    const onVisible = () => {
+      if (!document.hidden) void refreshInfo()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [refreshInfo])
+
+  useEffect(() => {
+    let delay: number | null = null
+    if (daemon.state === 'starting') delay = 1_000
+    else if (daemon.state === 'running') delay = daemon.link === 'connecting' ? 2_000 : 30_000
+    if (delay === null) return
+    const timer = setInterval(() => {
+      if (!document.hidden) void refreshInfo()
+    }, delay)
+    return () => clearInterval(timer)
+  }, [daemon.state, daemon.link, refreshInfo])
+
+  const header = (
+    <PageHeader
+      title="本机"
+      className="[&_h1]:text-[22px]"
+      rightAction={
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="刷新"
+          disabled={busy !== null || refreshing}
+          onClick={() => void refreshWithFeedback()}
+        >
+          {refreshing ? <Loader2 className="size-[18px] animate-spin" /> : <RefreshCw size={18} />}
+        </Button>
+      }
+    />
+  )
+
+  const adbState = adb.state
+  const adbText = adbInfo(adbState)
+  const adbLabel = adbAction(adbState)
+  const batteryText = status.battery.ignoring
+    ? '锁屏后，任务不停，服务器照常派任务'
+    : '锁屏后，任务可能停，服务器也派不了任务'
+
+  return (
+    <PageLayout className="bg-muted">
+      {header}
+      <main
+        className="flex-1 space-y-6 overflow-auto p-4"
+        style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
+      >
+        {actionError ? (
+          <p className="rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {actionError}
+          </p>
+        ) : null}
+
+        <Card>
+          <div className="px-4 py-4">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1.5">
+                <Dot tone={view.tone} />
+                <span className="text-[14px] leading-5 text-muted-foreground">{view.label}</span>
+              </span>
+              <div className="ml-auto shrink-0">
+                {view.stopped ? (
+                  <Button variant="primary" disabled={busy !== null} onClick={start}>
+                    {busy === 'start' ? <Loader2 className="size-4 animate-spin" /> : '启动'}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    className="gap-1.5"
+                    disabled={busy !== null}
+                    onClick={stop}
+                  >
+                    {busy === 'stop' ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <>
+                        <Square size={11} fill="currentColor" />
+                        停止
+                      </>
+                    )}
+                  </Button>
+                )}
+              </div>
+            </div>
+            <h2 className="mt-4 text-[22px] leading-7 font-bold text-foreground">{view.title}</h2>
+            <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{view.description}</p>
+          </div>
+        </Card>
+
+        <Section title="接入信息">
+          <Card>
+            <div className="flex items-start gap-3 px-4 py-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-[17px] leading-6 text-foreground">服务器</p>
+                <p className="text-scroll mt-0.5 font-mono text-[15px] leading-6 text-muted-foreground">
+                  {daemon.serverUrl ?? '—'}
+                </p>
+              </div>
+              {daemon.serverUrl ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="复制服务器地址"
+                  className="shrink-0 text-primary"
+                  onClick={() => {
+                    void copy(daemon.serverUrl ?? '')
+                    toast.success('已复制')
+                  }}
+                >
+                  <Copy size={18} />
+                </Button>
+              ) : null}
+            </div>
+            <InfoRow label="电脑">
+              <span className="truncate text-[17px] leading-6 text-foreground">
+                {daemon.computerName ?? '—'}
+              </span>
+              <span className="shrink-0 text-[14px] leading-5 text-muted-foreground">
+                编号 {daemon.computerId ?? '—'}
+              </span>
+            </InfoRow>
+            <InfoRow label="接入器版本">
+              <span className="text-scroll font-mono text-xs text-foreground">
+                {status.version}
+              </span>
+            </InfoRow>
+          </Card>
+        </Section>
+
+        <Section title="后台运行">
+          <Card>
+            <div className="px-4 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1.5">
+                  <Dot tone={status.battery.ignoring ? 'ok' : 'warn'} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {status.battery.ignoring ? '已设置' : '未设置'}
+                  </span>
+                </span>
+                <div className="ml-auto shrink-0">
+                  <Button variant="secondary" onClick={() => setKeepAliveOpen(true)}>
+                    {status.battery.ignoring ? '查看设置' : '去设置'}
+                  </Button>
+                </div>
+              </div>
+              <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{batteryText}</p>
+            </div>
+          </Card>
+        </Section>
+
+        <Section title="设备控制">
+          <Card>
+            <div className="px-4 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1.5">
+                  <Dot tone={adbText.tone} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {adbText.label}
+                  </span>
+                </span>
+                <div className="ml-auto shrink-0">
+                  {adbLabel ? (
+                    <Button variant="secondary" disabled={busy !== null} onClick={deviceControl}>
+                      {busy === 'adb' ? <Loader2 className="size-4 animate-spin" /> : adbLabel}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                {adbDescription(adbState, 'daemon')}
+              </p>
+            </div>
+          </Card>
+        </Section>
+
+        <Section title="帮助与支持">
+          <Card>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left hover:bg-muted/50"
+              onClick={() => navigate('/diagnostics')}
+            >
+              <span>
+                <span className="block text-[17px] leading-6 text-foreground">运行日志</span>
+                <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
+                  出问题时，查看并导出诊断日志
+                </span>
+              </span>
+              <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+            </button>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left hover:bg-muted/50"
+              onClick={() => navigate('/help')}
+            >
+              <span>
+                <span className="block text-[17px] leading-6 text-foreground">帮助中心</span>
+                <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
+                  安装、使用与常见问题
+                </span>
+              </span>
+              <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+            </button>
+          </Card>
+        </Section>
+
+        <div className="overflow-hidden rounded-2xl border border-destructive/40 bg-background">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left"
+            disabled={busy !== null}
+            onClick={() => setExitOpen(true)}
+          >
+            <span>
+              <span className="block text-[17px] leading-6 text-destructive">退出当前服务器</span>
+              <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
+                退出后可重新接入，数据不会删除
+              </span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+          </button>
+        </div>
+      </main>
+
+      <Drawer open={exitOpen} onOpenChange={setExitOpen}>
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle className="text-center text-xl leading-7">退出当前服务器？</DrawerTitle>
+            <DrawerDescription className="mt-2 text-center text-[16px] leading-7">
+              退出后可重新接入，数据不会删除。
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="space-y-3 px-4 pb-5 pt-5">
+            <Button
+              variant="secondary"
+              size="lg"
+              className="w-full border border-destructive/50 text-destructive"
+              disabled={busy !== null}
+              onClick={exitServer}
+            >
+              {busy === 'exit' ? <Loader2 className="size-4 animate-spin" /> : '退出当前服务器'}
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
+              className="w-full"
+              onClick={() => setExitOpen(false)}
+            >
+              取消
+            </Button>
+          </div>
+        </DrawerContent>
+      </Drawer>
+
+      <KeepAliveDrawer
+        open={keepAliveOpen}
+        onOpenChange={setKeepAliveOpen}
+        onOpenSettings={openBatterySettings}
+        description="锁屏时，任务不停、服务器照常派任务。"
+      />
+      <DeviceControlSheet
+        open={deviceOpen}
+        adb={adb ? { state: adb.state, detail: adb.detail } : null}
+        onClose={() => {
+          setDeviceOpen(false)
+          void refresh()
+        }}
+      />
+    </PageLayout>
+  )
+}

@@ -87,6 +87,7 @@ const HUMAN_ALLOWED: ReadonlySet<string> = new Set(READ_ONLY_ALLOWED_METHODS)
  * 才放行。心跳与版本上报用于维持在线状态，cleanupCandidates 只回传可清理的 taskId。
  */
 const COMPUTER_ALLOWED: ReadonlySet<string> = new Set([
+  'daemon/computer/info',
   'daemon/computer/heartbeat',
   'daemon/desktop/sync',
   'daemon/task/cleanupCandidates',

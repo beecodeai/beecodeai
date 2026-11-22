@@ -15,8 +15,13 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
@@ -33,9 +38,23 @@ import java.nio.file.Files;
 public class LocalRuntimePlugin extends Plugin {
     private static final String TAG = "BeeLocalRuntime";
     private static final int HOST_LOG_CAP_BYTES = 5 * 1024 * 1024;
+    /** 刚拉起接入器的宽限期：本地状态还没发布时按「连接中」显示，不误报未连接。 */
+    /**
+     * 刚拉起接入器后的宽限期：服务端上一条隧道要等超时才会让位，重连可能失败一两次；
+     * 这段时间一律显示「连接中」，不把还在连误报成连不上。
+     */
+    private static final long CONNECT_GRACE_MS = 45_000;
+
+    /** 最近一次接入器自读结果：getStatus 只读缓存，网络只在 refreshComputerInfo 里做。 */
+    private static volatile String lastComputerName = null;
+    private static volatile String lastLink = null;
+    private static volatile String lastLinkDetail = null;
 
     @PluginMethod
     public void getStatus(PluginCall call) {
+        // 先把上一轮遗留的接入器接上：App 被强停后子进程还在，不接管会报「已停止」，
+        // 退出/重配也杀不掉它，手机会继续替旧服务器干活。
+        ServerRuntimeService.adoptExisting(getContext());
         JSObject result = new JSObject();
 
         JSObject server = new JSObject();
@@ -63,10 +82,17 @@ public class LocalRuntimePlugin extends Plugin {
         daemon.put("detail", ServerRuntimeService.daemonDetail == null ? "" : ServerRuntimeService.daemonDetail);
         daemon.put("computerId", daemonComputerId > 0 ? daemonComputerId : null);
         daemon.put("serverUrl", configuredServerUrl());
+        daemon.put("computerName", lastComputerName);
+        // online / connecting / offline / deleted / credential / unknown；null = 还没查过。
+        daemon.put("link", lastLink);
+        daemon.put("linkDetail", lastLinkDetail);
         result.put("daemon", daemon);
 
         AdbController adb = AdbController.get(getContext());
-        if (ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state) && adb.available()) {
+        // 设备控制跟运行环境走：本机服务或接入器有一个在跑就可用。
+        if ((ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)
+                || ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState))
+                && adb.available()) {
             adb.startDiscovery();
             adb.refresh(false);
         }
@@ -83,6 +109,7 @@ public class LocalRuntimePlugin extends Plugin {
         battery.put("ignoring", power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
         result.put("battery", battery);
 
+        result.put("mode", HostMode.read(getContext()));
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
 
         call.resolve(result);
@@ -90,6 +117,8 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void startServer(PluginCall call) {
+        // 用户点了「启动服务」：从接入用法切回单独使用（接入失败留下的标记不能挡住启动）。
+        HostMode.clear(getContext());
         ServerRuntimeService.start(getContext());
         call.resolve();
     }
@@ -105,16 +134,167 @@ public class LocalRuntimePlugin extends Plugin {
         call.resolve();
     }
 
-    /** 粘贴安装配置码：先落盘，运行中的服务立即接守护进程，否则下次启动时接。 */
+    /**
+     * 接入已有服务器：预校验 + enroll 都在这里同步做完，失败直接让这次点击失败、界面就地给原因；
+     * 成功才写配置、切接入模式、拉起接入器（运行环境由服务端路径按需安装）。
+     */
     @PluginMethod
     public void connectDaemon(PluginCall call) {
-        String code = call.getString("code");
-        if (code == null || !code.trim().startsWith("beecodeai_")) {
-            call.reject("配置码应以 beecodeai_ 开头", "InvalidCode");
+        String raw = call.getString("code");
+        String code = raw == null ? "" : raw.trim();
+        // 只有用户主动接入（接入配置页）才切接入模式；本机服务器给自己的守护进程写配置时
+        // 传 host=server，不能把手机切成接入模式。
+        String host = call.getString("host", "daemon");
+        DaemonConnection.Config config;
+        String name;
+        String token;
+        try {
+            config = DaemonConnection.decode(code);
+            DaemonConnection.Prepared prepared = DaemonConnection.prepare(config, code);
+            config = prepared.config;
+            name = prepared.name;
+            token = DaemonConnection.enroll(config);
+        } catch (DaemonConnection.Failure failure) {
+            call.reject(failure.getMessage());
             return;
         }
-        ServerRuntimeService.connectDaemon(getContext(), code);
-        call.resolve();
+        String error = ServerRuntimeService.connectDaemon(
+                getContext(), config.serverUrl, config.computerId, token,
+                !"server".equals(host));
+        if (error != null) {
+            call.reject(error);
+            return;
+        }
+        lastComputerName = name;
+        lastLink = null;
+        lastLinkDetail = null;
+        JSObject result = new JSObject();
+        result.put("computerId", config.computerId);
+        if (name != null) result.put("name", name);
+        call.resolve(result);
+    }
+
+    /**
+     * 刷新接入器健康与电脑名称：服务端自读给名称和在线结论，服务端不可达时用接入器
+     * 自己发布的注册状态区分「还在连」和「连不上」。只读，不改任何配置。
+     */
+    @PluginMethod
+    public void refreshComputerInfo(PluginCall call) {
+        JSONObject config = readJson(new File(getContext().getFilesDir(), "data/daemon/daemon-config.json"));
+        if (config == null) {
+            call.reject("还没有接入服务器", "NotConfigured");
+            return;
+        }
+        String serverUrl = config.optString("serverUrl", "");
+        String token = config.optString("computerToken", "");
+        int computerId = config.optInt("computerId", -1);
+        String link;
+        String detail = null;
+        boolean checked = false;
+        try {
+            DaemonConnection.Response response = DaemonConnection.postJson(
+                    serverUrl + "/api/daemon/computer/info", "{}", "Computer " + token);
+            if (response.status == 200) {
+                checked = true;
+                try {
+                    JSONObject body = new JSONObject(response.body);
+                    String name = body.optString("name", "");
+                    if (!name.isEmpty()) lastComputerName = name;
+                    link = body.optBoolean("online", false) ? "online" : localLink();
+                } catch (org.json.JSONException parseError) {
+                    // 响应不是预期结构：按查不到处理，不谎称已连接。
+                    link = localLink();
+                }
+            } else {
+                checked = true;
+                String code = DaemonConnection.codeOf(response.body);
+                if ("ComputerDeleted".equals(code)) {
+                    link = "deleted";
+                } else if ("ComputerTokenInvalid".equals(code) || "ComputerTokenMissing".equals(code)) {
+                    link = "credential";
+                } else if ("MethodNotFound".equals(code)) {
+                    link = "unknown";
+                } else {
+                    link = localLink();
+                    detail = "接入没有成功（HTTP " + response.status + "）。";
+                }
+            }
+        } catch (IOException error) {
+            link = localLink();
+        }
+        if ("deleted".equals(link)) detail = "这台电脑已在服务器上删除，退出后重新添加接入。";
+        else if ("credential".equals(link)) detail = "接入凭证已失效，退出后重新接入。";
+        else if ("superseded".equals(link)) detail = "接入器没有接管成功，停止后再启动即可恢复。";
+        else if ("blocked".equals(link) && detail == null) detail = "接入器被服务器拒绝，请退出后重新接入。";
+        lastLink = link;
+        lastLinkDetail = detail;
+        JSObject result = new JSObject();
+        result.put("computerId", computerId);
+        result.put("name", lastComputerName == null ? "" : lastComputerName);
+        result.put("link", link);
+        result.put("checked", checked);
+        if (detail != null) result.put("detail", detail);
+        call.resolve(result);
+    }
+
+    /** 读接入器自己发布的注册状态；进程没在跑、文件缺失或端口不通都返回 null。 */
+    private String localRegisterState() {
+        if (!ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState)) return null;
+        JSONObject state = readJson(new File(getContext().getFilesDir(), "data/daemon/daemon.runtime.json"));
+        if (state == null) return null;
+        int port = state.optInt("port", -1);
+        if (port <= 0) return null;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:" + port + "/api/daemon/status").openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(800);
+            connection.setReadTimeout(800);
+            if (connection.getResponseCode() != 200) return null;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+            JSONObject control = new JSONObject(body.toString()).optJSONObject("computerControl");
+            JSONObject register = control == null ? null : control.optJSONObject("register");
+            return register == null ? null : register.optString("state", null);
+        } catch (Exception error) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /**
+     * 没有服务端在线结论时的本地判断：registering / retrying 是还在连，blocked 是被拒；
+     * 刚拉起接入器的宽限期内按连接中显示，不把「还没连上」误报成「连不上」。
+     */
+    private String localLink() {
+        String register = localRegisterState();
+        if ("deleted".equals(register)) return "deleted";
+        if ("superseded".equals(register)) return "superseded";
+        if ("blocked".equals(register) || "configuration_error".equals(register)) return "blocked";
+        // 刚拉起接入器的一小段时间内，无论注册处于哪一步都按连接中显示：
+        // 第一次注册可能因为上一条隧道还没超时而失败一次，那不是「连不上」。
+        long startedAt = ServerRuntimeService.daemonStartedAt;
+        if (ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState)
+                && startedAt > 0 && System.currentTimeMillis() - startedAt < CONNECT_GRACE_MS)
+            return "connecting";
+        if ("registered".equals(register) || "registering".equals(register)) return "connecting";
+        // retrying = 上次失败、在退避等待：用户要看到「未连接」，否则服务器不可达时永远在转圈。
+        return "offline";
+    }
+
+    private static JSONObject readJson(File file) {
+        if (!file.isFile()) return null;
+        try {
+            return new JSONObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /** 启动已配置的守护进程；服务器可以没在跑。 */
@@ -135,6 +315,9 @@ public class LocalRuntimePlugin extends Plugin {
     @PluginMethod
     public void uninstallDaemon(PluginCall call) {
         ServerRuntimeService.uninstallDaemon(getContext());
+        lastComputerName = null;
+        lastLink = null;
+        lastLinkDetail = null;
         call.resolve();
     }
 

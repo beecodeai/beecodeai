@@ -138,32 +138,46 @@ public class ServerRuntimeService extends Service {
     }
 
     /**
-     * 控制面粘贴配置码：先停掉当前守护进程、清掉旧配置，再写新码并启动。
-     * 换码必须清 daemon-config.json：startDaemon 会优先用它，不清就会拿旧配置跑。
+     * 接入已有服务器：写入接入器配置、写用法标记，然后只拉起接入器。
+     *
+     * 预校验与 enroll 已经在 {@link DaemonConnection} 里做完（失败直接回给界面），这里
+     * 只落盘并启动。写入失败把原因返回给调用方，不留下半截配置。
      */
-    public static void connectDaemon(Context context, String code) {
-        stopDaemonProcess();
+    public static String connectDaemon(
+            Context context,
+            String serverUrl,
+            int computerId,
+            String computerToken,
+            boolean daemonMode) {
+        stopDaemonProcess(context);
+        daemonCancelled = false;
         try {
             File dataRoot = new File(context.getFilesDir(), "data");
-            dataRoot.mkdirs();
             File daemonDir = new File(dataRoot, "daemon");
+            if (!daemonDir.isDirectory() && !daemonDir.mkdirs())
+                return "接入配置没有保存成功：无法创建目录。";
+            JSONObject config = new JSONObject();
+            config.put("computerId", computerId);
+            config.put("serverUrl", serverUrl);
+            config.put("computerToken", computerToken);
             File configFile = new File(daemonDir, "daemon-config.json");
-            if (configFile.isFile() && !configFile.delete()) {
-                Log.e(TAG, "daemon: old config not deleted");
-            }
-            File codeFile = new File(dataRoot, "daemon-code.txt");
-            java.nio.file.Files.write(codeFile.toPath(), code.trim().getBytes(StandardCharsets.UTF_8));
-            codeFile.setReadable(true, true);
-            codeFile.setWritable(true, true);
+            java.nio.file.Files.write(
+                    configFile.toPath(), config.toString().getBytes(StandardCharsets.UTF_8));
+            configFile.setReadable(true, true);
+            configFile.setWritable(true, true);
+            // 一次性注册码已经用掉了：留着会在配置失效后被当成启动前提。
+            java.nio.file.Files.deleteIfExists(new File(dataRoot, "daemon-code.txt").toPath());
+            // 用法由调用方决定：接入页传 daemon；本机服务器给自己写配置时传 server。
+            HostMode.write(context, daemonMode ? HostMode.DAEMON : HostMode.SERVER);
         } catch (Exception error) {
-            Log.e(TAG, "daemon: save install code failed", error);
-            daemonDetail = "配置码没有保存成功：" + error;
-            return;
+            Log.e(TAG, "daemon: save connect config failed", error);
+            return "接入配置没有保存成功：" + error;
         }
-        daemonComputerId = -1;
+        daemonComputerId = computerId;
         daemonState = DAEMON_STARTING;
-        daemonDetail = "";
+        daemonDetail = "正在准备运行环境…";
         startDaemonOnly(context);
+        return null;
     }
 
     /** daemon-only 服务收到启动请求：服务器没在跑时只拉起守护进程。 */
@@ -177,30 +191,86 @@ public class ServerRuntimeService extends Service {
         }
     }
 
+    /**
+     * 只起接入器：运行环境（APK 内置的那份）+ home/tmp + 包镜像 + 内置技能，然后拉起 daemon。
+     * 只跳过 PG / 搜索 / Server。APK 升级后 RUNTIME_BUILD_ID 变了，这里会重新解压，
+     * 和启动本机服务共用同一套安装器，不另写一份。
+     */
     private void startDaemonOnlyIfConfiguredInner() {
         if (daemonProcess != null) return;
         File dataRoot = new File(getFilesDir(), "data");
         File daemonDir = new File(dataRoot, "daemon");
         File configFile = new File(daemonDir, "daemon-config.json");
-        File codeFile = new File(dataRoot, "daemon-code.txt");
-        if (!isDaemonConfigUsable(configFile) && !codeFile.isFile()) {
+        if (!isDaemonConfigUsable(configFile)) {
             daemonState = DAEMON_UNCONFIGURED;
             daemonDetail = "";
+            daemonComputerId = -1;
             return;
         }
+        daemonCancelled = false;
+        int gen = ++generation;
+        daemonComputerId = readComputerId(configFile);
         File root = RuntimeInstaller.runtimeDir(this);
         try (FileOutputStream log = new FileOutputStream(new File(getFilesDir(), "runtime-spike.log"), true)) {
             writeLog(log, "\n===== start daemon only " + now() + " =====");
-            // 服务器没跑时不去换配置码：本机接口不可达，只会白等超时。
+            daemonState = DAEMON_STARTING;
+            daemonDetail = RuntimeInstaller.isCurrent(root) ? "正在连接服务器…" : "正在准备运行环境…";
+            refreshNotification();
+            try {
+                root = RuntimeInstaller.ensureInstalled(
+                        this, gen, (done, total) -> lastProgressAt = System.currentTimeMillis(),
+                        () -> daemonCancelled);
+            } catch (RuntimeInstaller.CancelledException ignored) {
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "";
+                refreshNotification();
+                return;
+            } catch (IOException installError) {
+                writeLog(log, "daemon-only runtime install failed: " + installError);
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "运行环境准备失败";
+                refreshNotification();
+                return;
+            } finally {
+                lastProgressAt = 0;
+            }
+            ensurePackageConfig(root, log);
+            File home = new File(dataRoot, "home");
+            File tmp = new File(dataRoot, "tmp");
+            home.mkdirs();
+            tmp.mkdirs();
+            // 内置技能是辅助资产：复制失败只记日志，不阻断接入。
+            try {
+                RuntimeInstaller.copySkills(root, home);
+            } catch (Throwable skillsError) {
+                writeLog(log, "skills copy failed: " + skillsError);
+            }
+            if (daemonCancelled) {
+                // 用户在安装期间点了停止/退出：不要再拉起一个没人管的接入器。
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "";
+                refreshNotification();
+                return;
+            }
+            daemonDetail = "正在连接服务器…";
+            refreshNotification();
+            // 已经有接入器配置：不再走「用配置码换令牌」那段（本机服务器没跑，接口不可达）。
             startDaemon(root, dataRoot, log, false);
         } catch (Throwable error) {
             Log.e(TAG, "daemon-only start failed", error);
             daemonState = DAEMON_STOPPED;
             daemonDetail = "启动失败：" + error;
+            refreshNotification();
         }
     }
 
     private static volatile Process daemonProcess;
+    /** 接入器进程拉起时刻：界面用「刚启动」宽限期区分连接中与连不上。 */
+    public static volatile long daemonStartedAt;
+    /** 接入器取消标记：安装运行环境时用户点了停止/退出，installer 在下一个文件前退出。 */
+    private static volatile boolean daemonCancelled;
+    /** 接管已有接入器进程时的 pid；自己拉起的进程用 daemonProcess。 */
+    private static volatile int daemonAdoptedPid = -1;
     /** 守护进程正在启动：避免连点两次起两个进程。 */
     private static volatile boolean daemonStarting;
     private static volatile ServerRuntimeService instance;
@@ -221,12 +291,14 @@ public class ServerRuntimeService extends Service {
 
     /** 是否有守护进程在跑（或正在启动）：服务是它的宿主，不能随便销毁。 */
     public static boolean hasDaemon() {
-        return daemonProcess != null || daemonStarting;
+        return daemonProcess != null || daemonStarting || daemonAdoptedPid > 0;
     }
 
     /** 停掉守护进程；服务器继续跑。服务器本来就没跑时把只有守护进程的服务一并收掉。 */
     public static void stopDaemon() {
-        stopDaemonProcess();
+        // 先立取消标记：正在解压运行环境时也能在下一个文件前退出。
+        daemonCancelled = true;
+        stopDaemonProcess(instance);
         if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
             daemonState = DAEMON_STOPPED;
             daemonDetail = "";
@@ -238,7 +310,8 @@ public class ServerRuntimeService extends Service {
 
     /** 退出服务器：停守护进程 + 删配置码与 daemon-config.json；服务器继续跑。 */
     public static void uninstallDaemon(Context context) {
-        stopDaemonProcess();
+        daemonCancelled = true;
+        stopDaemonProcess(context);
         File dataRoot = new File(context.getFilesDir(), "data");
         File configFile = new File(dataRoot, "daemon/daemon-config.json");
         File codeFile = new File(dataRoot, "daemon-code.txt");
@@ -248,6 +321,7 @@ public class ServerRuntimeService extends Service {
         if (codeFile.isFile() && !codeFile.delete()) {
             Log.e(TAG, "daemon: code not deleted");
         }
+        HostMode.clear(context);
         daemonComputerId = -1;
         daemonState = DAEMON_UNCONFIGURED;
         daemonDetail = "";
@@ -256,12 +330,33 @@ public class ServerRuntimeService extends Service {
         if (service != null && STATE_IDLE.equals(state)) service.stopSelf();
     }
 
-    private static void stopDaemonProcess() {
+    /**
+     * 停掉接入器进程：自己拉起的用 Process，接管来的按 pid 发信号。
+     * 两种都清运行期发布文件，避免下次启动读到一个已经死掉的端口。
+     */
+    private static void stopDaemonProcess(Context context) {
         Process process = daemonProcess;
         daemonProcess = null;
+        int adopted = daemonAdoptedPid;
+        daemonAdoptedPid = -1;
         if (process != null) {
             CHILDREN.remove(process);
             process.destroyForcibly();
+        }
+        if (adopted > 0) {
+            try {
+                android.os.Process.sendSignal(adopted, android.os.Process.SIGNAL_KILL);
+            } catch (Exception error) {
+                Log.w(TAG, "daemon: kill adopted process failed", error);
+            }
+        }
+        daemonStartedAt = 0;
+        if (context != null) {
+            File runtime = new File(new File(context.getFilesDir(), "data/daemon"), "daemon.runtime.json");
+            try {
+                java.nio.file.Files.deleteIfExists(runtime.toPath());
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -340,12 +435,25 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // 接入模式：这台手机只当接入器用，任何启动请求都不能把本机服务器拉起来。
+        // 系统重启前台服务（intent 为空）也走这里；用户点过停止的服务已被 stopSelf 结束，不会被拉回。
+        if (HostMode.DAEMON.equals(HostMode.read(this))) {
+            File configFile = new File(new File(getFilesDir(), "data/daemon"), "daemon-config.json");
+            if (!isDaemonConfigUsable(configFile)) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            startForeground(NOTIFICATION_ID, notification("正在启动接入器…"));
+            cancelled = false;
+            new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
+            return START_STICKY;
+        }
         // 已在运行/安装中：重复 start 不重跑 runtime（MainActivity 每次创建都会调 start()），
         // 但前台通知要恢复成当前阶段，不能退回「正在准备运行环境…」。
         if (ACTION_START_DAEMON.equals(intent == null ? null : intent.getAction())) {
             // 只跑守护进程：不启动 PG / Menu / Server，也不用等运行环境。
             startForeground(NOTIFICATION_ID, notification(
-                    DAEMON_RUNNING.equals(daemonState) ? "守护进程运行中" : "正在启动守护进程…"));
+                    DAEMON_RUNNING.equals(daemonState) ? "接入器运行中" : "正在启动接入器…"));
             cancelled = false;
             // 守护进程启动要 enroll（HTTP），不能在主线程做，否则 NetworkOnMainThreadException。
             new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
@@ -379,9 +487,9 @@ public class ServerRuntimeService extends Service {
     private void updateNotification() {
         String text;
         if (STATE_RUNNING.equals(state) && hasDaemon()) {
-            text = "本机服务器和守护进程运行中";
+            text = "本机服务器和接入器运行中";
         } else if (hasDaemon() || DAEMON_STARTING.equals(daemonState)) {
-            text = "守护进程运行中";
+            text = "接入器运行中";
         } else if (STATE_RUNNING.equals(state)) {
             text = "服务已启动";
         } else if (STATE_INSTALLING.equals(state)) {
@@ -926,7 +1034,7 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    private boolean isDaemonConfigUsable(File configFile) {
+    private static boolean isDaemonConfigUsable(File configFile) {
         try {
             if (!configFile.isFile()) return false;
             JSONObject config = new JSONObject(new String(
@@ -938,7 +1046,141 @@ public class ServerRuntimeService extends Service {
         }
     }
 
+    /**
+     * 读状态前先把上一轮遗留的接入器接上：App 被强停后子进程还在，
+     * 不接管的话界面会报「已停止」，退出/重配也杀不掉它，手机会继续替旧服务器干活。
+     */
+    public static void adoptExisting(Context context) {
+        if (daemonProcess != null || daemonStarting || daemonAdoptedPid > 0) return;
+        File daemonDir = new File(new File(context.getFilesDir(), "data"), "daemon");
+        if (!isDaemonConfigUsable(new File(daemonDir, "daemon-config.json"))) return;
+        try (FileOutputStream log = new FileOutputStream(
+                new File(context.getFilesDir(), "runtime-spike.log"), true)) {
+            adoptRunningDaemon(context, daemonDir, log);
+        } catch (Throwable error) {
+            Log.w(TAG, "daemon: adopt existing failed", error);
+        }
+    }
+
+    /**
+     * 接管上一轮还活着的接入器：App 被强制停止时子进程不会跟着退出，再点启动就会拉起第二个；
+     * 服务端在旧连接超时前会以 4409 拒绝新实例，用户看到「连不上服务器」且不会自愈。
+     * 启动前先看运行期发布文件：进程还在、本地状态接口应答且 instanceId 一致就接管；
+     * 旧实例已经是 superseded / 被拒状态时直接换新进程。
+     */
+    private static boolean adoptRunningDaemon(Context context, File daemonDir, FileOutputStream log) {
+        File runtime = new File(daemonDir, "daemon.runtime.json");
+        if (!runtime.isFile()) return false;
+        int port;
+        int pid;
+        String instanceId;
+        String buildId;
+        long startedAt;
+        try {
+            JSONObject state = new JSONObject(new String(
+                    java.nio.file.Files.readAllBytes(runtime.toPath()), StandardCharsets.UTF_8));
+            port = state.optInt("port", -1);
+            pid = state.optInt("pid", -1);
+            instanceId = state.optString("instanceId", null);
+            buildId = state.optString("buildId", null);
+            startedAt = state.optLong("startedAt", 0);
+        } catch (Exception ignored) {
+            return false;
+        }
+        // APK 升级后旧进程跑的还是上一版运行环境：杀掉换新，不能把旧运行环境一直接管下来。
+        if (buildId != null && !buildId.equals(com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID)) {
+            writeLog(log, "daemon: adopted instance has stale runtime " + buildId + ", replace it");
+            try {
+                android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL);
+            } catch (Exception ignored) {
+            }
+            try {
+                java.nio.file.Files.deleteIfExists(runtime.toPath());
+            } catch (Exception ignored) {
+            }
+            return false;
+        }
+        if (port <= 0 || pid <= 0 || instanceId == null) return false;
+        if (!new File("/proc/" + pid).exists()) return false;
+        JSONObject live = localDaemonStatus(port);
+        if (live == null || !instanceId.equals(live.optString("instanceId", null))) return false;
+        JSONObject control = live.optJSONObject("computerControl");
+        JSONObject register = control == null ? null : control.optJSONObject("register");
+        String registerState = register == null ? null : register.optString("state", null);
+        if ("superseded".equals(registerState)
+                || "stopped".equals(registerState)
+                || "deleted".equals(registerState)
+                || "blocked".equals(registerState)) {
+            // 旧实例已经被服务端拒绝或不再可用：留着只会挡住新实例，直接换新进程。
+            writeLog(log, "daemon: stale instance " + registerState + ", replace it");
+            try {
+                android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL);
+            } catch (Exception ignored) {
+            }
+            try {
+                java.nio.file.Files.deleteIfExists(runtime.toPath());
+            } catch (Exception ignored) {
+            }
+            return false;
+        }
+        daemonAdoptedPid = pid;
+        daemonProcess = null;
+        daemonStartedAt = startedAt > 0 ? startedAt : System.currentTimeMillis();
+        daemonState = DAEMON_RUNNING;
+        daemonDetail = "";
+        writeLog(log, "daemon: adopted running instance pid=" + pid + " port=" + port);
+        watchAdopted(pid);
+        return true;
+    }
+
+    private static JSONObject localDaemonStatus(int port) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:" + port + "/api/daemon/status").openConnection();
+            connection.setConnectTimeout(800);
+            connection.setReadTimeout(800);
+            if (connection.getResponseCode() != 200) return null;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+            return new JSONObject(body.toString());
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /** 接管的进程没有 Process 句柄，用 /proc 判断它还在不在。 */
+    private static void watchAdopted(int pid) {
+        Thread watcher = new Thread(() -> {
+            while (daemonAdoptedPid == pid) {
+                try {
+                    Thread.sleep(5_000);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                if (daemonAdoptedPid != pid) return;
+                if (!new File("/proc/" + pid).exists()) {
+                    daemonAdoptedPid = -1;
+                    daemonStartedAt = 0;
+                    daemonState = DAEMON_STOPPED;
+                    daemonDetail = "接入器已退出";
+                    refreshNotification();
+                    return;
+                }
+            }
+        }, "bee-daemon-adopted-watch");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
     private void launchDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) throws Exception {
+        if (adoptRunningDaemon(this, daemonDir, log)) return;
         ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
                 new File(root, "usr/bin/bun").getAbsolutePath(),
                 new File(root, "daemon/index.js").getAbsolutePath(),
@@ -952,6 +1194,7 @@ public class ServerRuntimeService extends Service {
         builder.environment().putAll(env);
         Process process = builder.start();
         daemonProcess = process;
+        daemonStartedAt = System.currentTimeMillis();
         CHILDREN.add(process);
         daemonState = DAEMON_RUNNING;
         refreshNotification();
@@ -966,8 +1209,9 @@ public class ServerRuntimeService extends Service {
                 // 只处理自己这一次进程的退出：重启时已换成新进程，不能把新进程标成已停止。
                 if (daemonProcess == process) {
                     daemonProcess = null;
+                    daemonStartedAt = 0;
                     daemonState = DAEMON_STOPPED;
-                    daemonDetail = "守护进程已退出";
+                    daemonDetail = "接入器已退出";
                 }
             }
         }, "bee-daemon-watch");

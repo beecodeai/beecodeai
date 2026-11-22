@@ -1,0 +1,144 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LocalRuntimeStatus } from '@/services/local-runtime'
+
+const mocks = vi.hoisted(() => ({
+  status: vi.fn(),
+  refreshComputerInfo: vi.fn(),
+  startDaemon: vi.fn(),
+  stopDaemon: vi.fn(),
+  uninstallDaemon: vi.fn(),
+  enableAdb: vi.fn(),
+  disableAdb: vi.fn(),
+  refreshAdb: vi.fn(),
+  openBatterySettings: vi.fn(),
+}))
+
+vi.mock('@/services/local-runtime', () => ({
+  hasLocalRuntime: () => true,
+  localRuntime: {
+    status: mocks.status,
+    refreshComputerInfo: mocks.refreshComputerInfo,
+    startDaemon: mocks.startDaemon,
+    stopDaemon: mocks.stopDaemon,
+    uninstallDaemon: mocks.uninstallDaemon,
+    enableAdb: mocks.enableAdb,
+    disableAdb: mocks.disableAdb,
+    refreshAdb: mocks.refreshAdb,
+    openBatterySettings: mocks.openBatterySettings,
+  },
+}))
+
+import { DaemonModePage } from '@/pages/local/daemon-mode'
+
+function status(daemon: Partial<LocalRuntimeStatus['daemon']>): LocalRuntimeStatus {
+  return {
+    mode: 'daemon',
+    server: {
+      state: 'idle',
+      installed: true,
+      detail: '',
+      addresses: [],
+      bootstrapCode: null,
+      search: 'ok',
+    },
+    daemon: {
+      state: 'running',
+      detail: '',
+      computerId: 12,
+      serverUrl: 'http://192.168.1.10:9630',
+      computerName: 'Redmi K80',
+      link: 'online',
+      linkDetail: null,
+      ...daemon,
+    },
+    adb: { available: true, state: 'disabled', detail: '', paired: false },
+    battery: { ignoring: false },
+    version: '20261212103000-3f2a91c8d7e0',
+  }
+}
+
+function renderPage(value: LocalRuntimeStatus) {
+  return render(
+    <MemoryRouter initialEntries={['/local']}>
+      <DaemonModePage status={value} refresh={async () => true} />
+    </MemoryRouter>,
+  )
+}
+
+describe('接入模式的本机页', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.refreshComputerInfo.mockResolvedValue({
+      computerId: 12,
+      name: 'Redmi K80',
+      link: 'online',
+    })
+    mocks.startDaemon.mockResolvedValue(undefined)
+    mocks.stopDaemon.mockResolvedValue(undefined)
+    mocks.uninstallDaemon.mockResolvedValue(undefined)
+  })
+
+  it('已连接时给出结论，并把电脑名称和编号放在一行', async () => {
+    renderPage(status({ link: 'online' }))
+    expect(await screen.findByText('运行中 · 已连接')).toBeInTheDocument()
+    expect(screen.getByText('已接入服务器')).toBeInTheDocument()
+    expect(screen.getByText('Redmi K80')).toBeInTheDocument()
+    expect(screen.getByText('编号 12')).toBeInTheDocument()
+    expect(screen.getByText('接入器版本')).toBeInTheDocument()
+  })
+
+  it('刚启动、还在连时显示连接中，不误报未连接', async () => {
+    renderPage(status({ link: 'connecting' }))
+    expect(await screen.findByText('运行中 · 连接中')).toBeInTheDocument()
+    expect(screen.getByText('正在接入服务器')).toBeInTheDocument()
+    expect(screen.queryByText('未连上服务器')).not.toBeInTheDocument()
+  })
+
+  it('电脑被服务器删除时给退出重接的出口，不承诺自动重连', async () => {
+    renderPage(
+      status({ link: 'deleted', linkDetail: '这台电脑已在服务器上删除，退出后重新添加接入。' }),
+    )
+    expect(await screen.findByText('电脑已被删除')).toBeInTheDocument()
+    expect(screen.queryByText(/检查网络后会自动重连/)).not.toBeInTheDocument()
+    expect(screen.getByText(/退出后重新添加接入/)).toBeInTheDocument()
+  })
+
+  it('凭证失效时指向退出后重新接入', async () => {
+    renderPage(status({ link: 'credential', linkDetail: '接入凭证已失效，退出后重新接入。' }))
+    expect(await screen.findByText('接入凭证已失效')).toBeInTheDocument()
+  })
+
+  it('网络断开时提示检查网络并可刷新重试', async () => {
+    renderPage(status({ link: 'offline' }))
+    expect(await screen.findByText('未连上服务器')).toBeInTheDocument()
+    expect(screen.getByText(/检查网络后会自动重连/)).toBeInTheDocument()
+  })
+
+  it('接入器自己退出时显示原生给的原因，不用通用句子盖掉', async () => {
+    renderPage(status({ state: 'stopped', link: 'offline', detail: '接入器已退出' }))
+    expect(await screen.findByText('接入器已退出')).toBeInTheDocument()
+  })
+
+  it('启动中按原生阶段显示说明，不写死「首次」', async () => {
+    renderPage(status({ state: 'starting', link: null, detail: '正在连接服务器…' }))
+    expect(await screen.findByText('正在连接服务器…')).toBeInTheDocument()
+  })
+
+  it('已停止时留在本页，点启动调用 startDaemon', async () => {
+    mocks.status.mockResolvedValue(status({ state: 'stopped', link: 'offline' }))
+    renderPage(status({ state: 'stopped', link: 'offline' }))
+    expect(await screen.findByText('接入器已停止')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '启动' }))
+    await waitFor(() => expect(mocks.startDaemon).toHaveBeenCalledTimes(1))
+  })
+
+  it('退出需要确认，确认后清配置并回首页', async () => {
+    renderPage(status({ link: 'online' }))
+    fireEvent.click(await screen.findByText('退出当前服务器'))
+    expect(await screen.findByText('退出当前服务器？')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '退出当前服务器' }))
+    await waitFor(() => expect(mocks.uninstallDaemon).toHaveBeenCalledTimes(1))
+  })
+})

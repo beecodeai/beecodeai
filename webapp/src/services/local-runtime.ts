@@ -10,6 +10,22 @@ import { sameLocalServer } from '@/services/local-computer'
  */
 
 export type LocalServerState = 'idle' | 'installing' | 'running' | 'failed'
+/** 这台手机的用法：server = 内置服务器（默认）；daemon = 只跑接入器接入已有服务器。 */
+export type LocalHostMode = 'server' | 'daemon'
+/**
+ * 接入器和服务器的连接结论。
+ * connecting = 还在连；offline = 查不到且不在重试窗口；deleted / credential 要退出后重新接入；
+ * unknown = 旧服务端没有自读接口，无法确认。
+ */
+export type LocalDaemonLink =
+  | 'online'
+  | 'connecting'
+  | 'offline'
+  | 'blocked'
+  | 'superseded'
+  | 'deleted'
+  | 'credential'
+  | 'unknown'
 export type LocalDaemonState = 'unconfigured' | 'starting' | 'running' | 'stopped'
 export type LocalAdbState =
   | 'not_ready'
@@ -29,6 +45,8 @@ export interface LocalAddress {
 }
 
 export interface LocalRuntimeStatus {
+  /** 用法标记；旧版原生没有这个字段时按 server 处理。 */
+  mode: LocalHostMode
   server: {
     state: LocalServerState
     /** 运行环境是否已安装（标记文件 + node）。 */
@@ -45,8 +63,14 @@ export interface LocalRuntimeStatus {
     state: LocalDaemonState
     detail: string
     computerId: number | null
-    /** 守护进程将连接的地址；未配置为 null。 */
+    /** 接入器要连的地址；未配置为 null。 */
     serverUrl: string | null
+    /** 服务器上的电脑名称；还没查到为 null。 */
+    computerName: string | null
+    /** 连接结论；还没查过为 null。 */
+    link: LocalDaemonLink | null
+    /** 连接结论对应的说明（电脑被删、凭证失效等）。 */
+    linkDetail: string | null
   }
   adb: {
     available: boolean
@@ -64,8 +88,22 @@ export interface LocalRuntimePlugin {
   getStatus(): Promise<LocalRuntimeStatus>
   startServer(): Promise<void>
   stopServer(): Promise<void>
-  /** 配置码接入；已配置时等于换码（先停、清旧配置、再启动）。 */
-  connectDaemon(options: { code: string }): Promise<void>
+  /**
+   * 配置码接入：预校验 + enroll 成功后写配置并拉起接入器。
+   * host=server 时只为本机服务器写守护进程配置，不切接入模式。
+   */
+  connectDaemon(options: { code: string; host?: 'server' | 'daemon' }): Promise<{
+    computerId: number
+    name?: string
+  }>
+  /** 刷新电脑名称与连接结论；checked=false 表示服务端这次没查到（网络失败）。 */
+  refreshComputerInfo(): Promise<{
+    computerId: number
+    name: string
+    link: LocalDaemonLink
+    checked: boolean
+    detail?: string
+  }>
   startDaemon(): Promise<void>
   stopDaemon(): Promise<void>
   uninstallDaemon(): Promise<void>
@@ -123,9 +161,13 @@ export const localRuntime = {
     ensureAvailable()
     await LocalRuntime.stopServer()
   },
-  connectDaemon: async (code: string): Promise<void> => {
+  connectDaemon: async (code: string, host: 'server' | 'daemon' = 'daemon') => {
     ensureAvailable()
-    await LocalRuntime.connectDaemon({ code })
+    return LocalRuntime.connectDaemon({ code, host })
+  },
+  refreshComputerInfo: async () => {
+    ensureAvailable()
+    return LocalRuntime.refreshComputerInfo()
   },
   startDaemon: async (): Promise<void> => {
     ensureAvailable()

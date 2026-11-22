@@ -97,6 +97,7 @@ export const METHOD_POLICY = {
   'gitea/testConnection': { audience: 'superadmin', gate: 'superadmin' },
   'daemon/computer/enroll': { audience: 'enrollment', gate: 'none' },
   'daemon/computer/prepareInstallConfig': { audience: 'public', gate: 'none' },
+  'daemon/computer/info': { audience: 'computer', gate: 'none' },
   'daemon/computer/heartbeat': { audience: 'computer', gate: 'none' },
   'daemon/credential/materialize': { audience: 'computer', gate: 'none' },
   'daemon/executionContext/get': { audience: 'computer', gate: 'none' },

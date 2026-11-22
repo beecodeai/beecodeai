@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { APP_ENV, deploymentDisplayName, hostDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { useHostMode } from '@/hooks/use-host-mode'
 import { buildId, compareBuildIds } from '@/lib/build-id'
 import { errorText } from '@/lib/sdk'
 import { useCloudConfig } from '@/services/cloud-config'
@@ -23,6 +24,9 @@ import { isMacosTauri, isTauri } from '@/utils/platform'
 
 export function AboutPage() {
   const { serverBuild } = useAppRuntime()
+  // 接入模式下本机服务器不参与，这一行不该显示成「不可用」。
+  const hostMode = useHostMode()
+  const showHostServer = !hasLocalRuntime() || hostMode !== 'daemon'
   const { manifest, status } = useCloudConfig()
   // macOS 不提供客户端自动更新，整块不显示；Windows 正式包保留。
   const showUpdate = isTauri() && !hasLocalRuntime() && !isMacosTauri()
@@ -174,12 +178,14 @@ export function AboutPage() {
 
         <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
           <BuildRow label="客户端" value={buildId ?? '开发构建'} copyValue={buildId} />
-          <BuildRow
-            label={hasLocalRuntime() ? '本机服务' : '服务器'}
-            value={serverText}
-            copyValue={serverBuild.state === 'ready' ? serverBuild.buildId : undefined}
-            state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}
-          />
+          {showHostServer ? (
+            <BuildRow
+              label={hasLocalRuntime() ? '本机服务' : '服务器'}
+              value={serverText}
+              copyValue={serverBuild.state === 'ready' ? serverBuild.buildId : undefined}
+              state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}
+            />
+          ) : null}
         </ul>
 
         {showUpdate || showServerUpdate ? (

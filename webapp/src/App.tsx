@@ -25,6 +25,7 @@ import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { GitConfigPage } from './pages/git-config'
 import { HelpCenterPage } from './pages/help-center'
+import { LocalConnectPage } from './pages/local/connect'
 import { LocalPage } from './pages/local/page'
 import { MemoryDetailPage } from './pages/memories/detail'
 import { TeamMemories, UserMemories } from './pages/memories/list'
@@ -211,6 +212,7 @@ export function AppRoutes() {
       <Route path="/announcements" element={<AnnouncementRoute />} />
       <Route path="/diagnostics" element={<DiagnosticRoute />} />
       <Route path="/local" element={<LocalRoute />} />
+      <Route path="/local/connect" element={<LocalConnectPage />} />
       <Route path="/version" element={<Navigate to="/about" replace />} />
       <Route
         path="*"

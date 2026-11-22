@@ -31,10 +31,12 @@ vi.mock('@/services/local-computer', () => ({
 }))
 vi.mock('@/services/server-url', () => ({ getServerUrl: () => 'http://127.0.0.1:9630' }))
 
-import { adbDescription, adbInfo, addressHint, LocalPage } from '@/pages/local/page'
+import { LocalPage } from '@/pages/local/page'
+import { adbDescription, adbInfo, addressHint } from '@/pages/local/shared'
 
 function localStatus(adbState: string) {
   return {
+    mode: 'server',
     server: {
       state: 'running',
       installed: true,
@@ -114,5 +116,67 @@ describe('设备控制按钮', () => {
 
     await waitFor(() => expect(mocks.refreshAdb).toHaveBeenCalledTimes(1))
     expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+})
+describe('接入模式与小屏入口', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('接入模式但没有可用配置时落在首页，不落在没有配置入口的本机页', async () => {
+    mocks.status.mockResolvedValue({
+      mode: 'daemon',
+      server: {
+        state: 'idle',
+        installed: false,
+        detail: '',
+        addresses: [],
+        bootstrapCode: null,
+        search: 'ok',
+      },
+      daemon: {
+        state: 'unconfigured',
+        detail: '',
+        computerId: null,
+        serverUrl: null,
+        computerName: null,
+        link: null,
+        linkDetail: null,
+      },
+      adb: { available: false, state: 'not_ready', detail: '', paired: false },
+      battery: { ignoring: false },
+      version: 'test',
+    })
+    renderPage()
+    expect(await screen.findByRole('button', { name: '启动服务' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '接入已有服务器' })).toBeInTheDocument()
+  })
+
+  it('首屏有「接入已有服务器」入口', async () => {
+    mocks.status.mockResolvedValue({
+      mode: 'server',
+      server: {
+        state: 'idle',
+        installed: false,
+        detail: '',
+        addresses: [],
+        bootstrapCode: null,
+        search: 'ok',
+      },
+      daemon: {
+        state: 'unconfigured',
+        detail: '',
+        computerId: null,
+        serverUrl: null,
+        computerName: null,
+        link: null,
+        linkDetail: null,
+      },
+      adb: { available: false, state: 'not_ready', detail: '', paired: false },
+      battery: { ignoring: false },
+      version: 'test',
+    })
+    renderPage()
+    expect(await screen.findByRole('button', { name: '接入已有服务器' })).toBeInTheDocument()
   })
 })

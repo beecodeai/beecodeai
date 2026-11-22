@@ -347,6 +347,28 @@ const prepareInstallConfig: RpcHandler = async (ctx, raw) => {
   }
 }
 
+/**
+ * 接入器自读：当前电脑的名称、编号，以及服务端是否看到它。
+ *
+ * 手机接入已有服务器后，界面要显示最新名称（服务器上改名后刷新即更新），
+ * 也要知道接入器隧道在不在线（进程活着不等于连上了服务器）。只读，不写库、不审计。
+ */
+const computerInfo: RpcHandler = async (ctx) => {
+  const principal = requireComputerPrincipal(ctx)
+  const [computer] = await db(ctx)
+    .select({ id: computers.id, name: computers.name })
+    .from(computers)
+    .where(eq(computers.id, principal.computerId))
+    .limit(1)
+  if (!computer)
+    throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: principal.computerId })
+  return {
+    computerId: computer.id,
+    name: computer.name,
+    online: ctx.deps.daemonTransport.isReachable(computer.id),
+  }
+}
+
 const computerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const actor = await requireResourceActor(ctx)
@@ -651,6 +673,7 @@ export function registerComputerRoutes(register: Register) {
     'computer/upgradeDaemon': computerUpgradeDaemon,
     'daemon/computer/enroll': computerEnroll,
     'daemon/computer/prepareInstallConfig': prepareInstallConfig,
+    'daemon/computer/info': computerInfo,
     'daemon/desktop/sync': daemonDesktopSync,
     'computer/delete': computerDelete,
     'computer/gitKeyStatus': gitKeyStatus,

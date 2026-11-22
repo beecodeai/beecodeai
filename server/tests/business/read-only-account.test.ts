@@ -302,7 +302,7 @@ describe.sequential('read-only demo account', () => {
       expect(result.body.code, method).toBe('ReadOnlyAccount')
     }
 
-    // Computer：三个状态接口保留。
+    // Computer：四个状态/自读接口保留。
     expect(
       (
         await computerRpc(readerComputerToken, 'daemon/computer/heartbeat', {
@@ -328,6 +328,10 @@ describe.sequential('read-only demo account', () => {
         })
       ).response.status,
     ).toBe(200)
+    // 接入器自读名称与在线状态：只读 owner 的电脑也要能刷新，否则名称永远出不来。
+    expect((await computerRpc(readerComputerToken, 'daemon/computer/info')).response.status).toBe(
+      200,
+    )
 
     // Computer：6 个业务接口 403。
     for (const method of [

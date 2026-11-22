@@ -3,28 +3,19 @@ import {
   Check,
   ChevronRight,
   Copy,
+  Link2,
   Loader2,
   MessageCircle,
-  Plug,
   RefreshCw,
-  ShieldCheck,
   Square,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAppRuntime } from '@/app/app-controller'
-import { BrandMark } from '@/components/brand-mark'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
 import { APP_ENV, hostDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
@@ -33,95 +24,27 @@ import { ensureLocalComputerAccess } from '@/services/local-computer'
 import {
   hasLocalRuntime,
   LOCAL_SERVER_URL,
-  type LocalAdbState,
   type LocalAddress,
-  type LocalAddressType,
-  type LocalDaemonState,
   type LocalServerState,
   localRuntime,
 } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
+import { DaemonModePage } from './daemon-mode'
 import { DeviceControlSheet } from './device-control-sheet'
-
-type Tone = 'ok' | 'warn' | 'bad' | 'idle'
-
-const ADDRESS_LABEL: Record<LocalAddressType, string> = {
-  wifi: 'Wi-Fi',
-  ethernet: '有线',
-  usb: 'USB',
-  hotspot: '热点',
-  vpn: '私有网络',
-  unknown: '其他网络',
-}
-
-function Dot({ tone }: { tone: Tone }) {
-  const color =
-    tone === 'ok'
-      ? 'bg-success'
-      : tone === 'warn'
-        ? 'bg-amber-500'
-        : tone === 'bad'
-          ? 'bg-destructive'
-          : 'bg-muted-foreground/40'
-  return <span className={`size-1.5 shrink-0 rounded-full ${color}`} />
-}
-
-function Card({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-background">
-      {children}
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 text-xl font-semibold text-foreground">{title}</h2>
-      {children}
-    </section>
-  )
-}
-
-function ServiceRow({
-  label,
-  children,
-  action,
-}: {
-  label: string
-  children?: React.ReactNode
-  action?: React.ReactNode
-}) {
-  return (
-    <div className="flex min-h-14 items-center gap-3 px-4 py-3.5">
-      <p className="shrink-0 text-[17px] leading-6 text-foreground">{label}</p>
-      <div className="flex min-w-0 items-center gap-1.5">{children}</div>
-      {action ? <div className="ml-auto shrink-0">{action}</div> : null}
-    </div>
-  )
-}
-
-function KeepAliveStep({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode
-  title: string
-  description: string
-}) {
-  return (
-    <div className="flex gap-3">
-      <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        {icon}
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-[17px] leading-6 font-medium text-foreground">{title}</p>
-        <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{description}</p>
-      </div>
-    </div>
-  )
-}
+import {
+  ADDRESS_LABEL,
+  adbDescription,
+  adbInfo,
+  addressHint,
+  Brand,
+  Card,
+  DAEMON_LABEL,
+  Dot,
+  HeroShell,
+  KeepAliveDrawer,
+  Section,
+  ServiceRow,
+} from './shared'
 
 function Addresses({ addresses }: { addresses: LocalAddress[] }) {
   const { copy, copied } = useClipboard()
@@ -169,80 +92,6 @@ function Addresses({ addresses }: { addresses: LocalAddress[] }) {
       </p>
     </>
   )
-}
-
-const DAEMON_LABEL: Record<LocalDaemonState, { label: string; tone: Tone }> = {
-  running: { label: '已连接', tone: 'ok' },
-  starting: { label: '连接中', tone: 'warn' },
-  stopped: { label: '未连接', tone: 'warn' },
-  unconfigured: { label: '未连接', tone: 'warn' },
-}
-
-export function adbInfo(state: LocalAdbState): { label: string; tone: Tone } {
-  switch (state) {
-    case 'connected':
-      return { label: '已连接', tone: 'ok' }
-    case 'waiting_pair':
-      return { label: '等待配对', tone: 'warn' }
-    case 'off':
-      return { label: '未开启', tone: 'idle' }
-    case 'disabled':
-      return { label: '已关闭', tone: 'idle' }
-    case 'not_ready':
-      return { label: '不可用', tone: 'warn' }
-    default:
-      return { label: '未连接', tone: 'warn' }
-  }
-}
-
-/** 设备控制状态对应的说明；状态多，不用嵌套三元。 */
-export function adbDescription(state: LocalAdbState): string {
-  switch (state) {
-    case 'not_ready':
-      return '先启动本机服务，运行环境就绪后才能用设备控制。'
-    case 'off':
-      return '开启后，智能体可以操作这台手机：截图、点按、安装应用。'
-    case 'connected':
-      return '智能体可以操作这台手机：截图、点按、安装应用。'
-    case 'disabled':
-      return '智能体不能操作这台手机。'
-    case 'waiting_pair':
-      return '无线调试的配对弹窗已经打开，接着填 6 位配对码。'
-    default:
-      return '无线调试已开启，但还没连上；关闭再重新开启无线调试后点检测。'
-  }
-}
-
-/** 地址类型的补充说明；只有需要对方网络条件一致的类型才有。 */
-export function addressHint(type: LocalAddressType): string {
-  if (type === 'vpn') return ' · 需要对方也在同一私有网络'
-  if (type === 'wifi') return ' · 需要对方也在同一个 Wi-Fi'
-  return ''
-}
-
-/**
- * 首屏/启动中的同一个起点：按设计稿的绝对坐标对齐（852 帧：logo 视觉顶 273、标题顶 347、
- * 按钮底 532）。两个状态共用，切换时 logo 和标题不跳。270 是从 WebView 顶算的绝对位置，
- * 减去状态栏高度是因为 HeroShell 本身已经落在安全区里面。
- */
-const HERO_TOP = 'calc(270px - var(--safe-area-top))'
-
-function HeroShell({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      className="flex h-full flex-col items-center overflow-auto px-6 text-center"
-      style={{
-        paddingTop: HERO_TOP,
-        paddingBottom: 'calc(1rem + var(--safe-area-bottom))',
-      }}
-    >
-      {children}
-    </div>
-  )
-}
-
-function Brand() {
-  return <BrandMark className="h-auto w-[76px] text-brand" />
 }
 
 export function LocalPage({ standalone = false }: { standalone?: boolean }) {
@@ -420,6 +269,10 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       }
     />
   )
+
+  if (status?.mode === 'daemon' && status.daemon.state !== 'unconfigured') {
+    return <DaemonModePage status={status} refresh={refresh} />
+  }
 
   if (!status) {
     return (
@@ -726,33 +579,12 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             </Card>
           </Section>
         </main>
-        <Drawer open={keepAliveOpen} onOpenChange={setKeepAliveOpen}>
-          <DrawerContent>
-            <DrawerHeader>
-              <DrawerTitle className="text-[18px] leading-7">保持后台运行</DrawerTitle>
-              <DrawerDescription className="mt-1 text-[14px] leading-5">
-                锁屏时，任务不停、其他设备照常连。
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="space-y-8 px-4 pt-8">
-              <KeepAliveStep
-                icon={<Plug size={18} />}
-                title="保持插电"
-                description="长期运行请插电，避免手机进入休眠。"
-              />
-              <KeepAliveStep
-                icon={<ShieldCheck size={18} />}
-                title="关闭省电限制"
-                description="在系统设置里允许本应用「无限制」运行。"
-              />
-            </div>
-            <div className="px-4 pb-5 pt-9">
-              <Button size="lg" className="w-full" onClick={openBatterySettings}>
-                去设置
-              </Button>
-            </div>
-          </DrawerContent>
-        </Drawer>
+        <KeepAliveDrawer
+          open={keepAliveOpen}
+          onOpenChange={setKeepAliveOpen}
+          onOpenSettings={openBatterySettings}
+          description="锁屏时，任务不停、其他设备照常连。"
+        />
         <DeviceControlSheet
           open={deviceOpen}
           adb={adb ? { state: adb.state, detail: adb.detail } : null}
@@ -794,6 +626,14 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
         >
           <MessageCircle size={18} />
           遇到问题？帮助中心
+        </button>
+        <button
+          type="button"
+          className="mt-auto flex items-center gap-2 pb-12 pt-10 text-[17px] text-primary"
+          onClick={() => navigate('/local/connect')}
+        >
+          <Link2 size={20} />
+          接入已有服务器
         </button>
       </HeroShell>
       {alert}

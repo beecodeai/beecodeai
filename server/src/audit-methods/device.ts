@@ -50,6 +50,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'computer/gitKeyGenerate', reason: '本机可逆动作：不改变平台状态' },
   // 安装助手：只校验已签发的配置码并按请求地址重编码，不签发新码、不改变状态；装机由 enroll 记账。
   { method: 'daemon/computer/prepareInstallConfig', reason: '纯读：重编码配置码，不改变状态' },
+  { method: 'daemon/computer/info', reason: '纯读：读当前电脑名称与在线状态，不改变状态' },
 ]
 
 export const device: AuditDomain = { audited, excluded }

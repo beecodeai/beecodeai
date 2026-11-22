@@ -80,7 +80,8 @@ async function androidTarget(serverUrl: string): Promise<LocalDaemonTarget | nul
       configuredServerUrl != null &&
       serverUrls.some((url) => sameLocalServer(configuredServerUrl, url)),
     async applyConfig(code: string) {
-      await localRuntime.connectDaemon(code)
+      // 本机服务器给自己的守护进程写配置，不是用户主动接入，不能切接入模式。
+      await localRuntime.connectDaemon(code, 'server')
     },
   }
 }

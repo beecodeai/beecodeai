@@ -60,6 +60,7 @@ export const SERVER_METHODS = [
   'gitea/testConnection',
   'daemon/computer/enroll',
   'daemon/computer/prepareInstallConfig',
+  'daemon/computer/info',
   'daemon/computer/heartbeat',
   'daemon/credential/materialize',
   'daemon/executionContext/get',
