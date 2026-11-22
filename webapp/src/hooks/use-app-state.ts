@@ -14,7 +14,7 @@ import { clearAppData, refreshAppData } from '@/services/app-data'
 import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
-import { ensureLocalComputerAccess, sameLocalServer } from '@/services/local-computer'
+import { ensureLocalComputerAccess, isLocalBusinessUrl } from '@/services/local-computer'
 import {
   hasLocalRuntime,
   isLocalServerUrl,
@@ -127,20 +127,6 @@ async function readLocalRuntimeTarget(): Promise<{
   return null
 }
 
-function isLocalBusinessUrl(url: string, publicUrl: string): boolean {
-  if (sameLocalServer(url, publicUrl)) return true
-  try {
-    const a = new URL(url)
-    const b = new URL(publicUrl)
-    return (
-      a.port === b.port &&
-      (a.hostname === 'localhost' || a.hostname === '127.0.0.1' || a.hostname === '[::1]')
-    )
-  } catch {
-    return false
-  }
-}
-
 export function useAppState(): AppState {
   const [status, setStatus] = useState<AppStatus>('init')
   const [error, setError] = useState<string | null>(null)
@@ -197,6 +183,8 @@ export function useAppState(): AppState {
   const init = useCallback(async () => {
     const generation = ++generationRef.current
     let url = getServerUrl()
+    // 本机模式冷启动：登录码只在 handleSetupComplete 时进内存，桌面也要从控制面带回。
+    let localBootstrapCode: string | null = null
     // 启动对账只处理业务地址：不按 daemon.serverUrl 字符串清守护进程配置。
     try {
       if (isTauri()) {
@@ -206,6 +194,8 @@ export function useAppState(): AppState {
         ])
         if (!url && daemon?.server_url) url = daemon.server_url
         if (!url && local.running && local.publicUrl) url = local.publicUrl
+        if (url && local.publicUrl && isLocalBusinessUrl(url, local.publicUrl))
+          localBootstrapCode = local.bootstrapCode
         if (
           url &&
           local.installed &&
@@ -248,6 +238,8 @@ export function useAppState(): AppState {
         if (hasLocalRuntime()) {
           const local = await localRuntime.status().catch(() => null)
           if (local?.server.bootstrapCode) setBootstrapCode(local.server.bootstrapCode)
+        } else if (localBootstrapCode) {
+          setBootstrapCode(localBootstrapCode)
         }
         setStatus('bootstrap')
         return

@@ -1,4 +1,4 @@
-import { BrowserRouter, MemoryRouter, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useNavigate } from 'react-router'
 import { AppController, useAppRuntime } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { DesktopShell, readDesktopInitialRoute } from './app/desktop-shell'
@@ -41,6 +41,7 @@ import { RepoCreate } from './pages/repos/create'
 import { RepoDetail } from './pages/repos/detail'
 import { ReposList } from './pages/repos/list'
 import { SearchManagementPage } from './pages/search-management'
+import { SetupScreen } from './pages/setup'
 import { SupportPage } from './pages/support'
 import { TabsLayout } from './pages/tabs-layout'
 import { TaskCreate } from './pages/tasks/create'
@@ -180,12 +181,27 @@ function AnnouncementRoute() {
   return <TabsLayout>{page}</TabsLayout>
 }
 
+function DesktopConnectRoute() {
+  const runtime = useAppRuntime()
+  const navigate = useNavigate()
+  return (
+    <SetupScreen
+      initialMode="connect"
+      initialConnectTab="daemon"
+      daemonOnly={runtime.status === 'ready'}
+      onConnect={runtime.connectServer}
+      onBack={() => navigate('/desktop')}
+    />
+  )
+}
+
 export function AppRoutes() {
   if (isTauri()) {
     return (
       <Routes>
         <Route element={<DesktopShell />}>
           <Route path="/desktop" element={<ControlPanel />} />
+          <Route path="/desktop/connect" element={<DesktopConnectRoute />} />
           <Route path="/about" element={<AboutRoute />} />
           <Route path="/help" element={<HelpRoute />} />
           <Route path="/support" element={<SupportRoute />} />

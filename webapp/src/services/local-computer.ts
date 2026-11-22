@@ -23,6 +23,26 @@ export function sameLocalServer(serverUrl: string, localUrl: string): boolean {
 }
 
 /**
+ * 业务地址是不是本机服务：和本机服务地址指向同一处，或同端口且存的是回环地址。
+ *
+ * 和 `connectServer` 共用同一条判据：本机服务公布局域网 IP、用户存 localhost 时，
+ * 仍算本机，不能出现「业务面接本机、本机页显示远程」的两幅画面。
+ */
+export function isLocalBusinessUrl(url: string, publicUrl: string): boolean {
+  if (sameLocalServer(url, publicUrl)) return true
+  try {
+    const a = new URL(url)
+    const b = new URL(publicUrl)
+    return (
+      a.port === b.port &&
+      (a.hostname === 'localhost' || a.hostname === '127.0.0.1' || a.hostname === '[::1]')
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
  * 本机守护进程的两端（桌面走 Tauri 命令、手机走 Capacitor 插件）。
  *
  * 只抽出「读现状 + 落配置」这两步：找哪台电脑、装哪份配置的逻辑两边完全一样，

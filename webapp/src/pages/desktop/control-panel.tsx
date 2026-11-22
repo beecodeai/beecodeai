@@ -1,235 +1,454 @@
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Copy, Loader2, RefreshCw, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Drawer,
   DrawerContent,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
-  Input,
   Switch,
 } from '@/components/ui'
-import { DialogDescription } from '@/components/ui/dialog'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { buildId } from '@/lib/build-id'
-import { errorText, isSdkError } from '@/lib/sdk'
-import { saveLocalText } from '@/plugins/file-download'
+import { errorText } from '@/lib/sdk'
 import {
   type ControlPlaneStatus,
   controlPlane,
   type DesktopSettings,
   type LocalServerStatus,
-  listenLocalServerLog,
   type SharingStatus,
 } from '@/services/control-plane'
-import { prepareDaemonInstallConfig } from '@/services/daemon-install'
+import { ensureLocalComputerAccess, isLocalBusinessUrl } from '@/services/local-computer'
 import { getServerUrl } from '@/services/server-url'
-import { buildLogExportText, logExportFilename } from './log-export'
-import {
-  clearRemovedInSession,
-  markRemovedInSession,
-  readRemovedInSession,
-} from './removed-session'
 
-interface DaemonOutput {
-  health?: boolean
-  taskState?: string
+type Tone = 'ok' | 'warn' | 'bad' | 'idle'
+type Mode = 'local' | 'remote'
+type LocalState = 'running' | 'stopped' | 'not-installed' | 'installing' | 'starting' | 'failed'
+
+interface Failure {
+  summary: string
+  detail: string
+}
+interface LocalFailure {
+  kind: 'install' | 'start'
+  detail: string
 }
 
-type SectionKey = 'system' | 'update' | 'config' | 'logs'
-type Notice = { kind: 'ok' | 'warn' | 'error'; text: string }
-type Busy = { section: SectionKey; label: string }
+function Dot({ tone }: { tone: Tone }) {
+  const color =
+    tone === 'ok'
+      ? 'bg-success'
+      : tone === 'warn'
+        ? 'bg-amber-500'
+        : tone === 'bad'
+          ? 'bg-destructive'
+          : 'bg-muted-foreground/40'
+  return <span className={`size-1.5 shrink-0 rounded-full ${color}`} />
+}
 
-type ActionDialog =
-  | { kind: 'progress'; title: string }
-  | { kind: 'failure'; title: string; summary: string; detail: string }
+function Muted({ children }: { children: React.ReactNode }) {
+  return <span className="text-[14px] leading-5 text-muted-foreground">{children}</span>
+}
 
-type DaemonState = 'running' | 'disconnected' | 'stopped'
+function Mono({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="text-scroll max-w-[280px] font-mono text-xs leading-5 text-foreground">
+      {children}
+    </span>
+  )
+}
 
-function parseOutput(output: string): DaemonOutput {
+function Card({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-background">
+      {children}
+    </div>
+  )
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-3 text-xl font-semibold text-foreground">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+function Row({
+  label,
+  children,
+  action,
+}: {
+  label: string
+  children?: React.ReactNode
+  action?: React.ReactNode
+}) {
+  return (
+    <div className="grid min-h-14 grid-cols-[100px_1fr_auto] items-center gap-3 px-5 py-3.5">
+      <p className="text-[17px] leading-6 text-foreground">{label}</p>
+      <div className="flex min-w-0 items-center gap-1.5">{children}</div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
+  )
+}
+
+function CopyButton({ value }: { value: string }) {
+  const { copy, copied } = useClipboard()
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={`复制 ${value}`}
+      className="size-9 shrink-0 text-primary"
+      onClick={() => void copy(value)}
+    >
+      {copied ? <Check size={17} /> : <Copy size={17} />}
+    </Button>
+  )
+}
+
+function DetailBlock({ detail }: { detail: string }) {
+  const { copy, copied } = useClipboard()
+  return (
+    <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm text-destructive">详细信息</p>
+        <Button variant="ghost" size="sm" onClick={() => void copy(detail)}>
+          {copied ? '已复制' : '复制'}
+        </Button>
+      </div>
+      <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-5 text-destructive">
+        {detail}
+      </pre>
+    </div>
+  )
+}
+
+function FailureBanner({ failure }: { failure: Failure }) {
+  return (
+    <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4">
+      <p className="text-[15px] leading-6 text-destructive">{failure.summary}</p>
+      <div className="mt-3">
+        <DetailBlock detail={failure.detail} />
+      </div>
+    </div>
+  )
+}
+
+function ProgressBar() {
+  return (
+    <div className="relative mt-4 h-1 w-full overflow-hidden rounded-full bg-muted">
+      <div className="absolute inset-y-0 animate-indeterminate-bar rounded-full bg-primary/60" />
+    </div>
+  )
+}
+
+function SwitchRow({
+  label,
+  description,
+  checked,
+  disabled,
+  hint,
+  onCheckedChange,
+}: {
+  label: string
+  description: string
+  checked: boolean
+  disabled?: boolean
+  hint?: string
+  onCheckedChange: (checked: boolean) => void
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 px-5 py-3.5">
+      <div className="min-w-0">
+        <p className="text-[17px] leading-6 text-foreground">{label}</p>
+        <p className="mt-0.5 text-[15px] leading-6 text-muted-foreground">{description}</p>
+        {hint ? <p className="mt-1 text-[13px] leading-5 text-muted-foreground">{hint}</p> : null}
+      </div>
+      <Switch checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
+    </div>
+  )
+}
+
+function LinkRow({
+  label,
+  description,
+  onClick,
+}: {
+  label: string
+  description: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left hover:bg-muted/50"
+      onClick={onClick}
+    >
+      <span>
+        <span className="block text-[17px] leading-6 text-foreground">{label}</span>
+        <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
+          {description}
+        </span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+    </button>
+  )
+}
+
+function AddressRow({ url, label }: { url: string; label: string }) {
+  return (
+    <div className="flex items-start gap-3 px-5 py-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-scroll font-mono text-[15px] leading-6 text-foreground">{url}</p>
+        <p className="mt-0.5 text-[14px] leading-5 text-muted-foreground">{label}</p>
+      </div>
+      <CopyButton value={url} />
+    </div>
+  )
+}
+
+function isLoopback(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+}
+
+function urlIsLoopback(url: string): boolean {
+  try {
+    return isLoopback(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
+function parseOutput(output: string): { health?: boolean; taskState?: string } {
   if (!output) return {}
   try {
-    return JSON.parse(output) as DaemonOutput
+    return JSON.parse(output) as { health?: boolean; taskState?: string }
   } catch {
     return {}
   }
 }
 
-function daemonState(output: DaemonOutput): DaemonState {
-  if (output.health === true) return 'running'
-  // 进程还在但健康检查没通：未连接（自动重试），不是「已停止」。
-  if (output.taskState === 'Running') return 'disconnected'
-  return 'stopped'
+function sharingHint(sharing: SharingStatus): string | null {
+  if (!sharing.enabled) return null
+  switch (sharing.state) {
+    case 'ready':
+      return null
+    case 'rules-missing':
+      return '共享规则缺失，关闭后再开启一次。'
+    case 'port-taken':
+      return '监听端口被占用，其他设备暂时连不上。'
+    case 'firewall-missing':
+      return '防火墙没有放行，其他设备暂时连不上。'
+    default:
+      return '共享状态未知，其他设备可能连不上。'
+  }
 }
 
-function connectionText(
-  runtime: DaemonState,
-  registerState: string | null | undefined,
-  removed: boolean,
-): string {
-  if (runtime === 'stopped') return removed ? '已被移除（服务已停止）' : '已停止'
-  if (removed) return registerState === 'deleting' ? '正在断开…' : '已被移除'
-  if (runtime === 'running') {
-    switch (registerState) {
-      case 'registering':
-        return '正在连接…'
-      case 'deleting':
-        return '正在断开…'
-      case 'deleted':
-        return '已被移除'
-      default:
-        return '运行中'
+function searchText(state: LocalServerStatus['searchState']): { label: string; tone: Tone } | null {
+  switch (state) {
+    case 'normal':
+      return { label: '正常', tone: 'ok' }
+    case 'rebuilding':
+      return { label: '正在重建', tone: 'warn' }
+    case 'degraded':
+      return { label: '部分可用', tone: 'warn' }
+    case 'unavailable':
+      return { label: '不可用', tone: 'bad' }
+    default:
+      return null
+  }
+}
+
+function readMode(
+  explicit: string | null,
+  status: ControlPlaneStatus,
+  localServer: LocalServerStatus,
+): Mode {
+  const businessUrl = getServerUrl()
+  const localUrl = localServer.publicUrl
+  if (businessUrl) return localUrl && isLocalBusinessUrl(businessUrl, localUrl) ? 'local' : 'remote'
+  const daemonUrl = status.configured ? status.server_url : null
+  if (daemonUrl) return localUrl && isLocalBusinessUrl(daemonUrl, localUrl) ? 'local' : 'remote'
+  return explicit === 'remote' ? 'remote' : 'local'
+}
+
+/** 守护进程已接入服务器：以隧道状态为准；health 只表示进程健康，服务器断开时仍是 true。 */
+function daemonConnected(status: ControlPlaneStatus): boolean {
+  return status.register_state === 'registered' && parseOutput(status.output).health === true
+}
+
+interface RemoteView {
+  tone: Tone
+  label: string
+  title: string
+  description: string
+  action: 'stop' | 'start' | null
+  spinner?: boolean
+}
+
+function remoteView(status: ControlPlaneStatus, starting: boolean): RemoteView {
+  if (starting) {
+    return {
+      tone: 'warn',
+      label: '正在启动',
+      title: '守护进程正在启动',
+      description: '正在准备运行环境…',
+      action: null,
+      spinner: true,
     }
   }
-  switch (registerState) {
-    case 'registered':
-      return '未连接'
-    case 'registering':
-      return '未连接，正在连接…'
-    case 'retrying':
-      return '未连接，正在自动重试'
-    case 'blocked':
-      return '连接被拒绝，请重新配置'
-    case 'superseded':
-      return '这台电脑已在另一处运行'
-    case 'deleting':
-      return '正在断开…'
-    case 'deleted':
-      return '已被移除'
-    default:
-      return '未连接'
+  const register = status.register_state
+  if (register === 'deleted' || register === 'deleting') {
+    return {
+      tone: 'bad',
+      label: '运行中 · 未连接',
+      title: '这台电脑已被移除',
+      description: '在服务器的「我的 → 电脑」里重新添加，拿到新配置码后，离开这里重新接入。',
+      action: null,
+    }
+  }
+  if (register === 'blocked') {
+    return {
+      tone: 'bad',
+      label: '运行中 · 未连接',
+      title: '配置码已失效',
+      description: '在服务器的「我的 → 电脑」里重新获取配置码，离开这里重新接入。',
+      action: null,
+    }
+  }
+  if (register === 'superseded') {
+    return {
+      tone: 'warn',
+      label: '运行中 · 未连接',
+      title: '守护进程需要重启',
+      description: '停止后再启动，就能恢复。',
+      action: 'stop',
+    }
+  }
+  const output = parseOutput(status.output)
+  // 先看隧道状态：health 只表示守护进程进程健康，服务器断开时仍是 true。
+  // 先判 health 会把「正在连接服务器」显示成「已接入服务器」。
+  if (register === 'registered') {
+    return daemonConnected(status)
+      ? {
+          tone: 'ok',
+          label: '运行中 · 已连接',
+          title: '已接入服务器',
+          description: '服务器可以给这台电脑派任务。',
+          action: 'stop',
+        }
+      : {
+          tone: 'idle',
+          label: '已停止',
+          title: '接入已停止',
+          description: '启动后，服务器可以继续给这台电脑派任务。',
+          action: 'start',
+        }
+  }
+  if (register === 'registering' || register === 'retrying') {
+    return {
+      tone: 'warn',
+      label: '运行中 · 连接中',
+      title: '正在连接服务器',
+      description: '网络恢复后会自动重连。',
+      action: 'stop',
+    }
+  }
+  if (output.taskState === 'Running') {
+    return {
+      tone: 'bad',
+      label: '运行中 · 未连接',
+      title: '连不上服务器',
+      description: '网络恢复后会自动重试。',
+      action: null,
+    }
+  }
+  return {
+    tone: 'idle',
+    label: '已停止',
+    title: '接入已停止',
+    description: '启动后，服务器可以继续给这台电脑派任务。',
+    action: 'start',
   }
 }
 
-function NoticeLine({ notice }: { notice: Notice }) {
-  return (
-    <p
-      className={
-        'mt-2 text-sm ' +
-        (notice.kind === 'ok'
-          ? 'text-green-600'
-          : notice.kind === 'warn'
-            ? 'text-amber-600'
-            : 'text-destructive')
-      }
-      role="status"
-    >
-      {notice.text}
-    </p>
-  )
-}
-
-/**
- * 错误框：中文摘要 + 原始错误（限高滚动）+ 右上角复制。
- * 弹窗与卡片内联共用，保证位置与行为一致。
- */
-function ErrorBox({
+function ReadError({
   summary,
   detail,
   onRetry,
 }: {
   summary: string
   detail: string
-  onRetry?: () => void
+  onRetry: () => void
 }) {
-  const { copy, copied } = useClipboard()
   return (
-    <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm text-destructive">{summary}</p>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="复制错误信息"
-          onClick={() => void copy(detail)}
-        >
-          {copied ? '已复制' : '复制'}
-        </Button>
+    <div className="flex flex-col items-center px-6 py-16 text-center">
+      <div className="flex size-[76px] items-center justify-center rounded-[20px] bg-destructive/10">
+        <AlertTriangle size={34} className="text-destructive" />
       </div>
-      <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-5 text-destructive">
-        {detail}
-      </pre>
-      {onRetry ? (
-        <Button variant="secondary" size="sm" className="mt-3" onClick={onRetry}>
-          重试
-        </Button>
-      ) : null}
+      <h1 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">{summary}</h1>
+      <div className="mt-4 w-full max-w-[460px] text-left">
+        <DetailBlock detail={detail} />
+      </div>
+      <Button variant="primary" size="lg" className="mt-6 w-full max-w-[300px]" onClick={onRetry}>
+        重试
+      </Button>
     </div>
   )
 }
 
-/** 控制面「本机」：与业务 Server/登录互不耦合。 */
 export function ControlPanel() {
   const appRuntime = useOptionalAppRuntime()
   const navigate = useNavigate()
+  const location = useLocation()
   const [status, setStatus] = useState<ControlPlaneStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
-  const [desktopSettings, setDesktopSettings] = useState<DesktopSettings | null>(null)
-  const [config, setConfig] = useState('')
-  const [preparedConfig, setPreparedConfig] = useState('')
-  const [configMeta, setConfigMeta] = useState<{
-    name: string
-    computerId: number
-    serverUrl: string
-    expiresAt: number
-  } | null>(null)
-  const [exitOpen, setExitOpen] = useState(false)
-  const [notices, setNotices] = useState<Partial<Record<SectionKey, Notice>>>({})
-  const [busy, setBusy] = useState<Busy | null>(null)
-  const [dialog, setDialog] = useState<ActionDialog | null>(null)
-  const [removed, setRemoved] = useState(() => readRemovedInSession())
-  const [configOpen, setConfigOpen] = useState(() => readRemovedInSession())
   const [localServer, setLocalServer] = useState<LocalServerStatus | null>(null)
-  const [localServerError, setLocalServerError] = useState<string | null>(null)
-  const [serverLog, setServerLog] = useState<string[]>([])
-  const [installing, setInstalling] = useState(false)
-  const [installError, setInstallError] = useState<string | null>(null)
-  const [starting, setStarting] = useState(false)
-  const [startError, setStartError] = useState<string | null>(null)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [desktopSettings, setDesktopSettings] = useState<DesktopSettings | null>(null)
   const [sharing, setSharing] = useState<SharingStatus | null>(null)
-  // 忙碌文案本身就是状态：开启只建转发规则（不等服务端），关掉时只需一句「正在关闭」。
-  const [sharingBusy, setSharingBusy] = useState<string | null>(null)
-  const [sharingError, setSharingError] = useState<string | null>(null)
-  const sharingBusyRef = useRef(false)
-  const installingRef = useRef(false)
-  const startingRef = useRef(false)
-  const serverLogRef = useRef<HTMLPreElement | null>(null)
-  const { copy, copied } = useClipboard()
-
-  const dialogRef = useRef<ActionDialog | null>(null)
-  dialogRef.current = dialog
-  const busyRef = useRef<Busy | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const [localFailure, setLocalFailure] = useState<LocalFailure | null>(null)
+  const [leaveOpen, setLeaveOpen] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const busyRef = useRef<string | null>(null)
   busyRef.current = busy
-
-  const setNotice = useCallback((section: SectionKey, notice: Notice | null) => {
-    setNotices((current) => ({ ...current, [section]: notice ?? undefined }))
-  }, [])
 
   const refreshStatus = useCallback(async () => {
     try {
       setStatus(await controlPlane.status())
       setStatusError(null)
-    } catch (error) {
-      setStatus(null)
-      setStatusError(errorText(error))
+      return true
+    } catch (cause) {
+      setStatusError(errorText(cause))
+      return false
     }
   }, [])
 
-  const refreshDesktopSettings = useCallback(async () => {
+  const refreshLocalServer = useCallback(async () => {
+    try {
+      setLocalServer(await controlPlane.localServerStatus())
+      setLocalError(null)
+      return true
+    } catch (cause) {
+      setLocalError(errorText(cause))
+      return false
+    }
+  }, [])
+
+  const refreshSettings = useCallback(async () => {
     try {
       setDesktopSettings(await controlPlane.desktopSettings())
-    } catch (error) {
-      void errorText(error)
+    } catch {
+      setDesktopSettings(null)
     }
   }, [])
 
@@ -241,770 +460,652 @@ export function ControlPanel() {
     }
   }, [])
 
-  const refreshLocalServer = useCallback(async () => {
-    try {
-      setLocalServer(await controlPlane.localServerStatus())
-      setLocalServerError(null)
-    } catch (error) {
-      setLocalServer(null)
-      setLocalServerError(errorText(error))
-    }
-  }, [])
-
-  const refreshAll = useCallback(async () => {
-    await Promise.all([refreshStatus(), refreshDesktopSettings()])
-  }, [refreshStatus, refreshDesktopSettings])
+  useEffect(() => {
+    void refreshStatus()
+    void refreshLocalServer()
+    void refreshSettings()
+    void refreshSharing()
+  }, [refreshStatus, refreshLocalServer, refreshSettings, refreshSharing])
 
   useEffect(() => {
-    void refreshAll()
     const timer = window.setInterval(() => {
-      if (!busyRef.current && !dialogRef.current && !document.hidden) void refreshAll()
+      if (document.hidden || busyRef.current) return
+      void refreshStatus()
     }, 4000)
     return () => window.clearInterval(timer)
-  }, [refreshAll])
+  }, [refreshStatus])
 
-  // 本机服务端状态变化少，而且每次都要起 WSL 子进程：15 秒查一次，安装中不查。
   useEffect(() => {
-    void refreshLocalServer()
-    void refreshSharing()
     const timer = window.setInterval(() => {
-      if (installingRef.current || document.hidden) return
+      if (document.hidden || busyRef.current) return
       void refreshLocalServer()
-      if (!sharingBusyRef.current) void refreshSharing()
     }, 15000)
     return () => window.clearInterval(timer)
-  }, [refreshLocalServer, refreshSharing])
+  }, [refreshLocalServer])
 
-  const startLocalServer = useCallback(async () => {
-    if (startingRef.current) return
-    startingRef.current = true
-    setStarting(true)
-    setStartError(null)
+  useEffect(() => {
+    if (localServer?.running) setLocalFailure(null)
+  }, [localServer?.running])
+
+  const enterBusiness = useCallback(
+    (next: LocalServerStatus) => {
+      if (!next.publicUrl || getServerUrl()) return
+      appRuntime?.handleSetupComplete(next.publicUrl, next.bootstrapCode ?? undefined)
+      navigate('/')
+    },
+    [appRuntime, navigate],
+  )
+
+  const installLocal = useCallback(async () => {
+    if (busyRef.current) return
+    setBusy('install')
+    setLocalFailure(null)
+    setFailure(null)
+    try {
+      const next = await controlPlane.localServerInstall()
+      setLocalServer(next)
+      const url = getServerUrl()
+      if (url) await ensureLocalComputerAccess(url).catch(() => undefined)
+      else enterBusiness(next)
+    } catch (cause) {
+      setLocalFailure({ kind: 'install', detail: errorText(cause) })
+    } finally {
+      setBusy(null)
+      void refreshStatus()
+    }
+  }, [enterBusiness, refreshStatus])
+
+  const startLocal = useCallback(async () => {
+    if (busyRef.current) return
+    setBusy('start')
+    setLocalFailure(null)
+    setFailure(null)
     try {
       const next = await controlPlane.localServerStart()
       setLocalServer(next)
-      if (!getServerUrl() && next.publicUrl) {
-        appRuntime?.handleSetupComplete(next.publicUrl, next.bootstrapCode ?? undefined)
-        navigate('/')
-      }
-    } catch (error) {
-      setStartError(errorText(error))
+      const url = getServerUrl()
+      if (url) await ensureLocalComputerAccess(url).catch(() => undefined)
+      else enterBusiness(next)
+    } catch (cause) {
+      setLocalFailure({ kind: 'start', detail: errorText(cause) })
     } finally {
-      startingRef.current = false
-      setStarting(false)
-      await refreshLocalServer()
+      setBusy(null)
+      void refreshStatus()
     }
-  }, [appRuntime, navigate, refreshLocalServer])
+  }, [enterBusiness, refreshStatus])
 
-  useEffect(() => {
-    let unlisten: (() => void) | undefined
-    let disposed = false
-    void listenLocalServerLog((line) => {
-      setServerLog((current) => [...current.slice(-400), line])
-    }).then((stop) => {
-      if (disposed) stop()
-      else unlisten = stop
-    })
-    return () => {
-      disposed = true
-      unlisten?.()
+  const stopLocal = useCallback(async () => {
+    if (busyRef.current || !status) return
+    setBusy('stop')
+    setFailure(null)
+    try {
+      if (status.configured) await controlPlane.stopDaemon()
+      setLocalServer(await controlPlane.localServerStop())
+    } catch (cause) {
+      setFailure({ summary: '停止失败。', detail: errorText(cause) })
+    } finally {
+      setBusy(null)
+      void refreshStatus()
     }
-  }, [])
+  }, [refreshStatus, status])
 
-  useEffect(() => {
-    if (serverLog.length === 0) return
-    const element = serverLogRef.current
-    if (element) element.scrollTop = element.scrollHeight
-  }, [serverLog])
+  const reconnectDaemon = useCallback(async () => {
+    if (busyRef.current) return
+    setBusy('reconnect')
+    setFailure(null)
+    try {
+      const url = getServerUrl()
+      if (url) await ensureLocalComputerAccess(url)
+      else await controlPlane.restartDaemon()
+    } catch (cause) {
+      setFailure({ summary: '重新连接失败。', detail: errorText(cause) })
+    } finally {
+      setBusy(null)
+      void refreshStatus()
+    }
+  }, [refreshStatus])
+
+  const startDaemon = useCallback(async () => {
+    if (busyRef.current) return
+    setBusy('daemon-start')
+    setFailure(null)
+    try {
+      await controlPlane.startDaemon()
+    } catch (cause) {
+      setFailure({ summary: '启动守护进程失败。', detail: errorText(cause) })
+    } finally {
+      setBusy(null)
+      void refreshStatus()
+    }
+  }, [refreshStatus])
+
+  const stopDaemon = useCallback(async () => {
+    if (busyRef.current) return
+    setBusy('daemon-stop')
+    setFailure(null)
+    try {
+      await controlPlane.stopDaemon()
+    } catch (cause) {
+      setFailure({ summary: '停止守护进程失败。', detail: errorText(cause) })
+    } finally {
+      setBusy(null)
+      void refreshStatus()
+    }
+  }, [refreshStatus])
 
   const toggleSharing = useCallback(
     async (next: boolean) => {
-      if (sharingBusyRef.current) return
-      sharingBusyRef.current = true
-      // 开启只建转发规则；提权要等系统确认框——正常时系统约 2 分钟自己取消，
-      // 确认框进程异常时由提权调用自己的上限兜底，所以文案里不写具体秒数。
-      setSharingBusy(next ? '正在配置共享…' : '正在关闭共享…')
-      setSharingError(null)
+      if (busyRef.current) return
+      setBusy('sharing')
+      setFailure(null)
       try {
         setSharing(next ? await controlPlane.enableSharing() : await controlPlane.disableSharing())
-      } catch (error) {
-        setSharingError(errorText(error))
+      } catch (cause) {
+        setFailure({ summary: '共享设置失败。', detail: errorText(cause) })
         await refreshSharing()
       } finally {
-        sharingBusyRef.current = false
-        setSharingBusy(null)
+        setBusy(null)
       }
     },
     [refreshSharing],
   )
 
-  const stopLocalServer = useCallback(async () => {
-    try {
-      setLocalServer(await controlPlane.localServerStop())
-    } catch (error) {
-      setStartError(errorText(error))
-    } finally {
-      await refreshLocalServer()
-    }
-  }, [refreshLocalServer])
-
-  const installLocalServer = useCallback(async () => {
-    if (installingRef.current) return
-    installingRef.current = true
-    setInstalling(true)
-    setServerLog([])
-    setInstallError(null)
-    try {
-      const next = await controlPlane.localServerInstall()
-      setLocalServer(next)
-      if (!getServerUrl() && next.running && next.publicUrl) {
-        appRuntime?.handleSetupComplete(next.publicUrl, next.bootstrapCode ?? undefined)
-        navigate('/')
-      }
-    } catch (error) {
-      setInstallError(errorText(error))
-    } finally {
-      installingRef.current = false
-      setInstalling(false)
-      await refreshLocalServer()
-    }
-  }, [appRuntime, navigate, refreshLocalServer])
-
-  useEffect(() => {
-    const registerState = status?.register_state
-    if (registerState === 'deleting' || registerState === 'deleted') {
-      markRemovedInSession()
-      setRemoved(true)
-      setConfigOpen(true)
-      setNotice('config', null)
-    } else if (registerState === 'registered') {
-      clearRemovedInSession()
-      setRemoved(false)
-      if (removed) setConfigOpen(false)
-    }
-  }, [status?.register_state, removed, setNotice])
-
-  /** 长动作：进度弹窗（不可关闭）→ 成功自动关闭 / 失败换成错误弹窗。 */
-  const runLongAction = useCallback(
-    async (options: {
-      progress: string
-      failureTitle: string
-      failureSummary: string
-      action: () => Promise<unknown>
-    }): Promise<boolean> => {
-      if (dialogRef.current || busyRef.current) return false
-      setDialog({ kind: 'progress', title: options.progress })
-      try {
-        await options.action()
-        setDialog(null)
-        return true
-      } catch (error) {
-        setDialog({
-          kind: 'failure',
-          title: options.failureTitle,
-          summary: options.failureSummary,
-          detail: errorText(error),
-        })
-        return false
-      }
-    },
-    [],
-  )
-
-  const runLifecycle = useCallback(
-    async (action: 'start' | 'stop' | 'restart') => {
-      const labels = {
-        start: {
-          progress: '正在启动守护进程…',
-          failureTitle: '启动失败',
-          failureSummary: '守护进程没有启动成功。',
-        },
-        stop: {
-          progress: '正在停止守护进程…',
-          failureTitle: '停止失败',
-          failureSummary: '守护进程没有停止成功。',
-        },
-        restart: {
-          progress: '正在重启守护进程…',
-          failureTitle: '重启失败',
-          failureSummary: '守护进程没有重启成功。',
-        },
-      }[action]
-      const call = () =>
-        action === 'start'
-          ? controlPlane.startDaemon()
-          : action === 'stop'
-            ? controlPlane.stopDaemon()
-            : controlPlane.restartDaemon()
-      const ok = await runLongAction({ ...labels, action: call })
-      if (ok) await refreshAll()
-    },
-    [runLongAction, refreshAll],
-  )
-
-  const prepareConfig = useCallback(async () => {
-    const value = config.trim()
-    if (!value) return
-    const current = getServerUrl() ?? localServer?.publicUrl
-    setBusy({ section: 'config', label: '正在验证配置码…' })
-    setNotice('config', null)
-    try {
-      if (current) {
-        const prepared = await prepareDaemonInstallConfig(value, current)
-        setPreparedConfig(prepared.code)
-        setConfigMeta(prepared)
-      } else {
-        setPreparedConfig(value)
-        setConfigMeta(null)
-      }
-    } catch (error) {
-      // 旧服务端没有 prepareInstallConfig：退回旧行为，原始码直接交给 daemon，由 enroll 校验。
-      // App 走自动更新、服务端不跟着升级时就会走到这里，不能把它当成配置码无效。
-      if (isSdkError(error) && error.code === 'MethodNotFound') {
-        setPreparedConfig(value)
-        setConfigMeta(null)
-        setNotice('config', {
-          kind: 'warn',
-          text: '当前服务器版本较旧，未做预校验；保存后由守护进程直接校验。',
-        })
-        return
-      }
-      setNotice('config', { kind: 'error', text: '配置码验证失败：' + errorText(error) })
-    } finally {
-      setBusy(null)
-    }
-  }, [config, localServer, setNotice])
-
-  const saveConfig = useCallback(async () => {
-    const code = preparedConfig || config.trim()
-    if (!code) return
-    const ok = await runLongAction({
-      progress: '正在保存配置…',
-      failureTitle: '保存配置失败',
-      failureSummary: '配置码没有保存成功。',
-      action: () => controlPlane.saveConfig(code),
-    })
-    if (ok) {
-      setConfig('')
-      setPreparedConfig('')
-      setConfigMeta(null)
-      clearRemovedInSession()
-      setRemoved(false)
-      setConfigOpen(false)
-      setNotice('config', { kind: 'ok', text: '配置已保存，守护进程已重启。' })
-      await refreshAll()
-    }
-  }, [config, preparedConfig, runLongAction, setNotice, refreshAll])
-
-  const exitServer = useCallback(async () => {
-    setExitOpen(false)
-    try {
-      await appRuntime?.leaveServer()
-      navigate('/')
-    } catch (error) {
-      setNotice('system', { kind: 'error', text: '退出服务器失败：' + errorText(error) })
-    }
-  }, [appRuntime, navigate, setNotice])
-
-  const exportLogs = useCallback(async () => {
-    if (busyRef.current || dialogRef.current) return
-    setBusy({ section: 'logs', label: '正在导出…' })
-    setNotice('logs', null)
-    try {
-      const exported = await controlPlane.readLogs()
-      if (exported.files.length === 0) {
-        setNotice('logs', { kind: 'error', text: '没有找到日志文件。' })
-        return
-      }
-      const now = new Date()
-      const text = buildLogExportText(exported, {
-        desktopBuildId: buildId,
-        daemonBuildId: status?.daemon_build_id,
-        now,
-      })
-      const saved = await saveLocalText(text, logExportFilename(now))
-      if (saved) setNotice('logs', { kind: 'ok', text: '已导出 ' + saved })
-    } catch (error) {
-      setNotice('logs', { kind: 'error', text: '导出失败：' + errorText(error) })
-    } finally {
-      setBusy(null)
-    }
-  }, [setNotice, status])
-
   const toggleKeepAwake = useCallback(
     async (enabled: boolean) => {
-      if (busyRef.current || dialogRef.current) return
-      setBusy({ section: 'system', label: '' })
-      setNotice('system', null)
+      if (busyRef.current) return
+      setBusy('settings')
+      setFailure(null)
       try {
         await controlPlane.setKeepAwake(enabled)
-        await refreshDesktopSettings()
-      } catch (error) {
-        setNotice('system', { kind: 'error', text: '保存失败：' + errorText(error) })
-        await refreshDesktopSettings()
+        await refreshSettings()
+      } catch (cause) {
+        setFailure({ summary: '保存设置失败。', detail: errorText(cause) })
+        await refreshSettings()
       } finally {
         setBusy(null)
       }
     },
-    [setNotice, refreshDesktopSettings],
+    [refreshSettings],
   )
 
   const toggleRunAsAdmin = useCallback(
     async (enabled: boolean) => {
-      if (busyRef.current || dialogRef.current) return
-      setBusy({ section: 'system', label: '' })
-      setNotice('system', null)
+      if (busyRef.current) return
+      setBusy('settings')
+      setFailure(null)
       try {
         await controlPlane.setRunAsAdmin(enabled)
-        await refreshDesktopSettings()
+        await refreshSettings()
         await refreshStatus()
-      } catch (error) {
-        setNotice('system', { kind: 'error', text: '保存失败：' + errorText(error) })
-        await refreshDesktopSettings()
+      } catch (cause) {
+        setFailure({ summary: '保存设置失败。', detail: errorText(cause) })
+        await refreshSettings()
       } finally {
         setBusy(null)
       }
     },
-    [setNotice, refreshDesktopSettings, refreshStatus],
+    [refreshSettings, refreshStatus],
   )
 
-  const output = parseOutput(status?.output ?? '')
-  const configured = status?.configured === true
-  const runtime = daemonState(output)
-  const registerState = status?.register_state
-  const removedState = removed || registerState === 'deleting' || registerState === 'deleted'
-  const connection = connectionText(runtime, registerState, removedState)
-  const actionsDisabled = busy !== null || dialog !== null
-  // 状态标签只有「未安装」；是否就绪只影响 guidance 和主按钮（一键安装 / 重新检测）。
-  const localState = localServer
-    ? localServer.wsl?.stopped
-      ? '未运行'
-      : installing
-        ? '安装中'
-        : localServer.installed
-          ? localServer.running
-            ? '运行中'
-            : '未运行'
-          : '未安装'
-    : '读取中'
-  const localTone =
-    localState === '运行中'
-      ? 'bg-success'
-      : localState === '未运行'
-        ? 'bg-muted-foreground/40'
-        : localState === '未安装'
-          ? localServer?.ready
-            ? 'bg-amber-500'
-            : 'bg-muted-foreground/40'
-          : 'bg-amber-500'
-  const daemonTone =
-    runtime === 'running'
-      ? 'bg-success'
-      : runtime === 'disconnected'
-        ? 'bg-amber-500'
-        : 'bg-muted-foreground/40'
+  const manualRefresh = useCallback(async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      const [okStatus, okLocal] = await Promise.all([refreshStatus(), refreshLocalServer()])
+      void refreshSettings()
+      void refreshSharing()
+      if (okStatus && okLocal) toast.success('已刷新')
+      else toast.error('刷新失败，请重试。')
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refreshLocalServer, refreshSharing, refreshSettings, refreshStatus, refreshing])
 
-  const serverAction =
-    installing || starting ? (
-      <Loader2 className="size-4 animate-spin text-muted-foreground" />
-    ) : localServer?.wsl?.stopped ? (
-      <Button
-        variant="primary"
-        size="sm"
-        disabled={actionsDisabled}
-        onClick={() => void startLocalServer()}
-      >
-        启动服务器
-      </Button>
-    ) : localServer?.installed ? (
-      localServer.running ? (
+  const leave = useCallback(async () => {
+    if (busyRef.current) return
+    setLeaveOpen(false)
+    setBusy('leave')
+    setFailure(null)
+    try {
+      await appRuntime?.leaveServer()
+      navigate('/')
+    } catch (cause) {
+      setFailure({ summary: '离开失败。', detail: errorText(cause) })
+    } finally {
+      setBusy(null)
+    }
+  }, [appRuntime, navigate])
+
+  const header = (
+    <PageHeader
+      title="本机"
+      className="[&_h1]:text-[24px]"
+      rightAction={
         <Button
-          variant="primary"
-          size="sm"
-          disabled={actionsDisabled}
-          onClick={() => void stopLocalServer()}
+          variant="ghost"
+          size="icon"
+          aria-label="刷新"
+          disabled={busy !== null || refreshing}
+          onClick={() => void manualRefresh()}
         >
-          停止服务器
+          {refreshing ? <Loader2 className="size-[18px] animate-spin" /> : <RefreshCw size={18} />}
         </Button>
-      ) : (
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={actionsDisabled}
-          onClick={() => void startLocalServer()}
-        >
-          启动服务器
-        </Button>
-      )
-    ) : localServer?.ready ? (
-      <Button
-        variant="primary"
-        size="sm"
-        disabled={actionsDisabled}
-        onClick={() => void installLocalServer()}
-      >
-        一键安装
-      </Button>
-    ) : (
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={actionsDisabled}
-        onClick={() => void refreshLocalServer()}
-      >
-        检测
-      </Button>
+      }
+    />
+  )
+
+  if (!status || !localServer) {
+    const summary = statusError ? '读取本机状态失败' : localError ? '读取本机服务状态失败' : null
+    const detail = statusError ?? localError
+    return (
+      <div className="flex h-full flex-col bg-muted">
+        {header}
+        {summary && detail ? (
+          <ReadError
+            summary={summary}
+            detail={detail}
+            onRetry={() => {
+              void refreshStatus()
+              void refreshLocalServer()
+            }}
+          />
+        ) : (
+          <div className="flex flex-1 items-center justify-center">
+            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          </div>
+        )}
+      </div>
     )
+  }
 
-  // 运行中和未连接（进程还在、自动重试）都能停；只有已停止才需要启动。
-  const daemonAction = !configured ? null : runtime === 'stopped' ? (
-    <Button
-      variant="primary"
-      size="sm"
-      disabled={actionsDisabled}
-      onClick={() => void runLifecycle('start')}
-    >
-      启动
-    </Button>
-  ) : (
-    <Button
-      variant="primary"
-      size="sm"
-      disabled={actionsDisabled}
-      onClick={() => void runLifecycle('stop')}
-    >
-      停止
-    </Button>
-  )
-
-  // 退出要求服务器和守护进程都已停止：还在跑就先提示，不在退出里顺手停掉（与手机本机页一致）。
-  const daemonRunning = configured && runtime !== 'stopped'
-  const exitBlocked = Boolean(localServer?.running) || daemonRunning
-
-  const showConfig = !configured || configOpen || removedState
-  const configDescription = removedState
-    ? '这台电脑已被移除。请到网页「电脑」里重新添加，把新的配置码粘贴到这里。'
-    : configured
-      ? '粘贴新的配置码；确认后会先停当前守护进程，再换码启动。'
-      : '打开「我的 → 电脑」里的这台电脑，在「在电脑上安装」或「重新安装」区域复制配置码。'
+  const mode = readMode(new URLSearchParams(location.search).get('mode'), status, localServer)
+  const running = localServer.running
+  const daemonOnline = daemonConnected(status)
+  const localState: LocalState = localFailure
+    ? 'failed'
+    : busy === 'install'
+      ? 'installing'
+      : busy === 'start'
+        ? 'starting'
+        : !localServer.installed
+          ? 'not-installed'
+          : running
+            ? 'running'
+            : 'stopped'
+  const localStatusText =
+    localState === 'running'
+      ? '运行中'
+      : localState === 'installing'
+        ? '正在安装…'
+        : localState === 'starting'
+          ? '正在启动…'
+          : localState === 'failed'
+            ? localFailure?.kind === 'install'
+              ? '安装失败'
+              : '启动失败'
+            : localState === 'not-installed'
+              ? '未安装'
+              : '已停止'
+  const localTone: Tone =
+    localState === 'running'
+      ? 'ok'
+      : localState === 'installing' || localState === 'starting'
+        ? 'warn'
+        : localState === 'failed'
+          ? 'bad'
+          : 'idle'
+  const search = searchText(localServer.searchState)
+  const publicLabel = localServer.publicUrl
+    ? urlIsLoopback(localServer.publicUrl) || localServer.localOnly
+      ? '本机'
+      : '局域网'
+    : null
+  const leaveDescription =
+    mode === 'local'
+      ? '会停止本机服务并退出登录。这台电脑上的数据不会删除。'
+      : '会断开这台电脑与服务器的接入并退出登录。服务器上的数据不会删除。'
+  const remote = mode === 'remote' ? remoteView(status, busy === 'daemon-start') : null
 
   return (
     <div className="flex h-full flex-col bg-muted">
-      <PageHeader title="本机" className="[&_h1]:text-[24px]" />
+      {header}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl space-y-8 px-5 py-6">
-          <section>
-            <h2 className="mb-3 text-xl font-semibold text-foreground">服务器</h2>
-            <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-background">
-              <div className="flex items-center gap-3 px-4 py-4 sm:px-5">
-                <p className="shrink-0 text-[17px] leading-6 text-foreground">运行状态</p>
-                <span className={'size-1.5 shrink-0 rounded-full ' + localTone} />
-                <span className="text-[13px] text-muted-foreground">{localState}</span>
-                <div className="ml-auto flex shrink-0 items-center">{serverAction}</div>
-              </div>
-              <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-                <p className="text-[17px] leading-6 text-foreground">地址</p>
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="text-scroll max-w-[260px] font-mono text-xs text-foreground">
-                    {localServer?.publicUrl ?? '—'}
-                  </span>
-                  {localServer?.publicUrl ? (
-                    <button
-                      type="button"
-                      className="shrink-0 text-primary"
-                      onClick={() => void copy(localServer.publicUrl ?? '')}
-                    >
-                      {copied ? '已复制' : '复制'}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-                <p className="text-[17px] leading-6 text-foreground">版本</p>
-                <span className="text-scroll max-w-[260px] font-mono text-xs text-foreground">
-                  {localServer?.serverBuildId ?? '—'}
-                </span>
-              </div>
-              {localServer?.installed &&
-              localServer.bootstrapCode &&
-              localServer.initialized === false ? (
-                <div className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5">
-                  <div>
-                    <p className="text-[17px] leading-6 text-foreground">登录码</p>
-                    <p className="mt-0.5 text-[15px] leading-6 text-muted-foreground">
-                      第一次打开管理界面时填这个登录码，设置管理员后失效。
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="font-mono text-sm tracking-wider text-foreground"
-                    onClick={() => void copy(localServer.bootstrapCode ?? '')}
-                  >
-                    {localServer.bootstrapCode}
-                  </button>
-                </div>
-              ) : null}
-              {sharing?.visible ? (
-                <>
-                  <div className="flex items-start justify-between gap-4 px-4 py-3.5 sm:px-5">
-                    <div className="min-w-0">
-                      <p className="text-[17px] leading-6 text-foreground">允许其他设备访问</p>
-                      <p className="mt-0.5 text-[15px] leading-6 text-muted-foreground">
-                        开启后，其他设备可以用下面的访问地址打开这个服务端。
-                      </p>
-                    </div>
-                    <Switch
-                      checked={sharing.enabled}
-                      disabled={actionsDisabled || sharingBusy !== null}
-                      onCheckedChange={(next) => void toggleSharing(next)}
-                    />
-                  </div>
-                  {sharing.enabled && sharing.state === 'ready' && sharing.lanUrl ? (
-                    <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-                      <p className="text-[17px] leading-6 text-foreground">访问地址</p>
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="text-scroll max-w-[260px] font-mono text-xs text-foreground">
-                          {sharing.lanUrl}
-                        </span>
-                        <button
-                          type="button"
-                          className="shrink-0 text-primary"
-                          onClick={() => void copy(sharing.lanUrl ?? '')}
-                        >
-                          {copied ? '已复制' : '复制'}
-                        </button>
-                      </span>
-                    </div>
-                  ) : null}
-                  {sharingBusy ? (
-                    <p className="px-4 pb-3 text-sm text-muted-foreground sm:px-5">{sharingBusy}</p>
-                  ) : null}
-                  {sharingError ? (
-                    <p className="px-4 pb-3 text-sm text-destructive sm:px-5">{sharingError}</p>
-                  ) : null}
-                </>
-              ) : null}
-              {!localServer?.installed && !localServer?.ready && localServer?.guidance ? (
-                <p className="px-4 pb-4 text-sm text-muted-foreground sm:px-5">
-                  {localServer.guidance}
-                </p>
-              ) : null}
-              {localServerError ? (
-                <p className="px-4 pb-4 text-sm text-destructive sm:px-5">
-                  读取本机服务端状态失败：{localServerError}
-                </p>
-              ) : null}
-              {localServer?.error ? (
-                <p className="px-4 pb-4 text-sm text-destructive sm:px-5">{localServer.error}</p>
-              ) : null}
-              {installError ? (
-                <p className="px-4 pb-4 text-sm text-destructive sm:px-5">
-                  安装没有完成：{installError}
-                </p>
-              ) : null}
-              {startError ? (
-                <p className="px-4 pb-4 text-sm text-destructive sm:px-5">
-                  启动没有完成：{startError}
-                </p>
-              ) : null}
-              {installing ? (
-                <div className="px-4 pb-4 sm:px-5">
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="size-4 animate-spin" /> 正在安装，请不要关闭窗口。
-                  </p>
-                </div>
-              ) : null}
-            </div>
-          </section>
+          {failure ? <FailureBanner failure={failure} /> : null}
 
-          <section>
-            <h2 className="mb-3 text-xl font-semibold text-foreground">守护进程</h2>
-            <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-background">
-              <div className="flex items-center gap-3 px-4 py-4 sm:px-5">
-                <p className="shrink-0 text-[17px] leading-6 text-foreground">运行状态</p>
-                <span className={'size-1.5 shrink-0 rounded-full ' + daemonTone} />
-                <span className="text-[13px] text-muted-foreground">
-                  {status ? (configured ? connection : '未配置') : '读取中'}
-                </span>
-                <div className="ml-auto flex shrink-0 items-center">
-                  {daemonAction}
-                  {configured ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="ml-2"
-                      disabled={actionsDisabled}
-                      onClick={() => setConfigOpen((open) => !open)}
-                    >
-                      配置
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-              {configured ? (
-                <>
-                  <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-                    <p className="text-[17px] leading-6 text-foreground">接入配置</p>
-                    <p className="text-[15px] leading-6 text-muted-foreground">
-                      电脑编号 {status?.computer_id ?? '—'}
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-                    <p className="text-[17px] leading-6 text-foreground">版本</p>
-                    <span className="text-scroll max-w-[260px] font-mono text-xs text-foreground">
-                      {status?.daemon_build_id ?? '—'}
-                    </span>
-                  </div>
-                  {desktopSettings?.supported ? (
+          {mode === 'local' ? (
+            <>
+              <Section title="本机服务">
+                <Card>
+                  <Row
+                    label="运行状态"
+                    action={
+                      localState === 'running' ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="gap-1.5"
+                          disabled={busy !== null}
+                          onClick={() => void stopLocal()}
+                        >
+                          {busy === 'stop' ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <>
+                              <Square size={11} fill="currentColor" />
+                              停止服务
+                            </>
+                          )}
+                        </Button>
+                      ) : localState === 'stopped' ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={busy !== null}
+                          onClick={() => void startLocal()}
+                        >
+                          启动服务
+                        </Button>
+                      ) : localState === 'not-installed' ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={busy !== null}
+                          onClick={() => void installLocal()}
+                        >
+                          安装并启动
+                        </Button>
+                      ) : localState === 'failed' ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={busy !== null}
+                          onClick={() =>
+                            void (localFailure?.kind === 'install' ? installLocal() : startLocal())
+                          }
+                        >
+                          重试
+                        </Button>
+                      ) : (
+                        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                      )
+                    }
+                  >
+                    <Dot tone={localTone} />
+                    <Muted>{localStatusText}</Muted>
+                  </Row>
+
+                  {localState === 'running' ? (
                     <>
-                      <div className="flex items-start justify-between gap-4 px-4 py-3.5 sm:px-5">
-                        <div>
-                          <p className="text-[17px] leading-6 text-foreground">保持系统唤醒</p>
-                          <p className="mt-0.5 text-[15px] leading-6 text-muted-foreground">
-                            息屏后保持联网；关闭后，远程连接和正在运行的任务可能中断。
+                      <Row label="数据库">
+                        <Dot tone="ok" />
+                        <Muted>正常</Muted>
+                      </Row>
+                      {search ? (
+                        <Row label="搜索">
+                          <Dot tone={search.tone} />
+                          <Muted>{search.label}</Muted>
+                        </Row>
+                      ) : null}
+                      <Row
+                        label="守护进程"
+                        action={
+                          daemonOnline ? null : (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={busy !== null}
+                              onClick={() => void reconnectDaemon()}
+                            >
+                              {busy === 'reconnect' ? (
+                                <Loader2 className="size-4 animate-spin" />
+                              ) : (
+                                '重新连接'
+                              )}
+                            </Button>
+                          )
+                        }
+                      >
+                        <Dot tone={daemonOnline ? 'ok' : 'warn'} />
+                        <Muted>{daemonOnline ? '已连接' : '未连接'}</Muted>
+                      </Row>
+                      <Row label="版本">
+                        <Mono>{localServer.serverBuildId ?? '—'}</Mono>
+                      </Row>
+                    </>
+                  ) : (
+                    <div className="px-5 py-4">
+                      <p className="text-[15px] leading-6 text-muted-foreground">
+                        {localState === 'not-installed'
+                          ? '服务装在这台电脑上，任务和数据也保存在这里。'
+                          : localState === 'stopped'
+                            ? '启动后，就能在这台电脑上使用艺爪编程，其他设备也能连。'
+                            : localState === 'installing'
+                              ? '正在准备运行环境…'
+                              : localState === 'starting'
+                                ? '正在启动服务…'
+                                : localState === 'failed'
+                                  ? localFailure?.kind === 'install'
+                                    ? '本机服务没有安装完成。'
+                                    : '本机服务没有启动。'
+                                  : ''}
+                      </p>
+                      {localState === 'installing' || localState === 'starting' ? (
+                        <>
+                          <ProgressBar />
+                          <p className="mt-4 text-[14px] leading-5 text-muted-foreground">
+                            {localState === 'installing'
+                              ? '首次安装需要几分钟，请保持窗口打开。'
+                              : '首次启动会久一点。'}
+                          </p>
+                        </>
+                      ) : null}
+                      {localState === 'failed' && localFailure ? (
+                        <div className="mt-4">
+                          <DetailBlock detail={localFailure.detail} />
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </Card>
+              </Section>
+
+              {localState === 'running' ? (
+                <>
+                  <Section title="访问地址">
+                    <Card>
+                      {sharing?.visible ? (
+                        <SwitchRow
+                          label="允许其他设备访问"
+                          description="开启后，同一网络的其他设备可以打开这个服务。"
+                          checked={sharing.enabled}
+                          disabled={busy !== null}
+                          onCheckedChange={(next) => void toggleSharing(next)}
+                        />
+                      ) : null}
+                      {sharing?.visible && busy === 'sharing' ? (
+                        <p className="px-5 pb-3 text-[14px] leading-5 text-muted-foreground">
+                          正在配置共享…
+                        </p>
+                      ) : null}
+                      {sharing && busy !== 'sharing' && sharingHint(sharing) ? (
+                        <p className="px-5 pb-3 text-[13px] leading-5 text-amber-700">
+                          {sharingHint(sharing)}
+                        </p>
+                      ) : null}
+                      {localServer.publicUrl ? (
+                        <AddressRow url={localServer.publicUrl} label={publicLabel ?? ''} />
+                      ) : null}
+                      {sharing?.enabled &&
+                      sharing.state === 'ready' &&
+                      sharing.lanUrl &&
+                      sharing.lanUrl !== localServer.publicUrl ? (
+                        <AddressRow url={sharing.lanUrl} label="局域网" />
+                      ) : null}
+                      {!localServer.publicUrl && !sharing?.lanUrl ? (
+                        <div className="px-5 py-4">
+                          <p className="text-[17px] leading-6 text-foreground">仅本机可用</p>
+                          <p className="mt-0.5 text-[14px] leading-5 text-muted-foreground">
+                            接入局域网或私有网络后，其他设备才能连接。
                           </p>
                         </div>
-                        <Switch
+                      ) : null}
+                    </Card>
+                  </Section>
+
+                  {desktopSettings?.supported ? (
+                    <Section title="后台运行">
+                      <Card>
+                        <SwitchRow
+                          label="保持系统唤醒"
+                          description="开启后，电脑不会自动睡眠；关闭后，电脑睡眠时任务可能中断。"
                           checked={desktopSettings.keepAwake}
-                          disabled={actionsDisabled}
+                          disabled={busy !== null}
                           onCheckedChange={(checked) => void toggleKeepAwake(checked)}
                         />
-                      </div>
-                      <div className="flex items-start justify-between gap-4 px-4 py-3.5 sm:px-5">
-                        <div>
-                          <p className="text-[17px] leading-6 text-foreground">以管理员权限运行</p>
-                          <p className="mt-0.5 text-[15px] leading-6 text-muted-foreground">
-                            需要管理员权限的操作；开启时 Windows 会请求授权，并重启守护进程。
-                          </p>
-                        </div>
-                        <Switch
+                        <SwitchRow
+                          label="以管理员权限运行"
+                          description="开启后，Windows 会请求授权，并重启守护进程。"
                           checked={desktopSettings.runAsAdmin}
-                          disabled={actionsDisabled || !desktopSettings.canRunAsAdmin}
+                          disabled={busy !== null || !desktopSettings.canRunAsAdmin}
+                          hint={
+                            desktopSettings.canRunAsAdmin ? undefined : '需要管理员账号才能开启。'
+                          }
                           onCheckedChange={(checked) => void toggleRunAsAdmin(checked)}
                         />
-                      </div>
-                      {desktopSettings.canRunAsAdmin ? null : (
-                        <p className="px-4 pb-3 text-[13px] leading-5 text-muted-foreground sm:px-5">
-                          需要管理员账号才能让守护进程以管理员权限运行。
-                        </p>
-                      )}
-                    </>
+                      </Card>
+                    </Section>
                   ) : null}
                 </>
               ) : null}
-              {showConfig ? (
-                <div className="px-4 py-4 sm:px-5">
-                  <p className="text-[15px] leading-6 text-muted-foreground">{configDescription}</p>
-                  <div className="mt-3 flex items-center gap-2">
-                    <Input
-                      value={config}
-                      onChange={(event) => {
-                        setConfig(event.target.value)
-                        setPreparedConfig('')
-                        setConfigMeta(null)
-                        setNotice('config', null)
-                      }}
-                      placeholder="粘贴配置码"
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={actionsDisabled}
-                      className="min-w-0 flex-1"
-                    />
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      disabled={actionsDisabled || !config.trim()}
-                      onClick={() => void prepareConfig()}
-                    >
-                      配置
-                    </Button>
-                  </div>
-                  {configMeta ? (
-                    <div className="mt-3 rounded-lg bg-muted/60 p-3 text-[13px] leading-5 text-muted-foreground">
-                      <p>
-                        配置码属于「{configMeta.name}」（编号 {configMeta.computerId}）。
-                      </p>
-                      <p className="mt-0.5">守护进程将连接：{configMeta.serverUrl}</p>
-                      <p className="mt-0.5">
-                        有效期至 {new Date(configMeta.expiresAt).toLocaleString()}
-                      </p>
-                      <Button
-                        variant="primary"
-                        className="mt-3 w-full"
-                        disabled={actionsDisabled}
-                        onClick={() => void saveConfig()}
-                      >
-                        确认配置
-                      </Button>
+            </>
+          ) : status.configured ? (
+            <>
+              {remote ? (
+                <Card>
+                  <div className="px-5 py-4">
+                    <div className="flex items-center gap-3">
+                      <span className="flex items-center gap-1.5">
+                        <Dot tone={remote.tone} />
+                        <span className="text-[14px] leading-5 text-muted-foreground">
+                          {remote.label}
+                        </span>
+                      </span>
+                      <div className="ml-auto shrink-0">
+                        {remote.spinner ? (
+                          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                        ) : remote.action ? (
+                          <Button
+                            variant={remote.action === 'stop' ? 'secondary' : 'primary'}
+                            size="sm"
+                            disabled={busy !== null}
+                            onClick={() =>
+                              void (remote.action === 'stop' ? stopDaemon() : startDaemon())
+                            }
+                          >
+                            {busy === 'daemon-stop' || busy === 'daemon-start' ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : remote.action === 'stop' ? (
+                              '停止'
+                            ) : (
+                              '启动'
+                            )}
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
-                  ) : null}
-                  {preparedConfig && !configMeta ? (
-                    <Button
-                      variant="primary"
-                      className="mt-3 w-full"
-                      disabled={actionsDisabled}
-                      onClick={() => void saveConfig()}
-                    >
-                      确认配置
-                    </Button>
-                  ) : null}
-                  {notices.config ? <NoticeLine notice={notices.config} /> : null}
-                </div>
+                    <h2 className="mt-4 text-[22px] font-bold leading-7 text-foreground">
+                      {remote.title}
+                    </h2>
+                    <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                      {remote.description}
+                    </p>
+                  </div>
+                  <Row label="服务器">
+                    <Mono>{status.server_url ?? '—'}</Mono>
+                    {status.server_url ? <CopyButton value={status.server_url} /> : null}
+                  </Row>
+                  <Row label="版本">
+                    <Mono>{status.daemon_build_id ?? '—'}</Mono>
+                  </Row>
+                </Card>
               ) : null}
-              {statusError ? (
-                <p className="px-4 pb-4 text-sm text-destructive sm:px-5">
-                  读取本机状态失败：{statusError}
-                </p>
-              ) : null}
-              {status?.startup_error ? (
-                <p className="px-4 pb-4 text-sm text-destructive sm:px-5">{status.startup_error}</p>
-              ) : null}
-            </div>
-          </section>
 
-          <section>
-            <h2 className="mb-3 text-xl font-semibold text-foreground">其他</h2>
-            <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-background">
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left hover:bg-muted/50 sm:px-5"
-                disabled={actionsDisabled}
-                onClick={() => void exportLogs()}
-              >
-                <span>
-                  <span className="block text-[17px] leading-6 text-foreground">运行日志</span>
-                  <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
-                    包含服务器和守护进程最近的运行记录。
-                  </span>
-                </span>
-                <span className="text-muted-foreground">›</span>
-              </button>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left text-destructive hover:bg-muted/50 sm:px-5"
-                disabled={actionsDisabled}
-                onClick={() => setExitOpen(true)}
-              >
-                <span>
-                  <span className="block text-[17px] leading-6">退出服务器</span>
-                  <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
-                    退出登录并清除服务器地址和守护进程配置；服务器上的数据不会删除。
-                  </span>
-                </span>
-                <span className="text-muted-foreground">›</span>
-              </button>
-            </div>
-            {notices.logs ? (
-              <div className="px-1">
-                <NoticeLine notice={notices.logs} />
+              {remote &&
+              (remote.title === '已接入服务器' || remote.title === '正在连接服务器') &&
+              desktopSettings?.supported ? (
+                <Section title="后台运行">
+                  <Card>
+                    <SwitchRow
+                      label="保持系统唤醒"
+                      description="开启后，电脑不会自动睡眠；关闭后，电脑睡眠时任务可能中断。"
+                      checked={desktopSettings.keepAwake}
+                      disabled={busy !== null}
+                      onCheckedChange={(checked) => void toggleKeepAwake(checked)}
+                    />
+                    <SwitchRow
+                      label="以管理员权限运行"
+                      description="开启后，Windows 会请求授权，并重启守护进程。"
+                      checked={desktopSettings.runAsAdmin}
+                      disabled={busy !== null || !desktopSettings.canRunAsAdmin}
+                      hint={desktopSettings.canRunAsAdmin ? undefined : '需要管理员账号才能开启。'}
+                      onCheckedChange={(checked) => void toggleRunAsAdmin(checked)}
+                    />
+                  </Card>
+                </Section>
+              ) : null}
+            </>
+          ) : (
+            <Card>
+              <div className="px-5 py-8 text-center">
+                <h2 className="text-[22px] font-bold leading-7 text-foreground">
+                  还没有接入服务器
+                </h2>
+                <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                  接入服务器后，服务器才能给这台电脑派任务。
+                </p>
+                <Button
+                  variant="primary"
+                  className="mt-5"
+                  onClick={() => navigate('/desktop/connect')}
+                >
+                  接入
+                </Button>
               </div>
-            ) : null}
-          </section>
+            </Card>
+          )}
+
+          <Section title="其他">
+            <Card>
+              <LinkRow
+                label="运行日志"
+                description={
+                  mode === 'local'
+                    ? '查看并导出服务器和守护进程的运行记录。'
+                    : '查看并导出守护进程的运行记录。'
+                }
+                onClick={() => navigate('/diagnostics')}
+              />
+            </Card>
+          </Section>
+
+          {mode === 'local' ? (
+            localServer.installed ? (
+              <LeaveCard
+                description="停止本机服务并退出登录；本机数据不会删除。"
+                onClick={() => setLeaveOpen(true)}
+              />
+            ) : null
+          ) : status.configured ? (
+            <LeaveCard
+              description="断开这台电脑与服务器的接入，并退出登录。"
+              onClick={() => setLeaveOpen(true)}
+            />
+          ) : null}
         </div>
       </div>
 
-      {/* 退出确认在桌面也是贴底弹层（与手机同一个组件），只是按内容贴合、隐藏拖拽把手。 */}
-      <Drawer open={exitOpen} onOpenChange={setExitOpen}>
+      <Drawer open={leaveOpen} onOpenChange={setLeaveOpen}>
         <DrawerContent
           fitContent
           hideHandle
@@ -1012,91 +1113,49 @@ export function ControlPanel() {
           overlayClassName="bg-black/40"
         >
           <DrawerHeader>
-            <DrawerTitle>{exitBlocked ? '先停止再退出' : '退出服务器？'}</DrawerTitle>
-            <DrawerDescription className="mt-1.5">
-              {exitBlocked
-                ? localServer?.running && daemonRunning
-                  ? '本机服务器和守护进程还在运行。先停止它们，再退出服务器。'
-                  : localServer?.running
-                    ? '本机服务器还在运行。先停止它，再退出服务器。'
-                    : '守护进程还在运行。先停止它，再退出服务器。'
-                : '退出后，这台设备会退出登录，并清除服务器地址和守护进程配置。服务器上的任务和数据不会删除。'}
-            </DrawerDescription>
+            <DrawerTitle>离开当前服务器？</DrawerTitle>
+            <DrawerDescription className="mt-1.5">{leaveDescription}</DrawerDescription>
           </DrawerHeader>
           <DrawerFooter className="pt-4">
-            {exitBlocked ? (
-              <Button
-                variant="secondary"
-                className="h-11 w-full"
-                onClick={() => setExitOpen(false)}
-              >
-                知道了
-              </Button>
-            ) : (
-              <>
-                <Button
-                  variant="outline"
-                  className="h-11 w-full border-destructive/50 text-destructive hover:bg-destructive/5"
-                  onClick={() => void exitServer()}
-                >
-                  退出服务器
-                </Button>
-                <Button
-                  variant="secondary"
-                  className="h-11 w-full"
-                  onClick={() => setExitOpen(false)}
-                >
-                  取消
-                </Button>
-              </>
-            )}
+            <Button
+              variant="outline"
+              className="h-11 w-full border-destructive/50 text-destructive hover:bg-destructive/5"
+              disabled={busy !== null}
+              onClick={() => void leave()}
+            >
+              {busy === 'leave' ? <Loader2 className="size-4 animate-spin" /> : '离开当前服务器'}
+            </Button>
+            <Button
+              variant="secondary"
+              className="h-11 w-full"
+              disabled={busy !== null}
+              onClick={() => setLeaveOpen(false)}
+            >
+              取消
+            </Button>
           </DrawerFooter>
         </DrawerContent>
       </Drawer>
+    </div>
+  )
+}
 
-      <Dialog open={dialog?.kind === 'progress'}>
-        <DialogContent
-          aria-describedby={undefined}
-          onEscapeKeyDown={(event) => event.preventDefault()}
-        >
-          <div className="flex flex-col items-center py-6">
-            <Loader2 size={28} className="animate-spin text-primary" />
-            <DialogTitle className="mt-5 text-base font-medium">
-              {dialog?.kind === 'progress' ? dialog.title : ''}
-            </DialogTitle>
-            <p className="mt-2 text-xs text-muted-foreground">通常需要几秒钟，请不要关闭窗口。</p>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={dialog?.kind === 'failure'}
-        onOpenChange={(open) => {
-          if (!open) setDialog(null)
-        }}
+function LeaveCard({ description, onClick }: { description: string; onClick: () => void }) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-destructive/40 bg-background">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
+        onClick={onClick}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{dialog?.kind === 'failure' ? dialog.title : ''}</DialogTitle>
-            <DialogDescription className="mt-2">可以把下面的错误复制给技术支持。</DialogDescription>
-          </DialogHeader>
-          {dialog?.kind === 'failure' ? (
-            <div className="mt-4">
-              <ErrorBox summary={dialog.summary} detail={dialog.detail} />
-            </div>
-          ) : null}
-          <DialogFooter className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end sm:space-x-0">
-            <Button
-              variant="primary"
-              className="w-full sm:w-auto"
-              autoFocus
-              onClick={() => setDialog(null)}
-            >
-              关闭
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <span>
+          <span className="block text-[17px] leading-6 text-destructive">离开当前服务器</span>
+          <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
+            {description}
+          </span>
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+      </button>
     </div>
   )
 }

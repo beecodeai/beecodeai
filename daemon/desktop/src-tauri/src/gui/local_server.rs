@@ -71,6 +71,8 @@ pub struct LocalServerStatus {
     pub running: bool,
     pub initialized: Option<bool>,
     pub server_build_id: Option<String>,
+    /// 本机服务端 health 里的搜索状态；旧服务端没有时为 None。
+    pub search_state: Option<String>,
     pub public_url: Option<String>,
     /// 只有本机能访问（Windows 的 WSL NAT 没暴露到局域网）。
     pub local_only: bool,
@@ -95,6 +97,7 @@ impl LocalServerStatus {
             running: false,
             initialized: None,
             server_build_id: None,
+            search_state: None,
             public_url: None,
             local_only: false,
             bootstrap_code: None,
@@ -459,6 +462,7 @@ struct Health {
     initialized: Option<bool>,
     build_id: Option<String>,
     deployment: Option<String>,
+    search_state: Option<String>,
 }
 
 fn health(url: &str) -> Option<Health> {
@@ -480,6 +484,11 @@ fn health(url: &str) -> Option<Health> {
         initialized: value.get("initialized").and_then(|item| item.as_bool()),
         build_id: text(&value, "buildId"),
         deployment: text(&value, "deployment"),
+        search_state: value
+            .get("search")
+            .and_then(|search| search.get("state"))
+            .and_then(|state| state.as_str())
+            .map(str::to_owned),
     })
 }
 
@@ -534,6 +543,7 @@ fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
             status.running = health.ready && same_deployment;
             status.initialized = health.initialized;
             status.server_build_id = health.build_id;
+            status.search_state = health.search_state;
             if !same_deployment {
                 status.error = Some(format!(
                     "{port} 端口上运行的是另一个本机服务端，不是这个部署"
@@ -807,7 +817,12 @@ if [ ! -f "$COMPOSE" ] || [ ! -f "$ENV" ]; then
   echo "本机还没有安装服务端" >&2
   exit 3
 fi
-# WSL 冷启动时 dockerd 要几秒才就绪，先等它，别把正常启动报成没权限。
+# WSL 冷启动 / Docker 没启动：免密 sudo 可用时先拉起 dockerd，再等它就绪。
+if ! docker info >/dev/null 2>&1 && ! sudo -n docker info >/dev/null 2>&1; then
+  if sudo -n true >/dev/null 2>&1; then
+    sudo -n service docker start >/dev/null 2>&1 || sudo -n systemctl start docker >/dev/null 2>&1 || true
+  fi
+fi
 DOCKER=""
 i=0
 while [ $i -lt 30 ]; do
@@ -817,7 +832,7 @@ while [ $i -lt 30 ]; do
   sleep 1
 done
 if [ -z "$DOCKER" ]; then
-  echo "Docker 不可用（等了 30 秒）：可能没有启动，或当前用户没有权限" >&2
+  echo "Docker 没有启动。启动 Docker 后再试；需要管理员权限时，在终端执行 sudo service docker start。" >&2
   exit 4
 fi
 $DOCKER compose --project-directory "$DIR" --env-file "$ENV" -p "beecodeai-{deployment}" -f "$COMPOSE" {action}
@@ -1126,6 +1141,7 @@ mod tests {
         // WSL 冷启动竞态：先等 dockerd，再判失败；没装过用 3 区分。
         assert!(script.contains("while [ $i -lt 30 ]"));
         assert!(script.contains("sudo -n docker info"));
+        assert!(script.contains("sudo -n service docker start"));
         assert!(script.contains("exit 3"));
     }
 }

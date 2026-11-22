@@ -1,5 +1,4 @@
 import { tauriInvoke } from '@/services/tauri-invoke'
-import { isTauri } from '@/utils/platform'
 
 /** Tauri gui/mod.rs 的 UiStatus 序列化结果（字段名保持 Rust snake_case）。 */
 export interface ControlPlaneStatus {
@@ -68,6 +67,8 @@ export interface LocalServerStatus {
   running: boolean
   initialized: boolean | null
   serverBuildId: string | null
+  /** 本机服务端 health 里的搜索状态；旧服务端没有时为 null。 */
+  searchState: 'normal' | 'degraded' | 'rebuilding' | 'unavailable' | null
   publicUrl: string | null
   localOnly: boolean
   bootstrapCode: string | null
@@ -105,20 +106,6 @@ export interface SharingStatus {
   error: string | null
 }
 
-/** gui/mod.rs read_logs 的单个日志文件（只含尾部内容）。 */
-export interface LogFileView {
-  name: string
-  size: number
-  truncated: boolean
-  text: string
-}
-
-/** gui/mod.rs read_logs 的返回值。 */
-export interface LogExport {
-  dir: string
-  files: LogFileView[]
-}
-
 /** 控制面「本机」与 Tauri 命令的唯一封装；命令清单见 gui/mod.rs、gui/update.rs。 */
 export const controlPlane = {
   status: () => tauriInvoke<ControlPlaneStatus>('status'),
@@ -132,7 +119,6 @@ export const controlPlane = {
   uninstallDaemon: () => tauriInvoke<void>('uninstall_daemon'),
   restartDaemon: () => tauriInvoke<string>('restart_daemon'),
   quitDaemon: () => tauriInvoke<void>('quit_daemon'),
-  readLogs: () => tauriInvoke<LogExport>('read_logs'),
   updateStatus: () => tauriInvoke<UpdateStatus>('update_status'),
   checkUpdate: () => tauriInvoke<UpdateCheckResult>('update_check'),
   downloadUpdate: () => tauriInvoke<UpdateDownloadResult>('update_download'),
@@ -145,11 +131,4 @@ export const controlPlane = {
   enableSharing: () => tauriInvoke<SharingStatus>('local_server_sharing_enable'),
   disableSharing: () => tauriInvoke<SharingStatus>('local_server_sharing_disable'),
   startIpHelper: () => tauriInvoke<SharingStatus>('local_server_sharing_start_iphlpsvc'),
-}
-
-/** 订阅安装日志（Rust 侧 local-server-log 事件）。返回取消订阅函数。 */
-export async function listenLocalServerLog(handler: (line: string) => void): Promise<() => void> {
-  if (!isTauri()) return () => undefined
-  const { listen } = await import('@tauri-apps/api/event')
-  return listen<{ line: string }>('local-server-log', (event) => handler(event.payload.line))
 }

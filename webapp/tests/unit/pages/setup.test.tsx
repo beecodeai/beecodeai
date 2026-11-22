@@ -32,7 +32,16 @@ vi.mock('@/services/local-runtime', () => ({
 import { SetupScreen } from '@/pages/setup'
 import { ServerAddressError } from '@/services/connect-error'
 
-function renderSetup(props: { onConnect?: () => Promise<void>; onCancel?: () => void } = {}) {
+function renderSetup(
+  props: {
+    onConnect?: () => Promise<void>
+    onCancel?: () => void
+    initialMode?: 'entry' | 'connect'
+    initialConnectTab?: 'user' | 'daemon'
+    daemonOnly?: boolean
+    onBack?: () => void
+  } = {},
+) {
   return render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
@@ -42,6 +51,10 @@ function renderSetup(props: { onConnect?: () => Promise<void>; onCancel?: () => 
             <SetupScreen
               onConnect={props.onConnect ?? vi.fn().mockResolvedValue(undefined)}
               onCancel={props.onCancel}
+              initialMode={props.initialMode}
+              initialConnectTab={props.initialConnectTab}
+              daemonOnly={props.daemonOnly}
+              onBack={props.onBack}
             />
           }
         />
@@ -91,6 +104,31 @@ describe('SetupScreen', () => {
     expect(await screen.findByRole('button', { name: /在本机创建服务器/ })).toBeInTheDocument()
   })
 
+  it('enters daemon-only connect mode without a tab bar', async () => {
+    const onBack = vi.fn()
+    renderSetup({
+      initialMode: 'connect',
+      initialConnectTab: 'daemon',
+      daemonOnly: true,
+      onBack,
+    })
+
+    expect(screen.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '登录用户' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('配置码')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '接入' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+    expect(onBack).toHaveBeenCalledOnce()
+  })
+
+  it('shows both connect tabs when not logged in', async () => {
+    renderSetup({ initialMode: 'connect', initialConnectTab: 'daemon' })
+
+    expect(screen.getByRole('tab', { name: '登录用户' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '仅配置守护进程' })).toBeInTheDocument()
+    expect(screen.getByLabelText('配置码')).toBeInTheDocument()
+  })
+
   it('goes straight to connect on standard mobile', () => {
     mocks.isTauri.mockReturnValue(false)
     renderSetup()
@@ -108,7 +146,7 @@ describe('SetupScreen', () => {
     fireEvent.change(screen.getByLabelText('服务器地址'), {
       target: { value: ' https://next.example.test/ ' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
     await waitFor(() => expect(onConnect).toHaveBeenCalledWith('https://next.example.test'))
     // 连接页只负责连服务器：账号和密码不在这里出现。
@@ -123,7 +161,7 @@ describe('SetupScreen', () => {
     fireEvent.change(screen.getByLabelText('服务器地址'), {
       target: { value: 'https://next.example.test' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Server unavailable')
   })
@@ -135,7 +173,7 @@ describe('SetupScreen', () => {
     fireEvent.change(screen.getByLabelText('服务器地址'), {
       target: { value: 'https://next.example.test' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('连不上服务器')
     expect(screen.getByLabelText('服务器地址')).toHaveAttribute('aria-invalid', 'true')
@@ -158,9 +196,24 @@ describe('SetupScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: /连接已有服务器/ }))
     fireEvent.click(screen.getByRole('tab', { name: '仅配置守护进程' }))
     fireEvent.change(screen.getByLabelText('配置码'), { target: { value: code } })
-    fireEvent.click(screen.getByRole('button', { name: '连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
     await waitFor(() => expect(mocks.saveConfig).toHaveBeenCalledWith(code))
+  })
+
+  it('shows a Chinese conclusion and copyable detail when the config code fails', async () => {
+    mocks.saveConfig.mockRejectedValue(
+      'code: OperationFailed\nmessage: ComputerDeleted: 电脑已删除',
+    )
+    renderSetup()
+    fireEvent.click(screen.getByRole('button', { name: /连接已有服务器/ }))
+    fireEvent.click(screen.getByRole('tab', { name: '仅配置守护进程' }))
+    fireEvent.change(screen.getByLabelText('配置码'), { target: { value: 'beecodeai_abc' } })
+    fireEvent.click(screen.getByRole('button', { name: '接入' }))
+
+    expect(await screen.findByText('接入失败。')).toBeInTheDocument()
+    expect(screen.getByText(/ComputerDeleted/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument()
   })
 
   it('shows the daemon tab on mobile server builds and routes to the local page', async () => {
@@ -173,7 +226,7 @@ describe('SetupScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: /连接已有服务器/ }))
     fireEvent.click(screen.getByRole('tab', { name: '仅配置守护进程' }))
     fireEvent.change(screen.getByLabelText('配置码'), { target: { value: code } })
-    fireEvent.click(screen.getByRole('button', { name: '连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
     // 手机端守护进程走 Capacitor 插件，不依赖桌面控制面。
     await waitFor(() => expect(mocks.connectDaemon).toHaveBeenCalledWith(code))
