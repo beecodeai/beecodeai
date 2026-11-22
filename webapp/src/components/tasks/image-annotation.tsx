@@ -16,10 +16,12 @@ import {
   IMAGE_ZOOM_BUTTON_STEP,
   imageMaxScale,
   nextDoubleClickScale,
+  type WebKitGestureEvent,
+  wheelZoomCoef,
   wheelZoomFactor,
   zoomTransformAtPoint,
 } from '@/utils/image-zoom'
-import { isTouchPrimary } from '@/utils/platform'
+import { isMacos, isTouchPrimary } from '@/utils/platform'
 import { safeEncode } from './canvas-to-jpeg'
 import { IMAGE_COMPRESS_JPEG_QUALITY, IMAGE_COMPRESS_MAX_EDGE } from './image-compress'
 
@@ -175,26 +177,81 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
     [applyTransform],
   )
 
-  // 桌面滚轮 / 触控板捏合：以光标为中心连续缩放，拦住页面滚动和浏览器缩放。
+  // 桌面滚轮 / 触控板：macOS 两指滚动 = 平移（预览 / Figma 惯例），其他平台滚轮 = 缩放；
+  // 捏合（ctrl+wheel）与 ⌘ / Ctrl + 滚轮 = 缩放。挂在画布区，标题栏上滚不生效。
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
     const onWheel = (event: WheelEvent) => {
-      // 按 deltaY 归一、单次夹到 ±120：鼠标一格 100 ≈ ×1.2，触控板按累计滚动量连续缩放。
-      const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
-      if (factor === 1) return
       event.preventDefault()
       const rect = box.getBoundingClientRect()
       const point = {
         x: event.clientX - (rect.left + rect.width / 2),
         y: event.clientY - (rect.top + rect.height / 2),
       }
-      const current = transformRef.current
-      zoomAtPoint(current.scale * factor, point)
+      // 捏合 / ⌘+滚轮是像素级小步长，用捏合系数；鼠标滚轮整格用滚轮系数。
+      if (event.ctrlKey || event.metaKey) {
+        const factor = wheelZoomFactor(
+          event.deltaY,
+          event.deltaMode,
+          wheelZoomCoef(event.deltaY, event.deltaMode),
+        )
+        if (factor === 1) return
+        zoomAtPoint(transformRef.current.scale * factor, point)
+        return
+      }
+      if (isMacos()) {
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1
+        const current = transformRef.current
+        applyTransform({
+          scale: current.scale,
+          x: current.x - event.deltaX * unit,
+          y: current.y - event.deltaY * unit,
+        })
+        return
+      }
+      const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
+      if (factor === 1) return
+      zoomAtPoint(transformRef.current.scale * factor, point)
     }
     box.addEventListener('wheel', onWheel, { passive: false })
     return () => box.removeEventListener('wheel', onWheel)
-  }, [zoomAtPoint])
+  }, [applyTransform, zoomAtPoint])
+
+  // WebKit 专有捏合事件（Safari / macOS 桌面客户端）：按手指距离 1:1 缩放，
+  // 并阻止页面自身缩放——不处理的话 Safari 会把整个页面放大，图片本身不动。
+  useEffect(() => {
+    // 只在桌面（鼠标 / 触控板）接：iOS 的触摸捏合也会发 gesture 事件，
+    // 接上会和页面自己的双指捏合重复放大。
+    if (!desktopControls) return
+    const box = boxRef.current
+    if (!box) return
+    let baseScale: number | null = null
+    const onGestureStart = (event: WebKitGestureEvent) => {
+      event.preventDefault()
+      baseScale = transformRef.current.scale
+    }
+    const onGestureChange = (event: WebKitGestureEvent) => {
+      event.preventDefault()
+      const rect = box.getBoundingClientRect()
+      zoomAtPoint((baseScale ?? transformRef.current.scale) * (event.scale || 1), {
+        x: event.clientX - (rect.left + rect.width / 2),
+        y: event.clientY - (rect.top + rect.height / 2),
+      })
+    }
+    const onGestureEnd = (event: WebKitGestureEvent) => {
+      event.preventDefault()
+      baseScale = null
+    }
+    box.addEventListener('gesturestart', onGestureStart)
+    box.addEventListener('gesturechange', onGestureChange)
+    box.addEventListener('gestureend', onGestureEnd)
+    return () => {
+      box.removeEventListener('gesturestart', onGestureStart)
+      box.removeEventListener('gesturechange', onGestureChange)
+      box.removeEventListener('gestureend', onGestureEnd)
+    }
+  }, [desktopControls, zoomAtPoint])
 
   // 桌面键盘：空格按住拖动平移；+ / − 缩放，0 适应窗口，1 实际大小。
   useEffect(() => {
@@ -579,7 +636,8 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
     <div
       ref={rootRef}
       tabIndex={-1}
-      className="absolute inset-0 z-40 flex flex-col bg-white outline-none"
+      // select-none：画线 / 平移时不允许选中文字（Safari 需要 -webkit- 前缀，由 Tailwind 一起输出）
+      className="absolute inset-0 z-40 flex select-none flex-col bg-white outline-none"
       // 浮层从视口顶开始盖（含状态栏区域），标题栏要让开安全区
       style={{ paddingTop: 'var(--safe-area-top)' }}
     >

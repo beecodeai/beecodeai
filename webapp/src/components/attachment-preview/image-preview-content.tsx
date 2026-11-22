@@ -38,15 +38,32 @@ import {
   IMAGE_ZOOM_BUTTON_STEP,
   imageMaxScale,
   nextDoubleClickScale,
+  type WebKitGestureEvent,
+  wheelZoomCoef,
   wheelZoomFactor,
   zoomTransformAtPoint,
 } from '@/utils/image-zoom'
-import { isTouchPrimary } from '@/utils/platform'
+import { isMacos, isTouchPrimary } from '@/utils/platform'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
 import { MenuButton } from './preview-menu-button'
 import { buildFileReferenceMarkdown } from './reference-markdown'
 import { ZoomControls } from './zoom-controls'
+
+/**
+ * 预览区的平移边界：内容按左上角为原点平移，放大后最多贴住视口边；没放大时居中。
+ * 内容区按图片适配尺寸建，所以边界就是图片边界，不是预览区边界。
+ */
+function clampPreviewAxis(
+  value: number,
+  wrapperLength: number,
+  contentLength: number,
+  scale: number,
+): number {
+  const scaled = contentLength * scale
+  if (scaled <= wrapperLength) return (wrapperLength - scaled) / 2
+  return Math.min(0, Math.max(wrapperLength - scaled, value))
+}
 
 interface ImagePreviewContentProps {
   url: string
@@ -352,21 +369,29 @@ export function ImagePreviewContent({
       const current = viewRef.current
       if (Math.abs(target - current.scale) < 0.0001) return
       const next = zoomTransformAtPoint(current, point, target)
-      // 内容区按图片适配尺寸建，平移边界就是图片边界：放大后最多贴到图片边缘。
-      const clampAxis = (value: number, wrapperLength: number, contentLength: number) => {
-        const scaled = contentLength * target
-        if (scaled <= wrapperLength) return (wrapperLength - scaled) / 2
-        return Math.min(0, Math.max(wrapperLength - scaled, value))
-      }
       zoom.setTransform(
-        clampAxis(next.x, wrapper.clientWidth, fitRef.current.width),
-        clampAxis(next.y, wrapper.clientHeight, fitRef.current.height),
+        clampPreviewAxis(next.x, wrapper.clientWidth, fitRef.current.width, target),
+        clampPreviewAxis(next.y, wrapper.clientHeight, fitRef.current.height, target),
         target,
         animationTime,
       )
     },
     [],
   )
+
+  /** 双指滚动平移：与拖动同一边界，1:1 跟手。 */
+  const applyPan = useCallback((nextX: number, nextY: number) => {
+    const wrapper = wrapperRef.current
+    const zoom = zoomRef.current
+    if (!wrapper || !zoom || !(fitRef.current.width > 0)) return
+    const scale = viewRef.current.scale
+    zoom.setTransform(
+      clampPreviewAxis(nextX, wrapper.clientWidth, fitRef.current.width, scale),
+      clampPreviewAxis(nextY, wrapper.clientHeight, fitRef.current.height, scale),
+      scale,
+      0,
+    )
+  }, [])
 
   const zoomAboutCenter = useCallback(
     (target: number, animationTime = 120) => {
@@ -377,16 +402,35 @@ export function ImagePreviewContent({
     [applyZoom],
   )
 
-  // 滚轮 / 触控板捏合：按滚动量连续缩放，以光标为中心；拦住页面滚动和浏览器缩放。
+  // 滚轮 / 触控板：macOS 两指滚动 = 平移（预览 / Figma 惯例），其他平台滚轮 = 缩放；
+  // 捏合（ctrl+wheel）与 ⌘ / Ctrl + 滚轮 = 缩放。挂在图片区，工具栏上滚不生效。
   useEffect(() => {
     const wrapper = wrapperRef.current
     if (!wrapper) return
     const onWheel = (event: WheelEvent) => {
-      // 触控板一次滑动是几十个像素级 wheel 事件：按 deltaY 归一、单次夹到 ±120。
-      const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
-      if (factor === 1) return
       event.preventDefault()
       const rect = wrapper.getBoundingClientRect()
+      // 捏合 / ⌘+滚轮是像素级小步长，用捏合系数；鼠标滚轮整格用滚轮系数。
+      if (event.ctrlKey || event.metaKey) {
+        const factor = wheelZoomFactor(
+          event.deltaY,
+          event.deltaMode,
+          wheelZoomCoef(event.deltaY, event.deltaMode),
+        )
+        if (factor === 1) return
+        applyZoom(viewRef.current.scale * factor, {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+        })
+        return
+      }
+      if (isMacos()) {
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1
+        applyPan(viewRef.current.x - event.deltaX * unit, viewRef.current.y - event.deltaY * unit)
+        return
+      }
+      const factor = wheelZoomFactor(event.deltaY, event.deltaMode)
+      if (factor === 1) return
       applyZoom(viewRef.current.scale * factor, {
         x: event.clientX - rect.left,
         y: event.clientY - rect.top,
@@ -394,7 +438,42 @@ export function ImagePreviewContent({
     }
     wrapper.addEventListener('wheel', onWheel, { passive: false })
     return () => wrapper.removeEventListener('wheel', onWheel)
-  }, [applyZoom])
+  }, [applyPan, applyZoom])
+
+  // WebKit 专有捏合事件（Safari / macOS 桌面客户端）：按手指距离 1:1 缩放，
+  // 并阻止页面自身缩放——不处理的话 Safari 会把整个页面放大，图片本身不动。
+  useEffect(() => {
+    // 只在桌面（鼠标 / 触控板）接：iOS 的触摸捏合也会发 gesture 事件，
+    // 接上会和库的触摸捏合重复放大。
+    if (!desktopControls) return
+    const wrapper = wrapperRef.current
+    if (!wrapper) return
+    let baseScale: number | null = null
+    const onGestureStart = (event: WebKitGestureEvent) => {
+      event.preventDefault()
+      baseScale = viewRef.current.scale
+    }
+    const onGestureChange = (event: WebKitGestureEvent) => {
+      event.preventDefault()
+      const rect = wrapper.getBoundingClientRect()
+      applyZoom((baseScale ?? viewRef.current.scale) * (event.scale || 1), {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      })
+    }
+    const onGestureEnd = (event: WebKitGestureEvent) => {
+      event.preventDefault()
+      baseScale = null
+    }
+    wrapper.addEventListener('gesturestart', onGestureStart)
+    wrapper.addEventListener('gesturechange', onGestureChange)
+    wrapper.addEventListener('gestureend', onGestureEnd)
+    return () => {
+      wrapper.removeEventListener('gesturestart', onGestureStart)
+      wrapper.removeEventListener('gesturechange', onGestureChange)
+      wrapper.removeEventListener('gestureend', onGestureEnd)
+    }
+  }, [applyZoom, desktopControls])
 
   // 桌面快捷键：+ / − 缩放，0 适应窗口，1 实际大小；不拦 Ctrl / ⌘（那是浏览器缩放）。
   useEffect(() => {
@@ -563,7 +642,8 @@ export function ImagePreviewContent({
         ref={wrapperRef}
         data-capture-region
         className={cn(
-          'relative flex min-h-0 flex-1 items-center justify-center',
+          // select-none：拖拽平移 / 捏合时不允许选中文字（Safari 需要 -webkit- 前缀，由 Tailwind 一起输出）
+          'relative flex min-h-0 flex-1 select-none items-center justify-center',
           viewScale > 1.01 && 'cursor-grab active:cursor-grabbing',
         )}
         onDoubleClick={desktopControls ? handleDoubleClick : undefined}
@@ -599,16 +679,10 @@ export function ImagePreviewContent({
             pinch={{ step: 5 }}
             onTransform={handleTransform}
           >
-            {({ resetTransform }) => (
-              <div
-                className="flex h-full w-full items-center justify-center"
-                onClick={(event) => {
-                  if (event.target === event.currentTarget) {
-                    resetTransform()
-                    onClose()
-                  }
-                }}
-              >
+            {() => (
+              // 内层 transform 容器是 100%×100%，点空白的 target 永远不是外层，
+              // 之前那段「点空白关闭」不可达，已删除（关预览走 ✕ 与 Esc）。
+              <div className="flex h-full w-full items-center justify-center">
                 <TransformComponent
                   wrapperStyle={{ width: '100%', height: '100%' }}
                   // 图片尺寸量出来后内容区就是适配尺寸：库的平移边界按图片算，放大后拖不到图片外。

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   clampImageScale,
+  IMAGE_PINCH_ZOOM_COEF,
   IMAGE_SCALE_FLOOR,
+  IMAGE_WHEEL_ZOOM_COEF,
   imageMaxScale,
   imageZoomPercent,
+  isWheelNotch,
   nextDoubleClickScale,
+  wheelZoomCoef,
   wheelZoomFactor,
   zoomTransformAtPoint,
 } from '@/utils/image-zoom'
@@ -73,6 +77,34 @@ describe('zoomTransformAtPoint', () => {
   })
 })
 
+describe('isWheelNotch', () => {
+  it('整格滚轮（Windows 100/120、Linux 53）判成鼠标', () => {
+    expect(isWheelNotch(100)).toBe(true)
+    expect(isWheelNotch(120)).toBe(true)
+    expect(isWheelNotch(-53)).toBe(true)
+  })
+
+  it('像素级小步长（macOS 触控板 / 精密鼠标 4px）判成触控板', () => {
+    expect(isWheelNotch(4)).toBe(false)
+    expect(isWheelNotch(12.5)).toBe(false)
+    expect(isWheelNotch(-49)).toBe(false)
+    expect(isWheelNotch(0)).toBe(false)
+  })
+
+  it('行 / 页模式的整格跳也判成鼠标', () => {
+    expect(isWheelNotch(3, 1)).toBe(true)
+    expect(isWheelNotch(1, 2)).toBe(true)
+  })
+})
+
+describe('wheelZoomCoef', () => {
+  it('鼠标整格用滚轮系数，像素级用捏合系数', () => {
+    expect(wheelZoomCoef(100)).toBe(IMAGE_WHEEL_ZOOM_COEF)
+    expect(wheelZoomCoef(4)).toBe(IMAGE_PINCH_ZOOM_COEF)
+    expect(wheelZoomCoef(3, 1)).toBe(IMAGE_WHEEL_ZOOM_COEF)
+  })
+})
+
 describe('wheelZoomFactor', () => {
   it('鼠标一格 deltaY=100 约 ×1.2', () => {
     expect(wheelZoomFactor(-100, 0)).toBeCloseTo(1.1972, 3)
@@ -83,6 +115,14 @@ describe('wheelZoomFactor', () => {
     expect(wheelZoomFactor(-10, 0)).toBeCloseTo(1.0181, 3)
     expect(wheelZoomFactor(0, 0)).toBe(1)
     expect(wheelZoomFactor(Number.NaN, 0)).toBe(1)
+  })
+
+  it('捏合系数比滚轮大 10 倍：20 个 deltaY=-3 的事件能到 2.95 倍', () => {
+    // 现状（滚轮系数）只放大 11%，同一段手势几乎没动——这就是「捏合太慢」的根因。
+    expect(Math.exp(3 * 20 * IMAGE_WHEEL_ZOOM_COEF)).toBeCloseTo(1.114, 3)
+    const pinch = wheelZoomFactor(-3, 0, IMAGE_PINCH_ZOOM_COEF)
+    expect(pinch).toBeCloseTo(1.0555, 3)
+    expect(pinch ** 20).toBeCloseTo(2.945, 2)
   })
 
   it('行 / 页模式换算成像素，单次夹到 ±120', () => {

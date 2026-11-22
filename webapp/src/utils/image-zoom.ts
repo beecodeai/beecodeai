@@ -24,6 +24,45 @@ export function imageMaxScale(naturalWidth: number, displayedWidth: number): num
 /** 工具栏 − / + 按钮每档的缩放倍率。 */
 export const IMAGE_ZOOM_BUTTON_STEP = 1.25
 
+/**
+ * 鼠标滚轮一格的缩放系数：deltaY = 100 时约 ×1.2。
+ *
+ * 形参说明见 wheelZoomFactor。
+ */
+export const IMAGE_WHEEL_ZOOM_COEF = 0.0018
+
+/**
+ * 触控板捏合的缩放系数（比鼠标滚轮大一个数量级）。
+ *
+ * 触控板捏合的 deltaY 是像素级小步长（macOS 上常见 0.1～10），和鼠标滚轮整格 100
+ * 不是同一量级；用滚轮系数时「一次完整捏合还不到一格滚轮」，手感就是没动。×10 与
+ * d3-zoom 对 ctrlKey 的处理（ctrlKey ? ×10 : ×1）一致。
+ */
+export const IMAGE_PINCH_ZOOM_COEF = 0.018
+
+/** 单次事件最多按 120 单位算，避免一次大滚动直接冲到上限。 */
+const WHEEL_DELTA_LIMIT = 120
+
+/**
+ * 鼠标滚轮是「整格」跳，触控板 / 精密鼠标是像素级小步长。
+ *
+ * 有刻度的滚轮：Windows / Linux 的 deltaY = 100（部分 53）、Firefox 行模式 deltaMode = 1；
+ * 像素级：macOS 的触控板与精密鼠标都是 deltaMode = 0 的小步长。阈值 50 落在两者的空档里。
+ */
+export function isWheelNotch(deltaY: number, deltaMode = 0): boolean {
+  return deltaMode !== 0 || Math.abs(deltaY) >= 50
+}
+
+/**
+ * 缩放时该用哪档系数：整格（鼠标滚轮）用滚轮系数，像素级（触控板捏合 / ⌘+滚轮）用捏合系数。
+ *
+ * 不按「设备」判断——滚动事件里没有设备信息（WheelEvent 没有 pointerType，WebKit 的
+ * hasPreciseScrollingDeltas 也不进 DOM），只能按事件形态分。
+ */
+export function wheelZoomCoef(deltaY: number, deltaMode = 0): number {
+  return isWheelNotch(deltaY, deltaMode) ? IMAGE_WHEEL_ZOOM_COEF : IMAGE_PINCH_ZOOM_COEF
+}
+
 /** 把缩放倍数限制在「适应窗口（1 倍）～ 上限」之间（大图上限是原图 1:1，小图是 4 倍）。 */
 export function clampImageScale(scale: number, maxScale: number): number {
   if (!Number.isFinite(scale)) return 1
@@ -78,13 +117,20 @@ export function zoomTransformAtPoint(
  * 触控板一次滑动会产生几十个像素级 wheel 事件，必须按 deltaY 累计；鼠标一格
  * deltaY≈100 时倍率约 ×1.2。deltaMode：0=像素、1=行、2=页；单次夹到 ±120，
  * 避免一次大滚动直接冲到上限。
+ *
+ * coef 由调用方按事件形态给（见 wheelZoomCoef）：鼠标滚轮用 IMAGE_WHEEL_ZOOM_COEF，
+ * 触控板捏合 / ⌘+滚轮用 IMAGE_PINCH_ZOOM_COEF。
  */
-export function wheelZoomFactor(deltaY: number, deltaMode = 0): number {
+export function wheelZoomFactor(
+  deltaY: number,
+  deltaMode = 0,
+  coef = IMAGE_WHEEL_ZOOM_COEF,
+): number {
   const unit = deltaMode === 1 ? 33 : deltaMode === 2 ? 800 : 1
   const raw = deltaY * unit
   if (!Number.isFinite(raw) || raw === 0) return 1
-  const delta = Math.max(-120, Math.min(120, raw))
-  return Math.exp(-delta * 0.0018)
+  const delta = Math.max(-WHEEL_DELTA_LIMIT, Math.min(WHEEL_DELTA_LIMIT, raw))
+  return Math.exp(-delta * coef)
 }
 
 /**
@@ -94,4 +140,24 @@ export function wheelZoomFactor(deltaY: number, deltaMode = 0): number {
 export function nextDoubleClickScale(scale: number, nativeScale: number, maxScale: number): number {
   if (scale > 1.01) return 1
   return nativeScale > 1.001 ? nativeScale : Math.min(2, maxScale)
+}
+
+/**
+ * WebKit 专有的触控板捏合事件（Safari 与 macOS 桌面客户端）。
+ *
+ * 只在多指触控的捏合时出现，鼠标永远触发不了；Chromium 用 ctrl+wheel 当捏合的替身。
+ * 事件里的 scale 是「相对手势开始的倍数」，所以缩放目标 = 手势起始倍数 × scale。
+ */
+export interface WebKitGestureEvent extends Event {
+  readonly scale: number
+  readonly clientX: number
+  readonly clientY: number
+}
+
+declare global {
+  interface HTMLElementEventMap {
+    gesturestart: WebKitGestureEvent
+    gesturechange: WebKitGestureEvent
+    gestureend: WebKitGestureEvent
+  }
 }

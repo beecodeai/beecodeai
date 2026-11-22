@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { ToolUseBlockView } from '@/components/chat/blocks/tool-use-block-view'
 import { ReadToolView } from '@/components/chat/file-tool-views'
 
-vi.mock('@/utils/platform', () => ({ isCapacitor: () => false, isTouchPrimary: () => true }))
+vi.mock('@/utils/platform', () => ({
+  isCapacitor: () => false,
+  isMacos: () => false,
+  isTouchPrimary: () => true,
+}))
 vi.mock('@/lib/shiki', () => ({
   SHIKI_MAX_INPUT_LENGTH: 100 * 1024,
   getHighlighter: () => Promise.resolve(null),

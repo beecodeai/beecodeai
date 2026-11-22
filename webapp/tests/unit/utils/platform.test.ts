@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isCapacitor, isTauri, isTouchPrimary } from '@/utils/platform'
+import { isCapacitor, isMacos, isTauri, isTouchPrimary } from '@/utils/platform'
 
 afterEach(() => {
   delete (window as { Capacitor?: unknown }).Capacitor
@@ -27,6 +27,37 @@ describe('isTauri', () => {
     expect(isTauri()).toBe(false)
     ;(globalThis as { isTauri?: boolean }).isTauri = false
     expect(isTauri()).toBe(false)
+  })
+})
+
+describe('isMacos', () => {
+  it('macOS 浏览器 / WKWebView 的 platform 是 MacIntel', () => {
+    vi.stubGlobal('navigator', {
+      platform: 'MacIntel',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    })
+    expect(isMacos()).toBe(true)
+  })
+
+  it('platform 被改写时用 UA 兜底', () => {
+    vi.stubGlobal('navigator', {
+      platform: '',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    })
+    expect(isMacos()).toBe(true)
+  })
+
+  it('Windows / Linux 返回 false', () => {
+    vi.stubGlobal('navigator', {
+      platform: 'Win32',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    })
+    expect(isMacos()).toBe(false)
+    vi.stubGlobal('navigator', {
+      platform: 'Linux x86_64',
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
+    })
+    expect(isMacos()).toBe(false)
   })
 })
 

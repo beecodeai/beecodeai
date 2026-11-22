@@ -22,7 +22,11 @@ vi.mock('@/services/agent-client', () => ({
   }),
 }))
 
-vi.mock('@/utils/platform', () => ({ isCapacitor: () => true, isTouchPrimary: () => true }))
+vi.mock('@/utils/platform', () => ({
+  isCapacitor: () => true,
+  isMacos: () => false,
+  isTouchPrimary: () => true,
+}))
 vi.mock('@/utils/open-link', () => ({
   openAttachment: vi.fn(),
   openLink: vi.fn(),
