@@ -90,10 +90,9 @@ export function computeDaemonCpuQuotaPercent(cpuQuotaPercent: number, cpuCores: 
 
 function withInstallGuidance(action: string, error: unknown): Error {
   const detail = error instanceof Error ? error.message : String(error)
-  return new Error(
-    `无法${action} Linux daemon 服务：${detail}；请先执行 beecodeai daemon install`,
-    { cause: error },
-  )
+  return new Error(`无法${action} Linux 接入器服务：${detail}；请先执行 beecodeai daemon install`, {
+    cause: error,
+  })
 }
 
 export function generateServiceFile(

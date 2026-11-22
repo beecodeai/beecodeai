@@ -24,11 +24,11 @@ function mapDaemonReadError(error: unknown): never {
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', '工作区文件所在电脑离线')
   if (error.code === 'DaemonTimeout') throw new RpcError('DaemonTimeout', '工作区文件响应超时')
-  throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应')
+  throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的工作区文件响应')
 }
 
 function invalidDaemonResponse(): never {
-  throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应')
+  throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的工作区文件响应')
 }
 
 /** 只有 daemon 明确声明 Accept-Ranges: bytes 才向客户端声明能力。 */
@@ -178,7 +178,7 @@ async function deliverFullWorkfile(
   const sizeBytes = Number(sizeHeader)
   if (!response.body || sizeHeader === null || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
     await cancelBody(response)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应头')
+    throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的工作区文件响应头')
   }
   const acceptRanges = daemonAcceptsRanges(response)
   const base = {

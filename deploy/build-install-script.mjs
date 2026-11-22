@@ -33,7 +33,7 @@ function readErrorCodes(installerDir) {
 
 /**
  * 安装器的码必须是字面量且来自码表；只有运行时动态取值的地方（fail 转发、
- * wait_ready 的阶段、守护进程的 DAEMON_CODE）用变量。注释行不参与校验。
+ * wait_ready 的阶段、接入器的 DAEMON_CODE）用变量。注释行不参与校验。
  */
 export function assertErrorCodes(template, codes, label = "install-quick.sh") {
 	for (const line of template.split("\n")) {
@@ -60,7 +60,7 @@ export const INCLUDES = Object.freeze([
 	{ marker: "# __INCLUDE_REPORT__", file: "report.sh", title: "上报与失败处理" },
 	{ marker: "# __INCLUDE_INSTALL_DOCKER__", file: "install-docker.sh", title: "容器引擎安装" },
 	{ marker: "# __INCLUDE_COMPOSE_STACK__", file: "compose-stack.sh", title: "镜像引用、compose 生成与起服务" },
-	{ marker: "# __INCLUDE_DAEMON_INSTALL__", file: "daemon-install.sh", title: "本机守护进程安装" },
+	{ marker: "# __INCLUDE_DAEMON_INSTALL__", file: "daemon-install.sh", title: "本机接入器安装" },
 ]);
 
 /** 读出全部内联源文件，按 marker 索引；构建与测试共用，避免各自维护一份清单。 */

@@ -347,13 +347,13 @@ export function OnboardingPage({ className }: { className?: string }) {
       })
       .catch((error) => {
         if (cancelled) return
-        // 守护进程短暂不可达是可恢复状态：不写表单红字，显示「连接中」+ 重试。
+        // 接入器短暂不可达是可恢复状态：不写表单红字，显示「接入中」+ 重试。
         if (isSdkError(error) && error.code === 'ComputerOffline') {
           setConfigConnecting(true)
           setConfigError('')
           return
         }
-        // 非连接类错误（Key/模型等）必须清掉「连接中」，否则会被它永久盖住。
+        // 非连接类错误（Key/模型等）必须清掉「接入中」，否则会被它永久盖住。
         setConfigConnecting(false)
         setConfigError(errorText(error))
       })

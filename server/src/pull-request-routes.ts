@@ -659,7 +659,7 @@ const list: RpcHandler = async (ctx, raw) => {
   const items = result.items.map((item) => {
     const ref = resolvePullRequestUrl(item.canonicalUrl)
     if (!ref)
-      throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的变更链接', {
+      throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的变更链接', {
         canonicalUrl: item.canonicalUrl,
       })
     return { ...item, canonicalUrl: ref.canonicalUrl }

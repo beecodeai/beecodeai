@@ -1,7 +1,7 @@
 import type { Command } from 'commander'
 
 export const PUBLIC_COMMAND_DEFINITIONS = [
-  { name: 'daemon', description: '管理 daemon 服务' },
+  { name: 'daemon', description: '管理接入器服务' },
   { name: 'repo', description: '项目管理' },
   { name: 'task', description: '任务管理' },
   { name: 'comment', description: '评论管理' },
@@ -11,7 +11,7 @@ export const PUBLIC_COMMAND_DEFINITIONS = [
   { name: 'attachment', description: '附件管理' },
   { name: 'workfile', description: '工作区文件实时引用' },
   { name: 'credential', description: 'Credential 管理' },
-  { name: 'heavy', description: '管理 heavy workload（由本机 Daemon 执行）' },
+  { name: 'heavy', description: '管理 heavy workload（由本机接入器执行）' },
   { name: 'model-provider', description: '模型供应商管理' },
   { name: 'memory', description: '维护长期记忆（记录 / 审批 / 查询 / 删除 / 恢复）' },
   { name: 'team', description: '团队与成员管理' },

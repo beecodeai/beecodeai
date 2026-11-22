@@ -20,7 +20,7 @@ export interface CloudAnnouncement {
 export interface CloudManifest {
   contact?: CloudContact | null
   announcement?: CloudAnnouncement | null
-  /** 最新发布的服务端 buildId；只用于判断服务器是否落后，不用于客户端/守护进程升级。 */
+  /** 最新发布的服务端 buildId；只用于判断服务器是否落后，不用于客户端/接入器升级。 */
   latestBuildId?: string | null
 }
 

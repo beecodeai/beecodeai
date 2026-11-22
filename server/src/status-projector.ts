@@ -44,7 +44,7 @@ export class StatusProjector {
           computerId: report.computerId,
         })
       if (computer.instanceId !== report.instanceId)
-        throw new RpcError('DaemonInstanceSuperseded', 'Daemon 实例已不是当前实例')
+        throw new RpcError('DaemonInstanceSuperseded', '接入器实例已不是当前实例')
 
       const at = Date.now()
       if (report.reportSeq <= computer.lastReportSeq) {
@@ -57,7 +57,7 @@ export class StatusProjector {
 
       const found = new Set(report.sessions.map((item) => item.sessionId))
       if (found.size !== report.sessions.length)
-        throw new RpcError('InvalidDaemonResponse', 'Daemon 上报的状态清单包含重复项')
+        throw new RpcError('InvalidDaemonResponse', '接入器上报的状态清单包含重复项')
       const center = await tx
         .select({
           id: sessions.id,
@@ -67,7 +67,7 @@ export class StatusProjector {
         .from(sessions)
         .where(eq(sessions.computerId, report.computerId))
       if (report.sessions.some((item) => !center.some((row) => row.id === item.sessionId)))
-        throw new RpcError('InvalidDaemonResponse', 'Daemon 上报的状态清单包含不属于该电脑的对话')
+        throw new RpcError('InvalidDaemonResponse', '接入器上报的状态清单包含不属于该电脑的对话')
 
       const nextStatus = new Map(report.sessions.map((item) => [item.sessionId, item.lastStatus]))
       for (const row of center) {

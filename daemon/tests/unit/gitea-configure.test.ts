@@ -935,9 +935,7 @@ describe('用户可见 message 收敛：命令与绝对路径只进日志', () =
       await startGiteaConfigure(configureInput(), options)
       const status = await settle(options)
       const warning = status.messages.find((m) => m.code === 'gitea_tea_missing')
-      expect(warning?.message).toBe(
-        'tea 未安装，PR 功能不可用（tea 安装失败，请重试或升级 Daemon）',
-      )
+      expect(warning?.message).toBe('tea 未安装，PR 功能不可用（tea 安装失败，请重试或升级接入器）')
       expect(warning?.message).not.toMatch(ABS_PATH_RE)
       const warnIncludes = (needle: string) =>
         warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))

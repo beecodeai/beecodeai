@@ -60,7 +60,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
     .option(
       '--context-compaction-percent <n>',
-      '上下文压缩阈值（30–90；不填按 daemon 默认；部分 runtime 引擎上限低于 90，会话按上限收口；agent get 返回配置值/null）',
+      '上下文压缩阈值（30–90；不填按接入器默认；部分 runtime 引擎上限低于 90，会话按上限收口；agent get 返回配置值/null）',
     )
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')
@@ -115,7 +115,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
     .option(
       '--context-compaction-percent <n>',
-      '上下文压缩阈值（30–90；不填按 daemon 默认；部分 runtime 引擎上限低于 90，会话按上限收口；agent get 返回配置值/null）',
+      '上下文压缩阈值（30–90；不填按接入器默认；部分 runtime 引擎上限低于 90，会话按上限收口；agent get 返回配置值/null）',
     )
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')

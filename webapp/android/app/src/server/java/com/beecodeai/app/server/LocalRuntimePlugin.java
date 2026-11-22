@@ -26,7 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
- * 手机服务端版的控制面桥：WebView 里的「本机」页通过它读取/操作本机服务端与守护进程。
+ * 手机服务端版的控制面桥：WebView 里的「本机」页通过它读取/操作本机服务端与接入器。
  *
  * 只在 server flavor 里编译；MainActivity 用 Class.forName 反射注册，标准版没有这个类，
  * WebView 用 Capacitor.isPluginAvailable('LocalRuntime') 判断能力，不靠平台猜测。
@@ -38,10 +38,10 @@ import java.nio.file.Files;
 public class LocalRuntimePlugin extends Plugin {
     private static final String TAG = "BeeLocalRuntime";
     private static final int HOST_LOG_CAP_BYTES = 5 * 1024 * 1024;
-    /** 刚拉起接入器的宽限期：本地状态还没发布时按「连接中」显示，不误报未连接。 */
+    /** 刚拉起接入器的宽限期：本地状态还没发布时按「接入中」显示，不误报未接入。 */
     /**
      * 刚拉起接入器后的宽限期：服务端上一条隧道要等超时才会让位，重连可能失败一两次；
-     * 这段时间一律显示「连接中」，不把还在连误报成连不上。
+     * 这段时间一律显示「接入中」，不把还在连误报成连不上。
      */
     private static final long CONNECT_GRACE_MS = 45_000;
 
@@ -67,7 +67,7 @@ public class LocalRuntimePlugin extends Plugin {
         result.put("server", server);
 
         // 服务进程重启后静态状态会回到「未配置」；已有 daemon 配置时按「已停止」返回，
-        // 不能把配置过的守护进程说成没配置过。
+        // 不能把配置过的接入器说成没配置过。
         String daemonState = ServerRuntimeService.daemonState;
         int daemonComputerId = ServerRuntimeService.daemonComputerId;
         if (ServerRuntimeService.DAEMON_UNCONFIGURED.equals(daemonState)) {
@@ -125,9 +125,9 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void stopServer(PluginCall call) {
-        // 「停止」是停整个本机服务：先停守护进程，再停 PG / Server。
-        // stopRuntime 的 killChildren 明确把守护进程排除在外（它是独立进程），
-        // 不先停就会留下一份还在跑、还连着已停服务的守护进程。
+        // 「停止」是停整个本机服务：先停接入器，再停 PG / Server。
+        // stopRuntime 的 killChildren 明确把接入器排除在外（它是独立进程），
+        // 不先停就会留下一份还在跑、还连着已停服务的接入器。
         ServerRuntimeService.stopDaemon();
         ServerRuntimeService.stopRuntime();
         getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
@@ -142,7 +142,7 @@ public class LocalRuntimePlugin extends Plugin {
     public void connectDaemon(PluginCall call) {
         String raw = call.getString("code");
         String code = raw == null ? "" : raw.trim();
-        // 只有用户主动接入（接入配置页）才切接入模式；本机服务器给自己的守护进程写配置时
+        // 只有用户主动接入（接入配置页）才切接入模式；本机服务器给自己的接入器写配置时
         // 传 host=server，不能把手机切成接入模式。
         String host = call.getString("host", "daemon");
         DaemonConnection.Config config;
@@ -202,7 +202,7 @@ public class LocalRuntimePlugin extends Plugin {
                     if (!name.isEmpty()) lastComputerName = name;
                     link = body.optBoolean("online", false) ? "online" : localLink();
                 } catch (org.json.JSONException parseError) {
-                    // 响应不是预期结构：按查不到处理，不谎称已连接。
+                    // 响应不是预期结构：按查不到处理，不谎称已接入。
                     link = localLink();
                 }
             } else {
@@ -270,7 +270,7 @@ public class LocalRuntimePlugin extends Plugin {
 
     /**
      * 没有服务端在线结论时的本地判断：registering 是还在连，retrying 是上次失败、等下次
-     * 重试（按未连接展示），blocked 是被拒；刚拉起接入器的宽限期内按连接中显示，不把
+     * 重试（按未接入展示），blocked 是被拒；刚拉起接入器的宽限期内按接入中显示，不把
      * 「还没连上」误报成「连不上」。
      */
     private String localLink() {
@@ -278,14 +278,14 @@ public class LocalRuntimePlugin extends Plugin {
         if ("deleted".equals(register)) return "deleted";
         if ("superseded".equals(register)) return "superseded";
         if ("blocked".equals(register) || "configuration_error".equals(register)) return "blocked";
-        // 刚拉起接入器的一小段时间内，无论注册处于哪一步都按连接中显示：
+        // 刚拉起接入器的一小段时间内，无论注册处于哪一步都按接入中显示：
         // 第一次注册可能因为上一条隧道还没超时而失败一次，那不是「连不上」。
         long startedAt = ServerRuntimeService.daemonStartedAt;
         if (ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState)
                 && startedAt > 0 && System.currentTimeMillis() - startedAt < CONNECT_GRACE_MS)
             return "connecting";
         if ("registered".equals(register) || "registering".equals(register)) return "connecting";
-        // retrying = 上次失败、在退避等待：用户要看到「未连接」，否则服务器不可达时永远在转圈。
+        // retrying = 上次失败、在退避等待：用户要看到「未接入」，否则服务器不可达时永远在转圈。
         return "offline";
     }
 
@@ -298,21 +298,21 @@ public class LocalRuntimePlugin extends Plugin {
         }
     }
 
-    /** 启动已配置的守护进程；服务器可以没在跑。 */
+    /** 启动已配置的接入器；服务器可以没在跑。 */
     @PluginMethod
     public void startDaemon(PluginCall call) {
         ServerRuntimeService.startDaemonOnly(getContext());
         call.resolve();
     }
 
-    /** 只停守护进程，本机服务器不动。 */
+    /** 只停接入器，本机服务器不动。 */
     @PluginMethod
     public void stopDaemon(PluginCall call) {
         ServerRuntimeService.stopDaemon();
         call.resolve();
     }
 
-    /** 退出服务器：停守护进程并删掉配置码 / 守护进程配置，下次不会按旧码连回。 */
+    /** 退出服务器：停接入器并删掉配置码 / 接入器配置，下次不会按旧码连回。 */
     @PluginMethod
     public void uninstallDaemon(PluginCall call) {
         ServerRuntimeService.uninstallDaemon(getContext());
@@ -425,7 +425,7 @@ public class LocalRuntimePlugin extends Plugin {
         return new File(root, ".installed").isFile() && new File(root, "usr/bin/node").isFile();
     }
 
-    /** 已配置守护进程的 serverUrl；没有配置返回 null。 */
+    /** 已配置接入器的 serverUrl；没有配置返回 null。 */
     private String configuredServerUrl() {
         File config = new File(getContext().getFilesDir(), "data/daemon/daemon-config.json");
         if (!config.isFile()) return null;

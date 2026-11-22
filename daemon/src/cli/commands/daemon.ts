@@ -301,7 +301,7 @@ export function windowsDeployment(
   const resolved = fromMarker || fromInstallRoot
   if (resolved) return resolved
   throw operationFailed(
-    `Windows daemon 命令需要部署代号：已尝试 BEECODEAI_ENV、${markerPath}、安装目录名 BeeCodeAI-<代号>；请设置 BEECODEAI_ENV 或用 --deployment 指定`,
+    `Windows 上需要部署代号：已尝试 BEECODEAI_ENV、${markerPath}、安装目录名 BeeCodeAI-<代号>；请设置 BEECODEAI_ENV 或用 --deployment 指定`,
   )
 }
 
@@ -367,7 +367,7 @@ export function humanizeWindowsDaemonStatus(data: Record<string, unknown>): stri
   if (typeof data.port_error === 'string') lines.push(`端口: ${data.port_error}`)
   if (typeof data.http_error === 'string') lines.push(`HTTP: ${data.http_error}`)
   if (data.httpStatus !== undefined) lines.push(`HTTP 状态: ${data.httpStatus}`)
-  lines.push('错误来源: logs/daemon.log（守护进程）与 logs/desktop.log（桌面端）')
+  lines.push('错误来源: logs/daemon.log（接入器）与 logs/desktop.log（桌面端）')
   return lines
 }
 
@@ -376,7 +376,7 @@ export function humanizeWindowsDaemonStatus(data: Record<string, unknown>): stri
  *
  * 桌面端是该部署独立的 systemd oneshot + timer：桌面端在线 = timer active；桌面端版本 =
  * libexec 副本跑 `version` 的构建号；桌面端最近错误 = 最近一次 tick 的 systemd Result/日志摘要；
- * 守护进程的「升级进行中」看 `daemonBinary.upgradePending`。
+ * 接入器的「升级进行中」看 `daemonBinary.upgradePending`。
  */
 export function humanizeLinuxDaemonStatus(data: Record<string, unknown>): string[] {
   const lines = [`服务: ${data.service}`, `状态: ${data.active ? '运行中' : '未运行'}`]
@@ -393,7 +393,7 @@ export function humanizeLinuxDaemonStatus(data: Record<string, unknown>): string
     if (desktop.lastError) lines.push(`桌面端最近错误: ${desktop.lastError}`)
   }
   const daemonBinary = data.daemonBinary as { upgradePending?: boolean } | undefined
-  if (daemonBinary?.upgradePending) lines.push('Daemon: 升级进行中')
+  if (daemonBinary?.upgradePending) lines.push('接入器: 升级进行中')
   if (data.port) {
     lines.push(`端口: ${data.port}`)
     lines.push(`构建: ${data.buildId ?? '开发构建'}`)
@@ -641,7 +641,7 @@ async function readInstallConfigIfPresent(configPath: string): Promise<{
   const current = await readOptionalComputerConfig(configPath)
   if (!current.exists) return null
   if (!current.valid) {
-    throw operationFailed(`无法安装桌面端：现有 Daemon 配置无效（${current.issues.join('; ')}）`)
+    throw operationFailed(`无法安装桌面端：现有接入器配置无效（${current.issues.join('; ')}）`)
   }
   return current.config
 }
@@ -679,7 +679,7 @@ export interface DesktopExecutableResolution {
 /**
  * Linux 桌面端二进制来源解析（§7.1）：① --desktop-executable ② BEECODEAI_DESKTOP_BINARY
  * ③ 与 daemon 同目录的 beecodeai-desktop ④ 已装 libexec（仅当 `version` 可读且值 ==
- * 当前 daemon buildId）。都取不到明确失败，绝不静默复用旧副本。
+ * 当前接入器 buildId）。都取不到明确失败，绝不静默复用旧副本。
  */
 export function resolveDesktopExecutable(input: {
   explicit?: string
@@ -707,7 +707,7 @@ export function resolveDesktopExecutable(input: {
     return { executable: installed, source: 'installed' }
   }
   throw operationFailed(
-    `无法解析桌面端二进制：已尝试 --desktop-executable、BEECODEAI_DESKTOP_BINARY、${adjacent} 与已装 ${installed}（要求 version == 当前 daemon buildId ${input.buildId ?? '未知'}）；请显式传入 --desktop-executable`,
+    `无法解析桌面端二进制：已尝试 --desktop-executable、BEECODEAI_DESKTOP_BINARY、${adjacent} 与已装 ${installed}（要求 version == 当前接入器 buildId ${input.buildId ?? '未知'}）；请显式传入 --desktop-executable`,
   )
 }
 
@@ -749,13 +749,13 @@ export async function ensureHostLaunchDaemonActive(
   privileged: boolean,
   warn: (message: string) => void,
 ): Promise<boolean> {
-  // host 激活是尽力而为：daemon 已启动健康，host 是独立定时进程，失败只告警不拖挂命令。
+  // host 激活是尽力而为：接入器已启动健康，host 是独立定时进程，失败只告警不拖挂命令。
   let ensured: boolean
   try {
     ensured = await macOSDesktopService(deployment, privileged).ensureActive()
   } catch (error) {
     warn(
-      `warning: 桌面端 LaunchDaemon 启动失败，daemon 已启动（${error instanceof Error ? error.message : String(error)}）；可重跑 beecodeai daemon start 或 beecodeai daemon install`,
+      `warning: 桌面端 LaunchDaemon 启动失败，接入器已启动（${error instanceof Error ? error.message : String(error)}）；可重跑 beecodeai daemon start 或 beecodeai daemon install`,
     )
     return false
   }
@@ -772,7 +772,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   // daemon run [--port PORT]
   daemon
     .command('run')
-    .description('前台运行 daemon（开发用）')
+    .description('前台运行接入器（开发用）')
     .option('-p, --port <port>', '显式监听端口（缺省由 OS 随机分配）')
     .action(async (opts: { port?: string }) => {
       await runtime.runDaemon(opts.port)
@@ -852,8 +852,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
 
   daemon
     .command('install')
-    .description('安装 daemon；安装与运行分离，--no-start 只安装不启动')
-    .option('--config <config>', 'Daemon 安装配置')
+    .description('安装接入器；安装与运行分离，--no-start 只安装不启动')
+    .option('--config <config>', '接入器安装配置')
     .option(
       '--deployment <code>',
       '本机部署代号（安装时必填；Windows Desktop 由 BEECODEAI_ENV 提供）',
@@ -1104,7 +1104,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         } else {
           const existing = await readOptionalComputerConfig(configPath)
           if (existing.exists && !existing.valid) {
-            throw operationFailed(`现有 Daemon 配置无效：${existing.issues.join('; ')}`)
+            throw operationFailed(`现有接入器配置无效：${existing.issues.join('; ')}`)
           }
           installBinary()
           // 无 --config 的安装只负责落盘与注册；--no-start（安装器默认）不启动、不等健康。
@@ -1128,7 +1128,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   // daemon uninstall
   daemon
     .command('uninstall')
-    .description('卸载 daemon 系统服务')
+    .description('卸载接入器系统服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
         output(
@@ -1171,7 +1171,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   // daemon start
   daemon
     .command('start')
-    .description('启动 daemon 服务')
+    .description('启动接入器服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
         output(
@@ -1211,7 +1211,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   // daemon stop
   daemon
     .command('stop')
-    .description('停止 daemon 服务')
+    .description('停止接入器服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
         output(
@@ -1242,7 +1242,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   // daemon restart
   daemon
     .command('restart')
-    .description('重启 daemon 服务')
+    .description('重启接入器服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
         output(
@@ -1282,7 +1282,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   // daemon status
   daemon
     .command('status')
-    .description('查看 daemon 状态')
+    .description('查看接入器状态')
     .option('--port <port>', '显式端口；缺省读本部署 daemon.runtime.json')
     .action(async (opts: { port?: string }) => {
       const deployment =
@@ -1357,7 +1357,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
               statusData.httpStatus = response.status
             }
           } catch {
-            statusData.http_error = `无法连接 daemon (端口 ${port})`
+            statusData.http_error = `无法连接接入器 (端口 ${port})`
           }
         } else if (serviceStatus.active) {
           statusData.port_error = '运行端口未发布（daemon.runtime.json 不存在）'
@@ -1384,7 +1384,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
             if (desktop.lastError) write(`桌面端最近错误: ${desktop.lastError}`)
           }
           const daemonBinary = d.daemonBinary as { upgradePending?: boolean } | undefined
-          if (daemonBinary?.upgradePending) write('Daemon: 升级进行中')
+          if (daemonBinary?.upgradePending) write('接入器: 升级进行中')
           if (d.port !== undefined) write(`端口: ${d.port}`)
           if (d.buildId) write(`构建: ${d.buildId}`)
           if (d.port_error) write(`端口: ${d.port_error}`)
@@ -1441,7 +1441,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
               statusData.httpStatus = response.status
             }
           } catch {
-            statusData.http_error = `无法连接 daemon (端口 ${port})`
+            statusData.http_error = `无法连接接入器 (端口 ${port})`
           }
         }
       }
@@ -1456,7 +1456,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
   // daemon logs [-n N] [-f]
   daemon
     .command('logs')
-    .description('查看 daemon 日志')
+    .description('查看接入器日志')
     .option('-n, --lines <n>', '显示行数', '50')
     .option('-f, --follow', '实时跟踪日志')
     .action(async (opts: { lines: string; follow?: boolean }) => {

@@ -145,7 +145,7 @@ function rethrowDaemonError(error: unknown): never {
     throw new RpcError('ComputerOffline', error.message, error.data)
   if (error.code === 'InvalidDaemonResponse')
     throw new RpcError('InvalidDaemonResponse', error.message, error.data)
-  throw new RpcError('OutcomeUnknown', 'Daemon 操作结果未知')
+  throw new RpcError('OutcomeUnknown', '接入器操作结果未知')
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
@@ -235,7 +235,7 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
       sizeBytes < 0
     ) {
       await response.body?.cancel().catch(() => undefined)
-      throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的技能响应头')
+      throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的技能响应头')
     }
     return {
       kind: 'binary',
@@ -364,7 +364,7 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
     sessionStatusResponse,
   )
   if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== p.sessionId)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的对话状态')
+    throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的对话状态')
   return result.sessions[0]
 }
 const sessionMessages: RpcHandler = async (ctx, raw) => {

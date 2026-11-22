@@ -118,6 +118,48 @@ describe('设备控制按钮', () => {
     expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
   })
 })
+
+describe('接入状态行', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('未接入时显示「重新接入」按钮', async () => {
+    mocks.status.mockResolvedValue({
+      ...localStatus('connected'),
+      daemon: { state: 'unconfigured', detail: '', computerId: null, serverUrl: null },
+    })
+    renderPage()
+    expect(await screen.findByText('接入状态')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新接入' })).toBeInTheDocument()
+  })
+
+  it('接入中不显示按钮，只显示转圈', async () => {
+    mocks.status.mockResolvedValue({
+      ...localStatus('connected'),
+      daemon: { state: 'starting', detail: '', computerId: null, serverUrl: null },
+    })
+    renderPage()
+    expect(await screen.findByText('接入中')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新接入' })).not.toBeInTheDocument()
+  })
+
+  it('已接入时不显示按钮', async () => {
+    mocks.status.mockResolvedValue({
+      ...localStatus('connected'),
+      daemon: {
+        state: 'running',
+        detail: '',
+        computerId: 1,
+        serverUrl: 'http://127.0.0.1:9630',
+      },
+    })
+    renderPage()
+    expect(await screen.findByText('已接入')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新接入' })).not.toBeInTheDocument()
+  })
+})
+
 describe('接入模式与小屏入口', () => {
   beforeEach(() => {
     vi.clearAllMocks()

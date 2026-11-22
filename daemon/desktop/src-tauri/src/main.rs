@@ -116,7 +116,7 @@ fn run_tick(data_root: &std::path::Path) {
 fn run_tick(_data_root: &std::path::Path) -> ! {
     fail_mode(
         "tick",
-        "tick 仅 Linux/macOS 支持；Windows 由计划任务拉起 supervise-daemon 持有守护进程",
+        "tick 仅 Linux/macOS 支持；Windows 由计划任务拉起 supervise-daemon 持有接入器",
     )
 }
 
@@ -131,7 +131,7 @@ fn run_supervise_daemon() {
 fn run_supervise_daemon() -> ! {
     fail_mode(
         "supervise-daemon",
-        "supervise-daemon 仅 Windows 支持；Linux/macOS 的守护进程由 systemd/launchd 管理",
+        "supervise-daemon 仅 Windows 支持；Linux/macOS 的接入器由 systemd/launchd 管理",
     )
 }
 
@@ -146,6 +146,6 @@ fn run_hold_worker(argv: &[String]) {
 fn run_hold_worker(_argv: &[String]) -> ! {
     fail_mode(
         "hold-worker",
-        "hold-worker 仅 Windows 支持；Linux/macOS 的 worker 由守护进程直接拉起",
+        "hold-worker 仅 Windows 支持；Linux/macOS 的 worker 由接入器直接拉起",
     )
 }

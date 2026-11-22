@@ -27,7 +27,7 @@ interface SetupScreenProps {
   initialMode?: Mode
   /** 接入入口默认停在哪个 tab；已登录只给 daemon。 */
   initialConnectTab?: ConnectTab
-  /** 已登录：只配置守护进程，不渲染 tab 条（不能顺手换服务器）。 */
+  /** 已登录：只配置接入器，不渲染 tab 条（不能顺手换服务器）。 */
   daemonOnly?: boolean
   /** 接入入口的返回：回 /desktop；和 onCancel 的「更换服务器」语义分开。 */
   onBack?: () => void
@@ -139,7 +139,7 @@ export function SetupScreen({
     }
   }
 
-  // 仅配置守护进程：只让这台设备接入服务器，不登录业务。
+  // 仅配置接入器：只让这台设备接入服务器，不登录业务。
   // 手机走 Capacitor 插件（会先起 daemon-only 前台服务），电脑走 Tauri 控制面。
   async function handleDaemonConfig() {
     const operation = ++operationRef.current
@@ -286,7 +286,7 @@ export function SetupScreen({
                   : 'h-9 rounded-md text-sm text-muted-foreground'
               }
             >
-              仅配置守护进程
+              仅配置接入器
             </button>
           </div>
         )}

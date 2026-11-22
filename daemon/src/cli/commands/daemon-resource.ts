@@ -13,7 +13,7 @@ export function registerDaemonResourceCommand(daemon: Command, services: CliComm
   const { daemonApiCall, output, withErrorHandling } = services
   daemon
     .command('resource')
-    .description('查看 daemon 资源状态（CPU/内存/IO/PIDs/熔断）')
+    .description('查看接入器资源状态（CPU/内存/IO/PIDs/熔断）')
     .action(
       withErrorHandling(async () => {
         const result = await daemonApiCall('daemon/runtime/resource', {})

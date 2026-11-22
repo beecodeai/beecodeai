@@ -16,7 +16,7 @@ const POLL_INTERVAL_MS = 700
  * 接入配置页：粘贴服务器管理员给的配置码，把这台手机接入已有服务器。
  *
  * 预校验和 enroll 在原生里同步完成，失败当场给原因；成功后才进入「正在准备运行环境 /
- * 正在连接服务器」的等待（首次接入要装运行环境）。等待中也在这页，可取消。
+ * 正在接入服务器」的等待（首次接入要装运行环境）。等待中也在这页，可取消。
  */
 export function LocalConnectPage() {
   const navigate = useNavigate()
@@ -27,7 +27,7 @@ export function LocalConnectPage() {
   const [busy, setBusy] = useState(false)
   const cancelledRef = useRef(false)
   const operationRef = useRef(0)
-  /** 这次接入是否已经写过配置：没写过时返回不能动单独使用已有的守护进程配置。 */
+  /** 这次接入是否已经写过配置：没写过时返回不能动单独使用已有的接入器配置。 */
   const writtenRef = useRef(false)
 
   useEffect(() => {
@@ -96,7 +96,7 @@ export function LocalConnectPage() {
   /**
    * 取消/返回：只有这次接入已经写过配置才清理。
    *
-   * 表单还没提交、配置码打错时返回，不能动单独使用已有的守护进程配置。
+   * 表单还没提交、配置码打错时返回，不能动单独使用已有的接入器配置。
    */
   const leave = useCallback(async () => {
     cancelledRef.current = true
@@ -158,7 +158,7 @@ export function LocalConnectPage() {
               <Loader2 className="mx-auto size-8 animate-spin text-primary" />
               <p className="mt-4 text-[17px] leading-6 font-medium text-foreground">正在接入</p>
               <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                {step || '正在连接服务器…'}
+                {step || '正在接入服务器…'}
               </p>
               <div className="relative mx-auto mt-5 h-1 w-full max-w-[280px] overflow-hidden rounded-full bg-muted">
                 <div className="absolute inset-y-0 animate-indeterminate-bar rounded-full bg-primary/60" />

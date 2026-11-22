@@ -32,13 +32,13 @@
 
 安装器做这些事：
 
-1. 以当前用户运行，**不需要 root**；只有「装 Docker」「Docker 权限不足改走 sudo docker」「安装本机守护进程」会用到 sudo。
+1. 以当前用户运行，**不需要 root**；只有「装 Docker」「Docker 权限不足改走 sudo docker」「安装本机接入器」会用到 sudo。
 2. 检查 Docker / Compose v2；缺 Docker 且是 Ubuntu / Debian / CentOS / Fedora / RHEL 8–10 / Alibaba Cloud Linux 3 / TencentOS Server 3 时自动装（RHEL 7 不自动装）；缺 Compose 插件时自动补装。已有 podman + compose provider 的机器用 podman 承载（rootful，见 server-install.md「podman」）。
 3. 按 uname -m 选 amd64/arm64；有 `images/<arch>/` 就 docker load，否则从镜像仓库 pull。
 4. 生成/复用 `config/deploy.env`（默认装法含 DB_PASSWORD、MEILI_MASTER_KEY；`--only-server` 不生成这两个）。
 5. 默认装法起 postgres → meilisearch → server，等 healthcheck 通过；`--only-server` 只起 server。
-6. 装本机守护进程（Linux / macOS）：用登录码向服务端换预创建「管理员电脑」的安装配置，再执行服务端的安装引导；已装过则用现有配置重装（= 升级，会重启服务）。`--no-daemon` 跳过，`--only-server` 也跳过。
-7. 输出访问地址、登录码、守护进程状态、配置路径、buildId、睡眠提示。
+6. 装本机接入器（Linux / macOS）：用登录码向服务端换预创建「管理员电脑」的安装配置，再执行服务端的安装引导；已装过则用现有配置重装（= 升级，会重启服务）。`--no-daemon` 跳过，`--only-server` 也跳过。
+7. 输出访问地址、登录码、接入器状态、配置路径、buildId、睡眠提示。
 
 ### 2.1 只装服务端（--only-server）
 
@@ -185,7 +185,7 @@ PostgreSQL 大版本变更（17 → 18）不属于"重跑安装器"：数据目�
 
 注意 `SERVER_BUILD_ID` 是在启动容器**之前**写进 `config/deploy.env` 的（`install-quick.sh` 的配置生成段），所以升级失败时它已经是新 buildId，不能拿它当「最后成功版本」。回滚以镜像和离线包为准。
 
-本机守护进程：`--only-server` 重跑不装也不升级它。要升级就用服务端下发的引导脚本（已装过 = 用现有配置重装，等于升级）：
+本机接入器：`--only-server` 重跑不装也不升级它。要升级就用服务端下发的引导脚本（已装过 = 用现有配置重装，等于升级）：
 
     curl -fsSL <访问地址>/install.sh -o /tmp/beecodeai-daemon.sh && bash /tmp/beecodeai-daemon.sh
 
@@ -228,7 +228,7 @@ PostgreSQL 大版本变更（17 → 18）不属于"重跑安装器"：数据目�
 
 离线包根目录的 `backup/` 是参考脚本（`backup.sh`、`backup.env.example`、`README.md`），不随安装流程安装，也不进 App。备份存到哪里、怎么加密因人而异：按 [deploy/backup/README.md](../deploy/backup/README.md) 复制脚本、改配置，自己决定用 systemd timer 还是 cron 定时。
 
-脚本一次快照覆盖 Server 数据库、附件、部署配置、Gitea（`/data` 与 `pg_dump` 的库）与守护进程状态；恢复步骤、Gitea 成对恢复的注意点和隔离演练方法都在同一份 README 里。
+脚本一次快照覆盖 Server 数据库、附件、部署配置、Gitea（`/data` 与 `pg_dump` 的库）与接入器状态；恢复步骤、Gitea 成对恢复的注意点和隔离演练方法都在同一份 README 里。
 
 ## 8. 排障
 
@@ -237,7 +237,7 @@ PostgreSQL 大版本变更（17 → 18）不属于"重跑安装器"：数据目�
 - 端口冲突：改 `config/deploy.env` 的 PORT 后重跑安装器（或加 `--port`）。
 - 访问地址不对：加 `--public-url` 重跑。
 - 登录码无效：已经有管理员了，用原账号登录。
-- 守护进程没起来：看安装结束给的日志（Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`），修好后重跑同一条命令补装。
+- 接入器没起来：看安装结束给的日志（Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`），修好后重跑同一条命令补装。
 - `--only-server` 报「服务端没有就绪」：先看 `docker compose logs server`（podman 环境用 `podman compose logs server`）。数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对；搜索连不上看 `BEECODEAI_SERVER_MEILISEARCH_*` 与 Meili 侧的可达性。
 - 搜索重建慢 / 增量索引慢：先看容器 swap（`docker exec <meili> cat /sys/fs/cgroup/memory.swap.current`；podman 下把 `docker exec` 换成 `podman exec`），非 0 就是索引缓冲被换出。每个索引线程固定预留 150 MiB，所以有内存上限时 `MEILI_MAX_INDEXING_THREADS` 不要超过「上限 × 40% ÷ 150 MiB」；同时让 `memswap_limit` 等于内存上限。重建批次随 `BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB` 调整。同一台机器上多个部署共用一个外部 Meilisearch 时不要同时重建。
 

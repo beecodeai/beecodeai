@@ -646,7 +646,7 @@ export async function buildDesktop(context, deployment) {
 }
 
 /**
- * macOS GUI 安装包：Tauri App + 守护进程 + ad-hoc 签名 + DMG。
+ * macOS GUI 安装包：Tauri App + 接入器 + ad-hoc 签名 + DMG。
  * 只在 macOS arm64 宿主可用：Tauri 交叉编译不是本入口的职责。
  * 正式分发要 Developer ID + 公证，这里只产本机可用的开发包。
  */

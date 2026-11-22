@@ -90,7 +90,7 @@ export interface LocalRuntimePlugin {
   stopServer(): Promise<void>
   /**
    * 配置码接入：预校验 + enroll 成功后写配置并拉起接入器。
-   * host=server 时只为本机服务器写守护进程配置，不切接入模式。
+   * host=server 时只为本机服务器写接入器配置，不切接入模式。
    */
   connectDaemon(options: { code: string; host?: 'server' | 'daemon' }): Promise<{
     computerId: number
@@ -122,7 +122,7 @@ const LocalRuntime = registerPlugin<LocalRuntimePlugin>('LocalRuntime')
 /** 本机服务端的固定地址（与 ServerRuntimeService 的 9630 端口对应）。 */
 export const LOCAL_SERVER_URL = 'http://127.0.0.1:9630'
 
-/** 当前设备是否具备本机服务端/守护进程能力（只有 Android server 版有）。 */
+/** 当前设备是否具备本机服务端/接入器能力（只有 Android server 版有）。 */
 export function hasLocalRuntime(): boolean {
   if (!Capacitor.isNativePlatform()) return false
   return Capacitor.isPluginAvailable('LocalRuntime')

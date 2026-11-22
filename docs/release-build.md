@@ -153,7 +153,7 @@ Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows
 
 产出 `dist/release/beecodeai-<buildId>/`：
 
-    install-quick.sh             安装器（装 server + postgres + meilisearch，并装本机守护进程；--only-server 只装 server）
+    install-quick.sh             安装器（装 server + postgres + meilisearch，并装本机接入器；--only-server 只装 server）
     cleanup-server-images.sh     独立工具：清理旧 server 镜像
     backup/                      参考脚本：备份，按 backup/README.md 配置
     README.md

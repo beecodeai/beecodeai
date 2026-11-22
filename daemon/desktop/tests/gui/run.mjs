@@ -897,7 +897,7 @@ try {
         await setReactInput('input[placeholder="粘贴配置码（beecodeai_ 开头）"]', configCode)
         const saveButton = await browser.$("//button[contains(., '保存并重启')]")
         await saveButton.click()
-        await waitText('配置已保存，守护进程已重启。', 150000)
+        await waitText('配置已保存，接入器已重启。', 150000)
         check('有效配置码保存并重启成功', true)
         await sleep(800)
         await art.screenshot(browser, '10-save-success')

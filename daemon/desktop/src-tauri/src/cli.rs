@@ -1,7 +1,7 @@
 //! beecodeai-desktop 的命令行接口。
 //!
 //! 这个程序没有人类用户：所有调用都来自程序（systemd/launchd 单元、Windows 计划任务、
-//! 守护进程、安装器、验收脚本）。所以参数是一份**机器契约**：改名时先看调用方会不会读错。
+//! 接入器、安装器、验收脚本）。所以参数是一份**机器契约**：改名时先看调用方会不会读错。
 //!
 //! 两类入口，互斥：
 //! - 运行模式 `tick` / `supervise-daemon` / `hold-worker`：进程入口，常驻或跑完一轮，退出码即结果。
@@ -24,7 +24,7 @@ const ELEVATED_TIMEOUT: Duration = Duration::from_secs(180);
 #[derive(Parser, Debug)]
 #[command(
     name = "beecodeai-desktop",
-    about = "BeeCodeAI 桌面端（由程序调用：系统服务定义、守护进程、安装器、验收脚本）",
+    about = "BeeCodeAI 桌面端（由程序调用：系统服务定义、接入器、安装器、验收脚本）",
     disable_version_flag = true
 )]
 pub struct Cli {
@@ -49,11 +49,11 @@ pub enum Command {
         data_root: PathBuf,
     },
 
-    /// 运行模式：常驻持有并重启守护进程（仅 Windows，登录用户，由计划任务拉起）
+    /// 运行模式：常驻持有并重启接入器（仅 Windows，登录用户，由计划任务拉起）
     #[command(name = "supervise-daemon")]
     SuperviseDaemon,
 
-    /// 运行模式：持有 worker 进程树，不监控、不重启（仅 Windows，由守护进程拉起）
+    /// 运行模式：持有 worker 进程树，不监控、不重启（仅 Windows，由接入器拉起）
     #[command(name = "hold-worker")]
     HoldWorker {
         /// worker 命令与参数（写在 `--` 之后，原样传入）

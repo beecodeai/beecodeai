@@ -56,7 +56,7 @@ export interface AppState {
   handleSetupComplete(url: string, bootstrapCode?: string): void
   connectServer(url: string): Promise<void>
   changeServer(): Promise<void>
-  /** 离开当前服务器：先停本机服务与守护进程，再清登录态与地址。 */
+  /** 离开当前服务器：先停本机服务与接入器，再清登录态与地址。 */
   leaveServer(): Promise<void>
   cancelServerSwitch(): void
   establishSession(result: HumanSessionResult): Promise<void>
@@ -70,7 +70,7 @@ function invalidSessionMessage(code: string): string {
 }
 
 /**
- * 离开本机运行环境：停本机服务器、卸载守护进程。连接 / 更换服务器前调用，
+ * 离开本机运行环境：停本机服务器、卸载接入器。连接 / 更换服务器前调用，
  * 保证一台设备只连一台服务器；不按 URL 字符串判断后台配置。
  */
 async function detachLocalRuntime(): Promise<void> {
@@ -88,7 +88,7 @@ async function detachLocalRuntime(): Promise<void> {
       try {
         await controlPlane.uninstallDaemon()
       } catch (cause) {
-        throw new Error(`卸载守护进程失败：${errorText(cause)}`)
+        throw new Error(`卸载接入器失败：${errorText(cause)}`)
       }
     }
     return
@@ -99,7 +99,7 @@ async function detachLocalRuntime(): Promise<void> {
       try {
         await localRuntime.uninstallDaemon()
       } catch (cause) {
-        throw new Error(`卸载守护进程失败：${errorText(cause)}`)
+        throw new Error(`卸载接入器失败：${errorText(cause)}`)
       }
     }
     if (status?.server.state === 'running') {
@@ -185,7 +185,7 @@ export function useAppState(): AppState {
     let url = getServerUrl()
     // 本机模式冷启动：登录码只在 handleSetupComplete 时进内存，桌面也要从控制面带回。
     let localBootstrapCode: string | null = null
-    // 启动对账只处理业务地址：不按 daemon.serverUrl 字符串清守护进程配置。
+    // 启动对账只处理业务地址：不按 daemon.serverUrl 字符串清接入器配置。
     try {
       if (isTauri()) {
         const [local, daemon] = await Promise.all([
@@ -436,7 +436,7 @@ export function useAppState(): AppState {
    * 离开当前服务器。
    *
    * 顺序不能反：changeServer 会先清地址，之后判不出「当前是不是本机」，
-   * 本机服务就会留在后台跑。所以先停服务（含守护进程），再走换服务器。
+   * 本机服务就会留在后台跑。所以先停服务（含接入器），再走换服务器。
    */
   const leaveServer = useCallback(async () => {
     await changeServer()

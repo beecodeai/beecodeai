@@ -131,7 +131,7 @@ describe('ControlPanel local mode', () => {
     expect(await screen.findByRole('heading', { name: '本机服务' })).toBeInTheDocument()
     expect(screen.getByText('数据库')).toBeInTheDocument()
     expect(screen.getByText('搜索')).toBeInTheDocument()
-    expect(screen.getByText('守护进程')).toBeInTheDocument()
+    expect(screen.getByText('接入状态')).toBeInTheDocument()
     expect(screen.getByText('20261122120000-server')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '停止服务' }))
     await waitFor(() => expect(mocks.stopDaemon).toHaveBeenCalledOnce())
@@ -139,7 +139,7 @@ describe('ControlPanel local mode', () => {
   })
 
   it('shows daemon disconnected while the tunnel is retrying', async () => {
-    // 守护进程进程健康（health true）但隧道在重连时，本机页也不能显示「已连接」。
+    // 接入器进程健康（health true）但隧道在重连时，本机页也不能显示「已接入」。
     mocks.status.mockResolvedValue({
       ...localStatus,
       configured: true,
@@ -148,9 +148,9 @@ describe('ControlPanel local mode', () => {
       register_state: 'retrying',
     })
     renderPanel()
-    expect(await screen.findByText('未连接')).toBeInTheDocument()
-    expect(screen.queryByText('已连接')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '重新连接' })).toBeInTheDocument()
+    expect(await screen.findByText('未接入')).toBeInTheDocument()
+    expect(screen.queryByText('已接入')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新接入' })).toBeInTheDocument()
   })
 
   it('installs and enters business when there is no server address', async () => {
@@ -258,12 +258,12 @@ describe('ControlPanel remote mode', () => {
       register_state: 'retrying',
     })
     renderPanel()
-    expect(await screen.findByText('正在连接服务器')).toBeInTheDocument()
+    expect(await screen.findByText('正在接入服务器')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '停止' })).toBeInTheDocument()
   })
 
   it('shows connecting while the daemon is health but the tunnel is retrying', async () => {
-    // 真实守护进程在服务器断开时 status 仍是 ok（进程健康），health 为 true；
+    // 真实接入器在服务器断开时 status 仍是 ok（进程健康），health 为 true；
     // 这时不能显示「已接入服务器」。
     mocks.status.mockResolvedValue({
       ...remoteStatus,
@@ -271,7 +271,7 @@ describe('ControlPanel remote mode', () => {
       register_state: 'retrying',
     })
     renderPanel()
-    expect(await screen.findByText('正在连接服务器')).toBeInTheDocument()
+    expect(await screen.findByText('正在接入服务器')).toBeInTheDocument()
     expect(screen.queryByText('已接入服务器')).not.toBeInTheDocument()
   })
 
@@ -282,7 +282,7 @@ describe('ControlPanel remote mode', () => {
       register_state: 'registered',
     })
     renderPanel()
-    expect(await screen.findByText('接入已停止')).toBeInTheDocument()
+    expect(await screen.findByText('接入器已停止')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '启动' })).toBeInTheDocument()
   })
 

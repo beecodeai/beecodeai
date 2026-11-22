@@ -138,7 +138,7 @@ fn resolved_run_as_admin() -> Result<bool, String> {
 fn ensure_daemon_build_matches() -> Result<(), String> {
     let version = run_daemon_cli_with_timeout(&["--version"], Duration::from_secs(10))?;
     if !crate::windows_desktop::same_build_commit(version.trim(), crate::desktop::BUILD_ID) {
-        return Err("守护进程正在升级，请稍后再试".to_owned());
+        return Err("接入器正在升级，请稍后再试".to_owned());
     }
     Ok(())
 }
@@ -220,7 +220,7 @@ fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<
     if let Ok(self_executable) = std::env::current_exe() {
         command.env("BEECODEAI_DESKTOP_BINARY", self_executable);
     }
-    // 输出落临时文件而不是管道：Windows 下 daemon install 会拉起常驻守护进程，
+    // 输出落临时文件而不是管道：Windows 下 daemon install 会拉起常驻接入器，
     // 子进程继承管道句柄后不关闭，读线程会一直等 EOF（界面「保存配置码」卡死）。
     // 用文件没有这个共享句柄问题，也不会有留下阻塞线程的泄漏。
     let stamp = std::time::SystemTime::now()
@@ -426,7 +426,7 @@ pub fn uninstall_hook() {
     }
 }
 
-/// 已安装守护进程二进制的构建号；按路径 + mtime 缓存，避免每次状态轮询都起子进程。
+/// 已安装接入器二进制的构建号；按路径 + mtime 缓存，避免每次状态轮询都起子进程。
 fn installed_daemon_build_id() -> Option<String> {
     type Cached = (PathBuf, Option<std::time::SystemTime>, Option<String>);
     static CACHE: OnceLock<Mutex<Option<Cached>>> = OnceLock::new();
@@ -455,7 +455,7 @@ fn installed_daemon_build_id() -> Option<String> {
 #[tauri::command(async)]
 fn status() -> Result<UiStatus, String> {
     let probe = current_probe();
-    // 运行中的守护进程上报优先；未运行时读已安装二进制的版本，未配置态也能显示。
+    // 运行中的接入器上报优先；未运行时读已安装二进制的版本，未配置态也能显示。
     let daemon_build_id = probe.build_id.clone().or_else(installed_daemon_build_id);
     let output = serde_json::json!({
         "health": probe.healthy,
@@ -550,7 +550,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
 const ADMIN_REQUIRED_MESSAGE: &str =
     "这个 Windows 账号不是管理员，无法切换管理员模式。请让管理员把这个账号加入管理员组。";
 const ADMIN_TASK_REQUIRES_ADMIN_MESSAGE: &str =
-    "守护进程需要管理员权限，但这个 Windows 账号不是管理员。请让管理员把这个账号加入管理员组。";
+    "接入器需要管理员权限，但这个 Windows 账号不是管理员。请让管理员把这个账号加入管理员组。";
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -686,7 +686,7 @@ fn stop_daemon_locked() -> Result<String, String> {
     run_daemon_lifecycle(&["daemon", "stop"], "停止")
 }
 
-/// 卸载守护进程：删除计划任务/服务，并清掉配置与运行状态，让 configured 回到 false。
+/// 卸载接入器：删除计划任务/服务，并清掉配置与运行状态，让 configured 回到 false。
 ///
 /// 先走非提权：同用户注册的任务和进程通常能直接删（win24-test 的 Highest 任务实测成功）；
 /// 只有被拒绝时才走 runas。两条都失败时由调用方停在本页，不假装已卸载。
@@ -718,7 +718,7 @@ fn uninstall_daemon() -> Result<(), String> {
     Ok(())
 }
 
-/// 删除守护进程配置与运行状态；文件不存在视为已清理（幂等）。
+/// 删除接入器配置与运行状态；文件不存在视为已清理（幂等）。
 fn clear_daemon_state() -> Result<(), String> {
     let Some(data_root) = deployment().ok().and_then(|value| data_root_for(&value)) else {
         return Ok(());
@@ -753,7 +753,7 @@ fn start_configured_daemon() -> Result<(), String> {
         return Ok(());
     }
     // macOS 由 launchd（RunAtLoad + KeepAlive）负责生命周期：这里再跑一次 start 会变成
-    // 「一打开 APP 就弹管理员授权框」。停掉的守护进程由用户点「启动」显式拉起。
+    // 「一打开 APP 就弹管理员授权框」。停掉的接入器由用户点「启动」显式拉起。
     #[cfg(target_os = "macos")]
     {
         return Ok(());
@@ -1160,7 +1160,7 @@ fn read_log_tail(path: &Path, size: u64) -> std::io::Result<String> {
 fn read_logs() -> Result<LogExportView, String> {
     let code = deployment()?;
     // Windows 下 daemon.log / install-hook.log 落在「二进制目录/logs」（与 hook_log 同源），
-    // 不在数据根；Linux/macOS 的守护进程日志走 journald/launchd，这里通常为空。
+    // 不在数据根；Linux/macOS 的接入器日志走 journald/launchd，这里通常为空。
     #[cfg(windows)]
     let logs_dir = windows_daemon_dir(&code).join("logs");
     #[cfg(not(windows))]

@@ -46,7 +46,7 @@ describe('rejectServerRequest', () => {
     expect(request.respond).not.toHaveBeenCalled()
     expect(request.respondError).toHaveBeenCalledWith({
       code: -32001,
-      message: '艺爪编程守护进程不支持交互式 app-server 请求',
+      message: '艺爪编程接入器不支持交互式 app-server 请求',
     })
     expect(events).toEqual([
       {
@@ -61,7 +61,7 @@ describe('rejectServerRequest', () => {
         method,
         error: {
           code: -32001,
-          message: '艺爪编程守护进程不支持交互式 app-server 请求',
+          message: '艺爪编程接入器不支持交互式 app-server 请求',
         },
       },
     ])

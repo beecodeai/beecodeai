@@ -19,7 +19,7 @@
     --deployment <代号>   默认 prod
     --port <端口>         默认 9630
     --public-url <URL>    不传自动探测
-    --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
+    --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
     --only-server         只装服务端；PostgreSQL / Meilisearch 用 config/server.env 里的现有服务
     --help
 
@@ -31,7 +31,7 @@ macOS 需要 13.0 及以上；安装器不校验系统版本，低于 13.0 时�
 - `config/deploy.env`：0600，部署配置与登录码
 - `config/server.env`：0600，只有 `--only-server` 才有，放外部 PostgreSQL / Meilisearch / Gitea 连接信息
 
-默认安装 postgres、meilisearch、server，并在本机装好守护进程（`--no-daemon` 跳过）。
+默认安装 postgres、meilisearch、server，并在本机装好接入器（`--no-daemon` 跳过）。
 
 ## 只装服务端
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # BeecodeAI 参考备份脚本：一次 restic 快照覆盖 Server 数据库、附件、部署配置、
-# Gitea（/data 与 PostgreSQL 库）和守护进程状态，然后按保留策略清理，再同步到移动云盘。
+# Gitea（/data 与 PostgreSQL 库）和接入器状态，然后按保留策略清理，再同步到移动云盘。
 #
 # 这是运维工具，不是产品组件：不随安装器安装、不与 Server 通信。
 # 用法：backup.sh [--config <env 文件>] [--init] [--restore-drill]

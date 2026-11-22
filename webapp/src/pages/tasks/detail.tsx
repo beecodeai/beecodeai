@@ -161,7 +161,7 @@ export function TaskDetail() {
       })
       .catch((error: unknown) => {
         if (cancelled) return
-        // 真不存在：按「任务不存在」展示；网络/守护进程失败要显示错误与重试，不能混为一谈。
+        // 真不存在：按「任务不存在」展示；网络/接入器失败要显示错误与重试，不能混为一谈。
         if (isSdkError(error) && error.code === 'ObjectNotFound') {
           setLoadedTaskId(id)
           return

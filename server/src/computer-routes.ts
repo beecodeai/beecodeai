@@ -538,10 +538,10 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
     if (!row) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     await assertComputerControl(tx, actor, p.id)
     if (row.daemonInstalledBuildId === null)
-      throw new RpcError('ComputerNeverInstalled', '该电脑从未安装过 Daemon', { computerId: p.id })
+      throw new RpcError('ComputerNeverInstalled', '该电脑从未安装过接入器', { computerId: p.id })
     const buildId = p.buildId ?? listDaemonBuildIds(root)[0] ?? null
     if (buildId === null)
-      throw new RpcError('DaemonArtifactMissing', '没有可用的 Daemon 安装包', {
+      throw new RpcError('DaemonArtifactMissing', '没有可用的接入器安装包', {
         computerId: p.id,
       })
     if (buildId === row.daemonInstalledBuildId) {
@@ -558,7 +558,7 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
       return { accepted: false as const, computerId: p.id, buildId }
     }
     if (!resolveDaemonInstallPlan(root, buildId, canonicalComputerPlatform(row.platform), row.arch))
-      throw new RpcError('DaemonArtifactMissing', '该电脑缺少 Daemon 安装包', {
+      throw new RpcError('DaemonArtifactMissing', '该电脑缺少接入器安装包', {
         computerId: p.id,
         buildId,
       })
@@ -584,7 +584,7 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
     return { accepted: true as const, buildId }
   })
   if (!outcome.accepted)
-    throw new RpcError('AlreadyUpToDate', 'Daemon 已是指定版本', {
+    throw new RpcError('AlreadyUpToDate', '接入器已是指定版本', {
       computerId: outcome.computerId,
       buildId: outcome.buildId,
     })
@@ -616,7 +616,7 @@ function rpcErrorFromDaemonForGitKey(error: unknown): never {
     if (error.code === 'DaemonTimeout') throw new RpcError('DaemonTimeout', '电脑端响应超时')
     const data = error.data as { code?: unknown } | undefined
     if (data?.code === 'MethodNotFound')
-      throw new RpcError('git_key_daemon_outdated', '电脑端版本过旧，请先升级 Daemon 后再查看')
+      throw new RpcError('git_key_daemon_outdated', '电脑端版本过旧，请先升级接入器后再查看')
     throw new RpcError('git_key_daemon_failed', `电脑端操作失败：${error.message}`)
   }
   throw error

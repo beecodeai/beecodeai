@@ -38,7 +38,7 @@ export type CodexServerRequestEvent =
 
 const UNSUPPORTED_REQUEST_ERROR: CodexServerRequestError = {
   code: -32001,
-  message: '艺爪编程守护进程不支持交互式 app-server 请求',
+  message: '艺爪编程接入器不支持交互式 app-server 请求',
 }
 
 function rejectionFor(method: string): unknown | undefined {

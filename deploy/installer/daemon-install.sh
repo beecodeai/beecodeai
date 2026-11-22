@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本机守护进程安装：systemd / launchd 服务定义与引导配置。
+# 本机接入器安装：systemd / launchd 服务定义与引导配置。
 
 daemon_config_file() { printf '%s' "$HOME/.beecodeai-$DEPLOYMENT/daemon-config.json"; }
 
@@ -52,13 +52,13 @@ fetch_daemon_config() {
 }
 
 # SELinux enforcing（RHEL 系默认）时，systemd 不能执行用户主目录下的 user_home_t。
-# 先把守护进程的 bin 目录标成 bin_t：之后写入的二进制会继承目录标签，升级替换也不用再标。
+# 先把接入器的 bin 目录标成 bin_t：之后写入的二进制会继承目录标签，升级替换也不用再标。
 # $1 = SELinux 状态文件（默认 /sys/fs/selinux/enforce，测试可传临时文件）
 label_daemon_bin_dir() {
   local dir="$HOME/.beecodeai-$DEPLOYMENT/bin" enforce_file="${1:-/sys/fs/selinux/enforce}"
   [ -r "$enforce_file" ] && [ "$(cat "$enforce_file" 2>/dev/null)" = "1" ] || return 0
   mkdir -p "$dir" || return 0
-  chcon -R -t bin_t "$dir" 2>/dev/null || printf '提示：无法为 %s 设置 SELinux 标签（bin_t），守护进程可能无法启动\n' "$dir" >&2
+  chcon -R -t bin_t "$dir" 2>/dev/null || printf '提示：无法为 %s 设置 SELinux 标签（bin_t），接入器可能无法启动\n' "$dir" >&2
 }
 
 # $1 = 安装配置；空 = 用本机已有配置重装
@@ -122,13 +122,13 @@ install_local_daemon() {
     if ! command -v launchctl >/dev/null 2>&1; then
       DAEMON_CODE=daemon.precondition_missing
       DAEMON_STATUS="本机没有 launchctl"
-      DAEMON_HINT="换一台 macOS 机器，或加 --no-daemon（只跳过守护进程）"
+      DAEMON_HINT="换一台 macOS 机器，或加 --no-daemon（只跳过接入器）"
       return 1
     fi
   elif [ ! -d /run/systemd/system ]; then
     DAEMON_CODE=daemon.precondition_missing
-    DAEMON_STATUS="本机没有 systemd，装不了守护进程"
-    DAEMON_HINT="开启 systemd 后重跑，或加 --no-daemon（只跳过守护进程）"
+    DAEMON_STATUS="本机没有 systemd，装不了接入器"
+    DAEMON_HINT="开启 systemd 后重跑，或加 --no-daemon（只跳过接入器）"
     return 1
   fi
 
@@ -154,7 +154,7 @@ install_local_daemon() {
       config=""
     elif [ "$code" -ne 0 ]; then
       DAEMON_CODE=daemon.bootstrap_failed
-      DAEMON_STATUS="获取守护进程安装配置失败"
+      DAEMON_STATUS="获取接入器安装配置失败"
       DAEMON_HINT="检查登录码和服务端日志后重跑本命令"
       DAEMON_LOG="$DAEMON_SERVER_LOG"
       return 1
@@ -162,7 +162,7 @@ install_local_daemon() {
   fi
 
   if [ "$state" -eq 1 ]; then
-    log "安装本机守护进程（需下载约 100–120MB，注册服务需要 sudo）…"
+    log "安装本机接入器（需下载约 100–120MB，注册服务需要 sudo）…"
     install_daemon_bootstrap "$config" || {
       DAEMON_CODE=daemon.bootstrap_failed
       DAEMON_STATUS="安装失败"
@@ -178,7 +178,7 @@ install_local_daemon() {
       DAEMON_HINT="登录后到「电脑」页重新安装这台机器（重跑本命令不会改地址）"
       return 1
     fi
-    log "重装本机守护进程（需下载约 100–120MB，注册服务需要 sudo）…"
+    log "重装本机接入器（需下载约 100–120MB，注册服务需要 sudo）…"
     install_daemon_bootstrap "" || {
       DAEMON_CODE=daemon.bootstrap_failed
       DAEMON_STATUS="重装失败"
@@ -186,7 +186,7 @@ install_local_daemon() {
       return 1
     }
   else
-    # 已认领、本机从没装过：可能是云主机这类本来就不该有守护进程的部署，
+    # 已认领、本机从没装过：可能是云主机这类本来就不该有接入器的部署，
     # 服务端升级成功，这里只报告状态、不算失败。
     DAEMON_STATUS="未安装（需要在「电脑」页添加这台机器）"
     DAEMON_HINT=""

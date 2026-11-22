@@ -149,7 +149,7 @@ describe('ensureLocalComputerAccess', () => {
     expect(mocks.connectDaemon).not.toHaveBeenCalled()
   })
 
-  it('配置本机守护进程时不把手机切成接入模式', async () => {
+  it('配置本机接入器时不把手机切成接入模式', async () => {
     mocks.isTauri.mockReturnValue(false)
     mocks.hasLocalRuntime.mockReturnValue(true)
     mocks.localStatus.mockResolvedValue({
@@ -164,7 +164,7 @@ describe('ensureLocalComputerAccess', () => {
 
     await ensureLocalComputerAccess('http://127.0.0.1:9630')
 
-    // host=server：只写本机服务器自己的守护进程配置，不能切接入模式。
+    // host=server：只写本机服务器自己的接入器配置，不能切接入模式。
     expect(mocks.connectDaemon).toHaveBeenCalledWith('beecodeai_cfg', 'server')
   })
 

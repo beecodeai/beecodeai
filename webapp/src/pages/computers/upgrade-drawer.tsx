@@ -72,8 +72,8 @@ export function UpgradeDrawer({
         : failed
           ? '升级失败'
           : downgrade
-            ? '降级守护进程'
-            : '升级守护进程'
+            ? '降级接入器'
+            : '升级接入器'
 
   const description = processing
     ? '正在处理，可以离开此页面'
@@ -83,7 +83,7 @@ export function UpgradeDrawer({
         ? '升级超时，请稍后刷新查看'
         : failed
           ? '升级失败，请重试'
-          : '升级会重启守护进程，正在运行的对话会中断。'
+          : '升级会重启接入器，正在运行的对话会中断。'
 
   function close(): void {
     if (finished || failed) onReset()

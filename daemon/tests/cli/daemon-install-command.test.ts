@@ -175,7 +175,7 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('现有 Daemon 配置无效')
+    expect(result.stderr).toContain('现有接入器配置无效')
     expect(mocks.install).not.toHaveBeenCalled()
   })
 

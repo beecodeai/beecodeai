@@ -80,18 +80,18 @@ describe('接入模式的本机页', () => {
     mocks.uninstallDaemon.mockResolvedValue(undefined)
   })
 
-  it('已连接时给出结论，并把电脑名称和编号放在一行', async () => {
+  it('已接入时给出结论，并把电脑名称和编号放在一行', async () => {
     renderPage(status({ link: 'online' }))
-    expect(await screen.findByText('运行中 · 已连接')).toBeInTheDocument()
+    expect(await screen.findByText('运行中 · 已接入')).toBeInTheDocument()
     expect(screen.getByText('已接入服务器')).toBeInTheDocument()
     expect(screen.getByText('Redmi K80')).toBeInTheDocument()
     expect(screen.getByText('编号 12')).toBeInTheDocument()
     expect(screen.getByText('接入器版本')).toBeInTheDocument()
   })
 
-  it('刚启动、还在连时显示连接中，不误报未连接', async () => {
+  it('刚启动、还在连时显示接入中，不误报未接入', async () => {
     renderPage(status({ link: 'connecting' }))
-    expect(await screen.findByText('运行中 · 连接中')).toBeInTheDocument()
+    expect(await screen.findByText('运行中 · 接入中')).toBeInTheDocument()
     expect(screen.getByText('正在接入服务器')).toBeInTheDocument()
     expect(screen.queryByText('未连上服务器')).not.toBeInTheDocument()
   })
@@ -117,13 +117,13 @@ describe('接入模式的本机页', () => {
   })
 
   it('接入器自己退出时显示原生给的原因，不用通用句子盖掉', async () => {
-    renderPage(status({ state: 'stopped', link: 'offline', detail: '接入器已退出' }))
-    expect(await screen.findByText('接入器已退出')).toBeInTheDocument()
+    renderPage(status({ state: 'stopped', link: 'offline', detail: '系统结束了接入器进程' }))
+    expect(await screen.findByText('系统结束了接入器进程')).toBeInTheDocument()
   })
 
   it('启动中按原生阶段显示说明，不写死「首次」', async () => {
-    renderPage(status({ state: 'starting', link: null, detail: '正在连接服务器…' }))
-    expect(await screen.findByText('正在连接服务器…')).toBeInTheDocument()
+    renderPage(status({ state: 'starting', link: null, detail: '正在接入服务器…' }))
+    expect(await screen.findByText('正在接入服务器…')).toBeInTheDocument()
   })
 
   it('已停止时留在本页，点启动调用 startDaemon', async () => {

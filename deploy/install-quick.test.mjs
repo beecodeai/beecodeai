@@ -949,7 +949,7 @@ test("引导脚本下载失败：文案给的是 127.0.0.1，不是公网地址"
 		assert.match(result.stderr, /无法下载 http:\/\/127\.0\.0\.1:9630\/install\.sh/);
 		assert.doesNotMatch(result.stderr, /无法下载 http:\/\/203\.0\.113\.10/);
 		const failed = endBodies(env).find((body) => body.code === "daemon.bootstrap_failed");
-		assert.ok(failed, "没有上报守护进程失败");
+		assert.ok(failed, "没有上报接入器失败");
 		assert.match(failed.message, /无法下载/);
 		assert.match(result.stderr, /联系我们/);
 	} finally {
@@ -1259,7 +1259,7 @@ test("服务端访问不到：server.unreachable + 退出码 1 + 联系行", asy
 	}
 });
 
-test("守护进程装好但没运行：daemon.not_running + 退出码 2 + 联系行", async () => {
+test("接入器装好但没运行：daemon.not_running + 退出码 2 + 联系行", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
@@ -1269,7 +1269,7 @@ test("守护进程装好但没运行：daemon.not_running + 退出码 2 + 联系
 		assert.equal(ends.length, 1);
 		assert.equal(ends[0].code, "daemon.not_running");
 		assert.equal(ends[0].message, undefined);
-		assert.ok(!ends.some((body) => body.code === "success"), "守护进程失败不能先发 success");
+		assert.ok(!ends.some((body) => body.code === "success"), "接入器失败不能先发 success");
 		assert.match(result.stderr, /联系我们/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -1533,7 +1533,7 @@ test("端口冲突残留：没挂网络的同名容器先删再起", async () =>
 	}
 });
 
-test("PUBLIC_URL 是本机地址时，守护进程引导脚本下载也绕代理", async () => {
+test("PUBLIC_URL 是本机地址时，接入器引导脚本下载也绕代理", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
@@ -1739,7 +1739,7 @@ test("macOS 的 Docker 提示不引导 Linux usermod", async () => {
 	}
 });
 
-	test("label_daemon_bin_dir：SELinux enforcing 时把守护进程 bin 目录标成 bin_t", async () => {
+	test("label_daemon_bin_dir：SELinux enforcing 时把接入器 bin 目录标成 bin_t", async () => {
 		const dir = makeDir();
 		try {
 			const home = join(dir, "home");

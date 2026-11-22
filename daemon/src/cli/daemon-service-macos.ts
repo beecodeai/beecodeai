@@ -82,10 +82,9 @@ export function assertNoLegacyMacOSInstallation(options: {
 
 function withInstallGuidance(action: string, error: unknown): Error {
   const detail = error instanceof Error ? error.message : String(error)
-  return new Error(
-    `无法${action} macOS daemon 服务：${detail}；请先执行 beecodeai daemon install`,
-    { cause: error },
-  )
+  return new Error(`无法${action} macOS 接入器服务：${detail}；请先执行 beecodeai daemon install`, {
+    cause: error,
+  })
 }
 
 export interface MacOSInstallTarget {

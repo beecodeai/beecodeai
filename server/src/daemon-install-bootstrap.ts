@@ -87,7 +87,7 @@ export function buildPosixInstallBootstrap(
     '[ "$DESKTOP_ACTUAL" = "$DESKTOP_SHA" ] || { echo "艺爪编程 install failed: $DESKTOP_FILE sha256 校验失败" >&2; exit 1; }',
     'chmod +x "$TMP/beecodeai" "$TMP/beecodeai-desktop"',
     '"$TMP/beecodeai" daemon install --deployment "$DEPLOYMENT" --desktop-executable "$TMP/beecodeai-desktop" "$@"',
-    `echo "艺爪编程守护进程（\${DEPLOYMENT}）安装完成"`,
+    `echo "艺爪编程接入器（\${DEPLOYMENT}）安装完成"`,
     '',
   ].join('\n')
 }
@@ -131,7 +131,7 @@ export function buildWindowsInstallBootstrap(
       '} finally {',
       '  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue',
       '}',
-      'Write-Host "艺爪编程守护进程（$Deployment）已安装并启动"',
+      'Write-Host "艺爪编程接入器（$Deployment）已安装并启动"',
       '',
     ].join('\n')
   )

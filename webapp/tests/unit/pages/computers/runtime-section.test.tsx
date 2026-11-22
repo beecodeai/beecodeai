@@ -292,7 +292,7 @@ describe('RuntimeSection 渲染状态机', () => {
 
     expect(screen.getByText('正在安装…（已 42 秒）')).toBeInTheDocument()
     expect(screen.getByText('排队中…')).toBeInTheDocument()
-    expect(screen.getByText('随守护进程提供')).toBeInTheDocument()
+    expect(screen.getByText('随接入器提供')).toBeInTheDocument()
     // 有安装进行时，区块级灰色小字提示首次安装/升级时长
     expect(screen.getByText('首次安装或升级需 2~5 分钟')).toBeInTheDocument()
 

@@ -17,7 +17,7 @@ export function installPhaseText(phase: RuntimeInfo['installPhase']): string {
 
 /** 将 Daemon 的 Runtime 状态转换为面向用户的短文案。 */
 export function runtimeAvailabilityText(info: RuntimeInfo): string {
-  if (info.execution === 'embedded') return '随守护进程提供'
+  if (info.execution === 'embedded') return '随接入器提供'
   // 桌面版提供运行时：可用但不由我们安装，仍要显示版本，不能落成“此平台暂不支持”。
   if (!info.installable && info.availability !== 'available') return '此平台暂不支持'
   if (info.installing) return `${installPhaseText(info.installPhase)}…`

@@ -149,7 +149,7 @@ function resolveManagedWorkdirBinding(
  */
 export function repoPreparationWarning(reason: string): string {
   const cause = reason.trim() || '未知错误'
-  return `代码库未就绪（原因：${cause}），当前工作目录可能是空白或旧内容；具体错误见 daemon 日志。`
+  return `代码库未就绪（原因：${cause}），当前工作目录可能是空白或旧内容；具体错误见接入器日志。`
 }
 
 export async function prepareExecutionWorkdir(

@@ -311,7 +311,7 @@ export async function buildAgentSdkOptions(
   if (user.resume !== undefined || user.sessionId !== undefined) {
     throw new Error(
       `buildAgentSdkOptions: overrides.resume/sessionId 不允许传入，` +
-        `由 daemon 基于 transcript 状态决策（收到 resume=${JSON.stringify(user.resume)}, sessionId=${JSON.stringify(user.sessionId)}）`,
+        `由接入器基于 transcript 状态决策（收到 resume=${JSON.stringify(user.resume)}, sessionId=${JSON.stringify(user.sessionId)}）`,
     )
   }
 

@@ -448,13 +448,13 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                 </span>
               </ServiceRow>
               <ServiceRow
-                label="守护进程"
+                label="接入状态"
                 action={
-                  daemonInfo.label === '未连接' ? (
+                  daemon?.state === 'stopped' || daemon?.state === 'unconfigured' ? (
                     <Button variant="secondary" disabled={busy !== null} onClick={reconnectDaemon}>
-                      {busy === 'daemon' ? <Loader2 className="size-4 animate-spin" /> : '重新连接'}
+                      {busy === 'daemon' ? <Loader2 className="size-4 animate-spin" /> : '重新接入'}
                     </Button>
-                  ) : daemonInfo.label === '连接中' ? (
+                  ) : daemon?.state === 'starting' ? (
                     <Loader2 className="size-4 animate-spin text-muted-foreground" />
                   ) : null
                 }

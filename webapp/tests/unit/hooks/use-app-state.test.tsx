@@ -406,7 +406,7 @@ describe('useAppState Server bootstrap', () => {
       act(async () => {
         await result.current.changeServer()
       }),
-    ).rejects.toThrow('卸载守护进程失败')
+    ).rejects.toThrow('卸载接入器失败')
 
     expect(mocks.clearServerUrl).not.toHaveBeenCalled()
   })

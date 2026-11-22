@@ -14,7 +14,7 @@
 | 附件 | `ATTACHMENTS_DIR`（命名卷的宿主路径） |
 | 部署配置 | `DEPLOY_ROOT/compose.yaml`、`DEPLOY_ROOT/config/`（含数据库口令与主密钥） |
 | Gitea | 停容器约 5–30 秒，`/data` 一致快照 + `pg_dump` Gitea 库（SQLite 时 `/data` 已含库） |
-| 守护进程状态 | `DATA_ROOT` 的 DB 与配置（排除 `bin/`、`tasks/`、`session-stores/`、`logs/`） |
+| 接入器状态 | `DATA_ROOT` 的 DB 与配置（排除 `bin/`、`tasks/`、`session-stores/`、`logs/`） |
 
 然后 `restic forget --group-by host,tags --keep-daily 7 --keep-weekly 4 --prune`，写一份 `latest.json`，可选地把仓镜像到网盘。
 
@@ -194,7 +194,7 @@ restic 快照里存的是绝对路径，先整仓恢复到临时目录：
 2. 附件：把恢复出来的 `_data` 目录放回命名卷的宿主路径，`chown` 成容器用户的 uid/gid。
 3. 配置：`compose.yaml` 与 `config/*.env` 放回 `DEPLOY_ROOT`，`chmod 600 config/*.env`。
 4. Gitea：**`/data` 与 `gitea-db.dump` 必须是同一个快照**。`secret` 表等字段用 `app.ini` 里的 `SECRET_KEY` 加密；只恢复数据库、配另一份或旧的 `app.ini`，Gitea 能起来但 Actions secrets 解不开，逐表行数也发现不了。恢复后先看 `/api/healthz`，再读一次 secret 列表或用 secret 跑一个 workflow。
-5. 守护进程：`DATA_ROOT` 的 DB 与配置放回原路径，重启守护进程。
+5. 接入器：`DATA_ROOT` 的 DB 与配置放回原路径，重启接入器。
 
 演练建议：在隔离环境（独立端口、独立数据目录、独立库）恢复一次，记录耗时并核对关键表行数、附件文件数、`git fsck`；不要在生产目录上试。
 

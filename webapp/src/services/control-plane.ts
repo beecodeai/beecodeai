@@ -9,7 +9,7 @@ export interface ControlPlaneStatus {
   register_state: string | null
   startup_error: string | null
   elevated: boolean | null
-  /** 已安装守护进程的构建号（运行中的上报优先，否则读安装的二进制）。 */
+  /** 已安装接入器的构建号（运行中的上报优先，否则读安装的二进制）。 */
   daemon_build_id: string | null
 }
 

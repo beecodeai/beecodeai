@@ -1,4 +1,4 @@
-// macOS 桌面包的构建入口：Tauri App + 守护进程 + ad-hoc 签名 + DMG。
+// macOS 桌面包的构建入口：Tauri App + 接入器 + ad-hoc 签名 + DMG。
 //
 // 只在 macOS arm64 宿主运行；正式分发需要 Developer ID 与公证，这里只产本机可用的开发包。
 // 部署代号写进 Info.plist 的 LSEnvironment：macOS 的 deployment() 走「标记 → 环境变量 → 目录名」，

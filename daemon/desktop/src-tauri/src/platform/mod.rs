@@ -53,7 +53,7 @@ pub fn process_alive(pid: u32) -> bool {
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
         // 拒绝访问说明进程存在：管理员模式下的 daemon 是高完整性进程，普通权限的 APP 打不开它。
-        // 把「查不到」当成「不存在」会让 APP 误判守护进程已停止。pid 不存在时 OpenProcess
+        // 把「查不到」当成「不存在」会让 APP 误判接入器已停止。pid 不存在时 OpenProcess
         // 返回的是 ERROR_INVALID_PARAMETER，不会被误判成存活。
         return std::io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
     }

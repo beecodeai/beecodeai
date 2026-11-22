@@ -44,7 +44,7 @@ public class ServerRuntimeService extends Service {
     /** 内置 Meilisearch 的端口；只监听环回，Server 通过环境变量连过来。 */
     private static final int MEILISEARCH_PORT = 7700;
     private static final String ACTION_START = "com.beecodeai.app.server.START";
-    /** 只起守护进程，不启动 PG / Server。 */
+    /** 只起接入器，不启动 PG / Server。 */
     private static final String ACTION_START_DAEMON = "com.beecodeai.app.server.START_DAEMON";
     /** 国内镜像：npm 与 daemon 的引擎安装器保持同一个域名，pip 用阿里云。 */
     private static final String NPM_REGISTRY = "https://registry.npmmirror.com";
@@ -57,7 +57,7 @@ public class ServerRuntimeService extends Service {
     public static final String STATE_RUNNING = "running";
     public static final String STATE_FAILED = "failed";
 
-    /** 守护进程状态：未配置 / 拉起中 / 运行中 / 已停止。 */
+    /** 接入器状态：未配置 / 拉起中 / 运行中 / 已停止。 */
     public static final String DAEMON_UNCONFIGURED = "unconfigured";
     public static final String DAEMON_STARTING = "starting";
     public static final String DAEMON_RUNNING = "running";
@@ -180,7 +180,7 @@ public class ServerRuntimeService extends Service {
         return null;
     }
 
-    /** daemon-only 服务收到启动请求：服务器没在跑时只拉起守护进程。 */
+    /** daemon-only 服务收到启动请求：服务器没在跑时只拉起接入器。 */
     private void startDaemonOnlyIfConfigured() {
         if (daemonProcess != null || daemonStarting) return;
         daemonStarting = true;
@@ -214,7 +214,7 @@ public class ServerRuntimeService extends Service {
         try (FileOutputStream log = new FileOutputStream(new File(getFilesDir(), "runtime-spike.log"), true)) {
             writeLog(log, "\n===== start daemon only " + now() + " =====");
             daemonState = DAEMON_STARTING;
-            daemonDetail = RuntimeInstaller.isCurrent(root) ? "正在连接服务器…" : "正在准备运行环境…";
+            daemonDetail = RuntimeInstaller.isCurrent(root) ? "正在接入服务器…" : "正在准备运行环境…";
             refreshNotification();
             try {
                 root = RuntimeInstaller.ensureInstalled(
@@ -252,7 +252,7 @@ public class ServerRuntimeService extends Service {
                 refreshNotification();
                 return;
             }
-            daemonDetail = "正在连接服务器…";
+            daemonDetail = "正在接入服务器…";
             refreshNotification();
             // 已经有接入器配置：不再走「用配置码换令牌」那段（本机服务器没跑，接口不可达）。
             startDaemon(root, dataRoot, log, false);
@@ -265,17 +265,17 @@ public class ServerRuntimeService extends Service {
     }
 
     private static volatile Process daemonProcess;
-    /** 接入器进程拉起时刻：界面用「刚启动」宽限期区分连接中与连不上。 */
+    /** 接入器进程拉起时刻：界面用「刚启动」宽限期区分接入中与未接入。 */
     public static volatile long daemonStartedAt;
     /** 接入器取消标记：安装运行环境时用户点了停止/退出，installer 在下一个文件前退出。 */
     private static volatile boolean daemonCancelled;
     /** 接管已有接入器进程时的 pid；自己拉起的进程用 daemonProcess。 */
     private static volatile int daemonAdoptedPid = -1;
-    /** 守护进程正在启动：避免连点两次起两个进程。 */
+    /** 接入器正在启动：避免连点两次起两个进程。 */
     private static volatile boolean daemonStarting;
     private static volatile ServerRuntimeService instance;
 
-    /** 停止本机服务器：只停 PG / Server，守护进程的生命周期独立，不在这里动。 */
+    /** 停止本机服务器：只停 PG / Server，接入器的生命周期独立，不在这里动。 */
     public static void stopRuntime() {
         cancelled = true;
         killChildren();
@@ -289,12 +289,12 @@ public class ServerRuntimeService extends Service {
         refreshNotification();
     }
 
-    /** 是否有守护进程在跑（或正在启动）：服务是它的宿主，不能随便销毁。 */
+    /** 是否有接入器在跑（或正在启动）：服务是它的宿主，不能随便销毁。 */
     public static boolean hasDaemon() {
         return daemonProcess != null || daemonStarting || daemonAdoptedPid > 0;
     }
 
-    /** 停掉守护进程；服务器继续跑。服务器本来就没跑时把只有守护进程的服务一并收掉。 */
+    /** 停掉接入器；服务器继续跑。服务器本来就没跑时把只有接入器的服务一并收掉。 */
     public static void stopDaemon() {
         // 先立取消标记：正在解压运行环境时也能在下一个文件前退出。
         daemonCancelled = true;
@@ -308,7 +308,7 @@ public class ServerRuntimeService extends Service {
         if (service != null && STATE_IDLE.equals(state)) service.stopSelf();
     }
 
-    /** 退出服务器：停守护进程 + 删配置码与 daemon-config.json；服务器继续跑。 */
+    /** 退出服务器：停接入器 + 删配置码与 daemon-config.json；服务器继续跑。 */
     public static void uninstallDaemon(Context context) {
         daemonCancelled = true;
         stopDaemonProcess(context);
@@ -360,7 +360,7 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    /** 启动已配置的守护进程（daemon-only）：服务不在就先拉起只跑守护进程的前台服务。 */
+    /** 启动已配置的接入器（daemon-only）：服务不在就先拉起只跑接入器的前台服务。 */
     public static void startDaemonOnly(Context context) {
         Intent intent = new Intent(context, ServerRuntimeService.class);
         intent.setAction(ACTION_START_DAEMON);
@@ -387,7 +387,7 @@ public class ServerRuntimeService extends Service {
         synchronized (CHILDREN) {
             children = new ArrayList<>(CHILDREN);
             CHILDREN.clear();
-            // 守护进程独立于本机服务器：停服务器不能把它一起杀掉。
+            // 接入器独立于本机服务器：停服务器不能把它一起杀掉。
             if (daemonProcess != null) children.remove(daemonProcess);
         }
         for (Process child : children) {
@@ -451,11 +451,11 @@ public class ServerRuntimeService extends Service {
         // 已在运行/安装中：重复 start 不重跑 runtime（MainActivity 每次创建都会调 start()），
         // 但前台通知要恢复成当前阶段，不能退回「正在准备运行环境…」。
         if (ACTION_START_DAEMON.equals(intent == null ? null : intent.getAction())) {
-            // 只跑守护进程：不启动 PG / Menu / Server，也不用等运行环境。
+            // 只跑接入器：不启动 PG / Menu / Server，也不用等运行环境。
             startForeground(NOTIFICATION_ID, notification(
                     DAEMON_RUNNING.equals(daemonState) ? "接入器运行中" : "正在启动接入器…"));
             cancelled = false;
-            // 守护进程启动要 enroll（HTTP），不能在主线程做，否则 NetworkOnMainThreadException。
+            // 接入器启动要 enroll（HTTP），不能在主线程做，否则 NetworkOnMainThreadException。
             new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
             return START_STICKY;
         }
@@ -476,7 +476,7 @@ public class ServerRuntimeService extends Service {
     }
 
     /**
-     * 按「服务器 + 守护进程」两个真实状态刷新前台通知，别让通知说谎。
+     * 按「服务器 + 接入器」两个真实状态刷新前台通知，别让通知说谎。
      * 也用于「通知权限是服务起来之后才给」的情况：权限到手后把被压掉的通知补出来。
      */
     public static void refreshNotification() {
@@ -862,7 +862,7 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_ID", serverId);
         env.put("BEECODEAI_SERVER_ENV", "prod");
         // 部署代号与制品来源：APK 里带的是本 build 的 metadata.json（没有二进制），
-        // 安装包/守护进程按需从 CDN 拉进 artifacts-cache，缓存要持久化（不是临时目录）。
+        // 安装包/接入器按需从 CDN 拉进 artifacts-cache，缓存要持久化（不是临时目录）。
         env.put("BEECODEAI_SERVER_DEPLOYMENT", com.beecodeai.app.BuildConfig.DEPLOYMENT);
         env.put("BEECODEAI_SERVER_ARTIFACTS_DIR", new File(root, "server-artifacts").getAbsolutePath());
         env.put("BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR", new File(dataRoot, "artifacts-cache").getAbsolutePath());
@@ -973,14 +973,14 @@ public class ServerRuntimeService extends Service {
         } catch (Throwable error) {
             writeLog(log, "daemon: failed " + error);
             daemonState = DAEMON_STOPPED;
-            daemonDetail = "连接失败：" + error;
+            daemonDetail = "接入失败：" + error;
         }
     }
 
     /**
      * 首次启动时用 8 位登录码向本机服务器换「管理员电脑」的安装配置码。
      *
-     * 接口是现成的（服务器一键安装器给本机装守护进程用的同一个），只在「系统还没被认领」
+     * 接口是现成的（服务器一键安装器给本机装接入器用的同一个），只在「系统还没被认领」
      * 时有效；认领之后会返回 SystemAlreadyInitialized，这里只记日志并返回 null，
      * 界面回落到「未配置 + 粘贴框」，不阻断服务器启动。
      */
@@ -1169,7 +1169,7 @@ public class ServerRuntimeService extends Service {
                     daemonAdoptedPid = -1;
                     daemonStartedAt = 0;
                     daemonState = DAEMON_STOPPED;
-                    daemonDetail = "接入器已退出";
+                    daemonDetail = "接入器已停止";
                     refreshNotification();
                     return;
                 }
@@ -1211,7 +1211,7 @@ public class ServerRuntimeService extends Service {
                     daemonProcess = null;
                     daemonStartedAt = 0;
                     daemonState = DAEMON_STOPPED;
-                    daemonDetail = "接入器已退出";
+                    daemonDetail = "接入器已停止";
                 }
             }
         }, "bee-daemon-watch");
@@ -1584,7 +1584,7 @@ public class ServerRuntimeService extends Service {
         if (STATE_RUNNING.equals(state)) markStopped();
         cancelled = true;
         killChildren();
-        // 守护进程是独立生命周期，但服务被真正销毁时不能只把句柄置空：
+        // 接入器是独立生命周期，但服务被真正销毁时不能只把句柄置空：
         // 那样进程还在、句柄没了，谁也叫不停它（离开服务器后仍在心跳就是这么来的）。
         Process orphan = daemonProcess;
         daemonProcess = null;

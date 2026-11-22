@@ -279,7 +279,7 @@ function readMode(
   return explicit === 'remote' ? 'remote' : 'local'
 }
 
-/** 守护进程已接入服务器：以隧道状态为准；health 只表示进程健康，服务器断开时仍是 true。 */
+/** 接入器已接入服务器：以隧道状态为准；health 只表示进程健康，服务器断开时仍是 true。 */
 function daemonConnected(status: ControlPlaneStatus): boolean {
   return status.register_state === 'registered' && parseOutput(status.output).health === true
 }
@@ -290,6 +290,7 @@ interface RemoteView {
   title: string
   description: string
   action: 'stop' | 'start' | null
+  linkState: 'online' | 'connecting' | 'starting' | 'offline'
   spinner?: boolean
 }
 
@@ -298,9 +299,10 @@ function remoteView(status: ControlPlaneStatus, starting: boolean): RemoteView {
     return {
       tone: 'warn',
       label: '正在启动',
-      title: '守护进程正在启动',
+      title: '接入器正在启动',
       description: '正在准备运行环境…',
       action: null,
+      linkState: 'starting',
       spinner: true,
     }
   }
@@ -308,74 +310,82 @@ function remoteView(status: ControlPlaneStatus, starting: boolean): RemoteView {
   if (register === 'deleted' || register === 'deleting') {
     return {
       tone: 'bad',
-      label: '运行中 · 未连接',
+      label: '运行中 · 未接入',
       title: '这台电脑已被移除',
       description: '在服务器的「我的 → 电脑」里重新添加，拿到新配置码后，离开这里重新接入。',
       action: null,
+      linkState: 'offline',
     }
   }
   if (register === 'blocked') {
     return {
       tone: 'bad',
-      label: '运行中 · 未连接',
+      label: '运行中 · 未接入',
       title: '配置码已失效',
       description: '在服务器的「我的 → 电脑」里重新获取配置码，离开这里重新接入。',
       action: null,
+      linkState: 'offline',
     }
   }
   if (register === 'superseded') {
     return {
       tone: 'warn',
-      label: '运行中 · 未连接',
-      title: '守护进程需要重启',
+      label: '运行中 · 未接入',
+      title: '接入器需要重启',
       description: '停止后再启动，就能恢复。',
       action: 'stop',
+      linkState: 'offline',
     }
   }
   const output = parseOutput(status.output)
-  // 先看隧道状态：health 只表示守护进程进程健康，服务器断开时仍是 true。
-  // 先判 health 会把「正在连接服务器」显示成「已接入服务器」。
+  // 先看隧道状态：health 只表示接入器进程健康，服务器断开时仍是 true。
+  // 先判 health 会把「正在接入服务器」显示成「已接入服务器」。
   if (register === 'registered') {
     return daemonConnected(status)
       ? {
           tone: 'ok',
-          label: '运行中 · 已连接',
+          label: '运行中 · 已接入',
           title: '已接入服务器',
           description: '服务器可以给这台电脑派任务。',
           action: 'stop',
+          linkState: 'online',
         }
       : {
           tone: 'idle',
           label: '已停止',
-          title: '接入已停止',
+          title: '接入器已停止',
           description: '启动后，服务器可以继续给这台电脑派任务。',
           action: 'start',
+          linkState: 'offline',
         }
   }
   if (register === 'registering' || register === 'retrying') {
     return {
       tone: 'warn',
-      label: '运行中 · 连接中',
-      title: '正在连接服务器',
+      label: '运行中 · 接入中',
+      title: '正在接入服务器',
       description: '网络恢复后会自动重连。',
       action: 'stop',
+      linkState: 'connecting',
     }
   }
   if (output.taskState === 'Running') {
     return {
       tone: 'bad',
-      label: '运行中 · 未连接',
+      label: '运行中 · 未接入',
       title: '连不上服务器',
       description: '网络恢复后会自动重试。',
       action: null,
+      linkState: 'offline',
     }
   }
   return {
     tone: 'idle',
     label: '已停止',
-    title: '接入已停止',
+    title: '接入器已停止',
     description: '启动后，服务器可以继续给这台电脑派任务。',
     action: 'start',
+    linkState: 'offline',
   }
 }
 
@@ -558,7 +568,7 @@ export function ControlPanel() {
       if (url) await ensureLocalComputerAccess(url)
       else await controlPlane.restartDaemon()
     } catch (cause) {
-      setFailure({ summary: '重新连接失败。', detail: errorText(cause) })
+      setFailure({ summary: '重新接入失败。', detail: errorText(cause) })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -572,7 +582,7 @@ export function ControlPanel() {
     try {
       await controlPlane.startDaemon()
     } catch (cause) {
-      setFailure({ summary: '启动守护进程失败。', detail: errorText(cause) })
+      setFailure({ summary: '启动接入器失败。', detail: errorText(cause) })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -586,7 +596,7 @@ export function ControlPanel() {
     try {
       await controlPlane.stopDaemon()
     } catch (cause) {
-      setFailure({ summary: '停止守护进程失败。', detail: errorText(cause) })
+      setFailure({ summary: '停止接入器失败。', detail: errorText(cause) })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -848,7 +858,7 @@ export function ControlPanel() {
                         </Row>
                       ) : null}
                       <Row
-                        label="守护进程"
+                        label="接入状态"
                         action={
                           daemonOnline ? null : (
                             <Button
@@ -860,14 +870,14 @@ export function ControlPanel() {
                               {busy === 'reconnect' ? (
                                 <Loader2 className="size-4 animate-spin" />
                               ) : (
-                                '重新连接'
+                                '重新接入'
                               )}
                             </Button>
                           )
                         }
                       >
                         <Dot tone={daemonOnline ? 'ok' : 'warn'} />
-                        <Muted>{daemonOnline ? '已连接' : '未连接'}</Muted>
+                        <Muted>{daemonOnline ? '已接入' : '未接入'}</Muted>
                       </Row>
                       <Row label="版本">
                         <Mono>{localServer.serverBuildId ?? '—'}</Mono>
@@ -965,7 +975,7 @@ export function ControlPanel() {
                         />
                         <SwitchRow
                           label="以管理员权限运行"
-                          description="开启后，Windows 会请求授权，并重启守护进程。"
+                          description="开启后，Windows 会请求授权，并重启接入器。"
                           checked={desktopSettings.runAsAdmin}
                           disabled={busy !== null || !desktopSettings.canRunAsAdmin}
                           hint={
@@ -1032,7 +1042,7 @@ export function ControlPanel() {
               ) : null}
 
               {remote &&
-              (remote.title === '已接入服务器' || remote.title === '正在连接服务器') &&
+              (remote.linkState === 'online' || remote.linkState === 'connecting') &&
               desktopSettings?.supported ? (
                 <Section title="后台运行">
                   <Card>
@@ -1045,7 +1055,7 @@ export function ControlPanel() {
                     />
                     <SwitchRow
                       label="以管理员权限运行"
-                      description="开启后，Windows 会请求授权，并重启守护进程。"
+                      description="开启后，Windows 会请求授权，并重启接入器。"
                       checked={desktopSettings.runAsAdmin}
                       disabled={busy !== null || !desktopSettings.canRunAsAdmin}
                       hint={desktopSettings.canRunAsAdmin ? undefined : '需要管理员账号才能开启。'}
@@ -1081,8 +1091,8 @@ export function ControlPanel() {
                 label="运行日志"
                 description={
                   mode === 'local'
-                    ? '查看并导出服务器和守护进程的运行记录。'
-                    : '查看并导出守护进程的运行记录。'
+                    ? '查看并导出服务器和接入器的运行记录。'
+                    : '查看并导出接入器的运行记录。'
                 }
                 onClick={() => navigate('/diagnostics')}
               />

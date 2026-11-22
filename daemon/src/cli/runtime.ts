@@ -131,7 +131,7 @@ export class CliRuntime {
   }
 
   async runDaemon(port?: string): Promise<void> {
-    if (!this.runDaemonImpl) throw new Error('当前 CLI invocation 不支持启动 daemon')
+    if (!this.runDaemonImpl) throw new Error('当前 CLI invocation 不支持启动接入器')
     await this.runDaemonImpl(port)
   }
 
@@ -147,7 +147,7 @@ export class CliRuntime {
     if (this.programMode())
       throw cliError(
         'ProgramModeUnsupported',
-        '程序令牌模式不支持该命令：它依赖本机 daemon 或会话上下文',
+        '程序令牌模式不支持该命令：它依赖本机接入器或会话上下文',
       )
   }
 
@@ -315,7 +315,7 @@ export class CliRuntime {
       if (!callerSession)
         throw cliError(
           'ProgramModeUnsupported',
-          '程序令牌模式不支持该命令：它依赖本机 daemon 或会话上下文',
+          '程序令牌模式不支持该命令：它依赖本机接入器或会话上下文',
         )
       headers = {
         Authorization: this.programAuthorization(),

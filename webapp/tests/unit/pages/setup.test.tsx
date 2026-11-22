@@ -125,7 +125,7 @@ describe('SetupScreen', () => {
     renderSetup({ initialMode: 'connect', initialConnectTab: 'daemon' })
 
     expect(screen.getByRole('tab', { name: '登录用户' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '仅配置守护进程' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '仅配置接入器' })).toBeInTheDocument()
     expect(screen.getByLabelText('配置码')).toBeInTheDocument()
   })
 
@@ -134,7 +134,7 @@ describe('SetupScreen', () => {
     renderSetup()
 
     expect(screen.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: '仅配置守护进程' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '仅配置接入器' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('服务器地址')).toHaveValue('')
     expect(mocks.tauriInvoke).not.toHaveBeenCalled()
   })
@@ -194,7 +194,7 @@ describe('SetupScreen', () => {
     const code = 'beecodeai_abc'
     renderSetup()
     fireEvent.click(screen.getByRole('button', { name: /连接已有服务器/ }))
-    fireEvent.click(screen.getByRole('tab', { name: '仅配置守护进程' }))
+    fireEvent.click(screen.getByRole('tab', { name: '仅配置接入器' }))
     fireEvent.change(screen.getByLabelText('配置码'), { target: { value: code } })
     fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
@@ -207,7 +207,7 @@ describe('SetupScreen', () => {
     )
     renderSetup()
     fireEvent.click(screen.getByRole('button', { name: /连接已有服务器/ }))
-    fireEvent.click(screen.getByRole('tab', { name: '仅配置守护进程' }))
+    fireEvent.click(screen.getByRole('tab', { name: '仅配置接入器' }))
     fireEvent.change(screen.getByLabelText('配置码'), { target: { value: 'beecodeai_abc' } })
     fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
@@ -224,11 +224,11 @@ describe('SetupScreen', () => {
 
     expect(await screen.findByRole('button', { name: /在本机创建服务器/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /连接已有服务器/ }))
-    fireEvent.click(screen.getByRole('tab', { name: '仅配置守护进程' }))
+    fireEvent.click(screen.getByRole('tab', { name: '仅配置接入器' }))
     fireEvent.change(screen.getByLabelText('配置码'), { target: { value: code } })
     fireEvent.click(screen.getByRole('button', { name: '接入' }))
 
-    // 手机端守护进程走 Capacitor 插件，不依赖桌面控制面。
+    // 手机端接入器走 Capacitor 插件，不依赖桌面控制面。
     await waitFor(() => expect(mocks.connectDaemon).toHaveBeenCalledWith(code))
     expect(mocks.saveConfig).not.toHaveBeenCalled()
     expect(await screen.findByText('本机页')).toBeInTheDocument()

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# BeeCodeAI 一键安装器：起服务端 + PostgreSQL + Meilisearch，并在本机装好守护进程，打印访问地址和登录码。
-# --only-server 只起服务端：PostgreSQL / Meilisearch 用 config/server.env 里配置的现有服务，不装本机守护进程。
+# BeeCodeAI 一键安装器：起服务端 + PostgreSQL + Meilisearch，并在本机装好接入器，打印访问地址和登录码。
+# --only-server 只起服务端：PostgreSQL / Meilisearch 用 config/server.env 里配置的现有服务，不装本机接入器。
 #
 # 用法：
 #   curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh
 #   bash /tmp/beecodeai-install.sh [--deployment <代号>] [--port <端口>] [--public-url <URL>] [--no-daemon] [--only-server]
 #
-# 说明：不需要 root，也支持直接以 root 运行；非 root 时「装 Docker」「Docker 权限不足」「安装本机守护进程」走 sudo。
+# 说明：不需要 root，也支持直接以 root 运行；非 root 时「装 Docker」「Docker 权限不足」「安装本机接入器」走 sudo。
 # 验收口径：本脚本的验收只验当前代码库（真实脚本 + 本机替身/资源），不连正式站点、不依赖云端部署；上报接口不可用时安装照常成功。
 
 # 管道守卫（POSIX 兼容，必须在 set -euo pipefail 之前）：
@@ -39,7 +39,7 @@ SITE_URL="https://code.ezboti.com"
 
 usage() {
   cat <<USAGE
-一键安装 BeeCodeAI（服务端 + PostgreSQL + Meilisearch + 本机守护进程）。
+一键安装 BeeCodeAI（服务端 + PostgreSQL + Meilisearch + 本机接入器）。
 
 用法：
   bash install-quick.sh [参数]
@@ -49,25 +49,25 @@ usage() {
   --deployment <代号>   部署代号，默认 prod；目录 ~/deploy/beecodeai-<代号>/
   --port <端口>         服务端端口，默认 9630
   --public-url <URL>    对外访问地址，默认自动探测
-  --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
+  --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
   --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里配置的现有服务；
-                        也不安装本机守护进程（隐含 --no-daemon）。外部数据库模式；重跑要继续用它，
+                        也不安装本机接入器（隐含 --no-daemon）。外部数据库模式；重跑要继续用它，
                         必须照样带这个参数。
   --install-docker      只安装 Docker 并退出（macOS、podman 壳环境不适用）
   -h, --help            显示本帮助
 
 退出码：
-  0  服务端已就绪（默认装法还要求守护进程已装好；--no-daemon、--only-server，或已认领但本机从没装过守护进程时也是 0）
+  0  服务端已就绪（默认装法还要求接入器已装好；--no-daemon、--only-server，或已认领但本机从没装过接入器时也是 0）
   1  安装失败，服务端没有就绪或访问不到
-  2  服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）
+  2  服务端已就绪、可以登录使用，但本机接入器该装却没装好（按提示重跑即可补装）
 
 说明：
-  不需要 root；只有装 Docker、安装本机守护进程（systemd / launchd 服务）、或 Docker 权限不足时会用到 sudo。
-  以 root 直接运行也支持（服务与守护进程会以 root 身份运行）；非 root 时提权走 sudo。
+  不需要 root；只有装 Docker、安装本机接入器（systemd / launchd 服务）、或 Docker 权限不足时会用到 sudo。
+  以 root 直接运行也支持（服务与接入器会以 root 身份运行）；非 root 时提权走 sudo。
   带参数重跑 = 升级/重配置；不带参数重跑沿用 config/deploy.env 里的端口、地址与密钥。
   安装模式由本次是否带 --only-server 决定；外部数据库部署重跑时必须照样带 --only-server，
   不带参数会切回默认装法（内置数据库）。切换会改变数据源，安装器会打印提示。
-  已装过守护进程时重跑 = 重装/升级守护进程（不改配置，重新拉起服务）。
+  已装过接入器时重跑 = 重装/升级接入器（不改配置，重新拉起服务）。
   切换模式时会把上一次由本安装器创建的 PostgreSQL / Meilisearch 容器移除
   （命名数据卷保留；切回默认装法会复用原卷）。
   --only-server 装完会等 /api/server/health 就绪再打印结果；数据库或搜索连不上时直接失败。
@@ -148,9 +148,9 @@ if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root"
   # 习惯性 sudo 进来的，切回真实用户跑，避免部署目录落在 /root。
   exec sudo -u "$SUDO_USER" -H bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
 fi
-# root 也允许装：只提示不禁止；守护进程按 root 账户解析（daemon 侧同步改）。
+# root 也允许装：只提示不禁止；接入器按 root 账户解析（daemon 侧同步改）。
 if [ "$(id -u)" -eq 0 ] && [ -z "${SUDO_USER:-}" ]; then
-  warn "当前以 root 运行：服务与守护进程都会以 root 身份运行"
+  warn "当前以 root 运行：服务与接入器都会以 root 身份运行"
 fi
 # root 时所有提权命令直接执行；非 root 时统一前缀 ${SUDO}。
 if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
@@ -773,7 +773,7 @@ fi
 prepare_compose_file
 start_stack
 
-# ---- 本机守护进程 -----------------------------------------------------------
+# ---- 本机接入器 -----------------------------------------------------------
 
 DAEMON_STATUS=""
 DAEMON_CODE=""
@@ -823,7 +823,7 @@ log ""
 log "  访问地址  $PUBLIC_URL"
 log "  登录码    ${BOOTSTRAP_CODE}（仅在还没有设置管理员密码时有效）"
 if [ "$INSTALL_DAEMON" -eq 1 ]; then
-  log "  守护进程  $DAEMON_STATUS"
+  log "  接入器  $DAEMON_STATUS"
 fi
 log "  下一步    浏览器打开访问地址，输入登录码，设置管理员密码"
 log ""

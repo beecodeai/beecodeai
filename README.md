@@ -32,7 +32,7 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 
 三步把整套系统跑起来：
 
-1. **起 Server**：两种安装方式，都不需要 root（只有自动装 Docker 与安装本机守护进程会用 sudo）。
+1. **起 Server**：两种安装方式，都不需要 root（只有自动装 Docker 与安装本机接入器会用 sudo）。
    - **在线一键安装**（Ubuntu/Debian/CentOS 系、macOS）：`curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh`，一页命令见 [`docs/server-install.md`](./docs/server-install.md)
    - **离线包安装**：解压发行包后跑包内的 `./install-quick.sh`，见 [`docs/deployment-runbook.md`](./docs/deployment-runbook.md) §2
 
@@ -49,7 +49,7 @@ monorepo，包含三个独立可构建的组件：
 | 组件 | 定位 | 技术 |
 |------|------|------|
 | [`server`](./server) | 中心服务器 | TypeScript + Hono + PostgreSQL 18 |
-| [`daemon`](./daemon) | 设备端守护进程 | TypeScript + Hono + claude-agent-sdk + SQLite |
+| [`daemon`](./daemon) | 设备端接入器 | TypeScript + Hono + claude-agent-sdk + SQLite |
 | [`webapp`](./webapp) | 手机客户端（Android APK） | React 19 + Capacitor |
 
 各组件的安装、开发、构建、部署说明见各自目录下的 README。

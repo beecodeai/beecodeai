@@ -218,7 +218,7 @@ pub async fn update_apply() -> Result<(), String> {
                     break;
                 }
                 if Instant::now() >= deadline {
-                    return Err("守护进程没有在 15 秒内停止，安装已取消".to_owned());
+                    return Err("接入器没有在 15 秒内停止，安装已取消".to_owned());
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }

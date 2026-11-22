@@ -43,7 +43,7 @@ export function isLocalBusinessUrl(url: string, publicUrl: string): boolean {
 }
 
 /**
- * 本机守护进程的两端（桌面走 Tauri 命令、手机走 Capacitor 插件）。
+ * 本机接入器的两端（桌面走 Tauri 命令、手机走 Capacitor 插件）。
  *
  * 只抽出「读现状 + 落配置」这两步：找哪台电脑、装哪份配置的逻辑两边完全一样，
  * 不能在两个平台各写一份，否则多台电脑时的取舍迟早对不上。
@@ -53,7 +53,7 @@ interface LocalDaemonTarget {
   computerId: number | null
   configured: boolean
   configuredServerUrl: string | null
-  /** 手机版：守护进程是否已经在跑并指向当前这个本机服务器（允许回环/局域网地址不同）。 */
+  /** 手机版：接入器是否已经在跑并指向当前这个本机服务器（允许回环/局域网地址不同）。 */
   configuredForThisServer?: boolean
   /** 落配置并让它生效（手机是 connectDaemon：写码 + 立即拉起）。 */
   applyConfig(code: string): Promise<void>
@@ -100,18 +100,18 @@ async function androidTarget(serverUrl: string): Promise<LocalDaemonTarget | nul
       configuredServerUrl != null &&
       serverUrls.some((url) => sameLocalServer(configuredServerUrl, url)),
     async applyConfig(code: string) {
-      // 本机服务器给自己的守护进程写配置，不是用户主动接入，不能切接入模式。
+      // 本机服务器给自己的接入器写配置，不是用户主动接入，不能切接入模式。
       await localRuntime.connectDaemon(code, 'server')
     },
   }
 }
 
 /**
- * 本机服务器登录后自动接入本机守护进程。
+ * 本机服务器登录后自动接入本机接入器。
  *
  * 只在「当前服务器就是本机服务器」时执行；远程服务器不自动建电脑（D2）。
  * 不按名字查找电脑：优先复用本机缓存 / 控制面 computer_id / 唯一一台电脑；
- * 多台且没有缓存时不猜，界面显示「重新连接」，由用户决定。
+ * 多台且没有缓存时不猜，界面显示「重新接入」，由用户决定。
  */
 export async function ensureLocalComputerAccess(serverUrl: string): Promise<void> {
   const target = isTauri()
@@ -150,9 +150,9 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
     }
   }
 
-  // 本机守护进程已经配置到这台电脑和这个服务器时，不要重新下发配置：
-  // 手机版的 connectDaemon 会先停掉运行中的守护进程再起新的，而服务端在旧实例
-  // 断开前会以 4409 拒绝新实例，升级后会出现「已配置但守护进程离线」。
+  // 本机接入器已经配置到这台电脑和这个服务器时，不要重新下发配置：
+  // 手机版的 connectDaemon 会先停掉运行中的接入器再起新的，而服务端在旧实例
+  // 断开前会以 4409 拒绝新实例，升级后会出现「已配置但接入器离线」。
   const alreadyConfigured =
     hasLocalRuntime() &&
     target.configured &&

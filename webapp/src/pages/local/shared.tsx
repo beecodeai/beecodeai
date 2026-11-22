@@ -76,10 +76,10 @@ export function ServiceRow({
 }
 
 export const DAEMON_LABEL: Record<LocalDaemonState, { label: string; tone: Tone }> = {
-  running: { label: '已连接', tone: 'ok' },
-  starting: { label: '连接中', tone: 'warn' },
-  stopped: { label: '未连接', tone: 'warn' },
-  unconfigured: { label: '未连接', tone: 'warn' },
+  running: { label: '已接入', tone: 'ok' },
+  starting: { label: '接入中', tone: 'warn' },
+  stopped: { label: '未接入', tone: 'warn' },
+  unconfigured: { label: '未接入', tone: 'warn' },
 }
 
 export function adbInfo(state: LocalAdbState): { label: string; tone: Tone } {

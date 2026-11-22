@@ -489,7 +489,7 @@ async function ensureTea(
     return { teaBin: resolved }
   } catch (error) {
     logGiteaFailure('tea 安装失败', error)
-    return { teaBin: null, warning: unusableWarning + 'tea 安装失败，请重试或升级 Daemon' }
+    return { teaBin: null, warning: unusableWarning + 'tea 安装失败，请重试或升级接入器' }
   }
 }
 

@@ -232,7 +232,7 @@ export function AboutPage() {
           <DialogHeader>
             <DialogTitle>安装更新</DialogTitle>
             <DialogDescription className="mt-2">
-              安装会停止守护进程和正在运行的任务，更新完成后自动恢复。确定安装并重启吗？
+              安装会停止接入器和正在运行的任务，更新完成后自动恢复。确定安装并重启吗？
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end sm:space-x-0">

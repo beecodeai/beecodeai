@@ -31,7 +31,7 @@ interface DaemonView {
  * 接入模式的顶部结论：进程在不在跑 + 服务器能不能看到它，合成一句话。
  *
  * 进程活着不等于在干活：网络断了、凭证失效、电脑在服务器上被删，进程都还在。
- * 「连接中」和「连不上」分开，是因为前者要等、后者要用户退出后重来。
+ * 「接入中」和「未接入」分开，是因为前者要等、后者要用户退出后重来。
  */
 function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
   if (status.state === 'stopped' || status.state === 'unconfigured') {
@@ -39,7 +39,7 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
       tone: 'idle',
       label: '已停止',
       title: '接入器已停止',
-      // 自己退出时原生会带原因（例如「接入器已退出」），不要用通用句子盖掉。
+      // 自己退出时原生会带原因（例如「接入器已停止」），不要用通用句子盖掉。
       description: status.detail || '启动后，服务器可以继续给这台手机派任务。',
       stopped: true,
     }
@@ -49,7 +49,7 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
       tone: 'warn',
       label: '正在启动',
       title: '正在启动接入器',
-      // 原生按真实阶段给 detail（准备运行环境 / 正在连接服务器），不再写死「首次」。
+      // 原生按真实阶段给 detail（准备运行环境 / 正在接入服务器），不再写死「首次」。
       description: status.detail || '正在准备运行环境…',
       stopped: false,
     }
@@ -58,7 +58,7 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
     case 'online':
       return {
         tone: 'ok',
-        label: '运行中 · 已连接',
+        label: '运行中 · 已接入',
         title: '已接入服务器',
         description: '这台手机正在为服务器运行任务。',
         stopped: false,
@@ -66,15 +66,15 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
     case 'connecting':
       return {
         tone: 'warn',
-        label: '运行中 · 连接中',
+        label: '运行中 · 接入中',
         title: '正在接入服务器',
-        description: '正在连接服务器…',
+        description: '正在接入服务器…',
         stopped: false,
       }
     case 'deleted':
       return {
         tone: 'bad',
-        label: '运行中 · 未连接',
+        label: '运行中 · 未接入',
         title: '电脑已被删除',
         description: status.linkDetail ?? '这台电脑已在服务器上删除，退出后重新添加接入。',
         stopped: false,
@@ -82,7 +82,7 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
     case 'credential':
       return {
         tone: 'bad',
-        label: '运行中 · 未连接',
+        label: '运行中 · 未接入',
         title: '接入凭证已失效',
         description: status.linkDetail ?? '接入凭证已失效，退出后重新接入。',
         stopped: false,
@@ -90,7 +90,7 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
     case 'superseded':
       return {
         tone: 'warn',
-        label: '运行中 · 未连接',
+        label: '运行中 · 未接入',
         title: '接入器需要重启',
         description: status.linkDetail ?? '接入器没有接管成功，停止后再启动即可恢复。',
         stopped: false,
@@ -98,7 +98,7 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
     case 'blocked':
       return {
         tone: 'bad',
-        label: '运行中 · 未连接',
+        label: '运行中 · 未接入',
         title: '连不上服务器',
         description: status.linkDetail ?? '接入器被服务器拒绝，请退出后重新接入。',
         stopped: false,
@@ -115,7 +115,7 @@ function daemonView(status: LocalRuntimeStatus['daemon']): DaemonView {
     default:
       return {
         tone: 'warn',
-        label: '运行中 · 未连接',
+        label: '运行中 · 未接入',
         title: '未连上服务器',
         description: '检查网络后会自动重连，也可以点右上角刷新重试。',
         stopped: false,
@@ -149,7 +149,7 @@ interface DaemonModePageProps {
 /**
  * 接入模式的「本机」页：只回答四件事——在不在跑、连没连上、设备能不能被操作、怎么退出。
  *
- * 刷新节拍按状态定：启动中每秒、连接中两秒、已连接三十秒；不可见时不查，停止后不查。
+ * 刷新节拍按状态定：启动中每秒、接入中两秒、已接入三十秒；不可见时不查，停止后不查。
  */
 export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   const navigate = useNavigate()
@@ -279,7 +279,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
     setDeviceOpen(true)
   }, [adb.state, busy, runAction, refresh])
 
-  // 首次进入、回到前台、以及按状态定的复查节拍：连接中要快，稳定后放慢。
+  // 首次进入、回到前台、以及按状态定的复查节拍：接入中要快，稳定后放慢。
   useEffect(() => {
     void refreshInfo()
     const onVisible = () => {

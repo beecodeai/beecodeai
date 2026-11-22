@@ -218,7 +218,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                         variant="outline"
                         size="sm"
                         aria-label={
-                          installing ? '查看升级进度' : upgradeFailed ? '重试升级' : '升级守护进程'
+                          installing ? '查看升级进度' : upgradeFailed ? '重试升级' : '升级接入器'
                         }
                         onClick={() => setUpgradeOpen(true)}
                       >

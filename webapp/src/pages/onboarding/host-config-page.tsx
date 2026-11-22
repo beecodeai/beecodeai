@@ -62,7 +62,7 @@ interface HostConfigPageProps {
   modelId: string
   phase: HostPhase
   failure: string
-  /** 守护进程短暂不可达：显示可恢复的「连接中」而不是把失败永久写进表单。 */
+  /** 接入器短暂不可达：显示可恢复的「接入中」而不是把失败永久写进表单。 */
   connecting: boolean
   canStart: boolean
   onRetry: () => void
@@ -217,7 +217,7 @@ export function HostConfigPage({
           <div className="mt-4 flex items-center justify-between rounded-[var(--radius)] bg-muted px-3 py-2.5">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
-              <span>本机服务连接中…</span>
+              <span>本机服务接入中…</span>
             </div>
             <Button variant="outline" size="sm" onClick={onRetry}>
               重试

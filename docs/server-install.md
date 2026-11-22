@@ -8,7 +8,7 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 
     curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && bash /tmp/beecodeai-install.sh
 
-- **不需要 root**。安装器以当前用户运行，部署在 ~/deploy；只有「机器上没装 Docker、要自动装」和「安装本机守护进程（systemd / launchd 服务）」会调 sudo。
+- **不需要 root**。安装器以当前用户运行，部署在 ~/deploy；只有「机器上没装 Docker、要自动装」和「安装本机接入器（systemd / launchd 服务）」会调 sudo。
 - 不需要管道安装；命令是先落盘再执行。真用管道调用时，安装器会打印这一行并退出。
 - 装完会打印**访问地址**与**登录码**，用它给预创建的管理员设置密码（账号已经建好，不需要再填用户名或显示名）。登录码也在 config/deploy.env 的 BOOTSTRAP_CODE，仅在还没有设置管理员密码时有效。
 
@@ -17,13 +17,13 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
     --deployment <代号>   默认 prod；目录 ~/deploy/beecodeai-<代号>/
     --port <端口>         默认 9630
     --public-url <URL>    默认自动探测（Tailscale → 默认路由 IP → 网卡兜底 → localhost）
-    --no-daemon           不安装也不升级本机守护进程；PostgreSQL / Meilisearch / 服务端照常
-    --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机守护进程。
+    --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
+    --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机接入器。
                           外部数据库模式；重跑要继续用它，必须照样带这个参数
     --install-docker      只安装 Docker 并退出（macOS 与 podman 壳环境不支持，会直接提示）
     --help
 
-退出码：0 服务端已就绪（默认装法还要求守护进程已装好；`--no-daemon`、`--only-server`，或已认领但本机从没装过守护进程时也是 0）；1 安装失败（服务端没就绪或访问不到）；2 服务端已就绪、可以登录使用，但本机守护进程该装却没装好（按提示重跑即可补装）。
+退出码：0 服务端已就绪（默认装法还要求接入器已装好；`--no-daemon`、`--only-server`，或已认领但本机从没装过接入器时也是 0）；1 安装失败（服务端没就绪或访问不到）；2 服务端已就绪、可以登录使用，但本机接入器该装却没装好（按提示重跑即可补装）。
 
 ## 平台前提
 
@@ -40,7 +40,7 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 | macOS | 13.0 及以上；低于 13.0 不在支持范围（安装器不校验版本，但桌面端二进制的 minos 是 13.0，可能无法运行）。需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
 | WSL2 的 Ubuntu | 与 Ubuntu 相同；systemd 是当前 Ubuntu 的默认值，不用手工开 |
 
-安装本机守护进程需要服务管理器：Linux 用 systemd（没有 systemd 的环境加 `--no-daemon`），macOS 用 launchd。服务端放在云主机、只把自己的电脑当电脑时，加 `--no-daemon`，不要在云主机上装一个用不到的守护进程。
+安装本机接入器需要服务管理器：Linux 用 systemd（没有 systemd 的环境加 `--no-daemon`），macOS 用 launchd。服务端放在云主机、只把自己的电脑当电脑时，加 `--no-daemon`，不要在云主机上装一个用不到的接入器。
 
 平台边界：
 
@@ -49,7 +49,7 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 - WSL2 的自动探测地址可能是 NAT 内网，跨设备访问也请显式传 `--public-url`。
 - 不支持 `DOCKER_HOST` / 远程 Docker context；安装器只操作本机 Docker。
 - 没有实测最低配置；1 GiB 以下不保证可用（脚本会把 Meilisearch 与数据库压到最低配额）。
-- 机器设置了 `http_proxy` 时，守护进程下载会走代理；`PUBLIC_URL` 是内网地址时，把该主机加入 `no_proxy`。
+- 机器设置了 `http_proxy` 时，接入器下载会走代理；`PUBLIC_URL` 是内网地址时，把该主机加入 `no_proxy`。
 
 Docker 在跑但缺 Compose v2 插件时，安装器会自动补装；补装失败才提示先装好 `docker-compose-plugin` 再重跑。
 
@@ -88,7 +88,7 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 ## 装完做什么
 
 1. 浏览器打开输出的访问地址，用登录码给预创建的管理员设置密码。
-2. 首次进入会引导选一个编程引擎、配置模型 API Key；本机守护进程已随安装装好并在线，登录后在「电脑」里能看到这台机器。
+2. 首次进入会引导选一个编程引擎、配置模型 API Key；本机接入器已随安装装好并在线，登录后在「电脑」里能看到这台机器。
 3. 只有想把任务分到更多电脑时，才用「添加电脑」给的一行命令安装；想在其他设备用客户端，打开 <访问地址>/about 下载。
 
 ## 目录与配置
@@ -100,7 +100,7 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 
 ## 升级 / 回滚
 
-用新下载的安装脚本重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机守护进程用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 `--no-daemon` 则不动它）。**外部数据库部署重跑时必须照样带 `--only-server`**；不带参数会切回默认装法（内置数据库），安装器会提示数据源变化，原数据不会自动迁移。已认领但本机从没装过守护进程的部署（例如云主机）重跑只升级服务端，输出会写「守护进程 未安装（需要在「电脑」页添加这台机器）」，不算失败。`--only-server` 不装也不升级守护进程。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
+用新下载的安装脚本重跑即升级：config/ 与数据卷保留，compose 重新生成；已装的本机接入器用现有配置重装（= 升级，会重启服务，正在跑的会话会短暂中断；加 `--no-daemon` 则不动它）。**外部数据库部署重跑时必须照样带 `--only-server`**；不带参数会切回默认装法（内置数据库），安装器会提示数据源变化，原数据不会自动迁移。已认领但本机从没装过接入器的部署（例如云主机）重跑只升级服务端，输出会写「接入器 未安装（需要在「电脑」页添加这台机器）」，不算失败。`--only-server` 不装也不升级接入器。回滚用上一个离线包；数据库迁移不做自动降级，跨迁移回滚用备份恢复。
 
 ## 排障
 
@@ -111,8 +111,8 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 | 登录码无效 | 已经有管理员了；用原账号登录 |
 | Docker 相关报错 | 确认 `docker info` 与 `docker compose version` 在**当前用户**下都能跑通；podman 环境是 `podman info` 与 `podman compose version` |
 | 包管理器被占用 | 系统里另一个 dnf / yum / apt 还在跑（典型是首次开机 cloud-init 的系统更新）：等它结束后重跑同一条命令（安装器最多等约 40 秒就停，不会改用备用镜像、也不会报成网络错误） |
-| 守护进程没起来 | 看安装结束给的日志：Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`。修好后重跑同一条命令补装 |
-| 守护进程报 `status=203/EXEC`（RHEL 系 SELinux） | systemd 不能执行用户主目录下的 `user_home_t`。安装器会把 `~/.beecodeai-<代号>/bin` 标成 `bin_t`（新写入的二进制继承该标签）；`ls -Z` 看到还是 `user_home_t` 时重跑同一条命令即可重新打标 |
+| 接入器没起来 | 看安装结束给的日志：Linux `sudo journalctl -u beecodeai-daemon-<代号> -n 100`；macOS `~/.beecodeai-<代号>/logs/`。修好后重跑同一条命令补装 |
+| 接入器报 `status=203/EXEC`（RHEL 系 SELinux） | systemd 不能执行用户主目录下的 `user_home_t`。安装器会把 `~/.beecodeai-<代号>/bin` 标成 `bin_t`（新写入的二进制继承该标签）；`ls -Z` 看到还是 `user_home_t` 时重跑同一条命令即可重新打标 |
 | `--only-server` 报「服务端没有就绪」 | 看 `docker compose logs server`（podman 环境 `podman compose logs server`）；数据库连不上多半是 `config/server.env` 的 URL 或 `EXTERNAL_NETWORK` 不对 |
 
 ## 离线包

@@ -191,13 +191,13 @@ async function ensureHeavyRootReady(heavyRoot: string): Promise<void> {
   try {
     await readFile(join(heavyRoot, 'cgroup.controllers'), 'utf8')
   } catch {
-    throw new Error('heavy cgroup 未初始化，请重启 daemon')
+    throw new Error('heavy cgroup 未初始化，请重启接入器')
   }
   const subtree = await readFile(join(heavyRoot, 'cgroup.subtree_control'), 'utf8').catch(() => '')
-  if (!subtree.trim()) throw new Error('heavy cgroup 缺少 subtree_control，请重启 daemon')
+  if (!subtree.trim()) throw new Error('heavy cgroup 缺少 subtree_control，请重启接入器')
   for (const file of ['cpu.max', 'memory.high', 'memory.max', 'pids.max']) {
     await readFile(join(heavyRoot, file), 'utf8').catch(() => {
-      throw new Error(`heavy cgroup 缺少 ${file}，请重启 daemon`)
+      throw new Error(`heavy cgroup 缺少 ${file}，请重启接入器`)
     })
   }
 }

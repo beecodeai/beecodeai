@@ -56,7 +56,7 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
       if (rpcError) throw rpcError
       if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', '电脑离线')
       if (error.code === 'DaemonTimeout') throw new RpcError('DaemonTimeout', '工作区文件校验超时')
-      throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应')
+      throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的工作区文件响应')
     }
     throw error
   }

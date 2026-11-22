@@ -10,7 +10,7 @@
 
 | 组件 | 定位 | 技术 |
 |------|------|------|
-| **daemon** | 设备端守护进程 | claude-agent-sdk + typescript |
+| **daemon** | 设备端接入器 | claude-agent-sdk + typescript |
 | **app** | 手机客户端 | React + Capacitor + Websocket |
 
 现阶段只实现最核心部分，解决日常开发中与 AI Agent 远程协作的需求。

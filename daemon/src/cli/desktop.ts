@@ -130,7 +130,7 @@ export function desktopLogName(deployment: string): string {
 /**
  * 服务定义：oneshot、root、跑一次 `beecodeai-desktop tick --data-root`。
  *
- * Linux/macOS 的守护进程由 systemd/launchd 管理，桌面端只做一轮维护；WorkingDirectory 固定到 data-root，
+ * Linux/macOS 的接入器由 systemd/launchd 管理，桌面端只做一轮维护；WorkingDirectory 固定到 data-root，
  * 避免 oneshot 继承 systemd 的默认 cwd。
  */
 export function generateDesktopServiceFile(options: {

@@ -63,7 +63,7 @@ describe('接入配置页', () => {
     mocks.uninstallDaemon.mockResolvedValue(undefined)
   })
 
-  it('还没提交就返回，不动单独使用已有的守护进程配置', async () => {
+  it('还没提交就返回，不动单独使用已有的接入器配置', async () => {
     render(
       <MemoryRouter initialEntries={['/local', '/local/connect']} initialIndex={1}>
         <Routes>

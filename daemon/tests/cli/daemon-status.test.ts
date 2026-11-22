@@ -245,7 +245,7 @@ describe('daemon status desktop section', () => {
     )
 
     expect(result.stdout).toContain('桌面端: 离线')
-    expect(result.stdout).toContain('Daemon: 升级进行中')
+    expect(result.stdout).toContain('接入器: 升级进行中')
     expect(result.stdout).not.toContain('桌面端版本')
     expect(result.stdout).not.toContain('桌面端最近错误')
   })
@@ -399,7 +399,7 @@ describe('humanizeWindowsDaemonStatus', () => {
     })
     expect(lines).toContain('桌面端: 在线（Windows 计划任务）')
     expect(lines).toContain('构建: build-7')
-    expect(lines).toContain('错误来源: logs/daemon.log（守护进程）与 logs/desktop.log（桌面端）')
+    expect(lines).toContain('错误来源: logs/daemon.log（接入器）与 logs/desktop.log（桌面端）')
   })
 
   it('reports desktop offline when the scheduled task is not running', () => {
