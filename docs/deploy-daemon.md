@@ -2,7 +2,7 @@
 
 Daemon 使用对应平台独立制品部署。构建使用现有 `bun deploy/build-daemon.mjs [--target <target>]` 或全量构建入口；各制品可有不同 Build ID。
 
-Linux 平台包（`beecodeai-linux-x64.tar.gz` / `beecodeai-linux-arm64.tar.gz`）同时携带 `beecodeai`（daemon）与 `beecodeai-desktop`（headless 桌面端，x64/arm64 都含），安装时从发布包解析并复制桌面端副本；macOS 平台包只含 `beecodeai`。直接从发布包运行 `daemon install` 时，桌面端二进制解析顺序为：`--desktop-executable` → `BEECODEAI_DESKTOP_BINARY` → 与 `beecodeai` 同目录的 `beecodeai-desktop` → 已安装且 Build ID 与本次发布一致的 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`；都取不到时明确失败，不静默复用旧副本。
+Linux/macOS 使用对应平台的裸制品：daemon 为 `beecodeai-linux-x64` / `beecodeai-linux-arm64` / `beecodeai-macos-x64` / `beecodeai-macos-arm64`，桌面端为 `beecodeai-desktop-linux-x64` / `beecodeai-desktop-linux-arm64` / `beecodeai-desktop-macos-x64` / `beecodeai-desktop-macos-arm64`。把 daemon 与桌面端放到同一目录并命名为 `beecodeai` 与 `beecodeai-desktop`。直接从发布目录运行 `daemon install` 时，桌面端二进制解析顺序为：`--desktop-executable` → `BEECODEAI_DESKTOP_BINARY` → 与 `beecodeai` 同目录的 `beecodeai-desktop` → 已安装且 Build ID 与本次发布一致的 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`；都取不到时明确失败，不静默复用旧副本。
 
 所有平台使用同一 CLI 操作语义：
 
@@ -53,7 +53,7 @@ Server 的 `computer/installConfig` 返回 `serverUrl`、`computerId` 和 `daemo
 
 ## 平台安装与启动
 
-Linux/macOS 解压发布包后执行：
+Linux/macOS 把对应平台的 daemon 与桌面端制品放到同一目录，并按上面的命名准备好后执行：
 
 ```bash
 ./beecodeai daemon install --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
@@ -124,13 +124,13 @@ system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不�
 
 本版不写自动迁移或兼容代码。已有旧部署的机器由运维按下述步骤重跑新版安装包；数据根、DB、tasks 与配置原样保留。
 
-**Linux**：解压新版平台包后，用本部署的配置重跑安装（已有有效配置时不需要 `--config`）：
+**Linux**：用新版发布制品重跑安装（已有有效配置时不需要 `--config`）：
 
 ```bash
 ./beecodeai daemon install --deployment <代号>
 ```
 
-安装器不改写配置，只原子替换 `<dataRoot>/bin/beecodeai`，并把发布包内 `beecodeai-desktop` 复制到 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`，同时写桌面端 unit（`ExecStart=<libexec>/beecodeai-desktop tick --data-root <dataRoot>`、`WorkingDirectory=<dataRoot>`）与 timer。
+安装器不改写配置，只原子替换 `<dataRoot>/bin/beecodeai`，并把发布目录内的 `beecodeai-desktop` 复制到 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`，同时写桌面端 unit（`ExecStart=<libexec>/beecodeai-desktop tick --data-root <dataRoot>`、`WorkingDirectory=<dataRoot>`）与 timer。
 
 **macOS**：旧版入口可能是 `~/Library/LaunchAgents/com.beecodeai.daemon.<代号>.plist`（GUI LaunchAgent）。新版只写 system domain 的 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`，安装前会做同部署 scope 的 legacy 检测并明确失败；因此先卸载旧入口再安装：
 

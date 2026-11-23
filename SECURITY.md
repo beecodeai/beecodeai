@@ -14,7 +14,7 @@
 ## 范围
 
 - 在用的默认分支 `main`；
-- 自托管 Server、daemon 与手机客户端；
+- 自托管 Server、daemon 与客户端（Android / Windows / 浏览器）；
 - 已知且已修复的问题不在范围内。
 
 ## 响应

@@ -75,7 +75,7 @@ fresh install 运行 checkpoint-only migration：数据库只允许存在 `__dri
 
 ## Production 安装
 
-正式安装只消费 `dist/daemon/` 下对应平台压缩包，目标机不需要 Node.js、Bun、源码或 `node_modules`。推荐用 Server 生成的一行命令（webapp 安装面板，或 `curl -fsSL '<serverUrl>/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '<配置码>'`）；解压后也可直接运行：
+正式安装只消费发布目录里的对应平台裸制品（`beecodeai-<platform>-<arch>` 与 `beecodeai-desktop-<platform>-<arch>`），目标机不需要 Node.js、Bun、源码或 `node_modules`。推荐用 Server 生成的一行命令（webapp 安装面板，或 `curl -fsSL '<serverUrl>/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '<配置码>'`）；手工安装时把两个制品命名为 `beecodeai` 与 `beecodeai-desktop` 后运行：
 
 ```bash
 ./beecodeai daemon install --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'

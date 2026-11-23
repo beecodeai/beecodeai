@@ -133,7 +133,7 @@ function LocalRoute() {
 }
 
 /**
- * /about 必须在 BootstrapGate 之外（未初始化时也能看版本/下载）；
+ * /about 必须在 BootstrapGate 之外（未初始化时也能看版本）；
  * 已初始化（ready）时套 TabsLayout，与其它设置页一样进入右栏。
  */
 function AboutRoute() {

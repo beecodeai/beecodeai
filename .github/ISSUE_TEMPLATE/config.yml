@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题与讨论
+    url: https://github.com/beecodeai/beecodeai/discussions
+    about: 安装、配置和使用问题，请先在 Discussions 交流
+  - name: 官方支持与定制
+    url: https://code.ezboti.com/contact/
+    about: 企业部署、接入现有系统与定制开发
+  - name: 安全漏洞
+    url: https://github.com/beecodeai/beecodeai/blob/main/SECURITY.md
+    about: 请不要公开提交安全漏洞，按 SECURITY.md 私下报告

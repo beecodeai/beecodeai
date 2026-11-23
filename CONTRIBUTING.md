@@ -1,6 +1,10 @@
 # 贡献指南
 
-感谢参与艺爪编程（beecodeai）。本文说明怎么搭环境、怎么提交。
+感谢参与艺爪编程（beecodeai）。本文说明怎么搭环境、提交改动，以及公开仓的 PR 怎么合并。
+
+## 仓库与公开仓
+
+项目在 Gitea 主库开发；公开仓是主库的镜像，`main` 和 tag 由维护者从主库快进同步。欢迎在公开仓提 Issue、参与 Discussions、提交 PR；不要在公开仓直接合并 PR，也不要向公开仓 `main` 推送。
 
 ## 开发环境
 
@@ -13,7 +17,7 @@ npm --prefix webapp ci
 npm --prefix deploy/acceptance ci
 ```
 
-各组件的启动、测试与构建见组件目录下的 README。
+各组件的启动、测试与构建见组件目录下的 README；PostgreSQL、测试与送审约定见 [docs/development.md](./docs/development.md)。
 
 ## 界面与原型
 
@@ -21,24 +25,22 @@ npm --prefix deploy/acceptance ci
 
 ## 本地 pre-commit 门禁
 
-仓库的 hook 放在 `.husky/`，启用一次即可：
+仓库的 hook 放在 `.husky/`，本地克隆启用一次即可：
 
 ```bash
 git config core.hooksPath .husky
 ```
 
-Agent 工作区在每次 Worker 启动时由 `.beecodeai/init.sh` 自动执行上面这条设置；本地人工克隆仍需手动执行一次。
-
 之后 `git commit` 会在本地执行：
 
 - 分支与工作区检查（禁止直接提交 `main`，要求工作区干净）；
-- 提交身份检查：作者或提交人的名称命中主流 Agent 名单时拒绝提交（`deploy/check-commit-identity.mjs --pending`；私有名字用 `IDENTITY_DENYLIST_FILE` 指定仓库外清单）；
+- 提交身份检查：作者或提交人的名称命中主流 Agent 名单时拒绝提交；
 - webapp 静态检查（本次提交含 `webapp/` 变更时）；
 - OSS 就绪扫描：密钥、个人邮箱与私有词表（`deploy/oss-preflight.mjs`）。
 
-> 本地 hook 只防手滑，不是硬门禁，可以用 `git commit --no-verify` 绕过。PR 推送后会自动跑 PR 门禁（格式 / lint / 类型 / 迁移快照 / 契约 / 开源检查 / 提交信息检查，约 1 分钟），见 [deploy/ci/README.md](./deploy/ci/README.md)。
+> 本地 hook 只防手滑，不是硬门禁，可以用 `git commit --no-verify` 绕过。Gitea 主库的 PR 打开或更新时会自动跑 PR 门禁（格式 / lint / 类型 / 迁移快照 / 契约 / 开源检查 / 提交信息检查，约 1 分钟）；公开仓的 PR 由维护者搬进主库后跑同一套门禁。
 
-本地全量扫描需要一个不提交进仓库的私有词表（路径由 `OSS_DENYLIST_FILE` 指定，默认 `.git/beecodeai-oss-denylist.txt`）；没有词表时仍会检查密钥与个人邮箱。PR 门禁用的是 runner 机器上的 `/etc/beecodeai-ci/oss-denylist.txt`，提交人身份由 `deploy/check-commit-identity.mjs` 单独检查。
+本地全量扫描需要一个不提交进仓库的私有词表（路径由 `OSS_DENYLIST_FILE` 指定，默认 `.git/beecodeai-oss-denylist.txt`）；没有词表时仍会检查密钥与个人邮箱。
 
 ## 提交规范
 
@@ -46,7 +48,7 @@ Agent 工作区在每次 Worker 启动时由 `.beecodeai/init.sh` 自动执行�
 - commit message 需包含独立一行 `ALL_TESTS_PASSED`（只改文档的提交不需要；PR 门禁同样校验）；
 - 提交前跑对应组件的聚合门禁：server `bun run check`、daemon `bun run check`、webapp `npm run check`；
 - 改动包含数据库迁移时，先同步 `main`，按最新 `server/drizzle/meta/_journal.json` 生成迁移；编号冲突时重编号并重生成 tip 快照；
-- commit message 只写技术描述：**不写机器名、会话编号、任务编号、运行时长**这类内部现场信息。pr-gate 的「开源检查」会扫描 `origin/main..HEAD` 的提交信息（`deploy/oss-preflight.mjs --range=origin/main --messages`），命中即红；一旦合进主干，只能改写历史才能清掉。
+- commit message 只写技术描述：**不写机器名、会话编号、任务编号、运行时长**这类内部现场信息。PR 门禁会扫描本次 PR 的提交信息（`deploy/oss-preflight.mjs --messages`），命中即红；一旦合进主干，清理成本很高。
 
 ## 开发者原创声明（DCO）
 
@@ -56,21 +58,23 @@ Agent 工作区在每次 Worker 启动时由 `.beecodeai/init.sh` 自动执行�
 git commit -s
 ```
 
-签名即同意 [Developer Certificate of Origin 1.1](https://developercertificate.org/)。
+签名即同意 [Developer Certificate of Origin 1.1](https://developercertificate.org/)。维护者合并前会核对每个提交的 `Signed-off-by`；没有签名的提交会被要求补上。
 
-## Skill 贡献
+## 公开仓 PR 的合并流程
 
-Agent skill 的注册与贡献流程归后续社区工作，本仓库暂不接受 skill 提交。
+公开仓的 PR 不会被直接合并。维护者会把它搬进 Gitea 主库，过 PR 门禁后快进合并进 `main`，再同步回公开仓；同步后 GitHub 上的 PR 会显示为已合并。
 
-## 验收检查清单
+1. 基于最新 `main` 开分支，提交用 `git commit -s` 签名，并按「提交规范」在提交信息里加独立一行 `ALL_TESTS_PASSED`（只改文档的提交除外）。这是 PR 门禁的硬性要求；缺少时维护者会请你补充。
+2. 维护者把分支拉进主库，在 Gitea 开 PR 跑门禁。
+3. 门禁通过后快进合并进 `main`，同步回公开仓。
+4. 有冲突或需要补测试时，维护者会在 PR 里说明；请按意见更新分支，不要重开一个 PR。
 
-提交验收和审查验收都按这四项过，任何一项不成立就不要推进：
-
-1. **交付物可获取**：先下载并核对哈希；拿不到就退回，不要先读材料。
-2. **数字有出处**：体积用实际字节（`stat` / `du -sb`）并写明命令；用例数从测试输出抄。
-3. **产物可自证**：buildId / 版本号要与干净工作区（`git status` 干净）的提交对应。
-4. **测试覆盖真实分支**：给函数加可选参数并改变判定强度时，测试必须传生产实际传的那组参数。
+维护者保留贡献者的提交记录，只做快进合并，不 squash，确保 GitHub 能识别为已合并。
 
 ## 安全
 
 漏洞请按 [SECURITY.md](./SECURITY.md) 私下报告，不要公开提 issue。
+
+## Skill 贡献
+
+Agent skill 的注册与贡献流程归后续社区工作，本仓库暂不接受 skill 提交。
