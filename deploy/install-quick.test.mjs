@@ -813,8 +813,12 @@ test("Ctrl-C：上报 internal.interrupted 并退出 130", async () => {
 		closeSync(fd);
 		const logFile = env.env.STUB_LOG;
 		const deadline = Date.now() + 15_000;
+		// 等安装器阻塞在 compose up 的 sleep 上再发信号：这时主 shell 在等前台子进程，
+		// SIGINT 一定进 INT trap。反过来，在 shell 读命令、展开命令替换的瞬间发 SIGINT，
+		// bash 会丢掉信号（安装跑完、退出 0）或把命令替换报成没闭合的 ")"（退出 2）——
+		// 那是 shell 解析器的竞态，不是安装器的中断处理。
 		while (Date.now() < deadline) {
-			if (existsSync(logFile) && readFileSync(logFile, "utf8").includes("/api/install/start")) break;
+			if (existsSync(logFile) && readFileSync(logFile, "utf8").includes(" up -d --remove-orphans postgres")) break;
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
 		const output = existsSync(childLog) ? readFileSync(childLog, "utf8") : "";
@@ -823,9 +827,14 @@ test("Ctrl-C：上报 internal.interrupted 并退出 130", async () => {
 			existsSync(logFile) && calls.includes("/api/install/start"),
 			"开始上报没有发生；exit=" + child.exitCode + "；输出：" + output + "；调用：" + calls.slice(0, 800),
 		);
+		assert.ok(
+			calls.includes(" up -d --remove-orphans postgres"),
+			"没等到 compose up；exit=" + child.exitCode + "；输出：" + output + "；调用：" + calls.slice(0, 800),
+		);
 		process.kill(-child.pid, "SIGINT");
 		const code = await new Promise((resolve) => child.on("exit", (exitCode, signal) => resolve(exitCode ?? signal)));
-		assert.equal(code, 130, output);
+		const after = existsSync(childLog) ? readFileSync(childLog, "utf8") : output;
+		assert.equal(code, 130, after);
 		const interrupted = endBodies(env).find((body) => body.code === "internal.interrupted");
 		assert.ok(interrupted, "没有上报中断");
 		assert.match(interrupted.message, /用户中断/);
