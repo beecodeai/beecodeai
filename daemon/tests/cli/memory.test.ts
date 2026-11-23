@@ -355,6 +355,7 @@ describe('memory CLI', () => {
     const response = {
       entry: { id: 42, kind: 'reinforce', status: 'active' },
       children: [],
+      deletedChildren: [],
       parent: { id: 12, kind: 'quote', content: '父规则' },
       source: { eventId: 1, taskId: 2, taskTitle: null, text: '原话', userId: 3, createdAt: 4 },
     }
@@ -366,6 +367,132 @@ describe('memory CLI', () => {
     expect(requests[0].request.url).toBe(`${serverUrl}/memory/get`)
     expect(requests[0].body).toEqual({ id: 42 })
     expect(JSON.parse(result.stdout)).toEqual(response)
+  })
+
+  it('hides the pre-deletion status of a deleted entry and its deleted children', async () => {
+    const response = {
+      entry: {
+        id: 42,
+        kind: 'reinforce',
+        status: 'active',
+        deletedAt: 123,
+        selfDeleted: true,
+        deletedReason: 'evicted',
+      },
+      children: [],
+      deletedChildren: [{ id: 43, kind: 'reinforce', status: 'active', content: '强化' }],
+      parent: null,
+      source: { eventId: 1, taskId: 2, taskTitle: null, text: '原话', userId: 3, createdAt: 4 },
+    }
+    const json = await runWithJsonResponse(['--json', 'memory', 'get', '42'], response)
+    expect(json.result.exitCode).toBe(0)
+    const view = JSON.parse(json.result.stdout) as {
+      entry: Record<string, unknown>
+      deletedChildren: Array<Record<string, unknown>>
+    }
+    expect(view.entry).toMatchObject({
+      status: null,
+      deletedAt: 123,
+      selfDeleted: true,
+      deletedReason: 'evicted',
+    })
+    expect(view.deletedChildren[0]?.status).toBeNull()
+
+    const toon = await runWithJsonResponse(['memory', 'get', '42'], response)
+    const toonView = decode(toon.result.stdout.trim()) as {
+      entry: Record<string, unknown>
+      deletedChildren: Array<Record<string, unknown>>
+    }
+    expect(toonView.entry.status).toBeNull()
+    expect(toonView.deletedChildren[0]?.status).toBeNull()
+  })
+
+  it('keeps the status of a live entry', async () => {
+    const response = {
+      entry: {
+        id: 42,
+        kind: 'quote',
+        status: 'verified',
+        deletedAt: null,
+        selfDeleted: false,
+        deletedReason: null,
+      },
+      children: [],
+      deletedChildren: [],
+      parent: null,
+      source: { eventId: 1, taskId: 2, taskTitle: null, text: '原话', userId: 3, createdAt: 4 },
+    }
+    const { result } = await runWithJsonResponse(['--json', 'memory', 'get', '42'], response)
+    expect(result.exitCode).toBe(0)
+    expect((JSON.parse(result.stdout) as { entry: { status: string } }).entry.status).toBe(
+      'verified',
+    )
+  })
+
+  it('keeps the row status when only the parent memory is deleted', async () => {
+    const response = {
+      entry: {
+        id: 42,
+        kind: 'reinforce',
+        status: 'active',
+        deletedAt: 123,
+        selfDeleted: false,
+        deletedReason: 'parent-deleted',
+      },
+      children: [],
+      deletedChildren: [],
+      parent: null,
+      source: { eventId: 1, taskId: 2, taskTitle: null, text: '原话', userId: 3, createdAt: 4 },
+    }
+    const { result } = await runWithJsonResponse(['--json', 'memory', 'get', '42'], response)
+    expect(result.exitCode).toBe(0)
+    expect((JSON.parse(result.stdout) as { entry: { status: string } }).entry.status).toBe('active')
+  })
+
+  it('hides status only for deleted list rows', async () => {
+    const response = {
+      items: [
+        {
+          id: 1,
+          kind: 'quote',
+          status: 'draft',
+          parentId: null,
+          scope: 'user',
+          content: '已删草稿',
+          reinforceCount: 0,
+          sourceTaskId: 1019,
+          sourceTaskTitle: null,
+          createdAt: 1,
+          deletedAt: 123,
+        },
+        {
+          id: 2,
+          kind: 'quote',
+          status: 'unverified',
+          parentId: null,
+          scope: 'user',
+          content: '生效记忆',
+          reinforceCount: 0,
+          sourceTaskId: 1019,
+          sourceTaskTitle: null,
+          createdAt: 2,
+          deletedAt: null,
+        },
+      ],
+    }
+    const json = await runWithJsonResponse(
+      ['--json', 'memory', 'list', '--include-deleted'],
+      response,
+    )
+    expect(json.result.exitCode).toBe(0)
+    const jsonView = JSON.parse(json.result.stdout) as { items: Array<{ status: string | null }> }
+    expect(jsonView.items.map((item) => item.status)).toEqual([null, 'unverified'])
+
+    const toon = await runWithJsonResponse(['memory', 'list', '--include-deleted'], response)
+    const toonView = decode(toon.result.stdout.trim()) as {
+      items: Array<{ status: string | null }>
+    }
+    expect(toonView.items.map((item) => item.status)).toEqual([null, 'unverified'])
   })
 
   it('deletes a memory by id', async () => {

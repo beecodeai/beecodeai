@@ -8,7 +8,7 @@
  * beecodeai memory delete <entryId>
  * beecodeai memory restore <entryId>
  *
- * 所有命令统一走 services.output：默认 TOON，--json 输出全量原始结果。
+ * 所有命令统一走 services.output：默认 TOON，--json 输出全量结果。
  * 归属（user / team）与权限由 Server 按当前任务派生，CLI 不传 owner id。
  */
 
@@ -93,6 +93,23 @@ export function parseMemoryStatuses(values: readonly string[]): MemoryStatus[] |
 
 function mutationProjection(data: unknown): Record<string, unknown> {
   return pickFields(data as Record<string, unknown>, MEMORY_MUTATION_FIELDS)
+}
+
+function isDeletedRow(row: Record<string, unknown>): boolean {
+  return row.deletedAt !== null && row.deletedAt !== undefined
+}
+
+/**
+ * 软删条目的 status 只是删除前的生命周期，Server 保留它供恢复使用；
+ * CLI 展示按已删除处理，置空以免被 Agent 读成 draft / active。
+ * 删除事实由 deletedAt / selfDeleted / deletedReason 表达，与 review --reject 的 status: null 一致。
+ *
+ * 只看这一行自己的删除；get 的 deletedAt 可能继承自已删的父条（selfDeleted: false），
+ * 那种情况行本身仍在，status 保持原值，父条不可用由 deletedReason 表达。
+ */
+function withDeletedStatus<T extends Record<string, unknown>>(row: T, deleted: boolean): T {
+  if (!deleted) return row
+  return { ...row, status: null }
 }
 
 export function registerMemoryCommands(program: Command, services: CliCommandServices): void {
@@ -201,8 +218,14 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           if (status !== undefined) params.status = status
           if (opts.parent !== undefined) params.parentId = opts.parent
           if (opts.includeDeleted === true) params.includeDeleted = true
-          const result = await serverApiCall('memory/list', params)
-          output(result, (data) => {
+          const result = (await serverApiCall('memory/list', params)) as {
+            items: Record<string, unknown>[]
+          }
+          const view = {
+            ...result,
+            items: result.items.map((item) => withDeletedStatus(item, isDeletedRow(item))),
+          }
+          output(view, (data) => {
             const { items } = data as { items: Record<string, unknown>[] }
             return { items: pickList(items, MEMORY_LIST_FIELDS) }
           })
@@ -217,8 +240,16 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .argument('<id>', '记忆条目 ID', parsePositiveId)
     .action(
       withErrorHandling(async (id: number) => {
-        const result = await serverApiCall('memory/get', { id })
-        output(result)
+        const result = (await serverApiCall('memory/get', { id })) as {
+          entry: Record<string, unknown>
+          deletedChildren: Record<string, unknown>[]
+        }
+        output({
+          ...result,
+          entry: withDeletedStatus(result.entry, result.entry.selfDeleted === true),
+          // deletedChildren 本身就是已删强化；它们没有 deletedAt 字段，按已删除处理。
+          deletedChildren: result.deletedChildren.map((child) => withDeletedStatus(child, true)),
+        })
       }),
     )
 
