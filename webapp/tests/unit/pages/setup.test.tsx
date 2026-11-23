@@ -39,6 +39,7 @@ function renderSetup(
     initialMode?: 'entry' | 'connect'
     initialConnectTab?: 'user' | 'daemon'
     daemonOnly?: boolean
+    readOnly?: boolean
     onBack?: () => void
   } = {},
 ) {
@@ -54,6 +55,7 @@ function renderSetup(
               initialMode={props.initialMode}
               initialConnectTab={props.initialConnectTab}
               daemonOnly={props.daemonOnly}
+              readOnly={props.readOnly}
               onBack={props.onBack}
             />
           }
@@ -119,6 +121,20 @@ describe('SetupScreen', () => {
     expect(screen.getByRole('button', { name: '接入' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '返回' }))
     expect(onBack).toHaveBeenCalledOnce()
+  })
+
+  it('asks a read-only account to get the code from an admin', async () => {
+    renderSetup({
+      initialMode: 'connect',
+      initialConnectTab: 'daemon',
+      daemonOnly: true,
+      readOnly: true,
+    })
+
+    expect(screen.getByText('请向管理员索取配置码。')).toBeInTheDocument()
+    expect(
+      screen.queryByText('在服务器的「我的 → 电脑」里打开这台电脑，复制配置码。'),
+    ).not.toBeInTheDocument()
   })
 
   it('shows both connect tabs when not logged in', async () => {

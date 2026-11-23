@@ -29,6 +29,8 @@ interface SetupScreenProps {
   initialConnectTab?: ConnectTab
   /** 已登录：只配置接入器，不渲染 tab 条（不能顺手换服务器）。 */
   daemonOnly?: boolean
+  /** 已登录只读账号：不是电脑 owner，拿不到安装面板里的配置码，只能向管理员索取。 */
+  readOnly?: boolean
   /** 接入入口的返回：回 /desktop；和 onCancel 的「更换服务器」语义分开。 */
   onBack?: () => void
 }
@@ -42,6 +44,7 @@ export function SetupScreen({
   initialMode,
   initialConnectTab = 'user',
   daemonOnly = false,
+  readOnly = false,
   onBack,
 }: SetupScreenProps) {
   const navigate = useNavigate()
@@ -356,7 +359,9 @@ export function SetupScreen({
                 />
               </div>
               <p className="mt-1.5 text-xs text-muted-foreground">
-                在服务器的「我的 → 电脑」里打开这台电脑，复制配置码。
+                {readOnly
+                  ? '请向管理员索取配置码。'
+                  : '在服务器的「我的 → 电脑」里打开这台电脑，复制配置码。'}
               </p>
             </div>
             {error && (

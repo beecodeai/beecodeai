@@ -109,6 +109,8 @@ export interface SharingStatus {
 /** 控制面「本机」与 Tauri 命令的唯一封装；命令清单见 gui/mod.rs、gui/update.rs。 */
 export const controlPlane = {
   status: () => tauriInvoke<ControlPlaneStatus>('status'),
+  /** 本机主机名；桌面端只读命令，读不到时返回「本机」。 */
+  deviceName: () => tauriInvoke<string>('device_name'),
   saveConfig: (daemonInstallConfig: string) =>
     tauriInvoke<string>('save_config', { daemonInstallConfig }),
   desktopSettings: () => tauriInvoke<DesktopSettings>('desktop_settings'),

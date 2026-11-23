@@ -189,6 +189,7 @@ function DesktopConnectRoute() {
       initialMode="connect"
       initialConnectTab="daemon"
       daemonOnly={runtime.status === 'ready'}
+      readOnly={runtime.user?.isReadOnly === true}
       onConnect={runtime.connectServer}
       onBack={() => navigate('/desktop')}
     />

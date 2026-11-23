@@ -16,6 +16,7 @@ import {
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
+import type { HumanUser } from '@/lib/sdk/modules/auth'
 import {
   type ControlPlaneStatus,
   controlPlane,
@@ -24,6 +25,12 @@ import {
   type SharingStatus,
 } from '@/services/control-plane'
 import { ensureLocalComputerAccess, isLocalBusinessUrl } from '@/services/local-computer'
+import {
+  type ConfiguredComputerState,
+  connectRemoteComputer,
+  RemoteConnectError,
+  readConfiguredComputer,
+} from '@/services/remote-computer'
 import { getServerUrl } from '@/services/server-url'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'idle'
@@ -146,6 +153,140 @@ function ProgressBar() {
     <div className="relative mt-4 h-1 w-full overflow-hidden rounded-full bg-muted">
       <div className="absolute inset-y-0 animate-indeterminate-bar rounded-full bg-primary/60" />
     </div>
+  )
+}
+
+/**
+ * 远程未接入卡片：已登录可写给一键接入，只读/未登录给配置码，失败按阶段给结论。
+ *
+ * 别人的同名电脑不给「手动配置」：B 不是 owner，拿不到 A 的配置码，那个按钮是死路。
+ */
+function ConnectPanel({
+  user,
+  busy,
+  failure,
+  onOneClick,
+  onManual,
+  onLogout,
+}: {
+  user: HumanUser | null
+  busy: boolean
+  failure: RemoteConnectError | null
+  onOneClick: () => void
+  onManual: () => void
+  onLogout: () => void
+}) {
+  const readOnly = user?.isReadOnly === true
+  const conflictOther = failure?.kind === 'conflict-other'
+  const conflictMine = failure?.kind === 'conflict-mine'
+  const owner = failure?.conflictOwner ?? '其他账号'
+  const title = '这台电脑还没有接入'
+
+  let description = '接入服务器后，服务器才能给这台电脑派任务。'
+  let actions = (
+    <Button variant="primary" size="lg" className="min-w-[120px]" onClick={onManual}>
+      接入
+    </Button>
+  )
+
+  if (busy) {
+    description = ''
+    actions = (
+      <Button variant="primary" size="lg" disabled className="min-w-[120px]">
+        <Loader2 className="size-4 animate-spin" />
+        正在接入…
+      </Button>
+    )
+  } else if (conflictOther) {
+    description = `请退出当前账号，用「${owner}」的账号登录；或让「${owner}」删除这台电脑后再试。`
+    actions = (
+      <>
+        <Button variant="primary" size="lg" className="min-w-[120px]" onClick={onLogout}>
+          退出当前账号
+        </Button>
+        <Button variant="secondary" size="lg" className="min-w-[120px]" onClick={onOneClick}>
+          重试
+        </Button>
+      </>
+    )
+  } else if (conflictMine) {
+    description =
+      '如果是这台电脑以前的记录，选「手动配置」，用它的配置码接入；不是的话，请先在服务器的「我的 → 电脑」里删除它，再重试。'
+    actions = (
+      <>
+        <Button variant="primary" size="lg" className="min-w-[120px]" onClick={onOneClick}>
+          重试
+        </Button>
+        <Button variant="secondary" size="lg" className="min-w-[120px]" onClick={onManual}>
+          手动配置
+        </Button>
+      </>
+    )
+  } else if (failure?.kind === 'removed') {
+    description = '电脑已被移除，重试会重新创建；也可以手动配置。'
+    actions = (
+      <>
+        <Button variant="primary" size="lg" className="min-w-[120px]" onClick={onOneClick}>
+          重试
+        </Button>
+        <Button variant="secondary" size="lg" className="min-w-[120px]" onClick={onManual}>
+          手动配置
+        </Button>
+      </>
+    )
+  } else if (failure) {
+    description = '用当前登录账号接入，不用再复制配置码。'
+    actions = (
+      <>
+        <Button variant="primary" size="lg" className="min-w-[120px]" onClick={onOneClick}>
+          重试
+        </Button>
+        <Button variant="secondary" size="lg" className="min-w-[120px]" onClick={onManual}>
+          手动配置
+        </Button>
+      </>
+    )
+  } else if (user && !readOnly) {
+    description = '用当前登录账号接入，不用再复制配置码。'
+    actions = (
+      <>
+        <Button variant="primary" size="lg" className="min-w-[120px]" onClick={onOneClick}>
+          一键接入
+        </Button>
+        <Button variant="secondary" size="lg" className="min-w-[120px]" onClick={onManual}>
+          手动配置
+        </Button>
+      </>
+    )
+  } else if (readOnly) {
+    description = '当前账号只有查看权限，不能添加电脑。请用管理员提供的配置码。'
+    actions = (
+      <Button variant="primary" size="lg" className="min-w-[120px]" onClick={onManual}>
+        手动配置
+      </Button>
+    )
+  }
+
+  return (
+    <>
+      {failure ? (
+        <FailureBanner failure={{ summary: failure.summary, detail: failure.detail }} />
+      ) : null}
+      <Card>
+        <div className="px-5 py-8 text-center">
+          <h2 className="text-[22px] font-bold leading-7 text-foreground">{title}</h2>
+          {description ? (
+            <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{description}</p>
+          ) : null}
+          <div className="mt-5 flex items-center justify-center gap-3">{actions}</div>
+          {busy ? (
+            <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
+              首次接入会安装接入器，可能需要几分钟。
+            </p>
+          ) : null}
+        </div>
+      </Card>
+    </>
   )
 }
 
@@ -292,9 +433,59 @@ interface RemoteView {
   action: 'stop' | 'start' | null
   linkState: 'online' | 'connecting' | 'starting' | 'offline'
   spinner?: boolean
+  /** 已配置回读到的电脑（其他账号状态用于让 A 找到要删除的记录）。 */
+  computer?: { name: string; id: number }
+  /** 其他账号状态的归属显示名。 */
+  owner?: string
 }
 
-function remoteView(status: ControlPlaneStatus, starting: boolean): RemoteView {
+function remoteView(
+  status: ControlPlaneStatus,
+  starting: boolean,
+  configuredState: ConfiguredComputerState | null,
+): RemoteView {
+  if (configuredState?.kind === 'other-server') {
+    const host = (() => {
+      try {
+        return status.server_url ? new URL(status.server_url).host : null
+      } catch {
+        return null
+      }
+    })()
+    return {
+      tone: 'warn',
+      label: parseOutput(status.output).health === true ? '运行中 · 未接入' : '已停止',
+      title: host ? `这台电脑接入了 ${host}` : '这台电脑接入了另一台服务器',
+      description: host
+        ? `要改接到当前服务器，请先离开当前服务器（会断开与 ${host} 的接入），再重新登录接入。`
+        : '要改接到当前服务器，请先离开当前服务器，再重新登录接入。',
+      action: null,
+      linkState: 'offline',
+    }
+  }
+  if (configuredState?.kind === 'other') {
+    const owner = configuredState.owner ?? '其他账号'
+    return {
+      tone: 'warn',
+      label: parseOutput(status.output).health === true ? '运行中 · 其他账号' : '已停止',
+      title: '这台电脑已接入其他账号',
+      description: `由「${owner}」接入，当前账号不能管理。要让「${owner}」继续用这台电脑，直接退出当前账号；要用你的账号接入，请让「${owner}」在服务器的「我的 → 电脑」里删除这台电脑，然后离开当前服务器，重新登录接入。`,
+      action: null,
+      linkState: 'online',
+      computer: { name: configuredState.name, id: configuredState.id },
+      owner: configuredState.owner ?? '其他账号',
+    }
+  }
+  if (configuredState?.kind === 'removed') {
+    return {
+      tone: 'bad',
+      label: '运行中 · 未接入',
+      title: '这台电脑已被移除',
+      description: '在服务器的「我的 → 电脑」里重新添加，拿到新配置码后，离开这里重新接入。',
+      action: null,
+      linkState: 'offline',
+    }
+  }
   if (starting) {
     return {
       tone: 'warn',
@@ -426,9 +617,12 @@ export function ControlPanel() {
   const [sharing, setSharing] = useState<SharingStatus | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
+  const [connectFailure, setConnectFailure] = useState<RemoteConnectError | null>(null)
+  const [configuredState, setConfiguredState] = useState<ConfiguredComputerState | null>(null)
   const [localFailure, setLocalFailure] = useState<LocalFailure | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const retryComputerIdRef = useRef<number | null>(null)
   const busyRef = useRef<string | null>(null)
   busyRef.current = busy
 
@@ -496,6 +690,40 @@ export function ControlPanel() {
   useEffect(() => {
     if (localServer?.running) setLocalFailure(null)
   }, [localServer?.running])
+
+  // 已配置时回读电脑：先比 server_url，再 get 校验 owner；不在页面里猜。
+  // 用 key + ref 只在配置身份变化时回读，不跟着 4 秒状态轮询重复 get。
+  const configuredStatusRef = useRef(status)
+  configuredStatusRef.current = status
+  const configuredUserRef = useRef(appRuntime?.user ?? null)
+  configuredUserRef.current = appRuntime?.user ?? null
+  const configuredKey = `${status?.configured ? 1 : 0}|${status?.server_url ?? ''}|${status?.computer_id ?? ''}|${appRuntime?.user?.id ?? ''}|${appRuntime?.user?.isSuperAdmin ? 1 : 0}`
+  useEffect(() => {
+    if (!configuredKey) return
+    const currentStatus = configuredStatusRef.current
+    const currentUser = configuredUserRef.current
+    const url = getServerUrl()
+    if (!currentStatus?.configured || !url) {
+      setConfiguredState(null)
+      return
+    }
+    let cancelled = false
+    setConfiguredState(null)
+    void readConfiguredComputer({ status: currentStatus, serverUrl: url, user: currentUser })
+      .then((next) => {
+        if (!cancelled) setConfiguredState(next)
+      })
+      .catch(() => {
+        if (!cancelled) setConfiguredState({ kind: 'unknown' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [configuredKey])
+
+  useEffect(() => {
+    if (status?.configured) setConnectFailure(null)
+  }, [status?.configured])
 
   const enterBusiness = useCallback(
     (next: LocalServerStatus) => {
@@ -574,6 +802,58 @@ export function ControlPanel() {
       void refreshStatus()
     }
   }, [refreshStatus])
+
+  const connectOneClick = useCallback(async () => {
+    if (busyRef.current) return
+    const user = appRuntime?.user
+    const url = getServerUrl()
+    if (!user || !url) return
+    busyRef.current = 'one-click'
+    setBusy('one-click')
+    setFailure(null)
+    setConnectFailure(null)
+    try {
+      await connectRemoteComputer({
+        serverUrl: url,
+        user,
+        computerId: retryComputerIdRef.current,
+      })
+      retryComputerIdRef.current = null
+      await refreshStatus()
+    } catch (cause) {
+      if (cause instanceof RemoteConnectError) {
+        retryComputerIdRef.current = cause.computerId
+        setConnectFailure(cause)
+        if (cause.kind === 'already-configured') void refreshStatus()
+      } else {
+        retryComputerIdRef.current = null
+        setConnectFailure(
+          new RemoteConnectError({
+            kind: 'create',
+            summary: '接入没有完成。',
+            detail: errorText(cause),
+          }),
+        )
+      }
+    } finally {
+      busyRef.current = null
+      setBusy(null)
+    }
+  }, [appRuntime?.user, refreshStatus])
+
+  const logoutToSwitchAccount = useCallback(async () => {
+    if (busyRef.current) return
+    busyRef.current = 'connect-logout'
+    setBusy('connect-logout')
+    setConnectFailure(null)
+    try {
+      await appRuntime?.logout()
+      navigate('/home')
+    } finally {
+      busyRef.current = null
+      setBusy(null)
+    }
+  }, [appRuntime, navigate])
 
   const startDaemon = useCallback(async () => {
     if (busyRef.current) return
@@ -774,7 +1054,8 @@ export function ControlPanel() {
     mode === 'local'
       ? '会停止本机服务并退出登录。这台电脑上的数据不会删除。'
       : '会断开这台电脑与服务器的接入并退出登录。服务器上的数据不会删除。'
-  const remote = mode === 'remote' ? remoteView(status, busy === 'daemon-start') : null
+  const remote =
+    mode === 'remote' ? remoteView(status, busy === 'daemon-start', configuredState) : null
 
   return (
     <div className="flex h-full flex-col bg-muted">
@@ -1031,17 +1312,43 @@ export function ControlPanel() {
                       {remote.description}
                     </p>
                   </div>
+                  {remote.computer ? (
+                    <Row label="电脑">
+                      <span className="text-scroll max-w-[280px] text-[15px] leading-6 text-foreground">
+                        {remote.computer.name}
+                      </span>
+                      <span className="text-[13px] leading-5 text-muted-foreground">
+                        编号 {remote.computer.id}
+                      </span>
+                    </Row>
+                  ) : null}
                   <Row label="服务器">
                     <Mono>{status.server_url ?? '—'}</Mono>
                     {status.server_url ? <CopyButton value={status.server_url} /> : null}
                   </Row>
+                  {remote.owner ? (
+                    <Row label="账号">
+                      <span className="text-[15px] leading-6 text-foreground">{remote.owner}</span>
+                    </Row>
+                  ) : null}
                   <Row label="版本">
                     <Mono>{status.daemon_build_id ?? '—'}</Mono>
                   </Row>
+                  {remote.owner ? (
+                    <div className="flex flex-col gap-2 px-5 py-4">
+                      <Button variant="secondary" onClick={() => void logoutToSwitchAccount()}>
+                        退出当前账号
+                      </Button>
+                      <p className="text-[13px] leading-5 text-muted-foreground">
+                        只退出登录，不卸载接入器；管理员登录后仍是已接入。
+                      </p>
+                    </div>
+                  ) : null}
                 </Card>
               ) : null}
 
               {remote &&
+              !remote.owner &&
               (remote.linkState === 'online' || remote.linkState === 'connecting') &&
               desktopSettings?.supported ? (
                 <Section title="后台运行">
@@ -1066,23 +1373,14 @@ export function ControlPanel() {
               ) : null}
             </>
           ) : (
-            <Card>
-              <div className="px-5 py-8 text-center">
-                <h2 className="text-[22px] font-bold leading-7 text-foreground">
-                  还没有接入服务器
-                </h2>
-                <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                  接入服务器后，服务器才能给这台电脑派任务。
-                </p>
-                <Button
-                  variant="primary"
-                  className="mt-5"
-                  onClick={() => navigate('/desktop/connect')}
-                >
-                  接入
-                </Button>
-              </div>
-            </Card>
+            <ConnectPanel
+              user={appRuntime?.user ?? null}
+              busy={busy === 'one-click'}
+              failure={connectFailure}
+              onOneClick={() => void connectOneClick()}
+              onManual={() => navigate('/desktop/connect')}
+              onLogout={() => void logoutToSwitchAccount()}
+            />
           )}
 
           <Section title="其他">

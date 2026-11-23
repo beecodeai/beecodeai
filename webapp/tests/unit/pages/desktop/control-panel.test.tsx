@@ -19,13 +19,19 @@ const mocks = vi.hoisted(() => ({
   enableSharing: vi.fn(),
   disableSharing: vi.fn(),
   ensureLocalComputerAccess: vi.fn(),
+  connectRemoteComputer: vi.fn(),
+  readConfiguredComputer: vi.fn(),
   leaveServer: vi.fn(),
+  logout: vi.fn(),
   handleSetupComplete: vi.fn(),
+  user: { value: null as Record<string, unknown> | null },
   serverUrl: { value: 'http://192.168.1.20:9630' as string | null },
 }))
 
 vi.mock('@/app/app-controller', () => ({
   useOptionalAppRuntime: () => ({
+    user: mocks.user.value,
+    logout: mocks.logout,
     leaveServer: mocks.leaveServer,
     handleSetupComplete: mocks.handleSetupComplete,
   }),
@@ -53,6 +59,14 @@ vi.mock('@/services/control-plane', () => ({
 vi.mock('@/services/local-computer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/local-computer')>()
   return { ...actual, ensureLocalComputerAccess: mocks.ensureLocalComputerAccess }
+})
+vi.mock('@/services/remote-computer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/remote-computer')>()
+  return {
+    ...actual,
+    connectRemoteComputer: mocks.connectRemoteComputer,
+    readConfiguredComputer: mocks.readConfiguredComputer,
+  }
 })
 
 function renderPanel() {
@@ -102,8 +116,20 @@ const remoteStatus = {
   daemon_build_id: '20261122101500-daemon',
 }
 
+const writableUser = {
+  id: 1,
+  account: 'boss',
+  displayName: 'boss',
+  status: 'active',
+  isSuperAdmin: false,
+  isReadOnly: false,
+  createdAt: 0,
+  updatedAt: 0,
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.user.value = null
   mocks.serverUrl.value = 'http://192.168.1.20:9630'
   mocks.status.mockResolvedValue(localStatus)
   mocks.localServerStatus.mockResolvedValue(localServer)
@@ -122,6 +148,9 @@ beforeEach(() => {
   mocks.localServerInstall.mockResolvedValue(localServer)
   mocks.localServerStart.mockResolvedValue(localServer)
   mocks.localServerStop.mockResolvedValue({ ...localServer, running: false })
+  mocks.readConfiguredComputer.mockResolvedValue({ kind: 'mine' })
+  mocks.connectRemoteComputer.mockResolvedValue({ computerId: 12 })
+  mocks.logout.mockResolvedValue(undefined)
 })
 
 describe('ControlPanel local mode', () => {
@@ -289,9 +318,146 @@ describe('ControlPanel remote mode', () => {
   it('points to the dedicated connect page when unconfigured', async () => {
     mocks.status.mockResolvedValue({ ...localStatus, configured: false, server_url: null })
     renderPanel()
-    expect(await screen.findByText('还没有接入服务器')).toBeInTheDocument()
+    expect(await screen.findByText('这台电脑还没有接入')).toBeInTheDocument()
     expect(screen.getByText('接入服务器后，服务器才能给这台电脑派任务。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '接入' })).toBeInTheDocument()
     expect(screen.queryByPlaceholderText('粘贴配置码')).not.toBeInTheDocument()
+  })
+})
+
+describe('ControlPanel remote one-click', () => {
+  beforeEach(() => {
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      publicUrl: 'http://localhost:19630',
+    })
+    mocks.status.mockResolvedValue(localStatus)
+    mocks.user.value = writableUser
+  })
+
+  it('offers one-click and manual for a logged-in writable account', async () => {
+    renderPanel()
+    expect(await screen.findByText('这台电脑还没有接入')).toBeInTheDocument()
+    expect(screen.getByText('用当前登录账号接入，不用再复制配置码。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '一键接入' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '手动配置' })).toBeInTheDocument()
+  })
+
+  it('calls the remote service with the current server and user', async () => {
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '一键接入' }))
+    await waitFor(() =>
+      expect(mocks.connectRemoteComputer).toHaveBeenCalledWith({
+        serverUrl: 'http://192.168.1.20:9630',
+        user: writableUser,
+        computerId: null,
+      }),
+    )
+  })
+
+  it('shows read-only copy without one-click', async () => {
+    mocks.user.value = { ...writableUser, isReadOnly: true }
+    renderPanel()
+    expect(await screen.findByText('这台电脑还没有接入')).toBeInTheDocument()
+    expect(
+      screen.getByText('当前账号只有查看权限，不能添加电脑。请用管理员提供的配置码。'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '手动配置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '一键接入' })).not.toBeInTheDocument()
+  })
+
+  it('shows conflict-other with logout, no manual', async () => {
+    const { RemoteConnectError } = await import('@/services/remote-computer')
+    mocks.connectRemoteComputer.mockRejectedValue(
+      new RemoteConnectError({
+        kind: 'conflict-other',
+        summary: '服务器上已有一台「本机 · DESKTOP」的电脑，属于「CEO百万」。',
+        detail: 'ObjectAlreadyExists',
+        conflictOwner: 'CEO百万',
+      }),
+    )
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '一键接入' }))
+    expect(await screen.findByRole('button', { name: '退出当前账号' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '手动配置' })).not.toBeInTheDocument()
+    expect(screen.getByText(/请退出当前账号，用「CEO百万」的账号登录/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '退出当前账号' }))
+    await waitFor(() => expect(mocks.logout).toHaveBeenCalledOnce())
+  })
+
+  it('shows conflict-mine with manual and retry', async () => {
+    const { RemoteConnectError } = await import('@/services/remote-computer')
+    mocks.connectRemoteComputer.mockRejectedValue(
+      new RemoteConnectError({
+        kind: 'conflict-mine',
+        summary: '服务器上已有一台「本机 · DESKTOP」的电脑。',
+        detail: 'ObjectAlreadyExists',
+      }),
+    )
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '一键接入' }))
+    expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '手动配置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '退出当前账号' })).not.toBeInTheDocument()
+  })
+
+  it('shows the start failure conclusion with retry', async () => {
+    const { RemoteConnectError } = await import('@/services/remote-computer')
+    mocks.connectRemoteComputer.mockRejectedValue(
+      new RemoteConnectError({
+        kind: 'start',
+        summary: '配置已写入，但接入器没有启动。',
+        detail: 'daemon start timed out',
+        computerId: 12,
+      }),
+    )
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '一键接入' }))
+    expect(await screen.findByText('配置已写入，但接入器没有启动。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+
+  it('shows other-account with computer, owner and server copy', async () => {
+    mocks.status.mockResolvedValue(remoteStatus)
+    mocks.readConfiguredComputer.mockResolvedValue({
+      kind: 'other',
+      name: '本机 · DESKTOP-8F3K2L',
+      id: 12,
+      owner: 'CEO百万',
+    })
+    renderPanel()
+    expect(await screen.findByText('这台电脑已接入其他账号')).toBeInTheDocument()
+    expect(screen.getByText('运行中 · 其他账号')).toBeInTheDocument()
+    expect(screen.getByText(/由「CEO百万」接入/)).toBeInTheDocument()
+    expect(screen.getByText('本机 · DESKTOP-8F3K2L')).toBeInTheDocument()
+    expect(screen.getByText('编号 12')).toBeInTheDocument()
+    expect(screen.getByText('CEO百万')).toBeInTheDocument()
+    expect(screen.getByLabelText('复制 http://192.168.1.20:9630')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '退出当前账号' }))
+    await waitFor(() => expect(mocks.logout).toHaveBeenCalledOnce())
+  })
+
+  it('shows other-server with the specific address and no actions', async () => {
+    mocks.status.mockResolvedValue({
+      ...remoteStatus,
+      server_url: 'http://10.0.0.5:9630',
+    })
+    mocks.readConfiguredComputer.mockResolvedValue({
+      kind: 'other-server',
+      serverUrl: 'http://10.0.0.5:9630',
+    })
+    renderPanel()
+    expect(await screen.findByText('这台电脑接入了 10.0.0.5:9630')).toBeInTheDocument()
+    expect(screen.getByText('运行中 · 未接入')).toBeInTheDocument()
+    expect(screen.getByText(/会断开与 10.0.0.5:9630 的接入/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument()
+  })
+
+  it('shows removed when get returns 404', async () => {
+    mocks.status.mockResolvedValue(remoteStatus)
+    mocks.readConfiguredComputer.mockResolvedValue({ kind: 'removed' })
+    renderPanel()
+    expect(await screen.findByText('这台电脑已被移除')).toBeInTheDocument()
   })
 })

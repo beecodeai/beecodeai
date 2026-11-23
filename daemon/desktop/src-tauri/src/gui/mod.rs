@@ -77,6 +77,46 @@ fn current_probe() -> LocalDaemonStatus {
     }
 }
 
+/// 本机主机名：Windows 用 COMPUTERNAME，Unix 用 gethostname。
+///
+/// 电脑在服务器上要全局唯一，主机名用来区分机器；读不到时返回空串，
+/// 由 normalize_device_name 回退「本机」。
+fn hostname() -> String {
+    #[cfg(windows)]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_default()
+    }
+    #[cfg(unix)]
+    {
+        let mut buf = [0u8; 256];
+        let rc = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
+        if rc != 0 {
+            return String::new();
+        }
+        let end = buf.iter().position(|byte| *byte == 0).unwrap_or(buf.len());
+        String::from_utf8_lossy(&buf[..end]).into_owned()
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        String::new()
+    }
+}
+
+/// 主机名 -> 服务器电脑名。去掉结尾 .local；空值或「本机」回退「本机」。
+fn normalize_device_name(raw: &str) -> String {
+    let name = raw.trim().trim_end_matches(".local");
+    if name.is_empty() || name == "本机" {
+        "本机".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+#[tauri::command]
+fn device_name() -> String {
+    normalize_device_name(&hostname())
+}
+
 const DAEMON_ACTION_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// daemon status 的 taskState（Windows 任务非 Running 判定）；失败返回 None。
@@ -1609,6 +1649,7 @@ pub fn run(start_hidden: bool) {
         })
         .invoke_handler(tauri::generate_handler![
             status,
+            device_name,
             save_config,
             desktop_settings,
             set_keep_awake,
@@ -1658,6 +1699,15 @@ mod tests {
     #[test]
     fn daemon_cli_working_directory_exists() {
         assert!(super::daemon_cli_working_directory().is_dir());
+    }
+
+    #[test]
+    fn device_name_normalizes_hostname() {
+        assert_eq!(super::normalize_device_name(" MacBook-Pro.local "), "MacBook-Pro");
+        assert_eq!(super::normalize_device_name("DESKTOP-8F3K2L"), "DESKTOP-8F3K2L");
+        assert_eq!(super::normalize_device_name(""), "本机");
+        assert_eq!(super::normalize_device_name("  "), "本机");
+        assert_eq!(super::normalize_device_name("本机"), "本机");
     }
 
     fn temp_log_dir(tag: &str) -> PathBuf {
