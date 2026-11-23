@@ -7,14 +7,14 @@ import type { Author, LockedTask, TaskTransaction } from './task-events.js'
 /**
  * 谁能直接对用户说话（task 44796）。
  *
- * 评论 @ 用户必须用指针锚定一条"可回复的消息"：
+ * 审查者和其他 Agent 的评论 @ 用户必须用指针锚定一条"可回复的消息"：
  * - 用户写的、有正文的评论；
  * - 任意流程动作事件（不限作者、不要求正文）——父子任务的阶段事件作者可能是 Agent，confirm 通常没有正文；
  * - 自动跟进提醒。
- * 任务创建、轻回复、任务关闭、PR 合并等都不能当锚点。
- * 重复任务触发（task_triggered）也不在锚点里：完成后的汇报走验收呈报，不借触发事件发普通评论。
+ * 任务创建、轻回复、任务关闭、PR 合并、重复任务触发都不能当锚点。
  *
- * 执行者是默认发言人，只要有锚点就能 @ 用户；审查者和其他 Agent 还要求锚点正文直接 @ 过它本人。
+ * 执行者是默认发言人，@ 用户不需要锚点：门禁不校验指针和锚点类型；
+ * 审查者和其他 Agent 还要求锚点正文直接 @ 过它本人。
  * 非本任务会话的 Agent（分身是独立 Agent）不能对本任务的用户说话。
  * 提案/验收是流程发起，必须 @ 用户且只有执行者能提交，不走这里。
  */
@@ -73,6 +73,10 @@ export async function assertCanBriefUser(
   if (input.workflowAction === 'accept' || input.workflowAction === 'reject')
     throw new RpcError(ErrorCode.BriefingNotAllowed, '审查动作不能 @ 用户；结论写在审查评论里。')
 
+  // 执行者是默认发言人，@ 用户不需要锚点：门禁不校验指针和锚点类型。
+  const executorId = task.executorAgentId
+  if (executorId !== null && executorId === author.id) return
+
   const anchor =
     input.reactionToEventId === undefined
       ? null
@@ -80,9 +84,7 @@ export async function assertCanBriefUser(
   if (anchor === null || !isAnchorAllowed(anchor))
     throw new RpcError(ErrorCode.BriefingNotAllowed, BRIEFING_DENIED)
 
-  const executorId = task.executorAgentId
-  const isExecutor = executorId !== null && executorId === author.id
   // 审查者和其他 Agent 只能回复那条 @ 过自己的消息。
-  if (!isExecutor && !extractMentions(anchor.content ?? '').agentIds.includes(author.id))
+  if (!extractMentions(anchor.content ?? '').agentIds.includes(author.id))
     throw new RpcError(ErrorCode.BriefingNotAllowed, BRIEFING_DENIED)
 }

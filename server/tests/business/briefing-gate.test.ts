@@ -152,13 +152,12 @@ describe('briefing authorization gate', () => {
     })
   })
 
-  it('执行者 @ 用户没指针 → 403；指针指向执行者评论 → 403', async () => {
+  it('执行者 @ 用户不需要锚点：没指针、指针指向 Agent 评论都放行', async () => {
     const noPointer = await agentRpc('comment/create', {
       taskId: 1,
       content: '[@boss](mention://user/1) 进展',
     })
-    expect(noPointer.response.status).toBe(403)
-    expect(noPointer.body.code).toBe('BRIEFING_NOT_ALLOWED')
+    expect(noPointer.response.status).toBe(200)
 
     const agentComment = await insertEvent({
       taskId: 1,
@@ -168,12 +167,19 @@ describe('briefing authorization gate', () => {
       authorTaskId: 1,
       content: '内部说明',
     })
-    const badAnchor = await agentRpc('comment/create', {
+    const anyAnchor = await agentRpc('comment/create', {
       taskId: 1,
       content: '[@boss](mention://user/1) 进展',
       reactionToEventId: agentComment,
     })
-    expect(badAnchor.response.status).toBe(403)
+    expect(anyAnchor.response.status).toBe(200)
+    const events = (await rpc('task/getEvents', { taskId: 1 })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(events.find((event) => event.id === anyAnchor.body.id)).toMatchObject({
+      type: 'comment',
+      reactionToEventId: agentComment,
+    })
   })
 
   it('审查者只能回复 @ 过自己的用户评论', async () => {
@@ -223,7 +229,7 @@ describe('briefing authorization gate', () => {
     expect(String(denied.body.message)).toContain('只有本任务会话里的 Agent')
   })
 
-  it('流程动作和自动跟进可以当锚点；其它系统通知不行', async () => {
+  it('审查者可以用 @ 过自己的流程动作或自动跟进当锚点；其它系统通知不行', async () => {
     const workflow = await insertEvent({
       taskId: 1,
       type: 'workflow_action',
@@ -233,13 +239,13 @@ describe('briefing authorization gate', () => {
       workflowAction: 'confirm',
       oldStage: 'discussing',
       newStage: 'developing',
-      content: '',
+      content: '[@Agent Two](mention://agent/2) 请审查',
     })
-    const viaWorkflow = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 复盘结论',
-      reactionToEventId: workflow,
-    })
+    const viaWorkflow = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 阶段结论', reactionToEventId: workflow },
+      2,
+    )
     expect(viaWorkflow.response.status).toBe(200)
 
     const followUp = await insertEvent({
@@ -247,13 +253,13 @@ describe('briefing authorization gate', () => {
       type: 'auto_follow_up',
       authorType: 'system',
       authorId: null,
-      content: '该任务 2 小时没有动静',
+      content: '[@Agent Two](mention://agent/2) 该任务 2 小时没有动静',
     })
-    const viaFollowUp = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 进展同步',
-      reactionToEventId: followUp,
-    })
+    const viaFollowUp = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 进展同步', reactionToEventId: followUp },
+      2,
+    )
     expect(viaFollowUp.response.status).toBe(200)
 
     const closed = await insertEvent({
@@ -261,29 +267,37 @@ describe('briefing authorization gate', () => {
       type: 'task_closed',
       authorType: 'system',
       authorId: null,
+      content: '[@Agent Two](mention://agent/2) 已关闭',
     })
-    const viaClosed = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 收个尾',
-      reactionToEventId: closed,
-    })
+    const viaClosed = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 收个尾', reactionToEventId: closed },
+      2,
+    )
     expect(viaClosed.response.status).toBe(403)
   })
 
-  it('重复任务触发不能当锚点：完成后的汇报走验收', async () => {
+  it('重复任务触发不是锚点：审查者不行，执行者不需要锚点', async () => {
     const triggered = await insertEvent({
       taskId: 1,
       type: 'task_triggered',
       authorType: 'system',
       authorId: null,
     })
-    const denied = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 今日跟进',
-      reactionToEventId: triggered,
-    })
-    expect(denied.response.status).toBe(403)
-    expect(denied.body.code).toBe('BRIEFING_NOT_ALLOWED')
+    const reviewerDenied = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 今日跟进', reactionToEventId: triggered },
+      2,
+    )
+    expect(reviewerDenied.response.status).toBe(403)
+    expect(reviewerDenied.body.code).toBe('BRIEFING_NOT_ALLOWED')
+
+    const executorOk = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 今日跟进', reactionToEventId: triggered },
+      1,
+    )
+    expect(executorOk.response.status).toBe(200)
   })
 
   it('审查者不能借 accept / reject 的指针 @ 用户', async () => {
@@ -362,13 +376,13 @@ describe('briefing authorization gate', () => {
     expect(ok.response.status).toBe(200)
   })
 
-  it('Agent 建的任务没有用户评论：没指针 → 403，回复流程动作 → 200', async () => {
-    const denied = await agentRpc(
+  it('Agent 建的任务没有用户评论：没指针也能 @ 用户；回复流程动作仍 200', async () => {
+    const ok = await agentRpc(
       'comment/create',
       { taskId: 4, content: '[@boss](mention://user/1) 进度' },
       6,
     )
-    expect(denied.response.status).toBe(403)
+    expect(ok.response.status).toBe(200)
 
     const card = await insertEvent({
       taskId: 4,
@@ -381,15 +395,15 @@ describe('briefing authorization gate', () => {
       newStage: 'developing',
       content: '',
     })
-    const ok = await agentRpc(
+    const viaCard = await agentRpc(
       'comment/create',
       { taskId: 4, content: '[@boss](mention://user/1) 进度', reactionToEventId: card },
       6,
     )
-    expect(ok.response.status).toBe(200)
+    expect(viaCard.response.status).toBe(200)
   })
 
-  it('只 @ 停用账号也算 @ 用户', async () => {
+  it('只 @ 停用账号也算 @ 用户：审查者没锚点仍被拦', async () => {
     const disabledId = Number(
       (
         await target.one(
@@ -397,14 +411,19 @@ describe('briefing authorization gate', () => {
         )
       ).id,
     )
-    const denied = await agentRpc('comment/create', {
-      taskId: 1,
-      content: `[@Gone](mention://user/${disabledId}) 看一下`,
-    })
+    // 不 @ 用户时门禁不介入；@ 停用账号同样算 @ 用户，会走到锚点校验。
+    const noMention = await agentRpc('comment/create', { taskId: 1, content: '看下' }, 2)
+    expect(noMention.response.status).toBe(200)
+
+    const denied = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: `[@Gone](mention://user/${disabledId}) 看一下` },
+      2,
+    )
     expect(denied.response.status).toBe(403)
   })
 
-  it('回复 PR 合并通知：不 @ 用户放行，@ 用户被拦', async () => {
+  it('回复 PR 合并通知：执行者 @ 用户放行；审查者 @ 用户被拦', async () => {
     const merged = await insertEvent({
       taskId: 1,
       type: 'pull_request_merged',
@@ -412,19 +431,19 @@ describe('briefing authorization gate', () => {
       authorId: null,
       content: 'PR #7 已合并',
     })
-    const plain = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '收到，已核查',
-      reactionToEventId: merged,
-    })
-    expect(plain.response.status).toBe(200)
+    const executorOk = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 已核查', reactionToEventId: merged },
+      1,
+    )
+    expect(executorOk.response.status).toBe(200)
 
-    const withMention = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 已核查',
-      reactionToEventId: merged,
-    })
-    expect(withMention.response.status).toBe(403)
+    const reviewerDenied = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 已核查', reactionToEventId: merged },
+      2,
+    )
+    expect(reviewerDenied.response.status).toBe(403)
   })
 
   it('审查者 accept 正文 @ 用户同样被拦', async () => {
@@ -451,21 +470,21 @@ describe('briefing authorization gate', () => {
     expect(String(denied.body.message)).toContain('审查动作')
   })
 
-  it('单 Agent 任务：有锚点可 @ 用户，没锚点被拦', async () => {
-    const denied = await agentRpc(
+  it('单 Agent 任务：执行者 @ 用户不需要锚点', async () => {
+    const noAnchor = await agentRpc(
       'comment/create',
       { taskId: 3, content: '[@boss](mention://user/1) 进度' },
       4,
     )
-    expect(denied.response.status).toBe(403)
+    expect(noAnchor.response.status).toBe(200)
 
     const anchor = await userComment(3, '现在怎么样')
-    const ok = await agentRpc(
+    const withAnchor = await agentRpc(
       'comment/create',
       { taskId: 3, content: '[@boss](mention://user/1) 进度', reactionToEventId: anchor },
       4,
     )
-    expect(ok.response.status).toBe(200)
+    expect(withAnchor.response.status).toBe(200)
   })
 
   it('审查者回复一条没 @ 它的流程动作 → 403', async () => {
