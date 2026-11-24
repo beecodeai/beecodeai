@@ -332,7 +332,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           if (change.action !== 'assign_role') explicitMembershipAgentIds.add(change.agentId)
       }
 
-      if (current.status === 'open' && mentions.agentIds.length > 0) {
+      // 只有用户 @ Agent 会分配成员；Agent 的 @ 是点名/引用，避免解释或转述时误加成员。
+      if (current.status === 'open' && author.type === 'user' && mentions.agentIds.length > 0) {
         const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         const candidateAgentIds = mentions.agentIds.filter(
           (agentId) => !explicitMembershipAgentIds.has(agentId),
@@ -375,6 +376,25 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           if (current.pausedAgentIds.includes(agentId)) {
             if (author.type === 'user') requested.push({ action: 'resume_agent', agentId })
           } else requested.push({ action: 'assign_agent', agentId })
+        }
+      }
+
+      // 职责目标必须是成员：--executor / --reviewer 指定非成员时先加入（暂停的恢复），
+      // 让显式角色命令自足，不依赖正文 @ 补成员。
+      {
+        const membershipAgentIds = new Set(
+          requested.flatMap((change) => (change.action === 'assign_role' ? [] : [change.agentId])),
+        )
+        for (const change of requested) {
+          if (change.action !== 'assign_role') continue
+          const target = change.toAgentId
+          if (current.agentIds.includes(target) || membershipAgentIds.has(target)) continue
+          requested.push(
+            current.pausedAgentIds.includes(target)
+              ? { action: 'resume_agent', agentId: target }
+              : { action: 'assign_agent', agentId: target },
+          )
+          membershipAgentIds.add(target)
         }
       }
 
@@ -439,7 +459,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       )
         throw new RpcError('InvalidParams', '提案/验收必须 @ 用户')
       const ownerCandidateUserId = mentionedUserIds[0]
+      // 负责人只由用户 @ 用户声明；Agent @ 用户是呈报/通知，不改变负责人。
       const mentionOwnerUserId =
+        author.type === 'user' &&
         current.status === 'open' &&
         current.ownerUserId === null &&
         ownerCandidateUserId !== undefined &&

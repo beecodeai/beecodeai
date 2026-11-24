@@ -280,6 +280,218 @@ describe('task collaboration (S1)', () => {
     expect(view.body.agentIds).toEqual([1, 2])
   })
 
+  it('Agent 在评论里 @ 非成员不分配成员', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent-mention')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'Agent mention')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [task.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+
+    const commented = await agentRpc(computerTokenA, session.id, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(2, 'Agent B1'),
+    })
+    expect(commented.response.status).toBe(200)
+    expect(commented.body.agentChanges).toBeUndefined()
+
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(view.body.agentIds).toEqual([1])
+    expect(Number(view.body.executorAgentId)).toBe(1)
+  })
+
+  it('Agent 用 --executor / --reviewer 指定非成员时自动加入并设负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent-role')
+    await shareRepoWithB(repoId)
+    const repoView = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    expect(
+      (
+        await rpcAs(userB.token, 'team/addAgent', {
+          teamId: Number(repoView.body.teamId),
+          agentId: 2,
+        })
+      ).response.status,
+    ).toBe(200)
+    const parent = await createTaskAs(userA.token, repoId, 'Role parent')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: parent.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [parent.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+
+    const child = await createTaskAs(userA.token, repoId, 'Role child')
+    const added = await agentRpc(computerTokenA, session.id, 'comment/create', {
+      taskId: child.id,
+      content: '',
+      agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 2 }],
+    })
+    expect(added.response.status).toBe(200)
+    expect(added.body.agentChanges).toEqual(
+      expect.arrayContaining([
+        { action: 'assign_agent', agentId: 2 },
+        { action: 'assign_role', role: 'executor', fromAgentId: null, toAgentId: 2 },
+      ]),
+    )
+
+    const view = await rpcAs(userA.token, 'task/get', { id: child.id })
+    expect(view.body.agentIds).toEqual([2])
+    expect(Number(view.body.executorAgentId)).toBe(2)
+    expect(Number(view.body.reviewerAgentId)).toBe(2)
+    // Agent 分配 Agent：负责人为空时自动补上（来源任务负责人 userA）。
+    expect(Number(view.body.ownerUserId)).toBe(userA.id)
+  })
+
+  it('Agent 用 --executor 指定已暂停成员时恢复并设角色', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent-role-resume')
+    await shareRepoWithB(repoId)
+    const repoView = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    expect(
+      (
+        await rpcAs(userB.token, 'team/addAgent', {
+          teamId: Number(repoView.body.teamId),
+          agentId: 2,
+        })
+      ).response.status,
+    ).toBe(200)
+    const parent = await createTaskAs(userA.token, repoId, 'Resume parent')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: parent.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [parent.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+
+    const child = await createTaskAs(userA.token, repoId, 'Resume child')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: child.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
+    })
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: child.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 2 }],
+    })
+
+    const resumed = await agentRpc(computerTokenA, session.id, 'comment/create', {
+      taskId: child.id,
+      content: '',
+      agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 2 }],
+    })
+    expect(resumed.response.status).toBe(200)
+    expect(resumed.body.agentChanges).toEqual(
+      expect.arrayContaining([
+        { action: 'resume_agent', agentId: 2, fromStatus: 'paused', toStatus: 'active' },
+      ]),
+    )
+
+    const view = await rpcAs(userA.token, 'task/get', { id: child.id })
+    expect(view.body.agentIds).toEqual([2])
+    expect(view.body.pausedAgentIds).toEqual([])
+    expect(Number(view.body.executorAgentId)).toBe(2)
+  })
+
+  it('Agent 在评论里 @ 用户不改任务负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent-mention-user')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'Agent mention user')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [task.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+    // 造出「有成员但负责人为空」的任务；进行中任务不能通过 API 清空负责人。
+    await target.client.query('UPDATE "tasks" SET "ownerUserId"=NULL WHERE "id"=$1', [task.id])
+
+    const commented = await agentRpc(computerTokenA, session.id, 'comment/create', {
+      taskId: task.id,
+      content: mentionUser(userB.id, 'B'),
+    })
+    expect(commented.response.status).toBe(200)
+
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(view.body.ownerUserId).toBeNull()
+  })
+
+  it('用户 @ 与 --executor 指向同一 Agent 时只补一次成员变更', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent-role-dedupe')
+    await shareRepoWithB(repoId)
+    const repoView = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    expect(
+      (
+        await rpcAs(userB.token, 'team/addAgent', {
+          teamId: Number(repoView.body.teamId),
+          agentId: 2,
+        })
+      ).response.status,
+    ).toBe(200)
+    const task = await createTaskAs(userA.token, repoId, 'Dedupe role mention')
+
+    const commented = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(2, 'Agent B1'),
+      agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 2 }],
+    })
+    expect(commented.response.status).toBe(200)
+    const changes = commented.body.agentChanges as Array<{ action: string; agentId?: number }>
+    expect(changes.filter((change) => change.action === 'assign_agent')).toHaveLength(1)
+    expect(changes.filter((change) => change.action === 'assign_agent')[0]).toMatchObject({
+      agentId: 2,
+    })
+
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(view.body.agentIds).toEqual([2])
+    expect(Number(view.body.executorAgentId)).toBe(2)
+  })
+
+  it('Agent 创建任务时描述 @ 用户不设负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent-create-owner')
+    await shareRepoWithB(repoId)
+    const parent = await createTaskAs(userA.token, repoId, 'Create parent')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: parent.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [parent.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+    const parentView = await rpcAs(userA.token, 'task/get', { id: parent.id })
+    const createdEventId = Number(parentView.body.createdEventId)
+
+    const created = await agentRpc(computerTokenA, session.id, 'task/create', {
+      repoId,
+      title: 'Created by Agent',
+      description: mentionUser(userB.id, 'B'),
+      sourceEventId: createdEventId,
+    })
+    expect(created.response.status).toBe(200)
+    expect(created.body.ownerUserId).toBeNull()
+  })
+
   it('task/get exposes agent/credential/repo/related/source/child views', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-views')
     const referencedRepoId = await createRepoAs(userA.token, 'collab-ref')

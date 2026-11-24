@@ -336,7 +336,9 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     const firstMentionUserId = mentionedUserIds[0]
     // 负责人创建时留空：描述 @ 了本库成员才写该成员，否则等首次引入 Agent 时推断。
     // 替代时沿用被替代任务的负责人，不按新描述的 @ 重推。
+    // 负责人只由用户作者用 @ 用户声明；Agent 的描述 @ 用户是引用/通知，不设负责人。
     const derivedOwnerUserId =
+      author.type === 'user' &&
       firstMentionUserId !== undefined &&
       (await isTaskOwnerCandidate(tx, teamId, firstMentionUserId))
         ? firstMentionUserId

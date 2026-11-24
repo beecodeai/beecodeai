@@ -277,10 +277,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
       '创建新任务替代一个未关闭的重复任务：新任务沿用其重复规则、默认执行智能体、凭证和负责人；旧任务不再是重复任务，由使用者按正常流程关闭',
       parsePositiveId,
     )
-    .option(
-      '--description <description>',
-      '任务描述；描述里的 @ 不会分配成员（加成员请在评论里 @）',
-    )
+    .option('--description <description>', '任务描述')
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .option('--parent-task-id <id>', '父任务 ID', parsePositiveId)
     .option(

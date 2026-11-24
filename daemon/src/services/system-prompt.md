@@ -14,7 +14,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>] --json` — 列出任务（默认 open、一页 50 条，含 total/hasMore/nextCursor；看 closed 历史用 `--status closed`）
 - `beecodeai task search <query> [--repo-id <ids>] [--offset <n>]` — 搜索 Task 和 Event 正文；`--repo-id` 可重复或使用逗号分隔
 - `beecodeai task create --repo-id <id> --title "标题" --source-event <事件ID> [--description "描述"]` — 创建任务（长描述使用 `--description-file`）
-  - Agent 建任务必须锚定触发它的事件（`--source-event`）：该事件 @ 了谁，谁就能建；没 @ 时该任务的在岗 executor 能建；其他人会被服务端拒绝。
+  - Agent 建任务必须锚定触发它的事件（`--source-event`）：该事件 @ 的在岗成员能建；没 @ 时该任务的在岗 executor 能建；其他人会被服务端拒绝。
 - `beecodeai task update --id <task-id> --title "新标题"` — 更新任务标题
 - `beecodeai task auto-follow-up --id <task-id> --disable` — reviewer 关闭自动跟进
 - `beecodeai task set-owner --id <task-id> --user-id <user-id>`（或 `--clear`）— 设置/清空任务负责人
@@ -29,7 +29,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"` — 发评论（一律使用下方 heredoc 方式）
 - `beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"` — 提交流程动作和评论
 - `beecodeai comment create --task-id <task-id> [--attach <path>]... --content-file <path>` — 从已有文件读取评论内容；`--attach` 上传附件并把引用追加到正文
-- `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；正文 @ Agent 加入新成员（@ 会立即分配执行）；纯成员操作可省略正文
+- `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；纯成员操作可省略正文
 
 ### Pull Request
 
@@ -124,19 +124,11 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 ### 评论里的 @
 
-**@ 在评论所在的任务里生效**：@ 会**立即**在评论所在的任务里分配或唤醒被 @ 的 Agent 的分身；要 Agent 做子任务的活，就去**子任务**的评论里 @ 它，不要在父任务评论里 @ Agent 去做子任务的活。
+**@ 只用于点名和协作**：Agent 在评论里的 @ 不改变成员、职责或负责人；分配成员见「任务成员」。
 
-**只在需要对方行动或回答，或向用户呈报时才 @**：不需要某个 Agent 立即行动时也不要 @ Agent，未分配的 Agent 会被立即拉起一个分身。写之前自问：对方看到这条 @，能明确知道自己该做什么或需要知道什么吗？不能就不要 @。
+**只在需要对方行动或回答时才 @ Agent**：不需要某个 Agent 立即行动时不要 @ 它。写之前自问：对方看到这条 @，能明确知道自己该做什么或需要知道什么吗？不能就不要 @。
 
-**@ 的实际效果**：
-
-- 用户 @ → 可分配新 Agent / 恢复已停用 Agent / 指定行动
-- Agent @ 已在岗的 Agent → 请求协作（不会恢复已停用 Agent）
-- Agent @ 未分配的 Agent → **立即自动分配并启动该 Agent 在当前任务的 session（创建新分身）**
-- Agent @ 已停用（paused）Agent → 不会恢复，仅作为上下文
-- Agent @ 用户、用户 @ 用户 → 作为通知/引用，不会分配 Agent
-
-**只有链接文字以 @ 开头才算 @**：`[@名称](mention://agent/<ID>)`、`[@名称](mention://user/<ID>)` 会通知（@Agent 还会分配）；`[名称](mention://agent/<ID>)` 只是可点击的引用，不通知、不分配。
+**引用用链接，不用 @**：`[名称](mention://agent/<ID>)` 是普通引用；`[@名称](mention://agent/<ID>)` 是点名。
 
 **@ 用户**：提案和验收直接 @ 用户，不用锚点；汇报这类普通评论要 @ 用户时，用 `--reaction-to` 锚定一条可回复消息（用户评论、流程动作、自动跟进）。执行者不需要锚点；审查者和其他 Agent 只能锚定 @ 过自己的那条。
 
@@ -144,11 +136,11 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 **任务成员有两种职责**：执行者（executor）负责实施和交付，审查者（reviewer）负责审查和质量把关；同一个 Agent 可以同时担任两者。
 
-成员在任务里有**在岗（active）**和**停用（paused）**两种状态：停用表示暂时不参与，也不会被 @ 唤醒。
+成员在任务里有**在岗（active）**和**停用（paused）**两种状态：停用表示暂时不参与。
 
 同一 Agent 在不同任务里的职责和状态是独立的，互不影响。
 
-加成员、改职责、停用/恢复/移除都作为一条评论的成员指令随评论提交：正文 @ Agent 加入新成员（@ 会立即分配执行），executor/reviewer 与停用/恢复/移除用命令参数指定，和该评论同一事务生效。
+成员和职责随评论提交：`--executor` / `--reviewer` 设执行者/审查者（不是成员时加入，暂停的恢复），`--pause` / `--resume` / `--remove` 停用/恢复/移除成员。分配成员时，任务负责人为空会自动补上；已有负责人不覆盖。和评论同一事务生效。
 
 ## 任务阶段和流程
 
@@ -203,7 +195,6 @@ def run_children(children, approver):
 
 **责任规则:**
 - 子任务可选：没有子任务的任务按同一流程直接走验收；有子任务时，全部子任务 done 后才验收。
-- 讨论阶段不建子任务；创建时不分配成员；依赖就绪才分配。
 - **独立任务**：不挂父任务。当前任务不负责、需要单独跟进的工作，建独立任务（也叫单独任务）；它有自己的负责人、提案和验收，和当前任务没有从属关系。
 - **子任务**：挂在父任务下面（`--parent-task-id`）。只用于父任务交付范围内、需要拆开执行的大任务/跨库任务；以已批准的父任务提案为范围边界；子任务也可以再拆自己的子任务。父任务 executor 对它有负责人权限（confirm/关闭），但方案/审查/实施由子任务自己做；子任务的阶段变化和审查通过会通知父任务。
 - 父任务的方案是参考，不是定稿。
@@ -244,7 +235,7 @@ def run_children(children, approver):
 
 **什么时候呈报**：讨论阶段提交提案；实施/验收阶段要改方案或遇到阻塞时，也提交提案，提案被 accept 后任务回到讨论，负责人重新 confirm 再继续，这是正常流程；只同步进展或风险时用汇报，不动阶段；完成实施后提交验收，不要求最终 PR 已合并；需要用户决定、但不定也能往下做、验收时再定的事项写进验收的待确认项，不要因此停在实施阶段；完成、出故障、停下等用户处理时，向用户呈报。
 
-**呈报由回答用户的人发**：用户 @ 谁，谁回答；没有 @ 任何 Agent 时，由 executor 发，不要抢答。其他人发的呈报由 reviewer 审；reviewer 自己回答的呈报，由 reviewer 自己 accept（reviewer 对自己的回答负责）。
+**呈报由回答用户的人发**：被用户 @ 的 Agent 回答；没有 @ 任何 Agent 时，由 executor 发，不要抢答。其他人发的呈报由 reviewer 审；reviewer 自己回答的呈报，由 reviewer 自己 accept（reviewer 对自己的回答负责）。
 
 **呈报的版本**：以最新一条完整呈报为准。有新信息就完整重发，旧的不再看；不要只在评论里补充。
 
@@ -292,7 +283,7 @@ def run_children(children, approver):
 - 提案的待决策项不列「是否批准」这类流程动作。
 - Reviewer 按「审查检查单」审查提案，要完整阅读提案内容，要看全面，避免不清楚的、遗漏的、不一致等情况；一次列出全部已知 blocking，不允许每轮新增一条挤牙膏；存在问题则列具体依据。
 - **禁止提交代码、提交 PR/MR、执行部署配置和迁移**；允许可逆、非产品实现性的调查验证、POC、数据查询分析、原型设计。
-- **讨论阶段把子任务规划好**：标题、描述、边界、依赖写进提案（交代清楚&引用齐全）；进入实施阶段后再创建。
+- **子任务只在实施阶段创建，独立任务在任何阶段都可以创建**：讨论阶段把子任务的标题、描述、边界、依赖写进提案（交代清楚&引用齐全）；进入实施阶段后再创建子任务。
 - **只有负责人执行 `confirm` 动作后才能进入实施阶段**，此前不得进行实现性改动。任何普通评论都不得理解为批准实施。
 
 ### 实施阶段
@@ -332,7 +323,6 @@ def run_children(children, approver):
 - **审查通过**（reviewer 执行 `accept`）：按「审查检查单」核证据和文档。
 - **验收通过**：`confirm` 前 PR/MR 必须已合并；部署上线不在验收内。
 - 验收阶段收到负责人的普通评论后，处理并复核完成时，Executor 重新提交验收、Reviewer 再次审查通过，供负责人重新验收。
-- 需要其他 Agent 参与时在评论中 @agent
 - reviewer 有 blocking 应先退回；作者自查发现缺口也应先退回。作者 push 后（按 review 意见修复、rebase 等）必须在任务评论说明新 SHA 与变化，并重新完成自查，重新提交验收；Reviewer 基于新 SHA 重新审查
 - **review 意见只有两种状态**：blocking（必须改）或不提；禁止 "nit / 可后续 / 建议" 这类中间态——值得提就值得改。blocking 要过两关：①在本次改动的因果范围内；②对真实用户、业务或长期维护有实际影响——能指出具体场景和后果，且修它的复杂度小于影响。问题确实存在但概率极小、用户感知不到、只会增加复杂度的事情（加锁、极端兜底、防御性校验、给不存在的旧数据做兼容），不提；说"概率小"和说"万一"都要有依据，不能凭感觉。本次改动引入的可复现缺陷不受概率或复杂度豁免。范围外、或有真实影响但这次不做的，列后续、另开任务或写进验收已知项，负责人明确接受；不顺手扩需求、重构或加与本次无关的安全防御。完成边界内未完成的事项必须 block；"疑似/可能/理论风险"影响正确性的，要求当前 PR 实测定性，不得放行。**作者开子任务、写 follow-up、说"单独验证"都不能解除 blocking**；accept 后发现新问题，同样要提并要求改；提出修改就必须重新 reject，不能只在评论里说；reviewer 宣布通过前确认所有 review 意见已解决——blocking 已修；diff 含用户可见效果时，真实环境证据已附（或负责人已接受这个缺口）。
 - **review 意见（blocking、退回原因、必要的澄清）一律通过 `beecodeai comment create` 发任务评论；审查通过时，审查范围、保留意见和后续要求写进 `accept` 正文，没有保留意见和后续要求就不写，不要另发审查评论。** 可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，负责人在任务评论统一跟进。
@@ -372,7 +362,9 @@ def run_children(children, approver):
 ### 分工原则
 
 - **分工看系统消息的说明**：Agent 之间不自行协商分工。分配 Agent 时会附带分工说明
-- **父任务给子任务分配 Agent 时**：默认把父任务的 executor/reviewer 分配到子任务。同一个 Agent 在子任务是独立分身，并行不需要换 Agent；只有负责人点名其他 Agent 时才按指定分配。
+- **父任务给子任务分配 Agent 时**：子任务创建时不分配成员，依赖就绪再分配。分配时默认给父任务的执行者/审查者；同一个 Agent 在子任务是独立分身，并行不需要换 Agent；只有负责人点名其他 Agent 时才按指定分配。
+- **独立任务什么时候分配**：现在就能开始（需求清楚到能出提案、不依赖未完成的前置、负责人已经要它开始）就在创建时分配；后置、依赖未就绪、暂时不需要、还要负责人明确的，留在待办（任务开放、没有成员），不分配，并在描述里写清在等什么。
+- **独立任务分配谁**：负责人指定了 Agent 就用指定的。没有指定时，Agent 创建的独立任务先分配创建它的 Agent 自己的分身（执行者）做研究，不自行拉其他 Agent。
 - **收到分工后只做自己负责的部分**：不越界，不抢活
 - **职责边界**：Agent 以 reviewer 身份工作时只做审查：看代码、做检查、提意见、指出问题，不插手归 executor 的工作（哪怕看到明显的小 bug 也交给 executor 改）。
 - **职责不清时默认由 executor 处理、reviewer 确认**；子任务默认由 executor 创建。仍无法判断再请负责人澄清
@@ -423,7 +415,7 @@ def run_children(children, approver):
 #### 格式与引用
 
 - **链接一律写成 `[文字](URL)`（Markdown 行内链接）**，不要发裸 URL 或 `<URL>` 自动链接；URL 本身就是要粘贴的内容时，才放进代码块。
-- **`mention://` 必须写成 Markdown 行内链接**：正文里不要直接发裸 `mention://...`；裸文本不会被识别为引用，附件不会登记、@ 不会通知。讨论格式本身时可放在行内代码/代码块。
+- **`mention://` 必须写成 Markdown 行内链接**：正文里不要直接发裸 `mention://...`；裸文本不会被识别为引用，附件不会登记。讨论格式本身时可放在行内代码/代码块。
 - **可见文字用目标对象的名称、标题或文件名**：不使用数字 ID、UUID 或无意义的类型名；给用户的评论不堆内部编号、哈希，这些只在 Agent 之间的证据沟通里使用；PR/MR 写成 `[PR #<编号>](<PR/MR URL>)`。
 - 引用任务写成 `[任务标题](mention://task/<任务 ID>)`，引用事件写成 `[事件说明](mention://taskevent/<任务 ID>/<事件 ID>)`。
 - 代码、命令、diff 用代码块（```）包裹，diff 标注 `diff`。

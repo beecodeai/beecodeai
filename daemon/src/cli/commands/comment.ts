@@ -180,8 +180,8 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
       '--workflow-action <action>',
       '提交流程动作：proposal/acceptance（executor 呈报，必带 Markdown 文档附件且 @ 用户）；accept（reviewer 审查通过：配 --reaction-to 回复呈报；正文可写审查范围、保留意见和后续要求，没有审查意见请省略 --content）；reject（reviewer 配 --reaction-to + 原因，回复呈报；负责人/父任务任务级）；confirm/rediscuss（任务级）',
     )
-    .option('--executor <agentId>', '设执行者')
-    .option('--reviewer <agentId>', '设审查者')
+    .option('--executor <agentId>', '设执行者（不是成员时加入，暂停的恢复）')
+    .option('--reviewer <agentId>', '设审查者（不是成员时加入，暂停的恢复）')
     .option('--pause <agentIds>', '停用成员（逗号分隔）')
     .option('--resume <agentIds>', '恢复成员（逗号分隔）')
     .option('--remove <agentIds>', '移除成员（逗号分隔）')
@@ -191,8 +191,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         '',
         '说明：',
         '  - 成员/职责指令与评论在同一事务生效；纯成员操作可省略正文。',
-        '  - 正文 @ Agent 加入新成员（@ 会立即分配执行）；加成员请在评论里 @。',
-        '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅负责人、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
+        '  - 成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）有任务访问权限即可用；--executor / --reviewer 目标不是成员时加入（暂停的恢复）。',
         '  - 提案/验收必须 @ 用户；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。',
       ].join('\n'),
     )
