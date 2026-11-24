@@ -173,8 +173,8 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
-    // 只请求压缩：GitLab 的 merge method 是项目设置，启用 merge commit 的项目
-    // 仍会额外产生一条合并提交；客户端不能覆盖，也不应改用户的项目设置。
+    // 合并方式跟随项目设置：不传 --squash，避免覆盖项目的合并方式；项目开启
+    // fast-forward 时也不会额外产生合并提交。源分支合并后删除。
     return this.dependencies.command(
       this.requireBinary(),
       [
@@ -185,7 +185,6 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         ref.repositoryPath,
         '--yes',
         '--auto-merge=false',
-        '--squash',
         '--remove-source-branch',
       ],
       { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } },

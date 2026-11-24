@@ -43,6 +43,15 @@ import {
 /** Gitea REST page size used when counting commits/files through `tea api`. */
 const PAGE_LIMIT = 50
 
+/** Gitea 仓库可配置的合并方式（`default_merge_style`）。 */
+const GITEA_MERGE_STYLES = new Set([
+  'merge',
+  'rebase',
+  'rebase-merge',
+  'squash',
+  'fast-forward-only',
+])
+
 /**
  * Gitea pull request adapter over the Gitea CLI (tea).
  *
@@ -158,18 +167,17 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    // 合并方式跟随仓库设置：Gitea 的合并接口要求显式传 Do，不能省略。
+    // 读设置失败时合并还没发生，直接抛给调用方按失败处理，不要落到「结果未知」。
+    const style = await this.mergeStyle(ref)
     let result: PullRequestCommandResult
     try {
-      // Gitea squash merge appends `Co-authored-by: <author>` when the merge
-      // actor's git signature differs from the squashed author
-      // (`[repository.pull-request] ADD_CO_COMMITTER_TRAILERS`, default true).
-      // These Gitea-added trailers come from the merge, not from the agent runtime.
       // 任务分支一次性：合并后按平台原生选项删除源分支。Gitea 只对 GitHub flow
       // （真实分支）生效，且会在「同一分支还有打开的变更」「分支合并后又有新提交」
       // 「受保护 / 无权限」时保留分支；删分支失败只记日志，不影响合并结果。
       result = await this.run(ref.host, `/repos/${repositoryPath(ref)}/pulls/${ref.number}/merge`, {
         method: 'POST',
-        body: JSON.stringify({ Do: 'squash', delete_branch_after_merge: true }),
+        body: JSON.stringify({ Do: style, delete_branch_after_merge: true }),
       })
     } catch (error) {
       const reason = error instanceof PullRequestCommandError ? error.reason : 'unavailable'
@@ -210,6 +218,17 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
       stderr: result.stderr,
       diagnostic: null,
     }
+  }
+
+  /** 仓库配置的合并方式；Gitea 的合并接口要求显式传 Do，不能省略。 */
+  private async mergeStyle(ref: ResolvedPullRequestUrl): Promise<string> {
+    const repo = await this.requestJson(ref, `/repos/${repositoryPath(ref)}`)
+    const style = stringValue(repo.default_merge_style)
+    // 旧版本 Gitea 不返回该字段，平台的默认方式就是 merge。
+    if (style === null) return 'merge'
+    if (!GITEA_MERGE_STYLES.has(style))
+      invalidRequiredField('Gitea default_merge_style', repo.default_merge_style)
+    return style
   }
 
   private async mergeFailureDiagnostic(

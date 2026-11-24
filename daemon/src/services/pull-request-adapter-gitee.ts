@@ -163,11 +163,13 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
       ...identity,
       testers_number: 0,
     })
+    // Gitee 接口不返回仓库的合并设置（default_merge_method 只写不读），无法跟随仓库
+    // 设置；固定传 merge，与 Gitee 官方默认一致。仓库禁用 merge 时由平台报错透传。
     const result = await this.dependencies.command(
       binary,
       mcporterArgs('gitee.merge_pull', {
         ...identity,
-        merge_method: 'squash',
+        merge_method: 'merge',
         prune_source_branch: true,
         close_related_issue: false,
       }),

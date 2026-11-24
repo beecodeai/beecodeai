@@ -16,6 +16,7 @@ import type {
   PullRequestStatus,
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
+import { PullRequestCommandError } from './pull-request-adapter-types'
 import {
   assertListFiltersSupported,
   extractCreatedPullRequestUrl,
@@ -208,27 +209,47 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   async merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
-    // 与在 GitHub 界面点「Squash and merge」一致：不额外读标题、不覆盖默认提交信息，
-    // 交给平台按仓库设置生成（多提交 PR 默认是「PR 标题 (#N)」）。
+    // 合并方式跟随仓库设置：GitHub 界面在允许 merge commit 时默认用 merge，这里按同一
+    // 优先级取（merge > squash > rebase），不替仓库决定；提交信息交给平台生成。
     // 合并后删源分支；--delete-branch 默认连本地分支一起删，带 --repo 让 gh 只删远端，
     // 不动会话工作区当前分支。
+    const binary = this.requireBinary()
+    const method = await this.mergeMethod(binary, ref)
     const baseArgs = [
       'pr',
       'merge',
       ref.canonicalUrl,
-      '--squash',
+      method,
       '--repo',
       `${ref.host}/${ref.repositoryPath}`,
     ]
-    const result = await this.dependencies.command(this.requireBinary(), [
-      ...baseArgs,
-      '--delete-branch',
-    ])
+    const result = await this.dependencies.command(binary, [...baseArgs, '--delete-branch'])
     // 启用 merge queue 的仓库不允许带 --delete-branch；去掉删除参数重试一次，
     // 保住合并能力（分支留下，等价改动前行为）。
     return isMergeQueueDeleteBranchError(result)
-      ? this.dependencies.command(this.requireBinary(), baseArgs)
+      ? this.dependencies.command(binary, baseArgs)
       : result
+  }
+
+  /** 仓库允许的合并方式，按 GitHub 界面默认顺序取第一个；一个都不允许时明确失败。 */
+  private async mergeMethod(
+    binary: PullRequestCliTool,
+    ref: ResolvedPullRequestUrl,
+  ): Promise<'--merge' | '--squash' | '--rebase'> {
+    const settings = parseCommandJson(
+      await this.dependencies.command(binary, [
+        'api',
+        '--hostname',
+        ref.host,
+        `repos/${ref.repositoryPath}`,
+        '--jq',
+        '{allow_merge_commit,allow_squash_merge,allow_rebase_merge}',
+      ]),
+    )
+    if (settings.allow_merge_commit === true) return '--merge'
+    if (settings.allow_squash_merge === true) return '--squash'
+    if (settings.allow_rebase_merge === true) return '--rebase'
+    throw new PullRequestCommandError('仓库未允许任何合并方式', 'rejected')
   }
 
   async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {

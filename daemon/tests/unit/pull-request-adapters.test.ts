@@ -559,12 +559,18 @@ describe('pull request adapter registry', () => {
     expect(viewCalls).toBe(2)
   })
 
-  it('executes the provided GitHub canonical ref with fixed merge argv', async () => {
+  it('executes the provided GitHub canonical ref with the repository merge method', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: (tool) => (tool === 'gh' ? 'gh' : null),
       command: async (binary, args) => {
         calls.push({ binary, args })
+        if (args[0] === 'api')
+          return jsonSuccess({
+            allow_merge_commit: true,
+            allow_squash_merge: true,
+            allow_rebase_merge: true,
+          })
         return success
       },
     })
@@ -579,10 +585,21 @@ describe('pull request adapter registry', () => {
       {
         binary: 'gh',
         args: [
+          'api',
+          '--hostname',
+          'github.com',
+          'repos/acme/mobile',
+          '--jq',
+          '{allow_merge_commit,allow_squash_merge,allow_rebase_merge}',
+        ],
+      },
+      {
+        binary: 'gh',
+        args: [
           'pr',
           'merge',
           'https://github.com/acme/mobile/pull/42',
-          '--squash',
+          '--merge',
           '--repo',
           'github.com/acme/mobile',
           '--delete-branch',
@@ -591,15 +608,55 @@ describe('pull request adapter registry', () => {
     ])
   })
 
+  it('falls back to squash or rebase when merge commits are disabled', async () => {
+    const run = async (settings: Record<string, boolean>) => {
+      const calls: Array<{ binary: string; args: string[] }> = []
+      const registry = createPullRequestAdapterRegistry({
+        resolveBinary: () => 'gh',
+        command: async (binary, args) => {
+          calls.push({ binary, args })
+          return args[0] === 'api' ? jsonSuccess(settings) : success
+        },
+      })
+      const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+      await resolved?.adapter.merge(resolved.ref)
+      return calls[1]?.args
+    }
+
+    await expect(run({ allow_squash_merge: true })).resolves.toContain('--squash')
+    await expect(run({ allow_rebase_merge: true, allow_squash_merge: false })).resolves.toContain(
+      '--rebase',
+    )
+  })
+
+  it('fails closed when the repository allows no merge method', async () => {
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) =>
+        args[0] === 'api'
+          ? jsonSuccess({
+              allow_merge_commit: false,
+              allow_squash_merge: false,
+              allow_rebase_merge: false,
+            })
+          : success,
+    })
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+    await expect(resolved?.adapter.merge(resolved.ref)).rejects.toMatchObject({
+      reason: 'rejected',
+    })
+  })
+
   it('retries the GitHub merge without --delete-branch when a merge queue forbids it', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
-    let attempt = 0
+    let mergeAttempts = 0
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: (tool) => (tool === 'gh' ? 'gh' : null),
       command: async (binary, args) => {
         calls.push({ binary, args })
-        attempt += 1
-        return attempt === 1
+        if (args[0] === 'api') return jsonSuccess({ allow_merge_commit: true })
+        mergeAttempts += 1
+        return mergeAttempts === 1
           ? {
               succeeded: false,
               exit_code: 1,
@@ -618,10 +675,21 @@ describe('pull request adapter registry', () => {
       {
         binary: 'gh',
         args: [
+          'api',
+          '--hostname',
+          'github.com',
+          'repos/acme/mobile',
+          '--jq',
+          '{allow_merge_commit,allow_squash_merge,allow_rebase_merge}',
+        ],
+      },
+      {
+        binary: 'gh',
+        args: [
           'pr',
           'merge',
           'https://github.com/acme/mobile/pull/42',
-          '--squash',
+          '--merge',
           '--repo',
           'github.com/acme/mobile',
           '--delete-branch',
@@ -633,7 +701,7 @@ describe('pull request adapter registry', () => {
           'pr',
           'merge',
           'https://github.com/acme/mobile/pull/42',
-          '--squash',
+          '--merge',
           '--repo',
           'github.com/acme/mobile',
         ],
@@ -671,7 +739,6 @@ describe('pull request adapter registry', () => {
         'group/sub/project',
         '--yes',
         '--auto-merge=false',
-        '--squash',
         '--remove-source-branch',
       ],
       options: {
@@ -1412,7 +1479,7 @@ describe('pull request adapter registry', () => {
           'call',
           'gitee.merge_pull',
           '--args',
-          '{"owner":"acme","repo":"mobile","number":42,"merge_method":"squash","prune_source_branch":true,"close_related_issue":false}',
+          '{"owner":"acme","repo":"mobile","number":42,"merge_method":"merge","prune_source_branch":true,"close_related_issue":false}',
           '--output',
           'json',
         ],

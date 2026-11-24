@@ -36,7 +36,7 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 
 - 创建/评审/合并 PR：客户在 daemon 主机安装并登录 `tea` 后，Agent 可直接使用 `tea pulls ...`（`tea pr create` 会先读仓库 labels，需要 issue 读权限，设备 token 的 `all` 已覆盖）。
 - 受控合并：`tea pulls merge` 已纳入 BeeCodeAI command-guard，与 `gh pr merge` / `glab mr merge` 一致，需要任务特权；Windows 不渲染 guard wrapper，该拦截仅在 POSIX 生效。
-- 查看/创建/列出/合并用 `beecodeai pr view|create|list|merge`，由 BeeCodeAI 授权并审计；Gitea 无原生 draft PR，`pr create --draft` 用 `WIP:` 标题前缀表达。
+- 查看/创建/列出/合并用 `beecodeai pr view|create|list|merge`，由 BeeCodeAI 授权并审计；合并方式使用目标仓库的设置（Gitea 读 `default_merge_style`，GitHub / GitLab 跟随仓库设置），产品不覆盖。Gitee 接口不提供仓库合并设置，固定 merge（仓库禁用 merge 时透传平台报错）。Gitea 无原生 draft PR，`pr create --draft` 用 `WIP:` 标题前缀表达。
 
 ## 前置条件
 

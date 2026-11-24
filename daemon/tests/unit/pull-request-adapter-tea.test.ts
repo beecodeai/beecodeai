@@ -18,6 +18,7 @@ const DETAIL = '/repos/acme/mobile/pulls/42'
 const COMMITS = '/repos/acme/mobile/pulls/42/commits?limit=50&page=1'
 const FILES = '/repos/acme/mobile/pulls/42/files?limit=50&page=1'
 const STATUS = '/repos/acme/mobile/commits/abc123/status'
+const REPO = '/repos/acme/mobile'
 const MERGE = '/repos/acme/mobile/pulls/42/merge'
 
 function detail(overrides: Record<string, unknown> = {}) {
@@ -96,7 +97,9 @@ function build(
     calls.push([tool, ...args])
     cwds.push(options?.cwd)
     const endpoint = args[args.length - 1] as string
-    const result = script[endpoint]
+    // 合并前会读仓库设置；默认按平台默认 merge，需要别的值就在脚本里显式给 REPO。
+    const result =
+      script[endpoint] ?? (endpoint === REPO ? ok({ default_merge_style: 'merge' }) : undefined)
     if (!result) throw new Error(`unexpected endpoint: ${endpoint}`)
     return result
   }
@@ -452,7 +455,8 @@ describe('TeaPullRequestAdapter', () => {
     const { adapter, calls } = build({ [MERGE]: ok({ merged: true }) })
     const result = await adapter.merge(ref)
     expect(result).toMatchObject({ succeeded: true, exit_code: 0 })
-    expect(calls[0]).toEqual([
+    expect(calls[0]).toEqual(['tea', 'api', '--include', '--login', 'example', REPO])
+    expect(calls[1]).toEqual([
       'tea',
       'api',
       '--include',
@@ -461,9 +465,38 @@ describe('TeaPullRequestAdapter', () => {
       '-X',
       'POST',
       '-d',
-      '{"Do":"squash","delete_branch_after_merge":true}',
+      '{"Do":"merge","delete_branch_after_merge":true}',
       MERGE,
     ])
+  })
+
+  it('follows the repository default merge style', async () => {
+    for (const style of ['merge', 'squash', 'rebase', 'rebase-merge', 'fast-forward-only']) {
+      const { adapter, calls } = build({
+        [REPO]: ok({ default_merge_style: style }),
+        [MERGE]: ok({ merged: true }),
+      })
+      await adapter.merge(ref)
+      expect(calls.at(-1)?.at(-2)).toBe(
+        JSON.stringify({ Do: style, delete_branch_after_merge: true }),
+      )
+    }
+  })
+
+  it('falls back to merge when Gitea omits default_merge_style', async () => {
+    const { adapter, calls } = build({ [REPO]: ok({}), [MERGE]: ok({ merged: true }) })
+    await adapter.merge(ref)
+    expect(calls.at(-1)?.at(-2)).toBe('{"Do":"merge","delete_branch_after_merge":true}')
+  })
+
+  it('fails closed when the repository merge style is unknown or unreadable', async () => {
+    const unknown = build({
+      [REPO]: ok({ default_merge_style: 'octopus' }),
+      [MERGE]: ok({ merged: true }),
+    })
+    await expect(unknown.adapter.merge(ref)).rejects.toMatchObject({ reason: 'invalid_output' })
+    const unreadable = build({ [REPO]: fail(500) })
+    await expect(unreadable.adapter.merge(ref)).rejects.toMatchObject({ reason: 'unavailable' })
   })
 
   it('treats merged=false as a rejected merge', async () => {
