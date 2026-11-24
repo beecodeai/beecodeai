@@ -40,7 +40,7 @@ BeeCodeAI 读取 tea 自己的 `config.yml`（Linux `$XDG_CONFIG_HOME/tea/config
 
 ## 前置条件
 
-- Gitea 实例已部署且 daemon 主机网络可达；数据库使用 PostgreSQL，手工部署与从 SQLite 迁移见 [deployment-runbook.md](./deployment-runbook.md) §4。
+- Gitea 实例已部署且 daemon 主机网络可达；数据库使用 PostgreSQL，手工部署见 [deployment-runbook.md](./deployment-runbook.md) §4.1。
 - `app.ini` 的 `[security] SECRET_KEY` 必须显式设置；为空时 Gitea 用公开默认常量。
 - daemon 主机已安装 `tea` 并完成该实例登录（可手工，也可由设备 owner 在电脑详情页一键自动配置）。
 - 访问令牌具备仓库读取/合并权限。
