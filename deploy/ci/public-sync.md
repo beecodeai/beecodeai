@@ -37,6 +37,7 @@
 
 - 停用：删掉 secret 或 disable workflow；撤销 GitHub 部署密钥即断写权限。
 - 演练：目标仓仍私有时，用临时空提交或临时 tag 验证失败路径；结束后删临时分支/tag，重跑同步回到一致，关闭演练任务。公开仓 tag 不会被 workflow 自动删除。
+- 不要让演练 tag 指向待合并 PR 的 head：失败的 run 会在该提交留下 commit status，可能让 PR 显示 CI 未通过；演练优先用 main 或独立提交，演练后检查在途 PR 的合并条件。
 
 ## 验证
 
