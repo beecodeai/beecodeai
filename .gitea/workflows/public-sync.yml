@@ -1,0 +1,146 @@
+name: public-sync
+
+# 把 Gitea 主库的 main 和 tag 只快进同步到 GitHub 公开仓 beecodeai/beecodeai。
+# 公开仓 main 有主库没有的提交时失败、不覆盖；tag 只新增，不改写、不删除。
+# 凭证：
+#   PUBLIC_SYNC_SSH_KEY      GitHub 部署密钥私钥的 base64（只对该仓有写权限）
+#   BEECODEAI_PROGRAM_TOKEN  收发室程序令牌（失败时建任务）
+#   BEECODEAI_SERVER_URL     BeeCodeAI Server 地址（失败时调 RPC，避免内网地址进公开仓）
+# 配置、轮换与失败恢复见 deploy/ci/public-sync.md。
+on:
+  push:
+    branches: [main]
+    tags: ["**"]
+  workflow_dispatch:
+
+concurrency:
+  group: public-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Shanghai
+  PUBLIC_REPO: git@github.com:beecodeai/beecodeai.git
+
+jobs:
+  sync:
+    runs-on: ci
+    timeout-minutes: 10
+    steps:
+      - uses: builtin:checkout
+        with:
+          fetch-depth: 0
+
+      - name: 同步 main 或 tag
+        env:
+          SSH_KEY_B64: ${{ secrets.PUBLIC_SYNC_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          reason_file="${RUNNER_TEMP:-/tmp}/public-sync-failure.txt"
+          rm -f "$reason_file"
+          fail() {
+            printf '%s' "$1" > "$reason_file"
+            echo "::error::$1"
+            exit 1
+          }
+          test -n "${SSH_KEY_B64:-}" || fail "缺少仓库 Secret PUBLIC_SYNC_SSH_KEY"
+
+          ssh_dir="${RUNNER_TEMP:-/tmp}/public-sync-ssh"
+          rm -rf "$ssh_dir"
+          mkdir -p "$ssh_dir"
+          chmod 700 "$ssh_dir"
+          trap 'rm -rf "$ssh_dir"' EXIT
+
+          printf '%s' "$SSH_KEY_B64" | base64 -d > "$ssh_dir/id_ed25519"
+          chmod 600 "$ssh_dir/id_ed25519"
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i '$ssh_dir/id_ed25519' -o IdentitiesOnly=yes -o UserKnownHostsFile='$ssh_dir/known_hosts' -o StrictHostKeyChecking=yes -o BatchMode=yes"
+
+          git remote remove public 2>/dev/null || true
+          git remote add public "$PUBLIC_REPO"
+          git fetch --tags origin || fail "拉取主库 tag 失败（认证或网络），见运行日志"
+          ref="${GITHUB_REF:-}"
+          echo "ref: $ref"
+
+          case "$ref" in
+            refs/heads/main)
+              local_main="$(git rev-parse HEAD)"
+              remote_head="$(git ls-remote --heads public main 2>/dev/null || true)"
+              if [ -n "$remote_head" ]; then
+                git fetch --no-tags public '+refs/heads/main:refs/remotes/public/main' || fail "拉取公开仓 main 失败（认证或网络），见运行日志"
+                remote_main="$(git rev-parse refs/remotes/public/main)"
+                if ! git merge-base --is-ancestor "$remote_main" "$local_main"; then
+                  fail "公开仓 main 有主库没有的提交（公开仓 $remote_main，主库 $local_main），拒绝覆盖。先把公开仓多出的提交搬回主库合并，推送后再重跑。"
+                fi
+              fi
+              git push public HEAD:refs/heads/main || fail "推送 main 失败（认证或网络），见运行日志"
+              ;;
+            refs/tags/*)
+              tag="${ref#refs/tags/}"
+              if ! git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+                echo "tag $tag 已不存在（删除事件），跳过。"
+                exit 0
+              fi
+              local_sha="$(git rev-parse "refs/tags/$tag")"
+              remote_ref="$(git ls-remote --tags public "refs/tags/$tag" 2>/dev/null || true)"
+              if [ -n "$remote_ref" ]; then
+                remote_sha="$(printf '%s\n' "$remote_ref" | head -n 1 | awk '{print $1}')"
+                if [ "$remote_sha" != "$local_sha" ]; then
+                  fail "公开仓 tag ${tag} 指向 $remote_sha，主库指向 $local_sha，不改写。"
+                fi
+              fi
+              git push public "refs/tags/$tag:refs/tags/$tag" || fail "推送 tag ${tag} 失败（认证或网络），见运行日志"
+              ;;
+            *)
+              echo "不处理的 ref：$ref"
+              exit 0
+              ;;
+          esac
+
+      - name: 失败时建任务
+        if: failure()
+        env:
+          PROGRAM_TOKEN: ${{ secrets.BEECODEAI_PROGRAM_TOKEN }}
+          RPC_BASE_URL: ${{ secrets.BEECODEAI_SERVER_URL }}
+        run: |
+          set -uo pipefail
+          if [ -z "${PROGRAM_TOKEN:-}" ] || [ -z "${RPC_BASE_URL:-}" ]; then
+            echo "::warning::缺少 BEECODEAI_PROGRAM_TOKEN 或 BEECODEAI_SERVER_URL，无法自动建任务；请到 Actions 页面查看。"
+            exit 0
+          fi
+          reason="$(cat "${RUNNER_TEMP:-/tmp}/public-sync-failure.txt" 2>/dev/null || true)"
+          [ -n "$reason" ] || reason="见运行日志"
+          ref="${GITHUB_REF:-}"
+          if [ "${ref#refs/heads/}" != "$ref" ]; then
+            ref_label="${ref#refs/heads/}"
+          elif [ "${ref#refs/tags/}" != "$ref" ]; then
+            ref_label="tag ${ref#refs/tags/}"
+          else
+            ref_label="$ref"
+          fi
+          run_url="${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          description="$(printf '%s\n' '公开仓同步失败，需要处理。' '' "主库：${GITHUB_REPOSITORY}" "ref：${ref}" "触发提交（ref 指向）：${GITHUB_SHA:-}" "原因：${reason}" "运行：${run_url}" '' '处理：' '- 公开仓 main 有主库没有的提交：把公开仓多出的提交取回主库合并（或 cherry-pick），推送主库后重跑同步；不要覆盖公开仓。' '- 同名 tag 指向不同提交：确认正确的 SHA；公开仓 tag 不会自动改写；需要改的话人工删除后重新打 tag。' '- 认证/网络：检查部署密钥或重跑。')"
+          payload="$(node -e 'const [repoId, title, description, key] = process.argv.slice(1); process.stdout.write(JSON.stringify({ repoId: Number(repoId), title, description, externalSourceKey: key }))' 67 "[公开仓同步失败] ${ref_label}" "$description" "public-sync-failure:${ref}:${GITHUB_SHA:-}")"
+          response="$(curl -sS -f -X POST -H "Authorization: Program $PROGRAM_TOKEN" -H 'Content-Type: application/json' --data-binary "$payload" "${RPC_BASE_URL%/}/api/task/create")" || {
+            echo "::warning::同步失败，自动建任务也失败；请到 Actions 页面查看。"
+            exit 0
+          }
+          task_id="$(printf '%s' "$response" | node -e 'let s=""; process.stdin.on("data", (d) => (s += d)).on("end", () => { try { const j = JSON.parse(s); process.stdout.write(String(j.id ?? j.task?.id ?? "")) } catch {} })')"
+          owner_id="$(printf '%s' "$response" | node -e 'let s=""; process.stdin.on("data", (d) => (s += d)).on("end", () => { try { const j = JSON.parse(s); const v = j.createdByUserId ?? j.task?.createdByUserId ?? ""; process.stdout.write(v === null ? "" : String(v)) } catch {} })')"
+          created="$(printf '%s' "$response" | node -e 'let s=""; process.stdin.on("data", (d) => (s += d)).on("end", () => { try { const j = JSON.parse(s); process.stdout.write(j.created === true ? "true" : "false") } catch { process.stdout.write("false") } })')"
+          if [ -z "$task_id" ]; then
+            echo "::warning::任务响应解析失败，请到 Actions 页面查看"
+          elif [ "$created" = "true" ]; then
+            if [ -n "$owner_id" ]; then
+              owner_payload="$(node -e 'process.stdout.write(JSON.stringify({ id: Number(process.argv[1]), userId: Number(process.argv[2]) }))' "$task_id" "$owner_id")"
+              curl -sS -f -X POST -H "Authorization: Program $PROGRAM_TOKEN" -H 'Content-Type: application/json' --data-binary "$owner_payload" "${RPC_BASE_URL%/}/api/task/setOwner" >/dev/null || echo "::warning::任务已建，但设置负责人失败；请手动指定"
+            else
+              echo "::warning::任务已建，但没解析到创建者用户，未设置负责人；请手动指定"
+            fi
+          else
+            echo "任务已存在（#${task_id}），保留负责人不变"
+          fi
+          echo "已建任务：${task_id:-见响应} ${run_url}"
