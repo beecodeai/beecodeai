@@ -18,6 +18,8 @@
 
 然后 `restic forget --group-by host,tags --keep-daily 7 --keep-weekly 4 --prune`，写一份 `latest.json`，可选地把仓镜像到网盘。
 
+快照前先跑一次 `restic unlock`：restic 进程被杀（超时、重启、人工中断）会留下锁，之后的 `forget/prune`（要独占锁）会每夜失败、云端镜像也一起停；`unlock` 只清本机已死进程的锁。
+
 两个容易踩的坑（都源于 restic 默认按 `host,paths` 分组）：
 
 - **dump 必须放固定路径**（默认 `/var/lib/beecodeai-backup/stage/<部署>`，可用 `STAGE_DIR` 改）。用 `mktemp` 每次换路径，就没有父快照，每次全量读全部附件。

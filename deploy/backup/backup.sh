@@ -470,6 +470,10 @@ main() {
 		;;
 	esac
 
+	# restic 进程被杀（超时、重启、人工中断）会留下锁，独占阶段（forget/prune）会一直失败；
+	# unlock 只清本机已死进程的锁，活着的进程和别的机器持有的锁不动。
+	restic_cmd unlock || log "清理 restic 死锁失败（继续；forget 若仍被锁挡住会记失败）"
+
 	WORKDIR="$STAGE_DIR"
 	mkdir -p "$WORKDIR"
 	find "$WORKDIR" -mindepth 1 -delete
