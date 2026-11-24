@@ -173,7 +173,7 @@ export function InstallPanel({
   const downloadBase = trimTrailingSlash(result.serverUrl)
 
   if (result.buildId === null) {
-    // 主机版没有制品目录，永远不会有安装包：「重试」是死按钮，文案也要说清下一步。
+    // 没带制品清单的构建（--without-artifacts）没有安装包：「重试」是死按钮，文案也要说清下一步。
     const local = hasLocalRuntime()
     return (
       <div className="space-y-3 px-4 py-3">

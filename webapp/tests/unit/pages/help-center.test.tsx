@@ -14,7 +14,9 @@ vi.mock('@/services/cloud-config', () => ({
   }),
 }))
 
-vi.mock('@/services/local-runtime', () => ({ hasLocalRuntime: () => true }))
+vi.mock('@/components/download-card', () => ({
+  DownloadCard: () => <div>下载安装包区</div>,
+}))
 vi.mock('@/services/announcement', () => ({
   isAnnouncementActive: () => true,
 }))
@@ -26,6 +28,15 @@ function announcementRow() {
 }
 
 describe('Help center announcement row', () => {
+  it('renders the download card', () => {
+    render(
+      <MemoryRouter>
+        <HelpCenterPage />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('下载安装包区')).toBeInTheDocument()
+  })
+
   beforeEach(() => {
     state.status = 'loading'
     state.announcement = {

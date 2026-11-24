@@ -5,7 +5,6 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { isAnnouncementActive } from '@/services/announcement'
 import { useCloudConfig } from '@/services/cloud-config'
-import { hasLocalRuntime } from '@/services/local-runtime'
 import { openLink } from '@/utils/open-link'
 
 const HELP_DOCS_URL = 'https://code.ezboti.com/docs/'
@@ -50,7 +49,7 @@ export function HelpCenterPage() {
             <ChevronRight size={18} className="shrink-0 text-muted-foreground/50" />
           </button>
 
-          {!hasLocalRuntime() && <DownloadCard />}
+          <DownloadCard />
 
           <div className="divide-y divide-border/50 overflow-hidden rounded-lg bg-background">
             <HelpRow
