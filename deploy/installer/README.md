@@ -55,7 +55,7 @@ PostgreSQL 与 Meilisearch 由外面维护时：先在 `config/server.env` 写 `
 
 ## 运维与排障
 
-见 `docs/deployment-runbook.md` §3（运维）、§8（排障）、§9（从旧组件安装器迁移）。
+见 `docs/deployment-runbook.md` §3（运维）、§8（排障）。
 
 ## 仓库内验收（开发）
 
