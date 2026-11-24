@@ -509,6 +509,7 @@ main() {
 		--exclude "$DATA_ROOT/tasks" \
 		--exclude "$DATA_ROOT/session-stores" \
 		--exclude "$DATA_ROOT/logs" \
+		--exclude "$DATA_ROOT/.cache" \
 		--exclude "$GITEA_DATA_DIR/gitea/log" \
 		--exclude "$GITEA_DATA_DIR/gitea/tmp" \
 		--exclude "$GITEA_DATA_DIR/gitea/indexers" \
