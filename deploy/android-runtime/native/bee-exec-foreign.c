@@ -147,7 +147,14 @@ static bool beeIsSystemPath(const char *path) {
 	return false;
 }
 
+/*
+ * 运行时前缀（核心）：proot/loader/sysroot/DNS socket/判定缓存都挂在这里。
+ * 不能直接读 PREFIX：用户程序被 exec 入口切换成用户前缀后，PREFIX 就是用户路径，
+ * 再拿它拼 proot 会拼到用户 rootfs 里。beeCorePrefix 用预载库自身位置定位，优先可信。
+ */
 static const char *beePrefix(void) {
+	const char *core = beeCorePrefix();
+	if (core != NULL && core[0] != '\0') return core;
 	const char *prefix = beeEnv("PREFIX");
 	if (prefix != NULL) return prefix;
 	/* linux-run 在 $PREFIX/bin 下，按自身位置反推，避免依赖调用方导出 PREFIX。 */
@@ -733,7 +740,7 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 	if (!beeRefreshRuntime()) return false;
 
 	/* 用户 rootfs 里的 tmp；home 优先把宿主的 data/home 绑进去，工具配置两边一致。 */
-	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX];
+	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX], cachePath[PATH_MAX];
 	const char *hostHome = beeEnv("BEE_TERMUX_HOME");
 	int bindHome = hostHome != NULL && beeFileExists(hostHome) ? 1 : 0;
 	if (bindHome) {
@@ -744,6 +751,9 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 	}
 	snprintf(tmpPath, sizeof(tmpPath), "%s%s/tmp", rootfs, termuxPrefix);
 	mkdir(tmpPath, 0700);
+	/* apt 的 Dir::Cache 在 /data/data/com.termux/cache；bootstrap 里没有这个目录。 */
+	snprintf(cachePath, sizeof(cachePath), "%s/data/data/com.termux/cache/apt/archives/partial", rootfs);
+	mkdir(cachePath, 0700);
 
 	size_t argc = 0;
 	while (argv[argc] != NULL) argc++;
@@ -765,6 +775,14 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 		snprintf(bind, PATH_MAX + 8, "%s:%s", bindDirs[index], bindDirs[index]);
 		next[count++] = "-b";
 		next[count++] = bind;
+	}
+	/*
+	 * Android 12+ 的 linker 要读 /linkerconfig/ld.config.txt；目录本身对 App 不可读，
+	 * 直接绑文件才成立（否则 guest 里每个进程都往 stderr 打一行 linker 警告）。
+	 */
+	if (access("/linkerconfig/ld.config.txt", R_OK) == 0) {
+		next[count++] = "-b";
+		next[count++] = (char *)"/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt";
 	}
 	if (bindHome) {
 		next[count++] = "-b";

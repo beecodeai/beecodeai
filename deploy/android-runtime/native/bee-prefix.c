@@ -307,6 +307,9 @@ static int (*real_stat)(const char *, struct stat *);
 static int (*real_stat64)(const char *, struct stat64 *);
 static int (*real_lstat)(const char *, struct stat *);
 static int (*real_lstat64)(const char *, struct stat64 *);
+static int (*real_fstatat)(int, const char *, struct stat *, int);
+static int (*real_fstatat64)(int, const char *, struct stat64 *, int);
+static int (*real_statx)(int, const char *, int, unsigned int, void *);
 static int (*real_access)(const char *, int);
 static int (*real_faccessat)(int, const char *, int, int);
 static ssize_t (*real_readlink)(const char *, char *, size_t);
@@ -324,6 +327,9 @@ __attribute__((constructor)) static void beePrefixConstructor(void) {
 	real_stat64 = (__typeof__(stat64) *)dlsym(RTLD_NEXT, "stat64");
 	real_lstat = (__typeof__(lstat) *)dlsym(RTLD_NEXT, "lstat");
 	real_lstat64 = (__typeof__(lstat64) *)dlsym(RTLD_NEXT, "lstat64");
+	real_fstatat = (__typeof__(fstatat) *)dlsym(RTLD_NEXT, "fstatat");
+	real_fstatat64 = (__typeof__(fstatat64) *)dlsym(RTLD_NEXT, "fstatat64");
+	real_statx = (int (*)(int, const char *, int, unsigned int, void *))dlsym(RTLD_NEXT, "statx");
 	real_access = (__typeof__(access) *)dlsym(RTLD_NEXT, "access");
 	real_faccessat = (__typeof__(faccessat) *)dlsym(RTLD_NEXT, "faccessat");
 	real_readlink = (__typeof__(readlink) *)dlsym(RTLD_NEXT, "readlink");
@@ -334,6 +340,7 @@ __attribute__((constructor)) static void beePrefixConstructor(void) {
 	if (real_fopen64 == NULL) real_fopen64 = real_fopen;
 	if (real_stat64 == NULL) real_stat64 = (__typeof__(stat64) *)real_stat;
 	if (real_lstat64 == NULL) real_lstat64 = (__typeof__(lstat64) *)real_lstat;
+	if (real_fstatat64 == NULL) real_fstatat64 = (__typeof__(fstatat64) *)real_fstatat;
 }
 
 int open(const char *path, int flags, ...) {
@@ -421,4 +428,22 @@ ssize_t readlinkat(int dirfd, const char *path, char *out, size_t size) {
 DIR *opendir(const char *path) {
 	if (real_opendir == NULL) { errno = ENOSYS; return NULL; }
 	return real_opendir(beeMapPath(path));
+}
+/* find(1)/coreutils 用 fstatat 而不是 stat：不拦会让 pkg 选镜像时看不到 $PREFIX 下的目录。 */
+int fstatat(int dirfd, const char *path, struct stat *info, int flags) {
+	if (real_fstatat == NULL) { errno = ENOSYS; return -1; }
+	const char *target = (path != NULL && path[0] == '/') ? beeMapPath(path) : path;
+	return real_fstatat(dirfd, target, info, flags);
+}
+
+int fstatat64(int dirfd, const char *path, struct stat64 *info, int flags) {
+	if (real_fstatat64 == NULL) { errno = ENOSYS; return -1; }
+	const char *target = (path != NULL && path[0] == '/') ? beeMapPath(path) : path;
+	return real_fstatat64(dirfd, target, info, flags);
+}
+
+int statx(int dirfd, const char *path, int flags, unsigned int mask, void *info) {
+	if (real_statx == NULL) { errno = ENOSYS; return -1; }
+	const char *target = (path != NULL && path[0] == '/') ? beeMapPath(path) : path;
+	return real_statx(dirfd, target, flags, mask, info);
 }

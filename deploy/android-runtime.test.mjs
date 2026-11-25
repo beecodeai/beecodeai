@@ -78,7 +78,9 @@ test('verifyBootstrapZip 校验必需条目与权限位', (t) => {
 	const root = workspace(t)
 	const path = join(root, 'bootstrap.zip')
 	writeFileSync(path, BOOTSTRAP_ZIP)
-	assert.equal(verifyBootstrapZip({ path }).entries, 4)
+	const verified = verifyBootstrapZip({ path })
+	assert.equal(verified.entries, 4)
+	assert.ok(verified.executables.includes('bin/bash'))
 
 	const missing = join(root, 'missing.zip')
 	writeFileSync(missing, Buffer.from('not a zip'))

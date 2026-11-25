@@ -100,5 +100,6 @@ app/src/main/assets/capacitor.config.json
 app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
 
-# 手机服务端运行时资产由 scripts/build-runtime-manifest.mjs + 打包流程生成，不入库
-app/src/server/assets/runtime/
+# 手机服务端运行时资产由 deploy/android-runtime/build.mjs 生成，不入库
+# （runtime/ + Termux bootstrap zip/版本/可执行清单都在 assets 根下）
+app/src/server/assets/

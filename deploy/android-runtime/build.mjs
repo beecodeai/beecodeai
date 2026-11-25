@@ -185,7 +185,13 @@ export function verifyBootstrapZip({ path }) {
 	}
 	const bashMode = entries.get('bin/bash')
 	if ((bashMode & 0o100) === 0) fail('bootstrap zip 里 bin/bash 没有可执行位（mode ' + bashMode.toString(8) + '）')
-	return { entries: entries.size }
+	// 解包时按这份清单设可执行位：bootstra 里 apt methods、gawk 插件等大量文件不在 bin/ 下，
+	// 只按目录猜会把它们设成 0600，apt 拉 https 时直接 Permission denied。
+	const executables = [...entries.entries()]
+		.filter(([name, mode]) => !name.endsWith('/') && (mode & 0o111) !== 0)
+		.map(([name]) => name)
+		.sort()
+	return { entries: entries.size, executables }
 }
 
 export function verifyAssets({ assetsDir, lock }) {
@@ -273,6 +279,7 @@ export function verifyAssets({ assetsDir, lock }) {
 	}
 
 	const bootstrapPath = join(assetsDir, 'bootstrap', lock.termuxBootstrap.file)
+	let bootstrapExecutables = []
 	if (!existsSync(bootstrapPath)) {
 		problems.push('缺少 Termux bootstrap：bootstrap/' + lock.termuxBootstrap.file)
 	} else {
@@ -282,7 +289,8 @@ export function verifyAssets({ assetsDir, lock }) {
 		} else if (sha256File(bootstrapPath) !== lock.termuxBootstrap.sha256) {
 			problems.push('bootstrap sha256 不符：bootstrap/' + lock.termuxBootstrap.file)
 		} else {
-			verifyBootstrapZip({ path: bootstrapPath })
+			const verified = verifyBootstrapZip({ path: bootstrapPath })
+			bootstrapExecutables = verified.executables
 		}
 	}
 
@@ -298,7 +306,7 @@ export function verifyAssets({ assetsDir, lock }) {
 			].join('\n'),
 		)
 	}
-	return { debs, piPath, meiliBinary, visionModels, sysrootDebs, bootstrapPath }
+	return { debs, piPath, meiliBinary, visionModels, sysrootDebs, bootstrapPath, bootstrapExecutables }
 }
 
 function run(command, args, options = {}) {
@@ -868,8 +876,10 @@ export function assemble({
 	// bootstrap 放进 assets 根（不是 runtime/ 里）：安装器从 APK assets 直接解压，不进 manifest，
 	// 免得每次首装多复制一份 33 MB。版本文件用来判断要不要重新解包。
 	const assetRoot = dirname(runtimeRoot)
+	mkdirSync(assetRoot, { recursive: true })
 	copyFileSync(assets.bootstrapPath, join(assetRoot, 'termux-bootstrap.zip'))
 	writeFileSync(join(assetRoot, 'termux-bootstrap.version'), `${lock.termuxBootstrap.version}\n`)
+	writeFileSync(join(assetRoot, 'termux-bootstrap.exec.txt'), `${assets.bootstrapExecutables.join('\n')}\n`)
 	log(`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.size / 1024 / 1024)} MB）`)
 	rmSync(runtimeRoot, { recursive: true, force: true })
 	mkdirSync(runtimeRoot, { recursive: true })
