@@ -74,8 +74,13 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **动态包原生执行**：预载库（`usr/lib/libtermux-exec-direct-ld-preload.so`）把编译期写死的
   `/data/data/com.termux/files/usr` 按「当前进程可执行文件所在的前缀」映射到真实路径；库路径由
   exec 入口按目标前缀切换（核心程序用自己的 `$ORIGIN` RUNPATH，用户程序用用户 `lib`，不混在一个变量里）。
-  脚本 shebang 用脚本自己所在前缀的解释器；第一次经 Agent shell 执行时会把头行改成真实解释器
-  （临时文件 + rename，文件长度可以变），之后任何入口直接执行都可以。
+  脚本 shebang 用脚本自己所在前缀的解释器，两条路径都保留可选参数（`-u`、`-S ...`）：
+  - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
+  - 核心运行时不可变：核心脚本（`npm`、`corepack` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
+  - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
+- **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
+  `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
+  `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
 - **分流**：用户前缀下的动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 proot（约 90 ms/次）。
   核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
@@ -84,7 +89,10 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **DNS**：`RuntimeDns` 同一份系统 DNS 同时写核心与用户前缀的 `etc/resolv.conf`。
 - **首次配置**：解包后跑 Termux 的 `termux-bootstrap-second-stage.sh`（执行 bootstrap 包的 postinst，
   补 ca-certificates 之类的配置），输出在 `data/termux-second-stage.log`；失败只记日志，不阻断服务。
-- **升级/回退/卸载**：APK 升级不重解 bootstrap、不删用户已装包；bootstrap 版本变化时保留旧环境并在日志写明
+- **HOME**：用户环境 `HOME` 是 `data/home`，proot 里把 `data/home` 绑到 guest 的
+  `/data/data/com.termux/files/home`，安装脚本写 `$HOME` 的配置（git/npm/pip）native 侧直接可见。
+- **升级/回退/卸载**：用户包在 `data/termux/rootfs`（bootstrap 解包一次，之后只由 pkg/apt 写入）。
+  APK 升级不重解 bootstrap、不删用户已装包；bootstrap 版本变化时保留旧环境并在日志写明
   （覆盖会丢用户包和 dpkg 数据库）；回退 APK 后用户环境仍在；卸载 App 随数据目录一起删除。
 - **已知限制**：`dlopen` 用写死假前缀的插件加载不了（bionic 链接器入口，预载库拦不到）；
   `/system/bin/sh` 用裸 syscall 直接 exec 且还没被重写过头行的用户脚本会报 bad interpreter（Agent shell 是 Termux bash，
@@ -123,17 +131,20 @@ DNS / VPN / Private DNS 状态每次启动都向 App 查询。
 ### 兼容层维护
 
 `native/prebuilt/` 的两个产物随仓库提交，APK 构建不需要 NDK。升级 termux-exec 或修改
-`native/bee-exec-foreign.c` 后重新生成：
+`native/bee-exec-foreign.c`、`native/bee-prefix.c` 后重新生成：
 
 ```sh
 # 1) termux-exec 2.5.0 源码（tag v2.5.0）
 curl -L https://github.com/termux/termux-exec/archive/refs/tags/v2.5.0.tar.gz | tar xz
 # 2) termux-core 的头文件与静态库：从 packages.lock.json 里的 termux-core deb 解包
 dpkg-deb -x ~/.cache/beecodeai/android-runtime/debs/termux-core_0.4.0-1_aarch64.deb /tmp/tcore
-# 3) 重新构建（默认输出 native/prebuilt）
+# 3) 重新构建（默认输出 native/prebuilt），--update-lock 同时写回 packages.lock.json 的 size/sha256
 node deploy/android-runtime/native/build-termux-exec.mjs \
-  --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr
+  --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr --update-lock
 ```
+
+`--update-lock` 只改 `prebuilt` 段，deb / bootstrap / sysroot 等段原样保留；不传就只生成产物，
+lock 里的旧哈希会让打包校验直接失败（这是有意的：二进制与源码不能悄悄漂移）。
 
 补丁在 `native/termux-exec-bee.patch`（只在 `ExecIntercept.c` 的单一入口加一行调用）；
 termux-exec 是 Apache-2.0，修改说明与源码一起提供。
@@ -209,6 +220,21 @@ Pi 归档的结构是 `pi/node_modules`，版本与 sha256 固定在 lock 的 `p
 5. 跑打包命令，校验不过会直接失败。
 
 Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `nodejs-lts` deb 满足要求。
+
+### 升级 Termux bootstrap
+
+bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本记在 lock 的 `termuxBootstrap`：
+
+1. 下载目标版本（termux-packages release 资产），保留文件名 `bootstrap-aarch64.zip`；
+2. 传云盘 `bootstrap/`：同名文件先 `cloud139 rm -y /构建依赖/beecodeai/android-runtime/bootstrap/bootstrap-aarch64.zip`，
+   再 `cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/bootstrap`；
+3. 更新 lock 的 `termuxBootstrap`：`version`、`file`、`size`、`sha256`（`sha256sum`）、`unpackedSize`
+   （解包后总大小，用于首启进度估算）；
+4. 跑一次打包命令校验：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
+   `bin/bash` 的可执行位都在构建期检查；`termux-bootstrap.exec.txt` 由构建从 zip 的权限位清单生成，
+   不手写、不进仓库；
+5. 已装用户环境不随 bootstrap 升级迁移（见「升级/回退/卸载」）：升级后保留旧 rootfs，新环境只在
+   用户卸载重装时生效。
 
 ## 构建时的校验（防复发）
 

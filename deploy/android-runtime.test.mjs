@@ -16,6 +16,7 @@ import {
 	verifyPrebuilt,
 	verifyRuntime,
 } from './android-runtime/build.mjs'
+import { buildLock } from './android-runtime/update-lock.mjs'
 
 /** 最小 bootstrap zip（4 个条目，stored）：用例只关心条目与权限位，不关心真实内容。 */
 const BOOTSTRAP_ZIP = Buffer.from(
@@ -64,6 +65,31 @@ function makeAssets(t) {
 	}
 	return { root, assetsDir, lock }
 }
+
+test('update-lock 只替换重算段，保留 bootstrap/sysroot/prebuilt', () => {
+	const previous = {
+		schemaVersion: 1,
+		termuxBootstrap: { version: 'x', file: 'bootstrap.zip', size: 1, sha256: 'a' },
+		sysroot: { packages: [{ package: 'sysroot-demo' }] },
+		prebuilt: { files: [{ file: 'linux-run' }] },
+		termux: { source: 'https://example.invalid', architecture: 'aarch64', packages: [] },
+		pi: { file: 'pi-old.tar.zst' },
+		meilisearch: { version: 'v1.0.0' },
+		vision: { models: [] },
+	}
+	const lock = buildLock(previous, {
+		packages: [{ package: 'demo', version: '1.0' }],
+		pi: { file: 'pi-new.tar.zst' },
+		meilisearch: { version: 'v2.0.0' },
+		vision: { models: [] },
+	})
+	assert.deepEqual(lock.termuxBootstrap, previous.termuxBootstrap)
+	assert.deepEqual(lock.sysroot, previous.sysroot)
+	assert.deepEqual(lock.prebuilt, previous.prebuilt)
+	assert.equal(lock.termux.packages[0].package, 'demo')
+	assert.equal(lock.pi.file, 'pi-new.tar.zst')
+	assert.equal(lock.meilisearch.version, 'v2.0.0')
+})
 
 test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	const { assetsDir, lock } = makeAssets(t)

@@ -157,7 +157,13 @@ int beeMapExecPath(const char *path, char *out, size_t size) {
 
 /* ---------------- shebang ---------------- */
 
-static int beeReadShebang(const char *path, char *interp, size_t size) {
+/*
+ * 解析文件头行：解释器与可选参数。可选参数按内核语义整段保留（如 "-u"、"-S python3 -u"），
+ * 不做拆词——拆了就和内核传给解释器的 argv 不一致。
+ */
+int beeReadShebangLine(const char *path, char *interp, size_t interpSize, char *args, size_t argsSize) {
+	if (interp != NULL && interpSize > 0) interp[0] = '\0';
+	if (args != NULL && argsSize > 0) args[0] = '\0';
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return 0;
 	char buffer[1024];
@@ -169,21 +175,33 @@ static int beeReadShebang(const char *path, char *interp, size_t size) {
 	while (*start == ' ' || *start == '\t') start++;
 	char *end = start;
 	while (*end != '\0' && *end != '\n' && *end != '\r' && *end != ' ' && *end != '\t') end++;
-	if (end == start || (size_t)(end - start) >= size) return 0;
+	if (end == start || (size_t)(end - start) >= interpSize) return 0;
 	memcpy(interp, start, (size_t)(end - start));
 	interp[end - start] = '\0';
+	char *rest = end;
+	while (*rest == ' ' || *rest == '\t') rest++;
+	char *lineEnd = rest;
+	while (*lineEnd != '\0' && *lineEnd != '\n' && *lineEnd != '\r') lineEnd++;
+	size_t restLength = (size_t)(lineEnd - rest);
+	if (args != NULL && argsSize > 0) {
+		if (restLength >= argsSize) restLength = argsSize - 1;
+		memcpy(args, rest, restLength);
+		args[restLength] = '\0';
+	}
 	return 1;
 }
 
 int beeTermuxShebang(const char *path, char *interp, size_t size) {
-	char buffer[PATH_MAX];
-	if (!beeReadShebang(path, buffer, sizeof(buffer))) return 0;
-	if (!beeUnder(buffer, BEE_TERMUX_FAKE_PREFIX)) return 0;
-	snprintf(interp, size, "%s", buffer);
+	char args[PATH_MAX];
+	if (!beeReadShebangLine(path, interp, size, args, sizeof(args))) return 0;
+	if (!beeUnder(interp, BEE_TERMUX_FAKE_PREFIX)) {
+		interp[0] = '\0';
+		return 0;
+	}
 	return 1;
 }
 
-int beeRewriteShebang(const char *path, const char *realInterpreter) {
+int beeRewriteShebang(const char *path, const char *realInterpreter, const char *optionalArgs) {
 	if (path == NULL || realInterpreter == NULL) return -1;
 	char resolved[PATH_MAX];
 	if (realpath(path, resolved) == NULL) return -1;
@@ -205,12 +223,15 @@ int beeRewriteShebang(const char *path, const char *realInterpreter) {
 	data[length] = '\0';
 	char *newline = strchr(data, '\n');
 	const char *rest = newline == NULL ? "" : newline;
-	char *content = (char *)malloc(strlen(realInterpreter) + strlen(rest) + 8);
+	/* 可选参数原样保留：改写头行不能把 "#!/.../perl -w" 改成 "#!/.../perl"。 */
+	const char *extra = optionalArgs == NULL ? "" : optionalArgs;
+	char *content = (char *)malloc(strlen(realInterpreter) + strlen(extra) + strlen(rest) + 8);
 	if (content == NULL) {
 		free(data);
 		return -1;
 	}
 	int header = sprintf(content, "#!%s", realInterpreter);
+	if (extra[0] != '\0') header += sprintf(content + header, " %s", extra);
 	memcpy(content + header, rest, strlen(rest) + 1);
 	/* 真实前缀通常比假前缀长：必须整文件重写（临时文件 + rename），不能原地覆盖。 */
 	char temporary[PATH_MAX];
@@ -240,7 +261,12 @@ static int beeDroppedForTarget(const char *entry, int userTarget) {
 		"GIT_EXEC_PATH=", "GIT_SSH=", "OPENSSL_CONF=", "SSL_CERT_FILE=",
 		"CURL_CA_BUNDLE=", "GIT_SSL_CAINFO=", "PREFIX=", "LD_LIBRARY_PATH=", "TERMUX__PREFIX=", NULL,
 	};
-	static const char *coreKeys[] = {"PREFIX=", "LD_LIBRARY_PATH=", "TERMUX__PREFIX=", NULL};
+	/* 核心目标：这些键下面会按核心前缀重建，先删掉调用方带来的（可能是用户前缀的值）。 */
+	static const char *coreKeys[] = {
+		"PREFIX=", "LD_LIBRARY_PATH=", "TERMUX__PREFIX=",
+		"GIT_EXEC_PATH=", "GIT_SSH=", "OPENSSL_CONF=", "SSL_CERT_FILE=",
+		"CURL_CA_BUNDLE=", "GIT_SSL_CAINFO=", NULL,
+	};
 	const char **keys = userTarget ? userKeys : coreKeys;
 	for (int index = 0; keys[index] != NULL; index++) {
 		if (strncmp(entry, keys[index], strlen(keys[index])) == 0) return 1;
@@ -263,7 +289,7 @@ int beeExecNative(const char *path, char *const argv[], char *const envp[], int 
 	if (envp != NULL) {
 		while (envp[count] != NULL) count++;
 	}
-	char **next = (char **)calloc(count + 12, sizeof(char *));
+	char **next = (char **)calloc(count + 20, sizeof(char *));
 	if (next == NULL) {
 		errno = ENOMEM;
 		return -1;
@@ -290,6 +316,34 @@ int beeExecNative(const char *path, char *const argv[], char *const envp[], int 
 	next[index++] = libraryPath;
 	next[index++] = prefixEnv;
 	next[index++] = termuxEnv;
+	/*
+	 * 核心程序从用户进程（用户 bash 里的核心 git/node）执行时，用户目标的 exec 已经把
+	 * GIT_EXEC_PATH/GIT_SSH/OPENSSL_CONF/SSL_CERT_FILE/CURL_CA_BUNDLE/GIT_SSL_CAINFO
+	 * 去掉了；不补回来核心 git 找不到 remote-https、https 握手没有 CA。
+	 * 路径模板与 App 的 ServerRuntimeService.runtimeEnvironment 同一套（核心前缀 + 固定子路径）。
+	 */
+	if (!userTarget) {
+		static const char *coreEnvEntries[] = {
+			"GIT_EXEC_PATH=libexec/git-core",
+			"GIT_SSH=bin/ssh-git",
+			"OPENSSL_CONF=etc/tls/openssl.cnf",
+			"SSL_CERT_FILE=etc/tls/cert.pem",
+			"CURL_CA_BUNDLE=etc/tls/cert.pem",
+			"GIT_SSL_CAINFO=etc/tls/cert.pem",
+			NULL,
+		};
+		for (int slot = 0; coreEnvEntries[slot] != NULL; slot++) {
+			const char *entry = coreEnvEntries[slot];
+			const char *equals = strchr(entry, '=');
+			if (equals == NULL) continue;
+			size_t keyLength = (size_t)(equals - entry);
+			size_t size = keyLength + 1 + strlen(prefix) + 1 + strlen(equals + 1) + 1;
+			char *value = (char *)malloc(size);
+			if (value == NULL) continue;
+			snprintf(value, size, "%.*s=%s/%s", (int)keyLength, entry, prefix, equals + 1);
+			next[index++] = value;
+		}
+	}
 	next[index] = NULL;
 	syscall(SYS_execve, path, argv, next);
 	return -1;

@@ -614,6 +614,12 @@ static bool beeFileExists(const char *path) {
 	return stat(path, &info) == 0 && S_ISREG(info.st_mode);
 }
 
+/* 目录判断单独一个函数：beeFileExists 只认普通文件，拿它判 home 会恒为假。 */
+static bool beeDirectoryExists(const char *path) {
+	struct stat info;
+	return path != NULL && stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+}
+
 /** 启动 proot 执行 target；成功时不返回，失败返回 false（原因已打印）。 */
 static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
 	const char *prefix = beePrefix();
@@ -742,7 +748,7 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 	/* 用户 rootfs 里的 tmp；home 优先把宿主的 data/home 绑进去，工具配置两边一致。 */
 	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX], cachePath[PATH_MAX];
 	const char *hostHome = beeEnv("BEE_TERMUX_HOME");
-	int bindHome = hostHome != NULL && beeFileExists(hostHome) ? 1 : 0;
+	int bindHome = beeDirectoryExists(hostHome) ? 1 : 0;
 	if (bindHome) {
 		snprintf(homeBind, sizeof(homeBind), "%s:%s", hostHome, termuxHome);
 	} else {
@@ -830,72 +836,91 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 	return false;
 }
 
-static int beeExecScript(const char *path, char *const argv[], char *const envp[]) {
-	char interp[PATH_MAX];
-	if (!beeTermuxShebang(path, interp, sizeof(interp))) return 0;
-	/* shebang 用脚本自己所在前缀的解释器：用户脚本→用户解释器，核心脚本→核心解释器。 */
-	char real[PATH_MAX];
+/* 假前缀解释器按脚本自身所在前缀换成真实路径。 */
+static bool beeScriptInterpreter(const char *path, const char *interp, char *real, size_t size) {
 	const char *base = NULL;
 	const char *user = beeUserPrefix();
 	const char *core = beeCorePrefix();
 	if (user != NULL && beePathUnderPrefix(path, user)) base = user;
 	else if (core != NULL && beePathUnderPrefix(path, core)) base = core;
 	if (base != NULL) {
-		snprintf(real, sizeof(real), "%s%s", base, interp + sizeof(BEE_TERMUX_FAKE_PREFIX) - 1);
-	} else if (!beeMapExecPath(interp, real, sizeof(real))) {
-		return 0;
+		snprintf(real, size, "%s%s", base, interp + sizeof(BEE_TERMUX_FAKE_PREFIX) - 1);
+		return true;
 	}
-	/* 头行改短可以原地修；改不动就只换解释器，不改文件。 */
-	beeRewriteShebang(path, real);
+	return beeMapExecPath(interp, real, size) != 0;
+}
+
+/* 用真实解释器执行脚本；可选参数作为单个 argv 传入（和内核语义一致）。 */
+static int beeExecScriptWith(const char *script, const char *real, const char *optionalArgs,
+	char *const argv[], char *const envp[]) {
 	size_t argc = 0;
 	while (argv != NULL && argv[argc] != NULL) argc++;
-	char **next = (char **)calloc(argc + 3, sizeof(char *));
+	int extra = optionalArgs != NULL && optionalArgs[0] != '\0' ? 1 : 0;
+	char **next = (char **)calloc(argc + 3 + (size_t)extra, sizeof(char *));
 	if (next == NULL) return -1;
-	next[0] = real;
-	next[1] = (char *)path;
-	for (size_t index = 1; index < argc; index++) next[index + 1] = argv[index];
-	next[argc + 1] = NULL;
+	size_t index = 0;
+	next[index++] = (char *)real;
+	if (extra) next[index++] = (char *)optionalArgs;
+	next[index++] = (char *)script;
+	for (size_t source = 1; source < argc; source++) next[index++] = argv[source];
+	next[index] = NULL;
 	beeExecNative(real, next, envp, beePathUnderUserPrefix(real));
 	return -1;
 }
 
-/* 用户脚本里 #!/usr/bin/env <cmd>：按 PATH（用户前缀在前）找真实命令再执行。 */
+/*
+ * 假前缀 shebang：换真实解释器执行。
+ * 只改写用户前缀脚本（用户可写、改完以后内核直接能跑）；核心运行时不可变，
+ * 核心脚本每次直接 exec 解释器，不落盘。可选参数两条路径都保留。
+ */
+static int beeExecScript(const char *path, char *const argv[], char *const envp[]) {
+	char interp[PATH_MAX], optional[PATH_MAX];
+	if (!beeReadShebangLine(path, interp, sizeof(interp), optional, sizeof(optional))) return 0;
+	if (!beePathUnderPrefix(interp, BEE_TERMUX_FAKE_PREFIX)) return 0;
+	char real[PATH_MAX];
+	if (!beeScriptInterpreter(path, interp, real, sizeof(real))) return 0;
+	if (beePathUnderUserPrefix(path)) beeRewriteShebang(path, real, optional);
+	return beeExecScriptWith(path, real, optional, argv, envp);
+}
+
+/*
+ * 脚本头行 #!/usr/bin/env <参数>：Android 没有 /usr/bin/env，内核直接 exec 会 ENOENT。
+ * 这里直接 exec 目标前缀的 bin/env，把 shebang 余下部分按内核语义整段交给它：
+ * -S 拆词、VAR=... 赋值、-i 这些都由 env 自己处理，不在我们这里再实现一套解析。
+ */
 static int beeExecEnvShebang(const char *path, char *const argv[], char *const envp[]) {
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return 0;
-	char line[512];
-	ssize_t length = read(fd, line, sizeof(line) - 1);
-	close(fd);
-	if (length < 4) return 0;
-	line[length] = '\0';
-	if (line[0] != '#' || line[1] != '!') return 0;
-	char *newline = strchr(line, '\n');
-	if (newline != NULL) *newline = '\0';
-	char *cursor = line + 2;
-	while (*cursor == ' ' || *cursor == '\t') cursor++;
-	if (strncmp(cursor, "/usr/bin/env", 12) != 0) return 0;
-	cursor += 12;
-	while (*cursor == ' ' || *cursor == '\t') cursor++;
-	if (*cursor == '\0' || *cursor == '-') return 0;
-	char command[PATH_MAX];
-	size_t commandLength = 0;
-	while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t' && commandLength + 1 < sizeof(command)) {
-		command[commandLength++] = *cursor++;
+	char interp[PATH_MAX], optional[PATH_MAX];
+	if (!beeReadShebangLine(path, interp, sizeof(interp), optional, sizeof(optional))) return 0;
+	if (strcmp(interp, "/usr/bin/env") != 0) return 0;
+	const char *user = beeUserPrefix();
+	const char *core = beeCorePrefix();
+	const char *first = core;
+	const char *second = user;
+	if (user != NULL && beePathUnderPrefix(path, user)) {
+		first = user;
+		second = core;
 	}
-	command[commandLength] = '\0';
-	if (commandLength == 0) return 0;
-	char resolved[PATH_MAX];
-	const char *found = beeResolveCommand(command, resolved, sizeof(resolved));
-	if (found == NULL) return 0;
+	char envPath[PATH_MAX];
+	envPath[0] = '\0';
+	const char *bases[2] = {first, second};
+	for (int slot = 0; slot < 2 && envPath[0] == '\0'; slot++) {
+		if (bases[slot] == NULL) continue;
+		snprintf(envPath, sizeof(envPath), "%s/bin/env", bases[slot]);
+		if (access(envPath, X_OK) != 0) envPath[0] = '\0';
+	}
+	if (envPath[0] == '\0') return 0;
 	size_t argc = 0;
 	while (argv != NULL && argv[argc] != NULL) argc++;
-	char **next = (char **)calloc(argc + 3, sizeof(char *));
+	int extra = optional[0] != '\0' ? 1 : 0;
+	char **next = (char **)calloc(argc + 4 + (size_t)extra, sizeof(char *));
 	if (next == NULL) return -1;
-	next[0] = (char *)found;
-	next[1] = (char *)path;
-	for (size_t index = 1; index < argc; index++) next[index + 1] = argv[index];
-	next[argc + 1] = NULL;
-	beeExecNative(found, next, envp, beePathUnderUserPrefix(found));
+	size_t index = 0;
+	next[index++] = envPath;
+	if (extra) next[index++] = optional;
+	next[index++] = (char *)path;
+	for (size_t source = 1; source < argc; source++) next[index++] = argv[source];
+	next[index] = NULL;
+	beeExecNative(envPath, next, envp, beePathUnderUserPrefix(envPath));
 	return -1;
 }
 
@@ -912,12 +937,14 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 	path = target;
 	beeDebug("candidate: %s%s", path, mapped ? " (mapped)" : "");
 
-	/* 1. 脚本头行写死 Termux 前缀：换成真实解释器执行（能改就把文件头行修好）。 */
+	/* 1. 假前缀 shebang 的脚本：换成真实解释器执行（用户前缀脚本顺带改写头行）。 */
 	if (beeExecScript(path, argv, envp) != 0) return -1;
 
-	/* 2. 用户前缀：动态程序原生（用户库路径），apt/dpkg 与静态 ELF 进 proot。 */
+	/* 2. #!/usr/bin/env 脚本：交给目标前缀的 env，-S / 赋值形式都按 env 语义走。 */
+	if (beeExecEnvShebang(path, argv, envp) != 0) return -1;
+
+	/* 3. 用户前缀：动态程序原生（用户库路径），apt/dpkg 与静态 ELF 进 proot。 */
 	if (beePathUnderUserPrefix(path)) {
-		if (beeExecEnvShebang(path, argv, envp) != 0) return -1;
 		BeeKind userKind = beeClassifyUser(path);
 		if (userKind == BEE_USER_PKG || userKind == BEE_USER_STATIC) {
 			if (!beeRunProotUser(userKind, path, argv, envp)) {
@@ -931,14 +958,21 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 		return -1;
 	}
 
-	/* 3. 假前缀映射到核心前缀：直接原生执行（核心环境已由 App 注入）。 */
-	if (mapped) {
+	/*
+	 * 4. 核心前缀（脚本已在前两步处理，这里只剩 ELF）。
+	 * 必须显式走 beeExecNative(core)：用户 bash 里 exec 核心 git/node 时，调用方环境是
+	 * 用户前缀（LD_LIBRARY_PATH 指向用户 lib、GIT_EXEC_PATH 等已丢），直接放行会让核心
+	 * 程序带着用户库和缺项运行；beeExecNative 会把 PREFIX/TERMUX__PREFIX/LD_LIBRARY_PATH
+	 * 与核心专属变量一起切回核心。核心进程里执行是同一套值，无行为变化。
+	 */
+	const char *corePrefix = beeCorePrefix();
+	if (corePrefix != NULL && beePathUnderPrefix(path, corePrefix)) {
 		beeExecNative(path, argv, envp, 0);
 		errno = ENOEXEC;
 		return -1;
 	}
 
-	/* 4. 原有外来 Linux 判定保持不变。 */
+	/* 5. 原有外来 Linux 判定保持不变。 */
 	BeeKind kind = beeClassify(path);
 	if (kind == BEE_NONE) return 0;
 	if (!beeRunProot(kind, path, argv, envp)) {

@@ -44,11 +44,20 @@ int beePathUnderPrefix(const char *path, const char *prefix);
 /* 目标是否用户前缀下的路径。 */
 int beePathUnderUserPrefix(const char *path);
 
-/* 读取脚本 shebang 里的解释器；假前缀开头返回 1 并写入 interp，否则 0。 */
+/*
+ * 读取脚本 shebang 行：解释器写入 interp，可选参数（如 -u、-S ...）按内核语义整段写入 args。
+ * 没有 shebang 返回 0；args 没有内容时写入空串。
+ */
+int beeReadShebangLine(const char *path, char *interp, size_t interpSize, char *args, size_t argsSize);
+
+/* 读取 shebang 解释器；解释器是 Termux 假前缀时返回 1 并写入 interp，否则 0。 */
 int beeTermuxShebang(const char *path, char *interp, size_t size);
 
-/* 把脚本头行的假前缀就地改成真实解释器；成功返回 0。 */
-int beeRewriteShebang(const char *path, const char *realInterpreter);
+/*
+ * 把脚本头行的假前缀就地改成真实解释器（可选参数原样保留）；成功返回 0。
+ * 只对用户前缀脚本调用：核心运行时不可变，核心脚本直接 exec 解释器、不改文件。
+ */
+int beeRewriteShebang(const char *path, const char *realInterpreter, const char *optionalArgs);
 
 /*
  * 原生执行：按目标前缀调整环境后 execve；成功不返回，失败返回 -1。

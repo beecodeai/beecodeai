@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -140,4 +141,18 @@ run(strip, ['--strip-unneeded', join(out, 'libtermux-exec-direct-ld-preload.so')
 chmodSync(join(out, 'linux-run'), 0o755)
 chmodSync(join(out, 'libtermux-exec-direct-ld-preload.so'), 0o755)
 rmSync(work, { recursive: true, force: true })
+
+// --update-lock：把新产物的 size/sha256 写回 packages.lock.json 的 prebuilt 段。
+// 只改 prebuilt，其余段（deb、bootstrap、sysroot…）原样保留，避免手抄哈希抄错。
+if (process.argv.includes('--update-lock')) {
+	const lockPath = join(HERE, '../../../deploy/android-runtime/packages.lock.json')
+	const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
+	const files = ['libtermux-exec-direct-ld-preload.so', 'linux-run'].map((file) => {
+		const path = join(out, file)
+		return { file, size: statSync(path).size, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') }
+	})
+	lock.prebuilt = { ...(lock.prebuilt ?? {}), files }
+	writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n')
+	console.log('已更新 lock 的 prebuilt 段：' + lockPath)
+}
 console.log('完成：' + out)
