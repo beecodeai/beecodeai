@@ -97,7 +97,7 @@ final class InstallReporter {
         String release = Build.VERSION.RELEASE;
         body.put("os", "android-" + (release == null || release.isEmpty() ? "unknown" : release));
         // 安卓没有 OS 用户，也没有 Docker；这些字段按 44818 v30 / 44820 安卓契约取 null。
-        body.put("installUser", JSONObject.NULL);
+        body.put("installPrivilege", JSONObject.NULL);
         body.put("containerEngine", JSONObject.NULL);
         body.put("containerEngineVersion", JSONObject.NULL);
         body.put("containerComposeVersion", JSONObject.NULL);

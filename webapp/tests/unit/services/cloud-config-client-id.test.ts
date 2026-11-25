@@ -38,4 +38,24 @@ describe('cloud config client id', () => {
       'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     ])
   })
+
+  it('reports the cached server id and signed-out state', async () => {
+    const origin = window.location.origin
+    window.localStorage.setItem(`beecodeai.serverId:${origin}`, 'b'.repeat(32))
+    await refreshCloudConfig()
+    expect(requestBodies[0]?.serverId).toBe('b'.repeat(32))
+    expect(requestBodies[0]?.startupState).toBe('signedOut')
+  })
+
+  it('reports signed-in state when the current server has a session token', async () => {
+    window.localStorage.setItem(`beecodeai.humanSession:${window.location.origin}`, 'token')
+    await refreshCloudConfig()
+    expect(requestBodies[0]?.startupState).toBe('signedIn')
+  })
+
+  it('does not reuse the server id cached for another server', async () => {
+    window.localStorage.setItem('beecodeai.serverId:http://other.example', 'c'.repeat(32))
+    await refreshCloudConfig()
+    expect(requestBodies[0]?.serverId).toBeNull()
+  })
 })

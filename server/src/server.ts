@@ -21,6 +21,7 @@ import { createSecretBox } from './secret-box.js'
 import { assertSecretCanaries } from './secret-canary.js'
 import { readServerDeployment } from './server-deployment.js'
 import { readServerId } from './server-id.js'
+import { readReportUsageStats } from './server-settings.js'
 import { assertReportBuildServerId, SITE_API_ORIGIN } from './site-api-origin.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
 import { createStreamUpgradeHandler } from './ws-stream.js'
@@ -140,14 +141,16 @@ export class BeeCodeAIServer {
       throw error
     }
     // 云端同步是可选能力：未配置时静默（不发请求、不打日志）；失败只记 info。
+    const database = this.database
     if (SITE_API_ORIGIN !== '' && serverId !== null) {
       this.checkup = new CheckupService({
-        db: this.database,
+        db: database,
         serverId,
         ...(buildId ? { buildId } : {}),
         origin: SITE_API_ORIGIN,
         isInitialized: () => dependencies.humanAuth.isInitialized(),
         isComputerReachable: (computerId) => dependencies.daemonTransport.isReachable(computerId),
+        isUsageStatsEnabled: () => readReportUsageStats(database.orm),
       })
     } else {
       this.checkup = null

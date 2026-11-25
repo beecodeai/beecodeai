@@ -29,6 +29,7 @@ import { RepoModule } from './modules/repo.js'
 import { RuntimeModule } from './modules/runtime.js'
 import { SearchModule } from './modules/search.js'
 import { ServerModule } from './modules/server.js'
+import { ServerSettingsModule } from './modules/server-settings.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
 import { TeamModule } from './modules/team.js'
@@ -77,6 +78,7 @@ export class SdkClient {
   readonly #ws: WsTransport
 
   readonly server: ServerModule
+  readonly serverSettings: ServerSettingsModule
   readonly auth: AuthModule
   readonly user: UserModule
   readonly file: FileModule
@@ -128,6 +130,7 @@ export class SdkClient {
     })
 
     this.server = new ServerModule(http)
+    this.serverSettings = new ServerSettingsModule(http)
     this.auth = new AuthModule(http)
     this.user = new UserModule(http)
     this.file = new FileModule(http)

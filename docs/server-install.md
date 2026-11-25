@@ -2,6 +2,8 @@
 
 完整部署手册见 [deployment-runbook.md](./deployment-runbook.md)。本页只给最短路径。
 
+安装统计与隐私：安装器会上报安装结果、系统与版本、安装权限类型，说明见[隐私政策](https://code.ezboti.com/privacy/)。
+
 ## 一键安装
 
 Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentOS Server 3）与 macOS 13.0 及以上（Docker Desktop 或 OrbStack 已启动）都用这一行：

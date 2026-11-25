@@ -23,6 +23,7 @@ import {
   localRuntime,
 } from '@/services/local-runtime'
 import { applyServerHealth } from '@/services/server-features-store'
+import { rememberServerId } from '@/services/server-identity'
 import {
   clearServerUrl,
   getServerUrl,
@@ -41,6 +42,7 @@ export type ServerBuildState =
 interface ServerHealth {
   initialized: boolean
   buildId?: string
+  serverId?: string | null
   deployment?: string | null
 }
 
@@ -155,6 +157,7 @@ export function useAppState(): AppState {
         if (generationRef.current === expectedGeneration) setServerBuild({ state: 'loading' })
         try {
           const health = await client.server.health()
+          rememberServerId(url, health.serverId)
           if (generationRef.current === expectedGeneration) {
             applyServerHealth(health)
             setServerBuild({
@@ -409,9 +412,10 @@ export function useAppState(): AppState {
       if (!isLocalTarget) await detachLocalRuntime()
       const client = createClient({ url, requestTimeoutMs: 10_000 })
       try {
-        await client.server.health().catch((cause) => {
+        const health = await client.server.health().catch((cause) => {
           throw new ServerAddressError(errorText(cause))
         })
+        rememberServerId(url, health.serverId)
       } finally {
         await client.close().catch(() => undefined)
       }

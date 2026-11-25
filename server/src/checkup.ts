@@ -196,6 +196,8 @@ export async function collectCheckup(input: CheckupInput): Promise<CheckupPayloa
 
 export interface CheckupServiceOptions extends CheckupInput {
   readonly origin: string
+  /** 服务器级开关：返回 false 时本次不发请求；读取失败按关闭处理。 */
+  readonly isUsageStatsEnabled?: () => Promise<boolean>
   readonly firstDelayMs?: number
   readonly intervalMs?: number
   readonly timeoutMs?: number
@@ -239,6 +241,18 @@ export class CheckupService {
     if (this.running) return
     this.running = true
     try {
+      if (this.options.isUsageStatsEnabled) {
+        try {
+          if (!(await this.options.isUsageStatsEnabled())) return
+        } catch (error) {
+          // 开关状态读取失败按关闭处理：宁可少发一次，也不在用户明确关掉后继续发。
+          console.info(
+            '[checkup] 读取运行统计开关失败，本次跳过',
+            error instanceof Error ? error.message : 'unknown',
+          )
+          return
+        }
+      }
       const payload = await collectCheckup(this.options)
       const fetcher = this.options.fetcher ?? fetch
       const response = await fetcher(`${this.options.origin}/api/server/checkup`, {

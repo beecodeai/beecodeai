@@ -8,6 +8,13 @@
       "when": 1795339556618,
       "tag": "0000_canonical-postgresql",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795608483367,
+      "tag": "0001_mute_pretty_boy",
+      "breakpoints": true
     }
   ]
 }
