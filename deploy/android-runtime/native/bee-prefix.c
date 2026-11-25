@@ -317,10 +317,14 @@ static int beeExecNativeInternal(const char *path, char *const argv[], char *con
 	}
 	const char *prefixForEnv = prefix;
 	if (!userTarget && keepPrefix) {
-		const char *callerPrefix = beeEnvValue("PREFIX");
+		/* 必须看 envp（被 exec 的目标环境），不能看当前进程的 getenv —— 父进程环境不一定是子进程的。 */
 		const char *userPrefix = beeUserPrefix();
-		if (callerPrefix != NULL && userPrefix != NULL && strcmp(callerPrefix, userPrefix) == 0) {
-			prefixForEnv = userPrefix;
+		if (userPrefix != NULL) {
+			for (size_t source = 0; source < count; source++) {
+				if (strncmp(envp[source], "PREFIX=", 7) != 0) continue;
+				if (strcmp(envp[source] + 7, userPrefix) == 0) prefixForEnv = userPrefix;
+				break;
+			}
 		}
 	}
 	snprintf(libraryPath, PATH_MAX * 2, "LD_LIBRARY_PATH=%s/lib", prefix);
