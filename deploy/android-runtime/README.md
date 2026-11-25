@@ -18,6 +18,7 @@
 | `skills/` | 内置技能（`deploy/android-runtime/skills/`），启动时复制到 `data/home/.agents/skills` |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
+| `termux-bootstrap.zip` / `termux-bootstrap.version` | Termux 官方 bootstrap 与版本标记（放在 assets 根，不进 `usr/`，由 App 首次启动解包到用户前缀） |
 
 制品清单必须由同一次 `build-all --with-app-server`（或 `build-app-server --artifacts`）产出；
 缺清单直接失败，不会静默产出一个装不了桌面端的包。开发调试要跳过它时用
@@ -33,7 +34,8 @@
 ├─ debs/                              154 个 Termux aarch64 包（含 proot、libtalloc）
 ├─ sysroot/                           12 个 Debian 13 arm64 包（glibc 运行库）
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
-└─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
+├─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
+└─ bootstrap/bootstrap-aarch64.zip     Termux 官方 bootstrap（33 MB，首次解包成用户前缀）
 ```
 
 三类产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
@@ -51,13 +53,64 @@ Gitea 才能连上。
 
 ## 手机上的能力边界（44613）
 
-- 不内置包管理器：能力清单随 APK 发版，用户不能自助装包。
-- 不支持原生编译：没有 clang/cmake，`pip install` 只能装纯 Python 包；C 扩展（numpy 等）会失败。
+- 内置 Termux bootstrap：用户和 AI 可以自己用 `pkg`/`apt` 装任意 Termux 包，装包不审批；
+  动态包原生执行，`apt/dpkg` 与静态程序走 proot（约 90 ms/进程）。见下面「用户 Termux 环境」。
+- 核心运行时仍不预置编译链；用户环境里 `pkg install clang` 之后可以编译（原生执行）。
+  `pip install` 的纯 Python 包在核心 Python 下仍可用，C 扩展需要在用户环境里装编译链。
 - `dig` 由安装器包一层默认 DNS（`@223.5.5.5`）；`nslookup` / `host` 没有包装，
   不带 `@server` 时不可用。
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
 - 只预装 Pi 引擎，其它引擎在手机上不提供安装。
+
+## 用户 Termux 环境（pkg/apt）
+
+APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `termuxBootstrap`，33 MB 压缩、
+约 91 MB 解包）。App 第一次启动服务时解包一次到 `data/termux/rootfs`，之后的包都装进
+`data/termux/rootfs/data/data/com.termux/files/usr`；核心运行时 `data/runtime/usr` 保持不可变。
+
+- **装包**：`pkg install <包>` / `apt install <包>`，不需要审批；`apt/dpkg` 在 proot 里跑，
+  包脚本、dpkg 数据库都按 Termux 根（`/data/data/com.termux/files/usr`）工作。
+- **动态包原生执行**：预载库（`usr/lib/libtermux-exec-direct-ld-preload.so`）把编译期写死的
+  `/data/data/com.termux/files/usr` 按「当前进程可执行文件所在的前缀」映射到真实路径；库路径由
+  exec 入口按目标前缀切换（核心程序用自己的 `$ORIGIN` RUNPATH，用户程序用用户 `lib`，不混在一个变量里）。
+  脚本 shebang 用脚本自己所在前缀的解释器，两条路径都保留可选参数（`-u`、`-S ...`）：
+  - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
+  - 核心运行时不可变：核心脚本（`npm`、`corepack` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
+  - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
+- **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
+  `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
+  `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
+- **分流**：用户前缀下的动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 proot（约 90 ms/次）。
+  核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
+- **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
+  各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
+  已有用户环境（含用户自己改过的源）不动；镜像不可达时 pkg 明确失败。
+- **PREFIX**：Agent 命令环境里 `PREFIX` 是用户前缀（用户/AI 脚本写 `$PREFIX` 落到用户前缀）；登录 shell 的 rc 阶段
+  仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。
+  `pip install`（不带 `--user`）、`npm install -g` 这类全局安装仍会写核心前缀，属于双环境边界（见「已知限制」）。
+- **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/postgres/meilisearch + 必需库含 soname 链接 +
+  server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件坏了从 APK 资产恢复、链接坏了重建；
+  恢复失败显式报错、不带着坏文件启动。其余 154 个包不逐次校验，坏了走 APK 升级或人工修复。
+- **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
+  用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
+  改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
+- **DNS**：`RuntimeDns` 同一份系统 DNS 同时写核心与用户前缀的 `etc/resolv.conf`。
+- **首次配置**：解包后跑 Termux 的 `termux-bootstrap-second-stage.sh`（执行 bootstrap 包的 postinst，
+  补 ca-certificates 之类的配置），输出在 `data/termux-second-stage.log`；失败只记日志，不阻断服务。
+- **HOME**：用户环境 `HOME` 是 `data/home`，proot 里把 `data/home` 绑到 guest 的
+  `/data/data/com.termux/files/home`，安装脚本写 `$HOME` 的配置（git/npm/pip）native 侧直接可见。
+- **升级/回退/卸载**：用户包在 `data/termux/rootfs`（bootstrap 解包一次，之后只由 pkg/apt 写入）。
+  APK 升级不重解 bootstrap、不删用户已装包；bootstrap 版本变化时保留旧环境并在日志写明
+  （覆盖会丢用户包和 dpkg 数据库）；回退 APK 后用户环境仍在；卸载 App 随数据目录一起删除。
+- **16 KB 页**：meilisearch 已按 `0x4000` 重编；构建期会扫描 runtime 与 bootstrap 的全部 ELF，只有
+  `libandroid-spawn.so`（只有 named 用）和 pi 的 `linux-x64/*.node`（arm64 不加载）在允许清单里。
+  设备池没有 16 KB 真机，真机行为仍是缺口。
+- **自愈范围外的核心能力**：git/node/adb/proot/loader 不在启动自愈的必需集里；它们坏了要升级/重装 APK 或人工修复。
+- **已知限制**：`dlopen` 用写死假前缀的插件加载不了（bionic 链接器入口，预载库拦不到）；
+  `/system/bin/sh` 用裸 syscall 直接 exec 且还没被重写过头行的用户脚本会报 bad interpreter（Agent shell 是 Termux bash，
+  正常路径会先重写）；严格 Private DNS / VPN 与兼容层同一条限制（用系统暴露的普通 DNS）。
+  用户 rootfs 里不要 `sudo`、也不要直接写 `/data/data/com.termux/...`（真实路径不存在，重定向只在 Termux 程序里生效）。
 
 ## 外部 Linux 程序兼容层
 
@@ -91,17 +144,20 @@ DNS / VPN / Private DNS 状态每次启动都向 App 查询。
 ### 兼容层维护
 
 `native/prebuilt/` 的两个产物随仓库提交，APK 构建不需要 NDK。升级 termux-exec 或修改
-`native/bee-exec-foreign.c` 后重新生成：
+`native/bee-exec-foreign.c`、`native/bee-prefix.c` 后重新生成：
 
 ```sh
 # 1) termux-exec 2.5.0 源码（tag v2.5.0）
 curl -L https://github.com/termux/termux-exec/archive/refs/tags/v2.5.0.tar.gz | tar xz
 # 2) termux-core 的头文件与静态库：从 packages.lock.json 里的 termux-core deb 解包
 dpkg-deb -x ~/.cache/beecodeai/android-runtime/debs/termux-core_0.4.0-1_aarch64.deb /tmp/tcore
-# 3) 重新构建（默认输出 native/prebuilt）
+# 3) 重新构建（默认输出 native/prebuilt），--update-lock 同时写回 packages.lock.json 的 size/sha256
 node deploy/android-runtime/native/build-termux-exec.mjs \
-  --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr
+  --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr --update-lock
 ```
+
+`--update-lock` 只改 `prebuilt` 段，deb / bootstrap / sysroot 等段原样保留；不传就只生成产物，
+lock 里的旧哈希会让打包校验直接失败（这是有意的：二进制与源码不能悄悄漂移）。
 
 补丁在 `native/termux-exec-bee.patch`（只在 `ExecIntercept.c` 的单一入口加一行调用）；
 termux-exec 是 Apache-2.0，修改说明与源码一起提供。
@@ -178,6 +234,21 @@ Pi 归档的结构是 `pi/node_modules`，版本与 sha256 固定在 lock 的 `p
 
 Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `nodejs-lts` deb 满足要求。
 
+### 升级 Termux bootstrap
+
+bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本记在 lock 的 `termuxBootstrap`：
+
+1. 下载目标版本（termux-packages release 资产），保留文件名 `bootstrap-aarch64.zip`；
+2. 传云盘 `bootstrap/`：同名文件先 `cloud139 rm -y /构建依赖/beecodeai/android-runtime/bootstrap/bootstrap-aarch64.zip`，
+   再 `cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/bootstrap`；
+3. 更新 lock 的 `termuxBootstrap`：`version`、`file`、`size`、`sha256`（`sha256sum`）、`unpackedSize`
+   （解包后总大小，用于首启进度估算）；
+4. 跑一次打包命令校验：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
+   `bin/bash` 的可执行位都在构建期检查；`termux-bootstrap.exec.txt` 由构建从 zip 的权限位清单生成，
+   不手写、不进仓库；
+5. 已装用户环境不随 bootstrap 升级迁移（见「升级/回退/卸载」）：升级后保留旧 rootfs，新环境只在
+   用户卸载重装时生效。
+
 ## 构建时的校验（防复发）
 
 - `server/drizzle` 下每个 `.sql` 与 `meta/_journal.json` 必须在清单里（否则新迁移漏登记，
@@ -186,7 +257,9 @@ Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `
 - 清单里每条 `LINK:` 的目标必须能解析（断链在打包阶段就失败，不留到真机）；
 - `usr/bin/{node,bun,adb,meilisearch,pi}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
   或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
-- `LINK:cli/index.js` 必须在清单里（daemon 的 `resolveSelfInvocation` 依赖它）。
+- `LINK:cli/index.js` 必须在清单里（daemon 的 `resolveSelfInvocation` 依赖它）；
+- Termux bootstrap 必须在资产目录里，且大小/sha256/zip 必需条目（`bin/bash`、`bin/apt`）与可执行位都对
+  （缺件或不符直接失败，避免打出首启解包就失败的包）。
 
 ## 为什么清单只生成一次
 

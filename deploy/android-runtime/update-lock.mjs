@@ -92,6 +92,28 @@ function readSingle(dir, expectedName) {
 	return { size: statSync(path).size, sha256: sha256(path) }
 }
 
+/**
+ * 组装新的 lock：只替换本次重算的段，其余段（termuxBootstrap / sysroot / prebuilt 等）
+ * 原样保留。
+ *
+ * 这里用展开 previous 而不是白名单重建：升级某个 deb 时不该把 bootstrap、proot/sysroot
+ * 这些没重算的段丢掉——丢一次 lock 就缺段，下一次 readLock 直接失败。
+ */
+export function buildLock(previous, { packages, pi, meilisearch, vision }) {
+	return {
+		...previous,
+		schemaVersion: 1,
+		termux: {
+			source: previous.termux?.source ?? 'https://packages.termux.dev/apt/termux-main',
+			architecture: 'aarch64',
+			packages,
+		},
+		pi,
+		meilisearch,
+		vision,
+	}
+}
+
 function main() {
 	const argv = process.argv.slice(2)
 	const assetsDir = resolve(arg(argv, '--assets-dir', DEFAULT_ASSETS_DIR))
@@ -128,22 +150,24 @@ function main() {
 		...readSingle(join(assetsDir, 'vision'), file),
 	}))
 
-	const lock = {
-		schemaVersion: 1,
-		termux: { source: previous.termux?.source ?? 'https://packages.termux.dev/apt/termux-main', architecture: 'aarch64', packages },
+	const lock = buildLock(previous, {
+		packages,
 		pi,
 		meilisearch: { ...meili, ...meiliStat },
 		vision: { ...(previous.vision ?? { version: 'PP-OCRv6', license: 'Apache-2.0' }), models: visionModels },
-	}
+	})
 	const target = join(REPO_ROOT, 'deploy/android-runtime/packages.lock.json')
 	// 与仓库里既有的 2 空格缩进保持一致，否则每次重算都会产生整文件 diff。
 	writeFileSync(target, `${JSON.stringify(lock, null, 2)}\n`)
 	console.log(`已更新 ${target}：deb ${packages.length} 个，Pi ${pi.size} 字节，Meilisearch ${meiliStat.size} 字节，vision 模型 ${visionModels.length} 个`)
 }
 
-try {
-	main()
-} catch (error) {
-	console.error(error.message)
-	process.exit(1)
+// 只在直接执行时跑 main：测试要 import buildLock，不能带副作用。
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	try {
+		main()
+	} catch (error) {
+		console.error(error.message)
+		process.exit(1)
+	}
 }

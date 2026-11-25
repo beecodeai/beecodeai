@@ -43,6 +43,8 @@ final class RuntimeDns {
     private final Context context;
     private final File prefix;
     private final File dataRoot;
+    /** 用户 Termux 前缀：装了 bootstrap 时也维护一份相同的 resolv.conf。 */
+    private final File userPrefix;
     private final Logger logger;
     private final ExecutorService serial = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "bee-runtime-dns");
@@ -58,10 +60,11 @@ final class RuntimeDns {
     private String lastContent = "";
     private volatile String snapshot = null;
 
-    RuntimeDns(Context context, File root, File dataRoot, Logger logger) {
+    RuntimeDns(Context context, File root, File dataRoot, File userPrefix, Logger logger) {
         this.context = context;
         this.prefix = new File(root, "usr");
         this.dataRoot = dataRoot;
+        this.userPrefix = userPrefix;
         this.logger = logger;
     }
 
@@ -193,6 +196,20 @@ final class RuntimeDns {
     }
 
     /** 串行执行体：实时读状态 → 生成内容 → 变化才原子写 → 返回一行状态。 */
+    /** 临时文件 + rename 的原子写；目录不存在时创建。 */
+    private boolean writeAtomic(File dir, String name, String text) {
+        if (dir == null) return false;
+        if (!dir.isDirectory() && !dir.mkdirs()) return false;
+        File temporary = new File(dir, name + ".tmp");
+        try (FileOutputStream stream = new FileOutputStream(temporary, false)) {
+            stream.write(text.getBytes(StandardCharsets.UTF_8));
+            stream.getFD().sync();
+        } catch (Throwable error) {
+            return false;
+        }
+        return temporary.renameTo(new File(dir, name));
+    }
+
     private String refreshLocked() {
         if (closed) return null;
         try {
@@ -216,18 +233,18 @@ final class RuntimeDns {
                 content.append("search ").append(domains.trim()).append('\n');
             }
             String text = content.toString();
-            if (!text.equals(lastContent)) {
-                File target = new File(prefix, "etc/resolv.conf");
-                File dir = target.getParentFile();
-                if (dir != null) dir.mkdirs();
-                File temporary = new File(dir, "resolv.conf.tmp");
-                try (FileOutputStream stream = new FileOutputStream(temporary, false)) {
-                    stream.write(text.getBytes(StandardCharsets.UTF_8));
-                    stream.getFD().sync();
-                }
-                if (!temporary.renameTo(target)) {
+            File userTarget = userPrefix == null ? null : new File(userPrefix, "etc/resolv.conf");
+            boolean userMissing = userTarget != null && userPrefix.isDirectory() && !userTarget.isFile();
+            if (!text.equals(lastContent) || userMissing) {
+                if (!writeAtomic(new File(prefix, "etc"), "resolv.conf", text)) {
                     logger.log("dns: 写入 resolv.conf 失败");
                     return null;
+                }
+                // 用户 Termux 前缀单独一份：写失败只影响用户包，不拿它挡住核心运行时。
+                if (userTarget != null && userPrefix.isDirectory()) {
+                    if (!writeAtomic(new File(userPrefix, "etc"), "resolv.conf", text)) {
+                        logger.log("dns: 写入用户前缀 resolv.conf 失败");
+                    }
                 }
                 lastContent = text;
                 logger.log("dns: resolv.conf 已更新（" + servers.size() + " 个 DNS"

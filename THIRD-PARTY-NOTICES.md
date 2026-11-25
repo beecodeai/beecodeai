@@ -1344,6 +1344,12 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 
 手机服务端版 APK 内置下列 Termux aarch64 运行时包（未修改二进制；仅按 App 私有目录重写 RUNPATH）。
 其中 termux-exec 由本仓库打了补丁（单一 exec 入口新增外部 Linux 程序分流，补丁见 deploy/android-runtime/native/termux-exec-bee.patch），补丁部分同样以 Apache-2.0 提供。
+
+手机服务端版 APK 另内置 Termux 官方 bootstrap（`packages.lock.json` 的 `termuxBootstrap`，
+2026.11.15-r1+apt.android-7），首次启动解包成用户 Termux 前缀。bootstrap 内的包与上表同源
+（Termux 官方 aarch64 仓库），未修改二进制；许可文本随包位于用户前缀
+`usr/share/doc/<包>/copyright` 与 `usr/share/licenses/`，其中 proot、termux-exec 等与上表相同组件
+按上表口径处理。
 各包的许可证以上游项目为准，分发前必须随包附上完整许可证文本，并为 GPL 组件提供对应源码或书面要约。
 升级运行时包时同步更新本清单。
 

@@ -242,7 +242,8 @@ public class ServerRuntimeService extends Service {
             File tmp = new File(dataRoot, "tmp");
             home.mkdirs();
             tmp.mkdirs();
-            startRuntimeDns(root, dataRoot, log);
+            File termuxPrefix = ensureTermuxBootstrap(dataRoot, root, log);
+            startRuntimeDns(root, dataRoot, termuxPrefix, log);
             // 内置技能是辅助资产：复制失败只记日志，不阻断接入。
             try {
                 RuntimeInstaller.copySkills(root, home);
@@ -598,6 +599,15 @@ public class ServerRuntimeService extends Service {
                 // 安装结束（成功 / 取消 / 异常）看门狗就下岗，后面是数据库与服务阶段。
                 lastProgressAt = 0;
             }
+            // 启动自愈：只校验/恢复启动必需集（bun/postgres/meilisearch+库+server/daemon 资产）。
+            // 失败必须显式报错：不能带着坏文件继续起服务。
+            try {
+                RuntimeIntegrity.ensureIntact(this, root, line -> writeLog(log, line));
+            } catch (IOException integrityError) {
+                writeLog(log, "integrity failed: " + integrityError);
+                fail(log, "runtime.corrupted", "运行环境损坏且无法自动修复", "运行环境损坏，请升级或重装 App");
+                return;
+            }
             // npm/pip 的镜像配置跟着运行时走：升级 APK 后仍然生效，且不依赖 shell 环境。
             ensurePackageConfig(root, log);
             File home = new File(dataRoot, "home");
@@ -605,7 +615,8 @@ public class ServerRuntimeService extends Service {
             home.mkdirs(); tmp.mkdirs();
             home.setReadable(true, true); home.setWritable(true, true); home.setExecutable(true, true);
             tmp.setReadable(true, true); tmp.setWritable(true, true); tmp.setExecutable(true, true);
-            startRuntimeDns(root, dataRoot, log);
+            File termuxPrefix = ensureTermuxBootstrap(dataRoot, root, log);
+            startRuntimeDns(root, dataRoot, termuxPrefix, log);
             writeLog(log, "runtime=" + root.getAbsolutePath());
             // 内置技能是辅助资产：复制失败只记日志，不阻断服务启动。
             try {
@@ -1571,9 +1582,19 @@ public class ServerRuntimeService extends Service {
     }
 
     /** 启动 DNS 快照服务：resolv.conf 的唯一写者 + 兼容层启动查询 socket（幂等）。 */
-    private void startRuntimeDns(File root, File dataRoot, FileOutputStream log) {
+    /** 用户 Termux 环境是附加能力：失败只记日志，核心服务照常启动。 */
+    private File ensureTermuxBootstrap(File dataRoot, File root, FileOutputStream log) {
+        try {
+            return TermuxBootstrap.ensureInstalled(this, dataRoot, root, line -> writeLog(log, line));
+        } catch (Throwable error) {
+            writeLog(log, "termux bootstrap failed: " + error);
+            return null;
+        }
+    }
+
+    private void startRuntimeDns(File root, File dataRoot, File userPrefix, FileOutputStream log) {
         if (runtimeDns != null) return;
-        RuntimeDns dns = new RuntimeDns(getApplicationContext(), root, dataRoot, line -> writeLog(log, line));
+        RuntimeDns dns = new RuntimeDns(getApplicationContext(), root, dataRoot, userPrefix, line -> writeLog(log, line));
         dns.start();
         runtimeDns = dns;
     }
@@ -1623,8 +1644,23 @@ public class ServerRuntimeService extends Service {
         }
         env.put("LD_PRELOAD", shim.getAbsolutePath());
         env.put("TERMUX__PREFIX", prefix);
+        // 上游 pkg 首次安装会测速改选镜像，真机选到不可达镜像会让 apt 卡十几分钟。
+        // 镜像在 bootstrap 解包时已固定为国内源，这里禁止 pkg 再改选；镜像优化另议。
+        env.put("TERMUX_PKG_NO_MIRROR_SELECT", "1");
         env.put("TERMUX_APP__DATA_DIR", dataRoot.getParentFile() == null
                 ? dataRoot.getAbsolutePath() : dataRoot.getParentFile().getAbsolutePath());
+        // 用户 Termux 前缀（pkg/apt 装的包）：PATH 排核心 bin 前，否则核心里的 pkg 脚本会
+        // 先命中、再因为核心没有 apt 而失败。库路径不混：用户程序由 exec 入口按目标前缀切换，
+        // 核心程序继续用自己的 $ORIGIN RUNPATH。
+        File userPrefix = TermuxBootstrap.userPrefix(dataRoot);
+        if (new File(userPrefix, "bin/bash").isFile()) {
+            String userBin = new File(userPrefix, "bin").getAbsolutePath();
+            String path = env.get("PATH");
+            env.put("PATH", path == null || path.isEmpty() ? userBin : userBin + ":" + path);
+            env.put("BEE_TERMUX_USER_PREFIX", userPrefix.getAbsolutePath());
+            env.put("BEE_TERMUX_ROOTFS", TermuxBootstrap.rootfsDir(dataRoot).getAbsolutePath());
+            env.put("BEE_TERMUX_HOME", new File(dataRoot, "home").getAbsolutePath());
+        }
     }
 
     /** 阶段行统一带毫秒级时间戳，首启各段（解压/PG/搜索/Server）才能拆开算。 */

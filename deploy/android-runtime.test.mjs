@@ -4,19 +4,68 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlin
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+	ELF_ALIGNMENT_ALLOWLIST,
 	RuntimeBuildError,
 	copyPrefixFiles,
+	readElfLoadAligns,
 	normalizeAssetName,
 	parseDebFileList,
 	parseDebFileName,
+	readZipEntries,
 	sha256File,
 	verifyAssets,
+	verifyBootstrapZip,
+	verifyElfAlignment,
 	verifyPrebuilt,
 	verifyRuntime,
 } from './android-runtime/build.mjs'
+import { buildLock } from './android-runtime/update-lock.mjs'
+
+/** 最小 bootstrap zip（4 个条目，stored）：用例只关心条目与权限位，不关心真实内容。 */
+const BOOTSTRAP_ZIP = Buffer.from(
+	'UEsDBBQAAAAAAAAAIQAAAAAAAAAAAAAAAAAMAAAAU1lNTElOS1MudHh0UEsDBBQAAAAAAAAAIQDcggW+BAAAAAQAAAAIAAAAYmluL2Jhc2hiYXNoUEsDBBQAAAAAAAAAIQDWtAPOAwAAAAMAAAAHAAAAYmluL2FwdGFwdFBLAwQUAAAAAAAAACEAj5EulAQAAAAEAAAACAAAAGJpbi9kcGtnZHBrZ1BLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAACAgQAAAABTWU1MSU5LUy50eHRQSwECFAMUAAAAAAAAACEA3IIFvgQAAAAEAAAACAAAAAAAAAAAAAAAwIEqAAAAYmluL2Jhc2hQSwECFAMUAAAAAAAAACEA1rQDzgMAAAADAAAABwAAAAAAAAAAAAAAwIFUAAAAYmluL2FwdFBLAQIUAxQAAAAAAAAAIQCPkS6UBAAAAAQAAAAIAAAAAAAAAAAAAADAgXwAAABiaW4vZHBrZ1BLBQYAAAAABAAEANsAAACmAAAAAAA=',
+	'base64',
+)
 
 /** verifyRuntime 的 lock 最小夹具：这一组用例只关心其它校验，vision 模型用空列表。 */
 const EMPTY_VISION_LOCK = { vision: { models: [] } }
+
+/** 最小 ELF：一个 PT_LOAD，指定 p_align；用来验证 16 KB 对齐扫描。 */
+function fakeElf(align, { elfClass = 2, elfType = 2 } = {}) {
+	const buffer = Buffer.alloc(64 + 56)
+	Buffer.from([0x7f, 0x45, 0x4c, 0x46, elfClass, 1, 1]).copy(buffer, 0)
+	buffer.writeUInt16LE(elfType, 16)
+	buffer.writeUInt16LE(0xb7, 18)
+	buffer.writeUInt32LE(1, 20)
+	buffer.writeBigUInt64LE(64n, 32)
+	buffer.writeUInt16LE(64, 52)
+	buffer.writeUInt16LE(56, 54)
+	buffer.writeUInt16LE(1, 56)
+	buffer.writeUInt32LE(1, 64)
+	buffer.writeBigUInt64LE(BigInt(align), 64 + 48)
+	return buffer
+}
+
+test('verifyElfAlignment 拦下 4 KB 对齐，允许清单里的文件不报', (t) => {
+	const root = workspace(t)
+	write(join(root, 'usr/bin/bun'), fakeElf(0x4000))
+	write(join(root, 'usr/bin/git'), fakeElf(0x1000))
+	assert.deepEqual(readElfLoadAligns(join(root, 'usr/bin/bun')), [0x4000])
+	assert.equal(readElfLoadAligns(join(root, 'usr/bin/not-elf')), null)
+
+	const problems = verifyElfAlignment({ root })
+	assert.equal(problems.length, 1)
+	assert.match(problems[0], /usr\/bin\/git/)
+
+	// 允许清单内的文件（不参与启动/不加载）不报。
+	write(join(root, 'usr/lib/libandroid-spawn.so'), fakeElf(0x1000))
+	write(join(root, 'pi/node_modules/a/native/linux/prebuilds/linux-x64/x.node'), fakeElf(0x1000))
+	// 32 位 ELF（arm64 不加载）和 ET_REL 目标文件（没有 LOAD 段）不参与检查。
+	write(join(root, 'usr/libexec/proot/loader32'), fakeElf(0x1000, { elfClass: 1 }))
+	write(join(root, 'usr/lib/python3.14/config/python.o'), fakeElf(0x1000, { elfType: 1 }))
+	assert.equal(verifyElfAlignment({ root }).length, 1)
+	assert.equal(ELF_ALIGNMENT_ALLOWLIST.length, 2)
+})
 
 function workspace(t) {
 	const root = mkdtempSync(join(tmpdir(), 'android-runtime-'))
@@ -38,8 +87,15 @@ function makeAssets(t) {
 	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'pi-bytes', 0o644)
 	write(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
 	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
+	write(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip'), BOOTSTRAP_ZIP)
 	const lock = {
 		schemaVersion: 1,
+		termuxBootstrap: {
+			version: 'test',
+			file: 'bootstrap-aarch64.zip',
+			size: BOOTSTRAP_ZIP.length,
+			sha256: sha256File(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip')),
+		},
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
 		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
@@ -50,12 +106,51 @@ function makeAssets(t) {
 	return { root, assetsDir, lock }
 }
 
+test('update-lock 只替换重算段，保留 bootstrap/sysroot/prebuilt', () => {
+	const previous = {
+		schemaVersion: 1,
+		termuxBootstrap: { version: 'x', file: 'bootstrap.zip', size: 1, sha256: 'a' },
+		sysroot: { packages: [{ package: 'sysroot-demo' }] },
+		prebuilt: { files: [{ file: 'linux-run' }] },
+		termux: { source: 'https://example.invalid', architecture: 'aarch64', packages: [] },
+		pi: { file: 'pi-old.tar.zst' },
+		meilisearch: { version: 'v1.0.0' },
+		vision: { models: [] },
+	}
+	const lock = buildLock(previous, {
+		packages: [{ package: 'demo', version: '1.0' }],
+		pi: { file: 'pi-new.tar.zst' },
+		meilisearch: { version: 'v2.0.0' },
+		vision: { models: [] },
+	})
+	assert.deepEqual(lock.termuxBootstrap, previous.termuxBootstrap)
+	assert.deepEqual(lock.sysroot, previous.sysroot)
+	assert.deepEqual(lock.prebuilt, previous.prebuilt)
+	assert.equal(lock.termux.packages[0].package, 'demo')
+	assert.equal(lock.pi.file, 'pi-new.tar.zst')
+	assert.equal(lock.meilisearch.version, 'v2.0.0')
+})
+
 test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	const { assetsDir, lock } = makeAssets(t)
 	const result = verifyAssets({ assetsDir, lock })
 	assert.equal(result.debs.length, 1)
 	assert.ok(result.piPath.endsWith('pi-1.4.0-node_modules.tar.zst'))
 	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
+	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64.zip'))
+})
+
+test('verifyBootstrapZip 校验必需条目与权限位', (t) => {
+	const root = workspace(t)
+	const path = join(root, 'bootstrap.zip')
+	writeFileSync(path, BOOTSTRAP_ZIP)
+	const verified = verifyBootstrapZip({ path })
+	assert.equal(verified.entries, 4)
+	assert.ok(verified.executables.includes('bin/bash'))
+
+	const missing = join(root, 'missing.zip')
+	writeFileSync(missing, Buffer.from('not a zip'))
+	assert.throws(() => readZipEntries(Buffer.from('not a zip')), /EOCD/)
 })
 
 test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build-info）', (t) => {

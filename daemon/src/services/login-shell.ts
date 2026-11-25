@@ -16,8 +16,17 @@ export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/
 function systemLoginPath(platform: NodeJS.Platform): string {
   if (platform === 'android') {
     const prefix = process.env.PREFIX
+    // 用户 pkg/apt 装的前缀排核心 bin 之前：核心自带 pkg 脚本但没有 apt，用户 bin 在后时
+    // pkg 会命中核心脚本再失败；用户装的同名工具盖住核心同名命令是 Termux 环境的预期。
+    const userPrefix = process.env.BEE_TERMUX_USER_PREFIX
     const linuxBin = join(homedir(), '.local/linux/bin')
-    return prefix ? `${prefix}/bin:/system/bin:${linuxBin}` : `/system/bin:${linuxBin}`
+    const parts = [
+      userPrefix ? `${userPrefix}/bin` : '',
+      prefix ? `${prefix}/bin` : '',
+      '/system/bin',
+      linuxBin,
+    ].filter(Boolean)
+    return parts.join(':')
   }
   return SYSTEM_LOGIN_PATH
 }
@@ -98,6 +107,9 @@ const RUNTIME_ENV_KEYS = [
   'LD_PRELOAD',
   'TERMUX__PREFIX',
   'TERMUX_APP__DATA_DIR',
+  'BEE_TERMUX_USER_PREFIX',
+  'BEE_TERMUX_ROOTFS',
+  'BEE_TERMUX_HOME',
   'PREFIX',
   'GIT_EXEC_PATH',
   'GIT_SSH',
@@ -110,6 +122,7 @@ const RUNTIME_ENV_KEYS = [
   'PIP_INDEX_URL',
   'PIP_TRUSTED_HOST',
   'PIP_DISABLE_PIP_VERSION_CHECK',
+  'TERMUX_PKG_NO_MIRROR_SELECT',
 ] as const
 
 export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<string, string> {
@@ -214,6 +227,20 @@ export function buildLoginShellInvocation(options: {
 }
 
 export type LoginShellOutputHandler = (chunk: Buffer) => void
+
+/**
+ * Android：命令环境把 PREFIX 换成用户前缀，用户/AI 脚本写 $PREFIX 才落到用户前缀。
+ * 登录 shell 的 rc 仍用核心 PREFIX（seed 来自 daemon 进程环境，不经过这里）；
+ * 核心程序在 exec 入口由预载库切回核心环境。
+ */
+export function withUserCommandPrefix<T extends Record<string, string | undefined>>(
+  env: T,
+  platform: NodeJS.Platform = process.platform,
+  userPrefix: string | undefined = process.env.BEE_TERMUX_USER_PREFIX,
+): T {
+  if (platform !== 'android' || !userPrefix) return env
+  return { ...env, PREFIX: userPrefix }
+}
 
 export async function runLoginShellCommand(options: {
   cwd: string
@@ -321,14 +348,14 @@ const loginEnvironmentManager = new LoginEnvironmentManager({
 })
 
 export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string, string>>> {
-  return loginEnvironmentManager.getGlobal(cwd)
+  return loginEnvironmentManager.getGlobal(cwd).then(withUserCommandPrefix)
 }
 
 export function getRepoLoginEnvironment(
   repoId: number | string,
   cwd: string,
 ): Promise<Readonly<Record<string, string>>> {
-  return loginEnvironmentManager.getRepo(repoId, cwd)
+  return loginEnvironmentManager.getRepo(repoId, cwd).then(withUserCommandPrefix)
 }
 
 export function getAgentWorkdirLoginEnvironment(
@@ -336,7 +363,7 @@ export function getAgentWorkdirLoginEnvironment(
   agentId: number | string,
   cwd: string,
 ): Promise<Readonly<Record<string, string>>> {
-  return loginEnvironmentManager.getAgentWorkdir(taskId, agentId, cwd)
+  return loginEnvironmentManager.getAgentWorkdir(taskId, agentId, cwd).then(withUserCommandPrefix)
 }
 
 export function clearLoginEnvironmentCache(): void {
@@ -611,11 +638,13 @@ export function runLoginShellProcess(options: LoginShellProcessOptions): Promise
 export function runLoginShellProcess(
   options: LoginShellProcessOptions,
 ): Promise<Buffer | LoginShellCommandOutput> {
-  const environment = options.resolvedEnv
-    ? Promise.resolve(options.resolvedEnv)
-    : options.env
-      ? collectLoginEnvironment(options.cwd, options.env)
-      : getLoginEnvironment(options.cwd)
+  const environment = (
+    options.resolvedEnv
+      ? Promise.resolve(options.resolvedEnv)
+      : options.env
+        ? collectLoginEnvironment(options.cwd, options.env)
+        : getLoginEnvironment(options.cwd)
+  ).then(withUserCommandPrefix)
   const captureStdout = options.captureStdout ?? false
   const captureStderr = options.captureStderr ?? false
   const pipeStdout = captureStdout || options.onStdout !== undefined

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { homedir } from 'node:os'
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -128,7 +128,7 @@ export function readLock(repoRoot = REPO_ROOT) {
 	const path = join(repoRoot, 'deploy/android-runtime/packages.lock.json')
 	const lock = JSON.parse(readFileSync(path, 'utf8'))
 	if (lock.schemaVersion !== 1) fail(`packages.lock.json schemaVersion 不支持：${lock.schemaVersion}`)
-	for (const key of ['termux', 'pi', 'meilisearch', 'vision', 'sysroot']) {
+	for (const key of ['termux', 'pi', 'meilisearch', 'vision', 'sysroot', 'termuxBootstrap']) {
 		if (!lock[key]) fail(`packages.lock.json 缺少 ${key} 段`)
 	}
 	return lock
@@ -138,6 +138,62 @@ export function readLock(repoRoot = REPO_ROOT) {
  * 按 lock 校验本地资产目录。所有问题一次列全，避免"改一个再跑一次"。
  * 返回解包/拷贝要用的绝对路径。
  */
+/**
+ * 读 zip 的中央目录，返回 名称 → unix 权限位（来自 external attributes）。
+ *
+ * bootstrap 是 Termux 官方产物（3.7k 条目、33 MB），只用来做构建期校验：
+ * 必需条目、权限位、路径不带 ..，不在这里解压。
+ */
+export function readZipEntries(buffer) {
+	let eocd = -1
+	for (let index = buffer.length - 22; index >= Math.max(0, buffer.length - 65557); index--) {
+		if (buffer.readUInt32LE(index) === 0x06054b50) {
+			eocd = index
+			break
+		}
+	}
+	if (eocd < 0) fail('bootstrap zip 里找不到 EOCD（不是合法 zip）')
+	const count = buffer.readUInt16LE(eocd + 10)
+	const offset = buffer.readUInt32LE(eocd + 16)
+	const entries = new Map()
+	let cursor = offset
+	for (let index = 0; index < count; index++) {
+		if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) {
+			fail('bootstrap zip 中央目录损坏（第 ' + index + ' 条）')
+		}
+		const external = buffer.readUInt32LE(cursor + 38)
+		const nameLength = buffer.readUInt16LE(cursor + 28)
+		const extraLength = buffer.readUInt16LE(cursor + 30)
+		const commentLength = buffer.readUInt16LE(cursor + 32)
+		const name = buffer.toString('utf8', cursor + 46, cursor + 46 + nameLength)
+		entries.set(name, (external >>> 16) & 0o7777)
+		cursor += 46 + nameLength + extraLength + commentLength
+	}
+	return entries
+}
+
+export function verifyBootstrapZip({ path }) {
+	const entries = readZipEntries(readFileSync(path))
+	const required = ['SYMLINKS.txt', 'bin/bash', 'bin/apt', 'bin/dpkg']
+	for (const name of required) {
+		if (!entries.has(name)) fail('bootstrap zip 缺少必需条目：' + name)
+	}
+	for (const name of entries.keys()) {
+		if (name.startsWith('/') || name.split('/').includes('..')) {
+			fail('bootstrap zip 里有非法路径：' + name)
+		}
+	}
+	const bashMode = entries.get('bin/bash')
+	if ((bashMode & 0o100) === 0) fail('bootstrap zip 里 bin/bash 没有可执行位（mode ' + bashMode.toString(8) + '）')
+	// 解包时按这份清单设可执行位：bootstra 里 apt methods、gawk 插件等大量文件不在 bin/ 下，
+	// 只按目录猜会把它们设成 0600，apt 拉 https 时直接 Permission denied。
+	const executables = [...entries.entries()]
+		.filter(([name, mode]) => !name.endsWith('/') && (mode & 0o111) !== 0)
+		.map(([name]) => name)
+		.sort()
+	return { entries: entries.size, executables }
+}
+
 export function verifyAssets({ assetsDir, lock }) {
 	const problems = []
 	const debs = []
@@ -222,6 +278,23 @@ export function verifyAssets({ assetsDir, lock }) {
 		sysrootDebs.push({ ...entry, path })
 	}
 
+	const bootstrapPath = join(assetsDir, 'bootstrap', lock.termuxBootstrap.file)
+	let bootstrapExecutables = []
+	if (!existsSync(bootstrapPath)) {
+		problems.push('缺少 Termux bootstrap：bootstrap/' + lock.termuxBootstrap.file)
+	} else {
+		const size = statSync(bootstrapPath).size
+		if (size !== lock.termuxBootstrap.size) {
+			problems.push('bootstrap 大小不符：期望 ' + lock.termuxBootstrap.size + ' 实际 ' + size)
+		} else if (sha256File(bootstrapPath) !== lock.termuxBootstrap.sha256) {
+			problems.push('bootstrap sha256 不符：bootstrap/' + lock.termuxBootstrap.file)
+		} else {
+			const verified = verifyBootstrapZip({ path: bootstrapPath })
+			bootstrapExecutables = verified.executables
+			problems.push(...verifyBootstrapAlignment({ zipPath: bootstrapPath }))
+		}
+	}
+
 	if (problems.length > 0) {
 		fail(
 			[
@@ -234,7 +307,7 @@ export function verifyAssets({ assetsDir, lock }) {
 			].join('\n'),
 		)
 	}
-	return { debs, piPath, meiliBinary, visionModels, sysrootDebs }
+	return { debs, piPath, meiliBinary, visionModels, sysrootDebs, bootstrapPath, bootstrapExecutables }
 }
 
 function run(command, args, options = {}) {
@@ -577,6 +650,101 @@ function isElf(path) {
 	return fd.equals(ELF_MAGIC)
 }
 
+/**
+ * 16 KB 页设备要求原生程序 LOAD 段按 0x4000 对齐；4 KB 对齐的 .so/可执行文件在
+ * 这类设备上会被 linker 拒绝加载（不是装不上）。构建期全量扫描，防同类回退。
+ */
+export const ELF_PAGE_ALIGNMENT = 0x4000
+
+/**
+ * 允许清单只放这两个：它们不参与启动/不加载，改不了也别让扫描误报。
+ * - libandroid-spawn.so：只有 named（BIND 工具）用，产品不跑；
+ * - pi 的 linux-x64/*.node：x64 预编译产物，arm64 设备不会加载。
+ */
+export const ELF_ALIGNMENT_ALLOWLIST = [
+  /^usr\/lib\/libandroid-spawn\.so$/,
+  /^pi\/node_modules\/.+\/prebuilds\/linux-x64\/.+\.node$/,
+]
+
+/** 读 ELF 的 LOAD 段对齐值；不是 ELF 返回 null。用头 64 字节 + program header 定位，不整文件读。 */
+export function readElfLoadAligns(path) {
+  let fd
+  try {
+    fd = openSync(path, 'r')
+    const header = Buffer.alloc(64)
+    if (readSync(fd, header, 0, 64, 0) < 64) return null
+    if (!header.subarray(0, 4).equals(ELF_MAGIC)) return null
+    // 只检查 64 位小端 ELF：32 位制品（如 proot 的 loader32）在 arm64 设备上不加载；
+    // ET_REL（.o 目标文件）没有 LOAD 段，也不参与加载。
+    if (header[4] !== 2 || header[5] !== 1) return null
+    if (header.readUInt16LE(16) === 1) return null
+    const phoff = Number(header.readBigUInt64LE(32))
+    const phentsize = header.readUInt16LE(54)
+    const phnum = header.readUInt16LE(56)
+    if (phentsize < 56 || phnum === 0) return []
+    const ph = Buffer.alloc(phentsize)
+    const aligns = []
+    for (let index = 0; index < phnum; index += 1) {
+      if (readSync(fd, ph, 0, phentsize, phoff + index * phentsize) < phentsize) break
+      if (ph.readUInt32LE(0) !== 1) continue
+      aligns.push(Number(ph.readBigUInt64LE(48)))
+    }
+    return aligns
+  } catch {
+    return null
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+/** 扫一棵树里的所有 ELF，返回没对齐的问题（相对路径 + 实际对齐值）。 */
+export function verifyElfAlignment({ root, allowlist = ELF_ALIGNMENT_ALLOWLIST }) {
+  const problems = []
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue
+      const relPath = rel ? rel + '/' + entry.name : entry.name
+      const absolute = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(absolute, relPath)
+        continue
+      }
+      if (!entry.isFile()) continue
+      const aligns = readElfLoadAligns(absolute)
+      if (aligns === null) continue
+      if (allowlist.some((pattern) => pattern.test(relPath))) continue
+      if (aligns.length === 0) {
+        problems.push('ELF 没有解析到 LOAD 段：' + relPath)
+        continue
+      }
+      const bad = aligns.filter((align) => align < ELF_PAGE_ALIGNMENT)
+      if (bad.length > 0) {
+        problems.push(
+          'ELF 没有 16 KB 对齐：' + relPath + '（' + bad.map((align) => '0x' + align.toString(16)).join(', ') + '）',
+        )
+      }
+    }
+  }
+  walk(root, '')
+  return problems
+}
+
+/** 解包 bootstrap 到临时目录后做同样的对齐扫描（bootstrap 里有 bash/apt/dpkg 等）。 */
+export function verifyBootstrapAlignment({ zipPath }) {
+  const temp = mkdtempSync(join(tmpdir(), 'bee-bootstrap-align-'))
+  try {
+    const result = spawnSync('unzip', ['-q', '-o', zipPath, '-d', temp], { encoding: 'utf8' })
+    if (result.status !== 0) {
+      return ['无法解包 bootstrap 做对齐检查：' + (result.stderr ?? '').trim()]
+    }
+    return verifyElfAlignment({ root: temp, allowlist: [] }).map((problem) =>
+      problem.replace(/^ELF /, 'bootstrap ELF '),
+    )
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
 /** Termux 二进制的 RUNPATH 指向 /data/data/com.termux/files/usr/lib，装进 App 私有目录后要改成 $ORIGIN 相对路径。 */
 export function patchElfRpaths({ runtimeRoot }) {
 	const libDir = join(runtimeRoot, 'usr/lib')
@@ -774,6 +942,8 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		}
 	}
 
+	problems.push(...verifyElfAlignment({ root: runtimeRoot }))
+
 	if (problems.length > 0) {
 		fail([`运行时产物校验失败：${runtimeRoot}`, ...problems.map((p) => `  - ${p}`)].join('\n'))
 	}
@@ -801,6 +971,14 @@ export function assemble({
 
 	log(`资产目录：${assetsDir}`)
 	const assets = verifyAssets({ assetsDir, lock })
+	// bootstrap 放进 assets 根（不是 runtime/ 里）：安装器从 APK assets 直接解压，不进 manifest，
+	// 免得每次首装多复制一份 33 MB。版本文件用来判断要不要重新解包。
+	const assetRoot = dirname(runtimeRoot)
+	mkdirSync(assetRoot, { recursive: true })
+	copyFileSync(assets.bootstrapPath, join(assetRoot, 'termux-bootstrap.zip'))
+	writeFileSync(join(assetRoot, 'termux-bootstrap.version'), `${lock.termuxBootstrap.version}\n`)
+	writeFileSync(join(assetRoot, 'termux-bootstrap.exec.txt'), `${assets.bootstrapExecutables.join('\n')}\n`)
+	log(`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.size / 1024 / 1024)} MB）`)
 	rmSync(runtimeRoot, { recursive: true, force: true })
 	mkdirSync(runtimeRoot, { recursive: true })
 
@@ -886,6 +1064,21 @@ export function assemble({
 		'--artifact',
 		assets.meiliBinary,
 	])
+
+	// 启动自愈清单要在全部资产就位后生成（manifest 生成之后还会追加 shim/Meilisearch）。
+	log('生成启动自愈清单')
+	const integrityOutput = runCapture(process.execPath, [
+		join(REPO_ROOT, 'webapp/scripts/build-runtime-manifest.mjs'),
+		'--runtime',
+		runtimeRoot,
+		'--prefix',
+		prefixRoot,
+		'--integrity-only',
+	])
+	log(integrityOutput.trim())
+	if (!existsSync(join(runtimeRoot, 'integrity.json'))) {
+		fail('缺少启动自愈清单：' + join(runtimeRoot, 'integrity.json'))
+	}
 
 	verifyRuntime({ runtimeRoot, lock })
 	return { runtimeRoot }
