@@ -11,6 +11,7 @@ import {
 	parseDebFileName,
 	sha256File,
 	verifyAssets,
+	verifyPrebuilt,
 	verifyRuntime,
 } from './android-runtime/build.mjs'
 
@@ -44,6 +45,7 @@ function makeAssets(t) {
 		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
 		vision: { models: [] },
 		sysroot: { packages: [] },
+		prebuilt: { files: [] },
 	}
 	return { root, assetsDir, lock }
 }
@@ -183,6 +185,24 @@ test('verifyRuntime 支持链式解析：链接指向的目录本身也是清单
 		)
 	})
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
+})
+
+test('verifyPrebuilt 校验预编译产物的 sha256', (t) => {
+	const root = workspace(t)
+	write(join(root, 'libtermux-exec-direct-ld-preload.so'), 'shim-bytes')
+	write(join(root, 'linux-run'), 'linux-run-byte')
+	const lock = {
+		prebuilt: {
+			files: [
+				{ file: 'libtermux-exec-direct-ld-preload.so', size: 10, sha256: sha256File(join(root, 'libtermux-exec-direct-ld-preload.so')) },
+				{ file: 'linux-run', size: 14, sha256: sha256File(join(root, 'linux-run')) },
+			],
+		},
+	}
+	assert.equal(verifyPrebuilt({ lock, dir: root }).length, 2)
+	// 保持大小不变、只改内容：必须由 sha256 拦住。
+	write(join(root, 'linux-run'), 'tampered-byte!')
+	assert.throws(() => verifyPrebuilt({ lock, dir: root }), /sha256 不符：linux-run/)
 })
 
 test('verifyRuntime 拦下未打补丁的 termux-exec shim', (t) => {

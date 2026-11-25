@@ -1367,5 +1367,20 @@
         "sha256": "0e41b3d7ad8ad7fcd36dd4d61ca91a70018478fc4af652e044f4be770784ddff"
       }
     ]
+  },
+  "prebuilt": {
+    "source": "deploy/android-runtime/native\uff08\u7531 build-termux-exec.mjs \u4ece termux-exec 2.5.0 + bee-exec-foreign.c \u91cd\u5efa\uff09",
+    "files": [
+      {
+        "file": "libtermux-exec-direct-ld-preload.so",
+        "size": 63288,
+        "sha256": "233d8a07b11d9b350cd42684ea601e0592a804ca69f17fa19515ca4876ec8c67"
+      },
+      {
+        "file": "linux-run",
+        "size": 16248,
+        "sha256": "04f303ab1097c55ec438a38e9fc079ca6afdc9e2ceb19419f10642d0a19b8284"
+      }
+    ]
   }
 }

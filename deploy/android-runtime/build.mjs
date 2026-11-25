@@ -378,7 +378,41 @@ function installSysroot({ runtimeRoot, debs, cacheRoot }) {
  * 那个版本没有这些符号。这里把 Termux 版另存为 libbee-android-shmem.so，并把 proot 的
  * DT_NEEDED 改过去，两个消费者互不影响。
  */
-function installNativePrebuilt({ runtimeRoot, prefixRoot }) {
+/**
+ * 校验随仓库提交的预编译产物：文件名、大小、sha256 都必须与 lock 一致。
+ *
+ * 这两个文件会拦截所有 exec（shim）或直接决定外部程序怎么跑（linux-run），
+ * 二进制和补丁源码一旦漂移就必须在构建时失败，不能带着不一致的产物发版。
+ */
+export function verifyPrebuilt({ lock, dir = join(NATIVE_SOURCE_DIR, 'prebuilt') }) {
+	const problems = []
+	const entries = lock.prebuilt?.files ?? []
+	if (entries.length === 0) problems.push('packages.lock.json 的 prebuilt 段为空')
+	for (const entry of entries) {
+		const path = join(dir, entry.file)
+		if (!existsSync(path)) {
+			problems.push('缺少预编译产物：' + entry.file)
+			continue
+		}
+		const size = statSync(path).size
+		if (size !== entry.size) {
+			problems.push('预编译产物大小不符：' + entry.file + '（期望 ' + entry.size + '，实际 ' + size + '）')
+			continue
+		}
+		const digest = sha256File(path)
+		if (digest !== entry.sha256) {
+			problems.push(
+				'预编译产物 sha256 不符：' + entry.file + '（期望 ' + entry.sha256 + '，实际 ' + digest +
+					'）；确认改动后运行 native/build-termux-exec.mjs 重建并更新 lock',
+			)
+		}
+	}
+	if (problems.length > 0) fail(['预编译产物校验失败：' + dir, ...problems.map((p) => '  - ' + p)].join('\n'))
+	return entries
+}
+
+function installNativePrebuilt({ runtimeRoot, prefixRoot, lock }) {
+	verifyPrebuilt({ lock })
 	const termuxShmem = join(prefixRoot, 'lib/libandroid-shmem.so')
 	if (!existsSync(termuxShmem)) fail('prefix 里缺少 libandroid-shmem.so：' + termuxShmem)
 	const shmemTarget = join(runtimeRoot, 'usr/lib/libbee-android-shmem.so')
@@ -394,6 +428,10 @@ function installNativePrebuilt({ runtimeRoot, prefixRoot }) {
 	for (const [name, relative, mode] of pairs) {
 		const source = join(NATIVE_SOURCE_DIR, 'prebuilt', name)
 		if (!existsSync(source)) fail('缺少预编译产物：' + source + '（运行 native/build-termux-exec.mjs 重新生成）')
+		// 这两个二进制会拦截所有 exec，必须能追到源码：lock 里登记了它们的 sha256，
+		// 二进制和补丁源码一旦漂移就在这里失败，而不是带着不一致的产物发版。
+		const expected = (lock.prebuilt?.files ?? []).find((entry) => entry.file === name)
+		if (!expected) fail('packages.lock.json 的 prebuilt 缺少登记：' + name)
 		const target = join(runtimeRoot, relative)
 		mkdirSync(dirname(target), { recursive: true })
 		cpSync(source, target)
@@ -818,7 +856,7 @@ export function assemble({
 		debs: assets.sysrootDebs,
 		cacheRoot: join(REPO_ROOT, '.cache/android-runtime'),
 	})
-	installNativePrebuilt({ runtimeRoot, prefixRoot })
+	installNativePrebuilt({ runtimeRoot, prefixRoot, lock })
 
 	log('解包 Pi 运行时')
 	run('tar', ['--zstd', '-xf', assets.piPath, '-C', runtimeRoot])
