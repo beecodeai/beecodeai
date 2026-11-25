@@ -18,6 +18,7 @@ function service(options: {
   firstDelayMs?: number
   intervalMs?: number
   db?: ServerDatabase
+  isUsageStatsEnabled?: () => Promise<boolean>
 }) {
   return new CheckupService({
     db: options.db ?? target.database,
@@ -27,6 +28,7 @@ function service(options: {
     isInitialized: async () => false,
     isComputerReachable: () => false,
     fetcher: options.fetcher,
+    ...(options.isUsageStatsEnabled ? { isUsageStatsEnabled: options.isUsageStatsEnabled } : {}),
     ...(options.firstDelayMs === undefined ? {} : { firstDelayMs: options.firstDelayMs }),
     ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
   })
@@ -66,6 +68,37 @@ it('posts the 11-field payload to {origin}/api/server/checkup', async () => {
     lastTaskActiveAt: null,
     runtimeTypes: null,
   })
+})
+
+it('skips the request when the server setting is disabled', async () => {
+  let sent = 0
+  const fetcher = (async () => {
+    sent += 1
+    return new Response('{}')
+  }) as unknown as typeof fetch
+
+  await service({ fetcher, isUsageStatsEnabled: async () => false }).reportOnce()
+
+  expect(sent).toBe(0)
+})
+
+it('skips the request when reading the server setting fails', async () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+  let sent = 0
+  const fetcher = (async () => {
+    sent += 1
+    return new Response('{}')
+  }) as unknown as typeof fetch
+
+  await service({
+    fetcher,
+    isUsageStatsEnabled: async () => {
+      throw new Error('db down')
+    },
+  }).reportOnce()
+
+  expect(sent).toBe(0)
+  expect(info).toHaveBeenCalledWith('[checkup] 读取运行统计开关失败，本次跳过', 'db down')
 })
 
 it('logs a non-2xx response without throwing', async () => {

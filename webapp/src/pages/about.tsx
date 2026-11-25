@@ -1,4 +1,4 @@
-import { Check, Copy, Loader2 } from 'lucide-react'
+import { Check, ChevronRight, Copy, Loader2 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { APP_ENV, deploymentDisplayName, hostDisplayName } from '@/constants/env'
+import { APP_ENV, deploymentDisplayName, hostDisplayName, siteOrigin } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useHostMode } from '@/hooks/use-host-mode'
 import { buildId, compareBuildIds } from '@/lib/build-id'
@@ -20,6 +20,7 @@ import { errorText } from '@/lib/sdk'
 import { useCloudConfig } from '@/services/cloud-config'
 import { controlPlane, type UpdateStatus } from '@/services/control-plane'
 import { hasLocalRuntime } from '@/services/local-runtime'
+import { openLink } from '@/utils/open-link'
 import { isMacosTauri, isTauri } from '@/utils/platform'
 
 export function AboutPage() {
@@ -92,6 +93,8 @@ export function AboutPage() {
       setUpdateError(errorText(cause))
     }
   }
+
+  const legalOrigin = siteOrigin(APP_ENV) || 'https://code.ezboti.com'
 
   const serverText =
     serverBuild.state === 'loading'
@@ -186,6 +189,12 @@ export function AboutPage() {
               state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}
             />
           ) : null}
+        </ul>
+
+        <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
+          <LegalRow label="服务协议" href={`${legalOrigin}/terms/`} />
+          <LegalRow label="隐私政策" href={`${legalOrigin}/privacy/`} />
+          <LegalRow label="开源条款" href={`${legalOrigin}/open-source/`} />
         </ul>
 
         {showUpdate || showServerUpdate ? (
@@ -292,6 +301,21 @@ export function AboutPage() {
         </DialogContent>
       </Dialog>
     </PageLayout>
+  )
+}
+
+function LegalRow({ label, href }: { label: string; href: string }) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-[17px] text-foreground transition-colors active:bg-muted"
+        onClick={() => void openLink(href)}
+      >
+        <span>{label}</span>
+        <ChevronRight size={18} className="text-muted-foreground/50" />
+      </button>
+    </li>
   )
 }
 

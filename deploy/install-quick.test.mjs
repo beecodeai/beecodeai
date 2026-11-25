@@ -11,7 +11,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -37,7 +37,7 @@ const START_FIELDS = [
 	"arch",
 	"buildId",
 	"os",
-	"installUser",
+	"installPrivilege",
 	"containerEngine",
 	"containerEngineVersion",
 	"containerComposeVersion",
@@ -575,7 +575,7 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 		assert.equal(body.previousBuildId, null);
 		assert.equal(body.platform, "linux");
 		assert.equal(body.buildId, "test-build");
-		assert.equal(body.installUser, userInfo().username);
+		assert.equal(body.installPrivilege, "user");
 		assert.match(body.os, /^[a-z0-9._-]+$/);
 		assert.equal(body.containerEngine, "docker");
 		assert.equal(body.containerEngineVersion, "27.3.1");
@@ -613,9 +613,9 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 			"不能用公网地址访问自己",
 		);
 		assert.deepEqual(
-			log.filter((line) => line.startsWith("sudo ")),
+			log.filter((line) => line.startsWith("sudo ") && line !== "sudo -n true"),
 			[],
-			"Docker 可用时不应调用 sudo",
+			"Docker 可用时不应调用 sudo（权限类型探测除外）",
 		);
 		assert.match(result.stdout, /打不开？.*安全组放行入方向 TCP 9630/);
 
@@ -733,7 +733,7 @@ test("previousBuildId：升级取 health 版本，失败重试为 null，服务�
 	}
 });
 
-test("以 root 直接运行：installUser=root，全程不调用 sudo", async () => {
+test("以 root 直接运行：installPrivilege=root，全程不调用 sudo", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
@@ -741,12 +741,24 @@ test("以 root 直接运行：installUser=root，全程不调用 sudo", async ()
 		const result = await runInstaller(env, ["--no-daemon"]);
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stderr, /当前以 root 运行/);
-		assert.equal(startBodies(env).at(-1).installUser, "root");
+		assert.equal(startBodies(env).at(-1).installPrivilege, "root");
 		assert.deepEqual(
 			readLog(env).filter((line) => line.startsWith("sudo ")),
 			[],
 			"root 路径不应调用 sudo",
 		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("非 root 且免密 sudo：installPrivilege=sudo", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], { STUB_SUDO_OK: "1" });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(startBodies(env).at(-1).installPrivilege, "sudo");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

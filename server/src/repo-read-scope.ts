@@ -162,6 +162,8 @@ export const REPO_READ_SCOPE = {
   'server/health': { kind: 'none' },
   'serverConfig/list': { kind: 'none' },
   'serverConfig/update': { kind: 'none' },
+  'serverSettings/get': { kind: 'none' },
+  'serverSettings/update': { kind: 'none' },
   'session/abandon': { kind: 'session', param: 'sessionId' },
   'session/close': { kind: 'session', param: 'sessionId' },
   'session/contextUsage': { kind: 'session', param: 'sessionId' },

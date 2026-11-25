@@ -53,6 +53,7 @@ import { TeamDetail } from './pages/teams/detail'
 import { TeamForm } from './pages/teams/form'
 import { TeamsList } from './pages/teams/list'
 import { TeamMembers } from './pages/teams/members'
+import { UsageStatsPage } from './pages/usage-stats'
 import { isTauri } from './utils/platform'
 
 export function ProductRoutes() {
@@ -108,6 +109,7 @@ export function ProductRoutes() {
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/git-config" element={<GitConfigPage />} />
         <Route path="/search-service" element={<SearchManagementPage />} />
+        <Route path="/usage-stats" element={<UsageStatsPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
         <Route path="/account" element={<AccountManagement />} />
         <Route path="/account/:userId" element={<AccountDetail />} />

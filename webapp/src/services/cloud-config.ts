@@ -4,6 +4,8 @@ import { APP_ENV, siteOrigin } from '@/constants/env'
 import { buildId } from '@/lib/build-id'
 import { postPublicJson } from '@/lib/sdk/http-transport'
 import { isCapacitor, isTauri } from '@/utils/platform'
+import { type ClientStartupState, readServerId, readStartupState } from './server-identity'
+import { getServerUrl } from './server-url'
 
 export interface CloudContact {
   imageUrl?: string
@@ -115,16 +117,30 @@ function makeClientId(): string {
   return uuidv4().replace(/-/g, '')
 }
 
+export interface ClientStartPayload extends Record<string, unknown> {
+  clientId: string
+  clientType: string
+  buildId: string
+  serverId: string | null
+  startupState: ClientStartupState
+}
+
+/** client/start 的请求体：当前服务器标识按地址缓存，启动状态按本地登录凭证判断。 */
+export async function buildClientStartPayload(): Promise<ClientStartPayload> {
+  const serverUrl = getServerUrl()
+  return {
+    clientId: getClientId(),
+    clientType: clientType(),
+    buildId: buildId ?? 'dev',
+    serverId: readServerId(serverUrl),
+    startupState: await readStartupState(serverUrl),
+  }
+}
+
 async function requestManifest(): Promise<CloudManifest | null> {
   const payload = await postPublicJson<{ manifest?: unknown }>(
     `${CLOUD_API_BASE.replace(/\/+$/, '')}/client/start`,
-    {
-      clientId: getClientId(),
-      clientType: clientType(),
-      buildId: buildId ?? 'dev',
-      serverId: null,
-      startupState: 'cold',
-    },
+    await buildClientStartPayload(),
     TIMEOUT_MS,
   )
   if (payload === null || typeof payload !== 'object') throw new Error('invalid manifest response')

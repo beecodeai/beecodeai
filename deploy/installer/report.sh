@@ -56,12 +56,29 @@ post_report() {
   json_display_message "$response"
 }
 
+# 安装权限类型：只报 root / sudo / user，不传系统用户名。
+# - root：以 root 身份运行；
+# - sudo：非 root，且能免密使用 sudo；
+# - user：其余情况。
+# 用 sudo -n 探测，不会弹密码提示；探测失败按 user 处理。
+install_privilege() {
+  if [ "$(id -u)" -eq 0 ]; then
+    printf 'root'
+    return 0
+  fi
+  if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+    printf 'sudo'
+    return 0
+  fi
+  printf 'user'
+}
+
 report_start() {
   report_enabled || return 0
   [ -n "$BEECODEAI_SERVER_ID" ] || return 0
   STARTED=1
   local body msg
-  body=$(printf '{"serverId":"%s","previousBuildId":%s,"platform":"%s","arch":"%s","buildId":"%s","os":"%s","installUser":"%s","containerEngine":"%s","containerEngineVersion":%s,"containerComposeVersion":%s,"containerEngineUsable":%s,"diskFreeGb":%s,"publicUrlSource":%s}'     "$(json_escape "$BEECODEAI_SERVER_ID")" "$(json_str_or_null "$PREVIOUS_BUILD_ID")" "$PLATFORM" "$IMAGE_ARCH" "$BUILD_ID" "$(json_escape "$OS_VALUE")" "$(json_escape "$(id -un)")" "$ENGINE" "$(json_str_or_null "$ENGINE_VERSION")" "$(json_str_or_null "$COMPOSE_VERSION")" "$ENGINE_USABLE" "$(json_num_or_null "$DISK_FREE_GB")" "$(json_str_or_null "$PUBLIC_URL_SOURCE")")
+  body=$(printf '{"serverId":"%s","previousBuildId":%s,"platform":"%s","arch":"%s","buildId":"%s","os":"%s","installPrivilege":"%s","containerEngine":"%s","containerEngineVersion":%s,"containerComposeVersion":%s,"containerEngineUsable":%s,"diskFreeGb":%s,"publicUrlSource":%s}'     "$(json_escape "$BEECODEAI_SERVER_ID")" "$(json_str_or_null "$PREVIOUS_BUILD_ID")" "$PLATFORM" "$IMAGE_ARCH" "$BUILD_ID" "$(json_escape "$OS_VALUE")" "$(install_privilege)" "$ENGINE" "$(json_str_or_null "$ENGINE_VERSION")" "$(json_str_or_null "$COMPOSE_VERSION")" "$ENGINE_USABLE" "$(json_num_or_null "$DISK_FREE_GB")" "$(json_str_or_null "$PUBLIC_URL_SOURCE")")
   msg=$(post_report /api/install/start "$body") || msg=""
   if [ -n "$msg" ]; then printf '%s\n' "$msg"; else print_start_contact; fi
   return 0
