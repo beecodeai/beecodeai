@@ -227,19 +227,69 @@ describe('withGitNonInteractive', () => {
 })
 
 describe('withSshHostKeyAcceptance', () => {
+  const option = '-o StrictHostKeyChecking=accept-new -o BatchMode=yes'
+  const androidWrapper = '/data/user/0/app/files/runtime/usr/bin/ssh-git'
+
   it('sets accept-new so the first connection records the host key', () => {
-    expect(withSshHostKeyAcceptance({ PATH: '/bin' })).toEqual({
+    expect(withSshHostKeyAcceptance({ PATH: '/bin' }, 'linux')).toEqual({
       PATH: '/bin',
-      GIT_SSH_COMMAND: 'ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes',
+      GIT_SSH_COMMAND: `ssh ${option}`,
     })
   })
 
   it('appends to an existing GIT_SSH_COMMAND instead of replacing the user command', () => {
-    expect(withSshHostKeyAcceptance({ GIT_SSH_COMMAND: 'ssh -o ProxyCommand="nc %h %p"' })).toEqual(
-      {
-        GIT_SSH_COMMAND:
-          'ssh -o ProxyCommand="nc %h %p" -o StrictHostKeyChecking=accept-new -o BatchMode=yes',
-      },
-    )
+    expect(
+      withSshHostKeyAcceptance({ GIT_SSH_COMMAND: 'ssh -o ProxyCommand="nc %h %p"' }, 'linux'),
+    ).toEqual({
+      GIT_SSH_COMMAND: `ssh -o ProxyCommand="nc %h %p" ${option}`,
+    })
+  })
+
+  it('keeps setting GIT_SSH_COMMAND on non-Android even when GIT_SSH exists', () => {
+    expect(withSshHostKeyAcceptance({ GIT_SSH: '/usr/local/bin/plink' }, 'darwin')).toEqual({
+      GIT_SSH: '/usr/local/bin/plink',
+      GIT_SSH_COMMAND: `ssh ${option}`,
+    })
+  })
+
+  it('keeps appending on non-Android when both variables exist', () => {
+    expect(
+      withSshHostKeyAcceptance(
+        { GIT_SSH: '/usr/local/bin/plink', GIT_SSH_COMMAND: 'ssh -o ProxyCommand="nc %h %p"' },
+        'win32',
+      ),
+    ).toEqual({
+      GIT_SSH: '/usr/local/bin/plink',
+      GIT_SSH_COMMAND: `ssh -o ProxyCommand="nc %h %p" ${option}`,
+    })
+  })
+
+  it('leaves the Android App wrapper alone instead of shadowing it with GIT_SSH_COMMAND', () => {
+    expect(withSshHostKeyAcceptance({ GIT_SSH: androidWrapper }, 'android')).toEqual({
+      GIT_SSH: androidWrapper,
+    })
+  })
+
+  it('drops an inherited GIT_SSH_COMMAND on Android when the App wrapper exists', () => {
+    expect(
+      withSshHostKeyAcceptance(
+        {
+          GIT_SSH: androidWrapper,
+          GIT_SSH_COMMAND: 'ssh -o ProxyCommand="nc %h %p"',
+          PATH: '/bin',
+        },
+        'android',
+      ),
+    ).toEqual({ GIT_SSH: androidWrapper, PATH: '/bin' })
+  })
+
+  it('keeps the current behavior on Android when the App wrapper is absent', () => {
+    expect(withSshHostKeyAcceptance({ GIT_SSH_COMMAND: 'ssh -o Foo' }, 'android')).toEqual({
+      GIT_SSH_COMMAND: `ssh -o Foo ${option}`,
+    })
+    expect(withSshHostKeyAcceptance({ PATH: '/bin' }, 'android')).toEqual({
+      PATH: '/bin',
+      GIT_SSH_COMMAND: `ssh ${option}`,
+    })
   })
 })

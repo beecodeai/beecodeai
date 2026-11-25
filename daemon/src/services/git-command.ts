@@ -174,10 +174,22 @@ export function cloneFailureReason(message: string): string {
  * 的 accept-new 交给 ssh 自己写 known_hosts，不自己扫键、拼字符串、写文件。
  *
  * 用户登录环境已有 GIT_SSH_COMMAND（如自建 ProxyCommand）时追加参数，不覆盖。
+ *
+ * Android 例外：App 注入的 GIT_SSH 包装脚本钉住了 known_hosts 与私钥落点，是这套运行时里
+ * 唯一能用的 ssh 路径。git 让 GIT_SSH_COMMAND 优先于 GIT_SSH，而命令要由 shell 解释——
+ * Termux 的 git 编译期把 shell 路径写死成 Termux 私有路径，App 里不存在，带参数的 command
+ * 必然 "cannot exec"。所以 Android 上已有 GIT_SSH 时不再设置 command，继承来的也删掉。
+ * 非 Android 保持原逻辑：那里的 GIT_SSH 可能是用户自己的程序，headless clone 仍要带参数。
  */
 export function withSshHostKeyAcceptance(
   env: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
+  if (platform === 'android' && env.GIT_SSH?.trim()) {
+    const next = { ...env }
+    delete next.GIT_SSH_COMMAND
+    return next
+  }
   // accept-new：主机键 TOFU，避免 "Are you sure you want to continue connecting"。
   // BatchMode=yes：禁止 ssh 自己索要口令/密码——没有 TTY 时它会等 askpass 或终端，
   // 与凭据助手是同一类挂死（有 agent 且无需口令时不受影响）。
