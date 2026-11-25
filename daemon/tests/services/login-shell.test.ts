@@ -21,6 +21,7 @@ import {
   runLoginShellCommand,
   runLoginShellProcess,
   SYSTEM_LOGIN_PATH,
+  withUserCommandPrefix,
 } from '../../src/services/login-shell'
 
 function isolatedLoginEnv(home: string): Record<string, string> {
@@ -737,6 +738,14 @@ describe('mergeProductPath', () => {
       '/custom/bin',
       ...SYSTEM_LOGIN_PATH.split(':'),
     ])
+  })
+
+  it('返回给 worker/命令的环境用用户前缀的 PREFIX，采集 seed 不变', () => {
+    const userPrefix = '/data/user/0/app/files/data/termux/rootfs/data/data/com.termux/files/usr'
+    const collected = { PREFIX: '/data/user/0/app/files/runtime/usr', PATH: '/system/bin' }
+    expect(withUserCommandPrefix(collected, 'android', userPrefix).PREFIX).toBe(userPrefix)
+    expect(withUserCommandPrefix(collected, 'android', undefined)).toEqual(collected)
+    expect(withUserCommandPrefix(collected, 'linux', userPrefix)).toEqual(collected)
   })
 
   it('登录协议在执行命令前把 PREFIX 切到用户前缀，rc 阶段不受影响', () => {

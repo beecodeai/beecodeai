@@ -342,15 +342,31 @@ const loginEnvironmentManager = new LoginEnvironmentManager({
   fingerprint: ({ cwd }) => createLoginEnvironmentFingerprint(cwd),
 })
 
+/**
+ * Android 上把给「使用者」用的环境里的 PREFIX 换成用户前缀。
+ *
+ * 只处理采集完成后的返回值（worker / Agent shell / 命令环境），不改采集时的 seed：
+ * 采集用的登录 shell 仍以核心 PREFIX 启动，source 的是核心 profile/profile.d/bash.bashrc。
+ * runLoginShellProcess 的命令另有登录协议（BASH_LOGIN_EXEC_SCRIPT）在 exec 前切 PREFIX。
+ */
+export function withUserCommandPrefix<T extends Record<string, string | undefined>>(
+  env: T,
+  platform: NodeJS.Platform = process.platform,
+  userPrefix: string | undefined = process.env.BEE_TERMUX_USER_PREFIX,
+): T {
+  if (platform !== 'android' || !userPrefix) return env
+  return { ...env, PREFIX: userPrefix }
+}
+
 export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string, string>>> {
-  return loginEnvironmentManager.getGlobal(cwd)
+  return loginEnvironmentManager.getGlobal(cwd).then(withUserCommandPrefix)
 }
 
 export function getRepoLoginEnvironment(
   repoId: number | string,
   cwd: string,
 ): Promise<Readonly<Record<string, string>>> {
-  return loginEnvironmentManager.getRepo(repoId, cwd)
+  return loginEnvironmentManager.getRepo(repoId, cwd).then(withUserCommandPrefix)
 }
 
 export function getAgentWorkdirLoginEnvironment(
@@ -358,7 +374,7 @@ export function getAgentWorkdirLoginEnvironment(
   agentId: number | string,
   cwd: string,
 ): Promise<Readonly<Record<string, string>>> {
-  return loginEnvironmentManager.getAgentWorkdir(taskId, agentId, cwd)
+  return loginEnvironmentManager.getAgentWorkdir(taskId, agentId, cwd).then(withUserCommandPrefix)
 }
 
 export function clearLoginEnvironmentCache(): void {
