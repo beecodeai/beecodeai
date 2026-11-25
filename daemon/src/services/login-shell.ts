@@ -38,9 +38,18 @@ function systemLoginPath(platform: NodeJS.Platform): string {
  * 换了就会 source 用户前缀的 rc，是行为变化。命令阶段才切，用户/AI 脚本写 $PREFIX 落到用户前缀；
  * 核心程序在被 exec 时由预载库切回核心环境。
  */
-const COMMAND_PREFIX_EXPORT = 'if [ -n "${BEE_TERMUX_USER_PREFIX:-}" ]; then PREFIX=$BEE_TERMUX_USER_PREFIX; export PREFIX; fi; '
+const COMMAND_PREFIX_EXPORT =
+  'if [ -n "${BEE_TERMUX_USER_PREFIX:-}" ]; then PREFIX=$BEE_TERMUX_USER_PREFIX; export PREFIX; fi; '
 export const BASH_LOGIN_EXEC_SCRIPT =
-  'case "$1" in --stdout-stderr-fd3-fd4) shift; ' + COMMAND_PREFIX_EXPORT + 'exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; ' + COMMAND_PREFIX_EXPORT + 'exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; ' + COMMAND_PREFIX_EXPORT + 'exec "$@" ;; --) shift; ' + COMMAND_PREFIX_EXPORT + 'exec "$@" ;; *) exit 64 ;; esac'
+  'case "$1" in --stdout-stderr-fd3-fd4) shift; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" ;; --) shift; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" ;; *) exit 64 ;; esac'
 
 /** Product-owned bin directory that must lead PATH, before user/rc entries. */
 export function productBinDir(platform: NodeJS.Platform, home: string = homedir()): string {
