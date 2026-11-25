@@ -106,6 +106,10 @@ node deploy/android-runtime/native/build-termux-exec.mjs \
 补丁在 `native/termux-exec-bee.patch`（只在 `ExecIntercept.c` 的单一入口加一行调用）；
 termux-exec 是 Apache-2.0，修改说明与源码一起提供。
 
+验证登录 PATH 时，证据必须来自 daemon 发起的登录 shell（`buildLoginSeed` → `$PREFIX/bin/bash -lic`），
+不能在脚本里设置或覆盖 PATH；分别执行：约定目录里的程序只敲命令名、同名内置命令仍解析到 `$PREFIX/bin`。
+手工 export 的 PATH 只能证明 shim 能从目录执行，证明不了 `systemLoginPath` 生效。
+
 ## 从中国移动云盘准备（推荐）
 
 资产在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，按 `debs/`、`pi/`、
