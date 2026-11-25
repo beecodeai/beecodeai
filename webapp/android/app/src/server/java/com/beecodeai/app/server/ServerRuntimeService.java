@@ -237,6 +237,17 @@ public class ServerRuntimeService extends Service {
             } finally {
                 lastProgressAt = 0;
             }
+            // 接入器单独启动时也要自愈核心必需集：用户只点「启动接入器」时 bun 坏了，
+            // 没有这一步接入器直接起不来。
+            try {
+                RuntimeIntegrity.ensureIntact(this, root, line -> writeLog(log, line));
+            } catch (IOException integrityError) {
+                writeLog(log, "daemon-only integrity failed: " + integrityError);
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "运行环境损坏，请升级或重装 App";
+                refreshNotification();
+                return;
+            }
             ensurePackageConfig(root, log);
             File home = new File(dataRoot, "home");
             File tmp = new File(dataRoot, "tmp");
