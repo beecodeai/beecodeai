@@ -1343,6 +1343,7 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 ## 随包分发的 Android 手机服务端运行时（Termux aarch64 包）
 
 手机服务端版 APK 内置下列 Termux aarch64 运行时包（未修改二进制；仅按 App 私有目录重写 RUNPATH）。
+其中 termux-exec 由本仓库打了补丁（单一 exec 入口新增外部 Linux 程序分流，补丁见 deploy/android-runtime/native/termux-exec-bee.patch），补丁部分同样以 Apache-2.0 提供。
 各包的许可证以上游项目为准，分发前必须随包附上完整许可证文本，并为 GPL 组件提供对应源码或书面要约。
 升级运行时包时同步更新本清单。
 
@@ -1435,6 +1436,7 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `libresolv-wrapper` | 1.1.8 | https://cwrap.org/resolv_wrapper.html |
 | `libsmartcols` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
 | `libsqlite` | 3.54.1 | https://www.sqlite.org |
+| `libtalloc` | 2.5.0 | https://talloc.samba.org/ |
 | `libssh2` | 1.11.1-2 | https://www.libssh2.org |
 | `libtiff` | 4.7.2 | http://www.simplesystems.org/libtiff/ |
 | `libtirpc` | 1.3.8 | http://git.linux-nfs.org/?p=steved/libtirpc.git |
@@ -1469,6 +1471,7 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `postgresql` | 18.6 | https://www.postgresql.org |
 | `procps` | 4.0.7-2 | https://gitlab.com/procps-ng/procps |
 | `protobuf` | 2:36.2-1 | https://github.com/protocolbuffers/protobuf |
+| `proot` | 5.1.107.102 | https://github.com/termux/proot |
 | `psmisc` | 23.7-1 | https://gitlab.com/psmisc/psmisc |
 | `python` | 3.14.8 | https://python.org/ |
 | `python-numpy` | 2.5.5 | https://numpy.org/ |
@@ -1501,3 +1504,27 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `zstd` | 1.5.7-1 | https://github.com/facebook/zstd |
 
 本次新增的 39 个包中，`python-numpy` 为 BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0，`python-pillow` 为 MIT-CMU（旧称 HPND），`onnxruntime` / `python-onnxruntime` 为 MIT，`glib` 为 LGPL-2.1-or-later，`libimagequant` 为 GPL（上游另提供商业许可）；其余包以上游项目为准。GPL 组件按本节开头提供对应源码或书面要约；完整许可证文本可从各 deb 的 `usr/share/doc/<包>/copyright` 取得。
+
+### 兼容层（外部 Linux 程序）与最小 glibc 运行库
+
+- 本仓库新增的 bee-exec-foreign.c / linux-run / termux-exec 补丁：Apache-2.0（同本仓库许可证）。
+- proot 5.1.107.102：GPL-2.0-or-later，按独立进程启动、不链接进 App；对应源码为 Termux 打包的上游 https://github.com/termux/proot （tag v5.1.107.102）与 https://github.com/termux/termux-packages 的构建脚本。源码未修改；我们分发的二进制经 patchelf 改写 RUNPATH，并把 DT_NEEDED 的 libandroid-shmem 指向随包重命名的 libbee-android-shmem.so，构建脚本见本仓库 deploy/android-runtime/build.mjs。
+- libtalloc 2.5.0：上游 LGPL-3.0-or-later；随包的 Termux 构建声明为 GPL-3.0（见包内 usr/share/doc/libtalloc/copyright 与 termux-packages 的 TERMUX_PKG_LICENSE），以随包声明为准。
+- usr/lib/bee-sysroot/：Debian 13（trixie）arm64 运行库，未修改，仅保留 loader 与运行期 .so：
+
+| 包 | 版本 | 许可证 | 上游 |
+| --- | --- | --- | --- |
+| `libc6` | 2.41-12+deb13u5 | LGPL-2.1-or-later | https://www.gnu.org/software/libc/ |
+| `libc-bin` | 2.41-12+deb13u5 | LGPL-2.1-or-later | https://www.gnu.org/software/libc/ |
+| `libcrypt1` | 1:4.4.38-1 | LGPL-2.1-or-later | https://github.com/besser82/libxcrypt |
+| `libgcc-s1` | 14.2.0-19 | GPL-3.0-or-later WITH GCC-exception-3.1 | https://gcc.gnu.org/ |
+| `libstdc++6` | 14.2.0-19 | GPL-3.0-or-later WITH GCC-exception-3.1 | https://gcc.gnu.org/ |
+| `zlib1g` | 1:1.3.dfsg+really1.3.1-1+deb13u1 | Zlib | https://zlib.net/ |
+| `libssl3t64` | 3.5.9-1~deb13u1 | Apache-2.0 | https://www.openssl.org/ |
+| `libselinux1` | 3.8.1-1 | public-domain | https://selinuxproject.org/ |
+| `libpcre2-8-0` | 10.46-1~deb13u3 | BSD-3-Clause | https://www.pcre.org/ |
+| `libacl1` | 2.3.2-2+b1 | LGPL-2.1-or-later | https://savannah.nongnu.org/projects/acl/ |
+| `libattr1` | 1:2.5.2-3 | LGPL-2.1-or-later | https://savannah.nongnu.org/projects/attr/ |
+| `libtinfo6` | 6.5+20250216-2 | X11-style (MIT-like) | https://invisible-island.net/ncurses/ |
+
+sysroot 的完整许可证文本可从各 deb 的 usr/share/doc/<包>/copyright 取得（构建后不随包保留 doc 目录）。

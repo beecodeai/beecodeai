@@ -1,0 +1,22 @@
+--- a/lib/termux-exec_nos_c/tre/src/termux/api/termux_exec/service/ld_preload/direct/exec/ExecIntercept.c
++++ b/lib/termux-exec_nos_c/tre/src/termux/api/termux_exec/service/ld_preload/direct/exec/ExecIntercept.c
+@@ -24,6 +24,8 @@
+ #include <termux/termux_exec__nos__c/v1/termux/api/termux_exec/service/ld_preload/direct/exec/ExecIntercept.h>
+ #include <termux/termux_exec__nos__c/v1/termux/shell/command/environment/termux_exec/TermuxExecShellEnvironment.h>
+ 
++#include "bee-exec-foreign.h"
++
+ static const char* LOG_TAG = "exec";
+ 
+ 
+@@ -285,6 +287,10 @@
+         shouldEnableInterpreterExec = info.interpreterPath != NULL;
+     }
+ 
++    // BeeCodeAI: 外部 Linux 程序（glibc / 带 resolv 线索或 Go 构建元数据的静态）交给
++    // proot + 最小运行库执行；不是外来程序返回 0 继续原逻辑，失败返回 -1 交给调用方。
++    if (beeExecForeignExec(processedExecutablePath, argv, envp) != 0) return -1;
++
+     if (shouldEnableInterpreterExec) {
+         executablePath = info.interpreterPath;
+     }

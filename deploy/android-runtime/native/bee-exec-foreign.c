@@ -1,0 +1,714 @@
+#define _GNU_SOURCE
+
+/*
+ * BeeCodeAI：把外部 Linux（arm64）程序交给 proot + 最小 glibc 运行库执行。
+ *
+ * 背景：Android 没有 /etc/resolv.conf，静态 Go 只读这个文件，于是回退到
+ * 127.0.0.1:53 / [::1]:53 连接被拒；glibc 程序在 App 域还会撞 seccomp
+ * （Bad system call）。运行时给 App 数据目录里的外来 Linux 程序补两件事：
+ * 本次解析出的 resolv.conf，以及 proot 的 SIGSYS 盾 / 最小运行库。
+ *
+ * 判定只认正向线索（命中即停，原生优先）：
+ *   1. 内置根（$PREFIX）与 /system /apex /vendor /product → 原样；
+ *   2. 带 .note.android.ident 的 Android 原生制品（含放进 Linux 目录的）→ 原样；
+ *   3. PT_INTERP 精确等于 /lib/ld-linux-aarch64.so.1 → glibc 动态；
+ *   4. .go.buildinfo 里 GOOS=linux / GOARCH=arm64 / CGO_ENABLED=0 → Go 静态；
+ *   5. 无解释器 + 无 Android 标记 + .rodata 含 /etc/resolv.conf → 需要 DNS 的静态 Linux；
+ *   6. $HOME/.local/linux/bin 下、无 Android 标记的 aarch64 程序 → 用户显式选择；
+ *   7. 其余 → 原样。
+ *
+ * 判定结果按「文件身份（dev/ino/size/mtime/ctime）+ 判定版本」缓存在
+ * $PREFIX/var/bee-exec-cache；文件一换、原地更新、运行时升级都会重测。
+ * 缓存只记「是不是外来程序、要哪种映射」，DNS / VPN / Private DNS 状态每次实时问 App。
+ */
+
+#include "bee-exec-foreign.h"
+
+#include <elf.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#define BEE_GLIBC_INTERP "/lib/ld-linux-aarch64.so.1"
+#define BEE_CACHE_REL "var/bee-exec-cache"
+#define BEE_CACHE_MAX_BYTES (64 * 1024)
+#define BEE_SOCKET_NAME_FILE "var/bee-dns.name"
+#define BEE_PROOT_NAME "bin/proot"
+#define BEE_LOADER_NAME "libexec/proot/loader"
+#define BEE_SYSROOT_NAME "lib/bee-sysroot"
+
+typedef enum {
+	BEE_NONE = 0,
+	BEE_GLIBC = 1,
+	BEE_GO_STATIC = 2,
+	BEE_STATIC = 3,
+} BeeKind;
+
+/* 缓存里连「为什么是 NONE」一起记：约定目录只覆盖 no-clue，不能覆盖 android-note / 其它解释器。 */
+typedef enum {
+	BEE_CODE_GLIBC = 1,
+	BEE_CODE_GO = 2,
+	BEE_CODE_STATIC = 3,
+	BEE_CODE_NONE_ANDROID_NOTE = 4,
+	BEE_CODE_NONE_OTHER_INTERP = 5,
+	BEE_CODE_NONE_NO_CLUE = 6,
+} BeeCacheCode;
+
+static int beeCodeFrom(BeeKind kind, const char *reason) {
+	if (kind == BEE_GLIBC) return BEE_CODE_GLIBC;
+	if (kind == BEE_GO_STATIC) return BEE_CODE_GO;
+	if (kind == BEE_STATIC) return BEE_CODE_STATIC;
+	if (reason != NULL && strcmp(reason, "android-note") == 0) return BEE_CODE_NONE_ANDROID_NOTE;
+	if (reason != NULL && strcmp(reason, "other-interp") == 0) return BEE_CODE_NONE_OTHER_INTERP;
+	return BEE_CODE_NONE_NO_CLUE;
+}
+
+static BeeKind beeKindFromCode(int code) {
+	if (code == BEE_CODE_GLIBC) return BEE_GLIBC;
+	if (code == BEE_CODE_GO) return BEE_GO_STATIC;
+	if (code == BEE_CODE_STATIC) return BEE_STATIC;
+	return BEE_NONE;
+}
+
+typedef struct {
+	int fd;
+	const unsigned char *map;
+	size_t size;
+	const Elf64_Ehdr *eh;
+} BeeElf;
+
+static const char *beeEnv(const char *name) {
+	const char *value = getenv(name);
+	if (value == NULL || value[0] == '\0') return NULL;
+	return value;
+}
+
+static bool beeDebugEnabled(void) {
+	return beeEnv("BEE_EXEC_DEBUG") != NULL;
+}
+
+static void beeDebug(const char *format, ...) {
+	if (!beeDebugEnabled()) return;
+	va_list args;
+	va_start(args, format);
+	fputs("bee-exec: ", stderr);
+	vfprintf(stderr, format, args);
+	fputc('\n', stderr);
+	va_end(args);
+}
+
+/* 只打印原因，不退出：termux-exec 是在调用方进程里拦截 exec 的，直接 _exit 会把 shell 杀掉。 */
+static void beeError(const char *format, ...) {
+	va_list args;
+	va_start(args, format);
+	fputs("bee-exec: ", stderr);
+	vfprintf(stderr, format, args);
+	fputc('\n', stderr);
+	va_end(args);
+}
+
+/* prefix 本身或其子路径（避免 /a/bc 被当成 /a/b 的子路径）。 */
+static bool beePathUnder(const char *path, const char *prefix) {
+	if (path == NULL || prefix == NULL || prefix[0] == '\0') return false;
+	size_t length = strlen(prefix);
+	if (strncmp(path, prefix, length) != 0) return false;
+	return path[length] == '\0' || path[length] == '/';
+}
+
+static bool beeIsSystemPath(const char *path) {
+	static const char *roots[] = {"/system", "/apex", "/vendor", "/product", NULL};
+	for (int index = 0; roots[index] != NULL; index++) {
+		if (beePathUnder(path, roots[index])) return true;
+	}
+	return false;
+}
+
+static const char *beePrefix(void) {
+	const char *prefix = beeEnv("PREFIX");
+	if (prefix != NULL) return prefix;
+	/* linux-run 在 $PREFIX/bin 下，按自身位置反推，避免依赖调用方导出 PREFIX。 */
+	static char derived[PATH_MAX];
+	ssize_t length = readlink("/proc/self/exe", derived, sizeof(derived) - 1);
+	if (length <= 0) return NULL;
+	derived[length] = '\0';
+	char *slash = strrchr(derived, '/');
+	if (slash == NULL) return NULL;
+	*slash = '\0';
+	slash = strrchr(derived, '/');
+	if (slash == NULL) return NULL;
+	*slash = '\0';
+	return derived;
+}
+
+static const char *beeHome(void) {
+	const char *home = beeEnv("HOME");
+	if (home != NULL) return home;
+	return NULL;
+}
+
+static bool beeUnderLinuxDir(const char *path) {
+	const char *home = beeHome();
+	if (home == NULL) return false;
+	char dir[PATH_MAX];
+	snprintf(dir, sizeof(dir), "%s/.local/linux/bin", home);
+	return beePathUnder(path, dir);
+}
+
+/* ---------------- ELF 解析 ---------------- */
+
+static bool beeElfOpen(const char *path, BeeElf *elf) {
+	memset(elf, 0, sizeof(*elf));
+	elf->fd = -1;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	struct stat info;
+	if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < (off_t)sizeof(Elf64_Ehdr)) {
+		close(fd);
+		return false;
+	}
+	if (info.st_size > (off_t)(1 << 30)) {
+		close(fd);
+		return false;
+	}
+	void *map = mmap(NULL, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (map == MAP_FAILED) {
+		close(fd);
+		return false;
+	}
+	elf->fd = fd;
+	elf->map = (const unsigned char *)map;
+	elf->size = (size_t)info.st_size;
+	elf->eh = (const Elf64_Ehdr *)map;
+	if (elf->eh->e_ident[EI_MAG0] != ELFMAG0 || elf->eh->e_ident[EI_MAG1] != ELFMAG1
+		|| elf->eh->e_ident[EI_MAG2] != ELFMAG2 || elf->eh->e_ident[EI_MAG3] != ELFMAG3
+		|| elf->eh->e_ident[EI_CLASS] != ELFCLASS64
+		|| elf->eh->e_ident[EI_DATA] != ELFDATA2LSB
+		|| elf->eh->e_machine != EM_AARCH64) {
+		munmap((void *)elf->map, elf->size);
+		close(fd);
+		memset(elf, 0, sizeof(*elf));
+		elf->fd = -1;
+		return false;
+	}
+	return true;
+}
+
+static void beeElfClose(BeeElf *elf) {
+	if (elf->map != NULL) munmap((void *)elf->map, elf->size);
+	if (elf->fd >= 0) close(elf->fd);
+	memset(elf, 0, sizeof(*elf));
+	elf->fd = -1;
+}
+
+static const Elf64_Shdr *beeElfSectionAt(const BeeElf *elf, size_t index) {
+	if (elf->eh->e_shoff == 0 || elf->eh->e_shentsize != sizeof(Elf64_Shdr)) return NULL;
+	if (index >= elf->eh->e_shnum) return NULL;
+	size_t offset = (size_t)elf->eh->e_shoff + index * sizeof(Elf64_Shdr);
+	if (offset + sizeof(Elf64_Shdr) > elf->size) return NULL;
+	return (const Elf64_Shdr *)(elf->map + offset);
+}
+
+static const char *beeElfSectionName(const BeeElf *elf, const Elf64_Shdr *section) {
+	const Elf64_Shdr *shstr = beeElfSectionAt(elf, elf->eh->e_shstrndx);
+	if (shstr == NULL || shstr->sh_offset >= elf->size) return NULL;
+	size_t offset = (size_t)shstr->sh_offset + section->sh_name;
+	if (offset >= elf->size) return NULL;
+	return (const char *)(elf->map + offset);
+}
+
+static bool beeElfSection(const BeeElf *elf, const char *name, const unsigned char **data, size_t *size) {
+	for (size_t index = 0; index < elf->eh->e_shnum; index++) {
+		const Elf64_Shdr *section = beeElfSectionAt(elf, index);
+		if (section == NULL || section->sh_type == SHT_NOBITS) continue;
+		const char *sectionName = beeElfSectionName(elf, section);
+		if (sectionName == NULL || strcmp(sectionName, name) != 0) continue;
+		if (section->sh_offset >= elf->size) return false;
+		size_t available = elf->size - (size_t)section->sh_offset;
+		size_t length = section->sh_size < available ? (size_t)section->sh_size : available;
+		if (data != NULL) *data = elf->map + section->sh_offset;
+		if (size != NULL) *size = length;
+		return true;
+	}
+	return false;
+}
+
+static bool beeElfHasAndroidNote(const BeeElf *elf) {
+	const unsigned char *data = NULL;
+	size_t size = 0;
+	return beeElfSection(elf, ".note.android.ident", &data, &size) && size > 0;
+}
+
+static const char *beeElfInterp(const BeeElf *elf, char *buffer, size_t bufferSize) {
+	if (elf->eh->e_phoff == 0 || elf->eh->e_phentsize != sizeof(Elf64_Phdr)) return NULL;
+	for (size_t index = 0; index < elf->eh->e_phnum; index++) {
+		size_t offset = (size_t)elf->eh->e_phoff + index * sizeof(Elf64_Phdr);
+		if (offset + sizeof(Elf64_Phdr) > elf->size) return NULL;
+		const Elf64_Phdr *header = (const Elf64_Phdr *)(elf->map + offset);
+		if (header->p_type != PT_INTERP) continue;
+		if (header->p_offset >= elf->size) return NULL;
+		size_t available = elf->size - (size_t)header->p_offset;
+		size_t length = header->p_filesz < available ? (size_t)header->p_filesz : available;
+		if (length == 0 || length >= bufferSize) return NULL;
+		memcpy(buffer, elf->map + header->p_offset, length);
+		buffer[length] = '\0';
+		return buffer;
+	}
+	return NULL;
+}
+
+static bool beeContains(const unsigned char *data, size_t size, const char *needle) {
+	size_t needleSize = strlen(needle);
+	if (size < needleSize) return false;
+	const unsigned char *end = data + size - needleSize;
+	for (const unsigned char *cursor = data; cursor <= end; cursor++) {
+		if (memcmp(cursor, needle, needleSize) == 0) return true;
+	}
+	return false;
+}
+
+static bool beeElfGoLinux(const BeeElf *elf) {
+	const unsigned char *data = NULL;
+	size_t size = 0;
+	if (!beeElfSection(elf, ".go.buildinfo", &data, &size)) return false;
+	return beeContains(data, size, "GOOS=linux") && beeContains(data, size, "GOARCH=arm64")
+		&& beeContains(data, size, "CGO_ENABLED=0");
+}
+
+static bool beeElfNeedsResolv(const BeeElf *elf) {
+	const unsigned char *data = NULL;
+	size_t size = 0;
+	if (!beeElfSection(elf, ".rodata", &data, &size)) return false;
+	return beeContains(data, size, "/etc/resolv.conf");
+}
+
+/* ---------------- 判定缓存 ---------------- */
+
+/*
+ * 判定版本：取随包 shim 自身的大小 + mtime。APK 升级装了新的 shim，版本自动变化，
+ * 旧缓存全部失效重测；不需要每次发版手改常量。
+ */
+static bool beeIdentity(const char *path, char *buffer, size_t size) {
+	struct stat info;
+	if (stat(path, &info) != 0) return false;
+	unsigned long long mtime = (unsigned long long)info.st_mtim.tv_sec * 1000000000ull
+		+ (unsigned long long)info.st_mtim.tv_nsec;
+	snprintf(buffer, size, "%llu-%llu", (unsigned long long)info.st_size, mtime);
+	return true;
+}
+
+static void beeRuleVersion(char *buffer, size_t size) {
+	const char *prefix = beePrefix();
+	char shim[64] = "unknown";
+	char sysroot[64] = "unknown";
+	if (prefix != NULL) {
+		char path[PATH_MAX];
+		snprintf(path, sizeof(path), "%s/lib/libtermux-exec-direct-ld-preload.so", prefix);
+		beeIdentity(path, shim, sizeof(shim));
+		snprintf(path, sizeof(path), "%s/lib/bee-sysroot/lib/ld-linux-aarch64.so.1", prefix);
+		beeIdentity(path, sysroot, sizeof(sysroot));
+	}
+	/* 判定版本：shim（termux-exec 补丁）与 sysroot 任一变化都让旧缓存失效。 */
+	snprintf(buffer, size, "%s/%s", shim, sysroot);
+}
+
+static void beeCachePath(char *buffer, size_t size) {
+	const char *prefix = beePrefix();
+	if (prefix == NULL) {
+		buffer[0] = '\0';
+		return;
+	}
+	snprintf(buffer, size, "%s/%s", prefix, BEE_CACHE_REL);
+}
+
+static bool beeStatKey(const struct stat *info, unsigned long long *dev, unsigned long long *ino,
+	unsigned long long *size, unsigned long long *mtime, unsigned long long *ctime) {
+	*dev = (unsigned long long)info->st_dev;
+	*ino = (unsigned long long)info->st_ino;
+	*size = (unsigned long long)info->st_size;
+	*mtime = (unsigned long long)info->st_mtim.tv_sec * 1000000000ull + (unsigned long long)info->st_mtim.tv_nsec;
+	*ctime = (unsigned long long)info->st_ctim.tv_sec * 1000000000ull + (unsigned long long)info->st_ctim.tv_nsec;
+	return true;
+}
+
+static int beeCacheLookup(const struct stat *info) {
+	char path[PATH_MAX];
+	beeCachePath(path, sizeof(path));
+	if (path[0] == '\0') return -1;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return -1;
+	char *data = (char *)malloc(BEE_CACHE_MAX_BYTES + 1);
+	if (data == NULL) {
+		close(fd);
+		return -1;
+	}
+	ssize_t length = read(fd, data, BEE_CACHE_MAX_BYTES);
+	close(fd);
+	if (length <= 0) {
+		free(data);
+		return -1;
+	}
+	data[length] = '\0';
+	unsigned long long dev, ino, size, mtime, ctime;
+	beeStatKey(info, &dev, &ino, &size, &mtime, &ctime);
+	char currentVersion[64];
+	beeRuleVersion(currentVersion, sizeof(currentVersion));
+	int result = -1;
+	char *line = data;
+	while (line != NULL && *line != '\0') {
+		char *next = strchr(line, '\n');
+		if (next != NULL) *next = '\0';
+		unsigned long long lineDev, lineIno, lineSize, lineMtime, lineCtime;
+		char version[64];
+		int kind = 0;
+		if (sscanf(line, "%llu %llu %llu %llu %llu %63s %d",
+				&lineDev, &lineIno, &lineSize, &lineMtime, &lineCtime, version, &kind) == 7
+			&& lineDev == dev && lineIno == ino && lineSize == size
+			&& lineMtime == mtime && lineCtime == ctime
+			&& strcmp(version, currentVersion) == 0) {
+			result = kind;
+			break;
+		}
+		line = next == NULL ? NULL : next + 1;
+	}
+	free(data);
+	return result;
+}
+
+static void beeCacheStore(const struct stat *info, int code) {
+	char path[PATH_MAX];
+	beeCachePath(path, sizeof(path));
+	if (path[0] == '\0') return;
+	char *slash = strrchr(path, '/');
+	if (slash != NULL) {
+		*slash = '\0';
+		mkdir(path, 0700);
+		*slash = '/';
+	}
+	int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_APPEND, 0600);
+	if (fd < 0) return;
+	struct stat cacheInfo;
+	if (fstat(fd, &cacheInfo) == 0 && cacheInfo.st_size > BEE_CACHE_MAX_BYTES) {
+		ftruncate(fd, 0);
+	}
+	unsigned long long dev, ino, size, mtime, ctime;
+	beeStatKey(info, &dev, &ino, &size, &mtime, &ctime);
+	char currentVersion[64];
+	beeRuleVersion(currentVersion, sizeof(currentVersion));
+	char line[256];
+	int length = snprintf(line, sizeof(line), "%llu %llu %llu %llu %llu %s %d\n",
+		dev, ino, size, mtime, ctime, currentVersion, code);
+	if (length > 0) {
+		ssize_t ignored = write(fd, line, (size_t)length);
+		(void)ignored;
+	}
+	close(fd);
+}
+
+/* ---------------- 运行时状态（App 是唯一写者） ---------------- */
+
+/* App 把本地 socket 的抽象命名空间名字写在这个文件里（见 RuntimeDns.java）。 */
+static bool beeRuntimeSocketName(char *buffer, size_t size) {
+	const char *prefix = beePrefix();
+	if (prefix == NULL) return false;
+	char path[PATH_MAX];
+	snprintf(path, sizeof(path), "%s/%s", prefix, BEE_SOCKET_NAME_FILE);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	char data[128];
+	ssize_t length = read(fd, data, sizeof(data) - 1);
+	close(fd);
+	if (length <= 0) return false;
+	data[length] = '\0';
+	char *newline = strchr(data, '\n');
+	if (newline != NULL) *newline = '\0';
+	if (data[0] == '\0' || strlen(data) >= size) return false;
+	snprintf(buffer, size, "%s", data);
+	return true;
+}
+
+/* 让 App 串行刷新一次 resolv.conf，并读取当前状态（严格 Private DNS 只记录、不拦截）。 */
+static bool beeRefreshRuntime(void) {
+	const char *unavailable = "无法获取系统 DNS 状态（运行时服务不可用或网络尚未就绪），已停止执行。请稍后重试；若持续出现，重启 App。";
+	char name[108];
+	if (!beeRuntimeSocketName(name, sizeof(name))) {
+		beeError("%s", unavailable);
+		return false;
+	}
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0) {
+		beeError("%s", unavailable);
+		return false;
+	}
+	struct sockaddr_un address;
+	memset(&address, 0, sizeof(address));
+	address.sun_family = AF_UNIX;
+	/* 抽象命名空间：sun_path[0] = 0，名字紧跟其后，不含结尾 NUL 计入长度。 */
+	size_t nameLength = strlen(name);
+	memcpy(address.sun_path + 1, name, nameLength);
+	socklen_t addressLength = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + nameLength);
+	if (connect(fd, (struct sockaddr *)&address, addressLength) != 0) {
+		close(fd);
+		beeError("%s", unavailable);
+		return false;
+	}
+	const char request[] = "snap\n";
+	ssize_t ignored = write(fd, request, sizeof(request) - 1);
+	(void)ignored;
+	char response[1024];
+	ssize_t length = read(fd, response, sizeof(response) - 1);
+	close(fd);
+	if (length <= 0) {
+		beeError("%s", unavailable);
+		return false;
+	}
+	response[length] = '\0';
+	beeDebug("runtime state: %s", response);
+	/* App 在状态未知时回 "error ..."：不能拿旧 resolv.conf 继续跑。 */
+	if (strncmp(response, "ok ", 3) != 0) {
+		beeError("%s", unavailable);
+		return false;
+	}
+	return true;
+}
+
+/* ---------------- 分类 ---------------- */
+
+static BeeKind beeClassifyWithElf(const BeeElf *elf, const char **reason) {
+	if (beeElfHasAndroidNote(elf)) {
+		if (reason != NULL) *reason = "android-note";
+		return BEE_NONE;
+	}
+	char interp[PATH_MAX];
+	const char *interpreter = beeElfInterp(elf, interp, sizeof(interp));
+	if (interpreter != NULL) {
+		if (strcmp(interpreter, BEE_GLIBC_INTERP) == 0) {
+			if (reason != NULL) *reason = "glibc-interp";
+			return BEE_GLIBC;
+		}
+		if (reason != NULL) *reason = "other-interp";
+		return BEE_NONE;
+	}
+	if (beeElfGoLinux(elf)) {
+		if (reason != NULL) *reason = "go-buildinfo";
+		return BEE_GO_STATIC;
+	}
+	if (beeElfNeedsResolv(elf)) {
+		if (reason != NULL) *reason = "resolv-clue";
+		return BEE_STATIC;
+	}
+	if (reason != NULL) *reason = "no-clue";
+	return BEE_NONE;
+}
+
+static BeeKind beeClassify(const char *path) {
+	const char *prefix = beePrefix();
+	if (beeIsSystemPath(path)) return BEE_NONE;
+	if (prefix != NULL && beePathUnder(path, prefix)) return BEE_NONE;
+
+	bool inLinuxDir = beeUnderLinuxDir(path);
+	struct stat info;
+	if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) return BEE_NONE;
+
+	/* 缓存只存与路径无关的 ELF 判定（含「为什么是 NONE」）；专用目录的覆盖在查完缓存之后再做。 */
+	int code = beeCacheLookup(&info);
+	if (code >= 0) beeDebug("%s cache=%d", path, code);
+	if (code < 0) {
+		BeeElf elf;
+		if (!beeElfOpen(path, &elf)) {
+			/* 脚本等非 ELF 不写缓存：否则真实工作区会把大程序的条目挤出 64KB 上限。 */
+			beeDebug("%s not-elf", path);
+			return BEE_NONE;
+		}
+		const char *reason = "unknown";
+		BeeKind kind = beeClassifyWithElf(&elf, &reason);
+		beeElfClose(&elf);
+		code = beeCodeFrom(kind, reason);
+		beeDebug("%s class=%d (%s)", path, (int)kind, reason);
+		beeCacheStore(&info, code);
+	}
+	if (inLinuxDir && code == BEE_CODE_NONE_NO_CLUE) {
+		/* 约定目录只覆盖「无线索的静态 Linux」；Android 标记 / 其它解释器仍然原样。 */
+		beeDebug("%s class=3 (linux-dir)", path);
+		return BEE_STATIC;
+	}
+	return beeKindFromCode(code);
+}
+
+/* ---------------- 执行 ---------------- */
+
+static bool beeFileExists(const char *path) {
+	struct stat info;
+	return stat(path, &info) == 0 && S_ISREG(info.st_mode);
+}
+
+/** 启动 proot 执行 target；成功时不返回，失败返回 false（原因已打印）。 */
+static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
+	const char *prefix = beePrefix();
+	if (prefix == NULL) {
+		beeError("运行时前缀未知（缺少 PREFIX），无法启动兼容层。");
+		return false;
+	}
+
+	char proot[PATH_MAX], loader[PATH_MAX], sysroot[PATH_MAX], resolv[PATH_MAX];
+	snprintf(proot, sizeof(proot), "%s/%s", prefix, BEE_PROOT_NAME);
+	snprintf(loader, sizeof(loader), "%s/%s", prefix, BEE_LOADER_NAME);
+	snprintf(sysroot, sizeof(sysroot), "%s/%s", prefix, BEE_SYSROOT_NAME);
+	snprintf(resolv, sizeof(resolv), "%s/etc/resolv.conf", prefix);
+	if (!beeFileExists(proot)) {
+		beeError("运行时缺少兼容层程序（%s），请升级 App。", proot);
+		return false;
+	}
+	if (!beeFileExists(loader)) {
+		beeError("运行时缺少兼容层加载器（%s），请升级 App。", loader);
+		return false;
+	}
+	if (!beeRefreshRuntime()) return false;
+
+	size_t argc = 0;
+	while (argv[argc] != NULL) argc++;
+	size_t capacity = argc + 24;
+	char **next = (char **)calloc(capacity, sizeof(char *));
+	if (next == NULL) {
+		beeError("内存不足，无法启动兼容层。");
+		return false;
+	}
+	size_t count = 0;
+	next[count++] = proot;
+	next[count++] = "--kill-on-exit";
+	char bindLib[PATH_MAX + 8], bindUsrLib[PATH_MAX + 8], bindEtc[PATH_MAX + 8], bindResolv[PATH_MAX + 16];
+	if (kind == BEE_GLIBC) {
+		/* Debian 13 合并 /usr：sysroot 只保留一份真实库（lib/），同时绑到 /lib 和 /usr/lib。 */
+		snprintf(bindLib, sizeof(bindLib), "%s/lib:/lib", sysroot);
+		snprintf(bindUsrLib, sizeof(bindUsrLib), "%s/lib:/usr/lib", sysroot);
+		snprintf(bindEtc, sizeof(bindEtc), "%s/etc:/etc", sysroot);
+		next[count++] = "-b";
+		next[count++] = bindLib;
+		next[count++] = "-b";
+		next[count++] = bindUsrLib;
+		next[count++] = "-b";
+		next[count++] = bindEtc;
+	}
+	snprintf(bindResolv, sizeof(bindResolv), "%s:/etc/resolv.conf", resolv);
+	next[count++] = "-b";
+	next[count++] = bindResolv;
+	// proot 5.1 不支持 `--` 分隔符：选项之后直接跟目标程序（绝对路径，不会被当成选项）。
+	next[count++] = (char *)path;
+	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
+	next[count] = NULL;
+
+	char **nextEnv = (char **)calloc(64, sizeof(char *));
+	if (nextEnv == NULL) {
+		beeError("内存不足，无法启动兼容层。");
+		return false;
+	}
+	size_t envCount = 0;
+	char loaderEnv[PATH_MAX + 16], tmpEnv[PATH_MAX + 16];
+	size_t index = 0;
+	while (envp != NULL && envp[index] != NULL && envCount < 56) {
+		if (strncmp(envp[index], "LD_PRELOAD=", 11) == 0
+			|| strncmp(envp[index], "LD_LIBRARY_PATH=", 16) == 0) {
+			index++;
+			continue;
+		}
+		nextEnv[envCount++] = envp[index++];
+	}
+	snprintf(loaderEnv, sizeof(loaderEnv), "PROOT_LOADER=%s", loader);
+	const char *tmpDir = beeEnv("TMPDIR");
+	if (tmpDir != NULL) {
+		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s", tmpDir);
+	} else {
+		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s/tmp", prefix);
+	}
+	nextEnv[envCount++] = loaderEnv;
+	nextEnv[envCount++] = tmpEnv;
+	nextEnv[envCount] = NULL;
+
+	beeDebug("exec proot: target=%s kind=%d", path, (int)kind);
+	execve(proot, next, nextEnv);
+	beeError("无法启动兼容层（proot）：%s", strerror(errno));
+	return false;
+}
+
+int beeExecForeignExec(const char *path, char *const argv[], char *const envp[]) {
+	if (path == NULL) return 0;
+	char resolved[PATH_MAX];
+	if (path[0] != '/') {
+		if (realpath(path, resolved) == NULL) return 0;
+		path = resolved;
+	}
+	beeDebug("candidate: %s", path);
+	BeeKind kind = beeClassify(path);
+	if (kind == BEE_NONE) return 0;
+	if (!beeRunProot(kind, path, argv, envp)) {
+		/* 不退出调用方进程：返回失败让 shell 拿到 -1，和普通 exec 失败一样可处理。 */
+		errno = ENOEXEC;
+		return -1;
+	}
+	return -1;
+}
+
+static char *beeResolveCommand(const char *command, char *buffer, size_t size) {
+	if (strchr(command, '/') != NULL) {
+		snprintf(buffer, size, "%s", command);
+		return buffer;
+	}
+	const char *path = beeEnv("PATH");
+	if (path == NULL) path = "/system/bin";
+	const char *cursor = path;
+	while (cursor != NULL) {
+		const char *colon = strchr(cursor, ':');
+		size_t length = colon == NULL ? strlen(cursor) : (size_t)(colon - cursor);
+		if (length > 0 && length + strlen(command) + 2 <= size) {
+			snprintf(buffer, size, "%.*s/%s", (int)length, cursor, command);
+			if (access(buffer, X_OK) == 0) return buffer;
+		}
+		cursor = colon == NULL ? NULL : colon + 1;
+	}
+	return NULL;
+}
+
+int beeLinuxRunMain(int argc, char **argv) {
+	if (argc < 2) {
+		fputs("bee-exec: 用法：linux-run <命令> [参数...]\n", stderr);
+		return 126;
+	}
+	int start = 1;
+	if (strcmp(argv[1], "--") == 0) start = 2;
+	if (start >= argc) {
+		fputs("bee-exec: 用法：linux-run <命令> [参数...]\n", stderr);
+		return 126;
+	}
+	char resolved[PATH_MAX];
+	char *command = beeResolveCommand(argv[start], resolved, sizeof(resolved));
+	if (command == NULL) {
+		fprintf(stderr, "bee-exec: 找不到命令：%s\n", argv[start]);
+		return 127;
+	}
+	char **childArgv = (char **)calloc((size_t)(argc - start + 1), sizeof(char *));
+	if (childArgv == NULL) {
+		fputs("bee-exec: 内存不足\n", stderr);
+		return 126;
+	}
+	for (int index = start; index < argc; index++) childArgv[index - start] = argv[index];
+	childArgv[argc - start] = NULL;
+	childArgv[0] = command;
+	BeeKind kind = beeClassify(command);
+	if (kind != BEE_NONE) {
+		beeRunProot(kind, command, childArgv, environ);
+		return 126;
+	}
+	execv(command, childArgv);
+	return errno == ENOENT ? 127 : 126;
+}
