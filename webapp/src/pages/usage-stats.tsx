@@ -76,17 +76,17 @@ export function UsageStatsPage() {
     <PageLayout className="bg-muted">
       <PageHeader title="运行统计" backButton="/admin" />
       <main
-        className="flex-1 overflow-auto"
+        className="flex-1 overflow-auto px-4 py-4"
         style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
       >
-        <div className="mx-auto w-full max-w-3xl">
-          <section className="bg-background px-4 py-4" aria-label="说明">
+        <div className="mx-auto w-full max-w-3xl space-y-3">
+          <section className="rounded-lg bg-background px-4 py-4" aria-label="说明">
             <p className="text-[15px] leading-7 text-muted-foreground">
               服务器每天同步一次运行状态，用来发现安装或使用中的问题，也让服务器拿到最新的编程引擎清单、兼容范围和接入器下载地址。
             </p>
           </section>
 
-          <section className="mt-2 bg-background px-4 py-4" aria-labelledby="sync-info-label">
+          <section className="rounded-lg bg-background px-4 py-4" aria-labelledby="sync-info-label">
             <h2 id="sync-info-label" className="text-sm text-muted-foreground">
               同步的信息
             </h2>
@@ -102,7 +102,7 @@ export function UsageStatsPage() {
             </p>
           </section>
 
-          <section className="mt-2 bg-background px-4 py-4" aria-labelledby="purpose-label">
+          <section className="rounded-lg bg-background px-4 py-4" aria-labelledby="purpose-label">
             <h2 id="purpose-label" className="text-sm text-muted-foreground">
               用来做什么
             </h2>
@@ -123,12 +123,12 @@ export function UsageStatsPage() {
           </section>
 
           {loadError ? (
-            <p role="alert" className="mx-4 mt-4 text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               读取设置失败：{loadError}
             </p>
           ) : null}
 
-          <div className="mt-6 px-4">
+          <div className="pt-3">
             <p className="mb-2.5 text-[13px] text-muted-foreground">
               当前状态：
               <span className="font-medium text-foreground">
