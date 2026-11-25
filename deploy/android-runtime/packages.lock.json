@@ -1255,7 +1255,7 @@
     "version": "v1.56.1",
     "binary": "meilisearch-android-aarch64",
     "size": 48084536,
-    "sha256": "9db625f0d0d0aa24ca43f4d2bed3c3b9d7985e964cb555b5cca68fb3b3d32bd0"
+    "sha256": "41e0494d2b3f726833b4334e16ee97807b1f24e88578f88e342f2d74b700dc57"
   },
   "vision": {
     "version": "PP-OCRv6",
@@ -1380,13 +1380,13 @@
     "files": [
       {
         "file": "libtermux-exec-direct-ld-preload.so",
-        "size": 85304,
-        "sha256": "33cf538675cf1fc4f51dd8ead0a590fac000853d72c25902ee98c710ad852349"
+        "size": 86048,
+        "sha256": "ebf139a56ee9ca5b492591c34395ee8c0b0c7c889a85a02d74c190628e25cf24"
       },
       {
         "file": "linux-run",
-        "size": 37408,
-        "sha256": "8f4ff5035b170355aaba3504852c3231d866fa3094357224bfc1e07957f64d2d"
+        "size": 38048,
+        "sha256": "e58484fbcaa7a9096e990a687cadbc1b926b1bf29e9d64b2dfad6a211b7c98c3"
       }
     ]
   }

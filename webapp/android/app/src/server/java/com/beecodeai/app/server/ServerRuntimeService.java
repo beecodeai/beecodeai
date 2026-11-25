@@ -599,6 +599,15 @@ public class ServerRuntimeService extends Service {
                 // 安装结束（成功 / 取消 / 异常）看门狗就下岗，后面是数据库与服务阶段。
                 lastProgressAt = 0;
             }
+            // 启动自愈：只校验/恢复启动必需集（bun/postgres/meilisearch+库+server/daemon 资产）。
+            // 失败必须显式报错：不能带着坏文件继续起服务。
+            try {
+                RuntimeIntegrity.ensureIntact(this, root, line -> writeLog(log, line));
+            } catch (IOException integrityError) {
+                writeLog(log, "integrity failed: " + integrityError);
+                fail(log, "runtime.corrupted", "运行环境损坏且无法自动修复", "运行环境损坏，请升级或重装 App");
+                return;
+            }
             // npm/pip 的镜像配置跟着运行时走：升级 APK 后仍然生效，且不依赖 shell 环境。
             ensurePackageConfig(root, log);
             File home = new File(dataRoot, "home");
@@ -1635,6 +1644,9 @@ public class ServerRuntimeService extends Service {
         }
         env.put("LD_PRELOAD", shim.getAbsolutePath());
         env.put("TERMUX__PREFIX", prefix);
+        // 上游 pkg 首次安装会测速改选镜像，真机选到不可达镜像会让 apt 卡十几分钟。
+        // 镜像在 bootstrap 解包时已固定为国内源，这里禁止 pkg 再改选；镜像优化另议。
+        env.put("TERMUX_PKG_NO_MIRROR_SELECT", "1");
         env.put("TERMUX_APP__DATA_DIR", dataRoot.getParentFile() == null
                 ? dataRoot.getAbsolutePath() : dataRoot.getParentFile().getAbsolutePath());
         // 用户 Termux 前缀（pkg/apt 装的包）：PATH 排核心 bin 前，否则核心里的 pkg 脚本会

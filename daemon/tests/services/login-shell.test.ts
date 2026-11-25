@@ -21,6 +21,7 @@ import {
   runLoginShellCommand,
   runLoginShellProcess,
   SYSTEM_LOGIN_PATH,
+  withUserCommandPrefix,
 } from '../../src/services/login-shell'
 
 function isolatedLoginEnv(home: string): Record<string, string> {
@@ -133,6 +134,7 @@ describe('buildLoginSeed', () => {
         SSL_CERT_FILE: runtime + '/etc/tls/cert.pem',
         npm_config_registry: 'https://registry.npmmirror.com',
         PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
+        TERMUX_PKG_NO_MIRROR_SELECT: '1',
         HTTPS_PROXY: 'http://daemon-proxy',
       },
     })
@@ -146,6 +148,7 @@ describe('buildLoginSeed', () => {
       SSL_CERT_FILE: runtime + '/etc/tls/cert.pem',
       npm_config_registry: 'https://registry.npmmirror.com',
       PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
+      TERMUX_PKG_NO_MIRROR_SELECT: '1',
     })
     // 名单外的 daemon 变量仍然不进会话环境。
     expect(seed.HTTPS_PROXY).toBeUndefined()
@@ -735,6 +738,14 @@ describe('mergeProductPath', () => {
       '/custom/bin',
       ...SYSTEM_LOGIN_PATH.split(':'),
     ])
+  })
+
+  it('Android 命令环境用用户前缀的 PREFIX，登录 rc 的 seed 不受影响', () => {
+    const userPrefix = '/data/user/0/app/files/data/termux/rootfs/data/data/com.termux/files/usr'
+    const core = { PREFIX: '/data/user/0/app/files/runtime/usr', PATH: '/system/bin' }
+    expect(withUserCommandPrefix(core, 'android', userPrefix).PREFIX).toBe(userPrefix)
+    expect(withUserCommandPrefix(core, 'android', undefined)).toEqual(core)
+    expect(withUserCommandPrefix(core, 'linux', userPrefix)).toEqual(core)
   })
 
   it('prepends the Windows product root, Git for Windows dirs and known engine dirs, keeping the semicolon separator', () => {

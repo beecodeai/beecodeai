@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { homedir } from 'node:os'
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -291,6 +291,7 @@ export function verifyAssets({ assetsDir, lock }) {
 		} else {
 			const verified = verifyBootstrapZip({ path: bootstrapPath })
 			bootstrapExecutables = verified.executables
+			problems.push(...verifyBootstrapAlignment({ zipPath: bootstrapPath }))
 		}
 	}
 
@@ -649,6 +650,101 @@ function isElf(path) {
 	return fd.equals(ELF_MAGIC)
 }
 
+/**
+ * 16 KB 页设备要求原生程序 LOAD 段按 0x4000 对齐；4 KB 对齐的 .so/可执行文件在
+ * 这类设备上会被 linker 拒绝加载（不是装不上）。构建期全量扫描，防同类回退。
+ */
+export const ELF_PAGE_ALIGNMENT = 0x4000
+
+/**
+ * 允许清单只放这两个：它们不参与启动/不加载，改不了也别让扫描误报。
+ * - libandroid-spawn.so：只有 named（BIND 工具）用，产品不跑；
+ * - pi 的 linux-x64/*.node：x64 预编译产物，arm64 设备不会加载。
+ */
+export const ELF_ALIGNMENT_ALLOWLIST = [
+  /^usr\/lib\/libandroid-spawn\.so$/,
+  /^pi\/node_modules\/.+\/prebuilds\/linux-x64\/.+\.node$/,
+]
+
+/** 读 ELF 的 LOAD 段对齐值；不是 ELF 返回 null。用头 64 字节 + program header 定位，不整文件读。 */
+export function readElfLoadAligns(path) {
+  let fd
+  try {
+    fd = openSync(path, 'r')
+    const header = Buffer.alloc(64)
+    if (readSync(fd, header, 0, 64, 0) < 64) return null
+    if (!header.subarray(0, 4).equals(ELF_MAGIC)) return null
+    // 只检查 64 位小端 ELF：32 位制品（如 proot 的 loader32）在 arm64 设备上不加载；
+    // ET_REL（.o 目标文件）没有 LOAD 段，也不参与加载。
+    if (header[4] !== 2 || header[5] !== 1) return null
+    if (header.readUInt16LE(16) === 1) return null
+    const phoff = Number(header.readBigUInt64LE(32))
+    const phentsize = header.readUInt16LE(54)
+    const phnum = header.readUInt16LE(56)
+    if (phentsize < 56 || phnum === 0) return []
+    const ph = Buffer.alloc(phentsize)
+    const aligns = []
+    for (let index = 0; index < phnum; index += 1) {
+      if (readSync(fd, ph, 0, phentsize, phoff + index * phentsize) < phentsize) break
+      if (ph.readUInt32LE(0) !== 1) continue
+      aligns.push(Number(ph.readBigUInt64LE(48)))
+    }
+    return aligns
+  } catch {
+    return null
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+/** 扫一棵树里的所有 ELF，返回没对齐的问题（相对路径 + 实际对齐值）。 */
+export function verifyElfAlignment({ root, allowlist = ELF_ALIGNMENT_ALLOWLIST }) {
+  const problems = []
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue
+      const relPath = rel ? rel + '/' + entry.name : entry.name
+      const absolute = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(absolute, relPath)
+        continue
+      }
+      if (!entry.isFile()) continue
+      const aligns = readElfLoadAligns(absolute)
+      if (aligns === null) continue
+      if (allowlist.some((pattern) => pattern.test(relPath))) continue
+      if (aligns.length === 0) {
+        problems.push('ELF 没有解析到 LOAD 段：' + relPath)
+        continue
+      }
+      const bad = aligns.filter((align) => align < ELF_PAGE_ALIGNMENT)
+      if (bad.length > 0) {
+        problems.push(
+          'ELF 没有 16 KB 对齐：' + relPath + '（' + bad.map((align) => '0x' + align.toString(16)).join(', ') + '）',
+        )
+      }
+    }
+  }
+  walk(root, '')
+  return problems
+}
+
+/** 解包 bootstrap 到临时目录后做同样的对齐扫描（bootstrap 里有 bash/apt/dpkg 等）。 */
+export function verifyBootstrapAlignment({ zipPath }) {
+  const temp = mkdtempSync(join(tmpdir(), 'bee-bootstrap-align-'))
+  try {
+    const result = spawnSync('unzip', ['-q', '-o', zipPath, '-d', temp], { encoding: 'utf8' })
+    if (result.status !== 0) {
+      return ['无法解包 bootstrap 做对齐检查：' + (result.stderr ?? '').trim()]
+    }
+    return verifyElfAlignment({ root: temp, allowlist: [] }).map((problem) =>
+      problem.replace(/^ELF /, 'bootstrap ELF '),
+    )
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
 /** Termux 二进制的 RUNPATH 指向 /data/data/com.termux/files/usr/lib，装进 App 私有目录后要改成 $ORIGIN 相对路径。 */
 export function patchElfRpaths({ runtimeRoot }) {
 	const libDir = join(runtimeRoot, 'usr/lib')
@@ -846,6 +942,8 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		}
 	}
 
+	problems.push(...verifyElfAlignment({ root: runtimeRoot }))
+
 	if (problems.length > 0) {
 		fail([`运行时产物校验失败：${runtimeRoot}`, ...problems.map((p) => `  - ${p}`)].join('\n'))
 	}
@@ -966,6 +1064,21 @@ export function assemble({
 		'--artifact',
 		assets.meiliBinary,
 	])
+
+	// 启动自愈清单要在全部资产就位后生成（manifest 生成之后还会追加 shim/Meilisearch）。
+	log('生成启动自愈清单')
+	const integrityOutput = runCapture(process.execPath, [
+		join(REPO_ROOT, 'webapp/scripts/build-runtime-manifest.mjs'),
+		'--runtime',
+		runtimeRoot,
+		'--prefix',
+		prefixRoot,
+		'--integrity-only',
+	])
+	log(integrityOutput.trim())
+	if (!existsSync(join(runtimeRoot, 'integrity.json'))) {
+		fail('缺少启动自愈清单：' + join(runtimeRoot, 'integrity.json'))
+	}
 
 	verifyRuntime({ runtimeRoot, lock })
 	return { runtimeRoot }

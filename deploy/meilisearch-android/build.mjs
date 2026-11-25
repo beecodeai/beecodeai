@@ -42,7 +42,13 @@ export const MAX_STRIPPED_BYTES = 60 * 1024 * 1024
 export const BINARY_NAME = 'meilisearch-android-aarch64'
 export const BUILD_INFO_NAME = 'build-info.json'
 /** 产物复用签名的结构版本；改签名口径时加一，旧产物自动失效。 */
-export const SIGNATURE_VERSION = 1
+export const SIGNATURE_VERSION = 2
+
+/**
+ * 16 KB 页设备要求原生程序 LOAD 段按 0x4000 对齐，否则 linkerl 会拒绝加载。
+ * 链接参数必须进产物复用签名：否则旧的 4 KB 产物会被静默复用。
+ */
+export const PAGE_SIZE_LINK_ARG = '-C link-arg=-Wl,-z,max-page-size=16384'
 
 export const sourceUrl = (version) =>
   `https://github.com/meilisearch/meilisearch/archive/refs/tags/${version}.tar.gz`
@@ -145,6 +151,7 @@ export function buildSignature(input) {
     target: TARGET,
     apiLevel: API_LEVEL,
     features: FEATURES,
+    rustLinkFlags: PAGE_SIZE_LINK_ARG,
   }
 }
 
@@ -174,6 +181,12 @@ export function verifyArtifactFacts(facts) {
     )
   }
   if (!facts.hasVersionString) problems.push(`二进制里找不到版本串 ${facts.version}`)
+  // 16 KB 页：所有 LOAD 段必须 0x4000 对齐；没有 LOAD 段说明 readelf 解析失败，同样要报。
+  if (facts.loadAligns.length === 0) problems.push('没有解析到 LOAD 段（无法确认 16 KB 对齐）')
+  const misaligned = facts.loadAligns.filter((align) => align < 0x4000)
+  if (misaligned.length > 0) {
+    problems.push(`LOAD 段没有 16 KB 对齐：${misaligned.map((align) => '0x' + align.toString(16)).join(', ')}`)
+  }
   return problems
 }
 
@@ -255,6 +268,9 @@ function inspectArtifact({ binaryPath, buffer, version, ndkBin }) {
     machine: /Machine:\s*(.+)/.exec(header)?.[1]?.trim() ?? '',
     elfType: /Type:\s*(.+)/.exec(header)?.[1]?.trim() ?? '',
     interpreter: /\[Requesting program interpreter: ([^\]]+)\]/.exec(programHeaders)?.[1] ?? '',
+    loadAligns: [...programHeaders.matchAll(/^\s*LOAD\s+.*\s(0x[0-9a-f]+)\s*$/gm)].map((match) =>
+      Number.parseInt(match[1], 16),
+    ),
     needed: [...dynamic.matchAll(/\(NEEDED\)[^[]*\[([^\]]+)\]/g)].map((match) => match[1]),
     sizeBytes: buffer.length,
     version,
@@ -328,6 +344,8 @@ function main() {
       MEILI_ANDROID_LIBGCC_STUB: stubDir,
       CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: linker,
       CARGO_TARGET_DIR: join(cacheDir, 'target'),
+      // 16 KB 页对齐（见 PAGE_SIZE_LINK_ARG）；保留调用方已有的 RUSTFLAGS。
+      RUSTFLAGS: [process.env.RUSTFLAGS, PAGE_SIZE_LINK_ARG].filter(Boolean).join(' '),
       CC_aarch64_linux_android: clang,
       CXX_aarch64_linux_android: join(ndkBin, `aarch64-linux-android${API_LEVEL}-clang++`),
       AR_aarch64_linux_android: join(ndkBin, 'llvm-ar'),

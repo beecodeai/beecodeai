@@ -1,4 +1,12 @@
-import { existsSync, readdirSync, readlinkSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -67,7 +75,79 @@ export function collectManifestEntries({ runtimeRoot, prefixRoot }) {
   return lines
 }
 
-/** 写入 <runtimeRoot>/manifest.txt，返回写入的条目。 */
+/**
+ * 服务启动必需的运行时刻表（自愈只校验/恢复这些，不逐包全量恢复）：
+ * bun、postgres、meilisearch + 它们依赖的库（含 soname 链接）+ server/daemon 的 JS 资产。
+ */
+export const INTEGRITY_FILES = [
+  'usr/bin/bun',
+  'usr/bin/postgres',
+  'usr/bin/meilisearch',
+  'usr/lib/libicuuc.so.78.3',
+  'usr/lib/libicui18n.so.78.3',
+  'usr/lib/libcrypto.so.3',
+  'usr/lib/libssl.so.3',
+  'usr/lib/libxml2.so.16.1.4',
+  'usr/lib/libz.so.1.3.2',
+  'usr/lib/libandroid-execinfo.so',
+  'usr/lib/libandroid-shmem.so',
+]
+
+/** 必需库的 soname 链接；只写 size/sha 恢复不了链接，必须显式登记 target。 */
+export const INTEGRITY_LINKS = [
+  'usr/lib/libicuuc.so.78',
+  'usr/lib/libicui18n.so.78',
+  'usr/lib/libxml2.so.16',
+  'usr/lib/libz.so.1',
+]
+
+function sha256(buffer) {
+  return createHash('sha256').update(buffer).digest('hex')
+}
+
+/**
+ * 生成 <runtimeRoot>/integrity.json：启动自愈用。
+ * 文件带 size/sha256/可执行位，链接带 target；server/daemon 的资产按 manifest 里的条目全收。
+ */
+export function writeRuntimeIntegrity({ runtimeRoot }) {
+  const manifestPath = join(runtimeRoot, 'manifest.txt')
+  if (!existsSync(manifestPath)) throw new Error(`integrity 需要先有 manifest：${manifestPath}`)
+  const manifest = readFileSync(manifestPath, 'utf8')
+    .split('\n')
+    .filter((line) => line.length > 0)
+  const linksInManifest = new Map()
+  const filePaths = new Set(INTEGRITY_FILES)
+  for (const line of manifest) {
+    const [path, extra] = line.split('\t')
+    if (path.startsWith('LINK:')) {
+      linksInManifest.set(path.slice('LINK:'.length), extra ?? '')
+      continue
+    }
+    if (path.startsWith('server/dist/') || path.startsWith('daemon/')) filePaths.add(path)
+  }
+
+  const files = [...filePaths].map((path) => {
+    const absolute = join(runtimeRoot, path)
+    if (!existsSync(absolute)) throw new Error(`integrity 清单里的文件不存在：${path}`)
+    const buffer = readFileSync(absolute)
+    return {
+      path,
+      size: buffer.length,
+      sha256: sha256(buffer),
+      exec: (statSync(absolute).mode & 0o111) === 0 ? 0 : 1,
+    }
+  })
+  const links = INTEGRITY_LINKS.map((path) => {
+    const target = linksInManifest.get(path)
+    if (!target) throw new Error(`integrity 清单里的链接没有 manifest 条目：${path}`)
+    return { path, target }
+  })
+  const payload = { version: 1, files, links }
+  writeFileSync(join(runtimeRoot, 'integrity.json'), `${JSON.stringify(payload, null, 2)}\n`)
+  return payload
+}
+
+/** 写入 <runtimeRoot>/manifest.txt，返回写入的 manifest 条目。 */
 export function writeRuntimeManifest({ runtimeRoot, prefixRoot }) {
   const lines = collectManifestEntries({ runtimeRoot, prefixRoot })
   writeFileSync(join(runtimeRoot, 'manifest.txt'), `${lines.join('\n')}\n`)
@@ -81,7 +161,15 @@ function arg(name) {
 }
 
 function main() {
-  const lines = writeRuntimeManifest({ runtimeRoot: arg('--runtime'), prefixRoot: arg('--prefix') })
+  const runtimeRoot = arg('--runtime')
+  const prefixRoot = arg('--prefix')
+  // integrity 必须在全部资产（含后装的 Meilisearch/shim）就位后再生成。
+  if (process.argv.includes('--integrity-only')) {
+    const payload = writeRuntimeIntegrity({ runtimeRoot })
+    console.log(`integrity files=${payload.files.length} links=${payload.links.length}`)
+    return
+  }
+  const lines = writeRuntimeManifest({ runtimeRoot, prefixRoot })
   const links = lines.filter((line) => line.startsWith('LINK:')).length
   console.log(`manifest entries=${lines.length} links=${links}`)
 }

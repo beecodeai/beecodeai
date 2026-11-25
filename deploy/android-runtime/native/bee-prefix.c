@@ -277,8 +277,13 @@ static int beeDroppedForTarget(const char *entry, int userTarget) {
 /*
  * 按目标前缀重写环境：用户程序用用户 PREFIX/LD_LIBRARY_PATH，核心程序切回核心，
  * 两个方向都切（用户 shell 里跑核心 git/node 时不能带着用户前缀和用户库）。
+ *
+ * keepPrefix 只用于「核心 shell」这一种目标：shell 自己不读 PREFIX，但它的子命令/用户脚本
+ * 会读；保留调用方的用户 PREFIX，用户脚本写 $PREFIX 才落到用户前缀。核心程序仍在自己
+ * 的 exec 入口切回核心环境。核心 bash 的 -lic rc 仍用核心 PREFIX（登录 shell 用核心 seed 启动）。
  */
-int beeExecNative(const char *path, char *const argv[], char *const envp[], int userTarget) {
+static int beeExecNativeInternal(const char *path, char *const argv[], char *const envp[],
+	int userTarget, int keepPrefix) {
 	if (path == NULL) return -1;
 	const char *prefix = userTarget ? beeUserPrefix() : beeCorePrefix();
 	if (prefix == NULL || prefix[0] == '\0') {
@@ -310,8 +315,16 @@ int beeExecNative(const char *path, char *const argv[], char *const envp[], int 
 		errno = ENOMEM;
 		return -1;
 	}
+	const char *prefixForEnv = prefix;
+	if (!userTarget && keepPrefix) {
+		const char *callerPrefix = beeEnvValue("PREFIX");
+		const char *userPrefix = beeUserPrefix();
+		if (callerPrefix != NULL && userPrefix != NULL && strcmp(callerPrefix, userPrefix) == 0) {
+			prefixForEnv = userPrefix;
+		}
+	}
 	snprintf(libraryPath, PATH_MAX * 2, "LD_LIBRARY_PATH=%s/lib", prefix);
-	snprintf(prefixEnv, PATH_MAX * 2, "PREFIX=%s", prefix);
+	snprintf(prefixEnv, PATH_MAX * 2, "PREFIX=%s", prefixForEnv);
 	snprintf(termuxEnv, PATH_MAX * 2, "TERMUX__PREFIX=%s", prefix);
 	next[index++] = libraryPath;
 	next[index++] = prefixEnv;
@@ -347,6 +360,14 @@ int beeExecNative(const char *path, char *const argv[], char *const envp[], int 
 	next[index] = NULL;
 	syscall(SYS_execve, path, argv, next);
 	return -1;
+}
+
+int beeExecNative(const char *path, char *const argv[], char *const envp[], int userTarget) {
+	return beeExecNativeInternal(path, argv, envp, userTarget, 0);
+}
+
+int beeExecNativePreservePrefix(const char *path, char *const argv[], char *const envp[], int userTarget) {
+	return beeExecNativeInternal(path, argv, envp, userTarget, 1);
 }
 
 /* ---------------- libc 符号拦截 ---------------- */

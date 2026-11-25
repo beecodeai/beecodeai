@@ -609,6 +609,17 @@ static BeeKind beeClassify(const char *path) {
 
 /* ---------------- 执行 ---------------- */
 
+/* 核心 shell 目标（bash/sh/dash/zsh）：它们的子命令会读 PREFIX，按 shell 处理。 */
+static bool beeShellTarget(const char *path) {
+	static const char *names[] = {"bash", "sh", "dash", "zsh", NULL};
+	const char *slash = strrchr(path, '/');
+	const char *name = slash == NULL ? path : slash + 1;
+	for (int index = 0; names[index] != NULL; index++) {
+		if (strcmp(name, names[index]) == 0) return true;
+	}
+	return false;
+}
+
 static bool beeFileExists(const char *path) {
 	struct stat info;
 	return stat(path, &info) == 0 && S_ISREG(info.st_mode);
@@ -967,7 +978,15 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 	 */
 	const char *corePrefix = beeCorePrefix();
 	if (corePrefix != NULL && beePathUnderPrefix(path, corePrefix)) {
-		beeExecNative(path, argv, envp, 0);
+		/*
+		 * shell 是例外：保留调用方的用户 PREFIX，让 shell 里的用户脚本写 $PREFIX 落到用户前缀。
+		 * 登录 shell 的 rc 仍在核心 seed 下启动（此时 PREFIX 是核心），不受影响。
+		 */
+		if (beeShellTarget(path)) {
+			beeExecNativePreservePrefix(path, argv, envp, 0);
+		} else {
+			beeExecNative(path, argv, envp, 0);
+		}
 		errno = ENOEXEC;
 		return -1;
 	}

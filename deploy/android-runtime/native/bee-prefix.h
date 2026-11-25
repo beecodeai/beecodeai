@@ -65,6 +65,12 @@ int beeRewriteShebang(const char *path, const char *realInterpreter, const char 
  */
 int beeExecNative(const char *path, char *const argv[], char *const envp[], int userTarget);
 
+/*
+ * 同 beeExecNative，但对「核心 shell」保留调用方的用户 PREFIX：shell 的子命令/用户脚本
+ * 读 $PREFIX 时才落到用户前缀；核心程序仍在自己 exec 时切回核心。
+ */
+int beeExecNativePreservePrefix(const char *path, char *const argv[], char *const envp[], int userTarget);
+
 #ifdef __cplusplus
 }
 #endif

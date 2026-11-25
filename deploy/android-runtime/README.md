@@ -83,6 +83,15 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
 - **分流**：用户前缀下的动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 proot（约 90 ms/次）。
   核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
+- **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
+  各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
+  已有用户环境（含用户自己改过的源）不动；镜像不可达时 pkg 明确失败。
+- **PREFIX**：Agent 命令环境里 `PREFIX` 是用户前缀（用户/AI 脚本写 `$PREFIX` 落到用户前缀）；登录 shell 的 rc 阶段
+  仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。
+  `pip install`（不带 `--user`）、`npm install -g` 这类全局安装仍会写核心前缀，属于双环境边界（见「已知限制」）。
+- **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/postgres/meilisearch + 必需库含 soname 链接 +
+  server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件坏了从 APK 资产恢复、链接坏了重建；
+  恢复失败显式报错、不带着坏文件启动。其余 154 个包不逐次校验，坏了走 APK 升级或人工修复。
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
   用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
   改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
@@ -94,6 +103,10 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **升级/回退/卸载**：用户包在 `data/termux/rootfs`（bootstrap 解包一次，之后只由 pkg/apt 写入）。
   APK 升级不重解 bootstrap、不删用户已装包；bootstrap 版本变化时保留旧环境并在日志写明
   （覆盖会丢用户包和 dpkg 数据库）；回退 APK 后用户环境仍在；卸载 App 随数据目录一起删除。
+- **16 KB 页**：meilisearch 已按 `0x4000` 重编；构建期会扫描 runtime 与 bootstrap 的全部 ELF，只有
+  `libandroid-spawn.so`（只有 named 用）和 pi 的 `linux-x64/*.node`（arm64 不加载）在允许清单里。
+  设备池没有 16 KB 真机，真机行为仍是缺口。
+- **自愈范围外的核心能力**：git/node/adb/proot/loader 不在启动自愈的必需集里；它们坏了要升级/重装 APK 或人工修复。
 - **已知限制**：`dlopen` 用写死假前缀的插件加载不了（bionic 链接器入口，预载库拦不到）；
   `/system/bin/sh` 用裸 syscall 直接 exec 且还没被重写过头行的用户脚本会报 bad interpreter（Agent shell 是 Termux bash，
   正常路径会先重写）；严格 Private DNS / VPN 与兼容层同一条限制（用系统暴露的普通 DNS）。

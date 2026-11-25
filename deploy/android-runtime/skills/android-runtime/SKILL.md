@@ -33,7 +33,11 @@ pkg install python git clang
 
 - 装完直接按命令名运行。动态包原生执行，速度和系统命令相近。
 - `apt`/`dpkg` 和静态程序走 proot（每次约 90 ms）：适合安装和偶尔运行，不要用它们跑高频脚本或大量子进程的构建。
-- 用户前缀是 `$BEE_TERMUX_USER_PREFIX`（`$PREFIX` 仍是 App 自带运行时）；用户装的同名命令会盖住核心同名命令。
+- 用户前缀是 `$BEE_TERMUX_USER_PREFIX`；Agent 命令里的 `$PREFIX` 也是用户前缀（登录 rc 阶段是核心前缀）。
+  用户装的同名命令会盖住核心同名命令；核心程序（node/git/npm）仍用自己的环境和库。
+- pkg 已固定国内镜像（bootstrap 自带镜像条目），不需要挂代理；镜像不可达就换源，不要静默重试。
+- 不要把包全局装进核心：`pip install`（不带 `--user`）、`npm install -g` 会写核心前缀，装包优先用 `pkg`。
+- 启动时会自愈核心必需集（bun/postgres/meilisearch 及其库）；git/node/adb/proot 等不在自愈范围，坏了让用户升级/重装 App。
 - 包装进 App 私有目录的用户前缀，核心运行时不变；升级 App 不会丢已装的包。
 - 不支持 `sudo`；不要直接写 `/data/data/com.termux/...`（真实路径不存在，前缀重定向只对 Termux 程序生效）。
 - `dlopen` 用写死 Termux 前缀加载插件的包可能失败；用 `pkg` 装官方包一般不受影响。

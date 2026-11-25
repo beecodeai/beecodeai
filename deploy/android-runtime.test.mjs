@@ -4,8 +4,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlin
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+	ELF_ALIGNMENT_ALLOWLIST,
 	RuntimeBuildError,
 	copyPrefixFiles,
+	readElfLoadAligns,
 	normalizeAssetName,
 	parseDebFileList,
 	parseDebFileName,
@@ -13,6 +15,7 @@ import {
 	sha256File,
 	verifyAssets,
 	verifyBootstrapZip,
+	verifyElfAlignment,
 	verifyPrebuilt,
 	verifyRuntime,
 } from './android-runtime/build.mjs'
@@ -26,6 +29,43 @@ const BOOTSTRAP_ZIP = Buffer.from(
 
 /** verifyRuntime 的 lock 最小夹具：这一组用例只关心其它校验，vision 模型用空列表。 */
 const EMPTY_VISION_LOCK = { vision: { models: [] } }
+
+/** 最小 ELF：一个 PT_LOAD，指定 p_align；用来验证 16 KB 对齐扫描。 */
+function fakeElf(align, { elfClass = 2, elfType = 2 } = {}) {
+	const buffer = Buffer.alloc(64 + 56)
+	Buffer.from([0x7f, 0x45, 0x4c, 0x46, elfClass, 1, 1]).copy(buffer, 0)
+	buffer.writeUInt16LE(elfType, 16)
+	buffer.writeUInt16LE(0xb7, 18)
+	buffer.writeUInt32LE(1, 20)
+	buffer.writeBigUInt64LE(64n, 32)
+	buffer.writeUInt16LE(64, 52)
+	buffer.writeUInt16LE(56, 54)
+	buffer.writeUInt16LE(1, 56)
+	buffer.writeUInt32LE(1, 64)
+	buffer.writeBigUInt64LE(BigInt(align), 64 + 48)
+	return buffer
+}
+
+test('verifyElfAlignment 拦下 4 KB 对齐，允许清单里的文件不报', (t) => {
+	const root = workspace(t)
+	write(join(root, 'usr/bin/bun'), fakeElf(0x4000))
+	write(join(root, 'usr/bin/git'), fakeElf(0x1000))
+	assert.deepEqual(readElfLoadAligns(join(root, 'usr/bin/bun')), [0x4000])
+	assert.equal(readElfLoadAligns(join(root, 'usr/bin/not-elf')), null)
+
+	const problems = verifyElfAlignment({ root })
+	assert.equal(problems.length, 1)
+	assert.match(problems[0], /usr\/bin\/git/)
+
+	// 允许清单内的文件（不参与启动/不加载）不报。
+	write(join(root, 'usr/lib/libandroid-spawn.so'), fakeElf(0x1000))
+	write(join(root, 'pi/node_modules/a/native/linux/prebuilds/linux-x64/x.node'), fakeElf(0x1000))
+	// 32 位 ELF（arm64 不加载）和 ET_REL 目标文件（没有 LOAD 段）不参与检查。
+	write(join(root, 'usr/libexec/proot/loader32'), fakeElf(0x1000, { elfClass: 1 }))
+	write(join(root, 'usr/lib/python3.14/config/python.o'), fakeElf(0x1000, { elfType: 1 }))
+	assert.equal(verifyElfAlignment({ root }).length, 1)
+	assert.equal(ELF_ALIGNMENT_ALLOWLIST.length, 2)
+})
 
 function workspace(t) {
 	const root = mkdtempSync(join(tmpdir(), 'android-runtime-'))

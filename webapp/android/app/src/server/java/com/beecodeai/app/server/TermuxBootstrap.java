@@ -8,6 +8,7 @@ import android.util.Log;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,6 +46,11 @@ final class TermuxBootstrap {
     static final String TERMUX_PREFIX_PATH = "data/data/com.termux/files/usr";
     private static final String TERMUX_HOME_PATH = "data/data/com.termux/files/home";
     private static final long SECOND_STAGE_TIMEOUT_SECONDS = 120;
+    /**
+     * 首次解包后固定的国内镜像条目名（来自 bootstrap 自带的 etc/termux/mirrors/chinese_mainland）。
+     * 各镜像的 MAIN 路径格式不同（aliyun 没有 /apt/，BFSU/USTC/TUNA 有），只读条目里的 MAIN，不手拼。
+     */
+    private static final String MIRROR_FILE = "mirrors.aliyun.com";
 
     interface Logger {
         void log(String line);
@@ -111,12 +117,54 @@ final class TermuxBootstrap {
             if (!temp.renameTo(rootfs)) throw new IOException("cannot install " + rootfs);
             logger.log("termux: bootstrap " + version + " 解包完成（" + count + " 个文件，"
                     + (System.currentTimeMillis() - started) + " ms）");
+            // 首次解包时固定国内镜像；已有用户环境（含用户自己改过的源）不动。
+            configureMirror(rootfs, logger);
         } catch (IOException error) {
             deleteTree(temp);
             throw error;
         }
         ensureSecondStage(runtimeRoot, rootfs, dataRoot, logger);
         return prefix;
+    }
+
+    /**
+     * 固定国内镜像：读 bootstrap 镜条目里的 MAIN 写 sources.list。
+     * 配合 App 注入的 TERMUX_PKG_NO_MIRROR_SELECT=1，pkg 不会再测速改选到不可达镜像。
+     */
+    private static void configureMirror(File rootfs, Logger logger) {
+        File prefix = new File(rootfs, TERMUX_PREFIX_PATH);
+        File mirror = new File(prefix, "etc/termux/mirrors/chinese_mainland/" + MIRROR_FILE);
+        if (!mirror.isFile()) {
+            logger.log("termux: 缺少镜像条目 " + MIRROR_FILE + "，保持 bootstrap 默认源");
+            return;
+        }
+        String main = null;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(mirror), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String trimmed = line.trim();
+                if (!trimmed.startsWith("MAIN=")) continue;
+                main = trimmed.substring("MAIN=".length()).trim();
+                if (main.length() >= 2 && main.startsWith("\"") && main.endsWith("\"")) {
+                    main = main.substring(1, main.length() - 1);
+                }
+                break;
+            }
+        } catch (IOException error) {
+            logger.log("termux: 读镜像条目失败 " + error);
+            return;
+        }
+        if (main == null || !main.startsWith("https://")) {
+            logger.log("termux: 镜像条目没有可用的 MAIN，保持默认源");
+            return;
+        }
+        try {
+            writeText(new File(prefix, "etc/apt/sources.list"), "deb " + main + " stable main\n");
+            logger.log("termux: pkg 源固定为 " + main);
+        } catch (IOException error) {
+            logger.log("termux: 写 sources.list 失败 " + error);
+        }
     }
 
     /** second stage 只跑一次：用独立 marker 记录，失败也记下来（apt 之后仍会补 configure）。 */
