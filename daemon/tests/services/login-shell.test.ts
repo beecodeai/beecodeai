@@ -740,12 +740,39 @@ describe('mergeProductPath', () => {
     ])
   })
 
-  it('Android 命令环境用用户前缀的 PREFIX，登录 rc 的 seed 不受影响', () => {
+  it('返回给 worker/命令的环境用用户前缀的 PREFIX，采集 seed 不变', () => {
     const userPrefix = '/data/user/0/app/files/data/termux/rootfs/data/data/com.termux/files/usr'
-    const core = { PREFIX: '/data/user/0/app/files/runtime/usr', PATH: '/system/bin' }
-    expect(withUserCommandPrefix(core, 'android', userPrefix).PREFIX).toBe(userPrefix)
-    expect(withUserCommandPrefix(core, 'android', undefined)).toEqual(core)
-    expect(withUserCommandPrefix(core, 'linux', userPrefix)).toEqual(core)
+    const collected = { PREFIX: '/data/user/0/app/files/runtime/usr', PATH: '/system/bin' }
+    expect(withUserCommandPrefix(collected, 'android', userPrefix).PREFIX).toBe(userPrefix)
+    expect(withUserCommandPrefix(collected, 'android', undefined)).toEqual(collected)
+    expect(withUserCommandPrefix(collected, 'linux', userPrefix)).toEqual(collected)
+  })
+
+  it('登录协议在执行命令前把 PREFIX 切到用户前缀，rc 阶段不受影响', () => {
+    // 协议脚本必须把 export 放在每个分支的 exec 之前：bash 先以登录 shell source 核心 rc，
+    // 之后才切 PREFIX；启动环境（seed）不变。
+    const pattern =
+      /; if \[ -n "\$\{BEE_TERMUX_USER_PREFIX:-\}" \]; then PREFIX=\$BEE_TERMUX_USER_PREFIX; export PREFIX; fi; exec /g
+    expect(BASH_LOGIN_EXEC_SCRIPT.match(pattern)?.length).toBe(4)
+    expect(BASH_LOGIN_EXEC_SCRIPT).not.toContain('exec "$@" &&')
+    // 环境 seed 不能预先改 PREFIX：登录 shell 的 rc 依赖核心 PREFIX。
+    const seed = buildLoginSeed({
+      platform: 'android',
+      sourceEnv: {
+        HOME: '/data/user/0/app/files/data/home',
+        USER: 'beecodeai',
+        LOGNAME: 'beecodeai',
+        SHELL: '/data/user/0/app/files/runtime/usr/bin/bash',
+        PATH: '/system/bin',
+        PREFIX: '/data/user/0/app/files/runtime/usr',
+        BEE_TERMUX_USER_PREFIX:
+          '/data/user/0/app/files/data/termux/rootfs/data/data/com.termux/files/usr',
+      },
+    })
+    expect(seed.PREFIX).toBe('/data/user/0/app/files/runtime/usr')
+    expect(seed.BEE_TERMUX_USER_PREFIX).toBe(
+      '/data/user/0/app/files/data/termux/rootfs/data/data/com.termux/files/usr',
+    )
   })
 
   it('prepends the Windows product root, Git for Windows dirs and known engine dirs, keeping the semicolon separator', () => {

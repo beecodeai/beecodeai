@@ -30,8 +30,26 @@ function systemLoginPath(platform: NodeJS.Platform): string {
   }
   return SYSTEM_LOGIN_PATH
 }
+/**
+ * 固定的 bash 登录协议：先让 bash 以登录 shell 头衔执行，source 完核心 rc 后，
+ * 在 exec 用户命令前把 PREFIX 切到用户前缀（仅 Android，BEE_TERMUX_USER_PREFIX 只在 Android 存在）。
+ *
+ * 不能改启动环境里的 PREFIX：核心 /etc/profile 与 bash.bashrc 用 $PREFIX source profile.d 与补全，
+ * 换了就会 source 用户前缀的 rc，是行为变化。命令阶段才切，用户/AI 脚本写 $PREFIX 落到用户前缀；
+ * 核心程序在被 exec 时由预载库切回核心环境。
+ */
+const COMMAND_PREFIX_EXPORT =
+  'if [ -n "${BEE_TERMUX_USER_PREFIX:-}" ]; then PREFIX=$BEE_TERMUX_USER_PREFIX; export PREFIX; fi; '
 export const BASH_LOGIN_EXEC_SCRIPT =
-  'case "$1" in --stdout-stderr-fd3-fd4) shift; exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; exec "$@" ;; --) shift; exec "$@" ;; *) exit 64 ;; esac'
+  'case "$1" in --stdout-stderr-fd3-fd4) shift; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" ;; --) shift; ' +
+  COMMAND_PREFIX_EXPORT +
+  'exec "$@" ;; *) exit 64 ;; esac'
 
 /** Product-owned bin directory that must lead PATH, before user/rc entries. */
 export function productBinDir(platform: NodeJS.Platform, home: string = homedir()): string {
@@ -228,20 +246,6 @@ export function buildLoginShellInvocation(options: {
 
 export type LoginShellOutputHandler = (chunk: Buffer) => void
 
-/**
- * Android：命令环境把 PREFIX 换成用户前缀，用户/AI 脚本写 $PREFIX 才落到用户前缀。
- * 登录 shell 的 rc 仍用核心 PREFIX（seed 来自 daemon 进程环境，不经过这里）；
- * 核心程序在 exec 入口由预载库切回核心环境。
- */
-export function withUserCommandPrefix<T extends Record<string, string | undefined>>(
-  env: T,
-  platform: NodeJS.Platform = process.platform,
-  userPrefix: string | undefined = process.env.BEE_TERMUX_USER_PREFIX,
-): T {
-  if (platform !== 'android' || !userPrefix) return env
-  return { ...env, PREFIX: userPrefix }
-}
-
 export async function runLoginShellCommand(options: {
   cwd: string
   command: string
@@ -346,6 +350,22 @@ const loginEnvironmentManager = new LoginEnvironmentManager({
   collect: ({ cwd, key }) => collectLoginEnvironment(cwd, buildLoginSeed(), key),
   fingerprint: ({ cwd }) => createLoginEnvironmentFingerprint(cwd),
 })
+
+/**
+ * Android 上把给「使用者」用的环境里的 PREFIX 换成用户前缀。
+ *
+ * 只处理采集完成后的返回值（worker / Agent shell / 命令环境），不改采集时的 seed：
+ * 采集用的登录 shell 仍以核心 PREFIX 启动，source 的是核心 profile/profile.d/bash.bashrc。
+ * runLoginShellProcess 的命令另有登录协议（BASH_LOGIN_EXEC_SCRIPT）在 exec 前切 PREFIX。
+ */
+export function withUserCommandPrefix<T extends Record<string, string | undefined>>(
+  env: T,
+  platform: NodeJS.Platform = process.platform,
+  userPrefix: string | undefined = process.env.BEE_TERMUX_USER_PREFIX,
+): T {
+  if (platform !== 'android' || !userPrefix) return env
+  return { ...env, PREFIX: userPrefix }
+}
 
 export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string, string>>> {
   return loginEnvironmentManager.getGlobal(cwd).then(withUserCommandPrefix)
@@ -638,13 +658,11 @@ export function runLoginShellProcess(options: LoginShellProcessOptions): Promise
 export function runLoginShellProcess(
   options: LoginShellProcessOptions,
 ): Promise<Buffer | LoginShellCommandOutput> {
-  const environment = (
-    options.resolvedEnv
-      ? Promise.resolve(options.resolvedEnv)
-      : options.env
-        ? collectLoginEnvironment(options.cwd, options.env)
-        : getLoginEnvironment(options.cwd)
-  ).then(withUserCommandPrefix)
+  const environment = options.resolvedEnv
+    ? Promise.resolve(options.resolvedEnv)
+    : options.env
+      ? collectLoginEnvironment(options.cwd, options.env)
+      : getLoginEnvironment(options.cwd)
   const captureStdout = options.captureStdout ?? false
   const captureStderr = options.captureStderr ?? false
   const pipeStdout = captureStdout || options.onStdout !== undefined
