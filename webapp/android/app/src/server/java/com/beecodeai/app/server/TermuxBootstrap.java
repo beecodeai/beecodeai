@@ -1,0 +1,290 @@
+package com.beecodeai.app.server;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.system.Os;
+import android.util.Log;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * 内置 Termux bootstrap 的首次解包。
+ *
+ * APK 里带的是 Termux 官方 bootstrap zip（约 33 MB，解包约 91 MB）；它只解包一次到
+ * {@code <dataRoot>/termux/rootfs}，之后用户/AI 用 pkg/apt 装的包都进这个前缀，核心运行时
+ * 目录保持不变。解包完成后跑 Termux 的 second-stage 脚本（执行 bootstrap 包的 postinst），
+ * 否则 ca-certificates 之类的包是"未配置"状态，apt 装新包时会先失败。
+ *
+ * 升级策略：marker 里记 bootstrap 版本；版本不同不覆盖用户前缀（覆盖会丢用户装的包和
+ * dpkg 数据库），只在日志里写明保留旧环境。首次解包用临时目录 + rename，失败不会留下
+ * 半棵树。
+ */
+final class TermuxBootstrap {
+    private static final String TAG = "BeeServerRuntime";
+    private static final String ASSET_ZIP = "termux-bootstrap.zip";
+    private static final String ASSET_VERSION = "termux-bootstrap.version";
+    /** rootfs 里 Termux 前缀的相对路径（也是 termux-exec 认的假前缀）。 */
+    static final String TERMUX_PREFIX_PATH = "data/data/com.termux/files/usr";
+    private static final String TERMUX_HOME_PATH = "data/data/com.termux/files/home";
+    private static final long SECOND_STAGE_TIMEOUT_SECONDS = 120;
+
+    interface Logger {
+        void log(String line);
+    }
+
+    private TermuxBootstrap() {}
+
+    static File termuxDir(File dataRoot) {
+        return new File(dataRoot, "termux");
+    }
+
+    static File rootfsDir(File dataRoot) {
+        return new File(termuxDir(dataRoot), "rootfs");
+    }
+
+    static File userPrefix(File dataRoot) {
+        return new File(rootfsDir(dataRoot), TERMUX_PREFIX_PATH);
+    }
+
+    /**
+     * 确保用户 Termux 环境已解包；返回用户前缀目录（失败抛 IOException）。
+     * 已经有可用环境时直接返回，不做任何覆盖。
+     */
+    static File ensureInstalled(Context context, File dataRoot, File runtimeRoot, Logger logger) throws IOException {
+        String version = readAssetText(context, ASSET_VERSION).trim();
+        if (version.isEmpty()) throw new IOException("缺少 " + ASSET_VERSION + " 资产");
+        File rootfs = rootfsDir(dataRoot);
+        File prefix = userPrefix(dataRoot);
+        File marker = new File(rootfs, ".installed");
+        String installed = readText(marker);
+
+        if (rootfs.isDirectory()) {
+            boolean complete = new File(prefix, "bin/bash").isFile();
+            if (version.equals(installed)) return prefix;
+            if (complete) {
+                if (installed.isEmpty()) writeText(marker, version + "\n");
+                logger.log("termux: 已有用户环境（" + (installed.isEmpty() ? "unknown" : installed)
+                        + "），保留用户已装包，不重新解包 " + version);
+                return prefix;
+            }
+            logger.log("termux: 发现不完整的用户环境，重新解包");
+            deleteTree(rootfs);
+        }
+
+        File termux = termuxDir(dataRoot);
+        if (!termux.isDirectory() && !termux.mkdirs()) throw new IOException("cannot create " + termux);
+        File temp = new File(termux, "rootfs.tmp-" + System.currentTimeMillis());
+        deleteTree(temp);
+        if (!temp.mkdirs()) throw new IOException("cannot create " + temp);
+        long started = System.currentTimeMillis();
+        try {
+            File tempPrefix = new File(temp, TERMUX_PREFIX_PATH);
+            int count = unzip(context, tempPrefix);
+            createSymlinks(tempPrefix, logger);
+            writeText(new File(temp, ".installed"), version + "\n");
+            if (rootfs.exists() && !deleteTree(rootfs)) throw new IOException("cannot remove " + rootfs);
+            if (!temp.renameTo(rootfs)) throw new IOException("cannot install " + rootfs);
+            logger.log("termux: bootstrap " + version + " 解包完成（" + count + " 个文件，"
+                    + (System.currentTimeMillis() - started) + " ms）");
+        } catch (IOException error) {
+            deleteTree(temp);
+            throw error;
+        }
+        runSecondStage(runtimeRoot, rootfs, dataRoot, logger);
+        return prefix;
+    }
+
+    private static String readAssetText(Context context, String name) throws IOException {
+        AssetManager assets = context.getAssets();
+        try (InputStream in = assets.open(name)) {
+            return new String(readAll(in), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static int unzip(Context context, File prefix) throws IOException {
+        if (!prefix.isDirectory() && !prefix.mkdirs()) throw new IOException("cannot create " + prefix);
+        int count = 0;
+        byte[] buffer = new byte[128 * 1024];
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(
+                context.getAssets().open(ASSET_ZIP), 128 * 1024))) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (name.isEmpty()) continue;
+                if (name.startsWith("/") || name.split("/").length > 0 && containsParent(name)) {
+                    throw new IOException("bootstrap 里有非法路径：" + name);
+                }
+                File out = new File(prefix, name);
+                if (entry.isDirectory()) {
+                    mkdirs(out, true);
+                    continue;
+                }
+                mkdirs(out.getParentFile(), true);
+                try (OutputStream stream = new FileOutputStream(out)) {
+                    int length;
+                    while ((length = zip.read(buffer)) > 0) stream.write(buffer, 0, length);
+                }
+                boolean executable = name.startsWith("bin/") || name.startsWith("libexec/");
+                Os.chmod(out.getAbsolutePath(), executable ? 0700 : 0600);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean containsParent(String name) {
+        for (String part : name.split("/")) {
+            if (part.equals("..")) return true;
+        }
+        return false;
+    }
+
+    /** SYMLINKS.txt 每行是 "target←link"（link 相对 prefix，可能带 ./）。 */
+    private static void createSymlinks(File prefix, Logger logger) {
+        File links = new File(prefix, "SYMLINKS.txt");
+        if (!links.isFile()) {
+            logger.log("termux: 没有 SYMLINKS.txt，跳过符号链接");
+            return;
+        }
+        int created = 0;
+        int failed = 0;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                Files.newInputStream(links.toPath()), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                int split = line.indexOf('\u2190');
+                if (split <= 0) continue;
+                String target = line.substring(0, split);
+                String linkPath = line.substring(split + 1);
+                if (target.startsWith("/") || linkPath.startsWith("/") || linkPath.contains("..")) continue;
+                if (linkPath.startsWith("./")) linkPath = linkPath.substring(2);
+                File link = new File(prefix, linkPath);
+                mkdirs(link.getParentFile(), true);
+                try {
+                    if (link.exists()) Files.delete(link.toPath());
+                    Os.symlink(target, link.getAbsolutePath());
+                    created++;
+                } catch (Exception error) {
+                    failed++;
+                    if (failed <= 3) Log.w(TAG, "termux: cannot symlink " + linkPath + " -> " + target, error);
+                }
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "termux: read SYMLINKS.txt failed", error);
+        }
+        logger.log("termux: 符号链接 " + created + " 个" + (failed == 0 ? "" : "，失败 " + failed));
+    }
+
+    private static void mkdirs(File dir, boolean chmod) throws IOException {
+        if (dir == null) return;
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
+        if (chmod) Os.chmod(dir.getAbsolutePath(), 0700);
+    }
+
+    /**
+     * Termux 的 second stage：执行 bootstrap 包里的 postinst。失败只记日志，不阻断启动；
+     * apt 装包时 dpkg 仍会补跑未配置的包。
+     */
+    private static void runSecondStage(File runtimeRoot, File rootfs, File dataRoot, Logger logger) {
+        File script = new File(rootfs, TERMUX_PREFIX_PATH + "/etc/termux/termux-bootstrap/second-stage/termux-bootstrap-second-stage.sh");
+        File proot = new File(runtimeRoot, "usr/bin/proot");
+        File loader = new File(runtimeRoot, "usr/libexec/proot/loader");
+        if (!script.isFile()) {
+            logger.log("termux: 没有 second-stage 脚本，跳过");
+            return;
+        }
+        if (!proot.isFile() || !loader.isFile()) {
+            logger.log("termux: 缺 proot/loader，跳过 second stage");
+            return;
+        }
+        List<String> command = new ArrayList<>();
+        command.add(proot.getAbsolutePath());
+        command.add("--kill-on-exit");
+        command.add("-r");
+        command.add(rootfs.getAbsolutePath());
+        for (String dir : new String[]{"/system", "/dev", "/proc", "/sys", "/apex", "/vendor", "/product", "/odm"}) {
+            command.add("-b");
+            command.add(dir + ":" + dir);
+        }
+        File hostHome = new File(dataRoot, "home");
+        hostHome.mkdirs();
+        command.add("-b");
+        command.add(hostHome.getAbsolutePath() + ":/" + TERMUX_HOME_PATH);
+        command.add("-w");
+        command.add("/");
+        command.add("/" + TERMUX_PREFIX_PATH + "/etc/termux/termux-bootstrap/second-stage/termux-bootstrap-second-stage.sh");
+
+        ProcessBuilder builder = new ProcessBuilder(command);
+        // 只去掉宿主侧会干扰 guest 的两个变量，其余环境（ANDROID_* 等）保留：proot 启动期要用。
+        builder.environment().remove("LD_PRELOAD");
+        builder.environment().remove("LD_LIBRARY_PATH");
+        builder.environment().put("PROOT_LOADER", loader.getAbsolutePath());
+        builder.environment().put("PROOT_TMP_DIR", new File(dataRoot, "tmp").getAbsolutePath());
+        builder.environment().put("PATH", "/" + TERMUX_PREFIX_PATH + "/bin:/system/bin");
+        builder.environment().put("PREFIX", "/" + TERMUX_PREFIX_PATH);
+        builder.environment().put("HOME", "/" + TERMUX_HOME_PATH);
+        builder.environment().put("TMPDIR", "/" + TERMUX_PREFIX_PATH + "/tmp");
+        builder.environment().put("LANG", "en_US.UTF-8");
+        builder.redirectErrorStream(true);
+        File output = new File(dataRoot, "termux-second-stage.log");
+        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(output));
+        try {
+            Process process = builder.start();
+            if (!process.waitFor(SECOND_STAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                logger.log("termux: second stage 超时（" + SECOND_STAGE_TIMEOUT_SECONDS + "s），已放弃");
+                return;
+            }
+            logger.log("termux: second stage 结束，退出码 " + process.exitValue()
+                    + "（输出见 " + output.getName() + "）");
+        } catch (Throwable error) {
+            logger.log("termux: second stage 启动失败 " + error);
+        }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8 * 1024];
+        int length;
+        while ((length = in.read(buffer)) > 0) out.write(buffer, 0, length);
+        return out.toByteArray();
+    }
+
+    static String readText(File file) {
+        if (!file.isFile()) return "";
+        try {
+            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+        } catch (IOException error) {
+            return "";
+        }
+    }
+
+    private static void writeText(File file, String content) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(file, false)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static boolean deleteTree(File file) {
+        if (file == null || !file.exists()) return true;
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
+        return file.delete();
+    }
+}

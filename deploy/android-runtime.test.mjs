@@ -9,11 +9,19 @@ import {
 	normalizeAssetName,
 	parseDebFileList,
 	parseDebFileName,
+	readZipEntries,
 	sha256File,
 	verifyAssets,
+	verifyBootstrapZip,
 	verifyPrebuilt,
 	verifyRuntime,
 } from './android-runtime/build.mjs'
+
+/** 最小 bootstrap zip（4 个条目，stored）：用例只关心条目与权限位，不关心真实内容。 */
+const BOOTSTRAP_ZIP = Buffer.from(
+	'UEsDBBQAAAAAAAAAIQAAAAAAAAAAAAAAAAAMAAAAU1lNTElOS1MudHh0UEsDBBQAAAAAAAAAIQDcggW+BAAAAAQAAAAIAAAAYmluL2Jhc2hiYXNoUEsDBBQAAAAAAAAAIQDWtAPOAwAAAAMAAAAHAAAAYmluL2FwdGFwdFBLAwQUAAAAAAAAACEAj5EulAQAAAAEAAAACAAAAGJpbi9kcGtnZHBrZ1BLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAACAgQAAAABTWU1MSU5LUy50eHRQSwECFAMUAAAAAAAAACEA3IIFvgQAAAAEAAAACAAAAAAAAAAAAAAAwIEqAAAAYmluL2Jhc2hQSwECFAMUAAAAAAAAACEA1rQDzgMAAAADAAAABwAAAAAAAAAAAAAAwIFUAAAAYmluL2FwdFBLAQIUAxQAAAAAAAAAIQCPkS6UBAAAAAQAAAAIAAAAAAAAAAAAAADAgXwAAABiaW4vZHBrZ1BLBQYAAAAABAAEANsAAACmAAAAAAA=',
+	'base64',
+)
 
 /** verifyRuntime 的 lock 最小夹具：这一组用例只关心其它校验，vision 模型用空列表。 */
 const EMPTY_VISION_LOCK = { vision: { models: [] } }
@@ -38,8 +46,15 @@ function makeAssets(t) {
 	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'pi-bytes', 0o644)
 	write(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
 	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
+	write(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip'), BOOTSTRAP_ZIP)
 	const lock = {
 		schemaVersion: 1,
+		termuxBootstrap: {
+			version: 'test',
+			file: 'bootstrap-aarch64.zip',
+			size: BOOTSTRAP_ZIP.length,
+			sha256: sha256File(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip')),
+		},
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
 		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
@@ -56,6 +71,18 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	assert.equal(result.debs.length, 1)
 	assert.ok(result.piPath.endsWith('pi-1.4.0-node_modules.tar.zst'))
 	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
+	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64.zip'))
+})
+
+test('verifyBootstrapZip 校验必需条目与权限位', (t) => {
+	const root = workspace(t)
+	const path = join(root, 'bootstrap.zip')
+	writeFileSync(path, BOOTSTRAP_ZIP)
+	assert.equal(verifyBootstrapZip({ path }).entries, 4)
+
+	const missing = join(root, 'missing.zip')
+	writeFileSync(missing, Buffer.from('not a zip'))
+	assert.throws(() => readZipEntries(Buffer.from('not a zip')), /EOCD/)
 })
 
 test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build-info）', (t) => {

@@ -1,5 +1,12 @@
 {
   "schemaVersion": 1,
+  "termuxBootstrap": {
+    "version": "2026.11.15-r1+apt.android-7",
+    "file": "bootstrap-aarch64.zip",
+    "size": 33148806,
+    "sha256": "388acf91cc247e7062d80cd8aa791fe72f360515fb78dc54ff45742120facae7",
+    "unpackedSize": 91268161
+  },
   "termux": {
     "source": "https://packages.termux.dev/apt/termux-main",
     "architecture": "aarch64",
@@ -1369,17 +1376,17 @@
     ]
   },
   "prebuilt": {
-    "source": "deploy/android-runtime/native\uff08\u7531 build-termux-exec.mjs \u4ece termux-exec 2.5.0 + bee-exec-foreign.c \u91cd\u5efa\uff09",
+    "source": "deploy/android-runtime/native（由 build-termux-exec.mjs 从 termux-exec 2.5.0 + bee-exec-foreign.c + bee-prefix.c 重建）",
     "files": [
       {
         "file": "libtermux-exec-direct-ld-preload.so",
-        "size": 63288,
-        "sha256": "233d8a07b11d9b350cd42684ea601e0592a804ca69f17fa19515ca4876ec8c67"
+        "size": 83216,
+        "sha256": "24440a55b98d289ae63b831d4dbead9a9123ff1574f53fabc9cfeb85781233cb"
       },
       {
         "file": "linux-run",
-        "size": 16248,
-        "sha256": "04f303ab1097c55ec438a38e9fc079ca6afdc9e2ceb19419f10642d0a19b8284"
+        "size": 35432,
+        "sha256": "70e23f288f3f099a95bb7311d6dab08b79b763f5d7622f2e78a1183e5aa48b2f"
       }
     ]
   }

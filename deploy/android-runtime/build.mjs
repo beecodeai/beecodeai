@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -128,7 +128,7 @@ export function readLock(repoRoot = REPO_ROOT) {
 	const path = join(repoRoot, 'deploy/android-runtime/packages.lock.json')
 	const lock = JSON.parse(readFileSync(path, 'utf8'))
 	if (lock.schemaVersion !== 1) fail(`packages.lock.json schemaVersion 不支持：${lock.schemaVersion}`)
-	for (const key of ['termux', 'pi', 'meilisearch', 'vision', 'sysroot']) {
+	for (const key of ['termux', 'pi', 'meilisearch', 'vision', 'sysroot', 'termuxBootstrap']) {
 		if (!lock[key]) fail(`packages.lock.json 缺少 ${key} 段`)
 	}
 	return lock
@@ -138,6 +138,56 @@ export function readLock(repoRoot = REPO_ROOT) {
  * 按 lock 校验本地资产目录。所有问题一次列全，避免"改一个再跑一次"。
  * 返回解包/拷贝要用的绝对路径。
  */
+/**
+ * 读 zip 的中央目录，返回 名称 → unix 权限位（来自 external attributes）。
+ *
+ * bootstrap 是 Termux 官方产物（3.7k 条目、33 MB），只用来做构建期校验：
+ * 必需条目、权限位、路径不带 ..，不在这里解压。
+ */
+export function readZipEntries(buffer) {
+	let eocd = -1
+	for (let index = buffer.length - 22; index >= Math.max(0, buffer.length - 65557); index--) {
+		if (buffer.readUInt32LE(index) === 0x06054b50) {
+			eocd = index
+			break
+		}
+	}
+	if (eocd < 0) fail('bootstrap zip 里找不到 EOCD（不是合法 zip）')
+	const count = buffer.readUInt16LE(eocd + 10)
+	const offset = buffer.readUInt32LE(eocd + 16)
+	const entries = new Map()
+	let cursor = offset
+	for (let index = 0; index < count; index++) {
+		if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) {
+			fail('bootstrap zip 中央目录损坏（第 ' + index + ' 条）')
+		}
+		const external = buffer.readUInt32LE(cursor + 38)
+		const nameLength = buffer.readUInt16LE(cursor + 28)
+		const extraLength = buffer.readUInt16LE(cursor + 30)
+		const commentLength = buffer.readUInt16LE(cursor + 32)
+		const name = buffer.toString('utf8', cursor + 46, cursor + 46 + nameLength)
+		entries.set(name, (external >>> 16) & 0o7777)
+		cursor += 46 + nameLength + extraLength + commentLength
+	}
+	return entries
+}
+
+export function verifyBootstrapZip({ path }) {
+	const entries = readZipEntries(readFileSync(path))
+	const required = ['SYMLINKS.txt', 'bin/bash', 'bin/apt', 'bin/dpkg']
+	for (const name of required) {
+		if (!entries.has(name)) fail('bootstrap zip 缺少必需条目：' + name)
+	}
+	for (const name of entries.keys()) {
+		if (name.startsWith('/') || name.split('/').includes('..')) {
+			fail('bootstrap zip 里有非法路径：' + name)
+		}
+	}
+	const bashMode = entries.get('bin/bash')
+	if ((bashMode & 0o100) === 0) fail('bootstrap zip 里 bin/bash 没有可执行位（mode ' + bashMode.toString(8) + '）')
+	return { entries: entries.size }
+}
+
 export function verifyAssets({ assetsDir, lock }) {
 	const problems = []
 	const debs = []
@@ -222,6 +272,20 @@ export function verifyAssets({ assetsDir, lock }) {
 		sysrootDebs.push({ ...entry, path })
 	}
 
+	const bootstrapPath = join(assetsDir, 'bootstrap', lock.termuxBootstrap.file)
+	if (!existsSync(bootstrapPath)) {
+		problems.push('缺少 Termux bootstrap：bootstrap/' + lock.termuxBootstrap.file)
+	} else {
+		const size = statSync(bootstrapPath).size
+		if (size !== lock.termuxBootstrap.size) {
+			problems.push('bootstrap 大小不符：期望 ' + lock.termuxBootstrap.size + ' 实际 ' + size)
+		} else if (sha256File(bootstrapPath) !== lock.termuxBootstrap.sha256) {
+			problems.push('bootstrap sha256 不符：bootstrap/' + lock.termuxBootstrap.file)
+		} else {
+			verifyBootstrapZip({ path: bootstrapPath })
+		}
+	}
+
 	if (problems.length > 0) {
 		fail(
 			[
@@ -234,7 +298,7 @@ export function verifyAssets({ assetsDir, lock }) {
 			].join('\n'),
 		)
 	}
-	return { debs, piPath, meiliBinary, visionModels, sysrootDebs }
+	return { debs, piPath, meiliBinary, visionModels, sysrootDebs, bootstrapPath }
 }
 
 function run(command, args, options = {}) {
@@ -801,6 +865,12 @@ export function assemble({
 
 	log(`资产目录：${assetsDir}`)
 	const assets = verifyAssets({ assetsDir, lock })
+	// bootstrap 放进 assets 根（不是 runtime/ 里）：安装器从 APK assets 直接解压，不进 manifest，
+	// 免得每次首装多复制一份 33 MB。版本文件用来判断要不要重新解包。
+	const assetRoot = dirname(runtimeRoot)
+	copyFileSync(assets.bootstrapPath, join(assetRoot, 'termux-bootstrap.zip'))
+	writeFileSync(join(assetRoot, 'termux-bootstrap.version'), `${lock.termuxBootstrap.version}\n`)
+	log(`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.size / 1024 / 1024)} MB）`)
 	rmSync(runtimeRoot, { recursive: true, force: true })
 	mkdirSync(runtimeRoot, { recursive: true })
 

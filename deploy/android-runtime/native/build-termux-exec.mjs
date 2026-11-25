@@ -96,6 +96,9 @@ const common = [
 	...defines,
 ]
 
+// Android 15 的 16 KB 页设备要求所有随包 .so 按 0x4000 对齐。
+const pageAlign = ['-Wl,-z,max-page-size=16384']
+
 const sources = [
 	'lib/termux-exec_nos_c/tre/src/TermuxExecLibraryConfig.c',
 	'lib/termux-exec_nos_c/tre/src/termux/api/termux_exec/service/ld_preload/TermuxExecLDPreload.c',
@@ -112,22 +115,27 @@ sources.forEach((file, index) => {
 })
 const bee = join(work, 'obj/bee.o')
 run(clang, ['-c', ...common, '-fvisibility=hidden', '-o', bee, join(HERE, 'bee-exec-foreign.c')])
+// 前缀重定向要导出 libc 符号（open/stat/...）供动态链接器拦截，不能用 hidden。
+const beePrefix = join(work, 'obj/bee-prefix.o')
+run(clang, ['-c', ...common, '-fvisibility=default', '-o', beePrefix, join(HERE, 'bee-prefix.c')])
 
 const archive = join(work, 'libtermux-exec_nos_c_tre.a')
 run(ar, ['rcs', archive, ...objects])
 
 run(clang, [
 	...common,
+	...pageAlign,
 	'-shared',
 	'-fvisibility=hidden',
 	'-o', join(out, 'libtermux-exec-direct-ld-preload.so'),
 	join(source, 'app/termux-exec-direct-ld-preload/src/termux/api/termux_exec/service/ld_preload/direct/TermuxExecDirectLDPreloadEntryPoint.c'),
 	bee,
+	beePrefix,
 	'-Wl,--exclude-libs=ALL',
 	archive,
 	join(termuxCore, 'lib/libtermux-core_nos_c_tre.a'),
 ])
-run(clang, ['--target=aarch64-linux-android26', '-O2', '-I', HERE, '-o', join(out, 'linux-run'), join(HERE, 'linux-run.c'), bee])
+run(clang, ['--target=aarch64-linux-android26', '-O2', '-I', HERE, ...pageAlign, '-o', join(out, 'linux-run'), join(HERE, 'linux-run.c'), bee, beePrefix])
 run(strip, ['--strip-unneeded', join(out, 'libtermux-exec-direct-ld-preload.so'), join(out, 'linux-run')])
 chmodSync(join(out, 'linux-run'), 0o755)
 chmodSync(join(out, 'libtermux-exec-direct-ld-preload.so'), 0o755)

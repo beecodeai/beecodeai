@@ -23,6 +23,7 @@
  */
 
 #include "bee-exec-foreign.h"
+#include "bee-prefix.h"
 
 #include <elf.h>
 #include <errno.h>
@@ -54,6 +55,9 @@ typedef enum {
 	BEE_GLIBC = 1,
 	BEE_GO_STATIC = 2,
 	BEE_STATIC = 3,
+	/* 用户 Termux 前缀下的程序：apt/dpkg 与静态 ELF 走 proot，动态程序原生。 */
+	BEE_USER_PKG = 4,
+	BEE_USER_STATIC = 5,
 } BeeKind;
 
 /* 缓存里连「为什么是 NONE」一起记：约定目录只覆盖 no-clue，不能覆盖 android-note / 其它解释器。 */
@@ -64,12 +68,18 @@ typedef enum {
 	BEE_CODE_NONE_ANDROID_NOTE = 4,
 	BEE_CODE_NONE_OTHER_INTERP = 5,
 	BEE_CODE_NONE_NO_CLUE = 6,
+	BEE_CODE_USER_PKG = 7,
+	BEE_CODE_USER_STATIC = 8,
+	BEE_CODE_USER_DYNAMIC = 9,
 } BeeCacheCode;
 
 static int beeCodeFrom(BeeKind kind, const char *reason) {
 	if (kind == BEE_GLIBC) return BEE_CODE_GLIBC;
 	if (kind == BEE_GO_STATIC) return BEE_CODE_GO;
 	if (kind == BEE_STATIC) return BEE_CODE_STATIC;
+	if (kind == BEE_USER_PKG) return BEE_CODE_USER_PKG;
+	if (kind == BEE_USER_STATIC) return BEE_CODE_USER_STATIC;
+	if (kind == BEE_NONE && reason != NULL && strcmp(reason, "user-dynamic") == 0) return BEE_CODE_USER_DYNAMIC;
 	if (reason != NULL && strcmp(reason, "android-note") == 0) return BEE_CODE_NONE_ANDROID_NOTE;
 	if (reason != NULL && strcmp(reason, "other-interp") == 0) return BEE_CODE_NONE_OTHER_INTERP;
 	return BEE_CODE_NONE_NO_CLUE;
@@ -79,6 +89,8 @@ static BeeKind beeKindFromCode(int code) {
 	if (code == BEE_CODE_GLIBC) return BEE_GLIBC;
 	if (code == BEE_CODE_GO) return BEE_GO_STATIC;
 	if (code == BEE_CODE_STATIC) return BEE_STATIC;
+	if (code == BEE_CODE_USER_PKG) return BEE_USER_PKG;
+	if (code == BEE_CODE_USER_STATIC) return BEE_USER_STATIC;
 	return BEE_NONE;
 }
 
@@ -512,10 +524,52 @@ static BeeKind beeClassifyWithElf(const BeeElf *elf, const char **reason) {
 	return BEE_NONE;
 }
 
+/* apt/dpkg 要写文件、跑 maintainer 脚本：只能在用户 rootfs 里执行。 */
+static bool beeIsPackageManager(const char *path) {
+	static const char *names[] = {"apt", "apt-get", "dpkg", "dpkg-deb", NULL};
+	const char *slash = strrchr(path, '/');
+	const char *name = slash == NULL ? path : slash + 1;
+	for (int index = 0; names[index] != NULL; index++) {
+		if (strcmp(name, names[index]) == 0) return true;
+	}
+	return false;
+}
+
+/*
+ * 用户前缀分类：脚本与动态程序原生（路径由前缀重定向、库由 LD_LIBRARY_PATH 处理），
+ * apt/dpkg 与静态 ELF 进 proot。结果按文件身份缓存，判定版本变化整体失效。
+ */
+static BeeKind beeClassifyUser(const char *path) {
+	if (beeIsPackageManager(path)) return BEE_USER_PKG;
+	struct stat info;
+	if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) return BEE_NONE;
+	int code = beeCacheLookup(&info);
+	if (code >= 0) {
+		beeDebug("%s user-cache=%d", path, code);
+		return beeKindFromCode(code);
+	}
+	BeeElf elf;
+	if (!beeElfOpen(path, &elf)) {
+		/* 脚本等非 ELF：shebang 在 exec 入口处理，按原生走。 */
+		beeDebug("%s user-script", path);
+		beeCacheStore(&info, BEE_CODE_USER_DYNAMIC);
+		return BEE_NONE;
+	}
+	char interp[PATH_MAX];
+	const char *interpreter = beeElfInterp(&elf, interp, sizeof(interp));
+	BeeKind kind = interpreter == NULL ? BEE_USER_STATIC : BEE_NONE;
+	const char *reason = kind == BEE_USER_STATIC ? "user-static" : "user-dynamic";
+	beeElfClose(&elf);
+	beeDebug("%s user-class=%d (%s)", path, (int)kind, reason);
+	beeCacheStore(&info, beeCodeFrom(kind, reason));
+	return kind;
+}
+
 static BeeKind beeClassify(const char *path) {
 	const char *prefix = beePrefix();
 	if (beeIsSystemPath(path)) return BEE_NONE;
 	if (prefix != NULL && beePathUnder(path, prefix)) return BEE_NONE;
+	if (beePathUnderUserPrefix(path)) return beeClassifyUser(path);
 
 	bool inLinuxDir = beeUnderLinuxDir(path);
 	struct stat info;
@@ -641,6 +695,192 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	return false;
 }
 
+static char *beeResolveCommand(const char *command, char *buffer, size_t size);
+
+/*
+ * 用户 rootfs 里的 proot：用户用 pkg/apt 装的包、包内脚本都是按 Termux 根
+ * （/data/data/com.termux/files/...）写的，只有把 rootfs 当 / 才成立。
+ * 只用于安装（apt/dpkg）和静态程序；普通动态程序走原生快路径。
+ */
+static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
+	const char *rootfs = beeEnv("BEE_TERMUX_ROOTFS");
+	const char *core = beePrefix();
+	const char *termuxPrefix = "/data/data/com.termux/files/usr";
+	const char *termuxHome = "/data/data/com.termux/files/home";
+	if (rootfs == NULL) {
+		beeError("用户 Termux 环境未就绪（缺少 BEE_TERMUX_ROOTFS），请重新打开 App。");
+		return false;
+	}
+	if (core == NULL) {
+		beeError("运行时前缀未知（缺少 PREFIX），无法启动兼容层。");
+		return false;
+	}
+	if (!beePathUnder(path, rootfs)) {
+		beeError("程序不在用户 Termux 根目录里：%s", path);
+		return false;
+	}
+	char proot[PATH_MAX], loader[PATH_MAX];
+	snprintf(proot, sizeof(proot), "%s/%s", core, BEE_PROOT_NAME);
+	snprintf(loader, sizeof(loader), "%s/%s", core, BEE_LOADER_NAME);
+	if (!beeFileExists(proot)) {
+		beeError("运行时缺少兼容层程序（%s），请升级 App。", proot);
+		return false;
+	}
+	if (!beeFileExists(loader)) {
+		beeError("运行时缺少兼容层加载器（%s），请升级 App。", loader);
+		return false;
+	}
+	if (!beeRefreshRuntime()) return false;
+
+	/* 用户 rootfs 里的 tmp；home 优先把宿主的 data/home 绑进去，工具配置两边一致。 */
+	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX];
+	const char *hostHome = beeEnv("BEE_TERMUX_HOME");
+	int bindHome = hostHome != NULL && beeFileExists(hostHome) ? 1 : 0;
+	if (bindHome) {
+		snprintf(homeBind, sizeof(homeBind), "%s:%s", hostHome, termuxHome);
+	} else {
+		snprintf(homePath, sizeof(homePath), "%s%s", rootfs, termuxHome);
+		mkdir(homePath, 0700);
+	}
+	snprintf(tmpPath, sizeof(tmpPath), "%s%s/tmp", rootfs, termuxPrefix);
+	mkdir(tmpPath, 0700);
+
+	size_t argc = 0;
+	while (argv[argc] != NULL) argc++;
+	size_t capacity = argc + 40;
+	char **next = (char **)calloc(capacity, sizeof(char *));
+	if (next == NULL) {
+		beeError("内存不足，无法启动兼容层。");
+		return false;
+	}
+	size_t count = 0;
+	next[count++] = proot;
+	next[count++] = "--kill-on-exit";
+	next[count++] = "-r";
+	next[count++] = (char *)rootfs;
+	static const char *bindDirs[] = {"/system", "/dev", "/proc", "/sys", "/apex", "/vendor", "/product", "/odm", NULL};
+	for (int index = 0; bindDirs[index] != NULL; index++) {
+		char *bind = (char *)malloc(PATH_MAX + 8);
+		if (bind == NULL) continue;
+		snprintf(bind, PATH_MAX + 8, "%s:%s", bindDirs[index], bindDirs[index]);
+		next[count++] = "-b";
+		next[count++] = bind;
+	}
+	if (bindHome) {
+		next[count++] = "-b";
+		next[count++] = homeBind;
+	}
+	/* rootfs 里的路径：proot 起来后看到的就是 /data/data/...。 */
+	next[count++] = (char *)(path + strlen(rootfs));
+	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
+	next[count] = NULL;
+
+	char **nextEnv = (char **)calloc(24, sizeof(char *));
+	if (nextEnv == NULL) {
+		beeError("内存不足，无法启动兼容层。");
+		return false;
+	}
+	size_t envCount = 0;
+	char loaderEnv[PATH_MAX + 16], tmpEnv[PATH_MAX + 16];
+	snprintf(loaderEnv, sizeof(loaderEnv), "PROOT_LOADER=%s", loader);
+	const char *tmpDir = beeEnv("TMPDIR");
+	if (tmpDir != NULL) {
+		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s", tmpDir);
+	} else {
+		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s/tmp", core);
+	}
+	nextEnv[envCount++] = loaderEnv;
+	nextEnv[envCount++] = tmpEnv;
+	nextEnv[envCount++] = (char *)"PATH=/data/data/com.termux/files/usr/bin:/system/bin";
+	nextEnv[envCount++] = (char *)"PREFIX=/data/data/com.termux/files/usr";
+	nextEnv[envCount++] = (char *)"HOME=/data/data/com.termux/files/home";
+	nextEnv[envCount++] = (char *)"TMPDIR=/data/data/com.termux/files/usr/tmp";
+	nextEnv[envCount++] = (char *)"TERMUX__PREFIX=/data/data/com.termux/files/usr";
+	const char *lang = beeEnv("LANG");
+	if (lang != NULL) {
+		char *entry = (char *)malloc(strlen(lang) + 8);
+		if (entry != NULL) {
+			snprintf(entry, strlen(lang) + 8, "LANG=%s", lang);
+			nextEnv[envCount++] = entry;
+		}
+	}
+	nextEnv[envCount] = NULL;
+
+	beeDebug("exec proot(user): target=%s kind=%d", path, (int)kind);
+	execve(proot, next, nextEnv);
+	beeError("无法启动用户 Termux 环境（proot）：%s", strerror(errno));
+	return false;
+}
+
+static int beeExecScript(const char *path, char *const argv[], char *const envp[]) {
+	char interp[PATH_MAX];
+	if (!beeTermuxShebang(path, interp, sizeof(interp))) return 0;
+	/* shebang 用脚本自己所在前缀的解释器：用户脚本→用户解释器，核心脚本→核心解释器。 */
+	char real[PATH_MAX];
+	const char *base = NULL;
+	const char *user = beeUserPrefix();
+	const char *core = beeCorePrefix();
+	if (user != NULL && beePathUnderPrefix(path, user)) base = user;
+	else if (core != NULL && beePathUnderPrefix(path, core)) base = core;
+	if (base != NULL) {
+		snprintf(real, sizeof(real), "%s%s", base, interp + sizeof(BEE_TERMUX_FAKE_PREFIX) - 1);
+	} else if (!beeMapExecPath(interp, real, sizeof(real))) {
+		return 0;
+	}
+	/* 头行改短可以原地修；改不动就只换解释器，不改文件。 */
+	beeRewriteShebang(path, real);
+	size_t argc = 0;
+	while (argv != NULL && argv[argc] != NULL) argc++;
+	char **next = (char **)calloc(argc + 3, sizeof(char *));
+	if (next == NULL) return -1;
+	next[0] = real;
+	next[1] = (char *)path;
+	for (size_t index = 1; index < argc; index++) next[index + 1] = argv[index];
+	next[argc + 1] = NULL;
+	beeExecNative(real, next, envp, beePathUnderUserPrefix(real));
+	return -1;
+}
+
+/* 用户脚本里 #!/usr/bin/env <cmd>：按 PATH（用户前缀在前）找真实命令再执行。 */
+static int beeExecEnvShebang(const char *path, char *const argv[], char *const envp[]) {
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return 0;
+	char line[512];
+	ssize_t length = read(fd, line, sizeof(line) - 1);
+	close(fd);
+	if (length < 4) return 0;
+	line[length] = '\0';
+	if (line[0] != '#' || line[1] != '!') return 0;
+	char *newline = strchr(line, '\n');
+	if (newline != NULL) *newline = '\0';
+	char *cursor = line + 2;
+	while (*cursor == ' ' || *cursor == '\t') cursor++;
+	if (strncmp(cursor, "/usr/bin/env", 12) != 0) return 0;
+	cursor += 12;
+	while (*cursor == ' ' || *cursor == '\t') cursor++;
+	if (*cursor == '\0' || *cursor == '-') return 0;
+	char command[PATH_MAX];
+	size_t commandLength = 0;
+	while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t' && commandLength + 1 < sizeof(command)) {
+		command[commandLength++] = *cursor++;
+	}
+	command[commandLength] = '\0';
+	if (commandLength == 0) return 0;
+	char resolved[PATH_MAX];
+	const char *found = beeResolveCommand(command, resolved, sizeof(resolved));
+	if (found == NULL) return 0;
+	size_t argc = 0;
+	while (argv != NULL && argv[argc] != NULL) argc++;
+	char **next = (char **)calloc(argc + 3, sizeof(char *));
+	if (next == NULL) return -1;
+	next[0] = (char *)found;
+	next[1] = (char *)path;
+	for (size_t index = 1; index < argc; index++) next[index + 1] = argv[index];
+	next[argc + 1] = NULL;
+	beeExecNative(found, next, envp, beePathUnderUserPrefix(found));
+	return -1;
+}
+
 int beeExecForeignExec(const char *path, char *const argv[], char *const envp[]) {
 	if (path == NULL) return 0;
 	char resolved[PATH_MAX];
@@ -648,7 +888,39 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 		if (realpath(path, resolved) == NULL) return 0;
 		path = resolved;
 	}
-	beeDebug("candidate: %s", path);
+	char target[PATH_MAX];
+	if (!beeMapExecPath(path, target, sizeof(target))) return 0;
+	int mapped = strcmp(target, path) != 0;
+	path = target;
+	beeDebug("candidate: %s%s", path, mapped ? " (mapped)" : "");
+
+	/* 1. 脚本头行写死 Termux 前缀：换成真实解释器执行（能改就把文件头行修好）。 */
+	if (beeExecScript(path, argv, envp) != 0) return -1;
+
+	/* 2. 用户前缀：动态程序原生（用户库路径），apt/dpkg 与静态 ELF 进 proot。 */
+	if (beePathUnderUserPrefix(path)) {
+		if (beeExecEnvShebang(path, argv, envp) != 0) return -1;
+		BeeKind userKind = beeClassifyUser(path);
+		if (userKind == BEE_USER_PKG || userKind == BEE_USER_STATIC) {
+			if (!beeRunProotUser(userKind, path, argv, envp)) {
+				errno = ENOEXEC;
+				return -1;
+			}
+			return -1;
+		}
+		beeExecNative(path, argv, envp, 1);
+		errno = ENOEXEC;
+		return -1;
+	}
+
+	/* 3. 假前缀映射到核心前缀：直接原生执行（核心环境已由 App 注入）。 */
+	if (mapped) {
+		beeExecNative(path, argv, envp, 0);
+		errno = ENOEXEC;
+		return -1;
+	}
+
+	/* 4. 原有外来 Linux 判定保持不变。 */
 	BeeKind kind = beeClassify(path);
 	if (kind == BEE_NONE) return 0;
 	if (!beeRunProot(kind, path, argv, envp)) {
@@ -704,6 +976,18 @@ int beeLinuxRunMain(int argc, char **argv) {
 	for (int index = start; index < argc; index++) childArgv[index - start] = argv[index];
 	childArgv[argc - start] = NULL;
 	childArgv[0] = command;
+	char mapped[PATH_MAX];
+	if (beeMapExecPath(command, mapped, sizeof(mapped))) command = mapped;
+	childArgv[0] = command;
+	if (beePathUnderUserPrefix(command)) {
+		BeeKind userKind = beeClassifyUser(command);
+		if (userKind == BEE_USER_PKG || userKind == BEE_USER_STATIC) {
+			beeRunProotUser(userKind, command, childArgv, environ);
+			return 126;
+		}
+		beeExecNative(command, childArgv, environ, 1);
+		return errno == ENOENT ? 127 : 126;
+	}
 	BeeKind kind = beeClassify(command);
 	if (kind != BEE_NONE) {
 		beeRunProot(kind, command, childArgv, environ);

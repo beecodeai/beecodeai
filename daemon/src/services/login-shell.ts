@@ -16,8 +16,17 @@ export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/
 function systemLoginPath(platform: NodeJS.Platform): string {
   if (platform === 'android') {
     const prefix = process.env.PREFIX
+    // 用户 pkg/apt 装的前缀排核心 bin 之前：核心自带 pkg 脚本但没有 apt，用户 bin 在后时
+    // pkg 会命中核心脚本再失败；用户装的同名工具盖住核心同名命令是 Termux 环境的预期。
+    const userPrefix = process.env.BEE_TERMUX_USER_PREFIX
     const linuxBin = join(homedir(), '.local/linux/bin')
-    return prefix ? `${prefix}/bin:/system/bin:${linuxBin}` : `/system/bin:${linuxBin}`
+    const parts = [
+      userPrefix ? `${userPrefix}/bin` : '',
+      prefix ? `${prefix}/bin` : '',
+      '/system/bin',
+      linuxBin,
+    ].filter(Boolean)
+    return parts.join(':')
   }
   return SYSTEM_LOGIN_PATH
 }
@@ -98,6 +107,9 @@ const RUNTIME_ENV_KEYS = [
   'LD_PRELOAD',
   'TERMUX__PREFIX',
   'TERMUX_APP__DATA_DIR',
+  'BEE_TERMUX_USER_PREFIX',
+  'BEE_TERMUX_ROOTFS',
+  'BEE_TERMUX_HOME',
   'PREFIX',
   'GIT_EXEC_PATH',
   'GIT_SSH',

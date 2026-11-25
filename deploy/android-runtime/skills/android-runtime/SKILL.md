@@ -22,6 +22,23 @@ description: 安卓手机服务端版运行外部 Linux 程序时的边界说明
 - **静态程序只补 DNS**：自动分流和 `linux-run` 都不给静态程序挂 glibc 库，也不改程序本身。
 - **不支持**：musl 动态链接程序（sysroot 只带 glibc 加载器，补前缀补不出 musl loader）；不要用 `linux-run` 去补未知制品的依赖。
 
+## 装自己的工具（pkg/apt）
+
+手机主机版内置 Termux 环境，需要什么工具自己装，不需要审批：
+
+```sh
+pkg install jq                 # 或 apt install jq
+pkg install python git clang
+```
+
+- 装完直接按命令名运行。动态包原生执行，速度和系统命令相近。
+- `apt`/`dpkg` 和静态程序走 proot（每次约 90 ms）：适合安装和偶尔运行，不要用它们跑高频脚本或大量子进程的构建。
+- 用户前缀是 `$BEE_TERMUX_USER_PREFIX`（`$PREFIX` 仍是 App 自带运行时）；用户装的同名命令会盖住核心同名命令。
+- 包装进 App 私有目录的用户前缀，核心运行时不变；升级 App 不会丢已装的包。
+- 不支持 `sudo`；不要直接写 `/data/data/com.termux/...`（真实路径不存在，前缀重定向只对 Termux 程序生效）。
+- `dlopen` 用写死 Termux 前缀加载插件的包可能失败；用 `pkg` 装官方包一般不受影响。
+- 严格 Private DNS / VPN 下仍用系统暴露的普通 DNS，和兼容层同一条限制。
+
 用法：
 
 ```sh
