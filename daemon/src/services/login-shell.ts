@@ -6,11 +6,18 @@ import { createLoginEnvironmentFingerprint, LoginEnvironmentManager } from './lo
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
-/** Android 没有 FHS 目录，登录环境的 PATH 必须指向运行时自带的 bin。 */
+/**
+ * Android 没有 FHS 目录，登录环境的 PATH 必须指向运行时自带的 bin。
+ *
+ * 末尾追加 $HOME/.local/linux/bin：用户把「明确要按 Linux 方式跑」的程序放这里，
+ * 兼容层按目录判定（登录 shell 拿不到 Java 侧的 PATH，必须在真正生效的这里加）。
+ * 顺序上原生在前：同名命令仍然走内置 / 系统版本，不会因为放了个 Linux 版就换掉。
+ */
 function systemLoginPath(platform: NodeJS.Platform): string {
   if (platform === 'android') {
     const prefix = process.env.PREFIX
-    return prefix ? `${prefix}/bin:/system/bin` : '/system/bin'
+    const linuxBin = join(homedir(), '.local/linux/bin')
+    return prefix ? `${prefix}/bin:/system/bin:${linuxBin}` : `/system/bin:${linuxBin}`
   }
   return SYSTEM_LOGIN_PATH
 }

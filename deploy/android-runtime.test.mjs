@@ -11,6 +11,7 @@ import {
 	parseDebFileName,
 	sha256File,
 	verifyAssets,
+	verifyPrebuilt,
 	verifyRuntime,
 } from './android-runtime/build.mjs'
 
@@ -43,6 +44,8 @@ function makeAssets(t) {
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
 		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
 		vision: { models: [] },
+		sysroot: { packages: [] },
+		prebuilt: { files: [] },
 	}
 	return { root, assetsDir, lock }
 }
@@ -184,6 +187,44 @@ test('verifyRuntime 支持链式解析：链接指向的目录本身也是清单
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
 })
 
+test('verifyPrebuilt 校验预编译产物的 sha256', (t) => {
+	const root = workspace(t)
+	write(join(root, 'libtermux-exec-direct-ld-preload.so'), 'shim-bytes')
+	write(join(root, 'linux-run'), 'linux-run-byte')
+	const lock = {
+		prebuilt: {
+			files: [
+				{ file: 'libtermux-exec-direct-ld-preload.so', size: 10, sha256: sha256File(join(root, 'libtermux-exec-direct-ld-preload.so')) },
+				{ file: 'linux-run', size: 14, sha256: sha256File(join(root, 'linux-run')) },
+			],
+		},
+	}
+	assert.equal(verifyPrebuilt({ lock, dir: root }).length, 2)
+	// 保持大小不变、只改内容：必须由 sha256 拦住。
+	write(join(root, 'linux-run'), 'tampered-byte!')
+	assert.throws(() => verifyPrebuilt({ lock, dir: root }), /sha256 不符：linux-run/)
+})
+
+test('verifyRuntime 拦下未打补丁的 termux-exec shim', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		write(join(root, 'usr/lib/libtermux-exec-direct-ld-preload.so'), 'stock')
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/shim 不是补丁版本/,
+	)
+})
+
+test('verifyRuntime 拦下缺失的 linux-run', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		rmSync(join(root, 'usr/bin/linux-run'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少可执行文件：usr\/bin\/linux-run/,
+	)
+})
+
 test('verifyRuntime 不受 prefix 影响：目标被裁掉就失败', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
 		writeFileSync(
@@ -244,9 +285,20 @@ function makeRuntime(t, mutate) {
 		'usr/bin/python3.14',
 		'usr/bin/pip',
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
+		'usr/bin/linux-run',
+		'usr/bin/proot',
+		'usr/libexec/proot/loader',
 	]) {
 		write(join(runtimeRoot, path), path, 0o755)
 	}
+	// 兼容层资产：最小 glibc 运行库、补丁版 shim、libtalloc。
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/ld-linux-aarch64.so.1'), 'loader')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/aarch64-linux-gnu/libc.so.6'), 'libc')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/etc/nsswitch.conf'), 'hosts: files dns\n')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/bin/bee-selfcheck'), 'selfcheck', 0o755)
+	write(join(runtimeRoot, 'usr/lib/libtermux-exec-direct-ld-preload.so'), 'bee-exec patched')
+	write(join(runtimeRoot, 'usr/lib/libtalloc.so.2'), 'talloc')
+	write(join(runtimeRoot, 'skills/android-runtime/SKILL.md'), '---\nname: android-runtime\n---\n')
 	write(join(runtimeRoot, 'usr/lib/libc++_shared.so'), 'lib')
 	write(join(runtimeRoot, 'daemon/index.js'), 'daemon')
 	write(join(runtimeRoot, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
@@ -278,6 +330,8 @@ function manifestLines(root, options = {}) {
 		'usr/bin/pi\t1',
 		'usr/bin/tea\t1',
 		'usr/bin/vision\t1',
+		'usr/bin/linux-run\t1',
+		'usr/bin/proot\t1',
 		'usr/bin/ssh\t1',
 		'usr/bin/gh\t1',
 		'usr/bin/dig\t1',

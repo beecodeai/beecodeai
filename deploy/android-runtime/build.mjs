@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -30,6 +30,8 @@ export class RuntimeBuildError extends Error {}
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const VISION_SOURCE_DIR = join(HERE, 'vision')
+/** 兼容层源码与预编译产物（构建不需要 NDK：产物随仓库提交，重建用 native/build-termux-exec.mjs）。 */
+const NATIVE_SOURCE_DIR = join(HERE, 'native')
 const REPO_ROOT = resolve(HERE, '../..')
 
 /** 中国移动云盘上的固定位置，只用于错误提示与文档对齐。 */
@@ -46,6 +48,7 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/pi',
 	'usr/bin/tea',
 	'usr/bin/vision',
+	'usr/bin/linux-run',
 ]
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
@@ -125,7 +128,7 @@ export function readLock(repoRoot = REPO_ROOT) {
 	const path = join(repoRoot, 'deploy/android-runtime/packages.lock.json')
 	const lock = JSON.parse(readFileSync(path, 'utf8'))
 	if (lock.schemaVersion !== 1) fail(`packages.lock.json schemaVersion 不支持：${lock.schemaVersion}`)
-	for (const key of ['termux', 'pi', 'meilisearch', 'vision']) {
+	for (const key of ['termux', 'pi', 'meilisearch', 'vision', 'sysroot']) {
 		if (!lock[key]) fail(`packages.lock.json 缺少 ${key} 段`)
 	}
 	return lock
@@ -199,6 +202,26 @@ export function verifyAssets({ assetsDir, lock }) {
 		visionModels.push({ ...entry, path })
 	}
 
+	const sysrootDebs = []
+	for (const entry of lock.sysroot.packages) {
+		const path = join(assetsDir, 'sysroot', entry.file)
+		if (!existsSync(path)) {
+			problems.push(`缺少 sysroot deb：sysroot/${entry.file}（${entry.package} ${entry.version}）`)
+			continue
+		}
+		const size = statSync(path).size
+		if (size !== entry.size) {
+			problems.push(`sysroot deb 大小不符：sysroot/${entry.file} 期望 ${entry.size} 实际 ${size}`)
+			continue
+		}
+		const digest = sha256File(path)
+		if (digest !== entry.sha256) {
+			problems.push(`sysroot deb sha256 不符：sysroot/${entry.file} 期望 ${entry.sha256} 实际 ${digest}`)
+			continue
+		}
+		sysrootDebs.push({ ...entry, path })
+	}
+
 	if (problems.length > 0) {
 		fail(
 			[
@@ -211,7 +234,7 @@ export function verifyAssets({ assetsDir, lock }) {
 			].join('\n'),
 		)
 	}
-	return { debs, piPath, meiliBinary, visionModels }
+	return { debs, piPath, meiliBinary, visionModels, sysrootDebs }
 }
 
 function run(command, args, options = {}) {
@@ -276,6 +299,146 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
 	return prefixRoot
 }
 
+/**
+ * 解包 Debian sysroot（glibc 运行库）：只保留运行期需要的 .so 与 nsswitch/hosts/passwd/group。
+ *
+ * Debian 13 合并了 /usr：deb 里没有 lib/，loader 在 usr/lib/ld-linux-aarch64.so.1。
+ * 兼容层把 tree/lib 同时绑到 /lib 和 /usr/lib，所以这里只落一份真实文件（不建符号链接：
+ * APK assets 不保存链接，manifest 也不会重建 runtime 树里的链接）。
+ */
+export function extractSysroot({ debs, cacheRoot }) {
+	const key = createHash('sha256')
+		.update(debs.map((entry) => entry.sha256).join('\n'))
+		.digest('hex')
+		.slice(0, 16)
+	const root = join(cacheRoot, 'sysroot', key)
+	const tree = join(root, 'tree')
+	if (existsSync(join(root, '.complete'))) {
+		log('复用 sysroot 缓存：' + root)
+		return tree
+	}
+	rmSync(root, { recursive: true, force: true })
+	mkdirSync(root, { recursive: true })
+	const extracted = join(root, 'raw')
+	mkdirSync(extracted, { recursive: true })
+	for (const entry of debs) runCapture('dpkg-deb', ['-x', entry.path, extracted])
+
+	const libDir = join(extracted, 'usr/lib/aarch64-linux-gnu')
+	if (!existsSync(libDir)) fail('sysroot 解包后没有 usr/lib/aarch64-linux-gnu：' + extracted)
+	mkdirSync(join(tree, 'lib/aarch64-linux-gnu'), { recursive: true })
+	mkdirSync(join(tree, 'etc'), { recursive: true })
+	let libraries = 0
+	for (const name of readdirSync(libDir)) {
+		if (!name.includes('.so')) continue
+		// copyFileSync 跟随符号链接落成真实文件；cpSync(dereference) 对链接源会报 ERR_FS_EISDIR。
+		copyFileSync(join(libDir, name), join(tree, 'lib/aarch64-linux-gnu', name))
+		libraries++
+	}
+	const loader = [join(extracted, 'usr/lib/ld-linux-aarch64.so.1'), join(libDir, 'ld-linux-aarch64.so.1')].find(
+		(candidate) => existsSync(candidate),
+	)
+	if (!loader) fail('sysroot 里没有 ld-linux-aarch64.so.1：' + extracted)
+	copyFileSync(loader, join(tree, 'lib/ld-linux-aarch64.so.1'))
+	// 自检程序：用 libc-bin 的 getent（glibc 动态 + 离线读 sysroot 的 passwd），
+	// 让 App 自检真正经过兼容层（proot + loader + sysroot + 状态 socket），而不是跑系统命令。
+	const getent = join(extracted, 'usr/bin/getent')
+	if (!existsSync(getent)) fail('sysroot 里没有 usr/bin/getent：' + extracted)
+	mkdirSync(join(tree, 'usr/bin'), { recursive: true })
+	copyFileSync(getent, join(tree, 'usr/bin/bee-selfcheck'))
+	chmodSync(join(tree, 'usr/bin/bee-selfcheck'), 0o755)
+	// Debian 的 /etc/nsswitch.conf、/etc/hosts 来自 base-files/base-passwd，不在这几个运行库包里；
+	// 兼容层用仓库内的最小模板，避免为了四个小文件再引入一个包（也用确定内容代替发行版默认值）。
+	for (const name of ['nsswitch.conf', 'hosts', 'passwd', 'group']) {
+		const template = join(NATIVE_SOURCE_DIR, 'sysroot-etc', name)
+		if (!existsSync(template)) fail('缺少 sysroot 模板：' + template)
+		copyFileSync(template, join(tree, 'etc', name))
+	}
+	mkdirSync(join(root, '.complete'), { recursive: true })
+	log('解包 ' + debs.length + ' 个 sysroot deb → ' + libraries + ' 个库 + loader')
+	return tree
+}
+
+/** 把 sysroot 树放进运行时 assets（usr/lib/bee-sysroot），供兼容层 proot -b 使用。 */
+function installSysroot({ runtimeRoot, debs, cacheRoot }) {
+	const tree = extractSysroot({ debs, cacheRoot })
+	const target = join(runtimeRoot, 'usr/lib/bee-sysroot')
+	rmSync(target, { recursive: true, force: true })
+	mkdirSync(target, { recursive: true })
+	cpSync(join(tree, 'lib'), join(target, 'lib'), { recursive: true })
+	cpSync(join(tree, 'etc'), join(target, 'etc'), { recursive: true })
+	cpSync(join(tree, 'usr'), join(target, 'usr'), { recursive: true })
+	log('安装 sysroot → ' + target)
+}
+
+/**
+ * 覆盖运行时里的 termux-exec shim，并放入 linux-run（两者都由 native/build-termux-exec.mjs 产出）。
+ *
+ * proot 需要 Termux 的 libandroid-shmem（用到 libandroid_shmdt_fd 等新符号），而运行时里
+ * usr/lib/libandroid-shmem.so 稍后会被 install-runtime-shim 换成给 PostgreSQL 用的 memfd 版，
+ * 那个版本没有这些符号。这里把 Termux 版另存为 libbee-android-shmem.so，并把 proot 的
+ * DT_NEEDED 改过去，两个消费者互不影响。
+ */
+/**
+ * 校验随仓库提交的预编译产物：文件名、大小、sha256 都必须与 lock 一致。
+ *
+ * 这两个文件会拦截所有 exec（shim）或直接决定外部程序怎么跑（linux-run），
+ * 二进制和补丁源码一旦漂移就必须在构建时失败，不能带着不一致的产物发版。
+ */
+export function verifyPrebuilt({ lock, dir = join(NATIVE_SOURCE_DIR, 'prebuilt') }) {
+	const problems = []
+	const entries = lock.prebuilt?.files ?? []
+	if (entries.length === 0) problems.push('packages.lock.json 的 prebuilt 段为空')
+	for (const entry of entries) {
+		const path = join(dir, entry.file)
+		if (!existsSync(path)) {
+			problems.push('缺少预编译产物：' + entry.file)
+			continue
+		}
+		const size = statSync(path).size
+		if (size !== entry.size) {
+			problems.push('预编译产物大小不符：' + entry.file + '（期望 ' + entry.size + '，实际 ' + size + '）')
+			continue
+		}
+		const digest = sha256File(path)
+		if (digest !== entry.sha256) {
+			problems.push(
+				'预编译产物 sha256 不符：' + entry.file + '（期望 ' + entry.sha256 + '，实际 ' + digest +
+					'）；确认改动后运行 native/build-termux-exec.mjs 重建并更新 lock',
+			)
+		}
+	}
+	if (problems.length > 0) fail(['预编译产物校验失败：' + dir, ...problems.map((p) => '  - ' + p)].join('\n'))
+	return entries
+}
+
+function installNativePrebuilt({ runtimeRoot, prefixRoot, lock }) {
+	verifyPrebuilt({ lock })
+	const termuxShmem = join(prefixRoot, 'lib/libandroid-shmem.so')
+	if (!existsSync(termuxShmem)) fail('prefix 里缺少 libandroid-shmem.so：' + termuxShmem)
+	const shmemTarget = join(runtimeRoot, 'usr/lib/libbee-android-shmem.so')
+	mkdirSync(dirname(shmemTarget), { recursive: true })
+	copyFileSync(termuxShmem, shmemTarget)
+	chmodSync(shmemTarget, 0o755)
+	run('patchelf', ['--set-soname', 'libbee-android-shmem.so', shmemTarget])
+	run('patchelf', ['--replace-needed', 'libandroid-shmem.so', 'libbee-android-shmem.so', join(runtimeRoot, 'usr/bin/proot')])
+	const pairs = [
+		['libtermux-exec-direct-ld-preload.so', 'usr/lib/libtermux-exec-direct-ld-preload.so', 0o755],
+		['linux-run', 'usr/bin/linux-run', 0o755],
+	]
+	for (const [name, relative, mode] of pairs) {
+		const source = join(NATIVE_SOURCE_DIR, 'prebuilt', name)
+		if (!existsSync(source)) fail('缺少预编译产物：' + source + '（运行 native/build-termux-exec.mjs 重新生成）')
+		// 这两个二进制会拦截所有 exec，必须能追到源码：lock 里登记了它们的 sha256，
+		// 二进制和补丁源码一旦漂移就在这里失败，而不是带着不一致的产物发版。
+		const expected = (lock.prebuilt?.files ?? []).find((entry) => entry.file === name)
+		if (!expected) fail('packages.lock.json 的 prebuilt 缺少登记：' + name)
+		const target = join(runtimeRoot, relative)
+		mkdirSync(dirname(target), { recursive: true })
+		cpSync(source, target)
+		chmodSync(target, mode)
+	}
+	log('安装兼容层：patched termux-exec + linux-run')
+}
 /**
  * 解析 deb 的文件列表，返回 prefix 相对路径集合（如 bin/fastboot）。
  *
@@ -375,6 +538,35 @@ export function copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles = new Set()
 	log(`usr/: ${files} 个文件（${links} 个符号链接改由清单重建，${skipped} 个文件不进包）`)
 }
 
+/** 只读到程序头表为止，避免为了判断类型把几百 MB 的文件整个读进内存。 */
+function readAt(path, position, length) {
+	const buffer = Buffer.alloc(length)
+	const fd = openSync(path, 'r')
+	try {
+		const read = readSync(fd, buffer, 0, length, position)
+		return buffer.subarray(0, read)
+	} finally {
+		closeSync(fd)
+	}
+}
+
+/** 是否有 PT_DYNAMIC：静态链接的 ELF（例如 proot 的 loader）没有 .dynamic，patchelf 会直接报错。 */
+function hasDynamicSegment(path) {
+	const header = readAt(path, 0, 64)
+	if (header.length < 64) return false
+	const phoff = Number(header.readBigUInt64LE(32))
+	const phentsize = header.readUInt16LE(54)
+	const phnum = header.readUInt16LE(56)
+	if (phoff === 0 || phentsize < 56 || phnum === 0) return false
+	const table = readAt(path, phoff, Math.min(phnum, 64) * phentsize)
+	for (let index = 0; index < phnum; index++) {
+		const offset = index * phentsize
+		if (offset + 4 > table.length) break
+		if (table.readUInt32LE(offset) === 2) return true
+	}
+	return false
+}
+
 function isElf(path) {
 	let fd
 	try {
@@ -403,6 +595,7 @@ export function patchElfRpaths({ runtimeRoot }) {
 			const header = readFileSync(absolute).subarray(0, 18)
 			const elfType = header.readUInt16LE(16)
 			if (elfType !== 2 && elfType !== 3) continue
+			if (!hasDynamicSegment(absolute)) continue
 			const rel = relative(dirname(absolute), libDir)
 			const rpath = rel === '' ? '$ORIGIN' : `$ORIGIN/${rel.split('\\').join('/')}`
 			const result = spawnSync('patchelf', ['--set-rpath', rpath, absolute], { encoding: 'utf8' })
@@ -510,6 +703,27 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`文件不可执行：${path}`)
 	}
 
+	// 兼容层：proot + loader、最小 glibc 运行库、补丁版 termux-exec、linux-run。
+	for (const path of [
+		'usr/bin/proot',
+		'usr/libexec/proot/loader',
+		'usr/lib/bee-sysroot/lib/ld-linux-aarch64.so.1',
+		'usr/lib/bee-sysroot/lib/aarch64-linux-gnu/libc.so.6',
+		'usr/lib/bee-sysroot/etc/nsswitch.conf',
+		'usr/lib/bee-sysroot/usr/bin/bee-selfcheck',
+	]) {
+		if (!existsSync(join(runtimeRoot, path))) problems.push(`缺少兼容层文件：${path}`)
+	}
+	const shim = join(runtimeRoot, 'usr/lib/libtermux-exec-direct-ld-preload.so')
+	if (!existsSync(shim)) {
+		problems.push('缺少兼容层 shim：usr/lib/libtermux-exec-direct-ld-preload.so')
+	} else if (!readFileSync(shim).includes('bee-exec')) {
+		problems.push('termux-exec shim 不是补丁版本（缺 bee-exec 标记）')
+	}
+	if (!entries.has('LINK:usr/lib/libtalloc.so.2') && !existsSync(join(runtimeRoot, 'usr/lib/libtalloc.so.2'))) {
+		problems.push('缺少 proot 依赖库：usr/lib/libtalloc.so.2')
+	}
+
 	if (!lock || !lock.vision || !Array.isArray(lock.vision.models)) {
 		throw new Error('verifyRuntime 需要 lock.vision.models：不允许跳过模型校验')
 	}
@@ -525,6 +739,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	// 符号链接（npm/python3/pip）在清单里是 LINK 行，普通文件是路径行，两种都接受。
 	// 内置技能：SKILL.md 是入口，参考文档由 Agent 按需加载；缺一个都算打包漏文件。
 	for (const path of [
+		'skills/android-runtime/SKILL.md',
 		'skills/android-device-control/SKILL.md',
 		'skills/android-device-control/references/device-control.md',
 		'skills/android-device-control/scripts/adb-device.sh',
@@ -634,6 +849,14 @@ export function assemble({
 	if (skipFiles.size > 0) log(`android-tools: 只保留 bin/adb，跳过 ${skipFiles.size} 个文件`)
 	copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles })
 	patchElfRpaths({ runtimeRoot })
+
+	log('安装最小 glibc 运行库（sysroot）')
+	installSysroot({
+		runtimeRoot,
+		debs: assets.sysrootDebs,
+		cacheRoot: join(REPO_ROOT, '.cache/android-runtime'),
+	})
+	installNativePrebuilt({ runtimeRoot, prefixRoot, lock })
 
 	log('解包 Pi 运行时')
 	run('tar', ['--zstd', '-xf', assets.piPath, '-C', runtimeRoot])

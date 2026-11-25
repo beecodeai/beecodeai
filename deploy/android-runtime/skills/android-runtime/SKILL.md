@@ -1,0 +1,43 @@
+---
+name: android-runtime
+description: 安卓手机服务端版运行外部 Linux 程序时的边界说明。glibc 动态程序、Rust GNU 程序、Go 静态 Linux、以及文件里带 /etc/resolv.conf 的静态 Linux 程序，直接按名字或 ./ 运行即可；线索不足的静态 Linux 放进 $HOME/.local/linux/bin 后同样直接运行，或用 linux-run；musl 动态程序本次不支持；Android 程序保持原样。
+---
+
+# 安卓运行时：运行外部 Linux 程序
+
+手机服务端版自带 Termux 运行时（`$PREFIX`），并在进程启动时按线索自动适配外部 Linux 程序：
+
+- **直接运行**（在 Agent 里按名字或 `./` 即可，不需要 `linux-run`，也不需要设置 DNS 或库路径）：
+  - glibc 动态链接的 aarch64 程序（含 Rust 默认 `aarch64-unknown-linux-gnu` 构建、官方 Bun 与 `bun build --compile` 产物）；
+  - 用 Go 构建、目标为 Linux/arm64 且 `CGO_ENABLED=0` 的静态程序（构建元数据可识别）；
+  - 文件里带 `/etc/resolv.conf` 的静态 Linux 程序（Rust musl 静态、Codex 这类）：自动补 DNS；
+  - 放进 `$HOME/.local/linux/bin`、不带 Android 标记的 aarch64 程序（目录已在 PATH 里，原生命令优先、同名不会串；线索不足时用它明确表达“按 Linux 方式运行”）。
+- **不要包一层**：Termux 自带命令（`node`、`git`、`curl`、`python3` 等）和 Android 系统命令本来就正常，包 `linux-run` 只会变慢；带 Android 标记的原生程序保持原样。
+- **脚本**：Agent shell 里的 `#!/system/bin/sh` 脚本会继承分流，不需要包 `linux-run`。
+- **需要 `linux-run` 的情况**：
+  - 调用方没有 preload（App 自检 / Java 侧、其它 App）；
+  - 线索不足的静态程序（文件里没有 `/etc/resolv.conf`，也不在工具目录），但你知道它是 Linux 程序；
+  - 裸 syscall 启动且父进程不在 proot（例如 Go 程序 `os/exec` 起的子程序）；
+  - 需要显式控制运行方式。
+- **静态程序只补 DNS**：自动分流和 `linux-run` 都不给静态程序挂 glibc 库，也不改程序本身。
+- **不支持**：musl 动态链接程序（sysroot 只带 glibc 加载器，补前缀补不出 musl loader）；不要用 `linux-run` 去补未知制品的依赖。
+
+用法：
+
+```sh
+linux-run ./tool --help
+linux-run /path/to/tool arg1 arg2
+```
+
+退出码：程序自身退出码原样返回；`126` 表示无法启动（运行时文件缺失、系统 DNS 状态未知、程序不是 aarch64 等）；`127` 表示找不到命令。错误信息会说明原因。
+
+限制：
+
+- 只支持 aarch64；x86 / x86_64 不能运行。
+- 只带 libc、libstdc++、openssl 等常用库，缺库会显式报 `error while loading shared libraries`，不会自动安装。
+- 命令结束即返回，后台子进程不会保留；常驻服务不要用兼容层。
+- Android 目标（带 `/system/bin/linker64`）的 Go 程序即使 `CGO_ENABLED=0` 也不在自动范围，按原样运行。
+- 系统开启 Private DNS（加密 DNS）时，这类程序仍可运行，但用的是系统暴露给应用的普通 DNS，解析不加密；系统加密与按域名分流对它不生效。这是 `resolv.conf` 的限制，不要声称它遵守了严格模式；需要加密解析时建议改用 Android / ARM 原生版本，不要自行修改用户的系统设置。
+- VPN 生效时只使用 VPN 提供的 DNS 与搜索域；系统按域名分流、加密等设置对兼容层不生效，解析结果可能与系统程序不同。
+- DNS 配置由 App 统一维护：新启动的程序用当下状态；运行中的程序下一次新查询会跟随，但 c-ares 的 `dns.resolve*` 与已建连接是例外，网络切换后建议重启。
+- 如果 `linux-run` 报"运行时缺少 …"，让用户升级 App，不要自己下载库。

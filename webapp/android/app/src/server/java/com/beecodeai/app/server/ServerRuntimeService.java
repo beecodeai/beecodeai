@@ -26,6 +26,8 @@ import java.net.URL;
 
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -72,6 +74,7 @@ public class ServerRuntimeService extends Service {
 
     /** 控制面读取的运行状态；只在主进程内使用。 */
     public static volatile String state = STATE_IDLE;
+    private RuntimeDns runtimeDns;
     public static volatile String detail = "";
 
     /** 安装阶段「连续多久没有任何新文件」才判卡死：不是总时长，慢机不会被误杀。 */
@@ -239,6 +242,7 @@ public class ServerRuntimeService extends Service {
             File tmp = new File(dataRoot, "tmp");
             home.mkdirs();
             tmp.mkdirs();
+            startRuntimeDns(root, dataRoot, log);
             // 内置技能是辅助资产：复制失败只记日志，不阻断接入。
             try {
                 RuntimeInstaller.copySkills(root, home);
@@ -601,6 +605,7 @@ public class ServerRuntimeService extends Service {
             home.mkdirs(); tmp.mkdirs();
             home.setReadable(true, true); home.setWritable(true, true); home.setExecutable(true, true);
             tmp.setReadable(true, true); tmp.setWritable(true, true); tmp.setExecutable(true, true);
+            startRuntimeDns(root, dataRoot, log);
             writeLog(log, "runtime=" + root.getAbsolutePath());
             // 内置技能是辅助资产：复制失败只记日志，不阻断服务启动。
             try {
@@ -665,6 +670,40 @@ public class ServerRuntimeService extends Service {
                 writeLog(log, "\n$ " + String.join(" ", check));
                 int code = run(check, root, log);
                 writeLog(log, "exit=" + code);
+            }
+            // 兼容层自检：跑一个真正的 glibc 程序（sysroot 里的 getent，离线读 sysroot 的 passwd），
+            // 这样 proot / loader / sysroot / 状态 socket / fail-closed 任一坏了都会失败。
+            // 只看退出码会把「没执行但 proot 返回 0」当成成功，所以必须校验输出标记。
+            File linuxRun = new File(root, "usr/bin/linux-run");
+            File selfCheckSource = new File(root, "usr/lib/bee-sysroot/usr/bin/bee-selfcheck");
+            // 必须放到 $PREFIX 外：兼容层把 $PREFIX 视为内置程序，不会进 proot；自检就覆盖不到
+            // proot / loader / sysroot / 状态 socket 这些要验证的东西。
+            File selfCheck = new File(new File(getFilesDir(), "data"), "tmp/bee-selfcheck");
+            boolean selfCheckReady = linuxRun.isFile() && selfCheckSource.isFile();
+            if (selfCheckReady) {
+                try {
+                    File dir = selfCheck.getParentFile();
+                    if (dir != null) dir.mkdirs();
+                    Files.copy(selfCheckSource.toPath(), selfCheck.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    selfCheck.setExecutable(true, false);
+                } catch (Throwable error) {
+                    selfCheckReady = false;
+                    writeLog(log, "self-check copy failed: " + error);
+                }
+            }
+            if (selfCheckReady) {
+                String marker = "root:x:0:0";
+                String[] command = {linuxRun.getAbsolutePath(), selfCheck.getAbsolutePath(), "passwd", "root"};
+                writeLog(log, "\n$ usr/bin/linux-run data/tmp/bee-selfcheck passwd root");
+                try {
+                    String output = runCapture(command, root);
+                    writeLog(log, output.trim());
+                    writeLog(log, "marker=" + (output.contains(marker) ? "ok" : "missing"));
+                } catch (Throwable error) {
+                    writeLog(log, "marker=error " + error);
+                }
+            } else {
+                writeLog(log, "marker=missing linux-run or bee-selfcheck");
             }
             phase = "database";
             File pgData = new File(dataRoot, "home/pgdata");
@@ -1524,12 +1563,39 @@ public class ServerRuntimeService extends Service {
             return;
         }
         writeText(new File(etc, "npmrc"), "registry=" + NPM_REGISTRY + "\n");
-        // 包里自带的 resolv.conf 是 Google DNS（8.8.8.8），国内基本不可达；
-        // 换成阿里/腾讯的公共 DNS，避免任何读它的工具表现为"DNS 坏了"。
-        writeText(new File(etc, "resolv.conf"), "nameserver 223.5.5.5\nnameserver 119.29.29.29\n");
+        // resolv.conf 由 RuntimeDns 独占写入（系统当前 DNS + 搜索域），这里不能再写死，
+        // 否则会把 App 刚写好的快照覆盖成固定公共 DNS（tailnet 名字就解析不了）。
         writeText(new File(prefix, "pip.conf"),
                 "[global]\nindex-url = " + PIP_INDEX_URL + "\ntrusted-host = " + PIP_TRUSTED_HOST + "\n");
         writeLog(log, "mirrors: npm=" + NPM_REGISTRY + " pip=" + PIP_INDEX_URL);
+    }
+
+    /** 启动 DNS 快照服务：resolv.conf 的唯一写者 + 兼容层启动查询 socket（幂等）。 */
+    private void startRuntimeDns(File root, File dataRoot, FileOutputStream log) {
+        if (runtimeDns != null) return;
+        RuntimeDns dns = new RuntimeDns(getApplicationContext(), root, dataRoot, line -> writeLog(log, line));
+        dns.start();
+        runtimeDns = dns;
+    }
+
+    /** 跑命令并收集输出，用于需要校验输出标记的自检（退出码为 0 不等于真的执行了）。 */
+    private String runCapture(String[] command, File root) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder.redirectErrorStream(true);
+        builder.directory(root);
+        builder.environment().putAll(runtimeEnvironment(root, new File(getFilesDir(), "data")));
+        Process process = builder.start();
+        CHILDREN.add(process);
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) output.append(line).append('\n');
+        } finally {
+            process.waitFor(30, TimeUnit.SECONDS);
+            CHILDREN.remove(process);
+        }
+        return output.toString();
     }
 
     private static void writeText(File file, String content) {
@@ -1579,6 +1645,10 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        if (runtimeDns != null) {
+            runtimeDns.stop();
+            runtimeDns = null;
+        }
         if (instance == this) instance = null;
         // 服务销毁时子进程随之被 killChildren 清掉；把 RUNNING 收回未启动，
         // 否则上面 onStartCommand 的守卫会挡住下一次启动，界面停在假的“运行中”。

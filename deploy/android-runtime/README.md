@@ -9,6 +9,8 @@
 | 目录 | 来源 |
 | --- | --- |
 | `usr/` | Termux aarch64 包解包 + `patchelf` 重写 RUNPATH |
+| `usr/lib/bee-sysroot/` | Debian 13 arm64 的最小 glibc 运行库（loader + 常用 .so + nsswitch），供兼容层绑定 |
+| `usr/bin/linux-run`、`usr/lib/libtermux-exec-direct-ld-preload.so` | 兼容层预编译产物（`native/prebuilt/`，源码与重建脚本在 `native/`） |
 | `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线） |
 | `server/` | 本仓库 server 构建产物 + `drizzle` 迁移 |
 | `web/` | 本仓库 webapp 构建产物 |
@@ -28,7 +30,8 @@
 
 ```text
 <assets-dir>/
-├─ debs/                              152 个 Termux aarch64 包
+├─ debs/                              154 个 Termux aarch64 包（含 proot、libtalloc）
+├─ sysroot/                           12 个 Debian 13 arm64 包（glibc 运行库）
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
 └─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
 ```
@@ -55,6 +58,53 @@ Gitea 才能连上。
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
 - 只预装 Pi 引擎，其它引擎在手机上不提供安装。
+
+## 外部 Linux 程序兼容层
+
+Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接失败；glibc 程序在 App 域
+还会撞 seccomp（`Bad system call`）。运行时按下面的规则把「App 数据目录里的外部 Linux 程序」
+交给 proot（绑定本次的 resolv.conf，glibc 额外绑定最小运行库）：
+
+| 顺序 | 线索（命中即停） | 结果 |
+| --- | --- | --- |
+| 1 | 内置根 `$PREFIX`、`/system` `/apex` `/vendor` `/product` | 原样 |
+| 2 | 带 `.note.android.ident` 的 Android 原生制品（含放进 Linux 目录的） | 原样 |
+| 3 | `PT_INTERP` = `/lib/ld-linux-aarch64.so.1` | glibc 动态：sysroot + DNS |
+| 4 | `.go.buildinfo` 含 `GOOS=linux / GOARCH=arm64 / CGO_ENABLED=0` | Go 静态：只补 DNS |
+| 5 | 无解释器、无 Android 标记、`.rodata` 含 `/etc/resolv.conf` | 静态 Linux：只补 DNS |
+| 6 | `$HOME/.local/linux/bin` 下、无 Android 标记的 aarch64 程序 | 用户显式选择 |
+| 7 | 其它 | 原样 |
+
+判定结果缓存在 `$PREFIX/var/bee-exec-cache`，键是 `dev/ino/size/mtime_ns/ctime_ns` + 判定版本
+（取 shim 自身的大小与 mtime，APK 升级自动失效）；只缓存「是不是外来程序、要哪种映射」，
+DNS / VPN / Private DNS 状态每次启动都向 App 查询。
+
+`resolv.conf` 的唯一写者是 `ServerRuntimeService` 里的 `RuntimeDns`：默认网络回调只投递刷新任务，
+所有写入走同一个串行执行器（实时读状态 → 临时文件 + rename）；兼容层启动前通过本地 socket 请求刷新并读取状态（抽象命名空间，socket 名字由 App 写在
+`$PREFIX/var/bee-dns.name`，兼容层每次 exec 前读取）；App 回 `ok …` 才放行，回 `error …`
+按「状态未知」失败（126），不拿旧配置兜底。
+
+已知限制：musl 动态程序不支持（sysroot 只有 glibc loader）；x86 不能运行；严格 Private DNS 下
+兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
+显式入口是 `linux-run`（例如没有 preload 的调用方），退出码 126 = 无法启动，127 = 找不到命令。
+
+### 兼容层维护
+
+`native/prebuilt/` 的两个产物随仓库提交，APK 构建不需要 NDK。升级 termux-exec 或修改
+`native/bee-exec-foreign.c` 后重新生成：
+
+```sh
+# 1) termux-exec 2.5.0 源码（tag v2.5.0）
+curl -L https://github.com/termux/termux-exec/archive/refs/tags/v2.5.0.tar.gz | tar xz
+# 2) termux-core 的头文件与静态库：从 packages.lock.json 里的 termux-core deb 解包
+dpkg-deb -x ~/.cache/beecodeai/android-runtime/debs/termux-core_0.4.0-1_aarch64.deb /tmp/tcore
+# 3) 重新构建（默认输出 native/prebuilt）
+node deploy/android-runtime/native/build-termux-exec.mjs \
+  --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr
+```
+
+补丁在 `native/termux-exec-bee.patch`（只在 `ExecIntercept.c` 的单一入口加一行调用）；
+termux-exec 是 Apache-2.0，修改说明与源码一起提供。
 
 ## 从中国移动云盘准备（推荐）
 
