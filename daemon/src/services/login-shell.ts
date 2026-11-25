@@ -489,10 +489,15 @@ function filterLoginShellWarnings(stderr: Buffer): Buffer {
   )
 }
 
-function isKnownBashJobControlWarning(line: string): boolean {
+/**
+ * bash 在非 TTY 会话里设终端进程组会失败，错误文案随平台/内核不同：Linux 是
+ * "Inappropriate ioctl for device"，Android 上是 "Permission denied"。两种都是噪音，
+ * 不影响登录环境采集结果。
+ */
+export function isKnownBashJobControlWarning(line: string): boolean {
   const message = line.replace(/\r?\n$/, '')
   return (
-    /^(?:[^:\r\n]+: )?cannot set terminal process group \(-?\d+\): Inappropriate ioctl for device$/.test(
+    /^(?:[^:\r\n]+: )?cannot set terminal process group \(-?\d+\): (?:Inappropriate ioctl for device|Permission denied)$/.test(
       message,
     ) || /^(?:[^:\r\n]+: )?no job control in this shell$/.test(message)
   )

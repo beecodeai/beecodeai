@@ -1490,14 +1490,16 @@ public class ServerRuntimeService extends Service {
         // 这里把 ssh 的两个落点固定到 App 自己的 home，并保证目录存在（每次启动都可重入）。
         String sshDir = new File(dataRoot, "home/.ssh").getAbsolutePath();
         new File(sshDir).mkdirs();
-        // 用 GIT_SSH 指向包装脚本，而不是把整串参数塞进 GIT_SSH_COMMAND：
-        // 实测这套 git 把 GIT_SSH_COMMAND 当单个可执行路径，报 cannot exec '<整串命令>'。
+        // 主机键、身份、非交互统一由这个包装脚本负责：Termux 的 git 执行 GIT_SSH_COMMAND
+        // 前要先起编译期写死的 Termux shell（App 前缀里没有这个路径），带参数的命令必然
+        // cannot exec；GIT_SSH 只接受程序路径，正好用来指向脚本。
         // 脚本 shebang 用绝对路径——Android 没有 /usr/bin/env，靠它反而会 bad interpreter。
         File sshWrapper = new File(prefix, "bin/ssh-git");
         writeText(sshWrapper, "#!/system/bin/sh\n"
                 // known_hosts 是新建的空文件，非交互 git 第一次连新主机必须放行指纹，否则
                 // 直接 Host key verification failed（Termux 的默认是 ask）。
-                + "exec " + prefix + "/bin/ssh -o StrictHostKeyChecking=accept-new"
+                // BatchMode 关掉 ssh 自己的口令/密码提问：daemon 的 clone 没有 TTY，会等人。
+                + "exec " + prefix + "/bin/ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
                 + " -o UserKnownHostsFile=" + sshDir + "/known_hosts"
                 + " -o IdentityFile=" + sshDir + "/id_ed25519"
                 + " -o IdentityFile=" + sshDir + "/id_rsa \"$@\"\n");
