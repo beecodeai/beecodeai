@@ -504,6 +504,8 @@ export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean
 
 export interface TaskReadTarget {
   id: number
+  /** 任务生命周期状态：closed 时任务作用域资源（工作区文件）随之失效。 */
+  status: string
   teamId: number
   /** system 团队：任务 ACL 的固定豁免（无库、无成员关系）。 */
   teamIsSystem: boolean
@@ -521,6 +523,7 @@ export async function taskReadTarget(
   const [row] = await db
     .select({
       id: tasks.id,
+      status: tasks.status,
       teamId: tasks.teamId,
       teamIsSystem: teams.isSystem,
       teamDeletedAt: teams.deletedAt,
@@ -536,6 +539,7 @@ export async function taskReadTarget(
   if (!row) return undefined
   return {
     id: Number(row.id),
+    status: String(row.status),
     teamId: Number(row.teamId),
     teamIsSystem: row.teamIsSystem === true,
     teamDeleted: row.teamDeletedAt !== null,
