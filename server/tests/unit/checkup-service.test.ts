@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CheckupService } from '../../src/checkup.js'
 import { readCloudManifest } from '../../src/cloud-manifest.js'
 import type { ServerDatabase } from '../../src/db/database.js'
+import { createSecretBox } from '../../src/secret-box.js'
+import { readUsageStatsEnabled } from '../../src/server-config.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let target: OpenTestDatabase
@@ -99,6 +101,50 @@ it('skips the request when reading the server setting fails', async () => {
 
   expect(sent).toBe(0)
   expect(info).toHaveBeenCalledWith('[checkup] 读取运行统计开关失败，本次跳过', 'db down')
+})
+
+describe('运行统计开关（真实 DB + 环境变量）', () => {
+  const KEY = 'BEECODEAI_SERVER_USAGE_STATS'
+
+  afterEach(() => {
+    delete process.env[KEY]
+  })
+
+  function envService(fetcher: typeof fetch) {
+    const box = createSecretBox()
+    return service({
+      fetcher,
+      isUsageStatsEnabled: () => readUsageStatsEnabled(target.database.orm, box),
+    })
+  }
+
+  it('明确的关闭值不发请求，开启值、非法值和空串都按默认开启发送', async () => {
+    let sent = 0
+    const fetcher = (async () => {
+      sent += 1
+      return new Response('{}')
+    }) as unknown as typeof fetch
+
+    process.env[KEY] = '0'
+    await envService(fetcher).reportOnce()
+    expect(sent).toBe(0)
+
+    process.env[KEY] = 'false'
+    await envService(fetcher).reportOnce()
+    expect(sent).toBe(0)
+
+    process.env[KEY] = 'true'
+    await envService(fetcher).reportOnce()
+    expect(sent).toBe(1)
+
+    process.env[KEY] = 'disable'
+    await envService(fetcher).reportOnce()
+    expect(sent).toBe(2)
+
+    process.env[KEY] = ''
+    await envService(fetcher).reportOnce()
+    expect(sent).toBe(3)
+  })
 })
 
 it('logs a non-2xx response without throwing', async () => {

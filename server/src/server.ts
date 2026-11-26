@@ -19,9 +19,9 @@ import { provisionInitialOwner } from './owner-provisioning.js'
 import { createRouter } from './router-setup.js'
 import { createSecretBox } from './secret-box.js'
 import { assertSecretCanaries } from './secret-canary.js'
+import { readUsageStatsEnabled } from './server-config.js'
 import { readServerDeployment } from './server-deployment.js'
 import { readServerId } from './server-id.js'
-import { readReportUsageStats } from './server-settings.js'
 import { assertReportBuildServerId, SITE_API_ORIGIN } from './site-api-origin.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
 import { createStreamUpgradeHandler } from './ws-stream.js'
@@ -150,7 +150,7 @@ export class BeeCodeAIServer {
         origin: SITE_API_ORIGIN,
         isInitialized: () => dependencies.humanAuth.isInitialized(),
         isComputerReachable: (computerId) => dependencies.daemonTransport.isReachable(computerId),
-        isUsageStatsEnabled: () => readReportUsageStats(database.orm),
+        isUsageStatsEnabled: () => readUsageStatsEnabled(database.orm, secretBox),
       })
     } else {
       this.checkup = null

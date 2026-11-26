@@ -13,17 +13,17 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer'
 import { errorText } from '@/lib/sdk'
-import type { ServerSettingsView } from '@/lib/sdk/modules/server-settings'
+import type { UsageStatsView } from '@/lib/sdk/modules/usage-stats'
 import { getClient } from '@/services/agent-client'
 
 /**
  * 运行统计：先解释同步什么、用来做什么，开关收在底部按钮里，避免在页面上直接误触。
- * 只有超级管理员可进；写入通过 serverSettings/update，服务端同事务记审计。
+ * 只有超级管理员可进；写入通过 serverConfig/update（group=usage），服务器同事务记审计。
  */
 export function UsageStatsPage() {
   const runtime = useAppRuntime()
   const isSuperAdmin = runtime.user?.isSuperAdmin === true
-  const [settings, setSettings] = useState<ServerSettingsView | null>(null)
+  const [settings, setSettings] = useState<UsageStatsView | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
@@ -34,7 +34,7 @@ export function UsageStatsPage() {
     const client = getClient()
     if (!client) return
     let cancelled = false
-    void client.serverSettings
+    void client.usageStats
       .get()
       .then((value) => {
         if (!cancelled) setSettings(value)
@@ -50,9 +50,12 @@ export function UsageStatsPage() {
   if (!isSuperAdmin)
     return <PermissionDeniedPage title="运行统计" hint="运行统计仅超级管理员可用" />
 
-  const enabled = settings?.reportUsageStats !== false
+  const enabled = settings?.enabled !== false
   const nextEnabled = !enabled
   const actionLabel = enabled ? '关闭运行统计' : '开启运行统计'
+  const sourceSuffix = settings?.source === 'environment' ? '（服务器配置）' : ''
+  const statusText =
+    settings === null ? '正在读取…' : `${enabled ? '已开启' : '已关闭'}${sourceSuffix}`
 
   async function apply() {
     if (saving || settings === null) return
@@ -61,7 +64,7 @@ export function UsageStatsPage() {
     setSaving(true)
     setSaveError(null)
     try {
-      const value = await client.serverSettings.update(nextEnabled)
+      const value = await client.usageStats.setEnabled(nextEnabled)
       setSettings(value)
       setOpen(false)
       toast.success(nextEnabled ? '已开启运行统计' : '已关闭运行统计')
@@ -131,9 +134,7 @@ export function UsageStatsPage() {
           <div className="pt-3">
             <p className="mb-2.5 text-[13px] text-muted-foreground">
               当前状态：
-              <span className="font-medium text-foreground">
-                {settings === null ? '正在读取…' : enabled ? '已开启' : '已关闭'}
-              </span>
+              <span className="font-medium text-foreground">{statusText}</span>
             </p>
             <Button
               variant="outline"

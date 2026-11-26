@@ -886,16 +886,3 @@ export const cloudManifest = pgTable('cloudManifest', {
   body: jsonb('body').notNull(),
   updatedAt: timestamp('updatedAt').notNull(),
 })
-
-/**
- * 服务器级产品设置：单行（id=1）。
- *
- * 与 serverConfigs 分开：那张表是用户可编辑、加密、需审计的运行时配置（key 即环境变量名）；
- * 这里是少量产品开关，默认值由应用层给（没有行 = 默认），不依赖数据库默认值。
- */
-export const serverSettings = pgTable('serverSettings', {
-  id: integer('id').primaryKey(),
-  reportUsageStats: boolean('reportUsageStats').notNull(),
-  updatedAt: timestamp('updatedAt').notNull(),
-  updatedByUserId: integer('updatedByUserId').notNull(),
-})

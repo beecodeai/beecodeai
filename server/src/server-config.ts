@@ -16,8 +16,8 @@ import { SECRET_AAD } from './secret-fields.js'
 
 export type ServerConfigKind = 'plain' | 'secret'
 export type ServerConfigSource = 'database' | 'environment' | 'default'
-/** 配置界面分组：搜索配置与 Git 配置各看一组，互不串页。 */
-export type ServerConfigGroup = 'search' | 'gitea'
+/** 配置界面分组：搜索配置、Git 配置、运行统计各看一组，互不串页。 */
+export type ServerConfigGroup = 'search' | 'gitea' | 'usage'
 
 export type ServerConfigKeyDefinition = {
   /** 配置键，同时也是环境变量名。 */
@@ -28,6 +28,25 @@ export type ServerConfigKeyDefinition = {
   /** 该键归属的配置界面分组。 */
   group: ServerConfigGroup
   fallback: string
+  /**
+   * 把写入值与环境变量值收敛为规范值；返回 null 表示不是合法值，按未设置处理（走 fallback）。
+   * 未定义时原样保留。
+   */
+  normalizeValue?: (raw: string) => string | null
+}
+
+/** 运行统计开关的键；它是产品开关，不是部署配置。 */
+export const USAGE_STATS_CONFIG_KEY = 'BEECODEAI_SERVER_USAGE_STATS'
+
+/**
+ * 运行统计开关的规范值：只有明确的开关词才生效，空串和其它值都视为未设置（走默认开启）。
+ * 页面与每日 checkup 共用这一处判断，避免同一个值在两边含义不同。
+ */
+export function normalizeUsageStatsValue(raw: string): string | null {
+  const value = raw.trim().toLowerCase()
+  if (value === 'true' || value === '1' || value === 'on' || value === 'yes') return 'true'
+  if (value === 'false' || value === '0' || value === 'off' || value === 'no') return 'false'
+  return null
 }
 
 export const SERVER_CONFIG_KEYS: readonly ServerConfigKeyDefinition[] = [
@@ -87,9 +106,27 @@ export const SERVER_CONFIG_KEYS: readonly ServerConfigKeyDefinition[] = [
     group: 'gitea',
     fallback: '',
   },
+  {
+    key: USAGE_STATS_CONFIG_KEY,
+    label: '运行统计',
+    kind: 'plain',
+    group: 'usage',
+    fallback: 'true',
+    normalizeValue: normalizeUsageStatsValue,
+  },
 ]
 
 const KEY_BY_NAME = new Map(SERVER_CONFIG_KEYS.map((definition) => [definition.key, definition]))
+
+function normalizeConfigValue(definition: ServerConfigKeyDefinition, raw: string): string | null {
+  return definition.normalizeValue ? definition.normalizeValue(raw) : raw
+}
+
+/** 把某个键的原始值收敛为规范值；未知键或非法值返回 null。 */
+export function normalizeServerConfigValue(key: string, raw: string): string | null {
+  const definition = KEY_BY_NAME.get(key)
+  return definition ? normalizeConfigValue(definition, raw) : null
+}
 
 /** 回传真实值：密钥同样回显，界面默认以掩码呈现并可切换显示（Boss 决定）。 */
 export type ServerConfigEntry = {
@@ -143,9 +180,15 @@ export function resolveServerConfigValue(
   const definition = KEY_BY_NAME.get(key)
   if (!definition) throw new Error(`Unknown server config key: ${key}`)
   const row = rows.get(key)
-  if (row) return { value: row.value, source: 'database' }
+  if (row) {
+    const normalized = normalizeConfigValue(definition, row.value)
+    if (normalized !== null) return { value: normalized, source: 'database' }
+  }
   const fromEnv = serverConfigEnvValue(env, key)
-  if (fromEnv !== null) return { value: fromEnv, source: 'environment' }
+  if (fromEnv !== null) {
+    const normalized = normalizeConfigValue(definition, fromEnv)
+    if (normalized !== null) return { value: normalized, source: 'environment' }
+  }
   return { value: definition.fallback, source: 'default' }
 }
 
@@ -162,13 +205,15 @@ export function listServerConfigs(
   const items = SERVER_CONFIG_KEYS.flatMap((definition) => {
     if (definition.group !== group) return []
     const { value, source } = resolveServerConfigValue(definition.key, rows, env)
+    const inheritedRaw = serverConfigEnvValue(env, definition.key)
+    const inherited = inheritedRaw === null ? null : normalizeConfigValue(definition, inheritedRaw)
     return {
       key: definition.key,
       label: definition.label,
       kind: definition.kind,
       source,
       value,
-      inheritedValue: serverConfigEnvValue(env, definition.key) ?? definition.fallback,
+      inheritedValue: inherited ?? definition.fallback,
     } satisfies ServerConfigEntry
   })
   return { items }
@@ -182,7 +227,7 @@ export type ServerConfigReceipt =
 
 export type ServerConfigPlan =
   | { ok: true; at: number; entries: ServerConfigUpdateEntry[] }
-  | { ok: false; reason: 'unknown-key' | 'empty-value' }
+  | { ok: false; reason: 'unknown-key' | 'empty-value' | 'invalid-value' }
 
 /**
  * 纯函数：校验一批 entry 是否可执行。不碰数据库，便于对"空串是否合法、clear 与 value
@@ -192,13 +237,21 @@ export function planServerConfigUpdate(
   entries: ServerConfigUpdateEntry[],
   at: number,
 ): ServerConfigPlan {
+  const normalized: ServerConfigUpdateEntry[] = []
   for (const entry of entries) {
-    if (!KEY_BY_NAME.has(entry.key)) return { ok: false, reason: 'unknown-key' }
-    if ('clear' in entry) continue
+    const definition = KEY_BY_NAME.get(entry.key)
+    if (!definition) return { ok: false, reason: 'unknown-key' }
+    if ('clear' in entry) {
+      normalized.push(entry)
+      continue
+    }
     // 空串不是"清除"，也不是合法配置值：清除有独立形状 `{key, clear:true}`。
     if (entry.value === '') return { ok: false, reason: 'empty-value' }
+    const value = normalizeConfigValue(definition, entry.value)
+    if (value === null) return { ok: false, reason: 'invalid-value' }
+    normalized.push({ key: entry.key, value })
   }
-  return { ok: true, at, entries }
+  return { ok: true, at, entries: normalized }
 }
 
 export type ServerConfigApplied = {
@@ -271,4 +324,10 @@ export function logServerConfigClear(
   for (const entry of entries) {
     log('[server-config] clear', { key: entry.key, byUserId: entry.byUserId, at: entry.at })
   }
+}
+
+/** 每日 checkup 每轮调用：运行统计开关是否开启；读取失败由调用方按关闭处理。 */
+export async function readUsageStatsEnabled(orm: ServerOrm, box: SecretBox): Promise<boolean> {
+  const rows = await readServerConfigRows(orm, box)
+  return resolveServerConfigValue(USAGE_STATS_CONFIG_KEY, rows, process.env).value === 'true'
 }

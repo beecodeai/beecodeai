@@ -8,10 +8,10 @@ const audited: readonly AuditMethod[] = [
     failureAudited: false,
     writeCondition: (params) => params.cursor === undefined,
   },
-  // 全局配置：只记 set/clear，绝不记值（A 类，同事务）
+  // 全局配置：只记 set/clear，绝不记值（A 类，同事务）。
+  // 唯一例外：运行统计开关（BEECODEAI_SERVER_USAGE_STATS）是产品治理决定、不是密钥，
+  // 它的 after 额外记规范化后的值；其它键（含全部密钥）仍只记 set/clear。
   { method: 'serverConfig/update', targetType: 'serverConfig', failureAudited: true },
-  // 运行统计开关：只记开关值，不记请求内容（A 类，同事务）。
-  { method: 'serverSettings/update', targetType: 'serverSetting', failureAudited: true },
   // 全局配置读取（含密钥明文）：只记读取分组，绝不记值。
   // 超管授权在认证层（human-request-auth 的 superadmin 档），越权 403 到不了
   // dispatch 的失败钩子，故不记失败。
@@ -76,7 +76,6 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'pullRequest/resolveLinks', reason: '纯读：不改变状态' },
   { method: 'pullRequest/view', reason: '纯读：不改变状态' },
   { method: 'search/status', reason: '纯读：不改变状态' },
-  { method: 'serverSettings/get', reason: '纯读：不改变状态' },
   { method: 'server/health', reason: '纯读：不改变状态' },
   { method: 'session/abandon', reason: '会话日常操作：不敏感' },
   { method: 'session/close', reason: '会话日常操作：不敏感' },
