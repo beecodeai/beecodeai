@@ -7,6 +7,7 @@
  */
 
 import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { parseModelWithContextWindow } from '../../services/model-utils'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type {
   InterruptOutcome,
@@ -29,6 +30,8 @@ export interface ClaudeQueryBinding {
 export interface ClaudeSessionInit {
   sessionId: number
   runtimeSessionId: string
+  /** 模型名声明的上下文窗口（如 `[1m]` 解析出的 1M）；缺省表示未声明。 */
+  declaredContextWindow?: number
   query: Query
   inbox: InputInbox<SDKUserMessage>
   recreateQuery?: () => Promise<ClaudeQueryBinding>
@@ -85,6 +88,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   private queryCreation: Promise<ClaudeQueryBinding> | undefined
   private readonly queryReadyWaiters = new Set<() => void>()
   private readonly recreateQuery: (() => Promise<ClaudeQueryBinding>) | undefined
+  private readonly declaredContextWindow: number | undefined
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _closing = false
@@ -100,6 +104,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     this.query = init.query
     this.inbox = init.inbox
     this.recreateQuery = init.recreateQuery
+    this.declaredContextWindow = init.declaredContextWindow
   }
 
   get status(): SessionStatus {
@@ -350,17 +355,35 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     try {
       if (!this.query) throw new Error('Claude Query is not active')
       const usage = await this.query.getContextUsage()
+      // Claude Code reports the auto-compact window (model window × configured
+      // percent + compaction buffer), not the model window itself.  The product
+      // shows the model window declared in the Agent config (the same number the
+      // Agent form and the compaction threshold are based on), so decimal places
+      // in the usage bar match what users configured.  Compaction still happens
+      // at the configured percentage; that is an engine detail, not the window.
+      const declaredWindow = this.declaredContextWindow
+      const maxTokens =
+        declaredWindow !== undefined && declaredWindow > 0 ? declaredWindow : usage.maxTokens
+      const percentage =
+        declaredWindow !== undefined && declaredWindow > 0
+          ? Math.min(Math.max((usage.totalTokens / declaredWindow) * 100, 0), 100)
+          : usage.percentage
+      // Passing the [1m] suffix makes the engine report the canonical model id
+      // with the product suffix attached; show the canonical id like other runtimes.
+      const model = usage.model
+        ? (parseModelWithContextWindow(usage.model)?.clean ?? usage.model)
+        : usage.model
       return {
         status: 'available',
         level: 'full',
         usage: {
           totalTokens: usage.totalTokens,
-          maxTokens: usage.maxTokens,
-          percentage: usage.percentage,
-          rawMaxTokens: usage.rawMaxTokens,
+          maxTokens,
+          percentage,
+          rawMaxTokens: maxTokens,
           categories: usage.categories,
           gridRows: usage.gridRows,
-          model: usage.model,
+          model,
           source: 'claude.sdk.getContextUsage',
         },
       }
