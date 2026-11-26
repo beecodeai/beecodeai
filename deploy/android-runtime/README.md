@@ -168,11 +168,16 @@ termux-exec 是 Apache-2.0，修改说明与源码一起提供。
 
 ## 从中国移动云盘准备（推荐）
 
-资产在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，按 `debs/`、`pi/`、
-`meilisearch/<版本>/` 逐文件存放。用 cloud139 同步到本机全局缓存：
+资产在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，按 `debs/`、`sysroot/`、
+`bootstrap/`、`pi/`、`vision/`、`meilisearch/<版本>/` 逐目录存放。用 cloud139 同步到本机全局缓存：
 
 ```bash
-cloud139 sync cloud:/构建依赖/beecodeai/android-runtime ~/.cache/beecodeai/android-runtime -r
+# 逐个输入目录同步。不要直接同步缓存根：构建后缓存里的 prefix/ 是解包产物、含符号链接，
+# cloud139 不支持符号链接，会整批报错。
+for d in debs sysroot bootstrap pi vision meilisearch; do
+  mkdir -p ~/.cache/beecodeai/android-runtime/$d
+  cloud139 sync "cloud:/构建依赖/beecodeai/android-runtime/$d" ~/.cache/beecodeai/android-runtime/$d -r
+done
 ```
 
 `sync` 会递归下载，按修改时间与大小判断差异：与远端一致的文件跳过，不一致的重新拉。
