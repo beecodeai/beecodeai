@@ -16,7 +16,7 @@
 
 可选参数（完整说明见 `docs/server-install.md`）：
 
-    --deployment <代号>   默认 prod
+    --deployment <代号>   默认 prod；本机只有一个已有部署时省略会沿用它，有多个部署时必须写明
     --port <端口>         默认 9630
     --public-url <URL>    不传自动探测
     --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
@@ -43,7 +43,7 @@ PostgreSQL 与 Meilisearch 由外面维护时：先在 `config/server.env` 写 `
 
 ## 升级
 
-用新构建的 `install-quick.sh` 重跑。`config/` 保留，`compose.yaml` 重新生成；命名数据卷不动。外部数据库部署重跑时必须照样带 `--only-server`；不带参数会切回默认装法（内置数据库），安装器会提示数据源变化，原数据不会自动迁移。回滚用上一个离线包；跨数据库迁移的回滚必须用备份恢复。
+用新构建的 `install-quick.sh` 重跑。重跑可以省略 `--deployment`：本机只有一个部署时沿用它；有多个部署时必须写明，否则直接失败。`config/` 保留，`compose.yaml` 重新生成；命名数据卷不动。外部数据库部署重跑时必须照样带 `--only-server`；不带参数会切回默认装法（内置数据库），安装器会提示数据源变化，原数据不会自动迁移。回滚用上一个离线包；跨数据库迁移的回滚必须用备份恢复。
 
 ## 独立工具（不在安装流程里）
 
