@@ -99,14 +99,14 @@
 
 ## 数据库迁移（server）
 
-- 迁移链在 2026-11-22（任务 45036）整合为**单条基线** `0000_canonical-postgresql.sql`：由 `schema.ts` 全量生成，只含结构、无 DML、无业务名，覆盖原 `0000`–`0010`。**自本基线起**，已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）不可修改：migrator 按 `created_at` 跳过、不校验文件 hash，改了只让全新库与已部署库分叉。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `bunx --bun drizzle-kit generate`。
-- 折叠进基线的迁移必须是所有在部署环境都已应用的；基线 `_journal.json` 的 `when` 要固定为被折叠迁移最后一条的 `when`（本次 `1795339556618`，即原 `0010`）。`when` 取新值会让已部署库重放基线（建表冲突、启动失败），取更小值会让尚未应用的迁移被永久跳过。
-- 已应用迁移不可变由 `bun run db:check` 机械守护：以默认分支（`origin/main`）为「已应用」锚点，该分支上已存在的 `server/drizzle/*.sql` 逐字节比对、`_journal.json` 既有条目前缀比对，被改/删即 fail——纯仓库/git 校验，不读任何已部署数据库（需本地已有 `origin/main`）。新增迁移文件、追加 journal 条目、替换链尾快照正常放行；整链压缩为单条基线（`origin/main` journal 多于一条、当前只剩一条且 `when` 等于 `origin/main` 最后一条、其它已应用 SQL 已删除）自动识别为重建并放行；其它「基线整合/重建」用 `bun run db:check -- --allow-rebaseline` 显式放行（需 review）。
+- 迁移链在 2026-11-22（任务 45036）整合为一条基线 `0000_canonical-postgresql.sql`（由 `schema.ts` 全量生成，只含结构、无 DML、无业务名）。**默认只追加迁移**：结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `bunx --bun drizzle-kit generate` 生成下一条迁移；日常不改写已合入 main 的迁移。重建基线是一次性整理，不是常规做法。
+- 没发版/没部署的迁移要清理时，直接撤销：删迁移文件，把 `_journal.json` 回退到原条目，不折叠进基线。重建基线时只折叠已发版的迁移，新基线 `when` 用被折叠链最后一条（即部署库 `__drizzle_migrations.created_at` 的锚点）；不要把没发版迁移的时间当 `when`——调大会让停在旧锚点的库重放基线（建表冲突、启动失败）。重建后继续正常追加迁移。上线后不再例行重建，确需重建由 review 确认部署影响。
+- `bun run db:check` 对已合入迁移的删除/改写只打印警告（列出改动与基线 `when` 是否调大），不判失败：门禁能识别「改了」，判断不了「该不该改」，由 review 确认后放行。真正 fail 的是结构性问题：迁移链跑出的结构与 `schema.ts` 不一致、快照不新鲜/缺失、链尾不对。纯仓库/git 校验以 `origin/main` 为锚，不读已部署数据库（需本地已有 `origin/main`）；新增迁移、追加 journal 条目、替换链尾快照正常放行。
 - `generate` 以 `meta/` 链尾快照为基线做增量 diff；例行结构变更直接 generate 即可。只有做「基线整合/重建」时才把 `server/drizzle/` 清空后再 generate 以得到全量基线（一次性动作，需 review）。`meta/` 只保留链尾一份快照：generate 后删掉上一版，避免每次迁移多出约 3k 行全量 diff。
 - 仅「对账 / 数据迁移」允许手写 SQL，且必须 `bun run db:check` 全绿并经 review 认可；`bun run db:check`（属于 `bun run check`；命令 `set -a; source <PG env>; set +a; bun run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
 - **纯数据迁移（结构不变）不重新生成快照**：复制上一版快照并改名为 `${新 tag}_snapshot.json`，只改 `id`（新 UUID）与 `prevId`（上一版 id），删除旧快照；不要重新序列化生成，否则键序变化会带来几百行无关 diff、掩盖真正的改动。迁移按 `_journal.json` 的 `when` 与 `__drizzle_migrations` 比较，同一个库只执行一次；迁移本身仍应可重复执行，作为安全网。
 - **破坏性迁移（DROP TABLE / DROP COLUMN）回滚要实测 ORM 生成的 SQL**：旧 binary 回退依赖部署前 DB 备份——drizzle 会把 `select({ agent: agents })` 展开成含被删列的显式清单，未恢复备份即 `42703`（删表 `42P01`）；回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，判据用 `.toSQL()` 实测，不凭印象。
-- **基线重建后的验收**：至少独立复跑四项——PR HEAD 的 `db:check`；用旧链建库并把迁移记录补到最后一条，换新代码确认不重放、结构与数据不变；新基线建库换旧代码确认不重放；合并后在 main 上跑不带 `--allow-rebaseline` 的 `db:check`。
+- **基线重建/撤销后的验收**：至少独立复跑三项——PR HEAD 的 `db:check`；用部署形状的库（迁移记录停在旧锚点）换新代码启动，确认不重放、结构与数据不变；新基线建库换旧代码确认不重放。
 - **「清理残留」类验收的 grep 口径**：覆盖英文标识符、语义等价的本地词与大小写变体（例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言 / fixture）写死在提案里。
 
 ## 送审门禁
