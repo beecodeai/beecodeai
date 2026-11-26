@@ -30,19 +30,10 @@ export interface UpgradeRound {
   roundStart: number
 }
 
-/** 第 `round` 轮的窗口长度（第 0 轮 10 分钟，之后翻倍，封顶 24 小时）。 */
-function roundWindowMs(round: number): number {
-  let window = FIRST_ROUND_MS
-  for (let index = 0; index < round; index += 1) {
-    if (window >= MAX_ROUND_WINDOW_MS) return MAX_ROUND_WINDOW_MS
-    window *= 2
-  }
-  return Math.min(window, MAX_ROUND_WINDOW_MS)
-}
-
 /**
- * 按服务启动时间与当前时间定位轮次。窗口在 24 小时后不再翻倍，改为每 24 小时一轮继续推进——
- * 否则启动 58 天后 roundStart 会停住，`attemptedAt >= roundStart` 恒真，自动升级永久停摆。
+ * 按服务启动时间与当前时间定位轮次。窗口从第 0 轮的 10 分钟开始逐轮翻倍，24 小时后不再翻倍，
+ * 改为每 24 小时一轮继续推进——否则启动 58 天后 roundStart 会停住，
+ * `attemptedAt >= roundStart` 恒真，自动升级永久停摆。
  */
 export function resolveUpgradeRound(startedAt: number, now: number): UpgradeRound {
   let roundStart = startedAt

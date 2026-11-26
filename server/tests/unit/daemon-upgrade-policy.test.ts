@@ -31,19 +31,16 @@ describe('resolveUpgradeRound', () => {
     const minute = 60_000
     const boundaries = [0, 10, 30, 70, 150, 310]
     for (let index = 0; index < boundaries.length; index += 1) {
-      const { round, roundStart } = resolveUpgradeRound(
-        START,
-        START + boundaries[index]! * minute,
-      )
+      const { round, roundStart } = resolveUpgradeRound(START, START + boundaries[index]! * minute)
       expect(round).toBe(index)
       expect(roundStart).toBe(START + boundaries[index]! * minute)
     }
     // 封顶之后每 24 小时一轮，窗口不会继续翻倍。
     const capped = resolveUpgradeRound(START, START + 100 * 24 * 60 * minute)
     expect(100 * 24 * 60 * minute - (capped.roundStart - START)).toBeGreaterThanOrEqual(0)
-    expect(
-      resolveUpgradeRound(START, capped.roundStart + MAX_ROUND_WINDOW_MS).round,
-    ).toBe(capped.round + 1)
+    expect(resolveUpgradeRound(START, capped.roundStart + MAX_ROUND_WINDOW_MS).round).toBe(
+      capped.round + 1,
+    )
   })
 
   it('很久之后仍然每天一个轮次，不会无限增长', () => {
