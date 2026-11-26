@@ -9,10 +9,12 @@ import {
   isGiteaConfigKey,
   listServerConfigs,
   logServerConfigClear,
+  normalizeServerConfigValue,
   planServerConfigUpdate,
   readServerConfigRows,
   receiptsFor,
   type ServerConfigUpdateEntry,
+  USAGE_STATS_CONFIG_KEY,
 } from './server-config.js'
 
 /**
@@ -38,12 +40,27 @@ const entrySchema = z
   })
 
 const updateSchema = z.object({ entries: z.array(entrySchema).min(1).max(32) })
-const listSchema = z.object({ group: z.enum(['search', 'gitea']).optional() })
+const listSchema = z.object({ group: z.enum(['search', 'gitea', 'usage']).optional() })
+
+/**
+ * 审计的 after：清除记 clear；运行统计这个键额外记规范化后的值（产品开关不是密钥），
+ * 其它键保持只记 set/clear，不把密钥值写进审计。
+ */
+function auditAfter(entry: ServerConfigUpdateEntry): Record<string, string> {
+  if ('clear' in entry) return { action: 'clear' }
+  if (entry.key === USAGE_STATS_CONFIG_KEY) {
+    return {
+      action: 'set',
+      value: normalizeServerConfigValue(entry.key, entry.value) ?? entry.value,
+    }
+  }
+  return { action: 'set' }
+}
 
 const listConfig: RpcHandler = async (ctx, raw) => {
   const input = parse(listSchema, raw)
   const author = await resolveRequestAuthor(ctx)
-  if (author.type !== 'user') throw new RpcError('PermissionDenied', '仅用户账号可以读取服务端配置')
+  if (author.type !== 'user') throw new RpcError('PermissionDenied', '仅用户账号可以读取服务器配置')
   // 实际返回的分组：省略 group 时固定是 search（与 listServerConfigs 的默认值同源）。
   const group = input.group ?? 'search'
   const rows = await readServerConfigRows(ctx.deps.db.orm, ctx.deps.secretBox)
@@ -67,12 +84,12 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   const input = parse(updateSchema, raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'user' || author.id === null)
-    throw new RpcError('PermissionDenied', '仅用户账号可以更新服务端配置')
+    throw new RpcError('PermissionDenied', '仅用户账号可以更新服务器配置')
   const byUserId = author.id
   const entries = input.entries as ServerConfigUpdateEntry[]
   const now = Date.now()
   const plan = planServerConfigUpdate(entries, now)
-  if (!plan.ok) throw new RpcError('InvalidParams', `服务端配置更新被拒绝：${plan.reason}`)
+  if (!plan.ok) throw new RpcError('InvalidParams', `服务器配置更新被拒绝：${plan.reason}`)
   // Gitea 地址同时被 OIDC 拿去拼 redirect_uri：保存时就挡住非法值（clear 不校验）。
   for (const entry of entries) {
     if ('value' in entry && entry.key === GITEA_URL_KEY) {
@@ -91,7 +108,7 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
         actor,
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
-        after: { action: 'clear' in entry ? 'clear' : 'set' },
+        after: auditAfter(entry),
       })
     },
   })
@@ -101,11 +118,11 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   if (entries.some((entry) => isGiteaConfigKey(entry.key))) ctx.deps.oidc.reloadConfig()
   // 清空操作的 console 日志；auditEvents 留痕已在上面的同事务里完成。
   logServerConfigClear(
-    entries
+    plan.entries
       .filter((entry) => 'clear' in entry)
       .map((entry) => ({ key: entry.key, byUserId, at: plan.at })),
   )
-  return { items: receiptsFor(entries, result) }
+  return { items: receiptsFor(plan.entries, result) }
 }
 
 export function registerServerConfigRoutes(register: Register): void {

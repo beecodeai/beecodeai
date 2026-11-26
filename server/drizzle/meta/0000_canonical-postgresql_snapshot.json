@@ -1,6 +1,6 @@
 {
-  "id": "7049a078-f0f6-4cfe-b312-a66790d5ce07",
-  "prevId": "f338f456-d3a8-4263-927f-bac91e3ae41b",
+  "id": "f338f456-d3a8-4263-927f-bac91e3ae41b",
+  "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2791,43 +2791,6 @@
         "value": {
           "name": "value",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updatedAt": {
-          "name": "updatedAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updatedByUserId": {
-          "name": "updatedByUserId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.serverSettings": {
-      "name": "serverSettings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "reportUsageStats": {
-          "name": "reportUsageStats",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": true
         },

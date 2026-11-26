@@ -65,8 +65,6 @@ const SUPERADMIN_METHODS = [
   'gitea/syncStatus',
   'serverConfig/list',
   'serverConfig/update',
-  'serverSettings/get',
-  'serverSettings/update',
   'gitea/testConnection',
   'user/createPasswordReset',
   'user/disable',
@@ -76,7 +74,7 @@ const SUPERADMIN_METHODS = [
   'search/rebuild',
 ]
 
-it('classifies exactly the fifteen superadmin methods and leaves the rest open', () => {
+it('classifies exactly the thirteen superadmin methods and leaves the rest open', () => {
   const entries = new Map(
     Object.entries(METHOD_POLICY).map(([method, policy]) => [method, policy.audience] as const),
   )

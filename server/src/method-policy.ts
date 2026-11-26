@@ -151,8 +151,6 @@ export const METHOD_POLICY = {
   'server/health': { audience: 'public', gate: 'none' },
   'serverConfig/list': { audience: 'superadmin', gate: 'superadmin' },
   'serverConfig/update': { audience: 'superadmin', gate: 'superadmin' },
-  'serverSettings/get': { audience: 'superadmin', gate: 'superadmin' },
-  'serverSettings/update': { audience: 'superadmin', gate: 'superadmin' },
   'session/abandon': { audience: 'human-or-agent', gate: 'none' },
   'session/close': { audience: 'human-or-agent', gate: 'none' },
   'session/contextUsage': { audience: 'human-or-agent', gate: 'none' },

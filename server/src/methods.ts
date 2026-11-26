@@ -114,8 +114,6 @@ export const SERVER_METHODS = [
   'server/health',
   'serverConfig/list',
   'serverConfig/update',
-  'serverSettings/get',
-  'serverSettings/update',
   'session/abandon',
   'session/close',
   'session/contextUsage',
