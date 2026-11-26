@@ -1,5 +1,6 @@
 package com.beecodeai.app.server;
 
+import android.Manifest;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.PowerManager;
@@ -8,10 +9,13 @@ import android.util.Log;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONObject;
 
@@ -34,7 +38,16 @@ import java.nio.file.Files;
  * 状态不做整页轮询：本机页只在进入 / 操作后 / 回到前台读一次，「启动中」才按秒读；
  * 设备控制的配对对话框自己做受控短轮询。这样既不丢状态变化，也不会一直唤醒页面。
  */
-@CapacitorPlugin(name = "LocalRuntime")
+@CapacitorPlugin(
+        name = "LocalRuntime",
+        permissions = {
+            @Permission(
+                    alias = "files",
+                    strings = {
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    })
+        })
 public class LocalRuntimePlugin extends Plugin {
     private static final String TAG = "BeeLocalRuntime";
     private static final int HOST_LOG_CAP_BYTES = 5 * 1024 * 1024;
@@ -108,6 +121,10 @@ public class LocalRuntimePlugin extends Plugin {
         JSObject battery = new JSObject();
         battery.put("ignoring", power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
         result.put("battery", battery);
+
+        JSObject files = new JSObject();
+        files.put("state", filesState());
+        result.put("files", files);
 
         result.put("mode", HostMode.read(getContext()));
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
@@ -331,6 +348,44 @@ public class LocalRuntimePlugin extends Plugin {
     @PluginMethod
     public void openDeveloperSettings(PluginCall call) {
         AdbController.get(getContext()).openDeveloperSettings();
+        call.resolve();
+    }
+
+    /**
+     * 文件访问的授权状态：granted = 读写都已授予；prompt = 还能再弹授权框；
+     * denied = 系统不再弹框（拒绝过两次或选择不再询问），只能去系统设置。
+     */
+    private String filesState() {
+        PermissionState state = getPermissionState("files");
+        if (state == PermissionState.GRANTED) return "granted";
+        if (state == PermissionState.DENIED) return "denied";
+        return "prompt";
+    }
+
+    /**
+     * 申请文件和媒体权限。主机版 target 28，一次弹窗同时拿到读写；
+     * 返回时系统弹窗已经关闭，页面重读 getStatus 拿结果，这里不猜。
+     */
+    @PluginMethod
+    public void requestFileAccess(PluginCall call) {
+        requestPermissionForAlias("files", call, "filesPermissionResult");
+    }
+
+    @PermissionCallback
+    private void filesPermissionResult(PluginCall call) {
+        call.resolve();
+    }
+
+    /** 打开系统设置里的本应用页；文件访问的撤销只能在这里做。 */
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        String pkg = getContext().getPackageName();
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        // 个别 ROM 移除了按包名的页面；不兜底会 ActivityNotFoundException 崩溃。
+        if (intent.resolveActivity(getContext().getPackageManager()) == null) {
+            intent = new Intent(Settings.ACTION_SETTINGS);
+        }
+        getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         call.resolve();
     }
 

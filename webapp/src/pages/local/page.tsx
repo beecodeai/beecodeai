@@ -31,6 +31,7 @@ import {
 import { getServerUrl } from '@/services/server-url'
 import { DaemonModePage } from './daemon-mode'
 import { DeviceControlSheet } from './device-control-sheet'
+import { FileAccessCard } from './file-access-card'
 import {
   ADDRESS_LABEL,
   adbDescription,
@@ -560,6 +561,13 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               </div>
             </Card>
           </Section>
+
+          <FileAccessCard
+            state={status.files.state}
+            onChanged={() => {
+              void refresh()
+            }}
+          />
 
           <Section title="运行日志">
             <Card>
