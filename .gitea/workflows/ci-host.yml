@@ -89,6 +89,12 @@ jobs:
         if: always()
         run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-tests
 
+      - name: 构建依赖一致性
+        if: always()
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          node deploy/ci/check-cloud-assets.mjs
+
       - name: 失败时输出各阶段日志
         if: failure()
         run: |
