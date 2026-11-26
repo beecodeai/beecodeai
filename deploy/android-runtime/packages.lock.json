@@ -1254,8 +1254,8 @@
   "meilisearch": {
     "version": "v1.56.1",
     "binary": "meilisearch-android-aarch64",
-    "size": 48084536,
-    "sha256": "41e0494d2b3f726833b4334e16ee97807b1f24e88578f88e342f2d74b700dc57"
+    "size": 48084552,
+    "sha256": "0e6c17d73f2767ddd750d698304420c8af33c4d51b8662794f296c55ff2c36c3"
   },
   "vision": {
     "version": "PP-OCRv6",
