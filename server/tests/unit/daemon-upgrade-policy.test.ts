@@ -5,7 +5,6 @@ import {
   MAX_ROUND_WINDOW_MS,
   precheckDaemonUpgrade,
   resolveUpgradeRound,
-  roundWindowMs,
 } from '../../src/daemon-upgrade.js'
 
 const START = 1_000_000
@@ -28,11 +27,23 @@ describe('resolveUpgradeRound', () => {
     expect(resolveUpgradeRound(START, fourthStart)).toEqual({ round: 3, roundStart: fourthStart })
   })
 
-  it('窗口封顶 24 小时', () => {
-    expect(roundWindowMs(0)).toBe(FIRST_ROUND_MS)
-    expect(roundWindowMs(1)).toBe(20 * 60_000)
-    expect(roundWindowMs(3)).toBe(80 * 60_000)
-    expect(roundWindowMs(40)).toBe(MAX_ROUND_WINDOW_MS)
+  it('窗口按 10/20/40/80 分钟翻倍，24 小时后封顶', () => {
+    const minute = 60_000
+    const boundaries = [0, 10, 30, 70, 150, 310]
+    for (let index = 0; index < boundaries.length; index += 1) {
+      const { round, roundStart } = resolveUpgradeRound(
+        START,
+        START + boundaries[index]! * minute,
+      )
+      expect(round).toBe(index)
+      expect(roundStart).toBe(START + boundaries[index]! * minute)
+    }
+    // 封顶之后每 24 小时一轮，窗口不会继续翻倍。
+    const capped = resolveUpgradeRound(START, START + 100 * 24 * 60 * minute)
+    expect(100 * 24 * 60 * minute - (capped.roundStart - START)).toBeGreaterThanOrEqual(0)
+    expect(
+      resolveUpgradeRound(START, capped.roundStart + MAX_ROUND_WINDOW_MS).round,
+    ).toBe(capped.round + 1)
   })
 
   it('很久之后仍然每天一个轮次，不会无限增长', () => {

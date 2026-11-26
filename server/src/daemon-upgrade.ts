@@ -30,8 +30,8 @@ export interface UpgradeRound {
   roundStart: number
 }
 
-/** 第 `round` 轮的窗口长度（从 1 开始计数时第 0 轮 10 分钟，之后翻倍，封顶 24 小时）。 */
-export function roundWindowMs(round: number): number {
+/** 第 `round` 轮的窗口长度（第 0 轮 10 分钟，之后翻倍，封顶 24 小时）。 */
+function roundWindowMs(round: number): number {
   let window = FIRST_ROUND_MS
   for (let index = 0; index < round; index += 1) {
     if (window >= MAX_ROUND_WINDOW_MS) return MAX_ROUND_WINDOW_MS
