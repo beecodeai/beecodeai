@@ -314,6 +314,36 @@ function normalizeTaskEvent(raw: TaskEvent): TaskEvent {
   return event as unknown as TaskEvent
 }
 
+/** workfile Markdown 链接：标签任意，ref 必须是标准形态。 */
+const WORKFILE_MARKDOWN_LINK =
+  /\[[^\]]*\]\((mention:\/\/workfile\/[1-9]\d*\/[1-9]\d*\.[a-z0-9]{1,10})\)/g
+
+/**
+ * 在真正的 Markdown 链接后补本机路径：只补 Server 下发的、本任务本机的 workfile；
+ * 代码块与行内代码里的 ref 原样保留（那是示例，不是引用）。
+ */
+export function formatWorkfilePaths(
+  content: string,
+  workfiles: ReadonlyMap<string, string> | undefined,
+): string {
+  if (!workfiles || workfiles.size === 0) return content
+  const replaceLinks = (segment: string) =>
+    segment.replace(WORKFILE_MARKDOWN_LINK, (whole, ref: string) => {
+      const path = workfiles.get(ref)
+      return path ? `${whole}（本机路径：${path}）` : whole
+    })
+  return content
+    .split(/(```[\s\S]*?```)/)
+    .map((block) => {
+      if (block.startsWith('```')) return block
+      return block
+        .split(/(`[^`\n]*`)/)
+        .map((part) => (part.startsWith('`') ? part : replaceLinks(part)))
+        .join('')
+    })
+    .join('')
+}
+
 /**
  * 格式化单个 TaskEvent 为 XML 提示词文本。
  *
@@ -332,11 +362,21 @@ export function formatTaskEvent(
     | 'userNames'
     | 'programTokenNames'
     | 'taskTitles'
+    | 'workfiles'
     | 'ownerUserId'
     | 'creatorUserId'
   >,
 ): string {
-  const event = normalizeTaskEvent(rawEvent)
+  const normalized = normalizeTaskEvent(rawEvent)
+  const event: TaskEvent =
+    userContext?.workfiles?.size &&
+    'content' in normalized &&
+    typeof normalized.content === 'string'
+      ? ({
+          ...normalized,
+          content: formatWorkfilePaths(normalized.content, userContext.workfiles),
+        } as TaskEvent)
+      : normalized
   const time = formatTime(event.createdAt)
   // system 没有可标识的身份：标签/事件类型已经表达来源，author="system" 只是噪音。
   const authorValue =

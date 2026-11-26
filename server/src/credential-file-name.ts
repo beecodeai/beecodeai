@@ -10,6 +10,8 @@
  * 规范源只有本模块一处；daemon 只做安全校验（isSafeFileName），客户端不做规范化。
  */
 
+import { randomInt } from 'node:crypto'
+
 /** 按 UTF-8 字节截断（不切开多字节字符）。 */
 function capUtf8Bytes(value: string, maxBytes: number): string {
   let out = ''
@@ -85,6 +87,41 @@ export function normalizeFileName(raw: string): string {
     name = dotPrefix + capUtf8Bytes(stem, maxStem).replace(/-+$/, '') + ext
   }
   return name
+}
+
+const BASE36 = '0123456789abcdefghijklmnopqrstuvwxyz'
+
+/**
+ * 上传文件的随机段：5 位 base36（约 6000 万种）。
+ *
+ * 只给任务文件磁盘名用；随机段由 Server 生成，接入器不生成、不改写名字（任务 45208）。
+ */
+export function createDiskTag(length = 5): string {
+  let tag = ''
+  for (let index = 0; index < length; index += 1) tag += BASE36[randomInt(BASE36.length)]
+  return tag
+}
+
+/**
+ * 任务文件磁盘名：normalizeFileName 的规范化名 + 随机段，整名 ≤255 字节。
+ *
+ * - 随机段插在后缀前（复合后缀保留：db-backup.tar.gz → db-backup-k3f9a.tar.gz）；
+ * - 点文件整个作为后缀（.env → k3f9a.env），随机段放在后缀前、不留前导连字符；
+ * - 先给 `-` + 随机段留出字节，再截 stem，所以结果不会超过 255 字节。
+ */
+export function normalizeDiskName(raw: string, random: string): string {
+  if (!/^[a-z0-9]{5}$/.test(random)) throw new Error('disk name random segment must be base36')
+  const normalized = normalizeFileName(raw)
+  if (normalized.startsWith('.')) {
+    const body = capUtf8Bytes(normalized.slice(1), Math.max(1, 255 - random.length - 1))
+    return `${random}.${body}`
+  }
+  const dot = normalized.indexOf('.')
+  const stem = dot === -1 ? normalized : normalized.slice(0, dot)
+  const ext = dot === -1 ? '' : normalized.slice(dot)
+  const allowed = Math.max(1, 255 - Buffer.byteLength(ext, 'utf8') - random.length - 1)
+  const capped = capUtf8Bytes(stem, allowed).replace(/-+$/u, '') || 'file'
+  return `${capped}-${random}${ext}`
 }
 
 /**

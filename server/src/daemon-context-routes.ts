@@ -32,6 +32,7 @@ import {
   tasks,
   teams,
   users,
+  workfiles,
 } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { isPrivilegedExecutorByTask } from './privileged-executor.js'
@@ -44,6 +45,7 @@ import { planSessionTargetInTransaction } from './session-planner.js'
 import { taskCreatedContentRow, taskEventRow } from './task-events.js'
 import { openChildTasks } from './task-parent.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
+import { createWorkfileRef, parseWorkfileRef, workfileLocationMatches } from './workfile-ref.js'
 
 function agentAuditActor(authority: SessionAuthority): AuditActor {
   return {
@@ -85,6 +87,7 @@ const catchUp: RpcHandler = async (ctx, raw) => {
       .select({
         lastEventId: tasks.lastEventId,
         description: tasks.description,
+        status: tasks.status,
         agentIds: tasks.agentIds,
         pausedAgentIds: tasks.pausedAgentIds,
         executorAgentId: tasks.executorAgentId,
@@ -199,6 +202,47 @@ const catchUp: RpcHandler = async (ctx, raw) => {
             .select({ id: programTokens.id, name: programTokens.name })
             .from(programTokens)
             .where(inArray(programTokens.id, [...programTokenIdSet]))
+    // 大文件元数据（任务 45208）：只下发「本任务 + 本机电脑 + 任务未关闭」的 ref → 路径。
+    // 旧 daemon 忽略这个可选字段；旧 Server 不下发时新 daemon 按空处理。
+    const workfileRefs = new Set<string>()
+    for (const item of items)
+      if (typeof item.content === 'string')
+        for (const ref of extractMentions(item.content).workfileRefs) workfileRefs.add(ref)
+    const workfileLocations = new Map<string, ReturnType<typeof parseWorkfileRef>>()
+    for (const ref of workfileRefs) {
+      try {
+        workfileLocations.set(ref, parseWorkfileRef(ref))
+      } catch {
+        // 非法 ref 不补路径，提示词照常出。
+      }
+    }
+    const workfileIds = [...new Set([...workfileLocations.values()].map((item) => item.id))]
+    const workfileRows =
+      workfileIds.length === 0
+        ? []
+        : await tx
+            .select({
+              id: workfiles.id,
+              computerId: workfiles.computerId,
+              sourceTaskId: workfiles.sourceTaskId,
+              extension: workfiles.extension,
+              canonicalPath: workfiles.canonicalPath,
+            })
+            .from(workfiles)
+            .where(inArray(workfiles.id, workfileIds))
+    const workfileById = new Map(workfileRows.map((row) => [Number(row.id), row]))
+    const workfileMetadata =
+      task.status === 'open'
+        ? [...workfileLocations.entries()].flatMap(([, location]) => {
+            const row = workfileById.get(location.id)
+            if (!row) return []
+            if (Number(row.computerId) !== Number(authority.computer.id)) return []
+            if (Number(row.sourceTaskId) !== taskId) return []
+            if (!workfileLocationMatches(row, location)) return []
+            // ref 统一给标准形态：daemon 用正文里的完整链接做 key，相对部分对不上。
+            return [{ ref: createWorkfileRef(location), canonicalPath: row.canonicalPath }]
+          })
+        : []
     return {
       items,
       agentIds: task.agentIds,
@@ -206,6 +250,7 @@ const catchUp: RpcHandler = async (ctx, raw) => {
       userIdentities,
       programTokenIdentities,
       taskIdentities,
+      workfiles: workfileMetadata,
       ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
       createdByUserId: task.createdByUserId == null ? null : Number(task.createdByUserId),
       // readThroughEventId = 本批实际末条：Daemon 翻页从这里继续。

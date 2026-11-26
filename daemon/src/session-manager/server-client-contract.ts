@@ -370,6 +370,10 @@ export const catchUpPageSchema = z.object({
   programTokenIdentities: z.array(identitySchema).optional(),
   // 本批事件引用到的任务标题；缺席时投递侧退化为「未知任务」，链接仍带 id
   taskIdentities: z.array(taskIdentitySchema).optional(),
+  /** 大文件元数据（任务 45208）：ref → 落盘绝对路径；只含本会话任务、本机电脑、未关闭的行。 */
+  workfiles: z
+    .array(z.object({ ref: z.string().min(1), canonicalPath: z.string().min(1) }))
+    .optional(),
   ownerUserId: nullableId.optional(),
   createdByUserId: nullableId.optional(),
   items: z.array(taskEventSchema),

@@ -167,6 +167,8 @@ export const SERVER_METHODS = [
   'user/setReadOnly',
   'user/setSuperAdmin',
   'workfile/create',
+  'workfile/upload/start',
+  'workfile/upload/cancel',
 ] as const
 export const DAEMON_EXECUTION_METHODS = [
   'agent/modelOptions',

@@ -209,6 +209,11 @@ export interface MentionEditorRef {
   ) => void
   /** 按 key 改节点 attrs（进度 / 就绪 / 失败）；找不到节点就什么都不做 */
   updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
+  /**
+   * 把一条已完成的大文件引用追加到文档末尾（最后一段末尾）。
+   * 不改变当前 selection、不抢焦点；插入后 onUpdate 会回调 onChange。
+   */
+  appendWorkfileRef: (ref: string, name: string) => void
 }
 
 // --- Mention serialization ---
@@ -306,7 +311,7 @@ export function parseMarkdownToNodes(
   // 一个正则扫完：图片（! 前缀）/ 链接 / mention。attachment 是附件引用，
   // 其它四类是 mention；前缀不同，不会互相误判。
   const tokenRegex =
-    /(!?)\[([^\]]+)\]\(mention:\/\/(agent|credential|repo|user|attachment)\/([^)]+)\)/g
+    /(!?)\[([^\]]+)\]\(mention:\/\/(agent|credential|repo|user|attachment|workfile)\/([^)]+)\)/g
   let lastIndex = 0
   let match: RegExpExecArray | null = tokenRegex.exec(text)
 
@@ -321,7 +326,7 @@ export function parseMarkdownToNodes(
 
     const bang = match[1] === '!'
     const rawLabel = match[2]
-    const category = match[3] // 'agent' | 'credential' | 'repo' | 'user' | 'attachment'
+    const category = match[3] // 'agent' | 'credential' | 'repo' | 'user' | 'attachment' | 'workfile'
     const id = match[4]
 
     if (category === 'attachment') {
@@ -336,6 +341,24 @@ export function parseMarkdownToNodes(
             key: `draft-${id}`,
             name: restoreLinkText(rawLabel),
             src: `mention://attachment/${id}`,
+            status: 'ready',
+            preview: null,
+          },
+        })
+      }
+    } else if (category === 'workfile') {
+      if (!options?.inlineAttachments) {
+        // 表单里的编辑器没有内联文件节点：保持纯文本，和 attachment 同一条规则
+        nodes.push({ type: 'text', text: match[0] })
+      } else {
+        const parts = workfileRefParts(`mention://workfile/${id}`)
+        nodes.push({
+          type: INLINE_ATTACHMENT_FILE,
+          attrs: {
+            // 稳定 key：草稿重开、上传完成插入用同一套定位方式
+            key: parts ? `workfile-${parts.computerId}-${parts.id}` : `workfile-draft-${id}`,
+            name: restoreLinkText(rawLabel),
+            src: `mention://workfile/${id}`,
             status: 'ready',
             preview: null,
           },
@@ -371,6 +394,13 @@ export function parseMarkdownToNodes(
   }
 
   return options?.inlineAttachments ? collapseAttachmentBreaks(nodes) : nodes
+}
+
+/** 从 workfile ref 里取出 computerId / id，生成稳定的节点 key。 */
+function workfileRefParts(ref: string): { computerId: string; id: string } | null {
+  const match = /^mention:\/\/workfile\/([1-9]\d*)\/([1-9]\d*)\.[a-z0-9]{1,10}$/.exec(ref)
+  if (!match?.[1] || !match[2]) return null
+  return { computerId: match[1], id: match[2] }
 }
 
 /**
@@ -632,6 +662,33 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         const chain = editor.chain()
         const withFocus = options?.focus === false ? chain : chain.focus()
         withFocus.insertContent(nodes).run()
+      },
+      appendWorkfileRef: (ref, name) => {
+        if (!editor) return
+        const fileType = editor.schema.nodes[INLINE_ATTACHMENT_FILE]
+        const parts = workfileRefParts(ref)
+        const linkNode = fileType
+          ? fileType.create({
+              key: parts ? `workfile-${parts.computerId}-${parts.id}` : `workfile-${ref}`,
+              name,
+              src: ref,
+              status: 'ready',
+              preview: null,
+            })
+          : editor.schema.text(`[${sanitizeLinkText(name)}](${ref})`)
+        const { doc } = editor.state
+        const last = doc.lastChild
+        const insertPos = last?.isTextblock ? doc.content.size - 1 : doc.content.size
+        const tr = editor.state.tr
+        // 末尾紧贴文字时补一个空格，链接不会粘在前一句话最后一个字上。
+        const textBefore = last?.isTextblock ? last.textContent : ''
+        if (textBefore && !/\s$/.test(textBefore)) {
+          tr.insert(insertPos, editor.schema.text(' '))
+          tr.insert(insertPos + 1, linkNode)
+        } else {
+          tr.insert(insertPos, linkNode)
+        }
+        editor.view.dispatch(tr)
       },
       updateAttachment: (key, patch) => {
         if (!editor) return

@@ -13,6 +13,7 @@ export interface CatchUpPageIdentities {
   userIdentities?: Array<{ id: number; name: string }>
   programTokenIdentities?: Array<{ id: number; name: string }>
   taskIdentities?: Array<{ id: number; title: string }>
+  workfiles?: Array<{ ref: string; canonicalPath: string }>
   ownerUserId?: number | null
   createdByUserId?: number | null
 }
@@ -39,6 +40,7 @@ export interface EventAdmissionCoordinatorOptions {
     identities: Array<{ id: number; name: string }>,
   ): void
   onTaskIdentities?(sessionId: number, identities: Array<{ id: number; title: string }>): void
+  onWorkfiles?(sessionId: number, workfiles: Array<{ ref: string; canonicalPath: string }>): void
   onTaskUsers?(
     sessionId: number,
     users: { ownerUserId: number | null; createdByUserId: number | null },
@@ -158,6 +160,7 @@ export class EventAdmissionCoordinator {
     this.options.onUserIdentities?.(sessionId, page.userIdentities ?? [])
     this.options.onProgramTokenIdentities?.(sessionId, page.programTokenIdentities ?? [])
     this.options.onTaskIdentities?.(sessionId, page.taskIdentities ?? [])
+    this.options.onWorkfiles?.(sessionId, page.workfiles ?? [])
     this.options.onTaskUsers?.(sessionId, {
       ownerUserId: page.ownerUserId ?? null,
       createdByUserId: page.createdByUserId ?? null,

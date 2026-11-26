@@ -98,7 +98,7 @@ Gitea 由客户自己部署，完整步骤按 [Gitea 官方文档](https://docs.
 
 ## 5. 升级与回滚
 
-升级：用新构建离线包里的 `./install-quick.sh` 重跑（在线装法就是重跑下载的那条命令）。`config/` 与命名卷保留，`compose.yaml` 重新生成。外部数据库部署重跑时必须照样带 `--only-server`（见 §2.1）。
+升级：用新构建离线包里的 `./install-quick.sh` 重跑（在线装法就是重跑下载的那条命令）。可省略 `--deployment`：本机只有一个部署时沿用它，有多个部署时必须写明；有多个部署却省略时安装器会直接失败。`config/` 与命名卷保留，`compose.yaml` 重新生成。外部数据库部署重跑时必须照样带 `--only-server`（见 §2.1）。
 
 注意 `SERVER_BUILD_ID` 是在启动容器**之前**写进 `config/deploy.env` 的，所以升级失败时它已经是新 buildId，不能拿它当「最后成功版本」；回滚以镜像和离线包为准。
 
@@ -114,7 +114,7 @@ Gitea 由客户自己部署，完整步骤按 [Gitea 官方文档](https://docs.
 
 访问地址是回环地址（`127.0.0.1` / `localhost`）而机器配了 HTTP 代理时，给命令加 `no_proxy=127.0.0.1,localhost` 和 `NO_PROXY=127.0.0.1,localhost`，否则内层下载会被代理解析。
 
-回滚：用上一个离线包重跑安装器，server 镜像与 `/dl` 制品（含 APK）随包回退。默认装法会连带把接入器装回旧版本；`--only-server` 不装也不升级接入器，回滚后要另跑旧服务的引导脚本（见上）。数据库迁移不做自动降级，跨迁移回滚必须用备份恢复。Meilisearch 数据目录在容器启动时随镜像升级（`MEILI_UPGRADE_DB`），升级后旧镜像无法打开；搜索索引可重建，回滚时删除 `beecodeai-<deployment>_meilisearch-data` 卷，再从搜索管理页重建索引（外部 Meili 由维护方处理，索引名不变即可重建）。
+回滚：用上一个离线包重跑安装器（本机只有一个部署时可省略 `--deployment`；有多个部署时必须写明），server 镜像与 `/dl` 制品（含 APK）随包回退。默认装法会连带把接入器装回旧版本；`--only-server` 不装也不升级接入器，回滚后要另跑旧服务的引导脚本（见上）。数据库迁移不做自动降级，跨迁移回滚必须用备份恢复。Meilisearch 数据目录在容器启动时随镜像升级（`MEILI_UPGRADE_DB`），升级后旧镜像无法打开；搜索索引可重建，回滚时删除 `beecodeai-<deployment>_meilisearch-data` 卷，再从搜索管理页重建索引（外部 Meili 由维护方处理，索引名不变即可重建）。
 
 ### 5.1 升级后自查
 

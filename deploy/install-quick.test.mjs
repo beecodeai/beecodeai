@@ -7,6 +7,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	openSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -434,6 +435,18 @@ function seedEnv(env, lines) {
 	writeFileSync(join(env.configDir, "deploy.env"), lines.join("\n") + "\n", "utf8");
 }
 
+/** 预置任意代号的部署目录（只写 config/deploy.env，模拟安装器创建过或首装失败）。 */
+function seedDeployment(env, code, lines = []) {
+	const configDir = join(env.home, "deploy", `beecodeai-${code}`, "config");
+	mkdirSync(configDir, { recursive: true });
+	writeFileSync(join(configDir, "deploy.env"), lines.length ? lines.join("\n") + "\n" : "", "utf8");
+	return configDir;
+}
+
+function deploymentDir(env, code) {
+	return join(env.home, "deploy", `beecodeai-${code}`);
+}
+
 function readEnvFile(env) {
 	const file = join(env.configDir, "deploy.env");
 	if (!existsSync(file)) return {};
@@ -778,6 +791,110 @@ test("部署代号不一致：本地报错，不上报任何请求", async () =>
 			[],
 			"另一个部署的 ID 不能拿来上报",
 		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("未指定代号且本机只有一个部署：沿用该部署，不新建 prod", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		// CRLF 配置也要能读到代号；离线包解压目录没有配置，不算部署。
+		seedDeployment(env, "qa", ["DEPLOYMENT=qa\r"]);
+		mkdirSync(deploymentDir(env, "20260101000000-abcdef123456"), { recursive: true });
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(existsSync(join(deploymentDir(env, "qa"), "compose.yaml")), "应沿用 qa");
+		assert.equal(existsSync(join(deploymentDir(env, "prod"), "compose.yaml")), false, "不能新建 prod");
+		assert.match(readFileSync(join(deploymentDir(env, "qa"), "config", "deploy.env"), "utf8"), /^DEPLOYMENT=qa/m);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("未指定代号且本机有多个部署：失败、列全、不写任何文件", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const prodConfig = seedDeployment(env, "prod", ["DEPLOYMENT=prod"]);
+		const qaConfig = seedDeployment(env, "qa", ["DEPLOYMENT=qa"]);
+		const beforeProd = readFileSync(join(prodConfig, "deploy.env"), "utf8");
+		const beforeQa = readFileSync(join(qaConfig, "deploy.env"), "utf8");
+		const filesBefore = readdirSync(env.home, { recursive: true }).sort();
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /本机有多个部署（prod、qa）/);
+		assert.match(result.stderr, /请用 --deployment 指定部署代号/);
+		assert.deepEqual(
+			readLog(env).filter((line) => line.includes("/api/install/")),
+			[],
+			"多部署失败不能上报",
+		);
+		assert.equal(readFileSync(join(prodConfig, "deploy.env"), "utf8"), beforeProd, "prod 配置不能变");
+		assert.equal(readFileSync(join(qaConfig, "deploy.env"), "utf8"), beforeQa, "qa 配置不能变");
+		assert.deepEqual(readdirSync(env.home, { recursive: true }).sort(), filesBefore, "失败路径不能写任何文件");
+		assert.equal(existsSync(join(deploymentDir(env, "prod"), "compose.yaml")), false);
+		assert.equal(existsSync(join(deploymentDir(env, "qa"), "compose.yaml")), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("空配置的部署目录也计数：首装失败重跑沿用原代号", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedDeployment(env, "qa", []);
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(existsSync(join(deploymentDir(env, "qa"), "compose.yaml")), "应沿用 qa");
+		assert.equal(existsSync(join(deploymentDir(env, "prod"), "compose.yaml")), false, "不能新建 prod");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("配置代号与目录名不一致的复制目录不计数", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedDeployment(env, "prod", ["DEPLOYMENT=prod"]);
+		seedDeployment(env, "prod-backup", ["DEPLOYMENT=prod"]);
+		const result = await runInstaller(env, ["--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.doesNotMatch(result.stderr, /本机有多个部署/);
+		assert.ok(existsSync(join(deploymentDir(env, "prod"), "compose.yaml")));
+		assert.equal(existsSync(join(deploymentDir(env, "prod-backup"), "compose.yaml")), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+
+test("--help 说明省略代号的规则", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--help"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /本机只有一个已有部署时，省略会沿用它；有多个部署时必须写明/);
+		assert.match(result.stdout, /省略 --deployment 时按本机唯一部署继续；有多个部署会直接失败/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("显式 --deployment 不受多部署校验影响", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedDeployment(env, "prod", ["DEPLOYMENT=prod"]);
+		seedDeployment(env, "qa", ["DEPLOYMENT=qa"]);
+		const result = await runInstaller(env, ["--deployment", "qa", "--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(existsSync(join(deploymentDir(env, "qa"), "compose.yaml")));
+		assert.equal(existsSync(join(deploymentDir(env, "prod"), "compose.yaml")), false);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

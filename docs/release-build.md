@@ -204,5 +204,5 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
 - 离线包 `sha256sum -c SHA256SUMS` 全 OK。
 - `/app/server-artifacts/<buildId>/` 14 个文件；`/dl/<buildId>/metadata.json` 200。
 - `/dl/<buildId>/beecodeai-linux-x64`、`/dl/<buildId>/beecodeai-desktop-linux-x64` 200；`/dl/<buildId>/install.sh` 404。
-- 重跑 `install-quick.sh` 保留 `config/` 与命名数据卷，重新生成 `compose.yaml`；`--only-server` 会等 `/api/server/health` 就绪后再打印结果。
+- 重跑 `install-quick.sh`（本机只有一个部署时可省略 `--deployment`；有多个部署时必须写明）保留 `config/` 与命名数据卷，重新生成 `compose.yaml`；`--only-server` 会等 `/api/server/health` 就绪后再打印结果。
 

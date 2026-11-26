@@ -110,6 +110,8 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'usage/ccusageInstall', reason: '系统自动/设备内部：非人工治理' },
   { method: 'usage/ccusageStatus', reason: '纯读：不改变状态' },
   { method: 'workfile/create', reason: '内容型/非治理：不记' },
+  { method: 'workfile/upload/start', reason: '内容型/非治理：大文件上传入口，不记' },
+  { method: 'workfile/upload/cancel', reason: '内容型/非治理：取消上传，不记' },
 ]
 
 export const system: AuditDomain = { audited, excluded }

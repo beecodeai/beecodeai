@@ -24,6 +24,7 @@ export const EXTRA_METHODS = [
   'acceptance/restartDaemonGracefully',
   'attachment/upload',
   'workfile/read',
+  'workfile/upload/chunk',
 ] as const
 
 export type ExtraMethod = (typeof EXTRA_METHODS)[number]
@@ -204,6 +205,9 @@ export const METHOD_POLICY = {
   'user/setReadOnly': { audience: 'superadmin', gate: 'superadmin' },
   'user/setSuperAdmin': { audience: 'superadmin', gate: 'superadmin' },
   'workfile/create': { audience: 'human-or-agent', gate: 'none' },
+  'workfile/upload/start': { audience: 'human', gate: 'human' },
+  'workfile/upload/cancel': { audience: 'human', gate: 'human' },
+  'workfile/upload/chunk': { audience: 'human', gate: 'human' },
   // 动态入口
   'acceptance/terminateWorker': { audience: 'human', gate: 'human' },
   'acceptance/terminateDaemon': { audience: 'human', gate: 'human' },

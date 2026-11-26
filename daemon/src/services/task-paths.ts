@@ -30,6 +30,8 @@ const SESSION_STORES_DIR = 'session-stores'
 const REFERENCED_REPOS_DIR = 'referenced-repos'
 /** 任务 Agent 数据目录名 */
 const AGENTS_DIR = 'agents'
+/** 用户上传的大文件目录名（随任务目录一起回收） */
+const FILES_DIR = 'files'
 /** Agent 凭证目录名 */
 const CREDENTIALS_DIR = 'credentials'
 
@@ -68,6 +70,11 @@ export function taskWorkdirsDir(taskId: number): string {
 /** agent 的 clone workdir：{beecodeaiDir}/tasks/{taskId}/workdirs/{agentId} */
 export function taskWorkdir(taskId: number, agentId: number): string {
   return join(taskWorkdirsDir(taskId), idSegment(agentId, 'agentId'))
+}
+
+/** task 的用户上传文件目录：{beecodeaiDir}/tasks/{taskId}/files */
+export function taskFilesDir(taskId: number): string {
+  return join(tasksRoot(), taskSegment(taskId), FILES_DIR)
 }
 
 /** task 的 session store 目录：{beecodeaiDir}/tasks/{taskId}/sessions */

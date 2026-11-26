@@ -309,6 +309,8 @@ interface MutableDeliveryContext {
   userNames: Map<number, string>
   programTokenNames: Map<number, string>
   taskTitles: Map<number, string>
+  /** 本任务 workfile 的本机绝对路径（ref → path）；只用于投递视图补路径，不落消息正文。 */
+  workfiles: Map<string, string>
   ownerUserId: number | null
   creatorUserId: number | null
   /** 任务当前在岗 Agent；onAgentIds 随每页 catch-up 刷新。 */
@@ -621,6 +623,12 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       if (!active) return
       for (const identity of identities) active.context.taskTitles.set(identity.id, identity.title)
     },
+    onWorkfiles: (sessionId, workfiles) => {
+      const active = deliveryContexts.get(sessionId)
+      if (!active) return
+      for (const workfile of workfiles)
+        active.context.workfiles.set(workfile.ref, workfile.canonicalPath)
+    },
     onTaskUsers: (sessionId, users) => {
       const active = deliveryContexts.get(sessionId)
       if (!active) return
@@ -805,6 +813,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               userNames: new Map(),
               programTokenNames: new Map(),
               taskTitles: new Map(),
+              workfiles: new Map(),
               ownerUserId: null,
               creatorUserId: null,
               agentIds: [...(context.task.agentIds ?? [])],
