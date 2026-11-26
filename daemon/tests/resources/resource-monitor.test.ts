@@ -956,6 +956,79 @@ describe('ResourceMonitor', () => {
       expect(kills[0].metrics.ioPressureTrigger).toBe('full')
     })
 
+    function makeMutablePressureMonitor(sessionId: number, windowMs: number) {
+      const events: CircuitBreakerEvent[] = []
+      let pressure = { some: 0, full: 0 }
+      const setPressure = (next: { some: number; full: number }) => {
+        pressure = next
+      }
+      const scope: RuntimeResourceScope = {
+        sessionId,
+        async attachPid() {},
+        async stats() {
+          return makeStats({
+            ioPressure: {
+              some: { avg10: pressure.some, avg60: 0, avg300: 0, total: 1 },
+              full: { avg10: pressure.full, avg60: 0, avg300: 0, total: 1 },
+            },
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scope.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: windowMs,
+          graceMs: 10,
+          getSessionsPressure: async () => ({
+            memory: 0,
+            ioSome: pressure.some,
+            ioFull: pressure.full,
+          }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      return { monitor, events, registry, scope, setPressure }
+    }
+
+    it('does not kill when some and full cross alternately and neither stays above 60s', async () => {
+      const { monitor, events, setPressure } = makeMutablePressureMonitor(512010, 60)
+      setPressure({ some: 60, full: 10 })
+      await runTicks(monitor, 4) // t=10..40, some 窗口 30ms
+      setPressure({ some: 35, full: 25 })
+      await runTicks(monitor, 5) // t=50..90，some 断开；full 只连续 40ms
+      expect(events.filter((e) => e.dimension === 'io')).toHaveLength(0)
+    })
+
+    it('does not kill before a branch itself reaches the sustained window', async () => {
+      const { monitor, events, setPressure } = makeMutablePressureMonitor(512011, 60)
+      setPressure({ some: 60, full: 10 })
+      await runTicks(monitor, 5) // t=50，some 窗口 40ms
+      expect(events.filter((e) => e.dimension === 'io' && e.action === 'kill')).toHaveLength(0)
+      await runTicks(monitor, 3) // t=80，some 满 60ms
+      const kills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
+      expect(kills.length).toBe(1)
+      expect(kills[0].metrics.ioPressureTrigger).toBe('some')
+    })
+
+    it('kills only once when both some and full windows complete together', async () => {
+      const { monitor, events, setPressure } = makeMutablePressureMonitor(512012, 60)
+      setPressure({ some: 60, full: 30 })
+      await runTicks(monitor, 7) // t=70，两条同时满窗
+      const kills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
+      expect(kills.length).toBe(1)
+      expect(kills[0].metrics.ioPressureTrigger).toBe('some')
+    })
+
     it('does not trigger IO breaker when both aggregate some and full stay below thresholds', async () => {
       const { monitor, events, registry, scope } = makePressureMonitor(
         512003,

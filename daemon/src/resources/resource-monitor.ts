@@ -316,8 +316,10 @@ export class ResourceMonitor {
   private readonly emitter = new EventEmitter()
   private readonly pressureCgroupPath: string
   private memoryPressureSince: number | null = null
-  private ioPressureSince: number | null = null
-  /** 触发当前 IO 压力窗口的条件：some（主信号）或 full */
+  /** some / full 两条条件各自独立的持续窗口起点；一条掉线不继承另一条的时长 */
+  private ioSomeSince: number | null = null
+  private ioFullSince: number | null = null
+  /** 本轮实际满窗的分支（some 优先）；null 表示尚未满窗 */
   private ioPressureTrigger: 'some' | 'full' | null = null
   /** PSI 错误追踪：key = "path:filename:errorCode" → 首次发生时间 */
   private readonly psiErrorKeys = new Map<string, number>()
@@ -457,24 +459,32 @@ export class ResourceMonitor {
       this.memoryPressureSince = null
     }
 
-    // IO 压力：some（主信号）或 full 任一达阈值即进入持续窗口
+    // IO 压力：some / full 各自独立计时，任一自身连续满窗才触发；掉线不续另一条的时长
     if (io.ok) {
       this.trackPsiSuccess('io')
       this.lastSessionsPressure = this.lastSessionsPressure ?? { memory: 0, ioSome: 0, ioFull: 0 }
       this.lastSessionsPressure.ioSome = io.some
       this.lastSessionsPressure.ioFull = io.full
-      const someHit = io.some >= this.config.ioSomePressureThreshold
-      const fullHit = io.full >= this.config.ioFullPressureThreshold
-      if (someHit || fullHit) {
-        if (!this.ioPressureSince) this.ioPressureSince = now
-        this.ioPressureTrigger = someHit ? 'some' : 'full'
+      if (io.some >= this.config.ioSomePressureThreshold) {
+        if (!this.ioSomeSince) this.ioSomeSince = now
       } else {
-        this.ioPressureSince = null
-        this.ioPressureTrigger = null
+        this.ioSomeSince = null
       }
+      if (io.full >= this.config.ioFullPressureThreshold) {
+        if (!this.ioFullSince) this.ioFullSince = now
+      } else {
+        this.ioFullSince = null
+      }
+      // 同一轮两条都满窗时 some 优先，只触发一次；触发后由 execute 统一清空两个窗口
+      const someReady =
+        this.ioSomeSince !== null && now - this.ioSomeSince >= this.config.ioSustainedWindowMs
+      const fullReady =
+        this.ioFullSince !== null && now - this.ioFullSince >= this.config.ioSustainedWindowMs
+      this.ioPressureTrigger = someReady ? 'some' : fullReady ? 'full' : null
     } else {
       this.trackPsiError('io', io.error)
-      this.ioPressureSince = null
+      this.ioSomeSince = null
+      this.ioFullSince = null
       this.ioPressureTrigger = null
     }
   }
@@ -649,13 +659,11 @@ export class ResourceMonitor {
       }
     }
 
-    if (this.ioPressureSince) {
-      const sustainedMs = now - this.ioPressureSince
-      if (sustainedMs >= this.config.ioSustainedWindowMs) {
-        const victim = await this.selectSessionsVictim('io', scopes)
-        if (victim) {
-          await this.executeSessionsCircuitBreaker(victim, 'io', now)
-        }
+    // ioPressureTrigger 只在该分支自身满窗时置位，这里不再重复判断时长
+    if (this.ioPressureTrigger) {
+      const victim = await this.selectSessionsVictim('io', scopes)
+      if (victim) {
+        await this.executeSessionsCircuitBreaker(victim, 'io', now)
       }
     }
   }
@@ -664,7 +672,8 @@ export class ResourceMonitor {
     if (dimension === 'memory') {
       this.memoryPressureSince = null
     } else {
-      this.ioPressureSince = null
+      this.ioSomeSince = null
+      this.ioFullSince = null
       this.ioPressureTrigger = null
     }
   }
@@ -727,10 +736,11 @@ export class ResourceMonitor {
       metrics.sessionsIoPressureFullAvg10 = ioFullValue
       metrics.ioSomePressureThreshold = this.config.ioSomePressureThreshold
       metrics.ioFullPressureThreshold = this.config.ioFullPressureThreshold
-      metrics.ioPressureTrigger = this.ioPressureTrigger ?? 'some'
+      const trigger = this.ioPressureTrigger ?? 'some'
+      metrics.ioPressureTrigger = trigger
       metrics.victimIoPressureSomeAvg10 = stats.ioPressure.some.avg10
-      const sustainedSince = this.ioPressureSince ?? now
-      metrics.sustainedMs = now - sustainedSince
+      const sustainedSince = trigger === 'some' ? this.ioSomeSince : this.ioFullSince
+      metrics.sustainedMs = now - (sustainedSince ?? now)
     }
 
     const sustainedMs = Number(metrics.sustainedMs) || 0
