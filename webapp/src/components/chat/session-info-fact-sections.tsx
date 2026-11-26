@@ -248,5 +248,9 @@ function formatBytes(bytes: number): string {
 }
 
 function formatTokens(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const value = tokens / 1_000_000
+    return `${Number.isInteger(value) ? value : value.toFixed(1)}M`
+  }
   return tokens >= 1000 ? `${Math.floor(tokens / 1000)}k` : String(tokens)
 }

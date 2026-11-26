@@ -89,7 +89,7 @@ describe('buildAgentSdkOptions provider env routing', () => {
     }
   })
 
-  it('strips product context-window suffix before passing model to Claude Code', async () => {
+  it('passes a declared 1M window to Claude Code as the [1m] suffix', async () => {
     const opts = await buildTestOptions({
       env: {
         ANTHROPIC_BASE_URL: 'https://api.example.com',
@@ -98,8 +98,35 @@ describe('buildAgentSdkOptions provider env routing', () => {
       },
     })
     const settings = opts.settings as Record<string, unknown>
-    expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro')
+    expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro[1m]')
   })
+
+  it('normalizes other 1M spellings to the suffix Claude Code understands', async () => {
+    const opts = await buildTestOptions({
+      env: {
+        ANTHROPIC_BASE_URL: 'https://api.example.com',
+        ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
+        ANTHROPIC_MODEL: 'mimo-v2.5-pro[1.0m]',
+      },
+    })
+    const settings = opts.settings as Record<string, unknown>
+    expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro[1m]')
+  })
+
+  it.each(['mimo-v2.5-pro[128k]', 'mimo-v2.5-pro[700k]', 'mimo-v2.5-pro[2m]'])(
+    'strips a context-window suffix Claude Code does not understand: %s',
+    async (rawModel) => {
+      const opts = await buildTestOptions({
+        env: {
+          ANTHROPIC_BASE_URL: 'https://api.example.com',
+          ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
+          ANTHROPIC_MODEL: rawModel,
+        },
+      })
+      const settings = opts.settings as Record<string, unknown>
+      expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro')
+    },
+  )
 
   it('does NOT merge user.env into options.env (only process.env + daemon injection)', async () => {
     const opts = await buildTestOptions({

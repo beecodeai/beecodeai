@@ -63,6 +63,34 @@ describe('SessionInfoSheet', () => {
     expect(screen.queryByText(/记录于|观测时间|仅统计/)).not.toBeInTheDocument()
   })
 
+  it('formats a 1M context window as 1M instead of 1000k', () => {
+    render(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        runtimeInfo={{
+          runtime: 'claude',
+          context: {
+            status: 'available',
+            value: {
+              contextWindow: 1_000_000,
+              tokensUsed: 159_000,
+              tokensLeft: 841_000,
+              usagePercent: 15.9,
+            },
+            source: 'claude.sdk.getContextUsage',
+            observedAt: 1,
+          },
+          model: { status: 'available', value: 'glm-5.3-flash', source: 'test', observedAt: 1 },
+          reasoningEffort: { status: 'unavailable', reason: 'no_data', message: '暂无' },
+        }}
+      />,
+    )
+
+    expect(screen.getByText('159k / 1M')).toBeInTheDocument()
+    expect(screen.getByText('剩余 841k')).toBeInTheDocument()
+  })
+
   it('shows unavailable runtime fields as 暂无 and copies the readable Session reference', () => {
     copy.mockClear()
     render(

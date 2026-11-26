@@ -7,7 +7,7 @@ import {
 } from '../worker/worker-protocol'
 import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
 import { buildAgentSdkOptions } from './options'
-import { stripClaudeProviderEnv } from './shared'
+import { resolveClaudeEngineModel, stripClaudeProviderEnv } from './shared'
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createClaudeWorkerSession(
@@ -18,6 +18,9 @@ export async function createClaudeWorkerSession(
   assertCompleteProtocolConfig(providerEnv)
 
   const runtimeSessionId = config.runtimeSessionId ?? randomUUID()
+  // 会话详情的窗口要和引擎真正认可的窗口一致：Claude Code 只认 1M 声明（[1m]），
+  // 其他后缀对引擎无效，不能把产品声明的数字显示成上下文窗口。
+  const engineContextWindow = resolveClaudeEngineModel(providerEnv.ANTHROPIC_MODEL).contextWindow
   const stderrMessages: string[] = []
   const options = await buildAgentSdkOptions(
     config.workdir,
@@ -50,6 +53,7 @@ export async function createClaudeWorkerSession(
     return new ClaudeRuntimeSession({
       sessionId: config.sessionId,
       runtimeSessionId,
+      engineContextWindow,
       query,
       inbox,
       recreateQuery: async () => {

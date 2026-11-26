@@ -11,11 +11,11 @@ import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../../env-utils'
-import { parseModelWithContextWindow } from '../../services/model-utils'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { resolveClaudeAutoCompactWindow } from '../compaction-capability'
 import { buildExternalProductInvocation } from '../external-product'
 import { findClaudeCodePath } from './path'
+import { resolveClaudeEngineModel } from './shared'
 
 /**
  * 默认禁用的工具列表 — Plan / Worktree / AskUserQuestion 等交互式工具。
@@ -160,19 +160,18 @@ export async function buildAgentSdkOptions(
   const resolvedUserEnv = hasProviderEnv
     ? resolveStaleEnvOverrides(rawUserEnv, settingsPath)
     : rawUserEnv
-  // Claude Code CLI receives provider variables through settings.env.  The
-  // product accepts a model suffix such as `model[1m]` to carry a context
-  // window for runtimes that understand that notation, but Claude Code's
-  // model resolver treats the suffix as part of the literal model id and
-  // reports `unrecognized_model`.  Keep the provider configuration intact
-  // for every other variable while sending Claude the canonical model id.
-  // The parsed context-window metadata is intentionally not forwarded here:
-  // Claude Code owns its model context limits and has no settings.env field
-  // that maps this product-only suffix to a supported CLI option.
+  // Claude Code CLI receives provider variables through settings.env.  It only
+  // understands the literal `[1m]` suffix: the suffix enables the model's 1M
+  // context window, and the canonical model id (without the suffix) is what
+  // reaches the provider.  A 1M declaration is normalized to that spelling
+  // (e.g. `[1.0m]` / `[1000k]`) so the engine does not fall back to its 200K
+  // unknown-model default.  Other product suffixes (`[128k]`, `[2m]`, ...) are
+  // not understood by Claude Code and would be sent to the provider as part of
+  // the model id, so only those are stripped.
   const userEnv = { ...resolvedUserEnv }
   if (Object.hasOwn(userEnv, 'ANTHROPIC_MODEL') && userEnv.ANTHROPIC_MODEL) {
-    userEnv.ANTHROPIC_MODEL =
-      parseModelWithContextWindow(userEnv.ANTHROPIC_MODEL)?.clean ?? userEnv.ANTHROPIC_MODEL
+    const engineModel = resolveClaudeEngineModel(userEnv.ANTHROPIC_MODEL).model
+    if (engineModel) userEnv.ANTHROPIC_MODEL = engineModel
   }
   let settings = user.settings as Record<string, unknown> | undefined
   if (settings?.apiKeyHelper !== undefined) {

@@ -7,6 +7,7 @@
  */
 
 import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { parseModelWithContextWindow } from '../../services/model-utils'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type {
   InterruptOutcome,
@@ -29,6 +30,8 @@ export interface ClaudeQueryBinding {
 export interface ClaudeSessionInit {
   sessionId: number
   runtimeSessionId: string
+  /** 引擎认可的模型窗口（当前只有 1M 声明）；缺省表示引擎自己决定。 */
+  engineContextWindow?: number
   query: Query
   inbox: InputInbox<SDKUserMessage>
   recreateQuery?: () => Promise<ClaudeQueryBinding>
@@ -85,6 +88,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   private queryCreation: Promise<ClaudeQueryBinding> | undefined
   private readonly queryReadyWaiters = new Set<() => void>()
   private readonly recreateQuery: (() => Promise<ClaudeQueryBinding>) | undefined
+  private readonly engineContextWindow: number | undefined
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _closing = false
@@ -100,6 +104,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     this.query = init.query
     this.inbox = init.inbox
     this.recreateQuery = init.recreateQuery
+    this.engineContextWindow = init.engineContextWindow
   }
 
   get status(): SessionStatus {
@@ -350,17 +355,34 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     try {
       if (!this.query) throw new Error('Claude Query is not active')
       const usage = await this.query.getContextUsage()
+      // Claude Code reports the auto-compact window (model window × configured
+      // percent + compaction buffer), not the model window itself.  When the model
+      // declares the only window the engine honors (1M), show that model window so
+      // the sheet matches the Agent config; for anything the engine does not honor
+      // keep the engine value (never show a window the engine will not use).
+      const engineWindow = this.engineContextWindow
+      const maxTokens =
+        engineWindow !== undefined && engineWindow > 0 ? engineWindow : usage.maxTokens
+      const percentage =
+        engineWindow !== undefined && engineWindow > 0
+          ? Math.min(Math.max((usage.totalTokens / engineWindow) * 100, 0), 100)
+          : usage.percentage
+      // Passing the [1m] suffix makes the engine report the canonical model id
+      // with the product suffix attached; show the canonical id like other runtimes.
+      const model = usage.model
+        ? (parseModelWithContextWindow(usage.model)?.clean ?? usage.model)
+        : usage.model
       return {
         status: 'available',
         level: 'full',
         usage: {
           totalTokens: usage.totalTokens,
-          maxTokens: usage.maxTokens,
-          percentage: usage.percentage,
-          rawMaxTokens: usage.rawMaxTokens,
+          maxTokens,
+          percentage,
+          rawMaxTokens: maxTokens,
           categories: usage.categories,
           gridRows: usage.gridRows,
-          model: usage.model,
+          model,
           source: 'claude.sdk.getContextUsage',
         },
       }

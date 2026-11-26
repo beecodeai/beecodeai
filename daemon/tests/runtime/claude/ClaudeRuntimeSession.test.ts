@@ -86,7 +86,7 @@ function deferred<T = void>(): {
   return { promise, resolve, reject }
 }
 
-function makeSession(): ClaudeRuntimeSession {
+function makeSession(engineContextWindow?: number): ClaudeRuntimeSession {
   const msgs = [...mockMessages]
   const query = Object.assign(
     (async function* () {
@@ -102,6 +102,7 @@ function makeSession(): ClaudeRuntimeSession {
   return new ClaudeRuntimeSession({
     sessionId: 129746,
     runtimeSessionId: 'test-session',
+    engineContextWindow,
     query,
     inbox: new InputInbox<SDKUserMessage>(),
   })
@@ -437,6 +438,34 @@ describe('ClaudeRuntimeSession', () => {
         categories: [{ name: 'System prompt', tokens: 42, color: 'promptBorder' }],
         gridRows: [],
         model: 'claude-sonnet-4-20250514',
+        source: 'claude.sdk.getContextUsage',
+      },
+    })
+  })
+
+  it('getContextUsage() 用引擎认可的 1M 窗口重算百分比，而不是引擎的压缩窗口', async () => {
+    const session = makeSession(1_000_000)
+    mockGetContextUsage.mockResolvedValue({
+      totalTokens: 150_000,
+      maxTokens: 633_000,
+      percentage: 23.7,
+      rawMaxTokens: 633_000,
+      categories: [],
+      gridRows: [],
+      model: 'glm-5.3-flash[1m]',
+    })
+
+    const result = await session.getContextUsage()
+
+    expect(result).toMatchObject({
+      status: 'available',
+      level: 'full',
+      usage: {
+        totalTokens: 150_000,
+        maxTokens: 1_000_000,
+        rawMaxTokens: 1_000_000,
+        percentage: 15,
+        model: 'glm-5.3-flash',
         source: 'claude.sdk.getContextUsage',
       },
     })

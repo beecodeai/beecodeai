@@ -61,6 +61,19 @@ function mockQuery(): Query {
   return query
 }
 
+function mockQueryWithUsage(usage: Record<string, unknown>): void {
+  mocks.query.mockImplementation(({ options }: { options: Options }) => {
+    mocks.capturedOptions = options
+    return {
+      initializationResult: mocks.initializationResult,
+      getContextUsage: vi.fn().mockResolvedValue(usage),
+      interrupt: vi.fn(),
+      return: mocks.queryReturn,
+      async *[Symbol.asyncIterator]() {},
+    } as unknown as Query
+  })
+}
+
 describe('createClaudeWorkerSession', () => {
   afterEach(() => {
     mocks.query.mockReset()
@@ -174,6 +187,69 @@ describe('createClaudeWorkerSession', () => {
     expect(resumedCall.options.sessionId).toBeUndefined()
     expect(resumedQuery.initializationResult).toHaveBeenCalledOnce()
   })
+
+  it('keeps the honored 1M suffix and reports the model window', async () => {
+    mockQueryWithUsage({
+      totalTokens: 150_000,
+      maxTokens: 633_000,
+      percentage: 23.7,
+      rawMaxTokens: 633_000,
+      categories: [],
+      gridRows: [],
+      model: 'glm-5.3-flash[1m]',
+    })
+
+    const session = await createClaudeWorkerSession(
+      config({
+        providerEnv: {
+          ANTHROPIC_BASE_URL: 'https://provider-a.test',
+          ANTHROPIC_AUTH_TOKEN: 'session-token-a',
+          ANTHROPIC_MODEL: 'glm-5.3-flash[1m]',
+        },
+      }),
+    )
+
+    const settings = mocks.capturedOptions?.settings as { env?: Record<string, string> } | undefined
+    expect(settings?.env?.ANTHROPIC_MODEL).toBe('glm-5.3-flash[1m]')
+    await expect(session.getContextUsage()).resolves.toMatchObject({
+      status: 'available',
+      usage: { maxTokens: 1_000_000, percentage: 15, model: 'glm-5.3-flash' },
+    })
+  })
+
+  it.each(['glm-5.3-flash[700k]', 'glm-5.3-flash[2m]'])(
+    'falls back to the engine window when Claude Code does not honor the declaration: %s',
+    async (rawModel) => {
+      mockQueryWithUsage({
+        totalTokens: 100_000,
+        maxTokens: 200_000,
+        percentage: 50,
+        rawMaxTokens: 200_000,
+        categories: [],
+        gridRows: [],
+        model: 'glm-5.3-flash',
+      })
+
+      const session = await createClaudeWorkerSession(
+        config({
+          providerEnv: {
+            ANTHROPIC_BASE_URL: 'https://provider-a.test',
+            ANTHROPIC_AUTH_TOKEN: 'session-token-a',
+            ANTHROPIC_MODEL: rawModel,
+          },
+        }),
+      )
+
+      const settings = mocks.capturedOptions?.settings as
+        | { env?: Record<string, string> }
+        | undefined
+      expect(settings?.env?.ANTHROPIC_MODEL).toBe('glm-5.3-flash')
+      await expect(session.getContextUsage()).resolves.toMatchObject({
+        status: 'available',
+        usage: { maxTokens: 200_000, percentage: 50, model: 'glm-5.3-flash' },
+      })
+    },
+  )
 
   it('does not inject model-name image-read guards', async () => {
     await createClaudeWorkerSession(
