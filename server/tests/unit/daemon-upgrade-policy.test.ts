@@ -43,6 +43,33 @@ describe('resolveUpgradeRound', () => {
     expect(roundStart).toBeLessThanOrEqual(now)
     expect(now - roundStart).toBeLessThan(MAX_ROUND_WINDOW_MS)
   })
+
+  it('启动 100 天后仍然每 24 小时前进一轮，不会停在旧轮次起点', () => {
+    const day = 24 * 60 * 60_000
+    for (const days of [60, 100, 400]) {
+      const now = START + days * day
+      const { roundStart } = resolveUpgradeRound(START, now)
+      expect(now - roundStart).toBeLessThan(MAX_ROUND_WINDOW_MS)
+      // 昨天的尝试早于今天这一轮的起点，应该允许再次下发（冻结 roundStart 时这里会失败）。
+      expect(
+        precheckDaemonUpgrade({
+          latestBuildId: 'b',
+          installedBuildId: 'a',
+          attemptedAt: now - 25 * 60 * 60_000,
+          now,
+          startedAt: START,
+        }),
+      ).toEqual({ action: 'continue', round: expect.any(Number) })
+    }
+  })
+
+  it('封顶后相邻两天是不同轮次（round 继续增长）', () => {
+    const day = 24 * 60 * 60_000
+    const first = resolveUpgradeRound(START, START + 100 * day)
+    const second = resolveUpgradeRound(START, START + 101 * day)
+    expect(second.round).toBeGreaterThan(first.round)
+    expect(second.roundStart - first.roundStart).toBe(MAX_ROUND_WINDOW_MS)
+  })
 })
 
 describe('precheckDaemonUpgrade', () => {

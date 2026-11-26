@@ -40,15 +40,27 @@ export function roundWindowMs(round: number): number {
   return Math.min(window, MAX_ROUND_WINDOW_MS)
 }
 
-/** 按服务启动时间与当前时间定位轮次；窗口封顶后停留在最后一个轮次。 */
+/**
+ * 按服务启动时间与当前时间定位轮次。窗口在 24 小时后不再翻倍，改为每 24 小时一轮继续推进——
+ * 否则启动 58 天后 roundStart 会停住，`attemptedAt >= roundStart` 恒真，自动升级永久停摆。
+ */
 export function resolveUpgradeRound(startedAt: number, now: number): UpgradeRound {
   let roundStart = startedAt
-  for (let round = 0; round < 64; round += 1) {
-    const window = roundWindowMs(round)
+  let round = 0
+  let window = FIRST_ROUND_MS
+  while (true) {
     if (now < roundStart + window) return { round, roundStart }
     roundStart += window
+    round += 1
+    // 封顶之后剩下的时间按 24 小时整轮推进，轮次继续增长。
+    if (window >= MAX_ROUND_WINDOW_MS) {
+      const skipped = Math.floor((now - roundStart) / MAX_ROUND_WINDOW_MS)
+      round += skipped
+      roundStart += skipped * MAX_ROUND_WINDOW_MS
+      return { round, roundStart }
+    }
+    window = Math.min(window * 2, MAX_ROUND_WINDOW_MS)
   }
-  return { round: 64, roundStart }
 }
 
 export type DaemonUpgradeSkipReason =

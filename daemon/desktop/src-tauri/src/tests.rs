@@ -1283,3 +1283,53 @@ fn ureq_download_fails_after_the_idle_timeout_without_data() {
     assert!(elapsed < Duration::from_secs(2), "elapsed {elapsed:?}");
     let _ = server.join();
 }
+
+#[test]
+fn ureq_download_stall_shorter_than_idle_succeeds_but_old_short_timeout_would_fail() {
+    // 响应头之后停顿 1.2 秒才发数据：idle=2s 能等到（新语义，300s 同理），
+    // idle=300ms（模拟旧的 60/30 秒短超时）会在停顿期间失败。
+    fn start_stalling_server() -> (u16, std::thread::JoinHandle<()>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buffer = [0_u8; 1024];
+                let _ = std::io::Read::read(&mut stream, &mut buffer);
+                let header = b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\n";
+                let _ = std::io::Write::write_all(&mut stream, header);
+                let _ = std::io::Write::flush(&mut stream);
+                std::thread::sleep(Duration::from_millis(1_200));
+                let _ = std::io::Write::write_all(&mut stream, b"data");
+                let _ = std::io::Write::flush(&mut stream);
+            }
+        });
+        (port, handle)
+    }
+
+    let (port, server) = start_stalling_server();
+    let destination = unique_dir("download-stall-tolerant").join("payload.bin");
+    let tolerated = crate::desktop::http::UreqTransport.download(
+        &format!("http://127.0.0.1:{port}/dl/build/beecodeai-linux-x64"),
+        &destination,
+        Duration::from_millis(2_000),
+    );
+    assert!(
+        tolerated.is_ok(),
+        "1.2s stall must not fail a 2s idle timeout: {tolerated:?}"
+    );
+    assert_eq!(std::fs::read(&destination).unwrap(), b"data");
+    let _ = server.join();
+
+    let (port, server) = start_stalling_server();
+    let destination = unique_dir("download-stall-short").join("payload.bin");
+    let failed = crate::desktop::http::UreqTransport.download(
+        &format!("http://127.0.0.1:{port}/dl/build/beecodeai-linux-x64"),
+        &destination,
+        Duration::from_millis(300),
+    );
+    assert!(
+        failed.is_err(),
+        "the old short timeout would fail on the same 1.2s stall"
+    );
+    let _ = server.join();
+}

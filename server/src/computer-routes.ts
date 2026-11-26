@@ -541,29 +541,33 @@ const daemonDesktopSync: RpcHandler = async (ctx, raw) => {
       let auto: DaemonUpgradeDecision | null = null
       let plan: DaemonInstallPlan | null = null
       if (pre.action === 'continue' && catalog !== null) {
-        plan = catalog.plan(canonicalComputerPlatform(row.platform), row.arch)
-        const file = plan === null ? '' : (plan.path.split('/').pop() ?? '')
-        const artifactServable =
-          plan !== null &&
-          (hasDaemonArtifactFile({
-            artifactsRoot: catalog.artifactsRoot,
-            cacheRoot: resolveArtifactsCacheDir(),
-            buildId: plan.buildId,
-            file,
-          }) ||
-            (await resolveArtifactsBaseUrl(tx)) !== null)
-        auto = decideDaemonUpgrade({
-          latestBuildId: catalog.buildId,
-          installedBuildId: installed,
-          // 只在第 1 轮需要区分忙碌；第 2 轮起强制升级，不再查会话。
-          busy: pre.round === 0 ? await hasRunningSession(tx, principal.computerId) : false,
-          inflight: await countInflightUpgrades(tx, at),
-          artifactServable,
-          attemptedAt:
-            row.daemonUpgradeAttemptedAt === null ? null : Number(row.daemonUpgradeAttemptedAt),
-          now: at,
-          startedAt: ctx.deps.startedAt,
-        })
+        // 第 1 轮的忙闲判断最便宜、也最容易命中，先查；命中就不解析制品、不 COUNT、不读云端基址。
+        if (pre.round === 0 && (await hasRunningSession(tx, principal.computerId))) {
+          auto = { action: 'none', reason: 'busy-first-round' }
+        } else {
+          plan = catalog.plan(canonicalComputerPlatform(row.platform), row.arch)
+          const file = plan === null ? '' : (plan.path.split('/').pop() ?? '')
+          const artifactServable =
+            plan !== null &&
+            (hasDaemonArtifactFile({
+              artifactsRoot: catalog.artifactsRoot,
+              cacheRoot: resolveArtifactsCacheDir(),
+              buildId: plan.buildId,
+              file,
+            }) ||
+              (await resolveArtifactsBaseUrl(tx)) !== null)
+          auto = decideDaemonUpgrade({
+            latestBuildId: catalog.buildId,
+            installedBuildId: installed,
+            busy: false,
+            inflight: await countInflightUpgrades(tx, at),
+            artifactServable,
+            attemptedAt:
+              row.daemonUpgradeAttemptedAt === null ? null : Number(row.daemonUpgradeAttemptedAt),
+            now: at,
+            startedAt: ctx.deps.startedAt,
+          })
+        }
       }
       if (auto !== null && auto.action === 'install' && plan !== null) {
         patch.daemonTargetBuildId = auto.buildId
