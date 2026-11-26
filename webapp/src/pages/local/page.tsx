@@ -18,6 +18,7 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { APP_ENV, hostDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { useLocalBackupStatus } from '@/hooks/use-local-backup'
 import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
 import { errorText } from '@/lib/sdk'
 import { ensureLocalComputerAccess } from '@/services/local-computer'
@@ -30,6 +31,12 @@ import {
 } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
 import { DaemonModePage } from './daemon-mode'
+import {
+  BACKUP_ACTIVE_FLAG,
+  DataBackupCard,
+  DataBackupDialog,
+  StartupBackupNotice,
+} from './data-backup'
 import { DeviceControlSheet } from './device-control-sheet'
 import {
   ADDRESS_LABEL,
@@ -99,6 +106,8 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const navigate = useNavigate()
   const local = hasLocalRuntime()
   const { status, error, refresh } = useLocalRuntimeStatus(local)
+  const backup = useLocalBackupStatus(local)
+  const [backupOpen, setBackupOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [deviceOpen, setDeviceOpen] = useState(false)
@@ -164,8 +173,34 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       const before = (await localRuntime.status().catch(() => null))?.server.state ?? 'idle'
       await localRuntime.startServer()
       await waitForStateChange(before)
+      // 启动成功后原生会清掉上次导出的中断提示，这里同步一次状态。
+      await backup.refresh()
     })
-  }, [runAction, waitForStateChange])
+  }, [runAction, waitForStateChange, backup])
+
+  // 导出中重新进入页面 / WebView 被重建：接回全屏进度；本次发起的导出完成/失败也接回结果。
+  useEffect(() => {
+    const backupState = backup.status?.state
+    if (!backupState) return
+    if (backupState === 'running') {
+      setBackupOpen(true)
+      return
+    }
+    const active = localStorage.getItem(BACKUP_ACTIVE_FLAG) === '1'
+    if (active && (backupState === 'done' || backupState === 'failed')) {
+      setBackupOpen(true)
+      return
+    }
+    if (backupState === 'idle' && backup.status?.lastResult) {
+      localStorage.removeItem(BACKUP_ACTIVE_FLAG)
+    }
+  }, [backup.status?.state, backup.status?.lastResult])
+
+  const closeBackup = useCallback(() => {
+    localStorage.removeItem(BACKUP_ACTIVE_FLAG)
+    setBackupOpen(false)
+    void backup.refresh()
+  }, [backup])
 
   const stop = useCallback(() => {
     void runAction('stop', () => localRuntime.stopServer())
@@ -404,239 +439,268 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     const adbBusy = busy === 'adb'
     const canPair = adbState === 'off' || adbState === 'waiting_pair'
     return (
-      <PageLayout className="bg-muted">
-        {header}
-        <main
-          className="flex-1 space-y-6 overflow-auto p-4"
-          style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
-        >
-          {alert}
+      <>
+        <PageLayout className="bg-muted">
+          {header}
+          <main
+            className="flex-1 space-y-6 overflow-auto p-4"
+            style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
+          >
+            {alert}
 
-          <Section title="本机服务">
-            <Card>
-              <ServiceRow
-                label="运行状态"
-                action={
-                  <Button
-                    variant="primary"
-                    className="gap-1.5"
-                    disabled={busy !== null}
-                    onClick={stop}
-                  >
-                    {busy === 'stop' ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <>
-                        <Square size={11} fill="currentColor" />
-                        停止
-                      </>
-                    )}
-                  </Button>
-                }
-              >
-                <Dot tone="ok" />
-                <span className="text-[14px] leading-5 text-muted-foreground">运行中</span>
-              </ServiceRow>
-              <ServiceRow label="数据库">
-                <Dot tone="ok" />
-                <span className="text-[14px] leading-5 text-muted-foreground">正常</span>
-              </ServiceRow>
-              <ServiceRow label="搜索">
-                <Dot tone={server?.search === 'ok' ? 'ok' : 'warn'} />
-                <span className="text-[14px] leading-5 text-muted-foreground">
-                  {server?.search === 'ok' ? '可用' : '不可用'}
-                </span>
-              </ServiceRow>
-              <ServiceRow
-                label="接入状态"
-                action={
-                  daemon?.state === 'stopped' || daemon?.state === 'unconfigured' ? (
-                    <Button variant="secondary" disabled={busy !== null} onClick={reconnectDaemon}>
-                      {busy === 'daemon' ? <Loader2 className="size-4 animate-spin" /> : '重新接入'}
+            <Section title="本机服务">
+              <Card>
+                <ServiceRow
+                  label="运行状态"
+                  action={
+                    <Button
+                      variant="primary"
+                      className="gap-1.5"
+                      disabled={busy !== null}
+                      onClick={stop}
+                    >
+                      {busy === 'stop' ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <>
+                          <Square size={11} fill="currentColor" />
+                          停止
+                        </>
+                      )}
                     </Button>
-                  ) : daemon?.state === 'starting' ? (
-                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                  ) : null
-                }
-              >
-                <Dot tone={daemonInfo.tone} />
-                <span className="text-[14px] leading-5 text-muted-foreground">
-                  {daemonInfo.label}
-                </span>
-              </ServiceRow>
-              <ServiceRow label="版本">
-                <span className="text-scroll max-w-[220px] font-mono text-xs text-foreground">
-                  {status.version}
-                </span>
-              </ServiceRow>
-            </Card>
-          </Section>
-
-          <Section title="访问地址">
-            <Card>
-              <Addresses addresses={server?.addresses ?? []} />
-            </Card>
-          </Section>
-
-          <Section title="后台运行">
-            <Card>
-              <div className="px-4 py-4">
-                <div className="flex items-center gap-3">
-                  <span className="flex items-center gap-1.5">
-                    <Dot tone={status.battery.ignoring ? 'ok' : 'warn'} />
-                    <span className="text-[14px] leading-5 text-muted-foreground">
-                      {status.battery.ignoring ? '已设置' : '未设置'}
-                    </span>
+                  }
+                >
+                  <Dot tone="ok" />
+                  <span className="text-[14px] leading-5 text-muted-foreground">运行中</span>
+                </ServiceRow>
+                <ServiceRow label="数据库">
+                  <Dot tone="ok" />
+                  <span className="text-[14px] leading-5 text-muted-foreground">正常</span>
+                </ServiceRow>
+                <ServiceRow label="搜索">
+                  <Dot tone={server?.search === 'ok' ? 'ok' : 'warn'} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {server?.search === 'ok' ? '可用' : '不可用'}
                   </span>
-                  <div className="ml-auto shrink-0">
-                    <Button variant="secondary" onClick={() => setKeepAliveOpen(true)}>
-                      {status.battery.ignoring ? '查看设置' : '去设置'}
-                    </Button>
-                  </div>
-                </div>
-                <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                  {status.battery.ignoring
-                    ? '锁屏后，任务不停，其他设备照常连'
-                    : '锁屏后，任务可能停，其他设备也可能连不上'}
-                </p>
-              </div>
-            </Card>
-          </Section>
-
-          <Section title="设备控制">
-            <Card>
-              <div className="px-4 py-4">
-                <div className="flex items-center gap-3">
-                  <span className="flex items-center gap-1.5">
-                    <Dot tone={info.tone} />
-                    <span className="text-[14px] leading-5 text-muted-foreground">
-                      {info.label}
-                    </span>
-                  </span>
-                  <div className="ml-auto shrink-0">
-                    {adbState === 'connected' ? (
+                </ServiceRow>
+                <ServiceRow
+                  label="接入状态"
+                  action={
+                    daemon?.state === 'stopped' || daemon?.state === 'unconfigured' ? (
                       <Button
                         variant="secondary"
                         disabled={busy !== null}
-                        onClick={() => setDeviceControl(false)}
+                        onClick={reconnectDaemon}
                       >
-                        关闭
+                        {busy === 'daemon' ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          '重新接入'
+                        )}
                       </Button>
-                    ) : adbState === 'disabled' ? (
-                      <Button
-                        variant="secondary"
-                        disabled={busy !== null}
-                        onClick={() => setDeviceControl(true)}
-                      >
-                        {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '开启'}
-                      </Button>
-                    ) : canPair ? (
-                      <Button
-                        variant="secondary"
-                        disabled={busy !== null}
-                        onClick={() => setDeviceOpen(true)}
-                      >
-                        {adbState === 'off' ? '开启无线调试' : '继续配对'}
-                      </Button>
-                    ) : adbState === 'disconnected' ? (
-                      <Button
-                        variant="secondary"
-                        disabled={busy !== null}
-                        onClick={() => checkDeviceControl()}
-                      >
-                        {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '检测'}
-                      </Button>
-                    ) : adbState === 'not_ready' ? null : (
+                    ) : daemon?.state === 'starting' ? (
                       <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                    )}
-                  </div>
-                </div>
-                <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                  {adbDescription(adbState)}
-                </p>
-                {adbState === 'disconnected' && adb?.detail ? (
-                  <p className="mt-1 text-[14px] leading-5 text-destructive">{adb.detail}</p>
-                ) : null}
-              </div>
-            </Card>
-          </Section>
-
-          <Section title="运行日志">
-            <Card>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left hover:bg-muted/50"
-                onClick={() => navigate('/diagnostics')}
-              >
-                <span>
-                  <span className="block text-[17px] leading-6 text-foreground">运行日志</span>
-                  <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
-                    出问题时，查看并导出诊断日志
+                    ) : null
+                  }
+                >
+                  <Dot tone={daemonInfo.tone} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {daemonInfo.label}
                   </span>
-                </span>
-                <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
-              </button>
-            </Card>
-          </Section>
-        </main>
-        <KeepAliveDrawer
-          open={keepAliveOpen}
-          onOpenChange={setKeepAliveOpen}
-          onOpenSettings={openBatterySettings}
-          description="锁屏时，任务不停、其他设备照常连。"
+                </ServiceRow>
+                <ServiceRow label="版本">
+                  <span className="text-scroll max-w-[220px] font-mono text-xs text-foreground">
+                    {status.version}
+                  </span>
+                </ServiceRow>
+              </Card>
+            </Section>
+
+            <Section title="访问地址">
+              <Card>
+                <Addresses addresses={server?.addresses ?? []} />
+              </Card>
+            </Section>
+
+            <Section title="数据备份">
+              <DataBackupCard onExport={() => setBackupOpen(true)} />
+            </Section>
+
+            <Section title="后台运行">
+              <Card>
+                <div className="px-4 py-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1.5">
+                      <Dot tone={status.battery.ignoring ? 'ok' : 'warn'} />
+                      <span className="text-[14px] leading-5 text-muted-foreground">
+                        {status.battery.ignoring ? '已设置' : '未设置'}
+                      </span>
+                    </span>
+                    <div className="ml-auto shrink-0">
+                      <Button variant="secondary" onClick={() => setKeepAliveOpen(true)}>
+                        {status.battery.ignoring ? '查看设置' : '去设置'}
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                    {status.battery.ignoring
+                      ? '锁屏后，任务不停，其他设备照常连'
+                      : '锁屏后，任务可能停，其他设备也可能连不上'}
+                  </p>
+                </div>
+              </Card>
+            </Section>
+
+            <Section title="设备控制">
+              <Card>
+                <div className="px-4 py-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1.5">
+                      <Dot tone={info.tone} />
+                      <span className="text-[14px] leading-5 text-muted-foreground">
+                        {info.label}
+                      </span>
+                    </span>
+                    <div className="ml-auto shrink-0">
+                      {adbState === 'connected' ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busy !== null}
+                          onClick={() => setDeviceControl(false)}
+                        >
+                          关闭
+                        </Button>
+                      ) : adbState === 'disabled' ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busy !== null}
+                          onClick={() => setDeviceControl(true)}
+                        >
+                          {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '开启'}
+                        </Button>
+                      ) : canPair ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busy !== null}
+                          onClick={() => setDeviceOpen(true)}
+                        >
+                          {adbState === 'off' ? '开启无线调试' : '继续配对'}
+                        </Button>
+                      ) : adbState === 'disconnected' ? (
+                        <Button
+                          variant="secondary"
+                          disabled={busy !== null}
+                          onClick={() => checkDeviceControl()}
+                        >
+                          {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '检测'}
+                        </Button>
+                      ) : adbState === 'not_ready' ? null : (
+                        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                      )}
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                    {adbDescription(adbState)}
+                  </p>
+                  {adbState === 'disconnected' && adb?.detail ? (
+                    <p className="mt-1 text-[14px] leading-5 text-destructive">{adb.detail}</p>
+                  ) : null}
+                </div>
+              </Card>
+            </Section>
+
+            <Section title="运行日志">
+              <Card>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left hover:bg-muted/50"
+                  onClick={() => navigate('/diagnostics')}
+                >
+                  <span>
+                    <span className="block text-[17px] leading-6 text-foreground">运行日志</span>
+                    <span className="mt-0.5 block text-[15px] leading-6 text-muted-foreground">
+                      出问题时，查看并导出诊断日志
+                    </span>
+                  </span>
+                  <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+                </button>
+              </Card>
+            </Section>
+          </main>
+          <KeepAliveDrawer
+            open={keepAliveOpen}
+            onOpenChange={setKeepAliveOpen}
+            onOpenSettings={openBatterySettings}
+            description="锁屏时，任务不停、其他设备照常连。"
+          />
+          <DeviceControlSheet
+            open={deviceOpen}
+            adb={adb ? { state: adb.state, detail: adb.detail } : null}
+            onClose={() => {
+              setDeviceOpen(false)
+              refresh()
+            }}
+          />
+        </PageLayout>
+        <DataBackupDialog
+          open={backupOpen}
+          onClose={closeBackup}
+          status={backup.status}
+          refresh={backup.refresh}
         />
-        <DeviceControlSheet
-          open={deviceOpen}
-          adb={adb ? { state: adb.state, detail: adb.detail } : null}
-          onClose={() => {
-            setDeviceOpen(false)
-            refresh()
-          }}
-        />
-      </PageLayout>
+      </>
     )
   }
 
   return (
-    <PageLayout className="bg-background">
-      {header}
-      <HeroShell>
-        <Brand />
-        <h1 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">
-          {hostDisplayName(APP_ENV)}
-        </h1>
-        <p className="mt-4 max-w-[310px] text-[15px] leading-[25px] text-muted-foreground">
-          服务就在这台手机上，数据也保存在本机
-          <br />
-          启动后就能使用艺爪编程，其他设备也能连
-        </p>
-        <Button
-          variant="primary"
-          size="lg"
-          className="mt-11 w-full max-w-[300px]"
-          disabled={busy !== null}
-          onClick={start}
-        >
-          {busy === 'start' ? <Loader2 className="size-4 animate-spin" /> : '启动服务'}
-        </Button>
-        <button
-          type="button"
-          className="mt-8 flex items-center gap-2 text-sm text-primary"
-          onClick={() => navigate('/help')}
-        >
-          <MessageCircle size={18} />
-          遇到问题？帮助中心
-        </button>
-        <button
-          type="button"
-          className="mt-auto flex items-center gap-2 pb-12 pt-10 text-[17px] text-primary"
-          onClick={() => navigate('/local/connect')}
-        >
-          <Link2 size={20} />
-          接入已有服务器
-        </button>
-      </HeroShell>
-      {alert}
-    </PageLayout>
+    <>
+      <PageLayout className="bg-background">
+        {header}
+        <HeroShell>
+          <Brand />
+          <h1 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">
+            {hostDisplayName(APP_ENV)}
+          </h1>
+          <p className="mt-4 max-w-[310px] text-[15px] leading-[25px] text-muted-foreground">
+            服务就在这台手机上，数据也保存在本机
+            <br />
+            启动后就能使用艺爪编程，其他设备也能连
+          </p>
+          <StartupBackupNotice lastResult={backup.status?.lastResult ?? null} />
+          <Button
+            variant="primary"
+            size="lg"
+            className="mt-11 w-full max-w-[300px]"
+            disabled={busy !== null}
+            onClick={start}
+          >
+            {busy === 'start' ? <Loader2 className="size-4 animate-spin" /> : '启动服务'}
+          </Button>
+          <button
+            type="button"
+            className="mt-8 flex items-center gap-2 text-sm text-primary"
+            onClick={() => navigate('/help')}
+          >
+            <MessageCircle size={18} />
+            遇到问题？帮助中心
+          </button>
+          <button
+            type="button"
+            className="mt-auto flex items-center gap-2 pb-12 pt-10 text-[17px] text-primary"
+            onClick={() => navigate('/local/connect')}
+          >
+            <Link2 size={20} />
+            接入已有服务器
+          </button>
+        </HeroShell>
+        {alert}
+      </PageLayout>
+      <DataBackupDialog
+        open={backupOpen}
+        onClose={closeBackup}
+        status={backup.status}
+        refresh={backup.refresh}
+      />
+    </>
   )
 }

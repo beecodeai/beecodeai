@@ -84,6 +84,21 @@ export interface LocalRuntimeStatus {
   version: string
 }
 
+/** 一键导出的阶段：停止服务 / 打包数据（pg_dump）/ 写入文件 / 恢复服务。 */
+export type LocalBackupPhase = 'stopping' | 'dumping' | 'writing' | 'restoring'
+export type LocalBackupState = 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
+/** 中断结果：completed 正常；saved_service_down 文件已写完但服务没起来；interrupted 没写完。 */
+export type LocalBackupResult = 'completed' | 'saved_service_down' | 'interrupted'
+
+export interface LocalBackupStatus {
+  state: LocalBackupState
+  phase: LocalBackupPhase | null
+  progress: { processed: number; total: number }
+  displayPath: string | null
+  error: string | null
+  lastResult: LocalBackupResult | null
+}
+
 export interface LocalRuntimePlugin {
   getStatus(): Promise<LocalRuntimeStatus>
   startServer(): Promise<void>
@@ -115,9 +130,20 @@ export interface LocalRuntimePlugin {
   enableAdb(): Promise<void>
   disableAdb(): Promise<void>
   readLog(): Promise<{ text: string; truncated: boolean }>
+  backupExport(options: { password: string }): Promise<void>
+  backupStatus(): Promise<LocalBackupStatus>
+  backupCancel(): Promise<void>
+  openAppSettings(): Promise<void>
 }
 
 const LocalRuntime = registerPlugin<LocalRuntimePlugin>('LocalRuntime')
+/** 自定义事件不在插件接口里，单独收窄监听签名，避免整段 any。 */
+const BackupEvents = LocalRuntime as unknown as {
+  addListener(
+    event: 'backupProgress' | 'backupResult',
+    listener: (status: LocalBackupStatus) => void,
+  ): Promise<{ remove(): Promise<void> }>
+}
 
 /** 本机服务端的固定地址（与 ServerRuntimeService 的 9630 端口对应）。 */
 export const LOCAL_SERVER_URL = 'http://127.0.0.1:9630'
@@ -208,5 +234,32 @@ export const localRuntime = {
   readLog: async (): Promise<{ text: string; truncated: boolean }> => {
     ensureAvailable()
     return LocalRuntime.readLog()
+  },
+  backupExport: async (password: string): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.backupExport({ password })
+  },
+  backupStatus: async (): Promise<LocalBackupStatus> => {
+    ensureAvailable()
+    return LocalRuntime.backupStatus()
+  },
+  backupCancel: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.backupCancel()
+  },
+  openAppSettings: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.openAppSettings()
+  },
+  /** 导出进度与结果事件；返回注销函数，页面卸载时调用。 */
+  onBackupChange: (handler: (status: LocalBackupStatus) => void): (() => void) => {
+    if (!hasLocalRuntime()) return () => undefined
+    const handles = [
+      BackupEvents.addListener('backupProgress', handler),
+      BackupEvents.addListener('backupResult', handler),
+    ]
+    return () => {
+      for (const handle of handles) void handle.then((item) => item.remove())
+    }
   },
 }
