@@ -24,12 +24,13 @@ function parseEntries(raw: string): JournalEntry[] {
 }
 
 /**
- * 已应用迁移不可变：migrator 只比较迁移的 `when`、不校验文件 hash；一旦已部署库跑过的迁移
- * 文件被改写，全新库与已部署库就会永久分叉。默认分支是「已发布」的锚点——它上面已存在的
- * `*.sql` 与 `_journal.json` 既有条目不得改动。
+ * 已合入 main 的迁移被删除/改写：migrator 只比较迁移的 `when`、不校验文件 hash；一旦已部署库
+ * 跑过的迁移文件被改写，全新库与已部署库就会永久分叉。默认分支是「已合入」的锚点。
  *
+ * 这只是判断「改了没有」，判断不了「该不该改」：db:check 把它作为警告输出，由 review 确认；
+ * 撤销没发版的迁移、重建基线都属于允许的维护动作。
  * 纯仓库/git 校验，不读取任何已部署数据库；`baseRef` 由调用方给出（本地为 `origin/main`）。
- * 返回违规说明列表，空数组表示通过。
+ * 返回改动说明列表，空数组表示没有改动。
  */
 export function findAppliedMigrationViolations(options: {
   repoRoot: string
@@ -77,31 +78,21 @@ export function findAppliedMigrationViolations(options: {
 }
 
 /**
- * 整链压缩为单条基线：默认分支上的迁移被全部折叠进一条新基线，基线 `when` 固定为原链最后一条。
- * 这是唯一允许改动已应用迁移的常规形状；基线内容仍由 `db:check` 的结构比对兜住。
+ * 基线首条 `when` 调大：停在旧锚点的库会重放整条基线（建表冲突、启动失败）。
+ * 只作为 db:check 的警告，不阻断——是否接受由 review 判断。
  */
-export function isCompleteRebaseline(options: { repoRoot: string; baseRef: string }): boolean {
+export function findBaselineWhenIncrease(options: {
+  repoRoot: string
+  baseRef: string
+}): string | null {
   const { repoRoot, baseRef } = options
   const mergeBase = git(repoRoot, ['merge-base', baseRef, 'HEAD']).trim()
   const committedEntries = parseEntries(git(repoRoot, ['show', `${mergeBase}:${JOURNAL_PATH}`]))
-  if (committedEntries.length < 2) return false
-
   const absolute = join(repoRoot, JOURNAL_PATH)
-  if (!existsSync(absolute)) return false
+  if (!existsSync(absolute)) return null
   const currentEntries = parseEntries(readFileSync(absolute, 'utf8'))
-  if (currentEntries.length !== 1) return false
-
-  const current = currentEntries[0]
-  if (!current || typeof current.when !== 'number') return false
-  if (current.when !== committedEntries.at(-1)?.when) return false
-  if (!current.tag) return false
-
-  const baseline = `${MIGRATION_DIR}/${current.tag}.sql`
-  if (!existsSync(join(repoRoot, baseline))) return false
-
-  const applied = git(repoRoot, ['ls-tree', '-r', '--name-only', mergeBase, '--', MIGRATION_DIR])
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((file) => file.endsWith('.sql'))
-  return applied.every((file) => file === baseline || !existsSync(join(repoRoot, file)))
+  const before = committedEntries[0]?.when
+  const after = currentEntries[0]?.when
+  if (typeof before !== 'number' || typeof after !== 'number' || after <= before) return null
+  return `baseline when increased: ${before} -> ${after} (${JOURNAL_PATH} #0)`
 }

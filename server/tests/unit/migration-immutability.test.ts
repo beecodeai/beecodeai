@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   findAppliedMigrationViolations,
-  isCompleteRebaseline,
+  findBaselineWhenIncrease,
 } from '../../scripts/db/migration-immutability.js'
 
 const BASELINE_SQL = 'server/drizzle/0000_canonical-postgresql.sql'
@@ -133,7 +133,7 @@ describe('migration-immutability', () => {
   })
 })
 
-describe('isCompleteRebaseline', () => {
+describe('findBaselineWhenIncrease', () => {
   let root: string
 
   beforeEach(() => {
@@ -144,41 +144,40 @@ describe('isCompleteRebaseline', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
-  function collapse(
-    when: number,
-    options: { keepSecond?: boolean; extraEntries?: unknown[] } = {},
-  ): void {
-    if (!options.keepSecond) rmSync(join(root, NEXT_SQL))
-    rmSync(join(root, THIRD_SQL))
-    writeFileSync(join(root, BASELINE_SQL), `${BASELINE_SQL_CONTENT}-- collapsed\n`)
-    writeJournal(root, [
-      { ...JOURNAL_ENTRY, when, tag: '0000_canonical-postgresql' },
-      ...(options.extraEntries ?? []),
-    ])
+  function writeChain(entries: unknown[]): void {
+    writeJournal(root, entries)
+    git(root, ['commit', '-aq', '-m', 'update journal'])
   }
 
-  it('recognizes a complete collapse that keeps the last applied when', () => {
-    collapse(3000)
-    expect(isCompleteRebaseline({ repoRoot: root, baseRef: 'main' })).toBe(true)
-    expect(
-      findAppliedMigrationViolations({ repoRoot: root, baseRef: 'main' }).length,
-    ).toBeGreaterThan(0)
+  const chain = [
+    JOURNAL_ENTRY,
+    { ...JOURNAL_ENTRY, idx: 1, when: 2000, tag: '0001_add_users' },
+    { ...JOURNAL_ENTRY, idx: 2, when: 3000, tag: '0002_add_posts' },
+  ]
+
+  it('passes when the baseline when is unchanged', () => {
+    expect(findBaselineWhenIncrease({ repoRoot: root, baseRef: 'main' })).toBeNull()
   })
 
-  it('rejects a collapse that keeps an earlier when', () => {
-    collapse(2000)
-    expect(isCompleteRebaseline({ repoRoot: root, baseRef: 'main' })).toBe(false)
+  it('flags a raised baseline when', () => {
+    writeChain([{ ...JOURNAL_ENTRY, when: 4000 }])
+    expect(findBaselineWhenIncrease({ repoRoot: root, baseRef: 'main' })).toBe(
+      `baseline when increased: 1000 -> 4000 (${JOURNAL_PATH} #0)`,
+    )
   })
 
-  it('rejects a collapse that leaves another applied migration in place', () => {
-    collapse(3000, { keepSecond: true })
-    expect(isCompleteRebaseline({ repoRoot: root, baseRef: 'main' })).toBe(false)
+  it('allows a lowered baseline when', () => {
+    writeChain([{ ...JOURNAL_ENTRY, when: 500 }])
+    expect(findBaselineWhenIncrease({ repoRoot: root, baseRef: 'main' })).toBeNull()
   })
 
-  it('rejects a journal that is not a single baseline', () => {
-    collapse(3000, {
-      extraEntries: [{ ...JOURNAL_ENTRY, idx: 1, when: 4000, tag: '0001_add_users' }],
-    })
-    expect(isCompleteRebaseline({ repoRoot: root, baseRef: 'main' })).toBe(false)
+  it('ignores appended migrations', () => {
+    writeChain([...chain, { ...JOURNAL_ENTRY, idx: 3, when: 4000, tag: '0003_add_comments' }])
+    expect(findBaselineWhenIncrease({ repoRoot: root, baseRef: 'main' })).toBeNull()
+  })
+
+  it('returns null when the journal is removed', () => {
+    rmSync(join(root, JOURNAL_PATH))
+    expect(findBaselineWhenIncrease({ repoRoot: root, baseRef: 'main' })).toBeNull()
   })
 })

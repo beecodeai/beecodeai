@@ -8,30 +8,29 @@ import { openDatabase } from '../src/db/database.js'
 import * as schema from '../src/db/schema.js'
 import {
   findAppliedMigrationViolations,
-  isCompleteRebaseline,
+  findBaselineWhenIncrease,
 } from './db/migration-immutability.js'
 import { createManagedDatabase, dropManagedDatabase } from './db/provisioning.js'
 
-// 已应用迁移不可变：纯仓库/git 校验，先于任何数据库连接执行。
-// 一次性「基线整合/重建」需要改动已发布迁移文件时，用
-// `bun run db:check -- --allow-rebaseline` 显式放行。
-if (process.argv.includes('--allow-rebaseline')) {
-  console.warn('db:check WARN: --allow-rebaseline 跳过已应用迁移不可变校验（需 review）')
-} else {
-  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-    cwd: import.meta.dirname,
-    encoding: 'utf8',
-  }).trim()
-  const violations = findAppliedMigrationViolations({ repoRoot, baseRef: 'origin/main' })
-  if (violations.length > 0) {
-    if (isCompleteRebaseline({ repoRoot, baseRef: 'origin/main' })) {
-      console.warn('db:check WARN: 整链压缩为单条基线，跳过已应用迁移不可变校验（需 review）')
-    } else {
-      for (const violation of violations) console.error(`db:check FAIL: ${violation}`)
-      process.exit(1)
-    }
-  }
+// 已合入迁移的删除/改写：纯仓库/git 校验，先于任何数据库连接执行。
+// 门禁只判断「改了没有」，判断不了「该不该改」：这里只警告，是否接受由 review 确认
+// （撤销没发版的迁移、重建基线都属于允许的维护动作）。真正会 fail 的是下面与
+// schema.ts / 快照 / 链尾的结构性不一致。
+const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+  cwd: import.meta.dirname,
+  encoding: 'utf8',
+}).trim()
+const migrationWarnings = findAppliedMigrationViolations({ repoRoot, baseRef: 'origin/main' })
+if (migrationWarnings.length > 0) {
+  console.warn('db:check WARN: 已合入的迁移被删除/改写（review 确认后放行）:')
+  for (const warning of migrationWarnings) console.warn(`  - ${warning}`)
+  console.warn(
+    '  撤销没发版的迁移：删迁移文件并把 journal 回退到原条目；重建基线：when 用部署库的锚点（最后一条已发版的迁移）。',
+  )
 }
+const baselineWhenIncrease = findBaselineWhenIncrease({ repoRoot, baseRef: 'origin/main' })
+if (baselineWhenIncrease)
+  console.warn(`db:check WARN: 基线锚点调大，停在旧锚点的库会重放基线：${baselineWhenIncrease}`)
 
 const adminUrl = process.env.PG_DATABASE_URL
 const appUrl = process.env.PG_APP_DATABASE_URL
