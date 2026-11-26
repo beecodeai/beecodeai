@@ -21,7 +21,10 @@ use super::RunError;
 pub const HEALTH_STABLE_MS: u64 = 30_000;
 pub const HEALTH_TIMEOUT_MS: u64 = 60_000;
 pub const HEALTH_POLL_MS: u64 = 1_000;
-pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
+/// 下载的停滞超时：连续这么久没有数据才算失败，不设整体超时。
+/// 慢速公网（256 KB/s）下载 109 MiB 要 7 分钟以上；主机版首次 /dl 还要等服务端先拉 CDN
+/// （最长 218 秒，见 server/src/artifact-cache.ts 的预算），所以取 300 秒覆盖首字节等待。
+pub const DOWNLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const DOWNLOAD_TEMP_PREFIX: &str = ".beecodeai-upgrade-";
 
 #[derive(Debug, Clone, Serialize)]
@@ -531,7 +534,7 @@ impl DaemonUpgrader {
         steps.push(format!("downloading {}", plan.url));
         let sha256 = self
             .transport
-            .download(&plan.url, archive, DOWNLOAD_TIMEOUT)
+            .download(&plan.url, archive, DOWNLOAD_IDLE_TIMEOUT)
             .map_err(|error| RunError::new("DownloadFailed", error.message))?;
         if sha256 != plan.sha256 {
             return Err(RunError::new(

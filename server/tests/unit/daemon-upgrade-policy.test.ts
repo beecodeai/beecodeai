@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest'
+import {
+  decideDaemonUpgrade,
+  FIRST_ROUND_MS,
+  MAX_ROUND_WINDOW_MS,
+  precheckDaemonUpgrade,
+  resolveUpgradeRound,
+  roundWindowMs,
+} from '../../src/daemon-upgrade.js'
+
+const START = 1_000_000
+
+describe('resolveUpgradeRound', () => {
+  it('第 1 轮是启动后的前 10 分钟', () => {
+    expect(resolveUpgradeRound(START, START)).toEqual({ round: 0, roundStart: START })
+    expect(resolveUpgradeRound(START, START + FIRST_ROUND_MS - 1)).toEqual({
+      round: 0,
+      roundStart: START,
+    })
+  })
+
+  it('之后每轮窗口翻倍：20、40、80 分钟', () => {
+    const second = resolveUpgradeRound(START, START + FIRST_ROUND_MS)
+    expect(second).toEqual({ round: 1, roundStart: START + FIRST_ROUND_MS })
+    const thirdStart = START + FIRST_ROUND_MS + 20 * 60_000
+    expect(resolveUpgradeRound(START, thirdStart)).toEqual({ round: 2, roundStart: thirdStart })
+    const fourthStart = thirdStart + 40 * 60_000
+    expect(resolveUpgradeRound(START, fourthStart)).toEqual({ round: 3, roundStart: fourthStart })
+  })
+
+  it('窗口封顶 24 小时', () => {
+    expect(roundWindowMs(0)).toBe(FIRST_ROUND_MS)
+    expect(roundWindowMs(1)).toBe(20 * 60_000)
+    expect(roundWindowMs(3)).toBe(80 * 60_000)
+    expect(roundWindowMs(40)).toBe(MAX_ROUND_WINDOW_MS)
+  })
+
+  it('很久之后仍然每天一个轮次，不会无限增长', () => {
+    const day = 24 * 60 * 60_000
+    const now = START + 10 * day
+    const { round, roundStart } = resolveUpgradeRound(START, now)
+    expect(round).toBeGreaterThan(4)
+    expect(roundStart).toBeLessThanOrEqual(now)
+    expect(now - roundStart).toBeLessThan(MAX_ROUND_WINDOW_MS)
+  })
+})
+
+describe('precheckDaemonUpgrade', () => {
+  const base = {
+    latestBuildId: 'b',
+    installedBuildId: 'a',
+    attemptedAt: null,
+    now: START,
+    startedAt: START,
+  }
+
+  it('没有目标版本 / 从未安装 / 已是最新都直接跳过', () => {
+    expect(precheckDaemonUpgrade({ ...base, latestBuildId: null })).toEqual({
+      action: 'none',
+      reason: 'no-target',
+    })
+    expect(precheckDaemonUpgrade({ ...base, installedBuildId: null })).toEqual({
+      action: 'none',
+      reason: 'never-installed',
+    })
+    expect(precheckDaemonUpgrade({ ...base, installedBuildId: 'b' })).toEqual({
+      action: 'none',
+      reason: 'up-to-date',
+    })
+  })
+
+  it('本轮尝试过就等下一轮', () => {
+    expect(
+      precheckDaemonUpgrade({ ...base, now: START + 60_000, attemptedAt: START + 1_000 }),
+    ).toEqual({ action: 'none', reason: 'not-due' })
+    expect(precheckDaemonUpgrade({ ...base, now: START + 60_000, attemptedAt: START - 1 })).toEqual(
+      { action: 'continue', round: 0 },
+    )
+  })
+})
+
+describe('decideDaemonUpgrade', () => {
+  const base = {
+    latestBuildId: 'b',
+    installedBuildId: 'a',
+    busy: false,
+    inflight: 0,
+    artifactServable: true,
+    attemptedAt: null,
+    now: START,
+    startedAt: START,
+  }
+
+  it('第 1 轮只升空闲机器', () => {
+    expect(decideDaemonUpgrade({ ...base, busy: true })).toEqual({
+      action: 'none',
+      reason: 'busy-first-round',
+    })
+  })
+
+  it('第 2 轮起不管忙不忙都强制升级', () => {
+    expect(decideDaemonUpgrade({ ...base, busy: true, now: START + FIRST_ROUND_MS })).toEqual({
+      action: 'install',
+      buildId: 'b',
+    })
+  })
+
+  it('在途到了软上限就不下发', () => {
+    expect(decideDaemonUpgrade({ ...base, inflight: 2 })).toEqual({
+      action: 'none',
+      reason: 'inflight-full',
+    })
+    expect(decideDaemonUpgrade({ ...base, inflight: 1 })).toEqual({
+      action: 'install',
+      buildId: 'b',
+    })
+  })
+
+  it('制品拿不到就不写目标（避免必然失败）', () => {
+    expect(decideDaemonUpgrade({ ...base, artifactServable: false })).toEqual({
+      action: 'none',
+      reason: 'artifact-unavailable',
+    })
+  })
+})
