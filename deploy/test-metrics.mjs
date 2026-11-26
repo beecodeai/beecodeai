@@ -17,7 +17,7 @@ export const DEPLOY_PHASES = [
   {
     module: 'deploy',
     name: 'tests',
-    command: 'node --test deploy/*.test.mjs deploy/acceptance/tests/*.test.mjs',
+    command: 'node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/acceptance/tests/*.test.mjs',
   },
   { module: 'deploy', name: 'rpc-contract', command: 'node deploy/check-rpc-contract.mjs' },
   { module: 'deploy', name: 'provision', command: 'bash deploy/provision/tests/run.sh' },

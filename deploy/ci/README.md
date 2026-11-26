@@ -33,7 +33,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 ## PR 门禁
 
-`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），约 50 秒；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、RPC 契约、deploy 单测、死代码门禁（knip，约 2–3 秒），开源检查（密钥 / 个人邮箱 / 私有词表），以及提交信息里的测试标记。硬超时 3 分钟。
+`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），整轮 60 秒内完成（硬超时 1 分钟）；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、死代码门禁（knip，约 2–3 秒）、开源检查（密钥 / 个人邮箱 / 私有词表），以及提交信息里的测试标记。deploy 单测与 RPC 契约检查不在 PR 门禁，只在夜间全量门禁跑。
 
 开源检查看的是"本 PR 引入的全部内容"：`git rev-list --objects origin/<base>..HEAD` 里的所有 blob，包括中间提交写进去、后面又删掉的版本。所以"提交了敏感信息、下一个提交删掉"也会被拦住。
 
@@ -99,6 +99,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。
 - 机器结果：`tmp/quality/{death,duplication,redundant-tests}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数。失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
 - 手工执行：在仓库根运行上表命令即可（`--repo .` 内部会 resolve 成绝对路径）；加 `--limit N` 可调人读日志条数。
+
+构建依赖一致性检查同样只在夜间跑：`node deploy/ci/check-cloud-assets.mjs`——按 `deploy/android-runtime/packages.lock.json` 从团队云盘同步运行时资产，逐文件核对大小与 sha256，不一致即失败（约 30 秒）。deploy 单测与 RPC 契约检查也在夜间（`deploy/test-metrics.mjs` 的 deploy 阶段）。
 
 ### 基线维护
 

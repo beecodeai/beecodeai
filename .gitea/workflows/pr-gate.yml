@@ -10,8 +10,8 @@ env:
 jobs:
   pr-gate:
     runs-on: ci
-    # 实测约 50 秒；3 分钟是上限，超出即失败。
-    timeout-minutes: 3
+    # 整轮必须 60 秒内完成（硬超时 1 分钟）；慢检查放夜间 ci-host.yml，不要加到这里。
+    timeout-minutes: 1
     steps:
       - uses: builtin:checkout
         with:
@@ -56,11 +56,6 @@ jobs:
 
       - name: 死代码门禁（knip）
         run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json
-
-      - name: deploy 契约检查
-        run: |
-          node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/acceptance/tests/*.test.mjs
-          node deploy/check-rpc-contract.mjs
 
       - name: 开源检查
         env:
