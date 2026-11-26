@@ -11,11 +11,11 @@ import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../../env-utils'
-import { parseModelWithContextWindow } from '../../services/model-utils'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { resolveClaudeAutoCompactWindow } from '../compaction-capability'
 import { buildExternalProductInvocation } from '../external-product'
 import { findClaudeCodePath } from './path'
+import { resolveClaudeEngineModel } from './shared'
 
 /**
  * 默认禁用的工具列表 — Plan / Worktree / AskUserQuestion 等交互式工具。
@@ -170,11 +170,8 @@ export async function buildAgentSdkOptions(
   // the model id, so only those are stripped.
   const userEnv = { ...resolvedUserEnv }
   if (Object.hasOwn(userEnv, 'ANTHROPIC_MODEL') && userEnv.ANTHROPIC_MODEL) {
-    const parsed = parseModelWithContextWindow(userEnv.ANTHROPIC_MODEL)
-    if (parsed) {
-      userEnv.ANTHROPIC_MODEL =
-        parsed.contextWindow === 1_000_000 ? `${parsed.clean}[1m]` : parsed.clean
-    }
+    const engineModel = resolveClaudeEngineModel(userEnv.ANTHROPIC_MODEL).model
+    if (engineModel) userEnv.ANTHROPIC_MODEL = engineModel
   }
   let settings = user.settings as Record<string, unknown> | undefined
   if (settings?.apiKeyHelper !== undefined) {

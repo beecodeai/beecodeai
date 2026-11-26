@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { parseModelWithContextWindow } from '../../services/model-utils'
 import { InputInbox } from '../shared/input-inbox'
 import {
   type ResolvedWorkerConfig,
@@ -8,7 +7,7 @@ import {
 } from '../worker/worker-protocol'
 import { ClaudeRuntimeSession } from './ClaudeRuntimeSession'
 import { buildAgentSdkOptions } from './options'
-import { stripClaudeProviderEnv } from './shared'
+import { resolveClaudeEngineModel, stripClaudeProviderEnv } from './shared'
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createClaudeWorkerSession(
@@ -19,11 +18,9 @@ export async function createClaudeWorkerSession(
   assertCompleteProtocolConfig(providerEnv)
 
   const runtimeSessionId = config.runtimeSessionId ?? randomUUID()
-  // WorkerStartConfig.contextWindow 在 ManagedRuntime 里带了 200K 兜底，不能区分
-  // 「模型声明」和「引擎默认」；会话详情要显示模型声明的窗口，所以从原始模型名取。
-  const declaredContextWindow = parseModelWithContextWindow(
-    providerEnv.ANTHROPIC_MODEL,
-  )?.contextWindow
+  // 会话详情的窗口要和引擎真正认可的窗口一致：Claude Code 只认 1M 声明（[1m]），
+  // 其他后缀对引擎无效，不能把产品声明的数字显示成上下文窗口。
+  const engineContextWindow = resolveClaudeEngineModel(providerEnv.ANTHROPIC_MODEL).contextWindow
   const stderrMessages: string[] = []
   const options = await buildAgentSdkOptions(
     config.workdir,
@@ -56,7 +53,7 @@ export async function createClaudeWorkerSession(
     return new ClaudeRuntimeSession({
       sessionId: config.sessionId,
       runtimeSessionId,
-      declaredContextWindow,
+      engineContextWindow,
       query,
       inbox,
       recreateQuery: async () => {

@@ -30,8 +30,8 @@ export interface ClaudeQueryBinding {
 export interface ClaudeSessionInit {
   sessionId: number
   runtimeSessionId: string
-  /** 模型名声明的上下文窗口（如 `[1m]` 解析出的 1M）；缺省表示未声明。 */
-  declaredContextWindow?: number
+  /** 引擎认可的模型窗口（当前只有 1M 声明）；缺省表示引擎自己决定。 */
+  engineContextWindow?: number
   query: Query
   inbox: InputInbox<SDKUserMessage>
   recreateQuery?: () => Promise<ClaudeQueryBinding>
@@ -88,7 +88,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
   private queryCreation: Promise<ClaudeQueryBinding> | undefined
   private readonly queryReadyWaiters = new Set<() => void>()
   private readonly recreateQuery: (() => Promise<ClaudeQueryBinding>) | undefined
-  private readonly declaredContextWindow: number | undefined
+  private readonly engineContextWindow: number | undefined
   private _status: SessionStatus = 'idle'
   private _lastTurnAt: number | undefined
   private _closing = false
@@ -104,7 +104,7 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
     this.query = init.query
     this.inbox = init.inbox
     this.recreateQuery = init.recreateQuery
-    this.declaredContextWindow = init.declaredContextWindow
+    this.engineContextWindow = init.engineContextWindow
   }
 
   get status(): SessionStatus {
@@ -356,17 +356,16 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
       if (!this.query) throw new Error('Claude Query is not active')
       const usage = await this.query.getContextUsage()
       // Claude Code reports the auto-compact window (model window × configured
-      // percent + compaction buffer), not the model window itself.  The product
-      // shows the model window declared in the Agent config (the same number the
-      // Agent form and the compaction threshold are based on), so decimal places
-      // in the usage bar match what users configured.  Compaction still happens
-      // at the configured percentage; that is an engine detail, not the window.
-      const declaredWindow = this.declaredContextWindow
+      // percent + compaction buffer), not the model window itself.  When the model
+      // declares the only window the engine honors (1M), show that model window so
+      // the sheet matches the Agent config; for anything the engine does not honor
+      // keep the engine value (never show a window the engine will not use).
+      const engineWindow = this.engineContextWindow
       const maxTokens =
-        declaredWindow !== undefined && declaredWindow > 0 ? declaredWindow : usage.maxTokens
+        engineWindow !== undefined && engineWindow > 0 ? engineWindow : usage.maxTokens
       const percentage =
-        declaredWindow !== undefined && declaredWindow > 0
-          ? Math.min(Math.max((usage.totalTokens / declaredWindow) * 100, 0), 100)
+        engineWindow !== undefined && engineWindow > 0
+          ? Math.min(Math.max((usage.totalTokens / engineWindow) * 100, 0), 100)
           : usage.percentage
       // Passing the [1m] suffix makes the engine report the canonical model id
       // with the product suffix attached; show the canonical id like other runtimes.

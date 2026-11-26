@@ -113,17 +113,20 @@ describe('buildAgentSdkOptions provider env routing', () => {
     expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro[1m]')
   })
 
-  it('strips context-window suffixes Claude Code does not understand', async () => {
-    const opts = await buildTestOptions({
-      env: {
-        ANTHROPIC_BASE_URL: 'https://api.example.com',
-        ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
-        ANTHROPIC_MODEL: 'mimo-v2.5-pro[128k]',
-      },
-    })
-    const settings = opts.settings as Record<string, unknown>
-    expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro')
-  })
+  it.each(['mimo-v2.5-pro[128k]', 'mimo-v2.5-pro[700k]', 'mimo-v2.5-pro[2m]'])(
+    'strips a context-window suffix Claude Code does not understand: %s',
+    async (rawModel) => {
+      const opts = await buildTestOptions({
+        env: {
+          ANTHROPIC_BASE_URL: 'https://api.example.com',
+          ANTHROPIC_AUTH_TOKEN: 'sk-test-token',
+          ANTHROPIC_MODEL: rawModel,
+        },
+      })
+      const settings = opts.settings as Record<string, unknown>
+      expect((settings.env as Record<string, string>).ANTHROPIC_MODEL).toBe('mimo-v2.5-pro')
+    },
+  )
 
   it('does NOT merge user.env into options.env (only process.env + daemon injection)', async () => {
     const opts = await buildTestOptions({

@@ -86,7 +86,7 @@ function deferred<T = void>(): {
   return { promise, resolve, reject }
 }
 
-function makeSession(declaredContextWindow?: number): ClaudeRuntimeSession {
+function makeSession(engineContextWindow?: number): ClaudeRuntimeSession {
   const msgs = [...mockMessages]
   const query = Object.assign(
     (async function* () {
@@ -102,7 +102,7 @@ function makeSession(declaredContextWindow?: number): ClaudeRuntimeSession {
   return new ClaudeRuntimeSession({
     sessionId: 129746,
     runtimeSessionId: 'test-session',
-    declaredContextWindow,
+    engineContextWindow,
     query,
     inbox: new InputInbox<SDKUserMessage>(),
   })
@@ -443,7 +443,7 @@ describe('ClaudeRuntimeSession', () => {
     })
   })
 
-  it('getContextUsage() 用模型声明窗口重算百分比，而不是引擎的压缩窗口', async () => {
+  it('getContextUsage() 用引擎认可的 1M 窗口重算百分比，而不是引擎的压缩窗口', async () => {
     const session = makeSession(1_000_000)
     mockGetContextUsage.mockResolvedValue({
       totalTokens: 150_000,
