@@ -15,11 +15,6 @@ import { REMOTE_ASSETS_DIR, readLock, sha256File } from '../android-runtime/buil
 
 const SYNC_DIRS = ['debs', 'sysroot', 'bootstrap', 'pi', 'vision', 'meilisearch']
 
-function fail(message) {
-	console.error('FAIL: ' + message)
-	process.exit(1)
-}
-
 /** 锁里要从云盘获取的条目；prebuilt 由仓库源码在本机构建，不在云盘。 */
 export function expectedAssets(lock) {
 	const assets = []
@@ -60,15 +55,15 @@ function syncFromCloud(dir, target) {
 	const result = spawnSync('cloud139', ['sync', `cloud:${REMOTE_ASSETS_DIR}/${dir}`, target, '-r'], {
 		encoding: 'utf8',
 	})
-	if (result.error) fail(`调用 cloud139 失败：${result.error.message}`)
-	if (result.status !== 0) fail(`同步 ${dir} 失败：${(result.stderr || result.stdout || '').trim()}`)
+	if (result.error) throw new Error(`调用 cloud139 失败：${result.error.message}`)
+	if (result.status !== 0) throw new Error(`同步 ${dir} 失败：${(result.stderr || result.stdout || '').trim()}`)
 }
 
 function main() {
 	const startedAt = Date.now()
-	const assets = expectedAssets(readLock())
 	const root = mkdtempSync(join(tmpdir(), 'beecodeai-cloud-assets-'))
 	try {
+		const assets = expectedAssets(readLock())
 		for (const dir of SYNC_DIRS) syncFromCloud(dir, join(root, dir))
 		const diffs = diffAssets(assets, root)
 		if (diffs.length > 0) {
@@ -77,10 +72,15 @@ function main() {
 			process.exitCode = 1
 			return
 		}
+		console.log(
+			`PASS: ${assets.length} 个构建依赖与 packages.lock.json 一致（${((Date.now() - startedAt) / 1000).toFixed(1)}s）`,
+		)
+	} catch (error) {
+		console.error('FAIL: ' + (error && error.message ? error.message : error))
+		process.exitCode = 1
 	} finally {
 		rmSync(root, { recursive: true, force: true })
 	}
-	console.log(`PASS: ${assets.length} 个构建依赖与 packages.lock.json 一致（${((Date.now() - startedAt) / 1000).toFixed(1)}s）`)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main()
