@@ -55,7 +55,9 @@ const HOOK_STOP_WAIT: Duration = Duration::from_secs(2);
 const SYNC_WAIT_MS: u32 = 10_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
-const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
+/// 下载接收超时：连续这么久收不到数据才算失败。主机版首次 /dl 时服务端要先把整包
+/// 从 CDN 拉完才回响应，慢链路下可能静默数分钟；30 秒会把「慢但活着」误判成失败。
+const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 900_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 

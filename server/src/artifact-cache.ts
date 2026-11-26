@@ -22,9 +22,12 @@ export class ArtifactsUnavailableError extends Error {
   }
 }
 
-/** 单次下载的最短预算；按 512KB/s 的保守吞吐给上界，慢网下也不至于无界等待。 */
-const MIN_DOWNLOAD_TIMEOUT_MS = 60_000
-const CONSERVATIVE_BYTES_PER_SEC = 512 * 1024
+/**
+ * 远端拉取的停滞超时：连续这么久收不到数据才失败，不设整体超时。
+ * 慢速 CDN（如 256 KB/s）拉 109 MiB 要 7 分钟以上；按整体预算会在半途失败，
+ * 而「慢但活着」不该判失败——和接入器侧的下载语义保持一致。
+ */
+export const ARTIFACT_STALL_TIMEOUT_MS = 60_000
 
 /** 缓存目录；未配置时远端整条链路关闭（自建服务器镜像自带制品，不需要）。 */
 export function resolveArtifactsCacheDir(): string | null {
@@ -44,8 +47,9 @@ export class ArtifactFetchError extends Error {
   }
 }
 
-function downloadTimeoutMs(size: number): number {
-  return Math.max(MIN_DOWNLOAD_TIMEOUT_MS, Math.ceil(size / CONSERVATIVE_BYTES_PER_SEC) * 1000)
+export interface ArtifactDownloadOptions {
+  /** 停滞超时（毫秒），测试用小值；生产用默认值。 */
+  stallTimeoutMs?: number
 }
 
 /** 清掉其他 buildId 的目录与本次 build 的残留 .part；只留当前版本。 */
@@ -71,13 +75,36 @@ async function download(
   expectedSha256: string,
   size: number,
   baseUrl: string,
+  options: ArtifactDownloadOptions = {},
 ): Promise<string> {
   const dir = join(cacheDir, buildId)
   const target = join(dir, file)
   const part = target + '.part'
   const url = `${baseUrl}/${buildId}/${encodeURIComponent(file)}`
-  const response = await fetch(url, { signal: AbortSignal.timeout(downloadTimeoutMs(size)) })
+  // 停滞超时：每收到一块数据就重置，连续无数据才中断；不限制总时长。
+  const stallTimeoutMs = options.stallTimeoutMs ?? ARTIFACT_STALL_TIMEOUT_MS
+  const controller = new AbortController()
+  let stallTimer: ReturnType<typeof setTimeout> | null = null
+  const armStallTimer = () => {
+    if (stallTimer !== null) clearTimeout(stallTimer)
+    stallTimer = setTimeout(() => {
+      controller.abort(new ArtifactFetchError(`下载停滞超过 ${stallTimeoutMs}ms：${file}`))
+    }, stallTimeoutMs)
+  }
+  const clearStallTimer = () => {
+    if (stallTimer !== null) clearTimeout(stallTimer)
+    stallTimer = null
+  }
+  armStallTimer()
+  let response: Response
+  try {
+    response = await fetch(url, { signal: controller.signal })
+  } catch (error) {
+    clearStallTimer()
+    throw error instanceof ArtifactFetchError ? error : new ArtifactFetchError(String(error))
+  }
   if (!response.ok || !response.body) {
+    clearStallTimer()
     throw new ArtifactFetchError(`下载失败（HTTP ${response.status}）：${file}`)
   }
   const hash = createHash('sha256')
@@ -85,9 +112,11 @@ async function download(
   const out = createWriteStream(part)
   try {
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      armStallTimer()
       hash.update(chunk)
       if (!out.write(chunk)) await once(out, 'drain')
     }
+    clearStallTimer()
     await new Promise<void>((resolve, reject) => {
       out.end(() => resolve())
       out.on('error', reject)
@@ -103,6 +132,7 @@ async function download(
     await rename(part, target)
     return target
   } catch (error) {
+    clearStallTimer()
     out.destroy()
     await rm(part, { force: true })
     throw error
@@ -120,6 +150,7 @@ export async function ensureArtifactFile(
   expectedSha256: string,
   size: number,
   baseUrl: string | null,
+  options: ArtifactDownloadOptions = {},
 ): Promise<string | null> {
   const local = join(artifactsRoot, buildId, file)
   if (existsSync(local)) return local
@@ -133,7 +164,7 @@ export async function ensureArtifactFile(
   const key = `${buildId}/${file}`
   const existing = inflight.get(key)
   if (existing) return existing
-  const task = download(cacheDir, buildId, file, expectedSha256, size, baseUrl)
+  const task = download(cacheDir, buildId, file, expectedSha256, size, baseUrl, options)
   inflight.set(key, task)
   try {
     return await task

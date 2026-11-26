@@ -81,6 +81,76 @@ describe('ensureArtifactFile', () => {
     await cdn.close()
   })
 
+  it('慢速但持续有数据能下完：总时长超过停滞超时也不失败', async () => {
+    const body = Buffer.alloc(8, 0x61)
+    let sent = 0
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-length': String(body.length) })
+      const timer = setInterval(() => {
+        if (sent >= body.length) {
+          clearInterval(timer)
+          response.end()
+          return
+        }
+        response.write(body.subarray(sent, sent + 1))
+        sent += 1
+      }, 60)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (address === null || typeof address === 'string') throw new Error('no port')
+    const root = tempDir()
+    const cache = tempDir()
+    process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = cache
+    const sha256 = createHash('sha256').update(body).digest('hex')
+    // 8 字节 × 60ms ≈ 480ms，超过 150ms 的停滞超时，但每块间隔都小于它。
+    const path = await ensureArtifactFile(
+      root,
+      BUILD_ID,
+      FILE,
+      sha256,
+      body.length,
+      `http://127.0.0.1:${address.port}`,
+      { stallTimeoutMs: 150 },
+    )
+    expect(readFileSync(path as string)).toEqual(body)
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+
+  it('连续无数据超过停滞超时才失败', async () => {
+    let release: (() => void) | null = null
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-length': String(BODY.length) })
+      response.write(BODY.subarray(0, 1))
+      release = () => response.end(BODY.subarray(1))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (address === null || typeof address === 'string') throw new Error('no port')
+    const root = tempDir()
+    const cache = tempDir()
+    process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = cache
+    const sha256 = createHash('sha256').update(BODY).digest('hex')
+    const started = Date.now()
+    await expect(
+      ensureArtifactFile(
+        root,
+        BUILD_ID,
+        FILE,
+        sha256,
+        BODY.length,
+        `http://127.0.0.1:${address.port}`,
+        {
+          stallTimeoutMs: 150,
+        },
+      ),
+    ).rejects.toBeInstanceOf(ArtifactFetchError)
+    expect(Date.now() - started).toBeLessThan(2_000)
+    expect(existsSync(join(cache, BUILD_ID, FILE))).toBe(false)
+    release?.()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+
   it('没有基址时拒绝远端拉取，且不发起请求', async () => {
     const cdn = await startCdn()
     const root = tempDir()

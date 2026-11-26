@@ -925,6 +925,9 @@ public class ServerRuntimeService extends Service {
         // 部署代号与制品来源：APK 里带的是本 build 的 metadata.json（没有二进制），
         // 安装包/接入器按需从 CDN 拉进 artifacts-cache，缓存要持久化（不是临时目录）。
         env.put("BEECODEAI_SERVER_DEPLOYMENT", com.beecodeai.app.BuildConfig.DEPLOYMENT);
+        // 与 Docker 镜像保持一致：Server 的 buildId 走统一读取（server/src/build-id.ts 的编译期常量），
+        // 自动升级用它定位本 build 的制品清单 <artifacts>/<buildId>/metadata.json。
+        env.put("BEECODEAI_BUILD_ID", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
         env.put("BEECODEAI_SERVER_ARTIFACTS_DIR", new File(root, "server-artifacts").getAbsolutePath());
         env.put("BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR", new File(dataRoot, "artifacts-cache").getAbsolutePath());
         // 内置 Meilisearch：始终注入，进程没起来时 Server 自己把搜索标成不可用，不影响主流程。

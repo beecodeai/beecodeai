@@ -57,6 +57,9 @@ pub trait Transport: Send + Sync {
     ) -> Result<String, TransportError>;
 }
 
+/// 建立连接的上限：慢速公网也要能连上，但不给坏网络无限等待。
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// 生产实现：ureq 2 + rustls（TLS 根由 ureq 默认的 webpki-roots 提供）。
 pub struct UreqTransport;
 
@@ -70,6 +73,20 @@ impl UreqTransport {
             .timeout_connect(timeout)
             .timeout_read(timeout)
             .timeout_write(timeout)
+            .build()
+    }
+
+    /// 下载专用 agent：只设停滞超时，不设整体超时。
+    ///
+    /// 慢速公网（256 KB/s）下 109 MiB 要 7 分钟以上，主机版首次 /dl 还要等服务端先拉
+    /// CDN（最长 218 秒）才有第一个字节；整体超时会把「慢但活着」误判成失败。
+    /// 只有连续 idle 时长的没有数据才算失败。
+    fn download_agent(idle: Duration) -> ureq::Agent {
+        ureq::AgentBuilder::new()
+            .try_proxy_from_env(false)
+            .timeout_connect(CONNECT_TIMEOUT)
+            .timeout_read(idle)
+            .timeout_write(idle)
             .build()
     }
 }
@@ -123,7 +140,7 @@ impl Transport for UreqTransport {
     ) -> Result<String, TransportError> {
         use sha2::{Digest, Sha256};
 
-        let response = match Self::agent(timeout).get(url).call() {
+        let response = match Self::download_agent(timeout).get(url).call() {
             Ok(response) => response,
             Err(ureq::Error::Status(code, _)) => {
                 return Err(TransportError::read_body(

@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
+import { resolveArtifactsCacheDir } from './artifact-cache.js'
 import { recordAudit, requireAuditActor } from './audit.js'
 import {
   assertComputer,
@@ -13,6 +14,7 @@ import {
   type Register,
   sql,
 } from './business-shared.js'
+import { resolveArtifactsBaseUrl } from './cloud-manifest.js'
 import { recordSessionChange } from './committed-changes.js'
 import { issueComputerEnrollmentCode } from './computer-enrollment.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
@@ -20,6 +22,7 @@ import { requireComputerPrincipal } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { computerTokenHash } from './computer-token.js'
 import {
+  type DaemonInstallPlan,
   listDaemonBuildIds,
   resolveDaemonInstallPlan,
   resolveServerArtifactsDir,
@@ -27,6 +30,13 @@ import {
 import { DaemonClientError } from './daemon-client.js'
 import { buildDaemonInstallCommand } from './daemon-install-command.js'
 import { decodeDaemonInstallConfig, encodeDaemonInstallConfig } from './daemon-install-config.js'
+import {
+  type DaemonUpgradeDecision,
+  decideDaemonUpgrade,
+  hasDaemonArtifactFile,
+  INFLIGHT_STALE_MS,
+  precheckDaemonUpgrade,
+} from './daemon-upgrade.js'
 import { agents, computers, sessions, users } from './db/schema.js'
 import { enqueueGiteaSync } from './gitea-sync-outbox.js'
 import { mapPostgresError } from './postgres-errors.js'
@@ -515,11 +525,106 @@ const daemonDesktopSync: RpcHandler = async (ctx, raw) => {
       patch.daemonLastError = null
       result = { action: 'none' }
     } else {
-      result = { action: 'none' }
+      // 没有待装目标：走自动升级的短路判断。先做纯算术的便宜判断，命中就不查会话/不 COUNT/不碰文件。
+      const catalog = ctx.deps.daemonUpgradeCatalog
+      const pre =
+        catalog === null
+          ? ({ action: 'none', reason: 'no-target' } as const)
+          : precheckDaemonUpgrade({
+              latestBuildId: catalog.buildId,
+              installedBuildId: installed,
+              attemptedAt:
+                row.daemonUpgradeAttemptedAt === null ? null : Number(row.daemonUpgradeAttemptedAt),
+              now: at,
+              startedAt: ctx.deps.startedAt,
+            })
+      let auto: DaemonUpgradeDecision | null = null
+      let plan: DaemonInstallPlan | null = null
+      if (pre.action === 'continue' && catalog !== null) {
+        // 第 1 轮的忙闲判断最便宜、也最容易命中，先查；命中就不解析制品、不 COUNT、不读云端基址。
+        if (pre.round === 0 && (await hasRunningSession(tx, principal.computerId))) {
+          auto = { action: 'none', reason: 'busy-first-round' }
+        } else {
+          plan = catalog.plan(canonicalComputerPlatform(row.platform), row.arch)
+          const file = plan === null ? '' : (plan.path.split('/').pop() ?? '')
+          const artifactServable =
+            plan !== null &&
+            (hasDaemonArtifactFile({
+              artifactsRoot: catalog.artifactsRoot,
+              cacheRoot: resolveArtifactsCacheDir(),
+              buildId: plan.buildId,
+              file,
+            }) ||
+              (await resolveArtifactsBaseUrl(tx)) !== null)
+          auto = decideDaemonUpgrade({
+            latestBuildId: catalog.buildId,
+            installedBuildId: installed,
+            busy: false,
+            inflight: await countInflightUpgrades(tx, at),
+            artifactServable,
+            attemptedAt:
+              row.daemonUpgradeAttemptedAt === null ? null : Number(row.daemonUpgradeAttemptedAt),
+            now: at,
+            startedAt: ctx.deps.startedAt,
+          })
+        }
+      }
+      if (auto !== null && auto.action === 'install' && plan !== null) {
+        patch.daemonTargetBuildId = auto.buildId
+        patch.daemonSyncStatus = 'installing'
+        patch.daemonLastError = null
+        patch.daemonUpgradeAttemptedAt = at
+        result = {
+          action: 'install',
+          buildId: plan.buildId,
+          path: plan.path,
+          sha256: plan.sha256,
+        }
+      } else {
+        // 未到期 / 第 1 轮非空闲 / 在途已满 / 制品不可服务：都不写目标，避免必然失败与失败记录。
+        result = { action: 'none' }
+      }
     }
     await tx.update(computers).set(patch).where(eq(computers.id, principal.computerId))
     return result
   })
+}
+
+/** 自动升级第 1 轮视为「忙」的会话状态：正在准备、正在跑 turn、或跑后台任务。 */
+const RUNNING_SESSION_STATUSES = ['preparing', 'turn_running', 'background_running']
+
+type DbTransaction = Parameters<Parameters<ReturnType<typeof db>['transaction']>[0]>[0]
+
+/** 这台机器上是否还有在跑的会话（自动升级第 1 轮只看空闲机器）。 */
+async function hasRunningSession(tx: DbTransaction, computerId: number): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.computerId, computerId),
+        eq(sessions.desiredState, 'active'),
+        inArray(sessions.lastStatus, RUNNING_SESSION_STATUSES),
+      ),
+    )
+    .limit(1)
+  return row !== undefined
+}
+
+/** 在途（有目标、installing、窗口内 sync 过）的台数；失联超窗口的不占额度。 */
+async function countInflightUpgrades(tx: DbTransaction, at: number): Promise<number> {
+  const [row] = await tx
+    .select({ value: count() })
+    .from(computers)
+    .where(
+      and(
+        isNull(computers.deletedAt),
+        eq(computers.daemonSyncStatus, 'installing'),
+        isNotNull(computers.daemonTargetBuildId),
+        gte(computers.daemonLastSyncAt, at - INFLIGHT_STALE_MS),
+      ),
+    )
+  return Number(row?.value ?? 0)
 }
 
 const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
@@ -568,6 +673,8 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
         daemonTargetBuildId: buildId,
         daemonSyncStatus: 'installing',
         daemonLastError: null,
+        // 手动下发也记尝试时间：否则手动降级会被下一次 sync 立刻升回。
+        daemonUpgradeAttemptedAt: now(),
         updatedAt: now(),
       })
       .where(eq(computers.id, p.id))

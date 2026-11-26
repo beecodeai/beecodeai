@@ -3,10 +3,13 @@ import { join } from 'node:path'
 import { AccessChanges } from './access-changes.js'
 import { AuditRetention } from './audit-retention.js'
 import { AuthRateLimiter } from './auth-rate-limit.js'
+import { buildId as embeddedBuildId } from './build-id.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
+import { resolveServerArtifactsDir } from './daemon-artifacts.js'
 import { DaemonClient, type DaemonTransport } from './daemon-client.js'
 import { DaemonTunnelRegistry } from './daemon-tunnel.js'
+import { type DaemonUpgradeCatalog, loadDaemonUpgradeCatalog } from './daemon-upgrade.js'
 import type { ServerDatabase } from './db/database.js'
 import { GiteaSyncWorker } from './gitea-sync-worker.js'
 import { GlobalEventPublisher } from './global-events.js'
@@ -57,6 +60,10 @@ export interface ServerDependencyOptions {
   secretBox?: SecretBox
   /** 测试注入的公开入口限流器；生产缺省新建进程内实例。 */
   authRateLimiter?: AuthRateLimiter
+  /** 接入器自动升级的目录（启动时读一次清单）。测试注入用小目录；null/缺省见下方构造。 */
+  daemonUpgradeCatalog?: DaemonUpgradeCatalog | null
+  /** 服务进程启动时间（自动升级的轮次锚点）；测试注入固定值。 */
+  startedAt?: number
 }
 export interface ServerDependencies {
   readonly db: ServerDatabase
@@ -84,6 +91,10 @@ export interface ServerDependencies {
   readonly giteaSyncWorker: GiteaSyncWorker
   readonly authRateLimiter: AuthRateLimiter
   readonly auditRetention: AuditRetention
+  /** null = 不做自动升级（没有清单或没有 buildId，例如 --without-artifacts 开发包）。 */
+  readonly daemonUpgradeCatalog: DaemonUpgradeCatalog | null
+  /** 自动升级轮次的锚点：服务进程启动时间。 */
+  readonly startedAt: number
   /** 只读弹窗里的微信二维码图片 URL；空串表示不显示二维码。 */
   readonly readOnlyQrUrl: string
 }
@@ -214,7 +225,16 @@ export function createServerDependencies(
     giteaSyncWorker: new GiteaSyncWorker(db.orm, secretBox),
     authRateLimiter: options.authRateLimiter ?? new AuthRateLimiter(),
     auditRetention: new AuditRetention(db.orm),
+    daemonUpgradeCatalog:
+      options.daemonUpgradeCatalog === undefined
+        ? loadDaemonUpgradeCatalog({
+            artifactsRoot: resolveServerArtifactsDir(),
+            // 与 24 小时上报同一个来源：编译期注入的 buildId（server.ts 也把它传给 CheckupService）。
+            buildId: options.buildId ?? embeddedBuildId,
+          })
+        : options.daemonUpgradeCatalog,
     readOnlyQrUrl:
       options.readOnlyQrUrl ?? (process.env.BEECODEAI_SERVER_READONLY_QR_URL ?? '').trim(),
+    startedAt: options.startedAt ?? Date.now(),
   }
 }

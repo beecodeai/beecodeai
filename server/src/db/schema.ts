@@ -144,6 +144,8 @@ export const computers = pgTable(
     daemonSyncStatus: text('daemonSyncStatus'),
     daemonLastError: text('daemonLastError'),
     daemonLastSyncAt: timestamp('daemonLastSyncAt'),
+    // 最近一次自动或手动下发接入器安装计划的时间；自动升级用它保证「每个轮次最多尝试一次」。
+    daemonUpgradeAttemptedAt: timestamp('daemonUpgradeAttemptedAt'),
     // 最后一次 computer/runtimeInfo（manage 视图）观测到的引擎状态映射，只服务 checkup 的 blockedBy。
     lastEngineStatesJson: jsonb('lastEngineStatesJson').$type<Record<string, EngineObservation>>(),
     // 最后一次模型检测（modelProvider/selfTest 或 computer/runtimeProbe）的结果，同样只服务 checkup。

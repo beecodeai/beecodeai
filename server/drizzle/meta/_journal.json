@@ -8,6 +8,13 @@
       "when": 1795608483367,
       "tag": "0000_canonical-postgresql",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795671896401,
+      "tag": "0001_daemon_upgrade_attempted_at",
+      "breakpoints": true
     }
   ]
 }

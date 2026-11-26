@@ -1,6 +1,6 @@
 {
-  "id": "f338f456-d3a8-4263-927f-bac91e3ae41b",
-  "prevId": "00000000-0000-0000-0000-000000000000",
+  "id": "aa429e32-9b3c-4bb5-83de-037c0e3043ec",
+  "prevId": "f338f456-d3a8-4263-927f-bac91e3ae41b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1014,6 +1014,12 @@
         },
         "daemonLastSyncAt": {
           "name": "daemonLastSyncAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daemonUpgradeAttemptedAt": {
+          "name": "daemonUpgradeAttemptedAt",
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
