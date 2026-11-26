@@ -47,6 +47,7 @@ usage() {
 
 参数：
   --deployment <代号>   部署代号，默认 prod；目录 ~/deploy/beecodeai-<代号>/
+                        本机只有一个已有部署时，省略会沿用它；有多个部署时必须写明
   --port <端口>         服务端端口，默认 9630
   --public-url <URL>    对外访问地址，默认自动探测
   --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
@@ -65,6 +66,7 @@ usage() {
   不需要 root；只有装 Docker、安装本机接入器（systemd / launchd 服务）、或 Docker 权限不足时会用到 sudo。
   以 root 直接运行也支持（服务与接入器会以 root 身份运行）；非 root 时提权走 sudo。
   带参数重跑 = 升级/重配置；不带参数重跑沿用 config/deploy.env 里的端口、地址与密钥。
+  省略 --deployment 时按本机唯一部署继续；有多个部署会直接失败，不会默认 prod。
   安装模式由本次是否带 --only-server 决定；外部数据库部署重跑时必须照样带 --only-server，
   不带参数会切回默认装法（内置数据库）。切换会改变数据源，安装器会打印提示。
   已装过接入器时重跑 = 重装/升级接入器（不改配置，重新拉起服务）。
@@ -290,19 +292,6 @@ fi
 
 # ---- 部署根与配置 -----------------------------------------------------------
 
-DEPLOYMENT=${DEPLOYMENT_ARG:-prod}
-case "$DEPLOYMENT" in
-  ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（只能用小写字母、数字、连字符）" ;;
-  [a-z0-9]*) ;;
-  *) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（要以小写字母或数字开头）" ;;
-esac
-[ "${#DEPLOYMENT}" -le 31 ] || fail config.invalid_name "部署代号太长：${DEPLOYMENT}（最多 31 个字符）"
-
-DEPLOY_ROOT="$HOME/deploy/beecodeai-$DEPLOYMENT"
-CONFIG_DIR="$DEPLOY_ROOT/config"
-CONFIG_FILE="$CONFIG_DIR/deploy.env"
-COMPOSE_FILE="$DEPLOY_ROOT/compose.yaml"
-
 env_get() {
   local file="$1" want="$2" line value=""
   [ -f "$file" ] || { printf ""; return 0; }
@@ -314,6 +303,45 @@ env_get() {
   done <"$file"
   printf '%s' "$value"
 }
+
+DEPLOYMENT=${DEPLOYMENT_ARG:-prod}
+
+# 省略代号时按本机已有部署判断：只有一个就沿用它，多个无法判断就失败。
+# 判据只认安装器自己写的 config/deploy.env；compose.yaml 是后面才生成的，不能当判据。
+if [ -z "$DEPLOYMENT_ARG" ]; then
+  existing_codes=""
+  existing_count=0
+  for existing_config in "$HOME"/deploy/beecodeai-*/config/deploy.env; do
+    [ -f "$existing_config" ] || continue
+    existing_dir=${existing_config%/config/deploy.env}
+    existing_code=${existing_dir##*/beecodeai-}
+    [ -n "$existing_code" ] || continue
+    # 配置里的代号和目录名不一致：复制/改名出来的目录，不是可升级的目标。
+    existing_recorded=$(env_get "$existing_config" DEPLOYMENT)
+    if [ -n "$existing_recorded" ] && [ "$existing_recorded" != "$existing_code" ]; then
+      continue
+    fi
+    existing_count=$((existing_count + 1))
+    existing_codes="${existing_codes:+${existing_codes}、}${existing_code}"
+  done
+  if [ "$existing_count" -eq 1 ]; then
+    DEPLOYMENT=$existing_codes
+  elif [ "$existing_count" -gt 1 ]; then
+    fail config.deployment_required "本机有多个部署（${existing_codes}），无法判断要升级哪一个；请用 --deployment 指定部署代号。"
+  fi
+fi
+
+case "$DEPLOYMENT" in
+  ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（只能用小写字母、数字、连字符）" ;;
+  [a-z0-9]*) ;;
+  *) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（要以小写字母或数字开头）" ;;
+esac
+[ "${#DEPLOYMENT}" -le 31 ] || fail config.invalid_name "部署代号太长：${DEPLOYMENT}（最多 31 个字符）"
+
+DEPLOY_ROOT="$HOME/deploy/beecodeai-$DEPLOYMENT"
+CONFIG_DIR="$DEPLOY_ROOT/config"
+CONFIG_FILE="$CONFIG_DIR/deploy.env"
+COMPOSE_FILE="$DEPLOY_ROOT/compose.yaml"
 
 env_set() {
   # 只替换/追加点名的键，其它行原样保留；不用关联数组（macOS 的 bash 3.2 没有）。
