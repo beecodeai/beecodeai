@@ -5,6 +5,7 @@ import { computerTokenHash } from '../../src/computer-token.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
 import {
   agents,
+  authSessions,
   computers,
   repos,
   sessions,
@@ -543,6 +544,24 @@ describe('Workfile routes', () => {
         ownerIsReadOnly: false,
       },
     })
+    // 入口级：签名地址走文件 RPC（human principal），关闭前先签发，关闭后同一地址必须失效
+    const [authSession] = await target.database.orm
+      .select({ id: authSessions.id })
+      .from(authSessions)
+      .limit(1)
+    Object.assign(ctx, {
+      humanPrincipal: {
+        audience: 'human' as const,
+        userId: 1,
+        isSuperAdmin: false,
+        isReadOnly: false,
+        authSessionId: authSession!.id,
+      },
+      humanFileSigner: { id: authSession!.id },
+    })
+    const { accessPath } = (await rpc('file/createAccessUrl', { ref: mention })) as {
+      accessPath: string
+    }
     await target.database.orm
       .update(tasks)
       .set({ status: 'closed' })
@@ -553,6 +572,7 @@ describe('Workfile routes', () => {
       for (const read of [
         () => readWorkfileBinary(ctx, ref, ownerActor),
         () => rpc('file/getMetadata', { ref: mention }),
+        () => rpc('file/createAccessUrl', { ref: mention }),
         () => assertFileRefReadable(target.database.orm, ownerActor, mention),
       ]) {
         await expect(read()).rejects.toMatchObject({
@@ -581,6 +601,13 @@ describe('Workfile routes', () => {
       })
       expect(response.status).toBe(404)
       expect(await response.json()).toMatchObject({
+        code: 'WorkfileUnavailable',
+        message: '任务已关闭，工作区文件已失效',
+      })
+      // 关闭前签发的访问地址：关闭后 GET 同样 404 + 同一文案（存量签名链接也失效）
+      const signedResponse = await app.request(accessPath)
+      expect(signedResponse.status).toBe(404)
+      expect(await signedResponse.json()).toMatchObject({
         code: 'WorkfileUnavailable',
         message: '任务已关闭，工作区文件已失效',
       })
