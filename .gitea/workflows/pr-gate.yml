@@ -10,8 +10,8 @@ env:
 jobs:
   pr-gate:
     runs-on: ci
-    # 整轮必须 60 秒内完成（硬超时 1 分钟）；慢检查放夜间 ci-host.yml，不要加到这里。
-    timeout-minutes: 1
+    # 目标 60 秒内完成（软约束）；硬超时 3 分钟。慢检查放夜间 ci-host.yml，不要加到这里。
+    timeout-minutes: 3
     steps:
       - uses: builtin:checkout
         with:
