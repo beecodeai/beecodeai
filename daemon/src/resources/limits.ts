@@ -41,3 +41,17 @@ export const CPU_THROTTLE_RATIO_THRESHOLD = 0.5
 export const CPU_OUTPUT_STALL_MS = 120_000
 /** CPU 高频输出判定阈值 (events/s) */
 export const CPU_HIGH_FREQ_APPEND_RATE = 100
+
+// ─── IO 压力熔断 ───────────────────────────────────────────────────
+
+/**
+ * sessions 子树 `io.pressure some avg10` 触发阈值（百分比）。
+ *
+ * some = 至少一个任务在等 IO 的时间占比。内核侧写回/btrfs 提交卡住时，
+ * full（所有任务都在等）往往上不去，some 更早反映卡顿。
+ */
+export const IO_SOME_PRESSURE_THRESHOLD = 50
+/** sessions 子树 `io.pressure full avg10` 触发阈值（百分比）：所有任务都在等 IO 的时间占比 */
+export const IO_FULL_PRESSURE_THRESHOLD = 20
+/** IO 压力持续多久触发熔断（ms）；比 CPU 熔断窗口长，避免构建峰值误杀 */
+export const IO_PRESSURE_SUSTAINED_MS = 60_000

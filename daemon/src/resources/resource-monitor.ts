@@ -7,7 +7,8 @@
  * 监控维度：
  * - CPU：持续打满配额 + throttling 增长 + RuntimeOutput 无新输出 → interrupt → kill（选 top consumer）
  * - 内存：sessions 子树 memory.pressure full avg10 ≥ 阈值持续 N 秒 → 选 anon 最大 victim → kill
- * - IO：sessions 子树 io.pressure full avg10 ≥ 阈值持续 N 秒 → 选本地 IO PSI 最大 victim → kill
+ * - IO：sessions 子树 io.pressure some 或 full 任一达阈值持续 N 秒 → 选会话 io.pressure some 最大 victim → kill
+ *   （内核侧写回/btrfs 提交卡住时 full 上不去，所以 some 是主信号；阈值与窗口见 limits.ts）
  * - pids：pids.current / pids.max ≥ 90% → interrupt → kill
  *
  * 每个维度独立维护 interrupt/grace 状态，避免跨维度干扰。
@@ -27,6 +28,9 @@ import {
   CPU_OUTPUT_STALL_MS,
   CPU_SUSTAINED_WINDOW_MS,
   CPU_THROTTLE_RATIO_THRESHOLD,
+  IO_FULL_PRESSURE_THRESHOLD,
+  IO_PRESSURE_SUSTAINED_MS,
+  IO_SOME_PRESSURE_THRESHOLD,
 } from './limits'
 import type { ResourceGuard } from './resource-guard'
 
@@ -47,6 +51,15 @@ export interface PsiReadError {
 }
 
 export type PsiReadResult = PsiReadOk | PsiReadError
+
+/** IO PSI 读取成功结果：同时给出 some 与 full（some 是主信号） */
+export interface IoPsiReadOk {
+  ok: true
+  some: number
+  full: number
+}
+
+export type IoPsiReadResult = IoPsiReadOk | PsiReadError
 
 /** PSI 健康状态（暴露给 /api/daemon/status 和 CLI status） */
 export interface PsiHealth {
@@ -153,7 +166,11 @@ export interface ResourceMonitorConfig {
   cpuHighFreqAppendRate?: number
   memoryPressureThreshold?: number
   memorySustainedWindowMs?: number
-  ioPressureThreshold?: number
+  /** sessions 子树 io.pressure some avg10 触发阈值（%），默认 IO_SOME_PRESSURE_THRESHOLD */
+  ioSomePressureThreshold?: number
+  /** sessions 子树 io.pressure full avg10 触发阈值（%），默认 IO_FULL_PRESSURE_THRESHOLD */
+  ioFullPressureThreshold?: number
+  /** IO 压力持续多久触发熔断（ms），默认 IO_PRESSURE_SUSTAINED_MS */
   ioSustainedWindowMs?: number
   pidsMax?: number
   pidsThresholdRatio?: number
@@ -164,7 +181,7 @@ export interface ResourceMonitorConfig {
    *
    * 不提供时默认从 cgroup 文件读 real PSI；测试可通过注入返回合成值。
    */
-  getSessionsPressure?: () => Promise<{ memory: number; io: number }>
+  getSessionsPressure?: () => Promise<{ memory: number; ioSome: number; ioFull: number }>
 }
 
 export interface ResourceMonitorCallbacks {
@@ -243,27 +260,29 @@ async function readSessionsMemoryPressure(sessionsCgroupPath: string): Promise<P
   }
 }
 
-async function readSessionsIoPressure(sessionsCgroupPath: string): Promise<PsiReadResult> {
+async function readSessionsIoPressure(sessionsCgroupPath: string): Promise<IoPsiReadResult> {
   if (!sessionsCgroupPath) {
     return { ok: false, error: { code: 'EMPTY_PATH', message: 'sessionsCgroupPath is empty' } }
   }
   try {
     const content = await readFile(`${sessionsCgroupPath}/io.pressure`, 'utf-8')
-    const match = content.match(/full avg10=(\d+(?:\.\d+)?)/)
-    if (!match) {
+    const someMatch = content.match(/some avg10=(\d+(?:\.\d+)?)/)
+    const fullMatch = content.match(/full avg10=(\d+(?:\.\d+)?)/)
+    if (!someMatch || !fullMatch) {
       return {
         ok: false,
-        error: { code: 'PARSE_ERROR', message: 'missing full avg10 in io.pressure' },
+        error: { code: 'PARSE_ERROR', message: 'missing some/full avg10 in io.pressure' },
       }
     }
-    const value = parseFloat(match[1])
-    if (Number.isNaN(value)) {
+    const some = parseFloat(someMatch[1])
+    const full = parseFloat(fullMatch[1])
+    if (Number.isNaN(some) || Number.isNaN(full)) {
       return {
         ok: false,
-        error: { code: 'PARSE_ERROR', message: 'full avg10 is NaN in io.pressure' },
+        error: { code: 'PARSE_ERROR', message: 'some/full avg10 is NaN in io.pressure' },
       }
     }
-    return { ok: true, value }
+    return { ok: true, some, full }
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code ?? 'UNKNOWN'
     const message = (err as Error).message ?? String(err)
@@ -297,7 +316,11 @@ export class ResourceMonitor {
   private readonly emitter = new EventEmitter()
   private readonly pressureCgroupPath: string
   private memoryPressureSince: number | null = null
-  private ioPressureSince: number | null = null
+  /** some / full 两条条件各自独立的持续窗口起点；一条掉线不继承另一条的时长 */
+  private ioSomeSince: number | null = null
+  private ioFullSince: number | null = null
+  /** 本轮实际满窗的分支（some 优先）；null 表示尚未满窗 */
+  private ioPressureTrigger: 'some' | 'full' | null = null
   /** PSI 错误追踪：key = "path:filename:errorCode" → 首次发生时间 */
   private readonly psiErrorKeys = new Map<string, number>()
   /** PSI 健康维度状态 */
@@ -309,7 +332,7 @@ export class ResourceMonitor {
     io: process.platform === 'linux' ? 'unknown' : 'unavailable',
   }
   /** 最近一次成功采样的 sessions pressure 值（供熔断审计复用，避免失败转 0） */
-  private lastSessionsPressure: { memory: number; io: number } | null = null
+  private lastSessionsPressure: { memory: number; ioSome: number; ioFull: number } | null = null
   /** 是否在 proposal 收集模式（evaluate() 调用中）；true 时不直接执行 interrupt/kill */
   private collectionMode = false
   /** proposal 收集模式下的暂存队列 */
@@ -333,8 +356,9 @@ export class ResourceMonitor {
       cpuHighFreqAppendRate: config.cpuHighFreqAppendRate ?? CPU_HIGH_FREQ_APPEND_RATE,
       memoryPressureThreshold: config.memoryPressureThreshold ?? 60,
       memorySustainedWindowMs: config.memorySustainedWindowMs ?? 30_000,
-      ioPressureThreshold: config.ioPressureThreshold ?? 60,
-      ioSustainedWindowMs: config.ioSustainedWindowMs ?? 30_000,
+      ioSomePressureThreshold: config.ioSomePressureThreshold ?? IO_SOME_PRESSURE_THRESHOLD,
+      ioFullPressureThreshold: config.ioFullPressureThreshold ?? IO_FULL_PRESSURE_THRESHOLD,
+      ioSustainedWindowMs: config.ioSustainedWindowMs ?? IO_PRESSURE_SUSTAINED_MS,
       pidsMax: config.pidsMax ?? CGROUP_PIDS_MAX,
       pidsThresholdRatio: config.pidsThresholdRatio ?? 0.9,
       slowRoundLogMs: config.slowRoundLogMs ?? 3000,
@@ -423,7 +447,7 @@ export class ResourceMonitor {
     // 内存压力
     if (memory.ok) {
       this.trackPsiSuccess('memory')
-      this.lastSessionsPressure = this.lastSessionsPressure ?? { memory: 0, io: 0 }
+      this.lastSessionsPressure = this.lastSessionsPressure ?? { memory: 0, ioSome: 0, ioFull: 0 }
       this.lastSessionsPressure.memory = memory.value
       if (memory.value >= this.config.memoryPressureThreshold) {
         if (!this.memoryPressureSince) this.memoryPressureSince = now
@@ -435,19 +459,33 @@ export class ResourceMonitor {
       this.memoryPressureSince = null
     }
 
-    // IO 压力
+    // IO 压力：some / full 各自独立计时，任一自身连续满窗才触发；掉线不续另一条的时长
     if (io.ok) {
       this.trackPsiSuccess('io')
-      this.lastSessionsPressure = this.lastSessionsPressure ?? { memory: 0, io: 0 }
-      this.lastSessionsPressure.io = io.value
-      if (io.value >= this.config.ioPressureThreshold) {
-        if (!this.ioPressureSince) this.ioPressureSince = now
+      this.lastSessionsPressure = this.lastSessionsPressure ?? { memory: 0, ioSome: 0, ioFull: 0 }
+      this.lastSessionsPressure.ioSome = io.some
+      this.lastSessionsPressure.ioFull = io.full
+      if (io.some >= this.config.ioSomePressureThreshold) {
+        if (!this.ioSomeSince) this.ioSomeSince = now
       } else {
-        this.ioPressureSince = null
+        this.ioSomeSince = null
       }
+      if (io.full >= this.config.ioFullPressureThreshold) {
+        if (!this.ioFullSince) this.ioFullSince = now
+      } else {
+        this.ioFullSince = null
+      }
+      // 同一轮两条都满窗时 some 优先，只触发一次；触发后由 execute 统一清空两个窗口
+      const someReady =
+        this.ioSomeSince !== null && now - this.ioSomeSince >= this.config.ioSustainedWindowMs
+      const fullReady =
+        this.ioFullSince !== null && now - this.ioFullSince >= this.config.ioSustainedWindowMs
+      this.ioPressureTrigger = someReady ? 'some' : fullReady ? 'full' : null
     } else {
       this.trackPsiError('io', io.error)
-      this.ioPressureSince = null
+      this.ioSomeSince = null
+      this.ioFullSince = null
+      this.ioPressureTrigger = null
     }
   }
 
@@ -594,13 +632,13 @@ export class ResourceMonitor {
   /** 读 sessions 聚合压力（优先用注入回调，fallback 到 cgroup 文件） */
   private async readSessionsPressure(): Promise<{
     memory: PsiReadResult
-    io: PsiReadResult
+    io: IoPsiReadResult
   }> {
     if (this.config.getSessionsPressure) {
       const result = await this.config.getSessionsPressure()
       return {
         memory: { ok: true, value: result.memory },
-        io: { ok: true, value: result.io },
+        io: { ok: true, some: result.ioSome, full: result.ioFull },
       }
     }
     return {
@@ -621,13 +659,11 @@ export class ResourceMonitor {
       }
     }
 
-    if (this.ioPressureSince) {
-      const sustainedMs = now - this.ioPressureSince
-      if (sustainedMs >= this.config.ioSustainedWindowMs) {
-        const victim = await this.selectSessionsVictim('io', scopes)
-        if (victim) {
-          await this.executeSessionsCircuitBreaker(victim, 'io', now)
-        }
+    // ioPressureTrigger 只在该分支自身满窗时置位，这里不再重复判断时长
+    if (this.ioPressureTrigger) {
+      const victim = await this.selectSessionsVictim('io', scopes)
+      if (victim) {
+        await this.executeSessionsCircuitBreaker(victim, 'io', now)
       }
     }
   }
@@ -636,7 +672,9 @@ export class ResourceMonitor {
     if (dimension === 'memory') {
       this.memoryPressureSince = null
     } else {
-      this.ioPressureSince = null
+      this.ioSomeSince = null
+      this.ioFullSince = null
+      this.ioPressureTrigger = null
     }
   }
 
@@ -658,7 +696,8 @@ export class ResourceMonitor {
         if (dimension === 'memory') {
           score = stats.memoryAnon
         } else {
-          score = stats.ioPressure.full.avg10
+          // victim 用会话自己的 io.pressure some（内核侧口径），与触发信号一致
+          score = stats.ioPressure.some.avg10
         }
         if (score > bestScore) {
           bestScore = score
@@ -682,7 +721,8 @@ export class ResourceMonitor {
     const stats = await scope.stats()
     // 复用 checkDaemonPressure 中缓存的上一次成功采样值，避免冗余文件读和静默 0
     const memValue = this.lastSessionsPressure?.memory ?? 0
-    const ioValue = this.lastSessionsPressure?.io ?? 0
+    const ioSomeValue = this.lastSessionsPressure?.ioSome ?? 0
+    const ioFullValue = this.lastSessionsPressure?.ioFull ?? 0
 
     const metrics: Record<string, number | string> = {}
     if (dimension === 'memory') {
@@ -692,11 +732,15 @@ export class ResourceMonitor {
       const sustainedSince = this.memoryPressureSince ?? now
       metrics.sustainedMs = now - sustainedSince
     } else {
-      metrics.sessionsIoPressureFullAvg10 = ioValue
-      metrics.ioPressureThreshold = this.config.ioPressureThreshold
-      metrics.victimIoPressureFullAvg10 = stats.ioPressure.full.avg10
-      const sustainedSince = this.ioPressureSince ?? now
-      metrics.sustainedMs = now - sustainedSince
+      metrics.sessionsIoPressureSomeAvg10 = ioSomeValue
+      metrics.sessionsIoPressureFullAvg10 = ioFullValue
+      metrics.ioSomePressureThreshold = this.config.ioSomePressureThreshold
+      metrics.ioFullPressureThreshold = this.config.ioFullPressureThreshold
+      const trigger = this.ioPressureTrigger ?? 'some'
+      metrics.ioPressureTrigger = trigger
+      metrics.victimIoPressureSomeAvg10 = stats.ioPressure.some.avg10
+      const sustainedSince = trigger === 'some' ? this.ioSomeSince : this.ioFullSince
+      metrics.sustainedMs = now - (sustainedSince ?? now)
     }
 
     const sustainedMs = Number(metrics.sustainedMs) || 0

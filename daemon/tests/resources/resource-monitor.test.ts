@@ -704,7 +704,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 75, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 75, ioSome: 0, ioFull: 0 }),
         },
         {
           onAudit: async (info) => audits.push(info),
@@ -768,8 +768,7 @@ describe('ResourceMonitor', () => {
         {
           ioSustainedWindowMs: 10,
           graceMs: 300,
-          ioPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 75, ioFull: 75 }),
         },
         { onLog: () => {} },
       )
@@ -857,8 +856,7 @@ describe('ResourceMonitor', () => {
         {
           ioSustainedWindowMs: 20,
           graceMs: 10,
-          ioPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 75, ioFull: 75 }),
         },
         { onLog: () => {} },
       )
@@ -877,7 +875,212 @@ describe('ResourceMonitor', () => {
       expect(ioKills.length).toBeGreaterThanOrEqual(1)
       expect(ioKills[0].sessionId).toBe(362199)
       expect(ioKills[0].metrics.sessionsIoPressureFullAvg10).toBe(75)
-      expect(ioKills[0].metrics.victimIoPressureFullAvg10).toBe(75)
+      expect(ioKills[0].metrics.victimIoPressureSomeAvg10).toBe(75)
+      expect(ioKills[0].metrics.ioPressureTrigger).toBe('some')
+    })
+
+    function makePressureMonitor(
+      sessionId: number,
+      local: { some: number; full: number },
+      aggregate: { some: number; full: number },
+    ) {
+      const events: CircuitBreakerEvent[] = []
+      const scope: RuntimeResourceScope = {
+        sessionId,
+        async attachPid() {},
+        async stats() {
+          return makeStats({
+            ioPressure: {
+              some: { avg10: local.some, avg60: 0, avg300: 0, total: 1 },
+              full: { avg10: local.full, avg60: 0, avg300: 0, total: 1 },
+            },
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scope.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: 20,
+          graceMs: 10,
+          getSessionsPressure: async () => ({
+            memory: 0,
+            ioSome: aggregate.some,
+            ioFull: aggregate.full,
+          }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      return { monitor, events, registry, scope }
+    }
+
+    async function runTicks(monitor: ResourceMonitor, ticks = 5) {
+      for (let i = 0; i < ticks; i++) {
+        await vi.advanceTimersByTimeAsync(10)
+        await monitor.sampleAndCheck()
+      }
+    }
+
+    it('triggers IO breaker when only aggregate some pressure crosses the threshold', async () => {
+      const { monitor, events, scope } = makePressureMonitor(
+        512001,
+        { some: 60, full: 5 },
+        { some: 60, full: 5 },
+      )
+      await runTicks(monitor)
+      const kills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
+      expect(kills.length).toBeGreaterThanOrEqual(1)
+      expect(kills[0].sessionId).toBe(scope.sessionId)
+      expect(kills[0].metrics.ioPressureTrigger).toBe('some')
+    })
+
+    it('triggers IO breaker when only aggregate full pressure crosses the threshold', async () => {
+      const { monitor, events, scope } = makePressureMonitor(
+        512002,
+        { some: 30, full: 25 },
+        { some: 30, full: 25 },
+      )
+      await runTicks(monitor)
+      const kills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
+      expect(kills.length).toBeGreaterThanOrEqual(1)
+      expect(kills[0].sessionId).toBe(scope.sessionId)
+      expect(kills[0].metrics.ioPressureTrigger).toBe('full')
+    })
+
+    function makeMutablePressureMonitor(sessionId: number, windowMs: number) {
+      const events: CircuitBreakerEvent[] = []
+      let pressure = { some: 0, full: 0 }
+      const setPressure = (next: { some: number; full: number }) => {
+        pressure = next
+      }
+      const scope: RuntimeResourceScope = {
+        sessionId,
+        async attachPid() {},
+        async stats() {
+          return makeStats({
+            ioPressure: {
+              some: { avg10: pressure.some, avg60: 0, avg300: 0, total: 1 },
+              full: { avg10: pressure.full, avg60: 0, avg300: 0, total: 1 },
+            },
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      }
+      const guard = makeFakeGuard([scope])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(scope.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: windowMs,
+          graceMs: 10,
+          getSessionsPressure: async () => ({
+            memory: 0,
+            ioSome: pressure.some,
+            ioFull: pressure.full,
+          }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      return { monitor, events, registry, scope, setPressure }
+    }
+
+    it('does not kill when some and full cross alternately and neither stays above 60s', async () => {
+      const { monitor, events, setPressure } = makeMutablePressureMonitor(512010, 60)
+      setPressure({ some: 60, full: 10 })
+      await runTicks(monitor, 4) // t=10..40, some 窗口 30ms
+      setPressure({ some: 35, full: 25 })
+      await runTicks(monitor, 5) // t=50..90，some 断开；full 只连续 40ms
+      expect(events.filter((e) => e.dimension === 'io')).toHaveLength(0)
+    })
+
+    it('does not kill before a branch itself reaches the sustained window', async () => {
+      const { monitor, events, setPressure } = makeMutablePressureMonitor(512011, 60)
+      setPressure({ some: 60, full: 10 })
+      await runTicks(monitor, 5) // t=50，some 窗口 40ms
+      expect(events.filter((e) => e.dimension === 'io' && e.action === 'kill')).toHaveLength(0)
+      await runTicks(monitor, 3) // t=80，some 满 60ms
+      const kills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
+      expect(kills.length).toBe(1)
+      expect(kills[0].metrics.ioPressureTrigger).toBe('some')
+    })
+
+    it('kills only once when both some and full windows complete together', async () => {
+      const { monitor, events, setPressure } = makeMutablePressureMonitor(512012, 60)
+      setPressure({ some: 60, full: 30 })
+      await runTicks(monitor, 7) // t=70，两条同时满窗
+      const kills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
+      expect(kills.length).toBe(1)
+      expect(kills[0].metrics.ioPressureTrigger).toBe('some')
+    })
+
+    it('does not trigger IO breaker when both aggregate some and full stay below thresholds', async () => {
+      const { monitor, events, registry, scope } = makePressureMonitor(
+        512003,
+        { some: 40, full: 10 },
+        { some: 40, full: 10 },
+      )
+      await runTicks(monitor)
+      expect(events.filter((e) => e.dimension === 'io')).toHaveLength(0)
+      expect(registry.interrupted).not.toContain(scope.sessionId)
+      expect(registry.closed).not.toContain(scope.sessionId)
+    })
+
+    it('selects the IO victim by session some pressure, not full', async () => {
+      const events: CircuitBreakerEvent[] = []
+      const makeScope = (sessionId: number, some: number, full: number): RuntimeResourceScope => ({
+        sessionId,
+        async attachPid() {},
+        async stats() {
+          return makeStats({
+            ioPressure: {
+              some: { avg10: some, avg60: 0, avg300: 0, total: 1 },
+              full: { avg10: full, avg60: 0, avg300: 0, total: 1 },
+            },
+          })
+        },
+        async kill() {},
+        async close() {},
+        async isAlive() {
+          return true
+        },
+      })
+      const highSome = makeScope(512004, 90, 5)
+      const highFull = makeScope(512005, 60, 60)
+      const guard = makeFakeGuard([highSome, highFull])
+      const registry = makeFakeRegistry() as any
+      registry.registerEntry(highSome.sessionId)
+      registry.registerEntry(highFull.sessionId)
+      const monitor = new ResourceMonitor(
+        guard,
+        registry,
+        {
+          ioSustainedWindowMs: 20,
+          graceMs: 10,
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 90, ioFull: 60 }),
+        },
+        { onLog: () => {} },
+      )
+      monitor.on('circuit-breaker', (e) => events.push(e))
+      await runTicks(monitor, 20)
+      const kills = events.filter((e) => e.dimension === 'io' && e.action === 'kill')
+      expect(kills.length).toBeGreaterThanOrEqual(1)
+      expect(kills[0].sessionId).toBe(highSome.sessionId)
     })
 
     it('does not select an IO victim when aggregate pressure is high but every session PSI is zero', async () => {
@@ -904,8 +1107,7 @@ describe('ResourceMonitor', () => {
         {
           ioSustainedWindowMs: 20,
           graceMs: 10,
-          ioPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 75, ioFull: 75 }),
         },
         { onLog: () => {} },
       )
@@ -940,9 +1142,8 @@ describe('ResourceMonitor', () => {
         registry,
         {
           ioSustainedWindowMs: 20,
-          ioPressureThreshold: 60,
           // Heavy is a sibling of sessions/, so its pressure is absent from this aggregate.
-          getSessionsPressure: async () => ({ memory: 0, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 0, ioFull: 0 }),
         },
         { onLog: () => {} },
       )
@@ -985,8 +1186,7 @@ describe('ResourceMonitor', () => {
         {
           ioSustainedWindowMs: 20,
           graceMs: 10,
-          ioPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 75, ioFull: 75 }),
         },
         { onLog: () => {} },
       )
@@ -1046,8 +1246,7 @@ describe('ResourceMonitor', () => {
         {
           ioSustainedWindowMs: 20,
           graceMs: 10,
-          ioPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 0, io: 75 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 75, ioFull: 75 }),
         },
         { onLog: () => {} },
       )
@@ -1137,7 +1336,7 @@ describe('ResourceMonitor', () => {
         graceMs: 5000,
         cpuMaxQuotaCores: 8,
         cpuSaturationRatio: 0.9,
-        getSessionsPressure: async () => ({ memory: 0, io: 0 }),
+        getSessionsPressure: async () => ({ memory: 0, ioSome: 0, ioFull: 0 }),
       })
 
       // 启动第一轮但不 await：其 stats() 会阻塞，running 守卫置位
@@ -1203,7 +1402,7 @@ describe('ResourceMonitor', () => {
           graceMs: 5000,
           cpuMaxQuotaCores: 8,
           cpuSaturationRatio: 0.9,
-          getSessionsPressure: async () => ({ memory: 0, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 0, ioFull: 0 }),
         },
         {
           onLog: (msg) => logMessages.push(msg),
@@ -1259,7 +1458,7 @@ describe('ResourceMonitor', () => {
         graceMs: 5000,
         cpuMaxQuotaCores: 8,
         cpuSaturationRatio: 0.9,
-        getSessionsPressure: async () => ({ memory: 0, io: 0 }),
+        getSessionsPressure: async () => ({ memory: 0, ioSome: 0, ioFull: 0 }),
       })
 
       monitor.on('circuit-breaker', (e) => events.push(e))
@@ -1389,7 +1588,10 @@ describe('ResourceMonitor', () => {
       const monitor = new ResourceMonitor(
         guard,
         registry,
-        { slowRoundLogMs: 10, getSessionsPressure: async () => ({ memory: 0, io: 0 }) },
+        {
+          slowRoundLogMs: 10,
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 0, ioFull: 0 }),
+        },
         { onLog: (m) => logs.push(m) },
       )
 
@@ -1422,7 +1624,10 @@ describe('ResourceMonitor', () => {
       const monitor = new ResourceMonitor(
         guard,
         registry,
-        { slowRoundLogMs: 5000, getSessionsPressure: async () => ({ memory: 0, io: 0 }) },
+        {
+          slowRoundLogMs: 5000,
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 0, ioFull: 0 }),
+        },
         { onLog: (m) => logs.push(m) },
       )
 
@@ -1657,7 +1862,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 20,
           graceMs: 10,
           memoryPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 75, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 75, ioSome: 0, ioFull: 0 }),
         },
         { onLog: () => {} },
       )
@@ -1794,7 +1999,7 @@ describe('ResourceMonitor', () => {
           memorySustainedWindowMs: 10,
           graceMs: 20,
           memoryPressureThreshold: 60,
-          getSessionsPressure: async () => ({ memory: 80, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 80, ioSome: 0, ioFull: 0 }),
         },
         {
           onAudit: async () => {},
@@ -1927,7 +2132,7 @@ describe('ResourceMonitor', () => {
           sampleIntervalMs: 3000,
           cpuMaxQuotaCores: 1, // fallback only
           cpuOutputStallMs: 10,
-          getSessionsPressure: async () => ({ memory: 0, io: 0 }),
+          getSessionsPressure: async () => ({ memory: 0, ioSome: 0, ioFull: 0 }),
         },
         {
           onLog: () => {},
