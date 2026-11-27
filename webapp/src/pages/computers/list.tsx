@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
 import { type ComputerStatusEntry, useComputerStore } from '@/services/computer-store'
 import { computerPresence } from './computer-presence'
-import { canUpgrade } from './daemon-version'
+import { canUpgradeOnPlatform } from './daemon-version'
 import {
   formatAgo,
   formatBytes,
@@ -120,7 +120,11 @@ export function ComputersList() {
                 connectionStatus === 'connected' &&
                 daemonStatus != null &&
                 daemonStatus.online &&
-                canUpgrade(daemonStatus.installedBuildId, daemonStatus.latestBuildId)
+                canUpgradeOnPlatform(
+                  daemonStatus.platform,
+                  daemonStatus.installedBuildId,
+                  daemonStatus.latestBuildId,
+                )
               const openDetail = () => navigate(`/computers/${computer.id}`)
 
               return (
