@@ -166,8 +166,9 @@ export function DataBackupDialog({
     }
   }, [open, status])
 
-  // 恢复服务中、正在取消时，X / 底部 / 返回键都不能再发起取消。
-  const canCancel = status?.phase !== 'restoring' && !cancelling
+  // 导出中且恢复服务、或正在取消时，X / 底部 / 返回键都不能再发起取消。
+  // 完成 / 失败态即使 phase 还停在 restoring，也必须有 X 可关。
+  const canCancel = !(view === 'progress' && status?.phase === 'restoring') && !cancelling
 
   // 系统返回键和底部动作一致：表单关闭、进度弹取消确认、结果关闭。
   useEffect(() => {
