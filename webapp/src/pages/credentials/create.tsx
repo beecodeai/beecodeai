@@ -710,6 +710,7 @@ export function CredentialForm() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         variant="confirm"
+        busy={deleting}
         title={`删除「${name || '凭证'}」`}
         description="删除后无法恢复；用到它的任务下次运行会拿不到。"
         footer={

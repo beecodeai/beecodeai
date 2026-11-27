@@ -323,6 +323,7 @@ export function MemoryDetailPage() {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         variant="confirm"
+        busy={deleting}
         title={entry?.kind === 'reinforce' ? '删除这条强化？' : '删除这条记忆？'}
         description={deleteDescription}
         footer={

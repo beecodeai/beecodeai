@@ -1475,6 +1475,7 @@ export function RepoForm() {
         open={deleteSheetOpen}
         onOpenChange={setDeleteSheetOpen}
         variant="confirm"
+        busy={deleting}
         title={`删除「${repo.name}」`}
         description={
           isBuiltin ? (

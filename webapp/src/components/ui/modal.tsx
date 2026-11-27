@@ -133,7 +133,8 @@ export function Modal({
       )}
       <Title className={titleClass}>{title}</Title>
       {description && <Description className={descriptionClassName}>{description}</Description>}
-      {headerExtra}
+      {/* headerExtra 承载错误行 / 阻塞原因，跟说明一样左对齐（confirm 的标题居中不影响它）。 */}
+      {headerExtra && <div className="text-left">{headerExtra}</div>}
     </>
   )
 

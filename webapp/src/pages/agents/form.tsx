@@ -1199,6 +1199,7 @@ export function AgentForm() {
           open={deleteSheetOpen}
           onOpenChange={setDeleteSheetOpen}
           variant="confirm"
+          busy={deleting}
           title={`删除「${agent.name}」`}
           description="删除后无法恢复；历史任务、事件和对话仍会保留。"
           bodyClassName="px-0 pb-0"

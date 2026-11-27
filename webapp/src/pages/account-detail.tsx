@@ -69,6 +69,7 @@ export function AccountDetail() {
 
   const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
   const [confirmation, setConfirmation] = useState<Confirmation>(null)
+  const [confirming, setConfirming] = useState(false)
   const [result, setResult] = useState<AccountActionResult | null>(null)
   const [error, setError] = useState('')
 
@@ -144,7 +145,7 @@ export function AccountDetail() {
     const client = getClient()
     if (!client) return
     const { user: target, action } = confirmation
-    setConfirmation(null)
+    setConfirming(true)
     setError('')
     try {
       if (action === 'revoke') {
@@ -159,8 +160,11 @@ export function AccountDetail() {
         await client.user.disable(target.id, action === 'disable')
       }
       await fetchUsers()
+      setConfirmation(null)
     } catch (cause) {
       setError(friendlyError(cause))
+    } finally {
+      setConfirming(false)
     }
   }
 
@@ -285,6 +289,7 @@ export function AccountDetail() {
         open={confirmation !== null}
         onOpenChange={(open) => !open && setConfirmation(null)}
         variant="confirm"
+        busy={confirming}
         title={confirmation ? confirmationTitle(confirmation.action) : ''}
         description={
           confirmation
