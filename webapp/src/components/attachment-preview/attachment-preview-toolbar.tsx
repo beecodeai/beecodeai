@@ -55,7 +55,7 @@ export function AttachmentPreviewToolbar({
           type="button"
           onClick={onClose}
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-full transition-all active:scale-95',
+            'flex size-11 shrink-0 items-center justify-center rounded-full transition-all active:scale-95',
             dark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200',
           )}
           aria-label={nested ? '返回上一层' : '关闭预览'}
@@ -63,7 +63,7 @@ export function AttachmentPreviewToolbar({
           {nested ? (
             <ArrowLeft size={18} className={dark ? 'text-white' : 'text-slate-700'} />
           ) : (
-            <X size={18} className={dark ? 'text-white' : 'text-slate-700'} />
+            <X size={20} className={dark ? 'text-white' : 'text-slate-700'} />
           )}
         </button>
       </div>

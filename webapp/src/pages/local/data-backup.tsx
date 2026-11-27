@@ -1,16 +1,9 @@
-import { AlertTriangle, Check, CheckCircle2, Copy, Loader2 } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Copy, Loader2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
@@ -173,25 +166,31 @@ export function DataBackupDialog({
     }
   }, [open, status])
 
+  // 导出中且恢复服务、或正在取消时，X / 底部 / 返回键都不能再发起取消。
+  // 完成 / 失败态即使 phase 还停在 restoring，也必须有 X 可关。
+  const canCancel = !(view === 'progress' && status?.phase === 'restoring') && !cancelling
+
   // 系统返回键和底部动作一致：表单关闭、进度弹取消确认、结果关闭。
   useEffect(() => {
     if (!open) return
     return pushOverlayBackHandler(() => {
       if (view === 'progress') {
-        if (!cancelling) setConfirmCancel(true)
+        if (!canCancel) return
+        setConfirmCancel(true)
         return
       }
       onClose()
     })
-  }, [open, view, cancelling, onClose])
+  }, [open, view, canCancel, onClose])
 
   const close = useCallback(() => {
-    if (view === 'progress' && !cancelling) {
+    if (view === 'progress') {
+      if (!canCancel) return
       setConfirmCancel(true)
       return
     }
     onClose()
-  }, [view, cancelling, onClose])
+  }, [view, canCancel, onClose])
 
   const start = useCallback(async () => {
     if (submitting) return
@@ -247,9 +246,19 @@ export function DataBackupDialog({
       {open ? (
         <div className="fixed inset-0 z-50 flex flex-col bg-background">
           <header
-            className="relative flex h-[52px] shrink-0 items-center justify-center border-b border-border/70 px-4"
+            className="relative flex h-[52px] shrink-0 items-center justify-center border-b border-border/70 px-3"
             style={{ marginTop: 'var(--safe-area-top)' }}
           >
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute left-2 size-11"
+              aria-label="关闭"
+              disabled={!canCancel}
+              onClick={close}
+            >
+              <X size={20} />
+            </Button>
             <h1 className="text-[17px] font-semibold text-foreground">导出备份</h1>
           </header>
 
@@ -321,20 +330,11 @@ export function DataBackupDialog({
                   </p>
                 ) : null}
               </div>
-              <div className="flex shrink-0 gap-2.5 border-t border-border/70 px-4 pb-[calc(16px+var(--safe-area-bottom))] pt-3">
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  className="flex-1"
-                  disabled={submitting}
-                  onClick={close}
-                >
-                  取消
-                </Button>
+              <div className="shrink-0 border-t border-border/70 px-4 pb-[calc(16px+var(--safe-area-bottom))] pt-3">
                 <Button
                   variant="primary"
                   size="lg"
-                  className="flex-1"
+                  className="w-full"
                   disabled={submitting}
                   onClick={() => void start()}
                 >
@@ -515,33 +515,34 @@ export function DataBackupDialog({
                 >
                   重试
                 </Button>
-                <Button variant="secondary" size="lg" className="w-full" onClick={onClose}>
-                  关闭
-                </Button>
               </div>
             </>
           ) : null}
         </div>
       ) : null}
 
-      <Dialog open={confirmCancel} onOpenChange={setConfirmCancel}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>取消导出？</DialogTitle>
-            <DialogDescription className="mt-2">
-              取消会删除未写完的半成品，服务会自动恢复。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-6 gap-2.5 sm:flex-row">
-            <Button variant="secondary" className="flex-1" onClick={() => setConfirmCancel(false)}>
-              继续导出
-            </Button>
-            <Button variant="destructive" className="flex-1" onClick={() => void cancelExport()}>
+      <Modal
+        open={confirmCancel}
+        onOpenChange={setConfirmCancel}
+        variant="confirm"
+        title="取消导出？"
+        description="取消会删除未写完的半成品，服务会自动恢复。"
+        footer={
+          <>
+            <Button
+              variant="destructive"
+              size="lg"
+              disabled={!canCancel}
+              onClick={() => void cancelExport()}
+            >
               取消导出
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <Button variant="secondary" size="lg" onClick={() => setConfirmCancel(false)}>
+              继续导出
+            </Button>
+          </>
+        }
+      />
     </>
   )
 }
