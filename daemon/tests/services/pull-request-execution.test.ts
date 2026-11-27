@@ -305,14 +305,15 @@ describe('pull request execution operations', () => {
     expect(seen).toEqual({ head: 'custom-head', base: 'custom-base' })
   })
 
-  it('creates an explicit cross-repo target without reading the workdir repo', async () => {
+  it('creates an explicit cross-repo target without resolving it from the workdir repo', async () => {
     const create = vi.fn(async () => ({ canonicalUrl: 'https://github.com/acme/other/pull/9' }))
     const resolvePlatform = vi.fn(async (host: string) => ({ platform: 'github' as const, host }))
     const createTarget = vi.fn(async () => {
-      throw new Error('must not read the workdir repo')
+      throw new Error('must not resolve the target from the workdir repo')
     })
+    const anchor = vi.fn(async () => ({ envHost: '', tokenHost: 'github.com' }))
     const operations = createPullRequestExecutionOperations({
-      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
+      anchor,
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       resolvePlatform,
@@ -339,6 +340,7 @@ describe('pull request execution operations', () => {
       }),
     ).resolves.toEqual({ canonicalUrl: 'https://github.com/acme/other/pull/9' })
     expect(createTarget).not.toHaveBeenCalled()
+    expect(anchor).toHaveBeenCalledWith('/tmp/session-1')
     expect(resolvePlatform).toHaveBeenCalledWith('github.com', '/tmp/session-1')
     expect(create).toHaveBeenCalledWith({
       host: 'github.com',

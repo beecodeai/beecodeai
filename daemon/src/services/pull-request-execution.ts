@@ -152,7 +152,7 @@ export function createPullRequestExecutionOperations(
   }
   const resolveGlobal = async (ref: ResolvedPullRequestUrl) => resolveAt(undefined, ref)
   const createTarget = dependencies.createTarget ?? resolveCreateTarget
-  /** 显式目标不读工作区 git；平台仍按目标 host 解析（沿用 create/list 的 GitLab env 锚点规则）。 */
+  /** 显式目标不从工作区解析仓库/分支；平台按目标 host 解析，token 锚点仍按既有逻辑读工作区 remote（或 env token host）。 */
   const explicitCreateTarget = async (
     input: PullRequestCreateRequest,
     workdir: string,
