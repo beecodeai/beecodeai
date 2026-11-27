@@ -85,6 +85,8 @@ function makeAssets(t) {
 	const assetsDir = join(root, 'assets')
 	write(join(assetsDir, 'debs/demo_1.0_aarch64.deb'), 'deb-bytes', 0o644)
 	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'pi-bytes', 0o644)
+	write(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz'), 'ccusage-bytes', 0o644)
+	write(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb'), 'tzdata-bytes', 0o644)
 	write(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
 	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
 	write(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip'), BOOTSTRAP_ZIP)
@@ -98,6 +100,8 @@ function makeAssets(t) {
 		},
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
+		ccusage: { version: '20.1.2', file: 'ccusage-linux-arm64-20.1.2.tgz', size: 13, sha256: sha256File(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz')) },
+		tzdata: { version: '2026f-0+deb13u1', file: 'tzdata_2026f-0+deb13u1_all.deb', size: 12, sha256: sha256File(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb')) },
 		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
 		vision: { models: [] },
 		sysroot: { packages: [] },
@@ -114,12 +118,16 @@ test('update-lock 只替换重算段，保留 bootstrap/sysroot/prebuilt', () =>
 		prebuilt: { files: [{ file: 'linux-run' }] },
 		termux: { source: 'https://example.invalid', architecture: 'aarch64', packages: [] },
 		pi: { file: 'pi-old.tar.zst' },
+		ccusage: { file: 'ccusage-old.tgz' },
+		tzdata: { file: 'tzdata-old.deb' },
 		meilisearch: { version: 'v1.0.0' },
 		vision: { models: [] },
 	}
 	const lock = buildLock(previous, {
 		packages: [{ package: 'demo', version: '1.0' }],
 		pi: { file: 'pi-new.tar.zst' },
+		ccusage: { file: 'ccusage-new.tgz' },
+		tzdata: { file: 'tzdata-new.deb' },
 		meilisearch: { version: 'v2.0.0' },
 		vision: { models: [] },
 	})
@@ -128,6 +136,8 @@ test('update-lock 只替换重算段，保留 bootstrap/sysroot/prebuilt', () =>
 	assert.deepEqual(lock.prebuilt, previous.prebuilt)
 	assert.equal(lock.termux.packages[0].package, 'demo')
 	assert.equal(lock.pi.file, 'pi-new.tar.zst')
+	assert.equal(lock.ccusage.file, 'ccusage-new.tgz')
+	assert.equal(lock.tzdata.file, 'tzdata-new.deb')
 	assert.equal(lock.meilisearch.version, 'v2.0.0')
 })
 
@@ -136,6 +146,8 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	const result = verifyAssets({ assetsDir, lock })
 	assert.equal(result.debs.length, 1)
 	assert.ok(result.piPath.endsWith('pi-1.4.0-node_modules.tar.zst'))
+	assert.ok(result.ccusagePath.endsWith('ccusage-linux-arm64-20.1.2.tgz'))
+	assert.ok(result.tzdataPath.endsWith('tzdata_2026f-0+deb13u1_all.deb'))
 	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
 	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64.zip'))
 })
@@ -157,6 +169,8 @@ test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build
 	const { assetsDir, lock } = makeAssets(t)
 	rmSync(join(assetsDir, 'debs/demo_1.0_aarch64.deb'))
 	rmSync(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'))
+	rmSync(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz'))
+	rmSync(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb'))
 	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'tampered-longer', 0o644)
 	assert.throws(
 		() => verifyAssets({ assetsDir, lock }),
@@ -164,10 +178,28 @@ test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build
 			assert.ok(error instanceof RuntimeBuildError)
 			assert.match(error.message, /缺少 deb/)
 			assert.match(error.message, /缺少 meilisearch\/v1\.56\.1\/build-info\.json/)
+			assert.match(error.message, /缺少 ccusage 归档/)
+			assert.match(error.message, /缺少 tzdata 包/)
 			assert.match(error.message, /Pi 归档大小不符/)
 			assert.match(error.message, /cloud139 sync/)
 			return true
 		},
+	)
+})
+
+test('verifyAssets 拒绝 lock 与安装目录不一致的 ccusage 版本', (t) => {
+	const { assetsDir, lock } = makeAssets(t)
+	lock.ccusage = { ...lock.ccusage, version: '20.0.0' }
+	assert.throws(() => verifyAssets({ assetsDir, lock }), /ccusage 版本与安装目录不一致/)
+})
+
+test('verifyRuntime 要求随包带 IANA 时区数据', (t) => {
+	const { runtimeRoot } = makeRuntime(t)
+	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
+	rmSync(join(runtimeRoot, 'usr/share/zoneinfo/Asia/Shanghai'))
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少时区数据：usr\/share\/zoneinfo\/Asia\/Shanghai/,
 	)
 })
 
@@ -372,6 +404,7 @@ function makeRuntime(t, mutate) {
 		'usr/bin/adb',
 		'usr/bin/meilisearch',
 		'usr/bin/pi',
+		'usr/bin/ccusage',
 		'usr/bin/tea',
 		'usr/bin/vision',
 		'usr/bin/ssh',
@@ -395,6 +428,8 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/lib/libtalloc.so.2'), 'talloc')
 	write(join(runtimeRoot, 'skills/android-runtime/SKILL.md'), '---\nname: android-runtime\n---\n')
 	write(join(runtimeRoot, 'usr/lib/libc++_shared.so'), 'lib')
+	write(join(runtimeRoot, 'usr/share/zoneinfo/UTC'), 'TZif')
+	write(join(runtimeRoot, 'usr/share/zoneinfo/Asia/Shanghai'), 'TZif')
 	write(join(runtimeRoot, 'daemon/index.js'), 'daemon')
 	write(join(runtimeRoot, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
 	write(join(runtimeRoot, 'skills/android-device-control/SKILL.md'), '---\nname: android-device-control\n---\n')
@@ -423,6 +458,7 @@ function manifestLines(root, options = {}) {
 		'usr/bin/adb\t1',
 		'usr/bin/meilisearch\t1',
 		'usr/bin/pi\t1',
+		'usr/bin/ccusage\t1',
 		'usr/bin/tea\t1',
 		'usr/bin/vision\t1',
 		'usr/bin/linux-run\t1',

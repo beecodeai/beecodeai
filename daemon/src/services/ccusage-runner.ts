@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
 import { getLoginEnvironment } from './login-shell'
+import { sessionStoresRoot } from './task-paths'
 import type { CcusageSource, UsageCommandRunner } from './usage-report'
 
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -36,6 +39,8 @@ interface CcusageRunnerOptions {
   timeoutMs?: number
   spawnCommand?: SpawnCommand
   getEnvironment?: (cwd: string) => Promise<Readonly<Record<string, string>>>
+  /** pi 会话根目录；默认产品 session-stores + 用户自己的 ~/.pi/agent/sessions。测试注入用。 */
+  piPaths?: readonly string[]
 }
 
 interface SpawnedCommand {
@@ -96,6 +101,11 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
       '--no-cost',
       '--json',
     ]
+    if (source === 'pi') {
+      // 产品 pi 会话写在 session-stores/<taskId>/pi 下，不在 ccusage 默认的 ~/.pi/agent/sessions。
+      // 同时保留用户自己直接跑 pi 的会话，避免修完产品会话后把原来能统计到的数据丢掉。
+      args.push('--pi-path', (options.piPaths ?? defaultPiPaths()).join(','))
+    }
     const output = await execute('ccusage', args, timeoutMs)
     try {
       return JSON.parse(output) as unknown
@@ -103,6 +113,11 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
       throw new Error(`ccusage ${source} ${report} returned invalid JSON`, { cause: error })
     }
   }
+}
+
+/** pi 会话根：产品全部任务的 session-stores + 用户自己的 ~/.pi/agent/sessions。 */
+function defaultPiPaths(): string[] {
+  return [sessionStoresRoot(), join(homedir(), '.pi', 'agent', 'sessions')]
 }
 
 function nextCalendarDay(date: string): string {

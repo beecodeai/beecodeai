@@ -150,11 +150,11 @@ function normalizeSource(
       models: aggregateModels(
         dailyReport.daily.flatMap((row) => [
           ...Object.entries(row.models).map(([model, usage]) => ({
-            model,
+            model: normalizeModelName(source, model),
             ...toTokenUsage(usage),
           })),
           ...row.modelBreakdowns.map((model) => ({
-            model: model.modelName,
+            model: normalizeModelName(source, model.modelName),
             ...toTokenUsage({
               ...model,
               totalTokens:
@@ -170,6 +170,14 @@ function normalizeSource(
     sessions,
     warnings: [],
   }
+}
+
+/**
+ * pi 的 ccusage 输出给模型名加了 `[pi] ` 前缀；页面已经用来源标签区分，
+ * 这里去掉前缀，避免模型行显示成「[pi] glm-5.3-flash  Pi」。
+ */
+function normalizeModelName(source: CcusageSource, model: string): string {
+  return source === 'pi' ? model.replace(/^\[pi\]\s+/, '') : model
 }
 
 function toTokenUsage(raw: TokenFieldsInput): TokenUsage {

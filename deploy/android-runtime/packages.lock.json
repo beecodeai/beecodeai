@@ -1251,6 +1251,18 @@
     "size": 16348739,
     "sha256": "8bdcf5944d6fe74e1034f24cecad5ef56a217dddaf52307939e74354e2ee0f27"
   },
+  "ccusage": {
+    "version": "20.1.2",
+    "file": "ccusage-linux-arm64-20.1.2.tgz",
+    "size": 3485653,
+    "sha256": "daf02e2632fc15f216745d153b1c40f83e249635803da2f3877f37fde2b67903"
+  },
+  "tzdata": {
+    "version": "2026f-0+deb13u1",
+    "file": "tzdata_2026f-0+deb13u1_all.deb",
+    "size": 267528,
+    "sha256": "2c1c561091402883430d0d47c57a3c0aa00b44afc8a6239265065a87211a5c11"
+  },
   "meilisearch": {
     "version": "v1.56.1",
     "binary": "meilisearch-android-aarch64",

@@ -1638,6 +1638,9 @@ public class ServerRuntimeService extends Service {
         // com.termux 时该目录存在但 App 不可读，require('crypto') 直接退出 13（pi --version /
         // npm 全挂）。显式指向随包 openssl.cnf，别去读那个不可读的默认路径。
         env.put("OPENSSL_CONF", new File(prefix, "etc/tls/openssl.cnf").getAbsolutePath());
+        // Android 只有 /system/usr/share/zoneinfo 的自有格式，没有 IANA 区域文件；ccusage 等
+        // 按 IANA 名称解析 --timezone 的程序需要 TZDIR 指向随包解出的 zoneinfo。
+        env.put("TZDIR", new File(prefix, "share/zoneinfo").getAbsolutePath());
         // Termux 的 git 编译时把 exec-path 写死成 /data/data/com.termux/files/usr/libexec/git-core，
         // 不改会让 git-remote-https 等外部子命令找不到（实测报 "'remote-https' is not a git command"）。
         env.put("GIT_EXEC_PATH", prefix + "/libexec/git-core");
