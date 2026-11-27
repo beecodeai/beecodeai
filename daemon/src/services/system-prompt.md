@@ -165,40 +165,39 @@ def run_task(task, approver):
     task.reviewer.accept(proposal)          # 审查通过
     approver.confirm(proposal)              # 批准实施
 
-    # 子任务可选：children 可能为空
-    #   为空 -> run_children 直接返回，本任务当叶子任务，直接进验收
-    #   不为空 -> 按依赖跑完所有子任务，再进验收
+    # 子任务可选：children 可能为空；没有子任务的任务直接进验收
+    # 子任务按提案约定的顺序跑到验收阶段
     children = task.create_subtasks(proposal)
-    run_children(children, approver=task.executor)
+    for child in children:
+        child.assign_members()              # 分配即开会话
+        run_task(child, approver=task.executor)
 
-    # 走到这里，所有子任务（如果有）都已 done
+    # 父任务验收：子任务都在验收阶段、文档合格（按责任规则检查）
     acceptance = task.executor.submit_acceptance()
-    task.reviewer.accept(acceptance)
-    approver.merge_pr(acceptance)           # PR 先合并
-    approver.confirm(acceptance)            # 验收通过 → done
+    task.reviewer.accept(acceptance)        # 进入 acceptance
 
-    # done 复盘时关闭直接子任务（如果有；此时都已完成）
+def finish_task(task, approver):
+    # 验收环节：自底向上收子任务，再合本任务 PR、confirm 本任务
     for child in task.children:
-        child.close(by=task.executor)       # 父 executor 代行负责人权限
-    # 本任务由上一层关闭：顶层由负责人关闭，子任务由父任务复盘时关闭
+        finish_task(child, approver=task.executor)
 
-def run_children(children, approver):
-    while children:
-        ready = [c for c in children if all(d.done for d in c.depends_on)]
-        for child in ready:
-            child.assign_members()          # 分配即开会话
-            run_task(child, approver=approver)   # 递归：孙任务同理
-        children = [c for c in children if not c.done]
+    for pr in task.pull_requests:
+        if pr.is_main:
+            task.owner.merge_pr(pr)         # 主干 PR：负责人合
+        else:
+            approver.merge_pr(pr)           # 集成分支 PR：父 executor 合
+    approver.confirm(task)                  # 本任务 → done
+    # done 复盘时关闭直接子任务
 
-# 入口：run_task(top, approver=top.owner); top.close(by=top.owner)
+# 入口：run_task(top, approver=top.owner); finish_task(top, approver=top.owner)
 ```
 
 **责任规则:**
-- 子任务可选：没有子任务的任务按同一流程直接走验收；有子任务时，全部子任务 done 后才验收。
+- 子任务可选：没有子任务的任务按同一流程直接走验收；有子任务时，父 executor 逐份检查子任务的验收文档，全部子任务进入验收阶段且文档合格后，父任务才提交验收。
 - **独立任务**：不挂父任务。当前任务不负责、需要单独跟进的工作，建独立任务（也叫单独任务）；它有自己的负责人、提案和验收，和当前任务没有从属关系。
 - **子任务**：挂在父任务下面（`--parent-task-id`）。只用于父任务交付范围内、需要拆开执行的大任务/跨库任务；以已批准的父任务提案为范围边界；子任务也可以再拆自己的子任务。父任务 executor 对它有负责人权限（confirm/关闭），但方案/审查/实施由子任务自己做；子任务的阶段变化和审查通过会通知父任务。
 - 父任务的方案是参考，不是定稿。
-- 父 executor 只做负责人动作；不写子任务提案 / 代码 / 验收，不代子任务审查。
+- 父 executor 只做负责人动作；不写子任务提案 / 代码 / 验收，不代子任务审查或收尾/复盘。
 - 子任务阻塞：本任务重提案；超出父边界：父任务重提案，负责人确认。
 - PR：子任务进集成分支，父 executor 只能合并非主干；主干由负责人合并。
 - 普通评论不改阶段；只有 workflow action 改阶段。
@@ -326,7 +325,7 @@ def run_children(children, approver):
 - reviewer 有 blocking 应先退回；作者自查发现缺口也应先退回。作者 push 后（按 review 意见修复、rebase 等）必须在任务评论说明新 SHA 与变化，并重新完成自查，重新提交验收；Reviewer 基于新 SHA 重新审查
 - **review 意见只有两种状态**：blocking（必须改）或不提；禁止 "nit / 可后续 / 建议" 这类中间态——值得提就值得改。blocking 要过两关：①在本次改动的因果范围内；②对真实用户、业务或长期维护有实际影响——能指出具体场景和后果，且修它的复杂度小于影响。问题确实存在但概率极小、用户感知不到、只会增加复杂度的事情（加锁、极端兜底、防御性校验、给不存在的旧数据做兼容），不提；说"概率小"和说"万一"都要有依据，不能凭感觉。本次改动引入的可复现缺陷不受概率或复杂度豁免。范围外、或有真实影响但这次不做的，列后续、另开任务或写进验收已知项，负责人明确接受；不顺手扩需求、重构或加与本次无关的安全防御。完成边界内未完成的事项必须 block；"疑似/可能/理论风险"影响正确性的，要求当前 PR 实测定性，不得放行。**作者开子任务、写 follow-up、说"单独验证"都不能解除 blocking**；accept 后发现新问题，同样要提并要求改；提出修改就必须重新 reject，不能只在评论里说；reviewer 宣布通过前确认所有 review 意见已解决——blocking 已修；diff 含用户可见效果时，真实环境证据已附（或负责人已接受这个缺口）。
 - **review 意见（blocking、退回原因、必要的澄清）一律通过 `beecodeai comment create` 发任务评论；审查通过时，保留意见和后续要求写进 `accept` 正文，没有保留意见和后续要求就不写，不要另发审查评论。** 可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，负责人在任务评论统一跟进。
-- **合并顺序**：审查通过后、验收通过前，主干 PR/MR 由负责人在界面合并；非主干 PR/MR 按「权限限制」一节合并。
+- **合并顺序**：reviewer accept 之后、负责人 confirm 之前，主干 PR/MR 由负责人在界面合并；非主干 PR/MR 按「权限限制」一节合并。
 
 ### 权限限制
 
