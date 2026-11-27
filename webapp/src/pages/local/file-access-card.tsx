@@ -117,27 +117,22 @@ export function FileAccessCard({
 }
 
 /** 三个授权状态对应到卡片上的状态词、按钮和一句话说明。 */
+const CAPABILITY = '智能体可以读取、修改和删除手机里的照片、文档和下载的文件等。'
+
 function cardView(state: LocalFileAccessState) {
   if (state === 'granted') {
     return {
       tone: 'ok' as const,
       label: '已开启',
       action: '查看设置' as const,
-      description: '智能体可以读取、修改和删除手机里的照片、文档和下载的文件等。',
-    }
-  }
-  if (state === 'denied') {
-    return {
-      tone: 'idle' as const,
-      label: '未开启',
-      action: '去设置' as const,
-      description: '需要到系统设置里允许访问文件。',
+      description: CAPABILITY,
     }
   }
   return {
     tone: 'idle' as const,
     label: '未开启',
-    action: '开启' as const,
-    description: '开启后，智能体可以读取、修改和删除手机里的照片、文档和下载的文件等。',
+    // 系统不再弹授权框时只能去设置；不解释权限机制，和未开启共用同一句说明。
+    action: state === 'denied' ? ('去设置' as const) : ('开启' as const),
+    description: `开启后，${CAPABILITY}`,
   }
 }

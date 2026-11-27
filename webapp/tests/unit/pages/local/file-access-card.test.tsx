@@ -50,10 +50,13 @@ describe('文件访问卡', () => {
     await waitFor(() => expect(mocks.openAppSettings).toHaveBeenCalledTimes(1))
   })
 
-  it('系统不再弹窗时只给去设置，并说明原因', async () => {
+  it('系统不再弹窗时只换按钮，说明仍用未开启那句', async () => {
     mocks.openAppSettings.mockResolvedValue(undefined)
     renderCard('denied')
-    expect(screen.getByText('需要到系统设置里允许访问文件。')).toBeTruthy()
+    expect(
+      screen.getByText('开启后，智能体可以读取、修改和删除手机里的照片、文档和下载的文件等。'),
+    ).toBeTruthy()
+    expect(screen.queryByText(/系统设置里允许/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '去设置' }))
     await waitFor(() => expect(mocks.openAppSettings).toHaveBeenCalledTimes(1))
