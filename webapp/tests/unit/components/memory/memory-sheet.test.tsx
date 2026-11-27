@@ -95,7 +95,7 @@ describe('MemorySheet', () => {
     expect(screen.getByText('未知用户')).toBeInTheDocument()
 
     const title = screen.getByRole('heading', { name: '记忆' })
-    expect(title.parentElement).toHaveClass('text-center', 'sm:text-center')
+    expect(title).toHaveClass('text-center')
 
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveClass('min-h-[30vh]', 'max-h-[85vh]')

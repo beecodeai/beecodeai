@@ -1,17 +1,10 @@
 import { Check, ChevronRight, Copy, Loader2 } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 import { APP_ENV, deploymentDisplayName, hostDisplayName, siteOrigin } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useHostMode } from '@/hooks/use-host-mode'
@@ -39,7 +32,6 @@ export function AboutPage() {
   const [checked, setChecked] = useState(false)
   const [installOpen, setInstallOpen] = useState(false)
   const [serverUpdateOpen, setServerUpdateOpen] = useState(false)
-  const serverUpdateTriggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!showUpdate) return
@@ -221,7 +213,6 @@ export function AboutPage() {
                 {serverUpdate === 'older' ? (
                   <span className="shrink-0 pt-0.5">
                     <Button
-                      ref={serverUpdateTriggerRef}
                       size="sm"
                       variant="secondary"
                       aria-label="如何更新服务器"
@@ -236,70 +227,55 @@ export function AboutPage() {
           </ul>
         ) : null}
       </div>
-      <Dialog open={installOpen} onOpenChange={setInstallOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>安装更新</DialogTitle>
-            <DialogDescription className="mt-2">
-              安装会停止接入器和正在运行的任务，更新完成后自动恢复。确定安装并重启吗？
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end sm:space-x-0">
-            <Button
-              variant="secondary"
-              className="w-full sm:w-auto"
-              onClick={() => setInstallOpen(false)}
-            >
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              className="w-full sm:w-auto"
-              onClick={() => void installUpdate()}
-            >
+      <Modal
+        open={installOpen}
+        onOpenChange={setInstallOpen}
+        variant="confirm"
+        title="安装更新"
+        description="安装会停止接入器和正在运行的任务，更新完成后自动恢复。确定安装并重启吗？"
+        footer={
+          <>
+            <Button variant="primary" size="lg" onClick={() => void installUpdate()}>
               安装并重启
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={serverUpdateOpen} onOpenChange={setServerUpdateOpen}>
-        <DialogContent
-          className="w-[calc(100%-2rem)] sm:w-full"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            serverUpdateTriggerRef.current?.focus()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>更新服务器</DialogTitle>
-            <DialogDescription className="mt-2 leading-6">服务器有新版本可用。</DialogDescription>
-          </DialogHeader>
-          <ul className="mt-4 divide-y divide-border rounded-lg bg-muted/60 px-4">
-            <li className="flex items-center justify-between gap-3 py-3">
-              <span className="shrink-0 text-sm text-muted-foreground">当前版本</span>
-              <span className="text-scroll min-w-0 font-mono text-xs leading-6 text-foreground">
-                {currentServerBuildId}
-              </span>
-            </li>
-            <li className="flex items-center justify-between gap-3 py-3">
-              <span className="shrink-0 text-sm text-muted-foreground">最新版本</span>
-              <span className="text-scroll min-w-0 font-mono text-xs leading-6 text-foreground">
-                {latestBuildId}
-              </span>
-            </li>
-          </ul>
-          <div className="mt-4 space-y-2 text-sm leading-6 text-muted-foreground">
-            <p>服务器是自行部署的，客户端不能直接升级。请联系服务器管理员更新。</p>
-            <p>管理员下载新版本安装程序并重新运行即可，配置和数据会保留。</p>
-            <p>更新会重启服务，运行中的任务会短暂中断。</p>
-          </div>
-          <DialogFooter className="mt-6">
-            <Button variant="secondary" onClick={() => setServerUpdateOpen(false)}>
-              知道了
+            <Button variant="secondary" size="lg" onClick={() => setInstallOpen(false)}>
+              取消
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      />
+      <Modal
+        open={serverUpdateOpen}
+        onOpenChange={setServerUpdateOpen}
+        variant="confirm"
+        title="更新服务器"
+        description="服务器有新版本可用。"
+        footer={
+          <Button variant="secondary" size="lg" onClick={() => setServerUpdateOpen(false)}>
+            知道了
+          </Button>
+        }
+      >
+        <ul className="divide-y divide-border rounded-lg bg-muted/60 px-4">
+          <li className="flex items-center justify-between gap-3 py-3">
+            <span className="shrink-0 text-sm text-muted-foreground">当前版本</span>
+            <span className="text-scroll min-w-0 font-mono text-xs leading-6 text-foreground">
+              {currentServerBuildId}
+            </span>
+          </li>
+          <li className="flex items-center justify-between gap-3 py-3">
+            <span className="shrink-0 text-sm text-muted-foreground">最新版本</span>
+            <span className="text-scroll min-w-0 font-mono text-xs leading-6 text-foreground">
+              {latestBuildId}
+            </span>
+          </li>
+        </ul>
+        <div className="mt-4 space-y-2 text-sm leading-6 text-muted-foreground">
+          <p>服务器是自行部署的，客户端不能直接升级。请联系服务器管理员更新。</p>
+          <p>管理员下载新版本安装程序并重新运行即可，配置和数据会保留。</p>
+          <p>更新会重启服务，运行中的任务会短暂中断。</p>
+        </div>
+      </Modal>
     </PageLayout>
   )
 }

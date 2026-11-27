@@ -13,7 +13,7 @@ import { consumeOverlayBack } from '@/navigation/overlay-back'
  *
  * 不测 Radix / vaul 自身的焦点陷阱与滚动锁（它们有自己的测试）。
  * 手机「点遮罩关闭」在 jsdom 里拿不到 vaul 的 outside 判定（依赖真实 pointer 序列），
- * 由 Playwright 实测覆盖（见 PR 证据），这里只断言桌面「点遮罩不关」。
+ * 由手工验收覆盖（技术设计 §9），这里只断言桌面「点遮罩不关」。
  */
 
 function mockViewport(desktop: boolean) {

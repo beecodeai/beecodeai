@@ -1,14 +1,8 @@
 import { ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type {
   PullRequestComputerOption,
   PullRequestExecutionComputer,
@@ -470,79 +464,49 @@ export function PullRequestDetailSheet({
       </div>
     ) : null
   return (
-    <Drawer open={open} onOpenChange={handleOpenChange}>
-      <DrawerContent className="max-h-[85vh]">
-        <DrawerHeader className="space-y-1 text-left">
-          <div className="flex items-center gap-2">
-            <DrawerTitle className="min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => link && void openLink(link.href)}
-                aria-label={link ? `${formatLinkIdentity(link)} 访问网页` : undefined}
-                className="flex w-full min-w-0 items-center gap-1.5 text-left text-primary hover:underline"
-              >
-                <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
-                {link && (
-                  <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
-                    <span className="shrink-0 font-semibold">变更 #{link.number}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="min-w-0 text-scroll" title={link.repositoryPath}>
-                      {link.repositoryPath}
-                    </span>
-                  </span>
-                )}
-                <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
-              </button>
-            </DrawerTitle>
-            {snapshot && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={loading}
-                aria-label="刷新平台状态"
-                onClick={() => void load()}
-              >
-                <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-              </Button>
-            )}
-          </div>
-          <DrawerDescription className="sr-only">变更实时状态与操作</DrawerDescription>
-        </DrawerHeader>
-
-        {selectingComputer ? (
-          computerSelectionView
-        ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
-            {loading && !snapshot && <LoadingState />}
-            {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
-            {snapshot && (
-              <>
-                {stale && error && <StaleNotice error={error} />}
-                <SnapshotView snapshot={snapshot} />
-              </>
-            )}
-            {mergeResult && <MergeResultNotice result={mergeResult} />}
-            {mergeFailure &&
-              (mergeFailure.uncertain ? (
-                <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
-                  <p className="font-medium">合并结果未知</p>
-                  <p className="mt-1">{mergeFailure.message}</p>
-                </div>
-              ) : (
-                <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
-                  <p className="font-medium">合并未完成</p>
-                  <p className="mt-1">{mergeFailure.message}</p>
-                  {mergeFailure.computerName && (
-                    <p className="mt-1 text-xs opacity-80">由 {mergeFailure.computerName} 执行</p>
-                  )}
-                </div>
-              ))}
-            {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
-          </div>
-        )}
-
-        {selectingComputer ? null : (
+    <Modal
+      open={open}
+      onOpenChange={handleOpenChange}
+      variant="content"
+      title={
+        <button
+          type="button"
+          onClick={() => link && void openLink(link.href)}
+          aria-label={link ? `${formatLinkIdentity(link)} 访问网页` : undefined}
+          className="flex w-full min-w-0 items-center gap-1.5 text-left text-primary hover:underline"
+        >
+          <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
+          {link && (
+            <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
+              <span className="shrink-0 font-semibold">变更 #{link.number}</span>
+              <span aria-hidden="true">·</span>
+              <span className="min-w-0 text-scroll" title={link.repositoryPath}>
+                {link.repositoryPath}
+              </span>
+            </span>
+          )}
+          <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+        </button>
+      }
+      description={<span className="sr-only">变更实时状态与操作</span>}
+      headerExtra={
+        snapshot ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={loading}
+            aria-label="刷新平台状态"
+            onClick={() => void load()}
+          >
+            <RefreshCw className={`mr-1 size-4 ${loading ? 'animate-spin' : ''}`} />
+            刷新状态
+          </Button>
+        ) : undefined
+      }
+      bodyClassName="px-0 py-0"
+      footer={
+        selectingComputer ? undefined : (
           <ActionPanel
             mergeAction={Boolean(actions?.merge)}
             agentAction={actions?.agent ?? null}
@@ -560,9 +524,41 @@ export function PullRequestDetailSheet({
             onMerge={() => void submitMerge()}
             onAgentAction={(action) => void requestAgentAction(action)}
           />
-        )}
-      </DrawerContent>
-    </Drawer>
+        )
+      }
+    >
+      {selectingComputer ? (
+        computerSelectionView
+      ) : (
+        <div className="px-6 pb-5">
+          {loading && !snapshot && <LoadingState />}
+          {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
+          {snapshot && (
+            <>
+              {stale && error && <StaleNotice error={error} />}
+              <SnapshotView snapshot={snapshot} />
+            </>
+          )}
+          {mergeResult && <MergeResultNotice result={mergeResult} />}
+          {mergeFailure &&
+            (mergeFailure.uncertain ? (
+              <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
+                <p className="font-medium">合并结果未知</p>
+                <p className="mt-1">{mergeFailure.message}</p>
+              </div>
+            ) : (
+              <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
+                <p className="font-medium">合并未完成</p>
+                <p className="mt-1">{mergeFailure.message}</p>
+                {mergeFailure.computerName && (
+                  <p className="mt-1 text-xs opacity-80">由 {mergeFailure.computerName} 执行</p>
+                )}
+              </div>
+            ))}
+          {agentMessage && <p className="mt-3 text-sm text-muted-foreground">{agentMessage}</p>}
+        </div>
+      )}
+    </Modal>
   )
 }
 

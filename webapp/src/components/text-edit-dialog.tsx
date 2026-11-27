@@ -9,15 +9,8 @@
  */
 import { Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-} from '@/components/ui'
+import { Button, Input } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 
 interface TextEditDialogProps {
   open: boolean
@@ -72,34 +65,17 @@ export function TextEditDialog({
   }
 
   return (
-    <Dialog
+    <Modal
       open={open}
       onOpenChange={(next) => {
         if (!saving) onOpenChange(next)
       }}
-    >
-      {/* 文本表单锚在界面上部：软键盘弹起时输入框不被遮挡 */}
-      <DialogContent className="top-[12%] translate-y-0" aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <div className="mt-4">
-          <div className="mb-2 block text-xs text-muted-foreground">
-            {label}
-            <span className="ml-0.5 text-destructive">*</span>
-          </div>
-          <Input
-            aria-label={label}
-            value={draft}
-            autoFocus
-            autoComplete="off"
-            placeholder={placeholder}
-            error={error ?? undefined}
-            onChange={(event) => setDraft(event.target.value)}
-            onFocus={(event) => event.target.select()}
-          />
-        </div>
-        <DialogFooter className="mt-4 gap-2">
+      variant="edit"
+      busy={saving}
+      title={title}
+      bodyClassName="pt-0"
+      footer={
+        <>
           <Button variant="outline" size="lg" disabled={saving} onClick={() => onOpenChange(false)}>
             取消
           </Button>
@@ -112,8 +88,23 @@ export function TextEditDialog({
             {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
             保存
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <div className="mb-2 block text-xs text-muted-foreground">
+        {label}
+        <span className="ml-0.5 text-destructive">*</span>
+      </div>
+      <Input
+        aria-label={label}
+        value={draft}
+        autoFocus
+        autoComplete="off"
+        placeholder={placeholder}
+        error={error ?? undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        onFocus={(event) => event.target.select()}
+      />
+    </Modal>
   )
 }

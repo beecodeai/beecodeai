@@ -1,7 +1,7 @@
 /**
  * RRuleBuilder — RRULE 可视化构造器（参考滴答清单）
  *
- * 底部 Drawer 弹出，支持：
+ * 手机底部 Drawer、桌面居中对话框（content 变体：桌面右上角 X / 底部「保存」；手机下滑或返回关闭），支持：
  * - 5 种频率（分钟/小时/天/周/月）一行 segmented + 间隔步进器
  * - 每周 → 星期多选
  * - 每月 → 几号多选（含「最后一天」语义）
@@ -9,12 +9,13 @@
  * - 结束重复 → 永不 / 按次数 / 按日期（一行 segmented + 下方展开）
  * - 实时预览
  *
- * 设计文档：参考 `prototype/` 中的可交互原型。
+ * 设计文档：参考 `prototype` 中的可交互原型。
  */
 
-import { Check, Clock, X } from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
 import {
   createDefaultDraft,
   draftToPreview,
@@ -55,77 +56,66 @@ export function RRuleBuilder({ open, initialValue, onClose, onConfirm }: RRuleBu
 
   const showTime = draft.kind === 'daily' || draft.kind === 'weekly' || draft.kind === 'monthly'
 
+  // content 风格：桌面右上角 X 关闭、底部「保存」；手机底部抽屉、下滑/返回关闭。
+  // 结果预览放在内容区最后一块，阅读顺序是「选项 → 结果 → 保存」。
   return (
-    <Drawer open={open} onOpenChange={(v) => !v && onClose()}>
-      <DrawerContent>
-        {/* 标题栏 */}
-        <DrawerHeader className="pb-2 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted/40 active:scale-95 transition-all"
-          >
-            <X size={16} className="text-muted-foreground" />
-          </button>
-          <DrawerTitle className="text-center text-[16px]">设置重复规则</DrawerTitle>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={!!error}
-            className="w-8 h-8 flex items-center justify-center rounded-full bg-primary text-primary-foreground disabled:bg-muted active:scale-95 transition-all"
-          >
-            <Check size={16} strokeWidth={2.5} />
-          </button>
-        </DrawerHeader>
+    <Modal
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      variant="content"
+      maskClosable={false}
+      title="设置重复规则"
+      bodyClassName="px-3 pb-3"
+      footer={
+        <Button className="w-full" onClick={handleConfirm} disabled={!!error}>
+          保存
+        </Button>
+      }
+    >
+      <div className="space-y-2.5">
+        <FreqCard
+          draft={draft}
+          onSwitchFreq={(fk) => setDraft(switchFreq(draft, fk))}
+          onIntervalChange={(interval) => setDraft({ ...draft, interval } as RRuleDraft)}
+        />
 
-        {/* 可滚动内容区 */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 space-y-2.5">
-          <FreqCard
-            draft={draft}
-            onSwitchFreq={(fk) => setDraft(switchFreq(draft, fk))}
-            onIntervalChange={(interval) => setDraft({ ...draft, interval } as RRuleDraft)}
+        {draft.kind === 'weekly' && (
+          <WeekdayCard
+            weekdays={draft.weekdays}
+            onChange={(weekdays) => setDraft({ ...draft, weekdays } as RRuleDraft)}
           />
+        )}
 
-          {draft.kind === 'weekly' && (
-            <WeekdayCard
-              weekdays={draft.weekdays}
-              onChange={(weekdays) => setDraft({ ...draft, weekdays } as RRuleDraft)}
-            />
-          )}
-
-          {draft.kind === 'monthly' && (
-            <DayOfMonthCard
-              daysOfMonth={draft.daysOfMonth}
-              onChange={(daysOfMonth) => setDraft({ ...draft, daysOfMonth } as RRuleDraft)}
-            />
-          )}
-
-          {showTime && (
-            <TimeCard
-              time={draft.time}
-              onChange={(time) => setDraft({ ...draft, time } as RRuleDraft)}
-            />
-          )}
-
-          <EndCard
-            end={draft.kind === 'manual' ? { kind: 'never' } : draft.end}
-            onChange={(end) => setDraft({ ...draft, end } as RRuleDraft)}
+        {draft.kind === 'monthly' && (
+          <DayOfMonthCard
+            daysOfMonth={draft.daysOfMonth}
+            onChange={(daysOfMonth) => setDraft({ ...draft, daysOfMonth } as RRuleDraft)}
           />
-        </div>
+        )}
 
-        {/* 预览区（固定底部） */}
-        <div className="bg-background border-t border-border px-4 py-3">
-          <div
-            className={cn(
-              'rounded-xl px-3 py-2.5 text-center text-[14px] font-medium',
-              error ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
-            )}
-          >
-            {error ? `⚠️ ${error}` : `📝 ${preview}`}
-          </div>
+        {showTime && (
+          <TimeCard
+            time={draft.time}
+            onChange={(time) => setDraft({ ...draft, time } as RRuleDraft)}
+          />
+        )}
+
+        <EndCard
+          end={draft.kind === 'manual' ? { kind: 'never' } : draft.end}
+          onChange={(end) => setDraft({ ...draft, end } as RRuleDraft)}
+        />
+
+        {/* 结果预览：选项改完立刻看到「每小时」「每周一 09:00」；错误也在这块显示。 */}
+        <div
+          className={cn(
+            'rounded-xl px-3 py-2.5 text-center text-[14px] font-medium',
+            error ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
+          )}
+        >
+          {error ? `⚠️ ${error}` : `📝 ${preview}`}
         </div>
-      </DrawerContent>
-    </Drawer>
+      </div>
+    </Modal>
   )
 }
 
