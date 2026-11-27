@@ -23,13 +23,18 @@ function allSrcTsx(): string[] {
   )
 }
 
-const LONG_CONTENT_SHEETS = [
+// 还没迁到 Modal 的长内容抽屉，仍由页面自己写上限。
+const LONG_CONTENT_DRAWERS = [
+  'src/pages/providers/provider-self-test-sheet.tsx',
+  'src/components/agents/agent-test-result-drawer.tsx',
+]
+
+// 已迁到 Modal 的弹层：高度收在 Modal 里，页面不再各写一份。
+const MIGRATED_TO_MODAL = [
   'src/pages/audit-log.tsx',
   'src/components/tasks/search-scope-drawer.tsx',
-  'src/pages/providers/provider-self-test-sheet.tsx',
   'src/components/tasks/pull-request-detail-sheet.tsx',
   'src/components/chat/session-info-sheet.tsx',
-  'src/components/agents/agent-test-result-drawer.tsx',
 ]
 
 describe('底部弹层高度规则（源级契约）', () => {
@@ -48,12 +53,19 @@ describe('底部弹层高度规则（源级契约）', () => {
     expect(offenders).toEqual([])
   })
 
-  it('内容很长的抽屉上限统一 85vh，不再有 88vh', () => {
-    for (const rel of LONG_CONTENT_SHEETS) {
+  it('长内容抽屉上限统一 85vh，不再有 88vh', () => {
+    for (const rel of LONG_CONTENT_DRAWERS) {
       expect(read(rel)).toContain('max-h-[85vh]')
     }
     expect(read('src/pages/audit-log.tsx')).not.toContain('max-h-[88vh]')
     expect(read('src/components/tasks/search-scope-drawer.tsx')).not.toContain('max-h-[88vh]')
+  })
+
+  it('迁到 Modal 的弹层不再自己写高度，上限收在 Modal', () => {
+    expect(read('src/components/ui/modal.tsx')).toContain('max-h-[85vh]')
+    for (const rel of MIGRATED_TO_MODAL) {
+      expect(read(rel)).not.toContain('max-h-[85vh]')
+    }
   })
 
   it('workflow-sheet 去掉与基类同值的冗余 min', () => {

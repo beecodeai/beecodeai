@@ -95,6 +95,23 @@ export function Modal({
     contentRef.current?.focus()
   }
 
+  // 关闭后焦点回到打开它的元素。桌面对话框 Radix 会还一次（同一个元素，幂等）；
+  // 手机抽屉关闭后 vaul 不会自己还，这里统一兜住。
+  const openerRef = React.useRef<HTMLElement | null>(null)
+  React.useEffect(() => {
+    if (open) {
+      const active = document.activeElement
+      openerRef.current = active instanceof HTMLElement ? active : null
+      return
+    }
+    const opener = openerRef.current
+    openerRef.current = null
+    if (opener && document.contains(opener)) {
+      const frame = requestAnimationFrame(() => opener.focus())
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [open])
+
   // 手机底部抽屉的标题一律居中（与把手同一条中轴）；桌面对话框只有确认/公告类居中。
   const drawerTitleClassName =
     'text-center text-lg font-semibold leading-none tracking-tight text-foreground'
@@ -110,7 +127,7 @@ export function Modal({
     '[&>button]:w-full',
     // content 底部动作：两端都等宽占满整行（重置 / 应用各占一半），只有一个动作时全宽。
     // 不用分割线，靠 pt-4 留白和内容分开（弹层里用留白分组）。
-    variant === 'content' && 'flex-row gap-3 pt-4 [&>button]:flex-1 [&>button]:w-auto',
+    variant === 'content' && 'flex-row gap-3 pt-4 [&>*]:flex-1 [&>*]:w-auto',
     // edit 底部动作：横排各占 50%、标准高度（h-11）、间距 8。
     variant === 'edit' && 'flex-row gap-2 [&>button]:flex-1 [&>button]:w-auto',
   )

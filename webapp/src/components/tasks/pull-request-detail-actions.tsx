@@ -72,7 +72,7 @@ export function ActionPanel({
     investigate: '让智能体排查问题',
   }
   return (
-    <section className="shrink-0 space-y-2 bg-background px-4 py-3">
+    <section className="shrink-0 space-y-2">
       {computerSlot}
       {mergeAction && (
         <Button

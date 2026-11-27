@@ -8,15 +8,8 @@
 
 import { AlertCircle, ChevronDown, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { cn } from '@/lib/utils'
 import type { UpgradeState } from './detail-data'
 
@@ -91,92 +84,14 @@ export function UpgradeDrawer({
   }
 
   return (
-    <Drawer open={open} onOpenChange={(value) => (value ? onOpenChange(true) : close())}>
-      <DrawerContent>
-        <DrawerHeader>
-          <DrawerTitle>{title}</DrawerTitle>
-          <DrawerDescription className="mt-2 leading-6">{description}</DrawerDescription>
-        </DrawerHeader>
-
-        <div className="min-h-0 flex-1 space-y-3 overflow-auto px-4 pt-3">
-          {!online && upgrade.phase === 'idle' && (
-            <p className="rounded-lg bg-yellow-500/10 px-3 py-2 text-sm text-yellow-700">
-              电脑离线，指令会在它上线后自动执行
-            </p>
-          )}
-
-          {processing && (
-            <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-              <Loader2 size={16} className="animate-spin" />
-              正在等待电脑完成升级…
-            </p>
-          )}
-
-          {upgrade.phase === 'failed' && upgrade.message && (
-            <p className="flex items-start gap-2 py-2 text-sm text-destructive">
-              <AlertCircle size={16} className="mt-0.5 shrink-0" />
-              <span>{upgrade.message}</span>
-            </p>
-          )}
-
-          {upgrade.phase === 'idle' && versions.length > 1 && (
-            <div className="rounded-lg border border-border">
-              <button
-                type="button"
-                aria-label="选择版本"
-                aria-expanded={showVersions}
-                className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm"
-                onClick={() => setShowVersions((value) => !value)}
-              >
-                <span className="shrink-0 text-muted-foreground">版本</span>
-                <span className="min-w-0 flex-1 truncate text-right font-mono text-xs">
-                  {selected ?? '选择版本'}
-                </span>
-                {selected === latestBuildId && (
-                  <span className="shrink-0 text-xs text-muted-foreground">最新</span>
-                )}
-                <ChevronDown
-                  size={16}
-                  className={cn(
-                    'text-muted-foreground transition-transform',
-                    showVersions && 'rotate-180',
-                  )}
-                />
-              </button>
-              {showVersions && (
-                <ul className="border-t border-border">
-                  {versions.map((version) => {
-                    const current = version === installedBuildId
-                    const latest = version === latestBuildId
-                    return (
-                      <li key={version}>
-                        <button
-                          type="button"
-                          aria-pressed={selected === version}
-                          className={cn(
-                            'flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm',
-                            selected === version && 'bg-muted',
-                          )}
-                          onClick={() => setSelected(version)}
-                        >
-                          <span className="min-w-0 flex-1 text-scroll font-mono">{version}</span>
-                          {current && (
-                            <span className="shrink-0 text-xs text-muted-foreground">当前</span>
-                          )}
-                          {latest && (
-                            <span className="shrink-0 text-xs text-muted-foreground">最新</span>
-                          )}
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-
-        <DrawerFooter>
+    <Modal
+      open={open}
+      onOpenChange={(value) => (value ? onOpenChange(true) : close())}
+      variant="content"
+      title={title}
+      description={description}
+      footer={
+        <>
           {processing ? (
             <Button variant="outline" size="lg" onClick={close}>
               知道了
@@ -206,8 +121,86 @@ export function UpgradeDrawer({
               {downgrade ? '降级' : '升级'}
             </Button>
           )}
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {!online && upgrade.phase === 'idle' && (
+          <p className="rounded-lg bg-yellow-500/10 px-3 py-2 text-sm text-yellow-700">
+            电脑离线，指令会在它上线后自动执行
+          </p>
+        )}
+
+        {processing && (
+          <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+            <Loader2 size={16} className="animate-spin" />
+            正在等待电脑完成升级…
+          </p>
+        )}
+
+        {upgrade.phase === 'failed' && upgrade.message && (
+          <p className="flex items-start gap-2 py-2 text-sm text-destructive">
+            <AlertCircle size={16} className="mt-0.5 shrink-0" />
+            <span>{upgrade.message}</span>
+          </p>
+        )}
+
+        {upgrade.phase === 'idle' && versions.length > 1 && (
+          <div className="rounded-lg border border-border">
+            <button
+              type="button"
+              aria-label="选择版本"
+              aria-expanded={showVersions}
+              className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm"
+              onClick={() => setShowVersions((value) => !value)}
+            >
+              <span className="shrink-0 text-muted-foreground">版本</span>
+              <span className="min-w-0 flex-1 truncate text-right font-mono text-xs">
+                {selected ?? '选择版本'}
+              </span>
+              {selected === latestBuildId && (
+                <span className="shrink-0 text-xs text-muted-foreground">最新</span>
+              )}
+              <ChevronDown
+                size={16}
+                className={cn(
+                  'text-muted-foreground transition-transform',
+                  showVersions && 'rotate-180',
+                )}
+              />
+            </button>
+            {showVersions && (
+              <ul className="border-t border-border">
+                {versions.map((version) => {
+                  const current = version === installedBuildId
+                  const latest = version === latestBuildId
+                  return (
+                    <li key={version}>
+                      <button
+                        type="button"
+                        aria-pressed={selected === version}
+                        className={cn(
+                          'flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm',
+                          selected === version && 'bg-muted',
+                        )}
+                        onClick={() => setSelected(version)}
+                      >
+                        <span className="min-w-0 flex-1 text-scroll font-mono">{version}</span>
+                        {current && (
+                          <span className="shrink-0 text-xs text-muted-foreground">当前</span>
+                        )}
+                        {latest && (
+                          <span className="shrink-0 text-xs text-muted-foreground">最新</span>
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </Modal>
   )
 }

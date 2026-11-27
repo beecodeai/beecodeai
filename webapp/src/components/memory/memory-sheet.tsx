@@ -6,14 +6,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type { MemoryGetResult } from '@/lib/schemas/memories-api'
 import { getClient } from '@/services/agent-client'
 import {
@@ -93,94 +87,92 @@ export function MemorySheet({
   }
 
   return (
-    <Drawer
+    <Modal
       open={memoryId !== null}
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
+      variant="content"
+      title={title}
+      description={<span className="sr-only">记忆详情</span>}
+      bodyClassName="bg-[#f4f5f7] px-6 py-4"
+      footer={
+        result && entry && display && !loading && !error ? (
+          <Button variant="ghost" size="lg" className="text-primary" onClick={openFull}>
+            {footerLabel}
+          </Button>
+        ) : null
+      }
     >
-      <DrawerContent className="max-h-[85vh]">
-        <DrawerHeader className="pb-3 text-center sm:text-center">
-          <DrawerTitle>{title}</DrawerTitle>
-          <DrawerDescription className="sr-only">记忆详情</DrawerDescription>
-        </DrawerHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-[#f4f5f7] px-4 py-4">
-          {loading ? (
-            <div className="space-y-3" aria-busy="true">
-              {[0, 1, 2].map((index) => (
-                <div
-                  key={index}
-                  className="h-24 animate-pulse rounded-xl border border-border bg-background"
-                />
-              ))}
-            </div>
-          ) : error ? (
-            <div className="flex min-h-[30vh] flex-col items-center justify-center gap-4 px-6 text-center">
-              <p className="text-sm text-muted-foreground">{error}</p>
-              <Button variant="outline" size="sm" onClick={() => void load()}>
-                重试
-              </Button>
-            </div>
-          ) : result && entry && display ? (
-            <div className="space-y-3">
-              {display.kind === 'normal' && (
-                <>
-                  {entry.kind !== 'quote' && (
-                    <MemoryParentCard
-                      result={result}
-                      summaryMax={14}
-                      onClick={() => result.parent && openMemory(result.parent.id)}
-                    />
-                  )}
-                  <MemoryBodyCard entry={entry} />
-                  <MemoryBackgroundCard background={entry.background} />
-                  <MemorySourceCard source={result.source} onTaskClick={openTask} />
-                </>
-              )}
-              {display.kind === 'parent-unavailable' && (
-                <>
+      <div>
+        {loading ? (
+          <div className="space-y-3" aria-busy="true">
+            {[0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="h-24 animate-pulse rounded-xl border border-border bg-background"
+              />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="flex min-h-[30vh] flex-col items-center justify-center gap-4 px-6 text-center">
+            <p className="text-sm text-muted-foreground">{error}</p>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              重试
+            </Button>
+          </div>
+        ) : result && entry && display ? (
+          <div className="space-y-3">
+            {display.kind === 'normal' && (
+              <>
+                {entry.kind !== 'quote' && (
                   <MemoryParentCard
                     result={result}
                     summaryMax={14}
                     onClick={() => result.parent && openMemory(result.parent.id)}
                   />
-                  <MemoryBodyCard entry={entry} />
-                  <MemoryBackgroundCard background={entry.background} />
-                  <MemorySourceCard source={result.source} onTaskClick={openTask} />
-                  <MemoryDeletedNotice notice={display.notice} />
-                </>
-              )}
-              {display.kind === 'deleted' && (
-                <>
-                  {entry.kind === 'reinforce' && (
-                    <MemoryParentCard
-                      result={result}
-                      summaryMax={14}
-                      onClick={() => result.parent && openMemory(result.parent.id)}
-                    />
-                  )}
-                  <MemoryBodyCard entry={entry} />
-                  <MemoryBackgroundCard background={entry.background} />
-                  <MemorySourceCard source={result.source} onTaskClick={openTask} />
-                  <MemoryDeletedNotice notice={display.notice} />
-                </>
-              )}
-              {display.kind === 'deleted-hidden' && (
-                <div className="flex min-h-[30vh] items-center justify-center px-6">
-                  <p className="text-sm text-muted-foreground">这条记忆已删除</p>
-                </div>
-              )}
-            </div>
-          ) : null}
-        </div>
-        {result && entry && display && !loading && !error && (
-          <div className="shrink-0 border-t border-border bg-background px-4 py-2">
-            <Button variant="ghost" size="lg" className="w-full text-primary" onClick={openFull}>
-              {footerLabel}
-            </Button>
+                )}
+                <MemoryBodyCard entry={entry} />
+                <MemoryBackgroundCard background={entry.background} />
+                <MemorySourceCard source={result.source} onTaskClick={openTask} />
+              </>
+            )}
+            {display.kind === 'parent-unavailable' && (
+              <>
+                <MemoryParentCard
+                  result={result}
+                  summaryMax={14}
+                  onClick={() => result.parent && openMemory(result.parent.id)}
+                />
+                <MemoryBodyCard entry={entry} />
+                <MemoryBackgroundCard background={entry.background} />
+                <MemorySourceCard source={result.source} onTaskClick={openTask} />
+                <MemoryDeletedNotice notice={display.notice} />
+              </>
+            )}
+            {display.kind === 'deleted' && (
+              <>
+                {entry.kind === 'reinforce' && (
+                  <MemoryParentCard
+                    result={result}
+                    summaryMax={14}
+                    onClick={() => result.parent && openMemory(result.parent.id)}
+                  />
+                )}
+                <MemoryBodyCard entry={entry} />
+                <MemoryBackgroundCard background={entry.background} />
+                <MemorySourceCard source={result.source} onTaskClick={openTask} />
+                <MemoryDeletedNotice notice={display.notice} />
+              </>
+            )}
+            {display.kind === 'deleted-hidden' && (
+              <div className="flex min-h-[30vh] items-center justify-center px-6">
+                <p className="text-sm text-muted-foreground">这条记忆已删除</p>
+              </div>
+            )}
           </div>
-        )}
-      </DrawerContent>
-    </Drawer>
+        ) : null}
+      </div>
+    </Modal>
   )
 }
