@@ -34,6 +34,11 @@ export type LocalAdbState =
   | 'connected'
   | 'disconnected'
   | 'disabled'
+/**
+ * 共享存储的运行时权限状态（备份导出、智能体读写手机文件共用）。
+ * granted = 读和写都已授予；prompt = 还能再弹系统授权框；denied = 系统不再弹框，只能去设置。
+ */
+export type LocalStoragePermissionState = 'granted' | 'prompt' | 'denied'
 
 /** 地址按网络类型分类：蜂窝不出现，热点不靠地址段判断。 */
 export type LocalAddressType = 'wifi' | 'ethernet' | 'usb' | 'hotspot' | 'vpn' | 'unknown'
@@ -80,6 +85,8 @@ export interface LocalRuntimeStatus {
   }
   /** 系统是否已对本应用关闭电池优化；「后台运行」卡「已设置」的唯一判据。 */
   battery: { ignoring: boolean }
+  /** 共享存储的权限状态；文件访问卡只分「未开启 / 已开启」，这里决定按钮走申请还是去设置。 */
+  storage: { state: LocalStoragePermissionState }
   /** 内置运行环境构建号。 */
   version: string
 }
@@ -126,6 +133,8 @@ export interface LocalRuntimePlugin {
   openDeveloperSettings(): Promise<void>
   /** 打开本应用的电池优化设置页（MIUI 落在「电量详情 → 省电策略」）。 */
   openBatterySettings(): Promise<void>
+  /** 申请文件访问权限；返回时系统弹窗已关闭，结果用 getStatus 重读。 */
+  requestFileAccess(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
   enableAdb(): Promise<void>
   disableAdb(): Promise<void>
@@ -218,6 +227,10 @@ export const localRuntime = {
   openBatterySettings: async (): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.openBatterySettings()
+  },
+  requestFileAccess: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.requestFileAccess()
   },
   pairAdb: async (code: string): Promise<void> => {
     ensureAvailable()

@@ -38,6 +38,7 @@ import {
   StartupBackupNotice,
 } from './data-backup'
 import { DeviceControlSheet } from './device-control-sheet'
+import { FileAccessCard } from './file-access-card'
 import {
   ADDRESS_LABEL,
   adbDescription,
@@ -608,6 +609,13 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                 </div>
               </Card>
             </Section>
+
+            <FileAccessCard
+              state={status.storage.state}
+              onChanged={() => {
+                void refresh()
+              }}
+            />
 
             <Section title="运行日志">
               <Card>

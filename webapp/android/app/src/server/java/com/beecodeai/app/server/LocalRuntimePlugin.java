@@ -39,10 +39,18 @@ import java.nio.file.Files;
  * 状态不做整页轮询：本机页只在进入 / 操作后 / 回到前台读一次，「启动中」才按秒读；
  * 设备控制的配对对话框自己做受控短轮询。这样既不丢状态变化，也不会一直唤醒页面。
  */
-@CapacitorPlugin(name = "LocalRuntime", permissions = {
-        // Android 8/9 写公共下载目录要运行时权限；10+ 走 MediaStore 不需要。
-        @Permission(alias = "storage", strings = {Manifest.permission.WRITE_EXTERNAL_STORAGE})
-})
+@CapacitorPlugin(
+        name = "LocalRuntime",
+        permissions = {
+            // 共享存储的运行时权限：备份导出（Android 8/9 写下载目录）和智能体读写手机文件都走这一个别名，
+            // 状态也只有一份，避免两个功能各建一套权限判断。
+            @Permission(
+                    alias = "storage",
+                    strings = {
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    })
+        })
 public class LocalRuntimePlugin extends Plugin {
     private static final String TAG = "BeeLocalRuntime";
     private static final int HOST_LOG_CAP_BYTES = 5 * 1024 * 1024;
@@ -116,6 +124,10 @@ public class LocalRuntimePlugin extends Plugin {
         JSObject battery = new JSObject();
         battery.put("ignoring", power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
         result.put("battery", battery);
+
+        JSObject storage = new JSObject();
+        storage.put("state", storageState());
+        result.put("storage", storage);
 
         result.put("mode", HostMode.read(getContext()));
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
@@ -339,6 +351,31 @@ public class LocalRuntimePlugin extends Plugin {
     @PluginMethod
     public void openDeveloperSettings(PluginCall call) {
         AdbController.get(getContext()).openDeveloperSettings();
+        call.resolve();
+    }
+
+    /**
+     * 共享存储的授权状态：granted = 读写都已授予；prompt = 还能再弹授权框；
+     * denied = 系统不再弹框（拒绝过两次或选择不再询问），只能去系统设置。
+     */
+    private String storageState() {
+        PermissionState state = getPermissionState("storage");
+        if (state == PermissionState.GRANTED) return "granted";
+        if (state == PermissionState.DENIED) return "denied";
+        return "prompt";
+    }
+
+    /**
+     * 申请共享存储权限（读 + 写）。主机版 target 28，一次弹窗同时拿到读写；
+     * 返回时系统弹窗已经关闭，页面重读 getStatus 拿结果，这里不猜。
+     */
+    @PluginMethod
+    public void requestFileAccess(PluginCall call) {
+        requestPermissionForAlias("storage", call, "storagePermissionResult");
+    }
+
+    @PermissionCallback
+    private void storagePermissionResult(PluginCall call) {
         call.resolve();
     }
 

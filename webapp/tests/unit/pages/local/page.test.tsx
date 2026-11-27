@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -52,6 +52,7 @@ function localStatus(adbState: string) {
     daemon: { state: 'running', detail: '', computerId: 1, serverUrl: 'http://127.0.0.1:9630' },
     adb: { available: true, state: adbState, detail: '', paired: true },
     battery: { ignoring: true },
+    storage: { state: 'prompt' },
     version: 'test',
   }
 }
@@ -111,7 +112,8 @@ describe('设备控制按钮', () => {
     mocks.status.mockResolvedValue(localStatus('disabled'))
     renderPage()
 
-    const button = await screen.findByRole('button', { name: '开启' })
+    const deviceSection = (await screen.findByText('设备控制')).closest('section') as HTMLElement
+    const button = await within(deviceSection).findByRole('button', { name: '开启' })
     mocks.status.mockResolvedValue(localStatus('connected'))
     fireEvent.click(button)
 
