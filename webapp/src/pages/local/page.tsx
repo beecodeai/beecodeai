@@ -611,7 +611,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             </Section>
 
             <FileAccessCard
-              state={status.files.state}
+              state={status.storage.state}
               onChanged={() => {
                 void refresh()
               }}

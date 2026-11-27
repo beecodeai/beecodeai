@@ -9,7 +9,7 @@ import {
   DrawerTitle,
 } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
-import { type LocalFileAccessState, localRuntime } from '@/services/local-runtime'
+import { type LocalStoragePermissionState, localRuntime } from '@/services/local-runtime'
 import { Card, Dot, Section } from './shared'
 
 /**
@@ -22,7 +22,7 @@ export function FileAccessCard({
   state,
   onChanged,
 }: {
-  state: LocalFileAccessState
+  state: LocalStoragePermissionState
   onChanged: () => void
 }) {
   const view = cardView(state)
@@ -119,7 +119,7 @@ export function FileAccessCard({
 /** 三个授权状态对应到卡片上的状态词、按钮和一句话说明。 */
 const CAPABILITY = '智能体可以读取、修改和删除手机里的照片、文档和下载的文件等。'
 
-function cardView(state: LocalFileAccessState) {
+function cardView(state: LocalStoragePermissionState) {
   if (state === 'granted') {
     return {
       tone: 'ok' as const,

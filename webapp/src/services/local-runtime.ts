@@ -35,10 +35,10 @@ export type LocalAdbState =
   | 'disconnected'
   | 'disabled'
 /**
- * 智能体访问手机文件（共享存储）的授权状态。
+ * 共享存储的运行时权限状态（备份导出、智能体读写手机文件共用）。
  * granted = 读和写都已授予；prompt = 还能再弹系统授权框；denied = 系统不再弹框，只能去设置。
  */
-export type LocalFileAccessState = 'granted' | 'prompt' | 'denied'
+export type LocalStoragePermissionState = 'granted' | 'prompt' | 'denied'
 
 /** 地址按网络类型分类：蜂窝不出现，热点不靠地址段判断。 */
 export type LocalAddressType = 'wifi' | 'ethernet' | 'usb' | 'hotspot' | 'vpn' | 'unknown'
@@ -85,8 +85,8 @@ export interface LocalRuntimeStatus {
   }
   /** 系统是否已对本应用关闭电池优化；「后台运行」卡「已设置」的唯一判据。 */
   battery: { ignoring: boolean }
-  /** 文件访问的授权状态；卡片只分「未开启 / 已开启」，这里决定按钮走申请还是去设置。 */
-  files: { state: LocalFileAccessState }
+  /** 共享存储的权限状态；文件访问卡只分「未开启 / 已开启」，这里决定按钮走申请还是去设置。 */
+  storage: { state: LocalStoragePermissionState }
   /** 内置运行环境构建号。 */
   version: string
 }

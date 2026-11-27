@@ -42,11 +42,10 @@ import java.nio.file.Files;
 @CapacitorPlugin(
         name = "LocalRuntime",
         permissions = {
-            // Android 8/9 写公共下载目录要运行时权限；10+ 走 MediaStore 不需要。
-            @Permission(alias = "storage", strings = {Manifest.permission.WRITE_EXTERNAL_STORAGE}),
-            // 智能体访问手机共享存储：主机版 target 28，读和写各一个权限。
+            // 共享存储的运行时权限：备份导出（Android 8/9 写下载目录）和智能体读写手机文件都走这一个别名，
+            // 状态也只有一份，避免两个功能各建一套权限判断。
             @Permission(
-                    alias = "files",
+                    alias = "storage",
                     strings = {
                         Manifest.permission.READ_EXTERNAL_STORAGE,
                         Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -126,9 +125,9 @@ public class LocalRuntimePlugin extends Plugin {
         battery.put("ignoring", power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
         result.put("battery", battery);
 
-        JSObject files = new JSObject();
-        files.put("state", filesState());
-        result.put("files", files);
+        JSObject storage = new JSObject();
+        storage.put("state", storageState());
+        result.put("storage", storage);
 
         result.put("mode", HostMode.read(getContext()));
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
@@ -356,27 +355,27 @@ public class LocalRuntimePlugin extends Plugin {
     }
 
     /**
-     * 文件访问的授权状态：granted = 读写都已授予；prompt = 还能再弹授权框；
+     * 共享存储的授权状态：granted = 读写都已授予；prompt = 还能再弹授权框；
      * denied = 系统不再弹框（拒绝过两次或选择不再询问），只能去系统设置。
      */
-    private String filesState() {
-        PermissionState state = getPermissionState("files");
+    private String storageState() {
+        PermissionState state = getPermissionState("storage");
         if (state == PermissionState.GRANTED) return "granted";
         if (state == PermissionState.DENIED) return "denied";
         return "prompt";
     }
 
     /**
-     * 申请文件和媒体权限。主机版 target 28，一次弹窗同时拿到读写；
+     * 申请共享存储权限（读 + 写）。主机版 target 28，一次弹窗同时拿到读写；
      * 返回时系统弹窗已经关闭，页面重读 getStatus 拿结果，这里不猜。
      */
     @PluginMethod
     public void requestFileAccess(PluginCall call) {
-        requestPermissionForAlias("files", call, "filesPermissionResult");
+        requestPermissionForAlias("storage", call, "storagePermissionResult");
     }
 
     @PermissionCallback
-    private void filesPermissionResult(PluginCall call) {
+    private void storagePermissionResult(PluginCall call) {
         call.resolve();
     }
 

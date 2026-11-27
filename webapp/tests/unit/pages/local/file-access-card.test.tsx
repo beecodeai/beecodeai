@@ -14,9 +14,9 @@ vi.mock('@/services/local-runtime', () => ({
 }))
 
 import { FileAccessCard } from '@/pages/local/file-access-card'
-import type { LocalFileAccessState } from '@/services/local-runtime'
+import type { LocalStoragePermissionState } from '@/services/local-runtime'
 
-function renderCard(state: LocalFileAccessState) {
+function renderCard(state: LocalStoragePermissionState) {
   const onChanged = vi.fn()
   render(<FileAccessCard state={state} onChanged={onChanged} />)
   return onChanged

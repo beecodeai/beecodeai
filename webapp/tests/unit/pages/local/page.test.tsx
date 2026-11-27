@@ -52,7 +52,7 @@ function localStatus(adbState: string) {
     daemon: { state: 'running', detail: '', computerId: 1, serverUrl: 'http://127.0.0.1:9630' },
     adb: { available: true, state: adbState, detail: '', paired: true },
     battery: { ignoring: true },
-    files: { state: 'prompt' },
+    storage: { state: 'prompt' },
     version: 'test',
   }
 }

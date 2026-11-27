@@ -462,7 +462,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         </Section>
 
         <FileAccessCard
-          state={status.files.state}
+          state={status.storage.state}
           onChanged={() => {
             void refresh()
           }}
