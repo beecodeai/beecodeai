@@ -1,12 +1,14 @@
 import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
-import { assertSessionBelongsToComputer } from './computer-principal.js'
+import { assertSessionBelongsToComputer, requireComputerPrincipal } from './computer-principal.js'
 import { sessionAuthority } from './daemon-authority.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { workfiles } from './db/schema.js'
 import { resolveKnownContentType } from './mime-resolver.js'
+import { requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { loadReadableWorkfile } from './workfile-access.js'
 import { createWorkfileRef, workfileExtension } from './workfile-ref.js'
 
 const validatedWorkfile = z.object({
@@ -81,6 +83,28 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
   return publicWorkfile(row, mediaType)
 }
 
+/**
+ * Workfile 资源元数据。与 workfile/create 返回同一份视图（同一个构造函数），
+ * canonicalPath 只在调用方就是文件所属电脑时出现——别的电脑拿到也用不上，还会泄露对端目录结构。
+ *
+ * 不调用 Daemon：大小和按内容判定的类型属于读取期属性（file/getMetadata 的职责），
+ * 这里给的是记录本身和按文件名解析的类型。
+ */
+const workfileGet: RpcHandler = async (ctx, raw) => {
+  const input = parse(z.object({ ref: z.string().min(1) }), raw)
+  const actor = await requireRepoReadActor(ctx)
+  const row = await loadReadableWorkfile(ctx.deps.db.orm, input.ref, actor)
+  const principal = requireComputerPrincipal(ctx)
+  const mediaType = resolveKnownContentType(row.workfile.filename) ?? 'application/octet-stream'
+  return {
+    ...publicWorkfile(row.workfile, mediaType),
+    ...(principal.computerId === row.workfile.computerId
+      ? { canonicalPath: row.workfile.canonicalPath }
+      : {}),
+  }
+}
+
 export function registerWorkfileRoutes(register: Register) {
   register('workfile/create', workfileCreate)
+  register('workfile/get', workfileGet)
 }

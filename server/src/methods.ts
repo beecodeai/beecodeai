@@ -169,6 +169,7 @@ export const SERVER_METHODS = [
   'workfile/create',
   'workfile/upload/start',
   'workfile/upload/cancel',
+  'workfile/get',
 ] as const
 export const DAEMON_EXECUTION_METHODS = [
   'agent/modelOptions',

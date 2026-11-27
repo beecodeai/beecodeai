@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   enableAdb: vi.fn(),
   disableAdb: vi.fn(),
   refreshAdb: vi.fn(),
+  backupStatus: vi.fn(),
+  onBackupChange: vi.fn(),
 }))
 
 vi.mock('@/app/app-controller', () => ({
@@ -24,6 +26,8 @@ vi.mock('@/services/local-runtime', () => ({
     enableAdb: mocks.enableAdb,
     disableAdb: mocks.disableAdb,
     refreshAdb: mocks.refreshAdb,
+    backupStatus: mocks.backupStatus,
+    onBackupChange: mocks.onBackupChange,
   },
 }))
 vi.mock('@/services/local-computer', () => ({
@@ -48,6 +52,7 @@ function localStatus(adbState: string) {
     daemon: { state: 'running', detail: '', computerId: 1, serverUrl: 'http://127.0.0.1:9630' },
     adb: { available: true, state: adbState, detail: '', paired: true },
     battery: { ignoring: true },
+    storage: { state: 'prompt' },
     version: 'test',
   }
 }
@@ -80,6 +85,15 @@ describe('设备控制按钮', () => {
     mocks.enableAdb.mockResolvedValue(undefined)
     mocks.disableAdb.mockResolvedValue(undefined)
     mocks.refreshAdb.mockResolvedValue(undefined)
+    mocks.backupStatus.mockResolvedValue({
+      state: 'idle',
+      phase: null,
+      progress: { processed: 0, total: 0 },
+      displayPath: null,
+      error: null,
+      lastResult: null,
+    })
+    mocks.onBackupChange.mockReturnValue(() => undefined)
   })
 
   it('已连接时点「关闭」调用 disableAdb 并刷新', async () => {
@@ -98,7 +112,8 @@ describe('设备控制按钮', () => {
     mocks.status.mockResolvedValue(localStatus('disabled'))
     renderPage()
 
-    const button = await screen.findByRole('button', { name: '开启' })
+    const deviceSection = (await screen.findByText('设备控制')).closest('section') as HTMLElement
+    const button = await within(deviceSection).findByRole('button', { name: '开启' })
     mocks.status.mockResolvedValue(localStatus('connected'))
     fireEvent.click(button)
 

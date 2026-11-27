@@ -55,6 +55,7 @@ function status(daemon: Partial<LocalRuntimeStatus['daemon']>): LocalRuntimeStat
     },
     adb: { available: true, state: 'disabled', detail: '', paired: false },
     battery: { ignoring: false },
+    storage: { state: 'prompt' },
     version: '20261212103000-3f2a91c8d7e0',
   }
 }

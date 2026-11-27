@@ -1,10 +1,32 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
 import { testContext } from './run-cli-test-helpers'
 
 const tempDir = resolve('tmp', 'cli-workfile-test')
+
+/** 文件不在本机时的 workfile/get 响应：没有 canonicalPath，下载继续走中转。 */
+const noLocalCopy = () =>
+  Response.json({
+    workfileRef: 'mention://workfile/12/345.md',
+    filename: 'latest.md',
+    mediaType: 'text/markdown',
+  })
+
+function relayedResponse(body = 'current', contentType = 'text/markdown'): Response {
+  return new Response(body, {
+    headers: { 'content-length': String(body.length), 'content-type': contentType },
+  })
+}
 
 describe('workfile CLI', () => {
   afterEach(() => rmSync(tempDir, { recursive: true, force: true }))
@@ -28,7 +50,10 @@ describe('workfile CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(body).toEqual({ sessionId: 305925, candidatePath: join(tempDir, 'reports/latest.md') })
+    expect(body).toEqual({
+      sessionId: 305925,
+      candidatePath: join(tempDir, 'reports', 'latest.md'),
+    })
     expect(JSON.parse(result.stdout)).toMatchObject({
       workfileRef: 'mention://workfile/12/345.md',
       markdownRef: '[latest.md](mention://workfile/12/345.md)',
@@ -68,6 +93,124 @@ describe('workfile CLI', () => {
     })
   })
 
+  it('copies a same-computer Workfile from disk without relaying its content', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const source = join(tempDir, 'source.md')
+    writeFileSync(source, 'current')
+    const target = join(tempDir, 'copy.md')
+    let binaryFetches = 0
+
+    const result = await runCli({
+      argv: [
+        '--json',
+        'workfile',
+        'download',
+        '--ref',
+        'mention://workfile/1/345.md',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: tempDir,
+      fetch: async () =>
+        Response.json({ canonicalPath: source, mediaType: 'text/markdown; charset=utf-8' }),
+      attachmentFetch: async () => {
+        binaryFetches += 1
+        throw new Error('same-computer download must not relay')
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(readFileSync(target, 'utf8')).toBe('current')
+    expect(binaryFetches).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      path: target,
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 7,
+    })
+    expect(result.requests).toEqual([
+      { url: 'https://server.example.test/control/api/workfile/get', method: 'POST' },
+    ])
+  })
+
+  it('reports WorkfileUnavailable when the local file is gone or replaced by a symlink', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'copy.md')
+    const removed = await runCli({
+      argv: ['workfile', 'download', '--ref', 'mention://workfile/1/345.md', '--output', target],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: tempDir,
+      fetch: async () => Response.json({ canonicalPath: join(tempDir, 'gone.md') }),
+      attachmentFetch: async () => {
+        throw new Error('must not relay')
+      },
+    })
+    expect(removed.exitCode).toBe(1)
+    expect(removed.stderr).toContain('WorkfileUnavailable')
+    expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
+    expect(readdirSync(tempDir)).toEqual([])
+
+    const outside = join(tempDir, 'outside.md')
+    writeFileSync(outside, 'outside')
+    const link = join(tempDir, 'link.md')
+    symlinkSync(outside, link)
+    const swapped = await runCli({
+      argv: ['workfile', 'download', '--ref', 'mention://workfile/1/345.md', '--output', target],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: tempDir,
+      fetch: async () => Response.json({ canonicalPath: link }),
+      attachmentFetch: async () => {
+        throw new Error('must not relay')
+      },
+    })
+    expect(swapped.exitCode).toBe(1)
+    expect(swapped.stderr).toContain('WorkfileUnavailable')
+    expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
+  })
+
+  it('relays when workfile/get has no local path', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'remote.md')
+    let metadataCalls = 0
+    const result = await runCli({
+      argv: ['workfile', 'download', '--ref', 'mention://workfile/12/345.md', '--output', target],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: tempDir,
+      fetch: async () => {
+        metadataCalls += 1
+        return noLocalCopy()
+      },
+      attachmentFetch: async () => relayedResponse(),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(metadataCalls).toBe(1)
+    expect(readFileSync(target, 'utf8')).toBe('current')
+  })
+
+  it('keeps relaying in program-token mode without asking for metadata', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'program.md')
+    let metadataCalls = 0
+    const result = await runCli({
+      argv: ['workfile', 'download', '--ref', 'mention://workfile/12/345.md', '--output', target],
+      env: {
+        BEECODEAI_PROGRAM_TOKEN: 'program-token',
+        BEECODEAI_SERVER_URL: 'https://server.example.test',
+      },
+      cwd: tempDir,
+      fetch: async () => {
+        metadataCalls += 1
+        return noLocalCopy()
+      },
+      attachmentFetch: async () => relayedResponse(),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(metadataCalls).toBe(0)
+    expect(readFileSync(target, 'utf8')).toBe('current')
+  })
+
   it('downloads multiple chunks atomically without overwriting an existing target', async () => {
     mkdirSync(tempDir, { recursive: true })
     const target = join(tempDir, 'latest.md')
@@ -76,6 +219,7 @@ describe('workfile CLI', () => {
         argv: ['workfile', 'download', '--ref', 'mention://workfile/12/345.md', '--output', target],
         env: { BEECODEAI_SESSION_CONTEXT: testContext },
         cwd: tempDir,
+        fetch: async () => noLocalCopy(),
         attachmentFetch: async () =>
           new Response(
             new ReadableStream<Uint8Array>({
@@ -91,7 +235,7 @@ describe('workfile CLI', () => {
 
     const first = await download()
     expect(first.exitCode).toBe(0)
-    expect(first.requests[0]?.url).toBe(
+    expect(first.requests.at(-1)?.url).toBe(
       'https://server.example.test/control/api/workfile/12/345.md',
     )
     expect(readFileSync(target, 'utf8')).toBe('current')
@@ -109,7 +253,8 @@ describe('workfile CLI', () => {
       argv: ['workfile', 'download', '--ref', 'mention://workfile/12/345.md', '--output', target],
       env: { BEECODEAI_SESSION_CONTEXT: testContext },
       cwd: tempDir,
-      attachmentFetch: async () => new Response('current', { headers: { 'content-length': '7' } }),
+      fetch: async () => noLocalCopy(),
+      attachmentFetch: async () => relayedResponse('current', 'text/markdown'),
     })
 
     expect(result.exitCode).toBe(0)
@@ -123,6 +268,7 @@ describe('workfile CLI', () => {
       argv: ['workfile', 'download', '--ref', 'mention://workfile/12/345.bin', '--output', target],
       env: { BEECODEAI_SESSION_CONTEXT: testContext },
       cwd: tempDir,
+      fetch: async () => noLocalCopy(),
       attachmentFetch: async () =>
         new Response(
           new ReadableStream<Uint8Array>({

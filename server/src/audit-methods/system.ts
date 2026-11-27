@@ -112,6 +112,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'workfile/create', reason: '内容型/非治理：不记' },
   { method: 'workfile/upload/start', reason: '内容型/非治理：大文件上传入口，不记' },
   { method: 'workfile/upload/cancel', reason: '内容型/非治理：取消上传，不记' },
+  { method: 'workfile/get', reason: '纯读：不改变状态' },
 ]
 
 export const system: AuditDomain = { audited, excluded }

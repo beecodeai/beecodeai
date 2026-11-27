@@ -59,7 +59,7 @@ POST /api/daemon/session/messagesStream
 
 显式附件 upload/get/download/delete 由 CLI 或 Server 直连 Server，Daemon 不下载、不缓存附件，也不提供附件 HTTP proxy；Agent 需要读取附件时执行 `beecodeai attachment download --ref <ref> --output <path>` 按需下载。
 
-Workfile 是 Agent execution workdir 内文件的实时路径引用。CLI 使用 `beecodeai workfile create --file <path>` 创建 `mention://workfile/<computerId>/<fileId>.<ext>`，使用 `beecodeai workfile download --ref <ref> --output <path>` 下载当前内容。正文不上传到 Server；读取由 APP/CLI 经 Server 实时中转到 owner Daemon，文件被修改后同一引用读到新内容，删除、移动或 Computer 离线时明确不可用。
+Workfile 是 Agent execution workdir 内文件的实时路径引用。CLI 使用 `beecodeai workfile create --file <path>` 创建 `mention://workfile/<computerId>/<fileId>.<ext>`，使用 `beecodeai workfile download --ref <ref> --output <path>` 下载当前内容。下载前先取 `workfile/get` 元数据：返回 `canonicalPath` 说明文件就在本机，CLI 用与 Daemon 读取共用的 `openCurrentWorkfile` 校验后直接复制本机文件，正文不经过 Server；文件在另一台电脑时仍由 Server 实时中转。文件被修改后同一引用读到新内容，删除、移动或 Computer 离线时明确不可用。
 
 ## 持久化
 

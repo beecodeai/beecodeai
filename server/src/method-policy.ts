@@ -208,6 +208,7 @@ export const METHOD_POLICY = {
   'workfile/upload/start': { audience: 'human', gate: 'human' },
   'workfile/upload/cancel': { audience: 'human', gate: 'human' },
   'workfile/upload/chunk': { audience: 'human', gate: 'human' },
+  'workfile/get': { audience: 'computer', gate: 'none' },
   // 动态入口
   'acceptance/terminateWorker': { audience: 'human', gate: 'human' },
   'acceptance/terminateDaemon': { audience: 'human', gate: 'human' },

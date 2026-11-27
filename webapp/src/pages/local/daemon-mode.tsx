@@ -16,6 +16,7 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { type LocalAdbState, type LocalRuntimeStatus, localRuntime } from '@/services/local-runtime'
 import { DeviceControlSheet } from './device-control-sheet'
+import { FileAccessCard } from './file-access-card'
 import { adbDescription, adbInfo, Card, Dot, KeepAliveDrawer, Section, type Tone } from './shared'
 
 interface DaemonView {
@@ -459,6 +460,13 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
             </div>
           </Card>
         </Section>
+
+        <FileAccessCard
+          state={status.storage.state}
+          onChanged={() => {
+            void refresh()
+          }}
+        />
 
         <Section title="帮助与支持">
           <Card>

@@ -34,6 +34,11 @@ export type LocalAdbState =
   | 'connected'
   | 'disconnected'
   | 'disabled'
+/**
+ * 共享存储的运行时权限状态（备份导出、智能体读写手机文件共用）。
+ * granted = 读和写都已授予；prompt = 还能再弹系统授权框；denied = 系统不再弹框，只能去设置。
+ */
+export type LocalStoragePermissionState = 'granted' | 'prompt' | 'denied'
 
 /** 地址按网络类型分类：蜂窝不出现，热点不靠地址段判断。 */
 export type LocalAddressType = 'wifi' | 'ethernet' | 'usb' | 'hotspot' | 'vpn' | 'unknown'
@@ -80,8 +85,25 @@ export interface LocalRuntimeStatus {
   }
   /** 系统是否已对本应用关闭电池优化；「后台运行」卡「已设置」的唯一判据。 */
   battery: { ignoring: boolean }
+  /** 共享存储的权限状态；文件访问卡只分「未开启 / 已开启」，这里决定按钮走申请还是去设置。 */
+  storage: { state: LocalStoragePermissionState }
   /** 内置运行环境构建号。 */
   version: string
+}
+
+/** 一键导出的阶段：停止服务 / 打包数据（pg_dump）/ 写入文件 / 恢复服务。 */
+export type LocalBackupPhase = 'stopping' | 'dumping' | 'writing' | 'restoring'
+export type LocalBackupState = 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
+/** 中断结果：completed 正常；saved_service_down 文件已写完但服务没起来；interrupted 没写完。 */
+export type LocalBackupResult = 'completed' | 'saved_service_down' | 'interrupted'
+
+export interface LocalBackupStatus {
+  state: LocalBackupState
+  phase: LocalBackupPhase | null
+  progress: { processed: number; total: number }
+  displayPath: string | null
+  error: string | null
+  lastResult: LocalBackupResult | null
 }
 
 export interface LocalRuntimePlugin {
@@ -111,13 +133,26 @@ export interface LocalRuntimePlugin {
   openDeveloperSettings(): Promise<void>
   /** 打开本应用的电池优化设置页（MIUI 落在「电量详情 → 省电策略」）。 */
   openBatterySettings(): Promise<void>
+  /** 申请文件访问权限；返回时系统弹窗已关闭，结果用 getStatus 重读。 */
+  requestFileAccess(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
   enableAdb(): Promise<void>
   disableAdb(): Promise<void>
   readLog(): Promise<{ text: string; truncated: boolean }>
+  backupExport(options: { password: string }): Promise<void>
+  backupStatus(): Promise<LocalBackupStatus>
+  backupCancel(): Promise<void>
+  openAppSettings(): Promise<void>
 }
 
 const LocalRuntime = registerPlugin<LocalRuntimePlugin>('LocalRuntime')
+/** 自定义事件不在插件接口里，单独收窄监听签名，避免整段 any。 */
+const BackupEvents = LocalRuntime as unknown as {
+  addListener(
+    event: 'backupProgress' | 'backupResult',
+    listener: (status: LocalBackupStatus) => void,
+  ): Promise<{ remove(): Promise<void> }>
+}
 
 /** 本机服务端的固定地址（与 ServerRuntimeService 的 9630 端口对应）。 */
 export const LOCAL_SERVER_URL = 'http://127.0.0.1:9630'
@@ -193,6 +228,10 @@ export const localRuntime = {
     ensureAvailable()
     await LocalRuntime.openBatterySettings()
   },
+  requestFileAccess: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.requestFileAccess()
+  },
   pairAdb: async (code: string): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.pairAdb({ code })
@@ -208,5 +247,32 @@ export const localRuntime = {
   readLog: async (): Promise<{ text: string; truncated: boolean }> => {
     ensureAvailable()
     return LocalRuntime.readLog()
+  },
+  backupExport: async (password: string): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.backupExport({ password })
+  },
+  backupStatus: async (): Promise<LocalBackupStatus> => {
+    ensureAvailable()
+    return LocalRuntime.backupStatus()
+  },
+  backupCancel: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.backupCancel()
+  },
+  openAppSettings: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.openAppSettings()
+  },
+  /** 导出进度与结果事件；返回注销函数，页面卸载时调用。 */
+  onBackupChange: (handler: (status: LocalBackupStatus) => void): (() => void) => {
+    if (!hasLocalRuntime()) return () => undefined
+    const handles = [
+      BackupEvents.addListener('backupProgress', handler),
+      BackupEvents.addListener('backupResult', handler),
+    ]
+    return () => {
+      for (const handle of handles) void handle.then((item) => item.remove())
+    }
   },
 }

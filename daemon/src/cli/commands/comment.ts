@@ -45,7 +45,7 @@ function commentScenarioHint(result: Record<string, unknown>, hasUserMention: bo
       ? '审查已通过，等负责人确认后 executor 实施。'
       : '审查已通过。'
   if (!action && hasUserMention)
-    return '这是一条呈报；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。'
+    return '这是一条普通呈报，不改变阶段；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。'
   return ''
 }
 
