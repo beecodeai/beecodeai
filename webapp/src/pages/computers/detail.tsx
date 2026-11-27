@@ -32,7 +32,7 @@ import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { computerPresence, computerPresenceLabel } from './computer-presence'
-import { canUpgrade } from './daemon-version'
+import { canUpgradeOnPlatform, shouldShowAppUpgradeNote } from './daemon-version'
 import { useComputerDetailData } from './detail-data'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { GiteaSection } from './gitea-section'
@@ -127,11 +127,20 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const installedBuildId = daemonStatus?.installedBuildId ?? null
   const latestBuildId = daemonStatus?.latestBuildId ?? null
   const versions = daemonStatus?.versions ?? []
-  const canUpgradeNow = canUpgrade(installedBuildId, latestBuildId)
-  const serverFailed = daemonStatus?.syncStatus === 'failed'
-  const installing = data.upgrade.phase === 'pending' || daemonStatus?.syncStatus === 'installing'
-  const upgradeDone = data.upgrade.phase === 'done'
-  const upgradeFailed = serverFailed || data.upgrade.phase === 'failed'
+  const platform = daemonStatus?.platform ?? null
+  // Android 的接入器随 APK 升级，没有独立制品：可点升级和同步态只属于桌面平台。
+  const isAndroid = platform === 'android'
+  const canUpgradeNow = canUpgradeOnPlatform(platform, installedBuildId, latestBuildId)
+  const showAppUpgradeNote = shouldShowAppUpgradeNote(
+    platform,
+    daemonStatus?.buildId,
+    latestBuildId,
+  )
+  const serverFailed = !isAndroid && daemonStatus?.syncStatus === 'failed'
+  const installing =
+    !isAndroid && (data.upgrade.phase === 'pending' || daemonStatus?.syncStatus === 'installing')
+  const upgradeDone = !isAndroid && data.upgrade.phase === 'done'
+  const upgradeFailed = !isAndroid && (serverFailed || data.upgrade.phase === 'failed')
   const showUpgradeAction = canUpgradeNow || installing || upgradeFailed
   const currentBuildText = data.daemonStatusLoading
     ? '正在读取…'
@@ -197,6 +206,12 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                     </span>
                   </div>
                 </div>
+                {canManage && showAppUpgradeNote && (
+                  <div className="border-t border-border px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+                    <span className="font-medium text-foreground">随 App 升级：</span>
+                    {'更新手机上的艺爪编程主机 App，再启动接入器后生效。'}
+                  </div>
+                )}
                 {canManage && (showUpgradeAction || upgradeDone) && (
                   <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs">
                     <span className="min-w-0">

@@ -201,6 +201,174 @@ describe('daemon upgrade UI', () => {
     expect(screen.getByRole('button', { name: '重试升级' })).toBeInTheDocument()
   })
 
+  it('shows the App upgrade note for an Android host instead of the upgrade button', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: null }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: null })
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: OLD,
+      installedBuildId: null,
+      latestBuildId: NEW,
+      upToDate: false,
+    })
+    renderDetail()
+
+    expect(await screen.findByText('随 App 升级：')).toBeInTheDocument()
+    expect(screen.getByText(/更新手机上的艺爪编程主机 App/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级接入器' })).not.toBeInTheDocument()
+  })
+
+  it('does not show the App upgrade note for an up-to-date or newer Android host', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: null }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: null })
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: NEW,
+      installedBuildId: null,
+      latestBuildId: OLD,
+      upToDate: false,
+    })
+    const { unmount } = renderDetail()
+
+    expect(await screen.findByText('版本')).toBeInTheDocument()
+    expect(screen.queryByText('随 App 升级：')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级接入器' })).not.toBeInTheDocument()
+
+    unmount()
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: NEW,
+      installedBuildId: null,
+      latestBuildId: NEW,
+      upToDate: true,
+    })
+    renderDetail()
+
+    expect(await screen.findByText('版本')).toBeInTheDocument()
+    expect(screen.queryByText('随 App 升级：')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级接入器' })).not.toBeInTheDocument()
+  })
+
+  it('does not show the App upgrade note when the Android host is offline', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: null }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: null })
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      online: false,
+      buildId: undefined,
+      installedBuildId: null,
+      latestBuildId: NEW,
+      upToDate: false,
+    })
+    renderDetail()
+
+    expect(await screen.findByText('版本')).toBeInTheDocument()
+    expect(screen.queryByText('随 App 升级：')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级接入器' })).not.toBeInTheDocument()
+  })
+
+  it('shows only the App upgrade note when an Android row has leftover desktop sync states', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: OLD }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: OLD })
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: OLD,
+      installedBuildId: OLD,
+      latestBuildId: NEW,
+      syncStatus: 'failed',
+      lastError: 'artifact missing',
+    })
+    const { unmount } = renderDetail()
+
+    expect(await screen.findByText('版本')).toBeInTheDocument()
+    expect(screen.getByText('随 App 升级：')).toBeInTheDocument()
+    expect(screen.queryByText('升级失败，请重试')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试升级' })).not.toBeInTheDocument()
+
+    unmount()
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: OLD,
+      installedBuildId: OLD,
+      latestBuildId: NEW,
+      syncStatus: 'installing',
+    })
+    renderDetail()
+
+    expect(await screen.findByText('版本')).toBeInTheDocument()
+    expect(screen.getByText('随 App 升级：')).toBeInTheDocument()
+    expect(screen.queryByText('升级中…')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看升级进度' })).not.toBeInTheDocument()
+  })
+
+  it('does not show the App upgrade note when the latest build is unknown', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: null }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: null })
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: OLD,
+      installedBuildId: null,
+      latestBuildId: null,
+      versions: [],
+    })
+    renderDetail()
+
+    expect(await screen.findByText('版本')).toBeInTheDocument()
+    expect(screen.queryByText('随 App 升级：')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级接入器' })).not.toBeInTheDocument()
+  })
+
+  it('ignores a stale installed build for Android and keeps the upgrade entry away', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: OLD }] })
+    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: OLD })
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: NEW,
+      installedBuildId: OLD,
+      latestBuildId: NEW,
+      syncStatus: 'failed',
+      lastError: 'artifact missing',
+      upToDate: true,
+    })
+    renderDetail()
+
+    expect(await screen.findByText('版本')).toBeInTheDocument()
+    expect(screen.queryByText('随 App 升级：')).not.toBeInTheDocument()
+    expect(screen.queryByText('升级失败，请重试')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级接入器' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试升级' })).not.toBeInTheDocument()
+  })
+
+  it('does not show the 可升级 badge for an Android host with a stale installed build', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: OLD }] })
+    api.list.mockResolvedValue([{ ...computer, daemonInstalledBuildId: OLD }])
+    api.status.mockResolvedValue({
+      ...status,
+      platform: 'android',
+      buildId: NEW,
+      installedBuildId: OLD,
+      latestBuildId: NEW,
+      syncStatus: 'failed',
+      upToDate: true,
+    })
+    render(
+      <MemoryRouter>
+        <ComputersList />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText(`版本 ${NEW}`)).toBeInTheDocument()
+    expect(screen.queryByText('可升级')).not.toBeInTheDocument()
+  })
+
   it('adds the 可升级 badge on the computer list when a newer build exists', async () => {
     render(
       <MemoryRouter>
