@@ -46,6 +46,8 @@ function operations() {
     view: vi.fn(async () => snapshot()),
     status: vi.fn(async () => statusResult()),
     merge: vi.fn(async () => mergeResult()),
+    create: vi.fn(async () => ({ canonicalUrl: 'https://github.com/acme/repo/pull/9' })),
+    list: vi.fn(async () => ({ items: [], hasMore: false })),
     viewGlobal: vi.fn(async () => snapshot()),
     statusGlobal: vi.fn(async () => statusResult()),
     mergeGlobal: vi.fn(async () => mergeResult()),
@@ -86,6 +88,56 @@ describe('daemon pull request execution handlers', () => {
     expect(ops.viewGlobal).toHaveBeenCalledWith(ref)
     expect(ops.statusGlobal).toHaveBeenCalledWith(ref)
     expect(ops.mergeGlobal).toHaveBeenCalledWith(ref)
+  })
+
+  it('forwards an explicit create target and rejects a target without head/base', async () => {
+    const ops = operations()
+    const handler = createPullRequestExecutionHandlers(ops).create
+
+    await expect(
+      handler(ctx, {
+        sessionId: 434159,
+        title: 'T',
+        head: 'feature',
+        base: 'main',
+        draft: false,
+        target: { host: 'github.com', repositoryPath: 'acme/other' },
+      }),
+    ).resolves.toEqual({ canonicalUrl: 'https://github.com/acme/repo/pull/9' })
+    expect(ops.create).toHaveBeenCalledWith(434159, {
+      title: 'T',
+      head: 'feature',
+      base: 'main',
+      draft: false,
+      target: { host: 'github.com', repositoryPath: 'acme/other' },
+    })
+
+    for (const invalid of [
+      {
+        sessionId: 434159,
+        title: 'T',
+        base: 'main',
+        draft: false,
+        target: { host: 'github.com', repositoryPath: 'acme/other' },
+      },
+      {
+        sessionId: 434159,
+        title: 'T',
+        head: 'feature',
+        draft: false,
+        target: { host: 'github.com', repositoryPath: 'acme/other' },
+      },
+      {
+        sessionId: 434159,
+        title: 'T',
+        head: 'feature',
+        base: 'main',
+        draft: false,
+        target: { host: '', repositoryPath: 'acme/other' },
+      },
+    ]) {
+      await expect(handler(ctx, invalid)).rejects.toMatchObject({ code: 'InvalidParams' })
+    }
   })
 
   it('accepts a list request, ignores unknown fields, and forwards the normalized input', async () => {

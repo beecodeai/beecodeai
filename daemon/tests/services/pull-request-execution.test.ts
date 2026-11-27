@@ -305,6 +305,53 @@ describe('pull request execution operations', () => {
     expect(seen).toEqual({ head: 'custom-head', base: 'custom-base' })
   })
 
+  it('creates an explicit cross-repo target without resolving it from the workdir repo', async () => {
+    const create = vi.fn(async () => ({ canonicalUrl: 'https://github.com/acme/other/pull/9' }))
+    const resolvePlatform = vi.fn(async (host: string) => ({ platform: 'github' as const, host }))
+    const createTarget = vi.fn(async () => {
+      throw new Error('must not resolve the target from the workdir repo')
+    })
+    const anchor = vi.fn(async () => ({ envHost: '', tokenHost: 'github.com' }))
+    const operations = createPullRequestExecutionOperations({
+      anchor,
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      resolvePlatform,
+      createTarget,
+      createRegistry: () => ({
+        resolve: () => null,
+        resolvePlatform: (platform) => ({
+          platform,
+          view: vi.fn(),
+          status: vi.fn(),
+          merge: vi.fn(),
+          create,
+        }),
+      }),
+    })
+
+    await expect(
+      operations.create(191146, {
+        title: 'Add',
+        draft: false,
+        head: 'feature',
+        base: 'main',
+        target: { host: 'github.com', repositoryPath: 'acme/other' },
+      }),
+    ).resolves.toEqual({ canonicalUrl: 'https://github.com/acme/other/pull/9' })
+    expect(createTarget).not.toHaveBeenCalled()
+    expect(anchor).toHaveBeenCalledWith('/tmp/session-1')
+    expect(resolvePlatform).toHaveBeenCalledWith('github.com', '/tmp/session-1')
+    expect(create).toHaveBeenCalledWith({
+      host: 'github.com',
+      repositoryPath: 'acme/other',
+      title: 'Add',
+      base: 'main',
+      head: 'feature',
+      draft: false,
+    })
+  })
+
   it('maps create target and command failures to PullRequestCreateFailed', async () => {
     const targetFailure = createPullRequestExecutionOperations({
       anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
@@ -780,6 +827,47 @@ describe('pull request anchor evidence', () => {
     )[2].env
     expect(env.GITLAB_TOKEN).toBeUndefined()
     expect('OAUTH_TOKEN' in env).toBe(false)
+  })
+
+  it('strips the env token for a cross-host explicit create target', async () => {
+    const command = vi.fn(async () => ({
+      succeeded: true,
+      exit_code: 0,
+      stdout: '{}',
+      stderr: '',
+      diagnostic: null,
+    }))
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor: anchorA,
+      resolvePlatform: async () => ({ platform: 'gitlab', host: 'gitlab.other.test' }),
+      createRegistry: ({ command: registryCommand }) => ({
+        resolve: () => null,
+        resolvePlatform: (platform) => ({
+          platform,
+          view: vi.fn(),
+          status: vi.fn(),
+          merge: vi.fn(),
+          create: async (input) => {
+            await registryCommand('glab', ['mr', 'create'], { env: { GITLAB_HOST: input.host } })
+            return { canonicalUrl: 'https://gitlab.other.test/acme/repo/-/merge_requests/9' }
+          },
+        }),
+      }),
+    })
+
+    await operations.create(1, {
+      title: 'T',
+      draft: false,
+      head: 'feature',
+      base: 'main',
+      target: { host: 'gitlab.other.test', repositoryPath: 'acme/repo' },
+    })
+    const env = (
+      command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    )[2].env
+    expect(env.GITLAB_TOKEN).toBeUndefined()
   })
 
   it('rejects a self-hosted ref in global mode when no env anchor exists', async () => {

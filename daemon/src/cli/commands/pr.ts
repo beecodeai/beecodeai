@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, invalidParams, parseTaskId } from '../runtime-services'
+import {
+  type CliCommandServices,
+  invalidParams,
+  parsePositiveId,
+  parseTaskId,
+} from '../runtime-services'
 
 /** pr list 行字段：CLI 消费的稳定投影，时间戳由 encodeOutput 统一归一。 */
 const PR_LIST_FIELDS = [
@@ -60,12 +65,13 @@ export function registerPullRequestCommands(program: Command, services: CliComma
     )
 
   pr.command('create')
-    .description('在当前任务的工作区创建变更')
+    .description('在当前任务的工作区或指定代码库创建变更')
     .requiredOption('--title <title>', '变更标题')
     .option('--body <text>', '变更描述')
     .option('--body-file <path>', '从文件读取描述')
-    .option('--base <branch>', '目标分支（默认远端默认分支）')
-    .option('--head <branch>', '源分支（默认当前分支）')
+    .option('--repo-id <id>', '在指定代码库创建变更（默认当前任务代码库）', parsePositiveId)
+    .option('--base <branch>', '目标分支（默认远端默认分支；指定 --repo-id 时取该代码库的分支）')
+    .option('--head <branch>', '源分支（默认当前分支；指定 --repo-id 时必填）')
     .option('--draft', '创建为草稿')
     .action(
       withErrorHandling(
@@ -73,16 +79,20 @@ export function registerPullRequestCommands(program: Command, services: CliComma
           title: string
           body?: string
           bodyFile?: string
+          repoId?: number
           base?: string
           head?: string
           draft?: boolean
         }) => {
           if (opts.body !== undefined && opts.bodyFile !== undefined)
             throw invalidParams('--body 与 --body-file 不能同时使用')
+          if (opts.repoId !== undefined && opts.head === undefined)
+            throw invalidParams('指定 --repo-id 时必须用 --head 指定源分支')
           const body = opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, 'utf8') : opts.body
           const result = await serverApiCall('pullRequest/create', {
             title: opts.title,
             ...(body === undefined ? {} : { body }),
+            ...(opts.repoId === undefined ? {} : { repoId: opts.repoId }),
             ...(opts.base === undefined ? {} : { base: opts.base }),
             ...(opts.head === undefined ? {} : { head: opts.head }),
             draft: Boolean(opts.draft),
@@ -93,7 +103,7 @@ export function registerPullRequestCommands(program: Command, services: CliComma
     )
     .addHelpText(
       'after',
-      '\n说明：在调用方 Session 所属任务的工作区创建变更；源分支必须已 push 到远端，不会自动 push。仅在 Agent Session 中可用。',
+      '\n说明：默认在调用方 Session 所属任务的工作区创建变更；指定 --repo-id 时在对应代码库创建变更（需用 --head 指定源分支，--base 默认取该代码库的分支）。源分支必须已 push 到远端，不会自动 push。仅在 Agent Session 中可用。',
     )
 
   pr.command('list')

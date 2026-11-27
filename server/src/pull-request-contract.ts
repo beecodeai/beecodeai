@@ -172,19 +172,33 @@ function positiveInteger(value: string | undefined): number | null {
   const number = Number(value)
   return Number.isSafeInteger(number) ? number : null
 }
+
+/**
+ * 解析 gitUrl 的平台仓库身份：http(s)/ssh/git URL 与 `user@host:path` scp 写法。
+ * 带协议的地址先按 URL 解析，SSH 端口属于 host 的一部分；本地路径、file://
+ * 与其它协议没有平台仓库身份，返回 null。
+ */
 export function repoIdentity(gitUrl: string): { host: string; path: string } | null {
-  const scp = gitUrl.match(/^[^@]+@([^:]+):(.+)$/)
-  let host: string, path: string
-  if (scp) {
-    host = scp[1] as string
-    path = scp[2] as string
-  } else
+  const value = gitUrl.trim()
+  let host: string
+  let path: string
+  if (value.includes('://')) {
+    let url: URL
     try {
-      const u = new URL(gitUrl)
-      host = u.host
-      path = u.pathname
+      url = new URL(value)
     } catch {
       return null
     }
-  return { host: host.toLowerCase(), path: path.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '') }
+    if (!['http:', 'https:', 'ssh:', 'git:'].includes(url.protocol)) return null
+    host = url.host
+    path = url.pathname
+  } else {
+    const scp = /^[^@/]+@([^:]+):(.+)$/.exec(value)
+    if (!scp) return null
+    host = scp[1] ?? ''
+    path = scp[2] ?? ''
+  }
+  const repositoryPath = path.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '')
+  if (host === '' || !repositoryPath.includes('/')) return null
+  return { host: host.toLowerCase(), path: repositoryPath }
 }

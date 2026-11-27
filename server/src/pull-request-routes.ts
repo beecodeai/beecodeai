@@ -1,10 +1,19 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { parse, type Register, stamp } from './business-shared.js'
+import { objectNotFound, parse, type Register, stamp } from './business-shared.js'
 import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
-import { computers, pullRequests, repos, sessions, taskEvents, tasks, users } from './db/schema.js'
+import {
+  computers,
+  pullRequests,
+  repos,
+  sessions,
+  taskEvents,
+  tasks,
+  teams,
+  users,
+} from './db/schema.js'
 import { isPrivilegedExecutorTask } from './privileged-executor.js'
 import {
   createdPullRequest,
@@ -543,6 +552,44 @@ function listTarget(
   return { host: identity.host, path }
 }
 
+type CreateRepoTarget = {
+  host: string
+  repositoryPath: string
+  head: string
+  base: string
+}
+
+/**
+ * `pr create --repo-id` 的目标解析：代码库记录 -> 平台 host + 仓库路径 + 默认分支。
+ * 读权限由 REPO_READ_SCOPE 统一判定；这里只处理可见性与仓库身份，不发平台请求。
+ */
+async function resolveCreateRepoTarget(
+  ctx: Parameters<RpcHandler>[0],
+  repoId: number,
+  head: string | undefined,
+  base: string | undefined,
+): Promise<CreateRepoTarget> {
+  if (head === undefined)
+    throw new RpcError('InvalidParams', '指定 --repo-id 时必须用 --head 指定源分支')
+  const [row] = await ctx.deps.db.orm
+    .select({ repo: repos, teamDeletedAt: teams.deletedAt, teamIsSystem: teams.isSystem })
+    .from(repos)
+    .innerJoin(teams, eq(teams.id, repos.teamId))
+    .where(eq(repos.id, repoId))
+    .limit(1)
+  if (!row || row.repo.deletedAt !== null || row.teamDeletedAt !== null || row.teamIsSystem)
+    objectNotFound('repo', repoId)
+  const repo = row.repo
+  if ((repo.repoType !== 'git' && repo.repoType !== 'builtin_gitea') || repo.gitUrl === null)
+    throw new RpcError('InvalidParams', '该代码库没有远端 Git 仓库，不能创建变更')
+  const identity = repoIdentity(repo.gitUrl)
+  if (!identity) throw new RpcError('InvalidParams', '该代码库没有远端 Git 仓库，不能创建变更')
+  const targetBase = base ?? repo.branch
+  if (targetBase === null || targetBase.trim() === '')
+    throw new RpcError('InvalidParams', '请用 --base 指定目标分支')
+  return { host: identity.host, repositoryPath: identity.path, head, base: targetBase }
+}
+
 const view: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -575,11 +622,18 @@ const create: RpcHandler = async (ctx, raw) => {
       base: z.string().trim().min(1).max(300).optional(),
       head: z.string().trim().min(1).max(300).optional(),
       draft: z.boolean(),
+      repoId: z.number().int().positive().optional(),
     }),
     raw,
   )
   if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
+  const target =
+    p.repoId === undefined
+      ? undefined
+      : await resolveCreateRepoTarget(ctx, p.repoId, p.head, p.base)
+  const head = target?.head ?? p.head
+  const base = target?.base ?? p.base
   const created = await daemonCall(
     ctx,
     current,
@@ -588,8 +642,11 @@ const create: RpcHandler = async (ctx, raw) => {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
       title: p.title,
       ...(p.body === undefined ? {} : { body: p.body }),
-      ...(p.base === undefined ? {} : { base: p.base }),
-      ...(p.head === undefined ? {} : { head: p.head }),
+      ...(base === undefined ? {} : { base }),
+      ...(head === undefined ? {} : { head }),
+      ...(target === undefined
+        ? {}
+        : { target: { host: target.host, repositoryPath: target.repositoryPath } }),
       draft: p.draft,
     },
     createdPullRequest,
