@@ -11,6 +11,7 @@ const EXPECTED_NON_NONE = new Set([
   'daemon/session/binding/get',
   'daemon/session/contextReset',
   'daemon/session/taskEventsCatchUp',
+  'pullRequest/create',
   'session/abandon',
   'session/close',
   'session/contextUsage',
@@ -85,6 +86,7 @@ describe('repo read scope registry', () => {
     expect(REPO_READ_SCOPE['task/get']).toEqual({ kind: 'task', param: 'id' })
     expect(REPO_READ_SCOPE['task/getEvents']).toEqual({ kind: 'task', param: 'taskId' })
     expect(REPO_READ_SCOPE['repo/get']).toEqual({ kind: 'repo', param: 'id' })
+    expect(REPO_READ_SCOPE['pullRequest/create']).toEqual({ kind: 'repo', param: 'repoId' })
     expect(REPO_READ_SCOPE['repo/setPinned']).toEqual({ kind: 'repo', param: 'id' })
     expect(REPO_READ_SCOPE['task/list']).toEqual({ kind: 'query-filtered' })
     expect(REPO_READ_SCOPE['repo/list']).toEqual({ kind: 'query-filtered' })

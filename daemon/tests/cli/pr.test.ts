@@ -62,6 +62,46 @@ describe('pr CLI', () => {
     expect(requests[0].request.headers.get('x-beecodeai-caller-session-id')).toBe('305925')
   })
 
+  it('routes pr create to an explicit repo with --repo-id and --head', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        '--json',
+        'pr',
+        'create',
+        '--title',
+        'T',
+        '--repo-id',
+        '7',
+        '--head',
+        'feature',
+        '--base',
+        'main',
+      ],
+      { canonicalUrl: 'https://github.com/acme/other/pull/1', snapshot: null },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toEqual({
+      title: 'T',
+      repoId: 7,
+      base: 'main',
+      head: 'feature',
+      draft: false,
+    })
+  })
+
+  it('rejects --repo-id without --head before HTTP', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['pr', 'create', '--title', 'T', '--repo-id', '7'],
+      { canonicalUrl: 'https://github.com/acme/other/pull/1' },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(requests).toEqual([])
+    expect(result.stderr).toContain('指定 --repo-id 时必须用 --head 指定源分支')
+  })
+
   it('fails before HTTP when task context is absent', async () => {
     const { result, requests } = await runWithJsonResponse(
       ['pr', 'view', '--url', 'https://github.com/acme/app/pull/12'],

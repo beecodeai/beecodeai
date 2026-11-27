@@ -139,7 +139,7 @@ export const REPO_READ_SCOPE = {
   'modelProvider/update': { kind: 'none' },
   'modelProvider/selfTest': { kind: 'none' },
   'oidc/ssoTicket': { kind: 'none' },
-  'pullRequest/create': { kind: 'none' },
+  'pullRequest/create': { kind: 'repo', param: 'repoId' },
   'pullRequest/list': { kind: 'none' },
   'pullRequest/listComputers': { kind: 'none' },
   'pullRequest/merge': { kind: 'none' },

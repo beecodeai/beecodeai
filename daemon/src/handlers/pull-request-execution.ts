@@ -22,14 +22,28 @@ const pullRequestRef = z.object({
 })
 
 const paramsSchema = z.object({ sessionId: sessionId.optional(), ref: pullRequestRef })
-const createParamsSchema = z.object({
-  sessionId,
-  title: z.string().trim().min(1).max(2_000),
-  body: z.string().max(200_000).optional(),
-  base: z.string().trim().min(1).max(300).optional(),
-  head: z.string().trim().min(1).max(300).optional(),
-  draft: z.boolean(),
+const createTargetSchema = z.object({
+  host: z.string().trim().min(1).max(300),
+  repositoryPath: z.string().trim().min(1).max(500),
 })
+
+const createParamsSchema = z
+  .object({
+    sessionId,
+    title: z.string().trim().min(1).max(2_000),
+    body: z.string().max(200_000).optional(),
+    base: z.string().trim().min(1).max(300).optional(),
+    head: z.string().trim().min(1).max(300).optional(),
+    draft: z.boolean(),
+    target: createTargetSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.target === undefined) return
+    if (value.head === undefined)
+      ctx.addIssue({ code: 'custom', path: ['head'], message: '显式目标需要 head' })
+    if (value.base === undefined)
+      ctx.addIssue({ code: 'custom', path: ['base'], message: '显式目标需要 base' })
+  })
 
 const listParamsSchema = z.object({
   sessionId,
@@ -94,6 +108,7 @@ export function createPullRequestExecutionHandlers(operations: PullRequestExecut
           ...(params.base === undefined ? {} : { base: params.base }),
           ...(params.head === undefined ? {} : { head: params.head }),
           draft: params.draft,
+          ...(params.target === undefined ? {} : { target: params.target }),
         }),
       )
     },

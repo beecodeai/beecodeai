@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { resolvePullRequestUrl } from '../../src/pull-request-contract.js'
+import { repoIdentity, resolvePullRequestUrl } from '../../src/pull-request-contract.js'
 
 type Ref = {
   platform: string
@@ -28,4 +28,22 @@ describe('pull request URL corpus', () => {
       expect(resolvePullRequestUrl(input)).toEqual(expected)
     },
   )
+})
+
+describe('git remote repository identity', () => {
+  it.each([
+    ['git@github.com:guyskk/winops.git', { host: 'github.com', path: 'guyskk/winops' }],
+    ['git@gitea.test:acme/repo.git', { host: 'gitea.test', path: 'acme/repo' }],
+    ['ssh://git@host:2222/acme/repo.git', { host: 'host:2222', path: 'acme/repo' }],
+    ['ssh://host:2222/acme/repo.git', { host: 'host:2222', path: 'acme/repo' }],
+    ['https://gitea.test:8443/acme/repo.git', { host: 'gitea.test:8443', path: 'acme/repo' }],
+    ['https://github.com/acme/repo', { host: 'github.com', path: 'acme/repo' }],
+    ['https://github.com/acme/repo.git/', { host: 'github.com', path: 'acme/repo' }],
+    ['file:///srv/repos/acme.git', null],
+    ['file://gitea.test/acme/repo.git', null],
+    ['/srv/repos/acme.git', null],
+    ['not a url', null],
+  ] as const)('resolves %s', (input, expected) => {
+    expect(repoIdentity(input)).toEqual(expected)
+  })
 })

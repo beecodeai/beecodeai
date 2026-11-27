@@ -52,6 +52,8 @@ export interface PullRequestCreateRequest {
   base?: string
   head?: string
   draft: boolean
+  /** 显式目标（pr create --repo-id）：由 Server 下发，指定时 head/base 必须同时提供。 */
+  target?: { host: string; repositoryPath: string }
 }
 
 export interface PullRequestExecutionDependencies {
@@ -150,6 +152,26 @@ export function createPullRequestExecutionOperations(
   }
   const resolveGlobal = async (ref: ResolvedPullRequestUrl) => resolveAt(undefined, ref)
   const createTarget = dependencies.createTarget ?? resolveCreateTarget
+  /** 显式目标不读工作区 git；平台仍按目标 host 解析（沿用 create/list 的 GitLab env 锚点规则）。 */
+  const explicitCreateTarget = async (
+    input: PullRequestCreateRequest,
+    workdir: string,
+  ): Promise<PullRequestCreateTarget> => {
+    const target = input.target
+    if (target === undefined || input.head === undefined || input.base === undefined)
+      throw new RpcError('InvalidParams', '指定 target 时必须提供 head 和 base')
+    const resolved = await (dependencies.resolvePlatform ?? resolvePullRequestPlatform)(
+      target.host,
+      workdir,
+    )
+    return {
+      host: resolved.host,
+      repositoryPath: target.repositoryPath,
+      platform: resolved.platform,
+      head: input.head,
+      base: input.base,
+    }
+  }
 
   return {
     async view(sessionId: number, ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
@@ -200,7 +222,10 @@ export function createPullRequestExecutionOperations(
       const workdir = await dependencies.resolveWorkdir(sessionId)
       let target: PullRequestCreateTarget
       try {
-        target = await createTarget(workdir, { head: input.head, base: input.base })
+        target =
+          input.target === undefined
+            ? await createTarget(workdir, { head: input.head, base: input.base })
+            : await explicitCreateTarget(input, workdir)
       } catch (error) {
         throw executionError('PullRequestCreateFailed', error)
       }

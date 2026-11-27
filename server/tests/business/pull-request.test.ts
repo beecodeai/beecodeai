@@ -258,6 +258,120 @@ it('rejects a malformed pullRequest/create request', async () => {
   expect(calls).toEqual([])
 })
 
+it('creates a PR in another readable repository with repoId and the configured base branch', async () => {
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","createdAt","updatedAt") VALUES (10,'CreateOther','git','https://github.com/acme/other.git','main',1,1)`,
+  )
+  const result = await rpc(
+    'pullRequest/create',
+    { title: 'Add feature', repoId: 10, head: 'feature', draft: false },
+    true,
+  )
+  expect(result.response.status).toBe(200)
+  expect(calls[0]).toEqual({
+    path: '/api/daemon/pullRequest/create',
+    body: {
+      sessionId: 1,
+      title: 'Add feature',
+      head: 'feature',
+      base: 'main',
+      target: { host: 'github.com', repositoryPath: 'acme/other' },
+      draft: false,
+    },
+  })
+})
+
+it('uses --base over the target repository branch when both are provided', async () => {
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","createdAt","updatedAt") VALUES (10,'CreateOther','git','https://github.com/acme/other.git','main',1,1)`,
+  )
+  await rpc(
+    'pullRequest/create',
+    { title: 'T', repoId: 10, head: 'feature', base: 'develop', draft: false },
+    true,
+  )
+  expect(calls[0]?.body).toMatchObject({ base: 'develop', head: 'feature' })
+})
+
+it('rejects repoId without head before contacting the daemon', async () => {
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","createdAt","updatedAt") VALUES (10,'CreateOther','git','https://github.com/acme/other.git','main',1,1)`,
+  )
+  const result = await rpc('pullRequest/create', { title: 'T', repoId: 10, draft: false }, true)
+  expect(result.response.status).toBe(400)
+  expect(result.body.code).toBe('InvalidParams')
+  expect(calls).toEqual([])
+})
+
+it('returns 400 when the target repository has no configured base branch', async () => {
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (11,'NoBranch','git','https://github.com/acme/nobranch.git',1,1)`,
+  )
+  const result = await rpc(
+    'pullRequest/create',
+    { title: 'T', repoId: 11, head: 'feature', draft: false },
+    true,
+  )
+  expect(result.response.status).toBe(400)
+  expect(result.body.message).toBe('请用 --base 指定目标分支')
+  expect(calls).toEqual([])
+})
+
+it('returns 400 for empty and local_path repositories', async () => {
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","createdAt","updatedAt") VALUES (12,'Empty','empty',1,1), (13,'Local','local_path',1,1)`,
+  )
+  for (const repoId of [12, 13]) {
+    const result = await rpc(
+      'pullRequest/create',
+      { title: 'T', repoId, head: 'feature', base: 'main', draft: false },
+      true,
+    )
+    expect(result.response.status).toBe(400)
+    expect(result.body.message).toBe('该代码库没有远端 Git 仓库，不能创建变更')
+  }
+  expect(calls).toEqual([])
+})
+
+it('returns 404 for deleted and system-team repositories', async () => {
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","deletedAt","createdAt","updatedAt") VALUES (14,'Deleted','git','https://github.com/acme/deleted.git','main',1,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (9001,1,'system-create',true,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","teamId","createdAt","updatedAt") VALUES (15,'SystemRepo','git','https://github.com/acme/system.git','main',9001,1,1)`,
+  )
+  for (const repoId of [14, 15]) {
+    const result = await rpc(
+      'pullRequest/create',
+      { title: 'T', repoId, head: 'feature', base: 'main', draft: false },
+      true,
+    )
+    expect(result.response.status).toBe(404)
+    expect(result.body.code).toBe('ObjectNotFound')
+  }
+  expect(calls).toEqual([])
+})
+
+it('returns 403 when the caller cannot read the target repository', async () => {
+  await target.client.query(
+    `INSERT INTO "teams" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (9002,999,'other-team',1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","teamId","createdAt","updatedAt") VALUES (16,'OtherTeam','git','https://github.com/acme/other-team.git','main',9002,1,1)`,
+  )
+  const result = await rpc(
+    'pullRequest/create',
+    { title: 'T', repoId: 16, head: 'feature', base: 'main', draft: false },
+    true,
+  )
+  expect(result.response.status).toBe(403)
+  expect(result.body.code).toBe('PermissionDenied')
+  expect(calls).toEqual([])
+})
+
 it('preserves an unavailable change-summary reason in the public DTO', async () => {
   summaryUnavailable = true
   const result = await rpc('pullRequest/view', { taskId: 1, url })
