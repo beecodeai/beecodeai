@@ -208,6 +208,8 @@ export const REPO_READ_SCOPE = {
   'user/setReadOnly': { kind: 'none' },
   'user/setSuperAdmin': { kind: 'none' },
   'workfile/create': { kind: 'session', param: 'sessionId' },
+  // 归属判定在 handler 内（与 workfile/read 共用 loadReadableWorkfile）。
+  'workfile/get': { kind: 'none' },
 } satisfies Record<ServerMethod, ReadScope>
 
 function positiveIntParam(value: unknown): number | undefined {

@@ -1,4 +1,4 @@
-import { open, realpath, stat } from 'node:fs/promises'
+import { type FileHandle, open, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, relative, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { RpcError } from '../errors'
@@ -23,6 +23,11 @@ export interface OpenedWorkfile {
   acceptRanges?: boolean
 }
 
+export interface CurrentWorkfile {
+  handle: FileHandle
+  sizeBytes: number
+}
+
 function isWithin(root: string, candidate: string): boolean {
   const path = relative(root, candidate)
   return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path)
@@ -30,6 +35,27 @@ function isWithin(root: string, candidate: string): boolean {
 
 function unavailable(): never {
   throw new RpcError('WorkfileUnavailable', '工作区文件不可用')
+}
+
+/**
+ * 打开当前 Workfile 文件并做统一校验：当前真实路径必须仍是校验时的规范路径，
+ * 且必须是普通文件。
+ *
+ * Daemon 读取（open）与 CLI 本机复制共用这一条判定，避免两边各写一套规则；
+ * 调用方拿到的是已经校验过的句柄，校验与读取是同一个文件。
+ */
+export async function openCurrentWorkfile(canonicalPath: string): Promise<CurrentWorkfile> {
+  const currentPath = await realpath(canonicalPath).catch(unavailable)
+  if (currentPath !== canonicalPath) unavailable()
+  const handle = await open(canonicalPath, 'r').catch(unavailable)
+  try {
+    const file = await handle.stat()
+    if (!file.isFile()) unavailable()
+    return { handle, sizeBytes: file.size }
+  } catch (error) {
+    await handle.close().catch(() => undefined)
+    throw error
+  }
 }
 
 export class WorkfileService {
@@ -54,15 +80,8 @@ export class WorkfileService {
    *   绝不取 Bun Blob 的 .size（它只反映请求区间长度、越界时不反映真实可读字节）。
    */
   async open(canonicalPath: string, range?: WorkfileRange): Promise<OpenedWorkfile> {
-    const currentPath = await realpath(canonicalPath).catch(unavailable)
-    if (currentPath !== canonicalPath) unavailable()
-
-    const handle = await open(canonicalPath, 'r').catch(unavailable)
+    const { handle, sizeBytes: size } = await openCurrentWorkfile(canonicalPath)
     try {
-      const file = await handle.stat()
-      if (!file.isFile()) unavailable()
-      const size = file.size
-
       if (range) {
         const end = Math.min(range.end, size - 1)
         if (range.start <= end) {
