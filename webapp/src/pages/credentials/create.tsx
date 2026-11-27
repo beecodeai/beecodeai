@@ -32,6 +32,7 @@ import {
   Switch,
   Textarea,
 } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { canDeleteCredential, canManageCredential } from '@/lib/permissions'
 import { errorText } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk/errors'
@@ -705,15 +706,14 @@ export function CredentialForm() {
         </DrawerContent>
       </Drawer>
 
-      <Drawer open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>删除「{name || '凭证'}」</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复；用到它的任务下次运行会拿不到。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        variant="confirm"
+        title={`删除「${name || '凭证'}」`}
+        description="删除后无法恢复；用到它的任务下次运行会拿不到。"
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -723,9 +723,17 @@ export function CredentialForm() {
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => setDeleteOpen(false)}
+              disabled={deleting}
+            >
+              取消
+            </Button>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

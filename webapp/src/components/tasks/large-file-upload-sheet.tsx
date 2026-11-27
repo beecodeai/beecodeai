@@ -9,11 +9,11 @@ import { Button } from '@/components/ui/button'
 import {
   Drawer,
   DrawerContent,
-  DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
+import { Modal } from '@/components/ui/modal'
 import {
   formatLargeFileUploadError,
   type LargeFileUploadJob,
@@ -118,47 +118,43 @@ export function LargeFileUploadConfirmSheet({
 }) {
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
   return (
-    <Drawer
+    <Modal
       open={open}
       onOpenChange={(next) => {
         if (!next) onCancel()
       }}
-    >
-      <DrawerContent aria-describedby={undefined}>
-        <DrawerHeader className="pb-1 text-center sm:text-center">
-          <DrawerTitle className="text-[17px]">上传大文件</DrawerTitle>
-          <DrawerDescription className="mt-1 text-[13px]">
-            已选 {files.length} 个 · 共 {formatBytes(totalBytes)}
-          </DrawerDescription>
-        </DrawerHeader>
-
-        <div className="max-h-[32vh] space-y-2 overflow-y-auto px-4 py-3">
-          {files.map((file) => (
-            <div
-              key={`${file.name}-${file.size}-${file.lastModified}`}
-              className="rounded-lg bg-[#F8F8F8] px-3 py-2.5"
-            >
-              <div className="break-all text-[13px] leading-5 text-[#1f2937]">{file.name}</div>
-              <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">
-                {formatBytes(file.size)}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <p className="px-4 text-[13px] leading-5 text-[#667085]">
-          文件保存到运行任务的电脑上，上传完成后加入输入框。
-        </p>
-
-        <DrawerFooter className="pt-2">
+      variant="confirm"
+      title="上传大文件"
+      description={`已选 ${files.length} 个 · 共 ${formatBytes(totalBytes)}`}
+      bodyClassName="px-0 py-0"
+      footer={
+        <>
           <Button className="h-11 w-full" onClick={onConfirm}>
             上传
           </Button>
           <Button variant="secondary" className="h-11 w-full" onClick={onCancel}>
             取消
           </Button>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
+        </>
+      }
+    >
+      <div className="max-h-[32vh] space-y-2 overflow-y-auto px-4 py-3">
+        {files.map((file) => (
+          <div
+            key={`${file.name}-${file.size}-${file.lastModified}`}
+            className="rounded-lg bg-[#F8F8F8] px-3 py-2.5"
+          >
+            <div className="break-all text-[13px] leading-5 text-[#1f2937]">{file.name}</div>
+            <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">
+              {formatBytes(file.size)}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <p className="px-4 text-[13px] leading-5 text-[#667085]">
+        文件保存到运行任务的电脑上，上传完成后加入输入框。
+      </p>
+    </Modal>
   )
 }

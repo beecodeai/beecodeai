@@ -42,6 +42,7 @@ import {
   Switch,
   Textarea,
 } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { canGovernRepo, canGovernTeam } from '@/lib/permissions'
 import type { RepoType } from '@/lib/schemas/repos-api'
@@ -1470,42 +1471,32 @@ export function RepoForm() {
         </DrawerContent>
       </Drawer>
 
-      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>删除「{repo.name}」</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              {isBuiltin ? (
-                syncTargetCount !== null && syncTargetCount > 0 ? (
-                  <>
-                    删除后无法恢复，以下开放任务会一并关闭；将停止该库全部 {syncTargetCount}{' '}
-                    个同步目标。目标平台上的旧令牌不会自动清除；在途的一次同步可能完成；停止失败则代码库不删除。
-                  </>
-                ) : syncTargetCount === 0 ? (
-                  <>删除后无法恢复，以下开放任务会一并关闭；该库当前没有同步目标。</>
-                ) : (
-                  <>
-                    删除后无法恢复，以下开放任务会一并关闭；删除时会先停止该库的全部同步目标，停止失败则代码库不删除。目标平台上的旧令牌不会自动清除。
-                  </>
-                )
-              ) : (
-                <>删除后无法恢复，以下开放任务会一并关闭；历史记录仍会保留。</>
-              )}
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4">
-            <DeletionImpactList
-              loading={impactLoading}
-              error={impactError}
-              sections={[
-                {
-                  title: '将关闭的开放任务',
-                  items: tasksAffectedByRepo(repo.id, Object.values(taskById)),
-                },
-              ]}
-            />
-          </div>
-          <DrawerFooter>
+      <Modal
+        open={deleteSheetOpen}
+        onOpenChange={setDeleteSheetOpen}
+        variant="confirm"
+        title={`删除「${repo.name}」`}
+        description={
+          isBuiltin ? (
+            syncTargetCount !== null && syncTargetCount > 0 ? (
+              <>
+                删除后无法恢复，以下开放任务会一并关闭；将停止该库全部 {syncTargetCount}{' '}
+                个同步目标。目标平台上的旧令牌不会自动清除；在途的一次同步可能完成；停止失败则代码库不删除。
+              </>
+            ) : syncTargetCount === 0 ? (
+              <>删除后无法恢复，以下开放任务会一并关闭；该库当前没有同步目标。</>
+            ) : (
+              <>
+                删除后无法恢复，以下开放任务会一并关闭；删除时会先停止该库的全部同步目标，停止失败则代码库不删除。目标平台上的旧令牌不会自动清除。
+              </>
+            )
+          ) : (
+            <>删除后无法恢复，以下开放任务会一并关闭；历史记录仍会保留。</>
+          )
+        }
+        bodyClassName="px-0 pb-0"
+        footer={
+          <>
             <Button
               variant="outline"
               size="lg"
@@ -1524,9 +1515,20 @@ export function RepoForm() {
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      >
+        <DeletionImpactList
+          loading={impactLoading}
+          error={impactError}
+          sections={[
+            {
+              title: '将关闭的开放任务',
+              items: tasksAffectedByRepo(repo.id, Object.values(taskById)),
+            },
+          ]}
+        />
+      </Modal>
     </PageLayout>
   )
 }

@@ -30,6 +30,7 @@ import {
   Slider,
   Textarea,
 } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { formatModelApi } from '@/lib/model-api-labels'
 import { isRuntimeSelectable, runtimeAvailabilityText } from '@/lib/runtime-availability'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
@@ -1194,27 +1195,15 @@ export function AgentForm() {
           onDelete={() => void openDeleteSheet()}
         />
 
-        <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
-          <DrawerContent>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>删除「{agent.name}」</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">
-                删除后无法恢复；历史任务、事件和对话仍会保留。
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="px-4">
-              <DeletionImpactList
-                loading={impactLoading}
-                error={impactError}
-                sections={[
-                  {
-                    title: '受影响的开放任务',
-                    items: tasksAffectedByAgent(agent.id, Object.values(taskById)),
-                  },
-                ]}
-              />
-            </div>
-            <DrawerFooter>
+        <Modal
+          open={deleteSheetOpen}
+          onOpenChange={setDeleteSheetOpen}
+          variant="confirm"
+          title={`删除「${agent.name}」`}
+          description="删除后无法恢复；历史任务、事件和对话仍会保留。"
+          bodyClassName="px-0 pb-0"
+          footer={
+            <>
               <Button
                 variant="destructive"
                 size="lg"
@@ -1223,9 +1212,23 @@ export function AgentForm() {
               >
                 {deleting ? '删除中…' : '删除'}
               </Button>
-            </DrawerFooter>
-          </DrawerContent>
-        </Drawer>
+              <Button variant="outline" size="lg" onClick={() => setDeleteSheetOpen(false)}>
+                取消
+              </Button>
+            </>
+          }
+        >
+          <DeletionImpactList
+            loading={impactLoading}
+            error={impactError}
+            sections={[
+              {
+                title: '受影响的开放任务',
+                items: tasksAffectedByAgent(agent.id, Object.values(taskById)),
+              },
+            ]}
+          />
+        </Modal>
 
         <AgentTestResultDrawer
           open={testDrawerOpen}

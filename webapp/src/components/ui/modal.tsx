@@ -111,6 +111,8 @@ export function Modal({
     // content 底部动作：两端都等宽占满整行（重置 / 应用各占一半），只有一个动作时全宽。
     // 不用分割线，靠 pt-4 留白和内容分开（弹层里用留白分组）。
     variant === 'content' && 'flex-row gap-3 pt-4 [&>button]:flex-1 [&>button]:w-auto',
+    // edit 底部动作：横排各占 50%、标准高度（h-11）、间距 8。
+    variant === 'edit' && 'flex-row gap-2 [&>button]:flex-1 [&>button]:w-auto',
   )
 
   const header = (

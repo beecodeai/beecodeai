@@ -34,11 +34,12 @@ function mockViewport(desktop: boolean) {
 }
 
 // Radix 在没有 DialogDescription 时会警告「Missing Description」；Modal 的 description 是
-// 可选插槽，不传就是没有，属于已知噪声，只屏蔽这一条。
+// 可选插槽，不传就是没有，属于已知噪声，只屏蔽这一条（其余 warning 照常输出）。
+const originalWarn = console.warn
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
     if (String(args[0]).includes('Missing `Description`')) return
-    console.warn(...args)
+    originalWarn(...args)
   })
 })
 
@@ -155,12 +156,33 @@ describe('Modal 手机关闭路径', () => {
   it('busy 时系统返回键不关闭', () => {
     mockViewport(false)
     const { onOpenChange } = renderModal({ variant: 'content', busy: true })
-    // busy 时 Drawer 的 onOpenChange 直接忽略
-    const consumed = consumeOverlayBack()
-    if (consumed) {
-      // handler 被调用但 Modal 内部忽略了 busy
-      expect(onOpenChange).not.toHaveBeenCalled()
-    }
+    // handler 一定注册（Drawer 打开就注册）；消费后 Modal 因 busy 忽略，不触发 onOpenChange。
+    expect(consumeOverlayBack()).toBe(true)
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('Modal 两层嵌套', () => {
+  it('返回键只关最上层，下层保持打开', () => {
+    mockViewport(false)
+    const parentClose = vi.fn()
+    const childClose = vi.fn()
+    render(
+      <>
+        <Modal open onOpenChange={parentClose} title="关闭任务">
+          父层
+        </Modal>
+        <Modal open onOpenChange={childClose} title="只读演示账号">
+          子层
+        </Modal>
+      </>,
+    )
+
+    act(() => {
+      expect(consumeOverlayBack()).toBe(true)
+    })
+    expect(childClose).toHaveBeenCalledWith(false)
+    expect(parentClose).not.toHaveBeenCalled()
   })
 })
 

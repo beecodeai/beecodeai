@@ -21,6 +21,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
@@ -398,28 +399,15 @@ export function ProviderForm() {
         </DrawerContent>
       </Drawer>
       {isEdit && (
-        <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
-          <DrawerContent>
-            <DrawerHeader className="text-left">
-              <DrawerTitle className="break-words leading-snug">删除「{detail?.name}」</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">
-                删除后，此模型配置不再显示，API Key 会被清空；引用它的智能体
-                会保留原配置，并在下次启动时失败。
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="px-4">
-              <DeletionImpactList
-                loading={impactLoading}
-                error={impactError}
-                sections={[
-                  {
-                    title: '引用此模型的智能体',
-                    items: id ? agentsAffectedByProvider(id, agents) : [],
-                  },
-                ]}
-              />
-            </div>
-            <DrawerFooter>
+        <Modal
+          open={deleteSheetOpen}
+          onOpenChange={setDeleteSheetOpen}
+          variant="confirm"
+          title={`删除「${detail?.name}」`}
+          description="删除后，此模型配置不再显示，API Key 会被清空；引用它的智能体会保留原配置，并在下次启动时失败。"
+          bodyClassName="px-0 pb-0"
+          footer={
+            <>
               <Button
                 variant="destructive"
                 size="lg"
@@ -429,9 +417,23 @@ export function ProviderForm() {
                 {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
                 {deleting ? '删除中…' : '删除'}
               </Button>
-            </DrawerFooter>
-          </DrawerContent>
-        </Drawer>
+              <Button variant="outline" size="lg" onClick={() => setDeleteSheetOpen(false)}>
+                取消
+              </Button>
+            </>
+          }
+        >
+          <DeletionImpactList
+            loading={impactLoading}
+            error={impactError}
+            sections={[
+              {
+                title: '引用此模型的智能体',
+                items: id ? agentsAffectedByProvider(id, agents) : [],
+              },
+            ]}
+          />
+        </Modal>
       )}
       <Drawer open={saveImpactOpen} onOpenChange={setSaveImpactOpen}>
         <DrawerContent>
