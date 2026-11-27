@@ -1,0 +1,180 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
+import { consumeOverlayBack } from '@/navigation/overlay-back'
+
+/**
+ * Modal 外壳的契约：
+ * - 三种变体的关闭出口（content 有 X，confirm / edit 没有）；
+ * - 关闭路径矩阵（点遮罩 / Esc / 返回键 / 拖拽，普通 / busy / maskClosable=false）；
+ * - 标题对齐与底部排布；
+ * - 初始焦点不落在危险按钮上。
+ *
+ * 不测 Radix / vaul 自身的焦点陷阱与滚动锁（它们有自己的测试）。
+ * 手机「点遮罩关闭」在 jsdom 里拿不到 vaul 的 outside 判定（依赖真实 pointer 序列），
+ * 由 Playwright 实测覆盖（见 PR 证据），这里只断言桌面「点遮罩不关」。
+ */
+
+function mockViewport(desktop: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: desktop && query === '(min-width: 768px)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  })
+}
+
+// Radix 在没有 DialogDescription 时会警告「Missing Description」；Modal 的 description 是
+// 可选插槽，不传就是没有，属于已知噪声，只屏蔽这一条。
+beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+    if (String(args[0]).includes('Missing `Description`')) return
+    console.warn(...args)
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  while (consumeOverlayBack()) {
+    // 清空覆盖层注册表，避免用例之间互相消费
+  }
+})
+
+function renderModal(props: Partial<React.ComponentProps<typeof Modal>> = {}) {
+  const onOpenChange = vi.fn()
+  const result = render(
+    <Modal open onOpenChange={onOpenChange} title="标题" {...props}>
+      内容
+    </Modal>,
+  )
+  return { onOpenChange, ...result }
+}
+
+describe('Modal 变体的关闭出口', () => {
+  it('content 渲染右上角 X', () => {
+    mockViewport(true)
+    renderModal({ variant: 'content' })
+    expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+
+  it('confirm 不渲染 X', () => {
+    mockViewport(true)
+    renderModal({ variant: 'confirm' })
+    expect(screen.queryByRole('button', { name: '关闭' })).toBeNull()
+  })
+
+  it('edit 不渲染 X', () => {
+    mockViewport(true)
+    renderModal({ variant: 'edit' })
+    expect(screen.queryByRole('button', { name: '关闭' })).toBeNull()
+  })
+
+  it('busy 时 X 禁用', () => {
+    mockViewport(true)
+    renderModal({ variant: 'content', busy: true })
+    expect(screen.getByRole('button', { name: '关闭' })).toBeDisabled()
+  })
+})
+
+describe('Modal 标题与底部排布', () => {
+  it('confirm 标题居中、footer 竖排全宽', () => {
+    mockViewport(true)
+    renderModal({ variant: 'confirm', footer: <Button>好的</Button> })
+    expect(screen.getByText('标题')).toHaveClass('text-center')
+    const footer = document.querySelector('footer')
+    expect(footer).toHaveClass('flex-col')
+  })
+
+  it('content 标题左对齐、footer 横排', () => {
+    mockViewport(true)
+    renderModal({ variant: 'content', footer: <Button>应用</Button> })
+    expect(screen.getByText('标题')).not.toHaveClass('text-center')
+    const footer = document.querySelector('footer')
+    expect(footer).toHaveClass('flex-row')
+  })
+
+  it('edit 标题居中', () => {
+    mockViewport(true)
+    renderModal({ variant: 'edit' })
+    expect(screen.getByText('标题')).toHaveClass('text-center')
+  })
+})
+
+describe('Modal 桌面关闭路径', () => {
+  it('点遮罩不关闭', () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'content' })
+    fireEvent.pointerDown(document.body)
+    fireEvent.mouseDown(document.body)
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('maskClosable=false 时点遮罩也不关闭', () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'content', maskClosable: false })
+    fireEvent.pointerDown(document.body)
+    fireEvent.mouseDown(document.body)
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('X 触发关闭', () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'content' })
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('Modal 手机关闭路径', () => {
+  it('busy 时点遮罩不关闭', () => {
+    mockViewport(false)
+    const { onOpenChange } = renderModal({ variant: 'content', busy: true })
+    fireEvent.pointerDown(document.body)
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('系统返回键关闭', () => {
+    mockViewport(false)
+    const { onOpenChange } = renderModal({ variant: 'content' })
+    act(() => {
+      expect(consumeOverlayBack()).toBe(true)
+    })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('busy 时系统返回键不关闭', () => {
+    mockViewport(false)
+    const { onOpenChange } = renderModal({ variant: 'content', busy: true })
+    // busy 时 Drawer 的 onOpenChange 直接忽略
+    const consumed = consumeOverlayBack()
+    if (consumed) {
+      // handler 被调用但 Modal 内部忽略了 busy
+      expect(onOpenChange).not.toHaveBeenCalled()
+    }
+  })
+})
+
+describe('Modal 初始焦点', () => {
+  it('打开时焦点进内容容器，不落第一个按钮', () => {
+    mockViewport(true)
+    const { container } = render(
+      <Modal open onOpenChange={vi.fn()} title="标题" footer={<Button>删除</Button>}>
+        内容
+      </Modal>,
+    )
+    const content = container.ownerDocument.querySelector('[role="dialog"]')
+    expect(content).toBeTruthy()
+    // 焦点应该在内容容器（tabIndex=-1）上，而不是 footer 的按钮
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: '删除' }))
+  })
+})

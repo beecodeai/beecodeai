@@ -4,15 +4,8 @@ import { useNavigate, useParams } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { errorText } from '@/lib/sdk'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import {
@@ -288,20 +281,21 @@ export function AccountDetail() {
 
       <AccountActionResultDrawer result={result} onClose={() => setResult(null)} />
 
-      <Drawer open={confirmation !== null} onOpenChange={(open) => !open && setConfirmation(null)}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>{confirmation ? confirmationTitle(confirmation.action) : ''}</DrawerTitle>
-            <DrawerDescription className="mt-2">
-              {confirmation
-                ? confirmationDescription(
-                    confirmation.action,
-                    confirmation.user.id === runtime.user?.id,
-                  )
-                : ''}
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={confirmation !== null}
+        onOpenChange={(open) => !open && setConfirmation(null)}
+        variant="confirm"
+        title={confirmation ? confirmationTitle(confirmation.action) : ''}
+        description={
+          confirmation
+            ? confirmationDescription(
+                confirmation.action,
+                confirmation.user.id === runtime.user?.id,
+              )
+            : ''
+        }
+        footer={
+          <>
             <Button
               variant={confirmation?.action === 'disable' ? 'destructive' : 'primary'}
               onClick={() => void confirmAction()}
@@ -311,9 +305,9 @@ export function AccountDetail() {
             <Button variant="outline" onClick={() => setConfirmation(null)}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

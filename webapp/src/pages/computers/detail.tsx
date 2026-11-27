@@ -14,15 +14,8 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
@@ -347,30 +340,21 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
         name={data.computer.name}
         onSave={(value) => data.rename(value)}
       />
-      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle className="break-words leading-snug">
-              删除「{data.computer.name}」
-            </DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复，这台电脑上的智能体会一并删除；历史任务和对话
-              保留，关联代码库仍保留原电脑配置。
-              {giteaEnabled ? '若配置过 Gitea 身份，请先清除，否则旧访问令牌仍然有效。' : ''}
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4">
-            <DeletionImpactList
-              loading={impactLoading}
-              error={impactError}
-              sections={[
-                { title: '将删除的智能体', items: impact.agents },
-                { title: '保留原绑定的代码库', items: impact.repos },
-                { title: '受影响的开放任务', items: impact.tasks },
-              ]}
-            />
-          </div>
-          <DrawerFooter>
+      <Modal
+        open={deleteSheetOpen}
+        onOpenChange={setDeleteSheetOpen}
+        variant="confirm"
+        busy={deleting}
+        title={`删除「${data.computer.name}」`}
+        description={
+          <>
+            删除后无法恢复，这台电脑上的智能体会一并删除；历史任务和对话
+            保留，关联代码库仍保留原电脑配置。
+            {giteaEnabled ? '若配置过 Gitea 身份，请先清除，否则旧访问令牌仍然有效。' : ''}
+          </>
+        }
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -380,9 +364,22 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button variant="outline" size="lg" onClick={() => setDeleteSheetOpen(false)}>
+              取消
+            </Button>
+          </>
+        }
+      >
+        <DeletionImpactList
+          loading={impactLoading}
+          error={impactError}
+          sections={[
+            { title: '将删除的智能体', items: impact.agents },
+            { title: '保留原绑定的代码库', items: impact.repos },
+            { title: '受影响的开放任务', items: impact.tasks },
+          ]}
+        />
+      </Modal>
       <UpgradeDrawer
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}

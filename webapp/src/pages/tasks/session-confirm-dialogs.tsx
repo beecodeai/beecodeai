@@ -4,14 +4,7 @@
  * 从 session-detail.tsx 中提取，减少页面文件行数。
  */
 import { Button } from '@/components/ui'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 
 interface SessionConfirmDialogsProps {
   showInterruptDialog: boolean
@@ -44,89 +37,95 @@ export function SessionConfirmDialogs({
 }: SessionConfirmDialogsProps) {
   return (
     <>
-      <Dialog open={showInterruptDialog} onOpenChange={setShowInterruptDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>中断对话</DialogTitle>
-            <DialogDescription>
-              确定要中断当前对话吗？中断后智能体将停止工作，但对话仍保持打开状态。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
+      <Modal
+        open={showInterruptDialog}
+        onOpenChange={setShowInterruptDialog}
+        variant="confirm"
+        busy={isInterrupting}
+        title="中断对话"
+        description="确定要中断当前对话吗？中断后智能体将停止工作，但对话仍保持打开状态。"
+        footer={
+          <>
             <Button
               variant="ghost"
-              className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
-              onClick={() => setShowInterruptDialog(false)}
-            >
-              取消
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full sm:w-auto bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-full"
+              size="lg"
+              className="bg-blue-50 text-blue-600 hover:bg-blue-100"
               onClick={handleInterrupt}
               disabled={isInterrupting}
             >
               {isInterrupting ? '中断中...' : '确认中断'}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showCloseDialog} onOpenChange={setShowCloseDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>关闭对话</DialogTitle>
-            <DialogDescription>
-              确定要关闭当前对话吗？关闭后对话将结束，无法再发送消息。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
             <Button
-              variant="ghost"
-              className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
-              onClick={() => setShowCloseDialog(false)}
+              variant="outline"
+              size="lg"
+              onClick={() => setShowInterruptDialog(false)}
+              disabled={isInterrupting}
             >
               取消
             </Button>
+          </>
+        }
+      />
+
+      <Modal
+        open={showCloseDialog}
+        onOpenChange={setShowCloseDialog}
+        variant="confirm"
+        busy={isClosing}
+        title="关闭对话"
+        description="确定要关闭当前对话吗？关闭后对话将结束，无法再发送消息。"
+        footer={
+          <>
             <Button
               variant="ghost"
-              className="w-full sm:w-auto bg-red-50 hover:bg-red-100 text-red-600 rounded-full"
+              size="lg"
+              className="bg-red-50 text-red-600 hover:bg-red-100"
               onClick={handleClose}
               disabled={isClosing}
             >
               {isClosing ? '关闭中...' : '确认关闭'}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showAbandonDialog} onOpenChange={setShowAbandonDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>重置对话</DialogTitle>
-            <DialogDescription>
-              确定要重置此对话吗？重置将清除当前对话记录，后续投递消息时会自动创建新对话。此操作不可撤销。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
             <Button
-              variant="ghost"
-              className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full"
-              onClick={() => setShowAbandonDialog(false)}
+              variant="outline"
+              size="lg"
+              onClick={() => setShowCloseDialog(false)}
+              disabled={isClosing}
             >
               取消
             </Button>
+          </>
+        }
+      />
+
+      <Modal
+        open={showAbandonDialog}
+        onOpenChange={setShowAbandonDialog}
+        variant="confirm"
+        busy={isAbandoning}
+        title="重置对话"
+        description="确定要重置此对话吗？重置将清除当前对话记录，后续投递消息时会自动创建新对话。此操作不可撤销。"
+        footer={
+          <>
             <Button
               variant="ghost"
-              className="w-full sm:w-auto bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-full"
+              size="lg"
+              className="bg-amber-50 text-amber-700 hover:bg-amber-100"
               onClick={handleAbandon}
               disabled={isAbandoning}
             >
               {isAbandoning ? '重置中...' : '确认重置'}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => setShowAbandonDialog(false)}
+              disabled={isAbandoning}
+            >
+              取消
+            </Button>
+          </>
+        }
+      />
     </>
   )
 }

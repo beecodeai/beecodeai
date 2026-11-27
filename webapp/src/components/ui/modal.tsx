@@ -1,0 +1,232 @@
+import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { ArrowLeft, X } from 'lucide-react'
+import * as React from 'react'
+import { useIsDesktop } from '@/hooks/use-media-query'
+import { cn } from '@/lib/utils'
+import { pushOverlayBackHandler } from '@/navigation/overlay-back'
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from './drawer'
+
+/**
+ * 弹层外壳：一个组件、两种平台外壳。
+ *
+ * - 桌面（≥ 768px）用居中对话框，遮罩盖满整个窗口；
+ * - 手机（< 768px）用底部抽屉，接 Android 返回键。
+ *
+ * 页面只声明「这是什么场景」，不写平台判断：
+ * - confirm：确认与公告（关闭任务、删除团队、只读提示、更新服务器、导出 PDF）。标题居中、
+ *   说明左对齐；按钮全宽上下排（主操作在上、取消在下）。没有选择时只有单个「好的」，同样全宽。
+ * - content：只读详情 / 筛选 / 设置。桌面右上角 X 关闭；底部只放该场景的动作（详情没有、
+ *   筛选是「重置 / 应用」）。手机底部抽屉靠遮罩 / 返回键 / 把手关闭。
+ * - edit：单字段编辑。标题居中；桌面整窗居中，手机锚在界面上部 12%（软键盘弹起时输入框不被遮挡）。
+ * 整页表单（添加同步目标、设备配对、备份导出）不是 Modal，走整页 + 左上返回。
+ *
+ * 关闭：
+ * - confirm / edit：不加右上角 X，底部必须有「取消 / 关闭」。
+ * - content：桌面右上角 X；手机底部抽屉，靠遮罩 / 返回键 / 把手关闭。
+ * 焦点：打开时焦点进弹层容器（不落在危险按钮上），关闭后回到触发元素。
+ * 提交中（busy）：遮罩、Esc、返回键都不关闭。
+ */
+export type ModalVariant = 'confirm' | 'content' | 'edit'
+
+interface ModalProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  variant?: ModalVariant
+  /** 提交中：禁止关闭 */
+  busy?: boolean
+  /**
+   * 点遮罩是否关闭。默认关闭（和 X 同义）；有未提交输入的弹层传 false，防误丢。
+   *
+   * 只拦「点遮罩」——拖拽 / 把手不受影响（vaul 的同名 dismissible 会一起禁掉拖拽，
+   * 那样手机只剩返回键能关，是出口陷阱，所以这里单独命名）。
+   * edit 变体固定为 false（输入框里的内容不能靠点外面丢掉）。
+   */
+  maskClosable?: boolean
+  title: React.ReactNode
+  description?: React.ReactNode
+  /** 标题/说明之后的自定义行（如错误行、阻塞原因、复制引用） */
+  headerExtra?: React.ReactNode
+  /** 头部左上返回按钮；用于「选择视图」返回上一层，关闭路径与取消一致 */
+  onBack?: () => void
+  /** 底部动作区；confirm / content 变体自动全宽排布 */
+  footer?: React.ReactNode
+  children?: React.ReactNode
+  className?: string
+  /** 内容区样式：默认带 24px 内边距；整幅内容（如分组自带 padding）传「px-0 py-0」 */
+  bodyClassName?: string
+}
+
+export function Modal({
+  open,
+  onOpenChange,
+  variant = 'content',
+  busy = false,
+  maskClosable = true,
+  title,
+  description,
+  headerExtra,
+  onBack,
+  footer,
+  children,
+  className,
+  bodyClassName,
+}: ModalProps) {
+  const desktop = useIsDesktop()
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const onOpenChangeRef = React.useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+  const busyRef = React.useRef(busy)
+  busyRef.current = busy
+  // 有输入/草稿的弹层不能靠点遮罩丢掉内容。
+  const canDismiss = maskClosable && variant !== 'edit'
+
+  // 桌面对话框与手机整页都不在 vaul 里，Android 返回键要在这里补：
+  // 关闭路径与「取消」完全一致，busy 时忽略。
+  const dialogShell = desktop || variant === 'edit'
+  React.useEffect(() => {
+    if (!open || !dialogShell) return
+    return pushOverlayBackHandler(() => {
+      if (!busyRef.current) onOpenChangeRef.current(false)
+    })
+  }, [open, dialogShell])
+
+  const handleOpenAutoFocus = (event: Event) => {
+    event.preventDefault()
+    contentRef.current?.focus()
+  }
+
+  // 手机底部抽屉的标题一律居中（与把手同一条中轴）；桌面对话框只有确认/公告类居中。
+  const drawerTitleClassName =
+    'text-center text-lg font-semibold leading-none tracking-tight text-foreground'
+  const dialogTitleClassName = cn(
+    'text-lg font-semibold leading-none tracking-tight text-foreground',
+    (variant === 'confirm' || variant === 'edit') && 'text-center',
+  )
+  // 说明一律左对齐：公告卡的标题、按钮居中，正文仍跟左线，长文本才好读。
+  const descriptionClassName = 'mt-3 text-left text-sm leading-6 text-muted-foreground'
+  const footerClassName = cn(
+    'flex flex-col',
+    variant === 'confirm' ? 'gap-3' : 'gap-2',
+    '[&>button]:w-full',
+    // content 底部动作：两端都等宽占满整行（重置 / 应用各占一半），只有一个动作时全宽。
+    // 不用分割线，靠 pt-4 留白和内容分开（弹层里用留白分组）。
+    variant === 'content' && 'flex-row gap-3 pt-4 [&>button]:flex-1 [&>button]:w-auto',
+  )
+
+  const header = (
+    Title: React.ComponentType<{ className?: string; children?: React.ReactNode }>,
+    Description: React.ComponentType<{ className?: string; children?: React.ReactNode }>,
+    titleClass: string,
+  ) => (
+    <>
+      {onBack && (
+        <button
+          type="button"
+          aria-label="返回"
+          onClick={onBack}
+          className="absolute left-4 top-5 flex size-9 items-center justify-center rounded-full text-foreground hover:bg-muted"
+        >
+          <ArrowLeft size={20} />
+        </button>
+      )}
+      <Title className={titleClass}>{title}</Title>
+      {description && <Description className={descriptionClassName}>{description}</Description>}
+      {headerExtra}
+    </>
+  )
+
+  const body = (
+    <>
+      {children && (
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-4', bodyClassName)}>
+          {children}
+        </div>
+      )}
+      {footer && (
+        <footer className={cn('shrink-0 px-6 pb-6 pt-2', footerClassName)}>{footer}</footer>
+      )}
+    </>
+  )
+
+  if (dialogShell) {
+    return (
+      <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+          <DialogPrimitive.Content
+            ref={contentRef}
+            tabIndex={-1}
+            onOpenAutoFocus={handleOpenAutoFocus}
+            // 桌面点遮罩不关：指针容易误点，弹层是焦点任务，出口是右上角 X / Esc / 底部按钮。
+            onPointerDownOutside={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}
+            onEscapeKeyDown={(event) => {
+              if (busy) event.preventDefault()
+            }}
+            className={cn(
+              'fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-background shadow-xl outline-none',
+              variant === 'content' ? 'max-w-3xl' : 'max-w-lg',
+              'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+              variant === 'edit' && 'max-md:top-[12%] max-md:translate-y-0',
+              className,
+            )}
+          >
+            {variant === 'content' && (
+              <DialogPrimitive.Close
+                aria-label="关闭"
+                disabled={busy}
+                className="absolute right-4 top-4 flex size-10 items-center justify-center rounded-full bg-muted text-foreground outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                <X size={18} />
+              </DialogPrimitive.Close>
+            )}
+            <DialogHeader
+              className={cn('relative shrink-0 px-6 pt-6', variant === 'confirm' && 'text-center')}
+            >
+              {header(DialogPrimitive.Title, DialogPrimitive.Description, dialogTitleClassName)}
+            </DialogHeader>
+            {body}
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+    )
+  }
+
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}
+      dismissible={!busy}
+    >
+      <DrawerContent
+        ref={contentRef}
+        tabIndex={-1}
+        onOpenAutoFocus={handleOpenAutoFocus}
+        onEscapeKeyDown={(event) => {
+          if (busy) event.preventDefault()
+        }}
+        // 只拦「点遮罩」：有草稿的弹层（canDismiss=false）不能靠点外面丢内容；
+        // 拖拽 / 把手仍然走 vaul 的 dismissible，保持可下滑关闭。
+        onPointerDownOutside={(event) => {
+          if (busy || !canDismiss) event.preventDefault()
+        }}
+        className="max-h-[85vh]"
+      >
+        <DrawerHeader
+          className={cn(
+            'relative shrink-0 px-6 pt-6',
+            variant === 'confirm' ? 'text-center' : 'text-left',
+          )}
+        >
+          {header(DrawerTitle, DrawerDescription, drawerTitleClassName)}
+        </DrawerHeader>
+        {body}
+      </DrawerContent>
+    </Drawer>
+  )
+}
+
+/** 弹层头部容器（仅在需要自定义结构时使用）。 */
+function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('flex flex-col', className)} {...props} />
+}
