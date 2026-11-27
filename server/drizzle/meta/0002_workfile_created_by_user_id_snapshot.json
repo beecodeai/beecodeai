@@ -1,6 +1,6 @@
 {
-  "id": "aa429e32-9b3c-4bb5-83de-037c0e3043ec",
-  "prevId": "f338f456-d3a8-4263-927f-bac91e3ae41b",
+  "id": "3bbce5de-0dd7-40d8-956e-619af7d23279",
+  "prevId": "aa429e32-9b3c-4bb5-83de-037c0e3043ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4087,6 +4087,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "createdByUserId": {
+          "name": "createdByUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "canonicalPath": {
           "name": "canonicalPath",

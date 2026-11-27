@@ -11,6 +11,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
+import { formatBytes } from '@/utils/format-bytes'
 
 interface ImageUploadSheetProps {
   open: boolean
@@ -18,11 +19,6 @@ interface ImageUploadSheetProps {
   onCancel: () => void
   /** original=true 时按原文件上传；否则 >1MiB 的 JPEG/PNG 压缩。 */
   onUpload: (original: boolean) => void
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 /**
@@ -82,7 +78,7 @@ export function ImageUploadSheet({ open, files, onCancel, onUpload }: ImageUploa
         <DrawerHeader className="pb-1 text-center sm:text-center">
           <DrawerTitle className="text-[17px]">上传图片</DrawerTitle>
           <DrawerDescription className="mt-1 text-[13px]">
-            已选 {count} {allImages ? '张' : '个'} · 共 {formatSize(totalBytes)}
+            已选 {count} {allImages ? '张' : '个'} · 共 {formatBytes(totalBytes)}
           </DrawerDescription>
         </DrawerHeader>
 

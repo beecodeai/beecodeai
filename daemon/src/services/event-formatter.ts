@@ -336,7 +336,7 @@ export function formatTaskEvent(
     | 'creatorUserId'
   >,
 ): string {
-  const event = normalizeTaskEvent(rawEvent)
+  const event: TaskEvent = normalizeTaskEvent(rawEvent)
   const time = formatTime(event.createdAt)
   // system 没有可标识的身份：标签/事件类型已经表达来源，author="system" 只是噪音。
   const authorValue =

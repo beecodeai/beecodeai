@@ -28,6 +28,10 @@ import { countResponseBody } from './response-byte-counter'
 import type { Router } from './router'
 import { classifyHandlerError, errorCodeToHttpStatus, makeHandlerCtx, RpcError } from './rpc'
 import { buildErrorBody, dispatchRpc, getClientIp, requestBodyBytes } from './rpc-http-handler'
+import {
+  WORKFILE_UPLOAD_CHUNK_MAX_BYTES,
+  WorkfileUploadService,
+} from './services/workfile-upload-service'
 import type { SessionRegistry } from './session/registry'
 import type { SessionManager } from './session-manager/session-manager'
 
@@ -44,6 +48,44 @@ export interface AppDeps {
     register: RegisterSnapshot
   }
   getComputerConfig?: () => ComputerConfig | null
+  /** 测试注入；缺省使用真实磁盘实现。 */
+  workfileUpload?: WorkfileUploadService
+}
+
+/** 大文件上传路由的错误出口：与 RPC 路由同一种 JSON 错误形状。 */
+function uploadErrorResponse(input: {
+  error: unknown
+  requestId: string
+  method: string
+  path: string
+  startedAt: number
+  reqBytes: number
+  inboundLogged: boolean
+}): Response {
+  const rpcError = input.error instanceof RpcError ? input.error : classifyHandlerError(input.error)
+  const internal = rpcError.code === 'InternalError'
+  const status = errorCodeToHttpStatus(rpcError.code)
+  const serialized = serializeJson(
+    buildErrorBody(rpcError.code, internal ? 'Internal error' : rpcError.message, rpcError.data),
+  )
+  if (!input.inboundLogged)
+    logHttpIn(input.requestId, input.method, input.path, input.reqBytes, undefined)
+  logHttpOut(
+    input.requestId,
+    input.method,
+    input.path,
+    status,
+    Date.now() - input.startedAt,
+    serialized.bytes,
+    serialized.text,
+    input.error instanceof Error && (internal || !(input.error instanceof RpcError))
+      ? input.error
+      : undefined,
+  )
+  return jsonResponse(serialized, {
+    status,
+    headers: { 'X-Request-Id': input.requestId },
+  })
 }
 
 export function buildApp(deps: AppDeps): Hono {
@@ -175,6 +217,150 @@ export function buildApp(deps: AppDeps): Hono {
   })
 
   // /api RPC routes
+  const uploadService = deps.workfileUpload ?? new WorkfileUploadService()
+
+  app.post('/api/daemon/workfile/upload/start', async (c) => {
+    const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
+    const startedAt = Date.now()
+    const path = new URL(c.req.url).pathname
+    const method = c.req.method
+    let reqBytes = requestBodyBytes(c.req.raw)
+    let inboundLogged = false
+    try {
+      authenticateComputerRequest(
+        c.req.raw.headers.get('authorization'),
+        deps.getComputerConfig?.() ?? null,
+      )
+      const parsed = await parseHonoJsonBody(c.req.raw)
+      reqBytes = parsed.bodyBytes
+      logHttpIn(requestId, method, path, reqBytes, getClientIp(c.req.raw))
+      inboundLogged = true
+      const raw = (parsed.body ?? {}) as Record<string, unknown>
+      const result = await uploadService.start(
+        Number(raw.taskId),
+        typeof raw.candidateName === 'string' ? raw.candidateName : '',
+      )
+      const serialized = serializeJson(result)
+      logHttpOut(
+        requestId,
+        method,
+        path,
+        200,
+        Date.now() - startedAt,
+        serialized.bytes,
+        serialized.text,
+      )
+      return jsonResponse(serialized, { status: 200, headers: { 'X-Request-Id': requestId } })
+    } catch (error) {
+      if (error instanceof BadRequestError) reqBytes = error.bodyBytes
+      return uploadErrorResponse({
+        error,
+        requestId,
+        method,
+        path,
+        startedAt,
+        reqBytes,
+        inboundLogged,
+      })
+    }
+  })
+
+  app.post('/api/daemon/workfile/upload/chunk', async (c) => {
+    const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
+    const startedAt = Date.now()
+    const path = new URL(c.req.url).pathname
+    const method = c.req.method
+    let reqBytes = requestBodyBytes(c.req.raw)
+    let inboundLogged = false
+    try {
+      authenticateComputerRequest(
+        c.req.raw.headers.get('authorization'),
+        deps.getComputerConfig?.() ?? null,
+      )
+      const url = new URL(c.req.url)
+      const rawOffset = url.searchParams.get('offset')
+      const bytes = new Uint8Array(await c.req.arrayBuffer())
+      reqBytes = bytes.byteLength
+      logHttpIn(requestId, method, path, reqBytes, getClientIp(c.req.raw))
+      inboundLogged = true
+      if (bytes.byteLength > WORKFILE_UPLOAD_CHUNK_MAX_BYTES)
+        throw new RpcError('PayloadTooLarge', '单个分片超过 8 MiB 上限')
+      const result = await uploadService.chunk(
+        Number(url.searchParams.get('taskId')),
+        url.searchParams.get('canonicalPath') ?? '',
+        rawOffset === null ? Number.NaN : Number(rawOffset),
+        bytes,
+      )
+      const serialized = serializeJson(result)
+      logHttpOut(
+        requestId,
+        method,
+        path,
+        200,
+        Date.now() - startedAt,
+        serialized.bytes,
+        serialized.text,
+      )
+      return jsonResponse(serialized, { status: 200, headers: { 'X-Request-Id': requestId } })
+    } catch (error) {
+      return uploadErrorResponse({
+        error,
+        requestId,
+        method,
+        path,
+        startedAt,
+        reqBytes,
+        inboundLogged,
+      })
+    }
+  })
+
+  app.post('/api/daemon/workfile/upload/cancel', async (c) => {
+    const requestId = c.req.raw.headers.get('X-Request-Id') ?? randomUUID()
+    const startedAt = Date.now()
+    const path = new URL(c.req.url).pathname
+    const method = c.req.method
+    let reqBytes = requestBodyBytes(c.req.raw)
+    let inboundLogged = false
+    try {
+      authenticateComputerRequest(
+        c.req.raw.headers.get('authorization'),
+        deps.getComputerConfig?.() ?? null,
+      )
+      const parsed = await parseHonoJsonBody(c.req.raw)
+      reqBytes = parsed.bodyBytes
+      logHttpIn(requestId, method, path, reqBytes, getClientIp(c.req.raw))
+      inboundLogged = true
+      const raw = (parsed.body ?? {}) as Record<string, unknown>
+      const result = await uploadService.cancel(
+        Number(raw.taskId),
+        typeof raw.canonicalPath === 'string' ? raw.canonicalPath : '',
+      )
+      const serialized = serializeJson(result)
+      logHttpOut(
+        requestId,
+        method,
+        path,
+        200,
+        Date.now() - startedAt,
+        serialized.bytes,
+        serialized.text,
+      )
+      return jsonResponse(serialized, { status: 200, headers: { 'X-Request-Id': requestId } })
+    } catch (error) {
+      if (error instanceof BadRequestError) reqBytes = error.bodyBytes
+      return uploadErrorResponse({
+        error,
+        requestId,
+        method,
+        path,
+        startedAt,
+        reqBytes,
+        inboundLogged,
+      })
+    }
+  })
+
   const handleRpcRoute = async (c: HonoContext) =>
     dispatchRpc(c, registry, router, (authorization) =>
       authenticateComputerRequest(authorization, deps.getComputerConfig?.() ?? null),

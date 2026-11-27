@@ -13,8 +13,17 @@
  */
 
 import { ImagePlus, KeyRound, Library, Loader2, Paperclip, RefreshCw, X } from 'lucide-react'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { toast } from 'sonner'
+import { useStore } from 'zustand'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types.js'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
@@ -32,6 +41,11 @@ import type {
   InlineAttachmentActions,
   InlineAttachmentPreviewItem,
 } from '@/components/tasks/inline-attachment-extensions.js'
+import { LargeFileUploadCard } from '@/components/tasks/large-file-upload-card.js'
+import {
+  LargeFileUploadConfirmSheet,
+  LargeFileUploadSheet,
+} from '@/components/tasks/large-file-upload-sheet.js'
 import {
   PASTE_CREDENTIAL_NAME,
   TemporaryCredentialForm,
@@ -39,8 +53,17 @@ import {
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modules/attachment.js'
 import { getClient } from '@/services/agent-client.js'
-import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
+import {
+  registerLargeFileDraftInserter,
+  useLargeFileUploadStore,
+} from '@/services/large-file-upload-store.js'
+import {
+  type TaskDraftAttachment,
+  type TaskDraftStore,
+  useTaskDraftStore,
+} from '@/services/task-draft-store.js'
 import { MAX_CREDENTIAL_FILE_BYTES } from '@/utils/credential-files'
+import { formatBytes } from '@/utils/format-bytes'
 import { openFileRef } from '@/utils/open-file-ref'
 import { isTouchPrimary } from '@/utils/platform'
 import { ImageAnnotateIcon } from './image-annotate-icon'
@@ -78,11 +101,6 @@ interface FailedUploadAttachment {
 }
 
 const MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
-
-function formatUploadBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 function readImagePreview(file: File): Promise<string> {
   return new Promise((resolve) => {
@@ -138,6 +156,8 @@ export interface TaskMessageEditorProps {
   inlineAttachments?: boolean
   /** 点内联项时打开预览（任务详情页传入现有 handlePreviewRequest） */
   onAttachmentPreview?: AttachmentPreviewRequestHandler
+  /** 大文件上传完成后没有挂载编辑器时，把引用写进这个任务的持久化草稿 */
+  draftStore?: TaskDraftStore
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -165,6 +185,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onInlineImageAnnotate,
       inlineAttachments = false,
       onAttachmentPreview,
+      draftStore,
     },
     ref,
   ) {
@@ -185,6 +206,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // 选中的图片里有 >1MiB 的 JPEG/PNG 时，先弹 sheet；确认前不插入、不上传
     const [pendingUpload, setPendingUpload] = useState<File[] | null>(null)
     const sheetSubmittingRef = useRef(false)
+    // >25 MiB 的文件先确认存到执行者电脑；确认后才进上传队列
+    const [pendingLargeFiles, setPendingLargeFiles] = useState<File[] | null>(null)
+    /** 同一次选择里小图先弹压缩确认时，大文件等这个抽屉关掉再确认，避免两层抽屉叠着 */
+    const deferredLargeFilesRef = useRef<File[]>([])
+    const [largeSheetJobId, setLargeSheetJobId] = useState<string | null>(null)
     // 分类 / 解码探测是 async 的：占位还没插进去前也要算「上传中」，否则发送快捷键会抢跑。
     const [inlinePreparing, setInlinePreparing] = useState(0)
 
@@ -201,6 +227,49 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const inlineFailedRef = useRef(new Set<string>())
     const inlineKeyRef = useRef(0)
     const [inlineCounts, setInlineCounts] = useState({ uploading: 0, failed: 0 })
+
+    // ── 大文件上传（模块级 store；切任务/切页面不中断）──
+    const largeFileJobs = useStore(useLargeFileUploadStore, (state) => state.jobs)
+    const enqueueLargeFiles = useLargeFileUploadStore((state) => state.enqueue)
+    const cancelLargeFile = useLargeFileUploadStore((state) => state.cancel)
+    const resumeLargeFile = useLargeFileUploadStore((state) => state.resume)
+    const retryLargeFile = useLargeFileUploadStore((state) => state.retry)
+    const setVisibleTask = useLargeFileUploadStore((state) => state.setVisibleTask)
+
+    const taskLargeFiles = useMemo(
+      () =>
+        inlineAttachments && taskId
+          ? Object.values(largeFileJobs).filter(
+              (job) => job.taskId === taskId && job.status !== 'ready',
+            )
+          : [],
+      [inlineAttachments, largeFileJobs, taskId],
+    )
+    const largeSheetJob = largeSheetJobId ? largeFileJobs[largeSheetJobId] : undefined
+
+    // 挂载期间登记「完成后追加到编辑器末尾」；卸载后回落到持久化草稿。
+    useEffect(() => {
+      if (!inlineAttachments || !taskId) return
+      return registerLargeFileDraftInserter(taskId, ({ ref, name }) => {
+        const editor = editorRef.current
+        if (!editor) return false
+        editor.appendWorkfileRef(ref, name)
+        return true
+      })
+    }, [inlineAttachments, taskId])
+
+    // 这个任务的卡片可见时失败不再弹 toast；离开任务页才提示一次。
+    useEffect(() => {
+      if (!inlineAttachments || !taskId) return
+      setVisibleTask(taskId)
+      return () => setVisibleTask(null)
+    }, [inlineAttachments, taskId, setVisibleTask])
+
+    // 任务完成（ready 后等插入草稿）或 job 被移除时，抽屉跟着关掉。
+    useEffect(() => {
+      const job = largeSheetJobId ? largeFileJobs[largeSheetJobId] : undefined
+      if (largeSheetJobId && (!job || job.status === 'ready')) setLargeSheetJobId(null)
+    }, [largeFileJobs, largeSheetJobId])
 
     const syncInlineCounts = useCallback(() => {
       setInlineCounts({
@@ -715,12 +784,32 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       fileInputRef.current?.click()
     }, [])
 
+    /** 小图压缩确认关掉后，再把同一批里的大文件交给「上传大文件」确认抽屉。 */
+    const openDeferredLargeFiles = useCallback(() => {
+      const deferred = deferredLargeFilesRef.current
+      deferredLargeFilesRef.current = []
+      if (deferred.length > 0) setPendingLargeFiles(deferred)
+    }, [])
+
     const addFiles = useCallback(
       async (files: File[]) => {
-        if (inlineAttachments) {
+        if (!inlineAttachments) {
+          await uploadFiles(files)
+          return
+        }
+        // 没有 taskId 时无法 start（Server 需要任务才能确定执行者电脑），保持原有上限拒绝。
+        if (!taskId) {
+          await uploadInline(files, { original: false })
+          return
+        }
+        // >25 MiB 一律走大文件，不压缩；小文件仍走原来的内联上传 / 压缩确认。
+        const smallFiles = files.filter((file) => file.size <= ATTACHMENT_MAX_BYTES)
+        const largeFiles = files.filter((file) => file.size > ATTACHMENT_MAX_BYTES)
+
+        if (smallFiles.length > 0) {
           // 格式本身压不了（GIF/WebP/SVG/HEIC/TIFF/PSD 等）且 >1MiB：只提示一次，仍传原图。
           if (
-            files.some(
+            smallFiles.some(
               (file) =>
                 file.size > IMAGE_COMPRESS_THRESHOLD_BYTES &&
                 isImageFile(file) &&
@@ -730,32 +819,55 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             toast.info('此格式暂不支持压缩，已上传原图')
           }
           // 选中的图里有 >1MiB 的 JPEG/PNG：先让用户确认压缩 / 原图，确认前不插节点。
-          if (files.some(shouldCompressImage)) {
+          if (smallFiles.some(shouldCompressImage)) {
             sheetSubmittingRef.current = false
-            setPendingUpload(files)
+            setPendingUpload(smallFiles)
+            deferredLargeFilesRef.current = largeFiles
             return
           }
-          await uploadInline(files, { original: false })
-          return
+          await uploadInline(smallFiles, { original: false })
         }
-        await uploadFiles(files)
+
+        if (largeFiles.length > 0) setPendingLargeFiles(largeFiles)
       },
-      [inlineAttachments, uploadFiles, uploadInline],
+      [inlineAttachments, taskId, uploadFiles, uploadInline],
     )
 
     const cancelPendingUpload = useCallback(() => {
       sheetSubmittingRef.current = false
       setPendingUpload(null)
-    }, [])
+      openDeferredLargeFiles()
+    }, [openDeferredLargeFiles])
     const confirmPendingUpload = useCallback(
       (original: boolean) => {
         if (sheetSubmittingRef.current) return
         sheetSubmittingRef.current = true
         const files = pendingUpload
         setPendingUpload(null)
+        openDeferredLargeFiles()
         if (files) void uploadInline(files, { original })
       },
-      [pendingUpload, uploadInline],
+      [openDeferredLargeFiles, pendingUpload, uploadInline],
+    )
+
+    const confirmLargeUpload = useCallback(() => {
+      const files = pendingLargeFiles
+      setPendingLargeFiles(null)
+      if (!files || !taskId) return
+      // 没有挂载编辑器时（发送中 / 页面已离开）写进这个任务的持久化草稿。
+      enqueueLargeFiles(taskId, files, draftStore ?? useTaskDraftStore)
+    }, [draftStore, enqueueLargeFiles, pendingLargeFiles, taskId])
+
+    const cancelLargeUpload = useCallback(() => {
+      setPendingLargeFiles(null)
+    }, [])
+
+    const handleCancelLargeJob = useCallback(
+      (jobId: string) => {
+        cancelLargeFile(jobId)
+        setLargeSheetJobId(null)
+      },
+      [cancelLargeFile],
     )
 
     const handleImageChange = useCallback(
@@ -1042,7 +1154,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // ── Rendering ──
 
     const hasAttachments =
-      attachments.length > 0 || uploadingAttachments.length > 0 || failedUploads.length > 0
+      attachments.length > 0 ||
+      uploadingAttachments.length > 0 ||
+      failedUploads.length > 0 ||
+      taskLargeFiles.length > 0
 
     return (
       <div
@@ -1129,7 +1244,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                       )}
                     </span>
                     {att.size !== undefined && (
-                      <span className="text-[9px] text-[#888]">{formatUploadBytes(att.size)}</span>
+                      <span className="text-[9px] text-[#888]">{formatBytes(att.size)}</span>
                     )}
                     {att.status === 'staged-temporary-credential' && (
                       <KeyRound
@@ -1167,7 +1282,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     <Loader2 size={20} className="text-white animate-spin" />
                   </div>
                   <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">
-                    {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
+                    {formatBytes(att.loaded)}/{formatBytes(att.size)}
                   </span>
                   <button
                     type="button"
@@ -1193,7 +1308,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     <Loader2 size={20} className="text-white animate-spin" />
                   </div>
                   <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">
-                    {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
+                    {formatBytes(att.loaded)}/{formatBytes(att.size)}
                   </span>
                   <button
                     type="button"
@@ -1218,6 +1333,13 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 <RefreshCw size={16} />
                 <span className="truncate w-full px-1">重试</span>
               </button>
+            ))}
+            {taskLargeFiles.map((job) => (
+              <LargeFileUploadCard
+                key={job.id}
+                job={job}
+                onOpen={() => setLargeSheetJobId(job.id)}
+              />
             ))}
           </div>
         )}
@@ -1339,6 +1461,26 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             files={pendingUpload}
             onCancel={cancelPendingUpload}
             onUpload={confirmPendingUpload}
+          />
+        )}
+
+        {inlineAttachments && pendingLargeFiles !== null && (
+          <LargeFileUploadConfirmSheet
+            open
+            files={pendingLargeFiles}
+            onCancel={cancelLargeUpload}
+            onConfirm={confirmLargeUpload}
+          />
+        )}
+
+        {inlineAttachments && largeSheetJob && (
+          <LargeFileUploadSheet
+            open
+            job={largeSheetJob}
+            onClose={() => setLargeSheetJobId(null)}
+            onCancel={() => handleCancelLargeJob(largeSheetJob.id)}
+            onResume={() => resumeLargeFile(largeSheetJob.id)}
+            onRetry={() => retryLargeFile(largeSheetJob.id)}
           />
         )}
 

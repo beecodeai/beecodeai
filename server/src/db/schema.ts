@@ -747,6 +747,9 @@ export const workfiles = pgTable(
     computerId: integer('computerId').notNull(),
     sourceTaskId: integer('sourceTaskId').notNull(),
     sourceAgentId: integer('sourceAgentId').notNull(),
+    // 上传人（Human=userId；Agent=其 Computer owner，和 attachments.createdByUserId 同款）。
+    // 旧行为 null（45208 之前没有这列，也不回填）。
+    createdByUserId: integer('createdByUserId'),
     canonicalPath: text('canonicalPath').notNull(),
     filename: text('filename').notNull(),
     extension: text('extension').notNull(),

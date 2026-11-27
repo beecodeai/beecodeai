@@ -27,6 +27,7 @@ import { registerTaskRoutes } from './task-routes.js'
 import { registerTeamRoutes } from './team-routes.js'
 import { registerTransientRoutes } from './transient-routes.js'
 import { registerWorkfileRoutes } from './workfile-routes.js'
+import { registerWorkfileUploadRoutes } from './workfile-upload-routes.js'
 import { registerWorkflowRoutes } from './workflow-routes.js'
 export function registerBusinessRoutes(register: (method: string, handler: RpcHandler) => void) {
   for (const add of [
@@ -58,6 +59,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerTransientRoutes,
     registerPullRequestRoutes,
     registerWorkfileRoutes,
+    registerWorkfileUploadRoutes,
   ])
     add(register)
   if (process.env.BEECODEAI_SERVER_ENV === 'acceptance') registerAcceptanceFaultRoutes(register)

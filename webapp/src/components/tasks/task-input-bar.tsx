@@ -65,6 +65,7 @@ import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useCredentialStore } from '@/services/credential-store.js'
+import { useLargeFileUploadStore } from '@/services/large-file-upload-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import {
   getTaskDraftStore,
@@ -357,6 +358,25 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   const setDraft = useStore(draftStore, (s) => s.setDraft)
   const setDraftAgentChanges = useStore(draftStore, (s) => s.setDraftAgentChanges)
   const clearDraft = useStore(draftStore, (s) => s.clearDraft)
+  const markLargeFileSending = useLargeFileUploadStore((s) => s.markSending)
+  const flushLargeFiles = useLargeFileUploadStore((s) => s.flushCompleted)
+
+  // 大文件上传不参与 isUploading：发送、审批照常。但要告诉上传队列「当前正在发送」，
+  // 完成的引用等这次发送结束（clearDraft 之后）再插入草稿。
+  useEffect(() => {
+    markLargeFileSending(taskId, sending)
+    if (!sending) flushLargeFiles(taskId)
+  }, [flushLargeFiles, markLargeFileSending, sending, taskId])
+
+  // 离开任务页不再有发送屏障：已经完成的引用直接写持久化草稿，不丢。
+  useEffect(
+    () => () => {
+      markLargeFileSending(taskId, false)
+      flushLargeFiles(taskId)
+    },
+    [flushLargeFiles, markLargeFileSending, taskId],
+  )
+
   const computers = useComputerStore((s) => s.computers)
   const users = useUserStore((s) => s.users)
   const getUser = useUserStore((s) => s.getUser)
@@ -738,6 +758,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             annotating={annotation !== null || screenshotBusy}
             onInlineImageAnnotate={openAnnotation}
             onAttachmentPreview={onAttachmentPreview}
+            draftStore={draftStore}
             belowAttachments={
               agentChanges.length > 0 ? (
                 <div className="flex items-center gap-2 pt-2 overflow-x-auto">

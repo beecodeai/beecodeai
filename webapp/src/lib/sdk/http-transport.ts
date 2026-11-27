@@ -338,6 +338,81 @@ export class HttpClient {
       xhr.send(formData)
     })
   }
+
+  /**
+   * POST 原始字节（application/octet-stream），用 XHR 以便读上传进度与单独设超时。
+   *
+   * 大文件分片用：body 是 Blob，服务端按 query 里的 offset 追加写入。
+   * 非 2xx 的 JSON body 走和普通请求同一个 #errorFromValue，
+   * 所以 409 的 UploadOffsetMismatch（含 data.receivedBytes）能原样拿到。
+   */
+  async postBytesWithProgress<T = unknown>(
+    method: string,
+    query: URLSearchParams,
+    body: Blob,
+    options?: {
+      onProgress?: (loaded: number, total: number) => void
+      signal?: AbortSignal
+      timeoutMs?: number
+      auth?: RequestAuthOptions
+    },
+  ): Promise<T> {
+    const url = this.url(method, query)
+    const requestId = generateRequestId()
+    const authContext = await this.#authHeaders(options?.auth)
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', url)
+      xhr.timeout = options?.timeoutMs ?? this.#timeoutMs
+      xhr.setRequestHeader('X-Request-Id', requestId)
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+      for (const [name, value] of Object.entries(authContext.headers))
+        xhr.setRequestHeader(name, value)
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) options?.onProgress?.(event.loaded, event.total)
+      }
+      const abort = () => xhr.abort()
+      options?.signal?.addEventListener('abort', abort, { once: true })
+      const cleanup = () => options?.signal?.removeEventListener('abort', abort)
+      xhr.onerror = () => {
+        cleanup()
+        reject(new SdkError('Upload network error', 0, 'NetworkError'))
+      }
+      xhr.onabort = () => {
+        cleanup()
+        reject(new SdkError('Upload cancelled', 0, 'Aborted'))
+      }
+      xhr.ontimeout = () => {
+        cleanup()
+        reject(new SdkError(`Upload timeout: ${url}`, 408, 'Timeout'))
+      }
+      xhr.onload = () => {
+        cleanup()
+        let responseBody: unknown
+        try {
+          responseBody = xhr.responseText ? JSON.parse(xhr.responseText) : undefined
+        } catch {
+          responseBody = xhr.responseText
+        }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          const sdkError =
+            this.#errorFromValue(responseBody, xhr.status) ??
+            new SdkError(`HTTP ${xhr.status}`, xhr.status, 'HttpError')
+          this.#handleHumanSessionInvalid(sdkError, authContext.sessionCredential)
+          reject(sdkError)
+          return
+        }
+        resolve(responseBody as T)
+      }
+      if (options?.signal?.aborted) {
+        // UNSENT 状态下 xhr.abort() 不会触发 onabort，必须直接 reject，否则 Promise 永远挂着。
+        cleanup()
+        reject(new SdkError('Upload cancelled', 0, 'Aborted'))
+        return
+      }
+      xhr.send(body)
+    })
+  }
 }
 
 /**

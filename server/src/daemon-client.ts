@@ -293,6 +293,73 @@ export class DaemonClient {
     this.recordSuccess(computerId)
     return response
   }
+  /**
+   * 大文件分片：原始字节 POST，超时必须 ≥ 客户端的 180 秒转发等待（默认 30 秒不够）。
+   * query 里的 canonicalPath 会被 percent-encode，中文路径不会进 header。
+   */
+  async uploadChunk(
+    computerId: number,
+    input: { taskId: number; canonicalPath: string; offset: number },
+    body: Uint8Array,
+    requestId: string,
+    externalSignal?: AbortSignal,
+  ): Promise<{ receivedBytes: number }> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 180_000)
+    const query = new URLSearchParams({
+      taskId: String(input.taskId),
+      canonicalPath: input.canonicalPath,
+      offset: String(input.offset),
+    })
+    let response: Response
+    try {
+      response = await this.transport.fetcherFor(computerId)(
+        `${daemonUrl('workfile/upload/chunk')}?${query.toString()}`,
+        {
+          method: 'POST',
+          redirect: 'error',
+          signal: externalSignal
+            ? AbortSignal.any([controller.signal, externalSignal])
+            : controller.signal,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'x-request-id': requestId,
+          },
+          body,
+        },
+      )
+    } catch (error) {
+      if (controller.signal.aborted)
+        throw new DaemonClientError('DaemonTimeout', 'Daemon request timed out')
+      if (externalSignal?.aborted) throw error
+      throw new DaemonClientError('ComputerOffline', 'Daemon is unreachable', {
+        cause: String(error),
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+    let json: unknown
+    try {
+      json = await response.json()
+    } catch {
+      throw invalidDaemonResponse(computerId, 'workfile/upload/chunk', 'invalid JSON')
+    }
+    if (!response.ok) {
+      const daemonError = errorResponse.safeParse(json)
+      if (!daemonError.success)
+        throw invalidDaemonResponse(computerId, 'workfile/upload/chunk', 'invalid error body')
+      throw new DaemonClientError('DaemonRpcError', daemonError.data.message, {
+        status: response.status,
+        ...daemonError.data,
+      })
+    }
+    const parsed = z.object({ receivedBytes: z.number().int().nonnegative() }).safeParse(json)
+    if (!parsed.success)
+      throw invalidDaemonResponse(computerId, 'workfile/upload/chunk', 'invalid success response')
+    this.recordSuccess(computerId)
+    return parsed.data
+  }
+
   private async call<T>(
     computerId: number,
     action: string,

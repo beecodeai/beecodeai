@@ -59,6 +59,10 @@ import {
   readServerDeployment,
 } from './server-deployment.js'
 import { readWorkfileBinary } from './workfile-binary.js'
+import {
+  handleWorkfileUploadChunk,
+  WORKFILE_UPLOAD_CHUNK_MAX_BYTES,
+} from './workfile-upload-routes.js'
 export interface AppDeps {
   deps: ServerDependencies
   router: Router
@@ -330,6 +334,66 @@ export function buildApp({
       result.text,
     )
     return result.response
+  })
+  app.post('/api/workfile/upload/chunk', async (ctx) => {
+    const start = Date.now()
+    const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+    const method = 'workfile/upload/chunk'
+    const path = ctx.req.path
+    let reqBytes = requestBytes(ctx.req.raw)
+    let inboundLogged = false
+    try {
+      const authorization = ctx.req.header('authorization')
+      const requestAuth = await authenticateRpcRequest(deps, method, audienceOf(method), {
+        ...(authorization === undefined ? {} : { authorization }),
+        ...(ctx.req.raw.headers.has('x-beecodeai-caller-session-id')
+          ? { callerSession: ctx.req.header('x-beecodeai-caller-session-id') ?? '' }
+          : {}),
+      })
+      if (!ctx.req.header('content-type')?.startsWith('application/octet-stream'))
+        throw new RpcError('InvalidParams', '分片上传需要 application/octet-stream')
+      const url = new URL(ctx.req.url)
+      const rawOffset = url.searchParams.get('offset')
+      const body = new Uint8Array(await ctx.req.arrayBuffer())
+      reqBytes = body.byteLength
+      logHttpIn(requestId, 'POST', path, reqBytes)
+      inboundLogged = true
+      if (body.byteLength === 0 || body.byteLength > WORKFILE_UPLOAD_CHUNK_MAX_BYTES)
+        throw new RpcError(
+          body.byteLength === 0 ? 'InvalidParams' : 'PayloadTooLarge',
+          '单个分片必须在 1 字节到 8 MiB 之间',
+        )
+      const handlerCtx = makeHandlerCtx(
+        deps,
+        requestId,
+        requestAuth,
+        ctx.req.header(CLIENT_IP_HEADER),
+        ctx.req.header(REQUEST_ORIGIN_HEADER),
+      )
+      const result = await handleWorkfileUploadChunk(handlerCtx, {
+        taskId: Number(url.searchParams.get('taskId')),
+        workfileRef: url.searchParams.get('workfileRef') ?? '',
+        offset: rawOffset === null ? Number.NaN : Number(rawOffset),
+        body,
+        signal: ctx.req.raw.signal,
+      })
+      const response = jsonResult(result, 200, requestId)
+      logHttpOut(requestId, 'POST', path, 200, Date.now() - start, response.bytes)
+      return response.response
+    } catch (error) {
+      if (!inboundLogged) logHttpIn(requestId, 'POST', path, reqBytes)
+      const rpcError = publicRpcError(error, requestId, path)
+      const status = rpcError.httpStatus ?? errorCodeToHttpStatus(rpcError.code)
+      const response = jsonResult(
+        rpcError.data === undefined
+          ? { code: rpcError.code, message: rpcError.message }
+          : { code: rpcError.code, message: rpcError.message, data: rpcError.data },
+        status,
+        requestId,
+      )
+      logHttpOut(requestId, 'POST', path, status, Date.now() - start, response.bytes, response.text)
+      return response.response
+    }
   })
   app.post('/api/*', async (ctx) => {
     const start = Date.now()
