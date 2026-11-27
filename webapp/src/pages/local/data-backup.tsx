@@ -166,25 +166,30 @@ export function DataBackupDialog({
     }
   }, [open, status])
 
+  // 恢复服务中、正在取消时，X / 底部 / 返回键都不能再发起取消。
+  const canCancel = status?.phase !== 'restoring' && !cancelling
+
   // 系统返回键和底部动作一致：表单关闭、进度弹取消确认、结果关闭。
   useEffect(() => {
     if (!open) return
     return pushOverlayBackHandler(() => {
       if (view === 'progress') {
-        if (!cancelling) setConfirmCancel(true)
+        if (!canCancel) return
+        setConfirmCancel(true)
         return
       }
       onClose()
     })
-  }, [open, view, cancelling, onClose])
+  }, [open, view, canCancel, onClose])
 
   const close = useCallback(() => {
-    if (view === 'progress' && !cancelling) {
+    if (view === 'progress') {
+      if (!canCancel) return
       setConfirmCancel(true)
       return
     }
     onClose()
-  }, [view, cancelling, onClose])
+  }, [view, canCancel, onClose])
 
   const start = useCallback(async () => {
     if (submitting) return
@@ -248,6 +253,7 @@ export function DataBackupDialog({
               size="icon"
               className="absolute left-2 size-11"
               aria-label="关闭"
+              disabled={!canCancel}
               onClick={close}
             >
               <X size={20} />
@@ -522,7 +528,12 @@ export function DataBackupDialog({
         description="取消会删除未写完的半成品，服务会自动恢复。"
         footer={
           <>
-            <Button variant="destructive" size="lg" onClick={() => void cancelExport()}>
+            <Button
+              variant="destructive"
+              size="lg"
+              disabled={!canCancel}
+              onClick={() => void cancelExport()}
+            >
               取消导出
             </Button>
             <Button variant="secondary" size="lg" onClick={() => setConfirmCancel(false)}>
