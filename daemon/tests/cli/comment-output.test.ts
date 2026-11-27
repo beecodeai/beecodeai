@@ -297,7 +297,7 @@ describe('comment create CLI output', () => {
     expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
   })
 
-  it('普通评论 @ 用户的 hint 说明这是一条呈报', async () => {
+  it('普通评论 @ 用户的 hint 说明这是普通呈报、不改变阶段', async () => {
     const { result } = await runWithJsonResponse(
       [
         '--json',
@@ -314,7 +314,7 @@ describe('comment create CLI output', () => {
     const hint = JSON.parse(result.stdout).hint as string
     expect(
       hint.startsWith(
-        '这是一条呈报；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。',
+        '这是一条普通呈报，不改变阶段；reviewer accept（没有独立 reviewer 时自己 accept）即为审查通过。',
       ),
     ).toBe(true)
     expect(hint.endsWith(COMMENT_CREATE_REMINDER)).toBe(true)
