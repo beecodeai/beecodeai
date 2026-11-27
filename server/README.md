@@ -64,6 +64,8 @@ V1 permits one active Server process. PostgreSQL and Meilisearch are external de
 
 Workfile 使用 `mention://workfile/<computerId>/<fileId>.<ext>` 引用 Agent execution workdir 中的实时文件。Server 只保存 owner Computer、创建来源、canonical path 和安全展示文件名，不保存正文、大小、hash 或可用状态。`GET /api/workfile/<computerId>/<fileId>.<ext>` 每次请求 owner Daemon 打开当前文件并直接流式中转；等待 Daemon 响应头沿用 `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS`，收到响应头后不再施加 JSON RPC 总时限，调用方取消会继续取消上游读取。
 
+`POST /api/workfile/get`（电脑令牌，与正文读取的电脑令牌分支同一归属判定）返回 Workfile 资源元数据：与 `workfile/create` 同一份视图，另在调用方就是文件所属电脑时带 `canonicalPath`。它不调用 Daemon、不读文件，CLI 同机下载据此直接复制本机文件，正文不经过 Server。
+
 
 ## Container
 

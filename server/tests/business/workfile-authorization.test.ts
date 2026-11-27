@@ -169,6 +169,70 @@ async function insertSession(computerId: number, taskId: number, agentId: number
   return Number(row!.id)
 }
 
+describe('workfile/get computer metadata', () => {
+  async function createWorkfile(): Promise<string> {
+    const created = await rpc(tokenA, 'workfile/create', {
+      sessionId: sessionA,
+      candidatePath: '/work/task/report.md',
+    })
+    expect(created.status).toBe(200)
+    return String(created.body.workfileRef)
+  }
+
+  it('returns the resource view plus canonicalPath to the owning computer without reading the file', async () => {
+    const ref = await createWorkfile()
+    const result = await agentRpc(computerA, sessionA, 'workfile/get', { ref })
+    expect(result.status).toBe(200)
+    expect(result.body).toMatchObject({
+      computerId: computerA.id,
+      sourceTaskId: taskA,
+      sourceAgentId: agentA,
+      filename: 'report.md',
+      extension: 'md',
+      workfileRef: ref,
+      mediaType: 'text/markdown; charset=utf-8',
+      canonicalPath: '/work/task/report.md',
+    })
+    // 只发生过创建时的 validate：元数据查询不读文件。
+    expect(daemonRequests).toEqual([DAEMON_VALIDATE])
+  })
+
+  it('hides canonicalPath from another computer of the same owner', async () => {
+    const ref = await createWorkfile()
+    const result = await agentRpc(computerB, sessionB, 'workfile/get', { ref })
+    expect(result.status).toBe(200)
+    expect(result.body.workfileRef).toBe(ref)
+    expect(result.body).not.toHaveProperty('canonicalPath')
+    expect(daemonRequests).toEqual([DAEMON_VALIDATE])
+  })
+
+  it('rejects a Human credential because the method is computer-only', async () => {
+    const ref = await createWorkfile()
+    const result = await rpc(tokenA, 'workfile/get', { ref })
+    expect(result.status).toBe(401)
+    expect(result.body.code).toBe('CredentialAudienceMismatch')
+  })
+
+  it('rejects a reference that does not match the stored metadata', async () => {
+    const ref = await createWorkfile()
+    const mismatched = ref.replace(/\.md$/, '.txt')
+    const result = await agentRpc(computerA, sessionA, 'workfile/get', { ref: mismatched })
+    expect(result.status).toBe(409)
+    expect(result.body.code).toBe('WorkfileReferenceMismatch')
+  })
+
+  it('reports WorkfileUnavailable when the source task is closed', async () => {
+    const ref = await createWorkfile()
+    await target.client.query('UPDATE "tasks" SET "status"=\'closed\' WHERE "id"=$1', [taskA])
+    const result = await agentRpc(computerA, sessionA, 'workfile/get', { ref })
+    expect(result.status).toBe(404)
+    expect(result.body).toMatchObject({
+      code: 'WorkfileUnavailable',
+      message: '任务已关闭，工作区文件已失效',
+    })
+  })
+})
+
 describe('workfile/create caller authorization', () => {
   it('rejects a non-owner human without calling the daemon or writing a row', async () => {
     const result = await rpc(tokenB, 'workfile/create', {

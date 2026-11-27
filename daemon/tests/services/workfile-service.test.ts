@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { WorkfileService } from '../../src/services/workfile-service'
+import { openCurrentWorkfile, WorkfileService } from '../../src/services/workfile-service'
 
 const root = resolve('tmp', 'workfile-service-test')
 
@@ -77,6 +77,36 @@ describe('WorkfileService', () => {
     rmSync(canonicalPath)
     symlinkSync(outside, canonicalPath)
     await expect(workfiles.open(canonicalPath)).rejects.toMatchObject({
+      code: 'WorkfileUnavailable',
+    })
+  })
+
+  it('opens the validated current file for callers that copy it', async () => {
+    const workdir = join(root, 'workdir')
+    const path = join(workdir, 'copy.txt')
+    const outside = join(root, 'outside.txt')
+    mkdirSync(workdir, { recursive: true })
+    writeFileSync(path, 'bytes')
+    writeFileSync(outside, 'outside')
+
+    const opened = await openCurrentWorkfile(path)
+    try {
+      expect(opened.sizeBytes).toBe(5)
+      expect(await opened.handle.readFile('utf8')).toBe('bytes')
+    } finally {
+      await opened.handle.close()
+    }
+
+    await expect(openCurrentWorkfile(join(workdir, 'missing.txt'))).rejects.toMatchObject({
+      code: 'WorkfileUnavailable',
+    })
+    await expect(openCurrentWorkfile(workdir)).rejects.toMatchObject({
+      code: 'WorkfileUnavailable',
+    })
+
+    rmSync(path)
+    symlinkSync(outside, path)
+    await expect(openCurrentWorkfile(path)).rejects.toMatchObject({
       code: 'WorkfileUnavailable',
     })
   })

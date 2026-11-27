@@ -204,6 +204,7 @@ export const METHOD_POLICY = {
   'user/setReadOnly': { audience: 'superadmin', gate: 'superadmin' },
   'user/setSuperAdmin': { audience: 'superadmin', gate: 'superadmin' },
   'workfile/create': { audience: 'human-or-agent', gate: 'none' },
+  'workfile/get': { audience: 'computer', gate: 'none' },
   // 动态入口
   'acceptance/terminateWorker': { audience: 'human', gate: 'human' },
   'acceptance/terminateDaemon': { audience: 'human', gate: 'human' },

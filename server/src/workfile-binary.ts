@@ -1,16 +1,13 @@
 import { Readable } from 'node:stream'
 import type { ReadableStreamDefaultReader as NodeReadableStreamDefaultReader } from 'node:stream/web'
-import { eq } from 'drizzle-orm'
 import { type BinaryResult, emptyBinaryStream } from './binary-result.js'
 import { parseByteRange } from './byte-range.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
-import { computers, workfiles } from './db/schema.js'
 import { resolveKnownContentType, resolveSampleContentType } from './mime-resolver.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { assertWorkfileReadable } from './workfile-access.js'
-import { parseWorkfileRef, workfileLocationMatches } from './workfile-ref.js'
+import { loadReadableWorkfile } from './workfile-access.js'
 
 /** 未知扩展名 Workfile 的正文探测窗口（与 Git buffer_is_binary 一致）。 */
 const WORKFILE_PROBE_LIMIT_BYTES = 8000
@@ -275,26 +272,7 @@ export async function readWorkfileBinary(
   actor: RepoReadActor,
   options: ReadWorkfileOptions = {},
 ): Promise<BinaryResult> {
-  const location = parseWorkfileRef(value)
-  const [row] = await ctx.deps.db.orm
-    .select({
-      workfile: workfiles,
-      tokenHash: computers.tokenHash,
-      deletedAt: computers.deletedAt,
-      ownerUserId: computers.ownerUserId,
-    })
-    .from(workfiles)
-    .leftJoin(computers, eq(computers.id, workfiles.computerId))
-    .where(eq(workfiles.id, location.id))
-  if (!row) throw new RpcError('ObjectNotFound', '工作区文件不存在')
-  // 归属先于 ref 元数据/离线态：非成员不借 409/503 差异探知他人 workfile。
-  await assertWorkfileReadable(
-    ctx.deps.db.orm,
-    { ownerUserId: row.ownerUserId, sourceTaskId: row.workfile.sourceTaskId },
-    actor,
-  )
-  if (!workfileLocationMatches(row.workfile, location))
-    throw new RpcError('WorkfileReferenceMismatch', '工作区文件引用与元数据不一致')
+  const row = await loadReadableWorkfile(ctx.deps.db.orm, value, actor)
   if (row.deletedAt !== null || !row.tokenHash)
     throw new RpcError('ComputerOffline', '工作区文件所在电脑离线')
 
