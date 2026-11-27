@@ -14,6 +14,29 @@
 
 主机版启动本机 Server 与 Daemon，需要前台服务、通知与唤醒锁；这部分见 `ServerRuntimeService` 与「本机服务器」页的「后台运行」卡。两版差异由 edition 决定，不是用户设置。
 
+## 主机版：数据存在哪、怎么备份
+
+主机版的全部数据都在 App 私有目录 `/data/user/0/<包名>/files/data` 下：PostgreSQL 数据目录 `home/pgdata`、附件 `attachments`、会话与接入器 `daemon/`、服务端身份与密钥（`server-secret`、`server-id`、`bootstrap-code`、`host-mode`）。**卸载 App 或清除数据会把这些全部删掉**，系统没有卸载前提醒的钩子。
+
+「本机」页的「数据备份」卡提供一键导出：
+
+- 备份包含：`pg_dump` 逻辑备份、附件、会话消息（`daemon/beecodeai-dev.db` 与 `session-stores/`）、服务端密钥、`home/.ssh`。
+- 不包含：运行环境、搜索索引、构建缓存、日志、任务工作区（代码 clone）和任务级凭证文件；恢复后工作区需要重新拉取。
+- 文件写到手机公共下载目录 `下载/BeecodeAI/backup-<yyyyMMdd-HHmm>.enc`，用 OpenSSL 兼容的 AES-256-CBC（PBKDF2-HMAC-SHA256，200000 次）加密；密码不保存。
+- 导出会先停本机服务与接入器，导出结束后恢复；正在运行的任务会被中断。
+- 卸载 App 不会删除公共下载目录里的备份文件。
+
+恢复不在产品内：App 读不到公共下载目录里的文件。需要恢复时由内部工具或测试/调试包按下面的命令处理（只证明备份内容完整，不代表正式包有用户可自助恢复的入口）：
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
+  -in backup-20261126-1500.enc -out backup.tar.gz
+tar xzf backup.tar.gz
+# 停 App 后恢复 postgres.dump 与文件，再启动 App
+```
+
+代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（导出与加密）、`LocalRuntimePlugin.java`（`backupExport` / `backupStatus` / `backupCancel`）、`ServerRuntimeService.java`（导出期间的前台通知与 `START_STICKY` 空 intent 分支）、`webapp/src/pages/local/data-backup.tsx`（界面）。
+
 ## Tailscale 网络
 
 Tailscale 在 Android 上以系统 `VpnService` 运行。设备深度休眠、切换网络或 Tailscale 自身重连时，隧道可能短暂不可用。此时从后台回到 App：

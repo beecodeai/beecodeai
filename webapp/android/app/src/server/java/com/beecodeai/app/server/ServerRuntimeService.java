@@ -305,6 +305,73 @@ public class ServerRuntimeService extends Service {
         refreshNotification();
     }
 
+    /**
+     * 导出的第一步：停接入器和 Server，保留本服务与前台通知。
+     *
+     * 不能调 stopDaemon()：它在本机服务器已经 idle 时会 stopSelf，导出就没宿主了。
+     * 也不调 stopRuntime() 之后依赖 refreshNotification——idle 时它不比原来更好。
+     */
+    static void prepareForBackup() {
+        cancelled = true;
+        stopDaemonProcess(instance);
+        if (!DAEMON_UNCONFIGURED.equals(daemonState)) daemonState = DAEMON_STOPPED;
+        killChildren();
+        markStopped();
+        // waitForPort 以 cancelled 作为中止信号；停完旧进程要复位，否则导出里的数据库启动会立刻被判超时。
+        cancelled = false;
+        setBackupNotification("正在导出备份 · 停止服务");
+    }
+
+    /** 导出期间给单独起的 PostgreSQL 用；停库时连同其它子进程一起收。 */
+    static void startDatabaseForBackup() throws Exception {
+        ServerRuntimeService service = instance;
+        if (service == null) throw new IllegalStateException("本机服务没有运行");
+        // 先把上一次导出可能残留的 PG 收掉，等端口真空出来再起，避免两个 postmaster 抢 5432。
+        killChildren();
+        service.waitForPortClosed(5432, 10_000);
+        File root = RuntimeInstaller.runtimeDir(service);
+        File dataRoot = new File(service.getFilesDir(), "data");
+        try (FileOutputStream log = new FileOutputStream(new File(dataRoot, "backup.log"), true)) {
+            writeLog(log, "$ postgres for backup");
+            service.startPostgres(root, dataRoot, log);
+        }
+        if (!service.waitForPort("127.0.0.1", 5432, 60_000)) {
+            throw new java.io.IOException("数据库启动超时");
+        }
+    }
+
+    static void stopDatabaseForBackup() {
+        killChildren();
+        ServerRuntimeService service = instance;
+        if (service != null) service.waitForPortClosed(5432, 10_000);
+    }
+
+    /** 导出中把前台通知换成导出文案；渠道和 ID 与正常运行时相同。 */
+    static void setBackupNotification(String text) {
+        ServerRuntimeService service = instance;
+        if (service == null) return;
+        service.startForeground(NOTIFICATION_ID, service.notification(text));
+    }
+
+    static void setBackupRestoring(boolean restoring) {
+        backupRestoring = restoring;
+    }
+
+    /** 导出结束后要恢复的常规通知文案；null 表示没有可显示的运行状态。 */
+    static String normalNotificationText() {
+        if (STATE_RUNNING.equals(state) && hasDaemon()) return "本机服务器和接入器运行中";
+        if (hasDaemon() || DAEMON_STARTING.equals(daemonState)) return "接入器运行中";
+        if (STATE_RUNNING.equals(state)) return "服务已启动";
+        if (STATE_INSTALLING.equals(state)) {
+            return detail == null || detail.isEmpty() ? "正在准备运行环境…" : detail;
+        }
+        return null;
+    }
+
+    static boolean isServiceAlive() {
+        return instance != null;
+    }
+
     /** 是否有接入器在跑（或正在启动）：服务是它的宿主，不能随便销毁。 */
     public static boolean hasDaemon() {
         return daemonProcess != null || daemonStarting || daemonAdoptedPid > 0;
@@ -397,6 +464,8 @@ public class ServerRuntimeService extends Service {
     }
     /** 用户停止后，正在跑的自检/初始化不再把状态改回就绪。 */
     private static volatile boolean cancelled;
+    /** 导出收尾阶段：通知保持「正在导出备份 · 恢复服务」，不被启动过程覆盖。 */
+    private static volatile boolean backupRestoring;
 
     private static void killChildren() {
         List<Process> children;
@@ -451,6 +520,12 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // 系统因进程被杀重启前台服务时 intent 为空。上次导出没走完就先收口，
+        // 不要让 START_STICKY 把服务器自动拉起来（和启动页「不自动拉起」的规则一致）。
+        if (intent == null && BackupJob.onSystemRestart(this)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         // 接入模式：这台手机只当接入器用，任何启动请求都不能把本机服务器拉起来。
         // 系统重启前台服务（intent 为空）也走这里；用户点过停止的服务已被 stopSelf 结束，不会被拉回。
         if (HostMode.DAEMON.equals(HostMode.read(this))) {
@@ -464,7 +539,7 @@ public class ServerRuntimeService extends Service {
             new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
             return START_STICKY;
         }
-        // 已在运行/安装中：重复 start 不重跑 runtime（MainActivity 每次创建都会调 start()），
+        // 已在运行/安装中：重复 start 不重跑 runtime（只有用户点「启动服务」才调 start()），
         // 但前台通知要恢复成当前阶段，不能退回「正在准备运行环境…」。
         if (ACTION_START_DAEMON.equals(intent == null ? null : intent.getAction())) {
             // 只跑接入器：不启动 PG / Menu / Server，也不用等运行环境。
@@ -501,6 +576,10 @@ public class ServerRuntimeService extends Service {
     }
 
     private void updateNotification() {
+        if (backupRestoring) {
+            startForeground(NOTIFICATION_ID, notification("正在导出备份 · 恢复服务"));
+            return;
+        }
         String text;
         if (STATE_RUNNING.equals(state) && hasDaemon()) {
             text = "本机服务器和接入器运行中";
@@ -788,6 +867,7 @@ public class ServerRuntimeService extends Service {
             if (cancelled || failIfServerExited(server)) return;
             startDaemon(root, dataRoot, log, true);
             state = STATE_RUNNING;
+            BackupJob.onServerRunning(this);
             detail = "服务已启动" + (searchReady && !searchDown ? "" : " · 搜索不可用");
             writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
@@ -1322,6 +1402,24 @@ public class ServerRuntimeService extends Service {
     private String publicUrl() {
         String url = LocalAddresses.primary(this);
         return url == null ? "http://127.0.0.1:9630" : url;
+    }
+
+    /** 等端口真正释放：destroyForcibly 返回时系统还要回收进程，立刻重起会撞端口。 */
+    private void waitForPortClosed(int port, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress("127.0.0.1", port), 300);
+            } catch (Exception closed) {
+                return;
+            }
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     private boolean waitForPort(String host, int port, long timeoutMs) throws InterruptedException {

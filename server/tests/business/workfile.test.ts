@@ -5,6 +5,7 @@ import { computerTokenHash } from '../../src/computer-token.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
 import {
   agents,
+  authSessions,
   computers,
   repos,
   sessions,
@@ -530,6 +531,100 @@ describe('Workfile routes', () => {
         `mention://workfile/${row!.computerId}/999999.${row!.extension}`,
       ),
     ).rejects.toMatchObject({ code: 'ObjectNotFound' })
+  })
+
+  it('rejects every Workfile read entry when the source Task is closed, and restores on reopen', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    const ref = `${row!.computerId}/${row!.id}.${row!.extension}`
+    const mention = `mention://workfile/${ref}`
+    Object.assign(ctx, {
+      computerPrincipal: {
+        audience: 'computer' as const,
+        computerId: row!.computerId,
+        ownerIsReadOnly: false,
+      },
+    })
+    // 入口级：签名地址走文件 RPC（human principal），关闭前先签发，关闭后同一地址必须失效
+    const [authSession] = await target.database.orm
+      .select({ id: authSessions.id })
+      .from(authSessions)
+      .limit(1)
+    Object.assign(ctx, {
+      humanPrincipal: {
+        audience: 'human' as const,
+        userId: 1,
+        isSuperAdmin: false,
+        isReadOnly: false,
+        authSessionId: authSession!.id,
+      },
+      humanFileSigner: { id: authSession!.id },
+    })
+    const { accessPath } = (await rpc('file/createAccessUrl', { ref: mention })) as {
+      accessPath: string
+    }
+    await target.database.orm
+      .update(tasks)
+      .set({ status: 'closed' })
+      .where(eq(tasks.id, row!.sourceTaskId))
+    try {
+      const daemonCallsBefore = stream.mock.calls.length
+      // 三个读入口同一判定：关闭即不可读，且不向 daemon 发请求（不退化成离线/文件不可用）
+      for (const read of [
+        () => readWorkfileBinary(ctx, ref, ownerActor),
+        () => rpc('file/getMetadata', { ref: mention }),
+        () => rpc('file/createAccessUrl', { ref: mention }),
+        () => assertFileRefReadable(target.database.orm, ownerActor, mention),
+      ]) {
+        await expect(read()).rejects.toMatchObject({
+          code: 'WorkfileUnavailable',
+          message: '任务已关闭，工作区文件已失效',
+        })
+      }
+      expect(stream.mock.calls.length).toBe(daemonCallsBefore)
+      // 归属先于关闭态：非成员仍拿 403，不借错误差异探知他人 workfile
+      await expect(
+        readWorkfileBinary(ctx, ref, { userId: 2, isSuperAdmin: false }),
+      ).rejects.toMatchObject({ code: 'PermissionDenied' })
+      // 超管同样读不到关闭任务的文件；行不删、不标记（可用性只看来源任务状态）
+      await expect(
+        readWorkfileBinary(ctx, ref, { userId: 2, isSuperAdmin: true }),
+      ).rejects.toMatchObject({ code: 'WorkfileUnavailable' })
+      const stillStored = await target.database.orm
+        .select({ id: workfiles.id })
+        .from(workfiles)
+        .where(eq(workfiles.id, row!.id))
+      expect(stillStored).toHaveLength(1)
+      // HTTP 正文入口同样 404，正文带稳定 code 与文案
+      const app = buildApp({ deps: ctx.deps, router: {} as Router })
+      const response = await app.request(`/api/workfile/${ref}`, {
+        headers: { authorization: `Computer ${computerToken}` },
+      })
+      expect(response.status).toBe(404)
+      expect(await response.json()).toMatchObject({
+        code: 'WorkfileUnavailable',
+        message: '任务已关闭，工作区文件已失效',
+      })
+      // 关闭前签发的访问地址：关闭后 GET 同样 404 + 同一文案（存量签名链接也失效）
+      const signedResponse = await app.request(accessPath)
+      expect(signedResponse.status).toBe(404)
+      expect(await signedResponse.json()).toMatchObject({
+        code: 'WorkfileUnavailable',
+        message: '任务已关闭，工作区文件已失效',
+      })
+    } finally {
+      await target.database.orm
+        .update(tasks)
+        .set({ status: 'open' })
+        .where(eq(tasks.id, row!.sourceTaskId))
+    }
+    // 重开且文件还在：同一引用恢复可读
+    stream.mockResolvedValueOnce(
+      new Response(new Uint8Array(7), {
+        headers: { 'content-length': '7', 'accept-ranges': 'bytes' },
+      }),
+    )
+    const restored = await readWorkfileBinary(ctx, ref, ownerActor)
+    expect(restored.sizeBytes).toBe(7)
   })
 })
 

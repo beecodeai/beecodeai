@@ -101,7 +101,11 @@ per-session 限额以 daemon 总限额为基数计算。
 
 ### 熔断监控参数
 
-内存和 IO 熔断只读取 `sessions/memory.pressure`、`sessions/io.pressure`。触发后，内存选择 `memory.stat anon` 最大且大于 0 的 session；IO 选择本地 `io.pressure.full.avg10` 最大且大于 0 的 session。grace 结束前会复核同一 IO victim 的本地 PSI；kill、恢复或 victim 消失后均重新开始 sustained window，避免级联处置其他 session。
+内存和 IO 熔断只读取 `sessions/memory.pressure`、`sessions/io.pressure`。
+
+- **内存**：`memory.pressure full avg10` 连续 30 秒 ≥ 60 → 选 `memory.stat anon` 最大且大于 0 的 session，interrupt → grace → kill。
+- **IO**：some 与 full 两条条件**各自独立计时**，任一自身连续 60 秒满窗即触发：`io.pressure some avg10 ≥ 50` 或 `io.pressure full avg10 ≥ 20`。同一轮两条都满窗只关闭一次（some 优先）；条件中断后该分支窗口归零，kill 后两个窗口一起清空。victim 选本地 `io.pressure.some.avg10` 最大且大于 0 的 session。
+- 内核侧写回 / btrfs 提交卡住时 `full` 往往上不去，`some` 是主信号；`full` 是补充条件。
 
 | 参数 | 含义 | 值 | 说明 |
 |----------|------|--------|------|
@@ -111,6 +115,9 @@ per-session 限额以 daemon 总限额为基数计算。
 | `CPU_THROTTLE_RATIO_THRESHOLD` | CPU 限流比例阈值 | 0.5 | 即 50% 的调度周期被限流 |
 | `CPU_OUTPUT_STALL_MS` | CPU 输出停滞判定阈值 | 120000ms (2min) | session 无输出超此时间视为停滞 |
 | `CPU_HIGH_FREQ_APPEND_RATE` | CPU 高频输出阈值 (events/s) | 100 | |
+| `IO_SOME_PRESSURE_THRESHOLD` | IO some avg10 触发阈值 | 50% | 主信号，独立计时 |
+| `IO_FULL_PRESSURE_THRESHOLD` | IO full avg10 触发阈值 | 20% | 补充条件，独立计时 |
+| `IO_PRESSURE_SUSTAINED_MS` | IO 压力持续窗口 | 60000ms (60s) | some / full 各自连续满窗才触发 |
 
 ### StallDetector 参数
 

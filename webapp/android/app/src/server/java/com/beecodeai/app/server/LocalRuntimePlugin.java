@@ -3,6 +3,7 @@ package com.beecodeai.app.server;
 import android.Manifest;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
@@ -41,6 +42,9 @@ import java.nio.file.Files;
 @CapacitorPlugin(
         name = "LocalRuntime",
         permissions = {
+            // Android 8/9 写公共下载目录要运行时权限；10+ 走 MediaStore 不需要。
+            @Permission(alias = "storage", strings = {Manifest.permission.WRITE_EXTERNAL_STORAGE}),
+            // 智能体访问手机共享存储：主机版 target 28，读和写各一个权限。
             @Permission(
                     alias = "files",
                     strings = {
@@ -376,19 +380,6 @@ public class LocalRuntimePlugin extends Plugin {
         call.resolve();
     }
 
-    /** 打开系统设置里的本应用页；文件访问的撤销只能在这里做。 */
-    @PluginMethod
-    public void openAppSettings(PluginCall call) {
-        String pkg = getContext().getPackageName();
-        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
-        // 个别 ROM 移除了按包名的页面；不兜底会 ActivityNotFoundException 崩溃。
-        if (intent.resolveActivity(getContext().getPackageManager()) == null) {
-            intent = new Intent(Settings.ACTION_SETTINGS);
-        }
-        getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        call.resolve();
-    }
-
     /** 打开本应用的电池优化设置页；MIUI 落在「电量详情 → 省电策略」。 */
     @PluginMethod
     public void openBatterySettings(PluginCall call) {
@@ -426,6 +417,96 @@ public class LocalRuntimePlugin extends Plugin {
         }
         AdbController.get(getContext()).pair(code.trim(),
                 () -> getActivity().runOnUiThread(call::resolve));
+    }
+
+    /**
+     * 一键导出加密备份。
+     *
+     * 写入公共下载目录在 Android 8/9 需要存储权限：先在停服务之前申请，
+     * 拒绝就直接回错误，服务保持运行（见提案 3.5）。
+     */
+    @PluginMethod
+    public void backupExport(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && getPermissionState("storage") != PermissionState.GRANTED) {
+            requestPermissionForAlias("storage", call, "backupStoragePermission");
+            return;
+        }
+        startBackup(call);
+    }
+
+    @PermissionCallback
+    private void backupStoragePermission(PluginCall call) {
+        if (getPermissionState("storage") != PermissionState.GRANTED) {
+            call.reject("没有存储权限，无法保存备份。请允许「存储」权限后重试。",
+                    "BACKUP_PERMISSION_DENIED");
+            return;
+        }
+        startBackup(call);
+    }
+
+    private void startBackup(PluginCall call) {
+        try {
+            BackupJob.start(getContext(), call.getString("password"));
+            call.resolve();
+        } catch (BackupJob.Failure failure) {
+            call.reject(failure.getMessage(), failure.code);
+        }
+    }
+
+    /** 导出状态唯一真源；进程被杀后由 BackupJob 读持久化 phase 给出结果。 */
+    @PluginMethod
+    public void backupStatus(PluginCall call) {
+        call.resolve(toJs(BackupJob.status(getContext())));
+    }
+
+    @PluginMethod
+    public void backupCancel(PluginCall call) {
+        BackupJob.cancel();
+        call.resolve();
+    }
+
+    /** 权限被永久拒绝时，只能去系统设置里打开；这里打开本应用详情页。 */
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getContext().getPackageName()));
+        getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        call.resolve();
+    }
+
+    @Override
+    public void load() {
+        BackupJob.setListener((status, terminal) -> {
+            if (getActivity() == null) return;
+            getActivity().runOnUiThread(() -> notifyListeners(
+                    terminal ? "backupResult" : "backupProgress", toJs(status)));
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        BackupJob.setListener(null);
+        super.handleOnDestroy();
+    }
+
+    private JSObject toJs(org.json.JSONObject status) {
+        JSObject result = new JSObject();
+        result.put("state", status.optString("state", "idle"));
+        Object phase = status.opt("phase");
+        result.put("phase", phase == org.json.JSONObject.NULL ? null : phase);
+        org.json.JSONObject progress = status.optJSONObject("progress");
+        JSObject ratio = new JSObject();
+        ratio.put("processed", progress == null ? 0 : progress.optLong("processed"));
+        ratio.put("total", progress == null ? 0 : progress.optLong("total"));
+        result.put("progress", ratio);
+        Object displayPath = status.opt("displayPath");
+        result.put("displayPath", displayPath == org.json.JSONObject.NULL ? null : displayPath);
+        Object error = status.opt("error");
+        result.put("error", error == org.json.JSONObject.NULL ? null : error);
+        Object lastResult = status.opt("lastResult");
+        result.put("lastResult", lastResult == org.json.JSONObject.NULL ? null : lastResult);
+        return result;
     }
 
     /** 完整运行日志（上限 5MB；超出保留最近 5MB，最新错误在尾部）；预览 / 复制 / 导出共用同一份。 */
