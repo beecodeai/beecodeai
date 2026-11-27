@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   enableAdb: vi.fn(),
   disableAdb: vi.fn(),
   refreshAdb: vi.fn(),
+  backupStatus: vi.fn(),
+  onBackupChange: vi.fn(),
 }))
 
 vi.mock('@/app/app-controller', () => ({
@@ -24,6 +26,8 @@ vi.mock('@/services/local-runtime', () => ({
     enableAdb: mocks.enableAdb,
     disableAdb: mocks.disableAdb,
     refreshAdb: mocks.refreshAdb,
+    backupStatus: mocks.backupStatus,
+    onBackupChange: mocks.onBackupChange,
   },
 }))
 vi.mock('@/services/local-computer', () => ({
@@ -80,6 +84,15 @@ describe('设备控制按钮', () => {
     mocks.enableAdb.mockResolvedValue(undefined)
     mocks.disableAdb.mockResolvedValue(undefined)
     mocks.refreshAdb.mockResolvedValue(undefined)
+    mocks.backupStatus.mockResolvedValue({
+      state: 'idle',
+      phase: null,
+      progress: { processed: 0, total: 0 },
+      displayPath: null,
+      error: null,
+      lastResult: null,
+    })
+    mocks.onBackupChange.mockReturnValue(() => undefined)
   })
 
   it('已连接时点「关闭」调用 disableAdb 并刷新', async () => {
