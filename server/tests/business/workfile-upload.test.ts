@@ -174,7 +174,6 @@ describe('workfile/upload/start', () => {
     const result = (await rpc('workfile/upload/start', {
       taskId,
       filename: 'db-backup.tar.gz',
-      totalBytes: 1024,
     })) as { workfileRef: string }
     expect(result.workfileRef).toMatch(new RegExp(`^mention://workfile/${computerId}/\\d+\\.gz$`))
     expect(transient).toHaveBeenCalledWith(
@@ -182,8 +181,7 @@ describe('workfile/upload/start', () => {
       'workfile/upload/start',
       expect.objectContaining({
         taskId,
-        candidateName: expect.stringMatching(/^db-backup-[a-z0-9]{5}\.tar\.gz$/),
-        totalBytes: 1024,
+        candidateName: expect.stringMatching(/^db-backup-[a-z0-9]{8}\.tar\.gz$/),
       }),
       expect.anything(),
       expect.anything(),
@@ -198,27 +196,23 @@ describe('workfile/upload/start', () => {
       computerId,
       sourceTaskId: taskId,
       sourceAgentId: agentId,
+      createdByUserId: 1,
       filename: 'db-backup.tar.gz',
       extension: 'gz',
     })
   })
 
-  it('retries a name conflict with a new random segment', async () => {
-    const names: string[] = []
-    transient = vi.fn(
-      async (_computerId: number, _action: string, body: { candidateName: string }) => {
-        names.push(body.candidateName)
-        if (names.length === 1)
-          throw new DaemonClientError('DaemonRpcError', '文件名冲突', {
-            status: 409,
-            code: 'UploadNameConflict',
-          })
-        return { canonicalPath: `/data/tasks/${taskId}/files/${body.candidateName}` }
-      },
-    )
-    await rpc('workfile/upload/start', { taskId, filename: 'retry.bin', totalBytes: 1 })
-    expect(names).toHaveLength(2)
-    expect(names[0]).not.toBe(names[1])
+  it('returns UploadNameConflict to the client instead of retrying server-side', async () => {
+    transient = vi.fn(async () => {
+      throw new DaemonClientError('DaemonRpcError', '文件名冲突', {
+        status: 409,
+        code: 'UploadNameConflict',
+      })
+    })
+    await expect(
+      rpc('workfile/upload/start', { taskId, filename: 'conflict.bin' }),
+    ).rejects.toMatchObject({ code: 'UploadNameConflict' })
+    expect(transient).toHaveBeenCalledTimes(1)
   })
 
   it('removes the created file when the executor changed during creation', async () => {
@@ -244,7 +238,7 @@ describe('workfile/upload/start', () => {
       },
     )
     await expect(
-      rpc('workfile/upload/start', { taskId, filename: 'changed.bin', totalBytes: 1 }),
+      rpc('workfile/upload/start', { taskId, filename: 'changed.bin' }),
     ).rejects.toMatchObject({ code: 'WorkfileTargetMissing' })
     expect(transient).toHaveBeenCalledWith(
       computerId,
@@ -262,18 +256,18 @@ describe('workfile/upload/start', () => {
 
   it('rejects closed tasks and tasks without an executor', async () => {
     await target.database.orm.update(tasks).set({ status: 'closed' }).where(eq(tasks.id, taskId))
-    await expect(
-      rpc('workfile/upload/start', { taskId, filename: 'a.bin', totalBytes: 1 }),
-    ).rejects.toMatchObject({ code: 'TaskClosed' })
+    await expect(rpc('workfile/upload/start', { taskId, filename: 'a.bin' })).rejects.toMatchObject(
+      { code: 'TaskClosed' },
+    )
     await target.database.orm.update(tasks).set({ status: 'open' }).where(eq(tasks.id, taskId))
 
     await target.database.orm
       .update(tasks)
       .set({ executorAgentId: null })
       .where(eq(tasks.id, taskId))
-    await expect(
-      rpc('workfile/upload/start', { taskId, filename: 'a.bin', totalBytes: 1 }),
-    ).rejects.toMatchObject({ code: 'WorkfileTargetMissing' })
+    await expect(rpc('workfile/upload/start', { taskId, filename: 'a.bin' })).rejects.toMatchObject(
+      { code: 'WorkfileTargetMissing' },
+    )
     await target.database.orm
       .update(tasks)
       .set({ executorAgentId: agentId })
@@ -289,7 +283,6 @@ describe('workfile/upload/chunk', () => {
       taskId,
       workfileRef: `mention://workfile/${computerId}/${row.id}.gz`,
       offset: 0,
-      totalBytes: 100,
       body: new TextEncoder().encode('abc'),
     })
     expect(result).toEqual({ receivedBytes: 3 })
@@ -316,7 +309,6 @@ describe('workfile/upload/chunk', () => {
         taskId,
         workfileRef: `mention://workfile/${computerId}/${row.id}.gz`,
         offset: 9,
-        totalBytes: 100,
         body: new TextEncoder().encode('x'),
       }),
     ).rejects.toMatchObject({
@@ -333,7 +325,6 @@ describe('workfile/upload/chunk', () => {
         taskId: taskId + 999,
         workfileRef: `mention://workfile/${computerId}/${row.id}.gz`,
         offset: 0,
-        totalBytes: 1,
         body: new TextEncoder().encode('x'),
       }),
     ).rejects.toMatchObject({ code: 'PermissionDenied' })

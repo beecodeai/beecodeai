@@ -19,7 +19,6 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { lexer, walkTokens } from 'marked'
 import type { TaskEvent } from '../schemas/task-events'
 import { extractMentionedAgentIds, extractMentionedUserIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
@@ -315,73 +314,6 @@ function normalizeTaskEvent(raw: TaskEvent): TaskEvent {
   return event as unknown as TaskEvent
 }
 
-/** workfile Markdown 链接：标签任意，ref 必须是标准形态。 */
-const WORKFILE_MARKDOWN_LINK =
-  /\[[^\]]*\]\((mention:\/\/workfile\/[1-9]\d*\/[1-9]\d*\.[a-z0-9]{1,10})\)/g
-
-/** 正则转义：按行前缀容错定位容器内代码块时用。 */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')
-}
-
-/**
- * Markdown 代码块/行内代码在原文里的字符区间。
- *
- * 以 marked token 为准（围栏块、缩进块、行内代码都由它判定），不手写语法分支。
- * 容器里的代码块，token.raw 会去掉列表/引用前缀（"> "、缩进），精确匹配失败时按行
- * 前缀容错再找一次；区间长度用实际匹配长度，避免漏掉前缀部分。
- */
-function codeRanges(content: string): Array<[number, number]> {
-  const ranges: Array<[number, number]> = []
-  let cursor = 0
-  walkTokens(lexer(content), (token) => {
-    if (token.type !== 'code' && token.type !== 'codespan') return
-    const raw = token.raw
-    if (!raw) return
-    let start = content.indexOf(raw, cursor)
-    let end = start < 0 ? -1 : start + raw.length
-    if (start < 0) {
-      const pattern = raw
-        .split('\n')
-        .map((line) => '[ \\t>]*' + escapeRegExp(line))
-        .join('\n')
-      const match = new RegExp(pattern).exec(content.slice(cursor))
-      if (!match) return
-      start = cursor + match.index
-      end = start + match[0].length
-    }
-    const previous = ranges[ranges.length - 1]
-    if (previous && start < previous[1]) return
-    ranges.push([start, end])
-    cursor = end
-  })
-  return ranges
-}
-
-/**
- * 在真正的 Markdown 链接后补本机路径：只补 Server 下发的、本任务本机的 workfile；
- * 代码块（围栏/缩进）与行内代码里的 ref 原样保留（那是示例，不是引用）。
- */
-export function formatWorkfilePaths(
-  content: string,
-  workfiles: ReadonlyMap<string, string> | undefined,
-): string {
-  if (!workfiles || workfiles.size === 0) return content
-  const replaceLinks = (segment: string) =>
-    segment.replace(WORKFILE_MARKDOWN_LINK, (whole, ref: string) => {
-      const path = workfiles.get(ref)
-      return path ? `${whole}（本机路径：${path}）` : whole
-    })
-  const ranges = codeRanges(content)
-  let result = ''
-  let position = 0
-  for (const [start, end] of ranges) {
-    result += replaceLinks(content.slice(position, start)) + content.slice(start, end)
-    position = end
-  }
-  return result + replaceLinks(content.slice(position))
-}
-
 /**
  * 格式化单个 TaskEvent 为 XML 提示词文本。
  *
@@ -400,21 +332,11 @@ export function formatTaskEvent(
     | 'userNames'
     | 'programTokenNames'
     | 'taskTitles'
-    | 'workfiles'
     | 'ownerUserId'
     | 'creatorUserId'
   >,
 ): string {
-  const normalized = normalizeTaskEvent(rawEvent)
-  const event: TaskEvent =
-    userContext?.workfiles?.size &&
-    'content' in normalized &&
-    typeof normalized.content === 'string'
-      ? ({
-          ...normalized,
-          content: formatWorkfilePaths(normalized.content, userContext.workfiles),
-        } as TaskEvent)
-      : normalized
+  const event: TaskEvent = normalizeTaskEvent(rawEvent)
   const time = formatTime(event.createdAt)
   // system 没有可标识的身份：标签/事件类型已经表达来源，author="system" 只是噪音。
   const authorValue =

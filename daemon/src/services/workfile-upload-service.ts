@@ -3,6 +3,7 @@
  *
  * 设计（任务 45208，提案终稿 §4/§6.3）：
  * - start 时由 Server 生成候选名，接入器只校验 + wx 创建空文件 + 返回真实路径；
+ *   空文件没有数据要落，不 fsync、不预检磁盘容量（空间不足在第一片 ENOSPC 暴露并按失败清理）；
  * - chunk 按 offset 写：offset < 现有大小先截断，offset > 现有大小返回 409；
  *   每片写完 fsync 再返回，掉电最多丢在途一片；
  * - 同一路径串行写，取消排在同一队列里，避免两个写流把文件写坏；
@@ -14,19 +15,13 @@
 import { mkdir, open, realpath, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { RpcError } from '../errors'
-import { getDiskCapacityService } from '../resources/disk-capacity'
 import { isSafeFileName } from '../session-manager/server-client-contract'
 import { taskFilesDir } from './task-paths'
 
 /** 单片上限：与 Server 的 8 MiB 分片合同一致；接入器请求体上限是 10 MiB。 */
 export const WORKFILE_UPLOAD_CHUNK_MAX_BYTES = 8 * 1024 * 1024
 
-interface CapacityReader {
-  read(): Promise<{ availableBytes: number }>
-}
-
 export interface WorkfileUploadDeps {
-  capacity?: CapacityReader
   /** 测试注入：包一层 open，用来断言每片 fsync / 注入写盘错误。 */
   openFile?: typeof open
 }
@@ -51,14 +46,12 @@ function positiveInt(value: unknown, name: string): number {
 }
 
 export class WorkfileUploadService {
-  private readonly capacity: CapacityReader
   /** 每个路径一条串行队列；取消排在写之后，避免 Windows 上删除被打开的文件。 */
   private readonly queues = new Map<string, Promise<void>>()
 
   private readonly openFile: typeof open
 
   constructor(deps: WorkfileUploadDeps = {}) {
-    this.capacity = deps.capacity ?? getDiskCapacityService()
     this.openFile = deps.openFile ?? open
   }
 
@@ -86,36 +79,19 @@ export class WorkfileUploadService {
     }
   }
 
-  async start(
-    taskId: number,
-    candidateName: string,
-    totalBytes: number,
-  ): Promise<{ canonicalPath: string }> {
+  async start(taskId: number, candidateName: string): Promise<{ canonicalPath: string }> {
     positiveInt(taskId, 'taskId')
-    positiveInt(totalBytes, 'totalBytes')
     if (!isSafeFileName(candidateName)) throw new RpcError('InvalidParams', '候选文件名不合法')
-
-    const capacity = await this.capacity.read().catch(writeFailed)
-    if (capacity.availableBytes < totalBytes)
-      throw new RpcError('InsufficientStorage', '电脑可用空间不足', {
-        cause: `需要 ${totalBytes} 字节，可用 ${capacity.availableBytes} 字节`,
-      })
 
     const dir = await this.ensureFilesDir(taskId)
     const canonicalPath = join(dir, candidateName)
     let handle: Awaited<ReturnType<typeof open>>
     try {
+      // 空文件没有数据要落，不 fsync；创建失败时不留文件。
       handle = await this.openFile(canonicalPath, 'wx')
     } catch (error) {
       if (errno(error) === 'EEXIST')
         throw new RpcError('UploadNameConflict', '文件名冲突', { cause: errno(error) })
-      writeFailed(error)
-    }
-    try {
-      await handle.sync()
-    } catch (error) {
-      await handle.close().catch(() => undefined)
-      await rm(canonicalPath, { force: true }).catch(() => undefined)
       writeFailed(error)
     }
     await handle.close().catch(writeFailed)

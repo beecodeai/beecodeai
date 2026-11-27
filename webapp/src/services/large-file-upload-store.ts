@@ -30,9 +30,6 @@ export { WORKFILE_UPLOAD_CHUNK_BYTES }
 /** 连续失败超过这个时间就转「已暂停」，等用户点继续。 */
 export const LARGE_FILE_UPLOAD_RETRY_WINDOW_MS = 5 * 60_000
 
-/** 分片上传 60 秒没有任何进度就算停滞，中止当前片后按可恢复失败重试。 */
-export const LARGE_FILE_UPLOAD_STALL_MS = 60_000
-
 /** 退避序列：1s → 2s → 4s → 8s → 15s，之后固定 15s。 */
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
 
@@ -54,6 +51,7 @@ const RECOVERABLE_CODES = new Set([
   'Timeout',
   'DaemonTimeout',
   'ComputerOffline',
+  'UploadNameConflict',
   'UploadAborted',
   'HttpError',
 ])
@@ -113,7 +111,6 @@ interface UploadRuntime {
   cancelled: boolean
   jobController: AbortController
   requestController: AbortController | null
-  stallTimer: ReturnType<typeof setTimeout> | null
   retryIndex: number
   failureStartedAt: number | null
 }
@@ -290,32 +287,6 @@ function failJob(jobId: string, error: unknown, options: { removeRemote: boolean
   }
 }
 
-function startStallTimer(
-  runtime: UploadRuntime,
-  requestController: AbortController,
-  chunkBytes: number,
-  onStalled: () => void,
-): (loaded: number) => void {
-  const clear = () => {
-    if (runtime.stallTimer) clearTimeout(runtime.stallTimer)
-    runtime.stallTimer = null
-  }
-  const arm = () => {
-    clear()
-    runtime.stallTimer = setTimeout(() => {
-      runtime.stallTimer = null
-      onStalled()
-      requestController.abort()
-    }, LARGE_FILE_UPLOAD_STALL_MS)
-  }
-  arm()
-  return (loaded: number) => {
-    // 浏览器已把最后一段发完：剩下的等待交给 180 秒的请求超时，不再按「无进度」杀。
-    if (loaded >= chunkBytes) clear()
-    else arm()
-  }
-}
-
 async function waitForRetry(
   jobId: string,
   runtime: UploadRuntime,
@@ -362,7 +333,6 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
         const result = await client.workfile.startUpload({
           taskId: job.taskId,
           filename: job.filename,
-          totalBytes: job.size,
         })
         if (runtime.cancelled) return
         patchJob(jobId, { workfileRef: result.workfileRef, offset: 0 })
@@ -395,16 +365,10 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
 
     const offset = job.offset
     const end = Math.min(offset + WORKFILE_UPLOAD_CHUNK_BYTES, job.size)
-    const chunkBytes = end - offset
     const requestController = new AbortController()
     runtime.requestController = requestController
     const forwardAbort = () => requestController.abort()
     runtime.jobController.signal.addEventListener('abort', forwardAbort, { once: true })
-
-    let stalled = false
-    const resetStall = startStallTimer(runtime, requestController, chunkBytes, () => {
-      stalled = true
-    })
 
     try {
       const result = await client.workfile.uploadChunk({
@@ -413,7 +377,6 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
         offset,
         chunk: job.file.slice(offset, end),
         signal: requestController.signal,
-        onProgress: (loaded) => resetStall(loaded),
       })
       if (runtime.cancelled) return
       const received = Number(result.receivedBytes)
@@ -438,11 +401,6 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
         removeJob(jobId)
         return
       }
-      if (stalled) {
-        // 60 秒无进度：当前片已 abort，按网络失败重试同一 offset。
-        if (!(await waitForRetry(jobId, runtime, { code: 'Timeout' }))) return
-        continue
-      }
       if (isOffsetMismatch(error)) {
         const received = mismatchOffset(error)
         if (received === null || received === offset) {
@@ -458,8 +416,6 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
       }
       if (!(await waitForRetry(jobId, runtime, error))) return
     } finally {
-      if (runtime.stallTimer) clearTimeout(runtime.stallTimer)
-      runtime.stallTimer = null
       runtime.requestController = null
       runtime.jobController.signal.removeEventListener('abort', forwardAbort)
     }
@@ -474,7 +430,6 @@ function startJobNow(jobId: string): void {
     cancelled: false,
     jobController: new AbortController(),
     requestController: null,
-    stallTimer: null,
     retryIndex: 0,
     failureStartedAt: null,
   }
@@ -587,8 +542,6 @@ export const useLargeFileUploadStore = create<LargeFileUploadState>()((set, get)
     const runtime = runtimes.get(jobId)
     if (runtime) {
       runtime.cancelled = true
-      if (runtime.stallTimer) clearTimeout(runtime.stallTimer)
-      runtime.stallTimer = null
       runtime.requestController?.abort()
       runtime.jobController.abort()
       runtimes.delete(jobId)

@@ -239,7 +239,6 @@ export function buildApp(deps: AppDeps): Hono {
       const result = await uploadService.start(
         Number(raw.taskId),
         typeof raw.candidateName === 'string' ? raw.candidateName : '',
-        Number(raw.totalBytes),
       )
       const serialized = serializeJson(result)
       logHttpOut(

@@ -59,6 +59,7 @@ describe('extractMentions', () => {
       task_ids: [],
       credentialIds: [],
       repoIds: [],
+      workfileRefs: [],
     })
   })
 
@@ -70,6 +71,7 @@ describe('extractMentions', () => {
       task_ids: [],
       credentialIds: [],
       repoIds: [],
+      workfileRefs: [],
     })
   })
 
@@ -88,6 +90,7 @@ describe('extractMentions', () => {
       task_ids: [],
       credentialIds: [],
       repoIds: [],
+      workfileRefs: [],
     })
   })
 
@@ -99,6 +102,7 @@ describe('extractMentions', () => {
       task_ids: [],
       credentialIds: [],
       repoIds: [],
+      workfileRefs: [],
     })
   })
 
@@ -148,6 +152,23 @@ describe('extractMentions', () => {
     expect(result.agentIds).toEqual([1])
   })
 
+  it('extracts workfile refs (computerId/id.ext) without treating them as numeric ids', () => {
+    const content =
+      '[db-backup.tar.gz](mention://workfile/12/345.gz) [x](mention://workfile/12/346.xlsx)'
+    const result = extractMentions(content)
+    expect(result.workfileRefs).toEqual([
+      'mention://workfile/12/345.gz',
+      'mention://workfile/12/346.xlsx',
+    ])
+    expect(result.agentIds).toEqual([])
+    expect(result.task_ids).toEqual([])
+  })
+
+  it('deduplicates workfile refs', () => {
+    const content = '[a](mention://workfile/12/345.gz) [b](mention://workfile/12/345.gz)'
+    expect(extractMentions(content).workfileRefs).toEqual(['mention://workfile/12/345.gz'])
+  })
+
   it('does not extract mentions inside fenced code blocks', () => {
     const content = '```\n[@agent-a](mention://agent/1)\n```'
     expect(extractMentions(content)).toEqual({
@@ -156,6 +177,7 @@ describe('extractMentions', () => {
       task_ids: [],
       credentialIds: [],
       repoIds: [],
+      workfileRefs: [],
     })
   })
 
@@ -167,6 +189,7 @@ describe('extractMentions', () => {
       task_ids: [],
       credentialIds: [],
       repoIds: [],
+      workfileRefs: [],
     })
   })
 })

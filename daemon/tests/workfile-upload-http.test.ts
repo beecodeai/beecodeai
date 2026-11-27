@@ -29,11 +29,11 @@ describe('Daemon Workfile Upload HTTP API', () => {
     const response = await app.request('/api/daemon/workfile/upload/start', {
       method: 'POST',
       headers: { authorization, 'content-type': 'application/json' },
-      body: JSON.stringify({ taskId: 42, candidateName: 'a-k3f9a.bin', totalBytes: 1024 }),
+      body: JSON.stringify({ taskId: 42, candidateName: 'a-k3f9a.bin' }),
     })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ canonicalPath: '/data/tasks/42/files/a-k3f9a.bin' })
-    expect(start).toHaveBeenCalledWith(42, 'a-k3f9a.bin', 1024)
+    expect(start).toHaveBeenCalledWith(42, 'a-k3f9a.bin')
   })
 
   it('rejects an unsafe candidate name with InvalidParams', async () => {
@@ -44,7 +44,7 @@ describe('Daemon Workfile Upload HTTP API', () => {
     const response = await app.request('/api/daemon/workfile/upload/start', {
       method: 'POST',
       headers: { authorization, 'content-type': 'application/json' },
-      body: JSON.stringify({ taskId: 42, candidateName: '../x', totalBytes: 1 }),
+      body: JSON.stringify({ taskId: 42, candidateName: '../x' }),
     })
     expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ code: 'InvalidParams' })
@@ -80,7 +80,7 @@ describe('Daemon Workfile Upload HTTP API', () => {
     const response = await app.request('/api/daemon/workfile/upload/start', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ taskId: 42, candidateName: 'a.bin', totalBytes: 1 }),
+      body: JSON.stringify({ taskId: 42, candidateName: 'a.bin' }),
     })
     expect(response.status).toBe(401)
   })

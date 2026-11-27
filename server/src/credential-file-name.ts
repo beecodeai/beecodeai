@@ -58,7 +58,7 @@ export function normalizeDisplayName(raw: string): string {
  */
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/
 
-export function normalizeFileName(raw: string): string {
+export function normalizeFileName(raw: string, fallback = 'file'): string {
   let base = basename(raw)
     .replace(CONTROL_CHARS, '')
     .replace(FORMAT_CHARS, '')
@@ -74,7 +74,7 @@ export function normalizeFileName(raw: string): string {
   const dot = base.indexOf('.')
   const stemRaw = dot === -1 ? base : base.slice(0, dot)
   const extRaw = dot === -1 ? '' : base.slice(dot)
-  let stem = stemRaw.replace(/[^\p{L}0-9]+/gu, '-').replace(/^-+|-+$/g, '') || 'file'
+  let stem = stemRaw.replace(/[^\p{L}0-9]+/gu, '-').replace(/^-+|-+$/g, '') || fallback
   if (WINDOWS_RESERVED.test(stem)) stem = `f-${stem}`
   let ext = extRaw
     .replace(/[^\p{L}0-9.]+/gu, '')
@@ -84,7 +84,7 @@ export function normalizeFileName(raw: string): string {
   let name = dotPrefix + stem + ext
   if (Buffer.byteLength(name, 'utf8') > 255) {
     const maxStem = 255 - Buffer.byteLength(ext, 'utf8') - dotPrefix.length
-    name = dotPrefix + capUtf8Bytes(stem, maxStem).replace(/-+$/, '') + ext
+    name = dotPrefix + (capUtf8Bytes(stem, maxStem).replace(/-+$/, '') || fallback) + ext
   }
   return name
 }
@@ -92,11 +92,12 @@ export function normalizeFileName(raw: string): string {
 const BASE36 = '0123456789abcdefghijklmnopqrstuvwxyz'
 
 /**
- * 上传文件的随机段：5 位 base36（约 6000 万种）。
+ * 上传文件的随机段：默认 8 位 base36（36^8 ≈ 2.8×10^12 种）。
  *
  * 只给任务文件磁盘名用；随机段由 Server 生成，接入器不生成、不改写名字（任务 45208）。
+ * 撞名由接入器 wx 独占创建兜底，客户端按可恢复失败重试 start（换新随机段）。
  */
-export function createDiskTag(length = 5): string {
+export function createDiskTag(length = 8): string {
   let tag = ''
   for (let index = 0; index < length; index += 1) tag += BASE36[randomInt(BASE36.length)]
   return tag
@@ -105,23 +106,23 @@ export function createDiskTag(length = 5): string {
 /**
  * 任务文件磁盘名：normalizeFileName 的规范化名 + 随机段，整名 ≤255 字节。
  *
- * - 随机段插在后缀前（复合后缀保留：db-backup.tar.gz → db-backup-k3f9a.tar.gz）；
- * - 点文件整个作为后缀（.env → k3f9a.env），随机段放在后缀前、不留前导连字符；
+ * - 后缀识别复用现有 temporaryFileSuffix（复合后缀 .tar.gz 整段、点文件 .env 整个），
+ *   不在本函数里重拆；
+ * - 随机段插在后缀前（db-backup.tar.gz → db-backup-k3f9a2m1.tar.gz）；
+ * - 点文件整个作为后缀（.env → k3f9a2m1.env），随机段放在后缀前、不留前导连字符；
+ * - 空名/纯符号名：normalizeFileName 的 fallback 传 workfile（workfile-<random>.<ext>）；
  * - 先给 `-` + 随机段留出字节，再截 stem，所以结果不会超过 255 字节。
  */
 export function normalizeDiskName(raw: string, random: string): string {
-  if (!/^[a-z0-9]{5}$/.test(random)) throw new Error('disk name random segment must be base36')
-  const normalized = normalizeFileName(raw)
-  if (normalized.startsWith('.')) {
-    const body = capUtf8Bytes(normalized.slice(1), Math.max(1, 255 - random.length - 1))
-    return `${random}.${body}`
-  }
-  const dot = normalized.indexOf('.')
-  const stem = dot === -1 ? normalized : normalized.slice(0, dot)
-  const ext = dot === -1 ? '' : normalized.slice(dot)
-  const allowed = Math.max(1, 255 - Buffer.byteLength(ext, 'utf8') - random.length - 1)
-  const capped = capUtf8Bytes(stem, allowed).replace(/-+$/u, '') || 'file'
-  return `${capped}-${random}${ext}`
+  if (!/^[a-z0-9]{8}$/.test(random)) throw new Error('disk name random segment must be base36')
+  const normalized = normalizeFileName(raw, 'workfile')
+  const suffix = temporaryFileSuffix(normalized)
+  const stem =
+    suffix && suffix === normalized ? '' : normalized.slice(0, normalized.length - suffix.length)
+  const allowed = Math.max(1, 255 - Buffer.byteLength(suffix, 'utf8') - random.length - 1)
+  const capped = capUtf8Bytes(stem, allowed).replace(/-+$/u, '')
+  if (!capped) return `${random}${suffix}`
+  return `${capped}-${random}${suffix}`
 }
 
 /**
@@ -139,7 +140,7 @@ export function temporaryCredentialFileName(displayName: string): string {
 }
 
 /** 从已规范化的文件名取后缀；dotfile 整个作为后缀；含点超过 33 字节则不取后缀（与 normalizeFileName 的 32 字节后缀主体一致）。 */
-function temporaryFileSuffix(normalizedName: string): string {
+export function temporaryFileSuffix(normalizedName: string): string {
   const firstDot = normalizedName.indexOf('.')
   if (firstDot === -1) return ''
   const suffix =

@@ -40,7 +40,6 @@ export class WorkfileModule {
   async startUpload(params: {
     taskId: number
     filename: string
-    totalBytes: number
   }): Promise<WorkfileUploadStartResult> {
     const result = await this.#http.post<WorkfileUploadStartResult>('workfile/upload/start', params)
     parseWorkfileRef(result.workfileRef)

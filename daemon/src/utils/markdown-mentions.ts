@@ -1,5 +1,5 @@
 import { lexer, walkTokens } from 'marked'
-export type MentionKind = 'agent' | 'user' | 'task' | 'credential' | 'repo'
+export type MentionKind = 'agent' | 'user' | 'task' | 'credential' | 'repo' | 'workfile'
 export interface MentionLink {
   kind: MentionKind
   id: string
@@ -11,6 +11,8 @@ export interface ExtractedMentions {
   task_ids: number[]
   credentialIds: number[]
   repoIds: number[]
+  /** workfile 完整引用（mention://workfile/<computerId>/<id>.<ext>），按出现顺序去重。 */
+  workfileRefs: string[]
 }
 
 function numericId(id: string): number | undefined {
@@ -26,14 +28,21 @@ export function extractMentions(content: string): ExtractedMentions {
     task_ids: [],
     credentialIds: [],
     repoIds: [],
+    workfileRefs: [],
   }
   if (!content) return result
   const agentIds = new Set<number>(),
     userIds = new Set<number>(),
     taskIds = new Set<number>(),
     credentialIds = new Set<number>(),
-    repoIds = new Set<number>()
+    repoIds = new Set<number>(),
+    workfileRefs = new Set<string>()
   for (const mention of extractMentionLinks(content)) {
+    // workfile 的 id 是 computerId/id.ext（含斜杠），不是数字 id。
+    if (mention.kind === 'workfile') {
+      workfileRefs.add(`mention://workfile/${mention.id}`)
+      continue
+    }
     const id = numericId(mention.id)
     if (id === undefined) continue
     if (mention.kind === 'agent') agentIds.add(id)
@@ -48,6 +57,7 @@ export function extractMentions(content: string): ExtractedMentions {
     task_ids: [...taskIds],
     credentialIds: [...credentialIds],
     repoIds: [...repoIds],
+    workfileRefs: [...workfileRefs],
   }
 }
 
@@ -82,6 +92,9 @@ export function extractMentionedCredentialIds(content: string): number[] {
 export function extractMentionedRepoIds(content: string): number[] {
   return extractMentions(content).repoIds
 }
+export function extractMentionedWorkfileRefs(content: string): string[] {
+  return extractMentions(content).workfileRefs
+}
 
 function parseMentionUrl(href: string): MentionLink | null {
   let url: URL
@@ -93,6 +106,7 @@ function parseMentionUrl(href: string): MentionLink | null {
   if (url.protocol !== 'mention:') return null
   const kind = url.hostname,
     id = decodeURIComponent(url.pathname.slice(1))
-  if (!id || !['agent', 'user', 'task', 'credential', 'repo'].includes(kind)) return null
+  if (!id || !['agent', 'user', 'task', 'credential', 'repo', 'workfile'].includes(kind))
+    return null
   return { kind: kind as MentionKind, id, query: [...url.searchParams.entries()] }
 }

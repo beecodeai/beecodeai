@@ -47,7 +47,7 @@ export function workfileDisplayName(raw: string): string {
     if (Buffer.byteLength(name + character, 'utf8') > 255) break
     name += character
   }
-  return name || 'file'
+  return name || 'workfile'
 }
 
 function mapDaemonUploadError(error: unknown): never {
@@ -123,7 +123,6 @@ const workfileUploadStart: RpcHandler = async (ctx, raw) => {
     z.object({
       taskId: IdSchema,
       filename: z.string().min(1),
-      totalBytes: z.number().int().positive().safe(),
     }),
     raw,
   )
@@ -134,36 +133,26 @@ const workfileUploadStart: RpcHandler = async (ctx, raw) => {
   const target = await resolveUploadTarget(ctx, input.taskId)
 
   const filename = workfileDisplayName(input.filename)
-  let created: { canonicalPath: string } | undefined
-  let lastConflict: unknown
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      created = await ctx.deps.daemonClient.transient(
-        target.computerId,
-        'workfile/upload/start',
-        {
-          taskId: input.taskId,
-          candidateName: normalizeDiskName(filename, createDiskTag()),
-          totalBytes: input.totalBytes,
-        },
-        z.object({ canonicalPath: z.string().min(1) }),
-        ctx.requestId,
-        undefined,
-        30_000,
-      )
-      break
-    } catch (error) {
-      if (error instanceof DaemonClientError && error.code === 'DaemonRpcError') {
-        const rpcError = daemonRpcError(error)
-        if (rpcError?.code === 'UploadNameConflict') {
-          lastConflict = rpcError
-          continue
-        }
-      }
-      mapDaemonUploadError(error)
-    }
+  // 撞名（8 位随机，概率 ~1e-7）不在服务端换名重试：返回 UploadNameConflict，
+  // 客户端按可恢复失败重试 start，每次换新随机段（提案 §4.1/§6.2）。
+  let created: { canonicalPath: string }
+  try {
+    created = await ctx.deps.daemonClient.transient(
+      target.computerId,
+      'workfile/upload/start',
+      {
+        taskId: input.taskId,
+        candidateName: normalizeDiskName(filename, createDiskTag()),
+      },
+      z.object({ canonicalPath: z.string().min(1) }),
+      ctx.requestId,
+      undefined,
+      30_000,
+    )
+  } catch (error) {
+    mapDaemonUploadError(error)
+    throw error
   }
-  if (!created) throw lastConflict ?? new RpcError('InternalError', '无法创建任务文件')
 
   // 建文件期间执行者/任务状态可能已变：变了就撤掉文件，不落一条指向别的电脑的行。
   let current: UploadTarget
@@ -186,6 +175,7 @@ const workfileUploadStart: RpcHandler = async (ctx, raw) => {
         computerId: target.computerId,
         sourceTaskId: input.taskId,
         sourceAgentId: target.agentId,
+        createdByUserId: actor.userId,
         canonicalPath: created.canonicalPath,
         filename,
         extension: workfileExtension(filename),

@@ -15,6 +15,13 @@
       "when": 1795671896401,
       "tag": "0001_daemon_upgrade_attempted_at",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795768477694,
+      "tag": "0002_workfile_created_by_user_id",
+      "breakpoints": true
     }
   ]
 }

@@ -138,7 +138,6 @@ describe('TaskMessageEditor 25 MiB 分流', () => {
       expect(mocks.startUpload).toHaveBeenCalledWith({
         taskId: 1,
         filename: 'big.bin',
-        totalBytes: 25 * MiB + 1,
       }),
     )
     await waitFor(() => {

@@ -7,8 +7,6 @@ import type { RpcError } from '../../src/errors'
 import { taskFilesDir } from '../../src/services/task-paths'
 import { WorkfileUploadService } from '../../src/services/workfile-upload-service'
 
-const capacityOk = { read: async () => ({ availableBytes: 10 * 1024 * 1024 * 1024 }) }
-
 let root = ''
 let previousDir: string | undefined
 
@@ -29,7 +27,7 @@ beforeEach(() => {
 })
 
 function service(options: ConstructorParameters<typeof WorkfileUploadService>[0] = {}) {
-  return new WorkfileUploadService({ capacity: capacityOk, ...options })
+  return new WorkfileUploadService(options)
 }
 
 function bytes(value: string): Uint8Array {
@@ -43,32 +41,21 @@ async function read(path: string): Promise<string> {
 describe('WorkfileUploadService', () => {
   it('creates the final file inside tasks/<taskId>/files and rejects a duplicate name', async () => {
     const upload = service()
-    const { canonicalPath } = await upload.start(42, 'db-backup.tar.gz', 1024)
+    const { canonicalPath } = await upload.start(42, 'db-backup.tar.gz')
     expect(canonicalPath.startsWith(taskFilesDir(42))).toBe(true)
     expect(canonicalPath).toBe(join(taskFilesDir(42), 'db-backup.tar.gz'))
     expect(readFileSync(canonicalPath).length).toBe(0)
 
-    await expect(upload.start(42, 'db-backup.tar.gz', 1024)).rejects.toMatchObject({
+    await expect(upload.start(42, 'db-backup.tar.gz')).rejects.toMatchObject({
       code: 'UploadNameConflict',
     })
   })
 
-  it('rejects unsafe names and non-positive sizes', async () => {
+  it('rejects unsafe names', async () => {
     const upload = service()
-    await expect(upload.start(42, '../escape', 1)).rejects.toMatchObject({
+    await expect(upload.start(42, '../escape')).rejects.toMatchObject({
       code: 'InvalidParams',
     })
-    await expect(upload.start(42, 'ok.txt', 0)).rejects.toMatchObject({ code: 'InvalidParams' })
-  })
-
-  it('returns InsufficientStorage before creating anything when the disk is too small', async () => {
-    const upload = service({ capacity: { read: async () => ({ availableBytes: 10 }) } })
-    await expect(upload.start(42, 'big.bin', 1024)).rejects.toMatchObject({
-      code: 'InsufficientStorage',
-    })
-    await expect(
-      upload.chunk(42, join(taskFilesDir(42), 'big.bin'), 0, bytes('a')),
-    ).rejects.toMatchObject({ code: 'ObjectNotFound' })
   })
 
   it('appends by offset, truncates stale tail, and returns fsynced receivedBytes', async () => {
@@ -88,9 +75,9 @@ describe('WorkfileUploadService', () => {
       }) as FileHandle
     }) as typeof realOpen
     const upload = service({ openFile })
-    const { canonicalPath } = await upload.start(42, 'data.bin', 100)
-    // start 会 fsync 一次空文件；这里只数分片的 fsync。
-    syncs = 0
+    // start 只创建空文件，不 fsync；fsync 只发生在分片写入后。
+    const { canonicalPath } = await upload.start(42, 'data.bin')
+    expect(syncs).toBe(0)
     expect(await upload.chunk(42, canonicalPath, 0, bytes('abc'))).toEqual({ receivedBytes: 3 })
     expect(await upload.chunk(42, canonicalPath, 3, bytes('def'))).toEqual({ receivedBytes: 6 })
     expect(await read(canonicalPath)).toBe('abcdef')
@@ -102,7 +89,7 @@ describe('WorkfileUploadService', () => {
 
   it('returns UploadOffsetMismatch with receivedBytes when offset is beyond the file', async () => {
     const upload = service()
-    const { canonicalPath } = await upload.start(42, 'data.bin', 100)
+    const { canonicalPath } = await upload.start(42, 'data.bin')
     await upload.chunk(42, canonicalPath, 0, bytes('abc'))
     await expect(upload.chunk(42, canonicalPath, 9, bytes('x'))).rejects.toMatchObject({
       code: 'UploadOffsetMismatch',
@@ -112,7 +99,7 @@ describe('WorkfileUploadService', () => {
 
   it('rejects empty chunks and paths outside the task directory', async () => {
     const upload = service()
-    const { canonicalPath } = await upload.start(42, 'data.bin', 100)
+    const { canonicalPath } = await upload.start(42, 'data.bin')
     await expect(upload.chunk(42, canonicalPath, 0, new Uint8Array())).rejects.toMatchObject({
       code: 'InvalidParams',
     })
@@ -140,7 +127,7 @@ describe('WorkfileUploadService', () => {
         }) as unknown as FileHandle) as typeof realOpen
 
     const upload = service()
-    const { canonicalPath } = await upload.start(42, 'full.bin', 100)
+    const { canonicalPath } = await upload.start(42, 'full.bin')
 
     await expect(
       service({ openFile: failing('ENOSPC') }).chunk(42, canonicalPath, 0, bytes('abc')),
@@ -177,7 +164,7 @@ describe('WorkfileUploadService', () => {
       }) as FileHandle
     }) as typeof realOpen
     const upload = service({ openFile: slow })
-    const { canonicalPath } = await upload.start(42, 'serial.bin', 100)
+    const { canonicalPath } = await upload.start(42, 'serial.bin')
     await Promise.all([
       upload.chunk(42, canonicalPath, 0, bytes('aaaa')),
       upload.chunk(42, canonicalPath, 4, bytes('bbbb')),
@@ -188,7 +175,7 @@ describe('WorkfileUploadService', () => {
 
   it('cancel deletes the file, is idempotent, and refuses paths outside the task dir', async () => {
     const upload = service()
-    const { canonicalPath } = await upload.start(42, 'cancel.bin', 100)
+    const { canonicalPath } = await upload.start(42, 'cancel.bin')
     expect(await upload.cancel(42, canonicalPath)).toEqual({ deleted: true })
     expect(existsSync(canonicalPath)).toBe(false)
     expect(await upload.cancel(42, canonicalPath)).toEqual({ deleted: true })

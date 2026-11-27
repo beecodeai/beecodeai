@@ -1,4 +1,8 @@
-import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
+import {
+  extractMentionedCredentialIds,
+  extractMentionedRepoIds,
+  extractMentionedWorkfileRefs,
+} from '../utils/markdown-mentions'
 
 export interface ReferencedRepoPromptMetadata {
   id: number
@@ -35,6 +39,12 @@ export function formatMentionedDeliveryContext(
   if (!context) return ''
   const credentialIds = new Set(extractMentionedCredentialIds(content))
   const repoIds = extractMentionedRepoIds(content)
+  // workfile 只给「本任务 + 本机 + 未关闭」的行下发路径；没有路径就不输出节点，
+  // 消息正文（content）原样不动。
+  const workfileNodes = extractMentionedWorkfileRefs(content).flatMap((ref) => {
+    const path = context.workfiles?.get(ref)
+    return path ? [`<workfile ref="${escapeXml(ref)}" path="${escapeXml(path)}" />`] : []
+  })
   return [
     ...[...credentialIds]
       .map((credentialId) => context.credentials.get(credentialId))
@@ -42,6 +52,7 @@ export function formatMentionedDeliveryContext(
     ...repoIds
       .map((repoId) => context.referencedRepos.get(repoId))
       .filter((node): node is string => Boolean(node)),
+    ...workfileNodes,
   ].join('\n')
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE "workfiles" ADD COLUMN "createdByUserId" integer;
