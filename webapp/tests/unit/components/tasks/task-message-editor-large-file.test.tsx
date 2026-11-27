@@ -95,8 +95,8 @@ beforeEach(() => {
     Promise.resolve(attachment(file.name)),
   )
   mocks.startUpload.mockResolvedValue({ workfileRef: WORKFILE_REF })
-  mocks.uploadChunk.mockImplementation(({ totalBytes }: { totalBytes: number }) =>
-    Promise.resolve({ receivedBytes: totalBytes }),
+  mocks.uploadChunk.mockImplementation(({ offset }: { offset: number }) =>
+    Promise.resolve({ receivedBytes: offset + 8 * MiB }),
   )
 })
 

@@ -39,6 +39,35 @@ describe('workfile 本机路径补充', () => {
     expect(text).not.toContain('本机路径')
   })
 
+  it('缩进代码块（4 空格）里的 ref 不补路径', () => {
+    const indented = formatTaskEvent(comment(`示例：\n\n    ${link}\n\n结束`), 1, false, {
+      workfiles,
+    })
+    expect(indented).not.toContain('本机路径')
+  })
+
+  it('列表与引用里的代码块也不补路径', () => {
+    const quoted = formatTaskEvent(comment(`> \`\`\`\n> ${link}\n> \`\`\``), 1, false, {
+      workfiles,
+    })
+    expect(quoted).not.toContain('本机路径')
+
+    const listed = formatTaskEvent(comment(`- 示例\n\n  \`\`\`\n  ${link}\n  \`\`\``), 1, false, {
+      workfiles,
+    })
+    expect(listed).not.toContain('本机路径')
+  })
+
+  it('缩进块前后的真实链接照常补路径', () => {
+    const text = formatTaskEvent(
+      comment(`真实 ${link}\n\n    ${link}\n\n再引用 ${link}`),
+      1,
+      false,
+      { workfiles },
+    )
+    expect(text.match(/本机路径/g)).toHaveLength(2)
+  })
+
   it('代码块与行内代码里的 ref 不补路径', () => {
     const fenced = formatTaskEvent(comment(`\`\`\`md\n${link}\n\`\`\``), 1, false, { workfiles })
     expect(fenced).not.toContain('本机路径')

@@ -374,7 +374,6 @@ export function buildApp({
         taskId: Number(url.searchParams.get('taskId')),
         workfileRef: url.searchParams.get('workfileRef') ?? '',
         offset: rawOffset === null ? Number.NaN : Number(rawOffset),
-        totalBytes: Number(url.searchParams.get('totalBytes')),
         body,
         signal: ctx.req.raw.signal,
       })

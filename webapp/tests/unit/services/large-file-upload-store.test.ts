@@ -213,6 +213,36 @@ describe('大文件上传队列', () => {
     expect(mocks.startUpload).toHaveBeenCalledTimes(1)
   })
 
+  it('start 的网络失败按退避重试，不直接进失败态', async () => {
+    vi.useFakeTimers()
+    mocks.startUpload
+      .mockRejectedValueOnce(new SdkError('断网', 0, 'NetworkError'))
+      .mockResolvedValueOnce({ workfileRef: REF })
+    mocks.uploadChunk.mockResolvedValue({ receivedBytes: 10 })
+    const inserter = vi.fn(() => true)
+    registerInserter(1, inserter)
+
+    enqueue(10)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(jobs()[0]?.status).toBe('retrying')
+    expect(mocks.startUpload).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.waitFor(() => expect(inserter).toHaveBeenCalledOnce())
+    expect(mocks.startUpload).toHaveBeenCalledTimes(2)
+    expect(jobs()).toEqual([])
+  })
+
+  it('start 的目标类错误不重试，直接进失败态', async () => {
+    mocks.startUpload.mockRejectedValue(new SdkError('任务已关闭', 400, 'TaskClosed'))
+
+    enqueue(10)
+    await vi.waitFor(() => expect(jobs()[0]?.status).toBe('failed'))
+
+    expect(mocks.startUpload).toHaveBeenCalledTimes(1)
+    expect(formatLargeFileUploadError(jobs()[0]?.error)).toBe('任务已关闭，不能再上传')
+  })
+
   it('空间不足：不重试，调 cancel 清理文件和行，卡片进失败态', async () => {
     mocks.uploadChunk.mockRejectedValue(new SdkError('磁盘满', 507, 'InsufficientStorage'))
 

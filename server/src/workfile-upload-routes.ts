@@ -227,7 +227,6 @@ export async function handleWorkfileUploadChunk(
     taskId: number
     workfileRef: string
     offset: number
-    totalBytes: number
     body: Uint8Array
     signal?: AbortSignal
   },

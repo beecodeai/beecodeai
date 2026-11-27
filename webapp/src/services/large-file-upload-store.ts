@@ -7,7 +7,7 @@
  * 传输合同（提案 §6.5）：
  * - start 只做一次：建空文件 + 落 workfile 行，返回 ref；
  * - 8 MiB 顺序分片，offset 以 Server 返回的 receivedBytes 为准；
- * - 断网 / 超时 / 5xx / 电脑离线：同一 offset 指数退避重试，连续 5 分钟没成功转「已暂停」；
+ * - 断网 / 超时 / 5xx / 电脑离线：start 重试 start、分片重试同一 offset，连续 5 分钟没成功转「已暂停」；
  * - 409 UploadOffsetMismatch：按 data.receivedBytes 重置偏移，立即重试，不提示；
  * - 空间不足 / 写盘失败 / 任务关闭 / 引用失效：调 cancel（删文件 + 删行）后进失败态，
  *   重试上传 = 重新 start 从 0 传。
@@ -355,23 +355,33 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
   patchJob(jobId, { status: 'uploading', error: undefined })
 
   if (!job.workfileRef) {
-    try {
-      const result = await client.workfile.startUpload({
-        taskId: job.taskId,
-        filename: job.filename,
-        totalBytes: job.size,
-      })
-      if (runtime.cancelled) return
-      patchJob(jobId, { workfileRef: result.workfileRef, offset: 0 })
-    } catch (error) {
-      if (runtime.cancelled) return
-      if (isReadOnly(error)) {
-        removeJob(jobId)
-        return
+    // start 失败还没有目标可清理：网络/超时按可恢复失败重试 start；
+    // 只有目标类错误（任务关闭、无执行者、空间不足、只读）直接进失败态。
+    for (;;) {
+      try {
+        const result = await client.workfile.startUpload({
+          taskId: job.taskId,
+          filename: job.filename,
+          totalBytes: job.size,
+        })
+        if (runtime.cancelled) return
+        patchJob(jobId, { workfileRef: result.workfileRef, offset: 0 })
+        runtime.failureStartedAt = null
+        runtime.retryIndex = 0
+        break
+      } catch (error) {
+        if (runtime.cancelled) return
+        if (isReadOnly(error)) {
+          removeJob(jobId)
+          return
+        }
+        if (isFatal(error)) {
+          // 响应丢失最多留一个空文件，见提案已知缺口。
+          failJob(jobId, error, { removeRemote: false })
+          return
+        }
+        if (!(await waitForRetry(jobId, runtime, error))) return
       }
-      // start 失败时还没有可清理的目标（响应丢失最多留一个空文件，见提案已知缺口）。
-      failJob(jobId, error, { removeRemote: false })
-      return
     }
   }
 
@@ -401,7 +411,6 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
         taskId: job.taskId,
         workfileRef: job.workfileRef ?? '',
         offset,
-        totalBytes: job.size,
         chunk: job.file.slice(offset, end),
         signal: requestController.signal,
         onProgress: (loaded) => resetStall(loaded),

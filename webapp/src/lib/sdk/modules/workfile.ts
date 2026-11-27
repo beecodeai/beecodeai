@@ -62,7 +62,6 @@ export class WorkfileModule {
     taskId: number
     workfileRef: string
     offset: number
-    totalBytes: number
     chunk: Blob
     signal?: AbortSignal
     onProgress?: (loaded: number, total: number) => void
@@ -71,7 +70,6 @@ export class WorkfileModule {
       taskId: String(params.taskId),
       workfileRef: parseWorkfileRef(params.workfileRef),
       offset: String(params.offset),
-      totalBytes: String(params.totalBytes),
     })
     return this.#http.postBytesWithProgress<{ receivedBytes: number }>(
       'workfile/upload/chunk',
