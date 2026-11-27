@@ -98,7 +98,7 @@ export function MemorySheet({
       bodyClassName="bg-[#f4f5f7] px-6 py-4"
       footer={
         result && entry && display && !loading && !error ? (
-          <Button variant="ghost" size="lg" className="text-primary" onClick={openFull}>
+          <Button variant="ghost" className="text-primary" onClick={openFull}>
             {footerLabel}
           </Button>
         ) : null

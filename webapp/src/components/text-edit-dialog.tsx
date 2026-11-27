@@ -75,27 +75,20 @@ export function TextEditDialog({
       title={title}
       bodyClassName="pt-0"
       footer={
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="lg"
-            className="flex-1"
-            disabled={saving}
-            onClick={() => onOpenChange(false)}
-          >
+        <>
+          <Button variant="outline" size="lg" disabled={saving} onClick={() => onOpenChange(false)}>
             取消
           </Button>
           <Button
             variant="primary"
             size="lg"
-            className="flex-1"
             disabled={!draft.trim() || saving}
             onClick={() => void submit()}
           >
             {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
             保存
           </Button>
-        </div>
+        </>
       }
     >
       <div className="mb-2 block text-xs text-muted-foreground">

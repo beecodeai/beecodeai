@@ -98,28 +98,28 @@ export function ExportPdfDialog({
           <>
             {state.uri && (
               <>
-                <Button onClick={() => onShare(state.uri as string)}>
+                <Button size="lg" onClick={() => onShare(state.uri as string)}>
                   <Share2 className="size-5" strokeWidth={2} />
                   分享
                 </Button>
-                <Button variant="outline" onClick={() => onOpen(state.uri as string)}>
+                <Button variant="outline" size="lg" onClick={() => onOpen(state.uri as string)}>
                   <ExternalLink className="size-5" strokeWidth={2} />
                   打开
                 </Button>
               </>
             )}
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" size="lg" onClick={onClose}>
               <X className="size-5" strokeWidth={2} />
               关闭
             </Button>
           </>
         ) : state?.status === 'error' ? (
           <>
-            <Button onClick={onRetry}>
+            <Button size="lg" onClick={onRetry}>
               <RotateCcw className="size-5" strokeWidth={2} />
               重试
             </Button>
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" size="lg" onClick={onClose}>
               <X className="size-5" strokeWidth={2} />
               关闭
             </Button>

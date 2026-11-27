@@ -571,12 +571,10 @@ function FilterDrawer({
   const footer =
     view === null ? (
       <>
-        <Button variant="outline" size="lg" onClick={() => setDraft(defaultDraft())}>
+        <Button variant="outline" onClick={() => setDraft(defaultDraft())}>
           重置
         </Button>
-        <Button size="lg" onClick={() => onApply(draftToFilters(draft))}>
-          应用
-        </Button>
+        <Button onClick={() => onApply(draftToFilters(draft))}>应用</Button>
       </>
     ) : (
       <div className="flex gap-3">

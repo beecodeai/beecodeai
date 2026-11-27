@@ -298,7 +298,7 @@ export function DiagnosticLogPage() {
         description={`${PREVIEW_NOTE}${preview ? ` · ${formatDiagnosticBytes(preview.bytes)}` : ''}`}
         bodyClassName="px-6 py-3"
         footer={
-          <Button variant="primary" size="lg" onClick={() => void handleCopy()}>
+          <Button variant="primary" onClick={() => void handleCopy()}>
             复制全文
           </Button>
         }

@@ -157,27 +157,20 @@ export function ProgramTokensList() {
         className="max-w-sm"
         bodyClassName="pt-4"
         footer={
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="lg"
-              className="flex-1"
-              disabled={creating}
-              onClick={closeCreate}
-            >
+          <>
+            <Button variant="outline" size="lg" disabled={creating} onClick={closeCreate}>
               取消
             </Button>
             <Button
               variant="primary"
               size="lg"
-              className="flex-1"
               disabled={name.trim().length === 0 || creating}
               onClick={() => void create()}
             >
               {creating && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {creating ? '创建中…' : '创建'}
             </Button>
-          </div>
+          </>
         }
       >
         <Input

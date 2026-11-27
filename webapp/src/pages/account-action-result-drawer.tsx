@@ -51,7 +51,11 @@ export function AccountActionResultDrawer({
       footer={
         result ? (
           <>
-            <Button variant="outline" onClick={() => void codeClipboard.copy(result.code)}>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => void codeClipboard.copy(result.code)}
+            >
               <Copy size={16} className="mr-2" />
               {codeClipboard.copied
                 ? '已复制'
@@ -59,11 +63,11 @@ export function AccountActionResultDrawer({
                   ? '复制邀请码'
                   : '复制重置码'}
             </Button>
-            <Button variant="outline" onClick={() => void urlClipboard.copy(result.url)}>
+            <Button variant="outline" size="lg" onClick={() => void urlClipboard.copy(result.url)}>
               <Copy size={16} className="mr-2" />
               {urlClipboard.copied ? '已复制' : '复制 Web 链接'}
             </Button>
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" size="lg" onClick={onClose}>
               关闭
             </Button>
           </>

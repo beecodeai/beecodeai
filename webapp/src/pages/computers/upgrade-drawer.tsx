@@ -87,7 +87,7 @@ export function UpgradeDrawer({
     <Modal
       open={open}
       onOpenChange={(value) => (value ? onOpenChange(true) : close())}
-      variant="content"
+      variant="confirm"
       title={title}
       description={description}
       footer={
@@ -112,14 +112,19 @@ export function UpgradeDrawer({
               </Button>
             </>
           ) : (
-            <Button
-              variant="primary"
-              size="lg"
-              disabled={!selected}
-              onClick={() => selected && onStart(selected)}
-            >
-              {downgrade ? '降级' : '升级'}
-            </Button>
+            <>
+              <Button
+                variant="primary"
+                size="lg"
+                disabled={!selected}
+                onClick={() => selected && onStart(selected)}
+              >
+                {downgrade ? '降级' : '升级'}
+              </Button>
+              <Button variant="outline" size="lg" onClick={close}>
+                取消
+              </Button>
+            </>
           )}
         </>
       }

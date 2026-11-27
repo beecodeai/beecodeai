@@ -126,20 +126,20 @@ export function SshKeyRow({ computerId, online }: SshKeyRowProps) {
         title="SSH 公钥"
         footer={
           online !== true ? undefined : loadError ? (
-            <Button variant="outline" size="lg" onClick={() => void load()}>
+            <Button variant="outline" onClick={() => void load()}>
               重试
             </Button>
           ) : unreadable ? (
-            <Button variant="primary" size="lg" disabled={busy} onClick={() => void generate()}>
+            <Button variant="primary" disabled={busy} onClick={() => void generate()}>
               {busy && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {busy ? '生成中…' : '重新生成密钥'}
             </Button>
           ) : hasKey ? (
-            <Button variant="primary" size="lg" onClick={() => void copy(status?.publicKey ?? '')}>
+            <Button variant="primary" onClick={() => void copy(status?.publicKey ?? '')}>
               {copied ? '已复制' : '复制公钥'}
             </Button>
           ) : (
-            <Button variant="primary" size="lg" disabled={busy} onClick={() => void generate()}>
+            <Button variant="primary" disabled={busy} onClick={() => void generate()}>
               {busy && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {busy ? '生成中…' : '生成公钥'}
             </Button>

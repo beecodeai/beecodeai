@@ -235,10 +235,10 @@ export function AboutPage() {
         description="安装会停止接入器和正在运行的任务，更新完成后自动恢复。确定安装并重启吗？"
         footer={
           <>
-            <Button variant="primary" onClick={() => void installUpdate()}>
+            <Button variant="primary" size="lg" onClick={() => void installUpdate()}>
               安装并重启
             </Button>
-            <Button variant="secondary" onClick={() => setInstallOpen(false)}>
+            <Button variant="secondary" size="lg" onClick={() => setInstallOpen(false)}>
               取消
             </Button>
           </>
@@ -251,7 +251,7 @@ export function AboutPage() {
         title="更新服务器"
         description="服务器有新版本可用。"
         footer={
-          <Button variant="secondary" onClick={() => setServerUpdateOpen(false)}>
+          <Button variant="secondary" size="lg" onClick={() => setServerUpdateOpen(false)}>
             知道了
           </Button>
         }

@@ -106,22 +106,15 @@ export function SearchScopeDrawer({
       title="筛选搜索"
       description={<span className="sr-only">选择搜索团队和内容时间</span>}
       footer={
-        <>
-          {selectedTeamIds.length === 0 && (
-            <p className="text-center text-sm text-destructive">至少选择一个团队</p>
-          )}
-          <Button
-            size="lg"
-            className="md:ml-auto"
-            onClick={apply}
-            disabled={selectedTeamIds.length === 0 || customIncomplete}
-          >
-            应用筛选
-          </Button>
-        </>
+        <Button onClick={apply} disabled={selectedTeamIds.length === 0 || customIncomplete}>
+          应用筛选
+        </Button>
       }
     >
       <div>
+        {selectedTeamIds.length === 0 && (
+          <p className="pb-3 text-sm text-destructive">至少选择一个团队</p>
+        )}
         <section>
           <h3 className="mb-2 text-sm font-medium text-muted-foreground">
             搜索范围 · {selectedLabel}
