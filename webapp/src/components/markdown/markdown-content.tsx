@@ -261,7 +261,7 @@ interface MarkdownRenderContext {
   readonly fileAccessPaths?: Record<string, string>
   readonly imagePreviewKeyPrefix?: string
   readonly fileAttachmentMode: 'preview' | 'download'
-  readonly requestActionSheet: (target: ActionSheetTarget) => void
+  readonly requestActionSheet: (target: ActionSheetTarget, anchor?: HTMLElement | null) => void
 }
 
 /**
@@ -325,12 +325,15 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
             href={href}
             onClick={(event) => {
               event.preventDefault()
-              requestActionSheet({
-                kind: 'link',
-                href,
-                label: markdownLinkLabel(props.children),
-                actions: ['copy-link'],
-              })
+              requestActionSheet(
+                {
+                  kind: 'link',
+                  href,
+                  label: markdownLinkLabel(props.children),
+                  actions: ['copy-link'],
+                },
+                event.currentTarget,
+              )
             }}
             className="text-primary underline hover:opacity-80 cursor-pointer"
           >
@@ -392,6 +395,8 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
             linkText,
             onPreviewRequest,
             preferDownload: fileAttachmentMode === 'download',
+            // 桌面操作面板贴着这个文件链接展开。
+            anchor: event.currentTarget,
           })
         }
         return (
@@ -459,12 +464,15 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
               })
               return
             }
-            requestActionSheet({
-              kind: 'link',
-              href,
-              label: markdownLinkLabel(props.children),
-              actions: linkActions(href),
-            })
+            requestActionSheet(
+              {
+                kind: 'link',
+                href,
+                label: markdownLinkLabel(props.children),
+                actions: linkActions(href),
+              },
+              event.currentTarget,
+            )
           }}
           className="text-primary underline hover:opacity-80 cursor-pointer"
         >

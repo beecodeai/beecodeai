@@ -22,14 +22,17 @@ export function DownloadRow({
       <button
         type="button"
         className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-inset"
-        onClick={() =>
-          requestActionSheet({
-            kind: 'link',
-            href: url,
-            label,
-            filename,
-            actions: ['download', 'copy-link'],
-          })
+        onClick={(event) =>
+          requestActionSheet(
+            {
+              kind: 'link',
+              href: url,
+              label,
+              filename,
+              actions: ['download', 'copy-link'],
+            },
+            event.currentTarget,
+          )
         }
       >
         <span className="min-w-0 flex-1">

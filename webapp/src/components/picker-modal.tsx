@@ -16,10 +16,18 @@
  */
 
 import { Check, ChevronDown, ChevronUp, List, Loader2, Search, X } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { installPickerAnchorCapture, takePickerAnchor } from '@/components/picker-anchor'
 import { Button } from '@/components/ui/index.js'
+import { Modal } from '@/components/ui/modal'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { useIsDesktop } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
+import { pushOverlayBackHandler } from '@/navigation/overlay-back'
+
+// 记录「产生这次点击的元素」，桌面浮层贴住它展开（见 picker-anchor.ts）。
+installPickerAnchorCapture()
 
 export type PickerId = string | number
 
@@ -88,6 +96,13 @@ interface PickerModalProps {
     label: string
     content: ReactNode
   }
+  /**
+   * 桌面浮层的锚点（触发元素）。
+   *
+   * 桌面（≥768）有锚点 → 贴着触发元素展开 Popover；没有锚点 → 512 居中对话框。
+   * 手机始终是原来的底部面板，不用浮层（触屏上小浮层难点、也放不下）。
+   */
+  anchorRef?: React.RefObject<HTMLElement | null>
 }
 
 function RadioIndicator({ checked, muted = false }: { checked: boolean; muted?: boolean }) {
@@ -172,7 +187,23 @@ export function PickerModal({
   disabledTone = 'dim',
   primaryTabLabel,
   secondaryTab,
+  anchorRef,
 }: PickerModalProps) {
+  const desktop = useIsDesktop()
+  // 锚点只在「打开沿」取一次：点击处理结束后候选会被清掉，后续渲染不能再取，
+  // 否则无锚点打开的对话框会在用户点/输入搜索框后变成贴住输入框的浮层。
+  const anchorElementRef = useRef<HTMLElement | null>(null)
+  const wasVisibleRef = useRef(false)
+  if (!visible) {
+    anchorElementRef.current = null
+    wasVisibleRef.current = false
+  } else if (!wasVisibleRef.current) {
+    wasVisibleRef.current = true
+    anchorElementRef.current = anchorRef?.current ?? takePickerAnchor()
+  }
+  // 桌面有锚点 → 贴住触发元素的浮层；桌面无锚点 → 512 居中对话框；手机 → 底部面板。
+  const anchored = desktop && Boolean(anchorElementRef.current)
+  const sheet = !desktop
   const [query, setQuery] = useState('')
   const [activeTab, setActiveTab] = useState<'primary' | 'secondary'>('primary')
   /**
@@ -183,8 +214,13 @@ export function PickerModal({
   const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
-    if (visible) {
+    // 只有底部面板锁页面滚动；桌面浮层/对话框由 Radix 自己管。
+    if (visible && sheet) {
       document.body.style.overflow = 'hidden'
+      setQuery('')
+      setActiveTab('primary')
+      setGroupOverrides({})
+    } else if (visible) {
       setQuery('')
       setActiveTab('primary')
       setGroupOverrides({})
@@ -194,7 +230,27 @@ export function PickerModal({
     return () => {
       document.body.style.overflow = ''
     }
-  }, [visible])
+  }, [visible, sheet])
+
+  // 手机底部面板是自建 portal，vaul 不管它：Esc 与 Android 返回键在这里补，
+  // 和遮罩点击同一语义（关闭）。
+  // 前提：当前调用点都在页面里、下面没有 Radix 层；若将来放进 Modal/Drawer，
+  // 这里的 window 冒泡会先关下层，需要改挂 document 捕获或由上层统一分发。
+  useEffect(() => {
+    if (!visible || !sheet) return
+    const offBack = pushOverlayBackHandler(() => onClose())
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      offBack()
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [visible, sheet, onClose])
 
   const keyword = query.trim().toLowerCase()
   const isGrouped = groups !== undefined
@@ -430,6 +486,95 @@ export function PickerModal({
     </div>
   )
 
+  const tabRow = secondaryTab ? (
+    <div
+      role="tablist"
+      aria-label={title}
+      className="grid grid-cols-2 shrink-0 border-b border-border px-4"
+    >
+      <TabButton
+        label={primaryTabLabel ?? title}
+        active={activeTab === 'primary'}
+        onClick={() => setActiveTab('primary')}
+      />
+      <TabButton
+        label={secondaryTab.label}
+        active={activeTab === 'secondary'}
+        onClick={() => setActiveTab('secondary')}
+      />
+    </div>
+  ) : null
+
+  const multiFooter =
+    mode === 'multi' ? (
+      <div className="px-4 py-3 border-t border-border shrink-0">
+        <Button
+          type="button"
+          variant="primary"
+          size="lg"
+          className="w-full"
+          disabled={confirmDisabled}
+          onClick={onConfirm ?? onClose}
+        >
+          {confirmLabel ?? `完成 (${selectedIds.length} 个已选)`}
+        </Button>
+      </div>
+    ) : null
+
+  // 桌面：贴住触发元素的浮层（Esc / 点外部关闭、焦点回触发器由 Radix 负责）。
+  if (anchored) {
+    return (
+      <Popover
+        open={visible}
+        onOpenChange={(next) => {
+          if (!next) onClose()
+        }}
+      >
+        {/* Radix 的 virtualRef 类型不接受 null，但运行时允许锚点元素被移除。 */}
+        <PopoverAnchor virtualRef={anchorElementRef as unknown as React.RefObject<HTMLElement>} />
+        <PopoverContent className="w-80 p-0">
+          <div className="flex max-h-80 min-h-0 flex-col overflow-hidden">
+            {tabRow ?? (
+              <div className="shrink-0 px-3 pb-2 pt-3">
+                <h3 className="text-[14px] font-semibold text-foreground">{title}</h3>
+                {description && (
+                  <p className="mt-1 text-[12px] leading-[18px] text-muted-foreground">
+                    {description}
+                  </p>
+                )}
+              </div>
+            )}
+            {searchBox}
+            <div className="flex min-h-0 flex-1 flex-col">{listContent}</div>
+            {multiFooter}
+          </div>
+        </PopoverContent>
+      </Popover>
+    )
+  }
+
+  // 桌面没有锚点：不退回底部面板（桌面不用 bottom sheet），改用 512 居中对话框。
+  if (desktop) {
+    return (
+      <Modal
+        open={visible}
+        onOpenChange={(next) => {
+          if (!next) onClose()
+        }}
+        variant="content"
+        title={title}
+        description={description}
+        className="max-w-lg"
+        bodyClassName="px-0 py-0"
+      >
+        {tabRow}
+        {searchBox}
+        <div className="flex max-h-[60vh] min-h-0 flex-col">{listContent}</div>
+        {multiFooter}
+      </Modal>
+    )
+  }
+
   return createPortal(
     <div
       role="dialog"
@@ -457,23 +602,8 @@ export function PickerModal({
           <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
         </div>
 
-        {secondaryTab ? (
-          <div
-            role="tablist"
-            aria-label={title}
-            className="grid grid-cols-2 shrink-0 border-b border-border px-4"
-          >
-            <TabButton
-              label={primaryTabLabel ?? title}
-              active={activeTab === 'primary'}
-              onClick={() => setActiveTab('primary')}
-            />
-            <TabButton
-              label={secondaryTab.label}
-              active={activeTab === 'secondary'}
-              onClick={() => setActiveTab('secondary')}
-            />
-          </div>
+        {tabRow ? (
+          tabRow
         ) : (
           <div className="shrink-0 px-4 py-3">
             <h3 className="text-center text-[17px] font-semibold text-foreground">{title}</h3>
@@ -511,20 +641,7 @@ export function PickerModal({
         </div>
 
         {/* 多选模式：底部确认按钮 */}
-        {mode === 'multi' && (
-          <div className="px-4 py-3 border-t border-border shrink-0">
-            <Button
-              type="button"
-              variant="primary"
-              size="lg"
-              className="w-full"
-              disabled={confirmDisabled}
-              onClick={onConfirm ?? onClose}
-            >
-              {confirmLabel ?? `完成 (${selectedIds.length} 个已选)`}
-            </Button>
-          </div>
-        )}
+        {multiFooter}
 
         {/* 安全区：整个弹层只在这里加一次；不要在容器或列表上重复 padding。 */}
         <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }} />
