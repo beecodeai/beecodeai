@@ -38,6 +38,7 @@ describe('TaskSweep', () => {
   it('deletes only the ids the Server explicitly allows', async () => {
     const cleaned: number[] = []
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -61,6 +62,7 @@ describe('TaskSweep', () => {
     const cleaned: number[] = []
     let requests = 0
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -87,6 +89,7 @@ describe('TaskSweep', () => {
     let concurrentList = 0
     let maxConcurrentList = 0
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 5,
@@ -116,6 +119,7 @@ describe('TaskSweep', () => {
     let requests = 0
     const release: Array<() => void> = []
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 10,
@@ -145,6 +149,7 @@ describe('TaskSweep', () => {
   it('enqueues a cleanup marker only for permission-denied failures', async () => {
     const queue = fakeQueue()
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -169,6 +174,7 @@ describe('TaskSweep', () => {
     const cleaned: number[] = []
     const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -193,6 +199,7 @@ describe('TaskSweep', () => {
     let ids: number[] = [9]
     const logs: Record<string, unknown>[] = []
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -215,6 +222,7 @@ describe('TaskSweep', () => {
   it('fails closed: a failed candidate request does not clear a non-candidate marker', async () => {
     const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -236,6 +244,7 @@ describe('TaskSweep', () => {
   it('clears a non-candidate marker after a successful candidate request', async () => {
     const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -254,6 +263,7 @@ describe('TaskSweep', () => {
 
   it('reports a blocked cleanup when a candidate keeps failing past the grace window', async () => {
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -281,6 +291,7 @@ describe('TaskSweep', () => {
   it('clears a failure once the candidate disappears (directory removed externally)', async () => {
     let candidates = [7]
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
@@ -306,6 +317,7 @@ describe('TaskSweep', () => {
   it('marks cleanup unavailable after two consecutive failed candidate requests', async () => {
     let requests = 0
     const sweep = new TaskSweep({
+      listSessionStoreCandidateIds: async () => [],
       intervalMs: 20,
       firstDelayMs: 0,
       itemTimeoutMs: 50,
