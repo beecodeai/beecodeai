@@ -91,42 +91,40 @@ export function UpgradeDrawer({
       title={title}
       description={description}
       footer={
-        <>
-          {processing ? (
+        processing ? (
+          <Button variant="outline" size="lg" onClick={close}>
+            知道了
+          </Button>
+        ) : finished ? (
+          <Button variant="primary" size="lg" onClick={close}>
+            完成
+          </Button>
+        ) : failed ? (
+          <>
+            {target && (
+              <Button variant="primary" size="lg" onClick={() => onStart(target)}>
+                重试
+              </Button>
+            )}
             <Button variant="outline" size="lg" onClick={close}>
-              知道了
+              关闭
             </Button>
-          ) : finished ? (
-            <Button variant="primary" size="lg" onClick={close}>
-              完成
+          </>
+        ) : (
+          <>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={!selected}
+              onClick={() => selected && onStart(selected)}
+            >
+              {downgrade ? '降级' : '升级'}
             </Button>
-          ) : failed ? (
-            <>
-              {target && (
-                <Button variant="primary" size="lg" onClick={() => onStart(target)}>
-                  重试
-                </Button>
-              )}
-              <Button variant="outline" size="lg" onClick={close}>
-                关闭
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="primary"
-                size="lg"
-                disabled={!selected}
-                onClick={() => selected && onStart(selected)}
-              >
-                {downgrade ? '降级' : '升级'}
-              </Button>
-              <Button variant="outline" size="lg" onClick={close}>
-                取消
-              </Button>
-            </>
-          )}
-        </>
+            <Button variant="outline" size="lg" onClick={close}>
+              取消
+            </Button>
+          </>
+        )
       }
     >
       <div className="space-y-3">

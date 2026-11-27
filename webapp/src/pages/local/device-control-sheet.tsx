@@ -136,10 +136,16 @@ export function DeviceControlSheet({ open, adb, onClose }: DeviceControlSheetPro
           onInteractOutside={(event) => event.preventDefault()}
         >
           <header
-            className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3"
-            style={{ paddingTop: 'calc(0.75rem + var(--safe-area-top))' }}
+            className="relative flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-3"
+            style={{ marginTop: 'var(--safe-area-top)' }}
           >
-            <Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label="关闭"
+              onClick={onClose}
+            >
               <X size={20} />
             </Button>
             <DialogPrimitive.Title className="min-w-0 text-scroll text-lg font-bold text-foreground">
