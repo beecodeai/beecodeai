@@ -34,7 +34,7 @@
 ```text
 <assets-dir>/
 ├─ debs/                              Termux aarch64 包（含 proot、libtalloc；具体清单见 packages.lock.json）
-├─ sysroot/                           12 个 Debian 13 arm64 包（glibc 运行库）
+├─ sysroot/                           13 个 Debian 13 arm64 包（glibc 运行库 + musl loader）
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
 ├─ ccusage/ccusage-linux-arm64-20.1.2.tgz  ccusage 静态二进制归档（3.5 MiB）
 ├─ tzdata/tzdata_<版本>_all.deb      IANA 时区数据（0.26 MiB）
@@ -66,7 +66,9 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
   不带 `@server` 时不可用。
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
-- 只预装 Pi 引擎，其它引擎在手机上不提供安装。
+- 首跑只提供 Pi；引擎页可另装 Claude Code / Codex（44754）：npm 装到 `~/.local`，安装期由运行时里的
+  `usr/lib/bee-node-linux-shim.cjs` 把 Node 伪装成 linux/arm64/glibc，装完入口就是引擎自己的真实
+  ELF，运行期不再需要任何中间层。Pi 仍不提供单独安装（它预装在 `$PREFIX/bin`）。
 
 ## 用户 Termux 环境（pkg/apt）
 
@@ -121,17 +123,19 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 
 Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接失败；glibc 程序在 App 域
 还会撞 seccomp（`Bad system call`）。运行时按下面的规则把「App 数据目录里的外部 Linux 程序」
-交给 proot（绑定本次的 resolv.conf，glibc 额外绑定最小运行库）：
+交给 proot（绑定本次的 resolv.conf，glibc / musl 额外绑定最小运行库）：
 
 | 顺序 | 线索（命中即停） | 结果 |
 | --- | --- | --- |
 | 1 | 内置根 `$PREFIX`、`/system` `/apex` `/vendor` `/product` | 原样 |
 | 2 | 带 `.note.android.ident` 的 Android 原生制品（含放进 Linux 目录的） | 原样 |
 | 3 | `PT_INTERP` = `/lib/ld-linux-aarch64.so.1` | glibc 动态：sysroot + DNS |
-| 4 | `.go.buildinfo` 含 `GOOS=linux / GOARCH=arm64 / CGO_ENABLED=0` | Go 静态：只补 DNS |
-| 5 | 无解释器、无 Android 标记、`.rodata` 含 `/etc/resolv.conf` | 静态 Linux：只补 DNS |
-| 6 | `$HOME/.local/linux/bin` 下、无 Android 标记的 aarch64 程序 | 用户显式选择 |
-| 7 | 其它 | 原样 |
+| 4 | `PT_INTERP` = `/lib/ld-musl-aarch64.so.1` | musl 动态：sysroot + DNS |
+| 5 | `.go.buildinfo` 含 `GOOS=linux / GOARCH=arm64 / CGO_ENABLED=0` | Go 静态：只补 DNS |
+| 6 | 无解释器、无 Android 标记、`.rodata` 含 `/etc/resolv.conf` | 静态 Linux：只补 DNS |
+| 7 | `$HOME/.local/linux/bin` 下、无 Android 标记的 aarch64 程序 | 用户显式选择 |
+| 8 | 其它 | 原样 |
+
 
 判定结果缓存在 `$PREFIX/var/bee-exec-cache`，键是 `dev/ino/size/mtime_ns/ctime_ns` + 判定版本
 （取 shim 自身的大小与 mtime，APK 升级自动失效）；只缓存「是不是外来程序、要哪种映射」，
@@ -142,9 +146,34 @@ DNS / VPN / Private DNS 状态每次启动都向 App 查询。
 `$PREFIX/var/bee-dns.name`，兼容层每次 exec 前读取）；App 回 `ok …` 才放行，回 `error …`
 按「状态未知」失败（126），不拿旧配置兜底。
 
-已知限制：musl 动态程序不支持（sysroot 只有 glibc loader）；x86 不能运行；严格 Private DNS 下
+### proot 的绑定（谁在什么分类下绑什么）
+
+| 绑定 | glibc | musl | Go 静态 | 其它静态 | 作用 |
+| --- | --- | --- | --- | --- | --- |
+| `bee-sysroot/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
+| `bee-sysroot/lib:/usr/lib` | ✓ | ✓ | ✓ | ✓ | Debian 13 合并 /usr |
+| `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd |
+| `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头（Termux 的 npm/npx/corepack 都是） |
+| `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh` |
+| 本次 resolv.conf | ✓ | ✓ | ✓ | ✓ | DNS |
+
+所有绑定对所有外来程序分类生效（44754 真机实测）：静态程序本身不需要 loader，但它会
+spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静态分类绑定时缺
+`/lib/ld-linux-aarch64.so.1`，bash 报 `cannot execute: required file not found`（exit 127）。
+脚本类子进程同理：引擎的 Bash 工具 spawn 出来的脚本要能找到 `/usr/bin/env` 或假前缀
+解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑核心那份；
+走 PATH 绝对路径的用户工具不受影响（已知限制）。
+
+`env` 缺失时构建直接失败（`verifyRuntime` 会查），不会带着不完整的兼容层发版。
+
+已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
 显式入口是 `linux-run`（例如没有 preload 的调用方），退出码 126 = 无法启动，127 = 找不到命令。
+
+（44754 补测）daemon/bun 的 `execFileSync`、`$PREFIX/bin/bash`、`$PREFIX/bin/node` 起外来
+ELF 都会经过 preload 的 exec 拦截（真机 exit 0）；只有用 `/system/bin/sh` 直接 exec 外来
+程序才会报 `No such file or directory`（exit 126），原因未证实（可能是 bionic 忽略
+`/system` 程序的 `LD_PRELOAD`）。所以兼容层当前不需要补 `posix_spawn` 钩子。
 
 ### 兼容层维护
 
@@ -154,8 +183,12 @@ DNS / VPN / Private DNS 状态每次启动都向 App 查询。
 ```sh
 # 1) termux-exec 2.5.0 源码（tag v2.5.0）
 curl -L https://github.com/termux/termux-exec/archive/refs/tags/v2.5.0.tar.gz | tar xz
-# 2) termux-core 的头文件与静态库：从 packages.lock.json 里的 termux-core deb 解包
+# 2) termux-core：头文件从 0.4.0 的 deb 解包
 dpkg-deb -x ~/.cache/beecodeai/android-runtime/debs/termux-core_0.4.0-1_aarch64.deb /tmp/tcore
+#    静态库 libtermux-core_nos_c_tre.a 目前不在 deb 里，需要从源码编（Makefile 里的 SOURCE_FILES）：
+#    https://github.com/termux/termux-core-package 0.4.0，用 NDK clang（--target=aarch64-linux-android26）
+#    按 Makefile 的 TERMUX__CONSTANTS__MACRO_FLAGS 定义宏，编出 .o 后用 llvm-ar 打成 .a，
+#    放进 /tmp/tcore/data/data/com.termux/files/usr/lib/。
 # 3) 重新构建（默认输出 native/prebuilt），--update-lock 同时写回 packages.lock.json 的 size/sha256
 node deploy/android-runtime/native/build-termux-exec.mjs \
   --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr --update-lock

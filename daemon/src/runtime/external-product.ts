@@ -1,4 +1,5 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
 import { LoginShellCommandError, runLoginShellProcess } from '../services/login-shell'
@@ -138,11 +139,17 @@ export async function resolveExternalProduct(
   // Android 运行时没有 which；用 bash 内建 command -v 做同样的查找。
   const android = platform === 'android'
   let discovery: Buffer
-  // Android 的 daemon PATH 只有系统目录；产品二进制固定在 $PREFIX/bin，直接命中，
-  // 不走 which/command -v（子进程没有登录环境，PATH 里没有 PREFIX）。
+  // Android 的 daemon PATH 只有系统目录；这里按固定顺序直接命中，不走 which/command -v
+  // （发现用的 bash 走 systemLoginPath，PATH 里既没有 $PREFIX 也没有 ~/.local/bin）：
+  //   1) $PREFIX/bin      随 APK 预装的引擎（Pi）
+  //   2) ~/.local/bin     用户按需安装的引擎（npm -g --prefix ~/.local）
   const runtimePrefix = process.env.PREFIX || posix.dirname(posix.dirname(process.execPath))
-  const androidBin = android ? `${runtimePrefix}/bin/${command}` : null
-  if (androidBin && existsSync(androidBin)) {
+  const androidBin = android
+    ? ([`${runtimePrefix}/bin/${command}`, posix.join(homedir(), '.local', 'bin', command)].find(
+        (candidate) => existsSync(candidate),
+      ) ?? null)
+    : null
+  if (androidBin) {
     discovery = Buffer.from(`${androidBin}\n`)
   } else
     try {

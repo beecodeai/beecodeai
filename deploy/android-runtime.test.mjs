@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,6 +13,7 @@ import {
 	normalizeAssetName,
 	parseDebFileList,
 	parseDebFileName,
+	extractSysroot,
 	readZipEntries,
 	sha256File,
 	verifyAssets,
@@ -524,6 +526,8 @@ function makeRuntime(t, mutate) {
 	}
 	// 兼容层资产：最小 glibc 运行库、补丁版 shim、libtalloc。
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/ld-linux-aarch64.so.1'), 'loader')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/ld-musl-aarch64.so.1'), 'musl-loader')
+	write(join(runtimeRoot, 'usr/lib/bee-node-linux-shim.cjs'), "Object.defineProperty(process, 'platform', { value: 'linux' })")
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/aarch64-linux-gnu/libc.so.6'), 'libc')
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/etc/nsswitch.conf'), 'hosts: files dns\n')
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/bin/bee-selfcheck'), 'selfcheck', 0o755)
@@ -543,6 +547,61 @@ function makeRuntime(t, mutate) {
 	mutate?.(runtimeRoot)
 	return { root, runtimeRoot }
 }
+
+/** 用 dpkg-deb 打一个最小的 deb，用来验证 extractSysroot 的落盘规则。 */
+function makeDeb(root, name, files) {
+	const source = join(root, name + '-src')
+	for (const [relative, content] of Object.entries(files)) {
+		const target = join(source, relative)
+		mkdirSync(join(target, '..'), { recursive: true })
+		writeFileSync(target, content)
+	}
+	mkdirSync(join(source, 'DEBIAN'), { recursive: true })
+	writeFileSync(join(source, 'DEBIAN/control'), `Package: ${name}\nVersion: 1\nArchitecture: arm64\nMaintainer: t <t@t>\nDescription: t\n`)
+	const out = join(root, name + '.deb')
+	execFileSync('dpkg-deb', ['--build', source, out])
+	return { path: out, sha256: sha256File(out) }
+}
+
+test('extractSysroot 把 musl 的 loader 落成真实文件（不建链接、不依赖 libc.musl-*）', (t) => {
+	const root = mkdtempSync(join(tmpdir(), 'android-runtime-sysroot-'))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const glibc = makeDeb(root, 'glibc', {
+		'usr/lib/aarch64-linux-gnu/libc.so.6': 'glibc-libc',
+		'usr/lib/ld-linux-aarch64.so.1': 'glibc-loader',
+		'usr/bin/getent': 'getent',
+	})
+	// Debian 的 musl 包：真实文件是 aarch64-linux-musl/libc.so，ld-musl-aarch64.so.1 是软链。
+	const musl = makeDeb(root, 'musl', {
+		'usr/lib/aarch64-linux-musl/libc.so': 'musl-libc',
+	})
+	const muslLink = makeDeb(root, 'musl-link', {})
+	// dpkg-deb 不保留外部软链，这里直接造出与 Debian 一致的链接布局再打包。
+	rmSync(join(root, 'musl-link-src'), { recursive: true, force: true })
+	mkdirSync(join(root, 'musl-link-src/usr/lib'), { recursive: true })
+	mkdirSync(join(root, 'musl-link-src/DEBIAN'), { recursive: true })
+	writeFileSync(join(root, 'musl-link-src/DEBIAN/control'), 'Package: musl-link\nVersion: 1\nArchitecture: arm64\nMaintainer: t <t@t>\nDescription: t\n')
+	symlinkSync('aarch64-linux-musl/libc.so', join(root, 'musl-link-src/usr/lib/ld-musl-aarch64.so.1'))
+	execFileSync('dpkg-deb', ['--build', join(root, 'musl-link-src'), join(root, 'musl-link.deb')])
+	void muslLink
+
+	const tree = extractSysroot({
+		debs: [
+			{ path: glibc.path, sha256: glibc.sha256 },
+			{ path: musl.path, sha256: musl.sha256 },
+			{ path: join(root, 'musl-link.deb'), sha256: sha256File(join(root, 'musl-link.deb')) },
+		],
+		cacheRoot: join(root, 'cache'),
+	})
+	const loader = join(tree, 'lib/ld-musl-aarch64.so.1')
+	assert.ok(existsSync(loader), '缺少 musl loader')
+	assert.ok(!statSync(loader).isSymbolicLink(), 'musl loader 必须是真实文件（APK assets 不保存链接）')
+	// 真实文件来自 aarch64-linux-musl/libc.so
+	assert.equal(statSync(loader).size, 'musl-libc'.length)
+	assert.ok(existsSync(join(tree, 'lib/ld-linux-aarch64.so.1')))
+	assert.ok(existsSync(join(tree, 'lib/aarch64-linux-gnu/libc.so.6')))
+	assert.ok(!existsSync(join(tree, 'lib/libc.musl-aarch64.so.1')))
+})
 
 test('verifyRuntime 校验 vision 模型：缺失或大小不符都失败', (t) => {
 	const { runtimeRoot } = makeRuntime(t)

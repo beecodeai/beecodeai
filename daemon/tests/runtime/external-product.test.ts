@@ -51,6 +51,40 @@ describe('external Runtime product discovery', () => {
     ])
   })
 
+  it('android：按 $PREFIX/bin → ~/.local/bin 的顺序发现（不走 which）', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'external-product-android-'))
+    const previousPrefix = process.env.PREFIX
+    const previousHome = process.env.HOME
+    try {
+      const coreBin = join(root, 'runtime/usr/bin')
+      const userBin = join(root, 'home/.local/bin')
+      mkdirSync(coreBin, { recursive: true })
+      mkdirSync(userBin, { recursive: true })
+      process.env.PREFIX = join(root, 'runtime/usr')
+      process.env.HOME = join(root, 'home')
+
+      const run = vi.fn().mockResolvedValue(Buffer.from('codex-cli 0.172.0\n'))
+      // 只装在 ~/.local/bin：$PREFIX/bin 没有同名文件时命中用户目录。
+      writeFileSync(join(userBin, 'codex'), '#!/bin/sh\n', { mode: 0o755 })
+      await expect(
+        resolveExternalProduct('codex', { cwd: root, platform: 'android', run }),
+      ).resolves.toEqual({ executable: join(userBin, 'codex'), version: 'codex-cli 0.172.0' })
+      expect(run).toHaveBeenCalledTimes(1)
+
+      // 两处都有时预装（核心）优先：Pi 的「升级成功但版本没变」正是这个顺序的表现。
+      writeFileSync(join(coreBin, 'codex'), '#!/bin/sh\n', { mode: 0o755 })
+      await expect(
+        resolveExternalProduct('codex', { cwd: root, platform: 'android', run }),
+      ).resolves.toEqual({ executable: join(coreBin, 'codex'), version: 'codex-cli 0.172.0' })
+    } finally {
+      if (previousPrefix === undefined) delete process.env.PREFIX
+      else process.env.PREFIX = previousPrefix
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('defaults the resolution cwd to the deployment data root', async () => {
     const previous = process.env.BEECODEAI_DIR
     process.env.BEECODEAI_DIR = '/deployment/data'
