@@ -652,10 +652,10 @@ describe('RepoForm 创建页归属团队', () => {
     createMock.mockResolvedValue(gitRepo({ id: 2, teamId: 2, teamName: '目标团队' }))
     renderForm('/repos/create', '/repos/create')
 
-    // 回归：创建页只渲染按钮、不渲染弹层时，这里取不到 dialog，点击也没反应。
-    expect(screen.getByRole('dialog', { name: '选择归属团队' })).toHaveClass('invisible')
+    // 关闭态 aria-hidden：没有可访问的对话框；点击后才出现（回归意图：没渲染时点击无效）
+    expect(screen.queryByRole('dialog', { name: '选择归属团队' })).toBeNull()
     fireEvent.click(screen.getAllByRole('button', { name: /验收团队/ })[0]!)
-    expect(screen.getByRole('dialog', { name: '选择归属团队' })).not.toHaveClass('invisible')
+    expect(screen.getByRole('dialog', { name: '选择归属团队' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '目标团队' }))
     fireEvent.change(screen.getByPlaceholderText('例如：官方网站'), { target: { value: '新库' } })
