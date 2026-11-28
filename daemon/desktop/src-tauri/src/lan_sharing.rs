@@ -151,14 +151,16 @@ pub fn decode_wsl_list(bytes: &[u8]) -> String {
     }
 }
 
-/// 取默认发行版（行首 `*`）的名称与 STATE。不依赖表头：表头随语言变。
-pub fn parse_wsl_default_line(text: &str) -> Option<(String, String)> {
+/// 取默认发行版（行首 `*`）的名称、STATE 与 VERSION。不依赖表头：表头随语言变。
+/// VERSION 是最后一列；解析不出（老输出/名称含空格）时为 None，调用方按未知处理。
+pub fn parse_wsl_default_line(text: &str) -> Option<(String, String, Option<u8>)> {
     for line in text.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if fields.first() != Some(&"*") || fields.len() < 3 {
             continue;
         }
-        return Some((fields[1].to_owned(), fields[2].to_owned()));
+        let version = fields.last().and_then(|value| value.parse::<u8>().ok());
+        return Some((fields[1].to_owned(), fields[2].to_owned(), version));
     }
     None
 }
@@ -286,7 +288,7 @@ mod tests {
             .flat_map(|unit| unit.to_le_bytes())
             .collect();
         assert_eq!(
-            parse_wsl_default_line(&decode_wsl_list(&bytes)).map(|(_, state)| state),
+            parse_wsl_default_line(&decode_wsl_list(&bytes)).map(|(_, state, _)| state),
             Some("Running".to_owned())
         );
 
@@ -297,7 +299,7 @@ mod tests {
             .flat_map(|unit| unit.to_le_bytes())
             .collect();
         assert_eq!(
-            parse_wsl_default_line(&decode_wsl_list(&bytes)).map(|(_, state)| state),
+            parse_wsl_default_line(&decode_wsl_list(&bytes)).map(|(_, state, _)| state),
             Some("Stopped".to_owned())
         );
     }
@@ -306,7 +308,7 @@ mod tests {
     fn wsl_list_falls_back_to_utf8() {
         let text = "  NAME   STATE   VERSION\n* Ubuntu-24.04  Running  2\n";
         assert_eq!(
-            parse_wsl_default_line(&decode_wsl_list(text.as_bytes())).map(|(_, state)| state),
+            parse_wsl_default_line(&decode_wsl_list(text.as_bytes())).map(|(_, state, _)| state),
             Some("Running".to_owned())
         );
     }
@@ -322,7 +324,7 @@ mod tests {
             .collect();
         assert_eq!(
             parse_wsl_default_line(&decode_wsl_list(&bytes)),
-            Some(("Ubuntu-24.04".to_owned(), "Stopped".to_owned()))
+            Some(("Ubuntu-24.04".to_owned(), "Stopped".to_owned(), Some(2)))
         );
 
         // 没有默认发行版（或输出不是预期格式）：回落到今天的探测，不猜。

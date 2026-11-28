@@ -74,6 +74,11 @@ case "$cmd" in
       esac
     done
     if [ "\${STUB_INFO_FAIL:-0}" = "1" ] && [ -z "\${STUB_VIA_SUDO:-}" ]; then exit 1; fi
+    # 以普通用户身份探测（--run-as 的 sudo -u）：模拟「用户还不能用 Docker」，
+    # 授权（usermod）后由 marker 文件模拟组生效。
+    if [ "\${STUB_USER_DOCKER_FAIL:-0}" = "1" ] && [ -n "\${STUB_AS_USER:-}" ]; then
+      [ -n "\${STUB_USER_GRANTED_FILE:-}" ] && [ -f "\${STUB_USER_GRANTED_FILE:-}" ] || exit 1
+    fi
     case "$fmt" in
       *DockerRootDir*) printf '%s\n' "\${STUB_DOCKER_ROOT:-\${HOME:?}}" ;;
       *MemTotal*) printf '8589934592\n' ;;
@@ -315,18 +320,24 @@ exit 1
 
 const SUDO_STUB = `#!/usr/bin/env bash
 # sudo 替身：默认不可用；STUB_SUDO_OK=1 时模拟免密提权。
+# sudo -u <user> 由 root 调用，不需要密码；用 STUB_AS_USER 模拟身份切换。
 log="\${STUB_LOG:?}"
 echo "sudo $*" >>"$log"
-[ "\${STUB_SUDO_OK:-0}" = "1" ] || exit 1
 args=()
+as_user=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -n|-E|-H) shift ;;
-    -u) shift 2 ;;
+    -u) as_user="\${2:-}"; shift 2 ;;
     *) args+=("$1"); shift ;;
   esac
 done
 [ \${#args[@]} -gt 0 ] || exit 0
+if [ -n "$as_user" ]; then
+  STUB_AS_USER="$as_user" STUB_VIA_SUDO=1 "\${args[@]}"
+  exit $?
+fi
+[ "\${STUB_SUDO_OK:-0}" = "1" ] || exit 1
 STUB_VIA_SUDO=1 "\${args[@]}"
 `;
 
@@ -346,12 +357,49 @@ exec /usr/bin/df "$@"
 `;
 
 const ID_STUB = `#!/usr/bin/env bash
-# 模拟以 root 运行：id -u=0、id -un=root。
-case "\${1:-}" in
-  -u) printf '0\n' ;;
-  -un) printf 'root\n' ;;
-  *) exec /usr/bin/id "$@" ;;
+# 模拟身份：默认 root；sudo -u <user> 切出的进程由 STUB_AS_USER 标识。
+# id -u <name> 用于用户存在性检查：只认 STUB_KNOWN_USER（默认 tester）和 root。
+if [ "\${1:-}" = "-u" ] && [ -n "\${2:-}" ]; then
+  [ "\${2}" = "\${STUB_KNOWN_USER:-tester}" ] || [ "\${2}" = "root" ] || exit 1
+  [ "\${2}" = "root" ] && { printf '0\n'; exit 0; }
+  printf '1000\n'
+  exit 0
+fi
+if [ -n "\${STUB_AS_USER:-}" ]; then
+  case "\${1:-}" in
+    -u) printf '1000\n' ;;
+    -un) printf '%s\n' "\$STUB_AS_USER" ;;
+    *) exec /usr/bin/id "$@" ;;
+  esac
+else
+  case "\${1:-}" in
+    -u) printf '0\n' ;;
+    -un) printf 'root\n' ;;
+    *) exec /usr/bin/id "$@" ;;
+  esac
+fi
+`;
+
+const USRMOD_STUB = `#!/usr/bin/env bash
+# usermod 替身：记录调用；成功时写 marker，模拟加组后用户可用 Docker。
+echo "usermod $*" >>"\${STUB_LOG:?}"
+if [ "\${STUB_USERMOD_FAIL:-0}" = "1" ]; then
+  echo "usermod: group 'docker' does not exist" >&2
+  exit 6
+fi
+[ -n "\${STUB_USER_GRANTED_FILE:-}" ] && : >"\${STUB_USER_GRANTED_FILE}"
+exit 0
+`;
+
+const GETENT_STUB = `#!/usr/bin/env bash
+case "\${1:-} \${2:-}" in
+  "group docker")
+    [ "\${STUB_NO_DOCKER_GROUP:-0}" = "1" ] && exit 2
+    echo "docker:x:999:"
+    exit 0
+    ;;
 esac
+exec /usr/bin/getent "$@"
 `;
 
 const TAILSCALE_STUB = `#!/usr/bin/env bash
@@ -409,6 +457,8 @@ function makeEnv(dir) {
 	writeStub(bin, "curl", CURL_STUB);
 	writeStub(bin, "sudo", SUDO_STUB);
 	writeStub(bin, "systemctl", SYSTEMCTL_STUB);
+	writeStub(bin, "usermod", USRMOD_STUB);
+	writeStub(bin, "getent", GETENT_STUB);
 	writeStub(bin, "df", DF_STUB);
 	writeStub(bin, "tailscale", TAILSCALE_STUB);
 	return {
@@ -1055,6 +1105,157 @@ test("--install-docker 提前退出：不落盘、不上报", async () => {
 			[],
 			"只装 Docker 不上报",
 		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+
+test("--run-as：目标用户已能用 Docker 时不装包、不 usermod，直接切", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /跳过准备/);
+		assert.deepEqual(readLog(env).filter((line) => line.startsWith("usermod")), [], "用户已能用 Docker，不应加组");
+		assert.deepEqual(readLog(env).filter((line) => line.startsWith("apt-get install")), [], "用户已能用 Docker，不应装包");
+		assert.ok(readLog(env).some((line) => line.startsWith("sudo -u tester")), "应切到 tester");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as：用户不能用 Docker 时由 root 加组，切用户后继续安装", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const granted = join(dir, "granted");
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+			STUB_USER_DOCKER_FAIL: "1",
+			STUB_USER_GRANTED_FILE: granted,
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(readLog(env).includes("usermod -aG docker tester"), "应把 tester 加入 docker 组");
+		assert.ok(existsSync(join(env.configDir, "deploy.env")), "降权后应写出部署配置");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as：没有 docker 组时跳过授权，不报加组失败", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+			STUB_USER_DOCKER_FAIL: "1",
+			STUB_NO_DOCKER_GROUP: "1",
+		});
+		assert.notEqual(result.code, 0);
+		assert.doesNotMatch(result.stderr, /加入 docker 组失败/);
+		assert.deepEqual(readLog(env).filter((line) => line.startsWith("usermod")), [], "没有 docker 组时不应调 usermod");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 优先于 SUDO_USER 自动降权", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], { SUDO_USER: "bob" });
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(readLog(env).some((line) => line.startsWith("sudo -u tester")), "应切到 tester");
+		assert.ok(!readLog(env).some((line) => line.startsWith("sudo -u bob")), "不能被 SUDO_USER 先降权");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as root：不切换、打印 root 警告", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "root", "--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stderr, /当前以 root 运行/);
+		assert.ok(!readLog(env).some((line) => line.startsWith("sudo -u root")), "root 不需要切换");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 非 root 且用户不一致：报错", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--run-as", "root", "--no-daemon"]);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /需要以 root 运行/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 用户不存在：config.invalid_user", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "nosuch", "--no-daemon"]);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /用户不存在：nosuch/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 与 --install-docker 互斥", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--run-as", "tester", "--install-docker"]);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /不能与 --install-docker 一起用/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 有 Docker 命令但起不来：不装包，给启动提示", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		writeStub(env.bin, "sleep", "#!/usr/bin/env bash\nexit 0\n");
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+			STUB_USER_DOCKER_FAIL: "1",
+			STUB_INFO_FAIL: "1",
+		});
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /先启动 Docker/);
+		assert.deepEqual(readLog(env).filter((line) => line.startsWith("apt-get install")), [], "引擎起不来时不能装包");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 加组失败：docker.install_failed", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+			STUB_USER_DOCKER_FAIL: "1",
+			STUB_USERMOD_FAIL: "1",
+		});
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /加入 docker 组失败/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

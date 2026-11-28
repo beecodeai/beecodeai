@@ -188,7 +188,9 @@ export function SetupScreen({
               <>
                 <button
                   type="button"
-                  onClick={() => navigate('/desktop')}
+                  // 明确的本机意图：装不了时也要落到本机页看安装指引，
+                  // 不能被以前保存的地址带到远程（readMode 尊重这个参数）。
+                  onClick={() => navigate('/desktop?mode=local')}
                   className="flex w-full items-center gap-4 px-5 py-5 text-left transition-colors hover:bg-accent active:bg-accent"
                 >
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">

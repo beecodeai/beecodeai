@@ -5,6 +5,7 @@ config.invalid_flag
 config.invalid_name
 config.invalid_port
 config.invalid_url
+config.invalid_user
 config.deployment_mismatch
 config.deployment_required
 config.dir_unreadable

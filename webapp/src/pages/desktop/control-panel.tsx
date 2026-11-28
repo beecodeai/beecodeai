@@ -1,4 +1,13 @@
-import { AlertTriangle, Check, ChevronRight, Copy, Loader2, RefreshCw, Square } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  Square,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -6,6 +15,7 @@ import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { Button, Switch } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
+import { APP_ENV, siteOrigin } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
@@ -24,6 +34,11 @@ import {
   readConfiguredComputer,
 } from '@/services/remote-computer'
 import { getServerUrl } from '@/services/server-url'
+import { openLink } from '@/utils/open-link'
+
+/** 装不了时的官网安装指引（独立文档页；页面暂未上线时 404 允许）。 */
+const INSTALL_GUIDE_URL =
+  (siteOrigin(APP_ENV) || 'https://code.ezboti.com') + '/docs/install-windows/'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'idle'
 type Mode = 'local' | 'remote'
@@ -406,6 +421,9 @@ function readMode(
 ): Mode {
   const businessUrl = getServerUrl()
   const localUrl = localServer.publicUrl
+  // 明确的本机入口（setup 的「在本机创建服务器」）：意图优先于地址归属。
+  // 装不了时更要留在这里，否则用户既装不了也看不到安装指引。
+  if (explicit === 'local') return 'local'
   if (businessUrl) return localUrl && isLocalBusinessUrl(businessUrl, localUrl) ? 'local' : 'remote'
   const daemonUrl = status.configured ? status.server_url : null
   if (daemonUrl) return localUrl && isLocalBusinessUrl(daemonUrl, localUrl) ? 'local' : 'remote'
@@ -1037,6 +1055,8 @@ export function ControlPanel() {
           ? 'bad'
           : 'idle'
   const search = searchText(localServer.searchState)
+  // 装不了（缺 WSL2 / 默认发行版是 WSL1）：动作换成官网安装指引，不给注定失败的「安装并启动」。
+  const cannotInstall = localServer.wsl?.available === false
   const publicLabel = localServer.publicUrl
     ? urlIsLoopback(localServer.publicUrl) || localServer.localOnly
       ? '本机'
@@ -1090,25 +1110,51 @@ export function ControlPanel() {
                           启动服务
                         </Button>
                       ) : localState === 'not-installed' ? (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={busy !== null}
-                          onClick={() => void installLocal()}
-                        >
-                          安装并启动
-                        </Button>
+                        cannotInstall ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => void openLink(INSTALL_GUIDE_URL)}
+                          >
+                            查看安装指引
+                            <ExternalLink size={14} />
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={busy !== null}
+                            onClick={() => void installLocal()}
+                          >
+                            安装并启动
+                          </Button>
+                        )
                       ) : localState === 'failed' ? (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={busy !== null}
-                          onClick={() =>
-                            void (localFailure?.kind === 'install' ? installLocal() : startLocal())
-                          }
-                        >
-                          重试
-                        </Button>
+                        cannotInstall ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => void openLink(INSTALL_GUIDE_URL)}
+                          >
+                            查看安装指引
+                            <ExternalLink size={14} />
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={busy !== null}
+                            onClick={() =>
+                              void (localFailure?.kind === 'install'
+                                ? installLocal()
+                                : startLocal())
+                            }
+                          >
+                            重试
+                          </Button>
+                        )
                       ) : (
                         <Loader2 className="size-4 animate-spin text-muted-foreground" />
                       )
@@ -1160,7 +1206,9 @@ export function ControlPanel() {
                     <div className="px-5 py-4">
                       <p className="text-[15px] leading-6 text-muted-foreground">
                         {localState === 'not-installed'
-                          ? '服务装在这台电脑上，任务和数据也保存在这里。'
+                          ? cannotInstall
+                            ? localServer.guidance
+                            : '服务装在这台电脑上，任务和数据也保存在这里。'
                           : localState === 'stopped'
                             ? '启动后，就能在这台电脑上使用艺爪编程，其他设备也能连。'
                             : localState === 'installing'

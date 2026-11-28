@@ -55,6 +55,9 @@ usage() {
                         也不安装本机接入器（隐含 --no-daemon）。外部数据库模式；重跑要继续用它，
                         必须照样带这个参数。
   --install-docker      只安装 Docker 并退出（macOS、podman 壳环境不适用）
+  --run-as <用户名>      以 root 运行时：先判断该用户能不能用 Docker；能用就切过去继续，不能用才
+                        装/启动 Docker、补 Compose、能授权就加 docker 组，再切到该用户继续安装。
+                        显式传入时优先于「sudo 进来自动降权」；桌面端在 WSL 里使用。
   -h, --help            显示本帮助
 
 退出码：
@@ -121,6 +124,7 @@ ORIG_ARGS=("$@")
 DEPLOYMENT_ARG=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
+RUN_AS_ARG=""
 INSTALL_DOCKER_ONLY=0
 INSTALL_DAEMON=1
 ONLY_SERVER=0
@@ -133,10 +137,15 @@ while [ $# -gt 0 ]; do
     --no-daemon) INSTALL_DAEMON=0; shift ;;
     --only-server) ONLY_SERVER=1; INSTALL_DAEMON=0; shift ;;
     --install-docker) INSTALL_DOCKER_ONLY=1; shift ;;
+    --run-as) RUN_AS_ARG=${2:-}; [ -n "$RUN_AS_ARG" ] || fail config.invalid_flag "--run-as 需要一个用户名"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail config.invalid_flag "未知参数：$1" ;;
   esac
 done
+
+if [ -n "$RUN_AS_ARG" ] && [ "$INSTALL_DOCKER_ONLY" -eq 1 ]; then
+  fail config.invalid_flag "--run-as 不能与 --install-docker 一起用"
+fi
 
 # ---- 基本环境 ---------------------------------------------------------------
 
@@ -146,13 +155,10 @@ case "$OS" in
   *) fail system.os_unsupported "不支持的系统：${OS}（只支持 Linux 与 macOS）" ;;
 esac
 
-if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ] && [ -z "$RUN_AS_ARG" ]; then
   # 习惯性 sudo 进来的，切回真实用户跑，避免部署目录落在 /root。
+  # 显式带 --run-as 时不提前降权：要先用 root 判断/准备 Docker，再切到目标用户。
   exec sudo -u "$SUDO_USER" -H bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
-fi
-# root 也允许装：只提示不禁止；接入器按 root 账户解析（daemon 侧同步改）。
-if [ "$(id -u)" -eq 0 ] && [ -z "${SUDO_USER:-}" ]; then
-  warn "当前以 root 运行：服务与接入器都会以 root 身份运行"
 fi
 # root 时所有提权命令直接执行；非 root 时统一前缀 ${SUDO}。
 if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
@@ -202,6 +208,10 @@ docker_user_ok() {
   docker_bin_ok || return 1
   command "$ENGINE_BIN" info >/dev/null 2>&1 || return 1
   command "$ENGINE_BIN" compose version >/dev/null 2>&1 || return 1
+}
+
+docker_compose_ok() {
+  command "$ENGINE_BIN" compose version >/dev/null 2>&1
 }
 
 # 能否用 sudo 跑引擎。sudo 要密码时，只有交互终端才去问（非终端环境不挂住）。
@@ -288,6 +298,70 @@ if [ "$INSTALL_DOCKER_ONLY" -eq 1 ]; then
   install_docker
   log "Docker 已就绪。"
   exit 0
+fi
+
+# ---- --run-as：root 先判断/准备 Docker，再切到目标用户 ---------------------
+# 显式传入时优先于上面的 SUDO_USER 自动降权：先用 root 判断/准备 Docker，再切用户。
+# 不依赖 Docker Desktop：用户已有的 Docker 能用就什么都不改，不能用才由 root 准备。
+
+user_docker_ready() { # $1=用户名；以该用户身份探测 Docker
+  sudo -u "$1" -H bash -lc 'docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1'
+}
+
+prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
+  local user="$1"
+  if docker_user_ok; then
+    log "Docker 已经可用。"
+  elif [ "$ENGINE" = "podman" ] || [ "$DOCKER_SHELL" -eq 1 ]; then
+    install_docker
+  elif docker_bin_ok; then
+    start_docker_service || true
+    if ! command "$ENGINE_BIN" info >/dev/null 2>&1; then
+      fail docker.not_running "有 Docker 命令但连不上：先启动 Docker，再重试"
+    fi
+    if ! docker_compose_ok; then
+      ensure_compose_plugin || fail docker.compose_missing "Docker 在运行，但缺 Compose v2 插件，自动补装失败。请先装好 docker-compose-plugin 后重跑"
+    fi
+  else
+    install_docker
+    log "Docker 已就绪。"
+  fi
+  if [ "$ENGINE" = "docker" ] && [ "$DOCKER_SHELL" -eq 0 ] && getent group docker >/dev/null 2>&1; then
+    usermod -aG docker "$user" || fail docker.install_failed "把 ${user} 加入 docker 组失败"
+    log "已把 Docker 权限授予 ${user}。"
+  fi
+}
+
+if [ -n "$RUN_AS_ARG" ]; then
+  case "$OS" in
+    Linux) ;;
+    *) fail config.invalid_flag "--run-as 只在 Linux（WSL）上使用" ;;
+  esac
+  case "$RUN_AS_ARG" in
+    ""|*[!a-z0-9_-]*) fail config.invalid_flag "非法的用户名：${RUN_AS_ARG}（只允许小写字母、数字、下划线、连字符）" ;;
+    [a-z_]*) ;;
+    *) fail config.invalid_flag "非法的用户名：${RUN_AS_ARG}（要以字母或下划线开头）" ;;
+  esac
+  id -u "$RUN_AS_ARG" >/dev/null 2>&1 || fail config.invalid_user "用户不存在：${RUN_AS_ARG}"
+  if [ "$(id -u)" -eq 0 ]; then
+    if [ "$RUN_AS_ARG" != "root" ]; then
+      command -v sudo >/dev/null 2>&1 || fail docker.sudo_missing "切换到 ${RUN_AS_ARG} 需要 sudo，但系统里没有 sudo"
+      if user_docker_ready "$RUN_AS_ARG"; then
+        log "当前用户已经可以直接使用 Docker，跳过准备。"
+      else
+        prepare_docker_for_user "$RUN_AS_ARG"
+      fi
+      exec sudo -u "$RUN_AS_ARG" -H bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
+    fi
+    # --run-as root：不切换；后续流程按 root 处理 Docker
+  elif [ "$(id -un)" != "$RUN_AS_ARG" ]; then
+    fail config.invalid_flag "--run-as 需要以 root 运行（或由该用户自己运行）"
+  fi
+fi
+
+# root 也允许装：只提示不禁止；接入器按 root 账户解析（daemon 侧同步改）。
+if [ "$(id -u)" -eq 0 ]; then
+  warn "当前以 root 运行：服务与接入器都会以 root 身份运行"
 fi
 
 # ---- 部署根与配置 -----------------------------------------------------------
@@ -690,10 +764,6 @@ report_start
 
 
 # ---- Docker 可用性判定 -------------------------------------------------------
-
-docker_compose_ok() {
-  command "$ENGINE_BIN" compose version >/dev/null 2>&1
-}
 
 docker_usable() {
   docker_bin_ok && command "$ENGINE_BIN" info >/dev/null 2>&1 && docker_compose_ok
