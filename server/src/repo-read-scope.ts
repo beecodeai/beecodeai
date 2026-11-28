@@ -50,6 +50,7 @@ export const REPO_READ_SCOPE = {
   'agent/selfTest': { kind: 'none' },
   'agent/update': { kind: 'none' },
   'codebuddy/authCancel': { kind: 'none' },
+  'codebuddy/authLogout': { kind: 'none' },
   'codebuddy/authStart': { kind: 'none' },
   'codebuddy/authStatus': { kind: 'none' },
   'attachment/get': { kind: 'none' },

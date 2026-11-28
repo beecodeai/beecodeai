@@ -20,6 +20,7 @@ export const Methods = {
     authStart: 'daemon/codebuddy/authStart',
     authStatus: 'daemon/codebuddy/authStatus',
     authCancel: 'daemon/codebuddy/authCancel',
+    authLogout: 'daemon/codebuddy/authLogout',
   },
   acceptance: {
     terminateWorker: 'daemon/acceptance/terminateWorker',

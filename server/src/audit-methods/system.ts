@@ -24,6 +24,7 @@ const excluded: readonly ExcludedMethod[] = [
   // 只读元数据：读取审计筛选目录，不改变状态，不落审计。
   { method: 'audit/methods', reason: '纯读：读取审计筛选目录，不改变状态' },
   { method: 'codebuddy/authCancel', reason: '运行时授权交互：不改变中心治理状态' },
+  { method: 'codebuddy/authLogout', reason: '运行时授权交互：不改变中心治理状态' },
   { method: 'codebuddy/authStart', reason: '运行时授权交互：不改变中心治理状态' },
   { method: 'codebuddy/authStatus', reason: '纯读：不改变状态' },
   { method: 'attachment/get', reason: '纯读：不改变状态' },

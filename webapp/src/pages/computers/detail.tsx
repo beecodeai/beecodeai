@@ -24,6 +24,7 @@ import { useRepoStore } from '@/services/repo-store'
 import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
+import { CodeBuddyAccountCard } from './codebuddy-account-card'
 import { computerPresence, computerPresenceLabel } from './computer-presence'
 import { canUpgradeOnPlatform, shouldShowAppUpgradeNote } from './daemon-version'
 import { useComputerDetailData } from './detail-data'
@@ -107,6 +108,11 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
     presence === 'online' ? 'ok' : presence === 'uninstalled' ? 'attention' : 'offline'
 
   const giteaEnabled = useServerFeaturesStore((s) => s.giteaEnabled)
+
+  // 账号行只在 daemon 给出 login 时出现：未安装、离线、老 daemon、非 manage 视图都没有这个字段。
+  const codeBuddyRuntime = data.runtimeInfos?.find((info) => info.type === 'codebuddy')
+  const codeBuddyLogin =
+    codeBuddyRuntime?.availability === 'available' ? codeBuddyRuntime.login : undefined
 
   if (data.deleted) {
     // 删除通知已由加载门展示，不再渲染管理操作
@@ -305,6 +311,14 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 />
               </div>
             </section>
+          )}
+
+          {canManage && !uninstalled && codeBuddyLogin && (
+            <CodeBuddyAccountCard
+              computerId={data.computerId}
+              login={codeBuddyLogin}
+              onChanged={data.retryRuntime}
+            />
           )}
 
           {canManage && !uninstalled && (

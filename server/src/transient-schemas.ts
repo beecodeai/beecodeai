@@ -59,15 +59,22 @@ export const agentModelOptionsResponse = inbound({
   toolsModes: z.array(z.enum(['native', 'ptc'])).optional(),
 })
 export const codeBuddyAuthStartResponse = inbound({
+  linkExpiresAt: z.number().int().positive(),
   attemptId: z.string().uuid(),
   authUrl: z.url(),
   expiresAt: z.number().int().positive(),
 })
 export const codeBuddyAuthStatusResponse = inbound({
   status: z.enum(['pending', 'succeeded', 'failed', 'expired']),
+  /** 授权链接发布时刻 + 60 秒（CLI 的 control request 超时）；只用于界面倒计时。 */
+  linkExpiresAt: z.number().int().positive().optional(),
+  /** 中文人话，界面直接显示。 */
   error: z.string().optional(),
+  /** SDK / CLI 原始错误，进详情与日志。 */
+  errorDetail: z.string().optional(),
 })
 export const codeBuddyAuthCancelResponse = inbound({ cancelled: z.boolean() })
+export const codeBuddyAuthLogoutResponse = strict({ loggedOut: z.boolean() })
 export const interruptResponse = inbound({ interrupted: z.literal(true) })
 
 const sessionCheckpointResponse = inbound({
@@ -295,6 +302,16 @@ const engineCredentialStrict = strict({
   canFetchKey: z.boolean(),
 })
 
+/** 只在 view=manage 时出现；目前只有 CodeBuddy 提供。老 daemon 不带 → 前端不渲染该行。 */
+const runtimeLoginInbound = inbound({
+  state: z.enum(['logged-in', 'none']),
+  accountName: z.string().nullable(),
+})
+const runtimeLoginStrict = strict({
+  state: z.enum(['logged-in', 'none']),
+  accountName: z.string().nullable(),
+})
+
 export const runtimeInfoResponse = inbound({
   items: z.array(
     inbound({
@@ -318,6 +335,7 @@ export const runtimeInfoResponse = inbound({
       compatOutOfRange: z.boolean().optional(),
       blockedByDependency: z.literal('git-for-windows').optional(),
       credential: engineCredentialInbound.nullable().optional(),
+      login: runtimeLoginInbound.optional(),
     }),
   ),
   dependencies: z.array(inbound(runtimeDependency)).optional(),
@@ -346,6 +364,7 @@ export const runtimeInfoClientResponse = strict({
       compatOutOfRange: z.boolean().optional(),
       blockedByDependency: z.literal('git-for-windows').optional(),
       credential: engineCredentialStrict.nullable().optional(),
+      login: runtimeLoginStrict.optional(),
     }),
   ),
   dependencies: z.array(strict(runtimeDependency)).optional(),

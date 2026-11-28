@@ -332,6 +332,8 @@ describe('RuntimeSection 渲染状态机', () => {
 
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByText('安装失败详情')).toBeInTheDocument()
+    // 与登录失败共用 components/error-detail-modal.tsx（同一 testid）
+    expect(within(sheet).getByTestId('error-detail-modal')).toBeInTheDocument()
     expect(within(sheet).getByText(/npm ERR! code ENOTFOUND/)).toBeInTheDocument()
 
     fireEvent.click(within(sheet).getByRole('button', { name: '复制详情' }))

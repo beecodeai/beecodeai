@@ -32,6 +32,13 @@ export const RuntimeInfoSchema = z.object({
   compatOutOfRange: z.boolean().optional(),
   blockedByDependency: z.literal('git-for-windows').optional(),
   credential: EngineCredentialSchema.nullable().optional(),
+  /** 只在详情页（view=manage）出现；老 daemon 不带 → 不渲染账号行。 */
+  login: z
+    .object({
+      state: z.enum(['logged-in', 'none']),
+      accountName: z.string().nullable(),
+    })
+    .optional(),
 })
 export type RuntimeInfo = z.infer<typeof RuntimeInfoSchema>
 

@@ -35,6 +35,7 @@ import {
   agentSelfTestResponse,
   ccusageStatusResponse,
   codeBuddyAuthCancelResponse,
+  codeBuddyAuthLogoutResponse,
   codeBuddyAuthStartResponse,
   codeBuddyAuthStatusResponse,
   contextUsageResponse,
@@ -478,6 +479,18 @@ const codeBuddyAuthCancel: RpcHandler = async (ctx, raw) => {
     codeBuddyAuthCancelResponse,
   )
 }
+/** 退出登录要真的起一次 CLI 并等它清会话，和 authStart 同一档预算。 */
+const codeBuddyAuthLogout: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }), raw)
+  return call(
+    ctx,
+    await controlComputerTarget(ctx, p.computerId),
+    'codebuddy/authLogout',
+    {},
+    codeBuddyAuthLogoutResponse,
+    20_000,
+  )
+}
 /**
  * 用量报告在 Daemon 内同步跑 7 个来源、每个来源 2 条 ccusage 子命令（单条上限 15s），
  * 本机 30 天实测 15–23s；Webapp 这条路给 70s。共享默认 30s 会在正常负载下误判超时。
@@ -693,6 +706,7 @@ export function registerTransientRoutes(register: Register) {
     'codebuddy/authStart': codeBuddyAuthStart,
     'codebuddy/authStatus': codeBuddyAuthStatus,
     'codebuddy/authCancel': codeBuddyAuthCancel,
+    'codebuddy/authLogout': codeBuddyAuthLogout,
     'usage/generate': usage,
     'usage/ccusageStatus': ccusageStatus,
     'usage/ccusageInstall': ccusageInstall,

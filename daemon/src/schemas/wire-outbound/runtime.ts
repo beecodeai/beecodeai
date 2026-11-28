@@ -110,7 +110,10 @@ export const CodeBuddyAuthStartResponseSchema = z
   .object({
     attemptId: z.string().uuid(),
     authUrl: z.url(),
+    /** SDK 安全网（5 分钟）。 */
     expiresAt: z.number().int().positive(),
+    /** 授权链接有效期（发布时刻 + 60 秒）；界面倒计时用。 */
+    linkExpiresAt: z.number().int().positive(),
   })
   .strict()
 export type CodeBuddyAuthStartResponse = z.infer<typeof CodeBuddyAuthStartResponseSchema>
@@ -118,13 +121,22 @@ export type CodeBuddyAuthStartResponse = z.infer<typeof CodeBuddyAuthStartRespon
 export const CodeBuddyAuthStatusResponseSchema = z
   .object({
     status: z.enum(['pending', 'succeeded', 'failed', 'expired']),
+    /** 授权链接发布时刻 + 60 秒（CLI 的 control request 超时）；只用于界面倒计时。 */
+    linkExpiresAt: z.number().int().positive().optional(),
+    /** 中文人话，界面直接显示。 */
     error: z.string().optional(),
+    /** SDK / CLI 原始错误，进详情与日志。 */
+    errorDetail: z.string().optional(),
   })
   .strict()
 export type CodeBuddyAuthStatusResponse = z.infer<typeof CodeBuddyAuthStatusResponseSchema>
 
 export const CodeBuddyAuthCancelResponseSchema = z.object({ cancelled: z.boolean() }).strict()
 export type CodeBuddyAuthCancelResponse = z.infer<typeof CodeBuddyAuthCancelResponseSchema>
+
+/** true = 退出后确认已无会话；false = 会话仍在（界面按失败处理）。 */
+export const CodeBuddyAuthLogoutResponseSchema = z.object({ loggedOut: z.boolean() }).strict()
+export type CodeBuddyAuthLogoutResponse = z.infer<typeof CodeBuddyAuthLogoutResponseSchema>
 
 /** 出站严格：只回 code/message/httpStatus/rawResponse；stack 只进日志。 */
 export const ProviderSelfTestErrorSchema = z

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   agentModelOptionsResponse,
+  codeBuddyAuthLogoutResponse,
+  codeBuddyAuthStatusResponse,
   runtimeCredentialClientResponse,
   runtimeInfoClientResponse,
   runtimeInfoResponse,
@@ -170,5 +172,71 @@ describe('runtime engine credential schemas', () => {
     expect(() =>
       runtimeProbeClientResponse.parse({ ok: false, code: 'Nope', latencyMs: 3 }),
     ).toThrow()
+  })
+})
+
+describe('CodeBuddy auth transient schemas', () => {
+  it('keeps the link expiry and the raw error detail from the daemon', () => {
+    expect(
+      codeBuddyAuthStatusResponse.parse({
+        status: 'failed',
+        linkExpiresAt: 1_800_000_000_000,
+        error: 'CodeBuddy 登录未完成，请重试',
+        errorDetail: 'Authentication failed',
+      }),
+    ).toEqual({
+      status: 'failed',
+      linkExpiresAt: 1_800_000_000_000,
+      error: 'CodeBuddy 登录未完成，请重试',
+      errorDetail: 'Authentication failed',
+    })
+  })
+
+  it('drops an unknown status field instead of failing the whole response', () => {
+    expect(codeBuddyAuthStatusResponse.parse({ status: 'pending', futureField: 1 })).toEqual({
+      status: 'pending',
+    })
+  })
+
+  it('returns a strict logout result', () => {
+    expect(codeBuddyAuthLogoutResponse.parse({ loggedOut: true })).toEqual({ loggedOut: true })
+    expect(codeBuddyAuthLogoutResponse.safeParse({ loggedOut: true, extra: 1 }).success).toBe(false)
+  })
+})
+
+describe('runtimeInfo login field', () => {
+  const base = {
+    type: 'codebuddy',
+    supportsBuiltinModels: true,
+    included: true,
+    deliveryLevel: 'required' as const,
+    execution: 'externalProduct' as const,
+    registered: true,
+    availability: 'available' as const,
+    installable: true,
+    installing: false,
+    login: { state: 'logged-in' as const, accountName: '测试昵称' },
+  }
+
+  it('passes the inbound login state through to the client response', () => {
+    const inbound = runtimeInfoResponse.parse({ items: [base] })
+    expect(inbound.items[0]?.login).toEqual({ state: 'logged-in', accountName: '测试昵称' })
+    expect(runtimeInfoClientResponse.parse(inbound).items[0]?.login).toEqual({
+      state: 'logged-in',
+      accountName: '测试昵称',
+    })
+  })
+
+  it('accepts a null account name and rejects unknown login fields on the way out', () => {
+    expect(
+      runtimeInfoResponse.parse({
+        items: [{ ...base, login: { state: 'none', accountName: null } }],
+      }).items[0]?.login,
+    ).toEqual({ state: 'none', accountName: null })
+
+    const parsed = runtimeInfoResponse.parse({
+      items: [{ ...base, login: { state: 'none', accountName: null, token: 'secret' } }],
+    })
+    expect(parsed.items[0]?.login).toEqual({ state: 'none', accountName: null })
   })
 })

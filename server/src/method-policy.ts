@@ -55,6 +55,7 @@ export const METHOD_POLICY = {
   'agent/selfTest': { audience: 'human', gate: 'human' },
   'agent/update': { audience: 'human-or-agent', gate: 'none' },
   'codebuddy/authCancel': { audience: 'human', gate: 'human' },
+  'codebuddy/authLogout': { audience: 'human', gate: 'human' },
   'codebuddy/authStart': { audience: 'human', gate: 'human' },
   'codebuddy/authStatus': { audience: 'human', gate: 'human' },
   'attachment/get': { audience: 'human-or-agent', gate: 'none' },

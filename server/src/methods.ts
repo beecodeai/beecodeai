@@ -17,6 +17,7 @@ export const SERVER_METHODS = [
   'agent/selfTest',
   'agent/update',
   'codebuddy/authCancel',
+  'codebuddy/authLogout',
   'codebuddy/authStart',
   'codebuddy/authStatus',
   'attachment/get',
@@ -174,6 +175,7 @@ export const SERVER_METHODS = [
 export const DAEMON_EXECUTION_METHODS = [
   'agent/modelOptions',
   'codebuddy/authCancel',
+  'codebuddy/authLogout',
   'codebuddy/authStart',
   'codebuddy/authStatus',
   'dependency/install',

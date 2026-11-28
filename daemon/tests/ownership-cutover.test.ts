@@ -14,6 +14,7 @@ daemon/acceptance/terminateSelfGracefully
 daemon/acceptance/terminateWorker
 daemon/agent/modelOptions
 daemon/codebuddy/authCancel
+daemon/codebuddy/authLogout
 daemon/codebuddy/authStart
 daemon/codebuddy/authStatus
 daemon/computer/verify
