@@ -177,7 +177,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
         onAfterClose?.()
       }}
       content={
-        <>
+        <div className="flex min-h-0 flex-1 flex-col">
           <div
             role="tablist"
             aria-label="@ 成员类型"
@@ -226,7 +226,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
               </span>
             </button>
           </div>
-          <div className="px-4 pb-2">
+          <div className="shrink-0 px-4 pb-2">
             <div className="relative mt-3">
               <Search
                 size={16}
@@ -417,7 +417,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
               )}
             </div>
           </div>
-        </>
+        </div>
       }
     />
   )

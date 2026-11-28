@@ -563,8 +563,10 @@ export function PickerModal({
                   </p>
                 )}
               </div>
-              {/* 自定义内容自己不管高度：标题固定，内容区滚动，避免长列表溢出视口。 */}
-              <div className="max-h-[min(80vh,32rem)] overflow-y-auto">{content}</div>
+              {/* 外壳只给高度上限和 flex 列；content 自己决定哪块滚（列表），别在外壳上写 overflow-auto。 */}
+              <div className="flex min-h-0 max-h-[min(80vh,32rem)] flex-col overflow-hidden">
+                {content}
+              </div>
             </>
           ) : (
             <div className="flex max-h-80 min-h-0 flex-col overflow-hidden">
@@ -668,7 +670,7 @@ export function PickerModal({
         <div
           className={cn(
             'min-h-0 flex-1',
-            content ? 'overflow-auto' : secondaryTab ? 'grid grid-cols-1' : 'flex flex-col',
+            content ? 'flex flex-col' : secondaryTab ? 'grid grid-cols-1' : 'flex flex-col',
           )}
         >
           {content ?? (
