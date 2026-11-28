@@ -1,18 +1,51 @@
 import { createHash } from 'node:crypto'
 import {
   existsSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const TERMUX_PREFIX = '/data/data/com.termux/files/usr/'
 
 const isHidden = (name) => name.startsWith('.')
+
+/**
+ * 在 prefix 源树里解析链接的最终落点（不依赖磁盘上是否存在 Termux 绝对路径）。
+ *
+ * Termux 包里的链接大量写成 /data/data/com.termux/files/usr/... 绝对路径，构建机上不存在，
+ * 不能直接用 realpath；这里把绝对前缀映射回 prefixRoot，再逐层跟随链接。解析不到返回 null。
+ */
+function resolvePrefixLink(absolute, prefixRoot) {
+  let current = absolute
+  const seen = new Set()
+  for (let depth = 0; depth < 16; depth += 1) {
+    if (seen.has(current)) return null
+    seen.add(current)
+    const info = lstatSync(current, { throwIfNoEntry: false })
+    if (!info) return null
+    if (!info.isSymbolicLink()) {
+      try {
+        // 中间路径可能经过目录链接（如 lib/icu/current → 78.3），取真实落点再比较。
+        return realpathSync(current)
+      } catch {
+        return current
+      }
+    }
+    let target = readlinkSync(current)
+    if (target.startsWith(TERMUX_PREFIX))
+      target = join(prefixRoot, target.slice(TERMUX_PREFIX.length))
+    else if (!isAbsolute(target)) target = resolve(dirname(current), target)
+    current = target
+  }
+  return null
+}
 
 /**
  * 生成 Android runtime assets 的 manifest 条目。
@@ -48,22 +81,37 @@ export function collectManifestEntries({ runtimeRoot, prefixRoot }) {
     }
   }
 
+  const dropped = []
   const walkLinks = (dir, rel) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (isHidden(entry.name)) continue
       const absolute = join(dir, entry.name)
       const relativePath = rel ? `${rel}/${entry.name}` : entry.name
       if (entry.isSymbolicLink()) {
-        let target = readlinkSync(absolute)
         const installedPath = `usr/${relativePath}`
+        // 父目录没进包的链接本来就不登记（例如 include/ 下的头文件链接），不算丢失。
+        if (!existsSync(dirname(join(runtimeRoot, installedPath)))) continue
+        // 用 prefix 源树解析链接的真实落点，判断装完是否还有目标：链式链接、指向目录的链接
+        // （如 usr/lib/icu/current）都能正确解析。拼装阶段按规则跳过文件后，指向它们的
+        // 链接要在这里剔除，避免 manifest 留下断链（verifyRuntime 会直接失败）。
+        const canonical = resolvePrefixLink(absolute, prefixRoot)
+        if (canonical === null) {
+          dropped.push(installedPath)
+          continue
+        }
+        // 只校验 prefix 内的目标；prefix 外的系统路径原样保留。
+        if (canonical === prefixRoot || canonical.startsWith(prefixRoot + sep)) {
+          if (!existsSync(join(runtimeRoot, `usr/${relative(prefixRoot, canonical)}`))) {
+            dropped.push(installedPath)
+            continue
+          }
+        }
+        let target = readlinkSync(absolute)
         // Termux 包里有少量链接写死 $PREFIX 绝对路径；安装到我们的 prefix 后要改成相对路径。
         if (target.startsWith(TERMUX_PREFIX)) {
           target = relative(dirname(installedPath), `usr/${target.slice(TERMUX_PREFIX.length)}`)
         }
-        // 只登记落地后父目录确实存在的链接，避免 manifest 指向 assets 里没有的目录。
-        if (existsSync(dirname(join(runtimeRoot, installedPath)))) {
-          lines.push(`LINK:${installedPath}\t${target}`)
-        }
+        lines.push(`LINK:${installedPath}\t${target}`)
         continue
       }
       if (entry.isDirectory()) walkLinks(absolute, relativePath)
@@ -72,6 +120,11 @@ export function collectManifestEntries({ runtimeRoot, prefixRoot }) {
 
   walkFiles(runtimeRoot, '')
   walkLinks(prefixRoot, '')
+  if (dropped.length > 0) {
+    console.log(
+      `manifest: 跳过 ${dropped.length} 个目标已不存在的链接（${dropped.slice(0, 5).join('、')}）`,
+    )
+  }
   return lines
 }
 

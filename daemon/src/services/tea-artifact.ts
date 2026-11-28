@@ -25,6 +25,9 @@ const TEA_TARGETS: Readonly<
 > = {
   'linux-x64': { os: 'linux', arch: 'amd64', ext: '' },
   'linux-arm64': { os: 'linux', arch: 'arm64', ext: '' },
+  // 安卓手机服务端版不内置 tea：官方 linux-arm64 是静态 Go 二进制，缺 /etc/resolv.conf 的 DNS
+  // 由运行时兼容层补（daemon 及其子进程带 LD_PRELOAD），与桌面端同一套按需安装。
+  'android-arm64': { os: 'linux', arch: 'arm64', ext: '' },
   'darwin-x64': { os: 'darwin', arch: 'amd64', ext: '' },
   'darwin-arm64': { os: 'darwin', arch: 'arm64', ext: '' },
   'win32-x64': { os: 'windows', arch: 'amd64', ext: '.exe' },

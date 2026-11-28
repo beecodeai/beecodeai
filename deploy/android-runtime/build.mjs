@@ -47,7 +47,6 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/adb',
 	'usr/bin/meilisearch',
 	'usr/bin/pi',
-	'usr/bin/tea',
 	'usr/bin/vision',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
@@ -77,6 +76,15 @@ const SKIPPED_PREFIX_DIRS = [
 	// 设备上没有 man 命令。这些 .gz 还会被 AGP 的资源合并解压并去掉扩展名，
 	// 与按源树生成的 manifest 对不上，导致安装器读不到文件（44613 实测）。
 	'lib/node_modules/npm/man/',
+	// cairo/fontconfig 只有 libcairo 自己用：Pillow 的 _imagingft 走 freetype + raqm，
+	// vision 不读系统字体（默认字体数据在 Pillow 包里）。X11 只给 cairo 用。
+	'share/X11/',
+	'share/fonts/',
+	'etc/fonts/',
+	'lib/cairo/',
+	// git 只在手机上做客户端（clone/fetch/push），不需要服务端与遗留工具。
+	'share/gitweb/',
+	'share/perl5/',
 ]
 
 /** lib/ 下只给编译用的文件（静态库、头文件）。 */
@@ -93,6 +101,20 @@ const SKIPPED_PREFIX_PATTERNS = [
 	// 第三方包的测试套件不是运行时依赖；其中 numpy 的 .pkl.gz 会被 AGP 解压并去掉 .gz 扩展名，
 	// 与按源树生成的 manifest 对不上（44613 同类问题），APK 资产校验会直接失败。
 	/^lib\/python[^/]*\/site-packages\/.+\/tests\//,
+	// git 服务端与遗留工具（daemon/http-backend/http-push/imap 等）：手机不做 git server，
+	// clone/fetch/push 依赖的 git-remote-http 保留。
+	/^bin\/(scalar|git-shell|git-cvsserver)$/,
+	/^libexec\/git-core\/(git-daemon|git-http-backend|git-imap-send|git-http-push|git-http-fetch|git-cvsserver|git-p4|git-archimport|git-cvsimport|git-instaweb)$/,
+	// AVIF/AV1 编解码链：vision 只用 PNG/JPEG，Pillow 的 AvifImagePlugin 对缺失 _avif
+	// 有 ImportError 兜底，这些库只被 libavif 与对应命令行工具引用。
+	/^lib\/lib(avif|aom|SvtAv1Enc|dav1d|rav1e)\.so/,
+	/^bin\/(avifdec|avifenc|avifgainmaputil|SvtAv1EncApp|dav1d)$/,
+	/^lib\/python[^/]*\/site-packages\/PIL\/_avif.*\.so$/,
+	// cairo/fontconfig/X11：_imaging 的 NEEDED 只要 freetype/raqm/harfbuzz/glib 与 libxcb，
+	// 不需要 cairo/fontconfig；libxcb.so 本体保留，只删扩展库。
+	/^lib\/lib(cairo|fontconfig|X11|Xext|Xrender|pixman)[.-]/,
+	/^lib\/libxcb-/,
+	/^lib\/libharfbuzz-cairo\.so$/,
 ]
 
 function fail(message) {
@@ -573,6 +595,43 @@ export function androidToolsSkipList({ debPath }) {
 		skip.add(path)
 	}
 	return skip
+}
+
+/**
+ * Pi 归档里只给开发/调试用的文件不进包：source map、类型声明、docs 下的截图、CHANGELOG。
+ *
+ * docs/*.md 必须保留：Pi 的系统提示词直接引用 docs/extensions.md、docs/models.md 等，
+ * Agent 会按路径去读。LICENSE 等许可证文件也保留。
+ */
+const PI_SKIPPED_FILE_PATTERNS = [/\.map$/, /\.d\.(ts|mts|cts)$/]
+
+/** 删除 Pi 归档中的调试/文档文件，返回删除数量（0 表示归档里本来就没有）。 */
+export function prunePiRuntime({ runtimeRoot }) {
+	const piRoot = join(runtimeRoot, 'pi')
+	if (!existsSync(piRoot)) return 0
+	let removed = 0
+	const walk = (dir, rel) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const absolute = join(dir, entry.name)
+			const relativePath = rel ? `${rel}/${entry.name}` : entry.name
+			if (entry.isDirectory()) {
+				walk(absolute, relativePath)
+				continue
+			}
+			if (!entry.isFile()) continue
+			const inDocs = relativePath.includes('/docs/')
+			const pruned =
+				PI_SKIPPED_FILE_PATTERNS.some((pattern) => pattern.test(relativePath)) ||
+				relativePath.endsWith('/CHANGELOG.md') ||
+				(inDocs && relativePath.endsWith('.png'))
+			if (!pruned) continue
+			rmSync(absolute)
+			removed += 1
+		}
+	}
+	walk(piRoot, '')
+	if (removed > 0) log(`pi: 跳过 ${removed} 个调试/文档文件`)
+	return removed
 }
 
 /** 安装 vision：代码、入口脚本、模型与许可文本。放在生成清单之前，清单会自动收录。 */
@@ -1091,8 +1150,8 @@ export function assemble({
 		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
 	})
 
-	log('复制 webapp 构建产物')
-	cpSync(webDir, join(runtimeRoot, 'web'), { recursive: true })
+	// webapp 构建产物不再复制进 runtime：App 的 WebView 用 APK 里的 assets/public，
+	// Server 的静态目录由安装器在首装时从同一份 assets/public 复制到 data/web（省一份 APK 副本）。
 
 	// 内置技能随 runtime 一起进 APK；ServerRuntimeService 在 data/home 建好后复制到 ~/.agents/skills。
 	log('复制内置技能')
@@ -1122,6 +1181,7 @@ export function assemble({
 
 	log('解包 Pi 运行时')
 	run('tar', ['--zstd', '-xf', assets.piPath, '-C', runtimeRoot])
+	prunePiRuntime({ runtimeRoot })
 
 	log('安装 vision 命令与模型')
 	installVision({ runtimeRoot, visionModels: assets.visionModels })

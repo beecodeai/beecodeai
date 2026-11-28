@@ -166,6 +166,8 @@ describe('tea artifact manifest', () => {
     const targets = [
       { platform: 'linux', arch: 'x64', file: 'tea-0.16.0-linux-amd64' },
       { platform: 'linux', arch: 'arm64', file: 'tea-0.16.0-linux-arm64' },
+      // 安卓主机版不内置 tea：复用官方 linux-arm64 制品（compatibility layer 补 DNS）。
+      { platform: 'android', arch: 'arm64', file: 'tea-0.16.0-linux-arm64' },
       { platform: 'darwin', arch: 'x64', file: 'tea-0.16.0-darwin-amd64' },
       { platform: 'darwin', arch: 'arm64', file: 'tea-0.16.0-darwin-arm64' },
       { platform: 'win32', arch: 'x64', file: 'tea-0.16.0-windows-amd64.exe' },
