@@ -14,6 +14,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
 import type {
+  InterruptOptions,
   InterruptOutcome,
   IRuntimeSession,
   PromptResult,
@@ -53,7 +54,7 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
 
   protected abstract launchTurn(text: string): Promise<void>
   protected abstract steer(text: string): Promise<boolean>
-  protected abstract doInterrupt(): Promise<void>
+  protected abstract doInterrupt(options?: InterruptOptions): Promise<InterruptOutcome | void>
   protected abstract doClose(): Promise<void>
 
   /** Override only when close cleanup failures must abort the enclosing lifecycle. */
@@ -222,10 +223,10 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
 
   // ─── interrupt / close（共享）─────────────────────────────────
 
-  async interrupt(): Promise<InterruptOutcome> {
+  async interrupt(options?: InterruptOptions): Promise<InterruptOutcome> {
     if (this.status !== 'turn-running') return { settled: true }
-    await this.doInterrupt()
-    return { settled: true }
+    const outcome = await this.doInterrupt(options)
+    return outcome ?? { settled: true }
   }
 
   async close(): Promise<void> {

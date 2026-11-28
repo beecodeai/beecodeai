@@ -256,8 +256,11 @@ export class WorkerSession {
     if (this.activeTurn) {
       const turnTerminal = this.waitForTurnTerminal()
       const drain = (async () => {
-        await this.session.interrupt()
-        await turnTerminal
+        // 关闭路径不做「优雅等待」：适配器若在自身预算内停不下 turn（如 CodeBuddy
+        // 需要等 assistant 内容就绪才敢发中断），就交给紧随其后的 close 收口，
+        // 不要在这里等满它的预算——那只会让 3s drain 必然超时、把正常关闭记成失败。
+        const outcome = await this.session.interrupt({ forClose: true })
+        if (outcome?.settled !== false) await turnTerminal
       })()
       // 超时后 drain 会被放弃，必须挂 catch，避免它的迟到 rejection 变成 unhandled。
       void drain.catch(() => undefined)
