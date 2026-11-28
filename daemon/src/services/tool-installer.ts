@@ -13,6 +13,7 @@ import { canInstallEngineSeparately } from '../runtime/engine-install-support'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager } from '../runtime/manager'
+import { withAndroidNodePlatformShim } from '../runtime/node-platform-shim'
 import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
 import { compareSemver, extractSemver, isNewerVersion } from '../runtime/version-utils'
 import {
@@ -236,10 +237,12 @@ export class ToolInstaller {
   }
 
   isSupported(toolId: InstallableToolId): boolean {
-    // 能在这台设备上跑：Android 只放行预装的 pi。
+    // 能在这台设备上跑：Android 放行预装的 pi 与可装到用户目录的 Claude Code / Codex。
     // 注意这个判据同时决定"引擎列表里出不出现"（Agent 表单），不能拿来当"能否安装"，
-    // 否则手机上唯一的引擎会被过滤掉（44613 评审）。
-    if (this.dependencies.platform === 'android') return toolId === 'pi'
+    // 否则手机上唯一的引擎会被过滤掉（44613 评审）；能否安装看 canInstallSeparately。
+    if (this.dependencies.platform === 'android') {
+      return toolId === 'pi' || toolId === 'claude' || toolId === 'codex'
+    }
     // Windows 的 DSH 只有 x64 官方桌面版；daemon 可能是 x64 在 ARM64 上模拟，必须看 OS 架构。
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       return (
@@ -253,9 +256,12 @@ export class ToolInstaller {
     )
   }
 
-  /** 能否单独安装/升级：手机服务端版引擎随 APK 更新（npm 装到 ~/.local/bin，PATH 里没有）。 */
-  canInstallSeparately(): boolean {
-    return canInstallEngineSeparately(this.dependencies.platform)
+  /**
+   * 能否单独安装/升级。按引擎判定：Android 上 Pi 随 APK 预装（单独装会「升级成功但版本没变」），
+   * Claude Code / Codex 装在 `~/.local` 并由引擎发现按顺序命中，可以单独装。
+   */
+  canInstallSeparately(toolId: InstallableToolId): boolean {
+    return canInstallEngineSeparately(this.dependencies.platform, toolId)
   }
 
   isMacDeepSeekHarness(toolId: InstallableToolId): boolean {
@@ -272,7 +278,7 @@ export class ToolInstaller {
     selectedVersion: string | undefined,
     rawLatest: string | undefined,
   ): RuntimeInstallTarget {
-    if (!this.isSupported(toolId) || !this.canInstallSeparately()) {
+    if (!this.isSupported(toolId) || !this.canInstallSeparately(toolId)) {
       return { latestVersion: rawLatest, installable: false }
     }
     if (!this.isMacDeepSeekHarness(toolId)) {
@@ -425,7 +431,7 @@ export class ToolInstaller {
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       const desktop = resolveDesktopDeepSeekHarness(this.desktopOptions())
       return {
-        installable: this.isSupported(toolId) && this.canInstallSeparately(),
+        installable: this.isSupported(toolId) && this.canInstallSeparately(toolId),
         available: desktop !== undefined,
         ...(desktop ? { version: desktop.version } : {}),
         installing: state.installing,
@@ -454,7 +460,7 @@ export class ToolInstaller {
     const env = await this.dependencies.getEnvironment()
     const version = await this.dependencies.resolveVersion(toolCommand(toolId), env)
     return {
-      installable: this.isSupported(toolId) && this.canInstallSeparately(),
+      installable: this.isSupported(toolId) && this.canInstallSeparately(toolId),
       available: version !== undefined,
       ...(version ? { version } : {}),
       installing: state.installing,
@@ -547,7 +553,10 @@ export class ToolInstaller {
       }
     }
     onPhase('installing')
-    await this.dependencies.run(command, env, `${toolId} install`, onOutput)
+    // Android 上引擎只发布 linux-arm64 原生包，而 npm 会按 `android` 跳过它们（装成空壳）。
+    // 只在这次安装子进程的 env 里注入平台 shim；运行期不注入，否则 Pi 这类 Node 引擎也会自报 linux。
+    const installEnv = withAndroidNodePlatformShim(env, { platform: this.dependencies.platform })
+    await this.dependencies.run(command, installEnv, `${toolId} install`, onOutput)
     this.dependencies.clearEnvironment()
     env = await this.dependencies.getEnvironment()
     onPhase('verifying')

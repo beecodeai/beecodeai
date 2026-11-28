@@ -12,6 +12,7 @@
  *   1. 内置根（$PREFIX）与 /system /apex /vendor /product → 原样；
  *   2. 带 .note.android.ident 的 Android 原生制品（含放进 Linux 目录的）→ 原样；
  *   3. PT_INTERP 精确等于 /lib/ld-linux-aarch64.so.1 → glibc 动态；
+ *      精确等于 /lib/ld-musl-aarch64.so.1 → musl 动态（与 glibc 同一条 sysroot 路径）；
  *   4. .go.buildinfo 里 GOOS=linux / GOARCH=arm64 / CGO_ENABLED=0 → Go 静态；
  *   5. 无解释器 + 无 Android 标记 + .rodata 含 /etc/resolv.conf → 需要 DNS 的静态 Linux；
  *   6. $HOME/.local/linux/bin 下、无 Android 标记的 aarch64 程序 → 用户显式选择；
@@ -43,6 +44,7 @@
 #include <unistd.h>
 
 #define BEE_GLIBC_INTERP "/lib/ld-linux-aarch64.so.1"
+#define BEE_MUSL_INTERP "/lib/ld-musl-aarch64.so.1"
 #define BEE_CACHE_REL "var/bee-exec-cache"
 #define BEE_CACHE_MAX_BYTES (64 * 1024)
 #define BEE_SOCKET_NAME_FILE "var/bee-dns.name"
@@ -58,6 +60,8 @@ typedef enum {
 	/* 用户 Termux 前缀下的程序：apt/dpkg 与静态 ELF 走 proot，动态程序原生。 */
 	BEE_USER_PKG = 4,
 	BEE_USER_STATIC = 5,
+	/* musl 动态程序：loader 由 sysroot 提供，执行路径与 glibc 相同。 */
+	BEE_MUSL = 6,
 } BeeKind;
 
 /* 缓存里连「为什么是 NONE」一起记：约定目录只覆盖 no-clue，不能覆盖 android-note / 其它解释器。 */
@@ -71,10 +75,12 @@ typedef enum {
 	BEE_CODE_USER_PKG = 7,
 	BEE_CODE_USER_STATIC = 8,
 	BEE_CODE_USER_DYNAMIC = 9,
+	BEE_CODE_MUSL = 10,
 } BeeCacheCode;
 
 static int beeCodeFrom(BeeKind kind, const char *reason) {
 	if (kind == BEE_GLIBC) return BEE_CODE_GLIBC;
+	if (kind == BEE_MUSL) return BEE_CODE_MUSL;
 	if (kind == BEE_GO_STATIC) return BEE_CODE_GO;
 	if (kind == BEE_STATIC) return BEE_CODE_STATIC;
 	if (kind == BEE_USER_PKG) return BEE_CODE_USER_PKG;
@@ -87,6 +93,7 @@ static int beeCodeFrom(BeeKind kind, const char *reason) {
 
 static BeeKind beeKindFromCode(int code) {
 	if (code == BEE_CODE_GLIBC) return BEE_GLIBC;
+	if (code == BEE_CODE_MUSL) return BEE_MUSL;
 	if (code == BEE_CODE_GO) return BEE_GO_STATIC;
 	if (code == BEE_CODE_STATIC) return BEE_STATIC;
 	if (code == BEE_CODE_USER_PKG) return BEE_USER_PKG;
@@ -516,6 +523,10 @@ static BeeKind beeClassifyWithElf(const BeeElf *elf, const char **reason) {
 			if (reason != NULL) *reason = "glibc-interp";
 			return BEE_GLIBC;
 		}
+		if (strcmp(interpreter, BEE_MUSL_INTERP) == 0) {
+			if (reason != NULL) *reason = "musl-interp";
+			return BEE_MUSL;
+		}
 		if (reason != NULL) *reason = "other-interp";
 		return BEE_NONE;
 	}
@@ -656,7 +667,7 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 
 	size_t argc = 0;
 	while (argv[argc] != NULL) argc++;
-	size_t capacity = argc + 24;
+	size_t capacity = argc + 32;
 	char **next = (char **)calloc(capacity, sizeof(char *));
 	if (next == NULL) {
 		beeError("内存不足，无法启动兼容层。");
@@ -666,7 +677,23 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	next[count++] = proot;
 	next[count++] = "--kill-on-exit";
 	char bindLib[PATH_MAX + 8], bindUsrLib[PATH_MAX + 8], bindEtc[PATH_MAX + 8], bindResolv[PATH_MAX + 16];
-	if (kind == BEE_GLIBC) {
+	char bindEnv[PATH_MAX + 32], bindFakePrefix[PATH_MAX + 64], envHost[PATH_MAX];
+	/*
+	 * 所有外来程序分类都要这两条：scripts 用 #!/usr/bin/env X 或 Termux 假前缀 shebang。
+	 * proot 会给不存在的 guest 目录（/usr/bin）建 glue，所以宿主机有 env 就够。
+	 */
+	snprintf(envHost, sizeof(envHost), "%s/bin/env", prefix);
+	if (!beeFileExists(envHost)) {
+		beeError("运行时缺少 /usr/bin/env 的替代程序（%s），请升级 App。", envHost);
+		return false;
+	}
+	snprintf(bindEnv, sizeof(bindEnv), "%s:/usr/bin/env", envHost);
+	next[count++] = "-b";
+	next[count++] = bindEnv;
+	snprintf(bindFakePrefix, sizeof(bindFakePrefix), "%s:%s", prefix, BEE_TERMUX_FAKE_PREFIX);
+	next[count++] = "-b";
+	next[count++] = bindFakePrefix;
+	if (kind == BEE_GLIBC || kind == BEE_MUSL) {
 		/* Debian 13 合并 /usr：sysroot 只保留一份真实库（lib/），同时绑到 /lib 和 /usr/lib。 */
 		snprintf(bindLib, sizeof(bindLib), "%s/lib:/lib", sysroot);
 		snprintf(bindUsrLib, sizeof(bindUsrLib), "%s/lib:/usr/lib", sysroot);

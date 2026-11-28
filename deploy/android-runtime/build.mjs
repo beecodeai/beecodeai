@@ -463,6 +463,17 @@ export function extractSysroot({ debs, cacheRoot }) {
 	)
 	if (!loader) fail('sysroot 里没有 ld-linux-aarch64.so.1：' + extracted)
 	copyFileSync(loader, join(tree, 'lib/ld-linux-aarch64.so.1'))
+	/*
+	 * musl 的 loader 在 deb 里是软链（usr/lib/ld-musl-aarch64.so.1 → aarch64-linux-musl/libc.so），
+	 * 而 APK assets 不保存链接，所以直接落真实文件；musl loader 自己消化 libc 的 DT_NEEDED。
+	 * musl 程序只认 /lib/ld-musl-aarch64.so.1，兼容层把 tree/lib 绑到 /lib 与 /usr/lib。
+	 */
+	const muslLoader = [
+		join(extracted, 'usr/lib/aarch64-linux-musl/libc.so'),
+		join(extracted, 'usr/lib/ld-musl-aarch64.so.1'),
+	].find((candidate) => existsSync(candidate))
+	if (!muslLoader) fail('sysroot 里没有 musl libc（musl 包缺失）：' + extracted)
+	copyFileSync(muslLoader, join(tree, 'lib/ld-musl-aarch64.so.1'))
 	// 自检程序：用 libc-bin 的 getent（glibc 动态 + 离线读 sysroot 的 passwd），
 	// 让 App 自检真正经过兼容层（proot + loader + sysroot + 状态 socket），而不是跑系统命令。
 	const getent = join(extracted, 'usr/bin/getent')
@@ -561,7 +572,14 @@ function installNativePrebuilt({ runtimeRoot, prefixRoot, lock }) {
 		cpSync(source, target)
 		chmodSync(target, mode)
 	}
-	log('安装兼容层：patched termux-exec + linux-run')
+	// 安装期 Node 平台伪装：daemon 用 NODE_OPTIONS 注入，只作用于安装子进程，运行期不加载。
+	const nodeShim = join(NATIVE_SOURCE_DIR, 'bee-node-linux-shim.cjs')
+	if (!existsSync(nodeShim)) fail('缺少 Node 平台 shim：' + nodeShim)
+	const nodeShimTarget = join(runtimeRoot, 'usr/lib/bee-node-linux-shim.cjs')
+	mkdirSync(dirname(nodeShimTarget), { recursive: true })
+	copyFileSync(nodeShim, nodeShimTarget)
+	chmodSync(nodeShimTarget, 0o644)
+	log('安装兼容层：patched termux-exec + linux-run + Node 平台 shim')
 }
 /**
  * 解析 deb 的文件列表，返回 prefix 相对路径集合（如 bin/fastboot）。
@@ -969,6 +987,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		'usr/bin/proot',
 		'usr/libexec/proot/loader',
 		'usr/lib/bee-sysroot/lib/ld-linux-aarch64.so.1',
+		'usr/lib/bee-sysroot/lib/ld-musl-aarch64.so.1',
 		'usr/lib/bee-sysroot/lib/aarch64-linux-gnu/libc.so.6',
 		'usr/lib/bee-sysroot/etc/nsswitch.conf',
 		'usr/lib/bee-sysroot/usr/bin/bee-selfcheck',
@@ -980,6 +999,12 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		problems.push('缺少兼容层 shim：usr/lib/libtermux-exec-direct-ld-preload.so')
 	} else if (!readFileSync(shim).includes('bee-exec')) {
 		problems.push('termux-exec shim 不是补丁版本（缺 bee-exec 标记）')
+	}
+	const nodeShim = join(runtimeRoot, 'usr/lib/bee-node-linux-shim.cjs')
+	if (!existsSync(nodeShim)) {
+		problems.push('缺少安装期 Node 平台 shim：usr/lib/bee-node-linux-shim.cjs')
+	} else if (!readFileSync(nodeShim, 'utf8').includes("value: 'linux'")) {
+		problems.push('Node 平台 shim 内容不对（没把 platform 改成 linux）')
 	}
 	if (!entries.has('LINK:usr/lib/libtalloc.so.2') && !existsSync(join(runtimeRoot, 'usr/lib/libtalloc.so.2'))) {
 		problems.push('缺少 proot 依赖库：usr/lib/libtalloc.so.2')
