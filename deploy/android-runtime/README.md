@@ -66,9 +66,15 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
   不带 `@server` 时不可用。
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
-- 首跑只提供 Pi；引擎页可另装 Claude Code / Codex（44754）：npm 装到 `~/.local`，安装期由运行时里的
+- 首跑只提供 Pi；引擎页可另装 Claude Code / Codex / CodeBuddy（44754）：npm 装到 `~/.local`，安装期由运行时里的
   `usr/lib/bee-node-linux-shim.cjs` 把 Node 伪装成 linux/arm64/glibc，装完入口就是引擎自己的真实
   ELF，运行期不再需要任何中间层。Pi 仍不提供单独安装（它预装在 `$PREFIX/bin`）。
+- CodeBuddy 走同一条安装路径，带 shim 会顺带装进 `@lydell/node-pty-linux-arm64`（98 KB，bionic 加载不了，
+  报 `dlopen: libutil.so.1 not found`；引擎自己 try/catch 回退到普通子进程）和
+  `@tencent-ai/sandbox-cli-linux-arm64`（33 MB，这条路径用不上），安装约 337 MB。因此它的远程 PTY /
+  job worker 能力在 Android 上不可用——与 Linux 桌面一致（那边也默认禁用 PTY），不是 Android 独有缺陷；
+  普通对话、Bash 工具、`run_in_background` 都正常。看到上面那句 dlopen 报错属于预期，不是兼容层坏了。
+  不做按引擎的安装分支：体积是安装期下载、不进 APK。
 
 ## 用户 Termux 环境（pkg/apt）
 
@@ -168,6 +174,10 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 
 已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
+`#!/bin/bash` 的脚本在 proot 里跑不了（44754 实测）：guest 的 `/bin` 是 Android 的 `/bin -> /system/bin`，
+里面没有 bash；显式绑 `$PREFIX/bin/bash:/bin/bash` 又会把 bionic bash 的库解析弄坏（启动报
+`libandroid-support.so` 找不到，具体机制未证实），不要重复尝试。脚本头用 `#!/usr/bin/env bash`
+（走下面的 env 绑定）或直接写 `$PREFIX/bin/bash`；`#!/bin/sh` 可以（guest 的 `/bin/sh` 存在）。
 显式入口是 `linux-run`（例如没有 preload 的调用方），退出码 126 = 无法启动，127 = 找不到命令。
 
 （44754 补测）daemon/bun 的 `execFileSync`、`$PREFIX/bin/bash`、`$PREFIX/bin/node` 起外来

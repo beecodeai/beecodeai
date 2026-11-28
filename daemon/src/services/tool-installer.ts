@@ -237,11 +237,11 @@ export class ToolInstaller {
   }
 
   isSupported(toolId: InstallableToolId): boolean {
-    // 能在这台设备上跑：Android 放行预装的 pi 与可装到用户目录的 Claude Code / Codex。
+    // 能在这台设备上跑：Android 放行预装的 pi 与可装到用户目录的 Claude Code / Codex / CodeBuddy。
     // 注意这个判据同时决定"引擎列表里出不出现"（Agent 表单），不能拿来当"能否安装"，
     // 否则手机上唯一的引擎会被过滤掉（44613 评审）；能否安装看 canInstallSeparately。
     if (this.dependencies.platform === 'android') {
-      return toolId === 'pi' || toolId === 'claude' || toolId === 'codex'
+      return toolId === 'pi' || toolId === 'claude' || toolId === 'codex' || toolId === 'codebuddy'
     }
     // Windows 的 DSH 只有 x64 官方桌面版；daemon 可能是 x64 在 ARM64 上模拟，必须看 OS 架构。
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {

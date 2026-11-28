@@ -871,18 +871,20 @@ describe('macOS hybrid target scope', () => {
     })
   })
 
-  it('android：pi 可跑但不可单独安装，claude/codex 可装可升级', () => {
+  it('android：pi 可跑但不可单独安装，claude/codex/codebuddy 可装可升级', () => {
     const installer = new ToolInstaller(createDependencies({ platform: 'android', arch: 'arm64' }))
 
-    // 能不能跑（决定引擎列表里出不出现）：预装的 pi 与可装到 ~/.local 的 claude/codex。
+    // 能不能跑（决定引擎列表里出不出现）：预装的 pi 与可装到 ~/.local 的 claude/codex/codebuddy。
     expect(installer.isSupported('pi')).toBe(true)
     expect(installer.isSupported('claude')).toBe(true)
     expect(installer.isSupported('codex')).toBe(true)
+    expect(installer.isSupported('codebuddy')).toBe(true)
     expect(installer.isSupported('goose')).toBe(false)
     // 能不能单独安装：pi 随 APK 预装，单独装会「升级成功但版本没变」。
     expect(installer.canInstallSeparately('pi')).toBe(false)
     expect(installer.canInstallSeparately('claude')).toBe(true)
     expect(installer.canInstallSeparately('codex')).toBe(true)
+    expect(installer.canInstallSeparately('codebuddy')).toBe(true)
     expect(installer.runtimeTarget('pi', '1.4.0', '1.5.0')).toEqual({
       latestVersion: '1.5.0',
       installable: false,

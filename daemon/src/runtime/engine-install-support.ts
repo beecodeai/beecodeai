@@ -11,9 +11,9 @@ import { RpcError } from '../rpc'
  *
  * Pi 不在其中：它随 APK 预装在核心 `$PREFIX/bin/pi`，单独安装会落到 `~/.local/bin/pi`，
  * 而引擎发现先命中核心那份——出现「升级成功但版本没变」（本文件下面注释里的坑）。
- * 能独立装到用户目录的引擎（Claude Code / Codex）才放行。
+ * 能独立装到用户目录的引擎（Claude Code / Codex / CodeBuddy）才放行。
  */
-const ANDROID_SEPARABLE_ENGINES: ReadonlySet<string> = new Set(['claude', 'codex'])
+const ANDROID_SEPARABLE_ENGINES: ReadonlySet<string> = new Set(['claude', 'codex', 'codebuddy'])
 
 /**
  * 能否单独安装/升级引擎（决定界面是否出现安装/升级动作）。

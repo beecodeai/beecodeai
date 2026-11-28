@@ -199,6 +199,18 @@ export interface InterruptOutcome {
 }
 
 /**
+ * interrupt() 的调用场景。
+ *
+ * forClose=true 表示这次中断来自 Session 关闭流程：调用方紧接着就会 close 掉
+ * 整个 Session，所以适配器不必为了「让中断一定落地」而在原地等待。CodeBuddy
+ * 需要这类区分——它在 turn 刚起步时中断会被 CLI 静默丢弃，只能等 assistant
+ * 内容就绪（观测约 6.6s）再发；关闭路径等不起这段时间，应直接交给 close 收口。
+ */
+export interface InterruptOptions {
+  forClose?: boolean
+}
+
+/**
  * Daemon 编排 Runtime Session 所需的最小控制面。
  *
  * 它有意不暴露输出流或 Runtime/进程内部状态：local 实现通过组合
@@ -241,7 +253,7 @@ export interface IRuntimeSession {
   messages(): AsyncIterable<RuntimeOutput>
 
   /** 中断当前 turn；返回 settled=false 时调用方必须正常结束 Session（见 InterruptOutcome）。 */
-  interrupt(): Promise<InterruptOutcome>
+  interrupt(options?: InterruptOptions): Promise<InterruptOutcome>
 
   /** 关闭 session，释放资源 */
   close(): Promise<void>

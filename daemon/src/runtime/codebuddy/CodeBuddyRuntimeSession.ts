@@ -14,7 +14,7 @@ import {
   unstable_v2_createSession as createSdkSession,
   unstable_v2_resumeSession as resumeSdkSession,
 } from '@tencent-ai/agent-sdk'
-import type { RuntimeContextUsageResult } from '../interface'
+import type { InterruptOptions, InterruptOutcome, RuntimeContextUsageResult } from '../interface'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
@@ -136,11 +136,22 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     return true
   }
 
-  protected async doInterrupt(): Promise<void> {
+  protected async doInterrupt(options?: InterruptOptions): Promise<InterruptOutcome | void> {
     const turn = this.activeTurn
     if (turn === 0 || this.interruptedTurn === turn) return
     this.interruptedTurn = turn
     this.pendingInputs = []
+    if (options?.forClose) {
+      // 关闭路径不等「assistant 内容就绪」这个 barrier：等待窗最坏 120s，而关闭
+      // 只有 3s 预算，等下去必然把正常关闭记成 RUNTIME_WORKER_CLOSE_FAILED。
+      // 这里放下 barrier 并 best-effort 发一次中断，然后返回 settled=false——turn
+      // 的终态由紧随其后的 close()（关掉 CLI 进程）收口。
+      this.markInterruptReady?.()
+      void this.nativeSession.interrupt().catch(() => {
+        // 同 dispatchInterruptWhenReady：SDK 已把中断控制失败当 best-effort
+      })
+      return { settled: false }
+    }
     await this.dispatchInterruptWhenReady(turn)
   }
 

@@ -470,6 +470,29 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     await drained
   })
 
+  it('hands the interrupt to close instead of waiting for actionable content', async () => {
+    // turn 刚起步、还没有 assistant 内容：普通中断要等 barrier，关闭路径等不起。
+    config.secondMessageGate = new Promise<void>(() => {})
+    config.turns = [
+      [
+        {
+          type: 'assistant',
+          message: { id: 'a1', role: 'assistant', content: [] },
+        },
+      ],
+    ]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'starting turn' })
+
+    // 关闭路径立即交回 settled=false（turn 由随后的 close 收口），不能阻塞在 barrier 上。
+    await expect(session.interrupt({ forClose: true })).resolves.toEqual({ settled: false })
+    expect(fake.interrupt).toHaveBeenCalledOnce()
+
+    await session.close()
+    await drained
+  })
+
   it('does not wait for the SDK control ACK after dispatching interrupt', async () => {
     let releaseAck!: () => void
     config.interruptAckGate = new Promise<void>((resolve) => {

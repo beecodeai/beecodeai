@@ -489,6 +489,64 @@ describe('WorkerSession', () => {
     })
   })
 
+  it('treats an unsettled interrupt as a clean close (adapter hands the turn to close)', async () => {
+    let releaseMessages!: () => void
+    const closed = new Promise<void>((resolve) => {
+      releaseMessages = resolve
+    })
+    async function* messages() {
+      yield {
+        raw: { type: 'TurnStarted' },
+        normalized: [],
+        rawContentType: 'control_fact' as const,
+      }
+      // 适配器停不下 turn（settled=false）：只有 native close 结束输出流。
+      await closed
+    }
+    const writer = { append: vi.fn(() => ({ committedThrough: 3 })), close: vi.fn() }
+    const session = {
+      runtimeSessionId: 'codebuddy-1',
+      messages,
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
+      interrupt: vi.fn(async () => ({ settled: false })),
+      close: vi.fn(async () => releaseMessages()),
+    }
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'codebuddy',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+      closeTurnDrainTimeoutMs: 30,
+    })
+    worker.startOutputConsumer()
+    await worker.input({ inputId: 'w:unsettled', text: 'starting turn' })
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(2))
+
+    // 关闭时适配器已声明「停不下来」，close 直接收口，不应把正常关闭记成失败。
+    await expect(
+      worker.close({
+        closeInfo: {
+          closeCause: 'task_lifecycle',
+          status: 'turn-running',
+          lastActiveAt: 10,
+          lastTurnAt: 9,
+          lastRuntimeOutputAt: 8,
+        },
+      }),
+    ).resolves.toBeDefined()
+    expect(session.interrupt).toHaveBeenCalledWith({ forClose: true })
+    expect(session.close).toHaveBeenCalled()
+
+    const terminalCall = writer.append.mock.calls.find(
+      ([raw]) => JSON.parse(raw.content).type === 'SessionTerminated',
+    )
+    expect(terminalCall).toBeDefined()
+    expect(JSON.parse(terminalCall![0].content)).toMatchObject({
+      type: 'SessionTerminated',
+      reason: 'closed',
+    })
+  })
+
   it('interrupt waits until the active turn terminal is durable', async () => {
     let releaseInterruptedTurn!: () => void
     const interrupted = new Promise<void>((resolve) => {
