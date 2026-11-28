@@ -27,16 +27,8 @@ import { selectOwnerCandidates, TaskOwnerSheet } from '@/components/tasks/task-o
 import { TitleField } from '@/components/tasks/title-field.js'
 import { TeamPicker } from '@/components/team-picker.js'
 import { TextEditDialog } from '@/components/text-edit-dialog.js'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  FormCard,
-} from '@/components/ui'
+import { Button, FormCard } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
 import { isRepoArchived, isRepoSelectable } from '@/lib/repo-source.js'
@@ -645,41 +637,36 @@ export function TaskDetailSettings({
         onClose={() => setTeamPickerOpen(false)}
       />
 
-      <Drawer
+      <Modal
         open={moveConfirmOpen}
         onOpenChange={(next) => {
           if (!next && !pendingMoving) setMoveConfirmOpen(false)
         }}
-      >
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>移至待办</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              将移除全部智能体，任务回到待办；已产生的会话保留。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter className="pt-4">
+        variant="confirm"
+        busy={pendingMoving}
+        title="移至待办"
+        description="将移除全部智能体，任务回到待办；已产生的会话保留。"
+        footer={
+          <>
             <Button
               variant="primary"
               size="lg"
-              className="w-full"
-              onClick={() => void handleMoveToPending()}
               disabled={pendingMoving}
+              onClick={() => void handleMoveToPending()}
             >
               {pendingMoving ? '处理中…' : '确认移至待办'}
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               size="lg"
-              className="w-full"
               disabled={pendingMoving}
               onClick={() => setMoveConfirmOpen(false)}
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </div>
   )
 }

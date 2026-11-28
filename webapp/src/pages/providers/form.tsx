@@ -375,16 +375,14 @@ export function ProviderForm() {
         modelIds={models.map((model) => model.id)}
         onOpenComputers={handleOpenComputers}
       />
-      <Drawer open={leaveConfirmOpen} onOpenChange={setLeaveConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader className="space-y-1 text-left">
-            <DrawerTitle>离开当前页面？</DrawerTitle>
-            <DrawerDescription>当前修改尚未保存，离开后会丢失。</DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
-            <Button variant="outline" size="lg" onClick={() => setLeaveConfirmOpen(false)}>
-              取消
-            </Button>
+      <Modal
+        open={leaveConfirmOpen}
+        onOpenChange={setLeaveConfirmOpen}
+        variant="confirm"
+        title="离开当前页面？"
+        description="当前修改尚未保存，离开后会丢失。"
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -395,9 +393,12 @@ export function ProviderForm() {
             >
               仍然离开
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button variant="outline" size="lg" onClick={() => setLeaveConfirmOpen(false)}>
+              取消
+            </Button>
+          </>
+        }
+      />
       {isEdit && (
         <Modal
           open={deleteSheetOpen}

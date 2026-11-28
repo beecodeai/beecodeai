@@ -32,16 +32,9 @@ import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { TeamButtonGroup } from '@/components/tasks/team-button-group.js'
 import { TitleField } from '@/components/tasks/title-field.js'
 import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
+import { Modal } from '@/components/ui/modal'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts.js'
 import { isRepoArchived, isRepoSelectable, sortReposByPinned } from '@/lib/repo-source.js'
 import { draftToRrule } from '@/lib/rrule-draft'
@@ -505,34 +498,25 @@ export function TaskForm({
         }
       />
 
-      <Drawer
+      <Modal
         open={confirmOpen}
         onOpenChange={(open) => {
           if (!open) cancelLeave()
         }}
-      >
-        <DrawerContent overlayClassName="bg-black/35">
-          <DrawerHeader className="px-5 pt-5 pb-4 text-left">
-            <DrawerTitle>保留当前内容？</DrawerTitle>
-            <DrawerDescription className="mt-1.5 leading-5">
-              下次进入创建任务页会自动恢复
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter className="px-5 pb-5 pt-0">
-            <Button variant="primary" size="lg" className="w-full" onClick={confirmLeave}>
+        variant="confirm"
+        title="保留当前内容？"
+        description="下次进入创建任务页会自动恢复"
+        footer={
+          <>
+            <Button variant="primary" size="lg" onClick={confirmLeave}>
               保留
             </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="w-full border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onClick={discardAndLeave}
-            >
+            <Button variant="destructive" size="lg" onClick={discardAndLeave}>
               不保留
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </form>
   )
 }

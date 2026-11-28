@@ -48,6 +48,12 @@ interface ModalProps {
   headerExtra?: React.ReactNode
   /** 头部左上返回按钮；用于「选择视图」返回上一层，关闭路径与取消一致 */
   onBack?: () => void
+  /**
+   * 关闭后的焦点回收。传了它，Modal 不再自己把焦点还给打开它的元素，改由调用方决定
+   * （例如任务流程要把焦点交还编辑器，Ctrl/⌘+Enter 才能继续用）。
+   * 对应 Radix / vaul 的 onCloseAutoFocus，两种外壳都透传。
+   */
+  onCloseAutoFocus?: (event: Event) => void
   /** 底部动作区；confirm / content 变体自动全宽排布 */
   footer?: React.ReactNode
   children?: React.ReactNode
@@ -70,6 +76,7 @@ export function Modal({
   children,
   className,
   bodyClassName,
+  onCloseAutoFocus,
 }: ModalProps) {
   const desktop = useIsDesktop()
   const contentRef = React.useRef<HTMLDivElement>(null)
@@ -96,9 +103,10 @@ export function Modal({
   }
 
   // 关闭后焦点回到打开它的元素。桌面对话框 Radix 会还一次（同一个元素，幂等）；
-  // 手机抽屉关闭后 vaul 不会自己还，这里统一兜住。
+  // 手机抽屉关闭后 vaul 不会自己还，这里统一兜住。调用方给了 onCloseAutoFocus 就交给它。
   const openerRef = React.useRef<HTMLElement | null>(null)
   React.useEffect(() => {
+    if (onCloseAutoFocus) return
     if (open) {
       const active = document.activeElement
       openerRef.current = active instanceof HTMLElement ? active : null
@@ -110,7 +118,7 @@ export function Modal({
       const frame = requestAnimationFrame(() => opener.focus())
       return () => cancelAnimationFrame(frame)
     }
-  }, [open])
+  }, [open, onCloseAutoFocus])
 
   // 手机底部抽屉的标题一律居中（与把手同一条中轴）；桌面对话框只有确认/公告类居中。
   const drawerTitleClassName =
@@ -121,15 +129,16 @@ export function Modal({
   )
   // 说明一律左对齐：公告卡的标题、按钮居中，正文仍跟左线，长文本才好读。
   const descriptionClassName = 'mt-3 text-left text-sm leading-6 text-muted-foreground'
+  // 每个变体只写自己需要的宽度规则，不要同时出现 w-full / w-auto：两个同权重
+  // 任意变体类在产物里的先后顺序会随构建变化，宽度就会时对时错（真机 edit 弹层踩过）。
   const footerClassName = cn(
     'flex flex-col',
-    variant === 'confirm' ? 'gap-3' : 'gap-2',
-    '[&>button]:w-full',
+    variant === 'confirm' ? 'gap-3 [&>button]:w-full' : 'gap-2',
     // content 底部动作：两端都等宽占满整行（重置 / 应用各占一半），只有一个动作时全宽。
     // 不用分割线，靠 pt-4 留白和内容分开（弹层里用留白分组）。
-    variant === 'content' && 'flex-row gap-3 pt-4 [&>*]:flex-1 [&>*]:w-auto',
+    variant === 'content' && 'flex-row gap-3 pt-4 [&>*]:flex-1',
     // edit 底部动作：横排各占 50%、标准高度（h-11）、间距 8。
-    variant === 'edit' && 'flex-row gap-2 [&>button]:flex-1 [&>button]:w-auto',
+    variant === 'edit' && 'flex-row gap-2 [&>button]:flex-1',
   )
 
   const header = (
@@ -183,6 +192,7 @@ export function Modal({
             onEscapeKeyDown={(event) => {
               if (busy) event.preventDefault()
             }}
+            onCloseAutoFocus={onCloseAutoFocus}
             className={cn(
               'fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-background shadow-xl outline-none',
               variant === 'content' ? 'max-w-3xl' : 'max-w-lg',
@@ -225,6 +235,7 @@ export function Modal({
         onEscapeKeyDown={(event) => {
           if (busy) event.preventDefault()
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
         // 只拦「点遮罩」：有草稿的弹层（canDismiss=false）不能靠点外面丢内容；
         // 拖拽 / 把手仍然走 vaul 的 dismissible，保持可下滑关闭。
         onPointerDownOutside={(event) => {
