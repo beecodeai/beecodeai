@@ -195,7 +195,7 @@ export function ProgramTokenDetail() {
         footer={
           <>
             <Button
-              variant="destructive-soft"
+              variant="destructive"
               size="lg"
               disabled={revoking}
               onClick={() => void revoke()}
