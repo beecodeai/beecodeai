@@ -169,6 +169,8 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
       } catch (cause) {
         if (cancelled) return
         if (isReadOnlyRejection(cause)) {
+          // 与 authStart 分支一致：先取消本次尝试，再关弹层，不留悬挂的 CLI 进程。
+          cancelAttempt()
           setSheet('none')
           setLinkExpiresAt(null)
           return
@@ -184,7 +186,7 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
       cancelled = true
       if (timer) clearTimeout(timer)
     }
-  }, [computerId, fail, finishSuccess, sheet])
+  }, [cancelAttempt, computerId, fail, finishSuccess, sheet])
 
   const start = useCallback(
     async (environment: CodeBuddyAuthEnvironment) => {

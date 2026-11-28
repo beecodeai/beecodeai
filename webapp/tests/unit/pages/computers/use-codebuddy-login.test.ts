@@ -190,4 +190,18 @@ describe('useCodeBuddyLogin', () => {
 
     expect(result.current.sheet).toBe('none')
   })
+  it('轮询被只读拒绝时先取消尝试再关弹层', async () => {
+    sdk.authStatus.mockRejectedValue({ code: 'ReadOnlyAccount', message: '只读账号' })
+    const { result } = renderLogin({ state: 'none', accountName: null })
+
+    await act(async () => {
+      await result.current.chooseSite('internal')
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500)
+    })
+
+    await waitFor(() => expect(result.current.sheet).toBe('none'))
+    expect(sdk.authCancel).toHaveBeenCalledWith({ computerId: 2, attemptId })
+  })
 })
