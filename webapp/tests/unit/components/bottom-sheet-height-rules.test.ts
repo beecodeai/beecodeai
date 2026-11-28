@@ -24,10 +24,7 @@ function allSrcTsx(): string[] {
 }
 
 // 还没迁到 Modal 的长内容抽屉，仍由页面自己写上限。
-const LONG_CONTENT_DRAWERS = [
-  'src/pages/providers/provider-self-test-sheet.tsx',
-  'src/components/agents/agent-test-result-drawer.tsx',
-]
+const LONG_CONTENT_DRAWERS = ['src/pages/providers/provider-self-test-sheet.tsx']
 
 // 已迁到 Modal 的弹层：高度收在 Modal 里，页面不再各写一份。
 const MIGRATED_TO_MODAL = [
@@ -35,6 +32,8 @@ const MIGRATED_TO_MODAL = [
   'src/components/tasks/search-scope-drawer.tsx',
   'src/components/tasks/pull-request-detail-sheet.tsx',
   'src/components/chat/session-info-sheet.tsx',
+  'src/components/agents/agent-test-result-drawer.tsx',
+  'src/pages/computers/runtime-section.tsx',
 ]
 
 describe('底部弹层高度规则（源级契约）', () => {

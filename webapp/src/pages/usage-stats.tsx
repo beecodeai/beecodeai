@@ -5,13 +5,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { PermissionDeniedPage } from '@/components/permission-denied-page'
 import { Button } from '@/components/ui'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
+import { Modal } from '@/components/ui/modal'
 import { errorText } from '@/lib/sdk'
 import type { UsageStatsView } from '@/lib/sdk/modules/usage-stats'
 import { getClient } from '@/services/agent-client'
@@ -156,38 +150,28 @@ export function UsageStatsPage() {
         </div>
       </main>
 
-      <Drawer open={open} onOpenChange={setOpen}>
-        <DrawerContent aria-describedby="usage-stats-sheet-desc">
-          <DrawerHeader className="pb-2">
-            <DrawerTitle className="text-center">
-              {enabled ? '关闭运行统计？' : '开启运行统计？'}
-            </DrawerTitle>
-            <DrawerDescription id="usage-stats-sheet-desc" className="mt-2 text-center leading-6">
-              {enabled
-                ? '关闭后，服务器不再获取云端下发的编程引擎清单、兼容范围和接入器下载地址；已安装的引擎可以继续使用。'
-                : '开启后，服务器每天同步运行状态，用于定位问题，并获取最新的引擎清单、兼容范围和接入器下载地址。'}
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="flex flex-col gap-2.5 px-4 pb-6 pt-4">
-            <Button
-              variant="primary"
-              className="w-full"
-              disabled={saving}
-              onClick={() => void apply()}
-            >
+      <Modal
+        open={open}
+        onOpenChange={setOpen}
+        variant="confirm"
+        busy={saving}
+        title={enabled ? '关闭运行统计？' : '开启运行统计？'}
+        description={
+          enabled
+            ? '关闭后，服务器不再获取云端下发的编程引擎清单、兼容范围和接入器下载地址；已安装的引擎可以继续使用。'
+            : '开启后，服务器每天同步运行状态，用于定位问题，并获取最新的引擎清单、兼容范围和接入器下载地址。'
+        }
+        footer={
+          <>
+            <Button variant="primary" size="lg" disabled={saving} onClick={() => void apply()}>
               {saving ? '保存中…' : actionLabel}
             </Button>
-            <Button
-              variant="outline"
-              className="w-full"
-              disabled={saving}
-              onClick={() => setOpen(false)}
-            >
+            <Button variant="outline" size="lg" disabled={saving} onClick={() => setOpen(false)}>
               取消
             </Button>
-          </div>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

@@ -13,15 +13,8 @@
 
 import { Clock, Loader2, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { DEPENDENCY_LABELS } from '@/lib/dependency-labels'
 import {
@@ -103,42 +96,38 @@ function InstallErrorDetailDrawer({
   const hiddenCount = Math.max(lines.length - DETAIL_PREVIEW_LINES, 0)
 
   return (
-    <Drawer open={detail !== null} onOpenChange={(value) => (!value ? onClose() : undefined)}>
-      <DrawerContent>
-        <DrawerHeader className="text-left">
-          <DrawerTitle>安装失败详情</DrawerTitle>
-          <DrawerDescription className="mt-2 leading-6">
-            {detail ? `${detail.label} · ${detail.error ?? '安装失败'}` : ''}
-          </DrawerDescription>
-        </DrawerHeader>
-        <div className="min-h-0 flex-1 space-y-3 overflow-auto px-4 pt-3">
-          <pre className="select-text whitespace-pre-wrap break-all rounded-lg bg-muted p-3 font-mono text-xs leading-5">
-            {preview.join('\n')}
-          </pre>
-          {!expanded && hiddenCount > 0 && (
-            <button
-              type="button"
-              className="w-full text-center text-xs text-muted-foreground underline"
-              onClick={() => setExpanded(true)}
-            >
-              展开全部（共 {lines.length} 行）
-            </button>
-          )}
-        </div>
-        <DrawerFooter>
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={() => detail && void copy(buildCopyText(detail))}
+    <Modal
+      open={detail !== null}
+      onOpenChange={(value) => (!value ? onClose() : undefined)}
+      variant="content"
+      title="安装失败详情"
+      description={detail ? `${detail.label} · ${detail.error ?? '安装失败'}` : ''}
+      bodyClassName="px-0 py-0"
+      footer={
+        <Button
+          variant="primary"
+          size="lg"
+          onClick={() => detail && void copy(buildCopyText(detail))}
+        >
+          {copied ? '已复制' : '复制详情'}
+        </Button>
+      }
+    >
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto px-6 pb-6">
+        <pre className="select-text whitespace-pre-wrap break-all rounded-lg bg-muted p-3 font-mono text-xs leading-5">
+          {preview.join('\n')}
+        </pre>
+        {!expanded && hiddenCount > 0 && (
+          <button
+            type="button"
+            className="w-full text-center text-xs text-muted-foreground underline"
+            onClick={() => setExpanded(true)}
           >
-            {copied ? '已复制' : '复制详情'}
-          </Button>
-          <Button variant="outline" size="lg" onClick={onClose}>
-            关闭
-          </Button>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
+            展开全部（共 {lines.length} 行）
+          </button>
+        )}
+      </div>
+    </Modal>
   )
 }
 

@@ -7,14 +7,8 @@
 import { ArrowUpRight, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type {
   RepoPushMirror,
@@ -401,67 +395,60 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
         onRequestConfirm={requestAdd}
       />
 
-      <Drawer
+      <Modal
         open={addDraft !== null}
         onOpenChange={(open) => {
           if (!open && !adding) cancelAddConfirm()
         }}
-      >
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>确认添加同步目标</DrawerTitle>
-            <p className="mt-2 text-scroll text-[13px] text-muted-foreground">
-              {addDraft?.url ?? ''}
-            </p>
-          </DrawerHeader>
-          <ul className="px-4 text-[13px] leading-6 text-foreground">
-            <li>· 目标仓现有的分支和标签会被覆盖</li>
-            <li>· 目标仓多出的分支和标签会被删除</li>
-            <li>· 目标仓不能有合并请求或其它内容</li>
-            <li>· 目标仓必须允许强制覆盖（关闭分支保护）</li>
-          </ul>
-          <div className="mx-4 mt-3 rounded-lg bg-amber-50 px-3 py-2.5 text-[13px] leading-5 text-amber-800">
-            <p className="font-medium">会改写目标仓的 git 数据，无法撤销</p>
-            <p>确认前请再次核对目标地址。</p>
-          </div>
-          <DrawerFooter>
-            <Button size="lg" disabled={adding} onClick={() => void confirmAdd()}>
+        variant="confirm"
+        busy={adding}
+        title="确认添加同步目标"
+        description={addDraft?.url ?? ''}
+        footer={
+          <>
+            <Button variant="primary" size="lg" disabled={adding} onClick={() => void confirmAdd()}>
               {adding && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               确认添加
             </Button>
             <Button variant="outline" size="lg" disabled={adding} onClick={cancelAddConfirm}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      >
+        <ul className="text-[13px] leading-6 text-foreground">
+          <li>· 目标仓现有的分支和标签会被覆盖</li>
+          <li>· 目标仓多出的分支和标签会被删除</li>
+          <li>· 目标仓不能有合并请求或其它内容</li>
+          <li>· 目标仓必须允许强制覆盖（关闭分支保护）</li>
+        </ul>
+        <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2.5 text-[13px] leading-5 text-amber-800">
+          <p className="font-medium">会改写目标仓的 git 数据，无法撤销</p>
+          <p>确认前请再次核对目标地址。</p>
+        </div>
+      </Modal>
 
-      <Drawer
+      <Modal
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open && !deleting) setDeleteTarget(null)
         }}
-      >
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>删除这条同步目标？</DrawerTitle>
-            <p className="mt-2 text-scroll text-[13px] text-muted-foreground">
-              {deleteTarget?.url ?? ''}
-            </p>
-          </DrawerHeader>
-          <p className="px-4 text-[13px] leading-6 text-muted-foreground">
-            只停止这一条；同库其它同步目标不受影响。目标仓数据不删除；在途的一次同步可能完成。目标平台上的旧令牌请吊销；代码库服务器上可能仍保留旧令牌。
-          </p>
-          {deleteError ? (
-            <div className="mx-4 mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+        variant="confirm"
+        busy={deleting}
+        title="删除这条同步目标？"
+        description={deleteTarget?.url ?? ''}
+        headerExtra={
+          deleteError ? (
+            <div className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
               {deleteError}
             </div>
-          ) : null}
-          <DrawerFooter>
+          ) : undefined
+        }
+        footer={
+          <>
             <Button
-              variant="outline"
+              variant="destructive"
               size="lg"
-              className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
               disabled={deleting}
               onClick={() => void confirmDelete()}
             >
@@ -476,35 +463,34 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-6 text-muted-foreground">
+          只停止这一条；同库其它同步目标不受影响。目标仓数据不删除；在途的一次同步可能完成。目标平台上的旧令牌请吊销；代码库服务器上可能仍保留旧令牌。
+        </p>
+      </Modal>
 
-      <Drawer
+      <Modal
         open={detailTarget !== null}
         onOpenChange={(open) => {
           if (!open) setDetailTarget(null)
         }}
+        variant="content"
+        title="详细错误"
+        bodyClassName="px-0 py-0"
+        footer={
+          <Button variant="primary" size="lg" onClick={() => void copy(detail)}>
+            {copied ? '已复制' : '复制'}
+          </Button>
+        }
       >
-        <DrawerContent className="max-h-[85vh]">
-          <DrawerHeader className="text-left">
-            <DrawerTitle>详细错误</DrawerTitle>
-          </DrawerHeader>
-          <div className="min-h-0 flex-1 overflow-hidden px-4">
-            <pre className="max-h-[50vh] min-h-[96px] overflow-auto rounded-lg bg-muted p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap break-all select-text">
-              {detail || '没有更多错误信息'}
-            </pre>
-          </div>
-          <DrawerFooter>
-            <Button variant="primary" size="lg" onClick={() => void copy(detail)}>
-              {copied ? '已复制' : '复制'}
-            </Button>
-            <Button variant="outline" size="lg" onClick={() => setDetailTarget(null)}>
-              关闭
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+        <div className="min-h-0 flex-1 overflow-hidden px-6">
+          <pre className="max-h-[50vh] min-h-[96px] overflow-auto rounded-lg bg-muted p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap break-all select-text">
+            {detail || '没有更多错误信息'}
+          </pre>
+        </div>
+      </Modal>
     </div>
   )
 }

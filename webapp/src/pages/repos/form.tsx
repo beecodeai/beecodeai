@@ -1373,21 +1373,22 @@ export function RepoForm() {
         onClose={() => setMovePickerOpen(false)}
       />
 
-      <Drawer open={moveConfirmOpen} onOpenChange={setMoveConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>更换归属团队</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              会把「{repo.name}」和它全部任务（含已关闭）迁移到「{moveTargetName}」。
-              目标团队需重新添加智能体；已分配智能体若其负责人不在目标团队将失去访问。
-            </DrawerDescription>
-          </DrawerHeader>
-          {moveError ? (
-            <div className="mx-4 mb-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+      <Modal
+        open={moveConfirmOpen}
+        onOpenChange={setMoveConfirmOpen}
+        variant="confirm"
+        busy={moving}
+        title="更换归属团队"
+        description={`会把「${repo.name}」和它全部任务（含已关闭）迁移到「${moveTargetName}」。目标团队需重新添加智能体；已分配智能体若其负责人不在目标团队将失去访问。`}
+        headerExtra={
+          moveError ? (
+            <div className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
               {moveError}
             </div>
-          ) : null}
-          <DrawerFooter>
+          ) : undefined
+        }
+        footer={
+          <>
             <Button variant="primary" size="lg" disabled={moving} onClick={() => void commitMove()}>
               {moving ? '更换中…' : '确认更换'}
             </Button>
@@ -1399,9 +1400,9 @@ export function RepoForm() {
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
 
       <Drawer
         open={ownerConflict !== null}
