@@ -12,15 +12,7 @@ import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import { errorText } from '@/lib/sdk'
@@ -437,25 +429,18 @@ export function ProviderForm() {
           />
         </Modal>
       )}
-      <Drawer open={saveImpactOpen} onOpenChange={setSaveImpactOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle className="break-words leading-snug">
-              保存模型配置「{detail?.name}」
-            </DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              保存后以下智能体的模型配置会失效（显示配置不可用），需要重新选择模型。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4">
-            <DeletionImpactList
-              loading={false}
-              error=""
-              sections={[{ title: '引用被移除模型的智能体', items: saveImpactAgents }]}
-            />
-          </div>
-          <DrawerFooter>
+      <Modal
+        open={saveImpactOpen}
+        onOpenChange={setSaveImpactOpen}
+        variant="confirm"
+        busy={saving}
+        title={`保存模型配置「${detail?.name ?? ''}」`}
+        description="保存后以下智能体的模型配置会失效（显示配置不可用），需要重新选择模型。"
+        bodyClassName="px-0 py-0"
+        footer={
+          <>
             <Button
+              variant="primary"
               size="lg"
               onClick={() => {
                 setSaveImpactOpen(false)
@@ -466,9 +451,25 @@ export function ProviderForm() {
               {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               确认保存
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button
+              variant="outline"
+              size="lg"
+              disabled={saving}
+              onClick={() => setSaveImpactOpen(false)}
+            >
+              取消
+            </Button>
+          </>
+        }
+      >
+        <div className="px-6 pt-4">
+          <DeletionImpactList
+            loading={false}
+            error=""
+            sections={[{ title: '引用被移除模型的智能体', items: saveImpactAgents }]}
+          />
+        </div>
+      </Modal>
     </PageLayout>
   )
 }
