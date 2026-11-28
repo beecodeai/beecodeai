@@ -184,9 +184,8 @@ export function TaskInputQuickActions({
         footer={
           <>
             <Button
-              variant="ghost"
+              variant="destructive"
               size="lg"
-              className="bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive"
               onClick={() => void submitClose()}
               disabled={closeSubmitting}
             >

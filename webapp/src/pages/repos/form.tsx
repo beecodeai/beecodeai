@@ -1485,7 +1485,7 @@ export function RepoForm() {
         footer={
           <>
             <Button
-              variant="destructive-soft"
+              variant="destructive"
               size="lg"
               onClick={handleDelete}
               disabled={deleting || impactLoading || Boolean(impactError)}

@@ -530,7 +530,7 @@ export function DataBackupDialog({
         footer={
           <>
             <Button
-              variant="destructive-soft"
+              variant="destructive"
               size="lg"
               disabled={!canCancel}
               onClick={() => void cancelExport()}
