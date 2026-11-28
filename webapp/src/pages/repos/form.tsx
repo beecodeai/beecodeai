@@ -28,20 +28,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  FormCard,
-  FormField,
-  Input,
-  Switch,
-  Textarea,
-} from '@/components/ui'
+import { Button, FormCard, FormField, Input, Switch, Textarea } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { canGovernRepo, canGovernTeam } from '@/lib/permissions'
@@ -1404,36 +1391,15 @@ export function RepoForm() {
         }
       />
 
-      <Drawer
+      <Modal
         open={ownerConflict !== null}
         onOpenChange={(open) => !open && setOwnerConflict(null)}
-      >
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>无法更换归属团队</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="max-h-[50vh] overflow-auto px-4">
-            {(ownerConflict?.tasks ?? []).map((task) => (
-              <div
-                key={task.id}
-                className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0"
-              >
-                <span className="min-w-0 flex-1 text-[14px] text-foreground">{task.title}</span>
-                <span className="shrink-0 text-[12px] text-muted-foreground">
-                  {task.ownerDisplayName}
-                </span>
-              </div>
-            ))}
-            {ownerConflict && ownerConflict.total > ownerConflict.tasks.length ? (
-              <p className="py-2 text-[12px] text-muted-foreground">
-                共 {ownerConflict.total} 个，仅列出前 {ownerConflict.tasks.length} 个
-              </p>
-            ) : null}
-          </div>
-          <DrawerFooter>
+        variant="content"
+        title="无法更换归属团队"
+        description="以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。"
+        bodyClassName="px-0 py-0"
+        footer={
+          <>
             <Button
               variant="primary"
               size="lg"
@@ -1448,19 +1414,38 @@ export function RepoForm() {
             <Button variant="outline" size="lg" onClick={() => setOwnerConflict(null)}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      >
+        <div className="max-h-[50vh] overflow-auto px-6 pt-2">
+          {(ownerConflict?.tasks ?? []).map((task) => (
+            <div
+              key={task.id}
+              className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0"
+            >
+              <span className="min-w-0 flex-1 text-[14px] text-foreground">{task.title}</span>
+              <span className="shrink-0 text-[12px] text-muted-foreground">
+                {task.ownerDisplayName}
+              </span>
+            </div>
+          ))}
+          {ownerConflict && ownerConflict.total > ownerConflict.tasks.length ? (
+            <p className="py-2 text-[12px] text-muted-foreground">
+              共 {ownerConflict.total} 个，仅列出前 {ownerConflict.tasks.length} 个
+            </p>
+          ) : null}
+        </div>
+      </Modal>
 
-      <Drawer open={recreateConfirmOpen} onOpenChange={setRecreateConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>重新创建 Gitea 仓库</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              Gitea 仓库已被删除。重新创建会新建一个空仓库，原有提交无法恢复。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={recreateConfirmOpen}
+        onOpenChange={setRecreateConfirmOpen}
+        variant="confirm"
+        busy={provisioning}
+        title="重新创建 Gitea 仓库"
+        description="Gitea 仓库已被删除。重新创建会新建一个空仓库，原有提交无法恢复。"
+        footer={
+          <>
             <Button variant="primary" size="lg" onClick={confirmRecreate} disabled={provisioning}>
               {provisioning && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               重新创建
@@ -1468,9 +1453,9 @@ export function RepoForm() {
             <Button variant="outline" size="lg" onClick={() => setRecreateConfirmOpen(false)}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
 
       <Modal
         open={deleteSheetOpen}

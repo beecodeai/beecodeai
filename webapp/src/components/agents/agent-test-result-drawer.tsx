@@ -15,11 +15,10 @@ export function AgentTestResultDrawer({ open, onOpenChange, result }: AgentTestR
       onOpenChange={onOpenChange}
       variant="content"
       title="自检结果"
-      description="Managed 智能体自检的完整完成证据"
       bodyClassName="px-0 py-0"
     >
       {result && (
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pb-6">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pt-4 pb-6">
           <div className="flex items-center gap-2">
             <CheckCircle size={20} className="text-green-500" />
             <span className="text-green-600 font-medium">自检通过</span>

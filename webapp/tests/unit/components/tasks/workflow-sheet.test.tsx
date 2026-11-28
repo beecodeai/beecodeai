@@ -70,11 +70,9 @@ describe('WorkflowSheet', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('为流程对话框提供无障碍说明', () => {
+  it('流程对话框用标题说明用途，不再塞内部话术做描述', () => {
     renderSheet()
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
-      '查看四阶段进度并选择当前可执行的流程操作',
-    )
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('任务流程')
   })
 
   it('验收阶段选择操作后回传 workflow action 并关闭 Sheet', () => {

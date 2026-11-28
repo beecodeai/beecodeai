@@ -113,7 +113,7 @@ function InstallErrorDetailDrawer({
         </Button>
       }
     >
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto px-6 pb-6">
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto px-6 pt-4 pb-6">
         <pre className="select-text whitespace-pre-wrap break-all rounded-lg bg-muted p-3 font-mono text-xs leading-5">
           {preview.join('\n')}
         </pre>
