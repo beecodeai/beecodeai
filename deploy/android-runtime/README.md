@@ -11,11 +11,11 @@
 | `usr/` | Termux aarch64 包解包 + `patchelf` 重写 RUNPATH |
 | `usr/lib/bee-sysroot/` | Debian 13 arm64 的最小 glibc 运行库（loader + 常用 .so + nsswitch），供兼容层绑定 |
 | `usr/bin/linux-run`、`usr/lib/libtermux-exec-direct-ld-preload.so` | 兼容层预编译产物（`native/prebuilt/`，源码与重建脚本在 `native/`） |
-| `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线） |
+| `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线；拼装时去掉 source map、类型声明、docs 截图与 CHANGELOG，保留 docs 的 md 与许可证） |
 | `usr/bin/ccusage` | 用量统计工具 ccusage 20.1.2（静态二进制，来自 `@ccusage/ccusage-linux-arm64`） |
 | `usr/share/zoneinfo/` | IANA 时区数据（Debian `tzdata`，`all` 架构）；Android 没有区域文件，ccusage 的 `--timezone` 靠 `TZDIR` 指向这里 |
 | `server/` | 本仓库 server 构建产物 + `drizzle` 迁移 |
-| `web/` | 本仓库 webapp 构建产物 |
+| `web/` | 不随 runtime 打包：安装器首装时把 APK 里的 `assets/public`（WebView 用的同一份产物）复制成 `runtime/web`，Server 的静态目录仍指向它 |
 | `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
 | `skills/` | 内置技能（`deploy/android-runtime/skills/`），启动时复制到 `data/home/.agents/skills` |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
@@ -33,7 +33,7 @@
 
 ```text
 <assets-dir>/
-├─ debs/                              154 个 Termux aarch64 包（含 proot、libtalloc）
+├─ debs/                              Termux aarch64 包（含 proot、libtalloc；具体清单见 packages.lock.json）
 ├─ sysroot/                           12 个 Debian 13 arm64 包（glibc 运行库）
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
 ├─ ccusage/ccusage-linux-arm64-20.1.2.tgz  ccusage 静态二进制归档（3.5 MiB）
@@ -46,9 +46,11 @@
 缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
 
 `debs/` 里的 `tea`（Gitea CLI）必须用 Termux 的构建，不能用 Gitea 官方的 `linux-arm64`
-制品：官方是关闭 CGO 的静态 Go 二进制，Android 没有 `/etc/resolv.conf`，主机名解析直接
-失败（`lookup ... [::1]:53: connection refused`）；Termux 的构建走 bionic DNS，主机名部署的
-Gitea 才能连上。
+制品（45246 实测）：官方是关闭 CGO 的静态 Go 程序，且不是 PIE。命令行里执行时 compat
+层会把它交给 proot + 最小运行库，能跑；但 daemon 用 `execFile`（bionic `posix_spawn`）
+起 tea 时绕过了 `execve` 拦截，Android 直接 `ENOEXEC`，`ensureTea` 判定「tea 安装后无法
+执行」，登录步骤不会发生。Termux 构建是 PIE + bionic 动态链接，两条路径都能执行。
+要改成按需安装官方制品，得先让 compat 层覆盖 `posix_spawn`；那是单独的改动。
 
 > 文件名必须与 lock 的 `file` 字段一致（例如 `termux-licenses_2.2_all.deb`，
 > 不是 `termux-licenses.deb`）。移动云盘不收 ASCII 冒号，deb 文件名里的 epoch 冒号写成
@@ -95,7 +97,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   `pip install`（不带 `--user`）、`npm install -g` 这类全局安装仍会写核心前缀，属于双环境边界（见「已知限制」）。
 - **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/postgres/meilisearch + 必需库含 soname 链接 +
   server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件坏了从 APK 资产恢复、链接坏了重建；
-  恢复失败显式报错、不带着坏文件启动。其余 154 个包不逐次校验，坏了走 APK 升级或人工修复。
+  恢复失败显式报错、不带着坏文件启动。其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
   用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
   改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。

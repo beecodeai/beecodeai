@@ -1340,7 +1340,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 
 ## 第三方二进制（tea）
 
-Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 Gitea 官方 `https://dl.gitea.com/tea/` 读取最新版本并下载到产品 bin 目录；安全模型是信任 HTTPS + 官方源，不做本地 sha256 绑定。本仓库不修改其二进制。
+Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 Gitea 官方 `https://dl.gitea.com/tea/` 读取最新版本并下载到产品 bin 目录；安全模型是信任 HTTPS + 官方源，不做本地 sha256 绑定。本仓库不修改其二进制。Android 手机服务端版仍随包分发 Termux 构建的 `tea`（官方静态制品在 Android 上无法被 daemon 直接执行，见 deploy/android-runtime/README.md）。
 
 - Gitea CLI `tea`（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
 
@@ -1380,7 +1380,6 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `findutils` | 4.11.0 | https://www.gnu.org/software/findutils/ |
 | `flex` | 2.6.4-5 | https://github.com/westes/flex |
 | `fmt` | 1:12.2.0 | https://fmt.dev |
-| `fontconfig` | 2.18.4 | https://www.freedesktop.org/wiki/Software/fontconfig/ |
 | `freetype` | 2.15.0 | https://www.freetype.org |
 | `fribidi` | 1.0.18 | https://github.com/fribidi/fribidi/ |
 | `gawk` | 5.4.1 | https://www.gnu.org/software/gawk/ |
@@ -1405,17 +1404,13 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `libandroid-shmem` | 0.7 | https://github.com/termux/libandroid-shmem |
 | `libandroid-spawn` | 0.3 | https://man7.org/linux/man-pages/man3/posix_spawn.3.html |
 | `libandroid-support` | 29-1 | https://github.com/termux/libandroid-support |
-| `libaom` | 3.15.3 | https://aomedia.org/ |
-| `libavif` | 1.4.2 | https://github.com/AOMediaCodec/libavif |
 | `libbsd` | 0.12.2 | https://libbsd.freedesktop.org |
 | `libbz2` | 1.0.8-8 | http://www.bzip.org/ |
 | `libc++` | 30 | https://libcxx.llvm.org/ |
-| `libcairo` | 1.18.6 | https://cairographics.org |
 | `libcap` | 2.78 | https://sites.google.com/site/fullycapable/ |
 | `libcap-ng` | 2:0.9.6 | https://people.redhat.com/sgrubb/libcap-ng/ |
 | `libcrypt` | 0.2-6 | http://michael.dipperstein.com/crypt/ |
 | `libcurl` | 8.23.0 | https://curl.se/ |
-| `libdav1d` | 1.5.5 | https://code.videolan.org/videolan/dav1d/ |
 | `libdb` | 18.1.40-6 | https://www.oracle.com/database/berkeley-db |
 | `libedit` | 20260512-3.1-0 | https://thrysoee.dk/editline/ |
 | `libexpat` | 2.9.0 | https://libexpat.github.io/ |
@@ -1436,12 +1431,10 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `libnghttp3` | 1.18.0 | https://nghttp2.org/nghttp3/ |
 | `libngtcp2` | 1.25.0 | https://github.com/ngtcp2/ngtcp2 |
 | `libopenblas` | 0.3.34 | https://www.openblas.net |
-| `libpixman` | 0.46.4-1 | https://www.pixman.org/ |
 | `libpng` | 1.6.59 | http://www.libpng.org/pub/png/libpng.html |
 | `libpq` | 18.6 | https://www.postgresql.org |
 | `libprotobuf` | 2:36.2-1 | https://protobuf.dev |
 | `libraqm` | 0.11.0 | https://github.com/HOST-Oman/libraqm |
-| `librav1e` | 0.8.1 | https://github.com/xiph/rav1e/ |
 | `libre2` | 2025-11-05-3 | https://github.com/google/re2 |
 | `libresolv-wrapper` | 1.1.8 | https://cwrap.org/resolv_wrapper.html |
 | `libsmartcols` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
@@ -1454,13 +1447,10 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `libuuid` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
 | `libuv` | 1.53.0 | https://libuv.org |
 | `libwebp` | 1.6.0.0.0.1+really1.6.0 | https://github.com/webmproject/libwebp |
-| `libx11` | 1.8.14 | https://xorg.freedesktop.org/ |
 | `libxau` | 1.0.12-2 | https://xorg.freedesktop.org/ |
 | `libxcb` | 1.17.0-1 | https://xcb.freedesktop.org/ |
 | `libxdmcp` | 1.1.5-2 | https://xorg.freedesktop.org/ |
-| `libxext` | 1.3.7 | https://xorg.freedesktop.org/ |
 | `libxml2` | 2.15.4-1 | https://gitlab.gnome.org/GNOME/libxml2/-/wikis/home |
-| `libxrender` | 0.9.13 | https://xorg.freedesktop.org/ |
 | `littlecms` | 2.20 | http://www.littlecms.com/ |
 | `lsof` | 4.99.7 | https://github.com/lsof-org/lsof |
 | `m4` | 1.4.21 | https://www.gnu.org/software/m4/m4.html |
@@ -1493,7 +1483,6 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `ripgrep` | 15.2.0 | https://github.com/BurntSushi/ripgrep |
 | `sed` | 4.10 | https://www.gnu.org/software/sed/ |
 | `sqlite` | 3.54.1-1 | https://www.sqlite.org |
-| `svt-av1` | 4.3.0 | https://gitlab.com/AOMediaCodec/SVT-AV1 |
 | `tar` | 1.35-3 | https://www.gnu.org/software/tar/ |
 | `termux-am` | 0.8.1 | https://github.com/termux/TermuxAm |
 | `termux-am-socket` | 1.5.0-1 | https://github.com/termux/termux-am-socket |
@@ -1503,7 +1492,6 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 | `termux-licenses` | 2.2 | https://github.com/termux/termux-packages |
 | `termux-tools` | 1.46.0+really1.45.0-1 | https://termux.dev/ |
 | `traceroute` | 2.1.6-1 | https://traceroute.sourceforge.net/ |
-| `ttf-dejavu` | 2.37-8 | https://dejavu-fonts.github.io/ |
 | `unzip` | 6.0-10 | https://sourceforge.net/projects/infozip/ |
 | `util-linux` | 2.42.4 | https://en.wikipedia.org/wiki/Util-linux |
 | `xorg-util-macros` | 1.20.2 | https://xorg.freedesktop.org/ |

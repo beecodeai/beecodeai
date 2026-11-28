@@ -26,6 +26,8 @@ import java.util.stream.Stream;
 public final class RuntimeInstaller {
     private static final String TAG = "BeeServerRuntime";
     private static final String ASSET_ROOT = "runtime";
+    /** WebView 用的 Web 产物；Server 的静态目录也从这里复制（不再随 runtime 重复打包）。 */
+    private static final String WEB_ASSET_ROOT = "public";
     /** Termux 包的脚本头行写死这个前缀，装进 App 私有目录后必须改写（44613）。 */
     private static final String TERMUX_PREFIX = "/data/data/com.termux/files/usr";
 
@@ -138,7 +140,9 @@ public final class RuntimeInstaller {
                 if (!line.isEmpty() && !line.startsWith("#")) manifestLines.add(line);
             }
         }
-        int total = 0;
+        // runtime/web 不再随 APK 打一份：首装时把 WebView 用的 assets/public 复制成 runtime/web。
+        // 同一份产物只占一份 APK 体积；解包后的磁盘占用与改造前一致（仍是 25MB 左右的 web 目录）。
+        int total = countAssetFiles(assets, WEB_ASSET_ROOT);
         for (String line : manifestLines) {
             if (!line.startsWith("LINK:")) total++;
         }
@@ -209,6 +213,15 @@ public final class RuntimeInstaller {
         // resolv.conf 做不到（路径长度不同、目标目录不可写）。退一步：装一个同名包装，
         // 用户没带 @server 时补一个国内 DNS，避免"dig 一跑就报找不到服务器"。
         installDigDefaultDns(tmp, finalPrefix);
+        // Server 的静态目录（BEECODEAI_SERVER_WEB_ROOT）仍指向 runtime/web：这里从 assets/public
+        // 装出一份，保证 WebView 与远端浏览器看到的是同一次构建的产物。
+        try {
+            count = copyAssetFiles(assets, WEB_ASSET_ROOT, new File(tmp, "web"), count, total, progress, cancelled);
+        } catch (CancelledException error) {
+            // 与 manifest 循环一致：取消就把半成品临时目录删掉，别留几百 MB 到下次安装。
+            deleteTree(tmp);
+            throw error;
+        }
 
         moveAside(context, root, "runtime");
         if (!tmp.renameTo(root)) throw new IOException("cannot install runtime: " + tmp + " -> " + root);
@@ -305,6 +318,51 @@ public final class RuntimeInstaller {
         } catch (Exception error) {
             Log.w(TAG, "cannot write dig wrapper", error);
         }
+    }
+
+    /** 统计 assets 目录下的普通文件数；APK 里没有空目录，list 为空即按文件计。 */
+    private static int countAssetFiles(AssetManager assets, String path) throws IOException {
+        String[] children = assets.list(path);
+        if (children == null) return 0;
+        int total = 0;
+        for (String child : children) {
+            String childPath = path + "/" + child;
+            String[] grand = assets.list(childPath);
+            if (grand == null || grand.length == 0) total += 1;
+            else total += countAssetFiles(assets, childPath);
+        }
+        return total;
+    }
+
+    /** 把 assets 目录树复制到 target：逐文件计入安装进度，并响应取消。 */
+    private static int copyAssetFiles(AssetManager assets, String path, File target, int count, int total,
+                                      Progress progress, Cancelled cancelled) throws IOException {
+        String[] children = assets.list(path);
+        if (children == null) return count;
+        for (String child : children) {
+            if (cancelled != null && cancelled.isCancelled()) throw new CancelledException();
+            String childPath = path + "/" + child;
+            String[] grand = assets.list(childPath);
+            File out = new File(target, child);
+            if (grand != null && grand.length > 0) {
+                if (!out.mkdirs() && !out.isDirectory()) throw new IOException("cannot create " + out);
+                count = copyAssetFiles(assets, childPath, out, count, total, progress, cancelled);
+                continue;
+            }
+            File parent = out.getParentFile();
+            if (parent != null && !parent.mkdirs() && !parent.isDirectory()) {
+                throw new IOException("cannot create " + parent);
+            }
+            try (InputStream in = assets.open(childPath);
+                 OutputStream os = new FileOutputStream(out)) {
+                byte[] buffer = new byte[128 * 1024];
+                int n;
+                while ((n = in.read(buffer)) > 0) os.write(buffer, 0, n);
+            }
+            count++;
+            if (progress != null) progress.onProgress(count, total);
+        }
+        return count;
     }
 
     private static void deleteTree(File file) {

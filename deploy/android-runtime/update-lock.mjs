@@ -21,7 +21,23 @@ const REPO_ROOT = resolve(HERE, '../..')
  * 44613 把 iproute2 从运行时移除，但网盘与老缓存里还留着这个 deb。
  * 在这里显式排除，保证在带旧副本的目录上重跑 update-lock 得到同一份 lock。
  */
-const EXCLUDED_PACKAGES = new Set(['iproute2'])
+const EXCLUDED_PACKAGES = new Set([
+	'iproute2',
+	// t45246：运行时不用的库与工具，连 deb 一起移出 lock（否则每次构建白下载、白解包）。
+	// AVIF/AV1、cairo/fontconfig/X11 只服务被删掉的图像链。
+	'libavif',
+	'libaom',
+	'svt-av1',
+	'librav1e',
+	'libdav1d',
+	'libcairo',
+	'fontconfig',
+	'ttf-dejavu',
+	'libx11',
+	'libxext',
+	'libxrender',
+	'libpixman',
+])
 
 function sha256(path) {
 	const hash = createHash('sha256')

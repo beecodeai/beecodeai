@@ -7,6 +7,7 @@ import {
 	ELF_ALIGNMENT_ALLOWLIST,
 	RuntimeBuildError,
 	copyPrefixFiles,
+	prunePiRuntime,
 	readElfLoadAligns,
 	normalizeAssetName,
 	parseDebFileList,
@@ -277,6 +278,109 @@ test('copyPrefixFiles 跳过开发文件（include、cmake、pkgconfig、*.a/*.h
 		'usr/include/openssl/ssl.h',
 	]) {
 		assert.equal(existsSync(join(runtimeRoot, path)), false, path)
+	}
+})
+
+test('copyPrefixFiles 跳过 git 服务端/遗留工具、AVIF/AV1、cairo/fontconfig/X11，保留客户端依赖', (t) => {
+	const root = workspace(t)
+	const prefixRoot = join(root, 'prefix')
+	for (const path of [
+		'bin/git',
+		'bin/git-shell',
+		'bin/avifenc',
+		'bin/avifdec',
+		'libexec/git-core/git-remote-http',
+		'libexec/git-core/git-daemon',
+		'libexec/git-core/git-http-backend',
+		'lib/libavif.so',
+		'lib/libaom.so',
+		'lib/libcairo.so.2',
+		'lib/libfontconfig.so',
+		'lib/libX11.so',
+		'lib/libpixman-1.so',
+		'lib/libxcb-render.so',
+		'lib/libharfbuzz-cairo.so',
+		'lib/libxcb.so',
+		'lib/libharfbuzz.so',
+		'lib/libfreetype.so',
+		'lib/libjpeg.so.8.3.2',
+		'share/gitweb/gitweb.cgi',
+		'share/perl5/Git.pm',
+		'share/X11/XErrorDB',
+		'share/fonts/TTF/DejaVuSans.ttf',
+		'etc/fonts/fonts.conf',
+		'lib/cairo/libcairo-trace.so',
+	]) {
+		write(join(prefixRoot, path), path)
+	}
+	const runtimeRoot = join(root, 'runtime')
+	mkdirSync(runtimeRoot, { recursive: true })
+	copyPrefixFiles({ prefixRoot, runtimeRoot })
+	for (const path of [
+		'usr/bin/git',
+		'usr/libexec/git-core/git-remote-http',
+		'usr/lib/libxcb.so',
+		'usr/lib/libharfbuzz.so',
+		'usr/lib/libfreetype.so',
+		'usr/lib/libjpeg.so.8.3.2',
+	]) {
+		assert.ok(existsSync(join(runtimeRoot, path)), path)
+	}
+	for (const path of [
+		'usr/bin/git-shell',
+		'usr/bin/avifenc',
+		'usr/bin/avifdec',
+		'usr/libexec/git-core/git-daemon',
+		'usr/libexec/git-core/git-http-backend',
+		'usr/lib/libavif.so',
+		'usr/lib/libaom.so',
+		'usr/lib/libcairo.so.2',
+		'usr/lib/libfontconfig.so',
+		'usr/lib/libX11.so',
+		'usr/lib/libpixman-1.so',
+		'usr/lib/libxcb-render.so',
+		'usr/lib/libharfbuzz-cairo.so',
+		'usr/share/gitweb/gitweb.cgi',
+		'usr/share/perl5/Git.pm',
+		'usr/share/X11/XErrorDB',
+		'usr/share/fonts/TTF/DejaVuSans.ttf',
+		'usr/etc/fonts/fonts.conf',
+		'usr/lib/cairo/libcairo-trace.so',
+	]) {
+		assert.equal(existsSync(join(runtimeRoot, path)), false, path)
+	}
+})
+
+test('prunePiRuntime 删调试/文档文件，保留 docs 的 md 与 LICENSE', (t) => {
+	const root = workspace(t)
+	const runtimeRoot = join(root, 'runtime')
+	const pi = join(runtimeRoot, 'pi/node_modules/@earendil-works/pi-coding-agent')
+	for (const path of [
+		'dist/bundle/cli.js',
+		'dist/bundle/cli.js.map',
+		'dist/core/extensions/types.d.ts',
+		'dist/core/extensions/types.d.mts',
+		'dist/core/extensions/types.d.cts',
+		'CHANGELOG.md',
+		'LICENSE',
+		'docs/extensions.md',
+		'docs/images/exy.png',
+	]) {
+		write(join(pi, path), path)
+	}
+	assert.equal(prunePiRuntime({ runtimeRoot }), 6)
+	assert.ok(existsSync(join(pi, 'dist/bundle/cli.js')))
+	assert.ok(existsSync(join(pi, 'LICENSE')))
+	assert.ok(existsSync(join(pi, 'docs/extensions.md')))
+	for (const path of [
+		'dist/bundle/cli.js.map',
+		'dist/core/extensions/types.d.ts',
+		'dist/core/extensions/types.d.mts',
+		'dist/core/extensions/types.d.cts',
+		'CHANGELOG.md',
+		'docs/images/exy.png',
+	]) {
+		assert.equal(existsSync(join(pi, path)), false, path)
 	}
 })
 

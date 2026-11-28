@@ -23,7 +23,7 @@ import java.security.MessageDigest;
  * 启动自愈：只校验/恢复「启动必需集」——bun、postgres、meilisearch、它们依赖的库（含 soname 链接）
  * 以及 server/daemon 的 JS 资产。清单与恢复源都是 APK 资产，构建期生成 runtime/integrity.json。
  *
- * 其余 154 个包不在每次启动时校验：坏了走 APK 升级（全量重装运行时）或人工修复。
+ * 其余运行时包不在每次启动时校验：坏了走 APK 升级（全量重装运行时）或人工修复。
  * 校验戳持久化在 runtime/.integrity-stamp.json：文件 stat 没变就跳过哈希，变了才重算 sha256。
  */
 final class RuntimeIntegrity {
