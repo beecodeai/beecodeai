@@ -28,6 +28,8 @@ test('expectedAssets 覆盖锁里的全部云盘条目，跳过本机构建的 p
 		lock.termux.packages.length +
 		lock.sysroot.packages.length +
 		1 + // pi
+		1 + // ccusage
+		1 + // tzdata
 		1 + // meilisearch
 		lock.vision.models.length +
 		1 // bootstrap

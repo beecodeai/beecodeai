@@ -81,6 +81,7 @@ beforeEach(async () => {
           attemptId: '22222222-2222-4222-8222-222222222222',
           authUrl: 'https://auth.example.test/login',
           expiresAt: Date.now() + 300_000,
+          linkExpiresAt: Date.now() + 60_000,
         },
       }
     if (path === '/api/daemon/codebuddy/authStatus') return { body: { status: 'pending' } }

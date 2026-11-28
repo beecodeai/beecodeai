@@ -122,6 +122,13 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: { cancelled: 'yes' },
   },
   {
+    method: 'codebuddy/authLogout',
+    validRequest: {},
+    invalidRequest: { attemptId: 'unexpected' },
+    validResponse: { loggedOut: true },
+    invalidResponse: { loggedOut: 'yes' },
+  },
+  {
     method: 'runtime/resource',
     validRequest: {},
     invalidRequest: { cached: true },
