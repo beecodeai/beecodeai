@@ -462,7 +462,7 @@ export function ProviderForm() {
           </>
         }
       >
-        <div className="px-6 pt-4">
+        <div className="px-6 pt-4 pb-6">
           <DeletionImpactList
             loading={false}
             error=""

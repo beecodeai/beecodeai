@@ -485,7 +485,7 @@ export function RepoSyncPanel({ repoId }: RepoSyncPanelProps) {
           </Button>
         }
       >
-        <div className="min-h-0 flex-1 overflow-hidden px-6 pt-4">
+        <div className="min-h-0 flex-1 overflow-hidden px-6 pt-4 pb-6">
           <pre className="max-h-[50vh] min-h-[96px] overflow-auto rounded-lg bg-muted p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap break-all select-text">
             {detail || '没有更多错误信息'}
           </pre>
