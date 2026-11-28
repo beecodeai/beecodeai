@@ -50,7 +50,7 @@ export const RuntimeCredentialParamsSchema = z.object({
 })
 
 export const RuntimeProbeParamsSchema = z.object({
-  runtimeType: z.enum(['codex', 'claude']),
+  runtimeType: z.enum(['codex', 'claude', 'codebuddy']),
 })
 
 export const RuntimeInstallParamsSchema = z.object({

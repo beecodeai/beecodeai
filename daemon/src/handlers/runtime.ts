@@ -240,6 +240,12 @@ const buildAgentModelOptions: RpcHandler<
   }
 
   // ── CodeBuddy 路径 ──────────────────────────────────────────
+  // 登录态先算，任何分支都如实上报：不能把「未安装」「列模型失败」都说成未登录，
+  // 否则选择器会给一个点了必然失败的登录按钮。
+  const loginState = await readCodeBuddyLoginState({
+    env: await getLoginEnvironment(getBeecodeaiDir()),
+  })
+  const loggedIn = loginState.state === 'logged-in'
   try {
     const cwd = getBeecodeaiDir()
     const identity = await resolveCodeBuddyIdentity({ cwd })
@@ -248,10 +254,25 @@ const buildAgentModelOptions: RpcHandler<
         ...base,
         builtinModels: {
           supported: true,
-          loggedIn: false,
+          loggedIn,
+          status: 'not-installed',
           account: null,
           items: [],
           emptyMessage: 'CodeBuddy 未安装或无法启动',
+        },
+      }
+    }
+    if (!loggedIn) {
+      // 未登录不启 CLI：起了也拿不到模型，还会拖慢首次打开选择器。
+      return {
+        ...base,
+        builtinModels: {
+          supported: true,
+          loggedIn: false,
+          status: 'logged-out',
+          account: null,
+          items: [],
+          emptyMessage: '登录后可使用 CodeBuddy 内置模型',
         },
       }
     }
@@ -283,8 +304,10 @@ const buildAgentModelOptions: RpcHandler<
       const result: BuiltinModels = {
         supported: true,
         loggedIn: true,
+        status: models.length === 0 ? 'empty' : 'ok',
         account: null, // getAvailableModels 不返回账号信息
-        items: models,
+        // 第一项固定是「默认模型」：空 value 表示跟随账号默认，首跑与 Agent 表单都靠它。
+        items: models.length === 0 ? [] : [{ ...DEFAULT_BUILTIN_MODEL }, ...models],
         emptyMessage: models.length === 0 ? 'CodeBuddy 当前没有返回可用模型' : '',
       }
       return { ...base, builtinModels: result }
@@ -301,10 +324,11 @@ const buildAgentModelOptions: RpcHandler<
       ...base,
       builtinModels: {
         supported: true,
-        loggedIn: false,
+        loggedIn: true,
+        status: 'read-failed',
         account: null,
         items: [],
-        emptyMessage: `获取 CodeBuddy 模型列表失败：${msg}`,
+        emptyMessage: `读取 CodeBuddy 模型列表失败：${msg}`,
       },
     }
   }
@@ -364,6 +388,13 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
   const params = parseInbound('daemon/runtime/runtimeInfo', RuntimeInfoParamsSchema, rawParams)
   // 三个视图共用同一份排序：电脑详情、首跑页、Agent 表单看到的引擎顺序一致。
   const policy = buildEnginePolicy(params.engines)
+  // 登录态只在 CodeBuddy 可用时才读；登录环境用 CLI 同一份（HOME/LOCALAPPDATA 由它决定），
+  // 且只在真要用到时才采集，避免没有 CodeBuddy 的机器多做一次登录 shell。
+  let loginEnvironment: Promise<Readonly<Record<string, string>>> | undefined
+  const readLogin = async () => {
+    loginEnvironment ??= getLoginEnvironment(getBeecodeaiDir())
+    return readCodeBuddyLoginState({ env: await loginEnvironment })
+  }
   if (params.view === 'engines') {
     const items = await listInstalledRuntimeInfos()
     const withCredential = await Promise.all(
@@ -374,6 +405,10 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
           item.availability === 'available'
             ? await scanEngineCredential(item.type)
             : EMPTY_CREDENTIAL,
+        // 首跑要按登录态决定点行后走哪条路径，engines 视图也要带上。
+        ...(item.type === 'codebuddy' && item.availability === 'available'
+          ? { login: await readLogin() }
+          : {}),
       })),
     )
     return { items: policy.order(RuntimeInfoSchema.array().parse(withCredential)) }
@@ -387,13 +422,6 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
       ? await getGitDependency().getInfo({ checkLatest: true, latestTimeoutMs: 2_000 })
       : undefined
   const dependencyBlocksEngines = dependency !== undefined && dependency.status !== 'ready'
-  // 登录态只在 CodeBuddy 可用时才读；登录环境用 CLI 同一份（HOME/LOCALAPPDATA 由它决定），
-  // 且只在真要用到时才采集，避免没有 CodeBuddy 的机器多做一次登录 shell。
-  let loginEnvironment: Promise<Readonly<Record<string, string>>> | undefined
-  const readLogin = async () => {
-    loginEnvironment ??= getLoginEnvironment(getBeecodeaiDir())
-    return readCodeBuddyLoginState({ env: await loginEnvironment })
-  }
   const items = await Promise.all(
     (await getRuntimeManager().listRuntimeInfos()).map(async (info) => {
       if (!isInstallableRuntimeType(info.type)) {

@@ -13,11 +13,26 @@ export interface RuntimeModelInfo {
 }
 
 /** Runtime 内置模型选项 */
+/**
+ * 内置模型空态的原因。前端按它决定空态动作：
+ * - logged-out：已安装、确认未登录 → 登录入口；
+ * - not-installed：引擎没装 / 起不来 → 只给文案（安装引导在引擎字段）；
+ * - read-failed：读取模型列表失败 → 重试；
+ * - empty：已登录但没有可用模型 → 重试；
+ * - ok：有模型。
+ */
+export type BuiltinModelsStatus = 'ok' | 'logged-out' | 'not-installed' | 'read-failed' | 'empty'
+
 export interface BuiltinModels {
   /** 该 Runtime 是否支持内置模型 */
   supported: boolean
-  /** 用户是否已登录（仅 supported=true 时有意义） */
+  /** 用户是否已登录（仅 supported=true 时有意义）；读取失败时也如实上报，不一律 false */
   loggedIn: boolean
+  /**
+   * 空态原因。老 daemon 不返回该字段，前端按 loggedIn 兜底
+   * （未登录 → logged-out，否则 empty），不要拿 emptyMessage 文案判断。
+   */
+  status?: BuiltinModelsStatus
   /** 登录账号信息 */
   account: { email?: string; organization?: string } | null
   /** 当前登录账号可用的官方模型列表 */

@@ -36,8 +36,13 @@ export type ContextCompactionCapabilityOut = z.infer<typeof ContextCompactionCap
 export const BuiltinModelsSchema = z.object({
   /** 该 Runtime 是否支持内置模型 */
   supported: z.boolean(),
-  /** 用户是否已登录（仅 supported=true 时有意义） */
+  /** 用户是否已登录（仅 supported=true 时有意义）；读取失败时也如实上报 */
   loggedIn: z.boolean(),
+  /**
+   * 空态原因：前端按它决定空态动作（登录 / 重试 / 只给文案）。
+   * 老 Daemon 不返回该字段，webapp 按 loggedIn 兜底。
+   */
+  status: z.enum(['ok', 'logged-out', 'not-installed', 'read-failed', 'empty']).optional(),
   /** 登录账号信息 */
   account: z
     .object({

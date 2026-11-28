@@ -3,7 +3,7 @@
  *
  * - 扫描只读配置，返回不含 Key 的 snapshot；
  * - 只有用户选中「已配置」并创建模型配置时，才通过 readEngineCredentialSecret 取一次 Key；
- * - Codex / Claude 的 OAuth 登录态可被 probeEngineLogin 真实探测；其余引擎本轮不做 OAuth probe。
+ * - Codex / Claude / CodeBuddy 的登录态可被 probeEngineLogin 真实探测。
  */
 import { spawn } from 'node:child_process'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
@@ -11,6 +11,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse as parseToml } from 'smol-toml'
 import { parse as parseYaml } from 'yaml'
+import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { parseModelWithContextWindow } from '../services/model-utils'
 import type { ManagedRuntimeType } from './managed-runtime-manifest'
 import { stripRuntimeProviderEnv } from './provider-env'
@@ -498,16 +499,95 @@ async function runProbe(
   }
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('probe timeout')), timeoutMs)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+function classifyCodeBuddyProbeFailure(message: string): ProbeFailureCode {
+  const text = message.toLowerCase()
+  if (/login|log in|sign in|unauthor|401|403|invalid.*(key|token)|expired|authenticat/.test(text)) {
+    return 'LoginExpired'
+  }
+  if (/network|econn|enotfound|fetch failed|socket|dns/.test(text)) return 'Network'
+  if (/model|not found|unsupported/.test(text)) return 'ModelUnavailable'
+  return 'Unknown'
+}
+
+/**
+ * CodeBuddy 登录探测：起一个临时 SDK 会话，能连上并拿到模型列表即视为可用。
+ *
+ * 不发送对话请求：`getAvailableModels` 已经要求有效登录，也不消耗 token。
+ * 认证失败一律映射 `LoginExpired`（用户需要重新登录）；网络 / 超时 / 模型错误沿用既有 code。
+ */
+async function probeCodeBuddyLogin(timeoutMs: number): Promise<ProbeResult> {
+  const started = Date.now()
+  const latency = () => Date.now() - started
+  let cwd: string | undefined
+  try {
+    const identity = await resolveCodeBuddyIdentity()
+    if (!identity) return { ok: false, code: 'AuthFailed', latencyMs: latency() }
+    cwd = await mkdtemp(join(tmpdir(), 'beecodeai-probe-'))
+    const launch = createCodeBuddySdkLaunch(identity)
+    const { unstable_v2_createSession } = await import('@tencent-ai/agent-sdk')
+    const session = unstable_v2_createSession({
+      cwd,
+      pathToCodebuddyCode: launch.path,
+      ...(launch.executable ? { executable: launch.executable } : {}),
+      permissionMode: 'bypassPermissions',
+      env: identity.environment,
+      settingSources: ['project'],
+    })
+    try {
+      await withTimeout(session.connect(), timeoutMs)
+      await withTimeout(session.getAvailableModels(), timeoutMs)
+      return { ok: true, latencyMs: latency() }
+    } finally {
+      try {
+        session.close()
+      } catch {
+        // best-effort
+      }
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      code: /timeout/i.test(message) ? 'Timeout' : classifyCodeBuddyProbeFailure(message),
+      latencyMs: latency(),
+    }
+  } finally {
+    if (cwd) {
+      await rm(cwd, { recursive: true, force: true }).catch(() => {
+        // best-effort cleanup; probe 结果不因临时目录清理失败而变
+      })
+    }
+  }
+}
+
 export async function probeEngineLogin(
-  type: 'codex' | 'claude',
+  type: 'codex' | 'claude' | 'codebuddy',
   opts: { timeoutMs?: number } = {},
 ): Promise<ProbeResult> {
+  const timeoutMs = opts.timeoutMs ?? PROBE_TIMEOUT_MS
+  if (type === 'codebuddy') return probeCodeBuddyLogin(timeoutMs)
   if (type === 'codex') {
     return runProbe(
       'codex',
       ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--color', 'never', '只回复 OK'],
-      opts.timeoutMs,
+      timeoutMs,
     )
   }
-  return runProbe('claude', ['-p', '只回复 OK', '--output-format', 'text'], opts.timeoutMs)
+  return runProbe('claude', ['-p', '只回复 OK', '--output-format', 'text'], timeoutMs)
 }

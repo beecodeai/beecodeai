@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { AgentDetailActions } from '@/components/agents/agent-detail-actions'
 import { AgentTestResultDrawer } from '@/components/agents/agent-test-result-drawer'
+import { CodeBuddyLoginModal } from '@/components/codebuddy-login-modal'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { ModelSelectField, type ModelSelectValue } from '@/components/model-selector'
 import { PageFooter } from '@/components/page-footer'
@@ -248,6 +249,8 @@ export function AgentForm() {
   const [thresholdTouched, setThresholdTouched] = useState(false)
   const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
+  const [codeBuddyLoginOpen, setCodeBuddyLoginOpen] = useState(false)
+  const [modelPickerSignal, setModelPickerSignal] = useState(0)
   const modelRequestGeneration = useRef(0)
 
   const [modelApiPickerOpen, setModelApiPickerOpen] = useState(false)
@@ -263,6 +266,7 @@ export function AgentForm() {
   const [showRuntimePicker, setShowRuntimePicker] = useState(false)
   const [loadingRuntimes, setLoadingRuntimes] = useState(false)
   const [createRuntimeError, setCreateRuntimeError] = useState('')
+  const [modelOptionsError, setModelOptionsError] = useState('')
   const [createRuntimeInfos, setCreateRuntimeInfos] = useState<RuntimeInfo[]>([])
   const runtimeRequestGeneration = useRef(0)
   const createModelRequestGeneration = useRef(0)
@@ -334,7 +338,7 @@ export function AgentForm() {
     async (targetComputerId: number, rt: string, preserveSelection = false) => {
       const generation = ++createModelRequestGeneration.current
       setModelOptions(null)
-      setCreateRuntimeError('')
+      setModelOptionsError('')
       setLoadingBuiltinModels(true)
       try {
         const client = getClient()
@@ -345,13 +349,14 @@ export function AgentForm() {
         })
         if (generation !== createModelRequestGeneration.current) return
         setModelOptions(info)
+        setModelOptionsError('')
         if (!preserveSelection) {
           setReasoningEffort(info.reasoningEfforts[0] ?? null)
           setToolsMode(info.toolsModes?.[0] ?? null)
         }
       } catch (cause) {
         if (generation !== createModelRequestGeneration.current) return
-        setCreateRuntimeError(getRuntimeErrorMessage(cause))
+        setModelOptionsError(getRuntimeErrorMessage(cause))
       } finally {
         if (generation === createModelRequestGeneration.current) setLoadingBuiltinModels(false)
       }
@@ -360,26 +365,34 @@ export function AgentForm() {
   )
 
   const fetchEditBuiltinModels = useCallback(
-    async (targetComputerId: number, targetRuntimeType: string) => {
+    async (
+      targetComputerId: number,
+      targetRuntimeType: string,
+    ): Promise<AgentModelOptions | null> => {
       const generation = ++modelRequestGeneration.current
       if (editRuntimeInfo?.registered !== true || editRuntimeInfo.availability !== 'available') {
         setModelOptions(null)
         setLoadingBuiltinModels(false)
-        return
+        return null
       }
       setLoadingBuiltinModels(true)
+      setModelOptionsError('')
       try {
         const client = getClient()
-        if (!client) return
+        if (!client) return null
         const info = await client.agent.modelOptions({
           computerId: targetComputerId,
           runtimeType: targetRuntimeType,
         })
-        if (generation !== modelRequestGeneration.current) return
+        if (generation !== modelRequestGeneration.current) return null
         setModelOptions(info)
-      } catch {
-        if (generation !== modelRequestGeneration.current) return
+        setModelOptionsError('')
+        return info
+      } catch (cause) {
+        if (generation !== modelRequestGeneration.current) return null
         setModelOptions(null)
+        setModelOptionsError(getRuntimeErrorMessage(cause))
+        return null
       } finally {
         if (generation === modelRequestGeneration.current) setLoadingBuiltinModels(false)
       }
@@ -444,11 +457,15 @@ export function AgentForm() {
 
   function handleRuntimeChange(rt: string) {
     setCreateRuntimeType(rt)
-    setModelValue((current) =>
-      current.type === 'builtin'
+    setModelValue((current) => {
+      // CodeBuddy 的主路径是内置模型；未登录时模型字段要直接显示登录入口。
+      if (rt === 'codebuddy') {
+        return { type: 'builtin', providerId: null, modelId: null, builtinModel: '' }
+      }
+      return current.type === 'builtin'
         ? { type: 'provider', providerId: null, modelId: null, builtinModel: '' }
-        : current,
-    )
+        : current
+    })
     if (createComputerId !== null) void fetchCreateBuiltinModels(createComputerId, rt)
   }
 
@@ -718,7 +735,12 @@ export function AgentForm() {
         order !== (agent.order != null ? String(agent.order) : '')
       : false
   const builtinSelectionInvalid =
-    modelOptions !== null && !modelOptions.builtinModels.supported && modelValue.type === 'builtin'
+    modelOptions !== null &&
+    modelValue.type === 'builtin' &&
+    !(
+      modelOptions.builtinModels.supported &&
+      modelOptions.builtinModels.items.some((item) => item.value === modelValue.builtinModel)
+    )
   const canSaveEdit =
     !modelSelectionChanged ||
     (modelValue.type === 'builtin' && !builtinSelectionInvalid) ||
@@ -780,6 +802,54 @@ export function AgentForm() {
     }
     if (createComputerId !== null)
       void fetchCreateBuiltinModels(createComputerId, createRuntimeType, false)
+  }
+
+  const codeBuddyComputerId = isEdit ? (agent?.computerId ?? null) : createComputerId
+  // 空态按 daemon 的 status 分动作：只有「已安装 + 确认未登录」才是登录场景；
+  // 未安装 / 读取失败 / 列表为空走字段行内的引导与重试。
+  const codeBuddyLoginStatus =
+    modelOptions?.builtinModels.status ??
+    (modelOptions?.builtinModels.loggedIn === false ? 'logged-out' : 'empty')
+  const codeBuddyNeedsLogin =
+    formRuntimeType === 'codebuddy' && codeBuddyLoginStatus === 'logged-out'
+
+  const verifyCodeBuddyLogin = async (): Promise<boolean> => {
+    if (codeBuddyComputerId === null) return false
+    const client = getClient()
+    if (!client) return false
+    const info = await client.computer.runtimeInfo({ id: codeBuddyComputerId, view: 'engines' })
+    return info.items.find((item) => item.type === 'codebuddy')?.login?.state === 'logged-in'
+  }
+
+  const handleCodeBuddyLoggedIn = () => {
+    setCodeBuddyLoginOpen(false)
+    // 编辑态不能因为登录就静默改掉用户已有的模型：刷新后当前模型仍在列表里就保留；
+    // 只有列表拿得到且确实没有当前模型时，才回落到「默认模型」。
+    if (isEdit && editComputerId !== undefined && editRuntimeType !== undefined) {
+      const current = modelValue.type === 'builtin' ? modelValue.builtinModel : ''
+      void (async () => {
+        const info = await fetchEditBuiltinModels(editComputerId, editRuntimeType)
+        if (!info) return
+        const items = info.builtinModels.items
+        // 编辑态当前模型已定：只在它确实不在列表里时回落「默认模型」，
+        // 不自动弹选择器（会打断正在改名称/描述的用户）。
+        if (items.length > 0 && !items.some((item) => item.value === current)) {
+          handleModelChange({ type: 'builtin', providerId: null, modelId: null, builtinModel: '' })
+        }
+      })()
+      return
+    }
+    if (createComputerId !== null && createRuntimeType) {
+      void (async () => {
+        await fetchCreateBuiltinModels(createComputerId, createRuntimeType, true)
+        handleModelChange({ type: 'builtin', providerId: null, modelId: null, builtinModel: '' })
+        setModelPickerSignal((value) => value + 1)
+      })()
+      return
+    }
+    refreshModelOptions()
+    handleModelChange({ type: 'builtin', providerId: null, modelId: null, builtinModel: '' })
+    setModelPickerSignal((value) => value + 1)
   }
 
   const nameOrderRow = (
@@ -858,15 +928,55 @@ export function AgentForm() {
           onChange={handleModelChange}
           providers={compatibleProviders}
           builtinModels={modelOptions?.builtinModels ?? null}
-          runtimeType={isEdit ? (agent?.runtimeType ?? '') : createRuntimeType}
-          computerId={isEdit ? (agent?.computerId ?? null) : createComputerId}
-          onBuiltinModelsRefresh={refreshModelOptions}
           loading={modelOptionsPending}
+          // 登录入口只在 status=logged-out（已安装 + 确认未登录）时出现；
+          // 未安装 / 读取失败 / 列表为空都不放登录按钮。
+          builtinEmptyAction={
+            codeBuddyLoginStatus === 'logged-out'
+              ? { label: '登录 CodeBuddy', onClick: () => setCodeBuddyLoginOpen(true) }
+              : undefined
+          }
+          onRetry={refreshModelOptions}
+          openSignal={modelPickerSignal}
         />
       </FormField>
-      {builtinSelectionInvalid && (
-        <p className="px-4 text-xs text-amber-600">这个引擎没有可用的内置模型，请选择自配模型</p>
+      {modelOptionsError && (
+        <div className="mt-2 flex items-center justify-between gap-3 px-4">
+          <p className="min-w-0 flex-1 text-xs leading-5 text-destructive">{modelOptionsError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={refreshModelOptions}
+          >
+            重试
+          </Button>
+        </div>
       )}
+      {!modelOptionsError &&
+        !codeBuddyNeedsLogin &&
+        builtinSelectionInvalid &&
+        (formRuntimeType === 'codebuddy' && modelOptions?.builtinModels.emptyMessage ? (
+          <div className="mt-2 flex items-center justify-between gap-3 px-4">
+            <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+              {modelOptions.builtinModels.emptyMessage}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={refreshModelOptions}
+            >
+              重试
+            </Button>
+          </div>
+        ) : (
+          <p className="px-4 text-xs text-muted-foreground">
+            这个引擎没有可用的内置模型，请选择自配模型
+          </p>
+        ))}
       {modelValue.type === 'provider' && (
         <div className="flex gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
@@ -1225,6 +1335,16 @@ export function AgentForm() {
           onOpenChange={setTestDrawerOpen}
           result={testResult}
         />
+
+        {codeBuddyComputerId !== null && (
+          <CodeBuddyLoginModal
+            open={codeBuddyLoginOpen}
+            onOpenChange={setCodeBuddyLoginOpen}
+            computerId={codeBuddyComputerId}
+            onVerify={verifyCodeBuddyLogin}
+            onSucceeded={handleCodeBuddyLoggedIn}
+          />
+        )}
       </PageLayout>
     )
   }
@@ -1325,6 +1445,16 @@ export function AgentForm() {
         }}
         onClose={() => setShowRuntimePicker(false)}
       />
+
+      {codeBuddyComputerId !== null && (
+        <CodeBuddyLoginModal
+          open={codeBuddyLoginOpen}
+          onOpenChange={setCodeBuddyLoginOpen}
+          computerId={codeBuddyComputerId}
+          onVerify={verifyCodeBuddyLogin}
+          onSucceeded={handleCodeBuddyLoggedIn}
+        />
+      )}
     </PageLayout>
   )
 }

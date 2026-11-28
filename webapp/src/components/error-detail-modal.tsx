@@ -44,6 +44,7 @@ export function ErrorDetailModal({
       open={open}
       onOpenChange={(value) => (!value ? onClose() : undefined)}
       variant="content"
+      fitContent
       title={title}
       description={description}
       bodyClassName="px-0 py-0"

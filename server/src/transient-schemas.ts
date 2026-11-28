@@ -8,6 +8,8 @@ const nonnegative = z.number().nonnegative()
 const builtinModelsResponse = inbound({
   supported: z.boolean(),
   loggedIn: z.boolean(),
+  // 老 Daemon 不返回：webapp 按 loggedIn 兜底。
+  status: z.enum(['ok', 'logged-out', 'not-installed', 'read-failed', 'empty']).optional(),
   account: inbound({
     email: z.string().optional(),
     organization: z.string().optional(),

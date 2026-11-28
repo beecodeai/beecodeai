@@ -396,6 +396,33 @@ it('validates canonical relations then routes transient calls with exact bodies 
   expect(await snapshotDatabase()).toStrictEqual(before)
 })
 
+it('forwards builtinModels.status from the Daemon instead of stripping it', async () => {
+  const base = daemonHandler
+  daemonHandler = (path, body) => {
+    if (path !== '/api/daemon/agent/modelOptions') return base(path, body)
+    const response = base(path, body)
+    if (response instanceof Promise) throw new Error('unexpected async base handler')
+    return {
+      ...response,
+      body: {
+        ...(response.body as Record<string, unknown>),
+        builtinModels: {
+          supported: true,
+          loggedIn: true,
+          status: 'not-installed',
+          account: null,
+          items: [],
+          emptyMessage: 'CodeBuddy 未安装或无法启动',
+        },
+      },
+    }
+  }
+  const result = await rpc('agent/modelOptions', { computerId: 1, runtimeType: 'codebuddy' })
+  expect(result.response.status).toBe(200)
+  // inbound schema 会剥掉未知字段：status 必须写进 server 契约，否则前端只能拿到 undefined。
+  expect(result.body.builtinModels.status).toBe('not-installed')
+})
+
 it('passes through the Daemon tools-mode candidates and tolerates an older Daemon without them', async () => {
   const withCandidates = await rpc('agent/modelOptions', {
     computerId: 1,

@@ -34,9 +34,7 @@ export type CodeBuddySheet =
   | 'generating'
   | 'waiting'
   | 'checking'
-  | 'expired'
   | 'failed'
-  | 'failed-detail'
   | 'logging-out'
   | 'logout-failed'
 
@@ -118,16 +116,12 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
         await finishSuccess()
         return
       }
-      setLinkExpiresAt(null)
-      setSheet('expired')
+      fail('登录链接已过期，请重新生成', null)
     } catch (cause) {
       if (stoppedRef.current) return
-      setLinkExpiresAt(null)
-      setError(errorText(cause, 'CodeBuddy 登录未完成，请重试'))
-      setErrorDetail(null)
-      setSheet('failed')
+      fail(errorText(cause, 'CodeBuddy 登录未完成，请重试'), null)
     }
-  }, [finishSuccess, refreshLoginState])
+  }, [fail, finishSuccess, refreshLoginState])
 
   // 倒计时：只在 waiting 时走秒；到 0 立刻进复核，不渲染「剩余 0 秒」的等待态。
   useEffect(() => {
@@ -288,7 +282,6 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
     openSites: () => setSheet('sites'),
     openAccount: () => setSheet('account'),
     chooseSite: (environment: CodeBuddyAuthEnvironment) => start(environment),
-    openFailedDetail: () => setSheet('failed-detail'),
     regenerate: () => void regenerate(),
     reopenLink,
     logout: () => void logout(),

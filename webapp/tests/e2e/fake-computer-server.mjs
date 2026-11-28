@@ -123,6 +123,19 @@ let dshMessages = false
 let piMessages = false
 let circuitBreakerNotice = false
 let codeBuddyAuthenticated = false
+let codeBuddyAuthMode = 'succeeded'
+let codeBuddyProbeMode = 'ok'
+let codeBuddyModelOptionsError = false
+let codeBuddyModelsEmpty = false
+let codeBuddyModelOptionsThrow = false
+/** CodeBuddy 未安装：modelOptions 返回 status=not-installed，不启 CLI。 */
+let codeBuddyUnavailable = false
+/** 17 个模型：验证选择器内部滚动与弹层高度上限。 */
+let codeBuddyManyModels = false
+/** 自配模型 fixture：开启后 provider 列表有一条可选的模型（默认关闭，保持首跑 agentCount/providerCount=0）。 */
+let providerFixture = false
+let codeBuddyInstallMode = 'success'
+let codeBuddyLinkTtlMs = 60_000
 let taskEventVersion = 1
 let crossTaskComment = false
 let humanInitialized = true
@@ -263,7 +276,7 @@ const runtimeInfo = {
     {
       type: 'codebuddy',
       supportsBuiltinModels: true,
-      included: false,
+      included: true,
       execution: 'externalProduct',
       deliveryLevel: 'bestEffort',
       registered: true,
@@ -990,6 +1003,18 @@ const server = http
       piMessages = false
       circuitBreakerNotice = false
       codeBuddyAuthenticated = false
+      codeBuddyProbeMode = 'ok'
+      codeBuddyModelOptionsError = false
+      codeBuddyModelsEmpty = false
+      codeBuddyModelOptionsThrow = false
+      codeBuddyUnavailable = false
+      codeBuddyManyModels = false
+      providerFixture = false
+      const codeBuddyItem = runtimeInfo.items.find((entry) => entry.type === 'codebuddy')
+      if (codeBuddyItem) {
+        codeBuddyItem.availability = 'available'
+        codeBuddyItem.unavailableReason = undefined
+      }
       taskEventVersion = 1
       daemonUpgrade = null
       crossTaskComment = false
@@ -1039,6 +1064,59 @@ const server = http
     }
     if (req.url === '/__test/reject-next-authenticated') {
       rejectNextAuthenticated = true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/claude-credential') {
+      const item = runtimeInfo.items.find((entry) => entry.type === 'claude')
+      if (item) {
+        item.credential = {
+          state: 'configured',
+          origin: 'config',
+          modelId: 'claude-sonnet-4-5',
+          modelApi: 'anthropic.messages',
+          baseUrl: 'https://api.anthropic.com',
+          canFetchKey: true,
+        }
+      }
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/codebuddy-unavailable') {
+      codeBuddyUnavailable = params.unavailable !== false
+      const item = runtimeInfo.items.find((entry) => entry.type === 'codebuddy')
+      if (item) {
+        item.availability = codeBuddyUnavailable ? 'unavailable' : 'available'
+        item.unavailableReason = codeBuddyUnavailable ? '未安装' : undefined
+      }
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/codebuddy-model-options-error') {
+      codeBuddyModelOptionsError = params.error === true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/provider-fixture') {
+      providerFixture = params.enabled === true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/codebuddy-model-options-throw') {
+      codeBuddyModelOptionsThrow = params.throw === true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/codebuddy-many-models') {
+      codeBuddyManyModels = params.many === true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/codebuddy-models-empty') {
+      codeBuddyModelsEmpty = params.empty === true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/codebuddy-probe') {
+      codeBuddyProbeMode = String(params.mode ?? 'ok')
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/codebuddy-auth-mode') {
+      codeBuddyAuthenticated = params.authenticated === true
+      codeBuddyAuthMode = String(params.mode ?? 'succeeded')
+      codeBuddyLinkTtlMs = Number(params.linkTtlMs ?? 60_000)
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/ownership') {
@@ -2312,7 +2390,24 @@ const server = http
                   message: '暂无',
                 },
       )
-    if (req.url === '/api/modelProvider/list') return send(res, 200, { items: [] })
+    if (req.url === '/api/modelProvider/list') {
+      if (!providerFixture) return send(res, 200, { items: [] })
+      return send(res, 200, {
+        items: [
+          {
+            id: 301,
+            name: '验收自配模型',
+            ownerUserId: 1,
+            ownerName: 'Human Tester',
+            modelApis: ['openai.chat', 'anthropic.messages'],
+            models: [{ id: 'gpt-5.1', contextWindow: 200000 }],
+            order: null,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      })
+    }
     if (req.url === '/api/credential/list') return send(res, 200, { items: [] })
     if (req.url === '/api/agent/list') return send(res, 200, { items: agents })
     if (prComputerVisuals && req.url === '/api/pullRequest/listComputers') {
@@ -2542,9 +2637,62 @@ const server = http
       if (ownership && params.id === 1) {
         await new Promise((resolve) => setTimeout(resolve, 150))
       }
-      return send(res, 200, runtimeInfo)
+      return send(res, 200, {
+        ...runtimeInfo,
+        items: runtimeInfo.items.map((item) =>
+          item.type === 'codebuddy'
+            ? {
+                ...item,
+                login: {
+                  state: codeBuddyAuthenticated ? 'logged-in' : 'none',
+                  accountName: codeBuddyAuthenticated ? '测试账号' : null,
+                },
+              }
+            : item,
+        ),
+      })
+    }
+    if (req.url === '/api/computer/runtimeInstall') {
+      const item = runtimeInfo.items.find((entry) => entry.type === params.runtimeType)
+      if (item) {
+        item.installing = true
+        item.availability = 'unavailable'
+        item.unavailableReason = '未安装'
+      }
+      setTimeout(() => {
+        if (!item) return
+        item.installing = false
+        if (codeBuddyInstallMode === 'fail') {
+          item.availability = 'unavailable'
+          item.error = '安装失败：下载超时'
+          // 单行短错误：用来证明 fitContent 下错误详情保持紧凑，不会撑成 30vh 空壳。
+          item.errorDetail = 'ETIMEDOUT 10.0.0.1:443（下载超时）'
+        } else {
+          item.availability = 'available'
+          item.unavailableReason = undefined
+          item.error = undefined
+          item.errorDetail = undefined
+        }
+      }, 1500)
+      return send(res, 200, { installing: true })
+    }
+    if (req.url === '/__test/codebuddy-install-mode') {
+      codeBuddyInstallMode = String(params.mode ?? 'success')
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/api/computer/runtimeProbe') {
+      if (
+        codeBuddyProbeMode === 'login-expired' ||
+        (params.runtimeType === 'codebuddy' && !codeBuddyAuthenticated)
+      ) {
+        return send(res, 200, { ok: false, code: 'LoginExpired', latencyMs: 900 })
+      }
+      return send(res, 200, { ok: true, latencyMs: 900 })
     }
     if (req.url === '/api/agent/modelOptions') {
+      if (codeBuddyModelOptionsThrow && params.runtimeType === 'codebuddy') {
+        return send(res, 500, { code: 'InternalError', message: '读取模型列表失败' })
+      }
       if (offline || (ownership && params.computerId === 2)) {
         return send(res, 503, { code: 'ComputerOffline', message: 'offline' })
       }
@@ -2571,17 +2719,49 @@ const server = http
             supported: true,
             loggedIn: codeBuddyAuthenticated,
             account: null,
-            items: codeBuddyAuthenticated
-              ? [
-                  {
-                    value: 'hy4-preview',
-                    displayName: 'CodeBuddy Auto',
-                    description: '自动选择模型',
-                  },
-                  { value: 'glm-5.3', displayName: 'GLM 5.3', description: '' },
-                ]
-              : [],
-            emptyMessage: codeBuddyAuthenticated ? '' : '请登录 CodeBuddy',
+            items:
+              codeBuddyAuthenticated &&
+              !codeBuddyModelOptionsError &&
+              !codeBuddyModelsEmpty &&
+              !codeBuddyUnavailable
+                ? codeBuddyManyModels
+                  ? Array.from({ length: 17 }, (_, index) => ({
+                      value: index === 0 ? '' : `model-${index}`,
+                      displayName: index === 0 ? '默认模型' : `CodeBuddy 模型 ${index}`,
+                      description: index === 0 ? '跟随 CodeBuddy 账号的默认模型' : '自动选择模型',
+                    }))
+                  : [
+                      {
+                        value: '',
+                        displayName: '默认模型',
+                        description: '跟随 CodeBuddy 账号的默认模型',
+                      },
+                      {
+                        value: 'hy4-preview',
+                        displayName: 'CodeBuddy Auto',
+                        description: '自动选择模型',
+                      },
+                      { value: 'glm-5.3', displayName: 'GLM 5.3', description: '' },
+                    ]
+                : [],
+            status: codeBuddyUnavailable
+              ? 'not-installed'
+              : !codeBuddyAuthenticated
+                ? 'logged-out'
+                : codeBuddyModelOptionsError
+                  ? 'read-failed'
+                  : codeBuddyModelsEmpty
+                    ? 'empty'
+                    : 'ok',
+            emptyMessage: codeBuddyUnavailable
+              ? 'CodeBuddy 未安装或无法启动'
+              : !codeBuddyAuthenticated
+                ? '登录后可使用 CodeBuddy 内置模型'
+                : codeBuddyModelOptionsError
+                  ? '读取 CodeBuddy 模型列表失败，请重试'
+                  : codeBuddyModelsEmpty
+                    ? 'CodeBuddy 当前没有返回可用模型'
+                    : '',
           },
         })
       }
@@ -2605,11 +2785,17 @@ const server = http
         attemptId: params.attemptId,
         authUrl: `http://${req.headers.host}/__test/codebuddy-login`,
         expiresAt: Date.now() + 300_000,
+        linkExpiresAt: Date.now() + codeBuddyLinkTtlMs,
       })
     }
     if (req.url === '/api/codebuddy/authStatus') {
-      codeBuddyAuthenticated = true
-      return send(res, 200, { status: 'succeeded' })
+      if (codeBuddyAuthMode === 'succeeded') codeBuddyAuthenticated = true
+      return send(res, 200, {
+        status: codeBuddyAuthMode,
+        ...(codeBuddyAuthMode === 'failed'
+          ? { error: 'CodeBuddy 登录未完成，请重试', errorDetail: 'Authentication failed' }
+          : {}),
+      })
     }
     if (req.url === '/api/codebuddy/authCancel') return send(res, 200, { cancelled: true })
     if (requestUrl.pathname === '/__test/codebuddy-login') {

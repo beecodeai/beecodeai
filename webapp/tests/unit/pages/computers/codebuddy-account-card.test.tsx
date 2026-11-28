@@ -111,7 +111,7 @@ describe('CodeBuddy 账号行', () => {
     )
     expect(await screen.findByText(/正在生成登录链接|剩余/)).toBeInTheDocument()
   })
-  it('失败详情用与安装失败共用的错误详情弹层', async () => {
+  it('登录失败就地显示原因 + 原始错误 + 复制，不再打开二级弹层', async () => {
     sdk.authStatus.mockResolvedValue({
       status: 'failed',
       error: 'CodeBuddy 登录未完成，请重试',
@@ -121,16 +121,14 @@ describe('CodeBuddy 账号行', () => {
     fireEvent.click(screen.getByRole('button', { name: 'CodeBuddy 账号' }))
     fireEvent.click(await screen.findByRole('button', { name: /国内站/ }))
 
-    const detailButton = await screen.findByRole('button', { name: '查看详情' }, { timeout: 5000 })
-    fireEvent.click(detailButton)
-
-    const dialog = await screen.findByRole('dialog')
-    expect(dialog).toHaveTextContent('登录失败详情')
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 })
+    await waitFor(() => expect(dialog).toHaveTextContent('CodeBuddy 登录未完成，请重试'))
     expect(dialog).toHaveTextContent('Authentication failed')
-    expect(screen.getByTestId('error-detail-modal')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '复制详情' })).toBeInTheDocument()
+    // 失败只有一个状态：原始错误就地展开 + 复制图标，没有「查看详情」二级弹层。
+    expect(screen.queryByRole('button', { name: '查看详情' })).toBeNull()
+    expect(screen.getByRole('button', { name: '复制错误信息' })).toBeInTheDocument()
   })
-  it('关闭失败详情回到页面，不残留弹层', async () => {
+  it('关闭失败弹层回到页面，不残留弹层、不重新发起登录', async () => {
     sdk.authStatus.mockResolvedValue({
       status: 'failed',
       error: 'CodeBuddy 登录未完成，请重试',
@@ -139,8 +137,8 @@ describe('CodeBuddy 账号行', () => {
     renderCard()
     fireEvent.click(screen.getByRole('button', { name: 'CodeBuddy 账号' }))
     fireEvent.click(await screen.findByRole('button', { name: /国内站/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '查看详情' }, { timeout: 5000 }))
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 })
+    await waitFor(() => expect(dialog).toHaveTextContent('Authentication failed'))
 
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
 

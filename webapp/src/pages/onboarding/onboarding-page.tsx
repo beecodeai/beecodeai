@@ -7,14 +7,15 @@ import { ChevronRight, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { BrandMark } from '@/components/brand-mark'
+import { CodeBuddyLoginModal } from '@/components/codebuddy-login-modal'
 import { PageHeader } from '@/components/page-header'
 import { RuntimeLogo } from '@/components/runtime-logo'
 import { Button } from '@/components/ui/button'
-import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
 import { PasswordInput } from '@/components/ui/password-input'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
-import type { EngineCredential } from '@/lib/schemas/computer-capabilities'
+import type { EngineCredential, RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
@@ -63,8 +64,33 @@ type EngineRow = {
   installed: boolean
   installing: boolean
   credential: EngineCredential | null
+  /** 只在 CodeBuddy 可用时下发；已登录即可直接用内置模型。 */
+  login: RuntimeInfo['login']
   /** daemon 的不可用原因；只在内置引擎错误态展示。 */
   reason: string | null
+}
+
+function isLoggedIn(row: EngineRow): boolean {
+  return row.credential?.state === 'logged-in' || row.login?.state === 'logged-in'
+}
+
+function toEngineRow(item: RuntimeInfo): EngineRow {
+  return {
+    type: item.type,
+    label: getRuntimeLabel(item.type),
+    installed: item.availability === 'available',
+    installing: Boolean(item.installing),
+    credential: item.credential ?? null,
+    login: item.login,
+    reason: item.unavailableReason ?? item.error ?? null,
+  }
+}
+
+function sortEngineRows(rows: EngineRow[]): EngineRow[] {
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => engineRank(a.row) - engineRank(b.row) || a.index - b.index)
+    .map(({ row }) => row)
 }
 
 /**
@@ -74,7 +100,7 @@ type EngineRow = {
  */
 function engineRank(row: EngineRow): number {
   if (row.credential?.state === 'configured') return 0
-  if (row.credential?.state === 'logged-in') return 1
+  if (isLoggedIn(row)) return 1
   return row.installed ? 2 : 3
 }
 
@@ -91,6 +117,8 @@ type SheetState = {
   row: EngineRow
   detail: SheetDetail
   fromConfig: boolean
+  /** CodeBuddy 未登录：只显示账号状态与登录/配置入口。 */
+  loginMode?: boolean
 }
 
 type SelfTestResult = {
@@ -168,7 +196,7 @@ function defaultProtocol(tab: 'deepseek' | 'other', options: AgentModelOptions):
 
 function stateLabel(row: EngineRow): string {
   if (row.credential?.state === 'configured') return '已配置'
-  if (row.credential?.state === 'logged-in') return '已登录'
+  if (isLoggedIn(row)) return '已登录'
   return row.installed ? '已安装' : '待安装'
 }
 
@@ -176,11 +204,13 @@ function subtitle(row: EngineRow): string {
   if (row.credential?.state === 'configured' || row.credential?.state === 'logged-in') {
     return row.credential.modelId || '默认模型'
   }
+  if (row.login?.state === 'logged-in') return '默认模型'
+  if (row.installed && row.type === 'codebuddy') return '选它后登录或填 Key'
   return row.installed ? '选它后填 Key' : '选它后自动安装'
 }
 
 function sheetSource(row: EngineRow): string {
-  return row.credential?.state === 'logged-in' ? row.label + ' 登录' : row.label + ' 配置里的 Key'
+  return isLoggedIn(row) ? row.label + ' 登录' : row.label + ' 配置里的 Key'
 }
 
 /** 在线的「管理员电脑」优先；否则第一台在线电脑；都离线时返回管理员电脑用于提示。 */
@@ -208,8 +238,11 @@ export function OnboardingPage({ className }: { className?: string }) {
   const [engines, setEngines] = useState<EngineRow[] | null>(null)
   const [enginesError, setEnginesError] = useState('')
   const [sheet, setSheet] = useState<SheetState | null>(null)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const codeBuddyLoginSucceededRef = useRef(false)
   const [phase, setPhase] = useState<Phase>('idle')
   const [failure, setFailure] = useState('')
+  const [failureCode, setFailureCode] = useState<string | null>(null)
   const [configRow, setConfigRow] = useState<EngineRow | null>(null)
   const [configOptions, setConfigOptions] = useState<AgentModelOptions | null>(null)
   const [configError, setConfigError] = useState('')
@@ -281,21 +314,10 @@ export function OnboardingPage({ className }: { className?: string }) {
     setEnginesError('')
     try {
       const info = await client.computer.runtimeInfo({ id: target.id, view: 'engines' })
-      const list = info.items
-        .filter((item) => item.included !== false)
-        .map((item) => ({
-          type: item.type,
-          label: getRuntimeLabel(item.type),
-          installed: item.availability === 'available',
-          installing: Boolean(item.installing),
-          credential: item.credential ?? null,
-          reason: item.unavailableReason ?? item.error ?? null,
-        }))
       setEngines(
-        list
-          .map((row, index) => ({ row, index }))
-          .sort((a, b) => engineRank(a.row) - engineRank(b.row) || a.index - b.index)
-          .map(({ row }) => row),
+        sortEngineRows(
+          info.items.filter((item) => item.included !== false).map((item) => toEngineRow(item)),
+        ),
       )
     } catch (error) {
       setEngines([])
@@ -374,6 +396,7 @@ export function OnboardingPage({ className }: { className?: string }) {
       setConfigConnecting(false)
       setPhase('idle')
       setFailure('')
+      setFailureCode(null)
       setApiUrl('')
       if (!host) {
         setApiKey('')
@@ -405,25 +428,63 @@ export function OnboardingPage({ className }: { className?: string }) {
 
   const openRow = useCallback(
     (row: EngineRow) => {
-      if (row.credential?.state === 'configured' || row.credential?.state === 'logged-in') {
+      if (row.credential?.state === 'configured' || isLoggedIn(row)) {
         setSheet({
           row,
           detail: {
-            modelId: row.credential.modelId ?? '',
+            modelId: row.credential?.modelId ?? '',
             source: sheetSource(row),
-            modelApi: row.credential.modelApi ?? 'openai.chat',
-            baseUrl: row.credential.baseUrl,
+            modelApi: row.credential?.modelApi ?? 'openai.chat',
+            baseUrl: row.credential?.baseUrl ?? null,
           },
           fromConfig: false,
         })
         setPhase('detail')
         setFailure('')
+        setFailureCode(null)
+        return
+      }
+      if (row.type === 'codebuddy') {
+        setSheet({
+          row,
+          detail: { modelId: '', source: 'CodeBuddy 登录', modelApi: 'openai.chat', baseUrl: null },
+          fromConfig: false,
+          loginMode: true,
+        })
+        setPhase('detail')
+        setFailure('')
+        setFailureCode(null)
         return
       }
       openConfig(row)
     },
     [openConfig],
   )
+
+  const verifyCodeBuddyLogin = useCallback(async (): Promise<boolean> => {
+    const client = getClient()
+    if (!client || !computer) return false
+    const info = await client.computer.runtimeInfo({ id: computer.id, view: 'engines' })
+    const rows = sortEngineRows(
+      info.items.filter((item) => item.included !== false).map((item) => toEngineRow(item)),
+    )
+    setEngines(rows)
+    return rows.find((row) => row.type === 'codebuddy')?.login?.state === 'logged-in'
+  }, [computer])
+
+  const onCodeBuddyLoginSucceeded = useCallback(() => {
+    void (async () => {
+      const client = getClient()
+      if (!client || !computer) return
+      const info = await client.computer.runtimeInfo({ id: computer.id, view: 'engines' })
+      const rows = sortEngineRows(
+        info.items.filter((item) => item.included !== false).map((item) => toEngineRow(item)),
+      )
+      setEngines(rows)
+      const row = rows.find((item) => item.type === 'codebuddy')
+      if (row) openRow(row)
+    })()
+  }, [computer, openRow])
 
   const upsertProvider = useCallback(
     async (
@@ -635,6 +696,7 @@ export function OnboardingPage({ className }: { className?: string }) {
         if (!beginHostOnboardingRun()) return
       }
       setFailure('')
+      setFailureCode(null)
       setPhase('checking')
       const secret = await client.computer.runtimeCredential({
         id: computer!.id,
@@ -699,9 +761,12 @@ export function OnboardingPage({ className }: { className?: string }) {
       setPhase('checking')
       const result = await client.computer.runtimeProbe({
         id: computer!.id,
-        runtimeType: row.type as 'codex' | 'claude',
+        runtimeType: row.type as 'codex' | 'claude' | 'codebuddy',
       })
-      if (!result.ok) throw new Error(probeFailureReason(row.label, result.code))
+      if (!result.ok) {
+        setFailureCode(result.code)
+        throw new Error(probeFailureReason(row.label, result.code))
+      }
       setPhase('success')
       await new Promise((resolve) => setTimeout(resolve, 600))
       setPhase('creating')
@@ -719,8 +784,9 @@ export function OnboardingPage({ className }: { className?: string }) {
     async (row: EngineRow) => {
       const client = getClient()
       if (!client) return
+      setFailureCode(null)
       try {
-        if (row.credential?.state === 'logged-in') await startWithProbe(client, row)
+        if (isLoggedIn(row)) await startWithProbe(client, row)
         else await startWithCredential(client, row)
       } catch (error) {
         fail(error)
@@ -789,6 +855,7 @@ export function OnboardingPage({ className }: { className?: string }) {
   const startFromConfig = useCallback(async () => {
     const client = getClient()
     if (!client || !configRow || !configOptions || !computer) return
+    setFailureCode(null)
     const deepseek = tab === 'deepseek'
     const nextModel = modelId.trim()
     if (!nextModel) throw new Error('请填写模型 ID')
@@ -1238,8 +1305,7 @@ export function OnboardingPage({ className }: { className?: string }) {
                   <span
                     className={cn(
                       'flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium',
-                      row.credential?.state === 'configured' ||
-                        row.credential?.state === 'logged-in'
+                      row.credential?.state === 'configured' || isLoggedIn(row)
                         ? 'bg-primary/10 text-primary'
                         : 'bg-muted text-muted-foreground',
                     )}
@@ -1261,7 +1327,7 @@ export function OnboardingPage({ className }: { className?: string }) {
         </div>
       )}
 
-      <Drawer
+      <Modal
         open={sheet !== null}
         onOpenChange={(open) => {
           if (!open && !busy) {
@@ -1269,102 +1335,201 @@ export function OnboardingPage({ className }: { className?: string }) {
             setPhase('idle')
           }
         }}
+        variant="content"
+        busy={busy}
+        className="max-w-lg"
+        title={
+          sheet ? (
+            <span className="flex items-center gap-2.5">
+              <RuntimeLogo runtimeType={sheet.row.type} className="size-6" />
+              {sheet.row.label}
+            </span>
+          ) : (
+            ''
+          )
+        }
       >
-        <DrawerContent data-testid="onboarding-sheet">
-          {sheet && (
-            <div className="mx-auto w-full max-w-[420px] px-4 pb-6">
-              <div className="mx-auto mb-5 h-1 w-9 rounded-full bg-muted-foreground/20" />
-              <div className="flex items-center justify-center gap-2.5">
-                <RuntimeLogo runtimeType={sheet.row.type} className="size-6" />
-                <DrawerTitle className="text-base font-semibold">{sheet.row.label}</DrawerTitle>
-              </div>
-              <div
-                className={cn(
-                  'mt-5 divide-y divide-border border-t border-border transition-opacity',
-                  phase === 'installing' ||
-                    phase === 'checking' ||
-                    phase === 'creating' ||
-                    phase === 'success'
-                    ? 'opacity-60'
-                    : '',
-                )}
-              >
+        {sheet && (
+          <>
+            <div
+              className={cn(
+                'divide-y divide-border border-t border-border transition-opacity',
+                busy ? 'opacity-60' : '',
+              )}
+            >
+              {sheet.loginMode ? (
                 <div className="flex items-baseline justify-between gap-4 py-3">
-                  <span className="shrink-0 text-xs text-muted-foreground">模型</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">账号</span>
                   <span className="min-w-0 text-scroll text-right text-sm text-foreground">
-                    {sheet.detail.modelId || '默认模型'}
+                    未登录
                   </span>
                 </div>
-                <div className="flex items-baseline justify-between gap-4 py-3">
-                  <span className="shrink-0 text-xs text-muted-foreground">来源</span>
-                  <span className="min-w-0 text-scroll text-right text-sm text-foreground">
-                    {sheet.detail.source}
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between gap-4 py-3">
-                  <span className="shrink-0 text-xs text-muted-foreground">接口</span>
-                  <span className="min-w-0 text-scroll text-right text-sm text-foreground">
-                    {PROTOCOL_LABEL[sheet.detail.modelApi]}
-                  </span>
-                </div>
-                {sheet.detail.baseUrl && (
+              ) : (
+                <>
+                  {sheet.row.type === 'codebuddy' && sheet.row.login && (
+                    <div className="flex items-baseline justify-between gap-4 py-3">
+                      <span className="shrink-0 text-xs text-muted-foreground">账号</span>
+                      <span className="min-w-0 text-scroll text-right text-sm text-foreground">
+                        {sheet.row.login.state === 'logged-in'
+                          ? '已登录' +
+                            (sheet.row.login.accountName ? ' · ' + sheet.row.login.accountName : '')
+                          : '未登录'}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-baseline justify-between gap-4 py-3">
-                    <span className="shrink-0 text-xs text-muted-foreground">地址</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">模型</span>
                     <span className="min-w-0 text-scroll text-right text-sm text-foreground">
-                      {sheet.detail.baseUrl}
+                      {sheet.detail.modelId || '默认模型'}
                     </span>
                   </div>
-                )}
-              </div>
-
-              {phase === 'error' && failure && (
-                <p className="mt-3 text-sm text-destructive">{failure}</p>
+                  <div className="flex items-baseline justify-between gap-4 py-3">
+                    <span className="shrink-0 text-xs text-muted-foreground">来源</span>
+                    <span className="min-w-0 text-scroll text-right text-sm text-foreground">
+                      {sheet.detail.source}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-4 py-3">
+                    <span className="shrink-0 text-xs text-muted-foreground">接口</span>
+                    <span className="min-w-0 text-scroll text-right text-sm text-foreground">
+                      {PROTOCOL_LABEL[sheet.detail.modelApi]}
+                    </span>
+                  </div>
+                  {sheet.detail.baseUrl && (
+                    <div className="flex items-baseline justify-between gap-4 py-3">
+                      <span className="shrink-0 text-xs text-muted-foreground">地址</span>
+                      <span className="min-w-0 text-scroll text-right text-sm text-foreground">
+                        {sheet.detail.baseUrl}
+                      </span>
+                    </div>
+                  )}
+                </>
               )}
+            </div>
 
-              <Button
-                variant="primary"
-                size="lg"
-                className="mt-5 w-full"
-                disabled={busy}
-                onClick={() => {
-                  if (sheet.fromConfig) void startFromConfig()
-                  else void runRow(sheet.row)
-                }}
-              >
-                {phase === 'error'
+            {sheet.loginMode && (
+              <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                {sheet.row.installed
+                  ? '登录后可以使用 CodeBuddy 的内置模型；也可以配置 API Key 用自己的模型。'
+                  : 'CodeBuddy 还没有安装，安装后登录即可使用内置模型；也可以配置 API Key 用自己的模型。'}
+              </p>
+            )}
+
+            {phase === 'error' && failure && (
+              <p className="mt-3 text-sm text-destructive">{failure}</p>
+            )}
+
+            <Button
+              variant="primary"
+              size="lg"
+              className="mt-5 w-full"
+              disabled={busy}
+              onClick={() => {
+                if (sheet.loginMode) {
+                  const row = sheet.row
+                  const client = getClient()
+                  if (!client) return
+                  if (!row.installed) {
+                    setFailure('')
+                    void (async () => {
+                      try {
+                        await install(client, row)
+                        setSheet(null)
+                        setPhase('idle')
+                        setLoginOpen(true)
+                      } catch (error) {
+                        setFailure(errorText(error))
+                        setPhase('error')
+                      }
+                    })()
+                    return
+                  }
+                  setSheet(null)
+                  setPhase('idle')
+                  setLoginOpen(true)
+                  return
+                }
+                if (
+                  phase === 'error' &&
+                  sheet.row.type === 'codebuddy' &&
+                  failureCode === 'LoginExpired'
+                ) {
+                  setSheet(null)
+                  setPhase('idle')
+                  setLoginOpen(true)
+                  return
+                }
+                if (sheet.fromConfig) void startFromConfig()
+                else void runRow(sheet.row)
+              }}
+            >
+              {sheet.loginMode
+                ? phase === 'error'
                   ? '重试'
                   : phase === 'installing'
                     ? '正在安装…'
-                    : phase === 'checking'
-                      ? '正在检测…'
-                      : phase === 'creating'
-                        ? '正在创建助手…'
-                        : phase === 'success'
-                          ? '已连接'
-                          : '开始使用'}
+                    : sheet.row.installed
+                      ? '登录 CodeBuddy'
+                      : '安装并登录'
+                : phase === 'error' &&
+                    sheet.row.type === 'codebuddy' &&
+                    failureCode === 'LoginExpired'
+                  ? '重新登录 CodeBuddy'
+                  : phase === 'error'
+                    ? '重试'
+                    : phase === 'installing'
+                      ? '正在安装…'
+                      : phase === 'checking'
+                        ? '正在检测…'
+                        : phase === 'creating'
+                          ? '正在创建助手…'
+                          : phase === 'success'
+                            ? '已连接'
+                            : '开始使用'}
+            </Button>
+            {phase === 'installing' && (
+              <p className="mt-2 text-center text-xs text-muted-foreground">安装完成后会自动继续</p>
+            )}
+            {phase === 'success' && (
+              <p className="mt-2 text-center text-xs text-muted-foreground">正在创建助手…</p>
+            )}
+            {((phase === 'detail' || phase === 'error') && !sheet.fromConfig) ||
+            (sheet.loginMode && phase !== 'installing') ? (
+              <Button
+                variant="outline"
+                size="lg"
+                className="mt-3 w-full"
+                onClick={() => openConfig(sheet.row)}
+              >
+                配置 API Key
               </Button>
-              {phase === 'installing' && (
-                <p className="mt-2 text-center text-xs text-muted-foreground">
-                  安装完成后会自动继续
-                </p>
-              )}
-              {phase === 'success' && (
-                <p className="mt-2 text-center text-xs text-muted-foreground">正在创建助手…</p>
-              )}
-              {(phase === 'detail' || phase === 'error') && !sheet.fromConfig && (
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="mt-3 w-full"
-                  onClick={() => openConfig(sheet.row)}
-                >
-                  配置 API Key
-                </Button>
-              )}
-            </div>
-          )}
-        </DrawerContent>
-      </Drawer>
+            ) : null}
+          </>
+        )}
+      </Modal>
+      {computer && (
+        <CodeBuddyLoginModal
+          open={loginOpen}
+          onOpenChange={(next) => {
+            setLoginOpen(next)
+            if (next) {
+              codeBuddyLoginSucceededRef.current = false
+              return
+            }
+            // 取消/失败关闭：回到 CodeBuddy 详情，不留在引擎列表。
+            if (!codeBuddyLoginSucceededRef.current) {
+              const row = engines?.find((item) => item.type === 'codebuddy')
+              if (row) openRow(row)
+            }
+          }}
+          computerId={computer.id}
+          onVerify={verifyCodeBuddyLogin}
+          onSucceeded={() => {
+            codeBuddyLoginSucceededRef.current = true
+            onCodeBuddyLoginSucceeded()
+          }}
+        />
+      )}
     </div>
   )
 }
