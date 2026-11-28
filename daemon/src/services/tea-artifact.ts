@@ -25,6 +25,9 @@ const TEA_TARGETS: Readonly<
 > = {
   'linux-x64': { os: 'linux', arch: 'amd64', ext: '' },
   'linux-arm64': { os: 'linux', arch: 'arm64', ext: '' },
+  // Android 上 process.platform 是 android，上游只发布 linux-arm64；手机端同样下这个制品，
+  // 由 compat 层（proot + 最小运行库）执行，见 deploy/android-runtime/README.md。
+  'android-arm64': { os: 'linux', arch: 'arm64', ext: '' },
   'darwin-x64': { os: 'darwin', arch: 'amd64', ext: '' },
   'darwin-arm64': { os: 'darwin', arch: 'arm64', ext: '' },
   'win32-x64': { os: 'windows', arch: 'amd64', ext: '.exe' },
