@@ -23,6 +23,8 @@ vi.mock('@/services/runtime-info-store', () => ({
   },
 }))
 
+vi.mock('@/hooks/use-media-query', () => ({ useIsDesktop: () => true }))
+
 vi.mock('@/utils/open-link', () => ({
   openLinkInBrowser: vi.fn(async () => undefined),
 }))
@@ -127,5 +129,24 @@ describe('CodeBuddy 账号行', () => {
     expect(dialog).toHaveTextContent('Authentication failed')
     expect(screen.getByTestId('error-detail-modal')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制详情' })).toBeInTheDocument()
+  })
+  it('关闭失败详情回到页面，不残留弹层', async () => {
+    sdk.authStatus.mockResolvedValue({
+      status: 'failed',
+      error: 'CodeBuddy 登录未完成，请重试',
+      errorDetail: 'Authentication failed',
+    })
+    renderCard()
+    fireEvent.click(screen.getByRole('button', { name: 'CodeBuddy 账号' }))
+    fireEvent.click(await screen.findByRole('button', { name: /国内站/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '查看详情' }, { timeout: 5000 }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: 'CodeBuddy 账号' })).toBeInTheDocument()
+    // 关闭不重新发起登录
+    expect(sdk.authStart).toHaveBeenCalledTimes(1)
   })
 })

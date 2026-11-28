@@ -34,7 +34,6 @@ export function CodeBuddyAccountCard({
     openAccount,
     chooseSite,
     openFailedDetail,
-    backToFailed,
     regenerate,
     reopenLink,
     logout,
@@ -211,7 +210,7 @@ export function CodeBuddyAccountCard({
       {/* 失败详情就地替换失败弹层：同一时刻只开一个弹层，关闭后回到页面。 */}
       <ErrorDetailModal
         open={sheet === 'failed-detail'}
-        onClose={backToFailed}
+        onClose={close}
         title="登录失败详情"
         description={error ?? 'CodeBuddy 登录未完成，请重试'}
         detail={errorDetail ?? ''}

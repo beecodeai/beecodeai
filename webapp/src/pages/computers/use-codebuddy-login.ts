@@ -263,7 +263,6 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
     openAccount: () => setSheet('account'),
     chooseSite: (environment: CodeBuddyAuthEnvironment) => start(environment),
     openFailedDetail: () => setSheet('failed-detail'),
-    backToFailed: () => setSheet('failed'),
     regenerate: () => void regenerate(),
     reopenLink,
     logout: () => void logout(),
