@@ -121,15 +121,16 @@ export function Modal({
   )
   // 说明一律左对齐：公告卡的标题、按钮居中，正文仍跟左线，长文本才好读。
   const descriptionClassName = 'mt-3 text-left text-sm leading-6 text-muted-foreground'
+  // 每个变体只写自己需要的宽度规则，不要同时出现 w-full / w-auto：两个同权重
+  // 任意变体类在产物里的先后顺序会随构建变化，宽度就会时对时错（真机 edit 弹层踩过）。
   const footerClassName = cn(
     'flex flex-col',
-    variant === 'confirm' ? 'gap-3' : 'gap-2',
-    '[&>button]:w-full',
+    variant === 'confirm' ? 'gap-3 [&>button]:w-full' : 'gap-2',
     // content 底部动作：两端都等宽占满整行（重置 / 应用各占一半），只有一个动作时全宽。
     // 不用分割线，靠 pt-4 留白和内容分开（弹层里用留白分组）。
-    variant === 'content' && 'flex-row gap-3 pt-4 [&>*]:flex-1 [&>*]:w-auto',
+    variant === 'content' && 'flex-row gap-3 pt-4 [&>*]:flex-1',
     // edit 底部动作：横排各占 50%、标准高度（h-11）、间距 8。
-    variant === 'edit' && 'flex-row gap-2 [&>button]:flex-1 [&>button]:w-auto',
+    variant === 'edit' && 'flex-row gap-2 [&>button]:flex-1',
   )
 
   const header = (

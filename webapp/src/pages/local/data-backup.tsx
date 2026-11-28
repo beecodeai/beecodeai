@@ -530,9 +530,8 @@ export function DataBackupDialog({
         footer={
           <>
             <Button
-              variant="ghost"
+              variant="destructive-soft"
               size="lg"
-              className="bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive"
               disabled={!canCancel}
               onClick={() => void cancelExport()}
             >

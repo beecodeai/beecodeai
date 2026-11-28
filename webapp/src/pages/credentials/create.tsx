@@ -716,7 +716,7 @@ export function CredentialForm() {
         footer={
           <>
             <Button
-              variant="destructive"
+              variant="destructive-soft"
               size="lg"
               onClick={() => void handleDelete()}
               disabled={deleting}

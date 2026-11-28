@@ -356,7 +356,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
         footer={
           <>
             <Button
-              variant="destructive"
+              variant="destructive-soft"
               size="lg"
               onClick={() => void removeAndReturnToList()}
               disabled={deleting || impactLoading || Boolean(impactError)}

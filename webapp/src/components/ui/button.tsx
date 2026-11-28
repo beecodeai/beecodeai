@@ -17,6 +17,9 @@ const buttonVariants = cva(
           'border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground active:opacity-80',
         destructive:
           'bg-destructive text-destructive-foreground hover:opacity-90 active:opacity-80',
+        // 破坏性确认的浅色版：删除/退出这类弹层的唯一主操作，不再用实心红（太重）。
+        'destructive-soft':
+          'bg-destructive/10 text-destructive hover:bg-destructive/15 active:opacity-80',
       },
       size: {
         sm: 'h-8 px-3 text-xs rounded-md',

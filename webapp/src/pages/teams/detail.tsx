@@ -388,7 +388,7 @@ export function TeamDetail() {
         footer={
           <>
             <Button
-              variant="destructive"
+              variant="destructive-soft"
               size="lg"
               disabled={deleting || deleteBlocked}
               onClick={() => void handleDelete()}
@@ -412,7 +412,7 @@ export function TeamDetail() {
         footer={
           <>
             <Button
-              variant="destructive"
+              variant="destructive-soft"
               size="lg"
               disabled={removing}
               onClick={() => void handleExit()}
