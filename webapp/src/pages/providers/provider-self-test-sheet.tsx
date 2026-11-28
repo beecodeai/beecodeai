@@ -1,15 +1,8 @@
 import { Check, ChevronRight, Copy, Laptop, Loader2, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatModelApi } from '@/lib/model-api-labels'
 import type { Computer } from '@/lib/schemas/computers-api'
@@ -219,198 +212,196 @@ export function ProviderSelfTestSheet({
   ].join('\n\n')
 
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[85vh]">
-        <DrawerHeader className="space-y-1 text-left">
-          <DrawerTitle>模型自检</DrawerTitle>
-          <DrawerDescription className="sr-only">选择自检电脑并检查模型连通性</DrawerDescription>
-        </DrawerHeader>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-5">
-          {configMissing && !error && (
-            <p className="rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
-              {configMissing}
-            </p>
-          )}
-
-          {!configMissing && !computersReady && computersError && (
-            <div className="space-y-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-              <p className="break-words">{computersError}</p>
-              <Button size="sm" variant="outline" onClick={() => void fetchComputers()}>
-                重试
-              </Button>
-            </div>
-          )}
-
-          {!configMissing && !computersReady && !computersError && (
-            <p className="text-sm text-muted-foreground">正在获取你的电脑…</p>
-          )}
-
-          {!configMissing && computersReady && computers.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              还没有你的电脑，
-              <button type="button" className="text-primary" onClick={openComputers}>
-                去添加一台
-              </button>
-            </p>
-          )}
-
-          {choosingComputer && (
-            <>
-              <p className="text-sm font-medium">选择自检电脑</p>
-              <div className="space-y-1.5">
-                {computers.map((computer) => {
-                  const available = isOnline(computer)
-                  return (
-                    <button
-                      key={computer.id}
-                      type="button"
-                      disabled={!available || testing}
-                      onClick={() => {
-                        setSelectedComputerId(computer.id)
-                        resetResults()
-                      }}
-                      className={
-                        'flex min-h-14 w-full items-center gap-3 rounded-xl border px-3.5 text-left transition-colors ' +
-                        (available
-                          ? 'border-border bg-background enabled:active:bg-muted/50'
-                          : 'border-border bg-muted/40')
-                      }
-                    >
-                      <Laptop
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span
-                          className={
-                            'block text-scroll text-[17px] font-semibold leading-6' +
-                            (available ? '' : ' text-muted-foreground')
-                          }
-                        >
-                          {computer.name}
-                        </span>
-                        <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
-                          {computer.lastSeenAt === null
-                            ? '尚未完成安装'
-                            : available
-                              ? '在线'
-                              : '离线'}
-                        </span>
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              {!anyOnline && (
-                <p className="text-sm text-muted-foreground">
-                  你的电脑都不在线，
-                  <button type="button" className="text-primary" onClick={openComputers}>
-                    去启动或添加
-                  </button>
-                </p>
-              )}
-            </>
-          )}
-
-          {!configMissing && selectedComputer && (
-            <>
-              <div className="flex items-center gap-2 text-sm">
-                <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0 flex-1 text-scroll">
-                  自检电脑：{selectedComputer.name}
-                </span>
-                {!testing && onlineCount > 1 && (
-                  <button type="button" className="shrink-0 text-primary" onClick={changeComputer}>
-                    更换
-                  </button>
-                )}
-              </div>
-
-              {choosingModel && (
-                <>
-                  <p className="pt-1 text-sm font-medium">选择自检模型</p>
-                  <div className="divide-y divide-border" role="listbox" aria-label="自检模型">
-                    {modelIds.map((modelId) => (
-                      <button
-                        key={modelId}
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        className="flex min-h-12 w-full items-center gap-3 py-3 text-left active:bg-muted/50"
-                        onClick={() =>
-                          selectedComputerId !== null && void runTest(modelId, selectedComputerId)
-                        }
-                      >
-                        <span className="min-w-0 flex-1 break-words text-base">{modelId}</span>
-                        <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {selectedModelId && (
-                <div className="flex items-center justify-between gap-3 pl-6 text-sm">
-                  <span className="min-w-0 text-scroll text-muted-foreground">
-                    模型 ID：{selectedModelId}
-                  </span>
-                  {modelIds.length > 1 && !testing && (
-                    <button type="button" className="shrink-0 text-primary" onClick={resetResults}>
-                      更换模型
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-          {testing && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 size={15} className="animate-spin" />
-              正在自检 {selectedModelId}…
-            </p>
-          )}
-
-          {error && (
-            <div className="select-text whitespace-pre-wrap rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-              {error}
-            </div>
-          )}
-
-          {results.map((result) => (
-            <section key={result.modelApi} className="rounded-xl border border-border p-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 font-medium">
-                  {result.status === 'success' ? (
-                    <Check size={17} className="text-success" />
-                  ) : (
-                    <XCircle size={17} className="text-destructive" />
-                  )}
-                  {formatModelApi(result.modelApi)}
-                </div>
-                <span className="text-xs text-muted-foreground">{result.latencyMs}ms</span>
-              </div>
-              <ResultDetail result={result} />
-            </section>
-          ))}
-        </div>
-        {selectedModelId && !testing && (results.length > 0 || error) && (
-          <DrawerFooter className="flex-row">
-            <Button variant="outline" onClick={() => void copy(copyText)}>
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      variant="content"
+      title="模型自检"
+      bodyClassName="px-0 py-0"
+      footer={
+        selectedModelId && !testing && (results.length > 0 || error) ? (
+          <>
+            <Button variant="outline" size="lg" onClick={() => void copy(copyText)}>
               <Copy size={16} className="mr-1.5" />
               {copied ? '已复制' : '复制全部'}
             </Button>
             <Button
-              className="ml-auto"
+              variant="primary"
+              size="lg"
               onClick={() =>
                 selectedComputerId !== null && void runTest(selectedModelId, selectedComputerId)
               }
             >
               重新自检
             </Button>
-          </DrawerFooter>
+          </>
+        ) : undefined
+      }
+    >
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pt-4 pb-6">
+        {configMissing && !error && (
+          <p className="rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
+            {configMissing}
+          </p>
         )}
-      </DrawerContent>
-    </Drawer>
+
+        {!configMissing && !computersReady && computersError && (
+          <div className="space-y-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+            <p className="break-words">{computersError}</p>
+            <Button size="sm" variant="outline" onClick={() => void fetchComputers()}>
+              重试
+            </Button>
+          </div>
+        )}
+
+        {!configMissing && !computersReady && !computersError && (
+          <p className="text-sm text-muted-foreground">正在获取你的电脑…</p>
+        )}
+
+        {!configMissing && computersReady && computers.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            还没有你的电脑，
+            <button type="button" className="text-primary" onClick={openComputers}>
+              去添加一台
+            </button>
+          </p>
+        )}
+
+        {choosingComputer && (
+          <>
+            <p className="text-sm font-medium">选择自检电脑</p>
+            <div className="space-y-1.5">
+              {computers.map((computer) => {
+                const available = isOnline(computer)
+                return (
+                  <button
+                    key={computer.id}
+                    type="button"
+                    disabled={!available || testing}
+                    onClick={() => {
+                      setSelectedComputerId(computer.id)
+                      resetResults()
+                    }}
+                    className={
+                      'flex min-h-14 w-full items-center gap-3 rounded-xl border px-3.5 text-left transition-colors ' +
+                      (available
+                        ? 'border-border bg-background enabled:active:bg-muted/50'
+                        : 'border-border bg-muted/40')
+                    }
+                  >
+                    <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={
+                          'block text-scroll text-[17px] font-semibold leading-6' +
+                          (available ? '' : ' text-muted-foreground')
+                        }
+                      >
+                        {computer.name}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
+                        {computer.lastSeenAt === null
+                          ? '尚未完成安装'
+                          : available
+                            ? '在线'
+                            : '离线'}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            {!anyOnline && (
+              <p className="text-sm text-muted-foreground">
+                你的电脑都不在线，
+                <button type="button" className="text-primary" onClick={openComputers}>
+                  去启动或添加
+                </button>
+              </p>
+            )}
+          </>
+        )}
+
+        {!configMissing && selectedComputer && (
+          <>
+            <div className="flex items-center gap-2 text-sm">
+              <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-scroll">自检电脑：{selectedComputer.name}</span>
+              {!testing && onlineCount > 1 && (
+                <button type="button" className="shrink-0 text-primary" onClick={changeComputer}>
+                  更换
+                </button>
+              )}
+            </div>
+
+            {choosingModel && (
+              <>
+                <p className="pt-1 text-sm font-medium">选择自检模型</p>
+                <div className="divide-y divide-border" role="listbox" aria-label="自检模型">
+                  {modelIds.map((modelId) => (
+                    <button
+                      key={modelId}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="flex min-h-12 w-full items-center gap-3 py-3 text-left active:bg-muted/50"
+                      onClick={() =>
+                        selectedComputerId !== null && void runTest(modelId, selectedComputerId)
+                      }
+                    >
+                      <span className="min-w-0 flex-1 break-words text-base">{modelId}</span>
+                      <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {selectedModelId && (
+              <div className="flex items-center justify-between gap-3 pl-6 text-sm">
+                <span className="min-w-0 text-scroll text-muted-foreground">
+                  模型 ID：{selectedModelId}
+                </span>
+                {modelIds.length > 1 && !testing && (
+                  <button type="button" className="shrink-0 text-primary" onClick={resetResults}>
+                    更换模型
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {testing && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 size={15} className="animate-spin" />
+            正在自检 {selectedModelId}…
+          </p>
+        )}
+
+        {error && (
+          <div className="select-text whitespace-pre-wrap rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+
+        {results.map((result) => (
+          <section key={result.modelApi} className="rounded-xl border border-border p-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 font-medium">
+                {result.status === 'success' ? (
+                  <Check size={17} className="text-success" />
+                ) : (
+                  <XCircle size={17} className="text-destructive" />
+                )}
+                {formatModelApi(result.modelApi)}
+              </div>
+              <span className="text-xs text-muted-foreground">{result.latencyMs}ms</span>
+            </div>
+            <ResultDetail result={result} />
+          </section>
+        ))}
+      </div>
+    </Modal>
   )
 }
