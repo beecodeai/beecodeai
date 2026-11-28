@@ -693,18 +693,22 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	snprintf(bindFakePrefix, sizeof(bindFakePrefix), "%s:%s", prefix, BEE_TERMUX_FAKE_PREFIX);
 	next[count++] = "-b";
 	next[count++] = bindFakePrefix;
-	if (kind == BEE_GLIBC || kind == BEE_MUSL) {
-		/* Debian 13 合并 /usr：sysroot 只保留一份真实库（lib/），同时绑到 /lib 和 /usr/lib。 */
-		snprintf(bindLib, sizeof(bindLib), "%s/lib:/lib", sysroot);
-		snprintf(bindUsrLib, sizeof(bindUsrLib), "%s/lib:/usr/lib", sysroot);
-		snprintf(bindEtc, sizeof(bindEtc), "%s/etc:/etc", sysroot);
-		next[count++] = "-b";
-		next[count++] = bindLib;
-		next[count++] = "-b";
-		next[count++] = bindUsrLib;
-		next[count++] = "-b";
-		next[count++] = bindEtc;
-	}
+	/*
+	 * sysroot 的 lib/usr-lib/etc 对所有外来分类都绑（44754 真机实测）：
+	 * 静态程序自己不需要 loader，但它们会 spawn 动态子进程——Codex 自带的 rg 是 glibc 动态的，
+	 * 只在静态分类里跑时缺 /lib/ld-linux-aarch64.so.1 会 ENOENT（exit 127）。绑定对静态程序无害，
+	 * 却让「静态父进程 + 动态子进程」这条通用路径成立。
+	 * Debian 13 合并 /usr：sysroot 只保留一份真实库（lib/），同时绑到 /lib 和 /usr/lib。
+	 */
+	snprintf(bindLib, sizeof(bindLib), "%s/lib:/lib", sysroot);
+	snprintf(bindUsrLib, sizeof(bindUsrLib), "%s/lib:/usr/lib", sysroot);
+	snprintf(bindEtc, sizeof(bindEtc), "%s/etc:/etc", sysroot);
+	next[count++] = "-b";
+	next[count++] = bindLib;
+	next[count++] = "-b";
+	next[count++] = bindUsrLib;
+	next[count++] = "-b";
+	next[count++] = bindEtc;
 	snprintf(bindResolv, sizeof(bindResolv), "%s:/etc/resolv.conf", resolv);
 	next[count++] = "-b";
 	next[count++] = bindResolv;

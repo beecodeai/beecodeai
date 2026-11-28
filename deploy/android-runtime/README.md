@@ -156,16 +156,19 @@ DNS / VPN / Private DNS 状态每次启动都向 App 查询。
 
 | 绑定 | glibc | musl | Go 静态 | 其它静态 | 作用 |
 | --- | --- | --- | --- | --- | --- |
-| `bee-sysroot/lib:/lib` | ✓ | ✓ | | | loader 与 libc |
-| `bee-sysroot/lib:/usr/lib` | ✓ | ✓ | | | Debian 13 合并 /usr |
-| `bee-sysroot/etc:/etc` | ✓ | ✓ | | | nsswitch / hosts / passwd |
+| `bee-sysroot/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
+| `bee-sysroot/lib:/usr/lib` | ✓ | ✓ | ✓ | ✓ | Debian 13 合并 /usr |
+| `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd |
 | `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头（Termux 的 npm/npx/corepack 都是） |
 | `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh` |
 | 本次 resolv.conf | ✓ | ✓ | ✓ | ✓ | DNS |
 
-后两条对所有外来程序分类生效：引擎的 Bash 工具 spawn 出来的子进程如果不是 ELF 而是脚本，
-它仍然要能找到解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑
-核心那份；走 PATH 绝对路径的用户工具不受影响（已知限制）。
+所有绑定对所有外来程序分类生效（44754 真机实测）：静态程序本身不需要 loader，但它会
+spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静态分类绑定时缺
+`/lib/ld-linux-aarch64.so.1`，bash 报 `cannot execute: required file not found`（exit 127）。
+脚本类子进程同理：引擎的 Bash 工具 spawn 出来的脚本要能找到 `/usr/bin/env` 或假前缀
+解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑核心那份；
+走 PATH 绝对路径的用户工具不受影响（已知限制）。
 
 `env` 缺失时构建直接失败（`verifyRuntime` 会查），不会带着不完整的兼容层发版。
 
