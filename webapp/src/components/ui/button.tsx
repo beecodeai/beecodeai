@@ -16,7 +16,8 @@ const buttonVariants = cva(
         outline:
           'border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground active:opacity-80',
         // 破坏性动作统一浅红：实心红在确认弹层里太重（boss 反馈），全站只留这一种写法。
-        destructive: 'bg-destructive/10 text-destructive hover:bg-destructive/15 active:opacity-80',
+        // 危险动作：复用会话确认「关闭对话」已有的浅红设计（bg-red-50 / text-red-600），不再自造 tint。
+        destructive: 'bg-red-50 text-red-600 hover:bg-red-100 active:opacity-80',
       },
       size: {
         sm: 'h-8 px-3 text-xs rounded-md',
