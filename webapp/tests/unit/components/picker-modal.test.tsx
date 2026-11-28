@@ -337,3 +337,23 @@ describe('PickerModal 分组 / 折叠', () => {
     )
   })
 })
+describe('PickerModal 自定义内容', () => {
+  it('只给外壳：保留标题、渲染自定义内容，不渲染搜索框 / 列表 / 多选底栏', () => {
+    render(
+      <PickerModal
+        visible
+        title="@ 团队成员"
+        description="选择要引用的成员"
+        content={<div data-testid="custom-body">自定义成员列表</div>}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByText('@ 团队成员')).toBeInTheDocument()
+    expect(screen.getByText('选择要引用的成员')).toBeInTheDocument()
+    expect(screen.getByTestId('custom-body')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /完成 \(/ })).toBeNull()
+  })
+})
