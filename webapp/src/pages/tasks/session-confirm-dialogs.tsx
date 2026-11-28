@@ -76,13 +76,7 @@ export function SessionConfirmDialogs({
         description="确定要关闭当前对话吗？关闭后对话将结束，无法再发送消息。"
         footer={
           <>
-            <Button
-              variant="ghost"
-              size="lg"
-              className="bg-red-50 text-red-600 hover:bg-red-100"
-              onClick={handleClose}
-              disabled={isClosing}
-            >
+            <Button variant="destructive" size="lg" onClick={handleClose} disabled={isClosing}>
               {isClosing ? '关闭中...' : '确认关闭'}
             </Button>
             <Button

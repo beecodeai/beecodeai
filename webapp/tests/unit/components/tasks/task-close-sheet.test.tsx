@@ -77,7 +77,8 @@ describe('Task close sheet interaction', () => {
 
     const sheet = screen.getByRole('dialog')
     const confirm = within(sheet).getByRole('button', { name: '关闭任务' })
-    expect(confirm).toHaveClass('bg-destructive/10', 'text-destructive', 'hover:bg-destructive/15')
+    // 复用会话确认「关闭对话」的浅红设计，值只在 Button 变体里定义一次
+    expect(confirm).toHaveClass('bg-red-50', 'text-red-600', 'hover:bg-red-100')
     expect(confirm).not.toHaveClass('border')
 
     fireEvent.click(confirm)
@@ -126,10 +127,13 @@ describe('Task close sheet interaction', () => {
     const { container } = render(<TaskInputQuickActions {...baseProps} />)
     const trigger = screen.getByRole('button', { name: '关闭任务' })
 
+    // 真实点击会先聚焦触发器；Modal 关闭后要回到这个元素。
+    act(() => trigger.focus())
     fireEvent.click(trigger)
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-state', 'closed'))
 
+    act(() => trigger.focus())
     fireEvent.click(trigger)
     const overlay = container.ownerDocument.querySelector('[data-vaul-overlay]')
     expect(overlay).not.toBeNull()

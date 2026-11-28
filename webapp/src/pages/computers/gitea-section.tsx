@@ -18,15 +18,8 @@ import { ChevronRight, GitFork, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type { GiteaMessage, GiteaStatus } from '@/lib/schemas/gitea-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -414,256 +407,234 @@ export function GiteaSection({
     </button>
   )
 
+  // 同一个外壳里切换「详情 / 二次确认」：不叠第二层遮罩，Android 返回键只关一层。
+  const confirmMode = sheetMode === 'clear-confirm'
+
+  // 每个状态只声明「说明 / 内容 / 底部动作」，外壳（桌面对话框 / 手机抽屉）由 Modal 统一。
+  const detailDescription = (() => {
+    if (configuring && pollTimedOut) return <span className="text-amber-700">⚠ 配置超时</span>
+    if (online === false) return '电脑离线'
+    if (online === null) return '正在读取…'
+    if (configuring)
+      return (
+        <span className="flex items-center gap-2 text-foreground">
+          <Loader2 size={15} className="animate-spin" />
+          正在配置…
+        </span>
+      )
+    if (loadError) return '读取失败'
+    if (actionError !== null || errorMsg !== undefined)
+      return (
+        <span className="text-amber-700">
+          ⚠ {clearFailure ? '清除失败' : configuredFailure ? '重新配置失败' : '配置失败'}
+        </span>
+      )
+    if (status === null) return '正在读取…'
+    if (status.status === 'not-configured') return '尚未配置'
+    return (
+      <span className="flex items-center gap-2 text-foreground">
+        <span className={cn('h-2 w-2 rounded-full', partial ? 'bg-amber-500' : 'bg-emerald-500')} />
+        已连接 Gitea
+      </span>
+    )
+  })()
+
+  const detailBody = (() => {
+    if (configuring && pollTimedOut)
+      return <p className="text-sm leading-6 text-muted-foreground">配置超时，请刷新/重试</p>
+    if (online !== true) return null
+    if (loadError) return <p className="text-sm leading-6 text-destructive">{loadError}</p>
+    if (status === null) return null
+    if (configuring)
+      return status.step ? (
+        <p className="text-sm leading-6 text-muted-foreground">{stepText(status.step)}</p>
+      ) : null
+    if (actionError !== null || errorMsg !== undefined)
+      return (
+        <div className="space-y-3">
+          <p className="text-sm leading-6 text-destructive">{failureText}</p>
+          {configuredFailure && (
+            <>
+              <p className="text-xs leading-5 text-muted-foreground">原有配置仍可用。</p>
+              <DetailRows status={status} ownerDisplayName={ownerDisplayName} />
+            </>
+          )}
+        </div>
+      )
+    if (status.status === 'not-configured')
+      return (
+        <div className="space-y-3">
+          <p className="text-sm leading-6 text-muted-foreground">
+            配置后可以用 Gitea 推代码、开 PR。仅在未设置时补齐 git 提交身份，不会覆盖已配置的值。
+          </p>
+          <MessageList messages={visiblePreConfigureMessages} />
+        </div>
+      )
+    return (
+      <div className="space-y-3">
+        <DetailRows status={status} ownerDisplayName={ownerDisplayName} />
+        <MessageList messages={nonErrorMessages} />
+      </div>
+    )
+  })()
+
+  const detailFooter = (() => {
+    if (configuring && pollTimedOut)
+      return (
+        <Button variant="outline" size="lg" onClick={refresh}>
+          刷新
+        </Button>
+      )
+    if (online !== true) return undefined
+    if (loadError)
+      return (
+        <Button variant="outline" size="lg" disabled={loading} onClick={() => void load()}>
+          {loading ? '重试中…' : '重试'}
+        </Button>
+      )
+    if (status === null) return undefined
+    if (configuring) return undefined
+    if (actionError !== null || errorMsg !== undefined) {
+      if (failureCode === 'gitea_user_not_found') {
+        if (!isOwner) return undefined
+        return (
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={openingGitea}
+            onClick={() => void openGitea()}
+          >
+            {openingGitea ? '正在打开…' : '去 Gitea'}
+          </Button>
+        )
+      }
+      if (failureCode !== undefined && GIT_CONFIG_ERROR_CODES.has(failureCode)) {
+        return isSuperAdmin ? (
+          <Button variant="primary" size="lg" onClick={() => navigate('/git-config')}>
+            去 Git 配置
+          </Button>
+        ) : (
+          <p className="flex-1 text-center text-xs leading-5 text-muted-foreground">
+            Gitea 尚未配置，请联系管理员
+          </p>
+        )
+      }
+      return (
+        <>
+          {clearFailure ? (
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={pending !== null}
+              onClick={() => void clear()}
+            >
+              {pending === 'clear' && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              重试清除
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={pending !== null}
+              onClick={() => void configure()}
+            >
+              重试配置
+            </Button>
+          )}
+          {configuredFailure && (
+            <Button
+              variant="outline"
+              size="lg"
+              className="bg-background text-destructive"
+              disabled={pending !== null}
+              onClick={() => setSheetMode('clear-confirm')}
+            >
+              清除 Gitea 身份
+            </Button>
+          )}
+        </>
+      )
+    }
+    if (status.status === 'not-configured')
+      return (
+        <Button
+          variant="primary"
+          size="lg"
+          disabled={pending !== null}
+          onClick={() => void configure()}
+        >
+          配置 Gitea 身份
+        </Button>
+      )
+    return (
+      <>
+        <Button
+          variant="primary"
+          size="lg"
+          disabled={pending !== null}
+          onClick={() => void configure()}
+        >
+          重新配置
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          className="bg-background text-destructive"
+          disabled={pending !== null}
+          onClick={() => setSheetMode('clear-confirm')}
+        >
+          清除 Gitea 身份
+        </Button>
+      </>
+    )
+  })()
+
   const sheet = (
-    <Drawer
+    <Modal
       open={sheetOpen}
       onOpenChange={(open) => {
         setSheetOpen(open)
         if (!open) setSheetMode('detail')
       }}
-    >
-      <DrawerContent>
-        {sheetMode === 'clear-confirm' ? (
+      variant={confirmMode ? 'confirm' : 'content'}
+      busy={confirmMode ? pending === 'clear' : pending !== null}
+      title={confirmMode ? '清除 Gitea 身份' : 'Gitea 身份'}
+      description={
+        confirmMode
+          ? '将撤销这台电脑的 Gitea 令牌，并清除本机的 git / tea 凭据。会删除所有以 beecodeai- 开头的 tea 登录（产品保留命名空间）。不会恢复或删除本机全局 git 身份。'
+          : detailDescription
+      }
+      footer={
+        confirmMode ? (
           <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>清除 Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">
-                将撤销这台电脑的 Gitea 令牌，并清除本机的 git / tea 凭据。会删除所有以 beecodeai-
-                开头的 tea 登录（产品保留命名空间）。不会恢复或删除本机全局 git 身份。
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1" />
-            <DrawerFooter>
-              <Button
-                variant="destructive"
-                size="lg"
-                disabled={pending !== null}
-                onClick={() => void clear()}
-              >
-                {pending === 'clear' && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-                {pending === 'clear' ? '清除中…' : '清除 Gitea 身份'}
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                disabled={pending !== null}
-                onClick={() => setSheetMode('detail')}
-              >
-                取消
-              </Button>
-            </DrawerFooter>
-          </>
-        ) : configuring && pollTimedOut ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6 text-amber-700">
-                ⚠ 配置超时
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 px-4 pt-3">
-              <p className="text-sm leading-6 text-muted-foreground">配置超时，请刷新/重试</p>
-            </div>
-            <DrawerFooter>
-              <Button variant="outline" size="lg" onClick={refresh}>
-                刷新
-              </Button>
-            </DrawerFooter>
-          </>
-        ) : online === false ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">电脑离线</DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1" />
-          </>
-        ) : online === null ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">正在读取…</DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1" />
-          </>
-        ) : configuring ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 flex items-center gap-2 leading-6 text-foreground">
-                <Loader2 size={15} className="animate-spin" />
-                正在配置…
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 px-4 pt-3">
-              {status?.step && (
-                <p className="text-sm leading-6 text-muted-foreground">{stepText(status.step)}</p>
-              )}
-            </div>
-          </>
-        ) : loadError ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">读取失败</DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 space-y-3 px-4 pt-3">
-              <p className="text-sm leading-6 text-destructive">{loadError}</p>
-            </div>
-            <DrawerFooter>
-              <Button variant="outline" size="lg" disabled={loading} onClick={() => void load()}>
-                {loading ? '重试中…' : '重试'}
-              </Button>
-            </DrawerFooter>
-          </>
-        ) : actionError !== null || errorMsg !== undefined ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6 text-amber-700">
-                ⚠ {clearFailure ? '清除失败' : configuredFailure ? '重新配置失败' : '配置失败'}
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 space-y-3 overflow-auto px-4 pt-3">
-              <p className="text-sm leading-6 text-destructive">{failureText}</p>
-              {configuredFailure && status !== null && (
-                <>
-                  <p className="text-xs leading-5 text-muted-foreground">原有配置仍可用。</p>
-                  <DetailRows status={status} ownerDisplayName={ownerDisplayName} />
-                </>
-              )}
-            </div>
-            <DrawerFooter>
-              {failureCode === 'gitea_user_not_found' ? (
-                isOwner ? (
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    disabled={openingGitea}
-                    onClick={() => void openGitea()}
-                  >
-                    {openingGitea ? '正在打开…' : '去 Gitea'}
-                  </Button>
-                ) : null
-              ) : failureCode !== undefined && GIT_CONFIG_ERROR_CODES.has(failureCode) ? (
-                isSuperAdmin ? (
-                  <Button variant="primary" size="lg" onClick={() => navigate('/git-config')}>
-                    去 Git 配置
-                  </Button>
-                ) : (
-                  <p className="text-center text-xs leading-5 text-muted-foreground">
-                    Gitea 尚未配置，请联系管理员
-                  </p>
-                )
-              ) : clearFailure ? (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  disabled={pending !== null}
-                  onClick={() => void clear()}
-                >
-                  {pending === 'clear' && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-                  重试清除
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  disabled={pending !== null}
-                  onClick={() => void configure()}
-                >
-                  重试配置
-                </Button>
-              )}
-              {configuredFailure && (
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="bg-background text-destructive"
-                  disabled={pending !== null}
-                  onClick={() => setSheetMode('clear-confirm')}
-                >
-                  清除 Gitea 身份
-                </Button>
-              )}
-            </DrawerFooter>
-          </>
-        ) : status === null ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">正在读取…</DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1" />
-          </>
-        ) : status.status === 'not-configured' ? (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">尚未配置</DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 space-y-3 px-4 pt-3">
-              <p className="text-sm leading-6 text-muted-foreground">
-                配置后可以用 Gitea 推代码、开 PR。仅在未设置时补齐 git
-                提交身份，不会覆盖已配置的值。
-              </p>
-              <MessageList messages={visiblePreConfigureMessages} />
-            </div>
-            <DrawerFooter>
-              <Button
-                variant="primary"
-                size="lg"
-                disabled={pending !== null}
-                onClick={() => void configure()}
-              >
-                配置 Gitea 身份
-              </Button>
-            </DrawerFooter>
+            <Button
+              variant="destructive"
+              size="lg"
+              disabled={pending !== null}
+              onClick={() => void clear()}
+            >
+              {pending === 'clear' && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              {pending === 'clear' ? '清除中…' : '清除 Gitea 身份'}
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              disabled={pending !== null}
+              onClick={() => setSheetMode('detail')}
+            >
+              取消
+            </Button>
           </>
         ) : (
-          <>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>Gitea 身份</DrawerTitle>
-              <DrawerDescription className="mt-2 flex items-center gap-2 leading-6 text-foreground">
-                <span
-                  className={cn(
-                    'h-2 w-2 rounded-full',
-                    partial ? 'bg-amber-500' : 'bg-emerald-500',
-                  )}
-                />
-                已连接 Gitea
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="min-h-0 flex-1 space-y-3 overflow-auto px-4 pt-3">
-              <DetailRows status={status} ownerDisplayName={ownerDisplayName} />
-              <MessageList messages={nonErrorMessages} />
-            </div>
-            <DrawerFooter>
-              <Button
-                variant="primary"
-                size="lg"
-                disabled={pending !== null}
-                onClick={() => void configure()}
-              >
-                重新配置
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                className="bg-background text-destructive"
-                disabled={pending !== null}
-                onClick={() => setSheetMode('clear-confirm')}
-              >
-                清除 Gitea 身份
-              </Button>
-            </DrawerFooter>
-          </>
-        )}
-      </DrawerContent>
-    </Drawer>
+          detailFooter
+        )
+      }
+    >
+      {confirmMode ? null : detailBody}
+    </Modal>
   )
 
-  // 只出这一行与 Sheet：「Git」卡的外层圆角与分隔线由 GitSection 统一提供。
+  // 只出这一行与弹层：「Git」卡的外层圆角与分隔线由 GitSection 统一提供。
   return (
     <>
       {row}
