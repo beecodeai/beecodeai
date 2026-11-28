@@ -5,9 +5,10 @@ import {
 } from '../../src/runtime/engine-install-support'
 
 describe('assertEngineInstallSupported — Android 上按引擎判定', () => {
-  it('android 放行 Claude Code / Codex，拒绝预装的 Pi', () => {
+  it('android 放行 Claude Code / Codex / CodeBuddy，拒绝预装的 Pi', () => {
     expect(() => assertEngineInstallSupported('claude', 'android')).not.toThrow()
     expect(() => assertEngineInstallSupported('codex', 'android')).not.toThrow()
+    expect(() => assertEngineInstallSupported('codebuddy', 'android')).not.toThrow()
     expect(() => assertEngineInstallSupported('pi', 'android')).toThrowError(/随 APK 预装/)
     // 没预装、也不支持的引擎，不能说成「随 APK 预装」。
     expect(() => assertEngineInstallSupported('goose', 'android')).toThrowError(
@@ -23,9 +24,10 @@ describe('assertEngineInstallSupported — Android 上按引擎判定', () => {
 })
 
 describe('canInstallEngineSeparately — 与"能不能跑"分开的判据', () => {
-  it('android 只放行 claude / codex；pi 与未知引擎拒绝', () => {
+  it('android 只放行 claude / codex / codebuddy；pi 与未知引擎拒绝', () => {
     expect(canInstallEngineSeparately('android', 'claude')).toBe(true)
     expect(canInstallEngineSeparately('android', 'codex')).toBe(true)
+    expect(canInstallEngineSeparately('android', 'codebuddy')).toBe(true)
     // Pi 随 APK 预装：放行会装到 ~/.local/bin/pi，而发现先命中 $PREFIX/bin/pi，
     // 表现为「升级成功但版本没变」。
     expect(canInstallEngineSeparately('android', 'pi')).toBe(false)
