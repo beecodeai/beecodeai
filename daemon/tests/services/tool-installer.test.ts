@@ -51,7 +51,7 @@ function createDependencies(
     arch: 'x64',
     run: vi.fn(async (command: string) => {
       if (command.includes('@tencent-ai/codebuddy-code')) versions.set('codebuddy', '2.1.0')
-      if (command.includes('ccusage@latest')) versions.set('ccusage', '20.0.0')
+      if (command.includes('ccusage@')) versions.set('ccusage', '20.1.2')
       if (command.includes('@anthropic-ai/claude-code')) versions.set('claude', '2.1.0')
       if (command.includes('@openai/codex')) versions.set('codex', '0.160.0')
       if (command.includes('opencode-ai')) versions.set('opencode', '1.18.34')

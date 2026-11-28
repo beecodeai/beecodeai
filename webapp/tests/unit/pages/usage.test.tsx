@@ -141,6 +141,51 @@ describe('用量统计 · Token 用量 Tab', () => {
     expect(screen.getByText('正在安装统计工具…')).toBeInTheDocument()
   })
 
+  it('hides the upgrade button when the Computer cannot install ccusage', async () => {
+    ccusageStatus.mockResolvedValue({
+      installable: false,
+      available: true,
+      version: 'ccusage 20.1.2',
+      installing: false,
+    })
+    useComputerStore.setState({
+      computers: [computer(1, 'Phone', 7, 1)],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    generate.mockReturnValue(new Promise(() => {}))
+
+    await act(async () => {
+      renderPage()
+    })
+
+    expect(await screen.findByText('ccusage v20.1.2')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '安装统计工具' })).not.toBeInTheDocument()
+  })
+
+  it('shows only the unavailable title when ccusage is missing and cannot be installed', async () => {
+    ccusageStatus.mockResolvedValue({ installable: false, available: false, installing: false })
+    useComputerStore.setState({
+      computers: [computer(1, 'Phone', 7, 1)],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    generate.mockReturnValue(new Promise(() => {}))
+
+    await act(async () => {
+      renderPage()
+    })
+
+    expect(await screen.findByText('统计工具不可用')).toBeInTheDocument()
+    expect(
+      screen.queryByText('统计工具随 App 更新。请升级或重新安装 App 后再试。'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '安装统计工具' })).not.toBeInTheDocument()
+  })
+
   it('starts the first report automatically and shows a loading state', async () => {
     useComputerStore.setState({
       computers: [computer(1, 'Workstation', 7, 1)],

@@ -99,7 +99,7 @@ function readSingle(dir, expectedName) {
  * 这里用展开 previous 而不是白名单重建：升级某个 deb 时不该把 bootstrap、proot/sysroot
  * 这些没重算的段丢掉——丢一次 lock 就缺段，下一次 readLock 直接失败。
  */
-export function buildLock(previous, { packages, pi, meilisearch, vision }) {
+export function buildLock(previous, { packages, pi, meilisearch, vision, ccusage, tzdata }) {
 	return {
 		...previous,
 		schemaVersion: 1,
@@ -111,6 +111,8 @@ export function buildLock(previous, { packages, pi, meilisearch, vision }) {
 		pi,
 		meilisearch,
 		vision,
+		...(ccusage ? { ccusage } : {}),
+		...(tzdata ? { tzdata } : {}),
 	}
 }
 
@@ -150,16 +152,26 @@ function main() {
 		...readSingle(join(assetsDir, 'vision'), file),
 	}))
 
+	const ccusageFile = previous.ccusage?.file
+	if (!ccusageFile) throw new Error('现有 lock 缺少 ccusage.file，无法沿用 ccusage 归档名')
+	const ccusage = { ...previous.ccusage, ...readSingle(join(assetsDir, 'ccusage'), ccusageFile) }
+
+	const tzdataFile = previous.tzdata?.file
+	if (!tzdataFile) throw new Error('现有 lock 缺少 tzdata.file，无法沿用 tzdata 包名')
+	const tzdata = { ...previous.tzdata, ...readSingle(join(assetsDir, 'tzdata'), tzdataFile) }
+
 	const lock = buildLock(previous, {
 		packages,
 		pi,
 		meilisearch: { ...meili, ...meiliStat },
 		vision: { ...(previous.vision ?? { version: 'PP-OCRv6', license: 'Apache-2.0' }), models: visionModels },
+		ccusage,
+		tzdata,
 	})
 	const target = join(REPO_ROOT, 'deploy/android-runtime/packages.lock.json')
 	// 与仓库里既有的 2 空格缩进保持一致，否则每次重算都会产生整文件 diff。
 	writeFileSync(target, `${JSON.stringify(lock, null, 2)}\n`)
-	console.log(`已更新 ${target}：deb ${packages.length} 个，Pi ${pi.size} 字节，Meilisearch ${meiliStat.size} 字节，vision 模型 ${visionModels.length} 个`)
+	console.log(`已更新 ${target}：deb ${packages.length} 个，Pi ${pi.size} 字节，ccusage ${ccusage.size} 字节，tzdata ${tzdata.size} 字节，Meilisearch ${meiliStat.size} 字节，vision 模型 ${visionModels.length} 个`)
 }
 
 // 只在直接执行时跑 main：测试要 import buildLock，不能带副作用。

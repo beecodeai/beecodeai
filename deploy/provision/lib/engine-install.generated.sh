@@ -26,7 +26,7 @@ declare -A ENGINE_INSTALL_COMMAND=(
   [kimicode]='curl -fsSL --max-time 60 https://code.kimi.com/kimi-code/install.sh | bash'
   [mimocode]='curl -fsSL --max-time 60 https://mimo.xiaomi.com/install | bash'
   [qwencode]='curl -fsSL --max-time 60 https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest'
-  [ccusage]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@latest'
+  [ccusage]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@20.1.2'
 )
 declare -A ENGINE_COMMAND=(
   [deepseekharness]='dsh'

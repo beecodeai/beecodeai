@@ -9,6 +9,10 @@ Server 运行时 Bun（版本见 `.mise.toml`）按 MIT 分发；完整许可见
 
 手机服务端内置 PP-OCRv6（PaddleOCR）det/rec 模型（Apache-2.0），随 runtime 位于 `usr/share/vision/models/`，许可文本在 `usr/share/licenses/ppocr/LICENSE`。RapidOCR 只用于开发期对照，不进包。
 
+手机服务端内置 ccusage（版本见 `deploy/android-runtime/packages.lock.json`），按 MIT 分发；完整许可文本随 runtime 位于 `usr/share/licenses/ccusage/LICENSE`。
+
+手机服务端内置 IANA 时区数据（Debian `tzdata` 包，公共领域），随 runtime 位于 `usr/share/zoneinfo/`；`TZDIR` 指向该目录。
+
 生成命令：
 
 ```bash

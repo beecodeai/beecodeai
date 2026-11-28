@@ -453,6 +453,8 @@ const UsageTabContent: FC<{
               <p className="mt-3 font-medium">正在安装统计工具…</p>
               <p className="mt-1 text-sm text-muted-foreground">完成后会自动生成本页报告</p>
             </>
+          ) : !ccusageStatus.installable ? (
+            <p className="font-medium">统计工具不可用</p>
           ) : ccusageStatus.error ? (
             <>
               <p className="font-medium">统计工具安装失败</p>
