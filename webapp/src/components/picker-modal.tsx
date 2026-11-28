@@ -78,6 +78,7 @@ interface PickerCommonProps {
     label: string
     onClick: () => void
   }
+  /** 列表上方的附加行；传 content 时不渲染（自定义内容自带结构）。 */
   header?: ReactNode
   /** 选项异步加载中；默认 false（不改变既有选择器行为）。 */
   loading?: boolean
@@ -542,7 +543,7 @@ export function PickerModal({
       >
         {/* Radix 的 virtualRef 类型不接受 null，但运行时允许锚点元素被移除。 */}
         <PopoverAnchor virtualRef={anchorElementRef as unknown as React.RefObject<HTMLElement>} />
-        <PopoverContent className={cn('p-0', content ? 'w-auto' : 'w-80')}>
+        <PopoverContent className="w-80 max-w-[calc(100vw-32px)] p-0">
           {content ? (
             <>
               <div className="shrink-0 px-3 pb-2 pt-3">
@@ -553,7 +554,8 @@ export function PickerModal({
                   </p>
                 )}
               </div>
-              {content}
+              {/* 自定义内容自己不管高度：标题固定，内容区滚动，避免长列表溢出视口。 */}
+              <div className="max-h-[min(80vh,32rem)] overflow-y-auto">{content}</div>
             </>
           ) : (
             <div className="flex max-h-80 min-h-0 flex-col overflow-hidden">
