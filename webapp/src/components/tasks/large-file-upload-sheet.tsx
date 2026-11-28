@@ -6,13 +6,6 @@
  * 关抽屉（下滑 / 遮罩 / 返回 / Esc）不停上传；只有「取消上传」才中止。
  */
 import { Button } from '@/components/ui/button'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
 import { Modal } from '@/components/ui/modal'
 import {
   formatLargeFileUploadError,
@@ -60,48 +53,46 @@ export function LargeFileUploadSheet({
   const showProgress =
     job.status === 'uploading' || job.status === 'retrying' || job.status === 'paused'
   return (
-    <Drawer
+    <Modal
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
-    >
-      <DrawerContent aria-describedby={undefined}>
-        <DrawerHeader className="pb-1 text-center sm:text-center">
-          <DrawerTitle className="text-[17px]">上传大文件</DrawerTitle>
-        </DrawerHeader>
-
-        <div className="mx-4 mt-3 rounded-lg bg-[#F8F8F8] px-3 py-2.5">
-          <div className="break-all text-[13px] leading-5 text-[#1f2937]">{job.filename}</div>
-          <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">{drawerStatusText(job)}</div>
-        </div>
-
-        {showProgress && (
-          <div className="mx-4 mt-3 h-1 overflow-hidden rounded bg-[#eef1f4]">
-            <div
-              className="h-full rounded bg-[#1976d2]"
-              style={{ width: `${largeFileUploadPercent(job)}%` }}
-            />
-          </div>
-        )}
-
-        <DrawerFooter className="pt-3">
+      variant="content"
+      title="上传大文件"
+      bodyClassName="px-0 py-0"
+      footer={
+        <>
           {job.status === 'paused' && (
-            <Button className="h-11 w-full" onClick={onResume}>
+            <Button size="lg" onClick={onResume}>
               继续上传
             </Button>
           )}
           {job.status === 'failed' && (
-            <Button className="h-11 w-full" onClick={onRetry}>
+            <Button size="lg" onClick={onRetry}>
               重试上传
             </Button>
           )}
-          <Button variant="secondary" className="h-11 w-full" onClick={onCancel}>
+          <Button variant="secondary" size="lg" onClick={onCancel}>
             取消上传
           </Button>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
+        </>
+      }
+    >
+      <div className="mx-6 mt-3 rounded-lg bg-[#F8F8F8] px-3 py-2.5">
+        <div className="break-all text-[13px] leading-5 text-[#1f2937]">{job.filename}</div>
+        <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">{drawerStatusText(job)}</div>
+      </div>
+
+      {showProgress && (
+        <div className="mx-6 mt-3 h-1 overflow-hidden rounded bg-[#eef1f4]">
+          <div
+            className="h-full rounded bg-[#1976d2]"
+            style={{ width: `${largeFileUploadPercent(job)}%` }}
+          />
+        </div>
+      )}
+    </Modal>
   )
 }
 
