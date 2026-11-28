@@ -1,8 +1,9 @@
 import { Brain, ChevronRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+
 import { getClient } from '@/services/agent-client'
 import { useUserStore } from '@/services/user-store'
 import { useUserCardStore } from './user-card-store'
@@ -66,21 +67,21 @@ export function UserCardSheet() {
   }
 
   return (
-    <Drawer open={userId !== null} onOpenChange={(open) => !open && close()}>
-      <DrawerContent aria-describedby={undefined}>
-        {user ? (
+    <PickerModal
+      visible={userId !== null}
+      title={user?.displayName ?? '用户名片'}
+      onClose={close}
+      content={
+        user ? (
           <>
-            <DrawerHeader className="pb-2">
-              <div className="flex items-center justify-center gap-2">
-                <DrawerTitle>{user.displayName}</DrawerTitle>
-                {user.isSuperAdmin && (
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                    超级管理员
-                  </span>
-                )}
+            {user.isSuperAdmin && (
+              <div className="flex justify-center px-4 pb-2">
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                  超级管理员
+                </span>
               </div>
-            </DrawerHeader>
-            <div className="px-4 pb-6">
+            )}
+            <div className="px-4 pb-4">
               <InfoRow label="账号" value={user.account} />
               {user.status === 'disabled' && <InfoRow label="状态" value="已停用" destructive />}
               <button
@@ -107,8 +108,7 @@ export function UserCardSheet() {
             </div>
           </>
         ) : (
-          <>
-            <DrawerTitle className="sr-only">用户名片</DrawerTitle>
+          <div className="px-4 pb-4">
             {error ? (
               <StateBlock message="用户资料加载失败" actionLabel="重试" onAction={retry} />
             ) : showLoading ? (
@@ -116,10 +116,10 @@ export function UserCardSheet() {
             ) : (
               <StateBlock message="用户不存在" actionLabel="关闭" onAction={close} />
             )}
-          </>
-        )}
-      </DrawerContent>
-    </Drawer>
+          </div>
+        )
+      }
+    />
   )
 }
 

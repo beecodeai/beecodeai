@@ -238,7 +238,7 @@ export function ProviderSelfTestSheet({
         ) : undefined
       }
     >
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pt-4 pb-6">
+      <div className="min-h-0 flex-1 space-y-3 px-6 pt-4 pb-6">
         {configMissing && !error && (
           <p className="rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
             {configMissing}
