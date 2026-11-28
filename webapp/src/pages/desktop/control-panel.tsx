@@ -4,16 +4,8 @@ import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  Switch,
-} from '@/components/ui'
+import { Button, Switch } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
@@ -1413,37 +1405,34 @@ export function ControlPanel() {
         </div>
       </div>
 
-      <Drawer open={leaveOpen} onOpenChange={setLeaveOpen}>
-        <DrawerContent
-          fitContent
-          hideHandle
-          className="mx-auto w-full max-w-[28rem]"
-          overlayClassName="bg-black/40"
-        >
-          <DrawerHeader>
-            <DrawerTitle>离开当前服务器？</DrawerTitle>
-            <DrawerDescription className="mt-1.5">{leaveDescription}</DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter className="pt-4">
+      <Modal
+        open={leaveOpen}
+        onOpenChange={setLeaveOpen}
+        variant="confirm"
+        busy={busy !== null}
+        title="离开当前服务器？"
+        description={leaveDescription}
+        footer={
+          <>
             <Button
-              variant="outline"
-              className="h-11 w-full border-destructive/50 text-destructive hover:bg-destructive/5"
+              variant="destructive"
+              size="lg"
               disabled={busy !== null}
               onClick={() => void leave()}
             >
               {busy === 'leave' ? <Loader2 className="size-4 animate-spin" /> : '离开当前服务器'}
             </Button>
             <Button
-              variant="secondary"
-              className="h-11 w-full"
+              variant="outline"
+              size="lg"
               disabled={busy !== null}
               onClick={() => setLeaveOpen(false)}
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </div>
   )
 }

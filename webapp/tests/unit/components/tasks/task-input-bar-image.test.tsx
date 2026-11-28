@@ -723,7 +723,8 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(screen.getByTestId('trigger-mention-btn'))
 
     expect(editorMethods.consumeMentionTrigger).not.toHaveBeenCalled()
-    expect(screen.queryByText('@ 团队成员')).not.toBeInTheDocument()
+    // 关闭态仍挂载但 aria-hidden：不应有可访问的对话框
+    expect(screen.queryByRole('dialog', { name: '@ 团队成员' })).toBeNull()
   })
 
   it('open recurring Task 即使暂无 Session 也可打开 Agent Sheet', () => {
@@ -1105,12 +1106,7 @@ describe('TaskInputBar — 回归测试', () => {
     expect(screen.queryByText(/加入/)).not.toBeInTheDocument()
 
     fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() =>
-      expect(document.querySelector('[role="dialog"][data-vaul-drawer]')).toHaveAttribute(
-        'data-state',
-        'closed',
-      ),
-    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     fireEvent.click(document.querySelector('[title="发送（Ctrl/⌘Enter）"]')!)
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(content, undefined, [

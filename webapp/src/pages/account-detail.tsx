@@ -4,15 +4,8 @@ import { useNavigate, useParams } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { errorText } from '@/lib/sdk'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import {
@@ -76,6 +69,9 @@ export function AccountDetail() {
 
   const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
   const [confirmation, setConfirmation] = useState<Confirmation>(null)
+  const [confirming, setConfirming] = useState(false)
+  // 确认弹层里的失败要显示在弹层内：页面主体的 error 会被遮罩挡住，用户只会觉得点了没反应。
+  const [confirmError, setConfirmError] = useState('')
   const [result, setResult] = useState<AccountActionResult | null>(null)
   const [error, setError] = useState('')
 
@@ -151,8 +147,8 @@ export function AccountDetail() {
     const client = getClient()
     if (!client) return
     const { user: target, action } = confirmation
-    setConfirmation(null)
-    setError('')
+    setConfirming(true)
+    setConfirmError('')
     try {
       if (action === 'revoke') {
         await client.user.revokeSessions(target.id)
@@ -166,8 +162,11 @@ export function AccountDetail() {
         await client.user.disable(target.id, action === 'disable')
       }
       await fetchUsers()
+      setConfirmation(null)
     } catch (cause) {
-      setError(friendlyError(cause))
+      setConfirmError(friendlyError(cause))
+    } finally {
+      setConfirming(false)
     }
   }
 
@@ -288,32 +287,53 @@ export function AccountDetail() {
 
       <AccountActionResultDrawer result={result} onClose={() => setResult(null)} />
 
-      <Drawer open={confirmation !== null} onOpenChange={(open) => !open && setConfirmation(null)}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>{confirmation ? confirmationTitle(confirmation.action) : ''}</DrawerTitle>
-            <DrawerDescription className="mt-2">
-              {confirmation
-                ? confirmationDescription(
-                    confirmation.action,
-                    confirmation.user.id === runtime.user?.id,
-                  )
-                : ''}
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={confirmation !== null}
+        onOpenChange={(open) => {
+          if (open) return
+          setConfirmation(null)
+          setConfirmError('')
+        }}
+        variant="confirm"
+        busy={confirming}
+        headerExtra={
+          confirmError ? (
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              {confirmError}
+            </p>
+          ) : undefined
+        }
+        title={confirmation ? confirmationTitle(confirmation.action) : ''}
+        description={
+          confirmation
+            ? confirmationDescription(
+                confirmation.action,
+                confirmation.user.id === runtime.user?.id,
+              )
+            : ''
+        }
+        footer={
+          <>
             <Button
               variant={confirmation?.action === 'disable' ? 'destructive' : 'primary'}
+              disabled={confirming}
               onClick={() => void confirmAction()}
             >
               确认
             </Button>
-            <Button variant="outline" onClick={() => setConfirmation(null)}>
+            <Button
+              variant="outline"
+              disabled={confirming}
+              onClick={() => {
+                setConfirmation(null)
+                setConfirmError('')
+              }}
+            >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

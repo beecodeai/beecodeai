@@ -8,13 +8,7 @@ import {
   type WorkdirFact,
   WorkdirFactSection,
 } from '@/components/chat/session-info-fact-sections'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { GitStatusResult } from '@/lib/schemas/agents-api'
@@ -88,65 +82,69 @@ export function SessionInfoSheet({
   const context = runtimeInfo?.context.status === 'available' ? runtimeInfo.context.value : null
 
   return (
-    <Drawer open={open} onOpenChange={(value) => !value && onClose()}>
-      <DrawerContent className="max-h-[85vh]">
-        <DrawerHeader className="pb-3 text-left">
-          <DrawerTitle>{taskTitle ?? '对话详情'}</DrawerTitle>
-          <DrawerDescription className="mt-1 flex flex-wrap gap-x-2 gap-y-1 break-words text-xs">
-            <span className="min-w-0">{computerName ?? '未知电脑'}</span>
-            <span>·</span>
-            <span className="min-w-0">{agentName ?? '已删除智能体'}</span>
-            {sessionId && (
-              <>
-                <span>·</span>
-                <span>对话 {sessionId}</span>
-              </>
-            )}
-          </DrawerDescription>
-          {sessionReference && (
-            <button
-              type="button"
-              onClick={() => copy(sessionReference)}
-              className="mt-2 inline-flex items-center gap-1 self-start text-xs text-primary"
-            >
-              {copied ? <Check size={12} /> : <Copy size={12} />}
-              {copied ? '已复制' : '复制对话引用'}
-            </button>
+    <Modal
+      open={open}
+      onOpenChange={(value) => !value && onClose()}
+      variant="content"
+      title={taskTitle ?? '对话详情'}
+      description={
+        <span className="flex flex-wrap gap-x-2 gap-y-1 break-words text-xs">
+          <span className="min-w-0">{computerName ?? '未知电脑'}</span>
+          <span>·</span>
+          <span className="min-w-0">{agentName ?? '已删除智能体'}</span>
+          {sessionId && (
+            <>
+              <span>·</span>
+              <span>对话 {sessionId}</span>
+            </>
           )}
-        </DrawerHeader>
-
-        <div className="min-h-0 flex-1 overflow-auto pb-6">
-          <div className="grid grid-cols-3 gap-3 border-t border-border px-4 py-4">
-            <LabeledValue label="电脑状态" value={formatReachability(reachability)} />
-            <LabeledValue label="期望状态" value={formatDesiredState(desiredState)} />
-            <LabeledValue label="观测状态" value={formatLastStatus(lastStatus)} />
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 border-t border-border px-4 py-4">
-            <LabeledValue label="编程引擎" value={runtimeInfo?.runtime ?? '暂无'} />
-            <LabeledValue label="实际模型" value={factValue(runtimeInfo?.model)} />
-            <LabeledValue label="实际推理强度" value={factValue(runtimeInfo?.reasoningEffort)} />
-          </div>
-
-          <ContextUsageSection
-            usage={
-              context
-                ? {
-                    used: context.tokensUsed,
-                    total: context.contextWindow,
-                    left: context.tokensLeft,
-                    percent: context.usagePercent,
-                  }
-                : null
-            }
-            compactionCount={compactionCount}
-          />
-          <ResourceFactSection fact={resourceFact} onRetry={onRetryResource} />
-          <WorkdirFactSection fact={workdirFact} onRetry={onRetryWorkdir} />
-          <GitStatusSection info={gitInfo} message={gitStatusMessage} />
+        </span>
+      }
+      headerExtra={
+        sessionReference ? (
+          <button
+            type="button"
+            onClick={() => copy(sessionReference)}
+            className="mt-2 inline-flex items-center gap-1 self-start text-xs text-primary"
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            {copied ? '已复制' : '复制对话引用'}
+          </button>
+        ) : null
+      }
+      bodyClassName="px-0 py-0"
+    >
+      <div>
+        <div className="grid grid-cols-3 gap-3 px-6 py-4">
+          <LabeledValue label="电脑状态" value={formatReachability(reachability)} />
+          <LabeledValue label="期望状态" value={formatDesiredState(desiredState)} />
+          <LabeledValue label="观测状态" value={formatLastStatus(lastStatus)} />
         </div>
-      </DrawerContent>
-    </Drawer>
+
+        <div className="grid grid-cols-3 gap-3 border-t border-border px-6 py-4">
+          <LabeledValue label="编程引擎" value={runtimeInfo?.runtime ?? '暂无'} />
+          <LabeledValue label="实际模型" value={factValue(runtimeInfo?.model)} />
+          <LabeledValue label="实际推理强度" value={factValue(runtimeInfo?.reasoningEffort)} />
+        </div>
+
+        <ContextUsageSection
+          usage={
+            context
+              ? {
+                  used: context.tokensUsed,
+                  total: context.contextWindow,
+                  left: context.tokensLeft,
+                  percent: context.usagePercent,
+                }
+              : null
+          }
+          compactionCount={compactionCount}
+        />
+        <ResourceFactSection fact={resourceFact} onRetry={onRetryResource} />
+        <WorkdirFactSection fact={workdirFact} onRetry={onRetryWorkdir} />
+        <GitStatusSection info={gitInfo} message={gitStatusMessage} />
+      </div>
+    </Modal>
   )
 }
 

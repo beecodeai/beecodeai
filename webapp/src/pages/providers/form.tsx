@@ -12,15 +12,8 @@ import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
@@ -374,16 +367,14 @@ export function ProviderForm() {
         modelIds={models.map((model) => model.id)}
         onOpenComputers={handleOpenComputers}
       />
-      <Drawer open={leaveConfirmOpen} onOpenChange={setLeaveConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader className="space-y-1 text-left">
-            <DrawerTitle>离开当前页面？</DrawerTitle>
-            <DrawerDescription>当前修改尚未保存，离开后会丢失。</DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
-            <Button variant="outline" size="lg" onClick={() => setLeaveConfirmOpen(false)}>
-              取消
-            </Button>
+      <Modal
+        open={leaveConfirmOpen}
+        onOpenChange={setLeaveConfirmOpen}
+        variant="confirm"
+        title="离开当前页面？"
+        description="当前修改尚未保存，离开后会丢失。"
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -394,32 +385,23 @@ export function ProviderForm() {
             >
               仍然离开
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button variant="outline" size="lg" onClick={() => setLeaveConfirmOpen(false)}>
+              取消
+            </Button>
+          </>
+        }
+      />
       {isEdit && (
-        <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
-          <DrawerContent>
-            <DrawerHeader className="text-left">
-              <DrawerTitle className="break-words leading-snug">删除「{detail?.name}」</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">
-                删除后，此模型配置不再显示，API Key 会被清空；引用它的智能体
-                会保留原配置，并在下次启动时失败。
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="px-4">
-              <DeletionImpactList
-                loading={impactLoading}
-                error={impactError}
-                sections={[
-                  {
-                    title: '引用此模型的智能体',
-                    items: id ? agentsAffectedByProvider(id, agents) : [],
-                  },
-                ]}
-              />
-            </div>
-            <DrawerFooter>
+        <Modal
+          open={deleteSheetOpen}
+          onOpenChange={setDeleteSheetOpen}
+          variant="confirm"
+          busy={deleting}
+          title={`删除「${detail?.name}」`}
+          description="删除后，此模型配置不再显示，API Key 会被清空；引用它的智能体会保留原配置，并在下次启动时失败。"
+          bodyClassName="px-0 pb-0"
+          footer={
+            <>
               <Button
                 variant="destructive"
                 size="lg"
@@ -429,29 +411,36 @@ export function ProviderForm() {
                 {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
                 {deleting ? '删除中…' : '删除'}
               </Button>
-            </DrawerFooter>
-          </DrawerContent>
-        </Drawer>
+              <Button variant="outline" size="lg" onClick={() => setDeleteSheetOpen(false)}>
+                取消
+              </Button>
+            </>
+          }
+        >
+          <DeletionImpactList
+            loading={impactLoading}
+            error={impactError}
+            sections={[
+              {
+                title: '引用此模型的智能体',
+                items: id ? agentsAffectedByProvider(id, agents) : [],
+              },
+            ]}
+          />
+        </Modal>
       )}
-      <Drawer open={saveImpactOpen} onOpenChange={setSaveImpactOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle className="break-words leading-snug">
-              保存模型配置「{detail?.name}」
-            </DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              保存后以下智能体的模型配置会失效（显示配置不可用），需要重新选择模型。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4">
-            <DeletionImpactList
-              loading={false}
-              error=""
-              sections={[{ title: '引用被移除模型的智能体', items: saveImpactAgents }]}
-            />
-          </div>
-          <DrawerFooter>
+      <Modal
+        open={saveImpactOpen}
+        onOpenChange={setSaveImpactOpen}
+        variant="confirm"
+        busy={saving}
+        title={`保存模型配置「${detail?.name ?? ''}」`}
+        description="保存后以下智能体的模型配置会失效（显示配置不可用），需要重新选择模型。"
+        bodyClassName="px-0 py-0"
+        footer={
+          <>
             <Button
+              variant="primary"
               size="lg"
               onClick={() => {
                 setSaveImpactOpen(false)
@@ -462,9 +451,25 @@ export function ProviderForm() {
               {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               确认保存
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button
+              variant="outline"
+              size="lg"
+              disabled={saving}
+              onClick={() => setSaveImpactOpen(false)}
+            >
+              取消
+            </Button>
+          </>
+        }
+      >
+        <div className="px-6 pt-4 pb-6">
+          <DeletionImpactList
+            loading={false}
+            error=""
+            sections={[{ title: '引用被移除模型的智能体', items: saveImpactAgents }]}
+          />
+        </div>
+      </Modal>
     </PageLayout>
   )
 }

@@ -47,8 +47,8 @@ export interface InlineAttachmentPreviewItem {
 }
 
 export interface InlineAttachmentActions {
-  /** 点内容：图片看原图、文件走预览 / 下载面板 */
-  onPreview: (item: InlineAttachmentPreviewItem) => void
+  /** 点内容：图片看原图、文件走预览 / 下载面板；anchor 是点中的元素（桌面操作面板用它定位） */
+  onPreview: (item: InlineAttachmentPreviewItem, anchor?: HTMLElement | null) => void
   /** 点失败的整条：重试同一个 File。返回 false 表示文件已不在（调用方删掉这一项） */
   onRetry: (key: string) => boolean
   /** 节点消失（退格 / 清空 / 撤销）：中止在途上传、释放 File */
@@ -152,7 +152,7 @@ function ClickableBody({
 }: {
   className: string
   label?: string
-  onActivate: () => void
+  onActivate: (event: React.MouseEvent<HTMLElement>) => void
   children: React.ReactNode
 }) {
   return (
@@ -165,7 +165,7 @@ function ClickableBody({
       onClick={(event) => {
         event.preventDefault()
         event.stopPropagation()
-        onActivate()
+        onActivate(event)
       }}
     >
       {children}
@@ -243,15 +243,18 @@ function InlineAttachmentImageView({
       <ClickableBody
         className="inline-attachment-image-body"
         label={attrs.name || '图片'}
-        onActivate={() => {
+        onActivate={(event) => {
           if (!displayUrl || !src) return
-          actions.current?.onPreview({
-            src,
-            name: attrs.name,
-            type: 'image',
-            url: displayUrl,
-            key: attrs.key ?? undefined,
-          })
+          actions.current?.onPreview(
+            {
+              src,
+              name: attrs.name,
+              type: 'image',
+              url: displayUrl,
+              key: attrs.key ?? undefined,
+            },
+            event.currentTarget,
+          )
         }}
       >
         {displayUrl ? (
@@ -338,9 +341,12 @@ function InlineAttachmentFileView({
       <ClickableBody
         className="inline-attachment-file-body"
         label={attrs.name}
-        onActivate={() => {
+        onActivate={(event) => {
           if (!attrs.src) return
-          actions.current?.onPreview({ src: attrs.src, name: attrs.name, type: 'file' })
+          actions.current?.onPreview(
+            { src: attrs.src, name: attrs.name, type: 'file' },
+            event.currentTarget,
+          )
         }}
       >
         {icon}

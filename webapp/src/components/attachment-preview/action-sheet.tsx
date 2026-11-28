@@ -1,10 +1,14 @@
 import type { LucideIcon } from 'lucide-react'
 import { Check, Copy, Download, ExternalLink, Eye, Mail, Phone } from 'lucide-react'
+import { useRef } from 'react'
 import { toast } from 'sonner'
 import { getFileIcon } from '@/components/tasks/attachment-utils'
 import { Button } from '@/components/ui'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import { Modal } from '@/components/ui/modal'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { useIsDesktop } from '@/hooks/use-media-query'
 import { errorText } from '@/lib/sdk'
 import { enqueueDownload, extractFilename } from '@/plugins/file-download'
 import { getFileResourceUrl } from '@/utils/file-resource-url'
@@ -34,6 +38,14 @@ const COPY_ACTIONS = new Set<ActionSheetAction>([
   'copy-phone',
 ])
 
+/**
+ * 操作面板的外壳：
+ * - sheet：手机底部抽屉（现状）；
+ * - menu：桌面贴着触发元素的浮层；
+ * - dialog：桌面程序化打开、没有触发元素时的居中对话框（标题由 Modal 渲染）。
+ */
+type SheetVariant = 'sheet' | 'menu' | 'dialog'
+
 function copyTextFor(target: ActionSheetTarget, action: ActionSheetAction): string {
   if (action === 'copy-email')
     return target.kind === 'link' ? target.href.replace(/^mailto:/i, '').split('?')[0] : ''
@@ -46,10 +58,20 @@ function copyTextFor(target: ActionSheetTarget, action: ActionSheetAction): stri
   return target.kind === 'link' ? target.href : target.attachmentSrc
 }
 
-/** App 级单例操作 Sheet：链接分流、文件预览/下载/复制、只读复制。 */
+/**
+ * App 级单例操作面板：链接分流、文件预览/下载/复制、只读复制。
+ *
+ * 桌面贴着被点的链接 / 文件行展开浮层；程序化打开（无法预览的文件自动分流，没有触发元素）
+ * 用居中对话框；手机仍是底部抽屉。
+ */
 export function ActionSheet() {
   const target = useActionSheetStore((state) => state.target)
+  const anchor = useActionSheetStore((state) => state.anchor)
   const close = useActionSheetStore((state) => state.close)
+  const desktop = useIsDesktop()
+  const anchorRef = useRef<HTMLElement | null>(null)
+  anchorRef.current = anchor
+
   // 文件的「复制链接」是签名 URL，与「复制引用 / 链接 href」分开维护「已复制」，避免互相点亮。
   const { copy, copied } = useClipboard()
   const { copy: copyFileLink, copied: copiedFileLink } = useClipboard()
@@ -94,26 +116,97 @@ export function ActionSheet() {
     }
   }
 
+  const dialogTitle =
+    target?.kind === 'file'
+      ? '文件操作'
+      : target?.kind === 'link'
+        ? target.label?.trim() || '链接'
+        : ''
+
+  const body = (variant: SheetVariant) => (
+    <>
+      {target?.kind === 'link' && (
+        <LinkSheetBody
+          target={target}
+          variant={variant}
+          runAction={runAction}
+          isCopied={isCopied}
+        />
+      )}
+      {target?.kind === 'file' && (
+        <FileSheetBody
+          target={target}
+          variant={variant}
+          runAction={runAction}
+          isCopied={isCopied}
+        />
+      )}
+    </>
+  )
+
+  // 桌面：有触发元素就贴着它展开；没有触发元素（程序化打开）用居中对话框，不用 bottom sheet。
+  if (desktop && anchor) {
+    return (
+      <Popover
+        open={target !== null}
+        onOpenChange={(open) => {
+          if (!open) close()
+        }}
+      >
+        {/* Radix 的 virtualRef 类型不接受 null，但运行时允许触发元素被移除。 */}
+        <PopoverAnchor virtualRef={anchorRef as unknown as React.RefObject<HTMLElement>} />
+        <PopoverContent className="w-64 p-1">{target && body('menu')}</PopoverContent>
+      </Popover>
+    )
+  }
+
+  if (desktop) {
+    return (
+      <Modal
+        open={target !== null}
+        onOpenChange={(open) => {
+          if (!open) close()
+        }}
+        variant="content"
+        title={dialogTitle}
+        className="max-w-md"
+      >
+        {target && body('dialog')}
+      </Modal>
+    )
+  }
+
   return (
     <Drawer open={target !== null} onOpenChange={(open) => !open && close()}>
-      <DrawerContent aria-describedby={undefined}>
-        {target?.kind === 'link' && (
-          <LinkSheetBody target={target} runAction={runAction} isCopied={isCopied} />
-        )}
-        {target?.kind === 'file' && (
-          <FileSheetBody target={target} runAction={runAction} isCopied={isCopied} />
-        )}
-      </DrawerContent>
+      <DrawerContent aria-describedby={undefined}>{target && body('sheet')}</DrawerContent>
     </Drawer>
+  )
+}
+
+function SheetTitle({ variant, title }: { variant: SheetVariant; title: string }) {
+  if (variant === 'sheet') {
+    return (
+      <DrawerHeader className="pb-2">
+        <DrawerTitle className="truncate text-center">{title}</DrawerTitle>
+      </DrawerHeader>
+    )
+  }
+  if (variant === 'dialog') return null
+  return (
+    <div className="px-3 pb-1 pt-2">
+      <h3 className="truncate text-[13px] font-semibold text-foreground">{title}</h3>
+    </div>
   )
 }
 
 function LinkSheetBody({
   target,
+  variant,
   runAction,
   isCopied,
 }: {
   target: Extract<ActionSheetTarget, { kind: 'link' }>
+  variant: SheetVariant
   runAction: (action: ActionSheetAction) => void
   isCopied: (action: ActionSheetAction) => boolean
 }) {
@@ -122,10 +215,14 @@ function LinkSheetBody({
   if (target.actions.length === 1 && target.actions[0] === 'copy-link') {
     return (
       <>
-        <DrawerHeader className="pb-2">
-          <DrawerTitle className="truncate text-center">{title}</DrawerTitle>
-        </DrawerHeader>
-        <div className="flex items-center gap-3 px-4 pb-4">
+        <SheetTitle variant={variant} title={title} />
+        <div
+          className={
+            variant === 'sheet'
+              ? 'flex items-center gap-3 px-4 pb-4'
+              : 'flex items-center gap-3 px-3 py-2'
+          }
+        >
           <span className="min-w-0 flex-1 break-all text-sm text-muted-foreground">
             {target.href}
           </span>
@@ -144,39 +241,59 @@ function LinkSheetBody({
 
   return (
     <>
-      <DrawerHeader className="pb-2">
-        <DrawerTitle className="truncate text-center">{title}</DrawerTitle>
-      </DrawerHeader>
-      <div className="mx-4 mb-3 rounded-lg bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground">
+      <SheetTitle variant={variant} title={title} />
+      <div
+        className={
+          variant === 'sheet'
+            ? 'mx-4 mb-3 rounded-lg bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground'
+            : 'mx-1 mb-1 rounded-lg bg-muted/30 px-3 py-2 text-[12px] break-all text-muted-foreground'
+        }
+      >
         {target.href}
       </div>
-      <ActionList actions={target.actions} runAction={runAction} isCopied={isCopied} />
+      <ActionList
+        actions={target.actions}
+        variant={variant === 'sheet' ? 'sheet' : 'menu'}
+        runAction={runAction}
+        isCopied={isCopied}
+      />
     </>
   )
 }
 
 function FileSheetBody({
   target,
+  variant,
   runAction,
   isCopied,
 }: {
   target: Extract<ActionSheetTarget, { kind: 'file' }>
+  variant: SheetVariant
   runAction: (action: ActionSheetAction) => void
   isCopied: (action: ActionSheetAction) => boolean
 }) {
   const Icon = getFileIcon(target.filename)
   return (
     <>
-      <DrawerHeader className="pb-2">
-        <DrawerTitle className="text-center">文件操作</DrawerTitle>
-      </DrawerHeader>
-      <div className="flex items-center gap-3 px-4 py-3">
+      <SheetTitle variant={variant} title="文件操作" />
+      <div
+        className={
+          variant === 'sheet'
+            ? 'flex items-center gap-3 px-4 py-3'
+            : 'flex items-center gap-3 px-3 py-2'
+        }
+      >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
           <Icon className="size-5 text-primary" aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1 break-all text-[15px]">{target.filename}</span>
       </div>
-      <ActionList actions={target.actions} runAction={runAction} isCopied={isCopied} />
+      <ActionList
+        actions={target.actions}
+        variant={variant === 'sheet' ? 'sheet' : 'menu'}
+        runAction={runAction}
+        isCopied={isCopied}
+      />
     </>
   )
 }
@@ -193,16 +310,42 @@ function primaryAction(actions: ActionSheetAction[]): ActionSheetAction {
 
 function ActionList({
   actions,
+  variant,
   runAction,
   isCopied,
 }: {
   actions: ActionSheetAction[]
+  variant: 'sheet' | 'menu'
   runAction: (action: ActionSheetAction) => void
   isCopied: (action: ActionSheetAction) => boolean
 }) {
   const primary = primaryAction(actions)
   // 主按钮在前、次要按钮在后（同一判据 primaryAction 只留一处）
   const ordered = [primary, ...actions.filter((action) => action !== primary)]
+
+  if (variant === 'menu') {
+    return (
+      <div className="flex flex-col gap-0.5 px-1 pb-1">
+        {ordered.map((action) => {
+          const { label, Icon } = ACTION_META[action]
+          const isCopy = COPY_ACTIONS.has(action)
+          const copied = isCopied(action)
+          return (
+            <button
+              key={action}
+              type="button"
+              onClick={() => runAction(action)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[14px] text-foreground transition-colors hover:bg-muted [&_svg]:shrink-0"
+            >
+              {isCopy && copied ? <Check size={16} /> : <Icon size={16} />}
+              <span className="min-w-0 flex-1 truncate">{isCopy && copied ? '已复制' : label}</span>
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-2 px-4 pb-4">
       {ordered.map((action) => {

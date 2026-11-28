@@ -1,13 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Modal } from '@/components/ui/modal'
 import { useReadOnlyNoticeStore } from '@/services/read-only-notice-store'
 
 /**
@@ -24,7 +17,7 @@ export function ReadOnlyNoticeDialog() {
   const showQr = qrImageUrl !== null && !qrFailed
 
   return (
-    <Dialog
+    <Modal
       open={open}
       onOpenChange={(next) => {
         if (!next) {
@@ -32,43 +25,34 @@ export function ReadOnlyNoticeDialog() {
           setQrFailed(false)
         }
       }}
+      variant="confirm"
+      title="这是只读演示账号"
+      description="只能浏览，不能发评论、建任务或修改。"
+      className="max-w-[326px]"
+      bodyClassName="px-6 pt-0 text-center"
+      footer={
+        <Button className="w-full" onClick={close}>
+          好的
+        </Button>
+      }
     >
-      <DialogContent className="max-w-[326px] rounded-[18px] p-0">
-        <div className="px-6 pt-6 pb-5 text-center">
-          <DialogHeader className="space-y-0">
-            <DialogTitle className="text-[18px] font-bold tracking-wide">
-              这是只读演示账号
-            </DialogTitle>
-            <DialogDescription className="mt-2.5 text-[13.5px] leading-relaxed text-muted-foreground">
-              只能浏览，不能发评论、建任务或修改。
-            </DialogDescription>
-          </DialogHeader>
-
-          {showQr && (
-            <div className="mt-5">
-              <p className="text-[15px] font-bold text-foreground">想用自己的任务试一试？</p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-                扫码加微信，备注「艺爪编程」
-                <br />
-                免费领取一个试用账号。
-              </p>
-              <img
-                src={qrImageUrl}
-                alt="微信二维码"
-                className="mx-auto mt-3.5 h-[150px] w-[150px] rounded-xl border border-border object-contain"
-                onError={() => setQrFailed(true)}
-              />
-              <p className="mt-1.5 text-[11.5px] text-muted-foreground/70">微信扫一扫</p>
-            </div>
-          )}
-
-          <DialogFooter className="mt-5 block">
-            <Button className="w-full" onClick={close}>
-              好的
-            </Button>
-          </DialogFooter>
+      {showQr && (
+        <div className="mt-2">
+          <p className="text-[15px] font-bold text-foreground">想用自己的任务试一试？</p>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+            扫码加微信，备注「艺爪编程」
+            <br />
+            免费领取一个试用账号。
+          </p>
+          <img
+            src={qrImageUrl}
+            alt="微信二维码"
+            className="mx-auto mt-3.5 h-[150px] w-[150px] rounded-xl border border-border object-contain"
+            onError={() => setQrFailed(true)}
+          />
+          <p className="mt-1.5 text-[11.5px] text-muted-foreground/70">微信扫一扫</p>
         </div>
-      </DialogContent>
-    </Dialog>
+      )}
+    </Modal>
   )
 }

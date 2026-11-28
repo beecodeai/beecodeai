@@ -30,15 +30,8 @@ import {
 } from '@/components/memory/presentation'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type { MemoryChild, MemoryGetResult } from '@/lib/schemas/memories-api'
 import { getClient } from '@/services/agent-client'
 import { parsePositiveIdParam } from '@/utils/task-id'
@@ -326,15 +319,15 @@ export function MemoryDetailPage() {
         </div>
       </div>
 
-      <Drawer open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>
-              {entry?.kind === 'reinforce' ? '删除这条强化？' : '删除这条记忆？'}
-            </DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">{deleteDescription}</DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        variant="confirm"
+        busy={deleting}
+        title={entry?.kind === 'reinforce' ? '删除这条强化？' : '删除这条记忆？'}
+        description={deleteDescription}
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -344,16 +337,16 @@ export function MemoryDetailPage() {
               {deleting ? '删除中…' : '删除'}
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               size="lg"
               onClick={() => setConfirmOpen(false)}
               disabled={deleting}
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

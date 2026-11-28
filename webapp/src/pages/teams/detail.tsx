@@ -7,19 +7,8 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { RepoTypeIcon, TYPE_ICON_COLOR } from '@/components/repo-type-icon'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  FormCard,
-  FormField,
-  Input,
-  Textarea,
-} from '@/components/ui'
+import { Button, FormCard, FormField, Input, Textarea } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { canGovernTeam } from '@/lib/permissions'
 import { repoSourceLabel } from '@/lib/repo-source'
 import type { TeamResponse } from '@/lib/schemas/teams-api'
@@ -382,20 +371,22 @@ export function TeamDetail() {
         emptyText="没有可选的用户"
       />
 
-      <Drawer open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>删除团队「{team?.name ?? ''}」</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复。团队下有代码库时不能删除。
-            </DrawerDescription>
-          </DrawerHeader>
-          {deleteBlocked ? (
-            <p className="px-4 pb-2 text-sm text-muted-foreground">
+      <Modal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        variant="confirm"
+        busy={deleting}
+        title={`删除团队「${team?.name ?? ''}」`}
+        description="删除后无法恢复。团队下有代码库时不能删除。"
+        headerExtra={
+          deleteBlocked ? (
+            <p className="mt-2 text-sm text-muted-foreground">
               仍有 {deleteBlockedReason}，不能删除；请先迁移或处理。
             </p>
-          ) : null}
-          <DrawerFooter>
+          ) : null
+        }
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -407,19 +398,19 @@ export function TeamDetail() {
             <Button variant="outline" size="lg" onClick={() => setDeleteOpen(false)}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
 
-      <Drawer open={exitOpen} onOpenChange={setExitOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>退出团队「{team?.name ?? ''}」</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              退出后你将失去该团队代码库、任务、凭证和记忆的访问权；可以请负责人重新邀请。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={exitOpen}
+        onOpenChange={setExitOpen}
+        variant="confirm"
+        busy={removing}
+        title={`退出团队「${team?.name ?? ''}」`}
+        description="退出后你将失去该团队代码库、任务、凭证和记忆的访问权；可以请负责人重新邀请。"
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -431,9 +422,9 @@ export function TeamDetail() {
             <Button variant="outline" size="lg" onClick={() => setExitOpen(false)}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

@@ -18,20 +18,8 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  FormCard,
-  FormField,
-  Input,
-  Switch,
-  Textarea,
-} from '@/components/ui'
+import { Button, FormCard, FormField, Input, Switch, Textarea } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { canDeleteCredential, canManageCredential } from '@/lib/permissions'
 import { errorText } from '@/lib/sdk'
 import { isSdkError } from '@/lib/sdk/errors'
@@ -681,39 +669,35 @@ export function CredentialForm() {
         emptyText="你还没有加入任何团队"
       />
 
-      <Drawer
+      <Modal
         open={confirmOpen}
         onOpenChange={(open) => {
           if (!open) cancelLeave()
         }}
-      >
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>有未保存的改动，确定离开吗？</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              离开后本次修改不会保存。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+        variant="confirm"
+        title="有未保存的改动，确定离开吗？"
+        description="离开后本次修改不会保存。"
+        footer={
+          <>
             <Button variant="destructive" size="lg" onClick={confirmLeave}>
               离开
             </Button>
             <Button variant="outline" size="lg" onClick={cancelLeave}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
 
-      <Drawer open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>删除「{name || '凭证'}」</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复；用到它的任务下次运行会拿不到。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        variant="confirm"
+        busy={deleting}
+        title={`删除「${name || '凭证'}」`}
+        description="删除后无法恢复；用到它的任务下次运行会拿不到。"
+        footer={
+          <>
             <Button
               variant="destructive"
               size="lg"
@@ -723,9 +707,17 @@ export function CredentialForm() {
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => setDeleteOpen(false)}
+              disabled={deleting}
+            >
+              取消
+            </Button>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

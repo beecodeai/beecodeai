@@ -39,13 +39,19 @@ export type ActionSheetTarget = FileActionSheetTarget | LinkActionSheetTarget
 
 interface ActionSheetState {
   target: ActionSheetTarget | null
-  request: (target: ActionSheetTarget) => void
+  /**
+   * 触发元素：桌面用它在旁边展开浮层（贴着被点的链接 / 文件行）。
+   * 程序化打开（如无法预览的文件自动分流）没有触发元素，桌面退回居中对话框。
+   */
+  anchor: HTMLElement | null
+  request: (target: ActionSheetTarget, anchor?: HTMLElement | null) => void
   close: () => void
 }
 
 /** App 级单例：所有 Markdown 链接 / 文件的点击分流都汇到这里，APP 与 Web 共用。 */
 export const useActionSheetStore = create<ActionSheetState>((set) => ({
   target: null,
-  request: (target) => set({ target }),
-  close: () => set({ target: null }),
+  anchor: null,
+  request: (target, anchor = null) => set({ target, anchor }),
+  close: () => set({ target: null, anchor: null }),
 }))

@@ -4,16 +4,8 @@ import { useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  FormCard,
-} from '@/components/ui'
+import { Button, FormCard } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import type { ProgramTokenSummary } from '@/lib/sdk/modules/program-token.js'
@@ -193,29 +185,29 @@ export function ProgramTokenDetail() {
         )}
       </main>
 
-      <Drawer open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>删除程序令牌？</DrawerTitle>
-            <DrawerDescription>
-              使用这个令牌的程序会被立即拒绝；已经写入的任务和评论不受影响。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
-              取消
-            </Button>
+      <Modal
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        variant="confirm"
+        busy={revoking}
+        title="删除程序令牌？"
+        description="使用这个令牌的程序会被立即拒绝；已经写入的任务和评论不受影响。"
+        footer={
+          <>
             <Button
-              variant="outline"
-              className="border-destructive/40 text-destructive"
+              variant="destructive"
+              size="lg"
               disabled={revoking}
               onClick={() => void revoke()}
             >
               {revoking ? '删除中…' : '删除程序令牌'}
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button variant="outline" size="lg" onClick={() => setConfirmOpen(false)}>
+              取消
+            </Button>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

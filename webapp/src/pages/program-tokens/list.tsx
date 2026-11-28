@@ -3,16 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-} from '@/components/ui'
+import { Button, Input } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { errorText } from '@/lib/sdk'
 import type { ProgramTokenSummary } from '@/lib/sdk/modules/program-token.js'
 import { getClient } from '@/services/agent-client'
@@ -155,32 +147,17 @@ export function ProgramTokensList() {
         )}
       </main>
 
-      <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
-        <DialogContent className="top-[12%] w-[calc(100%_-_2rem)] max-w-sm translate-y-0">
-          <DialogHeader className="space-y-2">
-            <DialogTitle>新建程序令牌</DialogTitle>
-            <DialogDescription>名称用来区分是哪段程序在调用。</DialogDescription>
-          </DialogHeader>
-          <div className="mt-4">
-            <Input
-              aria-label="名称"
-              autoFocus
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value)
-                if (createError !== null) setCreateError(null)
-              }}
-              placeholder="例如：GitHub 消息轮询"
-              maxLength={100}
-              error={createError ?? undefined}
-              onKeyDown={(event) => {
-                // 中文输入法选词时的 Enter 不是提交。
-                if (event.nativeEvent.isComposing) return
-                if (event.key === 'Enter') void create()
-              }}
-            />
-          </div>
-          <DialogFooter className="mt-4 gap-2">
+      <Modal
+        open={createOpen}
+        onOpenChange={handleCreateOpenChange}
+        variant="edit"
+        busy={creating}
+        title="新建程序令牌"
+        description="名称用来区分是哪段程序在调用。"
+        className="max-w-sm"
+        bodyClassName="pt-4"
+        footer={
+          <>
             <Button variant="outline" size="lg" disabled={creating} onClick={closeCreate}>
               取消
             </Button>
@@ -193,9 +170,27 @@ export function ProgramTokensList() {
               {creating && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {creating ? '创建中…' : '创建'}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        <Input
+          aria-label="名称"
+          autoFocus
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value)
+            if (createError !== null) setCreateError(null)
+          }}
+          placeholder="例如：GitHub 消息轮询"
+          maxLength={100}
+          error={createError ?? undefined}
+          onKeyDown={(event) => {
+            // 中文输入法选词时的 Enter 不是提交。
+            if (event.nativeEvent.isComposing) return
+            if (event.key === 'Enter') void create()
+          }}
+        />
+      </Modal>
     </PageLayout>
   )
 }

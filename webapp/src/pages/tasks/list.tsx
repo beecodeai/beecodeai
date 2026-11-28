@@ -39,7 +39,9 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { useIsDesktop } from '@/hooks/use-media-query'
 import { useMyComputers } from '@/hooks/use-my-computers'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts'
 import { isRepoSelectable } from '@/lib/repo-source.js'
@@ -173,6 +175,7 @@ export function TaskList() {
     [myComputers.computers, healthByComputerId, connectionStatus],
   )
 
+  const desktop = useIsDesktop()
   const teams = useTeamStore((s) => s.teams)
   const activeTeamId = useTeamStore((s) => s.activeTeamId)
   const setActiveTeam = useTeamStore((s) => s.setActiveTeam)
@@ -303,73 +306,107 @@ ${errorDetail || '无详细信息'}`
     void copy(text)
   }, [error, errorDetail, copy])
 
+  // 团队列表内容是同一份：桌面浮层用紧凑行，手机抽屉用列表行。
+  const renderTeamRows = (variant: 'menu' | 'sheet') =>
+    switchableTeams.map((team) => {
+      const count =
+        team.id < 0
+          ? getTeamTaskCount(team.id, taskById, currentUserId)
+          : (teamCounts.get(team.id) ?? 0)
+      const isActive = team.id === activeTeamId
+      return (
+        <button
+          type="button"
+          key={team.id}
+          className={
+            variant === 'menu'
+              ? 'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[14px] transition-colors hover:bg-muted'
+              : 'flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-accent'
+          }
+          onClick={() => handleSelectTeam(team.id)}
+        >
+          <span className="flex items-center gap-2">
+            {isActive ? (
+              <Check size={16} className="text-primary" />
+            ) : (
+              <span className={variant === 'menu' ? 'w-4' : 'w-[18px]'} />
+            )}
+            <span className={isActive ? 'font-semibold text-foreground' : 'text-foreground'}>
+              {team.name}
+            </span>
+          </span>
+          <span className="text-sm text-muted-foreground">{count}</span>
+        </button>
+      )
+    })
+
   return (
     <div className="flex-1 overflow-auto bg-[#f2f3f5]">
       {/* 标题栏 */}
       <div className="sticky top-0 z-10 bg-background px-4 py-3 border-b border-border">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>
-              <DrawerTrigger asChild>
-                <button
-                  type="button"
-                  className="flex items-center gap-1 hover:opacity-80 transition-opacity"
-                >
-                  <h1 className="text-[18px] font-bold text-foreground">{activeTeamName}</h1>
-                  <ChevronDown size={18} className="text-muted-foreground" />
-                </button>
-              </DrawerTrigger>
-              <DrawerContent>
-                <DrawerTitle className="sr-only">切换团队</DrawerTitle>
-                <DrawerDescription className="sr-only">选择一个团队查看对应任务</DrawerDescription>
-                <div className="min-h-0 flex-1 overflow-auto">
-                  {switchableTeams.map((team) => {
-                    const count =
-                      team.id < 0
-                        ? getTeamTaskCount(team.id, taskById, currentUserId)
-                        : (teamCounts.get(team.id) ?? 0)
-                    const isActive = team.id === activeTeamId
-                    return (
-                      <button
-                        type="button"
-                        key={team.id}
-                        className="flex items-center justify-between w-full px-4 py-3 text-left hover:bg-accent transition-colors"
-                        onClick={() => handleSelectTeam(team.id)}
-                      >
-                        <div className="flex items-center gap-3">
-                          {isActive ? (
-                            <Check size={18} className="text-primary" />
-                          ) : (
-                            <span className="w-[18px]" />
-                          )}
-                          <span
-                            className={
-                              isActive ? 'font-semibold text-foreground' : 'text-foreground'
-                            }
-                          >
-                            {team.name}
-                          </span>
-                        </div>
-                        <span className="text-sm text-muted-foreground">{count}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-                <DrawerFooter>
-                  <Button
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => {
-                      setDrawerOpen(false)
-                      navigate('/teams/create')
-                    }}
+            {desktop ? (
+              <Popover open={drawerOpen} onOpenChange={setDrawerOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 hover:opacity-80 transition-opacity"
                   >
-                    <Plus size={16} className="mr-2" />
-                    创建团队
-                  </Button>
-                </DrawerFooter>
-              </DrawerContent>
-            </Drawer>
+                    <h1 className="text-[18px] font-bold text-foreground">{activeTeamName}</h1>
+                    <ChevronDown size={18} className="text-muted-foreground" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-64 p-0">
+                  <div className="max-h-72 overflow-auto py-1">{renderTeamRows('menu')}</div>
+                  <div className="border-t border-border p-1">
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-2 text-[14px] text-foreground transition-colors hover:bg-muted"
+                      onClick={() => {
+                        setDrawerOpen(false)
+                        navigate('/teams/create')
+                      }}
+                    >
+                      <Plus size={16} />
+                      创建团队
+                    </button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>
+                <DrawerTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 hover:opacity-80 transition-opacity"
+                  >
+                    <h1 className="text-[18px] font-bold text-foreground">{activeTeamName}</h1>
+                    <ChevronDown size={18} className="text-muted-foreground" />
+                  </button>
+                </DrawerTrigger>
+                <DrawerContent>
+                  <DrawerTitle className="sr-only">切换团队</DrawerTitle>
+                  <DrawerDescription className="sr-only">
+                    选择一个团队查看对应任务
+                  </DrawerDescription>
+                  <div className="min-h-0 flex-1 overflow-auto">{renderTeamRows('sheet')}</div>
+                  <DrawerFooter>
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={() => {
+                        setDrawerOpen(false)
+                        navigate('/teams/create')
+                      }}
+                    >
+                      <Plus size={16} className="mr-2" />
+                      创建团队
+                    </Button>
+                  </DrawerFooter>
+                </DrawerContent>
+              </Drawer>
+            )}
             <ConnectionStatusText status={connectionStatus} />
             {systemHealth && (
               <button

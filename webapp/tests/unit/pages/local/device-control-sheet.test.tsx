@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { consumeOverlayBack } from '@/navigation/overlay-back'
 import { DeviceControlSheet } from '@/pages/local/device-control-sheet'
 
 /**
@@ -21,10 +22,6 @@ vi.mock('@/services/local-runtime', () => ({
     pairAdb: mocks.pairAdb,
     openDeveloperSettings: mocks.openDeveloperSettings,
   },
-}))
-
-vi.mock('@/navigation/overlay-back', () => ({
-  pushOverlayBackHandler: () => () => undefined,
 }))
 
 const adb = { state: 'disconnected' as const, detail: '' }
@@ -114,6 +111,22 @@ describe('DeviceControlSheet', () => {
     expect(pairButton).toBeEnabled()
     fireEvent.click(pairButton)
     expect(mocks.pairAdb).toHaveBeenCalledWith('123456')
+    await closeSheet(view)
+  })
+
+  it('点 X 关闭，返回键同样关闭', async () => {
+    mocks.status.mockResolvedValue({ adb: { state: 'waiting_pair', detail: '' } })
+    const onClose = vi.fn()
+    const view = render(<DeviceControlSheet open adb={adb} onClose={onClose} />)
+    await advance(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      expect(consumeOverlayBack()).toBe(true)
+    })
+    expect(onClose).toHaveBeenCalledTimes(2)
     await closeSheet(view)
   })
 })

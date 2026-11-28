@@ -139,7 +139,10 @@ describe('Agent copy through create page', () => {
     expect(screen.getAllByRole('button', { name: /QA Computer/ }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: /codebuddy/i }).length).toBeGreaterThan(0)
     expect(screen.getByPlaceholderText('可选，智能体的描述信息')).toHaveValue('Copied description')
-    expect(await screen.findByText('Provider QA · provider-model')).toBeInTheDocument()
+    // 选择器关闭时仍挂载（aria-hidden），同文案会出现在触发器与隐藏列表里；按角色查触发器
+    expect(
+      await screen.findByRole('button', { name: /Provider QA · provider-model/ }),
+    ).toBeInTheDocument()
 
     fireEvent.change(nameInput, { target: { value: 'New Agent' } })
     await waitFor(() => expect(screen.getByRole('button', { name: '创建' })).toBeEnabled())

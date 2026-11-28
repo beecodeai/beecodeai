@@ -7,14 +7,8 @@
 import { ChevronRight, KeyRound, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { GitKeyStatus } from '@/lib/schemas/git-key-api'
 import { errorText } from '@/lib/sdk'
@@ -124,110 +118,76 @@ export function SshKeyRow({ computerId, online }: SshKeyRowProps) {
         {clickable && <ChevronRight size={18} className="shrink-0 text-muted-foreground/50" />}
       </button>
 
-      <Drawer open={sheetOpen} onOpenChange={setSheetOpen}>
-        <DrawerContent>
-          {online !== true ? (
-            <>
-              <DrawerHeader className="text-left">
-                <DrawerTitle>SSH 公钥</DrawerTitle>
-              </DrawerHeader>
-              <div className="min-h-0 flex-1 px-4 pt-3">
-                <p className="text-sm leading-6 text-muted-foreground">
-                  {online === null ? '正在读取…' : '电脑离线'}
-                </p>
-              </div>
-            </>
-          ) : loadError ? (
-            <>
-              <DrawerHeader className="text-left">
-                <DrawerTitle>SSH 公钥</DrawerTitle>
-              </DrawerHeader>
-              <div className="min-h-0 flex-1 space-y-3 px-4 pt-3">
-                <p className="text-sm leading-6 text-destructive">{loadError}</p>
-              </div>
-              <DrawerFooter>
-                <Button variant="outline" size="lg" onClick={() => void load()}>
-                  重试
-                </Button>
-              </DrawerFooter>
-            </>
+      <Modal
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        variant="content"
+        busy={busy}
+        title="SSH 公钥"
+        footer={
+          online !== true ? undefined : loadError ? (
+            <Button variant="outline" onClick={() => void load()}>
+              重试
+            </Button>
           ) : unreadable ? (
-            <>
-              <DrawerHeader className="text-left">
-                <DrawerTitle>SSH 公钥</DrawerTitle>
-              </DrawerHeader>
-              <div className="min-h-0 flex-1 space-y-3 px-4 pt-3">
-                <p className="text-sm leading-6 text-muted-foreground">
-                  这台电脑已有一把 SSH 密钥，但后台读不到它的公钥，常见原因是密钥设置了口令。
-                  这把密钥不能用于自动拉取代码。
-                </p>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  重新生成会先把旧密钥备份成 id_ed25519.bak-&lt;时间&gt;；如果旧密钥设置了口令，
-                  这次操作会失败且不改动任何文件。
-                </p>
-              </div>
-              <DrawerFooter>
-                <Button variant="primary" size="lg" disabled={busy} onClick={() => void generate()}>
-                  {busy && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-                  {busy ? '生成中…' : '重新生成密钥'}
-                </Button>
-              </DrawerFooter>
-            </>
+            <Button variant="primary" disabled={busy} onClick={() => void generate()}>
+              {busy && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              {busy ? '生成中…' : '重新生成密钥'}
+            </Button>
           ) : hasKey ? (
-            <>
-              <DrawerHeader className="text-left">
-                <DrawerTitle>SSH 公钥</DrawerTitle>
-              </DrawerHeader>
-              <div className="min-h-0 flex-1 space-y-3 overflow-auto px-4 pt-3">
-                <p className="text-sm leading-6 text-muted-foreground">
-                  这台电脑用一把 SSH 密钥访问 git@ 开头的私有仓库；私钥只保存在本机。
-                </p>
-                <pre className="overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-[11px] leading-5 break-all whitespace-pre-wrap text-foreground">
-                  {status.publicKey}
-                </pre>
-                {status.fingerprint && (
-                  <div className="space-y-0.5">
-                    <p className="text-xs text-muted-foreground">指纹</p>
-                    <p className="font-mono text-[11px] leading-5 break-all">
-                      {status.fingerprint}
-                    </p>
-                  </div>
-                )}
-                <p className="text-sm leading-6 text-muted-foreground">
-                  把这把公钥添加到 GitHub / GitLab 的 SSH keys，或仓库的 Deploy Key（只读 Deploy Key
-                  只能拉取）。
-                </p>
-              </div>
-              <DrawerFooter>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={() => void copy(status.publicKey ?? '')}
-                >
-                  {copied ? '已复制' : '复制公钥'}
-                </Button>
-              </DrawerFooter>
-            </>
+            <Button variant="primary" onClick={() => void copy(status?.publicKey ?? '')}>
+              {copied ? '已复制' : '复制公钥'}
+            </Button>
           ) : (
-            <>
-              <DrawerHeader className="text-left">
-                <DrawerTitle>SSH 公钥</DrawerTitle>
-              </DrawerHeader>
-              <div className="min-h-0 flex-1 space-y-3 px-4 pt-3">
-                <p className="text-sm leading-6 text-muted-foreground">
-                  这台电脑还没有 SSH 公钥。生成后私钥只保存在本机，公钥由你添加到 Git 平台。
-                </p>
+            <Button variant="primary" disabled={busy} onClick={() => void generate()}>
+              {busy && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+              {busy ? '生成中…' : '生成公钥'}
+            </Button>
+          )
+        }
+      >
+        {online !== true ? (
+          <p className="text-sm leading-6 text-muted-foreground">
+            {online === null ? '正在读取…' : '电脑离线'}
+          </p>
+        ) : loadError ? (
+          <p className="text-sm leading-6 text-destructive">{loadError}</p>
+        ) : unreadable ? (
+          <div className="space-y-3">
+            <p className="text-sm leading-6 text-muted-foreground">
+              这台电脑已有一把 SSH 密钥，但后台读不到它的公钥，常见原因是密钥设置了口令。
+              这把密钥不能用于自动拉取代码。
+            </p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              重新生成会先把旧密钥备份成 id_ed25519.bak-&lt;时间&gt;；如果旧密钥设置了口令，
+              这次操作会失败且不改动任何文件。
+            </p>
+          </div>
+        ) : hasKey ? (
+          <div className="space-y-3">
+            <p className="text-sm leading-6 text-muted-foreground">
+              这台电脑用一把 SSH 密钥访问 git@ 开头的私有仓库；私钥只保存在本机。
+            </p>
+            <pre className="overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-[11px] leading-5 break-all whitespace-pre-wrap text-foreground">
+              {status?.publicKey}
+            </pre>
+            {status?.fingerprint && (
+              <div className="space-y-0.5">
+                <p className="text-xs text-muted-foreground">指纹</p>
+                <p className="font-mono text-[11px] leading-5 break-all">{status.fingerprint}</p>
               </div>
-              <DrawerFooter>
-                <Button variant="primary" size="lg" disabled={busy} onClick={() => void generate()}>
-                  {busy && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-                  {busy ? '生成中…' : '生成公钥'}
-                </Button>
-              </DrawerFooter>
-            </>
-          )}
-        </DrawerContent>
-      </Drawer>
+            )}
+            <p className="text-sm leading-6 text-muted-foreground">
+              把这把公钥添加到 GitHub / GitLab 的 SSH keys，或仓库的 Deploy Key（只读 Deploy Key
+              只能拉取）。
+            </p>
+          </div>
+        ) : (
+          <p className="text-sm leading-6 text-muted-foreground">
+            这台电脑还没有 SSH 公钥。生成后私钥只保存在本机，公钥由你添加到 Git 平台。
+          </p>
+        )}
+      </Modal>
     </>
   )
 }

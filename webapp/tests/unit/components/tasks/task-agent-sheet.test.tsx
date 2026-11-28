@@ -166,21 +166,20 @@ describe('TaskAgentSheet', () => {
   it('底部弹层维持 30–70vh，两个 tab panel 同格叠放、非激活 invisible', () => {
     renderSheet()
 
+    // 高度收在 PickerModal 外壳（手机 30–70vh），Sheet 自己不再写高度
     const sheet = screen.getByRole('dialog')
-    expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
+    expect(sheet).toBeInTheDocument()
+    expect(document.querySelector('[class*="max-h-[70vh]"]')).not.toBeNull()
 
     const grid = document.querySelector('.grid.grid-cols-1') as HTMLElement
     const panels = Array.from(grid.children) as HTMLElement[]
     expect(panels).toHaveLength(2)
     for (const panel of panels) {
-      expect(panel).toHaveClass('col-start-1', 'row-start-1', 'min-h-0', 'overflow-y-auto')
+      expect(panel).toHaveClass('col-start-1', 'row-start-1')
     }
     // 默认「智能体」tab：用户 panel 隐藏、智能体 panel 可见
     expect(panels[0]).toHaveClass('invisible')
     expect(panels[1]).not.toHaveClass('invisible')
-    const agentList = screen.getByRole('button', { name: '引用 Alpha' }).parentElement
-      ?.parentElement
-    expect(agentList).toHaveClass('min-h-0', 'overflow-y-auto')
 
     fireEvent.click(screen.getByRole('tab', { name: '用户' }))
     expect(panels[0]).not.toHaveClass('invisible')
@@ -428,7 +427,8 @@ describe('TaskAgentSheet', () => {
   it('keeps the sheet title for screen readers and shows both centred tabs', () => {
     renderSheet()
 
-    expect(screen.getByText('@ 团队成员')).toHaveClass('sr-only')
+    // 标题现在由 PickerModal 外壳渲染（可访问名称）
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('@ 团队成员')
     expect(screen.getByRole('tab', { name: '智能体' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: '用户' })).toHaveAttribute('aria-selected', 'false')
   })

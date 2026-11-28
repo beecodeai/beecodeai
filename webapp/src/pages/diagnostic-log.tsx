@@ -3,15 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { localBinaryLocationLabel, saveLocalText } from '@/plugins/file-download'
@@ -295,37 +288,25 @@ export function DiagnosticLogPage() {
           </Button>
         </div>
       </div>
-      <Drawer
+      <Modal
         open={preview !== null}
         onOpenChange={(open) => {
           if (!open) setPreview(null)
         }}
+        variant="content"
+        title="预览"
+        description={`${PREVIEW_NOTE}${preview ? ` · ${formatDiagnosticBytes(preview.bytes)}` : ''}`}
+        bodyClassName="px-6 py-3"
+        footer={
+          <Button variant="primary" onClick={() => void handleCopy()}>
+            复制全文
+          </Button>
+        }
       >
-        <DrawerContent className="max-h-[85vh]">
-          <DrawerHeader className="text-left">
-            <DrawerTitle>预览</DrawerTitle>
-            <DrawerDescription>
-              {PREVIEW_NOTE}
-              {preview ? ` · ${formatDiagnosticBytes(preview.bytes)}` : ''}
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
-            <pre className="whitespace-pre rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
-              {preview?.text ?? ''}
-            </pre>
-          </div>
-          <DrawerFooter>
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              onClick={() => void handleCopy()}
-            >
-              复制全文
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+        <pre className="whitespace-pre rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
+          {preview?.text ?? ''}
+        </pre>
+      </Modal>
     </PageLayout>
   )
 }

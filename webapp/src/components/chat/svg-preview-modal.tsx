@@ -120,10 +120,11 @@ export function SvgPreviewModal({ svgContent, onClose }: SvgPreviewModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="absolute z-[60] w-10 h-10 rounded-full bg-black/10 backdrop-blur-md flex items-center justify-center text-foreground/60 hover:text-foreground"
+            aria-label="关闭"
+            className="absolute z-[60] flex size-11 items-center justify-center rounded-full bg-black/10 text-foreground/60 backdrop-blur-md hover:text-foreground"
             style={{
-              top: 'calc(16px + var(--safe-area-top))',
-              right: 'calc(16px + var(--safe-area-right))',
+              top: 'calc(8px + var(--safe-area-top))',
+              left: 'calc(8px + var(--safe-area-left))',
             }}
           >
             <X size={20} />

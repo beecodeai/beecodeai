@@ -266,14 +266,17 @@ export function InstallPanel({
               variant="primary"
               size="lg"
               className="w-full"
-              onClick={() =>
-                requestActionSheet({
-                  kind: 'link',
-                  href: setupExeUrl,
-                  label: '艺爪编程安装程序',
-                  filename: `艺爪编程安装程序-${buildId}.exe`,
-                  actions: ['download', 'copy-link'],
-                })
+              onClick={(event) =>
+                requestActionSheet(
+                  {
+                    kind: 'link',
+                    href: setupExeUrl,
+                    label: '艺爪编程安装程序',
+                    filename: `艺爪编程安装程序-${buildId}.exe`,
+                    actions: ['download', 'copy-link'],
+                  },
+                  event.currentTarget,
+                )
               }
             >
               下载艺爪编程安装程序.exe

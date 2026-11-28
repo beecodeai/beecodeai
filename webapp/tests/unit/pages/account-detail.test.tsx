@@ -114,6 +114,33 @@ describe('用户详情', () => {
     await waitFor(() => expect(mocks.setSuperAdmin).toHaveBeenCalledWith(MEMBER.id, true))
   })
 
+  it('shows the failure inside the confirm dialog and blocks closing while submitting', async () => {
+    let fail: (cause: Error) => void = () => {}
+    mocks.setSuperAdmin.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject
+        }),
+    )
+
+    renderDetail(MEMBER.id)
+
+    fireEvent.click(await screen.findByText('设为超级管理员'))
+    fireEvent.click(await screen.findByText('确认'))
+
+    // 提交中：两个按钮都禁用，弹层不能在这个状态下关掉。
+    await waitFor(() => expect(screen.getByText('确认').closest('button')).toBeDisabled())
+    expect(screen.getByText('取消').closest('button')).toBeDisabled()
+
+    fail(new Error('网络时钟偏差过大'))
+
+    // 失败信息要显示在弹层里：页面主体的 error 会被遮罩挡住，用户只会觉得点了没反应。
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('网络时钟偏差过大')
+    expect(screen.getByText('确认')).toBeInTheDocument()
+    expect(screen.getByText('取消').closest('button')).not.toBeDisabled()
+  })
+
   it('generates a password reset code when asked', async () => {
     mocks.createPasswordReset.mockResolvedValue({
       resetCode: 'RESET-123',

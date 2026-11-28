@@ -1071,7 +1071,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // Expose insertMention for parent (task-input-bar Agent picker)
     // 内联状态下，节点视图通过这个稳定 ref 回调到上传状态机
     inlineActionsRef.current = {
-      onPreview: (item: InlineAttachmentPreviewItem) => {
+      onPreview: (item: InlineAttachmentPreviewItem, anchor) => {
         // 标注页开着的时候不接图片点击：已经有未保存的笔画，绝不能一键切到另一张图把它换掉
         if (annotating) {
           // 拦下来是对的，但要能查到「用户点了、被守卫挡了」，不是没反应
@@ -1096,6 +1096,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           attachmentSrc: item.src,
           linkText: item.name,
           onPreviewRequest: onAttachmentPreview,
+          anchor,
         })
       },
       onRetry: (key: string) => {

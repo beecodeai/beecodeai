@@ -255,7 +255,8 @@ describe('About page', () => {
     expect(within(dialog).getByText(/运行中的任务会短暂中断/)).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
-    await waitFor(() => expect(screen.queryByText('更新服务器')).not.toBeInTheDocument())
+    // 手机壳是 vaul 抽屉：关闭后保留节点并标记 closed（动画结束后才卸载），断言状态而不是移除。
+    await waitFor(() => expect(dialog).toHaveAttribute('data-state', 'closed'))
   })
 
   it('moves focus into the dialog and back to the trigger', async () => {
@@ -273,7 +274,7 @@ describe('About page', () => {
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
 
     fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(dialog).toHaveAttribute('data-state', 'closed'))
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 

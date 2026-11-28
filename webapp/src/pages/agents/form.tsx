@@ -17,19 +17,8 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  FormField,
-  Input,
-  Slider,
-  Textarea,
-} from '@/components/ui'
+import { Button, FormField, Input, Slider, Textarea } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { formatModelApi } from '@/lib/model-api-labels'
 import { isRuntimeSelectable, runtimeAvailabilityText } from '@/lib/runtime-availability'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
@@ -1019,65 +1008,66 @@ export function AgentForm() {
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
         onClose={() => setToolsModePickerOpen(false)}
       />
-      <Drawer open={thresholdOpen} onOpenChange={setThresholdOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>上下文压缩阈值</DrawerTitle>
-            <DrawerDescription className="mt-1">上下文达到设定比例后自动压缩。</DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4 pb-2">
-            <div className="py-2 text-center text-5xl font-semibold tabular-nums">
-              {thresholdDraft}%
-            </div>
-            {contextCompactionPercent === null && !thresholdTouched && (
-              <div className="pb-1 text-center text-xs text-muted-foreground">默认</div>
-            )}
-            {(thresholdDraft < 30 || thresholdDraft > 90) && (
-              <p className="pb-1 text-center text-xs text-amber-600">
-                当前 {thresholdDraft}% 超出可调范围（30–90%）
-              </p>
-            )}
-            <Slider
-              min={compactionBounds?.min ?? 30}
-              max={compactionBounds?.max ?? 90}
-              step={5}
-              value={Math.min(
-                compactionBounds?.max ?? 90,
-                Math.max(compactionBounds?.min ?? 30, thresholdDraft),
-              )}
-              onValueChange={(value) => {
-                setThresholdTouched(true)
-                setThresholdDraft(value)
-              }}
-              aria-label="上下文压缩阈值"
-              aria-valuetext={
-                windowTokens === null
-                  ? `${thresholdDraft}%`
-                  : `${thresholdDraft}%，约 ${formatTokenCount(Math.floor((windowTokens * thresholdDraft) / 100))}`
-              }
-            />
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>{compactionBounds?.min ?? 30}%</span>
-              <span>{compactionBounds?.max ?? 90}%</span>
-            </div>
-            {windowTokens !== null && compactionBounds && (
-              <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
-                {formatCompactionSummary(
-                  formRuntimeType,
-                  windowTokens,
-                  thresholdDraft,
-                  compactionBounds.effectiveWindow ?? windowTokens,
-                )}
-              </p>
-            )}
+      <Modal
+        open={thresholdOpen}
+        onOpenChange={setThresholdOpen}
+        variant="content"
+        title="上下文压缩阈值"
+        description="上下文达到设定比例后自动压缩。"
+        bodyClassName="px-0 py-0"
+        footer={
+          <Button size="lg" onClick={confirmThreshold}>
+            确认
+          </Button>
+        }
+      >
+        <div className="px-6 pt-4 pb-6">
+          <div className="py-2 text-center text-5xl font-semibold tabular-nums">
+            {thresholdDraft}%
           </div>
-          <DrawerFooter>
-            <Button size="lg" onClick={confirmThreshold}>
-              确认
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          {contextCompactionPercent === null && !thresholdTouched && (
+            <div className="pb-1 text-center text-xs text-muted-foreground">默认</div>
+          )}
+          {(thresholdDraft < 30 || thresholdDraft > 90) && (
+            <p className="pb-1 text-center text-xs text-amber-600">
+              当前 {thresholdDraft}% 超出可调范围（30–90%）
+            </p>
+          )}
+          <Slider
+            min={compactionBounds?.min ?? 30}
+            max={compactionBounds?.max ?? 90}
+            step={5}
+            value={Math.min(
+              compactionBounds?.max ?? 90,
+              Math.max(compactionBounds?.min ?? 30, thresholdDraft),
+            )}
+            onValueChange={(value) => {
+              setThresholdTouched(true)
+              setThresholdDraft(value)
+            }}
+            aria-label="上下文压缩阈值"
+            aria-valuetext={
+              windowTokens === null
+                ? `${thresholdDraft}%`
+                : `${thresholdDraft}%，约 ${formatTokenCount(Math.floor((windowTokens * thresholdDraft) / 100))}`
+            }
+          />
+          <div className="flex justify-between text-xs text-muted-foreground">
+            <span>{compactionBounds?.min ?? 30}%</span>
+            <span>{compactionBounds?.max ?? 90}%</span>
+          </div>
+          {windowTokens !== null && compactionBounds && (
+            <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
+              {formatCompactionSummary(
+                formRuntimeType,
+                windowTokens,
+                thresholdDraft,
+                compactionBounds.effectiveWindow ?? windowTokens,
+              )}
+            </p>
+          )}
+        </div>
+      </Modal>
     </>
   )
 
@@ -1194,27 +1184,16 @@ export function AgentForm() {
           onDelete={() => void openDeleteSheet()}
         />
 
-        <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
-          <DrawerContent>
-            <DrawerHeader className="text-left">
-              <DrawerTitle>删除「{agent.name}」</DrawerTitle>
-              <DrawerDescription className="mt-2 leading-6">
-                删除后无法恢复；历史任务、事件和对话仍会保留。
-              </DrawerDescription>
-            </DrawerHeader>
-            <div className="px-4">
-              <DeletionImpactList
-                loading={impactLoading}
-                error={impactError}
-                sections={[
-                  {
-                    title: '受影响的开放任务',
-                    items: tasksAffectedByAgent(agent.id, Object.values(taskById)),
-                  },
-                ]}
-              />
-            </div>
-            <DrawerFooter>
+        <Modal
+          open={deleteSheetOpen}
+          onOpenChange={setDeleteSheetOpen}
+          variant="confirm"
+          busy={deleting}
+          title={`删除「${agent.name}」`}
+          description="删除后无法恢复；历史任务、事件和对话仍会保留。"
+          bodyClassName="px-0 pb-0"
+          footer={
+            <>
               <Button
                 variant="destructive"
                 size="lg"
@@ -1223,9 +1202,23 @@ export function AgentForm() {
               >
                 {deleting ? '删除中…' : '删除'}
               </Button>
-            </DrawerFooter>
-          </DrawerContent>
-        </Drawer>
+              <Button variant="outline" size="lg" onClick={() => setDeleteSheetOpen(false)}>
+                取消
+              </Button>
+            </>
+          }
+        >
+          <DeletionImpactList
+            loading={impactLoading}
+            error={impactError}
+            sections={[
+              {
+                title: '受影响的开放任务',
+                items: tasksAffectedByAgent(agent.id, Object.values(taskById)),
+              },
+            ]}
+          />
+        </Modal>
 
         <AgentTestResultDrawer
           open={testDrawerOpen}

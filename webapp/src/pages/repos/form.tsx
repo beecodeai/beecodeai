@@ -28,20 +28,8 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  FormCard,
-  FormField,
-  Input,
-  Switch,
-  Textarea,
-} from '@/components/ui'
+import { Button, FormCard, FormField, Input, Switch, Textarea } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { canGovernRepo, canGovernTeam } from '@/lib/permissions'
 import type { RepoType } from '@/lib/schemas/repos-api'
@@ -1372,21 +1360,22 @@ export function RepoForm() {
         onClose={() => setMovePickerOpen(false)}
       />
 
-      <Drawer open={moveConfirmOpen} onOpenChange={setMoveConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>更换归属团队</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              会把「{repo.name}」和它全部任务（含已关闭）迁移到「{moveTargetName}」。
-              目标团队需重新添加智能体；已分配智能体若其负责人不在目标团队将失去访问。
-            </DrawerDescription>
-          </DrawerHeader>
-          {moveError ? (
-            <div className="mx-4 mb-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+      <Modal
+        open={moveConfirmOpen}
+        onOpenChange={setMoveConfirmOpen}
+        variant="confirm"
+        busy={moving}
+        title="更换归属团队"
+        description={`会把「${repo.name}」和它全部任务（含已关闭）迁移到「${moveTargetName}」。目标团队需重新添加智能体；已分配智能体若其负责人不在目标团队将失去访问。`}
+        headerExtra={
+          moveError ? (
+            <div className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
               {moveError}
             </div>
-          ) : null}
-          <DrawerFooter>
+          ) : undefined
+        }
+        footer={
+          <>
             <Button variant="primary" size="lg" disabled={moving} onClick={() => void commitMove()}>
               {moving ? '更换中…' : '确认更换'}
             </Button>
@@ -1398,40 +1387,19 @@ export function RepoForm() {
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
 
-      <Drawer
+      <Modal
         open={ownerConflict !== null}
         onOpenChange={(open) => !open && setOwnerConflict(null)}
-      >
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>无法更换归属团队</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="max-h-[50vh] overflow-auto px-4">
-            {(ownerConflict?.tasks ?? []).map((task) => (
-              <div
-                key={task.id}
-                className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0"
-              >
-                <span className="min-w-0 flex-1 text-[14px] text-foreground">{task.title}</span>
-                <span className="shrink-0 text-[12px] text-muted-foreground">
-                  {task.ownerDisplayName}
-                </span>
-              </div>
-            ))}
-            {ownerConflict && ownerConflict.total > ownerConflict.tasks.length ? (
-              <p className="py-2 text-[12px] text-muted-foreground">
-                共 {ownerConflict.total} 个，仅列出前 {ownerConflict.tasks.length} 个
-              </p>
-            ) : null}
-          </div>
-          <DrawerFooter>
+        variant="content"
+        title="无法更换归属团队"
+        description="以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。"
+        bodyClassName="px-0 py-0"
+        footer={
+          <>
             <Button
               variant="primary"
               size="lg"
@@ -1446,19 +1414,38 @@ export function RepoForm() {
             <Button variant="outline" size="lg" onClick={() => setOwnerConflict(null)}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      >
+        <div className="max-h-[50vh] overflow-auto px-6 pt-4 pb-6">
+          {(ownerConflict?.tasks ?? []).map((task) => (
+            <div
+              key={task.id}
+              className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0"
+            >
+              <span className="min-w-0 flex-1 text-[14px] text-foreground">{task.title}</span>
+              <span className="shrink-0 text-[12px] text-muted-foreground">
+                {task.ownerDisplayName}
+              </span>
+            </div>
+          ))}
+          {ownerConflict && ownerConflict.total > ownerConflict.tasks.length ? (
+            <p className="py-2 text-[12px] text-muted-foreground">
+              共 {ownerConflict.total} 个，仅列出前 {ownerConflict.tasks.length} 个
+            </p>
+          ) : null}
+        </div>
+      </Modal>
 
-      <Drawer open={recreateConfirmOpen} onOpenChange={setRecreateConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>重新创建 Gitea 仓库</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              Gitea 仓库已被删除。重新创建会新建一个空仓库，原有提交无法恢复。
-            </DrawerDescription>
-          </DrawerHeader>
-          <DrawerFooter>
+      <Modal
+        open={recreateConfirmOpen}
+        onOpenChange={setRecreateConfirmOpen}
+        variant="confirm"
+        busy={provisioning}
+        title="重新创建 Gitea 仓库"
+        description="Gitea 仓库已被删除。重新创建会新建一个空仓库，原有提交无法恢复。"
+        footer={
+          <>
             <Button variant="primary" size="lg" onClick={confirmRecreate} disabled={provisioning}>
               {provisioning && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               重新创建
@@ -1466,50 +1453,40 @@ export function RepoForm() {
             <Button variant="outline" size="lg" onClick={() => setRecreateConfirmOpen(false)}>
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
 
-      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>删除「{repo.name}」</DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              {isBuiltin ? (
-                syncTargetCount !== null && syncTargetCount > 0 ? (
-                  <>
-                    删除后无法恢复，以下开放任务会一并关闭；将停止该库全部 {syncTargetCount}{' '}
-                    个同步目标。目标平台上的旧令牌不会自动清除；在途的一次同步可能完成；停止失败则代码库不删除。
-                  </>
-                ) : syncTargetCount === 0 ? (
-                  <>删除后无法恢复，以下开放任务会一并关闭；该库当前没有同步目标。</>
-                ) : (
-                  <>
-                    删除后无法恢复，以下开放任务会一并关闭；删除时会先停止该库的全部同步目标，停止失败则代码库不删除。目标平台上的旧令牌不会自动清除。
-                  </>
-                )
-              ) : (
-                <>删除后无法恢复，以下开放任务会一并关闭；历史记录仍会保留。</>
-              )}
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4">
-            <DeletionImpactList
-              loading={impactLoading}
-              error={impactError}
-              sections={[
-                {
-                  title: '将关闭的开放任务',
-                  items: tasksAffectedByRepo(repo.id, Object.values(taskById)),
-                },
-              ]}
-            />
-          </div>
-          <DrawerFooter>
+      <Modal
+        open={deleteSheetOpen}
+        onOpenChange={setDeleteSheetOpen}
+        variant="confirm"
+        busy={deleting}
+        title={`删除「${repo.name}」`}
+        description={
+          isBuiltin ? (
+            syncTargetCount !== null && syncTargetCount > 0 ? (
+              <>
+                删除后无法恢复，以下开放任务会一并关闭；将停止该库全部 {syncTargetCount}{' '}
+                个同步目标。目标平台上的旧令牌不会自动清除；在途的一次同步可能完成；停止失败则代码库不删除。
+              </>
+            ) : syncTargetCount === 0 ? (
+              <>删除后无法恢复，以下开放任务会一并关闭；该库当前没有同步目标。</>
+            ) : (
+              <>
+                删除后无法恢复，以下开放任务会一并关闭；删除时会先停止该库的全部同步目标，停止失败则代码库不删除。目标平台上的旧令牌不会自动清除。
+              </>
+            )
+          ) : (
+            <>删除后无法恢复，以下开放任务会一并关闭；历史记录仍会保留。</>
+          )
+        }
+        bodyClassName="px-0 pb-0"
+        footer={
+          <>
             <Button
-              variant="outline"
+              variant="destructive"
               size="lg"
-              className="border-destructive/40 px-4 text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={handleDelete}
               disabled={deleting || impactLoading || Boolean(impactError)}
             >
@@ -1524,9 +1501,20 @@ export function RepoForm() {
             >
               取消
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      >
+        <DeletionImpactList
+          loading={impactLoading}
+          error={impactError}
+          sections={[
+            {
+              title: '将关闭的开放任务',
+              items: tasksAffectedByRepo(repo.id, Object.values(taskById)),
+            },
+          ]}
+        />
+      </Modal>
     </PageLayout>
   )
 }

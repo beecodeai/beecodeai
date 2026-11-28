@@ -1,14 +1,7 @@
 import { AtSign, CircleCheck, GitBranch, Loader2, Play, RotateCcw } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { useCallback, useRef, useState } from 'react'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { errorText } from '@/lib/sdk'
 import {
   type AnyWorkflowStage,
@@ -16,7 +9,6 @@ import {
   workflowActionLabel,
 } from '@/lib/task-workflow'
 import { cn } from '@/lib/utils'
-import { isCapacitor } from '@/utils/platform'
 
 interface TaskInputQuickActionsProps {
   isRecurring: boolean
@@ -58,36 +50,20 @@ export function TaskInputQuickActions({
   const [closeSubmitting, setCloseSubmitting] = useState(false)
   const [closeError, setCloseError] = useState<string | null>(null)
   const closeTriggerRef = useRef<HTMLButtonElement>(null)
-  const closeSheetRef = useRef<HTMLDivElement>(null)
-  const closeSheetOpenRef = useRef(false)
   const closeSubmittingRef = useRef(false)
-  const hasNativeHistoryRef = useRef(false)
 
   const restoreCloseTriggerFocus = useCallback(() => {
     requestAnimationFrame(() => closeTriggerRef.current?.focus())
   }, [])
 
-  const closeSheet = useCallback(
-    (removeNativeHistory: boolean) => {
-      closeSheetOpenRef.current = false
-      setCloseSheetOpen(false)
-      if (removeNativeHistory && isCapacitor() && hasNativeHistoryRef.current) {
-        hasNativeHistoryRef.current = false
-        window.history.back()
-      }
-      restoreCloseTriggerFocus()
-    },
-    [restoreCloseTriggerFocus],
-  )
+  const closeSheet = useCallback(() => {
+    setCloseSheetOpen(false)
+    restoreCloseTriggerFocus()
+  }, [restoreCloseTriggerFocus])
 
   const openCloseSheet = useCallback(() => {
     setCloseError(null)
-    closeSheetOpenRef.current = true
     setCloseSheetOpen(true)
-    if (isCapacitor() && !hasNativeHistoryRef.current) {
-      window.history.pushState({ taskCloseSheet: true }, '')
-      hasNativeHistoryRef.current = true
-    }
   }, [])
 
   const handleCloseSheetOpenChange = useCallback(
@@ -97,30 +73,10 @@ export function TaskInputQuickActions({
         return
       }
       if (closeSubmittingRef.current) return
-      closeSheet(true)
+      closeSheet()
     },
     [closeSheet, openCloseSheet],
   )
-
-  useEffect(() => {
-    if (!isCapacitor()) return
-    const handlePopState = () => {
-      if (!closeSheetOpenRef.current || !hasNativeHistoryRef.current) return
-      if (closeSubmittingRef.current) {
-        window.history.pushState({ taskCloseSheet: true }, '')
-        return
-      }
-      hasNativeHistoryRef.current = false
-      closeSheet(false)
-    }
-    window.addEventListener('popstate', handlePopState)
-    return () => {
-      window.removeEventListener('popstate', handlePopState)
-      if (!hasNativeHistoryRef.current) return
-      hasNativeHistoryRef.current = false
-      window.history.back()
-    }
-  }, [closeSheet])
 
   const submitClose = useCallback(async () => {
     if (closeSubmittingRef.current) return
@@ -131,7 +87,7 @@ export function TaskInputQuickActions({
       await onCloseTask()
       closeSubmittingRef.current = false
       setCloseSubmitting(false)
-      closeSheet(true)
+      closeSheet()
     } catch (error) {
       closeSubmittingRef.current = false
       setCloseSubmitting(false)
@@ -211,49 +167,42 @@ export function TaskInputQuickActions({
         )}
       </div>
 
-      <Drawer
+      <Modal
         open={closeSheetOpen}
         onOpenChange={handleCloseSheetOpenChange}
-        dismissible={!closeSubmitting}
-      >
-        <DrawerContent
-          ref={closeSheetRef}
-          tabIndex={-1}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            closeSheetRef.current?.focus()
-          }}
-          onCloseAutoFocus={(event) => event.preventDefault()}
-          onEscapeKeyDown={(event) => {
-            if (closeSubmittingRef.current) event.preventDefault()
-          }}
-          onPointerDownOutside={(event) => {
-            if (closeSubmittingRef.current) event.preventDefault()
-          }}
-        >
-          <DrawerHeader>
-            <DrawerTitle>关闭任务</DrawerTitle>
-            <DrawerDescription className="mt-3 leading-6">{closeDescription}</DrawerDescription>
-            {closeError && (
-              <p role="alert" className="mt-2 text-sm text-destructive">
-                {closeError}
-              </p>
-            )}
-          </DrawerHeader>
-          <DrawerFooter className="pt-4">
+        variant="confirm"
+        busy={closeSubmitting}
+        title="关闭任务"
+        description={closeDescription}
+        headerExtra={
+          closeError ? (
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              {closeError}
+            </p>
+          ) : null
+        }
+        footer={
+          <>
             <Button
-              variant="ghost"
+              variant="destructive"
               size="lg"
-              className="w-full bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive"
               onClick={() => void submitClose()}
               disabled={closeSubmitting}
             >
               {closeSubmitting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {closeSubmitting ? '正在关闭…' : '关闭任务'}
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => setCloseSheetOpen(false)}
+              disabled={closeSubmitting}
+            >
+              取消
+            </Button>
+          </>
+        }
+      />
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ModelSelectField } from '@/components/model-selector'
@@ -49,19 +49,6 @@ function installDrawerExitAnimation() {
         },
       })
     })
-}
-
-function finishDrawerExitAnimation() {
-  const closingNodes = document.querySelectorAll<HTMLElement>(closingDrawerSelector)
-
-  for (const node of closingNodes) {
-    const animationName = getComputedStyle(node).animationName.split(',')[0]?.trim()
-    if (!animationName) continue
-
-    const event = new Event('animationend', { bubbles: true })
-    Object.defineProperty(event, 'animationName', { value: animationName })
-    fireEvent(node, event)
-  }
 }
 
 const builtinModels = {
@@ -120,7 +107,11 @@ it('shows the official model name with its concrete model ID and no synthetic de
   )
 
   expect(screen.getByText('CodeBuddy Auto · hy4-preview')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /CodeBuddy Auto/ }))
+  // 先打开选择器：关闭态 aria-hidden，里面的按钮不再可访问
+  fireEvent.click(screen.getByRole('button', { name: /CodeBuddy Auto · hy4-preview/ }))
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: /CodeBuddy Auto/ }),
+  )
   expect(screen.getByText('hy4-preview · 自动选择模型')).toBeInTheDocument()
   expect(screen.getByText('glm-5.3')).toBeInTheDocument()
   expect(screen.queryByText('默认模型')).not.toBeInTheDocument()
@@ -153,18 +144,11 @@ it('refreshes builtin models every time the model drawer is reopened', async () 
   fireEvent.click(screen.getByRole('button', { name: '内置模型' }))
   fireEvent.click(screen.getByRole('button', { name: 'glm-5.3' }))
 
-  const closingNodes = document.querySelectorAll<HTMLElement>(closingDrawerSelector)
-  expect(closingNodes).toHaveLength(2)
-  for (const node of closingNodes) {
-    expect(getComputedStyle(node).animationName).toBe(drawerExitAnimationName)
-  }
+  // 常驻挂载：关闭时 aria-hidden，角色查询拿不到对话框
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-  // JSDOM does not run CSS animations, so complete the browser's real exit lifecycle.
-  await waitFor(() => {
-    finishDrawerExitAnimation()
-    expect(document.querySelector('[role="dialog"]')).not.toBeInTheDocument()
-  })
   fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+  await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
 
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
 })
