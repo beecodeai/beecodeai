@@ -32,12 +32,25 @@ export type CodeBuddyAuthStatus = 'pending' | 'succeeded' | 'failed' | 'expired'
 export interface CodeBuddyAuthStartResult {
   attemptId: string
   authUrl: string
+  /** SDK 安全网（5 分钟）。 */
   expiresAt: number
+  /** 授权链接有效期（发布时刻 + 60 秒）；界面倒计时用。 */
+  linkExpiresAt: number
 }
 
 export interface CodeBuddyAuthStatusResult {
   status: CodeBuddyAuthStatus
+  /** 授权链接发布时刻 + 60 秒（CLI 的 control request 超时）；只用于界面倒计时。 */
+  linkExpiresAt?: number
+  /** 中文人话，界面直接显示。 */
   error?: string
+  /** SDK / CLI 原始错误，只在「查看详情」里展示。 */
+  errorDetail?: string
+}
+
+export interface CodeBuddyAuthLogoutResult {
+  /** true = 退出后确认已无会话；false = 会话仍在。 */
+  loggedOut: boolean
 }
 
 export type ContextCompactionCapability =

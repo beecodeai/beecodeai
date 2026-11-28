@@ -13,9 +13,8 @@
 
 import { Clock, Loader2, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
+import { ErrorDetailModal } from '@/components/error-detail-modal'
 import { Button } from '@/components/ui'
-import { Modal } from '@/components/ui/modal'
-import { useClipboard } from '@/hooks/use-clipboard'
 import { DEPENDENCY_LABELS } from '@/lib/dependency-labels'
 import {
   dependencyAvailabilityText,
@@ -24,9 +23,6 @@ import {
 } from '@/lib/runtime-availability'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeInfo, SystemDependencyInfo } from '@/lib/schemas/computer-capabilities'
-
-/** 详情抽屉默认只渲染的预览行数；超出部分点「展开全部」查看。 */
-const DETAIL_PREVIEW_LINES = 20
 
 /** 只有会轮询的详情页拼接「已 N 秒」；智能体运行时候选只显示阶段文案。 */
 function installElapsedText(installElapsedMs: number | undefined): string {
@@ -88,46 +84,15 @@ function InstallErrorDetailDrawer({
   detail: InstallErrorDetail | null
   onClose(): void
 }) {
-  const { copy, copied } = useClipboard()
-  const [expanded, setExpanded] = useState(false)
-  const text = detail?.errorDetail ?? ''
-  const lines = text.split('\n')
-  const preview = expanded ? lines : lines.slice(0, DETAIL_PREVIEW_LINES)
-  const hiddenCount = Math.max(lines.length - DETAIL_PREVIEW_LINES, 0)
-
   return (
-    <Modal
+    <ErrorDetailModal
       open={detail !== null}
-      onOpenChange={(value) => (!value ? onClose() : undefined)}
-      variant="content"
+      onClose={onClose}
       title="安装失败详情"
       description={detail ? `${detail.label} · ${detail.error ?? '安装失败'}` : ''}
-      bodyClassName="px-0 py-0"
-      footer={
-        <Button
-          variant="primary"
-          size="lg"
-          onClick={() => detail && void copy(buildCopyText(detail))}
-        >
-          {copied ? '已复制' : '复制详情'}
-        </Button>
-      }
-    >
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto px-6 pt-4 pb-6">
-        <pre className="select-text whitespace-pre-wrap break-all rounded-lg bg-muted p-3 font-mono text-xs leading-5">
-          {preview.join('\n')}
-        </pre>
-        {!expanded && hiddenCount > 0 && (
-          <button
-            type="button"
-            className="w-full text-center text-xs text-muted-foreground underline"
-            onClick={() => setExpanded(true)}
-          >
-            展开全部（共 {lines.length} 行）
-          </button>
-        )}
-      </div>
-    </Modal>
+      detail={detail?.errorDetail ?? ''}
+      copyText={detail ? buildCopyText(detail) : ''}
+    />
   )
 }
 

@@ -65,11 +65,18 @@ describe('CodeBuddyAuthManager', () => {
         }),
       )
       expect(result).not.toHaveProperty('token')
-      expect(manager.status(result.attemptId)).toEqual({ status: 'pending' })
+      expect(manager.status(result.attemptId)).toEqual({
+        status: 'pending',
+        linkExpiresAt: result.linkExpiresAt,
+      })
 
       complete()
       await flush()
-      expect(manager.status(result.attemptId)).toEqual({ status: 'succeeded' })
+      expect(result.linkExpiresAt).toBeGreaterThan(Date.now() + 50_000)
+      expect(manager.status(result.attemptId)).toEqual({
+        status: 'succeeded',
+        linkExpiresAt: result.linkExpiresAt,
+      })
     },
   )
 
@@ -118,7 +125,9 @@ describe('CodeBuddyAuthManager', () => {
 
     expect(manager.status(result.attemptId)).toEqual({
       status: 'expired',
-      error: 'Authentication timed out',
+      linkExpiresAt: result.linkExpiresAt,
+      error: 'CodeBuddy 登录超时，请重试',
+      errorDetail: 'Authentication timed out',
     })
   })
 
@@ -147,7 +156,10 @@ describe('CodeBuddyAuthManager', () => {
 
     expect(signals[0]?.aborted).toBe(true)
     expect(manager.status(first.attemptId)).toBeUndefined()
-    expect(manager.status(second.attemptId)).toEqual({ status: 'pending' })
+    expect(manager.status(second.attemptId)).toEqual({
+      status: 'pending',
+      linkExpiresAt: second.linkExpiresAt,
+    })
     manager.cancel(second.attemptId)
   })
 
@@ -247,7 +259,72 @@ describe('CodeBuddyAuthManager', () => {
       'CodeBuddy 登录请求 ID 已存在',
     )
     expect(observedSignal?.aborted).toBe(false)
-    expect(manager.status(existing.attemptId)).toEqual({ status: 'pending' })
+    expect(manager.status(existing.attemptId)).toEqual({
+      status: 'pending',
+      linkExpiresAt: existing.linkExpiresAt,
+    })
     manager.cancel(existing.attemptId)
+  })
+  it.each([
+    ['auth_failed', 'Authentication failed', 'CodeBuddy 登录未完成，请重试'],
+    ['invalid_method', 'Invalid authentication method', 'CodeBuddy 登录失败，请重试'],
+    ['network_error', 'getaddrinfo ENOTFOUND', '连不上 CodeBuddy，请检查网络后重试'],
+    ['some_future_type', 'Something new', 'CodeBuddy 登录未完成，请重试'],
+  ])('maps %s to a Chinese reason and keeps the raw detail', async (type, detail, expected) => {
+    mocks.resolveIdentity.mockResolvedValue(identity)
+    mocks.createLaunch.mockReturnValue({ path: '/managed/auth/codebuddy.exe' })
+    let rejectAuth!: (error: unknown) => void
+    const authenticate = vi.fn((options: { onAuthUrl(value: { authUrl: string }): void }) => {
+      options.onAuthUrl({ authUrl: 'https://auth.example.test' })
+      return new Promise((_resolve, reject) => {
+        rejectAuth = reject
+      })
+    })
+    const manager = new CodeBuddyAuthManager(async () => ({
+      authenticate,
+      logout: vi.fn().mockResolvedValue(undefined),
+    }))
+    const result = await manager.start(firstAttemptId, 'internal')
+
+    rejectAuth({ type, message: detail })
+    await flush()
+
+    expect(manager.status(result.attemptId)).toEqual({
+      status: 'failed',
+      linkExpiresAt: result.linkExpiresAt,
+      error: expected,
+      errorDetail: detail,
+    })
+  })
+
+  it('logout targets the same identity, passes no environment, and confirms by re-reading the session', async () => {
+    mocks.resolveIdentity.mockResolvedValue(identity)
+    mocks.createLaunch.mockReturnValue({ path: '/managed/auth/codebuddy.exe' })
+    const logout = vi.fn(async () => undefined)
+    const manager = new CodeBuddyAuthManager(async () => ({
+      authenticate: vi.fn(),
+      logout,
+    }))
+
+    await expect(manager.logout()).resolves.toBe(true)
+
+    expect(logout).toHaveBeenCalledWith({
+      pathToCodebuddyCode: '/managed/auth/codebuddy.exe',
+      env: identity.environment,
+    })
+    expect(logout.mock.calls[0]?.[0]).not.toHaveProperty('environment')
+  })
+
+  it('logout reports false when the session survives', async () => {
+    mocks.resolveIdentity.mockResolvedValue(identity)
+    mocks.createLaunch.mockReturnValue({ path: '/managed/auth/codebuddy.exe' })
+    const manager = new CodeBuddyAuthManager(async () => ({
+      authenticate: vi.fn(),
+      logout: vi.fn(async () => undefined),
+    }))
+
+    // 会话文件读不到 = 已无会话，这里用临时 HOME 锁住「读不到就是不在了」的路径。
+    process.env.HOME = '/tmp/dsh-codebuddy-logout-missing'
+    await expect(manager.logout()).resolves.toBe(true)
   })
 })

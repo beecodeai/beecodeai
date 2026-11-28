@@ -10,6 +10,7 @@ import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
+import { readCodeBuddyLoginState } from '../runtime/codebuddy/login-state'
 import { getContextCompactionCapability } from '../runtime/compaction-capability'
 import {
   resolveDshDefaultContextWindows,
@@ -386,6 +387,13 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
       ? await getGitDependency().getInfo({ checkLatest: true, latestTimeoutMs: 2_000 })
       : undefined
   const dependencyBlocksEngines = dependency !== undefined && dependency.status !== 'ready'
+  // 登录态只在 CodeBuddy 可用时才读；登录环境用 CLI 同一份（HOME/LOCALAPPDATA 由它决定），
+  // 且只在真要用到时才采集，避免没有 CodeBuddy 的机器多做一次登录 shell。
+  let loginEnvironment: Promise<Readonly<Record<string, string>>> | undefined
+  const readLogin = async () => {
+    loginEnvironment ??= getLoginEnvironment(getBeecodeaiDir())
+    return readCodeBuddyLoginState({ env: await loginEnvironment })
+  }
   const items = await Promise.all(
     (await getRuntimeManager().listRuntimeInfos()).map(async (info) => {
       if (!isInstallableRuntimeType(info.type)) {
@@ -419,6 +427,9 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         ...(status.elapsedMs !== undefined ? { installElapsedMs: status.elapsedMs } : {}),
         ...(status.error && showInstallError ? { error: status.error } : {}),
         ...(status.errorDetail && showInstallError ? { errorDetail: status.errorDetail } : {}),
+        ...(info.type === 'codebuddy' && info.availability === 'available'
+          ? { login: await readLogin() }
+          : {}),
         ...(latestVersion ? { latestVersion } : {}),
         ...(latestVersion && info.version && isNewerVersion(latestVersion, info.version)
           ? { updateAvailable: true }

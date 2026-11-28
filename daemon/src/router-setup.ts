@@ -3,6 +3,7 @@ import { getEnv } from './env-config'
 import { type AcceptanceOperations, createAcceptanceHandlers } from './handlers/acceptance'
 import {
   handleCodeBuddyAuthCancel,
+  handleCodeBuddyAuthLogout,
   handleCodeBuddyAuthStart,
   handleCodeBuddyAuthStatus,
 } from './handlers/codebuddy-auth'
@@ -163,6 +164,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.codebuddy.authStart, handleCodeBuddyAuthStart)
   router.register(Methods.codebuddy.authStatus, handleCodeBuddyAuthStatus)
   router.register(Methods.codebuddy.authCancel, handleCodeBuddyAuthCancel)
+  router.register(Methods.codebuddy.authLogout, handleCodeBuddyAuthLogout)
   router.register(Methods.dependency.install, handleDependencyInstall)
   router.register(Methods.runtime.install, handleRuntimeInstall)
   router.register(Methods.runtime.resource, handleDaemonResource)

@@ -38,6 +38,13 @@ export const RuntimeInfoSchema = z.object({
   blockedByDependency: z.literal('git-for-windows').optional(),
   /** 只在 view=engines 时出现；status / manage 不带。 */
   credential: EngineCredentialSchema.nullable().optional(),
+  /** 只在 view=manage 时出现；目前只有 CodeBuddy 提供。 */
+  login: z
+    .object({
+      state: z.enum(['logged-in', 'none']),
+      accountName: z.string().nullable(),
+    })
+    .optional(),
 })
 export type RuntimeInfoOut = z.infer<typeof RuntimeInfoSchema>
 

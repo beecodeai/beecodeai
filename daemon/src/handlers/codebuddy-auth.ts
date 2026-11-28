@@ -3,15 +3,18 @@ import { RpcError, type RpcHandler } from '../rpc'
 import { getCodeBuddyAuthManager } from '../runtime/codebuddy/auth'
 import {
   CodeBuddyAuthCancelParamsSchema,
+  CodeBuddyAuthLogoutParamsSchema,
   CodeBuddyAuthStartParamsSchema,
   CodeBuddyAuthStatusParamsSchema,
 } from '../schemas/wire-inbound/runtime'
 import type {
   CodeBuddyAuthCancelResponse,
+  CodeBuddyAuthLogoutResponse,
   CodeBuddyAuthStartResponse,
   CodeBuddyAuthStatusResponse,
 } from '../schemas/wire-outbound/runtime'
 import {
+  CodeBuddyAuthLogoutResponseSchema,
   CodeBuddyAuthStartResponseSchema,
   CodeBuddyAuthStatusResponseSchema,
 } from '../schemas/wire-outbound/runtime'
@@ -58,4 +61,18 @@ export const handleCodeBuddyAuthCancel: RpcHandler<
     rawParams,
   )
   return { cancelled: getCodeBuddyAuthManager().cancel(params.attemptId) }
+}
+
+export const handleCodeBuddyAuthLogout: RpcHandler<
+  Record<string, unknown>,
+  CodeBuddyAuthLogoutResponse
+> = async (_ctx, rawParams) => {
+  parseInbound('daemon/codebuddy/authLogout', CodeBuddyAuthLogoutParamsSchema, rawParams)
+  try {
+    return CodeBuddyAuthLogoutResponseSchema.parse({
+      loggedOut: await getCodeBuddyAuthManager().logout(),
+    })
+  } catch (error) {
+    throw new RpcError('Internal', error instanceof Error ? error.message : String(error))
+  }
 }

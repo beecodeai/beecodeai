@@ -69,6 +69,8 @@ export const CodeBuddyAuthStartParamsSchema = z.object({
 
 export const CodeBuddyAuthStatusParamsSchema = z.object({ attemptId: z.string().uuid() })
 export const CodeBuddyAuthCancelParamsSchema = CodeBuddyAuthStatusParamsSchema
+/** 退出登录没有参数：目标电脑由 Server 路由决定，环境不猜（CLI 不切换环境直接清本机会话）。 */
+export const CodeBuddyAuthLogoutParamsSchema = z.object({})
 
 // 入站不 strict：多余字段被剥离（宽进）；Server 先升级时新增字段不会让旧 daemon 失败。
 export const ProviderSelfTestParamsSchema = z.object({
