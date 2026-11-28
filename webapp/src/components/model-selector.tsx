@@ -2,14 +2,8 @@ import { ChevronLeft, ChevronRight, Loader2, LogIn, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { v4 as uuidv4 } from 'uuid'
+import { PickerModal } from '@/components/picker-modal'
 import { Badge, Button } from '@/components/ui'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
 import type { BuiltinModels } from '@/lib/schemas/runtime-api'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -272,190 +266,189 @@ export function ModelSelectField({
         )}
         <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
       </button>
-      <Drawer open={open} onOpenChange={handleOpenChange}>
-        <DrawerContent>
-          <DrawerHeader className="pb-3">
-            <DrawerTitle>{codeBuddyView === 'sites' ? '登录 CodeBuddy' : '选择模型'}</DrawerTitle>
-            <DrawerDescription className="sr-only">
-              选择自配模型或当前编程引擎的内置模型
-            </DrawerDescription>
-          </DrawerHeader>
-          {codeBuddyView === 'models' && showBuiltin && (
-            <div className="mx-4 mb-1 flex rounded-lg bg-muted p-0.5">
-              <button
-                type="button"
-                onClick={() => setTab('provider')}
-                className={cn(
-                  'flex-1 rounded-md py-2 text-sm font-medium',
-                  tab === 'provider'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground',
-                )}
-              >
-                自配模型
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('builtin')}
-                className={cn(
-                  'flex-1 rounded-md py-2 text-sm font-medium',
-                  tab === 'builtin'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground',
-                )}
-              >
-                内置模型
-              </button>
-            </div>
-          )}
-          <div className="min-h-0 flex-1 overflow-auto">
-            {codeBuddyView === 'sites' ? (
-              <div>
+      <PickerModal
+        visible={open}
+        title={codeBuddyView === 'sites' ? '登录 CodeBuddy' : '选择模型'}
+        onClose={() => handleOpenChange(false)}
+        content={
+          <div className="flex min-h-0 flex-1 flex-col">
+            {codeBuddyView === 'models' && showBuiltin && (
+              <div className="mx-4 mb-1 flex shrink-0 rounded-lg bg-muted p-0.5">
                 <button
                   type="button"
-                  className="flex min-h-[52px] w-full items-center gap-2 px-4 text-sm text-muted-foreground"
-                  onClick={() => {
-                    cancelCodeBuddyAuth()
-                    setCodeBuddyView('models')
-                  }}
+                  onClick={() => setTab('provider')}
+                  className={cn(
+                    'flex-1 rounded-md py-2 text-sm font-medium',
+                    tab === 'provider'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground',
+                  )}
                 >
-                  <ChevronLeft size={16} />
-                  返回模型列表
+                  自配模型
                 </button>
-                {authAttemptId ? (
-                  <div className="flex flex-col items-center px-6 py-10 text-center">
-                    <Loader2 size={24} className="mb-3 animate-spin text-primary" />
-                    <p className="text-[15px] text-foreground">请在浏览器完成 CodeBuddy 登录</p>
-                    <p className="mt-1 text-[13px] text-muted-foreground">
-                      登录完成后模型列表会自动刷新
-                    </p>
-                    {authUrl && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-4"
-                        onClick={() => void openLinkInBrowser(authUrl)}
-                      >
-                        重新打开登录页面
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <OptionRow
-                      selected={false}
-                      title="国内站"
-                      subtitle="使用 CodeBuddy 国内站账号登录"
-                      onClick={() => void startCodeBuddyAuth('internal')}
-                      disabled={authLoading}
-                    />
-                    <OptionRow
-                      selected={false}
-                      title="国际站"
-                      subtitle="使用 CodeBuddy International 账号登录"
-                      onClick={() => void startCodeBuddyAuth('external')}
-                      disabled={authLoading}
-                    />
-                  </>
-                )}
-                {authLoading && (
-                  <div className="flex items-center justify-center gap-2 px-4 py-4 text-sm text-muted-foreground">
-                    <Loader2 size={14} className="animate-spin" />
-                    正在生成登录链接...
-                  </div>
-                )}
-                {authError && (
-                  <p className="px-6 py-4 text-center text-sm text-destructive">{authError}</p>
-                )}
-              </div>
-            ) : tab === 'provider' || !showBuiltin ? (
-              providers.length === 0 ? (
-                <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-                  <Plus size={24} className="mb-3 text-muted-foreground" />
-                  <p className="text-[15px] text-muted-foreground">暂无兼容的自配模型</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-4"
-                    onClick={() => {
-                      setOpen(false)
-                      navigate('/models/create')
-                    }}
-                  >
-                    去创建
-                  </Button>
-                </div>
-              ) : (
-                providers.flatMap((provider) =>
-                  provider.models.map((model) => (
-                    <OptionRow
-                      key={`${provider.id}:${model.id}`}
-                      selected={
-                        value.type === 'provider' &&
-                        value.providerId === provider.id &&
-                        value.modelId === model.id
-                      }
-                      title={`${provider.name} · ${model.id}`}
-                      onClick={() => {
-                        onChange({
-                          type: 'provider',
-                          providerId: provider.id,
-                          modelId: model.id,
-                          builtinModel: '',
-                        })
-                        setOpen(false)
-                      }}
-                    />
-                  )),
-                )
-              )
-            ) : (
-              <div>
-                {showCodeBuddyLogin && (
-                  <button
-                    type="button"
-                    className="flex min-h-[52px] w-full items-center justify-center gap-2 border-b border-border px-4 text-sm font-medium text-primary"
-                    onClick={() => {
-                      setAuthError('')
-                      setCodeBuddyView('sites')
-                    }}
-                  >
-                    <LogIn size={16} />
-                    登录/切换 CodeBuddy
-                  </button>
-                )}
-                {builtinModels && builtinModels.items.length > 0 ? (
-                  builtinModels.items.map((item) => (
-                    <OptionRow
-                      key={item.value}
-                      selected={value.type === 'builtin' && value.builtinModel === item.value}
-                      title={item.displayName}
-                      subtitle={
-                        [item.displayName === item.value ? '' : item.value, item.description]
-                          .filter(Boolean)
-                          .join(' · ') || undefined
-                      }
-                      onClick={() => {
-                        onChange({
-                          type: 'builtin',
-                          providerId: null,
-                          modelId: null,
-                          builtinModel: item.value,
-                        })
-                        setOpen(false)
-                      }}
-                    />
-                  ))
-                ) : (
-                  <div className="px-6 py-12 text-center text-[15px] text-muted-foreground">
-                    {loading ? '正在加载…' : builtinModels?.emptyMessage || '暂无可用的内置模型'}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setTab('builtin')}
+                  className={cn(
+                    'flex-1 rounded-md py-2 text-sm font-medium',
+                    tab === 'builtin'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  内置模型
+                </button>
               </div>
             )}
+            <div className="min-h-0 flex-1 overflow-auto">
+              {codeBuddyView === 'sites' ? (
+                <div>
+                  <button
+                    type="button"
+                    className="flex min-h-[52px] w-full items-center gap-2 px-4 text-sm text-muted-foreground"
+                    onClick={() => {
+                      cancelCodeBuddyAuth()
+                      setCodeBuddyView('models')
+                    }}
+                  >
+                    <ChevronLeft size={16} />
+                    返回模型列表
+                  </button>
+                  {authAttemptId ? (
+                    <div className="flex flex-col items-center px-6 py-10 text-center">
+                      <Loader2 size={24} className="mb-3 animate-spin text-primary" />
+                      <p className="text-[15px] text-foreground">请在浏览器完成 CodeBuddy 登录</p>
+                      <p className="mt-1 text-[13px] text-muted-foreground">
+                        登录完成后模型列表会自动刷新
+                      </p>
+                      {authUrl && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-4"
+                          onClick={() => void openLinkInBrowser(authUrl)}
+                        >
+                          重新打开登录页面
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <OptionRow
+                        selected={false}
+                        title="国内站"
+                        subtitle="使用 CodeBuddy 国内站账号登录"
+                        onClick={() => void startCodeBuddyAuth('internal')}
+                        disabled={authLoading}
+                      />
+                      <OptionRow
+                        selected={false}
+                        title="国际站"
+                        subtitle="使用 CodeBuddy International 账号登录"
+                        onClick={() => void startCodeBuddyAuth('external')}
+                        disabled={authLoading}
+                      />
+                    </>
+                  )}
+                  {authLoading && (
+                    <div className="flex items-center justify-center gap-2 px-4 py-4 text-sm text-muted-foreground">
+                      <Loader2 size={14} className="animate-spin" />
+                      正在生成登录链接...
+                    </div>
+                  )}
+                  {authError && (
+                    <p className="px-6 py-4 text-center text-sm text-destructive">{authError}</p>
+                  )}
+                </div>
+              ) : tab === 'provider' || !showBuiltin ? (
+                providers.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+                    <Plus size={24} className="mb-3 text-muted-foreground" />
+                    <p className="text-[15px] text-muted-foreground">暂无兼容的自配模型</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-4"
+                      onClick={() => {
+                        setOpen(false)
+                        navigate('/models/create')
+                      }}
+                    >
+                      去创建
+                    </Button>
+                  </div>
+                ) : (
+                  providers.flatMap((provider) =>
+                    provider.models.map((model) => (
+                      <OptionRow
+                        key={`${provider.id}:${model.id}`}
+                        selected={
+                          value.type === 'provider' &&
+                          value.providerId === provider.id &&
+                          value.modelId === model.id
+                        }
+                        title={`${provider.name} · ${model.id}`}
+                        onClick={() => {
+                          onChange({
+                            type: 'provider',
+                            providerId: provider.id,
+                            modelId: model.id,
+                            builtinModel: '',
+                          })
+                          setOpen(false)
+                        }}
+                      />
+                    )),
+                  )
+                )
+              ) : (
+                <div>
+                  {showCodeBuddyLogin && (
+                    <button
+                      type="button"
+                      className="flex min-h-[52px] w-full items-center justify-center gap-2 border-b border-border px-4 text-sm font-medium text-primary"
+                      onClick={() => {
+                        setAuthError('')
+                        setCodeBuddyView('sites')
+                      }}
+                    >
+                      <LogIn size={16} />
+                      登录/切换 CodeBuddy
+                    </button>
+                  )}
+                  {builtinModels && builtinModels.items.length > 0 ? (
+                    builtinModels.items.map((item) => (
+                      <OptionRow
+                        key={item.value}
+                        selected={value.type === 'builtin' && value.builtinModel === item.value}
+                        title={item.displayName}
+                        subtitle={
+                          [item.displayName === item.value ? '' : item.value, item.description]
+                            .filter(Boolean)
+                            .join(' · ') || undefined
+                        }
+                        onClick={() => {
+                          onChange({
+                            type: 'builtin',
+                            providerId: null,
+                            modelId: null,
+                            builtinModel: item.value,
+                          })
+                          setOpen(false)
+                        }}
+                      />
+                    ))
+                  ) : (
+                    <div className="px-6 py-12 text-center text-[15px] text-muted-foreground">
+                      {loading ? '正在加载…' : builtinModels?.emptyMessage || '暂无可用的内置模型'}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-        </DrawerContent>
-      </Drawer>
+        }
+      />
     </>
   )
 }
