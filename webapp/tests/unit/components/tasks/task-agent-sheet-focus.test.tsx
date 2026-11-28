@@ -4,29 +4,31 @@ import { describe, expect, it, vi } from 'vitest'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 
 /**
- * jsdom 不执行抽屉动画，真实 Drawer 关闭后内容不卸载，Radix 的 close-auto-focus 不会触发。
- * 这里用最小 Drawer mock 暴露该合同：TaskAgentSheet 必须把 onAfterClose 挂在
- * close-auto-focus 上，而不是 vaul 的 onAnimationEnd（行内选择关闭不触发后者）。
+ * 关闭后焦点交还编辑器（桌面回焦、手机不回焦），由 PickerModal 的 onCloseAutoFocus 透传。
+ * jsdom 里 Radix 不会真的触发 unmount 焦点，这里用最小替身暴露该钩子，只验接线。
  */
-vi.mock('@/components/ui/drawer.js', () => ({
-  Drawer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DrawerContent: ({
+vi.mock('@/hooks/use-media-query', () => ({ useIsDesktop: () => true }))
+
+const preventDefault = vi.fn()
+vi.mock('@/components/picker-modal', () => ({
+  PickerModal: ({
     children,
+    content,
     onCloseAutoFocus,
   }: {
-    children: ReactNode
-    onCloseAutoFocus?: (event: { preventDefault: () => void }) => void
+    children?: ReactNode
+    content?: ReactNode
+    onCloseAutoFocus?: (event: Event) => void
   }) => (
     <div>
       <button
         type="button"
-        data-testid="drawer-close-auto-focus"
-        onClick={() => onCloseAutoFocus?.({ preventDefault: () => {} })}
+        data-testid="picker-close-auto-focus"
+        onClick={() => onCloseAutoFocus?.({ preventDefault } as unknown as Event)}
       />
-      {children}
+      {content ?? children}
     </div>
   ),
-  DrawerTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))
 
 const task = {
@@ -57,7 +59,7 @@ const agents = [
 
 type SheetProps = Parameters<typeof TaskAgentSheet>[0]
 
-function renderSheet(onAfterClose: () => void) {
+function renderSheet(onAfterClose?: () => void) {
   return render(
     <TaskAgentSheet
       open
@@ -75,30 +77,18 @@ function renderSheet(onAfterClose: () => void) {
 }
 
 describe('TaskAgentSheet 关闭回焦', () => {
-  it('Drawer 触发 close-auto-focus 时调用 onAfterClose，把焦点交还输入框', () => {
+  it('关闭回焦时阻止默认并调用 onAfterClose，把焦点交还输入框', () => {
     const onAfterClose = vi.fn()
     renderSheet(onAfterClose)
 
-    fireEvent.click(screen.getByTestId('drawer-close-auto-focus'))
+    fireEvent.click(screen.getByTestId('picker-close-auto-focus'))
 
+    expect(preventDefault).toHaveBeenCalled()
     expect(onAfterClose).toHaveBeenCalledOnce()
   })
 
-  it('未提供 onAfterClose 时关闭不抛错', () => {
-    render(
-      <TaskAgentSheet
-        open
-        task={task as unknown as SheetProps['task']}
-        agents={agents as unknown as SheetProps['agents']}
-        pendingChanges={[]}
-        mentionedAgentIds={[]}
-        onClose={vi.fn()}
-        onMention={vi.fn()}
-        onToggleChange={vi.fn()}
-        onToggleMentionedRole={vi.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('drawer-close-auto-focus'))
+  it('未提供 onAfterClose 时关闭回焦不抛错', () => {
+    renderSheet()
+    fireEvent.click(screen.getByTestId('picker-close-auto-focus'))
   })
 })

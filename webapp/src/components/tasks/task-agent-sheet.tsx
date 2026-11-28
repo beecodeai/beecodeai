@@ -1,6 +1,6 @@
 import { ClipboardCheck, Hammer, Pause, Play, Search } from 'lucide-react'
 import { memo, type ReactNode, useEffect, useMemo, useState } from 'react'
-import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer.js'
+import { PickerModal } from '@/components/picker-modal'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
@@ -167,267 +167,258 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   }, [open, task.status, onClose])
 
   return (
-    <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
-      <DrawerContent
-        aria-describedby={undefined}
-        onCloseAutoFocus={(event) => {
-          // 回焦统一交给调用方的 onAfterClose：桌面端回焦，手机端不回焦（不弹软键盘）。
-          // 不能用 vaul 的 onAnimationEnd：行内选择是父组件直接改 open 关闭的，
-          // 不会触发 vaul 的 onOpenChange，那条回调收不到。
-          event.preventDefault()
-          onAfterClose?.()
-        }}
-      >
-        <DrawerTitle className="sr-only">@ 团队成员</DrawerTitle>
-        <div
-          role="tablist"
-          aria-label="@ 成员类型"
-          className="grid grid-cols-2 border-b border-slate-100 px-4 pt-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'agent'}
-            onClick={() => setTab('agent')}
-            className={cn(
-              'relative inline-flex min-h-11 items-center justify-center text-[16px] transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              tab === 'agent' ? 'font-semibold text-foreground' : 'text-muted-foreground',
-            )}
-          >
-            <span className="relative inline-flex h-11 items-center">
-              智能体
-              {tab === 'agent' && (
-                <span
-                  aria-hidden
-                  className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
-                />
-              )}
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'user'}
-            onClick={() => setTab('user')}
-            className={cn(
-              'relative inline-flex min-h-11 items-center justify-center text-[16px] transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              tab === 'user' ? 'font-semibold text-foreground' : 'text-muted-foreground',
-            )}
-          >
-            <span className="relative inline-flex h-11 items-center">
-              用户
-              {tab === 'user' && (
-                <span
-                  aria-hidden
-                  className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
-                />
-              )}
-            </span>
-          </button>
-        </div>
-        <div className="px-4 pb-2">
-          <div className="relative mt-3">
-            <Search
-              size={16}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={tab === 'agent' ? '搜索智能体' : '搜索用户'}
-              className="w-full rounded-lg bg-slate-100 py-2 pl-8 pr-3 text-[15px] outline-none"
-            />
-          </div>
-        </div>
-        <div className="grid min-h-0 flex-1 grid-cols-1">
+    <PickerModal
+      visible={open}
+      title="@ 团队成员"
+      onClose={onClose}
+      onCloseAutoFocus={(event) => {
+        // 回焦交给调用方的 onAfterClose：桌面还给编辑器，手机由平台分支决定（touch 直接 return）。
+        event.preventDefault()
+        onAfterClose?.()
+      }}
+      content={
+        <>
           <div
-            className={cn(
-              'col-start-1 row-start-1 min-h-0 overflow-y-auto px-4 pb-4',
-              tab !== 'user' && 'invisible',
-            )}
+            role="tablist"
+            aria-label="@ 成员类型"
+            className="grid grid-cols-2 border-b border-slate-100 px-4 pt-1"
           >
-            {orderedHumans.map((human) => (
-              <button
-                type="button"
-                key={human.id}
-                onClick={() => {
-                  onMentionUser?.(human.id)
-                  onClose()
-                }}
-                className="flex min-h-11 w-full items-center gap-2 border-b border-slate-100 py-2 text-left last:border-0"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-scroll text-[17px] font-medium leading-5 text-slate-900">
-                    {human.displayName}
-                  </span>
-                  <span className="block truncate text-[13px] leading-4 text-slate-400">
-                    {human.account}
-                  </span>
-                </span>
-              </button>
-            ))}
-            {orderedHumans.length === 0 && (
-              <EmptyHint>{query.trim() ? '没有匹配的用户' : '暂无可选的用户'}</EmptyHint>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'agent'}
+              onClick={() => setTab('agent')}
+              className={cn(
+                'relative inline-flex min-h-11 items-center justify-center text-[16px] transition-colors',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                tab === 'agent' ? 'font-semibold text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              <span className="relative inline-flex h-11 items-center">
+                智能体
+                {tab === 'agent' && (
+                  <span
+                    aria-hidden
+                    className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
+                  />
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'user'}
+              onClick={() => setTab('user')}
+              className={cn(
+                'relative inline-flex min-h-11 items-center justify-center text-[16px] transition-colors',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                tab === 'user' ? 'font-semibold text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              <span className="relative inline-flex h-11 items-center">
+                用户
+                {tab === 'user' && (
+                  <span
+                    aria-hidden
+                    className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
+                  />
+                )}
+              </span>
+            </button>
           </div>
-          <div
-            className={cn(
-              'col-start-1 row-start-1 min-h-0 overflow-y-auto px-4 pb-4',
-              tab === 'user' && 'invisible',
-            )}
-          >
-            {filteredAgents.map((agent) => {
-              const isMember = members.has(agent.id)
-              const canAssignRole =
-                isMember ||
-                ((members.size > 0 || mentionedAgentIds.length > 1) &&
-                  mentionedAgentIds.includes(agent.id))
-              const paused = task.pausedAgentIds.includes(agent.id)
-              const pendingMemberChange = pendingChanges.find(
-                (change) => change.action !== 'assign_role' && change.agentId === agent.id,
-              )
-              const pendingRoleFor = (
-                role: TaskRole,
-              ): Extract<TaskAgentChange, { action: 'assign_role' }> | undefined =>
-                pendingChanges.find(
-                  (change): change is Extract<TaskAgentChange, { action: 'assign_role' }> =>
-                    change.action === 'assign_role' && change.role === role,
-                )
-              const pendingExecutor = pendingRoleFor('executor')
-              const pendingReviewer = pendingRoleFor('reviewer')
-              const executor = pendingExecutor
-                ? pendingExecutor.toAgentId === agent.id
-                : task.executorAgentId === agent.id
-              const reviewer = pendingReviewer
-                ? pendingReviewer.toAgentId === agent.id
-                : task.reviewerAgentId === agent.id
-              // 预览按暂存后的目标状态显示：pending 停用 → 显示为已停用，pending 恢复 → 显示为启用中
-              const displayedPaused = pendingMemberChange
-                ? pendingMemberChange.action === 'pause_agent'
-                : paused
-              return (
-                <div
-                  key={agent.id}
-                  className={cn(
-                    'items-center gap-1 border-b border-slate-100 py-2 last:border-0',
-                    canAssignRole
-                      ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]'
-                      : 'flex',
-                  )}
+          <div className="px-4 pb-2">
+            <div className="relative mt-3">
+              <Search
+                size={16}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={tab === 'agent' ? '搜索智能体' : '搜索用户'}
+                className="w-full rounded-lg bg-slate-100 py-2 pl-8 pr-3 text-[15px] outline-none"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1">
+            <div className={cn('col-start-1 row-start-1 px-4 pb-4', tab !== 'user' && 'invisible')}>
+              {orderedHumans.map((human) => (
+                <button
+                  type="button"
+                  key={human.id}
+                  onClick={() => {
+                    onMentionUser?.(human.id)
+                    onClose()
+                  }}
+                  className="flex min-h-11 w-full items-center gap-2 border-b border-slate-100 py-2 text-left last:border-0"
                 >
-                  <button
-                    type="button"
-                    aria-label={`引用 ${agent.name}`}
-                    onClick={() => {
-                      onMention(agent.id)
-                      onClose()
-                    }}
-                    className="min-w-0 flex-1 min-h-11 text-left"
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-scroll text-[17px] font-medium leading-5 text-slate-900">
+                      {human.displayName}
+                    </span>
+                    <span className="block truncate text-[13px] leading-4 text-slate-400">
+                      {human.account}
+                    </span>
+                  </span>
+                </button>
+              ))}
+              {orderedHumans.length === 0 && (
+                <EmptyHint>{query.trim() ? '没有匹配的用户' : '暂无可选的用户'}</EmptyHint>
+              )}
+            </div>
+            <div className={cn('col-start-1 row-start-1 px-4 pb-4', tab === 'user' && 'invisible')}>
+              {filteredAgents.map((agent) => {
+                const isMember = members.has(agent.id)
+                const canAssignRole =
+                  isMember ||
+                  ((members.size > 0 || mentionedAgentIds.length > 1) &&
+                    mentionedAgentIds.includes(agent.id))
+                const paused = task.pausedAgentIds.includes(agent.id)
+                const pendingMemberChange = pendingChanges.find(
+                  (change) => change.action !== 'assign_role' && change.agentId === agent.id,
+                )
+                const pendingRoleFor = (
+                  role: TaskRole,
+                ): Extract<TaskAgentChange, { action: 'assign_role' }> | undefined =>
+                  pendingChanges.find(
+                    (change): change is Extract<TaskAgentChange, { action: 'assign_role' }> =>
+                      change.action === 'assign_role' && change.role === role,
+                  )
+                const pendingExecutor = pendingRoleFor('executor')
+                const pendingReviewer = pendingRoleFor('reviewer')
+                const executor = pendingExecutor
+                  ? pendingExecutor.toAgentId === agent.id
+                  : task.executorAgentId === agent.id
+                const reviewer = pendingReviewer
+                  ? pendingReviewer.toAgentId === agent.id
+                  : task.reviewerAgentId === agent.id
+                // 预览按暂存后的目标状态显示：pending 停用 → 显示为已停用，pending 恢复 → 显示为启用中
+                const displayedPaused = pendingMemberChange
+                  ? pendingMemberChange.action === 'pause_agent'
+                  : paused
+                return (
+                  <div
+                    key={agent.id}
+                    className={cn(
+                      'items-center gap-1 border-b border-slate-100 py-2 last:border-0',
+                      canAssignRole
+                        ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]'
+                        : 'flex',
+                    )}
                   >
-                    <p className="text-scroll text-[17px] font-medium leading-5 text-slate-900">
-                      {agent.name}
-                    </p>
-                    <p className="truncate text-[13px] leading-4 text-slate-400">
-                      {getComputerLabel(agent.computerId, computers)} · {getAgentModelLabel(agent)}
-                    </p>
-                  </button>
-                  {canAssignRole && (
-                    <>
-                      <button
-                        type="button"
-                        aria-label={`设 ${agent.name} 为执行者${executor && pendingExecutor ? '（待发送）' : ''}`}
-                        aria-pressed={executor}
-                        onClick={() => {
-                          if (!isMember) {
-                            onToggleMentionedRole(agent.id, 'executor')
-                            return
-                          }
-                          if (pendingExecutor && pendingExecutor.toAgentId === agent.id) {
-                            onToggleChange(pendingExecutor)
-                            return
-                          }
-                          if (executor && !pendingExecutor) return
-                          onToggleChange({
-                            action: 'assign_role',
-                            role: 'executor',
-                            toAgentId: agent.id,
-                          })
-                        }}
-                        className={cn(
-                          'relative min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
-                          executor ? 'text-green-600' : 'text-slate-400',
-                        )}
-                      >
-                        <Hammer size={16} />
-                        {pendingExecutor?.toAgentId === agent.id && <PendingDot />}
-                        执行者
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`设 ${agent.name} 为审查者${reviewer && pendingReviewer ? '（待发送）' : ''}`}
-                        aria-pressed={reviewer}
-                        onClick={() => {
-                          if (!isMember) {
-                            onToggleMentionedRole(agent.id, 'reviewer')
-                            return
-                          }
-                          if (pendingReviewer && pendingReviewer.toAgentId === agent.id) {
-                            onToggleChange(pendingReviewer)
-                            return
-                          }
-                          if (reviewer && !pendingReviewer) return
-                          onToggleChange({
-                            action: 'assign_role',
-                            role: 'reviewer',
-                            toAgentId: agent.id,
-                          })
-                        }}
-                        className={cn(
-                          'relative min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
-                          reviewer ? 'text-blue-600' : 'text-slate-400',
-                        )}
-                      >
-                        <ClipboardCheck size={16} />
-                        {pendingReviewer?.toAgentId === agent.id && <PendingDot />}
-                        审查者
-                      </button>
-                      {isMember && (
+                    <button
+                      type="button"
+                      aria-label={`引用 ${agent.name}`}
+                      onClick={() => {
+                        onMention(agent.id)
+                        onClose()
+                      }}
+                      className="min-w-0 flex-1 min-h-11 text-left"
+                    >
+                      <p className="text-scroll text-[17px] font-medium leading-5 text-slate-900">
+                        {agent.name}
+                      </p>
+                      <p className="truncate text-[13px] leading-4 text-slate-400">
+                        {getComputerLabel(agent.computerId, computers)} ·{' '}
+                        {getAgentModelLabel(agent)}
+                      </p>
+                    </button>
+                    {canAssignRole && (
+                      <>
                         <button
                           type="button"
-                          aria-label={`${displayedPaused ? '恢复' : '停用'} ${agent.name}${pendingMemberChange ? '（待发送）' : ''}`}
+                          aria-label={`设 ${agent.name} 为执行者${executor && pendingExecutor ? '（待发送）' : ''}`}
+                          aria-pressed={executor}
                           onClick={() => {
-                            if (pendingMemberChange) {
-                              onToggleChange(pendingMemberChange)
+                            if (!isMember) {
+                              onToggleMentionedRole(agent.id, 'executor')
                               return
                             }
-                            onToggleChange(
-                              paused
-                                ? { action: 'resume_agent', agentId: agent.id }
-                                : { action: 'pause_agent', agentId: agent.id },
-                            )
+                            if (pendingExecutor && pendingExecutor.toAgentId === agent.id) {
+                              onToggleChange(pendingExecutor)
+                              return
+                            }
+                            if (executor && !pendingExecutor) return
+                            onToggleChange({
+                              action: 'assign_role',
+                              role: 'executor',
+                              toAgentId: agent.id,
+                            })
                           }}
-                          className="relative min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
+                          className={cn(
+                            'relative min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
+                            executor ? 'text-green-600' : 'text-slate-400',
+                          )}
                         >
-                          {displayedPaused ? <Play size={16} /> : <Pause size={16} />}
-                          {pendingMemberChange && <PendingDot />}
-                          {displayedPaused ? '恢复' : '停用'}
+                          <Hammer size={16} />
+                          {pendingExecutor?.toAgentId === agent.id && <PendingDot />}
+                          执行者
                         </button>
-                      )}
-                      {!isMember && <span aria-hidden className="min-h-11 min-w-11" />}
-                    </>
-                  )}
-                </div>
-              )
-            })}
-            {filteredAgents.length === 0 && (
-              <EmptyHint>{query.trim() ? '没有匹配的智能体' : '暂无可选的智能体'}</EmptyHint>
-            )}
+                        <button
+                          type="button"
+                          aria-label={`设 ${agent.name} 为审查者${reviewer && pendingReviewer ? '（待发送）' : ''}`}
+                          aria-pressed={reviewer}
+                          onClick={() => {
+                            if (!isMember) {
+                              onToggleMentionedRole(agent.id, 'reviewer')
+                              return
+                            }
+                            if (pendingReviewer && pendingReviewer.toAgentId === agent.id) {
+                              onToggleChange(pendingReviewer)
+                              return
+                            }
+                            if (reviewer && !pendingReviewer) return
+                            onToggleChange({
+                              action: 'assign_role',
+                              role: 'reviewer',
+                              toAgentId: agent.id,
+                            })
+                          }}
+                          className={cn(
+                            'relative min-w-11 min-h-11 px-1 text-[12px] font-medium inline-flex flex-col items-center justify-center',
+                            reviewer ? 'text-blue-600' : 'text-slate-400',
+                          )}
+                        >
+                          <ClipboardCheck size={16} />
+                          {pendingReviewer?.toAgentId === agent.id && <PendingDot />}
+                          审查者
+                        </button>
+                        {isMember && (
+                          <button
+                            type="button"
+                            aria-label={`${displayedPaused ? '恢复' : '停用'} ${agent.name}${pendingMemberChange ? '（待发送）' : ''}`}
+                            onClick={() => {
+                              if (pendingMemberChange) {
+                                onToggleChange(pendingMemberChange)
+                                return
+                              }
+                              onToggleChange(
+                                paused
+                                  ? { action: 'resume_agent', agentId: agent.id }
+                                  : { action: 'pause_agent', agentId: agent.id },
+                              )
+                            }}
+                            className="relative min-w-11 min-h-11 px-1 text-[12px] font-medium text-slate-500 inline-flex flex-col items-center justify-center"
+                          >
+                            {displayedPaused ? <Play size={16} /> : <Pause size={16} />}
+                            {pendingMemberChange && <PendingDot />}
+                            {displayedPaused ? '恢复' : '停用'}
+                          </button>
+                        )}
+                        {!isMember && <span aria-hidden className="min-h-11 min-w-11" />}
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+              {filteredAgents.length === 0 && (
+                <EmptyHint>{query.trim() ? '没有匹配的智能体' : '暂无可选的智能体'}</EmptyHint>
+              )}
+            </div>
           </div>
-        </div>
-      </DrawerContent>
-    </Drawer>
+        </>
+      }
+    />
   )
 }, taskAgentSheetPropsEqual)

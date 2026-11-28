@@ -100,6 +100,11 @@ interface PickerCommonProps {
    */
   content?: ReactNode
   /**
+   * 桌面关闭时的焦点回收（有锚点浮层 / 无锚点对话框都透传）。
+   * 手机面板没有焦点作用域：不移动焦点、也不回调（等价于「手机不回焦、不弹软键盘」）。
+   */
+  onCloseAutoFocus?: (event: Event) => void
+  /**
    * 桌面浮层的锚点（触发元素）。
    *
    * 桌面（≥768）有锚点 → 贴着触发元素展开 Popover；没有锚点 → 512 居中对话框。
@@ -199,6 +204,7 @@ export function PickerModal({
   secondaryTab,
   content,
   anchorRef,
+  onCloseAutoFocus,
 }: PickerModalProps) {
   const desktop = useIsDesktop()
   // 锚点只在「打开沿」取一次：点击处理结束后候选会被清掉，后续渲染不能再取，
@@ -543,7 +549,10 @@ export function PickerModal({
       >
         {/* Radix 的 virtualRef 类型不接受 null，但运行时允许锚点元素被移除。 */}
         <PopoverAnchor virtualRef={anchorElementRef as unknown as React.RefObject<HTMLElement>} />
-        <PopoverContent className="w-80 max-w-[calc(100vw-32px)] p-0">
+        <PopoverContent
+          className="w-80 max-w-[calc(100vw-32px)] p-0"
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           {content ? (
             <>
               <div className="shrink-0 px-3 pb-2 pt-3">
@@ -592,6 +601,7 @@ export function PickerModal({
         description={description}
         className="max-w-lg"
         bodyClassName="px-0 py-0"
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {content ?? (
           <>
