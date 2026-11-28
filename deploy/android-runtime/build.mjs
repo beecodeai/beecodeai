@@ -47,7 +47,6 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/adb',
 	'usr/bin/meilisearch',
 	'usr/bin/pi',
-	'usr/bin/tea',
 	'usr/bin/vision',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',

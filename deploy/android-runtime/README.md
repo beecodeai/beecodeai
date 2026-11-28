@@ -45,17 +45,11 @@
 所有产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
 缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
 
-`debs/` 里的 `tea`（Gitea CLI）必须用 Termux 的构建，不能用 Gitea 官方的 `linux-arm64`
-制品（45246 实测）：官方是关闭 CGO 的静态 Go 程序，且不是 PIE。daemon 起它时直接
-`ENOEXEC`，`ensureTea` 判定「tea 安装后无法执行」，登录步骤不会发生；Termux 构建是
-PIE + bionic 动态链接，能执行。
-
-（44754 补测）「daemon 起外来程序被绕过」这个说法只在 `/system/bin/sh` 直接 exec 时复现：
-同一份带 `LD_PRELOAD` 的 env 下，`run-as … /system/bin/sh -c <glibc ELF>` 报
-`No such file or directory`（exit 126），原因可能是 bionic 忽略了 `/system` 下程序的
-`LD_PRELOAD`（**未证实**）。daemon/bun 的 `execFileSync`、`$PREFIX/bin/bash`、
-`$PREFIX/bin/node` 三条路径起同一个 glibc ELF 都是 exit 0，走的是 shim。所以按需安装官方
-制品不需要先给 compat 层补 `posix_spawn` 钩子；只有用 `/system/bin/sh` 跑外来程序才会失败。
+Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
+`dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
+程序、不是 PIE，由 compat 层交给 proot + 最小运行库执行，daemon 的 `execFile` 校验、登录
+和 `tea repos list` 都能跑通（45252 真机实测）。首次配置需要网络；完全离线时按桌面端的
+做法手工安装。
 
 > 文件名必须与 lock 的 `file` 字段一致（例如 `termux-licenses_2.2_all.deb`，
 > 不是 `termux-licenses.deb`）。移动云盘不收 ASCII 冒号，deb 文件名里的 epoch 冒号写成
@@ -175,6 +169,11 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
 显式入口是 `linux-run`（例如没有 preload 的调用方），退出码 126 = 无法启动，127 = 找不到命令。
+
+（44754 补测）daemon/bun 的 `execFileSync`、`$PREFIX/bin/bash`、`$PREFIX/bin/node` 起外来
+ELF 都会经过 preload 的 exec 拦截（真机 exit 0）；只有用 `/system/bin/sh` 直接 exec 外来
+程序才会报 `No such file or directory`（exit 126），原因未证实（可能是 bionic 忽略
+`/system` 程序的 `LD_PRELOAD`）。所以兼容层当前不需要补 `posix_spawn` 钩子。
 
 ### 兼容层维护
 

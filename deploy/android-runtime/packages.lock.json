@@ -1012,14 +1012,6 @@
         "sha256": "a3847bc259b8654f621d36fa6345b1d6e93932e60e315e526eac2e3ecc5549ec"
       },
       {
-        "package": "tea",
-        "version": "0.16.0-1",
-        "arch": "aarch64",
-        "file": "tea_0.16.0-1_aarch64.deb",
-        "size": 6173804,
-        "sha256": "22eb0886dba3e61b4fa9a6756531e872014b65f5a8b700553670cd1e201d6ef0"
-      },
-      {
         "package": "termux-am",
         "version": "0.8.1",
         "arch": "all",
