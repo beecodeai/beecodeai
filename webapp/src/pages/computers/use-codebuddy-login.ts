@@ -41,6 +41,7 @@ interface Options {
 export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
   const [sheet, setSheet] = useState<CodeBuddySheet>('none')
   const [linkExpiresAt, setLinkExpiresAt] = useState<number | null>(null)
+  const [authUrl, setAuthUrl] = useState<string | null>(null)
   const [secondsLeft, setSecondsLeft] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
@@ -187,6 +188,7 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
       try {
         const result = await client.codebuddy.authStart({ computerId, attemptId, environment })
         if (attemptRef.current !== attemptId) return
+        setAuthUrl(result.authUrl)
         setLinkExpiresAt(result.linkExpiresAt)
         setSheet('waiting')
         await openLinkInBrowser(result.authUrl)
@@ -238,9 +240,15 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
     }
   }, [computerId, onChanged, refreshLoginState])
 
+  /** 等待中「重新打开登录页面」：只重开当前链接，不发起新尝试（新尝试会让旧链接失效）。 */
+  const reopenLink = useCallback(() => {
+    if (authUrl) void openLinkInBrowser(authUrl)
+  }, [authUrl])
+
   const close = useCallback(() => {
     cancelAttempt()
     setLinkExpiresAt(null)
+    setAuthUrl(null)
     setSheet('none')
   }, [cancelAttempt])
 
@@ -253,10 +261,11 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
     accountName: login?.accountName ?? null,
     openSites: () => setSheet('sites'),
     openAccount: () => setSheet('account'),
-    chooseSite: (environment: CodeBuddyAuthEnvironment) => void start(environment),
+    chooseSite: (environment: CodeBuddyAuthEnvironment) => start(environment),
     openFailedDetail: () => setSheet('failed-detail'),
     backToFailed: () => setSheet('failed'),
     regenerate: () => void regenerate(),
+    reopenLink,
     logout: () => void logout(),
     close,
   }

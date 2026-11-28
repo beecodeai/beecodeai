@@ -33,6 +33,7 @@ vi.mock('sonner', () => ({ toast: { success: sdk.toastSuccess } }))
 vi.mock('uuid', () => ({ v4: () => '11111111-1111-4111-8111-111111111111' }))
 
 import { useCodeBuddyLogin } from '@/pages/computers/use-codebuddy-login'
+import { openLinkInBrowser } from '@/utils/open-link'
 
 const attemptId = '11111111-1111-4111-8111-111111111111'
 
@@ -162,5 +163,21 @@ describe('useCodeBuddyLogin', () => {
 
     expect(result.current.sheet).toBe('logout-failed')
     expect(sdk.toastSuccess).not.toHaveBeenCalled()
+  })
+  it('「重新打开登录页面」只重开当前链接，不发起新尝试', async () => {
+    const { result } = renderLogin({ state: 'none', accountName: null })
+    await act(async () => {
+      await result.current.chooseSite('internal')
+    })
+    await waitFor(() => expect(result.current.sheet).toBe('waiting'))
+    vi.mocked(openLinkInBrowser).mockClear()
+
+    await act(async () => {
+      result.current.reopenLink()
+      await Promise.resolve()
+    })
+
+    expect(openLinkInBrowser).toHaveBeenCalledWith('https://auth.example.test')
+    expect(sdk.authStart).toHaveBeenCalledTimes(1)
   })
 })

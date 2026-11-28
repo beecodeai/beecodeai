@@ -36,6 +36,7 @@ export function CodeBuddyAccountCard({
     openFailedDetail,
     backToFailed,
     regenerate,
+    reopenLink,
     logout,
     close,
   } = useCodeBuddyLogin({ computerId, login, onChanged })
@@ -66,7 +67,7 @@ export function CodeBuddyAccountCard({
 
   const footer =
     sheet === 'waiting' ? (
-      <Button variant="outline" size="lg" onClick={regenerate}>
+      <Button variant="outline" size="lg" onClick={reopenLink}>
         重新打开登录页面
       </Button>
     ) : sheet === 'expired' || sheet === 'failed' ? (
