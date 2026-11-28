@@ -47,6 +47,7 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/adb',
 	'usr/bin/meilisearch',
 	'usr/bin/pi',
+	'usr/bin/tea',
 	'usr/bin/vision',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
@@ -1151,7 +1152,8 @@ export function assemble({
 	})
 
 	// webapp 构建产物不再复制进 runtime：App 的 WebView 用 APK 里的 assets/public，
-	// Server 的静态目录由安装器在首装时从同一份 assets/public 复制到 data/web（省一份 APK 副本）。
+	// Server 的静态目录（runtime/web）由安装器在首装时从同一份 assets/public 复制出来，
+	// WEB_ROOT 仍指向 runtime/web（省一份 APK 副本，解包后的磁盘占用不变）。
 
 	// 内置技能随 runtime 一起进 APK；ServerRuntimeService 在 data/home 建好后复制到 ~/.agents/skills。
 	log('复制内置技能')

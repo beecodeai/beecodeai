@@ -24,7 +24,7 @@ const REPO_ROOT = resolve(HERE, '../..')
 const EXCLUDED_PACKAGES = new Set([
 	'iproute2',
 	// t45246：运行时不用的库与工具，连 deb 一起移出 lock（否则每次构建白下载、白解包）。
-	// AVIF/AV1、cairo/fontconfig/X11 只服务被删掉的图像链；tea 改为 daemon 从 dl.gitea.com 按需安装。
+	// AVIF/AV1、cairo/fontconfig/X11 只服务被删掉的图像链。
 	'libavif',
 	'libaom',
 	'svt-av1',
@@ -37,7 +37,6 @@ const EXCLUDED_PACKAGES = new Set([
 	'libxext',
 	'libxrender',
 	'libpixman',
-	'tea',
 ])
 
 function sha256(path) {

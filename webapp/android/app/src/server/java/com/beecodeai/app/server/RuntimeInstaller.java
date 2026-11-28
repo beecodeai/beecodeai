@@ -215,7 +215,13 @@ public final class RuntimeInstaller {
         installDigDefaultDns(tmp, finalPrefix);
         // Server 的静态目录（BEECODEAI_SERVER_WEB_ROOT）仍指向 runtime/web：这里从 assets/public
         // 装出一份，保证 WebView 与远端浏览器看到的是同一次构建的产物。
-        count = copyAssetFiles(assets, WEB_ASSET_ROOT, new File(tmp, "web"), count, total, progress, cancelled);
+        try {
+            count = copyAssetFiles(assets, WEB_ASSET_ROOT, new File(tmp, "web"), count, total, progress, cancelled);
+        } catch (CancelledException error) {
+            // 与 manifest 循环一致：取消就把半成品临时目录删掉，别留几百 MB 到下次安装。
+            deleteTree(tmp);
+            throw error;
+        }
 
         moveAside(context, root, "runtime");
         if (!tmp.renameTo(root)) throw new IOException("cannot install runtime: " + tmp + " -> " + root);

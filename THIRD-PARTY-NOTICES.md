@@ -1340,7 +1340,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 
 ## 第三方二进制（tea）
 
-Gitea CLI `tea` 不随 Server 制品与 Android 手机服务端版 APK 分发。daemon 在本机 PATH 缺失时从 Gitea 官方 `https://dl.gitea.com/tea/` 读取最新版本并下载到产品 bin 目录（Android 复用官方 `linux-arm64` 制品，DNS 由运行时兼容层提供）；安全模型是信任 HTTPS + 官方源，不做本地 sha256 绑定。本仓库不修改其二进制。
+Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 Gitea 官方 `https://dl.gitea.com/tea/` 读取最新版本并下载到产品 bin 目录；安全模型是信任 HTTPS + 官方源，不做本地 sha256 绑定。本仓库不修改其二进制。Android 手机服务端版仍随包分发 Termux 构建的 `tea`（官方静态制品在 Android 上无法被 daemon 直接执行，见 deploy/android-runtime/README.md）。
 
 - Gitea CLI `tea`（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
 

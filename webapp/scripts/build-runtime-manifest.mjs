@@ -28,6 +28,8 @@ function resolvePrefixLink(absolute, prefixRoot) {
   for (let depth = 0; depth < 16; depth += 1) {
     if (seen.has(current)) return null
     seen.add(current)
+    // prefix 外的绝对路径（系统库、/system/bin/sh 等）不归我们管，原样保留。
+    if (current.startsWith('/') && !isUnderPrefix(current, prefixRoot)) return current
     const info = lstatSync(current, { throwIfNoEntry: false })
     if (!info) return null
     if (!info.isSymbolicLink()) {
@@ -45,6 +47,11 @@ function resolvePrefixLink(absolute, prefixRoot) {
     current = target
   }
   return null
+}
+
+/** prefix 源树内的路径（含 prefixRoot 自身）。 */
+function isUnderPrefix(path, prefixRoot) {
+  return path === prefixRoot || path.startsWith(prefixRoot + sep)
 }
 
 /**

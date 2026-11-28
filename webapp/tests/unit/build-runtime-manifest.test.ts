@@ -84,6 +84,15 @@ describe('collectManifestEntries', () => {
     )
   })
 
+  it('keeps absolute links that point outside the prefix (system binaries)', () => {
+    const runtime = makeRuntime()
+    const prefix = makePrefix()
+    // 构建机上没有 /system/bin/sh：这类系统路径不能当成"目标被裁剪"而剔除。
+    symlinkSync('/system/bin/sh', join(prefix, 'bin/sh'))
+    const entries = collectManifestEntries({ runtimeRoot: runtime, prefixRoot: prefix })
+    expect(entries).toContain('LINK:usr/bin/sh\t/system/bin/sh')
+  })
+
   it('keeps links to directories that still exist in the runtime', () => {
     const runtime = makeRuntime()
     const prefix = makePrefix()
