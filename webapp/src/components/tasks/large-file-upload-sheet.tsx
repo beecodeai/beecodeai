@@ -60,7 +60,7 @@ export function LargeFileUploadSheet({
       }}
       variant="content"
       title="上传大文件"
-      bodyClassName="px-0 py-0"
+      bodyClassName="px-6 pt-4 pb-6"
       footer={
         <>
           {job.status === 'paused' && (
@@ -79,13 +79,13 @@ export function LargeFileUploadSheet({
         </>
       }
     >
-      <div className="mx-6 mt-3 rounded-lg bg-[#F8F8F8] px-3 py-2.5">
+      <div className="rounded-lg bg-[#F8F8F8] px-3 py-2.5">
         <div className="break-all text-[13px] leading-5 text-[#1f2937]">{job.filename}</div>
         <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">{drawerStatusText(job)}</div>
       </div>
 
       {showProgress && (
-        <div className="mx-6 mt-3 h-1 overflow-hidden rounded bg-[#eef1f4]">
+        <div className="mt-3 h-1 overflow-hidden rounded bg-[#eef1f4]">
           <div
             className="h-full rounded bg-[#1976d2]"
             style={{ width: `${largeFileUploadPercent(job)}%` }}
