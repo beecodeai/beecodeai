@@ -127,10 +127,13 @@ describe('Task close sheet interaction', () => {
     const { container } = render(<TaskInputQuickActions {...baseProps} />)
     const trigger = screen.getByRole('button', { name: '关闭任务' })
 
+    // 真实点击会先聚焦触发器；Modal 关闭后要回到这个元素。
+    act(() => trigger.focus())
     fireEvent.click(trigger)
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-state', 'closed'))
 
+    act(() => trigger.focus())
     fireEvent.click(trigger)
     const overlay = container.ownerDocument.querySelector('[data-vaul-overlay]')
     expect(overlay).not.toBeNull()

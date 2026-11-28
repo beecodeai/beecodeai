@@ -23,11 +23,9 @@ function allSrcTsx(): string[] {
   )
 }
 
-// 还没迁到 Modal 的长内容抽屉，仍由页面自己写上限。
-const LONG_CONTENT_DRAWERS = ['src/pages/providers/provider-self-test-sheet.tsx']
-
 // 已迁到 Modal 的弹层：高度收在 Modal 里，页面不再各写一份。
 const MIGRATED_TO_MODAL = [
+  'src/pages/providers/provider-self-test-sheet.tsx',
   'src/pages/audit-log.tsx',
   'src/components/tasks/search-scope-drawer.tsx',
   'src/components/tasks/pull-request-detail-sheet.tsx',
@@ -52,10 +50,7 @@ describe('底部弹层高度规则（源级契约）', () => {
     expect(offenders).toEqual([])
   })
 
-  it('长内容抽屉上限统一 85vh，不再有 88vh', () => {
-    for (const rel of LONG_CONTENT_DRAWERS) {
-      expect(read(rel)).toContain('max-h-[85vh]')
-    }
+  it('长内容弹层不再出现 88vh 上限', () => {
     expect(read('src/pages/audit-log.tsx')).not.toContain('max-h-[88vh]')
     expect(read('src/components/tasks/search-scope-drawer.tsx')).not.toContain('max-h-[88vh]')
   })
