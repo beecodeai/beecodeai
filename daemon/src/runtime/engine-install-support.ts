@@ -35,7 +35,12 @@ export function assertEngineInstallSupported(
 ): void {
   if (canInstallEngineSeparately(platform, runtimeType)) return
   if (platform === 'android') {
-    throw new RpcError('InvalidParams', '该引擎随 APK 预装，不支持单独安装')
+    // Pi 是预装的，单独装会「升级成功但版本没变」；其它引擎在 Android 上根本没预装、也不支持装。
+    // 两种原因分开说，API/Agent 直接调用时才不会看到与实际不符的文案。
+    if (runtimeType === 'pi') {
+      throw new RpcError('InvalidParams', '该引擎随 APK 预装，不支持单独安装')
+    }
+    throw new RpcError('InvalidParams', 'Android 主机版暂不支持安装该引擎')
   }
   throw new RpcError('InvalidParams', '此平台不支持单独安装引擎')
 }

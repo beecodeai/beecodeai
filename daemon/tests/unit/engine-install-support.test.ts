@@ -9,6 +9,10 @@ describe('assertEngineInstallSupported — Android 上按引擎判定', () => {
     expect(() => assertEngineInstallSupported('claude', 'android')).not.toThrow()
     expect(() => assertEngineInstallSupported('codex', 'android')).not.toThrow()
     expect(() => assertEngineInstallSupported('pi', 'android')).toThrowError(/随 APK 预装/)
+    // 没预装、也不支持的引擎，不能说成「随 APK 预装」。
+    expect(() => assertEngineInstallSupported('goose', 'android')).toThrowError(
+      /暂不支持安装该引擎/,
+    )
   })
 
   it('其它平台不受影响', () => {
