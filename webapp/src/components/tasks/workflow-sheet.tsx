@@ -66,16 +66,18 @@ export function WorkflowSheet({
     <Modal
       open={open}
       onOpenChange={(nextOpen) => {
-        if (nextOpen) return
-        onClose()
-        // 关闭后把焦点交还编辑器，Ctrl/⌘+Enter 才能继续用；排在 Modal 自己的焦点回收之后。
-        window.setTimeout(() => onAfterClose?.(), 60)
+        if (!nextOpen) onClose()
+      }}
+      onCloseAutoFocus={(event) => {
+        // 关闭后把焦点交还编辑器，Ctrl/⌘+Enter 才能继续用（不还给打开它的按钮）。
+        event.preventDefault()
+        onAfterClose?.()
       }}
       variant="content"
       title="任务流程"
       bodyClassName="px-0 py-0"
     >
-      <div className="px-6 pb-6 pt-2 overflow-y-auto">
+      <div className="px-6 pb-6 pt-4 overflow-y-auto">
         {currentIndex === -1 && (
           <p className="mb-2 text-center text-[12px] text-slate-400">
             历史阶段：{WORKFLOW_STAGE_LABELS[currentStage]}（只读）

@@ -48,6 +48,12 @@ interface ModalProps {
   headerExtra?: React.ReactNode
   /** 头部左上返回按钮；用于「选择视图」返回上一层，关闭路径与取消一致 */
   onBack?: () => void
+  /**
+   * 关闭后的焦点回收。传了它，Modal 不再自己把焦点还给打开它的元素，改由调用方决定
+   * （例如任务流程要把焦点交还编辑器，Ctrl/⌘+Enter 才能继续用）。
+   * 对应 Radix / vaul 的 onCloseAutoFocus，两种外壳都透传。
+   */
+  onCloseAutoFocus?: (event: Event) => void
   /** 底部动作区；confirm / content 变体自动全宽排布 */
   footer?: React.ReactNode
   children?: React.ReactNode
@@ -70,6 +76,7 @@ export function Modal({
   children,
   className,
   bodyClassName,
+  onCloseAutoFocus,
 }: ModalProps) {
   const desktop = useIsDesktop()
   const contentRef = React.useRef<HTMLDivElement>(null)
@@ -96,9 +103,10 @@ export function Modal({
   }
 
   // 关闭后焦点回到打开它的元素。桌面对话框 Radix 会还一次（同一个元素，幂等）；
-  // 手机抽屉关闭后 vaul 不会自己还，这里统一兜住。
+  // 手机抽屉关闭后 vaul 不会自己还，这里统一兜住。调用方给了 onCloseAutoFocus 就交给它。
   const openerRef = React.useRef<HTMLElement | null>(null)
   React.useEffect(() => {
+    if (onCloseAutoFocus) return
     if (open) {
       const active = document.activeElement
       openerRef.current = active instanceof HTMLElement ? active : null
@@ -110,7 +118,7 @@ export function Modal({
       const frame = requestAnimationFrame(() => opener.focus())
       return () => cancelAnimationFrame(frame)
     }
-  }, [open])
+  }, [open, onCloseAutoFocus])
 
   // 手机底部抽屉的标题一律居中（与把手同一条中轴）；桌面对话框只有确认/公告类居中。
   const drawerTitleClassName =
@@ -184,6 +192,7 @@ export function Modal({
             onEscapeKeyDown={(event) => {
               if (busy) event.preventDefault()
             }}
+            onCloseAutoFocus={onCloseAutoFocus}
             className={cn(
               'fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-background shadow-xl outline-none',
               variant === 'content' ? 'max-w-3xl' : 'max-w-lg',
@@ -226,6 +235,7 @@ export function Modal({
         onEscapeKeyDown={(event) => {
           if (busy) event.preventDefault()
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
         // 只拦「点遮罩」：有草稿的弹层（canDismiss=false）不能靠点外面丢内容；
         // 拖拽 / 把手仍然走 vaul 的 dismissible，保持可下滑关闭。
         onPointerDownOutside={(event) => {
