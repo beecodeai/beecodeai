@@ -138,7 +138,11 @@ describe('Task close sheet interaction', () => {
 
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-state', 'closed'))
     expect(baseProps.onCloseTask).not.toHaveBeenCalled()
-    await waitFor(() => expect(trigger).toHaveFocus())
+    // 回焦走 rAF，并行负载下会晚一两帧：先等一帧再断言，别靠放宽超时
+    await act(async () => {
+      await new Promise(requestAnimationFrame)
+    })
+    await waitFor(() => expect(trigger).toHaveFocus(), { timeout: 3000 })
   })
 
   it('keeps the back guard while close submission is pending', async () => {
