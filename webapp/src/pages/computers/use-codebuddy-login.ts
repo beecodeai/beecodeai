@@ -12,10 +12,20 @@ import { toast } from 'sonner'
 import { v4 as uuidv4 } from 'uuid'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { CodeBuddyAuthEnvironment } from '@/lib/schemas/runtime-api'
-import { errorText } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 import { openLinkInBrowser } from '@/utils/open-link'
+
+/** 只读账号的拒绝由全局只读弹窗说明，这里不再叠一个「登录失败」。 */
+function isReadOnlyRejection(error: unknown): boolean {
+  const code = isSdkError(error)
+    ? error.code
+    : typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code: unknown }).code)
+      : undefined
+  return code === 'ReadOnlyAccount'
+}
 
 export type CodeBuddySheet =
   | 'none'
@@ -158,6 +168,11 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
         timer = setTimeout(() => void poll(), 1_000)
       } catch (cause) {
         if (cancelled) return
+        if (isReadOnlyRejection(cause)) {
+          setSheet('none')
+          setLinkExpiresAt(null)
+          return
+        }
         fail(errorText(cause, 'CodeBuddy 登录未完成，请重试'), null)
       } finally {
         pollingRef.current = false
@@ -195,6 +210,11 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
       } catch (cause) {
         if (attemptRef.current !== attemptId) return
         cancelAttempt()
+        if (isReadOnlyRejection(cause)) {
+          setSheet('none')
+          setLinkExpiresAt(null)
+          return
+        }
         fail(errorText(cause, 'CodeBuddy 登录未完成，请重试'), null)
       }
     },
@@ -234,8 +254,12 @@ export function useCodeBuddyLogin({ computerId, login, onChanged }: Options) {
       await refreshLoginState()
       onChanged()
       toast.success('已退出 CodeBuddy 账号')
-    } catch {
+    } catch (cause) {
       if (stoppedRef.current) return
+      if (isReadOnlyRejection(cause)) {
+        setSheet('none')
+        return
+      }
       setSheet('logout-failed')
     }
   }, [computerId, onChanged, refreshLoginState])

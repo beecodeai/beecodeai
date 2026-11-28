@@ -180,4 +180,14 @@ describe('useCodeBuddyLogin', () => {
     expect(openLinkInBrowser).toHaveBeenCalledWith('https://auth.example.test')
     expect(sdk.authStart).toHaveBeenCalledTimes(1)
   })
+  it('只读账号被拒时不叠「登录失败」，交给全局只读弹窗', async () => {
+    sdk.authStart.mockRejectedValue({ code: 'ReadOnlyAccount', message: '只读账号' })
+    const { result } = renderLogin({ state: 'none', accountName: null })
+
+    await act(async () => {
+      await result.current.chooseSite('internal')
+    })
+
+    expect(result.current.sheet).toBe('none')
+  })
 })
