@@ -15,8 +15,11 @@ const buttonVariants = cva(
         ghost: 'text-foreground hover:bg-accent hover:text-accent-foreground active:opacity-80',
         outline:
           'border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground active:opacity-80',
-        // 破坏性动作统一浅红：实心红在确认弹层里太重（boss 反馈），全站只留这一种写法。
-        destructive: 'bg-destructive/10 text-destructive hover:bg-destructive/15 active:opacity-80',
+        destructive:
+          'bg-destructive text-destructive-foreground hover:opacity-90 active:opacity-80',
+        // 破坏性确认的浅色版：删除/退出这类弹层的唯一主操作，不再用实心红（太重）。
+        'destructive-soft':
+          'bg-destructive/10 text-destructive hover:bg-destructive/15 active:opacity-80',
       },
       size: {
         sm: 'h-8 px-3 text-xs rounded-md',

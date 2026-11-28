@@ -77,7 +77,12 @@ describe('Task close sheet interaction', () => {
 
     const sheet = screen.getByRole('dialog')
     const confirm = within(sheet).getByRole('button', { name: '关闭任务' })
-    expect(confirm).toHaveClass('bg-destructive/10', 'text-destructive', 'hover:bg-destructive/15')
+    expect(confirm).toHaveClass(
+      'bg-destructive/10',
+      'text-destructive',
+      'hover:bg-destructive/15',
+      'hover:text-destructive',
+    )
     expect(confirm).not.toHaveClass('border')
 
     fireEvent.click(confirm)

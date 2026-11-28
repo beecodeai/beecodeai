@@ -329,7 +329,7 @@ export function MemoryDetailPage() {
         footer={
           <>
             <Button
-              variant="destructive"
+              variant="destructive-soft"
               size="lg"
               onClick={() => void confirmDelete()}
               disabled={deleting}

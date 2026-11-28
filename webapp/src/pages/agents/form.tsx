@@ -1195,7 +1195,7 @@ export function AgentForm() {
           footer={
             <>
               <Button
-                variant="destructive"
+                variant="destructive-soft"
                 size="lg"
                 onClick={handleDelete}
                 disabled={deleting || impactLoading || Boolean(impactError)}
