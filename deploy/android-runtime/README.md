@@ -1,6 +1,6 @@
 # 手机服务端版 APK 的运行时资产
 
-`deploy/android-runtime/build.mjs` 把三类离线资产和本仓库构建产物拼成
+`deploy/android-runtime/build.mjs` 把离线资产和本仓库构建产物拼成
 `webapp/android/app/src/server/assets/runtime`（被 gitignore 的产物目录），再由
 `webapp/scripts/build-android.mjs --edition server` 打进 APK。
 
@@ -12,6 +12,8 @@
 | `usr/lib/bee-sysroot/` | Debian 13 arm64 的最小 glibc 运行库（loader + 常用 .so + nsswitch），供兼容层绑定 |
 | `usr/bin/linux-run`、`usr/lib/libtermux-exec-direct-ld-preload.so` | 兼容层预编译产物（`native/prebuilt/`，源码与重建脚本在 `native/`） |
 | `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线） |
+| `usr/bin/ccusage` | 用量统计工具 ccusage 20.1.2（静态二进制，来自 `@ccusage/ccusage-linux-arm64`） |
+| `usr/share/zoneinfo/` | IANA 时区数据（Debian `tzdata`，`all` 架构）；Android 没有区域文件，ccusage 的 `--timezone` 靠 `TZDIR` 指向这里 |
 | `server/` | 本仓库 server 构建产物 + `drizzle` 迁移 |
 | `web/` | 本仓库 webapp 构建产物 |
 | `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
@@ -34,11 +36,13 @@
 ├─ debs/                              154 个 Termux aarch64 包（含 proot、libtalloc）
 ├─ sysroot/                           12 个 Debian 13 arm64 包（glibc 运行库）
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
+├─ ccusage/ccusage-linux-arm64-20.1.2.tgz  ccusage 静态二进制归档（3.5 MiB）
+├─ tzdata/tzdata_<版本>_all.deb      IANA 时区数据（0.26 MiB）
 ├─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
 └─ bootstrap/bootstrap-aarch64.zip     Termux 官方 bootstrap（33 MB，首次解包成用户前缀）
 ```
 
-三类产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
+所有产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
 缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
 
 `debs/` 里的 `tea`（Gitea CLI）必须用 Termux 的构建，不能用 Gitea 官方的 `linux-arm64`
@@ -169,12 +173,12 @@ termux-exec 是 Apache-2.0，修改说明与源码一起提供。
 ## 从中国移动云盘准备（推荐）
 
 资产在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，按 `debs/`、`sysroot/`、
-`bootstrap/`、`pi/`、`vision/`、`meilisearch/<版本>/` 逐目录存放。用 cloud139 同步到本机全局缓存：
+`bootstrap/`、`pi/`、`ccusage/`、`tzdata/`、`vision/`、`meilisearch/<版本>/` 逐目录存放。用 cloud139 同步到本机全局缓存：
 
 ```bash
 # 逐个输入目录同步。不要直接同步缓存根：构建后缓存里的 prefix/ 是解包产物、含符号链接，
 # cloud139 不支持符号链接，会整批报错。
-for d in debs sysroot bootstrap pi vision meilisearch; do
+for d in debs sysroot bootstrap pi ccusage tzdata vision meilisearch; do
   mkdir -p ~/.cache/beecodeai/android-runtime/$d
   cloud139 sync "cloud:/构建依赖/beecodeai/android-runtime/$d" ~/.cache/beecodeai/android-runtime/$d -r
 done
@@ -238,6 +242,33 @@ Pi 归档的结构是 `pi/node_modules`，版本与 sha256 固定在 lock 的 `p
 5. 跑打包命令，校验不过会直接失败。
 
 Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `nodejs-lts` deb 满足要求。
+
+### 升级 ccusage
+
+ccusage 的版本同时固定在三处：`daemon/src/runtime/engine-install-catalog.js`（桌面安装）、
+`packages.lock.json` 的 `ccusage` 段（手机内置）和 APK 运行时资产。三处必须一致，构建时会断言
+lock 版本等于安装目录里的固定版本。
+
+1. 从 npmmirror 下载目标版本的 linux-arm64 包：
+   `https://registry.npmmirror.com/@ccusage/ccusage-linux-arm64/-/ccusage-linux-arm64-<版本>.tgz`；
+2. 改名成 lock 的 `file` 格式（如 `ccusage-linux-arm64-20.1.2.tgz`），放到缓存 `ccusage/`；
+3. 上传云盘 `ccusage/`：同名文件先 `cloud139 rm -y /构建依赖/beecodeai/android-runtime/ccusage/<旧文件>`，再
+   `cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/ccusage`；
+4. 同时改 catalog 的 `ccusage.version.default` 和 lock 的 `ccusage.version/file`，再跑
+   `node deploy/android-runtime/update-lock.mjs` 填 `size` / `sha256`；
+5. 跑一次打包命令和用量统计回归（pi 的 daily/session JSON 解析），校验不过会直接失败。
+
+### 升级 tzdata
+
+时区数据同样固定在三处：`packages.lock.json` 的 `tzdata` 段、云盘 `tzdata/` 目录、
+APK 运行时 `usr/share/zoneinfo`。App 把 `TZDIR` 指向该目录，ccusage 才能按 IANA 名称
+（如 `Asia/Shanghai`）分日。
+
+1. 从 Debian 镜像取 `all` 架构的 tzdata deb（与 sysroot 同一个 trixie 源）：
+   `https://deb.debian.org/debian/pool/main/t/tzdata/tzdata_<版本>_all.deb`；
+2. 放到缓存 `tzdata/`，上传云盘 `tzdata/`（同名先 `cloud139 rm -y`，再 `cloud139 upload`）；
+3. 改 lock 的 `tzdata.version/file`，跑 `node deploy/android-runtime/update-lock.mjs` 填 `size` / `sha256`；
+4. 跑一次打包命令；`verifyRuntime` 会校验 `usr/share/zoneinfo/Asia/Shanghai` 与 `UTC` 是否存在。
 
 ### 升级 Termux bootstrap
 

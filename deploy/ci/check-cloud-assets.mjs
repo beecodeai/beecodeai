@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { REMOTE_ASSETS_DIR, readLock, sha256File } from '../android-runtime/build.mjs'
 
-const SYNC_DIRS = ['debs', 'sysroot', 'bootstrap', 'pi', 'vision', 'meilisearch']
+const SYNC_DIRS = ['debs', 'sysroot', 'bootstrap', 'pi', 'vision', 'meilisearch', 'ccusage', 'tzdata']
 
 /** 锁里要从云盘获取的条目；prebuilt 由仓库源码在本机构建，不在云盘。 */
 export function expectedAssets(lock) {
@@ -22,6 +22,8 @@ export function expectedAssets(lock) {
 	for (const p of lock.termux.packages) add('debs/' + p.file, p.size, p.sha256)
 	for (const p of lock.sysroot.packages) add('sysroot/' + p.file, p.size, p.sha256)
 	add('pi/' + lock.pi.file, lock.pi.size, lock.pi.sha256)
+	add('ccusage/' + lock.ccusage.file, lock.ccusage.size, lock.ccusage.sha256)
+	add('tzdata/' + lock.tzdata.file, lock.tzdata.size, lock.tzdata.sha256)
 	add(
 		'meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.binary,
 		lock.meilisearch.size,

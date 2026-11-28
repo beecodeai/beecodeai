@@ -419,6 +419,68 @@ describe('generateUsageReport', () => {
       expect.objectContaining({ runtimeType: 'qwencode', totalTokens: 20 }),
     ])
   })
+
+  it('strips the [pi] prefix ccusage adds to pi model names', async () => {
+    const daily = {
+      daily: [
+        {
+          date: '2026-11-21',
+          inputTokens: 100,
+          outputTokens: 20,
+          cacheReadTokens: 50,
+          cacheCreationTokens: 0,
+          totalTokens: 170,
+          modelBreakdowns: [
+            {
+              modelName: '[pi] glm-5.3-flash',
+              inputTokens: 100,
+              outputTokens: 20,
+              cacheReadTokens: 50,
+              cacheCreationTokens: 0,
+            },
+          ],
+        },
+      ],
+      totals: {
+        inputTokens: 100,
+        outputTokens: 20,
+        cacheReadTokens: 50,
+        cacheCreationTokens: 0,
+        totalTokens: 170,
+      },
+    }
+    const piSession = {
+      sessions: [
+        {
+          sessionId: 'pi-session-1',
+          inputTokens: 100,
+          outputTokens: 20,
+          cacheReadTokens: 50,
+          cacheCreationTokens: 0,
+          totalTokens: 170,
+        },
+      ],
+      totals: daily.totals,
+    }
+    const report = await generateUsageReport(
+      { days: 7, timezone: 'Asia/Shanghai', now: new Date('2026-11-27T12:00:00Z') },
+      {
+        sources: ['pi'],
+        runCommand: async (_source, reportKind) => (reportKind === 'daily' ? daily : piSession),
+        sessions: [],
+        tasks: [],
+        agents: [],
+      },
+    )
+
+    expect(report.sources[0]).toEqual(
+      expect.objectContaining({
+        source: 'pi',
+        status: 'ok',
+        models: [expect.objectContaining({ model: 'glm-5.3-flash', totalTokens: 170 })],
+      }),
+    )
+  })
 })
 
 function readFixture(name: string): Record<'daily' | 'session', unknown> {

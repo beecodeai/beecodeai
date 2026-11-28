@@ -97,6 +97,40 @@ describe('createCcusageRunner', () => {
     expect(execute.mock.calls.map(([, args]) => args[0])).toEqual(['qwen', 'kimi', 'claude'])
   })
 
+  it('passes the product session store and the user pi store to the pi source', async () => {
+    const execute = vi.fn(async () => '{"daily":[],"totals":null}')
+    const runner = createCcusageRunner({
+      execute,
+      piPaths: ['/data/daemon/session-stores', '/home/u/.pi/agent/sessions'],
+    })
+
+    await runner('pi', 'daily', {
+      since: '2026-11-21',
+      until: '2026-11-27',
+      timezone: 'Asia/Shanghai',
+    })
+
+    expect(execute).toHaveBeenCalledWith(
+      'ccusage',
+      [
+        'pi',
+        'daily',
+        '--since',
+        '2026-11-21',
+        '--until',
+        '2026-11-27',
+        '--timezone',
+        'Asia/Shanghai',
+        '--offline',
+        '--no-cost',
+        '--json',
+        '--pi-path',
+        '/data/daemon/session-stores,/home/u/.pi/agent/sessions',
+      ],
+      15_000,
+    )
+  })
+
   it('classifies a missing login-PATH product as unavailable', async () => {
     const runner = createCcusageRunner({
       execute: async () => {

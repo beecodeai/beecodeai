@@ -32,7 +32,7 @@ const POSIX_COMMANDS = {
   qwencode:
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
   ccusage:
-    'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@latest',
+    'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@20.1.2',
 } as const
 
 const WINDOWS_COMMANDS = {
@@ -56,7 +56,7 @@ const WINDOWS_COMMANDS = {
   qwencode:
     "$script=Join-Path $env:TEMP 'qwen-install.ps1'; Invoke-WebRequest https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
   ccusage:
-    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@latest',
+    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@20.1.2',
 } as const
 
 const TOOL_IDS = Object.keys(POSIX_COMMANDS) as Array<keyof typeof POSIX_COMMANDS>
@@ -140,6 +140,21 @@ describe('engine install catalog', () => {
       extract: 'semver',
     })
     expect(latestSourceFor('mimocode')).toMatchObject({ kind: 'text', extract: 'mimo-base' })
+  })
+
+  it('pins ccusage to the verified 20.1.2 on every platform', () => {
+    expect(installCommandFor('linux', 'ccusage')).toContain('ccusage@20.1.2')
+    expect(installCommandFor('darwin', 'ccusage')).toContain('ccusage@20.1.2')
+    expect(installCommandFor('win32', 'ccusage')).toContain('ccusage@20.1.2')
+    expect(latestSourceFor('ccusage')).toEqual({
+      kind: 'npm',
+      package: 'ccusage',
+      registry: 'https://registry.npmmirror.com',
+      tag: '20.1.2',
+      pinnedVersion: '20.1.2',
+    })
+    expect(supportsInstallVersion('ccusage', 'linux')).toBe(false)
+    expect(() => installCommandFor('linux', 'ccusage', '20.0.0')).toThrow()
   })
 
   it('uses the actual install path for remediation', () => {

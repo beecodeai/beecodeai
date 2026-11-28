@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ENGINE_INSTALL_CATALOG } from '../../daemon/src/runtime/engine-install-catalog.js'
 
 /**
  * 手机服务端版 APK 的运行时产物拼装。
@@ -16,7 +17,7 @@ import { fileURLToPath } from 'node:url'
  *   web/    本仓库 webapp 构建产物
  *   daemon/ 本仓库 daemon 的 JS bundle（由 usr/bin/bun 执行）
  *
- * 第三方产物（deb 包、Pi 归档、Meilisearch 二进制）不入库：放中国移动云盘
+ * 第三方产物（deb 包、Pi 归档、Meilisearch 二进制、ccusage 归档）不入库：放中国移动云盘
  * `/构建依赖/beecodeai/android-runtime/`，逐文件存放；同步到本机全局缓存后直接用于构建
  * （默认就读这个目录，`--assets-dir` 只用于覆盖）。
  * 具体清单与校验值见同目录 packages.lock.json，准备步骤见 README.md。
@@ -49,6 +50,7 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/tea',
 	'usr/bin/vision',
 	'usr/bin/linux-run',
+	'usr/bin/ccusage',
 ]
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
@@ -128,7 +130,7 @@ export function readLock(repoRoot = REPO_ROOT) {
 	const path = join(repoRoot, 'deploy/android-runtime/packages.lock.json')
 	const lock = JSON.parse(readFileSync(path, 'utf8'))
 	if (lock.schemaVersion !== 1) fail(`packages.lock.json schemaVersion 不支持：${lock.schemaVersion}`)
-	for (const key of ['termux', 'pi', 'meilisearch', 'vision', 'sysroot', 'termuxBootstrap']) {
+	for (const key of ['termux', 'pi', 'meilisearch', 'vision', 'sysroot', 'termuxBootstrap', 'ccusage', 'tzdata']) {
 		if (!lock[key]) fail(`packages.lock.json 缺少 ${key} 段`)
 	}
 	return lock
@@ -225,6 +227,32 @@ export function verifyAssets({ assetsDir, lock }) {
 		else if (sha256File(piPath) !== lock.pi.sha256) problems.push(`Pi 归档 sha256 不符：pi/${lock.pi.file}`)
 	}
 
+	// tzdata：Android 没有 IANA zoneinfo，ccusage 解析 --timezone 需要它。
+	const tzdataPath = join(assetsDir, 'tzdata', lock.tzdata.file)
+	if (!existsSync(tzdataPath)) {
+		problems.push(`缺少 tzdata 包：tzdata/${lock.tzdata.file}`)
+	} else {
+		const size = statSync(tzdataPath).size
+		if (size !== lock.tzdata.size) problems.push(`tzdata 包大小不符：期望 ${lock.tzdata.size} 实际 ${size}`)
+		else if (sha256File(tzdataPath) !== lock.tzdata.sha256) problems.push(`tzdata 包 sha256 不符：tzdata/${lock.tzdata.file}`)
+	}
+
+	// ccusage 同时是桌面安装版本和手机内置版本的唯一来源：锁里的版本必须跟安装目录一致。
+	const ccusagePath = join(assetsDir, 'ccusage', lock.ccusage.file)
+	if (!existsSync(ccusagePath)) {
+		problems.push(`缺少 ccusage 归档：ccusage/${lock.ccusage.file}`)
+	} else {
+		const size = statSync(ccusagePath).size
+		if (size !== lock.ccusage.size) problems.push(`ccusage 归档大小不符：期望 ${lock.ccusage.size} 实际 ${size}`)
+		else if (sha256File(ccusagePath) !== lock.ccusage.sha256) problems.push(`ccusage 归档 sha256 不符：ccusage/${lock.ccusage.file}`)
+	}
+	const catalogCcusageVersion = ENGINE_INSTALL_CATALOG.ccusage?.version?.default
+	if (catalogCcusageVersion !== lock.ccusage.version) {
+		problems.push(
+			`ccusage 版本与安装目录不一致：lock ${lock.ccusage.version}，catalog ${catalogCcusageVersion}`,
+		)
+	}
+
 	const meiliDir = join(assetsDir, 'meilisearch', lock.meilisearch.version)
 	const meiliBinary = join(meiliDir, lock.meilisearch.binary)
 	if (!existsSync(meiliBinary)) {
@@ -307,7 +335,7 @@ export function verifyAssets({ assetsDir, lock }) {
 			].join('\n'),
 		)
 	}
-	return { debs, piPath, meiliBinary, visionModels, sysrootDebs, bootstrapPath, bootstrapExecutables }
+	return { debs, piPath, ccusagePath, tzdataPath, meiliBinary, visionModels, sysrootDebs, bootstrapPath, bootstrapExecutables }
 }
 
 function run(command, args, options = {}) {
@@ -865,6 +893,11 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		if (!ok) problems.push(`清单里的符号链接目标不存在：${linkPath} -> ${target}（解析为 ${resolved}）`)
 	}
 
+	// ccusage 的 --timezone 需要 IANA 区域文件；TZDIR 指向这里，缺了会在报表里变成解析错误。
+	for (const path of ['usr/share/zoneinfo/Asia/Shanghai', 'usr/share/zoneinfo/UTC']) {
+		if (!existsSync(join(runtimeRoot, path))) problems.push('缺少时区数据：' + path)
+	}
+
 	for (const path of REQUIRED_EXECUTABLES) {
 		const absolute = join(runtimeRoot, path)
 		if (!existsSync(absolute)) problems.push(`缺少可执行文件：${path}`)
@@ -957,6 +990,51 @@ function readElfNeeded(path) {
 	return [...output.stdout.matchAll(/\((?:NEEDED)\).*?\[(.*?)\]/g)].map((m) => m[1])
 }
 
+/** 解出 ccusage 静态二进制与 LICENSE；归档来自 npm 的 @ccusage/ccusage-linux-arm64。 */
+function installCcusage({ runtimeRoot, archivePath }) {
+	const temp = mkdtempSync(join(tmpdir(), 'bee-ccusage-'))
+	try {
+		run('tar', ['-xzf', archivePath, '-C', temp])
+		const binary = join(temp, 'package/bin/ccusage')
+		const license = join(temp, 'package/LICENSE')
+		if (!existsSync(binary)) fail('ccusage 归档缺少 package/bin/ccusage：' + archivePath)
+		if (!existsSync(license)) fail('ccusage 归档缺少 package/LICENSE：' + archivePath)
+		mkdirSync(join(runtimeRoot, 'usr/bin'), { recursive: true })
+		copyFileSync(binary, join(runtimeRoot, 'usr/bin/ccusage'))
+		chmodSync(join(runtimeRoot, 'usr/bin/ccusage'), 0o755)
+		const licenseDir = join(runtimeRoot, 'usr/share/licenses/ccusage')
+		mkdirSync(licenseDir, { recursive: true })
+		copyFileSync(license, join(licenseDir, 'LICENSE'))
+	} finally {
+		rmSync(temp, { recursive: true, force: true })
+	}
+}
+
+/**
+ * 安装 IANA zoneinfo。
+ *
+ * Android 只有 /system/usr/share/zoneinfo/{tzdata,tz_version}（自有紧凑格式），没有 IANA 区域文件；
+ * ccusage（Rust + jiff）解析 --timezone 时读 TZDIR 指向的目录，缺文件就报
+ * "Invalid value for --timezone 'Asia/Shanghai'"。所以把 Debian 的 tzdata 解进运行时，
+ * 并在 App 运行时环境里设 TZDIR（见 ServerRuntimeService.runtimeEnvironment）。
+ */
+function installTimezone({ runtimeRoot, debPath }) {
+	const temp = mkdtempSync(join(tmpdir(), 'bee-tzdata-'))
+	try {
+		run('dpkg-deb', ['-x', debPath, temp])
+		const source = join(temp, 'usr/share/zoneinfo')
+		if (!existsSync(source)) fail('tzdata 包缺少 usr/share/zoneinfo：' + debPath)
+		const target = join(runtimeRoot, 'usr/share/zoneinfo')
+		rmSync(target, { recursive: true, force: true })
+		mkdirSync(dirname(target), { recursive: true })
+		// 不能用 cpSync：zoneinfo 里有符号链接（Asia/Shanghai 之类的别名），必须保留成链接，
+		// 由 manifest 的 LINK 行在设备上重建，否则每个别名都变成一份重复数据。
+		run('cp', ['-a', source, target])
+	} finally {
+		rmSync(temp, { recursive: true, force: true })
+	}
+}
+
 export function assemble({
 	runtimeRoot,
 	webDir,
@@ -1035,6 +1113,12 @@ export function assemble({
 		cacheRoot: join(REPO_ROOT, '.cache/android-runtime'),
 	})
 	installNativePrebuilt({ runtimeRoot, prefixRoot, lock })
+
+	log('安装 ccusage')
+	installCcusage({ runtimeRoot, archivePath: assets.ccusagePath })
+
+	log('安装时区数据')
+	installTimezone({ runtimeRoot, debPath: assets.tzdataPath })
 
 	log('解包 Pi 运行时')
 	run('tar', ['--zstd', '-xf', assets.piPath, '-C', runtimeRoot])

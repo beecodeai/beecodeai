@@ -29,20 +29,22 @@ export const UsageMeta: FC<{ computerId: number }> = ({ computerId }) => {
               ? `升级失败：${ccusageStatus.error}`
               : `ccusage ${ccusageVersion ? `v${ccusageVersion}` : ''}`}
           </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={ccusageStatus.installing || ccusageLoading}
-            onClick={() => void installCcusage(computerId)}
-          >
-            {ccusageStatus.installing ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : ccusageStatus.error ? (
-              '重试'
-            ) : (
-              '升级'
-            )}
-          </Button>
+          {ccusageStatus.installable && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={ccusageStatus.installing || ccusageLoading}
+              onClick={() => void installCcusage(computerId)}
+            >
+              {ccusageStatus.installing ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : ccusageStatus.error ? (
+                '重试'
+              ) : (
+                '升级'
+              )}
+            </Button>
+          )}
         </div>
       )}
       {pendingDays ? (
