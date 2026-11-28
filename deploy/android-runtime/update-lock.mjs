@@ -23,6 +23,8 @@ const REPO_ROOT = resolve(HERE, '../..')
  */
 const EXCLUDED_PACKAGES = new Set([
 	'iproute2',
+	// t45252：tea 不再内置，改由 daemon 按需下载官方制品；网盘/旧缓存里可能还留着这个 deb。
+	'tea',
 	// t45246：运行时不用的库与工具，连 deb 一起移出 lock（否则每次构建白下载、白解包）。
 	// AVIF/AV1、cairo/fontconfig/X11 只服务被删掉的图像链。
 	'libavif',

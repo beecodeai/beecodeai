@@ -45,12 +45,11 @@
 所有产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
 缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
 
-`debs/` 里的 `tea`（Gitea CLI）必须用 Termux 的构建，不能用 Gitea 官方的 `linux-arm64`
-制品（45246 实测）：官方是关闭 CGO 的静态 Go 程序，且不是 PIE。命令行里执行时 compat
-层会把它交给 proot + 最小运行库，能跑；但 daemon 用 `execFile`（bionic `posix_spawn`）
-起 tea 时绕过了 `execve` 拦截，Android 直接 `ENOEXEC`，`ensureTea` 判定「tea 安装后无法
-执行」，登录步骤不会发生。Termux 构建是 PIE + bionic 动态链接，两条路径都能执行。
-要改成按需安装官方制品，得先让 compat 层覆盖 `posix_spawn`；那是单独的改动。
+Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
+`dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
+程序、不是 PIE，由 compat 层交给 proot + 最小运行库执行，daemon 的 `execFile` 校验、登录
+和 `tea repos list` 都能跑通（45252 真机实测）。首次配置需要网络；完全离线时按桌面端的
+做法手工安装。
 
 > 文件名必须与 lock 的 `file` 字段一致（例如 `termux-licenses_2.2_all.deb`，
 > 不是 `termux-licenses.deb`）。移动云盘不收 ASCII 冒号，deb 文件名里的 epoch 冒号写成
