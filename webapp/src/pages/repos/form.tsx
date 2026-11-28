@@ -1417,7 +1417,7 @@ export function RepoForm() {
           </>
         }
       >
-        <div className="max-h-[50vh] overflow-auto px-6 pt-4">
+        <div className="max-h-[50vh] overflow-auto px-6 pt-4 pb-6">
           {(ownerConflict?.tasks ?? []).map((task) => (
             <div
               key={task.id}

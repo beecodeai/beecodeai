@@ -1021,7 +1021,7 @@ export function AgentForm() {
           </Button>
         }
       >
-        <div className="px-6 pt-4 pb-2">
+        <div className="px-6 pt-4 pb-6">
           <div className="py-2 text-center text-5xl font-semibold tabular-nums">
             {thresholdDraft}%
           </div>
