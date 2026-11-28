@@ -51,19 +51,6 @@ function installDrawerExitAnimation() {
     })
 }
 
-function finishDrawerExitAnimation() {
-  const closingNodes = document.querySelectorAll<HTMLElement>(closingDrawerSelector)
-
-  for (const node of closingNodes) {
-    const animationName = getComputedStyle(node).animationName.split(',')[0]?.trim()
-    if (!animationName) continue
-
-    const event = new Event('animationend', { bubbles: true })
-    Object.defineProperty(event, 'animationName', { value: animationName })
-    fireEvent(node, event)
-  }
-}
-
 const builtinModels = {
   supported: true,
   loggedIn: true,
