@@ -1394,7 +1394,7 @@ export function RepoForm() {
       <Modal
         open={ownerConflict !== null}
         onOpenChange={(open) => !open && setOwnerConflict(null)}
-        variant="content"
+        variant="confirm"
         title="无法更换归属团队"
         description="以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。"
         bodyClassName="px-0 py-0"

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchStatusResponse } from '@/lib/schemas/search-api'
@@ -81,6 +81,20 @@ describe('Search management role gating', () => {
 
     await waitFor(() => expect(config).toHaveBeenCalled())
     expect(await screen.findByText('搜索配置')).toBeInTheDocument()
+  })
+
+  it('asks for confirmation before rebuilding the index', async () => {
+    runtime.user = SUPER
+    rebuild.mockResolvedValue(undefined)
+    renderPage()
+    await screen.findByText('搜索配置')
+
+    fireEvent.click(screen.getByRole('button', { name: '重建索引' }))
+    expect(await screen.findByRole('heading', { name: '重建搜索索引？' })).toBeInTheDocument()
+    expect(rebuild).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '重建' }))
+    await waitFor(() => expect(rebuild).toHaveBeenCalledTimes(1))
   })
 })
 

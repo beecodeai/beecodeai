@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { ZoomControls } from '@/components/attachment-preview/zoom-controls'
 import { cn } from '@/lib/utils'
+import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import {
   clampImageScale,
   IMAGE_ZOOM_BUTTON_STEP,
@@ -111,6 +112,9 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
   const maxScaleRef = useRef(maxScale)
   const nativeScaleRef = useRef(nativeScale)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  // 返回 / Esc 的关闭路径和右上角 X 一致；用 ref 读最新回调，避免重注册覆盖层。
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   const frameRef = useRef(0)
   const applyTransform = useCallback((next: { scale: number; x: number; y: number }) => {
@@ -142,6 +146,9 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
       if (frameRef.current) cancelAnimationFrame(frameRef.current)
     }
   }, [])
+
+  // Android 返回键先退标注、再退预览；不注册的话会直接关掉整个预览并丢掉笔画。
+  useEffect(() => pushOverlayBackHandler(() => onCloseRef.current()), [])
 
   useEffect(() => {
     maxScaleRef.current = maxScale
@@ -266,6 +273,13 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTypingTarget(event.target)) return
+      // Esc 只退标注，不冒泡到预览的 Esc（否则会连预览一起关掉）。
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onCloseRef.current()
+        return
+      }
       if (event.code === 'Space') {
         if (event.repeat) return
         event.preventDefault()

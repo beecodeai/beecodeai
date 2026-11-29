@@ -1,5 +1,5 @@
-import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, Minus, Plus } from 'lucide-react'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { imageZoomPercent } from '@/utils/image-zoom'
 import { MenuButton } from './preview-menu-button'
 
@@ -49,8 +49,8 @@ export function ZoomControls({
       >
         <Minus size={15} />
       </button>
-      <PopoverPrimitive.Root>
-        <PopoverPrimitive.Trigger asChild>
+      <Popover>
+        <PopoverTrigger asChild>
           <button
             type="button"
             aria-label="缩放比例"
@@ -58,12 +58,8 @@ export function ZoomControls({
           >
             {percent}%
           </button>
-        </PopoverPrimitive.Trigger>
-        <PopoverPrimitive.Content
-          align="center"
-          sideOffset={8}
-          className="z-[60] w-48 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
-        >
+        </PopoverTrigger>
+        <PopoverContent align="center" sideOffset={8} className="w-48 p-1.5">
           <MenuButton onClick={onFit}>
             <span className="flex size-4 items-center justify-center">
               {atFit ? <Check size={15} /> : null}
@@ -76,8 +72,8 @@ export function ZoomControls({
             </span>
             <span>实际大小（100%）</span>
           </MenuButton>
-        </PopoverPrimitive.Content>
-      </PopoverPrimitive.Root>
+        </PopoverContent>
+      </Popover>
       <button
         type="button"
         onClick={onZoomIn}

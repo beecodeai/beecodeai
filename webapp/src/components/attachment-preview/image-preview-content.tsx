@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from '@radix-ui/react-popover'
 import {
   Check,
   ChevronLeft,
@@ -23,6 +22,7 @@ import {
 } from 'react-zoom-pan-pinch'
 import { toast } from 'sonner'
 import { ImageAnnotateIcon } from '@/components/tasks/image-annotate-icon'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -104,8 +104,8 @@ function ImagePreviewActions({
   if (!fileResourceSrc && !/^(https?|mention):/i.test(url)) return null
 
   return (
-    <PopoverPrimitive.Root>
-      <PopoverPrimitive.Trigger asChild>
+    <Popover>
+      <PopoverTrigger asChild>
         <button
           type="button"
           className="flex size-9 items-center justify-center rounded-full bg-slate-100 transition-all hover:bg-slate-200 active:scale-95"
@@ -113,12 +113,8 @@ function ImagePreviewActions({
         >
           <MoreHorizontal size={18} className="text-slate-700" />
         </button>
-      </PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Content
-        align="end"
-        sideOffset={8}
-        className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
-      >
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={8} className="w-44 p-1.5">
         {onAnnotate && (
           <MenuButton onClick={onAnnotate}>
             <span className="shrink-0 text-slate-400">
@@ -169,8 +165,8 @@ function ImagePreviewActions({
           )}
           <span>{copiedReference ? '已复制' : '复制引用'}</span>
         </MenuButton>
-      </PopoverPrimitive.Content>
-    </PopoverPrimitive.Root>
+      </PopoverContent>
+    </Popover>
   )
 }
 

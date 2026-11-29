@@ -1,21 +1,6 @@
 export { Badge } from './badge'
 export { Button } from './button'
 export { Checkbox } from './checkbox'
-export {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from './dialog'
-export {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from './drawer'
 export { FormCard } from './form-card'
 export { FormField } from './form-field'
 export type { InputProps } from './input'

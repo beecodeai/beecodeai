@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuditEvent, AuditListResponse } from '@/lib/schemas/audit-api'
@@ -120,6 +120,16 @@ describe('AuditLogPage states', () => {
     list.mockResolvedValue(response({ hasMore: true, nextCursor: 'c1' }))
     renderPage()
     expect(await screen.findByText('加载更多')).toBeInTheDocument()
+  })
+
+  it('filter picker has a single 返回 entry (footer only, no header back arrow)', async () => {
+    list.mockResolvedValue(response())
+    renderPage()
+    await screen.findByText('repo/create')
+    fireEvent.click(screen.getByRole('button', { name: '筛选' }))
+    fireEvent.click(await screen.findByRole('button', { name: '全部操作人' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getAllByRole('button', { name: '返回' })).toHaveLength(1)
   })
 })
 

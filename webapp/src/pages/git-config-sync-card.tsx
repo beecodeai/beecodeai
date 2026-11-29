@@ -1,15 +1,8 @@
 import { GitBranch, Loader2, Monitor, RefreshCw, User, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type { GiteaSyncKind } from '@/lib/schemas/gitea-api'
 import { useGitConfigStore } from '@/services/git-config-store'
 
@@ -161,19 +154,17 @@ export function GitConfigSyncCard() {
           </>
         )}
       </section>
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>同步全部数据？</DialogTitle>
-            <DialogDescription>
-              将同步全部用户、设备、团队和代码库，并归档已删除的代码库。确定继续？
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-4 gap-2">
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
-              取消
-            </Button>
+      <Modal
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        variant="confirm"
+        title="同步全部数据？"
+        description="将同步全部用户、设备、团队和代码库，并归档已删除的代码库。确定继续？"
+        footer={
+          <>
             <Button
+              variant="primary"
+              size="lg"
               onClick={() => {
                 setConfirmOpen(false)
                 void runSyncAll()
@@ -181,9 +172,12 @@ export function GitConfigSyncCard() {
             >
               确定同步
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <Button variant="outline" size="lg" onClick={() => setConfirmOpen(false)}>
+              取消
+            </Button>
+          </>
+        }
+      />
     </>
   )
 }

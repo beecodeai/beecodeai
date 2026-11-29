@@ -1,5 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { ArrowLeft, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import * as React from 'react'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
@@ -29,7 +29,8 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
  *
  * 关闭：
  * - confirm / edit：不加右上角 X，底部必须有「取消 / 关闭」。
- * - content：桌面右上角 X；手机底部抽屉，靠遮罩 / 返回键 / 把手关闭。
+ * - content：桌面右上角 X；手机底部抽屉，靠遮罩 / 返回键 / 把手关闭。没有头部返回按钮，
+ *   需要「返回上一层」时用底部动作区（如筛选的「返回」）。
  * 焦点：打开时焦点进弹层容器（不落在危险按钮上），关闭后回到触发元素。
  * 提交中（busy）：遮罩、Esc、返回键都不关闭。
  */
@@ -42,19 +43,17 @@ interface ModalProps {
   /** 提交中：禁止关闭 */
   busy?: boolean
   /**
-   * 点遮罩是否关闭。默认关闭（和 X 同义）；有未提交输入的弹层传 false，防误丢。
+   * 手机点遮罩是否关闭。桌面始终不关（指针容易误点，出口是 X / Esc / 底部按钮）。
+   * 有未提交输入的弹层传 false，防误丢；edit 变体固定为 false（输入框里的内容不能靠点外面丢掉）。
    *
    * 只拦「点遮罩」——拖拽 / 把手不受影响（vaul 的同名 dismissible 会一起禁掉拖拽，
    * 那样手机只剩返回键能关，是出口陷阱，所以这里单独命名）。
-   * edit 变体固定为 false（输入框里的内容不能靠点外面丢掉）。
    */
   maskClosable?: boolean
   title: React.ReactNode
   description?: React.ReactNode
   /** 标题/说明之后的自定义行（如错误行、阻塞原因、复制引用） */
   headerExtra?: React.ReactNode
-  /** 头部左上返回按钮；用于「选择视图」返回上一层，关闭路径与取消一致 */
-  onBack?: () => void
   /**
    * 关闭后的焦点回收。传了它，Modal 不再自己把焦点还给打开它的元素，改由调用方决定
    * （例如任务流程要把焦点交还编辑器，Ctrl/⌘+Enter 才能继续用）。
@@ -85,7 +84,6 @@ export function Modal({
   title,
   description,
   headerExtra,
-  onBack,
   footer,
   children,
   className,
@@ -162,16 +160,6 @@ export function Modal({
     titleClass: string,
   ) => (
     <>
-      {onBack && (
-        <button
-          type="button"
-          aria-label="返回"
-          onClick={onBack}
-          className="absolute left-4 top-5 flex size-9 items-center justify-center rounded-full text-foreground hover:bg-muted"
-        >
-          <ArrowLeft size={20} />
-        </button>
-      )}
       <Title className={titleClass}>{title}</Title>
       {description && <Description className={descriptionClassName}>{description}</Description>}
       {/* headerExtra 承载错误行 / 阻塞原因，跟说明一样左对齐（confirm 的标题居中不影响它）。 */}

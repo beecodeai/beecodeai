@@ -304,7 +304,6 @@ export function useComputerDetailData(computerId: number | undefined) {
   const closeSession = useCallback(
     async (sessionId: number) => {
       if (computerId === undefined) return
-      if (!window.confirm('关闭这个对话并释放资源？')) return
       const client = getClient()
       if (!client) return
       setClosingSessionId(sessionId)

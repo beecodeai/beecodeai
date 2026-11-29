@@ -1,6 +1,6 @@
-import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, Copy, ExternalLink, MoreHorizontal, RotateCw } from 'lucide-react'
 import { useState } from 'react'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { cn } from '@/lib/utils'
 import { openLink } from '@/utils/open-link'
@@ -120,8 +120,8 @@ function UrlPreviewActions({
       >
         <RotateCw size={18} />
       </button>
-      <PopoverPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
-        <PopoverPrimitive.Trigger asChild>
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger asChild>
           <button
             type="button"
             className={cn(
@@ -132,12 +132,8 @@ function UrlPreviewActions({
           >
             <MoreHorizontal size={18} />
           </button>
-        </PopoverPrimitive.Trigger>
-        <PopoverPrimitive.Content
-          align="end"
-          sideOffset={8}
-          className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
-        >
+        </PopoverTrigger>
+        <PopoverContent align="end" sideOffset={8} className="w-44 p-1.5">
           <MenuButton
             onClick={() => {
               onClose()
@@ -151,8 +147,8 @@ function UrlPreviewActions({
             {copied ? <Check size={16} /> : <Copy size={16} />}
             <span>{copied ? '已复制' : '复制链接'}</span>
           </MenuButton>
-        </PopoverPrimitive.Content>
-      </PopoverPrimitive.Root>
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }
