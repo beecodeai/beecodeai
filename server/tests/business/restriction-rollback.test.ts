@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { ATTACHMENT_MAX_BYTES } from '../../src/attachment-limits.js'
+import { ATTACHMENT_UPLOAD_MAX_BYTES } from '../../src/attachment-limits.js'
 import { commitAttachment } from '../../src/attachment-routes.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
@@ -377,8 +377,8 @@ describe('legacy workflow and event query behavior', () => {
 })
 
 describe('attachment upload limit', () => {
-  it('uses the fixed 25 MiB limit and rejects one byte over it', async () => {
-    const maxBytes = 25 * 1024 * 1024
+  it('uses the fixed 10 MiB upload limit and rejects one byte over it', async () => {
+    const maxBytes = 10 * 1024 * 1024
     const task = await createRepoAndTask()
 
     const upload = async (size: number) => {
@@ -465,16 +465,16 @@ describe('attachment upload limit', () => {
 
   it('rejects an oversized staged file even when the declared size is within the limit', async () => {
     const tempPath = join(root, 'oversized.uploading')
-    writeFileSync(tempPath, new Uint8Array(ATTACHMENT_MAX_BYTES + 1))
+    writeFileSync(tempPath, new Uint8Array(ATTACHMENT_UPLOAD_MAX_BYTES + 1))
 
     await expect(
       commitAttachment(deps, {
         filename: 'oversized.bin',
         tempPath,
-        sizeBytes: ATTACHMENT_MAX_BYTES,
+        sizeBytes: ATTACHMENT_UPLOAD_MAX_BYTES,
         actor: { userId: 1, isSuperAdmin: false },
       }),
-    ).rejects.toMatchObject({ code: 'PayloadTooLarge', message: '长期附件最大 25 MiB' })
+    ).rejects.toMatchObject({ code: 'PayloadTooLarge', message: '长期附件最大 10 MiB' })
   })
 })
 

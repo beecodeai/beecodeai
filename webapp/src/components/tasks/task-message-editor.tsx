@@ -51,7 +51,10 @@ import {
   TemporaryCredentialForm,
 } from '@/components/tasks/temporary-credential-form.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
-import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modules/attachment.js'
+import {
+  ATTACHMENT_UPLOAD_MAX_BYTES,
+  attachmentTooLargeMessage,
+} from '@/lib/sdk/modules/attachment.js'
 import { getClient } from '@/services/agent-client.js'
 import {
   registerLargeFileDraftInserter,
@@ -68,6 +71,8 @@ import { openFileRef } from '@/utils/open-file-ref'
 import { isTouchPrimary } from '@/utils/platform'
 import { ImageAnnotateIcon } from './image-annotate-icon'
 import { useCredentialCandidates } from './use-credential-candidates.js'
+
+const ATTACHMENT_LIMIT_MIB = ATTACHMENT_UPLOAD_MAX_BYTES / (1024 * 1024)
 
 export interface TaskMessageEditorRef {
   /** 插入一张图片并后台上传；返回节点 key（上传中占位已插入） */
@@ -206,7 +211,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // 选中的图片里有 >1MiB 的 JPEG/PNG 时，先弹 sheet；确认前不插入、不上传
     const [pendingUpload, setPendingUpload] = useState<File[] | null>(null)
     const sheetSubmittingRef = useRef(false)
-    // >25 MiB 的文件先确认存到执行者电脑；确认后才进上传队列
+    // >10 MiB 的文件先确认存到执行者电脑；确认后才进上传队列
     const [pendingLargeFiles, setPendingLargeFiles] = useState<File[] | null>(null)
     /** 同一次选择里小图先弹压缩确认时，大文件等这个抽屉关掉再确认，避免两层抽屉叠着 */
     const deferredLargeFilesRef = useRef<File[]>([])
@@ -343,14 +348,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           return
         }
 
-        const oversized = files.filter((file) => file.size > ATTACHMENT_MAX_BYTES)
+        const oversized = files.filter((file) => file.size > ATTACHMENT_UPLOAD_MAX_BYTES)
         if (oversized.length > 0) {
+          const hint = '更大的文件请在任务对话中上传'
           toast.error(
             oversized.length === 1
-              ? `${oversized[0].name}: ${attachmentTooLargeMessage()}`
-              : `${oversized.length} 个文件超过 25 MiB 上限`,
+              ? `${oversized[0].name}: 长期附件最大 ${ATTACHMENT_LIMIT_MIB} MiB，${hint}`
+              : `${oversized.length} 个文件超过 ${ATTACHMENT_LIMIT_MIB} MiB 上限，${hint}`,
           )
-          files = files.filter((file) => file.size <= ATTACHMENT_MAX_BYTES)
+          files = files.filter((file) => file.size <= ATTACHMENT_UPLOAD_MAX_BYTES)
           if (files.length === 0) return
         }
 
@@ -533,7 +539,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         const accepted: File[] = []
         const oversized: File[] = []
         for (const file of files) {
-          if (file.size <= ATTACHMENT_MAX_BYTES) {
+          if (file.size <= ATTACHMENT_UPLOAD_MAX_BYTES) {
             accepted.push(file)
             continue
           }
@@ -548,7 +554,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           toast.error(
             oversized.length === 1
               ? `${oversized[0].name}: ${attachmentTooLargeMessage()}`
-              : `${oversized.length} 个文件超过 25 MiB 上限`,
+              : `${oversized.length} 个文件超过 ${ATTACHMENT_LIMIT_MIB} MiB 上限`,
           )
         }
         if (accepted.length === 0) return
@@ -636,7 +642,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           toast.error('输入区未就绪，请稍后重试')
           return null
         }
-        if (file.size > ATTACHMENT_MAX_BYTES) {
+        if (file.size > ATTACHMENT_UPLOAD_MAX_BYTES) {
           toast.error(attachmentTooLargeMessage())
           return null
         }
@@ -802,9 +808,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           await uploadInline(files, { original: false })
           return
         }
-        // >25 MiB 一律走大文件，不压缩；小文件仍走原来的内联上传 / 压缩确认。
-        const smallFiles = files.filter((file) => file.size <= ATTACHMENT_MAX_BYTES)
-        const largeFiles = files.filter((file) => file.size > ATTACHMENT_MAX_BYTES)
+        // >10 MiB 一律走大文件，不压缩；小文件仍走原来的内联上传 / 压缩确认。
+        const smallFiles = files.filter((file) => file.size <= ATTACHMENT_UPLOAD_MAX_BYTES)
+        const largeFiles = files.filter((file) => file.size > ATTACHMENT_UPLOAD_MAX_BYTES)
 
         if (smallFiles.length > 0) {
           // 格式本身压不了（GIF/WebP/SVG/HEIC/TIFF/PSD 等）且 >1MiB：只提示一次，仍传原图。

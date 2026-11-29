@@ -196,7 +196,8 @@ describe('comment create --attach', () => {
     )
 
     expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('25 MiB')
+    expect(result.stderr).toContain('长期附件最大 10 MiB')
+    expect(result.stderr).toContain('workfile')
     expect(requests.some((request) => request.url.includes('comment/create'))).toBe(false)
   })
 

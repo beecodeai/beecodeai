@@ -134,7 +134,7 @@ describe('LargeFileUploadConfirmSheet', () => {
     expect(screen.getByText('1.0 GB')).toBeInTheDocument()
     expect(screen.getByText('512.0 MB')).toBeInTheDocument()
     expect(
-      screen.getByText('文件保存到运行任务的电脑上，上传完成后加入输入框。'),
+      screen.getByText('文件保存在运行任务的电脑上，任务关闭后不可用；上传完成后加入输入框。'),
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '上传' }))

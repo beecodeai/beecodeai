@@ -4,7 +4,10 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertAttachmentReadable, assertTaskAttachmentReadable } from './attachment-access.js'
 import { attachmentReadError } from './attachment-binary.js'
-import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
+import {
+  ATTACHMENT_UPLOAD_MAX_BYTES,
+  attachmentUploadTooLargeMessage,
+} from './attachment-limits.js'
 import { attachmentExtension, attachmentFilePath, attachmentRef } from './attachment-ref.js'
 import { loadAttachmentById } from './attachment-resolve.js'
 import { parse, type Register, stamp } from './business-shared.js'
@@ -59,15 +62,15 @@ export async function commitAttachment(
   if (
     !Number.isSafeInteger(input.sizeBytes) ||
     input.sizeBytes < 0 ||
-    input.sizeBytes > ATTACHMENT_MAX_BYTES
+    input.sizeBytes > ATTACHMENT_UPLOAD_MAX_BYTES
   )
-    throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
-      maxBytes: ATTACHMENT_MAX_BYTES,
+    throw new RpcError('PayloadTooLarge', attachmentUploadTooLargeMessage(), {
+      maxBytes: ATTACHMENT_UPLOAD_MAX_BYTES,
     })
   const actual = await stat(input.tempPath)
-  if (actual.size > ATTACHMENT_MAX_BYTES)
-    throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
-      maxBytes: ATTACHMENT_MAX_BYTES,
+  if (actual.size > ATTACHMENT_UPLOAD_MAX_BYTES)
+    throw new RpcError('PayloadTooLarge', attachmentUploadTooLargeMessage(), {
+      maxBytes: ATTACHMENT_UPLOAD_MAX_BYTES,
     })
   if (actual.size !== input.sizeBytes) throw new RpcError('InternalError', '附件大小不一致')
   const createdAt = stamp()

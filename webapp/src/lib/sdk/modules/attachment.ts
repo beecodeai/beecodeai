@@ -1,9 +1,10 @@
 import type { HttpClient } from '../http-transport.js'
 
-export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
+/** 长期附件上传上限：更大的文件走任务电脑上的工作区文件。 */
+export const ATTACHMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
 
 export function attachmentTooLargeMessage(): string {
-  return '附件超过 25 MiB 上限'
+  return '附件超过 10 MiB 上限'
 }
 
 export interface Attachment {
@@ -41,7 +42,7 @@ export class AttachmentModule {
     onProgress?: (loaded: number, total: number) => void
     signal?: AbortSignal
   }): Promise<Attachment> {
-    if (params.file.size > ATTACHMENT_MAX_BYTES) throw new Error(attachmentTooLargeMessage())
+    if (params.file.size > ATTACHMENT_UPLOAD_MAX_BYTES) throw new Error(attachmentTooLargeMessage())
     const form = new FormData()
     if (params.taskId) form.append('taskId', String(params.taskId))
     form.append('file', params.file)

@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { assertAttachmentReadable } from './attachment-access.js'
-import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
+import { ATTACHMENT_READ_MAX_BYTES, attachmentReadTooLargeMessage } from './attachment-limits.js'
 import { attachmentFilePath, parseAttachmentRef } from './attachment-ref.js'
 import { assertAttachmentRefMatches, loadAttachmentById } from './attachment-resolve.js'
 import { type BinaryResult, emptyBinaryStream } from './binary-result.js'
@@ -52,9 +52,9 @@ export async function readAttachmentBinary(
     id: requested.id,
     extension: requested.extension,
   })
-  if (row.sizeBytes > ATTACHMENT_MAX_BYTES)
-    throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
-      maxBytes: ATTACHMENT_MAX_BYTES,
+  if (row.sizeBytes > ATTACHMENT_READ_MAX_BYTES)
+    throw new RpcError('PayloadTooLarge', attachmentReadTooLargeMessage(), {
+      maxBytes: ATTACHMENT_READ_MAX_BYTES,
     })
   // B1：归属判定（孤儿 + 已挂）放在 413 之后、开文件之前，保持既有资源上限语义。
   await assertAttachmentReadable(ctx.deps.db.orm, row, actor)
