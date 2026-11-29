@@ -308,6 +308,56 @@ describe('ControlPanel local mode', () => {
     expect(screen.queryByRole('button', { name: '查看安装指引' })).not.toBeInTheDocument()
   })
 
+  it('keeps retry next to the install guide when the environment cannot host Docker', async () => {
+    // 环境不支持是「这次操作」的结果：修好环境后原页就能重试，不用重启 App。
+    mocks.serverUrl.value = null
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: null,
+      serverBuildId: null,
+      wsl: { available: true, distro: 'Ubuntu-QA', stopped: false },
+    })
+    mocks.localServerInstall.mockRejectedValue({
+      code: 'env_unsupported',
+      message: 'Docker 环境不支持',
+    })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '安装并启动' }))
+    expect(await screen.findByText(/不能自动安装或启动 Docker/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看安装指引' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(mocks.localServerInstall).toHaveBeenCalledTimes(2))
+    expect(mocks.localServerStart).not.toHaveBeenCalled()
+  })
+
+  it('retries the failed action when starting the service hits an unsupported environment', async () => {
+    mocks.status.mockResolvedValue({ ...localStatus, configured: true, computer_id: 12 })
+    mocks.localServerStatus.mockResolvedValue({ ...localServer, running: false })
+    mocks.localServerStart.mockRejectedValue({
+      code: 'env_unsupported',
+      message: 'Docker 环境不支持',
+    })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '启动服务' }))
+    expect(await screen.findByText(/不能自动安装或启动 Docker/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(mocks.localServerStart).toHaveBeenCalledTimes(2))
+    expect(mocks.localServerInstall).not.toHaveBeenCalled()
+  })
+
+  it('shows only retry for an ordinary failure', async () => {
+    mocks.status.mockResolvedValue({ ...localStatus, configured: true, computer_id: 12 })
+    mocks.localServerStatus.mockResolvedValue({ ...localServer, running: false })
+    mocks.localServerStart.mockRejectedValue({ message: 'docker：连接失败' })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '启动服务' }))
+    expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看安装指引' })).not.toBeInTheDocument()
+  })
+
   it('treats a localhost business URL as local when the public URL is a LAN IP', async () => {
     mocks.serverUrl.value = 'http://localhost:9630'
     mocks.status.mockResolvedValue({

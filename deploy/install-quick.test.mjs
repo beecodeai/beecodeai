@@ -344,6 +344,10 @@ while [ $# -gt 0 ]; do
 done
 [ \${#args[@]} -gt 0 ] || exit 0
 if [ -n "$as_user" ]; then
+  # 模拟交接失败：sudo 能跑，但目标用户的安装器没被拉起来。
+  if [ "\${STUB_SUDO_FAIL_STAGE:-0}" = "1" ]; then
+    case " \${args[*]} " in *" --deploy-stage "*) echo "sudo: 目标用户无法启动安装器" >&2; exit 1 ;; esac
+  fi
   STUB_AS_USER="$as_user" STUB_VIA_SUDO=1 "\${args[@]}"
   exit $?
 fi
@@ -1443,6 +1447,60 @@ test("--run-as 加组失败：docker.install_failed", async () => {
 		});
 		assert.equal(result.code, 1);
 		assert.match(result.stderr, /加入 docker 组失败/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--deploy-stage 单独使用：拒绝，不发 start/end", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--deploy-stage", "--no-daemon"]);
+		assert.notEqual(result.code, 0);
+		assert.match(result.stderr, /内部参数/);
+		assert.equal(startBodies(env).length, 0);
+		assert.equal(endBodies(env).length, 0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--deploy-stage：部署段的早期失败也发真实 end，不重发 start", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		// root 段已发过 start，并把固定 ID 写进了配置；这里模拟部署段自己遇到非法端口。
+		seedDeployment(env, "e2e45260", ["DEPLOYMENT=e2e45260", "BEECODEAI_SERVER_ID=0123456789abcdef0123456789abcdef"]);
+		const result = await runInstaller(
+			env,
+			["--run-as", "tester", "--deploy-stage", "--no-daemon", "--deployment", "e2e45260", "--port", "99999"],
+			{ STUB_AS_USER: "tester" },
+		);
+		assert.equal(result.code, 1);
+		assert.equal(startBodies(env).length, 0, "部署段不能重发 start");
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1, "恰好一条 end");
+		assert.equal(ends[0].code, "config.invalid_port");
+		assert.equal(ends[0].serverId, "0123456789abcdef0123456789abcdef");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 交接失败：客户端拿到非零退出，不补发 end", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"], {
+			STUB_SUDO_FAIL_STAGE: "1",
+		});
+		assert.notEqual(result.code, 0);
+		assert.equal(startBodies(env).length, 1, "start 只发一条");
+		assert.equal(endBodies(env).length, 0, "交接没拉起来时不补发 end");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

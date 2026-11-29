@@ -37,13 +37,6 @@ SERVER_IMAGE="beecodeai-server:${BUILD_ID}"
 INSTALL_API_ORIGIN="__INSTALL_API_ORIGIN__"
 SITE_URL="https://code.ezboti.com"
 
-# 子进程「已负责并尝试发出 end」的标记：父进程据此不再补发。
-# 按「已尝试」记，不看 HTTP 是否成功；路径由父进程通过 BEECODEAI_END_MARK 传入。
-report_mark_end() {
-  [ -n "${BEECODEAI_END_MARK:-}" ] || return 0
-  : >"$BEECODEAI_END_MARK" 2>/dev/null || true
-}
-
 usage() {
   cat <<USAGE
 一键安装 BeeCodeAI（服务端 + PostgreSQL + Meilisearch + 本机接入器）。
@@ -63,8 +56,8 @@ usage() {
                         必须照样带这个参数。
   --install-docker      运维/排障用：只安装 Docker 并退出，不进入产品的一键安装流程
                         （不写部署配置、不装服务、不上报；macOS、podman 壳环境不适用）
-  --run-as <用户名>      以 root 运行时：先判断该用户能不能用 Docker；能用就切过去继续，不能用才
-                        装/启动 Docker、补 Compose、能授权就加 docker 组，再切到该用户继续安装。
+  --run-as <用户名>      以 root 运行时：先判断该用户能不能用 Docker；能用就跳过去，不能用才
+                        装/启动 Docker、补 Compose、能授权就加 docker 组，然后交棒给该用户继续安装。
                         显式传入时优先于「sudo 进来自动降权」；桌面端在 WSL 里使用。
   -h, --help            显示本帮助
 
@@ -93,9 +86,8 @@ FAIL_EXIT_CODE=1
 REPORTED=0
 SUCCESS=0
 STARTED=0
-[ "${BEECODEAI_REPORT_STARTED:-0}" = "1" ] && STARTED=1
-# 父进程（--run-as）已经发过 start 时，会把 ID 与标记传进来：一开始就采用，
-# 这样早期失败也能正常发出 end。
+# 部署段（--run-as 的 root 段 exec 过来的）由 root 段把 ID 传进来：一开始就采用，
+# 这样部署段的早期失败也能发出 end。是否部署段由下面的参数预检决定。
 BEECODEAI_SERVER_ID="${BEECODEAI_SERVER_ID:-}"
 PREVIOUS_BUILD_ID=""
 PLATFORM="linux"
@@ -132,6 +124,25 @@ on_exit() {
 # 原始参数：sudo 重入时要原样带过去（下面解析会把 $@ 消费掉）。
 ORIG_ARGS=("$@")
 
+# 部署段：root 段已经发过 start，这里只负责收口。必须在解析其余参数之前识别，
+# 这样部署段的参数/配置校验失败也能发出一条 end；单独传这个参数会被拒绝，
+# 避免发出没有 start 的 end。
+DEPLOY_STAGE=0
+for _arg in "$@"; do
+  case "$_arg" in --deploy-stage) DEPLOY_STAGE=1 ;; esac
+done
+if [ "$DEPLOY_STAGE" -eq 1 ]; then
+  _stage_prev=""
+  _stage_user=""
+  for _arg in "$@"; do
+    [ "$_stage_prev" = "--run-as" ] && _stage_user="$_arg"
+    _stage_prev="$_arg"
+  done
+  [ -n "$_stage_user" ] || fail config.invalid_flag "--deploy-stage 是内部参数，不能单独使用"
+  [ "$(id -un)" = "$_stage_user" ] || fail config.invalid_flag "--deploy-stage 只能由 --run-as 的交接进入"
+  STARTED=1
+fi
+
 DEPLOYMENT_ARG=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
@@ -152,6 +163,7 @@ while [ $# -gt 0 ]; do
     --only-server) ONLY_SERVER=1; INSTALL_DAEMON=0; shift ;;
     --install-docker) INSTALL_DOCKER_ONLY=1; shift ;;
     --run-as) RUN_AS_ARG=${2:-}; [ -n "$RUN_AS_ARG" ] || fail config.invalid_flag "--run-as 需要一个用户名"; shift 2 ;;
+    --deploy-stage) shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail config.invalid_flag "未知参数：$1" ;;
   esac
@@ -449,8 +461,8 @@ validate_deployment_code() { # $1=代号
   [ "${#1}" -le 31 ] || fail config.invalid_name "部署代号太长：$1（最多 31 个字符）"
 }
 
-# 以 root 身份完成「写 ID → 发 start → 准备 Docker → 切到目标用户继续安装」。
-# 父进程等待子进程（不 exec），这样「切用户后脚本没起来」也能补一条 end。
+# 以 root 完成「写 ID → 发 start → 准备 Docker」，然后 exec 交给目标用户继续安装。
+# exec 之后没有父进程：不会再重复上报，也不需要跨进程标记或退出码传递。
 early_run_as_install() { # $1=目标用户
   local user="$1" code="$DEPLOYMENT_ARG" home
   # 部署代号用与主流程同一个校验函数，早点失败，不留下配置文件、不准备 Docker。
@@ -460,8 +472,6 @@ early_run_as_install() { # $1=目标用户
   [ -n "$home" ] || home="/home/$user"
   local cfg_dir="$home/deploy/beecodeai-$code/config"
   local cfg="$cfg_dir/deploy.env"
-  # END_MARK 放部署配置目录：目标用户可写、root 可读；每次运行唯一，父进程只检查与清理。
-  local mark="$cfg_dir/.install-end.$.$RANDOM"
 
   # 1) 先以目标用户身份写服务 ID（只写 ID，不写成功标记、不写端口/密钥/地址）。
   #    目录 0700、文件 0600，和安装器自己写配置时一致。
@@ -513,18 +523,11 @@ early_run_as_install() { # $1=目标用户
     prepare_docker_for_user "$user"
   fi
 
-  # 4) 切到目标用户继续同一次安装；子进程不再发 start，只负责收口。
-  sudo -u "$user" -H env BEECODEAI_REPORT_STARTED=1 BEECODEAI_END_MARK="$mark" \
-    BEECODEAI_SERVER_ID="$BEECODEAI_SERVER_ID" bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}" &
-  wait $! && local rc=0 || local rc=$?
-  # 5) 子进程没起来或没来得及收口 → 由父进程补一条 end，并避免 EXIT trap 再补。
-  if [ -e "$mark" ]; then
-    REPORTED=1
-  elif [ "$rc" -ne 0 ]; then
-    report_failure internal.crashed "安装脚本在切换用户后没有正常收口（退出码 $rc）"
-  fi
-  rm -f "$mark"
-  return "$rc"
+  # 4) 交棒：exec 到目标用户继续安装。成功后本进程已被替换，没有父进程；
+  #    失败（sudo 不可用、脚本读不到）按约定不补发 end，客户端按实际非零退出报失败。
+  REPORTED=1
+  exec sudo -u "$user" -H env BEECODEAI_SERVER_ID="$BEECODEAI_SERVER_ID" \
+    bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}" --deploy-stage
 }
 
 if [ -n "$RUN_AS_ARG" ]; then
@@ -886,11 +889,8 @@ OS_VALUE=$(os_value)
 DISK_FREE_GB=$(disk_free_gb || true)
 
 # 每次运行都上报开始：安装、升级、重跑一个都不漏；失败与否由后续 fail 行表达。
-# 例外：--run-as 的父进程已经在准备 Docker 之前发过 start，子进程不重复发，
-# 但要把 STARTED 置 1，否则失败时只会打本地联系行、发不出 end。
-if [ "${BEECODEAI_REPORT_STARTED:-0}" = "1" ]; then
-  STARTED=1
-else
+# 例外：--run-as 的部署段不再发 start（root 段已经在准备 Docker 之前发过）。
+if [ "$DEPLOY_STAGE" -eq 0 ]; then
   report_start
 fi
 
@@ -1032,7 +1032,6 @@ if [ "$INSTALL_DAEMON" -eq 0 ] || [ "$DAEMON_OK" -eq 1 ]; then
   SUCCESS=1
   # 成功 end 在结果页之前发；失败分支不会走到这里，保证每次运行最多一条 end。
   SUCCESS_MESSAGE=$(report_end success) || SUCCESS_MESSAGE=""
-  report_mark_end
 fi
 
 # ---- 输出 -------------------------------------------------------------------

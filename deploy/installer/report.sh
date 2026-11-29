@@ -111,7 +111,7 @@ report_failure() {
   LAST_CODE="$code"
   LAST_ERROR="$msg"
   if [ -z "$BEECODEAI_SERVER_ID" ] || [ "$STARTED" -eq 0 ]; then
-    # 没真正发过 end：不写标记，父进程才知道要补一条。
+    # start 之前就失败了：只给本地联系行。
     REPORTED=1
     print_contact
     return 0
@@ -126,8 +126,6 @@ report_failure() {
     *) detail="" ;;
   esac
   display=$(report_end "$code" "$detail") || display=""
-  # 已负责并尝试发过 end：父进程看到标记就不再补发。
-  report_mark_end
   if [ -n "$display" ]; then
     printf '%s\n' "$display" >&2
   else

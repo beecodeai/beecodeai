@@ -1124,8 +1124,39 @@ export function ControlPanel() {
                         </Button>
                       ) : localState === 'not-installed' ? (
                         cannotInstall ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => void openLink(INSTALL_GUIDE_URL)}
+                          >
+                            查看安装指引
+                            <ExternalLink size={14} />
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={busy !== null}
+                            onClick={() => void installLocal()}
+                          >
+                            安装并启动
+                          </Button>
+                        )
+                      ) : localState === 'failed' ? (
+                        cannotInstall ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => void openLink(INSTALL_GUIDE_URL)}
+                          >
+                            查看安装指引
+                            <ExternalLink size={14} />
+                          </Button>
+                        ) : envUnsupported ? (
                           <div className="flex items-center gap-2">
-                            {/* 环境修好后不用重启 App：保留重试入口。 */}
+                            {/* 修好环境后不用重启 App：按这次失败的动作重试。 */}
                             <Button
                               variant="primary"
                               size="sm"
@@ -1148,27 +1179,6 @@ export function ControlPanel() {
                               <ExternalLink size={14} />
                             </Button>
                           </div>
-                        ) : (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={busy !== null}
-                            onClick={() => void installLocal()}
-                          >
-                            安装并启动
-                          </Button>
-                        )
-                      ) : localState === 'failed' ? (
-                        cannotInstall || envUnsupported ? (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="gap-1.5"
-                            onClick={() => void openLink(INSTALL_GUIDE_URL)}
-                          >
-                            查看安装指引
-                            <ExternalLink size={14} />
-                          </Button>
                         ) : (
                           <Button
                             variant="primary"

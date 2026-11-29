@@ -23,9 +23,10 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
     --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
     --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机接入器。
                           外部数据库模式；重跑要继续用它，必须照样带这个参数
-    --install-docker      只安装 Docker 并退出（macOS 与 podman 壳环境不支持，会直接提示）
-    --run-as <用户名>      以 root 运行时：先判断该用户能不能用 Docker，能用就直接切过去继续；
-                          不能用才装/启动 Docker、补 Compose、能授权就加 docker 组，再切到该用户安装。
+    --install-docker      运维/排障用：只安装 Docker 并退出，不进入产品的一键安装流程
+                          （不写部署配置、不装服务、不上报；macOS 与 podman 壳环境不支持，会直接提示）
+    --run-as <用户名>      以 root 运行时：先判断该用户能不能用 Docker，能用就直接跳过去；
+                          不能用才装/启动 Docker、补 Compose、能授权就加 docker 组，然后交棒给该用户安装。
                           显式传入时优先于「sudo 进来自动降权」；桌面端在 WSL 里使用
     --help
 
