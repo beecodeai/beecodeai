@@ -438,9 +438,10 @@ case "\${1:-} \${2:-}" in
     echo "docker:x:999:"
     exit 0
     ;;
-  "passwd tester")
+  "passwd "*)
     # 目标用户家目录：测试里就是隔离的 HOME；真实环境走系统 getent。
-    printf 'tester:x:1000:1000::%s:/bin/bash\\n' "\${HOME:?}"
+    # 不限定只认 tester：--run-as 允许大写/点号等系统已认可的用户名。
+    printf '%s:x:1000:1000::%s:/bin/bash\\n' "\${2:?}" "\${HOME:?}"
     exit 0
     ;;
 esac
@@ -1388,6 +1389,45 @@ test("--run-as 非 root 且用户不一致：报错", async () => {
 		const result = await runInstaller(env, ["--run-as", "root", "--no-daemon"]);
 		assert.equal(result.code, 1);
 		assert.match(result.stderr, /需要以 root 运行/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 接受系统里已有的大写/点号用户名", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		// 字符集不作白名单：系统认可（id -u 查得到）就应放行。
+		const result = await runInstaller(
+			env,
+			["--run-as", "John.Doe", "--no-daemon", "--deployment", "e2e45999"],
+			{ STUB_KNOWN_USER: "John.Doe" },
+		);
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(
+			readLog(env).some((line) => line.startsWith("sudo -u John.Doe")),
+			"应按该用户执行",
+		);
+		assert.equal(startBodies(env).length, 1, "start 只发一条");
+		assert.equal(endBodies(env).at(-1).code, "success");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as 以 - 开头：拒绝，不发 start", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, ["--run-as", "-x", "--no-daemon"], {
+			STUB_KNOWN_USER: "-x",
+		});
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /不能以 - 开头/);
+		assert.equal(startBodies(env).length, 0);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
