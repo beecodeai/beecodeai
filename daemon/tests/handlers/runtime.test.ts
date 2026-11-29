@@ -5,11 +5,15 @@ const mocks = vi.hoisted(() => ({
   createLaunch: vi.fn(),
   createSession: vi.fn(),
   readCredential: vi.fn(),
+  readLoginState: vi.fn(),
 }))
 
 vi.mock('../../src/runtime/codebuddy/context', () => ({
   resolveCodeBuddyIdentity: mocks.resolveIdentity,
   createCodeBuddySdkLaunch: mocks.createLaunch,
+}))
+vi.mock('../../src/runtime/codebuddy/login-state', () => ({
+  readCodeBuddyLoginState: mocks.readLoginState,
 }))
 
 let mockSession: {
@@ -43,6 +47,7 @@ function makeCtx(): HandlerCtx {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.readLoginState.mockResolvedValue({ state: 'logged-in', accountName: null })
   mocks.resolveIdentity.mockResolvedValue({
     executable: '/home/user/.local/bin/codebuddy',
     nodeExecutable: '/usr/local/bin/node',
@@ -78,7 +83,7 @@ beforeEach(() => {
 })
 
 describe('handleAgentModelOptions — CodeBuddy', () => {
-  it('returns every official concrete model without adding or filtering entries', async () => {
+  it('returns every official concrete model and prepends the default entry', async () => {
     const result = await handleAgentModelOptions(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(result).toEqual({
@@ -101,15 +106,17 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
       builtinModels: {
         supported: true,
         loggedIn: true,
+        status: 'ok',
         account: null,
         items: [
+          { value: '', displayName: '默认模型', description: '使用该编程引擎自身登录与默认模型' },
           { value: 'model-a', displayName: 'Model A', description: 'desc-a' },
           { value: 'model-b', displayName: 'model-b', description: '' },
         ],
         emptyMessage: '',
       },
     })
-    expect(result.builtinModels.items.every((item) => item.value.length > 0)).toBe(true)
+    expect(result.builtinModels.items.slice(1).every((item) => item.value.length > 0)).toBe(true)
     expect(mockSession.getAvailableModels).toHaveBeenCalledTimes(1)
     expect(mockSession.close).toHaveBeenCalledTimes(1)
   })
@@ -151,10 +158,11 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
 
     expect(result.builtinModels).toEqual({
       supported: true,
-      loggedIn: false,
+      loggedIn: true,
+      status: 'read-failed',
       account: null,
       items: [],
-      emptyMessage: '获取 CodeBuddy 模型列表失败：request illegal',
+      emptyMessage: '读取 CodeBuddy 模型列表失败：request illegal',
     })
     expect(mockSession.close).toHaveBeenCalledTimes(1)
   })
