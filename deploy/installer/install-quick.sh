@@ -438,17 +438,23 @@ disk_free_gb() {
 
 random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
+# 部署代号校验：只允许小写字母、数字、连字符，首字符须字母或数字，最多 31 个字符。
+# 早流程（--run-as 写 ID 之前）和主流程共用这一个函数，避免两处规则漂移。
+validate_deployment_code() { # $1=代号
+  case "$1" in
+    ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：$1（只能用小写字母、数字、连字符）" ;;
+    [a-z0-9]*) ;;
+    *) fail config.invalid_name "非法的部署代号：$1（要以小写字母或数字开头）" ;;
+  esac
+  [ "${#1}" -le 31 ] || fail config.invalid_name "部署代号太长：$1（最多 31 个字符）"
+}
+
 # 以 root 身份完成「写 ID → 发 start → 准备 Docker → 切到目标用户继续安装」。
 # 父进程等待子进程（不 exec），这样「切用户后脚本没起来」也能补一条 end。
 early_run_as_install() { # $1=目标用户
   local user="$1" code="$DEPLOYMENT_ARG" home
-  # 部署代号先按与原流程完全相同的规则校验（会被拼进路径），早点失败，
-  # 不留下配置文件、不准备 Docker。
-  case "$code" in
-    ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：${code}（只能用小写字母、数字、连字符）" ;;
-    [a-z0-9]*) ;;
-    *) fail config.invalid_name "非法的部署代号：${code}（要以小写字母或数字开头）" ;;
-  esac
+  # 部署代号用与主流程同一个校验函数，早点失败，不留下配置文件、不准备 Docker。
+  validate_deployment_code "$code"
   # 用 getent 取真实家目录（不在 /home 下的用户也能装）；取不到才退回 /home/<user>。
   home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6)
   [ -n "$home" ] || home="/home/$user"
@@ -581,12 +587,7 @@ if [ -z "$DEPLOYMENT_ARG" ]; then
   fi
 fi
 
-case "$DEPLOYMENT" in
-  ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（只能用小写字母、数字、连字符）" ;;
-  [a-z0-9]*) ;;
-  *) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（要以小写字母或数字开头）" ;;
-esac
-[ "${#DEPLOYMENT}" -le 31 ] || fail config.invalid_name "部署代号太长：${DEPLOYMENT}（最多 31 个字符）"
+validate_deployment_code "$DEPLOYMENT"
 
 DEPLOY_ROOT="$HOME/deploy/beecodeai-$DEPLOYMENT"
 CONFIG_DIR="$DEPLOY_ROOT/config"

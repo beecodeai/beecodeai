@@ -960,8 +960,6 @@ enum DockerReady {
     EnvUnsupported,
     /// 环境能托管，但这次没启动起来：按普通失败处理。
     StartFailed,
-    /// 本机还没装过服务。
-    NotInstalled,
 }
 
 /// 启动前的环境判定：不能为了「让 Docker 起来」去重启 WSL，也不裸起无人托管的 dockerd。
@@ -1083,8 +1081,7 @@ pub fn local_server_start() -> Result<LocalServerStatus, String> {
         DockerReady::StartFailed => {
             return Err("Docker 没有启动起来，请稍后重试".to_owned())
         }
-        // 没装过不是错误：照旧交给 compose 的 3 号退出码处理，页面落到「未安装 + 一键安装」。
-        DockerReady::NotInstalled | DockerReady::Usable | DockerReady::Started => {}
+        DockerReady::Usable | DockerReady::Started => {}
     }
     if run_compose("up -d")? == ComposeOutcome::NotInstalled {
         // 没装过不是错误：WSL 停着时界面读不到安装状态，点「启动」先拉起 WSL 才知道真相。

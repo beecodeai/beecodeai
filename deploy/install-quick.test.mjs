@@ -1261,6 +1261,29 @@ test("--run-as：非法部署代号早失败，不写配置、不动 Docker", as
 	}
 });
 
+test("--run-as：部署代号超过 31 字符也早失败（与主流程同一规则）", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const longCode = "a".repeat(32);
+		const result = await runInstaller(env, [
+			"--run-as",
+			"tester",
+			"--no-daemon",
+			"--deployment",
+			longCode,
+		]);
+		assert.equal(result.code, 1, "超长代号按普通失败退出");
+		assert.match(result.stderr, /部署代号太长/);
+		const log = readLog(env);
+		assert.deepEqual(log.filter((line) => line.startsWith("sudo -u tester")), [], "不应写配置");
+		assert.equal(existsSync(join(env.home, "deploy")), false, "不应创建部署目录");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("--run-as：没有 systemd 但 Docker 已在跑、只缺 Compose → 补插件继续，不误停", async () => {
 	const dir = makeDir();
 	try {
