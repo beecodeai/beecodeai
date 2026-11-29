@@ -1238,6 +1238,29 @@ test("--run-as：没有 systemd 且需要装 Docker → 停在装包前，退出
 	}
 });
 
+test("--run-as：非法部署代号早失败，不写配置、不动 Docker", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const result = await runInstaller(env, [
+			"--run-as",
+			"tester",
+			"--no-daemon",
+			"--deployment",
+			"Bad_Code",
+		]);
+		assert.equal(result.code, 1, "非法代号按普通失败退出");
+		assert.match(result.stderr, /非法的部署代号/);
+		const log = readLog(env);
+		assert.deepEqual(log.filter((line) => line.startsWith("sudo -u tester")), [], "不应写配置");
+		assert.deepEqual(log.filter((line) => line.startsWith("apt-get")), [], "不应动 Docker");
+		assert.equal(existsSync(join(env.home, "deploy")), false, "不应创建部署目录");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("--run-as：没有 systemd 但 Docker 已在跑、只缺 Compose → 补插件继续，不误停", async () => {
 	const dir = makeDir();
 	try {

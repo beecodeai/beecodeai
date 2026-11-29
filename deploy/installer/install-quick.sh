@@ -442,9 +442,12 @@ random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 # 父进程等待子进程（不 exec），这样「切用户后脚本没起来」也能补一条 end。
 early_run_as_install() { # $1=目标用户
   local user="$1" code="$DEPLOYMENT_ARG" home
-  # 部署代号先按原规则校验：它会被拼进路径，不能带着 ../ 之类的字符进来。
+  # 部署代号先按与原流程完全相同的规则校验（会被拼进路径），早点失败，
+  # 不留下配置文件、不准备 Docker。
   case "$code" in
-    ""|*[!a-zA-Z0-9_-]*) fail config.invalid_flag "非法的部署代号：$code（只允许字母、数字、下划线、连字符）" ;;
+    ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：${code}（只能用小写字母、数字、连字符）" ;;
+    [a-z0-9]*) ;;
+    *) fail config.invalid_name "非法的部署代号：${code}（要以小写字母或数字开头）" ;;
   esac
   # 用 getent 取真实家目录（不在 /home 下的用户也能装）；取不到才退回 /home/<user>。
   home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6)
@@ -460,8 +463,15 @@ early_run_as_install() { # $1=目标用户
     sudo -u "$user" -H mkdir -p "$cfg_dir" || fail config.dir_unreadable "创建部署配置目录失败：$cfg_dir"
   fi
   sudo -u "$user" -H chmod 700 "$cfg_dir" 2>/dev/null || true
-  if [ -f "$cfg" ] && [ ! -r "$cfg" ]; then
+  # 用目标用户的权限判断可读性（root 永远可读，不能拿 root 的判断当依据）。
+  if sudo -u "$user" -H test -f "$cfg" 2>/dev/null && ! sudo -u "$user" -H test -r "$cfg" 2>/dev/null; then
     fail config.dir_unreadable "部署配置不可读：先执行 sudo chown -R $user: $cfg_dir 再重跑"
+  fi
+  # 已有配置里的部署代号必须和这次一致，否则读到的会是另一个部署的身份。
+  local old_code
+  old_code=$(env_get "$cfg" DEPLOYMENT)
+  if [ -n "$old_code" ] && [ "$old_code" != "$code" ]; then
+    fail config.deployment_mismatch "配置属于另一个部署代号（${old_code}），请换一个 --deployment"
   fi
   if ! sudo -u "$user" -H grep -q '^BEECODEAI_SERVER_ID=' "$cfg" 2>/dev/null; then
     local new_id

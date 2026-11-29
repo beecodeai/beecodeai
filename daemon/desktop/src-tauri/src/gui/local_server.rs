@@ -1067,13 +1067,21 @@ pub fn local_server_stop() -> Result<LocalServerStatus, String> {
 pub fn local_server_start() -> Result<LocalServerStatus, String> {
     // 只有启动链路准备 Docker；停止/退出保持原行为（v10）。
     // 环境不支持托管时必须在 compose 之前停：否则会白等 30 秒再报一条泛化的 compose 错误。
+    // 先看装没装过：没装过就按「未安装 + 一键安装」返回，不去碰 Docker，
+    // 免得用户在一台没装过的机器上先看到一条 Docker 环境错误。
+    if read_env_text()
+        .map(|text| parse_env(&text))
+        .is_none_or(|vars| first_value(&vars, &["INSTALLED_BUILD_ID"]).is_none_or(|id| id.is_empty()))
+    {
+        return Ok(read_status(detect()));
+    }
     #[cfg(windows)]
     match ensure_docker_running() {
         DockerReady::EnvUnsupported => {
             return Err(format!("{ENV_UNSUPPORTED_TOKEN}: {ENV_UNSUPPORTED_TEXT}"))
         }
         DockerReady::StartFailed => {
-            return Err("Docker 没有启动起来，请稍后重试；仍失败可查看运行日志".to_owned())
+            return Err("Docker 没有启动起来，请稍后重试".to_owned())
         }
         // 没装过不是错误：照旧交给 compose 的 3 号退出码处理，页面落到「未安装 + 一键安装」。
         DockerReady::NotInstalled | DockerReady::Usable | DockerReady::Started => {}
