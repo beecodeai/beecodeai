@@ -11,6 +11,7 @@ import {
   onHumanSessionInvalid,
 } from '@/services/agent-client'
 import { clearAppData, refreshAppData } from '@/services/app-data'
+import { startCloudConfig } from '@/services/cloud-config'
 import { ServerAddressError } from '@/services/connect-error'
 import { controlPlane } from '@/services/control-plane'
 import { humanSessionStore } from '@/services/human-session'
@@ -224,6 +225,8 @@ export function useAppState(): AppState {
       setSetupCanGoBack(false)
       setStatus('setup')
       setServerBuild({ state: 'unavailable' })
+      // 没有服务器地址也要拉 manifest（公告/联系方式）；client/start 按 noServer 上报。
+      startCloudConfig()
       return
     }
     setStatus('loading')
@@ -231,7 +234,10 @@ export function useAppState(): AppState {
     setAuthMessage(null)
     setUser(null)
     try {
-      const health = await probeServerInfo(generation)
+      // client/start 复用这次 health：缓存命中不等，缓存为空最多等 2 秒；不新增请求。
+      const healthPromise = probeServerInfo(generation)
+      startCloudConfig({ serverHealth: healthPromise })
+      const health = await healthPromise
       if (generationRef.current !== generation || !health) return
       const client = getClient()
       if (!client) throw new Error('服务器客户端初始化失败')

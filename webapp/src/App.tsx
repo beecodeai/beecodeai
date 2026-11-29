@@ -3,7 +3,6 @@ import { AppController, useAppRuntime } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { DesktopShell, readDesktopInitialRoute } from './app/desktop-shell'
 import { PlatformShell } from './app/platform-shell'
-import { CloudConfigBootstrap } from './components/cloud-config-bootstrap'
 import { AboutPage } from './pages/about'
 import { AccountDetail } from './pages/account-detail'
 import { AccountManagement } from './pages/account-management'
@@ -250,7 +249,6 @@ export default function App() {
     return (
       <BrowserRouter>
         <AppController>
-          <CloudConfigBootstrap />
           <PlatformShell>
             <AppRoutes />
           </PlatformShell>
@@ -261,7 +259,6 @@ export default function App() {
   return (
     <MemoryRouter initialEntries={[readDesktopInitialRoute()]}>
       <AppController>
-        <CloudConfigBootstrap />
         <PlatformShell>
           <AppRoutes />
         </PlatformShell>

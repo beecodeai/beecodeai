@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   closeClient: vi.fn(),
   clearAppData: vi.fn(),
+  startCloudConfig: vi.fn(),
   isTauri: vi.fn(),
   controlStatus: vi.fn(),
   uninstallDaemon: vi.fn(),
@@ -69,6 +70,9 @@ vi.mock('@/services/agent-client', () => ({
   disconnect: mocks.disconnect,
   disconnectRealtime: mocks.disconnectRealtime,
   onHumanSessionInvalid: mocks.onHumanSessionInvalid,
+}))
+vi.mock('@/services/cloud-config', () => ({
+  startCloudConfig: mocks.startCloudConfig,
 }))
 vi.mock('@/services/app-data', () => ({
   refreshAppData: vi.fn(async () => {
@@ -792,5 +796,17 @@ describe('useAppState Server bootstrap', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(mocks.fetchRepos).toHaveBeenCalledTimes(2)
     expect(mocks.refreshTaskLists).toHaveBeenCalledOnce()
+  })
+
+  it('reuses the startup health for client/start instead of requesting it again', async () => {
+    const { result } = renderHook(() => useAppState())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    expect(mocks.startCloudConfig).toHaveBeenCalledTimes(1)
+    const options = mocks.startCloudConfig.mock.calls[0]?.[0] as
+      | { serverHealth?: Promise<unknown> }
+      | undefined
+    expect(options?.serverHealth).toBeInstanceOf(Promise)
+    await expect(options?.serverHealth).resolves.toMatchObject({ initialized: true })
   })
 })
