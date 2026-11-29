@@ -3,12 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const deps = vi.hoisted(() => ({
   resolveCodeBuddyIdentity: vi.fn(),
   createCodeBuddySdkLaunch: vi.fn(),
+  readCodeBuddyLoginState: vi.fn(),
   createSession: vi.fn(),
 }))
 
 vi.mock('../../src/runtime/codebuddy/context', () => ({
   resolveCodeBuddyIdentity: deps.resolveCodeBuddyIdentity,
   createCodeBuddySdkLaunch: deps.createCodeBuddySdkLaunch,
+}))
+vi.mock('../../src/runtime/codebuddy/login-state', () => ({
+  readCodeBuddyLoginState: deps.readCodeBuddyLoginState,
 }))
 vi.mock('@tencent-ai/agent-sdk', () => ({
   unstable_v2_createSession: deps.createSession,
@@ -17,31 +21,40 @@ vi.mock('@tencent-ai/agent-sdk', () => ({
 import { probeEngineLogin } from '../../src/runtime/engine-credentials'
 
 const identity = { executable: '/cb', nodeExecutable: '/n', environment: {} }
+const loggedIn = { state: 'logged-in', accountName: '测试账号' }
+const loggedOut = { state: 'none', accountName: null }
 
 describe('probeEngineLogin — CodeBuddy', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     deps.createCodeBuddySdkLaunch.mockReturnValue({ path: '/cb', executable: '/n' })
+    deps.resolveCodeBuddyIdentity.mockResolvedValue(identity)
   })
 
-  it('连接并拿到模型列表即视为可用，结束后关闭会话', async () => {
-    deps.resolveCodeBuddyIdentity.mockResolvedValue(identity)
+  it('已登录：起会话成功即视为可用，结束后关闭', async () => {
+    deps.readCodeBuddyLoginState.mockResolvedValue(loggedIn)
     const close = vi.fn()
-    deps.createSession.mockReturnValue({
-      connect: vi.fn().mockResolvedValue(undefined),
-      getAvailableModels: vi.fn().mockResolvedValue([]),
-      close,
-    })
+    deps.createSession.mockReturnValue({ connect: vi.fn().mockResolvedValue(undefined), close })
 
     await expect(probeEngineLogin('codebuddy')).resolves.toMatchObject({ ok: true })
     expect(close).toHaveBeenCalled()
   })
 
-  it('认证失败一律映射 LoginExpired', async () => {
-    deps.resolveCodeBuddyIdentity.mockResolvedValue(identity)
+  it('未登录：直接 LoginExpired，不启 CLI', async () => {
+    // 实测：CLI 在未登录时也能连上并返回静态模型列表，所以不能拿它当登录判据。
+    deps.readCodeBuddyLoginState.mockResolvedValue(loggedOut)
+
+    await expect(probeEngineLogin('codebuddy')).resolves.toMatchObject({
+      ok: false,
+      code: 'LoginExpired',
+    })
+    expect(deps.createSession).not.toHaveBeenCalled()
+  })
+
+  it('认证失败映射 LoginExpired', async () => {
+    deps.readCodeBuddyLoginState.mockResolvedValue(loggedIn)
     deps.createSession.mockReturnValue({
       connect: vi.fn().mockRejectedValue(new Error('Authentication required')),
-      getAvailableModels: vi.fn(),
       close: vi.fn(),
     })
 
@@ -61,10 +74,9 @@ describe('probeEngineLogin — CodeBuddy', () => {
   })
 
   it('超时映射 Timeout', async () => {
-    deps.resolveCodeBuddyIdentity.mockResolvedValue(identity)
+    deps.readCodeBuddyLoginState.mockResolvedValue(loggedIn)
     deps.createSession.mockReturnValue({
       connect: () => new Promise(() => undefined),
-      getAvailableModels: vi.fn(),
       close: vi.fn(),
     })
 

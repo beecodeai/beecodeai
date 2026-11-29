@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { parse as parseToml } from 'smol-toml'
 import { parse as parseYaml } from 'yaml'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
+import { readCodeBuddyLoginState } from '../runtime/codebuddy/login-state'
 import { parseModelWithContextWindow } from '../services/model-utils'
 import type { ManagedRuntimeType } from './managed-runtime-manifest'
 import { stripRuntimeProviderEnv } from './provider-env'
@@ -526,10 +527,12 @@ function classifyCodeBuddyProbeFailure(message: string): ProbeFailureCode {
 }
 
 /**
- * CodeBuddy 登录探测：起一个临时 SDK 会话，能连上并拿到模型列表即视为可用。
+ * CodeBuddy 登录探测：先看会话文件，再起临时 SDK 会话确认 CLI 能跑。
  *
- * 不发送对话请求：`getAvailableModels` 已经要求有效登录，也不消耗 token。
- * 认证失败一律映射 `LoginExpired`（用户需要重新登录）；网络 / 超时 / 模型错误沿用既有 code。
+ * **不能用 `getAvailableModels` 判断登录**：实测（本机登出状态）它仍返回一份静态模型
+ * 列表、SDK 会话也能连上，用它当登录判据会把「未登录」误报成成功。
+ * 登录事实只来自 CLI 自己的会话文件（与首跑行、Agent 表单同一判据）。
+ * 不发送对话请求，不消耗 token。
  */
 async function probeCodeBuddyLogin(timeoutMs: number): Promise<ProbeResult> {
   const started = Date.now()
@@ -538,6 +541,8 @@ async function probeCodeBuddyLogin(timeoutMs: number): Promise<ProbeResult> {
   try {
     const identity = await resolveCodeBuddyIdentity()
     if (!identity) return { ok: false, code: 'AuthFailed', latencyMs: latency() }
+    const login = await readCodeBuddyLoginState({ env: identity.environment })
+    if (login.state !== 'logged-in') return { ok: false, code: 'LoginExpired', latencyMs: latency() }
     cwd = await mkdtemp(join(tmpdir(), 'beecodeai-probe-'))
     const launch = createCodeBuddySdkLaunch(identity)
     const { unstable_v2_createSession } = await import('@tencent-ai/agent-sdk')
@@ -550,8 +555,8 @@ async function probeCodeBuddyLogin(timeoutMs: number): Promise<ProbeResult> {
       settingSources: ['project'],
     })
     try {
+      // 只验证 CLI 起得来；登录是否有效已由会话文件回答。
       await withTimeout(session.connect(), timeoutMs)
-      await withTimeout(session.getAvailableModels(), timeoutMs)
       return { ok: true, latencyMs: latency() }
     } finally {
       try {
