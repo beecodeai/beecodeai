@@ -51,6 +51,18 @@ interface Failure {
 interface LocalFailure {
   kind: 'install' | 'start'
   detail: string
+  /** 环境不支持托管 Docker：显示统一说明 + 安装指引，而不是一条泛化失败。 */
+  envUnsupported?: boolean
+}
+
+// 与 Rust 侧约定的稳定 token，不匹配中文文案。
+const ENV_UNSUPPORTED_TOKEN = 'env_unsupported'
+// 与安装器 / Rust 侧同一句用户文案（不含 systemd / PID 1 这类术语）。
+const ENV_UNSUPPORTED_TEXT =
+  '这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。'
+
+function isEnvUnsupported(cause: unknown): boolean {
+  return errorText(cause).includes(ENV_UNSUPPORTED_TOKEN)
 }
 
 function Dot({ tone }: { tone: Tone }) {
@@ -756,7 +768,11 @@ export function ControlPanel() {
       if (url) await ensureLocalComputerAccess(url).catch(() => undefined)
       else enterBusiness(next)
     } catch (cause) {
-      setLocalFailure({ kind: 'install', detail: errorText(cause) })
+      setLocalFailure({
+        kind: 'install',
+        detail: errorText(cause),
+        envUnsupported: isEnvUnsupported(cause),
+      })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -775,7 +791,11 @@ export function ControlPanel() {
       if (url) await ensureLocalComputerAccess(url).catch(() => undefined)
       else enterBusiness(next)
     } catch (cause) {
-      setLocalFailure({ kind: 'start', detail: errorText(cause) })
+      setLocalFailure({
+        kind: 'start',
+        detail: errorText(cause),
+        envUnsupported: isEnvUnsupported(cause),
+      })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -1131,7 +1151,7 @@ export function ControlPanel() {
                           </Button>
                         )
                       ) : localState === 'failed' ? (
-                        cannotInstall ? (
+                        cannotInstall || localFailure?.envUnsupported ? (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1216,9 +1236,11 @@ export function ControlPanel() {
                               : localState === 'starting'
                                 ? '正在启动服务…'
                                 : localState === 'failed'
-                                  ? localFailure?.kind === 'install'
-                                    ? '本机服务没有安装完成。'
-                                    : '本机服务没有启动。'
+                                  ? localFailure?.envUnsupported
+                                    ? ENV_UNSUPPORTED_TEXT
+                                    : localFailure?.kind === 'install'
+                                      ? '本机服务没有安装完成。'
+                                      : '本机服务没有启动。'
                                   : ''}
                       </p>
                       {localState === 'installing' || localState === 'starting' ? (
@@ -1231,7 +1253,7 @@ export function ControlPanel() {
                           </p>
                         </>
                       ) : null}
-                      {localState === 'failed' && localFailure ? (
+                      {localState === 'failed' && localFailure && !localFailure.envUnsupported ? (
                         <div className="mt-4">
                           <DetailBlock detail={localFailure.detail} />
                         </div>

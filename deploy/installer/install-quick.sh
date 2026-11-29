@@ -37,6 +37,13 @@ SERVER_IMAGE="beecodeai-server:${BUILD_ID}"
 INSTALL_API_ORIGIN="__INSTALL_API_ORIGIN__"
 SITE_URL="https://code.ezboti.com"
 
+# 子进程「已负责并尝试发出 end」的标记：父进程据此不再补发。
+# 按「已尝试」记，不看 HTTP 是否成功；路径由父进程通过 BEECODEAI_END_MARK 传入。
+report_mark_end() {
+  [ -n "${BEECODEAI_END_MARK:-}" ] || return 0
+  : >"$BEECODEAI_END_MARK" 2>/dev/null || true
+}
+
 usage() {
   cat <<USAGE
 一键安装 BeeCodeAI（服务端 + PostgreSQL + Meilisearch + 本机接入器）。
@@ -54,7 +61,8 @@ usage() {
   --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里配置的现有服务；
                         也不安装本机接入器（隐含 --no-daemon）。外部数据库模式；重跑要继续用它，
                         必须照样带这个参数。
-  --install-docker      只安装 Docker 并退出（macOS、podman 壳环境不适用）
+  --install-docker      运维/排障用：只安装 Docker 并退出，不进入产品的一键安装流程
+                        （不写部署配置、不装服务、不上报；macOS、podman 壳环境不适用）
   --run-as <用户名>      以 root 运行时：先判断该用户能不能用 Docker；能用就切过去继续，不能用才
                         装/启动 Docker、补 Compose、能授权就加 docker 组，再切到该用户继续安装。
                         显式传入时优先于「sudo 进来自动降权」；桌面端在 WSL 里使用。
@@ -293,6 +301,9 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# 运维/排障开关：只把 Docker 装好就退出，不进入产品的一键安装流程
+# （不写部署配置、不装服务、不发安装上报）。不要把它和完整安装的上报起点绑在一起；
+# 用户的一键安装走的是下面的 --run-as / 正常安装路径。
 if [ "$INSTALL_DOCKER_ONLY" -eq 1 ]; then
   if docker_user_ok; then
     if [ "$ENGINE" = "podman" ]; then log "已可用的容器引擎是 podman，不需要安装 Docker。"; else log "Docker 已经可用，不需要安装。"; fi
@@ -307,20 +318,34 @@ fi
 # 显式传入时优先于上面的 SUDO_USER 自动降权：先用 root 判断/准备 Docker，再切用户。
 # 不依赖 Docker Desktop：用户已有的 Docker 能用就什么都不改，不能用才由 root 准备。
 
+# 环境是否由 systemd 托管（WSL 没开 systemd 时 PID 1 是 init）。
+systemd_managed() {
+  [ "$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')" = "systemd" ]
+}
+
+# 环境不支持托管 Docker：说明原因并停止本次操作（不装包、不启服务、不改配置）。
+# 退出码 4 是给客户端的界面信号（区别于普通失败的 1）。
+env_unsupported() { # $1=错误码 $2=文案
+  printf '安装失败：%s\n' "$2" >&2
+  report_failure "$1" "$2"
+  exit 4
+}
+
 user_docker_ready() { # $1=用户名；以该用户身份探测 Docker
   sudo -u "$1" -H bash -lc 'docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1'
 }
 
 prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
   local user="$1"
-  # 只有这段 WSL 的 root 准备才允许“没有 systemd 时裸起 dockerd”兜底；
-  # 独立 --install-docker 与普通 Linux 安装不置位，行为不变。
-  DOCKER_BARE_START_OK=1
   if docker_user_ok; then
     log "Docker 已经可用。"
   elif [ "$ENGINE" = "podman" ] || [ "$DOCKER_SHELL" -eq 1 ]; then
     install_docker
   elif docker_bin_ok; then
+    # 有 Docker 命令但起不来：Docker 已装、只是没人托管时才允许停在这里。
+    if ! systemd_managed; then
+      env_unsupported docker.not_running "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。"
+    fi
     start_docker_service || true
     if ! command "$ENGINE_BIN" info >/dev/null 2>&1; then
       fail docker.not_running "有 Docker 命令但连不上：先启动 Docker，再重试"
@@ -329,6 +354,10 @@ prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
       ensure_compose_plugin || fail docker.compose_missing "Docker 在运行，但缺 Compose v2 插件，自动补装失败。请先装好 docker-compose-plugin 后重跑"
     fi
   else
+    # 需要装 Docker：没有 systemd 托管时装上也起不来，停在装包之前。
+    if ! systemd_managed; then
+      env_unsupported docker.autoinstall_unsupported "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。"
+    fi
     install_docker
     log "Docker 已就绪。"
   fi
@@ -336,7 +365,77 @@ prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
     usermod -aG docker "$user" || fail docker.install_failed "把 ${user} 加入 docker 组失败"
     log "已把 Docker 权限授予 ${user}。"
   fi
-  DOCKER_BARE_START_OK=0
+}
+
+env_get() {
+  local file="$1" want="$2" line value=""
+  [ -f "$file" ] || { printf ""; return 0; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case "$line" in
+      "$want"=*) value=${line#*=} ;;
+    esac
+  done <"$file"
+  printf '%s' "$value"
+}
+
+random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+# 以 root 身份完成「写 ID → 发 start → 准备 Docker → 切到目标用户继续安装」。
+# 父进程等待子进程（不 exec），这样「切用户后脚本没起来」也能补一条 end。
+early_run_as_install() { # $1=目标用户
+  local user="$1" code="$DEPLOYMENT_ARG" home
+  # 用 getent 取真实家目录（不在 /home 下的用户也能装）；取不到才退回 /home/<user>。
+  home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6)
+  [ -n "$home" ] || home="/home/$user"
+  local cfg_dir="$home/deploy/beecodeai-$code/config"
+  local cfg="$cfg_dir/deploy.env"
+  local mark
+  mark="/tmp/.beecodeai-install-end.$$.$RANDOM"
+  rm -f "$mark"
+
+  # 1) 先以目标用户身份写服务 ID（只写 ID，不写成功标记、不写端口/密钥/地址）。
+  if ! sudo -u "$user" -H test -d "$cfg_dir" 2>/dev/null; then
+    sudo -u "$user" -H mkdir -p "$cfg_dir" || fail config.dir_unreadable "创建部署配置目录失败：$cfg_dir"
+  fi
+  if ! sudo -u "$user" -H grep -q '^BEECODEAI_SERVER_ID=' "$cfg" 2>/dev/null; then
+    local new_id
+    new_id=$(random_hex 16)
+    printf 'BEECODEAI_SERVER_ID=%s\n' "$new_id" |
+      sudo -u "$user" -H tee -a "$cfg" >/dev/null || fail config.dir_unreadable "写入服务 ID 失败：$cfg"
+  fi
+  BEECODEAI_SERVER_ID=$(env_get "$cfg" BEECODEAI_SERVER_ID)
+
+  # 2) 在这里（第一个装包/启服务/改权限动作之前）发 start，一次安装只发这一条。
+  PREVIOUS_BUILD_ID=$(env_get "$cfg" INSTALLED_BUILD_ID)
+  STARTED=0
+  report_start
+
+  # 3) 准备 Docker：需要装/启而环境不支持时，这里会以退出码 4 停（不装包、不启服务）。
+  if user_docker_ready "$user"; then
+    log "当前用户已经可以直接使用 Docker，跳过准备。"
+  else
+    prepare_docker_for_user "$user"
+    info_after_prepare "$user"
+  fi
+
+  # 4) 切到目标用户继续同一次安装；子进程不再发 start，只负责收口。
+  sudo -u "$user" -H env BEECODEAI_REPORT_STARTED=1 BEECODEAI_END_MARK="$mark" \
+    BEECODEAI_SERVER_ID="$BEECODEAI_SERVER_ID" bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}" &
+  wait $! && local rc=0 || local rc=$?
+  # 5) 子进程没起来或没来得及收口 → 由父进程补一条 end，并避免 EXIT trap 再补。
+  if [ -f "$mark" ]; then
+    REPORTED=1
+  elif [ "$rc" -ne 0 ]; then
+    report_failure internal.crashed "安装脚本在切换用户后没有正常收口（退出码 $rc）"
+  fi
+  rm -f "$mark"
+  return "$rc"
+}
+
+# 准备完成后按目标用户视角刷新引擎信息，供后续（子进程）使用；失败不阻断。
+info_after_prepare() {
+  :
 }
 
 if [ -n "$RUN_AS_ARG" ]; then
@@ -353,12 +452,10 @@ if [ -n "$RUN_AS_ARG" ]; then
   if [ "$(id -u)" -eq 0 ]; then
     if [ "$RUN_AS_ARG" != "root" ]; then
       command -v sudo >/dev/null 2>&1 || fail docker.sudo_missing "切换到 ${RUN_AS_ARG} 需要 sudo，但系统里没有 sudo"
-      if user_docker_ready "$RUN_AS_ARG"; then
-        log "当前用户已经可以直接使用 Docker，跳过准备。"
-      else
-        prepare_docker_for_user "$RUN_AS_ARG"
-      fi
-      exec sudo -u "$RUN_AS_ARG" -H bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
+      # 早失败（用户不存在、没有 sudo）不发 start；到这里才算真正开始安装。
+      [ -n "$DEPLOYMENT_ARG" ] || fail config.invalid_flag "--run-as 需要同时给 --deployment（桌面端会传）"
+      early_run_as_install "$RUN_AS_ARG"
+      exit $?
     fi
     # --run-as root：不切换；后续流程按 root 处理 Docker
   elif [ "$(id -un)" != "$RUN_AS_ARG" ]; then
@@ -373,17 +470,6 @@ fi
 
 # ---- 部署根与配置 -----------------------------------------------------------
 
-env_get() {
-  local file="$1" want="$2" line value=""
-  [ -f "$file" ] || { printf ""; return 0; }
-  while IFS= read -r line || [ -n "$line" ]; do
-    line=${line%$'\r'}
-    case "$line" in
-      "$want"=*) value=${line#*=} ;;
-    esac
-  done <"$file"
-  printf '%s' "$value"
-}
 
 DEPLOYMENT=${DEPLOYMENT_ARG:-prod}
 
@@ -466,8 +552,6 @@ env_set() {
   mv -f -- "$tmp" "$file"
   chmod 600 "$file"
 }
-
-random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 random_code() {
   local hex code="" i ch
@@ -767,7 +851,13 @@ OS_VALUE=$(os_value)
 DISK_FREE_GB=$(disk_free_gb || true)
 
 # 每次运行都上报开始：安装、升级、重跑一个都不漏；失败与否由后续 fail 行表达。
-report_start
+# 例外：--run-as 的父进程已经在准备 Docker 之前发过 start，子进程不重复发，
+# 但要把 STARTED 置 1，否则失败时只会打本地联系行、发不出 end。
+if [ "${BEECODEAI_REPORT_STARTED:-0}" = "1" ]; then
+  STARTED=1
+else
+  report_start
+fi
 
 
 # ---- Docker 可用性判定 -------------------------------------------------------
@@ -907,6 +997,7 @@ if [ "$INSTALL_DAEMON" -eq 0 ] || [ "$DAEMON_OK" -eq 1 ]; then
   SUCCESS=1
   # 成功 end 在结果页之前发；失败分支不会走到这里，保证每次运行最多一条 end。
   SUCCESS_MESSAGE=$(report_end success) || SUCCESS_MESSAGE=""
+  report_mark_end
 fi
 
 # ---- 输出 -------------------------------------------------------------------

@@ -537,7 +537,10 @@ fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
         status.public_url = url;
         return status;
     }
-    status.installed = true;
+    // 「装成过」只看安装器在**全流程成功**时写的 INSTALLED_BUILD_ID。
+    // 安装器在装容器之前就写了 deploy.env，若按「有配置」判已装，装失败会显示成
+    // 「已安装 / 已停止」，把失败藏起来、还让用户失去「安装并启动」入口。
+    status.installed = first_value(&vars, &["INSTALLED_BUILD_ID"]).is_some_and(|id| !id.is_empty());
     if let Some(deployment) = deployment {
         status.deployment = deployment;
     }
@@ -671,18 +674,29 @@ pub(crate) fn windows_lan_ip() -> Option<String> {
 /// 安装器参数。`existing` = 部署根下已经有 `config/deploy.env`：
 /// 这时端口与访问地址**以配置为准**（不带 `--port`/`--public-url`，安装器沿用配置里的值），
 /// 避免 App 把用户改过的端口或对外地址覆盖回去；只有首次安装才给平台默认值。
-fn install_args_for(deployment: &str, existing: bool) -> Vec<String> {
+/// 安装参数：`--port` / `--public-url` 是**显式覆盖**，只在配置里还没有对应值时才补默认。
+///
+/// 不能按「装成过 / 没装成过」决定：首装失败时配置里可能已经存了用户填过的端口和地址，
+/// 再传一次默认值会把它们覆盖掉。
+fn install_args_for(deployment: &str, config: Option<&BTreeMap<String, String>>) -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![
         "--no-daemon".to_owned(),
         "--deployment".to_owned(),
         deployment.to_owned(),
     ];
-    if !existing {
+    let has = |key: &str| {
+        config
+            .and_then(|vars| first_value(vars, &[key]))
+            .is_some_and(|value| !value.is_empty())
+    };
+    if !has("PORT") {
         args.push("--port".to_owned());
         args.push(PORT.to_string());
-        #[cfg(windows)]
-        {
+    }
+    #[cfg(windows)]
+    {
+        if !has("PUBLIC_URL") {
             let url = format!("http://localhost:{PORT}");
             // 安装脚本只解析空格分隔的参数；传 `--public-url=...` 会被当成未知参数。
             args.push("--public-url".to_owned());
@@ -692,8 +706,8 @@ fn install_args_for(deployment: &str, existing: bool) -> Vec<String> {
     args
 }
 
-fn install_args(existing: bool) -> Vec<String> {
-    install_args_for(&deployment(), existing)
+fn install_args(config: Option<&BTreeMap<String, String>>) -> Vec<String> {
+    install_args_for(&deployment(), config)
 }
 
 /// Windows：以 root 跑安装器，脚本放在 **root 创建、用户不可写** 的临时目录里。
@@ -791,10 +805,10 @@ fn tail_text(lines: &[String]) -> String {
 
 fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
     let script = install_script()?;
-    // 已有部署时端口/地址以配置为准：不带 --port/--public-url，安装器沿用 config/deploy.env 里的值。
-    let existing = read_env_text().is_some();
+    // 端口/地址已有值就以配置为准：只在缺键时补默认，绝不覆盖用户已保存的值。
+    let config = read_env_text().map(|text| parse_env(&text));
     emit_line(app, "开始安装本机服务端…");
-    let (mut child, script_path) = spawn_installer(&script, &install_args(existing))?;
+    let (mut child, script_path) = spawn_installer(&script, &install_args(config.as_ref()))?;
     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
 
     let stderr = child.stderr.take();
@@ -825,6 +839,11 @@ fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
     if !exit.success() {
         let lines = tail.lock().map(|lines| lines.clone()).unwrap_or_default();
         let detail = tail_text(&lines);
+        // 退出码 4 是安装器给的界面信号（环境不支持托管 Docker）：带上稳定 token，
+        // 前端据此显示统一的说明 + 安装指引，而不是一条泛化的失败。
+        if exit.code() == Some(EXIT_ENV_UNSUPPORTED) {
+            return Err(format!("{ENV_UNSUPPORTED_TOKEN}: {ENV_UNSUPPORTED_TEXT}"));
+        }
         return Err(if detail.is_empty() {
             format!("安装脚本退出码 {exit}")
         } else {
@@ -921,34 +940,86 @@ fn run_script(script: &str) -> Result<(i32, String), String> {
     ))
 }
 
-/// Windows：Docker 没在跑时用 root 拉起一次（WSL 冷启动、没开 systemd 的发行版）。
-///
-/// 默认用户已经能用 Docker 时什么都不做；只有连不上才走 root，不需要 sudo 密码。
+/// 安装器用这个退出码表示「环境不支持托管 Docker」（普通失败是 1）。
+pub const EXIT_ENV_UNSUPPORTED: i32 = 4;
+/// 「环境不支持托管 Docker」的稳定错误 token（前端按它渲染指引，不匹配中文）。
+pub const ENV_UNSUPPORTED_TOKEN: &str = "env_unsupported";
+/// 与安装器同一句用户文案（不含 systemd / PID 1 这类术语）。
+pub const ENV_UNSUPPORTED_TEXT: &str =
+    "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。";
+
+/// Windows 启动链路的 Docker 准备结果。
 #[cfg(windows)]
-fn ensure_docker_running() {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockerReady {
+    /// 默认用户已经能用 Docker。
+    Usable,
+    /// 由 root 拉起了 Docker 服务。
+    Started,
+    /// 环境不支持托管 Docker（例如 WSL 没开 systemd），需要停下来给用户提示。
+    EnvUnsupported,
+    /// 本机还没装过服务。
+    NotInstalled,
+}
+
+/// 启动前的环境判定：不能为了「让 Docker 起来」去重启 WSL，也不裸起无人托管的 dockerd。
+#[cfg(windows)]
+fn wsl_systemd_missing() -> bool {
+    hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args([
+            "-e",
+            "sh",
+            "-lc",
+            "ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]'",
+        ])
+        .output()
+        .map(|output| {
+            let pid1 = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            !pid1.is_empty() && pid1 != "systemd"
+        })
+        .unwrap_or(false)
+}
+
+/// 启动本机服务前准备 Docker：能用就不动；不能托管就报「环境不支持」。
+#[cfg(windows)]
+fn ensure_docker_running() -> DockerReady {
     let usable = hidden_command(std::ffi::OsStr::new("wsl.exe"))
         .args(["-e", "sh", "-lc", "docker info >/dev/null 2>&1"])
         .status()
         .map(|status| status.success())
         .unwrap_or(false);
     if usable {
-        return;
+        return DockerReady::Usable;
     }
-    let _ = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+    // 环境不支持托管时，原路径什么都拉不起来，直接给出可区分的信号。
+    if wsl_systemd_missing() {
+        return DockerReady::EnvUnsupported;
+    }
+    let started = hidden_command(std::ffi::OsStr::new("wsl.exe"))
         .args([
             "-u",
             "root",
             "-e",
             "bash",
             "-lc",
-            // 没有 systemd 的 WSL：systemctl/service 都拉不起来，只能自己起 dockerd 并脱离会话。
-            // 条件与安装器一致：PID 1 不是 systemd、且 Docker 确实还不可用；输出直接丢弃。
-            "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true; \
-             if ! docker info >/dev/null 2>&1 && [ \"$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')\" != systemd ]; then \
-               setsid nohup dockerd >/dev/null 2>&1 </dev/null & \
-             fi",
+            "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true",
         ])
-        .status();
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !started {
+        return DockerReady::EnvUnsupported;
+    }
+    let now_usable = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args(["-e", "sh", "-lc", "docker info >/dev/null 2>&1"])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if now_usable {
+        DockerReady::Started
+    } else {
+        DockerReady::EnvUnsupported
+    }
 }
 
 fn run_compose(action: &str) -> Result<ComposeOutcome, String> {
@@ -996,9 +1067,14 @@ pub fn local_server_stop() -> Result<LocalServerStatus, String> {
 /// 启动本机服务端：按 compose 声明的终态拉起，等 health 就绪才返回。
 #[tauri::command(async)]
 pub fn local_server_start() -> Result<LocalServerStatus, String> {
-    // 只有启动链路兜底拉起 Docker；停止/退出保持原行为（v10）。
+    // 只有启动链路准备 Docker；停止/退出保持原行为（v10）。
+    // 环境不支持托管时必须在 compose 之前停：否则会白等 30 秒再报一条泛化的 compose 错误。
     #[cfg(windows)]
-    ensure_docker_running();
+    match ensure_docker_running() {
+        DockerReady::EnvUnsupported => return Err(format!("{ENV_UNSUPPORTED_TOKEN}: {ENV_UNSUPPORTED_TEXT}")),
+        // 没装过不是错误：照旧交给 compose 的 3 号退出码处理，页面落到「未安装 + 一键安装」。
+        DockerReady::NotInstalled | DockerReady::Usable | DockerReady::Started => {}
+    }
     if run_compose("up -d")? == ComposeOutcome::NotInstalled {
         // 没装过不是错误：WSL 停着时界面读不到安装状态，点「启动」先拉起 WSL 才知道真相。
         // 返回最新状态，页面直接落到「未安装 + 一键安装」，不弹一条误导的错误。
@@ -1077,36 +1153,51 @@ mod tests {
     }
 
     #[test]
-    fn install_args_only_give_defaults_on_first_install() {
-        let first = install_args_for("qa", false);
+    fn install_args_only_give_defaults_when_config_lacks_them() {
+        // 还没有配置：补默认端口（Windows 上还会补访问地址）。
+        let first = install_args_for("qa", None);
         assert_eq!(first[0], "--no-daemon");
         assert_eq!(first[1], "--deployment");
         assert_eq!(first[2], "qa");
         assert!(first
             .windows(2)
             .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
-        // 已有配置：不带 --port/--public-url，端口与地址由 config/deploy.env 说了算。
+        // 配置里已有端口和地址：不再传，避免覆盖用户已保存的值。
+        let mut configured = BTreeMap::new();
+        configured.insert("PORT".to_owned(), "19631".to_owned());
+        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:19631".to_owned());
         assert_eq!(
-            install_args_for("qa", true),
+            install_args_for("qa", Some(&configured)),
             vec![
                 "--no-daemon".to_owned(),
                 "--deployment".to_owned(),
                 "qa".to_owned()
             ]
         );
-        assert_eq!(install_args_for("prod", true)[2], "prod");
+        assert_eq!(install_args_for("prod", Some(&configured))[2], "prod");
+
+        // 只有 ID、缺端口和地址（首装失败重试）：仍要补默认值。
+        let mut id_only = BTreeMap::new();
+        id_only.insert("BEECODEAI_SERVER_ID".to_owned(), "abc".to_owned());
+        let retry = install_args_for("qa", Some(&id_only));
+        assert!(retry
+            .windows(2)
+            .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
     }
 
     #[cfg(windows)]
     #[test]
     fn install_args_pass_public_url_only_on_first_install() {
-        let first = install_args_for("qa", false);
+        let first = install_args_for("qa", None);
         let url = format!("http://localhost:{PORT}");
         assert!(first
             .windows(2)
             .any(|pair| pair[0] == "--public-url" && pair[1] == url));
         assert!(!first.iter().any(|arg| arg.starts_with("--public-url=")));
-        assert!(install_args_for("qa", true)
+        let mut configured = BTreeMap::new();
+        configured.insert("PORT".to_owned(), "19631".to_owned());
+        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:19631".to_owned());
+        assert!(install_args_for("qa", Some(&configured))
             .iter()
             .all(|arg| arg != "--public-url" && arg != "--port"));
     }

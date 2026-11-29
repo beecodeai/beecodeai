@@ -402,40 +402,11 @@ REPO
   [ "$mode" = "plugin" ] || start_docker_service || true
 }
 
-# 是否需要在「没有 systemd 的 WSL」上裸起 dockerd。
-#
-# 三个条件同时成立才成立：调用方允许（只有 --run-as 准备阶段会置位，且脚本启动时
-# 会归零，外部环境变量无法打开）、PID 1 不是 systemd（degraded 不算「无 systemd」）、
-# 当前 Docker 确实还不可用（原有启动方式已经失败）。
-bare_dockerd_needed() {
-  [ "${DOCKER_BARE_START_OK:-0}" = "1" ] || return 1
-  command -v dockerd >/dev/null 2>&1 || return 1
-  # WSL：内核版本带 microsoft；普通 Linux 不走这条兜底。
-  uname -r 2>/dev/null | grep -qi microsoft || return 1
-  [ "$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')" != "systemd" ] || return 1
-  if [ -z "$SUDO" ]; then
-    command docker info >/dev/null 2>&1 && return 1
-  else
-    command $SUDO -n docker info >/dev/null 2>&1 && return 1
-  fi
-  command -v setsid >/dev/null 2>&1 || return 1
-  return 0
-}
-
 start_docker_service() {
   if command -v systemctl >/dev/null 2>&1; then
     $SUDO systemctl enable --now docker >/dev/null 2>&1 || $SUDO systemctl start docker >/dev/null 2>&1 || true
   elif command -v service >/dev/null 2>&1; then
     $SUDO service docker start >/dev/null 2>&1 || true
-  fi
-  # WSL 没开 systemd 时的兜底：没有 init 代管，只能自己起一个 dockerd 并脱离会话，
-  # 否则安装步骤一结束就被回收。只在 --run-as 的 root 准备阶段、且 Docker 确实还不可用时触发。
-  if bare_dockerd_needed; then
-    if [ -z "$SUDO" ]; then
-      setsid nohup dockerd >/dev/null 2>&1 </dev/null &
-    else
-      $SUDO setsid nohup dockerd >/dev/null 2>&1 </dev/null &
-    fi
   fi
   local i
   i=0

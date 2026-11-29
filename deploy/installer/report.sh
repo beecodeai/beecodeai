@@ -112,6 +112,7 @@ report_failure() {
   LAST_ERROR="$msg"
   if [ -z "$BEECODEAI_SERVER_ID" ] || [ "$STARTED" -eq 0 ]; then
     REPORTED=1
+    report_mark_end
     print_contact
     return 0
   fi
@@ -125,6 +126,8 @@ report_failure() {
     *) detail="" ;;
   esac
   display=$(report_end "$code" "$detail") || display=""
+  # 已负责并尝试发过 end：父进程看到标记就不再补发。
+  report_mark_end
   if [ -n "$display" ]; then
     printf '%s\n' "$display" >&2
   else

@@ -434,6 +434,11 @@ case "\${1:-} \${2:-}" in
     echo "docker:x:999:"
     exit 0
     ;;
+  "passwd tester")
+    # 目标用户家目录：测试里就是隔离的 HOME；真实环境走系统 getent。
+    printf 'tester:x:1000:1000::%s:/bin/bash\\n' "\${HOME:?}"
+    exit 0
+    ;;
 esac
 exec /usr/bin/getent "$@"
 `;
@@ -746,12 +751,16 @@ test("上报排在 Docker 判定与安装之前", async () => {
 		assert.equal(result.code, 0, result.stderr);
 
 		// 结构断言：ID 写入 → report_start → Docker 可用性判定（可能代装）。
+		// --run-as 的父进程在准备 Docker 之前就发 start；普通路径仍在身份/配置之后、
+		// Docker 判定之前发。两者都要求「start 不晚于第一次装包/拉容器」。
 		const idWrite = TEMPLATE.indexOf('"BEECODEAI_SERVER_ID=$BEECODEAI_SERVER_ID"');
-		const reportStart = TEMPLATE.indexOf("\nreport_start\n");
+		const runAsStart = TEMPLATE.indexOf("  STARTED=0\n  report_start\n");
+		const plainStart = TEMPLATE.indexOf("  report_start\nfi\n");
 		const dockerGate = TEMPLATE.indexOf("if ! docker_usable; then");
 		assert.ok(idWrite > 0, "找不到 ID 写入");
-		assert.ok(reportStart > idWrite, "report_start 必须在写 deploy.env 之后");
-		assert.ok(dockerGate > reportStart, "report_start 必须在 Docker 判定/代装之前");
+		assert.ok(runAsStart > 0, "找不到 --run-as 准备前的 start");
+		assert.ok(plainStart > 0, "找不到普通路径的 start");
+		assert.ok(dockerGate > runAsStart, "start 必须在 Docker 判定/代装之前");
 
 		// 运行时断言：开始上报在第一次拉起容器之前。
 		const log = readLog(env);
@@ -1156,98 +1165,12 @@ test("--run-as：目标用户已能用 Docker 时不装包、不 usermod，直�
 	try {
 		const env = makeEnv(dir);
 		writeStub(env.bin, "id", ID_STUB);
-		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"]);
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"]);
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stdout, /跳过准备/);
 		assert.deepEqual(readLog(env).filter((line) => line.startsWith("usermod")), [], "用户已能用 Docker，不应加组");
 		assert.deepEqual(readLog(env).filter((line) => line.startsWith("apt-get install")), [], "用户已能用 Docker，不应装包");
 		assert.ok(readLog(env).some((line) => line.startsWith("sudo -u tester")), "应切到 tester");
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-test("--run-as：没有 systemd 时裸起 dockerd（仅此路径）", async () => {
-	const dir = makeDir();
-	try {
-		const env = makeEnv(dir);
-		writeStub(env.bin, "id", ID_STUB);
-		const marker = join(dir, "bare-dockerd");
-		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
-			STUB_UNAME_RE: "5.15.0-microsoft-standard-WSL2",
-			STUB_PID1: "init",
-			STUB_INFO_FAIL: "1",
-			STUB_USER_DOCKER_FAIL: "1",
-			STUB_USER_GRANTED_FILE: join(dir, "granted"),
-			STUB_BARE_DOCKERD_MARKER: marker,
-		});
-		assert.equal(result.code, 0, result.stderr);
-		assert.ok(existsSync(marker), "没有 systemd 时应裸起 dockerd");
-		assert.ok(
-			readLog(env).some((line) => line.startsWith("setsid")),
-			"应通过 setsid 起 dockerd",
-		);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-test("--install-docker：没有 systemd 也不裸起 dockerd（原行为不变）", async () => {
-	const dir = makeDir();
-	try {
-		const env = makeEnv(dir);
-		const marker = join(dir, "bare-dockerd");
-		await runInstaller(env, ["--install-docker"], {
-			STUB_UNAME_RE: "5.15.0-microsoft-standard-WSL2",
-			STUB_PID1: "init",
-			STUB_INFO_FAIL: "1",
-			STUB_BARE_DOCKERD_MARKER: marker,
-		});
-		assert.equal(existsSync(marker), false, "--install-docker 不应走裸起 dockerd 的兜底");
-		assert.equal(
-			readLog(env).some((line) => line.startsWith("setsid")),
-			false,
-		);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-test("--run-as：普通 Linux（非 WSL）不裸起 dockerd", async () => {
-	const dir = makeDir();
-	try {
-		const env = makeEnv(dir);
-		writeStub(env.bin, "id", ID_STUB);
-		const marker = join(dir, "bare-dockerd");
-		await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
-			STUB_UNAME_RE: "6.5.0-27-generic",
-			STUB_PID1: "init",
-			STUB_INFO_FAIL: "1",
-			STUB_USER_DOCKER_FAIL: "1",
-			STUB_USER_GRANTED_FILE: join(dir, "granted"),
-			STUB_BARE_DOCKERD_MARKER: marker,
-		});
-		assert.equal(existsSync(marker), false, "普通 Linux 不应裸起 dockerd");
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-test("--run-as：WSL 由 systemd 管理时不裸起 dockerd（degraded 也不算无 systemd）", async () => {
-	const dir = makeDir();
-	try {
-		const env = makeEnv(dir);
-		writeStub(env.bin, "id", ID_STUB);
-		const marker = join(dir, "bare-dockerd");
-		await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
-			STUB_UNAME_RE: "5.15.0-microsoft-standard-WSL2",
-			STUB_PID1: "systemd",
-			STUB_INFO_FAIL: "1",
-			STUB_USER_DOCKER_FAIL: "1",
-			STUB_USER_GRANTED_FILE: join(dir, "granted"),
-			STUB_BARE_DOCKERD_MARKER: marker,
-		});
-		assert.equal(existsSync(marker), false, "PID 1 是 systemd 时不应裸起 dockerd");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -1259,13 +1182,82 @@ test("--run-as：用户不能用 Docker 时由 root 加组，切用户后继续�
 		const env = makeEnv(dir);
 		writeStub(env.bin, "id", ID_STUB);
 		const granted = join(dir, "granted");
-		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"], {
 			STUB_USER_DOCKER_FAIL: "1",
 			STUB_USER_GRANTED_FILE: granted,
 		});
 		assert.equal(result.code, 0, result.stderr);
 		assert.ok(readLog(env).includes("usermod -aG docker tester"), "应把 tester 加入 docker 组");
-		assert.ok(existsSync(join(env.configDir, "deploy.env")), "降权后应写出部署配置");
+		assert.ok(
+			existsSync(join(env.home, "deploy", "beecodeai-e2e45260", "config", "deploy.env")),
+			"降权后应写出部署配置",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as：没有 systemd 且需要装 Docker → 停在装包前，退出码 4", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const psStub = '#!/usr/bin/env bash\nif [ "${1:-}" = "-p" ]; then printf \'init\\n\'; exit 0; fi\nexec /usr/bin/ps "$@"\n';
+		writeStub(env.bin, "ps", psStub);
+		const granted = join(dir, "granted");
+		const result = await runInstaller(
+			env,
+			["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"],
+			// root 视角也连不上 Docker：才会走到「需要装/启」的判断。
+			{ STUB_INFO_FAIL: "1", STUB_USER_DOCKER_FAIL: "1", STUB_USER_GRANTED_FILE: granted },
+		);
+		assert.equal(result.code, 4, "环境不支持应返回专用退出码 4");
+		assert.match(result.stderr, /不能自动安装或启动 Docker/);
+		assert.match(result.stderr, /标准 Ubuntu 的 WSL2/);
+		// 不装包、不启服务
+		const log = readLog(env);
+		assert.deepEqual(log.filter((line) => line.startsWith("apt-get install")), [], "不应装包");
+		assert.deepEqual(log.filter((line) => line.startsWith("systemctl")), [], "不应启服务");
+		// 只留一个 ID，不写成功标记
+		const cfg = join(env.home, "deploy", "beecodeai-e2e45260", "config", "deploy.env");
+		assert.ok(existsSync(cfg), "应留下只含 ID 的配置");
+		const body = readFileSync(cfg, "utf8");
+		assert.match(body, /^BEECODEAI_SERVER_ID=/m);
+		assert.doesNotMatch(body, /INSTALLED_BUILD_ID/);
+		// 失败上报落到了 docker.* 码
+		const ends = log.filter((line) => line.includes("/api/install/end"));
+		assert.equal(ends.length, 1, "准备阶段失败也应有一对 start/end");
+		assert.ok(
+			ends.some((line) => line.includes('"code":"docker.not_running"')),
+			"已装但起不来应上报 docker.not_running",
+		);
+		const starts = log.filter((line) => line.includes("/api/install/start"));
+		assert.equal(starts.length, 1, "start 应在准备之前发出");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as：有 systemd 时正常装完，只发一对上报", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const psStub = '#!/usr/bin/env bash\nif [ "${1:-}" = "-p" ]; then printf \'systemd\\n\'; exit 0; fi\nexec /usr/bin/ps "$@"\n';
+		writeStub(env.bin, "ps", psStub);
+		const result = await runInstaller(env, [
+			"--run-as",
+			"tester",
+			"--no-daemon",
+			"--deployment",
+			"e2e45260",
+		]);
+		assert.equal(result.code, 0, result.stderr);
+		const log = readLog(env);
+		const starts = log.filter((line) => line.includes("/api/install/start"));
+		const ends = log.filter((line) => line.includes("/api/install/end"));
+		assert.equal(starts.length, 1, "一次安装只发一条 start");
+		assert.equal(ends.length, 1, "一次安装只发一条 end");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -1276,7 +1268,7 @@ test("--run-as：没有 docker 组时跳过授权，不报加组失败", async (
 	try {
 		const env = makeEnv(dir);
 		writeStub(env.bin, "id", ID_STUB);
-		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"], {
 			STUB_USER_DOCKER_FAIL: "1",
 			STUB_NO_DOCKER_GROUP: "1",
 		});
@@ -1293,7 +1285,7 @@ test("--run-as 优先于 SUDO_USER 自动降权", async () => {
 	try {
 		const env = makeEnv(dir);
 		writeStub(env.bin, "id", ID_STUB);
-		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], { SUDO_USER: "bob" });
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"], { SUDO_USER: "bob" });
 		assert.equal(result.code, 0, result.stderr);
 		assert.ok(readLog(env).some((line) => line.startsWith("sudo -u tester")), "应切到 tester");
 		assert.ok(!readLog(env).some((line) => line.startsWith("sudo -u bob")), "不能被 SUDO_USER 先降权");
@@ -1359,7 +1351,7 @@ test("--run-as 有 Docker 命令但起不来：不装包，给启动提示", asy
 		const env = makeEnv(dir);
 		writeStub(env.bin, "id", ID_STUB);
 		writeStub(env.bin, "sleep", "#!/usr/bin/env bash\nexit 0\n");
-		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"], {
 			STUB_USER_DOCKER_FAIL: "1",
 			STUB_INFO_FAIL: "1",
 		});
@@ -1376,7 +1368,7 @@ test("--run-as 加组失败：docker.install_failed", async () => {
 	try {
 		const env = makeEnv(dir);
 		writeStub(env.bin, "id", ID_STUB);
-		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"], {
 			STUB_USER_DOCKER_FAIL: "1",
 			STUB_USERMOD_FAIL: "1",
 		});
