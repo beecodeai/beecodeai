@@ -686,6 +686,7 @@ export function runLoginShellProcess(
               pipeStderr ? 'pipe' : options.discardStderr ? 'ignore' : 'inherit',
             ],
             detached: process.platform !== 'win32',
+            windowsHide: true,
           })
         } catch (error) {
           reject(

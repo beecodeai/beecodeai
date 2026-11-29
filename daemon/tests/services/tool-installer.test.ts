@@ -64,7 +64,6 @@ function createDependencies(
         versions.set('npm', '11.0.0')
       }
     }),
-    runCapture: vi.fn(async () => '1.0.0'),
     fetchText: vi.fn(async () => ''),
     fetchJson: vi.fn(async () => ({ version: '1.0.0' })),
     getEnvironment: vi.fn(async () => ({ PATH: '/usr/bin' })),

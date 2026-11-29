@@ -139,7 +139,6 @@ export interface ToolInstallerDependencies {
     label: string,
     onOutput?: ToolInstallOutputHandler,
   ): Promise<void>
-  runCapture(command: string, env: Readonly<Record<string, string>>, label: string): Promise<string>
   fetchText(url: string): Promise<string>
   /** 取 JSON（npm registry 的 dist-tag），超时由调用方决定。 */
   fetchJson(url: string, timeoutMs: number): Promise<unknown>
@@ -773,31 +772,6 @@ function createDefaultToolInstaller(): ToolInstaller {
         resolvedEnv: env,
         label,
       })
-    },
-    runCapture: async (command, env, label) => {
-      if (process.platform === 'win32') {
-        const output = await runLoginShellProcess({
-          cwd,
-          executable: 'powershell.exe',
-          args: ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
-          timeoutMs: 5_000,
-          maxOutputBytes: 256 * 1024,
-          captureStdout: true,
-          resolvedEnv: env,
-          label,
-        })
-        return output.toString('utf8')
-      }
-      const output = await runLoginShellCommand({
-        cwd,
-        command,
-        timeoutMs: 5_000,
-        maxOutputBytes: 256 * 1024,
-        captureStdout: true,
-        resolvedEnv: env,
-        label,
-      })
-      return output.toString('utf8')
     },
     fetchText: async (url) => {
       const response = await fetch(url, { signal: AbortSignal.timeout(5_000) })
