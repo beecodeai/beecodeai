@@ -307,6 +307,36 @@ describe('ActionSheet', () => {
     expect(primary).not.toHaveClass('text-left')
     expect(secondary).toHaveClass('w-full')
     expect(screen.getByText('https://docs.example.com/guide')).toHaveClass('mx-4')
+    expect(screen.getByRole('dialog')).toHaveClass(
+      'max-h-[min(32rem,var(--radix-popover-content-available-height))]',
+    )
+    anchor.remove()
+  })
+
+  it('桌面贴锚文件浮层 4 个动作时仍完整可见（高度上限覆盖）', async () => {
+    mockViewport(true)
+    render(<ActionSheet />)
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+
+    act(() => {
+      useActionSheetStore.getState().request(
+        {
+          ...fileTarget,
+          actions: ['preview', 'download', 'copy-link', 'copy-reference'],
+        },
+        anchor,
+      )
+    })
+
+    expect(await screen.findByText('文件操作')).toHaveClass('text-center')
+    expect(screen.getByRole('button', { name: /预览/ })).toHaveClass('w-full')
+    expect(screen.getByRole('button', { name: /下载/ })).toHaveClass('w-full')
+    expect(screen.getByRole('button', { name: /复制链接/ })).toHaveClass('w-full')
+    expect(screen.getByRole('button', { name: /复制引用/ })).toHaveClass('w-full')
+    expect(screen.getByRole('dialog')).toHaveClass(
+      'max-h-[min(32rem,var(--radix-popover-content-available-height))]',
+    )
     anchor.remove()
   })
 
