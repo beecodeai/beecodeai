@@ -339,4 +339,27 @@ describe('runLoginShellProcess lifecycle', () => {
       },
     })
   })
+
+  it('hides the console window for child processes', async () => {
+    const child = new FakeChild()
+    spawnMock.mockReturnValue(child)
+
+    const running = runLoginShellProcess({
+      cwd: process.cwd(),
+      executable: '/bin/true',
+      timeoutMs: 5,
+      captureStdout: true,
+      resolvedEnv: {},
+      label: 'windows-hide-test',
+    })
+    await Promise.resolve()
+    child.emit('close', 0, null)
+
+    await expect(running).resolves.toBeInstanceOf(Buffer)
+    expect(spawnMock).toHaveBeenCalledWith(
+      '/bin/true',
+      [],
+      expect.objectContaining({ windowsHide: true }),
+    )
+  })
 })

@@ -70,7 +70,7 @@ function readProcessParents(platform: NodeJS.Platform): ProcessParent[] {
         '-Command',
         'Get-CimInstance Win32_Process | Select ProcessId,ParentProcessId | ConvertTo-Csv -NoTypeInformation',
       ],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', windowsHide: true },
     )
     return output
       .split(/\r?\n/)
