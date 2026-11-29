@@ -274,14 +274,15 @@ wait_ready() {
         esac
         ;;
       unhealthy|exited|dead)
-        docker_ logs --tail 60 "$name" >&2 2>/dev/null || true
+        # 容器日志在 stderr（PostgreSQL 全走 stderr），不能重定向到 /dev/null。
+        docker_ logs --tail 60 "$name" >&2 || true
         fail "$stage.start_failed" "$name 没有正常启动"
         ;;
     esac
     sleep 2
   done
   waited=$((SECONDS - start_elapsed))
-  docker_ logs --tail 60 "$name" >&2 2>/dev/null || true
+  docker_ logs --tail 60 "$name" >&2 || true
   fail "$stage.ready_timeout" "$name 在 ${timeout} 秒内没有就绪（实际等待 ${waited} 秒）"
 }
 
@@ -294,7 +295,7 @@ wait_external_deps() {
     sleep 2
     elapsed=$((elapsed + 2))
   done
-  docker_ logs --tail 60 "beecodeai-server-$DEPLOYMENT" >&2 2>/dev/null || true
+  docker_ logs --tail 60 "beecodeai-server-$DEPLOYMENT" >&2 || true
   return 1
 }
 

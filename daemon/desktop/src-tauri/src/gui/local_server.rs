@@ -792,11 +792,14 @@ fn spawn_installer(
     }
 }
 
+/// 失败详情保留的最近行数：覆盖安装器打印的 60 行容器日志 + 进度/失败提示。
+const DETAIL_TAIL_LINES: usize = 120;
+
 fn tail_text(lines: &[String]) -> String {
     lines
         .iter()
         .rev()
-        .take(8)
+        .take(DETAIL_TAIL_LINES)
         .rev()
         .cloned()
         .collect::<Vec<_>>()
@@ -858,7 +861,7 @@ fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, CommandError
 fn push_tail(tail: &Arc<Mutex<Vec<String>>>, line: &str) {
     if let Ok(mut lines) = tail.lock() {
         lines.push(line.to_owned());
-        if lines.len() > 40 {
+        if lines.len() > DETAIL_TAIL_LINES {
             lines.remove(0);
         }
     }
@@ -1125,6 +1128,19 @@ pub fn local_server_start() -> Result<LocalServerStatus, CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tail_text_keeps_recent_container_log_lines() {
+        // 安装器最多打印 60 行容器日志；详情要完整保留，不能在 8 行处截断。
+        let lines: Vec<String> = (1..=DETAIL_TAIL_LINES + 20)
+            .map(|index| format!("line {index}"))
+            .collect();
+        let text = tail_text(&lines);
+
+        assert_eq!(text.lines().count(), DETAIL_TAIL_LINES);
+        assert!(text.starts_with(&format!("line {}", lines.len() - DETAIL_TAIL_LINES + 1)));
+        assert!(text.ends_with(&format!("line {}", lines.len())));
+    }
 
     #[test]
     fn install_script_accepts_current_and_legacy_shebang() {

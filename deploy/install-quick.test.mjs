@@ -136,6 +136,11 @@ case "$cmd" in
       *) printf '%s\n' "\${STUB_CONTAINER_STATUS-healthy}" ;;
     esac
     ;;
+  logs)
+    # 真实 docker 把容器 stderr 原样写到自己的 stderr；PostgreSQL 日志全走 stderr。
+    if [ -n "\${STUB_CONTAINER_LOGS:-}" ]; then printf '%s\n' "\${STUB_CONTAINER_LOGS}" >&2; fi
+    exit 0
+    ;;
   *) exit 0 ;;
 esac
 `;
@@ -799,6 +804,27 @@ test("失败上报：固定码只发 serverId/code，错误行在联系行之前
 		const contactLine = result.stderr.indexOf("联系我们");
 		assert.ok(errorLine >= 0, "失败必须打印错误行");
 		assert.ok(contactLine > errorLine, "错误行必须排在联系行之前");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("容器启动失败时，失败详情必须带出容器 stderr 日志", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		// 真实 docker 把容器 stderr 原样转发；PostgreSQL 的报错都在 stderr。
+		const marker = "there appears to be PostgreSQL data in /var/lib/postgresql";
+		const result = await runInstaller(env, ["--no-daemon"], {
+			STUB_CONTAINER_STATUS: "unhealthy",
+			STUB_CONTAINER_LOGS: marker,
+		});
+		assert.equal(result.code, 1);
+		assert.ok(result.stderr.includes(marker), "容器日志必须进入失败详情：" + result.stderr);
+		assert.ok(
+			result.stderr.indexOf(marker) < result.stderr.indexOf("安装失败："),
+			"容器日志必须排在失败行之前",
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
