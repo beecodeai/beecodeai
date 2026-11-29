@@ -292,7 +292,10 @@ const computerRuntimeCredential: RpcHandler = async (ctx, raw) => {
   return runtimeCredentialClientResponse.parse(report)
 }
 const computerRuntimeProbe: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, runtimeType: z.enum(['codex', 'claude']) }), raw)
+  const p = parse(
+    z.object({ id: IdSchema, runtimeType: z.enum(['codex', 'claude', 'codebuddy']) }),
+    raw,
+  )
   const target = await controlComputerTarget(ctx, p.id)
   const report = await call(
     ctx,

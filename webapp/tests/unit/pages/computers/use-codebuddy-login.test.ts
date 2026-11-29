@@ -61,7 +61,7 @@ afterEach(() => {
 })
 
 describe('useCodeBuddyLogin', () => {
-  it('counts down to zero, then verifies instead of showing a negative or 0 second wait', async () => {
+  it('倒计时归零先复核；仍未登录则落「登录未完成」（过期并入失败），不出现负数或 0 秒等待', async () => {
     const { result } = renderLogin({ state: 'none', accountName: null })
 
     await act(async () => {
@@ -75,7 +75,7 @@ describe('useCodeBuddyLogin', () => {
     })
 
     expect(result.current.secondsLeft).toBeGreaterThanOrEqual(0)
-    await waitFor(() => expect(result.current.sheet).toBe('expired'))
+    await waitFor(() => expect(result.current.sheet).toBe('failed'))
     expect(sdk.fetchRuntimeInfos).toHaveBeenCalledWith(2, { force: true, view: 'manage' })
   })
 

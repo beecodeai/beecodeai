@@ -20,6 +20,13 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
  * - edit：单字段编辑。标题居中；桌面整窗居中，手机锚在界面上部 12%（软键盘弹起时输入框不被遮挡）。
  * 整页表单（添加同步目标、设备配对、备份导出）不是 Modal，走整页 + 左上返回。
  *
+ * 高度：
+ * - content 变体桌面居中对话框与手机底部抽屉同一口径：min-h-[30vh] 下限、max-h-[85vh] 上限，
+ *   超出由内容区内部滚动。短内容也有一致体量，避免同一个弹层高度忽大忽小。
+ *   （手机抽屉的 30vh 下限在 drawer.tsx；这里补齐桌面。）
+ * - 确实要随内容收缩的短弹层（错误详情、单行提示）传 fitContent 退出下限。
+ * - confirm / edit 不加下限：确认弹层和单字段编辑本来就跟着内容走。
+ *
  * 关闭：
  * - confirm / edit：不加右上角 X，底部必须有「取消 / 关闭」。
  * - content：桌面右上角 X；手机底部抽屉，靠遮罩 / 返回键 / 把手关闭。
@@ -60,6 +67,13 @@ interface ModalProps {
   className?: string
   /** 内容区样式：默认带 24px 内边距；整幅内容（如分组自带 padding）传「px-0 py-0」 */
   bodyClassName?: string
+  /**
+   * 退出「content 变体的 30vh 下限」，让弹层随内容收缩。
+   *
+   * 只给内容确实很短的弹层用（错误详情、单行提示）；详情 / 列表 / 选择器不要传，
+   * 否则短内容会把弹层压成一个高度忽大忽小的小壳。和 DrawerContent 的同名参数同义。
+   */
+  fitContent?: boolean
 }
 
 export function Modal({
@@ -76,6 +90,7 @@ export function Modal({
   children,
   className,
   bodyClassName,
+  fitContent = false,
   onCloseAutoFocus,
 }: ModalProps) {
   const desktop = useIsDesktop()
@@ -196,6 +211,9 @@ export function Modal({
             className={cn(
               'fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-background shadow-xl outline-none',
               variant === 'content' ? 'max-w-3xl' : 'max-w-lg',
+              // 桌面 content 弹层与手机抽屉同一口径：30vh 下限，短内容也有一致体量；
+              // 确实要随内容收缩的短弹层用 fitContent 退出。confirm / edit 不加。
+              variant === 'content' && !fitContent && 'min-h-[30vh]',
               'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
               variant === 'edit' && 'max-md:top-[12%] max-md:translate-y-0',
               className,
@@ -230,6 +248,7 @@ export function Modal({
     >
       <DrawerContent
         ref={contentRef}
+        fitContent={fitContent}
         tabIndex={-1}
         onOpenAutoFocus={handleOpenAutoFocus}
         onEscapeKeyDown={(event) => {

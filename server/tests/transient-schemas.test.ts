@@ -151,6 +151,35 @@ describe('runtime engine credential schemas', () => {
     ).toMatchObject({ defaultModelApi: 'anthropic.messages' })
   })
 
+  it('keeps builtinModels.status optional and only accepts the five known values', () => {
+    const base = {
+      modelApis: ['anthropic.messages'],
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '',
+      },
+      reasoningEfforts: [null],
+    }
+    expect(agentModelOptionsResponse.parse(base).builtinModels).not.toHaveProperty('status')
+    for (const status of ['ok', 'logged-out', 'not-installed', 'read-failed', 'empty']) {
+      expect(
+        agentModelOptionsResponse.parse({
+          ...base,
+          builtinModels: { ...base.builtinModels, status },
+        }).builtinModels.status,
+      ).toBe(status)
+    }
+    expect(() =>
+      agentModelOptionsResponse.parse({
+        ...base,
+        builtinModels: { ...base.builtinModels, status: 'unknown' },
+      }),
+    ).toThrow()
+  })
+
   it('parses credential secret and probe union', () => {
     expect(
       runtimeCredentialClientResponse.parse({

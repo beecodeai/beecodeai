@@ -6,7 +6,7 @@
  * content 场景靠 X / 遮罩 / 返回键关闭，只有 confirm 才有底部「取消」。
  */
 import { ChevronRight, Loader2, UserRound } from 'lucide-react'
-import { ErrorDetailModal } from '@/components/error-detail-modal'
+import { CodeBuddyLoginError, CodeBuddySiteOptions } from '@/components/codebuddy-login-modal'
 import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
@@ -33,7 +33,6 @@ export function CodeBuddyAccountCard({
     openSites,
     openAccount,
     chooseSite,
-    openFailedDetail,
     regenerate,
     reopenLink,
     logout,
@@ -46,11 +45,7 @@ export function CodeBuddyAccountCard({
   const accountLabel = accountName ?? '已登录'
   const isLogoutSheet = CONFIRM_SHEETS.has(sheet)
 
-  const title = isLogoutSheet
-    ? '退出 CodeBuddy 账号？'
-    : sheet === 'failed-detail'
-      ? '登录失败详情'
-      : '登录 CodeBuddy'
+  const title = isLogoutSheet ? '退出 CodeBuddy 账号？' : '登录 CodeBuddy'
 
   const description = isLogoutSheet
     ? `当前账号：${accountLabel}。退出后，使用 CodeBuddy 内置模型的智能体将无法运行，需要重新登录。`
@@ -58,18 +53,16 @@ export function CodeBuddyAccountCard({
       ? '登录后可以在这台电脑上使用 CodeBuddy 的内置模型。登录链接 1 分钟内有效，请在 1 分钟内完成。'
       : sheet === 'waiting'
         ? `请在浏览器完成登录，登录完成后会自动更新。登录链接 1 分钟内有效，剩余 ${secondsLeft} 秒。`
-        : sheet === 'expired'
-          ? '⚠ 登录链接已过期'
-          : sheet === 'failed'
-            ? `⚠ ${error ?? 'CodeBuddy 登录未完成，请重试'}`
-            : undefined
+        : sheet === 'failed'
+          ? `⚠ ${error ?? 'CodeBuddy 登录未完成，请重试'}`
+          : undefined
 
   const footer =
     sheet === 'waiting' ? (
       <Button variant="outline" size="lg" onClick={reopenLink}>
         重新打开登录页面
       </Button>
-    ) : sheet === 'expired' || sheet === 'failed' ? (
+    ) : sheet === 'failed' ? (
       <Button variant="primary" size="lg" onClick={regenerate}>
         重新生成链接
       </Button>
@@ -128,7 +121,7 @@ export function CodeBuddyAccountCard({
       </section>
 
       <Modal
-        open={open && sheet !== 'failed-detail'}
+        open={open}
         onOpenChange={(next) => (!next ? close() : undefined)}
         variant={variant}
         busy={busy}
@@ -142,32 +135,7 @@ export function CodeBuddyAccountCard({
         }
         footer={footer}
       >
-        {sheet === 'sites' && (
-          <div className="space-y-2">
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => chooseSite('internal')}
-              className="h-auto w-full flex-col items-start gap-0.5 py-3 whitespace-normal text-left"
-            >
-              <span className="text-[15px] font-medium">国内站</span>
-              <span className="text-xs font-normal text-muted-foreground">
-                使用 CodeBuddy 国内站账号登录
-              </span>
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => chooseSite('external')}
-              className="h-auto w-full flex-col items-start gap-0.5 py-3 whitespace-normal text-left"
-            >
-              <span className="text-[15px] font-medium">国际站</span>
-              <span className="text-xs font-normal text-muted-foreground">
-                使用 CodeBuddy International 账号登录
-              </span>
-            </Button>
-          </div>
-        )}
+        {sheet === 'sites' && <CodeBuddySiteOptions onChoose={chooseSite} disabled={busy} />}
 
         {sheet === 'generating' && (
           <p className="flex items-center gap-2 text-sm leading-6 text-foreground">
@@ -183,21 +151,7 @@ export function CodeBuddyAccountCard({
           </p>
         )}
 
-        {sheet === 'expired' && (
-          <p className="text-sm leading-6 text-muted-foreground">
-            重新生成后会直接打开新的登录页面。
-          </p>
-        )}
-
-        {sheet === 'failed' && (
-          <button
-            type="button"
-            className="text-xs text-muted-foreground underline"
-            onClick={openFailedDetail}
-          >
-            查看详情
-          </button>
-        )}
+        {sheet === 'failed' && <CodeBuddyLoginError error={error} errorDetail={errorDetail} />}
 
         {sheet === 'logging-out' && (
           <p className="flex items-center gap-2 text-sm leading-6 text-foreground">
@@ -206,22 +160,6 @@ export function CodeBuddyAccountCard({
           </p>
         )}
       </Modal>
-
-      {/* 失败详情就地替换失败弹层：同一时刻只开一个弹层，关闭后回到页面。 */}
-      <ErrorDetailModal
-        open={sheet === 'failed-detail'}
-        onClose={close}
-        title="登录失败详情"
-        description={error ?? 'CodeBuddy 登录未完成，请重试'}
-        detail={errorDetail ?? ''}
-        copyText={[
-          '【艺爪编程 登录失败】',
-          '软件: CodeBuddy (codebuddy)',
-          `原因: ${error ?? 'CodeBuddy 登录未完成，请重试'}`,
-          '— 详情 —',
-          errorDetail ?? '没有捕获到输出',
-        ].join('\n')}
-      />
     </>
   )
 }

@@ -101,7 +101,10 @@ export class ComputerModule {
       })
       .parse(await this.http.post('computer/runtimeCredential', params, 10_000))
   }
-  async runtimeProbe(params: { id: number; runtimeType: 'codex' | 'claude' }): Promise<
+  async runtimeProbe(params: {
+    id: number
+    runtimeType: 'codex' | 'claude' | 'codebuddy'
+  }): Promise<
     | { ok: true; latencyMs: number }
     | {
         ok: false

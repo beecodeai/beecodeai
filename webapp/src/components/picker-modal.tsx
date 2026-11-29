@@ -111,6 +111,13 @@ interface PickerCommonProps {
    * 手机始终是原来的底部面板，不用浮层（触屏上小浮层难点、也放不下）。
    */
   anchorRef?: React.RefObject<HTMLElement | null>
+  /**
+   * 桌面强制用 512 居中对话框（不用贴字段浮层）。
+   *
+   * 内容不是纯下拉时用：多个 tab、每行带说明、空态要放说明 + 主按钮。
+   * 320 的浮层装不下，撑到 512 也不像浮层，还会让 X 压住 tab 条。
+   */
+  desktopDialog?: boolean
 }
 
 /** 候选列表与自定义内容互斥：两套列表入口只会让调用方纠结走哪套。 */
@@ -204,6 +211,7 @@ export function PickerModal({
   secondaryTab,
   content,
   anchorRef,
+  desktopDialog = false,
   onCloseAutoFocus,
 }: PickerModalProps) {
   const desktop = useIsDesktop()
@@ -219,7 +227,7 @@ export function PickerModal({
     anchorElementRef.current = anchorRef?.current ?? takePickerAnchor()
   }
   // 桌面有锚点 → 贴住触发元素的浮层；桌面无锚点 → 512 居中对话框；手机 → 底部面板。
-  const anchored = desktop && Boolean(anchorElementRef.current)
+  const anchored = desktop && !desktopDialog && Boolean(anchorElementRef.current)
   const sheet = !desktop
   const [query, setQuery] = useState('')
   const [activeTab, setActiveTab] = useState<'primary' | 'secondary'>('primary')
