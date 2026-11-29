@@ -144,8 +144,11 @@ export async function resolveExternalProduct(
   //   1) $PREFIX/bin      随 APK 预装的引擎（Pi）
   //   2) ~/.local/bin     用户按需安装的引擎（npm -g --prefix ~/.local）
   const runtimePrefix = process.env.PREFIX || posix.dirname(posix.dirname(process.execPath))
+  // 用户目录以 HOME 为准（Android 由系统注入）。Bun 的 os.homedir() 只认进程启动时的 HOME，
+  // 运行期再改不生效；直接用它会让运行期改 HOME 的调用方（含单测）指到真实用户目录。
+  const userHome = process.env.HOME || homedir()
   const androidBin = android
-    ? ([`${runtimePrefix}/bin/${command}`, posix.join(homedir(), '.local', 'bin', command)].find(
+    ? ([`${runtimePrefix}/bin/${command}`, posix.join(userHome, '.local', 'bin', command)].find(
         (candidate) => existsSync(candidate),
       ) ?? null)
     : null
