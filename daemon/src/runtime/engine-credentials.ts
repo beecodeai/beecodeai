@@ -542,7 +542,8 @@ async function probeCodeBuddyLogin(timeoutMs: number): Promise<ProbeResult> {
     const identity = await resolveCodeBuddyIdentity()
     if (!identity) return { ok: false, code: 'AuthFailed', latencyMs: latency() }
     const login = await readCodeBuddyLoginState({ env: identity.environment })
-    if (login.state !== 'logged-in') return { ok: false, code: 'LoginExpired', latencyMs: latency() }
+    if (login.state !== 'logged-in')
+      return { ok: false, code: 'LoginExpired', latencyMs: latency() }
     cwd = await mkdtemp(join(tmpdir(), 'beecodeai-probe-'))
     const launch = createCodeBuddySdkLaunch(identity)
     const { unstable_v2_createSession } = await import('@tencent-ai/agent-sdk')
