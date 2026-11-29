@@ -342,6 +342,26 @@ describe('attachment ownership', () => {
     expect(((await denied.json()) as Record<string, unknown>).code).toBe('PayloadTooLarge')
   })
 
+  it('still serves an existing attachment stored under the old 25 MiB limit', async () => {
+    const size = 15 * 1024 * 1024
+    const createdAt = Date.UTC(2026, 0, 1)
+    const inserted = await target.one<{ id: number }>(
+      'INSERT INTO "attachments" ("taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES (NULL,$1,$2,$3,$4,$5) RETURNING "id"',
+      [userA, 'legacy-large.bin', 'bin', size, createdAt],
+    )
+    const id = inserted!.id
+    const date = new Date(createdAt).toISOString().slice(0, 10).replaceAll('-', '')
+    mkdirSync(join(root, 'attachments', date), { recursive: true })
+    writeFileSync(join(root, 'attachments', date, `${id}.bin`), Buffer.alloc(size))
+
+    const computer = await insertComputer(userA, 0x61)
+    const response = await getBin(`${id}.bin`, {
+      authorization: `Computer ${computer.token}`,
+    })
+    expect(response.status).toBe(200)
+    expect((await response.arrayBuffer()).byteLength).toBe(size)
+  })
+
   it('gates an attached attachment by the task repo', async () => {
     const repoId = await ensureRepo(tokenB, 'B attached repo')
     const task = (await rpc('task/create', { repoId, title: 'B task' }, tokenB)).body as {

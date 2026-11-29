@@ -3,7 +3,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import Busboy from 'busboy'
 import { createUploadTempId } from './attachment-id.js'
-import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
+import {
+  ATTACHMENT_UPLOAD_MAX_BYTES,
+  attachmentUploadTooLargeMessage,
+} from './attachment-limits.js'
 import { AttachmentUploadMetadataSchema, commitAttachment } from './attachment-routes.js'
 import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
@@ -41,7 +44,7 @@ export async function handleAttachmentStreamUpload(
   const start = Date.now()
   const method = req.method ?? 'POST'
   const path = '/api/attachment/upload'
-  const maxBytes = ATTACHMENT_MAX_BYTES
+  const maxBytes = ATTACHMENT_UPLOAD_MAX_BYTES
   const declaredLength = Number(req.headers['content-length'])
   const reqBytes = Number.isSafeInteger(declaredLength) && declaredLength >= 0 ? declaredLength : 0
   logHttpIn(requestId, method, path, reqBytes)
@@ -49,7 +52,7 @@ export async function handleAttachmentStreamUpload(
     req.resume()
     const body = {
       code: 'PayloadTooLarge',
-      message: attachmentTooLargeMessage(),
+      message: attachmentUploadTooLargeMessage(),
       maxBytes,
     }
     const serialized = serializeJson(body)
@@ -178,7 +181,7 @@ export async function handleAttachmentStreamUpload(
         if (tooLarge) {
           finish(413, {
             code: 'PayloadTooLarge',
-            message: attachmentTooLargeMessage(),
+            message: attachmentUploadTooLargeMessage(),
             maxBytes,
           })
           return

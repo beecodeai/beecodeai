@@ -9,7 +9,10 @@
 import { openAsBlob } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../attachment-limits.js'
+import {
+  ATTACHMENT_UPLOAD_MAX_BYTES,
+  attachmentUploadTooLargeMessage,
+} from '../attachment-limits.js'
 import {
   type AttachmentFetchResponse,
   type CliCommandServices,
@@ -31,6 +34,7 @@ export class AttachmentResponseError extends Error {
 
 export async function parseAttachmentError(
   response: AttachmentFetchResponse,
+  tooLargeMessage: string,
 ): Promise<AttachmentResponseError> {
   const fallback = `HTTP ${response.status}`
   const value = await response.json().catch(() => null)
@@ -41,7 +45,7 @@ export async function parseAttachmentError(
   const code = typeof detail.code === 'string' ? detail.code : 'HttpError'
   return new AttachmentResponseError(
     code === 'PayloadTooLarge'
-      ? attachmentTooLargeMessage()
+      ? tooLargeMessage
       : typeof detail.message === 'string'
         ? detail.message
         : fallback,
@@ -61,8 +65,8 @@ export async function uploadAttachment(
   const fileName = basename(filePath)
   const fileStat = await stat(filePath)
   if (!fileStat.isFile()) throw invalidParams('附件必须是常规文件')
-  if (fileStat.size > ATTACHMENT_MAX_BYTES)
-    throw cliError('PayloadTooLarge', attachmentTooLargeMessage())
+  if (fileStat.size > ATTACHMENT_UPLOAD_MAX_BYTES)
+    throw cliError('PayloadTooLarge', attachmentUploadTooLargeMessage())
   const form = new FormData()
   if (taskId !== undefined) form.set('taskId', String(taskId))
   // Bun 的 openAsBlob 返回 File，FormData.set 的第三个参数会被忽略，上传名会变成路径；
@@ -72,7 +76,8 @@ export async function uploadAttachment(
     '/api/attachment/upload',
     { method: 'POST', body: form as unknown as BodyInit },
     async (response) => {
-      if (!response.ok) throw await parseAttachmentError(response)
+      if (!response.ok)
+        throw await parseAttachmentError(response, attachmentUploadTooLargeMessage())
       return (await response.json()) as Record<string, unknown>
     },
   )

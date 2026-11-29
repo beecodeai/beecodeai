@@ -10,7 +10,10 @@ import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
-import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../../attachment-limits.js'
+import {
+  ATTACHMENT_READ_MAX_BYTES,
+  attachmentReadTooLargeMessage,
+} from '../../attachment-limits.js'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
 import { parseAttachmentError, uploadAttachment } from '../attachment-transfer'
 import { withMarkdownReference } from '../markdown-reference'
@@ -50,7 +53,8 @@ async function downloadAttachment(
       attachmentDownloadPath(attachmentRef),
       undefined,
       async (response) => {
-        if (!response.ok) throw await parseAttachmentError(response)
+        if (!response.ok)
+          throw await parseAttachmentError(response, attachmentReadTooLargeMessage())
         if (!response.body) throw cliError('InvalidEndpointResponse', '附件响应缺少正文')
         const rawLength = response.headers.get('content-length')
         const contentLength = rawLength === null ? undefined : Number(rawLength)
@@ -61,9 +65,9 @@ async function downloadAttachment(
           await response.body.cancel()
           throw cliError('InvalidEndpointResponse', '附件响应长度无效')
         }
-        if (contentLength !== undefined && contentLength > ATTACHMENT_MAX_BYTES) {
+        if (contentLength !== undefined && contentLength > ATTACHMENT_READ_MAX_BYTES) {
           await response.body.cancel()
-          throw cliError('PayloadTooLarge', attachmentTooLargeMessage())
+          throw cliError('PayloadTooLarge', attachmentReadTooLargeMessage())
         }
 
         let size = 0
@@ -71,8 +75,8 @@ async function downloadAttachment(
           transform(chunk: Buffer, _encoding, callback) {
             size += chunk.length
             callback(
-              size > ATTACHMENT_MAX_BYTES
-                ? cliError('PayloadTooLarge', attachmentTooLargeMessage())
+              size > ATTACHMENT_READ_MAX_BYTES
+                ? cliError('PayloadTooLarge', attachmentReadTooLargeMessage())
                 : null,
               chunk,
             )

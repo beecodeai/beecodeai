@@ -102,7 +102,7 @@ describe('attachment CLI', () => {
   it('rejects an oversized upload before opening HTTP', async () => {
     mkdirSync(tempDir, { recursive: true })
     const path = join(tempDir, 'large.bin')
-    writeFileSync(path, Buffer.alloc(25 * 1024 * 1024 + 1))
+    writeFileSync(path, Buffer.alloc(10 * 1024 * 1024 + 1))
     const result = await runCli({
       argv: ['attachment', 'upload', '--file', path],
       env: { BEECODEAI_SESSION_CONTEXT: testContext },
@@ -112,7 +112,8 @@ describe('attachment CLI', () => {
     })
 
     expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('25 MiB')
+    expect(result.stderr).toContain('长期附件最大 10 MiB')
+    expect(result.stderr).toContain('workfile')
     expect(result.requests).toEqual([])
   })
 

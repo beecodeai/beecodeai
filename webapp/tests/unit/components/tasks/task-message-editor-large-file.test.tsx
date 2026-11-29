@@ -1,5 +1,5 @@
 /**
- * 25 MiB 分流：≤25 MiB 仍走原附件上传；>25 MiB（含图片）先确认再走大文件队列。
+ * 10 MiB 分流：≤10 MiB 仍走原附件上传；>10 MiB（含图片）先确认再走大文件队列。
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
@@ -102,12 +102,12 @@ beforeEach(() => {
 
 afterEach(() => resetStore())
 
-describe('TaskMessageEditor 25 MiB 分流', () => {
-  it('正好 25 MiB 仍走普通附件上传，不弹上传大文件', async () => {
+describe('TaskMessageEditor 10 MiB 分流', () => {
+  it('正好 10 MiB 仍走普通附件上传，不弹上传大文件', async () => {
     render(<Harness onText={vi.fn()} />)
 
     await act(async () => {
-      choose([sizedFile('exact.bin', 25 * MiB)])
+      choose([sizedFile('exact.bin', 10 * MiB)])
     })
 
     await waitFor(() => expect(mocks.upload).toHaveBeenCalledOnce())
@@ -115,17 +115,17 @@ describe('TaskMessageEditor 25 MiB 分流', () => {
     expect(mocks.startUpload).not.toHaveBeenCalled()
   })
 
-  it('25 MiB + 1 字节先弹确认抽屉，确认后才 start 并传完插入引用', async () => {
+  it('10 MiB + 1 字节先弹确认抽屉，确认后才 start 并传完插入引用', async () => {
     const onText = vi.fn()
     render(<Harness onText={onText} />)
 
     await act(async () => {
-      choose([sizedFile('big.bin', 25 * MiB + 1)])
+      choose([sizedFile('big.bin', 10 * MiB + 1)])
     })
 
     expect(screen.getByText('上传大文件')).toBeInTheDocument()
     expect(
-      screen.getByText('文件保存到运行任务的电脑上，上传完成后加入输入框。'),
+      screen.getByText('文件保存在运行任务的电脑上，任务关闭后不可用；上传完成后加入输入框。'),
     ).toBeInTheDocument()
     expect(mocks.upload).not.toHaveBeenCalled()
     expect(mocks.startUpload).not.toHaveBeenCalled()
@@ -147,11 +147,11 @@ describe('TaskMessageEditor 25 MiB 分流', () => {
     expect(mocks.upload).not.toHaveBeenCalled()
   })
 
-  it('>25 MiB 图片也不压缩、不弹上传图片，直接走大文件确认', async () => {
+  it('>10 MiB 图片也不压缩、不弹上传图片，直接走大文件确认', async () => {
     render(<Harness onText={vi.fn()} />)
 
     await act(async () => {
-      choose([sizedFile('huge.png', 25 * MiB + 1, 'image/png')])
+      choose([sizedFile('huge.png', 10 * MiB + 1, 'image/png')])
     })
 
     expect(screen.getByText('上传大文件')).toBeInTheDocument()

@@ -113,10 +113,10 @@ test('Task agent sheet mentions non-members without exposing membership mutation
   expect(requests.filter((request) => request.path === '/api/comment/create')).toHaveLength(0)
 })
 
-test('rejects an attachment over 25 MiB before upload', async ({ page }, testInfo) => {
+test('rejects an attachment over 10 MiB before upload', async ({ page }, testInfo) => {
   const oversizedPath = testInfo.outputPath('oversized.bin')
   const handle = openSync(oversizedPath, 'w')
-  ftruncateSync(handle, 25 * 1024 * 1024 + 1)
+  ftruncateSync(handle, 10 * 1024 * 1024 + 1)
   closeSync(handle)
   const uploads: string[] = []
   page.on('request', (request) => {
@@ -128,7 +128,9 @@ test('rejects an attachment over 25 MiB before upload', async ({ page }, testInf
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await page.locator('input[type="file"]').nth(1).setInputFiles(oversizedPath)
 
-  await expect(page.getByText('oversized.bin: 附件超过 25 MiB 上限')).toBeVisible()
+  await expect(
+    page.getByText('oversized.bin: 长期附件最大 10 MiB，更大的文件请在任务对话中上传'),
+  ).toBeVisible()
   expect(uploads).toEqual([])
 })
 
