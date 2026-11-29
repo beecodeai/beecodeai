@@ -980,6 +980,45 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenLink).not.toHaveBeenCalled()
     })
 
+    it('有预览宿主时 http(s) 链接直接进预览（桌面 / 网页与手机同一行为）', () => {
+      const onPreviewRequest = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="[产品页](https://example.com/product)"
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByText('产品页'))
+
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'url',
+        url: 'https://example.com/product',
+        label: '产品页',
+      })
+      expect(useActionSheetStore.getState().target).toBeNull()
+    })
+
+    it('有预览宿主时 mailto 链接仍走操作面板', () => {
+      const onPreviewRequest = vi.fn()
+      render(
+        <MarkdownRenderer
+          content="[邮件](mailto:test@example.com)"
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByText('邮件'))
+
+      expect(onPreviewRequest).not.toHaveBeenCalled()
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'mailto:test@example.com',
+        label: '邮件',
+        actions: ['copy-email'],
+      })
+    })
+
     it('不处理 javascript: 协议链接', () => {
       render(<MarkdownRenderer content="[恶意链接](javascript:alert(1))" />)
       const link = screen.getByText('恶意链接')

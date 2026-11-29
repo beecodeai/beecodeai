@@ -41,8 +41,11 @@ const COPY_ACTIONS = new Set<ActionSheetAction>([
 /**
  * 操作面板的外壳：
  * - sheet：手机底部抽屉（现状）；
- * - menu：桌面贴着触发元素的浮层；
- * - dialog：桌面程序化打开、没有触发元素时的居中对话框（标题由 Modal 渲染）。
+ * - menu：桌面贴着触发元素的浮层，内容排布与手机底部面板一致（居中标题 + 全宽按钮 + URL 左对齐）；
+ * - dialog：桌面程序化打开、没有触发元素时的居中对话框（标题由 Modal 渲染，保持左标题 + 紧凑行）。
+ *
+ * 为什么 menu 也走全宽按钮：同一个操作面板在手机上是「居中标题 + 全宽按钮」，桌面只把容器
+ * 换成贴着链接的浮层；标题 / URL / 按钮的排布两平台一致，用户不用重新学。
  */
 type SheetVariant = 'sheet' | 'menu' | 'dialog'
 
@@ -155,7 +158,7 @@ export function ActionSheet() {
       >
         {/* Radix 的 virtualRef 类型不接受 null，但运行时允许触发元素被移除。 */}
         <PopoverAnchor virtualRef={anchorRef as unknown as React.RefObject<HTMLElement>} />
-        <PopoverContent className="w-64 p-1">{target && body('menu')}</PopoverContent>
+        <PopoverContent className="w-80 p-0">{target && body('menu')}</PopoverContent>
       </Popover>
     )
   }
@@ -193,8 +196,8 @@ function SheetTitle({ variant, title }: { variant: SheetVariant; title: string }
   }
   if (variant === 'dialog') return null
   return (
-    <div className="px-3 pb-1 pt-2">
-      <h3 className="truncate text-[13px] font-semibold text-foreground">{title}</h3>
+    <div className="px-4 pb-2 pt-4">
+      <h3 className="truncate text-center text-lg font-semibold text-foreground">{title}</h3>
     </div>
   )
 }
@@ -212,15 +215,15 @@ function LinkSheetBody({
 }) {
   const title = target.label?.trim() || '链接'
   const copied = isCopied('copy-link')
+  // 程序化打开的 content 对话框保持紧凑行；贴锚浮层与手机底部面板同一排布。
+  const compact = variant === 'dialog'
   if (target.actions.length === 1 && target.actions[0] === 'copy-link') {
     return (
       <>
         <SheetTitle variant={variant} title={title} />
         <div
           className={
-            variant === 'sheet'
-              ? 'flex items-center gap-3 px-4 pb-4'
-              : 'flex items-center gap-3 px-3 py-2'
+            compact ? 'flex items-center gap-3 px-3 py-2' : 'flex items-center gap-3 px-4 pb-4'
           }
         >
           <span className="min-w-0 flex-1 break-all text-sm text-muted-foreground">
@@ -244,16 +247,16 @@ function LinkSheetBody({
       <SheetTitle variant={variant} title={title} />
       <div
         className={
-          variant === 'sheet'
-            ? 'mx-4 mb-3 rounded-lg bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground'
-            : 'mx-1 mb-1 rounded-lg bg-muted/30 px-3 py-2 text-[12px] break-all text-muted-foreground'
+          compact
+            ? 'mx-1 mb-1 rounded-lg bg-muted/30 px-3 py-2 text-[12px] break-all text-muted-foreground'
+            : 'mx-4 mb-3 rounded-lg bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground'
         }
       >
         {target.href}
       </div>
       <ActionList
         actions={target.actions}
-        variant={variant === 'sheet' ? 'sheet' : 'menu'}
+        variant={compact ? 'menu' : 'sheet'}
         runAction={runAction}
         isCopied={isCopied}
       />
@@ -273,14 +276,14 @@ function FileSheetBody({
   isCopied: (action: ActionSheetAction) => boolean
 }) {
   const Icon = getFileIcon(target.filename)
+  // 程序化打开的 content 对话框保持紧凑行；贴锚浮层与手机底部面板同一排布。
+  const compact = variant === 'dialog'
   return (
     <>
       <SheetTitle variant={variant} title="文件操作" />
       <div
         className={
-          variant === 'sheet'
-            ? 'flex items-center gap-3 px-4 py-3'
-            : 'flex items-center gap-3 px-3 py-2'
+          compact ? 'flex items-center gap-3 px-3 py-2' : 'flex items-center gap-3 px-4 py-3'
         }
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -290,7 +293,7 @@ function FileSheetBody({
       </div>
       <ActionList
         actions={target.actions}
-        variant={variant === 'sheet' ? 'sheet' : 'menu'}
+        variant={compact ? 'menu' : 'sheet'}
         runAction={runAction}
         isCopied={isCopied}
       />

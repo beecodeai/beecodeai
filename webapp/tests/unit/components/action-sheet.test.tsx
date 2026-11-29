@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActionSheet } from '@/components/attachment-preview/action-sheet'
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
@@ -49,12 +49,36 @@ const fileTarget = {
   typeFilename: '1.zip',
 }
 
+/** 桌面 / 手机外壳由 useIsDesktop 决定；jsdom 没有 matchMedia 时按手机处理。 */
+function mockViewport(desktop: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: desktop && query === '(min-width: 768px)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  })
+}
+
 describe('ActionSheet', () => {
   beforeEach(() => {
     useActionSheetStore.getState().close()
     mockDownloadPreviewFile.mockReset().mockResolvedValue(undefined)
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockCopy.mockClear()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    mockViewport(false)
   })
 
   it('下载类文件只给下载，点击后调用 downloadPreviewFile 并关闭', async () => {
@@ -256,5 +280,70 @@ describe('ActionSheet', () => {
         'https://server.test/api/attachment/1.zip?name=%E6%9E%84%E5%BB%BA%E4%BA%A7%E7%89%A9.zip',
       ),
     )
+  })
+
+  it('桌面贴锚链接浮层：标题居中、按钮全宽（与手机端一致）', async () => {
+    mockViewport(true)
+    render(<ActionSheet />)
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+
+    act(() => {
+      useActionSheetStore.getState().request(
+        {
+          kind: 'link',
+          href: 'https://docs.example.com/guide',
+          label: '示例站点',
+          actions: ['copy-link', 'open-in-browser'],
+        },
+        anchor,
+      )
+    })
+
+    expect(await screen.findByText('示例站点')).toHaveClass('text-center')
+    const primary = screen.getByRole('button', { name: /访问网页/ })
+    const secondary = screen.getByRole('button', { name: /复制链接/ })
+    expect(primary).toHaveClass('w-full')
+    expect(primary).not.toHaveClass('text-left')
+    expect(secondary).toHaveClass('w-full')
+    expect(screen.getByText('https://docs.example.com/guide')).toHaveClass('mx-4')
+    anchor.remove()
+  })
+
+  it('桌面贴锚文件浮层：标题居中、按钮全宽（与手机端一致）', async () => {
+    mockViewport(true)
+    render(<ActionSheet />)
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+
+    act(() => {
+      useActionSheetStore
+        .getState()
+        .request({ ...fileTarget, actions: ['download', 'copy-link', 'copy-reference'] }, anchor)
+    })
+
+    expect(await screen.findByText('文件操作')).toHaveClass('text-center')
+    expect(screen.getByRole('button', { name: /下载/ })).toHaveClass('w-full')
+    expect(screen.getByRole('button', { name: /复制链接/ })).toHaveClass('w-full')
+    expect(screen.getByRole('button', { name: /复制引用/ })).toHaveClass('w-full')
+    anchor.remove()
+  })
+
+  it('程序化 content 对话框保持左标题 + 紧凑行（本次范围外）', async () => {
+    mockViewport(true)
+    render(<ActionSheet />)
+
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href: 'https://docs.example.com/guide',
+        label: '示例站点',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    })
+
+    expect(await screen.findByText('示例站点')).not.toHaveClass('text-center')
+    expect(screen.getByRole('button', { name: /访问网页/ })).toHaveClass('text-left')
+    expect(screen.getByText('https://docs.example.com/guide')).toHaveClass('mx-1')
   })
 })

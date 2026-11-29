@@ -83,15 +83,19 @@ describe('任务里点链接的分流', () => {
     })
   })
 
-  it('桌面端与网页端（非原生环境）仍然弹操作面板', () => {
+  it('桌面端与网页端（非原生环境）也直接进预览', () => {
     platform.native = false
     const onPreviewRequest = vi.fn()
     render(<MarkdownContent content={`[打开原型](${LINK})`} onPreviewRequest={onPreviewRequest} />)
 
     fireEvent.click(screen.getByText('打开原型'))
 
-    expect(onPreviewRequest).not.toHaveBeenCalled()
-    expect(useActionSheetStore.getState().target?.kind).toBe('link')
+    expect(onPreviewRequest).toHaveBeenCalledWith({
+      kind: 'url',
+      url: LINK,
+      label: '打开原型',
+    })
+    expect(useActionSheetStore.getState().target).toBeNull()
   })
 
   it('mailto 维持复制邮箱，不受预览分流影响', () => {
