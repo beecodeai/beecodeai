@@ -1,13 +1,7 @@
 import { Plug, ShieldCheck } from 'lucide-react'
 import { BrandMark } from '@/components/brand-mark'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type { LocalAdbState, LocalAddressType, LocalDaemonState } from '@/services/local-runtime'
 
 /**
@@ -174,7 +168,7 @@ function KeepAliveStep({
 }
 
 /** 「保持运行」的引导层：锁屏要稳定跑，最要紧的是插电和关省电限制。 */
-export function KeepAliveDrawer({
+export function KeepAliveGuide({
   open,
   onOpenChange,
   onOpenSettings,
@@ -187,32 +181,30 @@ export function KeepAliveDrawer({
   description: string
 }) {
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
-        <DrawerHeader>
-          <DrawerTitle className="text-[18px] leading-7">保持后台运行</DrawerTitle>
-          <DrawerDescription className="mt-1 text-[14px] leading-5">
-            {description}
-          </DrawerDescription>
-        </DrawerHeader>
-        <div className="space-y-8 px-4 pt-8">
-          <KeepAliveStep
-            icon={<Plug size={18} />}
-            title="保持插电"
-            description="长期运行请插电，避免手机进入休眠。"
-          />
-          <KeepAliveStep
-            icon={<ShieldCheck size={18} />}
-            title="关闭省电限制"
-            description="在系统设置里允许本应用「无限制」运行。"
-          />
-        </div>
-        <div className="px-4 pb-5 pt-9">
-          <Button size="lg" className="w-full" onClick={onOpenSettings}>
-            去设置
-          </Button>
-        </div>
-      </DrawerContent>
-    </Drawer>
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      variant="content"
+      title="保持后台运行"
+      description={description}
+      footer={
+        <Button size="lg" onClick={onOpenSettings}>
+          去设置
+        </Button>
+      }
+    >
+      <div className="space-y-8">
+        <KeepAliveStep
+          icon={<Plug size={18} />}
+          title="保持插电"
+          description="长期运行请插电，避免手机进入休眠。"
+        />
+        <KeepAliveStep
+          icon={<ShieldCheck size={18} />}
+          title="关闭省电限制"
+          description="在系统设置里允许本应用「无限制」运行。"
+        />
+      </div>
+    </Modal>
   )
 }

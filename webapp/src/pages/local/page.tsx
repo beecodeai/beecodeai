@@ -49,7 +49,7 @@ import {
   DAEMON_LABEL,
   Dot,
   HeroShell,
-  KeepAliveDrawer,
+  KeepAliveGuide,
   Section,
   ServiceRow,
 } from './shared'
@@ -635,7 +635,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               </Card>
             </Section>
           </main>
-          <KeepAliveDrawer
+          <KeepAliveGuide
             open={keepAliveOpen}
             onOpenChange={setKeepAliveOpen}
             onOpenSettings={openBatterySettings}

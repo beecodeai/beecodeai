@@ -7,9 +7,11 @@
  */
 
 import { Loader2, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useComputerDetailData } from './detail-data'
 import { resolveBackTarget } from './detail-navigation'
@@ -57,6 +59,7 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
   const isSuperAdmin = appRuntime?.user?.isSuperAdmin === true
   const canManage =
     isSuperAdmin || (data.computer.ownerUserId !== null && data.computer.ownerUserId === myUserId)
+  const [pendingCloseSessionId, setPendingCloseSessionId] = useState<number | null>(null)
   const summary = summarizeStatus(data.health)
   const resource = data.health?.resource ?? null
   const sensors = resource?.thermal.sensors ?? []
@@ -90,7 +93,7 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
             onOpenSession={(taskId, sessionId) =>
               navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)
             }
-            onCloseSession={(sessionId) => void data.closeSession(sessionId)}
+            onCloseSession={setPendingCloseSessionId}
           />
         </>
       )}
@@ -108,6 +111,41 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
           <ThermalSection sensors={sensors} />
         </>
       )}
+
+      <Modal
+        open={pendingCloseSessionId !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingCloseSessionId(null)
+        }}
+        variant="confirm"
+        busy={data.closingSessionId !== null}
+        title="关闭对话并释放资源？"
+        description="关闭后对话结束，占用的资源会释放。"
+        footer={
+          <>
+            <Button
+              variant="destructive"
+              size="lg"
+              disabled={data.closingSessionId !== null}
+              onClick={() => {
+                if (pendingCloseSessionId === null) return
+                void data.closeSession(pendingCloseSessionId)
+                setPendingCloseSessionId(null)
+              }}
+            >
+              关闭对话
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              disabled={data.closingSessionId !== null}
+              onClick={() => setPendingCloseSessionId(null)}
+            >
+              取消
+            </Button>
+          </>
+        }
+      />
     </div>
   )
 }

@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from '@radix-ui/react-popover'
 import {
   Check,
   Copy,
@@ -13,6 +12,7 @@ import { toast } from 'sonner'
 import { DiffReviewView } from '@/components/diff/diff-review-view'
 import { DiffSourceView } from '@/components/diff/diff-source-view'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { clampJsonForRender, formatJsonForPreview, MAX_JSON_RENDER_LENGTH } from '@/lib/json-format'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
@@ -150,8 +150,8 @@ function PreviewActions({
   }
 
   return (
-    <PopoverPrimitive.Root>
-      <PopoverPrimitive.Trigger asChild>
+    <Popover>
+      <PopoverTrigger asChild>
         <button
           type="button"
           className="flex size-9 items-center justify-center rounded-full bg-slate-100 transition-all hover:bg-slate-200 active:scale-95"
@@ -159,12 +159,8 @@ function PreviewActions({
         >
           <MoreHorizontal size={18} className="text-slate-700" />
         </button>
-      </PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Content
-        align="end"
-        sideOffset={8}
-        className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
-      >
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={8} className="w-44 p-1.5">
         {mode && (
           <>
             <MenuButton onClick={() => onModeChange('reading')}>
@@ -183,7 +179,7 @@ function PreviewActions({
             <span>自动换行</span>
           </MenuButton>
         )}
-        {(mode || wrap !== null) && <div className="my-1 border-t border-slate-100" />}
+        {(mode || wrap !== null) && <div className="my-1 border-t border-border" />}
         {content !== null && (
           <>
             <MenuButton closeOnClick={false} onClick={() => copyContent(content)}>
@@ -196,7 +192,7 @@ function PreviewActions({
                 <span>{exporting ? '正在导出…' : '导出 PDF'}</span>
               </MenuButton>
             )}
-            <div className="my-1 border-t border-slate-100" />
+            <div className="my-1 border-t border-border" />
           </>
         )}
         {showOpenInBrowser && (
@@ -227,8 +223,8 @@ function PreviewActions({
           {copiedReference ? <Check size={16} /> : <Copy size={16} />}
           <span>{copiedReference ? '已复制' : '复制引用'}</span>
         </MenuButton>
-      </PopoverPrimitive.Content>
-    </PopoverPrimitive.Root>
+      </PopoverContent>
+    </Popover>
   )
 }
 

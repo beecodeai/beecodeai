@@ -1,13 +1,7 @@
 import { Loader2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { errorText } from '@/lib/sdk'
 import { type LocalStoragePermissionState, localRuntime } from '@/services/local-runtime'
 import { Card, Dot, Section } from './shared'
@@ -83,35 +77,29 @@ export function FileAccessCard({
         </Card>
       </Section>
 
-      <Drawer open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle className="text-center text-xl leading-7">开启文件访问</DrawerTitle>
-            <DrawerDescription className="mt-2 text-center text-[16px] leading-7">
-              所有智能体都能读取、修改和删除手机里的文件。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="space-y-3 px-4 pb-5 pt-5">
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              disabled={busy}
-              onClick={request}
-            >
+      <Modal
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        variant="confirm"
+        busy={busy}
+        title="开启文件访问"
+        description="所有智能体都能读取、修改和删除手机里的文件。"
+        footer={
+          <>
+            <Button variant="primary" size="lg" disabled={busy} onClick={request}>
               {busy ? <Loader2 className="size-4 animate-spin" /> : '开启'}
             </Button>
             <Button
-              variant="secondary"
+              variant="outline"
               size="lg"
-              className="w-full"
+              disabled={busy}
               onClick={() => setConfirmOpen(false)}
             >
               取消
             </Button>
-          </div>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
     </>
   )
 }

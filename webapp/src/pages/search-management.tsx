@@ -8,13 +8,14 @@ import {
   RotateCcw,
   SearchX,
 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { PermissionDeniedPage } from '@/components/permission-denied-page'
 import { ServerConfigForm } from '@/components/server-config-form'
 import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import type {
   SearchRebuildOperation,
   SearchRebuildProgress,
@@ -143,6 +144,7 @@ export function SearchManagementPage() {
   const saveNotice = useSearchManagementStore((state) => state.saveNotice)
   const loadConfig = useSearchManagementStore((state) => state.loadConfig)
   const saveConfig = useSearchManagementStore((state) => state.saveConfig)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   useEffect(() => {
     if (!isSuperAdmin) return
@@ -163,8 +165,11 @@ export function SearchManagementPage() {
     status?.rebuild?.status === 'queued' || status?.rebuild?.status === 'running'
 
   function confirmRebuild() {
-    if (!window.confirm('确定重建搜索索引吗？重建期间搜索仍可使用，但最近修改可能稍后出现。'))
-      return
+    setConfirmOpen(true)
+  }
+
+  function rebuild() {
+    setConfirmOpen(false)
     void requestRebuild()
   }
 
@@ -293,6 +298,26 @@ export function SearchManagementPage() {
           </div>
         )}
       </div>
+
+      <Modal
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        variant="confirm"
+        busy={rebuilding}
+        title="重建搜索索引？"
+        description="重建期间搜索仍可使用，但最近修改可能稍后出现。"
+        footer={
+          <>
+            <Button variant="primary" size="lg" disabled={rebuilding} onClick={rebuild}>
+              {rebuilding ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
+              重建
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setConfirmOpen(false)}>
+              取消
+            </Button>
+          </>
+        }
+      />
     </PageLayout>
   )
 }

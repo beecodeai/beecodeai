@@ -593,7 +593,6 @@ function FilterDrawer({
       onOpenChange={(next) => !next && onClose()}
       variant="content"
       title={view === null ? '筛选' : pickerTitle}
-      onBack={view !== null ? () => setView(null) : undefined}
       bodyClassName="px-0 py-0"
       footer={footer}
     >

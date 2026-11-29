@@ -4,20 +4,14 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import {
-  Button,
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui'
+import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { type LocalAdbState, type LocalRuntimeStatus, localRuntime } from '@/services/local-runtime'
 import { DeviceControlSheet } from './device-control-sheet'
 import { FileAccessCard } from './file-access-card'
-import { adbDescription, adbInfo, Card, Dot, KeepAliveDrawer, Section, type Tone } from './shared'
+import { adbDescription, adbInfo, Card, Dot, KeepAliveGuide, Section, type Tone } from './shared'
 
 interface DaemonView {
   tone: Tone
@@ -517,37 +511,31 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         </div>
       </main>
 
-      <Drawer open={exitOpen} onOpenChange={setExitOpen}>
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle className="text-center text-xl leading-7">退出当前服务器？</DrawerTitle>
-            <DrawerDescription className="mt-2 text-center text-[16px] leading-7">
-              退出后可重新接入，数据不会删除。
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="space-y-3 px-4 pb-5 pt-5">
-            <Button
-              variant="secondary"
-              size="lg"
-              className="w-full border border-destructive/50 text-destructive"
-              disabled={busy !== null}
-              onClick={exitServer}
-            >
+      <Modal
+        open={exitOpen}
+        onOpenChange={setExitOpen}
+        variant="confirm"
+        busy={busy !== null}
+        title="退出当前服务器？"
+        description="退出后可重新接入，数据不会删除。"
+        footer={
+          <>
+            <Button variant="destructive" size="lg" disabled={busy !== null} onClick={exitServer}>
               {busy === 'exit' ? <Loader2 className="size-4 animate-spin" /> : '退出当前服务器'}
             </Button>
             <Button
-              variant="secondary"
+              variant="outline"
               size="lg"
-              className="w-full"
+              disabled={busy !== null}
               onClick={() => setExitOpen(false)}
             >
               取消
             </Button>
-          </div>
-        </DrawerContent>
-      </Drawer>
+          </>
+        }
+      />
 
-      <KeepAliveDrawer
+      <KeepAliveGuide
         open={keepAliveOpen}
         onOpenChange={setKeepAliveOpen}
         onOpenSettings={openBatterySettings}

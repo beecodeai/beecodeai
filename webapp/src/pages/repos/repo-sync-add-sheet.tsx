@@ -2,7 +2,7 @@
  * 代码同步 · 添加同步目标（整页覆盖 Sheet）
  *
  * 只收集字段并在提交前校验；覆盖确认与真正的添加请求由父组件负责
- * （避免在整页 Dialog 上再叠一个 Drawer，嵌套模态层会互相 aria-hidden）。
+ * （避免在整页层上再叠一个弹层，嵌套模态层会互相 aria-hidden）。
  * 令牌只用于本次添加：不保存、不回显。
  */
 import * as DialogPrimitive from '@radix-ui/react-dialog'

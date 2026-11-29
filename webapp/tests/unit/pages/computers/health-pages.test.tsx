@@ -518,11 +518,11 @@ describe('Computer health pages', () => {
     expect(await screen.findAllByText('暂不可获取')).toHaveLength(1)
   })
 
-  it('closes a Session by sessionId and refreshes the current Computer', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('closes a Session by sessionId after the confirm dialog and refreshes the current Computer', async () => {
     renderComputerPage('/resources/1')
     await screen.findByText('运行中 · 3 秒')
     fireEvent.click(screen.getByTitle('关闭对话并释放资源'))
+    fireEvent.click(await screen.findByRole('button', { name: '关闭对话' }))
     await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 101 }))
     await waitFor(() => expect(api.resource).toHaveBeenCalledTimes(2))
   })

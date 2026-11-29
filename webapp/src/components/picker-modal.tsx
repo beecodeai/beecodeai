@@ -632,7 +632,7 @@ export function PickerModal({
       aria-label={title}
       aria-hidden={!visible}
       className={cn(
-        // 必须高于同页其它 bottom sheet（任务详情 Drawer/Dialog 都是 z-50），
+        // 必须高于同页其它 bottom sheet（任务详情 Modal 都是 z-50），
         // 且显式 pointer-events-auto：vaul 打开时给 body 设了 pointer-events:none，
         // portal 出来的选择器会继承而点不到。
         'pointer-events-auto fixed inset-0 z-[60] transition-colors duration-200',

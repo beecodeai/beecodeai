@@ -1,5 +1,5 @@
-import * as PopoverPrimitive from '@radix-ui/react-popover'
 import type { ReactNode } from 'react'
+import { PopoverClose } from '@/components/ui/popover'
 
 interface MenuButtonProps {
   children: ReactNode
@@ -28,5 +28,5 @@ export function MenuButton({
     </button>
   )
   if (!closeOnClick) return button
-  return <PopoverPrimitive.Close asChild>{button}</PopoverPrimitive.Close>
+  return <PopoverClose asChild>{button}</PopoverClose>
 }

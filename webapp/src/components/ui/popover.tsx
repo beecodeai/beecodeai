@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils'
  */
 export const Popover = PopoverPrimitive.Root
 export const PopoverTrigger = PopoverPrimitive.Trigger
+/** 菜单项点击后关闭当前浮层（不依赖调用方自己管开关）。 */
+export const PopoverClose = PopoverPrimitive.Close
 /** 显式锚点：触发器不在 Popover 内部（如 App 级单例菜单）时用。 */
 export const PopoverAnchor = PopoverPrimitive.Anchor
 
