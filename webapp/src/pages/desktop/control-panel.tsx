@@ -62,7 +62,11 @@ const ENV_UNSUPPORTED_TEXT =
   '这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。'
 
 function isEnvUnsupported(cause: unknown): boolean {
-  return errorText(cause).includes(ENV_UNSUPPORTED_TOKEN)
+  const detail = errorText(cause)
+  return (
+    detail.includes(ENV_UNSUPPORTED_TOKEN) ||
+    detail.includes('这台电脑的 WSL 不能自动安装或启动 Docker')
+  )
 }
 
 function Dot({ tone }: { tone: Tone }) {
@@ -1077,6 +1081,9 @@ export function ControlPanel() {
   const search = searchText(localServer.searchState)
   // 装不了（缺 WSL2 / 默认发行版是 WSL1）：动作换成官网安装指引，不给注定失败的「安装并启动」。
   const cannotInstall = localServer.wsl?.available === false
+  // 环境不支持托管 Docker：安装/启动失败时用同一句说明 + 「查看安装指引」。
+  const envUnsupported =
+    localServer.envUnsupported === true || localFailure?.envUnsupported === true
   const publicLabel = localServer.publicUrl
     ? urlIsLoopback(localServer.publicUrl) || localServer.localOnly
       ? '本机'
@@ -1151,7 +1158,7 @@ export function ControlPanel() {
                           </Button>
                         )
                       ) : localState === 'failed' ? (
-                        cannotInstall || localFailure?.envUnsupported ? (
+                        cannotInstall || envUnsupported ? (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1236,7 +1243,7 @@ export function ControlPanel() {
                               : localState === 'starting'
                                 ? '正在启动服务…'
                                 : localState === 'failed'
-                                  ? localFailure?.envUnsupported
+                                  ? envUnsupported
                                     ? ENV_UNSUPPORTED_TEXT
                                     : localFailure?.kind === 'install'
                                       ? '本机服务没有安装完成。'
@@ -1253,7 +1260,7 @@ export function ControlPanel() {
                           </p>
                         </>
                       ) : null}
-                      {localState === 'failed' && localFailure && !localFailure.envUnsupported ? (
+                      {localState === 'failed' && localFailure && !envUnsupported ? (
                         <div className="mt-4">
                           <DetailBlock detail={localFailure.detail} />
                         </div>

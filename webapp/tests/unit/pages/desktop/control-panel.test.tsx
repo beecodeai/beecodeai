@@ -92,6 +92,7 @@ const localServer = {
   localOnly: false,
   bootstrapCode: null,
   deployment: 'dev',
+  envUnsupported: false,
   error: null,
 }
 
@@ -561,5 +562,32 @@ describe('ControlPanel remote one-click', () => {
     mocks.readConfiguredComputer.mockResolvedValue({ kind: 'removed' })
     renderPanel()
     expect(await screen.findByText('这台电脑已被移除')).toBeInTheDocument()
+  })
+
+  it('启动失败且环境不支持托管 Docker：显示统一说明与安装指引', async () => {
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: true,
+      running: false,
+      envUnsupported: true,
+      publicUrl: 'http://localhost:19631',
+      localOnly: true,
+    })
+    mocks.localServerStart.mockRejectedValue(
+      'env_unsupported: 这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。',
+    )
+    renderPanel('/desktop?mode=local')
+    await waitFor(() => expect(screen.getByText('已停止')).toBeTruthy())
+    fireEvent.click(screen.getByText('启动服务'))
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          '这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。',
+        ),
+      ).toBeTruthy(),
+    )
+    expect(screen.getByText('查看安装指引')).toBeTruthy()
+    // 不再展示原始 token 详情
+    expect(screen.queryByText(/env_unsupported/)).toBeNull()
   })
 })

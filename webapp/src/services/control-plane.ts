@@ -73,6 +73,8 @@ export interface LocalServerStatus {
   localOnly: boolean
   bootstrapCode: string | null
   deployment: string
+  /** 环境不支持托管 Docker（例如 WSL 没开 systemd）：界面显示统一说明与安装指引。 */
+  envUnsupported?: boolean
   error: string | null
 }
 

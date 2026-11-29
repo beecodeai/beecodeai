@@ -82,6 +82,8 @@ pub struct LocalServerStatus {
     pub local_only: bool,
     pub bootstrap_code: Option<String>,
     pub deployment: String,
+    /// 环境不支持托管 Docker（例如 WSL 没开 systemd）：界面据此显示统一说明与安装指引。
+    pub env_unsupported: bool,
     pub error: Option<String>,
 }
 
@@ -105,6 +107,7 @@ impl LocalServerStatus {
             local_only: false,
             bootstrap_code: None,
             deployment: deployment(),
+            env_unsupported: false,
             error: None,
         }
     }
@@ -250,6 +253,8 @@ fn detect() -> LocalServerStatus {
     let mut status = LocalServerStatus::empty();
     let probe = r#"
 printf 'distro=%s\n' "$WSL_DISTRO_NAME"
+# 环境能不能托管 Docker：PID 1 不是 systemd 时不能（不重启 WSL、也不裸起 dockerd）。
+if [ "$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')" = "systemd" ]; then echo 'systemd=yes'; else echo 'systemd=no'; fi
 if command -v sudo >/dev/null 2>&1; then
   if sudo -n true >/dev/null 2>&1; then echo 'sudo=nopass'; else echo 'sudo=password'; fi
 else
@@ -290,11 +295,15 @@ fi
     let has_docker = vars.get("docker").map(String::as_str) == Some("found");
     let access = vars.get("access").cloned().unwrap_or_default();
     let compose = vars.get("compose").map(String::as_str) == Some("ok");
+    // 不能托管 Docker、且目标用户现在也用不了它 → 界面给「换标准 WSL2 环境」的说明。
+    let systemd_missing = vars.get("systemd").map(String::as_str) == Some("no");
+    let env_unsupported = systemd_missing && access != "user";
     status.wsl = Some(WslStatus {
         available: true,
         distro,
         stopped: false,
     });
+    status.env_unsupported = env_unsupported;
     let running = has_docker && (access == "user" || access == "sudo");
     status.docker = DockerStatus {
         found: has_docker,
