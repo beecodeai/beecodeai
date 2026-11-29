@@ -408,6 +408,11 @@ start_docker_service() {
   elif command -v service >/dev/null 2>&1; then
     $SUDO service docker start >/dev/null 2>&1 || true
   fi
+  # WSL 没开 systemd（PID 1 不是 systemd）时上面两条都拉不起 dockerd：
+  # 没有 init 代管，只能自己起一个并脱离当前会话，否则安装步骤一结束就被回收。
+  if [ ! -d /run/systemd/system ] && command -v setsid >/dev/null 2>&1 && command -v dockerd >/dev/null 2>&1; then
+    $SUDO setsid nohup dockerd >/var/log/dockerd.log 2>&1 </dev/null &
+  fi
   local i
   i=0
   while [ "$i" -lt 30 ]; do

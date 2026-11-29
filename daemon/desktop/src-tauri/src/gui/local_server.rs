@@ -941,7 +941,8 @@ fn ensure_docker_running() {
             "-e",
             "bash",
             "-lc",
-            "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true",
+            // 没有 systemd 的 WSL：systemctl/service 都拉不起来，只能自己起 dockerd 并脱离会话。
+            "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || { [ -d /run/systemd/system ] || setsid nohup dockerd >/var/log/dockerd.log 2>&1 </dev/null & } || true",
         ])
         .status();
 }
