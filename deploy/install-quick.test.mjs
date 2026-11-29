@@ -1238,6 +1238,29 @@ test("--run-as：没有 systemd 且需要装 Docker → 停在装包前，退出
 	}
 });
 
+test("--run-as：没有 systemd 但 Docker 已在跑、只缺 Compose → 补插件继续，不误停", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const psStub = '#!/usr/bin/env bash\nif [ "${1:-}" = "-p" ]; then printf \'init\\n\'; exit 0; fi\nexec /usr/bin/ps "$@"\n';
+		writeStub(env.bin, "ps", psStub);
+		const result = await runInstaller(
+			env,
+			["--run-as", "tester", "--no-daemon", "--deployment", "e2e45260"],
+			{
+				// Docker 连得上（root 与目标用户都能 info），但缺 Compose。
+				STUB_COMPOSE_MISSING: "1",
+				STUB_USER_DOCKER_FAIL: "1",
+				STUB_USER_GRANTED_FILE: join(dir, "granted"),
+			},
+		);
+		assert.notEqual(result.code, 4, "只缺 Compose 不该停在「环境不支持」");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("--run-as：有 systemd 时正常装完，只发一对上报", async () => {
 	const dir = makeDir();
 	try {

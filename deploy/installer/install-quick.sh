@@ -93,7 +93,10 @@ FAIL_EXIT_CODE=1
 REPORTED=0
 SUCCESS=0
 STARTED=0
-BEECODEAI_SERVER_ID=""
+[ "${BEECODEAI_REPORT_STARTED:-0}" = "1" ] && STARTED=1
+# 父进程（--run-as）已经发过 start 时，会把 ID 与标记传进来：一开始就采用，
+# 这样早期失败也能正常发出 end。
+BEECODEAI_SERVER_ID="${BEECODEAI_SERVER_ID:-}"
 PREVIOUS_BUILD_ID=""
 PLATFORM="linux"
 OS_VALUE=""
@@ -342,13 +345,18 @@ prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
   elif [ "$ENGINE" = "podman" ] || [ "$DOCKER_SHELL" -eq 1 ]; then
     install_docker
   elif docker_bin_ok; then
-    # 有 Docker 命令但起不来：Docker 已装、只是没人托管时才允许停在这里。
-    if ! systemd_managed; then
-      env_unsupported docker.not_running "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。"
-    fi
-    start_docker_service || true
-    if ! command "$ENGINE_BIN" info >/dev/null 2>&1; then
-      fail docker.not_running "有 Docker 命令但连不上：先启动 Docker，再重试"
+    if command "$ENGINE_BIN" info >/dev/null 2>&1; then
+      # Docker 已经在跑：只可能缺 Compose 插件，补插件即可，不需要系统托管。
+      log "Docker 已经在运行。"
+    else
+      # Docker 装了但连不上：需要「启动 Docker 服务」，这一步才依赖 systemd。
+      if ! systemd_managed; then
+        env_unsupported docker.not_running "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。"
+      fi
+      start_docker_service || true
+      if ! command "$ENGINE_BIN" info >/dev/null 2>&1; then
+        fail docker.not_running "有 Docker 命令但连不上：先启动 Docker，再重试"
+      fi
     fi
     if ! docker_compose_ok; then
       ensure_compose_plugin || fail docker.compose_missing "Docker 在运行，但缺 Compose v2 插件，自动补装失败。请先装好 docker-compose-plugin 后重跑"
@@ -379,34 +387,105 @@ env_get() {
   printf '%s' "$value"
 }
 
+os_value() {
+  if [ "$OS" = "Darwin" ]; then
+    printf 'macos-%s' "$(sw_vers -productVersion 2>/dev/null || printf unknown)"
+    return 0
+  fi
+  local id="" ver=""
+  if [ -r /etc/os-release ]; then
+    id=$(. /etc/os-release; printf '%s' "${ID:-}")
+    ver=$(. /etc/os-release; printf '%s' "${VERSION_ID:-}")
+  fi
+  id=$(printf '%s' "${id:-linux}" | tr 'A-Z' 'a-z')
+  ver=$(printf '%s' "$ver" | tr 'A-Z' 'a-z')
+  if [ -n "$ver" ]; then printf '%s-%s' "$id" "$ver"; else printf '%s' "$id"; fi
+}
+
+disk_free_gb() {
+  local path="$DEPLOY_ROOT" free fmt
+  if [ "$ENGINE_USABLE" = "true" ]; then
+    case "$ENGINE" in
+      docker) fmt='{{.DockerRootDir}}' ;;
+      podman) fmt='{{.Store.GraphRoot}}' ;;
+      *) fmt='' ;;
+    esac
+    if [ -n "$fmt" ]; then
+      # 与 detect_engine 同一套提权：当前用户没有引擎权限、sudo 免密时，普通 info 取不到。
+      path=$(docker_ info --format "$fmt" 2>/dev/null || true)
+      if [ -z "$path" ] && [ -n "$SUDO" ]; then
+        path=$(command "$SUDO" -n "$ENGINE_BIN" info --format "$fmt" 2>/dev/null || true)
+      fi
+      [ -n "$path" ] || path="$DEPLOY_ROOT"
+    fi
+  elif [ -d /var/lib/docker ]; then
+    path=/var/lib/docker
+  fi
+  [ -d "$path" ] || path="$DEPLOY_ROOT"
+  free=$(df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
+  case "$free" in
+    ''|*[!0-9]*)
+      # Docker 数据目录一般是 root 独占（drwx--x---）：普通用户 df 不到，有免密 sudo 时再量一次；
+      # 没有就如实返回 null，不拿别的文件系统冒充 Docker 盘。
+      if [ -n "$SUDO" ]; then
+        free=$(command "$SUDO" -n df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
+      fi
+      ;;
+  esac
+  case "$free" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s' $((free / 1024 / 1024))
+}
+
 random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 # 以 root 身份完成「写 ID → 发 start → 准备 Docker → 切到目标用户继续安装」。
 # 父进程等待子进程（不 exec），这样「切用户后脚本没起来」也能补一条 end。
 early_run_as_install() { # $1=目标用户
   local user="$1" code="$DEPLOYMENT_ARG" home
+  # 部署代号先按原规则校验：它会被拼进路径，不能带着 ../ 之类的字符进来。
+  case "$code" in
+    ""|*[!a-zA-Z0-9_-]*) fail config.invalid_flag "非法的部署代号：$code（只允许字母、数字、下划线、连字符）" ;;
+  esac
   # 用 getent 取真实家目录（不在 /home 下的用户也能装）；取不到才退回 /home/<user>。
   home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6)
   [ -n "$home" ] || home="/home/$user"
   local cfg_dir="$home/deploy/beecodeai-$code/config"
   local cfg="$cfg_dir/deploy.env"
-  local mark
-  mark="/tmp/.beecodeai-install-end.$$.$RANDOM"
-  rm -f "$mark"
+  # END_MARK 放部署配置目录：目标用户可写、root 可读；每次运行唯一，父进程只检查与清理。
+  local mark="$cfg_dir/.install-end.$.$RANDOM"
 
   # 1) 先以目标用户身份写服务 ID（只写 ID，不写成功标记、不写端口/密钥/地址）。
+  #    目录 0700、文件 0600，和安装器自己写配置时一致。
   if ! sudo -u "$user" -H test -d "$cfg_dir" 2>/dev/null; then
     sudo -u "$user" -H mkdir -p "$cfg_dir" || fail config.dir_unreadable "创建部署配置目录失败：$cfg_dir"
+  fi
+  sudo -u "$user" -H chmod 700 "$cfg_dir" 2>/dev/null || true
+  if [ -f "$cfg" ] && [ ! -r "$cfg" ]; then
+    fail config.dir_unreadable "部署配置不可读：先执行 sudo chown -R $user: $cfg_dir 再重跑"
   fi
   if ! sudo -u "$user" -H grep -q '^BEECODEAI_SERVER_ID=' "$cfg" 2>/dev/null; then
     local new_id
     new_id=$(random_hex 16)
     printf 'BEECODEAI_SERVER_ID=%s\n' "$new_id" |
       sudo -u "$user" -H tee -a "$cfg" >/dev/null || fail config.dir_unreadable "写入服务 ID 失败：$cfg"
+    sudo -u "$user" -H chmod 600 "$cfg" 2>/dev/null || true
   fi
   BEECODEAI_SERVER_ID=$(env_get "$cfg" BEECODEAI_SERVER_ID)
 
   # 2) 在这里（第一个装包/启服务/改权限动作之前）发 start，一次安装只发这一条。
+  #    start 里要带准的平台信息：这些探测都是只读的，先算好再发。
+  case "$OS" in
+    Darwin) PLATFORM=macos ;;
+    *) PLATFORM=linux ;;
+  esac
+  if [ "$OS" = "Linux" ] && grep -qi microsoft /proc/version 2>/dev/null; then
+    PLATFORM=wsl
+  fi
+  OS_VALUE=$(os_value)
+  # disk_free_gb 依赖这两个变量；父进程阶段它们还没被赋值，先给安全默认。
+  : "${DEPLOY_ROOT:=}"
+  : "${ENGINE_USABLE:=false}"
+  DISK_FREE_GB=$(disk_free_gb 2>/dev/null || true)
   PREVIOUS_BUILD_ID=$(env_get "$cfg" INSTALLED_BUILD_ID)
   STARTED=0
   report_start
@@ -416,7 +495,6 @@ early_run_as_install() { # $1=目标用户
     log "当前用户已经可以直接使用 Docker，跳过准备。"
   else
     prepare_docker_for_user "$user"
-    info_after_prepare "$user"
   fi
 
   # 4) 切到目标用户继续同一次安装；子进程不再发 start，只负责收口。
@@ -424,18 +502,13 @@ early_run_as_install() { # $1=目标用户
     BEECODEAI_SERVER_ID="$BEECODEAI_SERVER_ID" bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}" &
   wait $! && local rc=0 || local rc=$?
   # 5) 子进程没起来或没来得及收口 → 由父进程补一条 end，并避免 EXIT trap 再补。
-  if [ -f "$mark" ]; then
+  if [ -e "$mark" ]; then
     REPORTED=1
   elif [ "$rc" -ne 0 ]; then
     report_failure internal.crashed "安装脚本在切换用户后没有正常收口（退出码 $rc）"
   fi
   rm -f "$mark"
   return "$rc"
-}
-
-# 准备完成后按目标用户视角刷新引擎信息，供后续（子进程）使用；失败不阻断。
-info_after_prepare() {
-  :
 }
 
 if [ -n "$RUN_AS_ARG" ]; then
@@ -797,55 +870,6 @@ if [ "$OS" = "Linux" ] && grep -qi microsoft /proc/version 2>/dev/null; then
   PLATFORM=wsl
 fi
 
-os_value() {
-  if [ "$OS" = "Darwin" ]; then
-    printf 'macos-%s' "$(sw_vers -productVersion 2>/dev/null || printf unknown)"
-    return 0
-  fi
-  local id="" ver=""
-  if [ -r /etc/os-release ]; then
-    id=$(. /etc/os-release; printf '%s' "${ID:-}")
-    ver=$(. /etc/os-release; printf '%s' "${VERSION_ID:-}")
-  fi
-  id=$(printf '%s' "${id:-linux}" | tr 'A-Z' 'a-z')
-  ver=$(printf '%s' "$ver" | tr 'A-Z' 'a-z')
-  if [ -n "$ver" ]; then printf '%s-%s' "$id" "$ver"; else printf '%s' "$id"; fi
-}
-
-
-disk_free_gb() {
-  local path="$DEPLOY_ROOT" free fmt
-  if [ "$ENGINE_USABLE" = "true" ]; then
-    case "$ENGINE" in
-      docker) fmt='{{.DockerRootDir}}' ;;
-      podman) fmt='{{.Store.GraphRoot}}' ;;
-      *) fmt='' ;;
-    esac
-    if [ -n "$fmt" ]; then
-      # 与 detect_engine 同一套提权：当前用户没有引擎权限、sudo 免密时，普通 info 取不到。
-      path=$(docker_ info --format "$fmt" 2>/dev/null || true)
-      if [ -z "$path" ] && [ -n "$SUDO" ]; then
-        path=$(command "$SUDO" -n "$ENGINE_BIN" info --format "$fmt" 2>/dev/null || true)
-      fi
-      [ -n "$path" ] || path="$DEPLOY_ROOT"
-    fi
-  elif [ -d /var/lib/docker ]; then
-    path=/var/lib/docker
-  fi
-  [ -d "$path" ] || path="$DEPLOY_ROOT"
-  free=$(df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
-  case "$free" in
-    ''|*[!0-9]*)
-      # Docker 数据目录一般是 root 独占（drwx--x---）：普通用户 df 不到，有免密 sudo 时再量一次；
-      # 没有就如实返回 null，不拿别的文件系统冒充 Docker 盘。
-      if [ -n "$SUDO" ]; then
-        free=$(command "$SUDO" -n df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
-      fi
-      ;;
-  esac
-  case "$free" in ''|*[!0-9]*) return 1 ;; esac
-  printf '%s' $((free / 1024 / 1024))
-}
 
 OS_VALUE=$(os_value)
 DISK_FREE_GB=$(disk_free_gb || true)

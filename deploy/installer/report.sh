@@ -111,8 +111,8 @@ report_failure() {
   LAST_CODE="$code"
   LAST_ERROR="$msg"
   if [ -z "$BEECODEAI_SERVER_ID" ] || [ "$STARTED" -eq 0 ]; then
+    # 没真正发过 end：不写标记，父进程才知道要补一条。
     REPORTED=1
-    report_mark_end
     print_contact
     return 0
   fi

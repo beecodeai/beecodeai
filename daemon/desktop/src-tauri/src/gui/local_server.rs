@@ -958,6 +958,8 @@ enum DockerReady {
     Started,
     /// 环境不支持托管 Docker（例如 WSL 没开 systemd），需要停下来给用户提示。
     EnvUnsupported,
+    /// 环境能托管，但这次没启动起来：按普通失败处理。
+    StartFailed,
     /// 本机还没装过服务。
     NotInstalled,
 }
@@ -995,7 +997,7 @@ fn ensure_docker_running() -> DockerReady {
     if wsl_systemd_missing() {
         return DockerReady::EnvUnsupported;
     }
-    let started = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+    let _ = hidden_command(std::ffi::OsStr::new("wsl.exe"))
         .args([
             "-u",
             "root",
@@ -1004,12 +1006,7 @@ fn ensure_docker_running() -> DockerReady {
             "-lc",
             "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true",
         ])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    if !started {
-        return DockerReady::EnvUnsupported;
-    }
+        .status();
     let now_usable = hidden_command(std::ffi::OsStr::new("wsl.exe"))
         .args(["-e", "sh", "-lc", "docker info >/dev/null 2>&1"])
         .status()
@@ -1018,7 +1015,8 @@ fn ensure_docker_running() -> DockerReady {
     if now_usable {
         DockerReady::Started
     } else {
-        DockerReady::EnvUnsupported
+        // 环境本身支持托管，只是这次没起来：按普通启动失败处理，别让用户去换环境。
+        DockerReady::StartFailed
     }
 }
 
@@ -1071,7 +1069,12 @@ pub fn local_server_start() -> Result<LocalServerStatus, String> {
     // 环境不支持托管时必须在 compose 之前停：否则会白等 30 秒再报一条泛化的 compose 错误。
     #[cfg(windows)]
     match ensure_docker_running() {
-        DockerReady::EnvUnsupported => return Err(format!("{ENV_UNSUPPORTED_TOKEN}: {ENV_UNSUPPORTED_TEXT}")),
+        DockerReady::EnvUnsupported => {
+            return Err(format!("{ENV_UNSUPPORTED_TOKEN}: {ENV_UNSUPPORTED_TEXT}"))
+        }
+        DockerReady::StartFailed => {
+            return Err("Docker 没有启动起来，请稍后重试；仍失败可查看运行日志".to_owned())
+        }
         // 没装过不是错误：照旧交给 compose 的 3 号退出码处理，页面落到「未安装 + 一键安装」。
         DockerReady::NotInstalled | DockerReady::Usable | DockerReady::Started => {}
     }
