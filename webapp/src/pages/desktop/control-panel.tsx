@@ -1124,15 +1124,30 @@ export function ControlPanel() {
                         </Button>
                       ) : localState === 'not-installed' ? (
                         cannotInstall ? (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="gap-1.5"
-                            onClick={() => void openLink(INSTALL_GUIDE_URL)}
-                          >
-                            查看安装指引
-                            <ExternalLink size={14} />
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            {/* 环境修好后不用重启 App：保留重试入口。 */}
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={busy !== null}
+                              onClick={() =>
+                                void (localFailure?.kind === 'install'
+                                  ? installLocal()
+                                  : startLocal())
+                              }
+                            >
+                              重试
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="gap-1.5"
+                              onClick={() => void openLink(INSTALL_GUIDE_URL)}
+                            >
+                              查看安装指引
+                              <ExternalLink size={14} />
+                            </Button>
+                          </div>
                         ) : (
                           <Button
                             variant="primary"
